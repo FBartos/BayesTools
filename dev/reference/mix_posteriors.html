@@ -20,7 +20,7 @@ for each parameter."><meta name="robots" content="noindex"><!-- mathjax --><scri
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9037</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9038</span>
       </span>
     </div>
 
@@ -179,6 +179,37 @@ prior probability after <code>on_failure</code> count: a parameter improper in
 every such model mixes although a dropped model or a model with prior
 weight zero has another prior on it, while a failed model that
 <code>on_failure = "zero"</code> keeps in the prior model space counts.</p>
+<p>The realized total of a <code><a href="prior_R2.html">prior_R2()</a></code> budget (its node, such as
+<code>"mu_R2"</code>) mixes as a Beta total, as zero for a model without the
+budget or whose formula lacks all its terms (<code>gate_action =
+"remove"</code>). Two cases have no prior distribution of the realized total
+that a mixture can carry and are refused with
+<code>BayesTools_R2_unavailable</code> (a <code>BayesTools_R2_condition</code>): under
+<code>gate_action = "remove"</code> a model whose formula lacks some terms of a
+budget without inclusion gates or spike (use <code>gate_action =
+"redistribute"</code>, or one fit with inclusion gates on these terms), and a
+budget with inclusion gates or a spike-and-slab total under either action,
+whose fit averages over its models itself. A model with neither prior nor
+posterior probability (prior weight zero, or masked by conditional
+averaging) takes no part in the mixture and triggers no refusal; the total
+stays declared, so that it mixes as zero when no model that takes part has
+the budget.</p>
+<p>The shares of a budget, <code>&lt;name&gt;[share: &lt;term&gt;]</code> (canonical name
+<code>"&lt;parameter&gt;_&lt;name&gt;_allocation[&lt;term&gt;]"</code>), are parameter catalog
+quantities, not prior-list parameters: <code>mix_posteriors()</code> refuses them
+with <code>BayesTools_R2_unavailable</code>. A name is looked up in the catalogs
+of the models that take part (of all models when it resolves in none of
+them): it is refused as that share when it names the same share in each, as
+naming different shares when they differ, and with the generic
+missing-parameter error when it names another quantity in any of them. The
+estimates tables (such as
+<code><a href="BayesTools_model_tables.html">JAGS_estimates_table()</a></code>) and <code><a href="parameter_mixed_posterior.html">parameter_mixed_posterior()</a></code> summarize a
+share averaged over the models of the budget within a fit. Where the prior
+lists hold the vector <code>"&lt;parameter&gt;_&lt;name&gt;_allocation"</code>, it mixes as
+the backend allocation over the allocation units of each fit (the
+coded coefficients for the kernel laws; under <code>gate_action = "remove"</code>
+including the allocation of the terms that the formula lacks), not as the
+shares.</p>
 <p>The formula parameters of a mixture (the formula coefficients and the
 random-effect SDs a formula owns) likewise ask nothing of a model without
 prior probability after <code>on_failure</code> (prior weight zero, or dropped)

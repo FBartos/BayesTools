@@ -24,7 +24,7 @@ prior list under a name that is not a formula term, which names the budget
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9037</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9038</span>
       </span>
     </div>
 
@@ -88,6 +88,7 @@ prior list under a name that is not a formula term, which names the budget
 <span>  total <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"beta"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>  allocation <span class="op">=</span> <span class="fu"><a href="R2_dirichlet.html">R2_dirichlet</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  inclusion <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  gate_action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"remove"</span>, <span class="st">"redistribute"</span><span class="op">)</span>,</span>
 <span>  dilution <span class="op">=</span> <span class="fl">0</span>,</span>
 <span>  model <span class="op">=</span> <span class="fu"><a href="R2_model.html">R2_model</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  random <span class="op">=</span> <span class="cn">NULL</span></span>
@@ -104,9 +105,12 @@ the full candidate model (e.g., <code>c("x", "f", "x:f")</code>; <code>"x:f"</co
 <code>"f:x"</code> name the same term), or <code>NULL</code> (default) for every
 fixed-effect term of the formula that has no prior of its own and that no
 other budget names (at most one budget of a formula; a term with a point
-prior at zero stays in it, excluded from the model). Terms of the budget
-that a model's formula does not contain are deleted, and the budget is
-redistributed in full to the retained terms.</p></dd>
+prior at zero stays in it, excluded from the model). A term of the budget
+that a model's formula does not contain (or excludes by a point prior at
+zero) follows <code>gate_action</code>: under <code>"remove"</code> its share is drawn
+and not used, so that the retained terms keep their prior of the full
+candidate model; under <code>"redistribute"</code> it is deleted, and the
+retained terms share the whole budget.</p></dd>
 
 
 <dt id="arg-total">total<a class="anchor" aria-label="anchor" href="#arg-total"></a></dt>
@@ -138,7 +142,20 @@ a shared inclusion rate (a beta-binomial prior over the models); or a list
 of probability priors named by term labels for independent gates of the
 listed terms (the other terms are always included). A Beta prior in the
 list is marginally its mean probability for its term; a shared rate needs
-the single-prior form.</p></dd>
+the single-prior form. An inclusion prior whose exclusion probability is
+below 1e-10 is refused (see the section on conditions).</p></dd>
+
+
+<dt id="arg-gate-action">gate_action<a class="anchor" aria-label="anchor" href="#arg-gate-action"></a></dt>
+<dd><p>what happens to the share of a term that a model does
+not contain (a closed gate, the spike of a spike-and-slab total, or a term
+that the formula lacks or excludes): <code>"remove"</code> (default) leaves its
+share unallocated, so that every term keeps the prior it has in the full
+candidate model in every model; <code>"redistribute"</code> divides the whole
+budget among the terms of the model, with the <code>convention</code> and
+<code>concentration</code> of <code>model</code>. Both coincide for a budget whose
+terms are all in the model. A budget without this field (created before
+it existed, e.g., in a saved fit) redistributes.</p></dd>
 
 
 <dt id="arg-dilution">dilution<a class="anchor" aria-label="anchor" href="#arg-dilution"></a></dt>
@@ -181,13 +198,21 @@ to a retained term is displayed as <code>&lt;name&gt;[share: &lt;term&gt;]</code
 quantities of <code><a href="parameter_catalog.html">parameter_catalog()</a></code> that the estimates tables show and
 <code><a href="hypothesis_BF.html">hypothesis_BF()</a></code> tests (e.g., <code>"R2{total} &gt; 0.1"</code> or
 <code>"R2[share: f] &gt; 0.5"</code>), with the Beta prior of the total in the model
-and the Beta marginal of the share under the allocation. The name
+and the Beta marginal of the share under the allocation. The total is the
+realized conditional R-squared of the model. Under
+<code>gate_action = "remove"</code> a budget also has the declared R-squared of
+the full candidate model, \(r\), as the quantity <code>&lt;name&gt;{full}</code>: the
+node <code>&lt;parameter&gt;_&lt;name&gt;_full</code> when its models can lack some of its
+terms (see the section on gates below), and the total itself for a budget
+without gates, a spike or absent terms. The name
 must be a valid JAGS node name that contains no <code>"intercept"</code>, does
 not end in a suffix of the nodes that BayesTools generates
 (<code>"_ordered"</code>, <code>"_indicator"</code>, <code>"_inclusion"</code>,
 <code>"_variable"</code>, <code>"_allocation"</code>, <code>"_gate"</code>, <code>"_open"</code>,
-<code>"_rate"</code>, <code>"_rate_u"</code>), and neither it nor the names of its
-nodes is a term label.
+<code>"_rate"</code>, <code>"_rate_u"</code>), and neither it nor the
+names of its nodes is a term label (with the node
+<code>&lt;parameter&gt;_&lt;name&gt;_full</code> where the budget has it, which neither a term
+nor another budget may name).
 Several budgets are several entries (for example, a
 budget for compulsory covariates and a separate budget for the tested
 terms, whose R-squared is then the incremental partial R-squared of the
@@ -202,10 +227,31 @@ contrast and keeps the model weight of the prior, but no other attribute of
 it (such as <code>"multiply_by"</code>); an explicit <code><a href="prior_factor.html">prior_factor()</a></code> zero
 spike keeps its attributes, as in BayesTools 0.5.0. Terms that no budget
 names keep their own priors.</p>
-<p><code>total</code> and <code>allocation</code> describe the full candidate model. In a
-model \(M\) with retained allocation units \(u\) (the terms for
-<code>law = "exact"</code>, the coded coefficients for the kernels, each with
-its term's concentration) the prior is
+<p><code>total</code> and <code>allocation</code> describe the full candidate model: with
+its allocation units \(u\) (the terms for <code>law = "exact"</code>, the coded
+coefficients for the kernels, each with its term's concentration),
+$$r \sim \textrm{Beta}(a, b), \quad W = r / (1 - r), \quad
+\phi \sim \textrm{Dirichlet}(\alpha).$$
+A model \(M\) that lacks some units of the budget (a term that the
+formula lacks or excludes, a closed gate, the spike of the total) derives
+its prior by <code>gate_action</code>. Under <code>"remove"</code> (the default) it
+keeps the prior of the full model: each of its units has the signal
+variance \(W \phi_u\), the shares of the units it lacks are not
+allocated, and with \(S\) the summed share of its units its realized
+R-squared is \(W S / (1 + W S) = r S / (1 - r + r S)\), which is
+<code>&lt;name&gt;{total}</code>; <code>&lt;name&gt;{full}</code> is \(r\). The share
+quantity <code>&lt;name&gt;[share: &lt;term&gt;]</code> of a retained term is its share of
+the realized total, \(\phi_t / S\), as under <code>"redistribute"</code>
+(a budget that retains one term has none). The share of a term
+that the formula lacks is drawn (one extra Gamma coordinate of the
+allocation, aggregated over its coded coefficients for the kernels, which
+then need the data of all terms of the budget) and not used, so that a
+separate fit of a model with fewer terms has the prior of that model in a
+fit with inclusion gates. The <code>convention</code> and <code>concentration</code>
+of <code>model</code> have nothing to act on: a non-default value together with
+<code>"remove"</code> is refused whenever a model with fewer units can occur.
+Under <code>"redistribute"</code> the retained units \(u\) of \(M\) share the
+whole budget,
 $$r \sim \textrm{Beta}(a_M, b_M), \quad W = r / (1 - r), \quad
 \phi \sim \textrm{Dirichlet}(\alpha_M),$$
 with \((a_M, b_M)\) given by the <code>convention</code> and \(\alpha_M\) by
@@ -228,12 +274,15 @@ not depend on the contrast;</p></li>
 <li><p><code>"normal"</code>: \(\beta_j \sim N(0, W \phi_j / G_{t,jj})\);</p></li>
 <li><p><code>"laplace"</code>: \(\beta_j \sim
   \textrm{Laplace}(0, \sqrt{W \phi_j / (2 G_{t,jj})})\).</p></li>
-</ul><p>When the term blocks are mutually orthogonal, the realized R-squared of the
-budget equals \(r\) for every draw under <code>"exact"</code>. With correlated
+</ul><p>When the term blocks are mutually orthogonal, the R-squared of the fitted
+contributions of the budget equals <code>&lt;name&gt;{total}</code> for every draw under
+<code>"exact"</code>: the total \(r\) of the model under <code>"redistribute"</code>,
+and under <code>"remove"</code> \(r\) when every unit of the budget is open and
+\(r S / (1 - r + r S)\) otherwise. With correlated
 terms, the signal variance of the whole budget differs from \(W\) by the
-cross products of the terms' contributions. A model with a single
-retained unit has \(\phi = 1\); a model whose budget retains no term has
-no signal from it.</p>
+cross products of the terms' contributions. Under <code>"redistribute"</code> a
+model with a single retained unit has \(\phi = 1\); under either action
+a model whose budget retains no term has no signal from it.</p>
 <p>The prior targets the empirical variance of the fitted contributions,
 computed with denominator \(n\) in the fitted data; unequal cell counts
 therefore weight the levels of a factor by their frequencies. With
@@ -270,9 +319,56 @@ has no exact ordinate there).</p>
 averages over the models of the budget. A configuration \(S\) of open
 terms (the open gated terms and the ungated terms) is a model, and given
 \(S\) the coefficients follow exactly the prior of model \(S\) as a
-separate fit under the same <code>convention</code>, <code>concentration</code> and
-<code>law</code>: the allocation is redistributed over the open terms (a gate of
-a kernel term closes all its coded coefficients), the total is
+separate fit under the same <code>gate_action</code>, <code>convention</code>,
+<code>concentration</code> and <code>law</code> (a gate of a kernel term closes all
+its coded coefficients). Under <code>"remove"</code> an open term keeps
+\(W \phi_t\) of the full model and the shares of the closed terms are not
+allocated: \(r\) is Beta(a, b) in every configuration, the allocation is
+\(\textrm{open}_u \eta_u / \sum_v \eta_v\) with the sum over all units,
+and <code>&lt;name&gt;{total}</code> is the realized R-squared above. Its prior law
+(for the prior methods of the total entry, <code><a href="parameter_catalog.html">parameter_prior_density()</a></code>
+and region hypotheses) is given when the open share \(S\) is zero or one
+in every configuration: no unit can close, or the whole budget opens and
+closes together (a spike-and-slab total without gates and without absent
+terms); it is unavailable otherwise
+(<code>BayesTools_R2_density_unavailable</code>), where its draws and summaries
+remain and <code>&lt;name&gt;{full}</code> has its law. The inclusion event of the
+budget is its slab selected and at least one of its retained units open.
+Given it, <code>&lt;name&gt;{total}</code> and <code>&lt;name&gt;{full}</code> use the draws within
+the event, and <code>&lt;name&gt;{full}</code> has the declared Beta law (the slab of a
+spike-and-slab total), also when the budget closes without a spike (all its
+retained terms gated): <code>JAGS_estimates_table(conditional = TRUE)</code>
+summarizes these draws, and <code><a href="hypothesis_BF.html">hypothesis_BF()</a></code> (conditional by default)
+and <code>parameter_mixed_posterior(conditional = TRUE)</code> use them. A budget
+with a retained unit that is always open and without a spike is never
+closed and has no inclusion event: <code>JAGS_estimates_table(conditional =
+TRUE)</code> and <code><a href="hypothesis_BF.html">hypothesis_BF()</a></code> use all draws of <code>&lt;name&gt;{total}</code> and
+<code>&lt;name&gt;{full}</code> (the model-averaged quantities), while
+<code>parameter_mixed_posterior(conditional = TRUE)</code> stops with
+<code>BayesTools_no_inclusion_event</code> (the quantity has no inclusion gate;
+use <code>conditional = FALSE</code>). A budget whose terms the formula all lacks
+or excludes is the empty configuration: its total and shares are drawn and
+not used, and <code>&lt;name&gt;{total}</code> is the point zero (a fixed quantity).
+The budget is never on: it has no inclusion row in
+<code><a href="BayesTools_model_tables.html">runjags_inference_table()</a></code>, and its inclusion event has prior
+probability zero. Given that event,
+<code>JAGS_estimates_table(conditional = TRUE)</code> reports <code>NA</code> for
+<code>&lt;name&gt;{total}</code> and <code>&lt;name&gt;{full}</code> with a warning that no draw
+lies in it, while <code>hypothesis_BF(conditional = TRUE)</code> and
+<code>parameter_mixed_posterior(conditional = TRUE)</code> stop with
+<code>BayesTools_no_inclusion_event</code> (with <code>event_probability = 0</code>);
+unconditionally, <code>&lt;name&gt;{full}</code> keeps its declared law and draws (with
+the atom of the spike of a spike-and-slab total), and <code><a href="mix_posteriors.html">mix_posteriors()</a></code>
+mixes the total as zero, as for a model without the budget. Mixing the
+realized total (<code>"&lt;parameter&gt;_&lt;name&gt;"</code>) across fits with
+<code><a href="mix_posteriors.html">mix_posteriors()</a></code> is refused with <code>BayesTools_R2_unavailable</code> when a
+model with prior or posterior probability binds a budget whose formula
+lacks some of its terms under <code>"remove"</code> without gates or spike (use
+<code>gate_action = "redistribute"</code>, or one fit with inclusion gates on
+these terms), or a budget with gates or a spike-and-slab total (its fit
+averages over the models of the budget itself). Under
+<code>"redistribute"</code> the allocation is redistributed over the open terms,
+the total is
 Beta(a, b) (<code>"common"</code>), Beta(\(A_S\), b) (<code>"linked"</code>, sampled
 as term signals \(g_t G_t / H\) with \(G_t\) Gamma(\(\alpha_t\)) and
 \(H\) Gamma(b)) or Beta(\(a - (A - A_S)\), \(b + (A - A_S)\))
@@ -297,7 +393,8 @@ the null. The prior methods of the term priors (<code><a href="prior_functions_m
 <code><a href="prior_functions_methods.html">mcdf()</a></code>, <code><a href="prior_functions_methods.html">mquant()</a></code>, <code><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean()</a></code>, <code><a href="var.html">var()</a></code>,
 <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code>) include the atom at zero of a closed term (<code><a href="prior_functions_methods.html">mpdf()</a></code>
 is the density of the continuous part), and those of the total entry the
-atom at zero of the budget null. These prior laws sum over the gate
+atom at zero of the budget null (under <code>"remove"</code> where the total has
+a law, see above). These prior laws sum over the gate
 configurations through their open concentrations, exactly and without a
 limit on the number of gated terms (the configurations are aggregated into
 at most 65536 distinct states, which few distinct concentrations keep
@@ -312,13 +409,20 @@ events over several terms (and the total) of one gated budget, as in
 <code>as_mixed_posteriors(conditional = ...)</code>, use their exact joint prior
 law. The point mass at zero of a gated coefficient or a total is the
 exclusion of its term or the null of the budget, tested by the inclusion
-Bayes factors of <code><a href="BayesTools_model_tables.html">runjags_inference_table()</a></code> (or, for a total, the
-region hypothesis <code>"&lt;name&gt;\{total\} &gt; 0"</code>); the atom at one of a share
-(its term is the only open term) is tested by region hypotheses such as
+Bayes factors of <code><a href="BayesTools_model_tables.html">runjags_inference_table()</a></code> (or, for a total under
+<code>"redistribute"</code> or with a law under <code>"remove"</code>, the region
+hypothesis <code>"&lt;name&gt;\{total\} &gt; 0"</code>); the zero total of the empty
+configuration is no exclusion that a Bayes factor tests, and has no
+inclusion row. Under either action a share is the term's share of the
+realized total, undefined where its term is closed, with its law given the
+term open: it has no atom at zero, and an atom at one where its term can be
+the only open term, tested by region hypotheses such as
 <code>"&lt;name&gt;[share: x] &gt;= 1"</code>.
 Bridge sampling of a gated or spiked budget is unavailable (the
 fit is itself the model average) and stops with
-<code>BayesTools_R2_gated_unavailable</code>. Budgets are unavailable for a
+<code>BayesTools_R2_gated_unavailable</code>; a budget without gates or a spike
+whose formula lacks some of its terms under <code>"remove"</code> is bridge
+sampled through its total and its Gamma coordinates. Budgets are unavailable for a
 formula without an intercept under R coding (see <code><a href="JAGS_formula.html">JAGS_formula()</a></code>), whose
 level cells absorb the intercept; the default declared coding keeps the
 structural zero intercept.</p>
@@ -516,7 +620,13 @@ total (<code>BayesTools_R2_source_unavailable</code>), nor is a block that its
 <code>tau</code> is a point at zero, which makes its SDs zero
 (<code>BayesTools_R2_random_unavailable</code>); the top-level
 <code>"mean_centered"</code> of <code><a href="prior_random.html">prior_random()</a></code> compiles such a block
-noncentered. A row-shaped source, an
+noncentered. A budget with an external total whose terms the formula all
+lacks or excludes is not bound under either <code>gate_action</code> (it defines
+no R-squared, and no quantity reads its allocation), after the checks that
+apply when it retains a term: the named concentrations of a split, the
+dilution and, under <code>"remove"</code>, the refusals for absent terms (a
+non-default <code>convention</code> or <code>concentration</code> stops with
+<code>BayesTools_R2_gate_action_conflict</code>). A row-shaped source, an
 attribute on the source that the budget would drop, a non-default
 <code>sigma</code>, and a source that is a term or node of its formula, has no
 prior in <code>prior_list</code>, is also data or a node of the model syntax or
@@ -533,7 +643,13 @@ unavailable results with <code>BayesTools_R2_unavailable</code> (with
 <code><a href="JAGS_formula.html">JAGS_formula()</a></code> binds it, and <code>BayesTools_R2_density_unavailable</code>
 for an implied distribution); a coefficient state outside the support of
 the budget with <code>BayesTools_R2_invalid_state</code> (also
-<code>BayesTools_marglik_out_of_support</code>). A diluted budget without a gated
+<code>BayesTools_marglik_out_of_support</code>). An inclusion prior of a gate or
+of a spike-and-slab total whose exclusion probability is below 1e-10
+(strictly; 1e-10 is admitted; for a shared rate, that of a term whose other
+gated terms are included), or that leaves a gated term of an undiluted
+budget an exclusion probability below 1e-10 under the slab of a
+spike-and-slab total, stops with <code>BayesTools_R2_invalid</code>: the sampler
+receives the inclusion probability as a double. A diluted budget without a gated
 term, a gated term absorbed by the terms present in every model, a slab
 without a nonsingular configuration, a gated term that no nonsingular slab
 configuration includes (aliased with the ungated terms of a spiked budget),
@@ -559,7 +675,21 @@ random-effect split (see the section on random effects) with
 <code>BayesTools_R2_unavailable</code>; those of an external total with
 <code>BayesTools_R2_source_invalid</code> (also <code>BayesTools_R2_invalid</code>) and
 <code>BayesTools_R2_source_unavailable</code> (also
-<code>BayesTools_R2_unavailable</code>). All inherit
+<code>BayesTools_R2_unavailable</code>). Under <code>gate_action = "remove"</code>, a
+non-default <code>convention</code> or <code>concentration</code> of <code><a href="R2_model.html">R2_model()</a></code>
+where a model with fewer units can occur (gates, a spike-and-slab total, or
+a term that the formula lacks or excludes) stops with
+<code>BayesTools_R2_gate_action_conflict</code> (also
+<code>BayesTools_R2_invalid</code>): use the defaults
+(<code>convention = "common"</code>, <code>concentration = "inherited"</code>) or
+<code>gate_action = "redistribute"</code>. Under R coding
+(<code>attr(formula, "coding") &lt;- "R"</code>), a retained term whose design
+columns differ from its columns in the full candidate model, because a term
+that the formula lacks codes its factors, stops with
+<code>BayesTools_R2_coding_conflict</code> (also <code>BayesTools_R2_invalid</code>):
+use the default declared coding or <code>gate_action = "redistribute"</code>. A
+candidate design that cannot be built (such as an absent factor with one
+level) stops with <code>BayesTools_R2_invalid</code>. All inherit
 <code>BayesTools_R2_condition</code>. A constant name that a coefficient of
 another formula or the model's <code>prior_list</code> uses stops
 <code><a href="JAGS_fit.html">JAGS_fit()</a></code> with its error for clashing node names. Linear
@@ -578,8 +708,9 @@ combinations of several parameters of one budget stop with
 <span class="r-in"><span><span class="fu">prior_R2</span><span class="op">(</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> R-squared budget prior (exact allocation)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   terms:      every formula term without its own prior (resolved when the formula binds the budget)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   total:      Beta(1, 1) in every model</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   total:      Beta(1, 1) of the full model, kept in every model</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   allocation: flat Dirichlet, retained terms keep their concentrations</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   gate action: remove (a model without some terms keeps the prior of the full model; their shares are not allocated)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   scale:      coefficients in units of 'sigma'</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   contrast:   orthonormal (factor terms only)</span>
 <span class="r-in"><span></span></span>
@@ -592,8 +723,9 @@ combinations of several parameters of one budget stop with
 <span class="r-in"><span><span class="va">budget</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> R-squared budget prior (exact allocation)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   terms:      x, f</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   total:      Beta(1, 1) in every model</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   total:      Beta(1, 1) of the full model, kept in every model</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   allocation: Dirichlet(1, 2), retained terms keep their concentrations</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   gate action: remove (a model without some terms keeps the prior of the full model; their shares are not allocated)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   scale:      coefficients in units of 'sigma'</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   contrast:   orthonormal (factor terms only)</span>
 <span class="r-in"><span></span></span>
@@ -627,7 +759,8 @@ combinations of several parameters of one budget stop with
 <span class="r-in"><span>  <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>fit <span class="op">=</span> <span class="va">fit</span>, marglik <span class="op">=</span> <span class="va">marglik</span>, prior_weights <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">}</span></span></span>
 <span class="r-in"><span></span></span>
-<span class="r-in"><span><span class="co"># the same budget in both models: without f, x receives the whole budget</span></span></span>
+<span class="r-in"><span><span class="co"># the same budget in both models: without f, x keeps its prior of the</span></span></span>
+<span class="r-in"><span><span class="co"># model with f (gate_action = "remove") and all of the realized R-squared</span></span></span>
 <span class="r-in"><span><span class="va">models</span> <span class="op">&lt;-</span> <span class="fu"><a href="ensemble_inference.html">models_inference</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fu">fit_model</span><span class="op">(</span><span class="op">~</span> <span class="va">x</span><span class="op">)</span>, <span class="fu">fit_model</span><span class="op">(</span><span class="op">~</span> <span class="va">x</span> <span class="op">+</span> <span class="va">f</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">inference</span> <span class="op">&lt;-</span> <span class="fu"><a href="ensemble_inference.html">ensemble_inference</a></span><span class="op">(</span><span class="va">models</span>, parameters <span class="op">=</span> <span class="st">"mu_f"</span>,</span></span>
 <span class="r-in"><span>  is_null_list <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu_f <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="cn">TRUE</span>, <span class="cn">FALSE</span><span class="op">)</span><span class="op">)</span>, conditional <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>

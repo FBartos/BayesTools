@@ -72,7 +72,8 @@ for quantities that are undefined on some
 fitted draws (the catalog definedness, e.g. variance proportions when
 no allocation component is active), the reason; those draws are omitted,
 and the prior density and atom masses are conditional on definedness.
-For an R-squared term share the reason is term_included and
+For an R-squared term share (its share of the realized total under
+either gate_action of prior_R2()) the reason is term_included and
 omitted_undefined_draws gives the number of closed draws.
 For a within-block mean-variance share, positive_block_variance omits
 draws where the block variance is zero. Its omitted_undefined_draws
@@ -114,7 +115,7 @@ labels.
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9037</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9038</span>
       </span>
     </div>
 
@@ -234,7 +235,8 @@ gives the constant.</p></dd>
 fitted draws (the catalog <code>definedness</code>, e.g. variance proportions when
 no allocation component is active), the reason; those draws are omitted,
 and the prior density and atom masses are conditional on definedness.
-For an R-squared term share the reason is <code>term_included</code> and
+For an R-squared term share (its share of the realized total under
+either <code>gate_action</code> of <code><a href="prior_R2.html">prior_R2()</a></code>) the reason is <code>term_included</code> and
 <code>omitted_undefined_draws</code> gives the number of closed draws.
 For a within-block mean-variance share, <code>positive_block_variance</code> omits
 draws where the block variance is zero. Its <code>omitted_undefined_draws</code>

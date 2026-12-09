@@ -21,7 +21,7 @@ prior distributions; one specification can serve several budgets."><meta name="r
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9037</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9038</span>
       </span>
     </div>
 
@@ -119,7 +119,14 @@ every model; <code>"linked"</code> uses Beta(\(A_M\), b), so the first shape of
 <dd><p>concentrations of the retained units:
 <code>"inherited"</code> (default) keeps the concentrations of the allocation;
 <code>"fixed_total"</code> rescales them in every model to the sum of the
-concentrations of the allocation.</p></dd>
+concentrations of the allocation (under the kernel laws, whose units are the
+coded coefficients, the full model's too). Both <code>convention</code> and
+<code>concentration</code> shape the prior of a model with fewer units under
+<code>gate_action = "redistribute"</code> of <code><a href="prior_R2.html">prior_R2()</a></code>; under its default
+<code>"remove"</code>, every model keeps the prior of the full model with the
+declared concentrations of the allocation, and a non-default value is
+refused for a budget whose models can lack some of its units (gates, a
+spike-and-slab total, or a term that the formula lacks).</p></dd>
 
 
 <dt id="arg-sigma">sigma<a class="anchor" aria-label="anchor" href="#arg-sigma"></a></dt>
@@ -186,6 +193,7 @@ their validated input invisibly.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   terms:      age, sex</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   total:      Beta(2, 2) in the full model; Beta(A_M, 2) in a model with retained concentration A_M</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   allocation: Dirichlet(1, 1), retained terms keep their concentrations; each coded coefficient has its term's concentration</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   gate action: remove (a model without some terms keeps the prior of the full model; their shares are not allocated)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   scale:      coefficients in units of 'sigma'</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   contrast:   orthonormal (factor terms only)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
@@ -194,6 +202,7 @@ their validated input invisibly.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   terms:      treatment</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   total:      Beta(1, 1) in the full model; Beta(A_M, 1) in a model with retained concentration A_M</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   allocation: concentration 1 of the single term (of each coded coefficient under the kernel laws)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   gate action: remove (a model without some terms keeps the prior of the full model; their shares are not allocated)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   scale:      coefficients in units of 'sigma'</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   contrast:   orthonormal (factor terms only)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
