@@ -2510,10 +2510,45 @@ zero, an inclusion gate, an external SD source, or a budget fixed share at
 one), CAR or known group covariance (all decided when the block resolves its
 parameterization), or a rank-deficient design or nothing to absorb (decided
 by `.bt_random_effect_mean_fallbacks()` for the blocks that pass those
-checks). The first block in translation order that
+checks). The default also compiles the structured blocks `cs`, `hcs`,
+`ar1`, and `har` noncentered when they pass the first checks, with the
+reason `"default noncentered parameterization: <structure>"`
+(`.bt_random_effect_mean_default_structure_reason()`): their mean-centered
+conditionals mixed far worse than their noncentered latents (glmmBMA's
+sleepstudy runs), so they enter the planner only through the second plan
+below, and it can give their absorbable terms to other blocks. Their own `random_block()` request
+still mean-centers them (unlike CAR, which it refuses); the parameterization
+changes only the sampling, not the model. The first block in translation order that
 cannot be mean-centered falls back and the rest are translated again without
-it, until all remaining blocks can be; then each block left out for having
-nothing to absorb is added back, the first in translation order first,
+it, until all remaining blocks can be. An explicit block-level
+`"mean_centered"` request outranks blocks that are mean-centered only by the
+default: when the translation stops at an explicit block that has nothing to
+absorb and no parent, the default blocks before it in the translation order
+of the blocks that remain are tried one at a time, in that order, each by
+translating all blocks again without that block alone, and the first whose
+leaving out lets the translation finish without refusing an explicit block
+falls back (the rescued block). The planner then continues from that
+translation alone, exactly as for an explicit noncentered request on the
+rescued block, except that the add-back step below tries the rescued block
+too, after the others; so a rescue compiles the model of an explicit
+noncentered request on the rescued block, or, when the rescued block is
+added back, of explicit noncentered requests on the blocks that stay out
+(`.expect_rescue_identity()` in the tests). In `~ x + (1 | k) + ar1(t | h)`
+with `h` explicit, `k` falls back and `h` absorbs the intercept. In `~ x +
+v + re(0 + x | g, name = 'a') + re(1 + x | h, name = 'e') + re(1 + x + v |
+k, name = 'b') + re(0 + x + v | g, name = 'c0')` with `e` explicit, leaving
+out `a` lets `b` take every term, `c0` falls back, and `a` is added back as
+the parent of `e`. The rescued block's reason names the explicit block it
+yields to and, when the last enlarged set fails at another block, that
+block too (`.bt_random_effect_mean_fallback_reason()`). When no single
+default block does, the explicit block is refused as before, as are an
+explicit rank-deficient block and an explicit block whose terms another
+explicit block takes; there is no joint search, so `~ x + (1 + x | k) + (1
+| q) + (1 + x | g) + (1 | sub)` with only `sub` explicit is refused, as it
+is with `k` explicitly noncentered. Models that compiled without this step
+are unchanged. Then each block left out for having
+nothing to absorb is added back, the first in translation order (of the
+blocks other than the rescued one) first,
 whenever every block of the enlarged set can be mean-centered (it may take
 the terms of a remaining block that becomes its child), repeated until none
 can be added. So no block that was left out can be added on its own; there
@@ -2527,6 +2562,31 @@ first, and a parent links one child, the first (`~ x + (1 | g) + (1 | g:h) +
 (1 | g:j)` keeps `g` and `g_h`; with the children swapped, `g` and `g_j`).
 The losing child's reason names its parent block as already linked to the
 other child.
+The structured default yields to explicit requests: when this plan (steps,
+rescue and add-back) refuses one for having nothing to absorb and no
+parent, the formula compiler plans the formula once more, with the same
+steps, with the structured default blocks compiled as ordinary default
+blocks (`mean_centering_serves`; for a formula that compiled before the
+structured default, the plan it had then) and keeps that plan when it
+refuses no explicit request. Otherwise the first refusal stands, also when
+the second plan's recompilation or planning stops with an error (such as
+the dense compiler limits for a block that the first plan compiled
+group-local); a rank refusal, which no plan changes, starts no second plan.
+A structured block the second plan mean-centers records `"default
+hierarchical centering around absorbed fixed terms; the default noncentered
+parameterization of its <structure> yields to the block '<name>', which
+requests mean centering"` (the refused block) when it is the mean-centered
+parent of the refused block or of such a parent, and otherwise `"default
+hierarchical centering around absorbed fixed terms; it follows the default
+because the block '<name>' requests mean centering"`; one it leaves out
+keeps its first compilation and the structured-default reason. The
+warnings of the second compilations are raised only for the blocks the
+kept plan mean-centers. In `~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t |
+h)` with `h` nested in `g` and only `h` explicit, `g` takes the intercept
+and is the parent of `h`, the model of explicit requests on `g` and `h`;
+with `u + ar1(u | m)` added (`u` an index in the fixed part), `m` also
+takes `u` and follows the default. The compiler emits the kept plan's
+translations without resolving them again.
 The remaining blocks are those that their own `random_block()` requests would
 mean-center, and the two specifications compile the same model. A block that
 falls back there is compiled again noncentered; that compilation does not
@@ -2651,7 +2711,10 @@ the LKJ factor, the CS prefix recurrence, and the AR(1) recurrence. Free LKJ pri
 `dbt_lkj_cpc` nodes, so their bounded slice samplers evaluate the model only
 inside `(0, 1)`. Bridge sampling compares the persisted translation by
 identity when it rebuilds the design. CAR blocks and known group covariance
-are not mean-centered; `auto` never resolves to it.
+are not mean-centered; `auto` never resolves to it. A design saved while the
+default still mean-centered structured blocks records them with origin
+`"default"` and resolution `"mean_centered"`, and its rebuilds replay that
+record like any other.
 
 Random-effect catalog names use `(formula) owner: quantity(arguments)`.
 Parentheses contain coefficient or parameter names; square brackets contain

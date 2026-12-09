@@ -212,10 +212,16 @@
 # 'mean_centering_default': the block's "mean_centered" request is the
 # top-level default of prior_random() (.bt_random_mean_centering_default()),
 # which compiles a block that cannot be mean-centered noncentered and records
-# why; an explicit random_block() request is refused there instead.
+# why; an explicit random_block() request is refused there instead. The
+# default also compiles a structured block that can be mean-centered
+# noncentered (.bt_random_effect_mean_default_structure_reason(); the result
+# then has 'structured_default' TRUE), which an explicit request mean-centers.
 # 'mean_centering_fallback': the reason such a block cannot be mean-centered
 # when the reason is found outside this function (a budget-owned SD fixed at
 # zero, or nothing for the block to absorb; .bt_random_effect_mean_fallbacks()).
+# 'mean_centering_serves': the name of the block whose explicit request the
+# structured default yields to; the default then mean-centers a structured
+# block as any other block.
 .bt_random_effect_resolve_parameterization <- function(block_prior, prior_list,
                                                        sd_binding,
                                                        row_indexed_external_sd,
@@ -226,7 +232,8 @@
                                                        structure = NULL,
                                                        group_covariance = NULL,
                                                        mean_centering_default = FALSE,
-                                                       mean_centering_fallback = NULL){
+                                                       mean_centering_fallback = NULL,
+                                                       mean_centering_serves = NULL){
 
   requested <- .bt_random_effect_parameterization_requested(block_prior)
   policy <- .bt_random_effect_auto_parameterization_policy()
@@ -261,8 +268,16 @@
       return(list(requested = requested, resolved = "noncentered",
         reason = paste0("mean centering unavailable: ", unavailable), policy = policy))
     }
-    return(list(requested = requested, resolved = "mean_centered",
-      reason = .bt_random_effect_mean_default_reason, policy = policy))
+    noncentered_structure <- .bt_random_effect_mean_default_structure_reason(structure)
+    if(!is.null(noncentered_structure) && is.null(mean_centering_serves)){
+      return(list(requested = requested, resolved = "noncentered",
+        reason = noncentered_structure, policy = policy, structured_default = TRUE))
+    }
+    return(list(requested = requested, resolved = "mean_centered", reason = if(is.null(noncentered_structure)){
+      .bt_random_effect_mean_default_reason
+    }else{
+      .bt_random_effect_mean_default_structure_yields_reason(structure, mean_centering_serves)
+    }, policy = policy))
   }
   if(identical(requested, "mean_centered")){
     if(!isTRUE(eligibility$ok)){
@@ -1067,6 +1082,46 @@
   }
 
   NULL
+}
+
+# Structures that the top-level mean-centering default compiles noncentered
+# although they can be mean-centered: the structured blocks, whose
+# mean-centered conditionals mix far worse than their noncentered latents
+# (glmmBMA's sleepstudy runs of 2026-12; the maintainer's decision). Their
+# reason, which names the structure, or NULL; an explicit
+# random_block(parameterization = "mean_centered") still mean-centers them.
+.bt_random_effect_mean_default_noncentered_structures <- c(
+  cs  = "compound-symmetry structure",
+  hcs = "heterogeneous compound-symmetry structure",
+  ar1 = "AR(1) structure",
+  har = "heterogeneous AR(1) structure"
+)
+
+.bt_random_effect_mean_default_structure_reason <- function(structure){
+
+  labels <- .bt_random_effect_mean_default_noncentered_structures
+  if(length(structure) != 1L || !isTRUE(structure %in% names(labels))){
+    return(NULL)
+  }
+  paste0("default noncentered parameterization: ", labels[[structure]])
+}
+
+# The reason of a structured block that the default mean-centers after all,
+# for the explicit request of the block 'serves' (.bt_random_effect_mean_fallbacks()).
+.bt_random_effect_mean_default_structure_yields_reason <- function(structure, serves){
+
+  paste0(.bt_random_effect_mean_default_reason, "; the default noncentered parameterization of its ",
+         .bt_random_effect_mean_default_noncentered_structures[[structure]], " yields to the block '", serves,
+         "', which requests mean centering")
+}
+
+# The reason of a structured block that the default mean-centers in the same
+# plan without being a mean-centered parent that the request of the block
+# 'serves' needs (JAGS_formula()).
+.bt_random_effect_mean_default_structure_follows_reason <- function(serves){
+
+  paste0(.bt_random_effect_mean_default_reason, "; it follows the default because the block '", serves,
+         "' requests mean centering")
 }
 
 .bt_random_effect_mean_centering_check <- function(block_name, structure, group_covariance){
