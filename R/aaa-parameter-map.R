@@ -328,11 +328,16 @@ parameter_map_cache <- function(map, provider, key, compute){
   value
 }
 
-.bt_parameter_map_catalog <- function(map, predictor_scale = "original"){
+# The catalog view of a parameter map: on the predictor scale
+# 'predictor_scale', with the formula modifiers 'modifiers' ("declared" or
+# "applied", .bt_parameter_applied_map()) its quantities have.
+.bt_parameter_map_catalog <- function(map, predictor_scale = "original",
+                                      modifiers = "declared"){
 
   out <- list(
     schema_version = map$schema_version,
     predictor_scale = predictor_scale,
+    modifiers = modifiers,
     quantities = map$quantities,
     aliases = map$aliases,
     relationships = map$relationships

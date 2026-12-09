@@ -18,7 +18,12 @@
 \usage{
 parameter_catalog(object, ...)
 
-\method{parameter_catalog}{BayesTools_fit}(object, transform_scaled = TRUE, ...)
+\method{parameter_catalog}{BayesTools_fit}(
+  object,
+  transform_scaled = TRUE,
+  apply_modifiers = FALSE,
+  ...
+)
 
 parameter_catalog_schema()
 
@@ -63,6 +68,34 @@ parameter_transform_jacobian(values, transform)
 random-effect quantities of blocks with scaled predictors are those of the
 original scale (\code{TRUE}, the default) or of the fitted scale of the
 standardized predictors (\code{FALSE}), as for \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}}.}
+
+\item{apply_modifiers}{for the catalog of a fitted model, whether its
+quantities have the formula modifiers of their priors (\code{multiply_by})
+applied (\code{TRUE}) or are the declared parameters (\code{FALSE}, the default).
+With \code{TRUE}, \code{parameter_draws()} of a selection from the catalog returns
+a fixed coefficient or factor cell with a multiplier \code{m} as \code{m * beta}, a
+random-effect or allocated SD as \verb{|m| * sd} and a variance as
+\code{m^2 * var}, on either predictor scale. A multiplier that is an
+expression is evaluated per draw. On the original scale, an SD that
+combines fitted columns with different multipliers is that of the
+effective covariance \verb{M diag(m) Sigma diag(m) M'}. Correlations and
+variance shares are unchanged for one multiplier per block, and are
+those of the effective covariance otherwise; quantities without a
+modifier, the intercepts, R-squared quantities and inclusion indicators
+are unchanged. Identifiers, names and aliases are those of the declared
+catalog; the display scale of an applied quantity names its multiplier.
+A multiplier that is zero with positive prior probability (certified
+from its declaration) and a saved fit whose priors declare a multiplier
+that its design does not record are refused (classes
+\code{BayesTools_apply_modifiers_gated} and \code{BayesTools_apply_modifiers_refit}),
+as are a fixed coordinate or SD parameter shared by different
+multipliers (\code{BayesTools_apply_modifiers_undefined}).
+\code{parameter_prior_density()} and \code{parameter_transform()} of an applied
+quantity, and the gate states of one whose atoms a multiplier could move,
+arrive in a later version (class
+\code{BayesTools_apply_modifiers_unsupported}); quantities without a modifier
+give their declared results. \code{\link[=parameter_declared_prior]{parameter_declared_prior()}} always
+describes the declared parameter.}
 
 \item{catalog}{a \code{BayesTools_parameter_catalog} object.}
 

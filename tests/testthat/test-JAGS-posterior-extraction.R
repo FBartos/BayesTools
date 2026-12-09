@@ -920,7 +920,8 @@ test_that("random SD unscaling ignores obsolete term-name metadata", {
       posterior = posterior,
       random_sd_cols = colnames(posterior),
       formula_scale = formula_scale,
-      prefix = "mu"
+      prefix = "mu",
+      apply_modifiers = FALSE
     ),
     posterior
   )

@@ -100,7 +100,7 @@
 #' @param include_pairwise whether to add the pairwise Bayes factors of the
 #' statements with more than two hypotheses (see More than two hypotheses), as
 #' a second table. It has no effect on a request without such a statement.
-#' @param namespace,component,transform_scaled,conditional,density_control,n_samples
+#' @param namespace,component,transform_scaled,apply_modifiers,conditional,density_control,n_samples
 #' arguments of the method for a fitted model, passed to
 #' [hypothesis_BF_model()], which documents them: the component of the model
 #' that the statements refer to (\code{namespace}: the formula parameter such
@@ -588,6 +588,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
 hypothesis_BF.BayesTools_fit <- function(posterior, hypothesis, namespace = NULL,
                                          component = NULL,
                                          transform_scaled = FALSE,
+                                         apply_modifiers = FALSE,
                                          conditional = TRUE, logBF = FALSE,
                                          BF01 = FALSE, seed = NULL,
                                          density_method = "KDE",
@@ -608,6 +609,7 @@ hypothesis_BF.BayesTools_fit <- function(posterior, hypothesis, namespace = NULL
     namespace           = namespace,
     component           = component,
     transform_scaled    = transform_scaled,
+    apply_modifiers     = apply_modifiers,
     conditional         = conditional,
     logBF               = logBF,
     BF01                = BF01,

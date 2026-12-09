@@ -19,13 +19,28 @@
 #'   posterior interface. An affected fixed factor cell without a scalar
 #'   display route raises `BayesTools_parameter_plot_scale_unavailable`.
 #'   Use `FALSE` for the fitted scale. Budget shares, totals and rates are unitless.
+#' @param apply_modifiers Whether to request the quantity with the formula
+#'   modifiers of its prior (`multiply_by`) applied. Plots of applied
+#'   quantities arrive in a later version: `TRUE` is refused for a fit that
+#'   declares a modifier (class `BayesTools_apply_modifiers_unsupported`), as
+#'   is a selection of an applied quantity; a fit without one, and the
+#'   quantities of an applied selection that no modifier changes, give the
+#'   declared result.
 #' @return A named `as_mixed_posteriors` list with one scalar posterior.
 #' @seealso [parameter_mixed_posterior()], [parameter_relationships()]
 #' @export
-parameter_plot_samples <- function(fit, selection, conditional = FALSE, transform_scaled = TRUE){
+parameter_plot_samples <- function(fit, selection, conditional = FALSE, transform_scaled = TRUE,
+                                   apply_modifiers = FALSE){
 
+  if(!inherits(fit, "BayesTools_fit")){
+    stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
+  }
+  apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "parameter_plot_samples()", fit)
+  .bt_parameter_selection_scale(fit, selection)
+  selection <- .bt_apply_modifiers_declared_selection(fit, selection, "parameter_plot_samples()")
   values <- parameter_mixed_posterior(fit, selection, conditional = conditional,
-                                      transform_scaled = transform_scaled)
+                                      transform_scaled = transform_scaled,
+                                      apply_modifiers = FALSE)
   q <- selection$quantities
   key <- q$extraction_key[[1L]]
   name <- q$canonical_name
@@ -47,7 +62,7 @@ parameter_plot_samples <- function(fit, selection, conditional = FALSE, transfor
     if(length(owner) && owner %in% names(prior_list) && !is.prior.factor(prior_list[[owner]]) &&
        !is.prior.vector(prior_list[[owner]])){
       return(as_mixed_posteriors(fit, parameters = owner,
-        conditional = if(conditional) owner, transform_scaled = TRUE))
+        conditional = if(conditional) owner, transform_scaled = TRUE, apply_modifiers = FALSE))
     }
     if(!identical(.bt_R2_original_scale_factor(fit, q$formula_parameter, key$dependencies), 1)){
       stop(errorCondition(paste0("The original-scale plot of '", name,
@@ -63,5 +78,5 @@ parameter_plot_samples <- function(fit, selection, conditional = FALSE, transfor
   }
   attr(out, "prior_list") <- stats::setNames(list(prior_none()), name)
   class(out) <- c("as_mixed_posteriors", "mixed_posteriors", "list")
-  out
+  .bt_apply_modifiers_mark_declared(out)
 }

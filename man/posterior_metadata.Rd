@@ -95,6 +95,11 @@ remain usable. Atom/support refusals use
 \code{BayesTools_formula_atoms_unavailable} and
 \code{BayesTools_formula_support_unavailable}, inheriting
 \code{BayesTools_formula_measure_unavailable}.}
+\item{\code{"apply_modifiers"}}{\code{TRUE} when the draws are of quantities
+with their formula modifiers (\code{multiply_by}) applied (a selection of
+\code{parameter_catalog(fit, apply_modifiers = TRUE)}), \code{FALSE} when
+they are the declared quantities. Draws with applied modifiers carry no
+coefficient-space linear weights.}
 \item{\code{"linear_weight_space"}}{\code{"coefficient"} for coefficient
 recipes, or \code{"formula_contribution"} for fitted design rows and compiled
 multipliers. Contribution weights never pass through coefficient C/A again.

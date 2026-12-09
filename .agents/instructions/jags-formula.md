@@ -2010,6 +2010,32 @@ selection of the fitted-scale catalog when the fit has scaled predictors. For
 an unscaled fit, the posterior accepts either catalog view with either setting.
 For a scalar random-effect component trace, resolve the same catalog selection
 with `parameter_diagnostic_owner()` and pass its owner to `JAGS_diagnostics()`.
+
+The catalog and selection header also records `modifiers`: `"declared"`
+(the parameters as their priors declare them) or `"applied"`
+(`parameter_catalog(fit, apply_modifiers = TRUE)`, `R/apply-modifiers.R`).
+The applied catalog has the ids, names and aliases of the declared one, built
+from it per scale and kept in the parameter-map runtime cache; each modified
+row carries `extraction_key$modifier` (route, declarations, nodes, label,
+laws, gated, undefined) and a display scale naming the multiplier.
+`parameter_draws()` multiplies fixed coefficients and factor cells by `m`,
+SDs by `|m|` and variances by `m^2` after their declared draws (route
+`"multiply"`; an expression multiplier per draw); an original-scale SD of a
+scaled block that combines columns of different multipliers is read from the
+effective covariance `M diag(m) Sigma diag(m) M'` (route `"effective"`,
+`.apply_random_sd_unscale(apply_modifiers = TRUE)`). Correlations, variance
+shares, intercepts, R2 and inclusion quantities keep their declared draws.
+A multiplier certified zero with positive prior probability from its
+declaration, a coordinate or SD leaf shared by different multipliers, and a
+saved design that does not record a declared SD multiplier are refused under
+`TRUE`. Every other function refuses `TRUE` for a fit or samples with a
+modifier (`BayesTools_apply_modifiers_unsupported`) and gives the declared
+result otherwise; prior densities, transforms and gate states of applied
+selections follow the declared quantity only where no applied law is needed.
+Internal helpers take the switch without a default; bridge sampling, the SD
+and atom unscaling of the stored laws and the provider's prior draws pass
+`FALSE`. The fitted-scale map, plan and prior-density caches key on it.
+Selections of schema version 2 are read as `"declared"`.
 Factor coordinates may share an indicator, and a certified single ordered
 increment uses the mixture indicator on its total.
 The fit-cache key of the tests contains

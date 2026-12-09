@@ -3473,10 +3473,12 @@ test_that("the formula design is an input of the memo of the transformed prior d
   memo <- .bt_prior_density_memo(setup$fit)
   with_design <- .generate_transformed_prior_densities(
     prior_list, columns, formula_scale, memo = memo,
-    formula_design = .bt_formula_designs_random_unscale_view(attr(setup$fit, "formula_design"))
+    formula_design = .bt_formula_designs_random_unscale_view(attr(setup$fit, "formula_design")),
+    apply_modifiers = FALSE
   )
   without_design <- .generate_transformed_prior_densities(
-    prior_list, columns, formula_scale, memo = memo
+    prior_list, columns, formula_scale, memo = memo,
+    apply_modifiers = FALSE
   )
   # the memo does not hand the densities of one design to a call with another
   expect_false(is.null(with_design[["mu__xREx__id_x"]]))
@@ -3487,7 +3489,8 @@ test_that("the formula design is an input of the memo of the transformed prior d
   )
   again <- .generate_transformed_prior_densities(
     prior_list, columns, formula_scale, memo = memo,
-    formula_design = .bt_formula_designs_random_unscale_view(attr(setup$fit, "formula_design"))
+    formula_design = .bt_formula_designs_random_unscale_view(attr(setup$fit, "formula_design")),
+    apply_modifiers = FALSE
   )
   expect_identical(again[["mu__xREx__id_x"]], with_design[["mu__xREx__id_x"]])
 })

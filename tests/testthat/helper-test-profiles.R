@@ -38,6 +38,7 @@ bayestools_test_profile_contexts <- list(
     "distributions-tools",
     "distributions-weightfunctions",
     "draws-metadata",
+    "apply-modifiers",
     "exported-schemas-and-aliases",
     "factor-interaction-coefficients",
     "factor-slice-kernel",

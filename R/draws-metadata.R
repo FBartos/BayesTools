@@ -172,6 +172,9 @@
     transform_scaled = function(value){
       if(isTRUE(value) || isFALSE(value)) NULL else "it must be TRUE or FALSE"
     },
+    apply_modifiers = function(value){
+      if(isTRUE(value) || isFALSE(value)) NULL else "it must be TRUE or FALSE"
+    },
     condition = function(value){
       if(!is.list(value) || is.null(names(value)) ||
          !all(names(value) %in% .bt_meta_condition_names)){
@@ -339,7 +342,7 @@
   "formula_state", "measure_unavailable", "model_probabilities",
   "prior_context", "prior_densities", "posterior_density",
   "posterior_densities", "posterior_ordinate", "posterior_ordinates",
-  "formula_parameter", "log_intercept", "formula_scale", "transform_scaled",
+  "formula_parameter", "log_intercept", "formula_scale", "transform_scaled", "apply_modifiers",
   "condition", "linear_weights", "linear_weight_space", "linear_offset", "joint_prior_transformation", "hypothesis_evaluation",
   "quantities", "original_scale_quantities", "level_quantities",
   "output_transformations"
@@ -492,7 +495,25 @@
   for(field in names(fields)){
     meta[[field]] <- fields[[field]]
   }
+  .bt_meta_modifiers_weight_space_check(meta$apply_modifiers, meta$linear_weight_space)
   .bt_meta_write(x, meta, fingerprint)
+}
+
+# The formula modifiers of draws ('apply_modifiers') and the coordinate space
+# of their linear weights ('linear_weight_space') are validated together:
+# coefficient weights describe the declared coefficients, so draws with the
+# modifiers applied carry formula-contribution weights (which include the
+# compiled multipliers) or none.
+.bt_meta_modifiers_weight_space_check <- function(apply_modifiers, linear_weight_space){
+
+  if(isTRUE(apply_modifiers) && identical(linear_weight_space, "coefficient")){
+    .bt_stop_refit_required(
+      "Draws with applied formula modifiers ('apply_modifiers = TRUE') cannot carry linear weights of ",
+      "the declared coefficients. Recreate the posterior with this version of BayesTools."
+    )
+  }
+
+  invisible(TRUE)
 }
 
 # One row-subsetting operation for every row-aligned metadata field. Producers
@@ -740,7 +761,7 @@
   "prior_context", "posterior_density", "posterior_densities",
   "posterior_ordinate", "posterior_ordinates", "condition", "linear_weights",
   "quantities", "output_transformations", "measure_unavailable", "linear_weight_space",
-  "ordered_source"
+  "ordered_source", "apply_modifiers"
 )
 
 .bt_formula_state_validate <- function(value){
@@ -1066,6 +1087,11 @@ posterior_measure_check <- function(x, measure, column = NULL){
 #'   \code{BayesTools_formula_atoms_unavailable} and
 #'   \code{BayesTools_formula_support_unavailable}, inheriting
 #'   \code{BayesTools_formula_measure_unavailable}.}
+#'   \item{\code{"apply_modifiers"}}{\code{TRUE} when the draws are of quantities
+#'   with their formula modifiers (\code{multiply_by}) applied (a selection of
+#'   \code{parameter_catalog(fit, apply_modifiers = TRUE)}), \code{FALSE} when
+#'   they are the declared quantities. Draws with applied modifiers carry no
+#'   coefficient-space linear weights.}
 #'   \item{\code{"linear_weight_space"}}{\code{"coefficient"} for coefficient
 #'   recipes, or \code{"formula_contribution"} for fitted design rows and compiled
 #'   multipliers. Contribution weights never pass through coefficient C/A again.
@@ -1256,6 +1282,7 @@ Math.marginal_posterior.factor <- .bt_draws_math
   space <- .bt_meta_get(x, "linear_weight_space")
   if(is.null(space)) .bt_stop_refit_required(
     "Stored linear prior weights have no supported coordinate space. Recreate the posterior with this version of BayesTools.")
+  .bt_meta_modifiers_weight_space_check(.bt_meta_get(x, "apply_modifiers"), space)
   context <- .bt_meta_get(x, "prior_context")
   if(length(context$transforms)) .bt_formula_context_check(context)
   if(identical(space, "formula_contribution") && (!is.null(context$formula_scale) && length(context$formula_scale))){

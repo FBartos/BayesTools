@@ -5,14 +5,22 @@
 # once per distinct set of inputs and reused by later calls, which return the
 # very objects the first call built. 'formula_design' is the part of the fitted
 # design that the original-scale random-effect SDs need (see
-# .prior_density_context()); it is one of the inputs of the memo.
+# .prior_density_context()); it is one of the inputs of the memo, as is
+# 'apply_modifiers' (the densities of the declared coefficients, FALSE, are
+# the only ones computed in this version).
 .generate_transformed_prior_densities <- function(prior_list, column_names, formula_scale = NULL,
                                                   conditional = NULL, conditional_rule = "AND",
                                                   condition_event = NULL,
                                                   n_grid = .prior_linear_density_default_grid(),
                                                   tail_prob = .prior_linear_density_tail_prob(),
                                                   parameters = NULL, memo = NULL,
-                                                  formula_design = NULL){
+                                                  formula_design = NULL,
+                                                  apply_modifiers){
+
+  check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
+  if(apply_modifiers){
+    stop("Internal error: transformed prior densities of applied modifiers are not available.", call. = FALSE)
+  }
 
   # The densities describe monitored coefficient columns, which are the raw
   # JAGS nodes: a formula prior's 'multiply_by' scales only the linear
@@ -21,7 +29,7 @@
 
   entry <- .bt_prior_density_memo_entry(memo, list(
     prior_list, column_names, formula_scale, conditional, conditional_rule,
-    condition_event, n_grid, tail_prob, formula_design
+    condition_event, n_grid, tail_prob, formula_design, apply_modifiers
   ))
   context <- entry$context
   if(is.null(context)){
@@ -347,7 +355,8 @@ transformed_prior_density <- function(prior_list, column_names, formula_scale = 
     prior_list    = prior_list,
     column_names  = parameter,
     formula_scale = formula_scale,
-    parameters    = owners
+    parameters    = owners,
+    apply_modifiers = FALSE
   )
   .bt_formula_measure_check(prior_densities, "prior_density", parameter)
   law <- prior_densities[[parameter]]

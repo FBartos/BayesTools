@@ -23,6 +23,7 @@ ensemble_estimates_table(
   transform_factors = FALSE,
   formula_prefix = TRUE,
   transform_scaled = FALSE,
+  apply_modifiers = FALSE,
   formula_scale = NULL
 )
 
@@ -185,6 +186,15 @@ retains the identifiable summaries. Estimated marginal means of
 \code{\link[=marginal_estimates_table]{marginal_estimates_table()}} are
 predictions at the stated predictor values, which do not depend on the
 standardization, and are not changed. Defaults to \code{FALSE}.}
+
+\item{apply_modifiers}{whether the reported quantities have the formula
+modifiers of their priors (\code{multiply_by}) applied: a coefficient
+\code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
+declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Tables of
+applied quantities arrive in a later version: \code{TRUE} is refused for
+a fit or samples that declare a modifier (class
+\code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
+without one give the declared table. Defaults to \code{FALSE}.}
 
 \item{formula_scale}{named list containing standardization information
 (mean and sd) for each standardized predictor, together with the fitted

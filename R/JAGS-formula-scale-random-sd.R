@@ -58,6 +58,13 @@
 #   (.random_sd_external_relative_sd()).
 # @param prior_list the prior list of the fit, for the fixed allocation
 #   coordinates of a block with an external SD source.
+# @param apply_modifiers TRUE gives the SDs of the effective covariance (the
+#   SDs of the columns times the 'multiply_by' multipliers of their SD
+#   priors, read from 'multiplier_state'): the applied original-scale SDs,
+#   which no multiplier leaves without a value; a leaf shared by columns of
+#   different multipliers has no single applied SD and is treated as a
+#   shared leaf that is not certified. The correlations are those of the
+#   effective covariance under either value.
 # @param targets the columns the caller reads (NULL: all): a block with an
 #   external SD source whose correlation coordinates are not among them is
 #   neither converted nor refused
@@ -69,9 +76,11 @@
                                      shared_leaf = c("stop", "na", "select"),
                                      multiplier_state = posterior,
                                      prior_list = NULL,
-                                     targets = NULL){
+                                     targets = NULL,
+                                     apply_modifiers){
 
   shared_leaf <- match.arg(shared_leaf)
+  check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
 
   if(length(random_sd_cols) == 0){
     return(posterior)
@@ -102,7 +111,8 @@
       shared_leaf = shared_leaf,
       multiplier_state = multiplier_state,
       prior_list = prior_list,
-      targets = targets
+      targets = targets,
+      apply_modifiers = apply_modifiers
     ))
   }
 
@@ -137,7 +147,8 @@
                                             shared_leaf = "stop",
                                             multiplier_state = posterior,
                                             prior_list = NULL,
-                                            targets = NULL){
+                                            targets = NULL,
+                                            apply_modifiers){
 
   if(length(column_groups) == 0L){
     return(posterior)
@@ -236,6 +247,22 @@
         multiplier_draws <- NULL
       }
     }
+    # applied modifiers: the SDs of the effective covariance, whose columns
+    # have the SDs m_j * sd_j (a leaf of columns of different multipliers
+    # has no single applied SD; below)
+    effective_multipliers <- NULL
+    if(apply_modifiers && !external){
+      effective_multipliers <- .random_sd_multiplier_draws(
+        if(is.list(group$sd_multiply_by)) group$sd_multiply_by else vector("list", ncol(M)),
+        multiplier_state, formula_scale)
+      if(length(attr(effective_multipliers, "missing", exact = TRUE)) > 0L){
+        .bt_apply_modifiers_missing_stop(paste0("random-effect SDs of block '", group_key, "' are"),
+                                         attr(effective_multipliers, "missing", exact = TRUE))
+      }
+      multiplier_rows <- rep(TRUE, length(multiplier_rows))
+      multiplier_draws <- NULL
+      missing_multipliers <- character()
+    }
 
     if(external){
       source_sd <- .random_sd_external_relative_sd(random_term, multiplier_state, prior_list,
@@ -243,6 +270,9 @@
       source_cor <- external_cor
     }else{
       source_sd <- posterior[, group$leaf_names_by_column, drop = FALSE]
+      if(!is.null(effective_multipliers)){
+        source_sd <- source_sd * effective_multipliers
+      }
       source_cor <- .random_sd_correlation_draws(
         posterior = posterior,
         prefix = prefix,
@@ -339,7 +369,8 @@
         leaf_names_by_column = group$leaf_names_by_column,
         target_columns = column_index,
         correlated = !is.null(source_cor)
-      )){
+      ) || (!is.null(effective_multipliers) &&
+            length(unique(lapply(group$sd_multiply_by[column_index], function(m) if(is.null(m)) 1 else m))) > 1L)){
         if(identical(shared_leaf, "na")){
           posterior[, sd_col] <- NA_real_
           unavailable_leaves <- c(unavailable_leaves, sd_col)

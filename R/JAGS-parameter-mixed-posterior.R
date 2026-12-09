@@ -149,6 +149,14 @@
 #'   draws, the declared support and atoms, and the prior density share the
 #'   scale. Fits without scaled predictors, and quantities that the scaling
 #'   does not affect, are unchanged.
+#' @param apply_modifiers whether the quantity has the formula modifiers of
+#'   its prior (`multiply_by`) applied (see [parameter_catalog()]). Mixed
+#'   posteriors of applied quantities arrive in a later version: `TRUE` is
+#'   refused for a fit that declares a modifier (class
+#'   `BayesTools_apply_modifiers_unsupported`), as is a selection of an
+#'   applied quantity; a fit without one, and the quantities of an applied
+#'   selection that no modifier changes, give the declared result. The draw
+#'   metadata record the value (`apply_modifiers`).
 #'
 #' @return A numeric vector of class `mixed_posteriors`,
 #'   `mixed_posteriors.simple`, `marginal_posterior.simple`, and
@@ -159,14 +167,16 @@
 #'   [posterior_metadata()], [posterior_atoms_free()]
 #' @export
 parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
-                                      transform_scaled = TRUE){
+                                      transform_scaled = TRUE, apply_modifiers = FALSE){
 
   if(!inherits(fit, "BayesTools_fit")){
     stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
   }
   check_bool(conditional, "conditional", allow_NA = FALSE)
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
+  apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "parameter_mixed_posterior()", fit)
   scale <- .bt_parameter_selection_scale(fit, selection)
+  selection <- .bt_apply_modifiers_declared_selection(fit, selection, "parameter_mixed_posterior()")
   if(nrow(selection$quantities) != 1L){
     stop("'selection' must contain exactly one parameter quantity.",
          call. = FALSE)
@@ -185,11 +195,11 @@ parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
     selection <- fitted$selection
   }
 
-  .bt_parameter_mixed_posterior(
+  .bt_meta_set(.bt_parameter_mixed_posterior(
     fit         = fit,
     selection   = selection,
     conditional = conditional
-  )
+  ), "apply_modifiers", FALSE)
 }
 
 #' Per-draw gate and point states of a catalog quantity
@@ -255,6 +265,17 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 
   if(!inherits(fit, "BayesTools_fit")){
     stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
+  }
+  if(identical(.bt_parameter_selection_modifiers(selection), "applied")){
+    # the states of an applied quantity: those of the declared quantity where
+    # its multiplier keeps them (.bt_apply_modifiers_gate_states())
+    .bt_parameter_selection_scale(fit, selection)
+    if(nrow(selection$quantities) != 1L){
+      stop("'selection' must contain exactly one parameter quantity.",
+           call. = FALSE)
+    }
+    states <- parameter_gate_states(fit, .bt_apply_modifiers_declared_rows(fit, selection), draws)
+    return(.bt_apply_modifiers_gate_states(selection$quantities[1L, , drop = FALSE], states))
   }
   fit <- .bt_parameter_selection_fit(fit, selection)
   if(nrow(selection$quantities) != 1L){
@@ -363,7 +384,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   quantity <- selection$quantities[1L, , drop = FALSE]
   name <- quantity$canonical_name
   original_sources <- as.matrix(.fit_to_posterior(fit))
-  draws <- .bt_parameter_draws_from_quantities(fit, quantity, model_samples = original_sources)
+  draws <- .bt_parameter_draws_from_quantities(fit, quantity, model_samples = original_sources,
+                                               apply_modifiers = FALSE)
   values <- unname(as.numeric(as.matrix(draws)[, 1L]))
   plan <- .bt_parameter_gate_plan(fit, quantity)
   if(isTRUE(conditional) && !is.null(plan$event_impossible)){

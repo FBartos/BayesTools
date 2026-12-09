@@ -1,0 +1,519 @@
+skip_if_not_test_profile("unit")
+
+# apply_modifiers: the catalog and parameter_draws() of quantities with the
+# 'multiply_by' of their priors applied (m * beta, |m| * sd, m^2 * var), the
+# classed refusals of TRUE elsewhere, the carriers (catalog and selection
+# 'modifiers', draw metadata 'apply_modifiers'), and the cache keys. The
+# identities are checked per draw against independent arithmetic on the
+# declared draws, the design, and JAGS_evaluate_formula().
+
+skip_if_not_installed("rjags")
+
+am_data <- local({
+  set.seed(11)
+  n <- 60L
+  data <- data.frame(
+    x = stats::rnorm(n, 10, 2),
+    z = stats::rnorm(n),
+    w = stats::rnorm(n),
+    f = factor(rep(c("a", "b", "c"), length.out = n)),
+    g = factor(rep(paste0("g", 1:6), each = n / 6L))
+  )
+  group <- stats::rnorm(6L, 0, 1)
+  slope <- stats::rnorm(6L, 0, 0.2)
+  y <- 1 + 0.3 * data$x + 0.5 * data$z + group[as.integer(data$g)] +
+    slope[as.integer(data$g)] * data$x + c(0, 0.4, -0.4)[as.integer(data$f)] + stats::rnorm(n)
+  list(data = data, y = y, y2 = 2 - 0.2 * data$x + stats::rnorm(n), n = n)
+})
+
+am_scaled <- function(prior, multiplier){
+  attr(prior, "multiply_by") <- multiplier
+  prior
+}
+
+am_sd_prior <- function() prior("normal", list(0, 1), list(0, Inf))
+
+am_fit <- function(formula, priors, random = NULL, prior_list = NULL, seed = 1L, add_parameters = NULL){
+
+  if(is.null(prior_list)) prior_list <- list(sigma = prior("normal", list(0, 2), list(0, Inf)))
+  suppressWarnings(suppressMessages(JAGS_fit(
+    model_syntax = "model{\nfor(i in 1:N){\n  y[i] ~ dnorm(mu[i], 1/pow(sigma, 2))\n}\n}",
+    data = list(y = am_data$y, N = am_data$n), prior_list = prior_list,
+    formula_list = list(mu = formula), formula_data_list = list(mu = am_data$data),
+    formula_prior_list = list(mu = priors), formula_scale_list = list(mu = list(x = TRUE)),
+    formula_random_prior_list = if(!is.null(random)) list(mu = random),
+    add_parameters = add_parameters,
+    chains = 1, adapt = 100, burnin = 150, sample = 200, seed = seed
+  )))
+}
+
+# the fits of the file, made once
+am_fits <- local({
+  fits <- NULL
+  function(){
+    if(!is.null(fits)) return(fits)
+    fits <<- list(
+      # no modifier
+      plain = am_fit(~ x + z + (1 + x | g), list(
+        intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
+        z = prior("normal", list(0, 1))), prior_random(sd = am_sd_prior())),
+      # a parameter multiplier on a scaled coefficient, a factor and a
+      # spike-and-slab, a number, and the SDs of a correlated block in units
+      # of sigma (one multiplier per block)
+      applied = am_fit(~ x + z + f + w + (1 + x | g), list(
+        intercept = prior("normal", list(0, 5)),
+        x = am_scaled(prior("normal", list(0, 1)), "sigma"),
+        z = am_scaled(prior("normal", list(0, 1)), 2),
+        f = am_scaled(prior_factor("mnormal", list(0, 1), contrast = "meandif"), "sigma"),
+        w = am_scaled(prior_spike_and_slab(prior("normal", list(0, 1)),
+                                           prior_inclusion = prior("beta", list(1, 1))), "sigma")),
+        prior_random(sd = am_scaled(am_sd_prior(), "sigma"))),
+      # an expression multiplier, a mixture, and a block with two multipliers
+      mixed = am_fit(~ x + z + (1 + x | g), list(
+        intercept = prior("normal", list(0, 5)),
+        x = am_scaled(prior("normal", list(0, 1)), "sigma + 1"),
+        z = am_scaled(prior_mixture(list(prior("normal", list(0, 1)), prior("normal", list(0, 0.5)))), "sigma")),
+        prior_random(g = random_block(sd = am_sd_prior(), terms = list(
+          intercept = am_scaled(am_sd_prior(), "sigma"), x = am_scaled(am_sd_prior(), 2)))))
+    )
+    fits
+  }
+})
+
+am_resolve <- function(fit, name, transform_scaled = TRUE, apply_modifiers = FALSE){
+  parameter_catalog_resolve(
+    parameter_catalog(fit, transform_scaled = transform_scaled, apply_modifiers = apply_modifiers), name)
+}
+
+am_draws <- function(fit, name, transform_scaled = TRUE, apply_modifiers = FALSE){
+  as.numeric(as.matrix(parameter_draws(fit, am_resolve(fit, name, transform_scaled, apply_modifiers))))
+}
+
+am_posterior <- function(fit) as.matrix(.fit_to_posterior(fit))
+
+am_expect_close <- function(object, expected, tolerance = 1e-12){
+  expect_identical(length(object), length(expected))
+  expect_true(all(is.finite(object)))
+  expect_lt(max(abs(object - expected) / pmax(1, abs(expected))), tolerance)
+}
+
+am_catalog_name <- function(catalog, evaluator){
+  rows <- vapply(catalog$quantities$extraction_key, function(key) identical(key$evaluator, evaluator), logical(1))
+  catalog$quantities$canonical_name[rows]
+}
+
+# ---------------------------------------------------------------------------- #
+# Identities
+# ---------------------------------------------------------------------------- #
+
+test_that("applied fixed coefficients and factor cells are m * beta, and reproduce the linear predictor", {
+
+  fits <- am_fits()
+  fit <- fits$applied
+  sigma <- am_posterior(fit)[, "sigma"]
+  for(scale in c(TRUE, FALSE)){
+    for(name in c("mu_x", "mu_f[a]", "mu_f[b]", "mu_f[c]", "mu_w")){
+      am_expect_close(am_draws(fit, name, scale, TRUE), sigma * am_draws(fit, name, scale, FALSE))
+    }
+    am_expect_close(am_draws(fit, "mu_z", scale, TRUE), 2 * am_draws(fit, "mu_z", scale, FALSE))
+    expect_identical(am_draws(fit, "mu_intercept", scale, TRUE), am_draws(fit, "mu_intercept", scale, FALSE))
+    expect_identical(am_draws(fit, "sigma", scale, TRUE), am_draws(fit, "sigma", scale, FALSE))
+  }
+  # the excluded draws of the spike-and-slab stay at zero
+  declared_w <- am_draws(fit, "mu_w")
+  expect_true(any(declared_w == 0))
+  expect_true(all(am_draws(fit, "mu_w", apply_modifiers = TRUE)[declared_w == 0] == 0))
+
+  # original-scale applied coefficients (the scaled x: per original unit, the
+  # intercept absorbing its centering) times the original design give the
+  # fixed linear predictor
+  scale_x <- attr(fit, "formula_scale")$mu$mu_x
+  applied <- function(name) am_draws(fit, name, apply_modifiers = TRUE)
+  slope_x <- applied("mu_x") / scale_x$sd
+  intercept <- applied("mu_intercept") - applied("mu_x") * scale_x$mean / scale_x$sd
+  cells <- cbind(a = applied("mu_f[a]"), b = applied("mu_f[b]"), c = applied("mu_f[c]"))
+  data <- am_data$data
+  predictor <- outer(intercept, rep(1, nrow(data))) + outer(slope_x, data$x) +
+    outer(applied("mu_z"), data$z) + outer(applied("mu_w"), data$w) + cells[, as.character(data$f)]
+  evaluated <- t(JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "fixed"))
+  expect_lt(max(abs(predictor - unname(evaluated))), 1e-10)
+})
+
+test_that("an expression multiplier is evaluated per draw, also on a mixture", {
+
+  fit <- am_fits()$mixed
+  sigma <- am_posterior(fit)[, "sigma"]
+  for(scale in c(TRUE, FALSE)){
+    am_expect_close(am_draws(fit, "mu_x", scale, TRUE), (sigma + 1) * am_draws(fit, "mu_x", scale))
+    am_expect_close(am_draws(fit, "mu_z", scale, TRUE), sigma * am_draws(fit, "mu_z", scale))
+  }
+
+  # JAGS_evaluate_formula() does not evaluate expression multipliers: the
+  # linear predictor that the JAGS model computed (monitored 'mu') is the
+  # reference
+  fit <- am_fit(~ x + z, list(
+    intercept = prior("normal", list(0, 5)),
+    x = am_scaled(prior("normal", list(0, 1)), "sigma + 1"),
+    z = am_scaled(prior_mixture(list(prior("normal", list(0, 1)), prior("normal", list(0, 0.5)))), 2)),
+    add_parameters = "mu")
+  scale_x <- attr(fit, "formula_scale")$mu$mu_x
+  applied <- function(name) am_draws(fit, name, apply_modifiers = TRUE)
+  data <- am_data$data
+  predictor <- outer(applied("mu_intercept") - applied("mu_x") * scale_x$mean / scale_x$sd, rep(1, nrow(data))) +
+    outer(applied("mu_x") / scale_x$sd, data$x) + outer(applied("mu_z"), data$z)
+  monitored <- am_posterior(fit)[, paste0("mu[", seq_len(nrow(data)), "]")]
+  expect_lt(max(abs(predictor - unname(monitored))), 1e-10)
+})
+
+test_that("two formulas apply their own multipliers", {
+
+  data <- am_data$data
+  fit <- suppressWarnings(suppressMessages(JAGS_fit(
+    model_syntax = paste0("model{\nfor(i in 1:N){\n  y1[i] ~ dnorm(mu1[i], 1/pow(sigma, 2))\n",
+                          "  y2[i] ~ dnorm(mu2[i], 1/pow(sigma, 2))\n}\n}"),
+    data = list(y1 = am_data$y, y2 = am_data$y2, N = am_data$n),
+    prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf))),
+    formula_list = list(mu1 = ~ x, mu2 = ~ x),
+    formula_data_list = list(mu1 = data, mu2 = data),
+    formula_prior_list = list(
+      mu1 = list(intercept = prior("normal", list(0, 5)), x = am_scaled(prior("normal", list(0, 1)), "sigma")),
+      mu2 = list(intercept = prior("normal", list(0, 5)), x = am_scaled(prior("normal", list(0, 1)), 3))),
+    chains = 1, adapt = 100, burnin = 150, sample = 200, seed = 2
+  )))
+  sigma <- am_posterior(fit)[, "sigma"]
+  am_expect_close(am_draws(fit, "mu1_x", apply_modifiers = TRUE), sigma * am_draws(fit, "mu1_x"))
+  am_expect_close(am_draws(fit, "mu2_x", apply_modifiers = TRUE), 3 * am_draws(fit, "mu2_x"))
+  catalog <- parameter_catalog(fit, apply_modifiers = TRUE)
+  display <- stats::setNames(catalog$quantities$display_scale, catalog$quantities$canonical_name)
+  expect_match(display[["mu1_x"]], "* sigma", fixed = TRUE)
+  expect_match(display[["mu2_x"]], "* 3", fixed = TRUE)
+  for(parameter in c("mu1", "mu2")){
+    applied <- function(name) am_draws(fit, paste0(parameter, "_", name), apply_modifiers = TRUE)
+    predictor <- outer(applied("intercept"), rep(1, nrow(data))) + outer(applied("x"), data$x)
+    evaluated <- t(JAGS_evaluate_formula(fit, parameter = parameter, formula_target = "fixed"))
+    expect_lt(max(abs(predictor - unname(evaluated))), 1e-10)
+  }
+})
+
+test_that("the SDs of a block with one multiplier are |m| * sd on both predictor scales", {
+
+  fit <- am_fits()$applied
+  sigma <- am_posterior(fit)[, "sigma"]
+  for(scale in c(TRUE, FALSE)){
+    for(term in c("intercept", "x")){
+      sd_name <- paste0("(mu) sd(", term, ")")
+      var_name <- paste0("(mu) var(", term, ")")
+      am_expect_close(am_draws(fit, sd_name, scale, TRUE), sigma * am_draws(fit, sd_name, scale, FALSE))
+      am_expect_close(am_draws(fit, var_name, scale, TRUE), sigma^2 * am_draws(fit, var_name, scale, FALSE))
+    }
+    # the correlations are those of the declared covariance
+    for(name in am_catalog_name(parameter_catalog(fit, transform_scaled = scale), "correlation")){
+      expect_identical(am_draws(fit, name, scale, TRUE), am_draws(fit, name, scale, FALSE))
+    }
+  }
+})
+
+test_that("the original-scale SDs of a block with two multipliers are those of the effective covariance", {
+
+  fit <- am_fits()$mixed
+  sigma <- am_posterior(fit)[, "sigma"]
+  scale_x <- attr(fit, "formula_scale")$mu$mu_x
+  # the declared fitted-scale SDs and correlation
+  s0 <- am_draws(fit, "(mu) sd(intercept)", FALSE)
+  s1 <- am_draws(fit, "(mu) sd(x)", FALSE)
+  correlation_name <- am_catalog_name(parameter_catalog(fit, transform_scaled = FALSE), "correlation")
+  expect_length(correlation_name, 1L)
+  rho <- am_draws(fit, correlation_name, FALSE)
+  # the effective covariance of the latent effects (SDs sigma * s0 and 2 * s1)
+  # mapped to the original predictor: e0 - c * e1 and e1 / sd(x)
+  m0 <- sigma
+  m1 <- 2
+  c_x <- scale_x$mean / scale_x$sd
+  var_intercept <- (m0 * s0)^2 + c_x^2 * (m1 * s1)^2 - 2 * c_x * m0 * m1 * s0 * s1 * rho
+  sd_slope <- m1 * s1 / scale_x$sd
+  covariance <- (m0 * m1 * s0 * s1 * rho - c_x * (m1 * s1)^2) / scale_x$sd
+
+  am_expect_close(am_draws(fit, "(mu) sd(intercept)", TRUE, TRUE), sqrt(var_intercept), 1e-10)
+  am_expect_close(am_draws(fit, "(mu) var(intercept)", TRUE, TRUE), var_intercept, 1e-10)
+  am_expect_close(am_draws(fit, "(mu) sd(x)", TRUE, TRUE), sd_slope, 1e-10)
+  am_expect_close(am_draws(fit, "(mu) var(x)", TRUE, TRUE), sd_slope^2, 1e-10)
+  # the original-scale correlation of the declared catalog is already that of
+  # the effective covariance, and the applied one is the same
+  original_correlation <- am_catalog_name(parameter_catalog(fit), "correlation")
+  am_expect_close(am_draws(fit, original_correlation, TRUE, TRUE), covariance / (sqrt(var_intercept) * sd_slope), 1e-10)
+  expect_identical(am_draws(fit, original_correlation, TRUE, TRUE), am_draws(fit, original_correlation, TRUE, FALSE))
+
+  # the fitted-scale SDs: each its own multiplier
+  am_expect_close(am_draws(fit, "(mu) sd(intercept)", FALSE, TRUE), sigma * s0)
+  am_expect_close(am_draws(fit, "(mu) sd(x)", FALSE, TRUE), 2 * s1)
+  # the declared original-scale intercept SD has no value on the declared
+  # scale of its prior, as before
+  expect_error(am_draws(fit, "(mu) sd(intercept)", TRUE, FALSE),
+               class = "BayesTools_formula_transform_unavailable")
+})
+
+# ---------------------------------------------------------------------------- #
+# The catalog and its carriers
+# ---------------------------------------------------------------------------- #
+
+test_that("the applied catalog has the identifiers of the declared one and names its multipliers", {
+
+  fit <- am_fits()$applied
+  for(scale in c(TRUE, FALSE)){
+    declared <- parameter_catalog(fit, transform_scaled = scale)
+    applied <- parameter_catalog(fit, transform_scaled = scale, apply_modifiers = TRUE)
+    expect_identical(declared$modifiers, "declared")
+    expect_identical(applied$modifiers, "applied")
+    expect_identical(applied$predictor_scale, declared$predictor_scale)
+    expect_identical(applied$quantities$quantity_id, declared$quantities$quantity_id)
+    expect_identical(applied$quantities$canonical_name, declared$quantities$canonical_name)
+    expect_identical(applied$aliases, declared$aliases)
+    expect_identical(applied$relationships, declared$relationships)
+    display <- stats::setNames(applied$quantities$display_scale, applied$quantities$canonical_name)
+    declared_display <- stats::setNames(declared$quantities$display_scale, declared$quantities$canonical_name)
+    expect_identical(display[["mu_x"]], paste0(declared_display[["mu_x"]], " * sigma"))
+    expect_identical(display[["mu_z"]], paste0(declared_display[["mu_z"]], " * 2"))
+    expect_identical(display[["(mu) sd(intercept)"]], paste0(declared_display[["(mu) sd(intercept)"]], " * |sigma|"))
+    expect_identical(display[["(mu) var(intercept)"]], paste0(declared_display[["(mu) var(intercept)"]], " * sigma^2"))
+    expect_identical(display[["mu_intercept"]], declared_display[["mu_intercept"]])
+
+    selection <- parameter_catalog_resolve(applied, "mu_x")
+    expect_identical(selection$modifiers, "applied")
+    expect_identical(selection$schema_version, 3L)
+    expect_identical(parameter_catalog_resolve(declared, "mu_x")$modifiers, "declared")
+    draws <- parameter_draws(fit, selection)
+    expect_true(posterior_metadata(draws, "apply_modifiers"))
+    expect_false(posterior_metadata(parameter_draws(fit, parameter_catalog_resolve(declared, "mu_x")), "apply_modifiers"))
+    # the declared prior is that of the declared parameter
+    expect_identical(parameter_declared_prior(fit, selection),
+                     parameter_declared_prior(fit, parameter_catalog_resolve(declared, "mu_x")))
+  }
+  # a number rescales the support, a parameter leaves it underived
+  applied <- parameter_catalog(fit, apply_modifiers = TRUE)
+  support <- stats::setNames(applied$quantities$support, applied$quantities$canonical_name)
+  expect_null(support[["mu_x"]])
+  expect_identical(parameter_catalog_schema()$modifiers, c("declared", "applied"))
+})
+
+test_that("selections without the modifiers are refused, and those of version 2 are declared", {
+
+  fit <- am_fits()$applied
+  selection <- am_resolve(fit, "mu_x")
+  without <- selection
+  without$modifiers <- NULL
+  expect_error(parameter_draws(fit, without))
+  # a selection of the previous version (stored before the field existed)
+  legacy <- without
+  legacy$schema_version <- 2L
+  expect_identical(.bt_parameter_selection_modifiers(legacy), "declared")
+  expect_identical(parameter_draws(fit, legacy), parameter_draws(fit, selection))
+  # a declared selection is not one of the applied catalog
+  mismatched <- selection
+  mismatched$modifiers <- "applied"
+  expect_error(parameter_draws(fit, mismatched))
+})
+
+test_that("draws with applied modifiers carry no coefficient linear weights", {
+
+  expect_error(.bt_meta_modifiers_weight_space_check(TRUE, "coefficient"), class = "BayesTools_refit_required")
+  expect_true(.bt_meta_modifiers_weight_space_check(FALSE, "coefficient"))
+  expect_true(.bt_meta_modifiers_weight_space_check(TRUE, "formula_contribution"))
+  expect_error(.bt_meta_set(c(1, 2, 3), "apply_modifiers", NA))
+})
+
+# ---------------------------------------------------------------------------- #
+# Refusals
+# ---------------------------------------------------------------------------- #
+
+test_that("a multiplier that is zero with positive prior probability is refused from its declaration", {
+
+  priors <- function(multiplier) list(intercept = prior("normal", list(0, 5)),
+                                      x = am_scaled(prior("normal", list(0, 1)), multiplier),
+                                      z = prior("normal", list(0, 1)))
+  gated <- am_fit(~ x + z, priors("delta"), prior_list = list(
+    sigma = prior("normal", list(0, 2), list(0, Inf)),
+    delta = prior_spike_and_slab(prior("normal", list(1, 0.1)), prior_inclusion = prior("beta", list(1, 1)))))
+  zero <- am_fit(~ x + z, priors(0))
+  for(fit in list(gated, zero)){
+    applied <- parameter_catalog(fit, apply_modifiers = TRUE)
+    key <- applied$quantities$extraction_key[[match("mu_x", applied$quantities$canonical_name)]]
+    expect_true(key$modifier$gated)
+    expect_error(parameter_draws(fit, parameter_catalog_resolve(applied, "mu_x")),
+                 class = "BayesTools_apply_modifiers_gated")
+    # the quantities without the multiplier stay available
+    expect_identical(am_draws(fit, "mu_z", apply_modifiers = TRUE), am_draws(fit, "mu_z"))
+  }
+  # (certified from the declaration: the law of the spike, not the draws)
+  expect_identical(key$modifier$declarations[[1L]]$type, "constant")
+  expect_identical(parameter_catalog(gated, apply_modifiers = TRUE)$quantities$extraction_key[[
+    match("mu_x", parameter_catalog(gated)$quantities$canonical_name)]]$modifier$laws$delta$law, "owner")
+  # the gate states of an applied quantity whose multiplier can be zero
+  expect_error(parameter_gate_states(gated, am_resolve(gated, "mu_x", apply_modifiers = TRUE)),
+               class = "BayesTools_apply_modifiers_unsupported")
+})
+
+test_that("a saved design that does not record a declared SD multiplier is refused under TRUE", {
+
+  fit <- am_fits()$applied
+  design <- attr(fit, "formula_design")
+  for(i in seq_along(design$mu$random_effects)){
+    design$mu$random_effects[[i]]$sd_multiply_by <- NULL
+  }
+  attr(fit, "formula_design") <- design
+  expect_error(parameter_catalog(fit, apply_modifiers = TRUE), class = "BayesTools_apply_modifiers_refit")
+  expect_error(JAGS_estimates_table(fit, apply_modifiers = TRUE), class = "BayesTools_apply_modifiers_refit")
+  expect_s3_class(parameter_catalog(fit), "BayesTools_parameter_catalog")
+})
+
+test_that("every other function refuses TRUE for a fit with modifiers", {
+
+  fit <- am_fits()$applied
+  unsupported <- "BayesTools_apply_modifiers_unsupported"
+  expect_error(JAGS_estimates_table(fit, apply_modifiers = TRUE), class = unsupported)
+  expect_error(runjags_estimates_table(fit, apply_modifiers = TRUE), class = unsupported)
+  expect_error(summary(fit, apply_modifiers = TRUE), class = unsupported)
+  expect_error(as_mixed_posteriors(fit, parameters = "mu_x", apply_modifiers = TRUE), class = unsupported)
+  samples <- as_mixed_posteriors(fit, parameters = c("mu_x", "mu_z"))
+  expect_error(ensemble_estimates_table(samples, parameters = c("mu_x", "mu_z"), apply_modifiers = TRUE),
+               class = unsupported)
+  expect_error(hypothesis_BF(fit, "(mu) x > 0", apply_modifiers = TRUE), class = unsupported)
+  expect_error(hypothesis_BF_model(fit, "(mu) x > 0", apply_modifiers = TRUE), class = unsupported)
+  expect_error(hypothesis_quantities(fit, apply_modifiers = TRUE), class = unsupported)
+  selection <- am_resolve(fit, "mu_x")
+  expect_error(parameter_mixed_posterior(fit, selection, apply_modifiers = TRUE), class = unsupported)
+  expect_error(parameter_plot_samples(fit, selection, apply_modifiers = TRUE), class = unsupported)
+  condition <- tryCatch(JAGS_estimates_table(fit, apply_modifiers = TRUE), error = identity)
+  expect_s3_class(condition, "BayesTools_apply_modifiers_unavailable")
+  expect_match(conditionMessage(condition), "JAGS_estimates_table()", fixed = TRUE)
+  expect_match(conditionMessage(condition), "later version", fixed = TRUE)
+  expect_error(JAGS_estimates_table(fit, apply_modifiers = NA))
+
+  # applied selections: what needs an applied law is refused, the quantities
+  # without a modifier give the declared results
+  applied_x <- am_resolve(fit, "mu_x", apply_modifiers = TRUE)
+  applied_intercept <- am_resolve(fit, "mu_intercept", apply_modifiers = TRUE)
+  declared_intercept <- am_resolve(fit, "mu_intercept")
+  expect_error(parameter_prior_density(fit, applied_x), class = unsupported)
+  expect_error(parameter_transform(fit, applied_x), class = unsupported)
+  expect_error(parameter_mixed_posterior(fit, applied_x), class = unsupported)
+  expect_error(parameter_plot_samples(fit, applied_x), class = unsupported)
+  expect_identical(parameter_prior_density(fit, applied_intercept), parameter_prior_density(fit, declared_intercept))
+  expect_identical(parameter_transform(fit, applied_intercept), parameter_transform(fit, declared_intercept))
+  expect_identical(parameter_mixed_posterior(fit, applied_intercept), parameter_mixed_posterior(fit, declared_intercept))
+  # the gate states of a spike-and-slab coefficient times a positive multiplier
+  # are those of the declared coefficient
+  expect_identical(parameter_gate_states(fit, am_resolve(fit, "mu_w", apply_modifiers = TRUE)),
+                   parameter_gate_states(fit, am_resolve(fit, "mu_w")))
+})
+
+test_that("a hypothesis provider without the capability is refused under TRUE", {
+
+  fit <- am_fits()$plain
+  provider <- hypothesis_provider(fit)
+  expect_true(provider$apply_modifiers_capable)
+  expect_false(provider$apply_modifiers_default)
+  expect_false(.hypothesis_model_apply_modifiers(provider, TRUE)$apply_modifiers)
+  provider$apply_modifiers_capable <- NULL
+  expect_error(.hypothesis_model_apply_modifiers(provider, TRUE), class = "BayesTools_apply_modifiers_provider")
+  expect_false(.hypothesis_model_apply_modifiers(provider, FALSE)$apply_modifiers)
+  provider$apply_modifiers_capable <- "yes"
+  expect_error(.hypothesis_model_validate_provider(provider), "apply_modifiers_capable")
+})
+
+# ---------------------------------------------------------------------------- #
+# A fit without modifiers
+# ---------------------------------------------------------------------------- #
+
+test_that("a fit without modifiers gives the declared results under TRUE", {
+
+  fit <- am_fits()$plain
+  strip <- function(x){
+    x$modifiers <- NULL
+    x
+  }
+  for(scale in c(TRUE, FALSE)){
+    declared <- parameter_catalog(fit, transform_scaled = scale)
+    applied <- parameter_catalog(fit, transform_scaled = scale, apply_modifiers = TRUE)
+    expect_identical(strip(applied), strip(declared))
+    for(name in c("mu_x", "(mu) sd(intercept)", "(mu) var(x)")){
+      expect_identical(am_draws(fit, name, scale, TRUE), am_draws(fit, name, scale, FALSE))
+    }
+    expect_identical(JAGS_estimates_table(fit, transform_scaled = scale, apply_modifiers = TRUE),
+                     JAGS_estimates_table(fit, transform_scaled = scale))
+    selection <- parameter_catalog_resolve(declared, "(mu) sd(x)")
+    expect_identical(parameter_mixed_posterior(fit, selection, transform_scaled = scale, apply_modifiers = TRUE),
+                     parameter_mixed_posterior(fit, selection, transform_scaled = scale))
+    expect_identical(parameter_plot_samples(fit, selection, transform_scaled = scale, apply_modifiers = TRUE),
+                     parameter_plot_samples(fit, selection, transform_scaled = scale))
+  }
+  samples <- as_mixed_posteriors(fit, parameters = c("mu_x", "mu_z"), apply_modifiers = TRUE)
+  expect_identical(samples, as_mixed_posteriors(fit, parameters = c("mu_x", "mu_z")))
+  for(name in names(samples)){
+    expect_false(posterior_metadata(samples[[name]], "apply_modifiers"))
+  }
+  expect_identical(ensemble_estimates_table(samples, parameters = c("mu_x", "mu_z"), apply_modifiers = TRUE),
+                   ensemble_estimates_table(samples, parameters = c("mu_x", "mu_z")))
+  expect_identical(hypothesis_BF(fit, "(mu) x > 0", apply_modifiers = TRUE, seed = 1),
+                   hypothesis_BF(fit, "(mu) x > 0", seed = 1))
+  expect_identical(hypothesis_quantities(fit, apply_modifiers = TRUE), hypothesis_quantities(fit))
+})
+
+# ---------------------------------------------------------------------------- #
+# Cache keys
+# ---------------------------------------------------------------------------- #
+
+test_that("the prior-density memo is keyed by the switch and computes only declared densities", {
+
+  fit <- am_fits()$plain
+  expect_error(.generate_transformed_prior_densities(
+    attr(fit, "prior_list"), "mu_x", attr(fit, "formula_scale"), apply_modifiers = TRUE), "Internal error")
+  expect_error(.generate_transformed_prior_densities(
+    attr(fit, "prior_list"), "mu_x", attr(fit, "formula_scale")), "apply_modifiers")
+})
+
+test_that("the plan cache keys the switch identically in two processes", {
+
+  fit <- am_fits()$plain
+  plan_keys <- function(provider){
+    keys <- character()
+    for(apply_modifiers in c(FALSE, TRUE)){
+      provider$apply_modifiers <- apply_modifiers
+      cache <- new.env(parent = emptyenv())
+      .hypothesis_model_plans(provider, "(mu) x > 0", cache = cache)
+      keys <- c(keys, gsub("\r", "|", grep("^plan\r", ls(cache, all.names = TRUE), value = TRUE), fixed = TRUE))
+    }
+    keys
+  }
+  parent_keys <- plan_keys(hypothesis_provider(fit))
+  expect_length(parent_keys, 2L)
+  expect_false(identical(parent_keys[[1L]], parent_keys[[2L]]))
+
+  host_path <- normalizePath(getNamespaceInfo(asNamespace("BayesTools"), "path"), winslash = "/", mustWork = TRUE)
+  if(file.exists(file.path(host_path, "Meta", "package.rds"))){
+    load_line <- paste0("suppressMessages(library(BayesTools, lib.loc = ", deparse(dirname(host_path)), "))")
+  }else{
+    skip_if_not_installed("pkgload")
+    load_line <- paste0("suppressMessages(pkgload::load_all(", deparse(host_path), ", quiet = TRUE))")
+  }
+  fit_file <- tempfile(fileext = ".rds")
+  script_file <- tempfile(fileext = ".R")
+  on.exit(unlink(c(fit_file, script_file)), add = TRUE)
+  saveRDS(fit, fit_file)
+  writeLines(c(
+    paste0(".libPaths(", paste(deparse(.libPaths()), collapse = ""), ")"),
+    load_line,
+    paste0("fit <- readRDS(", deparse(normalizePath(fit_file, winslash = "/")), ")"),
+    "provider <- hypothesis_provider(fit)",
+    "for(apply_modifiers in c(FALSE, TRUE)){",
+    "  provider$apply_modifiers <- apply_modifiers",
+    "  cache <- new.env(parent = emptyenv())",
+    "  BayesTools:::.hypothesis_model_plans(provider, '(mu) x > 0', cache = cache)",
+    "  writeLines(paste0('KEY:', gsub('\\r', '|', grep('^plan\\r', ls(cache, all.names = TRUE), value = TRUE), fixed = TRUE)))",
+    "}"
+  ), script_file)
+  rscript <- file.path(R.home("bin"), if(.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  output <- suppressWarnings(system2(rscript, c("--vanilla", shQuote(script_file)), stdout = TRUE, stderr = TRUE))
+  expect_null(attr(output, "status"), info = paste(utils::tail(output, 5L), collapse = " "))
+  child_keys <- sub("^KEY:", "", grep("^KEY:", output, value = TRUE))
+  expect_identical(child_keys, parent_keys)
+})

@@ -220,7 +220,7 @@ test_that("allocated SDs require a complete basis or their own monitored leaf", 
     expect_setequal(key$dependencies, c(alloc$source$name, gamma))
     expected <- sd[, key$index]
     if(levels$quantity[i] == "var") expected <- expected^2
-    expect_equal(.bt_parameter_draw_random_summary(both, key, draws[, key$dependencies]), expected)
+    expect_equal(.bt_parameter_draw_random_summary(both, key, draws[, key$dependencies], apply_modifiers = FALSE), expected)
   }
   for(basis in list(primary, gamma, primary[1L], gamma[2L], c(primary[1L], sd_names[2L]), sd_names)){
     samples <- draws[, c("mu_intercept", alloc$source$name, basis), drop = FALSE]

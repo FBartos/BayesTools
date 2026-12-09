@@ -31,6 +31,7 @@ hypothesis_BF(posterior, ...)
   namespace = NULL,
   component = NULL,
   transform_scaled = FALSE,
+  apply_modifiers = FALSE,
   conditional = TRUE,
   logBF = FALSE,
   BF01 = FALSE,
@@ -135,7 +136,7 @@ factor and preserves the hypothesis labels, densities, and probabilities.}
 statements with more than two hypotheses (see More than two hypotheses), as
 a second table. It has no effect on a request without such a statement.}
 
-\item{namespace, component, transform_scaled, conditional, density_control, n_samples}{arguments of the method for a fitted model, passed to
+\item{namespace, component, transform_scaled, apply_modifiers, conditional, density_control, n_samples}{arguments of the method for a fitted model, passed to
 \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}}, which documents them: the component of the model
 that the statements refer to (\code{namespace}: the formula parameter such
 as \code{"mu"}, \code{"model"}, or \code{"random"}), the level of a factor

@@ -8,9 +8,19 @@
 \usage{
 hypothesis_quantities(object, ...)
 
-\method{hypothesis_quantities}{default}(object, transform_scaled = NULL, ...)
+\method{hypothesis_quantities}{default}(
+  object,
+  transform_scaled = NULL,
+  apply_modifiers = NULL,
+  ...
+)
 
-\method{hypothesis_quantities}{BayesTools_fit}(object, transform_scaled = NULL, ...)
+\method{hypothesis_quantities}{BayesTools_fit}(
+  object,
+  transform_scaled = NULL,
+  apply_modifiers = NULL,
+  ...
+)
 }
 \arguments{
 \item{object}{a fitted model with a \code{\link[=hypothesis_provider]{hypothesis_provider()}} method, for
@@ -22,6 +32,12 @@ example a \code{BayesTools_fit}.}
 scaled predictors on the original scale (\code{TRUE}) or the fitted scale
 (\code{FALSE}). The default \code{NULL} is the default of the provider
 (\code{FALSE} for a \code{BayesTools_fit}).}
+
+\item{apply_modifiers}{whether the rendered statements test quantities
+with their formula modifiers applied, as in \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}}. The
+default \code{NULL} is the default of the provider
+(\code{apply_modifiers_default}; \code{FALSE} for a
+\code{BayesTools_fit}).}
 }
 \value{
 A data frame with the columns \code{alias} (a name that

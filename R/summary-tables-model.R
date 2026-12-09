@@ -369,6 +369,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
                                      probs = c(0.025, 0.5, 0.975), remove_spike_0 = TRUE, transform_factors = FALSE,
                                      formula_prefix = TRUE, remove_inclusion = FALSE, remove_parameters = NULL, remove_formulas = NULL,
                                      keep_parameters = NULL, keep_formulas = NULL, return_samples = FALSE, transform_scaled = FALSE,
+                                     apply_modifiers = FALSE,
                                      remove_diagnostics = FALSE,
                                      diagnostic_columns = getOption("BayesTools.JAGS_estimates_diagnostic_columns", if(remove_diagnostics) "none" else "all"),
                                      random_effects_summary = c("standard", "full", "raw", "none"),
@@ -399,6 +400,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   check_bool(transform_factors, "transform_factors")
   check_bool(formula_prefix, "formula_prefix")
   check_bool(transform_scaled, "transform_scaled")
+  apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "JAGS_estimates_table()", fit)
   random_effects_summary <- match.arg(random_effects_summary)
   check_bool(simplify_names, "simplify_names", allow_NA = FALSE)
   check_bool(random_effects_metadata, "random_effects_metadata")

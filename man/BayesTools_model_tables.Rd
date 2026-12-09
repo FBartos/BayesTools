@@ -46,6 +46,7 @@ runjags_estimates_table(
   keep_formulas = NULL,
   return_samples = FALSE,
   transform_scaled = FALSE,
+  apply_modifiers = FALSE,
   remove_diagnostics = FALSE,
   diagnostic_columns = getOption("BayesTools.JAGS_estimates_diagnostic_columns", if
     (remove_diagnostics) "none" else "all"),
@@ -89,6 +90,7 @@ JAGS_estimates_table(
   keep_formulas = NULL,
   return_samples = FALSE,
   transform_scaled = FALSE,
+  apply_modifiers = FALSE,
   remove_diagnostics = FALSE,
   diagnostic_columns = getOption("BayesTools.JAGS_estimates_diagnostic_columns", if
     (remove_diagnostics) "none" else "all"),
@@ -331,6 +333,15 @@ retains the identifiable summaries. Estimated marginal means of
 \code{\link[=marginal_estimates_table]{marginal_estimates_table()}} are
 predictions at the stated predictor values, which do not depend on the
 standardization, and are not changed. Defaults to \code{FALSE}.}
+
+\item{apply_modifiers}{whether the reported quantities have the formula
+modifiers of their priors (\code{multiply_by}) applied: a coefficient
+\code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
+declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Tables of
+applied quantities arrive in a later version: \code{TRUE} is refused for
+a fit or samples that declare a modifier (class
+\code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
+without one give the declared table. Defaults to \code{FALSE}.}
 
 \item{remove_diagnostics}{whether to exclude MCMC diagnostics (MCMC error,
 ESS, R-hat) from the output table. Defaults to \code{FALSE}. Setting to

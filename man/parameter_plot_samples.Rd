@@ -8,7 +8,8 @@ parameter_plot_samples(
   fit,
   selection,
   conditional = FALSE,
-  transform_scaled = TRUE
+  transform_scaled = TRUE,
+  apply_modifiers = FALSE
 )
 }
 \arguments{
@@ -28,6 +29,14 @@ An ordinary scalar fixed coefficient is transformed using the formula
 posterior interface. An affected fixed factor cell without a scalar
 display route raises \code{BayesTools_parameter_plot_scale_unavailable}.
 Use \code{FALSE} for the fitted scale. Budget shares, totals and rates are unitless.}
+
+\item{apply_modifiers}{Whether to request the quantity with the formula
+modifiers of its prior (\code{multiply_by}) applied. Plots of applied
+quantities arrive in a later version: \code{TRUE} is refused for a fit that
+declares a modifier (class \code{BayesTools_apply_modifiers_unsupported}), as
+is a selection of an applied quantity; a fit without one, and the
+quantities of an applied selection that no modifier changes, give the
+declared result.}
 }
 \value{
 A named \code{as_mixed_posteriors} list with one scalar posterior.

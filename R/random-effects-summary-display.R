@@ -503,7 +503,7 @@
       .bt_parameter_draw_random_summary(
         fit = fit, key = quantity$extraction_key[[1L]],
         model_samples = as.matrix(model_samples), transform_scaled = transform_scaled,
-        shared_leaf = "na"
+        shared_leaf = "na", apply_modifiers = FALSE
       )
     }
     if(length(values) != nrow(model_samples)){

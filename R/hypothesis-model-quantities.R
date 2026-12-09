@@ -470,6 +470,11 @@
 #'   scaled predictors on the original scale (\code{TRUE}) or the fitted scale
 #'   (\code{FALSE}). The default \code{NULL} is the default of the provider
 #'   (\code{FALSE} for a \code{BayesTools_fit}).
+#' @param apply_modifiers whether the rendered statements test quantities
+#'   with their formula modifiers applied, as in [hypothesis_BF_model()]. The
+#'   default \code{NULL} is the default of the provider
+#'   (\code{apply_modifiers_default}; \code{FALSE} for a
+#'   \code{BayesTools_fit}).
 #' @param ... unused; unused arguments warn.
 #'
 #' @details The eligibility columns render the plans that
@@ -516,7 +521,8 @@ hypothesis_quantities <- function(object, ...){
 
 #' @rdname hypothesis_quantities
 #' @exportS3Method hypothesis_quantities default
-hypothesis_quantities.default <- function(object, transform_scaled = NULL, ...){
+hypothesis_quantities.default <- function(object, transform_scaled = NULL,
+                                          apply_modifiers = NULL, ...){
 
   .hypothesis_model_warn_unused_dots(
     dots    = list(...),
@@ -529,6 +535,10 @@ hypothesis_quantities.default <- function(object, transform_scaled = NULL, ...){
     transform_scaled <- isTRUE(provider[["transform_scaled_default"]])
   }
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
+  if(is.null(apply_modifiers)){
+    apply_modifiers <- isTRUE(provider[["apply_modifiers_default"]])
+  }
+  provider <- .hypothesis_model_apply_modifiers(provider, apply_modifiers)
   if(identical(provider[["kind"]], "marginal_means")){
     return(.hypothesis_model_quantities_marginal(provider))
   }
@@ -539,9 +549,11 @@ hypothesis_quantities.default <- function(object, transform_scaled = NULL, ...){
 
 #' @rdname hypothesis_quantities
 #' @exportS3Method hypothesis_quantities BayesTools_fit
-hypothesis_quantities.BayesTools_fit <- function(object, transform_scaled = NULL, ...){
+hypothesis_quantities.BayesTools_fit <- function(object, transform_scaled = NULL,
+                                                 apply_modifiers = NULL, ...){
 
-  hypothesis_quantities.default(object, transform_scaled = transform_scaled, ...)
+  hypothesis_quantities.default(object, transform_scaled = transform_scaled,
+                                apply_modifiers = apply_modifiers, ...)
 }
 
 

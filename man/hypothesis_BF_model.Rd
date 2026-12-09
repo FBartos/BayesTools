@@ -10,6 +10,7 @@ hypothesis_BF_model(
   namespace = NULL,
   component = NULL,
   transform_scaled = FALSE,
+  apply_modifiers = FALSE,
   conditional = TRUE,
   logBF = FALSE,
   BF01 = FALSE,
@@ -52,6 +53,16 @@ tested on the original scale (\code{TRUE}) or on the fitted scale
 (\code{FALSE}, the default), as in \code{\link[=JAGS_estimates_table]{JAGS_estimates_table()}}. The fitted
 scale needs no original-scale conversion of the formulas, so a fit whose
 conversion is unavailable is tested on it.}
+
+\item{apply_modifiers}{whether the tested quantities have the formula
+modifiers of their priors (\code{multiply_by}) applied (see
+\code{\link[=parameter_catalog]{parameter_catalog()}}). Hypotheses of applied quantities arrive in a
+later version: \code{TRUE} is refused for a model that declares a
+modifier (class \code{BayesTools_apply_modifiers_unsupported}) and for a
+model whose \code{\link[=hypothesis_provider]{hypothesis_provider()}} does not declare the capability
+(\code{apply_modifiers_capable}; class
+\code{BayesTools_apply_modifiers_provider}); a model without a modifier
+gives the declared result. Defaults to \code{FALSE}.}
 
 \item{conditional}{whether to test each quantity within its inclusion event
 (\code{TRUE}, the default): spike-and-slab and mixture coefficients

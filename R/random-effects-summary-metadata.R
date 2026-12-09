@@ -147,7 +147,9 @@
                                                           parameter,
                                                           formula_scale,
                                                           formula_design = NULL,
-                                                          shared_leaf = "stop"){
+                                                          shared_leaf = "stop",
+                                                          multiplier_state = NULL,
+                                                          apply_modifiers){
 
   if(is.null(parameter) || is.null(formula_scale) || length(formula_scale) == 0L ||
      is.null(formula_scale[[parameter]]) || length(formula_scale[[parameter]]) == 0L){
@@ -163,7 +165,9 @@
     formula_scale = formula_scale[[parameter]],
     prefix = parameter,
     formula_design = formula_design,
-    shared_leaf = if(identical(shared_leaf, "select")) "stop" else shared_leaf
+    shared_leaf = if(identical(shared_leaf, "select")) "stop" else shared_leaf,
+    multiplier_state = if(is.null(multiplier_state)) values else multiplier_state,
+    apply_modifiers = apply_modifiers
   )
   transformed[, sd_names, drop = FALSE]
 }

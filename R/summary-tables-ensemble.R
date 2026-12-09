@@ -110,6 +110,14 @@
 #' [marginal_estimates_table()] are
 #' predictions at the stated predictor values, which do not depend on the
 #' standardization, and are not changed. Defaults to \code{FALSE}.
+#' @param apply_modifiers whether the reported quantities have the formula
+#' modifiers of their priors (\code{multiply_by}) applied: a coefficient
+#' \code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
+#' declared \code{beta} and \code{sd} (see [parameter_catalog()]). Tables of
+#' applied quantities arrive in a later version: \code{TRUE} is refused for
+#' a fit or samples that declare a modifier (class
+#' \code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
+#' without one give the declared table. Defaults to \code{FALSE}.
 #' @param formula_scale named list containing standardization information
 #' (mean and sd) for each standardized predictor, together with the fitted
 #' design of each formula: the \code{formula_scale} attribute of the fitted
@@ -183,7 +191,7 @@ NULL
 }
 
 #' @rdname BayesTools_ensemble_tables
-ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975), title = NULL, footnotes = NULL, warnings = NULL, transform_factors = FALSE, formula_prefix = TRUE, transform_scaled = FALSE, formula_scale = NULL){
+ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975), title = NULL, footnotes = NULL, warnings = NULL, transform_factors = FALSE, formula_prefix = TRUE, transform_scaled = FALSE, apply_modifiers = FALSE, formula_scale = NULL){
 
   # check input
   check_char(parameters, "parameters", check_length = 0)
@@ -195,6 +203,8 @@ ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975
   check_bool(transform_factors, "transform_factors")
   check_bool(formula_prefix, "formula_prefix")
   check_bool(transform_scaled, "transform_scaled")
+  apply_modifiers <- .bt_apply_modifiers_resolve_samples(apply_modifiers, samples[parameters],
+                                                         "ensemble_estimates_table()")
   check_list(formula_scale, "formula_scale", allow_NULL = TRUE)
   .bt_check_transform_scaled_request(samples, transform_scaled, formula_scale)
 

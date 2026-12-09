@@ -1843,7 +1843,8 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   # (named SD multipliers are read on the fitted scale)
   posterior <- .apply_random_sd_unscale(posterior, random_sd_cols, formula_scale, prefix,
     formula_design = formula_design, shared_leaf = shared_leaf,
-    multiplier_state = fitted_state, prior_list = prior_list, targets = targets)
+    multiplier_state = fitted_state, prior_list = prior_list, targets = targets,
+    apply_modifiers = FALSE)
 
   return(posterior)
 }

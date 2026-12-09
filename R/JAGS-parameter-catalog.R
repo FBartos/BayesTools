@@ -1,6 +1,8 @@
 # Metadata-only semantic parameter catalog and deferred draw extraction.
 
-.bt_parameter_selection_version <- 2L
+# (version 3: selections record their formula modifiers, 'modifiers'; a
+# selection of version 2 has the declared ones)
+.bt_parameter_selection_version <- 3L
 
 .bt_parameter_catalog_quantity_columns <- c(
   "quantity_id", "canonical_name", "provider", "namespace", "role",
@@ -324,6 +326,33 @@
 #'   random-effect quantities of blocks with scaled predictors are those of the
 #'   original scale (`TRUE`, the default) or of the fitted scale of the
 #'   standardized predictors (`FALSE`), as for [parameter_mixed_posterior()].
+#' @param apply_modifiers for the catalog of a fitted model, whether its
+#'   quantities have the formula modifiers of their priors (`multiply_by`)
+#'   applied (`TRUE`) or are the declared parameters (`FALSE`, the default).
+#'   With `TRUE`, `parameter_draws()` of a selection from the catalog returns
+#'   a fixed coefficient or factor cell with a multiplier `m` as `m * beta`, a
+#'   random-effect or allocated SD as `|m| * sd` and a variance as
+#'   `m^2 * var`, on either predictor scale. A multiplier that is an
+#'   expression is evaluated per draw. On the original scale, an SD that
+#'   combines fitted columns with different multipliers is that of the
+#'   effective covariance `M diag(m) Sigma diag(m) M'`. Correlations and
+#'   variance shares are unchanged for one multiplier per block, and are
+#'   those of the effective covariance otherwise; quantities without a
+#'   modifier, the intercepts, R-squared quantities and inclusion indicators
+#'   are unchanged. Identifiers, names and aliases are those of the declared
+#'   catalog; the display scale of an applied quantity names its multiplier.
+#'   A multiplier that is zero with positive prior probability (certified
+#'   from its declaration) and a saved fit whose priors declare a multiplier
+#'   that its design does not record are refused (classes
+#'   `BayesTools_apply_modifiers_gated` and `BayesTools_apply_modifiers_refit`),
+#'   as are a fixed coordinate or SD parameter shared by different
+#'   multipliers (`BayesTools_apply_modifiers_undefined`).
+#'   `parameter_prior_density()` and `parameter_transform()` of an applied
+#'   quantity, and the gate states of one whose atoms a multiplier could move,
+#'   arrive in a later version (class
+#'   `BayesTools_apply_modifiers_unsupported`); quantities without a modifier
+#'   give their declared results. [parameter_declared_prior()] always
+#'   describes the declared parameter.
 #' @param catalog a `BayesTools_parameter_catalog` object.
 #' @param quantities quantity rows matching the quantity schema.
 #' @param aliases alias rows matching the alias schema.
@@ -391,15 +420,24 @@ parameter_catalog <- function(object, ...){
 
 #' @rdname parameter_catalog
 #' @exportS3Method parameter_catalog BayesTools_fit
-parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ...){
+parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE,
+                                             apply_modifiers = FALSE, ...){
 
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
+  check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
   JAGS_validate_fit_contract(object, requires = "parameter_map")
-  if(!transform_scaled){
-    return(.bt_parameter_map_catalog(.bt_parameter_fitted_map(object), predictor_scale = "fitted"))
+  predictor_scale <- if(transform_scaled) "original" else "fitted"
+  map <- if(transform_scaled) parameter_map(object) else .bt_parameter_fitted_map(object)
+  if(!apply_modifiers){
+    return(.bt_parameter_map_catalog(map, predictor_scale = predictor_scale))
   }
+  .bt_apply_modifiers_record_check(object)
 
-  .bt_parameter_map_catalog(parameter_map(object))
+  .bt_parameter_map_catalog(
+    .bt_parameter_applied_map(object, map, predictor_scale),
+    predictor_scale = predictor_scale,
+    modifiers = "applied"
+  )
 }
 
 # A fitted-scale view clears the fit-level scales, and keeps the original
@@ -432,7 +470,8 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ..
   parameter_map_cache(
     map      = map,
     provider = "BayesTools.fitted_scale",
-    key      = list(version = 3L, prior_list = prior_list, formula_design = formula_design),
+    key      = list(version = 3L, apply_modifiers = FALSE, prior_list = prior_list,
+                    formula_design = formula_design),
     compute  = function(){
       catalog <- .bt_build_parameter_catalog(
         coordinates    = map$coordinates,
@@ -478,8 +517,13 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ..
 # (a selection of either catalog of the fit) in the catalog of that fit.
 .bt_parameter_fitted_scale <- function(fit, selection){
 
-  fit     <- .bt_parameter_fitted_fit(fit)
-  catalog <- .bt_parameter_map_catalog(parameter_map(fit), predictor_scale = "fitted")
+  fitted  <- .bt_parameter_fitted_fit(fit)
+  catalog <- if(identical(.bt_parameter_selection_modifiers(selection), "applied")){
+    parameter_catalog(fit, transform_scaled = FALSE, apply_modifiers = TRUE)
+  }else{
+    .bt_parameter_map_catalog(parameter_map(fitted), predictor_scale = "fitted")
+  }
+  fit     <- fitted
   rows    <- match(selection$quantity_id, catalog$quantities$quantity_id)
   if(anyNA(rows)){
     stop("The quantity '", selection$quantities$canonical_name[is.na(rows)][1L],
@@ -496,7 +540,8 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE, ..
 .bt_parameter_selection_scale <- function(fit, selection){
 
   .bt_validate_parameter_selection(selection, catalog = parameter_catalog(
-    fit, transform_scaled = identical(selection$predictor_scale, "original")
+    fit, transform_scaled = identical(selection$predictor_scale, "original"),
+    apply_modifiers = identical(.bt_parameter_selection_modifiers(selection), "applied")
   ))
   selection$predictor_scale
 }
@@ -572,6 +617,7 @@ parameter_catalog_schema <- function(){
   list(
     schema_version = .bt_parameter_map_version,
     predictor_scale = c("original", "fitted"),
+    modifiers = c("declared", "applied"),
     quantities = quantities,
     aliases = aliases,
     relationships = .bt_relationship_schema()
@@ -738,6 +784,7 @@ parameter_catalog_resolve <- function(catalog, alias, namespace = NULL,
     schema_version = .bt_parameter_selection_version,
     parameter_map_version = catalog$schema_version,
     predictor_scale = catalog$predictor_scale,
+    modifiers = .bt_parameter_catalog_modifiers(catalog),
     quantity_id = quantities$quantity_id,
     quantities = quantities
   )
@@ -766,19 +813,30 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   quantities <- selection$quantities
 
   .bt_parameter_draws_from_quantities(
-    object        = object,
-    quantities    = quantities,
-    model_samples = model_samples
+    object          = object,
+    quantities      = quantities,
+    model_samples   = model_samples,
+    apply_modifiers = identical(.bt_parameter_selection_modifiers(selection), "applied")
   )
 }
 
 # Draws of catalog quantities with the catalog's draw metadata: the exact
-# supports of the quantities, keyed by canonical name, and the quantities
-# whose draws may be undefined (NA) with the reason of their definedness.
+# supports of the quantities, keyed by canonical name, the quantities whose
+# draws may be undefined (NA) with the reason of their definedness, and
+# whether the modifiers are applied ('apply_modifiers': the quantities are
+# rows of the applied catalog, whose extraction keys carry the modifier of
+# each quantity, .bt_parameter_quantity_modifier()).
 .bt_parameter_draws_from_quantities <- function(
-    object, quantities, model_samples = NULL){
+    object, quantities, model_samples = NULL, apply_modifiers){
 
-  draws <- .bt_parameter_draws_values(object, quantities, model_samples)
+  check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
+  if(apply_modifiers){
+    for(i in seq_len(nrow(quantities))){
+      .bt_apply_modifiers_gated_check(quantities[i, , drop = FALSE])
+      .bt_apply_modifiers_undefined_check(quantities[i, , drop = FALSE])
+    }
+  }
+  draws <- .bt_parameter_draws_values(object, quantities, model_samples, apply_modifiers)
   transformed_source <- !is.null(model_samples) &&
     (length(.bt_draws_output_transformations(model_samples))>0L || isTRUE(.bt_meta_get(model_samples,"transform_scaled")))
   for(i in seq_len(nrow(quantities))){
@@ -798,6 +856,10 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       position <- position + length(rows)
     }
   }
+  if(apply_modifiers){
+    draws <- .bt_apply_modifiers_multiply(object, draws, quantities, model_samples)
+  }
+  draws <- .bt_meta_set(draws, "apply_modifiers", apply_modifiers)
   supports <- stats::setNames(quantities$support, quantities$canonical_name)
   supports <- supports[!vapply(supports, is.null, logical(1))]
   if(length(supports) > 0L){
@@ -813,8 +875,10 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   draws
 }
 
-.bt_parameter_draws_values <- function(object, quantities, model_samples = NULL){
+.bt_parameter_draws_values <- function(object, quantities, model_samples = NULL,
+                                       apply_modifiers){
 
+  check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
   if(any(quantities$provider != "BayesTools")){
     stop(
       "The selection contains quantities owned by another provider; use that provider's 'parameter_draws()' method.",
@@ -893,9 +957,23 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       .bt_parameter_draw_present_dependencies(object, key, model_samples)
     )
   }
+  # the draws of the multipliers of an applied SD evaluated from the
+  # effective covariance of its block, chains in order
+  # (.apply_random_sd_unscale())
+  modifier_state <- if(apply_modifiers && identical(key$modifier$route, "effective")){
+    .bt_apply_modifiers_state(object, key$modifier$nodes, model_samples)
+  }
+  position <- 0L
   out <- vector("list", length(dependencies))
   for(chain_i in seq_along(dependencies)){
     chain <- dependencies[[chain_i]]
+    if(!is.null(modifier_state)){
+      rows <- position + seq_len(nrow(chain))
+      position <- position + nrow(chain)
+      extra <- setdiff(colnames(modifier_state), colnames(chain))
+      chain <- cbind(as.matrix(chain), modifier_state[rows, extra, drop = FALSE])
+      attr(chain, "mcpar") <- attr(dependencies[[chain_i]], "mcpar", exact = TRUE)
+    }
     model_samples <- if(identical(key$type, "factor_level") &&
                         length(key$dependencies) == 0L){
       matrix(
@@ -924,7 +1002,8 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       .bt_parameter_draw_random_summary(
         fit = object,
         key = key,
-        model_samples = model_samples
+        model_samples = model_samples,
+        apply_modifiers = apply_modifiers
       )
     }
     values <- matrix(
@@ -950,6 +1029,9 @@ parameter_prior_density.BayesTools_fit <- function(
     tail_prob = .prior_linear_density_tail_prob(), ...){
 
   object <- .bt_parameter_selection_fit(object, selection)
+  # (the prior law of an applied quantity arrives in a later version)
+  selection <- .bt_apply_modifiers_declared_selection(object, selection, "parameter_prior_density()",
+                                                      needs = "prior density")
   if(nrow(selection$quantities) != 1L){
     stop("'selection' must contain exactly one parameter quantity.",
          call. = FALSE)
@@ -3263,6 +3345,9 @@ parameter_transform <- function(object, selection){
     stop("'object' must be a BayesTools fit.", call. = FALSE)
   }
   object <- .bt_parameter_selection_fit(object, selection)
+  # (the map of an applied quantity arrives in a later version)
+  selection <- .bt_apply_modifiers_declared_selection(object, selection, "parameter_transform()",
+                                                      needs = "transform")
   if(nrow(selection$quantities) != 1L){
     stop("'selection' must contain exactly one parameter quantity.",
          call. = FALSE)
@@ -3583,6 +3668,7 @@ parameter_transform_jacobian <- function(values, transform){
   out <- list(
     schema_version = .bt_parameter_map_version,
     predictor_scale = "original",
+    modifiers = "declared",
     quantities = quantities,
     aliases = aliases,
     relationships = relationships
@@ -4630,7 +4716,7 @@ parameter_transform_jacobian <- function(values, transform){
     formula_scale = formula_scale
   )
   fixed_value <- tryCatch(
-    .bt_parameter_draw_random_summary(fit, key, values),
+    .bt_parameter_draw_random_summary(fit, key, values, apply_modifiers = FALSE),
     error = function(error) error
   )
   if(inherits(fixed_value, "error") || length(fixed_value) != 1L ||
@@ -6641,10 +6727,14 @@ parameter_transform_jacobian <- function(values, transform){
       "or 'parameter_catalog(fit, transform_scaled = FALSE)' and resolve the parameter again."
     ))
   }
+  # (a catalog stored before catalogs recorded their modifiers has the
+  # declared ones)
   valid <- inherits(catalog, "BayesTools_parameter_catalog") &&
     is.list(catalog) &&
-    identical(names(catalog), c("schema_version", "predictor_scale", "quantities", "aliases", "relationships")) &&
+    (identical(names(catalog), c("schema_version", "predictor_scale", "modifiers", "quantities", "aliases", "relationships")) ||
+       identical(names(catalog), c("schema_version", "predictor_scale", "quantities", "aliases", "relationships"))) &&
     (identical(catalog$predictor_scale, "original") || identical(catalog$predictor_scale, "fitted")) &&
+    (is.null(catalog$modifiers) || identical(catalog$modifiers, "declared") || identical(catalog$modifiers, "applied")) &&
     identical(catalog$schema_version, .bt_parameter_map_version)
   if(!valid){
     .bt_stop_refit_required("Parameter catalog metadata are missing or unsupported. Refit or rebuild the catalog with this version of BayesTools.")
@@ -6891,14 +6981,21 @@ parameter_transform_jacobian <- function(values, transform){
   if(is.list(selection) && !is.null(selection[["parameter_map_version"]])){
     .bt_check_parameter_map_version(selection[["parameter_map_version"]], derived = TRUE)
   }
+  # (a selection of version 2, stored before selections recorded their
+  # modifiers, has the declared ones)
   valid <- inherits(selection, "BayesTools_parameter_selection") &&
     is.list(selection) &&
-    identical(
+    ((identical(
       names(selection),
-      c("schema_version", "parameter_map_version", "predictor_scale", "quantity_id",
-        "quantities")
-    ) &&
-    identical(selection$schema_version, .bt_parameter_selection_version) &&
+      c("schema_version", "parameter_map_version", "predictor_scale", "modifiers",
+        "quantity_id", "quantities")
+    ) && identical(selection$schema_version, .bt_parameter_selection_version) &&
+      (identical(selection$modifiers, "declared") || identical(selection$modifiers, "applied"))) ||
+     (identical(
+       names(selection),
+       c("schema_version", "parameter_map_version", "predictor_scale", "quantity_id",
+         "quantities")
+     ) && identical(selection$schema_version, 2L))) &&
     (identical(selection$predictor_scale, "original") || identical(selection$predictor_scale, "fitted")) &&
     identical(selection$parameter_map_version,
               .bt_parameter_map_version) &&
@@ -6924,7 +7021,9 @@ parameter_transform_jacobian <- function(values, transform){
   }
   if(!is.null(catalog)){
     expected <- match(selection$quantity_id, catalog$quantities$quantity_id)
-    if(!identical(selection$predictor_scale, catalog$predictor_scale) || anyNA(expected)){
+    if(!identical(selection$predictor_scale, catalog$predictor_scale) ||
+       !identical(.bt_parameter_selection_modifiers(selection), .bt_parameter_catalog_modifiers(catalog)) ||
+       anyNA(expected)){
       .bt_parameter_selection_stop("The parameter selection does not belong to this fitted catalog. Resolve the parameter again from this catalog.")
     }
     catalog_rows <- catalog$quantities[expected, , drop = FALSE]
@@ -7104,8 +7203,15 @@ parameter_transform_jacobian <- function(values, transform){
 
 .bt_parameter_draw_random_summary <- function(fit, key, model_samples,
                                                transform_scaled = TRUE,
-                                               shared_leaf = "stop"){
+                                               shared_leaf = "stop",
+                                               apply_modifiers){
 
+  check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
+  # applied modifiers of an original-scale SD of a scaled block: the SDs of
+  # the effective covariance (.bt_parameter_quantity_modifier(); the
+  # quantities of the other route are multiplied after their declared draws,
+  # .bt_apply_modifiers_multiply())
+  effective <- apply_modifiers && identical(key$modifier$route, "effective")
   prior_list <- attr(fit, "prior_list", exact = TRUE)
   formula_scale <- if(transform_scaled) attr(fit, "formula_scale", exact = TRUE) else NULL
   evaluator <- key$evaluator
@@ -7177,7 +7283,8 @@ parameter_transform_jacobian <- function(values, transform){
         parameter = key$formula_parameter,
         formula_scale = NULL,
         formula_design = attr(fit, "formula_design", exact = TRUE)[[key$formula_parameter]],
-        shared_leaf = shared_leaf
+        shared_leaf = shared_leaf,
+        apply_modifiers = FALSE
       )
       fitted <- summary$values[, key$index]
       values <- fitted
@@ -7205,7 +7312,8 @@ parameter_transform_jacobian <- function(values, transform){
       parameter = key$formula_parameter,
       formula_scale = formula_scale,
       formula_design = attr(fit, "formula_design", exact = TRUE)[[key$formula_parameter]],
-      shared_leaf = unscale_mode
+      shared_leaf = unscale_mode,
+      apply_modifiers = effective
     )
     if(identical(unscale_mode, "select")){
       .random_sd_multiplier_check_selection(
@@ -7242,7 +7350,12 @@ parameter_transform_jacobian <- function(values, transform){
       parameter = key$formula_parameter,
       formula_scale = formula_scale,
       formula_design = attr(fit, "formula_design", exact = TRUE)[[key$formula_parameter]],
-      shared_leaf = unscale_mode
+      shared_leaf = unscale_mode,
+      # (the correlations are unchanged by applied modifiers: those of the
+      # declared covariance for one multiplier per block, and already those
+      # of the effective covariance where a column combines columns of
+      # different multipliers, .apply_random_sd_column_unscale())
+      apply_modifiers = FALSE
     )
     if(identical(unscale_mode, "select")){
       .random_sd_multiplier_check_selection(
