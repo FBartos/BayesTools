@@ -427,12 +427,20 @@ test_that("the record of a fit sums the counters of workers and runs and keeps t
   expect_identical(mixed$reason, c("worker 1: owned (4 nodes: a); worker 2: declined (y)",
                                    "worker 1: declined (x); worker 2: owned (3 nodes: b)"))
   expect_identical(mixed$proposals, c(10, 7))
-  # owners with other embedded samplers or claimed nodes
+  # a "mixed" row has no embedded samplers or claimed count where the
+  # workers' values differ
+  expect_identical(mixed$embedded, c(NA_character_, NA_character_))
+  expect_identical(mixed$claimed, c(4L, NA))
+  # owners with other embedded samplers or claimed nodes, in either order
   for(other in list(list(embedded = c("b", NA)), list(claimed = c(5L, 0L)))){
-    owners <- BayesTools:::.bt_r2_orbit_workers(list(report(c(10, 0), c(9, 0)),
-                                                     do.call(report, c(list(c(5, 0), c(5, 0)), other))))
-    expect_identical(owners$status, c("mixed", "declined"))
-    expect_identical(owners$proposals, c(15, 0))
+    for(order in list(1:2, 2:1)){
+      owners <- BayesTools:::.bt_r2_orbit_workers(list(report(c(10, 0), c(9, 0)),
+                                                       do.call(report, c(list(c(5, 0), c(5, 0)), other)))[order])
+      expect_identical(owners$status, c("mixed", "declined"))
+      expect_identical(owners$proposals, c(15, 0))
+      expect_identical(owners$embedded, c(if(is.null(other$embedded)) "a" else NA_character_, NA))
+      expect_identical(owners$claimed, c(if(is.null(other$claimed)) 4L else NA, 0L))
+    }
   }
   # a core only one worker reports, in either order: every reported core,
   # its counters summed
@@ -442,6 +450,7 @@ test_that("the record of a fit sums the counters of workers and runs and keeps t
     expect_identical(overlap$id, 1:2)
     expect_identical(overlap$status, c("owned", "mixed"))
     expect_identical(overlap$proposals, c(14, 3))
+    expect_identical(overlap$claimed, c(4L, NA))
     expect_identical(overlap$reason[2L], paste0("worker ", 1:2, ": ", c("not reported", "declined (x)")[order],
                                                 collapse = "; "))
   }

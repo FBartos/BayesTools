@@ -82,9 +82,10 @@
 # The report of the parallel workers of one run (a list, NULL for a worker
 # without a report): one row per core any worker reports, with the counters
 # summed; where the workers' decisions on a core differ (the status, the
-# reason, or an owner's embedded samplers and claimed nodes; a worker that
-# does not report it), the status "mixed" with each worker's decision as the
-# reason.
+# reason, or an owner's embedded samplers and number of claimed nodes; a
+# worker that does not report it), the status "mixed" with each worker's
+# decision as the reason, and NA for the embedded samplers and the claimed
+# nodes where the workers' values differ.
 .bt_r2_orbit_workers <- function(reports){
 
   present <- Filter(Negate(is.null), reports)
@@ -108,6 +109,10 @@
     if(length(unique(decisions)) > 1L){
       out$status[[i]] <- "mixed"
       out$reason[[i]] <- paste0("worker ", seq_along(decisions), ": ", decisions, collapse = "; ")
+      for(field in c("embedded", "claimed")){
+        values <- lapply(reports, function(report) report[[field]][match(out$id[[i]], report$id)])
+        if(length(unique(values)) > 1L) out[[field]][[i]] <- NA
+      }
     }
   }
   out
