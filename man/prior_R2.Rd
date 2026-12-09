@@ -472,10 +472,11 @@ place of \eqn{W \phi_t}. A child with variance \eqn{v} gets the SD
 \eqn{\tau = \sqrt{v / m}}, where \eqn{m} is the sum over the child's
 design columns of their second moments (mean squares over the fitted rows,
 weighted by the \code{weights} of \code{\link[=R2_model]{R2_model()}}):
-\eqn{m = 1} for a random intercept and \eqn{(n - 1) / n} for a standardized
-slope. A factor with \eqn{K} levels has, in the coding of its block,
-\eqn{m = (K - 1) / K} with orthonormal and \eqn{m = 1} with mean-difference
-contrasts, for any design; with treatment contrasts \eqn{m} is the
+\eqn{m = 1} for a random intercept and, without weights, \eqn{(n - 1) / n}
+for a standardized slope (with weights, the weighted mean square of the
+slope standardized without weights). A factor with \eqn{K} levels has, in
+the coding of its block, \eqn{m = (K - 1) / K} with orthonormal and
+\eqn{m = 1} with mean-difference contrasts, for any design; with treatment contrasts \eqn{m} is the
 proportion of rows away from the reference level; with independent
 contrasts in a block without an intercept, whose columns are the \eqn{K}
 level cells, \eqn{m = 1}. The columns of a factor term whose coding gives

@@ -464,10 +464,11 @@
 #' \eqn{\tau = \sqrt{v / m}}, where \eqn{m} is the sum over the child's
 #' design columns of their second moments (mean squares over the fitted rows,
 #' weighted by the \code{weights} of [R2_model()]):
-#' \eqn{m = 1} for a random intercept and \eqn{(n - 1) / n} for a standardized
-#' slope. A factor with \eqn{K} levels has, in the coding of its block,
-#' \eqn{m = (K - 1) / K} with orthonormal and \eqn{m = 1} with mean-difference
-#' contrasts, for any design; with treatment contrasts \eqn{m} is the
+#' \eqn{m = 1} for a random intercept and, without weights, \eqn{(n - 1) / n}
+#' for a standardized slope (with weights, the weighted mean square of the
+#' slope standardized without weights). A factor with \eqn{K} levels has, in
+#' the coding of its block, \eqn{m = (K - 1) / K} with orthonormal and
+#' \eqn{m = 1} with mean-difference contrasts, for any design; with treatment contrasts \eqn{m} is the
 #' proportion of rows away from the reference level; with independent
 #' contrasts in a block without an intercept, whose columns are the \eqn{K}
 #' level cells, \eqn{m = 1}. The columns of a factor term whose coding gives
@@ -961,22 +962,30 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
 #' rows that count once. A row with weight \eqn{w_i} is \eqn{w_i}
 #' observations with the same predictors, each with residual SD
 #' \code{sigma}: the mean of these observations has variance
-#' \eqn{\sigma^2 / w_i}, the likelihood that the caller writes for the row
-#' (such as \code{dnorm(mu[i], w[i] / pow(sigma, 2))}). The budget measures
-#' the signal over these observations, with the weighted metric (see
-#' Details of [prior_R2()]), so its total is the R-squared of the single
-#' observations, \eqn{V / (V + \sigma^2)} with \eqn{V} the weighted variance
-#' of the fitted contributions. The trials of binomial rows are their
-#' weights: the prior of \code{cbind(successes, failures)} data is that of
-#' the same data as 0/1 rows. Weights need not be whole numbers, and
-#' rescaling them all by one constant leaves the prior unchanged (only the
-#' caller's likelihood, through \eqn{\sigma^2 / w_i}, changes): weights known
-#' only up to a constant, such as relative precisions, must be scaled by the
-#' caller to the numbers of observations they stand for. A weight of zero is
-#' refused rather than dropped (the row still enters the caller's
-#' likelihood): remove such rows from the data of the model. The
-#' standardization of \code{formula_scale} stays unweighted, and the budgets
-#' of one formula must declare the same weights.
+#' \eqn{\sigma^2 / w_i}. A likelihood such as
+#' \code{dnorm(mu[i], w[i] / pow(sigma, 2))} is the likelihood of the row
+#' means; with an unknown \code{sigma}, the posterior of the single
+#' observations also needs their within-row sum of squares. The budget
+#' measures the signal over these observations with the weighted metric (see
+#' Details of [prior_R2()]): under the conditions stated there for the total
+#' to equal the realized R-squared (the exact law and mutually orthogonal
+#' blocks), the total is the R-squared of the single observations,
+#' \eqn{V / (V + \sigma^2)} with \eqn{V} the weighted variance of the fitted
+#' contributions. The trials of binomial rows are their weights: the prior of
+#' \code{cbind(successes, failures)} data is that of the same data as 0/1
+#' rows when both forms give the budget the same predictors. The
+#' standardization of \code{formula_scale} is unweighted: each form is
+#' standardized by the mean and SD of its own rows, so a standardized
+#' predictor in an interaction or a random slope gives another prior in the
+#' two forms; standardize such a predictor before the call with the mean and
+#' SD of the single observations instead. Weights need not be whole numbers,
+#' and rescaling them all by one constant leaves the prior unchanged (only
+#' the caller's likelihood, through \eqn{\sigma^2 / w_i}, changes): weights
+#' known only up to a constant, such as relative precisions, must be scaled
+#' by the caller to the numbers of observations they stand for. A weight of
+#' zero is refused rather than dropped (the row still enters the caller's
+#' likelihood): remove such rows from the data of the model. The budgets of
+#' one formula must declare the same weights.
 #' @param contrast contrast of the factor terms of the budget:
 #' \code{"orthonormal"} (default), \code{"meandif"}, or \code{"treatment"};
 #' used only when the budget contains a factor term.
@@ -1013,10 +1022,14 @@ R2_model <- function(law = "exact", convention = "common", concentration = "inhe
     weights <- NULL
   }
   # a positional call of the signature of BayesTools 0.5.0 passes its
-  # contrast to 'weights'
-  if(missing(contrast) && is.character(weights) && length(weights) == 1L && weights %in% .bt_R2_contrasts){
+  # contrast as the unnamed fifth argument, now 'weights'; passed by its name
+  # (also a partial one), 'weights' may name any column
+  supplied <- names(sys.call())
+  weights_named <- !is.null(supplied) && any(nzchar(supplied) & startsWith("weights", supplied))
+  if(missing(contrast) && !weights_named && is.character(weights) && length(weights) == 1L &&
+     weights %in% .bt_R2_contrasts){
     .bt_R2_stop(paste0("The contrast '", weights, "' was passed to 'weights': R2_model() takes 'weights' before ",
-      "'contrast'. Pass 'contrast =' by name (also to use a weights column named '", weights, "')."))
+      "'contrast'. Pass 'contrast =' by name, or 'weights =' by name for a weights column named '", weights, "'."))
   }
   output <- list(
     law           = law,
@@ -1027,7 +1040,7 @@ R2_model <- function(law = "exact", convention = "common", concentration = "inhe
   # recorded only when given, so that a model without weights is the object
   # of earlier versions
   if(!is.null(weights)){
-    output$weights <- weights
+    output$weights <- unname(weights)
   }
   output$contrast <- contrast
   class(output) <- "R2_model"
@@ -2056,7 +2069,13 @@ is.R2_budget <- function(x){
     return(crossprod(centered) / nrow(X))
   }
   total <- sum(weights)
-  centered <- sweep(X, 2, colSums(X * weights) / total, "-")
+  means <- colSums(X * weights) / total
+  # a column whose values are all equal centres to exactly zero (its weighted
+  # mean can round away from the value), so that it is refused as without
+  # weights
+  constant <- vapply(seq_len(ncol(X)), function(j) all(X[, j] == X[[1L, j]]), logical(1))
+  means[constant] <- X[1L, constant]
+  centered <- sweep(X, 2, means, "-")
   crossprod(centered * sqrt(weights)) / total
 }
 
@@ -2065,14 +2084,15 @@ is.R2_budget <- function(x){
 .bt_R2_weights_name <- function(x){
 
   model <- if(inherits(x, "R2_model")) x else x[["model"]]
-  if(is.list(model) && "weights" %in% names(model)) model[["weights"]]
+  if(is.list(model) && "weights" %in% names(model)) unname(model[["weights"]])
 }
 
 # The row weights of the budgets 'budgets' of a formula, from the formula data
 # 'data' as supplied (before standardization): NULL when no budget has
-# weights or when they are all equal (then every average is the unweighted
-# one, computed as without weights), otherwise the positive weights scaled
-# by a power of two (exact; the metric does not depend on their scale). The
+# weights, when they are all equal (then every average is the unweighted
+# one, computed as without weights) or when the data have no rows, otherwise
+# the positive weights divided by their maximum (no average of a budget
+# depends on their scale). The
 # budgets of one formula must declare the same weights: they measure the
 # signal over the same observations. A zero weight is refused, not dropped
 # (the row still enters the caller's likelihood).
@@ -2087,7 +2107,8 @@ is.R2_budget <- function(x){
       paste0("'", name, "' ", if(is.null(declared[[name]])) "without weights" else paste0("with the weights '", declared[[name]], "'"))
     }, character(1))
     stop_weights(paste0("The R-squared budgets of one formula must declare the same 'weights' in R2_model(), as they ",
-      "measure the signal over the same observations; the budgets are ", paste(described, collapse = ", "), "."))
+      "measure the signal over the same observations; the budgets are ", paste(described, collapse = ", "), ". ",
+      "Declare the same 'weights' in the R2_model() of every budget of the formula."))
   }
   column <- declared[[1L]]
   if(is.null(column)){
@@ -2114,13 +2135,14 @@ is.R2_budget <- function(x){
       "A row with weight w counts as w observations: remove the rows that should not count from the data of the ",
       "model, or give them positive weights."))
   }
-  if(all(weights == weights[[1L]])){
+  # (zero rows: the refusal of the unweighted budget)
+  if(length(weights) == 0L || all(weights == weights[[1L]])){
     return(NULL)
   }
-  scaled <- weights * 2^-ceiling(log2(max(weights)))
-  if(any(scaled < .Machine$double.xmin)){
+  scaled <- weights / max(weights)
+  if(!all(scaled > 0 & is.finite(scaled))){
     stop_weights(paste0(owner, " has weights from ", format(min(weights)), " to ", format(max(weights)),
-      ", a range wider than double-precision numbers carry. Remove the rows with negligible weights."))
+      ", a ratio that double-precision numbers cannot carry. Remove the rows with negligible weights."))
   }
 
   scaled

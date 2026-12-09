@@ -69,18 +69,22 @@ rescale them.
 
 `R2_model(weights = )` names a column of the formula data holding row
 weights: a row of weight `w` counts as `w` observations with residual
-variance `sigma^2 / w`, so every row average of the budget is weighted: the
+variance `sigma^2` each (`sigma^2 / w` is the variance of the row mean, the
+likelihood `dnorm(mu, w / sigma^2)` that of the row means), so every row
+average of the budget is weighted: the
 metric `G_t = sum w (x - xbar_w)(x - xbar_w)' / sum w` (`.bt_R2_metric()`),
 the second moments of owned random-effect children and the dilution
 geometry. Binding reads the column from the raw formula data
 (`.bt_R2_formula_weights()`; `formula_scale` standardizes unweighted) and
 refuses (`BayesTools_R2_weights_invalid`, also `BayesTools_R2_invalid`) a
 missing or non-numeric column, a weight that is zero, negative, missing or
-infinite (rows are never dropped), weights below the double range after
-scaling, and budgets of one formula that declare different weights. It
-divides the weights by a power of two (exact) and returns `NULL` for equal
-weights, so equal weights and none take the unweighted arithmetic bit for
-bit. The weights are not stored with the bound priors or blocks; an
+infinite (rows are never dropped), weights whose ratio to the largest
+underflows, and budgets of one formula that declare different weights
+(compared by value, without names). It divides the weights by their largest
+and returns `NULL` for equal weights and for zero rows, so equal weights and
+none take the unweighted arithmetic bit for bit. A weighted column whose
+values are all equal centres to exactly zero, so it is refused as without
+weights. The weights are not stored with the bound priors or blocks; an
 `R2_model` without the field (every one saved by earlier builds) is
 unweighted (`.bt_R2_weights_name()`). `random_variance_allocation()` averages
 no rows and cannot share a block with a budget, so it takes no weights.

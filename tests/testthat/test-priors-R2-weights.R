@@ -94,11 +94,25 @@ test_that("R2_model() records, prints and checks its weights; without them it is
   expect_null(.bt_R2_weights_name(prior_R2(model = legacy)))
   expect_false(any(grepl("weights", utils::capture.output(print(legacy)), fixed = TRUE)))
   # a positional call of the signature of BayesTools 0.5.0 passes its
-  # contrast to 'weights'; named, such a column is a valid weights column
+  # contrast as the unnamed fifth argument; passed by name (also a partial
+  # one), 'weights' may name a column like a contrast, with the default
+  # contrast
   expect_error(R2_model("exact", "common", "inherited", "sigma", "meandif"), paste0(
     "The contrast 'meandif' was passed to 'weights': R2_model() takes 'weights' before 'contrast'. Pass ",
-    "'contrast =' by name (also to use a weights column named 'meandif')."), fixed = TRUE, class = "BayesTools_R2_invalid")
+    "'contrast =' by name, or 'weights =' by name for a weights column named 'meandif'."), fixed = TRUE,
+    class = "BayesTools_R2_invalid")
+  expect_error(R2_model(law = "exact", "common", "inherited", "sigma", "treatment"), "was passed to 'weights'",
+               fixed = TRUE, class = "BayesTools_R2_invalid")
+  for(column in c("treatment", "meandif", "orthonormal", "independent")){
+    named <- R2_model(weights = column)
+    expect_identical(named$weights, column)
+    expect_identical(named$contrast, "orthonormal")
+  }
+  expect_identical(R2_model("exact", "common", "inherited", "sigma", weigh = "meandif")$weights, "meandif")
   expect_identical(.bt_R2_weights_name(R2_model(weights = "treatment", contrast = "orthonormal")), "treatment")
+  # the column name is stored without names
+  columns <- c(first = "trials", second = "trials")
+  expect_identical(R2_model(weights = columns[1])$weights, "trials")
   expect_error(R2_model(weights = 1:3), "'weights' argument must be a character vector", fixed = TRUE,
                class = "BayesTools_R2_invalid")
   expect_error(R2_model(weights = c("a", "b")), "'weights' argument must have length '1'", fixed = TRUE,
@@ -140,13 +154,21 @@ test_that("the weighted metric is that of the repeated rows, does not depend on 
   standardized <- JAGS_formula(~ x + z + f, "mu", data, .wgt_priors("w"), formula_scale = list(x = TRUE))
   expect_equal(unname(standardized$data$mu_data_x), (data$x - mean(data$x)) / stats::sd(data$x), tolerance = 1e-14)
   expect_lt(max(abs(standardized$prior_list$mu_x$metric - .wgt_covariance(standardized$data$mu_data_x, data$w))), 1e-14)
+  # so rows with weights and the rows repeated as often are centred
+  # differently: at the mean of the rows and at that of the observations
+  four <- data.frame(x = c(0, 1, 2, 5), w = c(1, 1, 2, 8))
+  counts <- JAGS_formula(~ x, "mu", four, .wgt_priors("w"), formula_scale = list(x = TRUE))
+  rows <- JAGS_formula(~ x, "mu", .wgt_repeat(four, "w"), .wgt_priors(NULL), formula_scale = list(x = TRUE))
+  expect_equal(counts$formula_scale$mu_x$mean, 2)
+  expect_equal(rows$formula_scale$mu_x$mean, 3.75)
 })
 
-test_that("binomial trials as weights give the budget of the same data as 0/1 rows", {
+test_that("integer weights give the designs, maps, model text and prior draws of the rows repeated as often", {
 
   # a row with n trials against n rows with the same predictors (the
-  # successes and failures of cbind() data as 0/1 rows); a random intercept
-  # and slope owned by the budget, whose second moments are row averages too
+  # successes and failures of cbind() data as 0/1 rows; the prior does not
+  # involve the outcome); a random intercept and slope owned by the budget,
+  # whose second moments are row averages too
   data <- .wgt_data()
   formula <- ~ x + f + (1 + x | g)
   priors <- function(weights) .wgt_priors(weights, random = R2_random(fixed_share = prior("beta", list(2, 2))))
@@ -167,14 +189,75 @@ test_that("binomial trials as weights give the budget of the same data as 0/1 ro
   # syntax also loops over the rows: its SD nodes), and the prior draws under
   # one seed
   .wgt_expect_same_text(.JAGS_add_priors.fun(trials$prior_list), .JAGS_add_priors.fun(rows$prior_list))
-  sd_nodes <- function(result) grep("<- sqrt(", strsplit(result$formula_syntax, "
-")[[1L]], fixed = TRUE, value = TRUE)
+  sd_nodes <- function(result) grep("<- sqrt(", strsplit(result$formula_syntax, "\n")[[1L]], fixed = TRUE, value = TRUE)
   expect_length(sd_nodes(trials), 2L)
   .wgt_expect_same_text(sd_nodes(trials), sd_nodes(rows))
   draws_trials <- .wgt_prior_draws(trials)
   draws_rows <- .wgt_prior_draws(rows)
   expect_identical(colnames(draws_trials), colnames(draws_rows))
   expect_lt(max(abs(draws_trials - draws_rows)), 1e-12)
+})
+
+test_that("a budget with an external total and an owned random slope has the maps and second moments of the repeated rows", {
+
+  # total = parameter_source("tau"): coefficients and SDs in units of tau,
+  # with the same weighted averages
+  data <- .wgt_data()
+  priors <- function(weights){
+    list(intercept = prior("normal", list(0, 1)),
+         R2 = prior_R2(total = parameter_source("tau"), random = R2_random(), model = R2_model(weights = weights)))
+  }
+  formula <- ~ x + f + (1 + x | g)
+  trials <- JAGS_formula(formula, "mu", data, priors("trials"), prior_random = prior_random())
+  rows <- JAGS_formula(formula, "mu", .wgt_repeat(data, "trials"), priors(NULL), prior_random = prior_random())
+  expect_null(trials$prior_list$mu_R2)
+  for(term in c("mu_x", "mu_f")){
+    expect_lt(max(abs(trials$prior_list[[term]]$metric - rows$prior_list[[term]]$metric)), 1e-14)
+    expect_lt(max(abs(trials$prior_list[[term]]$map - rows$prior_list[[term]]$map)), 1e-12)
+  }
+  moments <- function(result) result$formula_design$random_effects[[1L]]$sd_binding$R2$second_moments
+  expect_identical(names(moments(trials)), c("intercept", "x"))
+  expect_lt(max(abs(moments(trials) - moments(rows))), 1e-14)
+  # (the unweighted second moment of the slope differs)
+  expect_gt(abs(moments(trials)[["x"]] - mean(data$x^2)), 0.05)
+  sd_nodes <- function(result) grep("<- sqrt(", strsplit(result$formula_syntax, "\n")[[1L]], fixed = TRUE, value = TRUE)
+  expect_match(sd_nodes(trials), "pow(tau, 2)", fixed = TRUE)
+  .wgt_expect_same_text(sd_nodes(trials), sd_nodes(rows))
+})
+
+test_that("a column whose values are all equal is refused with weights as in the expanded rows", {
+
+  priors <- function(weights){
+    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(model = R2_model(sigma = 1, weights = weights)))
+  }
+  refusal <- function(data, weights) tryCatch(JAGS_formula(~ x, "mu", data, priors(weights)), error = identity)
+  # the weighted means of these constants round away from them
+  for(case in list(list(x = 0.1, w = c(1, 2), rows = c(1, 2)), list(x = 0.7, w = c(0.2, 0.3, 0.4), rows = c(2, 3, 4)))){
+    data <- data.frame(x = case$x, w = case$w)
+    expect_false(sum(data$x * data$w) / sum(data$w) == case$x)
+    weighted <- refusal(data, "w")
+    expanded <- refusal(data[rep(seq_len(nrow(data)), case$rows), ], NULL)
+    expect_s3_class(weighted, "BayesTools_R2_invalid")
+    expect_identical(class(weighted), class(expanded))
+    expect_identical(conditionMessage(weighted), conditionMessage(expanded))
+    expect_match(conditionMessage(weighted), "is constant after centering", fixed = TRUE)
+  }
+  # a constant column inside a block of several columns: a factor with two of
+  # its three levels observed, whose second orthonormal column is constant
+  data <- data.frame(x = c(0.3, 1.2, -0.4, 2), f = factor(c("a", "b", "a", "b"), levels = c("a", "b", "c")),
+                     w = c(0.2, 0.3, 0.4, 0.7))
+  refusal <- function(data, weights) tryCatch(JAGS_formula(~ x + f, "mu", data, priors(weights)), error = identity)
+  weighted <- refusal(data, "w")
+  expanded <- refusal(data[rep(1:4, c(2, 3, 4, 7)), ], NULL)
+  expect_s3_class(weighted, "BayesTools_R2_invalid")
+  expect_identical(class(weighted), class(expanded))
+  expect_identical(conditionMessage(weighted), conditionMessage(expanded))
+  expect_match(conditionMessage(weighted), "term 'f' is constant after centering", fixed = TRUE)
+  X <- cbind(c(1, 2, 4), 0.1)
+  metric <- .bt_R2_metric(X, c(1, 2, 3))
+  expect_identical(metric[, 2L], c(0, 0))
+  expect_identical(metric[2L, ], c(0, 0))
+  expect_lt(abs(metric[1L, 1L] - .wgt_covariance(X[, 1L], c(1, 2, 3))[1L, 1L]), 1e-14)
 })
 
 test_that("the weighted R-squared of every prior draw is the total for weighted-orthogonal blocks under the exact law", {
@@ -285,13 +368,18 @@ test_that("invalid weights and budgets with different weights stop with BayesToo
   small <- data
   small$w[3] <- 1e-6
   expect_silent(bind("w", small))
-  # weights whose range exceeds that of doubles: the smallest scaled weight
-  # underflows
+  # a ratio to the largest weight that underflows
   wide <- data
   wide$w[1:2] <- c(1e300, 1e-300)
   expect_error(bind("w", wide), paste0("The weights column 'w' of the R-squared budget 'R2' has weights from 1e-300 ",
-    "to 1e+300, a range wider than double-precision numbers carry. Remove the rows with negligible weights."),
+    "to 1e+300, a ratio that double-precision numbers cannot carry. Remove the rows with negligible weights."),
     fixed = TRUE, class = "BayesTools_R2_weights_invalid")
+  # data without rows: the refusal of the budget without weights
+  empty <- tryCatch(bind("w", data[0L, ]), error = identity)
+  expect_s3_class(empty, "BayesTools_R2_invalid")
+  unweighted <- tryCatch(bind(NULL, data[0L, ]), error = identity)
+  expect_identical(class(empty), class(unweighted))
+  expect_identical(conditionMessage(empty), conditionMessage(unweighted))
   missing <- data
   missing$w[5] <- NA
   expect_error(bind("w", missing), "1 row is not (row 5: NA)", fixed = TRUE, class = "BayesTools_R2_weights_invalid")
@@ -308,8 +396,13 @@ test_that("invalid weights and budgets with different weights stop with BayesToo
   }
   expect_error(JAGS_formula(~ x + z, "mu", data, two("w", NULL)), paste0("The R-squared budgets of one formula must ",
     "declare the same 'weights' in R2_model(), as they measure the signal over the same observations; the budgets ",
-    "are 'A' with the weights 'w', 'B' without weights."), fixed = TRUE, class = "BayesTools_R2_weights_invalid")
+    "are 'A' with the weights 'w', 'B' without weights. Declare the same 'weights' in the R2_model() of every budget ",
+    "of the formula."), fixed = TRUE, class = "BayesTools_R2_weights_invalid")
   expect_error(JAGS_formula(~ x + z, "mu", data, two("w", "trials")), class = "BayesTools_R2_weights_invalid")
   both <- JAGS_formula(~ x + z, "mu", data, two("w", "w"))
   expect_lt(abs(both$prior_list$mu_z$metric[1L, 1L] - .wgt_covariance(data$z, data$w)[1L, 1L]), 1e-14)
+  # the same column given with different names
+  columns <- c(first = "w", second = "w")
+  named <- JAGS_formula(~ x + z, "mu", data, two(columns[1], columns[2]))
+  expect_identical(named$prior_list$mu_z$metric, both$prior_list$mu_z$metric)
 })
