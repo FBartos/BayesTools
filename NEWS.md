@@ -7,6 +7,7 @@
 - `prior_R2()` budgets whose models can lack some terms (inclusion gates, a spike-and-slab total, terms a formula lacks or excludes) keep the prior of the full model in every model by default (`gate_action = "remove"`)
 - `prior_R2()` places `gate_action` and `dilution` before `model`; pass `model =` by name
 - `plot_model_probabilities()` draws the dotted separators between models only with `separator_probability`, around the models with at least that probability
+- `prior()` refuses a truncation that keeps less than 1e-8 of the mass of a continuous prior, and so does `JAGS_formula()` for a structured correlation prior restricted to its valid range
 
 ### Features
 - `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)

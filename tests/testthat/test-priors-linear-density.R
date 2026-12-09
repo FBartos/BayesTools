@@ -4212,7 +4212,10 @@ test_that("one-share allocated SDs keep the image of a truncation bound of the s
   # exp(1) ordinate was refused as zero. References: f(y) = int f_T(t)
   # f_W(y / t) / t dt, W = sqrt(2 S), by mpmath 1.3.0 tanh-sinh quadrature at
   # 70 digits over t split at the bounds and at the share's edge t = y / sqrt(2)
-  # (90 digits agree within 1e-15; R's integrate() within 2e-15). The
+  # (90 digits agree within 1e-15; R's integrate() within 2e-15); for the
+  # exp(1) scale on [18, Inf) (the bound [50, Inf) keeps too little mass to be
+  # a prior) the closed form int_18^Inf e^(18 - t) (2 y / t^2 - y^3 / t^4) dt
+  # by exponential integrals in mpmath at 60 digits. The
   # half-normal scale is an untruncated control.
   ordinates <- function(source, y){
     density <- .prior_allocation_product_density(source, list(.prior_allocation_share(1, 2, 2, 1)), n_grid = 1024)
@@ -4224,22 +4227,22 @@ test_that("one-share allocated SDs keep the image of a truncation bound of the s
     log_density <- vapply(results, `[[`, numeric(1), "log_density")
     expect_lt(max(abs(log_density - log(reference))), 1e-4, label = label)
   }
-  check(prior("exp", list(1), list(50, Inf)), c(1e-4, .01, .03, .1, .3),
-        c(7.697801397687759e-08, 7.697801249357612e-06, 2.309340018779329e-05,
-          7.697786563204508e-05, 2.309300366165947e-04), "exp(1) on [50, Inf)")
+  check(prior("exp", list(1), list(18, Inf)), c(1e-4, .01, .03, .1, .3),
+        c(5.58122230578243e-07, 5.581221520412176e-05, 1.674364571046534e-04,
+          5.581143760981034e-04, 1.674154620582451e-03), "exp(1) on [18, Inf)")
   check(prior("cauchy", list(0, 1), list(2, Inf)), 1e-3, 1.568104208297248e-04, "Cauchy on [2, Inf)")
   check(prior("invgamma", list(1, 1), list(2, Inf)), 1e-3, 1.462647831596638e-04, "inverse gamma on [2, Inf)")
   check(prior("normal", list(0, 1), list(0, Inf)), c(1e-3, .3, 2),
         c(1.502506684173231, 0.9974399392665542, 0.05829194611968500), "half-normal")
 
-  # the region probability of the exp(1) scale on [50, Inf) and the point and
-  # region Bayes factors that use the route: P(Y < y) = int_50^Inf e^(50 - t)
+  # the region probability of the exp(1) scale on [18, Inf) and the point and
+  # region Bayes factors that use the route: P(Y < y) = int_18^Inf e^(18 - t)
   # (y^2 / t^2 - y^4 / (4 t^4)) dt (the Beta(1, 2) share's CDF 1 - (1 - s)^2),
-  # by mpmath at 50 digits
-  density <- .prior_allocation_product_density(prior("exp", list(1), list(50, Inf)),
+  # by mpmath at 60 digits
+  density <- .prior_allocation_product_density(prior("exp", list(1), list(18, Inf)),
                                                list(.prior_allocation_share(1, 2, 2, 1)), n_grid = 1024)
   route <- .prior_density_route_from_adaptive(attr(density, "adaptive_evaluation"))
-  for(case in list(c(.01, 3.848900661765051293431802e-8), c(.3, 0.000034639805891075433306768))){
+  for(case in list(c(.01, 2.790610956568287712700132e-7), c(.3, 0.0002511390984255557673083476))){
     region <- .prior_density_route_region(route, list(intervals = .prior_region_intervals(0, case[1L]),
                                                       contains = function(x) x > 0 & x < case[1L]))
     expect_lt(abs(region$probability / case[2L] - 1), 1e-6, label = case[1L])
@@ -4250,10 +4253,10 @@ test_that("one-share allocated SDs keep the image of a truncation bound of the s
   posterior_metadata(draws, "atoms") <- posterior_atom_attribute()
   posterior_metadata(draws, "support") <- posterior_support_attribute(c(0, Inf))
   point <- hypothesis_BF(draws, hypothesis = "x = 0.3", parameter = "x", include_densities = TRUE)
-  expect_lt(abs(point$prior_density / 2.309300366165947e-04 - 1), 1e-4)
+  expect_lt(abs(point$prior_density / 1.674154620582451e-03 - 1), 1e-4)
   region <- hypothesis_BF(draws, hypothesis = "x < 0.3", parameter = "x")
   posterior_odds <- mean(draws < .3) / mean(draws >= .3)
-  prior_odds <- 0.000034639805891075433306768 / (1 - 0.000034639805891075433306768)
+  prior_odds <- 0.0002511390984255557673083476 / (1 - 0.0002511390984255557673083476)
   expect_lt(abs(as.data.frame(region)$BF10 / (posterior_odds / prior_odds) - 1), 1e-6)
 
   # Next to the end 2 sqrt(2) of the support with a scale bounded above
@@ -5120,7 +5123,7 @@ test_that("batched densities compute the single-value breakpoints and integrals 
   # the images of a truncated factor's bounds are kept by both (protected
   # from merging and from the thinning next to a share singular at 0), also
   # where they crowd towards the share's zero with the quantile images
-  for(factor in list(prior("exp", list(1), list(50, Inf)), prior("normal", list(0, 1), list(.5, 2)))){
+  for(factor in list(prior("exp", list(1), list(18, Inf)), prior("normal", list(0, 1), list(.5, 2)))){
     for(share in list(prior("beta", list(1, 2)), prior("beta", list(.5, 1.5)))){
       spec <- .prior_scale_product_spec(
         offset = 0, scale = 1, factor = factor, multiplier = share, sources = list(),
