@@ -351,14 +351,17 @@
 #'   correlation times the signs of the multipliers of the pair; a multiple
 #'   correlation `cor_total` stays nonnegative), and are the
 #'   declared ones when the multipliers are certified positive from their
-#'   declarations or the pair has one multiplier: such a correlation has no
-#'   modifier on the fitted scale, nor on the original scale when the
-#'   columns its two rows combine share one multiplier certified nonzero
-#'   (which cancels); otherwise, on the original scale, it keeps its
+#'   declarations or the pair has one multiplier certified nonzero: such a
+#'   correlation has no modifier on the fitted scale, nor on the original
+#'   scale when the columns its two rows combine share one multiplier
+#'   certified nonzero (which cancels); otherwise, on the original scale, it keeps its
 #'   declared law unless a multiplier of the pair is JAGS data (so
 #'   [parameter_mixed_posterior()] and `parameter_transform()` serve it as
 #'   declared), and its draws are read from the effective covariance of its
-#'   two rows, equal to the declared ones to rounding. An applied original-scale quantity of a block whose
+#'   two rows, equal to the declared ones to rounding. A pair whose one
+#'   multiplier is not certified nonzero (a monitored node such as
+#'   `m <- step(d)`) is read with it on both scales: undefined (`NA`) where
+#'   it is zero, and not served as declared. An applied original-scale quantity of a block whose
 #'   original-scale map is not identified is refused (class
 #'   `BayesTools_formula_transform_unavailable`); variance and allocation
 #'   shares, quantities without a modifier, the intercepts, R-squared
@@ -7415,7 +7418,8 @@ parameter_transform_jacobian <- function(values, transform){
       # (the applied original-scale correlations of a scaled block are those
       # of the signed effective covariance; the other applied correlations
       # are the declared ones times the signs of the multipliers,
-      # .bt_apply_modifiers_multiply())
+      # .bt_apply_modifiers_multiply(), or, for one multiplier of the pair
+      # not certified nonzero, undefined where it is zero, below)
       apply_modifiers = effective
     )
     if(identical(unscale_mode, "select")){
@@ -7447,7 +7451,8 @@ parameter_transform_jacobian <- function(values, transform){
         values = values,
         index = key$index,
         model_samples = model_samples,
-        prior_list = prior_list
+        prior_list = prior_list,
+        effective = effective
       )
     }
     return(values)

@@ -94,14 +94,17 @@ of the signed effective covariance (on the fitted scale the declared
 correlation times the signs of the multipliers of the pair; a multiple
 correlation \code{cor_total} stays nonnegative), and are the
 declared ones when the multipliers are certified positive from their
-declarations or the pair has one multiplier: such a correlation has no
-modifier on the fitted scale, nor on the original scale when the
-columns its two rows combine share one multiplier certified nonzero
-(which cancels); otherwise, on the original scale, it keeps its
+declarations or the pair has one multiplier certified nonzero: such a
+correlation has no modifier on the fitted scale, nor on the original
+scale when the columns its two rows combine share one multiplier
+certified nonzero (which cancels); otherwise, on the original scale, it keeps its
 declared law unless a multiplier of the pair is JAGS data (so
 \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} and \code{parameter_transform()} serve it as
 declared), and its draws are read from the effective covariance of its
-two rows, equal to the declared ones to rounding. An applied original-scale quantity of a block whose
+two rows, equal to the declared ones to rounding. A pair whose one
+multiplier is not certified nonzero (a monitored node such as
+\code{m <- step(d)}) is read with it on both scales: undefined (\code{NA}) where
+it is zero, and not served as declared. An applied original-scale quantity of a block whose
 original-scale map is not identified is refused (class
 \code{BayesTools_formula_transform_unavailable}); variance and allocation
 shares, quantities without a modifier, the intercepts, R-squared

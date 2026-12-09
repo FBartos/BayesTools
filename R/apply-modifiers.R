@@ -375,6 +375,7 @@
   sd <- FALSE
   correlation <- FALSE
   sign_free <- FALSE
+  undecided <- FALSE
   if(identical(key$type, "coordinate") || identical(key$type, "factor_level")){
     # a fixed coefficient or factor cell, and a quantity of declared
     # multiplied coordinates alone (the total of an ordered prior, the slab
@@ -483,7 +484,13 @@
       .bt_parameter_coordinates_base(declaration$name) %in% c(names(attr(fit, "prior_list", exact = TRUE)),
         names(.bt_formula_state_constants(.bt_apply_modifiers_formula_scale(fit, parameter))))
     }, logical(1))
-    sign_free <- (identical(row$type, "total") && is.null(combined)) || length(declarations) == 1L ||
+    # (one multiplier of both sides cancels where it is nonzero: one that is
+    # not certified nonzero, an undecided law, leaves a pair correlation
+    # undefined where it is zero; the effective route below)
+    undecided <- length(declarations) == 1L && identical(key$evaluator, "correlation") &&
+      !.bt_apply_modifiers_nonzero(declarations[[1L]], laws)
+    sign_free <- (identical(row$type, "total") && is.null(combined)) ||
+      (length(declarations) == 1L && !undecided) ||
       (all(vapply(declarations, .bt_apply_modifiers_positive, logical(1), fit = fit, laws = laws)) &&
        (is.null(combined) || all(readable)))
   }
@@ -519,11 +526,15 @@
                 power = 1L, sd = FALSE, sign = FALSE, nodes = if(is.null(nodes)) character() else nodes,
                 label = "", laws = laws, gated = FALSE, undefined = NULL))
   }
+  undecided <- undecided && !gated
+  if(undecided){
+    route <- "effective"
+  }
   text <- vapply(declarations, function(declaration){
     if(identical(declaration$type, "constant")) .JAGS_prior_number(declaration$value) else
       if(.bt_formula_multiplier_is_expression(declaration$name)) paste0("(", declaration$name, ")") else declaration$name
   }, character(1))
-  label <- if(length(text) == 1L) text else paste0("effective(", paste(text, collapse = ", "), ")")
+  label <- if(length(text) == 1L && !undecided) text else paste0("effective(", paste(text, collapse = ", "), ")")
   if(sd && power == 1L && length(text) == 1L && length(states) > 0L) label <- paste0("|", label, "|")
   if(power == 2L) label <- paste0(label, "^2")
   if(correlation && !identical(route, "effective")) label <- paste0("sign(", paste(text, collapse = " * "), ")")

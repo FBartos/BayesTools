@@ -439,9 +439,11 @@
 # SD). The fitted-scale correlation draws of 'index' (the position of the
 # quantity in .bt_random_effect_correlation_rows()) are missing on the other
 # draws, as in .random_sd_transformed_correlation() for the original-scale
-# correlations of a scaled block.
+# correlations of a scaled block. 'effective' TRUE (applied modifiers): the
+# SDs of the effective covariance, also missing where a multiplier of the
+# pair is zero.
 .bt_random_effect_summary_mask_undefined_correlation <- function(
-    random_term, values, index, model_samples, prior_list){
+    random_term, values, index, model_samples, prior_list, effective = FALSE){
 
   pair <- .bt_random_effect_correlation_rows(random_term)[[index]]$columns
   sd_draws <- .bt_random_effect_sd_draws(
@@ -475,6 +477,13 @@
         return(values)
       }
       sd_draws[, column] <- column_draws
+    }
+  }
+  for(column in if(effective) pair){
+    multiply_by <- random_term$sd_multiply_by[[column]]
+    if(!is.null(multiply_by)){
+      sd_draws[, column] <- sd_draws[, column] * abs(.bt_random_effect_sd_multiplier_values(
+        multiply_by, random_term, nrow(sd_draws), model_samples, prior_list))
     }
   }
 

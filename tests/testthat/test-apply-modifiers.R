@@ -554,6 +554,39 @@ test_that("a multiplier of every column the two rows of a correlation combine ca
   am_expect_close(am_draws(fit, name, TRUE, FALSE), expected, 1e-10)
 })
 
+test_that("a multiplier of a pair that is not certified nonzero leaves its correlation undefined where it is zero", {
+
+  # the monitored node 'm <- step(delta)', without a declared law, multiplies
+  # both SDs: the applied correlation is read with it on both scales, the
+  # declared one where m is 1 and undefined where it is 0, and is not served
+  # as declared
+  sd_prior <- prior("normal", list(0, 0.1), list(0, Inf))
+  fit <- suppressWarnings(suppressMessages(JAGS_fit(
+    "model{ m <- step(delta); for(i in 1:N){ y[i] ~ dnorm(mu[i], 1/pow(sigma, 2)) }}",
+    data = list(y = 0.3 * am_data$data$x + sin(seq_len(am_data$n)), N = am_data$n),
+    prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf)), delta = prior("normal", list(0, 1))),
+    formula_list = list(mu = ~ x + (1 + x | g)), formula_data_list = list(mu = am_data$data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))),
+    formula_scale_list = list(mu = list(x = TRUE)),
+    formula_random_prior_list = list(mu = prior_random(g = random_block(sd = sd_prior, parameterization = "noncentered",
+      terms = list(intercept = am_scaled(sd_prior, "m"), x = am_scaled(sd_prior, "m"))))),
+    add_parameters = "m", chains = 1, adapt = 100, burnin = 150, sample = 200, seed = 1)))
+  samples <- am_posterior(fit)
+  zero <- samples[, "m"] == 0
+  expect_true(any(zero) && any(!zero))
+  name <- "(mu) cor(intercept,x)"
+  for(scale in c(FALSE, TRUE)){
+    applied <- am_draws(fit, name, scale, TRUE)
+    expect_identical(is.na(applied), unname(zero))
+    am_expect_close(applied[!zero], am_draws(fit, name, scale)[!zero])
+    selection <- am_resolve(fit, name, scale, TRUE)
+    expect_error(parameter_mixed_posterior(fit, selection, transform_scaled = scale),
+                 class = "BayesTools_apply_modifiers_unsupported")
+    expect_error(parameter_draws(fit, selection, model_samples = samples[, colnames(samples) != "m", drop = FALSE]),
+                 "'m'", class = "BayesTools_apply_modifiers_missing")
+  }
+})
+
 test_that("indexed and point-prior multipliers are read by their coordinates", {
 
   # 'v[1]' on the intercept and 'v[2]' on z, a point prior 'h' on the
