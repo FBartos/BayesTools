@@ -957,3 +957,36 @@ test_that("a JAGS_extend() call whose extension fails returns the input fit with
     expect_identical(attr(extended, "sampler_declarations")$r2_orbit, orbit, label = case)
   }
 })
+
+test_that("an automatic extension that continues the model keeps its decisions across a fit nested in the report callback", {
+
+  # a fit nested in the runtime_report callback compiles another model, so
+  # the native store drops the outer model's declines that R has read; the
+  # extension continues the outer model (the factory does not decide
+  # again), so the record keeps the decline with its reason, and an owned
+  # core keeps its owner and counts every move
+  R2 <- prior_R2(inclusion = prior("spike", list(0.5)))
+  control <- list(max_Rhat = NULL, min_ESS = 1e6, max_error = NULL, max_SD_error = NULL, burnin_max_Rhat = NULL,
+                  sample_extend = 50, max_extend = 1, restarts = 1)
+  for(case in names(.orbit_cert_record_cases)){
+    nested <- new.env()
+    report <- function(context){
+      if(context$phase == "report" && is.null(nested$record)){
+        inner <- .orbit_cert_fit("default", R2, chains = 1, sample = 100, seed = 82)
+        nested$record <- attr(inner, "sampler_declarations")$r2_orbit
+      }
+      NULL
+    }
+    fit <- .orbit_cert_fit("default", R2, syntax = .orbit_cert_record_cases[[case]]$syntax,
+                           data = .orbit_cert_record_cases[[case]]$data, chains = 2, sample = 300, seed = 83,
+                           autofit = TRUE, autofit_control = control, runtime_report = report)
+    expect_identical(nested$record$status, "owned", label = case)
+    expect_identical(nrow(fit$mcmc[[1L]]), 350L, label = case)
+    expect_identical(attr(fit, "adaptation")$extensions$rebuilt, FALSE, label = case)
+    orbit <- attr(fit, "sampler_declarations")$r2_orbit
+    expect_identical(orbit$status, case)
+    expect_identical(orbit$reason, if(case == "declined") .orbit_cert_sum_reason else NA_character_)
+    expect_identical(.orbit_cert_moves(orbit), if(case == "declined") 0 else 2 * (500 + fit$burnin + 350), label = case)
+    .orbit_cert_partition(orbit, case)
+  }
+})
