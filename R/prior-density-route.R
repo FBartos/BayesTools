@@ -1427,26 +1427,22 @@
   identical(route$provenance_extra$context, "allocation_product")
 }
 
-# The support intervals (.prior_density_route_support_intervals()) of the
-# laws of allocated SDs or variances that a route holds: such a law
-# (.prior_density_route_side_limits()) or a transformation node of one of its
-# components (marked 'allocation' by .prior_allocation_leaf_route()), found
-# through transformations and mixtures (of fitted models); the pieces of
-# other components are left out.
-.prior_density_route_allocation_intervals <- function(route){
+# Whether every continuous component of a route is the law of an allocated SD
+# or variance: such a law (.prior_density_route_side_limits()), a
+# transformation node of one of its components (marked 'allocation' by
+# .prior_allocation_leaf_route()), an atom, or a transformation or a mixture
+# (of fitted models) of such routes.
+.prior_density_route_allocation_only <- function(route){
 
   if(isTRUE(route$allocation) || .prior_density_route_side_limits(route)){
-    return(.prior_density_route_support_intervals(route))
+    return(TRUE)
   }
   switch(
     route$type,
-    "mixture"   = do.call(rbind, c(list(matrix(numeric(), 0L, 2L)), lapply(
-      route$components[route$weights > 0], .prior_density_route_allocation_intervals
-    ))),
-    "transform" = .prior_density_route_transform_intervals(
-      route, .prior_density_route_allocation_intervals(route$source)
-    ),
-    matrix(numeric(), 0L, 2L)
+    "atom"      = TRUE,
+    "mixture"   = all(vapply(route$components[route$weights > 0], .prior_density_route_allocation_only, logical(1))),
+    "transform" = .prior_density_route_allocation_only(route$source),
+    FALSE
   )
 }
 
@@ -2097,16 +2093,13 @@
   source <- suppressWarnings(.density.prior_transformation_inv_grid(
     x, route$transformation, arguments
   ))
-  # a value at the image of an end of the pieces of an allocation law in the
-  # source (.prior_density_at_end(), in the units of 'x') is read at that end:
-  # the inverse of 9 under the square is 3.0000000000000004, outside U(1, 3);
-  # other laws, and other components of a mixture, evaluate the inverse as it is
-  ends <- unique(c(if(isTRUE(route$allocation)){
-    .prior_density_route_support_intervals(route$source)
-  }else{
-    .prior_density_route_allocation_intervals(route$source)
-  }))
-  if(length(ends) > 0L){
+  # in a law made of allocations alone, a value at the image of an end of the
+  # source's pieces (.prior_density_at_end(), in the units of 'x') is read at
+  # that end: the inverse of 9 under the square is 3.0000000000000004, outside
+  # U(1, 3); a law with another continuous component (a model without an
+  # allocation in a mixture) evaluates the inverse as it is, for every component
+  if(.prior_density_route_allocation_only(route)){
+    ends <- unique(c(.prior_density_route_support_intervals(route$source)))
     images <- suppressWarnings(.density.prior_transformation_x(ends, route$transformation, arguments))
     for(i in which(is.finite(ends) & is.finite(images))) source[.prior_density_at_end(images[i], x)] <- ends[i]
   }

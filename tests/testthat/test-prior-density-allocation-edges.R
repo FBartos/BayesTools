@@ -395,24 +395,48 @@ test_that("a transformed law without an allocation evaluates the inverse of a va
   expect_lt(max(abs(curve$y[c(min(at) - 1L, at, max(at) + 1L)] * .6 - 1)), 1e-12)
   expect_lt(abs(sum(diff(curve$x) * (curve$y[-1L] + curve$y[-length(curve$y)]) / 2) - 1), 1e-3)
 
-  # in a mixture of fitted models, only the model with an allocation reads
-  # values at the images of its ends: with equal weights, that mixture and a
-  # gated allocated SD with slab U(3, 4) (probability 0.75) under the same
-  # map are 0.5 / 0.6 at the junction 0.4 and beside it, and 0.5 0.75 / 0.3
-  # at the images 1 and 1.3 of the ends of U(3, 4) (the junction was read at
-  # both closed ends, 1 / 0.6, when the other model held an allocation)
-  models <- lapply(list(.prior_linear_combination_density(list(x = meeting), c(x = 1)),
-                        .prior_allocation_product_density(prior("uniform", list(3, 4)),
-                                                          list(.prior_allocation_point(0, .25),
-                                                               .prior_allocation_point(1, .75)))),
-                   .prior_linear_density_materialize)
-  ensemble <- .prior_linear_density_mix(models, c(.5, .5), dx = NA_real_, n_grid = 65L)
-  attr(ensemble, "adaptive_evaluation") <- list(kind = "density_mixture",
-                                                arguments = list(dists = models, weights = c(.5, .5), n_grid = 65L))
-  mapped <- .prior_density_output_transform(ensemble, .bt_posterior_transformation("lin", list(a = .1, b = .3)))
-  route <- .prior_density_route_from_adaptive(attr(mapped, "adaptive_evaluation", exact = TRUE))
-  expect_lt(max(abs(.prior_density_route_density(route, c(.39, .4, .41)) * 1.2 - 1)), 1e-12)
-  expect_lt(max(abs(.prior_density_route_density(route, c(.1 + .3 * 3, .1 + .3 * 4)) / 1.25 - 1)), 1e-12)
+  # a mixture of fitted models reads values at the images of source ends at
+  # those ends only when every model's continuous law is an allocation; with
+  # another model, every model evaluates the inverse as it is. With equal
+  # weights under the same map, the mixture above beside a gated allocated SD
+  # with slab U(3, 4) is 0.5 / 0.6 at the junction 0.4 and beside it (it read
+  # both closed ends there, 1 / 0.6), with the area 0.5 on [0.1, 0.7]; beside
+  # a slab U(1, 2) with multipliers 0, 0.5 and 1 (probabilities 1/4, 1/4,
+  # 1/2) it is 0.5 / 0.3 on both sides of 0.4, with the area 0.4 on [0.28,
+  # 0.52]; U(0, 1) and U(1, 2) with weights 3/4 and 1/4 beside a slab U(1, 2)
+  # gated with probability 1/2 are 0.375 / 0.3 there, with the area 0.375 on
+  # [0.25, 0.55] (the end 1 read for the allocated model was given to the
+  # other model as well: 2.5 at 0.4, and areas 0.405 and 0.384). Two
+  # allocated models squared read the image 9 of the end 3 of a slab U(2, 3)
+  # at that end, 0.5 0.75 / 6 (its inverse is 3.0000000000000004).
+  ensemble <- function(models, map = list("lin", list(a = .1, b = .3))){
+    models <- lapply(models, .prior_linear_density_materialize)
+    mixed <- .prior_linear_density_mix(models, c(.5, .5), dx = NA_real_, n_grid = 65L)
+    attr(mixed, "adaptive_evaluation") <- list(kind = "density_mixture",
+                                               arguments = list(dists = models, weights = c(.5, .5), n_grid = 65L))
+    .prior_density_output_transform(mixed, .bt_posterior_transformation(map[[1L]], map[[2L]]))
+  }
+  declared <- function(prior) .prior_linear_combination_density(list(x = prior), c(x = 1))
+  gated <- function(lower, ...) .prior_allocation_product_density(prior("uniform", list(lower, lower + 1)), list(...))
+  point <- .prior_allocation_point
+  weighted <- prior_mixture(list(prior("uniform", list(0, 1), prior_weights = 3), prior("uniform", list(1, 2))))
+  cases <- list(
+    list(ensemble(list(declared(meeting), gated(3, point(0, .25), point(1, .75)))), .5 / .6, c(.1, .7), .5),
+    list(ensemble(list(declared(meeting), gated(1, point(0, .25), point(.5, .25), point(1, .5)))), .5 / .3,
+         c(.28, .52), .4),
+    list(ensemble(list(declared(weighted), gated(1, point(0, .5), point(1, .5)))), .375 / .3, c(.25, .55), .375)
+  )
+  for(case in cases){
+    route <- .prior_density_route_from_adaptive(attr(case[[1L]], "adaptive_evaluation", exact = TRUE))
+    expect_lt(max(abs(.prior_density_route_density(route, c(.39, .4, .41)) / case[[2L]] - 1)), 1e-12, label = case[[4L]])
+    curve <- .prior_linear_density_to_plot_data(case[[1L]], n_points = 41L, x_range = case[[3L]])$density
+    area <- sum(diff(curve$x) * (curve$y[-1L] + curve$y[-length(curve$y)]) / 2)
+    expect_lt(abs(area / case[[4L]] - 1), 1e-10, label = case[[4L]])
+  }
+  allocated <- ensemble(list(gated(1, point(.25, .5), point(1, .5)), gated(2, point(0, .25), point(1, .75))),
+                        list("exp_lin", list(a = 0, b = 2)))
+  route <- .prior_density_route_from_adaptive(attr(allocated, "adaptive_evaluation", exact = TRUE))
+  expect_lt(abs(.prior_density_route_density(route, 9) / .0625 - 1), 1e-12)
 
   data <- data.frame(id = factor(rep(1:4, each = 3)))
   formula <- JAGS_formula(~ 1 + (1 | id), "mu", data, list(intercept = prior("normal", list(0, 1))),

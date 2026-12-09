@@ -837,17 +837,20 @@ gap between the pieces of a mixture) are matched in source units only: U(0,
 test of every piece in the output units changed only values within about
 1e-11 of an inner end and made transformed ordinates 1.25 to 1.39 times
 slower). The batched density of a transformation reads a value at the
-image of an end of a piece of an allocation law inside its source at that
-end (`.prior_density_route_allocation_intervals()`: the pieces of the
-allocation routes, the gate states and leaves of
-`.prior_density_route_side_limits()`, found through mixtures and
-transformations; the inverse 3.0000000000000004 of the variance 9 is read
-as the end 3 of U(1, 3)). The ends of components without an allocation are
-not snapped, and transformed laws without an allocation evaluate the
-inverse as it is: read at the end, a mixture of declared priors that meet
-there would sum the closed ends of both components (an equal mixture of
-U(0, 1) and U(1, 2) beside an allocated model in a mixture of fitted models
-drew twice its density at the junction under 0.1 + 0.3 X).
+image of an end of a piece of its source at that end only when every
+continuous component of the source is an allocation law
+(`.prior_density_route_allocation_only()`: the gate states and leaves of
+`.prior_density_route_side_limits()`, atoms, and mixtures of fitted models
+and transformations of such laws; the inverse 3.0000000000000004 of the
+variance 9 is read as the end 3 of U(1, 3)). A law with another continuous
+component (a model without an allocation in a mixture of fitted models),
+and a transformed law without an allocation, evaluates the inverse as it
+is, for every component: read at the end, a mixture of declared priors that
+meet there would sum the closed ends of both components, and an end read
+for the allocated model alone would be given to the other model too (an
+equal mixture of U(0, 1) and U(1, 2), or a mixture of them with weights
+3/4 and 1/4 beside a gated allocation with slab U(1, 2), drew a multiple of
+its density at the junction under 0.1 + 0.3 X).
 
 A point hypothesis that the prior reads at an end is evaluated by the
 posterior density at that end: `.posterior_support_null_value()` moves a
