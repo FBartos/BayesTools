@@ -697,6 +697,22 @@ test_that("the factory declines declarations it cannot verify and records why", 
   expect_identical(shared$report$status, "declined")
   expect_identical(shared$report$reason, "declaration: the id of another declaration")
   expect_false("BayesTools::R2Orbit" %in% names(shared$samplers))
+  # a duplicate that only the first of the factory's passes shows: the owner
+  # of core 2 claims the total of core 1 through a declared block, and JAGS
+  # asks the factory again without it, where a third marker has id 1 alone;
+  # the id stays shared and the third core declined
+  passes <- .orbit_cert_declare(c(core(), "r2 ~ dbeta(1, 1)", "for(u in 1:2){ e2[u] ~ dgamma(1, 1) }",
+                                  "y2 ~ dnorm(r2 * e2[1] / sum(e2), 100)",
+                                  "m2 ~ dbt_r2_orbit(r2, e2[1:2], c(1, 0), c(1, 1), c(1, 1), 2)",
+                                  "b1 ~ dbt_block(r, 7)", "b2 ~ dbt_block(r2, 7)",
+                                  "rx ~ dbeta(1, 1)", "for(u in 1:2){ ex[u] ~ dgamma(1, 1) }",
+                                  "yx ~ dnorm(rx * ex[1] / sum(ex), 100)",
+                                  "mx ~ dbt_r2_orbit(rx, ex[1:2], c(1, 0), c(1, 1), c(1, 1), 1)"),
+                                c(data, list(y2 = 0.4, m2 = 0, b1 = 0, b2 = 0, yx = 0.2, mx = 0)))
+  expect_identical(passes$report$status[order(passes$report$id)], c("declined", "owned"))
+  expect_identical(passes$report$reason[passes$report$id == 1L], "declaration: the id of another declaration")
+  expect_setequal(unlist(passes$samplers[names(passes$samplers) == "BayesTools::R2Orbit"], use.names = FALSE),
+                  c("r2", "e2[1]", "e2[2]", "r"))
 
   # the counters of a model compiled before another stay its own
   first <- .orbit_cert_declare(core(), data, iterations = 45L)
