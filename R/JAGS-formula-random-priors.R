@@ -1212,6 +1212,8 @@
     }
     x$truncation[["lower"]] <- new_lower
     x$truncation[["upper"]] <- new_upper
+    # the restricted prior must keep enough mass to be sampled, as in prior()
+    .check_prior_truncation_mass(x)
   }
 
   x
