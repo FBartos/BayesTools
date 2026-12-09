@@ -641,6 +641,71 @@
   invisible(TRUE)
 }
 
+# The same routes keep the draws of a design with prior_R2() budgets only when
+# the rebuilt design gives every budget the constants that the fit derived
+# from the data rows and their weights, as the bound priors and blocks store
+# them: the metric and coefficient map of each term, the unit shapes (from
+# the dimensions of its terms), the second moments of the random-effect SDs
+# it owns (sd_binding$R2), and the log determinants and slab law of a diluted
+# budget; otherwise they refuse with BayesTools_refit_required. Compared up to
+# a relative tolerance of 1e-8, so that reordered rows and proportionally
+# rescaled weights pass, and by term, block and gate configuration, whatever
+# the order of the terms.
+.bt_formula_rebuilt_R2_constants_check <- function(stored, rebuilt, context){
+
+  kinds <- c("the metric of its terms", "the shapes of its units",
+             "the second moments of the random-effect SDs it owns", "the dilution table of its gates")
+  constants <- function(design){
+    out <- list()
+    add <- function(budget, kind, key, value){
+      out[[paste(budget, kind, key, sep = "\r")]] <<- list(budget = budget, kind = kinds[[kind]],
+                                                          value = as.numeric(value))
+    }
+    for(name in names(design$prior_list)){
+      prior <- design$prior_list[[name]]
+      if(is.prior.R2(prior) && isTRUE(prior$bound)){
+        add(prior$budget$name, 1L, name, c(prior$metric, prior$map))
+        add(prior$budget$name, 2L, name, c(prior$shapes$a, prior$shapes$b, prior$shapes$A,
+                                           prior$shapes$alpha[prior$units]))
+      }
+      table <- if(is.prior.R2_budget(prior)) prior$gates$dilution
+      if(!is.null(table)){
+        open <- apply(table$gates, 1L, function(row) paste(sort(table$gated[row]), collapse = "+"))
+        configuration <- order(open, method = "radix")
+        add(prior$name, 4L, name, c(table$log_D[configuration], table$log_slab[configuration]))
+      }
+    }
+    for(random_term in .bt_formula_design_random_effects(design)){
+      record <- random_term$sd_binding$R2
+      for(child in names(record$second_moments)){
+        add(record$budget, 3L, paste(random_term$block_name, child), record$second_moments[[child]])
+      }
+    }
+    out
+  }
+  stored_constants <- constants(stored)
+  if(length(stored_constants) == 0L){
+    return(invisible(TRUE))
+  }
+  rebuilt_constants <- constants(rebuilt)
+  # (in the order of the budgets, then of the kinds)
+  for(key in sort(union(names(stored_constants), names(rebuilt_constants)), method = "radix")){
+    x <- stored_constants[[key]]
+    y <- rebuilt_constants[[key]]
+    if(is.null(x) || is.null(y) || !isTRUE(all.equal(x$value, y$value, tolerance = 1e-8))){
+      entry <- if(is.null(x)) y else x
+      .bt_stop_refit_required(
+        context, ": the supplied data, weights, or priors give the R-squared budget '", entry$budget,
+        "' of '", stored$parameter, "' other constants than the fit derived from its data rows (",
+        entry$kind, "), so the draws would be reinterpreted. Supply the formula, data, and priors ",
+        "the draws were fitted with."
+      )
+    }
+  }
+
+  invisible(TRUE)
+}
+
 # A rebuild for existing draws evaluates them with the fitted SD callbacks: a
 # parameter_source(values = ) source of a rebuilt block or variance allocation
 # takes the callback of the source with its name, shape, and declared inputs

@@ -921,7 +921,15 @@ comparisons restricted to what the draws mean
 variable, SD sources and multipliers, correlation settings and known group
 covariance; and the covariance structure when either is `cs`, `hcs`, `ar1`,
 `har` or `car`, since an `ar1()` and a `cs()` block of one index share their
-columns and parameters), otherwise `BayesTools_refit_required`. The SD record
+columns and parameters), otherwise `BayesTools_refit_required`. The same
+refusal covers the constants that the `prior_R2()` budgets of a carried design
+took from the data rows and their weights
+(`.bt_formula_rebuilt_R2_constants_check()`: each term's metric and
+coefficient map and unit shapes on its bound prior, the second moments of the
+owned random-effect SDs in `sd_binding$R2`, and a diluted budget's log
+determinants and slab law, to a relative `1e-8` so that reordered rows and
+proportionally rescaled weights pass, by term, block and gate configuration
+whatever the order of the terms). The SD record
 of a one-column block is the kind of its own SD or the name, shape, declared
 `inputs` and `values` of an external source, since `id()` names its own SD by
 the structure: a one-column `diag()`, `us()` or `id()` block is one block, and

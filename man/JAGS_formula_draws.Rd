@@ -50,6 +50,12 @@ fitted rows in their order (evaluate other rows from the draws with their
 design and \code{fitted_rows}, see \code{\link[=JAGS_evaluate_formula]{JAGS_evaluate_formula()}}); rows that
 agree in every column both data sets hold cannot be told apart without
 their row names, so \code{fitted_rows} is the route for other orders.
+The \code{\link[=prior_R2]{prior_R2()}} budgets of the rebuilt design must have the constants that
+the fit took from the data rows and their weights (the metric and coefficient map of each term,
+the shapes of the units, the second moments of the random-effect SDs a
+budget owns, and the dilution table), up to a relative difference of
+\code{1e-8}, so that reordered rows and proportionally rescaled weights
+are accepted.
 Otherwise the draws stop with an error of class
 \code{BayesTools_refit_required}. A rebuilt source with the name, shape,
 and declared \code{inputs} of a fitted \code{parameter_source(values = )}

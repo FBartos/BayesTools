@@ -1081,6 +1081,12 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' design and \code{fitted_rows}, see [JAGS_evaluate_formula()]); rows that
 #' agree in every column both data sets hold cannot be told apart without
 #' their row names, so \code{fitted_rows} is the route for other orders.
+#' The [prior_R2()] budgets of the rebuilt design must have the constants that
+#' the fit took from the data rows and their weights (the metric and coefficient map of each term,
+#' the shapes of the units, the second moments of the random-effect SDs a
+#' budget owns, and the dilution table), up to a relative difference of
+#' \code{1e-8}, so that reordered rows and proportionally rescaled weights
+#' are accepted.
 #' Otherwise the draws stop with an error of class
 #' \code{BayesTools_refit_required}. A rebuilt source with the name, shape,
 #' and declared \code{inputs} of a fitted \code{parameter_source(values = )}
@@ -1234,6 +1240,9 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   if(!is.null(rebuild)){
     output$formula_design <- .bt_formula_rebuild_fitted_source_values(carried_design, output$formula_design)
     .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)
+    # and the constants that its R-squared budgets took from the data rows and
+    # their weights
+    .bt_formula_rebuilt_R2_constants_check(carried_design, output$formula_design, "JAGS_formula_draws()")
     if(length(carried_design$transformed_terms) > 0L){
       output$formula_design$transformed_terms    <- carried_design$transformed_terms
       output$formula_design$expression_rendering <- carried_design$expression_rendering

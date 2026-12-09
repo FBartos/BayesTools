@@ -7,8 +7,9 @@ skip_if_not_test_profile("unit")
 # repeated as often (binomial trials against 0/1 rows), equal weights against
 # none (bit for bit), rescaled weights, the realized weighted R-squared of
 # prior draws, the variance identity of owned SDs, diluted gates against the
-# weighted determinants of the independent oracle (helper-R2-dilution.R), and
-# the refusals.
+# weighted determinants of the independent oracle (helper-R2-dilution.R), the
+# refusals, and the replay of draws, which keeps the constants of the fitted
+# rows and weights.
 
 # A design with a continuous predictor, a three-level factor, a shifted
 # predictor, four groups, binomial trials and real weights.
@@ -46,6 +47,22 @@ skip_if_not_test_profile("unit")
   }
   lookup <- .bt_deterministic_lookup(draws, result$prior_list)
   cbind(draws, do.call(cbind, lapply(nodes, .bt_deterministic_node_evaluate, lookup = lookup)))
+}
+
+# Draws that carry the design of 'formula' (as JAGS_formula_draws() returns
+# them): prior draws of its priors and of the 'extra' priors (an external
+# total), a residual SD, and standard-normal latent effects of its blocks.
+.wgt_carrier <- function(formula, data, priors, random = NULL, extra = list(), n = 20L){
+
+  compiled <- JAGS_formula(formula, "mu", data, priors, prior_random = random)
+  draws <- .generate_prior_sample_matrix(c(compiled$prior_list, extra), n, seed = 3)
+  set.seed(3)
+  draws <- cbind(draws, sigma = stats::runif(n, 0.5, 2))
+  for(term in compiled$formula_design$random_effects){
+    latent <- as.vector(.bt_random_effect_latent_names(term, term$n_groups, term$n_columns))
+    draws <- cbind(draws, matrix(stats::rnorm(n * length(latent)), n, length(latent), dimnames = list(NULL, latent)))
+  }
+  JAGS_formula_draws(draws, formula, "mu", data, priors, prior_random = random)
 }
 
 # A generated text as its skeleton (the numbers outside names replaced by
@@ -405,4 +422,63 @@ test_that("invalid weights and budgets with different weights stop with BayesToo
   columns <- c(first = "w", second = "w")
   named <- JAGS_formula(~ x + z, "mu", data, two(columns[1], columns[2]))
   expect_identical(named$prior_list$mu_z$metric, both$prior_list$mu_z$metric)
+})
+
+test_that("a rebuild keeps the draws when the inputs give the budget its fitted constants", {
+
+  # an external total with an owned random slope: the conditional evaluation
+  # reads the owned SDs through the second moments; the fitted rows, the rows
+  # in another order and proportionally rescaled weights give the same model
+  data <- .wgt_data()
+  priors <- function(weights){
+    list(intercept = prior("normal", list(0, 1)),
+         R2 = prior_R2(total = parameter_source("tau"), random = R2_random(), model = R2_model(weights = weights)))
+  }
+  formula <- ~ x + f + (0 + x | g)
+  carrier <- .wgt_carrier(formula, data, priors("w"), random = prior_random(),
+                          extra = list(tau = prior("lognormal", list(-0.5, 0.4))))
+  conditional <- function(draws){
+    JAGS_evaluate_formula(draws, parameter = "mu", data = data, formula_target = "conditional")
+  }
+  fitted <- conditional(carrier)
+  for(rows in list(data, data[rev(seq_len(nrow(data))), ], transform(data, w = 3 * w))){
+    rebuilt <- JAGS_formula_draws(carrier, formula, "mu", rows, priors("w"), prior_random = prior_random())
+    expect_equal(conditional(rebuilt), fitted, tolerance = 1e-10)
+  }
+})
+
+test_that("a rebuild whose data rows or weights give a budget other constants is refused", {
+
+  refused <- function(rebuild, constants){
+    condition <- expect_error(rebuild, class = "BayesTools_refit_required")
+    expect_match(conditionMessage(condition), paste0("JAGS_formula_draws(): the supplied data, weights, or priors ",
+      "give the R-squared budget 'R2' of 'mu' other constants than the fit derived from its data rows (",
+      constants, ")"), fixed = TRUE)
+  }
+  data <- .wgt_data()
+  # other weights, the weights dropped from R2_model(), and (without weights)
+  # other values of a predictor of the budget change the metric of its terms
+  weighted <- .wgt_carrier(~ x + f, data, .wgt_priors("w"))
+  refused(JAGS_formula_draws(weighted, ~ x + f, "mu", transform(data, w = rev(w)), .wgt_priors("w")),
+          "the metric of its terms")
+  refused(JAGS_formula_draws(weighted, ~ x + f, "mu", data, .wgt_priors()), "the metric of its terms")
+  plain <- .wgt_carrier(~ x + f, data, .wgt_priors())
+  refused(JAGS_formula_draws(plain, ~ x + f, "mu", transform(data, x = 1.5 * x), .wgt_priors()),
+          "the metric of its terms")
+
+  # balanced -1/1 columns keep their weighted metric under the weights v, which
+  # change only the second moment of an owned slope, or the dilution table
+  balanced <- data.frame(x1 = rep(c(-1, -1, 1, 1), 3), x2 = rep(c(-1, 1, -1, 1), 3), s = rep(c(1, 1, 1, 3), 3),
+                         g = factor(rep(1:3, each = 4)), w = 1, v = rep(c(2, 1, 1, 2), 3))
+  owned <- .wgt_priors("w", random = R2_random())
+  slope <- .wgt_carrier(~ x1 + (0 + s | g), balanced, owned, random = prior_random())
+  refused(JAGS_formula_draws(slope, ~ x1 + (0 + s | g), "mu", transform(balanced, w = v), owned,
+                             prior_random = prior_random()),
+          "the second moments of the random-effect SDs it owns")
+  diluted <- list(intercept = prior("normal", list(0, 1)),
+                  R2 = prior_R2(inclusion = prior("spike", list(0.5)), gate_action = "redistribute", dilution = 1,
+                                model = R2_model(sigma = 1, weights = "w")))
+  gated <- .wgt_carrier(~ x1 + x2, balanced, diluted)
+  refused(JAGS_formula_draws(gated, ~ x1 + x2, "mu", transform(balanced, w = v), diluted),
+          "the dilution table of its gates")
 })
