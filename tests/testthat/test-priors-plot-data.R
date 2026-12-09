@@ -80,17 +80,20 @@ test_that("weight prior plotting preserves adjacent representable atom locations
 
 test_that("PET-PEESE plot functions retain truncated-normal tail probabilities", {
 
-  p <- prior_PET("normal", list(0, 1), truncation = list(40, 41))
-  functions <- BayesTools:::.petpeese_prior_simple_functions(p)
+  # N(0, 1) on [3, 4] keeps 1.3e-3; far tails are refused
+  mass <- stats::pnorm(3, lower.tail = FALSE) - stats::pnorm(4, lower.tail = FALSE)
   probabilities <- c(.1, .5, .9)
-  quantiles <- functions$quant(probabilities)
-  expect_true(all(is.finite(quantiles)))
-  expect_equal(functions$cdf(quantiles), probabilities, tolerance = 1e-10)
-  expect_equal(functions$ccdf(quantiles), 1 - probabilities, tolerance = 1e-10)
-  expected_pdf <- exp(stats::dnorm(quantiles, log = TRUE) -
-    stats::pnorm(40, lower.tail = FALSE, log.p = TRUE))
-  # The omitted upper tail has relative mass below exp(-40).
-  expect_equal(functions$pdf(quantiles), expected_pdf, tolerance = 1e-12)
+  for(constructor in list(prior_PET, prior_PEESE)){
+    p <- constructor("normal", list(0, 1), truncation = list(3, 4))
+    functions <- BayesTools:::.petpeese_prior_simple_functions(p)
+    quantiles <- functions$quant(probabilities)
+    expect_true(all(is.finite(quantiles)))
+    expect_equal(functions$cdf(quantiles), probabilities, tolerance = 1e-10)
+    expect_equal(functions$ccdf(quantiles), 1 - probabilities, tolerance = 1e-10)
+    expect_equal(functions$pdf(quantiles), stats::dnorm(quantiles) / mass, tolerance = 1e-12)
+    expect_error(constructor("normal", list(0, 1), truncation = list(40, 41)),
+                 class = "BayesTools_prior_truncation_mass")
+  }
 })
 
 # ============================================================================ #

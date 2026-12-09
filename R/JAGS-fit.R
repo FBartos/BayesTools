@@ -551,9 +551,10 @@
 #' \code{JAGS_extend()} continues from the stored states.
 #' In a mixed model, the intercept, the coefficients (also of factor terms,
 #' and a continuous coefficient with a fixed-scale ridge or lasso prior) and
-#' the random-effect SDs can declare where they start. The priors that an
-#' R-squared budget owns, ordered priors and the other regularized priors
-#' cannot, and refuse the attribute.
+#' the random-effect SDs can declare where they start, and an R-squared budget
+#' the start of its total R-squared, on the Beta \code{total} of
+#' [prior_R2()]. The other priors that a budget owns, ordered priors and the
+#' other regularized priors cannot, and refuse the attribute.
 #'
 #' @examples \dontrun{
 #' # simulate data

@@ -22,17 +22,18 @@ test_that("Laplace uses a location and scale across scalar and factor priors", {
   expect_equal(mpdf(prior_factor("laplace", list(-1, 2), contrast = "treatment"), x), expected)
   expect_true(all(is.finite(range(p))))
 
-  # Beyond the representable probability tail, conditioning above 2000 leaves
-  # an exponential excess with mean 2.
-  truncated <- prior("laplace", list(-1, 2), list(2000, Inf))
-  expect_equal(lpdf(truncated, 2002), -log(2) - 1)
-  expect_equal(quant(truncated, .75), 2000 + 2 * log(4))
-  expect_equal(ccdf(truncated, 2002), exp(-1))
-  expect_equal(mean(truncated), 2002)
+  # Conditioning above 3 leaves an exponential excess with mean 2.
+  truncated <- prior("laplace", list(-1, 2), list(3, Inf))
+  expect_equal(lpdf(truncated, 5), -log(2) - 1)
+  expect_equal(quant(truncated, .75), 3 + 2 * log(4))
+  expect_equal(ccdf(truncated, 5), exp(-1))
+  expect_equal(mean(truncated), 5)
   set.seed(2711)
   draws <- rng(truncated, 1000)
-  expect_true(all(draws >= 2000))
-  expect_lt(abs(mean(draws) - 2002), 5 * 2 / sqrt(length(draws)))
+  expect_true(all(draws >= 3))
+  expect_lt(abs(mean(draws) - 5), 5 * 2 / sqrt(length(draws)))
+  # a truncation beyond the representable probability tail keeps too little mass
+  expect_error(prior("laplace", list(-1, 2), list(2000, Inf)), class = "BayesTools_prior_truncation_mass")
 })
 
 test_that("factor joint quantiles fail clearly instead of returning a function", {
@@ -1342,9 +1343,11 @@ test_that("quant() handles truncated priors with optimization", {
 })
 
 
-test_that("extreme finite truncated normal methods remain tail-stable", {
-  p_left  <- prior("normal", list(0, 1), truncation = list(-40, -39))
-  p_right <- prior("normal", list(0, 1), truncation = list(39, 40))
+test_that("far finite truncated normal methods remain tail-stable", {
+
+  # far-tail unit intervals that keep at least 1e-8 of the mass (1.9e-8)
+  p_left  <- prior("normal", list(0, 1), truncation = list(-6.5, -5.5))
+  p_right <- prior("normal", list(0, 1), truncation = list(5.5, 6.5))
   probs   <- c(0, .01, .25, .5, .75, .99, 1)
 
   q_left  <- quant(p_left, probs)
@@ -1354,8 +1357,8 @@ test_that("extreme finite truncated normal methods remain tail-stable", {
   expect_true(all(is.finite(q_right)))
   expect_true(all(diff(q_left) > 0))
   expect_true(all(diff(q_right) > 0))
-  expect_equal(q_left[c(1, length(q_left))], c(-40, -39))
-  expect_equal(q_right[c(1, length(q_right))], c(39, 40))
+  expect_equal(q_left[c(1, length(q_left))], c(-6.5, -5.5))
+  expect_equal(q_right[c(1, length(q_right))], c(5.5, 6.5))
   expect_equal(q_left, -rev(q_right), tolerance = 1e-12)
 
   expect_equal(cdf(p_left, q_left), probs, tolerance = 1e-10)
@@ -1363,8 +1366,8 @@ test_that("extreme finite truncated normal methods remain tail-stable", {
   expect_equal(ccdf(p_left, q_left), 1 - probs, tolerance = 1e-10)
   expect_equal(ccdf(p_right, q_right), 1 - probs, tolerance = 1e-10)
 
-  x_left    <- c(-40, -39.5, -39)
-  x_right   <- c(39, 39.5, 40)
+  x_left    <- c(-6.5, -6, -5.5)
+  x_right   <- c(5.5, 6, 6.5)
   pdf_left  <- pdf(p_left, x_left)
   pdf_right <- pdf(p_right, x_right)
 
@@ -1376,29 +1379,25 @@ test_that("extreme finite truncated normal methods remain tail-stable", {
   expect_equal(log(pdf_left), lpdf(p_left, x_left), tolerance = 1e-12)
   expect_equal(log(pdf_right), lpdf(p_right, x_right), tolerance = 1e-12)
 
-  expect_equal(
-    stats::integrate(function(x) pdf(p_left, x), -40, -39)$value,
-    1,
-    tolerance = 1e-10
-  )
-  expect_equal(
-    stats::integrate(function(x) pdf(p_right, x), 39, 40)$value,
-    1,
-    tolerance = 1e-10
-  )
+  expect_equal(stats::integrate(function(x) pdf(p_left, x), -6.5, -5.5)$value, 1, tolerance = 1e-10)
+  expect_equal(stats::integrate(function(x) pdf(p_right, x), 5.5, 6.5)$value, 1, tolerance = 1e-10)
 })
 
-test_that("far-tail truncated normal and t draws stay finite and inside the truncation", {
+test_that("far-tail truncated normal, t and Cauchy priors keep their draws and tails; farther ones are refused", {
 
   # With n = 2000 draws the median of cdf(draws) ~ U(0, 1) has SE 0.011;
   # 0.05 is about 4.5 SE.
   set.seed(4101)
-  for(truncation in list(c(-40, -39), c(-Inf, -39), c(39, 40))){
+  for(truncation in list(c(-6.5, -5.5), c(-Inf, -5.5), c(5.5, 6.5))){
     p <- prior("normal", list(0, 1), truncation = as.list(truncation))
     x <- rng(p, 2000)
     expect_true(all(is.finite(x)))
     expect_true(all(x >= truncation[1] & x <= truncation[2]))
     expect_lt(abs(stats::median(cdf(p, x)) - .5), .05)
+  }
+  for(truncation in list(c(-40, -39), c(-Inf, -39), c(39, 40))){
+    expect_error(prior("normal", list(0, 1), truncation = as.list(truncation)),
+                 class = "BayesTools_prior_truncation_mass")
   }
   # Ordinary truncations keep the lower-tail inversion bit for bit.
   set.seed(4102)
@@ -1406,24 +1405,29 @@ test_that("far-tail truncated normal and t draws stay finite and inside the trun
   set.seed(4102)
   expect_identical(half_normal, stats::qnorm(stats::runif(5, .5, 1)))
 
-  # Truncation masses below 1e-12 need the exact upper tail of stats::pt.
-  far_t <- prior("t", list(0, 1, 3), truncation = list(1e5, 2e5))
-  upper <- stats::pt(c(1e5, 2e5), 3, lower.tail = FALSE)
+  # A truncation mass of 1.5e-8 needs the exact upper tail of stats::pt: the
+  # lower tail leaves a relative error of about 1e-8.
+  far_t <- prior("t", list(0, 1, 3), truncation = list(400, 800))
+  upper <- stats::pt(c(400, 800), 3, lower.tail = FALSE)
   probs <- c(.1, .5, .9)
   reference <- stats::qt(upper[1] - probs * (upper[1] - upper[2]), 3, lower.tail = FALSE)
   expect_equal(quant(far_t, probs), reference, tolerance = 1e-10)
   expect_equal(cdf(far_t, reference), probs, tolerance = 1e-8)
-  expect_equal(stats::integrate(function(x) pdf(far_t, x), 1e5, 2e5, rel.tol = 1e-10)$value,
+  expect_equal(stats::integrate(function(x) pdf(far_t, x), 400, 800, rel.tol = 1e-10)$value,
                1, tolerance = 1e-8)
   x <- rng(far_t, 2000)
-  expect_true(all(x >= 1e5 & x <= 2e5))
+  expect_true(all(x >= 400 & x <= 800))
+  expect_error(prior("t", list(0, 1, 3), truncation = list(1e5, 2e5)),
+               class = "BayesTools_prior_truncation_mass")
 
   # Cauchy: S(x) = atan(1 / x) / pi, so the conditional median beyond x0 is
-  # 1 / tan(pi * S(x0) / 2).
-  far_cauchy <- prior("cauchy", list(0, 1), truncation = list(1e13, Inf))
-  expect_equal(quant(far_cauchy, .5), 1 / tan(pi * atan(1 / 1e13) / pi / 2), tolerance = 1e-10)
-  expect_equal(ccdf(far_cauchy, 2e13), atan(1 / 2e13) / atan(1 / 1e13), tolerance = 1e-10)
-  expect_true(all(rng(far_cauchy, 2000) >= 1e13))
+  # 1 / tan(pi * S(x0) / 2); 3e7 keeps 1.06e-8.
+  far_cauchy <- prior("cauchy", list(0, 1), truncation = list(3e7, Inf))
+  expect_equal(quant(far_cauchy, .5), 1 / tan(pi * atan(1 / 3e7) / pi / 2), tolerance = 1e-10)
+  expect_equal(ccdf(far_cauchy, 6e7), atan(1 / 6e7) / atan(1 / 3e7), tolerance = 1e-10)
+  expect_true(all(rng(far_cauchy, 2000) >= 3e7))
+  expect_error(prior("cauchy", list(0, 1), truncation = list(1e13, Inf)),
+               class = "BayesTools_prior_truncation_mass")
 })
 
 
@@ -1536,7 +1540,7 @@ test_that("mean() handles truncated distributions and undefined moments", {
   expect_true(is.nan(mean(prior("invgamma", list(.5, 1)))))
 })
 
-test_that("truncated normal moments are analytic for narrow, offset, and far-tail priors", {
+test_that("truncated normal moments are analytic for narrow and offset priors; far tails are refused", {
 
   # References: closed forms for the half-normal and the effectively
   # untruncated / shifted cases; the others from the closed form evaluated in
@@ -1551,20 +1555,7 @@ test_that("truncated normal moments are analytic for narrow, offset, and far-tai
     list(prior = prior("normal", list(0, .02), list(-10, 10)),
          mean = 0, var = 4e-4, tol_var = 1e-12),
     list(prior = prior("normal", list(1e4, 1), list(0, Inf)),
-         mean = 1e4, var = 1, tol_var = 1e-12),
-    list(prior = prior("normal", list(0, 1), list(8, 9)),
-         mean = 8.121188992979797123, var = 0.01414854278274811104, tol_var = 1e-10),
-    # 39 SD into the tail the variance cancels terms of order 39^2 whose
-    # log-space ratios carry about 1e-13 relative error: the closed form is
-    # still accurate to 1e-6 (actual error about 1e-7), but the conservative
-    # rounding-error bound of var() exceeds 1e-6 there, so var() and sd()
-    # stop; the closed form itself is checked below.
-    list(prior = prior("normal", list(0, 1), list(39, 40)),
-         mean = 39.02560741993010845, var = 6.548827702932774827e-4, tol_var = 1e-6,
-         bounded = FALSE),
-    list(prior = prior("normal", list(0, 1), list(-Inf, -39)),
-         mean = -39.02560741993010846, var = 6.548827702932843032e-4, tol_var = 1e-6,
-         bounded = FALSE)
+         mean = 1e4, var = 1, tol_var = 1e-12)
   )
   for(case in cases){
     if(case$mean == 0){
@@ -1572,25 +1563,15 @@ test_that("truncated normal moments are analytic for narrow, offset, and far-tai
     }else{
       expect_equal(mean(case$prior), case$mean, tolerance = 1e-12)
     }
-    if(isFALSE(case$bounded)){
-      expect_equal(
-        BayesTools:::.prior_normal_truncated_variance(case$prior)$value,
-        case$var,
-        tolerance = case$tol_var
-      )
-      expect_error(var(case$prior), "is unavailable in double-precision arithmetic", fixed = TRUE)
-      expect_error(sd(case$prior), "is unavailable in double-precision arithmetic", fixed = TRUE)
-      next
-    }
     expect_equal(var(case$prior), case$var, tolerance = case$tol_var)
     expect_equal(sd(case$prior), sqrt(case$var), tolerance = case$tol_var)
   }
 
-  expect_error(
-    var(prior("normal", list(0, 1), list(5000, Inf))),
-    "The variance of the truncated normal prior is unavailable in double-precision arithmetic",
-    fixed = TRUE
-  )
+  # far-tail truncations keep too little mass
+  for(truncation in list(c(8, 9), c(39, 40), c(-Inf, -39), c(5000, Inf))){
+    expect_error(prior("normal", list(0, 1), as.list(truncation)),
+                 class = "BayesTools_prior_truncation_mass")
+  }
 })
 
 test_that("truncated normal means stop when their rounding error may exceed 1e-6 of the interval width", {
@@ -1606,8 +1587,7 @@ test_that("truncated normal means stop when their rounding error may exceed 1e-6
     list(mu = 0, sigma = 1,   lower = 0,  upper = 0.1,  mean = 0.04995834723791308296934359),
     list(mu = 0, sigma = 1,   lower = -3, upper = -2.9, mean = -2.947546040865694359270231),
     list(mu = 2, sigma = 0.5, lower = 2.5, upper = 2.6, mean = 2.548170581517787731710686),
-    list(mu = 0, sigma = 100, lower = 1,  upper = 1.5,  mean = 1.249997395835503641118044),
-    list(mu = 0, sigma = 1,   lower = 39, upper = 40,   mean = 39.02560741993010844958296)
+    list(mu = 0, sigma = 100, lower = 1,  upper = 1.5,  mean = 1.249997395835503641118044)
   )
   for(case in accepted){
     p <- prior("normal", list(case$mu, case$sigma), truncation = list(case$lower, case$upper))
@@ -1619,14 +1599,16 @@ test_that("truncated normal means stop when their rounding error may exceed 1e-6
   }
 
   # intervals with an infinite bound have a single ratio and are not gated
-  expect_equal(mean(prior("normal", list(0, 1), list(8, Inf))), 8.12136811223611268065352, tolerance = 1e-12)
-  expect_equal(mean(prior("normal", list(0, 1), list(-Inf, -39))), -39.02560741993010846, tolerance = 1e-12)
+  # (mpmath reference phi(5.6) / Q(5.6) at 60 digits)
+  expect_equal(mean(prior("normal", list(0, 1), list(5.6, Inf))), 5.768666604297135096933885, tolerance = 1e-12)
+  expect_equal(mean(prior("normal", list(0, 1), list(-Inf, -5.6))), -5.768666604297135096933885, tolerance = 1e-12)
+  expect_error(prior("normal", list(0, 1), list(39, 40)), class = "BayesTools_prior_truncation_mass")
 
   # narrow intervals refuse like the variance of the same prior
   refused <- list(
-    prior("normal", list(0, 100), truncation = list(1, 1 + 1e-6)),
-    prior("normal", list(0, 1),   truncation = list(1, 1 + 1e-8)),
-    prior("normal", list(0, 1),   truncation = list(-3, -3 + 1e-12))
+    prior("normal", list(0, 100), truncation = list(1, 1 + 3e-6)),
+    prior("normal", list(0, 1),   truncation = list(1, 1 + 5e-8)),
+    prior("normal", list(0, 1),   truncation = list(-3, -3 + 3e-6))
   )
   for(p in refused){
     expect_error(
@@ -1639,25 +1621,28 @@ test_that("truncated normal means stop when their rounding error may exceed 1e-6
       fixed = TRUE)
   }
   expect_error(
-    mean(prior("normal", list(0, 1), truncation = list(1, 1 + 1e-8))),
+    mean(prior("normal", list(0, 1), truncation = list(1, 1 + 5e-8))),
     paste0(
       "The mean of the truncated normal prior is unavailable in double-precision ",
       "arithmetic: its estimated rounding error is [0-9.e+]+ times the width of the ",
-      "truncation interval for an interval of width 1e-08 prior standard deviations ",
+      "truncation interval for an interval of width 5e-08 prior standard deviations ",
       "starting 1 prior standard deviations from the mean[.] Estimate the mean from ",
       "rng[(][)] draws of the prior, which sample the truncated distribution exactly, ",
       "or use a wider truncation interval[.]"
     )
   )
   expect_error(
-    mean(prior_spike_and_slab(prior("normal", list(0, 1), truncation = list(1, 1 + 1e-8)))),
+    mean(prior_spike_and_slab(prior("normal", list(0, 1), truncation = list(1, 1 + 5e-8)))),
     "The mean of the truncated normal prior is unavailable in double-precision arithmetic",
     fixed = TRUE)
 
-  # a returned mean never leaves the support
+  # a returned mean never leaves the support (of the truncations that keep
+  # enough mass to be accepted)
   for(lower in c(-3, 0, 1, 5, 20)){
     for(width in 10^(-12:1)){
-      p <- prior("normal", list(0, 1), truncation = list(lower, lower + width))
+      p <- tryCatch(prior("normal", list(0, 1), truncation = list(lower, lower + width)),
+                    BayesTools_prior_truncation_mass = function(e) NULL)
+      if(is.null(p)) next
       m <- tryCatch(mean(p), error = function(e) NA_real_)
       if(!is.na(m)){
         expect_gte(m, p$truncation[["lower"]])
@@ -1676,16 +1661,6 @@ test_that("truncated normal variances stop when their rounding error may exceed 
   # far-tail and narrow truncations from 1 to 5000 SD found no accepted value
   # with a larger error and no error above the bound.
   accepted <- list(
-    list(prior = prior("normal", list(0, 1), list(10, Inf)),
-         var = 0.00944537782565626116413681765037),
-    list(prior = prior("normal", list(0, 1), list(-Inf, -20)),
-         var = 0.00246326161505216359968528619983),
-    list(prior = prior("normal", list(0, 1), list(20, 21)),
-         var = 0.0024632604300108293913512820229),
-    list(prior = prior("normal", list(0, 1), list(30, Inf)),
-         var = 0.0011037715118900910011367413855),
-    list(prior = prior("normal", list(0.3, 0.7), list(0.3 + 0.7 * 25, Inf)),
-         var = 0.000776572320492515523112347483473),
     list(prior = prior("normal", list(0, 1), list(5, 5.1)),
          var = 0.000822546087919772895415146023238),
     list(prior = prior("normal", list(0, 1), list(1, 1.01)),
@@ -1698,45 +1673,14 @@ test_that("truncated normal variances stop when their rounding error may exceed 
     expect_lte(abs(sd(case$prior) - sqrt(case$var)) / sqrt(case$var), bound)
   }
 
-  # 1000 SD into a tail the double-precision value is 49 times too large
-  # (4.90e-5 instead of 1.0e-6).
-  expect_error(
-    var(prior("normal", list(0, 1), list(1000, Inf))),
-    paste0(
-      "The variance of the truncated normal prior is unavailable in double-precision ",
-      "arithmetic: its estimated rounding error exceeds the computed variance for a ",
-      "truncation from 1000 to Inf prior standard deviations from the mean. Estimate ",
-      "the variance from rng() draws of the prior, which sample the truncated ",
-      "distribution exactly, or use a truncation closer to the prior mean or a wider ",
-      "truncation interval."
-    ),
-    fixed = TRUE
-  )
-  expect_error(
-    sd(prior("normal", list(2, 0.5), list(-Inf, 2 - 0.5 * 1000))),
-    "exceeds the computed variance for a truncation from -Inf to -1000 prior standard deviations",
-    fixed = TRUE
-  )
-  expect_error(
-    var(prior("normal", list(0, 1), list(50, Inf))),
-    paste0(
-      "The variance of the truncated normal prior is unavailable in double-precision ",
-      "arithmetic: its estimated relative rounding error is 1.2e-05 for a ",
-      "truncation from 50 to Inf prior standard deviations from the mean. Estimate ",
-      "the variance from rng() draws of the prior, which sample the truncated ",
-      "distribution exactly, or use a truncation closer to the prior mean or a wider ",
-      "truncation interval."
-    ),
-    fixed = TRUE
-  )
-  # The suggested alternative: the variance of rng() draws matches the mpmath
-  # reference 9.99994000049999482e-07 at 1000 SD within Monte Carlo error
-  # (far-tail draws are exponential-like, kurtosis 9: relative SE sqrt(8 / n),
-  # 0.9% for n = 1e5; tolerance 5 SE).
-  set.seed(1)
-  far_tail_draws <- rng(prior("normal", list(0, 1), list(1000, Inf)), 1e5)
-  expect_true(all(far_tail_draws >= 1000))
-  expect_equal(stats::var(far_tail_draws), 9.99994000049999482e-07, tolerance = 5 * sqrt(8 / 1e5))
+  # far tails keep too little mass to be priors
+  far_tails <- list(
+    list(0, 1, c(10, Inf)), list(0, 1, c(-Inf, -20)), list(0, 1, c(20, 21)), list(0, 1, c(30, Inf)),
+    list(0.3, 0.7, c(0.3 + 0.7 * 25, Inf)), list(0, 1, c(1000, Inf)), list(2, 0.5, c(-Inf, 2 - 0.5 * 1000)),
+    list(0, 1, c(50, Inf)))
+  for(case in far_tails){
+    expect_error(prior("normal", case[1:2], as.list(case[[3L]])), class = "BayesTools_prior_truncation_mass")
+  }
   # A 1e-4 SD wide interval: the value is 1e-3 relative off (mpmath reference
   # 8.333333330387e-10).
   expect_error(
@@ -1746,7 +1690,7 @@ test_that("truncated normal variances stop when their rounding error may exceed 
   )
   # Spike-and-slab variances use the same slab variance.
   expect_error(
-    var(prior_spike_and_slab(prior("normal", list(0, 1), list(1000, Inf)))),
+    var(prior_spike_and_slab(prior("normal", list(0, 1), list(0.2, 0.2001)))),
     "is unavailable in double-precision arithmetic",
     fixed = TRUE
   )

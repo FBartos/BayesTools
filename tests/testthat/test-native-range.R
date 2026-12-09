@@ -61,6 +61,15 @@ native_range_available <- function(){
   .Call("BayesTools_native_range_environment", PACKAGE = "BayesTools")$available
 }
 
+# A truncated prior with a bound in the FAR regime, built without the
+# truncation-mass check of prior(): a runtime without the range certificate
+# cannot resolve that mass, so prior() refuses there what the evaluators of
+# such a prior refuse.
+far_prior <- function(...){
+  testthat::with_mocked_bindings(prior(...), .check_prior_truncation_mass = function(prior) invisible(TRUE),
+                                 .package = "BayesTools")
+}
+
 test_that("native range eligibility exposes exact internal runtime facts", {
 
   .BayesTools_require_native_nonlocal()
@@ -142,9 +151,9 @@ test_that("finite range requests preserve the condition while recommending inspe
 
 test_that("truncated native density warnings retain original eligible vector indices", {
 
-  priors <- list(prior("invgamma", list(shape = 2, scale = 1), list(lower = 1e-310, upper = 1)),
-    prior("moment", list(tau = 1), list(lower = 0, upper = 1e200)),
-    prior("invmoment", list(tau = 1, df = 3), list(lower = 1e-200, upper = Inf)))
+  priors <- list(far_prior("invgamma", list(shape = 2, scale = 1), list(lower = 1e-310, upper = 1)),
+    far_prior("moment", list(tau = 1), list(lower = 0, upper = 1e200)),
+    far_prior("invmoment", list(tau = 1, df = 3), list(lower = 1e-200, upper = Inf)))
   values <- list(c(.5, 1e-310, 0, 1e-311, NA_real_, NaN),
     c(1, 1e200, 0, -1e200, NA_real_, NaN), c(1, 1e-200, 0, 1e-210, NA_real_, NaN))
   if(!native_range_available()){
@@ -182,11 +191,14 @@ test_that("mixed native vectors report both unavailable and certified range subs
 
 test_that("finite consumers refuse certified FAR logs while natural integration retains only tail zeros", {
 
-  p <- prior("moment", list(tau = 1), list(lower = 0, upper = 1e200))
+  p <- far_prior("moment", list(tau = 1), list(lower = 0, upper = 1e200))
   if(!native_range_available()){
+    expect_error(prior("moment", list(tau = 1), list(lower = 0, upper = 1e200)),
+                 class = "BayesTools_prior_truncation_mass")
     expect_error(.prior_simple_lpdf_evaluator(p), class = "BayesTools_numerical_unavailable")
     return(invisible(NULL))
   }
+  expect_s3_class(prior("moment", list(tau = 1), list(lower = 0, upper = 1e200)), "prior")
   strict <- .prior_simple_lpdf_evaluator(p)
   condition <- tryCatch(strict(c(0, 1, 1e200)), error = identity)
   expect_s3_class(condition, "BayesTools_numerical_range_limit")
@@ -271,10 +283,13 @@ test_that("one FAR intervals normalize and invert while positive both FAR interv
   }
   expect_equal(.prior_simple_log_C(priors[[1L]]), stats::pgamma(1, 2, lower.tail = FALSE, log.p = TRUE), tolerance = 2e-13)
   expect_equal(.prior_simple_log_C(priors[[2L]]), -log(2), tolerance = 2e-13)
-  both <- list(prior("invgamma", list(shape = 2, scale = 1), list(lower = 1e-310, upper = 2e-310)),
-    prior("moment", list(tau = 1), list(lower = 1e200, upper = 2e200)),
-    prior("invmoment", list(tau = 1, df = 3), list(lower = 1e-200, upper = 2e-200)))
-  for(p in both) expect_error(.prior_simple_log_C(p), class = "BayesTools_numerical_unavailable")
+  # both bounds in the FAR regime: the truncation mass is not resolved
+  expect_error(prior("invgamma", list(shape = 2, scale = 1), list(lower = 1e-310, upper = 2e-310)),
+               class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("moment", list(tau = 1), list(lower = 1e200, upper = 2e200)),
+               class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("invmoment", list(tau = 1, df = 3), list(lower = 1e-200, upper = 2e-200)),
+               class = "BayesTools_prior_truncation_mass")
 })
 
 test_that("nonlocal FAR starts retain the range parent without replacement draws", {

@@ -2104,12 +2104,16 @@ prior_density_has_provenance <- function(x){
   if(exponent < p){
     return(NA_real_)
   }
+  # the stored prior is rebuilt by its family constructor, not prior(), so a
+  # prior object made by an earlier version is not re-validated
+  rebuilt <- function() do.call(paste0(".prior_", family),
+                                list(parameters = parameters, truncation = provenance$truncation))
   if(family %in% c("beta", "gamma")){
     # the log truncation normalizer of the prior (the natural-scale mass
     # underflows for a narrow truncation interval); NA when it cannot be
     # resolved
     log_mass <- tryCatch(
-      .prior_simple_log_C(prior(family, parameters, provenance$truncation)),
+      .prior_simple_log_C(rebuilt()),
       BayesTools_numerical_unavailable = function(e) NA_real_
     )
     if(is.na(log_mass)){
@@ -2122,9 +2126,7 @@ prior_density_has_provenance <- function(x){
              log_mass)
   }
   bound <- tryCatch(
-    .prior_density_ordinate_primitive(
-      prior(family, parameters, provenance$truncation), 0
-    ),
+    .prior_density_ordinate_primitive(rebuilt(), 0),
     error = function(e) NULL
   )
   if(is.null(bound) ||
