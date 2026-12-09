@@ -50,8 +50,8 @@ named multiplier reads its scalar from \code{model_data} or a point prior
 sampled parameter, also a \code{model_data} entry named as a column of
 the draws, differs);
 \item the fixed values: of a fixed coefficient prior outside the budgets
-(a number or an expression of numbers; a point given by an expression of
-other parameters is evaluated as supplied) and of a random-effect SD fixed
+(a number or an expression of numbers and \code{model_data} scalars; a
+point given by an expression of other parameters is evaluated as supplied) and of a random-effect SD fixed
 by a point prior, also a value against a sampled prior; and the
 \code{"log(intercept)"} attribute of \code{formula} (also inside
 \code{\link[=random_effects_formula]{random_effects_formula()}}; an omitted attribute takes the fitted one);

@@ -962,8 +962,9 @@ prior, else the fitted one) or a parameter. Numbers agree to a relative
 column of the draws); a fitted name that is neither (draws without that
 parameter, a design saved before its scalars were recorded) is compared as
 written. The point value of a coefficient prior outside the budgets (a number
-or an expression of numbers; one of other parameters is the caller's,
-replayed from the supplied location) and of an SD fixed by a point prior
+or an expression of numbers and model-data scalars, the fitted ones from the
+point owner's `data`; one of other parameters is the caller's, replayed from
+the supplied location) and of an SD fixed by a point prior
 (outside the budgets and the SDs read per row) compare the same way, a point
 against a sampled prior differing. A refusal names the scalar, the term or
 the SD, or for a budget's `sigma` the budget. The returned design carries the

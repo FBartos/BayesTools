@@ -746,8 +746,9 @@
 # 'constants' or a point of 'model_priors'; supplied: 'model_data', a point
 # of 'prior_list', else the fitted one) or a parameter name; a fitted name
 # that is neither is compared as written. A point value (of a coefficient
-# outside the budgets, or of an SD) is a number, an expression of numbers, or
-# "sampled"; a point of other parameters is the caller's.
+# outside the budgets, or of an SD) is a number, an expression of numbers and
+# model-data scalars, or "sampled"; a point of other parameters is the
+# caller's.
 .bt_formula_rebuilt_scalar_check <- function(stored, rebuilt, constants, model_data, prior_list,
                                              model_priors, draw_names, context){
 
@@ -770,11 +771,17 @@
       if(.bt_formula_multiplier_is_expression(value)) c(expression = value) else
         if(grepl("[", value, fixed = TRUE)) c(node = value) else resolve(value)
   }
-  fixed_value <- function(prior){
+  # (an expression of numbers and of the scalars of 'data': the fitted
+  # owner's replay data, or the supplied model_data)
+  fixed_value <- function(prior, data){
     if(!is.prior.point(prior)) return("sampled")
     location <- prior$parameters[["location"]]
-    if(is.expression(location) && length(location) == 1L && !length(.bt_formula_expression_symbols(location[[1L]]))){
-      location <- tryCatch(eval(location[[1L]], baseenv()), error = function(error) NULL)
+    if(is.expression(location) && length(location) == 1L){
+      symbols <- .bt_formula_expression_symbols(location[[1L]])
+      scalars <- Filter(function(value) (is.numeric(value) || is.logical(value)) && length(value) == 1L && is.finite(value),
+                        data[intersect(symbols, names(data))])
+      location <- if(all(symbols %in% names(scalars))) tryCatch(eval(location[[1L]], scalars, baseenv()),
+                                                               error = function(error) NULL)
     }
     if(is.numeric(location) && all(is.finite(location))) as.double(location)
   }
@@ -834,8 +841,8 @@
     }
     if(is.null(block)){
       if(is.prior.R2(slot$prior)) next
-      fitted <- fixed_value(slot$prior)
-      supplied <- fixed_value(supplied_slots[[name]]$prior)
+      fitted <- fixed_value(slot$prior, stored$point_expression_owner$data)
+      supplied <- fixed_value(supplied_slots[[name]]$prior, model_data)
     }else if(is.null(block$sd_binding$R2) && !.bt_random_effect_has_row_indexed_external_sd(block)){
       fitted <- fitted_value(slot$sd)
       if(is.character(fitted)) fitted <- "sampled"

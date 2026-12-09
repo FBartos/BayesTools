@@ -1484,6 +1484,16 @@ test_that("JAGS_formula_draws() keeps the point values and the log(intercept) th
   refusal <- expect_error(JAGS_formula_draws(carried, ~ x + z, "mu", data, list(intercept = normal, x = normal, z = normal)),
                           class = "BayesTools_refit_required")
   expect_match(conditionMessage(refusal), "the point value none (a sampled prior) instead of the fitted 1", fixed = TRUE)
+  # an expression of model data by its value, on either side
+  by_data <- function(draws, slope) JAGS_formula_draws(draws, ~ x + z, "mu", data, fixed(expression(2 * slope)),
+                                                       model_data = list(slope = slope))
+  expect_lt(max(abs(conditional(by_data(carried, 0.5)) - conditional(carried))), 1e-10)
+  expect_error(by_data(carried, 1), class = "BayesTools_refit_required")
+  fitted_data <- by_data(carried, 0.5)
+  expect_lt(max(abs(conditional(JAGS_formula_draws(fitted_data, ~ x + z, "mu", data, fixed(1))) -
+                    conditional(carried))), 1e-10)
+  refusal <- expect_error(by_data(fitted_data, 1), class = "BayesTools_refit_required")
+  expect_match(conditionMessage(refusal), "the point value 2 instead of the fitted 1", fixed = TRUE)
   # (a point given by an expression of other parameters is the caller's,
   # test-JAGS-formula-point-replay.R)
 
