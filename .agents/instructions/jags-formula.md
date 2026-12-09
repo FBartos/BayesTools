@@ -837,12 +837,56 @@ stores no mode or codes. An explicit attribute must give the fitted codes,
 otherwise it stops with `BayesTools_formula_transform_unavailable`
 (`coding_mismatch`), also through `JAGS_bridgesampling()`.
 `JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
-its columns and basis up to the order of the terms
+its columns and basis up to the order of the terms and gives the draws the
+model they were fitted with: a rebuild evaluates existing draws, so inputs that
+only spell that model otherwise (another prior of a sampled SD or correlation,
+another parameterization) are accepted and exact
 (`.bt_formula_rebuilt_design_check()`: each fixed column's name, coefficient,
 codes, recorded contrasts and factor levels; each random block, matched by
-name, its columns in order and their contrasts), otherwise
-`BayesTools_refit_required`. It does not check the standardization or the
-grouping-factor levels; the caller supplies the `formula_scale` and data the
+name, its columns in order and their contrasts, and, by the bridge's
+comparisons restricted to what the draws mean
+(`.bt_random_effect_rebuilt_block_differs(rebuild = TRUE)`), its grouping
+variable, SD sources and multipliers, correlation settings and known group
+covariance; and the covariance structure when either is `cs`, `hcs`, `ar1`,
+`har` or `car`, since an `ar1()` and a `cs()` block of one index share their
+columns and parameters), otherwise `BayesTools_refit_required`. The SD record
+of a one-column block is the kind of its own SD or the name, shape, declared
+`inputs` and `values` of an external source, since `id()` names its own SD by
+the structure: a one-column `diag()`, `us()` or `id()` block is one block, and
+a relabel to or from `id()` is evaluated through monitored coefficients
+(latents alone stop with `BayesTools_refit_monitoring`). The correlation record keeps the
+type, structure, unit columns, rho and parameter names, a fixed correlation as
+a number with its `rho_scale`, and the CAR fields; it leaves out `eta`, the
+prior and sample names, primitives, bounds, the `rho_scale` of a sampled
+correlation (the draws hold the correlation, which both scale directions read
+exactly) and the node names a centered compilation
+derives. Before the check, each rebuilt `parameter_source(values = )` source
+takes the callback of the carried source with its name, shape and declared
+`inputs` in the matched block (matched as the check matches them) or
+allocation (by its label), the sources of one key paired by their order
+(`.bt_formula_rebuild_fitted_source_values()`); a source without a fitted
+partner keeps the supplied callback. Comparing functions cannot tell a
+callback built again, or written otherwise, from one that computes other SDs.
+Draws without a design use the supplied callback, which the caller keeps;
+bridge sampling compares callbacks by identity, environment included, and
+refuses another callback object with `BayesTools_refit_required`. A block that
+reads its SDs per fitted row from the draws (a row-shaped source without
+`values`) also needs the fitted rows in their order: the supplied data must
+hold the fitted data's values in the variables both have (compared as text,
+numbers and logicals as doubles first, so a grouping factor read back as
+integers is the same rows), and row names that are not the fitted ones in
+another order (rows that agree in every shared column cannot be told apart
+without their row names; `fitted_rows` is the route for other orders; other
+row names, automatic ones included, carry no information), otherwise the
+refusal names evaluation through the carried design with `fitted_rows`. A
+rebuild compares what the draws mean, not the prior distributions: the
+returned draws carry the supplied priors, so bridge sampling them is valid
+only with the fitted priors (bridge-sample the fit, or give
+`JAGS_bridgesampling()` the formula inputs with the fit, which compares the
+priors). The refusals name only the inputs the draws were fitted with,
+since draws without a design are evaluated under the supplied inputs
+unchecked. The check does not cover the standardization or the grouping-factor
+levels and their order; the caller supplies the `formula_scale` and data the
 draws were fitted with. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
 a block the fit marginalized, or the reverse, is refused when the modes are
@@ -852,6 +896,47 @@ differing compile metadata (`.bt_JAGS_bridge_random_design_mismatch()`,
 whose message names the route). The bridge comparison compares the effective
 codes of factors and logicals (and modes only when both designs record one),
 then the remaining scale metadata.
+
+A sampled structured block (`cs`, `hcs`, `ar1`, `har`, `car`) has one of two
+latent layouts: dense (a standardized latent per group and column) or
+group-local (`latent_layout`: only the observed cells, chosen by the compiler
+for a noncentered block whose coefficients are not monitored when it is sparse
+enough or the dense one exceeds the complexity limits). Both name their latents
+`<stem>_xRE_Zx[group,column]`, but group-local latents are innovations across
+the gaps of their group, so the layout belongs to the draws. Every rebuild for
+existing draws (bridge sampling with formula inputs, `JAGS_formula_draws()` on
+draws that carry a design) keeps each stored block's layout, recorded in the
+rebuild state (`random_latent_layouts`), whatever the supplied
+parameterization, monitoring, or complexity limits would choose: a dense block
+stays dense, and a group-local block keeps its cells when the rebuilt block is
+noncentered and its data observe them
+(`.bt_random_effect_rebuild_group_local()`). Otherwise (a final compilation
+that is mean-centered or centered, other observed cells, also a subset of the
+fitted rows) the rebuild stops with `BayesTools_refit_required` naming the
+block and both layouts, and, for other observed cells, names the route for
+other rows (evaluating or predicting them from the draws with their design).
+The top-level mean-centering default compiles a structured block noncentered
+unless the block yields to another block's explicit request (the second plan,
+`mean_centering_serves`); that mean-centered compilation is provisional: it
+compiles dense without a refusal, and the final compilation after the plans
+and the fallback pass is checked (`.bt_random_effect_rebuild_layout_check()`):
+a group-local block that the kept plan leaves out keeps its layout, one it
+mean-centers is refused. Bridge sampling reports a refusal as a formula-input mismatch, as it reports any rebuild failure,
+keeping the `BayesTools_refit_required` class, and its comparison of the
+latent layout and parameterization is unchanged. The monitoring request
+decides no layout in a rebuild: a group-local block rebuilt with coefficient
+monitoring keeps its layout; the complexity limits budget a sampler and are
+not applied to a replayed layout. `JAGS_formula_draws()` of draws without a
+design cannot check the compiled layout against a record: the standardized
+latents of each sampled structured block present in the draws must be exactly
+the cells of the compiled layout, with or without its monitored coefficients
+(the returned design gives the latents to every later reader), and extra or
+missing cells stop with `BayesTools_refit_required` naming the block
+(`.bt_random_effect_check_draws_latent_cells()`, which also checks carried
+draws). Draws without any latent of a block are not checked. The check reads
+only the names of the cells, so draws without a design must be the complete
+export of the fit under the inputs it was compiled with (a dense matrix
+filtered to the cells of a group-local layout passes it).
 
 Declared: a term's columns depend only on the term and its factors' codings
 (row-wise products of contrast columns); an omitted intercept or lower-order

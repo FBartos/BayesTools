@@ -805,11 +805,5 @@
 
 .bt_random_effect_coefficient_names <- function(random_term, n_groups, n_columns){
 
-  outer(
-    seq_len(n_groups),
-    seq_len(n_columns),
-    Vectorize(function(group, column){
-      paste0(random_term$parameter_stem, "_xRE_COEFx[", group, ",", column, "]")
-    })
-  )
+  .bt_random_effect_grid_names(paste0(random_term$parameter_stem, "_xRE_COEFx"), n_groups, n_columns)
 }

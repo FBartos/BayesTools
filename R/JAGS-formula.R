@@ -1442,6 +1442,13 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
         random_i, mean_centering_fallback = plan$fallbacks[[as.character(j)]])
     }
   }
+  # a rebuild for existing draws keeps their latent layouts in the final
+  # compilation of each block
+  if(!is.null(rebuild)){
+    for(temp_random in compiled_random_blocks){
+      .bt_random_effect_rebuild_layout_check(temp_random[["random_effect"]], rebuild)
+    }
+  }
   for(random_i in seq_along(parsed_random_effects)){
     random_structure <- .bt_random_effect_structure(parsed_random_effects[[random_i]])
     temp_random <- compiled_random_blocks[[random_i]]

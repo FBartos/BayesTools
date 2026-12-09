@@ -3716,7 +3716,7 @@ test_that("JAGS bridgesampling validates rebuilt formula random design metadata"
       fitted = allocation_fixture$result$formula_design,
       rebuilt = independent_fixture$result$formula_design
     ),
-    "scale/allocation",
+    "SD sources or allocations",
     fixed = TRUE
   )
 })
@@ -4198,7 +4198,7 @@ test_that("JAGS bridgesampling reconstructs row-indexed external SD sources from
       maxiter = 1000,
       seed = 1
     ),
-    "scale/allocation metadata differ",
+    "SD sources or allocations, their declared inputs, or parameter_source(values = ) callbacks differ",
     fixed = TRUE
   )
 })

@@ -26,11 +26,61 @@ several formula parameters can be attached one after another. Draws that
 already carry a design of \code{parameter} rebuild it with its fitted
 coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}) and the parameterizations that the top-level
 mean-centering default gave its random-effect blocks (see
-\code{\link[=prior_random]{prior_random()}}), and keep the rebuilt design only if its fixed
-and random-effect designs have the carried column names and the same coding
-of their variables (codes, factor levels and contrasts, including the
-contrasts recorded for logical predictors), up to the order of the terms;
-otherwise they stop with an error of class \code{BayesTools_refit_required}.
+\code{\link[=prior_random]{prior_random()}}). A rebuild evaluates the existing draws, so the inputs
+must give the model the draws were fitted with; they may spell it
+otherwise (another prior of a sampled SD or correlation, which the draws
+hold, or another parameterization). The rebuilt design is kept only if its
+fixed and random-effect designs have the carried column names and the same
+coding of their variables (codes, factor levels and contrasts, including
+the contrasts recorded for logical predictors), up to the order of the
+terms, and its random-effect blocks the carried grouping variables, SD
+sources (by their binding: an external source by its name, shape, and
+declared \code{inputs}), correlation settings (fixed correlations with
+their scale, but not the prior of a sampled correlation), known covariances
+of the groups (see \code{\link[=random_group_covariance]{random_group_covariance()}}), and covariance structures
+of their
+\code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, and \code{car()}
+blocks. A one-column \code{diag()}, \code{us()}, or \code{id()} block may
+be rebuilt as another of them; \code{id()} names its SD by the structure,
+so a block rebuilt as \code{id()} or from \code{id()} is evaluated through
+the monitored coefficients of the block. A block
+whose SDs are read from the draws per fitted row (a row-shaped
+\code{\link[=parameter_source]{parameter_source()}} without \code{values}) also needs \code{data} with the
+fitted rows in their order (evaluate other rows from the draws with their
+design and \code{fitted_rows}, see \code{\link[=JAGS_evaluate_formula]{JAGS_evaluate_formula()}}); rows that
+agree in every column both data sets hold cannot be told apart without
+their row names, so \code{fitted_rows} is the route for other orders.
+Otherwise the draws stop with an error of class
+\code{BayesTools_refit_required}. A rebuilt source with the name, shape,
+and declared \code{inputs} of a fitted \code{parameter_source(values = )}
+source of the same block or variance allocation keeps the fitted
+\code{values} function; the supplied one is not used. Draws without a
+design have no fitted function: the supplied one is used, and it must be
+the function the draws were fitted with. A rebuild compares what the draws
+mean, not the prior distributions: the returned draws carry the supplied
+priors, so bridge sampling them is valid only with the fitted priors
+(bridge-sample the fit, or give \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} the formula inputs
+with the fit, which compares the priors).
+A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or
+\code{car()} block keeps the latent layout its draws were sampled with:
+dense (a standardized latent effect for every group and index level) or
+group-local (for the observed group and index cells only), whatever layout
+the supplied parameterization, monitoring, and complexity limits would give
+a new fit. A block sampled group-local that the inputs finally compile
+mean-centered or centered (by its own
+\code{random_block(parameterization = "mean_centered")} request, or by the
+top-level mean-centering default when the block yields to another block's
+request; the default otherwise compiles these blocks noncentered, see
+\code{\link[=prior_random]{prior_random()}}), or whose data observe
+other cells (also a subset of the fitted rows: evaluate or predict other
+rows from the draws with their design instead), stops with an error of class
+\code{BayesTools_refit_required}. Draws without a design are compiled from
+the inputs and can be checked only by the names of their latent cells: the
+standardized latent effects of such a block that the draws hold must be
+exactly those of the compiled layout, whether or not the draws hold its
+monitored random effects, and draws with other ones stop with an error of
+class \code{BayesTools_refit_required}; they must be the complete export of
+the fit under the inputs it was compiled with.
 The \code{expression()} terms of \code{formula} must be those that bridge
 sampling would match (see \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}: the same terms, in order,
 with the same numeric constants whatever their notation), which are kept as
@@ -46,8 +96,9 @@ An explicit \code{"coding"} attribute of \code{formula} that does not give
 the carried coding stops with an error of class
 \code{BayesTools_formula_transform_unavailable} with reason
 \code{"coding_mismatch"}. The check does not cover the standardization of
-the predictors or the levels of the grouping factors of random effects:
-supply the \code{formula_scale} and \code{data} the draws were fitted with.}
+the predictors or the levels of the grouping factors of random effects and
+their order: supply the \code{formula_scale} and \code{data} the draws were
+fitted with.}
 
 \item{formula}{formula specifying the right hand side of the assignment (the
 left hand side is ignored), or a \code{BayesTools_random_effects} object returned

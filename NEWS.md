@@ -72,6 +72,7 @@
 - Prior densities, stored and plotted densities, point hypotheses, and region probabilities next to the end of the support of random-effect SDs and variances allocated from a point scale prior
 - `mix_posteriors()` mixes formula coefficients when a model without the formula has prior weight zero or is removed by `on_failure = "drop"`
 - `JAGS_fit()` accepts a random-effect SD source that is a node of another formula or a parameter shared by the random effects of several formulas
+- `JAGS_formula_draws()` evaluates `cs()`, `hcs()`, `ar1()`, `har()`, and `car()` blocks with the latent layout (dense or group-local) their draws were sampled with, evaluates carried draws with their fitted SD callbacks, and refuses inputs or draws of another layout, covariance structure, grouping variable, SD source, fixed correlation, or group covariance, and data other than the fitted rows for SDs read per row
 
 # version 0.5.0
 ### Breaking changes
