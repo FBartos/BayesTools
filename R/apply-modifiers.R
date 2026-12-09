@@ -509,6 +509,12 @@
     if(!effective_correlation){
       return(NULL)
     }
+    # (one multiplier of every column the two rows combine, certified
+    # nonzero, scales their covariance by its square and cancels in the
+    # correlation: no modifier, and the declared route reads none)
+    if(length(declarations) == 1L && .bt_apply_modifiers_nonzero(declarations[[1L]], laws)){
+      return(NULL)
+    }
     return(list(route = "effective", declared_law = TRUE, declarations = list(), owner = NA_character_,
                 power = 1L, sd = FALSE, sign = FALSE, nodes = if(is.null(nodes)) character() else nodes,
                 label = "", laws = laws, gated = FALSE, undefined = NULL))
@@ -555,6 +561,19 @@
   support <- if(is.prior(prior)) .posterior_support_from_prior(prior)
 
   isTRUE(law$law %in% c("nonzero", "uncertain")) && isTRUE(support$bounds[1L] >= 0)
+}
+
+# Whether the multiplier 'declaration' is certified nonzero from its
+# declaration: a nonzero number, or a parameter or expression whose declared
+# law ('laws', by name) is a nonzero constant or nonzero with probability one.
+.bt_apply_modifiers_nonzero <- function(declaration, laws){
+
+  if(identical(declaration$type, "constant")){
+    return(declaration$value != 0)
+  }
+  law <- laws[[declaration$name]]
+
+  isTRUE(law$law %in% c("nonzero", "uncertain")) || (identical(law$law, "constant") && isTRUE(law$value != 0))
 }
 
 # Whether a multiplier declaration is the number 1 (no multiplier).
