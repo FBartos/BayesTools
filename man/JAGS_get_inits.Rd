@@ -87,6 +87,27 @@ factor-indexed SDs of \code{hcs()} and \code{har()} blocks are an
 independent factor prior built from the block's SD prior: each starts in
 the range of that prior.
 
+On the Beta prior given as the \code{total} of \code{\link[=prior_R2]{prior_R2()}} (the slab of a
+spike-and-slab total), the range restricts the start of the budget's total
+R-squared \eqn{r} in the model: its node is the total itself, or
+\code{<parameter>_<name>_variable} for a budget with inclusion gates, a
+spike-and-slab total or terms that the formula lacks under
+\code{gate_action = "remove"}. The start is drawn from the Beta law of
+\eqn{r} with every gate open (as without the attribute: the declared Beta
+prior, or the shapes that the \code{convention} of \code{\link[=R2_model]{R2_model()}} derives
+from it), restricted to the range; a fixed start of one is refused, since
+the total R-squared must start below one. Under
+\code{gate_action = "redistribute"}, a budget none of whose terms the
+formula has is not part of the model, and its range is not used.
+With a spike-and-slab total, the budget starts with its slab selected and
+its inclusion probability is drawn as without the attribute. Under the
+\code{"linked"} convention, a budget with gates or a spike-and-slab total
+derives \eqn{r} from its allocation and refuses the attribute. The other
+priors of a budget (the allocation, the \code{fixed_share} of
+\code{\link[=R2_random]{R2_random()}}, the inclusion priors of the gates and of a spike-and-slab
+total, the spike) and a \code{total} that is a \code{\link[=parameter_source]{parameter_source()}} (whose
+prior in \code{prior_list} declares the start of its parameter) refuse it.
+
 A malformed declaration (not a numeric vector of two non-missing values
 with \code{lower <= upper}), a range that does not meet the prior's support,
 a range whose prior probability is zero or cannot be represented in double
@@ -97,8 +118,8 @@ location of a moment or inverse-moment prior, where its density is zero,
 passes as a point inside the range, such as the quantile at 0.5 of a
 symmetric range; for a factor prior, the law of one coordinate), and the
 attribute on any other prior (point, also point factor, discrete, vector,
-ordered, R-squared, regularized, publication-bias, correlation and
-expression priors
+ordered, R-squared other than the total of a budget, regularized,
+publication-bias, correlation and expression priors
 and the components of a correlation mixture, allocation weights, a
 spike-and-slab or mixture prior itself, an unused default prior of a
 formula, and the random-effect specifications and known group covariances
