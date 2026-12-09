@@ -251,9 +251,11 @@ R2_weights_binomial <- local({
   n <- 20L
   data <- data.frame(
     x      = stats::rnorm(n),
-    f      = factor(rep(c("a", "b", "c"), length.out = n)),
-    trials = sample(1:6, n, replace = TRUE)
+    f      = factor(rep(c("a", "b", "c"), length.out = n))
   )
+  # trials that depend on 'x', so that the weighted metric differs from the
+  # unweighted one
+  data$trials <- 1 + round(4 * data$x^2)
   data$k <- stats::rbinom(n, data$trials, stats::plogis(-0.2 + 0.8 * data$x + c(0, 0.5, -0.4)[data$f]))
   row <- rep(seq_len(n), data$trials)
   expanded <- data[row, ]
