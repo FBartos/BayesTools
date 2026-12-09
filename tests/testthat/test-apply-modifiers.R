@@ -753,7 +753,7 @@ test_that("applied draws are refused wherever supplied draws of the fit enter", 
                                    prior_list = priors, cores = 1), class = supplied)
   expect_error(JAGS_bridgesampling_posterior(draws[[1L]], priors), class = supplied)
   expect_error(JAGS_marglik_priors_rows(draws[[1L]], priors), class = supplied)
-  expect_identical(unname(JAGS_bridgesampling_posterior(declared[[1L]], priors)[, "mu_z"]),
+  expect_identical(as.numeric(JAGS_bridgesampling_posterior(declared[[1L]], priors)[, "mu_z"]),
                    as.numeric(declared[[1L]][, "mu_z"]))
   am_expect_close(JAGS_marglik_priors_rows(declared[[1L]], priors), stats::dnorm(as.numeric(declared[[1L]]), log = TRUE))
   expect_s3_class(JAGS_with_draws(fit, list(first = declared[[1L]])), "BayesTools_draws_view")
