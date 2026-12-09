@@ -679,10 +679,12 @@ posterior_transform <- function(x, transformation, transformation_arguments = NU
 
   singular <- attr(density, "singular_bounds", exact = TRUE)
   bounds <- unlist(singular, use.names = FALSE)
-  if(!all(.prior_linear_density_regular_jacobian(bounds, map$transformation, map$arguments))){
+  jacobian <- suppressWarnings(map$jac(bounds))
+  irregular <- bounds[is.na(jacobian) | !is.finite(jacobian) | jacobian == 0]
+  if(length(irregular) > 0L){
     stop(errorCondition(paste0(
       "The prior density of the transformed values is unavailable: the numerical grid of a nested variance ",
-      "allocation with three or more shares is singular at ", paste(bounds, collapse = " and "), ", where the ",
+      "allocation with three or more shares is singular at ", paste(irregular, collapse = " and "), ", where the ",
       "transformation's derivative is 0 or not finite. Request the transformed quantity (such as the variance ",
       "of an SD) from the parameter catalog instead, which builds its density directly."
     ), class = c("BayesTools_transformation_domain", "BayesTools_transformation"), call = NULL))
@@ -701,7 +703,7 @@ posterior_transform <- function(x, transformation, transformation_arguments = NU
     out$points <- .prior_linear_density_aggregate_points(out$points)
   }
   images <- lapply(singular, function(bound) if(length(bound) > 0L) map$fun(bound) else numeric())
-  attr(out, "singular_bounds") <- if(map$jac(bounds[1L]) > 0) images else list(lower = images$upper, upper = images$lower)
+  attr(out, "singular_bounds") <- if(jacobian[1L] > 0) images else list(lower = images$upper, upper = images$lower)
   out
 }
 

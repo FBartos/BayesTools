@@ -1901,14 +1901,17 @@ the absolute derivative, the bounds mapped with it, no resampling;
 values drew a near-infinite height next to the bound (area 4745.84 for mass
 0.3 under `exp_lin`, `b = 2`, at `n_grid = 400`) or tied two knots, and
 `lin` and `exp` drew 1.04 to 2.08 times the mass where they were served. A
-map whose derivative is 0 or not finite at a declared bound
-(`.prior_linear_density_regular_jacobian()`; the square at 0) is refused
-with `BayesTools_transformation_domain`, naming the catalog's variance,
-built directly, as the remedy. Grids of three or more unreduced shares
-without a declared bound are resampled as other grids (a plotting
-approximation). A chain with a level of `gate_action = "redistribute"` is
-the product of per-level multiplier laws (the levels have their own weights
-and gates, so they are independent): a redistributing component is 0 with
+map whose derivative (the transformation's own, which is exp(a) at 0 for
+`exp_lin` with `b = 1`) is 0 or not finite at a declared bound (the square
+at 0) is refused with `BayesTools_transformation_domain`, naming those
+bounds and the catalog's variance, built directly, as the remedy. The plot
+of a mapped grid keeps its regular spacing: the `tanh` plot of a three-share
+grid infinite at a bound draws up to 8% over its mass, as before. Grids of
+three or more unreduced shares without a declared bound are resampled as
+other grids (a plotting approximation). A chain with a level of
+`gate_action = "redistribute"` is the product of per-level multiplier
+laws (the levels have their own weights and gates, so they are
+independent): a redistributing component is 0 with
 probability 1 - p_j, 1 with probability p_j prod_{k != j} (1 - p_k) (the sole
 open component), and sqrt(V), V ~ Beta(a_j, a_B), with probability
 p_j P(B) for each nonempty set B of other open components (ungated ones

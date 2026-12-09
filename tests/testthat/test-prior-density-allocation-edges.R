@@ -794,10 +794,12 @@ test_that("a lattice grid singular at a bound is mapped knot by knot or refused"
   # 0.3 has a lattice grid that declares its singular end 0. Its square,
   # whose derivative at 0 is 0, is refused with a classed condition at every
   # grid size (it drew 4746 times its mass at n_grid = 400 and was refused by
-  # accident at 1024); lin, exp and tanh map the knots and declare the image
-  # of 0, and draw their mass within 2% (lin and exp were refused at most
-  # grid sizes and drew up to 2.1 times it). Without a singular bound (Beta(2,
-  # 1) shares) the square is drawn from the grid as before.
+  # accident at 1024); lin, exp, tanh and exp_lin with b = 1 (whose derivative
+  # at 0 is exp(a); it was refused) map the knots and declare the image of 0,
+  # the upper bound under the decreasing lin(0, -2), and draw their mass
+  # within 2% (lin and exp were refused at most grid sizes and drew up to 2.1
+  # times it). Without a singular bound (Beta(2, 1) shares) the square is drawn
+  # from the grid as before.
   lattice <- function(n_grid, shape){
     share <- .prior_allocation_share(shape[1L], shape[2L], 1, 1)
     .bt_parameter_prior_density_multiplier_measure(
@@ -816,10 +818,25 @@ test_that("a lattice grid singular at a bound is mapped knot by knot or refused"
     expect_error(posterior_transform(posterior(lattice(n_grid, c(.5, .5))), "exp_lin", list(a = 0, b = 2)),
                  class = "BayesTools_transformation_domain", label = n_grid)
   }
+  # the refusal names only the bounds where the derivative fails: a unit scale
+  # with three Beta(1/4, 1/4) shares is singular at 0 and 1, and the square's
+  # derivative is 0 at 0 and 2 at 1 (both were named)
+  share <- .prior_allocation_share(.25, .25, 1, 1)
+  both_ends <- .bt_parameter_prior_density_multiplier_measure(
+    source_prior = prior("point", list(1)), law = list(zero = 0, terms = list(list(weight = 1, shares = rep(list(share), 3L)))),
+    n_grid = 1024L, tail_prob = .prior_linear_density_tail_prob(), square = FALSE, what = "test")
+  expect_identical(attr(both_ends, "singular_bounds", exact = TRUE), list(lower = 0, upper = 1))
+  expect_error(posterior_transform(posterior(both_ends), "exp_lin", list(a = 0, b = 2)),
+               "is singular at 0, where", fixed = TRUE, class = "BayesTools_transformation_domain")
   singular <- lattice(1024L, c(.5, .5))
-  for(map in list(list("lin", list(a = .1, b = 2), .1), list("exp", NULL, 1), list("tanh", NULL, 0))){
+  for(map in list(list("lin", list(a = .1, b = 2), list(lower = .1, upper = numeric())),
+                  list("exp", NULL, list(lower = 1, upper = numeric())),
+                  list("tanh", NULL, list(lower = 0, upper = numeric())),
+                  list("exp_lin", list(a = 0, b = 1), list(lower = 0, upper = numeric())),
+                  list("exp_lin", list(a = log(2), b = 1), list(lower = 0, upper = numeric())),
+                  list("lin", list(a = 0, b = -2), list(lower = numeric(), upper = 0)))){
     out <- .prior_density_output_transform(singular, .bt_posterior_transformation(map[[1L]], map[[2L]]))
-    expect_identical(attr(out, "singular_bounds", exact = TRUE), list(lower = map[[3L]], upper = numeric()), label = map[[1L]])
+    expect_identical(attr(out, "singular_bounds", exact = TRUE), map[[3L]], label = map[[1L]])
     curve <- .prior_linear_density_to_plot_data(out)$density
     area <- sum((curve$y[-1L] + curve$y[-length(curve$y)]) / 2 * diff(curve$x))
     expect_lt(abs(area / out$density$mass - 1), .02, label = map[[1L]])
