@@ -485,6 +485,16 @@ namespace jags {
         std::vector<StochasticNode *> claimed;
         for (StochasticNode *node : nodes) if (claimed_set.count(node)) claimed.push_back(node);
         decision.claimed = static_cast<int>(claimed.size());
+        // an observed dsum needs all its parents in one sampler of its own
+        // (bugs::RealDSum), which the factories offered only the claimed
+        // nodes cannot make
+        for (StochasticNode *node : claimed) {
+          for (StochasticNode const *child : *node->stochasticChildren()) {
+            if (isObserved(child) && child->distribution()->name() == "dsum") {
+              return decline("a node of the core is a parent of an observed dsum");
+            }
+          }
+        }
 
         try {
           c.view.reset(new GraphView(members, graph, true));

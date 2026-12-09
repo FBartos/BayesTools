@@ -292,6 +292,38 @@ test_that("a model that reads the full-model R-squared keeps its posterior with 
   .orbit_cert_partition(record, "guard")
 })
 
+test_that("a core that an observed sum constrains is declined, and the sum's sampler keeps its parents", {
+
+  # total = r + h observed at 1 with h ~ N(1 - r, 1/4): on the constraint h's
+  # density is at its mode for every r, so r keeps its prior Beta(2, 3)
+  # (mean 0.4, SD 0.2); JAGS samples r and h jointly (bugs::RealDSum)
+  fit <- JAGS_fit(
+    model_syntax = "model{\n  h ~ dnorm(1 - mu_R2_full, 4)\n  total ~ dsum(mu_R2_full, h)\n}\n",
+    data = list(total = 1), add_parameters = "h",
+    formula_list = list(mu = ~ x1 + x2), formula_data_list = list(mu = .orbit_cert_data[c("x1", "x2")]),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2)),
+                                        R2 = prior_R2(total = prior("beta", list(2, 3)), inclusion = prior("spike", list(0.5))))),
+    prior_list = list(sigma = prior("spike", list(1))),
+    chains = 2, adapt = 300, burnin = 300, sample = 3000, seed = 61, silent = TRUE, sampler_policy = "default")
+  expect_false(inherits(fit, "error"))
+  control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL, sample_extend = 3000,
+                  restarts = 1, max_extend = 1)
+  extended <- JAGS_extend(fit, autofit_control = control, silent = TRUE)
+  for(name in c("fit", "extension")){
+    current <- list(fit = fit, extension = extended)[[name]]
+    sum_nodes <- .orbit_cert_nodes(current$samplers$Node[current$samplers$Sampler == "bugs::RealDSum"])
+    expect_setequal(sum_nodes, c("mu_R2_variable", "h"))
+    record <- attr(current, "sampler_declarations")$r2_orbit
+    expect_identical(record$status, "declined", label = name)
+    expect_identical(record$reason, "a node of the core is a parent of an observed dsum", label = name)
+    expect_identical(record$proposals, 0, label = name)
+    # the draws of this run: their spread in each chain and their mean
+    series <- lapply(current$mcmc, function(chain) utils::tail(as.numeric(as.matrix(chain)[, "mu_R2_full"]), 3000L))
+    expect_true(all(vapply(series, stats::sd, numeric(1)) > 0.15), label = name)
+    expect_lt(abs(.orbit_cert_z(series, 0.4)), .orbit_cert_bound, label = name)
+  }
+})
+
 # A fit without its policy record and without the session identifier of its
 # parameter map (process ID and time), the only stamp of a fit.
 .orbit_cert_comparable <- function(fit){
