@@ -1824,11 +1824,13 @@ test_that("the nodes of an R-squared budget have the laws of their emitter as SD
   expect_law(laws, "eta_R2_allocation[2]", "FALSE", points = "1")
   expect_law(laws, "prior_par_eta_eta_R2_allocation[2]", "FALSE")
 
-  # every term gated under a shared rate, linked: the empty configuration
+  # every term gated under a shared rate, linked (a convention of
+  # gate_action = "redistribute"): the empty configuration
   # closes the budget, so the total, the linked slab variable and the
   # indicator can be zero; the rate, its uniform and H are continuous; a
   # coordinate outside the node is not established
   laws <- law_of(prior_R2(inclusion = prior("beta", list(1, 1)), total = prior("beta", list(3, 1)),
+                          gate_action = "redistribute",
                           model = R2_model(sigma = 1, convention = "linked")), ~ x + w + z,
                  c("eta_R2_gate[3]", "eta_R2", "eta_R2_variable", "eta_R2_indicator", "eta_R2_rate",
                    "eta_R2_rate_u", "prior_par_H_eta_R2"))
@@ -1840,7 +1842,8 @@ test_that("the nodes of an R-squared budget have the laws of their emitter as SD
   expect_law(laws, "eta_R2_rate_u", "FALSE")
   expect_law(laws, "prior_par_H_eta_R2", "FALSE")
   compiled <- JAGS_formula(~ x + w + z, "eta", data, list(intercept = unit, R2 = prior_R2(
-    inclusion = prior("beta", list(1, 1)), total = prior("beta", list(3, 1)), model = R2_model(sigma = 1, convention = "linked"))))
+    inclusion = prior("beta", list(1, 1)), total = prior("beta", list(3, 1)), gate_action = "redistribute",
+    model = R2_model(sigma = 1, convention = "linked"))))
   expect_identical(BayesTools:::.bt_random_effect_node_zero_mass(
     BayesTools:::.bt_prior_node_owner("eta_R2_gate[4]", compiled$prior_list)), NA)
 
