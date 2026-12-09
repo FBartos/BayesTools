@@ -256,6 +256,12 @@ test_that("a multiplier reads the data constants of the fit on both predictor sc
     }
   }
 
+  # a draw view reads the data of its original fit
+  view <- JAGS_with_draws(fit, fit$mcmc)
+  for(scale in c(TRUE, FALSE)){
+    am_expect_close(am_draws(view, "mu_z", scale, TRUE), sigma / 4 * am_draws(fit, "mu_z", scale))
+  }
+
   # an expression that the supplied draws cannot evaluate is unavailable
   samples <- am_posterior(fit)
   samples <- samples[, colnames(samples) != "sigma", drop = FALSE]

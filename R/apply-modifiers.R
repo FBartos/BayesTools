@@ -619,18 +619,17 @@
 
 # The scalar constants of the fit that a multiplier can read: the retained
 # state constants of the formula scale of 'parameter' (of every formula when
-# NULL), the finite numeric scalars of the JAGS data, and the numeric point
-# priors of the fit.
+# NULL), the finite numeric scalars of the JAGS data (of the fit of a draw
+# view, whose data are those of its fit), and the numeric point priors of the
+# fit.
 .bt_apply_modifiers_constants <- function(fit, parameter){
 
   parameters <- if(is.null(parameter)) names(attr(fit, "formula_design", exact = TRUE)) else
     parameter[nzchar(parameter)]
-  constants <- list()
-  for(name in parameters){
-    retained <- as.list(.bt_formula_state_constants(.bt_apply_modifiers_formula_scale(fit, name)))
-    constants[setdiff(names(retained), names(constants))] <- retained[setdiff(names(retained), names(constants))]
-  }
-  data <- fit[["data"]]
+  constants <- .bt_formula_bridge_state_constants(lapply(parameters, function(name){
+    list(formula_scale = .bt_apply_modifiers_formula_scale(fit, name))
+  }))
+  data <- if(inherits(fit, "BayesTools_draws_view")) fit[["original_fit"]][["data"]] else fit[["data"]]
   for(name in setdiff(names(data), names(constants))){
     value <- data[[name]]
     if(is.numeric(value) && length(value) == 1L && is.null(dim(value)) && is.finite(value)){
