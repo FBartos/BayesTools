@@ -487,7 +487,8 @@
 # coded variables, the contrasts the model matrix recorded, also for logical
 # predictors, and the concrete contrast matrices and levels of the factors),
 # every coefficient prior outside the R-squared budgets keeps its multiplier
-# ('multiply_by'), and every random-effect block (matched by name) keeps its
+# ('multiply_by') and point value by value, and every random-effect block
+# (matched by name) keeps its
 # columns, in order, their coding, its group levels in their order, its
 # covariance structure, and the multipliers of their SDs
 # (the compiler keeps its latent layout, .bt_random_effect_rebuild_group_local());
@@ -556,21 +557,37 @@
       "data, and priors the draws were fitted with."
     )
   }
-  # the multipliers ('multiply_by') of the fixed coefficient priors outside the
-  # budgets (a budget compares its own, .bt_formula_rebuilt_R2_budget_check(),
-  # and a random-effect block those of its SD priors, '__xREx__', below)
-  multipliers <- function(design){
+  # the fixed coefficient priors outside the budgets (a budget compares its
+  # own, .bt_formula_rebuilt_R2_budget_check(), and a random-effect block the
+  # multipliers of its SD priors, '__xREx__', below) keep their multipliers
+  # ('multiply_by') and point values by value: the text of a number is that
+  # number (.bt_formula_multiplier_value()), an omitted multiplier 1, and a
+  # sampled prior has no point value (NA); the scalar that a named multiplier
+  # reads is compared as resolved (JAGS_formula_draws())
+  fixed_priors <- function(design){
     fixed <- design$prior_list[!grepl("__xREx__", names(design$prior_list), fixed = TRUE)]
-    lapply(Filter(Negate(is.prior.R2), fixed), attr, which = "multiply_by", exact = TRUE)
+    Filter(function(prior) !is.prior.R2(prior) && is.null(attr(prior, "R2_budget", exact = TRUE)), fixed)
   }
-  fitted_multipliers <- multipliers(stored)
-  supplied_multipliers <- multipliers(rebuilt)
-  for(name in union(names(fitted_multipliers), names(supplied_multipliers))){
-    if(!identical(fitted_multipliers[[name]], supplied_multipliers[[name]])){
+  resolved <- function(prior){
+    multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+    list(multiplier = if(is.null(multiplier)) 1 else if(is.numeric(multiplier)) as.double(unname(multiplier)) else multiplier,
+         point = if(is.prior.point(prior)) as.double(prior$parameters[["location"]]) else NA_real_)
+  }
+  changed <- function(a, b) if(is.numeric(a) && is.numeric(b) && !anyNA(c(a, b))){
+    any(abs(a - b) > 1e-8 * pmax(abs(a), abs(b)))
+  }else !identical(a, b)
+  fitted_priors <- fixed_priors(stored)
+  supplied_priors <- fixed_priors(rebuilt)
+  for(name in union(names(fitted_priors), names(supplied_priors))){
+    fitted <- resolved(fitted_priors[[name]])
+    supplied <- resolved(supplied_priors[[name]])
+    for(what in names(fitted)) if(changed(fitted[[what]], supplied[[what]])){
+      text <- function(value) if(identical(value, NA_real_)) "none (a sampled prior)" else deparse(value)
       .bt_stop_refit_required(
-        context, ": the supplied priors give '", name, "' of '", stored$parameter, "' the 'multiply_by' ",
-        deparse(supplied_multipliers[[name]]), " instead of the fitted ", deparse(fitted_multipliers[[name]]),
-        ", so its coefficients would be rescaled. Supply the priors the draws were fitted with."
+        context, ": the supplied priors give '", name, "' of '", stored$parameter, "' the ",
+        c(multiplier = "'multiply_by' ", point = "point value ")[[what]], text(supplied[[what]]), " instead of the fitted ",
+        text(fitted[[what]]), ", so its coefficients would be ", c(multiplier = "rescaled", point = "reinterpreted")[[what]],
+        ". Supply the priors the draws were fitted with."
       )
     }
   }

@@ -635,6 +635,14 @@ test_that("a rebuild whose inputs give another budget is refused, naming what ch
   .wgt_refused(JAGS_formula_draws(by_sigma, ~ x + f, "mu", data, scaled(1)), "its residual scale 'sigma'")
   by_two <- .wgt_carrier(~ x + f, data, scaled(2))
   .wgt_refused(JAGS_formula_draws(by_two, ~ x + f, "mu", data, scaled(0.5)), "its residual scale 'sigma'")
+  # a 'sigma' that names a scalar of the model data: its value as resolved
+  draws <- .generate_prior_sample_matrix(JAGS_formula(~ x + f, "mu", data, scaled("k"))$prior_list, 20L, seed = 3)
+  by_k <- JAGS_formula_draws(draws, ~ x + f, "mu", data, scaled("k"), model_data = list(k = 2))
+  refusal <- expect_error(JAGS_formula_draws(by_k, ~ x + f, "mu", data, scaled("k"), model_data = list(k = 3)),
+                          class = "BayesTools_refit_required")
+  expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied model_data or priors give ",
+    "the scalar 'k' that multiplies terms of 'mu' the value 3 instead of the fitted 2, so the draws would be ",
+    "rescaled. Supply the model_data and priors the draws were fitted with."))
   # another coefficient law
   .wgt_refused(JAGS_formula_draws(by_sigma, ~ x + f, "mu", data, scaled("sigma", law = "normal")), "its law")
 

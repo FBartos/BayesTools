@@ -1219,6 +1219,18 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   undeclared_parameterization <- "noncentered"
   if(inherits(carried_design, "BayesTools_formula_design") &&
      inherits(formula, c("formula", "BayesTools_random_effects"))){
+    # the log(intercept) flag of the fit, as prediction reads it
+    # (.bt_JAGS_evaluate_formula_log_intercept()): an omitted attribute takes
+    # the fitted flag, another flag is refused
+    fitted_log <- carried_design$log_intercept
+    if(inherits(formula, "formula") && is.logical(fitted_log) && length(fitted_log) == 1L && !is.na(fitted_log)){
+      supplied_log <- attr(formula, "log(intercept)", exact = TRUE)
+      if(is.null(supplied_log) && fitted_log) attr(formula, "log(intercept)") <- TRUE
+      if(!is.null(supplied_log) && !identical(isTRUE(supplied_log), fitted_log)) .bt_stop_refit_required(
+        "JAGS_formula_draws(): the 'log(intercept)' attribute of 'formula' (", isTRUE(supplied_log), ") is not the ",
+        "fitted one (", fitted_log, ") for parameter '", parameter, "', so the draws would be reinterpreted. Supply ",
+        "the formula the draws were fitted with.")
+    }
     rebuild <- .bt_formula_rebuild_state(formula, carried_design, "JAGS_formula_draws()")
     compile <- .bt_without_formula_notice
     undeclared_parameterization <- .bt_formula_design_undeclared_parameterization(carried_design)
@@ -1296,11 +1308,28 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   formula_design[[parameter]] <- .bt_formula_point_finalize(
     formula_design[[parameter]], owning_priors, data, model_data, draw_names
   )
+  # a rebuild resolves the scalars that multipliers name (a scalar of
+  # 'model_data' or a point prior, also a budget's 'sigma = "k"') as the fit
+  # did: one that the inputs omit is carried forward, another value refused
+  fitted_constants <- if(!is.null(rebuild)) .bt_formula_unscale_spec(carried_design$formula_scale)$state_constants
+  carried <- fitted_constants[setdiff(names(fitted_constants), c(names(model_data), names(owning_priors)))]
   completed_scale <- .bt_formula_scale_finalize(
     output$formula_scale, design = formula_design[[parameter]],
     prior_list = owning_priors,
-    model_data = model_data, owner_scope = "fit"
+    model_data = c(model_data, as.list(carried)), owner_scope = "fit"
   )
+  supplied_constants <- .bt_formula_unscale_spec(completed_scale)$state_constants
+  for(name in intersect(names(fitted_constants), names(supplied_constants))){
+    if(abs(fitted_constants[[name]] - supplied_constants[[name]]) >
+       1e-8 * max(abs(fitted_constants[[name]]), abs(supplied_constants[[name]]))){
+      .bt_stop_refit_required(
+        "JAGS_formula_draws(): the supplied model_data or priors give the scalar '", name, "' that multiplies ",
+        "terms of '", parameter, "' the value ", supplied_constants[[name]], " instead of the fitted ",
+        fitted_constants[[name]], ", so the draws would be rescaled. Supply the model_data and priors the draws ",
+        "were fitted with."
+      )
+    }
+  }
   formula_design[[parameter]]$formula_scale <- completed_scale
   formula_scale_info[[parameter]] <- completed_scale
   # a rebuilt design keeps the record of the nodes that the fitted formula

@@ -1402,6 +1402,68 @@ test_that("JAGS_formula_draws() keeps the multipliers the draws were fitted with
   expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied priors give 'mu_x' of ",
     "'mu' the 'multiply_by' 3 instead of the fitted 2, so its coefficients would be rescaled. Supply the priors ",
     "the draws were fitted with."))
+
+  # a multiplier is compared by its value: 2L, the text "2.0" (also as a
+  # design saved by BayesTools 0.5.0 stores it) and a named 2 are 2, an
+  # omitted multiplier is 1
+  for(same in list(2L, "2.0", c(x = 2))){
+    rebuilt <- JAGS_formula_draws(carried, ~ x + z, "mu", data, multiplied(same))
+    expect_lt(max(abs(conditional(rebuilt) - conditional(carried))), 1e-10)
+  }
+  saved <- carried
+  design <- attr(saved, "formula_design")
+  attr(design$mu$prior_list$mu_x, "multiply_by") <- "2.0"
+  attr(saved, "formula_design") <- design
+  rebuilt <- JAGS_formula_draws(saved, ~ x + z, "mu", data, multiplied("2.0"))
+  expect_lt(max(abs(conditional(rebuilt) - conditional(carried))), 1e-10)
+  plain <- .tc_draws_fit(~ x + z, list(intercept = normal, x = normal, z = normal), data)
+  rebuilt <- JAGS_formula_draws(plain, ~ x + z, "mu", data, multiplied(1))
+  expect_lt(max(abs(conditional(rebuilt) - conditional(plain))), 1e-10)
+
+  # a multiplier that names a scalar of 'model_data' is compared by the value
+  # the fit resolved; a rebuild without the scalar keeps the fitted one
+  draws <- .generate_prior_sample_matrix(.tc_compile(~ x + z, multiplied("sx"), data)$prior_list, 4L, seed = 1)
+  named <- JAGS_formula_draws(draws, ~ x + z, "mu", data, multiplied("sx"), model_data = list(sx = 2))
+  omitted <- JAGS_formula_draws(named, ~ x + z, "mu", data, multiplied("sx"))
+  expect_lt(max(abs(conditional(omitted) - conditional(named))), 1e-10)
+  refusal <- expect_error(JAGS_formula_draws(named, ~ x + z, "mu", data, multiplied("sx"), model_data = list(sx = 4)),
+                          class = "BayesTools_refit_required")
+  expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied model_data or priors give ",
+    "the scalar 'sx' that multiplies terms of 'mu' the value 4 instead of the fitted 2, so the draws would be ",
+    "rescaled. Supply the model_data and priors the draws were fitted with."))
+})
+
+test_that("JAGS_formula_draws() keeps the point values and the log(intercept) the draws were fitted with", {
+
+  data <- .tc_data()
+  conditional <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = data)
+  normal <- prior("normal", list(0, 1))
+  # a coefficient fixed by a point prior is evaluated at its value
+  fixed <- function(value) list(intercept = normal, x = prior("spike", list(value)), z = normal)
+  carried <- .tc_draws_fit(~ x + z, fixed(1), data)
+  kept <- JAGS_formula_draws(carried, ~ x + z, "mu", data, fixed(1))
+  expect_lt(max(abs(conditional(kept) - conditional(carried))), 1e-10)
+  refusal <- expect_error(JAGS_formula_draws(carried, ~ x + z, "mu", data, fixed(2)),
+                          class = "BayesTools_refit_required")
+  expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied priors give 'mu_x' of ",
+    "'mu' the point value 2 instead of the fitted 1, so its coefficients would be reinterpreted. Supply the ",
+    "priors the draws were fitted with."))
+
+  # a formula without the attribute takes the fitted log(intercept); another
+  # flag is refused
+  logged <- ~ x + z
+  attr(logged, "log(intercept)") <- TRUE
+  positive <- list(intercept = prior("lognormal", list(0, 1)), x = normal, z = normal)
+  carried <- .tc_draws_fit(logged, positive, data)
+  kept <- JAGS_formula_draws(carried, ~ x + z, "mu", data, positive)
+  expect_lt(max(abs(conditional(kept) - conditional(carried))), 1e-10)
+  unlogged <- ~ x + z
+  attr(unlogged, "log(intercept)") <- FALSE
+  refusal <- expect_error(JAGS_formula_draws(carried, unlogged, "mu", data, positive),
+                          class = "BayesTools_refit_required")
+  expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the 'log(intercept)' attribute of ",
+    "'formula' (FALSE) is not the fitted one (TRUE) for parameter 'mu', so the draws would be reinterpreted. ",
+    "Supply the formula the draws were fitted with."))
 })
 
 test_that("JAGS_formula_draws() keeps the standardization the draws were fitted with", {
