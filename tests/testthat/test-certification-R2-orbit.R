@@ -707,7 +707,7 @@ test_that("the factory declines declarations it cannot verify and records why", 
   expect_identical(.orbit_cert_moves(.bt_r2_orbit_take(first$generation)), 21)
 })
 
-test_that("a core that an observed sum constrains is declined, and the sum's sampler keeps its parents", {
+test_that("a core that an observed sum or dsum constrains is declined, and the sum's sampler keeps its parents", {
 
   # total = r + h observed at 1 with h ~ N(1 - r, 1/4): on the constraint h's
   # density is at its mode for every r, so r keeps its prior Beta(2, 3)
@@ -730,13 +730,55 @@ test_that("a core that an observed sum constrains is declined, and the sum's sam
     expect_setequal(sum_nodes, c("mu_R2_variable", "h"))
     record <- attr(current, "sampler_declarations")$r2_orbit
     expect_identical(record$status, "declined", label = name)
-    expect_identical(record$reason, "a node of the core is a parent of an observed dsum", label = name)
+    expect_identical(record$reason, "a node of the core is a parent of an observed sum", label = name)
     expect_identical(record$proposals, 0, label = name)
     # the draws of this run: their spread in each chain and their mean
     series <- lapply(current$mcmc, function(chain) utils::tail(as.numeric(as.matrix(chain)[, "mu_R2_full"]), 3000L))
     expect_true(all(vapply(series, stats::sd, numeric(1)) > 0.15), label = name)
     expect_lt(abs(.orbit_cert_z(series, 0.4)), .orbit_cert_bound, label = name)
   }
+
+  # sum(): the observed sum, at 10, of the budget's two Gamma(1, 1)
+  # coordinates and of h, k ~ Gamma(2, 1) outside it: the share of h and k is
+  # Beta(4, 2) (mean 2/3, SD 0.178); JAGS samples the four jointly (bugs::Sum)
+  eta <- paste0("prior_par_eta_mu_R2_allocation[", 1:2, "]")
+  sum_fit <- function(syntax, monitor, seed){
+    fit <- JAGS_fit(
+      model_syntax = syntax, data = list(total = 10), add_parameters = monitor,
+      formula_list = list(mu = ~ x1 + x2), formula_data_list = list(mu = .orbit_cert_data[c("x1", "x2")]),
+      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2)),
+                                          R2 = prior_R2(inclusion = prior("spike", list(0.5))))),
+      prior_list = list(sigma = prior("spike", list(1))),
+      chains = 2, adapt = 500, burnin = 300, sample = 3000, seed = seed, silent = TRUE, sampler_policy = "default")
+    expect_false(inherits(fit, "error"))
+    fit
+  }
+  four <- sum_fit(paste0("model{\n  h ~ dgamma(2, 1)\n  k ~ dgamma(2, 1)\n  outside_share <- (h + k) / 10\n",
+                         "  total ~ sum(prior_par_eta_mu_R2_allocation[1:2], h, k)\n}\n"), c("h", "k", "outside_share"), 62)
+  extended <- JAGS_extend(four, autofit_control = control, silent = TRUE)
+  fits <- list(`four parents` = four, `four parents, extension` = extended)
+  for(name in names(fits)){
+    current <- fits[[name]]
+    sum_rows <- current$samplers$Sampler == "bugs::Sum"
+    expect_setequal(current$samplers$Node[sum_rows], c(eta, "h", "k"))
+    expect_length(unique(current$samplers$Index.No[sum_rows]), 1L)
+    record <- attr(current, "sampler_declarations")$r2_orbit
+    expect_identical(record$status, "declined", label = name)
+    expect_identical(record$reason, "a node of the core is a parent of an observed sum", label = name)
+    expect_identical(record$proposals, 0, label = name)
+    series <- lapply(current$mcmc, function(chain) utils::tail(as.numeric(as.matrix(chain)[, "outside_share"]), 3000L))
+    expect_true(all(vapply(series, stats::sd, numeric(1)) > 0.12), label = name)
+    expect_lt(abs(.orbit_cert_z(series, 2 / 3)), .orbit_cert_bound, label = name)
+    for(level in c(0.1, 0.9)){
+      z <- .orbit_cert_z(lapply(series, function(x) as.numeric(x <= stats::qbeta(level, 4, 2))), level)
+      expect_lt(abs(z), .orbit_cert_bound, label = paste0(name, ": the share at level ", level))
+    }
+  }
+  # one Gamma node outside the budget: the model fits as without a policy,
+  # with one sampler of the sum's three parents
+  three <- sum_fit("model{\n  h ~ dgamma(2, 1)\n  total ~ sum(prior_par_eta_mu_R2_allocation[1:2], h)\n}\n", "h", 63)
+  expect_setequal(three$samplers$Node[three$samplers$Sampler == "bugs::Sum"], c(eta, "h"))
+  expect_identical(attr(three, "sampler_declarations")$r2_orbit$reason, "a node of the core is a parent of an observed sum")
 })
 
 test_that("a fit assembled from JAGS_formula() output owns its core and extends", {

@@ -469,14 +469,20 @@ namespace jags {
         std::vector<StochasticNode *> claimed;
         for (StochasticNode *node : nodes) if (claimed_set.count(node)) claimed.push_back(node);
         decision.claimed = static_cast<int>(claimed.size());
-        // an observed dsum needs all its parents in one sampler of its own
-        // (bugs::RealDSum), which the factories offered only the claimed
-        // nodes cannot make
-        for (StochasticNode *node : claimed) {
-          for (StochasticNode const *child : *node->stochasticChildren()) {
-            if (isObserved(child) && child->distribution()->name() == "dsum") {
-              return decline("a node of the core is a parent of an observed dsum");
-            }
+        std::unique_ptr<GraphView> outer;
+        try {
+          outer.reset(new GraphView(claimed, graph, true));
+        } catch (std::exception const &) {
+          return decline("the owner view");
+        }
+        // an observed sum or dsum needs all its parents in one sampler of its
+        // own (bugs::Sum, bugs::RealDSum), which the factories offered only
+        // the claimed nodes cannot make; the view's stochastic children
+        // include those reached through deterministic nodes, as bugs::Sum's
+        for (StochasticNode const *child : outer->stochasticChildren()) {
+          std::string const &name = child->distribution()->name();
+          if (isObserved(child) && (name == "sum" || name == "dsum")) {
+            return decline("a node of the core is a parent of an observed sum");
           }
         }
 
@@ -531,12 +537,6 @@ namespace jags {
         }
         for (auto const &sampler : embedded) names += (names.empty() ? "" : ",") + sampler->name();
 
-        std::unique_ptr<GraphView> outer;
-        try {
-          outer.reset(new GraphView(claimed, graph, true));
-        } catch (std::exception const &) {
-          return decline("the owner view");
-        }
         c.counters = std::make_shared<Counters>();
         decision.counters = c.counters;
         std::unique_ptr<Sampler> owner(new R2OrbitOwner(outer.release(), std::move(embedded), std::move(core)));
