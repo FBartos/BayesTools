@@ -435,16 +435,46 @@ test_that("the record of a fit sums the counters of workers and runs and keeps t
   expect_identical(runs$reason, c(NA, "x"))
   expect_identical(runs$proposals, c(6, 0))
   expect_identical(BayesTools:::.bt_r2_orbit_runs(NULL, declined_first), declined_first)
-  expect_identical(BayesTools:::.bt_r2_orbit_runs(declined_first, NULL), declined_first)
-  # a core the latest run does not report keeps its earlier decision
-  partial <- BayesTools:::.bt_r2_orbit_runs(declined_first, report(c(6, 0), c(5, 0))[1L, ])
-  expect_identical(partial$status[order(partial$id)], c("owned", "declined"))
+  # a core the latest run does not report is "not reported", its counters
+  # kept, unless the run continued the same compiled model
+  owned_first <- report(c(6, 0), c(5, 0))
+  for(latest in list(NULL, report(c(2, 0), c(2, 0))[1L, ])){
+    later <- BayesTools:::.bt_r2_orbit_runs(owned_first, latest)
+    later <- later[order(later$id), ]
+    expect_identical(later$status, c(if(is.null(latest)) "not reported" else "owned", "not reported"))
+    expect_identical(later$reason, c(NA_character_, NA_character_))
+    expect_identical(later$claimed, c(if(is.null(latest)) NA_integer_ else 4L, NA_integer_))
+    expect_identical(later$proposals, c(if(is.null(latest)) 6 else 8, 0))
+  }
+  continued <- BayesTools:::.bt_r2_orbit_runs(owned_first, report(c(2, 0), c(2, 0))[1L, ], continued = TRUE)
+  expect_identical(continued$status[order(continued$id)], c("owned", "declined"))
+  expect_identical(continued$proposals[order(continued$id)], c(8, 0))
+  # a core first not reported, then owned: the counters of the run that has them
+  not_first <- BayesTools:::.bt_r2_orbit_runs(owned_first[2L, ], owned_first)
+  expect_identical(BayesTools:::.bt_r2_orbit_runs(BayesTools:::.bt_r2_orbit_runs(owned_first, NULL), owned_first)$proposals,
+                   c(12, 0))
+  expect_identical(not_first$status[order(not_first$id)], c("owned", "declined"))
+  expect_identical(not_first$proposals[order(not_first$id)], c(6, 0))
 
   record <- BayesTools:::.bt_r2_orbit_record(declared, merged)
   expect_identical(record$status, c("owned", "declined"))
   expect_identical(record$reason, c(NA, "x"))
   extended <- BayesTools:::.bt_r2_orbit_record_extend(record, report(c(1, 0), c(1, 0)))
   expect_identical(extended$proposals, c(16, 0))
+  # owned, then an extension without a report: "not reported", the counters
+  # kept; not reported, then an owned extension: its counters
+  unreported <- BayesTools:::.bt_r2_orbit_record_extend(record, NULL)
+  expect_identical(unreported$status, rep("not reported", 2L))
+  expect_identical(c(unreported$reason, unreported$embedded), rep(NA_character_, 4L))
+  expect_identical(unreported$claimed, rep(NA_integer_, 2L))
+  expect_identical(unreported$proposals, c(15, 0))
+  expect_identical(BayesTools:::.bt_r2_orbit_record_extend(record, merged[2L, ])$status, c("not reported", "declined"))
+  reported <- BayesTools:::.bt_r2_orbit_record_extend(BayesTools:::.bt_r2_orbit_record(declared, NULL),
+                                                       report(c(3, 0), c(2, 0)))
+  expect_identical(reported$status, c("owned", "declined"))
+  expect_identical(reported$embedded, c("a", NA))
+  expect_identical(reported$proposals, c(3, 0))
+  expect_identical(reported$accepted, c(2, 0))
   # an extension that decides otherwise: its decision, the counters summed
   changed <- BayesTools:::.bt_r2_orbit_record_extend(record, report(c(0, 3), c(0, 2), status = c("declined", "owned"),
                                                                     reason = c("z", NA), embedded = c(NA, "b"),

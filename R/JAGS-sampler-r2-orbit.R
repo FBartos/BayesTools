@@ -109,20 +109,42 @@
   out
 }
 
-# The report of successive runs of a fit (a run and its extension, each
-# compiled anew or continued): the decisions of the latest run that reports
-# a core, the counters summed over the runs (a run that declined a core
-# counts no moves).
-.bt_r2_orbit_runs <- function(previous, latest){
+# Counters of successive runs: summed over the runs that supplied them (NA
+# when none did).
+.bt_r2_orbit_add <- function(previous, latest){
+  ifelse(is.na(previous), latest, ifelse(is.na(latest), previous, previous + latest))
+}
 
-  if(is.null(previous) || is.null(latest)){
-    return(if(is.null(latest)) previous else latest)
+# The report of successive runs of a fit (a run and its extension, NULL for
+# a run without a report): the decisions of the latest run, the status "not
+# reported" for a core it does not report, and the counters summed (a run
+# that declined a core counts no moves). A run that 'continued' the
+# compiled model of the previous one keeps its decisions (the native store
+# drops a decline R has read once another model is compiled).
+.bt_r2_orbit_runs <- function(previous, latest, continued = FALSE){
+
+  if(is.null(previous)){
+    return(latest)
   }
-  matched <- match(latest$id, previous$id)
+  if(is.null(latest)){
+    latest <- previous[0L, , drop = FALSE]
+  }
+  earlier <- previous[!previous$id %in% latest$id, , drop = FALSE]
+  if(!continued){
+    earlier$status   <- rep("not reported", nrow(earlier))
+    earlier$reason   <- rep(NA_character_, nrow(earlier))
+    earlier$embedded <- rep(NA_character_, nrow(earlier))
+    earlier$claimed  <- rep(NA_integer_, nrow(earlier))
+  }
   for(count in .bt_r2_orbit_counts){
-    latest[[count]] <- latest[[count]] + ifelse(is.na(matched), 0, previous[[count]][matched])
+    earlier[[count]] <- rep(NA_real_, nrow(earlier))
   }
-  rbind(latest, previous[!previous$id %in% latest$id, , drop = FALSE])
+  out <- rbind(latest, earlier)
+  matched <- match(out$id, previous$id)
+  for(count in .bt_r2_orbit_counts){
+    out[[count]] <- .bt_r2_orbit_add(previous[[count]][matched], out[[count]])
+  }
+  out
 }
 
 # The record of a fit: the declarations with the factory's decision and the
@@ -143,22 +165,19 @@
 }
 
 # The record after an extension (which compiles the model again, so the
-# factory decides again): the decision of the extension for each core it
-# reports, and its counters added.
+# factory decides again; 'report' NULL without a report): the decision of
+# the extension for each core ("not reported" for a core it does not
+# report), and its counters added.
 .bt_r2_orbit_record_extend <- function(record, report){
 
-  if(is.null(record) || is.null(report)){
+  if(is.null(record)){
     return(record)
   }
-  matched <- match(record$id, report$id)
-  reported <- !is.na(matched)
-  for(field in c("status", "reason", "embedded", "claimed")){
-    record[[field]][reported] <- report[[field]][matched[reported]]
-  }
+  latest <- .bt_r2_orbit_record(record[, .bt_r2_orbit_declared], report)
   for(count in .bt_r2_orbit_counts){
-    record[[count]][reported] <- record[[count]][reported] + report[[count]][matched[reported]]
+    latest[[count]] <- .bt_r2_orbit_add(record[[count]], latest[[count]])
   }
-  record
+  latest
 }
 
 # The move's acceptance rate of each core of a fit (accepted / proposals).

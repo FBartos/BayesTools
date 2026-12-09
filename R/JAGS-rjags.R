@@ -685,7 +685,9 @@
   fit$end_state <- out$end_state
   fit$samplers <- out$samplers
   fit$samplers_by_worker <- out[["samplers_by_worker"]]
+  # (a run that continued the live model keeps its decisions)
+  attr(fit, "r2_orbit_report") <- .bt_r2_orbit_runs(attr(fit, "r2_orbit_report", exact = TRUE), out$r2_orbit,
+                                                    continued = !is.null(fit[["live_model"]]))
   fit$live_model <- out$live_model
-  attr(fit, "r2_orbit_report") <- .bt_r2_orbit_runs(attr(fit, "r2_orbit_report", exact = TRUE), out$r2_orbit)
   fit
 }
