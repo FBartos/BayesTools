@@ -556,10 +556,12 @@
       "data, and priors the draws were fitted with."
     )
   }
-  # the multipliers ('multiply_by') of the coefficient priors outside the
-  # budgets (a budget compares its own, .bt_formula_rebuilt_R2_budget_check())
+  # the multipliers ('multiply_by') of the fixed coefficient priors outside the
+  # budgets (a budget compares its own, .bt_formula_rebuilt_R2_budget_check(),
+  # and a random-effect block those of its SD priors, '__xREx__', below)
   multipliers <- function(design){
-    lapply(Filter(Negate(is.prior.R2), design$prior_list), attr, which = "multiply_by", exact = TRUE)
+    fixed <- design$prior_list[!grepl("__xREx__", names(design$prior_list), fixed = TRUE)]
+    lapply(Filter(Negate(is.prior.R2), fixed), attr, which = "multiply_by", exact = TRUE)
   }
   fitted_multipliers <- multipliers(stored)
   supplied_multipliers <- multipliers(rebuilt)
