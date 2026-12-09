@@ -82,7 +82,7 @@ bayestools_certification_cases <- function() {
       native      = TRUE
     ),
     `R2-orbit` = list(
-      description = "The orbit sampler of the full-model R-squared (prototype option): prior-only laws of the total, the configurations and the realized R-squared against quadrature, a Gaussian model and a model reading the full-model R-squared against the stock samplers with a Rao-Blackwell check, extension, parallel workers, bridge sampling, and the factory's declines.",
+      description = "The orbit sampler of the full-model R-squared (rule 'r2_orbit' of sampler_policy = 'default'): prior-only laws of the total, the configurations and the realized R-squared against quadrature, a Gaussian model and a model reading the full-model R-squared against the fit without a policy with a Rao-Blackwell check, the policy record through extension, parallel workers, conditional and marginal bridge sampling and the draw rebuilds, a caller's block, and the factory's declines.",
       native      = TRUE
     ),
     `sampler-policy` = list(

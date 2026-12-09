@@ -3,23 +3,26 @@ skip_if_not_installed("rjags")
 skip_if_not_installed("bridgesampling")
 
 # The orbit sampler of the full-model R-squared under gate_action = "remove"
-# (prototype behind the option BayesTools.prototype_R2_orbit) in live fits.
+# (the rule "r2_orbit" of sampler_policy = "default") in live fits.
 # Prior-only fits must reproduce the prior: the total r ~ Beta(a, b), the
 # configuration probabilities, and the realized R-squared T given the
 # configuration, whose law is P(T / (1 - T) <= w | c) = E_r[pbeta(w (1 - r) /
 # r, A_o, A_c)] by quadrature over r ~ Beta(a, b). A Gaussian model with
-# three gated terms must agree with the stock samplers (option off), and r
-# with its Rao-Blackwell estimate E[r | T, open] (quadrature of p(S | W_o)),
-# with the option on and off; a model whose own syntax reads the full-model
+# three gated terms must agree with the fit without a policy (the stock
+# samplers), and r with its Rao-Blackwell estimate E[r | T, open]
+# (quadrature of p(S | W_o)), in both fits; a model whose own syntax reads the full-model
 # R-squared must keep its posterior with acceptance below one. Frequencies
 # are compared with their expectations on 4 x 10000 draws with the standard
 # errors of the indicator series' effective sample sizes: every
 # standardized difference must be below 4.5 (about 200 comparisons; the
 # probability of one exceeding 4.5 by chance is about 0.001). The posterior
-# means of the option-on and option-off fits are compared with the combined
-# Monte Carlo errors at the same bound, and the log marginal likelihoods of
-# bridge sampling with the larger of the median bridge MCSE and the spread
-# of 3 repetitions. The factory's declines are checked on hand-written
+# means of the fits under "default" and without a policy are compared with
+# the combined Monte Carlo errors at the same bound, and the log marginal
+# likelihoods of bridge sampling (conditional and with marginalized random
+# intercepts) with the larger of the median bridge MCSE and the spread of 3
+# repetitions. A fit without a policy, and a fit under "default" whose budget
+# is not eligible, must equal the fit of a rule set without the rule (except
+# for the policy record). The factory's declines are checked on hand-written
 # declarations in models compiled directly, with the record the package
 # reads.
 
@@ -35,11 +38,11 @@ skip_if_not_installed("bridgesampling")
 
 .orbit_cert_gaussian <- "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i], pow(sigma, -2))\n  }\n}\n"
 
-# A fit of the formula mu ~ 'formula' with the budget 'R2'; without
-# 'syntax', a prior-only fit (no likelihood).
-.orbit_cert_fit <- function(option, R2, formula = ~ x1 + x2 + x3, syntax = NULL, data = NULL,
+# A fit of the formula mu ~ 'formula' with the budget 'R2' under the sampler
+# policy 'policy' (NULL: none); without 'syntax', a prior-only fit (no
+# likelihood).
+.orbit_cert_fit <- function(policy, R2, formula = ~ x1 + x2 + x3, syntax = NULL, data = NULL,
                             chains = 4, sample = 10000, seed = 1, ...){
-  withr::local_options(BayesTools.prototype_R2_orbit = option)
   prior_only <- is.null(syntax)
   fit <- JAGS_fit(
     model_syntax = if(prior_only) "model{\n}\n" else syntax,
@@ -48,7 +51,8 @@ skip_if_not_installed("bridgesampling")
     prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf))),
     formula_list = list(mu = formula), formula_data_list = list(mu = .orbit_cert_data[c("x1", "x2", "x3")]),
     formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2)), R2 = R2)),
-    chains = chains, adapt = 500, burnin = 1000, sample = sample, seed = seed, silent = TRUE, ...)
+    chains = chains, adapt = 500, burnin = 1000, sample = sample, seed = seed, silent = TRUE,
+    sampler_policy = policy, ...)
   expect_false(inherits(fit, "error"))
   fit
 }
@@ -192,7 +196,7 @@ test_that("prior-only fits reproduce the prior of the full-model R-squared and o
   records <- list()
   for(name in names(cases)){
     case <- cases[[name]]
-    fit <- .orbit_cert_fit(TRUE, case$R2, formula = if(is.null(case$formula)) ~ x1 + x2 + x3 else case$formula,
+    fit <- .orbit_cert_fit("default", case$R2, formula = if(is.null(case$formula)) ~ x1 + x2 + x3 else case$formula,
                            seed = match(name, names(cases)))
     expect_true("BayesTools::R2Orbit" %in% fit$samplers$Sampler, label = name)
     records[[name]] <- .orbit_cert_prior_checks(fit, case$a, case$b, case$alpha, case$probability, name)
@@ -257,8 +261,8 @@ test_that("prior-only fits reproduce the prior of the full-model R-squared and o
 test_that("a Gaussian model with three gated terms keeps its posterior", {
 
   R2 <- prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)))
-  on <- .orbit_cert_fit(TRUE, R2, syntax = .orbit_cert_gaussian, seed = 11)
-  off <- .orbit_cert_fit(FALSE, R2, syntax = .orbit_cert_gaussian, seed = 12)
+  on <- .orbit_cert_fit("default", R2, syntax = .orbit_cert_gaussian, seed = 11)
+  off <- .orbit_cert_fit(NULL, R2, syntax = .orbit_cert_gaussian, seed = 12)
   columns <- c("mu_R2_full", "mu_R2", "mu_R2_variable", "mu_x1", "mu_x2", "mu_x3", "sigma",
                paste0("mu_R2_gate[", 1:3, "]"), paste0("prior_par_eta_mu_R2_allocation[", 1:3, "]"))
   .orbit_cert_compare_means(on, off, columns, "gaussian")
@@ -277,8 +281,8 @@ test_that("a model that reads the full-model R-squared keeps its posterior with 
 
   syntax <- "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i], pow(sigma, -2))\n  }\n  z ~ dnorm(mu_R2_full, 25)\n}\n"
   R2 <- prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)))
-  on <- .orbit_cert_fit(TRUE, R2, syntax = syntax, data = list(z = 0.6), seed = 21)
-  off <- .orbit_cert_fit(FALSE, R2, syntax = syntax, data = list(z = 0.6), seed = 22)
+  on <- .orbit_cert_fit("default", R2, syntax = syntax, data = list(z = 0.6), seed = 21)
+  off <- .orbit_cert_fit(NULL, R2, syntax = syntax, data = list(z = 0.6), seed = 22)
   .orbit_cert_compare_means(on, off, c("mu_R2_full", "mu_R2", "mu_x1", "mu_x2", "mu_x3",
                                        paste0("mu_R2_gate[", 1:3, "]")), "guard")
   record <- attr(on, "sampler_declarations")$r2_orbit
@@ -288,57 +292,254 @@ test_that("a model that reads the full-model R-squared keeps its posterior with 
   .orbit_cert_partition(record, "guard")
 })
 
-test_that("the owner composes with extension, parallel workers and bridge sampling", {
+# A fit without its policy record and without the session identifier of its
+# parameter map (process ID and time), the only stamp of a fit.
+.orbit_cert_comparable <- function(fit){
+  attr(fit, "sampler_policy") <- NULL
+  map <- attr(fit, "parameter_map", exact = TRUE)
+  attr(map, "runtime_cache_id") <- NULL
+  attr(fit, "parameter_map") <- map
+  fit
+}
 
-  R2 <- prior_R2(terms = c("x1", "x2", "x3"), total = prior("beta", list(1.5, 2)))
-  formula <- ~ x1 + x2
-  on <- .orbit_cert_fit(TRUE, R2, formula = formula, syntax = .orbit_cert_gaussian, chains = 2, sample = 5000, seed = 31)
-  off <- .orbit_cert_fit(FALSE, R2, formula = formula, syntax = .orbit_cert_gaussian, chains = 2, sample = 5000, seed = 32)
+# The nodes of a sampler table: JAGS names the total by either of its names
+# (<total>_variable or its copy <total>_full).
+.orbit_cert_nodes <- function(nodes) sub("_R2_full$", "_R2_variable", nodes)
+.orbit_cert_owned <- c("mu_R2_variable", paste0("prior_par_eta_mu_R2_allocation[", 1:3, "]"))
+.orbit_cert_owner_nodes <- function(fit){
+  .orbit_cert_nodes(fit$samplers$Node[fit$samplers$Sampler == "BayesTools::R2Orbit"])
+}
 
-  # the owner claims the total and every Gamma coordinate, absent ones included
-  claimed <- on$samplers$Node[on$samplers$Sampler == "BayesTools::R2Orbit"]
-  expect_setequal(claimed, c("mu_R2_full", paste0("prior_par_eta_mu_R2_allocation[", 1:3, "]")))
-  record <- attr(on, "sampler_declarations")$r2_orbit
-  expect_identical(record$embedded, paste(rep("base::RealSlicer", 4L), collapse = ","))
-  expect_identical(record$claimed, 4L)
-  # one move per iteration of each chain: adaptation, burn-in (with any
-  # extension of the readiness check) and sampling
-  expect_identical(record$moves_orbit, 2 * (500 + on$burnin + on$sample))
+# The moves of a core's record: one per iteration of each chain.
+.orbit_cert_moves <- function(record){
+  record$skipped + record$moves_closed + record$moves_open + record$moves_orbit
+}
+
+test_that("without a policy, and under 'default' for a budget the rule does not apply to, a fit is the fit without the rule", {
+
+  # the rule set of a version without the rule
+  without_rule <- function(code){
+    testthat::with_mocked_bindings(code, .bt_sampler_policy_rules = function(policy) character(), .package = "BayesTools")
+  }
+  eligible <- list(
+    gated = prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5))),
+    spike = prior_R2(total = prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = prior("spike", list(0.5))))
+  )
+  for(name in names(eligible)){
+    fit <- function(policy) .orbit_cert_fit(policy, eligible[[name]], syntax = .orbit_cert_gaussian, chains = 2,
+                                            sample = 500, seed = 41)
+    none <- fit(NULL)
+    stock <- without_rule(fit("default"))
+    default <- fit("default")
+    expect_false(grepl("dbt_r2_orbit", none$model, fixed = TRUE), label = name)
+    expect_false(any(startsWith(none$samplers$Sampler, "BayesTools::")), label = name)
+    expect_null(attr(none, "sampler_declarations", exact = TRUE))
+    expect_identical(.orbit_cert_comparable(none), .orbit_cert_comparable(stock), label = name)
+
+    # under the rule: one marker line more, the core's nodes sampled by the
+    # owner, and every other node by the sampler it has without the rule
+    lines <- strsplit(default$model, "\n", fixed = TRUE)[[1L]]
+    marker <- grepl("dbt_r2_orbit", lines, fixed = TRUE)
+    expect_identical(sum(marker), 1L, label = name)
+    expect_identical(paste0(paste(lines[!marker], collapse = "\n"), "\n"), none$model, label = name)
+    expect_setequal(.orbit_cert_owner_nodes(default), .orbit_cert_owned)
+    owned <- default$samplers$Sampler == "BayesTools::R2Orbit"
+    others <- !.orbit_cert_nodes(none$samplers$Node) %in% .orbit_cert_owned
+    expect_setequal(paste(default$samplers$Sampler, .orbit_cert_nodes(default$samplers$Node))[!owned],
+                    paste(none$samplers$Sampler, .orbit_cert_nodes(none$samplers$Node))[others])
+    expect_identical(attr(default, "sampler_declarations")$r2_orbit$status, "owned", label = name)
+  }
+
+  # budgets the rule does not apply to: one unit, "redistribute", and no core
+  ineligible <- list(
+    one          = list(R2 = prior_R2(inclusion = prior("spike", list(0.5))), formula = ~ x1),
+    redistribute = list(R2 = prior_R2(inclusion = prior("spike", list(0.5)), gate_action = "redistribute")),
+    ungated      = list(R2 = prior_R2(allocation = R2_dirichlet(c(x1 = 0.5, x2 = 1, x3 = 2))))
+  )
+  for(name in names(ineligible)){
+    fit <- function(policy) .orbit_cert_fit(policy, ineligible[[name]]$R2,
+                                            formula = if(is.null(ineligible[[name]]$formula)) ~ x1 + x2 + x3 else ineligible[[name]]$formula,
+                                            syntax = .orbit_cert_gaussian, chains = 2, sample = 300, seed = 42)
+    none <- fit(NULL)
+    default <- fit("default")
+    expect_identical(.orbit_cert_comparable(default), .orbit_cert_comparable(none), label = name)
+    expect_identical(attr(default, "sampler_policy", exact = TRUE), list(
+      name = "default", rules = character(), choices = BayesTools:::.bt_sampler_policy_choices_table(),
+      ignored = character()
+    ), label = name)
+  }
+})
+
+# A model with a budget whose formula lacks one of its terms (bridge sampling
+# is unavailable for gated and spiked budgets, and a budget in a formula with
+# random effects must own them and cannot be gated) and a random intercept in
+# a second formula, for the rebuilds of bridge sampling (conditional, and
+# with the intercepts marginalized) and of the formula draws.
+.orbit_cert_mixed <- local({
+  set.seed(31)
+  data <- .orbit_cert_data[c("x1", "x2", "x3")]
+  data$g <- factor(rep(seq_len(10L), each = 10L))
+  data$y <- .orbit_cert_data$y + stats::rnorm(10L, 0, 0.5)[as.integer(data$g)]
+  data
+})
+.orbit_cert_mixed_inputs <- list(
+  formula_list = list(mu = ~ x1 + x2, nu = ~ 1 + (1 | g)),
+  formula_data_list = list(mu = .orbit_cert_mixed, nu = .orbit_cert_mixed),
+  formula_prior_list = list(
+    mu = list(intercept = prior("normal", list(0, 2)),
+              R2 = prior_R2(terms = c("x1", "x2", "x3"), total = prior("beta", list(1.5, 2)))),
+    nu = list(intercept = prior("point", list(0)))
+  ),
+  formula_random_prior_list = list(nu = prior_random(sd = prior("normal", list(0, 1), list(0, Inf))))
+)
+.orbit_cert_mixed_data <- list(y = .orbit_cert_mixed$y, N = nrow(.orbit_cert_mixed))
+.orbit_cert_mixed_syntax <- "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i] + nu[i], pow(sigma, -2))\n  }\n}\n"
+.orbit_cert_mixed_fit <- function(policy, ...){
+  fit <- do.call(JAGS_fit, c(
+    list(model_syntax = .orbit_cert_mixed_syntax, data = .orbit_cert_mixed_data,
+         prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf))), sampler_policy = policy,
+         adapt = 500, burnin = 1000, silent = TRUE),
+    .orbit_cert_mixed_inputs, list(...)))
+  expect_false(inherits(fit, "error"))
+  fit
+}
+
+.orbit_cert_gaussian_log_density <- function(residual, covariance){
+  root <- chol(covariance)
+  z <- backsolve(root, residual, transpose = TRUE)
+  -0.5 * (length(residual) * log(2 * pi) + sum(z^2)) - sum(log(diag(root)))
+}
+
+# The log marginal likelihood of a fit and its error (see the header), with
+# the latent intercepts as bridge coordinates or integrated out.
+.orbit_cert_mixed_bridge <- function(fit, marginal){
+  arguments <- c(
+    list(fit = fit, data = .orbit_cert_mixed_data, prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf))),
+         repetitions = 3, seed = 9),
+    .orbit_cert_mixed_inputs
+  )
+  if(marginal){
+    arguments$log_posterior <- function(parameters, data, bridge_context){
+      covariance <- bridge_context$marginalized_random$nu$covariance + parameters$sigma^2 * diag(length(data$y))
+      .orbit_cert_gaussian_log_density(data$y - parameters$mu - parameters$nu, covariance)
+    }
+    arguments$bridge_context <- "marginal"
+    arguments$formula_random_effects_marginalize_list <- list(nu = "g")
+  }else{
+    arguments$log_posterior <- function(parameters, data){
+      sum(stats::dnorm(data$y, parameters$mu + parameters$nu, parameters$sigma, log = TRUE))
+    }
+  }
+  marglik <- do.call(JAGS_bridgesampling, arguments)
+  c(marglik$logml, max(stats::median(marglik$repetitions$mcse), stats::sd(marglik$repetitions$logml) / sqrt(3)))
+}
+
+# The draws of both formulas rebuilt from the fit's draws with its design.
+.orbit_cert_mixed_draws <- function(fit){
+  draws <- as.matrix(fit$mcmc)
+  attr(draws, "formula_design") <- attr(fit, "formula_design", exact = TRUE)
+  inputs <- .orbit_cert_mixed_inputs
+  lapply(c(mu = "mu", nu = "nu"), function(parameter){
+    as.matrix(JAGS_formula_draws(draws, inputs$formula_list[[parameter]], parameter, .orbit_cert_mixed,
+                                 inputs$formula_prior_list[[parameter]],
+                                 prior_random = inputs$formula_random_prior_list[[parameter]]))
+  })
+}
+
+test_that("a fit under the rule passes extension, parallel workers, bridge sampling and the draw rebuilds", {
+
+  default  <- .orbit_cert_mixed_fit("default", chains = 2, sample = 4000, seed = 31)
+  none     <- .orbit_cert_mixed_fit(NULL, chains = 2, sample = 4000, seed = 32)
+  parallel <- .orbit_cert_mixed_fit("default", chains = 2, sample = 1000, seed = 33, parallel = TRUE, cores = 2)
+
+  record <- attr(default, "sampler_policy", exact = TRUE)
+  expect_identical(record, list(
+    name = "default", rules = "r2_orbit",
+    choices = data.frame(rule = "r2_orbit", parameter = "mu", target = "mu_R2", value = "orbit",
+                         replaced = NA_character_, reason = "gate_action = \"remove\" with 3 units",
+                         stringsAsFactors = FALSE),
+    ignored = character()
+  ))
+  expect_identical(attr(parallel, "sampler_policy", exact = TRUE), record)
+  expect_null(attr(none, "sampler_policy", exact = TRUE))
 
   control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
                   max_time = list(time = 120, unit = "secs"), sample_extend = 1000, restarts = 1, max_extend = 1)
-  extended <- withr::with_options(list(BayesTools.prototype_R2_orbit = TRUE),
-                                  JAGS_extend(on, autofit_control = control, silent = TRUE))
-  extended_record <- attr(extended, "sampler_declarations")$r2_orbit
-  expect_gt(extended_record$proposals, record$proposals + 2 * 1000 - 1)
-  .orbit_cert_partition(extended_record, "extension")
+  none_draws <- .orbit_cert_mixed_draws(none)
+  for(name in c("default", "parallel")){
+    fit <- list(default = default, parallel = parallel)[[name]]
+    # the owner claims the total and every Gamma coordinate (the absent one
+    # included), each embedded with its slice sampler
+    expect_setequal(.orbit_cert_owner_nodes(fit), .orbit_cert_owned)
+    orbit <- attr(fit, "sampler_declarations")$r2_orbit
+    expect_identical(orbit$status, "owned", label = name)
+    expect_identical(orbit$embedded, paste(rep("base::RealSlicer", 4L), collapse = ","), label = name)
+    expect_identical(orbit$claimed, 4L, label = name)
+    .orbit_cert_partition(orbit, name)
+    # one move per iteration of each chain: adaptation, burn-in (with any
+    # extension of the readiness check) and sampling; every move is an orbit
+    # move (the absent unit is always closed, the others always open)
+    expect_identical(.orbit_cert_moves(orbit), 2 * (500 + fit$burnin + fit$sample), label = name)
+    expect_identical(orbit$moves_orbit, .orbit_cert_moves(orbit), label = name)
 
-  parallel <- .orbit_cert_fit(TRUE, R2, formula = formula, syntax = .orbit_cert_gaussian, chains = 2, sample = 1000,
-                              seed = 33, parallel = TRUE, cores = 2)
-  parallel_record <- attr(parallel, "sampler_declarations")$r2_orbit
-  expect_identical(parallel_record$status, "owned")
-  expect_identical(parallel_record$moves_orbit, 2 * (500 + parallel$burnin + parallel$sample))
+    # the extension continues the move, one per iteration of each chain: the
+    # adaptation of the rebuilt sampler and the added draws
+    extended <- JAGS_extend(fit, autofit_control = control, silent = TRUE)
+    added <- JAGS_draw_geometry(extended)$total_draws - JAGS_draw_geometry(fit)$total_draws
+    adapted <- utils::tail(attr(extended, "adaptation", exact = TRUE)$extensions$adapt, 1L)
+    expect_identical(as.numeric(added), 2 * 1000, label = name)
+    extended_orbit <- attr(extended, "sampler_declarations")$r2_orbit
+    expect_identical(.orbit_cert_moves(extended_orbit) - .orbit_cert_moves(orbit), as.numeric(added + 2 * adapted),
+                     label = name)
+    .orbit_cert_partition(extended_orbit, paste(name, "extension"))
+    expect_identical(attr(extended, "sampler_policy", exact = TRUE), record, label = name)
+    expect_identical(extended$model, fit$model, label = name)
 
-  logml <- lapply(list(on = on, off = off), function(fit){
-    marglik <- JAGS_bridgesampling(fit,
-      log_posterior = function(parameters, data) sum(stats::dnorm(data$y, parameters[["mu"]], parameters[["sigma"]], log = TRUE)),
-      data = list(y = .orbit_cert_data$y, N = nrow(.orbit_cert_data)),
-      prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf))), formula_list = list(mu = formula),
-      formula_data_list = list(mu = .orbit_cert_data[c("x1", "x2", "x3")]),
-      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2)), R2 = R2)), repetitions = 3, seed = 9)
-    c(marglik$logml, max(stats::median(marglik$repetitions$mcse), stats::sd(marglik$repetitions$logml) / sqrt(3)))
-  })
-  expect_lt(abs(logml$on[1L] - logml$off[1L]) / sqrt(logml$on[2L]^2 + logml$off[2L]^2), .orbit_cert_bound)
-
-  # a core of one unit and a core that redistributes have no owner
-  one <- .orbit_cert_fit(TRUE, prior_R2(inclusion = prior("spike", list(0.5))), formula = ~ x1,
-                         syntax = .orbit_cert_gaussian, chains = 1, sample = 200, seed = 34)
-  redistribute <- .orbit_cert_fit(TRUE, prior_R2(inclusion = prior("spike", list(0.5)), gate_action = "redistribute"),
-                                  syntax = .orbit_cert_gaussian, chains = 1, sample = 200, seed = 35)
-  for(fit in list(one, redistribute)){
-    expect_false("BayesTools::R2Orbit" %in% fit$samplers$Sampler)
-    expect_identical(NROW(attr(fit, "sampler_declarations")$r2_orbit), 0L)
+    # the draw rebuilds and the catalog draws
+    rebuilt <- .orbit_cert_mixed_draws(fit)
+    for(parameter in names(rebuilt)){
+      expect_identical(colnames(rebuilt[[parameter]]), colnames(none_draws[[parameter]]), label = name)
+      expect_identical(nrow(rebuilt[[parameter]]), nrow(as.matrix(fit$mcmc)), label = name)
+    }
+    full <- parameter_draws(fit, parameter_catalog_resolve(parameter_catalog(fit), alias = "R2{full}"))
+    expect_identical(as.numeric(as.matrix(full)), unname(as.matrix(fit$mcmc)[, "mu_R2_full"]), label = name)
   }
+
+  # bridge sampling with the formula rebuild (which checks the record), with
+  # the latent intercepts and with the intercepts marginalized: the log
+  # marginal likelihood of the fit without a policy
+  for(marginal in c(FALSE, TRUE)){
+    with_rule <- .orbit_cert_mixed_bridge(default, marginal)
+    without   <- .orbit_cert_mixed_bridge(none, marginal)
+    expect_lt(abs(with_rule[1L] - without[1L]) / sqrt(with_rule[2L]^2 + without[2L]^2), .orbit_cert_bound,
+              label = paste("bridge sampling, marginal:", marginal))
+    expect_true(is.finite(.orbit_cert_mixed_bridge(parallel, marginal)[1L]))
+  }
+})
+
+test_that("a caller's sampler blocks keep their samplers, and a declared block with the total joins the owner", {
+
+  R2 <- prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)))
+  # a block of other priors: its sampler and the owner side by side
+  blocked <- .orbit_cert_fit("default", R2, syntax = .orbit_cert_gaussian, chains = 1, sample = 500, seed = 51,
+                             sampler_blocks = list(c("mu_intercept", "sigma")))
+  expect_setequal(blocked$samplers$Node[blocked$samplers$Sampler == "BayesTools::FactorSlice"], c("mu_intercept", "sigma"))
+  expect_setequal(.orbit_cert_owner_nodes(blocked), .orbit_cert_owned)
+  expect_identical(attr(blocked, "sampler_declarations")$r2_orbit$claimed, 4L)
+
+  # a block written into the model syntax with the total: the owner claims
+  # the block's other node and embeds the block's sampler
+  syntax <- sub("}\n$", "  block_total ~ dbt_block(mu_R2_variable, 1)\n  block_sigma ~ dbt_block(sigma, 1)\n}\n",
+                .orbit_cert_gaussian)
+  manual <- .orbit_cert_fit("default", R2, syntax = syntax, data = list(block_total = 0, block_sigma = 0), chains = 1,
+                            sample = 500, seed = 52, jags_modules = "BayesTools")
+  orbit <- attr(manual, "sampler_declarations")$r2_orbit
+  expect_identical(orbit$status, "owned")
+  expect_identical(orbit$claimed, 5L)
+  expect_identical(sort(strsplit(orbit$embedded, ",", fixed = TRUE)[[1L]]),
+                   sort(c("BayesTools::FactorSlice", rep("base::RealSlicer", 3L))))
+  expect_setequal(.orbit_cert_owner_nodes(manual), c(.orbit_cert_owned, "sigma"))
+  .orbit_cert_partition(orbit, "block")
 })
 
 # Hand-written declarations compiled directly with the module: the factory's
@@ -396,6 +597,27 @@ test_that("the factory declines declarations it cannot verify and records why", 
     report <- decision(declines[[k]], if(any(grepl("gm ~", declines[[k]], fixed = TRUE))) list(gm = 0) else list())
     expect_identical(report$status, "declined", label = names(declines)[k])
     expect_identical(report$reason, names(declines)[k], label = names(declines)[k])
+  }
+  # declarations that reach the factory's other checks: an unobserved marker,
+  # a vector node in place of the Gamma coordinates, shapes that are not
+  # fixed, and a coordinate listed twice (the remaining reasons guard states
+  # that compilation refuses, such as open flags of another length, or that
+  # the factories' order rules out)
+  other <- list(
+    `declaration: marker` = list(core(), list(y = 0.3)),
+    `declaration: the Gamma coordinates` = list(c(
+      "r ~ dbeta(1, 1)", "eta[1:3] ~ ddirch(c(1, 1, 1))", "for(u in 1:3){ g[u] ~ dbern(0.5) }",
+      "y ~ dnorm(r * inprod(g, eta), 100)",
+      "m ~ dbt_r2_orbit(r, eta[1:3], c(g[1], g[2], g[3]), c(1, 1), c(1, 1, 1), 1)"), data),
+    `declaration: shapes` = list(
+      core(marker = "m ~ dbt_r2_orbit(r, eta[1:3], c(g[1], g[2], g[3]), c(1, 1), c(1, 1, g[1]), 1)"), data),
+    `declaration: overlapping nodes` = list(
+      core(marker = "m ~ dbt_r2_orbit(r, c(eta[1], eta[1], eta[2]), c(g[1], g[2], g[3]), c(1, 1), c(1, 1, 1), 1)"), data)
+  )
+  for(reason in names(other)){
+    report <- .orbit_cert_declare(other[[reason]][[1L]], other[[reason]][[2L]])$report
+    expect_identical(report$status, "declined", label = reason)
+    expect_identical(report$reason, reason, label = reason)
   }
 
   # a declared block with the total: its other node joins the claimed set and
