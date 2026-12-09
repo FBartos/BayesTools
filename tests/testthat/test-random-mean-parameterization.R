@@ -850,8 +850,8 @@ test_that("a rescue tries each default block against all blocks, as an explicit 
   # without k, q takes v before h can, and h falls back
   .expect_rescue(~ 0 + x + v + us(0 + x + v | k) + (0 + v | q) + (0 + x | g) + (0 + v | h), "g", "k",
                  c(k = "noncentered", q = "mean_centered[v]", g = "mean_centered[x]", h = "noncentered"), blocker = "q")
-  # q falls back first and is left out of the retry as well; mean-centering
-  # k as well would leave q nothing
+  # q falls back while k owns x; retrying without k lets q absorb x, and
+  # mean-centering k as well would leave q nothing
   .expect_rescue(~ 0 + x + v + us(0 + x + v | k) + (0 + x | q) + (0 + v | g), "g", "k",
                  c(k = "noncentered", q = "mean_centered[x]", g = "mean_centered[v]"), blocker = "q")
 
@@ -890,6 +890,24 @@ test_that("a rescued block is added back when every block can be mean-centered w
   .expect_rescue_identity(result, .mean_rescue_compile(addback, "e", "c0"), "c0")
   expect_identical(.mean_block_summary(.mean_rescue_compile(addback, "e", "a")),
                    c(a = "noncentered", e = "mean_centered[intercept + x]", b = "mean_centered[v]", c0 = "noncentered"))
+})
+
+test_that("a block left out for having nothing to absorb is added back before the rescued block", {
+
+  # k is rescued for the request on kq; q (left out with nothing to absorb)
+  # is tried first, takes the intercept, and becomes the parent of kq, so k
+  # stays out (trying k first would give k the intercept and leave q out)
+  data <- .mean_rescue_data()
+  data$gk <- interaction(data$g, data$k, drop = TRUE)
+  data$kq <- interaction(data$k, data$q, drop = TRUE)
+  formula <- ~ 1 + (1 | gk) + (1 | kq) + (1 | k) + (1 + x | g) + (1 | q)
+  result <- .mean_rescue_compile(formula, "kq", data = data)
+  expect_identical(.mean_block_summary(result), c(gk = "noncentered", kq = "mean_centered[] < q", k = "noncentered",
+                                                  g = "noncentered", q = "mean_centered[intercept]"))
+  expect_identical(.mean_resolutions(result)$k[["reason"]], .mean_yield_reason("kq", "q"))
+  .expect_mean_translation_identity(result)
+  .expect_rescue_identity(result, .mean_rescue_compile(formula, "kq", c("gk", "k", "g"), data = data),
+                          c("gk", "k", "g"))
 })
 
 test_that("the reason of a block that yields to an explicit request survives a saved-fit replay", {

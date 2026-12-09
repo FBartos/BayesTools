@@ -244,9 +244,6 @@
         retry <- leave_out(setdiff(seq_along(blocks), block))
         if(is.null(retry$stopped)){
           rescued <- block
-          # step 3 completes the reason when it tries the block
-          retry$fallbacks[[as.character(block)]] <- paste0(
-            "it yields to the block '", stopped$block_name, "', which requests mean centering")
           step <- retry
           break
         }
