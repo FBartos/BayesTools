@@ -73,11 +73,32 @@
 #' whose message names a prior that compiles. A plain point prior at another
 #' value is refused on a factor term.
 #' The prior of a fixed-effect formula term can carry a \code{"multiply_by"}
-#' attribute (a number or the name of another parameter) that multiplies the
-#' term's contribution to the linear predictor; the intercept prior cannot be
-#' scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture
-#' or spike-and-slab prior, set the attribute on that prior itself; a component
-#' carrying one is an error. The same attribute \code{m} on a random-effect SD
+#' attribute (a number, also given as the text of one number such as
+#' \code{"2"}, which is that number; the name of another parameter; or an
+#' expression of model parameters, model data and finite numbers such as
+#' \code{"sigma + 1"} or \code{"exp(k)"}) that multiplies
+#' the term's contribution to the linear predictor; an expression is written to
+#' the model in parentheses, \code{(sigma + 1) * mu_x * x[i]}. Only the JAGS model
+#' evaluates an expression: the R functions that need the multiplier's value
+#' (formula evaluation and prediction, bridge sampling, the original scale of
+#' standardized predictors, prior laws of effective coefficients, hypothesis
+#' tests, and mixed posteriors) refuse it with class
+#' \code{BayesTools_formula_multiplier_expression} (parent
+#' \code{BayesTools_formula_multiplier}; fields \code{parameter}, \code{term},
+#' and \code{expression}); define the expression as a node of the model and name
+#' that node instead. A multiplier that is none of these (such as
+#' \code{"Inf + 1"}, or a token that JAGS does not read as a number) is
+#' refused with class
+#' \code{BayesTools_formula_multiplier_invalid} (same parent; field
+#' \code{term}, and \code{expression} for an expression). The intercept prior cannot be
+#' scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture,
+#' spike-and-slab or ordered prior, set the attribute on that prior itself; a
+#' prior nested in it (a mixture component, the slab, spike or inclusion prior,
+#' the total or the allocation of an ordered prior) carrying one is refused with
+#' class \code{BayesTools_formula_multiplier_placement} (same parent; fields
+#' \code{term} and \code{placement}), as is one on a
+#' \code{prior_regularized()} declaration, whose term priors do not carry
+#' it. The same attribute \code{m} on a random-effect SD
 #' prior states the SD in units of the multiplier: the random effects have the
 #' SD \code{m * sd}, and the SD parameter keeps its declared prior (see
 #' [prior_random()]).
@@ -402,7 +423,8 @@
 #'
 #' Categorical predictor and grouping levels must not contain BayesTools'
 #' reserved internal tokens, such as \code{__xXx__}.
-#' The predictor name \code{intercept} is reserved for the formula intercept.
+#' The predictor name \code{intercept} is reserved for the formula intercept,
+#' in fixed-effect terms and in random-effect blocks alike.
 #'
 #' @section Conditions:
 #' Refusals that callers may need to tell apart are errors of class
@@ -595,17 +617,25 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
 # BayesTools 0.5.0 or earlier, and the contrasts the stored design recorded
 # for its logical predictors, and the parameterizations the top-level
 # mean-centering default gave its blocks, which are replayed. 'model_prior_list'
-# (internal) holds the priors of the model's parameters outside the formula,
-# the 'prior_list' of JAGS_fit(): they tell the random-effect blocks of a new
-# compilation whether a named SD multiplier or the external total of an
-# R-squared budget can be zero (see .JAGS_random_effect_formula()).
+# (internal) holds the declared priors of the model outside the formula under
+# their node names (the 'prior_list' of JAGS_fit() and the compiled priors of
+# its other formulas); with the compiled priors of the formula's own terms
+# they tell the random-effect blocks of a new compilation whether a named SD
+# multiplier or the external total of an R-squared budget can be zero (see
+# .JAGS_random_effect_formula()).
 # 'undeclared_parameterization' (internal) is the top-level parameterization
 # of a 'prior_random' that declares none: "noncentered", or what the rules of
-# a sampler policy fill (R/JAGS-sampler-policy.R).
+# a sampler policy fill (R/JAGS-sampler-policy.R). 'multiplier_data'
+# (internal) is the model data of JAGS_fit(), which decides the laws of the
+# multipliers of a diluted R-squared budget. With 'fixed_only' (internal) the
+# compilation stops before the random-effect blocks and returns the bound
+# priors of the formula's terms under their node names ("<parameter>_<term>"),
+# which JAGS_fit() binds for every formula before any block is resolved.
 .bt_JAGS_formula_compile <- function(formula, parameter, data, prior_list, formula_scale = NULL,
                                      prior_random = NULL, random_effects_compile = NULL,
                                      rebuild = NULL, model_prior_list = NULL,
-                                     undeclared_parameterization = "noncentered"){
+                                     undeclared_parameterization = "noncentered",
+                                     multiplier_data = NULL, fixed_only = FALSE){
 
   formula_input <- formula
   # the coding mode of the fixed-effect terms and random-coefficient blocks:
@@ -884,6 +914,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   if(log_intercept){
     .bt_validate_formula_log_intercept_prior(prior_list)
   }
+  # a multiplier written as the text of a number is that number, in the model
+  # text and for every reader of the compiled priors
+  prior_list <- .bt_formula_multiplier_normalize_priors(prior_list, model_terms)
   .bt_validate_formula_term_priors(
     prior_list = prior_list,
     model_terms = model_terms,
@@ -1273,13 +1306,25 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       formula       = formula,
       data          = data,
       coding        = coding,
-      factor_codes  = factor_codes
+      factor_codes  = factor_codes,
+      # the laws of the character multipliers of a formula with a diluted
+      # budget: the priors of the fit and of this formula's terms, and the
+      # model data (unknown to JAGS_formula() alone); a rebuild replays the
+      # fitted laws
+      multiplier_context = .bt_R2_dilution_multiplier_context(
+        prior_list = c(model_prior_list, stats::setNames(Filter(is.prior, prior_list),
+                                                         paste0(parameter, "_", names(Filter(is.prior, prior_list))))),
+        data = multiplier_data, rebuild = rebuild, parameter = parameter)
     )
     R2_random_split <- attr(prior_list, "R2_random_split", exact = TRUE)
     attr(prior_list, "R2_random_split") <- NULL
     # the conditional gate probabilities of diluted budgets reach JAGS as
     # formula data, like the design columns
     JAGS_data <- .bt_R2_dilution_jags_data(JAGS_data, prior_list, parameter)
+  }
+  if(fixed_only){
+    fixed_priors <- Filter(is.prior, prior_list)
+    return(stats::setNames(fixed_priors, paste0(parameter, "_", names(fixed_priors))))
   }
 
   # compile the random effects
@@ -1315,6 +1360,14 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
   compiled_random_effects <- parsed_random_effects
   mean_centering <- list()
+  # the blocks also read the compiled priors of this formula's terms under
+  # their node names ("<parameter>_<term>"), which own the SD multipliers that
+  # name them (.bt_random_effect_sd_multiplier_support())
+  own_priors <- Filter(is.prior, prior_list)
+  if(length(own_priors) > 0L){
+    names(own_priors) <- paste0(parameter, "_", names(own_priors))
+    model_prior_list <- c(model_prior_list, own_priors)
+  }
   compile_random_block <- function(random_i, mean_centering_fallback = NULL, mean_centering_serves = NULL){
     random_effect_data <- random_effect_scaled_data
     random_structure <- .bt_random_effect_structure(parsed_random_effects[[random_i]])
@@ -1440,6 +1493,13 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       random_i <- plan$mean_blocks[[j]]
       compiled_random_blocks[[random_i]] <- compile_again(
         random_i, mean_centering_fallback = plan$fallbacks[[as.character(j)]])
+    }
+  }
+  # a rebuild for existing draws keeps their latent layouts in the final
+  # compilation of each block
+  if(!is.null(rebuild)){
+    for(temp_random in compiled_random_blocks){
+      .bt_random_effect_rebuild_layout_check(temp_random[["random_effect"]], rebuild)
     }
   }
   for(random_i in seq_along(parsed_random_effects)){

@@ -473,8 +473,27 @@ Numeric constants of emitted prior syntax are round-trip literals
 same double, otherwise the shortest of 16 and 17 significant digits), checked
 with the C library's `strtod()` that JAGS uses (`.JAGS_read_number()`), not
 `as.numeric()`, which can differ in the last bit on Apple silicon, so that
-the draws of an atom equal its declared location exactly; the ordered paths
-write 17-digit literals. The numeric constants of every R expression written
+the written text of a constant reads back as the declared double. The ordered and
+regularized paths (`.prior_ordered_format_number()`, also recorded as the
+ordered metadata's `numeric_literals`) and the random-effect emitters (CAR
+distances and gaps, mean-centering weights, allocation bounds, LKJ shapes;
+`.bt_JAGS_numeric_literal()`) write 17 significant digits where that text
+reads back as the same double, and otherwise the text of
+`.JAGS_prior_number()` (`.JAGS_checked_number_text()`): `format()` with 17
+digits is one unit in the last place off for about one value in 10,000
+above 1e40.
+
+The text reading back is what BayesTools controls; JAGS may still change the
+value of a constant when it compiles the model. It folds constant
+expressions, including a literal with a minus sign (the negation of a
+positive literal), and merges two such folded constants of one model that
+differ by less than about 16 machine epsilons in absolute value into one
+value: `-1` and `-1.000000000000001` are sampled as one value, and so are
+`-1e-15` and `-2e-15`. Plain positive literals are not merged. The absolute
+change is below 3.6e-15. BayesTools neither refuses nor rewrites such
+constants.
+
+The numeric constants of every R expression written
 into JAGS code (expression-valued prior parameters, formula `expression()`
 terms) and the numeric arguments of sampler markers go through the same
 formatter (`.bt_jags_expression_text()`): an integer literal such as `2L` is a

@@ -2710,10 +2710,13 @@ test_that("ordered densities are direct when supported and bridge sampling stops
     "only available when 'total' is a simple scalar prior"
   )
 
+  # a total with a parameter expression is refused by name, as by
+  # JAGS_bridgesampling(), before the checks of the ordered total
   formula_info$prior_list$mu_f$total <- prior("normal", list(0, expression(sigma)))
   expect_error(
     JAGS_bridgesampling_posterior(samples, formula_info$prior_list),
-    "does not support parameter expressions in 'total'"
+    "Bridge sampling is unavailable for priors with parameter expressions: 'mu_f'.",
+    fixed = TRUE, class = "BayesTools_marglik_prior_expression"
   )
 
   formula_info$prior_list$mu_f$total <- prior("bernoulli", list(.5))

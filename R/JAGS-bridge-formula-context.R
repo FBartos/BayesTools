@@ -104,9 +104,11 @@
      identical(rebuilt_context$reason, "coding_mismatch")){
     stop(rebuilt_context)
   }
+  # (a rebuild that the fit cannot serve keeps the class of its refusal)
   if(inherits(rebuilt_context, "error")){
     .bt_stop_formula_input_mismatch(
-      paste0("formula inputs could not be rebuilt: ", conditionMessage(rebuilt_context))
+      paste0("formula inputs could not be rebuilt: ", conditionMessage(rebuilt_context)),
+      class = intersect(class(rebuilt_context), "BayesTools_refit_required")
     )
   }
   mismatches <- .bt_JAGS_bridge_formula_design_mismatches(
@@ -115,7 +117,10 @@
     formula_list = formula_list
   )
   if(length(mismatches) > 0L){
-    .bt_stop_formula_input_mismatch(mismatches)
+    .bt_stop_formula_input_mismatch(
+      mismatches,
+      class = intersect(names(mismatches)[1L], "BayesTools_refit_required")
+    )
   }
 
   fitted_context
@@ -230,7 +235,7 @@
     formula_output[parameter] <- .bt_R2_source_bind(formula_output[parameter], priors)
     rebuilt_priors <- formula_output[[parameter]]$prior_list
     priors <- c(rebuilt_priors, priors[setdiff(names(priors), names(rebuilt_priors))])
-    fitted_spec <- attr(fitted_design$formula_scale, "unscale_design", exact = TRUE)
+    fitted_spec <- .bt_formula_unscale_spec(fitted_design$formula_scale)
     completed_scale <- .bt_formula_scale_finalize(formula_output[[parameter]]$formula_scale,
       formula_output[[parameter]]$formula_design, priors,
       model_data = as.list(fitted_spec$state_constants), owner_scope = "fit")
@@ -450,20 +455,25 @@
 # design ('mismatches', the first one reported), of JAGS_bridgesampling() and
 # of JAGS_formula_draws() on draws that carry a design ('context'): the caller
 # supplies the inputs the model was fitted with; the fit itself needs no
-# refitting (not BayesTools_refit_required).
-.bt_stop_formula_input_mismatch <- function(mismatches, context = "JAGS_bridgesampling()"){
+# refitting (not BayesTools_refit_required, unless 'class' carries it from the
+# refusal of a rebuild).
+.bt_stop_formula_input_mismatch <- function(mismatches, context = "JAGS_bridgesampling()",
+                                            class = character()){
 
   if(length(mismatches) == 0L){
     mismatches <- "unknown formula-design mismatch"
   }
 
-  stop(
-    context, " supplied formula-related inputs do not fully match ",
-    "the fitted formula design. First mismatch: ",
-    mismatches[[1L]],
-    if(length(mismatches) > 1L) paste0(" Additional mismatches: ", length(mismatches) - 1L, ".") else "",
-    call. = FALSE
-  )
+  stop(errorCondition(
+    paste0(
+      context, " supplied formula-related inputs do not fully match ",
+      "the fitted formula design. First mismatch: ",
+      mismatches[[1L]],
+      if(length(mismatches) > 1L) paste0(" Additional mismatches: ", length(mismatches) - 1L, ".") else ""
+    ),
+    class = c(class, "simpleError"),
+    call = NULL
+  ))
 }
 
 .bt_JAGS_bridge_formula_design_mismatches <- function(fitted_formula_design,
@@ -575,6 +585,8 @@
     }
   }
 
+  # (a mismatch named "BayesTools_refit_required" keeps that class of its
+  # refusal, .bt_stop_formula_input_mismatch())
   random_mismatch <- tryCatch({
     .bt_JAGS_bridge_validate_formula_random_design(
       parameter = parameter,
@@ -582,9 +594,13 @@
       rebuilt = rebuilt
     )
     NULL
-  }, error = function(e) conditionMessage(e))
+  }, error = function(e) e)
   if(!is.null(random_mismatch)){
-    mismatches <- c(mismatches, random_mismatch)
+    detail <- conditionMessage(random_mismatch)
+    if(inherits(random_mismatch, "BayesTools_refit_required")){
+      names(detail) <- "BayesTools_refit_required"
+    }
+    mismatches <- c(mismatches, detail)
   }
   if(!.bt_JAGS_bridge_formula_scale_equal(fitted$formula_scale, rebuilt$formula_scale)){
     mismatches <- c(mismatches, paste0("formula scaling metadata differ for parameter '", parameter, "'"))
@@ -599,8 +615,8 @@
 # are.
 .bt_JAGS_bridge_formula_scale_equal <- function(x, y){
 
-  x_spec <- attr(x, "unscale_design", exact = TRUE)
-  y_spec <- attr(y, "unscale_design", exact = TRUE)
+  x_spec <- .bt_formula_unscale_spec(x)
+  y_spec <- .bt_formula_unscale_spec(y)
   if(is.list(x_spec) && is.list(y_spec)){
     if(!identical(.bt_formula_design_coded_codes(x_spec), .bt_formula_design_coded_codes(y_spec))){
       return(FALSE)

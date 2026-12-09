@@ -371,8 +371,36 @@
 #' terms start in different maximal nonsingular configurations, so that
 #' convergence diagnostics show whether the chains move between them.
 #' Dilution is currently available only for a budget that is the only
-#' inclusion owner of its formula (no other gated or spiked budget, no term
-#' prior with a point mass at zero) and in formulas without random effects.
+#' inclusion owner of its formula (no other gated or spiked budget, no slope
+#' whose prior makes it exactly zero with a probability strictly between 0
+#' and 1) and in formulas without random effects; a slope whose prior is zero
+#' on every draw closes its term, and a spike-and-slab intercept stays a
+#' compulsory intercept.
+#' A term prior that takes the same nonzero value in every branch (a mixture
+#' of equal points, an ordered prior with a point total and a fixed
+#' allocation) is a known offset, one that is zero in every branch closes the
+#' term, and one whose law the dilution does not establish is refused naming
+#' the prior.
+#' A term whose prior has a character \code{"multiply_by"} attribute enters
+#' by the law of its multiplier under the declared priors: a constant (a
+#' point prior, an observed number of the model data of \code{JAGS_fit()},
+#' or an expression of numbers and data) as that number, zero closing the
+#' term; a parameter or an expression that is nonzero with probability one
+#' and not constant as an uncertain direction; and one that can be zero as
+#' another inclusion owner. A multiplier whose law is not established is
+#' refused with \code{BayesTools_R2_unavailable}: a node that is neither a
+#' declared parameter nor model data, an operation such as \code{max()}, an
+#' expression whose operands share a node (\code{"s - s"}), a nonzero
+#' multiplier of a point coefficient whose constancy is not established
+#' (\code{"s / (2 * s)"}), a multiplier that shares a node with a varying
+#' coefficient, or in \code{JAGS_formula()} alone, which knows neither the
+#' model data nor the priors of the fit, a node that the formula does not
+#' declare. Under dilution, a term prior or multiplier whose law the
+#' declared priors do not establish is refused with
+#' \code{BayesTools_R2_unavailable} (such as a Bernoulli prior whose
+#' probability is an expression, the realized total or a transformed share
+#' of another budget, or a regularized coefficient of another formula); give
+#' the term another prior, or set \code{dilution = 0}.
 #'
 #' Dilution acts between terms, not within one. The columns of one term (the
 #' contrasts of a factor, the columns of an interaction) do not penalize one
@@ -1960,9 +1988,12 @@ is.R2_budget <- function(x){
 # Binds the R2 term stubs of a formula once its design matrix is known:
 # metric, coefficient maps, budget shapes, and the injected total and
 # allocation priors. Called before the prior names get the parameter prefix.
+# 'multiplier_context' decides the laws of the character multipliers of the
+# terms of a formula with a diluted budget
+# (.bt_R2_dilution_multiplier_context()).
 .bt_R2_bind_formula <- function(prior_list, budgets, parameter, model_matrix,
                                 terms_indexes, model_terms, formula, data,
-                                coding = "R", factor_codes = NULL){
+                                coding = "R", factor_codes = NULL, multiplier_context = NULL){
 
   r2_terms <- names(prior_list)[vapply(prior_list, is.prior.R2, logical(1))]
   # the split of the budget that owns the random effects (R/priors-R2-random.R)
@@ -2079,7 +2110,7 @@ is.R2_budget <- function(x){
     if(.bt_R2_budget_dilution(budget) > 0){
       # the configuration table of the tilted gate law (R/priors-R2-dilution.R)
       gates <- .bt_R2_dilution_bind(budget, gates, budget_terms, prior_list, budgets, parameter,
-                                    model_matrix, terms_indexes, model_terms)
+                                    model_matrix, terms_indexes, model_terms, multiplier_context)
     }
     # under "remove" a budget with a total whose formula lacks some of its
     # terms has a core without gates and spike: its realized total reads the

@@ -233,6 +233,69 @@ finite indicators must exactly index that declaration before inactive zeros
 are constructed. Missing or inconsistent fitted declarations require refitting. Intercept priors cannot carry `multiply_by`; it scales
 only formula-term coefficients.
 
+A fixed-term `multiply_by` is one finite number (written by
+`.JAGS_prior_number()`), one JAGS node reference (a name or an indexed element
+such as `tau[2]`, the pattern of random-effect SD multipliers, written as it
+is), or one other text that parses as one R expression of model parameters,
+model data and numbers that JAGS reads as finite numbers
+(`.bt_formula_multiplier_expression_valid()`: no strings, logical values,
+integer suffixes such as `"2L"`, or overflowing numbers such as `"1e400"`);
+anything else is refused when the formula is compiled with
+`BayesTools_formula_multiplier_invalid` (`.bt_formula_multiplier_check()`).
+An expression of numbers or data only (`"exp(0)"`, `"k + 1"`) multiplies the
+term as any expression does; only a diluted budget decides its role from its
+value (below). The
+text of one finite decimal number (`"2"`, `" -1.5e0 "`;
+`.bt_formula_multiplier_number()`, read as JAGS reads it) is that number:
+`JAGS_formula()` stores the number in the compiled prior before anything reads
+it (`.bt_formula_multiplier_normalize_priors()`), so its model text, its
+R-squared dilution role (`.bt_R2_dilution_prior_role()`: a known offset, not
+an uncertain direction) and every R consumer are those of the number, and the
+readers of stored multipliers (bridge and prediction evaluators, the
+predictor basis, the dilution role, the prior-density and contribution
+readers) read such a text as the number (`.bt_formula_multiplier_value()`).
+An expression is written in parentheses, `(sigma + 1) * mu_x * mu_data_x[i]`
+(`.bt_dnode_linear_predictor_multiplier_syntax()`), also in the mean-centring
+re-emissions of the term; numbers and node references keep the text they had
+before. Only the JAGS model evaluates an expression. The fit-time
+declarations keep it as a `state` named by the expression, its nodes are
+formula dependencies (`.bt_formula_predictor_multiplier_dependencies()`), and
+every R consumer that needs the multiplier's value refuses it with
+`BayesTools_formula_multiplier_expression` (fields `parameter`, `term`,
+`expression`; `.bt_formula_multiplier_expression_stop()`): formula evaluation
+and prediction, the predictor basis, `JAGS_bridgesampling()` (before
+sampling), the effective-coefficient prior laws, marginal posteriors, the
+coefficient state of `as_mixed_posteriors()`, `mix_posteriors()`, and the
+hypothesis engine, and, with standardized predictors, the original-scale
+transform and everything built on it. The original-scale refusal is
+formula-wide, also for a coefficient whose original value does not read the
+multiplier. The readers of a multiplier (the prior-density split and context,
+the formula-contribution draws, the hypothesis engine's linear weights, and
+the collectors of the sources of a combination) decide by the classifier
+alone: a text that is neither a node reference nor a number is an expression,
+also where a prior of the list or a column of the draws has that text as its
+name. The internal Beta share of an ordered level (`.ordered_share`,
+`.prior_ordered_share_terms()`) is a name of its own list recognised by the
+marker of its prior (`ordered_allocation`; `.bt_prior_internal_scale()`,
+`.bt_prior_multiplier_node()`). Results that do not use the multiplier (fitted-scale summaries and
+catalog quantities, coefficient prior densities) are unchanged. A saved fit
+from before stores the unparenthesized text it was fitted with; its R
+consumers refuse it in the same way.
+
+The multiplier of a term is the attribute of its whole prior, also of a whole
+mixture, spike-and-slab or ordered prior. A `multiply_by` on a prior nested in
+it (a mixture component, the spike, slab or inclusion prior of a
+spike-and-slab prior, the total or an allocation prior of an ordered prior,
+recursively) is not applied by the model and is refused when the formula is
+compiled with `BayesTools_formula_multiplier_placement`
+(`BayesTools_formula_multiplier`; fields `term`, `placement`, `multiply_by`;
+`.bt_formula_nested_multiplier_placements()`), numbers, names and expressions
+alike. On the intercept prior any nested multiplier is the intercept error.
+A `multiply_by` on a `prior_regularized()` declaration is refused with the
+same class (`.bt_regularized_multiplier_stop()`, placement `"the
+regularization declaration"`): the term priors of the group carry no
+multiplier.
+
 Seeding belongs to the same contract. Initial values are drawn after
 `set.seed(seed)`; each chain's `.RNG.seed` comes from `.JAGS_chain_seeds()`
 (`sample.int(.Machine$integer.max, chains)` after `set.seed(seed)`, so a
@@ -782,7 +845,12 @@ discrete priors, whose errors it does not replace, and before any prior
 density or callback evaluation, with
 class `BayesTools_marglik_prior_expression`
 (parent `BayesTools_marglik_input`), naming the declared priors and their
-formula parameter in the field `parameters`.
+formula parameter in the field `parameters`. `JAGS_bridgesampling_posterior()`
+called directly gives the same condition, naming its `prior_list` entries
+(with an empty formula parameter), after its checks of the types and shapes of
+`posterior`, `prior_list` (also its names: fully named, without duplicates,
+`.check_prior_list_unique_names()`), `add_parameters` and `add_bounds` and
+before its refusals of spike-and-slab and mixture priors.
 
 Bridge fixed and random reconstruction use one explicit natural state:
 retained scalar constants, decoded ordinary/formula-prior values, genuine
@@ -837,12 +905,56 @@ stores no mode or codes. An explicit attribute must give the fitted codes,
 otherwise it stops with `BayesTools_formula_transform_unavailable`
 (`coding_mismatch`), also through `JAGS_bridgesampling()`.
 `JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
-its columns and basis up to the order of the terms
+its columns and basis up to the order of the terms and gives the draws the
+model they were fitted with: a rebuild evaluates existing draws, so inputs that
+only spell that model otherwise (another prior of a sampled SD or correlation,
+another parameterization) are accepted and exact
 (`.bt_formula_rebuilt_design_check()`: each fixed column's name, coefficient,
 codes, recorded contrasts and factor levels; each random block, matched by
-name, its columns in order and their contrasts), otherwise
-`BayesTools_refit_required`. It does not check the standardization or the
-grouping-factor levels; the caller supplies the `formula_scale` and data the
+name, its columns in order and their contrasts, and, by the bridge's
+comparisons restricted to what the draws mean
+(`.bt_random_effect_rebuilt_block_differs(rebuild = TRUE)`), its grouping
+variable, SD sources and multipliers, correlation settings and known group
+covariance; and the covariance structure when either is `cs`, `hcs`, `ar1`,
+`har` or `car`, since an `ar1()` and a `cs()` block of one index share their
+columns and parameters), otherwise `BayesTools_refit_required`. The SD record
+of a one-column block is the kind of its own SD or the name, shape, declared
+`inputs` and `values` of an external source, since `id()` names its own SD by
+the structure: a one-column `diag()`, `us()` or `id()` block is one block, and
+a relabel to or from `id()` is evaluated through monitored coefficients
+(latents alone stop with `BayesTools_refit_monitoring`). The correlation record keeps the
+type, structure, unit columns, rho and parameter names, a fixed correlation as
+a number with its `rho_scale`, and the CAR fields; it leaves out `eta`, the
+prior and sample names, primitives, bounds, the `rho_scale` of a sampled
+correlation (the draws hold the correlation, which both scale directions read
+exactly) and the node names a centered compilation
+derives. Before the check, each rebuilt `parameter_source(values = )` source
+takes the callback of the carried source with its name, shape and declared
+`inputs` in the matched block (matched as the check matches them) or
+allocation (by its label), the sources of one key paired by their order
+(`.bt_formula_rebuild_fitted_source_values()`); a source without a fitted
+partner keeps the supplied callback. Comparing functions cannot tell a
+callback built again, or written otherwise, from one that computes other SDs.
+Draws without a design use the supplied callback, which the caller keeps;
+bridge sampling compares callbacks by identity, environment included, and
+refuses another callback object with `BayesTools_refit_required`. A block that
+reads its SDs per fitted row from the draws (a row-shaped source without
+`values`) also needs the fitted rows in their order: the supplied data must
+hold the fitted data's values in the variables both have (compared as text,
+numbers and logicals as doubles first, so a grouping factor read back as
+integers is the same rows), and row names that are not the fitted ones in
+another order (rows that agree in every shared column cannot be told apart
+without their row names; `fitted_rows` is the route for other orders; other
+row names, automatic ones included, carry no information), otherwise the
+refusal names evaluation through the carried design with `fitted_rows`. A
+rebuild compares what the draws mean, not the prior distributions: the
+returned draws carry the supplied priors, so bridge sampling them is valid
+only with the fitted priors (bridge-sample the fit, or give
+`JAGS_bridgesampling()` the formula inputs with the fit, which compares the
+priors). The refusals name only the inputs the draws were fitted with,
+since draws without a design are evaluated under the supplied inputs
+unchecked. The check does not cover the standardization or the grouping-factor
+levels and their order; the caller supplies the `formula_scale` and data the
 draws were fitted with. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
 a block the fit marginalized, or the reverse, is refused when the modes are
@@ -852,6 +964,47 @@ differing compile metadata (`.bt_JAGS_bridge_random_design_mismatch()`,
 whose message names the route). The bridge comparison compares the effective
 codes of factors and logicals (and modes only when both designs record one),
 then the remaining scale metadata.
+
+A sampled structured block (`cs`, `hcs`, `ar1`, `har`, `car`) has one of two
+latent layouts: dense (a standardized latent per group and column) or
+group-local (`latent_layout`: only the observed cells, chosen by the compiler
+for a noncentered block whose coefficients are not monitored when it is sparse
+enough or the dense one exceeds the complexity limits). Both name their latents
+`<stem>_xRE_Zx[group,column]`, but group-local latents are innovations across
+the gaps of their group, so the layout belongs to the draws. Every rebuild for
+existing draws (bridge sampling with formula inputs, `JAGS_formula_draws()` on
+draws that carry a design) keeps each stored block's layout, recorded in the
+rebuild state (`random_latent_layouts`), whatever the supplied
+parameterization, monitoring, or complexity limits would choose: a dense block
+stays dense, and a group-local block keeps its cells when the rebuilt block is
+noncentered and its data observe them
+(`.bt_random_effect_rebuild_group_local()`). Otherwise (a final compilation
+that is mean-centered or centered, other observed cells, also a subset of the
+fitted rows) the rebuild stops with `BayesTools_refit_required` naming the
+block and both layouts, and, for other observed cells, names the route for
+other rows (evaluating or predicting them from the draws with their design).
+The top-level mean-centering default compiles a structured block noncentered
+unless the block yields to another block's explicit request (the second plan,
+`mean_centering_serves`); that mean-centered compilation is provisional: it
+compiles dense without a refusal, and the final compilation after the plans
+and the fallback pass is checked (`.bt_random_effect_rebuild_layout_check()`):
+a group-local block that the kept plan leaves out keeps its layout, one it
+mean-centers is refused. Bridge sampling reports a refusal as a formula-input mismatch, as it reports any rebuild failure,
+keeping the `BayesTools_refit_required` class, and its comparison of the
+latent layout and parameterization is unchanged. The monitoring request
+decides no layout in a rebuild: a group-local block rebuilt with coefficient
+monitoring keeps its layout; the complexity limits budget a sampler and are
+not applied to a replayed layout. `JAGS_formula_draws()` of draws without a
+design cannot check the compiled layout against a record: the standardized
+latents of each sampled structured block present in the draws must be exactly
+the cells of the compiled layout, with or without its monitored coefficients
+(the returned design gives the latents to every later reader), and extra or
+missing cells stop with `BayesTools_refit_required` naming the block
+(`.bt_random_effect_check_draws_latent_cells()`, which also checks carried
+draws). Draws without any latent of a block are not checked. The check reads
+only the names of the cells, so draws without a design must be the complete
+export of the fit under the inputs it was compiled with (a dense matrix
+filtered to the cells of a group-local layout passes it).
 
 Declared: a term's columns depend only on the term and its factors' codings
 (row-wise products of contrast columns); an omitted intercept or lower-order
@@ -1363,6 +1516,47 @@ scalar source. Samples without the block's fitted design or without the draws
 that relate its column SDs refuse with `random_effect_design_unavailable` or
 `random_effect_sd_unavailable`, naming the block.
 
+A source is decided by the declared prior that owns its node in the
+combined prior list of `JAGS_fit()` (`.bt_prior_node_owner()`): the entry of
+that name (a parameter of `prior_list`, or a compiled formula coefficient),
+the entry of its base name for an element, or the prior that generates it,
+which resolves the node to its component (the slab `<name>_variable` and the
+inclusion prior `<name>_inclusion` of a spike and slab, the component
+`<name>_component_<k>` of a mixture, the total `<name>_ordered_total` of an
+ordered prior, the global, local, slab and variance scales of a regularized
+prior with the laws of `.bt_regularized_primitives()` (the global scale owned
+by the term that emits it), recursively; the 0/1 and 1..K indicators; the
+Gamma variables of a Dirichlet prior and the Dirichlet allocations of an
+ordered prior with their Gamma variables, positive for positive numeric
+concentrations; the nodes of the core of an R-squared budget, with the laws
+of `.bt_R2_core_node_laws()`; the nodes whose law the emitter of a
+multivariate or selection prior fixes, by coordinate
+(`.bt_prior_generated_laws()`: the mean, precision, Gamma scale and Normal
+latent coordinates of a multivariate normal or t prior; the publication
+weights and their Beta, Gamma and log-scale auxiliaries; the p-hacking
+severity, null masses and constants; the PET and PEESE terms and the branch
+indicator of a publication-bias mixture, composed over the branches of
+positive weight); the node `PET` or `PEESE` of such a prior under any entry
+name; any other emitted root, `.bt_prior_emitted_roots()`, such as the
+local weights of an opt-in nested layout or the unwritten first coordinate
+of log-scale weights, is owned with no established law). The
+support of that component (`.bt_prior_node_support()`: the declared prior's
+`.posterior_support_from_prior()` over every component it reaches, never
+draws; for a coordinate of an ordered prior, or every coordinate of a whole
+node, the support of its total times its shares,
+`.posterior_support_ordered_coordinates()`) must lie in [0, Inf). A support
+that admits negative values is refused before sampling as such, and one
+that cannot be established (a point at an expression, a generated node
+without a declared law) as unestablished, with
+`BayesTools_random_sd_source_support` (`BayesTools_random_effects_error`;
+fields `source`, `owner`, `prior`; `.bt_check_random_sd_source_support()`,
+after the improper-prior check). A nonnegative source compiles the same model
+text. A source that no declared prior owns (a node of the model syntax, the
+output of a formula; a `prior_none()` entry writes no node of its name) is
+not decided there: `random_sd_source(positive = )` declares whether it can be
+zero, and its draws are checked against [0, Inf) where its SDs are
+summarized.
+
 The source factor cancels only where it is positive. A source declared
 strictly positive (`random_sd_source(positive = TRUE)`, or a scalar source
 whose prior in the prior list has a support that excludes zero;
@@ -1664,6 +1858,105 @@ inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
 terms, a gated term that no slab configuration includes, slab and realized
 inclusion probabilities below `eps`, positive weights that overflow, and
 conditionals the sampler cannot represent.
+
+The dilution role of a term with a character `multiply_by` combines the role
+of its coefficient with the law of the multiplier
+(`.bt_R2_dilution_multiplier_law()`, `R/priors-R2-multiplier-law.R`): zero
+closes the term, a nonzero constant keeps the role (a known offset), a
+multiplier that is nonzero with probability one and not constant makes a
+constant coefficient an uncertain direction (compulsory), and one that is
+zero with positive probability makes the term another inclusion owner
+(refused). The role of the coefficient (`.bt_R2_dilution_coefficient_law()`)
+classifies every scalar law its prior reaches (the prior itself, the reached
+components of a mixture or spike-and-slab prior, only the slab with inclusion
+1, the total of an ordered prior; a discrete prior by its support) as zero, a
+constant, nonzero with probability one and varying, zero with a probability
+strictly between 0 and 1, or not established, and combines them
+(`.bt_R2_dilution_combine_laws()`): all zero closes the term; a zero branch
+beside a nonzero one, or a law with an atom at zero, is another inclusion
+owner; the same nonzero constant in every branch (the same coefficient vector
+for a factor) is a known offset; otherwise the term is compulsory. A law that
+is not established is refused with `BayesTools_R2_unavailable`, naming the
+prior as printed, never taken as compulsory. An ordered coefficient is its
+total times its shares: a constant when the total is a constant and the
+allocation fixed, compulsory when the total varies or a Dirichlet allocation
+varies the shares. A point coefficient at an expression location is the point 1
+with that location folded into its multiplier
+(`.bt_R2_dilution_point_fold()`), so `point(k)` with observed `k = 2` is a
+known offset and `point(s)` with `s ~ U(1, 2)` a compulsory direction; the
+intercept's role takes the same context, so an intercept `point(k)` with
+observed `k` has the table of `point(2)` (no intercept direction) and one
+at a varying location is a compulsory direction. A
+varying coefficient stays compulsory under a nonzero
+multiplier when the two are independent (disjoint declared priors), or when
+its prior is continuous given its parameters and the multiplier does not
+depend on the coefficient's node: given those parameters the product is
+continuous, so a `normal(0, tau)` coefficient times `"tau"` varies. The
+multiplier `"1 / mu_q"` of the
+coefficient's own node, or one whose dependence is not established, is
+refused (with it the coefficient of `q` is 1). A mixture whose branches
+differ in value keeps its dependence on its own node (the choice of the
+branch), so `"mu_q"` and `"1 / mu_q"` on a mixture of points are refused
+the same way; the Dirichlet allocation of an ordered term is a node of its
+own, as the model emits it, so terms that share an allocation `id` share
+that node. Constancy is decided apart
+from zero: a nonzero multiplier whose constancy is not established
+(`"s / (2 * s)"`, `"s / s"`) refuses a point coefficient, whose role it
+would decide. Roles are properties of the real-valued model: a continuous
+law has no point mass, operations on operands of disjoint sets of declared
+priors keep the claims of their operands, and operands that share a node
+establish no more than their range does (`s - s` and `s / s` are not
+folded; `s * s` is the square of `s`); `1 ^ x = 1`, `x ^ 0 = 1` and
+`0 * x = 0` are folded for an established finite `x`.
+
+Roles are not checked in the double-precision arithmetic of the model:
+JAGS draws the coefficient of a term whose role counts (an offset or a
+compulsory direction, the intercept included) from the declared laws, and a
+difference from the reals below the precision of doubles is immaterial next
+to Monte Carlo error. A node whose
+prior has expression parameters (`.bt_R2_conditional_law()`: normal, t,
+Laplace, lognormal, gamma, exponential, inverse gamma and beta, also
+truncated, and a coordinate of a multivariate normal, t or Cauchy prior)
+has its family's law given them, continuous when its scale, shape, rate and
+degrees of freedom are positive with probability one. Regularized terms
+are compulsory directions unless the global scale of their group can be
+zero, which makes them another inclusion owner. A multiplier node that is a
+coefficient of an ordered term (`"mu_f[1]"`, and the scalar node `"mu_h"` of
+a two-level ordered factor) has the law of its total times
+its share (`.bt_R2_ordered_node_law()`: a fixed weight, or the Beta marginal
+of a Dirichlet allocation with numeric parameters). Generated nodes carry the
+laws their emitter fixes (allocation pieces Gamma, allocations Beta,
+`exp(log_omega)` weights, the precision diagonal `1 / pow(scale, 2)` from
+its scale's law), and their zero flags come from these laws
+(`.bt_R2_components_zero()`): FALSE without a point mass at zero, TRUE for
+a coordinate that is zero, NA where the law is not established; one with a
+continuous part (a Gamma piece, the Beta slab variable or inclusion, an
+allocation share open together with another unit) varies. A constant
+is the double R computes from the expression (`str2lang()`); a last-bit
+difference from the double JAGS reads changes no role. The law is decided
+from declared structure only: a node has the law of the declared prior of
+the fit that owns it or of the node that prior generates
+(`.bt_prior_node_owner()`; one point is its constant; generated nodes carry
+the scalar law and the transformed bounds their emitter gives them), an
+observed element of the model data of `JAGS_fit()` (or of
+`JAGS_formula_draws()`'s `model_data`) is its number (with `k = c(NA, 1)`,
+`k[2]` is 1 and `k[1]` a parameter without a declared law), and data and
+number expressions are constants. A multiplier whose law is not
+established refuses the diluted budget with `BayesTools_R2_unavailable`,
+naming the multiplier and why (a node neither declared nor data, a datum
+that is not one observed number, a prior whose law is not established,
+named as printed, another operation such as `max()`), and in
+`JAGS_formula()` alone, which knows neither the model data nor the priors of
+the fit, so does a node that its formula does not declare. `JAGS_fit()`
+binds a formula after the formulas whose declared priors own or generate a
+node of its multipliers, and, in a formula with a diluted budget, of the
+expression locations of the point priors it uses after its term defaults
+are resolved (`.bt_formula_fixed_references()`); a point location of a
+formula without a diluted budget orders nothing. The table
+records the laws (`multipliers`), which a rebuild of the fitted design
+replays (`.bt_formula_rebuild_state()`); a design saved before they were
+recorded keeps the earlier role (any character multiplier an uncertain
+direction).
 
 For a log-intercept formula, `exp(intercept)` aliases the fitted coefficient
 quantity; selection alone does not unscale it. Downstream display scale, such
@@ -2122,7 +2415,7 @@ A `multiply_by` multiplier `m` on a random-effect SD prior (a positive
 number, written by `.JAGS_prior_number()`, or one scalar JAGS node reference,
 a name or an indexed element such as `tau[2]`, validated by
 `.bt_random_sd_prior_multiply_by()`; an expression is refused before any
-syntax is emitted, while fixed terms still emit theirs verbatim) states the SD in units of `m`, as for fixed terms: the SD parameter keeps its
+syntax is emitted, while fixed terms accept one: see the fixed-term `multiply_by` paragraph above) states the SD in units of `m`, as for fixed terms: the SD parameter keeps its
 declared prior, coordinates, monitors, labels, and summaries, and the
 compiler writes the block's effective SD vector
 `<stem>_xRE_STDx[j] = m * <sd>` (`.bt_random_effect_sd_assignment_syntax()`),
@@ -2214,7 +2507,12 @@ Keep the parser's two random-effect families separate:
   their formula meaning, while factor bases come from stored contrast metadata;
   `random_block(contrasts = ...)` is the explicit block-level override.
   The left side supports continuous slopes, factor slopes, and interactions;
-  `1`, `0`, and `-1` control its intercept. `id()` shares one SD across
+  `1`, `0`, and `-1` control its intercept. A predictor named `intercept` is
+  refused in a block as in the fixed-effect terms, with the same message
+  (an unclassed error; `.JAGS_random_effect_formula()`): its coefficient and SD
+  would be named as the block's intercept. The check also reads the original
+  index variables of a structured block, whose normalized formula replaces
+  several (`cs(t + intercept | id)`) by one combined index. `id()` shares one SD across
   independent columns, `diag()` has one SD per independent column, and `us()`
   has one SD per column plus an unstructured correlation matrix. Reuse existing
   fixed-factor contrasts by default when available. Their terms follow the
@@ -2381,36 +2679,96 @@ repeat a warning its first compilation raised (same message) and shows any
 other. Its record
 keeps `requested = "mean_centered"` with `resolved = "noncentered"` and the
 reason; a marginalized block resolves to `"marginalized"`. The SDs can also
-be zero through the priors of model parameters that `JAGS_fit()` holds: a
-named `multiply_by` multiplier whose prior puts positive probability on zero,
-or a budget's external total with a point prior at zero. `JAGS_fit()` hands
-those priors, with the priors the other formulas declare under their node
-names (`<formula>_<term>`, `.bt_formula_declared_priors()`), to the compiler
-(`model_prior_list` of `.bt_JAGS_formula_compile()`); a multiplier's prior is
-the prior under its exact node name (`tau`, `tau[1]`) there. Its zero mass
-is decided by `.bt_random_effect_multiplier_zero_mass()` from two closed
-lists only. Certainly none: a continuous `prior()` family with numeric
-parameters (truncated or not), a point at a nonzero number, an untruncated
-`Bernoulli(1)`, a spike and
-slab whose slab is on this list and whose inclusion is a point at 1 or an
-untruncated `Bernoulli(1)`. Certainly positive: a point at numeric 0, an
-untruncated Bernoulli with a numeric probability below 1, a spike and slab
-whose spike is a point at 0 and whose inclusion is a point below 1, such a
-Bernoulli, or a continuous prior. A false "positive" refuses a model that
-fits, so that list stays this short; do not extend either list. Positive
-mass makes the default fall back and an explicit request stop before JAGS
-(`BayesTools_random_effects_mean_centered_unavailable`;
-`BayesTools_R2_random_unavailable` for a budget's zero total); no mass
-mean-centers; refits resolve alike and `JAGS_extend()` keeps the stored
-design. Everything else is not established (no prior under the exact name,
-as for `JAGS_formula()` alone, `prior_none()`, mixtures, a point or spike
-whose location is an expression (never evaluated in R: JAGS evaluates the
-emitted text, and a constant that cancels can be nonzero in R and exactly 0
-in JAGS), other expression parameters, truncated discrete priors,
-coordinates of vector or factor
-priors, a prior with its own `multiply_by`): the default falls back with
-that reason, and an explicit request proceeds as before the check, so that
-its SDs cannot be zero is the caller's responsibility.
+be zero through the priors of model parameters: a named `multiply_by`
+multiplier whose prior puts positive probability on zero, or a budget's
+external total with a point prior at zero. The compiler reads them from
+`model_prior_list` of `.bt_JAGS_formula_compile()`, to which it adds the
+compiled priors of the formula's own terms under their node names
+(`<formula>_<term>`); `JAGS_fit()` hands it its `prior_list` and the priors
+of its other formulas. Before any block is resolved, `JAGS_fit()` binds the
+fixed-term priors of every formula (`.bt_JAGS_formula_compile()` with
+`fixed_only`: ordered metadata, R-squared budgets), so that a block reads the
+bound priors of a formula compiled after it and neither the order of
+`formula_list` nor a cycle of formulas whose blocks name each other's
+coefficients changes a decision (the result and the model text keep the
+order of `formula_list`). A formula's fixed terms are bound after those of
+the formulas its term multipliers name, and in a formula with a diluted
+budget the point locations it uses (`.bt_formula_fixed_waves()`, which can
+decide a dilution role); formulas on a cycle of such references are
+bound in one wave from each other's declarations (with `prior_none()` as a
+point at zero, `.bt_formula_declared_priors()`). The blocks then compile in
+`.bt_formula_compile_order()` (after the formulas whose coefficients they
+name), reading the compiled priors of the formulas before them and the
+bound fixed-term priors of the others. The warnings and messages of the
+binding are raised by the compilation. A multiplier's prior is the
+declared prior that owns its node (`.bt_prior_node_owner()`, as for SD
+sources above: an entry, an element of a vector, factor or ordered prior, a
+generated node's component or indicator). Its zero mass is decided by
+`.bt_random_effect_node_zero_mass()` and
+`.bt_random_effect_multiplier_zero_mass()` from the declared prior only.
+Certainly none: a continuous `prior()` family (also PET and PEESE) with
+numeric truncation, whatever its parameters (numbers or expressions: no
+value of them gives a continuous law an atom), an element of a continuous vector, factor or Dirichlet
+prior, a Jeffreys prior, a point at nonzero numbers, a discrete prior with
+numeric parameters whose states exclude zero, a spike and slab or mixture
+whose every reachable component is on this list, a mixture indicator, a
+coordinate of an ordered prior whose total is on this list and whose shares
+are positive fixed weights or Dirichlet elements with numeric
+concentrations (`.bt_random_effect_ordered_zero_mass()`), a regularized
+coefficient (decided by the global scale of its group, which its
+constructor requires to be a positive number or a continuous prior on
+positive values), and a generated node that is positive with probability one
+(the Gamma variables of a Dirichlet law and the Dirichlet allocations of an
+ordered prior). The nodes of the core of a gated or spiked R-squared budget
+(`.bt_R2_core_nodes()`, its realized total among them) have the laws its
+emitter gives them by coordinate (`.bt_R2_core_node_laws()`, kind `"law"`
+with `.bt_node_coordinate_law()`): a gate can be zero unless a spike
+truncates a single gate, an open flag also when the spike can close the
+budget, the indicator, the realized total and a linked slab variable when no
+unit can be open, an allocation when its unit can be closed (for a diluted
+budget, from the rows of its table with positive probability); the Gamma
+coordinates, H, the Beta slab variable, the spike's Beta inclusion and the
+shared rate never; their supports are {0, 1} (or {1}), [0, 1] or
+[0, Inf), so they all pass the SD-source check. Certainly
+positive: a point at numeric 0 (also a `prior_none()` component or
+undeclared-yet term), a discrete prior with zero among its states, a spike
+and slab whose spike is a point at 0 and whose inclusion can exclude the
+slab, a spike-and-slab indicator unless its inclusion is certainly one, a
+coordinate of an ordered prior whose total has mass at zero or whose fixed
+share is zero, and a mixture or spike and slab reaching a component on this
+list. Positive as well, by the maintainer's decision: any other prior that,
+after unwrapping mixtures (components of positive weight,
+`.posterior_support_positive_prior_indices()`) and spike-and-slab priors
+(the spike and the slab that the inclusion can select,
+`.get_spike_and_slab_inclusion_state()`), and as the marginal of a vector or
+factor element, reaches a point at zero, a point whose location is an
+expression (reported as "an atom at an expression, which can be zero"), or a
+Bernoulli prior with zero in its truncated support
+(`.bt_random_effect_multiplier_zero_atom()`; a mixture whose point at zero has
+a prior weight that underflows counts). Everything else owned by a declared
+prior is not established (a discrete prior with expression parameters, a weight
+function as a parameter, a prior with its own `multiply_by`, a generated
+node without an established law such as a local weight of an opt-in nested
+layout, an ordered prior without bound metadata). A generated node with the
+law its emitter fixes (the nodes of an R-squared core, a multivariate prior
+or a selection prior, as for SD sources above) is decided by its coordinate:
+a constant by its value (a point at an expression can be zero), a declared
+prior by the rules above, a continuous coordinate never, and a coordinate
+composed over mixture branches when one of the branches of positive weight
+can be zero. Positive mass or a
+declared prior that does not establish it makes the default fall back and an
+explicit request stop before JAGS
+(`BayesTools_random_effects_mean_centered_unavailable`, fields `block`,
+`source`, `reason`; `BayesTools_R2_random_unavailable` for a budget's zero
+total); no mass mean-centers; refits resolve alike and `JAGS_extend()` keeps
+the stored design. Only a multiplier that no declared prior owns (a node of
+the model syntax, any node outside the formula for `JAGS_formula()` alone; a
+`prior_none()` entry of `prior_list` writes no node of its name) is not
+decided: the default falls back with the "could not be established" reason,
+and an explicit request proceeds as before the check, so that its SDs cannot
+be zero is the caller's responsibility. A point location that is an
+expression is never evaluated in R: JAGS evaluates the emitted text, and a
+constant that cancels can be nonzero in R and exactly 0 in JAGS.
 The default's choice is made once, where there is no fitted design
 (`JAGS_fit()`, a bare `JAGS_formula()`). A rebuild against a fitted design
 (the draw carrier of `JAGS_formula_draws()`, conditional and marginal

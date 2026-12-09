@@ -652,6 +652,82 @@ test_that("priors with parameter expressions are refused by name before the brid
   }
 })
 
+test_that("JAGS_bridgesampling_posterior refuses priors with parameter expressions by name", {
+
+  set.seed(1)
+  posterior <- cbind(x = stats::rnorm(40), x_sigma = stats::rgamma(40, 2), aux = stats::rnorm(40))
+  expression_normal <- prior("normal", list(0, expression(x_sigma)))
+  sigma <- prior("invgamma", list(1/2, 1/2))
+  expected_class <- c("BayesTools_marglik_prior_expression", "BayesTools_marglik_input", "error", "condition")
+  cases <- list(
+    list(prior_list = list(x = expression_normal, x_sigma = sigma)),
+    list(prior_list = list(x = prior_mixture(list(expression_normal, prior("cauchy", list(0, 1))),
+      is_null = c(TRUE, FALSE)), x_sigma = sigma)),
+    list(prior_list = list(x = prior_spike_and_slab(expression_normal), x_sigma = sigma)),
+    list(prior_list = list(x = expression_normal, x_sigma = sigma), add_parameters = "aux",
+      add_bounds = list(lb = c(aux = -Inf), ub = c(aux = Inf))),
+    list(prior_list = list(x_sigma = prior("point", list(1)), x = prior("point", list(location = expression(x_sigma)))))
+  )
+  conditions <- lapply(cases, function(case){
+    tryCatch(do.call(JAGS_bridgesampling_posterior, c(list(posterior = posterior), case)), error = identity)
+  })
+  expect_identical(unique(lapply(conditions, class)), list(expected_class))
+  expect_identical(unique(lapply(conditions, `[[`, "parameters")), list(stats::setNames("x", "")))
+  expect_identical(unique(vapply(conditions, conditionMessage, character(1))),
+    "Bridge sampling is unavailable for priors with parameter expressions: 'x'.")
+  expect_null(conditions[[1L]]$call)
+
+  # several priors are named in their declaration order
+  condition <- tryCatch(JAGS_bridgesampling_posterior(posterior, list(
+    x = expression_normal, x_sigma = prior("gamma", list(2, expression(aux))), aux = sigma)), error = identity)
+  expect_identical(class(condition), expected_class)
+  expect_identical(condition$parameters, stats::setNames(c("x", "x_sigma"), c("", "")))
+
+  # the checks of the arguments' types and shapes come first
+  input_errors <- list(
+    list(call = list(posterior = as.data.frame(posterior), prior_list = cases[[1L]]$prior_list),
+         message = "'posterior' must be a matrix"),
+    list(call = list(posterior = posterior, prior_list = c(cases[[1L]]$prior_list, list(aux = 1))),
+         message = "'prior_list' must be a list of priors."),
+    list(call = list(posterior = posterior, prior_list = cases[[1L]]$prior_list, add_parameters = 1),
+         message = "'add_parameters' must be a character vector."),
+    list(call = list(posterior = posterior, prior_list = cases[[1L]]$prior_list, add_parameters = "aux"),
+         message = "'add_bounds' must be a list."),
+    list(call = list(posterior = posterior, prior_list = cases[[1L]]$prior_list,
+                     add_bounds = list(lb = c(aux = -Inf), ub = c(aux = Inf))),
+         message = "'add_bounds' requires at least one 'add_parameters' entry.")
+  )
+  for(input_error in input_errors){
+    condition <- tryCatch(do.call(JAGS_bridgesampling_posterior, input_error$call), error = identity)
+    expect_identical(class(condition), c("simpleError", "error", "condition"))
+    expect_identical(conditionMessage(condition), input_error$message)
+  }
+  # and so do the checks of the names of 'prior_list', with the error of a
+  # prior list without expressions
+  name_errors <- list(
+    empty = list(prior_list = stats::setNames(cases[[1L]]$prior_list, c("", "x_sigma")),
+                 message = "The 'prior_list' argument must be a fully named list."),
+    missing = list(prior_list = unname(cases[[1L]]$prior_list),
+                   message = "The 'prior_list' argument must be a fully named list."),
+    duplicated = list(prior_list = list(x = expression_normal, x = sigma),
+                      message = "The 'prior_list' argument must not contain duplicate names ('x').")
+  )
+  for(case in names(name_errors)){
+    condition <- tryCatch(JAGS_bridgesampling_posterior(posterior, name_errors[[case]]$prior_list), error = identity)
+    control <- tryCatch(JAGS_bridgesampling_posterior(posterior, lapply(name_errors[[case]]$prior_list, function(p){
+      sigma
+    })), error = identity)
+    expect_identical(class(condition), c("simpleError", "error", "condition"), info = case)
+    expect_identical(conditionMessage(condition), name_errors[[case]]$message, info = case)
+    expect_identical(conditionMessage(control), conditionMessage(condition), info = case)
+  }
+
+  # priors without expressions are prepared as before
+  prepared <- JAGS_bridgesampling_posterior(posterior, list(x = prior("normal", list(0, 1)), x_sigma = sigma))
+  expect_identical(colnames(prepared), c("x", "x_sigma"))
+  expect_identical(attr(prepared, "lb"), c(x = -Inf, x_sigma = 0))
+})
+
 test_that("JAGS_bridgesampling bypasses formula and context replay for ordinary models", {
 
   seen <- new.env(parent = emptyenv())
@@ -2539,8 +2615,9 @@ test_that("bridge formula context treats fitted source semantics as authoritativ
       BayesTools:::.bt_JAGS_bridge_formula_context,
       callback_args
     ),
-    "scale/allocation metadata differ",
-    fixed = TRUE
+    "SD sources or allocations, their declared inputs, or parameter_source(values = ) callbacks differ",
+    fixed = TRUE,
+    class = "BayesTools_refit_required"
   )
   expect_error(
     do.call(

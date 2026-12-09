@@ -87,11 +87,32 @@ spike gives, is refused with class \code{BayesTools_ordered_unavailable},
 whose message names a prior that compiles. A plain point prior at another
 value is refused on a factor term.
 The prior of a fixed-effect formula term can carry a \code{"multiply_by"}
-attribute (a number or the name of another parameter) that multiplies the
-term's contribution to the linear predictor; the intercept prior cannot be
-scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture
-or spike-and-slab prior, set the attribute on that prior itself; a component
-carrying one is an error. The same attribute \code{m} on a random-effect SD
+attribute (a number, also given as the text of one number such as
+\code{"2"}, which is that number; the name of another parameter; or an
+expression of model parameters, model data and finite numbers such as
+\code{"sigma + 1"} or \code{"exp(k)"}) that multiplies
+the term's contribution to the linear predictor; an expression is written to
+the model in parentheses, \code{(sigma + 1) * mu_x * x[i]}. Only the JAGS model
+evaluates an expression: the R functions that need the multiplier's value
+(formula evaluation and prediction, bridge sampling, the original scale of
+standardized predictors, prior laws of effective coefficients, hypothesis
+tests, and mixed posteriors) refuse it with class
+\code{BayesTools_formula_multiplier_expression} (parent
+\code{BayesTools_formula_multiplier}; fields \code{parameter}, \code{term},
+and \code{expression}); define the expression as a node of the model and name
+that node instead. A multiplier that is none of these (such as
+\code{"Inf + 1"}, or a token that JAGS does not read as a number) is
+refused with class
+\code{BayesTools_formula_multiplier_invalid} (same parent; field
+\code{term}, and \code{expression} for an expression). The intercept prior cannot be
+scaled and a \code{"multiply_by"} attribute on it is an error. For a mixture,
+spike-and-slab or ordered prior, set the attribute on that prior itself; a
+prior nested in it (a mixture component, the slab, spike or inclusion prior,
+the total or the allocation of an ordered prior) carrying one is refused with
+class \code{BayesTools_formula_multiplier_placement} (same parent; fields
+\code{term} and \code{placement}), as is one on a
+\code{prior_regularized()} declaration, whose term priors do not carry
+it. The same attribute \code{m} on a random-effect SD
 prior states the SD in units of the multiplier: the random effects have the
 SD \code{m * sd}, and the SD parameter keeps its declared prior (see
 \code{\link[=prior_random]{prior_random()}}).}
@@ -430,7 +451,8 @@ unique: an automatic name that equals another block name is refused.
 
 Categorical predictor and grouping levels must not contain BayesTools'
 reserved internal tokens, such as \code{__xXx__}.
-The predictor name \code{intercept} is reserved for the formula intercept.
+The predictor name \code{intercept} is reserved for the formula intercept,
+in fixed-effect terms and in random-effect blocks alike.
 }
 \section{Conditions}{
 

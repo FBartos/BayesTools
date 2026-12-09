@@ -91,7 +91,7 @@
     entry <- entries[[name]]
     indices <- match(entry$present, entry$columns)
     w <- weights[entry$present]
-    multiplier <- attr(entry$prior, "multiply_by", exact = TRUE)
+    multiplier <- .bt_formula_multiplier_value(attr(entry$prior, "multiply_by", exact = TRUE))
     fixed_zero <- isTRUE(is.numeric(multiplier) && multiplier == 0) ||
       (is.character(multiplier) && is.prior.point(prior_list[[multiplier]]) &&
        isTRUE(prior_list[[multiplier]]$parameters$location == 0))
@@ -101,7 +101,8 @@
     if(is.null(projected)){
       atom_free <- is.prior.regularized_term(entry$prior) &&
         !any(!is.na(source_transforms)) && all(vapply(entries, function(e){
-          !is.character(attr(e$prior, "multiply_by", exact = TRUE)) && !.bt_prior_has_expression(e$prior)
+          !is.character(.bt_formula_multiplier_value(attr(e$prior, "multiply_by", exact = TRUE))) &&
+            !.bt_prior_has_expression(e$prior)
         }, logical(1)))
       return(list(reason = paste0("The prior density of the weighted direction of '", name,
         "' is unavailable for this combination of shrinkage units or transformations. Use joint prior draws."),

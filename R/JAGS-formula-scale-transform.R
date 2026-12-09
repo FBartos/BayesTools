@@ -564,7 +564,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
   needed <- column_names
   for(prefix in names(formula_scale)){
     scale <- formula_scale[[prefix]]
-    spec <- attr(scale, "unscale_design", exact = TRUE)
+    spec <- .bt_formula_unscale_spec(scale)
     if(is.null(spec)) next
     transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix)
     requested <- intersect(column_names, transform$target_names)
@@ -604,11 +604,15 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     if(!is.prior(prior)) next
     columns <- intersect(.prior_linear_prior_columns(owner, prior), context$column_names)
     if(!length(columns)) next
-    multiplier <- attr(prior, "multiply_by", exact = TRUE)
+    multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
     if(is.null(multiplier)) next
     if(is.prior.point(prior) && is.numeric(prior$parameters$location) && isTRUE(prior$parameters$location == 0)){
       samples[, columns] <- 0
       next
+    }
+    # (an expression, also where the draws have a column of its text)
+    if(.bt_formula_multiplier_is_expression(multiplier)){
+      .bt_formula_multiplier_expression_stop(NA_character_, owner, multiplier, "The formula contribution")
     }
     if(is.character(multiplier)){
       if(!multiplier %in% colnames(fitted)) .bt_formula_transform_stop(

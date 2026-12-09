@@ -3716,7 +3716,7 @@ test_that("JAGS bridgesampling validates rebuilt formula random design metadata"
       fitted = allocation_fixture$result$formula_design,
       rebuilt = independent_fixture$result$formula_design
     ),
-    "scale/allocation",
+    "SD sources or allocations",
     fixed = TRUE
   )
 })
@@ -4198,7 +4198,7 @@ test_that("JAGS bridgesampling reconstructs row-indexed external SD sources from
       maxiter = 1000,
       seed = 1
     ),
-    "scale/allocation metadata differ",
+    "SD sources or allocations, their declared inputs, or parameter_source(values = ) callbacks differ",
     fixed = TRUE
   )
 })
@@ -7195,4 +7195,134 @@ test_that("settings that are whole within the validator's tolerance run as the w
     expect_identical(attr(fit, "adaptation"), attr(whole, "adaptation"), info = info)
   }
   expect_identical(nrow(whole$mcmc[[1L]]), 100L)
+})
+
+test_that("the fitted model multiplies a fixed term by the value of an expression multiplier", {
+
+  skip_if_not_installed("rjags")
+  data <- data.frame(x = c(-1, 0.5, 2, 1, -0.3, 0.8))
+  slope <- prior("normal", list(0, 1))
+  attr(slope, "multiply_by") <- "sigma + 1"
+  fit <- JAGS_fit(
+    "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+    data = list(y = c(0.2, 0.9, 1.8, 1.1, 0.1, 1.0)),
+    prior_list = list(sigma = prior("normal", list(0, 1), truncation = list(0, Inf))),
+    formula_list = list(mu = ~ 1 + x), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 5)), x = slope)),
+    add_parameters = "mu",
+    chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 1, silent = TRUE)
+  expect_match(attr(fit, "model_syntax"), "mu_intercept + (sigma + 1) * mu_x * mu_data_x[i]", fixed = TRUE)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
+  expected <- draws[, "mu_intercept"] + outer((draws[, "sigma"] + 1) * draws[, "mu_x"], data$x)
+  expect_lt(max(abs(draws[, paste0("mu[", seq_len(nrow(data)), "]")] - expected)), 1e-10)
+  condition <- expect_error(JAGS_evaluate_formula(fit, parameter = "mu", data = data),
+                            class = "BayesTools_formula_multiplier_expression")
+  expect_identical(condition$expression, "sigma + 1")
+})
+
+# The fits of external random-effect SD sources (random_sd_source()) that
+# JAGS_fit() accepts: test-JAGS-random-sd-source-support.R holds the refusals
+# and the checks of the declared supports.
+.cert_sd_source_data <- function(){
+  data <- data.frame(g = factor(rep(sprintf("g%d", 1:6), each = 4)), d = factor(rep(c("a", "b", "c"), 8)))
+  data$y <- c(0.3, -0.2, 0.5, 0.1, -0.4, 0.2)[as.integer(data$g)] + rep(c(-0.1, 0.05, 0.1, -0.05), 6)
+  data
+}
+
+.cert_sd_source_fit <- function(model_priors, prior_random, formula = ~ 1 + (1 | g), extra = list(), syntax = ""){
+  data <- .cert_sd_source_data()
+  do.call(JAGS_fit, c(list(
+    model_syntax = paste0("model{\n  for(i in 1:N_mu){\n    y[i] ~ dnorm(mu[i], 1)\n  }\n", syntax, "}"),
+    data = list(y = data$y), prior_list = model_priors,
+    formula_list = list(mu = formula), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)))),
+    formula_random_prior_list = list(mu = prior_random),
+    chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 1, silent = TRUE), extra))
+}
+
+test_that("nonnegative external SD sources fit with the model text of 0.5.0.9035", {
+
+  skip_if_not_installed("rjags")
+  block <- function(source = "tau", shape = "scalar"){
+    prior_random(g = random_block(sd_source = random_sd_source(source, shape = shape)))
+  }
+  # the model text of BayesTools 0.5.0.9035 (48862e58)
+  expected <- paste0(
+    "model{\nfor(i in 1:N_mu){\n  mu[i] = mu_intercept + mu__xREx__g[i]\n}\nmu__xREx__g_xRE_STDx[1] = tau\n",
+    " for(i in 1:6){\n   for(j in 1:1){\n     mu__xREx__g_xRE_Zx[i,j] ~ dnorm(0, 1)\n   }\n }\n\n",
+    " for(i in 1:1){\n   for(g in 1:6){\n     mu__xREx__g_xRE_COEFx[g,i] = mu__xREx__g_xRE_Zx[g,i] * mu__xREx__g_xRE_STDx[i]\n",
+    "   }\n }\n\n for(i in 1:24){\n   mu__xREx__g[i] = inprod(mu__xREx__g_xRE_COEFx[mu__xREx__g_xRE_MAPx[i], 1:1], ",
+    "mu__xREx__g_xRE_DATAx[i,1:1])\n }\n\n\n  for(i in 1:N_mu){\n    y[i] ~ dnorm(mu[i], 1)\n  }\n}")
+  gamma <- prior("gamma", list(2, 2))
+  nonnegative <- list(
+    truncated = prior("normal", list(0, 1), list(0, Inf)),
+    gamma = gamma,
+    mixture_with_zero = prior_mixture(list(gamma, prior("point", list(location = 0)))),
+    spike_and_slab = prior_spike_and_slab(gamma, prior_inclusion = prior("beta", list(1, 1)))
+  )
+  for(case in names(nonnegative)){
+    fit <- .cert_sd_source_fit(list(tau = nonnegative[[case]]), block())
+    expect_s3_class(fit, "BayesTools_fit")
+    expect_identical(attr(fit, "model_syntax"), expected, info = case)
+    expect_true(all(as.matrix(coda::as.mcmc.list(fit))[, "tau"] >= 0), info = case)
+  }
+  # the allocation of a truncated source fits
+  allocation <- prior_random(random_variance_allocation(
+    name = "tot", terms = c(g = "g", d = "d"), sd_source = random_sd_source("tau"),
+    weights = prior("dirichlet", list(alpha = c(2, 2)))))
+  fit <- .cert_sd_source_fit(list(tau = nonnegative$truncated), allocation,
+    ~ 1 + random(1 | g, name = "g", covariance = "diag") + random(1 | d, name = "d", covariance = "diag"))
+  expect_s3_class(fit, "BayesTools_fit")
+
+  # a generated node of a nonnegative component (the slab of a spike and
+  # slab) and a row source with an ordered prior whose total is Gamma (each
+  # coordinate is the total times positive shares) fit with nonnegative draws
+  fit <- .cert_sd_source_fit(list(tau = nonnegative$spike_and_slab), block("tau_variable"))
+  expect_true(all(as.matrix(coda::as.mcmc.list(fit))[, "tau_variable"] >= 0))
+  ordered <- prior_factor_levels(prior_ordered(gamma, rep(1 / 24, 24)), paste0("l", 1:25))
+  fit <- .cert_sd_source_fit(list(tau = ordered), block("tau", "row"))
+  draws <- as.matrix(coda::as.mcmc.list(fit))
+  # (every coordinate tau[1] to tau[24] is monitored, none other, and none
+  # is negative)
+  coordinates <- paste0("tau[", 1:24, "]")
+  expect_true(all(coordinates %in% colnames(draws)))
+  expect_identical(sum(grepl("^tau\\[", colnames(draws))), 24L)
+  expect_true(all(draws[, coordinates] >= 0))
+})
+
+test_that("an external SD source without a declared prior fits with its positivity declaration", {
+
+  skip_if_not_installed("rjags")
+  # a node of the model text: not decided from a prior (its draws are checked
+  # where its SDs are summarized)
+  fit <- .cert_sd_source_fit(list(log_tau = prior("normal", list(0, 1))),
+                             prior_random(g = random_block(sd_source = random_sd_source("tau"))),
+                             syntax = "  tau <- exp(log_tau)\n", extra = list(add_parameters = "tau"))
+  expect_s3_class(fit, "BayesTools_fit")
+})
+
+test_that("the mean-centering default keeps the zero draws of an SD multiplier whose ordered total is a spike and slab", {
+
+  skip_if_not_installed("rjags")
+  # the review case: the SDs of g are multiplied by the first coordinate of
+  # an ordered prior of another formula whose total is a spike and slab; the
+  # default compiles g noncentered, and the multiplier keeps its zero draws
+  # (an explicit mean-centering request, refused now, lost all of them)
+  data <- data.frame(x = c(-1, .1, .2, .5, 1.2, 2, 1.5, 2.4), g = factor(rep(1:4, each = 2)),
+                     f = ordered(rep(c("a", "b", "c", "a"), 2)), y = c(.1, .5, .2, .3, 1, 1.2, .7, 1.6))
+  unit <- prior("normal", list(0, 1))
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  attr(sd, "multiply_by") <- "eta_f[1]"
+  total <- prior_spike_and_slab(prior("gamma", list(2, 2)), prior_inclusion = prior("beta", list(1, 1)))
+  fit <- JAGS_fit("model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i], 1) } }", data = list(y = data$y),
+    formula_list = list(mu = ~ 1 + (1 | g), eta = ~ f), formula_data_list = list(mu = data, eta = data),
+    formula_prior_list = list(mu = list(intercept = unit), eta = list(intercept = unit, f = prior_ordered(total, c(.5, .5)))),
+    formula_random_prior_list = list(mu = prior_random(parameterization = "mean_centered", g = random_block(sd = sd))),
+    add_parameters = c("mu", "eta"), chains = 1, adapt = 100, burnin = 100, sample = 100, seed = 854, silent = TRUE)
+  block <- attr(fit, "formula_design")$mu$random_effects[[1L]]
+  expect_identical(block$parameterization_resolved, "noncentered")
+  expect_identical(block$parameterization_reason, paste0(
+    "mean centering unavailable: the prior of its SD multiplier 'eta_f[1]' ('multiply_by') has an atom at zero, ",
+    "so its SDs can be exactly zero"))
+  expect_gt(sum(as.matrix(coda::as.mcmc.list(fit))[, "eta_f[1]"] == 0), 0L)
 })

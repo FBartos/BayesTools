@@ -62,9 +62,9 @@
 - The lines under a `hypothesis_BF()` table (inclusion event, defined draws, density-backend warnings) name the tested quantity as the statement writes it
 - A warning that applies to several rows of a printed table is printed once
 - The column names of `car()` random-effect blocks are written with a decimal point whatever `options(OutDec)`, and fits saved under another decimal mark predict and bridge sample
-- Numeric constants of `expression()` priors and formula expressions are written to the model as the doubles they hold, with integer literals (`2L`) as numbers and a decimal point whatever `options(OutDec)`
+- Numeric constants of `expression()` priors and formula expressions are written to the model as text that reads back as the doubles they hold, with integer literals (`2L`) as numbers and a decimal point whatever `options(OutDec)`
 - Expression point priors are evaluated in R with the numeric constants the fit used
-- `JAGS_bridgesampling()` names the priors with parameter expressions it cannot evaluate
+- `JAGS_bridgesampling()` and `JAGS_bridgesampling_posterior()` name the priors with parameter expressions they cannot evaluate
 - A spike-and-slab prior whose inclusion prior is a Bernoulli with probability 0 or 1 is read as the spike or the slab alone, as a point inclusion is; an external R-squared total with a Bernoulli inclusion of probability 1 is no longer refused
 - `JAGS_fit()` refuses a `prior_list` or `data` entry or a node of the model syntax named like an internal node that its formulas or priors generate
 - A non-finite constant (`Inf`, `NA`, `NaN`) in an `expression()` prior parameter stops before the model is fitted instead of being read as a node of that name
@@ -72,6 +72,14 @@
 - Prior densities, stored and plotted densities, point hypotheses, and region probabilities next to the end of the support of random-effect SDs and variances allocated from a point scale prior
 - `mix_posteriors()` mixes formula coefficients when a model without the formula has prior weight zero or is removed by `on_failure = "drop"`
 - `JAGS_fit()` accepts a random-effect SD source that is a node of another formula or a parameter shared by the random effects of several formulas
+- A random-effect block refuses a predictor named `intercept`, as fixed-effect terms do
+- CAR distances, mean-centering weights and the constants of `prior_ordered()` priors are written to the model as text that reads back as the doubles they hold
+- A `multiply_by` expression on a fixed-term prior multiplies the whole term in the model (refit models that used one); functions that would evaluate it in R refuse it
+- A fixed-term `multiply_by` given as the text of a number (`"2"`) is that number
+- A `multiply_by` on a prior nested in a term's prior (a mixture component, the slab or inclusion prior of a spike-and-slab prior, the total or allocation of an ordered prior) or on a `prior_regularized()` declaration is refused instead of being ignored
+- `JAGS_fit()` refuses a random-effect SD source (`random_sd_source()`) whose declared prior admits negative values, also for a node that a prior generates, instead of reporting negative SDs
+- A block whose SD multiplier can be exactly zero is compiled noncentered under the mean-centering default and refused when mean-centering is requested explicitly
+- `JAGS_formula_draws()` evaluates `cs()`, `hcs()`, `ar1()`, `har()`, and `car()` blocks with the latent layout (dense or group-local) their draws were sampled with, evaluates carried draws with their fitted SD callbacks, and refuses inputs or draws of another layout, covariance structure, grouping variable, SD source, fixed correlation, or group covariance, and data other than the fitted rows for SDs read per row
 - The stored density grid of prior densities of allocated random-effect SDs and variances with one or two shares holds their exact heights (`density$y * density$mass`) instead of heights rescaled by the grid's rectangle sum; grids of three or more shares remain plotting approximations
 - Prior density ordinates and point hypotheses at an end of the support, or at the image of a truncation bound, of allocated random-effect SDs and variances and of ordered factor levels (e.g. 1 and 2 under a `U(1, 2)` scale) use the one-sided limit of the density instead of being refused
 - Prior density ordinates and point hypotheses read a value within `1e-10` relative of an end of the support of any prior, or of the image of a truncation bound, as that end

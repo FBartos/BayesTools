@@ -530,11 +530,14 @@
 # into its additive weights. Remove that owner attribute from the priors before
 # a recursion on those weights, so the scale is applied once; state products
 # (character owners) are retained. 'weights' are the weights the split read.
+# A multiplier stored as the text of a number (a fit saved before multipliers
+# were normalized) is that number, as the split read it
+# (.bt_formula_multiplier_value()).
 .prior_density_route_strip_owner_scales <- function(prior_list, weights){
 
   for(parameter in names(prior_list)){
     prior <- prior_list[[parameter]]
-    if(!is.null(prior) && is.numeric(attr(prior, "multiply_by", exact = TRUE)) &&
+    if(!is.null(prior) && is.numeric(.bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))) &&
        any(.prior_linear_prior_columns(parameter, prior) %in% names(weights))){
       attr(prior, "multiply_by") <- NULL
       prior_list[[parameter]] <- prior

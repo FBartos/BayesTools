@@ -1693,7 +1693,7 @@ posterior_atoms_free <- function(x){
     if(is.null(prefix) || length(prefix) != 1L || !prefix %in% names(formula_scale)) next
     columns <- .posterior_atoms_coefficient_columns(samples[[owner]], owner)
     scale <- state$models[[1L]]$formula_scale[[prefix]]
-    spec <- attr(scale, "unscale_design", exact = TRUE)
+    spec <- .bt_formula_unscale_spec(scale)
     transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix)
     if(!all(columns %in% transform$target_names)) next
     samples[[owner]] <- .bt_formula_dynamic_quantities(samples[[owner]], transform, columns)
