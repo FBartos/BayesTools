@@ -679,7 +679,7 @@ test_that("a core that an observed sum constrains is declined, and the sum's sam
     formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2)),
                                         R2 = prior_R2(total = prior("beta", list(2, 3)), inclusion = prior("spike", list(0.5))))),
     prior_list = list(sigma = prior("spike", list(1))),
-    chains = 2, adapt = 300, burnin = 300, sample = 3000, seed = 61, silent = TRUE, sampler_policy = "default")
+    chains = 2, adapt = 1000, burnin = 300, sample = 3000, seed = 61, silent = TRUE, sampler_policy = "default")
   expect_false(inherits(fit, "error"))
   control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL, sample_extend = 3000,
                   restarts = 1, max_extend = 1)
@@ -703,12 +703,14 @@ test_that("a fit assembled from JAGS_formula() output owns its core and extends"
 
   # the syntax, data and priors of JAGS_formula() passed to JAGS_fit(): no
   # formula design is stored, and the budget's formula is recorded as NA
+  # (the coefficients are scaled by sigma)
   spec <- JAGS_formula(~ x1 + x2, "mu", .orbit_cert_data[c("x1", "x2")],
                        list(intercept = prior("normal", list(0, 2)),
                             R2 = prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)))))
   fit <- JAGS_fit(
     model_syntax = paste0("model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i], 1)\n  }\n", spec$formula_syntax, "\n}\n"),
-    data = c(list(y = .orbit_cert_data$y, N = nrow(.orbit_cert_data)), spec$data), prior_list = spec$prior_list,
+    data = c(list(y = .orbit_cert_data$y, N = nrow(.orbit_cert_data)), spec$data),
+    prior_list = c(list(sigma = prior("spike", list(1))), spec$prior_list),
     chains = 1, adapt = 200, burnin = 100, sample = 120, seed = 64, silent = TRUE, sampler_policy = "default")
   expect_false(inherits(fit, "error"))
   expect_identical(attr(fit, "sampler_policy")$choices$parameter, NA_character_)
