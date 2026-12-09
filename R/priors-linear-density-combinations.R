@@ -347,6 +347,14 @@
     return(range(c(0, variable_range)))
   }
 
+  if(is.prior.R2(prior) && !isTRUE(prior$gated_slab) && .bt_R2_term_closable(prior)){
+    parts <- .bt_R2_gated_linear_parts(group)
+    ranges <- do.call(rbind, lapply(parts$groups, function(part){
+      if(is.null(part)) c(0, 0) else .prior_linear_group_range(part, tail_prob, source_transforms)
+    }))
+    return(range(ranges))
+  }
+
   if(is.prior.mixture(prior)){
     probabilities <- .prior_density_ordinate_mixture_weights(prior)
     components <- if(is.null(probabilities)) prior else prior[probabilities > 0]
@@ -562,6 +570,19 @@
       dx = dx,
       n_grid = n_grid
     ))
+  }
+
+  # a term of an R-squared budget that a gate or the spike of the total
+  # closes (under either gate_action) is its marginal law: the atom at zero
+  # with its probability and the continuous part weighted by the open
+  # probability, each only where positive (an always open term has no atom)
+  if(is.prior.R2(prior) && !isTRUE(prior$gated_slab) && .bt_R2_term_closable(prior)){
+    parts <- .bt_R2_gated_linear_parts(group)
+    dists <- lapply(parts$groups, function(part){
+      if(is.null(part)) .prior_linear_density_point(0) else
+        .prior_linear_group_distribution(part, dx, tail_prob, source_transforms, n_grid)
+    })
+    return(.prior_linear_density_mix(dists = dists, weights = parts$weights, dx = dx, n_grid = n_grid))
   }
 
   if(is.prior.mixture(prior)){
@@ -1323,7 +1344,7 @@
 
   # (the scale of a gated R2 term is that of its continuous part, as for a
   # spike-and-slab prior: its quartiles can both lie in the atom at zero)
-  if(is.prior.R2(prior) && .bt_R2_term_is_gated(prior)){
+  if(is.prior.R2(prior) && .bt_R2_term_has_core(prior)){
     prior$gated_slab <- TRUE
   }
   quartiles <- mquant(prior, c(.25, .75))

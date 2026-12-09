@@ -149,8 +149,9 @@ R-squared budget (\code{\link[=prior_R2]{prior_R2()}}) is the quantity of its to
 Beta prior of the model), and each retained term of a budget that retains
 two or more terms has a derived share quantity
 \verb{<parameter>_<name>_allocation[<term>]} displayed as \verb{<name>[share: <term>]}
-(support [0, 1], the Beta marginal of the Dirichlet allocation summed over
-the term's allocation units); the allocation coordinates of a budget are
+(support [0, 1]): its share of the realized total under either
+\code{gate_action}, the Dirichlet allocation summed over the term's allocation
+units relative to the open retained units; the allocation coordinates of a budget are
 backend coordinates. For a budget with inclusion gates or a spike-and-slab
 total, the total has an atom at zero (the budget null) and the inclusion
 event of the budget indicator, displayed \verb{<name>\{total\} (inclusion)};
@@ -159,7 +160,7 @@ displayed as \verb{<term> (inclusion)}, with the Bernoulli prior of its marginal
 inclusion probability. The earlier selector \verb{<parameter>_<name>_gate[<term>]}
 remains an alias of that realized event. A share is undefined (\code{"term_included"}) on
 the draws where its term is closed, with the prior of the share given that
-the term is open. The scalar coefficients of a gated term have an atom at
+the term is open (under either \code{gate_action}). The scalar coefficients of a gated term have an atom at
 zero (the term closed) and are tested on these quantities; the levels and
 coded coefficients of an exact-law factor have a catalog prior law, including
 under gating. For the normal and Laplace kernels, a level that combines

@@ -4,12 +4,16 @@
 - An independent prior on an interaction codes all its factors by level also when they have main effects (`~ g * h`)
 - `hypothesis_BF()` on a fitted model tests each quantity within its inclusion event by default (`conditional = TRUE`) and names the event and its posterior probability under the table; `conditional = FALSE` gives the model-averaged statement, and the warning about tests on the full ensemble is removed
 - The conditional marginal means of `as_marginal_inference()` with the rule `"OR"` equal the averaged ones for levels with a contributing parameter that has no null component
+- `prior_R2()` budgets whose models can lack some terms (inclusion gates, a spike-and-slab total, terms a formula lacks or excludes) keep the prior of the full model in every model by default (`gate_action = "remove"`)
+- `prior_R2()` places `gate_action` and `dilution` before `model`; pass `model =` by name
 - `plot_model_probabilities()` draws the dotted separators between models only with `separator_probability`, around the models with at least that probability
 
 ### Features
 - `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does
+- `prior_R2()` gains `gate_action`: `"redistribute"` divides the shares of the terms a model lacks among its terms, as before
+- `R2{full}` summarizes the R-squared of the full model of a `prior_R2()` budget under `gate_action = "remove"`
 - `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
 - `prior_R2()` gains `random = R2_random()`, with which a budget also allocates the variance of the random effects of its formula and owns their SDs
 - `prior_R2(total = parameter_source("tau"))` allocates the square of an SD parameter of the model that has its own prior, such as the total heterogeneity of a meta-analysis, in place of an R-squared
@@ -35,6 +39,12 @@
 - A point prior at zero or `prior_none()` is accepted on factor terms and leaves the coding of the other terms unchanged
 - Logical predictors coded by a contrast use `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)` (a logical interaction in a random-effect block keeps its two level columns); saved fits keep the coding they recorded
 - `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small
+- `prior_R2()` inclusion priors of gates and spike-and-slab totals whose exclusion probability is below 1e-10 are refused
+- `plot_prior_list()` draws a gated `prior_R2()` term in the window that `plot()` uses for it
+- `as_marginal_inference()` Bayes factors of marginals that add a `prior_R2()` term to the intercept stop with a classed condition instead of an internal error
+- `as_marginal_inference()` prior densities of marginals with a gated `prior_R2()` term keep the term's atom at zero
+- Printed `prior_R2()` terms are marked as gated only where a gate or the spike can close them
+- A printed spike-and-slab `prior_R2()` total gives its Beta law as the law given that the budget is included
 - Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)
 - A `multiply_by` attribute on a random-effect correlation, allocation weight or inclusion prior, or prior component is refused instead of ignored; saved fits replay as fitted
 - Prior densities and probabilities of `prior_ordered()` levels whose allocation concentrations give Beta shares with shapes that sum to 2 only up to rounding (e.g., `c(0.4, 1.6)`)

@@ -3,7 +3,8 @@
 #' Prepare a scalar quantity selected by [parameter_catalog_resolve()] for
 #' [plot_posterior()]. The list key is the canonical name. The selected
 #' posterior carries its prior law, support, structural atoms and defined-draw
-#' counts when available. R2 shares are conditional on the term being open.
+#' counts when available. R2 shares are conditional on the term being open
+#' (their share of the realized total under either `gate_action`).
 #'
 #' @param fit Fit produced by [JAGS_fit()].
 #' @param selection A selection of one BayesTools quantity.

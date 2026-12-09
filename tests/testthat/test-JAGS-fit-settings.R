@@ -3182,8 +3182,12 @@ test_that("every internal root of random effects, a mixture, a selection model, 
                                                                           wf_cumulative(rep(1, 3)))),
                       syntax = "model{ for(i in 1:N_mu){ y[i] ~ dnorm(mu[i] + omega[2], 1) } }"),
     diluted_R2 = model(~ x + z, list(intercept = normal, R2 = prior_R2(inclusion = prior("beta", list(1, 1)),
-                                       model = R2_model(sigma = "sigma"), dilution = 0.3)),
-                       prior_list = list(sigma = prior("lognormal", list(0, 1))))
+                                       gate_action = "redistribute", model = R2_model(sigma = "sigma"), dilution = 0.3)),
+                       prior_list = list(sigma = prior("lognormal", list(0, 1)))),
+    # the default "remove" adds the full-model total mu_R2_full
+    diluted_R2_remove = model(~ x + z, list(intercept = normal, R2 = prior_R2(inclusion = prior("beta", list(1, 1)),
+                                              model = R2_model(sigma = "sigma"), dilution = 0.3)),
+                              prior_list = list(sigma = prior("lognormal", list(0, 1))))
   ))
 
   counts   <- integer()
@@ -3218,7 +3222,7 @@ test_that("every internal root of random effects, a mixture, a selection model, 
     }
   }
   expect_identical(counts, c(us = 13L, diag = 7L, id = 7L, cs = 11L, hcs = 11L, ar1 = 9L, har = 9L, car = 11L,
-                             mixture = 5L, selection = 5L, diluted_R2 = 14L))
+                             mixture = 5L, selection = 5L, diluted_R2 = 14L, diluted_R2_remove = 15L))
   expect_identical(failures, character())
 })
 

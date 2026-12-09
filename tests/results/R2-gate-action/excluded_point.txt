@@ -1,0 +1,21 @@
+model{
+ mu_intercept ~ dnorm(0,1)
+ mu_z = 0
+ prior_par_z_mu_x ~ dnorm(0, 1)
+mu_x <- sqrt(mu_R2 / (1 - mu_R2) * mu_R2_allocation[1]) * 0.9028819201345251 * prior_par_z_mu_x / abs(prior_par_z_mu_x)
+ prior_par_z_mu_f[1] ~ dnorm(0, 1)
+prior_par_z_mu_f[2] ~ dnorm(0, 1)
+mu_f[1] <- sqrt(mu_R2 / (1 - mu_R2) * mu_R2_allocation[2]) * (1.4142135623730951 * prior_par_z_mu_f[1] + -2.093456611578367e-17 * prior_par_z_mu_f[2]) / sqrt(prior_par_z_mu_f[1]^2 + prior_par_z_mu_f[2]^2)
+mu_f[2] <- sqrt(mu_R2 / (1 - mu_R2) * mu_R2_allocation[2]) * (1.414213562373095 * prior_par_z_mu_f[2]) / sqrt(prior_par_z_mu_f[1]^2 + prior_par_z_mu_f[2]^2)
+ mu_R2 ~ dbeta(1,1)
+ prior_par_eta_mu_R2_allocation[1] ~ dgamma(1, 1)
+prior_par_eta_mu_R2_allocation[2] ~ dgamma(1, 1)
+mu_R2_allocation[1] <- prior_par_eta_mu_R2_allocation[1] / sum(prior_par_eta_mu_R2_allocation[1:2])
+mu_R2_allocation[2] <- prior_par_eta_mu_R2_allocation[2] / sum(prior_par_eta_mu_R2_allocation[1:2])
+
+
+for(i in 1:N_mu){
+  mu[i] = mu_intercept + sigma * mu_x * mu_data_x[i] + mu_z * mu_data_z[i] + sigma * inprod(mu_f, mu_data_f[i,])
+}
+}
+

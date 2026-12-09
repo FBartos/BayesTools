@@ -151,7 +151,8 @@ gives the constant.}
 fitted draws (the catalog \code{definedness}, e.g. variance proportions when
 no allocation component is active), the reason; those draws are omitted,
 and the prior density and atom masses are conditional on definedness.
-For an R-squared term share the reason is \code{term_included} and
+For an R-squared term share (its share of the realized total under
+either \code{gate_action} of \code{\link[=prior_R2]{prior_R2()}}) the reason is \code{term_included} and
 \code{omitted_undefined_draws} gives the number of closed draws.
 For a within-block mean-variance share, \code{positive_block_variance} omits
 draws where the block variance is zero. Its \code{omitted_undefined_draws}

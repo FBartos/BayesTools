@@ -685,8 +685,10 @@
 
   log_base <- .bt_R2_gate_log_configuration_probability(gates, G)
   if(gates$truncated){
+    # normalized by the sum of the nonempty rows in log space: no row exceeds
+    # probability 1 (1 - P(empty) can round below the largest row)
     log_base[rowSums(G) == 0] <- -Inf
-    log_base <- log_base - log(.bt_R2_gate_nonempty_probability(gates))
+    log_base <- log_base - .bt_R2_log_sum(log_base[rowSums(G) > 0])
   }
   resolved <- determinants$status == "resolved"
   open_terms <- function(r) label(c(gates$gated[G[r, ]], design$always_open))
@@ -940,7 +942,8 @@
   log_prob <- log(on) + table$log_slab
   if(!is.null(core$gates$spike)){
     B <- c(rep(0, nrow(G)), B)
-    log_prob <- c(log1p(-on) + table$log_base, log_prob)
+    # (the closed side of the spike law as its own closed form)
+    log_prob <- c(.bt_R2_log_closed(on, .bt_R2_spike_off(core$gates)) + table$log_base, log_prob)
     G <- rbind(G, G)
   }
   open <- vapply(core$terms, function(term){
@@ -1025,7 +1028,7 @@
     s     = states$s[keep],
     prob  = states$prob[keep],
     empty = if(allow[["empty"]]) empty_mass else 0,
-    off   = if(allow[["off"]]) exp(log1p(-on) - log_mass) else 0
+    off   = if(allow[["off"]]) exp(.bt_R2_log_closed(on, .bt_R2_spike_off(gates)) - log_mass) else 0
   )
 }
 
@@ -1102,12 +1105,29 @@
 
   table <- gates$dilution
   on <- if(is.null(gates$spike)) 1 else gates$spike$p
+  off <- .bt_R2_spike_off(gates)
   slab <- exp(table$log_slab)
+  # (each side summed from the configuration table, never as a complement,
+  # and divided by the sum of both sides: the rounded sum of the normalized
+  # rows can exceed 1, the pair cannot)
   open <- stats::setNames(rep(on, length(budget_terms)), budget_terms)
-  open[gates$gated] <- on * colSums(table$gates * slab)
-  budget <- if(gates$all_gated && is.null(gates$spike)) sum(slab[rowSums(table$gates) > 0]) else on
+  closed <- stats::setNames(rep(off, length(budget_terms)), budget_terms)
+  open_slab <- colSums(table$gates * slab)
+  closed_slab <- colSums((1 - table$gates) * slab)
+  open[gates$gated] <- on * (open_slab / (open_slab + closed_slab))
+  closed[gates$gated] <- off + on * (closed_slab / (open_slab + closed_slab))
+  empty <- rowSums(table$gates) == 0
+  if(gates$all_gated && is.null(gates$spike)){
+    nonempty <- sum(slab[!empty])
+    budget <- nonempty / (nonempty + sum(slab[empty]))
+    null <- sum(slab[empty]) / (nonempty + sum(slab[empty]))
+  }else{
+    budget <- on
+    null <- off
+  }
 
-  list(budget = budget, open = open)
+  list(budget = budget, null = .bt_R2_closed_probability(budget, null), open = open,
+       closed = .bt_R2_closed_probability(open, closed))
 }
 
 # Whether the term 'term' of a diluted core can be the only open term, and
