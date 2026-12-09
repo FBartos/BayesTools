@@ -529,6 +529,31 @@ test_that("a correlation without a modifier reads only the multipliers of its tw
                "'sigma'", class = "BayesTools_apply_modifiers_missing")
 })
 
+test_that("a multiplier of every column the two rows of a correlation combine cancels", {
+
+  # sigma multiplies both SDs of the block: the original-scale cor(intercept,x)
+  # has no modifier and is the declared one, from the fit, from draws
+  # without sigma and from a view of them; the rows are e0 - c * e1 and e1 / sd(x)
+  fit <- am_fits()$applied
+  name <- "(mu) cor(intercept,x)"
+  selection <- am_resolve(fit, name, TRUE, TRUE)
+  expect_null(selection$quantities$extraction_key[[1L]]$modifier)
+  scale_x <- attr(fit, "formula_scale")$mu$mu_x
+  c_x <- scale_x$mean / scale_x$sd
+  s0 <- am_draws(fit, "(mu) sd(intercept)", FALSE)
+  s1 <- am_draws(fit, "(mu) sd(x)", FALSE)
+  rho <- am_draws(fit, name, FALSE)
+  expected <- (s0 * rho - c_x * s1) / sqrt(s0^2 - 2 * c_x * s0 * s1 * rho + c_x^2 * s1^2)
+  samples <- am_posterior(fit)
+  without_sigma <- samples[, colnames(samples) != "sigma", drop = FALSE]
+  for(draws in list(parameter_draws(fit, selection),
+                    parameter_draws(fit, selection, model_samples = without_sigma),
+                    parameter_draws(JAGS_with_draws(fit, coda::mcmc(without_sigma)), selection))){
+    am_expect_close(as.numeric(as.matrix(draws)), expected, 1e-10)
+  }
+  am_expect_close(am_draws(fit, name, TRUE, FALSE), expected, 1e-10)
+})
+
 test_that("indexed and point-prior multipliers are read by their coordinates", {
 
   # 'v[1]' on the intercept and 'v[2]' on z, a point prior 'h' on the
@@ -873,6 +898,13 @@ test_that("applied draws are refused wherever supplied draws of the fit enter", 
                  class = supplied)
   }
   declared <- parameter_draws(fit, am_resolve(fit, "mu_z", FALSE))
+  # a marker only in a later child, also one level deeper
+  for(chains in list(list(first = declared[[1L]], second = draws[[1L]]),
+                     list(first = declared[[1L]], nested = list(first = declared[[1L]], second = draws[[1L]])))){
+    expect_error(JAGS_with_draws(fit, chains), class = supplied)
+    expect_error(marginal_estimates_table(list(mu_z = chains), list(mu_z = lapply(chains, function(level) 1)), "mu_z"),
+                 class = supplied)
+  }
   # bridge sampling reads its draws as fitted coordinates
   priors <- list(mu_z = prior("normal", list(0, 1)))
   expect_error(JAGS_bridgesampling(draws, log_posterior = function(parameters, data) 0, data = list(),
@@ -907,6 +939,160 @@ test_that("applied draws are refused wherever supplied draws of the fit enter", 
   expect_error(ensemble_estimates_table(samples, "sigma", apply_modifiers = TRUE),
                class = "BayesTools_apply_modifiers_unsupported")
   expect_s3_class(ensemble_estimates_table(samples, "sigma"), "BayesTools_table")
+})
+
+test_that("the draws of every quantity of a fit with a modifier are marked under TRUE", {
+
+  # sigma has no modifier, but its draws under TRUE are applied draws of a
+  # fit with a fixed multiplier of the number 1, a random-effect multiplier
+  # of 1, or a modifier on another term
+  normal <- prior("normal", list(0, 1))
+  intercept <- prior("normal", list(0, 5))
+  fits <- list(
+    fixed_one = am_fit(~ x + z, list(intercept = intercept, x = am_scaled(normal, 1), z = normal), chains = 2L),
+    random_one = am_fit(~ x + (1 | g), list(intercept = intercept, x = normal),
+                        prior_random(sd = am_scaled(am_sd_prior(), 1)), chains = 2L),
+    unselected = am_fit(~ x + z, list(intercept = intercept, x = normal, z = am_scaled(normal, 2)), chains = 2L)
+  )
+  for(fit in fits){
+    draws <- parameter_draws(fit, am_resolve(fit, "sigma", FALSE, TRUE))
+    expect_true(posterior_metadata(draws, "apply_modifiers"))
+    expect_length(draws, 2L)
+    for(chain in draws){
+      expect_true(posterior_metadata(chain, "apply_modifiers"))
+    }
+    expect_identical(as.numeric(as.matrix(draws)), am_posterior(fit)[, "sigma"])
+  }
+})
+
+test_that("the shared readers of fitted coordinates refuse applied draws and read the declared ones", {
+
+  supplied <- "BayesTools_apply_modifiers_supplied"
+  # the fitted chains with the applied draws of 'name' in its column, marked
+  # on the list and on every chain
+  applied_chains <- function(fit, name){
+    applied <- parameter_draws(fit, am_resolve(fit, name, FALSE, TRUE))
+    chains <- coda::as.mcmc.list(fit)
+    out <- coda::mcmc.list(lapply(seq_along(chains), function(i){
+      chain <- chains[[i]]
+      chain[, name] <- as.numeric(applied[[i]][, 1L])
+      posterior_metadata(chain, "apply_modifiers") <- TRUE
+      chain
+    }))
+    posterior_metadata(out, "apply_modifiers") <- TRUE
+    out
+  }
+  marked_matrix <- function(chains){
+    out <- as.matrix(chains)
+    posterior_metadata(out, "apply_modifiers") <- TRUE
+    out
+  }
+  normal <- prior("normal", list(0, 1))
+
+  # formula replay and prediction from chains in place of the fit
+  fit <- am_fit(~ x + z, list(intercept = prior("normal", list(0, 5)), x = normal, z = am_scaled(normal, 2)),
+                chains = 2L)
+  with_design <- function(chains){
+    for(field in c("formula_design", "formula_scale", "prior_list")){
+      attr(chains, field) <- attr(fit, field, exact = TRUE)
+    }
+    chains
+  }
+  marked <- applied_chains(fit, "mu_z")
+  declared <- coda::as.mcmc.list(fit)
+  data <- am_data$data[1:4, , drop = FALSE]
+  replay <- list(
+    evaluate = function(source) JAGS_evaluate_formula(source, parameter = "mu", data = data),
+    predict = function(source) JAGS_predict_formula(source, "mu", data = data, formula_target = "fixed")$value
+  )
+  for(reader in replay){
+    am_expect_close(reader(with_design(declared)), reader(fit))
+    for(source in list(marked, marked[[1L]])){
+      expect_error(reader(with_design(source)), class = supplied)
+    }
+  }
+  # a fit whose chains were replaced by applied draws, and by declared ones
+  replaced <- fit
+  replaced$mcmc <- marked
+  selection <- am_resolve(fit, "mu_z", FALSE)
+  expect_error(parameter_draws(replaced, selection), class = supplied)
+  expect_error(parameter_draws(replaced, am_resolve(fit, "mu_z", FALSE, TRUE)), class = supplied)
+  expect_error(JAGS_materialize_draws(replaced), class = supplied)
+  expect_error(coda::as.mcmc.list(replaced), class = supplied)
+  expect_error(runjags_estimates_table(replaced), class = supplied)
+  expect_error(replay$evaluate(replaced), class = supplied)
+  expect_error(JAGS_bridgesampling(replaced, function(parameters, data) 0, data = list(), cores = 1), class = supplied)
+  expect_error(JAGS_extend(replaced), class = supplied)
+  replaced$mcmc <- declared
+  expect_identical(parameter_draws(replaced, selection), parameter_draws(fit, selection))
+  applied_fit <- am_fits()$applied
+  replaced <- applied_fit
+  replaced$mcmc <- applied_chains(applied_fit, "mu_w_variable")
+  expect_error(JAGS_evaluate_deterministic(replaced, nodes = "mu_w"), class = supplied)
+
+  # the predictor basis, the marginal covariance and the factor states: mu_z
+  # is the multiplier of x and of the random-intercept SD, and is itself
+  # reported times 2
+  fit <- am_fit(~ x + z + (1 | g), list(intercept = normal, x = am_scaled(normal, "mu_z"),
+                                        z = am_scaled(prior("gamma", list(3, 3)), 2)),
+                prior_random(sd = am_scaled(prior("point", list(1)), "mu_z")))
+  marked <- applied_chains(fit, "mu_z")
+  row_blocks <- unname(split(seq_len(am_data$n), am_data$data$g))
+  readers <- list(
+    basis = function(samples) JAGS_formula_predictor_basis(fit, c(mu_x = 1), posterior_samples = samples)$basis,
+    vcov = function(samples) random_effects_marginal_vcov(fit, "mu", posterior_samples = samples, diagonal_only = TRUE)$samples,
+    states = function(samples) random_effects_marginal_factor_diagonal(
+      random_effects_marginal_factor_states(fit, "mu", posterior_samples = samples, row_blocks = row_blocks))
+  )
+  for(reader in readers){
+    am_expect_close(reader(coda::as.mcmc.list(fit)), reader(NULL))
+    for(samples in list(marked, marked[[1L]], marked_matrix(marked))){
+      expect_error(reader(samples), class = supplied)
+    }
+  }
+
+  # the update grid and the correlation draws of an AR(1) block whose SD
+  # source mu_z is reported times 2
+  fit <- am_fit(~ x + z + ar1(f | g), list(intercept = normal, x = normal, z = am_scaled(prior("gamma", list(3, 3)), 2)),
+                prior_random(g = random_block(covariance = random_covariance(cor = prior("normal", list(0, 0.3))),
+                                              sd_source = random_sd_source("mu_z", positive = TRUE))))
+  marked <- applied_chains(fit, "mu_z")
+  catalog <- parameter_catalog(fit, transform_scaled = FALSE)
+  correlation <- catalog$quantities$canonical_name[catalog$quantities$role == "random_correlation"][[1L]]
+  plan <- random_effects_marginal_update_plan(fit, parameter_catalog_resolve(catalog, correlation))
+  term <- JAGS_formula_design(fit, "mu")$random_effects[[1L]]
+  grid <- function(samples) random_effects_marginal_update_grid(fit, plan, values = 0.1, posterior_samples = samples)
+  expect_identical(grid(coda::as.mcmc.list(fit)), grid(NULL))
+  expect_identical(random_effects_correlation_draws(term, coda::as.mcmc.list(fit)),
+                   random_effects_correlation_draws(term, am_posterior(fit)))
+  for(samples in list(marked, marked[[1L]], marked_matrix(marked))){
+    expect_error(grid(samples), class = supplied)
+    expect_error(random_effects_correlation_draws(term, samples), class = supplied)
+  }
+})
+
+test_that("bridge sampling reads the chains of a fit, not its other fields", {
+
+  # a regression on an applied chain as observed data, and the same fit with
+  # an applied chain saved in another field
+  source <- am_fits()$applied
+  predictor <- parameter_draws(source, am_resolve(source, "mu_z", FALSE, TRUE))[[1L]]
+  data <- list(X = predictor, N = nrow(predictor), y = rep(c(0, 1), length.out = nrow(predictor)))
+  fit <- suppressWarnings(suppressMessages(JAGS_fit(
+    "model{for(i in 1:N){ y[i] ~ dnorm(beta * X[i,1], 1) }}", data = data,
+    prior_list = list(beta = prior("normal", list(0, 1))), chains = 1, adapt = 100, burnin = 150, sample = 600, seed = 5)))
+  log_posterior <- function(parameters, data){
+    sum(stats::dnorm(data$y, mean = parameters$beta * as.numeric(data$X), sd = 1, log = TRUE))
+  }
+  bridge <- function(fit) JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data, seed = 95, cores = 1)$logml
+  # the conjugate marginal likelihood of y ~ N(beta * x, 1), beta ~ N(0, 1)
+  x <- as.numeric(predictor)
+  expected <- sum(stats::dnorm(data$y, log = TRUE)) - log1p(sum(x^2)) / 2 + sum(x * data$y)^2 / (2 * (1 + sum(x^2)))
+  logml <- bridge(fit)
+  expect_lt(abs(logml - expected), 0.01)
+  saved <- fit
+  saved$saved_summary <- list(effective_coefficient = parameter_draws(source, am_resolve(source, "mu_z", FALSE, TRUE)))
+  expect_identical(bridge(saved), logml)
 })
 
 test_that("the samples of a fit with modifiers record them and are refused by the tables under TRUE", {
