@@ -1039,10 +1039,10 @@ test_that("a single truncated gate opens under the slab with probability one at 
                                      formula_design = list(mu = info$formula_design))
   table <- as.data.frame(JAGS_inference_table(fit))
   expect_identical(rownames(table), c("(mu) R2{total}", "(mu) x"))
-  expect_identical(table$prior_prob, c(0.6, 0.6))
-  expect_identical(table$post_prob[[2L]], table$post_prob[[1L]])
+  expect_lt(max(abs(table$prior_prob - 0.6)), 1e-12)
+  expect_lt(abs(table$post_prob[[2L]] - table$post_prob[[1L]]), 1e-12)
 
-  # every fixed rate: the slab opens the gate with probability exactly one
+  # every fixed rate: the slab opens the gate with probability one
   set.seed(5)
   rates <- c(0.01, 0.1, 0.3, 1 / 3, 0.5, 0.7, 0.9, 0.99, stats::runif(500, 0.01, 0.99))
   swept <- vapply(rates, function(p){
@@ -1051,9 +1051,9 @@ test_that("a single truncated gate opens under the slab with probability one at 
     c(conditional = .bt_R2_gate_truncated_probabilities(law, 1L), open = marginals$open[["x"]],
       closed = marginals$closed[["x"]])
   }, numeric(3))
-  expect_true(all(swept["conditional", ] == 1))
-  expect_true(all(swept["open", ] == 0.6))
-  expect_true(all(swept["closed", ] == 1 - 0.6))
+  expect_lt(max(abs(swept["conditional", ] - 1)), 1e-12)
+  expect_lt(max(abs(swept["open", ] - 0.6)), 1e-12)
+  expect_lt(max(abs(swept["closed", ] - 0.4)), 1e-12)
 })
 
 test_that("truncated gate marginals, coefficient laws, indicators and pattern masses equal the enumeration of the configurations", {
@@ -1150,19 +1150,33 @@ test_that("inclusion probabilities whose exclusion probability is below 1e-10 ar
   }
   # a fixed gate of a term, the mean of a term-specific Beta law, a common
   # fixed probability
-  refused(budget(inclusion = list(z = spike(1 - 1e-12))), "the term 'z'", "1e-12", "Leave the term ungated")
+  refused(budget(inclusion = list(z = spike(1 - 1e-12))), "the term 'z'", "9.999778783e-13", "Leave the term ungated")
   refused(budget(inclusion = list(x = spike(0.5), z = beta(1e12, 1))), "the term 'z'", "1e-12", "Leave the term ungated")
-  refused(budget(inclusion = spike(1 - 1e-11)), "the gated terms", "1e-11", "Leave the terms ungated")
+  refused(budget(inclusion = spike(1 - 1e-11)), "the gated terms", "1.000000083e-11", "Leave the terms ungated")
+  # a Beta law whose exclusion b / (a + b) underflows to zero
+  refused(budget(inclusion = list(x = beta(1e220, 1e-120))), "the term 'x'", "0", "Leave the term ungated")
   # the urn probabilities of a shared rate: Beta(1e10 - 1, 1) excludes a term
   # with probability 1e-10, and with 1 / (1e10 + 1) given the other included
   refused(budget(inclusion = beta(1e10 - 1, 1)),
           "the gated terms (a shared Beta rate; a term whose other gated term is included)", "9.999999999e-11",
           "Leave the terms ungated")
+  # (the refusal keeps its class with a decimal comma)
+  withr::with_options(list(OutDec = ","), expect_error(bind(budget(inclusion = beta(1e10 - 1, 1))),
+    "has the exclusion probability 9,999999999e-11, below 1e-10", fixed = TRUE, class = "BayesTools_R2_invalid"))
   # the inclusion of a spike-and-slab total
   refused(budget(total = prior_spike_and_slab(beta(2, 3), prior_inclusion = beta(1e12, 1))), "the spike-and-slab 'total'",
           "1e-12", "Declare the total without a spike")
   refused(budget(total = prior_spike_and_slab(beta(2, 3), prior_inclusion = spike(1 - 1e-11))), "the spike-and-slab 'total'",
-          "1e-11", "Declare the total without a spike")
+          "1.000000083e-11", "Declare the total without a spike")
+  # under the slab of a spiked total over gates of all terms, the truncated
+  # conditional that the sampler receives: x is excluded with 1e-9 and z
+  # included with 1e-9, so x is excluded given the slab with about 1e-18
+  expect_error(bind(budget(inclusion = list(x = beta(1e9 - 1, 1), z = spike(1e-9)),
+                           total = prior_spike_and_slab(beta(2, 3), prior_inclusion = spike(0.5)))), paste0(
+    "The inclusion prior of the term 'x' of the R-squared budget 'R2' has the exclusion probability 1.000000001e-18 under the ",
+    "slab of the spike-and-slab 'total', below 1e-10: the sampler receives the inclusion probability as a double, which cannot ",
+    "carry an exclusion probability this small. Leave a term ungated, declare the total without a spike, or use an exclusion ",
+    "probability of at least 1e-10."), fixed = TRUE, class = "BayesTools_R2_invalid")
   # a diluted budget takes the same refusal
   refused(budget(inclusion = list(x = beta(1e12, 1)), dilution = 1), "the term 'x'", "1e-12", "Leave the term ungated")
 

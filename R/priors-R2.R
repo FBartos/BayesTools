@@ -63,7 +63,8 @@
 #' of probability priors named by term labels for independent gates of the
 #' listed terms (the other terms are always included). A Beta prior in the
 #' list is marginally its mean probability for its term; a shared rate needs
-#' the single-prior form.
+#' the single-prior form. An inclusion prior whose exclusion probability is
+#' below 1e-10 is refused (see the section on conditions).
 #' @param gate_action what happens to the share of a term that a model does
 #' not contain (a closed gate, the spike of a spike-and-slab total, or a term
 #' that the formula lacks or excludes): \code{"remove"} (default) leaves its
@@ -554,7 +555,13 @@
 #' \code{JAGS_formula()} binds it, and \code{BayesTools_R2_density_unavailable}
 #' for an implied distribution); a coefficient state outside the support of
 #' the budget with \code{BayesTools_R2_invalid_state} (also
-#' \code{BayesTools_marglik_out_of_support}). A diluted budget without a gated
+#' \code{BayesTools_marglik_out_of_support}). An inclusion prior of a gate or
+#' of a spike-and-slab total whose exclusion probability is below 1e-10
+#' (strictly; 1e-10 is admitted; for a shared rate, that of a term whose other
+#' gated terms are included), or that leaves a gated term of an undiluted
+#' budget an exclusion probability below 1e-10 under the slab of a
+#' spike-and-slab total, stops with \code{BayesTools_R2_invalid}: the sampler
+#' receives the inclusion probability as a double. A diluted budget without a gated
 #' term, a gated term absorbed by the terms present in every model, a slab
 #' without a nonsingular configuration, a gated term that no nonsingular slab
 #' configuration includes (aliased with the ungated terms of a spiked budget),
@@ -1087,8 +1094,8 @@ print.R2_dirichlet <- function(x, ...){
 # The law carries the pair of the marginal inclusion probability 'p' and its
 # complement 'q', each by its own closed form (a / (a + b) and b / (a + b); a
 # point p gives p and 1 - p, exact as far as p is): q is never recomputed as
-# 1 - p, which rounds a complement below the resolution of p to zero (p of a
-# Beta(1e17, 1) law is 1 in doubles, q is 1e-17).
+# 1 - p, which loses the digits of a small complement to the rounding of p.
+# (Binding refuses a complement below 1e-10, .bt_R2_check_exclusion().)
 .bt_R2_probability_law <- function(prior, what){
 
   if(!is.prior(prior) || is.prior.mixture(prior) || !is.prior.simple(prior) || .is_prior_expression(prior)){

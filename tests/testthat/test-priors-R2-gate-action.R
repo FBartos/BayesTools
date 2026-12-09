@@ -1677,39 +1677,43 @@ test_that("the Bayes factor of a marginal of a formula at a level, which adds an
 
 test_that("a saved gate law without the carried complement takes 1 - pi, as the build that fitted it sampled it", {
 
-  # a fit saved before the complement was carried (as on 180a6e60): x gated by
-  # a Beta(3, 2) law, z by 0.25, under a total with slab probability 0.8
+  # a fit saved before the complement was carried, as 180a6e60 persisted it:
+  # x gated by a Beta(1e17, 1) law (stored probability 1; binding now refuses
+  # it), z by 0.25, under a total with slab probability 0.8, with the draws
+  # of that law (x open whenever the budget is included)
   budget <- prior_R2(c("x", "z"), total = .R2_action_spike(0.8, prior("beta", list(2, 3))),
                      inclusion = list(x = prior("spike", list(0.5)), z = prior("spike", list(0.25))), model = R2_model(sigma = 1))
   info <- JAGS_formula(~ x + z, "mu", .R2_action_fit_data(), list(intercept = prior("normal", list(0, 1)), R2 = budget))
-  draws <- .generate_prior_sample_matrix(info$prior_list, 1000L, seed = 502L)
   legacy_gates <- function(gates){
-    gates$law <- list(type = "fixed", pi = c(0.6, 0.25))
+    gates$law <- list(type = "fixed", pi = c(1, 0.25))
     gates$spike$q <- NULL
+    gates$p_trunc <- c(1, 1)
     gates
   }
   legacy <- lapply(info$prior_list, function(prior){
     if(is.prior.R2_budget(prior)) prior$gates <- legacy_gates(prior$gates)
     if(is.prior.R2(prior)){
       prior$core$gates <- legacy_gates(prior$core$gates)
-      prior$budget$inclusion$laws <- list(x = list(type = "beta", a = 3, b = 2, p = 0.6), z = list(type = "spike", p = 0.25))
+      prior$budget$inclusion$laws <- list(x = list(type = "beta", a = 1e17, b = 1, p = 1), z = list(type = "spike", p = 0.25))
       prior$budget$total_inclusion$q <- NULL
     }
     prior
   })
   expect_null(legacy$mu_R2$gates$law$pi_closed)
+  draws <- .generate_prior_sample_matrix(legacy, 1000L, seed = 502L)
+  expect_true(all(draws[, "mu_R2_gate[1]"] == 1))
   fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), legacy, formula_design = list(mu = info$formula_design))
 
-  # the tables of the fitting build: the closed sides 1 - pi of the gates,
-  # which the slab truncates to the nonempty configurations (both closed with
-  # probability 0.4 * 0.75)
-  open <- 0.8 * c(0.6, 0.25) / (1 - 0.4 * 0.75)
+  # the tables of the fitting build: the closed sides 1 - pi of the gates
+  # (x never closed, so every configuration is nonempty)
+  open <- 0.8 * c(1, 0.25)
   marginals <- .bt_R2_gate_marginals(legacy$mu_R2$gates, legacy$mu_R2$terms)
   expect_equal(unname(marginals$closed), 1 - open, tolerance = 1e-14)
   table <- as.data.frame(JAGS_inference_table(fit))
   expect_identical(rownames(table), c("(mu) R2{total}", "(mu) x", "(mu) z"))
   expect_equal(table$prior_prob, c(0.8, open), tolerance = 1e-14)
   expect_true(all(is.finite(table$post_prob)))
+  expect_lt(abs(table$post_prob[[2L]] - table$post_prob[[1L]]), 1e-12)
   density <- parameter_prior_density(fit, parameter_catalog_resolve(parameter_catalog(fit), "mu_R2_open[x]"))$points
   expect_identical(density$x, c(0, 1))
   expect_equal(density$p, c(1 - open[[1L]], open[[1L]]), tolerance = 1e-14)

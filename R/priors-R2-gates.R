@@ -53,9 +53,12 @@
     list(type = "fixed", pi = unname(vapply(laws, `[[`, numeric(1), "p")),
          pi_closed = unname(vapply(laws, .bt_R2_law_q, numeric(1))))
   }
-  .bt_R2_check_exclusion(budget, law, if(K > 0L) declared[match(gated, budget_terms)])
   all_gated <- K == length(budget_terms)
   truncated <- !is.null(spike) && all_gated && K > 0L
+  # (a diluted budget draws its slab gates from its table, which has its own
+  # limit: R/priors-R2-dilution.R)
+  .bt_R2_check_exclusion(budget, law, if(K > 0L) declared[match(gated, budget_terms)],
+                         truncated && .bt_R2_budget_dilution(budget) == 0)
 
   list(
     gated     = gated,
@@ -77,27 +80,24 @@
 .bt_R2_exclusion_limit <- 1e-10
 
 # Refuses at binding an inclusion law of the budget whose exclusion
-# probability (its closed form from the declared law) is positive and below
-# .bt_R2_exclusion_limit: the fixed probability or the mean of a term-specific
-# Beta law of each gate ('declared' the labels of the gated terms), the urn
-# probabilities of a shared Beta(a, b) rate over its K gates (the smallest
-# exclusion, b / (a + b + K - 1), with the other gates open), and the
-# inclusion of a spike-and-slab total.
-.bt_R2_check_exclusion <- function(budget, law, declared){
+# probability is below .bt_R2_exclusion_limit (every declared law has a
+# positive one, so a closed form that underflowed to zero is refused too):
+# the closed form from the declared law of the fixed probability or the mean
+# of a term-specific Beta law of each gate ('declared' the labels of the gated
+# terms), the urn probabilities of a shared Beta(a, b) rate over its K gates
+# (the smallest exclusion, b / (a + b + K - 1), with the other gates open),
+# the inclusion of a spike-and-slab total, and, with 'truncated', the closed
+# sides of the truncated conditionals that the sampler receives
+# (.bt_R2_gate_truncated_pairs(); positive for every gate but the last, and a
+# product of declared sides that can fall below the limit although each side
+# is above it).
+.bt_R2_check_exclusion <- function(budget, law, declared, truncated = FALSE){
 
   limit <- .bt_R2_exclusion_limit
-  below <- function(q) q > 0 & q < limit
-  # (four significant digits, more where they would print the limit itself)
-  show <- function(q){
-    digits <- 4L
-    while(digits < 15L && as.numeric(format(q, digits = digits)) >= limit){
-      digits <- digits + 1L
-    }
-    format(q, digits = digits)
-  }
-  refuse <- function(what, q, remedy){
+  below <- function(q) q < limit
+  refuse <- function(what, q, remedy, given = NULL){
     .bt_R2_stop(paste0("The inclusion prior of ", what, " of the R-squared budget '", budget$name,
-      "' has the exclusion probability ", show(q), ", below ", format(limit), ": the sampler ",
+      "' has the exclusion probability ", format(q, digits = 10), given, ", below ", format(limit), ": the sampler ",
       "receives the inclusion probability as a double, which cannot carry an exclusion probability this small. ",
       remedy, ", or use an exclusion probability of at least ", format(limit), "."))
   }
@@ -122,6 +122,15 @@
     q <- .bt_R2_law_q(budget$total_inclusion)
     if(below(q)){
       refuse("the spike-and-slab 'total'", q, "Declare the total without a spike")
+    }
+  }
+  if(truncated){
+    q <- .bt_R2_gate_truncated_pairs(law, length(law$pi))$closed
+    t <- which(below(q[-length(q)]))
+    if(length(t) > 0L){
+      t <- t[[1L]]
+      refuse(paste0("the term '", label(declared[[t]]), "'"), q[[t]], "Leave a term ungated, declare the total without a spike",
+             paste0(" under the slab of the spike-and-slab 'total'", if(t > 1L) " given that the gated terms before it are excluded"))
     }
   }
 
@@ -189,8 +198,8 @@
 
 # The log closed probabilities of gates from their pairs (p, q): log1p(-p)
 # where 1 - p is the closed probability to working precision (p at most one
-# half, or 1 - p equal to q), and log(q) where q keeps what 1 - p rounds away
-# (a closed probability below the resolution of p).
+# half, or 1 - p equal to q), and log(q) otherwise (q, the closed form of the
+# law, keeps the digits that 1 - p loses to rounding).
 .bt_R2_log_closed <- function(p, q){
   ifelse(p <= 1 / 2 | q == 1 - p, log1p(-p), log(q))
 }
@@ -257,7 +266,8 @@
 # gates, and for a shared Beta(a, b) rate, whose law given a closed gate is
 # Beta(a, b + 1), 1 - prod_{j = 1}^{K - 1} (b + j) / (a + b + j); each as
 # -expm1() of the log probability that the other gates are closed, summed
-# from their own terms (0 for a single gate).
+# from their own terms (0 for a single gate): the sums of the gates before
+# and after t, cumulative sums of nonpositive terms without differences.
 .bt_R2_gate_other_open_probability <- function(gates){
 
   law <- gates$law
@@ -267,8 +277,10 @@
     return(rep(-expm1(sum(.bt_R2_log_fraction(law$b + j, law$a))), K))
   }
   log_closed <- .bt_R2_log_closed(law$pi, .bt_R2_gate_pi_closed(law))
+  before <- c(0, cumsum(log_closed)[-K])
+  after <- c(rev(cumsum(rev(log_closed)))[-1L], 0)
 
-  vapply(seq_len(K), function(t) -expm1(sum(log_closed[-t])), numeric(1))
+  -expm1(before + after)
 }
 
 # The JAGS expression of P(gate t open | s open gates before it), with 's' the
@@ -366,25 +378,12 @@
   if(!is.null(gates$dilution)){
     return(exp(gates$dilution$log_slab[1L + as.vector(open %*% 2^(seq_len(gates$K) - 1))]))
   }
-  if(!gates$truncated){
-    return(exp(.bt_R2_gate_log_configuration_probability(gates, open)))
-  }
-  # under the truncation the product of the sequential conditionals of the
-  # sampler, with the truncated pair while no gate before is open (each
-  # factor in [0, 1]; no division by the probability of a nonempty
-  # configuration)
-  pairs <- .bt_R2_gate_truncated_pairs(gates$law, gates$K)
-  prob <- rep(1, nrow(open))
-  s <- rep(0, nrow(open))
-  for(t in seq_len(gates$K)){
-    first <- s == 0
-    p_open <- ifelse(first, pairs$open[[t]], .bt_R2_gate_probability(gates, t, s))
-    p_closed <- ifelse(first, pairs$closed[[t]], .bt_R2_gate_closed_probability(gates, t, s))
-    prob <- prob * ifelse(open[, t], p_open, p_closed)
-    s <- s + open[, t]
+  base <- exp(.bt_R2_gate_log_configuration_probability(gates, open))
+  if(gates$truncated){
+    base <- ifelse(rowSums(open) == 0, 0, base / .bt_R2_gate_nonempty_probability(gates))
   }
 
-  prob
+  base
 }
 
 # Marginal prior probabilities of the budget being on (some signal) and of
@@ -607,10 +606,11 @@ is.prior.R2_budget <- function(x){
     lines <- c(lines, paste0(nodes$gates[[t]], " ~ dbern(", probability, ")"))
   }
   # the budget indicator: the spike-and-slab total, or any gate open. (The
-  # sampler takes one side of each inclusion law, dbern(p): only the open
-  # probability is computable there, so a closed probability below the
-  # resolution of p, as of a Beta(1e17, 1) law, has no closed draws in JAGS
-  # or in the R twin; the prior laws carry it as the pair (p, q).)
+  # sampler takes one side of each inclusion law, dbern(p), and carries the
+  # closed side as 1 - p: binding refuses exclusion probabilities below
+  # .bt_R2_exclusion_limit, where it would lose its accuracy. A fit saved by
+  # an earlier build may hold a gate whose closed side rounded away; it had no
+  # closed draws, and its laws take 1 - p, .bt_R2_gate_pi_closed().)
   if(!is.null(gates$spike)){
     if(identical(gates$spike$type, "beta")){
       lines <- c(lines, paste0(nodes$inclusion, " ~ dbeta(", num(gates$spike$a), ", ", num(gates$spike$b), ")"),
@@ -729,7 +729,8 @@ is.prior.R2_budget <- function(x){
 # coordinate in the normal range (at least 2^-1022) that needs E > 2^53, and
 # otherwise subnormal open coordinates; S is subnormal, with fewer significant
 # bits, where E_open / E < 2^-1022. The product r S underflows only where the
-# total itself is below the double range.
+# total itself is below the double range; a share at the smallest subnormal
+# (2^-1074) still gives zero where r S rounds to zero (r at most 1/2).
 .bt_R2_remove_realized_total <- function(r, open_eta, all_eta){
   share <- open_eta / (all_eta + (all_eta == 0))
   r * share / (1 - r + r * share + (share == 0))
