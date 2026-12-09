@@ -15,6 +15,9 @@
 #' Derived-draw views are refused with
 #' \code{BayesTools_draws_view_inference_unavailable} (also
 #' \code{BayesTools_draws_view_unavailable}); use \code{fit$original_fit}.
+#' Draws of applied quantities (draw metadata \code{apply_modifiers = TRUE},
+#' [parameter_draws()]) are refused with
+#' \code{BayesTools_apply_modifiers_supplied}.
 #' @param log_posterior function that takes a named list of samples, the data,
 #' and additional list of parameters passed as \code{...} as input and
 #' returns the log of the unnormalized posterior density of the model part

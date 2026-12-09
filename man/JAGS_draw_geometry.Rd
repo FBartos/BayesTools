@@ -40,7 +40,8 @@ JAGS_with_draws(fit, draws)
 
 \item{draws}{replacement draws coercible to a \code{coda::mcmc.list}: draws of
 the fitted coordinates (draws of applied quantities, draw metadata
-\code{apply_modifiers = TRUE}, are refused).}
+\code{apply_modifiers = TRUE} on the draws or on any chain of a list of them,
+are refused).}
 
 \item{x}{a fitted model or a derived-draw view.}
 

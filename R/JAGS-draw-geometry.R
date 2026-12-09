@@ -52,7 +52,8 @@
 #' @param include_internal whether internal coordinates may be returned.
 #' @param draws replacement draws coercible to a `coda::mcmc.list`: draws of
 #'   the fitted coordinates (draws of applied quantities, draw metadata
-#'   `apply_modifiers = TRUE`, are refused).
+#'   `apply_modifiers = TRUE` on the draws or on any chain of a list of them,
+#'   are refused).
 #'
 #' @return `JAGS_draw_geometry()` returns a `BayesTools_draw_geometry` list.
 #' `JAGS_draw_geometry_schema()` returns field descriptions.

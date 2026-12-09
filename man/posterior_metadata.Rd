@@ -100,12 +100,18 @@ with their formula modifiers (\code{multiply_by}) applied (a selection of
 \code{parameter_catalog(fit, apply_modifiers = TRUE)}), \code{FALSE} when
 they are the declared quantities. Draws with applied modifiers carry no
 coefficient-space linear weights. Every chain of the draws of
-\code{\link[=parameter_draws]{parameter_draws()}} of an applied selection records \code{TRUE}, and supplied draws that record
-\code{TRUE} are refused where draws of the fitted coordinates or samples
-enter (\code{\link[=parameter_draws]{parameter_draws()}}, \code{\link[=JAGS_with_draws]{JAGS_with_draws()}},
-\code{\link[=JAGS_evaluate_deterministic]{JAGS_evaluate_deterministic()}}, \code{\link[=parameter_gate_states]{parameter_gate_states()}}, the
-ensemble and marginal estimates tables; class
-\code{BayesTools_apply_modifiers_supplied}).}
+\code{\link[=parameter_draws]{parameter_draws()}} of an applied selection of a fit with a modifier
+records \code{TRUE} (the draws of a fit without one are its fitted
+coordinates and record \code{FALSE}), and supplied draws that record
+\code{TRUE}, on themselves or on any element of a list of them, are
+refused where draws of the fitted coordinates or samples enter
+(\code{\link[=parameter_draws]{parameter_draws()}}, \code{\link[=JAGS_with_draws]{JAGS_with_draws()}},
+\code{\link[=JAGS_evaluate_deterministic]{JAGS_evaluate_deterministic()}}, \code{\link[=JAGS_deterministic_evaluator]{JAGS_deterministic_evaluator()}},
+\code{\link[=parameter_gate_states]{parameter_gate_states()}}, \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}},
+\code{\link[=random_allocation_weights]{random_allocation_weights()}}, \code{\link[=random_allocation_variance_shares]{random_allocation_variance_shares()}},
+\code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}, \code{\link[=JAGS_bridgesampling_posterior]{JAGS_bridgesampling_posterior()}},
+\code{\link[=JAGS_marglik_priors_rows]{JAGS_marglik_priors_rows()}}, the ensemble and marginal estimates
+tables; class \code{BayesTools_apply_modifiers_supplied}).}
 \item{\code{"declared_modifiers"}}{\code{TRUE} when the draws of
 \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} or \code{\link[=parameter_plot_samples]{parameter_plot_samples()}} come from a fit
 that declares formula modifiers (\code{multiply_by}); the functions that do

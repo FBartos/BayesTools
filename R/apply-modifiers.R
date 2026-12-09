@@ -447,9 +447,7 @@
     sides <- lapply(columns, function(side) unique(record[side]))
     declarations <- unique(unlist(sides, recursive = FALSE))
     combined <- if(identical(predictor_scale, "original")){
-      .bt_apply_modifiers_combined_columns(fit, parameter, random_term,
-                                           .bt_apply_modifiers_sd_leaf(random_term, list(index = 1L)),
-                                           rows = unique(unlist(columns)))
+      .bt_apply_modifiers_combined_columns(fit, parameter, random_term, rows = unique(unlist(columns)))
     }
     if(!is.null(combined)){
       route <- "effective"
@@ -597,8 +595,12 @@
 # from the fitted to the original coefficients, .random_sd_unscale_matrix());
 # NULL for a block that the original predictor scale leaves unchanged. A block
 # without that map (an unidentified design) combines all its columns: the
-# extraction of its quantities raises the classed refusal of the map.
-.bt_apply_modifiers_combined_columns <- function(fit, parameter, random_term, leaf, rows = NULL){
+# extraction of its quantities raises the classed refusal of the map. ('leaf'
+# also finds the block among the unscaling groups of the formula: by default
+# its first SD leaf.)
+.bt_apply_modifiers_combined_columns <- function(fit, parameter, random_term,
+                                                 leaf = .bt_apply_modifiers_sd_leaf(random_term, list(index = 1L)),
+                                                 rows = NULL){
 
   scale <- .bt_apply_modifiers_formula_scale(fit, parameter)
   if(is.null(scale) || length(scale) == 0L){

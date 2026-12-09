@@ -351,9 +351,11 @@
 #'   correlation times the signs of the multipliers of the pair; a multiple
 #'   correlation `cor_total` stays nonnegative), and are the
 #'   declared ones when the multipliers are certified positive from their
-#'   declarations or the pair has one multiplier (such a correlation has no
-#'   modifier, so [parameter_mixed_posterior()] and `parameter_transform()`
-#'   serve it exactly). An applied original-scale quantity of a block whose
+#'   declarations or the pair has one multiplier (such a correlation keeps
+#'   its declared law, so [parameter_mixed_posterior()] and
+#'   `parameter_transform()` serve it as declared; on the original scale its
+#'   draws are read from the effective covariance of its two rows, equal to
+#'   the declared ones to rounding). An applied original-scale quantity of a block whose
 #'   original-scale map is not identified is refused (class
 #'   `BayesTools_formula_transform_unavailable`); variance and allocation
 #'   shares, quantities without a modifier, the intercepts, R-squared
@@ -385,8 +387,8 @@
 #'   source coordinates. This lets downstream summaries evaluate a selected semantic
 #'   quantity on an already materialized posterior sample. Draws that record
 #'   applied quantities (draw metadata `apply_modifiers = TRUE`, as every chain
-#'   of `parameter_draws()` of an applied selection does) are refused (class
-#'   `BayesTools_apply_modifiers_supplied`).
+#'   of `parameter_draws()` of an applied selection of a fit with a modifier
+#'   does) are refused (class `BayesTools_apply_modifiers_supplied`).
 #'   A single \code{coda::mcmc} matrix retains its recorded sampling timing;
 #'   plain matrices use the default timing.
 #'   Ordered quantities also require the total, Gamma allocation and component

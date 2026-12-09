@@ -299,7 +299,9 @@ bridgesampling_object <- function(logml = -Inf, improper_priors = NULL){
 #' by removing unnecessary parameters and attaching lower and upper
 #' bounds of parameters based on a list of prior distributions.
 #'
-#' @param posterior matrix of mcmc samples from the posterior distribution.
+#' @param posterior matrix of mcmc samples from the posterior distribution
+#' (draws of applied quantities, draw metadata \code{apply_modifiers = TRUE},
+#' are refused with \code{BayesTools_apply_modifiers_supplied}).
 #' @param prior_list named list of prior distributions. Names correspond to
 #' parameter names owned by BayesTools priors and determine the posterior
 #' columns retained for bridge sampling together with their bounds.

@@ -2033,14 +2033,21 @@ variance or correlation takes its declarations, gating and the multipliers
 it requires of supplied draws (checked before the other coordinates) from
 the columns its own rows combine, and under `TRUE` a supplied one without
 that route refuses by name a block multiplier its declared evaluation
-reads; a block without a modifier builds no map,
+reads (block multipliers match by exact coordinate, `v[2]`, or name; the
+multipliers read are passed to the evaluation from their lookup, so an
+omitted point-prior column is its value); a block without a modifier builds no map,
 and a modified block without one refuses its applied original-scale
 quantities (`BayesTools_formula_transform_unavailable`). The other
 applied correlations are the declared ones times the signs of the multipliers
 of the pair (`modifier$sign`), and a correlation whose multiplier product is
-certified positive from the declarations has no modifier (on the original
-scale, only when the declared route reads its multipliers: one that is JAGS
-data keeps the effective route); a multiple
+certified positive from the declarations has no modifier on the fitted
+scale; on the original scale of a scaled block it keeps its declared law
+(`modifier$declared_law`: display, support, and the functions without
+applied modifiers read its declared row) and is read from the effective
+covariance of its two rows, which needs only the multipliers of the columns
+they combine, where the declared route reads every multiplier of the block
+(one whose pair has a JAGS data multiplier, which the declared route cannot
+read, is a modifier with the effective route); a multiple
 correlation (`cor_total`, sign invariant) has none on the fitted scale and is
 read from the effective covariance where the original scale mixes columns. A
 coordinate quantity whose dependencies are all declared multiplied columns
@@ -2066,13 +2073,18 @@ selections follow the declared quantity only where no applied law is needed.
 Internal helpers take the switch without a default; bridge sampling, the SD
 and atom unscaling of the stored laws and the provider's prior draws pass
 `FALSE`. The fitted-scale map, plan and prior-density caches key on it.
-Every chain of `parameter_draws()` of an applied selection records
-`apply_modifiers = TRUE` (the declared draws keep the chains of the start
-commit), and draws or samples that record `TRUE` are refused where supplied
-draws enter (`.bt_apply_modifiers_supplied_check()`: `model_samples`,
+Every chain of `parameter_draws()` of an applied selection of a fit with a
+modifier (`.bt_fit_has_modifiers()`) records `apply_modifiers = TRUE` (the
+declared draws, and the draws of a fit without a modifier, keep the chains
+of the start commit), and draws or samples that record `TRUE`, on
+themselves or on an element of a list at any depth, are refused where
+supplied draws enter (`.bt_apply_modifiers_supplied_check()`, which reads
+the marker without the value fingerprint: `model_samples`,
 `JAGS_with_draws()`, the deterministic evaluator and
-`.bt_deterministic_draws_matrix()`, the allocation and formula draws, and the
-ensemble and marginal tables on the list as supplied;
+`.bt_deterministic_draws_matrix()`, the allocation and formula draws, the
+ensemble and marginal tables on the list as supplied, and the bridge
+sampling entries `JAGS_bridgesampling()` before its chains are merged,
+`JAGS_bridgesampling_posterior()` and the row-wise prior evaluator;
 `BayesTools_apply_modifiers_supplied`). The samples of
 `parameter_mixed_posterior()` and `parameter_plot_samples()` of a fit with a
 modifier record `declared_modifiers` (their element priors no longer carry

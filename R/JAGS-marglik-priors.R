@@ -7,7 +7,9 @@
 #' @param samples samples provided by the bridgesampling function. Supply one
 #' named posterior row to `JAGS_marglik_priors()` and a named matrix or data
 #' frame to `JAGS_marglik_priors_rows()`. Row-wise samples must have real
-#' numeric columns.
+#' numeric columns; draws of applied quantities (draw metadata
+#' `apply_modifiers = TRUE`) are refused with
+#' `BayesTools_apply_modifiers_supplied`.
 #' @param prior_list named list of model-level prior distributions. For
 #' `JAGS_marglik_priors_formula()`, optional model priors whose shared ordered
 #' allocations have already been included by `JAGS_marglik_priors()`.
