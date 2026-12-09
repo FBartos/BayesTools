@@ -2032,10 +2032,15 @@ declared SD), as are the applied
 correlations of such a block (the signed effective covariance); the other
 applied correlations are the declared ones times the signs of the multipliers
 of the pair (`modifier$sign`), and a correlation whose multiplier product is
-certified positive from the declarations has no modifier. A coordinate
-quantity whose dependencies are all declared multiplied columns (the total of
-an ordered prior, the slab value `<term>_variable` of a spike-and-slab) is
-multiplied like its coefficients. Variance and allocation shares, intercepts,
+certified positive from the declarations has no modifier; a multiple
+correlation (`cor_total`, sign invariant) has none on the fitted scale and is
+read from the effective covariance where the original scale mixes columns. A
+coordinate quantity whose dependencies are all declared multiplied columns
+(the total of an ordered prior, and the value coordinates of the components
+of a mixture or spike-and-slab prior or ordered total that the compiled nodes
+name, `.bt_dnode_prior_mixture()`, `.bt_dnode_ordered_total()`:
+`<term>_variable`, `<term>_component_<k>`, `<term>_ordered_total_variable`)
+is multiplied like its coefficients. Variance and allocation shares, intercepts,
 R2, indicators and inclusion quantities keep their declared draws.
 A fixed coefficient, factor cell or intercept is its fitted coordinate in the
 catalogs of both predictor scales (times `m` when applied; the display scale

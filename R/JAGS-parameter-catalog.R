@@ -331,8 +331,9 @@
 #'   applied (`TRUE`) or are the declared parameters (`FALSE`, the default).
 #'   With `TRUE`, `parameter_draws()` of a selection from the catalog returns
 #'   a fixed coefficient or factor cell with a multiplier `m` as `m * beta`
-#'   (also the total of an ordered prior and the slab value of a
-#'   spike-and-slab), a random-effect or allocated SD as `|m| * sd` and a
+#'   (also the total of an ordered prior, the slab value of a spike-and-slab
+#'   prior or total, and the monitored components of a mixture), a
+#'   random-effect or allocated SD as `|m| * sd` and a
 #'   variance as `m^2 * var`, on either predictor scale. A fixed coefficient, factor cell
 #'   or intercept is its fitted coordinate in the catalogs of both predictor
 #'   scales, under either value (times its multiplier under `TRUE`, as its

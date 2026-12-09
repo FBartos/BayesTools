@@ -306,15 +306,19 @@
       next
     }
     declaration <- c(.bt_apply_modifiers_declaration(multiplier), list(owner = owner))
-    # (and the coordinates in the units of the coefficients: the totals of an
-    # ordered prior and the slab values of a spike-and-slab prior)
+    # (and the coordinates in the units of the coefficients, from the
+    # compiled nodes: the totals of an ordered prior, and the value
+    # coordinates of the components of a mixture or spike-and-slab prior or
+    # total, '<owner>_variable', '<owner>_component_<k>',
+    # '<owner>_ordered_total_variable'; not their indicators)
     columns <- .prior_linear_prior_columns(owner, prior)
-    if(is.prior.ordered(prior)){
+    node <- if(is.prior.ordered(prior)){
       columns <- c(columns, .prior_ordered_total_monitor_names(prior, owner))
+      .bt_dnode_ordered_total(owner, prior)
+    }else if(is.prior.spike_and_slab(prior) || is.prior.mixture(prior)){
+      .bt_dnode_prior_mixture(owner, prior)
     }
-    if(is.prior.spike_and_slab(prior)){
-      columns <- c(columns, .prior_linear_prior_columns(paste0(owner, "_variable"), prior))
-    }
+    columns <- c(columns, unlist(lapply(node$spec$components, `[[`, "coordinates"), use.names = FALSE))
     for(column in columns){
       out[[column]] <- declaration
     }
@@ -371,7 +375,13 @@
   if(identical(key$type, "coordinate") || identical(key$type, "factor_level")){
     # a fixed coefficient or factor cell, and a quantity of declared
     # multiplied coordinates alone (the total of an ordered prior, the slab
-    # value of a spike-and-slab; not its indicator or inclusion probability)
+    # value of a spike-and-slab; not its indicator or inclusion probability);
+    # a monitored mixture component outside the formula map belongs to the
+    # formula whose declarations name it
+    if(!nzchar(parameter)){
+      owners <- names(Filter(function(declared) all(key$dependencies %in% names(declared)), multipliers))
+      parameter <- if(length(owners) == 1L) owners else ""
+    }
     if(!nzchar(parameter) || length(key$dependencies) == 0L ||
        (!identical(quantity$role, "fixed_coefficient") &&
         !all(key$dependencies %in% names(multipliers[[parameter]])))){

@@ -74,8 +74,9 @@ quantities have the formula modifiers of their priors (\code{multiply_by})
 applied (\code{TRUE}) or are the declared parameters (\code{FALSE}, the default).
 With \code{TRUE}, \code{parameter_draws()} of a selection from the catalog returns
 a fixed coefficient or factor cell with a multiplier \code{m} as \code{m * beta}
-(also the total of an ordered prior and the slab value of a
-spike-and-slab), a random-effect or allocated SD as \verb{|m| * sd} and a
+(also the total of an ordered prior, the slab value of a spike-and-slab
+prior or total, and the monitored components of a mixture), a
+random-effect or allocated SD as \verb{|m| * sd} and a
 variance as \code{m^2 * var}, on either predictor scale. A fixed coefficient, factor cell
 or intercept is its fitted coordinate in the catalogs of both predictor
 scales, under either value (times its multiplier under \code{TRUE}, as its

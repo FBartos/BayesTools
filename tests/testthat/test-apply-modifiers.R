@@ -164,14 +164,45 @@ test_that("the total of an ordered prior and the slab value of a spike-and-slab 
     expect_identical(am_draws(fit, name, apply_modifiers = TRUE), am_draws(fit, name))
   }
 
-  # the indexed totals of an interaction, one per slice
+  slab <- function() prior_spike_and_slab(prior("normal", list(0, 1)), prior_inclusion = prior("beta", list(1, 1)))
+  # the indexed totals of an interaction, one per slice, and their slab
+  # values (a spike-and-slab total): an applied total is its indicator times
+  # its applied slab value
   fit <- am_fit(~ x + g * f, list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
     g = prior_factor("normal", list(0, 1), contrast = "treatment"), f = prior_ordered(prior("normal", list(0, 1))),
-    "g:f" = am_scaled(prior_ordered(prior("normal", list(0, 1))), -2)))
+    "g:f" = am_scaled(prior_ordered(slab()), -2)))
+  indicator <- am_posterior(fit)[, "mu_g__xXx__f_ordered_total_indicator"]
+  expect_true(any(indicator == 0) && any(indicator == 1))
   totals <- grep("^mu_g__xXx__f_ordered_total\\[", parameter_catalog(fit)$quantities$canonical_name, value = TRUE)
   expect_gt(length(totals), 1L)
   for(name in totals){
+    slab_name <- sub("_ordered_total[", "_ordered_total_variable[", name, fixed = TRUE)
+    applied_slab <- am_draws(fit, slab_name, apply_modifiers = TRUE)
+    am_expect_close(applied_slab, -2 * am_draws(fit, slab_name))
     am_expect_close(am_draws(fit, name, apply_modifiers = TRUE), -2 * am_draws(fit, name))
+    am_expect_close(am_draws(fit, name, apply_modifiers = TRUE), indicator * applied_slab)
+  }
+
+  # a spike-and-slab total, and the monitored components of a mixture: the
+  # applied coefficient is the applied value of its active component
+  fit <- am_fit(~ x + f + z, list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
+    f = am_scaled(prior_ordered(slab()), "sigma"),
+    z = am_scaled(prior_mixture(list(prior("normal", list(0, 1)), prior("normal", list(0.5, 0.8)))), 2)),
+    add_parameters = c("mu_z_component_1", "mu_z_component_2"))
+  posterior <- am_posterior(fit)
+  sigma <- posterior[, "sigma"]
+  applied_slab <- am_draws(fit, "mu_f_ordered_total_variable", apply_modifiers = TRUE)
+  am_expect_close(applied_slab, sigma * am_draws(fit, "mu_f_ordered_total_variable"))
+  am_expect_close(am_draws(fit, "mu_f_ordered_total", apply_modifiers = TRUE),
+                  posterior[, "mu_f_ordered_total_indicator"] * applied_slab)
+  components <- cbind(am_draws(fit, "mu_z_component_1", apply_modifiers = TRUE),
+                      am_draws(fit, "mu_z_component_2", apply_modifiers = TRUE))
+  am_expect_close(components, 2 * cbind(posterior[, "mu_z_component_1"], posterior[, "mu_z_component_2"]))
+  active <- posterior[, "mu_z_indicator"]
+  expect_true(all(active %in% 1:2) && length(unique(active)) == 2L)
+  am_expect_close(am_draws(fit, "mu_z", apply_modifiers = TRUE), components[cbind(seq_along(active), active)])
+  for(name in c("mu_f_ordered_total_indicator", "mu_z_indicator")){
+    expect_identical(am_draws(fit, name, apply_modifiers = TRUE), am_draws(fit, name))
   }
 
   fit <- am_fits()$applied
