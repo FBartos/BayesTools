@@ -203,7 +203,7 @@ ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975
   check_bool(transform_factors, "transform_factors")
   check_bool(formula_prefix, "formula_prefix")
   check_bool(transform_scaled, "transform_scaled")
-  apply_modifiers <- .bt_apply_modifiers_resolve_samples(apply_modifiers, samples, parameters,
+  apply_modifiers <- .bt_apply_modifiers_resolve_samples(apply_modifiers, samples,
                                                          "ensemble_estimates_table()")
   check_list(formula_scale, "formula_scale", allow_NULL = TRUE)
   .bt_check_transform_scaled_request(samples, transform_scaled, formula_scale)
@@ -763,7 +763,7 @@ marginal_estimates_table <- function(samples, inference, parameters, probs = c(0
   check_char(parameters, "parameters", check_length = 0)
   check_list(samples, "samples", check_names = parameters, all_objects = TRUE, allow_other = TRUE)
   # (samples of applied quantities are refused, .bt_apply_modifiers_resolve_samples())
-  .bt_apply_modifiers_resolve_samples(FALSE, samples, parameters, "marginal_estimates_table()")
+  .bt_apply_modifiers_resolve_samples(FALSE, samples, "marginal_estimates_table()")
   check_list(inference, "inference", check_names = parameters, all_objects = TRUE, allow_other = TRUE)
   check_real(probs, "probs", lower = 0, upper = 1, check_length = 0, allow_NULL = TRUE)
   check_bool(logBF, "logBF", allow_NA = FALSE)

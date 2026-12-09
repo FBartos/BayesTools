@@ -729,6 +729,18 @@ test_that("applied draws are refused wherever supplied draws of the fit enter", 
     expect_error(marginal_estimates_table(list(mu_z = chains), list(mu_z = list()), "mu_z"), class = supplied)
   }
   expect_error(JAGS_deterministic_evaluator(fit)(draws), class = supplied)
+  # a marked chain inside a plain or named list, at any depth
+  for(chains in list(list(draws[[1L]]), list(first = draws[[1L]]))){
+    expect_error(JAGS_with_draws(fit, chains), class = supplied)
+  }
+  for(levels in list(list(intercept = draws[[1L]]), list(first = draws[[1L]], second = draws[[1L]]))){
+    expect_error(marginal_estimates_table(list(mu_z = levels), list(mu_z = lapply(levels, function(level) 1)), "mu_z"),
+                 class = supplied)
+  }
+  declared <- parameter_draws(fit, am_resolve(fit, "mu_z", FALSE))
+  expect_s3_class(JAGS_with_draws(fit, list(first = declared[[1L]])), "BayesTools_draws_view")
+  expect_s3_class(marginal_estimates_table(list(mu_z = list(intercept = declared[[1L]])),
+                                           list(mu_z = list(intercept = 1)), "mu_z"), "BayesTools_table")
   # a list of samples marked as applied, before it is subset to a parameter
   samples <- list(mu_z = as.numeric(as.matrix(draws)))
   posterior_metadata(samples, "apply_modifiers") <- TRUE

@@ -1073,14 +1073,13 @@
 }
 
 # Refuses supplied draws of the fitted coordinates (the argument 'argument' of
-# the caller: a matrix, an mcmc chain or an mcmc.list) that record applied
-# quantities, which are not the fitted coordinates the caller reads. (A
-# marker the caller stripped, as.matrix() of a list of chains, is the
-# caller's.)
+# the caller: a matrix, an mcmc chain, an mcmc.list, or a list of them at any
+# depth) when they or any of their elements record applied quantities, which
+# are not the fitted coordinates the caller reads. (A marker the caller
+# stripped, as.matrix() of a list of chains, is the caller's.)
 .bt_apply_modifiers_supplied_check <- function(model_samples, argument = "model_samples"){
 
-  parts <- if(coda::is.mcmc.list(model_samples)) c(list(model_samples), unclass(model_samples)) else list(model_samples)
-  if(any(vapply(parts, function(part) isTRUE(.bt_meta_get(part, "apply_modifiers")), logical(1)))){
+  if(.bt_apply_modifiers_marked(model_samples)){
     stop(.bt_apply_modifiers_condition(
       paste0(
         "The supplied '", argument, "' are draws of applied quantities ('apply_modifiers = TRUE'), not ",
@@ -1093,18 +1092,24 @@
   invisible(TRUE)
 }
 
-# The value of 'apply_modifiers' for a table of the elements 'parameters' of
-# the samples list 'samples' as the caller supplied it, before it is subset
-# (only FALSE in this version): TRUE is refused for samples that declare a
-# modifier (the list or an element), and samples whose metadata record
-# applied quantities (the list or a selected element) are refused under
-# either value (.bt_apply_modifiers_supplied_check()).
-.bt_apply_modifiers_resolve_samples <- function(apply_modifiers, samples, parameters, caller){
+# Whether 'x' or an element of it (a list of any depth) records applied
+# quantities.
+.bt_apply_modifiers_marked <- function(x){
+
+  isTRUE(.bt_meta_get(x, "apply_modifiers")) ||
+    (is.list(x) && any(vapply(x, .bt_apply_modifiers_marked, logical(1))))
+}
+
+# The value of 'apply_modifiers' for a table of the samples list 'samples'
+# as the caller supplied it, before it is subset (only FALSE in this
+# version): TRUE is refused for samples that declare a modifier (the list or
+# an element), and samples whose metadata record applied quantities (the
+# list or any element of it) are refused under either value
+# (.bt_apply_modifiers_supplied_check()).
+.bt_apply_modifiers_resolve_samples <- function(apply_modifiers, samples, caller){
 
   check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
-  for(part in c(list(samples), unname(samples[parameters]))){
-    .bt_apply_modifiers_supplied_check(part, "samples")
-  }
+  .bt_apply_modifiers_supplied_check(samples, "samples")
 
   .bt_apply_modifiers_resolve(apply_modifiers, caller,
                               has_modifiers = apply_modifiers && .bt_samples_have_modifiers(samples))
