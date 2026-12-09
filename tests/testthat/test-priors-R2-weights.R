@@ -489,6 +489,17 @@ test_that("a rebuild keeps the draws when the inputs give the fitted budget", {
   children <- .wgt_carrier(~ x + (1 | g) + (1 | h), data, budget(random = R2_random()), random = prior_random())
   same(children, ~ x + (1 | g) + (1 | h), data, budget(random = R2_random(weights = 1)), prior_random())
 
+  # unweighted rows of a balanced design in another order: the zero entries
+  # of its metric are rounding noise, compared as correlations
+  set.seed(2)
+  balanced <- expand.grid(f = factor(c("a", "b", "c")), x2 = c(-1.5, -0.5, 0.5, 1.5), replicate = 1:2)
+  balanced$x <- stats::rnorm(nrow(balanced))
+  unweighted <- list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(model = R2_model(sigma = 1)))
+  for(balanced_formula in list(~ x + f, ~ f * x2)){
+    same(.wgt_carrier(balanced_formula, balanced, unweighted), balanced_formula, balanced[sample(nrow(balanced)), ],
+         unweighted)
+  }
+
   # another prior of an independently sampled SD (outside any budget)
   plain <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
   sampled <- function(scale) prior_random(sd = prior("normal", list(0, scale), list(0, Inf)))
@@ -575,6 +586,21 @@ test_that("a rebuild whose inputs give another budget is refused, naming what ch
   # another gate inclusion probability or gate action
   .wgt_refused(JAGS_formula_draws(gated, ~ x1 + x2, "mu", balanced, diluted(inclusion = 0.3)), "its gates")
   .wgt_refused(JAGS_formula_draws(gated, ~ x1 + x2, "mu", balanced, diluted(action = "remove")), "its gate action")
+
+  # predictors in units of 1e-4 and 1e4 within one term: reversing the small
+  # one flips the correlation of the coefficients (+0.149 to -0.149), which a
+  # tolerance on the whole metric would not see (under the normal law the map
+  # holds only the scales, so the metric's correlations alone tell it)
+  units <- data.frame(f = factor(rep(c("base", "large", "small"), each = 10L)),
+                      x = rep(rep(-2:2, 2) + 1, 3) * rep(c(1, 1e4, 1e-4), each = 10L), w = rep(c(1, 1.5, 2, 1.5, 1), 6))
+  for(law in c("exact", "normal")){
+    contrasted <- list(intercept = prior("normal", list(0, 1)),
+                       R2 = prior_R2(model = R2_model(law = law, weights = "w", sigma = 1, contrast = "treatment")))
+    interaction <- suppressMessages(.wgt_carrier(~ x:f, units, contrasted), classes = "BayesTools_formula_reference_zero")
+    .wgt_refused(suppressMessages(JAGS_formula_draws(interaction, ~ x:f, "mu",
+      transform(units, x = ifelse(f == "small", -x, x)), contrasted), classes = "BayesTools_formula_reference_zero"),
+      constants)
+  }
 
   # another convention or concentration of a gated budget, and another
   # allocation, fixed share, or split of a term's random children

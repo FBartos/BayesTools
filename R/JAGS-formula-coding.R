@@ -666,15 +666,24 @@
 # priors (terms with their metric and map, total, allocation, gate core with
 # the dilution table, model, units and gates in stored order) and the
 # R-squared binding of every block it owns (sd_binding$R2); otherwise they
-# refuse with BayesTools_refit_required. Numbers agree within a relative 1e-8
-# in any units (a matrix as a whole, a logarithm by its difference), the rest
-# exactly, without the row weights themselves (their effect is in the
-# constants), the dilution diagnostics, callbacks, environments, and source
-# references. A field that an earlier version did not record reads as this
-# version reads it: an absent gate action as "redistribute", an absent closed
-# probability of a gate as 1 - p; the gate action is compared where it binds
-# (in the units, core and gating records), not in the budget and total records
-# that also hold it where it has no effect.
+# refuse with BayesTools_refit_required. The budgets are compared as
+# resolved, each number on its own scale at 1e-8: a symmetric moment matrix
+# (a metric) by its scales sqrt(diag) relatively and its correlations
+# absolutely, a map by rows relative to the largest entry of the row, a
+# logarithm by its difference, other numbers relatively; the rest exactly.
+# What only records how a budget was written is not compared: the row weights
+# themselves (their effect is in the constants), whether the terms were
+# resolved from the formula ('implicit'), the declared allocation and
+# children weights of R2_random() (resolved in the concentrations and
+# children records; positional concentrations are bound to the term names),
+# the ranges of chain starts ('init_range'), the dilution diagnostics,
+# callbacks, environments, and source references; an omitted dilution
+# exponent is 0 (.bt_R2_budget_dilution()). A field that an earlier version
+# did not record reads as this version reads it: an absent gate action as
+# "redistribute", an absent closed probability of a gate as 1 - p; the gate
+# action is compared where it binds (in the units, core and gating records),
+# not in the budget and total records that also hold it where it has no
+# effect.
 .bt_formula_rebuilt_R2_budget_check <- function(stored, rebuilt, context){
 
   records <- function(design){
@@ -726,9 +735,23 @@
       a <- as.vector(x)
       b <- as.vector(y)
       finite <- is.finite(a) & is.finite(b)
-      scale <- if(startsWith(path[[length(path)]], "log_")) 1 else
-        if(is.matrix(x)) max(abs(c(a[finite], b[finite])), 0) else pmax(abs(a), abs(b))[finite]
-      if(!identical(a[!finite], b[!finite]) || any(abs(a - b)[finite] > 1e-8 * scale)) return(path)
+      moments <- function(m) isSymmetric(unname(m)) && all(diag(m) > 0)
+      scale <- if(startsWith(path[[length(path)]], "log_")) rep(1, length(a)) else pmax(abs(a), abs(b))
+      if(is.matrix(x) && identical(dim(x), dim(y)) && all(finite)){
+        if(moments(x) && moments(y)){
+          # (the scales, then the correlations, so that the zero entries of a
+          # balanced design carry no rounding noise)
+          size_x <- sqrt(diag(x))
+          size_y <- sqrt(diag(y))
+          a <- c(size_x, x / outer(size_x, size_x))
+          b <- c(size_y, y / outer(size_y, size_y))
+          scale <- c(pmax(size_x, size_y), rep(1, length(x)))
+        }else{
+          scale <- rep(pmax(apply(abs(x), 1L, max), apply(abs(y), 1L, max)), ncol(x))
+        }
+        finite <- rep(TRUE, length(a))
+      }
+      if(!identical(a[!finite], b[!finite]) || any(abs(a - b)[finite] > 1e-8 * scale[finite])) return(path)
     }else if((!is.list(x) || !is.list(y)) && !identical(x, y)){
       return(path)
     }
