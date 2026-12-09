@@ -673,8 +673,11 @@ print.R2_random <- function(x, ...){
 }
 
 # The split record of a budget that the owned blocks read: the variance
-# source, the allocation, and for every block the children of its terms.
-.bt_R2_random_split_record <- function(budget, parameter, unit_records, n_units, total_name, allocation_name){
+# source, the allocation, and for every block the children of its terms; with
+# row weights (.bt_R2_formula_weights()) also the weights, which the SD
+# specification of a block reads and does not store (.bt_R2_random_sd_spec()).
+.bt_R2_random_split_record <- function(budget, parameter, unit_records, n_units, total_name, allocation_name,
+                                       weights = NULL){
 
   blocks <- list()
   for(block in budget$random_tree$blocks){
@@ -693,7 +696,7 @@ print.R2_random <- function(x, ...){
     blocks[[block$block]] <- list(block = block$block, intercept = block$intercept, children = children)
   }
 
-  list(
+  record <- list(
     budget          = budget$name,
     parameter       = parameter,
     # an external total (R/priors-R2-source.R) has no residual scale: its SDs
@@ -705,6 +708,10 @@ print.R2_random <- function(x, ...){
     eta             = if(n_units > 1L) paste0(.JAGS_prior_dirichlet_eta_name(allocation_name), "[", seq_len(n_units), "]") else character(),
     blocks          = blocks
   )
+  if(!is.null(weights)){
+    record$weights <- weights
+  }
+  record
 }
 
 # The SD binding of a block that a budget owns, before its SD leaves are
@@ -797,10 +804,14 @@ print.R2_random <- function(x, ...){
 # The SDs of an owned block
 
 # Second moment of a child: the sum over its design columns of their mean
-# squares over the fitted rows.
-.bt_R2_random_second_moment <- function(model_matrix, columns){
+# squares over the fitted rows, weighted by the row weights 'weights' of the
+# budget (NULL: every row once, the arithmetic of earlier versions).
+.bt_R2_random_second_moment <- function(model_matrix, columns, weights = NULL){
 
-  sum(colMeans(model_matrix[, columns, drop = FALSE]^2))
+  if(is.null(weights)){
+    return(sum(colMeans(model_matrix[, columns, drop = FALSE]^2)))
+  }
+  sum(colSums(model_matrix[, columns, drop = FALSE]^2 * weights)) / sum(weights)
 }
 
 # The SD specification of a block whose SDs a budget owns: one deterministic
@@ -815,6 +826,13 @@ print.R2_random <- function(x, ...){
   record <- sd_binding$R2
   block <- record$block
   n_columns <- ncol(model_matrix)
+  # the row weights of the budget enter the second moments only
+  weights <- record$weights
+  record$weights <- NULL
+  if(!is.null(weights) && length(weights) != nrow(model_matrix)){
+    stop("Internal error: the row weights of the R-squared budget do not match the rows of random-effect block '",
+         block$block, "'.", call. = FALSE)
+  }
   leaves <- .bt_random_effect_resolved_sd_leaves(
     parameter = parameter,
     model_matrix = model_matrix,
@@ -837,7 +855,7 @@ print.R2_random <- function(x, ...){
          "' do not match the R-squared budget's random children.", call. = FALSE)
   }
   second_moments <- vapply(names(block$children), function(key){
-    .bt_R2_random_second_moment(model_matrix, which(column_keys == key))
+    .bt_R2_random_second_moment(model_matrix, which(column_keys == key), weights)
   }, numeric(1))
   for(key in names(second_moments)){
     if(!is.finite(second_moments[[key]]) || second_moments[[key]] <= 0){

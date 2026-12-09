@@ -67,6 +67,24 @@ admitted sum underflows is not refused; it is never drawn. A single component
 is never refused. Consumers use the stored weights as they are and never
 rescale them.
 
+`R2_model(weights = )` names a column of the formula data holding row
+weights: a row of weight `w` counts as `w` observations with residual
+variance `sigma^2 / w`, so every row average of the budget is weighted: the
+metric `G_t = sum w (x - xbar_w)(x - xbar_w)' / sum w` (`.bt_R2_metric()`),
+the second moments of owned random-effect children and the dilution
+geometry. Binding reads the column from the raw formula data
+(`.bt_R2_formula_weights()`; `formula_scale` standardizes unweighted) and
+refuses (`BayesTools_R2_weights_invalid`, also `BayesTools_R2_invalid`) a
+missing or non-numeric column, a weight that is zero, negative, missing or
+infinite (rows are never dropped), weights below the double range after
+scaling, and budgets of one formula that declare different weights. It
+divides the weights by a power of two (exact) and returns `NULL` for equal
+weights, so equal weights and none take the unweighted arithmetic bit for
+bit. The weights are not stored with the bound priors or blocks; an
+`R2_model` without the field (every one saved by earlier builds) is
+unweighted (`.bt_R2_weights_name()`). `random_variance_allocation()` averages
+no rows and cannot share a block with a budget, so it takes no weights.
+
 A gated or spiked R² budget has one gate law, read through
 `.bt_R2_gate_marginals()`, `.bt_R2_core_states()`, `.bt_R2_core_rate_law()`
 and `.bt_R2_core_draws()`; consumers do not reconstruct it from `gates$law`.
@@ -179,8 +197,8 @@ slopes without a fixed part) and each unit's children, (block, term) pairs;
 the random-intercept unit is keyed `(random intercept)`, which no term key
 can be, and keeps the public label `random_intercept`;
 the block's SD-spec step computes each child's second moment `m` (the sum
-over its columns of `mean(z^2)` on the fitted rows of the block's
-`model_matrix`) and asserts that the block's terms match the tree. A term
+over its columns of the mean of `z^2` over the fitted rows of the block's
+`model_matrix`, weighted by the budget's row weights) and asserts that the block's terms match the tree. A term
 with children reads its fixed share (a Beta or a point, its own prior-list
 entry `<budget>_fixed_share_<term>`) in its coefficient node; a unit with
 two or more children has a Dirichlet `<budget>_children_<unit>`. Every

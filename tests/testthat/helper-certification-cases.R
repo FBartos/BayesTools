@@ -81,6 +81,10 @@ bayestools_certification_cases <- function() {
       description = "Configuration probabilities of a gated three-term R-squared budget against bridge-sampled single-model fits under both gate actions.",
       native      = TRUE
     ),
+    `R2-weights` = list(
+      description = "R-squared budgets over row weights in live fits: prior draws and posteriors of integer weights against the expanded rows, and a bridge-sampling Bayes factor of a weighted regression against independent quadrature.",
+      native      = TRUE
+    ),
     `sampler-policy` = list(
       description = "Sampler policies of JAGS_fit() in seeded live fits: 'default' and 'jags' against the fits without a policy or without sampler declarations, the mean-centering rule against explicit mean-centering, and the record through saving, extension and the bridge-sampling rebuild.",
       native      = TRUE

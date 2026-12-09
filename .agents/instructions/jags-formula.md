@@ -1825,7 +1825,10 @@ are unchanged.
 A diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
 fitted model matrix (after `formula_scale`; directions present in every
 configuration are projected out, the intercept only when it is uncertain and
-then by two-pass centering) and keeps every existing node. The joint columns
+then by two-pass centering) and keeps every existing node. With row weights
+the centering is weighted and the rows are multiplied by `sqrt(w)` before
+the reduction, so the Euclidean geometry is the weighted one; the room
+`n - rank` keeps the row count. The joint columns
 are reduced to a small factor by a tree of Householder QRs over row chunks
 of `max(h0, 2 p)` rows (`.bt_R2_dilution_reduce()`,
 `.bt_R2_dilution_leaf_height`); numerical ranks and log-determinant errors
