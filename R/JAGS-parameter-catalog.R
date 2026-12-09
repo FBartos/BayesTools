@@ -345,7 +345,8 @@
 #'   combines fitted columns with different multipliers is that of the
 #'   effective covariance `M diag(m) Sigma diag(m) M'`. Correlations are those
 #'   of the signed effective covariance (on the fitted scale the declared
-#'   correlation times the signs of the multipliers of the pair), and are the
+#'   correlation times the signs of the multipliers of the pair; a multiple
+#'   correlation `cor_total` stays nonnegative), and are the
 #'   declared ones when the multipliers are certified positive from their
 #'   declarations or the pair has one multiplier; variance and allocation
 #'   shares, quantities without a modifier, the intercepts, R-squared

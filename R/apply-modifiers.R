@@ -432,15 +432,17 @@
     record <- lapply(random_term$sd_multiply_by, function(multiplier){
       if(is.null(multiplier)) list(type = "constant", value = 1) else .bt_apply_modifiers_declaration(multiplier)
     })
-    columns <- if(identical(key$evaluator, "rho")) list(seq_along(record), seq_along(record)) else
-      lapply(.bt_random_effect_correlation_rows(random_term)[[key$index]]$elements, `[[`, "columns")
+    row <- if(!identical(key$evaluator, "rho")) .bt_random_effect_correlation_rows(random_term)[[key$index]]
+    columns <- if(is.null(row)) list(seq_along(record), seq_along(record)) else lapply(row$elements, `[[`, "columns")
     sides <- lapply(columns, function(side) unique(record[side]))
     declarations <- unique(unlist(sides, recursive = FALSE))
-    sign_free <- length(declarations) == 1L || all(vapply(declarations, .bt_apply_modifiers_positive,
-                                                          logical(1), fit = fit, context = context))
     combined <- if(identical(predictor_scale, "original")){
       .bt_apply_modifiers_combined_columns(fit, parameter, random_term, .bt_apply_modifiers_sd_leaf(random_term, list(index = 1L)))
     }
+    # (a multiple correlation sqrt(r' R_ff^-1 r) is invariant to the signs of
+    # its coordinates: unchanged unless the original scale mixes columns)
+    sign_free <- (identical(row$type, "total") && is.null(combined)) || length(declarations) == 1L ||
+      all(vapply(declarations, .bt_apply_modifiers_positive, logical(1), fit = fit, context = context))
     if(!is.null(combined)){
       route <- "effective"
       declarations <- unique(record)

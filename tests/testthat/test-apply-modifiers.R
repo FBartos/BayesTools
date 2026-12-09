@@ -463,6 +463,25 @@ test_that("applied correlations are those of the signed effective covariance", {
     expect_error(am_draws(fit, correlation(fit, scale), scale, TRUE), class = "BayesTools_apply_modifiers_gated")
   }
 
+  # a multiple correlation sqrt(r' R_ff^-1 r) does not change sign: the
+  # intercept SD times -1 in `(1 + f | g)` (three levels), against the
+  # fitted correlation matrix; the correlations with a level do change sign
+  fit <- am_fit(~ x + f + (1 + f | g), list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
+    f = prior_factor("mnormal", list(0, 1), contrast = "meandif")),
+    prior_random(g = random_block(sd = am_sd_prior(), parameterization = "noncentered",
+                                  terms = list(intercept = am_scaled(am_sd_prior(), "direction")))),
+    prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf)), direction = prior("point", list(-1))))
+  posterior <- am_posterior(fit)
+  R_names <- paste0("mu__xREx__g_xRE_CORx_R[", rep(1:3, 3), ",", rep(1:3, each = 3), "]")
+  direct <- apply(posterior[, R_names], 1, function(values){
+    R <- matrix(values, 3L)
+    sqrt(drop(crossprod(R[2:3, 1], solve(R[2:3, 2:3], R[2:3, 1]))))
+  })
+  for(scale in c(TRUE, FALSE)){
+    am_expect_close(am_draws(fit, "(mu) cor_total(intercept,f)", scale, TRUE), direct, 1e-10)
+    am_expect_close(am_draws(fit, "(mu) cor(intercept,f[b])", scale, TRUE), -am_draws(fit, "(mu) cor(intercept,f[b])", scale))
+  }
+
   # multipliers certified positive (sigma and 2): the declared correlation,
   # also for the functions without applied laws
   fit <- am_fits()$mixed
