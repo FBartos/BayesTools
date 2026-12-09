@@ -881,11 +881,13 @@ parameter_draws.BayesTools_fit <- function(object, selection,
     draws <- .bt_apply_modifiers_multiply(object, draws, quantities, model_samples)
   }
   # (applied draws also on every chain, which can be supplied as draws
-  # again; the declared chains stay those of the start commit)
-  if(apply_modifiers) for(chain in seq_along(draws)){
+  # again; the declared chains stay those of the start commit, as do the
+  # draws of a fit without a modifier, which are its fitted coordinates)
+  marked <- apply_modifiers && .bt_fit_has_modifiers(object)
+  if(marked) for(chain in seq_along(draws)){
     draws[[chain]] <- .bt_meta_set(draws[[chain]], "apply_modifiers", TRUE)
   }
-  draws <- .bt_meta_set(draws, "apply_modifiers", apply_modifiers)
+  draws <- .bt_meta_set(draws, "apply_modifiers", marked)
   supports <- stats::setNames(quantities$support, quantities$canonical_name)
   supports <- supports[!vapply(supports, is.null, logical(1))]
   if(length(supports) > 0L){

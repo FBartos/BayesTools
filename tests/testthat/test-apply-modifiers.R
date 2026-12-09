@@ -715,6 +715,15 @@ test_that("applied draws are marked on every chain and refused as supplied draws
   chain[1L, 1L] <- chain[1L, 1L] + 1
   expect_identical(as.numeric(as.matrix(parameter_draws(fit, declared, model_samples = chain))),
                    as.numeric(chain[, 1L]))
+
+  # the draws of a fit without a modifier are its fitted coordinates under
+  # either switch: they mark nothing and are supplied draws again
+  plain <- am_fits()$plain
+  applied_plain <- parameter_draws(plain, am_resolve(plain, "mu_z", FALSE, TRUE))
+  expect_identical(applied_plain, parameter_draws(plain, am_resolve(plain, "mu_z", FALSE)))
+  expect_identical(as.numeric(as.matrix(parameter_draws(plain, am_resolve(plain, "mu_z", FALSE),
+                                                        model_samples = applied_plain[[1L]]))),
+                   as.numeric(applied_plain[[1L]]))
 })
 
 test_that("applied draws are refused wherever supplied draws of the fit enter", {
