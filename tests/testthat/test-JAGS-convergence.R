@@ -2068,14 +2068,16 @@ test_that("an undeclared random-effect slab name keeps the sampled fallback", {
 
 # Two chains of prior draws of a gated R-squared budget (a spike-and-slab total
 # and gates on two terms); 'modify' changes the draw matrix of each chain.
-.convergence_R2_fit <- function(gate_action, modify = identity, n = 1000L){
+.convergence_R2_fit <- function(gate_action, modify = identity, n = 1000L, name = "Signal"){
 
   data <- data.frame(x = seq_len(8), z = rev(seq_len(8)) %% 3)
   budget <- prior_R2(
     total = prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = prior("spike", list(0.5))),
     inclusion = prior("beta", list(2, 2)), gate_action = gate_action, model = R2_model(sigma = 1)
   )
-  info <- JAGS_formula(~ x + z, "mu", data, list(intercept = prior("normal", list(0, 1)), Signal = budget))
+  priors <- list(intercept = prior("normal", list(0, 1)))
+  priors[[name]] <- budget
+  info <- JAGS_formula(~ x + z, "mu", data, priors)
   set.seed(61)
   chains <- lapply(seq_len(2L), function(i){
     coda::mcmc(modify(.generate_prior_sample_matrix(info$prior_list, n)))
@@ -2131,6 +2133,14 @@ test_that("the full-model R-squared of a budget is checked only when requested",
   expect_true(total %in% names(default_block))
   expect_false(full %in% names(default_block))
   expect_gt(block_Rhat(full)[[full]], 1.5)
+
+  # The node comes from the declared budget, not from its name: the realized
+  # total of a budget named 'Signal_full' is 'mu_Signal_full', its full-model
+  # R-squared 'mu_Signal_full_full'.
+  named <- .convergence_R2_fit("remove", name = "Signal_full")
+  states <- .convergence_states(JAGS_check_convergence(named, max_error = NULL))
+  expect_identical(unname(states[c("mu_Signal_full", "mu_Signal_full_full")]),
+                   c("assessable", "not_requested"))
 })
 
 test_that("budgets without a full-model R-squared node keep their default selection", {
