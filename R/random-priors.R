@@ -425,16 +425,31 @@
 #' compiles the others noncentered (a marginalized block stays marginalized),
 #' including the blocks whose SDs or SD multipliers can be zero and those with
 #' a `multiply_by` parameter that is not established to be nonzero (see
-#' above).
+#' above). It also compiles the structured blocks `cs()`, `hcs()`, `ar1()`,
+#' and `har()` noncentered, which usually mix better that way; their own
+#' `random_block(parameterization = "mean_centered")` mean-centers them.
 #' Blocks are translated coarser groupings first (a block before the blocks
 #' nested in it), then in formula order. Once the SDs and structure of each
 #' block are checked, the first block in this order that has nothing left to
 #' absorb or a rank-deficient design is compiled noncentered and the others
 #' are translated again without it, until every remaining block can be
-#' mean-centered; then a block left out for having nothing to absorb is added
-#' back, the first in this order first, whenever every block can be
+#' mean-centered. A block's own `random_block(parameterization =
+#' "mean_centered")` request outranks the top-level default: when a block that
+#' requests it has nothing left to absorb and no parent, the blocks left to
+#' the default that come before it in this order are tried one at a time,
+#' each by translating all blocks again without that block alone, and the
+#' first whose leaving out lets every such request be met is compiled
+#' noncentered, with a reason that names the block whose request it yields
+#' to (`~ x + (1 | k) + ar1(t | h)` with a request on `h` compiles `k`
+#' noncentered and mean-centers `h` around the intercept); when no single
+#' block does, the request is refused. The model is then the one of a
+#' `random_block(parameterization = "noncentered")` request on that block,
+#' unless the step below adds it back. Then a block left out for having
+#' nothing to absorb is added back, the first in this order first (a block
+#' left out for a request last), whenever every block can be
 #' mean-centered with it (it may, for example, become the parent of a
-#' remaining nested block), until none can be added. No block that was left
+#' remaining nested block), until none can be added; the model is then the
+#' one of noncentered requests on the blocks that stay out. No block that was left
 #' out can then be added on its own, but there is no joint search: left-out
 #' blocks that could only be mean-centered together stay noncentered, while
 #' `random_block()` requests of them all may compile. Ties go by this order:
@@ -444,7 +459,14 @@
 #' parent block is already linked). The resulting blocks are
 #' mean-centered exactly as `random_block(parameterization = "mean_centered")`
 #' requests of their own would mean-center them, so the two specifications
-#' compile the same model. The fitted random-effect
+#' compile the same model. The noncentered default of structured blocks
+#' yields to these requests: when the steps above refuse a request, they are
+#' run once more with the structured blocks left to the default treated like
+#' the other blocks, and that result is used when it refuses no request; a
+#' structured block it mean-centers records the block it yields to
+#' (`~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t | h)`, with `h` nested in
+#' `g` and a request on `h`, mean-centers `g` around the intercept as the
+#' parent of `h`). The fitted random-effect
 #' metadata records `"mean_centered"` as requested for every such block, its
 #' resolved parameterization, that the request came from the top-level
 #' default (`parameterization_origin = "default"`; `"explicit"` for other
@@ -477,8 +499,10 @@
 #'   `"noncentered"`, `"centered"`, `"mean_centered"`, or `"auto"`. The
 #'   top-level value is inherited by blocks without an explicit
 #'   `random_block()` override; a top-level `"mean_centered"` compiles the
-#'   blocks that cannot be mean-centered noncentered, while a block's own
-#'   `"mean_centered"` is refused there (see the parameterization section).
+#'   blocks that cannot be mean-centered, and the structured blocks `cs()`,
+#'   `hcs()`, `ar1()`, and `har()`, noncentered, while a block's own
+#'   `"mean_centered"` is refused for the former and mean-centers the latter
+#'   (see the parameterization section).
 #'   The top-level default `NULL` declares no parameterization: the blocks
 #'   are compiled noncentered, as under `"noncentered"`, unless a sampler
 #'   policy of [JAGS_fit()] (`sampler_policy`) fills it, which an explicit

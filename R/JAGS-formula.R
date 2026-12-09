@@ -1315,7 +1315,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
   compiled_random_effects <- parsed_random_effects
   mean_centering <- list()
-  compile_random_block <- function(random_i, mean_centering_fallback = NULL){
+  compile_random_block <- function(random_i, mean_centering_fallback = NULL, mean_centering_serves = NULL){
     random_effect_data <- random_effect_scaled_data
     random_structure <- .bt_random_effect_structure(parsed_random_effects[[random_i]])
     if(random_structure %in% c("cs", "hcs", "ar1", "car", "har")){
@@ -1339,6 +1339,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
         parsed_random_effects[[random_i]]$block_name]],
       rebuild = rebuild,
       mean_centering_fallback = mean_centering_fallback,
+      mean_centering_serves = mean_centering_serves,
       model_prior_list = model_prior_list
     )
   }
@@ -1354,34 +1355,91 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   # blocks that cannot be mean-centered noncentered
   # (.bt_random_effect_mean_fallbacks()); a warning that the first
   # compilation of the block raised is not raised again, any other is
-  default_mean_blocks <- which(vapply(compiled_random_blocks, function(temp_random){
-    isTRUE(temp_random[["mean_centering"]]$default)
-  }, logical(1)))
-  if(length(default_mean_blocks) > 0L){
-    mean_blocks <- which(!vapply(compiled_random_blocks, function(temp_random){
-      is.null(temp_random[["mean_centering"]])
-    }, logical(1)))
-    fallbacks <- .bt_random_effect_mean_fallbacks(
+  compile_again <- function(random_i, ...){
+    withCallingHandlers(compile_random_block(random_i, ...), warning = function(condition){
+      if(conditionMessage(condition) %in% first_warnings[[random_i]]){
+        invokeRestart("muffleWarning")
+      }
+    })
+  }
+  blocks_with <- function(has) which(vapply(compiled_random_blocks, has, logical(1)))
+  mean_fixed_design <- function(){
+    .bt_random_effect_mean_fixed_design(
+      parameter = parameter, model_matrix = model_matrix, terms_indexes = terms_indexes,
+      model_terms = model_terms, model_terms_type = model_terms_type, prior_list = prior_list,
+      has_intercept = has_intercept, log_intercept = log_intercept
+    )
+  }
+  plan_mean_blocks <- function(fixed){
+    mean_blocks <- blocks_with(function(temp_random) !is.null(temp_random[["mean_centering"]]))
+    plan <- .bt_random_effect_mean_fallbacks(
       blocks = lapply(mean_blocks, function(random_i){
         list(term = compiled_random_blocks[[random_i]][["random_effect"]],
              centering = compiled_random_blocks[[random_i]][["mean_centering"]])
       }),
-      fixed = .bt_random_effect_mean_fixed_design(
-        parameter = parameter, model_matrix = model_matrix, terms_indexes = terms_indexes,
-        model_terms = model_terms, model_terms_type = model_terms_type, prior_list = prior_list,
-        has_intercept = has_intercept, log_intercept = log_intercept
-      )
+      fixed = fixed
     )
-    for(j in as.integer(names(fallbacks))){
-      random_i <- mean_blocks[[j]]
-      compiled_random_blocks[[random_i]] <- withCallingHandlers(
-        compile_random_block(random_i, mean_centering_fallback = fallbacks[[as.character(j)]]),
-        warning = function(condition){
-          if(conditionMessage(condition) %in% first_warnings[[random_i]]){
-            invokeRestart("muffleWarning")
+    c(plan, list(mean_blocks = mean_blocks, fixed = fixed))
+  }
+  plan <- NULL
+  default_mean_blocks <- blocks_with(function(temp_random) isTRUE(temp_random[["mean_centering"]]$default))
+  structured_default <- blocks_with(function(temp_random) isTRUE(temp_random[["structured_default"]]))
+  if(length(c(default_mean_blocks, structured_default)) > 0L &&
+     length(blocks_with(function(temp_random) !is.null(temp_random[["mean_centering"]]))) > 0L){
+    plan <- plan_mean_blocks(mean_fixed_design())
+    # the structured default yields to explicit requests: when the plan
+    # refuses one for having nothing to absorb and no parent, the formula is
+    # planned once more with the structured blocks under the default compiled
+    # as ordinary default blocks, and that plan is kept when it refuses no
+    # explicit request (an error in it is a refusal); a structured block it
+    # leaves out keeps the structured default, and the warnings of the
+    # recompilations are raised only for the blocks the kept plan uses
+    if(identical(plan$refusal$kind, "absorb") && length(structured_default) > 0L){
+      first_blocks <- compiled_random_blocks
+      deferred <- vector("list", length(parsed_random_effects))
+      second <- tryCatch({
+        for(random_i in structured_default){
+          compiled_random_blocks[[random_i]] <- withCallingHandlers(
+            compile_again(random_i, mean_centering_serves = plan$refusal$block_name),
+            warning = function(condition){
+              deferred[[random_i]] <<- c(deferred[[random_i]], list(condition))
+              invokeRestart("muffleWarning")
+            })
+        }
+        plan_mean_blocks(plan$fixed)
+      }, error = function(condition) NULL)
+      if(!is.null(second) && is.null(second$refusal)){
+        left_out <- second$mean_blocks[as.integer(names(second$fallbacks))] %in% structured_default
+        restored <- second$mean_blocks[as.integer(names(second$fallbacks))[left_out]]
+        compiled_random_blocks[restored] <- first_blocks[restored]
+        second$fallbacks <- second$fallbacks[!left_out]
+        # a structured block that is the mean-centered parent of the refused
+        # block (or of that parent, ...) yields to its request; the others
+        # follow the default
+        kept_names <- vapply(second$specs, `[[`, character(1), "block_name")
+        needed <- character()
+        parent <- second$specs[[match(plan$refusal$block_name, kept_names)]]$parent
+        while(!is.null(parent)){
+          needed <- c(needed, parent$block)
+          parent <- second$specs[[match(parent$block, kept_names)]]$parent
+        }
+        for(random_i in setdiff(structured_default, restored)){
+          for(condition in deferred[[random_i]]) warning(condition)
+          if(!compiled_random_blocks[[random_i]]$random_effect$block_name %in% needed){
+            compiled_random_blocks[[random_i]]$random_effect$parameterization_reason <-
+              .bt_random_effect_mean_default_structure_follows_reason(plan$refusal$block_name)
           }
         }
-      )
+        plan <- second
+      }
+    }
+    if(!is.null(plan$refusal)){
+      stop(plan$refusal$refusal, call. = FALSE)
+    }
+    for(j in as.integer(names(plan$fallbacks))){
+      random_i <- plan$mean_blocks[[j]]
+      compiled_random_blocks[[random_i]] <- compile_again(
+        random_i, mean_centering_fallback = plan$fallbacks[[as.character(j)]])
     }
   }
   # a rebuild for existing draws keeps their latent layouts in the final
@@ -1430,16 +1488,15 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   # (and parent block) they absorb (JAGS-formula-random-mean.R)
   if(length(mean_centering) > 0L){
     mean_blocks <- as.integer(names(mean_centering))
-    translations <- .bt_random_effect_mean_translations(
-      blocks = lapply(mean_blocks, function(random_i){
-        list(term = compiled_random_effects[[random_i]], centering = mean_centering[[as.character(random_i)]])
-      }),
-      fixed = .bt_random_effect_mean_fixed_design(
-        parameter = parameter, model_matrix = model_matrix, terms_indexes = terms_indexes,
-        model_terms = model_terms, model_terms_type = model_terms_type, prior_list = prior_list,
-        has_intercept = has_intercept, log_intercept = log_intercept
-      )
-    )
+    blocks <- lapply(mean_blocks, function(random_i){
+      list(term = compiled_random_effects[[random_i]], centering = mean_centering[[as.character(random_i)]])
+    })
+    # the plan already resolved the translations of the blocks it kept
+    translations <- if(!is.null(plan) && identical(plan$mean_blocks[plan$kept], mean_blocks)){
+      .bt_random_effect_mean_translations(blocks, fixed = plan$fixed, specs = plan$specs)
+    }else{
+      .bt_random_effect_mean_translations(blocks, fixed = mean_fixed_design())
+    }
     for(j in seq_along(mean_blocks)){
       random_i <- mean_blocks[[j]]
       compiled_random_effects[[random_i]]$mean_translation <- translations[[j]]$spec
