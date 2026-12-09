@@ -73,23 +73,20 @@ inline double log_density(Conditional const &c, double theta)
 
 // The slice width: 2 / sqrt(-l''(theta*)) at the mode S*, the root in (0, 1)
 // of Q(S) = (a - A) S^2 + [(A_o - a) - (A + b) W_o] S + (A_o + b) W_o, where
-// -l''(theta*) = S* (1 - S*) sqrt(Delta) / (S* + W_o). The coefficients are
-// divided by s = max(1, W_o) (the roots do not change), so that a large W_o
-// does not overflow Delta. A width that is not finite and positive (rounding
-// at extreme arguments) is replaced by 1; the width stays a function of the
-// conditional's parameters only, as reversibility requires.
+// -l''(theta*) = S* (1 - S*) sqrt(Delta) / (S* + W_o). A width that is not
+// finite and positive (rounding or overflow at extreme arguments) is replaced
+// by 1; the width stays a function of the conditional's parameters only, as
+// reversibility requires.
 inline double slice_width(Conditional const &c)
 {
   const double W_o = std::exp(c.log_W_o);
   const double A = c.A_o + c.A_c;
-  const double s = std::max(1.0, W_o);
-  const double W_over_s = W_o > 1.0 ? 1.0 : W_o;
-  const double c2 = (c.a - A) / s;
-  const double c1 = (c.A_o - c.a) / s - (A + c.b) * W_over_s;
-  const double c0 = (c.A_o + c.b) * W_over_s;
+  const double c2 = c.a - A;
+  const double c1 = (c.A_o - c.a) - (A + c.b) * W_o;
+  const double c0 = (c.A_o + c.b) * W_o;
   const double root = std::sqrt(c1 * c1 - 4.0 * c2 * c0);
   const double mode = c1 <= 0.0 ? 2.0 * c0 / (-c1 + root) : (c1 + root) / (-2.0 * c2);
-  const double ratio = W_o > 1.0 ? 1.0 / (mode / W_o + 1.0) : 1.0 / (mode + W_o);
+  const double ratio = 1.0 / (mode + W_o);
   const double curvature = mode * (1.0 - mode) * root * ratio;
   const double width = 2.0 / std::sqrt(curvature);
   return std::isfinite(width) && width > 0.0 ? width : 1.0;

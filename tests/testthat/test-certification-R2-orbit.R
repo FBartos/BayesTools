@@ -614,13 +614,18 @@ test_that("the factory declines declarations it cannot verify and records why", 
     `declaration: shapes` = list(
       core(marker = "m ~ dbt_r2_orbit(r, eta[1:3], c(g[1], g[2], g[3]), c(1, 1), c(1, 1, g[1]), 1)"), data),
     `declaration: overlapping nodes` = list(
-      core(marker = "m ~ dbt_r2_orbit(r, c(eta[1], eta[1], eta[2]), c(g[1], g[2], g[3]), c(1, 1), c(1, 1, 1), 1)"), data)
+      core(marker = "m ~ dbt_r2_orbit(r, eta[index], c(g[1], g[2], g[3]), c(1, 1), c(1, 1, 1), 1)"),
+      c(data, list(index = c(1L, 1L, 2L))))
   )
   for(reason in names(other)){
     report <- .orbit_cert_declare(other[[reason]][[1L]], other[[reason]][[2L]])$report
     expect_identical(report$status, "declined", label = reason)
     expect_identical(report$reason, reason, label = reason)
   }
+  # a concatenation in place of the aggregate that R writes
+  concatenated <- decision(core(marker = "m ~ dbt_r2_orbit(r, c(eta[1], eta[2], eta[3]), c(g[1], g[2], g[3]), c(1, 1), c(1, 1, 1), 1)"))
+  expect_identical(concatenated$status, "declined")
+  expect_identical(concatenated$reason, "declaration: the Gamma coordinates")
 
   # a declared block with the total: its other node joins the claimed set and
   # the block's sampler is embedded (JAGS_fit() declares no such block yet:

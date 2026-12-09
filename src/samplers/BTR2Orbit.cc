@@ -8,7 +8,6 @@
 #include <JRmath.h>
 #include <distribution/Distribution.h>
 #include <graph/AggNode.h>
-#include <graph/LogicalNode.h>
 #include <graph/StochasticNode.h>
 #include <model/Model.h>
 #include <rng/RNG.h>
@@ -246,23 +245,20 @@ namespace jags {
                                &log_s, &log_1ms, &count_evaluations, &count_exhausted);
             n.add(evaluations, count_evaluations);
             n.add(exhausted, count_exhausted);
-            // q_C' ~ Dirichlet(alpha_C), or q_C kept when a draw is not finite
+            // q_C' ~ Dirichlet(alpha_C) (a draw that is not finite gives a
+            // proposal outside the domain)
             std::vector<double> log_gamma_c(U, 0.0);
             double log_sum = orbit_kernel::negative_infinity;
-            bool fresh = true;
             for (unsigned int u = 0; u < U; ++u) {
               if (is_open[u]) continue;
               log_gamma_c[u] = log_gamma(c.alpha[u], rng);
-              if (!std::isfinite(log_gamma_c[u])) fresh = false;
               log_sum = orbit_kernel::log_sum_exp(log_sum, log_gamma_c[u]);
             }
             for (unsigned int u = 0; u < U; ++u) {
-              const double log_eta = std::log(eta[u]);
               if (is_open[u]) {
-                eta_new[u] = std::exp(log_eta - log_E_o + log_E_new + log_s);
+                eta_new[u] = std::exp(std::log(eta[u]) - log_E_o + log_E_new + log_s);
               } else {
-                const double log_q = fresh && std::isfinite(log_sum) ? log_gamma_c[u] - log_sum : log_eta - log_G;
-                eta_new[u] = std::exp(log_q + log_E_new + log_1ms);
+                eta_new[u] = std::exp(log_gamma_c[u] - log_sum + log_E_new + log_1ms);
               }
             }
             r_new = 1.0 / (1.0 + std::exp(log_s - log_W_o));
@@ -339,35 +335,16 @@ namespace jags {
 
       // ---- the declaration
 
-      // The scalar nodes of a reference: an aggregate of scalar nodes
-      // (offsets 0), or a concatenation c(...) of scalar nodes.
+      // The scalar nodes of a reference: the aggregate of scalar nodes
+      // (offsets 0) that R writes, such as eta[1:U].
       bool resolve_scalars(Node const *ref, std::vector<Node const *> &out)
       {
         out.clear();
-        if (auto const *aggregate = dynamic_cast<AggNode const *>(ref)) {
-          for (std::size_t i = 0; i < aggregate->parents().size(); ++i) {
-            if (aggregate->parents()[i]->length() != 1 || aggregate->offsets()[i] != 0) return false;
-            out.push_back(aggregate->parents()[i]);
-          }
-        } else if (auto const *logical = dynamic_cast<LogicalNode const *>(ref)) {
-          const std::size_t n = logical->parents().size();
-          std::vector<std::string> names;
-          std::string tight = "c(", spaced = "c(";
-          for (std::size_t i = 0; i < n; ++i) {
-            names.push_back("x" + std::to_string(i));
-            tight += (i == 0 ? "" : ",") + names.back();
-            spaced += (i == 0 ? "" : ", ") + names.back();
-          }
-          const std::string text = logical->deparse(names);
-          if (text != tight + ")" && text != spaced + ")" && text != "(" + tight + "))" && text != "(" + spaced + "))") {
-            return false;
-          }
-          for (Node const *parent : logical->parents()) {
-            if (parent->length() != 1) return false;
-            out.push_back(parent);
-          }
-        } else {
-          return false;
+        auto const *aggregate = dynamic_cast<AggNode const *>(ref);
+        if (!aggregate) return false;
+        for (std::size_t i = 0; i < aggregate->parents().size(); ++i) {
+          if (aggregate->parents()[i]->length() != 1 || aggregate->offsets()[i] != 0) return false;
+          out.push_back(aggregate->parents()[i]);
         }
         return out.size() == ref->length();
       }
