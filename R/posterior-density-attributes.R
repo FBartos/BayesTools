@@ -123,6 +123,11 @@
 
   x <- posterior_density[["x"]]
   y <- posterior_density[["y"]]
+  # read at an end of the exact support as the prior ordinate reads it
+  support <- .posterior_support_from_attribute(posterior_density[["support"]])
+  if(!is.null(support) && isTRUE(support$exact)){
+    null_hypothesis <- .posterior_support_null_value(support$bounds, null_hypothesis, support$rounding)
+  }
   if(null_hypothesis < min(x) || null_hypothesis > max(x)){
     return(0)
   }

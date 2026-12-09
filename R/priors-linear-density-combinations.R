@@ -3272,8 +3272,9 @@
 .prior_scale_product_density_plan <- function(spec, x, singular = FALSE){
 
   hull <- .prior_scale_product_hull(spec)
-  zero <- x < hull[1L] | x > hull[2L]
-  special <- !zero & (x == hull[1L] | x == hull[2L] | x == spec$offset |
+  at_end <- .prior_density_at_end(hull[1L], x) | .prior_density_at_end(hull[2L], x)
+  zero <- (x < hull[1L] | x > hull[2L]) & !at_end
+  special <- !zero & (at_end | x == spec$offset |
                         !.prior_density_affine_full_precision(x, spec$offset, spec$scale))
   setup <- .prior_scale_product_breakpoint_setup(spec)
   factor_bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
@@ -3537,7 +3538,11 @@
 
   provenance <- .prior_scale_product_provenance(spec)
   hull <- .prior_scale_product_hull(spec)
-  if(value < hull[1L] || value > hull[2L]){
+  # the corners at the value (.prior_density_at_end()), the ends of the hull
+  # among them
+  corners <- .prior_scale_product_corners(spec)
+  corners <- corners[.prior_density_at_end(corners$value, value), , drop = FALSE]
+  if((value < hull[1L] || value > hull[2L]) && nrow(corners) == 0L){
     images <- tryCatch(.prior_scale_product_check_images(spec, (value - spec$offset) / spec$scale),
                        BayesTools_numerical_condition = function(condition) condition)
     if(inherits(images, "BayesTools_numerical_condition")){
@@ -3559,6 +3564,9 @@
   if(value == spec$offset){
     return(.prior_scale_product_offset_ordinate(spec, value, n_grid, provenance))
   }
+  if(nrow(corners) > 0L){
+    return(.prior_scale_product_corner_ordinate(spec, value, corners, n_grid, provenance))
+  }
   if(value == hull[1L] || value == hull[2L]){
     return(.prior_density_ordinate_result(
       value       = value,
@@ -3579,13 +3587,22 @@
     ))
   }
   distance <- (value - spec$offset) / spec$scale
-  integrand <- .prior_scale_product_integrand(spec)
-  parts <- .prior_scale_product_integrand_parts(spec)
-  setup <- .prior_scale_product_breakpoint_setup(spec)
+  .prior_scale_product_quadrature_ordinate(
+    spec, value, distance, n_grid, .prior_scale_product_breakpoint_setup(spec),
+    .prior_scale_product_integrand_parts(spec), provenance
+  )
+}
+
+# The scale-product ordinate at 'value' from the quadrature over the
+# multiplier at the standardized distance 'distance', with the break-point
+# 'setup' and the integrand 'parts'; a numerical condition refuses it.
+.prior_scale_product_quadrature_ordinate <- function(spec, value, distance, n_grid, setup, parts,
+                                                     provenance){
+
   integral <- tryCatch({
     location_error <- .prior_scale_product_location_error(spec, distance, setup)
     .prior_conditional_normal_quadrature(
-      function(multiplier) integrand(multiplier, distance),
+      function(multiplier) parts$value(parts$shared(multiplier), distance),
       .prior_scale_product_breakpoints(spec, distance, setup), n_grid,
       zero_message = "zero ordinate for a structurally positive density",
       kind = "scale_mixture",
@@ -3605,6 +3622,130 @@
     ))
   }
   .prior_density_quadrature_ordinate(value, integral, "scale_mixture", provenance)
+}
+
+# The corners of the support of c + w L m(s): the values c + w (q m(e)),
+# computed as .prior_scale_product_term_range() computes the ends of the
+# hull, of the finite nonzero truncation bounds q of the factor L and the ends
+# e of the multiplier's support with a finite nonzero m(e), at which the image
+# s_q = m^-1(d / q) of q is the end e. With the map increasing, the product
+# moves by sign(m(e)) and by sign(q) as L and s move from q and e into the
+# support; where these directions differ ('crossing') the curve L m(s) = d
+# passes into the support, the density is continuous at the corner and its
+# integrand runs up to the end e (the image of the lower bound 1 of a U(1, 2)
+# scale at the end 1 of a share, the SD 1 of T sqrt(S)); otherwise the support
+# lies on one side of the corner near it (an end of the hull, the SD 2).
+.prior_scale_product_corners <- function(spec){
+
+  factor_bounds <- unlist(spec$factor$truncation[c("lower", "upper")], use.names = FALSE)
+  mapped <- .prior_scale_product_map(spec, spec$bounds)
+  corners <- expand.grid(bound_side = 1:2, end_side = 1:2)
+  corners$bound <- factor_bounds[corners$bound_side]
+  corners$end <- spec$bounds[corners$end_side]
+  corners$mapped <- mapped[corners$end_side]
+  corners <- corners[is.finite(corners$bound) & corners$bound != 0 &
+                       is.finite(corners$mapped) & corners$mapped != 0, , drop = FALSE]
+  corners$product <- corners$bound * corners$mapped
+  corners$value <- spec$offset + spec$scale * corners$product
+  inward <- function(side) ifelse(side == 1L, 1, -1)
+  corners$crossing <- sign(corners$mapped) * inward(corners$bound_side) !=
+    sign(corners$bound) * inward(corners$end_side)
+  corners
+}
+
+# The one-sided limits from inside the support of the factor's density at its
+# bound q and of the multiplier's density at its end e (the maps are smooth
+# and increasing there, so the density of s classifies m(s)): the law of
+# U = log(S_1 S_2) behaves as (-u)^(b_1 + b_2 - 1) at u = 0
+# (.prior_beta_product_breakpoint_setup()).
+.prior_scale_product_corner_behaviors <- function(spec, bound, end){
+
+  factor <- .prior_density_ordinate_continuous_behavior(.prior_density_ordinate_primitive(spec$factor, bound))
+  multiplier <- if(.prior_beta_product_is(spec$multiplier)){
+    power <- sum(spec$multiplier$beta) - 1
+    if(power > 0) "zero" else if(power < 0) "infinite" else "regular"
+  }else{
+    .prior_density_ordinate_continuous_behavior(.prior_density_ordinate_primitive(spec$multiplier, end))
+  }
+  c(factor = factor, multiplier = multiplier)
+}
+
+# The ordinate at a value at a corner of the support
+# (.prior_scale_product_corners(), within .prior_density_at_end()): the
+# one-sided limit of the density from inside the support. Near a corner (q, e) the integrand over s behaves
+# as (e - s)^(a - 1) (t - q)^(b - 1) with the powers a and b of the
+# multiplier's and the factor's densities there, and t - q of the order of
+# e - s, so the limit is established where one of them is finite (a or b at
+# least 1). At an end of the hull the support shrinks to the corner and the
+# limit is zero (the probability next to the corner falls as its width to the
+# power a + b - 1 > 0, and so does the density). At a crossing corner the
+# integrand runs up to e, and the limit is the quadrature at the corner's
+# distance q m(e) with the image of q fixed at e: q leaves the protected
+# images and the location error (the image within its band of e left the side
+# of the jump open, .prior_scale_product_location_error());
+# the factor's density must be finite at q, since its singularity there would
+# sit at the end e, which the quadrature does not treat as singular. Other
+# cases (both densities infinite or unclassified, a value at corners of both
+# kinds or at an interior corner of the first kind, which positive scales and
+# shares do not have) are not classified.
+.prior_scale_product_corner_ordinate <- function(spec, value, corners, n_grid, provenance){
+
+  provenance$structural_regularity <- "scale_mixture_bound_image_limit"
+  unknown <- function(reason){
+    .prior_density_ordinate_result(
+      value = value, behavior = "unknown", log_density = NA_real_, exact = FALSE,
+      method = "unsupported_provenance", reason = reason, provenance = provenance
+    )
+  }
+  behaviors <- vapply(seq_len(nrow(corners)), function(i){
+    .prior_scale_product_corner_behaviors(spec, corners$bound[i], corners$end[i])
+  }, character(2))
+  finite <- matrix(behaviors %in% c("regular", "zero"), nrow = 2L)
+  if(!all(finite[1L, ] | finite[2L, ])){
+    return(unknown(paste0(
+      "The limit at the image of a truncation bound of the scale prior, where the densities of the ",
+      "scale prior and of the multiplier are both infinite or not classified, is not structurally classified."
+    )))
+  }
+  if(!any(corners$crossing)){
+    if(!any(.prior_density_at_end(.prior_scale_product_hull(spec), value))){
+      return(unknown("The limit at an interior image of a truncation bound of the scale prior is not structurally classified."))
+    }
+    return(.prior_density_ordinate_result(
+      value       = value,
+      behavior    = "zero",
+      log_density = -Inf,
+      exact       = TRUE,
+      method      = "scale_mixture",
+      reason      = paste0(
+        "The one-sided limit of the density from inside the support at the image of a truncation ",
+        "bound of the scale prior, an end of the support, is zero."
+      ),
+      provenance  = provenance
+    ))
+  }
+  if(!all(corners$crossing) || length(unique(corners$product)) > 1L){
+    return(unknown("The limit at several images of truncation bounds of the scale prior is not structurally classified."))
+  }
+  if(!all(finite[1L, ])){
+    return(unknown(paste0(
+      "The limit at the image of a truncation bound of the scale prior at which its density is ",
+      "infinite is not structurally classified."
+    )))
+  }
+  if(!.prior_density_affine_full_precision(value, spec$offset, spec$scale)){
+    return(.prior_density_ordinate_imprecise(
+      value, "The distance of the requested value from the product's offset",
+      "scale_mixture", provenance
+    ))
+  }
+  distance <- corners$product[1L]
+  setup <- .prior_scale_product_breakpoint_setup(spec)
+  setup$targets <- setup$targets[!setup$targets %in% corners$bound]
+  setup$bounds <- setup$bounds[!setup$bounds %in% corners$bound]
+  .prior_scale_product_quadrature_ordinate(
+    spec, value, distance, n_grid, setup, .prior_scale_product_integrand_parts(spec), provenance
+  )
 }
 
 # The offset c of c + w * L * s: with f_L and f_s the declared densities at
@@ -5345,6 +5486,18 @@
         points, extra, transformation, transformation_arguments, transformed_x_range
       )
     }
+    # log-spaced values next to a bound with an infinite displayed density and
+    # next to the lower bound 0 of an allocated variance (none for another
+    # density finite at its displayed bounds, whose plotted values stay as
+    # they were)
+    singular <- .prior_linear_density_singular_edge_values(
+      route, dist, structural, points$raw, transformation, transformation_arguments
+    )
+    if(length(singular) > 0L){
+      points <- .prior_linear_density_add_display_values(
+        points, singular, transformation, transformation_arguments, transformed_x_range
+      )
+    }
 
     # a support bound with a positive density inside it repeats its value with
     # density 0 on its outer side (the vertical edge of density.prior()); a
@@ -5497,7 +5650,9 @@
 # inside it would repeat the value at the bound and is added only where the
 # density at the bound is numerically unavailable. An infinite density stays
 # off the plotted grid without an extra nearby point whose arbitrary height
-# would dominate the display scale.
+# would dominate the display scale; the values between the nearest plotted
+# value and the regular grid are those of
+# .prior_linear_density_singular_edge_values().
 .prior_linear_density_display_values <- function(route, dist, raw){
 
   raw <- raw[is.finite(raw)]
@@ -5519,6 +5674,179 @@
   values <- c(special$points, atoms, bounds,
               special$lower - delta, special$upper + delta, inside[undrawn])
   unique(values[is.finite(values) & values >= limits[1L] & values <= limits[2L]])
+}
+
+# Raw values to plot next to each finite support bound of the complete law at
+# which the displayed density (after the Jacobian of the plot's
+# 'transformation') is infinite, and next to the lower bound 0 of an
+# allocated variance whatever its limit there. The bounds are those of the structural route
+# that no other piece of the law covers from outside
+# (.prior_density_route_support_intervals(); a pole of a mixture component
+# inside another component's support is not one), or those that a density
+# without a route declares in its 'singular_bounds' attribute (list(lower,
+# upper)), within one spacing of the range of the raw plotting values 'raw'.
+# The displayed density at a bound is infinite where the batched route density
+# is (no per-value ordinate is evaluated) and the Jacobian there is finite and
+# nonzero; where the Jacobian is not (exp_lin at a source bound 0), it is the
+# limit of the transformed route at the bound's image, so that the uniform
+# square root of a Beta(0.5, 1) variable gets no values, and a density
+# without a route gets none. From the displayed distance 'start' of the
+# nearest plotted value inside the support, the values step away from the
+# bound's image by the factor 1.5 up to two displayed spacings (a grid
+# without a route resolves its rise with its own log-spaced values, between
+# which these are interpolated), so that every drawn segment over the first
+# two spacings spans a ratio of at most 1.5 of distances from the bound: the
+# trapezoid over [d, 1.5 d] of a density proportional to d^(g - 1) is within
+# 2.8% of its integral for every 0 < g <= 1 (1% for g = 1/2), where the
+# straight segment from the value next to the bound to the first equally
+# spaced value overstated the probability of that segment up to 23 times. No
+# value comes closer to the bound than the plotted values already are (whose
+# height would then dominate the vertical axis), so the mass between the
+# bound and 'start' stays undrawn. Empty without such a bound, so that other
+# densities finite at their displayed bounds keep their plotted values.
+.prior_linear_density_singular_edge_values <- function(route, dist, structural, raw,
+                                                        transformation = NULL,
+                                                        transformation_arguments = NULL){
+
+  bounds  <- if(structural){
+    .prior_density_route_display_points(route)[c("lower", "upper")]
+  }else{
+    attr(dist, "singular_bounds", exact = TRUE)
+  }
+  # nothing to add without a finite bound (and no plotted values to sort)
+  raw <- if(any(is.finite(unlist(bounds, use.names = FALSE)))) sort(unique(raw[is.finite(raw)]))
+  if(length(raw) < 2L){
+    return(numeric())
+  }
+  limits  <- range(raw)
+  spacing <- stats::median(diff(raw))
+  near <- function(values){
+    values <- unique(values)
+    values[is.finite(values) & values >= limits[1L] - spacing & values <= limits[2L] + spacing]
+  }
+  bounds <- list(lower = near(bounds$lower), upper = near(bounds$upper))
+  if(length(c(bounds$lower, bounds$upper)) == 0L){
+    return(numeric())
+  }
+  if(structural){
+    # an allocated variance whose support starts at 0 takes the values next to
+    # 0 whatever its limit there: its density changes within the first
+    # spacing (T^2 S, T ~ Gamma(2, 2), drew 3.1 times the probability of the
+    # first segment with a uniform share, whose infinite limit is not
+    # classified, and 1.9 times with a Beta(2, 3) share, whose limit is 8),
+    # also an allocated SD squared by posterior_transform()
+    evaluation <- attr(dist, "adaptive_evaluation", exact = TRUE)
+    variance <- identical(evaluation$kind, "allocation_product") &&
+      identical(evaluation$arguments$output_transformation, "exp_lin") ||
+      identical(evaluation$kind, "output_transformation") &&
+      identical(evaluation$arguments$source$kind, "allocation_product") &&
+      identical(evaluation$arguments$output_transformation, "exp_lin") &&
+      isTRUE(evaluation$arguments$output_transformation_arguments$b == 2)
+    singular <- .prior_linear_density_singular_bounds(route, unique(c(bounds$lower, bounds$upper)), transformation,
+                                                      transformation_arguments)
+    bounds <- list(lower = bounds$lower[(variance & bounds$lower == 0) | bounds$lower %in% singular],
+                   upper = bounds$upper[bounds$upper %in% singular])
+    if(length(c(bounds$lower, bounds$upper)) > 0L){
+      # bounds of the complete law: no piece covers a lower bound from below
+      # or an upper bound from above
+      pieces <- .prior_density_route_support_intervals(route)
+      bounds$lower <- bounds$lower[!vapply(bounds$lower, function(bound){
+        any(pieces[, 1L] < bound & pieces[, 2L] >= bound)
+      }, logical(1))]
+      bounds$upper <- bounds$upper[!vapply(bounds$upper, function(bound){
+        any(pieces[, 1L] <= bound & pieces[, 2L] > bound)
+      }, logical(1))]
+    }
+  }else if(!is.null(transformation)){
+    # a declared bound with a regular Jacobian is singular on the displayed
+    # scale as well; the displayed limit elsewhere is not known
+    regular <- function(values) values[.prior_linear_density_regular_jacobian(values, transformation,
+                                                                             transformation_arguments)]
+    bounds <- list(lower = regular(bounds$lower), upper = regular(bounds$upper))
+  }
+  if(length(c(bounds$lower, bounds$upper)) == 0L){
+    return(numeric())
+  }
+  display <- function(values){
+    if(is.null(transformation)) return(values)
+    suppressWarnings(.density.prior_transformation_x(values, transformation, transformation_arguments))
+  }
+  shown <- display(raw)
+  ratio <- 1.5
+  values <- numeric()
+  # strictly positive finite distances and spacings (a saturating or partly
+  # undefined display has equal or missing values); without them the plotted
+  # values stay as they are
+  displayed_spacing <- abs(diff(shown[is.finite(shown)]))
+  displayed_spacing <- stats::median(displayed_spacing[displayed_spacing > 0])
+  for(side in c(1, -1)){
+    for(bound in if(side > 0) bounds$lower else bounds$upper){
+      inside <- shown[side * (raw - bound) > 0]
+      image <- display(bound)
+      distance <- abs(inside - image)
+      inside <- inside[is.finite(distance) & distance > 0]
+      distance <- distance[is.finite(distance) & distance > 0]
+      if(length(distance) == 0L || !is.finite(image) || !isTRUE(min(distance) < 2 * displayed_spacing)){
+        next
+      }
+      start <- min(distance)
+      steps <- start * ratio^seq_len(floor(log(2 * displayed_spacing / start) / log(ratio)))
+      direction <- sign(inside[which.min(distance)] - image)
+      steps <- image + direction * steps
+      values <- c(values, if(is.null(transformation)) steps else suppressWarnings(
+        .density.prior_transformation_inv_x(steps, transformation, transformation_arguments)
+      ))
+    }
+  }
+  values[is.finite(values) & values >= limits[1L] & values <= limits[2L]]
+}
+
+# The candidate support 'bounds' (raw values) of a structural route at which
+# the displayed density is infinite: the batched route density at the bound
+# (also infinite at the top of a point scale times a share singular at 1,
+# whose ordinate is refused there) where the plot's transformation has a
+# finite nonzero Jacobian there, and otherwise the density of the
+# transformed route at the bound's image, the structural limit of its
+# ordinate (.prior_density_route_transform_density()).
+.prior_linear_density_singular_bounds <- function(route, bounds, transformation, transformation_arguments){
+
+  if(length(bounds) == 0L){
+    return(bounds)
+  }
+  density <- function(route, values){
+    tryCatch(suppressWarnings(.prior_density_route_density(route, values)),
+             error = function(e) rep(NA_real_, length(values)))
+  }
+  infinite <- density(route, bounds)
+  infinite <- !is.na(infinite) & infinite == Inf
+  if(is.null(transformation)){
+    return(bounds[infinite])
+  }
+  regular <- .prior_linear_density_regular_jacobian(bounds, transformation, transformation_arguments)
+  singular <- regular & infinite
+  degenerate <- !regular
+  if(any(degenerate) && is.character(transformation) && length(transformation) == 1L){
+    transformed <- list(type = "transform", source = route, transformation = transformation,
+                        arguments = transformation_arguments)
+    images <- suppressWarnings(.density.prior_transformation_x(bounds[degenerate], transformation,
+                                                               transformation_arguments))
+    limit <- rep(NA_real_, length(images))
+    limit[is.finite(images)] <- density(transformed, images[is.finite(images)])
+    singular[degenerate] <- !is.na(limit) & limit == Inf
+  }
+  bounds[singular]
+}
+
+# Whether the Jacobian of the plot's transformation is finite and nonzero at
+# the raw values.
+.prior_linear_density_regular_jacobian <- function(values, transformation, transformation_arguments){
+
+  jacobian <- tryCatch(suppressWarnings(do.call(
+    .density.prior_transformation_functions(transformation)$jac,
+    c(list(x = values), transformation_arguments)
+  )), error = function(e) rep(NA_real_, length(values)))
+  if(length(jacobian) == 1L) jacobian <- rep(jacobian, length(values))
+  !is.na(jacobian) & is.finite(jacobian) & jacobian != 0
 }
 
 # Finite support bounds of the continuous density at which a plotted curve
@@ -5579,14 +5907,26 @@
       )
     }, numeric(1))
   }
+  candidates <- lapply(candidates, function(bounds){
+    unique(bounds[is.finite(bounds) & bounds >= limits[1L] - tolerance & bounds <= limits[2L] + tolerance])
+  })
+  # the densities at both sides' bounds and 1e-6 of the range outside them in
+  # one evaluation, or per side where that fails
+  values <- c(candidates$lower, candidates$lower - 1e-6 * width, candidates$upper, candidates$upper + 1e-6 * width)
+  heights <- tryCatch(suppressWarnings(evaluate(values)), error = function(e) NULL)
+  batched <- length(values) > 0L && length(heights) == length(values)
   edge <- function(bounds, side){
-    bounds <- unique(bounds[is.finite(bounds) &
-                              bounds >= limits[1L] - tolerance & bounds <= limits[2L] + tolerance])
     if(length(bounds) == 0L){
       return(list(bounds = numeric(), y = numeric(), snapped = logical()))
     }
-    inside  <- density(bounds)
-    outside <- density(bounds + side * 1e-6 * width)
+    if(batched){
+      at <- if(side < 0) seq_along(bounds) else 2L * length(candidates$lower) + seq_along(bounds)
+      inside  <- heights[at]
+      outside <- heights[at + length(bounds)]
+    }else{
+      inside  <- density(bounds)
+      outside <- density(bounds + side * 1e-6 * width)
+    }
     snapped <- !is.na(inside) & inside == 0
     if(any(snapped)){
       inside[snapped] <- limit(bounds[snapped])

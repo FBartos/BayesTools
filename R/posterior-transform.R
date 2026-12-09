@@ -50,7 +50,12 @@
 #' failing finite entries. Declared point and support mapping uses the same
 #' condition for nonrepresentable images. True source zero under a positive
 #' power and infinite mathematical support limits remain valid. No clipping or
-#' probability-mass repair is performed.
+#' probability-mass repair is performed. The prior density grid of a nested
+#' variance allocation with three or more unreduced shares, which is singular
+#' at a bound, is mapped point by point; a transformation whose derivative is
+#' 0 or not finite at that bound (such as the square of an SD at 0) stops with
+#' \code{BayesTools_transformation_domain}: request the transformed quantity
+#' (such as the variance) from the parameter catalog instead.
 #'
 #' The metadata are transformed as follows:
 #' A missing canonical prior law is first built from the complete declared
@@ -636,12 +641,16 @@ posterior_transform <- function(x, transformation, transformation_arguments = NU
 
   # the attributes copied below belong to the built grid of a deferred density
   density <- .prior_linear_density_materialize(density)
-  out <- .prior_linear_density_transform(
-    density,
-    map$transformation,
-    map$arguments,
-    n_grid = density$n_grid
-  )
+  out <- if(is.null(attr(density, "singular_bounds", exact = TRUE))){
+    .prior_linear_density_transform(
+      density,
+      map$transformation,
+      map$arguments,
+      n_grid = density$n_grid
+    )
+  }else{
+    .prior_density_singular_grid_transform(density, map)
+  }
   for(attribute in c("product_grid_resolution", "provenance_unavailable")){
     attr(out, attribute) <- attr(density, attribute, exact = TRUE)
   }
@@ -655,6 +664,46 @@ posterior_transform <- function(x, transformation, transformation_arguments = NU
       )
     )
   }
+  out
+}
+
+# The transformed grid of a density without provenance that declares singular
+# bounds ('singular_bounds', the lattice of three or more unreduced shares,
+# whose knots resolve a rise there that the plot refines,
+# .prior_linear_density_singular_edge_values()): each knot mapped and its
+# height divided by the absolute derivative there, with the images of the
+# bounds declared again, so that no knots are resampled or renormalized
+# across the rise. A transformation whose derivative at such a bound is not
+# finite and nonzero (the square at 0) has no such grid and is refused.
+.prior_density_singular_grid_transform <- function(density, map){
+
+  singular <- attr(density, "singular_bounds", exact = TRUE)
+  bounds <- unlist(singular, use.names = FALSE)
+  jacobian <- suppressWarnings(map$jac(bounds))
+  irregular <- bounds[is.na(jacobian) | !is.finite(jacobian) | jacobian == 0]
+  if(length(irregular) > 0L){
+    stop(errorCondition(paste0(
+      "The prior density of the transformed values is unavailable: the numerical grid of a nested variance ",
+      "allocation with three or more shares is singular at ", paste(irregular, collapse = " and "), ", where the ",
+      "transformation's derivative is 0 or not finite. Request the transformed quantity (such as the variance ",
+      "of an SD) from the parameter catalog instead, which builds its density directly."
+    ), class = c("BayesTools_transformation_domain", "BayesTools_transformation"), call = NULL))
+  }
+  out <- density
+  # knots next to the bound closer than the output's resolution share an image
+  # (0.1 + 2 x is 0.1 for x below about 3e-18): the first of them is kept
+  x <- density$density$x
+  distinct <- !duplicated(.density.prior_transformation_x(x, map$transformation, map$arguments))
+  mapped <- .density.prior_transformation_grid(x[distinct], density$density$y[distinct], map$transformation, map$arguments)
+  order_x <- order(mapped$x[!mapped$drop])
+  out$density$x <- mapped$x[!mapped$drop][order_x]
+  out$density$y <- mapped$y[!mapped$drop][order_x]
+  if(!is.null(out$points) && nrow(out$points) > 0L){
+    out$points$x <- .density.prior_transformation_checked_x(out$points$x, map$transformation, map$arguments)
+    out$points <- .prior_linear_density_aggregate_points(out$points)
+  }
+  images <- lapply(singular, function(bound) if(length(bound) > 0L) map$fun(bound) else numeric())
+  attr(out, "singular_bounds") <- if(jacobian[1L] > 0) images else list(lower = images$upper, upper = images$lower)
   out
 }
 
