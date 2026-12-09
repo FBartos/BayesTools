@@ -11,8 +11,8 @@ as_mixed_posteriors(
   conditional_rule = "AND",
   force_plots = FALSE,
   transform_scaled = FALSE,
-  apply_modifiers = FALSE,
-  n_prior_samples = 10000
+  n_prior_samples = 10000,
+  apply_modifiers = FALSE
 )
 }
 \arguments{
@@ -54,6 +54,9 @@ which \code{\link[=hypothesis_BF]{hypothesis_BF()}}, \code{\link[=marginal_poste
 and \code{\link[=plot_posterior]{plot_posterior()}} with \code{prior = TRUE} report with an error of class
 \code{BayesTools_formula_measure_unavailable} (see \code{\link[=posterior_measure_check]{posterior_measure_check()}}).}
 
+\item{n_prior_samples}{controls the numerical grid used for transformed
+prior densities when \code{transform_scaled = TRUE}. Defaults to 10000.}
+
 \item{apply_modifiers}{whether the samples are of the coefficients with
 the formula modifiers of their priors (\code{multiply_by}) applied (see
 \code{\link[=parameter_catalog]{parameter_catalog()}}). Mixed posteriors of applied quantities arrive in
@@ -62,9 +65,6 @@ modifier (class \code{BayesTools_apply_modifiers_unsupported}), and a
 model without one gives the declared samples. Every element of the result
 records the value in its draw metadata (see \code{\link[=posterior_metadata]{posterior_metadata()}}).
 Defaults to \code{FALSE}.}
-
-\item{n_prior_samples}{controls the numerical grid used for transformed
-prior densities when \code{transform_scaled = TRUE}. Defaults to 10000.}
 }
 \value{
 \code{as_mixed_posteriors} returns a named list of mixed posterior

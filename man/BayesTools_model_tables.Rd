@@ -49,14 +49,14 @@ runjags_estimates_table(
   remove_diagnostics = FALSE,
   diagnostic_columns = getOption("BayesTools.JAGS_estimates_diagnostic_columns", if
     (remove_diagnostics) "none" else "all"),
-  apply_modifiers = FALSE,
   random_effects_summary = c("standard", "full", "raw", "none"),
   simplify_names = FALSE,
   random_effects_metadata = FALSE,
   remove_random_effects = NULL,
   keep_random_effects = NULL,
   remove_random_structures = NULL,
-  keep_random_structures = NULL
+  keep_random_structures = NULL,
+  apply_modifiers = FALSE
 )
 
 runjags_inference_table(
@@ -93,14 +93,14 @@ JAGS_estimates_table(
   remove_diagnostics = FALSE,
   diagnostic_columns = getOption("BayesTools.JAGS_estimates_diagnostic_columns", if
     (remove_diagnostics) "none" else "all"),
-  apply_modifiers = FALSE,
   random_effects_summary = c("standard", "full", "raw", "none"),
   simplify_names = FALSE,
   random_effects_metadata = FALSE,
   remove_random_effects = NULL,
   keep_random_effects = NULL,
   remove_random_structures = NULL,
-  keep_random_structures = NULL
+  keep_random_structures = NULL,
+  apply_modifiers = FALSE
 )
 
 JAGS_inference_table(
@@ -347,15 +347,6 @@ estimates tables. Can be \code{"all"}, \code{"none"}, \code{TRUE},
 \code{BayesTools.JAGS_estimates_diagnostic_columns} option, or all
 diagnostics unless \code{remove_diagnostics = TRUE}.}
 
-\item{apply_modifiers}{whether the reported quantities have the formula
-modifiers of their priors (\code{multiply_by}) applied: a coefficient
-\code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
-declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Tables of
-applied quantities arrive in a later version: \code{TRUE} is refused for
-a fit or samples that declare a modifier (class
-\code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
-without one give the declared table. Defaults to \code{FALSE}.}
-
 \item{random_effects_summary}{random-effect reporting mode for JAGS estimates
 tables. \code{"standard"} replaces raw implementation parameters with the
 semantic quantities corresponding to the fitted prior parameterization:
@@ -465,6 +456,15 @@ return only the selected random-effect rows.}
 random-effect covariance structures (for example \code{"diag"}, \code{"us"},
 \code{"ar1"}, or \code{"hcs"}) used to remove or keep random-effect rows.
 Non-random parameters are left unaffected.}
+
+\item{apply_modifiers}{whether the reported quantities have the formula
+modifiers of their priors (\code{multiply_by}) applied: a coefficient
+\code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
+declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Tables of
+applied quantities arrive in a later version: \code{TRUE} is refused for
+a fit or samples that declare a modifier (class
+\code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
+without one give the declared table. Defaults to \code{FALSE}.}
 
 \item{logBF}{whether the Bayes factor should be on log scale. When model
 inference objects store log-space inclusion Bayes factors, log-scale

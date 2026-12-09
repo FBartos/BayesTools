@@ -1238,14 +1238,13 @@
 #' @export
 hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
                                 component = NULL, transform_scaled = FALSE,
-                                apply_modifiers = FALSE,
                                 conditional = TRUE, logBF = FALSE,
                                 BF01 = FALSE, seed = NULL,
                                 density_method = NULL, density_control = NULL,
                                 n_samples = 10000, include_densities = FALSE,
                                 include_probabilities = FALSE, include_method = FALSE,
                                 parameter = NULL, conditional_omitted = FALSE,
-                                include_pairwise = FALSE){
+                                apply_modifiers = FALSE, include_pairwise = FALSE){
 
   provider <- hypothesis_provider(object)
   .hypothesis_model_validate_provider(provider)

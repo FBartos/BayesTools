@@ -517,3 +517,50 @@ test_that("the plan cache keys the switch identically in two processes", {
   child_keys <- sub("^KEY:", "", grep("^KEY:", output, value = TRUE))
   expect_identical(child_keys, parent_keys)
 })
+
+test_that("apply_modifiers follows the arguments of the 0.5.0 release", {
+
+  # positional calls written for BayesTools 0.5.0 keep their meaning
+  released <- list(
+    parameter_mixed_posterior = c("fit", "selection", "conditional", "transform_scaled"),
+    parameter_plot_samples = c("fit", "selection", "conditional", "transform_scaled"),
+    runjags_estimates_table = c(
+      "fit", "transformations", "title", "footnotes", "warnings", "conditional",
+      "probs", "remove_spike_0", "transform_factors", "formula_prefix",
+      "remove_inclusion", "remove_parameters", "remove_formulas",
+      "keep_parameters", "keep_formulas", "return_samples", "transform_scaled",
+      "remove_diagnostics", "diagnostic_columns", "random_effects_summary",
+      "simplify_names", "random_effects_metadata", "remove_random_effects",
+      "keep_random_effects", "remove_random_structures", "keep_random_structures"
+    ),
+    as_mixed_posteriors = c(
+      "model", "parameters", "conditional", "conditional_rule", "force_plots",
+      "transform_scaled", "n_prior_samples"
+    ),
+    ensemble_estimates_table = c(
+      "samples", "parameters", "probs", "title", "footnotes", "warnings",
+      "transform_factors", "formula_prefix", "transform_scaled", "formula_scale"
+    ),
+    hypothesis_BF.BayesTools_fit = c(
+      "posterior", "hypothesis", "namespace", "component", "transform_scaled",
+      "conditional", "logBF", "BF01", "seed", "density_method", "density_control",
+      "n_samples", "include_densities", "include_probabilities", "include_method"
+    ),
+    hypothesis_BF_model = c(
+      "object", "hypothesis", "namespace", "component", "transform_scaled",
+      "conditional", "logBF", "BF01", "seed", "density_method", "density_control",
+      "n_samples", "include_densities", "include_probabilities", "include_method",
+      "parameter", "conditional_omitted"
+    ),
+    parameter_catalog.BayesTools_fit = c("object", "transform_scaled"),
+    hypothesis_quantities.default = c("object", "transform_scaled")
+  )
+  released$JAGS_estimates_table <- released$runjags_estimates_table
+
+  for(name in names(released)){
+    formal_names <- names(formals(get(name, envir = asNamespace("BayesTools"))))
+    expect_identical(formal_names[seq_along(released[[name]])], released[[name]], info = name)
+    expect_identical(formal_names[length(released[[name]]) + 1L], "apply_modifiers", info = name)
+    expect_false(isTRUE(formals(get(name, envir = asNamespace("BayesTools")))$apply_modifiers), info = name)
+  }
+})

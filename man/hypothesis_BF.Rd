@@ -31,7 +31,6 @@ hypothesis_BF(posterior, ...)
   namespace = NULL,
   component = NULL,
   transform_scaled = FALSE,
-  apply_modifiers = FALSE,
   conditional = TRUE,
   logBF = FALSE,
   BF01 = FALSE,
@@ -42,6 +41,7 @@ hypothesis_BF(posterior, ...)
   include_densities = FALSE,
   include_probabilities = FALSE,
   include_method = FALSE,
+  apply_modifiers = FALSE,
   include_pairwise = FALSE,
   ...
 )

@@ -58,8 +58,8 @@
 #' @name as_mixed_posteriors
 #' @export
 as_mixed_posteriors <- function(model, parameters, conditional = NULL, conditional_rule = "AND", force_plots = FALSE,
-                                 transform_scaled = FALSE, apply_modifiers = FALSE,
-                                 n_prior_samples = 10000){
+                                 transform_scaled = FALSE, n_prior_samples = 10000,
+                                 apply_modifiers = FALSE){
 
   # check input
   if(!inherits(model, "BayesTools_fit"))

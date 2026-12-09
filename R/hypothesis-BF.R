@@ -588,14 +588,14 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
 hypothesis_BF.BayesTools_fit <- function(posterior, hypothesis, namespace = NULL,
                                          component = NULL,
                                          transform_scaled = FALSE,
-                                         apply_modifiers = FALSE,
                                          conditional = TRUE, logBF = FALSE,
                                          BF01 = FALSE, seed = NULL,
                                          density_method = "KDE",
                                          density_control = NULL,
                                          n_samples = 10000,
                                          include_densities = FALSE, include_probabilities = FALSE,
-                                         include_method = FALSE, include_pairwise = FALSE, ...){
+                                         include_method = FALSE, apply_modifiers = FALSE,
+                                         include_pairwise = FALSE, ...){
 
   .hypothesis_model_warn_unused_dots(
     dots    = list(...),
