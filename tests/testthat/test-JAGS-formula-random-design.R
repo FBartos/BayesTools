@@ -621,7 +621,7 @@ test_that("a rebuild under the top-level mean-centering default keeps the layout
                "compile it mean-centered", class = "BayesTools_refit_required")
 })
 
-test_that("a rebuild compares the grouping, SD sources, and correlations of a block as bridge sampling does", {
+test_that("a rebuild compares the grouping, SD sources, correlations, and group kernel of every block", {
 
   skip_if_not_installed("rjags")
   sparse <- .rd_sparse_layout()
@@ -629,41 +629,54 @@ test_that("a rebuild compares the grouping, SD sources, and correlations of a bl
   sd_prior <- prior("normal", list(.75, .3), list(.18, 1.7))
   # draws that carry the design the fitted inputs compile, rebuilt with other
   # inputs
-  rebuild <- function(fitted_formula, fitted_priors, formula, random_priors){
+  rebuild <- function(fitted_formula, fitted_priors, formula, random_priors,
+                      fixed_priors = sparse$fixed_priors){
     draws <- matrix(.1, 2, 2, dimnames = list(NULL, c("mu_intercept", "mu_x")))
     attr(draws, "formula_design") <- list(mu = JAGS_formula(
-      fitted_formula, "mu", dat, sparse$fixed_priors, prior_random = fitted_priors)$formula_design)
-    JAGS_formula_draws(draws, formula, "mu", dat, sparse$fixed_priors, prior_random = random_priors)
+      fitted_formula, "mu", dat, fixed_priors, prior_random = fitted_priors)$formula_design)
+    JAGS_formula_draws(draws, formula, "mu", dat, fixed_priors, prior_random = random_priors)
   }
   # another grouping variable of the same block name, levels, and cells
   grouping <- prior_random(sd = sd_prior, parameterization = "mean_centered")
   expect_no_error(rebuild(~ x + ar1(t | g), grouping, ~ x + ar1(t | g, name = "g"), grouping))
   expect_error(rebuild(~ x + ar1(t | g), grouping, ~ x + ar1(t | reviewer, name = "g"), grouping),
                "another grouping variable", class = "BayesTools_refit_required")
-  # an external SD source instead of the block's SD
-  expect_error(rebuild(~ x + (1 | g), prior_random(sd = sd_prior), ~ x + (1 | g),
-                       prior_random(g = random_block(sd_source = random_sd_source("tau")))),
-               "other SD sources", class = "BayesTools_refit_required")
-  # a parameter_source(values = ) callback is compared by its code: inputs
-  # built again by the same helper are the same, another callback is not
-  row_source <- function(){
-    prior_random(g = random_block(sd_source = random_sd_source(parameter_source(
-      "tau", shape = "row", inputs = character(),
-      values = function(parameters, data, n_rows) rep(.5, n_rows)))))
+  # an external SD source instead of the block's SD, also of a one-column
+  # block relabelled as us() or id()
+  own <- prior_random(sd = sd_prior)
+  external <- prior_random(g = random_block(sd_source = random_sd_source("tau")))
+  for(formula in list(~ x + (1 | g), ~ x + id(1 | g))){
+    expect_error(rebuild(~ x + diag(1 | g), own, formula, external),
+                 "other SD sources", class = "BayesTools_refit_required")
   }
-  other_source <- prior_random(g = random_block(sd_source = random_sd_source(parameter_source(
-    "tau", shape = "row", inputs = character(),
-    values = function(parameters, data, n_rows) rep(2, n_rows)))))
-  expect_no_error(rebuild(~ x + (1 | g), row_source(), ~ x + (1 | g), row_source()))
-  expect_error(rebuild(~ x + (1 | g), row_source(), ~ x + (1 | g), other_source),
-               "other SD sources", class = "BayesTools_refit_required")
-  # another fixed correlation
+  # independent slopes of a correlated block
+  for(formula in list(~ x + (1 + x || g), ~ x + diag(1 + x | g))){
+    expect_error(rebuild(~ x + (1 + x | g), own, formula, own),
+                 "other correlation settings", class = "BayesTools_refit_required")
+  }
+  # another fixed correlation (its integer spelling is the same correlation)
   fixed_correlation <- function(rho){
     prior_random(g = random_block(sd = sd_prior, cor = prior("spike", list(location = rho))))
   }
-  expect_no_error(rebuild(~ x + hcs(t | g), fixed_correlation(.4), ~ x + hcs(t | g), fixed_correlation(.4)))
+  expect_no_error(rebuild(~ x + hcs(t | g), fixed_correlation(0), ~ x + hcs(t | g), fixed_correlation(0L)))
   expect_error(rebuild(~ x + hcs(t | g), fixed_correlation(.4), ~ x + hcs(t | g), fixed_correlation(.2)),
                "other correlation settings", class = "BayesTools_refit_required")
+  # the declared inputs of an SD callback decide what it receives
+  row_source <- function(inputs){
+    prior_random(g = random_block(sd_source = random_sd_source(parameter_source(
+      "tau", shape = "row", inputs = inputs,
+      values = function(parameters, data, n_rows) rep(.5, n_rows)))))
+  }
+  expect_error(rebuild(~ x + (1 | g), row_source("tau_scale"), ~ x + (1 | g), row_source(character())),
+               "other SD sources", class = "BayesTools_refit_required")
+  # a known covariance of the groups added to independent groups
+  kernel <- diag(.5, 20) + .5
+  dimnames(kernel) <- list(levels(dat$g), levels(dat$g))
+  with_kernel <- random_effects_formula(~ (1 || g), group_covariance = list(
+    g = random_group_covariance(kernel, scale = "none")))
+  expect_error(rebuild(random_effects_formula(~ (1 || g)), own, with_kernel, own,
+                       fixed_priors = sparse$fixed_priors["intercept"]),
+               "another known covariance of its groups", class = "BayesTools_refit_required")
 })
 
 test_that("a one-column diag(), us(), or id() block is rebuilt as the same block", {
@@ -678,6 +691,93 @@ test_that("a one-column diag(), us(), or id() block is rebuilt as the same block
   for(formula in list(~ x + diag(1 | g), ~ x + us(1 | g), ~ x + id(1 | g))){
     expect_lt(sparse$error(sparse$rebuild(fit, formula, random_priors), fit), 1e-10)
   }
+})
+
+test_that("a rebuild evaluates the draws of a sampled correlation under another prior", {
+
+  skip_if_not_installed("rjags")
+  sparse <- .rd_sparse_layout()
+  sd_prior <- prior("normal", list(.75, .3), list(.18, 1.7))
+  correlated <- sparse$fit(~ x + (1 + x | g), prior_random(sd = sd_prior))
+  expect_lt(sparse$error(sparse$rebuild(correlated, ~ x + (1 + x | g),
+                                        prior_random(sd = sd_prior, cor = prior_lkj(eta = 2))), correlated), 1e-10)
+  # (a fit on the correlation scale, rebuilt with another prior on it or on
+  # the Fisher-z scale)
+  ar1 <- sparse$fit(~ x + ar1(t | g), prior_random(sd = sd_prior, parameterization = "noncentered"))
+  for(cor in list(random_covariance(cor = prior("uniform", list(0, 1)), cor_scale = "cor"),
+                  random_covariance(cor = prior("normal", list(0, .5)), cor_scale = "fisher_z"))){
+    random_priors <- prior_random(sd = sd_prior, parameterization = "noncentered",
+                                  g = random_block(covariance = cor))
+    expect_lt(sparse$error(sparse$rebuild(ar1, ~ x + ar1(t | g), random_priors), ar1), 1e-10)
+  }
+})
+
+# A model whose row SDs 'tau[i]' the random intercept reads from the draws
+# (a row source without values) or computes from them (with a values function
+# of 'tau_scale').
+.rd_row_source_fit <- function(sparse, data, sd_source){
+  JAGS_fit(
+    model_syntax = paste0(
+      "model{\n  for(i in 1:N_mu){\n",
+      "    tau[i] <- tau_scale * exp(0.3 * w[i])\n",
+      "    y[i] ~ dnorm(mu[i], 11.11111111111111)\n  }\n}"
+    ),
+    data = list(y = data$y, w = data$w),
+    prior_list = list(tau_scale = prior("normal", list(0, .5), list(0, Inf))),
+    formula_list = list(mu = ~ x + (1 | g)), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = sparse$fixed_priors),
+    formula_random_prior_list = list(mu = prior_random(g = random_block(sd_source = sd_source))),
+    chains = 1, adapt = 200, burnin = 200, sample = 200, seed = 1, silent = TRUE,
+    add_parameters = c("mu", "tau"))
+}
+
+test_that("a rebuild evaluates the draws with the fitted SD callback", {
+
+  skip_if_not_installed("rjags")
+  sparse <- .rd_sparse_layout()
+  dat <- sparse$data
+  dat$w <- cos(seq_len(nrow(dat)))
+  # a helper that captures the constant of its callback
+  row_sd <- function(k, name = "tau"){
+    force(k)
+    random_sd_source(parameter_source(name, shape = "row", inputs = "tau_scale",
+      values = function(parameters, data, n_rows) parameters[["tau_scale"]] * exp(k * data$w)))
+  }
+  fit <- .rd_row_source_fit(sparse, dat, row_sd(.3))
+  path <- tempfile(fileext = ".rds")
+  saveRDS(fit, path)
+  fit <- readRDS(path)
+  rebuild <- function(sd_source){
+    sparse$rebuild(fit, ~ x + (1 | g), prior_random(g = random_block(sd_source = sd_source)), data = dat)
+  }
+  # the same helper with another constant and a callback written otherwise
+  # evaluate the draws with the fitted callback
+  refactored <- random_sd_source(parameter_source("tau", shape = "row", inputs = "tau_scale",
+    values = function(parameters, data, n_rows) exp(log(parameters[["tau_scale"]]) + .3 * data$w)))
+  for(sd_source in list(row_sd(.3), row_sd(.6), refactored)){
+    expect_lt(sparse$error(rebuild(sd_source), fit), 1e-10)
+  }
+  expect_error(rebuild(row_sd(.3, "tau2")), "other SD sources", class = "BayesTools_refit_required")
+})
+
+test_that("a rebuild of a block that reads its row SDs from the draws keeps the fitted rows", {
+
+  skip_if_not_installed("rjags")
+  sparse <- .rd_sparse_layout()
+  dat <- sparse$data
+  dat$w <- cos(seq_len(nrow(dat)))
+  fit <- .rd_row_source_fit(sparse, dat, random_sd_source("tau", shape = "row"))
+  random_priors <- prior_random(g = random_block(sd_source = random_sd_source("tau", shape = "row")))
+  rebuilt <- sparse$rebuild(fit, ~ x + (1 | g), random_priors, data = dat)
+  expect_lt(sparse$error(rebuilt, fit), 1e-10)
+  reverse <- rev(seq_len(nrow(dat)))
+  expect_error(sparse$rebuild(fit, ~ x + (1 | g), random_priors, data = dat[reverse, ]),
+               "not the fitted rows in their order", class = "BayesTools_refit_required")
+  # other rows are evaluated through the design of the draws
+  predictor <- t(as.matrix(coda::as.mcmc.list(fit))[, sprintf("mu[%d]", reverse)])
+  expect_lt(max(abs(JAGS_evaluate_formula(rebuilt, parameter = "mu", data = dat[reverse, ],
+                                          fitted_rows = reverse, formula_target = "conditional") -
+                      predictor)), 1e-10)
 })
 
 test_that("structured index levels are identified by exact tuple and numeric keys", {

@@ -1057,17 +1057,32 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' already carry a design of \code{parameter} rebuild it with its fitted
 #' coding (see [JAGS_formula()]) and the parameterizations that the top-level
 #' mean-centering default gave its random-effect blocks (see
-#' [prior_random()]), and keep the rebuilt design only if its fixed
-#' and random-effect designs have the carried column names and the same coding
-#' of their variables (codes, factor levels and contrasts, including the
-#' contrasts recorded for logical predictors), up to the order of the terms,
-#' and its random-effect blocks the carried grouping variables, the carried
-#' SD sources and correlation settings (such as fixed correlations) of blocks
-#' that keep their covariance structure, as bridge sampling compares them, and
-#' the carried covariance structures of their \code{cs()}, \code{hcs()},
-#' \code{ar1()}, \code{har()}, and \code{car()} blocks (a one-column
-#' \code{diag()} block may be rebuilt as \code{us()} or \code{id()});
-#' otherwise they stop with an error of class \code{BayesTools_refit_required}.
+#' [prior_random()]). A rebuild evaluates the existing draws, so the inputs
+#' must give the model the draws were fitted with; they may spell it
+#' otherwise (another prior of a sampled SD or correlation, which the draws
+#' hold, or another parameterization). The rebuilt design is kept only if its
+#' fixed and random-effect designs have the carried column names and the same
+#' coding of their variables (codes, factor levels and contrasts, including
+#' the contrasts recorded for logical predictors), up to the order of the
+#' terms, and its random-effect blocks the carried grouping variables, SD
+#' sources (by their binding: an external source by its name, shape, and
+#' declared \code{inputs}), correlation settings (fixed correlations, but not
+#' the prior of a sampled correlation), known covariances of the groups (see
+#' [random_group_covariance()]), and covariance structures of their
+#' \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, and \code{car()}
+#' blocks. A one-column \code{diag()} block may be rebuilt as \code{us()} or
+#' \code{id()}; \code{id()} names its SD by the structure, so the draws are
+#' then evaluated through the monitored coefficients of the block. A block
+#' whose SDs are read from the draws per fitted row (a row-shaped
+#' [parameter_source()] without \code{values}) also needs \code{data} with the
+#' fitted rows in their order (evaluate other rows from the draws with their
+#' design and \code{fitted_rows}, see [JAGS_evaluate_formula()]). Otherwise
+#' the draws stop with an error of class \code{BayesTools_refit_required}. A
+#' rebuilt source with the name, shape, and declared \code{inputs} of a
+#' fitted \code{parameter_source(values = )} source keeps the fitted
+#' \code{values} function; the supplied one is not used. Draws without a
+#' design have no fitted function: the supplied one is used, and it must be
+#' the function the draws were fitted with.
 #' A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or
 #' \code{car()} block keeps the latent layout its draws were sampled with:
 #' dense (a standardized latent effect for every group and index level) or
@@ -1100,8 +1115,9 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' the carried coding stops with an error of class
 #' \code{BayesTools_formula_transform_unavailable} with reason
 #' \code{"coding_mismatch"}. The check does not cover the standardization of
-#' the predictors or the levels of the grouping factors of random effects:
-#' supply the \code{formula_scale} and \code{data} the draws were fitted with.
+#' the predictors or the levels of the grouping factors of random effects and
+#' their order: supply the \code{formula_scale} and \code{data} the draws were
+#' fitted with.
 #' @param data data.frame the formula is fitted to: it determines the factor
 #' levels and the standardization of the design.
 #' @param model_data optional named list of the JAGS model data of the fit, as
@@ -1165,10 +1181,12 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   # contrasts of its logical predictors, the parameterizations the
   # top-level mean-centering default gave its blocks, and the latent layouts
   # of its structured blocks), without the notice of a first
-  # compilation, and keep their coefficients only if the rebuilt design has
-  # the carried columns, their coding, and their expression() terms
-  # (.bt_formula_rebuilt_design_check(); the standardization and the grouping
-  # levels come from the caller). The expression() terms are then those the
+  # compilation, with the fitted SD callbacks
+  # (.bt_formula_rebuild_fitted_source_values()), and keep their coefficients
+  # only if the rebuilt design has the carried columns, their coding, block
+  # properties, and expression() terms (.bt_formula_rebuilt_design_check();
+  # the standardization and the grouping levels come from the caller). The
+  # expression() terms are then those the
   # draws were fitted with (a fit saved before wrote the rounded text of the
   # supplied terms). An undeclared top-level random-effect parameterization
   # is read from the carried design
@@ -1196,6 +1214,7 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     undeclared_parameterization = undeclared_parameterization
   ))
   if(!is.null(rebuild)){
+    output$formula_design <- .bt_formula_rebuild_fitted_source_values(carried_design, output$formula_design)
     .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)
     if(length(carried_design$transformed_terms) > 0L){
       output$formula_design$transformed_terms    <- carried_design$transformed_terms

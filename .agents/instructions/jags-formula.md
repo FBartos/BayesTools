@@ -837,20 +837,42 @@ stores no mode or codes. An explicit attribute must give the fitted codes,
 otherwise it stops with `BayesTools_formula_transform_unavailable`
 (`coding_mismatch`), also through `JAGS_bridgesampling()`.
 `JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
-its columns and basis up to the order of the terms
+its columns and basis up to the order of the terms and gives the draws the
+model they were fitted with: a rebuild evaluates existing draws, so inputs that
+only spell that model otherwise (another prior of a sampled SD or correlation,
+another parameterization) are accepted and exact
 (`.bt_formula_rebuilt_design_check()`: each fixed column's name, coefficient,
 codes, recorded contrasts and factor levels; each random block, matched by
-name, its columns in order and their contrasts, its grouping variable and,
-when it keeps its covariance structure, its SD sources and correlation
-settings with fixed values, by the bridge's comparisons
-(`.bt_random_effect_rebuilt_block_differs()`; the bridge compares them only
-after refusing another structure, a relabelled one-column block names its SD
-by its structure, and a rebuild, which may change the parameterization, skips
-the names of the correlation nodes a centered compilation derives), and the covariance structure when either is `cs`,
-`hcs`, `ar1`, `har` or `car`, since an `ar1()` and a `cs()` block of one index
-share their columns and parameters; a one-column `diag()`, `us()` or `id()`
-block is one block), otherwise `BayesTools_refit_required`. It does not check the standardization or the
-grouping-factor levels; the caller supplies the `formula_scale` and data the
+name, its columns in order and their contrasts, and, by the bridge's
+comparisons restricted to what the draws mean
+(`.bt_random_effect_rebuilt_block_differs(rebuild = TRUE)`), its grouping
+variable, SD sources and multipliers, correlation settings and known group
+covariance; and the covariance structure when either is `cs`, `hcs`, `ar1`,
+`har` or `car`, since an `ar1()` and a `cs()` block of one index share their
+columns and parameters), otherwise `BayesTools_refit_required`. The SD record
+of a one-column block is the kind of its own SD or the name, shape, declared
+`inputs` and `values` of an external source, since `id()` names its own SD by
+the structure: a one-column `diag()`, `us()` or `id()` block is one block, and
+an `id()` relabel is evaluated through monitored coefficients (latents alone
+stop with `BayesTools_refit_monitoring`). The correlation record keeps the
+type, structure, unit columns, rho and parameter names, a fixed correlation as
+a number, and the CAR fields; it leaves out `eta`, the prior and sample names,
+primitives, bounds and `rho_scale` (the draws hold the correlation, which both
+scale directions read exactly) and the node names a centered compilation
+derives. Before the check, each rebuilt `parameter_source(values = )` source
+with the name, shape and declared `inputs` of a carried one takes the fitted
+callback (`.bt_formula_rebuild_fitted_source_values()`): comparing functions
+cannot tell a callback built again, or written otherwise, from one that
+computes other SDs. Draws without a design use the supplied callback, which
+the caller keeps; bridge sampling compares callbacks by identity, environment
+included. A block that reads its SDs per fitted row from the draws (a
+row-shaped source without `values`) also needs the fitted rows in their order:
+the supplied data must hold the fitted data's values in the variables both
+have, otherwise the refusal names evaluation through the carried design with
+`fitted_rows`. The refusals name only the inputs the draws were fitted with,
+since draws without a design are evaluated under the supplied inputs
+unchecked. The check does not cover the standardization or the grouping-factor
+levels and their order; the caller supplies the `formula_scale` and data the
 draws were fitted with. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
 a block the fit marginalized, or the reverse, is refused when the modes are
@@ -877,8 +899,9 @@ noncentered and its data observe them
 (`.bt_random_effect_rebuild_group_local()`). Otherwise (a final compilation
 that is mean-centered or centered, other observed cells, also a subset of the
 fitted rows) the rebuild stops with `BayesTools_refit_required` naming the
-block and both layouts, and names the route for other rows (evaluating or
-predicting them from the draws with their design). The mean-centered first compilation of the
+block and both layouts, and, for other observed cells, names the route for
+other rows (evaluating or predicting them from the draws with their design).
+The mean-centered first compilation of the
 top-level default is provisional: it compiles dense without a refusal, and the
 final compilation after the fallback pass is checked
 (`.bt_random_effect_rebuild_layout_check()`). Bridge sampling reports a

@@ -246,9 +246,10 @@
   if(provisional){
     return(FALSE)
   }
+  other_cells <- noncentered && identical(candidate$type, "group_local")
   rebuilt <- if(noncentered){
     paste0("the supplied data give it ", .bt_random_effect_latent_layout_label(candidate),
-           if(identical(candidate$type, "group_local")) " of other cells")
+           if(other_cells) " of other cells")
   }else{
     paste0("the supplied inputs compile it ", gsub("_", "-", parameterization, fixed = TRUE),
            ", with ", .bt_random_effect_latent_layout_label(
@@ -258,9 +259,11 @@
     rebuild$context, ": random-effect block '", block_name, "' of '", rebuild$parameter,
     "' was sampled with ", .bt_random_effect_latent_layout_label(stored), ", but ", rebuilt,
     ", under which its latents mean other effects. Supply the formula inputs the draws ",
-    "were fitted with (to evaluate other rows, such as a subset of the fitted rows, pass them ",
-    "as 'data' to JAGS_evaluate_formula() or JAGS_predict_formula() with the draws and their ",
-    "formula design), or refit the model."
+    "were fitted with",
+    if(other_cells) paste0(" (to evaluate other rows, such as a subset of the fitted rows, ",
+                           "pass them as 'data' to JAGS_evaluate_formula() or JAGS_predict_formula() ",
+                           "with the draws and their formula design)"),
+    ", or refit the model."
   )
 }
 
@@ -318,7 +321,8 @@
         random_term$block_name, "' of '", parameter, "' (", extra, " outside and ", missing,
         " missing from ", .bt_random_effect_latent_layout_label(record), " that the supplied inputs ",
         "compile), so they were sampled with another latent layout and would be read as other ",
-        "effects. Supply the draws with their formula design, as JAGS_fit() returns them, or the ",
+        "effects. Evaluate or predict from the fit itself (JAGS_evaluate_formula() or ",
+        "JAGS_predict_formula() with the fit, which carries its formula design), or supply the ",
         "formula inputs the fit was compiled with (the parameterization and monitoring of the ",
         "block decide its layout)."
       )

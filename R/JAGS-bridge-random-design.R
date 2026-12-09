@@ -362,27 +362,64 @@
 # Whether a random-effect block rebuilt from supplied inputs differs from the
 # fitted block in a 'property' that decides what its draws mean beyond its
 # columns: its grouping variable ("grouping"), the sources, multipliers and
-# allocations of its SDs ("sd_source"), or its correlation metadata, fixed
-# values included ("correlation"). Bridge sampling
-# (.bt_JAGS_bridge_validate_random_term()) and JAGS_formula_draws()
-# (.bt_formula_rebuilt_design_check()) refuse such a rebuild. A rebuild that
-# may change the parameterization ('derived_nodes' FALSE) does not compare the
-# names of the correlation matrix nodes a centered compilation derives.
-.bt_random_effect_rebuilt_block_differs <- function(fitted, rebuilt, property, derived_nodes = TRUE){
+# allocations of its SDs ("sd_source"), its correlation metadata, fixed
+# values included ("correlation"), or its known covariance of the groups
+# ("group_kernel"). Bridge sampling (.bt_JAGS_bridge_validate_random_term())
+# and JAGS_formula_draws() (.bt_formula_rebuilt_design_check(), 'rebuild'
+# TRUE) refuse such a rebuild. A rebuild evaluates existing draws, which hold
+# the SDs and correlations: it compares what they mean, not their priors
+# (.bt_random_effect_rebuilt_sd_metadata(),
+# .bt_random_effect_rebuilt_correlation_metadata()).
+.bt_random_effect_rebuilt_block_differs <- function(fitted, rebuilt, property, rebuild = FALSE){
 
   metadata <- switch(property,
-    grouping    = function(random_term) random_term$group_label,
-    sd_source   = .bt_JAGS_bridge_scale_metadata,
-    correlation = function(random_term){
-      correlation <- .bt_JAGS_bridge_correlation_metadata(random_term)
-      if(derived_nodes) correlation else correlation[setdiff(names(correlation), c("cholesky_name", "correlation_name"))]
-    }
+    grouping     = function(random_term) random_term$group_label,
+    sd_source    = if(rebuild) .bt_random_effect_rebuilt_sd_metadata else .bt_JAGS_bridge_scale_metadata,
+    correlation  = if(rebuild) .bt_random_effect_rebuilt_correlation_metadata else .bt_JAGS_bridge_correlation_metadata,
+    group_kernel = .bt_random_effect_group_covariance_metadata
   )
 
-  # (such a rebuild also compares parameter_source(values = ) callbacks by
-  # their code, without their environment: inputs built again by the same
-  # helper are the same inputs)
-  !identical(metadata(fitted), metadata(rebuilt), ignore.environment = !derived_nodes)
+  !identical(metadata(fitted), metadata(rebuilt))
+}
+
+# The SD record a rebuild for existing draws compares: that of bridge
+# sampling, except that a one-column block compares the sources of its SD
+# (kind, and the name of an external source) and their allocation without the
+# SD names, which an own SD takes from the structure (a one-column diag(),
+# us(), or id() block is one block).
+.bt_random_effect_rebuilt_sd_metadata <- function(random_term){
+
+  record <- .bt_JAGS_bridge_scale_metadata(random_term)
+  if(!isTRUE(random_term$n_columns == 1L)){
+    return(record)
+  }
+  binding <- record$sd_binding
+  sources <- lapply(c(list(binding[["source"]]), binding$sources_by_column), function(source){
+    source <- unclass(source)
+    if(isTRUE(source$owned)) source$name <- NULL
+    source
+  })
+  list(sources = Filter(Negate(is.null), sources),
+       factors = c(binding[["factors"]], unlist(binding$factors_by_column, recursive = FALSE)),
+       allocations = binding[c("true_allocation", "allocations")])
+}
+
+# The correlation record a rebuild for existing draws compares: the structure,
+# the correlation parameters the draws hold, and a fixed correlation (as a
+# number), without the prior of a sampled correlation, its scale (the draws
+# hold the correlation on its own scale), or the nodes a centered compilation
+# derives.
+.bt_random_effect_rebuilt_correlation_metadata <- function(random_term){
+
+  correlation <- .bt_JAGS_bridge_correlation_metadata(random_term)
+  correlation <- correlation[intersect(names(correlation), c(
+    "type", "structure", "unit_columns", "rho_name", "parameter_name", "sample_fixed",
+    "time_variable", "time_values", "distance_matrix"
+  ))]
+  if(is.numeric(correlation$sample_fixed)){
+    correlation$sample_fixed <- as.double(correlation$sample_fixed)
+  }
+  correlation
 }
 
 .bt_JAGS_bridge_latent_layout_metadata <- function(random_term){
@@ -546,7 +583,7 @@
     names(source),
     c(
       "name", "shape", "kind", "owned",
-      "scale_name", "scale_suffix", "source", "values"
+      "scale_name", "scale_suffix", "source", "values", "inputs"
     )
   )]
   if(!is.null(source$source)){

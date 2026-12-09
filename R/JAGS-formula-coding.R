@@ -544,35 +544,43 @@
     all(vapply(seq_along(stored_random), function(i){
       same_block(stored_random[[i]], rebuilt_random[[i]])
     }, logical(1)))
+  # (designless draws are evaluated under the supplied inputs unchecked, so
+  # the refusals name only the inputs the draws were fitted with)
   if(!same){
     .bt_stop_refit_required(
       context, ": the formula inputs give the design of '", stored$parameter,
       "' other columns or another coding than the design the draws carry, so ",
       "the coefficients of the draws would be reinterpreted. Supply the formula, ",
-      "data, and priors the draws were fitted with, or draws that carry no ",
-      "design of '", stored$parameter, "'."
+      "data, and priors the draws were fitted with."
     )
   }
   structure <- function(random_term){
     tryCatch(.bt_random_effect_structure(random_term), error = function(error) NULL)
   }
+  # the data rows, by the values of the variables both data sets hold
+  same_rows <- function(x, y){
+    values <- function(data) lapply(data[intersect(names(x), names(y))], function(column){
+      if(is.numeric(column) || is.logical(column)) as.double(column) else as.character(column)
+    })
+    nrow(x) == nrow(y) && identical(values(x), values(y))
+  }
   properties <- c(grouping = "another grouping variable", sd_source = "other SD sources",
-                  correlation = "other correlation settings (such as a fixed correlation)")
+                  correlation = "other correlation settings (such as a fixed correlation)",
+                  group_kernel = "another known covariance of its groups")
   for(i in seq_along(stored_random)){
     # the structure decides what the latents of a structured block mean (an
     # AR(1) and a CS block of the same index have the same columns and SD and
     # correlation parameters); the structures of other blocks are told apart
-    # by their columns and parameters (a one-column diag(), us(), or id()
-    # block is the same block)
+    # by their columns, SDs, and correlations (a one-column diag(), us(), or
+    # id() block is one block)
     structures <- c(structure(stored_random[[i]]), structure(rebuilt_random[[i]]))
-    same_structure <- identical(structure(stored_random[[i]]), structure(rebuilt_random[[i]]))
-    if(any(structures %in% c("cs", "hcs", "ar1", "har", "car")) && !same_structure){
+    if(any(structures %in% c("cs", "hcs", "ar1", "har", "car")) &&
+       !identical(structure(stored_random[[i]]), structure(rebuilt_random[[i]]))){
       .bt_stop_refit_required(
         context, ": the formula inputs give random-effect block '", stored_random[[i]]$block_name,
         "' of '", stored$parameter, "' the covariance structure '", structure(rebuilt_random[[i]]),
         "', but the draws were sampled with '", structure(stored_random[[i]]), "', so its random ",
-        "effects would be read as other effects. Supply the formula the draws were fitted with, ",
-        "or draws that carry no design of '", stored$parameter, "'."
+        "effects would be read as other effects. Supply the formula the draws were fitted with."
       )
     }
     if(!identical(stored_random[[i]]$sd_multiply_by, rebuilt_random[[i]]$sd_multiply_by)){
@@ -582,26 +590,38 @@
         "' other 'multiply_by' multipliers of its SDs than the design the draws carry (",
         .bt_random_sd_multiplier_change(stored_random[[i]], rebuilt_random[[i]]),
         "), so its random effects would be rescaled. Supply the prior_random() ",
-        "the draws were fitted with, or draws that carry no design of '",
-        stored$parameter, "'."
+        "the draws were fitted with."
       )
     }
-    # the comparisons of bridge sampling, which compares the SDs and
-    # correlations of blocks of one structure (a relabelled one-column block
-    # names its SD by its structure) and parameterization (which a rebuild
-    # may change)
+    # the comparisons of bridge sampling, on what the draws mean
+    # (.bt_random_effect_rebuilt_block_differs())
     for(property in names(properties)){
-      if((same_structure || identical(property, "grouping")) &&
-         .bt_random_effect_rebuilt_block_differs(stored_random[[i]], rebuilt_random[[i]], property,
-                                                 derived_nodes = FALSE)){
+      if(.bt_random_effect_rebuilt_block_differs(stored_random[[i]], rebuilt_random[[i]], property,
+                                                 rebuild = TRUE)){
         .bt_stop_refit_required(
           context, ": the formula inputs give random-effect block '", stored_random[[i]]$block_name,
           "' of '", stored$parameter, "' ", properties[[property]], " than the design the draws ",
           "carry, so its random effects would be read as other effects. Supply the formula ",
-          "inputs the draws were fitted with, or draws that carry no design of '",
-          stored$parameter, "'."
+          "inputs the draws were fitted with."
         )
       }
+    }
+    # a block that reads the SD of each fitted row from the draws (a
+    # row-shaped source without values, 'source[i]') needs the fitted rows in
+    # their order
+    block <- rebuilt_random[[i]]
+    if(.bt_random_effect_has_row_indexed_external_sd(block) &&
+       !.bt_parameter_source_has_values(.bt_random_effect_row_indexed_source(block)$source) &&
+       is.data.frame(stored$source_data) && !same_rows(stored$source_data, rebuilt$source_data)){
+      .bt_stop_refit_required(
+        context, ": random-effect block '", block$block_name, "' of '", stored$parameter,
+        "' reads the SD of each fitted row from the draws (row source '",
+        .bt_random_effect_external_sd_source_label(block), "'), but the supplied data are not ",
+        "the fitted rows in their order, so its rows would read the SDs of other rows. Supply ",
+        "the data the draws were fitted with; to evaluate other rows (reordered, or a subset), ",
+        "pass them as 'data' with their 'fitted_rows' to JAGS_evaluate_formula() or ",
+        "JAGS_predict_formula() with the draws and their formula design."
+      )
     }
   }
   if(!.bt_formula_expression_terms_match(stored, rebuilt$transformed_terms, formula)){
@@ -612,6 +632,41 @@
   }
 
   invisible(TRUE)
+}
+
+# A rebuild for existing draws evaluates them with the fitted SD callbacks: a
+# parameter_source(values = ) source of the rebuilt design with the name,
+# shape, and declared inputs of a source of the carried design ('stored')
+# takes the fitted callback. The supplied callback is neither compared nor
+# used (comparing functions cannot tell a callback built again, or written
+# otherwise, from one that computes other SDs).
+.bt_formula_rebuild_fitted_source_values <- function(stored, rebuilt){
+
+  key <- function(source) list(source$name, source$shape, source[["inputs"]])
+  fitted <- list()
+  collect <- function(x){
+    if(inherits(x, "parameter_source")){
+      if(is.function(x$values)) fitted[[length(fitted) + 1L]] <<- x
+    }else if(is.list(x) && !is.data.frame(x)){
+      for(element in x) collect(element)
+    }
+  }
+  replace <- function(x){
+    if(inherits(x, "parameter_source")){
+      match <- Find(function(source) identical(key(source), key(x)), fitted)
+      if(is.function(x$values) && !is.null(match)) x$values <- match$values
+    }else if(is.list(x) && !is.data.frame(x)){
+      for(i in seq_along(x)) if(!is.null(x[[i]])) x[[i]] <- replace(x[[i]])
+    }
+    x
+  }
+  # (the SD bindings of the blocks and of the variance allocations)
+  fields <- c("random_effects", "random_allocations")
+  collect(stored[fields])
+  if(length(fitted) > 0L) for(field in fields){
+    if(!is.null(rebuilt[[field]])) rebuilt[[field]] <- replace(rebuilt[[field]])
+  }
+  rebuilt
 }
 
 # The SD multipliers of a random-effect block that differ between its fitted

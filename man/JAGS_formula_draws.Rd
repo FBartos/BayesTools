@@ -26,17 +26,32 @@ several formula parameters can be attached one after another. Draws that
 already carry a design of \code{parameter} rebuild it with its fitted
 coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}) and the parameterizations that the top-level
 mean-centering default gave its random-effect blocks (see
-\code{\link[=prior_random]{prior_random()}}), and keep the rebuilt design only if its fixed
-and random-effect designs have the carried column names and the same coding
-of their variables (codes, factor levels and contrasts, including the
-contrasts recorded for logical predictors), up to the order of the terms,
-and its random-effect blocks the carried grouping variables, the carried
-SD sources and correlation settings (such as fixed correlations) of blocks
-that keep their covariance structure, as bridge sampling compares them, and
-the carried covariance structures of their \code{cs()}, \code{hcs()},
-\code{ar1()}, \code{har()}, and \code{car()} blocks (a one-column
-\code{diag()} block may be rebuilt as \code{us()} or \code{id()});
-otherwise they stop with an error of class \code{BayesTools_refit_required}.
+\code{\link[=prior_random]{prior_random()}}). A rebuild evaluates the existing draws, so the inputs
+must give the model the draws were fitted with; they may spell it
+otherwise (another prior of a sampled SD or correlation, which the draws
+hold, or another parameterization). The rebuilt design is kept only if its
+fixed and random-effect designs have the carried column names and the same
+coding of their variables (codes, factor levels and contrasts, including
+the contrasts recorded for logical predictors), up to the order of the
+terms, and its random-effect blocks the carried grouping variables, SD
+sources (by their binding: an external source by its name, shape, and
+declared \code{inputs}), correlation settings (fixed correlations, but not
+the prior of a sampled correlation), known covariances of the groups (see
+\code{\link[=random_group_covariance]{random_group_covariance()}}), and covariance structures of their
+\code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, and \code{car()}
+blocks. A one-column \code{diag()} block may be rebuilt as \code{us()} or
+\code{id()}; \code{id()} names its SD by the structure, so the draws are
+then evaluated through the monitored coefficients of the block. A block
+whose SDs are read from the draws per fitted row (a row-shaped
+\code{\link[=parameter_source]{parameter_source()}} without \code{values}) also needs \code{data} with the
+fitted rows in their order (evaluate other rows from the draws with their
+design and \code{fitted_rows}, see \code{\link[=JAGS_evaluate_formula]{JAGS_evaluate_formula()}}). Otherwise
+the draws stop with an error of class \code{BayesTools_refit_required}. A
+rebuilt source with the name, shape, and declared \code{inputs} of a
+fitted \code{parameter_source(values = )} source keeps the fitted
+\code{values} function; the supplied one is not used. Draws without a
+design have no fitted function: the supplied one is used, and it must be
+the function the draws were fitted with.
 A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or
 \code{car()} block keeps the latent layout its draws were sampled with:
 dense (a standardized latent effect for every group and index level) or
@@ -69,8 +84,9 @@ An explicit \code{"coding"} attribute of \code{formula} that does not give
 the carried coding stops with an error of class
 \code{BayesTools_formula_transform_unavailable} with reason
 \code{"coding_mismatch"}. The check does not cover the standardization of
-the predictors or the levels of the grouping factors of random effects:
-supply the \code{formula_scale} and \code{data} the draws were fitted with.}
+the predictors or the levels of the grouping factors of random effects and
+their order: supply the \code{formula_scale} and \code{data} the draws were
+fitted with.}
 
 \item{formula}{formula specifying the right hand side of the assignment (the
 left hand side is ignored), or a \code{BayesTools_random_effects} object returned
