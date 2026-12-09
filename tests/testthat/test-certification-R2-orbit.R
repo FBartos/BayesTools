@@ -14,15 +14,20 @@ skip_if_not_installed("bridgesampling")
 # R-squared must keep its posterior with acceptance below one. Frequencies
 # are compared with their expectations on 4 x 10000 draws with the standard
 # errors of the indicator series' effective sample sizes: every
-# standardized difference must be below 4.5 (about 200 comparisons; the
-# probability of one exceeding 4.5 by chance is about 0.001). The posterior
+# standardized difference must be below 4.5 (about 250 comparisons; the
+# probability of one exceeding 4.5 by chance is about 0.002). Two units a
+# formula never has, of unequal shapes, keep the law of their split, of the
+# closed share of the Gamma mass, and of the mass. The posterior
 # means of the fits under "default" and without a policy are compared with
 # the combined Monte Carlo errors at the same bound, and the log marginal
 # likelihoods of bridge sampling (conditional and with marginalized random
 # intercepts) with the larger of the median bridge MCSE and the spread of 3
 # repetitions. A fit without a policy, and a fit under "default" whose budget
 # is not eligible, must equal the fit of a rule set without the rule (except
-# for the policy record). The factory's declines are checked on hand-written
+# for the policy record). Caller declarations beside the rule (sampler_blocks,
+# sampler_gates, a sampler_joint callback, blocks in the model syntax) keep
+# their samplers and leave the owner its exact nodes. The factory's declines
+# are checked on hand-written
 # declarations in models compiled directly, with the record the package
 # reads.
 
@@ -42,13 +47,13 @@ skip_if_not_installed("bridgesampling")
 # policy 'policy' (NULL: none); without 'syntax', a prior-only fit (no
 # likelihood).
 .orbit_cert_fit <- function(policy, R2, formula = ~ x1 + x2 + x3, syntax = NULL, data = NULL,
-                            chains = 4, sample = 10000, seed = 1, ...){
+                            chains = 4, sample = 10000, seed = 1, prior_list = list(), ...){
   prior_only <- is.null(syntax)
   fit <- JAGS_fit(
     model_syntax = if(prior_only) "model{\n}\n" else syntax,
     data = if(prior_only) NULL else c(list(y = .orbit_cert_data$y, N = nrow(.orbit_cert_data)), data),
     # (the coefficients are scaled by sigma, a prior draw in a prior-only fit)
-    prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf))),
+    prior_list = c(list(sigma = prior("normal", list(0, 2), list(0, Inf))), prior_list),
     formula_list = list(mu = formula), formula_data_list = list(mu = .orbit_cert_data[c("x1", "x2", "x3")]),
     formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2)), R2 = R2)),
     chains = chains, adapt = 500, burnin = 1000, sample = sample, seed = seed, silent = TRUE,
@@ -211,6 +216,34 @@ test_that("prior-only fits reproduce the prior of the full-model R-squared and o
   expect_identical(records$absent$moves_orbit, records$absent$proposals)
 })
 
+test_that("a prior-only fit with two absent units of unequal shapes keeps the law of the closed share and of the total mass", {
+
+  # x3 and x4 are never in the formula, so they are always closed: their
+  # shares q_C ~ Dirichlet(0.5, 3.5), the closed share of the Gamma mass
+  # G / E ~ Beta(A_c, A_o) = Beta(4, 2), and the mass E ~ Gamma(A) = Gamma(6)
+  alpha <- c(1, 1, 0.5, 3.5)
+  R2 <- prior_R2(terms = c("x1", "x2", "x3", "x4"), total = prior("beta", list(1.5, 2)),
+                 allocation = R2_dirichlet(c(x1 = 1, x2 = 1, x3 = 0.5, x4 = 3.5)))
+  fit <- .orbit_cert_fit("default", R2, formula = ~ x1 + x2, seed = 81)
+  record <- .orbit_cert_prior_checks(fit, 1.5, 2, alpha, function(open) as.numeric(all(open == c(TRUE, TRUE, FALSE, FALSE))),
+                                     "absent units")
+  expect_identical(record$moves_orbit, record$proposals)
+  eta <- .orbit_cert_draws(fit, paste0("prior_par_eta_mu_R2_allocation[", 1:4, "]"))
+  laws <- list(
+    mass = list(value = function(e) rowSums(e), quantile = function(level) stats::qgamma(level, sum(alpha))),
+    closed_share = list(value = function(e) rowSums(e[, 3:4]) / rowSums(e),
+                        quantile = function(level) stats::qbeta(level, 4, 2)),
+    closed_split = list(value = function(e) e[, 3] / rowSums(e[, 3:4]),
+                        quantile = function(level) stats::qbeta(level, 0.5, 3.5)))
+  for(name in names(laws)){
+    for(level in c(0.1, 0.25, 0.5, 0.75, 0.9)){
+      q <- laws[[name]]$quantile(level)
+      z <- .orbit_cert_z(lapply(eta, function(e) as.numeric(laws[[name]]$value(e) <= q)), level)
+      expect_lt(abs(z), .orbit_cert_bound, label = paste0("absent units: ", name, " at level ", level))
+    }
+  }
+})
+
 # E[r | T, open] of each draw: a / (a + b) when no unit is open, T when every
 # unit is, and otherwise the mean of W_o / (S + W_o) under p(S | W_o)
 # (quadrature in theta = logit(S), as in the unit tests).
@@ -279,12 +312,14 @@ test_that("a Gaussian model with three gated terms keeps its posterior", {
 
 test_that("a model that reads the full-model R-squared keeps its posterior with acceptance below one", {
 
-  syntax <- "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i], pow(sigma, -2))\n  }\n  z ~ dnorm(mu_R2_full, 25)\n}\n"
+  # (z reads the total, za an allocation)
+  syntax <- paste0("model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i], pow(sigma, -2))\n  }\n",
+                   "  z ~ dnorm(mu_R2_full, 25)\n  za ~ dnorm(mu_R2_allocation[1], 25)\n}\n")
   R2 <- prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)))
-  on <- .orbit_cert_fit("default", R2, syntax = syntax, data = list(z = 0.6), seed = 21)
-  off <- .orbit_cert_fit(NULL, R2, syntax = syntax, data = list(z = 0.6), seed = 22)
+  on <- .orbit_cert_fit("default", R2, syntax = syntax, data = list(z = 0.6, za = 0.3), seed = 21)
+  off <- .orbit_cert_fit(NULL, R2, syntax = syntax, data = list(z = 0.6, za = 0.3), seed = 22)
   .orbit_cert_compare_means(on, off, c("mu_R2_full", "mu_R2", "mu_x1", "mu_x2", "mu_x3",
-                                       paste0("mu_R2_gate[", 1:3, "]")), "guard")
+                                       paste0("mu_R2_gate[", 1:3, "]"), "mu_R2_allocation[1]"), "guard")
   record <- attr(on, "sampler_declarations")$r2_orbit
   expect_identical(record$status, "owned")
   expect_gt(record$rejected_likelihood, 0)
@@ -728,4 +763,59 @@ test_that("a fit assembled from JAGS_formula() output owns its core and extends"
   expect_identical(nrow(as.matrix(extended$mcmc)), 180L)
   expect_identical(attr(extended, "sampler_policy"), attr(fit, "sampler_policy"))
   expect_gt(.orbit_cert_moves(attr(extended, "sampler_declarations")$r2_orbit), .orbit_cert_moves(orbit))
+})
+
+test_that("caller gates and a sampler_joint callback beside the rule keep their nodes, and the owner its own", {
+
+  R2 <- prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)))
+  policies <- list(default = "default", none = NULL)
+  # the samplers of the nodes outside the owner's
+  outside <- function(fit, owned){
+    rows <- !(.orbit_cert_nodes(fit$samplers$Node) %in% owned)
+    sort(paste(fit$samplers$Sampler[rows], fit$samplers$Node[rows]))
+  }
+
+  # the gate of another prior (sampler_gates = TRUE): its sampler and the
+  # owner side by side, every other node with the sampler of the fit
+  # without a policy
+  bias <- prior_mixture(list(prior_none(), prior_PET("normal", list(0, 1), list(0, Inf))), is_null = c(TRUE, FALSE))
+  se <- seq(0.1, 0.6, length.out = nrow(.orbit_cert_data))
+  syntax <- "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i] + PET * se[i], pow(sigma, -2))\n  }\n}\n"
+  gates <- lapply(policies, function(policy){
+    .orbit_cert_fit(policy, R2, syntax = syntax, data = list(se = se), prior_list = list(bias = bias), chains = 1,
+                    sample = 300, seed = 71, sampler_gates = TRUE)
+  })
+  for(name in names(gates)){
+    samplers <- gates[[name]]$samplers
+    expect_identical(samplers$Node[samplers$Sampler == "BayesTools::GatedSlice"], "PET_1", label = name)
+  }
+  expect_setequal(.orbit_cert_owner_nodes(gates$default), .orbit_cert_owned)
+  expect_identical(outside(gates$default, .orbit_cert_owned), outside(gates$none, .orbit_cert_owned))
+  orbit <- attr(gates$default, "sampler_declarations")$r2_orbit
+  expect_identical(orbit$status, "owned")
+  expect_identical(orbit$claimed, 4L)
+  .orbit_cert_partition(orbit, "gates")
+
+  # a public sampler_joint block of an allocation coordinate and sigma: the
+  # owner claims sigma as well and embeds the block's sampler
+  joint <- function(prior_list, formula_design, data){
+    list(markers = list(
+      list(name = "joint_eta", distribution = "dbt_block", arguments = list("prior_par_eta_mu_R2_allocation[1]", 19)),
+      list(name = "joint_sigma", distribution = "dbt_block", arguments = list("sigma", 19))))
+  }
+  joined <- lapply(policies, function(policy){
+    .orbit_cert_fit(policy, R2, syntax = .orbit_cert_gaussian, chains = 1, sample = 300, seed = 72,
+                    sampler_joint = joint, jags_modules = "BayesTools")
+  })
+  expect_setequal(joined$none$samplers$Node[joined$none$samplers$Sampler == "BayesTools::FactorSlice"],
+                  c("sigma", "prior_par_eta_mu_R2_allocation[1]"))
+  owned <- c(.orbit_cert_owned, "sigma")
+  expect_setequal(.orbit_cert_owner_nodes(joined$default), owned)
+  expect_identical(outside(joined$default, owned), outside(joined$none, owned))
+  orbit <- attr(joined$default, "sampler_declarations")$r2_orbit
+  expect_identical(orbit$status, "owned")
+  expect_identical(orbit$claimed, 5L)
+  expect_identical(sort(strsplit(orbit$embedded, ",", fixed = TRUE)[[1L]]),
+                   sort(c("BayesTools::FactorSlice", rep("base::RealSlicer", 3L))))
+  .orbit_cert_partition(orbit, "joint")
 })
