@@ -2023,8 +2023,12 @@ SDs by `|m|` and variances by `m^2` after their declared draws (route
 `"multiply"`; an expression multiplier per draw); an original-scale SD of a
 scaled block that combines columns of different multipliers is read from the
 effective covariance `M diag(m) Sigma diag(m) M'` (route `"effective"`,
-`.apply_random_sd_unscale(apply_modifiers = TRUE)`). Correlations, variance
-shares, intercepts, R2 and inclusion quantities keep their declared draws.
+`.apply_random_sd_unscale(apply_modifiers = TRUE)`), as are the applied
+correlations of such a block (the signed effective covariance); the other
+applied correlations are the declared ones times the signs of the multipliers
+of the pair (`modifier$sign`), and a correlation whose multiplier product is
+certified positive from the declarations has no modifier. Variance shares,
+intercepts, R2 and inclusion quantities keep their declared draws.
 A fixed coefficient, factor cell or intercept is its fitted coordinate in the
 catalogs of both predictor scales (times `m` when applied; the display scale
 starts with its fitted scale); the original-scale applied coefficient, and

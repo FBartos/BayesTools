@@ -64,7 +64,8 @@
 #   which no multiplier leaves without a value; a leaf shared by columns of
 #   different multipliers has no single applied SD and is treated as a
 #   shared leaf that is not certified. The correlations are those of the
-#   effective covariance under either value.
+#   signed effective covariance (FALSE: of the declared covariance where
+#   every column that a row combines has the multiplier of the row).
 # @param targets the columns the caller reads (NULL: all): a block with an
 #   external SD source whose correlation coordinates are not among them is
 #   neither converted nor refused
@@ -295,7 +296,7 @@
         transformed_var <- rowSums(t(t(source_sd^2) * (M[target_i, ]^2)))
         transformed_sd_by_column[, target_i] <- sqrt(transformed_var)
       }
-      .random_sd_check_range(source_sd, M, transformed_sd_by_column, group_key,
+      .random_sd_check_range(abs(source_sd), M, transformed_sd_by_column, group_key,
                              prefix = prefix, terms = group$column_terms)
     }else{
       transformed_cor <- array(NA_real_, dim = dim(source_cor))
@@ -316,7 +317,7 @@
           group_key = group_key
         )
       }
-      .random_sd_check_range(source_sd, M, transformed_sd_by_column, group_key,
+      .random_sd_check_range(abs(source_sd), M, transformed_sd_by_column, group_key,
                              check_zero = FALSE, prefix = prefix, terms = group$column_terms)
       if(length(missing_multipliers) > 0L){
         # the correlations of the columns that combine columns of different

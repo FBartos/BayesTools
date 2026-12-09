@@ -340,11 +340,13 @@
 #'   an applied fixed coefficient. A multiplier that is an
 #'   expression is evaluated per draw. On the original scale, an SD that
 #'   combines fitted columns with different multipliers is that of the
-#'   effective covariance `M diag(m) Sigma diag(m) M'`. Correlations and
-#'   variance shares are unchanged for one multiplier per block, and are
-#'   those of the effective covariance otherwise; quantities without a
-#'   modifier, the intercepts, R-squared quantities and inclusion indicators
-#'   are unchanged. Identifiers, names and aliases are those of the declared
+#'   effective covariance `M diag(m) Sigma diag(m) M'`. Correlations are those
+#'   of the signed effective covariance (on the fitted scale the declared
+#'   correlation times the signs of the multipliers of the pair), and are the
+#'   declared ones when the multipliers are certified positive from their
+#'   declarations or the pair has one multiplier; variance shares,
+#'   quantities without a modifier, the intercepts, R-squared quantities and
+#'   inclusion indicators are unchanged. Identifiers, names and aliases are those of the declared
 #'   catalog; the display scale of an applied quantity names its multiplier.
 #'   A multiplier that is zero with positive prior probability (certified
 #'   from its declaration) and a saved fit whose priors declare a multiplier
@@ -7356,11 +7358,11 @@ parameter_transform_jacobian <- function(values, transform){
       formula_scale = formula_scale,
       formula_design = attr(fit, "formula_design", exact = TRUE)[[key$formula_parameter]],
       shared_leaf = unscale_mode,
-      # (the correlations are unchanged by applied modifiers: those of the
-      # declared covariance for one multiplier per block, and already those
-      # of the effective covariance where a column combines columns of
-      # different multipliers, .apply_random_sd_column_unscale())
-      apply_modifiers = FALSE
+      # (the applied original-scale correlations of a scaled block are those
+      # of the signed effective covariance; the other applied correlations
+      # are the declared ones times the signs of the multipliers,
+      # .bt_apply_modifiers_multiply())
+      apply_modifiers = effective
     )
     if(identical(unscale_mode, "select")){
       .random_sd_multiplier_check_selection(

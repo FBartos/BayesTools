@@ -11,10 +11,11 @@
 # an SD is positive unless a named one takes negative values) and a variance
 # m^2 * var; declared ("declared") they are beta, sd and var, as the priors
 # state them. On the original predictor scale an SD that combines columns of
-# different multipliers is the SD of the effective covariance. A quantity
-# without a modifier, the intercept, the correlations (which the catalog
-# reports from the effective covariance under either value), the variance
-# shares, R-squared and inclusion quantities are the same under both values.
+# different multipliers is the SD of the effective covariance, and the applied
+# correlations are those of the signed effective covariance (on the fitted
+# scale the declared correlation times the signs of the multipliers of the
+# pair). A quantity without a modifier, the intercept, the variance shares,
+# R-squared and inclusion quantities are the same under both values.
 #
 # This version applies modifiers in the catalog, its selections and
 # parameter_draws() only; every other function of the interface refuses
@@ -355,6 +356,8 @@
   power <- 1L
   undefined <- NULL
   sd <- FALSE
+  correlation <- FALSE
+  sign_free <- FALSE
   if(identical(key$type, "coordinate") || identical(key$type, "factor_level")){
     if(!identical(quantity$role, "fixed_coefficient") || !nzchar(parameter) ||
        length(key$dependencies) == 0L){
@@ -398,6 +401,37 @@
         declarations <- unique(c(declarations, record[combined]))
       }
     }
+  }else if(identical(key$type, "random_summary") && key$evaluator %in% c("correlation", "rho")){
+    # a correlation is that of the signed effective covariance: on the
+    # fitted scale (and in a block that the original scale leaves unchanged)
+    # the declared correlation times the signs of the multipliers of its two
+    # sides ('sign'); on the original scale of a scaled block read from the
+    # effective covariance. Unchanged when the product of the multipliers is
+    # certified positive from their declarations (one multiplier, or each
+    # positive), and refused where one is gated.
+    random_term <- .bt_parameter_catalog_find_random_term(fit, key)
+    if(!is.list(random_term$sd_multiply_by)){
+      return(NULL)
+    }
+    record <- lapply(random_term$sd_multiply_by, function(multiplier){
+      if(is.null(multiplier)) list(type = "constant", value = 1) else .bt_apply_modifiers_declaration(multiplier)
+    })
+    columns <- if(identical(key$evaluator, "rho")) list(seq_along(record), seq_along(record)) else
+      lapply(.bt_random_effect_correlation_rows(random_term)[[key$index]]$elements, `[[`, "columns")
+    sides <- lapply(columns, function(side) unique(record[side]))
+    declarations <- unique(unlist(sides, recursive = FALSE))
+    sign_free <- length(declarations) == 1L || all(vapply(declarations, .bt_apply_modifiers_positive,
+                                                          logical(1), fit = fit, context = context))
+    combined <- if(identical(predictor_scale, "original")){
+      .bt_apply_modifiers_combined_columns(fit, parameter, random_term, .bt_apply_modifiers_sd_leaf(random_term, list(index = 1L)))
+    }
+    if(!is.null(combined)){
+      route <- "effective"
+      declarations <- unique(record)
+    }else if(any(lengths(sides) > 1L)){
+      undefined <- "a side of the correlation combines columns of different 'multiply_by' multipliers"
+    }
+    correlation <- TRUE
   }else{
     return(NULL)
   }
@@ -424,6 +458,9 @@
   }))
   gated <- any(constants == 0) ||
     any(vapply(laws, function(law) isTRUE(law$law %in% c("zero", "owner")), logical(1)))
+  if(sign_free && !gated){
+    return(NULL)
+  }
   text <- vapply(declarations, function(declaration){
     if(identical(declaration$type, "constant")) .JAGS_prior_number(declaration$value) else
       if(.bt_formula_multiplier_is_expression(declaration$name)) paste0("(", declaration$name, ")") else declaration$name
@@ -431,6 +468,7 @@
   label <- if(length(text) == 1L) text else paste0("effective(", paste(text, collapse = ", "), ")")
   if(sd && power == 1L && length(text) == 1L && length(states) > 0L) label <- paste0("|", label, "|")
   if(power == 2L) label <- paste0(label, "^2")
+  if(correlation && !identical(route, "effective")) label <- paste0("sign(", paste(text, collapse = " * "), ")")
   # (the effective SDs unscale the whole block, .apply_random_sd_unscale(),
   # which reads the multipliers of all of its columns)
   node_declarations <- if(identical(route, "effective")) c(states, Filter(function(declaration){
@@ -449,12 +487,32 @@
     owner        = if(!is.null(declarations[[1L]]$owner)) declarations[[1L]]$owner else NA_character_,
     power        = power,
     sd           = sd,
+    sign         = correlation && !identical(route, "effective"),
     nodes        = if(is.null(nodes)) character() else nodes,
     label        = label,
     laws         = laws,
     gated        = gated,
     undefined    = undefined
   )
+}
+
+# Whether the multiplier 'declaration' is certified positive from its
+# declaration: a positive number, or a parameter or expression whose declared
+# law is a positive constant, or nonzero with probability one with a declared
+# prior of nonnegative support.
+.bt_apply_modifiers_positive <- function(declaration, fit, context){
+
+  if(identical(declaration$type, "constant")){
+    return(declaration$value > 0)
+  }
+  law <- tryCatch(.bt_R2_dilution_multiplier_law(declaration$name, context), error = function(e) NULL)
+  if(identical(law$law, "constant")){
+    return(law$value > 0)
+  }
+  prior <- attr(fit, "prior_list", exact = TRUE)[[declaration$name]]
+  support <- if(is.prior(prior)) .posterior_support_from_prior(prior)
+
+  isTRUE(law$law %in% c("nonzero", "uncertain")) && isTRUE(support$bounds[1L] >= 0)
 }
 
 # The SD leaf of the SD or variance quantity of 'key' in its block.
@@ -506,7 +564,7 @@
 # one is not a number or it combines several.
 .bt_apply_modifiers_constant <- function(modifier){
 
-  if(length(modifier$declarations) != 1L ||
+  if(isTRUE(modifier$sign) || length(modifier$declarations) != 1L ||
      !identical(modifier$declarations[[1L]]$type, "constant")){
     return(NULL)
   }
@@ -751,12 +809,17 @@
 
   modifier <- quantity$extraction_key[[1L]]$modifier
   constants <- .bt_apply_modifiers_constants(fit, quantity$formula_parameter)
-  values <- .bt_apply_modifiers_multiplier_values(modifier$declarations[[1L]], state, constants, n_draws,
-                                                  quantity, modifier$owner)
-  if(any(!is.finite(values))){
+  values <- lapply(modifier$declarations, .bt_apply_modifiers_multiplier_values, state = state,
+                   constants = constants, n_draws = n_draws, quantity = quantity, owner = modifier$owner)
+  if(any(!is.finite(unlist(values)))){
     .bt_formula_transform_stop(paste0("The multiplier of the applied quantity '", quantity$canonical_name,
                                       "' is not finite in some draws."), reason = "nonfinite_transform")
   }
+  # (a correlation: the product of the signs of the multipliers of its sides)
+  if(isTRUE(modifier$sign)){
+    return(Reduce(`*`, lapply(values, sign)))
+  }
+  values <- values[[1L]]
   if(isTRUE(modifier$sd) && modifier$power == 1L){
     values <- abs(values)
   }

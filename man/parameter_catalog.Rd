@@ -83,11 +83,13 @@ applied arrives in a later version, and \code{parameter_transform()} refuses
 an applied fixed coefficient. A multiplier that is an
 expression is evaluated per draw. On the original scale, an SD that
 combines fitted columns with different multipliers is that of the
-effective covariance \verb{M diag(m) Sigma diag(m) M'}. Correlations and
-variance shares are unchanged for one multiplier per block, and are
-those of the effective covariance otherwise; quantities without a
-modifier, the intercepts, R-squared quantities and inclusion indicators
-are unchanged. Identifiers, names and aliases are those of the declared
+effective covariance \verb{M diag(m) Sigma diag(m) M'}. Correlations are those
+of the signed effective covariance (on the fitted scale the declared
+correlation times the signs of the multipliers of the pair), and are the
+declared ones when the multipliers are certified positive from their
+declarations or the pair has one multiplier; variance shares,
+quantities without a modifier, the intercepts, R-squared quantities and
+inclusion indicators are unchanged. Identifiers, names and aliases are those of the declared
 catalog; the display scale of an applied quantity names its multiplier.
 A multiplier that is zero with positive prior probability (certified
 from its declaration) and a saved fit whose priors declare a multiplier

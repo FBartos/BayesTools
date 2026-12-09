@@ -259,6 +259,64 @@ test_that("the original-scale SDs of a block with two multipliers are those of t
                class = "BayesTools_formula_transform_unavailable")
 })
 
+test_that("applied correlations are those of the signed effective covariance", {
+
+  signed_fit <- function(intercept, x, prior_list){
+    am_fit(~ x + (1 + x | g), list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1))),
+      prior_random(g = random_block(sd = am_sd_prior(), parameterization = "noncentered",
+                                    terms = list(intercept = intercept, x = x))),
+      prior_list = c(list(sigma = prior("normal", list(0, 2), list(0, Inf))), prior_list))
+  }
+  correlation <- function(fit, scale) am_catalog_name(parameter_catalog(fit, transform_scaled = scale), "correlation")
+  unsupported <- "BayesTools_apply_modifiers_unsupported"
+
+  # SD multipliers fixed at -1 and 2
+  fit <- signed_fit(am_scaled(am_sd_prior(), "direction"), am_scaled(am_sd_prior(), "amplitude"),
+                    list(direction = prior("point", list(-1)), amplitude = prior("point", list(2))))
+  s0 <- am_draws(fit, "(mu) sd(intercept)", FALSE)
+  s1 <- am_draws(fit, "(mu) sd(x)", FALSE)
+  rho <- am_draws(fit, correlation(fit, FALSE), FALSE)
+  am_expect_close(am_draws(fit, correlation(fit, FALSE), FALSE, TRUE), -rho)
+  am_expect_close(am_draws(fit, "(mu) sd(intercept)", FALSE, TRUE), s0)
+  # the original scale: the effective covariance (SDs -s0 and 2 * s1) mapped
+  # to e0 - c * e1 and e1 / sd(x)
+  scale_x <- attr(fit, "formula_scale")$mu$mu_x
+  c_x <- scale_x$mean / scale_x$sd
+  var_intercept <- s0^2 + c_x^2 * (2 * s1)^2 + 4 * c_x * s0 * s1 * rho
+  covariance <- (-2 * s0 * s1 * rho - c_x * (2 * s1)^2) / scale_x$sd
+  am_expect_close(am_draws(fit, correlation(fit, TRUE), TRUE, TRUE),
+                  covariance / (sqrt(var_intercept) * 2 * s1 / scale_x$sd), 1e-10)
+  for(scale in c(TRUE, FALSE)){
+    selection <- am_resolve(fit, correlation(fit, scale), scale, TRUE)
+    expect_error(parameter_mixed_posterior(fit, selection, transform_scaled = scale), class = unsupported)
+    expect_error(parameter_transform(fit, selection), class = unsupported)
+  }
+
+  # a multiplier whose prior has both signs: the declared correlation times
+  # its sign
+  fit <- signed_fit(am_scaled(am_sd_prior(), "s"), am_sd_prior(), list(s = prior("normal", list(-1, 0.4))))
+  s <- am_posterior(fit)[, "s"]
+  expect_true(any(s < 0))
+  am_expect_close(am_draws(fit, correlation(fit, FALSE), FALSE, TRUE), sign(s) * am_draws(fit, correlation(fit, FALSE), FALSE))
+  catalog <- parameter_catalog(fit, transform_scaled = FALSE, apply_modifiers = TRUE)
+  expect_match(catalog$quantities$display_scale[catalog$quantities$canonical_name == correlation(fit, FALSE)],
+               "* sign(s)", fixed = TRUE)
+
+  # a multiplier with an atom at zero: refused as its SD is
+  fit <- signed_fit(am_scaled(am_sd_prior(), "s"), am_sd_prior(), list(
+    s = prior_spike_and_slab(prior("normal", list(1, 0.1)), prior_inclusion = prior("beta", list(1, 1)))))
+  for(scale in c(TRUE, FALSE)){
+    expect_error(am_draws(fit, correlation(fit, scale), scale, TRUE), class = "BayesTools_apply_modifiers_gated")
+  }
+
+  # multipliers certified positive (sigma and 2): the declared correlation,
+  # also for the functions without applied laws
+  fit <- am_fits()$mixed
+  selection <- am_resolve(fit, correlation(fit, FALSE), FALSE, TRUE)
+  expect_identical(parameter_mixed_posterior(fit, selection, transform_scaled = FALSE),
+                   parameter_mixed_posterior(fit, am_resolve(fit, correlation(fit, FALSE), FALSE), transform_scaled = FALSE))
+})
+
 # ---------------------------------------------------------------------------- #
 # The catalog and its carriers
 # ---------------------------------------------------------------------------- #
