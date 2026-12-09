@@ -2238,6 +2238,8 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
   if(!inherits(fit, "BayesTools_fit") || inherits(fit, "error")){
     stop("'fit' must be a fitted 'BayesTools_fit'.", call. = FALSE)
   }
+  # (the extension appends to the stored chains without their coda method)
+  .bt_apply_modifiers_supplied_check(fit, "fit$mcmc")
   backend <- fit[["backend"]]
   fitted_jags <- if(is.list(backend)) backend[["jags"]]
   jags_major <- rjags::jags.version()[, 1L]

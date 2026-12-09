@@ -2080,13 +2080,27 @@ of the start commit), and draws or samples that record `TRUE`, on
 themselves or on an element of a list at any depth (a fit: on itself or
 its chains `mcmc`, not its other fields such as observed data), are refused where
 supplied draws enter (`.bt_apply_modifiers_supplied_check()`, which reads
-the marker without the value fingerprint: `model_samples`,
-`JAGS_with_draws()`, the deterministic evaluator and
-`.bt_deterministic_draws_matrix()`, the allocation and formula draws, the
-ensemble and marginal tables on the list as supplied, and the bridge
-sampling entries `JAGS_bridgesampling()` before its chains are merged,
-`JAGS_bridgesampling_posterior()` and the row-wise prior evaluator;
-`BayesTools_apply_modifiers_supplied`). The samples of
+the marker without the value fingerprint;
+`BayesTools_apply_modifiers_supplied`). It sits at the shared internal
+readers, before any coercion that drops attributes, so that one call covers
+every exported entry through it: the chains of a fit in
+`as.mcmc.list.BayesTools_fit()` (every reader of a fit) and in
+`JAGS_extend()`, which appends to them directly; draws in place of a fit in
+`.fit_to_posterior()` and, for a fit of another class, in
+`.extract_posterior_samples()`; `model_samples` in
+`.bt_parameter_draws_from_quantities()`; `JAGS_with_draws()`; the
+deterministic evaluator and `.bt_deterministic_draws_matrix()` (also the
+ordered spec, density kernel and gate states); the allocation and formula
+draws; `posterior_samples` of `JAGS_formula_predictor_basis()`,
+`.bt_random_effect_marginal_covariance_posterior()` (the marginal
+covariance, factor-state and update-grid readers) and
+`.bt_random_effect_correlation_draws_posterior()`; the ensemble and
+marginal tables on the list as supplied; and `JAGS_bridgesampling_posterior()`
+and the row-wise prior evaluator. The one-row prior and parameter
+evaluators of the bridge sampler read a row, which carries no marker, and
+functions that only summarize, transform or plot what they are given, or
+read marginal or mixed posteriors made by the guarded readers, are not
+readers of fitted coordinates. The samples of
 `parameter_mixed_posterior()` and `parameter_plot_samples()` of a fit with a
 modifier record `declared_modifiers` (their element priors no longer carry
 `multiply_by`), which `.bt_samples_have_modifiers()` reads.

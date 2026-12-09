@@ -20,6 +20,10 @@ NULL
   # attached the coda generics would dispatch to its methods (and warn about
   # combining chains), so the BayesTools methods are called directly.
   own_methods <- inherits(fit, "BayesTools_fit")
+  if (!own_methods) {
+    # (the chains of a BayesTools fit are checked by its coda method)
+    .bt_apply_modifiers_supplied_check(fit, "fit")
+  }
   if (as_list) {
     model_samples <- if (own_methods) as.mcmc.list.BayesTools_fit(fit) else coda::as.mcmc.list(fit)
   } else {

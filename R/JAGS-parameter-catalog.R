@@ -831,9 +831,6 @@ parameter_draws.BayesTools_fit <- function(object, selection,
 
   object <- .bt_parameter_selection_fit(object, selection)
   quantities <- selection$quantities
-  if(!is.null(model_samples)){
-    .bt_apply_modifiers_supplied_check(model_samples)
-  }
 
   .bt_parameter_draws_from_quantities(
     object          = object,
@@ -853,6 +850,11 @@ parameter_draws.BayesTools_fit <- function(object, selection,
     object, quantities, model_samples = NULL, apply_modifiers){
 
   check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
+  # (supplied draws are read as fitted coordinates; the chains of 'object'
+  # are checked by its coda method)
+  if(!is.null(model_samples)){
+    .bt_apply_modifiers_supplied_check(model_samples)
+  }
   if(apply_modifiers){
     for(i in seq_len(nrow(quantities))){
       .bt_apply_modifiers_gated_check(quantities[i, , drop = FALSE])

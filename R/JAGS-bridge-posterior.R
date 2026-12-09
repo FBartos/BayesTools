@@ -1,4 +1,12 @@
-.fit_to_posterior <- function(fit){
+# The posterior draws of the fitted coordinates of 'fit' (the argument
+# 'argument' of the caller): a fit, or its draws in place of it. Draws of
+# applied quantities are refused here, the chains of a BayesTools fit by
+# as.mcmc.list.BayesTools_fit().
+.fit_to_posterior <- function(fit, argument = "fit"){
+
+  if(!inherits(fit, "BayesTools_fit")){
+    .bt_apply_modifiers_supplied_check(fit, argument)
+  }
 
   ### check the input and split it on posterior and data
   if(inherits(fit, "BayesTools_fit")){

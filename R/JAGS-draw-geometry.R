@@ -268,6 +268,9 @@ JAGS_with_draws <- function(fit, draws){
 #' @exportS3Method coda::as.mcmc.list
 as.mcmc.list.BayesTools_fit <- function(x, vars = NA, ...){
 
+  # (every reader of the chains of a fit comes here: chains replaced by draws
+  # of applied quantities are not its fitted coordinates)
+  .bt_apply_modifiers_supplied_check(x, "fit$mcmc")
   chains <- coda::as.mcmc.list(x[["mcmc"]])
   # every variable: no selection, the default NA, or only missing or blank names
   if(length(vars) == 0L || identical(vars, NA) ||

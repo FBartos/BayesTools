@@ -1099,14 +1099,24 @@ posterior_measure_check <- function(x, measure, column = NULL){
 #'   records \code{TRUE} (the draws of a fit without one are its fitted
 #'   coordinates and record \code{FALSE}), and supplied draws that record
 #'   \code{TRUE}, on themselves or on any element of a list of them, are
-#'   refused where draws of the fitted coordinates or samples enter
-#'   ([parameter_draws()], [JAGS_with_draws()],
-#'   [JAGS_evaluate_deterministic()], [JAGS_deterministic_evaluator()],
-#'   [parameter_gate_states()], [JAGS_formula_draws()],
-#'   [random_allocation_weights()], [random_allocation_variance_shares()],
-#'   [JAGS_bridgesampling()], [JAGS_bridgesampling_posterior()],
-#'   [JAGS_marglik_priors_rows()], the ensemble and marginal estimates
-#'   tables; class \code{BayesTools_apply_modifiers_supplied}).}
+#'   refused where draws of the fitted coordinates or samples enter (class
+#'   \code{BayesTools_apply_modifiers_supplied}): the chains of a fit
+#'   (\code{fit$mcmc}, which every function of a fit reads through
+#'   \code{coda::as.mcmc.list()}, and [JAGS_extend()]; a fit is checked by
+#'   its own metadata and its chains, not its other fields), draws supplied
+#'   in place of a fit ([JAGS_evaluate_formula()], [JAGS_predict_formula()],
+#'   [JAGS_bridgesampling()]), and the draws given to [parameter_draws()],
+#'   [JAGS_with_draws()], [JAGS_evaluate_deterministic()],
+#'   [JAGS_deterministic_evaluator()], [parameter_gate_states()],
+#'   [JAGS_ordered_parameter_spec()], [JAGS_ordered_density_kernel()],
+#'   [JAGS_formula_draws()], [JAGS_formula_predictor_basis()],
+#'   [random_effects_marginal_vcov()],
+#'   [random_effects_marginal_factor_states()],
+#'   [random_effects_marginal_update_grid()],
+#'   [random_effects_correlation_draws()], [random_allocation_weights()],
+#'   [random_allocation_variance_shares()],
+#'   [JAGS_bridgesampling_posterior()], [JAGS_marglik_priors_rows()], and the
+#'   ensemble and marginal estimates tables.}
 #'   \item{\code{"declared_modifiers"}}{\code{TRUE} when the draws of
 #'   [parameter_mixed_posterior()] or [parameter_plot_samples()] come from a fit
 #'   that declares formula modifiers (\code{multiply_by}); the functions that do

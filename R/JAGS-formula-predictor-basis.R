@@ -260,6 +260,7 @@ JAGS_formula_predictor_basis <- function(fit, directions,
   if(length(multiplier_names) > 0L && is.null(posterior_samples)){
     posterior_samples <- as.matrix(.fit_to_posterior(fit))
   }else if(!is.null(posterior_samples)){
+    .bt_apply_modifiers_supplied_check(posterior_samples, "posterior_samples")
     posterior_samples <- as.matrix(posterior_samples)
   }
   if(!is.null(posterior_samples)){
