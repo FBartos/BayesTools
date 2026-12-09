@@ -976,26 +976,31 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   # read by .apply_random_sd_unscale(), which leaves the columns of a
   # multiplier the draws lack unavailable; the other multipliers of the
   # block are not required), and the block multipliers that the declared
-  # evaluation of a supplied quantity without that route reads
+  # evaluation of a supplied quantity without that route reads. Both are
+  # passed to the evaluation from their lookup (a constant of the fit, such
+  # as a point prior, also when the supplied draws omit its column); a
+  # multiplier is matched by its exact coordinate name ('v[2]') or its name.
   modifier_state <- NULL
   effective <- apply_modifiers && identical(key$modifier$route, "effective")
   if(effective || (apply_modifiers && !is.null(model_samples) && identical(key$type, "random_summary"))){
     block_multipliers <- .bt_random_effect_sd_multiplier_parameters(.bt_parameter_catalog_find_random_term(object, key))
-    needed <- if(effective) key$modifier$nodes else
-      intersect(.bt_parameter_coordinates_base(key$dependencies), block_multipliers)
+    in_block <- key$dependencies %in% block_multipliers |
+      .bt_parameter_coordinates_base(key$dependencies) %in% block_multipliers
+    needed <- if(effective) key$modifier$nodes else unique(key$dependencies[in_block])
     if(length(needed) > 0L){
       state <- .bt_apply_modifiers_state(object, needed, model_samples)
       found <- c(colnames(state), .bt_parameter_coordinates_base(colnames(state)))
       if(!all(needed %in% found)){
+        # (the declared quantity is suggested where it does not read them:
+        # not on the declared route, nor for a correlation of the declared
+        # law, whose declared route reads every multiplier of its block)
         .bt_apply_modifiers_missing_stop(paste0("quantity '", quantities$canonical_name, "' is"),
                                          setdiff(needed, found),
                                          declared = effective && !isTRUE(key$modifier$declared_law))
       }
-      if(effective) modifier_state <- state
+      modifier_state <- state
     }
-    if(effective){
-      key$dependencies <- key$dependencies[!.bt_parameter_coordinates_base(key$dependencies) %in% block_multipliers]
-    }
+    key$dependencies <- key$dependencies[!in_block]
   }
   dependencies <- if(identical(quantities$definedness, "positive_block_variance")){
     term <- .bt_parameter_catalog_find_random_term(object, key)

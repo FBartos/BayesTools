@@ -509,6 +509,34 @@ test_that("a correlation without a modifier reads only the multipliers of its tw
                "'sigma'", class = "BayesTools_apply_modifiers_missing")
 })
 
+test_that("indexed and point-prior multipliers are read by their coordinates", {
+
+  # 'v[1]' on the intercept and 'v[2]' on z, a point prior 'h' on the
+  # standardized x: an omitted multiplier that the rows do not combine is not
+  # read, a point prior is its value, and a needed one is refused by name
+  sd_prior <- am_sd_prior()
+  fit <- am_fit(~ x + z + (1 + x + z | g),
+    list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)), z = prior("normal", list(0, 1))),
+    prior_random(g = random_block(sd = sd_prior, parameterization = "noncentered", terms = list(
+      intercept = am_scaled(sd_prior, "v[1]"), x = am_scaled(sd_prior, "h"), z = am_scaled(sd_prior, "v[2]")))),
+    prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf)),
+                      v = prior("mnormal", list(mean = 0, sd = 1, K = 2)), h = prior("point", list(1.75))))
+  samples <- am_posterior(fit)
+  supplied <- function(name, omit){
+    as.numeric(as.matrix(parameter_draws(fit, am_resolve(fit, name, TRUE, TRUE),
+                                         model_samples = samples[, colnames(samples) != omit, drop = FALSE])))
+  }
+  served <- list("(mu) cor(intercept,x)" = c("v[2]", "h"), "(mu) cor(x,z)" = c("v[1]", "h"),
+                 "(mu) sd(x)" = c("v[1]", "v[2]", "h"))
+  for(name in names(served)){
+    for(omit in served[[name]]){
+      am_expect_close(supplied(name, omit), am_draws(fit, name, TRUE, TRUE))
+    }
+  }
+  expect_error(supplied("(mu) cor(intercept,x)", "v[1]"), "'v[1]'", fixed = TRUE, class = "BayesTools_apply_modifiers_missing")
+  expect_error(supplied("(mu) cor(x,z)", "v[2]"), "'v[2]'", fixed = TRUE, class = "BayesTools_apply_modifiers_missing")
+})
+
 test_that("a block without an original-scale map stops only its applied quantities", {
 
   # `x:f:f2` without its margins makes the block design linearly dependent:
