@@ -1177,8 +1177,13 @@ test_that("the realized total of the empty configuration and the allocation of a
   converged <- JAGS_check_convergence(fit, max_Rhat = 1.1, min_ESS = 100, max_error = 0.1, max_SD_error = 0.2)
   expect_true(converged)
   diagnostics <- attr(converged, "diagnostics")
+  # the default leaves out the full-model R-squared; a monitor that names it
+  # checks it
   expect_identical(diagnostics$state[match(c("mu_R2", "mu_R2_full"), diagnostics$parameter)],
-                   c("structural_constant", "assessable"))
+                   c("structural_constant", "not_requested"))
+  requested <- attr(JAGS_check_convergence(fit, max_Rhat = 1.1, min_ESS = 100, max_error = 0.1, max_SD_error = 0.2,
+                                           monitor = "mu_R2_full"), "diagnostics")
+  expect_identical(requested$state[requested$parameter == "mu_R2_full"], "assessable")
   # the estimates table shows no MCMC diagnostics for a structural constant
   estimates <- JAGS_estimates_table(fit)
   expect_identical(unname(estimates["(mu) R2{total}", "Mean"]), 0)
