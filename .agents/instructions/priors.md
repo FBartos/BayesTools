@@ -70,6 +70,14 @@ rescale them.
 A gated or spiked R² budget has one gate law, read through
 `.bt_R2_gate_marginals()`, `.bt_R2_core_states()`, `.bt_R2_core_rate_law()`
 and `.bt_R2_core_draws()`; consumers do not reconstruct it from `gates$law`.
+The sampler receives each inclusion probability as a double, `dbern(p)`, so
+binding refuses (`BayesTools_R2_invalid`, `.bt_R2_check_exclusion()`) an
+inclusion prior of a gate or of a spike-and-slab total whose exclusion
+probability is below 1e-10 (strictly: 1e-10 is admitted; a computed closed
+form that underflows to zero counts as below), and, where a spike-and-slab
+total truncates gates over all terms of an undiluted budget, a truncated
+conditional whose closed side falls below 1e-10 (a diluted budget keeps the
+limits of its table below). Small inclusion probabilities have no limit.
 With `dilution` > 0 the binding stores the exact configuration table
 (`gates$dilution`, `R/priors-R2-dilution.R`): the base law under the spike,
 the tilted slab law q0 D^omega / Z, aggregated only after weighting complete
@@ -109,15 +117,17 @@ candidate design that cannot be built is `BayesTools_R2_invalid`
 a core emits it (`.bt_R2_check_full_node()`); a budget without a core has
 `{full}` as a catalog alias of its total (extraction key `R2_full`).
 `"redistribute"` is the model of BayesTools 0.5.0 and compiles to the same
-text; a budget whose units are all present and ungated compiles to the same
-text under either action. Under `"remove"` the linked and conditioning
+text (a computed constant may print with another last digit); a budget whose
+units are all present and ungated compiles to the same text under either
+action. Under `"remove"` the linked and conditioning
 conventions and `fixed_total` are refused at construction when gates or a
 spike can close a unit and at binding when a term is absent
 (`BayesTools_R2_gate_action_conflict`); a random split with an absent term is
-`BayesTools_R2_random_unavailable`. The law of an open coefficient is the
-full-model law with an atom at zero whose mass is the closed probability that
-`.bt_R2_core_term_inclusion()` carries beside the open one. Under `"remove"`,
-the variance ratio `r / (1 - r)` of a closable unit is evaluated as
+`BayesTools_R2_random_unavailable`. The marginal law of the coefficient of a
+closable term over its gate mixes its law given an open gate (the slab; under
+`"remove"` the full-model law) with an atom at zero whose mass is the closed
+probability that `.bt_R2_core_term_inclusion()` carries beside the open one.
+Under `"remove"`, the variance ratio `r / (1 - r)` of a closable unit is evaluated as
 `r / (1 - r + step(-open))` (`.bt_R2_variance_source_emit()`), so a closed
 unit, whose allocation is zero, gets zero coefficients even where the total
 rounds to 1; an open unit with `r = 1` is an invalid state. A share is the term's share of the realized

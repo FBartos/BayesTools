@@ -39,12 +39,12 @@
 - A point prior at zero or `prior_none()` is accepted on factor terms and leaves the coding of the other terms unchanged
 - Logical predictors coded by a contrast use `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)` (a logical interaction in a random-effect block keeps its two level columns); saved fits keep the coding they recorded
 - `prior_R2()` budgets with inclusion gates or a spike-and-slab total give the open terms their whole allocation when the allocation concentrations are small
-- Prior laws, inclusion probabilities and point hypotheses of gated `prior_R2()` terms and spike-and-slab totals keep a slab whose probability is below 1e-16
-- `prior_R2()` inclusion probabilities of gates and spike-and-slab totals within 1e-10 of one, which the sampler cannot represent, are refused
+- `prior_R2()` inclusion priors of gates and spike-and-slab totals whose exclusion probability is below 1e-10 are refused
 - `plot_prior_list()` draws a gated `prior_R2()` term in the window that `plot()` uses for it
 - `as_marginal_inference()` Bayes factors of marginals that add a `prior_R2()` term to the intercept stop with a classed condition instead of an internal error
 - `as_marginal_inference()` prior densities of marginals with a gated `prior_R2()` term keep the term's atom at zero
-- Printed `prior_R2()` terms are marked as gated only where a gate or the spike can close them, and a spike-and-slab total prints its Beta law as the law given that the budget is included
+- Printed `prior_R2()` terms are marked as gated only where a gate or the spike can close them
+- A printed spike-and-slab `prior_R2()` total gives its Beta law as the law given that the budget is included
 - Original-scale prior densities, inclusion states, and atoms of allocated random-effect SDs and variances that rescale their fitted SD (refit saved models)
 - A `multiply_by` attribute on a random-effect correlation, allocation weight or inclusion prior, or prior component is refused instead of ignored; saved fits replay as fitted
 - Prior densities and probabilities of `prior_ordered()` levels whose allocation concentrations give Beta shares with shapes that sum to 2 only up to rounding (e.g., `c(0.4, 1.6)`)
