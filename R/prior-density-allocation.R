@@ -263,7 +263,10 @@
     if(is.null(output)){
       return(route)
     }
-    .prior_density_route_transform(route, "exp_lin", output, function() hull)
+    # marked as part of an allocation law (.prior_density_route_allocation_only())
+    route <- .prior_density_route_transform(route, "exp_lin", output, function() hull)
+    route$allocation <- TRUE
+    route
   }
 
   location <- .prior_allocation_leaf_atom(leaf, multiplier)
@@ -445,13 +448,54 @@
   c(lower, upper)
 }
 
+# The stored grid of the continuous part of an allocation product: the
+# equally spaced values 'x' and their route densities 'y' (finite) on the
+# spacing 'dx' of the display grid. The values are those of the earlier
+# display grid, which resampled the knots onto seq(min(x), max(x), by = dx)
+# (the plotted range is the range of the stored values, so plots keep it),
+# up to 1e-3 of the spacing (the knots themselves before the last value),
+# and each holds the route density there, the batched quadrature that plotted
+# curves evaluate (the ordinate itself where its integrand is singular),
+# without the rescaling by the grid's rectangle sum that made the heights of a
+# density infinite at zero 0.12 to 0.86 of the exact ones. A value at which
+# the density is infinite, or whose ordinate is refused without a display
+# estimate, is left out, as the plotted curve leaves it out; a refused
+# ordinate with a display estimate stores that estimate, the plotted value.
+.prior_allocation_stored_grid <- function(route, x, y, dx){
+
+  x_min <- min(x)
+  x_max <- max(x)
+  if(!is.finite(dx) || dx <= 0 || x_min == x_max){
+    return(list(x = x_min, y = y[which.min(x)]))
+  }
+  grid <- seq(x_min, x_max, by = dx)
+  if(length(grid) < 2L){
+    grid <- seq(x_min, x_max, length.out = 2L)
+  }
+  # the values before the last are the knots of the same lattice index (the
+  # knots after a first one moved inward by 1e-3 of the spacing, and those
+  # rounded apart, are 1e-3 of the spacing or less from them), which keep
+  # their heights; the last value keeps the range
+  lattice <- function(values) round((values - x_min) / dx)
+  known <- c(match(lattice(grid[-length(grid)]), lattice(x)), match(grid[length(grid)], x))
+  grid[!is.na(known)] <- x[known[!is.na(known)]]
+  values <- y[known]
+  missing_values <- is.na(known)
+  if(any(missing_values)){
+    values[missing_values] <- .prior_density_route_density(route, grid[missing_values])
+  }
+  kept <- is.finite(values)
+  list(x = grid[kept], y = values[kept])
+}
+
 # The prior density of T M ('prior_linear_density' with the atoms of the point
 # products and the route density of the continuous part on at most 256 values
-# of its numerical range; the grid is a display representation, since
-# ordinates, heights and probabilities use the route). 'multipliers' are
-# point and share components (.prior_allocation_point(),
-# .prior_allocation_share()) with probabilities summing to one. NULL when the
-# scale prior has a leaf without a structural density.
+# of its numerical range, .prior_allocation_stored_grid(): y * mass are the
+# heights of the route at the stored x, while ordinates, heights and
+# probabilities read the route itself). 'multipliers' are point and share
+# components (.prior_allocation_point(), .prior_allocation_share()) with
+# probabilities summing to one. NULL when the scale prior has a leaf without
+# a structural density.
 .prior_allocation_product_density <- function(source_prior, multipliers,
                                               n_grid = .prior_linear_density_default_grid(),
                                               tail_prob = .prior_linear_density_tail_prob(),
@@ -480,8 +524,7 @@
   )
   continuous_mass <- max(0, 1 - sum(points$p))
   size <- min(max(16L, n_grid), 256L)
-  densities <- list()
-  dx <- NA_real_
+  density <- NULL
   if(continuous_mass > 0){
     limits <- .prior_allocation_product_range(arguments, tail_prob)
     if(isTRUE(square)){
@@ -497,14 +540,14 @@
     # (squared for a variance: (sqrt(3))^2 is one unit in the last place
     # below 3), not at the leaf's own end. At or short of an end where the
     # density is infinite, the last knot took the density next to it (about
-    # 1e13), and the grid, renormalized by its rectangle sum, fell to 1e-8 to
-    # 1e-12 of the density. The last knot is then the largest such end, whose
-    # infinite density leaves it out of the grid; past the end the density is
-    # 0 and the range is kept. An interior knot at or up to 16 units of eps
-    # below the singular end of another leaf (a mixture of point scales: the
-    # grid of 0.6 and 1 times sqrt(3 S), S ~ Beta(1, 0.3), hits 0.6 sqrt(3),
-    # and the stored height at the SD 0.5 fell to 1.25e-9 of 0.22) is that
-    # end, and leaves the grid as well (above an end, that leaf adds 0).
+    # 1e13), which then dominated the earlier rectangle-sum rescaling of the
+    # grid (the stored heights fell to 1e-8 to 1e-12 of the density). The last
+    # knot is the largest such end, whose infinite density leaves it out of
+    # the grid; past the end the density is 0 and the range is kept. An
+    # interior knot at or up to 16 units of eps below the singular end of
+    # another leaf (a mixture of point scales: the grid of 0.6 and 1 times
+    # sqrt(3 S), S ~ Beta(1, 0.3), hits 0.6 sqrt(3)) is that end, and leaves
+    # the grid as well (above an end, that leaf adds 0).
     ends <- .prior_allocation_singular_ends(arguments, n_grid)
     if(length(ends) > 0L && x[size] <= max(ends)){
       x[size] <- max(ends)
@@ -520,28 +563,38 @@
       x[1L] <- x[1L] + dx * 1e-3
       y[1L] <- .prior_density_route_density(route, x[1L])
     }
+    # the knots whose values the plotted curve drops (an infinite density, or
+    # a refused ordinate without a display estimate) leave the grid
     finite <- is.finite(y)
     product_kernel <- any(vapply(multipliers, function(multiplier){
       identical(multiplier$type, "share_product")
     }, logical(1)))
-    if(product_kernel && sum(finite) < size / 2){
+    if(product_kernel && sum(finite) < size / 2 || !any(finite)){
       # a curve of a few knots (e.g. per-value ordinates whose quadratures
       # exceed a small evaluation budget) is not a display of the density
-      # (laws of two shares; one-share displays keep their earlier result)
-      stop(paste0(
-        "The allocation product prior density is unavailable: it was resolved at only ", sum(finite),
-        " of its ", size, " display values with the evaluation budget n_grid = ", n_grid,
-        ". Increase 'n_grid'."
-      ), call. = FALSE)
+      # (laws of two shares; one-share displays keep their earlier result),
+      # and a grid without any value is none (the variance of T sqrt(S),
+      # T, S ~ Beta(1, 0.2), at n_grid = 64): a classed error
+      .prior_numerical_signal(
+        operation = "density", family = "allocation product", requested_scale = "display grid",
+        indices = which(!finite), error = TRUE,
+        reason = paste0(
+          "It was resolved at only ", sum(finite), " of its ", size,
+          " display values with the evaluation budget n_grid = ", n_grid, ". Increase 'n_grid'"
+        )
+      )
     }
-    densities[[1L]] <- list(x = x[finite], y = y[finite], mass = continuous_mass)
+    density <- .prior_allocation_stored_grid(route, x[finite], y[finite], dx)
+    density$y <- density$y / continuous_mass
+    density$mass <- continuous_mass
   }
-  out <- .prior_linear_density_coalesce(
-    densities = densities,
-    points    = points,
-    dx        = dx,
-    n_grid    = size
+  out <- list(
+    density = density,
+    points  = .prior_linear_density_aggregate_points(points),
+    n_grid  = size
   )
+  class(out) <- c("prior_linear_density", "prior_density")
+  out <- .prior_linear_density_normalize(out)
   attr(out, "adaptive_evaluation") <- list(
     kind      = "allocation_product",
     arguments = arguments

@@ -51,7 +51,12 @@ with \code{BayesTools_transformation_image_unavailable}, also inheriting
 failing finite entries. Declared point and support mapping uses the same
 condition for nonrepresentable images. True source zero under a positive
 power and infinite mathematical support limits remain valid. No clipping or
-probability-mass repair is performed.
+probability-mass repair is performed. The prior density grid of a nested
+variance allocation with three or more unreduced shares, which is singular
+at a bound, is mapped point by point; a transformation whose derivative is
+0 or not finite at that bound (such as the square of an SD at 0) stops with
+\code{BayesTools_transformation_domain}: request the transformed quantity
+(such as the variance) from the parameter catalog instead.
 
 The metadata are transformed as follows:
 A missing canonical prior law is first built from the complete declared

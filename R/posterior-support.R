@@ -6,8 +6,11 @@
 #
 # ============================================================================ #
 
+# 'rounding': NULL, or the absolute rounding of each of the 'bounds' computed
+# as an affine image (.posterior_support_transform()), within which a point
+# hypothesis is read at that bound (.posterior_support_null_value()).
 .posterior_support_new <- function(bounds, points = numeric(), exact = TRUE,
-                                   source = NULL, type = NULL){
+                                   source = NULL, type = NULL, rounding = NULL){
 
   bounds <- .posterior_support_parse_bounds(bounds)
   if(is.null(bounds)){
@@ -30,9 +33,23 @@
     source = source,
     type   = type
   )
+  out$rounding <- rounding
   class(out) <- c("BayesTools_posterior_support", "list")
 
   out
+}
+
+# The value at which the posterior density is evaluated for the point
+# hypothesis 'value' with the exact support 'bounds': the bound at which the
+# prior ordinate reads it (.prior_density_at_end(), with the 'rounding' of a
+# bound computed as an affine image), and otherwise the value itself.
+.posterior_support_null_value <- function(bounds, value, rounding = NULL){
+
+  if(is.null(bounds)){
+    return(value)
+  }
+  at <- .prior_density_at_end(bounds, value, if(is.null(rounding)) 0 else rounding)
+  if(any(at)) bounds[which(at)[1L]] else value
 }
 
 .posterior_support_parse_bounds <- function(bounds){
@@ -301,12 +318,13 @@ posterior_support_attribute <- function(bounds, points = NULL, type = NULL,
   support$bounds
 }
 
-.posterior_support_bounds_contains_value <- function(bounds, value){
+.posterior_support_bounds_contains_value <- function(bounds, value, rounding = NULL){
 
   bounds <- .posterior_support_parse_bounds(bounds)
   if(is.null(bounds) || length(value) != 1L || !is.finite(value)){
     return(NA)
   }
+  value <- .posterior_support_null_value(bounds, value, rounding)
 
   lower_contains <- !is.finite(bounds[1]) || value >= bounds[1]
   upper_contains <- !is.finite(bounds[2]) || value <= bounds[2]
@@ -335,7 +353,8 @@ posterior_support_attribute <- function(bounds, points = NULL, type = NULL,
 
   .posterior_support_bounds_contains_value(
     support$bounds,
-    value = value
+    value    = value,
+    rounding = support$rounding
   )
 }
 
@@ -527,6 +546,12 @@ posterior_support_attribute <- function(bounds, points = NULL, type = NULL,
   if(length(transformed_bounds) != 2L || anyNA(transformed_bounds)){
     return(NULL)
   }
+  # the image a + b s of a bound carries the rounding of its terms, as for the
+  # prior ordinate (.prior_density_affine_rounding())
+  rounding <- if(identical(transformation, "lin")){
+    arguments <- .density.prior_transformation_named_arguments(transformation, transformation_arguments)
+    .prior_density_affine_rounding(arguments$a, arguments$b, support$bounds)[order(transformed_bounds)]
+  }
 
   transformed_points <- numeric()
   if(length(support$points) > 0L){
@@ -539,11 +564,12 @@ posterior_support_attribute <- function(bounds, points = NULL, type = NULL,
   }
 
   .posterior_support_new(
-    bounds = range(transformed_bounds),
-    points = transformed_points,
-    exact  = support$exact,
-    source = support$source,
-    type   = support$type
+    bounds   = range(transformed_bounds),
+    points   = transformed_points,
+    exact    = support$exact,
+    source   = support$source,
+    type     = support$type,
+    rounding = rounding
   )
 }
 
@@ -1648,5 +1674,5 @@ posterior_support_attribute <- function(bounds, points = NULL, type = NULL,
     }
   }
 
-  list(bounds = bounds, warning = NULL)
+  list(bounds = bounds, warning = NULL, rounding = support$rounding)
 }
