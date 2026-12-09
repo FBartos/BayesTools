@@ -642,79 +642,98 @@
 }
 
 # The same routes keep the draws of a design with prior_R2() budgets only when
-# the rebuilt design gives every budget the constants that the fit derived
-# from the data rows and their weights, as the bound priors and blocks store
-# them: the metric and coefficient map of each term, the unit shapes (from
-# the dimensions of its terms), the second moments of the random-effect SDs
-# it owns (sd_binding$R2), and the log determinants and slab law of a diluted
-# budget; otherwise they refuse with BayesTools_refit_required. Compared up to
-# a relative tolerance of 1e-8, so that reordered rows and proportionally
-# rescaled weights pass, and by term, block and gate configuration, whatever
-# the order of the terms. The draws hold the allocation, children-weight and
-# gate coordinates by position, so the order of the units, of the random
-# children of a unit and of the gates, as the budget stores them, must also
-# be the fitted one.
-.bt_formula_rebuilt_R2_constants_check <- function(stored, rebuilt, context){
+# the rebuilt design keeps every fitted budget as a whole: its R-squared
+# priors (terms with their metric and map, total, allocation, gate core with
+# the dilution table, model, units and gates in stored order) and the
+# R-squared binding of every block it owns (sd_binding$R2); otherwise they
+# refuse with BayesTools_refit_required. Numbers agree within a relative 1e-8
+# in any units (a matrix as a whole, a logarithm by its difference), the rest
+# exactly, without the row weights themselves (their effect is in the
+# constants), the dilution diagnostics, callbacks, environments, and source
+# references. A field that an earlier version did not record is absent, as
+# this version records its default (the gate action "redistribute").
+.bt_formula_rebuilt_R2_budget_check <- function(stored, rebuilt, context){
 
-  kinds <- c("the metric of its terms", "the shapes of its units",
-             "the second moments of the random-effect SDs it owns", "the dilution table of its gates",
-             "the order of its terms")
-  constants <- function(design){
-    out <- list()
-    add <- function(budget, kind, key, value){
-      out[[paste(budget, kind, key, sep = "\r")]] <<- list(budget = budget, kind = kinds[[kind]],
-        value = if(is.character(value)) value else as.numeric(value))
-    }
-    for(name in names(design$prior_list)){
-      prior <- design$prior_list[[name]]
-      if(is.prior.R2(prior) && isTRUE(prior$bound)){
-        add(prior$budget$name, 1L, name, c(prior$metric, prior$map))
-        add(prior$budget$name, 2L, name, c(prior$shapes$a, prior$shapes$b, prior$shapes$A,
-                                           prior$shapes$alpha[prior$units]))
-      }
-      table <- if(is.prior.R2_budget(prior)) prior$gates$dilution
-      if(!is.null(table)){
-        open <- apply(table$gates, 1L, function(row) paste(sort(table$gated[row]), collapse = "+"))
-        configuration <- order(open, method = "radix")
-        add(prior$name, 4L, name, c(table$log_D[configuration], table$log_slab[configuration]))
-      }
-      # (the units of an allocation or core, the blocks of a children weight)
-      attribute <- attr(prior, "R2_budget", exact = TRUE)
-      if(!is.null(attribute$units)){
-        add(attribute$name, 5L, name, attribute$units)
-      }
-      if(is.prior.R2_budget(prior)){
-        add(prior$name, 5L, paste(name, "gates"), prior$gates$gated)
-      }
-    }
-    for(random_term in .bt_formula_design_random_effects(design)){
-      record <- random_term$sd_binding$R2
-      for(child in names(record$second_moments)){
-        add(record$budget, 3L, paste(random_term$block_name, child), record$second_moments[[child]])
-      }
-    }
-    out
+  records <- function(design){
+    blocks <- .bt_formula_design_random_effects(design)
+    bindings <- stats::setNames(lapply(blocks, function(random_term) random_term$sd_binding$R2),
+                                vapply(blocks, function(random_term) paste("block", random_term$block_name), ""))
+    c(Filter(function(prior) is.prior.R2(prior) || !is.null(attr(prior, "R2_budget", exact = TRUE)),
+             design$prior_list), Filter(Negate(is.null), bindings))
   }
-  stored_constants <- constants(stored)
-  if(length(stored_constants) == 0L){
-    return(invisible(TRUE))
-  }
-  rebuilt_constants <- constants(rebuilt)
-  # (in the order of the budgets, then of the kinds)
-  for(key in sort(union(names(stored_constants), names(rebuilt_constants)), method = "radix")){
-    x <- stored_constants[[key]]
-    y <- rebuilt_constants[[key]]
-    if(is.null(x) || is.null(y) || !isTRUE(all.equal(x$value, y$value, tolerance = 1e-8))){
-      entry <- if(is.null(x)) y else x
-      reordered <- identical(entry$kind, kinds[[5L]])
-      .bt_stop_refit_required(
-        context, ": the supplied ", if(reordered) "formula gives" else "data, weights, or priors give",
-        " the R-squared budget '", entry$budget, "' of '", stored$parameter, "' other constants than the fit",
-        if(!reordered) " derived from its data rows", " (", entry$kind, "), so the draws would be ",
-        "reinterpreted. ", if(reordered) "List the terms in the order of the fitted formula." else
-          "Supply the formula, data, and priors the draws were fitted with."
-      )
+  # the elements of a list (by name, else position) and the attributes
+  # ("@name") of an object, without what legitimately differs (and the terms
+  # a budget declares as a set: the units hold their order)
+  fields <- function(x){
+    if(inherits(x, "R2_model")) x$weights <- NULL
+    if(inherits(x, "BayesTools_R2_budget")) x$terms <- sort(x$terms, method = "radix")
+    if(is.list(x) && "log_D" %in% names(x)) x[c("status", "error", "ambiguity", "geometry")] <- NULL
+    kept <- as.list(attributes(x))
+    kept[c(if(is.list(x)) "names", "srcref", ".Environment")] <- NULL
+    names(kept) <- sprintf("@%s", names(kept))
+    if(!is.list(x)){
+      return(kept)
     }
+    keys <- if(is.null(names(x))) character(length(x)) else names(x)
+    keys[!nzchar(keys)] <- sprintf("[%d]", which(!nzchar(keys)))
+    c(stats::setNames(as.list(unclass(x)), keys), kept)
+  }
+  # the path of the first field in which 'x' and 'y' differ, NULL if none
+  # (named vectors by name)
+  differs <- function(x, y, path){
+    if((is.function(x) || is.environment(x)) && (is.function(y) || is.environment(y))){
+      return(NULL)
+    }
+    by_name <- function(z) if(is.atomic(z) && is.null(dim(z)) && !is.null(names(z)) && !anyDuplicated(names(z))){
+      z[order(names(z), method = "radix")]
+    }else z
+    x <- by_name(x)
+    y <- by_name(y)
+    if(is.numeric(x) && is.numeric(y) && length(x) == length(y)){
+      a <- as.vector(x)
+      b <- as.vector(y)
+      finite <- is.finite(a) & is.finite(b)
+      scale <- if(startsWith(path[[length(path)]], "log_")) 1 else
+        if(is.matrix(x)) max(abs(c(a[finite], b[finite])), 0) else pmax(abs(a), abs(b))[finite]
+      if(!identical(a[!finite], b[!finite]) || any(abs(a - b)[finite] > 1e-8 * scale)) return(path)
+    }else if((!is.list(x) || !is.list(y)) && !identical(x, y)){
+      return(path)
+    }
+    x <- fields(x)
+    y <- fields(y)
+    for(field in union(names(x), names(y))){
+      found <- differs(x[[field]], y[[field]], c(path, field))
+      if(!is.null(found)) return(found)
+    }
+    NULL
+  }
+  # (plain words for the first differing field, else its name; the role of
+  # a total or allocation prior for its parameters)
+  words <- list(
+    "the constants from the data rows and their weights" = c("metric", "map", "second_moments", "log_D", "log_slab"),
+    "its residual scale 'sigma'" = c("sigma", "@multiply_by"),
+    "its gates" = c("gates", "gating", "inclusion", "inclusion_spec"),
+    "its total" = c("source", "variance_source", "a", "b", "total_inclusion"),
+    "its terms or their order" = c("terms", "implicit", "units", "unit_term", "budget_terms", "owned_fixed", "unit"),
+    "its allocation" = c("allocation", "alpha", "unit_alpha"), "its random-effect split" = c("random", "children")
+  )
+  fitted <- records(stored)
+  supplied <- records(rebuilt)
+  for(name in union(names(fitted), names(supplied))){
+    path <- differs(fitted[[name]], supplied[[name]], name)
+    if(is.null(path)) next
+    record <- if(is.null(fitted[[name]])) supplied[[name]] else fitted[[name]]
+    owner <- attr(record, "R2_budget", exact = TRUE)
+    what <- if(length(path) == 1L) "its terms or their order" else
+      if(path[[2L]] %in% c("parameters", "truncation") && !is.null(owner$role)) paste("its", gsub("_", " ", owner$role)) else
+        c(names(words)[vapply(words, function(group) any(path %in% group), logical(1))],
+          paste("its", gsub("_", " ", path[[length(path)]])))[[1L]]
+    .bt_stop_refit_required(
+      context, ": the supplied formula, data, weights, or priors change the R-squared budget '",
+      if(!is.null(owner)) owner$name else if(is.list(record$budget)) record$budget$name else record$budget,
+      "' of '", stored$parameter, "' that the draws were fitted with (", what, "), so the draws would be ",
+      "reinterpreted. Supply the formula, data, weights and priors the draws were fitted with."
+    )
   }
 
   invisible(TRUE)

@@ -1243,9 +1243,8 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   if(!is.null(rebuild)){
     output$formula_design <- .bt_formula_rebuild_fitted_source_values(carried_design, output$formula_design)
     .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)
-    # and the constants that its R-squared budgets took from the data rows and
-    # their weights
-    .bt_formula_rebuilt_R2_constants_check(carried_design, output$formula_design, "JAGS_formula_draws()")
+    # and its R-squared budgets as fitted
+    .bt_formula_rebuilt_R2_budget_check(carried_design, output$formula_design, "JAGS_formula_draws()")
     if(length(carried_design$transformed_terms) > 0L){
       output$formula_design$transformed_terms    <- carried_design$transformed_terms
       output$formula_design$expression_rendering <- carried_design$expression_rendering
