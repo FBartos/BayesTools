@@ -198,6 +198,7 @@ test_that("finite consumers refuse certified FAR logs while natural integration 
     expect_error(.prior_simple_lpdf_evaluator(p), class = "BayesTools_numerical_unavailable")
     return(invisible(NULL))
   }
+  expect_s3_class(prior("moment", list(tau = 1), list(lower = 0, upper = 1e200)), "prior")
   strict <- .prior_simple_lpdf_evaluator(p)
   condition <- tryCatch(strict(c(0, 1, 1e200)), error = identity)
   expect_s3_class(condition, "BayesTools_numerical_range_limit")

@@ -836,7 +836,9 @@ is.prior.regularized_term <- function(x){
   }
   x      <- unclass(prior)
   bounds <- c(x$truncation[["lower"]], x$truncation[["upper"]])
-  if((bounds[1L] == -Inf && bounds[2L] == Inf) || .is_prior_expression(x)){
+  # (the whole support of the family keeps all of the mass)
+  if((bounds[1L] == -Inf && bounds[2L] == Inf) || .is_prior_expression(x) ||
+     isTRUE(.is_prior_default_range(x))){
     return(invisible(TRUE))
   }
 
@@ -846,9 +848,15 @@ is.prior.regularized_term <- function(x){
   }else{
     # F(upper) - F(lower), from the upper tails above the median; its rounding
     # error (about 1e-16) is far below the threshold
-    p <- .prior_simple_base_p(x, bounds)
+    # (an inverse-gamma variable is at most b where a Gamma(shape, rate =
+    # scale) variable is at least 1 / b)
+    base_p <- if(x$distribution == "invgamma") function(lower.tail){
+      stats::pgamma(1 / bounds, shape = x$parameters[["shape"]], rate = x$parameters[["scale"]],
+                    lower.tail = !lower.tail)
+    } else function(lower.tail) .prior_simple_base_p(x, bounds, lower.tail = lower.tail)
+    p <- base_p(TRUE)
     if(isTRUE(p[1L] > .5)){
-      q    <- .prior_simple_base_p(x, bounds, lower.tail = FALSE)
+      q    <- base_p(FALSE)
       mass <- q[1L] - q[2L]
     }else{
       mass <- p[2L] - p[1L]

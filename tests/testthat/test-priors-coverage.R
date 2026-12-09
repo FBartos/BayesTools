@@ -1345,7 +1345,7 @@ test_that("quant() handles truncated priors with optimization", {
 
 test_that("far finite truncated normal methods remain tail-stable", {
 
-  # the farthest unit intervals that keep at least 1e-8 of the mass (1.9e-8)
+  # far-tail unit intervals that keep at least 1e-8 of the mass (1.9e-8)
   p_left  <- prior("normal", list(0, 1), truncation = list(-6.5, -5.5))
   p_right <- prior("normal", list(0, 1), truncation = list(5.5, 6.5))
   probs   <- c(0, .01, .25, .5, .75, .99, 1)

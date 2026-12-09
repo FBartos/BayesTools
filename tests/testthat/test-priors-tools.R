@@ -78,7 +78,7 @@ test_that("a truncation keeping less than 1e-8 of the prior mass is refused", {
     fixed = TRUE, class = "BayesTools_prior_truncation_mass"
   )
   expect_s3_class(refusal, "BayesTools_prior_input")
-  expect_equal(refusal$mass, stats::pnorm(5.62, lower.tail = FALSE), tolerance = 1e-6)
+  expect_equal(refusal$mass / stats::pnorm(5.62, lower.tail = FALSE), 1, tolerance = 1e-6)
   expect_identical(refusal$threshold, 1e-8)
   expect_s3_class(prior("normal", list(0, 1), list(-Inf, -5.6)), "prior")
   expect_error(prior("normal", list(0, 1), list(-Inf, -5.62)), class = "BayesTools_prior_truncation_mass")
@@ -104,7 +104,7 @@ test_that("a truncation keeping less than 1e-8 of the prior mass is refused", {
     refusal <- expect_error(prior("normal", list(0, 1), list(5.62, Inf)),
                             "The truncation [5,62, Inf]", fixed = TRUE, class = "BayesTools_prior_truncation_mass")
   })
-  expect_equal(refusal$mass, stats::pnorm(5.62, lower.tail = FALSE), tolerance = 1e-6)
+  expect_equal(refusal$mass / stats::pnorm(5.62, lower.tail = FALSE), 1, tolerance = 1e-6)
   # ordinary truncations
   expect_s3_class(prior("normal", list(0, 1), list(0, Inf)), "prior")
   expect_s3_class(prior("t", list(0, 1, 3), list(0.5, 0.5001)), "prior")
