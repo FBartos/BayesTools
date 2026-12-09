@@ -2020,7 +2020,10 @@ row carries `extraction_key$modifier` (route, declarations, nodes, label,
 laws, gated, undefined) and a display scale naming the multiplier.
 `parameter_draws()` multiplies fixed coefficients and factor cells by `m`,
 SDs by `|m|` and variances by `m^2` after their declared draws (route
-`"multiply"`; an expression multiplier per draw); an original-scale SD of a
+`"multiply"`; an expression multiplier per draw; a multiplier reads the draws
+and the constants of the fit, `.bt_apply_modifiers_constants()`: the state
+constants of the design's formula scale, which the fitted-scale view keeps,
+the scalar JAGS data `fit$data` and the point priors); an original-scale SD of a
 scaled block that combines columns of different multipliers is read from the
 effective covariance `M diag(m) Sigma diag(m) M'` (route `"effective"`,
 `.apply_random_sd_unscale(apply_modifiers = TRUE)`), as are the applied

@@ -550,7 +550,7 @@
 # every multiplier of the block).
 .bt_apply_modifiers_combined_columns <- function(fit, parameter, random_term, leaf){
 
-  scale <- attr(fit, "formula_scale", exact = TRUE)[[parameter]]
+  scale <- .bt_apply_modifiers_formula_scale(fit, parameter)
   if(is.null(scale) || length(scale) == 0L){
     return(NULL)
   }
@@ -601,15 +601,34 @@
   .posterior_support_scale(support, constant, source = source)
 }
 
+# The completed formula scale of 'parameter': that of its design, which the
+# fitted-scale view of the fit keeps (.bt_parameter_fitted_fit()), else that
+# of the fit.
+.bt_apply_modifiers_formula_scale <- function(fit, parameter){
+
+  scale <- attr(fit, "formula_design", exact = TRUE)[[parameter]]$formula_scale
+  if(is.null(scale)) attr(fit, "formula_scale", exact = TRUE)[[parameter]] else scale
+}
+
 # The scalar constants of the fit that a multiplier can read: the retained
-# state constants of the formula scale of 'parameter' and the numeric point
+# state constants of the formula scale of 'parameter' (of every formula when
+# NULL), the finite numeric scalars of the JAGS data, and the numeric point
 # priors of the fit.
 .bt_apply_modifiers_constants <- function(fit, parameter){
 
-  constants <- if(is.character(parameter) && nzchar(parameter)){
-    as.list(.bt_formula_state_constants(attr(fit, "formula_scale", exact = TRUE)[[parameter]]))
-  }else{
-    list()
+  parameters <- if(is.null(parameter)) names(attr(fit, "formula_design", exact = TRUE)) else
+    parameter[nzchar(parameter)]
+  constants <- list()
+  for(name in parameters){
+    retained <- as.list(.bt_formula_state_constants(.bt_apply_modifiers_formula_scale(fit, name)))
+    constants[setdiff(names(retained), names(constants))] <- retained[setdiff(names(retained), names(constants))]
+  }
+  data <- fit[["data"]]
+  for(name in setdiff(names(data), names(constants))){
+    value <- data[[name]]
+    if(is.numeric(value) && length(value) == 1L && is.null(dim(value)) && is.finite(value)){
+      constants[[name]] <- as.numeric(value)
+    }
   }
   prior_list <- attr(fit, "prior_list", exact = TRUE)
   for(name in setdiff(names(prior_list), names(constants))){
@@ -687,10 +706,11 @@
 # The draws (a numeric matrix) of the model parameters 'nodes' that the
 # multipliers of applied quantities read: from the supplied draws
 # 'model_samples' alone when given, otherwise from the coordinates of the fit
-# (the materialized draws, chains in order); a parameter with a numeric point
-# prior is its constant, and an expression point of a formula design is
-# replayed from its parents (.bt_formula_point_values()). NULL when there is
-# none of them; a node found nowhere is absent.
+# (the materialized draws, chains in order); a constant of the fit (a data
+# constant, a retained state constant or a numeric point prior,
+# .bt_apply_modifiers_constants()) is its value, and an expression point of a
+# formula design is replayed from its parents (.bt_formula_point_values()).
+# NULL when there is none of them; a node found nowhere is absent.
 .bt_apply_modifiers_state <- function(fit, nodes, model_samples){
 
   if(length(nodes) == 0L){
@@ -721,13 +741,13 @@
   found <- function(node) node %in% colnames(state) || any(.bt_parameter_coordinates_base(colnames(state)) == node)
   prior_list <- attr(fit, "prior_list", exact = TRUE)
   designs <- attr(fit, "formula_design", exact = TRUE)
+  constants <- .bt_apply_modifiers_constants(fit, NULL)
   for(node in nodes){
     if(found(node)){
       next
     }
-    point <- if(is.list(prior_list)) .bt_formula_numeric_point(prior_list[[node]])
-    if(!is.null(point)){
-      state <- cbind(state, matrix(point, nrow = n_draws, ncol = 1L, dimnames = list(NULL, node)))
+    if(node %in% names(constants)){
+      state <- cbind(state, matrix(constants[[node]], nrow = n_draws, ncol = 1L, dimnames = list(NULL, node)))
       next
     }
     for(design in designs){
@@ -786,7 +806,7 @@
         expression = name
       ),
       class = c("BayesTools_formula_multiplier_expression", "BayesTools_formula_multiplier",
-                "error", "condition")
+                "BayesTools_apply_modifiers_unavailable", "error", "condition")
     ))
   }
   spec <- tryCatch(.bt_formula_expression_specs(

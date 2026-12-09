@@ -33,12 +33,12 @@ am_scaled <- function(prior, multiplier){
 
 am_sd_prior <- function() prior("normal", list(0, 1), list(0, Inf))
 
-am_fit <- function(formula, priors, random = NULL, prior_list = NULL, seed = 1L, add_parameters = NULL){
+am_fit <- function(formula, priors, random = NULL, prior_list = NULL, seed = 1L, add_parameters = NULL, data = NULL){
 
   if(is.null(prior_list)) prior_list <- list(sigma = prior("normal", list(0, 2), list(0, Inf)))
   suppressWarnings(suppressMessages(JAGS_fit(
     model_syntax = "model{\nfor(i in 1:N){\n  y[i] ~ dnorm(mu[i], 1/pow(sigma, 2))\n}\n}",
-    data = list(y = am_data$y, N = am_data$n), prior_list = prior_list,
+    data = c(list(y = am_data$y, N = am_data$n), data), prior_list = prior_list,
     formula_list = list(mu = formula), formula_data_list = list(mu = am_data$data),
     formula_prior_list = list(mu = priors), formula_scale_list = list(mu = list(x = TRUE)),
     formula_random_prior_list = if(!is.null(random)) list(mu = random),
@@ -205,6 +205,32 @@ test_that("an expression multiplier is evaluated per draw, also on a mixture", {
     outer(applied("mu_x"), (data$x - scale_x$mean) / scale_x$sd) + outer(applied("mu_z"), data$z)
   monitored <- am_posterior(fit)[, paste0("mu[", seq_len(nrow(data)), "]")]
   expect_lt(max(abs(predictor - unname(monitored))), 1e-10)
+})
+
+test_that("a multiplier reads the data constants of the fit on both predictor scales", {
+
+  # 'k' names a fixed multiplier, 'j' an SD multiplier, and 'h' is read only
+  # by an expression (no formula scale retains it)
+  fit <- am_fit(~ x + z + (1 + x | g), list(intercept = prior("normal", list(0, 5)),
+    x = am_scaled(prior("normal", list(0, 1)), "k"), z = am_scaled(prior("normal", list(0, 1)), "sigma / h")),
+    random = prior_random(sd = am_scaled(am_sd_prior(), "j")), data = list(k = 2.5, j = 1.5, h = 4))
+  sigma <- am_posterior(fit)[, "sigma"]
+  for(scale in c(TRUE, FALSE)){
+    am_expect_close(am_draws(fit, "mu_x", scale, TRUE), 2.5 * am_draws(fit, "mu_x", scale))
+    am_expect_close(am_draws(fit, "mu_z", scale, TRUE), sigma / 4 * am_draws(fit, "mu_z", scale))
+    for(term in c("intercept", "x")){
+      sd_name <- paste0("(mu) sd(", term, ")")
+      am_expect_close(am_draws(fit, sd_name, scale, TRUE), 1.5 * am_draws(fit, sd_name, scale))
+    }
+  }
+
+  # an expression that the supplied draws cannot evaluate is unavailable
+  samples <- am_posterior(fit)
+  samples <- samples[, colnames(samples) != "sigma", drop = FALSE]
+  for(scale in c(TRUE, FALSE)){
+    expect_error(parameter_draws(fit, am_resolve(fit, "mu_z", scale, TRUE), model_samples = samples),
+                 class = "BayesTools_apply_modifiers_unavailable")
+  }
 })
 
 test_that("two formulas apply their own multipliers", {

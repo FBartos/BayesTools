@@ -82,7 +82,9 @@ scales, under either value (times its multiplier under \code{TRUE}, as its
 display scale says); the original-scale coefficient with the modifiers
 applied arrives in a later version, and \code{parameter_transform()} refuses
 an applied fixed coefficient. A multiplier that is an
-expression is evaluated per draw. On the original scale, an SD that
+expression is evaluated per draw; a multiplier reads the draws and the
+constants of the fit (its scalar data and point priors) on both
+predictor scales. On the original scale, an SD that
 combines fitted columns with different multipliers is that of the
 effective covariance \verb{M diag(m) Sigma diag(m) M'}. Correlations are those
 of the signed effective covariance (on the fitted scale the declared
