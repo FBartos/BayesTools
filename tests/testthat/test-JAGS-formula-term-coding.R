@@ -1448,6 +1448,8 @@ test_that("JAGS_formula_draws() keeps the point values and the log(intercept) th
   expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied priors give 'mu_x' of ",
     "'mu' the point value 2 instead of the fitted 1, so its coefficients would be reinterpreted. Supply the ",
     "priors the draws were fitted with."))
+  # (a point given by an expression of other parameters is the caller's,
+  # test-JAGS-formula-point-replay.R)
 
   # a formula without the attribute takes the fitted log(intercept); another
   # flag is refused

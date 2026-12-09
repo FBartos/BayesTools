@@ -562,20 +562,22 @@
   # multipliers of its SD priors, '__xREx__', below) keep their multipliers
   # ('multiply_by') and point values by value: the text of a number is that
   # number (.bt_formula_multiplier_value()), an omitted multiplier 1, and a
-  # sampled prior has no point value (NA); the scalar that a named multiplier
-  # reads is compared as resolved (JAGS_formula_draws())
+  # sampled prior has no point value (NA); a point given by an expression of
+  # other parameters (NULL) is the caller's, replayed from the supplied
+  # location (.bt_formula_point_finalize()); the scalar that a named
+  # multiplier reads is compared as resolved (JAGS_formula_draws())
   fixed_priors <- function(design){
     fixed <- design$prior_list[!grepl("__xREx__", names(design$prior_list), fixed = TRUE)]
     Filter(function(prior) !is.prior.R2(prior) && is.null(attr(prior, "R2_budget", exact = TRUE)), fixed)
   }
   resolved <- function(prior){
     multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+    location <- if(is.prior.point(prior)) prior$parameters[["location"]]
     list(multiplier = if(is.null(multiplier)) 1 else if(is.numeric(multiplier)) as.double(unname(multiplier)) else multiplier,
-         point = if(is.prior.point(prior)) as.double(prior$parameters[["location"]]) else NA_real_)
+         point = if(is.null(location)) NA_real_ else if(is.numeric(location)) as.double(location))
   }
-  changed <- function(a, b) if(is.numeric(a) && is.numeric(b) && !anyNA(c(a, b))){
-    any(abs(a - b) > 1e-8 * pmax(abs(a), abs(b)))
-  }else !identical(a, b)
+  changed <- function(a, b) if(is.null(a) || is.null(b)) FALSE else
+    if(is.numeric(a) && is.numeric(b) && !anyNA(c(a, b))) any(abs(a - b) > 1e-8 * pmax(abs(a), abs(b))) else !identical(a, b)
   fitted_priors <- fixed_priors(stored)
   supplied_priors <- fixed_priors(rebuilt)
   for(name in union(names(fitted_priors), names(supplied_priors))){

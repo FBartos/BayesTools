@@ -49,8 +49,9 @@ multiplier (also a budget's \code{sigma}) reads from \code{model_data} or
 a point prior as resolved (one that the inputs omit keeps the fitted
 value);
 \item the values of point priors of fixed coefficients outside the
-budgets, and the \code{"log(intercept)"} attribute of \code{formula} (an
-omitted attribute takes the fitted one);
+budgets (a point given by an expression of other parameters is evaluated
+as supplied), and the \code{"log(intercept)"} attribute of \code{formula}
+(an omitted attribute takes the fitted one);
 \item the standardized predictors with their centres and SDs;
 \item the \code{\link[=prior_R2]{prior_R2()}} budgets as resolved: each budget's total,
 allocation, gates and gate action, law, model (with its residual scale

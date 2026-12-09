@@ -918,7 +918,8 @@ another parameterization) are accepted and exact
 codes, recorded contrasts and factor levels; each coefficient prior outside
 the budgets its `multiply_by` and point value by value (`.bt_formula_multiplier_value()`:
 `2`, `2L`, `"2.0"` and a named `2` are one multiplier, an omitted one is `1`;
-a sampled prior has no point value); each random block, matched by
+a sampled prior has no point value, and a point given by an expression is
+the caller's, replayed from the supplied location); each random block, matched by
 name, its columns in order and their contrasts, and, by the bridge's
 comparisons restricted to what the draws mean
 (`.bt_random_effect_rebuilt_block_differs(rebuild = TRUE)`), its grouping
