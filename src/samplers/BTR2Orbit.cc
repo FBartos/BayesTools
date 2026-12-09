@@ -153,12 +153,12 @@ namespace jags {
 
       // One sampler for r, the eta of a core and any node that shares a
       // declared block with them: the embedded samplers and the orbit move.
+      // JAGS calls one sampler object for every chain, concurrently on a
+      // threaded build, so a move keeps its working storage local.
       class R2OrbitOwner : public Sampler
       {
         std::vector<std::unique_ptr<Sampler> > _embedded;
         std::unique_ptr<Core> _core;
-        std::vector<double> _entry, _proposal, _density, _eta, _eta_new, _log_gamma;
-        std::vector<char> _open;
 
         // log of a Gamma(shape, 1) draw from the chain's generator.
         static double log_gamma(double shape, RNG *rng)
@@ -173,35 +173,35 @@ namespace jags {
           Core &c = *_core;
           Counters &n = *c.counters;
           const unsigned int U = c.U;
-          _entry.resize(c.view->length());
-          c.view->getValue(_entry, chain);
-          const double r = _entry[c.r_offset];
-          _eta.resize(U);
-          _open.resize(U);
+          std::vector<double> entry(c.view->length());
+          c.view->getValue(entry, chain);
+          const double r = entry[c.r_offset];
+          std::vector<double> eta(U);
+          std::vector<char> is_open(U);
           double const *open = c.open->value(chain);
           unsigned int n_open = 0;
           for (unsigned int u = 0; u < U; ++u) {
-            _eta[u] = _entry[c.eta_offset[u]];
+            eta[u] = entry[c.eta_offset[u]];
             if (open[u] == 1.0) {
-              _open[u] = 1;
+              is_open[u] = 1;
               ++n_open;
             } else if (open[u] == 0.0) {
-              _open[u] = 0;
+              is_open[u] = 0;
             } else {
               n.add(skipped);
               return;
             }
           }
-          if (!in_domain(r, _eta, _open, n_open)) {
+          if (!in_domain(r, eta, is_open, n_open)) {
             n.add(skipped);
             return;
           }
           // the children's densities at the current state, for the
           // likelihood ratio; a state where one is not finite is skipped
-          _density.resize(c.children.size());
+          std::vector<double> density(c.children.size());
           for (std::size_t i = 0; i < c.children.size(); ++i) {
-            _density[i] = c.children[i]->logDensity(chain, PDF_LIKELIHOOD);
-            if (!std::isfinite(_density[i])) {
+            density[i] = c.children[i]->logDensity(chain, PDF_LIKELIHOOD);
+            if (!std::isfinite(density[i])) {
               n.add(skipped);
               return;
             }
@@ -210,30 +210,30 @@ namespace jags {
           auto uniform = [rng]() { return rng->uniform(); };
           auto exponential = [rng]() { return rng->exponential(); };
           auto gamma = [rng](double s) { return rgamma(s, 1.0, rng); };
-          _eta_new.resize(U);
+          std::vector<double> eta_new(U);
           double r_new = r;
           if (n_open == 0) {
             // every unit closed: the prior of (r, eta)
             n.add(moves_closed);
             const double lx = log_gamma(c.a, rng), ly = log_gamma(c.b, rng);
             r_new = 1.0 / (1.0 + std::exp(ly - lx));
-            for (unsigned int u = 0; u < U; ++u) _eta_new[u] = std::exp(log_gamma(c.alpha[u], rng));
+            for (unsigned int u = 0; u < U; ++u) eta_new[u] = std::exp(log_gamma(c.alpha[u], rng));
           } else if (n_open == U) {
             // every unit open: the scale E alone
             n.add(moves_open);
             double E = 0.0;
-            for (double e : _eta) E += e;
+            for (double e : eta) E += e;
             const double shift = log_gamma(c.A, rng) - std::log(E);
-            for (unsigned int u = 0; u < U; ++u) _eta_new[u] = std::exp(std::log(_eta[u]) + shift);
+            for (unsigned int u = 0; u < U; ++u) eta_new[u] = std::exp(std::log(eta[u]) + shift);
           } else {
             n.add(moves_orbit);
             double E_o = 0.0, G = 0.0, A_o = 0.0, A_c = 0.0;
             for (unsigned int u = 0; u < U; ++u) {
-              if (_open[u]) {
-                E_o += _eta[u];
+              if (is_open[u]) {
+                E_o += eta[u];
                 A_o += c.alpha[u];
               } else {
-                G += _eta[u];
+                G += eta[u];
                 A_c += c.alpha[u];
               }
             }
@@ -250,27 +250,27 @@ namespace jags {
             n.add(evaluations, count_evaluations);
             n.add(exhausted, count_exhausted);
             // q_C' ~ Dirichlet(alpha_C), or q_C kept when a draw is not finite
-            _log_gamma.assign(U, 0.0);
+            std::vector<double> log_gamma_c(U, 0.0);
             double log_sum = orbit_kernel::negative_infinity;
             bool fresh = true;
             for (unsigned int u = 0; u < U; ++u) {
-              if (_open[u]) continue;
-              _log_gamma[u] = log_gamma(c.alpha[u], rng);
-              if (!std::isfinite(_log_gamma[u])) fresh = false;
-              log_sum = orbit_kernel::log_sum_exp(log_sum, _log_gamma[u]);
+              if (is_open[u]) continue;
+              log_gamma_c[u] = log_gamma(c.alpha[u], rng);
+              if (!std::isfinite(log_gamma_c[u])) fresh = false;
+              log_sum = orbit_kernel::log_sum_exp(log_sum, log_gamma_c[u]);
             }
             for (unsigned int u = 0; u < U; ++u) {
-              const double log_eta = std::log(_eta[u]);
-              if (_open[u]) {
-                _eta_new[u] = std::exp(log_eta - log_E_o + log_E_new + log_s);
+              const double log_eta = std::log(eta[u]);
+              if (is_open[u]) {
+                eta_new[u] = std::exp(log_eta - log_E_o + log_E_new + log_s);
               } else {
-                const double log_q = fresh && std::isfinite(log_sum) ? _log_gamma[u] - log_sum : log_eta - log_G;
-                _eta_new[u] = std::exp(log_q + log_E_new + log_1ms);
+                const double log_q = fresh && std::isfinite(log_sum) ? log_gamma_c[u] - log_sum : log_eta - log_G;
+                eta_new[u] = std::exp(log_q + log_E_new + log_1ms);
               }
             }
             r_new = 1.0 / (1.0 + std::exp(log_s - log_W_o));
           }
-          if (!in_domain(r_new, _eta_new, _open, n_open)) {
+          if (!in_domain(r_new, eta_new, is_open, n_open)) {
             n.add(rejected_domain);
             return;
           }
@@ -278,25 +278,25 @@ namespace jags {
           // the likelihood ratio: each child's change paired with its own
           // value before the write
           n.add(proposals);
-          _proposal = _entry;
-          _proposal[c.r_offset] = r_new;
-          for (unsigned int u = 0; u < U; ++u) _proposal[c.eta_offset[u]] = _eta_new[u];
+          std::vector<double> proposal(entry);
+          proposal[c.r_offset] = r_new;
+          for (unsigned int u = 0; u < U; ++u) proposal[c.eta_offset[u]] = eta_new[u];
           try {
-            c.view->setValue(_proposal, chain);
+            c.view->setValue(proposal, chain);
           } catch (...) {
-            c.view->setValue(_entry, chain);
+            c.view->setValue(entry, chain);
             throw;
           }
           long double change = 0.0L;
           bool valid = true;
           for (std::size_t i = 0; i < c.children.size(); ++i) {
-            const double difference = c.children[i]->logDensity(chain, PDF_LIKELIHOOD) - _density[i];
+            const double difference = c.children[i]->logDensity(chain, PDF_LIKELIHOOD) - density[i];
             if (std::isnan(difference)) valid = false;
             change += static_cast<long double>(difference);
           }
           const double log_ratio = static_cast<double>(change);
           if (!valid || std::isnan(log_ratio) || !(log_ratio >= 0.0 || std::log(rng->uniform()) < log_ratio)) {
-            c.view->setValue(_entry, chain);
+            c.view->setValue(entry, chain);
             n.add(rejected_likelihood);
             return;
           }
