@@ -18,7 +18,7 @@ a model and samples it using rjags."><meta name="robots" content="noindex"><!-- 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9040</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9041</span>
       </span>
     </div>
 
@@ -895,9 +895,10 @@ Restarts after a failed initialization draw from the same ranges, and
 <code>JAGS_extend()</code> continues from the stored states.
 In a mixed model, the intercept, the coefficients (also of factor terms,
 and a continuous coefficient with a fixed-scale ridge or lasso prior) and
-the random-effect SDs can declare where they start. The priors that an
-R-squared budget owns, ordered priors and the other regularized priors
-cannot, and refuse the attribute.</p>
+the random-effect SDs can declare where they start, and an R-squared budget
+the start of its total R-squared, on the Beta <code>total</code> of
+<code><a href="prior_R2.html">prior_R2()</a></code>. The other priors that a budget owns, ordered priors and the
+other regularized priors cannot, and refuse the attribute.</p>
     </div>
     <div id="see-also">
     <h2>See also</h2>

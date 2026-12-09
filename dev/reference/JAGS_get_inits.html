@@ -21,7 +21,7 @@ p-hacking components."><meta name="robots" content="noindex"><!-- mathjax --><sc
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9040</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9041</span>
       </span>
     </div>
 
@@ -162,6 +162,26 @@ error (a start of <code>0.1</code> can become <code>0.10000000000000009</code>).
 factor-indexed SDs of <code>hcs()</code> and <code>har()</code> blocks are an
 independent factor prior built from the block's SD prior: each starts in
 the range of that prior.</p>
+<p>On the Beta prior given as the <code>total</code> of <code><a href="prior_R2.html">prior_R2()</a></code> (the slab of a
+spike-and-slab total), the range restricts the start of the budget's total
+R-squared \(r\) in the model: its node is the total itself, or
+<code>&lt;parameter&gt;_&lt;name&gt;_variable</code> for a budget with inclusion gates, a
+spike-and-slab total or terms that the formula lacks under
+<code>gate_action = "remove"</code>. The start is drawn from the Beta law of
+\(r\) with every gate open (as without the attribute: the declared Beta
+prior, or the shapes that the <code>convention</code> of <code><a href="R2_model.html">R2_model()</a></code> derives
+from it), restricted to the range; a fixed start of one is refused, since
+the total R-squared must start below one. Under
+<code>gate_action = "redistribute"</code>, a budget none of whose terms the
+formula has is not part of the model, and its range is not used.
+With a spike-and-slab total, the budget starts with its slab selected and
+its inclusion probability is drawn as without the attribute. Under the
+<code>"linked"</code> convention, a budget with gates or a spike-and-slab total
+derives \(r\) from its allocation and refuses the attribute. The other
+priors of a budget (the allocation, the <code>fixed_share</code> of
+<code><a href="R2_random.html">R2_random()</a></code>, the inclusion priors of the gates and of a spike-and-slab
+total, the spike) and a <code>total</code> that is a <code><a href="parameter_source.html">parameter_source()</a></code> (whose
+prior in <code>prior_list</code> declares the start of its parameter) refuse it.</p>
 <p>A malformed declaration (not a numeric vector of two non-missing values
 with <code>lower &lt;= upper</code>), a range that does not meet the prior's support,
 a range whose prior probability is zero or cannot be represented in double
@@ -172,8 +192,8 @@ location of a moment or inverse-moment prior, where its density is zero,
 passes as a point inside the range, such as the quantile at 0.5 of a
 symmetric range; for a factor prior, the law of one coordinate), and the
 attribute on any other prior (point, also point factor, discrete, vector,
-ordered, R-squared, regularized, publication-bias, correlation and
-expression priors
+ordered, R-squared other than the total of a budget, regularized,
+publication-bias, correlation and expression priors
 and the components of a correlation mixture, allocation weights, a
 spike-and-slab or mixture prior itself, an unused default prior of a
 formula, and the random-effect specifications and known group covariances

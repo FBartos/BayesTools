@@ -24,7 +24,7 @@ prior list under a name that is not a formula term, which names the budget
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9040</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9041</span>
       </span>
     </div>
 
@@ -123,7 +123,13 @@ inclusion prior is a probability prior (<code>prior("spike", list(p))</code> or 
 Beta prior). Other mixtures are not supported. Or an SD parameter of the
 model, <code>parameter_source("tau")</code>, whose square is the variance that
 the budget allocates in place of an R-squared, with or without
-<code>random</code>; see the end of the section on random effects.</p></dd>
+<code>random</code>; see the end of the section on random effects. The attribute
+<code>init_range</code> on the Beta prior (on the slab of a spike-and-slab
+total), <code>attr(total, "init_range") &lt;- c(lower, upper)</code>, restricts
+where each chain starts the budget's total R-squared \(r\) in the model,
+without changing the prior (<code><a href="JAGS_get_inits.html">JAGS_get_inits()</a></code> states its node and law).
+Under <code>gate_action = "redistribute"</code>, a budget none of whose terms the
+formula has is not part of the model, and its range is not used.</p></dd>
 
 
 <dt id="arg-allocation">allocation<a class="anchor" aria-label="anchor" href="#arg-allocation"></a></dt>
@@ -675,7 +681,16 @@ random-effect split (see the section on random effects) with
 <code>BayesTools_R2_unavailable</code>; those of an external total with
 <code>BayesTools_R2_source_invalid</code> (also <code>BayesTools_R2_invalid</code>) and
 <code>BayesTools_R2_source_unavailable</code> (also
-<code>BayesTools_R2_unavailable</code>). Under <code>gate_action = "remove"</code>, a
+<code>BayesTools_R2_unavailable</code>). An <code>init_range</code> attribute of the
+<code>total</code> that is malformed, outside (0, 1), of zero prior probability
+or fixed at one (the total R-squared must start below one), or that is set
+on the spike-and-slab total itself, its spike or its inclusion prior or on
+a <code><a href="parameter_source.html">parameter_source()</a></code> total, stops with
+<code>BayesTools_init_range_invalid</code>; when initial values are drawn, so do
+the attribute on a total under the <code>"linked"</code> convention with gates or
+a spike-and-slab total (where \(r\) is no node of its own) and on the
+other priors of a budget (see <code><a href="JAGS_get_inits.html">JAGS_get_inits()</a></code>). Under
+<code>gate_action = "remove"</code>, a
 non-default <code>convention</code> or <code>concentration</code> of <code><a href="R2_model.html">R2_model()</a></code>
 where a model with fewer units can occur (gates, a spike-and-slab total, or
 a term that the formula lacks or excludes) stops with
