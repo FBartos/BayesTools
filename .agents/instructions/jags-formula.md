@@ -2323,8 +2323,9 @@ is with `k` explicitly noncentered. Models that compiled without this step
 are unchanged. The structured default yields to explicit requests: when the
 planner (with its rescue) refuses one, the formula compiler plans the
 formula once more with the structured default blocks compiled as ordinary
-default blocks (`mean_centering_serves`; the plan made before the structured
-default existed) and keeps that plan when it refuses no explicit request;
+default blocks (`mean_centering_serves`; for a formula that compiled before
+the structured default, the plan it had then) and keeps that plan when it
+refuses no explicit request;
 otherwise the first refusal stands. A structured block it mean-centers
 records `"default hierarchical centering around absorbed fixed terms; the
 default noncentered parameterization of its <structure> yields to the block
