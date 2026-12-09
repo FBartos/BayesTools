@@ -47,13 +47,16 @@
     return(node_names[keep])
   }
 
-  outer(
-    seq_len(n_groups),
-    seq_len(n_columns),
-    Vectorize(function(group, column){
-      paste0(random_term$parameter_stem, "_xRE_Zx[", group, ",", column, "]")
-    })
-  )
+  .bt_random_effect_grid_names(paste0(random_term$parameter_stem, "_xRE_Zx"), n_groups, n_columns)
+}
+
+# The names '<stem>[group,column]' of every group and column of a block, as a
+# groups-by-columns matrix.
+.bt_random_effect_grid_names <- function(stem, n_groups, n_columns){
+
+  matrix(paste0(stem, "[", rep(seq_len(n_groups), n_columns), ",",
+                rep(seq_len(n_columns), each = n_groups), "]", recycle0 = TRUE),
+         nrow = n_groups, ncol = n_columns)
 }
 
 # The SD of each design column of a block per draw: 'effective' TRUE gives

@@ -2615,8 +2615,9 @@ test_that("bridge formula context treats fitted source semantics as authoritativ
       BayesTools:::.bt_JAGS_bridge_formula_context,
       callback_args
     ),
-    "scale/allocation metadata differ",
-    fixed = TRUE
+    "SD sources or allocations, their declared inputs, or parameter_source(values = ) callbacks differ",
+    fixed = TRUE,
+    class = "BayesTools_refit_required"
   )
   expect_error(
     do.call(

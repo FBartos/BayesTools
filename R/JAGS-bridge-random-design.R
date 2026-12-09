@@ -201,7 +201,7 @@
       block = block
     )
   }
-  if(!identical(fitted$group_label, rebuilt$group_label)){
+  if(.bt_random_effect_rebuilt_block_differs(fitted, rebuilt, "grouping")){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
       "random-effect grouping label differs",
@@ -281,19 +281,17 @@
       block = block
     )
   }
-  if(!identical(
-    .bt_JAGS_bridge_scale_metadata(fitted),
-    .bt_JAGS_bridge_scale_metadata(rebuilt)
-  )){
+  if(.bt_random_effect_rebuilt_block_differs(fitted, rebuilt, "sd_source")){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
       paste0(
-        "random-effect scale/allocation metadata differ (parameter_source(values = ) ",
-        "callbacks are compared by identity, including their environment, so inputs ",
-        "built again by the same helper differ; omit the formula inputs to use the ",
-        "stored design)"
+        "random-effect SD sources or allocations, their declared inputs, or ",
+        "parameter_source(values = ) callbacks differ (callbacks are compared by identity, ",
+        "including their environment, so inputs built again by the same helper differ; omit ",
+        "the formula inputs to use the stored design)"
       ),
-      block = block
+      block = block,
+      class = "BayesTools_refit_required"
     )
   }
   if(!identical(
@@ -316,10 +314,7 @@
       block = block
     )
   }
-  if(!identical(
-    .bt_JAGS_bridge_correlation_metadata(fitted),
-    .bt_JAGS_bridge_correlation_metadata(rebuilt)
-  )){
+  if(.bt_random_effect_rebuilt_block_differs(fitted, rebuilt, "correlation")){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
       "random-effect correlation metadata differ",
@@ -363,6 +358,70 @@
   }
 
   invisible(TRUE)
+}
+
+# Whether a random-effect block rebuilt from supplied inputs differs from the
+# fitted block in a 'property' that decides what its draws mean beyond its
+# columns: its grouping variable ("grouping"), the sources, multipliers and
+# allocations of its SDs ("sd_source"), its correlation metadata, fixed
+# values included ("correlation"), or its known covariance of the groups
+# ("group_kernel"). Bridge sampling (.bt_JAGS_bridge_validate_random_term())
+# and JAGS_formula_draws() (.bt_formula_rebuilt_design_check(), 'rebuild'
+# TRUE) refuse such a rebuild. A rebuild evaluates existing draws, which hold
+# the SDs and correlations: it compares what they mean, not their priors
+# (.bt_random_effect_rebuilt_sd_metadata(),
+# .bt_random_effect_rebuilt_correlation_metadata()).
+.bt_random_effect_rebuilt_block_differs <- function(fitted, rebuilt, property, rebuild = FALSE){
+
+  metadata <- switch(property,
+    grouping     = function(random_term) random_term$group_label,
+    sd_source    = if(rebuild) .bt_random_effect_rebuilt_sd_metadata else .bt_JAGS_bridge_scale_metadata,
+    correlation  = if(rebuild) .bt_random_effect_rebuilt_correlation_metadata else .bt_JAGS_bridge_correlation_metadata,
+    group_kernel = .bt_random_effect_group_covariance_metadata
+  )
+
+  !identical(metadata(fitted), metadata(rebuilt))
+}
+
+# The SD record a rebuild for existing draws compares: that of bridge
+# sampling, except that a one-column block compares the sources of its SD
+# (kind, and the name of an external source) and their allocation without the
+# SD names, which an own SD takes from the structure (a one-column diag(),
+# us(), or id() block is one block).
+.bt_random_effect_rebuilt_sd_metadata <- function(random_term){
+
+  record <- .bt_JAGS_bridge_scale_metadata(random_term)
+  if(!isTRUE(random_term$n_columns == 1L)){
+    return(record)
+  }
+  binding <- record$sd_binding
+  sources <- lapply(c(list(binding[["source"]]), binding$sources_by_column), function(source){
+    source <- unclass(source)
+    if(isTRUE(source$owned)) source$name <- NULL
+    source
+  })
+  list(sources = Filter(Negate(is.null), sources),
+       factors = c(binding[["factors"]], unlist(binding$factors_by_column, recursive = FALSE)),
+       allocations = binding[c("true_allocation", "allocations")])
+}
+
+# The correlation record a rebuild for existing draws compares: the structure,
+# the correlation parameters the draws hold, and a fixed correlation (as a
+# number on its scale), without the prior of a sampled correlation, its scale
+# (the draws hold the correlation on its own scale), or the nodes a centered
+# compilation derives.
+.bt_random_effect_rebuilt_correlation_metadata <- function(random_term){
+
+  record      <- .bt_JAGS_bridge_correlation_metadata(random_term)
+  correlation <- record[intersect(names(record), c(
+    "type", "structure", "unit_columns", "rho_name", "parameter_name", "sample_fixed",
+    "time_variable", "time_values", "distance_matrix"
+  ))]
+  if(is.numeric(correlation[["sample_fixed"]])){
+    correlation[["sample_fixed"]] <- as.double(correlation[["sample_fixed"]])
+    correlation[["rho_scale"]]    <- record[["rho_scale"]]
+  }
+  correlation
 }
 
 .bt_JAGS_bridge_latent_layout_metadata <- function(random_term){
@@ -526,7 +585,7 @@
     names(source),
     c(
       "name", "shape", "kind", "owned",
-      "scale_name", "scale_suffix", "source", "values"
+      "scale_name", "scale_suffix", "source", "values", "inputs"
     )
   )]
   if(!is.null(source$source)){
@@ -586,21 +645,26 @@
 
 # The refusal of a rebuilt random-effect design that does not match the
 # fitted one, by the bridge and, for compile modes, by every rebuild
-# (.bt_formula_rebuild_compile_modes_check(); 'context' names the route).
+# (.bt_formula_rebuild_compile_modes_check(); 'context' names the route), with
+# the condition classes 'class'.
 .bt_JAGS_bridge_random_design_mismatch <- function(parameter, detail,
                                                    block = NULL,
-                                                   context = "JAGS_bridgesampling()"){
+                                                   context = "JAGS_bridgesampling()",
+                                                   class = character()){
 
-  stop(
-    context, " rebuilt formula random-effect design does not match the fitted design for parameter '",
-    parameter,
-    "'",
-    if(!is.null(block)) paste0(", block '", block, "'") else "",
-    ": ",
-    detail,
-    ". Supply the same formula, data, scaling, and prior_random() metadata used to fit the model.",
-    call. = FALSE
-  )
+  stop(errorCondition(
+    paste0(
+      context, " rebuilt formula random-effect design does not match the fitted design for parameter '",
+      parameter,
+      "'",
+      if(!is.null(block)) paste0(", block '", block, "'") else "",
+      ": ",
+      detail,
+      ". Supply the same formula, data, scaling, and prior_random() metadata used to fit the model."
+    ),
+    class = c(class, "simpleError"),
+    call = NULL
+  ))
 }
 
 .JAGS_formula_scale_list_from_fit <- function(fit, formula_parameters){
