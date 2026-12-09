@@ -562,7 +562,7 @@
       merge_draws(values)
     }), probability_plan$node)
   }
-  merged$r2_orbit <- do.call(.bt_r2_orbit_add, lapply(out, "[[", "r2_orbit"))
+  merged$r2_orbit <- .bt_r2_orbit_workers(lapply(out, "[[", "r2_orbit"))
   merged
 }
 
@@ -685,6 +685,6 @@
   fit$samplers <- out$samplers
   fit$samplers_by_worker <- out[["samplers_by_worker"]]
   fit$live_model <- out$live_model
-  attr(fit, "r2_orbit_report") <- .bt_r2_orbit_add(attr(fit, "r2_orbit_report", exact = TRUE), out$r2_orbit)
+  attr(fit, "r2_orbit_report") <- .bt_r2_orbit_runs(attr(fit, "r2_orbit_report", exact = TRUE), out$r2_orbit)
   fit
 }

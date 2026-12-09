@@ -641,7 +641,11 @@ likelihood ratio of the core's stochastic children (one when only the
 generated formula reads the core). It declines with a recorded reason
 otherwise. `attr(fit, "sampler_declarations")$r2_orbit` records each
 declaration, the decision, the embedded samplers and the move's counters
-(adaptation, burn-in and sampling; summed over workers and extensions).
+(adaptation, burn-in and sampling; summed over workers and runs). The
+decision is that of the latest run: an extension compiles the model again
+and the factory decides again; parallel workers of one run that decide
+differently give the status `"mixed"` with each worker's decision as the
+reason (`.bt_r2_orbit_workers()`, `.bt_r2_orbit_runs()`).
 The posterior of the compiled model is unchanged: every likelihood child
 reads `(r, eta)` only through `(W_o, p_O)`, and the move changes only the
 coordinates these leave free (`E`, `S` at fixed `W_o`, `q_C`), drawing `E`

@@ -368,27 +368,58 @@ test_that("an orbit choice of a record is checked against the fitted designs and
   expect_error(check(unruled), "malformed", class = "BayesTools_refit_required")
 })
 
-test_that("the record of a fit sums the counters of workers and extensions", {
+test_that("the record of a fit sums the counters of workers and runs and keeps the latest decision", {
 
   declared <- data.frame(id = 1:2, marker = paste0("BayesTools_orbit_", 1:2), prior = c("mu_R2", "nu_R2"),
                          total = c("mu_R2_variable", "nu_R2_variable"), units = c(3L, 2L), stringsAsFactors = FALSE)
-  report <- function(proposals, accepted){
-    out <- data.frame(id = 1:2, status = c("owned", "declined"), reason = c(NA, "x"), embedded = c("a", NA),
-                      units = c(3L, 2L), claimed = c(4L, 0L), stringsAsFactors = FALSE)
+  report <- function(proposals, accepted, status = c("owned", "declined"), reason = c(NA, "x"),
+                     embedded = c("a", NA), claimed = c(4L, 0L)){
+    out <- data.frame(id = 1:2, status = status, reason = reason, embedded = embedded,
+                      units = c(3L, 2L), claimed = claimed, stringsAsFactors = FALSE)
     for(count in BayesTools:::.bt_r2_orbit_counts) out[[count]] <- 0
     out$proposals <- proposals
     out$accepted <- accepted
     out
   }
-  merged <- BayesTools:::.bt_r2_orbit_add(report(c(10, 0), c(9, 0)), NULL, report(c(5, 0), c(5, 0)))
+  # workers: counters summed; agreeing decisions kept, differing ones "mixed"
+  merged <- BayesTools:::.bt_r2_orbit_workers(list(report(c(10, 0), c(9, 0)), report(c(5, 0), c(5, 0))))
   expect_identical(merged$proposals, c(15, 0))
   expect_identical(merged$accepted, c(14, 0))
-  expect_null(BayesTools:::.bt_r2_orbit_add(NULL, NULL))
+  expect_identical(merged$status, c("owned", "declined"))
+  expect_null(BayesTools:::.bt_r2_orbit_workers(list(NULL, NULL)))
+  mixed <- BayesTools:::.bt_r2_orbit_workers(list(
+    report(c(10, 0), c(9, 0)), report(c(0, 7), c(0, 7), status = c("declined", "owned"), reason = c("y", NA))))
+  expect_identical(mixed$status, c("mixed", "mixed"))
+  expect_identical(mixed$reason, c("worker 1: owned; worker 2: declined (y)", "worker 1: declined (x); worker 2: owned"))
+  expect_identical(mixed$proposals, c(10, 7))
+
+  # runs: the decision of the latest run, counters summed (a run that declined
+  # counts no moves)
+  declined_first <- report(c(0, 0), c(0, 0), status = c("declined", "declined"), reason = c("z", "x"),
+                           embedded = c(NA, NA), claimed = c(4L, 0L))
+  runs <- BayesTools:::.bt_r2_orbit_runs(declined_first, report(c(6, 0), c(5, 0)))
+  expect_identical(runs$status, c("owned", "declined"))
+  expect_identical(runs$reason, c(NA, "x"))
+  expect_identical(runs$proposals, c(6, 0))
+  expect_identical(BayesTools:::.bt_r2_orbit_runs(NULL, declined_first), declined_first)
+  expect_identical(BayesTools:::.bt_r2_orbit_runs(declined_first, NULL), declined_first)
+  # a core the latest run does not report keeps its earlier decision
+  partial <- BayesTools:::.bt_r2_orbit_runs(declined_first, report(c(6, 0), c(5, 0))[1L, ])
+  expect_identical(partial$status[order(partial$id)], c("owned", "declined"))
 
   record <- BayesTools:::.bt_r2_orbit_record(declared, merged)
   expect_identical(record$status, c("owned", "declined"))
   expect_identical(record$reason, c(NA, "x"))
   extended <- BayesTools:::.bt_r2_orbit_record_extend(record, report(c(1, 0), c(1, 0)))
   expect_identical(extended$proposals, c(16, 0))
+  # an extension that decides otherwise: its decision, the counters summed
+  changed <- BayesTools:::.bt_r2_orbit_record_extend(record, report(c(0, 3), c(0, 2), status = c("declined", "owned"),
+                                                                    reason = c("z", NA), embedded = c(NA, "b"),
+                                                                    claimed = c(4L, 3L)))
+  expect_identical(changed$status, c("declined", "owned"))
+  expect_identical(changed$reason, c("z", NA))
+  expect_identical(changed$embedded, c(NA, "b"))
+  expect_identical(changed$claimed, c(4L, 3L))
+  expect_identical(changed$proposals, c(15, 3))
   expect_identical(BayesTools:::.bt_r2_orbit_record(declared, NULL)$status, rep("not reported", 2L))
 })

@@ -69,22 +69,50 @@
 .bt_r2_orbit_counts <- c("proposals", "accepted", "rejected_likelihood", "rejected_domain", "skipped",
                          "moves_closed", "moves_open", "moves_orbit", "exact_draws", "evaluations", "exhausted")
 
-# The sum of the counters of reports (workers, or a fit and its extension);
-# the decisions are those of the first report that has them.
-.bt_r2_orbit_add <- function(...){
+# The report of the parallel workers of one run (a list, NULL for a worker
+# without a report): the counters summed; where the workers' decisions on a
+# core differ, the status "mixed" with each worker's decision as the reason.
+.bt_r2_orbit_workers <- function(reports){
 
-  reports <- Filter(Negate(is.null), list(...))
-  if(length(reports) == 0L){
+  present <- Filter(Negate(is.null), reports)
+  if(length(present) == 0L){
     return(NULL)
   }
-  out <- reports[[1L]]
-  for(report in reports[-1L]){
+  out <- present[[1L]]
+  for(report in present[-1L]){
     matched <- match(out$id, report$id)
     for(count in .bt_r2_orbit_counts){
       out[[count]] <- out[[count]] + ifelse(is.na(matched), 0, report[[count]][matched])
     }
   }
+  for(i in seq_len(nrow(out))){
+    decisions <- vapply(reports, function(report){
+      k <- match(out$id[[i]], report$id)
+      if(is.na(k)) return("not reported")
+      paste0(report$status[[k]], if(!is.na(report$reason[[k]])) paste0(" (", report$reason[[k]], ")"))
+    }, character(1))
+    if(length(unique(decisions)) > 1L){
+      out$status[[i]] <- "mixed"
+      out$reason[[i]] <- paste0("worker ", seq_along(decisions), ": ", decisions, collapse = "; ")
+    }
+  }
   out
+}
+
+# The report of successive runs of a fit (a run and its extension, each
+# compiled anew or continued): the decisions of the latest run that reports
+# a core, the counters summed over the runs (a run that declined a core
+# counts no moves).
+.bt_r2_orbit_runs <- function(previous, latest){
+
+  if(is.null(previous) || is.null(latest)){
+    return(if(is.null(latest)) previous else latest)
+  }
+  matched <- match(latest$id, previous$id)
+  for(count in .bt_r2_orbit_counts){
+    latest[[count]] <- latest[[count]] + ifelse(is.na(matched), 0, previous[[count]][matched])
+  }
+  rbind(latest, previous[!previous$id %in% latest$id, , drop = FALSE])
 }
 
 # The record of a fit: the declarations with the factory's decision and the
@@ -104,15 +132,21 @@
   record
 }
 
-# The record after an extension: the counters of the extension added.
+# The record after an extension (which compiles the model again, so the
+# factory decides again): the decision of the extension for each core it
+# reports, and its counters added.
 .bt_r2_orbit_record_extend <- function(record, report){
 
   if(is.null(record) || is.null(report)){
     return(record)
   }
   matched <- match(record$id, report$id)
+  reported <- !is.na(matched)
+  for(field in c("status", "reason", "embedded", "claimed")){
+    record[[field]][reported] <- report[[field]][matched[reported]]
+  }
   for(count in .bt_r2_orbit_counts){
-    record[[count]] <- record[[count]] + ifelse(is.na(matched), 0, report[[count]][matched])
+    record[[count]][reported] <- record[[count]][reported] + report[[count]][matched[reported]]
   }
   record
 }
