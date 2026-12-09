@@ -679,7 +679,7 @@
   plan[["R2_levels"]] <- list(
     posterior  = posterior,
     owner      = owner,
-    gated      = .bt_R2_term_is_gated(prior_list[[owner]]),
+    gated      = .bt_R2_term_has_core(prior_list[[owner]]),
     levels     = referenced,
     keys       = keys,
     scale      = scale,

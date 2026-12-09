@@ -7,6 +7,7 @@ test_that("R2 ownership leaves the coefficient selector and factor cells intact"
   budget <- prior_R2(
     total = prior_spike_and_slab(prior("beta", list(1, 1)), prior_inclusion = half),
     inclusion = prior("beta", list(2, 2)),
+    gate_action = "redistribute",
     model = R2_model(sigma = 1, contrast = "treatment")
   )
   priors <- list(intercept = prior("normal", list(0, 1)), x_signal = budget)
@@ -67,7 +68,8 @@ test_that("a compulsory share is defined and missing R2 sources retain their ide
   data <- data.frame(x = seq_len(10), z = rep(c(0, 1), 5))
   formula <- JAGS_formula(~ x + z, "mu", data, list(
     intercept = prior("normal", list(0, 1)),
-    group = prior_R2(inclusion = list(z = prior("spike", list(0.3))), model = R2_model(sigma = 1))
+    group = prior_R2(inclusion = list(z = prior("spike", list(0.3))), gate_action = "redistribute",
+                     model = R2_model(sigma = 1))
   ))
   fit <- .prior_monitor_test_fit(formula, c("mu_intercept", "mu_x", "mu_z", "mu_group"))
   catalog <- parameter_catalog(fit)

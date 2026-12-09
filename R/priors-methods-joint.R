@@ -1186,6 +1186,12 @@ quant.prior <- function(x, p, ...){
   if(!purpose %in% c("finite", "natural_integral")){
     stop("Unknown internal log-density evaluation purpose.", call. = FALSE)
   }
+  # an R-squared budget term carries the class 'prior.simple' but has no
+  # closed-form density; the numerical routes of combinations that reach it
+  # (e.g., a convolution with the intercept) refuse it
+  if(is.prior.R2(prior)){
+    .bt_R2_term_combination_unavailable(prior)
+  }
 
   default_range <- .is_prior_default_range(prior)
   log_normalizer <- if(default_range ||

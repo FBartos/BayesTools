@@ -1642,8 +1642,21 @@ of one formula, a formula and the model's `prior_list`, and fixed allocations
 may share an allocation.
 
 An R² budget owns its total, term shares, realized inclusion events, rate and
-coefficient members. Closed terms have undefined shares even while another
-term is open. Conditions and share summaries consume the same effective-open
+coefficient members, and under `gate_action = "remove"` the full-model total
+`<name>{full}` (`<budget>_full`, listed after `{total}`; for a budget without
+gates, a spike or absent terms an alias of `{total}` without a node). The
+budget's inclusion event (`budget_inclusion`, the `budget_gate` edge of the
+total and the conditional columns of `{total}` and `{full}`) reads
+`.bt_R2_core_event_node()`; the empty configuration has none (no
+`budget_inclusion` quantity or inference row), and its indicator node, when a
+spike emits one, is a backend coordinate. Under either action a share is
+the term's share of the realized total, the Gamma coordinates of its units
+over those of the open retained units (`.bt_R2_share_values()`; under
+`"remove"` the allocation nodes keep the full-model allocation, the units of
+absent terms are never open, and an external total sums over its retained
+units), undefined where the term is closed even while another term is open;
+a budget that retains a single term has no share quantity. Conditions and
+share summaries consume the same effective-open
 sources as the catalog. A partial draw view needs every source used by the
 requested result. Use `parameter_plot_samples()` for a selected scalar's
 posterior plot input. The residual SD multiplies predictor contributions,

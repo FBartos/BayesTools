@@ -94,7 +94,7 @@ JAGS_marglik_parameters                <- function(samples, prior_list){
 
     }else if(is.prior.R2_budget(prior_list[[i]])){
 
-      .bt_R2_gated_unavailable("The marginal likelihood")
+      parameters <- c(parameters, .JAGS_marglik_parameters.R2_budget(samples, prior_list[[i]]))
 
     }else if(is.prior.ordered(prior_list[[i]])){
 
