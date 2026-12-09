@@ -358,8 +358,12 @@ a sampler marker), a model in which the gate is not found, and a point
 inclusion at 1 (the draw is the parameter) leave it the role of its slab
 prior; a constant slab stays structural. A `random_sd_variable` coordinate
 that no prior declares is sampled. The slab draw of an R-squared budget is a
-private auxiliary node that cannot be named in `monitor`. Saved fits keep
-their stored roles. The backend anchor is auxiliary. `JAGS_check_convergence()` reports one message per failed
+private auxiliary node that cannot be named in `monitor`. The default
+selection leaves out the full-model R-squared node `<total>_full` of a budget
+core under `gate_action = "remove"` (`{full}`, identified from the cores of
+the stored prior list, never from its name): its role stays `sampled`, the
+realized total stays selected, and a `monitor` that names the node checks it.
+Saved fits keep their stored roles. The backend anchor is auxiliary. `JAGS_check_convergence()` reports one message per failed
 criterion with the most extreme value, as 0.3.0 did, followed by the sentence
 that names the failing parameters (the first five and the number of the
 others); the `diagnostics` attribute holds the per-parameter values.

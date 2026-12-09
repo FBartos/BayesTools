@@ -15,7 +15,7 @@
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does
 - `prior_R2()` gains `gate_action`: `"redistribute"` divides the shares of the terms a model lacks among its terms, as before
-- `R2{full}` summarizes the R-squared of the full model of a `prior_R2()` budget under `gate_action = "remove"`
+- `R2{full}` summarizes the R-squared of the full model of a `prior_R2()` budget under `gate_action = "remove"`; it is not part of the default convergence checks
 - `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
 - `prior_R2()` gains `random = R2_random()`, with which a budget also allocates the variance of the random effects of its formula and owns their SDs
 - `R2_model()` gains `weights`: a row of weight w counts as w observations of a `prior_R2()` budget, such as the trials of binomial rows

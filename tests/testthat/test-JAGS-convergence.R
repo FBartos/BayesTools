@@ -2066,6 +2066,115 @@ test_that("an undeclared random-effect slab name keeps the sampled fallback", {
   expect_match(attr(default, "errors"), paste0("Failing parameters: '", name, "'."), fixed = TRUE)
 })
 
+# Two chains of prior draws of a gated R-squared budget (a spike-and-slab total
+# and gates on two terms); 'modify' changes the draw matrix of each chain.
+.convergence_R2_fit <- function(gate_action, modify = identity, n = 1000L, name = "Signal"){
+
+  data <- data.frame(x = seq_len(8), z = rev(seq_len(8)) %% 3)
+  budget <- prior_R2(
+    total = prior_spike_and_slab(prior("beta", list(2, 3)), prior_inclusion = prior("spike", list(0.5))),
+    inclusion = prior("beta", list(2, 2)), gate_action = gate_action, model = R2_model(sigma = 1)
+  )
+  priors <- list(intercept = prior("normal", list(0, 1)))
+  priors[[name]] <- budget
+  info <- JAGS_formula(~ x + z, "mu", data, priors)
+  set.seed(61)
+  chains <- lapply(seq_len(2L), function(i){
+    coda::mcmc(modify(.generate_prior_sample_matrix(info$prior_list, n)))
+  })
+  .parameter_catalog_test_fit(coda::mcmc.list(chains), info$prior_list,
+                              formula_design = list(mu = info$formula_design))
+}
+
+test_that("the full-model R-squared of a budget is checked only when requested", {
+
+  # under gate_action = "remove", the realized total is 'mu_Signal' and the
+  # full-model R-squared ({full}) 'mu_Signal_full'; each chain of {full} is
+  # sorted, the same draws mixing as slowly as they can, so that it is the
+  # only quantity that fails
+  total <- "mu_Signal"
+  full  <- "mu_Signal_full"
+  fit <- .convergence_R2_fit("remove", function(draws){
+    draws[, full] <- sort(draws[, full])
+    draws
+  })
+  expect_identical(unname(.convergence_roles(fit)[c(total, full)]), c("sampled", "sampled"))
+  check <- function(...){
+    JAGS_check_convergence(fit, max_error = NULL, ...)
+  }
+
+  for(check_indicators in c(FALSE, TRUE)){
+    default <- check(check_indicators = check_indicators)
+    expect_true(default)
+    states <- .convergence_states(default)
+    expect_identical(states[[full]], "not_requested")
+    expect_identical(states[[total]], "assessable")
+  }
+
+  # a monitor that names {full}, alone or among others, checks it
+  for(monitor in list(full, c("mu_x", full))){
+    requested <- check(monitor = monitor)
+    expect_false(requested)
+    expect_match(attr(requested, "errors"), paste0("Failing parameters: '", full, "'."), fixed = TRUE)
+    diagnostics <- attr(requested, "diagnostics")
+    row <- diagnostics$parameter == full
+    expect_identical(diagnostics$state[row], "assessable")
+    expect_lt(diagnostics$ESS[row], 500)
+  }
+
+  # The readiness check between burn-in and sampling uses the same selection.
+  block_Rhat <- function(monitor){
+    BayesTools:::.bt_burnin_block_Rhat(
+      fit$mcmc, parameter_coordinates(fit), attr(fit, "prior_list"),
+      monitor = monitor, check_indicators = FALSE
+    )
+  }
+  default_block <- block_Rhat(NULL)
+  expect_true(total %in% names(default_block))
+  expect_false(full %in% names(default_block))
+  expect_gt(block_Rhat(full)[[full]], 1.5)
+
+  # The node comes from the declared budget, not from its name: the realized
+  # total of a budget named 'Signal_full' is 'mu_Signal_full', its full-model
+  # R-squared 'mu_Signal_full_full'.
+  named <- .convergence_R2_fit("remove", name = "Signal_full")
+  states <- .convergence_states(JAGS_check_convergence(named, max_error = NULL))
+  expect_identical(unname(states[c("mu_Signal_full", "mu_Signal_full_full")]),
+                   c("assessable", "not_requested"))
+})
+
+test_that("budgets without a full-model R-squared node keep their default selection", {
+
+  # the gated budget under "redistribute", and an ungated budget under
+  # "remove" whose {full} is its total (no node)
+  for(gate_action in c("remove", "redistribute")){
+    fit <- if(gate_action == "remove"){
+      data <- data.frame(x = seq_len(8), z = rev(seq_len(8)) %% 3)
+      info <- JAGS_formula(~ x + z, "mu", data, list(
+        intercept = prior("normal", list(0, 1)), Signal = prior_R2(model = R2_model(sigma = 1))
+      ))
+      set.seed(62)
+      chains <- lapply(seq_len(2L), function(i){
+        coda::mcmc(.generate_prior_sample_matrix(info$prior_list, 1000L))
+      })
+      .parameter_catalog_test_fit(coda::mcmc.list(chains), info$prior_list,
+                                  formula_design = list(mu = info$formula_design))
+    }else{
+      .convergence_R2_fit("redistribute")
+    }
+    expect_false("mu_Signal_full" %in% parameter_coordinates(fit)$coordinate_name)
+    for(check_indicators in c(FALSE, TRUE)){
+      states <- .convergence_states(JAGS_check_convergence(
+        fit, max_error = NULL, check_indicators = check_indicators
+      ))
+      expected <- c("mu_intercept", "mu_x", "mu_z", "mu_Signal", if(check_indicators && gate_action == "redistribute"){
+        c("mu_Signal_indicator", "mu_Signal_gate[1]", "mu_Signal_gate[2]")
+      })
+      expect_setequal(names(states)[states != "not_requested"], expected)
+    }
+  }
+})
+
 test_that("one chain warns and retains its other convergence criteria", {
 
   set.seed(44)
