@@ -165,6 +165,7 @@ JAGS_marglik_priors_rows_evaluator <- function(prior_list){
 
   evaluator <- .bt_JAGS_marglik_compile_prior_rows_evaluator(prior_list)
   return(function(samples){
+    .bt_apply_modifiers_supplied_check(samples, "samples")
     samples <- .bt_JAGS_marglik_prior_rows(samples)
     return(unname(evaluator(samples)))
   })

@@ -518,7 +518,9 @@ JAGS_bridgesampling <- function(fit, log_posterior, data = NULL, prior_list = NU
     prior_list <- list()
   }
 
-  # extract the posterior distribution
+  # extract the posterior distribution (of the fitted coordinates: draws of
+  # applied quantities are refused before the chains are merged)
+  .bt_apply_modifiers_supplied_check(fit, "fit")
   posterior <- .fit_to_posterior(fit)
   chain_metadata <- .bt_JAGS_bridge_chain_metadata(fit, posterior)
 

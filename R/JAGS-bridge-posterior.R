@@ -330,6 +330,7 @@ JAGS_bridgesampling_posterior <- function(posterior, prior_list, add_parameters 
   # check the input
   if(!is.matrix(posterior))
     stop("'posterior' must be a matrix")
+  .bt_apply_modifiers_supplied_check(posterior, "posterior")
   if(is.null(prior_list)){
     prior_list <- list()
   }
