@@ -534,6 +534,43 @@ test_that("applied draws are marked on every chain and refused as supplied draws
   # the fitted draws are the source of the applied quantities
   am_expect_close(as.numeric(as.matrix(parameter_draws(fit, applied, model_samples = am_posterior(fit)))),
                   2 * am_posterior(fit)[, "mu_z"])
+
+  # the declared draws record the switch on the list only: a declared chain,
+  # also with edited values, is supplied draws as before
+  declared_draws <- parameter_draws(fit, declared)
+  expect_false(posterior_metadata(declared_draws, "apply_modifiers"))
+  expect_null(posterior_metadata(declared_draws[[2L]], "apply_modifiers"))
+  chain <- declared_draws[[2L]]
+  chain[1L, 1L] <- chain[1L, 1L] + 1
+  expect_identical(as.numeric(as.matrix(parameter_draws(fit, declared, model_samples = chain))),
+                   as.numeric(chain[, 1L]))
+})
+
+test_that("applied draws are refused wherever supplied draws of the fit enter", {
+
+  fit <- am_fits()$applied
+  draws <- parameter_draws(fit, am_resolve(fit, "mu_z", FALSE, TRUE))
+  supplied <- "BayesTools_apply_modifiers_supplied"
+  for(chains in list(draws, draws[[1L]])){
+    expect_error(JAGS_with_draws(fit, chains), class = supplied)
+    expect_error(JAGS_evaluate_deterministic(fit, chains), class = supplied)
+    expect_error(parameter_gate_states(fit, am_resolve(fit, "mu_w"), draws = chains), class = supplied)
+    expect_error(marginal_estimates_table(list(mu_z = chains), list(mu_z = list()), "mu_z"), class = supplied)
+  }
+  expect_error(JAGS_deterministic_evaluator(fit)(draws), class = supplied)
+  # a list of samples marked as applied, before it is subset to a parameter
+  samples <- list(mu_z = as.numeric(as.matrix(draws)))
+  posterior_metadata(samples, "apply_modifiers") <- TRUE
+  expect_error(ensemble_estimates_table(samples, "mu_z"), class = supplied)
+  # the declared draws of the fit are served
+  expect_s3_class(JAGS_with_draws(fit, coda::as.mcmc.list(fit)), "BayesTools_draws_view")
+
+  # the samples of a fit with modifiers declare them also for a parameter
+  # without one, which the subset to that parameter no longer carries
+  samples <- as_mixed_posteriors(fit, parameters = c("sigma", "mu_z"))
+  expect_error(ensemble_estimates_table(samples, "sigma", apply_modifiers = TRUE),
+               class = "BayesTools_apply_modifiers_unsupported")
+  expect_s3_class(ensemble_estimates_table(samples, "sigma"), "BayesTools_table")
 })
 
 test_that("the samples of a fit with modifiers record them and are refused by the tables under TRUE", {

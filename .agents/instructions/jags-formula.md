@@ -2053,9 +2053,14 @@ selections follow the declared quantity only where no applied law is needed.
 Internal helpers take the switch without a default; bridge sampling, the SD
 and atom unscaling of the stored laws and the provider's prior draws pass
 `FALSE`. The fitted-scale map, plan and prior-density caches key on it.
-Every chain of `parameter_draws()` records `apply_modifiers`, and supplied
-`model_samples` that record `TRUE` are refused
-(`BayesTools_apply_modifiers_supplied`). The samples of
+Every chain of `parameter_draws()` of an applied selection records
+`apply_modifiers = TRUE` (the declared draws keep the chains of the start
+commit), and draws or samples that record `TRUE` are refused where supplied
+draws enter (`.bt_apply_modifiers_supplied_check()`: `model_samples`,
+`JAGS_with_draws()`, the deterministic evaluator and
+`.bt_deterministic_draws_matrix()`, the allocation and formula draws, and the
+ensemble and marginal tables on the list as supplied;
+`BayesTools_apply_modifiers_supplied`). The samples of
 `parameter_mixed_posterior()` and `parameter_plot_samples()` of a fit with a
 modifier record `declared_modifiers` (their element priors no longer carry
 `multiply_by`), which `.bt_samples_have_modifiers()` reads.

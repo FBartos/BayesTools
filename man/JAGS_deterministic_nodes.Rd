@@ -21,7 +21,8 @@ replaced, or prior draws from \code{\link[=transform_prior_samples]{transform_pr
 \code{formula_scale = list()}), an \code{mcmc} or \code{mcmc.list} object,
 or a named numeric vector holding a single draw. Coordinates that have a
 point prior do not need a column. Defaults to the posterior draws of
-\code{fit}.}
+\code{fit}. Draws of applied quantities (draw metadata
+\code{apply_modifiers = TRUE}) are refused.}
 
 \item{nodes}{optional character vector of node names (the \code{node}
 column of \code{JAGS_deterministic_nodes()}) to evaluate. By default, every

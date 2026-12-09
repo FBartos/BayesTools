@@ -783,6 +783,7 @@ random_allocation_weights <- function(allocation, draws, prior_list){
 
 .bt_check_allocation_draw_inputs <- function(draws, prior_list){
 
+  .bt_apply_modifiers_supplied_check(draws, "draws")
   if(!is.matrix(draws) || !is.numeric(draws) || is.null(colnames(draws)) || anyDuplicated(colnames(draws))){
     stop("'draws' must be a numeric matrix with uniquely named fitted coordinates.", call. = FALSE)
   }

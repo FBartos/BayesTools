@@ -1167,6 +1167,7 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
       call. = FALSE
     )
   }
+  .bt_apply_modifiers_supplied_check(draws, "draws")
   if(is.data.frame(draws) || inherits(draws, c("mcmc", "mcmc.list"))){
     draws <- as.matrix(draws)
   }

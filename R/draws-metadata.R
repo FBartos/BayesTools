@@ -1095,8 +1095,11 @@ posterior_measure_check <- function(x, measure, column = NULL){
 #'   \code{parameter_catalog(fit, apply_modifiers = TRUE)}), \code{FALSE} when
 #'   they are the declared quantities. Draws with applied modifiers carry no
 #'   coefficient-space linear weights. Every chain of the draws of
-#'   [parameter_draws()] records it, and [parameter_draws()] refuses supplied
-#'   draws that record \code{TRUE} (class
+#'   [parameter_draws()] of an applied selection records \code{TRUE}, and supplied draws that record
+#'   \code{TRUE} are refused where draws of the fitted coordinates or samples
+#'   enter ([parameter_draws()], [JAGS_with_draws()],
+#'   [JAGS_evaluate_deterministic()], [parameter_gate_states()], the
+#'   ensemble and marginal estimates tables; class
 #'   \code{BayesTools_apply_modifiers_supplied}).}
 #'   \item{\code{"declared_modifiers"}}{\code{TRUE} when the draws of
 #'   [parameter_mixed_posterior()] or [parameter_plot_samples()] come from a fit
