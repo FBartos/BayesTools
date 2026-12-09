@@ -97,6 +97,39 @@ every such model mixes although a dropped model or a model with prior
 weight zero has another prior on it, while a failed model that
 \code{on_failure = "zero"} keeps in the prior model space counts.
 
+The realized total of a \code{\link[=prior_R2]{prior_R2()}} budget (its node, such as
+\code{"mu_R2"}) mixes as a Beta total, as zero for a model without the
+budget or whose formula lacks all its terms (\code{gate_action =
+"remove"}). Two cases have no prior distribution of the realized total
+that a mixture can carry and are refused with
+\code{BayesTools_R2_unavailable} (a \code{BayesTools_R2_condition}): under
+\code{gate_action = "remove"} a model whose formula lacks some terms of a
+budget without inclusion gates or spike (use \code{gate_action =
+"redistribute"}, or one fit with inclusion gates on these terms), and a
+budget with inclusion gates or a spike-and-slab total under either action,
+whose fit averages over its models itself. A model with neither prior nor
+posterior probability (prior weight zero, or masked by conditional
+averaging) takes no part in the mixture and triggers no refusal; the total
+stays declared, so that it mixes as zero when no model that takes part has
+the budget.
+
+The shares of a budget, \code{<name>[share: <term>]} (canonical name
+\code{"<parameter>_<name>_allocation[<term>]"}), are parameter catalog
+quantities, not prior-list parameters: \code{mix_posteriors()} refuses them
+with \code{BayesTools_R2_unavailable}. A name is looked up in the catalogs
+of the models that take part (of all models when it resolves in none of
+them): it is refused as that share when it names the same share in each, as
+naming different shares when they differ, and with the generic
+missing-parameter error when it names another quantity in any of them. The
+estimates tables (such as
+\code{\link[=JAGS_estimates_table]{JAGS_estimates_table()}}) and \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} summarize a
+share averaged over the models of the budget within a fit. Where the prior
+lists hold the vector \code{"<parameter>_<name>_allocation"}, it mixes as
+the backend allocation over the allocation units of each fit (the
+coded coefficients for the kernel laws; under \code{gate_action = "remove"}
+including the allocation of the terms that the formula lacks), not as the
+shares.
+
 The formula parameters of a mixture (the formula coefficients and the
 random-effect SDs a formula owns) likewise ask nothing of a model without
 prior probability after \code{on_failure} (prior weight zero, or dropped)

@@ -22,7 +22,9 @@
     }else{
       edge("quantity", total, "allocation", allocation, "budget_total")
       scale <- record$sigma
-      if(is.numeric(scale)){
+      if(is.null(scale)){
+        # (a budget without terms of the formula scales no coefficient)
+      }else if(is.numeric(scale)){
         edge("constant", sprintf("%.17g", scale), "allocation", allocation, "residual_sd")
       }else{
         source <- .bt_relationship_source(quantities, scale)
@@ -34,7 +36,15 @@
     nodes <- if(!is.null(record$core)) .bt_R2_core_nodes(record$core)
     edge("coordinate", .bt_R2_record_gating(record), "allocation", allocation, "active_set")
     edge("coordinate", nodes$variable, "quantity", total, "slab_total")
-    edge("coordinate", nodes$indicator, "quantity", total, "budget_gate")
+    # (the empty configuration is never on: its total is zero)
+    edge("coordinate", if(!is.null(record$core)) .bt_R2_core_event_node(record$core), "quantity", total, "budget_gate")
+    # the R-squared of the full model under "remove": the slab total, zero
+    # where the spike is selected
+    full <- id("full")
+    edge("coordinate", nodes$variable, "quantity", full, "slab_total")
+    if(!is.null(record$core$gates$spike)){
+      edge("coordinate", nodes$indicator, "quantity", full, "budget_gate")
+    }
     budget_event <- id("budget_inclusion")
     if(length(budget_event)){
       # Without a spike, the budget indicator is the OR of its primitive gates.

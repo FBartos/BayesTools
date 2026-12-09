@@ -69,7 +69,7 @@
 .bt_R2_marginal_spec <- function(prior){
 
   if(!is.null(prior$functional_L)){
-    if(.bt_R2_term_is_gated(prior)){
+    if(.bt_R2_term_has_core(prior)){
       spec <- .bt_R2_term_gated_specs(prior, prior$functional_L)
       if(isTRUE(prior$gated_slab)){
         spec$weights <- spec$weights / sum(spec$weights)
@@ -93,7 +93,7 @@
       "Use rng() for the joint distribution of the levels."),
       class = "BayesTools_R2_density_unavailable")
   }
-  if(.bt_R2_term_is_gated(prior)){
+  if(.bt_R2_term_has_core(prior)){
     spec <- .bt_R2_term_gated_specs(prior, rows[1L, ])
     # the plotted continuous part of a gated term, given that it is open
     if(isTRUE(prior$gated_slab)){
@@ -139,7 +139,7 @@
 
 .bt_R2_rng <- function(prior, n, transform_factor_samples = TRUE){
 
-  values <- if(.bt_R2_term_is_gated(prior)) .bt_R2_gated_term_rng(prior, n) else .bt_R2_term_rng(prior, n)
+  values <- if(.bt_R2_term_has_core(prior)) .bt_R2_gated_term_rng(prior, n) else .bt_R2_term_rng(prior, n)
   if(!is.null(prior$functional_L)){
     return(as.vector(matrix(values, nrow = n) %*% prior$functional_L))
   }
@@ -173,6 +173,23 @@
     "Use the marginal prior methods of the term (e.g., 'mpdf()') or prior draws.")
   .bt_formula_density_stop(message, reason = "unsupported_contribution_measure", prior_family = "R2",
     diagnostics = .bt_R2_combination_diagnostics(message))
+}
+
+# The classed refusal of the numerical ordinate routes of a combination of an
+# R2 scalar term with other parameters (a Gaussian convolution or a product,
+# e.g. the Savage-Dickey ordinate of a marginal of a formula at a level, which
+# adds the intercept). These routes evaluate closed-form densities of simple
+# priors; the marginal law of a term (mpdf(), hypothesis_BF() on the term) is
+# a nested integral that they do not evaluate and that has not been verified
+# inside them. (The grid densities of such combinations, for plots, use the
+# marginal law of the term and are unaffected.)
+.bt_R2_term_combination_unavailable <- function(prior){
+
+  .bt_R2_density_stop_unavailable(paste0(
+    "The prior density ordinate of a combination of the term '", prior$term, "' of the R-squared budget '",
+    prior$budget$name, "' with other parameters (such as a marginal of the formula at a level, which adds ",
+    "the intercept) is unavailable: its numerical route does not evaluate the marginal law of a budget term. ",
+    "Test the coefficient of the term itself (hypothesis_BF()), or use prior draws."))
 }
 
 # The diagnostics of an unavailable R2 combination that draw metadata keep
@@ -278,7 +295,7 @@
     is.prior.R2(prior) && isTRUE(prior$bound) && identical(prior$total_name, total_name)
   }, logical(1))]
   core <- prior_list[[total_name]]
-  if(!is.prior.R2_budget(core) && length(terms) > 0L && .bt_R2_term_is_gated(terms[[1L]])){
+  if(!is.prior.R2_budget(core) && length(terms) > 0L && .bt_R2_term_has_core(terms[[1L]])){
     # the total entry replaced (e.g., by a point in a condition event)
     core <- terms[[1L]]$core
   }

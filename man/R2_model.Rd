@@ -38,7 +38,14 @@ every model; \code{"linked"} uses Beta(\eqn{A_M}, b), so the first shape of
 \item{concentration}{concentrations of the retained units:
 \code{"inherited"} (default) keeps the concentrations of the allocation;
 \code{"fixed_total"} rescales them in every model to the sum of the
-concentrations of the allocation.}
+concentrations of the allocation (under the kernel laws, whose units are the
+coded coefficients, the full model's too). Both \code{convention} and
+\code{concentration} shape the prior of a model with fewer units under
+\code{gate_action = "redistribute"} of \code{\link[=prior_R2]{prior_R2()}}; under its default
+\code{"remove"}, every model keeps the prior of the full model with the
+declared concentrations of the allocation, and a non-default value is
+refused for a budget whose models can lack some of its units (gates, a
+spike-and-slab total, or a term that the formula lacks).}
 
 \item{sigma}{residual standard deviation that multiplies the coefficients,
 as the \code{"multiply_by"} attribute of a formula prior: the name of a

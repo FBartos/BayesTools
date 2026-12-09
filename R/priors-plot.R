@@ -127,7 +127,7 @@ plot.prior <- function(x, plot_type = "base",
   }
   # a term of a gated R-squared budget: its continuous part and the atom at
   # zero of the closed term
-  if(is.prior.R2(x) && .bt_R2_term_is_gated(x) && !isTRUE(x$gated_slab)){
+  if(is.prior.R2(x) && .bt_R2_term_has_core(x) && !isTRUE(x$gated_slab)){
     return(plot_prior_list(.bt_R2_gated_plot_components(x), plot_type = plot_type, x_seq = x_seq, xlim = xlim,
                            x_range_quant = x_range_quant, n_points = n_points,
                            n_samples = n_samples, force_samples = force_samples, transformation = transformation,

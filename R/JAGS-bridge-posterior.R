@@ -509,6 +509,8 @@ JAGS_bridgesampling_posterior <- function(posterior, prior_list, add_parameters 
       owned <- c(owned, parameter_name, as.character(.bt_regularized_bridge_info(prior, parameter_name)))
     }else if(is.prior.R2(prior)){
       owned <- c(owned, .bt_JAGS_bridge_owned_R2_names(prior, parameter_name))
+    }else if(is.prior.R2_budget(prior)){
+      owned <- c(owned, .bt_JAGS_bridge_owned_R2_budget_names(prior))
     }else if(is.prior.PET(prior)){
       owned <- c(owned, "PET")
     }else if(is.prior.PEESE(prior)){

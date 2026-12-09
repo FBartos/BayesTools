@@ -45,8 +45,9 @@
 #' Beta prior of the model), and each retained term of a budget that retains
 #' two or more terms has a derived share quantity
 #' `<parameter>_<name>_allocation[<term>]` displayed as `<name>[share: <term>]`
-#' (support \[0, 1\], the Beta marginal of the Dirichlet allocation summed over
-#' the term's allocation units); the allocation coordinates of a budget are
+#' (support \[0, 1\]): its share of the realized total under either
+#' `gate_action`, the Dirichlet allocation summed over the term's allocation
+#' units relative to the open retained units; the allocation coordinates of a budget are
 #' backend coordinates. For a budget with inclusion gates or a spike-and-slab
 #' total, the total has an atom at zero (the budget null) and the inclusion
 #' event of the budget indicator, displayed `<name>{total} (inclusion)`;
@@ -55,7 +56,7 @@
 #' inclusion probability. The earlier selector `<parameter>_<name>_gate[<term>]`
 #' remains an alias of that realized event. A share is undefined (`"term_included"`) on
 #' the draws where its term is closed, with the prior of the share given that
-#' the term is open. The scalar coefficients of a gated term have an atom at
+#' the term is open (under either `gate_action`). The scalar coefficients of a gated term have an atom at
 #' zero (the term closed) and are tested on these quantities; the levels and
 #' coded coefficients of an exact-law factor have a catalog prior law, including
 #' under gating. For the normal and Laplace kernels, a level that combines
@@ -884,7 +885,7 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }else if(is.null(model_samples)){
     .bt_parameter_draw_dependencies(object, .bt_parameter_draw_present_dependencies(object, key))
   }else{
-    if(key$type %in% c("R2_share", "R2_open", "R2_marginal") && is.matrix(model_samples) && is.numeric(model_samples)){
+    if(key$type %in% c("R2_share", "R2_open", "R2_marginal", "R2_full") && is.matrix(model_samples) && is.numeric(model_samples)){
       .bt_R2_require_columns(model_samples, key$dependencies)
     }
     .bt_parameter_draw_supplied_dependencies(
@@ -916,6 +917,9 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       .bt_parameter_draw_R2_marginal(object, key, model_samples)
     }else if(identical(key$type, "R2_open")){
       .bt_parameter_draw_R2_open(object, key, model_samples)
+    }else if(identical(key$type, "R2_full")){
+      # the full-model R-squared of a budget without a core: its total
+      model_samples[, key$dependencies]
     }else{
       .bt_parameter_draw_random_summary(
         fit = object,
@@ -1008,8 +1012,15 @@ parameter_prior_density.BayesTools_fit <- function(
          call. = FALSE)
   }
   key <- quantity$extraction_key[[1L]]
+  # the full-model R-squared of a budget without a core has the law of its
+  # total
+  if(identical(key$type, "R2_full")){
+    quantity <- .bt_R2_full_alias_total_quantity(quantity)
+    selection$quantities <- quantity
+    key <- quantity$extraction_key[[1L]]
+  }
   if(identical(key$type, "R2_share")){
-    return(.bt_parameter_prior_density_R2_share(object, quantity, key, n_grid, tail_prob))
+    return(.bt_parameter_prior_density_R2_share(object, quantity, key, n_grid, tail_prob, conditional))
   }
   if(identical(key$type, "R2_marginal")){
     # a structural zero (a split without fixed-effect terms) is a point at zero
@@ -5866,6 +5877,11 @@ parameter_transform_jacobian <- function(values, transform){
     return(.posterior_support_point(quantity$fixed_value, source = "catalog"))
   }
   key <- quantity$extraction_key[[1L]]
+  # the full-model R-squared of a budget without a core has the support of
+  # its total
+  if(identical(key$type, "R2_full")){
+    return(.bt_parameter_catalog_quantity_support(object, .bt_R2_full_alias_total_quantity(quantity)))
+  }
   # the supports of the quantities of R-squared budgets are structural (no
   # configuration of a gated budget is enumerated)
   R2_support <- .bt_R2_quantity_support(object, key)
@@ -6323,10 +6339,11 @@ parameter_transform_jacobian <- function(values, transform){
 .bt_parameter_catalog_quantity_definedness <- function(object, quantity){
 
   key <- quantity$extraction_key[[1L]]
-  # the share of a gated term is undefined where the term is closed
+  # the share of a gated term is undefined where the term is closed (under
+  # either gate_action)
   if(identical(key$type, "R2_share")){
     prior <- attr(object, "prior_list", exact = TRUE)[[key$term]]
-    if(.bt_R2_term_is_gated(prior) && !is.null(.bt_R2_term_open_column(prior)) &&
+    if(.bt_R2_term_has_core(prior) && !is.null(.bt_R2_term_open_column(prior)) &&
        .bt_R2_term_can_close(prior)){
       return("term_included")
     }
@@ -6383,6 +6400,9 @@ parameter_transform_jacobian <- function(values, transform){
   }
   if(identical(key$type, "R2_open")){
     return(.bt_parameter_catalog_valid_R2_open_key(key))
+  }
+  if(identical(key$type, "R2_full")){
+    return(.bt_parameter_catalog_valid_R2_full_key(key))
   }
   if(identical(key$type, "ordered_allocation")){
     return(

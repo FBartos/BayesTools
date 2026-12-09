@@ -488,7 +488,7 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
       # are tested on their catalog quantities with the R-squared quantities
       # below
       R2_term <- prior_list[[map_row[["jags_name"]]]]
-      if(is.prior.R2(R2_term) && (.bt_R2_term_is_gated(R2_term) || is.prior.factor(R2_term))){
+      if(is.prior.R2(R2_term) && (.bt_R2_term_has_core(R2_term) || is.prior.factor(R2_term))){
         next
       }
       coordinate_rows <- which(
