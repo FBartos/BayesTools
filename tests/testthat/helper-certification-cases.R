@@ -82,7 +82,7 @@ bayestools_certification_cases <- function() {
       native      = TRUE
     ),
     `R2-weights` = list(
-      description = "R-squared budgets over row weights in live fits: prior draws and posteriors of integer weights against the expanded rows, and a bridge-sampling Bayes factor of a weighted regression against independent quadrature.",
+      description = "R-squared budgets over row weights in live fits: prior draws and posteriors of integer weights against the expanded rows, a bridge-sampling Bayes factor of a weighted regression against independent quadrature, and binomial counts with trials against the same data as 0/1 rows.",
       native      = TRUE
     ),
     `sampler-policy` = list(

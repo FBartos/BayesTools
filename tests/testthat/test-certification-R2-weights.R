@@ -11,9 +11,12 @@ skip_if_not_installed("bridgesampling")
 # squares SSW ~ sigma^2 chi^2_(N - n) (N = sum(w) observations in n rows),
 # is the likelihood of the expanded rows up to a constant, so the posteriors
 # and Bayes factors agree. A Bayes factor of a weighted regression with
-# weighted-orthogonal continuous terms is held against the independent
-# quadrature of test-certification-R2-budget-priors.R with n = N and the
-# shares of the expanded data.
+# weighted-orthogonal continuous terms, whose weights grow with x^2, is held
+# against the independent quadrature of
+# test-certification-R2-budget-priors.R with n = N and the shares of the
+# expanded data. Binomial counts with their trials as weights against the
+# same data as 0/1 rows: posteriors, and bridge-sampled log marginal
+# likelihoods that differ by sum(lchoose(trials, successes)).
 
 # Rows with a continuous predictor, a three-level factor, four groups and
 # integer weights; outcomes of the expanded rows, with their row means and
@@ -81,6 +84,34 @@ R2_weights_moments <- function(samples){
   stats::setNames(out, colnames(draws))
 }
 
+# The posterior means and SDs of two fits of the same parameters agree within
+# their Monte Carlo errors (|z| < 4); returns the parameters.
+R2_weights_expect_same_posterior <- function(samples_a, samples_b){
+
+  moments_a <- R2_weights_moments(samples_a)
+  moments_b <- R2_weights_moments(samples_b)
+  expect_identical(names(moments_a), names(moments_b))
+  problems <- expectation_problems({
+    for(parameter in names(moments_a)){
+      a <- moments_a[[parameter]]
+      b <- moments_b[[parameter]]
+      if(max(a[["sd"]], b[["sd"]]) < 1e-12){
+        # the fixed entries of the correlation factors
+        expect_lt(abs(a[["mean"]] - b[["mean"]]), 1e-12, label = parameter)
+        next
+      }
+      z_mean <- (a[["mean"]] - b[["mean"]]) / sqrt(a[["se_mean"]]^2 + b[["se_mean"]]^2)
+      z_sd <- (a[["sd"]] - b[["sd"]]) / sqrt(a[["se_sd"]]^2 + b[["se_sd"]]^2)
+      cat(sprintf("%-28s mean %8.4f %8.4f (z %5.2f)  sd %7.4f %7.4f (z %5.2f)\n",
+                  parameter, a[["mean"]], b[["mean"]], z_mean, a[["sd"]], b[["sd"]], z_sd))
+      expect_lt(abs(z_mean), 4, label = paste(parameter, "mean"))
+      expect_lt(abs(z_sd), 4, label = paste(parameter, "sd"))
+    }
+  })
+  expect_identical(problems, character())
+  names(moments_a)
+}
+
 test_that("a budget over integer weights draws the prior of the rows repeated as often under one seed", {
 
   weighted <- R2_weights_fit(weighted = TRUE, likelihood = FALSE)
@@ -99,39 +130,21 @@ test_that("the weighted likelihood of the rows gives the posterior of the expand
 
   weighted <- R2_weights_fit(weighted = TRUE, likelihood = TRUE, seed = 12, sample = 10000, chains = 3)
   expanded <- R2_weights_fit(weighted = FALSE, likelihood = TRUE, seed = 13, sample = 10000, chains = 3)
-  moments_weighted <- R2_weights_moments(weighted$mcmc)
-  moments_expanded <- R2_weights_moments(expanded$mcmc)
-  expect_identical(names(moments_weighted), names(moments_expanded))
-  parameters <- names(moments_weighted)
+  parameters <- R2_weights_expect_same_posterior(weighted$mcmc, expanded$mcmc)
   expect_true(all(c("sigma", "mu_intercept", "mu_x", "mu_R2") %in% parameters))
-  problems <- expectation_problems({
-    for(parameter in parameters){
-      a <- moments_weighted[[parameter]]
-      b <- moments_expanded[[parameter]]
-      if(max(a[["sd"]], b[["sd"]]) < 1e-12){
-        # the fixed entries of the correlation factors
-        expect_lt(abs(a[["mean"]] - b[["mean"]]), 1e-12, label = parameter)
-        next
-      }
-      z_mean <- (a[["mean"]] - b[["mean"]]) / sqrt(a[["se_mean"]]^2 + b[["se_mean"]]^2)
-      z_sd <- (a[["sd"]] - b[["sd"]]) / sqrt(a[["se_sd"]]^2 + b[["se_sd"]]^2)
-      cat(sprintf("%-28s mean %8.4f %8.4f (z %5.2f)  sd %7.4f %7.4f (z %5.2f)\n",
-                  parameter, a[["mean"]], b[["mean"]], z_mean, a[["sd"]], b[["sd"]], z_sd))
-      expect_lt(abs(z_mean), 4, label = paste(parameter, "mean"))
-      expect_lt(abs(z_sd), 4, label = paste(parameter, "sd"))
-    }
-  })
-  expect_identical(problems, character())
 })
 
 # Weighted-centred, weighted-orthogonal and weighted-standardised x and z in
-# rows with integer weights; outcomes of the expanded rows.
+# rows with integer weights that grow with x^2; outcomes of the expanded rows.
+# The unweighted metric of x is about 30% smaller than the weighted one, and
+# the quadrature with the unweighted metrics gives a log BF smaller by 0.19.
 R2_weights_regression <- local({
   set.seed(20261210)
   n <- 30L
-  w <- sample(1:4, n, replace = TRUE)
+  x0 <- stats::rnorm(n)
+  w <- 1L + as.integer(round(0.6 * x0^2))
   standardize <- function(v) v / sqrt(sum(w * v^2) / sum(w))
-  x <- standardize(stats::lm.wfit(matrix(1, n), stats::rnorm(n), w)$residuals)
+  x <- standardize(stats::lm.wfit(matrix(1, n), x0, w)$residuals)
   z <- standardize(stats::lm.wfit(cbind(1, x), stats::rnorm(n), w)$residuals)
   row <- rep(seq_len(n), w)
   y <- 0.35 * x[row] + 0.1 * z[row] + stats::rnorm(length(row))
@@ -142,7 +155,8 @@ R2_weights_regression <- local({
   share <- function(v) sum(v * yc)^2 / sum(v^2) / sum(yc^2)
   list(rows = data.frame(x = x, z = z, w = w), ybar = ybar, SSW = sum((y - ybar[row])^2), n_obs = length(row),
        shares = c(x = share(x[row]), z = share(z[row])),
-       orthogonality = c(sum(w * x), sum(w * z), sum(w * x * z)))
+       orthogonality = c(sum(w * x), sum(w * z), sum(w * x * z)),
+       unweighted_metric = c(x = mean((x - mean(x))^2), z = mean((z - mean(z))^2)))
 })
 
 R2_weights_log1F1 <- function(k, c, y){
@@ -219,6 +233,7 @@ R2_weights_bridge_fit <- function(terms, seed){
 test_that("the bridge-sampling Bayes factor of a weighted regression matches quadrature over the expanded rows", {
 
   expect_lt(max(abs(R2_weights_regression$orthogonality)), 1e-10)
+  expect_lt(R2_weights_regression$unweighted_metric[["x"]], 0.75)
   null <- R2_weights_bridge_fit(character(), seed = 21)
   full <- R2_weights_bridge_fit(c("x", "z"), seed = 22)
   bridge <- full$logml - null$logml
@@ -227,4 +242,63 @@ test_that("the bridge-sampling Bayes factor of a weighted regression matches qua
   cat(sprintf("\nweighted x + z: bridge log BF %8.4f  quadrature %8.4f  difference %7.4f\n", bridge, exact, bridge - exact))
   expect_true(is.finite(bridge))
   expect_lt(abs(bridge - exact), 0.05)
+})
+
+# Binomial counts of rows with a continuous predictor and a three-level
+# factor, and the same data as 0/1 rows.
+R2_weights_binomial <- local({
+  set.seed(20261211)
+  n <- 20L
+  data <- data.frame(
+    x      = stats::rnorm(n),
+    f      = factor(rep(c("a", "b", "c"), length.out = n)),
+    trials = sample(1:6, n, replace = TRUE)
+  )
+  data$k <- stats::rbinom(n, data$trials, stats::plogis(-0.2 + 0.8 * data$x + c(0, 0.5, -0.4)[data$f]))
+  row <- rep(seq_len(n), data$trials)
+  expanded <- data[row, ]
+  expanded$y <- as.integer(sequence(data$trials) <= data$k[row])
+  list(rows = data, expanded = expanded, lchoose = sum(lchoose(data$trials, data$k)))
+})
+
+# A bridge-sampled fit of the counts with their trials as weights, or of the
+# 0/1 rows.
+R2_weights_binomial_fit <- function(weighted, seed){
+
+  data <- if(weighted) R2_weights_binomial$rows else R2_weights_binomial$expanded
+  arguments <- list(
+    model_syntax       = if(weighted) "model{ for(i in 1:n_rows){ k[i] ~ dbin(ilogit(mu[i]), trials[i]) } }" else
+      "model{ for(i in 1:n_rows){ y[i] ~ dbern(ilogit(mu[i])) } }",
+    data               = if(weighted) list(k = data$k, trials = data$trials, n_rows = nrow(data)) else
+      list(y = data$y, n_rows = nrow(data)),
+    formula_list       = list(mu = ~ x + f),
+    formula_data_list  = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2.5)), R2 = prior_R2(
+      model = R2_model(sigma = pi / sqrt(3), weights = if(weighted) "trials", contrast = "meandif"))))
+  )
+  fit <- do.call(JAGS_fit, c(arguments, list(chains = 3, adapt = 1000, burnin = 1000, sample = 5000, seed = seed,
+                                             silent = TRUE)))
+  bridge <- JAGS_bridgesampling(fit,
+    log_posterior = function(parameters, data){
+      if(is.null(data$k)){
+        sum(stats::dbinom(data$y, 1, stats::plogis(parameters[["mu"]]), log = TRUE))
+      }else{
+        sum(stats::dbinom(data$k, data$trials, stats::plogis(parameters[["mu"]]), log = TRUE))
+      }
+    },
+    data = arguments$data, formula_list = arguments$formula_list, formula_data_list = arguments$formula_data_list,
+    formula_prior_list = arguments$formula_prior_list, repetitions = 3, seed = seed)
+  list(fit = fit, bridge = bridge)
+}
+
+test_that("binomial counts with their trials as weights give the posterior and marginal likelihood of the 0/1 rows", {
+
+  weighted <- R2_weights_binomial_fit(weighted = TRUE, seed = 31)
+  expanded <- R2_weights_binomial_fit(weighted = FALSE, seed = 32)
+  parameters <- R2_weights_expect_same_posterior(weighted$fit$mcmc, expanded$fit$mcmc)
+  expect_true(all(c("mu_intercept", "mu_x", "mu_R2") %in% parameters))
+  difference <- weighted$bridge$logml - expanded$bridge$logml
+  cat(sprintf("\nbinomial: log marginal likelihoods differ by %8.4f, sum(lchoose) %8.4f, discrepancy %7.4f\n",
+              difference, R2_weights_binomial$lchoose, difference - R2_weights_binomial$lchoose))
+  expect_lt(abs(difference - R2_weights_binomial$lchoose), 0.05)
 })
