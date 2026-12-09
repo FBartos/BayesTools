@@ -861,7 +861,15 @@ null is compared with posterior support bounds (`Savage_Dickey_BF()`, also
 per mixture component, the kernel heights of `hypothesis_BF()`, and stored
 posterior density heights). 3 X - 0.3 at 0 then has the Bayes factor of X
 at 0.1 (it was `Inf`: the transformed support starts at 5.6e-17); a null
-beyond the band stays outside the support.
+beyond the band stays outside the support. A pooled posterior (one
+continuous component, or several with one exact support) reads the null at
+its support with that support's `rounding`. Limits that stay: the band is
+not carried through consecutive maps, so two `posterior_transform()` calls
+in a row (3 X - 0.3, then 2 Y) give `BayesTools_zero_ordinate` at a bound
+of the first that cancels to 0; and a stored exact posterior ordinate is
+looked up at the written null before the null is read at the bound, so an
+ordinate stored at the bound does not answer a null written within its
+band (a stored density grid or the kernel estimate does).
 
 In the law of an allocated SD or variance (the gate states and leaves of an
 allocation route, `.prior_density_route_side_limits()`), a value at an end

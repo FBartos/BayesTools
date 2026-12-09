@@ -521,6 +521,8 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
       if(any(is.finite(component_plan[["pooled_bounds"]])) &&
          is.null(.posterior_support_bounds(continuous_samples, interval_only = TRUE))){
         pooled_support <- component_plan[["pooled_bounds"]]
+        null_hypothesis <- .posterior_support_null_value(pooled_support, null_hypothesis,
+                                                         component_plan[["pooled_rounding"]])
       }
       component_plan <- NULL
     }
@@ -869,7 +871,8 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
 # components have different exact supports. Returns NULL for the pooled
 # estimate: without component metadata, or when a continuous component has no
 # exact support. A single continuous component, or several that share their
-# exact support, return that support as `pooled_bounds`: the pooled estimate is
+# exact support, return that support as `pooled_bounds` with its rounding (the
+# band of an affine image) as `pooled_rounding`: the pooled estimate is
 # reflected at it. Components whose support or draws cannot be used fall back
 # to the pooled estimate, with a warning.
 .Savage_Dickey_BF.component_plan <- function(samples, index, components){
@@ -905,7 +908,7 @@ Savage_Dickey_BF <- function(posterior, null_hypothesis = 0, normal_approximatio
   }
 
   if(all(vapply(bounds, function(x) all(x == bounds[[1L]]), logical(1)))){
-    return(list(pooled_bounds = bounds[[1L]]))
+    return(list(pooled_bounds = bounds[[1L]], pooled_rounding = rounding[[1L]]))
   }
 
   list(

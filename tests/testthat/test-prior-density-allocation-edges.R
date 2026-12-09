@@ -269,9 +269,9 @@ test_that("a point hypothesis that the prior reads at an end is read at that end
   values <- cbind(theta = seq(.1, 1, length.out = 501))
   fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(values)), list(theta = prior("uniform", list(.1, 1))))
   source <- parameter_mixed_posterior(fit, parameter_catalog_resolve(parameter_catalog(fit), "theta"))
-  bayes_factors <- function(posterior, null){
-    c(Savage_Dickey_BF(posterior, null, silent = TRUE),
-      hypothesis_BF(posterior, hypothesis = sprintf("theta = %.17g", null), parameter = "theta")$BF)
+  bayes_factors <- function(posterior, null, ...){
+    c(Savage_Dickey_BF(posterior, null, silent = TRUE, ...),
+      hypothesis_BF(posterior, hypothesis = sprintf("theta = %.17g", null), parameter = "theta", ...)$BF)
   }
   reference <- bayes_factors(source, .1)
   expect_true(all(is.finite(reference)))
@@ -283,6 +283,49 @@ test_that("a point hypothesis that the prior reads at an end is read at that end
     expect_error(Savage_Dickey_BF(transformed, beyond, silent = TRUE), class = "BayesTools_zero_ordinate")
     expect_error(hypothesis_BF(transformed, hypothesis = sprintf("theta = %.17g", beyond), parameter = "theta"),
                  class = "BayesTools_zero_ordinate")
+  }
+
+  # The same holds for a pooled posterior: a spike at 0 and the slab U(0.1,
+  # 1) with equal weights, and a spike with two slabs of that support (the
+  # pooled support dropped the band of the bound, and both gave Inf); for
+  # the components of a mixture with different supports: fitted models with
+  # U(0.1, 1) and U(0, 2), and an equal mixture of U(0.1, 1) and U(0.4, 1.3)
+  # at the image 0 of 0.4 under 3 X - 1.2 (with the null of each component
+  # left as it is, the component with the bound reads it outside its
+  # support: 5.95 for 2.35, 2.0 for 1.0); and for a stored posterior density
+  # (density_method = "precomputed").
+  z <- seq(.001, .999, length.out = 501)
+  mixture <- function(prior, values, indicator){
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(cbind(theta = values, theta_indicator = indicator))),
+                                       list(theta = prior))
+    parameter_mixed_posterior(fit, parameter_catalog_resolve(parameter_catalog(fit), "theta"))
+  }
+  slab <- prior("uniform", list(.1, 1))
+  spike <- mixture(prior_spike_and_slab(slab, prior("point", list(.5))), c(rep(0, 501), .1 + .9 * z), rep(0:1, each = 501))
+  slabs <- mixture(prior_mixture(list(prior("point", list(0)), slab, prior("normal", list(.5, 1), list(.1, 1)))),
+                   c(rep(0, 501), .1 + .9 * z, .1 + .9 * z^2), rep(1:3, each = 501))
+  overlap <- mixture(prior_mixture(list(slab, prior("uniform", list(.4, 1.3)))), c(.1 + .9 * z, .4 + .9 * z),
+                     rep(1:2, each = 501))
+  models <- lapply(list(list(slab, .1 + .9 * z), list(prior("uniform", list(0, 2)), 2 * z)), function(model){
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(cbind(theta = model[[2L]]))), list(theta = model[[1L]]))
+    list(fit = fit, marglik = bridgesampling_object(0), prior_weights = 1)
+  })
+  averaged <- suppressWarnings(marginal_posterior(
+    mix_posteriors(models, parameters = "theta", is_null_list = list(theta = c(FALSE, FALSE)), seed = 1, n_samples = 2000),
+    "theta", use_formula = FALSE, prior_samples = TRUE, n_samples = 128
+  ))
+  stored <- source
+  grid <- seq(.1, 1, length.out = 101)
+  posterior_metadata(stored, "posterior_density") <- posterior_density_attribute(
+    grid, (1 + 2 * (grid - .1) / .9) / 1.8, method = "grid", density_method = "precomputed",
+    support = posterior_support_attribute(c(.1, 1)))
+  for(case in list(list("spike", spike, .1, -.3), list("slabs", slabs, .1, -.3), list("models", averaged, .1, -.3),
+                   list("overlap", overlap, .4, -1.2), list("stored", stored, .1, -.3, density_method = "precomputed"))){
+    method <- case[-(1:4)]
+    reference <- do.call(bayes_factors, c(list(case[[2L]], case[[3L]]), method))
+    expect_true(all(is.finite(reference)), label = case[[1L]])
+    transformed <- posterior_transform(case[[2L]], "lin", list(a = case[[4L]], b = 3))
+    expect_lt(max(abs(do.call(bayes_factors, c(list(transformed, 0), method)) / reference - 1)), 1e-10, label = case[[1L]])
   }
 })
 
