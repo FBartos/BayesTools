@@ -75,13 +75,17 @@
 #' the range of that prior.
 #'
 #' On the Beta prior given as the \code{total} of [prior_R2()] (the slab of a
-#' spike-and-slab total), the range restricts the start of the total R-squared
-#' \eqn{r} of the full candidate model: its node is the total itself, or
+#' spike-and-slab total), the range restricts the start of the budget's total
+#' R-squared \eqn{r} in the model: its node is the total itself, or
 #' \code{<parameter>_<name>_variable} for a budget with inclusion gates, a
 #' spike-and-slab total or terms that the formula lacks under
-#' \code{gate_action = "remove"}. The start is drawn from the prior of
-#' \eqn{r} in the model restricted to the range (the declared Beta prior, or
-#' the shapes that the \code{convention} of [R2_model()] derives from it).
+#' \code{gate_action = "remove"}. The start is drawn from the Beta law of
+#' \eqn{r} with every gate open (as without the attribute: the declared Beta
+#' prior, or the shapes that the \code{convention} of [R2_model()] derives
+#' from it), restricted to the range; a fixed start of one is refused, since
+#' the total R-squared must start below one. Under
+#' \code{gate_action = "redistribute"}, a budget none of whose terms the
+#' formula has is not part of the model, and its range is not used.
 #' With a spike-and-slab total, the budget starts with its slab selected and
 #' its inclusion probability is drawn as without the attribute. Under the
 #' \code{"linked"} convention, a budget with gates or a spike-and-slab total

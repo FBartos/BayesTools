@@ -575,23 +575,30 @@ the merging of equal prior pairs in the conditional PET-PEESE plot. Any other
 difference in the declaration remains a difference.
 
 The Beta `total` of `prior_R2()` (the slab of a spike-and-slab total) may
-carry the attribute, which restricts the start of the full-model total `r`.
-`prior_R2()` checks it on the declared prior (`.bt_R2_total_init_range()`,
-parameter `total`, component `slab`) and records it in the budget as
-`total_init_range`, only when given; the spike-and-slab prior itself, its
-spike and its inclusion prior refuse it (`scope`), since the budget starts
-with the slab selected and its inclusion probability as without it. Binding
-sets it on the prior-list entry whose node is `r`, after the bound terms copied
-that entry, so that the terms (their `budget` and `core`) never carry it: the
-Beta total entry of a budget without a core (its node is the total, also under
-a convention that derives its shapes and with a random-effect split), or the
-core of a gated, spiked or incomplete budget under `"remove"`, whose node
-`<total>_variable` `.bt_R2_core_inits()` draws from
-`.bt_R2_core_variable_prior()`, the Beta law it draws without the attribute.
-The checks at initialization run on that law of `r` in the model
-(`.bt_R2_init_range_kind()`). A core under the linked convention derives `r`
-from the allocation and `H`, has no node to start, and refuses the attribute
-(`scope`). The allocation, fixed shares, children weights, gates, directions
+carry the attribute, which restricts the start of the budget's total `r` in
+the model. `prior_R2()` checks it on the declared prior
+(`.bt_R2_total_init_range()`, parameter `total`, component `slab`) and records
+it in the budget as `total_init_range`, only when given; the spike-and-slab
+prior itself, its spike and its inclusion prior refuse it (`scope`), since the
+budget starts with the slab selected and its inclusion probability as without
+it. Binding sets it on the prior-list entry whose node is `r`, after the bound
+terms copied that entry, so that the terms (their `budget` and `core`) never
+carry it: the Beta total entry of a budget without a core (its node is the
+total, also under a convention that derives its shapes and with a random-effect
+split), or the core of a gated, spiked or incomplete budget under `"remove"`,
+whose node `<total>_variable` `.bt_R2_core_inits()` draws from the Beta law of
+`r` with every gate open (`core$shapes`, as without the attribute), restricted
+to the range, also when a diluted budget starts with a gate closed. The law
+used at initialization is `.bt_R2_core_variable_prior()`;
+`.bt_R2_init_range_kind()` decides scope. A start fixed at one is refused
+(`support`, `.bt_R2_refuse_total_start_one()`), in `prior_R2()` and on a bound
+total or core, since the model divides by `1 - r`; `c(0, 0)` starts. Under
+`"redistribute"`, a budget none of whose terms the formula has is not part of
+the model (`.bt_R2_bind_formula()` skips it) and its range is not used, so
+that a model space that also fits `~ 1` binds. A core under the linked
+convention derives `r` from the allocation and `H`, has no node to start, and
+refuses the attribute (`scope`); the refusal comes when initial values are
+drawn, as for the other priors of a budget. The allocation, fixed shares, children weights, gates, directions
 and a `parameter_source()` total keep their refusals; the source's own prior
 in `prior_list` declares the start of the source.
 

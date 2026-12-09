@@ -1,8 +1,8 @@
 skip_if_not_test_profile("unit")
 
 # attr(total, "init_range") <- c(lower, upper) on the Beta total of
-# prior_R2() (the slab of a spike-and-slab total): the start of the total
-# R-squared r of the full candidate model, on the node that is r.
+# prior_R2() (the slab of a spike-and-slab total): the start of the budget's
+# total R-squared r in the model, on the node that is r.
 
 with_init_range <- function(prior, range){
   attr(prior, "init_range") <- range
@@ -97,6 +97,91 @@ test_that("the total's range starts r inside it for every form of a budget", {
       }
     }
   }
+})
+
+test_that("the start of r is drawn from the model's law of r, restricted to the range", {
+
+  # conditioning on terms that the formula lacks derives Beta(3, 2) for the
+  # retained x, z from the declared Beta(4, 1): the starts are, seed for
+  # seed, those of a common budget over x, z with Beta(3, 2), ungated and
+  # gated (the core's node of r)
+  range <- c(0.2, 0.3)
+  budget <- function(terms, total, ...){
+    prior_R2(terms = terms, total = total, gate_action = "redistribute", ...)
+  }
+  for(inclusion in list(NULL, prior("spike", list(0.5)))){
+    conditioning <- R2_init_priors(~ x + z, budget(c("x", "z", "w"), R2_init_beta(4, 1, range), inclusion = inclusion,
+                                                   model = R2_model(sigma = 1, convention = "conditioning")))
+    derived  <- R2_init_priors(~ x + z, budget(c("x", "z"), R2_init_beta(3, 2, range), inclusion = inclusion,
+                                               model = R2_model(sigma = 1)))
+    declared <- R2_init_priors(~ x + z, budget(c("x", "z"), R2_init_beta(4, 1, range), inclusion = inclusion,
+                                               model = R2_model(sigma = 1)))
+    for(seed in 1:3){
+      expect_identical(JAGS_get_inits(conditioning, chains = 4, seed = seed),
+                       JAGS_get_inits(derived, chains = 4, seed = seed), info = paste(is.null(inclusion), seed))
+    }
+    expect_false(identical(JAGS_get_inits(conditioning, chains = 4, seed = 1), JAGS_get_inits(declared, chains = 4, seed = 1)))
+  }
+})
+
+test_that("a range set on a bound total or core starts r inside it, and JAGS holds that start", {
+
+  skip_if_not_installed("rjags")
+  data  <- R2_init_data()
+  data$y <- withr::with_seed(5, data$x + stats::rnorm(40))
+  range <- c(0.2, 0.3)
+  budgets <- list(
+    ungated = list(~ x + z, prior_R2(total = prior("beta", list(2, 3)), model = R2_model(sigma = 1)), "mu_R2"),
+    gated   = list(~ x + z + w, prior_R2(total = prior("beta", list(2, 3)), inclusion = prior("spike", list(0.5)),
+                                         model = R2_model(sigma = 1)), "mu_R2_variable")
+  )
+  for(name in names(budgets)){
+    case <- budgets[[name]]
+    out  <- suppressMessages(JAGS_formula(case[[1L]], "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = case[[2L]])))
+    priors <- BayesTools:::.complete_factor_metadata_prior_list(out$prior_list)
+    attr(priors$mu_R2, "init_range") <- range
+    inits <- JAGS_get_inits(priors, chains = 2, seed = 7)
+    r <- vapply(inits, `[[`, numeric(1), case[[3L]])
+    expect_true(all(r >= range[1L] & r <= range[2L]), info = name)
+
+    # the state of the compiled model, before any iteration
+    syntax <- JAGS_add_priors(paste0("model{\n", out$formula_syntax, "\nfor(i in 1:N){\n  y[i] ~ dnorm(mu[i], 1)\n}\n}"),
+                              priors)
+    connection <- textConnection(syntax)
+    model <- BayesTools:::.bt_rjags_model(connection, c(out$data, list(y = data$y, N = nrow(data))), inits, TRUE)
+    close(connection)
+    expect_identical(vapply(model$state(internal = FALSE), `[[`, numeric(1), case[[3L]]), r, info = name)
+  }
+})
+
+test_that("a start of the total fixed at one is refused", {
+
+  model <- R2_model(sigma = 1)
+  # the Beta(1, 1) density is finite at one, but the model divides by 1 - r
+  condition <- expect_init_range_refusal(prior_R2(total = R2_init_beta(1, 1, c(1, 1)), model = model), "support", "total")
+  expect_match(conditionMessage(condition), "must start below one", fixed = TRUE)
+  expect_init_range_refusal(prior_R2(total = prior_spike_and_slab(R2_init_beta(1, 1, c(1, 1))), model = model),
+                            "support", "total", "slab")
+  for(budget in list(prior_R2(model = model), prior_R2(inclusion = prior("spike", list(0.5)), model = model))){
+    priors <- R2_init_priors(~ x + z + w, budget)
+    attr(priors$mu_R2, "init_range") <- c(1, 1)
+    expect_init_range_refusal(JAGS_get_inits(priors, 1, 1), "support", "mu_R2")
+  }
+  # a start fixed at zero starts
+  priors <- R2_init_priors(~ x + z, prior_R2(total = R2_init_beta(1, 1, c(0, 0)), model = model))
+  expect_identical(vapply(JAGS_get_inits(priors, chains = 2, seed = 1), `[[`, numeric(1), "mu_R2"), c(0, 0))
+})
+
+test_that("under redistribute, a ranged budget none of whose terms the formula has is not in the model", {
+
+  # (a model space that also fits ~ 1 with the same prior specification)
+  budget <- prior_R2(terms = c("x", "z"), total = R2_init_beta(1, 1, c(0.2, 0.5)), gate_action = "redistribute",
+                     model = R2_model(sigma = 1))
+  priors <- R2_init_priors(~ 1, budget)
+  expect_identical(names(priors), "mu_intercept")
+  inits <- JAGS_get_inits(priors, chains = 2, seed = 1)
+  expect_identical(lapply(inits, function(chain) setdiff(names(chain), c(".RNG.seed", ".RNG.name"))),
+                   rep(list("mu_intercept"), 2L))
 })
 
 test_that("a range of the total changes only the start of r", {
@@ -255,6 +340,11 @@ test_that("the total's range is checked with the rules of init_range and refused
   linked <- prior_R2(total = R2_init_beta(3, 1, c(0.1, 0.5)), inclusion = prior("spike", list(0.5)),
                      gate_action = "redistribute", model = R2_model(sigma = 1, convention = "linked"))
   priors <- R2_init_priors(~ x + z + w, linked)
+  expect_init_range_refusal(JAGS_get_inits(priors, 1, 1), "scope", "mu_R2")
+  # ... as with a spike-and-slab total
+  linked <- prior_R2(total = prior_spike_and_slab(R2_init_beta(2, 1, c(0.1, 0.5))), gate_action = "redistribute",
+                     model = R2_model(sigma = 1, convention = "linked"))
+  priors <- R2_init_priors(~ x + z, linked)
   expect_init_range_refusal(JAGS_get_inits(priors, 1, 1), "scope", "mu_R2")
 
   # the allocation, a fixed share, the bound allocation and a term, and an

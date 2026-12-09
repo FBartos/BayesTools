@@ -53,8 +53,10 @@
 #' \code{random}; see the end of the section on random effects. The attribute
 #' \code{init_range} on the Beta prior (on the slab of a spike-and-slab
 #' total), \code{attr(total, "init_range") <- c(lower, upper)}, restricts
-#' where each chain starts the total R-squared \eqn{r} of the full candidate
-#' model, without changing the prior (see [JAGS_get_inits()]).
+#' where each chain starts the budget's total R-squared \eqn{r} in the model,
+#' without changing the prior ([JAGS_get_inits()] states its node and law).
+#' Under \code{gate_action = "redistribute"}, a budget none of whose terms the
+#' formula has is not part of the model, and its range is not used.
 #' @param allocation Dirichlet allocation of the budget of the full candidate
 #' model to its terms, from [R2_dirichlet()] (default flat: concentration 1
 #' for every term). A budget of one term has the single concentration of its
@@ -592,13 +594,14 @@
 #' \code{BayesTools_R2_source_invalid} (also \code{BayesTools_R2_invalid}) and
 #' \code{BayesTools_R2_source_unavailable} (also
 #' \code{BayesTools_R2_unavailable}). An \code{init_range} attribute of the
-#' \code{total} that is malformed, outside (0, 1) or of zero prior
-#' probability, or that is set on the spike-and-slab total itself, its spike
-#' or its inclusion prior, on a \code{parameter_source()} total or on another
-#' object of the budget, or on a total under the \code{"linked"} convention
-#' with gates or a spike-and-slab total (where \eqn{r} is no node of its own;
-#' checked when initial values are drawn), stops with
-#' \code{BayesTools_init_range_invalid} (see [JAGS_get_inits()]). Under
+#' \code{total} that is malformed, outside (0, 1), of zero prior probability
+#' or fixed at one (the total R-squared must start below one), or that is set
+#' on the spike-and-slab total itself, its spike or its inclusion prior or on
+#' a \code{parameter_source()} total, stops with
+#' \code{BayesTools_init_range_invalid}; when initial values are drawn, so do
+#' the attribute on a total under the \code{"linked"} convention with gates or
+#' a spike-and-slab total (where \eqn{r} is no node of its own) and on the
+#' other priors of a budget (see [JAGS_get_inits()]). Under
 #' \code{gate_action = "remove"}, a
 #' non-default \code{convention} or \code{concentration} of \code{R2_model()}
 #' where a model with fewer units can occur (gates, a spike-and-slab total, or
