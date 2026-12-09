@@ -20,7 +20,8 @@
     if(is.prior.R2(prior)){
       indicator <- .bt_R2_term_open_column(prior)
     }else{
-      indicator <- .bt_R2_core_nodes(prior)$indicator
+      # (the empty configuration of a budget is never on: no event)
+      indicator <- .bt_R2_core_event_node(prior)
       if(!is.null(indicator)){
         label_parts <- .bt_R2_total_label_parts_list(attr(fit, "prior_list", exact = TRUE))[[indicator]]
       }

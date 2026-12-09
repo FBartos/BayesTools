@@ -36,7 +36,8 @@ A named \code{as_mixed_posteriors} list with one scalar posterior.
 Prepare a scalar quantity selected by \code{\link[=parameter_catalog_resolve]{parameter_catalog_resolve()}} for
 \code{\link[=plot_posterior]{plot_posterior()}}. The list key is the canonical name. The selected
 posterior carries its prior law, support, structural atoms and defined-draw
-counts when available. R2 shares are conditional on the term being open.
+counts when available. R2 shares are conditional on the term being open
+(their share of the realized total under either \code{gate_action}).
 }
 \seealso{
 \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}}, \code{\link[=parameter_relationships]{parameter_relationships()}}

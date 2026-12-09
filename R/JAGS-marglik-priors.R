@@ -109,7 +109,7 @@ JAGS_marglik_priors                <- function(samples, prior_list){
 
     }else if(is.prior.R2_budget(prior_list[[i]])){
 
-      .bt_R2_gated_unavailable("The marginal likelihood")
+      marglik <- marglik + .JAGS_marglik_priors.R2_budget(samples, prior_list[[i]])
 
     }else if(is.prior.ordered(prior_list[[i]])){
 
@@ -266,6 +266,9 @@ JAGS_marglik_priors_rows_evaluator <- function(prior_list){
 
   if(is.prior.R2(prior_object)){
     return(.bt_JAGS_marglik_compile_R2_prior_rows(prior_object, parameter_name))
+  }
+  if(is.prior.R2_budget(prior_object)){
+    return(.bt_R2_core_log_prior_rows(prior_object))
   }
 
   if(is.prior.factor(prior_object) &&

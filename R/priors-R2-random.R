@@ -533,10 +533,19 @@ print.R2_random <- function(x, ...){
          stop("Internal R-squared variance source '", source$kind, "' is unknown.", call. = FALSE))
 }
 
-.bt_R2_variance_source_emit <- function(source){
+# 'open' (a JAGS expression of the open flag of the unit that reads the
+# variance; "1" when it is always open) guards the ratio r / (1 - r) where the
+# unit is closed: there the unit holds no variance, so r / (1 - r + 1) is
+# multiplied by its zero allocation and a total that rounds to 1 in such a
+# draw is never divided by zero (an open unit with r = 1 is an invalid state).
+.bt_R2_variance_source_emit <- function(source, open = "1"){
 
   switch(source$kind,
-         R2_total = paste0(source$total_name, " / (1 - ", source$total_name, ")"),
+         R2_total = if(identical(open, "1")){
+           paste0(source$total_name, " / (1 - ", source$total_name, ")")
+         }else{
+           paste0(source$total_name, " / (1 - ", source$total_name, " + ", .bt_R2_zero_guard_syntax(paste0("(", open, ")")), ")")
+         },
          parameter = paste0("pow(", source$name, ", 2)"),
          stop("Internal R-squared variance source '", source$kind, "' is unknown.", call. = FALSE))
 }
@@ -552,7 +561,11 @@ print.R2_random <- function(x, ...){
 }
 
 # The values of the source on the draws of a lookup (NULL when unavailable).
-.bt_R2_variance_source_values <- function(source, lookup){
+# With 'open' (a logical matrix: the open flags of the units that read the
+# variance, one row per draw) a total of 1 is valid in the draws where every
+# such unit is closed, which hold no variance: the value there is 0 (the twin
+# of the guarded JAGS expression, .bt_R2_variance_source_emit()).
+.bt_R2_variance_source_values <- function(source, lookup, open = NULL){
 
   switch(source$kind,
     R2_total = {
@@ -560,10 +573,12 @@ print.R2_random <- function(x, ...){
       if(is.null(total)){
         return(NULL)
       }
-      if(any(!is.finite(total)) || any(total < 0 | total >= 1)){
-        .bt_R2_stop_state("R-squared budget totals must lie in [0, 1).")
+      closed <- if(is.null(open)) rep(FALSE, length(total)) else rowSums(open) == 0
+      if(any(!is.finite(total)) || any(total < 0 | total > 1) || any(total == 1 & !closed)){
+        .bt_R2_stop_state(if(is.null(open)) "R-squared budget totals must lie in [0, 1)." else
+          "R-squared budget totals must lie in [0, 1), or equal 1 only where every unit of the term is closed.")
       }
-      total / (1 - total)
+      ifelse(total == 1, 0, total / (1 - total))
     },
     parameter = {
       constants <- .bt_R2_variance_source_constants(source)
