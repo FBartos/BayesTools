@@ -205,6 +205,19 @@ test_that("the total of an ordered prior and the slab value of a spike-and-slab 
     expect_identical(am_draws(fit, name, apply_modifiers = TRUE), am_draws(fit, name))
   }
 
+  # the monitored components of an ordered total with a general mixture: the
+  # applied total is the applied value of its selected component
+  fit <- am_fit(~ x + f, list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)),
+    f = am_scaled(prior_ordered(prior_mixture(list(prior("normal", list(0, 1)), prior("normal", list(1, 0.7))))), -2)),
+    add_parameters = c("mu_f_ordered_total_component_1", "mu_f_ordered_total_component_2"))
+  posterior <- am_posterior(fit)
+  names <- paste0("mu_f_ordered_total_component_", 1:2)
+  components <- sapply(names, function(name) am_draws(fit, name, apply_modifiers = TRUE))
+  am_expect_close(components, -2 * posterior[, names])
+  active <- posterior[, "mu_f_ordered_total_indicator"]
+  expect_true(all(active %in% 1:2) && length(unique(active)) == 2L)
+  am_expect_close(am_draws(fit, "mu_f_ordered_total", apply_modifiers = TRUE), components[cbind(seq_along(active), active)])
+
   fit <- am_fits()$applied
   sigma <- am_posterior(fit)[, "sigma"]
   am_expect_close(am_draws(fit, "mu_w_variable", apply_modifiers = TRUE), sigma * am_draws(fit, "mu_w_variable"))
@@ -779,6 +792,15 @@ test_that("applied draws are marked on every chain and refused as supplied draws
   # the fitted draws are the source of the applied quantities
   am_expect_close(as.numeric(as.matrix(parameter_draws(fit, applied, model_samples = am_posterior(fit)))),
                   2 * am_posterior(fit)[, "mu_z"])
+  # the formula carrier reads draws of the fitted coordinates
+  formula_draws <- function(draws){
+    JAGS_formula_draws(draws, ~ x + z, "mu", am_data$data, list(intercept = prior("normal", list(0, 5)),
+      x = prior("normal", list(0, 1)), z = am_scaled(prior("normal", list(0, 1)), 2)), formula_scale = list(x = TRUE))
+  }
+  for(supplied in list(draws, draws[[2L]], marked)){
+    expect_error(formula_draws(supplied), class = "BayesTools_apply_modifiers_supplied")
+  }
+  expect_no_error(formula_draws(am_posterior(fit)))
 
   # the declared draws record the switch on the list only: a declared chain,
   # also with edited values, is supplied draws as before
@@ -812,6 +834,29 @@ test_that("applied draws are refused wherever supplied draws of the fit enter", 
     expect_error(marginal_estimates_table(list(mu_z = chains), list(mu_z = list()), "mu_z"), class = supplied)
   }
   expect_error(JAGS_deterministic_evaluator(fit)(draws), class = supplied)
+  # one evaluator: fitted draws, then marked draws of the same columns
+  evaluator <- JAGS_deterministic_evaluator(fit, nodes = "mu_w")
+  posterior <- am_posterior(fit)
+  expect_no_error(evaluator(posterior))
+  marked <- posterior
+  marked[, "mu_w_variable"] <- am_draws(fit, "mu_w_variable", apply_modifiers = TRUE)
+  posterior_metadata(marked, "apply_modifiers") <- TRUE
+  expect_error(evaluator(marked), class = supplied)
+  # the allocation draws (simplex weights of a split variance allocation)
+  allocation_data <- data.frame(x = 1:4, id = factor(c("a", "b", "a", "b")))
+  compiled <- JAGS_formula(~ 1 + x + diag(1 + x | id), "mu", allocation_data,
+    list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))), formula_scale = TRUE,
+    prior_random = prior_random(allocation = random_variance_allocation("split", "id", target = "sd_component",
+      scale = "mean_variance", sd = prior("point", list(2)))))
+  allocation <- compiled$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]
+  weights <- matrix(c(0.4, 0.6, 0.7, 0.3), 2L, byrow = TRUE,
+                    dimnames = list(NULL, paste0(allocation$weight_name, "[", 1:2, "]")))
+  marked_weights <- weights
+  posterior_metadata(marked_weights, "apply_modifiers") <- TRUE
+  for(allocation_draws in list(random_allocation_weights, random_allocation_variance_shares)){
+    expect_no_error(allocation_draws(allocation, weights, compiled$prior_list))
+    expect_error(allocation_draws(allocation, marked_weights, compiled$prior_list), class = supplied)
+  }
   # a marked chain inside a plain or named list, at any depth
   for(chains in list(list(draws[[1L]]), list(first = draws[[1L]]))){
     expect_error(JAGS_with_draws(fit, chains), class = supplied)
