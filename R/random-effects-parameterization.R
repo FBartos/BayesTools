@@ -638,6 +638,15 @@
          "', which requests mean centering")
 }
 
+# The reason of a structured block that the default mean-centers in the same
+# plan without being a mean-centered parent that the request of the block
+# 'serves' needs (JAGS_formula()).
+.bt_random_effect_mean_default_structure_follows_reason <- function(serves){
+
+  paste0(.bt_random_effect_mean_default_reason, "; it follows the default because the block '", serves,
+         "' requests mean centering")
+}
+
 .bt_random_effect_mean_centering_check <- function(block_name, structure, group_covariance){
 
   if(identical(structure, "car")){

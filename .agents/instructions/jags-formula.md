@@ -2320,20 +2320,7 @@ explicit rank-deficient block and an explicit block whose terms another
 explicit block takes; there is no joint search, so `~ x + (1 + x | k) + (1
 | q) + (1 + x | g) + (1 | sub)` with only `sub` explicit is refused, as it
 is with `k` explicitly noncentered. Models that compiled without this step
-are unchanged. The structured default yields to explicit requests: when the
-planner (with its rescue) refuses one, the formula compiler plans the
-formula once more with the structured default blocks compiled as ordinary
-default blocks (`mean_centering_serves`; for a formula that compiled before
-the structured default, the plan it had then) and keeps that plan when it
-refuses no explicit request;
-otherwise the first refusal stands. A structured block it mean-centers
-records `"default hierarchical centering around absorbed fixed terms; the
-default noncentered parameterization of its <structure> yields to the block
-'<name>', which requests mean centering"` (the refused block), and one it
-leaves out keeps the structured-default reason. In `~ x + ar1(t | g) + (1 |
-k) + (1 | q) + ar1(t | h)` with `h` nested in `g` and only `h` explicit,
-`g` takes the intercept and is the parent of `h`, the model of explicit
-requests on `g` and `h`. Then each block left out for having
+are unchanged. Then each block left out for having
 nothing to absorb is added back, the first in translation order (of the
 blocks other than the rescued one) first,
 whenever every block of the enlarged set can be mean-centered (it may take
@@ -2349,6 +2336,31 @@ first, and a parent links one child, the first (`~ x + (1 | g) + (1 | g:h) +
 (1 | g:j)` keeps `g` and `g_h`; with the children swapped, `g` and `g_j`).
 The losing child's reason names its parent block as already linked to the
 other child.
+The structured default yields to explicit requests: when this plan (steps,
+rescue and add-back) refuses one for having nothing to absorb and no
+parent, the formula compiler plans the formula once more, with the same
+steps, with the structured default blocks compiled as ordinary default
+blocks (`mean_centering_serves`; for a formula that compiled before the
+structured default, the plan it had then) and keeps that plan when it
+refuses no explicit request. Otherwise the first refusal stands, also when
+the second plan's recompilation or planning stops with an error (such as
+the dense compiler limits for a block that the first plan compiled
+group-local); a rank refusal, which no plan changes, starts no second plan.
+A structured block the second plan mean-centers records `"default
+hierarchical centering around absorbed fixed terms; the default noncentered
+parameterization of its <structure> yields to the block '<name>', which
+requests mean centering"` (the refused block) when it is the mean-centered
+parent of the refused block or of such a parent, and otherwise `"default
+hierarchical centering around absorbed fixed terms; it follows the default
+because the block '<name>' requests mean centering"`; one it leaves out
+keeps its first compilation and the structured-default reason. The
+warnings of the second compilations are raised only for the blocks the
+kept plan mean-centers. In `~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t |
+h)` with `h` nested in `g` and only `h` explicit, `g` takes the intercept
+and is the parent of `h`, the model of explicit requests on `g` and `h`;
+with `u + ar1(u | m)` added (`u` an index in the fixed part), `m` also
+takes `u` and follows the default. The compiler emits the kept plan's
+translations without resolving them again.
 The remaining blocks are those that their own `random_block()` requests would
 mean-center, and the two specifications compile the same model. A block that
 falls back there is compiled again noncentered; that compilation does not

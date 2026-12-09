@@ -779,8 +779,9 @@ test_that("the noncentered default of structured blocks yields to an explicit re
   # with every other grouping
   data$s <- interaction(data$g, data$rep, drop = TRUE)
   data$m <- factor((data$t + 2L * data$rep + as.integer(data$g)) %% 3L)
-  compile <- function(formula, mean_centered){
-    JAGS_formula(formula, "mu", data, prior_list = list(intercept = unit, x = unit),
+  data$u <- data$rep
+  compile <- function(formula, mean_centered, prior_list = list(intercept = unit, x = unit)){
+    JAGS_formula(formula, "mu", data, prior_list = prior_list,
       prior_random = do.call(prior_random, c(list(sd = prior("normal", list(0, 1), list(0, Inf)),
         parameterization = "mean_centered"), lapply(stats::setNames(nm = mean_centered), function(name){
           random_block(parameterization = "mean_centered")
@@ -829,6 +830,19 @@ test_that("the noncentered default of structured blocks yields to an explicit re
   expect_identical(.mean_resolutions(compile(cases[[2L]]$formula, "h"))$m,
                    c(requested = "mean_centered", resolved = "noncentered", reason = .mean_structured_reason("ar1")))
 
+  # the second plan also mean-centers m around the index u: m is no parent
+  # that the request on h needs, and its reason says that it follows the
+  # default; the model of explicit requests on g, m, and h
+  formula <- ~ x + u + ar1(t | g) + (1 | k) + (1 | q) + ar1(t | h) + ar1(u | m)
+  priors <- list(intercept = unit, x = unit, u = unit)
+  result <- compile(formula, "h", priors)
+  expect_identical(.mean_block_summary(result), c(g = "mean_centered[intercept]", k = "noncentered",
+    q = "noncentered", h = "mean_centered[] < g", m = "mean_centered[u]"))
+  expect_identical(.mean_resolutions(result)$g[["reason"]], .mean_structured_yield_reason("ar1", "h"))
+  expect_identical(.mean_resolutions(result)$m[["reason"]], paste0(.mean_default_reason,
+    "; it follows the default because the block 'h' requests mean centering"))
+  .expect_same_mean_model(result, compile(formula, c("g", "m", "h"), priors))
+
   # when the second plan refuses a request too, the refusal of the first
   # stands: with requests on k and h, g would take the intercept and leave k
   # nothing
@@ -836,6 +850,31 @@ test_that("the noncentered default of structured blocks yields to an explicit re
     "Mean-centered parameterization is unavailable for random-effect block 'h': its random-effect design spans no ",
     "fixed term that another mean-centered block does not already absorb, and no mean-centered parent block. Use ",
     "parameterization = \"centered\" or \"noncentered\" for this block."), fixed = TRUE)
+})
+
+test_that("an error in the second plan of the structured default leaves the first refusal standing", {
+
+  # with the dense compiler limits scaled down, the first plan compiles the
+  # structured h group-local and refuses the request on m; the second plan's
+  # dense mean-centered compilation of h exceeds the limits
+  withr::local_options(BayesTools.random_effects_complexity_multiplier = 0.001)
+  unit <- prior("normal", list(0, 1))
+  data <- .mean_nested_crossed_data()
+  data$s <- interaction(data$g, data$rep, drop = TRUE)
+  data$m <- factor((data$t + 2L * data$rep + as.integer(data$g)) %% 3L)
+  data$w <- c(-0.4, 0.1, 0.3, 0.6)[as.integer(data$g)]
+  data$v <- c(0.2, -0.3, 0.5)[as.integer(data$k)]
+  data <- data[data$t != ((as.integer(data$g) + (data$rep - 1L) %% 2L) %% 3L) + 1L, ]
+  quiet <- random_monitor(latent = FALSE)
+  random <- prior_random(sd = prior("normal", list(0, 1), list(0, Inf)), parameterization = "mean_centered",
+    s = random_block(parameterization = "mean_centered", monitor = quiet),
+    m = random_block(parameterization = "mean_centered", monitor = quiet),
+    q = random_block(monitor = quiet), g = random_block(monitor = quiet))
+  expect_error(JAGS_formula(~ x + w + v + us(1 + x | s) + (0 + v | q) + (0 + v | g) + us(0 + x + v | m) + hcs(t | h),
+                            "mu", data, list(intercept = unit, x = unit, w = unit, v = unit), prior_random = random),
+    paste0("Mean-centered parameterization is unavailable for random-effect block 'm': its random-effect design ",
+           "spans no fixed term that another mean-centered block does not already absorb, and no mean-centered ",
+           "parent block. Use parameterization = \"centered\" or \"noncentered\" for this block."), fixed = TRUE)
 })
 
 # crossed groupings k (three levels), q (two), and g (three), the halves h of
@@ -2196,4 +2235,65 @@ test_that("a block compiled again for the top-level mean-centering default warns
   expect_identical(raised, c("raised by every compilation of k", "raised by every compilation of k",
                              "raised by the second compilation only"))
   expect_identical(shown_again$warnings, c("raised by every compilation of k", "raised by the second compilation only"))
+})
+
+test_that("the second plan of the structured default raises the warnings of the compilations it uses", {
+
+  unit <- prior("normal", list(0, 1))
+  data <- .mean_nested_crossed_data()
+  data$m <- factor((data$t + 2L * data$rep + as.integer(data$g)) %% 3L)
+  data$x2 <- data$x
+  compile <- function(formula, mean_centered){
+    warnings <- character()
+    result <- tryCatch(withCallingHandlers(
+      JAGS_formula(formula, "mu", data, prior_list = list(intercept = unit, x = unit),
+        prior_random = do.call(prior_random, c(list(sd = prior("normal", list(0, 1), list(0, Inf)),
+          parameterization = "mean_centered"), lapply(stats::setNames(nm = mean_centered), function(name){
+            random_block(parameterization = "mean_centered")
+          })))),
+      warning = function(condition){
+        warnings <<- c(warnings, conditionMessage(condition))
+        invokeRestart("muffleWarning")
+      }), error = conditionMessage)
+    list(result = result, warnings = warnings)
+  }
+  # a warning that only the second-plan compilation of a block raises
+  original <- BayesTools:::.bt_random_effect_resolve_parameterization
+  compiled_again <- character()
+  testthat::local_mocked_bindings(
+    .bt_random_effect_resolve_parameterization = function(...){
+      if(!is.null(list(...)$mean_centering_serves)){
+        compiled_again <<- c(compiled_again, list(...)$block_name)
+        warning("second-plan compilation of ", list(...)$block_name, call. = FALSE)
+      }
+      original(...)
+    },
+    .package = "BayesTools"
+  )
+
+  # the kept plan mean-centers g
+  kept <- compile(~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t | h), "h")
+  expect_identical(compiled_again, "g")
+  expect_identical(.mean_block_summary(kept$result)[["g"]], "mean_centered[intercept]")
+  expect_identical(kept$warnings, "second-plan compilation of g")
+  # it leaves out m, which keeps its first compilation, and raises its warning
+  # of g only
+  compiled_again <- character()
+  restored <- compile(~ x + ar1(t | g) + (1 | k) + (1 | q) + ar1(t | h) + ar1(t | m), "h")
+  expect_identical(compiled_again, c("g", "m"))
+  expect_identical(.mean_block_summary(restored$result)[c("g", "m")],
+                   c(g = "mean_centered[intercept]", m = "noncentered"))
+  expect_identical(restored$warnings, "second-plan compilation of g")
+  # a discarded plan raises none
+  compiled_again <- character()
+  discarded <- compile(~ x + ar1(t | g) + (1 | k) + ar1(t | h), c("k", "h"))
+  expect_identical(compiled_again, "g")
+  expect_match(discarded$result, "random-effect block 'h': its random-effect design spans no fixed term", fixed = TRUE)
+  expect_identical(discarded$warnings, character())
+  # a rank-deficient request starts no second plan
+  compiled_again <- character()
+  rank <- compile(~ x + ar1(t | g) + us(1 + x + x2 | h), "h")
+  expect_identical(compiled_again, character())
+  expect_identical(rank$result, paste0("Mean-centered parameterization is unavailable for random-effect block 'h': ",
+                                       "its random-effect design is rank deficient."))
 })

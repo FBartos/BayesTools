@@ -155,11 +155,13 @@
 # Resolve the translations of the mean-centered blocks of one formula
 # parameter. 'blocks' are list(term = <compiled random term>, centering =
 # <.JAGS_random_effect_formula() centering metadata>); 'fixed' is
-# .bt_random_effect_mean_fixed_design(). Returns, per block in input order,
+# .bt_random_effect_mean_fixed_design(); 'specs' their translation
+# specifications when the planner already resolved them
+# (.bt_random_effect_mean_fallbacks()). Returns, per block in input order,
 # the translation specification, its JAGS syntax, and its JAGS data.
-.bt_random_effect_mean_translations <- function(blocks, fixed){
+.bt_random_effect_mean_translations <- function(blocks, fixed,
+                                                specs = .bt_random_effect_mean_specs(blocks, fixed)$specs){
 
-  specs <- .bt_random_effect_mean_specs(blocks, fixed)$specs
   lapply(seq_along(blocks), function(b){
     syntax <- .bt_JAGS_mean_centered_random(specs[[b]], blocks[[b]]$term, blocks[[b]]$centering)
     list(spec = specs[[b]], syntax = syntax$syntax, data = syntax$data)
@@ -169,8 +171,9 @@
 # The blocks among 'blocks' (as for .bt_random_effect_mean_translations())
 # that the top-level mean-centering default of prior_random() (centering
 # metadata 'default') cannot mean-center, as list(fallbacks = <a list of
-# reasons named by their position in 'blocks'>), or list(refusal = <the
-# failure of the explicit block refused>):
+# reasons named by their position in 'blocks'>, kept = <the positions of the
+# blocks that remain>, specs = <their translation specifications>), or
+# list(refusal = <the failure of the explicit block refused>):
 # 1. the first such block in translation order that has a rank-deficient
 #    design or nothing to absorb is compiled noncentered and the others are
 #    translated again without it (leaving it out can change the translation
@@ -206,29 +209,32 @@
 # them requests it with random_block().
 # The structured blocks that the default compiles noncentered are not among
 # 'blocks'. The structured default yields to explicit requests: when this
-# refuses one, the formula compiler plans the formula once more with those
-# blocks as ordinary default blocks, and keeps that plan when it refuses no
-# explicit request (each structured block it mean-centers names the refused
-# block in its reason; one it leaves out keeps the structured default).
+# refuses one for having nothing to absorb and no parent, the formula
+# compiler plans the formula once more with those blocks as ordinary default
+# blocks, and keeps that plan when it refuses no explicit request (each
+# structured block it mean-centers names the refused block in its reason;
+# one it leaves out keeps the structured default).
 .bt_random_effect_mean_fallbacks <- function(blocks, fixed){
 
   default <- vapply(blocks, function(block) isTRUE(block$centering$default), logical(1))
   translation_order <- function(set) set[.bt_random_effect_mean_order(lapply(blocks[set], `[[`, "term"))]
-  # step 1 from the blocks 'kept': the blocks that remain, the reasons of the
-  # default blocks left out, those left out for having nothing to absorb, and
-  # the failure of the block requesting mean centering itself that it stopped
-  # at (NULL when it did not stop)
+  # step 1 from the blocks 'kept': the blocks that remain and their
+  # specifications, the reasons of the default blocks left out, those left out
+  # for having nothing to absorb, and the failure of the block requesting mean
+  # centering itself that it stopped at (NULL when it did not stop)
   leave_out <- function(kept){
     fallbacks <- list()
     absorb_nothing <- integer()
     repeat{
-      failure <- .bt_random_effect_mean_specs(blocks[kept], fixed, fallback = default[kept],
-                                              report_explicit = TRUE)$failure
+      checked <- .bt_random_effect_mean_specs(blocks[kept], fixed, fallback = default[kept],
+                                              report_explicit = TRUE)
+      failure <- checked$failure
       if(!is.null(failure)){
         failure$block <- kept[[failure$block]]
       }
       if(is.null(failure) || !default[[failure$block]]){
-        return(list(kept = kept, fallbacks = fallbacks, absorb_nothing = absorb_nothing, stopped = failure))
+        return(list(kept = kept, specs = checked$specs, fallbacks = fallbacks, absorb_nothing = absorb_nothing,
+                    stopped = failure))
       }
       fallbacks[[as.character(failure$block)]] <- failure$reason
       if(identical(failure$kind, "absorb")){
@@ -261,6 +267,7 @@
     }
   }
   kept <- step$kept
+  specs <- step$specs
   fallbacks <- step$fallbacks
 
   # step 3, the rescued block after the others
@@ -270,8 +277,8 @@
     added <- NULL
     for(block in candidates){
       enlarged <- sort(c(kept, block))
-      failure <- .bt_random_effect_mean_specs(blocks[enlarged], fixed,
-                                              fallback = rep(TRUE, length(enlarged)))$failure
+      checked <- .bt_random_effect_mean_specs(blocks[enlarged], fixed, fallback = rep(TRUE, length(enlarged)))
+      failure <- checked$failure
       if(is.null(failure)){
         added <- block
         break
@@ -283,9 +290,10 @@
         yields_to_failed = block %in% rescued && failed == stopped$block)
     }
     if(is.null(added)){
-      return(list(fallbacks = fallbacks))
+      return(list(fallbacks = fallbacks, kept = kept, specs = specs))
     }
     kept <- sort(c(kept, added))
+    specs <- checked$specs
     candidates <- setdiff(candidates, added)
     fallbacks[[as.character(added)]] <- NULL
   }
