@@ -119,17 +119,17 @@
     data <- c(data, stats::setNames(as.list(rep(0, length(markers))), markers))
   }
 
-  list(
-    model = model_text,
-    data = data,
-    declarations = list(
-      gates = gates$declared[, c("marker", "node", "active", "prior", "branch")],
-      blocks = blocks$declared[, c("marker", "node", "block", "prior")],
-      declined = rbind(gates$declined, blocks$declined),
-      r2_orbit = if(r2_orbit) orbit[, .bt_r2_orbit_declared]
-    ),
-    uses_module = length(markers) > 0L
+  declarations <- list(
+    gates = gates$declared[, c("marker", "node", "active", "prior", "branch")],
+    blocks = blocks$declared[, c("marker", "node", "block", "prior")],
+    declined = rbind(gates$declined, blocks$declined)
   )
+  # (only with a declared core: a record without one is that of a fit
+  # without the rule)
+  if(r2_orbit){
+    declarations$r2_orbit <- orbit[, .bt_r2_orbit_declared]
+  }
+  list(model = model_text, data = data, declarations = declarations, uses_module = length(markers) > 0L)
 }
 
 .bt_sampler_gate_table <- function(){
