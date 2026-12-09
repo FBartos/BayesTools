@@ -124,19 +124,26 @@ test_that("applied fixed coefficients and factor cells are m * beta, and reprodu
   expect_true(any(declared_w == 0))
   expect_true(all(am_draws(fit, "mu_w", apply_modifiers = TRUE)[declared_w == 0] == 0))
 
-  # original-scale applied coefficients (the scaled x: per original unit, the
-  # intercept absorbing its centering) times the original design give the
-  # fixed linear predictor
+  # a fixed coefficient is its fitted coordinate times its multiplier in the
+  # catalogs of both predictor scales (its display scale says so): the applied
+  # coefficients times the fitted design (the standardized x) give the fixed
+  # linear predictor
   scale_x <- attr(fit, "formula_scale")$mu$mu_x
   applied <- function(name) am_draws(fit, name, apply_modifiers = TRUE)
-  slope_x <- applied("mu_x") / scale_x$sd
-  intercept <- applied("mu_intercept") - applied("mu_x") * scale_x$mean / scale_x$sd
   cells <- cbind(a = applied("mu_f[a]"), b = applied("mu_f[b]"), c = applied("mu_f[c]"))
   data <- am_data$data
-  predictor <- outer(intercept, rep(1, nrow(data))) + outer(slope_x, data$x) +
+  predictor <- outer(applied("mu_intercept"), rep(1, nrow(data))) +
+    outer(applied("mu_x"), (data$x - scale_x$mean) / scale_x$sd) +
     outer(applied("mu_z"), data$z) + outer(applied("mu_w"), data$w) + cells[, as.character(data$f)]
   evaluated <- t(JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "fixed"))
   expect_lt(max(abs(predictor - unname(evaluated))), 1e-10)
+  catalog <- parameter_catalog(fit, apply_modifiers = TRUE)
+  display <- stats::setNames(catalog$quantities$display_scale, catalog$quantities$canonical_name)
+  expect_identical(display[["mu_x"]], "fitted_standardized * sigma")
+  expect_identical(display[["mu_f[b]"]], "fitted_original * sigma")
+  # the original-scale coefficient with the modifiers applied is not available
+  expect_error(parameter_transform(fit, am_resolve(fit, "mu_x", apply_modifiers = TRUE)),
+               class = "BayesTools_apply_modifiers_unsupported")
 })
 
 test_that("an expression multiplier is evaluated per draw, also on a mixture", {
@@ -159,8 +166,8 @@ test_that("an expression multiplier is evaluated per draw, also on a mixture", {
   scale_x <- attr(fit, "formula_scale")$mu$mu_x
   applied <- function(name) am_draws(fit, name, apply_modifiers = TRUE)
   data <- am_data$data
-  predictor <- outer(applied("mu_intercept") - applied("mu_x") * scale_x$mean / scale_x$sd, rep(1, nrow(data))) +
-    outer(applied("mu_x") / scale_x$sd, data$x) + outer(applied("mu_z"), data$z)
+  predictor <- outer(applied("mu_intercept"), rep(1, nrow(data))) +
+    outer(applied("mu_x"), (data$x - scale_x$mean) / scale_x$sd) + outer(applied("mu_z"), data$z)
   monitored <- am_posterior(fit)[, paste0("mu[", seq_len(nrow(data)), "]")]
   expect_lt(max(abs(predictor - unname(monitored))), 1e-10)
 })

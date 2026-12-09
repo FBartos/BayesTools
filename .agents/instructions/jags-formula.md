@@ -2025,6 +2025,10 @@ scaled block that combines columns of different multipliers is read from the
 effective covariance `M diag(m) Sigma diag(m) M'` (route `"effective"`,
 `.apply_random_sd_unscale(apply_modifiers = TRUE)`). Correlations, variance
 shares, intercepts, R2 and inclusion quantities keep their declared draws.
+A fixed coefficient, factor cell or intercept is its fitted coordinate in the
+catalogs of both predictor scales (times `m` when applied; the display scale
+starts with its fitted scale); the original-scale applied coefficient, and
+`parameter_transform()` of an applied fixed coefficient, arrive in part 2.
 A multiplier certified zero with positive prior probability from its
 declaration, a coordinate or SD leaf shared by different multipliers, and a
 saved design that does not record a declared SD multiplier are refused under

@@ -75,7 +75,12 @@ applied (\code{TRUE}) or are the declared parameters (\code{FALSE}, the default)
 With \code{TRUE}, \code{parameter_draws()} of a selection from the catalog returns
 a fixed coefficient or factor cell with a multiplier \code{m} as \code{m * beta}, a
 random-effect or allocated SD as \verb{|m| * sd} and a variance as
-\code{m^2 * var}, on either predictor scale. A multiplier that is an
+\code{m^2 * var}, on either predictor scale. A fixed coefficient, factor cell
+or intercept is its fitted coordinate in the catalogs of both predictor
+scales, under either value (times its multiplier under \code{TRUE}, as its
+display scale says); the original-scale coefficient with the modifiers
+applied arrives in a later version, and \code{parameter_transform()} refuses
+an applied fixed coefficient. A multiplier that is an
 expression is evaluated per draw. On the original scale, an SD that
 combines fitted columns with different multipliers is that of the
 effective covariance \verb{M diag(m) Sigma diag(m) M'}. Correlations and
