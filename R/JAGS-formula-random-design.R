@@ -265,7 +265,11 @@
 # fitted codes of a block saved by BayesTools 0.5.0).
 # 'mean_centering_fallback' is the reason a block that the top-level default
 # of prior_random() would mean-center cannot be (.bt_random_effect_mean_fallbacks()):
-# the block is compiled noncentered. 'model_prior_list' holds the priors of
+# the block is compiled noncentered. 'mean_centering_serves' names the block
+# whose explicit request the structured default yields to (a structured block
+# under the default is then mean-centered as any other; the output's
+# 'structured_default' tells whether the structured default compiled the block
+# noncentered). 'model_prior_list' holds the priors of
 # the model's parameters outside the formula (the 'prior_list' of JAGS_fit()),
 # which tell whether a named SD multiplier or the external total of an owning
 # budget can be zero; NULL when they are unknown (JAGS_formula()).
@@ -279,6 +283,7 @@
                                         logical_contrasts = NULL,
                                         rebuild = NULL,
                                         mean_centering_fallback = NULL,
+                                        mean_centering_serves = NULL,
                                         model_prior_list = NULL){
 
   if(is.null(prior_random)){
@@ -908,7 +913,8 @@
     structure = random_structure,
     group_covariance = random_term$group_covariance,
     mean_centering_default = mean_centering_default,
-    mean_centering_fallback = mean_centering_fallback
+    mean_centering_fallback = mean_centering_fallback,
+    mean_centering_serves = mean_centering_serves
   )
   if(!is.null(replayed)){
     parameterization$requested <- "mean_centered"
@@ -1554,6 +1560,7 @@
     required_packages = unique(required_packages),
     random_effect  = random_term,
     mean_centering = mean_centering,
+    structured_default = isTRUE(parameterization$structured_default),
     formula        = formula,
     notice_cases   = notice_cases
   ))
