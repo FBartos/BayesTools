@@ -379,7 +379,10 @@
     }
   )
 
-  !identical(metadata(fitted), metadata(rebuilt))
+  # (such a rebuild also compares parameter_source(values = ) callbacks by
+  # their code, without their environment: inputs built again by the same
+  # helper are the same inputs)
+  !identical(metadata(fitted), metadata(rebuilt), ignore.environment = !derived_nodes)
 }
 
 .bt_JAGS_bridge_latent_layout_metadata <- function(random_term){

@@ -644,6 +644,19 @@ test_that("a rebuild compares the grouping, SD sources, and correlations of a bl
   expect_error(rebuild(~ x + (1 | g), prior_random(sd = sd_prior), ~ x + (1 | g),
                        prior_random(g = random_block(sd_source = random_sd_source("tau")))),
                "other SD sources", class = "BayesTools_refit_required")
+  # a parameter_source(values = ) callback is compared by its code: inputs
+  # built again by the same helper are the same, another callback is not
+  row_source <- function(){
+    prior_random(g = random_block(sd_source = random_sd_source(parameter_source(
+      "tau", shape = "row", inputs = character(),
+      values = function(parameters, data, n_rows) rep(.5, n_rows)))))
+  }
+  other_source <- prior_random(g = random_block(sd_source = random_sd_source(parameter_source(
+    "tau", shape = "row", inputs = character(),
+    values = function(parameters, data, n_rows) rep(2, n_rows)))))
+  expect_no_error(rebuild(~ x + (1 | g), row_source(), ~ x + (1 | g), row_source()))
+  expect_error(rebuild(~ x + (1 | g), row_source(), ~ x + (1 | g), other_source),
+               "other SD sources", class = "BayesTools_refit_required")
   # another fixed correlation
   fixed_correlation <- function(rho){
     prior_random(g = random_block(sd = sd_prior, cor = prior("spike", list(location = rho))))
