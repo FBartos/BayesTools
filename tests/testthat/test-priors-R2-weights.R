@@ -285,6 +285,13 @@ test_that("invalid weights and budgets with different weights stop with BayesToo
   small <- data
   small$w[3] <- 1e-6
   expect_silent(bind("w", small))
+  # weights whose range exceeds that of doubles: the smallest scaled weight
+  # underflows
+  wide <- data
+  wide$w[1:2] <- c(1e300, 1e-300)
+  expect_error(bind("w", wide), paste0("The weights column 'w' of the R-squared budget 'R2' has weights from 1e-300 ",
+    "to 1e+300, a range wider than double-precision numbers carry. Remove the rows with negligible weights."),
+    fixed = TRUE, class = "BayesTools_R2_weights_invalid")
   missing <- data
   missing$w[5] <- NA
   expect_error(bind("w", missing), "1 row is not (row 5: NA)", fixed = TRUE, class = "BayesTools_R2_weights_invalid")
