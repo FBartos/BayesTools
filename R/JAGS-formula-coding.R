@@ -765,10 +765,12 @@
       if(!is.null(point(prior_list[[name]]))) point(prior_list[[name]]) else
         if(name %in% names(constants)) constants[[name]] else name
   }
+  # (an expression by its parsed form, so "2*k" is "2 * k")
   effective <- function(multiply_by, resolve){
     value <- .bt_formula_multiplier_value(multiply_by)
     if(is.null(value)) 1 else if(is.numeric(value)) as.double(unname(value)) else
-      if(.bt_formula_multiplier_is_expression(value)) c(expression = value) else
+      if(.bt_formula_multiplier_is_expression(value)) c(expression = tryCatch(
+        paste(deparse(str2lang(value)), collapse = " "), error = function(error) value)) else
         if(grepl("[", value, fixed = TRUE)) c(node = value) else resolve(value)
   }
   # (an expression of numbers and of the scalars of 'data': the fitted

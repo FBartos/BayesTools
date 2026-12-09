@@ -953,7 +953,8 @@ The multipliers, scalars and fixed values are compared as resolved
 (`.bt_formula_rebuilt_scalar_check()`): the `multiply_by` of each coefficient
 prior and of each SD of a block (matched by name and position; a budget's
 `sigma` for what it owns) is `1` when absent, a number (`2`, `2L`, `"2.0"`, a
-named `2`), the text of an expression or indexed node, or a name resolved to a
+named `2`), an expression by its parsed form (`"2*k"` is `"2 * k"`), the text
+of an indexed node, or a name resolved to a
 scalar (fitted: the finalized `state_constants` or a numeric point prior of
 the draws' prior list; supplied: a scalar of `model_data` or a numeric point
 prior, else the fitted one) or a parameter. Numbers agree to a relative

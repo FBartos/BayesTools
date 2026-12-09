@@ -1455,6 +1455,13 @@ test_that("JAGS_formula_draws() keeps the multipliers the draws were fitted with
     "the 'multiply_by' 1 instead of the fitted parameter 'sigma', so its coefficients would be rescaled. Supply the ",
     "model_data and priors the draws were fitted with."))
   expect_error(JAGS_formula_draws(by_sigma, ~ x + z, "mu", data, multiplied(1)), class = "BayesTools_refit_required")
+  # an expression by its parsed form, not its spacing (only JAGS evaluates
+  # an expression multiplier, so the rebuild is accepted or refused)
+  by_expression <- JAGS_formula_draws(sampled(draws), ~ x + z, "mu", data, multiplied("2 * sigma"))
+  expect_no_error(JAGS_formula_draws(by_expression, ~ x + z, "mu", data, multiplied("2*sigma")))
+  refusal <- expect_error(JAGS_formula_draws(by_expression, ~ x + z, "mu", data, multiplied("3*sigma")),
+                          class = "BayesTools_refit_required")
+  expect_match(conditionMessage(refusal), "expression '3 * sigma' instead of the fitted expression '2 * sigma'", fixed = TRUE)
 })
 
 test_that("JAGS_formula_draws() keeps the point values and the log(intercept) the draws were fitted with", {

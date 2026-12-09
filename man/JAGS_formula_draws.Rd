@@ -44,7 +44,8 @@ correlations with their scale), known covariances of the groups (see
 \item the multipliers as resolved: the \code{multiply_by} of each fixed
 coefficient prior and of each random-effect SD (a budget's \code{sigma}
 for the terms and blocks it owns), where \code{2}, \code{2L}, \code{"2.0"},
-and a named \code{2} are one multiplier, an omitted one is \code{1}, and a
+and a named \code{2} are one multiplier, as are the expressions
+\code{"2*k"} and \code{"2 * k"}, an omitted one is \code{1}, and a
 named multiplier reads its scalar from \code{model_data} or a point prior
 (one that the inputs omit keeps the fitted value; a scalar in place of a
 sampled parameter, also a \code{model_data} entry named as a column of
