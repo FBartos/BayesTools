@@ -1245,6 +1245,19 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)
     # and its R-squared budgets as fitted
     .bt_formula_rebuilt_R2_budget_check(carried_design, output$formula_design, "JAGS_formula_draws()")
+    # and the standardization of its predictors: the centres and scales of the
+    # fit, within a relative difference of 1e-8
+    scales <- function(scale) c(numeric(), unlist(scale[order(as.character(names(scale)), method = "radix")]))
+    fitted_scales <- scales(carried_design$formula_scale)
+    rebuilt_scales <- scales(output$formula_scale)
+    if(!identical(names(fitted_scales), names(rebuilt_scales)) ||
+       any(abs(fitted_scales - rebuilt_scales) > 1e-8 * pmax(abs(fitted_scales), abs(rebuilt_scales)))){
+      .bt_stop_refit_required(
+        "JAGS_formula_draws(): the supplied 'formula_scale' and data standardize the predictors of '", parameter,
+        "' otherwise than the fit (other predictors, centres, or scales), so the coefficients of the draws would ",
+        "be reinterpreted. Supply the 'formula_scale' and data the draws were fitted with."
+      )
+    }
     if(length(carried_design$transformed_terms) > 0L){
       output$formula_design$transformed_terms    <- carried_design$transformed_terms
       output$formula_design$expression_rendering <- carried_design$expression_rendering

@@ -963,6 +963,36 @@ test_that("a rebuild tells fitted rows with equal values apart by their row name
                class = "BayesTools_refit_required")
 })
 
+test_that("a rebuild keeps the group levels of a block in their fitted order", {
+
+  # the draws hold the effect of each group by its position among the levels:
+  # rows in another order keep them, levels in another order or another level
+  # would read the effects of other groups
+  dat <- data.frame(x = seq(-1, 1, length.out = 12), g = factor(rep(c("a", "b", "c", "d"), 3)))
+  fixed_priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
+  random_priors <- prior_random(sd = prior("exponential", list(1)))
+  compiled <- JAGS_formula(~ x + (1 | g), "mu", dat, fixed_priors, prior_random = random_priors)
+  block <- compiled$formula_design$random_effects[[1L]]
+  latent <- as.vector(.bt_random_effect_latent_names(block, block$n_groups, block$n_columns))
+  set.seed(1)
+  draws <- cbind(.generate_prior_sample_matrix(compiled$prior_list, 4L, seed = 1),
+                 matrix(stats::rnorm(4L * length(latent)), 4L, length(latent), dimnames = list(NULL, latent)))
+  rebuild <- function(draws, data){
+    JAGS_formula_draws(draws, ~ x + (1 | g), "mu", data, fixed_priors, prior_random = random_priors)
+  }
+  carrier <- rebuild(draws, dat)
+  conditional <- function(draws){
+    JAGS_evaluate_formula(draws, parameter = "mu", data = dat, formula_target = "conditional")
+  }
+  expect_lt(max(abs(conditional(rebuild(carrier, dat[c(5:12, 1:4), ])) - conditional(carrier))), 1e-10)
+  for(other in list(factor(dat$g, levels = c("d", "c", "b", "a")), factor(sub("a", "e", dat$g)))){
+    refusal <- expect_error(rebuild(carrier, transform(dat, g = other)), class = "BayesTools_refit_required")
+    expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the formula inputs give random-effect ",
+      "block 'g' of 'mu' other group levels or another order of them than the design the draws carry, so its ",
+      "random effects would be read as other effects. Supply the formula inputs the draws were fitted with."))
+  }
+})
+
 test_that("structured index levels are identified by exact tuple and numeric keys", {
   compile <- function(formula, data){
     JAGS_formula(formula, "mu", data,

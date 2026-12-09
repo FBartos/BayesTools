@@ -587,7 +587,8 @@
       setequal(row.names(x), row.names(y))
     nrow(x) == nrow(y) && identical(values(x), values(y)) && !reordered
   }
-  properties <- c(grouping = "another grouping variable", sd_source = "other SD sources",
+  properties <- c(grouping = "another grouping variable", group_levels = "other group levels or another order of them",
+                  sd_source = "other SD sources",
                   correlation = "other correlation settings (such as a fixed correlation)",
                   group_kernel = "another known covariance of its groups")
   for(i in seq_along(stored_random)){

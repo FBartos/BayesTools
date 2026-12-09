@@ -1404,6 +1404,33 @@ test_that("JAGS_formula_draws() keeps the multipliers the draws were fitted with
     "the draws were fitted with."))
 })
 
+test_that("JAGS_formula_draws() keeps the standardization the draws were fitted with", {
+
+  data <- .tc_data()
+  conditional <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = data)
+  normal <- prior("normal", list(0, 1))
+  # a standardized predictor keeps the centre and scale of the fitted rows
+  # (also in another order); shifting it, or standardizing a predictor of SD
+  # 1 that the fit did not standardize, keeps its scale but not its centre
+  priors <- list(intercept = normal, x = normal, z = normal)
+  standardized <- .tc_draws_fit(~ x + z, priors, data, formula_scale = list(x = TRUE))
+  kept <- JAGS_formula_draws(standardized, ~ x + z, "mu", data[rev(seq_len(nrow(data))), ], priors,
+                             formula_scale = list(x = TRUE))
+  expect_lt(max(abs(conditional(kept) - conditional(standardized))), 1e-10)
+  refused <- function(rebuild){
+    refusal <- expect_error(rebuild, class = "BayesTools_refit_required")
+    expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied 'formula_scale' and ",
+      "data standardize the predictors of 'mu' otherwise than the fit (other predictors, centres, or scales), so ",
+      "the coefficients of the draws would be reinterpreted. Supply the 'formula_scale' and data the draws were ",
+      "fitted with."))
+  }
+  refused(JAGS_formula_draws(standardized, ~ x + z, "mu", transform(data, x = x + 2), priors,
+                             formula_scale = list(x = TRUE)))
+  unit <- transform(data, x = (x - mean(x)) / stats::sd(x) + 2)
+  unscaled <- .tc_draws_fit(~ x + z, priors, unit)
+  refused(JAGS_formula_draws(unscaled, ~ x + z, "mu", unit, priors, formula_scale = list(x = TRUE)))
+})
+
 test_that("unscaling rebuilds a stored design with the logical contrasts it recorded", {
 
   data <- .tc_data()
