@@ -233,15 +233,21 @@
 }
 
 # 'posterior' with the draws of the named SD multipliers of 'random_terms'
-# that it lacks but that the fitted design 'design' retains as expression
-# points (JAGS_formula_point_finalize()): they are replayed from their
-# parents by the stored point resolver, as the multiplier of a fixed term is
+# that it lacks but that the fitted design 'design' retains: a scalar of the
+# model data or a point prior as the fit resolved it (its 'state_constants',
+# JAGS_formula_scale_finalize()), and an expression point
+# (JAGS_formula_point_finalize()), replayed from its parents by the stored
+# point resolver, as the multiplier of a fixed term is
 # (.bt_formula_point_values()). Other missing multipliers stay missing.
 .bt_random_effect_materialize_sd_multipliers <- function(posterior, design, prior_list,
                                                          random_terms = .bt_formula_design_random_effects(design)){
 
   owner <- design$point_expression_owner
   multipliers <- unique(unlist(lapply(random_terms, .bt_random_effect_sd_multiplier_parameters), use.names = FALSE))
+  constants <- .bt_formula_state_constants(design$formula_scale)
+  for(name in setdiff(intersect(multipliers, names(constants)), colnames(posterior))){
+    posterior <- cbind(posterior, matrix(constants[[name]], nrow(posterior), 1L, dimnames = list(NULL, name)))
+  }
   multipliers <- setdiff(intersect(multipliers, names(owner$points)), colnames(posterior))
   for(name in multipliers){
     prior <- if(is.list(prior_list) && is.prior(prior_list[[name]])) prior_list[[name]] else owner$prior_list[[name]]

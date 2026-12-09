@@ -1058,8 +1058,8 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' coding (see [JAGS_formula()]) and the parameterizations that the top-level
 #' mean-centering default gave its random-effect blocks (see
 #' [prior_random()]). A rebuild evaluates the existing draws, so the inputs
-#' must give the model the draws were fitted with. It compares exactly these
-#' with the carried design and stops with an error of class
+#' must give the model the draws were fitted with. It checks these against
+#' the carried design and stops with an error of class
 #' \code{BayesTools_refit_required} when one differs (the exceptions below
 #' name their own errors):
 #' \itemize{
@@ -1070,40 +1070,47 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' variable, group levels in their order, SD sources (an external source by
 #' its name, shape, and declared \code{inputs}), correlation settings (fixed
 #' correlations with their scale), known covariances of the groups (see
-#' [random_group_covariance()]), covariance structure of a \code{cs()},
-#' \code{hcs()}, \code{ar1()}, \code{har()}, or \code{car()} block, and the
-#' multipliers of its SDs;
-#' \item the multipliers (\code{multiply_by}) of the fixed coefficient priors
-#' by value (\code{2}, \code{2L}, \code{"2.0"}, and a named \code{2} are one
-#' multiplier, an omitted one is \code{1}), and the scalar that a named
-#' multiplier (also a budget's \code{sigma}) reads from \code{model_data} or
-#' a point prior as resolved (one that the inputs omit keeps the fitted
-#' value);
-#' \item the values of point priors of fixed coefficients outside the
-#' budgets (a point given by an expression of other parameters is evaluated
-#' as supplied), and the \code{"log(intercept)"} attribute of \code{formula}
-#' (an omitted attribute takes the fitted one);
+#' [random_group_covariance()]), and covariance structure of a \code{cs()},
+#' \code{hcs()}, \code{ar1()}, \code{har()}, or \code{car()} block;
+#' \item the multipliers as resolved: the \code{multiply_by} of each fixed
+#' coefficient prior and of each random-effect SD (a budget's \code{sigma}
+#' for the terms and blocks it owns), where \code{2}, \code{2L}, \code{"2.0"},
+#' and a named \code{2} are one multiplier, an omitted one is \code{1}, and a
+#' named multiplier reads its scalar from \code{model_data} or a point prior
+#' (one that the inputs omit keeps the fitted value; a scalar in place of a
+#' sampled parameter, also a \code{model_data} entry named as a column of
+#' the draws, differs);
+#' \item the fixed values: of a fixed coefficient prior outside the budgets
+#' (a number or an expression of numbers; a point given by an expression of
+#' other parameters is evaluated as supplied) and of a random-effect SD fixed
+#' by a point prior, also a value against a sampled prior; and the
+#' \code{"log(intercept)"} attribute of \code{formula} (also inside
+#' [random_effects_formula()]; an omitted attribute takes the fitted one);
 #' \item the standardized predictors with their centres and SDs;
-#' \item the [prior_R2()] budgets as resolved: each budget's total,
-#' allocation, gates and gate action, law, model (with its residual scale
-#' \code{sigma}), terms in the order of the fitted formula, the order of
-#' each term's own random children (owned blocks under different terms may
-#' be listed in another order), and the constants the fit took from the data
-#' rows and their weights; not how a budget was written (terms resolved from
-#' the formula or declared, also in another order, positional concentrations
-#' with their terms reordered together, default concentrations, children
-#' weights or dilution exponent written out, an \code{init_range}, or the
-#' weights under another column name);
+#' \item of each [prior_R2()] budget what binds the draws and what it took
+#' from the data: its owned terms (an interaction in any order of its
+#' variables) and blocks, the order of its allocation units, of the random
+#' children of a term, and of its gated terms, a spike on its total, its
+#' kind of total (its own, or the external parameter by name), a fixed share
+#' fixed to a point, and the constants the fit took from the data rows and
+#' their weights (the metric of each term, the second moments of its blocks,
+#' and the log-determinants of a diluted budget);
 #' \item the \code{expression()} terms, the random-effect compile modes, the
 #' \code{"coding"} attribute of \code{formula}, and the latent layouts and
 #' rows of the blocks described below.
 #' }
-#' Numbers agree within \code{1e-8}: a multiplier, SD, scalar, or other
-#' number relatively, a centre in units of its predictor's SD, the metric of
-#' a budget term by its scales (relatively) and its correlations
-#' (absolutely), a map of a budget term by rows relative to the largest entry
-#' of the row, and a logarithm by its difference, so that reordered rows and
-#' proportionally rescaled weights are accepted. Everything else is the
+#' Numbers agree within \code{1e-8}: a multiplier, scalar, fixed value, or
+#' second moment relatively, a centre and an SD of a predictor in units of
+#' its SD, the metric of a budget term by its scales (relatively) and its
+#' correlations (absolutely), and a log-determinant by its difference, so
+#' that reordered rows and proportionally rescaled weights are accepted.
+#' The rest of a budget is not compared: the returned draws carry the fitted
+#' budgets, under which they were sampled, whatever priors, hyperparameters,
+#' gate action, convention, concentrations, or \code{R2_random(weights = )}
+#' the supplied ones have, and the fitted standardization and scalars. A
+#' formula without a budget or standardized predictors accepts other rows and
+#' another response; a budget or a standardization needs the fitted rows (in
+#' any order). Everything else is the
 #' caller's: it is rebuilt from the supplied inputs unchecked, such as
 #' another prior of a sampled coefficient, SD, or correlation (which the
 #' draws hold) or another parameterization. A one-column \code{diag()},
@@ -1123,7 +1130,8 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' \code{values} function; the supplied one is not used. Draws without a
 #' design have no fitted function: the supplied one is used, and it must be
 #' the function the draws were fitted with. The returned draws carry the
-#' supplied priors, so bridge sampling them is valid only with the fitted priors
+#' supplied priors outside the budgets, so bridge sampling them is valid only
+#' with the fitted priors
 #' (bridge-sample the fit, or give [JAGS_bridgesampling()] the formula inputs
 #' with the fit, which compares the priors).
 #' A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or
@@ -1226,10 +1234,12 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   # of its structured blocks), without the notice of a first
   # compilation, with the fitted SD callbacks
   # (.bt_formula_rebuild_fitted_source_values()), and keep their coefficients
-  # only if the rebuilt design has the carried columns, their coding and
-  # multipliers, block properties (with the group levels), and expression()
-  # terms (.bt_formula_rebuilt_design_check()), the carried R-squared budgets,
-  # and the carried standardization. The
+  # only if the rebuilt design has the carried columns, their coding, block
+  # properties (with the group levels), and expression() terms
+  # (.bt_formula_rebuilt_design_check()), the carried standardization, the
+  # binding and data constants of the carried R-squared budgets, and the
+  # carried multipliers, scalars and fixed values as resolved; it then carries
+  # the fitted budgets (.bt_formula_rebuild_fitted_budgets()). The
   # expression() terms are then those the
   # draws were fitted with (a fit saved before wrote the rounded text of the
   # supplied terms). An undeclared top-level random-effect parameterization
@@ -1243,16 +1253,21 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   if(inherits(carried_design, "BayesTools_formula_design") &&
      inherits(formula, c("formula", "BayesTools_random_effects"))){
     # the log(intercept) flag of the fit, as prediction reads it
-    # (.bt_JAGS_evaluate_formula_log_intercept()): an omitted attribute takes
+    # (.bt_JAGS_evaluate_formula_log_intercept()), on the formula the compiler
+    # reads (also inside random_effects_formula()): an omitted attribute takes
     # the fitted flag, another flag is refused
     fitted_log <- carried_design$log_intercept
-    if(inherits(formula, "formula") && is.logical(fitted_log) && length(fitted_log) == 1L && !is.na(fitted_log)){
-      supplied_log <- attr(formula, "log(intercept)", exact = TRUE)
-      if(is.null(supplied_log) && fitted_log) attr(formula, "log(intercept)") <- TRUE
+    compiled_formula <- .bt_formula_random_formula(formula)
+    if(inherits(compiled_formula, "formula") && is.logical(fitted_log) && length(fitted_log) == 1L && !is.na(fitted_log)){
+      supplied_log <- attr(compiled_formula, "log(intercept)", exact = TRUE)
       if(!is.null(supplied_log) && !identical(isTRUE(supplied_log), fitted_log)) .bt_stop_refit_required(
         "JAGS_formula_draws(): the 'log(intercept)' attribute of 'formula' (", isTRUE(supplied_log), ") is not the ",
         "fitted one (", fitted_log, ") for parameter '", parameter, "', so the draws would be reinterpreted. Supply ",
         "the formula the draws were fitted with.")
+      if(is.null(supplied_log) && fitted_log){
+        attr(compiled_formula, "log(intercept)") <- TRUE
+        if(inherits(formula, "BayesTools_random_effects")) formula$formula <- compiled_formula else formula <- compiled_formula
+      }
     }
     rebuild <- .bt_formula_rebuild_state(formula, carried_design, "JAGS_formula_draws()")
     compile <- .bt_without_formula_notice
@@ -1275,6 +1290,7 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     undeclared_parameterization = undeclared_parameterization,
     multiplier_data = model_data
   ))
+  fitted_constants <- NULL
   if(!is.null(rebuild)){
     output$formula_design <- .bt_formula_rebuild_fitted_source_values(carried_design, output$formula_design)
     .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)
@@ -1282,16 +1298,14 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
     # constants it changes): the standardized predictors of the fit, each
     # with its centre within 1e-8 of its SD (a centred predictor has a centre
     # of rounding noise, which other orders of the rows change) and its SD
-    # within a relative 1e-8
+    # within a relative 1e-8, as numbers (also of a date)
     fitted_scale <- carried_design$formula_scale
     rebuilt_scale <- output$formula_scale
     same_scale <- setequal(names(fitted_scale), names(rebuilt_scale)) &&
       all(vapply(names(fitted_scale), function(predictor){
-        fitted_sd <- fitted_scale[[predictor]]$sd
-        rebuilt_sd <- rebuilt_scale[[predictor]]$sd
-        sd <- max(fitted_sd, rebuilt_sd)
-        abs(fitted_scale[[predictor]]$mean - rebuilt_scale[[predictor]]$mean) <= 1e-8 * sd &&
-          abs(fitted_sd - rebuilt_sd) <= 1e-8 * sd
+        fitted <- vapply(fitted_scale[[predictor]][c("mean", "sd")], as.numeric, numeric(1))
+        rebuilt <- vapply(rebuilt_scale[[predictor]][c("mean", "sd")], as.numeric, numeric(1))
+        all(abs(fitted - rebuilt) <= 1e-8 * max(fitted[["sd"]], rebuilt[["sd"]]))
       }, logical(1)))
     if(!same_scale){
       .bt_stop_refit_required(
@@ -1300,8 +1314,28 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
         "be reinterpreted. Supply the 'formula_scale' and data the draws were fitted with."
       )
     }
-    # and its R-squared budgets as fitted
+    # its R-squared budgets as they bind the draws, and the multipliers,
+    # scalars and fixed values as resolved; the result then carries the
+    # fitted budget records, the fitted standardization, and the fitted
+    # scalars (for a fitted 'sigma = "k"' rebuilt as the number 2)
     .bt_formula_rebuilt_R2_budget_check(carried_design, output$formula_design, "JAGS_formula_draws()")
+    fitted_constants <- .bt_formula_unscale_spec(carried_design$formula_scale)$state_constants
+    .bt_formula_rebuilt_scalar_check(
+      carried_design, output$formula_design, constants = fitted_constants, model_data = model_data,
+      prior_list = c(output$formula_design$prior_list,
+                     supplied_priors[setdiff(names(supplied_priors), names(output$formula_design$prior_list))]),
+      model_priors = supplied_priors, draw_names = draw_names, context = "JAGS_formula_draws()"
+    )
+    output$formula_design <- .bt_formula_rebuild_fitted_budgets(carried_design, output$formula_design)
+    for(predictor in names(fitted_scale)){
+      output$formula_scale[[predictor]][c("mean", "sd")] <- lapply(fitted_scale[[predictor]][c("mean", "sd")], as.numeric)
+    }
+    spec <- attr(output$formula_scale, "unscale_design", exact = TRUE)
+    if(is.list(spec)){
+      spec$multipliers <- .bt_formula_compiled_multipliers(output$formula_design)
+      attr(output$formula_scale, "unscale_design") <- spec
+    }
+    output$formula_design$formula_scale <- output$formula_scale
     if(length(carried_design$transformed_terms) > 0L){
       output$formula_design$transformed_terms    <- carried_design$transformed_terms
       output$formula_design$expression_rendering <- carried_design$expression_rendering
@@ -1331,28 +1365,19 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   formula_design[[parameter]] <- .bt_formula_point_finalize(
     formula_design[[parameter]], owning_priors, data, model_data, draw_names
   )
-  # a rebuild resolves the scalars that multipliers name (a scalar of
-  # 'model_data' or a point prior, also a budget's 'sigma = "k"') as the fit
-  # did: one that the inputs omit is carried forward, another value refused
-  fitted_constants <- if(!is.null(rebuild)) .bt_formula_unscale_spec(carried_design$formula_scale)$state_constants
-  carried <- fitted_constants[setdiff(names(fitted_constants), c(names(model_data), names(owning_priors)))]
+  # (a rebuild takes the fitted scalars, which the checks found within 1e-8
+  # of the supplied ones, and no supplied scalar of 'model_data' that
+  # shadows a column of the draws)
+  scalar_priors <- owning_priors
+  if(!is.null(rebuild)){
+    model_data <- c(as.list(fitted_constants),
+                    model_data[setdiff(names(model_data), c(names(fitted_constants), draw_names))])
+    scalar_priors <- owning_priors[setdiff(names(owning_priors), names(fitted_constants))]
+  }
   completed_scale <- .bt_formula_scale_finalize(
     output$formula_scale, design = formula_design[[parameter]],
-    prior_list = owning_priors,
-    model_data = c(model_data, as.list(carried)), owner_scope = "fit"
+    prior_list = scalar_priors, model_data = model_data, owner_scope = "fit"
   )
-  supplied_constants <- .bt_formula_unscale_spec(completed_scale)$state_constants
-  for(name in intersect(names(fitted_constants), names(supplied_constants))){
-    if(abs(fitted_constants[[name]] - supplied_constants[[name]]) >
-       1e-8 * max(abs(fitted_constants[[name]]), abs(supplied_constants[[name]]))){
-      .bt_stop_refit_required(
-        "JAGS_formula_draws(): the supplied model_data or priors give the scalar '", name, "' that multiplies ",
-        "terms of '", parameter, "' the value ", supplied_constants[[name]], " instead of the fitted ",
-        fitted_constants[[name]], ", so the draws would be rescaled. Supply the model_data and priors the draws ",
-        "were fitted with."
-      )
-    }
-  }
   formula_design[[parameter]]$formula_scale <- completed_scale
   formula_scale_info[[parameter]] <- completed_scale
   # a rebuilt design keeps the record of the nodes that the fitted formula

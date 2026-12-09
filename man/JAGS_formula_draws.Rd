@@ -27,8 +27,8 @@ already carry a design of \code{parameter} rebuild it with its fitted
 coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}) and the parameterizations that the top-level
 mean-centering default gave its random-effect blocks (see
 \code{\link[=prior_random]{prior_random()}}). A rebuild evaluates the existing draws, so the inputs
-must give the model the draws were fitted with. It compares exactly these
-with the carried design and stops with an error of class
+must give the model the draws were fitted with. It checks these against
+the carried design and stops with an error of class
 \code{BayesTools_refit_required} when one differs (the exceptions below
 name their own errors):
 \itemize{
@@ -39,40 +39,47 @@ recorded for logical predictors), up to the order of the terms outside a
 variable, group levels in their order, SD sources (an external source by
 its name, shape, and declared \code{inputs}), correlation settings (fixed
 correlations with their scale), known covariances of the groups (see
-\code{\link[=random_group_covariance]{random_group_covariance()}}), covariance structure of a \code{cs()},
-\code{hcs()}, \code{ar1()}, \code{har()}, or \code{car()} block, and the
-multipliers of its SDs;
-\item the multipliers (\code{multiply_by}) of the fixed coefficient priors
-by value (\code{2}, \code{2L}, \code{"2.0"}, and a named \code{2} are one
-multiplier, an omitted one is \code{1}), and the scalar that a named
-multiplier (also a budget's \code{sigma}) reads from \code{model_data} or
-a point prior as resolved (one that the inputs omit keeps the fitted
-value);
-\item the values of point priors of fixed coefficients outside the
-budgets (a point given by an expression of other parameters is evaluated
-as supplied), and the \code{"log(intercept)"} attribute of \code{formula}
-(an omitted attribute takes the fitted one);
+\code{\link[=random_group_covariance]{random_group_covariance()}}), and covariance structure of a \code{cs()},
+\code{hcs()}, \code{ar1()}, \code{har()}, or \code{car()} block;
+\item the multipliers as resolved: the \code{multiply_by} of each fixed
+coefficient prior and of each random-effect SD (a budget's \code{sigma}
+for the terms and blocks it owns), where \code{2}, \code{2L}, \code{"2.0"},
+and a named \code{2} are one multiplier, an omitted one is \code{1}, and a
+named multiplier reads its scalar from \code{model_data} or a point prior
+(one that the inputs omit keeps the fitted value; a scalar in place of a
+sampled parameter, also a \code{model_data} entry named as a column of
+the draws, differs);
+\item the fixed values: of a fixed coefficient prior outside the budgets
+(a number or an expression of numbers; a point given by an expression of
+other parameters is evaluated as supplied) and of a random-effect SD fixed
+by a point prior, also a value against a sampled prior; and the
+\code{"log(intercept)"} attribute of \code{formula} (also inside
+\code{\link[=random_effects_formula]{random_effects_formula()}}; an omitted attribute takes the fitted one);
 \item the standardized predictors with their centres and SDs;
-\item the \code{\link[=prior_R2]{prior_R2()}} budgets as resolved: each budget's total,
-allocation, gates and gate action, law, model (with its residual scale
-\code{sigma}), terms in the order of the fitted formula, the order of
-each term's own random children (owned blocks under different terms may
-be listed in another order), and the constants the fit took from the data
-rows and their weights; not how a budget was written (terms resolved from
-the formula or declared, also in another order, positional concentrations
-with their terms reordered together, default concentrations, children
-weights or dilution exponent written out, an \code{init_range}, or the
-weights under another column name);
+\item of each \code{\link[=prior_R2]{prior_R2()}} budget what binds the draws and what it took
+from the data: its owned terms (an interaction in any order of its
+variables) and blocks, the order of its allocation units, of the random
+children of a term, and of its gated terms, a spike on its total, its
+kind of total (its own, or the external parameter by name), a fixed share
+fixed to a point, and the constants the fit took from the data rows and
+their weights (the metric of each term, the second moments of its blocks,
+and the log-determinants of a diluted budget);
 \item the \code{expression()} terms, the random-effect compile modes, the
 \code{"coding"} attribute of \code{formula}, and the latent layouts and
 rows of the blocks described below.
 }
-Numbers agree within \code{1e-8}: a multiplier, SD, scalar, or other
-number relatively, a centre in units of its predictor's SD, the metric of
-a budget term by its scales (relatively) and its correlations
-(absolutely), a map of a budget term by rows relative to the largest entry
-of the row, and a logarithm by its difference, so that reordered rows and
-proportionally rescaled weights are accepted. Everything else is the
+Numbers agree within \code{1e-8}: a multiplier, scalar, fixed value, or
+second moment relatively, a centre and an SD of a predictor in units of
+its SD, the metric of a budget term by its scales (relatively) and its
+correlations (absolutely), and a log-determinant by its difference, so
+that reordered rows and proportionally rescaled weights are accepted.
+The rest of a budget is not compared: the returned draws carry the fitted
+budgets, under which they were sampled, whatever priors, hyperparameters,
+gate action, convention, concentrations, or \code{R2_random(weights = )}
+the supplied ones have, and the fitted standardization and scalars. A
+formula without a budget or standardized predictors accepts other rows and
+another response; a budget or a standardization needs the fitted rows (in
+any order). Everything else is the
 caller's: it is rebuilt from the supplied inputs unchecked, such as
 another prior of a sampled coefficient, SD, or correlation (which the
 draws hold) or another parameterization. A one-column \code{diag()},
@@ -92,7 +99,8 @@ source of the same block or variance allocation keeps the fitted
 \code{values} function; the supplied one is not used. Draws without a
 design have no fitted function: the supplied one is used, and it must be
 the function the draws were fitted with. The returned draws carry the
-supplied priors, so bridge sampling them is valid only with the fitted priors
+supplied priors outside the budgets, so bridge sampling them is valid only
+with the fitted priors
 (bridge-sample the fit, or give \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} the formula inputs
 with the fit, which compares the priors).
 A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or

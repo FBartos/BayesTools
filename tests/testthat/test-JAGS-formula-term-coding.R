@@ -1431,6 +1431,30 @@ test_that("JAGS_formula_draws() keeps the multipliers the draws were fitted with
   expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied model_data or priors give ",
     "the scalar 'sx' that multiplies terms of 'mu' the value 4 instead of the fitted 2, so the draws would be ",
     "rescaled. Supply the model_data and priors the draws were fitted with."))
+  # the multiplier as resolved, not as written: the fitted scalar written as
+  # its number or as another scalar of its value; values within a relative
+  # 1e-8 are one value, and 2.001 is another
+  for(rebuilt in list(JAGS_formula_draws(named, ~ x + z, "mu", data, multiplied(2)),
+                      JAGS_formula_draws(named, ~ x + z, "mu", data, multiplied("tx"), model_data = list(tx = 2)),
+                      JAGS_formula_draws(named, ~ x + z, "mu", data, multiplied("sx"),
+                                         model_data = list(sx = 2 * (1 + 1e-12))))){
+    expect_lt(max(abs(conditional(rebuilt) - conditional(named))), 1e-10)
+  }
+  rebuilt <- JAGS_formula_draws(carried, ~ x + z, "mu", data, multiplied(2 * (1 + 1e-12)))
+  expect_lt(max(abs(conditional(rebuilt) - conditional(carried))), 1e-10)
+  expect_error(JAGS_formula_draws(carried, ~ x + z, "mu", data, multiplied(2.001)), class = "BayesTools_refit_required")
+  expect_error(JAGS_formula_draws(named, ~ x + z, "mu", data, multiplied("sx"), model_data = list(sx = 2.002)),
+               class = "BayesTools_refit_required")
+  # a scalar of model_data in place of a sampled multiplier, also one named
+  # as a column of the draws
+  sampled <- function(draws) cbind(draws, sigma = c(0.5, 1, 1.5, 2))
+  by_sigma <- JAGS_formula_draws(sampled(draws), ~ x + z, "mu", data, multiplied("sigma"))
+  refusal <- expect_error(JAGS_formula_draws(by_sigma, ~ x + z, "mu", data, multiplied("sigma"), model_data = list(sigma = 1)),
+                          class = "BayesTools_refit_required")
+  expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied model_data give 'mu_x' of 'mu' ",
+    "the 'multiply_by' 1 instead of the fitted parameter 'sigma', so its coefficients would be rescaled. Supply the ",
+    "model_data and priors the draws were fitted with."))
+  expect_error(JAGS_formula_draws(by_sigma, ~ x + z, "mu", data, multiplied(1)), class = "BayesTools_refit_required")
 })
 
 test_that("JAGS_formula_draws() keeps the point values and the log(intercept) the draws were fitted with", {
@@ -1448,8 +1472,53 @@ test_that("JAGS_formula_draws() keeps the point values and the log(intercept) th
   expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied priors give 'mu_x' of ",
     "'mu' the point value 2 instead of the fitted 1, so its coefficients would be reinterpreted. Supply the ",
     "priors the draws were fitted with."))
+  # a point by its value: an integer, a value within a relative 1e-8, and an
+  # expression of numbers; another value also as an expression
+  for(same in list(1L, 1 + 1e-12, expression(1))){
+    rebuilt <- JAGS_formula_draws(carried, ~ x + z, "mu", data, fixed(same))
+    expect_lt(max(abs(conditional(rebuilt) - conditional(carried))), 1e-10)
+  }
+  for(other in list(1.01, expression(2), expression(1 + 1))){
+    expect_error(JAGS_formula_draws(carried, ~ x + z, "mu", data, fixed(other)), class = "BayesTools_refit_required")
+  }
+  refusal <- expect_error(JAGS_formula_draws(carried, ~ x + z, "mu", data, list(intercept = normal, x = normal, z = normal)),
+                          class = "BayesTools_refit_required")
+  expect_match(conditionMessage(refusal), "the point value none (a sampled prior) instead of the fitted 1", fixed = TRUE)
   # (a point given by an expression of other parameters is the caller's,
   # test-JAGS-formula-point-replay.R)
+
+  # an SD fixed by a point prior: another value, or a sampled SD
+  sd_of <- function(value){
+    prior_random(sd = if(is.null(value)) prior("normal", list(0, 1), list(0, Inf)) else prior("spike", list(value)))
+  }
+  plain <- list(intercept = normal, x = normal, z = normal)
+  sd_fixed <- .tc_draws_fit(~ x + z + (1 | g), plain, data, prior_random = sd_of(0.5))
+  rebuilt <- JAGS_formula_draws(sd_fixed, ~ x + z + (1 | g), "mu", data, plain, prior_random = sd_of(0.5 * (1 + 1e-12)))
+  expect_identical(attr(rebuilt, "formula_design")$mu$random_effects[[1L]]$sd_parameter_names, "mu__xREx__g_intercept")
+  refusal <- expect_error(JAGS_formula_draws(sd_fixed, ~ x + z + (1 | g), "mu", data, plain, prior_random = sd_of(0.8)),
+                          class = "BayesTools_refit_required")
+  expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied priors give the SD ",
+    "'mu__xREx__g_intercept' of random-effect block 'g' of 'mu' the point value 0.8 instead of the fitted 0.5, so its ",
+    "random effects would be reinterpreted. Supply the priors the draws were fitted with."))
+  expect_error(JAGS_formula_draws(sd_fixed, ~ x + z + (1 | g), "mu", data, plain, prior_random = sd_of(NULL)),
+               class = "BayesTools_refit_required")
+  sd_sampled <- .tc_draws_fit(~ x + z + (1 | g), plain, data, prior_random = sd_of(NULL))
+  expect_error(JAGS_formula_draws(sd_sampled, ~ x + z + (1 | g), "mu", data, plain, prior_random = sd_of(0.5)),
+               class = "BayesTools_refit_required")
+  # model data named as the sampled SD (a column of the draws) do not replace
+  # it in the group effects
+  compiled <- .tc_compile(~ x + z + (1 | g), plain, data, prior_random = sd_of(NULL))
+  block <- compiled$formula_design$random_effects[[1L]]
+  latent <- as.vector(.bt_random_effect_latent_names(block, block$n_groups, block$n_columns))
+  set.seed(1)
+  draws <- cbind(.generate_prior_sample_matrix(compiled$prior_list, 4L, seed = 1),
+                 matrix(stats::rnorm(4L * length(latent)), 4L, length(latent), dimnames = list(NULL, latent)))
+  sampled <- JAGS_formula_draws(draws, ~ x + z + (1 | g), "mu", data, plain, prior_random = sd_of(NULL))
+  shadowed <- JAGS_formula_draws(sampled, ~ x + z + (1 | g), "mu", data, plain, prior_random = sd_of(NULL),
+                                 model_data = list(mu__xREx__g_intercept = 1))
+  expect_identical(.bt_formula_state_constants(attr(shadowed, "formula_design")$mu$formula_scale), numeric())
+  group_effects <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = data, formula_target = "conditional")
+  expect_lt(max(abs(group_effects(shadowed) - group_effects(sampled))), 1e-10)
 
   # a formula without the attribute takes the fitted log(intercept); another
   # flag is refused
@@ -1466,6 +1535,21 @@ test_that("JAGS_formula_draws() keeps the point values and the log(intercept) th
   expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the 'log(intercept)' attribute of ",
     "'formula' (FALSE) is not the fitted one (TRUE) for parameter 'mu', so the draws would be reinterpreted. ",
     "Supply the formula the draws were fitted with."))
+  # also of the formula inside random_effects_formula(), which the compiler
+  # reads
+  fixed_part <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = data, formula_target = "fixed")
+  random <- prior_random(sd = prior("normal", list(0, 1), list(0, Inf)))
+  logged_random <- ~ (1 | g)
+  attr(logged_random, "log(intercept)") <- TRUE
+  positive <- positive["intercept"]
+  carried <- .tc_draws_fit(logged_random, positive, data, prior_random = random)
+  kept <- JAGS_formula_draws(carried, random_effects_formula(~ (1 | g)), "mu", data, positive, prior_random = random)
+  expect_true(attr(kept, "formula_design")$mu$log_intercept)
+  expect_lt(max(abs(fixed_part(kept) - fixed_part(carried))), 1e-10)
+  wrapped <- random_effects_formula(~ (1 | g))
+  attr(wrapped$formula, "log(intercept)") <- FALSE
+  expect_error(JAGS_formula_draws(carried, wrapped, "mu", data, positive, prior_random = random),
+               class = "BayesTools_refit_required")
 })
 
 test_that("JAGS_formula_draws() keeps the standardization the draws were fitted with", {
@@ -2549,5 +2633,23 @@ test_that("a plain zero prior is accepted as a component of a factor mixture and
         expect_identical(compiled, .tc_compile(case$formula, explicit_priors, data), info = info)
       }
     }
+  }
+})
+
+test_that("JAGS_formula_draws() compares the standardization of a date by its numbers", {
+
+  # a Date or POSIXct predictor rebuilt from its numeric values is the same
+  # standardized predictor; other values are refused
+  priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))
+  for(x in list(as.Date("2020-01-01") + 0:5, as.POSIXct("2020-01-01", tz = "UTC") + 0:5)){
+    numeric_rows <- data.frame(x = as.numeric(x))
+    draws <- .generate_prior_sample_matrix(.tc_compile(~ x, priors, numeric_rows)$prior_list, 4L, seed = 1)
+    dated <- JAGS_formula_draws(draws, ~ x, "mu", data.frame(x = x), priors, formula_scale = TRUE)
+    rebuilt <- JAGS_formula_draws(dated, ~ x, "mu", numeric_rows, priors, formula_scale = TRUE)
+    direct <- JAGS_formula_draws(draws, ~ x, "mu", numeric_rows, priors, formula_scale = TRUE)
+    evaluate <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = numeric_rows)
+    expect_lt(max(abs(evaluate(rebuilt) - evaluate(direct))), 1e-10)
+    expect_error(JAGS_formula_draws(dated, ~ x, "mu", transform(numeric_rows, x = x + 1), priors, formula_scale = TRUE),
+                 class = "BayesTools_refit_required")
   }
 })

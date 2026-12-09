@@ -486,11 +486,9 @@
 # in the term), and the coding of its variables (the effective codes of the
 # coded variables, the contrasts the model matrix recorded, also for logical
 # predictors, and the concrete contrast matrices and levels of the factors),
-# every coefficient prior outside the R-squared budgets keeps its multiplier
-# ('multiply_by') and point value by value, and every random-effect block
-# (matched by name) keeps its
-# columns, in order, their coding, its group levels in their order, its
-# covariance structure, and the multipliers of their SDs
+# and every random-effect block (matched by name) keeps its
+# columns, in order, their coding, its group levels in their order, and its
+# covariance structure
 # (the compiler keeps its latent layout, .bt_random_effect_rebuild_group_local());
 # otherwise they refuse with BayesTools_refit_required. The expression() terms
 # of the supplied 'formula'
@@ -500,8 +498,9 @@
 # deparse() text the fit used); other terms are a supplied formula that is not
 # the fitted one, refused as bridge sampling refuses it
 # (.bt_stop_formula_input_mismatch()).
-# The budgets and the standardization of the predictors are compared by the
-# caller (.bt_formula_rebuilt_R2_budget_check(), JAGS_formula_draws()).
+# The caller compares the standardization of the predictors, the budgets
+# (.bt_formula_rebuilt_R2_budget_check()) and the multipliers, scalars and
+# fixed values as resolved (.bt_formula_rebuilt_scalar_check()).
 .bt_formula_rebuilt_design_check <- function(stored, rebuilt, context, formula = NULL){
 
   by_name <- function(x){
@@ -557,42 +556,6 @@
       "data, and priors the draws were fitted with."
     )
   }
-  # the fixed coefficient priors outside the budgets (a budget compares its
-  # own, .bt_formula_rebuilt_R2_budget_check(), and a random-effect block the
-  # multipliers of its SD priors, '__xREx__', below) keep their multipliers
-  # ('multiply_by') and point values by value: the text of a number is that
-  # number (.bt_formula_multiplier_value()), an omitted multiplier 1, and a
-  # sampled prior has no point value (NA); a point given by an expression of
-  # other parameters (NULL) is the caller's, replayed from the supplied
-  # location (.bt_formula_point_finalize()); the scalar that a named
-  # multiplier reads is compared as resolved (JAGS_formula_draws())
-  fixed_priors <- function(design){
-    fixed <- design$prior_list[!grepl("__xREx__", names(design$prior_list), fixed = TRUE)]
-    Filter(function(prior) !is.prior.R2(prior) && is.null(attr(prior, "R2_budget", exact = TRUE)), fixed)
-  }
-  resolved <- function(prior){
-    multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
-    location <- if(is.prior.point(prior)) prior$parameters[["location"]]
-    list(multiplier = if(is.null(multiplier)) 1 else if(is.numeric(multiplier)) as.double(unname(multiplier)) else multiplier,
-         point = if(is.null(location)) NA_real_ else if(is.numeric(location)) as.double(location))
-  }
-  changed <- function(a, b) if(is.null(a) || is.null(b)) FALSE else
-    if(is.numeric(a) && is.numeric(b) && !anyNA(c(a, b))) any(abs(a - b) > 1e-8 * pmax(abs(a), abs(b))) else !identical(a, b)
-  fitted_priors <- fixed_priors(stored)
-  supplied_priors <- fixed_priors(rebuilt)
-  for(name in union(names(fitted_priors), names(supplied_priors))){
-    fitted <- resolved(fitted_priors[[name]])
-    supplied <- resolved(supplied_priors[[name]])
-    for(what in names(fitted)) if(changed(fitted[[what]], supplied[[what]])){
-      text <- function(value) if(identical(value, NA_real_)) "none (a sampled prior)" else deparse(value)
-      .bt_stop_refit_required(
-        context, ": the supplied priors give '", name, "' of '", stored$parameter, "' the ",
-        c(multiplier = "'multiply_by' ", point = "point value ")[[what]], text(supplied[[what]]), " instead of the fitted ",
-        text(fitted[[what]]), ", so its coefficients would be ", c(multiplier = "rescaled", point = "reinterpreted")[[what]],
-        ". Supply the priors the draws were fitted with."
-      )
-    }
-  }
   structure <- function(random_term){
     tryCatch(.bt_random_effect_structure(random_term), error = function(error) NULL)
   }
@@ -627,21 +590,6 @@
         "' of '", stored$parameter, "' the covariance structure '", structure(rebuilt_random[[i]]),
         "', but the draws were sampled with '", structure(stored_random[[i]]), "', so its random ",
         "effects would be read as other effects. Supply the formula the draws were fitted with."
-      )
-    }
-    if(!identical(stored_random[[i]]$sd_multiply_by, rebuilt_random[[i]]$sd_multiply_by)){
-      # (a block a budget owns takes its multipliers from the budget, whose
-      # refusal names the budget's part, such as its 'sigma')
-      if(!is.null(stored_random[[i]]$sd_binding$R2)){
-        .bt_formula_rebuilt_R2_budget_check(stored, rebuilt, context)
-      }
-      .bt_stop_refit_required(
-        context, ": the formula inputs give random-effect block '",
-        stored_random[[i]]$block_name, "' of '", stored$parameter,
-        "' other 'multiply_by' multipliers of its SDs than the design the draws carry (",
-        .bt_random_sd_multiplier_change(stored_random[[i]], rebuilt_random[[i]]),
-        "), so its random effects would be rescaled. Supply the prior_random() ",
-        "the draws were fitted with."
       )
     }
     # the comparisons of bridge sampling, on what the draws mean
@@ -686,149 +634,252 @@
 }
 
 # The same routes keep the draws of a design with prior_R2() budgets only when
-# the rebuilt design keeps every fitted budget as a whole: its R-squared
-# priors (terms with their metric and map, total, allocation, gate core with
-# the dilution table, model, units and gates in stored order) and the
-# R-squared binding of every block it owns (sd_binding$R2); otherwise they
-# refuse with BayesTools_refit_required. The budgets are compared as
-# resolved, each number on its own scale at 1e-8: a symmetric moment matrix
-# (a metric) by its scales sqrt(diag) relatively and its correlations
-# absolutely, a map by rows relative to the largest entry of the row, a
-# logarithm by its difference, other numbers relatively; the rest exactly.
-# What only records how a budget was written is not compared: the row weights
-# themselves (their effect is in the constants), whether the terms were
-# resolved from the formula ('implicit'), the declared allocation and
-# children weights of R2_random() (resolved in the concentrations and
-# children records; positional concentrations are bound to the term names),
-# the ranges of chain starts ('init_range'), the dilution diagnostics,
-# callbacks, environments, and source references; an omitted dilution
-# exponent is 0 (.bt_R2_budget_dilution()). A field that an earlier version
-# did not record reads as this version reads it: an absent gate action as
-# "redistribute", an absent closed probability of a gate as 1 - p; the gate
-# action is compared where it binds (in the units, core and gating records),
-# not in the budget and total records that also hold it where it has no
-# effect.
+# the rebuilt budgets bind the coordinates of the draws as the fitted ones and
+# took the same constants from the data rows (per budget: owned terms by
+# .bt_R2_term_key() with their units, owned blocks, the positional order of
+# units, children and gates, a spike, the source, a point fixed share, and
+# the metric, second moments and log_D at 1e-8; the contract,
+# jags-formula.md, lists the rules); otherwise they refuse with
+# BayesTools_refit_required. The rest of a budget is not compared: the
+# rebuilt design carries the fitted records
+# (.bt_formula_rebuild_fitted_budgets()), and its 'sigma' is compared with
+# the other multipliers (.bt_formula_rebuilt_scalar_check()).
 .bt_formula_rebuilt_R2_budget_check <- function(stored, rebuilt, context){
 
-  records <- function(design){
-    blocks <- .bt_formula_design_random_effects(design)
-    bindings <- stats::setNames(lapply(blocks, function(random_term) random_term$sd_binding$R2),
-                                vapply(blocks, function(random_term) paste("block", random_term$block_name), ""))
-    c(Filter(function(prior) is.prior.R2(prior) || !is.null(attr(prior, "R2_budget", exact = TRUE)),
-             design$prior_list), Filter(Negate(is.null), bindings))
-  }
-  # the elements of a list (by name, else position) and the attributes
-  # ("@name") of an object, without what legitimately differs (and the terms
-  # a budget declares as a set: the units hold their order)
-  fields <- function(x){
-    if(inherits(x, c("R2_model", "R2_random"))) x$weights <- NULL
-    if(inherits(x, "BayesTools_R2_budget")){
-      x$terms <- sort(x$terms, method = "radix")
-      x$dilution <- .bt_R2_budget_dilution(x)
-      x[c("implicit", "allocation", "total_init_range")] <- NULL
-    }
-    if(is.list(x)){
-      # (the gate action binds through the units, core and gating records)
-      if(inherits(x, "BayesTools_R2_budget") || identical(x[["role"]], "total")) x$gate_action <- NULL
-      if(is.numeric(x[["p"]]) && is.null(x[["q"]])) x$q <- 1 - x[["p"]]
-      if(is.numeric(x[["pi"]]) && is.null(x[["pi_closed"]])) x$pi_closed <- 1 - x[["pi"]]
-      if("log_D" %in% names(x)) x[c("status", "error", "ambiguity", "geometry")] <- NULL
-    }
-    kept <- as.list(attributes(x))
-    kept[c(if(is.list(x)) "names", "srcref", ".Environment", "init_range")] <- NULL
-    names(kept) <- sprintf("@%s", names(kept))
-    if(!is.list(x)){
-      return(kept)
-    }
-    keys <- if(is.null(names(x))) character(length(x)) else names(x)
-    keys[!nzchar(keys)] <- sprintf("[%d]", which(!nzchar(keys)))
-    c(stats::setNames(as.list(unclass(x)), keys), kept)
-  }
-  # the path of the first field in which 'x' and 'y' differ, NULL if none
-  # (named vectors by name)
-  differs <- function(x, y, path){
-    if((is.function(x) || is.environment(x)) && (is.function(y) || is.environment(y))){
-      return(NULL)
-    }
-    by_name <- function(z) if(is.atomic(z) && is.null(dim(z)) && !is.null(names(z)) && !anyDuplicated(names(z))){
-      z[order(names(z), method = "radix")]
-    }else z
-    x <- by_name(x)
-    y <- by_name(y)
-    if(is.numeric(x) && is.numeric(y) && length(x) == length(y)){
-      a <- as.vector(x)
-      b <- as.vector(y)
-      finite <- is.finite(a) & is.finite(b)
-      moments <- function(m) isSymmetric(unname(m)) && all(diag(m) > 0)
-      scale <- if(startsWith(path[[length(path)]], "log_")) rep(1, length(a)) else pmax(abs(a), abs(b))
-      if(is.matrix(x) && identical(dim(x), dim(y)) && all(finite)){
-        if(moments(x) && moments(y)){
-          # (the scales, then the correlations, so that the zero entries of a
-          # balanced design carry no rounding noise)
-          size_x <- sqrt(diag(x))
-          size_y <- sqrt(diag(y))
-          a <- c(size_x, x / outer(size_x, size_x))
-          b <- c(size_y, y / outer(size_y, size_y))
-          scale <- c(pmax(size_x, size_y), rep(1, length(x)))
-        }else{
-          scale <- rep(pmax(apply(abs(x), 1L, max), apply(abs(y), 1L, max)), ncol(x))
-        }
-        finite <- rep(TRUE, length(a))
+  key <- function(labels) if(length(labels)) .bt_R2_term_key(labels) else character()
+  sorted <- function(x) if(is.null(names(x))) x else x[order(names(x), method = "radix")]
+  budgets <- function(design){
+    priors <- design$prior_list
+    owned <- Filter(function(random_term) !is.null(random_term$sd_binding$R2),
+                    .bt_formula_design_random_effects(design))
+    records <- .bt_R2_budget_records(priors)
+    names(records) <- vapply(records, `[[`, character(1), "name")
+    lapply(records, function(record){
+      blocks <- Filter(function(random_term) identical(random_term$sd_binding$R2$budget, record$name), owned)
+      units <- if(!is.null(record$core$unit_term)) key(record$core$unit_term) else{
+        positions <- character(record$n_units)
+        for(unit in c(record$terms, record$random_units)) positions[unit$units] <- key(unit$key)
+        positions
       }
-      if(!identical(a[!finite], b[!finite]) || any(abs(a - b)[finite] > 1e-8 * scale[finite])) return(path)
-    }else if((!is.list(x) || !is.list(y)) && !identical(x, y)){
-      return(path)
-    }
-    x <- fields(x)
-    y <- fields(y)
-    for(field in union(names(x), names(y))){
-      found <- differs(x[[field]], y[[field]], c(path, field))
-      if(!is.null(found)) return(found)
-    }
-    NULL
+      children <- Filter(function(unit) length(unit$children) > 1L, record$random$records)
+      shares <- Filter(function(prior){
+        attribute <- attr(prior, "R2_budget", exact = TRUE)
+        identical(attribute$name, record$name) && identical(attribute$role, "fixed_share")
+      }, priors)
+      list(
+        terms    = sorted(stats::setNames(lengths(lapply(record$terms, `[[`, "units")),
+                                          key(vapply(record$terms, `[[`, character(1), "key")))),
+        blocks   = sort(vapply(blocks, `[[`, character(1), "block_name"), method = "radix"),
+        units    = if(isTRUE(record$n_units > 1L)) units,
+        children = stats::setNames(lapply(children, function(unit) vapply(unit$children, function(child) paste(child$block, child$key), "")),
+                                   key(vapply(children, `[[`, character(1), "key"))),
+        gates    = if(!is.null(record$core$gates)) list(key(record$core$gates$gated), !is.null(record$core$gates$spike)),
+        source   = c(record$source$kind, if(identical(record$source$kind, "parameter")) record$source$name),
+        shares   = sorted(stats::setNames(lapply(shares, function(prior){
+          if(is.prior.point(prior)) as.double(prior$parameters[["location"]]) else NA_real_
+        }), key(vapply(shares, function(prior) attr(prior, "R2_budget", exact = TRUE)$term, character(1))))),
+        metric   = stats::setNames(lapply(record$terms, function(term) priors[[term$parameter]]$metric),
+                                   key(vapply(record$terms, `[[`, character(1), "key"))),
+        moments  = stats::setNames(lapply(blocks, function(random_term) sorted(random_term$sd_binding$R2$second_moments)),
+                                   vapply(blocks, `[[`, character(1), "block_name")),
+        log_D    = record$core$gates$dilution$log_D
+      )
+    })
   }
-  # (plain words for the first differing field, by the first group, in this
-  # order, that holds a field of its path, else its name; the role of a
-  # total, allocation, fixed-share or children prior for its parameters)
-  words <- list(
-    "the constants from the data rows and their weights" = c("metric", "map", "second_moments", "log_D", "log_slab"),
-    "its residual scale 'sigma'" = c("sigma", "@multiply_by"), "its gate action" = "gate_action",
-    "its fixed share" = c("fixed_share", "fixed_share_prior"),
-    "its random-effect split" = c("random", "weights"),
-    "its gates" = c("gates", "gating", "inclusion", "inclusion_spec"),
-    "its total" = c("source", "variance_source", "a", "b", "total_inclusion"),
-    "its terms or their order" = c("terms", "units", "unit_term", "budget_terms", "owned_fixed", "unit", "children"),
-    "its allocation" = c("alpha", "unit_alpha")
-  )
-  roles <- c(total = "its total", allocation = "its allocation", fixed_share = "its fixed share",
-             children = "its random-effect split")
-  fitted <- records(stored)
-  supplied <- records(rebuilt)
+  # (numbers within 1e-8 of 'scale', by default relatively; the nonfinite ones
+  # exactly)
+  same <- function(x, y, scale = pmax(abs(x), abs(y))){
+    x <- as.double(x)
+    y <- as.double(y)
+    finite <- is.finite(x) & is.finite(y)
+    length(x) == length(y) && identical(x[!finite], y[!finite]) &&
+      all(abs(x - y)[finite] <= 1e-8 * rep_len(scale, length(x))[finite])
+  }
+  same_metric <- function(x, y){
+    scales_x <- sqrt(diag(as.matrix(x)))
+    scales_y <- sqrt(diag(as.matrix(y)))
+    identical(dim(x), dim(y)) && same(scales_x, scales_y) &&
+      same(x / outer(scales_x, scales_x), y / outer(scales_y, scales_y), 1)
+  }
+  fitted <- budgets(stored)
+  supplied <- budgets(rebuilt)
   for(name in union(names(fitted), names(supplied))){
-    path <- differs(fitted[[name]], supplied[[name]], name)
-    if(is.null(path)) next
-    record <- if(is.null(fitted[[name]])) supplied[[name]] else fitted[[name]]
-    owner <- attr(record, "R2_budget", exact = TRUE)
-    what <- if(length(path) == 1L) "its terms or their order" else
-      if(path[[2L]] %in% c("parameters", "truncation") && isTRUE(owner$role %in% names(roles))) roles[[owner$role]] else
-        c(names(words)[vapply(words, function(group) any(path %in% group), logical(1))],
-          paste("its", gsub("_", " ", path[[length(path)]])))[[1L]]
-    # (the action the draws were fitted with: one that an earlier version did
-    # not record redistributes)
-    if(identical(what, "its gate action")){
-      action <- fitted[[name]]
-      for(field in path[-1L]) action <- fields(action)[[field]]
-      what <- paste0(what, ", fitted as gate_action = \"", if(is.null(action)) "redistribute" else action, "\"")
+    x <- fitted[[name]]
+    y <- supplied[[name]]
+    what <- if(is.null(x) || is.null(y) || !identical(x[c("terms", "blocks", "units", "children")],
+                                                       y[c("terms", "blocks", "units", "children")])){
+      "its terms or their order"
+    }else if(!identical(x$gates, y$gates)){
+      "its gates"
+    }else if(!identical(x$source, y$source)){
+      "its total"
+    }else if(!identical(names(x$shares), names(y$shares)) ||
+             !all(mapply(function(a, b) (is.na(a) && is.na(b)) || same(a, b), x$shares, y$shares))){
+      "its fixed share"
+    }else if(!all(mapply(same_metric, x$metric, y$metric[names(x$metric)])) ||
+             !all(mapply(function(a, b) identical(names(a), names(b)) && same(a, b), x$moments, y$moments[names(x$moments)])) ||
+             (length(x$log_D) && length(y$log_D) && !same(x$log_D, y$log_D, 1))){
+      "the constants from the data rows and their weights"
     }
-    .bt_stop_refit_required(
-      context, ": the supplied formula, data, weights, or priors change the R-squared budget '",
-      if(!is.null(owner)) owner$name else if(is.list(record$budget)) record$budget$name else record$budget,
-      "' of '", stored$parameter, "' that the draws were fitted with (", what, "), so the draws would be ",
-      "reinterpreted. Supply the formula, data, weights and priors the draws were fitted with."
-    )
+    if(!is.null(what)){
+      .bt_formula_rebuilt_R2_stop(context, name, stored$parameter, what)
+    }
   }
 
   invisible(TRUE)
+}
+
+.bt_formula_rebuilt_R2_stop <- function(context, budget, parameter, what){
+
+  .bt_stop_refit_required(
+    context, ": the supplied formula, data, weights, or priors change the R-squared budget '", budget,
+    "' of '", parameter, "' that the draws were fitted with (", what, "), so the draws would be ",
+    "reinterpreted. Supply the formula, data, weights and priors the draws were fitted with."
+  )
+}
+
+# The same routes keep the draws only when the rebuilt design gives each
+# multiplier and fixed value of the fitted design its fitted value as
+# resolved (the closed list of the contract, jags-formula.md); otherwise they
+# refuse with BayesTools_refit_required. A multiplier resolves to 1, a
+# number, the text of an expression or indexed node, a scalar (fitted:
+# 'constants' or a point of 'model_priors'; supplied: 'model_data', a point
+# of 'prior_list', else the fitted one) or a parameter name; a fitted name
+# that is neither is compared as written. A point value (of a coefficient
+# outside the budgets, or of an SD) is a number, an expression of numbers, or
+# "sampled"; a point of other parameters is the caller's.
+.bt_formula_rebuilt_scalar_check <- function(stored, rebuilt, constants, model_data, prior_list,
+                                             model_priors, draw_names, context){
+
+  parameter <- stored$parameter
+  point <- .bt_formula_numeric_point
+  fitted_value <- function(name){
+    prior <- model_priors[[name]]
+    if(name %in% names(constants)) constants[[name]] else if(!is.null(point(prior))) point(prior) else
+      if(name %in% draw_names || (is.prior(prior) && !is.prior.point(prior))) name
+  }
+  supplied_value <- function(name){
+    data <- model_data[[name]]
+    if(is.numeric(data) && length(data) == 1L && is.null(dim(data)) && is.finite(data)) as.double(data) else
+      if(!is.null(point(prior_list[[name]]))) point(prior_list[[name]]) else
+        if(name %in% names(constants)) constants[[name]] else name
+  }
+  effective <- function(multiply_by, resolve){
+    value <- .bt_formula_multiplier_value(multiply_by)
+    if(is.null(value)) 1 else if(is.numeric(value)) as.double(unname(value)) else
+      if(.bt_formula_multiplier_is_expression(value)) c(expression = value) else
+        if(grepl("[", value, fixed = TRUE)) c(node = value) else resolve(value)
+  }
+  fixed_value <- function(prior){
+    if(!is.prior.point(prior)) return("sampled")
+    location <- prior$parameters[["location"]]
+    if(is.expression(location) && length(location) == 1L && !length(.bt_formula_expression_symbols(location[[1L]]))){
+      location <- tryCatch(eval(location[[1L]], baseenv()), error = function(error) NULL)
+    }
+    if(is.numeric(location) && all(is.finite(location))) as.double(location)
+  }
+  differs <- function(x, y) !is.null(x) && !is.null(y) && !(if(is.numeric(x) && is.numeric(y))
+    length(x) == length(y) && all(abs(x - y) <= 1e-8 * pmax(abs(x), abs(y))) else identical(x, y))
+  text <- function(value) if(is.numeric(value)) deparse(value) else
+    paste0(if(is.null(names(value))) "parameter" else names(value), " '", value, "'")
+  refuse <- function(...) .bt_stop_refit_required(context, ": the supplied ", ...)
+  # the slots: the coefficient priors (outside the budget entries) and the
+  # SDs of the blocks, by the name of the block and their position
+  slots <- function(design){
+    priors <- design$prior_list[!grepl("__xREx__", names(design$prior_list), fixed = TRUE)]
+    priors <- Filter(function(prior) is.prior.R2(prior) || is.null(attr(prior, "R2_budget", exact = TRUE)), priors)
+    out <- lapply(priors, function(prior) list(multiply_by = attr(prior, "multiply_by", exact = TRUE), prior = prior))
+    for(block in .bt_formula_design_random_effects(design)) for(column in seq_along(block$sd_parameter_names)){
+      out[[paste0(block$block_name, "[", column, "]")]] <- list(block = block, sd = block$sd_parameter_names[[column]],
+        multiply_by = if(column <= length(block$sd_multiply_by)) block$sd_multiply_by[[column]])
+    }
+    out
+  }
+  fitted_slots <- slots(stored)
+  supplied_slots <- slots(rebuilt)
+  for(name in intersect(names(fitted_slots), names(supplied_slots))){
+    slot <- fitted_slots[[name]]
+    block <- slot$block
+    fitted <- effective(slot$multiply_by, fitted_value)
+    supplied <- effective(supplied_slots[[name]]$multiply_by, supplied_value)
+    if(is.null(fitted)){
+      fitted <- .bt_formula_multiplier_value(slot$multiply_by)
+      supplied <- .bt_formula_multiplier_value(supplied_slots[[name]]$multiply_by)
+      if(is.null(supplied)) supplied <- 1
+    }
+    if(differs(fitted, supplied)){
+      scalar <- .bt_formula_multiplier_value(slot$multiply_by)
+      if(is.numeric(fitted) && is.numeric(supplied) && is.character(scalar) &&
+         identical(scalar, .bt_formula_multiplier_value(supplied_slots[[name]]$multiply_by))){
+        refuse("model_data or priors give the scalar '", scalar, "' that multiplies ",
+               if(is.null(block)) "terms" else "the random-effect SDs", " of '", parameter, "' the value ",
+               deparse(supplied), " instead of the fitted ", deparse(fitted), ", so the draws would be rescaled. ",
+               "Supply the model_data and priors the draws were fitted with.")
+      }
+      budget <- if(is.null(block)){
+        if(is.prior.R2(slot$prior)) slot$prior$budget$name
+      }else block$sd_binding$R2$budget
+      if(!is.null(budget)) .bt_formula_rebuilt_R2_stop(context, budget, parameter, "its residual scale 'sigma'")
+      from_data <- .bt_formula_multiplier_value(supplied_slots[[name]]$multiply_by)
+      from_data <- is.character(from_data) && from_data %in% names(model_data)
+      if(is.null(block)) refuse(
+        if(from_data) "model_data give '" else "priors give '", name, "' of '", parameter, "' the 'multiply_by' ",
+        text(supplied), " instead of the fitted ", text(fitted), ", so its coefficients would be rescaled. Supply the ",
+        if(from_data) "model_data and ", "priors the draws were fitted with.")
+      refuse(
+        "prior_random() gives random-effect block '", block$block_name, "' of '", parameter, "' other 'multiply_by' ",
+        "multipliers of its SDs than the design the draws carry (",
+        .bt_random_sd_multiplier_change(block, supplied_slots[[name]]$block), "), so its random effects would be ",
+        "rescaled. Supply the prior_random() the draws were fitted with.")
+    }
+    if(is.null(block)){
+      if(is.prior.R2(slot$prior)) next
+      fitted <- fixed_value(slot$prior)
+      supplied <- fixed_value(supplied_slots[[name]]$prior)
+    }else if(is.null(block$sd_binding$R2) && !.bt_random_effect_has_row_indexed_external_sd(block)){
+      fitted <- fitted_value(slot$sd)
+      if(is.character(fitted)) fitted <- "sampled"
+      supplied <- point(prior_list[[supplied_slots[[name]]$sd]])
+      if(is.null(supplied)) supplied <- "sampled"
+    }else next
+    if(differs(fitted, supplied)){
+      value <- function(x) if(is.numeric(x)) deparse(x) else "none (a sampled prior)"
+      refuse("priors give ", if(is.null(block)) paste0("'", name, "'") else paste0("the SD '", slot$sd,
+             "' of random-effect block '", block$block_name, "'"), " of '", parameter, "' the point value ",
+             value(supplied), " instead of the fitted ", value(fitted), ", so its ",
+             if(is.null(block)) "coefficients" else "random effects", " would be reinterpreted. Supply the ",
+             "priors the draws were fitted with.")
+    }
+  }
+
+  invisible(TRUE)
+}
+
+# The design 'rebuilt' from supplied inputs with the R-squared budgets of the
+# fitted design 'stored' (whose draws were sampled under them): every budget
+# entry of its prior list (the bound term priors and the total, allocation,
+# core, fixed-share and children entries) and, of each block a budget owns
+# (matched by name), its 'sd_binding$R2' and SD multipliers.
+.bt_formula_rebuild_fitted_budgets <- function(stored, rebuilt){
+
+  budget_entry <- function(prior){
+    is.prior.R2(prior) || is.prior.R2_budget(prior) || !is.null(attr(prior, "R2_budget", exact = TRUE))
+  }
+  fitted <- Filter(budget_entry, stored$prior_list)
+  rebuilt$prior_list <- rebuilt$prior_list[!vapply(rebuilt$prior_list, budget_entry, logical(1)) |
+                                             names(rebuilt$prior_list) %in% names(fitted)]
+  rebuilt$prior_list[names(fitted)] <- fitted
+  stored_blocks <- .bt_formula_design_random_effects(stored)
+  for(i in seq_along(rebuilt$random_effects)){
+    fitted_block <- Find(function(random_term) identical(random_term$block_name, rebuilt$random_effects[[i]]$block_name),
+                         stored_blocks)
+    if(!is.null(fitted_block$sd_binding$R2)){
+      rebuilt$random_effects[[i]]$sd_binding$R2 <- fitted_block$sd_binding$R2
+      rebuilt$random_effects[[i]]["sd_multiply_by"] <- list(fitted_block$sd_multiply_by)
+    }
+  }
+
+  rebuilt
 }
 
 # A rebuild for existing draws evaluates them with the fitted SD callbacks: a

@@ -385,13 +385,15 @@
 }
 
 # The SD record a rebuild for existing draws compares: that of bridge
-# sampling, except that a one-column block compares the sources of its SD
-# (kind, and the name of an external source) and their allocation without the
-# SD names, which an own SD takes from the structure (a one-column diag(),
-# us(), or id() block is one block).
+# sampling without the multipliers of the SDs (compared as resolved,
+# .bt_formula_rebuilt_scalar_check()), except that a one-column block
+# compares the sources of its SD (kind, and the name of an external source)
+# and their allocation without the SD names, which an own SD takes from the
+# structure (a one-column diag(), us(), or id() block is one block).
 .bt_random_effect_rebuilt_sd_metadata <- function(random_term){
 
   record <- .bt_JAGS_bridge_scale_metadata(random_term)
+  record$sd_multiply_by <- NULL
   if(!isTRUE(random_term$n_columns == 1L)){
     return(record)
   }
