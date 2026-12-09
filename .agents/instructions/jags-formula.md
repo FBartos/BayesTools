@@ -2031,7 +2031,9 @@ multiplies its declared SD), as are the applied
 correlations of such a block (the signed effective covariance). An SD,
 variance or correlation takes its declarations, gating and the multipliers
 it requires of supplied draws (checked before the other coordinates) from
-the columns its own rows combine; a block without a modifier builds no map,
+the columns its own rows combine, and under `TRUE` a supplied one without
+that route refuses by name a block multiplier its declared evaluation
+reads; a block without a modifier builds no map,
 and a modified block without one refuses its applied original-scale
 quantities (`BayesTools_formula_transform_unavailable`). The other
 applied correlations are the declared ones times the signs of the multipliers

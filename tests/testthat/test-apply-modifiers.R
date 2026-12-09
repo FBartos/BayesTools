@@ -374,6 +374,8 @@ test_that("the original-scale SDs of a block with two multipliers are those of t
   supplied <- function(name) parameter_draws(fit, am_resolve(fit, name, TRUE, TRUE), model_samples = samples)
   am_expect_close(as.numeric(as.matrix(supplied("(mu) sd(x)"))), sd_slope, 1e-10)
   expect_error(supplied("(mu) sd(intercept)"), "'sigma'", class = "BayesTools_apply_modifiers_missing")
+  # the correlation (no modifier: its declared evaluation reads sigma) too
+  expect_error(supplied(original_correlation), "'sigma'", class = "BayesTools_apply_modifiers_missing")
 
   # the fitted-scale SDs: each its own multiplier
   am_expect_close(am_draws(fit, "(mu) sd(intercept)", FALSE, TRUE), sigma * s0)

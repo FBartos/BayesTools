@@ -733,15 +733,16 @@
 }
 
 # Refuses applied quantities whose multipliers 'names' the draws lack (as
-# the other unmonitored sources of a quantity, with the refit request).
-.bt_apply_modifiers_missing_stop <- function(what, names){
+# the other unmonitored sources of a quantity, with the refit request);
+# 'declared' FALSE when the declared quantity reads them too.
+.bt_apply_modifiers_missing_stop <- function(what, names, declared = TRUE){
 
   them <- if(length(names) > 1L) "them" else "it"
   .bt_stop_refit_required(
     "The applied ", what, " unavailable: the draws lack the 'multiply_by' multiplier",
     if(length(names) > 1L) "s", " ", paste0("'", names, "'", collapse = ", "),
-    ". Supply draws with ", them, " or refit the model with ", them, " monitored, or use ",
-    "the declared quantities ('apply_modifiers = FALSE').",
+    ". Supply draws with ", them, " or refit the model with ", them, " monitored",
+    if(declared) ", or use the declared quantities ('apply_modifiers = FALSE')", ".",
     class  = c("BayesTools_apply_modifiers_missing", "BayesTools_apply_modifiers_unavailable",
                "BayesTools_missing_monitored_columns"),
     fields = list(multipliers = names)

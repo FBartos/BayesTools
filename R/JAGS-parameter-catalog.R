@@ -968,22 +968,31 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }
 
   key <- quantities$extraction_key[[1L]]
-  # the draws of the multipliers of an applied quantity evaluated from the
-  # effective covariance of its block, chains in order
-  # (.apply_random_sd_unscale(), which leaves the columns of a multiplier
-  # the draws lack unavailable): a multiplier the quantity needs is refused
-  # by name before the coordinates are validated, and the multipliers of the
-  # block are read from them alone
+  # the multipliers an applied random-effect quantity reads, refused by name
+  # before the coordinates are validated: those of a quantity evaluated from
+  # the effective covariance of its block (their draws, chains in order, are
+  # read by .apply_random_sd_unscale(), which leaves the columns of a
+  # multiplier the draws lack unavailable; the other multipliers of the
+  # block are not required), and the block multipliers that the declared
+  # evaluation of a supplied quantity without that route reads
   modifier_state <- NULL
-  if(apply_modifiers && identical(key$modifier$route, "effective") && length(key$modifier$nodes) > 0L){
-    modifier_state <- .bt_apply_modifiers_state(object, key$modifier$nodes, model_samples)
-    found <- c(colnames(modifier_state), .bt_parameter_coordinates_base(colnames(modifier_state)))
-    if(!all(key$modifier$nodes %in% found)){
-      .bt_apply_modifiers_missing_stop(paste0("quantity '", quantities$canonical_name, "' is"),
-                                       setdiff(key$modifier$nodes, found))
-    }
+  effective <- apply_modifiers && identical(key$modifier$route, "effective")
+  if(effective || (apply_modifiers && !is.null(model_samples) && identical(key$type, "random_summary"))){
     block_multipliers <- .bt_random_effect_sd_multiplier_parameters(.bt_parameter_catalog_find_random_term(object, key))
-    key$dependencies <- key$dependencies[!.bt_parameter_coordinates_base(key$dependencies) %in% block_multipliers]
+    needed <- if(effective) key$modifier$nodes else
+      intersect(.bt_parameter_coordinates_base(key$dependencies), block_multipliers)
+    if(length(needed) > 0L){
+      state <- .bt_apply_modifiers_state(object, needed, model_samples)
+      found <- c(colnames(state), .bt_parameter_coordinates_base(colnames(state)))
+      if(!all(needed %in% found)){
+        .bt_apply_modifiers_missing_stop(paste0("quantity '", quantities$canonical_name, "' is"),
+                                         setdiff(needed, found), declared = effective)
+      }
+      if(effective) modifier_state <- state
+    }
+    if(effective){
+      key$dependencies <- key$dependencies[!.bt_parameter_coordinates_base(key$dependencies) %in% block_multipliers]
+    }
   }
   dependencies <- if(identical(quantities$definedness, "positive_block_variance")){
     term <- .bt_parameter_catalog_find_random_term(object, key)
