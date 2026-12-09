@@ -29,7 +29,7 @@
 - `hypothesis_BF()` tests statements on several levels of a factor term of a `prior_R2()` budget, such as `f[b] > f[c]`, as statements on one factor
 - `prior_jeffreys()` adds the improper Jeffreys location and scale priors for scalar parameters and formula intercepts
 - `JAGS_fit()` gains `sampler_policy`: `"default"` applies BayesTools' rules for what a call leaves undeclared, `"jags"` uses only JAGS' own samplers
-- `JAGS_fit(sampler_policy = "default")` samples the full-model R-squared of a gated `prior_R2()` budget under `gate_action = "remove"` with a dedicated sampler
+- `JAGS_fit(sampler_policy = "default")` samples the full-model R-squared of a `prior_R2()` budget that can lack some of its terms under `gate_action = "remove"` with a dedicated sampler
 - `prior_random(parameterization = )` defaults to `NULL` (no declaration, sampled as `"noncentered"`)
 - `JAGS_summarize_draws()` summarizes a matrix of posterior draws with the estimates and MCMC diagnostics of the estimates tables
 - `JAGS_formula_design_matrix()` returns the design matrix of the fixed-effect terms or of a random-effect block of a fitted formula for given data, on the fitted or the original scale of standardized predictors

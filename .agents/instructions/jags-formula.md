@@ -637,9 +637,14 @@ factories give the core (and the free nodes of its declared blocks), and after
 them proposes a move that keeps W_o and the open shares p_O: E' ~ Gamma(A),
 the open share S' from p(S | W_o) (an exact Beta draw at a = A, otherwise
 three slice steps in logit S), q_C' ~ Dirichlet, accepted with the
-likelihood ratio of the core's stochastic children (one when only the
-generated formula reads the core). It declines with a recorded reason
-otherwise. `attr(fit, "sampler_declarations")$r2_orbit` records each
+likelihood ratio of the core's stochastic children. The ratio is 1 when only
+the budget's own coefficients read the core, and below 1 where another node
+reads the full total, an `eta` or an allocation (such as
+`R2_model(sigma = "<total>_full")` of a second formula, or user syntax). It
+declines with a recorded reason otherwise. A declaration whose total is
+observed or fixed in the user's syntax is not examined (the factory starts
+from free totals): it leaves no decline, and its record has the status
+`"not reported"`. `attr(fit, "sampler_declarations")$r2_orbit` records each
 declaration, the decision, the embedded samplers and the move's counters
 (adaptation, burn-in and sampling; summed over workers and runs). The
 decision is that of the latest run: an extension compiles the model again
@@ -656,10 +661,9 @@ reads `(r, eta)` only through `(W_o, p_O)`, and the move changes only the
 coordinates these leave free (`E`, `S` at fixed `W_o`, `q_C`), drawing `E`
 and `q_C` exactly from their conditionals and `S` exactly at `a = A` or by
 slice steps that leave its conditional invariant. The proposal is reversible
-under the prior of `(r, eta)` and accepted with the likelihood ratio (one on
-every model BayesTools writes), so the move is a valid update of the full
-conditional. A fit without the rule has the model text, samplers and draws
-of a fit without the sampler.
+under the prior of `(r, eta)` and accepted with the likelihood ratio, so the
+move is a valid update of the full conditional. A fit without the rule has the
+model text, samplers and draws of a fit without the sampler.
 
 The sampler policy (`sampler_policy` of `JAGS_fit()`,
 `R/JAGS-sampler-policy.R`; decided by the maintainer on 2026-12-04) is `NULL`,

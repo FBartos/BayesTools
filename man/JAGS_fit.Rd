@@ -568,7 +568,12 @@ at least two units whose model can lack some of its terms (inclusion
 gates, a spike-and-slab total, or terms the formula lacks) gets a
 sampler that redraws the part of the budget held by closed and absent
 terms, which the likelihood does not see. The posterior is the same, and
-the full-model R-squared \code{<name>{full}} mixes faster. Other fits
+the full-model R-squared \code{<name>{full}} mixes faster.
+\code{attr(fit, "sampler_declarations")$r2_orbit} records each such
+budget, whether the sampler took it (\code{"owned"}) or not
+(\code{"declined"}, with the \code{reason}), and the sampler's counters; a
+budget whose total the model syntax observes or fixes is not examined
+and has the status \code{"not reported"}, without a reason. Other fits
 under \code{"default"} equal the fit without a policy except for its
 record. \code{"jags"} is the way back to the stock samplers
 of JAGS: no sampler of the BayesTools JAGS module and no policy
