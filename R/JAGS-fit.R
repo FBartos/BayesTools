@@ -30,7 +30,10 @@
 #' as the scalar source of the blocks of several formulas is refused before
 #' sampling with an error of class `BayesTools_random_sd_source_unavailable`
 #' (also `BayesTools_random_effects_error`); a row-shaped source is not
-#' affected.
+#' affected. A source whose declared prior, or the component of it that a
+#' generated node has, admits negative values or has a support that cannot
+#' be established is refused before sampling with class
+#' `BayesTools_random_sd_source_support` (see [random_sd_source()]).
 #' @param formula_random_effects_compile_list optional named list of
 #' `random_effects_compile()` objects controlling which formula random-effect
 #' blocks are sampled and which are compiled as marginalized structural blocks.
@@ -968,14 +971,14 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   if(!is.null(formula_list)){
 
     # obtain settings for each formula (JAGS_formula(), whose random-effect
-    # blocks also see the priors of the model's parameters and those the
-    # other formulas declare: whether a named SD multiplier or the external
-    # total of an R-squared budget can be zero decides their
-    # parameterization)
-    formula_output <- list()
+    # blocks also see the priors of the model's parameters and those of the
+    # other formulas: whether a named SD multiplier or the external total of
+    # an R-squared budget can be zero decides their parameterization; and
+    # whose diluted R-squared budgets see them with the model data: the law of
+    # a character multiplier decides the role of its term)
     fit_call <- sys.call()
-    for(parameter in names(formula_list)){
-      formula_output[[parameter]] <- .bt_JAGS_formula_report_call(.bt_JAGS_formula_compile(
+    compile_formula <- function(parameter, model_prior_list, fixed_only = FALSE){
+      .bt_JAGS_formula_report_call(.bt_JAGS_formula_compile(
         formula        = formula_list[[parameter]],
         parameter      = parameter,
         data           = formula_data_list[[parameter]],
@@ -983,9 +986,56 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
         formula_scale  = if(!is.null(formula_scale_list)) formula_scale_list[[parameter]] else NULL,
         prior_random   = if(!is.null(formula_random_prior_list)) formula_random_prior_list[[parameter]] else NULL,
         random_effects_compile = if(!is.null(formula_random_effects_compile_list)) formula_random_effects_compile_list[[parameter]] else NULL,
-        model_prior_list = c(prior_list, .bt_formula_declared_priors(formula_prior_list, parameter)),
-        undeclared_parameterization = undeclared_parameterization), fit_call)
+        model_prior_list = model_prior_list,
+        multiplier_data = if(is.null(data)) list() else data,
+        undeclared_parameterization = undeclared_parameterization,
+        fixed_only     = fixed_only), fit_call)
     }
+    # the bound fixed-term priors of every formula (ordered metadata,
+    # R-squared budgets), bound before any random-effect block is resolved,
+    # so that neither the order of the formulas nor a cycle of formulas whose
+    # blocks name each other's coefficients changes a decision. A formula is
+    # bound after those its term multipliers name; the formulas of a cycle
+    # read each other's declarations (.bt_formula_fixed_waves(),
+    # .bt_formula_declared_priors()). The warnings and messages of this
+    # binding are those of the compilation below, which raises them.
+    fixed_priors <- list()
+    fixed_references <- .bt_formula_fixed_references(names(formula_list), formula_prior_list, formula_list,
+                                                       formula_data_list)
+    if(length(formula_list) > 1L && (any(lengths(fixed_references) > 0L) ||
+                                     any(vapply(formula_list, function(formula){
+                                       (is.language(formula) || inherits(formula, "BayesTools_random_effects")) &&
+                                         .has_random_effects(formula)
+                                     }, logical(1))))){
+      for(wave in .bt_formula_fixed_waves(fixed_references)){
+        bound <- fixed_priors
+        for(parameter in wave){
+          declared_priors <- .bt_formula_declared_priors(
+            formula_prior_list[setdiff(names(formula_prior_list), names(bound))], parameter, formula_list,
+            formula_data_list)
+          fixed_priors[[parameter]] <- suppressWarnings(suppressMessages(compile_formula(
+            parameter, c(prior_list, do.call(c, unname(bound)), declared_priors), fixed_only = TRUE)))
+        }
+      }
+    }
+    # A formula is compiled after the formulas whose coefficients its blocks
+    # name as SD multipliers (.bt_formula_compile_order()), so that it reads
+    # their compiled priors; the formulas not yet compiled give their bound
+    # fixed-term priors (their declarations when there is no other formula
+    # to read). The result keeps the order of 'formula_list'.
+    formula_output <- list()
+    for(parameter in .bt_formula_compile_order(names(formula_list), formula_random_prior_list)){
+      compiled_priors <- do.call(c, unname(lapply(formula_output, function(output) output[["prior_list"]])))
+      uncompiled <- setdiff(names(formula_list), c(names(formula_output), parameter))
+      other_priors <- if(length(fixed_priors) > 0L){
+        do.call(c, unname(fixed_priors[uncompiled]))
+      }else{
+        .bt_formula_declared_priors(formula_prior_list[setdiff(names(formula_prior_list), names(formula_output))], parameter,
+                                    formula_list, formula_data_list)
+      }
+      formula_output[[parameter]] <- compile_formula(parameter, c(prior_list, compiled_priors, other_priors))
+    }
+    formula_output <- formula_output[names(formula_list)]
 
     # the external totals of R-squared budgets are SD parameters of the model:
     # checked against 'prior_list', whose priors their records keep
@@ -1150,6 +1200,7 @@ JAGS_fit <- function(model_syntax, data = NULL, prior_list = NULL, formula_list 
   # the model text with the prior relations, before the sampler markers
   prior_model_text <- .JAGS_add_priors_emitted(model_syntax, prior_syntax)
   .bt_check_improper_random_sd_sources(formula_design_info, prior_list, prior_model_text)
+  .bt_check_random_sd_source_support(formula_design_info, prior_list)
   # "jags" refuses sampler markers that the caller wrote into the model syntax
   if(identical(policy$name, "jags")){
     .bt_sampler_policy_check_markers(prior_model_text)

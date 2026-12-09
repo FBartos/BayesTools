@@ -637,7 +637,7 @@ JAGS_summarize_draws <- function(draws, n_chains, probs = c(0.025, 0.5, 0.975),
       !.formula_scale_matches_prefix(names(owners),parameter,"__xRE_SUMMARY__")]
     if(length(fixed_columns) && all(colnames(element$weights) %in% fixed_columns) &&
        !(is.list(samples[[name]]) && !is.numeric(samples[[name]]))){
-      spec <- attr(formula_scale[[parameter]], "unscale_design", exact = TRUE)
+      spec <- .bt_formula_unscale_spec(formula_scale[[parameter]])
       transform <- .bt_formula_coefficient_transform(union(names(spec$multipliers), fixed_columns),
         formula_scale[[parameter]], parameter)
       if(is.numeric(samples[[name]])) samples[[name]] <- .bt_formula_dynamic_quantities(
@@ -669,7 +669,7 @@ JAGS_summarize_draws <- function(draws, n_chains, probs = c(0.025, 0.5, 0.975),
 .transform_scale_check_design_coordinates <- function(owners, formula_scale){
 
   for(parameter in unique(owners)){
-    spec <- attr(formula_scale[[parameter]], "unscale_design", exact = TRUE)
+    spec <- .bt_formula_unscale_spec(formula_scale[[parameter]])
     if(is.null(spec)){
       next
     }

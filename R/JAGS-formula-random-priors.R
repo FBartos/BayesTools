@@ -728,19 +728,23 @@
   distance_matrix
 }
 
+# The JAGS text of a finite numeric constant of the random-effect emitters
+# (CAR distances and gaps, mean-centering weights, allocation bounds, LKJ
+# shapes): 17 significant digits where they read back as the same double,
+# otherwise the text of .JAGS_prior_number() (.JAGS_checked_number_text()).
 .bt_JAGS_numeric_literal <- function(x){
 
   if(length(x) != 1L || is.na(x) || !is.finite(x)){
     stop("JAGS numeric literal must be finite.", call. = FALSE)
   }
 
-  format(
+  .JAGS_checked_number_text(format(
     x,
     scientific = FALSE,
     trim = TRUE,
     digits = 17,
     decimal.mark = "."
-  )
+  ), x)
 }
 
 .bt_JAGS_car_correlation_expression <- function(rho_name, distance){

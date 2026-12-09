@@ -119,10 +119,7 @@
       }
     }
     active <- c(active, parameter)
-    multiply_by <- attr(prior, "multiply_by", exact = TRUE)
-    if(is.character(multiply_by) && length(multiply_by) == 1L){
-      active <- c(active, multiply_by)
-    }
+    active <- c(active, .bt_prior_multiplier_node(attr(prior, "multiply_by", exact = TRUE), prior_list))
   }
 
   active <- intersect(unique(active), names(prior_list))
@@ -1223,10 +1220,9 @@
     if(is.prior.improper(prior)){
       sources <- c(sources, parameter)
     }
-    multiply_by <- attr(prior, "multiply_by", exact = TRUE)
-    if(is.character(multiply_by) && length(multiply_by) == 1L &&
-       is.prior.improper(prior_list[[multiply_by]])){
-      sources <- c(sources, multiply_by)
+    multiplier <- .bt_prior_multiplier_node(attr(prior, "multiply_by", exact = TRUE), prior_list)
+    if(!is.null(multiplier) && is.prior.improper(prior_list[[multiplier]])){
+      sources <- c(sources, multiplier)
     }
   }
   unique(sources)
@@ -1253,7 +1249,7 @@
       next
     }
 
-    multiply_by <- attr(prior, "multiply_by")
+    multiply_by <- .bt_formula_multiplier_value(attr(prior, "multiply_by"))
     if(is.null(multiply_by)){
       next
     }
@@ -1271,6 +1267,11 @@
 
     if(!is.character(multiply_by) || length(multiply_by) != 1L){
       stop("'multiply_by' must be either a scalar numeric value or a scalar parameter name.", call. = FALSE)
+    }
+    # (an internal scale such as '.ordered_share' by its marker, never an
+    # expression by a prior that has its text as name)
+    if(.bt_formula_multiplier_is_expression(multiply_by) && !.bt_prior_internal_scale(multiply_by, prior_list)){
+      .bt_formula_multiplier_expression_stop(NA_character_, parameter, multiply_by, "The prior density")
     }
 
     if(is.null(product_groups[[multiply_by]])){
@@ -5001,8 +5002,7 @@
                      source_transforms = source_transforms)
     # A 'multiply_by' scale widens the range of the coefficients it scales.
     multipliers <- unique(unlist(lapply(groups, function(group){
-      multiply_by <- attr(group$prior, "multiply_by", exact = TRUE)
-      if(is.character(multiply_by) && length(multiply_by) == 1L) multiply_by else NULL
+      .bt_prior_multiplier_node(attr(group$prior, "multiply_by", exact = TRUE), prior_list)
     })))
     for(multiplier in setdiff(multipliers, names(groups))){
       ranges[[length(ranges) + 1L]] <- .prior_linear_group_range(
@@ -6160,8 +6160,7 @@
 
   active <- .prior_linear_active_parameters(prior_list, weights)
   multipliers <- unlist(lapply(prior_list[active], function(prior){
-    multiply_by <- attr(prior, "multiply_by", exact = TRUE)
-    if(is.character(multiply_by) && length(multiply_by) == 1L) multiply_by else NULL
+    .bt_prior_multiplier_node(attr(prior, "multiply_by", exact = TRUE), prior_list)
   }))
   plan <- .prior_density_route_mixture_expansion(prior_list, c(active, multipliers), n_grid)
   if(!is.null(plan)){

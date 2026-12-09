@@ -13,6 +13,7 @@
       p <- prior_list[[term]]
       declaration <- attr(p, "regularized_spec", exact = TRUE)
       if(is.null(declaration) || is.prior.factor(p)) next
+      .bt_regularized_multiplier_stop(p, term)
       # the term prior replaces the declaration, and its 'init_range'
       .JAGS_check_init_range_regularized(p, term, parameter, factor_term = TRUE)
       prior_list[[term]] <- .bt_regularized_term_prior(declaration, term, term, TRUE,
@@ -28,6 +29,9 @@
   }
   groups <- prior_list[declarations]
   prior_list <- prior_list[!declarations]
+  for(group in names(groups)){
+    .bt_regularized_multiplier_stop(groups[[group]], group)
+  }
   # the term priors of a group replace its declaration, and its 'init_range'
   for(group in names(groups)){
     .JAGS_check_init_range_regularized(groups[[group]], group, parameter, factor_term = FALSE)
@@ -96,6 +100,34 @@
     }
   }
   prior_list
+}
+
+# The refusal of a 'multiply_by' attribute on the regularization declaration
+# 'declaration' of the group (or factor term) 'group': the term priors that
+# the declaration supplies would not carry it (as for a prior nested in a
+# term's prior, .bt_formula_multiplier_placement_stop()).
+.bt_regularized_multiplier_stop <- function(declaration, group){
+
+  multiply_by <- attr(declaration, "multiply_by", exact = TRUE)
+  if(is.null(multiply_by)){
+    return(invisible(NULL))
+  }
+  value <- if(length(multiply_by) == 0L) "of length zero" else if(is.numeric(multiply_by)){
+    .JAGS_prior_number(multiply_by[[1L]])
+  }else paste0("'", multiply_by[[1L]], "'")
+  stop(structure(
+    list(
+      message = paste0(
+        "The 'multiply_by' attribute ", value, " on the regularization declaration '", group, "' is not supported: ",
+        "the term priors of a regularization group do not carry a multiplier. Remove 'multiply_by' from it."
+      ),
+      call = NULL,
+      term = group,
+      placement = "the regularization declaration",
+      multiply_by = multiply_by
+    ),
+    class = c("BayesTools_formula_multiplier_placement", "BayesTools_formula_multiplier", "error", "condition")
+  ))
 }
 
 .bt_regularized_term_prior <- function(spec, group, term, factor_term, fallback_contrast, multiplier, prior_weights = 1,

@@ -269,10 +269,11 @@
 # whose explicit request the structured default yields to (a structured block
 # under the default is then mean-centered as any other; the output's
 # 'structured_default' tells whether the structured default compiled the block
-# noncentered). 'model_prior_list' holds the priors of
-# the model's parameters outside the formula (the 'prior_list' of JAGS_fit()),
+# noncentered). 'model_prior_list' holds the declared
+# priors of the model under their node names (the 'prior_list' of JAGS_fit(),
+# the compiled priors of the other formulas and of this block's formula),
 # which tell whether a named SD multiplier or the external total of an owning
-# budget can be zero; NULL when they are unknown (JAGS_formula()).
+# budget can be zero; JAGS_formula() alone knows only those of its formula.
 .JAGS_random_effect_formula <- function(formula, parameter, data,
                                         prior_random = NULL,
                                         sd_binding_context = NULL,
@@ -332,6 +333,16 @@
   predictors       <- as.character(attr(formula_terms, "variables"))[-1]
   if(any(!predictors %in% colnames(data)))
     stop(paste0("The ", paste0("'", predictors[!predictors %in% colnames(data)], "'", collapse = ", ")," predictor variable is missing in the data set."))
+  # as for the fixed-effect terms (JAGS_formula()): a block's coefficient of a
+  # predictor 'intercept' would be named and summarized as its intercept (also
+  # an index variable of a structured block, which the normalized formula
+  # replaces by one combined index when it has several, cs(t + intercept | id))
+  if("intercept" %in% c(predictors, random_term$structured_index$variables)){
+    stop(
+      "The predictor name 'intercept' is reserved for the formula intercept.",
+      call. = FALSE
+    )
+  }
   predictors_type  <- sapply(predictors, function(predictor){
     if(is.factor(data[[predictor]]) | is.character(data[[predictor]])){
       return("factor")
@@ -881,7 +892,7 @@
   # can be zero (refused for an explicit request below and in
   # .bt_R2_random_block_parameterization()); a multiplier for which this is
   # not established makes the default noncentered, and an explicit request
-  # proceeds.
+  # is refused unless no declared prior owns the multiplier.
   if(!is.null(sd_binding$R2)){
     block_prior <- .bt_R2_random_block_parameterization(block_prior, sd_binding, compile_mode,
                                                         mean_centering_default, model_prior_list)
@@ -894,7 +905,8 @@
   }
   if(mean_centering_default && is.null(mean_centering_fallback)){
     if(length(sd_multipliers$zero) > 0L){
-      mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(sd_multipliers$zero)
+      mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(sd_multipliers$zero,
+                                                                              expression = sd_multipliers$expression)
     }else if(length(sd_multipliers$unknown) > 0L){
       mean_centering_fallback <- .bt_random_effect_zero_sd_multipliers_reason(sd_multipliers$unknown,
                                                                               unknown = TRUE)
@@ -921,8 +933,14 @@
     parameterization$reason <- replayed$reason
   }
   parameterization$origin <- parameterization_origin
-  if(identical(parameterization$resolved, "mean_centered") && length(sd_multipliers$zero) > 0L){
-    .bt_random_effect_zero_sd_multipliers_stop(random_term$block_name, sd_multipliers$zero)
+  # an explicit request is refused when a declared prior of a multiplier puts
+  # mass at zero or does not establish whether it does; only a multiplier that
+  # no declared prior owns (a node of the caller's model) proceeds unknown
+  undecided_multipliers <- setdiff(sd_multipliers$unknown, sd_multipliers$undeclared)
+  if(identical(parameterization$resolved, "mean_centered") &&
+     (length(sd_multipliers$zero) > 0L || length(undecided_multipliers) > 0L)){
+    .bt_random_effect_zero_sd_multipliers_stop(random_term$block_name, sd_multipliers$zero, sd_multipliers$expression,
+                                               unknown = undecided_multipliers)
   }
   dense_status <- .bt_random_effect_dense_complexity_status(
     structure = random_structure,

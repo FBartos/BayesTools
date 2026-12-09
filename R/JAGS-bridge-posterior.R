@@ -314,6 +314,12 @@ bridgesampling_object <- function(logml = -Inf, improper_priors = NULL){
 #' \code{NA}, and satisfy \code{lb < ub}; \code{-Inf} and \code{Inf} are
 #' allowed. Must be supplied whenever \code{add_parameters} is non-empty.
 #'
+#' @details A prior with a parameter expression (also as a component of a
+#' mixture or spike-and-slab prior) is refused, after the checks of the
+#' arguments (including the names of \code{prior_list}), with an error of class \code{BayesTools_marglik_prior_expression}
+#' (parent \code{BayesTools_marglik_input}) whose field \code{parameters} names
+#' the offending \code{prior_list} entries, as in [JAGS_bridgesampling()].
+#'
 #' @return \code{JAGS_bridgesampling_posterior} returns a matrix of
 #' posterior samples with 'lb' and 'ub' attributes carrying the
 #' lower and upper boundaries.
@@ -348,6 +354,11 @@ JAGS_bridgesampling_posterior <- function(posterior, prior_list, add_parameters 
       add_bounds <- .bt_JAGS_bridge_validate_add_bounds(add_parameters, add_bounds)
     }
   }
+  # priors with parameter expressions are refused by name after the checks of
+  # the arguments above, which include the names of 'prior_list' (fully named,
+  # without duplicates), with the condition of JAGS_bridgesampling()
+  .check_prior_list_unique_names(prior_list)
+  .bt_JAGS_bridge_check_no_prior_expressions(prior_list, NULL)
 
   # these are not generally possible because the component indicators are discrete and bridgesampling
   # package cannot currently deal with them

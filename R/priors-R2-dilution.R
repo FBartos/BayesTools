@@ -79,50 +79,345 @@
 # The role of the prior of a formula term outside the diluted budget: "zero"
 # (its contribution is structurally zero), "constant" (a known nonzero
 # coefficient: an offset without an uncertain direction), "compulsory"
-# (present in every configuration with an uncertain coefficient) or "owner"
-# (structurally zero with a probability strictly between 0 and 1: another
-# inclusion owner). Presence follows the structural components: an all-zero
-# point, a literal zero multiplier or a spike-and-slab whose slab is zero
-# closes the term, nonzero components keep it present.
-.bt_R2_dilution_prior_role <- function(prior){
+# (nonzero in every configuration and not constant: an uncertain direction),
+# "owner" (structurally zero with a probability strictly between 0 and 1:
+# another inclusion owner) or "undecided". The coefficient is the prior draw
+# times the multiplier: the law of the draw (.bt_R2_dilution_coefficient_law())
+# combines with the law of the multiplier (.bt_R2_dilution_multiplier_law(),
+# in the compilation context 'context', resolved by 'law_of',
+# .bt_R2_dilution_law_cache()): a nonzero constant keeps the role of the
+# draw, a multiplier that is nonzero and not constant makes a constant
+# coefficient compulsory, one that can be zero makes the term an inclusion
+# owner, and zero closes it. A distinction that the laws leave open is
+# refused only where it changes the role: a nonzero multiplier whose
+# constancy is not established decides nothing for a varying draw, but leaves
+# a constant one between an offset and an uncertain direction; a multiplier
+# that is not constant keeps a varying draw varying when the two are
+# independent, or when the prior is continuous given its parameters and the
+# multiplier does not depend on the coefficient's node (normal(0, tau) times
+# 'tau' varies; with the multiplier '1 / mu_q' the coefficient of a mixture
+# of points q is 1). Such a role, and a draw whose law is not established, is
+# "undecided" (with the attributes 'multiplier', 'location' or 'prior',
+# 'reason' and 'question'), which the design refuses
+# (.bt_R2_dilution_design()). 'entry' is the node of the term's coefficient
+# ("<formula>_<term>"). A point coefficient at an expression location is the
+# point 1 times the location folded into its multiplier
+# (.bt_R2_dilution_point_fold()), so that their joint law decides. Without a
+# context (the roles of nested priors) a character multiplier and an
+# expression location keep the role of earlier versions: the coefficient is
+# compulsory.
+.bt_R2_dilution_prior_role <- function(prior, context = NULL, entry = NULL, law_of = NULL){
 
-  multiplier <- attr(prior, "multiply_by", exact = TRUE)
-  if(.bt_R2_is_exclusion_prior(prior) || (is.numeric(multiplier) && length(multiplier) > 0L && all(multiplier == 0))){
-    # (a literal zero multiplier makes any prior contribute zero)
+  if(is.null(law_of)){
+    law_of <- .bt_R2_dilution_law_cache(context)
+  }
+  if(!is.null(context) && !isTRUE(context$legacy)){
+    folded <- .bt_R2_dilution_point_fold(prior)
+    if(!identical(folded, prior)){
+      role <- .bt_R2_dilution_prior_role(folded, context, entry, law_of)
+      if(identical(as.vector(role), "undecided")){
+        # (named as written: the multiplier and the point location)
+        attr(role, "multiplier") <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+        attr(role, "location") <- .prior_expression_to_character(prior)$parameters[["location"]]
+      }
+      return(role)
+    }
+  }
+  # (a multiplier written as the text of a number is that number)
+  multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+  law <- if(is.null(multiplier)){
+    list(law = "none")
+  }else if(is.numeric(multiplier)){
+    list(law = if(length(multiplier) > 0L && all(multiplier == 0)) "zero" else "constant")
+  }else{
+    law_of(multiplier)
+  }
+  if(identical(law$law, "zero") || .bt_R2_is_exclusion_prior(prior)){
     return("zero")
   }
+  attr(prior, "multiply_by") <- NULL
+  coefficient <- .bt_R2_dilution_coefficient_law(prior, law_of)
+  undecided <- function(reason, question = "zero"){
+    structure("undecided", multiplier = multiplier, reason = reason, question = question)
+  }
+  if(identical(coefficient$kind, "unknown")){
+    return(structure("undecided", location = coefficient$location, prior = coefficient$prior,
+                     reason = coefficient$reason, question = "zero"))
+  }
+  role <- switch(coefficient$kind, zero = "zero", constant = "constant", varies = "compulsory", owner = "owner")
+  if(identical(role, "zero")){
+    return("zero")
+  }
+  if(law$law %in% c("uncertain", "nonzero") && identical(role, "compulsory")){
+    # (the coefficient varies when the prior and the multiplier are
+    # independent, or when the prior is continuous given its parameters and
+    # the multiplier does not depend on the coefficient's node: given the
+    # parameters and the multiplier, nonzero, the product is continuous; the
+    # coefficient of an ordered prior also depends on its allocations)
+    term_deps <- .bt_R2_multiplier_entry_deps(entry, prior)
+    own <- c(entry, .bt_R2_ordered_allocation_deps(entry, prior))
+    if(is.null(entry) || anyNA(law$deps) || any(own %in% law$deps) ||
+       (anyNA(term_deps) && !.bt_random_effect_continuous_prior(prior))){
+      return(undecided(paste0(
+        "an expression that shares a node with the prior of the term's coefficient, or whose dependence on ",
+        "that prior is not established"), question = "varies"))
+    }
+    return("compulsory")
+  }
+  switch(
+    law$law,
+    uncertain = ,
+    legacy    = if(identical(role, "constant")) "compulsory" else role,
+    nonzero   = if(identical(role, "constant")) undecided(paste0(
+      "an expression whose value the laws of its nodes establish to be nonzero but not to be constant or to ",
+      "vary"), question = "constant") else role,
+    owner     = "owner",
+    undecided = undecided(law$reason),
+    role
+  )
+}
+
+# The resolver of the laws of the character multipliers and point locations
+# of one dilution design: function(text) giving the law of 'text' in the
+# compilation context 'context' (.bt_R2_dilution_multiplier_law()), each
+# text resolved once; "legacy" without a context. The laws resolved so far
+# are environment(<resolver>)$laws.
+.bt_R2_dilution_law_cache <- function(context){
+
+  laws <- list()
+  function(text){
+    if(is.null(context)){
+      return(list(law = "legacy"))
+    }
+    if(is.null(laws[[text]])){
+      laws[[text]] <<- .bt_R2_dilution_multiplier_law(text, context)
+    }
+    laws[[text]]
+  }
+}
+
+# The nodes of the Dirichlet allocations of the ordered prior 'prior' of the
+# entry 'entry', as the model emits them (.bt_prior_generated_node()), on
+# which its coefficients depend besides its total; none for another prior.
+.bt_R2_ordered_allocation_deps <- function(entry, prior){
+
+  if(is.null(entry) || !is.prior.ordered(prior) || is.null(attr(prior, "ordered_metadata", exact = TRUE))){
+    return(character())
+  }
+  vapply(.prior_ordered_dirichlet_records(prior), function(record) as.character(record$node), character(1))
+}
+
+# The law of the coefficient of the prior 'prior' (its multiplier aside):
+# list(kind = "zero" (zero on every draw), "constant" (one nonzero value,
+# 'value': the coefficient vector), "varies" (nonzero with probability one
+# and not constant), "owner" (zero with a probability strictly between 0
+# and 1) or "unknown" (not established: 'reason', and the 'location' or the
+# 'prior' as printed whose law is not established)). Each scalar law that
+# the prior reaches is classified: the prior itself, the components of a
+# mixture and the spike and the slab of a spike-and-slab prior that it
+# reaches (.bt_random_effect_reached_components()), and the total of an
+# ordered prior. A point is its numbers, a point at an expression location
+# the law of that expression in the compilation context ('law_of',
+# .bt_R2_dilution_law_cache(); varying without a context); a continuous
+# prior (also a vector or factor prior of continuous elements and a
+# Jeffreys prior) varies; a discrete prior with numeric parameters is
+# classified by its support; a regularized coefficient varies unless the
+# global scale of its group can be zero. The reached laws combine
+# (.bt_R2_dilution_combine_laws()). The coefficients of an ordered prior are
+# its total times its shares (.prior_ordered_coefficient_expression()):
+# constant for a constant total and fixed allocations, varying for a varying
+# total or a Dirichlet allocation with numeric concentrations.
+.bt_R2_dilution_coefficient_law <- function(prior, law_of){
+
+  constant <- function(value) if(all(value == 0)) list(kind = "zero") else list(kind = "constant", value = value)
+  unknown <- function(reason) list(kind = "unknown", reason = reason, prior = .bt_R2_prior_text(prior))
+  if(.bt_R2_is_exclusion_prior(prior)){
+    return(list(kind = "zero"))
+  }
   if(is.prior.ordered(prior)){
-    # the total of an ordered factor carries its structural zero
-    total <- .bt_R2_dilution_prior_role(prior$total)
-    return(if(total %in% c("zero", "owner")) total else "compulsory")
-  }
-  if(is.prior.spike_and_slab(prior)){
-    p <- .get_spike_and_slab_inclusion_state(prior)
-    if(isTRUE(p == 0)){
-      return("zero")
+    total <- .bt_R2_dilution_coefficient_law(prior$total, law_of)
+    metadata <- attr(prior, "ordered_metadata", exact = TRUE)
+    if(!identical(total$kind, "constant")){
+      return(total)
     }
-    slab <- .get_spike_and_slab_variable(prior)
-    attr(slab, "multiply_by") <- multiplier
-    slab <- .bt_R2_dilution_prior_role(slab)
-    # a structurally zero slab is zero in either state
-    return(if(isTRUE(p == 1) || identical(slab, "zero")) slab else "owner")
-  }
-  if(is.prior.mixture(prior)){
-    components <- lapply(.posterior_support_positive_prior_indices(prior), function(i) prior[[i]])
-    zero <- vapply(components, .bt_R2_is_exclusion_prior, logical(1))
-    if(all(zero)){
-      return("zero")
+    if(is.null(metadata)){
+      return(unknown("an ordered prior whose allocation is not bound to its factor"))
     }
-    # a mixture of nonzero components is uncertain and always present
-    return(if(any(zero)) "owner" else "compulsory")
+    types <- vapply(metadata$allocations, function(record) as.character(record$spec$type), character(1))
+    if(all(types == "fixed")){
+      shares <- vapply(seq_len(metadata$coefficient_dim), function(k){
+        prod(vapply(metadata$ordered_terms, function(factor_term){
+          allocation <- .prior_ordered_allocation_for_coefficient(metadata, factor_term, metadata$slice_index[[k]])
+          allocation$spec$weights[[metadata$coefficient_grid[[factor_term]][[k]]]]
+        }, numeric(1)))
+      }, numeric(1))
+      return(constant(total$value * shares))
+    }
+    dirichlet <- vapply(metadata$allocations, function(record){
+      identical(record$spec$type, "fixed") || (identical(record$spec$type, "dirichlet") &&
+        is.numeric(record$spec$alpha) && all(is.finite(record$spec$alpha) & record$spec$alpha > 0))
+    }, logical(1))
+    return(if(all(dirichlet)) list(kind = "varies") else unknown("an ordered prior whose allocation is not established"))
+  }
+  if(is.prior.mixture(prior) || is.prior.spike_and_slab(prior)){
+    reached <- .bt_random_effect_reached_components(prior)
+    if(length(reached) == 0L){
+      return(unknown("a prior whose reached components are not established"))
+    }
+    return(.bt_R2_dilution_combine_laws(lapply(reached, .bt_R2_dilution_coefficient_law, law_of = law_of)))
   }
   if(is.prior.point(prior)){
-    # an expression or a stochastic multiplier makes the coefficient uncertain
-    # (a numeric zero multiplier returned "zero" above)
-    return(if(.is_prior_expression(prior) || (!is.null(multiplier) && !is.numeric(multiplier))) "compulsory" else "constant")
+    if(!.is_prior_expression(prior)){
+      location <- prior$parameters[["location"]]
+      return(if(is.numeric(location) && length(location) > 0L && all(is.finite(location))) constant(location) else
+        unknown("a point prior whose location is not a finite number"))
+    }
+    location <- tryCatch(.prior_expression_to_character(prior)$parameters[["location"]], error = function(e) NULL)
+    if(!is.character(location) || length(location) != 1L){
+      return(unknown("a point prior whose location is not one expression"))
+    }
+    law <- law_of(location)
+    return(switch(
+      law$law,
+      zero      = list(kind = "zero"),
+      constant  = constant(law$value),
+      uncertain = ,
+      legacy    = list(kind = "varies"),
+      owner     = list(kind = "owner"),
+      list(kind = "unknown", location = location, reason = if(identical(law$law, "nonzero")) paste0(
+        "an expression whose value the laws of its nodes establish to be nonzero but not to be constant or to ",
+        "vary") else law$reason)
+    ))
+  }
+  if(.bt_random_effect_continuous_prior(prior) || .bt_random_effect_continuous_element_prior(prior) ||
+     (is.prior.improper(prior) && identical(prior$distribution, "jeffreys"))){
+    return(list(kind = "varies"))
+  }
+  if(is.prior.discrete(prior) && all(vapply(prior$parameters, is.numeric, logical(1))) &&
+     all(vapply(prior$truncation, is.numeric, logical(1)))){
+    support <- .posterior_support_from_prior(prior)
+    points <- unique(support$points)
+    if(identical(support$type, "points") && length(points) > 0L && all(is.finite(points))){
+      return(if(length(points) == 1L) constant(points) else list(kind = if(0 %in% points) "owner" else "varies"))
+    }
+  }
+  if(is.prior.regularized_term(prior)){
+    zero <- .bt_random_effect_multiplier_zero_mass(prior)
+    if(!is.na(zero)){
+      return(list(kind = if(zero) "owner" else "varies"))
+    }
   }
 
-  "compulsory"
+  unknown("a prior whose law the dilution does not establish")
+}
+
+# The law of a coefficient whose reached laws (.bt_R2_dilution_coefficient_law())
+# are 'laws': zero when all are zero; an inclusion owner when one is zero
+# with positive probability or a zero law is beside a nonzero one; not
+# established when one is not; the constant when all are the same constant
+# (the same coefficient vector of a factor); otherwise, all nonzero with
+# probability one, varying.
+.bt_R2_dilution_combine_laws <- function(laws){
+
+  kinds <- vapply(laws, `[[`, character(1), "kind")
+  if(any(kinds == "owner")){
+    return(list(kind = "owner"))
+  }
+  if(any(kinds == "unknown")){
+    return(laws[[which(kinds == "unknown")[[1L]]]])
+  }
+  if(all(kinds == "zero")){
+    return(list(kind = "zero"))
+  }
+  if(any(kinds == "zero")){
+    return(list(kind = "owner"))
+  }
+  values <- unique(lapply(laws[kinds == "constant"], function(law) as.numeric(law$value)))
+  if(all(kinds == "constant") && length(values) == 1L){
+    return(laws[[1L]])
+  }
+
+  list(kind = "varies")
+}
+
+# The coefficient of the point prior 'prior' at an expression location (its
+# 'multiply_by' multiplier m kept) as the point 1 with the multiplier
+# "(m) * (location)", or the location alone without m or with a nonzero
+# number m (which changes no role), the location written as the prior syntax
+# writes it; 'prior' itself for any other prior.
+.bt_R2_dilution_point_fold <- function(prior){
+
+  if(!is.prior.point(prior) || !is.prior.simple(prior) || is.prior.mixture(prior) || !.is_prior_expression(prior)){
+    return(prior)
+  }
+  location <- tryCatch(.prior_expression_to_character(prior)$parameters[["location"]], error = function(e) NULL)
+  multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+  if(!is.character(location) || length(location) != 1L || (is.numeric(multiplier) && all(multiplier == 0))){
+    return(prior)
+  }
+  folded <- prior("point", list(1))
+  attr(folded, "multiply_by") <- if(is.character(multiplier)) paste0("(", multiplier, ") * (", location, ")") else location
+
+  folded
+}
+
+# The observed number at the index 'index' (.bt_jags_node_index(); NULL for
+# the whole datum) of the model datum 'datum'; NULL when it is not one
+# finite number (a missing value, an unread index, an index outside it).
+.bt_jags_data_element <- function(datum, index){
+
+  if(!is.numeric(datum) && !is.logical(datum)){
+    return(NULL)
+  }
+  dims <- if(is.null(dim(datum))) length(datum) else dim(datum)
+  value <- if(is.null(index)){
+    if(length(datum) == 1L) datum[[1L]]
+  }else if(!anyNA(index) && (length(index) == length(dims) || (length(index) == 1L && length(datum) == 1L)) &&
+           all(index <= dims[seq_along(index)])){
+    datum[matrix(index, nrow = 1L)]
+  }
+  value <- as.numeric(value)
+  if(length(value) == 1L && is.finite(value)) value
+}
+
+# The compilation context of the multiplier laws of the formula 'parameter':
+# the priors of the fit that can own a multiplier node ('prior_list'), the
+# model data ('data', NULL when unknown: JAGS_formula() alone), and for a
+# rebuild of a fitted design the laws recorded at the fit ('stored', or
+# 'legacy' when the design recorded none).
+.bt_R2_dilution_multiplier_context <- function(prior_list, data, rebuild = NULL, parameter = NULL){
+
+  if(!is.null(rebuild)){
+    stored <- rebuild$R2_dilution_multipliers
+    return(list(stored = stored, legacy = is.null(stored), parameter = parameter))
+  }
+  # (the node of a formula term is the draw of its prior: its 'multiply_by'
+  # scales the term in the linear predictor, not the node)
+  prior_list <- lapply(prior_list, function(prior){
+    if(is.prior(prior)) attr(prior, "multiply_by") <- NULL
+    prior
+  })
+
+  list(prior_list = prior_list, data = data, parameter = parameter)
+}
+
+# The multiplier laws that the dilution tables of the bound prior list
+# 'prior_list' (of a fitted design) recorded, as one list named by
+# multiplier; NULL when a table recorded none (a design saved before they
+# were recorded) or there is no diluted budget.
+.bt_R2_dilution_recorded_multipliers <- function(prior_list){
+
+  tables <- lapply(Filter(is.prior.R2_budget, prior_list), function(core) core$gates$dilution)
+  tables <- Filter(Negate(is.null), tables)
+  if(length(tables) == 0L || !all(vapply(tables, function(table) "multipliers" %in% names(table), logical(1)))){
+    return(NULL)
+  }
+  recorded <- list()
+  for(table in tables){
+    recorded[names(table$multipliers)] <- table$multipliers
+  }
+
+  recorded
 }
 
 # Whether the budget 'budget' owns inclusion events in a formula where it
@@ -135,9 +430,14 @@
 # The design of the dilution of 'budget' (with the gate structure 'gates' and
 # the retained terms 'budget_terms'): the compulsory columns, the gated blocks
 # (in gate order) and the always-open blocks of a spiked budget, as column
-# indices of the model matrix. Refuses another inclusion owner of the formula.
+# indices of the model matrix. Refuses another inclusion owner of the formula,
+# and a term whose coefficient has no established law in the compilation
+# context 'context' (.bt_R2_dilution_prior_role()); 'multipliers' records the laws
+# of the character multipliers and point locations that decided a role, each
+# resolved once (.bt_R2_dilution_law_cache()). Terms of another R-squared
+# budget keep their structural role.
 .bt_R2_dilution_design <- function(budget, gates, budget_terms, prior_list, budgets,
-                                   terms_indexes, model_terms){
+                                   terms_indexes, model_terms, context = NULL){
 
   spiked <- !is.null(gates$spike)
   label <- function(term) gsub("__xXx__", ":", term, fixed = TRUE)
@@ -146,12 +446,55 @@
   always_open <- character()
   intercept <- FALSE
   owners <- character()
+  law_of <- .bt_R2_dilution_law_cache(context)
+  replayed <- !is.null(context) && !isTRUE(context$legacy)
+  entry_of <- function(term) if(!is.null(context$parameter)) paste0(context$parameter, "_", term)
+  # (the multiplier that decided the role of the prior 'prior' of a term, a
+  # point location folded in)
+  decided_multiplier <- function(prior){
+    .bt_formula_multiplier_value(attr(if(replayed) .bt_R2_dilution_point_fold(prior) else prior, "multiply_by",
+                                      exact = TRUE))
+  }
+  refuse_undecided <- function(term, role){
+    question <- switch(
+      if(identical(term, "intercept")) "constant" else attr(role, "question"),
+      constant = "is a constant offset",
+      varies   = "has a coefficient that varies",
+      "can be exactly zero"
+    )
+    multiplier <- attr(role, "multiplier")
+    location <- attr(role, "location")
+    printed <- attr(role, "prior", exact = TRUE)
+    subject <- if(!is.null(printed)){
+      paste0("its prior, ", printed, ",")
+    }else if(is.null(location)){
+      paste0("its multiplier '", multiplier, "' ('multiply_by')")
+    }else if(is.null(multiplier)){
+      paste0("its point prior's location '", location, "'")
+    }else paste0("its multiplier '", multiplier, "' ('multiply_by') times its point prior's location '", location, "'")
+    remedy <- if(!is.null(printed)){
+      "Give the term another prior"
+    }else if(is.null(multiplier)){
+      paste0("Give the location as a number, or bind the formula through JAGS_fit() or JAGS_formula_draws() with ",
+             "the priors and model data that declare it")
+    }else "Give the multiplier as one number, as a parameter with a declared prior, or as model data of JAGS_fit()"
+    .bt_R2_unavailable(paste0(
+      "Dilution of the R-squared budget '", budget$name, "' needs to know whether the term '", label(term),
+      "' ", question, ", but ", subject, " is ", attr(role, "reason"), ". ", remedy, "; or set 'dilution' = 0."))
+  }
   for(term in model_terms){
     prior <- prior_list[[term]]
     if(identical(term, "intercept")){
       # a nondegenerate intercept (a spike-and-slab one included) is present in
-      # every configuration; a known constant contributes no direction
-      intercept <- !.bt_R2_dilution_prior_role(prior) %in% c("zero", "constant")
+      # every configuration; a known constant (a point prior at a number or at
+      # an observed location) contributes no direction, a point prior at a
+      # location that varies is a compulsory direction (an intercept prior has
+      # no multiplier, so its role is that of its prior)
+      role <- .bt_R2_dilution_prior_role(prior, context, entry = entry_of(term), law_of = law_of)
+      if(identical(as.vector(role), "undecided")){
+        refuse_undecided(term, role)
+      }
+      intercept <- !role %in% c("zero", "constant")
       next
     }
     if(term %in% budget_terms){
@@ -173,9 +516,16 @@
       }
       next
     }
-    role <- .bt_R2_dilution_prior_role(prior)
+    role <- .bt_R2_dilution_prior_role(prior, context, entry = entry_of(term), law_of = law_of)
+    if(identical(as.vector(role), "undecided")){
+      refuse_undecided(term, role)
+    }
     if(identical(role, "owner")){
-      owners <- c(owners, paste0("the prior of the term '", label(term), "'"))
+      multiplier <- decided_multiplier(prior)
+      law <- if(is.character(multiplier)) law_of(multiplier)
+      owners <- c(owners, if(identical(law$law, "owner")){
+        paste0("the multiplier '", multiplier, "' of the term '", label(term), "', which can be zero,")
+      }else paste0("the prior of the term '", label(term), "'"))
     }else if(identical(role, "compulsory")){
       compulsory <- c(compulsory, term)
     }
@@ -193,7 +543,8 @@
     intercept          = intercept,
     compulsory_columns = c(if(intercept) which(terms_indexes == 0), unlist(lapply(compulsory, columns_of), use.names = FALSE)),
     blocks             = lapply(stats::setNames(c(gates$gated, always_open), c(gates$gated, always_open)), columns_of),
-    always_open        = always_open
+    always_open        = always_open,
+    multipliers        = if(replayed) environment(law_of)$laws
   )
 }
 
@@ -783,7 +1134,7 @@
 # configuration table (gates$dilution). Called by .bt_R2_bind_formula() for a
 # budget with a positive exponent.
 .bt_R2_dilution_bind <- function(budget, gates, budget_terms, prior_list, budgets, parameter,
-                                 model_matrix, terms_indexes, model_terms){
+                                 model_matrix, terms_indexes, model_terms, multiplier_context = NULL){
 
   omega <- .bt_R2_budget_dilution(budget)
   if(is.null(gates) || gates$K == 0L){
@@ -791,7 +1142,8 @@
       " but no gated term in this formula, so there is nothing to dilute. Give the budget 'inclusion' gates ",
       "or set 'dilution' = 0."))
   }
-  design <- .bt_R2_dilution_design(budget, gates, budget_terms, prior_list, budgets, terms_indexes, model_terms)
+  design <- .bt_R2_dilution_design(budget, gates, budget_terms, prior_list, budgets, terms_indexes, model_terms,
+                                   multiplier_context)
   if(gates$K > .bt_R2_dilution_max_gates){
     .bt_R2_unavailable(paste0("Dilution of the R-squared budget '", budget$name, "' is unavailable for ", gates$K,
       " gated terms: its exact configuration table supports at most ", .bt_R2_dilution_max_gates,
@@ -801,6 +1153,11 @@
   attr(X, "assign") <- NULL
   attr(X, "contrasts") <- NULL
   table <- .bt_R2_dilution_table(budget, gates, design, X, omega)
+  # (the laws of the character multipliers, which a rebuild of the fitted
+  # design replays: .bt_R2_dilution_multiplier_context())
+  if(!is.null(design$multipliers)){
+    table$multipliers <- design$multipliers
+  }
   if(gates$K > 1L){
     table$data_names[-1L] <- paste0(parameter, "_", budget$name, "_gate_slab", seq_len(gates$K)[-1L])
   }

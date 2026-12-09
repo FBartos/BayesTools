@@ -30,7 +30,7 @@
   multipliers <- character()
   for(name in names(entries)){
     entry <- entries[[name]]
-    multiplier <- attr(entry$prior, "multiply_by", exact = TRUE)
+    multiplier <- .bt_formula_multiplier_value(attr(entry$prior, "multiply_by", exact = TRUE))
     if(is.numeric(multiplier) && isTRUE(multiplier == 0)) next
     if(is.character(multiplier)){
       law <- prior_list[[multiplier]]

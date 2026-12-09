@@ -567,6 +567,10 @@ JAGS_bridgesampling <- function(fit, log_posterior, data = NULL, prior_list = NU
   }
   .check_prior_list_unique_names(all_prior_list)
   .bt_JAGS_bridge_check_no_prior_expressions(prior_list, formula_prior_list)
+  # a fixed term whose 'multiply_by' is an expression has no R evaluator
+  for(parameter in names(formula_prior_list)){
+    .bt_formula_multiplier_expressions_refuse(formula_prior_list[[parameter]], parameter, "Bridge sampling")
+  }
   posterior <- .bt_JAGS_bridge_normalize_singleton_coordinates(
     posterior, random_bridge_parameters$parameters
   )

@@ -434,69 +434,124 @@ test_that("JAGS_formula rejects scaled intercept priors", {
   expect_match(result$formula_syntax, "mu_intercept + 2 * mu_x * mu_data_x[i]", fixed = TRUE)
 })
 
-test_that("JAGS_formula rejects a multiplier on a component of a mixture prior", {
+test_that("JAGS_formula refuses a multiplier on a prior nested in the prior of a term", {
 
   data <- data.frame(x = c(-1, 0.5, 2), f = factor(c("a", "b", "c")))
   unit <- prior("normal", list(0, 1))
-  scaled_unit <- unit
-  attr(scaled_unit, "multiply_by") <- "sigma"
-  scaled_factor <- prior_factor("mcauchy", list(location = 0, scale = 1 / 2), contrast = "orthonormal")
-  attr(scaled_factor, "multiply_by") <- "sigma"
-  message <- function(term) paste0(
-    "A component of the mixture prior 'prior_list[[\"", term, "\"]]' has a ",
-    "'multiply_by' attribute, which applies only to the prior of a whole term. ",
-    "Set 'multiply_by' on the mixture or spike-and-slab prior instead of on its ",
-    "components."
+  scaled <- function(p, multiply_by){
+    attr(p, "multiply_by") <- multiply_by
+    p
+  }
+  message <- function(value, placement, term) paste0(
+    "The 'multiply_by' attribute ", value, " on ", placement, " of the formula term '", term,
+    "' is not supported: a multiplier applies only to the prior of a whole term. ",
+    "Set 'multiply_by' on the prior of '", term, "' itself."
   )
+  expect_placement <- function(term_prior, value, placement, term = "x", formula = ~ 1 + x){
+    condition <- expect_error(
+      JAGS_formula(formula, "mu", data, stats::setNames(list(unit, term_prior), c("intercept", term))),
+      message(value, placement, term), fixed = TRUE,
+      class = "BayesTools_formula_multiplier_placement"
+    )
+    expect_s3_class(condition, "BayesTools_formula_multiplier")
+    expect_identical(condition$term, term)
+    expect_identical(condition$placement, placement)
+  }
+  # numbers, names and expressions alike
+  multipliers <- list(list(2, "2"), list("sigma", "'sigma'"), list("sigma + 1", "'sigma + 1'"))
 
-  # the multiplier of a component was dropped from the linear predictor
-  expect_error(
-    JAGS_formula(~ 1 + x, "mu", data, list(intercept = unit, x = prior_spike_and_slab(scaled_unit))),
-    message("x"), fixed = TRUE
+  for(m in multipliers){
+    # the slab and a mixture component lost their multiplier in the linear predictor
+    expect_placement(prior_spike_and_slab(scaled(unit, m[[1]])), m[[2]], "the slab of the spike-and-slab prior")
+    expect_placement(
+      prior_spike_and_slab(scaled(prior_factor("mcauchy", list(location = 0, scale = 1 / 2), contrast = "orthonormal"), m[[1]])),
+      m[[2]], "the slab of the spike-and-slab prior", term = "f", formula = ~ 1 + f
+    )
+    expect_placement(
+      prior_mixture(list(scaled(unit, m[[1]]), prior("spike", list(0))), is_null = c(FALSE, TRUE)),
+      m[[2]], "component 1 of the mixture prior"
+    )
+    # the inclusion prior and the total and allocation of an ordered prior were silently dropped
+    expect_placement(
+      prior_spike_and_slab(unit, prior_inclusion = scaled(prior("beta", list(1, 1)), m[[1]])),
+      m[[2]], "the inclusion prior of the spike-and-slab prior"
+    )
+    expect_placement(
+      prior_ordered(scaled(prior("gamma", list(2, 1)), m[[1]]),
+                    allocation = prior("dirichlet", list(alpha = c(2, 3))), contrast = "cumulative"),
+      m[[2]], "the total of the ordered prior", term = "f", formula = ~ 1 + f
+    )
+    expect_placement(
+      prior_ordered(prior("gamma", list(2, 1)),
+                    allocation = scaled(prior("dirichlet", list(alpha = c(2, 3))), m[[1]]), contrast = "cumulative"),
+      m[[2]], "the allocation prior of the ordered prior", term = "f", formula = ~ 1 + f
+    )
+    # nested placements are named from the inside out
+    expect_placement(
+      prior_ordered(prior_spike_and_slab(scaled(prior("gamma", list(2, 1)), m[[1]])),
+                    allocation = prior("dirichlet", list(alpha = c(2, 3))), contrast = "cumulative"),
+      m[[2]], "the slab of the spike-and-slab prior of the total of the ordered prior", term = "f", formula = ~ 1 + f
+    )
+  }
+
+  # also on point and none components, which prior_mixture() converts
+  expect_placement(
+    prior_mixture(list(prior_factor("normal", list(0, 1), contrast = "treatment"),
+                       scaled(prior("point", list(location = 2)), "sigma"))),
+    "'sigma'", "component 2 of the mixture prior", term = "f", formula = ~ 1 + f
   )
-  expect_error(
-    JAGS_formula(~ 1 + f, "mu", data, list(intercept = unit, f = prior_spike_and_slab(scaled_factor))),
-    message("f"), fixed = TRUE
+  expect_placement(
+    prior_mixture(list(prior_factor("normal", list(0, 1), contrast = "treatment"), scaled(prior_none(), "sigma"))),
+    "'sigma'", "component 2 of the mixture prior", term = "f", formula = ~ 1 + f
   )
+  expect_placement(prior_mixture(list(unit, scaled(prior_none(), "sigma"))), "'sigma'", "component 2 of the mixture prior")
+
+  # the intercept cannot be scaled at all
   expect_error(
     JAGS_formula(~ 1 + x, "mu", data, list(
-      intercept = unit, x = prior_mixture(list(scaled_unit, prior("spike", list(0))), is_null = c(FALSE, TRUE))
-    )),
-    message("x"), fixed = TRUE
-  )
-  expect_error(
-    JAGS_formula(~ 1 + x, "mu", data, list(
-      intercept = prior_mixture(list(scaled_unit, unit)), x = unit
+      intercept = prior_mixture(list(scaled(unit, "sigma"), unit)), x = unit
     )),
     "intercept priors cannot be scaled", fixed = TRUE
   )
-  # also on point and none components, which prior_mixture() converts
-  scaled_point <- prior("point", list(location = 2))
-  attr(scaled_point, "multiply_by") <- "sigma"
-  scaled_none <- prior_none()
-  attr(scaled_none, "multiply_by") <- "sigma"
-  expect_error(
-    JAGS_formula(~ 1 + f, "mu", data, list(
-      intercept = unit, f = prior_mixture(list(prior_factor("normal", list(0, 1), contrast = "treatment"), scaled_point))
-    )),
-    message("f"), fixed = TRUE
-  )
-  expect_error(
-    JAGS_formula(~ 1 + f, "mu", data, list(
-      intercept = unit, f = prior_mixture(list(prior_factor("normal", list(0, 1), contrast = "treatment"), scaled_none))
-    )),
-    message("f"), fixed = TRUE
-  )
-  expect_error(
-    JAGS_formula(~ 1 + x, "mu", data, list(intercept = unit, x = prior_mixture(list(unit, scaled_none)))),
-    message("x"), fixed = TRUE
-  )
 
-  # on the spike-and-slab prior the multiplier scales the term
-  spike <- prior_spike_and_slab(unit)
-  attr(spike, "multiply_by") <- "sigma"
-  result <- JAGS_formula(~ 1 + x, "mu", data, list(intercept = unit, x = spike))
+  # on the whole spike-and-slab, mixture or ordered prior the multiplier scales the term
+  result <- JAGS_formula(~ 1 + x, "mu", data, list(intercept = unit, x = scaled(prior_spike_and_slab(unit), "sigma")))
   expect_match(result$formula_syntax, "sigma * mu_x * mu_data_x[i]", fixed = TRUE)
+  result <- JAGS_formula(~ 1 + x, "mu", data, list(
+    intercept = unit, x = scaled(prior_mixture(list(unit, prior("spike", list(0))), is_null = c(FALSE, TRUE)), 2)
+  ))
+  expect_match(result$formula_syntax, "2 * mu_x * mu_data_x[i]", fixed = TRUE)
+  result <- JAGS_formula(~ 1 + f, "mu", data, list(
+    intercept = unit,
+    f = scaled(prior_ordered(prior("gamma", list(2, 1)), allocation = prior("dirichlet", list(alpha = c(2, 3))),
+                             contrast = "cumulative"), "sigma")
+  ))
+  expect_match(result$formula_syntax, "sigma * inprod(mu_f", fixed = TRUE)
+})
+
+test_that("JAGS_formula refuses a multiplier on a regularization declaration", {
+
+  # (180a6e60 dropped it: the term priors of a group do not carry one)
+  data <- data.frame(x = c(-1, 0.5, 2, 1), f = factor(c("a", "b", "c", "a")))
+  unit <- prior("normal", list(0, 1))
+  declaration <- prior_regularized("horseshoe", 1, terms = "x")
+  attr(declaration, "multiply_by") <- "sigma"
+  condition <- expect_error(JAGS_formula(~ 1 + x, "mu", data, list(intercept = unit, reg = declaration)),
+                            class = "BayesTools_formula_multiplier_placement")
+  expect_s3_class(condition, "BayesTools_formula_multiplier")
+  expect_identical(conditionMessage(condition), paste0(
+    "The 'multiply_by' attribute 'sigma' on the regularization declaration 'reg' is not supported: the term priors ",
+    "of a regularization group do not carry a multiplier. Remove 'multiply_by' from it."))
+  # a fixed-scale declaration under the name of a factor term
+  declaration <- prior_regularized("ridge", 1)
+  attr(declaration, "multiply_by") <- 2
+  expect_error(JAGS_formula(~ 1 + f, "mu", data, list(intercept = unit, f = declaration)),
+               "The 'multiply_by' attribute 2 on the regularization declaration 'f'", fixed = TRUE,
+               class = "BayesTools_formula_multiplier_placement")
+  # an empty multiplier
+  attr(declaration, "multiply_by") <- numeric(0)
+  expect_error(JAGS_formula(~ 1 + f, "mu", data, list(intercept = unit, f = declaration)),
+               class = "BayesTools_formula_multiplier_placement")
 })
 
 test_that("JAGS_formula stores exact fitted formula design metadata", {

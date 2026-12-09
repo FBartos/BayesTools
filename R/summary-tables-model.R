@@ -1153,7 +1153,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     prefix <- attr(prior_list[[parameter]], "parameter", exact = TRUE)
     if(is.null(prefix) || is.null(formula_scale[[prefix]])) return(TRUE)
     scale <- formula_scale[[prefix]]
-    spec <- attr(scale, "unscale_design", exact = TRUE)
+    spec <- .bt_formula_unscale_spec(scale)
     transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix)
     columns <- .prior_linear_prior_columns(parameter, prior_list[[parameter]])
     targets <- transform$targets[match(columns, transform$targets$target), , drop = FALSE]

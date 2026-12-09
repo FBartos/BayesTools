@@ -353,7 +353,10 @@ formula that the fit does not report, such as the number of its data rows,
 as the scalar source of the blocks of several formulas is refused before
 sampling with an error of class \code{BayesTools_random_sd_source_unavailable}
 (also \code{BayesTools_random_effects_error}); a row-shaped source is not
-affected.}
+affected. A source whose declared prior, or the component of it that a
+generated node has, admits negative values or has a support that cannot
+be established is refused before sampling with class
+\code{BayesTools_random_sd_source_support} (see \code{\link[=random_sd_source]{random_sd_source()}}).}
 
 \item{formula_random_effects_compile_list}{optional named list of
 \code{random_effects_compile()} objects controlling which formula random-effect

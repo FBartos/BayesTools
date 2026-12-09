@@ -622,7 +622,7 @@ JAGS_formula_prior_density <- function(
   }
   source_metadata <- source_metadata[match(source_names, source_metadata$source),
                                      , drop = FALSE]
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   if(!is.null(spec)) .bt_formula_unscale_design_spec_check(spec, parameter)
   sources <- data.frame(
     source = source_names,
@@ -632,7 +632,7 @@ JAGS_formula_prior_density <- function(
     stringsAsFactors = FALSE
   )
   basis_matrix <- matrix
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   multipliers <- stats::setNames(lapply(source_names, function(source){
     declaration <- spec$multipliers[[source]]
     if(is.null(declaration)) list(type = "constant", value = 1) else declaration
@@ -658,6 +658,14 @@ JAGS_formula_prior_density <- function(
   sources$fixed_value[fixed] <- state_constants[declared[fixed]]
   analysis <- .bt_formula_coefficient_analysis(basis_matrix, multipliers,
     state_constants, source_transforms, sources, output_transforms)
+  # a state the map reads must be a node, never an expression read as a name
+  for(column in names(multipliers)){
+    if(identical(multipliers[[column]]$type, "state") &&
+       multipliers[[column]]$name %in% analysis$state_dependencies$source){
+      .bt_formula_multiplier_state_check(multipliers[[column]], parameter, column,
+        "The original-scale coefficient transform")
+    }
+  }
   matrix <- analysis$matrix
   dependencies <- .bt_formula_coefficient_dependencies(matrix)
   targets <- analysis$targets
@@ -719,7 +727,7 @@ JAGS_formula_prior_density <- function(
       isTRUE(attr(formula_scale, "log_intercept")))) && intercept %in% source_names){
     source_transforms[[intercept]] <- "log"
   }
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   if(!is.null(spec)) .bt_formula_unscale_design_spec_check(spec, parameter)
   multipliers <- stats::setNames(lapply(source_names, function(source){
     declaration <- spec$multipliers[[source]]
@@ -747,8 +755,10 @@ JAGS_formula_prior_density <- function(
       if(!source %in% names(constants)) records[[length(records) + 1L]] <-
         data.frame(target = target, source = source, role = "coefficient", stringsAsFactors = FALSE)
       if(!kind$cancel){
-        for(declaration in multipliers[c(source, target)]){
+        for(column in c(source, target)){
+          declaration <- multipliers[[column]]
           if(is.null(.bt_formula_multiplier_constant(declaration, constants))){
+            .bt_formula_multiplier_state_check(declaration, parameter, column, "The formula coefficient state")
             records[[length(records) + 1L]] <- data.frame(
               target = target, source = declaration$name, role = "multiplier", stringsAsFactors = FALSE)
           }
@@ -795,7 +805,7 @@ JAGS_formula_prior_density <- function(
 .bt_formula_unscale_intercept_map <- function(source_names, formula_scale, prefix,
                                               build = .build_unscale_matrix){
 
-  spec <- attr(formula_scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(formula_scale)
   spec$no_intercept <- NULL
   attr(formula_scale, "unscale_design") <- spec
   tryCatch(build(source_names, formula_scale, prefix),
@@ -827,6 +837,18 @@ JAGS_formula_prior_density <- function(
   out <- do.call(rbind, rows)
   rownames(out) <- NULL
   out
+}
+
+# Refuses a state declaration of the compiled multipliers
+# (.bt_formula_compiled_multipliers()) whose name is an expression, which no
+# fitted state holds ('column' is the coefficient column it multiplies).
+.bt_formula_multiplier_state_check <- function(declaration, parameter, column, consumer){
+
+  if(identical(declaration$type, "state") && .bt_formula_multiplier_is_expression(declaration$name)){
+    .bt_formula_multiplier_expression_stop(parameter, sub("\\[[0-9,]+\\]$", "", column),
+      declaration$name, consumer)
+  }
+  invisible(TRUE)
 }
 
 .bt_formula_multiplier_constant <- function(declaration, constants){
@@ -1146,8 +1168,12 @@ JAGS_formula_prior_density <- function(
         transform$state_constants, transform$source_transforms)
       if(term$zero) next
       needed <- union(needed, source_name)
-      if(!term$cancel) for(declaration in transform$multipliers[c(source_name, target_name)]){
-        if(identical(declaration$type, "state")) needed <- union(needed, declaration$name)
+      if(!term$cancel) for(column in c(source_name, target_name)){
+        declaration <- transform$multipliers[[column]]
+        if(identical(declaration$type, "state")){
+          .bt_formula_multiplier_state_check(declaration, transform$parameter, column, "The original-scale coefficient")
+          needed <- union(needed, declaration$name)
+        }
       }
     }
   }
@@ -1631,7 +1657,7 @@ JAGS_formula_prior_density <- function(
   for(prefix in names(selected)){
     scale <- scales[[prefix]]
     .bt_formula_scale_finalized_check(scale, prefix, require_owner = TRUE)
-    spec <- attr(scale, "unscale_design", exact = TRUE)
+    spec <- .bt_formula_unscale_spec(scale)
     columns <- names(spec$multipliers)
     selected_columns <- unique(unlist(lapply(intersect(owners, names(selected[[prefix]]$prior_list)), function(owner){
       .prior_linear_prior_columns(owner, priors[[owner]])
@@ -1669,7 +1695,10 @@ JAGS_formula_prior_density <- function(
       if(zero || (!is.null(numerator) && numerator == 0)) next
       required <- union(required, column)
       declaration <- spec$multipliers[[column]]
-      if(identical(declaration$type, "state")) required <- union(required, declaration$name)
+      if(identical(declaration$type, "state")){
+        .bt_formula_multiplier_state_check(declaration, prefix, column, "The formula coefficient state")
+        required <- union(required, declaration$name)
+      }
     }
     retained_owners <- union(retained_owners, names(priors)[vapply(names(priors), function(owner){
       any(active %in% .prior_linear_prior_columns(owner, priors[[owner]])) || owner %in% required
@@ -1848,7 +1877,7 @@ JAGS_formula_prior_density <- function(
     dimnames = list(NULL, record$zero_coordinates)))
   if(isTRUE(record$inactive)) stop("Internal error: a formula model without prior probability has no rows.", call. = FALSE)
   scale <- record$formula_scale[[prefix]]
-  spec <- attr(scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(scale)
   .bt_formula_unscale_design_spec_check(spec, prefix)
   fitted_data <- data
   for(variable in if(original) intersect(spec$continuous, names(fitted_data)) else character()){
@@ -1925,7 +1954,7 @@ JAGS_formula_prior_density <- function(
     }
     weights <- .bt_formula_fitted_rows(formula, data, record, prefix, original)
     scale <- record$formula_scale[[prefix]]
-    spec <- attr(scale, "unscale_design", exact = TRUE)
+    spec <- .bt_formula_unscale_spec(scale)
     values <- .bt_formula_materialize_state(state$values[rows, , drop = FALSE], .bt_formula_state_constants(scale))
     for(column in colnames(weights)[colSums(weights != 0) > 0]){
       constant <- .bt_formula_multiplier_constant(spec$multipliers[[column]], .bt_formula_state_constants(scale))
@@ -1937,6 +1966,7 @@ JAGS_formula_prior_density <- function(
       value <- values[, column]
       if(log_intercept && identical(column, paste0(prefix, "_intercept"))) value <- log(value)
       if(is.null(constant)){
+        .bt_formula_multiplier_state_check(spec$multipliers[[column]], prefix, column, "The formula contribution")
         name <- spec$multipliers[[column]]$name
         if(!name %in% colnames(values)) .bt_formula_transform_stop(
           "A selected formula multiplier state is unavailable.", reason = "missing_multiplier_state", state = name)
@@ -1962,7 +1992,7 @@ JAGS_formula_prior_density <- function(
     return(context)
   }
   scale <- record$formula_scale[[prefix]]
-  spec <- attr(scale, "unscale_design", exact = TRUE)
+  spec <- .bt_formula_unscale_spec(scale)
   if(is.null(active_columns)) active_columns <- names(spec$multipliers)
   for(column in intersect(active_columns, names(spec$multipliers))){
     declaration <- spec$multipliers[[column]]
@@ -1971,6 +2001,9 @@ JAGS_formula_prior_density <- function(
     }, logical(1))]
     if(length(owner) == 1L && is.prior.point(priors[[owner]]) &&
        is.numeric(priors[[owner]]$parameters$location) && isTRUE(priors[[owner]]$parameters$location == 0)) next
+    if(identical(declaration$type, "state")){
+      .bt_formula_multiplier_state_check(declaration, prefix, column, "The prior density")
+    }
     if(identical(declaration$type, "state") &&
        is.null(.bt_formula_multiplier_constant(declaration, .bt_formula_state_constants(scale))) &&
        is.null(priors[[declaration$name]])) .bt_formula_density_stop(
@@ -2153,7 +2186,7 @@ JAGS_formula_prior_density <- function(
       transform <- NULL
     }else{
       scale <- record$formula_scale[[prefix]]
-      spec <- attr(scale, "unscale_design", exact = TRUE)
+      spec <- .bt_formula_unscale_spec(scale)
       transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix,
         log_intercept = isTRUE(attr(scale, "log_intercept", exact = TRUE)))
       recipe <- transform$prior_recipes[[coefficient]]
@@ -2241,7 +2274,7 @@ JAGS_formula_prior_density <- function(
     # fitted coefficients themselves, which the multiplier does not scale
     R2_multiplier_state <- function(owner, priors){
       if(!identical(recipe_type, "contribution_affine")) return("nonzero")
-      multiplier <- attr(record$prior_list[[owner]], "multiply_by", exact = TRUE)
+      multiplier <- .bt_formula_multiplier_value(attr(record$prior_list[[owner]], "multiply_by", exact = TRUE))
       if(is.null(multiplier)) return("nonzero")
       if(is.numeric(multiplier)) return(if(all(multiplier != 0)) "nonzero" else "zero")
       prior <- priors[[multiplier]]
@@ -2268,7 +2301,7 @@ JAGS_formula_prior_density <- function(
     dependent_owner <- function(owner){
       prior <- record$prior_list[[owner]]
       if(has_expression(prior)) return(TRUE)
-      multiplier <- attr(prior, "multiply_by", exact = TRUE)
+      multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
       if(is.null(multiplier) || is.numeric(multiplier)) return(FALSE)
       multiplier %in% coefficient_owners || !multiplier %in% names(record$prior_list) ||
         has_expression(record$prior_list[[multiplier]])

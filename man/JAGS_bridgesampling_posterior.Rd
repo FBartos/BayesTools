@@ -40,3 +40,10 @@ prepares posterior distribution for 'bridgesampling'
 by removing unnecessary parameters and attaching lower and upper
 bounds of parameters based on a list of prior distributions.
 }
+\details{
+A prior with a parameter expression (also as a component of a
+mixture or spike-and-slab prior) is refused, after the checks of the
+arguments (including the names of \code{prior_list}), with an error of class \code{BayesTools_marglik_prior_expression}
+(parent \code{BayesTools_marglik_input}) whose field \code{parameters} names
+the offending \code{prior_list} entries, as in \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}.
+}

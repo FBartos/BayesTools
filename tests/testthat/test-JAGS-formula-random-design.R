@@ -5302,3 +5302,59 @@ test_that("SD components of mixed-contrast random interactions are level cells o
     c("intercept", "g")
   )
 })
+
+test_that("random-effect blocks refuse a predictor named 'intercept' as fixed-effect terms do", {
+
+  df <- data.frame(
+    id = factor(rep(1:5, each = 4)),
+    g = factor(rep(c("a", "b"), 10)),
+    intercept = seq(-1, 1, length.out = 20),
+    x = seq(1, 2, length.out = 20)
+  )
+  priors <- list(intercept = prior("normal", list(0, 1)))
+  random_priors <- prior_random(sd = prior("normal", list(0, 1), truncation = list(0, Inf)))
+  fixed <- tryCatch(
+    JAGS_formula(~ intercept, "mu", df, list(intercept = prior("normal", list(0, 1)),
+      "__default_continuous" = prior("normal", list(0, 1)))),
+    error = identity
+  )
+  for(formula in list(
+    ~ 1 + diag(0 + g:intercept | id),
+    ~ 1 + (0 + intercept | id),
+    ~ 1 + (1 + intercept || id),
+    ~ 1 + us(1 + x + intercept | id)
+  )){
+    condition <- tryCatch(
+      suppressMessages(JAGS_formula(formula, "mu", df, priors, prior_random = random_priors)),
+      error = identity
+    )
+    expect_identical(class(condition), class(fixed), info = deparse(formula))
+    expect_identical(conditionMessage(condition), conditionMessage(fixed), info = deparse(formula))
+  }
+  expect_identical(conditionMessage(fixed), "The predictor name 'intercept' is reserved for the formula intercept.")
+  expect_identical(class(fixed), c("simpleError", "error", "condition"))
+
+  # an index variable of a structured block with several (in either order),
+  # numeric or a factor, which the normalized formula replaces by one index
+  structured <- data.frame(id = df$id, t = factor(rep(c("X", "Y", "X", "Y"), 5)))
+  for(index in list(rep(c(0, 1), 10), factor(rep(c("a", "b"), 10)))){
+    structured$intercept <- index
+    for(formula in list(~ 1 + cs(intercept + t | id), ~ 1 + cs(t + intercept | id),
+                        ~ 1 + hcs(intercept + t | id), ~ 1 + hcs(t + intercept | id))){
+      condition <- tryCatch(
+        suppressWarnings(JAGS_formula(formula, "mu", structured, priors, prior_random = random_priors)),
+        error = identity
+      )
+      info <- paste(deparse(formula), class(index))
+      expect_identical(class(condition), class(fixed), info = info)
+      expect_identical(conditionMessage(condition), conditionMessage(fixed), info = info)
+    }
+  }
+  structured$s <- structured$intercept
+  result <- suppressWarnings(JAGS_formula(~ 1 + cs(s + t | id), "mu", structured, priors, prior_random = random_priors))
+  expect_identical(result$formula_design$random_effects[[1L]]$structured_index$variables, c("s", "t"))
+
+  # other predictors and the block's own intercept compile as before
+  result <- JAGS_formula(~ 1 + (1 + x || id), "mu", df, priors, prior_random = random_priors)
+  expect_match(result$formula_syntax, "mu__xREx__id", fixed = TRUE)
+})

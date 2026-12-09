@@ -544,6 +544,101 @@ is.prior.R2_budget <- function(x){
   )
 }
 
+# The laws of the nodes of a core (.bt_R2_core_nodes()) that its emitter
+# (.bt_R2_core_syntax()) gives them, by coordinate, named by the node
+# (.bt_node_coordinate_law()): whether each can be exactly zero, and its
+# support. The gates, the open flags and the budget indicator are 0/1; a gate
+# can be zero unless the spike truncates a single gate to the nonempty
+# configuration, an open flag also when a spike closes the budget, and the
+# indicator (of a spike, or that some gate is open) when the spike can close
+# the budget or the empty configuration is possible. The realized total (and
+# the linked slab variable, a ratio of the open coordinates) is zero exactly
+# when no unit is open, and an allocation when its unit is closed; an
+# allocation is exactly 1 when its unit is the only open unit (eta / eta) and
+# lies in the open interval (0, 1) when another unit is open with it (a
+# continuous part: it varies). A
+# diluted budget decides these from the rows of its configuration table that
+# have positive probability (.bt_R2_dilution_joint_rows()). The Gamma coordinates,
+# the linked H, the Beta slab variable, the Beta inclusion of a spike and the
+# shared inclusion rate (and its uniform) are continuous and never zero (they
+# vary).
+.bt_R2_core_node_laws <- function(core){
+
+  nodes <- .bt_R2_core_nodes(core)
+  gates <- core$gates
+  spiked <- !is.null(gates$spike)
+  unit_gate <- unname(core$term_gate[core$unit_term])
+  if(!is.null(gates$dilution)){
+    rows <- .bt_R2_dilution_joint_rows(core)
+    possible <- is.finite(rows$log_prob)
+    can_be_zero <- function(x) any(possible & x == 0)
+    gate_zero <- vapply(seq_len(gates$K), function(t) can_be_zero(rows$G[, t]), logical(1))
+    open_zero <- vapply(seq_len(gates$K), function(t) can_be_zero(rows$B * rows$G[, t]), logical(1))
+    unit_zero <- vapply(core$unit_term, function(term) can_be_zero(rows$open[, term]), logical(1))
+    open_units <- rowSums(rows$open[, core$unit_term, drop = FALSE])
+    unit_one <- vapply(core$unit_term, function(term) any(possible & rows$open[, term] == 1 & open_units == 1),
+                       logical(1))
+    unit_inside <- vapply(core$unit_term, function(term) any(possible & rows$open[, term] == 1 & open_units > 1),
+                          logical(1))
+    budget_zero <- can_be_zero(rowSums(rows$open))
+    indicator_zero <- if(spiked) can_be_zero(rows$B) else budget_zero
+  }else{
+    # (without a spike the gates are not truncated: every configuration,
+    # the empty one among them, has positive probability)
+    gate_zero <- rep(!(gates$truncated && gates$K == 1L), gates$K)
+    open_zero <- spiked | gate_zero
+    unit_zero <- vapply(unit_gate, function(gate) spiked || (gate > 0L && gate_zero[[gate]]), logical(1))
+    # (a unit is the only open one when every other unit has another gate and
+    # its own gate configuration, the empty one for an ungated unit, is
+    # possible; all gates open is possible, so with two units or more each
+    # shares the open configuration with another)
+    unit_one <- vapply(seq_along(unit_gate), function(u){
+      others <- unit_gate[-u]
+      all(others > 0L & others != unit_gate[[u]]) && (unit_gate[[u]] > 0L || !gates$truncated)
+    }, logical(1))
+    unit_inside <- rep(length(unit_gate) > 1L, length(unit_gate))
+    budget_zero <- spiked || (gates$K > 0L && gates$all_gated)
+    indicator_zero <- budget_zero
+  }
+  binary <- function(zero) .posterior_support_new(c(if(zero) 0 else 1, 1), points = if(zero) c(0, 1) else 1,
+                                                  type = "points")
+  unit <- .posterior_support_new(c(0, 1))
+  positive <- .posterior_support_new(c(0, Inf))
+  allocation_support <- function(zero, one, inside){
+    points <- c(if(zero) 0, if(one) 1)
+    if(!inside){
+      return(.posterior_support_new(range(points), points = points, type = "points"))
+    }
+    .posterior_support_new(c(0, 1), points = points, type = if(length(points) > 0L) "mixed" else "interval")
+  }
+  law <- function(node, zero, support, varies = NULL){
+    if(length(node) == 0L){
+      return(NULL)
+    }
+    list(dim = length(node), zero = unname(zero), support = support, varies = unname(varies))
+  }
+  laws <- list(
+    gates      = law(nodes$gates, gate_zero, lapply(gate_zero, binary)),
+    open       = law(nodes$open, open_zero, lapply(open_zero, binary)),
+    indicator  = law(nodes$indicator, indicator_zero, list(binary(indicator_zero))),
+    inclusion  = law(nodes$inclusion, FALSE, list(unit), TRUE),
+    total      = law(nodes$total, budget_zero, list(unit)),
+    variable   = law(nodes$variable, identical(core$convention, "linked") && budget_zero, list(unit),
+                     if(!identical(core$convention, "linked")) TRUE),
+    allocation = law(nodes$allocation, unit_zero, lapply(seq_len(core$n_units), function(u){
+      allocation_support(unit_zero[[u]], unit_one[[u]], unit_inside[[u]])
+    }), unit_inside),
+    eta        = law(nodes$eta, rep(FALSE, core$n_units), rep(list(positive), core$n_units), rep(TRUE, core$n_units)),
+    H          = law(nodes$H, FALSE, list(positive), TRUE),
+    rate       = law(nodes$rate, FALSE, list(unit), TRUE),
+    rate_u     = law(nodes$rate_u, FALSE, list(unit), TRUE)
+  )
+  laws <- Filter(Negate(is.null), laws)
+  names(laws) <- vapply(names(laws), function(field) .bt_jags_parameter_base(nodes[[field]][[1L]]), character(1))
+
+  laws
+}
+
 # Whether a core has a shared Beta inclusion rate theta, a node drawn given the
 # gates: theta | S ~ Beta(a + s, b + K - s), with s the number of open gates.
 # It is the quantile of an independent uniform at that Beta law, so it does not
