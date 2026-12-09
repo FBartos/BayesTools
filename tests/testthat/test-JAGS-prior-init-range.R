@@ -235,14 +235,16 @@ test_that("init_range refusals are classed with their reason", {
   condition <- expect_init_range_refusal(JAGS_get_inits(out_of_scope$mixture, 1, 1), "scope")
   expect_identical(conditionMessage(condition), paste0(
     "The prior attribute 'init_range' is unavailable for the prior of 'theta', a spike-and-slab or ",
-    "mixture prior: it applies only to continuous scalar and factor priors and to the components of ",
-    "spike-and-slab and mixture priors. Set it on the components instead."
+    "mixture prior: it applies only to continuous scalar and factor priors, to the components of ",
+    "spike-and-slab and mixture priors, and to the Beta 'total' of prior_R2() (the slab of a ",
+    "spike-and-slab total). Set it on the components instead."
   ))
   condition <- expect_init_range_refusal(JAGS_get_inits(out_of_scope$point, 1, 1), "scope")
   expect_identical(conditionMessage(condition), paste0(
     "The prior attribute 'init_range' is unavailable for the prior of 'theta', a point prior: ",
-    "it applies only to continuous scalar and factor priors and to the components of spike-and-slab and ",
-    "mixture priors. Remove the attribute."
+    "it applies only to continuous scalar and factor priors, to the components of spike-and-slab and ",
+    "mixture priors, and to the Beta 'total' of prior_R2() (the slab of a spike-and-slab total). ",
+    "Remove the attribute."
   ))
   # the spike of a spike-and-slab prior is a point
   expect_init_range_refusal(
@@ -275,12 +277,13 @@ test_that("init_range refusals are classed with their reason", {
     )),
     "scope", "mu_group"
   )
-  # R-squared budgets: the bound budget, its inclusion priors, the budget
-  # object, and its total, which prior_R2() turns into Beta shapes
+  # R-squared budgets: the bound allocation, its inclusion priors, the budget
+  # object, and an external total (its Beta total may carry the attribute,
+  # test-priors-R2-init-range.R)
   R2_priors <- init_formula_priors(~ x + z, data, list(intercept = prior("normal", list(0, 1)),
                                                        group = prior_R2(model = R2_model(sigma = 1))))
-  attr(R2_priors$mu_group, "init_range") <- c(0.2, 0.3)
-  expect_init_range_refusal(JAGS_get_inits(R2_priors, 1, 1), "scope", "mu_group")
+  attr(R2_priors$mu_group_allocation, "init_range") <- c(0.2, 0.3)
+  expect_init_range_refusal(JAGS_get_inits(R2_priors, 1, 1), "scope", "mu_group_allocation")
   expect_init_range_refusal(
     JAGS_get_inits(init_formula_priors(~ x + z, data, list(
       intercept = prior("normal", list(0, 1)),
@@ -294,7 +297,7 @@ test_that("init_range refusals are classed with their reason", {
     "scope", "mu_group"
   )
   expect_init_range_refusal(
-    prior_R2(total = with_init_range(prior("beta", list(1, 1)), c(0.2, 0.3)), model = R2_model(sigma = 1)),
+    prior_R2(total = with_init_range(parameter_source("tau"), c(0.2, 0.3))),
     "scope", "total"
   )
   # allocation weights, correlations, and random-effect objects that are not priors
@@ -1129,8 +1132,8 @@ test_that("factor priors refuse ranges that their coordinates cannot start in", 
   ), 1, 1), "scope", "f")
   expect_identical(conditionMessage(condition), paste0(
     "The prior attribute 'init_range' is unavailable for the prior of 'f', a point prior: it applies only ",
-    "to continuous scalar and factor priors and to the components of spike-and-slab and mixture priors. ",
-    "Remove the attribute."
+    "to continuous scalar and factor priors, to the components of spike-and-slab and mixture priors, and ",
+    "to the Beta 'total' of prior_R2() (the slab of a spike-and-slab total). Remove the attribute."
   ))
 })
 
