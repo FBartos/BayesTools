@@ -628,6 +628,11 @@
       )
     }
     if(!identical(stored_random[[i]]$sd_multiply_by, rebuilt_random[[i]]$sd_multiply_by)){
+      # (a block a budget owns takes its multipliers from the budget, whose
+      # refusal names the budget's part, such as its 'sigma')
+      if(!is.null(stored_random[[i]]$sd_binding$R2)){
+        .bt_formula_rebuilt_R2_budget_check(stored, rebuilt, context)
+      }
       .bt_stop_refit_required(
         context, ": the formula inputs give random-effect block '",
         stored_random[[i]]$block_name, "' of '", stored$parameter,
@@ -806,6 +811,13 @@
       if(path[[2L]] %in% c("parameters", "truncation") && isTRUE(owner$role %in% names(roles))) roles[[owner$role]] else
         c(names(words)[vapply(words, function(group) any(path %in% group), logical(1))],
           paste("its", gsub("_", " ", path[[length(path)]])))[[1L]]
+    # (the action the draws were fitted with: one that an earlier version did
+    # not record redistributes)
+    if(identical(what, "its gate action")){
+      action <- fitted[[name]]
+      for(field in path[-1L]) action <- fields(action)[[field]]
+      what <- paste0(what, ", fitted as gate_action = \"", if(is.null(action)) "redistribute" else action, "\"")
+    }
     .bt_stop_refit_required(
       context, ": the supplied formula, data, weights, or priors change the R-squared budget '",
       if(!is.null(owner)) owner$name else if(is.list(record$budget)) record$budget$name else record$budget,

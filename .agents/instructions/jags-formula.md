@@ -916,7 +916,9 @@ only spell that model otherwise (another prior of a sampled SD or correlation,
 another parameterization) are accepted and exact
 (`.bt_formula_rebuilt_design_check()`: each fixed column's name, coefficient,
 codes, recorded contrasts and factor levels; each coefficient prior outside
-the budgets its `multiply_by`; each random block, matched by
+the budgets its `multiply_by` and point value by value (`.bt_formula_multiplier_value()`:
+`2`, `2L`, `"2.0"` and a named `2` are one multiplier, an omitted one is `1`;
+a sampled prior has no point value); each random block, matched by
 name, its columns in order and their contrasts, and, by the bridge's
 comparisons restricted to what the draws mean
 (`.bt_random_effect_rebuilt_block_differs(rebuild = TRUE)`), its grouping
@@ -926,18 +928,31 @@ covariance; and the covariance structure when either is `cs`, `hcs`, `ar1`,
 columns and parameters), otherwise `BayesTools_refit_required`. The same
 refusal keeps every `prior_R2()` budget as fitted
 (`.bt_formula_rebuilt_R2_budget_check()`): its R-squared priors and the
-`sd_binding$R2` of the blocks it owns are compared as whole records, numbers
-to a relative `1e-8` (a matrix as a whole, a logarithm by its difference) and
-the rest exactly, without the row weights themselves, the dilution
-diagnostics, callbacks, environments and source references, a field an
-earlier version did not record read as this version reads it (an absent gate
-action as `"redistribute"`, an absent closed gate probability as `1 - p`), and
-the gate action compared where it binds (the units, core and gating records,
-not the budget and total records that also hold it where it has no effect),
-so reordered rows and proportionally rescaled weights pass and
-another total, allocation, gate, law, `sigma`, data constant, or order of a
-budget's terms or owned blocks is refused; a formula without a budget keeps
-accepting reordered terms. The SD record
+`sd_binding$R2` of the blocks it owns are compared as resolved records, each
+number on its own scale at `1e-8` (a symmetric moment matrix by its scales
+`sqrt(diag)` relatively and its correlations absolutely, so that the zero
+entries of a balanced design carry no noise; a map by rows relative to the
+row's largest entry; a logarithm by its difference; other numbers
+relatively) and the rest exactly. Left out is what only records how a budget
+was written: the row weights themselves, `implicit`, the `allocation`
+specification (its resolved `alpha` and `unit_alpha` stay, so positional
+concentrations compare bound to their terms), the `R2_random()` weights
+specification (the children records stay), `init_range` attributes and
+`total_init_range` (chain starts only), the dilution diagnostics, callbacks,
+environments and source references; an absent dilution exponent reads as `0`
+(`.bt_R2_budget_dilution()`), a field an earlier version did not record as
+this version reads it (an absent gate action as `"redistribute"`, an absent
+closed gate probability as `1 - p`), and the gate action is compared where it
+binds (the units, core and gating records, not the budget and total records
+that also hold it where it has no effect). So reordered rows, proportionally
+rescaled weights and respelled declarations pass, and another total,
+allocation, gate, law, `sigma`, data constant, order of a budget's terms in
+the formula, or order of one term's own random children is refused (owned
+blocks under different terms may be listed in another order); a formula
+without a budget keeps accepting reordered terms. A refusal names the first
+differing part in plain words, a gate action with the fitted
+`gate_action`, and an owned block whose SD multipliers differ is checked
+through its budget first, so a changed budget `sigma` names the budget. The SD record
 of a one-column block is the kind of its own SD or the name, shape, declared
 `inputs` and `values` of an external source, since `id()` names its own SD by
 the structure: a one-column `diag()`, `us()` or `id()` block is one block, and
@@ -974,8 +989,15 @@ only with the fitted priors (bridge-sample the fit, or give
 `JAGS_bridgesampling()` the formula inputs with the fit, which compares the
 priors). The refusals name only the inputs the draws were fitted with,
 since draws without a design are evaluated under the supplied inputs
-unchecked. `JAGS_formula_draws()` also refuses another standardization (the
-centres and scales of each formula, to a relative `1e-8`). Every rebuild keeps the stored compile mode of each
+unchecked. `JAGS_formula_draws()` also refuses, before the budgets, another
+standardization (per standardized predictor, its centre within `1e-8` of the
+larger SD, so a centred predictor's rounding noise passes, and its SD to a
+relative `1e-8`); another resolved scalar that a multiplier names (the
+finalized `state_constants`: a scalar of `model_data` or a point prior, also a
+budget's `sigma = "k"`, to a relative `1e-8`; one that the inputs omit is
+carried forward from the fit); and another `log(intercept)` attribute (an
+omitted one takes the fitted flag, as prediction does). The help lists what a
+rebuild checks as a closed list; everything else is the caller's. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
 a block the fit marginalized, or the reverse, is refused when the modes are
 resolved, before any block or the mean-centering planner is compiled

@@ -547,7 +547,8 @@ test_that("a rebuild reads the fields that a design saved by BayesTools 0.5.0 la
   redistributed <- saved(.wgt_carrier(~ x + f + z, data, gated("redistribute")))
   expect_null(attr(redistributed, "formula_design")$mu$prior_list$mu_R2$gates$law$pi_closed)
   kept(redistributed, ~ x + f + z, gated("redistribute"))
-  .wgt_refused(JAGS_formula_draws(redistributed, ~ x + f + z, "mu", data, gated("remove")), "its gate action")
+  .wgt_refused(JAGS_formula_draws(redistributed, ~ x + f + z, "mu", data, gated("remove")),
+               "its gate action, fitted as gate_action = \"redistribute\"")
 })
 
 test_that("a rebuild whose inputs give another budget is refused, naming what changed", {
@@ -585,7 +586,8 @@ test_that("a rebuild whose inputs give another budget is refused, naming what ch
   .wgt_refused(JAGS_formula_draws(gated, ~ x1 + x2, "mu", transform(balanced, w = v), diluted()), constants)
   # another gate inclusion probability or gate action
   .wgt_refused(JAGS_formula_draws(gated, ~ x1 + x2, "mu", balanced, diluted(inclusion = 0.3)), "its gates")
-  .wgt_refused(JAGS_formula_draws(gated, ~ x1 + x2, "mu", balanced, diluted(action = "remove")), "its gate action")
+  .wgt_refused(JAGS_formula_draws(gated, ~ x1 + x2, "mu", balanced, diluted(action = "remove")),
+               "its gate action, fitted as gate_action = \"redistribute\"")
 
   # predictors in units of 1e-4 and 1e4 within one term: reversing the small
   # one flips the correlation of the coefficients (+0.149 to -0.149), which a
@@ -601,6 +603,12 @@ test_that("a rebuild whose inputs give another budget is refused, naming what ch
       transform(units, x = ifelse(f == "small", -x, x)), contrasted), classes = "BayesTools_formula_reference_zero"),
       constants)
   }
+
+  # standardizing a predictor of a budget changes its constants too: the
+  # refusal names the standardization, which is checked first
+  refusal <- expect_error(JAGS_formula_draws(weighted, ~ x + f, "mu", data, .wgt_priors("w"), formula_scale = TRUE),
+                          class = "BayesTools_refit_required")
+  expect_match(conditionMessage(refusal), "the supplied 'formula_scale' and data standardize the predictors", fixed = TRUE)
 
   # another convention or concentration of a gated budget, and another
   # allocation, fixed share, or split of a term's random children
@@ -635,6 +643,14 @@ test_that("a rebuild whose inputs give another budget is refused, naming what ch
   .wgt_refused(JAGS_formula_draws(by_sigma, ~ x + f, "mu", data, scaled(1)), "its residual scale 'sigma'")
   by_two <- .wgt_carrier(~ x + f, data, scaled(2))
   .wgt_refused(JAGS_formula_draws(by_two, ~ x + f, "mu", data, scaled(0.5)), "its residual scale 'sigma'")
+  # (also with an owned slope, whose SD multipliers the budget's 'sigma' gives)
+  slope_sigma <- function(sigma){
+    list(intercept = prior("normal", list(0, 1)),
+         R2 = prior_R2(random = R2_random(), model = R2_model(sigma = sigma, weights = "w")))
+  }
+  owned_slope <- .wgt_carrier(~ x + (0 + x | g), data, slope_sigma(1), random = prior_random())
+  .wgt_refused(JAGS_formula_draws(owned_slope, ~ x + (0 + x | g), "mu", data, slope_sigma(2), prior_random = prior_random()),
+               "its residual scale 'sigma'")
   # a 'sigma' that names a scalar of the model data: its value as resolved
   draws <- .generate_prior_sample_matrix(JAGS_formula(~ x + f, "mu", data, scaled("k"))$prior_list, 20L, seed = 3)
   by_k <- JAGS_formula_draws(draws, ~ x + f, "mu", data, scaled("k"), model_data = list(k = 2))

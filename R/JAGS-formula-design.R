@@ -1058,24 +1058,55 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' coding (see [JAGS_formula()]) and the parameterizations that the top-level
 #' mean-centering default gave its random-effect blocks (see
 #' [prior_random()]). A rebuild evaluates the existing draws, so the inputs
-#' must give the model the draws were fitted with; they may spell it
-#' otherwise (another prior of a sampled SD or correlation, which the draws
-#' hold, or another parameterization). The rebuilt design is kept only if its
-#' fixed and random-effect designs have the carried column names and the same
-#' coding of their variables (codes, factor levels and contrasts, including
-#' the contrasts recorded for logical predictors), up to the order of the
-#' terms (except for a [prior_R2()] budget, see below), its coefficient priors
-#' the carried multipliers (\code{multiply_by}), its standardized predictors
-#' the carried centres and scales (up to a relative difference of
-#' \code{1e-8}), and its random-effect
-#' blocks the carried grouping variables, group levels in their order, SD
-#' sources (by their binding: an external source by its name, shape, and
-#' declared \code{inputs}), correlation settings (fixed correlations with
-#' their scale, but not the prior of a sampled correlation), known covariances
-#' of the groups (see [random_group_covariance()]), and covariance structures
-#' of their
-#' \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, and \code{car()}
-#' blocks. A one-column \code{diag()}, \code{us()}, or \code{id()} block may
+#' must give the model the draws were fitted with. It compares exactly these
+#' with the carried design and stops with an error of class
+#' \code{BayesTools_refit_required} when one differs (the exceptions below
+#' name their own errors):
+#' \itemize{
+#' \item the fixed and random-effect design columns and the coding of their
+#' variables (codes, factor levels and contrasts, including the contrasts
+#' recorded for logical predictors), up to the order of the terms outside a
+#' [prior_R2()] budget, and of each random-effect block its grouping
+#' variable, group levels in their order, SD sources (an external source by
+#' its name, shape, and declared \code{inputs}), correlation settings (fixed
+#' correlations with their scale), known covariances of the groups (see
+#' [random_group_covariance()]), covariance structure of a \code{cs()},
+#' \code{hcs()}, \code{ar1()}, \code{har()}, or \code{car()} block, and the
+#' multipliers of its SDs;
+#' \item the multipliers (\code{multiply_by}) of the fixed coefficient priors
+#' by value (\code{2}, \code{2L}, \code{"2.0"}, and a named \code{2} are one
+#' multiplier, an omitted one is \code{1}), and the scalar that a named
+#' multiplier (also a budget's \code{sigma}) reads from \code{model_data} or
+#' a point prior as resolved (one that the inputs omit keeps the fitted
+#' value);
+#' \item the values of point priors of fixed coefficients outside the
+#' budgets, and the \code{"log(intercept)"} attribute of \code{formula} (an
+#' omitted attribute takes the fitted one);
+#' \item the standardized predictors with their centres and SDs;
+#' \item the [prior_R2()] budgets as resolved: each budget's total,
+#' allocation, gates and gate action, law, model (with its residual scale
+#' \code{sigma}), terms in the order of the fitted formula, the order of
+#' each term's own random children (owned blocks under different terms may
+#' be listed in another order), and the constants the fit took from the data
+#' rows and their weights; not how a budget was written (terms resolved from
+#' the formula or declared, also in another order, positional concentrations
+#' with their terms reordered together, default concentrations, children
+#' weights or dilution exponent written out, an \code{init_range}, or the
+#' weights under another column name);
+#' \item the \code{expression()} terms, the random-effect compile modes, the
+#' \code{"coding"} attribute of \code{formula}, and the latent layouts and
+#' rows of the blocks described below.
+#' }
+#' Numbers agree within \code{1e-8}: a multiplier, SD, scalar, or other
+#' number relatively, a centre in units of its predictor's SD, the metric of
+#' a budget term by its scales (relatively) and its correlations
+#' (absolutely), a map of a budget term by rows relative to the largest entry
+#' of the row, and a logarithm by its difference, so that reordered rows and
+#' proportionally rescaled weights are accepted. Everything else is the
+#' caller's: it is rebuilt from the supplied inputs unchecked, such as
+#' another prior of a sampled coefficient, SD, or correlation (which the
+#' draws hold) or another parameterization. A one-column \code{diag()},
+#' \code{us()}, or \code{id()} block may
 #' be rebuilt as another of them; \code{id()} names its SD by the structure,
 #' so a block rebuilt as \code{id()} or from \code{id()} is evaluated through
 #' the monitored coefficients of the block. A block
@@ -1085,22 +1116,13 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' design and \code{fitted_rows}, see [JAGS_evaluate_formula()]); rows that
 #' agree in every column both data sets hold cannot be told apart without
 #' their row names, so \code{fitted_rows} is the route for other orders.
-#' A rebuild keeps the fitted [prior_R2()] budgets: each budget must have its
-#' fitted total, allocation, gates, law, model (with its residual scale
-#' \code{sigma}), terms and owned random-effect blocks in the order of the
-#' fitted formula, and the constants the fit took from the data rows and their
-#' weights, with numbers equal up to a relative difference of \code{1e-8}, so
-#' that reordered rows and proportionally rescaled weights are accepted.
-#' Otherwise the draws stop with an error of class
-#' \code{BayesTools_refit_required}. A rebuilt source with the name, shape,
+#' A rebuilt source with the name, shape,
 #' and declared \code{inputs} of a fitted \code{parameter_source(values = )}
 #' source of the same block or variance allocation keeps the fitted
 #' \code{values} function; the supplied one is not used. Draws without a
 #' design have no fitted function: the supplied one is used, and it must be
-#' the function the draws were fitted with. Outside the [prior_R2()] budgets, a
-#' rebuild compares what the draws mean, not the prior distributions: the
-#' returned draws carry the supplied
-#' priors, so bridge sampling them is valid only with the fitted priors
+#' the function the draws were fitted with. The returned draws carry the
+#' supplied priors, so bridge sampling them is valid only with the fitted priors
 #' (bridge-sample the fit, or give [JAGS_bridgesampling()] the formula inputs
 #' with the fit, which compares the priors).
 #' A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or
