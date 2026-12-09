@@ -299,6 +299,13 @@ test_that("a multiplier reads the data constants of the fit on both predictor sc
   am_expect_close(am_draws(fit, "(mu) cor(intercept,x)", TRUE, TRUE),
                   covariance / (sqrt(var_intercept) * e1 / scale_x$sd), 1e-10)
   am_expect_close(am_draws(fit, "(mu) sd(intercept)", TRUE, TRUE), sqrt(var_intercept), 1e-10)
+  # the declared route cannot read the data 'j': the correlation is a
+  # modifier, not its declared law, and the functions without applied
+  # modifiers refuse it
+  selection <- am_resolve(fit, "(mu) cor(intercept,x)", TRUE, TRUE)
+  expect_error(parameter_mixed_posterior(fit, selection, transform_scaled = TRUE),
+               class = "BayesTools_apply_modifiers_unsupported")
+  expect_error(parameter_transform(fit, selection), class = "BayesTools_apply_modifiers_unsupported")
 })
 
 test_that("two formulas apply their own multipliers", {
