@@ -1382,6 +1382,28 @@ test_that("JAGS_formula_draws() keeps a carried design for a reordering of its t
     class = "BayesTools_refit_required")
 })
 
+test_that("JAGS_formula_draws() keeps the multipliers the draws were fitted with", {
+
+  data <- .tc_data()
+  conditional <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = data)
+  normal <- prior("normal", list(0, 1))
+  # the coefficient of a prior with 'multiply_by' is in the units of its
+  # multiplier
+  multiplied <- function(multiply_by){
+    x <- normal
+    attr(x, "multiply_by") <- multiply_by
+    list(intercept = normal, x = x, z = normal)
+  }
+  carried <- .tc_draws_fit(~ x + z, multiplied(2), data)
+  kept <- JAGS_formula_draws(carried, ~ x + z, "mu", data[rev(seq_len(nrow(data))), ], multiplied(2))
+  expect_lt(max(abs(conditional(kept) - conditional(carried))), 1e-10)
+  refusal <- expect_error(JAGS_formula_draws(carried, ~ x + z, "mu", data, multiplied(3)),
+                          class = "BayesTools_refit_required")
+  expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied priors give 'mu_x' of ",
+    "'mu' the 'multiply_by' 3 instead of the fitted 2, so its coefficients would be rescaled. Supply the priors ",
+    "the draws were fitted with."))
+})
+
 test_that("unscaling rebuilds a stored design with the logical contrasts it recorded", {
 
   data <- .tc_data()

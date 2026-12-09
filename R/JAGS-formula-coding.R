@@ -555,6 +555,22 @@
       "data, and priors the draws were fitted with."
     )
   }
+  # the multipliers ('multiply_by') of the coefficient priors outside the
+  # budgets (a budget compares its own, .bt_formula_rebuilt_R2_budget_check())
+  multipliers <- function(design){
+    lapply(Filter(Negate(is.prior.R2), design$prior_list), attr, which = "multiply_by", exact = TRUE)
+  }
+  fitted_multipliers <- multipliers(stored)
+  supplied_multipliers <- multipliers(rebuilt)
+  for(name in union(names(fitted_multipliers), names(supplied_multipliers))){
+    if(!identical(fitted_multipliers[[name]], supplied_multipliers[[name]])){
+      .bt_stop_refit_required(
+        context, ": the supplied priors give '", name, "' of '", stored$parameter, "' the 'multiply_by' ",
+        deparse(supplied_multipliers[[name]]), " instead of the fitted ", deparse(fitted_multipliers[[name]]),
+        ", so its coefficients would be rescaled. Supply the priors the draws were fitted with."
+      )
+    }
+  }
   structure <- function(random_term){
     tryCatch(.bt_random_effect_structure(random_term), error = function(error) NULL)
   }
