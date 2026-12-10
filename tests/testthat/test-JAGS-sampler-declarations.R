@@ -37,6 +37,17 @@ test_that("default arguments leave the model text and data unchanged", {
   expect_false(out$uses_module)
 })
 
+test_that("the record names the orbit declarations only when a core is declared", {
+
+  prior_list <- list(mu = prior("normal", list(0, 1)), sigma = prior("normal", list(0, 1), list(0, Inf)))
+  text <- JAGS_add_priors("model{\n  y ~ dnorm(mu, pow(sigma, -2))\n}", prior_list)
+  for(r2_orbit in c(FALSE, TRUE)){
+    out <- BayesTools:::.bt_sampler_declarations(text, list(y = 1), prior_list, NULL,
+                                                 sampler_blocks = list(c("mu", "sigma")), r2_orbit = r2_orbit)
+    expect_identical(names(out$declarations), c("gates", "blocks", "declined"))
+  }
+})
+
 test_that("JAGS_fit() hands the driver the same model text and data with default arguments", {
 
   skip_if_not_installed("rjags")

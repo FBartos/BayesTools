@@ -15,6 +15,8 @@ namespace sampler_declarations {
 
 constexpr char const *gate_marker_name() { return "dbt_gate"; }
 constexpr char const *block_marker_name() { return "dbt_block"; }
+// The declaration of the orbit sampler of a budget core (src/samplers/BTR2Orbit.h).
+constexpr char const *r2_orbit_marker_name() { return "dbt_r2_orbit"; }
 
 // Markers of one kind that name `node` as their first parent.
 inline std::vector<StochasticNode const *> markers_of(StochasticNode *node, char const *name)
@@ -80,13 +82,13 @@ inline unsigned int block_id(StochasticNode *node)
   return static_cast<unsigned int>(value);
 }
 
-// The corrected scalar sampler defers to either kind of marker child regardless
+// The corrected scalar sampler defers to any kind of marker child regardless
 // of the edge to the node or the validity of the declaration.
 inline bool has_sampler_marker_child(StochasticNode *node)
 {
   for (StochasticNode const *child : *node->stochasticChildren()) {
     auto const &name = child->distribution()->name();
-    if (name == block_marker_name() || name == gate_marker_name()) return true;
+    if (name == block_marker_name() || name == gate_marker_name() || name == r2_orbit_marker_name()) return true;
   }
   return false;
 }
