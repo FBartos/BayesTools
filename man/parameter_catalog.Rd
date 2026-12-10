@@ -104,7 +104,7 @@ declared law unless a multiplier of the pair is JAGS data (so
 declared), and its draws are read from the effective covariance of its
 two rows, equal to the declared ones to rounding. A correlation with a
 multiplier that is not certified nonzero (a monitored node such as
-\code{m <- step(d)}), shared by the sides of its pair or by the columns of a
+\code{m <- step(d)}), on a side of its pair or shared by the columns of a
 structured block (its \code{rho} and the pairwise correlations of \code{cs()} and
 \code{hcs()}), is read with it on both scales: undefined (\code{NA}) where it is
 zero, and not served as declared. An applied original-scale quantity of a block whose

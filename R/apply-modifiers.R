@@ -945,9 +945,12 @@
     .bt_formula_transform_stop(paste0("The multiplier of the applied quantity '", quantity$canonical_name,
                                       "' is not finite in some draws."), reason = "nonfinite_transform")
   }
-  # (a correlation: the product of the signs of the multipliers of its sides)
+  # (a correlation: the product of the signs of the multipliers of its sides,
+  # undefined where one is zero, an SD of the pair then being zero)
   if(isTRUE(modifier$sign)){
-    return(Reduce(`*`, lapply(values, sign)))
+    signs <- Reduce(`*`, lapply(values, sign))
+    signs[signs == 0] <- NA_real_
+    return(signs)
   }
   values <- values[[1L]]
   if(isTRUE(modifier$sd) && modifier$power == 1L){

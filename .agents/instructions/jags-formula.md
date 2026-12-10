@@ -2150,7 +2150,9 @@ omitted point-prior column is its value); a block without a modifier builds no m
 and a modified block without one refuses its applied original-scale
 quantities (`BayesTools_formula_transform_unavailable`). The other
 applied correlations are the declared ones times the signs of the multipliers
-of the pair (`modifier$sign`), and a correlation whose multiplier product is
+of the pair (`modifier$sign`), undefined (`NA`) where that product is zero
+(a multiplier of a side not certified nonzero is zero there), and a
+correlation whose multiplier product is
 certified positive from the declarations, or whose sides share one
 multiplier certified nonzero (`.bt_apply_modifiers_nonzero()`), has no
 modifier on the fitted scale. A multiplier shared by the sides of a pair,

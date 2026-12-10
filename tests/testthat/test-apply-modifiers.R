@@ -626,6 +626,28 @@ am_fit_step <- function(formula, random){
     add_parameters = "m", chains = 1, adapt = 100, burnin = 150, sample = 200, seed = 1)))
 }
 
+test_that("a multiplier of one side of a pair that is not certified nonzero leaves its correlation undefined where it is zero", {
+
+  # 'm <- step(delta)' multiplies only the SD of the standardized x: the
+  # fitted-scale correlation (the declared one times the sign of m) and the
+  # original-scale one (from the effective covariance of its rows) are the
+  # declared ones where m is 1 and undefined where it is 0, and are not
+  # served as declared
+  sd_prior <- prior("normal", list(0, 0.1), list(0, Inf))
+  fit <- am_fit_step(~ x + (1 + x | g), prior_random(g = random_block(sd = sd_prior, parameterization = "noncentered",
+    terms = list(intercept = sd_prior, x = am_scaled(sd_prior, "m")))))
+  zero <- am_posterior(fit)[, "m"] == 0
+  expect_true(any(zero) && any(!zero))
+  name <- "(mu) cor(intercept,x)"
+  for(scale in c(FALSE, TRUE)){
+    applied <- am_draws(fit, name, scale, TRUE)
+    expect_identical(is.na(applied), unname(zero))
+    am_expect_close(applied[!zero], am_draws(fit, name, scale)[!zero], 1e-10)
+    expect_error(parameter_mixed_posterior(fit, am_resolve(fit, name, scale, TRUE), transform_scaled = scale),
+                 class = "BayesTools_apply_modifiers_unsupported")
+  }
+})
+
 test_that("a multiplier of a structured block that is not certified nonzero leaves its rho undefined where it is zero", {
 
   # 'm <- step(delta)' multiplies the SDs of a cs() and of an hcs() block:
