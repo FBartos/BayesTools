@@ -1016,15 +1016,27 @@
 .bt_R2_signal_pdf <- function(spec, v){
 
   v   <- as.numeric(v)
-  out <- rep(NA_real_, length(v))
-  out[!is.na(v) & (v < 0 | v == Inf)] <- 0
+  out <- exp(.bt_R2_signal_log_pdf(spec, v))
   zero <- which(!is.na(v) & v == 0)
   if(length(zero) > 0L){
     out[zero] <- .bt_R2_density_signal_zero(spec$functional)
   }
+  out
+}
+
+# The log density of v, finite also where the density underflows.
+.bt_R2_signal_log_pdf <- function(spec, v){
+
+  v   <- as.numeric(v)
+  out <- rep(NA_real_, length(v))
+  out[!is.na(v) & (v < 0 | v == Inf)] <- -Inf
+  zero <- which(!is.na(v) & v == 0)
+  if(length(zero) > 0L){
+    out[zero] <- log(.bt_R2_density_signal_zero(spec$functional))
+  }
   positive <- which(!is.na(v) & is.finite(v) & v > 0)
   out[positive] <- vapply(v[positive], function(q){
-    exp(.bt_R2_density_log(spec$functional, sqrt(q), "pdf") - log(q) / 2)
+    .bt_R2_density_log(spec$functional, sqrt(q), "pdf") - log(q) / 2
   }, numeric(1))
   out
 }

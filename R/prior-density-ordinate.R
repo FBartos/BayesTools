@@ -474,6 +474,12 @@ prior_density_has_provenance <- function(x){
     return(list(kind = "regularized_coefficient", family = prior$regularization$family,
                 regularization = prior$regularization, truncation = prior$truncation))
   }
+  if(.bt_R2_is_total_state(prior)){
+    state <- prior$total_state
+    return(list(kind = "primitive", family = "R2_realized_total",
+                parameters = list(a = state$a, b = state$b, open = state$open, A = state$A),
+                truncation = .prior_density_ordinate_compact(prior$truncation)))
+  }
   list(
     kind       = "primitive",
     family     = if(!is.null(prior$distribution)) prior$distribution else "unknown",
@@ -615,6 +621,10 @@ prior_density_has_provenance <- function(x){
       if(value == 0 && is.na(height)) "unknown" else "regular"
     return(.prior_density_ordinate_result(value, behavior, height, exact = !is.na(height),
       method = "scale_mixture", provenance = provenance))
+  }
+  # the realized total of open sets of an R-squared budget (R/priors-R2-gates.R)
+  if(.bt_R2_is_total_state(prior)){
+    return(.bt_R2_total_state_ordinate(prior$total_state, value, provenance))
   }
   family <- prior$distribution
   supported <- c(

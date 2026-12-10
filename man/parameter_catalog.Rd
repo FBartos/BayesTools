@@ -210,7 +210,9 @@ allocation of an ordered term is a derived quantity,
 labels (\code{term_ordered_allocation[level]}) are aliases. The total of an
 R-squared budget (\code{\link[=prior_R2]{prior_R2()}}) is the quantity of its total coordinate
 \verb{<parameter>_<name>} displayed as \verb{<name>\{total\}} (support [0, 1], the
-Beta prior of the model), and each retained term of a budget that retains
+Beta prior of the model; under \code{gate_action = "remove"} the realized
+R-squared of the open units, whose prior law \code{\link[=prior_R2]{prior_R2()}} describes), and
+each retained term of a budget that retains
 two or more terms has a derived share quantity
 \verb{<parameter>_<name>_allocation[<term>]} displayed as \verb{<name>[share: <term>]}
 (support [0, 1]): its share of the realized total under either

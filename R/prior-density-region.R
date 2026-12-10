@@ -269,6 +269,11 @@
     }
     return(.prior_region_atoms(images, probability, region))
   }
+  # the realized total of open sets of an R-squared budget: its distribution
+  # function (R/priors-R2-gates.R)
+  if(.bt_R2_is_total_state(prior)){
+    return(.bt_R2_total_state_region(prior$total_state, region, offset, scale, source_transform))
+  }
   regularized <- is.prior.regularized_term(prior)
   if(!regularized && !.prior_region_primitive_supported(prior)){
     return(.prior_region_unavailable())
