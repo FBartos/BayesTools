@@ -620,14 +620,23 @@ and the allocation coordinates keep their samplers. A bound R-squared term
 (its coefficients are deterministic) and the empty configuration (the formula
 lacks or excludes every term) are refused. The factor slice sampler holds a
 member strictly inside its support (it slices on the log-odds of (0, 1) and
-the log of (0, Inf)), so a Beta total or a Beta prior on (0, 1) with more than
-`.bt_sampler_endpoint_tolerance` (1e-4) of its prior mass where a double rounds
-it to zero (below 2^-1074) or to one (1 - x below 2^-54), and a linked Gamma
-coordinate with that much mass below 2^-1074, is refused like any other
-unsupported member; the reason names the law, its shapes, the share and the
-endpoint. Under the conditioning convention the shapes of every configuration
-are checked (`.bt_R2_gated_min_shapes()`, shared with the shape validator).
-Other laws, truncated Beta priors and Gamma priors have no such rule. A fit with a marker requires the
+the log of (0, Inf)), so prior mass that doubles round to an endpoint is not
+sampled. For budget totals this is a rule: a total with more than
+`.bt_sampler_endpoint_tolerance` (1e-4) of its prior mass, at each endpoint
+separately, where a double rounds it to zero (below 2^-1074, slightly
+conservative: the midpoint is 2^-1075) or to one (1 - x below 2^-54) is
+refused like any other unsupported member; the reason names the law, its
+shapes, the share and the endpoint. The rule reads the Beta laws the total can
+reach, whose masses are monotone in the open concentration: the law with every
+unit of the formula open (under the linked convention Beta(A_open, b), whose
+mass at one makes the realized total one and the model fail), and under the
+conditioning convention also the law of the smallest open configuration
+(`.bt_R2_gated_min_shapes()`, shared with the shape validator) and the
+reference pair (a, b) where no term is always open. An ungated total is
+checked when its shapes are numeric (`prior_R2()` admits no expression or
+truncation for it). Every other prior (plain, truncated, factor and
+random-effect Beta priors, Gamma and inverse-gamma priors) has no such rule
+and joins a block as before. A fit with a marker requires the
 BayesTools module and package (workers included), and
 `attr(fit, "sampler_declarations")` records the declared and declined items,
 which `JAGS_extend()` keeps. Its `gate_claims` table reconciles each gate

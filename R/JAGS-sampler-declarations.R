@@ -514,9 +514,9 @@
 #'   join a block. In those two cases `node` is missing and `reason` explains
 #'   the status. The total of an R-squared budget with inclusion gates, a
 #'   spike-and-slab total, or terms its formula lacks resolves to its
-#'   stochastic total node. A budget total, or a Beta prior, with more than
-#'   0.01% of its prior mass where a double rounds it to zero or one is
-#'   declined (see `sampler_blocks` in [JAGS_fit()]).
+#'   stochastic total node. A budget total with more than 0.01% of its prior
+#'   mass, at either endpoint separately, where a double rounds it to zero or
+#'   one is declined (see `sampler_blocks` in [JAGS_fit()]).
 #' @details Sources are resolved before model compilation using the same
 #'   rules as `sampler_blocks`. A source name is the emitted node name. The
 #'   compiled graph determines the actual sampler and its reported node name.
@@ -694,53 +694,56 @@ JAGS_mixture_sources <- function(prior_list, name){
 
 # The factor slice sampler holds a member strictly inside its support: it
 # slices on the log-odds of (0, 1) and the log of (0, Inf)
-# (inst/include/BayesTools/factor_slice_kernel.h). A Beta law (or a Gamma law
-# of unit rate) with more prior mass than this where a double rounds it to
-# zero (below 2^-1074) or to one (1 - x below 2^-54) cannot join a block: the
-# sampler would truncate that mass, which moves a probability or the mean of
-# the member by at most this share.
+# (inst/include/BayesTools/factor_slice_kernel.h). The total of an R-squared
+# budget with more prior mass than this, at either endpoint separately, where
+# a double rounds it to zero or to one cannot join a block: the sampler would
+# truncate that mass (under the linked convention, whose member is the Gamma
+# coordinate of the total, a total of one fails the model), which moves a
+# probability or the mean of the total by at most this share.
 .bt_sampler_endpoint_tolerance <- 1e-4
 
-# The reason a Beta law with shapes 'a', 'b' (one pair per configuration) or,
-# with 'b' NULL, a Gamma law of shape 'a' cannot join a block, or NULL; 'what'
-# names the member ("total", "prior").
-.bt_sampler_endpoint_reason <- function(what, a, b = NULL){
+# The reason a budget total with the Beta laws of shapes 'a', 'b' (one pair
+# per law it can take) cannot join a block, or NULL. A total below 2^-1074
+# counts as rounding to zero, slightly conservatively (the rounding midpoint
+# is 2^-1075); one with 1 - x below 2^-54 (the midpoint) rounds to one.
+.bt_sampler_endpoint_reason <- function(a, b){
 
-  gamma <- is.null(b)
-  to_zero <- if(gamma) stats::pgamma(2^-1074, shape = a) else stats::pbeta(2^-1074, a, b)
-  to_one  <- if(gamma) 0 * a else stats::pbeta(2^-54, b, a)
+  to_zero <- stats::pbeta(2^-1074, a, b)
+  to_one  <- stats::pbeta(2^-54, b, a)
   mass <- pmax(to_zero, to_one)
-  if(all(mass <= .bt_sampler_endpoint_tolerance)){
+  i <- which.max(mass)
+  if(mass[[i]] <= .bt_sampler_endpoint_tolerance){
     return(NULL)
   }
-  i <- which.max(mass)
-  law <- if(gamma) paste0("Gamma(", format(signif(a[i], 4)), ", 1)") else
-    paste0("Beta(", format(signif(a[i], 4)), ", ", format(signif(b[i], 4)), ")")
-  paste0("its ", law, " ", what, " has ", format(signif(100 * mass[i], 2)), "% of its prior mass where a double ",
-         "rounds it to ", if(to_one[i] > to_zero[i]) "one" else "zero", ", which the factor slice sampler's ",
-         if(gamma) "log" else "log-odds", " scale cannot hold")
+  # (three significant digits, kept: a share just above the limit reads 0.0100%)
+  share <- sub("[.]$", "", formatC(100 * mass[[i]], digits = 3, format = "fg", flag = "#"))
+  paste0("its Beta(", format(signif(a[[i]], 4)), ", ", format(signif(b[[i]], 4)), ") total has ",
+         share, "% of its prior mass where a double rounds it to ",
+         if(to_one[[i]] > to_zero[[i]]) "one" else "zero", ", which the factor slice sampler cannot hold")
 }
 
 # The stochastic total node of a core (R/priors-R2-gates.R), or the reason it
 # cannot join a block: the Gamma coordinate 'prior_par_H_<total>' under the
 # linked convention (there '<total>_variable' is a deterministic ratio), else
 # the Beta total '<total>_variable', never the realized total or the
-# full-model total. Under the conditioning convention the Beta shapes range
-# from (a, b) to those of the smallest open configuration.
+# full-model total. The rule reads the laws of the total the model can reach
+# (.bt_R2_core_state_shapes()), whose masses at zero and at one are monotone
+# in the open concentration: the law with every unit of the formula open
+# (under the linked convention Beta(A_open, b), with the most mass at one),
+# and under the conditioning convention also those of the smallest open
+# configuration and of none (the reference pair, where no term is always
+# open: the budget indicator exists).
 .bt_sampler_R2_core_total_leaves <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)
-  if(!is.null(nodes$H)){
-    node <- nodes$H
-    problem <- .bt_sampler_endpoint_reason("total coordinate", core$b)
-  }else{
-    node <- nodes$variable
-    shapes <- rbind(c(core$a, core$b),
-                    .bt_R2_gated_min_shapes(core, core$gates, core$terms, core$unit_alpha, core$unit_term,
-                                            core$A_reference))
-    problem <- .bt_sampler_endpoint_reason("total", shapes[, 1L], shapes[, 2L])
+  full <- .bt_R2_core_state_shapes(core, sum(core$unit_alpha[!.bt_R2_core_unit_absent(core)]))
+  shapes <- rbind(c(full$a, full$b))
+  smallest <- .bt_R2_gated_min_shapes(core, core$gates, core$terms, core$unit_alpha, core$unit_term, core$A_reference)
+  if(!is.null(smallest)){
+    shapes <- rbind(shapes, smallest, if(!is.null(nodes$indicator)) c(core$a, core$b))
   }
-  list(leaves = if(is.null(problem)) node, reason = problem)
+  problem <- .bt_sampler_endpoint_reason(shapes[, 1L], shapes[, 2L])
+  list(leaves = if(is.null(problem)) if(is.null(nodes$H)) nodes$variable else nodes$H, reason = problem)
 }
 
 # The scalar stochastic leaves of a prior that may join a factor slice block,
@@ -809,11 +812,11 @@ JAGS_mixture_sources <- function(prior_list, name){
   if(is.prior.PET(prior))   return(list(leaves = "PET", reason = NULL))
   if(is.prior.PEESE(prior)) return(list(leaves = "PEESE", reason = NULL))
   if(is.prior.simple(prior) && !is.prior.factor(prior)){
-    # a Beta prior on (0, 1), such as the total of an ungated budget, as a core total
-    if(identical(prior[["distribution"]], "beta") &&
-       isTRUE(prior$truncation$lower == 0 && prior$truncation$upper == 1)){
-      what <- if(identical(attr(prior, "R2_budget", exact = TRUE)$role, "total")) "total" else "prior"
-      problem <- .bt_sampler_endpoint_reason(what, prior$parameters[["alpha"]], prior$parameters[["beta"]])
+    # the total of an ungated budget, a Beta prior on (0, 1) with numeric
+    # shapes (prior_R2() admits no expression or truncation), as a core total
+    if(identical(attr(prior, "R2_budget", exact = TRUE)$role, "total") &&
+       is.numeric(prior$parameters[["alpha"]]) && is.numeric(prior$parameters[["beta"]])){
+      problem <- .bt_sampler_endpoint_reason(prior$parameters[["alpha"]], prior$parameters[["beta"]])
       if(!is.null(problem)) return(reason(problem))
     }
     return(list(leaves = name, reason = NULL))

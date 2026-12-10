@@ -2,9 +2,9 @@ skip_if_not_test_profile("unit")
 
 # The total of an R-squared budget in factor slice blocks: a budget with gates,
 # a spike-and-slab total or terms its formula lacks contributes its stochastic
-# total node, an ungated budget its plain Beta total; a total (or a Beta
-# prior) with more than 1e-4 of its prior mass where a double rounds it to
-# an endpoint is refused, and a bound term stays refused.
+# total node, an ungated budget its plain Beta total; a total with more than
+# 1e-4 of its prior mass where a double rounds it to an endpoint is refused,
+# a bound term stays refused, and every other prior joins a block as before.
 
 .R2_block_data <- function(){
   set.seed(11)
@@ -78,22 +78,21 @@ test_that("a budget total resolves to its stochastic node by convention and gate
   .R2_block_refused(empty, "the formula lacks or excludes every term of the R-squared budget 'R2'")
 })
 
-test_that("a total or a Beta prior with material mass where a double rounds it to an endpoint is refused", {
+test_that("a budget total with material mass where a double rounds it to an endpoint is refused", {
 
-  # on both sides of the tolerance (1e-4 of the prior mass): the Beta mass
-  # rounding to zero and to one, and the Gamma mass rounding to zero
-  expect_null(.bt_sampler_endpoint_reason("total", 0.0124, 1))
-  expect_match(.bt_sampler_endpoint_reason("total", 0.01, 1), "Beta(0.01, 1) total has 0.058% of its prior mass where a double rounds it to zero", fixed = TRUE)
-  expect_null(.bt_sampler_endpoint_reason("total", 1, 0.25))
-  expect_match(.bt_sampler_endpoint_reason("total", 1, 0.2), "Beta(1, 0.2) total has 0.056% of its prior mass where a double rounds it to one", fixed = TRUE)
-  expect_null(.bt_sampler_endpoint_reason("total", 0.0124))
-  expect_match(.bt_sampler_endpoint_reason("total", 0.01), "Gamma(0.01, 1) total has 0.059% of its prior mass where a double rounds it to zero, which the factor slice sampler's log scale", fixed = TRUE)
+  # on both sides of the tolerance (1e-4 of the prior mass at each endpoint):
+  # the Beta mass rounding to zero and to one
+  expect_null(.bt_sampler_endpoint_reason(0.0124, 1))
+  expect_match(.bt_sampler_endpoint_reason(0.01, 1), "Beta(0.01, 1) total has 0.0585% of its prior mass where a double rounds it to zero", fixed = TRUE)
+  expect_null(.bt_sampler_endpoint_reason(1, 0.25))
+  expect_match(.bt_sampler_endpoint_reason(1, 0.2), "Beta(1, 0.2) total has 0.0561% of its prior mass where a double rounds it to one", fixed = TRUE)
+  expect_match(.bt_sampler_endpoint_reason(0.0124, 4), "total has 0.0100% of its prior mass", fixed = TRUE)
 
   # gated totals
   .R2_block_refused(.R2_block_priors(.R2_block_gated(0.1, 0.1)),
-                    "its Beta(0.1, 0.1) total has 1.2% of its prior mass where a double rounds it to one, which the factor slice sampler's log-odds scale cannot hold.")
+                    "its Beta(0.1, 0.1) total has 1.20% of its prior mass where a double rounds it to one, which the factor slice sampler cannot hold.")
   .R2_block_refused(.R2_block_priors(.R2_block_gated(2, 0.04)),
-                    "its Beta(2, 0.04) total has 23% of its prior mass where a double rounds it to one")
+                    "its Beta(2, 0.04) total has 23.3% of its prior mass where a double rounds it to one")
   sources <- JAGS_sampler_sources(.R2_block_priors(.R2_block_gated(0.1, 0.1)), "mu_R2")
   expect_identical(sources$node, NA_character_)
   expect_identical(sources$status, "declined")
@@ -103,39 +102,71 @@ test_that("a total or a Beta prior with material mass where a double rounds it t
     expect_identical(sources$status, "eligible", label = toString(shapes))
   }
 
-  # the conditioning convention: the shapes of the smallest open configuration,
-  # (a - (A - A_min), b + (A - A_min)) = (a - 2, 4)
-  conditioning <- function(a){
-    .R2_block_priors(.R2_block_gated(a, 2, gate_action = "redistribute", model = R2_model(convention = "conditioning")))
-  }
-  sources <- JAGS_sampler_sources(conditioning(3), "mu_R2")
-  expect_identical(sources$node, "mu_R2_variable")
-  expect_identical(sources$status, "eligible")
-  sources <- JAGS_sampler_sources(conditioning(2.01), "mu_R2")
+  # a spike-and-slab total with an endpoint-heavy slab
+  spiked <- .R2_block_priors(prior_R2(total = prior_spike_and_slab(prior("beta", list(0.1, 0.1)),
+                                                                   prior_inclusion = prior("spike", list(0.5)))))
+  sources <- JAGS_sampler_sources(spiked, "mu_R2")
   expect_identical(sources$node, NA_character_)
   expect_identical(sources$status, "declined")
-  .R2_block_refused(conditioning(2.01), "its Beta(0.01, 4) total has 0.06% of its prior mass where a double rounds it to zero")
+  .R2_block_refused(spiked, "its Beta(0.1, 0.1) total has 1.20% of its prior mass where a double rounds it to one")
 
-  # the linked convention: the Gamma shape b of H
+  # the conditioning convention: the laws the model can reach, from the
+  # smallest open configuration (a - (A - A_min), b + (A - A_min)) to every
+  # term open, and (a, b) where no term is always open
+  conditioning <- function(a, b, formula = ~ x + z + f, terms = NULL, inclusion = prior("spike", list(0.5))){
+    .R2_block_priors(prior_R2(terms = terms, total = prior("beta", list(a, b)), inclusion = inclusion,
+                              gate_action = "redistribute", model = R2_model(convention = "conditioning")),
+                     formula = formula)
+  }
+  sources <- JAGS_sampler_sources(conditioning(3, 2), "mu_R2")
+  expect_identical(sources$node, "mu_R2_variable")
+  expect_identical(sources$status, "eligible")
+  sources <- JAGS_sampler_sources(conditioning(2.01, 2), "mu_R2")
+  expect_identical(sources$node, NA_character_)
+  expect_identical(sources$status, "declined")
+  .R2_block_refused(conditioning(2.01, 2), "its Beta(0.01, 4) total has 0.0595% of its prior mass where a double rounds it to zero")
+  # the upper end: every term open (here also no term open)
+  .R2_block_refused(conditioning(4, 0.2), "its Beta(4, 0.2) total has 0.0790% of its prior mass where a double rounds it to one")
+  expect_identical(JAGS_sampler_sources(conditioning(4, 0.3), "mu_R2")$status, "eligible")
+  .R2_block_refused(conditioning(1.5, 0.2, ~ x + z), "its Beta(1.5, 0.2) total has 0.0626% of its prior mass where a double rounds it to one")
+  # 'x' always open and 'z' gated: (4, 0.2) only with every term open
+  only_z <- list(z = prior("spike", list(0.5)))
+  .R2_block_refused(conditioning(4, 0.2, ~ x + z, terms = c("x", "z"), inclusion = only_z),
+                    "its Beta(4, 0.2) total has 0.0790% of its prior mass where a double rounds it to one")
+  # 'w' absent: with 'x' always open the laws are Beta(1, 2.1) and Beta(2, 1.1)
+  # and the reference Beta(3, 0.1) is never reached; with every term gated it is
+  sources <- JAGS_sampler_sources(conditioning(3, 0.1, ~ x + z, terms = c("x", "z", "w"), inclusion = only_z), "mu_R2")
+  expect_identical(sources$node, "mu_R2_variable")
+  expect_identical(sources$status, "eligible")
+  .R2_block_refused(conditioning(3, 0.1, ~ x + z, terms = c("x", "z", "w")),
+                    "its Beta(3, 0.1) total has 2.74% of its prior mass where a double rounds it to one")
+
+  # the linked convention: the law Beta(A_open, b) of the total, whose mass
+  # at one is largest with every term open
   linked <- function(b){
     .R2_block_priors(.R2_block_gated(3, b, gate_action = "redistribute", model = R2_model(convention = "linked")))
   }
-  expect_identical(JAGS_sampler_sources(linked(0.04), "mu_R2")$node, "prior_par_H_mu_R2")
-  .R2_block_refused(linked(0.01), "its Gamma(0.01, 1) total coordinate has 0.059% of its prior mass where a double rounds it to zero")
+  expect_identical(JAGS_sampler_sources(linked(0.3), "mu_R2")$node, "prior_par_H_mu_R2")
+  .R2_block_refused(linked(0.2), "its Beta(3, 0.2) total has 0.0740% of its prior mass where a double rounds it to one")
 
-  # an ungated total and a plain Beta prior follow the same rule; other
-  # Beta priors are unchanged
+  # an ungated total follows the same rule
   .R2_block_refused(.R2_block_priors(prior_R2(total = prior("beta", list(0.1, 0.1)))),
-                    "its Beta(0.1, 0.1) total has 1.2% of its prior mass where a double rounds it to one")
+                    "its Beta(0.1, 0.1) total has 1.20% of its prior mass where a double rounds it to one")
   sources <- JAGS_sampler_sources(.R2_block_priors(prior_R2(total = prior("beta", list(1, 1)))), "mu_R2")
   expect_identical(sources$node, "mu_R2")
   expect_identical(sources$status, "eligible")
-  plain <- list(mu = prior("normal", list(0, 1)), rho = prior("beta", list(0.1, 0.1)),
-                truncated = prior("beta", list(0.1, 0.1), list(0.1, 0.9)))
-  expect_error(.bt_sampler_block_declarations(list(c("mu", "rho")), plain),
-               "Prior 'rho' cannot join a block of 'sampler_blocks': its Beta(0.1, 0.1) prior has 1.2% of its prior mass where a double rounds it to one",
-               fixed = TRUE, class = "BayesTools_sampler_declaration_error")
-  expect_identical(JAGS_sampler_sources(plain, "truncated")$status, "eligible")
+
+  # every other prior joins a block as before: plain, truncated and
+  # hierarchical Beta priors
+  plain <- list(mu = prior("normal", list(0, 1)), k = prior("uniform", list(1, 3)),
+                rho = prior("beta", list(0.1, 0.1)), truncated = prior("beta", list(0.1, 0.1), list(0.5, 1)),
+                hierarchical = prior("beta", list(expression(k), 2)))
+  sources <- JAGS_sampler_sources(plain)
+  expect_identical(sources$node, names(plain))
+  expect_identical(sources$status, rep("eligible", 5L))
+  blocks <- .bt_sampler_block_declarations(list(names(plain)), plain)
+  expect_identical(blocks$declared$node, names(plain))
+  expect_identical(nrow(blocks$declined), 0L)
 })
 
 # A one-chain fit of a Gaussian model with the block of the intercept, sigma
@@ -171,7 +202,9 @@ test_that("a block with the total of a budget is claimed by one factor slice sam
     conditioning = list(budget = .R2_block_gated(4, 2, gate_action = "redistribute",
                                                  model = R2_model(convention = "conditioning")),
                         formula = ~ x + z + f),
-    one_unit     = list(budget = prior_R2(inclusion = prior("spike", list(0.5))), formula = ~ x)
+    one_unit     = list(budget = prior_R2(inclusion = prior("spike", list(0.5))), formula = ~ x),
+    spiked       = list(budget = prior_R2(total = prior_spike_and_slab(prior("beta", list(2, 2)),
+                                                                       prior_inclusion = prior("spike", list(0.5)))))
   )
   for(name in names(cases)){
     case <- cases[[name]]
@@ -179,8 +212,22 @@ test_that("a block with the total of a budget is claimed by one factor slice sam
     fit <- .R2_block_fit(case$budget, if(is.null(case$formula)) ~ x + z else case$formula)
     expect_setequal(attr(fit, "sampler_declarations")$blocks$node, nodes)
     expect_setequal(.R2_block_slice_nodes(fit), nodes)
-    gates <- fit$samplers$Sampler[startsWith(fit$samplers$Node, "mu_R2_gate")]
+    # the gates and the spike indicator keep their samplers
+    gates <- fit$samplers$Sampler[grepl("^mu_R2_(gate|indicator)", fit$samplers$Node)]
     expect_gt(length(gates), 0L, label = name)
     expect_false(any(gates == "BayesTools::FactorSlice"), label = name)
   }
+})
+
+test_that("a hierarchical Beta prior joins a block as before", {
+
+  skip_if_not_installed("rjags")
+  set.seed(2)
+  fit <- JAGS_fit("model{\n  for(i in 1:N){\n    y[i] ~ dbern(rho)\n  }\n}",
+                  data = list(y = stats::rbinom(30, 1, 0.3), N = 30L),
+                  prior_list = list(k = prior("uniform", list(1, 3)), rho = prior("beta", list(expression(k), 2))),
+                  chains = 1, adapt = 100, burnin = 50, sample = 100, seed = 1,
+                  sampler_blocks = list(c("k", "rho")))
+  expect_setequal(attr(fit, "sampler_declarations")$blocks$node, c("k", "rho"))
+  expect_setequal(.R2_block_slice_nodes(fit), c("k", "rho"))
 })

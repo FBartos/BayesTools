@@ -2039,8 +2039,8 @@ is.R2_budget <- function(x){
 }
 
 # The Beta shapes of the smallest open configuration of a gated budget under
-# the conditioning convention with inherited concentrations (NULL otherwise,
-# where every configuration has the shapes (a, b)): the smallest retained
+# the conditioning convention with inherited concentrations (NULL for the
+# other conventions and a fixed total concentration): the smallest retained
 # concentration is that of the ungated terms (always open) or of one gated
 # term. 'budget' may be the budget or its core.
 .bt_R2_gated_min_shapes <- function(budget, gates, budget_terms, unit_alpha, unit_term, unit_reference){
