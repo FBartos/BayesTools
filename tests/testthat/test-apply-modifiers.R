@@ -579,6 +579,31 @@ test_that("a multiplier of every column the two rows of a correlation combine ca
     am_expect_close(as.numeric(as.matrix(parameter_draws(fit, selection, model_samples = reduced))), full)
     am_expect_close(as.numeric(as.matrix(parameter_draws(JAGS_with_draws(fit, coda::mcmc(reduced)), selection))), full)
   }
+
+  # an SD of the block that is also a multiplier of the block stays one of
+  # its coordinates: the SD of the intercept as the common multiplier or as
+  # that of the unrelated z, and the SD of x as that of z; the correlation is
+  # served from the fit, a complete matrix and a view
+  sd_names <- c("mu__xREx__g_intercept", "mu__xREx__g_x")
+  for(multipliers in list(c(sd_names[[1L]], sd_names[[1L]], "s"), c("s", "s", sd_names[[1L]]),
+                          c("sigma", "sigma", sd_names[[2L]]))){
+    fit <- am_fit(~ x + z + (1 + x + z | g),
+      list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)), z = prior("normal", list(0, 1))),
+      prior_random(g = random_block(sd = sd_prior, parameterization = "noncentered", terms = list(
+        intercept = am_scaled(sd_prior, multipliers[[1L]]), x = am_scaled(sd_prior, multipliers[[2L]]),
+        z = am_scaled(sd_prior, multipliers[[3L]])))),
+      prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf)), s = prior("normal", list(0, 1))))
+    samples <- am_posterior(fit)
+    expect_true(all(sd_names %in% colnames(samples)))
+    selection <- am_resolve(fit, name, TRUE, TRUE)
+    expect_identical(selection$quantities$extraction_key[[1L]]$modifier$route, "common")
+    expected <- expected_correlation(fit)
+    for(draws in list(parameter_draws(fit, selection),
+                      parameter_draws(fit, selection, model_samples = samples),
+                      parameter_draws(JAGS_with_draws(fit, coda::mcmc(samples)), selection))){
+      am_expect_close(as.numeric(as.matrix(draws)), expected, 1e-10)
+    }
+  }
 })
 
 test_that("a multiplier of a pair that is not certified nonzero leaves its correlation undefined where it is zero", {

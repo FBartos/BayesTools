@@ -1024,7 +1024,8 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   modifier_state <- NULL
   effective <- apply_modifiers && isTRUE(key$modifier$route %in% c("effective", "common"))
   if(effective || (apply_modifiers && !is.null(model_samples) && identical(key$type, "random_summary"))){
-    block_multipliers <- .bt_random_effect_sd_multiplier_parameters(.bt_parameter_catalog_find_random_term(object, key))
+    random_term <- .bt_parameter_catalog_find_random_term(object, key)
+    block_multipliers <- .bt_random_effect_sd_multiplier_parameters(random_term)
     in_block <- key$dependencies %in% block_multipliers |
       .bt_parameter_coordinates_base(key$dependencies) %in% block_multipliers
     needed <- if(effective) key$modifier$nodes else unique(key$dependencies[in_block])
@@ -1041,7 +1042,9 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       }
       modifier_state <- state
     }
-    key$dependencies <- key$dependencies[!in_block]
+    # (a multiplier that is also an SD coordinate of the block stays a
+    # dependency: the covariance of the rows reads it as an SD)
+    key$dependencies <- key$dependencies[!in_block | key$dependencies %in% random_term$sd_parameter_names]
   }
   dependencies <- if(identical(quantities$definedness, "positive_block_variance")){
     term <- .bt_parameter_catalog_find_random_term(object, key)
