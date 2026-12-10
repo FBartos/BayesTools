@@ -743,6 +743,12 @@ test_that("a multiplier of a structured block that is not certified nonzero leav
                    class = "BayesTools_apply_modifiers_unsupported")
       expect_error(parameter_draws(fit, selection, model_samples = samples[, colnames(samples) != "m", drop = FALSE]),
                    "'m'", class = "BayesTools_apply_modifiers_missing")
+      # a missing draw of the multiplier is refused, not left unmasked
+      partial <- samples
+      partial[which(zero)[[1L]], "m"] <- NA_real_
+      refusal <- tryCatch(parameter_draws(fit, selection, model_samples = partial), error = identity)
+      expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
+      expect_identical(refusal$reason, "nonfinite_transform")
     }
   }
 })

@@ -7776,6 +7776,11 @@ parameter_transform_jacobian <- function(values, transform){
     for(multiply_by in if(effective) unique(random_term$sd_multiply_by[lengths(random_term$sd_multiply_by) > 0L])){
       multiplier <- .bt_random_effect_sd_multiplier_values(multiply_by, random_term, length(values),
                                                            model_samples, prior_list)
+      if(any(!is.finite(multiplier))){
+        .bt_formula_transform_stop(paste0("The multiplier '", multiply_by, "' of the random-effect SDs of block '",
+                                          random_term$block_name, "' is not finite in some draws."),
+                                   reason = "nonfinite_transform")
+      }
       values[multiplier == 0] <- NA_real_
     }
     return(values)
