@@ -96,14 +96,15 @@ skip_if_not_test_profile("unit")
 }
 # E[T^j] of one open set over the percentiles u of r ~ Beta(a, b) and v of
 # S ~ Beta(open, A - open) (1 - r from the opposite tail): a bounded
-# integrand for wide laws, whose densities diverge at both ends
-.R2_total_ref_percentile_moment <- function(j, a, b, open, A){
+# integrand for wide laws, whose densities diverge at both ends; with
+# 'complement = TRUE' E[(1 - T)^j], for laws near one
+.R2_total_ref_percentile_moment <- function(j, a, b, open, A, complement = FALSE){
   inner <- function(u) vapply(u, function(u){
     r <- stats::qbeta(u, a, b)
     rest <- stats::qbeta(u, b, a, lower.tail = FALSE)
     stats::integrate(function(v){
       rs <- r * stats::qbeta(v, open, A - open)
-      (rs / (rest + rs))^j
+      ((if(complement) rest else rs) / (rest + rs))^j
     }, 0, 1, rel.tol = 1e-10, subdivisions = 1000L)$value
   }, numeric(1))
   stats::integrate(inner, 0, 1, rel.tol = 1e-10, subdivisions = 1000L)$value
@@ -303,21 +304,27 @@ test_that("the mean and variance of the realized total: ordinary, wide and conce
     expect_lt(abs(var(core) / mean(bounds$var) - 1), 1e-6)
   }
 
-  # a mean request does not evaluate the variance: fewer evaluations of the
-  # distribution function for mean() than for var() of one state
+  # a mean request does not evaluate the variance: mean() of one state runs
+  # exactly one integral, var() three (the mean and the two variance tails)
+  count_integrals <- function(moment){
+    integrals <- 0L
+    invisible(suppressMessages(trace("integrate", where = asNamespace("stats"), print = FALSE,
+                                     tracer = function() integrals <<- integrals + 1L)))
+    on.exit(suppressMessages(untrace("integrate", where = asNamespace("stats"))))
+    moment(closed_core)
+    integrals
+  }
+  expect_identical(count_integrals(mean), 1L)
+  expect_identical(count_integrals(var), 3L)
+  # the evaluations of the distribution function by mean()
   original <- .bt_R2_total_state_cdf
   calls <- 0L
   counting <- function(...){
     calls <<- calls + 1L
     original(...)
   }
-  count_calls <- function(moment){
-    calls <<- 0L
-    testthat::with_mocked_bindings(moment(closed_core), .bt_R2_total_state_cdf = counting, .package = "BayesTools")
-    calls
-  }
-  mean_calls <- count_calls(mean)
-  expect_lt(mean_calls, count_calls(var))
+  testthat::with_mocked_bindings(mean(closed_core), .bt_R2_total_state_cdf = counting, .package = "BayesTools")
+  mean_calls <- calls
   # a failing distribution function (from its first evaluation for mean(),
   # after those of the mean for var()) refuses the moment it was integrating
   failing <- function(after){
@@ -338,6 +345,87 @@ test_that("the mean and variance of the realized total: ordinary, wide and conce
     expect_error(var(closed_core), "^The variance of the realized R-squared total .*a failure of the distribution function",
                  class = "BayesTools_R2_density_unavailable"),
     .bt_R2_total_state_cdf = failing(mean_calls), .package = "BayesTools")
+})
+
+test_that("the mean and variance of the realized total near one, beside a narrow total and with a tiny total shape", {
+
+  # one open set of x (the other allocation terms absent from the formula)
+  core_of <- function(a, b, alpha, formula = ~ x){
+    budget <- prior_R2(terms = names(alpha), total = prior("beta", list(a, b)), allocation = R2_dirichlet(alpha),
+                       model = R2_model(sigma = 1))
+    .R2_total_info(budget, formula)$prior_list$mu_R2
+  }
+  beta_moments <- function(p, q) c(p / (p + q), p * q / ((p + q)^2 * (p + q + 1)))
+  public_moments <- function(core) c(mean(core), var(core), sd(core))
+  with_sd <- function(moments) c(moments, sqrt(moments[[2L]]))
+  # the reference of a state near one from the percentiles of 1 - T
+  complement_moments <- function(a, b, open, A){
+    raw <- vapply(1:2, .R2_total_ref_percentile_moment, numeric(1), a = a, b = b, open = open, A = A, complement = TRUE)
+    c(1 - raw[[1L]], raw[[2L]] - raw[[1L]]^2)
+  }
+
+  # ordinary totals whose open set leaves the realized total near one, or
+  # beside a narrow total (independent quadrature of the reviews, or Beta
+  # moments at a = A: T | O ~ Beta(A_O, b)); the state (1, 2, 200, 201) is
+  # the open set {x, z} of three allocation terms
+  rows <- list(
+    list(core = core_of(1, 2, c(x = 100, z = 100, w = 1), ~ x + z), reference = c(0.332500837485, 0.0554448608992)),
+    list(core = core_of(2, 0.04, c(x = 1, z = 1)), reference = beta_moments(1, 0.04)),
+    list(core = core_of(10, 0.05, c(x = 50, z = 50)), reference = complement_moments(10, 0.05, 50, 100)),
+    list(core = core_of(30, 0.05, c(x = 20, z = 0.5)), reference = c(0.998293914993, 5.62205275653e-5)),
+    list(core = core_of(100, 0.05, c(x = 50, z = 50)), reference = beta_moments(50, 0.05)),
+    list(core = core_of(100, 1, c(x = 99, z = 1.1)), reference = c(0.989990101188, 9.82119880192e-5))
+  )
+  for(row in rows){
+    expect_lt(max(abs(public_moments(row$core) / with_sd(row$reference) - 1)), 1e-8)
+  }
+
+  # the prior summary of plot_models(): the prior mean 1 / 1.04 and the
+  # central interval of Beta(1, 0.04) of the second row
+  core <- rows[[2L]]$core
+  set.seed(1)
+  draws <- rng(core, 1000)
+  summary <- data.frame(Mean = mean(draws), "0.025" = unname(stats::quantile(draws, 0.025)),
+                        "0.975" = unname(stats::quantile(draws, 0.975)), check.names = FALSE)
+  class(summary) <- c("BayesTools_table", "BayesTools_runjags_summary", "data.frame")
+  attr(summary, "parameters") <- "mu_R2"
+  models <- list(list(fit = structure(list(), prior_list = list(mu_R2 = core)), fit_summary = summary,
+                      inference = list(prior_prob = 1, post_prob = 1, inclusion_BF = NA_real_)))
+  figure <- plot_models(models, list(mu_R2 = structure(draws, class = "mixed_posteriors", prior_list = list(core))),
+                        list(mu_R2 = structure(list(), is_null = FALSE)), "mu_R2", plot_type = "ggplot", prior = TRUE)
+  layers <- ggplot2::ggplot_build(figure)$data
+  expect_lt(min(abs(unlist(lapply(layers, `[[`, "x")) * 1.04 - 1), na.rm = TRUE), 1e-8)
+  expect_lt(min(abs(unlist(lapply(layers, `[[`, "xmin")) / stats::qbeta(0.025, 1, 0.04) - 1), na.rm = TRUE), 1e-6)
+
+  # states near one that the standardized logit scale refused: the Beta
+  # moments at a = A and mpmath references (40 digits)
+  state_moments <- function(a, b, open, A) .bt_R2_total_state_moments(.bt_R2_total_state(a, b, open, A), "var")
+  expect_lt(max(abs(state_moments(800, 0.05, 799, 800) / beta_moments(799, 0.05) - 1)), 1e-8)
+  expect_lt(max(abs(state_moments(1000, 2, 500, 500.5) / c(0.99800199800799195982, 1.9900358722914287798e-6) - 1)), 1e-8)
+  expect_lt(max(abs(state_moments(1000, 1000, 1000, 1001) / c(0.49975012506228139107, 0.00012499984390656909421) - 1)), 1e-8)
+  # a tiny total shape a = 0.001 (about half of the mass of Beta(0.001, 20)
+  # lies below the smallest positive double)
+  expect_lt(max(abs(state_moments(0.001, 20, 1, 2) / c(2.54155939719e-05, 8.33041866360e-07) - 1)), 1e-8)
+  # a narrow total beside a tiny open share (mpmath), where the standardized
+  # logit scale converged falsely
+  core <- core_of(100, 100, c(x = 0.01, z = 0.99))
+  expect_lt(max(abs(public_moments(core) / with_sd(c(0.0069321435073451, 0.0019189978658)) - 1)), 1e-8)
+  expect_lt(max(abs(state_moments(80, 80, 0.008, 1.1) / c(0.005129056977089394531, 0.0013775768539618417769) - 1)), 1e-8)
+  # a total with a small shape a beside a large open share: the mean of the
+  # review (ten digits) and the variance over the percentiles of r and S
+  shapes <- c(0.0613030210447696, 24.969657870264, 60.686963841718, 61.7728313226549)
+  raw <- vapply(1:2, .R2_total_ref_percentile_moment, numeric(1), a = shapes[[1L]], b = shapes[[2L]], open = shapes[[3L]],
+                A = shapes[[4L]])
+  expect_lt(max(abs(do.call(state_moments, as.list(shapes)) / c(0.002407737917, raw[[2L]] - raw[[1L]]^2) - 1)), 1e-6)
+
+  # a near-one core with an always open term (x = 100) and gated terms
+  # (z = 1, w = 0.5) of a total Beta(200, 1): the Beta total and three
+  # open sets (mpmath reference of the mixture)
+  budget <- prior_R2(terms = c("x", "z", "w"), total = prior("beta", list(200, 1)), allocation = R2_dirichlet(c(x = 100, z = 1, w = 0.5)),
+                     model = R2_model(sigma = 1), inclusion = list(z = prior("spike", list(0.3)), w = prior("spike", list(0.6))))
+  core <- .R2_total_info(budget, ~ x + z + w)$prior_list$mu_R2
+  expect_length(.bt_R2_core_total_components(core)$states, 3L)
+  expect_lt(max(abs(public_moments(core) / with_sd(c(0.99498023973933917526, 0.000024949791882034926882)) - 1)), 1e-8)
 })
 
 test_that("the law of the realized total is refused when the sum of the allocation shapes cannot resolve a unit", {

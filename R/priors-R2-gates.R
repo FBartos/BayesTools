@@ -2141,8 +2141,8 @@ is.prior.R2_budget <- function(x){
     .bt_R2_unavailable(paste0(
       "The allocation shapes of the R-squared budget '", core$name, "' differ by more than double precision ",
       "resolves (", format(max(core$unit_alpha), digits = 6L), " and ", format(min(core$unit_alpha), digits = 6L), " in their ",
-      "sum): its open configurations cannot be told from the full one, so the prior law of its realized total is ",
-      "unavailable. Use allocation shapes whose ratio is well below 1e15."),
+      "sum, which subtracting the smallest shape leaves unchanged): its open configurations cannot be told from ",
+      "the full one, so the prior law of its realized total is unavailable. Use allocation shapes whose ratio is well below 1e15."),
       class = "BayesTools_R2_density_unavailable")
   }
   closable <- .bt_R2_core_unit_absent(core) | core$unit_term %in% core$terms[core$term_gate > 0L]
@@ -2213,39 +2213,34 @@ is.prior.R2_budget <- function(x){
 }
 
 # The mean of a state, c(mean), or with 'moment = "var"' also its variance,
-# c(mean, var), on the standardized logit scale: logit(T) = log W + log S with
-# W ~ BetaPrime(a, b) and S ~ Beta(A_O, A - A_O) independent has the mean
-# mu = psi(a) - psi(b) + psi(A_O) - psi(A) and the standard deviation
-# sigma = sqrt(psi'(a) + psi'(b) + psi'(A_O) - psi'(A)), so that on
-# t(x) = plogis(mu + sigma x) every state has location 0 and scale 1 wherever
-# its mass lies (near zero, near one or wide). With the upper tail
-# S(x) = P(T > t(x)) alone (1 - S below the centre), around the centre
-# plogis(mu) (x = 0) and the mean m (x_m),
-#   E[T] = plogis(mu) + int_0^Inf S dt - int_-Inf^0 (1 - S) dt,
-#   Var[T] = int_x_m^Inf 2 (t - m) S dt + int_-Inf^x_m 2 (m - t) (1 - S) dt,
+# c(mean, var), from the upper tail S(t) = P(T > t) alone (1 - S below the
+# mean m) on the bounded variable u in (0, 1) with odds(t) = odds(u)^4,
+# t(u) = u^4 / (u^4 + (1 - u)^4): near zero t ~ u^4 and near one
+# 1 - t ~ (1 - u)^4, so that a finite range resolves the mass of laws
+# concentrated near zero, near one or at both ends,
+#   E[T] = int_0^1 S dt,
+#   Var[T] = int_m^1 2 (t - m) S dt + int_0^m 2 (m - t) (1 - S) dt,
 # with a relative tolerance only (abs.tol = 0). An integral that fails, or a
 # refused distribution function, is refused.
 .bt_R2_total_state_moments <- function(state, moment = c("mean", "var")){
 
   moment <- match.arg(moment)
-  mu <- digamma(state$a) - digamma(state$b) + digamma(state$open) - digamma(state$A)
-  sigma <- sqrt(trigamma(state$a) + trigamma(state$b) + trigamma(state$open) - trigamma(state$A))
-  t <- function(x) stats::plogis(mu + sigma * x)
-  dt <- function(x) sigma * stats::dlogis(mu + sigma * x)
-  upper <- function(x) .bt_R2_total_state_cdf(state, t(x), lower.tail = FALSE)
-  integral <- function(f, lower, upper){
-    stats::integrate(function(x) f(x) * dt(x), lower, upper, rel.tol = 1e-8, abs.tol = 0, subdivisions = 500L)$value
+  t <- function(u) u^4 / (u^4 + (1 - u)^4)
+  dt <- function(u) 4 * u^3 * (1 - u)^3 / (u^4 + (1 - u)^4)^2
+  upper <- function(u) .bt_R2_total_state_cdf(state, t(u), lower.tail = FALSE)
+  integral <- function(f, from, to){
+    stats::integrate(function(u) f(u) * dt(u), from, to, rel.tol = 1e-8, abs.tol = 0, subdivisions = 500L)$value
   }
   label <- "mean"
   tryCatch({
-    mean <- t(0) + integral(upper, 0, Inf) - integral(function(x) 1 - upper(x), -Inf, 0)
+    mean <- integral(upper, 0, 1)
     if(moment == "mean"){
       c(mean = mean)
     }else{
       label <- "variance"
-      x_m <- (stats::qlogis(mean) - mu) / sigma
-      var <- integral(function(x) 2 * (t(x) - mean) * upper(x), x_m, Inf) +
-        integral(function(x) 2 * (mean - t(x)) * (1 - upper(x)), -Inf, x_m)
+      u_m <- stats::plogis(stats::qlogis(mean) / 4)
+      var <- integral(function(u) 2 * (t(u) - mean) * upper(u), u_m, 1) +
+        integral(function(u) 2 * (mean - t(u)) * (1 - upper(u)), 0, u_m)
       c(mean = mean, var = var)
     }
   }, error = function(e){
