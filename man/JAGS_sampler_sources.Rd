@@ -21,10 +21,11 @@ A status of \code{"eligible"} identifies an emitted scalar stochastic node
 of a supported prior. A status of \code{"empty"} identifies a supported prior
 with no such nodes, and \code{"declined"} identifies a prior that cannot
 join a block. In those two cases \code{node} is missing and \code{reason} explains
-the status. A \code{"declined"} row with a \code{node} identifies a node of a
-supported prior that the factor slice sampler cannot serve; it keeps its
-sampler. An R-squared budget with inclusion gates or a spike-and-slab
-total resolves to its stochastic total node.
+the status. The total of an R-squared budget with inclusion gates, a
+spike-and-slab total, or terms its formula lacks resolves to its
+stochastic total node. A budget total, or a Beta prior, with more than
+0.01\% of its prior mass where a double rounds it to zero or one is
+declined (see \code{sampler_blocks} in \code{\link[=JAGS_fit]{JAGS_fit()}}).
 }
 \description{
 Resolve prior sources for JAGS sampler declarations

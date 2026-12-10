@@ -608,22 +608,26 @@ allocation weights; spike-and-slab, mixture, ordered, point, discrete, vector,
 inclusion, and other random-effect priors (factor SDs, summary priors) are
 refused with `BayesTools_sampler_declaration_error`. The total of an R-squared
 budget stands for its sampled total: an ungated budget's plain Beta total is a
-leaf under its own name, and the core of a gated or spiked budget contributes
-its stochastic total node (`.bt_sampler_R2_core_total_leaves()`), the Beta
-total `<total>_variable` under the common and conditioning conventions and
-both gate actions, or the Gamma coordinate `prior_par_H_<total>` under the
+leaf under its own name, and the core of a budget with inclusion gates, a
+spike-and-slab total, or terms its formula lacks contributes its stochastic
+total node (`.bt_sampler_R2_core_total_leaves()`), under each convention where
+the convention is available (`gate_action = "remove"` admits only the common
+one for such a budget): the Beta total `<total>_variable` under the common and
+conditioning conventions, the Gamma coordinate `prior_par_H_<total>` under the
 linked convention; never the realized total `<total>` or `<total>_full`,
 which are deterministic. The gates, the budget indicator, the inclusion rate
 and the allocation coordinates keep their samplers. A bound R-squared term
 (its coefficients are deterministic) and the empty configuration (the formula
-lacks or excludes every term) are refused. A core total whose Beta law (its
-smallest first shape per configuration under the conditioning convention) or
-Gamma law puts more than double-precision mass below the smallest positive
-double is declined with its node, as the factor slice sampler's log scale
-cannot hold it: `JAGS_sampler_sources()` reports it as `"declined"` with the
-node, the fit records it in `declined` (kind `"block"`, its prior, block and
-node) and it keeps its sampler; only a declined source without a node stops
-the fit. A fit with a marker requires the
+lacks or excludes every term) are refused. The factor slice sampler holds a
+member strictly inside its support (it slices on the log-odds of (0, 1) and
+the log of (0, Inf)), so a Beta total or a Beta prior on (0, 1) with more than
+`.bt_sampler_endpoint_tolerance` (1e-4) of its prior mass where a double rounds
+it to zero (below 2^-1074) or to one (1 - x below 2^-54), and a linked Gamma
+coordinate with that much mass below 2^-1074, is refused like any other
+unsupported member; the reason names the law, its shapes, the share and the
+endpoint. Under the conditioning convention the shapes of every configuration
+are checked (`.bt_R2_gated_min_shapes()`, shared with the shape validator).
+Other laws, truncated Beta priors and Gamma priors have no such rule. A fit with a marker requires the
 BayesTools module and package (workers included), and
 `attr(fit, "sampler_declarations")` records the declared and declined items,
 which `JAGS_extend()` keeps. Its `gate_claims` table reconciles each gate
@@ -746,7 +750,12 @@ without one compiles as without a policy. A caller's `sampler_blocks`,
 sampler embeds for the core's nodes and any declared block containing one
 (a block of `sampler_blocks` that names the budget's total contains
 `<total>_variable`, and the owner claims the block's other nodes; certified
-in `test-certification-R2-orbit.R`).
+in `test-certification-R2-orbit.R`). With the totals of two budgets in one
+declared block, one core's owner claims the shared block, the other budget's
+total included, and the other core records `"declined"` ("a node of the core
+is sampled by another sampler") and keeps the stock samplers of its
+allocation coordinates; with the totals in separate blocks both cores are
+owned.
 A fit under a policy stores `attr(fit, "sampler_policy")`: `name`, `rules` (the rule names that applied),
 `choices` (`rule`, `parameter`, `target`, `value`, `replaced`, `reason`; one
 row per core declared under `r2_orbit` with the formula `parameter` that owns

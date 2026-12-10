@@ -512,10 +512,11 @@
 #'   of a supported prior. A status of `"empty"` identifies a supported prior
 #'   with no such nodes, and `"declined"` identifies a prior that cannot
 #'   join a block. In those two cases `node` is missing and `reason` explains
-#'   the status. A `"declined"` row with a `node` identifies a node of a
-#'   supported prior that the factor slice sampler cannot serve; it keeps its
-#'   sampler. An R-squared budget with inclusion gates or a spike-and-slab
-#'   total resolves to its stochastic total node.
+#'   the status. The total of an R-squared budget with inclusion gates, a
+#'   spike-and-slab total, or terms its formula lacks resolves to its
+#'   stochastic total node. A budget total, or a Beta prior, with more than
+#'   0.01% of its prior mass where a double rounds it to zero or one is
+#'   declined (see `sampler_blocks` in [JAGS_fit()]).
 #' @details Sources are resolved before model compilation using the same
 #'   rules as `sampler_blocks`. A source name is the emitted node name. The
 #'   compiled graph determines the actual sampler and its reported node name.
@@ -553,20 +554,12 @@ JAGS_sampler_sources <- function(prior_list, priors = names(prior_list), kind = 
       return(data.frame(prior = name, node = NA_character_, status = "declined", reason = expansion$reason,
                         stringsAsFactors = FALSE))
     }
-    # nodes of a supported prior that the factor slice kernel cannot serve
-    declined <- expansion$declined
-    declined <- if(NROW(declined) > 0L){
-      data.frame(prior = name, node = declined$node, status = "declined", reason = declined$reason,
-                 stringsAsFactors = FALSE)
-    }
-    if(length(expansion$leaves) == 0L && is.null(declined)){
+    if(length(expansion$leaves) == 0L){
       return(data.frame(prior = name, node = NA_character_, status = "empty",
                         reason = "it has no supported scalar stochastic nodes", stringsAsFactors = FALSE))
     }
-    rbind(data.frame(prior = rep(name, length(expansion$leaves)), node = expansion$leaves,
-                     status = rep("eligible", length(expansion$leaves)),
-                     reason = rep(NA_character_, length(expansion$leaves)), stringsAsFactors = FALSE),
-          declined)
+    data.frame(prior = name, node = expansion$leaves, status = "eligible", reason = NA_character_,
+               stringsAsFactors = FALSE)
   })
   do.call(rbind, rows)
 }
@@ -699,78 +692,55 @@ JAGS_mixture_sources <- function(prior_list, name){
 }
 
 
-# The total of an R-squared budget with gates or a spike-and-slab total (its
-# core, R/priors-R2-gates.R) joins a block through its stochastic total node:
-# the Beta total '<total>_variable' under the common and conditioning
-# conventions and both gate actions, or under the linked convention the
-# Gamma coordinate 'prior_par_H_<total>' (there '<total>_variable' is a
-# deterministic ratio). The realized total '<total>' and the full-model total
-# '<total>_full' are deterministic; the gates, the budget indicator, the
-# inclusion rate and the allocation coordinates keep their samplers. The
-# factor slice kernel slices on the log-odds of (0, 1) or the log of (0, Inf)
-# and holds only values strictly inside the support: a law that puts more
-# than double-precision mass below the smallest positive double (where
-# initial values and the stock samplers reach an exact zero, and the kernel
-# would truncate that mass) is declined with its node, which keeps its
-# sampler.
-.bt_sampler_lower_tail_limit <- 2^-1074
+# The factor slice sampler holds a member strictly inside its support: it
+# slices on the log-odds of (0, 1) and the log of (0, Inf)
+# (inst/include/BayesTools/factor_slice_kernel.h). A Beta law (or a Gamma law
+# of unit rate) with more prior mass than this where a double rounds it to
+# zero (below 2^-1074) or to one (1 - x below 2^-54) cannot join a block: the
+# sampler would truncate that mass, which moves a probability or the mean of
+# the member by at most this share.
+.bt_sampler_endpoint_tolerance <- 1e-4
 
-.bt_sampler_lower_tail_held <- function(log_mass){
-  all(log_mass <= log(.Machine$double.eps))
-}
+# The reason a Beta law with shapes 'a', 'b' (one pair per configuration) or,
+# with 'b' NULL, a Gamma law of shape 'a' cannot join a block, or NULL; 'what'
+# names the member ("total", "prior").
+.bt_sampler_endpoint_reason <- function(what, a, b = NULL){
 
-.bt_sampler_gamma_held <- function(shape){
-  .bt_sampler_lower_tail_held(stats::pgamma(.bt_sampler_lower_tail_limit, shape = shape, log.p = TRUE))
-}
-
-.bt_sampler_beta_held <- function(a, b){
-  .bt_sampler_lower_tail_held(stats::pbeta(.bt_sampler_lower_tail_limit, a, b, log.p = TRUE))
-}
-
-# The leaves of a block member and the nodes it declines ('declined': a data
-# frame of nodes and reasons).
-.bt_sampler_leaves <- function(leaves, declined = NULL){
-
-  if(is.null(declined)){
-    declined <- data.frame(node = character(), reason = character(), stringsAsFactors = FALSE)
+  gamma <- is.null(b)
+  to_zero <- if(gamma) stats::pgamma(2^-1074, shape = a) else stats::pbeta(2^-1074, a, b)
+  to_one  <- if(gamma) 0 * a else stats::pbeta(2^-54, b, a)
+  mass <- pmax(to_zero, to_one)
+  if(all(mass <= .bt_sampler_endpoint_tolerance)){
+    return(NULL)
   }
-  list(leaves = leaves, reason = NULL, declined = declined)
+  i <- which.max(mass)
+  law <- if(gamma) paste0("Gamma(", format(signif(a[i], 4)), ", 1)") else
+    paste0("Beta(", format(signif(a[i], 4)), ", ", format(signif(b[i], 4)), ")")
+  paste0("its ", law, " ", what, " has ", format(signif(100 * mass[i], 2)), "% of its prior mass where a double ",
+         "rounds it to ", if(to_one[i] > to_zero[i]) "one" else "zero", ", which the factor slice sampler's ",
+         if(gamma) "log" else "log-odds", " scale cannot hold")
 }
 
-# The stochastic total node of a core, or its decline: the Gamma coordinate H
-# of the linked convention, else the Beta total, whose first shape under the
-# conditioning convention is a - (A - A_open) in an open configuration
-# (smallest in the smallest open configuration, as in
-# .bt_R2_check_gated_shapes()) and a when no unit is open.
+# The stochastic total node of a core (R/priors-R2-gates.R), or the reason it
+# cannot join a block: the Gamma coordinate 'prior_par_H_<total>' under the
+# linked convention (there '<total>_variable' is a deterministic ratio), else
+# the Beta total '<total>_variable', never the realized total or the
+# full-model total. Under the conditioning convention the Beta shapes range
+# from (a, b) to those of the smallest open configuration.
 .bt_sampler_R2_core_total_leaves <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)
-  decline <- function(node, law, shape){
-    .bt_sampler_leaves(character(), data.frame(
-      node = node, stringsAsFactors = FALSE,
-      reason = paste0("its ", law, " law (smallest first shape ", format(signif(shape, 4)), ") puts more than ",
-                      "double-precision mass below the smallest positive double, which the factor slice ",
-                      "sampler's log scale cannot hold")))
-  }
   if(!is.null(nodes$H)){
-    if(!.bt_sampler_gamma_held(core$b)){
-      return(decline(nodes$H, "Gamma", core$b))
-    }
-    return(.bt_sampler_leaves(nodes$H))
+    node <- nodes$H
+    problem <- .bt_sampler_endpoint_reason("total coordinate", core$b)
+  }else{
+    node <- nodes$variable
+    shapes <- rbind(c(core$a, core$b),
+                    .bt_R2_gated_min_shapes(core, core$gates, core$terms, core$unit_alpha, core$unit_term,
+                                            core$A_reference))
+    problem <- .bt_sampler_endpoint_reason("total", shapes[, 1L], shapes[, 2L])
   }
-  a <- core$a
-  b <- core$b
-  if(identical(core$convention, "conditioning") && !identical(core$concentration, "fixed_total")){
-    term_alpha <- vapply(core$terms, function(term) sum(core$unit_alpha[core$unit_term == term]), numeric(1))
-    ungated <- setdiff(core$terms, core$gates$gated)
-    A_min <- if(length(ungated) > 0L) sum(term_alpha[ungated]) else min(term_alpha[core$gates$gated])
-    a <- c(a, core$a - (core$A_reference - A_min))
-    b <- c(b, core$b + (core$A_reference - A_min))
-  }
-  if(!.bt_sampler_beta_held(a, b)){
-    return(decline(nodes$variable, "Beta", min(a)))
-  }
-  .bt_sampler_leaves(nodes$variable)
+  list(leaves = if(is.null(problem)) node, reason = problem)
 }
 
 # The scalar stochastic leaves of a prior that may join a factor slice block,
@@ -839,6 +809,13 @@ JAGS_mixture_sources <- function(prior_list, name){
   if(is.prior.PET(prior))   return(list(leaves = "PET", reason = NULL))
   if(is.prior.PEESE(prior)) return(list(leaves = "PEESE", reason = NULL))
   if(is.prior.simple(prior) && !is.prior.factor(prior)){
+    # a Beta prior on (0, 1), such as the total of an ungated budget, as a core total
+    if(identical(prior[["distribution"]], "beta") &&
+       isTRUE(prior$truncation$lower == 0 && prior$truncation$upper == 1)){
+      what <- if(identical(attr(prior, "R2_budget", exact = TRUE)$role, "total")) "total" else "prior"
+      problem <- .bt_sampler_endpoint_reason(what, prior$parameters[["alpha"]], prior$parameters[["beta"]])
+      if(!is.null(problem)) return(reason(problem))
+    }
     return(list(leaves = name, reason = NULL))
   }
   # an improper prior is one scalar node; the factor slice evaluates its kernel
@@ -877,17 +854,11 @@ JAGS_mixture_sources <- function(prior_list, name){
   sources <- JAGS_sampler_sources(prior_list, listed, kind = "block")
   for(k in seq_along(sampler_blocks)){
     members <- sources[sources$prior %in% sampler_blocks[[k]], , drop = FALSE]
-    first_declined <- match(TRUE, members$status == "declined" & is.na(members$node))
+    first_declined <- match("declined", members$status)
     if(!is.na(first_declined)){
       .bt_sampler_declaration_stop(
         "Prior '", members$prior[first_declined], "' cannot join a block of 'sampler_blocks': ",
         members$reason[first_declined], "."
-      )
-    }
-    # nodes that the kernel cannot serve keep their samplers and are recorded
-    for(i in which(members$status == "declined")){
-      declined[nrow(declined) + 1L, ] <- list(
-        "block", members$prior[[i]], NA_integer_, as.integer(k), members$node[[i]], members$reason[[i]]
       )
     }
     members <- members[members$status == "eligible", , drop = FALSE]

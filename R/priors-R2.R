@@ -2038,20 +2038,30 @@ is.R2_budget <- function(x){
   list(a = shapes[[1]], b = shapes[[2]], alpha = alpha_M, A = A_M)
 }
 
-# Under the conditioning convention every open configuration of a gated
-# budget needs a positive first shape: the smallest retained concentration
-# is that of the ungated terms (always open) or of one gated term.
-.bt_R2_check_gated_shapes <- function(budget, gates, budget_terms, unit_alpha, unit_term, unit_reference){
+# The Beta shapes of the smallest open configuration of a gated budget under
+# the conditioning convention with inherited concentrations (NULL otherwise,
+# where every configuration has the shapes (a, b)): the smallest retained
+# concentration is that of the ungated terms (always open) or of one gated
+# term. 'budget' may be the budget or its core.
+.bt_R2_gated_min_shapes <- function(budget, gates, budget_terms, unit_alpha, unit_term, unit_reference){
 
   if(!identical(budget$convention, "conditioning") || identical(budget$concentration, "fixed_total")){
-    return(invisible(TRUE))
+    return(NULL)
   }
   term_alpha <- vapply(budget_terms, function(term) sum(unit_alpha[unit_term == term]), numeric(1))
   ungated <- setdiff(budget_terms, gates$gated)
   A_min <- if(length(ungated) > 0L) sum(term_alpha[ungated]) else min(term_alpha[gates$gated])
-  if(budget$a - (unit_reference - A_min) <= 0){
+  c(budget$a - (unit_reference - A_min), budget$b + (unit_reference - A_min))
+}
+
+# Under the conditioning convention every open configuration of a gated
+# budget needs a positive first shape.
+.bt_R2_check_gated_shapes <- function(budget, gates, budget_terms, unit_alpha, unit_term, unit_reference){
+
+  shapes <- .bt_R2_gated_min_shapes(budget, gates, budget_terms, unit_alpha, unit_term, unit_reference)
+  if(!is.null(shapes) && shapes[[1L]] <= 0){
     .bt_R2_stop(paste0("The R-squared budget '", budget$name, "' gives a nonpositive first Beta shape (",
-      format(budget$a - (unit_reference - A_min)), ") in its smallest open configuration; ",
+      format(shapes[[1L]]), ") in its smallest open configuration; ",
       "increase the first shape of 'total' or change the 'convention'."))
   }
 

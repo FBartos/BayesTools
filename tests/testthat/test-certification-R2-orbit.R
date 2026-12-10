@@ -30,7 +30,11 @@ skip_if_not_installed("bridgesampling")
 # sampler_blocks that names the budget's total joins the owner, which embeds
 # its factor slice sampler, and a prior-only fit with it reproduces the prior
 # (r, the configurations, T given the configuration, and the block's other
-# nodes). The factory's declines
+# nodes); a Gaussian fit with it agrees with the fit without it and keeps it
+# when extended; the totals of two budgets in one block have one owner (the
+# other core is declined), in separate blocks two; and bridge sampling of a
+# budget whose formula lacks a term agrees with and without its block (no
+# policy). The factory's declines
 # are checked on hand-written
 # declarations in models compiled directly, with the record the package
 # reads; a core that an observed sum or dsum constrains is declined and the
@@ -640,6 +644,81 @@ test_that("a prior-only fit with a declared block of the intercept, sigma and th
       expect_lt(abs(z), .orbit_cert_bound, label = paste0("declared block, prior only: ", name, " at level ", level))
     }
   }
+})
+
+test_that("a Gaussian fit with a declared block of the total keeps its posterior and its block when extended", {
+
+  R2 <- prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)), gate_action = "remove")
+  blocked <- .orbit_cert_fit("default", R2, syntax = .orbit_cert_gaussian, seed = 55,
+                             sampler_blocks = list(c("mu_intercept", "sigma", "mu_R2")))
+  plain   <- .orbit_cert_fit("default", R2, syntax = .orbit_cert_gaussian, seed = 56)
+  .orbit_cert_declared_block_checks(blocked, "gaussian, declared block")
+  .orbit_cert_compare_means(blocked, plain, c("mu_R2_full", "mu_R2", "mu_R2_variable", "mu_intercept", "sigma",
+                                              paste0("mu_R2_gate[", 1:3, "]")), "gaussian, declared block")
+
+  control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
+                  max_time = list(time = 120, unit = "secs"), sample_extend = 500, restarts = 1, max_extend = 1)
+  extended <- JAGS_extend(blocked, autofit_control = control, silent = TRUE)
+  expect_identical(as.numeric(JAGS_draw_geometry(extended)$total_draws - JAGS_draw_geometry(blocked)$total_draws), 4 * 500)
+  expect_identical(attr(extended, "sampler_declarations")$blocks, attr(blocked, "sampler_declarations")$blocks)
+  .orbit_cert_declared_block_checks(extended, "gaussian, declared block, extension")
+})
+
+test_that("two budgets in one declared block have one owner, and in separate blocks two", {
+
+  R2 <- prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)), gate_action = "remove")
+  fit <- function(blocks){
+    fit <- JAGS_fit(
+      model_syntax = "model{\n  for(i in 1:N){\n    y[i] ~ dnorm(mu[i] + nu[i], pow(sigma, -2))\n  }\n}\n",
+      data = list(y = .orbit_cert_data$y, N = nrow(.orbit_cert_data)),
+      prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf))),
+      formula_list = list(mu = ~ x1 + x2, nu = ~ x2 + x3),
+      formula_data_list = list(mu = .orbit_cert_data[c("x1", "x2")], nu = .orbit_cert_data[c("x2", "x3")]),
+      formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2)), R2 = R2),
+                                nu = list(intercept = prior("normal", list(0, 2)), R2 = R2)),
+      chains = 1, adapt = 500, burnin = 500, sample = 500, seed = 57, silent = TRUE, sampler_policy = "default",
+      sampler_blocks = blocks)
+    expect_false(inherits(fit, "error"))
+    fit
+  }
+  nodes <- function(fit, sampler) .orbit_cert_nodes(fit$samplers$Node[fit$samplers$Sampler == sampler])
+  eta <- function(budget) paste0("prior_par_eta_", budget, "_allocation[", 1:2, "]")
+
+  # one block: one core's owner claims it with the other budget's total, and
+  # the other core is declined and keeps the stock samplers of its coordinates
+  shared <- fit(list(c("mu_intercept", "mu_R2", "nu_intercept", "nu_R2", "sigma")))
+  record <- attr(shared, "sampler_declarations")$r2_orbit
+  expect_setequal(record$status, c("owned", "declined"))
+  owner <- record$prior[record$status == "owned"]
+  other <- record$prior[record$status == "declined"]
+  expect_identical(record$reason[record$status == "declined"], "a node of the core is sampled by another sampler")
+  expect_true(grepl("BayesTools::FactorSlice", record$embedded[record$status == "owned"], fixed = TRUE))
+  expect_setequal(nodes(shared, "BayesTools::R2Orbit"),
+                  c(paste0(c(owner, other), "_variable"), eta(owner), "mu_intercept", "nu_intercept", "sigma"))
+  expect_identical(shared$samplers$Sampler[shared$samplers$Node %in% eta(other)], rep("base::RealSlicer", 2L))
+  expect_false("BayesTools::FactorSlice" %in% shared$samplers$Sampler)
+
+  # separate blocks: both cores are owned, each embedding its block
+  separate <- fit(list(c("mu_intercept", "mu_R2", "sigma"), c("nu_intercept", "nu_R2")))
+  record <- attr(separate, "sampler_declarations")$r2_orbit
+  expect_identical(record$status, c("owned", "owned"))
+  expect_true(all(grepl("BayesTools::FactorSlice", record$embedded, fixed = TRUE)))
+  expect_setequal(nodes(separate, "BayesTools::R2Orbit"),
+                  c("mu_R2_variable", "nu_R2_variable", eta("mu_R2"), eta("nu_R2"), "mu_intercept", "nu_intercept", "sigma"))
+  expect_false("BayesTools::FactorSlice" %in% separate$samplers$Sampler)
+})
+
+test_that("bridge sampling of a budget whose formula lacks a term gives the same marginal likelihood with its block", {
+
+  # (without a policy, so that the factor slice sampler samples the block)
+  blocked <- .orbit_cert_mixed_fit(NULL, chains = 2, sample = 4000, seed = 34,
+                                   sampler_blocks = list(c("mu_intercept", "sigma", "mu_R2")))
+  plain   <- .orbit_cert_mixed_fit(NULL, chains = 2, sample = 4000, seed = 32)
+  expect_setequal(.orbit_cert_nodes(blocked$samplers$Node[blocked$samplers$Sampler == "BayesTools::FactorSlice"]),
+                  c("mu_intercept", "sigma", "mu_R2_variable"))
+  with_block <- .orbit_cert_mixed_bridge(blocked, FALSE)
+  without    <- .orbit_cert_mixed_bridge(plain, FALSE)
+  expect_lt(abs(with_block[1L] - without[1L]) / sqrt(with_block[2L]^2 + without[2L]^2), .orbit_cert_bound)
 })
 
 # Hand-written declarations compiled directly with the module: the factory's
