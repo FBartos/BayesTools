@@ -21,7 +21,7 @@ counts when available. R2 shares are conditional on the term being open
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9050</span>
       </span>
     </div>
 
@@ -81,7 +81,8 @@ counts when available. R2 shares are conditional on the term being open
 <span>  <span class="va">fit</span>,</span>
 <span>  <span class="va">selection</span>,</span>
 <span>  conditional <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  transform_scaled <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  transform_scaled <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -112,6 +113,18 @@ An ordinary scalar fixed coefficient is transformed using the formula
 posterior interface. An affected fixed factor cell without a scalar
 display route raises <code>BayesTools_parameter_plot_scale_unavailable</code>.
 Use <code>FALSE</code> for the fitted scale. Budget shares, totals and rates are unitless.</p></dd>
+
+
+<dt id="arg-apply-modifiers">apply_modifiers<a class="anchor" aria-label="anchor" href="#arg-apply-modifiers"></a></dt>
+<dd><p>Whether to request the quantity with the formula
+modifiers of its prior (<code>multiply_by</code>) applied. Plots of applied
+quantities arrive in a later version: <code>TRUE</code> is refused for a fit that
+declares a modifier (class <code>BayesTools_apply_modifiers_unsupported</code>), as
+is a selection of an applied quantity; a fit without one, and the
+quantities of an applied selection that no modifier changes, give the
+declared result. The samples of a fit that declares a modifier record it
+(draw metadata <code>declared_modifiers</code>), so that
+<code>ensemble_estimates_table(apply_modifiers = TRUE)</code> refuses them.</p></dd>
 
 </dl></div>
     <div id="value">

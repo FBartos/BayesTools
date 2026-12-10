@@ -115,7 +115,7 @@ labels.
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9050</span>
       </span>
     </div>
 
@@ -266,7 +266,8 @@ labels.</p></dd>
 <span>  <span class="va">fit</span>,</span>
 <span>  <span class="va">selection</span>,</span>
 <span>  conditional <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  transform_scaled <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  transform_scaled <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -347,6 +348,18 @@ standardized predictors (<code>FALSE</code>), as for <code><a href="BayesTools_m
 draws, the declared support and atoms, and the prior density share the
 scale. Fits without scaled predictors, and quantities that the scaling
 does not affect, are unchanged.</p></dd>
+
+
+<dt id="arg-apply-modifiers">apply_modifiers<a class="anchor" aria-label="anchor" href="#arg-apply-modifiers"></a></dt>
+<dd><p>whether the quantity has the formula modifiers of
+its prior (<code>multiply_by</code>) applied (see <code><a href="parameter_catalog.html">parameter_catalog()</a></code>). Mixed
+posteriors of applied quantities arrive in a later version: <code>TRUE</code> is
+refused for a fit that declares a modifier (class
+<code>BayesTools_apply_modifiers_unsupported</code>), as is a selection of an
+applied quantity; a fit without one, and the quantities of an applied
+selection that no modifier changes, give the declared result. The draw
+metadata record the value (<code>apply_modifiers</code>), and that the fit declares
+a modifier (<code>declared_modifiers</code>).</p></dd>
 
 </dl></div>
     <div id="value">

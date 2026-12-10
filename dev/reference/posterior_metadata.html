@@ -22,7 +22,7 @@ use this accessor instead of setting attributes."><meta name="robots" content="n
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9050</span>
       </span>
     </div>
 
@@ -193,6 +193,46 @@ remain usable. Atom/support refusals use
 <code>BayesTools_formula_atoms_unavailable</code> and
 <code>BayesTools_formula_support_unavailable</code>, inheriting
 <code>BayesTools_formula_measure_unavailable</code>.</p></dd>
+
+<dt><code>"apply_modifiers"</code></dt>
+<dd><p><code>TRUE</code> when the draws are of quantities
+with their formula modifiers (<code>multiply_by</code>) applied (a selection of
+<code>parameter_catalog(fit, apply_modifiers = TRUE)</code>), <code>FALSE</code> when
+they are the declared quantities. Draws with applied modifiers carry no
+coefficient-space linear weights. Every chain of the draws of
+<code><a href="parameter_catalog.html">parameter_draws()</a></code> of an applied selection of a fit with a modifier
+records <code>TRUE</code> (the draws of a fit without one are its fitted
+coordinates and record <code>FALSE</code>), and supplied draws that record
+<code>TRUE</code>, on themselves or on any element of a list of them, are
+refused where draws of the fitted coordinates or samples enter (class
+<code>BayesTools_apply_modifiers_supplied</code>): the chains of a fit
+(<code>fit$mcmc</code>, which every function of a fit reads through
+<code><a href="https://rdrr.io/pkg/coda/man/mcmc.list.html" class="external-link">coda::as.mcmc.list()</a></code>, and <code><a href="JAGS_fit.html">JAGS_extend()</a></code>; a fit is checked by
+its own metadata and its chains, not its other fields), draws supplied
+in place of a fit (<code><a href="JAGS_evaluate_formula.html">JAGS_evaluate_formula()</a></code>, <code><a href="JAGS_predict_formula.html">JAGS_predict_formula()</a></code>,
+<code><a href="JAGS_bridgesampling.html">JAGS_bridgesampling()</a></code>), and the draws given to <code><a href="parameter_catalog.html">parameter_draws()</a></code>,
+<code><a href="JAGS_draw_geometry.html">JAGS_with_draws()</a></code>, <code><a href="JAGS_deterministic_nodes.html">JAGS_evaluate_deterministic()</a></code>,
+<code><a href="JAGS_deterministic_nodes.html">JAGS_deterministic_evaluator()</a></code>, <code><a href="parameter_gate_states.html">parameter_gate_states()</a></code>,
+<code><a href="JAGS_ordered_parameter_spec.html">JAGS_ordered_parameter_spec()</a></code>, <code><a href="JAGS_ordered_density_kernel.html">JAGS_ordered_density_kernel()</a></code>,
+<code><a href="JAGS_formula_draws.html">JAGS_formula_draws()</a></code>, <code><a href="JAGS_formula_predictor_basis.html">JAGS_formula_predictor_basis()</a></code>,
+<code><a href="random_effects_marginal_vcov.html">random_effects_marginal_vcov()</a></code>,
+<code><a href="random_effects_marginal_factor_states.html">random_effects_marginal_factor_states()</a></code>,
+<code><a href="random_effects_marginal_update_grid.html">random_effects_marginal_update_grid()</a></code>,
+<code><a href="random_effects_correlation_draws.html">random_effects_correlation_draws()</a></code>, <code><a href="random_allocation_variance_shares.html">random_allocation_weights()</a></code>,
+<code><a href="random_allocation_variance_shares.html">random_allocation_variance_shares()</a></code>,
+<code><a href="JAGS_bridgesampling_posterior.html">JAGS_bridgesampling_posterior()</a></code>, <code><a href="JAGS_marglik_priors.html">JAGS_marglik_priors_rows()</a></code>, and the
+ensemble and marginal estimates tables. The guard on the chains of a fit
+holds for fits created by this version: a fit saved by BayesTools 0.4.0
+has the class <code>runjags</code> first, so with the runjags package loaded
+<code><a href="https://rdrr.io/pkg/coda/man/mcmc.html" class="external-link">coda::as.mcmc()</a></code> and <code><a href="https://rdrr.io/pkg/coda/man/mcmc.list.html" class="external-link">coda::as.mcmc.list()</a></code> dispatch to the
+methods of runjags, which do not check its chains.</p></dd>
+
+<dt><code>"declared_modifiers"</code></dt>
+<dd><p><code>TRUE</code> when the draws of
+<code><a href="parameter_mixed_posterior.html">parameter_mixed_posterior()</a></code> or <code><a href="parameter_plot_samples.html">parameter_plot_samples()</a></code> come from a fit
+that declares formula modifiers (<code>multiply_by</code>); the functions that do
+not apply modifiers yet refuse such samples under
+<code>apply_modifiers = TRUE</code>.</p></dd>
 
 <dt><code>"linear_weight_space"</code></dt>
 <dd><p><code>"coefficient"</code> for coefficient

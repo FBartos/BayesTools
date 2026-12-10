@@ -29,7 +29,7 @@ what is specific to its model."><meta name="robots" content="noindex"><!-- mathj
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9050</span>
       </span>
     </div>
 
@@ -150,6 +150,17 @@ reasons of refusals (default <code>"hypothesis_BF()"</code>); the sentence that
 ends the reason of a refused point null at a prior point mass of a
 random-effect quantity; and the scale of <code><a href="hypothesis_quantities.html">hypothesis_quantities()</a></code> when
 <code>transform_scaled</code> is <code>NULL</code>.</p></dd>
+
+<dt><code>apply_modifiers_capable</code>, <code>apply_modifiers_default</code></dt>
+<dd><p>whether the callbacks of the provider read the resolved switch
+<code>apply_modifiers</code> of <code><a href="hypothesis_BF_model.html">hypothesis_BF_model()</a></code> from the provider
+element <code>apply_modifiers</code>, which the engine sets before it calls them
+(<code>apply_modifiers_capable</code>, default <code>FALSE</code>: the engine refuses
+<code>apply_modifiers = TRUE</code> with an error of class
+<code>BayesTools_apply_modifiers_provider</code>); and the value of
+<code><a href="hypothesis_quantities.html">hypothesis_quantities()</a></code> when its <code>apply_modifiers</code> is <code>NULL</code>
+(default <code>FALSE</code>). The switch never reaches a callback as an
+argument.</p></dd>
 
 <dt><code>ordinate_label</code></dt>
 <dd><p>how the messages of refusals name the

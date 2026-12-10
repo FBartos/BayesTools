@@ -18,7 +18,7 @@ from JAGS_fit()."><meta name="robots" content="noindex"><!-- mathjax --><script 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9050</span>
       </span>
     </div>
 
@@ -110,7 +110,8 @@ from <code><a href="JAGS_fit.html">JAGS_fit()</a></code>.</p>
 <span>  remove_random_effects <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  keep_random_effects <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  remove_random_structures <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  keep_random_structures <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  keep_random_structures <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">runjags_inference_table</span><span class="op">(</span></span>
@@ -153,7 +154,8 @@ from <code><a href="JAGS_fit.html">JAGS_fit()</a></code>.</p>
 <span>  remove_random_effects <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  keep_random_effects <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  remove_random_structures <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  keep_random_structures <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  keep_random_structures <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">JAGS_inference_table</span><span class="op">(</span></span>
@@ -566,6 +568,17 @@ return only the selected random-effect rows.</p></dd>
 random-effect covariance structures (for example <code>"diag"</code>, <code>"us"</code>,
 <code>"ar1"</code>, or <code>"hcs"</code>) used to remove or keep random-effect rows.
 Non-random parameters are left unaffected.</p></dd>
+
+
+<dt id="arg-apply-modifiers">apply_modifiers<a class="anchor" aria-label="anchor" href="#arg-apply-modifiers"></a></dt>
+<dd><p>whether the reported quantities have the formula
+modifiers of their priors (<code>multiply_by</code>) applied: a coefficient
+<code>m * beta</code> and a random-effect SD <code>|m| * sd</code> in place of the
+declared <code>beta</code> and <code>sd</code> (see <code><a href="parameter_catalog.html">parameter_catalog()</a></code>). Tables of
+applied quantities arrive in a later version: <code>TRUE</code> is refused for
+a fit or samples that declare a modifier (class
+<code>BayesTools_apply_modifiers_unsupported</code>), and a fit or samples
+without one give the declared table. Defaults to <code>FALSE</code>.</p></dd>
 
 
 <dt id="arg-logbf">logBF<a class="anchor" aria-label="anchor" href="#arg-logbf"></a></dt>

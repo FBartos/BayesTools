@@ -19,7 +19,7 @@ on each of them."><meta name="robots" content="noindex"><!-- mathjax --><script 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9050</span>
       </span>
     </div>
 
@@ -76,10 +76,20 @@ on each of them.</p>
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">hypothesis_quantities</span><span class="op">(</span><span class="va">object</span>, <span class="va">...</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># Default S3 method</span></span>
-<span><span class="fu">hypothesis_quantities</span><span class="op">(</span><span class="va">object</span>, transform_scaled <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span>
+<span><span class="fu">hypothesis_quantities</span><span class="op">(</span></span>
+<span>  <span class="va">object</span>,</span>
+<span>  transform_scaled <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  <span class="va">...</span></span>
+<span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># S3 method for class 'BayesTools_fit'</span></span>
-<span><span class="fu">hypothesis_quantities</span><span class="op">(</span><span class="va">object</span>, transform_scaled <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
+<span><span class="fu">hypothesis_quantities</span><span class="op">(</span></span>
+<span>  <span class="va">object</span>,</span>
+<span>  transform_scaled <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  <span class="va">...</span></span>
+<span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div id="arguments">
@@ -100,6 +110,14 @@ example a <code>BayesTools_fit</code>.</p></dd>
 scaled predictors on the original scale (<code>TRUE</code>) or the fitted scale
 (<code>FALSE</code>). The default <code>NULL</code> is the default of the provider
 (<code>FALSE</code> for a <code>BayesTools_fit</code>).</p></dd>
+
+
+<dt id="arg-apply-modifiers">apply_modifiers<a class="anchor" aria-label="anchor" href="#arg-apply-modifiers"></a></dt>
+<dd><p>whether the rendered statements test quantities
+with their formula modifiers applied, as in <code><a href="hypothesis_BF_model.html">hypothesis_BF_model()</a></code>. The
+default <code>NULL</code> is the default of the provider
+(<code>apply_modifiers_default</code>; <code>FALSE</code> for a
+<code>BayesTools_fit</code>).</p></dd>
 
 </dl></div>
     <div id="value">

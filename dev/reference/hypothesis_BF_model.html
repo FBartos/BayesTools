@@ -28,7 +28,7 @@ methods to evaluate a point hypothesis are the density backends
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9050</span>
       </span>
     </div>
 
@@ -109,6 +109,7 @@ methods to evaluate a point hypothesis are the density backends
 <span>  include_method <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  parameter <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  conditional_omitted <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  include_pairwise <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -203,6 +204,18 @@ parameter that the statements refer to.</p></dd>
 <dd><p>no longer used; accepted for callers written for
 BayesTools 0.5.0, where it requested a warning about tests on the full
 ensemble of a mixture prior.</p></dd>
+
+
+<dt id="arg-apply-modifiers">apply_modifiers<a class="anchor" aria-label="anchor" href="#arg-apply-modifiers"></a></dt>
+<dd><p>whether the tested quantities have the formula
+modifiers of their priors (<code>multiply_by</code>) applied (see
+<code><a href="parameter_catalog.html">parameter_catalog()</a></code>). Hypotheses of applied quantities arrive in a
+later version: <code>TRUE</code> is refused for a model that declares a
+modifier (class <code>BayesTools_apply_modifiers_unsupported</code>) and for a
+model whose <code><a href="hypothesis_provider.html">hypothesis_provider()</a></code> does not declare the capability
+(<code>apply_modifiers_capable</code>; class
+<code>BayesTools_apply_modifiers_provider</code>); a model without a modifier
+gives the declared result. Defaults to <code>FALSE</code>.</p></dd>
 
 
 <dt id="arg-include-pairwise">include_pairwise<a class="anchor" aria-label="anchor" href="#arg-include-pairwise"></a></dt>

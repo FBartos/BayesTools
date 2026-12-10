@@ -20,7 +20,7 @@ or prior_mixture priors - the model-averaging is done within the model."><meta n
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9050</span>
       </span>
     </div>
 
@@ -82,7 +82,8 @@ or <a href="prior_mixture.html">prior_mixture</a> priors - the model-averaging i
 <span>  conditional_rule <span class="op">=</span> <span class="st">"AND"</span>,</span>
 <span>  force_plots <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  transform_scaled <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  n_prior_samples <span class="op">=</span> <span class="fl">10000</span></span>
+<span>  n_prior_samples <span class="op">=</span> <span class="fl">10000</span>,</span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -143,6 +144,17 @@ and <code><a href="plot_posterior.html">plot_posterior()</a></code> with <code>p
 <dt id="arg-n-prior-samples">n_prior_samples<a class="anchor" aria-label="anchor" href="#arg-n-prior-samples"></a></dt>
 <dd><p>controls the numerical grid used for transformed
 prior densities when <code>transform_scaled = TRUE</code>. Defaults to 10000.</p></dd>
+
+
+<dt id="arg-apply-modifiers">apply_modifiers<a class="anchor" aria-label="anchor" href="#arg-apply-modifiers"></a></dt>
+<dd><p>whether the samples are of the coefficients with
+the formula modifiers of their priors (<code>multiply_by</code>) applied (see
+<code><a href="parameter_catalog.html">parameter_catalog()</a></code>). Mixed posteriors of applied quantities arrive in
+a later version: <code>TRUE</code> is refused for a model that declares a
+modifier (class <code>BayesTools_apply_modifiers_unsupported</code>), and a
+model without one gives the declared samples. Every element of the result
+records the value in its draw metadata (see <code><a href="posterior_metadata.html">posterior_metadata()</a></code>).
+Defaults to <code>FALSE</code>.</p></dd>
 
 </dl></div>
     <div id="value">

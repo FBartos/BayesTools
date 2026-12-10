@@ -25,7 +25,7 @@ on draws, for repeated evaluations (e.g. one draw at a time)."><meta name="robot
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9050</span>
       </span>
     </div>
 
@@ -107,7 +107,8 @@ replaced, or prior draws from <code><a href="transform_prior_samples.html">trans
 <code>formula_scale = list()</code>), an <code>mcmc</code> or <code>mcmc.list</code> object,
 or a named numeric vector holding a single draw. Coordinates that have a
 point prior do not need a column. Defaults to the posterior draws of
-<code>fit</code>.</p></dd>
+<code>fit</code>. Draws of applied quantities (draw metadata
+<code>apply_modifiers = TRUE</code>) are refused.</p></dd>
 
 
 <dt id="arg-nodes">nodes<a class="anchor" aria-label="anchor" href="#arg-nodes"></a></dt>

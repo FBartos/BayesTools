@@ -22,7 +22,7 @@ additional arguments, and returns the log likelihood of the model part."><meta n
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9050</span>
       </span>
     </div>
 
@@ -118,7 +118,10 @@ samples obtained with <a href="https://rdrr.io/pkg/rjags/man/rjags-package.html"
 <code>coda::as.mcmc.list(fit)</code> and its priors as <code>prior_list</code> instead).
 Derived-draw views are refused with
 <code>BayesTools_draws_view_inference_unavailable</code> (also
-<code>BayesTools_draws_view_unavailable</code>); use <code>fit$original_fit</code>.</p></dd>
+<code>BayesTools_draws_view_unavailable</code>); use <code>fit$original_fit</code>.
+Draws of applied quantities (draw metadata <code>apply_modifiers = TRUE</code>,
+<code><a href="parameter_catalog.html">parameter_draws()</a></code>) are refused with
+<code>BayesTools_apply_modifiers_supplied</code>.</p></dd>
 
 
 <dt id="arg-log-posterior">log_posterior<a class="anchor" aria-label="anchor" href="#arg-log-posterior"></a></dt>
