@@ -397,7 +397,12 @@ test_that("the mean and variance of the realized total near one, beside a narrow
                         list(mu_R2 = structure(list(), is_null = FALSE)), "mu_R2", plot_type = "ggplot", prior = TRUE)
   layers <- ggplot2::ggplot_build(figure)$data
   expect_lt(min(abs(unlist(lapply(layers, `[[`, "x")) * 1.04 - 1), na.rm = TRUE), 1e-8)
-  expect_lt(min(abs(unlist(lapply(layers, `[[`, "xmin")) / stats::qbeta(0.025, 1, 0.04) - 1), na.rm = TRUE), 1e-6)
+  # (the prior interval is the upper of the two interval layers; both of its ends)
+  intervals <- Filter(function(layer) all(c("xmin", "xmax") %in% names(layer)), layers)
+  expect_length(intervals, 2L)
+  prior_interval <- intervals[[which.max(vapply(intervals, function(layer) layer$y[[1L]], numeric(1)))]]
+  expect_lt(abs(prior_interval$xmin[[1L]] / stats::qbeta(0.025, 1, 0.04) - 1), 1e-6)
+  expect_lt(abs(prior_interval$xmax[[1L]] / stats::qbeta(0.975, 1, 0.04) - 1), 1e-6)
 
   # states near one that the standardized logit scale refused: the Beta
   # moments at a = A and mpmath references (40 digits)
