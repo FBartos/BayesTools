@@ -2042,14 +2042,16 @@ applied correlations are the declared ones times the signs of the multipliers
 of the pair (`modifier$sign`), and a correlation whose multiplier product is
 certified positive from the declarations, or whose sides share one
 multiplier certified nonzero (`.bt_apply_modifiers_nonzero()`), has no
-modifier on the fitted scale, nor on the original scale when every column
-its two rows combine has one multiplier certified nonzero (it scales their
-covariance by its square and cancels, so the declared route reads none).
-A multiplier shared by the sides of a pair
+modifier on the fitted scale. A multiplier shared by the sides of a pair
 that is neither certified nonzero nor gated (an undecided law, such as a
 monitored node `m <- step(d)`) keeps the effective route on both scales:
 it is read, the correlation is undefined (`NA`) where it is zero, and it
-has no declared law. Otherwise on the original scale of a scaled block it keeps its declared law
+has no declared law. On the original scale, when every column the two rows
+combine has one multiplier certified nonzero, it scales their covariance
+by its square and cancels: the correlation keeps its declared law and is
+read from the declared covariance of those rows (route `"common"`), which
+reads no multiplier of the block, neither the common one nor an unrelated
+one. Otherwise on the original scale of a scaled block it keeps its declared law
 (`modifier$declared_law`: display, support, and the functions without
 applied modifiers read its declared row) and is read from the effective
 covariance of its two rows, which needs only the multipliers of the columns

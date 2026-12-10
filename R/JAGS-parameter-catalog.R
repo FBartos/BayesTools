@@ -352,9 +352,10 @@
 #'   correlation `cor_total` stays nonnegative), and are the
 #'   declared ones when the multipliers are certified positive from their
 #'   declarations or the pair has one multiplier certified nonzero: such a
-#'   correlation has no modifier on the fitted scale, nor on the original
-#'   scale when the columns its two rows combine share one multiplier
-#'   certified nonzero (which cancels); otherwise, on the original scale, it keeps its
+#'   correlation has no modifier on the fitted scale. On the original scale,
+#'   when the columns its two rows combine share one multiplier certified
+#'   nonzero (which cancels), it keeps its declared law and reads no
+#'   multiplier of its block; otherwise it keeps its
 #'   declared law unless a multiplier of the pair is JAGS data (so
 #'   [parameter_mixed_posterior()] and `parameter_transform()` serve it as
 #'   declared), and its draws are read from the effective covariance of its
@@ -985,13 +986,14 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   # the effective covariance of its block (their draws, chains in order, are
   # read by .apply_random_sd_unscale(), which leaves the columns of a
   # multiplier the draws lack unavailable; the other multipliers of the
-  # block are not required), and the block multipliers that the declared
+  # block are not required; a correlation whose common multiplier cancels,
+  # route "common", reads none), and the block multipliers that the declared
   # evaluation of a supplied quantity without that route reads. Both are
   # passed to the evaluation from their lookup (a constant of the fit, such
   # as a point prior, also when the supplied draws omit its column); a
   # multiplier is matched by its exact coordinate name ('v[2]') or its name.
   modifier_state <- NULL
-  effective <- apply_modifiers && identical(key$modifier$route, "effective")
+  effective <- apply_modifiers && isTRUE(key$modifier$route %in% c("effective", "common"))
   if(effective || (apply_modifiers && !is.null(model_samples) && identical(key$type, "random_summary"))){
     block_multipliers <- .bt_random_effect_sd_multiplier_parameters(.bt_parameter_catalog_find_random_term(object, key))
     in_block <- key$dependencies %in% block_multipliers |
@@ -7416,10 +7418,11 @@ parameter_transform_jacobian <- function(values, transform){
       formula_design = attr(fit, "formula_design", exact = TRUE)[[key$formula_parameter]],
       shared_leaf = unscale_mode,
       # (the applied original-scale correlations of a scaled block are those
-      # of the signed effective covariance; the other applied correlations
-      # are the declared ones times the signs of the multipliers,
-      # .bt_apply_modifiers_multiply(), or, for one multiplier of the pair
-      # not certified nonzero, undefined where it is zero, below)
+      # of the signed effective covariance, those of a multiplier common to
+      # their rows the declared ones, route "common"; the other applied
+      # correlations are the declared ones times the signs of the
+      # multipliers, .bt_apply_modifiers_multiply(), or, for one multiplier
+      # of the pair not certified nonzero, undefined where it is zero, below)
       apply_modifiers = effective
     )
     if(identical(unscale_mode, "select")){

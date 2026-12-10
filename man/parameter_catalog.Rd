@@ -95,9 +95,10 @@ correlation times the signs of the multipliers of the pair; a multiple
 correlation \code{cor_total} stays nonnegative), and are the
 declared ones when the multipliers are certified positive from their
 declarations or the pair has one multiplier certified nonzero: such a
-correlation has no modifier on the fitted scale, nor on the original
-scale when the columns its two rows combine share one multiplier
-certified nonzero (which cancels); otherwise, on the original scale, it keeps its
+correlation has no modifier on the fitted scale. On the original scale,
+when the columns its two rows combine share one multiplier certified
+nonzero (which cancels), it keeps its declared law and reads no
+multiplier of its block; otherwise it keeps its
 declared law unless a multiplier of the pair is JAGS data (so
 \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} and \code{parameter_transform()} serve it as
 declared), and its draws are read from the effective covariance of its

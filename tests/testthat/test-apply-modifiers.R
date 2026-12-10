@@ -349,8 +349,8 @@ test_that("the SDs of a block with one multiplier are |m| * sd on both predictor
       am_expect_close(am_draws(fit, sd_name, scale, TRUE), sigma * am_draws(fit, sd_name, scale, FALSE))
       am_expect_close(am_draws(fit, var_name, scale, TRUE), sigma^2 * am_draws(fit, var_name, scale, FALSE))
     }
-    # the correlations are those of the declared covariance (on the original
-    # scale read from the effective covariance of their rows, to rounding)
+    # the correlations are those of the declared covariance (the common
+    # multiplier cancels)
     for(name in am_catalog_name(parameter_catalog(fit, transform_scaled = scale), "correlation")){
       am_expect_close(am_draws(fit, name, scale, TRUE), am_draws(fit, name, scale, FALSE))
     }
@@ -532,18 +532,23 @@ test_that("a correlation without a modifier reads only the multipliers of its tw
 test_that("a multiplier of every column the two rows of a correlation combine cancels", {
 
   # sigma multiplies both SDs of the block: the original-scale cor(intercept,x)
-  # has no modifier and is the declared one, from the fit, from draws
-  # without sigma and from a view of them; the rows are e0 - c * e1 and e1 / sd(x)
-  fit <- am_fits()$applied
+  # keeps its declared law, reads no multiplier (route "common") and is the
+  # declared one, from the fit, from draws without sigma and from a view of
+  # them; the rows are e0 - c * e1 and e1 / sd(x)
   name <- "(mu) cor(intercept,x)"
+  expected_correlation <- function(fit){
+    scale_x <- attr(fit, "formula_scale")$mu$mu_x
+    c_x <- scale_x$mean / scale_x$sd
+    s0 <- am_draws(fit, "(mu) sd(intercept)", FALSE)
+    s1 <- am_draws(fit, "(mu) sd(x)", FALSE)
+    rho <- am_draws(fit, name, FALSE)
+    (s0 * rho - c_x * s1) / sqrt(s0^2 - 2 * c_x * s0 * s1 * rho + c_x^2 * s1^2)
+  }
+  fit <- am_fits()$applied
   selection <- am_resolve(fit, name, TRUE, TRUE)
-  expect_null(selection$quantities$extraction_key[[1L]]$modifier)
-  scale_x <- attr(fit, "formula_scale")$mu$mu_x
-  c_x <- scale_x$mean / scale_x$sd
-  s0 <- am_draws(fit, "(mu) sd(intercept)", FALSE)
-  s1 <- am_draws(fit, "(mu) sd(x)", FALSE)
-  rho <- am_draws(fit, name, FALSE)
-  expected <- (s0 * rho - c_x * s1) / sqrt(s0^2 - 2 * c_x * s0 * s1 * rho + c_x^2 * s1^2)
+  expect_identical(selection$quantities$extraction_key[[1L]]$modifier[c("route", "declared_law", "nodes")],
+                   list(route = "common", declared_law = TRUE, nodes = character()))
+  expected <- expected_correlation(fit)
   samples <- am_posterior(fit)
   without_sigma <- samples[, colnames(samples) != "sigma", drop = FALSE]
   for(draws in list(parameter_draws(fit, selection),
@@ -552,6 +557,28 @@ test_that("a multiplier of every column the two rows of a correlation combine ca
     am_expect_close(as.numeric(as.matrix(draws)), expected, 1e-10)
   }
   am_expect_close(am_draws(fit, name, TRUE, FALSE), expected, 1e-10)
+
+  # a third column with its own multiplier 'q': the rows of cor(intercept,x)
+  # combine only columns of the signed 's', and the correlation reads neither
+  # 's' nor 'q', from a matrix and from a view without either or both
+  sd_prior <- am_sd_prior()
+  fit <- am_fit(~ x + z + (1 + x + z | g),
+    list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)), z = prior("normal", list(0, 1))),
+    prior_random(g = random_block(sd = sd_prior, parameterization = "noncentered", terms = list(
+      intercept = am_scaled(sd_prior, "s"), x = am_scaled(sd_prior, "s"), z = am_scaled(sd_prior, "q")))),
+    prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf)), s = prior("normal", list(0, 1)),
+                      q = prior("gamma", list(2, 2))))
+  selection <- am_resolve(fit, name, TRUE, TRUE)
+  expect_identical(selection$quantities$extraction_key[[1L]]$modifier[c("route", "declared_law", "nodes")],
+                   list(route = "common", declared_law = TRUE, nodes = character()))
+  full <- as.numeric(as.matrix(parameter_draws(fit, selection)))
+  am_expect_close(full, expected_correlation(fit), 1e-10)
+  samples <- am_posterior(fit)
+  for(omit in list("s", "q", c("s", "q"))){
+    reduced <- samples[, !colnames(samples) %in% omit, drop = FALSE]
+    am_expect_close(as.numeric(as.matrix(parameter_draws(fit, selection, model_samples = reduced))), full)
+    am_expect_close(as.numeric(as.matrix(parameter_draws(JAGS_with_draws(fit, coda::mcmc(reduced)), selection))), full)
+  }
 })
 
 test_that("a multiplier of a pair that is not certified nonzero leaves its correlation undefined where it is zero", {

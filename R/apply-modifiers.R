@@ -359,7 +359,9 @@
 # the absolute multiplier for an SD); "effective" evaluates an
 # original-scale random-effect SD or variance of a scaled block from the
 # effective covariance of the block (.apply_random_sd_unscale()), the SDs
-# of its columns times their multipliers. 'declarations' are the
+# of its columns times their multipliers; "common" evaluates a correlation
+# whose rows combine columns of one multiplier certified nonzero from the
+# declared covariance of the block, reading no multiplier. 'declarations' are the
 # multipliers the quantity combines (one for "multiply"); 'nodes' the model
 # parameters they read; 'laws' the declared law of each that is not a
 # number; 'gated' whether one is zero with positive prior probability
@@ -518,12 +520,12 @@
     }
     # (one multiplier of every column the two rows combine, certified
     # nonzero, scales their covariance by its square and cancels in the
-    # correlation: no modifier, and the declared route reads none)
-    if(length(declarations) == 1L && .bt_apply_modifiers_nonzero(declarations[[1L]], laws)){
-      return(NULL)
-    }
-    return(list(route = "effective", declared_law = TRUE, declarations = list(), owner = NA_character_,
-                power = 1L, sd = FALSE, sign = FALSE, nodes = if(is.null(nodes)) character() else nodes,
+    # correlation: it is read from the declared covariance of those rows,
+    # with no multiplier of the block)
+    common <- length(declarations) == 1L && .bt_apply_modifiers_nonzero(declarations[[1L]], laws)
+    return(list(route = if(common) "common" else "effective", declared_law = TRUE, declarations = list(),
+                owner = NA_character_, power = 1L, sd = FALSE, sign = FALSE,
+                nodes = if(common || is.null(nodes)) character() else nodes,
                 label = "", laws = laws, gated = FALSE, undefined = NULL))
   }
   undecided <- undecided && !gated
