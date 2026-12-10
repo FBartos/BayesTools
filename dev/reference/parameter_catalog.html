@@ -24,7 +24,9 @@ allocation of an ordered term is a derived quantity,
 labels (term_ordered_allocation[level]) are aliases. The total of an
 R-squared budget (prior_R2()) is the quantity of its total coordinate
 &amp;lt;parameter&amp;gt;_&amp;lt;name&amp;gt; displayed as &amp;lt;name&amp;gt;{total} (support [0, 1], the
-Beta prior of the model), and each retained term of a budget that retains
+Beta prior of the model; under gate_action = &quot;remove&quot; the realized
+R-squared of the open units, whose prior law prior_R2() describes), and
+each retained term of a budget that retains
 two or more terms has a derived share quantity
 &amp;lt;parameter&amp;gt;_&amp;lt;name&amp;gt;_allocation[&amp;lt;term&amp;gt;] displayed as &amp;lt;name&amp;gt;[share: &amp;lt;term&amp;gt;]
 (support [0, 1]): its share of the realized total under either
@@ -339,7 +341,7 @@ formula-scale transformations."><meta name="robots" content="noindex"><!-- mathj
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9047</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9048</span>
       </span>
     </div>
 
@@ -412,7 +414,9 @@ allocation of an ordered term is a derived quantity,
 labels (<code>term_ordered_allocation[level]</code>) are aliases. The total of an
 R-squared budget (<code><a href="prior_R2.html">prior_R2()</a></code>) is the quantity of its total coordinate
 <code>&lt;parameter&gt;_&lt;name&gt;</code> displayed as <code>&lt;name&gt;{total}</code> (support [0, 1], the
-Beta prior of the model), and each retained term of a budget that retains
+Beta prior of the model; under <code>gate_action = "remove"</code> the realized
+R-squared of the open units, whose prior law <code><a href="prior_R2.html">prior_R2()</a></code> describes), and
+each retained term of a budget that retains
 two or more terms has a derived share quantity
 <code>&lt;parameter&gt;_&lt;name&gt;_allocation[&lt;term&gt;]</code> displayed as <code>&lt;name&gt;[share: &lt;term&gt;]</code>
 (support [0, 1]): its share of the realized total under either

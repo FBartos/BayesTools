@@ -24,7 +24,7 @@ prior list under a name that is not a formula term, which names the budget
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9047</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9048</span>
       </span>
     </div>
 
@@ -338,13 +338,15 @@ its coded coefficients). Under <code>"remove"</code> an open term keeps
 allocated: \(r\) is Beta(a, b) in every configuration, the allocation is
 \(\textrm{open}_u \eta_u / \sum_v \eta_v\) with the sum over all units,
 and <code>&lt;name&gt;{total}</code> is the realized R-squared above. Its prior law
-(for the prior methods of the total entry, <code><a href="parameter_catalog.html">parameter_prior_density()</a></code>
-and region hypotheses) is given when the open share \(S\) is zero or one
-in every configuration: no unit can close, or the whole budget opens and
-closes together (a spike-and-slab total without gates and without absent
-terms); it is unavailable otherwise
-(<code>BayesTools_R2_density_unavailable</code>), where its draws and summaries
-remain and <code>&lt;name&gt;{full}</code> has its law. The inclusion event of the
+(for the prior methods of the total entry, <code><a href="parameter_catalog.html">parameter_prior_density()</a></code>,
+the prior curves of plots and <code><a href="hypothesis_BF.html">hypothesis_BF()</a></code>) is the mixture over
+the configurations of the atom at zero (the budget null), Beta(a, b) where
+every unit is open, and otherwise the law of \(r S / (1 - r + r S)\) with
+\(S\) Beta(\(A_O\), \(A - A_O\)) independent of \(r\) (\(A_O\) the
+summed concentrations of the open units, \(A\) those of all units: open,
+closed and absent); configurations of equal \(A_O\) share one component,
+and its density, distribution function and quantiles are exact up to
+one-dimensional quadrature and root finding. The inclusion event of the
 budget is its slab selected and at least one of its retained units open.
 Given it, <code>&lt;name&gt;{total}</code> and <code>&lt;name&gt;{full}</code> use the draws within
 the event, and <code>&lt;name&gt;{full}</code> has the declared Beta law (the slab of a
@@ -405,8 +407,8 @@ the null. The prior methods of the term priors (<code><a href="prior_functions_m
 <code><a href="prior_functions_methods.html">mcdf()</a></code>, <code><a href="prior_functions_methods.html">mquant()</a></code>, <code><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean()</a></code>, <code><a href="var.html">var()</a></code>,
 <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code>) include the atom at zero of a closed term (<code><a href="prior_functions_methods.html">mpdf()</a></code>
 is the density of the continuous part), and those of the total entry the
-atom at zero of the budget null (under <code>"remove"</code> where the total has
-a law, see above). These prior laws sum over the gate
+atom at zero of the budget null (under <code>"remove"</code> with the realized
+totals of the open sets, see above). These prior laws sum over the gate
 configurations through their open concentrations, exactly and without a
 limit on the number of gated terms (the configurations are aggregated into
 at most 65536 distinct states, which few distinct concentrations keep
