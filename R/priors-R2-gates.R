@@ -2134,19 +2134,19 @@ is.prior.R2_budget <- function(x){
   # unit is open; any other open set lacks at least one unit that can close,
   # so that its concentration is short of A by at least the smallest such
   # unit (the sums of the states round within a few ulps of A); a smallest
-  # unit that the sum A does not resolve cannot be told missing (refused)
+  # unit that the sum A does not resolve is refused: a closable one cannot be
+  # told missing, and an always open one leaves states with A - A_O == A
   A <- sum(core$unit_alpha)
-  closable <- .bt_R2_core_unit_absent(core) | core$unit_term %in% core$terms[core$term_gate > 0L]
-  smallest <- min(core$unit_alpha[closable])
-  if(A - smallest == A){
+  if(A - min(core$unit_alpha) == A){
     .bt_R2_unavailable(paste0(
       "The allocation shapes of the R-squared budget '", core$name, "' differ by more than double precision ",
-      "resolves (", format(max(core$unit_alpha), digits = 6L), " and ", format(smallest, digits = 6L), " in their ",
+      "resolves (", format(max(core$unit_alpha), digits = 6L), " and ", format(min(core$unit_alpha), digits = 6L), " in their ",
       "sum): its open configurations cannot be told from the full one, so the prior law of its realized total is ",
       "unavailable. Use allocation shapes whose ratio is well below 1e15."),
       class = "BayesTools_R2_density_unavailable")
   }
-  full <- A - states$A < smallest / 2
+  closable <- .bt_R2_core_unit_absent(core) | core$unit_term %in% core$terms[core$term_gate > 0L]
+  full <- A - states$A < min(core$unit_alpha[closable]) / 2
   key <- .bt_R2_exact_key(states$A[!full])
   groups <- split(which(!full), factor(key, levels = unique(key)))
   out <- betas(which(full))
@@ -2213,38 +2213,49 @@ is.prior.R2_budget <- function(x){
 }
 
 # The mean of a state, c(mean), or with 'moment = "var"' also its variance,
-# c(mean, var): integrals of its tails, E[T] = int P(T > t) dt and, around the
-# mean m,
-# Var[T] = int_0^m 2 (m - t) P(T <= t) dt + int_m^1 2 (t - m) P(T > t) dt
-# (no cancellation), on the scale t = u^4, which resolves a law concentrated
-# near zero, with a relative tolerance only (abs.tol = 0). A quadrature that
-# fails is refused.
+# c(mean, var), on the standardized logit scale: logit(T) = log W + log S with
+# W ~ BetaPrime(a, b) and S ~ Beta(A_O, A - A_O) independent has the mean
+# mu = psi(a) - psi(b) + psi(A_O) - psi(A) and the standard deviation
+# sigma = sqrt(psi'(a) + psi'(b) + psi'(A_O) - psi'(A)), so that on
+# t(x) = plogis(mu + sigma x) every state has location 0 and scale 1 wherever
+# its mass lies (near zero, near one or wide). With the upper tail
+# S(x) = P(T > t(x)) alone (1 - S below the centre), around the centre
+# plogis(mu) (x = 0) and the mean m (x_m),
+#   E[T] = plogis(mu) + int_0^Inf S dt - int_-Inf^0 (1 - S) dt,
+#   Var[T] = int_x_m^Inf 2 (t - m) S dt + int_-Inf^x_m 2 (m - t) (1 - S) dt,
+# with a relative tolerance only (abs.tol = 0). An integral that fails, or a
+# refused distribution function, is refused.
 .bt_R2_total_state_moments <- function(state, moment = c("mean", "var")){
 
   moment <- match.arg(moment)
-  integral <- function(f, lower, upper, label){
-    result <- tryCatch(
-      stats::integrate(function(u) 4 * u^3 * f(u^4), lower, upper, rel.tol = 1e-8, abs.tol = 0,
-                       subdivisions = 500L, stop.on.error = FALSE),
-      error = function(e) list(message = conditionMessage(e)))
-    if(!identical(result$message, "OK")){
-      .bt_R2_unavailable(paste0(
-        "The ", label, " of the realized R-squared total with the full-model ",
-        "total Beta(", format(state$a, digits = 6L), ", ", format(state$b, digits = 6L), ") and the open allocation ",
-        format(state$open, digits = 6L), " of ", format(state$A, digits = 6L), " could not be integrated (",
-        result$message, "). Use draws of the total (rng()) instead."),
-        class = "BayesTools_R2_density_unavailable")
+  mu <- digamma(state$a) - digamma(state$b) + digamma(state$open) - digamma(state$A)
+  sigma <- sqrt(trigamma(state$a) + trigamma(state$b) + trigamma(state$open) - trigamma(state$A))
+  t <- function(x) stats::plogis(mu + sigma * x)
+  dt <- function(x) sigma * stats::dlogis(mu + sigma * x)
+  upper <- function(x) .bt_R2_total_state_cdf(state, t(x), lower.tail = FALSE)
+  integral <- function(f, lower, upper){
+    stats::integrate(function(x) f(x) * dt(x), lower, upper, rel.tol = 1e-8, abs.tol = 0, subdivisions = 500L)$value
+  }
+  label <- "mean"
+  tryCatch({
+    mean <- t(0) + integral(upper, 0, Inf) - integral(function(x) 1 - upper(x), -Inf, 0)
+    if(moment == "mean"){
+      c(mean = mean)
+    }else{
+      label <- "variance"
+      x_m <- (stats::qlogis(mean) - mu) / sigma
+      var <- integral(function(x) 2 * (t(x) - mean) * upper(x), x_m, Inf) +
+        integral(function(x) 2 * (mean - t(x)) * (1 - upper(x)), -Inf, x_m)
+      c(mean = mean, var = var)
     }
-    result$value
-  }
-  mean <- integral(function(t) .bt_R2_total_state_cdf(state, t, lower.tail = FALSE), 0, 1, "mean")
-  if(moment == "mean"){
-    return(c(mean = mean))
-  }
-  center <- mean^(1 / 4)
-  var <- integral(function(t) 2 * (mean - t) * .bt_R2_total_state_cdf(state, t), 0, center, "variance") +
-    integral(function(t) 2 * (t - mean) * .bt_R2_total_state_cdf(state, t, lower.tail = FALSE), center, 1, "variance")
-  c(mean = mean, var = var)
+  }, error = function(e){
+    .bt_R2_unavailable(paste0(
+      "The ", label, " of the realized R-squared total with the full-model ",
+      "total Beta(", format(state$a, digits = 6L), ", ", format(state$b, digits = 6L), ") and the open allocation ",
+      format(state$open, digits = 6L), " of ", format(state$A, digits = 6L), " could not be integrated (",
+      conditionMessage(e), "). Use draws of the total (rng()) instead."),
+      class = "BayesTools_R2_density_unavailable")
+  })
 }
 
 .bt_R2_total_state_rng <- function(state, n){

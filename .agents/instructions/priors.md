@@ -173,9 +173,10 @@ atom at zero, Beta(a, b) where every unit is open, and otherwise
 `t / (1 - t)`; with `a = A` it is Beta(A_O, b)), states of equal `A_O` merged
 by `.bt_R2_exact_key()` within the state limit; gated, absent, shared-rate and
 diluted states all enter through `.bt_R2_core_states()`. A budget whose sum of
-allocation shapes does not resolve its smallest closable unit (`A - min == A`)
-is refused (`BayesTools_R2_density_unavailable`), as is a state moment whose
-tail quadrature (on `t = u^4`, relative tolerance only) fails. Its components are
+allocation shapes does not resolve its smallest unit (`A - min == A`) is
+refused (`BayesTools_R2_density_unavailable`), as is a state moment whose tail
+quadrature (on the standardized logit scale of `T`, from the upper tail alone,
+relative tolerance only) fails. Its components are
 `prior.R2_budget` objects with a `total_state`, which the region and ordinate
 routes evaluate exactly (`.bt_R2_total_state_region()`,
 `.bt_R2_total_state_ordinate()`); only display grids interpolate their log

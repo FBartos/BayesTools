@@ -1281,9 +1281,9 @@ test_that("the total of a core plots by its law on every route", {
   fit <- .R2_action_prior_fit(prior_R2(c("x", "z"), model = R2_model(sigma = 1)), formula = ~ x, n = 1000L)$fit
   mixed <- as_mixed_posteriors(fit, parameters = "mu_R2")
   expect_true(.bt_R2_is_total_state(attr(mixed$mu_R2, "prior_list")))
-  # its prior overlay: beside the posterior curve (that of the plot without
-  # the prior) the curve of the law, mpdf() of the core to 1e-6 (the display
-  # interpolates its log density to 1e-6), and no spike
+  # its prior overlay: the curve of the law (drawn first), mpdf() of the core
+  # to 1e-6 (the display interpolates its log density to 1e-6), then the
+  # posterior curve (that of the plot without the prior), and no spike
   # (the open set {x} has no atom at zero, nor do the draws)
   overlay <- plot_posterior(mixed, parameter = "mu_R2", prior = TRUE, plot_type = "ggplot")
   posterior_only <- plot_posterior(mixed, parameter = "mu_R2", prior = FALSE, plot_type = "ggplot")
@@ -1291,9 +1291,9 @@ test_that("the total of a core plots by its law on every route", {
   expect_false(any(vapply(built, function(layer) "yend" %in% names(layer), logical(1))))
   posterior_curve <- ggplot2::ggplot_build(posterior_only)$data
   expect_length(posterior_curve, 1L)
-  prior_curve <- Filter(function(layer) !isTRUE(all.equal(layer[, c("x", "y")], posterior_curve[[1L]][, c("x", "y")])), built)
-  expect_length(prior_curve, 1L)
-  prior_curve <- prior_curve[[1L]]
+  expect_length(built, 2L)
+  expect_equal(built[[2L]][, c("x", "y")], posterior_curve[[1L]][, c("x", "y")])
+  prior_curve <- built[[1L]]
   prior_curve <- prior_curve[prior_curve$x > 0 & prior_curve$x < 1, ]
   expect_gt(nrow(prior_curve), 100L)
   expect_lt(max(abs(prior_curve$y / mpdf(attr(fit, "prior_list")$mu_R2, prior_curve$x) - 1)), 1e-6)

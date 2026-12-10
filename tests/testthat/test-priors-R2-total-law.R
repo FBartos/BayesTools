@@ -94,6 +94,20 @@ skip_if_not_test_profile("unit")
   stats::integrate(function(u) 4 * j * u^(4 * j - 1) * tail(u^4), 0, 1, rel.tol = 1e-11, abs.tol = 0,
                    subdivisions = 1000L)$value
 }
+# E[T^j] of one open set over the percentiles u of r ~ Beta(a, b) and v of
+# S ~ Beta(open, A - open) (1 - r from the opposite tail): a bounded
+# integrand for wide laws, whose densities diverge at both ends
+.R2_total_ref_percentile_moment <- function(j, a, b, open, A){
+  inner <- function(u) vapply(u, function(u){
+    r <- stats::qbeta(u, a, b)
+    rest <- stats::qbeta(u, b, a, lower.tail = FALSE)
+    stats::integrate(function(v){
+      rs <- r * stats::qbeta(v, open, A - open)
+      (rs / (rest + rs))^j
+    }, 0, 1, rel.tol = 1e-10, subdivisions = 1000L)$value
+  }, numeric(1))
+  stats::integrate(inner, 0, 1, rel.tol = 1e-10, subdivisions = 1000L)$value
+}
 # Bounds of the mean and variance of T = X / (1 + X), X = W S with
 # W ~ BetaPrime(a, b) and S ~ Beta(open, A - open) independent, from
 # E[X^k] = B(a + k, b - k) / B(a, b) * B(open + k, A - open) / B(open, A - open)
@@ -207,16 +221,47 @@ test_that("the components of a core: the atom, the Beta total of the full config
   expect_equal(c(mlpdf(core, 0), mlpdf(core, 1)), log(c(at_zero, at_one)), tolerance = 1e-10)
   inside <- c(1e-12, 1 - 1e-8)
   expect_lt(.R2_total_relative(vapply(inside, function(x) mpdf(core, x), numeric(1)), c(at_zero, at_one)), 1e-4)
+
+  # a core without a fully open state (z absent, no Beta component): at zero
+  # the share density A - 1 = 1.5 times E[1 / W] = b / (a - 1) = 4, at one
+  # zero (b = 2), one value at a time and as a vector
+  partial <- prior_R2(terms = c("x", "z"), total = prior("beta", list(1.5, 2)), allocation = R2_dirichlet(c(x = 1, z = 1.5)),
+                      model = R2_model(sigma = 1))
+  core <- .R2_total_info(partial, ~ x)$prior_list$mu_R2
+  expect_equal(mpdf(core, c(0, 1)), c(6, 0), tolerance = 1e-10)
+  expect_equal(c(mpdf(core, 0), mpdf(core, 1)), c(6, 0), tolerance = 1e-10)
+  expect_equal(mlpdf(core, c(0, 1)), c(log(6), -Inf), tolerance = 1e-10)
+  expect_equal(c(mlpdf(core, 0), mlpdf(core, 1)), c(log(6), -Inf), tolerance = 1e-10)
 })
 
-test_that("the mean and variance of the realized total: ordinary and concentrated laws against independent references", {
+test_that("the mean and variance of the realized total: ordinary, wide and concentrated laws against independent references", {
 
   # a = A: T | O ~ Beta(A_O, b), its Beta moments
   closed <- prior_R2(terms = c("x", "z"), total = prior("beta", list(2.5, 1.7)), allocation = R2_dirichlet(c(x = 1.1, z = 1.4)),
                      model = R2_model(sigma = 1))
-  core <- .R2_total_info(closed, ~ x)$prior_list$mu_R2
-  expect_lt(abs(mean(core) / (1.1 / 2.8) - 1), 1e-6)
-  expect_lt(abs(var(core) / (1.1 * 1.7 / (2.8^2 * 3.8)) - 1), 1e-6)
+  closed_core <- .R2_total_info(closed, ~ x)$prior_list$mu_R2
+  expect_lt(abs(mean(closed_core) / (1.1 / 2.8) - 1), 1e-6)
+  expect_lt(abs(var(closed_core) / (1.1 * 1.7 / (2.8^2 * 3.8)) - 1), 1e-6)
+  # and near one: Beta(2000, b) with the shapes 1999 and 1, T | O ~ Beta(1999, b)
+  for(b in 1:2){
+    near_one <- prior_R2(terms = c("x", "z"), total = prior("beta", list(2000, b)), allocation = R2_dirichlet(c(x = 1999, z = 1)),
+                         model = R2_model(sigma = 1))
+    core <- .R2_total_info(near_one, ~ x)$prior_list$mu_R2
+    expect_lt(abs(mean(core) / (1999 / (1999 + b)) - 1), 1e-6)
+    expect_lt(abs(var(core) / (1999 * b / ((1999 + b)^2 * (2000 + b))) - 1), 1e-6)
+  }
+
+  # wide laws (U-shaped and J-shaped totals with a small open share): the
+  # moments over the percentiles of r and S
+  for(case in list(list(a = 0.2, b = 0.2, alpha = c(x = 0.1, z = 0.9)), list(a = 1, b = 0.3, alpha = c(x = 0.05, z = 9.95)))){
+    wide <- prior_R2(terms = c("x", "z"), total = prior("beta", list(case$a, case$b)), allocation = R2_dirichlet(case$alpha),
+                     model = R2_model(sigma = 1))
+    core <- .R2_total_info(wide, ~ x)$prior_list$mu_R2
+    raw <- vapply(1:2, .R2_total_ref_percentile_moment, numeric(1), a = case$a, b = case$b, open = case$alpha[["x"]],
+                  A = sum(case$alpha))
+    expect_lt(abs(mean(core) / raw[[1L]] - 1), 1e-6)
+    expect_lt(abs(var(core) / (raw[[2L]] - raw[[1L]]^2) - 1), 1e-6)
+  }
 
   # a mixture of the atom, the Beta total and six open sets (the core of the
   # test above): the moments of the configurations by quadrature
@@ -244,7 +289,8 @@ test_that("the mean and variance of the realized total: ordinary and concentrate
   cases <- list(
     list(a = 0.1,  b = 50, alpha = c(x = 0.05, z = 20)),
     list(a = 0.5,  b = 30, alpha = c(x = 0.1, z = 49.9)),
-    list(a = 0.05, b = 50, alpha = c(x = 0.05, x2 = 49.95, x3 = 50, x4 = 50, x5 = 50, x6 = 50))
+    list(a = 0.05, b = 50, alpha = c(x = 0.05, x2 = 49.95, x3 = 50, x4 = 50, x5 = 50, x6 = 50)),
+    list(a = 1,    b = 200, alpha = c(x = 0.5, z = 499.5))
   )
   for(case in cases){
     budget <- prior_R2(terms = names(case$alpha), total = prior("beta", list(case$a, case$b)),
@@ -256,9 +302,45 @@ test_that("the mean and variance of the realized total: ordinary and concentrate
     expect_lt(abs(mean(core) / mean(bounds$mean) - 1), 1e-6)
     expect_lt(abs(var(core) / mean(bounds$var) - 1), 1e-6)
   }
+
+  # a mean request does not evaluate the variance: fewer evaluations of the
+  # distribution function for mean() than for var() of one state
+  original <- .bt_R2_total_state_cdf
+  calls <- 0L
+  counting <- function(...){
+    calls <<- calls + 1L
+    original(...)
+  }
+  count_calls <- function(moment){
+    calls <<- 0L
+    testthat::with_mocked_bindings(moment(closed_core), .bt_R2_total_state_cdf = counting, .package = "BayesTools")
+    calls
+  }
+  mean_calls <- count_calls(mean)
+  expect_lt(mean_calls, count_calls(var))
+  # a failing distribution function (from its first evaluation for mean(),
+  # after those of the mean for var()) refuses the moment it was integrating
+  failing <- function(after){
+    force(after)
+    function(...){
+      calls <<- calls + 1L
+      if(calls > after) stop("a failure of the distribution function")
+      original(...)
+    }
+  }
+  calls <- 0L
+  testthat::with_mocked_bindings(
+    expect_error(mean(closed_core), "^The mean of the realized R-squared total .*a failure of the distribution function",
+                 class = "BayesTools_R2_density_unavailable"),
+    .bt_R2_total_state_cdf = failing(0L), .package = "BayesTools")
+  calls <- 0L
+  testthat::with_mocked_bindings(
+    expect_error(var(closed_core), "^The variance of the realized R-squared total .*a failure of the distribution function",
+                 class = "BayesTools_R2_density_unavailable"),
+    .bt_R2_total_state_cdf = failing(mean_calls), .package = "BayesTools")
 })
 
-test_that("the law of the realized total is refused when the sum of the allocation shapes cannot resolve a closable one", {
+test_that("the law of the realized total is refused when the sum of the allocation shapes cannot resolve a unit", {
 
   # 1e15 + 0.01 == 1e15 in doubles: the open sets that miss z cannot be told
   # from the full one
@@ -267,6 +349,13 @@ test_that("the law of the realized total is refused when the sum of the allocati
                      inclusion = list(z = prior("spike", list(0.2)), w = prior("spike", list(0.6))))
   core <- .R2_total_info(budget, ~ x + z + w)$prior_list$mu_R2
   expect_error(mcdf(core, 0.3), "differ by more than double precision resolves (1e+15 and 0.01", fixed = TRUE,
+               class = "BayesTools_R2_density_unavailable")
+  # an always open unit of 1 beside a gated 1e17: the open set {x} has
+  # A - A_O == A
+  budget <- prior_R2(terms = c("x", "z"), total = prior("beta", list(1.5, 2)), allocation = R2_dirichlet(c(x = 1, z = 1e17)),
+                     model = R2_model(sigma = 1), inclusion = list(z = prior("spike", list(0.5))))
+  core <- .R2_total_info(budget, ~ x + z)$prior_list$mu_R2
+  expect_error(mcdf(core, c(0.1, 0.5)), "differ by more than double precision resolves (1e+17 and 1 ", fixed = TRUE,
                class = "BayesTools_R2_density_unavailable")
 })
 
@@ -554,30 +643,41 @@ test_that("parameter_prior_density() and the prior plots of the realized total f
   curve <- Filter(function(layer) nrow(layer) > 10L, layers(plot))[[1L]]
   curve <- curve[curve$x > 0 & curve$x < 1, ]
   expect_lt(.R2_total_relative(curve$y, mpdf(core, curve$x)), 1e-10)
-  # and the prior overlay of the mixed posterior: beside the posterior layers
-  # (those of the plot without the prior) the curve of the unconditional
-  # density, mpdf() to 1e-6 (the display interpolates the log density of each
-  # state to 1e-6), and the spike of the atom 0.2, its
-  # height divided by the scale of the secondary axis
+  # and the prior overlay of the mixed posterior: the prior layers (drawn
+  # first) and then the layers of the plot without the prior (the posterior
+  # curve and the spike of its zero draws); the prior curve is the
+  # unconditional density, mpdf() to 1e-6 (the display interpolates the log
+  # density of each state to 1e-6), and the prior spike is the atom 0.2 at
+  # zero, its height divided by the scale of the secondary axis
   mixed <- as_mixed_posteriors(fit, parameters = "mu_R2")
   draws <- as.numeric(mixed$mu_R2)
   overlay <- plot_posterior(mixed, parameter = "mu_R2", prior = TRUE, plot_type = "ggplot")
   posterior_only <- plot_posterior(mixed, parameter = "mu_R2", prior = FALSE, plot_type = "ggplot")
-  curves <- function(plot) Filter(function(layer) !"yend" %in% names(layer), ggplot2::ggplot_build(plot)$data)
-  spikes <- function(plot){
-    vapply(Filter(function(layer) "yend" %in% names(layer), ggplot2::ggplot_build(plot)$data), function(layer){
-      layer$yend[[1L]] / plot$bt_scale_y2_state$scale_y2
-    }, numeric(1))
+  built <- ggplot2::ggplot_build(overlay)$data
+  posterior_built <- ggplot2::ggplot_build(posterior_only)$data
+  is_spike <- function(layer) "yend" %in% names(layer)
+  xy <- function(layers){
+    curve <- Filter(Negate(is_spike), layers)
+    expect_length(curve, 1L)
+    curve[[1L]][, c("x", "y")]
   }
-  expect_length(curves(posterior_only), 1L)
-  prior_curve <- Filter(function(layer) !isTRUE(all.equal(layer[, c("x", "y")], curves(posterior_only)[[1L]][, c("x", "y")])),
-                        curves(overlay))
-  expect_length(prior_curve, 1L)
-  prior_curve <- prior_curve[[1L]]
+  spike_mass <- function(layers){
+    spike <- Filter(is_spike, layers)
+    expect_length(spike, 1L)
+    expect_equal(c(spike[[1L]]$x, spike[[1L]]$xend), c(0, 0))
+    spike[[1L]]$yend / overlay$bt_scale_y2_state$scale_y2
+  }
+  expect_length(posterior_built, 2L)
+  expect_length(built, 4L)
+  prior_layers <- built[1:2]
+  posterior_layers <- built[3:4]
+  expect_equal(xy(posterior_layers), xy(posterior_built))
+  prior_curve <- xy(prior_layers)
   prior_curve <- prior_curve[prior_curve$x > 0 & prior_curve$x < 1, ]
   expect_gt(nrow(prior_curve), 100L)
   expect_lt(.R2_total_relative(prior_curve$y, mpdf(core, prior_curve$x)), 1e-6)
-  expect_equal(sort(spikes(overlay)), sort(c(0.2, mean(draws == 0))), tolerance = 1e-10)
+  expect_equal(spike_mass(prior_layers), 0.2, tolerance = 1e-10)
+  expect_equal(spike_mass(posterior_layers), mean(draws == 0), tolerance = 1e-10)
 })
 
 test_that("'redistribute' and binary-share budgets keep the values of BayesTools 08834fad", {
