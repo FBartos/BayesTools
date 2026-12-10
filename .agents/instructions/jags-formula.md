@@ -606,7 +606,43 @@ continuous scalar prior (a direct random-effect SD or a scalar structured
 correlation, a leaf under its own name), a plain allocation SD, or Dirichlet
 allocation weights; spike-and-slab, mixture, ordered, point, discrete, vector,
 inclusion, and other random-effect priors (factor SDs, summary priors) are
-refused with `BayesTools_sampler_declaration_error`. A fit with a marker requires the
+refused with `BayesTools_sampler_declaration_error`. The total of an R-squared
+budget stands for its sampled total: an ungated budget's plain Beta total is a
+leaf under its own name, and the core of a budget with inclusion gates, a
+spike-and-slab total, or terms its formula lacks contributes its stochastic
+total node (`.bt_sampler_R2_core_total_leaves()`), under each convention where
+the convention is available (`gate_action = "remove"` admits only the common
+one for such a budget): the Beta total `<total>_variable` under the common and
+conditioning conventions, the Gamma coordinate `prior_par_H_<total>` under the
+linked convention; never the realized total `<total>` or `<total>_full`,
+which are deterministic. The gates, the budget indicator, the inclusion rate
+and the allocation coordinates keep their samplers. A bound R-squared term
+(its coefficients are deterministic) and the empty configuration (the formula
+lacks or excludes every term) are refused. The factor slice sampler holds a
+member strictly inside its support (it slices on the log-odds of (0, 1) and
+the log of (0, Inf)), so prior mass that doubles round to an endpoint is not
+sampled. For budget totals this is a rule: a total with more than
+`.bt_sampler_endpoint_tolerance` (1e-4) of its prior mass, at each endpoint
+separately, where a double rounds it to zero (below 2^-1074, slightly
+conservative: the midpoint is 2^-1075) or to one (1 - x below 2^-54) is
+refused like any other unsupported member; the reason names the law, its
+shapes, the share and the endpoint. The rule reads the Beta laws the total can
+reach, whose masses are monotone in the open concentration: the law of the
+largest open configuration the gates can take (every unit of the formula
+open; under dilution the largest configuration with positive probability in
+the gate table, `.bt_R2_dilution_joint_rows()`, as aliased terms are never
+open together), and under the conditioning convention also the law of the
+smallest open configuration (`.bt_R2_gated_min_shapes()`, shared with the
+shape validator) and the reference pair (a, b) where no term is always open.
+Under the linked convention that law is Beta(A_open, b), and only its mass at
+one binds: the block member is `H`, and where `H` is negligible against the
+open coordinates the realized total rounds to one and the model fails, while
+a total at zero comes from the allocation coordinates, which are not in the
+block (the mass at zero of the checked law is a conservative extra). An
+ungated total's shapes are always numeric (`prior_R2()` admits no expression
+or truncation for it). Every other prior (plain, truncated, factor and
+random-effect Beta priors, Gamma and inverse-gamma priors) has no such rule
+and joins a block as before. A fit with a marker requires the
 BayesTools module and package (workers included), and
 `attr(fit, "sampler_declarations")` records the declared and declined items,
 which `JAGS_extend()` keeps. Its `gate_claims` table reconciles each gate
@@ -726,7 +762,15 @@ glmmBMA's battery and RoBMA's scenarios; tests reach it by mocking
 declares the eligible R-squared cores to the orbit sampler (above); a model
 without one compiles as without a policy. A caller's `sampler_blocks`,
 `sampler_gates` and `sampler_joint` keep their samplers, which the orbit
-sampler embeds for the core's nodes and any declared block containing one.
+sampler embeds for the core's nodes and any declared block containing one
+(a block of `sampler_blocks` that names the budget's total contains
+`<total>_variable`, and the owner claims the block's other nodes; certified
+in `test-certification-R2-orbit.R`). With the totals of two budgets in one
+declared block, one core's owner claims the shared block, the other budget's
+total included, and the other core records `"declined"` ("a node of the core
+is sampled by another sampler") and keeps the stock samplers of its
+allocation coordinates; with the totals in separate blocks both cores are
+owned.
 A fit under a policy stores `attr(fit, "sampler_policy")`: `name`, `rules` (the rule names that applied),
 `choices` (`rule`, `parameter`, `target`, `value`, `replaced`, `reason`; one
 row per core declared under `r2_orbit` with the formula `parameter` that owns

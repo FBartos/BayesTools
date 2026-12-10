@@ -438,10 +438,18 @@ principal directions of their posterior covariance learned during
 adaptation. A block may contain simple continuous scalar priors, treatment
 and independent factor priors, a single weight function, PET and PEESE
 priors, direct random-effect SDs and scalar correlations with simple
-continuous scalar priors, and the allocation SD and Dirichlet allocation
-weights of a random-effect variance allocation; a prior may be in one block
-only. A
-block that expands to fewer than two parameters is not declared and is
+continuous scalar priors, the allocation SD and Dirichlet allocation
+weights of a random-effect variance allocation, and the total of a
+\code{prior_R2()} budget (such as \code{"mu_R2"}), which stands for the
+budget's sampled total, also for a budget with inclusion gates, a
+spike-and-slab total, or terms its formula lacks; a prior may be in one
+block only. The factor slice sampler holds a parameter strictly inside
+its support, so prior mass that doubles round to an endpoint of the
+support is not sampled. A budget total with more than 0.01\% of its prior
+mass, at either endpoint separately, where a double rounds it to zero or
+one cannot join a block (roughly a second Beta shape below 0.25 or a
+first shape below 0.012, in any law the total can take).
+A block that expands to fewer than two parameters is not declared and is
 recorded as declined. \code{sampler_blocks} may also be a function of one
 argument, the combined prior list (formula priors under their final names
 and with their attributes), called once by \code{JAGS_fit()}, that returns

@@ -512,7 +512,11 @@
 #'   of a supported prior. A status of `"empty"` identifies a supported prior
 #'   with no such nodes, and `"declined"` identifies a prior that cannot
 #'   join a block. In those two cases `node` is missing and `reason` explains
-#'   the status.
+#'   the status. The total of an R-squared budget with inclusion gates, a
+#'   spike-and-slab total, or terms its formula lacks resolves to its
+#'   stochastic total node. A budget total with more than 0.01% of its prior
+#'   mass, at either endpoint separately, where a double rounds it to zero or
+#'   one is declined (see `sampler_blocks` in [JAGS_fit()]).
 #' @details Sources are resolved before model compilation using the same
 #'   rules as `sampler_blocks`. A source name is the emitted node name. The
 #'   compiled graph determines the actual sampler and its reported node name.
@@ -688,6 +692,70 @@ JAGS_mixture_sources <- function(prior_list, name){
 }
 
 
+# The factor slice sampler holds a member strictly inside its support: it
+# slices on the log-odds of (0, 1) and the log of (0, Inf)
+# (inst/include/BayesTools/factor_slice_kernel.h). The total of an R-squared
+# budget with more prior mass than this, at either endpoint separately, where
+# a double rounds it to zero or to one cannot join a block: the sampler would
+# truncate that mass (under the linked convention, whose member is the Gamma
+# coordinate of the total, a total of one fails the model). Each endpoint's
+# mass is checked on its own: the truncation moves the mean and the
+# distribution function of the total by at most about the larger mass, and a
+# probability of an event that contains both ends, or neither, by up to the
+# sum of the two.
+.bt_sampler_endpoint_tolerance <- 1e-4
+
+# The reason a budget total with the Beta laws of shapes 'a', 'b' (one pair
+# per law it can take) cannot join a block, or NULL. A total below 2^-1074
+# counts as rounding to zero, slightly conservatively (the rounding midpoint
+# is 2^-1075); one with 1 - x below 2^-54 (the midpoint) rounds to one.
+.bt_sampler_endpoint_reason <- function(a, b){
+
+  to_zero <- stats::pbeta(2^-1074, a, b)
+  to_one  <- stats::pbeta(2^-54, b, a)
+  mass <- pmax(to_zero, to_one)
+  i <- which.max(mass)
+  if(mass[[i]] <= .bt_sampler_endpoint_tolerance){
+    return(NULL)
+  }
+  # (three significant digits; a share just above the limit reads 0.0100%)
+  share <- sub("[.]$", "", formatC(100 * mass[[i]], digits = 3, format = "fg", flag = "#"))
+  if(share == "0.0100") share <- "more than 0.0100"
+  paste0("its Beta(", format(signif(a[[i]], 4)), ", ", format(signif(b[[i]], 4)), ") total has ",
+         share, "% of its prior mass where a double rounds it to ",
+         if(to_one[[i]] > to_zero[[i]]) "one" else "zero", ", which the factor slice sampler cannot hold")
+}
+
+# The stochastic total node of a core (R/priors-R2-gates.R), or the reason it
+# cannot join a block: the Gamma coordinate 'prior_par_H_<total>' under the
+# linked convention (there '<total>_variable' is a deterministic ratio), else
+# the Beta total '<total>_variable', never the realized total or the
+# full-model total. The rule reads the laws of the total the model can reach
+# (.bt_R2_core_state_shapes()), whose masses at zero and at one are monotone
+# in the open concentration: the law of the largest open configuration the
+# gates can take (every unit of the formula open; under dilution the largest
+# configuration with positive probability, as aliased terms are never open
+# together), under the linked convention Beta(A_open, b) with the most mass at
+# one, and under the conditioning convention also those of the smallest open
+# configuration and of none (the reference pair, where no term is always
+# open: the budget indicator exists).
+.bt_sampler_R2_core_total_leaves <- function(core){
+
+  nodes <- .bt_R2_core_nodes(core)
+  A_open <- if(is.null(core$gates$dilution)){
+    sum(core$unit_alpha[!.bt_R2_core_unit_absent(core)])
+  }else{
+    rows <- .bt_R2_dilution_joint_rows(core)
+    term_alpha <- vapply(core$terms, .bt_R2_core_term_alpha, numeric(1), core = core)
+    max(rows$open[is.finite(rows$log_prob), , drop = FALSE] %*% term_alpha)
+  }
+  full <- .bt_R2_core_state_shapes(core, A_open)
+  smallest <- .bt_R2_gated_min_shapes(core, core$gates, core$terms, core$unit_alpha, core$unit_term, core$A_reference)
+  shapes <- rbind(c(full$a, full$b), smallest, if(!is.null(smallest) && !is.null(nodes$indicator)) c(core$a, core$b))
+  problem <- .bt_sampler_endpoint_reason(shapes[, 1L], shapes[, 2L])
+  list(leaves = if(is.null(problem)) if(is.null(nodes$H)) nodes$variable else nodes$H, reason = problem)
+}
+
 # The scalar stochastic leaves of a prior that may join a factor slice block,
 # or the reason it may not. The class guards come first, because a prior keeps
 # its class when it also carries random-effect metadata.
@@ -704,7 +772,10 @@ JAGS_mixture_sources <- function(prior_list, name){
     return(reason("its bound R-squared coefficient is deterministic"))
   }
   if(is.prior.R2_budget(prior)){
-    return(reason("its realized R-squared budget total is deterministic"))
+    if(.bt_R2_core_empty(prior)){
+      return(reason(.bt_R2_core_empty_reason(prior)))
+    }
+    return(.bt_sampler_R2_core_total_leaves(prior))
   }
   if(is.prior.point(prior))          return(reason("it is a point prior"))
   if(is.prior.discrete(prior))       return(reason("it is a discrete prior"))
@@ -751,6 +822,12 @@ JAGS_mixture_sources <- function(prior_list, name){
   if(is.prior.PET(prior))   return(list(leaves = "PET", reason = NULL))
   if(is.prior.PEESE(prior)) return(list(leaves = "PEESE", reason = NULL))
   if(is.prior.simple(prior) && !is.prior.factor(prior)){
+    # the total of an ungated budget, a Beta prior on (0, 1) with numeric
+    # shapes (prior_R2() admits no expression or truncation), as a core total
+    if(identical(attr(prior, "R2_budget", exact = TRUE)$role, "total")){
+      problem <- .bt_sampler_endpoint_reason(prior$parameters[["alpha"]], prior$parameters[["beta"]])
+      if(!is.null(problem)) return(reason(problem))
+    }
     return(list(leaves = name, reason = NULL))
   }
   # an improper prior is one scalar node; the factor slice evaluates its kernel
