@@ -642,8 +642,9 @@ test_that("gate shapes keep tiny rates and conditioned supports drop impossible 
 
 test_that("gate probabilities stay exact for tiny probabilities and huge rate shapes", {
 
-  # the total laws of the redistributing model (under "remove" the realized
-  # total of a budget whose terms can close has no law)
+  # the total laws of the redistributing model, mixtures of Beta totals
+  # (under "remove" the realized total of a budget whose terms can close is
+  # the mixture of test-priors-R2-total-law.R)
 
   set.seed(3)
   data <- data.frame(x = stats::rnorm(20), z = stats::rnorm(20))

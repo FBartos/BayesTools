@@ -267,9 +267,15 @@ keeps the selected quantity's prior law. Its provider entry uses the source
 unavailable for a kernel
 projection or gated configuration produces a target-local
 `BayesTools_R2_density_unavailable` refusal in both the plan and the
-eligibility table. Under `gate_action = "remove"` this covers the realized
-`{total}` unless its open share is 0 or 1 in every configuration; `{full}` has
-the Beta law of the total with the atom of the spike. A share is the term's
+eligibility table. Under `gate_action = "remove"` the realized `{total}` has
+the mixture law of its gate states (`.bt_R2_core_total_components()`, see
+priors.md): region probabilities come from its distribution function and point
+ordinates from its exact density, through the state branches of
+`.prior_region_prior_affine()` and `.prior_density_ordinate_primitive()`;
+`= 0` follows the other spike-and-slab totals (a bound of the support given
+inclusion, `BayesTools_point_mass_at_null` otherwise; `"{total} > 0"` compares
+the atoms). `{full}` has the Beta law of the total with the atom of the
+spike. A share is the term's
 share of the realized total under either action, undefined where its term is
 closed (`definedness = "term_included"`), with its law given the term open
 (the mixture over the open configurations, an atom at one where the term can

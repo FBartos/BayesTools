@@ -414,11 +414,12 @@
   out
 }
 # The realized total of a budget with a core, as plot() of the core draws it:
-# the components of its prior law (.bt_R2_core_total_law(): the atom at zero
-# and the Beta totals) weighted by their probabilities and the core's model
-# weight. Where the law is unavailable (the realized total of a partial or
-# gated core under "remove") the classed refusal of the law
-# (BayesTools_R2_density_unavailable) is raised, as by plot() of the core.
+# the components of its prior law (.bt_R2_core_total_law(): the atom at zero,
+# the Beta totals and, under "remove", the realized totals of the open sets)
+# weighted by their probabilities and the core's model weight. Where the law
+# is unavailable (more gate states than the law admits) the classed refusal
+# of the law (BayesTools_R2_density_unavailable) is raised, as by plot() of
+# the core.
 .plot_prior_R2_core_components <- function(prior){
 
   law <- .bt_R2_core_total_law(prior)
