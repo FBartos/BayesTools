@@ -2051,7 +2051,9 @@ combine has one multiplier certified nonzero, it scales their covariance
 by its square and cancels: the correlation keeps its declared law and is
 read from the declared covariance of those rows (route `"common"`), which
 reads no multiplier of the block, neither the common one nor an unrelated
-one. Otherwise on the original scale of a scaled block it keeps its declared law
+one. A certificate from a continuous prior describes the model, not edited
+draws: supplied draws in which a certified common multiplier was set to
+exactly zero are read as nonzero. Otherwise on the original scale of a scaled block it keeps its declared law
 (`modifier$declared_law`: display, support, and the functions without
 applied modifiers read its declared row) and is read from the effective
 covariance of its two rows, which needs only the multipliers of the columns
@@ -2105,7 +2107,10 @@ draws; `posterior_samples` of `JAGS_formula_predictor_basis()`,
 covariance, factor-state and update-grid readers) and
 `.bt_random_effect_correlation_draws_posterior()`; the ensemble and
 marginal tables on the list as supplied; and `JAGS_bridgesampling_posterior()`
-and the row-wise prior evaluator. The one-row prior and parameter
+and the row-wise prior evaluator. The guard on the chains of a fit holds
+for fits created by this version: a fit saved by BayesTools 0.4.0 has
+`runjags` first in its class, so with the runjags package loaded
+`coda::as.mcmc()` dispatches to the runjags method. The one-row prior and parameter
 evaluators of the bridge sampler read a row, which carries no marker, and
 functions that only summarize, transform or plot what they are given, or
 read marginal or mixed posteriors made by the guarded readers, are not

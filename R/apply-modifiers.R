@@ -1059,13 +1059,8 @@
 # expressions whose declared law is nonzero with probability one.
 .bt_apply_modifiers_certified_nonzero <- function(modifier){
 
-  !isTRUE(modifier$gated) && all(vapply(modifier$declarations, function(declaration){
-    if(identical(declaration$type, "constant")){
-      return(declaration$value != 0)
-    }
-    law <- modifier$laws[[declaration$name]]
-    is.list(law) && isTRUE(law$law %in% c("constant", "nonzero", "uncertain"))
-  }, logical(1)))
+  !isTRUE(modifier$gated) &&
+    all(vapply(modifier$declarations, .bt_apply_modifiers_nonzero, logical(1), laws = modifier$laws))
 }
 
 # The gate states of the applied quantity 'quantity' (a row of the applied

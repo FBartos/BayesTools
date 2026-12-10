@@ -121,7 +121,11 @@ in place of a fit (\code{\link[=JAGS_evaluate_formula]{JAGS_evaluate_formula()}}
 \code{\link[=random_effects_correlation_draws]{random_effects_correlation_draws()}}, \code{\link[=random_allocation_weights]{random_allocation_weights()}},
 \code{\link[=random_allocation_variance_shares]{random_allocation_variance_shares()}},
 \code{\link[=JAGS_bridgesampling_posterior]{JAGS_bridgesampling_posterior()}}, \code{\link[=JAGS_marglik_priors_rows]{JAGS_marglik_priors_rows()}}, and the
-ensemble and marginal estimates tables.}
+ensemble and marginal estimates tables. The guard on the chains of a fit
+holds for fits created by this version: a fit saved by BayesTools 0.4.0
+has the class \code{runjags} first, so with the runjags package loaded
+\code{coda::as.mcmc()} and \code{coda::as.mcmc.list()} dispatch to the
+methods of runjags, which do not check its chains.}
 \item{\code{"declared_modifiers"}}{\code{TRUE} when the draws of
 \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} or \code{\link[=parameter_plot_samples]{parameter_plot_samples()}} come from a fit
 that declares formula modifiers (\code{multiply_by}); the functions that do
