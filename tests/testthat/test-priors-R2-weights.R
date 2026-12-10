@@ -263,6 +263,10 @@ test_that("a column whose values are all equal is refused with weights as in the
   expect_s3_class(refusal(data.frame(x = rep(0.1, 10000)), NULL), "BayesTools_R2_invalid")
   expect_identical(.bt_R2_metric(cbind(seq_len(10000), 0.1))[2L, ], c(0, 0))
   expect_identical(.bt_R2_metric(cbind(c(1, 2, 4), 0.1))[2L, ], c(0, 0))
+  # data without rows are refused by class, with and without declared weights
+  for(weights in list(NULL, "w")){
+    expect_s3_class(refusal(data.frame(x = numeric(), w = numeric()), weights), "BayesTools_R2_invalid")
+  }
   # a constant column inside a block of several columns: a factor with two of
   # its three levels observed, whose second orthonormal column is constant
   data <- data.frame(x = c(0.3, 1.2, -0.4, 2), f = factor(c("a", "b", "a", "b"), levels = c("a", "b", "c")),
