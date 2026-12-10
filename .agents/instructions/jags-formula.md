@@ -990,7 +990,8 @@ stores no mode or codes. An explicit attribute must give the fitted codes,
 otherwise it stops with `BayesTools_formula_transform_unavailable`
 (`coding_mismatch`), also through `JAGS_bridgesampling()`.
 `JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
-its columns and basis up to the order of the terms and gives the draws the
+its columns and basis up to the order of the terms (but a `prior_R2()`
+budget's in the fitted order, below) and gives the draws the
 model they were fitted with: a rebuild evaluates existing draws, so inputs that
 only spell that model otherwise (another prior of a sampled SD or correlation,
 another parameterization) are accepted and exact
@@ -1038,7 +1039,29 @@ only with the fitted priors (bridge-sample the fit, or give
 `JAGS_bridgesampling()` the formula inputs with the fit, which compares the
 priors). The refusals name only the inputs the draws were fitted with,
 since draws without a design are evaluated under the supplied inputs
-unchecked. The check does not cover the standardization or the grouping-factor
+unchecked. For `prior_R2()` budgets the supplied inputs must also compile to
+budgets that bind the draws as the fitted ones and took the same constants
+from the data rows and their weights
+(`.bt_formula_rebuilt_R2_budget_check()`), otherwise
+`BayesTools_refit_required` names the budget and the part in plain words. It
+compares per budget, by name (a budget of one unit with an external total and
+no split entry has no prior-list entry, `.bt_R2_source_anchor()`, and is read
+from the `sd_binding$R2` of its block): its owned fixed terms by
+`.bt_R2_term_key()` (`x:f` is `f:x`) with their numbers of units, and its
+owned blocks; the order of what the draws hold by position (the allocation
+units when two or more, the random children of a unit when two or more, the
+gated terms, and a spike on the total); the kind of its variance source (its
+own total, or an external parameter by name); a fixed share fixed to a point
+on either side by its value; and the data constants at `1e-8`: each term's
+metric by its scales `sqrt(diag)` relatively and its correlations absolutely
+(so the zero entries of a balanced design carry no noise), the owned blocks'
+second moments relatively, and a diluted budget's `log_D` by difference when
+both have one. So reordered rows and rescaled weights pass, and other data
+constants, another positional order, gated set or source are refused (owned
+blocks under different terms may be listed in another order, random-only
+units may not); a formula without a budget keeps accepting reordered terms.
+The returned draws carry the supplied budgets, as the other supplied priors.
+The design check does not cover the standardization or the grouping-factor
 levels and their order; the caller supplies the `formula_scale` and data the
 draws were fitted with. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
@@ -1910,7 +1933,10 @@ are unchanged.
 A diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
 fitted model matrix (after `formula_scale`; directions present in every
 configuration are projected out, the intercept only when it is uncertain and
-then by two-pass centering) and keeps every existing node. The joint columns
+then by two-pass centering) and keeps every existing node. With row weights
+the centering is weighted and the rows are multiplied by `sqrt(w)` before
+the reduction, so the Euclidean geometry is the weighted one; the room
+`n - rank` keeps the row count. The joint columns
 are reduced to a small factor by a tree of Householder QRs over row chunks
 of `max(h0, 2 p)` rows (`.bt_R2_dilution_reduce()`,
 `.bt_R2_dilution_leaf_height`); numerical ranks and log-determinant errors

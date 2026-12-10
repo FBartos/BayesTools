@@ -6,6 +6,7 @@
 - The conditional marginal means of `as_marginal_inference()` with the rule `"OR"` equal the averaged ones for levels with a contributing parameter that has no null component
 - `prior_R2()` budgets whose models can lack some terms (inclusion gates, a spike-and-slab total, terms a formula lacks or excludes) keep the prior of the full model in every model by default (`gate_action = "remove"`)
 - `prior_R2()` places `gate_action` and `dilution` before `model`; pass `model =` by name
+- `R2_model()` places `weights` before `contrast`; pass `contrast =` by name
 - `plot_model_probabilities()` draws the dotted separators between models only with `separator_probability`, around the models with at least that probability
 - `prior()` refuses a truncation that keeps less than 1e-8 of the mass of a continuous prior, and so does `JAGS_formula()` for a structured correlation prior restricted to its valid range
 
@@ -17,6 +18,7 @@
 - `R2{full}` summarizes the R-squared of the full model of a `prior_R2()` budget under `gate_action = "remove"`; it is not part of the default convergence checks
 - `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
 - `prior_R2()` gains `random = R2_random()`, with which a budget also allocates the variance of the random effects of its formula and owns their SDs
+- `R2_model()` gains `weights`: a row of weight w counts as w observations of a `prior_R2()` budget, such as the trials of binomial rows
 - `prior_R2(total = parameter_source("tau"))` allocates the square of an SD parameter of the model that has its own prior, such as the total heterogeneity of a meta-analysis, in place of an R-squared
 - `random_variance_allocation()` gains `gate_action`: `"redistribute"` divides the variance of closed components among the open ones instead of removing it
 - `multiply_by` on random-effect SD priors states the prior in units of the multiplier (a number or a model parameter such as `"sigma"`)
@@ -81,6 +83,7 @@
 - `JAGS_fit()` refuses a random-effect SD source (`random_sd_source()`) whose declared prior admits negative values, also for a node that a prior generates, instead of reporting negative SDs
 - A block whose SD multiplier can be exactly zero is compiled noncentered under the mean-centering default and refused when mean-centering is requested explicitly
 - `JAGS_formula_draws()` evaluates `cs()`, `hcs()`, `ar1()`, `har()`, and `car()` blocks with the latent layout (dense or group-local) their draws were sampled with, evaluates carried draws with their fitted SD callbacks, and refuses inputs or draws of another layout, covariance structure, grouping variable, SD source, fixed correlation, or group covariance, and data other than the fitted rows for SDs read per row
+- `JAGS_formula_draws()` refuses to rebuild the draws of a `prior_R2()` budget from data, weights, or a term order that change the budget
 - The stored density grid of prior densities of allocated random-effect SDs and variances with one or two shares (or three that reduce to fewer) holds their exact heights (`density$y * density$mass`) instead of heights rescaled by the grid's rectangle sum; one- or two-share grids mapped by `posterior_transform()` are renormalized for plotting, and grids of three or more unreduced shares remain plotting approximations
 - Prior density ordinates and point hypotheses at an end of the support, or at the image of a truncation bound, of allocated random-effect SDs and variances and of ordered factor levels (e.g. 1 and 2 under a `U(1, 2)` scale) use the one-sided limit of the density instead of being refused; the variance of a single allocated share at 0 remains refused
 - Prior density ordinates and point hypotheses read a value within `1e-10` relative of an end of the support of any prior, or of the image of a truncation bound, as that end; ends of inner pieces of a transformed prior are matched in the units of its source

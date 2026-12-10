@@ -209,7 +209,13 @@ The prior targets the empirical variance of the fitted contributions,
 computed with denominator \eqn{n} in the fitted data; unequal cell counts
 therefore weight the levels of a factor by their frequencies. With
 treatment contrasts, the intercept prior applies to the reference level
-rather than to the grand mean.
+rather than to the grand mean. With \code{weights} in \code{\link[=R2_model]{R2_model()}}, a row
+with weight \eqn{w_i} counts as \eqn{w_i} observations: the metric is the
+weighted covariance
+\eqn{G_t(w) = \sum_i w_i (x_i - \bar{x}_w)(x_i - \bar{x}_w)^\top / \sum_i w_i},
+and every other average over the rows of the budget (the second moments of
+the random effects it owns, the geometry of \code{dilution}) is weighted
+alike; the standardization of \code{formula_scale} is not.
 
 A budget without \code{terms} takes the terms of each formula it binds to,
 so that formula is its full candidate model. This is what a single fit
@@ -464,11 +470,13 @@ with \eqn{\lambda_t = 0} for a unit without a fixed part. The coefficients
 of the fixed part follow the exact law with \eqn{W \phi_t \lambda_t} in
 place of \eqn{W \phi_t}. A child with variance \eqn{v} gets the SD
 \eqn{\tau = \sqrt{v / m}}, where \eqn{m} is the sum over the child's
-design columns of their second moments (mean squares over the fitted rows):
-\eqn{m = 1} for a random intercept and \eqn{(n - 1) / n} for a standardized
-slope. A factor with \eqn{K} levels has, in the coding of its block,
-\eqn{m = (K - 1) / K} with orthonormal and \eqn{m = 1} with mean-difference
-contrasts, for any design; with treatment contrasts \eqn{m} is the
+design columns of their second moments (mean squares over the fitted rows,
+weighted by the \code{weights} of \code{\link[=R2_model]{R2_model()}}):
+\eqn{m = 1} for a random intercept and, without weights, \eqn{(n - 1) / n}
+for a standardized slope (with weights, the weighted mean square of the
+slope standardized without weights). A factor with \eqn{K} levels has, in
+the coding of its block, \eqn{m = (K - 1) / K} with orthonormal and
+\eqn{m = 1} with mean-difference contrasts, for any design; with treatment contrasts \eqn{m} is the
 proportion of rows away from the reference level; with independent
 contrasts in a block without an intercept, whose columns are the \eqn{K}
 level cells, \eqn{m = 1}. The columns of a factor term whose coding gives
@@ -654,7 +662,12 @@ that the formula lacks codes its factors, stops with
 \code{BayesTools_R2_coding_conflict} (also \code{BayesTools_R2_invalid}):
 use the default declared coding or \code{gate_action = "redistribute"}. A
 candidate design that cannot be built (such as an absent factor with one
-level) stops with \code{BayesTools_R2_invalid}. All inherit
+level) stops with \code{BayesTools_R2_invalid}. The \code{weights} of
+\code{\link[=R2_model]{R2_model()}} stop \code{JAGS_formula()} with
+\code{BayesTools_R2_weights_invalid} (also \code{BayesTools_R2_invalid})
+when the formula data lack their column, when it is not numeric, when a
+weight is zero, negative, missing or infinite, and when the budgets of one
+formula declare different weights. All inherit
 \code{BayesTools_R2_condition}. A constant name that a coefficient of
 another formula or the model's \code{prior_list} uses stops
 \code{JAGS_fit()} with its error for clashing node names. Linear

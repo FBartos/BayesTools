@@ -51,7 +51,18 @@ design and \code{fitted_rows}, see \code{\link[=JAGS_evaluate_formula]{JAGS_eval
 agree in every column both data sets hold cannot be told apart without
 their row names, so \code{fitted_rows} is the route for other orders.
 Otherwise the draws stop with an error of class
-\code{BayesTools_refit_required}. A rebuilt source with the name, shape,
+\code{BayesTools_refit_required}, as they do when the \code{\link[=prior_R2]{prior_R2()}} budgets
+that the inputs compile to do not bind the draws as the fitted budgets do
+(the owned terms, an interaction in any order of its variables, with their
+numbers of allocation units, the owned random-effect blocks, the order of
+the allocation units, of the random children of a term, and of the gated
+terms, a spike on the total, the kind of total and the name of an external
+one, and a fixed share fixed to a point) or did not take the same
+constants from the data rows and their weights (the metric of each term,
+the second moments of the owned blocks, and the log-determinants of a
+diluted budget; numbers agree within \code{1e-8}, so that reordered rows
+and proportionally rescaled weights are accepted). A rebuilt source with
+the name, shape,
 and declared \code{inputs} of a fitted \code{parameter_source(values = )}
 source of the same block or variance allocation keeps the fitted
 \code{values} function; the supplied one is not used. Draws without a
