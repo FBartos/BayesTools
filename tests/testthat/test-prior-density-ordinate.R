@@ -336,7 +336,8 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
   # the support of S (above 1 for S ~ U(0, 1) with (w, o) = (.1, .2), (.3, .1),
   # (.3, .7)), where the ordinate was 0. The ordinate at a bound is the
   # one-sided limit inside the support, the density of S at its bound divided
-  # by |w| (analytic references); outside the support it stays 0
+  # by |w| (analytic references), also within the end tolerance outside it
+  # (.prior_density_at_end()); beyond the tolerance it stays 0
   ulp <- function(x) 2^(floor(log2(abs(x))) - 52)
   affine <- function(source, w, o, source_transform = NULL){
     BayesTools:::.prior_linear_combination_density(
@@ -378,22 +379,26 @@ test_that("scalar affine ordinates at a bound of the mapped support are the one-
         expect_identical(ordinate$behavior, "zero", info = label)
         expect_identical(ordinate$log_density, -Inf, info = label)
       }
-      # outside the support (4 ulps of the largest operand of the mapping, which
-      # the rounding of the inverse image is in, and 1e-9 beyond the mapped
-      # bound) the ordinate is 0; a one-sided bound has its outside on one side
-      # only
+      # outside the support, 4 ulps of the largest operand of the mapping
+      # beyond the mapped bound (the rounding of the inverse image; every
+      # mapped bound here is not 0) is within the end tolerance and takes the
+      # bound's ordinate, and 1e-9 beyond it is 0; a one-sided bound has its
+      # outside on one side only
       outward <- if(length(bounds) == 2L) {
         if(value == max(mapped)) 1 else -1
       }else{
         if(w > 0) -1 else 1
       }
       operands <- max(abs(c(value, o, w * bounds[i])))
-      for(beyond in value + outward * c(1e-9 * max(1, abs(value)), 4 * ulp(operands))){
-        outside <- prior_density_ordinate(density, beyond)
-        expect_identical(outside$behavior, "zero", info = label)
-        expect_identical(outside$log_density, -Inf, info = label)
-        expect_true(outside$exact, info = label)
-      }
+      expect_true(value != 0 && 4 * ulp(operands) < 1e-10 * abs(value), info = label)
+      beside <- prior_density_ordinate(density, value + outward * 4 * ulp(operands))
+      expect_identical(beside$behavior, ordinate$behavior, info = label)
+      expect_identical(beside$log_density, ordinate$log_density, info = label)
+      expect_true(beside$exact, info = label)
+      outside <- prior_density_ordinate(density, value + outward * 1e-9 * max(1, abs(value)))
+      expect_identical(outside$behavior, "zero", info = label)
+      expect_identical(outside$log_density, -Inf, info = label)
+      expect_true(outside$exact, info = label)
     }
   }
 

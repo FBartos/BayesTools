@@ -1415,13 +1415,51 @@
   result
 }
 
+# Whether a mixture route takes its one-sided limits at the ends of its
+# components' pieces (.prior_density_ordinate_combine_sides()): the law of an
+# allocated SD or variance, whose components (the scale prior's leaves times
+# the gate states and multipliers of the allocation) meet at images of the
+# scale prior's truncation bounds inside its support. Other mixtures (of
+# declared priors or of models) keep the weighted sum of their components'
+# ordinates, each the limit inside its own closed support at its bounds.
+.prior_density_route_side_limits <- function(route){
+
+  identical(route$provenance_extra$context, "allocation_product")
+}
+
+# Whether every continuous component of a route is the law of an allocated SD
+# or variance: such a law (.prior_density_route_side_limits()), a
+# transformation node of one of its components (marked 'allocation' by
+# .prior_allocation_leaf_route()), an atom, or a transformation or a mixture
+# (of fitted models) of such routes.
+.prior_density_route_allocation_only <- function(route){
+
+  if(isTRUE(route$allocation) || .prior_density_route_side_limits(route)){
+    return(TRUE)
+  }
+  switch(
+    route$type,
+    "atom"      = TRUE,
+    "mixture"   = all(vapply(route$components[route$weights > 0], .prior_density_route_allocation_only, logical(1))),
+    "transform" = .prior_density_route_allocation_only(route$source),
+    FALSE
+  )
+}
+
 .prior_density_route_mixture_ordinate <- function(route, value){
 
   results <- lapply(route$components, .prior_density_route_ordinate, value = value)
-  combined <- .prior_density_ordinate_combine(
-    results, route$weights, value,
-    provenance_extra = route$provenance_extra
-  )
+  combined <- if(.prior_density_route_side_limits(route)){
+    .prior_density_ordinate_combine_sides(
+      results, route$weights, lapply(route$components, .prior_density_route_support_intervals), value,
+      provenance_extra = route$provenance_extra
+    )
+  }else{
+    .prior_density_ordinate_combine(
+      results, route$weights, value,
+      provenance_extra = route$provenance_extra
+    )
+  }
   if(is.null(route$rows)){
     return(combined)
   }
@@ -1451,6 +1489,69 @@
     combined$provenance$continuous_behavior <- continuous_behavior
   }
   combined
+}
+
+# The support hull of a route's continuous density (sorted; -Inf and Inf
+# where unbounded or unknown): of a scale product and a point-scale power
+# leaf from their specifications, of a transformation as the image of its
+# source's hull, and otherwise the outermost bounds of its display points.
+.prior_density_route_hull <- function(route){
+
+  if(identical(route$type, "scale_product")){
+    return(.prior_scale_product_hull(route$spec))
+  }
+  if(identical(route$type, "beta_product_power")){
+    return(.prior_beta_product_power_hull(route$spec))
+  }
+  if(identical(route$type, "transform")){
+    return(range(.prior_density_route_transform_intervals(route, .prior_density_route_hull(route$source))))
+  }
+  points <- .prior_density_route_display_points(route)
+  c(if(length(points$lower) > 0L) min(points$lower) else -Inf,
+    if(length(points$upper) > 0L) max(points$upper) else Inf)
+}
+
+# The closed support intervals of the continuous pieces of a route, one row
+# (lower, upper) per piece: the components of a scalar leaf's prior, the
+# components of mixtures with positive weight, the images of a source's
+# pieces under a transformation, and the hull of every other leaf; atoms
+# have none. They tell which side of a value a mixture's components reach
+# (.prior_density_ordinate_combine_sides()).
+.prior_density_route_support_intervals <- function(route){
+
+  switch(
+    route$type,
+    "atom" = matrix(numeric(), 0L, 2L),
+    "scalar" = .prior_density_prior_intervals(route$prior, route$offset, route$scale, route$source_transform),
+    "mixture" = do.call(rbind, c(list(matrix(numeric(), 0L, 2L)), lapply(
+      route$components[route$weights > 0], .prior_density_route_support_intervals
+    ))),
+    "transform" = .prior_density_route_transform_intervals(
+      route, .prior_density_route_support_intervals(route$source)
+    ),
+    matrix(.prior_density_route_hull(route), 1L, 2L)
+  )
+}
+
+# The images of the source intervals 'intervals' (rows lower, upper, or a
+# vector of the two) under the transformation of the route 'route' (sorted
+# rows; the whole line where the transformation is not a named one).
+.prior_density_route_transform_intervals <- function(route, intervals){
+
+  intervals <- matrix(intervals, ncol = 2L)
+  arguments <- if(is.character(route$transformation) && length(route$transformation) == 1L){
+    .prior_density_ordinate_transform_arguments(route$transformation, route$arguments)
+  }
+  if(nrow(intervals) == 0L){
+    return(intervals)
+  }
+  if(is.null(arguments)){
+    return(matrix(c(-Inf, Inf), nrow(intervals), 2L, byrow = TRUE))
+  }
+  mapped <- suppressWarnings(.density.prior_transformation_x(c(intervals), route$transformation, arguments))
+  mapped[is.na(mapped)] <- rep(c(-Inf, Inf), each = nrow(intervals))[is.na(mapped)]
+  mapped <- matrix(mapped, ncol = 2L)
+  cbind(pmin(mapped[, 1L], mapped[, 2L]), pmax(mapped[, 1L], mapped[, 2L]))
 }
 
 # Whether the values 'x' are representable at full double precision: finite
@@ -1672,10 +1773,34 @@
     "mixture" = {
       positive <- route$weights > 0
       weights <- route$weights[positive] / sum(route$weights[positive])
+      components <- route$components[positive]
       out <- numeric(length(x))
+      # a single component has no other side (.prior_density_mixture_sides())
+      if(!.prior_density_route_side_limits(route) || length(weights) == 1L){
+        for(i in seq_along(weights)){
+          out <- out + weights[[i]] * .prior_density_route_density(components[[i]], x, batch_singular)
+        }
+        return(out)
+      }
+      heights <- vapply(components, .prior_density_route_density, numeric(length(x)),
+                        x = x, batch_singular = batch_singular)
+      heights <- matrix(heights, nrow = length(x))
       for(i in seq_along(weights)){
-        out <- out + weights[[i]] *
-          .prior_density_route_density(route$components[positive][[i]], x, batch_singular)
+        out <- out + weights[[i]] * heights[, i]
+      }
+      # in the law of an allocation (.prior_density_route_side_limits()), a
+      # value at an end of a component's piece takes the one-sided limits of
+      # the mixture (.prior_density_mixture_sides()): the limit of the side its
+      # pieces reach, the common limit of both, and at a jump the larger
+      # limit, which draws the jump as an edge at its value
+      intervals <- lapply(components, .prior_density_route_support_intervals)
+      ends <- unique(unlist(intervals, use.names = FALSE))
+      at_end <- outer(x, ends, function(value, end) .prior_density_at_end(end, value))
+      for(j in which(rowSums(at_end) > 0)){
+        sides <- .prior_density_mixture_sides(heights[j, ], weights, intervals, x[j])
+        if(!is.null(sides)){
+          out[j] <- if(isTRUE(is.nan(sides$height))) max(sides$limits) else sides$height
+        }
       }
       out
     },
@@ -1968,6 +2093,16 @@
   source <- suppressWarnings(.density.prior_transformation_inv_grid(
     x, route$transformation, arguments
   ))
+  # in a law made of allocations alone, a value at the image of an end of the
+  # source's pieces (.prior_density_at_end(), in the units of 'x') is read at
+  # that end: the inverse of 9 under the square is 3.0000000000000004, outside
+  # U(1, 3); a law with another continuous component (a model without an
+  # allocation in a mixture) evaluates the inverse as it is, for every component
+  if(.prior_density_route_allocation_only(route)){
+    ends <- unique(c(.prior_density_route_support_intervals(route$source)))
+    images <- suppressWarnings(.density.prior_transformation_x(ends, route$transformation, arguments))
+    for(i in which(is.finite(ends) & is.finite(images))) source[.prior_density_at_end(images[i], x)] <- ends[i]
+  }
   out <- rep(0, length(x))
   inside <- is.finite(source)
   if(any(inside)){

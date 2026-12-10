@@ -826,6 +826,101 @@ zero continuous boundary density. Region indicators preserve strict and
 inclusive comparisons at the mapped zero. Negative domains and zero atoms
 under negative powers retain explicit refusal.
 
+End tolerance: the ends of a support and the images of truncation bounds
+inside it are the doubles the code computes for them, without a certificate
+that a computed image is the true one. A value within
+`.prior_density_end_tolerance()`, 1e-10 relative, of such an end
+(`.prior_density_at_end()`; an end at 0 matches only 0) is read as that end
+for ordinates, point hypotheses and Savage-Dickey ratios alike: primitive
+truncation bounds, mapped and log-source bounds, convolution ends, the hull
+ends and corners of scale products and the end of a point scale times
+shares. Its ordinate is the one-sided limit of the density from inside the
+support, or the classed refusal where that limit is not established. A
+tolerance rather than exact equality, since computed images carry rounding
+(the variance 3 T^2 S, T ~ U(1, 2), S ~ U(0, 1), has corners 3 and 12 that
+the code computes one unit in the last place beside them); its cost is that
+a value closer than 1e-10 relative to an end, on either side, is read as the
+end (just outside a primitive bound the density 0 becomes the limit inside;
+just inside a singular end the finite density becomes the infinite limit).
+The band scales with the size of the end, not with the width of the support
+(it is 1e-4 of the width of U(1, 1 + 1e-6)). Every other value takes its
+ordinary route. Through a transformation the value is matched against the
+mapped ends of the support hull in the units of the requested value, and a
+value outside the image of the hull beyond the band is 0 and is not matched
+to a source end again after the inverse map
+(`.prior_density_ordinate_endpoint_source()`; U(1, 1 + 1e-6) centred and
+scaled to [0, 1] has the density 0 at -5e-5, whose inverse is within the
+band of the source end 1). The band of an affine image a + b s also
+includes the rounding of its computation, 4 eps max(|a|, |b s|)
+(`.prior_density_affine_rounding()`): 3 X - 0.3, X ~ U(0.1, 1), maps the
+bound 0.1 to 5.6e-17, and 0 is read as that bound. Inside the hull the
+inverse is classified in source units with the band there, which a change
+of units can widen: Beta(1/2, 1) moved to [1000, 1000.001] and centred and
+scaled back has the infinite limit of its end 0 at 5e-5, whose inverse is
+within 1e-10 relative of the source bound 1000. The ends of inner pieces (a
+gap between the pieces of a mixture) are matched in source units only: U(0,
+1) and U(2, 3) shifted by -2 read -1e-11 at the end 0 of the upper piece (a
+test of every piece in the output units changed only values within about
+1e-11 of an inner end and made transformed ordinates 1.25 to 1.39 times
+slower). The batched density of a transformation reads a value at the
+image of an end of a piece of its source at that end only when every
+continuous component of the source is an allocation law
+(`.prior_density_route_allocation_only()`: the gate states and leaves of
+`.prior_density_route_side_limits()`, atoms, and mixtures of fitted models
+and transformations of such laws; the inverse 3.0000000000000004 of the
+variance 9 is read as the end 3 of U(1, 3)). A law with another continuous
+component (a model without an allocation in a mixture of fitted models),
+and a transformed law without an allocation, evaluates the inverse as it
+is, for every component: read at the end, a mixture of declared priors that
+meet there would sum the closed ends of both components, and an end read
+for the allocated model alone would be given to the other model too (an
+equal mixture of U(0, 1) and U(1, 2), or a mixture of them with weights
+3/4 and 1/4 beside a gated allocation with slab U(1, 2), drew a multiple of
+its density at the junction under 0.1 + 0.3 X).
+
+A point hypothesis that the prior reads at an end is evaluated by the
+posterior density at that end: `.posterior_support_null_value()` moves a
+null to an exact bound of the posterior support under the same rule
+(`.prior_density_at_end()`, with the band of a `lin` image, which
+`posterior_transform()` stores as the support's `rounding`), wherever a
+null is compared with posterior support bounds (`Savage_Dickey_BF()`, also
+per mixture component, the kernel heights of `hypothesis_BF()`, and stored
+posterior density heights). 3 X - 0.3 at 0 then has the Bayes factor of X
+at 0.1 (it was `Inf`: the transformed support starts at 5.6e-17); a null
+beyond the band stays outside the support. A pooled posterior (one
+continuous component, or several with one exact support) reads the null at
+its support with that support's `rounding`. Limits that stay: the band is
+not carried through consecutive maps, so two `posterior_transform()` calls
+in a row (3 X - 0.3, then 2 Y) give `BayesTools_zero_ordinate` at a bound
+of the first that cancels to 0; and a stored exact posterior ordinate is
+looked up at the written null before the null is read at the bound, so an
+ordinate stored at the bound does not answer a null written within its
+band (a stored density grid or the kernel estimate does).
+
+In the law of an allocated SD or variance (the gate states and leaves of an
+allocation route, `.prior_density_route_side_limits()`), a value at an end
+of a component's support inside the support takes the one-sided limits,
+the weighted sums over the components that reach each side
+(`.prior_density_mixture_sides()`, from
+`.prior_density_route_support_intervals()`), so a component is clipped only
+at an end of its own support. One reached side is an end of the support of
+the complete law (also at a gap between components: point multipliers 1/4
+and 1 of T ~ U(1, 2) give 2 at 0.5 and 0.5 at 1) and gives its limit; two
+reached sides give their common limit, the mean, where they agree within the
+1e-4 of exact ordinates (point multipliers 1/2 and 1 with weights 1/3 and
+2/3 meet at 1 with 2/3), and otherwise the classed refusal names both limits
+(gates of probability 0.5 on T and on T sqrt(S), S ~ U(0, 1), jump at 1 from
+0.5 to 1). The batched route density there is the common limit, or the
+larger limit at a jump, so stored grids and plotted curves draw a jump at its
+upper side. Through a monotone transformation the refusal names the limits
+divided by the Jacobian, on swapped sides for a decreasing map, and keeps
+its condition (`.prior_density_ordinate_wrap()`; the squared SD of the
+gated example jumps from 0.125 to 0.25). Mixtures of declared priors and
+model mixtures keep the weighted sum of their components' ordinates, each
+the limit inside its own closed
+support at its bounds (N(0, 1) and N(0.5, 1) truncated to [0, Inf) at 0 sum
+both components), which their per-model posterior ordinates match.
+
 Full-precision rule: no ordinate is exact when its value is computed from a
 subnormal required primitive factor argument inside a scale-product quadrature,
 even when the original target is a normal positive double, or from a
@@ -866,9 +961,10 @@ place per route kind applies it:
   (`.prior_density_quadrature_ordinate()`: the log image of a half-Cauchy
   product was 1.2e-2 off at z = 370), whose plotted value keeps the
   estimate; the log image of a scale product: `e^z`;
-- endpoint matching: the neighbouring double of an endpoint counts as the
-  endpoint only when both are at full precision (the smallest subnormal is
-  not the bound 0). The scalar affine map and its log source match a bound of
+- endpoint matching: a value within the end tolerance of an endpoint
+  (`.prior_density_at_end()`, below) counts as the endpoint; the spacing of
+  subnormal doubles exceeds it, so the smallest subnormal is not the bound 0.
+  The scalar affine map and its log source match a bound of
   their mapped support the same way (a bound whose inverse image rounds just
   outside the source support, as `exp(log(upper))` can, has the one-sided limit
   inside the support as its ordinate, not the density 0 outside it); any other
@@ -1155,7 +1251,8 @@ resolve is refused with a numerical condition that names the cause, not
 computed (R2): (a) a value within the margin of a critical value, a singular
 or bounded end of the support or the image of a truncation bound of the scale
 prior, where the density jumps, kinks or diverges, and a region with an
-endpoint there; (b) a region whose distinct endpoints coincide after a
+endpoint there (an ordinate within the end tolerance of such an end or image
+is read at it, below); (b) a region whose distinct endpoints coincide after a
 transform; (c) a piece too narrow to integrate whose contribution has no
 valid bound; (d) a positive region probability below
 .Machine$double.xmin / 1e-4, or one computed as zero, where the rounding of
@@ -1177,10 +1274,10 @@ within the tolerance. The log density is evaluated at the mapped argument
 and at the two ends of its rounding interval, and the ordinate is refused
 with a numerical condition naming the end and its rounding where they differ
 by more than the relative 1e-4 accepted for an exact value, where one of
-them is not finite, or where the interval reaches the end (a Beta(1, 0.3)
-share 10 units in the last place below sqrt(0.37) was 1.1% off from the
-double end, h ~ (-u)^-0.7; a Beta(1e14, 1) share 4 units below the end
-0.3 sqrt(1.5) 1.6% off, h ~ e^(1e14 u)). A region endpoint is refused
+them is not finite, or where the interval reaches the end. Beyond the end
+tolerance this refuses only laws concentrated at their end (a Beta(1e14, 1)
+share, h ~ e^(1e14 u), 1e-9 relative below its end); closer values are read
+at the end. A region endpoint is refused
 within the 4 eps rounding margin of a point-scale end; beyond it the region
 is accepted when its error bound, which includes the rounding of its mapped
 endpoints, is within the tolerance of its probability, and refused
@@ -1192,18 +1289,36 @@ estimate; the rounding of the mapped arguments is covered by the acceptance
 margins (the image bands and the refusals above), not by that field.
 An image clearly beyond an end of the multiplier's support is no jump inside
 it and is neither protected nor banded; an image within its band of an end
-refuses the ordinate and a region with an endpoint whose image it is (the
-image of the bound 1 of an exponential scale on [1, Inf) times sqrt(3 S) at
-the SD sqrt(3), one unit in the last place below the share's end, and the
-log image 4.4e-16 above the end 0 of the law of two shares with U[0.9, 1] and
-k = 1e20, where the integrand's rounded argument kept a flat piece
-positive). The images are checked before the support hull certifies
+refuses a region with an endpoint whose image it is, and an ordinate that is
+not read at a corner (the earlier examples are: the SD sqrt(3) of an
+exponential scale on [1, Inf) times sqrt(3 S), whose image of the bound 1 is
+one unit in the last place below the share's end, and the SD
+10000000000.000002 of U[0.9, 1] times sqrt(1e20 S_1 S_2), whose log image
+lies 4.4e-16 above the end 0 of the law of the two shares). The images are checked before the support hull certifies
 anything (a zero ordinate, a region probability of 0 or 1), whose end is the
 image of a bound in double arithmetic and next to which a value can lie on
 either side of the exact end; the two-share map ends at the physical sqrt(k)
 (not exp(log(k) / 2), a few units in the last place below it, which put the
 hull's end of T ~ U(1, 2) with k = 2^300 below values of the support, whose
-ordinates and upper tails were certified zero). A piece narrower than 4096 units of the resolution of its ends (a
+ordinates and upper tails were certified zero). A value within the end
+tolerance of a corner of the support c + w (q m(e)), with a finite nonzero
+truncation bound q of the scale prior and an end e of the multiplier's
+support with a finite nonzero m(e), computed in double arithmetic as the
+hull's ends are (the SD 1 and 2 of T sqrt(S) with T ~ U(1, 2); sqrt(3) for
+exp(1) on [1, Inf) times sqrt(3 S); the variance corners 3 and 12 of
+3 T^2 S), is read at the corner and takes the one-sided limit of the density
+from inside the support (`.prior_scale_product_corner_ordinate()`). Near a corner
+the integrand behaves as (e - s)^(a - 1) (t - q)^(b - 1) with t - q of the
+order of e - s, so the limit is established where one of the two densities
+is finite there (a or b at least 1): at an end of the hull it is 0, and at a
+corner where the curve L m(s) = d enters the support (the image of a lower
+bound at the upper end of a share) the density is continuous and the limit
+is the quadrature at the corner's distance q m(e) with the image of q fixed
+at e (q leaves the protected images and the location error). Where both
+densities are infinite or
+unclassified, where the scale prior's density is infinite at q of an
+entering corner, or at a value that is several corners of different kinds,
+the ordinate stays unknown. A piece narrower than 4096 units of the resolution of its ends (a
 protected image a few units from its neighbour or from the share's end 1) is
 not integrated but bounded like a band (by the multiplier's probability of
 it in regions); a total that is zero only because its mass lies in such
@@ -1423,8 +1538,51 @@ support, so the point as far inside would repeat it and is added only where
 the density at the bound is numerically unavailable) and the parabola vertex
 at each interior local maximum.
 An infinite boundary density is omitted without adding a nearby interior
-point or a zero-height edge; finite displayed heights come from the regular
-display grid, while structural ordinates retain the infinite limit.
+point (closer than the plotted values already are) or a zero-height edge, and
+structural ordinates retain the infinite limit. Next to such a bound the
+plotted values step away from it by the factor 1.5 in displayed distance,
+from the nearest plotted value inside the support up to two displayed
+spacings (`.prior_linear_density_singular_edge_values()`). The bound is a
+bound of the complete law's support (one that no other piece of the law
+covers from outside, `.prior_density_route_support_intervals()`; a pole of a
+mixture component inside another component's support gets no values) at
+which the displayed density, after the Jacobian of the plot's
+transformation, is infinite: the batched route density, with no per-value
+ordinate, where the Jacobian at the bound is finite and nonzero, and the
+limit of the transformed route at the bound's image where it is not
+(`exp_lin` at a source bound 0: the square root of Beta(0.5, 1) is uniform
+and gets no values). An allocated variance whose support starts at 0 (also
+an allocated SD squared by `posterior_transform()` with `exp_lin`, `b = 2`)
+takes these values next to 0 whatever its limit there, since its density changes
+within the first spacing (T^2 S, T ~ Gamma(2, 2): an unclassified infinite
+limit with a uniform share, the limit 8 with a Beta(2, 3) share, whose first
+segments drew 3.1 and 1.9 times their probability). This refinement applies
+to the variance as declared and to the square of an allocated SD, and holds
+each segment of the first two spacings of one share within 5% of its
+probability in the tests; a variance plotted at 0 with its finite limit,
+whose nearest value inside is a whole spacing away (two Beta(2, 3) shares
+under Gamma(2, 2) draw the first segment 4.6 times its probability, two
+Beta(5/4, 1) shares 8.9 times), and a variance mapped again by
+`posterior_transform()` keep the regular spacing. Distances and spacings
+are the strictly positive finite ones; a display without them (a saturating
+`tanh`, a single finite displayed value) keeps its plotted values. A grid
+without a route declares its bounds in its
+`singular_bounds` attribute, used where the Jacobian is regular; it
+resolves the rise with its own log-spaced values (below), which the plot
+interpolates linearly. Every drawn
+segment there then spans a ratio of at most 1.5 of distances from the bound,
+whose trapezoid is within 2.8% of the integral of a density d^(g - 1),
+0 < g <= 1; a straight segment from the value next to the bound to the first
+equally spaced value overstated its probability up to 23 times (Gamma(2, 2)
+scale, Beta(0.5, 0.5) shares, a 0.3 gate). The mass between the bound and
+the first plotted value stays undrawn. Densities finite at their displayed
+bounds get no such value, and their plot data are those of 48862e58 (equal
+to development there) bit for bit, except where the end tolerance resolves
+a bound's density that was unavailable there: `U(1, 2) sqrt(U(0, 1))` on
+[0, 2] with 64 values has the limit 0 at 2, no longer the value 1e-6 inside
+it, and so 62 equally spaced values instead of 61, and the parabola vertex
+at the peak 1, one unit in the last place below that corner, is read as the
+corner (63 values, without the curve warning of 48862e58).
 Every plotted curve (closed forms, quadrature leaves, and the interpolated
 numerical grid, whose bounds are those of the exact support hull of its
 provenance) leaves a finite support bound of the continuous density by the
@@ -1606,22 +1764,40 @@ transformation (affine as `lin`, `tanh`, square root and square of a
 nonnegative source as `exp_lin`, a bounded logit as a recorded custom map on
 the refined grid) and a gated variance proportion as one mixture prior of its
 atoms and Beta components (with a model-averaged, mixture scale prior as
-well). An allocated random-effect SD is its scale prior T times an
+well). The proportion is a function of the weights and gates alone, so its
+law is the same under every accepted scale prior, a point at zero included
+(whose SDs, variances and totals are the point 0); a source without an
+accepted scale prior (`.bt_allocation_scale_prior()`) keeps no law.
+An allocated random-effect SD is its scale prior T times an
 independent multiplier M of the fitted model (shares w ~ Dirichlet(a) over
 all K components of the allocation, not renormalized over active ones for
 the default `gate_action = "remove"`; see below for `"redistribute"`), and
 its density is the `allocation_product` measure
-(`R/prior-density-allocation.R`; its stored grid of at most 256 values is a
-display representation normalized to the continuous mass, refused when fewer
-than half of its values resolve within the budget `n_grid`; heights come from
-the route; where the range of a point scale t times shares, t sqrt(k) or its
-square, stops at or short of the leaf's end `top` (for one share and for two)
-and the density is infinite there, the last value is that end and leaves the
-grid (a value next to the end, (sqrt(3))^2 one unit in the last place below
-3, took a height of about 1e13 that the normalization turned into 1e-12 of
-every other height), as does an interior value at or up to 16 units of eps
-below the singular end of another leaf (a mixture of point scales 0.6 and 1
-hits 0.6 sqrt(3)): M is
+(`R/prior-density-allocation.R`; its stored grid of at most 256 values,
+refused with `BayesTools_numerical_unavailable` when fewer than half of
+its values resolve within the budget `n_grid` (laws of two shares) or none
+does (the variance of T sqrt(S), T, S ~ Beta(1, 0.2), at `n_grid = 64`
+failed in `seq()`; its values are the knots of the display grid, within
+1e-3 of the spacing of an equally spaced grid from the first one, so that
+no knot is evaluated twice), holds the route density at its values,
+y * mass, the batched
+quadrature that plotted curves evaluate (the ordinate itself where the
+integrand is singular), within 1e-10 of the exact ordinates; it is not
+rescaled by its rectangle sum, which on the linear grid made the heights of
+densities infinite at zero 0.12 to 0.86 of the exact ones. A value at which
+the density is infinite, or whose ordinate is refused without a display
+estimate, leaves the grid, as it leaves the plotted curve; a refused ordinate
+with a display estimate stores that estimate. The values are those of the
+earlier display grid (seq(min, max, by = spacing) of the knots that
+resolved), so plotted ranges are unchanged; heights and probabilities come
+from the route; where the range of a point scale t times shares, t sqrt(k) or
+its square, stops at or short of the leaf's end `top` (for one share and for
+two) and the density is infinite there, the last value is that end and leaves
+the grid (a value next to the end, (sqrt(3))^2 one unit in the last place
+below 3, took a height of about 1e13 that the earlier rescaling turned into
+1e-12 of every other height), as does an interior value at or up to 16 units
+of eps below the singular end of another leaf (a mixture of point scales 0.6
+and 1 hits 0.6 sqrt(3)): M is
 a finite mixture of points (0 when a
 gate of the chain is off or no component of a total is active, 1 for a total
 with every component active or a gate-only chain) and mapped shares
@@ -1714,14 +1890,64 @@ are convolved by the padded FFT, and X = exp(a + b Z) (b = 1 for the SD, 2 for
 the variance, built from the lattice directly) has at a cell centre the cell
 mass over the cell's physical width, interpolated in z onto equally spaced
 display values from 1e-3 spacings above 0 (plus 64 log-spaced values below the
-second where the lower quantile lies far below it); the heights are not
+second where the lower quantile lies far below it; where the density is
+infinite at 0, log-spaced values at ratios of at most 1.02 below the 64th, so
+that the linear interpolation of the plotted curve is within 1e-4 relative
+of the density near 0, where equally spaced values from the second missed it
+by 1e-3 ten spacings from 0; the grid declares that bound as
+`singular_bounds` for the plotted curve: x^(r - 1) log(1 / x)^(j - 1) with r the smallest of the
+exponent of T and 2 alpha_i of the shares and j its multiplicity, infinite
+for the SD when r < 1 or r = 1 < j, for the variance when r < 2 or
+r = 2 and j > 1). The values stay inside the support: it ends at the
+largest end of the pieces of the law (each term with each leaf of T that
+makes it continuous; a piece ends at the leaf's end, a positive point or the
+end of a bounded continuous leaf, times the ends sqrt(k_i) of the shares),
+and the last value lies twice the end tolerance below it. Below the end the
+logarithm of a piece is its end minus the sum of its factors' independent
+nonnegative deficits, each with a density ~ v^(g - 1) (g = b_i of a share,
+the exponent of a continuous leaf at its end), so the density there is
+~ (end - x)^(G - 1), G = sum of g, infinite for G < 1 (three Beta(2, 0.2)
+shares of a point scale 1: (1 - x)^(-0.4); declared in
+`singular_bounds$upper`). The range reaches the distance below the end
+within which at most `tail_prob / 2` of the continuous probability lies,
+bounded above by the product of the factors' probabilities below it (a sum
+of nonnegative deficits is below d only when each is;
+`.bt_parameter_prior_density_share_product_upper_limit()`), or the last
+value where more lies closer (three Beta(2, 0.01) shares leave about half of
+their mass within 1e-10 relative of the end). Within 64 steps of the end the
+values are log-spaced from the 64th value from the end, and their heights
+come from lattices of the deficits alone, 4096 and 8192 cells of nested
+windows [0, w), w shrinking 16-fold, exact for sums below w since every
+deficit is nonnegative, read at 128 cells and more from 0
+(`.bt_parameter_prior_density_share_product_end_height()`); a height is kept
+where the two resolutions agree to 1e-2 relative and is left out otherwise,
+which the reason counts. The windows stop after the 8 levels that reach the
+closest display value, 2e-10 of the end; a value closer to the end of a
+smaller piece is left out as unresolved. The display heights next to finite
+ends are within
+about 1e-2 relative (the reason states it); the heights are not
 renormalized, and the continuous mass and the atoms come from the declared
 weights (a purely atomic term, a point T without shares, enters the atoms and
 not the lattice). Its ordinates are `unknown` with the reason recorded
 (`provenance_unavailable`), refused for heights and point hypotheses; their
-atoms stay exact. A chain with a level of `gate_action = "redistribute"` is
-the product of per-level multiplier laws (the levels have their own weights
-and gates, so they are independent): a redistributing component is 0 with
+atoms stay exact. `posterior_transform()` maps a grid that declares
+`singular_bounds` point by point (each value mapped, its height divided by
+the absolute derivative, the bounds mapped with it, no resampling;
+`.prior_density_singular_grid_transform()`): resampling onto `n_grid`
+values drew a near-infinite height next to the bound (area 4745.84 for mass
+0.3 under `exp_lin`, `b = 2`, at `n_grid = 400`) or tied two knots, and
+`lin` and `exp` drew 1.04 to 2.08 times the mass where they were served. A
+map whose derivative (the transformation's own, which is exp(a) at 0 for
+`exp_lin` with `b = 1`) is 0 or not finite at a declared bound (the square
+at 0) is refused with `BayesTools_transformation_domain`, naming those
+bounds and the catalog's variance, built directly, as the remedy. The plot
+of a mapped grid keeps its regular spacing: the `tanh` plot of a three-share
+grid infinite at a bound draws up to 8% over its mass, as before. Grids of
+three or more unreduced shares without a declared bound are resampled as
+other grids (a plotting approximation). A chain with a level of
+`gate_action = "redistribute"` is the product of per-level multiplier
+laws (the levels have their own weights and gates, so they are
+independent): a redistributing component is 0 with
 probability 1 - p_j, 1 with probability p_j prod_{k != j} (1 - p_k) (the sole
 open component), and sqrt(V), V ~ Beta(a_j, a_B), with probability
 p_j P(B) for each nonempty set B of other open components (ungated ones
