@@ -2133,10 +2133,20 @@ is.prior.R2_budget <- function(x){
   # Gamma coordinates of all units, open, gated and absent): r where every
   # unit is open; any other open set lacks at least one unit that can close,
   # so that its concentration is short of A by at least the smallest such
-  # unit (the sums of the states round within a few ulps of A)
+  # unit (the sums of the states round within a few ulps of A); a smallest
+  # unit that the sum A does not resolve cannot be told missing (refused)
   A <- sum(core$unit_alpha)
   closable <- .bt_R2_core_unit_absent(core) | core$unit_term %in% core$terms[core$term_gate > 0L]
-  full <- A - states$A < min(core$unit_alpha[closable]) / 2
+  smallest <- min(core$unit_alpha[closable])
+  if(A - smallest == A){
+    .bt_R2_unavailable(paste0(
+      "The allocation shapes of the R-squared budget '", core$name, "' differ by more than double precision ",
+      "resolves (", format(max(core$unit_alpha), digits = 6L), " and ", format(smallest, digits = 6L), " in their ",
+      "sum): its open configurations cannot be told from the full one, so the prior law of its realized total is ",
+      "unavailable. Use allocation shapes whose ratio is well below 1e15."),
+      class = "BayesTools_R2_density_unavailable")
+  }
+  full <- A - states$A < smallest / 2
   key <- .bt_R2_exact_key(states$A[!full])
   groups <- split(which(!full), factor(key, levels = unique(key)))
   out <- betas(which(full))
@@ -2202,16 +2212,39 @@ is.prior.R2_budget <- function(x){
   out
 }
 
-# The mean and variance of a state: integrals of its upper tail,
-# E[T] = int P(T > t) dt and E[T^2] = int 2 t P(T > t) dt.
-.bt_R2_total_state_moments <- function(state){
+# The mean of a state, c(mean), or with 'moment = "var"' also its variance,
+# c(mean, var): integrals of its tails, E[T] = int P(T > t) dt and, around the
+# mean m,
+# Var[T] = int_0^m 2 (m - t) P(T <= t) dt + int_m^1 2 (t - m) P(T > t) dt
+# (no cancellation), on the scale t = u^4, which resolves a law concentrated
+# near zero, with a relative tolerance only (abs.tol = 0). A quadrature that
+# fails is refused.
+.bt_R2_total_state_moments <- function(state, moment = c("mean", "var")){
 
-  moment <- function(power){
-    stats::integrate(function(t) power * t^(power - 1) * .bt_R2_total_state_cdf(state, t, lower.tail = FALSE),
-                     0, 1, rel.tol = 1e-8)$value
+  moment <- match.arg(moment)
+  integral <- function(f, lower, upper, label){
+    result <- tryCatch(
+      stats::integrate(function(u) 4 * u^3 * f(u^4), lower, upper, rel.tol = 1e-8, abs.tol = 0,
+                       subdivisions = 500L, stop.on.error = FALSE),
+      error = function(e) list(message = conditionMessage(e)))
+    if(!identical(result$message, "OK")){
+      .bt_R2_unavailable(paste0(
+        "The ", label, " of the realized R-squared total with the full-model ",
+        "total Beta(", format(state$a, digits = 6L), ", ", format(state$b, digits = 6L), ") and the open allocation ",
+        format(state$open, digits = 6L), " of ", format(state$A, digits = 6L), " could not be integrated (",
+        result$message, "). Use draws of the total (rng()) instead."),
+        class = "BayesTools_R2_density_unavailable")
+    }
+    result$value
   }
-  mean <- moment(1)
-  c(mean = mean, var = max(moment(2) - mean^2, 0))
+  mean <- integral(function(t) .bt_R2_total_state_cdf(state, t, lower.tail = FALSE), 0, 1, "mean")
+  if(moment == "mean"){
+    return(c(mean = mean))
+  }
+  center <- mean^(1 / 4)
+  var <- integral(function(t) 2 * (mean - t) * .bt_R2_total_state_cdf(state, t), 0, center, "variance") +
+    integral(function(t) 2 * (t - mean) * .bt_R2_total_state_cdf(state, t, lower.tail = FALSE), center, 1, "variance")
+  c(mean = mean, var = var)
 }
 
 .bt_R2_total_state_rng <- function(state, n){
@@ -2337,8 +2370,8 @@ is.prior.R2_budget <- function(x){
       if(p >= 1) return(1)
       .bt_R2_total_mixture_root(function(t) .bt_R2_total_state_cdf(state, t), p, p, state$a, state$b)
     }, numeric(1)),
-    mean = .bt_R2_total_state_moments(state)[["mean"]],
-    var  = .bt_R2_total_state_moments(state)[["var"]],
+    mean = .bt_R2_total_state_moments(state, "mean")[["mean"]],
+    var  = .bt_R2_total_state_moments(state, "var")[["var"]],
     .bt_R2_unavailable(paste0("The '", method, "' method is unavailable for the realized total of an R-squared budget."))
   )
 }
@@ -2364,20 +2397,27 @@ is.prior.R2_budget <- function(x){
   }
   log_pdf <- function(x){
     x <- as.numeric(x)
-    terms <- cbind(
-      vapply(seq_along(w), function(k) log(w[[k]]) + stats::dbeta(x, a[[k]], b[[k]], log = TRUE), numeric(length(x))),
-      vapply(seq_along(states), function(k) log(v[[k]]) + .bt_R2_total_state_log_pdf(states[[k]], x), numeric(length(x))))
-    terms <- matrix(terms, nrow = length(x))
+    # one row per value, one column per Beta component and per state
+    terms <- matrix(NA_real_, length(x), length(w) + length(states))
+    for(k in seq_along(w)){
+      terms[, k] <- log(w[[k]]) + stats::dbeta(x, a[[k]], b[[k]], log = TRUE)
+    }
+    for(k in seq_along(states)){
+      terms[, length(w) + k] <- log(v[[k]]) + .bt_R2_total_state_log_pdf(states[[k]], x)
+    }
     top <- apply(terms, 1, max)
     out <- top + log(rowSums(exp(terms - ifelse(is.finite(top), top, 0))))
     out[!is.finite(top)] <- top[!is.finite(top)]
     out[is.na(x)] <- NA_real_
     out
   }
-  moments <- function(){
-    state_moments <- vapply(states, .bt_R2_total_state_moments, numeric(2))
-    list(mean = c(a / (a + b), state_moments["mean", ]),
-         var  = c(a / (a + b) * (b / (a + b)) / (a + b + 1), state_moments["var", ]))
+  # the means, and with 'moment = "var"' the variances, of the Beta components
+  # and the states
+  moments <- function(moment){
+    state_moments <- matrix(vapply(states, .bt_R2_total_state_moments, numeric(if(moment == "var") 2L else 1L),
+                                   moment = moment), ncol = length(states))
+    list(mean = c(a / (a + b), state_moments[1L, ]),
+         var  = if(moment == "var") c(a / (a + b) * (b / (a + b)) / (a + b + 1), state_moments[2L, ]))
   }
   switch(
     method,
@@ -2394,16 +2434,15 @@ is.prior.R2_budget <- function(x){
       .bt_R2_total_mixture_root(continuous, mass, min(mass / (sum(w) + sum(v)), 1), full[[1L]], full[[2L]])
     }, numeric(1)),
     mean = {
-      parts <- moments()
+      parts <- moments("mean")
       sum(c(w, v) * parts$mean)
     },
     var = {
-      # the atom at zero and the components around the mixture mean, as for
-      # the Beta mixture of .bt_R2_core_method()
-      parts <- moments()
+      # the atom at zero and the components around the mixture mean
+      parts <- moments("var")
       p <- c(components$atom, w, v) / (components$atom + sum(w) + sum(v))
       means <- c(0, parts$mean)
-      sum(p[-1L] * parts$var) + sum(outer(p, p) * outer(means, means, "-")^2) / 2
+      sum(p[-1L] * parts$var) + sum(p * (means - sum(p * means))^2)
     },
     .bt_R2_unavailable(paste0("The '", method, "' method is unavailable for the total of a gated R-squared budget."))
   )

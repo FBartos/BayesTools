@@ -18,12 +18,13 @@ skip_if_not_test_profile("unit")
   data$y <- 0.5 * data$x + 0.4 * (data$f == "b") + stats::rnorm(60)
   data
 }
-.R2_total_info <- function(budget, formula = ~ x + z + f){
-  JAGS_formula(formula, "mu", .R2_total_data(), list(intercept = prior("normal", list(0, 1)), R2 = budget))
+.R2_total_info <- function(budget, formula = ~ x + z + f, formula_scale = NULL){
+  JAGS_formula(formula, "mu", .R2_total_data(), list(intercept = prior("normal", list(0, 1)), R2 = budget),
+               formula_scale = formula_scale)
 }
 # A fit whose draws are prior draws of the budget (no JAGS).
-.R2_total_fit <- function(budget, formula = ~ x + z + f, n = 4000L, seed = 1L){
-  info <- .R2_total_info(budget, formula)
+.R2_total_fit <- function(budget, formula = ~ x + z + f, n = 4000L, seed = 1L, formula_scale = NULL){
+  info <- .R2_total_info(budget, formula, formula_scale)
   draws <- .generate_prior_sample_matrix(info$prior_list, n, seed = seed)
   .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), info$prior_list,
                               formula_design = list(mu = info$formula_design))
@@ -62,6 +63,50 @@ skip_if_not_test_profile("unit")
 }
 .R2_total_relative <- function(x, reference) max(abs(x / reference - 1))
 .R2_total_spike <- function(p, slab) prior_spike_and_slab(slab, prior_inclusion = prior("spike", list(p)))
+# The probability of a configuration with k of K gates open under a shared
+# Beta(alpha, beta) gate rate (beta-binomial).
+.R2_total_shared_weight <- function(k, K, alpha, beta) exp(lbeta(alpha + k, beta + K - k) - lbeta(alpha, beta))
+# The distribution function or density of a prior mixture (a spike at zero
+# and continuous components) from its components.
+.R2_total_law_values <- function(law, t, density = FALSE){
+  parts <- lapply(seq_along(law), function(k) law[[k]])
+  weights <- vapply(parts, `[[`, numeric(1), "prior_weights")
+  weights <- weights / sum(weights)
+  Reduce(`+`, lapply(seq_along(parts), function(k){
+    part <- parts[[k]]
+    value <- if(is.prior.point(part)){
+      if(density) 0 * t else as.numeric(t >= part$parameters$location)
+    }else{
+      if(density) mpdf(part, t) else mcdf(part, t)
+    }
+    weights[[k]] * value
+  }))
+}
+# E[T^j] of one open set: int_0^1 j t^(j - 1) P(T > t) dt with the tail of
+# .R2_total_ref_cdf(), on t = u^4 and r = v^2 (both resolve the mass near zero)
+.R2_total_ref_raw_moment <- function(j, a, b, open, A){
+  tail <- function(t) vapply(t, function(t){
+    stats::integrate(function(v){
+      r <- v^2
+      2 * v * stats::dbeta(r, a, b) * stats::pbeta(t * (1 - r) / (r * (1 - t)), open, A - open, lower.tail = FALSE)
+    }, sqrt(t), 1, rel.tol = 1e-12, abs.tol = 0, subdivisions = 1000L)$value
+  }, numeric(1))
+  stats::integrate(function(u) 4 * j * u^(4 * j - 1) * tail(u^4), 0, 1, rel.tol = 1e-11, abs.tol = 0,
+                   subdivisions = 1000L)$value
+}
+# Bounds of the mean and variance of T = X / (1 + X), X = W S with
+# W ~ BetaPrime(a, b) and S ~ Beta(open, A - open) independent, from
+# E[X^k] = B(a + k, b - k) / B(a, b) * B(open + k, A - open) / B(open, A - open)
+# (k < b): the partial sums of x / (1 + x) = sum_k (-1)^(k - 1) x^k and of
+# x^2 / (1 + x)^2 = sum_k (-1)^k (k - 1) x^k alternate around the function at
+# every x >= 0, so that two consecutive partial sums bound each moment.
+.R2_total_series_moments <- function(a, b, open, A, K = 12L){
+  k <- seq_len(K + 1L)
+  x <- exp(lbeta(a + k, b - k) - lbeta(a, b) + lbeta(open + k, A - open) - lbeta(open, A - open))
+  first <- cumsum((-1)^(k - 1) * x)[K + 0:1]
+  second <- cumsum((-1)^k * (k - 1) * x)[K + 0:1]
+  list(mean = range(first), var = c(min(second) - max(first)^2, max(second) - min(first)^2))
+}
 
 test_that("the realized total of one open set: the closed form at a = A, quadrature otherwise, and its boundaries", {
 
@@ -89,6 +134,12 @@ test_that("the realized total of one open set: the closed form at a = A, quadrat
   expect_identical(.bt_R2_total_state_cdf(state, c(-0.5, 0, 1, 2)), c(0, 0, 1, 1))
   expect_identical(.bt_R2_total_state_log_pdf(state, c(-0.5, 1.5)), c(-Inf, -Inf))
   expect_equal(.bt_R2_total_state_log_pdf(state, 1), stats::dbeta(1, 1.3, 2.1, log = TRUE) + log(1.7 / 5.2))
+  # with b = 1 the density at one is finite, a A_O / A (the Beta(a, 1)
+  # density at one times E[S]), and the limit of the density from inside
+  ends <- .bt_R2_total_state(1.3, 1, open = 1.7, A = 5.2)
+  expect_equal(.bt_R2_total_state_log_pdf(ends, 1), log(1.3 * 1.7 / 5.2), tolerance = 1e-12)
+  expect_lt(abs(.R2_total_ref_pdf(1 - 1e-6, 1.3, 1, 1.7, 5.2) / (1.3 * 1.7 / 5.2) - 1), 1e-4)
+  expect_lt(abs(exp(.bt_R2_total_state_log_pdf(ends, 1 - 1e-6)) / (1.3 * 1.7 / 5.2) - 1), 1e-4)
 
   # the open share near one: the law of r to rounding (the boundary state with
   # every unit open is the Beta total itself, tested on the cores below)
@@ -132,6 +183,91 @@ test_that("the components of a core: the atom, the Beta total of the full config
   density <- .R2_total_ref_mixture(t, 1.5, 2, 3.5, components$atom, components$weights, table$open, table$weight, density = TRUE)
   expect_lt(.R2_total_relative(mpdf(core, t), density), 1e-7)
   expect_lt(max(abs(mlpdf(core, t) - log(density))), 1e-7)
+  # one value at a time: the same density (every component counted once)
+  expect_lt(.R2_total_relative(vapply(t, function(x) mpdf(core, x), numeric(1)), density), 1e-7)
+  expect_lt(max(abs(vapply(t, function(x) mlpdf(core, x), numeric(1)) - log(density))), 1e-7)
+
+  # the ends of the support with b = 1 (the shapes 1, 1.5 and 2, A = 4.5): at
+  # one the Beta(1.5, 1) density 1.5 of the full configuration and
+  # a A_O / A = A_O / 3 of the others; at zero the open set {x} alone
+  # (A_O = 1): its share has the density A - 1 at zero and the odds
+  # W ~ BetaPrime(1.5, 1) the inverse mean E[1 / W] = b / (a - 1) = 2
+  # (shapes above one have density zero there)
+  ends <- prior_R2(terms = c("x", "z", "w"), total = prior("beta", list(1.5, 1)),
+                   allocation = R2_dirichlet(c(x = 1, z = 1.5, w = 2)), model = R2_model(sigma = 1),
+                   inclusion = list(x = prior("spike", list(0.6)), z = prior("spike", list(0.5)), w = prior("spike", list(0.3))))
+  core <- .R2_total_info(ends, ~ x + z + w)$prior_list$mu_R2
+  configuration <- as.matrix(expand.grid(x = 0:1, z = 0:1, w = 0:1))
+  weight <- apply(configuration, 1L, function(open) prod(ifelse(open == 1, c(0.6, 0.5, 0.3), c(0.4, 0.5, 0.7))))
+  open <- as.vector(configuration %*% c(1, 1.5, 2))
+  at_one <- sum(weight * 1.5 * open / 4.5)
+  at_zero <- weight[open == 1] * 3.5 * 2
+  expect_equal(mpdf(core, c(0, 1)), c(at_zero, at_one), tolerance = 1e-10)
+  expect_equal(c(mpdf(core, 0), mpdf(core, 1)), c(at_zero, at_one), tolerance = 1e-10)
+  expect_equal(c(mlpdf(core, 0), mlpdf(core, 1)), log(c(at_zero, at_one)), tolerance = 1e-10)
+  inside <- c(1e-12, 1 - 1e-8)
+  expect_lt(.R2_total_relative(vapply(inside, function(x) mpdf(core, x), numeric(1)), c(at_zero, at_one)), 1e-4)
+})
+
+test_that("the mean and variance of the realized total: ordinary and concentrated laws against independent references", {
+
+  # a = A: T | O ~ Beta(A_O, b), its Beta moments
+  closed <- prior_R2(terms = c("x", "z"), total = prior("beta", list(2.5, 1.7)), allocation = R2_dirichlet(c(x = 1.1, z = 1.4)),
+                     model = R2_model(sigma = 1))
+  core <- .R2_total_info(closed, ~ x)$prior_list$mu_R2
+  expect_lt(abs(mean(core) / (1.1 / 2.8) - 1), 1e-6)
+  expect_lt(abs(var(core) / (1.1 * 1.7 / (2.8^2 * 3.8)) - 1), 1e-6)
+
+  # a mixture of the atom, the Beta total and six open sets (the core of the
+  # test above): the moments of the configurations by quadrature
+  budget <- prior_R2(terms = c("x", "z", "w"), total = prior("beta", list(1.5, 2)),
+                     allocation = R2_dirichlet(c(x = 1, z = 0.5, w = 2)), model = R2_model(sigma = 1),
+                     inclusion = list(x = prior("spike", list(0.6)), z = prior("spike", list(0.5)), w = prior("spike", list(0.3))))
+  core <- .R2_total_info(budget, ~ x + z + w)$prior_list$mu_R2
+  configuration <- as.matrix(expand.grid(x = 0:1, z = 0:1, w = 0:1))
+  weight <- apply(configuration, 1L, function(open) prod(ifelse(open == 1, c(0.6, 0.5, 0.3), c(0.4, 0.5, 0.7))))
+  open <- as.vector(configuration %*% c(1, 0.5, 2))
+  raw <- vapply(open, function(o){
+    if(o == 0) return(c(0, 0))
+    if(o == 3.5) return(c(1.5 / 3.5, 1.5 * 2.5 / (3.5 * 4.5)))
+    c(.R2_total_ref_raw_moment(1, 1.5, 2, o, 3.5), .R2_total_ref_raw_moment(2, 1.5, 2, o, 3.5))
+  }, numeric(2))
+  reference <- c(mean = sum(weight * raw[1L, ]), var = sum(weight * raw[2L, ]) - sum(weight * raw[1L, ])^2)
+  expect_lt(abs(mean(core) / reference[["mean"]] - 1), 1e-6)
+  expect_lt(abs(var(core) / reference[["var"]] - 1), 1e-6)
+
+  # laws concentrated near zero (one open term of a small share and absent
+  # terms, a total Beta(a, b) with a small a and a large b): the bounds from
+  # the series of the Beta-prime and Beta moments, within 1e-9 of each other
+  data <- .R2_total_data()
+  for(name in c("x2", "x3", "x4", "x5", "x6")) data[[name]] <- stats::rnorm(nrow(data))
+  cases <- list(
+    list(a = 0.1,  b = 50, alpha = c(x = 0.05, z = 20)),
+    list(a = 0.5,  b = 30, alpha = c(x = 0.1, z = 49.9)),
+    list(a = 0.05, b = 50, alpha = c(x = 0.05, x2 = 49.95, x3 = 50, x4 = 50, x5 = 50, x6 = 50))
+  )
+  for(case in cases){
+    budget <- prior_R2(terms = names(case$alpha), total = prior("beta", list(case$a, case$b)),
+                       allocation = R2_dirichlet(case$alpha), model = R2_model(sigma = 1))
+    core <- JAGS_formula(~ x, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget))$prior_list$mu_R2
+    bounds <- .R2_total_series_moments(case$a, case$b, case$alpha[["x"]], sum(case$alpha))
+    expect_lt(diff(bounds$mean) / mean(bounds$mean), 1e-9)
+    expect_lt(diff(bounds$var) / mean(bounds$var), 1e-9)
+    expect_lt(abs(mean(core) / mean(bounds$mean) - 1), 1e-6)
+    expect_lt(abs(var(core) / mean(bounds$var) - 1), 1e-6)
+  }
+})
+
+test_that("the law of the realized total is refused when the sum of the allocation shapes cannot resolve a closable one", {
+
+  # 1e15 + 0.01 == 1e15 in doubles: the open sets that miss z cannot be told
+  # from the full one
+  budget <- prior_R2(terms = c("x", "z", "w"), total = prior("beta", list(2.1, 1.3)),
+                     allocation = R2_dirichlet(c(x = 1e15, z = 0.01, w = 0.05)), model = R2_model(sigma = 1),
+                     inclusion = list(z = prior("spike", list(0.2)), w = prior("spike", list(0.6))))
+  core <- .R2_total_info(budget, ~ x + z + w)$prior_list$mu_R2
+  expect_error(mcdf(core, 0.3), "differ by more than double precision resolves (1e+15 and 0.01", fixed = TRUE,
+               class = "BayesTools_R2_density_unavailable")
 })
 
 test_that("the law of a core with always open, gated and absent terms: its methods agree with each other and with draws", {
@@ -208,6 +344,28 @@ test_that("the states of a shared gate rate and of a diluted budget enter as the
   core <- .R2_total_info(shared, ~ x + z + w)$prior_list$mu_R2
   reference <- .R2_total_ref_mixture(t, 1.5, 2, 3.5, 1 / 4, 1 / 4, open, rep(1 / 12, 6))
   expect_lt(.R2_total_relative(mcdf(core, t), reference), 1e-8)
+  # its density, at a vector and one value at a time
+  density <- .R2_total_ref_mixture(t, 1.5, 2, 3.5, 1 / 4, 1 / 4, open, rep(1 / 12, 6), density = TRUE)
+  expect_lt(.R2_total_relative(mpdf(core, t), density), 1e-7)
+  expect_lt(.R2_total_relative(vapply(t, function(x) mpdf(core, x), numeric(1)), density), 1e-7)
+  expect_lt(max(abs(vapply(t, function(x) mlpdf(core, x), numeric(1)) - log(density))), 1e-7)
+
+  # equal shapes (1, 1, 2) under a shared Beta(1.3, 2.1) rate: the open sets
+  # {w} (one gate) and {x, z} (two gates) have the same A_O = 2 and different
+  # probabilities; the realized total sums them
+  equal <- prior_R2(terms = c("x", "z", "w"), total = prior("beta", list(1.5, 2)), allocation = R2_dirichlet(c(x = 1, z = 1, w = 2)),
+                    inclusion = prior("beta", list(1.3, 2.1)), model = R2_model(sigma = 1))
+  core <- .R2_total_info(equal, ~ x + z + w)$prior_list$mu_R2
+  configuration <- as.matrix(expand.grid(x = 0:1, z = 0:1, w = 0:1))
+  weight <- .R2_total_shared_weight(rowSums(configuration), 3, 1.3, 2.1)
+  open <- as.vector(configuration %*% c(1, 1, 2))
+  between <- open > 0 & open < 4
+  components <- .bt_R2_core_total_components(core)
+  state_open <- vapply(components$states, `[[`, numeric(1), "open")
+  expect_equal(sort(state_open), c(1, 2, 3))
+  expect_equal(components$state_weights[order(state_open)], as.vector(tapply(weight[between], open[between], sum)), tolerance = 1e-14)
+  reference <- .R2_total_ref_mixture(t, 1.5, 2, 4, weight[open == 0], weight[open == 4], open[between], weight[between])
+  expect_lt(.R2_total_relative(mcdf(core, t), reference), 1e-8)
 
   # dilution: the configuration law of the oracle (gate i the bit i of the
   # row, the empty configuration first and the full one last)
@@ -227,6 +385,69 @@ test_that("the states of a shared gate rate and of a diluted budget enter as the
   expect_lt(abs(mean(draws == 0) - oracle$on[[1L]]), 4.5 * sqrt(oracle$on[[1L]] * (1 - oracle$on[[1L]]) / 40000))
   expect_true(all(abs(vapply(t, function(v) mean(draws <= v), numeric(1)) - reference) <=
                     4.5 * sqrt(reference * (1 - reference) / 40000)))
+})
+
+test_that("a factor and its interaction under a kernel law: their coded coefficients are the units of the open sets", {
+
+  # ~ x * f with the three-level factor f: f and x:f have two coded
+  # coefficients each, each with its term's concentration (A = 1 + 2 * 1.3 +
+  # 2 * 2.1 = 7.8); the three terms gated independently
+  budget <- prior_R2(terms = c("x", "f", "x:f"), total = prior("beta", list(1.5, 2)),
+                     allocation = R2_dirichlet(c(x = 1, f = 1.3, "x:f" = 2.1)), model = R2_model(law = "normal", sigma = 1),
+                     inclusion = list(x = prior("spike", list(0.5)), f = prior("spike", list(0.4)), "x:f" = prior("spike", list(0.7))))
+  core <- .R2_total_info(budget, ~ x * f)$prior_list$mu_R2
+  configuration <- as.matrix(expand.grid(x = 0:1, f = 0:1, xf = 0:1))
+  weight <- apply(configuration, 1L, function(open) prod(ifelse(open == 1, c(0.5, 0.4, 0.7), c(0.5, 0.6, 0.3))))
+  open <- as.vector(configuration %*% c(1, 2 * 1.3, 2 * 2.1))
+  count <- rowSums(configuration)
+  between <- count > 0 & count < 3
+  components <- .bt_R2_core_total_components(core)
+  expect_equal(components$atom, weight[count == 0], tolerance = 1e-15)
+  expect_equal(components$weights, weight[count == 3], tolerance = 1e-15)
+
+  t <- c(0.02, 0.1, 0.3, 0.6, 0.9)
+  reference <- .R2_total_ref_mixture(t, 1.5, 2, 7.8, weight[count == 0], weight[count == 3], open[between], weight[between])
+  expect_lt(.R2_total_relative(mcdf(core, t), reference), 1e-8)
+  density <- .R2_total_ref_mixture(t, 1.5, 2, 7.8, weight[count == 0], weight[count == 3], open[between], weight[between],
+                                   density = TRUE)
+  expect_lt(.R2_total_relative(mpdf(core, t), density), 1e-7)
+})
+
+test_that("the realized total conditioned on another term of its budget is the law of the open sets that contain it", {
+
+  t <- c(0.02, 0.1, 0.3, 0.6, 0.9)
+  # independent gates: x always open (0.7), z and w gated (1 each, 0.5 and
+  # 0.3), f absent (2.5), the spike 0.8; given z open (the spike and its gate)
+  # the open sets {x, z} and {x, z, w}, of probabilities 0.7 and 0.3
+  budget <- prior_R2(terms = c("x", "z", "w", "f"), total = .R2_total_spike(0.8, prior("beta", list(1.3, 2.1))),
+                     allocation = R2_dirichlet(c(x = 0.7, z = 1, w = 1, f = 2.5)), model = R2_model(sigma = 1),
+                     inclusion = list(z = prior("spike", list(0.5)), w = prior("spike", list(0.3))))
+  fit <- .R2_total_fit(budget, ~ x + z + w, n = 1000L)
+  mixed <- as_mixed_posteriors(fit, c("mu_R2", "mu_z"), conditional = "mu_z")
+  law <- attr(mixed$mu_R2, "prior_list")
+  expect_lt(.R2_total_relative(.R2_total_law_values(law, t), .R2_total_ref_mixture(t, 1.3, 2.1, 5.2, 0, 0, c(1.7, 2.7), c(0.7, 0.3))), 1e-8)
+  expect_lt(.R2_total_relative(.R2_total_law_values(law, t, density = TRUE),
+                               .R2_total_ref_mixture(t, 1.3, 2.1, 5.2, 0, 0, c(1.7, 2.7), c(0.7, 0.3), density = TRUE)), 1e-7)
+
+  # a shared Beta(1.3, 2.1) rate over x, z and w (1, 0.5 and 2): the
+  # configurations with z open, reweighted by their beta-binomial
+  # probabilities; the full one is the Beta total
+  shared <- prior_R2(terms = c("x", "z", "w"), total = prior("beta", list(1.5, 2)), allocation = R2_dirichlet(c(x = 1, z = 0.5, w = 2)),
+                     inclusion = prior("beta", list(1.3, 2.1)), model = R2_model(sigma = 1))
+  fit <- .R2_total_fit(shared, ~ x + z + w, n = 1000L)
+  mixed <- as_mixed_posteriors(fit, c("mu_R2", "mu_z"), conditional = "mu_z")
+  law <- attr(mixed$mu_R2, "prior_list")
+  configuration <- as.matrix(expand.grid(x = 0:1, z = 0:1, w = 0:1))
+  configuration <- configuration[configuration[, "z"] == 1, ]
+  weight <- .R2_total_shared_weight(rowSums(configuration), 3, 1.3, 2.1)
+  weight <- weight / sum(weight)
+  open <- as.vector(configuration %*% c(1, 0.5, 2))
+  partial <- open < 3.5
+  expect_lt(.R2_total_relative(.R2_total_law_values(law, t),
+                               .R2_total_ref_mixture(t, 1.5, 2, 3.5, 0, weight[!partial], open[partial], weight[partial])), 1e-8)
+  expect_lt(.R2_total_relative(.R2_total_law_values(law, t, density = TRUE),
+                               .R2_total_ref_mixture(t, 1.5, 2, 3.5, 0, weight[!partial], open[partial], weight[partial],
+                                                     density = TRUE)), 1e-7)
 })
 
 test_that("hypothesis_BF() tests the realized total: intervals and points, conditional and marginal", {
@@ -278,6 +499,26 @@ test_that("hypothesis_BF() tests the realized total: intervals and points, condi
   expect_error(hypothesis_BF(fit, "R2{total} = 0", conditional = TRUE), "is a bound of its support",
                class = "BayesTools_hypothesis_target")
   expect_error(hypothesis_BF(fit, "R2{total} = 0", conditional = FALSE), class = "BayesTools_point_mass_at_null")
+
+  # standardized predictors: the total is the same on the fitted and the
+  # original scale; its prior probability is that of the configuration table
+  # (the open sets {x}, {x, z} or {x, w}, and {x, z, w}) by quadrature
+  scaled <- .R2_total_fit(budget, ~ x + z + w, formula_scale = list(x = TRUE, z = TRUE))
+  expect_true(length(attr(scaled, "formula_scale")$mu) > 0L)
+  scaled_draws <- as.matrix(coda::as.mcmc.list(scaled))[, "mu_R2"]
+  above <- 1 - .R2_total_ref_mixture(0.3, 1.3, 2.1, 5.2, 0.2, 0, c(0.7, 1.7, 2.7), 0.8 * c(0.35, 0.5, 0.15))
+  for(transform_scaled in c(FALSE, TRUE)){
+    for(conditional in c(FALSE, TRUE)){
+      table <- hypothesis_BF(scaled, "R2{total} > 0.3", conditional = conditional, transform_scaled = transform_scaled,
+                             include_probabilities = TRUE)
+      expect_equal(table$prior_prob_alt, above / if(conditional) 0.8 else 1, tolerance = 1e-8,
+                   info = paste(transform_scaled, conditional))
+      kept <- if(conditional) scaled_draws[scaled_draws > 0] else scaled_draws
+      expect_equal(table$posterior_prob_alt, mean(kept > 0.3), tolerance = 1e-12, info = paste(transform_scaled, conditional))
+      expect_equal(as.numeric(table$BF), odds(mean(kept > 0.3)) / odds(above / if(conditional) 0.8 else 1), tolerance = 1e-8,
+                   info = paste(transform_scaled, conditional))
+    }
+  }
 })
 
 test_that("parameter_prior_density() and the prior plots of the realized total follow its law", {
@@ -313,9 +554,30 @@ test_that("parameter_prior_density() and the prior plots of the realized total f
   curve <- Filter(function(layer) nrow(layer) > 10L, layers(plot))[[1L]]
   curve <- curve[curve$x > 0 & curve$x < 1, ]
   expect_lt(.R2_total_relative(curve$y, mpdf(core, curve$x)), 1e-10)
-  # and the prior of the mixed posterior
+  # and the prior overlay of the mixed posterior: beside the posterior layers
+  # (those of the plot without the prior) the curve of the unconditional
+  # density, mpdf() to 1e-6 (the display interpolates the log density of each
+  # state to 1e-6), and the spike of the atom 0.2, its
+  # height divided by the scale of the secondary axis
   mixed <- as_mixed_posteriors(fit, parameters = "mu_R2")
-  expect_s3_class(plot_posterior(mixed, parameter = "mu_R2", prior = TRUE, plot_type = "ggplot"), "ggplot")
+  draws <- as.numeric(mixed$mu_R2)
+  overlay <- plot_posterior(mixed, parameter = "mu_R2", prior = TRUE, plot_type = "ggplot")
+  posterior_only <- plot_posterior(mixed, parameter = "mu_R2", prior = FALSE, plot_type = "ggplot")
+  curves <- function(plot) Filter(function(layer) !"yend" %in% names(layer), ggplot2::ggplot_build(plot)$data)
+  spikes <- function(plot){
+    vapply(Filter(function(layer) "yend" %in% names(layer), ggplot2::ggplot_build(plot)$data), function(layer){
+      layer$yend[[1L]] / plot$bt_scale_y2_state$scale_y2
+    }, numeric(1))
+  }
+  expect_length(curves(posterior_only), 1L)
+  prior_curve <- Filter(function(layer) !isTRUE(all.equal(layer[, c("x", "y")], curves(posterior_only)[[1L]][, c("x", "y")])),
+                        curves(overlay))
+  expect_length(prior_curve, 1L)
+  prior_curve <- prior_curve[[1L]]
+  prior_curve <- prior_curve[prior_curve$x > 0 & prior_curve$x < 1, ]
+  expect_gt(nrow(prior_curve), 100L)
+  expect_lt(.R2_total_relative(prior_curve$y, mpdf(core, prior_curve$x)), 1e-6)
+  expect_equal(sort(spikes(overlay)), sort(c(0.2, mean(draws == 0))), tolerance = 1e-10)
 })
 
 test_that("'redistribute' and binary-share budgets keep the values of BayesTools 08834fad", {
