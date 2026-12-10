@@ -159,18 +159,23 @@ test_that("a budget total with material mass where a double rounds it to an endp
   # the largest reachable configuration holds one of them, and the law with
   # every term open is never reached (conditioning: Beta(1, 2.2) and
   # Beta(2, 1.2), not Beta(3, 0.2); linked: Beta(1, 0.25), not Beta(2, 0.25))
-  aliased <- function(a, b, convention, terms){
+  aliased <- function(a, b, convention, terms, ...){
     data <- .R2_block_data()
     data$xd <- data$x
     .R2_block_priors(prior_R2(terms = terms, total = prior("beta", list(a, b)),
                               inclusion = list(x = prior("spike", list(0.5)), xd = prior("spike", list(0.5))),
-                              gate_action = "redistribute", dilution = 1, model = R2_model(convention = convention)),
+                              gate_action = "redistribute", dilution = 1, model = R2_model(convention = convention), ...),
                      formula = stats::reformulate(terms), data = data)
   }
   for(case in list(list(3, 0.2, "conditioning", c("x", "xd", "w")), list(2, 0.25, "linked", c("x", "xd")))){
     sources <- JAGS_sampler_sources(do.call(aliased, case), "mu_R2")
     expect_identical(sources$status, "eligible", label = case[[3]])
   }
+  # the largest reachable configuration has the largest open concentration,
+  # not the most open terms: with concentrations 1 and 2 the linked total
+  # reaches Beta(1, 0.25) and Beta(2, 0.25)
+  .R2_block_refused(aliased(3, 0.25, "linked", c("x", "xd"), allocation = R2_dirichlet(c(x = 1, xd = 2))),
+                    "its Beta(2, 0.25) total has 0.0108% of its prior mass where a double rounds it to one")
 
   # an ungated total follows the same rule
   .R2_block_refused(.R2_block_priors(prior_R2(total = prior("beta", list(0.1, 0.1)))),

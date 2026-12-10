@@ -635,13 +635,14 @@ open together), and under the conditioning convention also the law of the
 smallest open configuration (`.bt_R2_gated_min_shapes()`, shared with the
 shape validator) and the reference pair (a, b) where no term is always open.
 Under the linked convention that law is Beta(A_open, b), and only its mass at
-one binds: the block member is `H`, whose mass at one makes the realized
-total one and the model fail, while a total at zero comes from the allocation
-coordinates, which are not in the block (the mass at zero of the checked law
-is a conservative extra). An ungated total's shapes are always numeric
-(`prior_R2()` admits no expression or truncation for it). Every other prior
-(plain, truncated, factor and random-effect Beta priors, Gamma and
-inverse-gamma priors) has no such rule and joins a block as before. A fit with a marker requires the
+one binds: the block member is `H`, and where `H` is negligible against the
+open coordinates the realized total rounds to one and the model fails, while
+a total at zero comes from the allocation coordinates, which are not in the
+block (the mass at zero of the checked law is a conservative extra). An
+ungated total's shapes are always numeric (`prior_R2()` admits no expression
+or truncation for it). Every other prior (plain, truncated, factor and
+random-effect Beta priors, Gamma and inverse-gamma priors) has no such rule
+and joins a block as before. A fit with a marker requires the
 BayesTools module and package (workers included), and
 `attr(fit, "sampler_declarations")` records the declared and declined items,
 which `JAGS_extend()` keeps. Its `gate_claims` table reconciles each gate
