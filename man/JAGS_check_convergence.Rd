@@ -161,8 +161,13 @@ constant slab is structural.}
 Mirrored two-sided publication-weight bins are hidden in the same way.
 The default selection (\code{monitor = NULL}) consists of the sampled and
 structural parameters, and of the indicators when \code{check_indicators}
-is set. Automatic fitting in \code{JAGS_fit()} and \code{JAGS_extend()}
-uses the same selection.
+is set. It leaves out the node \code{<total>_full} that holds the
+full-model R-squared \code{<name>{full}} of an R-squared budget under
+\code{gate_action = "remove"}: while a term is closed, \code{<name>{full}}
+is identified only through the realized total \code{<name>{total}}, which
+the default checks. A \code{monitor} that names the node (such as
+\code{"mu_R2_full"}) checks it. Automatic fitting in \code{JAGS_fit()} and
+\code{JAGS_extend()} uses the same selection.
 }
 \examples{
 \dontrun{

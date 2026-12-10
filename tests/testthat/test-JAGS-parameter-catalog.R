@@ -5264,13 +5264,107 @@ test_that("shared-gate proportions use their declared conditional Dirichlet prio
   expect_equal(.prior_linear_density_point_mass(density, 0), 0)
   expect_equal(.prior_linear_density_point_mass(density, 1), 0)
 
+  # gates that never open leave no law (a point-zero scale keeps it, below)
   for(unavailable in list(make_fit(probability = 0),
-                          make_fit(independent = TRUE, probability = 0),
-                          make_fit(scale_prior = prior("point", list(location = 0))))){
+                          make_fit(independent = TRUE, probability = 0))){
     selection <- parameter_catalog_resolve(
       parameter_catalog(unavailable), "split: var_prop(study)", "mu"
     )
     expect_null(parameter_prior_density(unavailable, selection))
+  }
+})
+
+test_that("a gated variance share keeps its prior law at a point-zero scale", {
+
+  # var_prop is a function of the weights and gates alone, so at a point(0)
+  # scale (owned, nested or independent, and external) its law is the law at
+  # point(1): ordinates, region probabilities and atoms are identical, and
+  # prior draws (w ~ Beta(2, 3), gates ~ Bernoulli(1/2), scale 0) agree within
+  # 4 MC SD. The SDs, variances and totals at a point(0) scale stay an atom
+  # at 0 of probability 1.
+  make_fit <- function(kind, location, n){
+    external <- identical(kind, "external")
+    independent <- kind %in% c("independent", "external")
+    scale_prior <- prior("point", list(location = location))
+    split <- random_variance_allocation(
+      name = "split", terms = c(study = "study", esid = "esid"),
+      parent = if(!independent) allocation_ref("root", "component"),
+      sd = if(independent && !external) scale_prior,
+      sd_source = if(external) random_sd_source("tau"),
+      weights = prior("dirichlet", list(alpha = c(2, 3))),
+      inclusion = if(independent) list(study = prior("spike", list(location = .5)),
+                                       esid = prior("spike", list(location = .5)))
+    )
+    allocations <- if(independent) list(split) else list(
+      random_variance_allocation(name = "root", terms = c(component = "both"), sd = scale_prior,
+                                 inclusion = list(component = prior("spike", list(location = .5)))),
+      split)
+    result <- JAGS_formula(
+      formula = ~ 1 + random(1 | study, name = "study", covariance = "diag") +
+        random(1 | esid, name = "esid", covariance = "diag"),
+      parameter = "mu",
+      data = data.frame(study = factor(c("a", "a", "b", "b")), esid = factor(seq_len(4L))),
+      prior_list = list(intercept = prior("normal", list(0, 1))),
+      prior_random = prior_random(allocation = allocations))
+    design <- result$formula_design
+    allocation <- design$random_allocations$split
+    gates <- .bt_random_effect_summary_allocation_gate_names(allocation)
+    if(!independent){
+      gates <- c(gates, .bt_random_effect_summary_allocation_gate_names(design$random_allocations$root))
+    }
+    source_name <- if(external) "tau" else if(independent) allocation$source$name else
+      design$random_allocations$root$source$name
+    set.seed(1)
+    w <- stats::rbeta(n, 2, 3)
+    samples <- cbind(0, w, 1 - w, matrix(stats::rbinom(n * length(gates), 1, .5), n), location)
+    colnames(samples) <- c("mu_intercept", paste0(allocation$weight_name, "[", 1:2, "]"), gates, source_name)
+    prior_list <- result$prior_list
+    if(external) prior_list$tau <- scale_prior
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), prior_list = prior_list,
+                                formula_design = list(mu = design))
+  }
+  select <- function(fit, alias) parameter_catalog_resolve(parameter_catalog(fit), alias, "mu")
+  region <- function(bounds) list(intervals = matrix(bounds, 1L),
+                                  indicator = function(x) x > bounds[[1L]] & x <= bounds[[2L]])
+  laws <- function(density){
+    list(
+      ordinates = vapply(c(.1, .4, .9), function(value) prior_density_ordinate(density, value)$log_density, numeric(1)),
+      exact     = vapply(c(.1, .4, .9), function(value) prior_density_ordinate(density, value)$exact, logical(1)),
+      atoms     = vapply(c(0, 1), function(value) .prior_linear_density_point_mass(density, value), numeric(1)),
+      regions   = vapply(list(c(0, .3), c(.3, .7)), function(bounds){
+        as.numeric(.prior_linear_density_region_probability(density, region(bounds)))
+      }, numeric(1))
+    )
+  }
+
+  for(kind in c("nested", "independent", "external")){
+    zero <- make_fit(kind, 0, 20000L)
+    one <- make_fit(kind, 1, 2L)
+    for(component in c("study", "esid")){
+      alias <- paste0("split: var_prop(", component, ")")
+      info <- paste(kind, component)
+      density <- parameter_prior_density(zero, select(zero, alias))
+      expect_s3_class(density, "prior_linear_density")
+      law <- laws(density)
+      expect_identical(law, laws(parameter_prior_density(one, select(one, alias))), info = info)
+      expect_true(all(law$exact), info = info)
+      expect_equal(law$atoms, if(identical(kind, "nested")) c(0, 0) else c(1, 1) / 3,
+                   tolerance = 1e-12, info = info)
+
+      draws <- as.numeric(parameter_draws(zero, select(zero, alias))[[1L]][, 1L])
+      draws <- draws[!is.na(draws)]
+      observed <- c(mean(draws == 0), mean(draws > 0 & draws <= .3),
+                    mean(draws > .3 & draws <= .7), mean(draws == 1))
+      expected <- c(law$atoms[[1L]], law$regions, law$atoms[[2L]])
+      expect_true(all(abs(observed - expected) <= 4 * sqrt(expected * (1 - expected) / length(draws))),
+                  info = info)
+    }
+    for(alias in c("split: sd_total", "split: var_total", "study: sd(intercept)", "study: var(intercept)")){
+      info <- paste(kind, alias)
+      density <- parameter_prior_density(zero, select(zero, alias))
+      expect_equal(.prior_linear_density_point_mass(density, 0), 1, tolerance = 1e-12, info = info)
+      expect_true(all(as.numeric(parameter_draws(zero, select(zero, alias))[[1L]][, 1L]) == 0), info = info)
+    }
   }
 })
 

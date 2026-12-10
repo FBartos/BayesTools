@@ -910,6 +910,17 @@
     zero <- .prior_beta_product_power_zero(spec)
     return(result(zero$behavior, zero$log_density))
   }
+  if(spec$top > 0 && .prior_density_at_end(spec$top, value)){
+    # the end (.prior_density_at_end()): the limit from inside the support,
+    # h at u = 0
+    provenance$structural_regularity <- "beta_product_power_end_limit"
+    return(switch(
+      .prior_beta_product_power_end_behavior(spec),
+      "infinite" = result("infinite", Inf),
+      "zero"     = result("zero", -Inf),
+      result("regular", .prior_beta_power_log_h(spec$law, 0) - log(spec$b) - log(spec$top))
+    ))
+  }
   position <- .prior_beta_product_power_position(spec, value)
   if(position > 0){
     return(result("zero", -Inf, outside))
@@ -963,8 +974,8 @@
     out[inside[resolved]] <- exp(kernel$log_h[resolved] - log(spec$b) - log(x[inside[resolved]]))
   }
   out[which(!is.na(x) & x == 0)] <- .prior_density_ordinate_height_value(.prior_beta_product_power_ordinate(spec, 0))
-  out[which(!is.na(x) & x == spec$top & spec$top > 0)] <- exp(.prior_beta_power_log_h(spec$law, 0) - log(spec$b) -
-                                                                log(spec$top))
+  out[which(!is.na(x) & spec$top > 0 & .prior_density_at_end(spec$top, x))] <-
+    exp(.prior_beta_power_log_h(spec$law, 0) - log(spec$b) - log(spec$top))
   out
 }
 

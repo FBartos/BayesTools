@@ -757,6 +757,8 @@
          call. = FALSE)
   }
   .hypothesis_warn_point_draw_cluster(samples, value, label)
+  # a value that the prior ordinate reads at a finite bound is evaluated there
+  value <- .posterior_support_null_value(bounds, value)
 
   if((value < min(samples) || value > max(samples)) &&
      !any(is.finite(bounds) & value == bounds)){
