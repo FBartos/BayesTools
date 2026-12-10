@@ -202,7 +202,13 @@
 #' computed with denominator \eqn{n} in the fitted data; unequal cell counts
 #' therefore weight the levels of a factor by their frequencies. With
 #' treatment contrasts, the intercept prior applies to the reference level
-#' rather than to the grand mean.
+#' rather than to the grand mean. With \code{weights} in [R2_model()], a row
+#' with weight \eqn{w_i} counts as \eqn{w_i} observations: the metric is the
+#' weighted covariance
+#' \eqn{G_t(w) = \sum_i w_i (x_i - \bar{x}_w)(x_i - \bar{x}_w)^\top / \sum_i w_i},
+#' and every other average over the rows of the budget (the second moments of
+#' the random effects it owns, the geometry of \code{dilution}) is weighted
+#' alike; the standardization of \code{formula_scale} is not.
 #'
 #' A budget without \code{terms} takes the terms of each formula it binds to,
 #' so that formula is its full candidate model. This is what a single fit
@@ -458,11 +464,13 @@
 #' of the fixed part follow the exact law with \eqn{W \phi_t \lambda_t} in
 #' place of \eqn{W \phi_t}. A child with variance \eqn{v} gets the SD
 #' \eqn{\tau = \sqrt{v / m}}, where \eqn{m} is the sum over the child's
-#' design columns of their second moments (mean squares over the fitted rows):
-#' \eqn{m = 1} for a random intercept and \eqn{(n - 1) / n} for a standardized
-#' slope. A factor with \eqn{K} levels has, in the coding of its block,
-#' \eqn{m = (K - 1) / K} with orthonormal and \eqn{m = 1} with mean-difference
-#' contrasts, for any design; with treatment contrasts \eqn{m} is the
+#' design columns of their second moments (mean squares over the fitted rows,
+#' weighted by the \code{weights} of [R2_model()]):
+#' \eqn{m = 1} for a random intercept and, without weights, \eqn{(n - 1) / n}
+#' for a standardized slope (with weights, the weighted mean square of the
+#' slope standardized without weights). A factor with \eqn{K} levels has, in
+#' the coding of its block, \eqn{m = (K - 1) / K} with orthonormal and
+#' \eqn{m = 1} with mean-difference contrasts, for any design; with treatment contrasts \eqn{m} is the
 #' proportion of rows away from the reference level; with independent
 #' contrasts in a block without an intercept, whose columns are the \eqn{K}
 #' level cells, \eqn{m = 1}. The columns of a factor term whose coding gives
@@ -646,7 +654,12 @@
 #' \code{BayesTools_R2_coding_conflict} (also \code{BayesTools_R2_invalid}):
 #' use the default declared coding or \code{gate_action = "redistribute"}. A
 #' candidate design that cannot be built (such as an absent factor with one
-#' level) stops with \code{BayesTools_R2_invalid}. All inherit
+#' level) stops with \code{BayesTools_R2_invalid}. The \code{weights} of
+#' [R2_model()] stop \code{JAGS_formula()} with
+#' \code{BayesTools_R2_weights_invalid} (also \code{BayesTools_R2_invalid})
+#' when the formula data lack their column, when it is not numeric, when a
+#' weight is zero, negative, missing or infinite, and when the budgets of one
+#' formula declare different weights. All inherit
 #' \code{BayesTools_R2_condition}. A constant name that a coefficient of
 #' another formula or the model's \code{prior_list} uses stops
 #' \code{JAGS_fit()} with its error for clashing node names. Linear
@@ -946,6 +959,35 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
 #' (\code{total = parameter_source("tau")}) does not use it: its coefficients
 #' and random-effect SDs are in the units of that parameter, and a non-default
 #' \code{sigma} is refused.
+#' @param weights the name of a numeric column of the formula data with a
+#' positive weight for every row, or \code{NULL} (also when omitted) for
+#' rows that count once. A row with weight \eqn{w_i} is \eqn{w_i}
+#' observations with the same predictors, each with residual SD
+#' \code{sigma}: the mean of these observations has variance
+#' \eqn{\sigma^2 / w_i}. A likelihood such as
+#' \code{dnorm(mu[i], w[i] / pow(sigma, 2))} is the likelihood of the row
+#' means; with an unknown \code{sigma}, the posterior of the single
+#' observations also needs their within-row sum of squares. The budget
+#' measures the signal over these observations with the weighted metric (see
+#' Details of [prior_R2()]): under the conditions stated there for the total
+#' to equal the realized R-squared (the exact law and mutually orthogonal
+#' blocks), the total is the R-squared of the single observations,
+#' \eqn{V / (V + \sigma^2)} with \eqn{V} the weighted variance of the fitted
+#' contributions. The trials of binomial rows are their weights: the prior of
+#' \code{cbind(successes, failures)} data is that of the same data as 0/1
+#' rows when both forms give the budget the same predictors. The
+#' standardization of \code{formula_scale} is unweighted: each form is
+#' standardized by the mean and SD of its own rows, so a standardized
+#' predictor in an interaction or a random slope gives another prior in the
+#' two forms; standardize such a predictor before the call with the mean and
+#' SD of the single observations instead. Weights need not be whole numbers,
+#' and rescaling them all by one constant leaves the prior unchanged (only
+#' the caller's likelihood, through \eqn{\sigma^2 / w_i}, changes): weights
+#' known only up to a constant, such as relative precisions, must be scaled
+#' by the caller to the numbers of observations they stand for. A weight of
+#' zero is refused rather than dropped (the row still enters the caller's
+#' likelihood): remove such rows from the data of the model. The budgets of
+#' one formula must declare the same weights.
 #' @param contrast contrast of the factor terms of the budget:
 #' \code{"orthonormal"} (default), \code{"meandif"}, or \code{"treatment"};
 #' used only when the budget contains a factor term.
@@ -955,12 +997,16 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
 #' @param ... additional arguments, currently unused.
 #'
 #' @return \code{R2_model()} returns an object of class \code{"R2_model"}
-#' with the five choices; \code{check_R2_model()} and \code{print()} return
+#' with the five choices, and \code{weights} after \code{sigma} when they are
+#' given (a specification without the field, such as one saved by an earlier
+#' version, has none); \code{check_R2_model()} and \code{print()} return
 #' their validated input invisibly.
 #'
 #' @examples
 #' model <- R2_model(law = "normal", convention = "linked")
 #' model
+#' # binomial rows with their numbers of trials in the column 'trials'
+#' R2_model(sigma = pi / sqrt(3), weights = "trials")
 #' # one specification for two budgets of a formula prior list
 #' list(
 #'   covariates = prior_R2(terms = c("age", "sex"), model = model,
@@ -971,15 +1017,35 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
 #' @seealso [prior_R2()], [R2_dirichlet()]
 #' @export
 R2_model <- function(law = "exact", convention = "common", concentration = "inherited",
-                     sigma = "sigma", contrast = "orthonormal"){
+                     sigma = "sigma", weights, contrast = "orthonormal"){
 
-  output <- structure(list(
+  # (a data-variable input: omitted means absent)
+  if(missing(weights)){
+    weights <- NULL
+  }
+  # a positional call of the signature of BayesTools 0.5.0 passes its
+  # contrast as the unnamed fifth argument, now 'weights'; passed by its name
+  # (also a partial one), 'weights' may name any column
+  supplied <- names(sys.call())
+  weights_named <- !is.null(supplied) && any(nzchar(supplied) & startsWith("weights", supplied))
+  if(missing(contrast) && !weights_named && is.character(weights) && length(weights) == 1L &&
+     weights %in% .bt_R2_contrasts){
+    .bt_R2_stop(paste0("The contrast '", weights, "' was passed to 'weights': R2_model() takes 'weights' before ",
+      "'contrast'. Pass 'contrast =' by name, or 'weights =' by name for a weights column named '", weights, "'."))
+  }
+  output <- list(
     law           = law,
     convention    = convention,
     concentration = concentration,
-    sigma         = sigma,
-    contrast      = contrast
-  ), class = "R2_model")
+    sigma         = sigma
+  )
+  # recorded only when given, so that a model without weights is the object
+  # of earlier versions
+  if(!is.null(weights)){
+    output$weights <- unname(weights)
+  }
+  output$contrast <- contrast
+  class(output) <- "R2_model"
   check_R2_model(output)
   output
 }
@@ -989,8 +1055,10 @@ R2_model <- function(law = "exact", convention = "common", concentration = "inhe
 check_R2_model <- function(model, name = "model"){
 
   fields <- c("law", "convention", "concentration", "sigma", "contrast")
+  weighted_fields <- c("law", "convention", "concentration", "sigma", "weights", "contrast")
   .bt_R2_validated({
-    if(!is.list(model) || !inherits(model, "R2_model") || !identical(names(model), fields)){
+    if(!is.list(model) || !inherits(model, "R2_model") ||
+       !(identical(names(model), fields) || identical(names(model), weighted_fields))){
       stop(paste0("'", name, "' must be a specification from 'R2_model()'."), call. = FALSE)
     }
     check_char(model$law, "law", allow_values = .bt_R2_laws, allow_NA = FALSE)
@@ -1003,6 +1071,12 @@ check_R2_model <- function(model, name = "model"){
       .bt_check_jags_node_name(sigma, "sigma")
     }else{
       check_real(sigma, "sigma", lower = 0, allow_bound = FALSE, allow_NA = FALSE)
+    }
+    if("weights" %in% names(model)){
+      check_char(model$weights, "weights", allow_NA = FALSE)
+      if(!nzchar(trimws(model$weights))){
+        stop("The 'weights' argument must name a column of the formula data.", call. = FALSE)
+      }
     }
   })
   invisible(model)
@@ -1018,6 +1092,9 @@ print.R2_model <- function(x, ...){
   cat("  convention:    ", x$convention, "\n", sep = "")
   cat("  concentration: ", x$concentration, "\n", sep = "")
   cat("  sigma:         ", if(is.character(x$sigma)) paste0("'", x$sigma, "'") else format(x$sigma), "\n", sep = "")
+  if(!is.null(.bt_R2_weights_name(x))){
+    cat("  weights:       '", .bt_R2_weights_name(x), "' (a row of weight w counts as w observations)\n", sep = "")
+  }
   cat("  contrast:      ", x$contrast, " (factor terms only)\n", sep = "")
   invisible(x)
 }
@@ -1483,6 +1560,10 @@ print.BayesTools_R2_budget <- function(x, ...){
     cat("  weights:    ", .bt_R2_random_weights_text(x$random$weights), "\n", sep = "")
   }
   cat("  scale:      ", scale, "\n", sep = "")
+  if(!is.null(.bt_R2_weights_name(x))){
+    cat("  row weights: column '", .bt_R2_weights_name(x), "' of the formula data (a row of weight w counts as ",
+        "w observations)\n", sep = "")
+  }
   cat("  contrast:   ", x$contrast, " (factor terms only)\n", sep = "")
   invisible(x)
 }
@@ -1979,12 +2060,94 @@ is.R2_budget <- function(x){
   invisible(TRUE)
 }
 
-# Centered empirical metric of a design block.
-.bt_R2_metric <- function(X){
+# Centered empirical metric of a design block: the covariance of its columns
+# over the rows, weighted by 'weights' (.bt_R2_formula_weights(); NULL: every
+# row once, the arithmetic of earlier versions).
+.bt_R2_metric <- function(X, weights = NULL){
 
   X <- as.matrix(X)
-  centered <- sweep(X, 2, colMeans(X), "-")
-  crossprod(centered) / nrow(X)
+  if(is.null(weights)){
+    centered <- sweep(X, 2, colMeans(X), "-")
+    return(crossprod(centered) / nrow(X))
+  }
+  total <- sum(weights)
+  means <- colSums(X * weights) / total
+  # a column whose values are all equal centres to exactly zero (its weighted
+  # mean can round away from the value), so that it is refused as without
+  # weights
+  constant <- vapply(seq_len(ncol(X)), function(j) all(X[, j] == X[[1L, j]]), logical(1))
+  means[constant] <- X[1L, constant]
+  centered <- sweep(X, 2, means, "-")
+  crossprod(centered * sqrt(weights)) / total
+}
+
+# The weights column of an R2_model() specification or of a budget: NULL
+# without weights (also for objects saved before the option).
+.bt_R2_weights_name <- function(x){
+
+  model <- if(inherits(x, "R2_model")) x else x[["model"]]
+  if(is.list(model) && "weights" %in% names(model)) unname(model[["weights"]])
+}
+
+# The row weights of the budgets 'budgets' of a formula, from the formula data
+# 'data' as supplied (before standardization): NULL when no budget has
+# weights, when they are all equal (then every average is the unweighted
+# one, computed as without weights) or when the data have no rows, otherwise
+# the positive weights divided by their maximum (no average of a budget
+# depends on their scale). The
+# budgets of one formula must declare the same weights: they measure the
+# signal over the same observations. A zero weight is refused, not dropped
+# (the row still enters the caller's likelihood).
+.bt_R2_formula_weights <- function(budgets, data){
+
+  stop_weights <- function(message){
+    .bt_R2_stop(message, class = c("BayesTools_R2_weights_invalid", "BayesTools_R2_invalid"))
+  }
+  declared <- lapply(budgets, .bt_R2_weights_name)
+  if(length(unique(declared)) > 1L){
+    described <- vapply(names(budgets), function(name){
+      paste0("'", name, "' ", if(is.null(declared[[name]])) "without weights" else paste0("with the weights '", declared[[name]], "'"))
+    }, character(1))
+    stop_weights(paste0("The R-squared budgets of one formula must declare the same 'weights' in R2_model(), as they ",
+      "measure the signal over the same observations; the budgets are ", paste(described, collapse = ", "), ". ",
+      "Declare the same 'weights' in the R2_model() of every budget of the formula."))
+  }
+  column <- declared[[1L]]
+  if(is.null(column)){
+    return(NULL)
+  }
+  owner <- paste0("The weights column '", column, "' of the R-squared budget", if(length(budgets) > 1L) "s", " ",
+                  paste0("'", names(budgets), "'", collapse = ", "))
+  if(!column %in% colnames(data)){
+    stop_weights(paste0(owner, " is missing in the formula data. Add the column to the data, or remove 'weights' ",
+      "from R2_model()."))
+  }
+  weights <- data[[column]]
+  if(!is.numeric(weights) || !is.null(dim(weights))){
+    stop_weights(paste0(owner, " must be a numeric vector; it is ", if(is.factor(weights)) "a factor" else
+      paste0("of class '", class(weights)[[1L]], "'"), ". Supply the weights as numbers."))
+  }
+  weights <- as.numeric(weights)
+  invalid <- which(is.na(weights) | !is.finite(weights) | weights <= 0)
+  if(length(invalid) > 0L){
+    shown <- utils::head(invalid, 5L)
+    stop_weights(paste0(owner, " must be positive and finite in every row; ", length(invalid), " row",
+      if(length(invalid) > 1L) "s are" else " is", " not (", paste0("row ", shown, ": ", weights[shown], collapse = ", "),
+      if(length(invalid) > 5L) ", ...", "). ",
+      "A row with weight w counts as w observations: remove the rows that should not count from the data of the ",
+      "model, or give them positive weights."))
+  }
+  # (zero rows: the refusal of the unweighted budget)
+  if(length(weights) == 0L || all(weights == weights[[1L]])){
+    return(NULL)
+  }
+  scaled <- weights / max(weights)
+  if(any(scaled == 0)){
+    stop_weights(paste0(owner, " has weights from ", format(min(weights)), " to ", format(max(weights)),
+      ", a ratio that double-precision numbers cannot carry. Remove the rows with negligible weights."))
+  }
+
+  scaled
 }
 
 # Binds the R2 term stubs of a formula once its design matrix is known:
@@ -1992,10 +2155,14 @@ is.R2_budget <- function(x){
 # allocation priors. Called before the prior names get the parameter prefix.
 # 'multiplier_context' decides the laws of the character multipliers of the
 # terms of a formula with a diluted budget
-# (.bt_R2_dilution_multiplier_context()).
+# (.bt_R2_dilution_multiplier_context()). 'weights' are the row weights of the
+# budgets (.bt_R2_formula_weights(); NULL for unweighted rows), which every
+# row average of a budget uses: the metric, the dilution geometry and the
+# second moments of the random effects it owns.
 .bt_R2_bind_formula <- function(prior_list, budgets, parameter, model_matrix,
                                 terms_indexes, model_terms, formula, data,
-                                coding = "R", factor_codes = NULL, multiplier_context = NULL){
+                                coding = "R", factor_codes = NULL, multiplier_context = NULL,
+                                weights = NULL){
 
   r2_terms <- names(prior_list)[vapply(prior_list, is.prior.R2, logical(1))]
   # the split of the budget that owns the random effects (R/priors-R2-random.R)
@@ -2060,7 +2227,7 @@ is.R2_budget <- function(x){
     for(term in budget_terms){
       columns <- which(terms_indexes == match(term, model_terms))
       X <- model_matrix[, columns, drop = FALSE]
-      metric <- .bt_R2_metric(X)
+      metric <- .bt_R2_metric(X, weights)
       d <- ncol(X)
       label <- gsub("__xXx__", ":", term, fixed = TRUE)
       scales <- sqrt(diag(metric))
@@ -2112,7 +2279,7 @@ is.R2_budget <- function(x){
     if(.bt_R2_budget_dilution(budget) > 0){
       # the configuration table of the tilted gate law (R/priors-R2-dilution.R)
       gates <- .bt_R2_dilution_bind(budget, gates, budget_terms, prior_list, budgets, parameter,
-                                    model_matrix, terms_indexes, model_terms, multiplier_context)
+                                    model_matrix, terms_indexes, model_terms, multiplier_context, weights)
     }
     # under "remove" a budget with a total whose formula lacks some of its
     # terms has a core without gates and spike: its realized total reads the
@@ -2175,7 +2342,8 @@ is.R2_budget <- function(x){
       bound <- .bt_R2_random_bind_units(prior_list, budget, parameter, unit_term)
       prior_list <- bound$prior_list
       unit_records <- bound$records
-      random_split <- .bt_R2_random_split_record(budget, parameter, unit_records, n_units, total_name, allocation_name)
+      random_split <- .bt_R2_random_split_record(budget, parameter, unit_records, n_units, total_name, allocation_name,
+                                                 weights)
     }
     # the entries of a budget with an external total record its key
     # (R/priors-R2-source.R)

@@ -89,6 +89,10 @@ bayestools_certification_cases <- function() {
       description = "The realized R-squared of gated, spiked, partial, shared-rate and diluted R-squared budgets under gate_action = 'remove': prior-only fits against its law, and interval and point Bayes factors against an independent simulation of the prior.",
       native      = TRUE
     ),
+    `R2-weights` = list(
+      description = "R-squared budgets over row weights in live fits: prior draws and posteriors of integer weights against the expanded rows, a bridge-sampling Bayes factor of a weighted regression against independent quadrature, and binomial counts with trials against the same data as 0/1 rows.",
+      native      = TRUE
+    ),
     `sampler-policy` = list(
       description = "Sampler policies of JAGS_fit() in seeded live fits: 'default' and 'jags' against the fits without a policy or without sampler declarations, the mean-centering rule against explicit mean-centering, and the record through saving, extension and the bridge-sampling rebuild.",
       native      = TRUE

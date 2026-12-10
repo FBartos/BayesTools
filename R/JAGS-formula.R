@@ -824,7 +824,11 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   R2_budgets <- .bt_R2_formula_budgets(R2_declarations, model_terms, prior_list,
                                        random_effects = length(parsed_random_effects) > 0L)
   R2_owner <- NULL
+  R2_weights <- NULL
   if(!is.null(R2_budgets)){
+    # the row weights of the budgets, from the data as supplied (the
+    # standardization of 'formula_scale' does not reach them)
+    R2_weights <- .bt_R2_formula_weights(R2_budgets, data)
     if(length(parsed_random_effects) > 0L){
       # the budget that owns the random effects resolves its units and random
       # children before it binds its terms (R/priors-R2-random.R)
@@ -1307,6 +1311,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       data          = data,
       coding        = coding,
       factor_codes  = factor_codes,
+      weights       = R2_weights,
       # the laws of the character multipliers of a formula with a diluted
       # budget: the priors of the fit and of this formula's terms, and the
       # model data (unknown to JAGS_formula() alone); a rebuild replays the

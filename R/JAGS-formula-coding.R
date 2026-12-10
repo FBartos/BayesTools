@@ -497,9 +497,10 @@
 # deparse() text the fit used); other terms are a supplied formula that is not
 # the fitted one, refused as bridge sampling refuses it
 # (.bt_stop_formula_input_mismatch()).
-# Only the designs are compared: the standardization of the predictors and the
-# levels of the grouping factors come from the supplied inputs, which must be
-# those the draws were fitted with.
+# Only the designs are compared (and the R-squared budgets,
+# .bt_formula_rebuilt_R2_budget_check()): the standardization of the
+# predictors and the levels of the grouping factors come from the supplied
+# inputs, which must be those the draws were fitted with.
 .bt_formula_rebuilt_design_check <- function(stored, rebuilt, context, formula = NULL){
 
   by_name <- function(x){
@@ -639,6 +640,117 @@
   }
 
   invisible(TRUE)
+}
+
+# The same routes keep the draws of a design with prior_R2() budgets only when
+# the rebuilt budgets bind the coordinates of the draws as the fitted ones and
+# took the same constants from the data rows (per budget: owned terms by
+# .bt_R2_term_key() with their units, owned blocks, the positional order of
+# units, children and gates, a spike, the source, a point fixed share, and
+# the metric, second moments and log_D at 1e-8; the contract,
+# jags-formula.md, lists the rules); otherwise they refuse with
+# BayesTools_refit_required.
+.bt_formula_rebuilt_R2_budget_check <- function(stored, rebuilt, context){
+
+  key <- function(labels) if(length(labels)) .bt_R2_term_key(labels) else character()
+  sorted <- function(x) if(is.null(names(x))) x else x[order(names(x), method = "radix")]
+  budgets <- function(design){
+    priors <- design$prior_list
+    owned <- Filter(function(random_term) !is.null(random_term$sd_binding$R2),
+                    .bt_formula_design_random_effects(design))
+    records <- .bt_R2_budget_records(priors)
+    names(records) <- vapply(records, `[[`, character(1), "name")
+    # (a budget of one unit with an external total and no split entry has no
+    # entry in the prior list: it lives in the block it owns,
+    # .bt_R2_source_anchor())
+    for(random_term in owned){
+      binding <- random_term$sd_binding$R2
+      if(!binding$budget %in% names(records)){
+        records[[binding$budget]] <- list(name = binding$budget, n_units = 1L, source = binding$source)
+      }
+    }
+    lapply(records, function(record){
+      blocks <- Filter(function(random_term) identical(random_term$sd_binding$R2$budget, record$name), owned)
+      units <- if(!is.null(record$core$unit_term)) key(record$core$unit_term) else{
+        positions <- character(record$n_units)
+        for(unit in c(record$terms, record$random_units)) positions[unit$units] <- key(unit$key)
+        positions
+      }
+      children <- Filter(function(unit) length(unit$children) > 1L, record$random$records)
+      shares <- Filter(function(prior){
+        attribute <- attr(prior, "R2_budget", exact = TRUE)
+        identical(attribute$name, record$name) && identical(attribute$role, "fixed_share")
+      }, priors)
+      list(
+        terms    = sorted(stats::setNames(lengths(lapply(record$terms, `[[`, "units")),
+                                          key(vapply(record$terms, `[[`, character(1), "key")))),
+        blocks   = sort(vapply(blocks, `[[`, character(1), "block_name"), method = "radix"),
+        units    = if(isTRUE(record$n_units > 1L)) units,
+        children = stats::setNames(lapply(children, function(unit) vapply(unit$children, function(child) paste(child$block, child$key), "")),
+                                   key(vapply(children, `[[`, character(1), "key"))),
+        gates    = if(!is.null(record$core$gates)) list(key(record$core$gates$gated), !is.null(record$core$gates$spike)),
+        source   = c(record$source$kind, if(identical(record$source$kind, "parameter")) record$source$name),
+        shares   = sorted(stats::setNames(lapply(shares, function(prior){
+          if(is.prior.point(prior)) as.double(prior$parameters[["location"]]) else NA_real_
+        }), key(vapply(shares, function(prior) attr(prior, "R2_budget", exact = TRUE)$term, character(1))))),
+        metric   = stats::setNames(lapply(record$terms, function(term) priors[[term$parameter]]$metric),
+                                   key(vapply(record$terms, `[[`, character(1), "key"))),
+        moments  = stats::setNames(lapply(blocks, function(random_term) sorted(random_term$sd_binding$R2$second_moments)),
+                                   vapply(blocks, `[[`, character(1), "block_name")),
+        log_D    = record$core$gates$dilution$log_D
+      )
+    })
+  }
+  # (numbers within 1e-8 of 'scale', by default relatively; the nonfinite ones
+  # exactly)
+  same <- function(x, y, scale = pmax(abs(x), abs(y))){
+    x <- as.double(x)
+    y <- as.double(y)
+    finite <- is.finite(x) & is.finite(y)
+    length(x) == length(y) && identical(x[!finite], y[!finite]) &&
+      all(abs(x - y)[finite] <= 1e-8 * rep_len(scale, length(x))[finite])
+  }
+  same_metric <- function(x, y){
+    scales_x <- sqrt(diag(as.matrix(x)))
+    scales_y <- sqrt(diag(as.matrix(y)))
+    identical(dim(x), dim(y)) && same(scales_x, scales_y) &&
+      same(x / outer(scales_x, scales_x), y / outer(scales_y, scales_y), 1)
+  }
+  fitted <- budgets(stored)
+  supplied <- budgets(rebuilt)
+  for(name in union(names(fitted), names(supplied))){
+    x <- fitted[[name]]
+    y <- supplied[[name]]
+    what <- if(is.null(x) || is.null(y) || !identical(x[c("terms", "blocks", "units", "children")],
+                                                       y[c("terms", "blocks", "units", "children")])){
+      "its terms or their order"
+    }else if(!identical(x$gates, y$gates)){
+      "its gates"
+    }else if(!identical(x$source, y$source)){
+      "its total"
+    }else if(!identical(names(x$shares), names(y$shares)) ||
+             !all(mapply(function(a, b) (is.na(a) && is.na(b)) || same(a, b), x$shares, y$shares))){
+      "its fixed share"
+    }else if(!all(mapply(same_metric, x$metric, y$metric[names(x$metric)])) ||
+             !all(mapply(function(a, b) identical(names(a), names(b)) && same(a, b), x$moments, y$moments[names(x$moments)])) ||
+             (length(x$log_D) && length(y$log_D) && !same(x$log_D, y$log_D, 1))){
+      "the constants from the data rows and their weights"
+    }
+    if(!is.null(what)){
+      .bt_formula_rebuilt_R2_stop(context, name, stored$parameter, what)
+    }
+  }
+
+  invisible(TRUE)
+}
+
+.bt_formula_rebuilt_R2_stop <- function(context, budget, parameter, what){
+
+  .bt_stop_refit_required(
+    context, ": the supplied formula, data, weights, or priors change the R-squared budget '", budget,
+    "' of '", parameter, "' that the draws were fitted with (", what, "), so the draws would be ",
+    "reinterpreted. Supply the formula, data, weights and priors the draws were fitted with."
+  )
 }
 
 # A rebuild for existing draws evaluates them with the fitted SD callbacks: a
