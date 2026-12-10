@@ -260,6 +260,11 @@
     key <- quantities$extraction_key[[i]]
     key$modifier <- modifier
     quantities$extraction_key[[i]] <- key
+    # (the 'rho' of a structured block on the effective route is undefined
+    # where its multiplier is zero, .bt_parameter_draw_random_summary())
+    if(identical(key$evaluator, "rho") && identical(modifier$route, "effective")){
+      quantities$definedness[[i]] <- "correlation"
+    }
     if(isTRUE(modifier$declared_law)){
       next
     }

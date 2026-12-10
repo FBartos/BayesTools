@@ -712,8 +712,9 @@ test_that("a multiplier of a structured block that is not certified nonzero leav
 
   # 'm <- step(delta)' multiplies the SDs of a cs() and of an hcs() block:
   # their rho and its pairwise aliases are read with it on both scales, the
-  # declared rho where m is 1 and undefined where it is 0, and are not
-  # served as declared
+  # declared rho where m is 1 and undefined where it is 0, declared possibly
+  # undefined (a summary uses the defined draws), and are not served as
+  # declared
   sd_prior <- prior("normal", list(0, 0.1), list(0, Inf))
   for(formula in list(~ x + cs(f | g), ~ x + hcs(f | g))){
     fit <- am_fit_step(formula, prior_random(sd = am_scaled(sd_prior, "m")))
@@ -726,6 +727,16 @@ test_that("a multiplier of a structured block that is not certified nonzero leav
         applied <- am_draws(fit, name, scale, TRUE)
         expect_identical(is.na(applied), unname(zero))
         am_expect_close(applied[!zero], declared[!zero])
+        expect_identical(vapply(c(FALSE, TRUE), function(apply_modifiers){
+          am_resolve(fit, name, scale, apply_modifiers)$quantities$definedness
+        }, character(1)), c("always", "correlation"))
+        # (the alias names the rho row, whose canonical name keys the metadata)
+        draws <- parameter_draws(fit, am_resolve(fit, name, scale, TRUE))
+        expect_identical(posterior_metadata(draws, "undefined_draws"), c("(mu) cor" = "correlation"))
+        values <- as.numeric(as.matrix(draws))
+        posterior_metadata(values, "undefined_draws") <- posterior_metadata(draws, "undefined_draws")
+        summary <- ensemble_estimates_table(list("(mu) cor" = values), "(mu) cor")
+        expect_equal(summary[1L, "Mean"], mean(applied[!zero]))
       }
       selection <- am_resolve(fit, "(mu) cor", scale, TRUE)
       expect_error(parameter_mixed_posterior(fit, selection, transform_scaled = scale),
