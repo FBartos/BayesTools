@@ -488,6 +488,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     out <- .bt_meta_set(out,"prior_context",.bt_meta_get(out[[parameters[[1L]]]],"prior_context"))
     out <- .bt_meta_set(out,"condition",.bt_meta_get(out[[parameters[[1L]]]],"condition"))
   }
+  # (the declared coefficients of the models)
+  out <- .bt_apply_modifiers_mark_declared(out)
   return(out)
 }
 

@@ -1974,9 +1974,10 @@ random_effects_marginal_variance_factors <- function(
     }
     posterior <- as.matrix(.fit_to_posterior(fit))
   }else if(is.matrix(posterior_samples) || is.data.frame(posterior_samples)){
+    .bt_apply_modifiers_supplied_check(posterior_samples, "posterior_samples")
     posterior <- as.matrix(posterior_samples)
   }else{
-    posterior <- as.matrix(.fit_to_posterior(posterior_samples))
+    posterior <- as.matrix(.fit_to_posterior(posterior_samples, "posterior_samples"))
   }
 
   .bt_random_effect_marginal_covariance_validate_posterior(posterior)

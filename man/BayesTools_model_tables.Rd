@@ -55,7 +55,8 @@ runjags_estimates_table(
   remove_random_effects = NULL,
   keep_random_effects = NULL,
   remove_random_structures = NULL,
-  keep_random_structures = NULL
+  keep_random_structures = NULL,
+  apply_modifiers = FALSE
 )
 
 runjags_inference_table(
@@ -98,7 +99,8 @@ JAGS_estimates_table(
   remove_random_effects = NULL,
   keep_random_effects = NULL,
   remove_random_structures = NULL,
-  keep_random_structures = NULL
+  keep_random_structures = NULL,
+  apply_modifiers = FALSE
 )
 
 JAGS_inference_table(
@@ -454,6 +456,15 @@ return only the selected random-effect rows.}
 random-effect covariance structures (for example \code{"diag"}, \code{"us"},
 \code{"ar1"}, or \code{"hcs"}) used to remove or keep random-effect rows.
 Non-random parameters are left unaffected.}
+
+\item{apply_modifiers}{whether the reported quantities have the formula
+modifiers of their priors (\code{multiply_by}) applied: a coefficient
+\code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
+declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Tables of
+applied quantities arrive in a later version: \code{TRUE} is refused for
+a fit or samples that declare a modifier (class
+\code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
+without one give the declared table. Defaults to \code{FALSE}.}
 
 \item{logBF}{whether the Bayes factor should be on log scale. When model
 inference objects store log-space inclusion Bayes factors, log-scale

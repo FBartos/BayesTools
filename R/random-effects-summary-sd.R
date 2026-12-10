@@ -5,8 +5,10 @@
                                                               formula_scale = NULL,
                                                               formula_design = NULL,
                                                               complete_correlation = TRUE,
-                                                              shared_leaf = "stop"){
+                                                              shared_leaf = "stop",
+                                                              apply_modifiers){
 
+  check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
   # (the SD leaves of a block with an external SD source, which has no SD draws)
   sd_names <- .bt_random_effect_unscale_leaf_names(random_term)
   if(length(sd_names) == 0L || is.null(parameter) ||
@@ -44,7 +46,8 @@
       prefix = parameter,
       formula_design = formula_design,
       shared_leaf = shared_leaf,
-      prior_list = prior_list
+      prior_list = prior_list,
+      apply_modifiers = apply_modifiers
     )
     attr(unscaled, "original_scale_correlation") <- TRUE
     return(unscaled)
@@ -92,7 +95,8 @@
     prefix = parameter,
     correlation_required_groups = correlation_required_groups,
     formula_design = formula_design,
-    shared_leaf = shared_leaf
+    shared_leaf = shared_leaf,
+    apply_modifiers = apply_modifiers
   )
   # The unscaled correlation matrix columns hold the original-scale
   # correlations, which are defined also in singular draws where the
@@ -223,8 +227,10 @@
                                                  parameter = NULL,
                                                  formula_scale = NULL,
                                                  formula_design = NULL,
-                                                 shared_leaf = "stop"){
+                                                 shared_leaf = "stop",
+                                                 apply_modifiers){
 
+  check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
   if(!is.null(random_term$sd_binding) &&
      .bt_random_sd_binding_has_external_source(random_term$sd_binding) &&
      !isTRUE(random_term$sd_binding$true_allocation)){
@@ -245,7 +251,8 @@
     parameter = parameter,
     formula_scale = formula_scale,
     formula_design = formula_design,
-    shared_leaf = shared_leaf
+    shared_leaf = shared_leaf,
+    apply_modifiers = apply_modifiers
   )
   unavailable_leaves <- attr(model_samples, "unavailable_sd_leaves", exact = TRUE)
 
@@ -291,7 +298,9 @@
         parameter = parameter,
         formula_scale = formula_scale,
         formula_design = formula_design,
-        shared_leaf = shared_leaf
+        shared_leaf = shared_leaf,
+        multiplier_state = if(apply_modifiers) model_samples,
+        apply_modifiers = apply_modifiers
       )
     }else{
       fallback_values <- fallback[, fallback_columns[fallback_used], drop = FALSE]
@@ -302,7 +311,9 @@
         parameter = parameter,
         formula_scale = formula_scale,
         formula_design = formula_design,
-        shared_leaf = shared_leaf
+        shared_leaf = shared_leaf,
+        multiplier_state = if(apply_modifiers) model_samples,
+        apply_modifiers = apply_modifiers
       )
     }
   }

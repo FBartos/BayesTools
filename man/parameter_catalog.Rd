@@ -18,7 +18,12 @@
 \usage{
 parameter_catalog(object, ...)
 
-\method{parameter_catalog}{BayesTools_fit}(object, transform_scaled = TRUE, ...)
+\method{parameter_catalog}{BayesTools_fit}(
+  object,
+  transform_scaled = TRUE,
+  apply_modifiers = FALSE,
+  ...
+)
 
 parameter_catalog_schema()
 
@@ -64,6 +69,62 @@ random-effect quantities of blocks with scaled predictors are those of the
 original scale (\code{TRUE}, the default) or of the fitted scale of the
 standardized predictors (\code{FALSE}), as for \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}}.}
 
+\item{apply_modifiers}{for the catalog of a fitted model, whether its
+quantities have the formula modifiers of their priors (\code{multiply_by})
+applied (\code{TRUE}) or are the declared parameters (\code{FALSE}, the default).
+With \code{TRUE}, \code{parameter_draws()} of a selection from the catalog returns
+a fixed coefficient or factor cell with a multiplier \code{m} as \code{m * beta}
+(also the total of an ordered prior, the slab value of a spike-and-slab
+prior or total, and the monitored components of a mixture), a
+random-effect or allocated SD as \verb{|m| * sd} and a
+variance as \code{m^2 * var}, on either predictor scale. A fixed coefficient, factor cell
+or intercept is its fitted coordinate in the catalogs of both predictor
+scales, under either value (times its multiplier under \code{TRUE}, as its
+display scale says); the original-scale coefficient with the modifiers
+applied arrives in a later version, and \code{parameter_transform()} refuses
+an applied fixed coefficient. A multiplier that is an
+expression is evaluated per draw; a multiplier reads the draws and the
+constants of the fit (its scalar data and point priors) on both
+predictor scales. On the original scale, an SD that
+combines fitted columns with different multipliers is that of the
+effective covariance \verb{M diag(m) Sigma diag(m) M'}; an SD or correlation
+needs only the multipliers of the columns its rows combine. Correlations
+are those
+of the signed effective covariance (on the fitted scale the declared
+correlation times the signs of the multipliers of the pair; a multiple
+correlation \code{cor_total} stays nonnegative), and are the
+declared ones when the multipliers are certified positive from their
+declarations or the pair has one multiplier certified nonzero: such a
+correlation has no modifier on the fitted scale. On the original scale,
+when the columns its two rows combine share one multiplier certified
+nonzero (which cancels), it keeps its declared law and reads no
+multiplier of its block; otherwise it keeps its
+declared law unless a multiplier of the pair is JAGS data (so
+\code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} and \code{parameter_transform()} serve it as
+declared), and its draws are read from the effective covariance of its
+two rows, equal to the declared ones to rounding. A correlation with a
+multiplier that is not certified nonzero (a monitored node such as
+\code{m <- step(d)}), on a side of its pair or shared by the columns of a
+structured block (its \code{rho} and the pairwise correlations of \code{cs()} and
+\code{hcs()}), is read with it on both scales: undefined (\code{NA}) where it is
+zero, and not served as declared. An applied original-scale quantity of a block whose
+original-scale map is not identified is refused (class
+\code{BayesTools_formula_transform_unavailable}); variance and allocation
+shares, quantities without a modifier, the intercepts, R-squared
+quantities, indicators and inclusion quantities are unchanged. Identifiers, names and aliases are those of the declared
+catalog; the display scale of an applied quantity names its multiplier.
+A multiplier that is zero with positive prior probability (certified
+from its declaration) and a saved fit whose priors declare a multiplier
+that its design does not record are refused (classes
+\code{BayesTools_apply_modifiers_gated} and \code{BayesTools_apply_modifiers_refit});
+the zero atom of an expression multiplier is not certified.
+\code{parameter_prior_density()} and \code{parameter_transform()} of an applied
+quantity, and the gate states of one whose atoms a multiplier could move,
+arrive in a later version (class
+\code{BayesTools_apply_modifiers_unsupported}); quantities without a modifier
+give their declared results. \code{\link[=parameter_declared_prior]{parameter_declared_prior()}} always
+describes the declared parameter.}
+
 \item{catalog}{a \code{BayesTools_parameter_catalog} object.}
 
 \item{quantities}{quantity rows matching the quantity schema.}
@@ -86,7 +147,10 @@ random-effect aliases. Defaults to \code{FALSE}.}
 
 \item{model_samples}{optional numeric matrix containing the declared fitted
 source coordinates. This lets downstream summaries evaluate a selected semantic
-quantity on an already materialized posterior sample.
+quantity on an already materialized posterior sample. Draws that record
+applied quantities (draw metadata \code{apply_modifiers = TRUE}, as every chain
+of \code{parameter_draws()} of an applied selection of a fit with a modifier
+does) are refused (class \code{BayesTools_apply_modifiers_supplied}).
 A single \code{coda::mcmc} matrix retains its recorded sampling timing;
 plain matrices use the default timing.
 Ordered quantities also require the total, Gamma allocation and component

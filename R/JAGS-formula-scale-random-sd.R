@@ -58,6 +58,14 @@
 #   (.random_sd_external_relative_sd()).
 # @param prior_list the prior list of the fit, for the fixed allocation
 #   coordinates of a block with an external SD source.
+# @param apply_modifiers TRUE gives the SDs of the effective covariance (the
+#   SDs of the columns times the 'multiply_by' multipliers of their SD
+#   priors, read from 'multiplier_state'): the applied original-scale SDs,
+#   which no multiplier leaves without a value; a leaf shared by columns of
+#   different multipliers has no single applied SD and is treated as a
+#   shared leaf that is not certified. The correlations are those of the
+#   signed effective covariance (FALSE: of the declared covariance where
+#   every column that a row combines has the multiplier of the row).
 # @param targets the columns the caller reads (NULL: all): a block with an
 #   external SD source whose correlation coordinates are not among them is
 #   neither converted nor refused
@@ -69,9 +77,11 @@
                                      shared_leaf = c("stop", "na", "select"),
                                      multiplier_state = posterior,
                                      prior_list = NULL,
-                                     targets = NULL){
+                                     targets = NULL,
+                                     apply_modifiers){
 
   shared_leaf <- match.arg(shared_leaf)
+  check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
 
   if(length(random_sd_cols) == 0){
     return(posterior)
@@ -102,7 +112,8 @@
       shared_leaf = shared_leaf,
       multiplier_state = multiplier_state,
       prior_list = prior_list,
-      targets = targets
+      targets = targets,
+      apply_modifiers = apply_modifiers
     ))
   }
 
@@ -137,7 +148,8 @@
                                             shared_leaf = "stop",
                                             multiplier_state = posterior,
                                             prior_list = NULL,
-                                            targets = NULL){
+                                            targets = NULL,
+                                            apply_modifiers){
 
   if(length(column_groups) == 0L){
     return(posterior)
@@ -226,10 +238,26 @@
     # of the declared covariance; the correlations of a column that combines
     # columns of different multipliers are read from the effective covariance,
     # with the draws of the multipliers.
+    # Applied modifiers: the SDs of the effective covariance, whose columns
+    # have the SDs m_j * sd_j (a leaf of columns of different multipliers
+    # has no single applied SD; below). The columns that combine a column
+    # whose multiplier the draws lack are unavailable (NA); the applied
+    # quantity refuses the multipliers it needs before
+    # (.bt_parameter_draw_quantity()).
     multiplier_rows <- .random_sd_multiplier_rows_certified(M, group$sd_multiply_by)
     multiplier_draws <- NULL
     missing_multipliers <- character()
-    if(!all(multiplier_rows)){
+    effective_multipliers <- NULL
+    effective_unavailable <- integer()
+    if(apply_modifiers && !external){
+      sd_multiply_by <- if(is.list(group$sd_multiply_by)) group$sd_multiply_by else vector("list", ncol(M))
+      effective_multipliers <- .random_sd_multiplier_draws(sd_multiply_by, multiplier_state, formula_scale)
+      absent <- vapply(sd_multiply_by, function(m){
+        is.character(m) && m %in% attr(effective_multipliers, "missing", exact = TRUE)
+      }, logical(1))
+      effective_unavailable <- which(rowSums(M[, absent, drop = FALSE] != 0) > 0L)
+      multiplier_rows <- rep(TRUE, length(multiplier_rows))
+    }else if(!all(multiplier_rows)){
       multiplier_draws <- .random_sd_multiplier_draws(group$sd_multiply_by, multiplier_state, formula_scale)
       missing_multipliers <- attr(multiplier_draws, "missing", exact = TRUE)
       if(length(missing_multipliers) > 0L){
@@ -243,6 +271,9 @@
       source_cor <- external_cor
     }else{
       source_sd <- posterior[, group$leaf_names_by_column, drop = FALSE]
+      if(!is.null(effective_multipliers)){
+        source_sd <- source_sd * effective_multipliers
+      }
       source_cor <- .random_sd_correlation_draws(
         posterior = posterior,
         prefix = prefix,
@@ -265,7 +296,7 @@
         transformed_var <- rowSums(t(t(source_sd^2) * (M[target_i, ]^2)))
         transformed_sd_by_column[, target_i] <- sqrt(transformed_var)
       }
-      .random_sd_check_range(source_sd, M, transformed_sd_by_column, group_key,
+      .random_sd_check_range(abs(source_sd), M, transformed_sd_by_column, group_key,
                              prefix = prefix, terms = group$column_terms)
     }else{
       transformed_cor <- array(NA_real_, dim = dim(source_cor))
@@ -286,7 +317,7 @@
           group_key = group_key
         )
       }
-      .random_sd_check_range(source_sd, M, transformed_sd_by_column, group_key,
+      .random_sd_check_range(abs(source_sd), M, transformed_sd_by_column, group_key,
                              check_zero = FALSE, prefix = prefix, terms = group$column_terms)
       if(length(missing_multipliers) > 0L){
         # the correlations of the columns that combine columns of different
@@ -302,9 +333,11 @@
         multiplier_columns[[group_key]] <- unavailable_columns
         attr(multiplier_columns[[group_key]], "missing") <- missing_multipliers
       }
+      if(length(unrepresented) + length(effective_unavailable) > 0L){
+        transformed_cor[, c(unrepresented, effective_unavailable), ] <- NA_real_
+        transformed_cor[, , c(unrepresented, effective_unavailable)] <- NA_real_
+      }
       if(length(unrepresented) > 0L){
-        transformed_cor[, unrepresented, ] <- NA_real_
-        transformed_cor[, , unrepresented] <- NA_real_
         unrepresented_columns[[group_key]] <- unrepresented
       }
       posterior <- .random_sd_assign_transformed_correlation(
@@ -316,10 +349,18 @@
         lkj_layout = lkj_layout
       )
     }
+    transformed_sd_by_column[, effective_unavailable] <- NA_real_
 
     # the SD leaves of a block with an external SD source are not draws
     for(sd_col in if(!external) group$leaf_names){
       column_index <- which(group$leaf_names_by_column == sd_col)
+      # (a column that combines one whose multiplier the draws lack is
+      # unavailable, not missing: a quantity that needs it is refused by name)
+      if(any(column_index %in% effective_unavailable)){
+        posterior[, sd_col] <- NA_real_
+        unavailable_leaves <- c(unavailable_leaves, sd_col)
+        next
+      }
       if(!all(multiplier_rows[column_index])){
         if(identical(shared_leaf, "stop")){
           .random_sd_multiplier_sd_stop(prefix, sd_col, block = group_key,

@@ -8,7 +8,8 @@ parameter_mixed_posterior(
   fit,
   selection,
   conditional = FALSE,
-  transform_scaled = TRUE
+  transform_scaled = TRUE,
+  apply_modifiers = FALSE
 )
 }
 \arguments{
@@ -78,6 +79,16 @@ standardized predictors (\code{FALSE}), as for \code{\link[=JAGS_estimates_table
 draws, the declared support and atoms, and the prior density share the
 scale. Fits without scaled predictors, and quantities that the scaling
 does not affect, are unchanged.}
+
+\item{apply_modifiers}{whether the quantity has the formula modifiers of
+its prior (\code{multiply_by}) applied (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Mixed
+posteriors of applied quantities arrive in a later version: \code{TRUE} is
+refused for a fit that declares a modifier (class
+\code{BayesTools_apply_modifiers_unsupported}), as is a selection of an
+applied quantity; a fit without one, and the quantities of an applied
+selection that no modifier changes, give the declared result. The draw
+metadata record the value (\code{apply_modifiers}), and that the fit declares
+a modifier (\code{declared_modifiers}).}
 }
 \value{
 A numeric vector of class \code{mixed_posteriors},

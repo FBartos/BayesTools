@@ -35,6 +35,14 @@
 #' which [hypothesis_BF()], [marginal_posterior()] with \code{prior_samples = TRUE}
 #' and [plot_posterior()] with \code{prior = TRUE} report with an error of class
 #' \code{BayesTools_formula_measure_unavailable} (see [posterior_measure_check()]).
+#' @param apply_modifiers whether the samples are of the coefficients with
+#' the formula modifiers of their priors (\code{multiply_by}) applied (see
+#' [parameter_catalog()]). Mixed posteriors of applied quantities arrive in
+#' a later version: \code{TRUE} is refused for a model that declares a
+#' modifier (class \code{BayesTools_apply_modifiers_unsupported}), and a
+#' model without one gives the declared samples. Every element of the result
+#' records the value in its draw metadata (see [posterior_metadata()]).
+#' Defaults to \code{FALSE}.
 #' @param n_prior_samples controls the numerical grid used for transformed
 #' prior densities when \code{transform_scaled = TRUE}. Defaults to 10000.
 #' @inheritParams ensemble_inference
@@ -50,7 +58,8 @@
 #' @name as_mixed_posteriors
 #' @export
 as_mixed_posteriors <- function(model, parameters, conditional = NULL, conditional_rule = "AND", force_plots = FALSE,
-                                 transform_scaled = FALSE, n_prior_samples = 10000){
+                                 transform_scaled = FALSE, n_prior_samples = 10000,
+                                 apply_modifiers = FALSE){
 
   # check input
   if(!inherits(model, "BayesTools_fit"))
@@ -60,6 +69,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   check_char(conditional, "conditional", check_length = FALSE, allow_values = c(parameters, "PET", "PEESE", "PETPEESE", "omega", "phacking", "alpha", "pi_null"), allow_NULL = TRUE)
   check_char(conditional_rule, "conditional_rule", allow_values = c("AND", "OR"))
   check_bool(transform_scaled, "transform_scaled")
+  apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "as_mixed_posteriors()", model)
   check_int(n_prior_samples, "n_prior_samples", lower = 1)
 
   # extract the list of priors
@@ -350,7 +360,8 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
       condition_event  = condition_event,
       parameters       = parameters,
       memo             = .bt_prior_density_memo(model),
-      formula_design   = random_designs
+      formula_design   = random_designs,
+      apply_modifiers = FALSE
     )
     # the coefficients of R-squared budget terms: their own law, rescaled (with
     # the atom of a gate), in place of the linear-combination grid
@@ -400,6 +411,8 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
         out[[owner]], fitted_bernoulli_atoms[[owner]], owner, model, priors[[owner]])
     }
   }
+  # (the declared coefficients)
+  out <- .bt_apply_modifiers_mark_declared(out)
   return(out)
 }
 

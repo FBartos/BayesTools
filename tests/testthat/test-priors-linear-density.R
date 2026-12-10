@@ -2546,14 +2546,16 @@ test_that("conditional log-intercept prior densities mix the conditioned models"
   columns <- c("mu_intercept", "mu_x")
 
   conditional <- .generate_transformed_prior_densities(
-    prior_list, columns, formula_scale, conditional = "mu_x"
+    prior_list, columns, formula_scale, conditional = "mu_x",
+    apply_modifiers = FALSE
   )
   # Reference: the unconditional density of the prior list filtered to the
   # alternative (slab) component, computed through the unconditional bypass.
   filtered <- .generate_transformed_prior_densities(
-    list(mu_intercept = prior_list$mu_intercept, mu_x = slab), columns, formula_scale
+    list(mu_intercept = prior_list$mu_intercept, mu_x = slab), columns, formula_scale,
+    apply_modifiers = FALSE
   )
-  unconditional <- .generate_transformed_prior_densities(prior_list, columns, formula_scale)
+  unconditional <- .generate_transformed_prior_densities(prior_list, columns, formula_scale, apply_modifiers = FALSE)
   for(value in c(.5, 1, 1.5, 3)){
     expect_equal(
       .prior_linear_density_grid_height(conditional$mu_intercept, value),
@@ -2914,7 +2916,7 @@ test_that("plot_transformed_prior draws raw coefficients without multiply_by", {
     mu_x         = function(x) stats::dnorm(x, 0, 1 / 2),
     mu_intercept = function(x) stats::dnorm(x, 0, sqrt(1 + (3 / 2)^2))
   )
-  densities <- .generate_transformed_prior_densities(prior_list, columns, formula_scale)
+  densities <- .generate_transformed_prior_densities(prior_list, columns, formula_scale, apply_modifiers = FALSE)
   for(parameter in names(expected)){
     for(value in c(0, .3, 1)){
       expect_equal(
@@ -5986,7 +5988,8 @@ test_that("transformed prior densities are computed once per fit and only for th
   prior_list <- attr(fit, "prior_list")
   column_names <- colnames(as.matrix(fit$mcmc[[1L]]))
   reference <- .generate_transformed_prior_densities(
-    prior_list, column_names, attr(fit, "formula_scale"), n_grid = 512L
+    prior_list, column_names, attr(fit, "formula_scale"), n_grid = 512L,
+    apply_modifiers = FALSE
   )
   all_columns <- request(c("mu_intercept", "mu_x", "sigma"))
   expect_identical(names(densities(all_columns)), c("mu_intercept", "mu_x", "sigma"))
@@ -6013,7 +6016,8 @@ test_that("transformed prior densities are computed once per fit and only for th
   shifted <- request(c("mu_intercept", "mu_x"), fit. = changed)
   expect_gt(calls, 0L)
   shifted_reference <- .generate_transformed_prior_densities(
-    attr(changed, "prior_list"), column_names, attr(fit, "formula_scale"), n_grid = 512L
+    attr(changed, "prior_list"), column_names, attr(fit, "formula_scale"), n_grid = 512L,
+    apply_modifiers = FALSE
   )
   for(column in c("mu_intercept", "mu_x")){
     expect_identical(
@@ -6057,8 +6061,8 @@ test_that("transformed prior densities are computed once per fit and only for th
   # a fit without a parameter map has nothing to memoize against and computes
   expect_null(BayesTools:::.bt_prior_density_memo(structure(list(), class = "BayesTools_fit")))
   calls <- 0L
-  .generate_transformed_prior_densities(prior_list, column_names, attr(fit, "formula_scale"), n_grid = 512L)
-  .generate_transformed_prior_densities(prior_list, column_names, attr(fit, "formula_scale"), n_grid = 512L)
+  .generate_transformed_prior_densities(prior_list, column_names, attr(fit, "formula_scale"), n_grid = 512L, apply_modifiers = FALSE)
+  .generate_transformed_prior_densities(prior_list, column_names, attr(fit, "formula_scale"), n_grid = 512L, apply_modifiers = FALSE)
   expect_gt(calls, first_cost)
 })
 
@@ -6092,7 +6096,8 @@ test_that("the transformed prior density memo keeps the two most recently used i
   column_names <- colnames(as.matrix(fit$mcmc[[1L]]))
   reference <- function(n_grid){
     payloads(.generate_transformed_prior_densities(
-      prior_list, column_names, attr(fit, "formula_scale"), n_grid = n_grid
+      prior_list, column_names, attr(fit, "formula_scale"), n_grid = n_grid,
+      apply_modifiers = FALSE
     ))
   }
 

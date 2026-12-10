@@ -11,7 +11,8 @@ as_mixed_posteriors(
   conditional_rule = "AND",
   force_plots = FALSE,
   transform_scaled = FALSE,
-  n_prior_samples = 10000
+  n_prior_samples = 10000,
+  apply_modifiers = FALSE
 )
 }
 \arguments{
@@ -55,6 +56,15 @@ and \code{\link[=plot_posterior]{plot_posterior()}} with \code{prior = TRUE} rep
 
 \item{n_prior_samples}{controls the numerical grid used for transformed
 prior densities when \code{transform_scaled = TRUE}. Defaults to 10000.}
+
+\item{apply_modifiers}{whether the samples are of the coefficients with
+the formula modifiers of their priors (\code{multiply_by}) applied (see
+\code{\link[=parameter_catalog]{parameter_catalog()}}). Mixed posteriors of applied quantities arrive in
+a later version: \code{TRUE} is refused for a model that declares a
+modifier (class \code{BayesTools_apply_modifiers_unsupported}), and a
+model without one gives the declared samples. Every element of the result
+records the value in its draw metadata (see \code{\link[=posterior_metadata]{posterior_metadata()}}).
+Defaults to \code{FALSE}.}
 }
 \value{
 \code{as_mixed_posteriors} returns a named list of mixed posterior

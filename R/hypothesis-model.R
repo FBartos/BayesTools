@@ -1182,6 +1182,15 @@
 #'   (\code{FALSE}, the default), as in [JAGS_estimates_table()]. The fitted
 #'   scale needs no original-scale conversion of the formulas, so a fit whose
 #'   conversion is unavailable is tested on it.
+#' @param apply_modifiers whether the tested quantities have the formula
+#'   modifiers of their priors (\code{multiply_by}) applied (see
+#'   [parameter_catalog()]). Hypotheses of applied quantities arrive in a
+#'   later version: \code{TRUE} is refused for a model that declares a
+#'   modifier (class \code{BayesTools_apply_modifiers_unsupported}) and for a
+#'   model whose [hypothesis_provider()] does not declare the capability
+#'   (\code{apply_modifiers_capable}; class
+#'   \code{BayesTools_apply_modifiers_provider}); a model without a modifier
+#'   gives the declared result. Defaults to \code{FALSE}.
 #' @param conditional whether to test each quantity within its inclusion event
 #'   (\code{TRUE}, the default): spike-and-slab and mixture coefficients
 #'   through [as_mixed_posteriors()] (\code{conditional} parameter, rule
@@ -1235,7 +1244,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
                                 n_samples = 10000, include_densities = FALSE,
                                 include_probabilities = FALSE, include_method = FALSE,
                                 parameter = NULL, conditional_omitted = FALSE,
-                                include_pairwise = FALSE){
+                                apply_modifiers = FALSE, include_pairwise = FALSE){
 
   provider <- hypothesis_provider(object)
   .hypothesis_model_validate_provider(provider)
@@ -1255,6 +1264,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
   check_char(component, "component", check_length = 1, allow_NULL = TRUE,
              allow_NA = FALSE)
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
+  provider <- .hypothesis_model_apply_modifiers(provider, apply_modifiers)
   check_bool(conditional, "conditional", allow_NA = FALSE)
   check_bool(logBF, "logBF", allow_NA = FALSE)
   check_bool(BF01, "BF01", allow_NA = FALSE)

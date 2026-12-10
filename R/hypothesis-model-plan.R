@@ -453,7 +453,7 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   # its metadata, which the cache is of).
   arguments  <- rlang::hash(list(
     component, level_component, transform_scaled, conditional,
-    as.numeric(n_samples), metadata
+    as.numeric(n_samples), metadata, isTRUE(provider[["apply_modifiers"]])
   ))
 
   lapply(ast$statements, function(parsed) {
@@ -537,6 +537,10 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
     conditional  = conditional,
     n_samples    = n_samples
   )
+  # the formula modifiers of the tested quantities (the provider's resolved
+  # switch, .hypothesis_model_apply_modifiers()); a key of every cached
+  # extraction, as the scale is
+  plan[["apply_modifiers"]] <- isTRUE(provider[["apply_modifiers"]])
   plan[["written"]] <- .hypothesis_model_written_name(selected)
   plan  <- if (identical(entry[["role"]], "R2_factor_levels")) {
     .hypothesis_model_plan_R2_levels(plan, provider, metadata, cache)
@@ -746,7 +750,8 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   ))
   cache_key <- paste(
     "draws", parameter, paste(sort(sample_parameter), collapse = ","),
-    plan[["transform_scaled"]], plan[["conditional"]], plan[["n_samples"]], key,
+    plan[["transform_scaled"]], isTRUE(plan[["apply_modifiers"]]), plan[["conditional"]],
+    plan[["n_samples"]], key,
     sep = "\r"
   )
 

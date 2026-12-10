@@ -19,7 +19,9 @@ JAGS_marglik_priors_formula(samples, formula_prior_list, prior_list = NULL)
 \item{samples}{samples provided by the bridgesampling function. Supply one
 named posterior row to \code{JAGS_marglik_priors()} and a named matrix or data
 frame to \code{JAGS_marglik_priors_rows()}. Row-wise samples must have real
-numeric columns.}
+numeric columns; draws of applied quantities (draw metadata
+\code{apply_modifiers = TRUE}) are refused with
+\code{BayesTools_apply_modifiers_supplied}.}
 
 \item{prior_list}{named list of model-level prior distributions. For
 \code{JAGS_marglik_priors_formula()}, optional model priors whose shared ordered

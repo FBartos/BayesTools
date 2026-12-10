@@ -147,7 +147,9 @@
                                                           parameter,
                                                           formula_scale,
                                                           formula_design = NULL,
-                                                          shared_leaf = "stop"){
+                                                          shared_leaf = "stop",
+                                                          multiplier_state = NULL,
+                                                          apply_modifiers){
 
   if(is.null(parameter) || is.null(formula_scale) || length(formula_scale) == 0L ||
      is.null(formula_scale[[parameter]]) || length(formula_scale[[parameter]]) == 0L){
@@ -163,7 +165,9 @@
     formula_scale = formula_scale[[parameter]],
     prefix = parameter,
     formula_design = formula_design,
-    shared_leaf = if(identical(shared_leaf, "select")) "stop" else shared_leaf
+    shared_leaf = if(identical(shared_leaf, "select")) "stop" else shared_leaf,
+    multiplier_state = if(is.null(multiplier_state)) values else multiplier_state,
+    apply_modifiers = apply_modifiers
   )
   transformed[, sd_names, drop = FALSE]
 }
@@ -435,9 +439,11 @@
 # SD). The fitted-scale correlation draws of 'index' (the position of the
 # quantity in .bt_random_effect_correlation_rows()) are missing on the other
 # draws, as in .random_sd_transformed_correlation() for the original-scale
-# correlations of a scaled block.
+# correlations of a scaled block. 'effective' TRUE (applied modifiers): the
+# SDs of the effective covariance, also missing where a multiplier of the
+# pair is zero.
 .bt_random_effect_summary_mask_undefined_correlation <- function(
-    random_term, values, index, model_samples, prior_list){
+    random_term, values, index, model_samples, prior_list, effective = FALSE){
 
   pair <- .bt_random_effect_correlation_rows(random_term)[[index]]$columns
   sd_draws <- .bt_random_effect_sd_draws(
@@ -471,6 +477,13 @@
         return(values)
       }
       sd_draws[, column] <- column_draws
+    }
+  }
+  for(column in if(effective) pair){
+    multiply_by <- random_term$sd_multiply_by[[column]]
+    if(!is.null(multiply_by)){
+      sd_draws[, column] <- sd_draws[, column] * abs(.bt_random_effect_sd_multiplier_values(
+        multiply_by, random_term, nrow(sd_draws), model_samples, prior_list))
     }
   }
 
@@ -779,6 +792,7 @@ random_allocation_weights <- function(allocation, draws, prior_list){
 
 .bt_check_allocation_draw_inputs <- function(draws, prior_list){
 
+  .bt_apply_modifiers_supplied_check(draws, "draws")
   if(!is.matrix(draws) || !is.numeric(draws) || is.null(colnames(draws)) || anyDuplicated(colnames(draws))){
     stop("'draws' must be a numeric matrix with uniquely named fitted coordinates.", call. = FALSE)
   }

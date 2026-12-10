@@ -375,7 +375,8 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
                                      simplify_names = FALSE,
                                      random_effects_metadata = FALSE,
                                      remove_random_effects = NULL, keep_random_effects = NULL,
-                                     remove_random_structures = NULL, keep_random_structures = NULL){
+                                     remove_random_structures = NULL, keep_random_structures = NULL,
+                                     apply_modifiers = FALSE){
 
   # most of the code is shared with .diagnostics_plot_data function (keep them in sync on update)
 
@@ -399,6 +400,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   check_bool(transform_factors, "transform_factors")
   check_bool(formula_prefix, "formula_prefix")
   check_bool(transform_scaled, "transform_scaled")
+  apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "JAGS_estimates_table()", fit)
   random_effects_summary <- match.arg(random_effects_summary)
   check_bool(simplify_names, "simplify_names", allow_NA = FALSE)
   check_bool(random_effects_metadata, "random_effects_metadata")

@@ -818,7 +818,8 @@ test_that("irrelevant formula scaling does not materialize structured matrices",
       model_samples = posterior,
       prior_list = list(),
       parameter = "mu",
-      formula_scale = formula_scale
+      formula_scale = formula_scale,
+      apply_modifiers = FALSE
     ),
     posterior
   )

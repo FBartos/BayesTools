@@ -17,7 +17,8 @@
 #' \code{formula_scale = list()}), an \code{mcmc} or \code{mcmc.list} object,
 #' or a named numeric vector holding a single draw. Coordinates that have a
 #' point prior do not need a column. Defaults to the posterior draws of
-#' \code{fit}.
+#' \code{fit}. Draws of applied quantities (draw metadata
+#' \code{apply_modifiers = TRUE}) are refused.
 #' @param nodes optional character vector of node names (the \code{node}
 #' column of \code{JAGS_deterministic_nodes()}) to evaluate. By default, every
 #' node whose dependencies are available in \code{draws} is evaluated.
@@ -197,6 +198,7 @@ JAGS_deterministic_evaluator <- function(fit, nodes = NULL){
 
   function(draws){
 
+    .bt_apply_modifiers_supplied_check(draws, "draws")
     if(!(is.matrix(draws) && !is.object(draws) && is.numeric(draws) &&
          !is.null(checked_columns) && identical(colnames(draws), checked_columns))){
       draws <- .bt_deterministic_draws_matrix(draws)
@@ -569,6 +571,7 @@ JAGS_deterministic_evaluator <- function(fit, nodes = NULL){
 
 .bt_deterministic_draws_matrix <- function(draws){
 
+  .bt_apply_modifiers_supplied_check(draws, "draws")
   if(inherits(draws, "mcmc.list") || inherits(draws, "mcmc")){
     draws <- as.matrix(draws)
   }else if(is.data.frame(draws)){

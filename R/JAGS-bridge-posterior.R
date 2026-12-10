@@ -1,4 +1,12 @@
-.fit_to_posterior <- function(fit){
+# The posterior draws of the fitted coordinates of 'fit' (the argument
+# 'argument' of the caller): a fit, or its draws in place of it. Draws of
+# applied quantities are refused here, the chains of a BayesTools fit by
+# as.mcmc.list.BayesTools_fit().
+.fit_to_posterior <- function(fit, argument = "fit"){
+
+  if(!inherits(fit, "BayesTools_fit")){
+    .bt_apply_modifiers_supplied_check(fit, argument)
+  }
 
   ### check the input and split it on posterior and data
   if(inherits(fit, "BayesTools_fit")){
@@ -299,7 +307,9 @@ bridgesampling_object <- function(logml = -Inf, improper_priors = NULL){
 #' by removing unnecessary parameters and attaching lower and upper
 #' bounds of parameters based on a list of prior distributions.
 #'
-#' @param posterior matrix of mcmc samples from the posterior distribution.
+#' @param posterior matrix of mcmc samples from the posterior distribution
+#' (draws of applied quantities, draw metadata \code{apply_modifiers = TRUE},
+#' are refused with \code{BayesTools_apply_modifiers_supplied}).
 #' @param prior_list named list of prior distributions. Names correspond to
 #' parameter names owned by BayesTools priors and determine the posterior
 #' columns retained for bridge sampling together with their bounds.
@@ -330,6 +340,7 @@ JAGS_bridgesampling_posterior <- function(posterior, prior_list, add_parameters 
   # check the input
   if(!is.matrix(posterior))
     stop("'posterior' must be a matrix")
+  .bt_apply_modifiers_supplied_check(posterior, "posterior")
   if(is.null(prior_list)){
     prior_list <- list()
   }

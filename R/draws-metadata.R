@@ -172,6 +172,12 @@
     transform_scaled = function(value){
       if(isTRUE(value) || isFALSE(value)) NULL else "it must be TRUE or FALSE"
     },
+    apply_modifiers = function(value){
+      if(isTRUE(value) || isFALSE(value)) NULL else "it must be TRUE or FALSE"
+    },
+    declared_modifiers = function(value){
+      if(isTRUE(value)) NULL else "it must be TRUE"
+    },
     condition = function(value){
       if(!is.list(value) || is.null(names(value)) ||
          !all(names(value) %in% .bt_meta_condition_names)){
@@ -339,7 +345,7 @@
   "formula_state", "measure_unavailable", "model_probabilities",
   "prior_context", "prior_densities", "posterior_density",
   "posterior_densities", "posterior_ordinate", "posterior_ordinates",
-  "formula_parameter", "log_intercept", "formula_scale", "transform_scaled",
+  "formula_parameter", "log_intercept", "formula_scale", "transform_scaled", "apply_modifiers", "declared_modifiers",
   "condition", "linear_weights", "linear_weight_space", "linear_offset", "joint_prior_transformation", "hypothesis_evaluation",
   "quantities", "original_scale_quantities", "level_quantities",
   "output_transformations"
@@ -492,7 +498,25 @@
   for(field in names(fields)){
     meta[[field]] <- fields[[field]]
   }
+  .bt_meta_modifiers_weight_space_check(meta$apply_modifiers, meta$linear_weight_space)
   .bt_meta_write(x, meta, fingerprint)
+}
+
+# The formula modifiers of draws ('apply_modifiers') and the coordinate space
+# of their linear weights ('linear_weight_space') are validated together:
+# coefficient weights describe the declared coefficients, so draws with the
+# modifiers applied carry formula-contribution weights (which include the
+# compiled multipliers) or none.
+.bt_meta_modifiers_weight_space_check <- function(apply_modifiers, linear_weight_space){
+
+  if(isTRUE(apply_modifiers) && identical(linear_weight_space, "coefficient")){
+    .bt_stop_refit_required(
+      "Draws with applied formula modifiers ('apply_modifiers = TRUE') cannot carry linear weights of ",
+      "the declared coefficients. Recreate the posterior with this version of BayesTools."
+    )
+  }
+
+  invisible(TRUE)
 }
 
 # One row-subsetting operation for every row-aligned metadata field. Producers
@@ -740,7 +764,7 @@
   "prior_context", "posterior_density", "posterior_densities",
   "posterior_ordinate", "posterior_ordinates", "condition", "linear_weights",
   "quantities", "output_transformations", "measure_unavailable", "linear_weight_space",
-  "ordered_source"
+  "ordered_source", "apply_modifiers", "declared_modifiers"
 )
 
 .bt_formula_state_validate <- function(value){
@@ -1066,6 +1090,42 @@ posterior_measure_check <- function(x, measure, column = NULL){
 #'   \code{BayesTools_formula_atoms_unavailable} and
 #'   \code{BayesTools_formula_support_unavailable}, inheriting
 #'   \code{BayesTools_formula_measure_unavailable}.}
+#'   \item{\code{"apply_modifiers"}}{\code{TRUE} when the draws are of quantities
+#'   with their formula modifiers (\code{multiply_by}) applied (a selection of
+#'   \code{parameter_catalog(fit, apply_modifiers = TRUE)}), \code{FALSE} when
+#'   they are the declared quantities. Draws with applied modifiers carry no
+#'   coefficient-space linear weights. Every chain of the draws of
+#'   [parameter_draws()] of an applied selection of a fit with a modifier
+#'   records \code{TRUE} (the draws of a fit without one are its fitted
+#'   coordinates and record \code{FALSE}), and supplied draws that record
+#'   \code{TRUE}, on themselves or on any element of a list of them, are
+#'   refused where draws of the fitted coordinates or samples enter (class
+#'   \code{BayesTools_apply_modifiers_supplied}): the chains of a fit
+#'   (\code{fit$mcmc}, which every function of a fit reads through
+#'   \code{coda::as.mcmc.list()}, and [JAGS_extend()]; a fit is checked by
+#'   its own metadata and its chains, not its other fields), draws supplied
+#'   in place of a fit ([JAGS_evaluate_formula()], [JAGS_predict_formula()],
+#'   [JAGS_bridgesampling()]), and the draws given to [parameter_draws()],
+#'   [JAGS_with_draws()], [JAGS_evaluate_deterministic()],
+#'   [JAGS_deterministic_evaluator()], [parameter_gate_states()],
+#'   [JAGS_ordered_parameter_spec()], [JAGS_ordered_density_kernel()],
+#'   [JAGS_formula_draws()], [JAGS_formula_predictor_basis()],
+#'   [random_effects_marginal_vcov()],
+#'   [random_effects_marginal_factor_states()],
+#'   [random_effects_marginal_update_grid()],
+#'   [random_effects_correlation_draws()], [random_allocation_weights()],
+#'   [random_allocation_variance_shares()],
+#'   [JAGS_bridgesampling_posterior()], [JAGS_marglik_priors_rows()], and the
+#'   ensemble and marginal estimates tables. The guard on the chains of a fit
+#'   holds for fits created by this version: a fit saved by BayesTools 0.4.0
+#'   has the class \code{runjags} first, so with the runjags package loaded
+#'   \code{coda::as.mcmc()} and \code{coda::as.mcmc.list()} dispatch to the
+#'   methods of runjags, which do not check its chains.}
+#'   \item{\code{"declared_modifiers"}}{\code{TRUE} when the draws of
+#'   [parameter_mixed_posterior()] or [parameter_plot_samples()] come from a fit
+#'   that declares formula modifiers (\code{multiply_by}); the functions that do
+#'   not apply modifiers yet refuse such samples under
+#'   \code{apply_modifiers = TRUE}.}
 #'   \item{\code{"linear_weight_space"}}{\code{"coefficient"} for coefficient
 #'   recipes, or \code{"formula_contribution"} for fitted design rows and compiled
 #'   multipliers. Contribution weights never pass through coefficient C/A again.
@@ -1256,6 +1316,7 @@ Math.marginal_posterior.factor <- .bt_draws_math
   space <- .bt_meta_get(x, "linear_weight_space")
   if(is.null(space)) .bt_stop_refit_required(
     "Stored linear prior weights have no supported coordinate space. Recreate the posterior with this version of BayesTools.")
+  .bt_meta_modifiers_weight_space_check(.bt_meta_get(x, "apply_modifiers"), space)
   context <- .bt_meta_get(x, "prior_context")
   if(length(context$transforms)) .bt_formula_context_check(context)
   if(identical(space, "formula_contribution") && (!is.null(context$formula_scale) && length(context$formula_scale))){

@@ -50,7 +50,10 @@
 #' @param parameters optional exact vector of `coordinate_name` values.
 #'   `NULL` selects every available public coordinate in map order.
 #' @param include_internal whether internal coordinates may be returned.
-#' @param draws replacement draws coercible to a `coda::mcmc.list`.
+#' @param draws replacement draws coercible to a `coda::mcmc.list`: draws of
+#'   the fitted coordinates (draws of applied quantities, draw metadata
+#'   `apply_modifiers = TRUE` on the draws or on any chain of a list of them,
+#'   are refused).
 #'
 #' @return `JAGS_draw_geometry()` returns a `BayesTools_draw_geometry` list.
 #' `JAGS_draw_geometry_schema()` returns field descriptions.
@@ -217,6 +220,7 @@ JAGS_with_draws <- function(fit, draws){
   if(!inherits(fit, "BayesTools_fit")){
     stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
   }
+  .bt_apply_modifiers_supplied_check(draws, "draws")
   draws <- coda::as.mcmc.list(draws)
   if(is.null(fit[["mcmc"]])){
     stop("'fit' has no replaceable 'mcmc' component.", call. = FALSE)
@@ -264,6 +268,9 @@ JAGS_with_draws <- function(fit, draws){
 #' @exportS3Method coda::as.mcmc.list
 as.mcmc.list.BayesTools_fit <- function(x, vars = NA, ...){
 
+  # (every reader of the chains of a fit comes here: chains replaced by draws
+  # of applied quantities are not its fitted coordinates)
+  .bt_apply_modifiers_supplied_check(x, "fit$mcmc")
   chains <- coda::as.mcmc.list(x[["mcmc"]])
   # every variable: no selection, the default NA, or only missing or blank names
   if(length(vars) == 0L || identical(vars, NA) ||

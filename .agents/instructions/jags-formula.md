@@ -2165,6 +2165,124 @@ selection of the fitted-scale catalog when the fit has scaled predictors. For
 an unscaled fit, the posterior accepts either catalog view with either setting.
 For a scalar random-effect component trace, resolve the same catalog selection
 with `parameter_diagnostic_owner()` and pass its owner to `JAGS_diagnostics()`.
+
+The catalog and selection header also records `modifiers`: `"declared"`
+(the parameters as their priors declare them) or `"applied"`
+(`parameter_catalog(fit, apply_modifiers = TRUE)`, `R/apply-modifiers.R`).
+The applied catalog has the ids, names and aliases of the declared one, built
+from it per scale and kept in the parameter-map runtime cache; each modified
+row carries `extraction_key$modifier` (route, declarations, nodes, label,
+laws, gated, undefined) and a display scale naming the multiplier.
+`parameter_draws()` multiplies fixed coefficients and factor cells by `m`,
+SDs by `|m|` and variances by `m^2` after their declared draws (route
+`"multiply"`; an expression multiplier per draw; a multiplier reads the draws
+and the constants of the fit, `.bt_apply_modifiers_constants()`: the state
+constants of the design's formula scale, which the fitted-scale view keeps,
+the scalar JAGS data `fit$data` and the point priors); an original-scale SD of a
+scaled block that combines columns of different multipliers is read from the
+effective covariance `M diag(m) Sigma diag(m) M'` (route `"effective"`,
+`.apply_random_sd_unscale(apply_modifiers = TRUE)`; a row of one column
+multiplies its declared SD), as are the applied
+correlations of such a block (the signed effective covariance). An SD,
+variance or correlation takes its declarations, gating and the multipliers
+it requires of supplied draws (checked before the other coordinates) from
+the columns its own rows combine, and under `TRUE` a supplied one without
+that route refuses by name a block multiplier its declared evaluation
+reads (block multipliers match by exact coordinate, `v[2]`, or name; the
+multipliers read are passed to the evaluation from their lookup, so an
+omitted point-prior column is its value); a block without a modifier builds no map,
+and a modified block without one refuses its applied original-scale
+quantities (`BayesTools_formula_transform_unavailable`). The other
+applied correlations are the declared ones times the signs of the multipliers
+of the pair (`modifier$sign`), undefined (`NA`) where that product is zero
+(a multiplier of a side not certified nonzero is zero there), and a
+correlation whose multiplier product is
+certified positive from the declarations, or whose sides share one
+multiplier certified nonzero (`.bt_apply_modifiers_nonzero()`), has no
+modifier on the fitted scale. A multiplier shared by the sides of a pair,
+or by the columns of a structured block (the `rho`, evaluator `"rho"`, of
+every structured block that has one, `cs()`, `hcs()`, `ar1()`, `har()` and
+`car()`, and the pairwise aliases of `cs()` and `hcs()`),
+that is neither certified nonzero nor gated (an undecided law, such as a
+monitored node `m <- step(d)`) keeps the effective route on both scales:
+it is read, the correlation is undefined (`NA`) where it is zero, and it
+has no declared law; such a `rho` has `definedness = "correlation"`, and a
+draw of its multiplier that is not finite is refused
+(`reason = "nonfinite_transform"`). On the original scale, when every column the two rows
+combine has one multiplier certified nonzero, it scales their covariance
+by its square and cancels: the correlation keeps its declared law and is
+read from the declared covariance of those rows (route `"common"`), which
+reads no multiplier of the block, neither the common one nor an unrelated
+one (an SD coordinate of the block that is also its multiplier is still
+read as an SD when it is sampled; one fixed by a point prior is read from
+that prior, so supplied draws need not carry it). A certificate from a continuous prior describes the model, not edited
+draws: supplied draws in which a certified common multiplier was set to
+exactly zero are read as nonzero. Otherwise on the original scale of a scaled block it keeps its declared law
+(`modifier$declared_law`: display, support, and the functions without
+applied modifiers read its declared row) and is read from the effective
+covariance of its two rows, which needs only the multipliers of the columns
+they combine, where the declared route reads every multiplier of the block
+(one whose pair has a JAGS data multiplier, which the declared route cannot
+read, is a modifier with the effective route); a multiple
+correlation (`cor_total`, sign invariant) has none on the fitted scale and is
+read from the effective covariance where the original scale mixes columns. A
+coordinate quantity whose dependencies are all declared multiplied columns
+(the total of an ordered prior, and the value coordinates of the components
+of a mixture or spike-and-slab prior or ordered total that the compiled nodes
+name, `.bt_dnode_prior_mixture()`, `.bt_dnode_ordered_total()`:
+`<term>_variable`, `<term>_component_<k>`, `<term>_ordered_total_variable`)
+is multiplied like its coefficients. Variance and allocation shares, intercepts,
+R2, indicators and inclusion quantities keep their declared draws.
+A fixed coefficient, factor cell or intercept is its fitted coordinate in the
+catalogs of both predictor scales (times `m` when applied; the display scale
+starts with its fitted scale); the original-scale applied coefficient, and
+`parameter_transform()` of an applied fixed coefficient, arrive in part 2.
+A multiplier certified zero with positive prior probability from its
+declaration and a saved design that does not record a declared SD multiplier
+are refused under `TRUE`; the zero atom of an expression multiplier is not
+certified. A coordinate or SD leaf shared by different multipliers has a
+defensive guard (`BayesTools_apply_modifiers_undefined`): no public
+declaration reaches it. Every other function refuses `TRUE` for a fit or samples with a
+modifier (`BayesTools_apply_modifiers_unsupported`) and gives the declared
+result otherwise; prior densities, transforms and gate states of applied
+selections follow the declared quantity only where no applied law is needed.
+Internal helpers take the switch without a default; bridge sampling, the SD
+and atom unscaling of the stored laws and the provider's prior draws pass
+`FALSE`. The fitted-scale map, plan and prior-density caches key on it.
+Every chain of `parameter_draws()` of an applied selection of a fit with a
+modifier (`.bt_fit_has_modifiers()`) records `apply_modifiers = TRUE` (the
+declared draws, and the draws of a fit without a modifier, keep the chains
+of the start commit), and draws or samples that record `TRUE`, on
+themselves or on an element of a list at any depth (a fit: on itself or
+its chains `mcmc`, not its other fields such as observed data), are refused where
+supplied draws enter (`.bt_apply_modifiers_supplied_check()`, which reads
+the marker without the value fingerprint;
+`BayesTools_apply_modifiers_supplied`). It sits at the shared internal
+readers, before any coercion that drops attributes, so that one call covers
+every exported entry through it: the chains of a fit in
+`as.mcmc.list.BayesTools_fit()` (every reader of a fit) and in
+`JAGS_extend()`, which appends to them directly; draws in place of a fit in
+`.fit_to_posterior()`; `model_samples` in
+`.bt_parameter_draws_from_quantities()`; `JAGS_with_draws()`; the
+deterministic evaluator and `.bt_deterministic_draws_matrix()` (also the
+ordered spec, density kernel and gate states); the allocation and formula
+draws; `posterior_samples` of `JAGS_formula_predictor_basis()`,
+`.bt_random_effect_marginal_covariance_posterior()` (the marginal
+covariance, factor-state and update-grid readers) and
+`.bt_random_effect_correlation_draws_posterior()`; the ensemble and
+marginal tables on the list as supplied; and `JAGS_bridgesampling_posterior()`
+and the row-wise prior evaluator. The guard on the chains of a fit holds
+for fits created by this version: a fit saved by BayesTools 0.4.0 has
+`runjags` first in its class, so with the runjags package loaded
+`coda::as.mcmc()` dispatches to the runjags method. The one-row prior and parameter
+evaluators of the bridge sampler read a row, which carries no marker, and
+functions that only summarize, transform or plot what they are given, or
+read marginal or mixed posteriors made by the guarded readers, are not
+readers of fitted coordinates. The samples of
+`parameter_mixed_posterior()` and `parameter_plot_samples()` of a fit with a
+modifier record `declared_modifiers` (their element priors no longer carry
+`multiply_by`), which `.bt_samples_have_modifiers()` reads.
+Selections of schema version 2 are read as `"declared"`.
 Factor coordinates may share an indicator, and a certified single ordered
 increment uses the mixture indicator on its total.
 The fit-cache key of the tests contains

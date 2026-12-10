@@ -465,7 +465,8 @@
   if (is.null(selected)) {
     selected <- .hypothesis_model_plan_cached(
       cache,
-      paste("random_select", parameter, plan[["transform_scaled"]], sep = "\r"),
+      paste("random_select", parameter, plan[["transform_scaled"]],
+            isTRUE(plan[["apply_modifiers"]]), sep = "\r"),
       function() {
         random[["select"]](
           parameter        = parameter,
@@ -492,7 +493,7 @@
     .hypothesis_model_plan_cached(
       cache,
       paste("random_samples", parameter, plan[["transform_scaled"]],
-            conditional, sep = "\r"),
+            isTRUE(plan[["apply_modifiers"]]), conditional, sep = "\r"),
       function() {
         tryCatch(
           {
@@ -819,7 +820,7 @@
   pair_samples <- .hypothesis_model_plan_cached(
     cache,
     paste("random_samples", pair, plan[["transform_scaled"]],
-          plan[["conditional"]], sep = "\r"),
+          isTRUE(plan[["apply_modifiers"]]), plan[["conditional"]], sep = "\r"),
     function() {
       random[["mixed_posterior"]](
         parameter        = pair,

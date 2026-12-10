@@ -15,6 +15,9 @@
 #' Derived-draw views are refused with
 #' \code{BayesTools_draws_view_inference_unavailable} (also
 #' \code{BayesTools_draws_view_unavailable}); use \code{fit$original_fit}.
+#' Draws of applied quantities (draw metadata \code{apply_modifiers = TRUE},
+#' [parameter_draws()]) are refused with
+#' \code{BayesTools_apply_modifiers_supplied}.
 #' @param log_posterior function that takes a named list of samples, the data,
 #' and additional list of parameters passed as \code{...} as input and
 #' returns the log of the unnormalized posterior density of the model part
@@ -518,7 +521,8 @@ JAGS_bridgesampling <- function(fit, log_posterior, data = NULL, prior_list = NU
     prior_list <- list()
   }
 
-  # extract the posterior distribution
+  # extract the posterior distribution (of the fitted coordinates: draws of
+  # applied quantities are refused before the chains are merged)
   posterior <- .fit_to_posterior(fit)
   chain_metadata <- .bt_JAGS_bridge_chain_metadata(fit, posterior)
 

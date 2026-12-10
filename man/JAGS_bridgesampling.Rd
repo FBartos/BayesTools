@@ -38,7 +38,10 @@ samples obtained with \link[rjags]{rjags-package}, or a fit of the
 \code{coda::as.mcmc.list(fit)} and its priors as \code{prior_list} instead).
 Derived-draw views are refused with
 \code{BayesTools_draws_view_inference_unavailable} (also
-\code{BayesTools_draws_view_unavailable}); use \code{fit$original_fit}.}
+\code{BayesTools_draws_view_unavailable}); use \code{fit$original_fit}.
+Draws of applied quantities (draw metadata \code{apply_modifiers = TRUE},
+\code{\link[=parameter_draws]{parameter_draws()}}) are refused with
+\code{BayesTools_apply_modifiers_supplied}.}
 
 \item{log_posterior}{function that takes a named list of samples, the data,
 and additional list of parameters passed as \code{...} as input and

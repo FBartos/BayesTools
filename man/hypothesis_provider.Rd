@@ -57,6 +57,16 @@ reasons of refusals (default \code{"hypothesis_BF()"}); the sentence that
 ends the reason of a refused point null at a prior point mass of a
 random-effect quantity; and the scale of \code{\link[=hypothesis_quantities]{hypothesis_quantities()}} when
 \code{transform_scaled} is \code{NULL}.}
+\item{\code{apply_modifiers_capable}, \code{apply_modifiers_default}}{
+whether the callbacks of the provider read the resolved switch
+\code{apply_modifiers} of \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}} from the provider
+element \code{apply_modifiers}, which the engine sets before it calls them
+(\code{apply_modifiers_capable}, default \code{FALSE}: the engine refuses
+\code{apply_modifiers = TRUE} with an error of class
+\code{BayesTools_apply_modifiers_provider}); and the value of
+\code{\link[=hypothesis_quantities]{hypothesis_quantities()}} when its \code{apply_modifiers} is \code{NULL}
+(default \code{FALSE}). The switch never reaches a callback as an
+argument.}
 \item{\code{ordinate_label}}{how the messages of refusals name the
 ordinate backends (default \code{"ordinate density methods"}).}
 \item{\code{component_argument}}{the name of the argument through which

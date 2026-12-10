@@ -22,6 +22,7 @@ hypothesis_BF_model(
   include_method = FALSE,
   parameter = NULL,
   conditional_omitted = FALSE,
+  apply_modifiers = FALSE,
   include_pairwise = FALSE
 )
 }
@@ -89,6 +90,16 @@ parameter that the statements refer to.}
 \item{conditional_omitted}{no longer used; accepted for callers written for
 BayesTools 0.5.0, where it requested a warning about tests on the full
 ensemble of a mixture prior.}
+
+\item{apply_modifiers}{whether the tested quantities have the formula
+modifiers of their priors (\code{multiply_by}) applied (see
+\code{\link[=parameter_catalog]{parameter_catalog()}}). Hypotheses of applied quantities arrive in a
+later version: \code{TRUE} is refused for a model that declares a
+modifier (class \code{BayesTools_apply_modifiers_unsupported}) and for a
+model whose \code{\link[=hypothesis_provider]{hypothesis_provider()}} does not declare the capability
+(\code{apply_modifiers_capable}; class
+\code{BayesTools_apply_modifiers_provider}); a model without a modifier
+gives the declared result. Defaults to \code{FALSE}.}
 
 \item{include_pairwise}{whether to add the pairwise Bayes factors of the
 statements with more than two hypotheses as a second table (see

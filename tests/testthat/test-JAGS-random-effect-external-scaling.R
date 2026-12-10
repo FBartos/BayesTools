@@ -361,7 +361,7 @@ test_that("a row-source block that cannot be converted is refused with the block
   case <- .external_scaling_fit(~ x + us(1 + x | id), n_draws = 2L)
   scale <- attr(case$fit, "formula_scale")$mu
   refusal <- tryCatch(.apply_random_sd_unscale(case$draws,
-    grep("^mu__xREx__", colnames(case$draws), value = TRUE), scale, "mu"), error = identity)
+    grep("^mu__xREx__", colnames(case$draws), value = TRUE), scale, "mu", apply_modifiers = FALSE), error = identity)
   expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
   expect_identical(refusal$reason, "random_effect_design_unavailable")
   expect_identical(refusal$blocks, "id")

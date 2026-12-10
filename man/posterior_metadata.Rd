@@ -95,6 +95,42 @@ remain usable. Atom/support refusals use
 \code{BayesTools_formula_atoms_unavailable} and
 \code{BayesTools_formula_support_unavailable}, inheriting
 \code{BayesTools_formula_measure_unavailable}.}
+\item{\code{"apply_modifiers"}}{\code{TRUE} when the draws are of quantities
+with their formula modifiers (\code{multiply_by}) applied (a selection of
+\code{parameter_catalog(fit, apply_modifiers = TRUE)}), \code{FALSE} when
+they are the declared quantities. Draws with applied modifiers carry no
+coefficient-space linear weights. Every chain of the draws of
+\code{\link[=parameter_draws]{parameter_draws()}} of an applied selection of a fit with a modifier
+records \code{TRUE} (the draws of a fit without one are its fitted
+coordinates and record \code{FALSE}), and supplied draws that record
+\code{TRUE}, on themselves or on any element of a list of them, are
+refused where draws of the fitted coordinates or samples enter (class
+\code{BayesTools_apply_modifiers_supplied}): the chains of a fit
+(\code{fit$mcmc}, which every function of a fit reads through
+\code{coda::as.mcmc.list()}, and \code{\link[=JAGS_extend]{JAGS_extend()}}; a fit is checked by
+its own metadata and its chains, not its other fields), draws supplied
+in place of a fit (\code{\link[=JAGS_evaluate_formula]{JAGS_evaluate_formula()}}, \code{\link[=JAGS_predict_formula]{JAGS_predict_formula()}},
+\code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}), and the draws given to \code{\link[=parameter_draws]{parameter_draws()}},
+\code{\link[=JAGS_with_draws]{JAGS_with_draws()}}, \code{\link[=JAGS_evaluate_deterministic]{JAGS_evaluate_deterministic()}},
+\code{\link[=JAGS_deterministic_evaluator]{JAGS_deterministic_evaluator()}}, \code{\link[=parameter_gate_states]{parameter_gate_states()}},
+\code{\link[=JAGS_ordered_parameter_spec]{JAGS_ordered_parameter_spec()}}, \code{\link[=JAGS_ordered_density_kernel]{JAGS_ordered_density_kernel()}},
+\code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}}, \code{\link[=JAGS_formula_predictor_basis]{JAGS_formula_predictor_basis()}},
+\code{\link[=random_effects_marginal_vcov]{random_effects_marginal_vcov()}},
+\code{\link[=random_effects_marginal_factor_states]{random_effects_marginal_factor_states()}},
+\code{\link[=random_effects_marginal_update_grid]{random_effects_marginal_update_grid()}},
+\code{\link[=random_effects_correlation_draws]{random_effects_correlation_draws()}}, \code{\link[=random_allocation_weights]{random_allocation_weights()}},
+\code{\link[=random_allocation_variance_shares]{random_allocation_variance_shares()}},
+\code{\link[=JAGS_bridgesampling_posterior]{JAGS_bridgesampling_posterior()}}, \code{\link[=JAGS_marglik_priors_rows]{JAGS_marglik_priors_rows()}}, and the
+ensemble and marginal estimates tables. The guard on the chains of a fit
+holds for fits created by this version: a fit saved by BayesTools 0.4.0
+has the class \code{runjags} first, so with the runjags package loaded
+\code{coda::as.mcmc()} and \code{coda::as.mcmc.list()} dispatch to the
+methods of runjags, which do not check its chains.}
+\item{\code{"declared_modifiers"}}{\code{TRUE} when the draws of
+\code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} or \code{\link[=parameter_plot_samples]{parameter_plot_samples()}} come from a fit
+that declares formula modifiers (\code{multiply_by}); the functions that do
+not apply modifiers yet refuse such samples under
+\code{apply_modifiers = TRUE}.}
 \item{\code{"linear_weight_space"}}{\code{"coefficient"} for coefficient
 recipes, or \code{"formula_contribution"} for fitted design rows and compiled
 multipliers. Contribution weights never pass through coefficient C/A again.

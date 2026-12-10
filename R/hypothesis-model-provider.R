@@ -48,6 +48,16 @@
 #'   ends the reason of a refused point null at a prior point mass of a
 #'   random-effect quantity; and the scale of [hypothesis_quantities()] when
 #'   \code{transform_scaled} is \code{NULL}.}
+#'   \item{\code{apply_modifiers_capable}, \code{apply_modifiers_default}}{
+#'   whether the callbacks of the provider read the resolved switch
+#'   \code{apply_modifiers} of [hypothesis_BF_model()] from the provider
+#'   element \code{apply_modifiers}, which the engine sets before it calls them
+#'   (\code{apply_modifiers_capable}, default \code{FALSE}: the engine refuses
+#'   \code{apply_modifiers = TRUE} with an error of class
+#'   \code{BayesTools_apply_modifiers_provider}); and the value of
+#'   [hypothesis_quantities()] when its \code{apply_modifiers} is \code{NULL}
+#'   (default \code{FALSE}). The switch never reaches a callback as an
+#'   argument.}
 #'   \item{\code{ordinate_label}}{how the messages of refusals name the
 #'   ordinate backends (default \code{"ordinate density methods"}).}
 #'   \item{\code{component_argument}}{the name of the argument through which
@@ -222,6 +232,8 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
     caller            = "hypothesis_BF()",
     component_argument = "namespace",
     transform_scaled_default = FALSE,
+    apply_modifiers_capable  = TRUE,
+    apply_modifiers_default  = FALSE,
     ordinate_label    = "ordinate density methods",
     random_point_mass_advice = paste0(
       "Use a region or directional hypothesis, or 'conditional = TRUE' to ",
@@ -329,6 +341,11 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
      (!is.character(provider[["density_methods"]]) ||
       length(provider[["density_methods"]]) == 0L)){
     fail("'density_methods' must be NULL or a character vector.")
+  }
+  for(name in c("apply_modifiers_capable", "apply_modifiers_default", "apply_modifiers")){
+    if(!is.null(provider[[name]]) && !isTRUE(provider[[name]]) && !isFALSE(provider[[name]])){
+      fail("'", name, "' must be TRUE, FALSE, or NULL.")
+    }
   }
   for(name in c("point_mass_reason", "full_ensemble", "combination_hint",
                 "check_plans", "check_density_control")){
@@ -884,8 +901,11 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
 
     entry
   }
+  # (the declared quantities: the default provider applies no formula
+  # modifiers in this version, and its prior draws are those of the declared
+  # quantities, apply_modifiers = FALSE)
   selection_of <- function(entry){
-    catalog   <- parameter_catalog(fit)
+    catalog   <- parameter_catalog(fit, apply_modifiers = FALSE)
     quantity  <- catalog[["quantities"]][
       match(entry[["quantity_id"]], catalog[["quantities"]][["quantity_id"]]), ,
       drop = FALSE
