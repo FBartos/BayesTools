@@ -250,13 +250,15 @@
 #' allocated: \eqn{r} is Beta(a, b) in every configuration, the allocation is
 #' \eqn{\textrm{open}_u \eta_u / \sum_v \eta_v} with the sum over all units,
 #' and \code{<name>{total}} is the realized R-squared above. Its prior law
-#' (for the prior methods of the total entry, \code{parameter_prior_density()}
-#' and region hypotheses) is given when the open share \eqn{S} is zero or one
-#' in every configuration: no unit can close, or the whole budget opens and
-#' closes together (a spike-and-slab total without gates and without absent
-#' terms); it is unavailable otherwise
-#' (\code{BayesTools_R2_density_unavailable}), where its draws and summaries
-#' remain and \code{<name>{full}} has its law. The inclusion event of the
+#' (for the prior methods of the total entry, \code{parameter_prior_density()},
+#' the prior curves of plots and \code{hypothesis_BF()}) is the mixture over
+#' the configurations of the atom at zero (the budget null), Beta(a, b) where
+#' every unit is open, and otherwise the law of \eqn{r S / (1 - r + r S)} with
+#' \eqn{S} Beta(\eqn{A_O}, \eqn{A - A_O}) independent of \eqn{r} (\eqn{A_O} the
+#' summed concentrations of the open units, \eqn{A} those of all units: open,
+#' closed and absent); configurations of equal \eqn{A_O} share one component,
+#' and its density, distribution function and quantiles are exact up to
+#' one-dimensional quadrature and root finding. The inclusion event of the
 #' budget is its slab selected and at least one of its retained units open.
 #' Given it, \code{<name>{total}} and \code{<name>{full}} use the draws within
 #' the event, and \code{<name>{full}} has the declared Beta law (the slab of a
@@ -317,8 +319,8 @@
 #' \code{mcdf()}, \code{mquant()}, \code{mean()}, \code{var()},
 #' \code{plot()}) include the atom at zero of a closed term (\code{mpdf()}
 #' is the density of the continuous part), and those of the total entry the
-#' atom at zero of the budget null (under \code{"remove"} where the total has
-#' a law, see above). These prior laws sum over the gate
+#' atom at zero of the budget null (under \code{"remove"} with the realized
+#' totals of the open sets, see above). These prior laws sum over the gate
 #' configurations through their open concentrations, exactly and without a
 #' limit on the number of gated terms (the configurations are aggregated into
 #' at most 65536 distinct states, which few distinct concentrations keep

@@ -196,6 +196,18 @@ print.selection_model <- function(x, ...){
 .print.prior.R2_budget      <- function(x, short_name, digits_estimates){
 
   round_value <- function(value) format(round(value, digits_estimates))
+  # a component of the law of the realized total under "remove": the open sets
+  # of one concentration
+  if(.bt_R2_is_total_state(x)){
+    state <- x$total_state
+    slab <- paste0("Beta(", round_value(state$a), ", ", round_value(state$b), ")")
+    share <- paste0(round_value(state$open), " of ", round_value(state$A))
+    if(short_name){
+      return(paste0("R2 realized(", slab, "; ", share, ")"))
+    }
+    return(paste0("R2 realized total of budget '", x$name, "': R2 ~ ", slab, " in the full model, open allocation ",
+                  share))
+  }
   # the empty configuration under "remove" (no declared term of the budget in
   # the formula) is never on
   empty <- .bt_R2_core_empty(x)

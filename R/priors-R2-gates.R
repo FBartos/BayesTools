@@ -1363,9 +1363,14 @@ is.prior.R2_budget <- function(x){
 
 # The prior law of the realized total of a core: an atom at zero with the
 # probability of the budget null and the mixture of the Beta totals of the
-# open configurations; with 'conditional', the law given the budget is on.
+# open configurations (under "remove" also of the realized totals of the open
+# sets with a share between zero and one, .bt_R2_total_state_prior()); with
+# 'conditional', the law given the budget is on. A state is its own law.
 .bt_R2_core_total_law <- function(core, conditional = FALSE){
 
+  if(.bt_R2_is_total_state(core)){
+    return(core)
+  }
   # (the empty configuration under "remove": zero; it has no inclusion
   # event, which the callers refuse to condition on)
   if(.bt_R2_core_empty(core)){
@@ -1373,6 +1378,10 @@ is.prior.R2_budget <- function(x){
   }
   components <- .bt_R2_core_total_components(core)
   betas <- .bt_R2_beta_components(components$shapes, components$weights)
+  if(length(components$states) > 0L){
+    betas$components <- unname(c(betas$components, lapply(components$states, .bt_R2_total_state_prior, core = core)))
+    betas$weights <- c(unname(betas$weights), components$state_weights)
+  }
   if(conditional || components$atom <= 0){
     return(.bt_R2_mixture(betas$components, betas$weights, rep(FALSE, length(betas$weights))))
   }
@@ -2086,32 +2095,363 @@ is.prior.R2_budget <- function(x){
 
 # ---------------------------------------------------------------------------
 # Prior methods of the realized total of a gated or spiked budget (the core
-# entry): an atom at zero and a mixture of Beta totals.
+# entry): an atom at zero, a mixture of Beta totals and, under "remove", the
+# realized totals of the open sets whose share of the full-model allocation
+# lies strictly between zero and one.
 
+# The components of the realized total of a core: list(atom, shapes, weights,
+# states, state_weights) with the atom at zero (the probability of the budget
+# null), the Beta shapes of the totals of the open configurations with their
+# probabilities, and under "remove" the states (.bt_R2_total_state()) of the
+# open configurations whose open share S lies strictly between zero and one,
+# merged by their open concentration A_O, with their probabilities.
 .bt_R2_core_total_components <- function(core){
 
   # the empty configuration under "remove" (every term of the budget absent
   # from the formula): the realized total is zero
   if(.bt_R2_core_empty(core)){
-    return(list(atom = 1, shapes = matrix(numeric(), 0L, 2L), weights = numeric()))
-  }
-  # under "remove" the realized total r S / (1 - r + r S) has the law of the
-  # slab total only when the open share S is zero or one
-  if(.bt_R2_removes(core) && !.bt_R2_core_share_binary(core)){
-    .bt_R2_unavailable(paste0(
-      "The prior distribution of the realized R-squared '", core$name, "{total}' is unavailable under ",
-      "gate_action = 'remove' when some terms of the budget can be closed or are absent: it mixes the full-model ",
-      "total with the open share of the allocation. Use prior draws, or the full-model R-squared '", core$name,
-      "{full}'."), class = "BayesTools_R2_density_unavailable")
+    return(list(atom = 1, shapes = matrix(numeric(), 0L, 2L), weights = numeric(), states = list(),
+                state_weights = numeric()))
   }
   states <- .bt_R2_core_states(core)
   shapes <- .bt_R2_core_state_shapes(core, states$A)
-  betas <- .bt_R2_beta_components(cbind(shapes$a, shapes$b), states$prob)
-  list(atom = states$off + states$empty,
-       shapes = do.call(rbind, lapply(betas$components, function(component){
-         c(component$parameters[["alpha"]], component$parameters[["beta"]])
-       })),
-       weights = unname(betas$weights))
+  betas <- function(rows){
+    beta <- .bt_R2_beta_components(cbind(shapes$a[rows], shapes$b[rows]), states$prob[rows])
+    list(shapes = do.call(rbind, lapply(beta$components, function(component){
+      c(component$parameters[["alpha"]], component$parameters[["beta"]])
+    })), weights = unname(beta$weights))
+  }
+  # under "redistribute", and under "remove" when the open share S is zero or
+  # one, the realized total is the Beta total of the configuration
+  if(!.bt_R2_removes(core) || .bt_R2_core_share_binary(core)){
+    out <- betas(seq_along(states$prob))
+    return(list(atom = states$off + states$empty, shapes = out$shapes, weights = out$weights, states = list(),
+                state_weights = numeric()))
+  }
+  # under "remove" the realized total is r S / (1 - r + r S) with r ~ Beta(a, b)
+  # and, given the open set O, S ~ Beta(A_O, A - A_O) independent of r (the
+  # Gamma coordinates of all units, open, gated and absent): r where every
+  # unit is open; any other open set lacks at least one unit that can close,
+  # so that its concentration is short of A by at least the smallest such
+  # unit (the sums of the states round within a few ulps of A); a smallest
+  # unit that the sum A does not resolve is refused: a closable one cannot be
+  # told missing, and an always open one leaves states with A - A_O == A
+  A <- sum(core$unit_alpha)
+  if(A - min(core$unit_alpha) == A){
+    .bt_R2_unavailable(paste0(
+      "The allocation shapes of the R-squared budget '", core$name, "' differ by more than double precision ",
+      "resolves (", format(max(core$unit_alpha), digits = 6L), " and ", format(min(core$unit_alpha), digits = 6L), " in their ",
+      "sum, which subtracting the smallest shape leaves unchanged): its open configurations cannot be told from ",
+      "the full one, so the prior law of its realized total is unavailable. Use allocation shapes whose ratio is well below 1e15."),
+      class = "BayesTools_R2_density_unavailable")
+  }
+  closable <- .bt_R2_core_unit_absent(core) | core$unit_term %in% core$terms[core$term_gate > 0L]
+  full <- A - states$A < min(core$unit_alpha[closable]) / 2
+  key <- .bt_R2_exact_key(states$A[!full])
+  groups <- split(which(!full), factor(key, levels = unique(key)))
+  out <- betas(which(full))
+
+  list(
+    atom          = states$off + states$empty,
+    shapes        = if(any(full)) out$shapes else matrix(numeric(), 0L, 2L),
+    weights       = if(any(full)) out$weights else numeric(),
+    states        = unname(lapply(groups, function(rows) .bt_R2_total_state(core$a, core$b, states$A[[rows[[1L]]]], A))),
+    state_weights = unname(vapply(groups, function(rows) sum(states$prob[rows]), numeric(1)))
+  )
+}
+
+# The realized total T of an open set of concentration 'open' (A_O) out of the
+# total concentration 'A' under "remove", with the full-model total
+# r ~ Beta(a, b): odds(T) = W S is the signal of one unit with the share
+# S ~ Beta(A_O, A - A_O) (.bt_R2_signal_spec()), so that
+#   f_T(t) = f_v(t / (1 - t)) / (1 - t)^2,   P(T <= t) = F_v(t / (1 - t)).
+# T is at most r (S <= 1); with a = A it is Beta(A_O, b).
+.bt_R2_total_state <- function(a, b, open, A){
+  list(a = a, b = b, open = open, A = A,
+       spec = .bt_R2_signal_spec(a, b, alpha = open, A = A, n_units = 2L))
+}
+
+# A state as a component of a prior mixture (the realized total of its open
+# sets): an R2 budget entry that carries the state, with the support [0, 1].
+.bt_R2_total_state_prior <- function(core, state){
+
+  structure(
+    list(distribution = "R2_budget", parameters = list(), truncation = list(lower = 0, upper = 1),
+         prior_weights = 1, name = core$name, total_name = core$total_name, total_state = state),
+    class = c("prior", "prior.simple", "prior.R2_budget"))
+}
+
+.bt_R2_is_total_state <- function(x){
+  is.prior.R2_budget(x) && !is.null(x$total_state)
+}
+
+.bt_R2_total_state_log_pdf <- function(state, x){
+
+  x <- as.numeric(x)
+  out <- rep(NA_real_, length(x))
+  known <- !is.na(x)
+  out[known & (x < 0 | x > 1)] <- -Inf
+  out[known & x == 0] <- log(.bt_R2_density_signal_zero(state$spec$functional))
+  # near one f_T(t) ~ (1 - t)^(b - 1) E[S^b] / B(a, b): the Beta(a, b) density
+  # at one times E[S] = A_O / A for b = 1, zero above and infinite below
+  out[known & x == 1] <- stats::dbeta(1, state$a, state$b, log = TRUE) + log(state$open / state$A)
+  inner <- which(known & x > 0 & x < 1)
+  out[inner] <- .bt_R2_signal_log_pdf(state$spec, x[inner] / (1 - x[inner])) - 2 * log1p(-x[inner])
+  out
+}
+
+.bt_R2_total_state_cdf <- function(state, q, lower.tail = TRUE){
+
+  q <- as.numeric(q)
+  out <- rep(NA_real_, length(q))
+  known <- !is.na(q)
+  out[known & q <= 0] <- if(lower.tail) 0 else 1
+  out[known & q >= 1] <- if(lower.tail) 1 else 0
+  inner <- which(known & q > 0 & q < 1)
+  out[inner] <- .bt_R2_signal_cdf(state$spec, q[inner] / (1 - q[inner]), lower.tail = lower.tail)
+  out
+}
+
+# The mean of a state, c(mean), or with 'moment = "var"' also its variance,
+# c(mean, var), from the upper tail S(t) = P(T > t) alone (1 - S below the
+# mean m) on the bounded variable u in (0, 1) with odds(t) = odds(u)^4,
+# t(u) = u^4 / (u^4 + (1 - u)^4): near zero t ~ u^4 and near one
+# 1 - t ~ (1 - u)^4, so that a finite range resolves the mass of laws
+# concentrated near zero, near one or at both ends,
+#   E[T] = int_0^1 S dt,
+#   Var[T] = int_m^1 2 (t - m) S dt + int_0^m 2 (m - t) (1 - S) dt,
+# with a relative tolerance only (abs.tol = 0). An integral that fails, or a
+# refused distribution function, is refused.
+.bt_R2_total_state_moments <- function(state, moment = c("mean", "var")){
+
+  moment <- match.arg(moment)
+  t <- function(u) u^4 / (u^4 + (1 - u)^4)
+  dt <- function(u) 4 * u^3 * (1 - u)^3 / (u^4 + (1 - u)^4)^2
+  upper <- function(u) .bt_R2_total_state_cdf(state, t(u), lower.tail = FALSE)
+  integral <- function(f, from, to){
+    stats::integrate(function(u) f(u) * dt(u), from, to, rel.tol = 1e-8, abs.tol = 0, subdivisions = 500L)$value
+  }
+  label <- "mean"
+  tryCatch({
+    mean <- integral(upper, 0, 1)
+    if(moment == "mean"){
+      c(mean = mean)
+    }else{
+      label <- "variance"
+      u_m <- stats::plogis(stats::qlogis(mean) / 4)
+      var <- integral(function(u) 2 * (t(u) - mean) * upper(u), u_m, 1) +
+        integral(function(u) 2 * (mean - t(u)) * (1 - upper(u)), 0, u_m)
+      c(mean = mean, var = var)
+    }
+  }, error = function(e){
+    .bt_R2_unavailable(paste0(
+      "The ", label, " of the realized R-squared total with the full-model ",
+      "total Beta(", format(state$a, digits = 6L), ", ", format(state$b, digits = 6L), ") and the open allocation ",
+      format(state$open, digits = 6L), " of ", format(state$A, digits = 6L), " could not be integrated (",
+      conditionMessage(e), "). Use draws of the total (rng()) instead."),
+      class = "BayesTools_R2_density_unavailable")
+  })
+}
+
+.bt_R2_total_state_rng <- function(state, n){
+
+  r <- stats::rbeta(n, state$a, state$b)
+  open <- stats::rgamma(n, shape = state$open)
+  .bt_R2_remove_realized_total(r, open, open + stats::rgamma(n, shape = state$A - state$open))
+}
+
+# The root t in (0, 1) of 'cdf'(t) = 'mass' for a continuous mixture whose
+# components are stochastically below Beta(a, b) (a Beta(a, b) total and the
+# realized totals, which are at most r), so that the root lies below the
+# Beta(a, b) quantile at the level 'level' (the mass of the normalized mixture);
+# solved on the logit scale, the lower end of the bracket stepped down from it.
+.bt_R2_total_mixture_root <- function(cdf, mass, level, a, b){
+
+  f <- function(u) cdf(stats::plogis(u)) - mass
+  hi <- min(stats::qlogis(stats::qbeta(level, a, b)), 37)
+  f_hi <- f(hi)
+  if(f_hi <= 0){
+    return(stats::plogis(hi))
+  }
+  lo <- hi
+  repeat{
+    lo <- lo - 4
+    f_lo <- f(lo)
+    if(f_lo < 0) break
+    if(lo < -740){
+      .bt_R2_unavailable("The quantile of the realized R-squared budget total is beyond the double range.",
+        class = "BayesTools_R2_density_unavailable")
+    }
+  }
+  stats::plogis(stats::uniroot(f, c(lo, hi), f.lower = f_lo, f.upper = f_hi, tol = 1e-10)$root)
+}
+
+# The probability of a hypothesis region of the affine image offset + scale T
+# of a state (.prior_region_prior_affine()): differences of its distribution
+# function over the inverse images of the region's intervals.
+.bt_R2_total_state_region <- function(state, region, offset, scale, source_transform){
+
+  if(!is.null(source_transform)){
+    return(.prior_region_unavailable())
+  }
+  if(.prior_region_whole(region)){
+    return(.prior_region_result(1, log_mass = 0))
+  }
+  intervals <- .prior_region_inverse_affine(region$intervals, offset, scale)
+  if(scale < 0){
+    intervals <- intervals[, 2:1, drop = FALSE]
+  }
+  intervals <- .prior_region_check_inverse_intervals(region$intervals, intervals)
+  intervals <- .prior_region_intervals(intervals[, 1L], intervals[, 2L])
+  probability <- sum(vapply(seq_len(nrow(intervals)), function(i){
+    # (the difference of the tail that stays below one half)
+    lower <- .bt_R2_total_state_cdf(state, intervals[i, 1L])
+    if(lower > 1 / 2){
+      .bt_R2_total_state_cdf(state, intervals[i, 1L], lower.tail = FALSE) -
+        .bt_R2_total_state_cdf(state, intervals[i, 2L], lower.tail = FALSE)
+    }else{
+      .bt_R2_total_state_cdf(state, intervals[i, 2L]) - lower
+    }
+  }, numeric(1)))
+  probability <- max(probability, 0)
+
+  .prior_region_result(probability, log_mass = log(probability))
+}
+
+# The prior-density ordinate of a state at 'value' (.prior_density_ordinate_primitive()).
+.bt_R2_total_state_ordinate <- function(state, value, provenance){
+
+  log_density <- .bt_R2_total_state_log_pdf(state, value)
+  behavior <- if(is.na(log_density)) "unknown" else if(log_density == Inf) "infinite" else
+    if(log_density == -Inf) "zero" else "regular"
+  .prior_density_ordinate_result(value = value, behavior = behavior,
+                                 log_density = if(behavior == "unknown") NA_real_ else log_density,
+                                 exact = !is.na(log_density), method = "scale_mixture", provenance = provenance)
+}
+
+# The measure of a law of the realized total with states (the atom at zero and
+# the mass of its continuous part; NULL for other priors), with which its
+# prior-density grid is built only when it is read
+# (.prior_linear_combination_density()): the region probabilities and
+# ordinates of hypotheses use the distribution functions and densities of its
+# components instead.
+.bt_R2_total_law_measure <- function(prior){
+
+  parts <- if(is.prior.mixture(prior)) lapply(seq_along(prior), function(k) prior[[k]]) else list(prior)
+  if(!any(vapply(parts, .bt_R2_is_total_state, logical(1)))){
+    return(NULL)
+  }
+  probability <- if(is.prior.mixture(prior)) .prior_density_ordinate_mixture_weights(prior) else 1
+  if(is.null(probability)){
+    return(NULL)
+  }
+  spike <- vapply(parts, .posterior_atoms_is_zero_point, logical(1))
+  atom <- sum(probability[spike])
+  list(points = if(atom > 0) data.frame(x = 0, p = atom) else .prior_linear_density_empty_points(),
+       continuous = sum(probability[!spike]))
+}
+
+# The distribution methods of a state (a component of the realized total);
+# 'cache', the environment of a law for prior-density grids
+# (.bt_R2_grid_law()), interpolates its densities.
+.bt_R2_total_state_method <- function(state, method, value, cache = NULL){
+
+  if(identical(method, "rng")){
+    return(.bt_R2_total_state_rng(state, value))
+  }
+  method <- sub("^m(cdf|ccdf|pdf|lpdf|quant)$", "\\1", method)
+  log_pdf <- function(x){
+    if(is.environment(cache)) .bt_R2_total_state_log_pdf_grid(state, x, cache) else .bt_R2_total_state_log_pdf(state, x)
+  }
+  switch(
+    method,
+    cdf  = .bt_R2_total_state_cdf(state, value),
+    ccdf = .bt_R2_total_state_cdf(state, value, lower.tail = FALSE),
+    pdf  = exp(log_pdf(value)),
+    lpdf = log_pdf(value),
+    quant = vapply(as.numeric(value), function(p){
+      if(is.na(p)) return(NA_real_)
+      if(p < 0 || p > 1) .bt_R2_stop("Quantiles need probabilities in [0, 1].")
+      if(p <= 0) return(0)
+      if(p >= 1) return(1)
+      .bt_R2_total_mixture_root(function(t) .bt_R2_total_state_cdf(state, t), p, p, state$a, state$b)
+    }, numeric(1)),
+    mean = .bt_R2_total_state_moments(state, "mean")[["mean"]],
+    var  = .bt_R2_total_state_moments(state, "var")[["var"]],
+    .bt_R2_unavailable(paste0("The '", method, "' method is unavailable for the realized total of an R-squared budget."))
+  )
+}
+
+# The distribution methods of the realized total of a core whose components
+# include states: the atom at zero, the Beta totals and the states.
+.bt_R2_core_mixture_method <- function(components, method, value){
+
+  a <- components$shapes[, 1L]
+  b <- components$shapes[, 2L]
+  w <- components$weights
+  states <- components$states
+  v <- components$state_weights
+  # (the realized totals are stochastically below the full-model total, whose
+  # shapes every state carries)
+  full <- c(states[[1L]]$a, states[[1L]]$b)
+  continuous <- function(q, lower.tail = TRUE){
+    q <- as.numeric(q)
+    beta <- vapply(q, function(x) sum(w * stats::pbeta(x, a, b, lower.tail = lower.tail)), numeric(1))
+    Reduce(`+`, lapply(seq_along(states), function(k){
+      v[[k]] * .bt_R2_total_state_cdf(states[[k]], q, lower.tail = lower.tail)
+    }), beta)
+  }
+  log_pdf <- function(x){
+    x <- as.numeric(x)
+    # one row per value, one column per Beta component and per state
+    terms <- matrix(NA_real_, length(x), length(w) + length(states))
+    for(k in seq_along(w)){
+      terms[, k] <- log(w[[k]]) + stats::dbeta(x, a[[k]], b[[k]], log = TRUE)
+    }
+    for(k in seq_along(states)){
+      terms[, length(w) + k] <- log(v[[k]]) + .bt_R2_total_state_log_pdf(states[[k]], x)
+    }
+    top <- apply(terms, 1, max)
+    out <- top + log(rowSums(exp(terms - ifelse(is.finite(top), top, 0))))
+    out[!is.finite(top)] <- top[!is.finite(top)]
+    out[is.na(x)] <- NA_real_
+    out
+  }
+  # the means, and with 'moment = "var"' the variances, of the Beta components
+  # and the states
+  moments <- function(moment){
+    state_moments <- matrix(vapply(states, .bt_R2_total_state_moments, numeric(if(moment == "var") 2L else 1L),
+                                   moment = moment), ncol = length(states))
+    list(mean = c(a / (a + b), state_moments[1L, ]),
+         var  = if(moment == "var") c(a / (a + b) * (b / (a + b)) / (a + b + 1), state_moments[2L, ]))
+  }
+  switch(
+    method,
+    mcdf  = continuous(value) + components$atom * (as.numeric(value) >= 0),
+    mccdf = continuous(value, lower.tail = FALSE) + components$atom * (as.numeric(value) < 0),
+    mpdf  = exp(log_pdf(value)),
+    mlpdf = log_pdf(value),
+    mquant = vapply(as.numeric(value), function(p){
+      if(is.na(p)) return(NA_real_)
+      if(p < 0 || p > 1) .bt_R2_stop("Quantiles need probabilities in [0, 1].")
+      if(p >= 1) return(1)
+      if(p <= components$atom) return(0)
+      mass <- p - components$atom
+      .bt_R2_total_mixture_root(continuous, mass, min(mass / (sum(w) + sum(v)), 1), full[[1L]], full[[2L]])
+    }, numeric(1)),
+    mean = {
+      parts <- moments("mean")
+      sum(c(w, v) * parts$mean)
+    },
+    var = {
+      # the atom at zero and the components around the mixture mean
+      parts <- moments("var")
+      p <- c(components$atom, w, v) / (components$atom + sum(w) + sum(v))
+      means <- c(0, parts$mean)
+      sum(p[-1L] * parts$var) + sum(p * (means - sum(p * means))^2)
+    },
+    .bt_R2_unavailable(paste0("The '", method, "' method is unavailable for the total of a gated R-squared budget."))
+  )
 }
 
 # The root x in (0, 1/2] of sum(w * pbeta(x, a, b)) = mass (the caller
@@ -2144,6 +2484,9 @@ is.prior.R2_budget <- function(x){
 
 .bt_R2_core_method <- function(prior, method, value = NULL, ...){
 
+  if(.bt_R2_is_total_state(prior)){
+    return(.bt_R2_total_state_method(prior$total_state, method, value, prior$grid_interpolation))
+  }
   if(identical(method, "rng")){
     nodes <- .bt_R2_core_nodes(prior)
     return(unname(.bt_R2_core_draws(prior, value)[, nodes$total]))
@@ -2152,6 +2495,9 @@ is.prior.R2_budget <- function(x){
     method <- paste0("m", method)
   }
   components <- .bt_R2_core_total_components(prior)
+  if(length(components$states) > 0L){
+    return(.bt_R2_core_mixture_method(components, method, value))
+  }
   a <- components$shapes[, 1L]
   b <- components$shapes[, 2L]
   w <- components$weights
@@ -2458,8 +2804,9 @@ is.prior.R2_budget <- function(x){
 # not involve its budget (it is independent of the other conditioned priors),
 # and otherwise the mixture over the options of the event of its law in each
 # option, decomposed into the atom at zero (merged) and the continuous parts
-# (a slab of the term, the Beta components of the total), on the residual-SD
-# scale of the catalog laws.
+# (a slab of the term; the Beta components of the total and, under
+# "remove", the realized totals of its open sets), on the residual-SD scale
+# of the catalog laws.
 .bt_R2_conditioned_law <- function(prior_list, condition_event, parameter){
 
   budget <- .bt_R2_condition_budget(prior_list[[parameter]])
@@ -2485,6 +2832,11 @@ is.prior.R2_budget <- function(x){
       for(k in seq_along(total$weights)){
         components[[length(components) + 1L]] <- prior("beta", list(alpha = total$shapes[k, 1L], beta = total$shapes[k, 2L]))
         weights <- c(weights, weight * total$weights[[k]])
+      }
+      # (the realized totals of the open sets under "remove")
+      for(k in seq_along(total$states)){
+        components[[length(components) + 1L]] <- .bt_R2_total_state_prior(law, total$states[[k]])
+        weights <- c(weights, weight * total$state_weights[[k]])
       }
     }else{
       # the closed and open masses of the term as its states carry them (a
@@ -2522,22 +2874,62 @@ is.prior.R2_budget <- function(x){
 
 # A law whose R2 coefficient components evaluate the densities of prior-density
 # grids by interpolation (.bt_R2_spec_log_pdf_grid()) and cache their
-# quantiles: every exact point is a deterministic quadrature over the budget
+# quantiles, and whose realized-total states interpolate theirs likewise
+# (.bt_R2_total_state_log_pdf_grid()): every exact point is a deterministic quadrature over the budget
 # (nested for factor levels), while prior-density grids, their refinements
 # for region probabilities and their ranges need thousands of points. The
 # cache is an environment shared by the copies of the law.
 .bt_R2_grid_law <- function(law){
 
-  if(is.prior.R2(law)){
+  if(is.prior.R2(law) || .bt_R2_is_total_state(law)){
     law$grid_interpolation <- new.env(parent = emptyenv())
     return(law)
   }
   if(is.prior.mixture(law)){
     for(k in seq_along(law)){
-      if(is.prior.R2(law[[k]])) law[[k]]$grid_interpolation <- new.env(parent = emptyenv())
+      if(is.prior.R2(law[[k]]) || .bt_R2_is_total_state(law[[k]])) law[[k]]$grid_interpolation <- new.env(parent = emptyenv())
     }
   }
   law
+}
+
+# The log density of a realized-total state for prior-density grids, as
+# .bt_R2_spec_log_pdf_grid() for coefficients: a spline
+# (.bt_R2_log_pdf_spline()) in the logit of the total, in which its log density
+# is smooth (power laws at both ends), on the logits of the values extended by
+# 2 on both sides; the ends 0 and 1, the first short vectors and a spline that
+# does not validate are exact.
+.bt_R2_total_state_log_pdf_grid <- function(state, x, cache){
+
+  x <- as.numeric(x)
+  out <- rep(NA_real_, length(x))
+  inner <- !is.na(x) & x > 0 & x < 1
+  u <- stats::qlogis(x)
+  if(is.null(cache$spline) && length(unique(u[inner])) < 32L){
+    inner[] <- FALSE
+  }
+  if(any(inner)){
+    limits <- range(u[inner])
+    if(is.null(cache$spline) || limits[[1L]] < cache$lower || limits[[2L]] > cache$upper){
+      lower <- min(limits[[1L]], cache$lower) - 2
+      upper <- max(limits[[2L]], cache$upper) + 2
+      cache$spline <- .bt_R2_log_pdf_spline(function(nodes) .bt_R2_total_state_log_pdf(state, stats::plogis(nodes)),
+                                            lower, upper)
+      cache$lower  <- lower
+      cache$upper  <- upper
+    }
+    if(is.null(cache$spline)){
+      inner[] <- FALSE
+    }
+  }
+  if(any(inner)){
+    out[inner] <- cache$spline(u[inner])
+  }
+  exact <- !inner & !is.na(x)
+  if(any(exact)){
+    out[exact] <- .bt_R2_total_state_log_pdf(state, x[exact])
+  }
+  out
 }
 
 # The log density of the continuous part of a (symmetric) R2 coefficient law
@@ -2567,7 +2959,7 @@ is.prior.R2_budget <- function(x){
     if(is.null(cache$spline) || limits[[1L]] < cache$lower || limits[[2L]] > cache$upper){
       lower <- max(min(limits[[1L]], cache$lower) / 10, scale * 1e-8)
       upper <- min(max(limits[[2L]], cache$upper) * 10, scale * 1e8)
-      cache$spline <- .bt_R2_log_pdf_spline(spec, lower, upper)
+      cache$spline <- .bt_R2_log_pdf_spline(function(u) .bt_R2_spec_log_pdf(spec, exp(u)), log(lower), log(upper))
       cache$lower  <- lower
       cache$upper  <- upper
     }
@@ -2585,15 +2977,16 @@ is.prior.R2_budget <- function(x){
   out
 }
 
-# The spline of the log density of 'spec' in log |x| on [lower, upper]: 256
-# nodes uniform in log |x|, validated at every midpoint between nodes (the
-# exact log density there within 1e-6) and refined by adding the midpoints as
-# nodes (up to three times); NULL when it does not validate, and the
-# densities are then evaluated exactly.
-.bt_R2_log_pdf_spline <- function(spec, lower, upper){
+# The spline of a log density 'log_pdf' of a coordinate u (log |x| for the
+# coefficients, the logit of a realized total) on [lower, upper]: 256 nodes
+# uniform in u, validated at every midpoint between nodes (the exact log
+# density there within 1e-6) and refined by adding the midpoints as nodes (up
+# to three times); NULL when it does not validate, and the densities are then
+# evaluated exactly.
+.bt_R2_log_pdf_spline <- function(log_pdf, lower, upper){
 
-  log_nodes <- seq(log(lower), log(upper), length.out = 256L)
-  log_f <- .bt_R2_spec_log_pdf(spec, exp(log_nodes))
+  log_nodes <- seq(lower, upper, length.out = 256L)
+  log_f <- log_pdf(log_nodes)
   for(round in seq_len(4L)){
     finite <- is.finite(log_f)
     if(!all(finite)){
@@ -2601,7 +2994,7 @@ is.prior.R2_budget <- function(x){
     }
     spline <- stats::splinefun(log_nodes, log_f, method = "fmm")
     log_mid <- (log_nodes[-1L] + log_nodes[-length(log_nodes)]) / 2
-    log_f_mid <- .bt_R2_spec_log_pdf(spec, exp(log_mid))
+    log_f_mid <- log_pdf(log_mid)
     if(all(is.finite(log_f_mid)) && max(abs(spline(log_mid) - log_f_mid)) <= 1e-6){
       return(spline)
     }

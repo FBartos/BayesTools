@@ -85,6 +85,10 @@ bayestools_certification_cases <- function() {
       description = "The orbit sampler of the full-model R-squared (rule 'r2_orbit' of sampler_policy = 'default'): prior-only laws of the total, the configurations and the realized R-squared against quadrature, a Gaussian model and a model reading the full-model R-squared against the fit without a policy with a Rao-Blackwell check, the policy record through extension, parallel workers, conditional and marginal bridge sampling and the draw rebuilds, a caller's block, and the factory's declines.",
       native      = TRUE
     ),
+    `R2-total-law` = list(
+      description = "The realized R-squared of gated, spiked, partial, shared-rate and diluted R-squared budgets under gate_action = 'remove': prior-only fits against its law, and interval and point Bayes factors against an independent simulation of the prior.",
+      native      = TRUE
+    ),
     `R2-weights` = list(
       description = "R-squared budgets over row weights in live fits: prior draws and posteriors of integer weights against the expanded rows, a bridge-sampling Bayes factor of a weighted regression against independent quadrature, and binomial counts with trials against the same data as 0/1 rows.",
       native      = TRUE
