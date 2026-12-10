@@ -1085,6 +1085,11 @@ test_that("the shared readers of fitted coordinates refuse applied draws and rea
   expect_error(JAGS_extend(replaced), class = supplied)
   replaced$mcmc <- declared
   expect_identical(parameter_draws(replaced, selection), parameter_draws(fit, selection))
+  # a fit marked on itself only, not on its chains
+  marked_fit <- fit
+  posterior_metadata(marked_fit, "apply_modifiers") <- TRUE
+  expect_error(coda::as.mcmc.list(marked_fit), class = supplied)
+  expect_error(JAGS_extend(marked_fit), class = supplied)
   applied_fit <- am_fits()$applied
   replaced <- applied_fit
   replaced$mcmc <- applied_chains(applied_fit, "mu_w_variable")
@@ -1153,6 +1158,15 @@ test_that("bridge sampling reads the chains of a fit, not its other fields", {
   saved <- fit
   saved$saved_summary <- list(effective_coefficient = parameter_draws(source, am_resolve(source, "mu_z", FALSE, TRUE)))
   expect_identical(bridge(saved), logml)
+  # a fit of the runjags package (its layout: the chains in 'mcmc') with the
+  # applied chain in another field has the value of the same fit without it
+  runjags_bridge <- function(fit) JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data,
+    prior_list = list(beta = prior("normal", list(0, 1))), seed = 95, cores = 1)$logml
+  runjags_fit <- structure(list(mcmc = fit$mcmc, burnin = 150, sample = 600), class = "runjags")
+  plain <- runjags_bridge(runjags_fit)
+  expect_lt(abs(plain - expected), 0.01)
+  runjags_fit$saved_summary <- saved$saved_summary
+  expect_identical(runjags_bridge(runjags_fit), plain)
 })
 
 test_that("the samples of a fit with modifiers record them and are refused by the tables under TRUE", {

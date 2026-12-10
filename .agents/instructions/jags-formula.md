@@ -2096,8 +2096,7 @@ readers, before any coercion that drops attributes, so that one call covers
 every exported entry through it: the chains of a fit in
 `as.mcmc.list.BayesTools_fit()` (every reader of a fit) and in
 `JAGS_extend()`, which appends to them directly; draws in place of a fit in
-`.fit_to_posterior()` and, for a fit of another class, in
-`.extract_posterior_samples()`; `model_samples` in
+`.fit_to_posterior()`; `model_samples` in
 `.bt_parameter_draws_from_quantities()`; `JAGS_with_draws()`; the
 deterministic evaluator and `.bt_deterministic_draws_matrix()` (also the
 ordered spec, density kernel and gate states); the allocation and formula
