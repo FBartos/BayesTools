@@ -11,6 +11,7 @@ R2_model(
   convention = "common",
   concentration = "inherited",
   sigma = "sigma",
+  weights,
   contrast = "orthonormal"
 )
 
@@ -55,6 +56,36 @@ budget whose total is a model parameter
 and random-effect SDs are in the units of that parameter, and a non-default
 \code{sigma} is refused.}
 
+\item{weights}{the name of a numeric column of the formula data with a
+positive weight for every row, or \code{NULL} (also when omitted) for
+rows that count once. A row with weight \eqn{w_i} is \eqn{w_i}
+observations with the same predictors, each with residual SD
+\code{sigma}: the mean of these observations has variance
+\eqn{\sigma^2 / w_i}. A likelihood such as
+\code{dnorm(mu[i], w[i] / pow(sigma, 2))} is the likelihood of the row
+means; with an unknown \code{sigma}, the posterior of the single
+observations also needs their within-row sum of squares. The budget
+measures the signal over these observations with the weighted metric (see
+Details of \code{\link[=prior_R2]{prior_R2()}}): under the conditions stated there for the total
+to equal the realized R-squared (the exact law and mutually orthogonal
+blocks), the total is the R-squared of the single observations,
+\eqn{V / (V + \sigma^2)} with \eqn{V} the weighted variance of the fitted
+contributions. The trials of binomial rows are their weights: the prior of
+\code{cbind(successes, failures)} data is that of the same data as 0/1
+rows when both forms give the budget the same predictors. The
+standardization of \code{formula_scale} is unweighted: each form is
+standardized by the mean and SD of its own rows, so a standardized
+predictor in an interaction or a random slope gives another prior in the
+two forms; standardize such a predictor before the call with the mean and
+SD of the single observations instead. Weights need not be whole numbers,
+and rescaling them all by one constant leaves the prior unchanged (only
+the caller's likelihood, through \eqn{\sigma^2 / w_i}, changes): weights
+known only up to a constant, such as relative precisions, must be scaled
+by the caller to the numbers of observations they stand for. A weight of
+zero is refused rather than dropped (the row still enters the caller's
+likelihood): remove such rows from the data of the model. The budgets of
+one formula must declare the same weights.}
+
 \item{contrast}{contrast of the factor terms of the budget:
 \code{"orthonormal"} (default), \code{"meandif"}, or \code{"treatment"};
 used only when the budget contains a factor term.}
@@ -69,7 +100,9 @@ used only when the budget contains a factor term.}
 }
 \value{
 \code{R2_model()} returns an object of class \code{"R2_model"}
-with the five choices; \code{check_R2_model()} and \code{print()} return
+with the five choices, and \code{weights} after \code{sigma} when they are
+given (a specification without the field, such as one saved by an earlier
+version, has none); \code{check_R2_model()} and \code{print()} return
 their validated input invisibly.
 }
 \description{
@@ -82,6 +115,8 @@ prior distributions; one specification can serve several budgets.
 \examples{
 model <- R2_model(law = "normal", convention = "linked")
 model
+# binomial rows with their numbers of trials in the column 'trials'
+R2_model(sigma = pi / sqrt(3), weights = "trials")
 # one specification for two budgets of a formula prior list
 list(
   covariates = prior_R2(terms = c("age", "sex"), model = model,

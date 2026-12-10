@@ -201,7 +201,10 @@ BayesTools_load_JAGS_module <- function(quiet = TRUE, warn = TRUE){
     "BayesTools_decimal_read",
     "BayesTools_prepare_finite_readout",
     "BayesTools_prepare_improper_check",
-    "BayesTools_jags_threads"
+    "BayesTools_jags_threads",
+    "BayesTools_r2_orbit_reset",
+    "BayesTools_r2_orbit_report",
+    "BayesTools_r2_orbit_kernel"
   )
 }
 

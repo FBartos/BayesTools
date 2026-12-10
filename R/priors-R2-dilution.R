@@ -634,7 +634,16 @@
 # factor, before the projection (directions at or below the cut excluded),
 # tells a block whose columns are nearly dependent among themselves from one
 # that the compulsory terms nearly absorb (a large kappa_t either way).
-.bt_R2_dilution_bases <- function(X, compulsory, blocks, budget_name, center){
+#
+# With row weights w (.bt_R2_formula_weights()) the geometry is that of the
+# weighted inner product sum_i w_i a_i b_i: the constant is projected out by
+# weighted two-pass centering, and every row is then multiplied by sqrt(w_i),
+# so that the Euclidean geometry of the scaled columns is the weighted one
+# (with integer weights, that of the rows repeated w_i times). The scaled
+# matrix is factorized as an unweighted one: the columnwise backward error of
+# Householder QR does not depend on the scaling of the rows. 'n' stays the
+# number of rows, which bounds the rank of the weighted design.
+.bt_R2_dilution_bases <- function(X, compulsory, blocks, budget_name, center, weights = NULL){
 
   n <- nrow(X)
   unit_columns <- function(columns){
@@ -653,8 +662,16 @@
       power <- floor(log2(top[keep]))
       half <- ceiling(power / 2)
       M <- sweep(sweep(M, 2L, 2^-half, "*"), 2L, 2^(half - power), "*")
-      M <- sweep(M, 2L, colMeans(M))
-      M <- sweep(M, 2L, colMeans(M))
+      if(is.null(weights)){
+        M <- sweep(M, 2L, colMeans(M))
+        M <- sweep(M, 2L, colMeans(M))
+      }else{
+        M <- sweep(M, 2L, colSums(M * weights) / sum(weights))
+        M <- sweep(M, 2L, colSums(M * weights) / sum(weights))
+      }
+    }
+    if(!is.null(weights)){
+      M <- M * sqrt(weights)
     }
     M <- sweep(M, 2L, apply(abs(M), 2L, max), "/")
     sweep(M, 2L, sqrt(colSums(M^2)), "/")
@@ -1024,11 +1041,12 @@
 # probabilities. The reported ambiguity bounds the effect of the numerical
 # rank decisions and of the determinant errors; the ordinary rounding of the
 # normalization (about 1e-15) is not part of it.
-.bt_R2_dilution_table <- function(budget, gates, design, X, omega){
+.bt_R2_dilution_table <- function(budget, gates, design, X, omega, weights = NULL){
 
   K <- gates$K
   label <- function(term) gsub("__xXx__", ":", term, fixed = TRUE)
-  geometry <- .bt_R2_dilution_bases(X, design$compulsory_columns, design$blocks, budget$name, design$intercept)
+  geometry <- .bt_R2_dilution_bases(X, design$compulsory_columns, design$blocks, budget$name, design$intercept,
+                                    weights)
   always <- K + seq_along(design$always_open)
   determinants <- .bt_R2_dilution_log_determinants(geometry, K, always)
   G <- determinants$gates
@@ -1132,9 +1150,11 @@
 
 # The dilution of a budget at binding: the gate structure 'gates' with its
 # configuration table (gates$dilution). Called by .bt_R2_bind_formula() for a
-# budget with a positive exponent.
+# budget with a positive exponent, with the row weights 'weights' of the
+# budget (NULL for unweighted rows).
 .bt_R2_dilution_bind <- function(budget, gates, budget_terms, prior_list, budgets, parameter,
-                                 model_matrix, terms_indexes, model_terms, multiplier_context = NULL){
+                                 model_matrix, terms_indexes, model_terms, multiplier_context = NULL,
+                                 weights = NULL){
 
   omega <- .bt_R2_budget_dilution(budget)
   if(is.null(gates) || gates$K == 0L){
@@ -1152,7 +1172,7 @@
   X <- unclass(as.matrix(model_matrix))
   attr(X, "assign") <- NULL
   attr(X, "contrasts") <- NULL
-  table <- .bt_R2_dilution_table(budget, gates, design, X, omega)
+  table <- .bt_R2_dilution_table(budget, gates, design, X, omega, weights)
   # (the laws of the character multipliers, which a rebuild of the fitted
   # design replays: .bt_R2_dilution_multiplier_context())
   if(!is.null(design$multipliers)){

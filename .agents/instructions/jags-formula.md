@@ -621,6 +621,74 @@ rejection could silently truncate the target). With the defaults
 the model text and data handed to rjags are those of a fit without
 declarations.
 
+The orbit sampler of the full-model R-squared is the rule `r2_orbit` of
+`sampler_policy = "default"` (the sampler policy paragraph below; measured on
+MetaCentrum, `research/budget-samplers/README.md`, "Orbit campaign"). Under the
+rule `JAGS_fit()` declares every R-squared core that removes and has at least
+two units, absent-only cores included, with
+`BayesTools_orbit_<k> ~ dbt_r2_orbit(<total>_variable, <eta>[1:U],
+c(<open_u>, ...), c(a, b), c(<alpha_u>, ...), <k>)`
+(`R/JAGS-sampler-r2-orbit.R`); without a policy and under `"jags"` nothing is
+declared, and a prior list without such a core declares nothing. The factory
+`BayesTools::R2Orbit` (`src/samplers/BTR2Orbit.h`), tried before the other
+module factories, verifies an untruncated `dbeta` total and `dgamma(shape, 1)`
+coordinates with fixed parameters equal to the declaration, embeds the samplers the later
+factories give the core (and the free nodes of its declared blocks), and after
+them proposes a move that keeps W_o and the open shares p_O: E' ~ Gamma(A),
+the open share S' from p(S | W_o) (an exact Beta draw at a = A, otherwise
+three slice steps in logit S), q_C' ~ Dirichlet, accepted with the
+likelihood ratio of the core's stochastic children. The ratio is 1 when only
+the budget's own coefficients read the core; another node that reads the
+full total, an `eta` or an allocation (such as
+`R2_model(sigma = "<total>_full")` of a second formula, or user syntax) can
+make the move reject (its ratio can also exceed 1). It
+declines with a recorded reason otherwise, also a core with a claimed node
+that is a parent of an observed `sum` or `dsum` (directly or through
+deterministic nodes): JAGS samples all the parents of such a constraint in
+one sampler of its own, which the factories offered only the claimed nodes
+cannot make. A hand-written declaration whose total is observed or fixed is
+not examined (the factory starts from free totals): it leaves no decline,
+and its record would have the status `"not reported"`; public inputs cannot
+produce one, since data that supplies a generated total and syntax that
+defines one are refused (syntax may read it). A budget whose total or
+coordinates user syntax censors (`dinterval`) can fail to initialize under
+`"default"` ("Node inconsistent with parents"): JAGS's censoring sampler
+(`bugs::Censored`) needs the censored node to have no other stochastic
+child, and the marker is one; such a model is fitted with
+`sampler_policy = NULL` (a known limit, not handled).
+`attr(fit, "sampler_declarations")$r2_orbit` records each
+declaration, the decision, the embedded samplers and the move's counters
+(adaptation, burn-in and sampling; summed over workers and the runs that
+report them). The decision is that of the latest run, `"not reported"` for
+a core it does not report: an extension compiles the model again and the
+factory decides again; a run that continued the compiled models of the
+previous one keeps the earlier decision of every core and adds its
+counters (the native store drops a decline R has read once another model is
+compiled). Parallel workers of one run that decide differently (status,
+reason, or an owner's embedded samplers and number of claimed nodes), or a
+core that only some workers report, give the status `"mixed"` with each
+worker's decision as the reason, and no embedded samplers or claimed count
+where the workers' values differ (`.bt_r2_orbit_workers()`,
+`.bt_r2_orbit_runs()`). A fit that ends with an error records every core as
+`"not reported"`; a `JAGS_extend()` call that returns its input fit (no
+extension succeeded) keeps the input's record. The native store
+keys decisions and counters by a compile generation that R starts before it
+compiles a model and keeps with it (`.bt_r2_orbit_reset()`, attribute
+`r2_orbit_generation`), so a model compiled in between, such as a fit inside a
+`runtime_report` callback, leaves another model's counters alone; markers that
+share an id are all declined (every marker of the model counts, on each of
+the factory's passes).
+The posterior of the compiled model is unchanged: every child of the
+budget's own likelihood reads `(r, eta)` only through `(W_o, p_O)`, and the
+move changes only the coordinates these leave free (`E`, `S` at fixed `W_o`,
+`q_C`), drawing `E` and `q_C` exactly from their conditionals and `S` exactly
+at `a = A` or by slice steps that leave its conditional invariant. The
+proposal is reversible under the prior of `(r, eta)` and accepted with the
+likelihood ratio of every stochastic child (also another node that reads the
+total or a coordinate), so the move is a valid update of the full
+conditional. A fit without the rule has the
+model text, samplers and draws of a fit without the sampler.
+
 The sampler policy (`sampler_policy` of `JAGS_fit()`,
 `R/JAGS-sampler-policy.R`; decided by the maintainer on 2026-12-04) is `NULL`,
 `"default"` or `"jags"`. `NULL`
@@ -632,7 +700,7 @@ functions (a `sampler_blocks` function, the `sampler_joint` callback) are not
 called. It names those set to a non-default value in the record, without a
 warning, and applies no rule. A model whose assembled syntax uses a sampler
 marker distribution of the module (`.bt_sampler_marker_distributions`:
-`dbt_gate`, `dbt_block`; after `~`, comments excluded) or calls a tag
+`dbt_gate`, `dbt_block`, `dbt_r2_orbit`; after `~`, comments excluded) or calls a tag
 function of its finite sampler (`.bt_sampler_finite_functions`) is refused under
 `"jags"` with `BayesTools_sampler_policy_error` before any backend work
 (`.bt_sampler_policy_check_markers()`); the scientific distributions of the
@@ -651,14 +719,23 @@ constructor's default): the formula compiles exactly as under
 filling rule `NULL` is resolved to `"noncentered"` at the entry of
 `.bt_JAGS_formula_compile()` (`.bt_prior_random_resolve()`), before any reader
 of the object; no fit stores a `prior_random()` object, so stored fits of calls
-without a policy are unchanged. The rule set of `"default"` is empty until
+without a policy are unchanged. The rule set of `"default"` lacks it until
 the maintainer adds the mean-centering rule after a MetaCentrum run over
 glmmBMA's battery and RoBMA's scenarios; tests reach it by mocking
-`.bt_sampler_policy_rules()`. A fit under a policy stores
-`attr(fit, "sampler_policy")`: `name`, `rules` (the rule names that applied),
+`.bt_sampler_policy_rules()`. Rule `r2_orbit` (the rule set of `"default"`)
+declares the eligible R-squared cores to the orbit sampler (above); a model
+without one compiles as without a policy. A caller's `sampler_blocks`,
+`sampler_gates` and `sampler_joint` keep their samplers, which the orbit
+sampler embeds for the core's nodes and any declared block containing one.
+A fit under a policy stores `attr(fit, "sampler_policy")`: `name`, `rules` (the rule names that applied),
 `choices` (`rule`, `parameter`, `target`, `value`, `replaced`, `reason`; one
-row per sampled block that took a filled parameterization, in design order)
-and `ignored`; error fits keep it too. A choice of a rule is traced through
+row per core declared under `r2_orbit` with the formula `parameter` that owns
+it (`NA` for a budget bound outside the fit's formulas, such as the priors of
+a `JAGS_formula()` output passed to `JAGS_fit()`; the declaration stores the
+same), the core's prior name as `target`, `value = "orbit"`, `replaced = NA` and the
+number of units in `reason`, then one row per sampled block that took a
+filled parameterization, in design order; `rules` names `r2_orbit` only when
+it declared a core) and `ignored`; error fits keep it too. A choice of a rule is traced through
 the record's `choices$rule`; `JAGS_sampler_sources()` is unchanged in step 1
 and does not report the policy. The rule set may change between
 versions, so no rebuild or extension executes a rule; the fitted design is
@@ -678,9 +755,13 @@ Restarts reuse the compiled model call, so the rule set is read once per
 `JAGS_fit()` call. `.bt_sampler_policy_fit_record()` checks a record before
 the bridge rebuild and the extension use the fit, with
 `BayesTools_refit_required` when it fails: the outer shape, character
-`choices` columns without `NA` in `rule`, `parameter`, `target` and `value`,
-each `choices$rule` in `rules`, `ignored` within the five argument names
-(`.bt_sampler_policy_ignorable`), and each choice row naming a sampled block
+`choices` columns without `NA` in `rule`, `target` and `value` nor in the
+`parameter` of a row of another rule than `r2_orbit`, each `choices$rule` in
+`rules`, `ignored` within the five argument names
+(`.bt_sampler_policy_ignorable`), each `r2_orbit` row naming the pair of
+formula and core of one declaration of
+`attr(fit, "sampler_declarations")$r2_orbit` (its formula `NA` or with a
+fitted design) with `value = "orbit"`, and each other choice row naming a sampled block
 of the fitted design of `parameter` with `parameterization_origin =
 "default"` and `parameterization_resolved` equal to `value`.
 
@@ -909,7 +990,8 @@ stores no mode or codes. An explicit attribute must give the fitted codes,
 otherwise it stops with `BayesTools_formula_transform_unavailable`
 (`coding_mismatch`), also through `JAGS_bridgesampling()`.
 `JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
-its columns and basis up to the order of the terms and gives the draws the
+its columns and basis up to the order of the terms (but a `prior_R2()`
+budget's in the fitted order, below) and gives the draws the
 model they were fitted with: a rebuild evaluates existing draws, so inputs that
 only spell that model otherwise (another prior of a sampled SD or correlation,
 another parameterization) are accepted and exact
@@ -957,7 +1039,29 @@ only with the fitted priors (bridge-sample the fit, or give
 `JAGS_bridgesampling()` the formula inputs with the fit, which compares the
 priors). The refusals name only the inputs the draws were fitted with,
 since draws without a design are evaluated under the supplied inputs
-unchecked. The check does not cover the standardization or the grouping-factor
+unchecked. For `prior_R2()` budgets the supplied inputs must also compile to
+budgets that bind the draws as the fitted ones and took the same constants
+from the data rows and their weights
+(`.bt_formula_rebuilt_R2_budget_check()`), otherwise
+`BayesTools_refit_required` names the budget and the part in plain words. It
+compares per budget, by name (a budget of one unit with an external total and
+no split entry has no prior-list entry, `.bt_R2_source_anchor()`, and is read
+from the `sd_binding$R2` of its block): its owned fixed terms by
+`.bt_R2_term_key()` (`x:f` is `f:x`) with their numbers of units, and its
+owned blocks; the order of what the draws hold by position (the allocation
+units when two or more, the random children of a unit when two or more, the
+gated terms, and a spike on the total); the kind of its variance source (its
+own total, or an external parameter by name); a fixed share fixed to a point
+on either side by its value; and the data constants at `1e-8`: each term's
+metric by its scales `sqrt(diag)` relatively and its correlations absolutely
+(so the zero entries of a balanced design carry no noise), the owned blocks'
+second moments relatively, and a diluted budget's `log_D` by difference when
+both have one. So reordered rows and rescaled weights pass, and other data
+constants, another positional order, gated set or source are refused (owned
+blocks under different terms may be listed in another order, random-only
+units may not); a formula without a budget keeps accepting reordered terms.
+The returned draws carry the supplied budgets, as the other supplied priors.
+The design check does not cover the standardization or the grouping-factor
 levels and their order; the caller supplies the `formula_scale` and data the
 draws were fitted with. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
@@ -1829,7 +1933,10 @@ are unchanged.
 A diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
 fitted model matrix (after `formula_scale`; directions present in every
 configuration are projected out, the intercept only when it is uncertain and
-then by two-pass centering) and keeps every existing node. The joint columns
+then by two-pass centering) and keeps every existing node. With row weights
+the centering is weighted and the rows are multiplied by `sqrt(w)` before
+the reduction, so the Euclidean geometry is the weighted one; the room
+`n - rank` keeps the row count. The joint columns
 are reduced to a small factor by a tree of Householder QRs over row chunks
 of `max(h0, 2 p)` rows (`.bt_R2_dilution_reduce()`,
 `.bt_R2_dilution_leaf_height`); numerical ranks and log-determinant errors

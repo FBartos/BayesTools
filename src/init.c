@@ -25,6 +25,9 @@ extern SEXP BayesTools_decimal_read(SEXP text);
 extern SEXP BayesTools_prepare_finite_readout(void);
 extern SEXP BayesTools_prepare_improper_check(void);
 extern SEXP BayesTools_jags_threads(SEXP libraries, SEXP threads);
+extern SEXP BayesTools_r2_orbit_reset(void);
+extern SEXP BayesTools_r2_orbit_report(SEXP generation, SEXP clear);
+extern SEXP BayesTools_r2_orbit_kernel(SEXP parameters, SEXP start, SEXP n, SEXP steps, SEXP slice);
 
 static const R_CallMethodDef callMethods[] = {
   {"BayesTools_lkj_cholesky_from_u", (DL_FUNC) &BayesTools_lkj_cholesky_from_u, 2},
@@ -51,6 +54,9 @@ static const R_CallMethodDef callMethods[] = {
   {"BayesTools_prepare_finite_readout", (DL_FUNC) &BayesTools_prepare_finite_readout, 0},
   {"BayesTools_prepare_improper_check", (DL_FUNC) &BayesTools_prepare_improper_check, 0},
   {"BayesTools_jags_threads",        (DL_FUNC) &BayesTools_jags_threads,        2},
+  {"BayesTools_r2_orbit_reset",      (DL_FUNC) &BayesTools_r2_orbit_reset,      0},
+  {"BayesTools_r2_orbit_report",     (DL_FUNC) &BayesTools_r2_orbit_report,     2},
+  {"BayesTools_r2_orbit_kernel",     (DL_FUNC) &BayesTools_r2_orbit_kernel,     5},
   {NULL, NULL, 0}
 };
 

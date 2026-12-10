@@ -1082,7 +1082,18 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' agree in every column both data sets hold cannot be told apart without
 #' their row names, so \code{fitted_rows} is the route for other orders.
 #' Otherwise the draws stop with an error of class
-#' \code{BayesTools_refit_required}. A rebuilt source with the name, shape,
+#' \code{BayesTools_refit_required}, as they do when the [prior_R2()] budgets
+#' that the inputs compile to do not bind the draws as the fitted budgets do
+#' (the owned terms, an interaction in any order of its variables, with their
+#' numbers of allocation units, the owned random-effect blocks, the order of
+#' the allocation units, of the random children of a term, and of the gated
+#' terms, a spike on the total, the kind of total and the name of an external
+#' one, and a fixed share fixed to a point) or did not take the same
+#' constants from the data rows and their weights (the metric of each term,
+#' the second moments of the owned blocks, and the log-determinants of a
+#' diluted budget; numbers agree within \code{1e-8}, so that reordered rows
+#' and proportionally rescaled weights are accepted). A rebuilt source with
+#' the name, shape,
 #' and declared \code{inputs} of a fitted \code{parameter_source(values = )}
 #' source of the same block or variance allocation keeps the fitted
 #' \code{values} function; the supplied one is not used. Draws without a
@@ -1198,7 +1209,8 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   # (.bt_formula_rebuild_fitted_source_values()), and keep their coefficients
   # only if the rebuilt design has the carried columns, their coding, block
   # properties, and expression() terms (.bt_formula_rebuilt_design_check();
-  # the standardization and the grouping levels come from the caller). The
+  # the standardization and the grouping levels come from the caller) and
+  # R-squared budgets (.bt_formula_rebuilt_R2_budget_check()). The
   # expression() terms are then those the
   # draws were fitted with (a fit saved before wrote the rounded text of the
   # supplied terms). An undeclared top-level random-effect parameterization
@@ -1235,6 +1247,7 @@ JAGS_formula_draws <- function(draws, formula, parameter, data, prior_list,
   if(!is.null(rebuild)){
     output$formula_design <- .bt_formula_rebuild_fitted_source_values(carried_design, output$formula_design)
     .bt_formula_rebuilt_design_check(carried_design, output$formula_design, "JAGS_formula_draws()", formula)
+    .bt_formula_rebuilt_R2_budget_check(carried_design, output$formula_design, "JAGS_formula_draws()")
     if(length(carried_design$transformed_terms) > 0L){
       output$formula_design$transformed_terms    <- carried_design$transformed_terms
       output$formula_design$expression_rendering <- carried_design$expression_rendering

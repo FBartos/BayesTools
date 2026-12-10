@@ -7,6 +7,7 @@
 #include "distributions/DBTMoment.cc"
 #include "distributions/DBTInvMoment.cc"
 #include "distributions/DBTSamplerMarker.cc"
+#include "distributions/DBTR2OrbitMarker.cc"
 #include "functions/BTLKJCholesky.cc"
 #include "gamma/BTGammaCore.cc"
 #include "invgamma/BTInvGammaCore.cc"
@@ -17,3 +18,4 @@
 #include "samplers/BTFactorSlice.cc"
 #include "samplers/BTFiniteReadout.cc"
 #include "samplers/BTImproperCheck.cc"
+#include "samplers/BTR2Orbit.cc"
