@@ -522,8 +522,8 @@
     # (one multiplier of every column the two rows combine, certified
     # nonzero, scales their covariance by its square and cancels in the
     # correlation: it is read from the declared covariance of those rows,
-    # with no multiplier of the block)
-    common <- length(declarations) == 1L && .bt_apply_modifiers_nonzero(declarations[[1L]], laws)
+    # with no multiplier of the block; certified nonzero above: not undecided)
+    common <- length(declarations) == 1L && !undecided
     return(list(route = if(common) "common" else "effective", declared_law = TRUE, declarations = list(),
                 owner = NA_character_, power = 1L, sd = FALSE, sign = FALSE,
                 nodes = if(common || is.null(nodes)) character() else nodes,
