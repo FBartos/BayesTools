@@ -386,10 +386,12 @@
 #'   declared law unless a multiplier of the pair is JAGS data (so
 #'   [parameter_mixed_posterior()] and `parameter_transform()` serve it as
 #'   declared), and its draws are read from the effective covariance of its
-#'   two rows, equal to the declared ones to rounding. A pair whose one
-#'   multiplier is not certified nonzero (a monitored node such as
-#'   `m <- step(d)`) is read with it on both scales: undefined (`NA`) where
-#'   it is zero, and not served as declared. An applied original-scale quantity of a block whose
+#'   two rows, equal to the declared ones to rounding. A correlation with a
+#'   multiplier that is not certified nonzero (a monitored node such as
+#'   `m <- step(d)`), shared by the sides of its pair or by the columns of a
+#'   structured block (its `rho` and the pairwise correlations of `cs()` and
+#'   `hcs()`), is read with it on both scales: undefined (`NA`) where it is
+#'   zero, and not served as declared. An applied original-scale quantity of a block whose
 #'   original-scale map is not identified is refused (class
 #'   `BayesTools_formula_transform_unavailable`); variance and allocation
 #'   shares, quantities without a modifier, the intercepts, R-squared
@@ -7760,7 +7762,15 @@ parameter_transform_jacobian <- function(values, transform){
     return(summary$values[, match])
   }
   if(identical(evaluator, "rho")){
-    return(.bt_random_effect_summary_rho_samples(random_term, model_samples))
+    values <- .bt_random_effect_summary_rho_samples(random_term, model_samples)
+    # (applied, the effective route: the one multiplier of the block is not
+    # certified nonzero, and rho is undefined where it is zero)
+    for(multiply_by in if(effective) unique(random_term$sd_multiply_by[lengths(random_term$sd_multiply_by) > 0L])){
+      multiplier <- .bt_random_effect_sd_multiplier_values(multiply_by, random_term, length(values),
+                                                           model_samples, prior_list)
+      values[multiplier == 0] <- NA_real_
+    }
+    return(values)
   }
   if(identical(evaluator, "correlation")){
     complete <- .bt_random_effect_summary_complete_scaled_samples(

@@ -614,6 +614,46 @@ test_that("a multiplier of a pair that is not certified nonzero leaves its corre
   }
 })
 
+# a fit of 'random' whose multiplier is the monitored node 'm <- step(delta)'
+am_fit_step <- function(formula, random){
+  suppressWarnings(suppressMessages(JAGS_fit(
+    "model{ m <- step(delta); for(i in 1:N){ y[i] ~ dnorm(mu[i], 1/pow(sigma, 2)) }}",
+    data = list(y = 0.3 * am_data$data$x + sin(seq_len(am_data$n)), N = am_data$n),
+    prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf)), delta = prior("normal", list(0, 1))),
+    formula_list = list(mu = formula), formula_data_list = list(mu = am_data$data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)))),
+    formula_scale_list = list(mu = list(x = TRUE)), formula_random_prior_list = list(mu = random),
+    add_parameters = "m", chains = 1, adapt = 100, burnin = 150, sample = 200, seed = 1)))
+}
+
+test_that("a multiplier of a structured block that is not certified nonzero leaves its rho undefined where it is zero", {
+
+  # 'm <- step(delta)' multiplies the SDs of a cs() and of an hcs() block:
+  # their rho and its pairwise aliases are read with it on both scales, the
+  # declared rho where m is 1 and undefined where it is 0, and are not
+  # served as declared
+  sd_prior <- prior("normal", list(0, 0.1), list(0, Inf))
+  for(formula in list(~ x + cs(f | g), ~ x + hcs(f | g))){
+    fit <- am_fit_step(formula, prior_random(sd = am_scaled(sd_prior, "m")))
+    samples <- am_posterior(fit)
+    zero <- samples[, "m"] == 0
+    expect_true(any(zero) && any(!zero))
+    for(scale in c(FALSE, TRUE)){
+      declared <- am_draws(fit, "(mu) cor", scale)
+      for(name in c("(mu) cor", "(mu) cor(f[a],f[b])")){
+        applied <- am_draws(fit, name, scale, TRUE)
+        expect_identical(is.na(applied), unname(zero))
+        am_expect_close(applied[!zero], declared[!zero])
+      }
+      selection <- am_resolve(fit, "(mu) cor", scale, TRUE)
+      expect_error(parameter_mixed_posterior(fit, selection, transform_scaled = scale),
+                   class = "BayesTools_apply_modifiers_unsupported")
+      expect_error(parameter_draws(fit, selection, model_samples = samples[, colnames(samples) != "m", drop = FALSE]),
+                   "'m'", class = "BayesTools_apply_modifiers_missing")
+    }
+  }
+})
+
 test_that("indexed and point-prior multipliers are read by their coordinates", {
 
   # 'v[1]' on the intercept and 'v[2]' on z, a point prior 'h' on the

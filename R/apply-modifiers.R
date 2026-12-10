@@ -487,9 +487,10 @@
         names(.bt_formula_state_constants(.bt_apply_modifiers_formula_scale(fit, parameter))))
     }, logical(1))
     # (one multiplier of both sides cancels where it is nonzero: one that is
-    # not certified nonzero, an undecided law, leaves a pair correlation
-    # undefined where it is zero; the effective route below)
-    undecided <- length(declarations) == 1L && identical(key$evaluator, "correlation") &&
+    # not certified nonzero, an undecided law, leaves a pair correlation or
+    # the 'rho' of a structured block undefined where it is zero; the
+    # effective route below)
+    undecided <- length(declarations) == 1L && key$evaluator %in% c("correlation", "rho") &&
       !.bt_apply_modifiers_nonzero(declarations[[1L]], laws)
     sign_free <- (identical(row$type, "total") && is.null(combined)) ||
       (length(declarations) == 1L && !undecided) ||

@@ -2153,7 +2153,9 @@ applied correlations are the declared ones times the signs of the multipliers
 of the pair (`modifier$sign`), and a correlation whose multiplier product is
 certified positive from the declarations, or whose sides share one
 multiplier certified nonzero (`.bt_apply_modifiers_nonzero()`), has no
-modifier on the fitted scale. A multiplier shared by the sides of a pair
+modifier on the fitted scale. A multiplier shared by the sides of a pair,
+or by the columns of a structured block (its `rho`, evaluator `"rho"`, and
+the pairwise aliases of `cs()` and `hcs()`),
 that is neither certified nonzero nor gated (an undecided law, such as a
 monitored node `m <- step(d)`) keeps the effective route on both scales:
 it is read, the correlation is undefined (`NA`) where it is zero, and it

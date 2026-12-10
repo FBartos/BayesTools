@@ -102,10 +102,12 @@ multiplier of its block; otherwise it keeps its
 declared law unless a multiplier of the pair is JAGS data (so
 \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} and \code{parameter_transform()} serve it as
 declared), and its draws are read from the effective covariance of its
-two rows, equal to the declared ones to rounding. A pair whose one
-multiplier is not certified nonzero (a monitored node such as
-\code{m <- step(d)}) is read with it on both scales: undefined (\code{NA}) where
-it is zero, and not served as declared. An applied original-scale quantity of a block whose
+two rows, equal to the declared ones to rounding. A correlation with a
+multiplier that is not certified nonzero (a monitored node such as
+\code{m <- step(d)}), shared by the sides of its pair or by the columns of a
+structured block (its \code{rho} and the pairwise correlations of \code{cs()} and
+\code{hcs()}), is read with it on both scales: undefined (\code{NA}) where it is
+zero, and not served as declared. An applied original-scale quantity of a block whose
 original-scale map is not identified is refused (class
 \code{BayesTools_formula_transform_unavailable}); variance and allocation
 shares, quantities without a modifier, the intercepts, R-squared
