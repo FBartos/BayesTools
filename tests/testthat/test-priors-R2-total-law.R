@@ -97,17 +97,19 @@ skip_if_not_test_profile("unit")
 # E[T^j] of one open set over the percentiles u of r ~ Beta(a, b) and v of
 # S ~ Beta(open, A - open) (1 - r from the opposite tail): a bounded
 # integrand for wide laws, whose densities diverge at both ends; with
-# 'complement = TRUE' E[(1 - T)^j], for laws near one
+# 'complement = TRUE' E[(1 - T)^j], for laws near one (small moments, so a
+# relative tolerance only)
 .R2_total_ref_percentile_moment <- function(j, a, b, open, A, complement = FALSE){
+  abs_tol <- if(complement) 0 else 1e-10
   inner <- function(u) vapply(u, function(u){
     r <- stats::qbeta(u, a, b)
     rest <- stats::qbeta(u, b, a, lower.tail = FALSE)
     stats::integrate(function(v){
       rs <- r * stats::qbeta(v, open, A - open)
       ((if(complement) rest else rs) / (rest + rs))^j
-    }, 0, 1, rel.tol = 1e-10, subdivisions = 1000L)$value
+    }, 0, 1, rel.tol = 1e-10, abs.tol = abs_tol, subdivisions = 1000L)$value
   }, numeric(1))
-  stats::integrate(inner, 0, 1, rel.tol = 1e-10, subdivisions = 1000L)$value
+  stats::integrate(inner, 0, 1, rel.tol = 1e-10, abs.tol = abs_tol, subdivisions = 1000L)$value
 }
 # Bounds of the mean and variance of T = X / (1 + X), X = W S with
 # W ~ BetaPrime(a, b) and S ~ Beta(open, A - open) independent, from
