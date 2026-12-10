@@ -10,8 +10,10 @@ static_assert(JAGS_MAJOR >= 5, "BayesTools requires JAGS 5.0.0 or later");
 #include "distributions/DBTInvMoment.h"
 #include "functions/BTLKJCholesky.h"
 #include "distributions/DBTSamplerMarker.h"
+#include "distributions/DBTR2OrbitMarker.h"
 #include "samplers/BTGatedSlice.h"
 #include "samplers/BTFactorSlice.h"
+#include "samplers/BTR2Orbit.h"
 #include "samplers/BTFiniteReadout.h"
 #include "samplers/BTImproperCheck.h"
 
@@ -45,12 +47,16 @@ namespace jags {
       insert(new BTLKJCorr);
       insert(new DBTSamplerMarker(gate_marker_name));
       insert(new DBTSamplerMarker(block_marker_name));
+      insert(new DBTR2OrbitMarker);
       // Process-lifetime sampler factories that this destructor never deletes.
       // JAGS tries a factory inserted later first, so the block factory is tried
       // before the gated one; a gated node stays out of blocks because the block
-      // factory skips every node with a gate marker.
+      // factory skips every node with a gate marker. The orbit factory is tried
+      // before both: it embeds the samplers that the factories after it make for
+      // the nodes it claims (src/samplers/BTR2Orbit.h).
       insert(gated_slice_factory());
       insert(factor_slice_factory());
+      insert(r2_orbit_factory());
       // Makes no sampler; tried first of the module's factories, and moved to
       // the front of all of them before a model with an improper prior is
       // compiled (BayesTools_prepare_improper_check()).

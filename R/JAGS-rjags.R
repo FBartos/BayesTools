@@ -84,9 +84,12 @@
     }
     if(!is.null(probability_plan)) .bt_rjags_prepare_finite_readout()
     if(grepl("dbt_jeffreys_", model, fixed = TRUE)) .bt_rjags_prepare_improper_check()
+    # the orbit sampler's report of this model, read with the model
+    generation <- .bt_r2_orbit_reset()
     connection <- textConnection(model)
     on.exit(close(connection))
     live_model <- .bt_rjags_model(connection, data, inits, silent)
+    attr(live_model, "r2_orbit_generation") <- generation
     # in the type of 'adapt' (the range checks of the callers keep an integer
     # product within the integer range)
     adapt_iterations <- adapt * if(is.integer(adapt)) as.integer(thin) else thin
@@ -223,6 +226,9 @@
     out$sampler_probabilities <- attr(draws, "sampler_probabilities", exact = TRUE)
     attr(out$mcmc, "sampler_probabilities") <- NULL
   }
+  # the decisions and counters of the orbit sampler in this model (NULL
+  # without its declarations)
+  out$r2_orbit <- .bt_r2_orbit_take(attr(live_model, "r2_orbit_generation", exact = TRUE))
   out
 }
 
@@ -557,6 +563,7 @@
       merge_draws(values)
     }), probability_plan$node)
   }
+  merged$r2_orbit <- .bt_r2_orbit_workers(lapply(out, "[[", "r2_orbit"))
   merged
 }
 
@@ -569,6 +576,8 @@
     readiness = readiness)
   record <- out$burnin_check
   out$burnin_check <- NULL
+  r2_orbit <- out$r2_orbit
+  out$r2_orbit <- NULL
   # The burn-in actually run, in draws at the fit's thinning: the requested
   # one and the extensions of the readiness check, in the type the burn-in
   # was given (the range check of the extensions keeps an integer sum within
@@ -600,6 +609,7 @@
     rjags = as.character(utils::packageVersion("rjags")))
   class(out) <- "BayesTools_fit"
   attr(out, "burnin_check") <- record
+  attr(out, "r2_orbit_report") <- r2_orbit
   out
 }
 
@@ -675,6 +685,9 @@
   fit$end_state <- out$end_state
   fit$samplers <- out$samplers
   fit$samplers_by_worker <- out[["samplers_by_worker"]]
+  # (a run that continued the live model keeps its decisions)
+  attr(fit, "r2_orbit_report") <- .bt_r2_orbit_runs(attr(fit, "r2_orbit_report", exact = TRUE), out$r2_orbit,
+                                                    continued = !is.null(fit[["live_model"]]))
   fit$live_model <- out$live_model
   fit
 }

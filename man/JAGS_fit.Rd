@@ -562,9 +562,25 @@ explicit top-level \code{prior_random(parameterization = )},
 \code{sampler_blocks}, \code{sampler_gates} and \code{sampler_joint} take
 precedence. The rule set of \code{"default"} may gain rules between
 versions of BayesTools, so a seeded fit under it is reproducible within a
-version; a fit records what applied. In this version the rule set is
-empty, and a fit under \code{"default"} equals the fit without a policy
-except for its record. \code{"jags"} is the way back to the stock samplers
+version; a fit records what applied. In this version the rule set has
+one rule: a \code{\link[=prior_R2]{prior_R2()}} budget under \code{gate_action = "remove"} with
+at least two units whose model can lack some of its terms (inclusion
+gates, a spike-and-slab total, or terms the formula lacks) gets a
+sampler that redraws the part of the budget held by closed and absent
+terms, which the likelihood does not see. The posterior is the same, and
+the full-model R-squared \code{<name>{full}} mixes faster.
+\code{attr(fit, "sampler_declarations")$r2_orbit} records each such
+budget, the sampler's decision in its \code{status} (\code{"owned"};
+\code{"declined"}, with the \code{reason}; \code{"mixed"}, when parallel
+workers decided differently; or \code{"not reported"}, when the run gave
+no decision for the budget, as in a fit that ended with an error), and
+the sampler's counters. A model whose syntax censors such a budget's full-model
+R-squared or its coordinates with \code{dinterval} can fail to initialize
+under \code{"default"}, because the censoring sampler of JAGS needs the
+censored node to have no other stochastic child; fit it with
+\code{sampler_policy = NULL}. Other fits
+under \code{"default"} equal the fit without a policy except for its
+record. \code{"jags"} is the way back to the stock samplers
 of JAGS: no sampler of the BayesTools JAGS module and no policy
 parameterization. The \code{sampler_gates}, \code{sampler_blocks},
 \code{sampler_joint}, \code{sampler_probabilities} and
@@ -573,7 +589,7 @@ set aside: they are not used, so their references to model nodes are not
 checked and their functions are not called. Those that were set are
 named in the record, without a warning. A model syntax that uses the
 sampler marker distributions of the module (\code{dbt_gate},
-\code{dbt_block}) or calls its sampler tag functions
+\code{dbt_block}, \code{dbt_r2_orbit}) or calls its sampler tag functions
 (\code{bt_finite_tag}, \code{bt_finite_witness_tag}) is refused with a
 \code{BayesTools_sampler_policy_error}; its other distributions stay
 available. Parameterizations declared in
@@ -584,8 +600,12 @@ policy, the \code{rules} that applied, the \code{choices} the rules made
 (a data frame with one row per choice, with its \code{rule}, the formula
 \code{parameter}, the \code{target} block or parameter, the chosen
 \code{value}, the value it \code{replaced}, and the \code{reason}; no rows
-when no rule made a choice) and the sampler arguments that \code{"jags"}
-\code{ignored}. Nothing that extends or rebuilds a fit applies a rule:
+when no rule made a choice; a budget that the R-squared rule applied to
+has the \code{rule} \code{"r2_orbit"}, the formula that owns it as
+\code{parameter} (\code{NA} for a budget bound outside the fit's
+formulas), its prior name as \code{target}, the
+\code{value} \code{"orbit"} and nothing \code{replaced}) and the sampler
+arguments that \code{"jags"} \code{ignored}. Nothing that extends or rebuilds a fit applies a rule:
 \code{JAGS_extend()} keeps the record with the compiled model, and the
 formula rebuilds of \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} and \code{\link[=JAGS_formula_draws]{JAGS_formula_draws()}}
 read the parameterizations from the fitted formula designs (see
