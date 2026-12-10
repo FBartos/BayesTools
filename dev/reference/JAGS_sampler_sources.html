@@ -17,7 +17,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9048</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9049</span>
       </span>
     </div>
 
@@ -97,7 +97,11 @@ A status of <code>"eligible"</code> identifies an emitted scalar stochastic node
 of a supported prior. A status of <code>"empty"</code> identifies a supported prior
 with no such nodes, and <code>"declined"</code> identifies a prior that cannot
 join a block. In those two cases <code>node</code> is missing and <code>reason</code> explains
-the status.</p>
+the status. The total of an R-squared budget with inclusion gates, a
+spike-and-slab total, or terms its formula lacks resolves to its
+stochastic total node. A budget total with more than 0.01% of its prior
+mass, at either endpoint separately, where a double rounds it to zero or
+one is declined (see <code>sampler_blocks</code> in <code><a href="JAGS_fit.html">JAGS_fit()</a></code>).</p>
     </div>
     <div id="details">
     <h2>Details</h2>
