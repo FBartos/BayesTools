@@ -1042,9 +1042,14 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       }
       modifier_state <- state
     }
-    # (a multiplier that is also an SD coordinate of the block stays a
-    # dependency: the covariance of the rows reads it as an SD)
-    key$dependencies <- key$dependencies[!in_block | key$dependencies %in% random_term$sd_parameter_names]
+    # (a multiplier that is also a sampled SD coordinate of the block stays a
+    # dependency: the covariance of the rows reads it as an SD; one fixed by
+    # a point prior is read from its prior, .bt_random_effect_parameter_draws())
+    prior_list <- attr(object, "prior_list", exact = TRUE)
+    sampled_sd <- key$dependencies %in% random_term$sd_parameter_names & !vapply(
+      .bt_parameter_coordinates_base(key$dependencies),
+      function(name) .bt_parameter_coordinates_structural_point(prior_list[[name]]), logical(1))
+    key$dependencies <- key$dependencies[!in_block | sampled_sd]
   }
   dependencies <- if(identical(quantities$definedness, "positive_block_variance")){
     term <- .bt_parameter_catalog_find_random_term(object, key)

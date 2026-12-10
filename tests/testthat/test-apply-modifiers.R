@@ -582,8 +582,9 @@ test_that("a multiplier of every column the two rows of a correlation combine ca
 
   # an SD of the block that is also a multiplier of the block stays one of
   # its coordinates: the SD of the intercept as the common multiplier or as
-  # that of the unrelated z, and the SD of x as that of z; the correlation is
-  # served from the fit, a complete matrix and a view
+  # that of the unrelated z, and the SD of x as that of z; the correlation
+  # and the original-scale SD of the intercept, |m| * sqrt(s0^2 - 2 c s0 s1
+  # rho + c^2 s1^2), are served from the fit, a complete matrix and a view
   sd_names <- c("mu__xREx__g_intercept", "mu__xREx__g_x")
   for(multipliers in list(c(sd_names[[1L]], sd_names[[1L]], "s"), c("s", "s", sd_names[[1L]]),
                           c("sigma", "sigma", sd_names[[2L]]))){
@@ -595,13 +596,47 @@ test_that("a multiplier of every column the two rows of a correlation combine ca
       prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf)), s = prior("normal", list(0, 1))))
     samples <- am_posterior(fit)
     expect_true(all(sd_names %in% colnames(samples)))
-    selection <- am_resolve(fit, name, TRUE, TRUE)
-    expect_identical(selection$quantities$extraction_key[[1L]]$modifier$route, "common")
-    expected <- expected_correlation(fit)
-    for(draws in list(parameter_draws(fit, selection),
-                      parameter_draws(fit, selection, model_samples = samples),
-                      parameter_draws(JAGS_with_draws(fit, coda::mcmc(samples)), selection))){
-      am_expect_close(as.numeric(as.matrix(draws)), expected, 1e-10)
+    expect_identical(am_resolve(fit, name, TRUE, TRUE)$quantities$extraction_key[[1L]]$modifier$route, "common")
+    scale_x <- attr(fit, "formula_scale")$mu$mu_x
+    c_x <- scale_x$mean / scale_x$sd
+    s0 <- am_draws(fit, "(mu) sd(intercept)", FALSE)
+    s1 <- am_draws(fit, "(mu) sd(x)", FALSE)
+    rho <- am_draws(fit, name, FALSE)
+    expected <- list(expected_correlation(fit),
+                     unname(abs(samples[, multipliers[[1L]]])) * sqrt(s0^2 - 2 * c_x * s0 * s1 * rho + c_x^2 * s1^2))
+    names(expected) <- c(name, "(mu) sd(intercept)")
+    for(quantity in names(expected)){
+      selection <- am_resolve(fit, quantity, TRUE, TRUE)
+      for(draws in list(parameter_draws(fit, selection),
+                        parameter_draws(fit, selection, model_samples = samples),
+                        parameter_draws(JAGS_with_draws(fit, coda::mcmc(samples)), selection))){
+        am_expect_close(as.numeric(as.matrix(draws)), expected[[quantity]], 1e-10)
+      }
+    }
+  }
+
+  # an SD of the block fixed by a point prior is read from its prior: the SD
+  # of x as the multiplier of z (route "common" on the original scale) or of
+  # the intercept (the effective covariance); the correlations from a matrix
+  # without its column are those of the complete draws on both scales
+  for(multipliers in list(c("sigma", "sigma", sd_names[[2L]]), c(sd_names[[2L]], "sigma", "s"))){
+    fit <- am_fit(~ x + z + (1 + x + z | g),
+      list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)), z = prior("normal", list(0, 1))),
+      prior_random(g = random_block(sd = sd_prior, parameterization = "noncentered", terms = list(
+        intercept = am_scaled(sd_prior, multipliers[[1L]]), x = am_scaled(prior("point", list(0.7)), multipliers[[2L]]),
+        z = am_scaled(sd_prior, multipliers[[3L]])))),
+      prior_list = list(sigma = prior("normal", list(0, 2), list(0, Inf)), s = prior("normal", list(0, 1))))
+    expect_identical(am_resolve(fit, name, TRUE, TRUE)$quantities$extraction_key[[1L]]$modifier$route,
+                     if(multipliers[[1L]] == "sigma") "common" else "effective")
+    reduced <- am_posterior(fit)
+    expect_true(all(reduced[, sd_names[[2L]]] == 0.7))
+    reduced <- reduced[, colnames(reduced) != sd_names[[2L]], drop = FALSE]
+    for(scale in c(FALSE, TRUE)){
+      for(correlation in c(name, "(mu) cor(intercept,z)", "(mu) cor(x,z)")){
+        selection <- am_resolve(fit, correlation, scale, TRUE)
+        am_expect_close(as.numeric(as.matrix(parameter_draws(fit, selection, model_samples = reduced))),
+                        as.numeric(as.matrix(parameter_draws(fit, selection))))
+      }
     }
   }
 })
