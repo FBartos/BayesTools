@@ -2156,17 +2156,22 @@ correlation whose multiplier product is
 certified positive from the declarations, or whose sides share one
 multiplier certified nonzero (`.bt_apply_modifiers_nonzero()`), has no
 modifier on the fitted scale. A multiplier shared by the sides of a pair,
-or by the columns of a structured block (its `rho`, evaluator `"rho"`, and
-the pairwise aliases of `cs()` and `hcs()`),
+or by the columns of a structured block (the `rho`, evaluator `"rho"`, of
+every structured block that has one, `cs()`, `hcs()`, `ar1()`, `har()` and
+`car()`, and the pairwise aliases of `cs()` and `hcs()`),
 that is neither certified nonzero nor gated (an undecided law, such as a
 monitored node `m <- step(d)`) keeps the effective route on both scales:
 it is read, the correlation is undefined (`NA`) where it is zero, and it
-has no declared law. On the original scale, when every column the two rows
+has no declared law; such a `rho` has `definedness = "correlation"`, and a
+draw of its multiplier that is not finite is refused
+(`reason = "nonfinite_transform"`). On the original scale, when every column the two rows
 combine has one multiplier certified nonzero, it scales their covariance
 by its square and cancels: the correlation keeps its declared law and is
 read from the declared covariance of those rows (route `"common"`), which
 reads no multiplier of the block, neither the common one nor an unrelated
-one. A certificate from a continuous prior describes the model, not edited
+one (an SD coordinate of the block that is also its multiplier is still
+read as an SD when it is sampled; one fixed by a point prior is read from
+that prior, so supplied draws need not carry it). A certificate from a continuous prior describes the model, not edited
 draws: supplied draws in which a certified common multiplier was set to
 exactly zero are read as nonzero. Otherwise on the original scale of a scaled block it keeps its declared law
 (`modifier$declared_law`: display, support, and the functions without
