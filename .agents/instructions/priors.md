@@ -140,10 +140,19 @@ keeps its relative tail. The inclusion event of `{full}` and of the realized
 total is the budget's, the slab selected and at least one retained unit open
 (`.bt_R2_core_event_node()`: the budget indicator, which every non-empty
 configuration has whenever the budget can close; NULL for the empty
-configuration, `.bt_R2_core_empty()`). The realized total has a law only when
-the open share is 0 or 1 in every configuration (no unit can close, or the
-whole budget opens and closes together; the point zero for the empty
-configuration, whose total has point support, no inclusion row or
+configuration, `.bt_R2_core_empty()`). The law of the realized total
+(`.bt_R2_core_total_components()`) is the mixture over the gate states of the
+atom at zero, Beta(a, b) where every unit is open, and otherwise
+`r S / (1 - r + r S)` with `S ~ Beta(A_O, A - A_O)` independent of `r`
+(`.bt_R2_total_state()`: the signal law `.bt_R2_signal_spec(a, b, A_O, A)` at
+`t / (1 - t)`; with `a = A` it is Beta(A_O, b)), states of equal `A_O` merged
+by `.bt_R2_exact_key()` within the state limit; gated, absent, shared-rate and
+diluted states all enter through `.bt_R2_core_states()`. Its components are
+`prior.R2_budget` objects with a `total_state`, which the region and ordinate
+routes evaluate exactly (`.bt_R2_total_state_region()`,
+`.bt_R2_total_state_ordinate()`); only display grids interpolate their log
+density (`.bt_R2_total_state_log_pdf_grid()`). The empty configuration is the
+point zero (its total has point support, no inclusion row or
 `budget_inclusion` quantity, and an inclusion event of probability zero, so
 `conditional = TRUE` on `{total}` or `{full}` is
 `BayesTools_no_inclusion_event`; its `{full}` keeps the declared law and the
@@ -165,8 +174,9 @@ one share in all of them is refused as that share, different shares as an
 ambiguous name listing their labels, and another quantity in any of them
 keeps the generic missing-parameter error. Where the prior lists hold the
 vector `<parameter>_<name>_allocation`, it mixes as the backend allocation
-(absent units included under `"remove"`). The scalar law of the realized total
-of a partial ungated `"remove"` model is a follow-up. A budget with an external total
+(absent units included under `"remove"`). Mixing the realized total of a
+partial or gated `"remove"` core across fits stays refused although it has a
+prior law (a follow-up). A budget with an external total
 whose terms the formula all lacks or excludes stays unbound, after the split,
 dilution and absent-term checks (`.bt_R2_absent_units()`) that apply when it
 retains a term.

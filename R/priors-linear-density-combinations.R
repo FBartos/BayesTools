@@ -1631,6 +1631,9 @@
     }, logical(1))
     active <- active[!zero]
     if(length(active) == 1L) gate_measure <- .bt_regularized_gated_measure(prior_list[[active]])
+    # (the realized total of an R-squared budget with open shares between zero
+    # and one, whose components are each a quadrature)
+    if(length(active) == 1L && is.null(gate_measure)) gate_measure <- .bt_R2_total_law_measure(prior_list[[active]])
   }
   if(defer &&
      (is.null(output_transformation) || .prior_density_affine_output_map(output_transformation, output_transformation_arguments)) &&

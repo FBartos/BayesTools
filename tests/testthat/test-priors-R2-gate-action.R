@@ -565,15 +565,18 @@ test_that("the laws under 'remove' are the full-model laws with the atom of the 
   at_one <- vapply(parts, function(part) is.prior.point(part) && part$parameters$location == 1, logical(1))
   expect_equal(sum(weights[at_one]) / sum(weights), 1 / 6, tolerance = 1e-12)
 
-  # {full}: Beta(2, 3) with the atom of the spike; the realized total has no
-  # law when terms can close
+  # {full}: Beta(2, 3) with the atom of the spike; the realized total is the
+  # atom of the spike and the realized totals of the open sets, none of them
+  # full as w is absent (test-priors-R2-total-law.R tests the law)
   full_law <- .bt_R2_core_full_law(core)
   expect_equal(vapply(full_law, `[[`, numeric(1), "prior_weights") / sum(vapply(full_law, `[[`, numeric(1), "prior_weights")),
                c(0.3, 0.7), tolerance = 1e-14)
   expect_identical(unname(unlist(.bt_R2_core_full_law(core, conditional = TRUE)$parameters)), c(2, 3))
   expect_lt(abs(mean(draws[, "mu_R2_full"] == 0) - 0.3), 4 * se(0.3))
   expect_lt(abs(mean(draws[, "mu_R2_full"] <= 0.4) - (0.3 + 0.7 * stats::pbeta(0.4, 2, 3))), 4 * se(0.5))
-  expect_error(mcdf(core, 0.2), class = "BayesTools_R2_density_unavailable")
+  expect_equal(mcdf(core, 0), 0.3, tolerance = 1e-14)
+  expect_length(.bt_R2_core_total_components(core)$weights, 0L)
+  expect_lt(abs(mean(draws[, "mu_R2"] <= 0.2) - mcdf(core, 0.2)), 4 * se(mcdf(core, 0.2)))
   # with the spike only (every term open in the slab) the realized total is
   # the full-model total
   spike_only <- .R2_action_bind(budget(NULL, terms = c("x", "z", "f")))$mu_R2
@@ -1246,27 +1249,39 @@ test_that("a term with a core that cannot close plots as its continuous law and 
   expect_s3_class(plot_posterior(mixed, parameter = "mu_x", prior = TRUE, plot_type = "ggplot"), "ggplot")
 })
 
-test_that("the total of a core plots by its law on every route, or is refused with the classed error", {
+test_that("the total of a core plots by its law on every route", {
 
   extra <- list(x = prior("normal", list(0, 1)))
   empty <- .R2_action_bind(prior_R2(c("f", "z")), formula = ~ x, extra = extra)$mu_R2
   partial <- .R2_action_bind(prior_R2(c("x", "z"), model = R2_model(sigma = 1)), formula = ~ x)$mu_R2
   expect_s3_class(plot(empty, plot_type = "ggplot"), "ggplot")
   expect_s3_class(plot_prior_list(list(empty), plot_type = "ggplot"), "ggplot")
-  expect_error(plot(partial, plot_type = "ggplot"), class = "BayesTools_R2_density_unavailable")
-  expect_error(plot_prior_list(list(partial), plot_type = "ggplot"), class = "BayesTools_R2_density_unavailable")
   # a gated core with a law (its atom at zero and the Beta slab): the same
   # plot on both routes
   spiked <- .R2_action_bind(prior_R2(c("x", "z"), total = .R2_action_spike(0.6), model = R2_model(sigma = 1)), formula = ~ x + z)$mu_R2
   layers <- function(plot) lapply(ggplot2::ggplot_build(plot)$data, function(layer) layer[, intersect(c("x", "y"), names(layer))])
   expect_equal(layers(plot_prior_list(list(spiked), plot_type = "ggplot", n_points = 500)),
                layers(plot(spiked, plot_type = "ggplot", n_points = 500)), tolerance = 1e-12)
+  # a partial core, the realized total of its open set: the same curve inside
+  # the support (at zero, where its density diverges, plot() draws the point
+  # (0, 0) and plot_prior_list() starts inside, as for a Beta(0.5, 1) prior)
+  inside <- function(plot){
+    curve <- layers(plot)[[1L]]
+    curve <- curve[curve$x > 0, ]
+    rownames(curve) <- NULL
+    curve
+  }
+  expect_equal(inside(plot_prior_list(list(partial), plot_type = "ggplot", n_points = 500)),
+               inside(plot(partial, plot_type = "ggplot", n_points = 500)), tolerance = 1e-12)
+  expect_equal(inside(plot(partial, plot_type = "ggplot", n_points = 500))$y[1:3],
+               mpdf(partial, inside(plot(partial, plot_type = "ggplot", n_points = 500))$x[1:3]), tolerance = 1e-12)
 
-  # the mixed posterior of a partial fit's total keeps the core and is refused
+  # the mixed posterior of a partial fit's total carries the law of the
+  # realized total and plots with it
   fit <- .R2_action_prior_fit(prior_R2(c("x", "z"), model = R2_model(sigma = 1)), formula = ~ x, n = 1000L)$fit
   mixed <- as_mixed_posteriors(fit, parameters = "mu_R2")
-  expect_error(plot_posterior(mixed, parameter = "mu_R2", prior = TRUE, plot_type = "ggplot"),
-               class = "BayesTools_R2_density_unavailable")
+  expect_true(.bt_R2_is_total_state(attr(mixed$mu_R2, "prior_list")))
+  expect_s3_class(plot_posterior(mixed, parameter = "mu_R2", prior = TRUE, plot_type = "ggplot"), "ggplot")
 })
 
 test_that("mix_posteriors() mixes the zero total of the empty configuration as a model without the budget", {
