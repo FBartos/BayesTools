@@ -208,7 +208,8 @@
       block = block
     )
   }
-  if(.bt_random_effect_rebuilt_block_differs(fitted, rebuilt, "group_levels")){
+  if(!identical(as.character(fitted$group_levels),
+                as.character(rebuilt$group_levels))){
     .bt_JAGS_bridge_random_design_mismatch(
       parameter,
       "random-effect group levels or their order differ",
@@ -361,8 +362,7 @@
 
 # Whether a random-effect block rebuilt from supplied inputs differs from the
 # fitted block in a 'property' that decides what its draws mean beyond its
-# columns: its grouping variable ("grouping"), its group levels in their
-# order ("group_levels"), the sources, multipliers and
+# columns: its grouping variable ("grouping"), the sources, multipliers and
 # allocations of its SDs ("sd_source"), its correlation metadata, fixed
 # values included ("correlation"), or its known covariance of the groups
 # ("group_kernel"). Bridge sampling (.bt_JAGS_bridge_validate_random_term())
@@ -375,7 +375,6 @@
 
   metadata <- switch(property,
     grouping     = function(random_term) random_term$group_label,
-    group_levels = function(random_term) as.character(random_term$group_levels),
     sd_source    = if(rebuild) .bt_random_effect_rebuilt_sd_metadata else .bt_JAGS_bridge_scale_metadata,
     correlation  = if(rebuild) .bt_random_effect_rebuilt_correlation_metadata else .bt_JAGS_bridge_correlation_metadata,
     group_kernel = .bt_random_effect_group_covariance_metadata
@@ -385,15 +384,13 @@
 }
 
 # The SD record a rebuild for existing draws compares: that of bridge
-# sampling without the multipliers of the SDs (compared as resolved,
-# .bt_formula_rebuilt_scalar_check()), except that a one-column block
-# compares the sources of its SD (kind, and the name of an external source)
-# and their allocation without the SD names, which an own SD takes from the
-# structure (a one-column diag(), us(), or id() block is one block).
+# sampling, except that a one-column block compares the sources of its SD
+# (kind, and the name of an external source) and their allocation without the
+# SD names, which an own SD takes from the structure (a one-column diag(),
+# us(), or id() block is one block).
 .bt_random_effect_rebuilt_sd_metadata <- function(random_term){
 
   record <- .bt_JAGS_bridge_scale_metadata(random_term)
-  record$sd_multiply_by <- NULL
   if(!isTRUE(random_term$n_columns == 1L)){
     return(record)
   }

@@ -88,6 +88,9 @@ weights. The weights are not stored with the bound priors or blocks; an
 `R2_model` without the field (every one saved by earlier builds) is
 unweighted (`.bt_R2_weights_name()`). `random_variance_allocation()` averages
 no rows and cannot share a block with a budget, so it takes no weights.
+`JAGS_formula_draws()` refuses to rebuild carried draws from inputs whose
+budgets took other constants from the rows and their weights
+(`.bt_formula_rebuilt_R2_budget_check()`, jags-formula.md).
 
 A gated or spiked R² budget has one gate law, read through
 `.bt_R2_gate_marginals()`, `.bt_R2_core_states()`, `.bt_R2_core_rate_law()`

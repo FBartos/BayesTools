@@ -747,9 +747,6 @@
     scalar_sd <- .bt_formula_design_random_effects(design)
     scalar_sd <- Filter(function(term) !.bt_random_effect_has_row_indexed_external_sd(term), scalar_sd)
     needed <- union(needed, unlist(lapply(scalar_sd, `[[`, "sd_parameter_names"), use.names = FALSE))
-    # and the scalars that multiply the SDs of the blocks (also the 'sigma =
-    # "k"' of a budget that owns only random effects)
-    needed <- union(needed, .bt_formula_design_random_sd_multiplier_parameters(design))
     needed <- needed[!is.na(needed)]
   }
   for(name in needed){

@@ -8,7 +8,7 @@ skip_if_not_test_profile("unit")
 # none (bit for bit), rescaled weights, the realized weighted R-squared of
 # prior draws, the variance identity of owned SDs, diluted gates against the
 # weighted determinants of the independent oracle (helper-R2-dilution.R), the
-# refusals, and the replay of draws, which keeps the fitted budget.
+# refusals, and the refusal of a rebuild whose inputs change a budget.
 
 # A design with a continuous predictor, a three-level factor, a shifted
 # predictor, four groups, binomial trials and real weights.
@@ -433,29 +433,9 @@ test_that("invalid weights and budgets with different weights stop with BayesToo
     "would be reinterpreted. Supply the formula, data, weights and priors the draws were fitted with."))
 }
 
-# A rebuild ('rebuilt') of 'carrier' that carries the fitted budgets: the
-# budget entries of its design and of its prior list, and the binding and SD
-# multipliers of each owned block, are those of the carrier, and it evaluates
-# as the carrier on 'data'.
-.wgt_fitted <- function(rebuilt, carrier, data){
+# A rebuild ('rebuilt') of 'carrier' that evaluates as the carrier on 'data'.
+.wgt_kept <- function(rebuilt, carrier, data){
 
-  entries <- function(priors){
-    priors[vapply(priors, function(prior){
-      is.prior.R2(prior) || is.prior.R2_budget(prior) || !is.null(attr(prior, "R2_budget", exact = TRUE))
-    }, logical(1))]
-  }
-  owned <- function(draws){
-    blocks <- Filter(function(block) !is.null(block$sd_binding$R2), attr(draws, "formula_design")$mu$random_effects)
-    blocks <- lapply(blocks, function(block) list(block$block_name, block$sd_binding$R2, block$sd_multiply_by))
-    blocks[order(vapply(blocks, `[[`, "", 1L))]
-  }
-  fitted <- entries(attr(carrier, "formula_design")$mu$prior_list)
-  expect_gt(length(fitted), 0L)
-  for(priors in list(attr(rebuilt, "formula_design")$mu$prior_list, attr(rebuilt, "prior_list"))){
-    expect_setequal(names(entries(priors)), names(fitted))
-    expect_identical(priors[names(fitted)], fitted)
-  }
-  expect_identical(owned(rebuilt), owned(carrier))
   conditional <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = data, formula_target = "conditional")
   expect_lt(max(abs(conditional(rebuilt) - conditional(carrier))), 1e-10)
 }
@@ -536,12 +516,10 @@ test_that("a rebuild keeps the draws when the inputs give the fitted budget", {
   expect_lt(max(abs(conditional(rebuilt) - conditional(independent))), 1e-10)
 })
 
-test_that("a rebuild keeps a design saved by BayesTools 0.5.0 with its fitted budget", {
+test_that("a rebuild keeps a design saved by BayesTools 0.5.0 with its budget", {
 
   # 0.5.0 recorded no gate action (its gated budgets redistribute) and no
-  # closed probabilities of the gates (read as 1 - p): the rebuild carries
-  # the fitted records, so its gated budget keeps redistributing also when
-  # rebuilt under this version's default action or "remove"
+  # closed probabilities of the gates: its fitted inputs keep the draws
   unrecorded <- function(x){
     if(is.list(x)){
       x[intersect(names(x), c("gate_action", "q", "pi_closed"))] <- NULL
@@ -575,12 +553,6 @@ test_that("a rebuild keeps a design saved by BayesTools 0.5.0 with its fitted bu
   redistributed <- saved(.wgt_carrier(~ x + f + z, data, gated("redistribute")))
   expect_null(attr(redistributed, "formula_design")$mu$prior_list$mu_R2$gates$law$pi_closed)
   kept(redistributed, ~ x + f + z, gated("redistribute"))
-  by_default <- list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(inclusion = prior("spike", list(0.5))))
-  for(priors in list(by_default, gated("remove"))){
-    rebuilt <- JAGS_formula_draws(redistributed, ~ x + f + z, "mu", data, priors)
-    .wgt_fitted(rebuilt, redistributed, data)
-    expect_null(attr(rebuilt, "formula_design")$mu$prior_list$mu_x$budget$gate_action)
-  }
 })
 
 test_that("a rebuild whose inputs give another budget is refused, naming what changed", {
@@ -632,11 +604,8 @@ test_that("a rebuild whose inputs give another budget is refused, naming what ch
       constants)
   }
 
-  # standardizing a predictor of a budget changes its constants too: the
-  # refusal names the standardization, which is checked first
-  refusal <- expect_error(JAGS_formula_draws(weighted, ~ x + f, "mu", data, .wgt_priors("w"), formula_scale = TRUE),
-                          class = "BayesTools_refit_required")
-  expect_match(conditionMessage(refusal), "the supplied 'formula_scale' and data standardize the predictors", fixed = TRUE)
+  # standardizing a predictor of a budget changes its constants too
+  .wgt_refused(JAGS_formula_draws(weighted, ~ x + f, "mu", data, .wgt_priors("w"), formula_scale = TRUE), constants)
 
   # a fixed share fixed to a point: another point, or a sampled share
   shared <- function(share){
@@ -648,74 +617,11 @@ test_that("a rebuild whose inputs give another budget is refused, naming what ch
     .wgt_refused(JAGS_formula_draws(pointed, ~ x + (0 + x | g), "mu", data, shared(share), prior_random = prior_random()),
                  "its fixed share")
   }
-  .wgt_fitted(JAGS_formula_draws(pointed, ~ x + (0 + x | g), "mu", data, shared(prior("spike", list(0.5 * (1 + 1e-12)))),
-                                 prior_random = prior_random()), pointed, data)
+  .wgt_kept(JAGS_formula_draws(pointed, ~ x + (0 + x | g), "mu", data, shared(prior("spike", list(0.5 * (1 + 1e-12)))),
+                               prior_random = prior_random()), pointed, data)
   sampled_share <- .wgt_carrier(~ x + (0 + x | g), data, shared(prior("beta", list(2, 3))), random = prior_random())
   .wgt_refused(JAGS_formula_draws(sampled_share, ~ x + (0 + x | g), "mu", data, shared(prior("spike", list(0.5))),
                                   prior_random = prior_random()), "its fixed share")
-
-  # another residual scale of the coefficients: a parameter or a number
-  scaled <- function(sigma, law = "exact"){
-    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(model = R2_model(sigma = sigma, law = law)))
-  }
-  by_sigma <- .wgt_carrier(~ x + f, data, scaled("sigma"))
-  .wgt_refused(JAGS_formula_draws(by_sigma, ~ x + f, "mu", data, scaled(1)), "its residual scale 'sigma'")
-  by_two <- .wgt_carrier(~ x + f, data, scaled(2))
-  .wgt_refused(JAGS_formula_draws(by_two, ~ x + f, "mu", data, scaled(0.5)), "its residual scale 'sigma'")
-  # (also with an owned slope, whose SD multipliers the budget's 'sigma' gives)
-  slope_sigma <- function(sigma){
-    list(intercept = prior("normal", list(0, 1)),
-         R2 = prior_R2(random = R2_random(), model = R2_model(sigma = sigma, weights = "w")))
-  }
-  owned_slope <- .wgt_carrier(~ x + (0 + x | g), data, slope_sigma(1), random = prior_random())
-  .wgt_refused(JAGS_formula_draws(owned_slope, ~ x + (0 + x | g), "mu", data, slope_sigma(2), prior_random = prior_random()),
-               "its residual scale 'sigma'")
-  # a 'sigma' that names a scalar of the model data: its value as resolved
-  draws <- .generate_prior_sample_matrix(JAGS_formula(~ x + f, "mu", data, scaled("k"))$prior_list, 20L, seed = 3)
-  by_k <- JAGS_formula_draws(draws, ~ x + f, "mu", data, scaled("k"), model_data = list(k = 2))
-  refusal <- expect_error(JAGS_formula_draws(by_k, ~ x + f, "mu", data, scaled("k"), model_data = list(k = 3)),
-                          class = "BayesTools_refit_required")
-  expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied model_data or priors give ",
-    "the scalar 'k' that multiplies terms of 'mu' the value 3 instead of the fitted 2, so the draws would be ",
-    "rescaled. Supply the model_data and priors the draws were fitted with."))
-  # (the number keeps the fitted 'k', which the fitted budget names)
-  by_number <- JAGS_formula_draws(by_k, ~ x + f, "mu", data, scaled(2))
-  .wgt_fitted(by_number, by_k, data)
-  expect_identical(.bt_formula_state_constants(attr(by_number, "formula_design")$mu$formula_scale), c(k = 2))
-  # a scalar of the model data in place of the sampled 'sigma' (a column of
-  # the draws)
-  .wgt_refused(JAGS_formula_draws(by_sigma, ~ x + f, "mu", data, scaled("sigma"), model_data = list(sigma = 1)),
-               "its residual scale 'sigma'")
-  # and of a budget that owns only random effects, whose 'sigma' multiplies
-  # the SDs of its blocks: the fit records the scalar, which evaluates the
-  # group effects that the draws do not monitor as the number would
-  only_random <- function(sigma){
-    list(intercept = prior("normal", list(0, 1)),
-         R2 = prior_R2(random = R2_random(), model = R2_model(sigma = sigma, weights = "w")))
-  }
-  compiled <- JAGS_formula(~ 1 + (1 | g), "mu", data, only_random("k"), prior_random = prior_random())
-  latent <- as.vector(.bt_random_effect_latent_names(compiled$formula_design$random_effects[[1L]], 4L, 1L))
-  set.seed(3)
-  draws <- cbind(.generate_prior_sample_matrix(compiled$prior_list, 20L, seed = 3),
-                 matrix(stats::rnorm(20L * length(latent)), 20L, length(latent), dimnames = list(NULL, latent)))
-  by_k <- JAGS_formula_draws(draws, ~ 1 + (1 | g), "mu", data, only_random("k"), prior_random = prior_random(),
-                             model_data = list(k = 2))
-  expect_identical(.bt_formula_state_constants(attr(by_k, "formula_design")$mu$formula_scale), c(k = 2))
-  by_two <- JAGS_formula_draws(draws, ~ 1 + (1 | g), "mu", data, only_random(2), prior_random = prior_random())
-  conditional <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = data, formula_target = "conditional")
-  expect_lt(max(abs(conditional(by_k) - conditional(by_two))), 1e-12)
-  refusal <- expect_error(JAGS_formula_draws(by_k, ~ 1 + (1 | g), "mu", data, only_random("k"), prior_random = prior_random(),
-                                             model_data = list(k = 3)), class = "BayesTools_refit_required")
-  expect_identical(conditionMessage(refusal), paste0("JAGS_formula_draws(): the supplied model_data or priors give ",
-    "the scalar 'k' that multiplies the random-effect SDs of 'mu' the value 3 instead of the fitted 2, so the draws ",
-    "would be rescaled. Supply the model_data and priors the draws were fitted with."))
-  # (the same model written with the number, or without the scalar, keeps
-  # the fitted 'k')
-  for(rebuilt in list(JAGS_formula_draws(by_k, ~ 1 + (1 | g), "mu", data, only_random(2), prior_random = prior_random()),
-                      JAGS_formula_draws(by_k, ~ 1 + (1 | g), "mu", data, only_random("k"), prior_random = prior_random()))){
-    .wgt_fitted(rebuilt, by_k, data)
-    expect_identical(.bt_formula_state_constants(attr(rebuilt, "formula_design")$mu$formula_scale), c(k = 2))
-  }
 
   # another source of an external total, with an owned slope
   external <- function(source){
@@ -753,65 +659,6 @@ test_that("a rebuild whose inputs give another budget is refused, naming what ch
   .wgt_refused(JAGS_formula_draws(absent, ~ x + f, "mu", data, declared(c("x", "f"))), "its terms or their order")
 })
 
-test_that("a rebuild carries the fitted budget whatever priors and settings the supplied one has", {
-
-  # the draws were sampled under the fitted budget, which the rebuild
-  # returns: another convention, concentration, allocation, total, gate
-  # probability, gate action, law, children weights or fixed-share prior, the
-  # numbers written as integers, inactive options, one gate prior for the
-  # named ones, and an interaction in another order of its variables
-  data <- .wgt_data()
-  data$h <- factor(rep(1:3, length.out = nrow(data)))
-  kept <- function(carrier, formula, priors, random = NULL){
-    .wgt_fitted(JAGS_formula_draws(carrier, formula, "mu", data, priors, prior_random = random), carrier, data)
-  }
-  laws <- function(convention = "common", concentration = "inherited", allocation = R2_dirichlet(), total = list(3, 2),
-                   inclusion = prior("spike", list(0.5)), action = "redistribute", sigma = 1){
-    list(intercept = prior("normal", list(0, 1)),
-         R2 = prior_R2(total = prior("beta", total), allocation = allocation, inclusion = inclusion, gate_action = action,
-                       model = R2_model(sigma = sigma, weights = "w", convention = convention,
-                                        concentration = concentration)))
-  }
-  gated_three <- .wgt_carrier(~ x + f + z, data, laws())
-  each_gate <- list(x = prior("spike", list(0.5)), f = prior("spike", list(0.5)), z = prior("spike", list(0.5)))
-  for(priors in list(laws(convention = "linked"), laws(concentration = "fixed_total"),
-                     laws(allocation = R2_dirichlet(c(x = 2, f = 1, z = 1))), laws(total = list(3, 2.5)),
-                     laws(total = list(3L, 2L), sigma = 1L), laws(inclusion = prior("spike", list(0.3))),
-                     laws(inclusion = each_gate), laws(action = "remove"))){
-    kept(gated_three, ~ x + f + z, priors)
-  }
-  ungated <- function(...){
-    list(intercept = prior("normal", list(0, 1)),
-         R2 = prior_R2(total = prior("beta", list(2, 2)), model = R2_model(sigma = 1, weights = "w", ...)))
-  }
-  two <- .wgt_carrier(~ x + z, data, ungated())
-  for(priors in list(ungated(contrast = "treatment"), ungated(concentration = "fixed_total"), ungated(convention = "linked"),
-                     ungated(law = "normal"))){
-    kept(two, ~ x + z, priors)
-  }
-  split <- function(random){
-    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(random = random, model = R2_model(sigma = 1, weights = "w")))
-  }
-  children <- .wgt_carrier(~ x + (1 | g) + (1 | h), data, split(R2_random()), random = prior_random())
-  kept(children, ~ x + (1 | g) + (1 | h), split(R2_random(weights = c(g = 2, h = 1))), prior_random())
-  slope <- .wgt_carrier(~ x + (0 + x | g), data, split(R2_random(fixed_share = prior("beta", list(2, 3)))),
-                        random = prior_random())
-  for(share in list(prior("beta", list(2L, 3L)), list(x = prior("beta", list(2, 3))), prior("beta", list(1, 1)))){
-    kept(slope, ~ x + (0 + x | g), split(R2_random(fixed_share = share)), prior_random())
-  }
-  intercept <- .wgt_carrier(~ x + (1 | g), data, split(R2_random()), random = prior_random())
-  kept(intercept, ~ x + (1 | g), split(R2_random(fixed_share = prior("beta", list(2, 1)))), prior_random())
-  random_only <- function(b){
-    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(total = prior("beta", list(1, b)), random = R2_random()))
-  }
-  kept(.wgt_carrier(~ 1 + (1 | g), data, random_only(1), random = prior_random()), ~ 1 + (1 | g), random_only(2),
-       prior_random())
-  interaction <- function(terms){
-    list(intercept = prior("normal", list(0, 1)), R2 = prior_R2(terms = terms, model = R2_model(sigma = 1)))
-  }
-  kept(.wgt_carrier(~ x * f, data, interaction(c("x", "f", "x:f"))), ~ x * f, interaction(c("x", "f", "f:x")))
-})
-
 test_that("a rebuild that lists the terms of a budget in another order is refused", {
 
   # the draws hold the allocation, children-weight and gate coordinates of a
@@ -841,8 +688,8 @@ test_that("a rebuild that lists the terms of a budget in another order is refuse
   # random-only slopes may not (their allocation units are positional)
   data$u <- stats::rnorm(nrow(data))
   under_terms <- .wgt_carrier(~ x + z + (0 + x | g) + (0 + z | h), data, owned, random = prior_random())
-  .wgt_fitted(JAGS_formula_draws(under_terms, ~ x + z + (0 + z | h) + (0 + x | g), "mu", data, owned,
-                                 prior_random = prior_random()), under_terms, data)
+  .wgt_kept(JAGS_formula_draws(under_terms, ~ x + z + (0 + z | h) + (0 + x | g), "mu", data, owned,
+                               prior_random = prior_random()), under_terms, data)
   check(.wgt_carrier(~ x + (0 + z | g) + (0 + u | h), data, owned, random = prior_random()),
         ~ x + (0 + z | g) + (0 + u | h), ~ x + (0 + u | h) + (0 + z | g), data, owned, prior_random())
   balanced <- data.frame(x1 = rep(c(-1, -1, 1, 1), 3), x2 = rep(c(-1, 1, -1, 1), 3), w = 1)
@@ -852,26 +699,29 @@ test_that("a rebuild that lists the terms of a budget in another order is refuse
   check(.wgt_carrier(~ x1 + x2, balanced, diluted), ~ x1 + x2, ~ x2 + x1, balanced, diluted)
 })
 
-test_that("the draws of a fit with an external total rebuild with the fitted budget", {
+test_that("a rebuild with other hyperparameters of a budget keeps the draws and carries the supplied priors", {
 
-  # the fit records the prior of the source on its budget, which a rebuild
-  # from the same inputs does not; the rebuild carries the fitted record
-  skip_if_not_installed("rjags")
-  set.seed(1)
-  data <- data.frame(g = factor(rep(letters[1:4], 6)), x = stats::rnorm(24), w = rep(c(2, 1, 3), 8))
-  data$y <- 0.3 * data$x + stats::rnorm(4)[as.integer(data$g)] * 0.5 + stats::rnorm(24, 0, 0.4)
-  priors <- list(intercept = prior("normal", list(0, 1)),
-                 R2 = prior_R2(total = parameter_source("tau"), random = R2_random(), model = R2_model(weights = "w")))
-  fit <- JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], w[i] / pow(0.4, 2)) } }",
-                  data = list(y = data$y, w = data$w, N = nrow(data)), prior_list = list(tau = prior("lognormal", list(-0.5, 0.4))),
-                  formula_list = list(mu = ~ x + (0 + x | g)), formula_data_list = list(mu = data),
-                  formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = prior_random()),
-                  chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 9, silent = TRUE)
-  carrier <- coda::mcmc(as.matrix(fit$mcmc))
-  for(field in c("formula_design", "formula_scale", "prior_list")) attr(carrier, field) <- attr(fit, field)
-  expect_false(is.null(attr(fit, "formula_design")$mu$prior_list$mu_x$variance_source$prior))
-  rebuilt <- JAGS_formula_draws(carrier, ~ x + (0 + x | g), "mu", data, priors, prior_random = prior_random())
-  .wgt_fitted(rebuilt, carrier, data)
-  conditional <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = data, formula_target = "conditional")
-  expect_lt(max(abs(conditional(rebuilt) - conditional(fit))), 1e-10)
+  # the draws do not depend on the laws of the total and the gates, which
+  # the returned draws take from the supplied priors (as a first compilation
+  # of the draws; a rebuild replays the multiplier laws of the fitted
+  # dilution, which this fit has none of)
+  data <- .wgt_data()
+  budget <- function(total = list(1, 1), concentration = "inherited", dilution = 0){
+    list(intercept = prior("normal", list(0, 1)),
+         R2 = prior_R2(total = prior("beta", total), inclusion = prior("spike", list(0.5)), gate_action = "redistribute",
+                       dilution = dilution,
+                       model = R2_model(sigma = 1, weights = "w", concentration = concentration)))
+  }
+  carrier <- .wgt_carrier(~ x + f + z, data, budget())
+  draws <- as.matrix(carrier)
+  attributes(draws) <- attributes(draws)[c("dim", "dimnames")]
+  for(supplied in list(budget(total = list(3, 2)), budget(concentration = "fixed_total"))){
+    rebuilt <- JAGS_formula_draws(carrier, ~ x + f + z, "mu", data, supplied)
+    .wgt_kept(rebuilt, carrier, data)
+    expect_identical(attr(rebuilt, "prior_list"), attr(JAGS_formula_draws(draws, ~ x + f + z, "mu", data, supplied), "prior_list"))
+  }
+  diluted <- JAGS_formula_draws(carrier, ~ x + f + z, "mu", data, budget(dilution = 1))
+  .wgt_kept(diluted, carrier, data)
+  expect_null(attr(carrier, "prior_list")$mu_R2$gates$dilution)
+  expect_identical(attr(diluted, "prior_list")$mu_R2$gates$dilution$omega, 1)
 })

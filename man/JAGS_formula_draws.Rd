@@ -27,64 +27,20 @@ already carry a design of \code{parameter} rebuild it with its fitted
 coding (see \code{\link[=JAGS_formula]{JAGS_formula()}}) and the parameterizations that the top-level
 mean-centering default gave its random-effect blocks (see
 \code{\link[=prior_random]{prior_random()}}). A rebuild evaluates the existing draws, so the inputs
-must give the model the draws were fitted with. It checks these against
-the carried design and stops with an error of class
-\code{BayesTools_refit_required} when one differs (the exceptions below
-name their own errors):
-\itemize{
-\item the fixed and random-effect design columns and the coding of their
-variables (codes, factor levels and contrasts, including the contrasts
-recorded for logical predictors), up to the order of the terms outside a
-\code{\link[=prior_R2]{prior_R2()}} budget, and of each random-effect block its grouping
-variable, group levels in their order, SD sources (an external source by
-its name, shape, and declared \code{inputs}), correlation settings (fixed
-correlations with their scale), known covariances of the groups (see
-\code{\link[=random_group_covariance]{random_group_covariance()}}), and covariance structure of a \code{cs()},
-\code{hcs()}, \code{ar1()}, \code{har()}, or \code{car()} block;
-\item the multipliers as resolved: the \code{multiply_by} of each fixed
-coefficient prior and of each random-effect SD (a budget's \code{sigma}
-for the terms and blocks it owns), where \code{2}, \code{2L}, \code{"2.0"},
-and a named \code{2} are one multiplier, as are the expressions
-\code{"2*k"} and \code{"2 * k"}, an omitted one is \code{1}, and a
-named multiplier reads its scalar from \code{model_data} or a point prior
-(one that the inputs omit keeps the fitted value; a scalar in place of a
-sampled parameter, also a \code{model_data} entry named as a column of
-the draws, differs);
-\item the fixed values: of a fixed coefficient prior outside the budgets
-(a number or an expression of numbers and \code{model_data} scalars; a
-point given by an expression of other parameters is evaluated as supplied) and of a random-effect SD fixed
-by a point prior, also a value against a sampled prior; and the
-\code{"log(intercept)"} attribute of \code{formula} (also inside
-\code{\link[=random_effects_formula]{random_effects_formula()}}; an omitted attribute takes the fitted one);
-\item the standardized predictors with their centres and SDs;
-\item of each \code{\link[=prior_R2]{prior_R2()}} budget what binds the draws and what it took
-from the data: its owned terms (an interaction in any order of its
-variables) and blocks, the order of its allocation units, of the random
-children of a term, and of its gated terms, a spike on its total, its
-kind of total (its own, or the external parameter by name), a fixed share
-fixed to a point, and the constants the fit took from the data rows and
-their weights (the metric of each term, the second moments of its blocks,
-and the log-determinants of a diluted budget);
-\item the \code{expression()} terms, the random-effect compile modes, the
-\code{"coding"} attribute of \code{formula}, and the latent layouts and
-rows of the blocks described below.
-}
-Numbers agree within \code{1e-8}: a multiplier, scalar, fixed value, or
-second moment relatively, a centre and an SD of a predictor in units of
-its SD, the metric of a budget term by its scales (relatively) and its
-correlations (absolutely), and a log-determinant by its difference, so
-that reordered rows and proportionally rescaled weights are accepted.
-The rest of a budget is not compared: the returned draws carry the fitted
-budgets, under which they were sampled, whatever priors, hyperparameters,
-gate action, convention, concentrations, or \code{R2_random(weights = )}
-the supplied ones have, and the fitted standardization and scalars. A
-formula without a budget or standardized predictors accepts other rows and
-another response; a budget or a standardization needs the fitted rows (in
-any order). Everything else is the
-caller's: it is rebuilt from the supplied inputs unchecked, such as
-another prior of a sampled coefficient, SD, or correlation (which the
-draws hold) or another parameterization. A one-column \code{diag()},
-\code{us()}, or \code{id()} block may
+must give the model the draws were fitted with; they may spell it
+otherwise (another prior of a sampled SD or correlation, which the draws
+hold, or another parameterization). The rebuilt design is kept only if its
+fixed and random-effect designs have the carried column names and the same
+coding of their variables (codes, factor levels and contrasts, including
+the contrasts recorded for logical predictors), up to the order of the
+terms, and its random-effect blocks the carried grouping variables, SD
+sources (by their binding: an external source by its name, shape, and
+declared \code{inputs}), correlation settings (fixed correlations with
+their scale, but not the prior of a sampled correlation), known covariances
+of the groups (see \code{\link[=random_group_covariance]{random_group_covariance()}}), and covariance structures
+of their
+\code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, and \code{car()}
+blocks. A one-column \code{diag()}, \code{us()}, or \code{id()} block may
 be rebuilt as another of them; \code{id()} names its SD by the structure,
 so a block rebuilt as \code{id()} or from \code{id()} is evaluated through
 the monitored coefficients of the block. A block
@@ -94,14 +50,26 @@ fitted rows in their order (evaluate other rows from the draws with their
 design and \code{fitted_rows}, see \code{\link[=JAGS_evaluate_formula]{JAGS_evaluate_formula()}}); rows that
 agree in every column both data sets hold cannot be told apart without
 their row names, so \code{fitted_rows} is the route for other orders.
-A rebuilt source with the name, shape,
+Otherwise the draws stop with an error of class
+\code{BayesTools_refit_required}, as they do when the \code{\link[=prior_R2]{prior_R2()}} budgets
+that the inputs compile to do not bind the draws as the fitted budgets do
+(the owned terms, an interaction in any order of its variables, with their
+numbers of allocation units, the owned random-effect blocks, the order of
+the allocation units, of the random children of a term, and of the gated
+terms, a spike on the total, the kind of total and the name of an external
+one, and a fixed share fixed to a point) or did not take the same
+constants from the data rows and their weights (the metric of each term,
+the second moments of the owned blocks, and the log-determinants of a
+diluted budget; numbers agree within \code{1e-8}, so that reordered rows
+and proportionally rescaled weights are accepted). A rebuilt source with
+the name, shape,
 and declared \code{inputs} of a fitted \code{parameter_source(values = )}
 source of the same block or variance allocation keeps the fitted
 \code{values} function; the supplied one is not used. Draws without a
 design have no fitted function: the supplied one is used, and it must be
-the function the draws were fitted with. The returned draws carry the
-supplied priors outside the budgets, so bridge sampling them is valid only
-with the fitted priors
+the function the draws were fitted with. A rebuild compares what the draws
+mean, not the prior distributions: the returned draws carry the supplied
+priors, so bridge sampling them is valid only with the fitted priors
 (bridge-sample the fit, or give \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}} the formula inputs
 with the fit, which compares the priors).
 A sampled \code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()}, or
@@ -138,7 +106,10 @@ metadata, before the formula is compiled.
 An explicit \code{"coding"} attribute of \code{formula} that does not give
 the carried coding stops with an error of class
 \code{BayesTools_formula_transform_unavailable} with reason
-\code{"coding_mismatch"}.}
+\code{"coding_mismatch"}. The check does not cover the standardization of
+the predictors or the levels of the grouping factors of random effects and
+their order: supply the \code{formula_scale} and \code{data} the draws were
+fitted with.}
 
 \item{formula}{formula specifying the right hand side of the assignment (the
 left hand side is ignored), or a \code{BayesTools_random_effects} object returned

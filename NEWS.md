@@ -82,7 +82,7 @@
 - `JAGS_fit()` refuses a random-effect SD source (`random_sd_source()`) whose declared prior admits negative values, also for a node that a prior generates, instead of reporting negative SDs
 - A block whose SD multiplier can be exactly zero is compiled noncentered under the mean-centering default and refused when mean-centering is requested explicitly
 - `JAGS_formula_draws()` evaluates `cs()`, `hcs()`, `ar1()`, `har()`, and `car()` blocks with the latent layout (dense or group-local) their draws were sampled with, evaluates carried draws with their fitted SD callbacks, and refuses inputs or draws of another layout, covariance structure, grouping variable, SD source, fixed correlation, or group covariance, and data other than the fitted rows for SDs read per row
-- `JAGS_formula_draws()` keeps the fitted `prior_R2()` budgets of the draws it rebuilds, and refuses data, weights, or a term order that change what a budget took from the data or the order of its coordinates, and another multiplier or scalar value, fixed coefficient or SD value, `log(intercept)`, standardization of the predictors, or group levels of a random effect, instead of reinterpreting the draws
+- `JAGS_formula_draws()` refuses to rebuild the draws of a `prior_R2()` budget from data, weights, or a term order that change the budget
 
 # version 0.5.0
 ### Breaking changes

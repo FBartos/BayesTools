@@ -909,8 +909,8 @@ stores no mode or codes. An explicit attribute must give the fitted codes,
 otherwise it stops with `BayesTools_formula_transform_unavailable`
 (`coding_mismatch`), also through `JAGS_bridgesampling()`.
 `JAGS_formula_draws()` replaces a carried design only when the rebuilt one has
-its columns and basis up to the order of the terms (but a `prior_R2()` budget's
-in the fitted order, below) and gives the draws the
+its columns and basis up to the order of the terms (but a `prior_R2()`
+budget's in the fitted order, below) and gives the draws the
 model they were fitted with: a rebuild evaluates existing draws, so inputs that
 only spell that model otherwise (another prior of a sampled SD or correlation,
 another parameterization) are accepted and exact
@@ -918,59 +918,11 @@ another parameterization) are accepted and exact
 codes, recorded contrasts and factor levels; each random block, matched by
 name, its columns in order and their contrasts, and, by the bridge's
 comparisons restricted to what the draws mean
-(`.bt_random_effect_rebuilt_block_differs(rebuild = TRUE)`, without the SD
-multipliers), its grouping variable, group levels in their order, SD sources,
-correlation settings and known group covariance; and the covariance structure
-when either is `cs`, `hcs`, `ar1`, `har` or `car`, since an `ar1()` and a
-`cs()` block of one index share their columns and parameters), otherwise
-`BayesTools_refit_required`. For a carried design the fitted R-squared budget
-records win: the rebuild compiles the supplied budgets to validate them,
-checks what binds the draws and what the fit took from the data
-(`.bt_formula_rebuilt_R2_budget_check()`), and returns the fitted budget
-entries of the prior list and the `sd_binding$R2` and SD multipliers of each
-owned block (`.bt_formula_rebuild_fitted_budgets()`), also in its
-`prior_list` attribute. The check compares per budget, by name: its owned
-fixed terms by `.bt_R2_term_key()` (`x:f` is `f:x`) with their numbers of
-units, and its owned blocks; the order of what the draws hold by position
-(the allocation units when two or more, the random children of a unit when
-two or more, the gated terms, and a spike on the total); the kind of its
-variance source (its own total, or an external parameter by name); a fixed
-share fixed to a point on either side by its value; and the data constants at
-`1e-8`: each term's metric by its scales `sqrt(diag)` relatively and its
-correlations absolutely (so the zero entries of a balanced design carry no
-noise), the owned blocks' second moments relatively, and a diluted budget's
-`log_D` by difference. Not compared: the map (a function of the metric and
-the fitted law), `log_slab` (`log_D` with the gate law and dilution exponent),
-and the priors, hyperparameters, law, gate action, convention,
-concentrations, `R2_random()` weights and spelling of a budget, which the
-fitted record replaces (a 0.5.0 design keeps its fields as recorded). So
-reordered rows, rescaled weights and respelled or re-parameterized budgets
-pass with the fitted record, and other data constants, another positional
-order, gated set or source are refused, naming the part in plain words (owned
-blocks under different terms may be listed in another order, random-only
-units may not); a formula without a budget keeps accepting reordered terms.
-The multipliers, scalars and fixed values are compared as resolved
-(`.bt_formula_rebuilt_scalar_check()`): the `multiply_by` of each coefficient
-prior and of each SD of a block (matched by name and position; a budget's
-`sigma` for what it owns) is `1` when absent, a number (`2`, `2L`, `"2.0"`, a
-named `2`), an expression by its parsed form (`"2*k"` is `"2 * k"`), the text
-of an indexed node, or a name resolved to a
-scalar (fitted: the finalized `state_constants` or a numeric point prior of
-the draws' prior list; supplied: a scalar of `model_data` or a numeric point
-prior, else the fitted one) or a parameter. Numbers agree to a relative
-`1e-8`, the rest by text, and a number against a parameter differs (a
-`model_data` scalar in place of a sampled parameter, also one named as a
-column of the draws); a fitted name that is neither (draws without that
-parameter, a design saved before its scalars were recorded) is compared as
-written. The point value of a coefficient prior outside the budgets (a number
-or an expression of numbers and model-data scalars, the fitted ones from the
-point owner's `data`; one of other parameters is the caller's, replayed from
-the supplied location) and of an SD fixed by a point prior
-(outside the budgets and the SDs read per row) compare the same way, a point
-against a sampled prior differing. A refusal names the scalar, the term or
-the SD, or for a budget's `sigma` the budget. The returned design carries the
-fitted scalars, dropping a `model_data` entry named as a column of the draws,
-and the fitted centres and SDs of the standardization (as numbers). The SD record
+(`.bt_random_effect_rebuilt_block_differs(rebuild = TRUE)`), its grouping
+variable, SD sources and multipliers, correlation settings and known group
+covariance; and the covariance structure when either is `cs`, `hcs`, `ar1`,
+`har` or `car`, since an `ar1()` and a `cs()` block of one index share their
+columns and parameters), otherwise `BayesTools_refit_required`. The SD record
 of a one-column block is the kind of its own SD or the name, shape, declared
 `inputs` and `values` of an external source, since `id()` names its own SD by
 the structure: a one-column `diag()`, `us()` or `id()` block is one block, and
@@ -999,24 +951,36 @@ integers is the same rows), and row names that are not the fitted ones in
 another order (rows that agree in every shared column cannot be told apart
 without their row names; `fitted_rows` is the route for other orders; other
 row names, automatic ones included, carry no information), otherwise the
-refusal names evaluation through the carried design with `fitted_rows`.
-Outside the budgets, a rebuild compares what the draws mean, not the prior
-distributions: the
-returned draws carry the supplied priors outside the budgets, so bridge
-sampling them is valid only with the fitted priors (bridge-sample the fit, or
-give `JAGS_bridgesampling()` the formula inputs with the fit, which compares
-the priors). The refusals name only the inputs the draws were fitted with,
+refusal names evaluation through the carried design with `fitted_rows`. A
+rebuild compares what the draws mean, not the prior distributions: the
+returned draws carry the supplied priors, so bridge sampling them is valid
+only with the fitted priors (bridge-sample the fit, or give
+`JAGS_bridgesampling()` the formula inputs with the fit, which compares the
+priors). The refusals name only the inputs the draws were fitted with,
 since draws without a design are evaluated under the supplied inputs
-unchecked. `JAGS_formula_draws()` also refuses, before the budgets, another
-standardization (per standardized predictor, as numbers, so a `Date` and its
-numeric values are one predictor: its centre within `1e-8` of the larger SD,
-so a centred predictor's rounding noise passes, and its SD to a relative
-`1e-8`), and another `log(intercept)` attribute of the formula the compiler
-reads, also inside `random_effects_formula()` (an omitted one takes the
-fitted flag, as prediction does). A formula without a budget or
-standardization accepts other rows and another response; a budget or a
-standardization needs the fitted rows, in any order. The help lists what a
-rebuild checks as a closed list; everything else is the caller's. Every rebuild keeps the stored compile mode of each
+unchecked. For `prior_R2()` budgets the supplied inputs must also compile to
+budgets that bind the draws as the fitted ones and took the same constants
+from the data rows and their weights
+(`.bt_formula_rebuilt_R2_budget_check()`), otherwise
+`BayesTools_refit_required` names the budget and the part in plain words. It
+compares per budget, by name: its owned fixed terms by
+`.bt_R2_term_key()` (`x:f` is `f:x`) with their numbers of units, and its
+owned blocks; the order of what the draws hold by position (the allocation
+units when two or more, the random children of a unit when two or more, the
+gated terms, and a spike on the total); the kind of its variance source (its
+own total, or an external parameter by name); a fixed share fixed to a point
+on either side by its value; and the data constants at `1e-8`: each term's
+metric by its scales `sqrt(diag)` relatively and its correlations absolutely
+(so the zero entries of a balanced design carry no noise), the owned blocks'
+second moments relatively, and a diluted budget's `log_D` by difference when
+both have one. So reordered rows and rescaled weights pass, and other data
+constants, another positional order, gated set or source are refused (owned
+blocks under different terms may be listed in another order, random-only
+units may not); a formula without a budget keeps accepting reordered terms.
+The returned draws carry the supplied budgets, as the other supplied priors.
+The design check does not cover the standardization or the grouping-factor
+levels and their order; the caller supplies the `formula_scale` and data the
+draws were fitted with. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
 a block the fit marginalized, or the reverse, is refused when the modes are
 resolved, before any block or the mean-centering planner is compiled
@@ -2514,15 +2478,11 @@ SDs, correlations, and allocations, and the fits #131 rebuilt) is rebuilt
 without applying, checking, or recording multipliers, so inputs with or
 without the attribute replay it; the multiplier 0.5.0 refused (on the SD
 prior of a slope or factor term, `.bt_random_effect_sd_term_spec()`) stays
-refused there. A design with the record is rebuilt with its multipliers; the
-bridge comparison (`.bt_JAGS_bridge_validate_random_term()`) compares
-`sd_multiply_by` as written and `JAGS_formula_draws()` as resolved
-(`.bt_formula_rebuilt_scalar_check()`), so inputs that drop or add a
-multiplier do not replay it; both refusals name the block and each changed
-multiplier (`.bt_random_sd_multiplier_change()`). The scale finalizer records
-the scalars that SD multipliers name in `state_constants` (a budget's
-`sigma = "k"` that owns only random effects), and
-`.bt_random_effect_materialize_sd_multipliers()` reads them. The bridge comparison of formula
+refused there. A design with the record is rebuilt with its multipliers, and
+the bridge comparison (`.bt_JAGS_bridge_validate_random_term()`) and
+`.bt_formula_rebuilt_design_check()` compare `sd_multiply_by`, so inputs that
+drop or add a multiplier do not replay it; both refusals name the block and
+each changed multiplier (`.bt_random_sd_multiplier_change()`). The bridge comparison of formula
 prior metadata ignores `multiply_by` on random-effect priors; the record
 decides. `JAGS_formula_draws()` of draws without a design is a new
 compilation.
@@ -2534,7 +2494,7 @@ missing one refuses with `BayesTools_missing_monitored_columns`; conditional
 prediction and `.bt_random_effect_marginal_covariance_samples()` first replay
 an unmonitored expression-point multiplier from its parents through the
 stored point resolver, `.bt_random_effect_materialize_sd_multipliers()`, as
-fixed terms do, and take a recorded scalar from `state_constants`): conditional,
+fixed terms do): conditional,
 marginal, and new-level predictions, `random_effects_marginal_vcov()`, the
 factor states, bridge contributions, the marginal bridge evaluator, and the
 bridge context's `scale$column_sd` and `covariance` (its `nodes` keep the SD
