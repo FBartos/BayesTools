@@ -963,7 +963,9 @@ budgets that bind the draws as the fitted ones and took the same constants
 from the data rows and their weights
 (`.bt_formula_rebuilt_R2_budget_check()`), otherwise
 `BayesTools_refit_required` names the budget and the part in plain words. It
-compares per budget, by name: its owned fixed terms by
+compares per budget, by name (a budget of one unit with an external total and
+no split entry has no prior-list entry, `.bt_R2_source_anchor()`, and is read
+from the `sd_binding$R2` of its block): its owned fixed terms by
 `.bt_R2_term_key()` (`x:f` is `f:x`) with their numbers of units, and its
 owned blocks; the order of what the draws hold by position (the allocation
 units when two or more, the random children of a unit when two or more, the

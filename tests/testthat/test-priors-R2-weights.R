@@ -699,6 +699,36 @@ test_that("a rebuild that lists the terms of a budget in another order is refuse
   check(.wgt_carrier(~ x1 + x2, balanced, diluted), ~ x1 + x2, ~ x2 + x1, balanced, diluted)
 })
 
+test_that("a rebuild checks a budget that lives only in the block it owns", {
+
+  # a budget of one random slope with an external total has no entry in the
+  # prior list: the check reads it from its block
+  data <- .wgt_data()
+  external <- function(source = "tau"){
+    list(intercept = prior("normal", list(0, 1)),
+         R2 = prior_R2(total = parameter_source(source), random = R2_random(), model = R2_model(weights = "w")))
+  }
+  plain <- list(intercept = prior("normal", list(0, 1)))
+  own_sd <- prior_random(sd = prior("exponential", list(1)))
+  extra <- list(tau = prior("lognormal", list(-0.5, 0.4)), omega = prior("lognormal", list(0, 0.4)))
+  formula <- ~ 1 + (0 + x | g)
+  rebuild <- function(carrier, priors, random = prior_random(), rows = data){
+    JAGS_formula_draws(carrier, formula, "mu", rows, priors, prior_random = random)
+  }
+  owned <- .wgt_carrier(formula, data, external(), random = prior_random(), extra = extra)
+  expect_length(.bt_R2_budget_records(attr(owned, "formula_design")$mu$prior_list), 0L)
+  .wgt_kept(rebuild(owned, external()), owned, data)
+  # another external total, other weights, other rows, and the slope given
+  # its own SD (or the reverse)
+  constants <- "the constants from the data rows and their weights"
+  .wgt_refused(rebuild(owned, external("omega")), "its total")
+  .wgt_refused(rebuild(owned, external(), rows = transform(data, w = rev(w))), constants)
+  .wgt_refused(rebuild(owned, external(), rows = transform(data, x = 2 * x)), constants)
+  .wgt_refused(rebuild(owned, plain, own_sd), "its terms or their order")
+  independent <- .wgt_carrier(formula, data, plain, random = own_sd, extra = extra)
+  .wgt_refused(rebuild(independent, external()), "its terms or their order")
+})
+
 test_that("a rebuild with other hyperparameters of a budget keeps the draws and carries the supplied priors", {
 
   # the draws do not depend on the laws of the total and the gates, which

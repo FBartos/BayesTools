@@ -660,6 +660,15 @@
                     .bt_formula_design_random_effects(design))
     records <- .bt_R2_budget_records(priors)
     names(records) <- vapply(records, `[[`, character(1), "name")
+    # (a budget of one unit with an external total and no split entry has no
+    # entry in the prior list: it lives in the block it owns,
+    # .bt_R2_source_anchor())
+    for(random_term in owned){
+      binding <- random_term$sd_binding$R2
+      if(!binding$budget %in% names(records)){
+        records[[binding$budget]] <- list(name = binding$budget, n_units = 1L, source = binding$source)
+      }
+    }
     lapply(records, function(record){
       blocks <- Filter(function(random_term) identical(random_term$sd_binding$R2$budget, record$name), owned)
       units <- if(!is.null(record$core$unit_term)) key(record$core$unit_term) else{
