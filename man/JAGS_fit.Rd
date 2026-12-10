@@ -438,11 +438,14 @@ principal directions of their posterior covariance learned during
 adaptation. A block may contain simple continuous scalar priors, treatment
 and independent factor priors, a single weight function, PET and PEESE
 priors, direct random-effect SDs and scalar correlations with simple
-continuous scalar priors, and the allocation SD and Dirichlet allocation
-weights of a random-effect variance allocation; a prior may be in one block
-only. A
+continuous scalar priors, the allocation SD and Dirichlet allocation
+weights of a random-effect variance allocation, and the total of a
+\code{prior_R2()} budget (such as \code{"mu_R2"}), which stands for the
+budget's sampled total; a prior may be in one block only. A
 block that expands to fewer than two parameters is not declared and is
-recorded as declined. \code{sampler_blocks} may also be a function of one
+recorded as declined, as is a budget total whose law puts more than
+double-precision mass below the smallest positive double (it keeps its
+sampler). \code{sampler_blocks} may also be a function of one
 argument, the combined prior list (formula priors under their final names
 and with their attributes), called once by \code{JAGS_fit()}, that returns
 \code{NULL} or such a list. Defaults to \code{NULL}.
@@ -451,8 +454,8 @@ its posterior distribution, only the draws. Invalid declarations stop with
 an error of class \code{BayesTools_sampler_declaration_error}. The
 declarations are stored in \code{attr(fit, "sampler_declarations")}, which
 \code{JAGS_extend()} keeps: a list of the data frames \code{gates},
-\code{blocks} and \code{declined} (one row per declined gate branch or
-block, with its \code{kind}, \code{prior}, \code{branch} or \code{block},
+\code{blocks} and \code{declined} (one row per declined gate branch,
+block or block node, with its \code{kind}, \code{prior}, \code{branch} or \code{block},
 \code{nodes} and \code{reason}).
 For successful fits with gate declarations, \code{gate_claims} records the
 sampler assignment for each gate when the reported JAGS node can be matched.

@@ -606,7 +606,24 @@ continuous scalar prior (a direct random-effect SD or a scalar structured
 correlation, a leaf under its own name), a plain allocation SD, or Dirichlet
 allocation weights; spike-and-slab, mixture, ordered, point, discrete, vector,
 inclusion, and other random-effect priors (factor SDs, summary priors) are
-refused with `BayesTools_sampler_declaration_error`. A fit with a marker requires the
+refused with `BayesTools_sampler_declaration_error`. The total of an R-squared
+budget stands for its sampled total: an ungated budget's plain Beta total is a
+leaf under its own name, and the core of a gated or spiked budget contributes
+its stochastic total node (`.bt_sampler_R2_core_total_leaves()`), the Beta
+total `<total>_variable` under the common and conditioning conventions and
+both gate actions, or the Gamma coordinate `prior_par_H_<total>` under the
+linked convention; never the realized total `<total>` or `<total>_full`,
+which are deterministic. The gates, the budget indicator, the inclusion rate
+and the allocation coordinates keep their samplers. A bound R-squared term
+(its coefficients are deterministic) and the empty configuration (the formula
+lacks or excludes every term) are refused. A core total whose Beta law (its
+smallest first shape per configuration under the conditioning convention) or
+Gamma law puts more than double-precision mass below the smallest positive
+double is declined with its node, as the factor slice sampler's log scale
+cannot hold it: `JAGS_sampler_sources()` reports it as `"declined"` with the
+node, the fit records it in `declined` (kind `"block"`, its prior, block and
+node) and it keeps its sampler; only a declined source without a node stops
+the fit. A fit with a marker requires the
 BayesTools module and package (workers included), and
 `attr(fit, "sampler_declarations")` records the declared and declined items,
 which `JAGS_extend()` keeps. Its `gate_claims` table reconciles each gate
@@ -726,7 +743,10 @@ glmmBMA's battery and RoBMA's scenarios; tests reach it by mocking
 declares the eligible R-squared cores to the orbit sampler (above); a model
 without one compiles as without a policy. A caller's `sampler_blocks`,
 `sampler_gates` and `sampler_joint` keep their samplers, which the orbit
-sampler embeds for the core's nodes and any declared block containing one.
+sampler embeds for the core's nodes and any declared block containing one
+(a block of `sampler_blocks` that names the budget's total contains
+`<total>_variable`, and the owner claims the block's other nodes; certified
+in `test-certification-R2-orbit.R`).
 A fit under a policy stores `attr(fit, "sampler_policy")`: `name`, `rules` (the rule names that applied),
 `choices` (`rule`, `parameter`, `target`, `value`, `replaced`, `reason`; one
 row per core declared under `r2_orbit` with the formula `parameter` that owns

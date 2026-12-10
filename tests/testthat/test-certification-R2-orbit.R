@@ -26,7 +26,11 @@ skip_if_not_installed("bridgesampling")
 # is not eligible, must equal the fit of a rule set without the rule (except
 # for the policy record). Caller declarations beside the rule (sampler_blocks,
 # sampler_gates, a sampler_joint callback, blocks in the model syntax) keep
-# their samplers and leave the owner its exact nodes. The factory's declines
+# their samplers and leave the owner its exact nodes; a block of
+# sampler_blocks that names the budget's total joins the owner, which embeds
+# its factor slice sampler, and a prior-only fit with it reproduces the prior
+# (r, the configurations, T given the configuration, and the block's other
+# nodes). The factory's declines
 # are checked on hand-written
 # declarations in models compiled directly, with the record the package
 # reads; a core that an observed sum or dsum constrains is declined and the
@@ -569,6 +573,24 @@ test_that("a fit under the rule passes extension, parallel workers, bridge sampl
   }
 })
 
+# A fit under the rule whose 'sampler_blocks' declares the block of the
+# intercept, sigma and the budget's total: the owner claims the block's
+# other nodes and embeds its factor slice sampler.
+.orbit_cert_declared_block_checks <- function(fit, label){
+  expect_identical(attr(fit, "sampler_declarations")$blocks$node, c("mu_intercept", "sigma", "mu_R2_variable"),
+                   label = label)
+  expect_identical(nrow(attr(fit, "sampler_declarations")$declined), 0L, label = label)
+  orbit <- attr(fit, "sampler_declarations")$r2_orbit
+  expect_identical(orbit$status, "owned", label = label)
+  expect_identical(orbit$claimed, 6L, label = label)
+  expect_identical(sort(strsplit(orbit$embedded, ",", fixed = TRUE)[[1L]]),
+                   sort(c("BayesTools::FactorSlice", rep("base::RealSlicer", 3L))), label = label)
+  expect_setequal(.orbit_cert_owner_nodes(fit), c(.orbit_cert_owned, "mu_intercept", "sigma"))
+  expect_false("BayesTools::FactorSlice" %in% fit$samplers$Sampler, label = label)
+  .orbit_cert_partition(orbit, label)
+  orbit
+}
+
 test_that("a caller's sampler blocks keep their samplers, and a declared block with the total joins the owner", {
 
   R2 <- prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)))
@@ -592,6 +614,32 @@ test_that("a caller's sampler blocks keep their samplers, and a declared block w
                    sort(c("BayesTools::FactorSlice", rep("base::RealSlicer", 3L))))
   expect_setequal(.orbit_cert_owner_nodes(manual), c(.orbit_cert_owned, "sigma"))
   .orbit_cert_partition(orbit, "block")
+
+  # the same through 'sampler_blocks' naming the budget's total
+  declared <- .orbit_cert_fit("default", prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)),
+                                                  gate_action = "remove"),
+                              syntax = .orbit_cert_gaussian, chains = 1, sample = 500, seed = 53,
+                              sampler_blocks = list(c("mu_intercept", "sigma", "mu_R2")))
+  .orbit_cert_declared_block_checks(declared, "declared block")
+})
+
+test_that("a prior-only fit with a declared block of the intercept, sigma and the total reproduces the prior", {
+
+  R2 <- prior_R2(total = prior("beta", list(1.5, 2)), inclusion = prior("spike", list(0.5)), gate_action = "remove")
+  fit <- .orbit_cert_fit("default", R2, seed = 54, sampler_blocks = list(c("mu_intercept", "sigma", "mu_R2")))
+  .orbit_cert_declared_block_checks(fit, "declared block, prior only")
+  record <- .orbit_cert_prior_checks(fit, 1.5, 2, c(1, 1, 1), function(open) 0.5^length(open), "declared block, prior only")
+  expect_gt(record$moves_orbit, 0)
+  # the block's other nodes keep their priors: Normal(0, 2) and Normal(0, 2) on (0, Inf)
+  draws <- .orbit_cert_draws(fit, c("mu_intercept", "sigma"))
+  quantiles <- list(mu_intercept = function(level) stats::qnorm(level, 0, 2),
+                    sigma = function(level) stats::qnorm((1 + level) / 2, 0, 2))
+  for(name in names(quantiles)){
+    for(level in c(0.1, 0.5, 0.9)){
+      z <- .orbit_cert_z(lapply(draws, function(d) as.numeric(d[, name] <= quantiles[[name]](level))), level)
+      expect_lt(abs(z), .orbit_cert_bound, label = paste0("declared block, prior only: ", name, " at level ", level))
+    }
+  }
 })
 
 # Hand-written declarations compiled directly with the module: the factory's
@@ -680,8 +728,8 @@ test_that("the factory declines declarations it cannot verify and records why", 
   expect_identical(concatenated$reason, "declaration: the Gamma coordinates")
 
   # a declared block with the total: its other node joins the claimed set and
-  # the block's sampler is embedded (JAGS_fit() declares no such block yet:
-  # sampler_blocks declines the leaves of an R-squared budget)
+  # the block's sampler is embedded (JAGS_fit() declares such a block when
+  # 'sampler_blocks' names the budget's total: the tests above)
   blocked <- .orbit_cert_declare(core(extra = c("other ~ dnorm(0, 1)", "w ~ dnorm(other, 1)",
                                                 "b1 ~ dbt_block(r, 1)", "b2 ~ dbt_block(other, 1)")),
                                  c(data, list(w = 0.2, b1 = 0, b2 = 0)))

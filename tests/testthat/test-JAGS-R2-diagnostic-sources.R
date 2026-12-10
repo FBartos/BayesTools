@@ -91,18 +91,23 @@ test_that("R2 convergence and block declarations distinguish values, gates and a
   ordinary <- compile(~ x + f, prior_R2(model = R2_model(sigma = 1)))
   allocation <- .bt_convergence_role_prior("mu_Signal_allocation", ordinary$prior_list$mu_Signal_allocation)
   expect_identical(allocation$role, "derived")
+  # A bound term is refused; a gated budget resolves to its slab total, and
+  # the gates, the spike indicator and its inclusion rate keep their samplers.
   targets <- c("mu_x", "mu_f", "mu_Signal")
   sources <- JAGS_sampler_sources(priors, targets)
   expect_identical(sources$prior, targets)
-  expect_identical(sources$node, rep(NA_character_, 3L))
-  expect_identical(sources$status, rep("declined", 3L))
-  expect_identical(sources$reason, c(rep("its bound R-squared coefficient is deterministic", 2L),
-                                    "its realized R-squared budget total is deterministic"))
-  for (i in seq_along(targets)) {
+  expect_identical(sources$node, c(NA_character_, NA_character_, nodes$variable))
+  expect_identical(sources$status, c("declined", "declined", "eligible"))
+  expect_identical(sources$reason, c(rep("its bound R-squared coefficient is deterministic", 2L), NA_character_))
+  for (i in 1:2) {
     expect_error(.bt_sampler_block_declarations(list(targets[[i]]), priors),
                  sources$reason[[i]], fixed = TRUE,
                  class = "BayesTools_sampler_declaration_error")
   }
+  blocks <- .bt_sampler_block_declarations(list(c("mu_intercept", "mu_Signal")), priors)
+  expect_identical(blocks$declared$node, c("mu_intercept", nodes$variable))
+  expect_identical(nrow(blocks$declined), 0L)
+  expect_false(any(c(nodes$gates, nodes$indicator, nodes$inclusion, nodes$rate_u) %in% blocks$declared$node))
   ordinary_sources <- JAGS_sampler_sources(ordinary$prior_list, c("mu_x", "mu_Signal"))
   expect_identical(ordinary_sources$node, c(NA_character_, "mu_Signal"))
   expect_identical(ordinary_sources$status, c("declined", "eligible"))

@@ -90,6 +90,7 @@ bayestools_test_profile_contexts <- list(
     "JAGS-sampler-declarations",
     "JAGS-sampler-plan",
     "JAGS-sampler-policy",
+    "JAGS-sampler-R2-blocks",
     "JAGS-nested-weights",
     "JAGS-formula-coefficient-density",
     "JAGS-formula-coefficient-arithmetic",
