@@ -617,8 +617,9 @@ test_that("a multiplier of every column the two rows of a correlation combine ca
 
   # an SD of the block fixed by a point prior is read from its prior: the SD
   # of x as the multiplier of z (route "common" on the original scale) or of
-  # the intercept (the effective covariance); the correlations from a matrix
-  # without its column are those of the complete draws on both scales
+  # the intercept (the effective covariance); the correlations, and the SD
+  # and variance of the intercept, from a matrix without its column are those
+  # of the complete draws on both scales
   for(multipliers in list(c("sigma", "sigma", sd_names[[2L]]), c(sd_names[[2L]], "sigma", "s"))){
     fit <- am_fit(~ x + z + (1 + x + z | g),
       list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1)), z = prior("normal", list(0, 1))),
@@ -632,8 +633,8 @@ test_that("a multiplier of every column the two rows of a correlation combine ca
     expect_true(all(reduced[, sd_names[[2L]]] == 0.7))
     reduced <- reduced[, colnames(reduced) != sd_names[[2L]], drop = FALSE]
     for(scale in c(FALSE, TRUE)){
-      for(correlation in c(name, "(mu) cor(intercept,z)", "(mu) cor(x,z)")){
-        selection <- am_resolve(fit, correlation, scale, TRUE)
+      for(quantity in c(name, "(mu) cor(intercept,z)", "(mu) cor(x,z)", "(mu) sd(intercept)", "(mu) var(intercept)")){
+        selection <- am_resolve(fit, quantity, scale, TRUE)
         am_expect_close(as.numeric(as.matrix(parameter_draws(fit, selection, model_samples = reduced))),
                         as.numeric(as.matrix(parameter_draws(fit, selection))))
       }
@@ -752,11 +753,12 @@ test_that("a multiplier of a structured block that is not certified nonzero leav
     }
   }
 
-  # the rho of an ar1() and of a car() block likewise: the effective
-  # covariance of the block is zero where m is
+  # the rho of an ar1(), of a har() and of a car() block likewise: the
+  # effective covariance of the block is zero where m is, and a summary uses
+  # the defined draws
   data <- am_data$data
   data$time <- as.numeric(data$f)
-  for(formula in list(~ x + ar1(f | g), ~ x + car(time | g))){
+  for(formula in list(~ x + ar1(f | g), ~ x + har(f | g), ~ x + car(time | g))){
     fit <- am_fit_step(formula, prior_random(sd = am_scaled(sd_prior, "m")), formula_data = data)
     zero <- am_posterior(fit)[, "m"] == 0
     expect_true(any(zero) && any(!zero))
@@ -764,6 +766,12 @@ test_that("a multiplier of a structured block that is not certified nonzero leav
       applied <- am_draws(fit, "(mu) cor", scale, TRUE)
       expect_identical(is.na(applied), unname(zero))
       am_expect_close(applied[!zero], am_draws(fit, "(mu) cor", scale)[!zero])
+      selection <- am_resolve(fit, "(mu) cor", scale, TRUE)
+      expect_identical(selection$quantities$definedness, "correlation")
+      draws <- parameter_draws(fit, selection)
+      values <- as.numeric(as.matrix(draws))
+      posterior_metadata(values, "undefined_draws") <- posterior_metadata(draws, "undefined_draws")
+      expect_equal(ensemble_estimates_table(list("(mu) cor" = values), "(mu) cor")[1L, "Mean"], mean(applied[!zero]))
     }
   }
 })
