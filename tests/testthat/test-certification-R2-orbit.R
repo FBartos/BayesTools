@@ -32,9 +32,11 @@ skip_if_not_installed("bridgesampling")
 # reads; a core that an observed sum or dsum constrains is declined and the
 # sum's sampler keeps all its parents. Threaded chains give the draws of
 # one-chain models with the same seeds. A JAGS_extend() call whose extension
-# fails returns the input fit with its record, and an automatic extension
-# that continues the model keeps its decisions across a fit nested in the
-# report callback.
+# fails, or that the time limit stops before it compiles, returns the input
+# fit with its record; one whose second extension fails has the record of a
+# call stopped after the first. An automatic extension that continues the
+# model keeps its decisions across a fit nested in the report callback, also
+# one with retained parallel workers.
 
 .orbit_cert_bound <- 4.5
 
@@ -943,7 +945,7 @@ test_that("caller gates and a sampler_joint callback beside the rule keep their 
 )
 .orbit_cert_sum_reason <- "a node of the core is a parent of an observed sum"
 
-test_that("a JAGS_extend() call whose extension fails returns the input fit with its record", {
+test_that("a JAGS_extend() call records the extensions it returns", {
 
   # with the intercept's end state corrupted the rebuilt model cannot
   # initialize, and the call returns the input fit with a warning; no draw
@@ -952,6 +954,15 @@ test_that("a JAGS_extend() call whose extension fails returns the input fit with
   R2 <- prior_R2(inclusion = prior("spike", list(0.5)))
   control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL, sample_extend = 100,
                   restarts = 1, max_extend = 1)
+  # extensions until 'max_extend', and a backend whose second attempt fails
+  more <- control
+  more$min_ESS <- 1e6
+  backend_extend <- .bt_rjags_extend
+  fail_second <- function(...){
+    attempts <<- attempts + 1L
+    if(attempts == 2L) stop("injected failure of the second extension")
+    backend_extend(...)
+  }
   for(case in names(.orbit_cert_record_cases)){
     fit <- .orbit_cert_fit("default", R2, syntax = .orbit_cert_record_cases[[case]]$syntax,
                            data = .orbit_cert_record_cases[[case]]$data, chains = 2, sample = 200, seed = 81)
@@ -964,6 +975,27 @@ test_that("a JAGS_extend() call whose extension fails returns the input fit with
                    "returning the last valid fit")
     expect_identical(extended$mcmc, fit$mcmc, label = case)
     expect_identical(attr(extended, "sampler_declarations")$r2_orbit, orbit, label = case)
+
+    # stopped by the time limit (on a clock that reads one second) before it
+    # compiles: the input fit with its record
+    timed <- testthat::with_mocked_bindings(
+      JAGS_extend(fit, autofit_control = c(control, list(max_time = list(time = 0, unit = "secs"))), silent = TRUE),
+      .bt_autofit_elapsed = function(start_time, max_time) c(time = 1, secs = 1), .package = "BayesTools")
+    expect_identical(timed$mcmc, fit$mcmc, label = case)
+    expect_identical(attr(timed, "sampler_declarations")$r2_orbit, orbit, label = case)
+
+    # a successful extension and a failed second one: the draws and the
+    # record (decision and counters) of a call stopped after the first
+    first <- JAGS_extend(fit, autofit_control = more, silent = TRUE)
+    twice <- more
+    twice$max_extend <- 2
+    attempts <- 0L
+    expect_warning(partial <- testthat::with_mocked_bindings(
+      JAGS_extend(fit, autofit_control = twice, silent = TRUE),
+      .bt_rjags_extend = fail_second, .package = "BayesTools"), "returning the last valid fit")
+    expect_identical(partial$mcmc, first$mcmc, label = case)
+    expect_identical(attr(partial, "sampler_declarations")$r2_orbit,
+                     attr(first, "sampler_declarations")$r2_orbit, label = case)
   }
 })
 
@@ -998,4 +1030,31 @@ test_that("an automatic extension that continues the model keeps its decisions a
     expect_identical(.orbit_cert_moves(orbit), if(case == "declined") 0 else 2 * (500 + fit$burnin + 350), label = case)
     .orbit_cert_partition(orbit, case)
   }
+})
+
+test_that("an automatic extension with retained workers keeps their decline across a fit nested on one worker", {
+
+  # JASP's automatic fit continues its workers' models; a fit nested in the report callback
+  # of worker 1 compiles another model there, and the unanimous decline stays one with its reason
+  nest <- function(context){
+    if(context$phase == "report" && identical(context$process_id, 1L) && !isTRUE(getOption("orbit_cert_nested"))){
+      options(orbit_cert_nested = TRUE)
+      inner <- BayesTools::JAGS_fit(model_syntax = "model{\n  z ~ dnorm(m, 1)\n}\n", data = list(z = 0.2),
+                                    prior_list = list(m = BayesTools::prior("normal", list(0, 1))),
+                                    chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 5, silent = TRUE)
+      NROW(inner$mcmc[[1L]])
+    }
+  }
+  environment(nest) <- globalenv()
+  control <- list(max_Rhat = NULL, min_ESS = 1e6, max_error = NULL, max_SD_error = NULL, burnin_max_Rhat = NULL,
+                  sample_extend = 50, max_extend = 2, restarts = 1)
+  declined <- .orbit_cert_record_cases$declined
+  fit <- .orbit_cert_fit("default", prior_R2(inclusion = prior("spike", list(0.5))), syntax = declined$syntax,
+                         data = declined$data, chains = 3, sample = 200, seed = 4, parallel = TRUE, cores = 2,
+                         autofit = TRUE, autofit_control = control, is_JASP = TRUE, runtime_report = nest)
+  expect_identical(unlist(attr(fit, "runtime_report_values")), 100L)
+  expect_identical(attr(fit, "adaptation")$extensions$rebuilt, c(FALSE, FALSE))
+  orbit <- attr(fit, "sampler_declarations")$r2_orbit
+  expect_identical(orbit$status, "declined")
+  expect_identical(orbit$reason, .orbit_cert_sum_reason)
 })

@@ -389,8 +389,9 @@
 #'   \code{attr(fit, "sampler_declarations")$r2_orbit} records each such
 #'   budget, the sampler's decision in its \code{status} (\code{"owned"};
 #'   \code{"declined"}, with the \code{reason}; \code{"mixed"}, when parallel
-#'   workers decided differently; or \code{"not reported"}), and the sampler's
-#'   counters. A model whose syntax censors such a budget's full-model
+#'   workers decided differently; or \code{"not reported"}, when the run gave
+#'   no decision for the budget, as in a fit that ended with an error), and
+#'   the sampler's counters. A model whose syntax censors such a budget's full-model
 #'   R-squared or its coordinates with \code{dinterval} can fail to initialize
 #'   under \code{"default"}, because the censoring sampler of JAGS needs the
 #'   censored node to have no other stochastic child; fit it with
