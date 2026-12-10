@@ -21,7 +21,7 @@ prior distributions; one specification can serve several budgets."><meta name="r
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9046</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9047</span>
       </span>
     </div>
 
@@ -82,6 +82,7 @@ prior distributions; one specification can serve several budgets.</p>
 <span>  convention <span class="op">=</span> <span class="st">"common"</span>,</span>
 <span>  concentration <span class="op">=</span> <span class="st">"inherited"</span>,</span>
 <span>  sigma <span class="op">=</span> <span class="st">"sigma"</span>,</span>
+<span>  <span class="va">weights</span>,</span>
 <span>  contrast <span class="op">=</span> <span class="st">"orthonormal"</span></span>
 <span><span class="op">)</span></span>
 <span></span>
@@ -139,6 +140,38 @@ and random-effect SDs are in the units of that parameter, and a non-default
 <code>sigma</code> is refused.</p></dd>
 
 
+<dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
+<dd><p>the name of a numeric column of the formula data with a
+positive weight for every row, or <code>NULL</code> (also when omitted) for
+rows that count once. A row with weight \(w_i\) is \(w_i\)
+observations with the same predictors, each with residual SD
+<code>sigma</code>: the mean of these observations has variance
+\(\sigma^2 / w_i\). A likelihood such as
+<code>dnorm(mu[i], w[i] / pow(sigma, 2))</code> is the likelihood of the row
+means; with an unknown <code>sigma</code>, the posterior of the single
+observations also needs their within-row sum of squares. The budget
+measures the signal over these observations with the weighted metric (see
+Details of <code><a href="prior_R2.html">prior_R2()</a></code>): under the conditions stated there for the total
+to equal the realized R-squared (the exact law and mutually orthogonal
+blocks), the total is the R-squared of the single observations,
+\(V / (V + \sigma^2)\) with \(V\) the weighted variance of the fitted
+contributions. The trials of binomial rows are their weights: the prior of
+<code>cbind(successes, failures)</code> data is that of the same data as 0/1
+rows when both forms give the budget the same predictors. The
+standardization of <code>formula_scale</code> is unweighted: each form is
+standardized by the mean and SD of its own rows, so a standardized
+predictor in an interaction or a random slope gives another prior in the
+two forms; standardize such a predictor before the call with the mean and
+SD of the single observations instead. Weights need not be whole numbers,
+and rescaling them all by one constant leaves the prior unchanged (only
+the caller's likelihood, through \(\sigma^2 / w_i\), changes): weights
+known only up to a constant, such as relative precisions, must be scaled
+by the caller to the numbers of observations they stand for. A weight of
+zero is refused rather than dropped (the row still enters the caller's
+likelihood): remove such rows from the data of the model. The budgets of
+one formula must declare the same weights.</p></dd>
+
+
 <dt id="arg-contrast">contrast<a class="anchor" aria-label="anchor" href="#arg-contrast"></a></dt>
 <dd><p>contrast of the factor terms of the budget:
 <code>"orthonormal"</code> (default), <code>"meandif"</code>, or <code>"treatment"</code>;
@@ -164,7 +197,9 @@ used only when the budget contains a factor term.</p></dd>
     <div id="value">
     <h2>Value</h2>
     <p><code>R2_model()</code> returns an object of class <code>"R2_model"</code>
-with the five choices; <code>check_R2_model()</code> and <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code> return
+with the five choices, and <code>weights</code> after <code>sigma</code> when they are
+given (a specification without the field, such as one saved by an earlier
+version, has none); <code>check_R2_model()</code> and <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code> return
 their validated input invisibly.</p>
     </div>
     <div id="see-also">
@@ -181,6 +216,15 @@ their validated input invisibly.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   convention:    linked</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   concentration: inherited</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   sigma:         'sigma'</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   contrast:      orthonormal (factor terms only)</span>
+<span class="r-in"><span><span class="co"># binomial rows with their numbers of trials in the column 'trials'</span></span></span>
+<span class="r-in"><span><span class="fu">R2_model</span><span class="op">(</span>sigma <span class="op">=</span> <span class="va">pi</span> <span class="op">/</span> <span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">sqrt</a></span><span class="op">(</span><span class="fl">3</span><span class="op">)</span>, weights <span class="op">=</span> <span class="st">"trials"</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> R-squared budget model</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   law:           exact</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   convention:    common</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   concentration: inherited</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   sigma:         1.813799</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   weights:       'trials' (a row of weight w counts as w observations)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   contrast:      orthonormal (factor terms only)</span>
 <span class="r-in"><span><span class="co"># one specification for two budgets of a formula prior list</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span></span>

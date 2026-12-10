@@ -24,7 +24,7 @@ prior list under a name that is not a formula term, which names the budget
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9046</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9047</span>
       </span>
     </div>
 
@@ -293,7 +293,13 @@ a model whose budget retains no term has no signal from it.</p>
 computed with denominator \(n\) in the fitted data; unequal cell counts
 therefore weight the levels of a factor by their frequencies. With
 treatment contrasts, the intercept prior applies to the reference level
-rather than to the grand mean.</p>
+rather than to the grand mean. With <code>weights</code> in <code><a href="R2_model.html">R2_model()</a></code>, a row
+with weight \(w_i\) counts as \(w_i\) observations: the metric is the
+weighted covariance
+\(G_t(w) = \sum_i w_i (x_i - \bar{x}_w)(x_i - \bar{x}_w)^\top / \sum_i w_i\),
+and every other average over the rows of the budget (the second moments of
+the random effects it owns, the geometry of <code>dilution</code>) is weighted
+alike; the standardization of <code>formula_scale</code> is not.</p>
 <p>A budget without <code>terms</code> takes the terms of each formula it binds to,
 so that formula is its full candidate model. This is what a single fit
 with inclusion gates needs; models of a model space fitted separately
@@ -544,11 +550,13 @@ with \(\lambda_t = 0\) for a unit without a fixed part. The coefficients
 of the fixed part follow the exact law with \(W \phi_t \lambda_t\) in
 place of \(W \phi_t\). A child with variance \(v\) gets the SD
 \(\tau = \sqrt{v / m}\), where \(m\) is the sum over the child's
-design columns of their second moments (mean squares over the fitted rows):
-\(m = 1\) for a random intercept and \((n - 1) / n\) for a standardized
-slope. A factor with \(K\) levels has, in the coding of its block,
-\(m = (K - 1) / K\) with orthonormal and \(m = 1\) with mean-difference
-contrasts, for any design; with treatment contrasts \(m\) is the
+design columns of their second moments (mean squares over the fitted rows,
+weighted by the <code>weights</code> of <code><a href="R2_model.html">R2_model()</a></code>):
+\(m = 1\) for a random intercept and, without weights, \((n - 1) / n\)
+for a standardized slope (with weights, the weighted mean square of the
+slope standardized without weights). A factor with \(K\) levels has, in
+the coding of its block, \(m = (K - 1) / K\) with orthonormal and
+\(m = 1\) with mean-difference contrasts, for any design; with treatment contrasts \(m\) is the
 proportion of rows away from the reference level; with independent
 contrasts in a block without an intercept, whose columns are the \(K\)
 level cells, \(m = 1\). The columns of a factor term whose coding gives
@@ -732,7 +740,12 @@ that the formula lacks codes its factors, stops with
 <code>BayesTools_R2_coding_conflict</code> (also <code>BayesTools_R2_invalid</code>):
 use the default declared coding or <code>gate_action = "redistribute"</code>. A
 candidate design that cannot be built (such as an absent factor with one
-level) stops with <code>BayesTools_R2_invalid</code>. All inherit
+level) stops with <code>BayesTools_R2_invalid</code>. The <code>weights</code> of
+<code><a href="R2_model.html">R2_model()</a></code> stop <code><a href="JAGS_formula.html">JAGS_formula()</a></code> with
+<code>BayesTools_R2_weights_invalid</code> (also <code>BayesTools_R2_invalid</code>)
+when the formula data lack their column, when it is not numeric, when a
+weight is zero, negative, missing or infinite, and when the budgets of one
+formula declare different weights. All inherit
 <code>BayesTools_R2_condition</code>. A constant name that a coefficient of
 another formula or the model's <code>prior_list</code> uses stops
 <code><a href="JAGS_fit.html">JAGS_fit()</a></code> with its error for clashing node names. Linear
