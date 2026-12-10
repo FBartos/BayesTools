@@ -11,8 +11,8 @@ skip_if_not_test_profile("unit")
   data.frame(x = stats::rnorm(40), z = stats::rnorm(40), w = stats::rnorm(40),
              f = factor(rep(c("a", "b", "c", "d"), 10)))
 }
-.R2_block_priors <- function(budget, formula = ~ x + z + f, extra = list()){
-  JAGS_formula(formula, "mu", .R2_block_data(),
+.R2_block_priors <- function(budget, formula = ~ x + z + f, extra = list(), data = .R2_block_data()){
+  JAGS_formula(formula, "mu", data,
                c(list(intercept = prior("normal", list(0, 1)), R2 = budget), extra))$prior_list
 }
 .R2_block_gated <- function(a, b, ...){
@@ -86,7 +86,7 @@ test_that("a budget total with material mass where a double rounds it to an endp
   expect_match(.bt_sampler_endpoint_reason(0.01, 1), "Beta(0.01, 1) total has 0.0585% of its prior mass where a double rounds it to zero", fixed = TRUE)
   expect_null(.bt_sampler_endpoint_reason(1, 0.25))
   expect_match(.bt_sampler_endpoint_reason(1, 0.2), "Beta(1, 0.2) total has 0.0561% of its prior mass where a double rounds it to one", fixed = TRUE)
-  expect_match(.bt_sampler_endpoint_reason(0.0124, 4), "total has 0.0100% of its prior mass", fixed = TRUE)
+  expect_match(.bt_sampler_endpoint_reason(0.0124, 4), "total has more than 0.0100% of its prior mass", fixed = TRUE)
 
   # gated totals
   .R2_block_refused(.R2_block_priors(.R2_block_gated(0.1, 0.1)),
@@ -140,6 +140,12 @@ test_that("a budget total with material mass where a double rounds it to an endp
   expect_identical(sources$status, "eligible")
   .R2_block_refused(conditioning(3, 0.1, ~ x + z, terms = c("x", "z", "w")),
                     "its Beta(3, 0.1) total has 2.74% of its prior mass where a double rounds it to one")
+  # a spike-and-slab total reaches the reference pair through its spike: the
+  # slab law is Beta(2, 1.1), the spike state samples Beta(3, 0.1)
+  spike_total <- prior_spike_and_slab(prior("beta", list(3, 0.1)), prior_inclusion = prior("spike", list(0.5)))
+  .R2_block_refused(.R2_block_priors(prior_R2(terms = c("x", "z", "w"), total = spike_total, gate_action = "redistribute",
+                                              model = R2_model(convention = "conditioning")), formula = ~ x + z),
+                    "its Beta(3, 0.1) total has 2.74% of its prior mass where a double rounds it to one")
 
   # the linked convention: the law Beta(A_open, b) of the total, whose mass
   # at one is largest with every term open
@@ -149,11 +155,32 @@ test_that("a budget total with material mass where a double rounds it to an endp
   expect_identical(JAGS_sampler_sources(linked(0.3), "mu_R2")$node, "prior_par_H_mu_R2")
   .R2_block_refused(linked(0.2), "its Beta(3, 0.2) total has 0.0740% of its prior mass where a double rounds it to one")
 
+  # dilution: the aliased gated terms 'x' and 'xd' are never open together, so
+  # the largest reachable configuration holds one of them, and the law with
+  # every term open is never reached (conditioning: Beta(1, 2.2) and
+  # Beta(2, 1.2), not Beta(3, 0.2); linked: Beta(1, 0.25), not Beta(2, 0.25))
+  aliased <- function(a, b, convention, terms){
+    data <- .R2_block_data()
+    data$xd <- data$x
+    .R2_block_priors(prior_R2(terms = terms, total = prior("beta", list(a, b)),
+                              inclusion = list(x = prior("spike", list(0.5)), xd = prior("spike", list(0.5))),
+                              gate_action = "redistribute", dilution = 1, model = R2_model(convention = convention)),
+                     formula = stats::reformulate(terms), data = data)
+  }
+  for(case in list(list(3, 0.2, "conditioning", c("x", "xd", "w")), list(2, 0.25, "linked", c("x", "xd")))){
+    sources <- JAGS_sampler_sources(do.call(aliased, case), "mu_R2")
+    expect_identical(sources$status, "eligible", label = case[[3]])
+  }
+
   # an ungated total follows the same rule
   .R2_block_refused(.R2_block_priors(prior_R2(total = prior("beta", list(0.1, 0.1)))),
                     "its Beta(0.1, 0.1) total has 1.20% of its prior mass where a double rounds it to one")
   sources <- JAGS_sampler_sources(.R2_block_priors(prior_R2(total = prior("beta", list(1, 1)))), "mu_R2")
   expect_identical(sources$node, "mu_R2")
+  expect_identical(sources$status, "eligible")
+  # each endpoint on its own: Beta(0.0124, 0.18) has 9.19e-5 of its mass at
+  # zero and 7.67e-5 at one (1.69e-4 together)
+  sources <- JAGS_sampler_sources(.R2_block_priors(prior_R2(total = prior("beta", list(0.0124, 0.18)))), "mu_R2")
   expect_identical(sources$status, "eligible")
 
   # every other prior joins a block as before: plain, truncated and

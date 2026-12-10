@@ -698,8 +698,11 @@ JAGS_mixture_sources <- function(prior_list, name){
 # budget with more prior mass than this, at either endpoint separately, where
 # a double rounds it to zero or to one cannot join a block: the sampler would
 # truncate that mass (under the linked convention, whose member is the Gamma
-# coordinate of the total, a total of one fails the model), which moves a
-# probability or the mean of the total by at most this share.
+# coordinate of the total, a total of one fails the model). Each endpoint's
+# mass is checked on its own: the truncation moves the mean and the
+# distribution function of the total by at most about the larger mass, and a
+# probability of an event that contains both ends, or neither, by up to the
+# sum of the two.
 .bt_sampler_endpoint_tolerance <- 1e-4
 
 # The reason a budget total with the Beta laws of shapes 'a', 'b' (one pair
@@ -715,8 +718,9 @@ JAGS_mixture_sources <- function(prior_list, name){
   if(mass[[i]] <= .bt_sampler_endpoint_tolerance){
     return(NULL)
   }
-  # (three significant digits, kept: a share just above the limit reads 0.0100%)
+  # (three significant digits; a share just above the limit reads 0.0100%)
   share <- sub("[.]$", "", formatC(100 * mass[[i]], digits = 3, format = "fg", flag = "#"))
+  if(share == "0.0100") share <- "more than 0.0100"
   paste0("its Beta(", format(signif(a[[i]], 4)), ", ", format(signif(b[[i]], 4)), ") total has ",
          share, "% of its prior mass where a double rounds it to ",
          if(to_one[[i]] > to_zero[[i]]) "one" else "zero", ", which the factor slice sampler cannot hold")
@@ -728,20 +732,26 @@ JAGS_mixture_sources <- function(prior_list, name){
 # the Beta total '<total>_variable', never the realized total or the
 # full-model total. The rule reads the laws of the total the model can reach
 # (.bt_R2_core_state_shapes()), whose masses at zero and at one are monotone
-# in the open concentration: the law with every unit of the formula open
-# (under the linked convention Beta(A_open, b), with the most mass at one),
-# and under the conditioning convention also those of the smallest open
+# in the open concentration: the law of the largest open configuration the
+# gates can take (every unit of the formula open; under dilution the largest
+# configuration with positive probability, as aliased terms are never open
+# together), under the linked convention Beta(A_open, b) with the most mass at
+# one, and under the conditioning convention also those of the smallest open
 # configuration and of none (the reference pair, where no term is always
 # open: the budget indicator exists).
 .bt_sampler_R2_core_total_leaves <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)
-  full <- .bt_R2_core_state_shapes(core, sum(core$unit_alpha[!.bt_R2_core_unit_absent(core)]))
-  shapes <- rbind(c(full$a, full$b))
-  smallest <- .bt_R2_gated_min_shapes(core, core$gates, core$terms, core$unit_alpha, core$unit_term, core$A_reference)
-  if(!is.null(smallest)){
-    shapes <- rbind(shapes, smallest, if(!is.null(nodes$indicator)) c(core$a, core$b))
+  A_open <- if(is.null(core$gates$dilution)){
+    sum(core$unit_alpha[!.bt_R2_core_unit_absent(core)])
+  }else{
+    rows <- .bt_R2_dilution_joint_rows(core)
+    term_alpha <- vapply(core$terms, .bt_R2_core_term_alpha, numeric(1), core = core)
+    max(rows$open[is.finite(rows$log_prob), , drop = FALSE] %*% term_alpha)
   }
+  full <- .bt_R2_core_state_shapes(core, A_open)
+  smallest <- .bt_R2_gated_min_shapes(core, core$gates, core$terms, core$unit_alpha, core$unit_term, core$A_reference)
+  shapes <- rbind(c(full$a, full$b), smallest, if(!is.null(smallest) && !is.null(nodes$indicator)) c(core$a, core$b))
   problem <- .bt_sampler_endpoint_reason(shapes[, 1L], shapes[, 2L])
   list(leaves = if(is.null(problem)) if(is.null(nodes$H)) nodes$variable else nodes$H, reason = problem)
 }
@@ -814,8 +824,7 @@ JAGS_mixture_sources <- function(prior_list, name){
   if(is.prior.simple(prior) && !is.prior.factor(prior)){
     # the total of an ungated budget, a Beta prior on (0, 1) with numeric
     # shapes (prior_R2() admits no expression or truncation), as a core total
-    if(identical(attr(prior, "R2_budget", exact = TRUE)$role, "total") &&
-       is.numeric(prior$parameters[["alpha"]]) && is.numeric(prior$parameters[["beta"]])){
+    if(identical(attr(prior, "R2_budget", exact = TRUE)$role, "total")){
       problem <- .bt_sampler_endpoint_reason(prior$parameters[["alpha"]], prior$parameters[["beta"]])
       if(!is.null(problem)) return(reason(problem))
     }

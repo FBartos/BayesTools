@@ -627,16 +627,21 @@ separately, where a double rounds it to zero (below 2^-1074, slightly
 conservative: the midpoint is 2^-1075) or to one (1 - x below 2^-54) is
 refused like any other unsupported member; the reason names the law, its
 shapes, the share and the endpoint. The rule reads the Beta laws the total can
-reach, whose masses are monotone in the open concentration: the law with every
-unit of the formula open (under the linked convention Beta(A_open, b), whose
-mass at one makes the realized total one and the model fail), and under the
-conditioning convention also the law of the smallest open configuration
-(`.bt_R2_gated_min_shapes()`, shared with the shape validator) and the
-reference pair (a, b) where no term is always open. An ungated total is
-checked when its shapes are numeric (`prior_R2()` admits no expression or
-truncation for it). Every other prior (plain, truncated, factor and
-random-effect Beta priors, Gamma and inverse-gamma priors) has no such rule
-and joins a block as before. A fit with a marker requires the
+reach, whose masses are monotone in the open concentration: the law of the
+largest open configuration the gates can take (every unit of the formula
+open; under dilution the largest configuration with positive probability in
+the gate table, `.bt_R2_dilution_joint_rows()`, as aliased terms are never
+open together), and under the conditioning convention also the law of the
+smallest open configuration (`.bt_R2_gated_min_shapes()`, shared with the
+shape validator) and the reference pair (a, b) where no term is always open.
+Under the linked convention that law is Beta(A_open, b), and only its mass at
+one binds: the block member is `H`, whose mass at one makes the realized
+total one and the model fail, while a total at zero comes from the allocation
+coordinates, which are not in the block (the mass at zero of the checked law
+is a conservative extra). An ungated total's shapes are always numeric
+(`prior_R2()` admits no expression or truncation for it). Every other prior
+(plain, truncated, factor and random-effect Beta priors, Gamma and
+inverse-gamma priors) has no such rule and joins a block as before. A fit with a marker requires the
 BayesTools module and package (workers included), and
 `attr(fit, "sampler_declarations")` records the declared and declined items,
 which `JAGS_extend()` keeps. Its `gate_claims` table reconciles each gate
