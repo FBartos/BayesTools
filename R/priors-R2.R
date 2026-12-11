@@ -2076,18 +2076,21 @@ is.R2_budget <- function(x){
 .bt_R2_metric <- function(X, weights = NULL){
 
   X <- as.matrix(X)
-  if(is.null(weights)){
-    centered <- sweep(X, 2, colMeans(X), "-")
-    return(crossprod(centered) / nrow(X))
+  total <- if(is.null(weights)) nrow(X) else sum(weights)
+  means <- if(is.null(weights)) colMeans(X) else colSums(X * weights) / total
+  # a column whose values are all equal centres to exactly zero, so that it is
+  # refused: its mean can round away from the value (a weighted mean, and an
+  # unweighted one where sums do not run in extended precision, as on arm64)
+  # (data without rows have no value to compare; their metric stays undefined
+  # and is refused by the caller)
+  if(nrow(X) > 0L){
+    constant <- vapply(seq_len(ncol(X)), function(j) all(X[, j] == X[[1L, j]]), logical(1))
+    means[constant] <- X[1L, constant]
   }
-  total <- sum(weights)
-  means <- colSums(X * weights) / total
-  # a column whose values are all equal centres to exactly zero (its weighted
-  # mean can round away from the value), so that it is refused as without
-  # weights
-  constant <- vapply(seq_len(ncol(X)), function(j) all(X[, j] == X[[1L, j]]), logical(1))
-  means[constant] <- X[1L, constant]
   centered <- sweep(X, 2, means, "-")
+  if(is.null(weights)){
+    return(crossprod(centered) / total)
+  }
   crossprod(centered * sqrt(weights)) / total
 }
 
