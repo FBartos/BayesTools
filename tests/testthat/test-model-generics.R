@@ -17,6 +17,9 @@ test_that("shared model generics dispatch on the first argument and pass method 
   plot_models.bt_generic_test <- function(x, model_list) model_list
   expect_identical(interpret(fit, inference = 1), 1)
   expect_identical(plot_models(fit, model_list = 2), 2)
+  tabular <- structure(data.frame(a = 1), class = c("bt_generic_test", "data.frame"))
+  expect_identical(interpret(tabular, inference = 1), 1)
+  expect_identical(plot_models(tabular, model_list = 2), 2)
 })
 
 test_that("dffits keeps the stats result for models without a method", {

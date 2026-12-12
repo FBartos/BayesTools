@@ -24,6 +24,19 @@
 #' @name model_generics
 NULL
 
+# A named legacy first argument can leave the generic dispatching on
+# positional samples. Preserve the old match unless the class supplies a
+# method of its own, in which case that name belongs to the method.
+.bt_legacy_ensemble_call <- function(generic, first, object, named, envir){
+
+  named <- as.character(named)
+  if(!any(nzchar(named) & startsWith(first, named))) return(FALSE)
+  if(missing(object) || !is.object(object)) return(TRUE)
+  !any(vapply(class(object), function(cls){
+    !is.null(utils::getS3method(generic, cls, optional = TRUE, envir = envir))
+  }, logical(1)))
+}
+
 #' @rdname model_generics
 #' @export
 summary_models <- function(object, ...){

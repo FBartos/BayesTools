@@ -52,9 +52,7 @@
 plot_models <- function(x, ...){
 
   # Older callers name model_list and may pass samples positionally.
-  named <- as.character(...names())
-  if(any(nzchar(named) & startsWith("model_list", named)) &&
-     (missing(x) || !is.object(x) || inherits(x, c("mixed_posteriors", "data.frame")))){
+  if(.bt_legacy_ensemble_call("plot_models", "model_list", x, ...names(), parent.frame())){
     legacy <- function(model_list, ...) plot_models.default(model_list, ...)
     if(missing(x)) return(legacy(...))
     return(legacy(x, ...))
