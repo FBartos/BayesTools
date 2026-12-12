@@ -84,6 +84,10 @@ does not affect, are unchanged.}
 its prior (\code{multiply_by}) applied (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Either
 \code{TRUE} or a selection of an applied quantity requests the applied
 posterior. Its prior density is attached where the law is available.
+An extracted stochastic product lacks the declared posterior for a
+nested point at zero and the paired SD for a variance point. Use
+\code{\link[=hypothesis_BF]{hypothesis_BF()}} on the fit for those tests. Other point tests of
+such an extracted product require an explicit \code{density_method = "KDE"}.
 A fit without modifiers gives the declared result. The draw
 metadata record the value (\code{apply_modifiers}), and that the fit declares
 a modifier (\code{declared_modifiers}).}

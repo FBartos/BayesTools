@@ -58,6 +58,17 @@
   NULL
 }
 
+# A common stochastic product keeps its nested zero on the declared
+# coefficient. A shift that brings in a different multiplier does not.
+.bt_applied_multiplier_kind <- function(modifier){
+
+  stochastic <- vapply(modifier$declarations, function(d){
+    identical(d$type, "state") && !identical(modifier$laws[[d$name]]$law, "constant")
+  }, logical(1))
+  if(!any(stochastic)) return("constant")
+  if(length(stochastic) == 1L && .bt_apply_modifiers_certified_nonzero(modifier)) "product" else "joint"
+}
+
 .bt_applied_prior_density <- function(fit, quantity, n_grid, tail_prob, conditional = FALSE, context = NULL){
 
   .bt_apply_modifiers_gated_check(quantity)
@@ -67,6 +78,10 @@
   name <- quantity$canonical_name
   parameter <- quantity$formula_parameter
   unavailable <- function(reason) .bt_applied_law_unavailable(name, reason)
+  provenance <- c(list(quantity_id = quantity$quantity_id, source = "fitted_parameter_map",
+    apply_modifiers = TRUE, multiplier_kind = .bt_applied_multiplier_kind(modifier),
+    variance = isTRUE(modifier$sd) && isTRUE(modifier$power == 2L)),
+    if(conditional) list(conditional = "inclusion"))
   weights <- .bt_applied_prior_weights(key)
   if(!length(weights)) unavailable("the quantity requires a joint covariance or allocation law")
   owner <- .bt_R2_term_owner(attr(fit, "prior_list", exact = TRUE), names(weights))
@@ -74,8 +89,7 @@
     if(is.null(context)) context <- .bt_applied_prior_context(fit, n_grid, tail_prob)
     result <- .bt_applied_R2_density(context$prior_list, owner, name, weights, conditional,
       context$condition_event, n_grid, tail_prob)
-    attr(result, "parameter_prior_density") <- c(list(quantity_id = quantity$quantity_id,
-      source = "fitted_parameter_map", apply_modifiers = TRUE), if(conditional) list(conditional = "inclusion"))
+    attr(result, "parameter_prior_density") <- provenance
     return(result)
   }
   if(isTRUE(conditional)){
@@ -110,8 +124,7 @@
     source_transforms = if(logged) stats::setNames("log", intercept),
     output_transformation = if(logged) "exp" else if(square) "exp_lin",
     output_transformation_arguments = if(square) list(a = 0, b = 2))
-  attr(result, "parameter_prior_density") <- c(list(quantity_id = quantity$quantity_id,
-    source = "fitted_parameter_map", apply_modifiers = TRUE), if(conditional) list(conditional = "inclusion"))
+  attr(result, "parameter_prior_density") <- provenance
   result
 }
 

@@ -1757,7 +1757,38 @@ test_that("a stochastic multiplier requires explicit KDE only for applied points
   contrast <- region("f[b] > f[c] + 0.5")
   difference <- am_draws(fit, "mu_f[b]", FALSE, TRUE) - am_draws(fit, "mu_f[c]", FALSE, TRUE)
   expect_equal(contrast$posterior_prob_alt, mean(difference > 0.5))
+  point <- attr(hypothesis_BF(fit, "f[b] = f[c] vs unconstrained"), "raw_BF")
+  region_bf <- contrast$posterior_prob_alt / contrast$prior_prob_alt
+  for(h in c("f[b] = f[c] vs f[b] - f[c] > 0.5", "f[b] - f[c] > 0.5 vs f[b] = f[c]")){
+    result <- region(h)
+    if(startsWith(h, "f[b] =")){
+      expect_equal(attr(result, "raw_BF"), point / region_bf)
+      expect_equal(result$prior_prob_null, contrast$prior_prob_alt)
+    }else{
+      expect_equal(attr(result, "raw_BF"), region_bf / point)
+      expect_equal(result$posterior_prob_alt, contrast$posterior_prob_alt)
+    }
+  }
   expect_error(region("abs(x) > 0.1"), class = "BayesTools_formula_measure_unavailable")
+})
+
+test_that("a positive applied variance point uses the paired applied SD and its Jacobian", {
+
+  fit <- am_fits()$applied
+  for(original in c(FALSE, TRUE)){
+    test <- function(h) hypothesis_BF(fit, h, transform_scaled = original, apply_modifiers = TRUE,
+      density_method = "KDE", include_densities = TRUE, include_probabilities = TRUE)
+    variance <- test("(mu) var(x) = 0.04")
+    sd <- test("(mu) sd(x) = 0.2")
+    expect_equal(attr(variance, "raw_BF"), attr(sd, "raw_BF"))
+    expect_equal(variance$prior_density, sd$prior_density / 0.4)
+    expect_equal(variance$posterior_density, sd$posterior_density / 0.4)
+    mixed <- test("(mu) var(x) = 0.04 vs (mu) var(x) > 0.04")
+    reference <- test("(mu) sd(x) = 0.2 vs (mu) sd(x) > 0.2")
+    expect_equal(attr(mixed, "raw_BF"), attr(reference, "raw_BF"), tolerance = 1e-6)
+    expect_equal(mixed$prior_prob_null, reference$prior_prob_null, tolerance = 1e-6)
+    expect_equal(mixed$posterior_prob_null, reference$posterior_prob_null)
+  }
 })
 
 test_that("a budget projection mixes its declared law over the residual scale and keeps gate masses", {
@@ -1804,6 +1835,17 @@ test_that("a budget projection mixes its declared law over the residual scale an
       am_expect_close(as.numeric(mixed$mu_x), expected)
       conditioned <- posterior_metadata(mixed$mu_x, "prior_density")
       expect_equal(exp(prior_density_ordinate(conditioned, 0.2)$log_density), at(0.2), tolerance = 1e-7)
+      # Extracting a marginal does not turn the product density at zero
+      # into the declared nested-model ordinate, or implicitly select KDE.
+      posterior <- parameter_mixed_posterior(fit, selection, conditional = gated, transform_scaled = original)
+      expect_error(hypothesis_BF(posterior, hypothesis = "mu_x = 0", density_method = "KDE"),
+                   class = "BayesTools_applied_point_requires_fit")
+      expect_error(hypothesis_BF(posterior, hypothesis = "mu_x = 0.2"),
+                   class = "BayesTools_hypothesis_explicit_KDE")
+      point <- hypothesis_BF(posterior, hypothesis = "mu_x = 0.2", density_method = "KDE")
+      expect_equal(attr(point, "raw_BF"), attr(result("x = 0.2"), "raw_BF"))
+      expect_equal(attr(hypothesis_BF(posterior, hypothesis = "mu_x > 0.1"), "raw_BF"),
+                   attr(result("x > 0.1"), "raw_BF"))
     }
   }
 })
@@ -1900,6 +1942,14 @@ test_that("applied original coefficients include shifts from terms with other mu
   beta <- function(name) am_draws(fit, name, TRUE, TRUE)
   expected <- 2 * raw[, "mu_z"] - raw[, "sigma"] * raw[, "mu_x__xXx__z"] * scale$mean / scale$sd
   am_expect_close(beta("mu_z"), expected)
+  for(h in c("z = 0.2", "intercept = 0.2")){
+    expect_error(hypothesis_BF(fit, h, transform_scaled = TRUE, apply_modifiers = TRUE),
+                 class = "BayesTools_hypothesis_explicit_KDE")
+  }
+  expect_s3_class(hypothesis_BF(fit, "z = 0.2", apply_modifiers = TRUE), "BayesTools_hypothesis_BF")
+  shifted <- hypothesis_BF(fit, "z = 0.2", transform_scaled = TRUE, apply_modifiers = TRUE,
+                           density_method = "KDE", include_densities = TRUE)
+  expect_equal(shifted$posterior_density, mean(stats::dnorm(0.2, expected, stats::bw.nrd0(expected))))
   x <- am_data$data$x
   z <- am_data$data$z
   predictor <- outer(beta("mu_intercept"), rep(1, length(x))) + outer(beta("mu_x"), x) +

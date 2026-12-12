@@ -2671,3 +2671,6 @@ Integrate the symmetric declared density at `x / abs(s)` with Jacobian
 `1 / abs(s)`, and its upper tail without the Jacobian. Classify the origin
 from the two limits and inverse moments. A closed term retains its zero
 mass. Only plotted curves may use the checked standardized density spline.
+See the [independent Gaussian reference](../../../research/glmmBMA-upstream/applied-hypotheses/README.md)
+for direct evidence integration, the nonzero point Jacobian, and a
+conditional Monte Carlo comparison with KDE.

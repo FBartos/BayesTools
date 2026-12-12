@@ -153,6 +153,10 @@
 #'   its prior (`multiply_by`) applied (see [parameter_catalog()]). Either
 #'   `TRUE` or a selection of an applied quantity requests the applied
 #'   posterior. Its prior density is attached where the law is available.
+#'   An extracted stochastic product lacks the declared posterior for a
+#'   nested point at zero and the paired SD for a variance point. Use
+#'   [hypothesis_BF()] on the fit for those tests. Other point tests of
+#'   such an extracted product require an explicit `density_method = "KDE"`.
 #'   A fit without modifiers gives the declared result. The draw
 #'   metadata record the value (`apply_modifiers`), and that the fit declares
 #'   a modifier (`declared_modifiers`).
