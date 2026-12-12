@@ -60,6 +60,7 @@
       return(invisible(TRUE))
     }
     if(is.call(expression)){
+      if(!is.null(.bt_inline_spec(expression))) return(invisible(TRUE))
       call_name <- if(is.symbol(expression[[1L]])){
         as.character(expression[[1L]])
       }else{
@@ -1975,7 +1976,8 @@
 .bt_validate_formula_reconstruction_prior <- function(prior_object,
                                                        prior_name){
 
-  if(is.prior.point(prior_object) ||
+  if(!is.null(attr(prior_object, "basis_dim", exact = TRUE)) ||
+     is.prior.point(prior_object) ||
      is.prior.factor(prior_object) ||
      is.prior.simple(prior_object) ||
      is.prior.improper(prior_object)){

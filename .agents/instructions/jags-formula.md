@@ -1353,7 +1353,16 @@ priors.
 Formula design metadata is authoritative for fixed and random terms. Fixed
 and random coefficient formulas may use literal whole interaction-expansion
 degrees from 2 through `.Machine$integer.max`, such as `(x + z)^2`. This is the
-formula expansion operator, not arithmetic `I(x^2)` or expression arithmetic.
+formula expansion operator. `I(x^2)` is an arithmetic square. The compiler
+lowers `log(x)`, `I(x^2)` and fixed `poly(x, degree, raw = )` terms to
+JAGS-safe names before any formula operations. The source columns,
+declarations and fitted orthogonal basis coefficients are stored in
+`inline_predictors`. Prediction and bridge rebuilds replay the stored
+basis before standardizing, with no lookup in a caller environment.
+Each polynomial is one term with one vector of coefficients and, when
+gated, one inclusion event. The design assignment and prior owner stay
+intact. Its individual numeric columns have separate entries in the
+unscaling map, which uses the unstandardized basis as original units.
 Public degree 0/1 and symbolic powers retain the existing base-R terms refusal;
 fractional degrees retain the grammar refusal. Do not reorder formula parsing.
 Every factor prior carries complete factor metadata (levels, level names,

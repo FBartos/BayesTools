@@ -432,6 +432,7 @@
     R2_dilution_multipliers  = .bt_R2_dilution_recorded_multipliers(design$prior_list),
     # Earlier weighted designs used the unweighted mean and sample SD.
     R2_frequency_scaling     = isTRUE(design$R2_frequency_scaling),
+    inline_predictors        = design$inline_predictors,
     random_latent_layouts    = random_latent_layouts
   )
 }

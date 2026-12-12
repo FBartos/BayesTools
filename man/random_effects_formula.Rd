@@ -97,9 +97,9 @@ match that resolved heterogeneous structure. Direct \code{cs()} / \code{ar1()} t
 retain their homogeneous meaning; use \code{hcs()} / \code{har()} for heterogeneous
 SDs.
 
-Random-effect predictors must be literal data-column names combined with
-standard formula operators. Inline transformations and arbitrary calls are
-rejected; create transformed predictors as explicit columns first. Grouping
+Random-coefficient formulas accept literal data-column names,
+\code{log(x)} and \code{I(x^2)} with standard formula operators.
+Structured indexes require literal data-column names. Grouping
 terms support variables, \code{:} interactions, and \code{/} nesting. Grouping
 interactions follow base-R/lme4 lexicographic tuple order, and the fitted
 tuple-to-index map is stored for replay.

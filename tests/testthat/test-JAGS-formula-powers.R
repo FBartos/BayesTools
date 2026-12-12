@@ -48,7 +48,7 @@ test_that("unsupported public powers and arithmetic calls retain refusal", {
   }
   expect_warning(expect_error(JAGS_formula(~ (x + z)^Inf, "mu", data, priors), "invalid power"), "NAs introduced by coercion")
   expect_error(JAGS_formula(~ (x + z)^2.5, "mu", data, priors), "Unsupported fixed-formula expression")
-  expect_error(JAGS_formula(~ I(x^2), "mu", data, priors), "Unsupported fixed-formula call")
+  expect_error(JAGS_formula(~ I(x^3), "mu", data, priors), class = "BayesTools_formula_transform_unavailable")
   expect_true(.bt_validate_fixed_formula_grammar(~ (x + z)^0))
   expect_true(.bt_validate_fixed_formula_grammar(~ (x + z)^1))
 })
