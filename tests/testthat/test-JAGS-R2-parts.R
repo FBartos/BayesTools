@@ -5,13 +5,18 @@ skip_if_not_test_profile("unit")
   set.seed(12)
   d <- data.frame(x = rnorm(80), z = rnorm(80), f = factor(rep(1:4, 20)),
                   g = factor(rep(1:8, each = 10)), h = factor(rep(1:10, 8)))
-  y <- .5 + .32 * d$x + .25 * d$z + rnorm(80)
-  JAGS_fit("model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], pow(sigma,-2)) }}",
-    data = list(y = y, N = nrow(d)), prior_list = list(sigma = prior("normal", list(0, 1), list(0, Inf))),
-    formula_list = list(mu = formula), formula_data_list = list(mu = d),
-    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 2)), R2 = budget)),
-    formula_random_prior_list = if(!is.null(random)) list(mu = random),
-    chains = 1, adapt = 200, burnin = 200, sample = 500, seed = 12, parallel = FALSE)
+  info <- JAGS_formula(formula, "mu", d, list(intercept = prior("normal", list(0, 2)), R2 = budget),
+                       prior_random = random)
+  draws <- .generate_prior_sample_matrix(info$prior_list, 2000, seed = 12)
+  if(!is.null(random)){
+    draws <- cbind(draws, sigma = 1)
+    nodes <- Filter(function(node) identical(node$family, "R2_random_sd"),
+                    .bt_deterministic_nodes(info$prior_list, info$formula_design))
+    lookup <- .bt_deterministic_lookup(draws, info$prior_list)
+    draws <- cbind(draws, do.call(cbind, lapply(nodes, .bt_deterministic_node_evaluate, lookup = lookup)))
+  }
+  .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), info$prior_list,
+                              formula_design = list(mu = info$formula_design))
 }
 
 .R2_parts_select <- function(fit, name){
@@ -24,7 +29,6 @@ skip_if_not_test_profile("unit")
 
 test_that("a term tests allocated R-squared, including intervals and points", {
 
-  skip_if_not_installed("rjags")
   fit <- .R2_parts_fit(prior_R2())
   y <- .R2_parts_draws(fit, "R2{total}") * .R2_parts_draws(fit, "R2[share: f]")
   expect_equal(.R2_parts_draws(fit, "r2(f)"), y)
@@ -44,7 +48,6 @@ test_that("a term tests allocated R-squared, including intervals and points", {
 
 test_that("an excluded term contributes zero and its conditional law mixes only open states", {
 
-  skip_if_not_installed("rjags")
   odds <- function(p) p / (1 - p)
   for(action in c("remove", "redistribute")){
     # With a = sum(alpha) = 3, under removal, given k active terms the
@@ -77,6 +80,28 @@ test_that("an excluded term contributes zero and its conditional law mixes only 
   }
 })
 
+test_that("a default test mixes conditional products for either gate action", {
+
+  set.seed(173)
+  n <- 100000L
+  # Independent uniform total, three exponential allocations and two
+  # independent peer gates, conditional on inclusion of the tested term.
+  r <- runif(n)
+  x <- rexp(n)
+  z <- rexp(n)
+  f <- rexp(n)
+  active <- x + z * rbinom(n, 1, .5) + f * rbinom(n, 1, .5)
+  for(action in c("remove", "redistribute")){
+    fit <- .R2_parts_fit(prior_R2(inclusion = prior("spike", list(.5)), gate_action = action))
+    quantity <- if(action == "remove") r * x / ((1 - r) * (x + z + f) + r * active) else r * x / active
+    test <- function(...) hypothesis_BF(fit, "r2(x) < 0.1", include_probabilities = TRUE, seed = 1, ...)
+    result <- test()
+    expect_equal(result$BF, test(conditional = TRUE)$BF)
+    p <- mean(quantity < .1)
+    expect_lt(abs(result$prior_prob_alt - p), 5 * sqrt(p * (1 - p) / n))
+  }
+})
+
 test_that("a partially open configuration uses its own total before averaging", {
 
   # With a uniform full total, a flat three-term allocation and two
@@ -97,7 +122,6 @@ test_that("a partially open configuration uses its own total before averaging", 
 
 test_that("random and fixed parts sum to the term and block allocations split the random part", {
 
-  skip_if_not_installed("rjags")
   fit <- .R2_parts_fit(prior_R2(random = R2_random()), ~ x + z + (1 + x | g) + (1 + x | h), prior_random())
   value <- function(name) .R2_parts_draws(fit, name)
   expect_equal(value("r2(x, fixed)") + value("r2(x,random)"), value("r2(x)"))
@@ -114,11 +138,21 @@ test_that("random and fixed parts sum to the term and block allocations split th
   q <- .05
   ref <- stats::integrate(function(t) log(t / q)^2 * (1 - t) / t, q, 1, rel.tol = 1e-10)$value
   expect_equal(exp(prior_density_ordinate(d, q)$log_density), ref, tolerance = 1e-6)
+
+  fit <- .R2_parts_fit(prior_R2(random = R2_random(weights = c(g = 1, h = 3))),
+                       ~ x + z + (1 + x | g) + (1 + x | h), prior_random())
+  for(group in c("g", "h")){
+    for(term in c("x", "1")){
+      owner <- if(term == "1") "random_intercept" else "x"
+      amount <- if(term == "1") value("r2(1)") else value("r2(x, random)")
+      weight <- value(paste0("mu_R2_children_", owner, "[", group, "]"))
+      expect_equal(value(paste0("r2(", term, " | ", group, ")")), amount * weight)
+    }
+  }
 })
 
 test_that("point splits bound the allocated support and retain structural zero parts", {
 
-  skip_if_not_installed("rjags")
   for(p in c(0, .3, 1)){
     budget <- prior_R2(random = R2_random(fixed_share = prior("spike", list(p))))
     fit <- .R2_parts_fit(budget, ~ x + z + (1 + x | g), prior_random())
@@ -129,6 +163,13 @@ test_that("point splits bound the allocated support and retain structural zero p
       sel <- .R2_parts_select(fit, name)
       expect_equal(.R2_parts_draws(fit, name), amount * term)
       expect_equal(sel$quantities$support[[1L]]$bounds, c(0, amount))
+      if(p == .3){
+        q <- amount / 5
+        h <- hypothesis_BF(fit, paste0(name, " < ", q), include_probabilities = TRUE)
+        expect_equal(h$prior_prob_alt, .2^2 - .4 * log(.2), tolerance = 1e-6)
+        ordinate <- prior_density_ordinate(parameter_prior_density(fit, sel), q)
+        expect_equal(exp(ordinate$log_density), 2 * (.2 - 1 - log(.2)) / amount, tolerance = 1e-6)
+      }
       if(amount == 0) expect_error(hypothesis_BF(fit, paste0(name, " > 0")), class = "BayesTools_hypothesis_fixed")
     }
   }
