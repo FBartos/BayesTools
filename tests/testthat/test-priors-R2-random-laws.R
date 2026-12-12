@@ -162,22 +162,37 @@ test_that("a split factor has structural zeros and the full fixed-share contrast
   n <- 160000L
   r <- stats::runif(n)
   scale <- sqrt(60 / 19 + 60 / 32)
-  signal <- r / (1 - r) * stats::runif(n) * stats::rbeta(n, 2, 2)
+  signal <- r / (1 - r) * stats::runif(n) * stats::rbeta(n, 2, 4)
   contrast <- scale * sqrt(signal) * cos(2 * pi * stats::runif(n))
   open <- stats::runif(n) < 0.35
-  for(gated in c(FALSE, TRUE)){
-    fit <- factor_fit("treatment", prior("beta", list(2, 2)), if(gated) prior("spike", list(0.35)))
+  cases <- list(
+    ungated = NULL,
+    closed_child = list("f | g" = prior("point", list(0))),
+    gated = list(f = prior("point", list(0.35)), "f | g" = prior("point", list(0.7)))
+  )
+  for(case in names(cases)){
+    gated <- case == "gated"
+    fit <- factor_fit("treatment", prior("beta", list(2, 4)), cases[[case]])
     catalog <- parameter_catalog(fit)
     level <- function(name) parameter_catalog_resolve(catalog, name)
     draws <- function(name) as.numeric(as.matrix(parameter_draws(fit, level(name))))
     difference <- draws("f[b]") - draws("f[c]")
-    included <- if(gated) parameter_gate_states(fit, level("f[b]"))$event else rep(TRUE, length(difference))
+    if(case == "closed_child"){
+      expect_true(all(draws("(mu) sd(f[b])") == 0))
+      expect_true(all(draws("(mu) sd(f[c])") == 0))
+    }
+    # The first monitored indicator is the fixed gate. The second is
+    # independent and controls only the random slope.
+    included <- if(gated) as.matrix(.fit_to_posterior(fit))[, "mu_R2_open[1]"] == 1 else rep(TRUE, length(difference))
+    expect_true(all((difference != 0) == included))
     for(conditional in c(TRUE, FALSE)){
       result <- hypothesis_BF(fit, "f[b] - f[c] > 0.35", conditional = conditional,
                               n_samples = 2, seed = 1, include_probabilities = TRUE)
       reference <- if(!gated) contrast else if(conditional) contrast[open] else contrast * open
       p <- mean(reference > 0.35)
       expect_lt(abs(result$prior_prob_alt - p), 4 * sqrt(p * (1 - p) / length(reference)))
+      if(case == "ungated") ungated <- result$prior_prob_alt
+      if(case == "closed_child") expect_equal(result$prior_prob_alt, ungated, tolerance = 1e-8)
       expect_identical(result$posterior_prob_alt, mean(difference[!conditional | included] > 0.35))
     }
   }
