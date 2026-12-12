@@ -41,7 +41,9 @@ NULL
 interpret <- function(object, ...){
 
   # Older callers name inference and may pass samples positionally.
-  if("inference" %in% ...names() && (missing(object) || !is.object(object) || inherits(object, "mixed_posteriors"))){
+  named <- as.character(...names())
+  if(any(nzchar(named) & startsWith("inference", named)) &&
+     (missing(object) || !is.object(object) || inherits(object, c("mixed_posteriors", "data.frame")))){
     legacy <- function(inference, ...) interpret.default(inference, ...)
     if(missing(object)) return(legacy(...))
     return(legacy(object, ...))

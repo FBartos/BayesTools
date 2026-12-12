@@ -479,6 +479,8 @@ test_that("interpret wrapper maps named inference and samples to core helpers", 
   expect_identical(interpret(inference = inference, samples, specification, "Method"), expected)
   mixed <- structure(samples, class = c("list", "mixed_posteriors"))
   expect_identical(interpret(inference = inference, mixed, specification, "Method"), expected)
+  expect_identical(interpret(inference = inference, as.data.frame(samples), specification, "Method"), expected)
+  expect_identical(interpret(inf = inference, samples = samples, specification = specification, method = "Method"), expected)
   expect_error(interpret(inference, samples, specification, "Method", unused = TRUE), "unused")
 
   expect_error(
