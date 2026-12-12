@@ -77,12 +77,12 @@ a fixed coefficient or factor cell with a multiplier \code{m} as \code{m * beta}
 (also the total of an ordered prior, the slab value of a spike-and-slab
 prior or total, and the monitored components of a mixture), a
 random-effect or allocated SD as \verb{|m| * sd} and a
-variance as \code{m^2 * var}, on either predictor scale. A fixed coefficient, factor cell
-or intercept is its fitted coordinate in the catalogs of both predictor
-scales, under either value (times its multiplier under \code{TRUE}, as its
-display scale says); the original-scale coefficient with the modifiers
-applied arrives in a later version, and \code{parameter_transform()} refuses
-an applied fixed coefficient. A multiplier that is an
+variance as \code{m^2 * var}, on either predictor scale. In a fit with
+modifiers, \code{TRUE} with \code{transform_scaled = TRUE} maps the fixed
+contributions to the original predictor scale, including centering
+shifts in the intercept and lower-order terms. With \code{FALSE} or no
+modifiers, fixed quantities in both catalogs keep their fitted
+coordinates. A multiplier that is an
 expression is evaluated per draw; a multiplier reads the draws and the
 constants of the fit (its scalar data and point priors) on both
 predictor scales. On the original scale, an SD that
@@ -110,7 +110,7 @@ structured block (its \code{rho} and the pairwise correlations of \code{cs()} an
 zero, and not served as declared. An applied original-scale quantity of a block whose
 original-scale map is not identified is refused (class
 \code{BayesTools_formula_transform_unavailable}); variance and allocation
-shares, quantities without a modifier, the intercepts, R-squared
+shares, R-squared
 quantities, indicators and inclusion quantities are unchanged. Identifiers, names and aliases are those of the declared
 catalog; the display scale of an applied quantity names its multiplier.
 A multiplier that is zero with positive prior probability (certified
@@ -118,11 +118,11 @@ from its declaration) and a saved fit whose priors declare a multiplier
 that its design does not record are refused (classes
 \code{BayesTools_apply_modifiers_gated} and \code{BayesTools_apply_modifiers_refit});
 the zero atom of an expression multiplier is not certified.
-\code{parameter_prior_density()} and \code{parameter_transform()} of an applied
-quantity, and the gate states of one whose atoms a multiplier could move,
-arrive in a later version (class
-\code{BayesTools_apply_modifiers_unsupported}); quantities without a modifier
-give their declared results. \code{\link[=parameter_declared_prior]{parameter_declared_prior()}} always
+\code{parameter_prior_density()} uses the law of the applied quantity.
+An unsupported joint law raises \code{BayesTools_formula_measure_unavailable}.
+\code{parameter_transform()} accepts constant scalar rescalings and refuses
+a sampled multiplier (\code{BayesTools_apply_modifiers_unsupported}).
+\code{\link[=parameter_declared_prior]{parameter_declared_prior()}} always
 describes the declared parameter.}
 
 \item{catalog}{a \code{BayesTools_parameter_catalog} object.}

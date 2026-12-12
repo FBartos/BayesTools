@@ -1,0 +1,137 @@
+# Resolve an opt-in request from a declared selection by its registered id.
+# An applied selection already determines its units.
+.bt_applied_selection <- function(fit, selection, transform_scaled, apply_modifiers){
+
+  original <- identical(.bt_parameter_selection_scale(fit, selection), "original")
+  if(transform_scaled && !original && .bt_parameter_fit_has_scaled_predictors(fit)){
+    .bt_parameter_selection_stop(
+      "The parameter selection belongs to the catalog of the fitted scale ('parameter_catalog(fit, transform_scaled = FALSE)'), not to that of the original scale: use 'transform_scaled = FALSE'."
+    )
+  }
+  applied <- apply_modifiers || identical(.bt_parameter_selection_modifiers(selection), "applied")
+  catalog <- parameter_catalog(fit, transform_scaled = transform_scaled, apply_modifiers = applied)
+  rows <- match(selection$quantity_id, catalog$quantities$quantity_id)
+  if(anyNA(rows)) .bt_parameter_selection_stop("The quantity is unavailable on the requested scale.")
+  selection <- .bt_parameter_selection_new(catalog, catalog$quantities[rows, , drop = FALSE])
+  if(applied && !any(vapply(selection$quantities$extraction_key, function(key){
+    !is.null(key$modifier) && !isTRUE(key$modifier$declared_law)
+  }, logical(1)))) selection <- .bt_apply_modifiers_declared_rows(fit, selection)
+  selection
+}
+
+.bt_applied_law_unavailable <- function(name, detail){
+  .bt_formula_density_stop(paste0("The prior law of the applied quantity '", name, "' is unavailable: ", detail, "."),
+    reason = "unsupported_contribution_measure", target = name, detail = detail)
+}
+
+# Linear weights in this context refer to the fitted contributions. The
+# original-scale basis is applied once, in the requested weights.
+.bt_applied_prior_context <- function(fit, n_grid, tail_prob = .prior_linear_density_tail_prob(),
+                                      condition_event = NULL){
+
+  priors <- attr(fit, "prior_list", exact = TRUE)
+  constants <- .bt_apply_modifiers_constants(fit, NULL)
+  for(owner in names(priors)){
+    m <- .bt_formula_multiplier_value(attr(priors[[owner]], "multiply_by", exact = TRUE))
+    if(is.character(m) && m %in% names(constants)){
+      attr(priors[[owner]], "multiply_by") <- unname(constants[[m]])
+    }
+  }
+  columns <- unique(c(.bt_prior_list_sample_names(priors), parameter_coordinates(fit)$coordinate_name))
+  context <- .prior_density_build_context(priors, columns, n_grid = n_grid, tail_prob = tail_prob,
+                                          condition_event = condition_event)
+  context$linear_weight_space <- "formula_contribution"
+  context
+}
+
+.bt_applied_prior_weights <- function(key){
+  if(identical(key$modifier$route, "basis")) return(key$modifier$weights)
+  if(identical(key$type, "factor_level")) return(stats::setNames(key$weights, key$dependencies))
+  if(identical(key$type, "coordinate")) return(stats::setNames(1, key$dependencies))
+  if(isTRUE(key$modifier$sd) && !identical(key$source_type, "composite") &&
+     isTRUE(nzchar(key$source_parameter)) && !isTRUE(key$allocation_derived)){
+    scale <- if(isTRUE(is.finite(key$source_scale))) key$source_scale else 1
+    return(stats::setNames(scale, key$source_parameter))
+  }
+  NULL
+}
+
+.bt_applied_prior_density <- function(fit, quantity, n_grid, tail_prob, conditional = FALSE, context = NULL){
+
+  .bt_apply_modifiers_gated_check(quantity)
+  .bt_apply_modifiers_undefined_check(quantity)
+  key <- quantity$extraction_key[[1L]]
+  modifier <- key$modifier
+  name <- quantity$canonical_name
+  parameter <- quantity$formula_parameter
+  unavailable <- function(reason) .bt_applied_law_unavailable(name, reason)
+  if(isTRUE(conditional)){
+    plan <- .bt_parameter_gate_plan(fit, quantity)
+    if(!identical(plan$kind, "point")) unavailable("the gate requires a joint allocation law")
+    .bt_parameter_point_event_check(name, plan)
+    fit <- .bt_parameter_point_conditioned_fit(fit, plan, name)
+    if(is.null(fit)) unavailable("the conditional prior is unavailable")
+  }
+  weights <- .bt_applied_prior_weights(key)
+  if(!length(weights)) unavailable("the quantity requires a joint covariance or allocation law")
+  if(any(vapply(modifier$declarations, function(d){
+    identical(d$type, "state") && .bt_formula_multiplier_is_expression(d$name)
+  }, logical(1)))) unavailable("a multiplier is an expression")
+  if(isTRUE(modifier$sd) && !all(vapply(modifier$declarations, .bt_apply_modifiers_positive,
+                                        logical(1), fit = fit, laws = modifier$laws))){
+    unavailable("the multiplier of an SD is not certified positive")
+  }
+  if(is.null(context)) context <- .bt_applied_prior_context(fit, n_grid, tail_prob)
+  if(!all(names(weights) %in% context$column_names)) unavailable("the prior sources are missing")
+  for(owner in names(context$prior_list)){
+    prior <- context$prior_list[[owner]]
+    if(!length(intersect(.prior_linear_prior_columns(owner, prior), names(weights)))) next
+    if(is.prior.R2(prior)) unavailable("the coefficient is owned by an R-squared budget")
+    if(isTRUE(modifier$sd) && is.null(attr(prior, "multiply_by", exact = TRUE))){
+      unavailable("the SD has no recorded scalar multiplier law")
+    }
+  }
+  .bt_formula_require_multiplier_laws(context, weights, parameter)
+  intercept <- paste0(parameter, "_intercept")
+  logged <- intercept %in% names(weights) && isTRUE(attr(fit, "formula_design")[[parameter]]$log_intercept)
+  square <- isTRUE(modifier$power == 2L)
+  result <- .prior_density_from_context(context, weights,
+    source_transforms = if(logged) stats::setNames("log", intercept),
+    output_transformation = if(logged) "exp" else if(square) "exp_lin",
+    output_transformation_arguments = if(square) list(a = 0, b = 2))
+  attr(result, "parameter_prior_density") <- c(list(quantity_id = quantity$quantity_id,
+    source = "fitted_parameter_map", apply_modifiers = TRUE), if(conditional) list(conditional = "inclusion"))
+  result
+}
+
+# Point masses of a scalar coefficient under an independent multiplier.
+# A continuous nonzero multiplier preserves zero and spreads each nonzero
+# point over its support. A fixed multiplier rescales every location.
+.bt_applied_atom_states <- function(fit, quantity, states){
+
+  modifier <- quantity$extraction_key[[1L]]$modifier
+  if(is.null(states) || is.null(modifier) || isTRUE(modifier$declared_law)) return(states)
+  scale <- .bt_apply_modifiers_constant(modifier)
+  if(!is.null(scale)){
+    states$atom <- states$atom * scale
+    if(!is.null(states$prior_atoms)) states$prior_atoms$x <- states$prior_atoms$x * scale
+    return(states)
+  }
+  if(identical(modifier$route, "basis") && is.null(attr(modifier$weights, "scale", exact = TRUE))){
+    states$known <- FALSE
+    states$atom[] <- NA_real_
+    states$prior_atoms <- NULL
+    return(states)
+  }
+  if(any(!is.na(states$atom) & states$atom != 0) ||
+     (!is.null(states$prior_atoms) && any(states$prior_atoms$x != 0))){
+    prior <- if(length(modifier$nodes) == 1L) attr(fit, "prior_list")[[modifier$nodes]]
+    if(is.null(prior) || !.prior_density_simple_continuous(prior)){
+      .bt_apply_modifiers_unsupported("parameter_gate_states()", "the multiplier has no simple continuous law")
+    }
+    states$atom[!is.na(states$atom) & states$atom != 0] <- NA_real_
+    if(!is.null(states$continuous)) states$continuous <- states$defined & is.na(states$atom)
+    if(!is.null(states$prior_atoms)) states$prior_atoms <- states$prior_atoms[states$prior_atoms$x == 0, , drop = FALSE]
+  }
+  states
+}

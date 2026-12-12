@@ -440,7 +440,7 @@
     fit, model_samples, prior_list, coordinates,
     mode = c("standard", "full", "raw", "none"),
     simplify_names = FALSE, transform_scaled = TRUE, keep_parameters = NULL,
-    filters = list()){
+    filters = list(), apply_modifiers = FALSE){
 
   mode <- match.arg(mode)
   check_bool(simplify_names, "simplify_names", allow_NA = FALSE)
@@ -462,7 +462,8 @@
     return(cleaned)
   }
 
-  catalog <- parameter_catalog(fit, transform_scaled = transform_scaled)
+  catalog <- parameter_catalog(fit, transform_scaled = transform_scaled, apply_modifiers = apply_modifiers)
+  if(apply_modifiers && !transform_scaled) applied_fit <- .bt_parameter_fitted_fit(fit)
   quantities <- catalog$quantities
   keep <- startsWith(quantities$role, "random_") &
     !quantities$internal & quantities$status != "unavailable"
@@ -499,6 +500,10 @@
     # Fitted summaries do not need the original-scale covariance dependencies.
     values <- if(quantity$canonical_name %in% c(names(transform_status$unavailable), omitted)){
       rep(NA_real_, nrow(model_samples))
+    }else if(apply_modifiers && !is.null(quantity$extraction_key[[1L]]$modifier)){
+      as.numeric(as.matrix(.bt_parameter_draws_from_quantities(
+        if(transform_scaled) fit else applied_fit, quantity, model_samples, apply_modifiers = TRUE
+      )))
     }else{
       .bt_parameter_draw_random_summary(
         fit = fit, key = quantity$extraction_key[[1L]],

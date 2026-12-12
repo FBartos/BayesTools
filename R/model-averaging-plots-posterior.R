@@ -202,6 +202,10 @@ plot_posterior <- function(samples, parameter, plot_type = "base", prior = FALSE
   factor_selection <- NULL
   if(parameter %in% names(samples)){
     measure <- samples[[parameter]]
+    modifier <- attr(measure, "modifier_label", exact = TRUE)
+    if(is.null(par_name) && length(modifier) && nzchar(modifier)){
+      par_name <- paste0(parameter, " (", modifier, ")")
+    }
     columns <- NULL
     if(!is.null(level)){
       factor_selection <- .plot_factor_selection(samples, parameter, level, transformation)

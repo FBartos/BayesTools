@@ -113,11 +113,12 @@
 #' @param apply_modifiers whether the reported quantities have the formula
 #' modifiers of their priors (\code{multiply_by}) applied: a coefficient
 #' \code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
-#' declared \code{beta} and \code{sd} (see [parameter_catalog()]). Tables of
-#' applied quantities arrive in a later version: \code{TRUE} is refused for
-#' a fit or samples that declare a modifier (class
-#' \code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
-#' without one give the declared table. Defaults to \code{FALSE}.
+#' declared \code{beta} and \code{sd} (see [parameter_catalog()]).
+#' For applied samples request \code{TRUE}. Declared samples of a model
+#' with modifiers require the stored fitted state of their multiplier
+#' draws for conversion. Otherwise recreate the samples with
+#' \code{as_mixed_posteriors(..., apply_modifiers = TRUE)}. The table
+#' identifies the multipliers in a footnote. Defaults to \code{FALSE}.
 #' @param formula_scale named list containing standardization information
 #' (mean and sd) for each standardized predictor, together with the fitted
 #' design of each formula: the \code{formula_scale} attribute of the fitted
@@ -220,7 +221,20 @@ ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975
   transformed_scale <- transform_scaled && !is.null(formula_scale) &&
     length(formula_scale) > 0
   if(transformed_scale){
+    if(apply_modifiers && .bt_apply_modifiers_marked(samples)){
+      .bt_apply_modifiers_unsupported("ensemble_estimates_table()", "request the predictor scale when creating applied draws")
+    }
     samples <- .transform_scale_samples_list(samples, formula_scale)
+  }
+  if(apply_modifiers){
+    samples <- .bt_applied_ensemble(samples, parameters)
+    units <- vapply(parameters, function(owner){
+      label <- attr(samples[[owner]], "modifier_label", exact = TRUE)
+      if(length(label) && nzchar(label)) paste0(owner, " (", label, ")") else ""
+    }, character(1))
+    if(any(nzchar(units))){
+      footnotes <- c(footnotes, paste0("Applied formula multipliers: ", paste(units[nzchar(units)], collapse = ", "), "."))
+    }
   }
 
   # transform meandif/orthonormal/ordered posterior (without the reference
@@ -236,7 +250,11 @@ ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975
   if(!transform_factors){
     for(parameter in parameters){
       if(isTRUE(attr(samples[[parameter]], "ordered", exact = TRUE))){
-        raw <- .bt_ordered_raw_table_samples(samples[[parameter]])
+        raw <- if(apply_modifiers) attr(samples[[parameter]], "applied_ordered", exact = TRUE)
+        if(apply_modifiers && (is.null(raw) || nrow(raw) != NROW(samples[[parameter]]))){
+          .bt_apply_modifiers_unsupported("ensemble_estimates_table()", "the applied ordered total is unavailable")
+        }
+        if(!apply_modifiers) raw <- .bt_ordered_raw_table_samples(samples[[parameter]])
         if(is.null(raw)){
           footnotes <- c(footnotes, "Raw ordered decomposition is unavailable for models with a different nonzero parameterization; coefficient rows are shown.")
         }else{

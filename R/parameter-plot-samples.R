@@ -20,14 +20,9 @@
 #'   display route raises `BayesTools_parameter_plot_scale_unavailable`.
 #'   Use `FALSE` for the fitted scale. Budget shares, totals and rates are unitless.
 #' @param apply_modifiers Whether to request the quantity with the formula
-#'   modifiers of its prior (`multiply_by`) applied. Plots of applied
-#'   quantities arrive in a later version: `TRUE` is refused for a fit that
-#'   declares a modifier (class `BayesTools_apply_modifiers_unsupported`), as
-#'   is a selection of an applied quantity; a fit without one, and the
-#'   quantities of an applied selection that no modifier changes, give the
-#'   declared result. The samples of a fit that declares a modifier record it
-#'   (draw metadata `declared_modifiers`), so that
-#'   `ensemble_estimates_table(apply_modifiers = TRUE)` refuses them.
+#'   modifiers of its prior (`multiply_by`) applied. Either `TRUE` or a
+#'   selection of an applied quantity requests a plot in those units.
+#'   The samples include the prior curve when its law is available.
 #' @return A named `as_mixed_posteriors` list with one scalar posterior.
 #' @seealso [parameter_mixed_posterior()], [parameter_relationships()]
 #' @export
@@ -38,14 +33,19 @@ parameter_plot_samples <- function(fit, selection, conditional = FALSE, transfor
     stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
   }
   apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "parameter_plot_samples()", fit)
-  .bt_parameter_selection_scale(fit, selection)
-  selection <- .bt_apply_modifiers_declared_selection(fit, selection, "parameter_plot_samples()")
+  selection <- .bt_applied_selection(fit, selection, transform_scaled, apply_modifiers)
   values <- parameter_mixed_posterior(fit, selection, conditional = conditional,
                                       transform_scaled = transform_scaled,
                                       apply_modifiers = FALSE)
   q <- selection$quantities
   key <- q$extraction_key[[1L]]
   name <- q$canonical_name
+  if(identical(selection$modifiers, "applied")){
+    out <- stats::setNames(list(values), name)
+    attr(out, "prior_list") <- stats::setNames(list(prior_none()), name)
+    class(out) <- c("as_mixed_posteriors", "mixed_posteriors", "list")
+    return(.bt_apply_modifiers_mark_source(.bt_meta_set(out, "apply_modifiers", TRUE), fit))
+  }
   factor <- 1
   if(transform_scaled && identical(q$owner_type, "r2_budget")){
     if(identical(q$quantity, "coefficient")){

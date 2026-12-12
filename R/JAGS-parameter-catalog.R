@@ -363,12 +363,12 @@
 #'   (also the total of an ordered prior, the slab value of a spike-and-slab
 #'   prior or total, and the monitored components of a mixture), a
 #'   random-effect or allocated SD as `|m| * sd` and a
-#'   variance as `m^2 * var`, on either predictor scale. A fixed coefficient, factor cell
-#'   or intercept is its fitted coordinate in the catalogs of both predictor
-#'   scales, under either value (times its multiplier under `TRUE`, as its
-#'   display scale says); the original-scale coefficient with the modifiers
-#'   applied arrives in a later version, and `parameter_transform()` refuses
-#'   an applied fixed coefficient. A multiplier that is an
+#'   variance as `m^2 * var`, on either predictor scale. In a fit with
+#'   modifiers, `TRUE` with `transform_scaled = TRUE` maps the fixed
+#'   contributions to the original predictor scale, including centering
+#'   shifts in the intercept and lower-order terms. With `FALSE` or no
+#'   modifiers, fixed quantities in both catalogs keep their fitted
+#'   coordinates. A multiplier that is an
 #'   expression is evaluated per draw; a multiplier reads the draws and the
 #'   constants of the fit (its scalar data and point priors) on both
 #'   predictor scales. On the original scale, an SD that
@@ -396,7 +396,7 @@
 #'   zero, and not served as declared. An applied original-scale quantity of a block whose
 #'   original-scale map is not identified is refused (class
 #'   `BayesTools_formula_transform_unavailable`); variance and allocation
-#'   shares, quantities without a modifier, the intercepts, R-squared
+#'   shares, R-squared
 #'   quantities, indicators and inclusion quantities are unchanged. Identifiers, names and aliases are those of the declared
 #'   catalog; the display scale of an applied quantity names its multiplier.
 #'   A multiplier that is zero with positive prior probability (certified
@@ -404,11 +404,11 @@
 #'   that its design does not record are refused (classes
 #'   `BayesTools_apply_modifiers_gated` and `BayesTools_apply_modifiers_refit`);
 #'   the zero atom of an expression multiplier is not certified.
-#'   `parameter_prior_density()` and `parameter_transform()` of an applied
-#'   quantity, and the gate states of one whose atoms a multiplier could move,
-#'   arrive in a later version (class
-#'   `BayesTools_apply_modifiers_unsupported`); quantities without a modifier
-#'   give their declared results. [parameter_declared_prior()] always
+#'   `parameter_prior_density()` uses the law of the applied quantity.
+#'   An unsupported joint law raises `BayesTools_formula_measure_unavailable`.
+#'   `parameter_transform()` accepts constant scalar rescalings and refuses
+#'   a sampled multiplier (`BayesTools_apply_modifiers_unsupported`).
+#'   [parameter_declared_prior()] always
 #'   describes the declared parameter.
 #' @param catalog a `BayesTools_parameter_catalog` object.
 #' @param quantities quantity rows matching the quantity schema.
@@ -577,7 +577,7 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE,
 # (a selection of either catalog of the fit) in the catalog of that fit.
 .bt_parameter_fitted_scale <- function(fit, selection){
 
-  # (the callers pass declared selections, .bt_apply_modifiers_declared_selection())
+  # The hypothesis provider supplies declared selections here.
   if(identical(.bt_parameter_selection_modifiers(selection), "applied")) stop("Internal error: an applied selection.", call. = FALSE)
   fitted  <- .bt_parameter_fitted_fit(fit)
   catalog <- .bt_parameter_map_catalog(parameter_map(fitted), predictor_scale = "fitted")
@@ -1141,9 +1141,6 @@ parameter_prior_density.BayesTools_fit <- function(
     tail_prob = .prior_linear_density_tail_prob(), ...){
 
   object <- .bt_parameter_selection_fit(object, selection)
-  # (the prior law of an applied quantity arrives in a later version)
-  selection <- .bt_apply_modifiers_declared_selection(object, selection, "parameter_prior_density()",
-                                                      needs = "prior density")
   if(nrow(selection$quantities) != 1L){
     stop("'selection' must contain exactly one parameter quantity.",
          call. = FALSE)
@@ -1172,6 +1169,10 @@ parameter_prior_density.BayesTools_fit <- function(
                                                  tail_prob,
                                                  conditional = FALSE){
 
+  modifier <- selection$quantities$extraction_key[[1L]]$modifier
+  if(!is.null(modifier) && !isTRUE(modifier$declared_law)){
+    return(.bt_applied_prior_density(object, selection$quantities, n_grid, tail_prob, conditional))
+  }
   # the random-effect quantities have the laws of their declared priors: the
   # 'multiply_by' multiplier of an SD prior scales only the random effects
   attr(object, "prior_list") <- .bt_random_effect_prior_list_declared(
@@ -3784,16 +3785,34 @@ parameter_transform <- function(object, selection){
     stop("'object' must be a BayesTools fit.", call. = FALSE)
   }
   object <- .bt_parameter_selection_fit(object, selection)
-  # (the map of an applied quantity arrives in a later version)
-  selection <- .bt_apply_modifiers_declared_selection(object, selection, "parameter_transform()",
-                                                      needs = "transform")
   if(nrow(selection$quantities) != 1L){
     stop("'selection' must contain exactly one parameter quantity.",
          call. = FALSE)
   }
   quantity <- selection$quantities[1L, , drop = FALSE]
 
-  .bt_parameter_transform_from_quantity(object, quantity)
+  transform <- .bt_parameter_transform_from_quantity(object, quantity)
+  key <- quantity$extraction_key[[1L]]
+  modifier <- key$modifier
+  if(is.null(modifier) || isTRUE(modifier$declared_law)) return(transform)
+  .bt_apply_modifiers_gated_check(quantity)
+  .bt_apply_modifiers_undefined_check(quantity)
+  factor <- .bt_apply_modifiers_constant(modifier)
+  if(is.null(factor)){
+    .bt_apply_modifiers_unsupported("parameter_transform()", "the applied quantity has no constant scalar map")
+  }
+  if(identical(transform$type, "square")){
+    transform$scale <- .bt_parameter_transform_square_scale(transform) * sqrt(factor)
+  }else if(identical(transform$type, "affine")){
+    transform$scale <- transform$scale * factor
+    transform$offset <- transform$offset * factor
+  }else if(identical(transform$type, "identity") || identical(key$type, "coordinate")){
+    transform <- list(type = "affine", offset = 0, scale = factor)
+  }else{
+    return(NULL)
+  }
+  .bt_validate_parameter_transform(transform)
+  transform
 }
 
 .bt_parameter_transform_from_quantity <- function(object, quantity){

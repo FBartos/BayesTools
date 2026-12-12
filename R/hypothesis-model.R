@@ -56,6 +56,13 @@
   out <- .hypothesis_model_add_event_footnote(
     out, .hypothesis_model_written_label(plan), .hypothesis_model_plan_condition(plan)
   )
+  # A constant change of units cancels in the ratio of ordinates, but
+  # the individual densities shown in the table need the Jacobian.
+  if(!is.null(plan[["modifier_scale"]])){
+    for(name in intersect(c("prior_density", "posterior_density"), names(out))){
+      out[[name]] <- out[[name]] / abs(plan[["modifier_scale"]])
+    }
+  }
 
   .hypothesis_model_restore_hypothesis_labels(
     out             = out,
@@ -1184,10 +1191,13 @@
 #'   conversion is unavailable is tested on it.
 #' @param apply_modifiers whether the tested quantities have the formula
 #'   modifiers of their priors (\code{multiply_by}) applied (see
-#'   [parameter_catalog()]). Hypotheses of applied quantities arrive in a
-#'   later version: \code{TRUE} is refused for a model that declares a
-#'   modifier (class \code{BayesTools_apply_modifiers_unsupported}) and for a
-#'   model whose [hypothesis_provider()] does not declare the capability
+#'   [parameter_catalog()]). A known nonzero constant rescales the comparison
+#'   and its reported densities. With a sampled multiplier, a point at zero
+#'   tests the declared coefficient when the common multiplier is nonzero
+#'   almost surely. A homogeneous region also requires a positive multiplier
+#'   almost surely. Statements that depend on the sampled multiplier are
+#'   refused (class \code{BayesTools_apply_modifiers_unsupported}).
+#'   The model's [hypothesis_provider()] must declare the capability
 #'   (\code{apply_modifiers_capable}; class
 #'   \code{BayesTools_apply_modifiers_provider}); a model without a modifier
 #'   gives the declared result. Defaults to \code{FALSE}.
