@@ -25,6 +25,9 @@ and untruncated inverse-gamma g yield a normal or Student t margin.
 The other margins are normal scale mixtures. Gated coefficient densities
 are unavailable (`BayesTools_g_unavailable`). Do not combine independent
 margins to supply a contrast or an inclusion event of a shared group.
+Space the automatic analytic hyper-g curve uniformly in `log1p(n*g)`
+to resolve its peak at zero. Keep the requested point count and leave
+explicit ranges and grids unchanged.
 
 `prior_regularized()` uses ordinary zero-centered normal and Laplace laws
 for single fixed-scale coefficients. A prior on the global scale defines a joint

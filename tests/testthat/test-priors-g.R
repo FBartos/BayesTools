@@ -177,6 +177,29 @@ test_that("renaming coefficients keeps both scalar margins and their joint law",
   expect_equal(prior_density_ordinate(law, 0)$log_density, stats::dcauchy(0, scale = scale, log = TRUE))
   expect_error(.prior_linear_combination_density(list(b = priors$mu_x, c = priors$mu_x), c(b = 1, c = -1)),
                class = "BayesTools_g_unavailable")
+  original <- priors[c("mu_x", "mu_z", "mu_JZS")]
+  renamed <- stats::setNames(original, c("b", "c", "scale"))
+  x <- .generate_prior_sample_matrix(original, 100L, seed = 12)
+  y <- .generate_prior_sample_matrix(renamed, 100L, seed = 12)
+  expect_identical(colnames(y), names(renamed))
+  expect_identical(unname(x), unname(y))
+})
+
+test_that("the automatic hyper-g curve resolves the density near zero", {
+
+  p <- .g_compile(prior_g(g = prior_hyper_g(3)))$prior_list$mu_JZS
+  curve <- stats::density(p, truncate_end = FALSE)
+  plotted <- .plot_data_prior.single(p, NULL, NULL, NULL, 1000, 10000, FALSE, NULL, NULL, FALSE, FALSE)
+  for(d in list(curve, plotted)){
+    height <- (head(d$y, -1) + tail(d$y, -1)) / 2
+    mass <- sum(diff(d$x) * height)
+    expect_lt(abs(mass - diff(cdf(p, range(d$x)))), 1e-4)
+  }
+  expect_length(curve$x, 1000L)
+  expect_equal(range(curve$x), range(p))
+  explicit <- seq(0, 3, length.out = 73)
+  expect_identical(stats::density(p, x_range = c(0, 3), n_points = 73, truncate_end = FALSE)$x, explicit)
+  expect_identical(stats::density(p, x_seq = explicit^2, truncate_end = FALSE)$x, explicit^2)
 })
 
 test_that("gated priors draw the precision submatrix and share the Beta inclusion rate", {

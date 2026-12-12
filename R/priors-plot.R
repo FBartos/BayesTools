@@ -382,6 +382,9 @@ plot.prior_linear_density <- function(x, plot_type = "base", n_points = 1000, xl
     transformation_settings <- FALSE
     xlim <- .density.prior_automatic_source_range(x, xlim, x_range_quant,
                                                  transformation, transformation_arguments)
+    if(!force_samples && identical(x[["distribution"]], "hyper_g")){
+      x_seq <- .density.prior_hyper_g_grid(x, xlim, n_points)
+    }
   }
   plot_data <- density(x = x, x_seq = x_seq, x_range = xlim, x_range_quant = x_range_quant,
                        n_points = n_points, n_samples = n_samples, force_samples = force_samples,

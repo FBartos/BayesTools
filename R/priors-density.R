@@ -14,10 +14,10 @@
 #' are unspecified. A number in the open interval \code{(0, 0.5)};
 #' other values are refused. Defaults to \code{0.005}
 #' for all but Cauchy, Student-t, Gamma, inverse-gamma,
-#' moment, and inverse-moment distributions that use
+#' moment, inverse-moment, hyper-g and shared-g normal mixtures that use
 #' \code{0.010}.
-#' @param n_points number of equally spaced points
-#' in the \code{x_range} if \code{x_seq} is unspecified
+#' @param n_points number of points in the \code{x_range} if \code{x_seq}
+#' is unspecified.
 #' @param n_samples number of samples from the prior
 #' distribution if the density cannot be obtained
 #' analytically (or if samples are forced with
@@ -87,8 +87,11 @@
 #' support use boundary-reflected kernel density estimates. The plotting range
 #' controls the evaluation grid, while reflection is based on the prior's true
 #' truncation bounds.
+#' The automatic analytic hyper-g curve spaces its points equally on
+#' \eqn{\log(1 + n g)} to resolve the peak near zero. Explicit ranges use
+#' equally spaced points on the requested scale.
 #' Automatic transformed prior-coordinate ranges keep the existing source
-#' range and equally spaced source grid. Where the existing marginal and
+#' range and source grid. Where the existing marginal and
 #' transformed density route supports it, a source display endpoint with an
 #' infinite transformed image uses the prior's existing marginal
 #' tail quantile, controlled by \code{x_range_quant}. Prior-list plots use the
@@ -199,7 +202,9 @@ density.prior <- function(x,
 
   # get the x_seq for plotting
   if(is.null(x_seq)){
-    if(is.prior.discrete(x)){
+    if(automatic_range && !force_samples && identical(x[["distribution"]], "hyper_g")){
+      x_seq <- .density.prior_hyper_g_grid(x, x_range, n_points)
+    }else if(is.prior.discrete(x)){
       x_seq <- seq(x_range[1], x_range[2], by = 1)
     }else{
       x_seq <- seq(x_range[1], x_range[2], length.out = n_points)
@@ -269,6 +274,19 @@ density.prior <- function(x,
   }
 
   return(out)
+}
+
+# The heavy right tail of hyper-g can leave most of the displayed mass
+# in the first linear interval. Resolve the peak at the natural scale 1/n.
+.density.prior_hyper_g_grid <- function(prior, limits, n_points){
+
+  check_int(n_points, "n_points", lower = 2)
+  n <- prior$parameters$n
+  bounds <- log1p(n * limits)
+  if(any(!is.finite(bounds))) .density.prior_range_unavailable_stop()
+  grid <- expm1(seq(bounds[1], bounds[2], length.out = n_points)) / n
+  grid[c(1L, n_points)] <- limits
+  grid
 }
 
 # A display range is automatic when neither coordinates (x_range, x_seq) nor a
