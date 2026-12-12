@@ -262,6 +262,15 @@ the continuous components of a spike-and-slab or `null`/`alternative` mixture
 prior of an SD, a variance, or a structured correlation); quantities that
 combine several coordinates with point masses stop with its error.
 
+The allocated contribution `r2(x)` is a unitless `R2_part` catalog quantity,
+zero on closed draws. Its gate plan follows the open term. Evaluate the
+product of the realized total and the within-state share **before** mixing
+over gate states. In an ungated split, the fixed or complementary random
+fraction and optional child share multiply this amount. Point splits scale
+its support or give a structural zero. The negative-log convolution in
+`priors-R2-parts.R` evaluates probabilities and ordinates independently of
+the display grid. An external variance source declares no R-squared.
+
 The selection of an R-squared budget total, share, coefficient or factor level
 keeps the selected quantity's prior law. Its provider entry uses the source
 `BayesTools::r2_budget` and retains the catalog's `quantity` kind. A law

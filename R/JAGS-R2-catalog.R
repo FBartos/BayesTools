@@ -386,6 +386,7 @@
     # the weights of the random children of a unit and the marginal
     # R-squared of a random-effect split (R/priors-R2-random.R)
     rows <- c(rows, .bt_R2_random_quantities(record, coordinates, prior_list))
+    rows <- c(rows, .bt_R2_part_quantities(record, coordinates, prior_list))
     # (a single retained unit holds the whole realized total)
     if(length(.bt_R2_share_units(record)) < 2L){
       next
@@ -674,7 +675,7 @@
 .bt_R2_quantity_rows <- function(quantities, prior_list){
 
   owned <- quantities$provider == "BayesTools" & quantities$owner_type == "r2_budget"
-  selected <- owned & (quantities$quantity %in% c("total", "full", "share", "inclusion_rate", "fixed_share", "weight") |
+  selected <- owned & (quantities$quantity %in% c("total", "full", "share", "explained", "inclusion_rate", "fixed_share", "weight") |
                          (quantities$quantity == "marginal" & quantities$status == "structural"))
   for(i in which(owned & quantities$quantity == "coefficient")){
     key <- quantities$extraction_key[[i]]
@@ -1041,6 +1042,9 @@
 .bt_R2_quantity_law <- function(object, key, conditional = FALSE){
 
   prior_list <- attr(object, "prior_list", exact = TRUE)
+  if(identical(key$type, "R2_part")){
+    return(.bt_R2_part_law(prior_list, key, conditional))
+  }
   if(identical(key$type, "R2_open")){
     record <- .bt_R2_budget_records(prior_list)[[key$total]]
     core <- record$core
