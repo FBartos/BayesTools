@@ -1186,7 +1186,7 @@
     prior_value <- prior_list[[i]]
 
     # an R-squared budget is an entry named by its budget (see prior_R2())
-    if(is.R2_budget(prior_value)){
+    if(is.R2_budget(prior_value) || inherits(prior_value, "BayesTools_g")){
       next
     }
     if(is.list(prior_value) && !is.prior(prior_value) && length(prior_value) > 0L &&

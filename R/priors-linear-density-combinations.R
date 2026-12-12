@@ -1573,6 +1573,11 @@
     return(.prior_linear_density_transform(dist, output_transformation, output_transformation_arguments, n_grid))
   }
 
+  shared_g <- .bt_g_linear_plan(prior_list, weights, source_transforms)
+  if(!is.null(shared_g)){
+    prior_list <- shared_g$prior_list
+    weights <- shared_g$weights
+  }
   regularized <- .bt_regularized_linear_plan(prior_list, weights, source_transforms)
   if(!is.null(regularized)){
     constant <- .prior_linear_density_constant_location(output_transformation, output_transformation_arguments)
@@ -1637,11 +1642,13 @@
   }
   if(defer &&
      (is.null(output_transformation) || .prior_density_affine_output_map(output_transformation, output_transformation_arguments)) &&
-     any(vapply(prior_list, is.prior.regularized_term, logical(1)))){
+     any(vapply(prior_list, function(p) is.prior.regularized_term(p) ||
+       identical(p[["distribution"]], "g_normal"), logical(1)))){
     split <- .prior_linear_split_multiply_groups(prior_list, weights)
     if(!length(split$product_groups)){
       parts <- .prior_density_route_scalar_parts(prior_list, split$additive_weights, source_transforms)
-      unplanned <- is.prior.regularized_term(parts$group$prior) &&
+      unplanned <- (is.prior.regularized_term(parts$group$prior) ||
+        identical(parts$group$prior[["distribution"]], "g_normal")) &&
         is.finite(parts$offset) && all(is.na(source_transforms[names(parts$group$weights)]))
     }
   }

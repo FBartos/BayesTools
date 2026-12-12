@@ -10,6 +10,18 @@ unavailable table values, and parameter-map 17, see
 
 ## Keep the Fitting Paths Synchronized
 
+The `prior_g()` binder reserves terms before formula defaults and stores
+the centred Gram matrix of their fitted columns with its Cholesky factor
+in the shared `g_owner` and `g_term` records. The group emits one normal
+vector with precision `(D G D + I - D) / g`. The univariate case uses
+`dnorm`. Its scalar aliases are the monitored coefficients or the slab
+variables of the existing spike-and-slab nodes. The design multiplier
+applies `sigma` in the predictor. Bridge sampling uses the ungated aliases
+and g directly, omitting point-fixed g. Its sole joint density contribution
+belongs to the first group term, plus the scalar prior of g, even if JAGS
+samples reciprocal g or the complement of hyper-g shrinkage. Validate
+the complete group on replay. A gated bridge is unavailable.
+
 Mixtures of ordered prior containers retain constructor and RNG support, but
 JAGS formula binding refuses with the ordered-unavailable condition family.
 Supported mixture or spike-and-slab behavior belongs on the ordered total.

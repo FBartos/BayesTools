@@ -6,7 +6,7 @@ scenario_start("bayesfactor")
 # Bayes factors of the default (JZS) models of the BayesFactor package,
 # reproduced with BayesTools priors: one- and two-sample t-tests (sleep), a
 # two-factor ANOVA (ToothGrowth), a random factor (the sleep subjects), a
-# simple regression (attitude), and joint-multinomial contingency tables
+# simple and multiple regressions (attitude), and joint-multinomial contingency tables
 # (raceDolls, mtcars). BayesFactor puts a flat prior on the intercept, the
 # Jeffreys prior 1 / sigma on the residual SD, Cauchy priors on standardized
 # effects (scale sqrt(2) / 2 for t-tests; 1 / 2 for fixed and 1 for random
@@ -24,8 +24,7 @@ scenario_start("bayesfactor")
 # estimates for several factors; and, for the one-sample t-test, a quadrature
 # under the BayesTools priors, which measures the effect of the proper SD
 # prior. Not covered: proportionBF (a logistic prior on the log odds, which
-# BayesTools does not offer), correlationBF, and regressionBF with several
-# predictors (a Zellner-Siow prior joint across continuous terms).
+# BayesTools does not offer) and correlationBF.
 
 testthat::test_that("BayesFactor default Bayes factors", {
 
@@ -360,6 +359,28 @@ testthat::test_that("BayesFactor default Bayes factors", {
       "BayesFactor (exact)" = bayesfactor_log_bf(BayesFactor::lmBF(rating ~ complaints, data = attitude, progress = FALSE)),
       "JZS quadrature"      = jzs_log_bf(at$y, list(cbind(at$complaints_s)), sqrt(2) / 4),
       "bridge sampling"     = log_bf(regression[["alternative"]], regression[["null"]])))
+  })
+
+  ### multiple regression with one shared g ----
+  predictors <- data.frame(scale(at[c("complaints", "learning", "privileges")], scale = FALSE))
+  multiple <- scenario_fit("fit_regression_multiple", {
+    data_list <- list(y = at$y, N = nrow(at))
+    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
+                    formula_list = list(mu = ~ complaints + learning + privileges),
+                    formula_data_list = list(mu = predictors),
+                    formula_prior_list = list(mu = list(intercept = flat_prior, JZS = prior_g())),
+                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    list(fit = fit, marglik = marglik(fit, data_list))
+  })
+  scenario_text("bayes-factor-regression-multiple", {
+    # In any orthogonal basis spanning the centred columns, the prior
+    # covariance of the linear predictor is n g sigma^2 times the projector.
+    basis <- qr.Q(qr(as.matrix(predictors))) * sqrt(nrow(at))
+    scenario_bf_table("complaints + learning + privileges", "intercept only", c(
+      "BayesFactor (exact)" = bayesfactor_log_bf(BayesFactor::lmBF(
+        rating ~ complaints + learning + privileges, data = attitude, progress = FALSE)),
+      "JZS quadrature" = jzs_log_bf(at$y, list(basis), sqrt(2) / 4),
+      "bridge sampling" = log_bf(multiple, regression[["null"]])))
   })
 
   ### contingency tables: joint multinomial ----

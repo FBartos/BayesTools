@@ -34,6 +34,7 @@
   )
   has_fitted_formula_design <- length(fitted_formula_design) > 0L
   .bt_R2_validate_fitted_owners(fit)
+  .bt_g_check_fitted(fit)
   for(design in fitted_formula_design){
     .bt_regularized_check_fitted_priors(design, attr(fit, "prior_list", exact = TRUE))
   }
@@ -637,7 +638,7 @@
   x <- .bt_without_init_range(x)
   y <- .bt_without_init_range(y)
   semantic_attributes <- c(
-    "class", "names", "multiply_by", "levels", "level_names",
+    "class", "names", "multiply_by", "levels", "level_names", "g_owner", "g_term",
     "interaction", "interaction_terms", "term_components", "factor_terms",
     "factor_contrasts", "factor_design", "factor_cell_names",
     "ordered_metadata", "random_factor", "random_grouping_factor",

@@ -519,7 +519,7 @@
   if(is.null(prior)){
     return("parameter")
   }
-  if(!is.null(attr(prior, "R2_budget", exact = TRUE))){
+  if(!is.null(attr(prior, "R2_budget", exact = TRUE)) || !is.null(attr(prior, "g_owner", exact = TRUE))){
     return("parameter")
   }
   metadata <- .bt_random_effect_metadata(prior)
@@ -791,6 +791,8 @@
     )
   }
   if(!is.null(prior)){
+    owner <- attr(prior, "g_owner", exact = TRUE)
+    if(!is.null(owner)) return(verbatim(paste0(owner$name, "{g}")))
     label <- attr(prior, "random_summary_label", exact = TRUE)
     if(!is.null(label) && length(label) == 1L && !is.na(label) && nzchar(label)){
       return(verbatim(label))

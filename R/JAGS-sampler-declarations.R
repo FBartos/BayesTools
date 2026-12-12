@@ -762,6 +762,12 @@ JAGS_mixture_sources <- function(prior_list, name){
 .bt_sampler_block_leaves <- function(prior, name){
 
   reason <- function(text) list(leaves = NULL, reason = text)
+  if(!is.null(attr(prior, "g_term", exact = TRUE))){
+    return(reason("its shared g coefficient is a coordinate of a joint normal vector"))
+  }
+  if(.bt_g_reciprocal(prior) || identical(prior[["distribution"]], "hyper_g")){
+    return(reason("its shared g scale is deterministic in the JAGS model"))
+  }
   if(is.prior.spike_and_slab(prior)) return(reason("it is a spike-and-slab prior"))
   if(is.prior.mixture(prior))        return(reason("it is a mixture prior"))
   if(is.prior.ordered(prior))        return(reason("it is an ordered prior"))

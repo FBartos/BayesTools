@@ -46,6 +46,7 @@ JAGS_add_priors           <- function(syntax, prior_list){
   .bt_check_improper_prior_list(prior_list)
   .bt_validate_ordered_shared_allocations(prior_list)
   .bt_regularized_validate_roots(prior_list)
+  .bt_g_check_owners(prior_list)
 
   .JAGS_add_priors.fun(prior_list, pieces = TRUE)
 }
@@ -82,7 +83,9 @@ JAGS_add_priors           <- function(syntax, prior_list){
 
     piece <- NULL
     matched <- TRUE
-    if(is.prior.regularized(prior_list[[i]])){
+    if(!is.null(.bt_g_block(prior_list[[i]]))){
+      piece <- .bt_g_syntax(prior_list[[i]], names(prior_list)[i])
+    }else if(is.prior.regularized(prior_list[[i]])){
       stop("Bind a regularization group in a formula prior list before generating JAGS priors.", call. = FALSE)
     }else if(is.prior.regularized_term(prior_list[[i]])){
       piece <- .bt_regularized_jags(prior_list[[i]], names(prior_list)[i])

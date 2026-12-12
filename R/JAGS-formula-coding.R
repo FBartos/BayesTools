@@ -503,6 +503,11 @@
 # inputs, which must be those the draws were fitted with.
 .bt_formula_rebuilt_design_check <- function(stored, rebuilt, context, formula = NULL){
 
+  g_groups <- function(design) Filter(Negate(is.null),
+    lapply(design$prior_list, attr, which = "g_owner", exact = TRUE))
+  if(!isTRUE(all.equal(g_groups(stored), g_groups(rebuilt), tolerance = 1e-12))){
+    .bt_stop_refit_required(context, ": the shared g priors or their fitted Gram matrices differ. Supply the original formula, data and priors.")
+  }
   by_name <- function(x){
     if(is.null(names(x))) x else x[order(names(x), method = "radix")]
   }

@@ -414,9 +414,10 @@
       intercept_name
     )
   }
-  # the total and allocation priors of R-squared budgets are not terms
+  # Budget entries and the common g scale are not formula terms.
   formula_prior_list <- formula_prior_list[!vapply(formula_prior_list, function(prior){
-    .bt_R2_is_budget_prior(prior) || .bt_R2_is_split_prior(prior)
+    .bt_R2_is_budget_prior(prior) || .bt_R2_is_split_prior(prior) ||
+      !is.null(attr(prior, "g_owner", exact = TRUE))
   }, logical(1))]
   for(name in setdiff(names(formula_prior_list), intercept_name)){
     .bt_JAGS_formula_design_term_columns(

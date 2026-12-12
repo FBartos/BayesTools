@@ -9,6 +9,23 @@ random-SD rescaling preserves its prior law and why map 17 requires refitting.
 
 ## Prior Contract
 
+`prior_g()` owns a set of continuous, single-column fixed terms. In their
+declared units the open coefficients have joint precision `G[S,S] / g`,
+where `G` is the centred fitted crossproduct divided by the row count.
+The conditional law uses the submatrix of the precision. Inverting the
+full matrix first and then extracting a submatrix changes the model.
+The default inverse-gamma prior on g gives the multivariate Zellner–Siow
+law. For `prior_hyper_g(a)`, the conventional Zellner parameter is `n*g`
+and the retained fraction `n*g/(1+n*g)` is Beta(1, a/2 - 1).
+
+Keep the group in joint prior draws, including the shared Beta inclusion
+rate when declared. A projection of several active ungated coefficients
+uses the covariance of the projection (`.bt_g_linear_plan()`). Fixed g
+and untruncated inverse-gamma g yield a normal or Student t margin.
+The other margins are normal scale mixtures. Gated coefficient densities
+are unavailable (`BayesTools_g_unavailable`). Do not combine independent
+margins to supply a contrast or an inclusion event of a shared group.
+
 `prior_regularized()` uses ordinary zero-centered normal and Laplace laws
 for single fixed-scale coefficients. A prior on the global scale defines a joint
 coefficient law. Use the fitted factor design to resolve shrinkage units as for
