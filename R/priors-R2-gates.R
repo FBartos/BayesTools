@@ -1696,8 +1696,10 @@ is.prior.R2_budget <- function(x){
     variance <- .bt_R2_functional_variance(spec)
     return(if(is.finite(variance)) variance else NaN)
   }
-  # zero mean: the second moment of the mixture
-  variance <- sum(spec$weights * vapply(spec$specs, .bt_R2_functional_variance, numeric(1)))
+  # A permanently closed leaf contributes only the atom at zero, even
+  # when the slab by itself would have an infinite second moment.
+  active <- spec$weights > 0
+  variance <- sum(spec$weights[active] * vapply(spec$specs[active], .bt_R2_functional_variance, numeric(1)))
   if(is.finite(variance)) variance else NaN
 }
 
@@ -2702,6 +2704,7 @@ is.prior.R2_budget <- function(x){
     return(if(prior$shapes$b > 1 / 2) 0 else NaN)
   }
   core <- prior$core
+  if(!prior$term %in% core$terms) return(0)
   if(!is.null(core$gates$dilution)){
     # the largest configuration need not have mass under the tilted law
     return(.bt_R2_dilution_term_mean(prior))
@@ -2807,8 +2810,8 @@ is.prior.R2_budget <- function(x){
       return(if(on) .bt_R2_condition_core(prior, flags, total) else prior("spike", list(0)))
     }
     term <- prior$term
-    open <- if(term %in% names(flags)) flags[[term]] else
-      is.finite(.bt_R2_pattern_log_mass(core, c(flags, stats::setNames(TRUE, term)), total))
+    open <- term %in% core$terms && (if(term %in% names(flags)) flags[[term]] else
+      is.finite(.bt_R2_pattern_log_mass(core, c(flags, stats::setNames(TRUE, term)), total)))
     if(!open){
       # a closed factor keeps its coded coefficients (a factor point)
       return(if(is.prior.factor(prior)) prior_factor("spike", list(0), contrast = prior$budget$contrast) else
