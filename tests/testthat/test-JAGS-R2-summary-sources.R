@@ -87,6 +87,13 @@ test_that("R2 values, inclusion events and tables use the declared open states i
   expect_null(posterior_metadata(.bt_draws_subset_rows(mixed, 1L), "omitted_undefined_draws"))
   summary <- ensemble_estimates_table(stats::setNames(list(mixed), name), name)
   expect_identical(unname(attr(summary, "footnotes")[["(mu) signal[share: x]"]]), note)
+  for(extract in list(parameter_mixed_posterior, parameter_plot_samples)){
+    applied <- extract(view, share, apply_modifiers = TRUE)
+    if(is.list(applied)) applied <- applied[[1L]]
+    expect_equal(as.numeric(applied), c(1, .25))
+    table <- ensemble_estimates_table(stats::setNames(list(applied), name), name, apply_modifiers = TRUE)
+    expect_identical(unname(attr(table, "footnotes")[["(mu) signal[share: x]"]]), note)
+  }
 })
 
 test_that("a missing R2 event refuses dependent operations and permits unrelated terms", {

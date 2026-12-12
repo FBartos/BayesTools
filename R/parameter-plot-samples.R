@@ -80,5 +80,9 @@ parameter_plot_samples <- function(fit, selection, conditional = FALSE, transfor
   }
   attr(out, "prior_list") <- stats::setNames(list(prior_none()), name)
   class(out) <- c("as_mixed_posteriors", "mixed_posteriors", "list")
+  if(selection$applied_request){
+    out[[1L]] <- .bt_meta_set(out[[1L]], "apply_modifiers", TRUE)
+    return(.bt_apply_modifiers_mark_source(.bt_meta_set(out, "apply_modifiers", TRUE), fit))
+  }
   .bt_apply_modifiers_mark_source(.bt_apply_modifiers_mark_declared(out), fit)
 }

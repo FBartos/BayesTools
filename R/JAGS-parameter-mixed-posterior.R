@@ -185,7 +185,7 @@ parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
     fit         = fit,
     selection   = selection,
     conditional = conditional
-  ), "apply_modifiers", identical(selection$modifiers, "applied")), fit)
+  ), "apply_modifiers", selection$applied_request), fit)
 }
 
 #' Per-draw gate and point states of a catalog quantity
