@@ -155,6 +155,22 @@ test_that("random and fixed parts sum to the term and block allocations split th
   }
 })
 
+test_that("a partially gated split allocates its realized total only to open leaves", {
+
+  for(action in c("remove", "redistribute")){
+    budget <- prior_R2(random = R2_random(), inclusion = prior("spike", list(.4)), gate_action = action)
+    fit <- .R2_parts_fit(budget, ~ x + z + (1 + x | g) + (1 + x | h), prior_random())
+    value <- function(name) .R2_parts_draws(fit, name)
+    expect_equal(value("r2(1)") + value("r2(x)") + value("r2(z)"), value("R2{total}"))
+    expect_equal(value("r2(x, fixed)") + value("r2(x, random)"), value("r2(x)"))
+    expect_equal(value("r2(x | g)") + value("r2(x | h)"), value("r2(x, random)"))
+    expect_equal(value("r2(1 | g)") + value("r2(1 | h)"), value("r2(1)"))
+    expect_true(any(value("r2(x, fixed)") == 0 & value("r2(x, random)") > 0))
+    expect_error(parameter_prior_density(fit, .R2_parts_select(fit, "r2(x)")),
+                 class = "BayesTools_R2_density_unavailable")
+  }
+})
+
 test_that("point splits bound the allocated support and retain structural zero parts", {
 
   for(p in c(0, .3, 1)){

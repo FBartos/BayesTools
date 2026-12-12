@@ -11,6 +11,7 @@
     label <- term$label
     unit_key <- if(isTRUE(term$random)) term$key else .bt_R2_term_key(label)
     split <- record$random$records[[unit_key]]
+    label <- .bt_inline_display(label)
     if(identical(split$kind, "intercept")) label <- "1"
     parts <- c("term", if(!is.null(split$fixed_share_name)) c("fixed", "random"),
                if(isTRUE(split$n_children > 1L)) rep("block", split$n_children))
@@ -48,8 +49,10 @@
       if(!is.null(leaves)){
         if(!any(leaves$active & leaves$key %in% selected)){
           top <- 0
-        }else if(any(leaves$gate > 0L | leaves$disabled)){
-          top <- 1
+        }else if(top < 1){
+          # A fixed split bounds this part unless its complement can close.
+          other <- if(part == "fixed") leaves$child > 0L else leaves$child == 0L
+          if(any(leaves$unit == term$units[[1L]] & other & (leaves$gate > 0L | leaves$disabled))) top <- 1
         }
       }
       canonical <- paste0(record$total_name, "_r2{", i, "_", j, "}")

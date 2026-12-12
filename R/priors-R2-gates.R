@@ -1904,7 +1904,7 @@ is.prior.R2_budget <- function(x){
   event <- .bt_R2_split_event(object, key)
   if(!is.null(event)){
     if(!is.null(event$event_impossible)) return(.posterior_support_point(0, source = "catalog"))
-    upper <- if(key$type %in% c("R2_marginal", "R2_part")) 1 else Inf
+    upper <- if(identical(key$type, "R2_part")) key$top else if(identical(key$type, "R2_marginal")) 1 else Inf
     return(.posterior_support_new(c(0, upper), points = 0, type = "mixed", source = "catalog"))
   }
   if(identical(key$type, "R2_part")){
