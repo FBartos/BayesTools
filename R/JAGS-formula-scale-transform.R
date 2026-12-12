@@ -934,7 +934,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
     }else if(.bt_has_regularized_term(prior)){
       samples_list[[param_name]] <- .bt_regularized_draw_columns(
-        prior, param_name, n_samples, regularized_scales)
+        prior, param_name, n_samples, regularized_scales, gate_registry = R2_registry)
 
     }else if(is.prior.none(prior)){
       # No effect prior - use zeros

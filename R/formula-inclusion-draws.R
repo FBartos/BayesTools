@@ -66,6 +66,13 @@
   .bt_R2_core_draws_given(core, n, joint$G[, core$gates$gated, drop = FALSE], indicator, out)
 }
 
+.bt_fi_draw_labels <- function(joint, info){
+
+  labels <- joint$labels[[info$term]]
+  if(length(info$source_labels)) labels <- match(labels, info$source_labels)
+  labels
+}
+
 .bt_fi_prior_columns <- function(prior, name, n, registry){
 
   info <- .bt_fi_info(prior)
@@ -83,8 +90,7 @@
     colnames(out) <- .bt_prior_sample_names(prior, name)
     return(out)
   }
-  labels <- joint$labels[[term]]
-  if(length(info$source_labels)) labels <- match(labels, info$source_labels)
+  labels <- .bt_fi_draw_labels(joint, info)
   columns <- .JAGS_prior_coefficient_names(name, prior[[1L]])
   out <- matrix(NA_real_, n, length(columns) + 1L,
                 dimnames = list(NULL, c(columns, paste0(name, "_indicator"))))

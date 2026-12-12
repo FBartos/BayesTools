@@ -382,6 +382,9 @@ print.formula_inclusion <- function(x, ...){
   base <- Reduce(`+`, lapply(layout$groups, .bt_fi_log_base, G = G))
   log_D <- rep(0, nrow(G))
   if(layout$omega > 0){
+    # Ungated slab terms are appended by budget, whereas their bases
+    # follow the formula. Match the names before selecting columns.
+    active <- active[, names(geometry$bases), drop = FALSE]
     det <- .bt_R2_dilution_log_determinants(geometry, K, integer(), masks = active)
     log_D <- det$log_D
   }
@@ -519,7 +522,13 @@ print.formula_inclusion <- function(x, ...){
     core <- priors[[name]]
     if(group$K > 0L){
       core$gates$dilution <- if(identical(layout$mode, "table")){
-        .bt_fi_budget_table(layout, name)
+        table <- .bt_fi_budget_table(layout, name)
+        # A raw gate may have positive mass only while its budget is
+        # closed. Apply the single-budget check to the projected slab.
+        always <- if(!is.null(group$spike)) setdiff(group$terms, group$gated)
+        .bt_R2_dilution_check_inclusion(core, group, list(always_open = always),
+                                       table$gates, table$log_slab)
+        table
       }else .bt_fi_large_budget(layout, name)
     }
     attr(core, "formula_inclusion") <- list(joint = layout, budget = name)

@@ -4,6 +4,12 @@ skip_if_not_test_profile("unit")
 .fi_point <- function(x) prior("point", list(x))
 .fi_spike <- function(p) prior_spike_and_slab(prior("beta", list(1.5, 2)), .fi_point(p))
 
+.fi_cdf <- function(law, x){
+  if(!is.prior.mixture(law)) return(mcdf(law, x))
+  weights <- vapply(law, .prior_model_weight, numeric(1))
+  sum(weights * vapply(law, mcdf, numeric(1), q = x)) / sum(weights)
+}
+
 test_that("a declaration supplies whole-term gates without replacing the coefficient priors", {
 
   set.seed(440)
@@ -88,6 +94,12 @@ test_that("existing owners preserve their label weights and omitted exponents in
   expect_error(formula_inclusion(c("x", "z"), list(x = .fi_point(0.5))), class = "BayesTools_formula_inclusion_invalid")
   expect_error(formula_inclusion(c("poly(x,2)", "poly(x, 2)"), .fi_point(0.5)),
                class = "BayesTools_formula_inclusion_invalid")
+  aliased <- list(intercept = .fi_normal(), z = .fi_normal(),
+                  selection = formula_inclusion("z", .fi_point(0.5), 1),
+                  R2 = prior_R2(terms = c("x", "y"), total = .fi_spike(0.5),
+                                inclusion = list(x = .fi_point(0.5)), model = R2_model(sigma = 1)))
+  expect_error(JAGS_formula(~ x + y + z, "mu", transform(d, y = x), aliased),
+               "cannot be included under the slab", class = "BayesTools_R2_invalid")
 })
 
 test_that("the joint table protects two spikes with weighted geometry and partial budget gating", {
@@ -125,6 +137,22 @@ test_that("the joint table protects two spikes with weighted geometry and partia
     }
     expect_equal(exp(joint$log_prob), q, tolerance = 1e-12)
     expect_equal(.bt_fi_probability(priors$mu_u), sum(q[on[, "u"]]))
+    # Conditional on x being open, its share is one if y is closed and
+    # Uniform(0,1) if both are open. Under removal, with just one open
+    # term its full-model share S is Uniform(0,1), and the realized total
+    # is r*S / (1-r+r*S). Under redistribution it stays r.
+    core <- priors$mu_first
+    x <- on[, "x"]
+    y <- on[, "y"]
+    cut <- 0.3
+    share_cdf <- cut * sum(q[x & y]) / sum(q[x])
+    expect_equal(.fi_cdf(.bt_R2_core_share_law(core, "x"), cut), share_cdf, tolerance = 1e-10)
+    full <- pbeta(cut, 1.5, 2)
+    single <- if(action == "redistribute") full else integrate(function(S){
+      pbeta(cut / (cut + (1 - cut) * S), 1.5, 2)
+    }, 0, 1, rel.tol = 1e-11)$value
+    expected <- sum(q[!x & !y]) + sum(q[x & y]) * full + sum(q[x != y]) * single
+    expect_equal(.fi_cdf(.bt_R2_core_total_law(core), cut), expected, tolerance = 1e-8)
     for(rule in c("AND", "OR")){
       event <- .condition_event(priors, c("mu_u", "mu_x"), rule)
       conditioned <- .condition_event_model_options(priors, event)
@@ -132,6 +160,12 @@ test_that("the joint table protects two spikes with weighted geometry and partia
       expect_equal(conditioned$event_probability, sum(q[keep]))
     }
     draws <- .generate_prior_sample_matrix(priors, 5000L, seed = 45)
+    expect_lt(abs(mean(draws[, "mu_first"] <= cut) - expected), 0.04)
+    records <- .bt_R2_budget_records(priors)
+    record <- Filter(function(record) record$name == "first", records)[[1L]]
+    shares <- .bt_R2_share_values(record, draws)
+    expect_equal(is.na(shares[, 1]), draws[, "mu_first_open[1]"] == 0)
+    expect_lt(abs(mean(shares[, 1] <= cut, na.rm = TRUE) - share_cdf), 0.08)
     expect_true(all(draws[, "mu_first_gate[1]"] + draws[, "mu_first_gate[2]"] > 0))
     expect_lt(abs(mean(draws[, "mu_first_indicator"] * draws[, "mu_second_indicator"]) - 0.28), 0.04)
     expect_lt(abs(mean(draws[, "mu_u_indicator"] * draws[, "mu_first_open[1]"]) -
@@ -209,4 +243,89 @@ test_that("a fitted formula keeps its gate law and rejects a different joint des
   p$membership$dilution <- 1e308
   expect_error(JAGS_formula(~ x + y, "mu", transform(d, y = x + 0.1 * y), p),
                class = "BayesTools_formula_inclusion_unavailable")
+})
+
+test_that("a protected budget selects its own columns, irrespective of declaration order", {
+
+  set.seed(91)
+  Q <- qr.Q(qr(cbind(1, matrix(rnorm(90), 30, 3))))[, -1L]
+  d <- data.frame(x = Q[, 1L], y = Q[, 2L], z = 0.8 * Q[, 1L] + 0.6 * Q[, 3L])
+  p <- list(intercept = .fi_normal(), z = .fi_normal(), selection = formula_inclusion("z", .fi_point(0.5), 1),
+            second = prior_R2(terms = "y", total = .fi_spike(0.4), model = R2_model(sigma = 1)),
+            first = prior_R2(terms = "x", total = .fi_spike(0.4), model = R2_model(sigma = 1)))
+  for(spec in list(p, rev(p))){
+    joint <- .bt_fi_record(JAGS_formula(~ x + y + z, "mu", d, spec)$prior_list)
+    keep <- joint$B[, "first"] & !joint$B[, "second"]
+    q <- exp(joint$log_prob)
+    expect_equal(sum(q[keep & joint$G[, "z"]]) / sum(q[keep]), 0.36 / 1.36)
+    keep <- !joint$B[, "first"] & joint$B[, "second"]
+    expect_equal(sum(q[keep & joint$G[, "z"]]) / sum(q[keep]), 0.5)
+  }
+})
+
+test_that("all four large protected normalizers include the ungated slab directions", {
+
+  set.seed(856)
+  d <- as.data.frame(matrix(rnorm(1300), 100, 13, dimnames = list(NULL, paste0("x", 1:13))))
+  d$x11 <- d$x11 - 1.3 * d$x1
+  d$x13 <- d$x13 + 1.7 * d$x11
+  p <- list(intercept = .fi_normal(), "__default_continuous" = .fi_normal(),
+            selection = formula_inclusion(names(d)[1:9], .fi_point(0.5), 1),
+            second = prior_R2(terms = c("x12", "x13"), inclusion = list(x12 = .fi_point(0.6)),
+                              total = .fi_spike(0.7), model = R2_model(sigma = 1)),
+            first = prior_R2(terms = c("x10", "x11"), inclusion = list(x10 = .fi_point(0.3)),
+                             total = .fi_spike(0.4), model = R2_model(sigma = 1)))
+  o <- JAGS_formula(reformulate(names(d)), "mu", d, p)
+  joint <- .bt_fi_record(o$prior_list)
+  expect_identical(joint$mode, "active")
+  C <- cor(d)
+  G <- as.matrix(expand.grid(rep(list(c(FALSE, TRUE)), 11L)))
+  raw <- 0.5^9 * ifelse(G[, 10], 0.3, 0.7) * ifelse(G[, 11], 0.6, 0.4)
+  expected <- numeric(4L)
+  p1 <- p10 <- 0
+  for(first in c(FALSE, TRUE)) for(second in c(FALSE, TRUE)){
+    flags <- cbind(G[, 1:9], first & G[, 10], first, second & G[, 11], second)
+    D <- apply(flags, 1, function(g) if(any(g)) det(C[g, g, drop = FALSE]) else 1)
+    i <- 1 + sum(c(first = first, second = second)[joint$protected] * c(1, 2))
+    expected[i] <- sum(raw * D)
+    mass <- (if(first) 0.4 else 0.6) * (if(second) 0.7 else 0.3)
+    conditional <- mass * raw * D / expected[i]
+    p1 <- p1 + sum(conditional[flags[, 1]])
+    p10 <- p10 + sum(conditional[flags[, 10]])
+  }
+  expect_equal(exp(joint$normalizers), expected, tolerance = 1e-10)
+  expect_equal(o$data$mu_selection_gate_offset, 1 + log(expected) - min(log(expected)))
+  expect_equal(.bt_fi_probability(o$prior_list$mu_x1), p1)
+  core <- o$prior_list$mu_first
+  expect_equal(.bt_R2_gate_marginals(core$gates, core$terms)$open[["x10"]], p10)
+})
+
+test_that("a regularized factor uses the joint gates in draws and projected measures", {
+
+  set.seed(917)
+  d <- data.frame(f = factor(rep(c("A", "B", "C"), 10)))
+  d$x <- as.integer(d$f) + 0.3 * rnorm(30)
+  pool <- prior_regularized("lasso", scale = 0.4, contrast = "orthonormal")
+  slope <- JAGS_formula(~ f, "mu", d, list(intercept = .fi_point(0), pool = pool))$prior_list$mu_f
+  for(gated in list(prior_spike_and_slab(slope, .fi_point(0.5)),
+                    prior_mixture(list(slope, .fi_point(0)), is_null = c(FALSE, TRUE)))){
+    p <- list(intercept = .fi_normal(), f = gated, x = .fi_normal(), choose = formula_inclusion("x", .fi_point(0.5), 1))
+    o <- JAGS_formula(~ f + x, "mu", d, p)
+    # The squared residual length after projecting x on the factor is
+    # the determinant penalty for including both terms.
+    D <- sum((d$x - ave(d$x, d$f))^2) / sum((d$x - mean(d$x))^2)
+    both <- D / (3 + D)
+    included <- (1 + D) / (3 + D)
+    s <- .generate_prior_sample_matrix(o$prior_list, 5000L, seed = 441)
+    f <- s[, "mu_f_indicator"] == 1
+    expect_lt(abs(mean(f) - included), 0.04)
+    expect_lt(abs(mean(f & s[, "mu_x_indicator"] == 1) - both), 0.025)
+    expect_true(all(s[!f, c("mu_f[1]", "mu_f[2]")] == 0))
+    direction <- c("mu_f[1]" = -1, "mu_f[2]" = 1)
+    context <- .prior_density_context(o$prior_list, names(direction), n_grid = 32L)
+    measure <- .prior_density_from_context(context, direction)
+    expect_equal(measure$points, data.frame(x = 0, p = 1 - included))
+    projected <- .bt_regularized_project_component(o$prior_list$mu_f, 1:2, c(-1, 1))
+    expect_equal(.bt_fi_info(projected)$prob, included)
+  }
 })

@@ -57,13 +57,20 @@
   if(is.prior.spike_and_slab(prior)){
     slab <- .bt_regularized_project_component(.get_spike_and_slab_variable(prior), indices, weights)
     if(is.null(slab)) return(NULL)
-    return(prior_spike_and_slab(slab, .get_spike_and_slab_inclusion(prior), .prior_model_weight(prior)))
+    projected <- prior_spike_and_slab(slab, .get_spike_and_slab_inclusion(prior), .prior_model_weight(prior))
+    attr(projected, "formula_inclusion") <- .bt_fi_info(prior)
+    return(projected)
   }
   if(is.prior.mixture(prior)){
     components <- lapply(prior, .bt_regularized_project_component, indices = indices, weights = weights)
     if(any(vapply(components, is.null, logical(1)))) return(NULL)
-    for(i in seq_along(components)) components[[i]]$prior_weights <- .prior_model_weight(prior[[i]])
-    return(prior_mixture(components, components = attr(prior, "components", exact = TRUE)))
+    for(i in seq_along(components)){
+      components[[i]]$prior_weights <- if(is.null(.bt_fi_info(prior))) .prior_model_weight(prior[[i]]) else
+        attr(prior, "prior_weights", exact = TRUE)[[i]]
+    }
+    projected <- prior_mixture(components, components = attr(prior, "components", exact = TRUE))
+    attr(projected, "formula_inclusion") <- .bt_fi_info(prior)
+    return(projected)
   }
   if(is.prior.none(prior)) return(prior("point", list(0)))
   if(is.prior.point(prior)){

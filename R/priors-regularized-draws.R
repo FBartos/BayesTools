@@ -18,12 +18,19 @@
 
 # The registry is local to one joint draw request. Store a full column per
 # stochastic scale so that selecting or reordering terms preserves the law.
-.bt_regularized_draw_columns <- function(prior, name, n, registry){
+.bt_regularized_draw_columns <- function(prior, name, n, registry, gate_registry = NULL){
 
   if(is.prior.mixture(prior)){
+    info <- .bt_fi_info(prior)
+    if(!is.null(info)) joint <- .bt_fi_draws(info$joint, n, gate_registry)
     if(is.prior.spike_and_slab(prior)){
-      inclusion <- rng(.get_spike_and_slab_inclusion(prior), n)
-      gate <- stats::rbinom(n, 1, inclusion)
+      if(is.null(info)){
+        inclusion <- rng(.get_spike_and_slab_inclusion(prior), n)
+        gate <- stats::rbinom(n, 1, inclusion)
+      }else{
+        inclusion <- joint$rates[[info$term]]
+        gate <- as.numeric(joint$G[, info$term])
+      }
       draws <- cbind(gate, inclusion)
       colnames(draws) <- paste0(name, c("_indicator", "_inclusion"))
       parts <- .bt_regularized_draw_columns(.get_spike_and_slab_variable(prior),
@@ -31,7 +38,9 @@
       draws <- cbind(draws, parts)
     }else{
       .check_mixture_prior_weights(attr(prior, "prior_weights"))
-      gate <- sample.int(length(prior), n, replace = TRUE, prob = attr(prior, "prior_weights"))
+      gate <- if(is.null(info)){
+        sample.int(length(prior), n, replace = TRUE, prob = attr(prior, "prior_weights"))
+      }else .bt_fi_draw_labels(joint, info)
       draws <- matrix(gate, ncol = 1L, dimnames = list(NULL, paste0(name, "_indicator")))
       for(i in seq_along(prior)){
         parts <- .bt_regularized_draw_columns(prior[[i]], paste0(name, "_component_", i), n, registry)
