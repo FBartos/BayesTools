@@ -264,7 +264,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     quantity <- selection$quantities[1L, , drop = FALSE]
     modifier <- quantity$extraction_key[[1L]]$modifier
     if(!is.null(modifier) && .bt_apply_modifiers_certified_nonzero(modifier)){
-      return(.bt_applied_atom_states(fit, quantity, states))
+      if(!is.null(draws)) draws <- .bt_deterministic_draws_matrix(draws)
+      return(.bt_applied_atom_states(fit, quantity, states, draws, gate_states = TRUE))
     }
     return(.bt_apply_modifiers_gate_states(quantity, states))
   }
@@ -458,8 +459,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   })
   prior_failure <- if(inherits(prior_density, "condition")) prior_density
   if(!is.null(prior_failure)) prior_density <- NULL
-  if(applied && !is.null(states)){
-    states <- .bt_applied_atom_states(fit, quantity, states)
+  if(applied){
+    states <- .bt_applied_atom_states(fit, quantity, states, original_sources)
   }
   atoms <- .bt_parameter_mixed_posterior_atoms(
     fit           = fit,
@@ -671,7 +672,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   # a Bernoulli coordinate takes only the states its prior declares: those are
   # its atoms, with the draw frequencies as masses (as for as_mixed_posteriors())
   key <- quantity$extraction_key[[1L]]
-  if(identical(key$type, "coordinate") && length(key$dependencies) == 1L &&
+  if(is.null(key$modifier) && identical(key$type, "coordinate") && length(key$dependencies) == 1L &&
      key$dependencies %in% names(attr(fit, "prior_list", exact = TRUE))){
     coordinate_prior <- .bt_prior_without_multiply_by(
       attr(fit, "prior_list", exact = TRUE)[[key$dependencies]]
@@ -694,7 +695,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
       return(.posterior_atoms_new(source = "parameter_structure"))
     }
   }
-  if(is.null(plan)){
+  if(is.null(plan) && is.null(states)){
     if(is.null(prior_density) && .bt_parameter_point_free(fit, quantity)){
       return(.posterior_atoms_new(source = "parameter_structure"))
     }

@@ -1502,6 +1502,9 @@ test_that("a multiplier that is zero with positive prior probability is refused 
     expect_true(key$modifier$gated)
     expect_error(parameter_draws(fit, parameter_catalog_resolve(applied, "mu_x")),
                  class = "BayesTools_apply_modifiers_gated")
+    declared <- as_mixed_posteriors(fit, "mu_x", n_prior_samples = 128)
+    expect_error(ensemble_estimates_table(declared, "mu_x", apply_modifiers = TRUE),
+                 class = "BayesTools_apply_modifiers_gated")
     # the quantities without the multiplier stay available
     expect_identical(am_draws(fit, "mu_z", apply_modifiers = TRUE), am_draws(fit, "mu_z"))
   }
@@ -1590,22 +1593,88 @@ test_that("applied laws give the product density and the original-scale Jacobian
 test_that("applied hypotheses use invariant statements and rescale numeric thresholds", {
 
   fit <- am_fits()$applied
-  bf <- function(h, applied = TRUE){
-    hypothesis_BF(fit, h, apply_modifiers = applied, seed = 12, include_densities = TRUE)
+  bf <- function(h, applied = TRUE, densities = FALSE){
+    hypothesis_BF(fit, h, apply_modifiers = applied, seed = 12, include_densities = densities)
   }
-  for(h in c("x = 0", "x > 0", "f[b] = f[c]", "f[b] > f[c]")){
+  for(h in c("x = 0", "x > 0", "f[b] = f[c]", "f[b] > f[c]", "x < 0 vs x = 0 vs x > 0")){
     expect_identical(attr(bf(h), "raw_BF"), attr(bf(h, FALSE), "raw_BF"))
+  }
+  for(h in c("x = 0", "f[b] = f[c]", "x < 0 vs x = 0 vs x > 0")){
+    expect_error(bf(h, densities = TRUE), "declared ordinates", class = "BayesTools_apply_modifiers_unsupported")
   }
   expect_true(any(hypothesis_quantities(fit, apply_modifiers = TRUE)$direction_test))
   expect_error(bf("x > 0.1"), class = "BayesTools_apply_modifiers_unsupported")
   expect_error(bf("f[b] > f[c] + 0.5"), class = "BayesTools_apply_modifiers_unsupported")
   expect_error(bf("x = 0.2"), class = "BayesTools_apply_modifiers_unsupported")
-  old <- bf("z = 0.3", FALSE)
-  new <- bf("z = 0.6")
+  old <- bf("z = 0.3", FALSE, densities = TRUE)
+  new <- bf("z = 0.6", densities = TRUE)
   expect_identical(attr(old, "raw_BF"), attr(new, "raw_BF"))
   expect_equal(new$prior_density, old$prior_density / 2)
   expect_equal(new$posterior_density, old$posterior_density / 2)
   expect_identical(attr(bf("z > 0.2 & z < 2"), "raw_BF"), attr(bf("z > 0.1 & z < 1", FALSE), "raw_BF"))
+})
+
+test_that("a shifted applied coefficient uses the joint gates of its fitted contributions", {
+
+  unit <- prior("normal", list(0, 1))
+  slab <- prior_spike_and_slab(unit)
+  fit <- am_fit(~ x * z, list(intercept = unit, x = unit,
+    z = am_scaled(slab, "sigma"), "x:z" = slab))
+  raw <- am_posterior(fit)
+  closed <- raw[, "mu_z_indicator"] == 0 & raw[, "mu_x__xXx__z_indicator"] == 0
+  expect_true(any(closed) && any(!closed))
+  selection <- am_resolve(fit, "mu_z", TRUE, TRUE)
+  states <- parameter_gate_states(fit, selection)
+  expect_true(states$known)
+  expect_identical(states$continuous, !closed)
+  expect_equal(states$prior_atoms, data.frame(x = 0, mass = 0.25))
+  expect_identical(states$event, raw[, "mu_z_indicator"] == 1)
+  samples <- as_mixed_posteriors(fit, "mu_z", transform_scaled = TRUE, apply_modifiers = TRUE,
+                                  n_prior_samples = 128)
+  for(x in list(samples$mu_z, parameter_mixed_posterior(fit, selection))){
+    atoms <- .posterior_atoms_get(x)
+    expect_equal(as.numeric(atoms$locations), 0)
+    expect_equal(atoms$mass, mean(closed))
+    expect_identical(atoms$continuous_rows, !closed)
+  }
+  included <- parameter_mixed_posterior(fit, selection, conditional = TRUE)
+  expect_length(.posterior_atoms_get(included)$mass, 0)
+
+  # In contrast, a continuous interaction makes the original main effect
+  # continuous even on draws where the factor gate is closed.
+  factor <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  fit <- am_fit(~ x * f, list(intercept = unit, x = unit,
+    f = am_scaled(prior_spike_and_slab(factor), "sigma"), "x:f" = factor))
+  expect_true(any(am_posterior(fit)[, "mu_f_indicator"] == 0))
+  samples <- as_mixed_posteriors(fit, "mu_f", transform_scaled = TRUE, apply_modifiers = TRUE,
+                                  n_prior_samples = 128)
+  atoms <- .posterior_atoms_get(samples$mu_f)
+  expect_true(atoms$joint_declared)
+  expect_length(atoms$mass, 0)
+  expect_identical(colnames(atoms$locations), c("mu_f[b]", "mu_f[c]"))
+  for(name in colnames(samples$mu_f)){
+    expect_length(atoms$marginals[[name]]$mass, 0)
+    expect_true(all(parameter_gate_states(fit, am_resolve(fit, name, TRUE, TRUE))$continuous))
+  }
+})
+
+test_that("a named data multiplier rescales nonzero atoms", {
+
+  unit <- prior("normal", list(0, 1))
+  mixture <- prior_mixture(list(prior("point", list(0.1)), unit))
+  fit <- am_fit(~ x + z, list(intercept = unit, x = unit, z = am_scaled(mixture, "k")), data = list(k = 2))
+  selection <- am_resolve(fit, "mu_z", TRUE, TRUE)
+  states <- parameter_gate_states(fit, selection)
+  expect_equal(states$prior_atoms, data.frame(x = 0.2, mass = 0.5))
+  expect_true(any(!states$continuous))
+  expect_true(all(states$atom[!states$continuous] == 0.2))
+  samples <- as_mixed_posteriors(fit, "mu_z", transform_scaled = TRUE, apply_modifiers = TRUE,
+                                  n_prior_samples = 128)
+  for(x in list(samples$mu_z, parameter_mixed_posterior(fit, selection))){
+    atoms <- .posterior_atoms_get(x)
+    expect_equal(as.numeric(atoms$locations), 0.2)
+    expect_equal(atoms$mass, mean(!states$continuous))
+  }
 })
 
 test_that("applied original coefficients include shifts from terms with other multipliers", {
@@ -1646,6 +1715,14 @@ test_that("raw random coordinates keep their fitted values alongside applied fix
 test_that("ordered totals and level contrasts use the same multiplier, shares retain their units", {
 
   unit <- prior("normal", list(0, 1))
+  unchanged <- am_fit(~ x + f, list(intercept = unit, x = am_scaled(unit, "sigma"), f = prior_ordered(unit)))
+  raw_table <- function(applied){
+    samples <- as_mixed_posteriors(unchanged, "mu_f", transform_scaled = TRUE,
+                                    apply_modifiers = applied, n_prior_samples = 128)
+    ensemble_estimates_table(samples, "mu_f", apply_modifiers = applied)
+  }
+  expect_equal(raw_table(TRUE)$Mean, raw_table(FALSE)$Mean)
+  expect_true("(mu) f{total}" %in% rownames(raw_table(TRUE)))
   fit <- am_fit(~ x + f, list(intercept = unit, x = unit, f = am_scaled(prior_ordered(unit), "sigma")))
   total <- am_draws(fit, "mu_f_ordered_total", FALSE, TRUE)
   for(scale in c(FALSE, TRUE)){

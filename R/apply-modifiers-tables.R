@@ -64,13 +64,16 @@
       rows <- which(state$model == index)
       labels <- union(labels, as.character(m))
       if(is.numeric(m)){
+        if(m == 0) .bt_apply_modifiers_gated_stop(owner, as.character(m))
         value <- m
-      }else if(m %in% colnames(state$values)){
-        value <- state$values[rows, m]
       }else{
         constants <- .bt_formula_state_constants(record$formula_scale[[.bt_meta_get(x, "formula_parameter")]])
-        if(!m %in% names(constants)) refuse(owner)
-        value <- constants[[m]]
+        context <- .bt_R2_dilution_multiplier_context(record$prior_list, as.list(constants))
+        law <- .bt_R2_dilution_multiplier_law(m, context)
+        if(law$law %in% c("zero", "owner")) .bt_apply_modifiers_gated_stop(owner, m)
+        value <- if(m %in% colnames(state$values)) state$values[rows, m] else if(m %in% names(constants)){
+          constants[[m]]
+        }else refuse(owner)
       }
       if(any(!is.finite(value))) refuse(owner)
       factor[rows] <- value

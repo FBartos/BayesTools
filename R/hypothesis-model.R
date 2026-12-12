@@ -1315,7 +1315,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       conditional = conditional, logBF = FALSE, BF01 = FALSE, seed = seed,
       density_method = density_method, density_control = density_control, n_samples = n_samples,
       include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE,
-      parameter = parameter
+      parameter = parameter, display_densities = include_densities
     ), multiway)
     return(.hypothesis_multiway_assemble(
       full, multiway, ast, include_densities, include_probabilities, include_method,
@@ -1344,7 +1344,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
                                        transform_scaled, conditional, logBF, BF01, seed,
                                        density_method, density_control, n_samples,
                                        include_densities, include_probabilities,
-                                       include_method, parameter){
+                                       include_method, parameter, display_densities = include_densities){
 
   if(identical(provider[["kind"]], "marginal_means")){
     return(.hypothesis_model_marginal_means(
@@ -1395,6 +1395,12 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       vapply(plans, .hypothesis_model_plan_source, character(1))
     refusals <- list()
     for (i in seq_along(plans)) {
+      if(display_densities && isTRUE(plans[[i]][["nested_modifier"]])){
+        .bt_apply_modifiers_unsupported("hypothesis_BF()", paste0(
+          "the nested null of '", plans[[i]][["parameter"]],
+          "' uses declared ordinates, which do not give densities of the applied quantity. ",
+          "Use 'include_densities = FALSE' for the Bayes factor"))
+      }
       refusal <- .bt_hypothesis_improper_try(
         .hypothesis_model_plan_check(plans[[i]], provider, backend, density_control),
         submitted[[i]], i

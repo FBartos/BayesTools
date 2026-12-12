@@ -12,6 +12,9 @@ quantity before using the declared posterior. A zero point is the same
 nested model when the common multiplier is nonzero almost surely. Sign and
 homogeneous comparisons require positivity almost surely. A known constant
 changes thresholds and the two reported ordinates by the density Jacobian.
+For a nested zero point with a sampled multiplier, the declared ordinates
+give the nested-model Bayes factor. An explicit request to display the
+applied ordinates is refused because the two laws can differ at zero.
 An unresolved dependence on a sampled multiplier is refused with
 `BayesTools_apply_modifiers_unsupported`. The default remains `FALSE`.
 

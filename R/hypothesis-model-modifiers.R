@@ -110,5 +110,6 @@
   plan$hypothesis$statements[[1L]] <- statement
   plan$refs <- hypothesis_parse_point_reference(plan$hypothesis, allow_compound = TRUE)
   plan$modifier_scale <- k
+  plan$nested_modifier <- is.null(k) && nrow(plan$refs) > 0L
   plan
 }

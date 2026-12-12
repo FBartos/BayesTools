@@ -687,15 +687,18 @@
   which(colSums(M[rows, , drop = FALSE] != 0) > 0L)
 }
 
-# The number the multipliers of a modifier are (to its power), or NULL when
-# one is not a number or it combines several.
+# The fixed scale of a single multiplier, including a named data constant
+# or a numeric point prior. The catalog retains its declared name.
 .bt_apply_modifiers_constant <- function(modifier){
 
-  if(isTRUE(modifier$sign) || length(modifier$declarations) != 1L ||
-     !identical(modifier$declarations[[1L]]$type, "constant")){
-    return(NULL)
+  if(isTRUE(modifier$sign) || length(modifier$declarations) != 1L) return(NULL)
+  declaration <- modifier$declarations[[1L]]
+  value <- declaration$value
+  if(identical(declaration$type, "state")){
+    law <- modifier$laws[[declaration$name]]
+    if(!identical(law$law, "constant")) return(NULL)
+    value <- law$value
   }
-  value <- modifier$declarations[[1L]]$value
   if(identical(modifier$route, "basis")){
     scale <- attr(modifier$weights, "scale", exact = TRUE)
     if(is.null(scale)) return(NULL)
@@ -775,18 +778,23 @@
   # (a correlation names its gated multipliers, the others their label)
   correlation <- isTRUE(quantity$extraction_key[[1L]]$evaluator %in% c("correlation", "rho"))
   gated <- names(Filter(function(law) isTRUE(law$law %in% c("zero", "owner")), modifier$laws))
+  .bt_apply_modifiers_gated_stop(quantity$canonical_name, modifier$label, correlation, gated)
+}
+
+.bt_apply_modifiers_gated_stop <- function(name, label, correlation = FALSE, gated = NULL){
+
   stop(.bt_apply_modifiers_condition(
     paste0(
-      "The applied quantity '", quantity$canonical_name, "' is unavailable: its 'multiply_by' multiplier ",
-      if(correlation && length(gated)) paste0("'", gated, "'", collapse = ", ") else modifier$label,
+      "The applied quantity '", name, "' is unavailable: its 'multiply_by' multiplier ",
+      if(correlation && length(gated)) paste0("'", gated, "'", collapse = ", ") else label,
       " is zero with positive prior probability (a gated multiplier). ",
       if(correlation) "The applied correlation is undefined where an SD of its pair is zero. " else
         "The applied quantity has an atom at zero that its declared prior does not describe. ",
       "Use the declared quantity ('apply_modifiers = FALSE')."
     ),
     class = "BayesTools_apply_modifiers_gated",
-    parameter = quantity$canonical_name,
-    multiplier = modifier$label
+    parameter = name,
+    multiplier = label
   ))
 }
 
