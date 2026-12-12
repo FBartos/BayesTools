@@ -112,6 +112,11 @@
   modifier <- quantity$extraction_key[[1L]]$modifier
   if(is.null(modifier) || isTRUE(modifier$declared_law)) return(states)
   if(.bt_applied_shifted(modifier)){
+    if(is.null(states) && .bt_apply_modifiers_certified_nonzero(modifier)){
+      contributors <- quantity
+      contributors$extraction_key[[1L]]$dependencies <- names(modifier$weights)
+      if(.bt_parameter_point_free(fit, contributors)) return(NULL)
+    }
     if(is.null(draws)) draws <- as.matrix(.fit_to_posterior(fit))
     states <- .bt_applied_shifted_states(fit, quantity, draws, states$event)
     if(gate_states){
@@ -187,7 +192,8 @@
     component <- if(length(gates)) .prior_density_build_context(selected, context$column_names) else context
     certificate <- tryCatch(.bt_formula_route_atom_certificate(.prior_density_route_context(
       component, weights, if(logged) stats::setNames("log", intercept), if(logged) "exp", NULL)),
-      BayesTools_formula_measure_unavailable = function(e) NULL)
+      BayesTools_formula_measure_unavailable = function(e) NULL,
+      BayesTools_formula_multiplier_expression = function(e) NULL)
     if(identical(certificate$type, "atom_free")) continuous[rows] <- TRUE
     if(identical(certificate$type, "point")){
       atom[rows] <- certificate$location
