@@ -152,6 +152,11 @@ spike can close a unit and at binding when a term is absent
 closable term over its gate mixes its law given an open gate (the slab; under
 `"remove"` the full-model law) with an atom at zero whose mass is the closed
 probability that `.bt_R2_core_term_inclusion()` carries beside the open one.
+For a bound scalar coefficient or an explicit projection of one term,
+`.bt_R2_scalar_law()` identifies continuous components with a supported
+marginal. Use the marginal specification directly for regions and ordinates.
+Only plotting grids use interpolated heights. A closable term must first
+separate its zero atom from the slab.
 Under `"remove"`, the variance ratio `r / (1 - r)` of a closable unit is evaluated as
 `r / (1 - r + step(-open))` (`.bt_R2_variance_source_emit()`), so a closed
 unit, whose allocation is zero, gets zero coefficients even where the total

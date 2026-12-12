@@ -470,6 +470,9 @@ prior_density_has_provenance <- function(x){
 
 .prior_density_ordinate_prior_provenance <- function(prior){
 
+  if(.bt_R2_scalar_law(prior)){
+    return(list(kind = "primitive", family = "R2_coefficient", parameters = .bt_R2_marginal_spec(prior)))
+  }
   if(is.prior.regularized_term(prior)){
     return(list(kind = "regularized_coefficient", family = prior$regularization$family,
                 regularization = prior$regularization, truncation = prior$truncation))
@@ -613,6 +616,13 @@ prior_density_has_provenance <- function(x){
 .prior_density_ordinate_primitive <- function(prior, value){
 
   provenance <- .prior_density_ordinate_prior_provenance(prior)
+  if(.bt_R2_scalar_law(prior)){
+    log_density <- .bt_R2_spec_log_pdf(provenance$parameters, value)
+    behavior <- if(is.na(log_density)) "unknown" else if(log_density == Inf) "infinite" else
+      if(log_density == -Inf) "zero" else "regular"
+    return(.prior_density_ordinate_result(value, behavior, log_density, exact = !is.na(log_density),
+      method = "scale_mixture", provenance = provenance))
+  }
   if(is.prior.regularized_term(prior)){
     height <- if(value == 0) .regularized_zero_log_density(prior) else tryCatch(
       .regularized_marginal(prior, value, density = TRUE, log = TRUE),
