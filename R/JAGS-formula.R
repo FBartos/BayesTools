@@ -35,7 +35,9 @@
 #' applies when \code{formula_scale} standardizes the predictor, which makes
 #' it numeric. Otherwise convert the predictor to a factor or to numeric 0/1.
 #' @param prior_list named list of prior distribution of parameters specified within
-#' the \code{formula}. The name \code{"intercept"} is reserved for the intercept:
+#' the \code{formula}. A named [formula_inclusion()] entry can gate whole
+#' terms and apply dilution jointly with existing inclusion priors.
+#' The name \code{"intercept"} is reserved for the intercept:
 #' no other predictor or prior name may contain the substring \code{"intercept"}.
 #' When suppressing the intercept in the formula, an
 #' "intercept" prior can be explicitly specified; otherwise,
@@ -1393,13 +1395,15 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
 
   prior_list <- .bt_regularized_bind_terms(prior_list, parameter)
-  if(length(selection)){
-    exponent <- .bt_fi_exponent(selection, R2_budgets)
-    if(exponent > 0 && length(parsed_random_effects)){
-      .bt_fi_stop("Formula-wide dilution with random effects is unavailable.", unavailable = TRUE)
-    }
-    # Joint dilution binds once all of the local R2 owners exist.
-    for(name in names(R2_budgets)) R2_budgets[[name]]$dilution <- NULL
+  joint <- FALSE
+  if(length(selection) || length(R2_budgets)){
+    context <- .bt_R2_dilution_multiplier_context(
+      prior_list = c(model_prior_list, stats::setNames(Filter(is.prior, prior_list),
+                                                       paste0(parameter, "_", names(Filter(is.prior, prior_list))))),
+      data = multiplier_data, rebuild = rebuild, parameter = parameter)
+    plan <- .bt_fi_plan(prior_list, selection, parameter, model_terms, R2_budgets, context)
+    joint <- plan$joint
+    R2_budgets <- plan$budgets
   }
   # bind the R-squared budgets to the design: coefficient maps, Beta shapes,
   # and the total and allocation priors of each budget
@@ -1421,10 +1425,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       # budget: the priors of the fit and of this formula's terms, and the
       # model data (unknown to JAGS_formula() alone); a rebuild replays the
       # fitted laws
-      multiplier_context = .bt_R2_dilution_multiplier_context(
-        prior_list = c(model_prior_list, stats::setNames(Filter(is.prior, prior_list),
-                                                         paste0(parameter, "_", names(Filter(is.prior, prior_list))))),
-        data = multiplier_data, rebuild = rebuild, parameter = parameter)
+      multiplier_context = context
     )
     R2_random_split <- attr(prior_list, "R2_random_split", exact = TRUE)
     attr(prior_list, "R2_random_split") <- NULL
@@ -1432,13 +1433,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     # formula data, like the design columns
     JAGS_data <- .bt_R2_dilution_jags_data(JAGS_data, prior_list, parameter)
   }
-  if(length(selection)){
-    context <- .bt_R2_dilution_multiplier_context(
-      prior_list = c(model_prior_list, stats::setNames(Filter(is.prior, prior_list),
-                                                       paste0(parameter, "_", names(Filter(is.prior, prior_list))))),
-      data = multiplier_data, rebuild = rebuild, parameter = parameter)
+  if(joint){
     prior_list <- .bt_fi_bind(prior_list, selection, R2_budgets, parameter, model_terms, terms_indexes,
-                              model_matrix, R2_weights, context, exponent)
+                              model_matrix, R2_weights, context, plan$omega)
     constants <- .bt_fi_constants(prior_list)
     clashes <- intersect(names(constants), c(names(JAGS_data), paste0(parameter, "_", names(prior_list))))
     if(length(clashes)) .bt_fi_stop("The formula already uses inclusion node '", clashes[[1L]], "'.")
@@ -1903,6 +1900,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   # assignments that end the syntax of a marginalized block have no newline.
   output$formula_syntax <- paste0(
     .bt_deterministic_node_emit(.bt_dnode_linear_predictor(output$formula_design)),
+    .bt_fi_record(output$prior_list)$tilt,
     paste0(random_syntax, collapse = "\n"),
     collapse = "\n"
   )

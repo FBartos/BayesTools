@@ -6,6 +6,7 @@
 
 .prior_linear_prior_dimension <- function(prior){
 
+  if(!is.null(attr(prior, "basis_dim", exact = TRUE))) return(attr(prior, "basis_dim"))
   if(.prior_linear_is_factor_prior(prior)){
     if(!is.null(attr(prior, "K")) && !is.na(attr(prior, "K"))){
       return(attr(prior, "K"))
@@ -582,6 +583,7 @@
   }
 
   if(is.prior.mixture(prior)){
+    .bt_fi_require_marginal(prior)
     prior_weights <- attr(prior, "prior_weights")
     prior_weights <- prior_weights / sum(prior_weights)
     # components of probability zero are not evaluated

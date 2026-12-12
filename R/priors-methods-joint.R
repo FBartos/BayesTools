@@ -258,6 +258,7 @@ rng.prior   <- function(x, n, ...){
 
   }else if(is.prior.mixture(prior)){
 
+    .bt_fi_require_marginal(prior)
     components <- .rng_mixture_components(attr(prior, "prior_weights"), n)
 
     if(sample_components)

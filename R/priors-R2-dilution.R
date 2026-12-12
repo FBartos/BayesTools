@@ -408,6 +408,8 @@
 # were recorded) or there is no diluted budget.
 .bt_R2_dilution_recorded_multipliers <- function(prior_list){
 
+  joint <- .bt_fi_record(prior_list)
+  if(!is.null(joint)) return(joint$multipliers)
   tables <- lapply(Filter(is.prior.R2_budget, prior_list), function(core) core$gates$dilution)
   tables <- Filter(Negate(is.null), tables)
   if(length(tables) == 0L || !all(vapply(tables, function(table) "multipliers" %in% names(table), logical(1)))){
@@ -438,12 +440,11 @@
 # resolved once (.bt_R2_dilution_law_cache()). Terms of another R-squared
 # budget keep their structural role.
 .bt_R2_dilution_design <- function(budget, gates, budget_terms, prior_list, budgets,
-                                   terms_indexes, model_terms, context = NULL){
+                                   terms_indexes, model_terms, context = NULL, compulsory = character()){
 
   spiked <- !is.null(gates$spike)
   label <- function(term) gsub("__xXx__", ":", term, fixed = TRUE)
   columns_of <- function(term) which(terms_indexes == match(term, model_terms))
-  compulsory <- character()
   always_open <- character()
   intercept <- FALSE
   owners <- character()
@@ -484,6 +485,7 @@
       "' ", question, ", but ", subject, " is ", attr(role, "reason"), ". ", remedy, "; or set 'dilution' = 0."))
   }
   for(term in model_terms){
+    if(term %in% compulsory) next
     prior <- prior_list[[term]]
     if(identical(term, "intercept")){
       # a nondegenerate intercept (a spike-and-slab one included) is present in

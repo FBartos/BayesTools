@@ -721,6 +721,23 @@
     identical(dim(x), dim(y)) && same(scales_x, scales_y) &&
       same(x / outer(scales_x, scales_x), y / outer(scales_y, scales_y), 1)
   }
+  # A change in the joint gate law can change the interpretation of
+  # an indicator even when no R2 budget is present.
+  original <- .bt_fi_record(stored$prior_list)
+  current <- .bt_fi_record(rebuilt$prior_list)
+  if(!is.null(original) || !is.null(current)){
+    fields <- c("mode", "omega", "groups", "ordinary", "gated", "protected", "blocks",
+                "compulsory", "intercept", "owner")
+    if(!identical(original[fields], current[fields]) ||
+       !same(original$log_D, current$log_D, 1) ||
+       !identical(dim(original$replay_gram), dim(current$replay_gram)) ||
+       !same(original$replay_gram, current$replay_gram, 1)){
+      .bt_stop_refit_required(
+        context, ": the supplied inputs change the joint inclusion law of '", stored$parameter,
+        "'. Supply the formula, priors, data and weights the draws were fitted with."
+      )
+    }
+  }
   fitted <- budgets(stored)
   supplied <- budgets(rebuilt)
   for(name in union(names(fitted), names(supplied))){

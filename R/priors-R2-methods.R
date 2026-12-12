@@ -206,6 +206,7 @@
 # combined with terms outside its budget, keeps its exact marginal law.
 .bt_R2_check_linear_groups <- function(groups){
 
+  .bt_fi_check_linear_groups(groups)
   budget <- vapply(groups, function(group){
     prior <- group$prior
     if(is.prior.R2(prior)){
@@ -235,7 +236,7 @@
 
   weights <- weights[is.finite(weights) & weights != 0]
   if(length(weights) == 0L || !any(vapply(prior_list, function(prior){
-    is.prior.R2(prior) || .bt_R2_is_budget_prior(prior)
+    is.prior.R2(prior) || .bt_R2_is_budget_prior(prior) || !is.null(.bt_fi_info(prior))
   }, logical(1)))){
     return(invisible(TRUE))
   }

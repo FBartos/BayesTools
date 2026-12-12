@@ -53,11 +53,11 @@
     if(is.finite(layout$log_mass)) layout$log_prob <- log_prob - layout$log_mass
     return(layout)
   }
-  fixed <- stats::setNames(flags, vapply(names(flags), function(name) .bt_fi_info(priors[[name]])$term, ""))
-  layout$fixed <- fixed
   if(identical(layout$mode, "active")){
     return(.bt_fi_large_condition(layout, priors, flags))
   }
+  fixed <- stats::setNames(flags, vapply(names(flags), function(name) .bt_fi_info(priors[[name]])$term, ""))
+  layout$fixed <- fixed
   layout$log_mass <- 0
   for(group in layout$groups){
     selected <- intersect(group$gated, names(fixed))
@@ -86,11 +86,7 @@
   }
   if(term %in% names(layout$fixed)) return(as.numeric(layout$fixed[[term]]))
   if(identical(layout$mode, "active")){
-    if(.bt_R2_dilution_needs_prior(layout$gates)) return(NA_real_)
-    if(!length(layout$fixed)) return(layout$gates$dilution$marginals$open[[term]])
-    log_on <- .bt_R2_log_sum(.bt_R2_large_sizes(layout$gates,
-      c(layout$fixed, stats::setNames(TRUE, term)))$log_mass)
-    return(exp(log_on - layout$gates$dilution$log_Z - layout$log_mass))
+    return(.bt_fi_large_probability(layout, term))
   }
   member <- layout$ordinary[[term]]
   given <- layout$fixed[intersect(member$shared, names(layout$fixed))]
@@ -114,7 +110,14 @@
     if(any(weights == 0)){
       components <- attr(prior, "components")[positive]
       members <- lapply(positive, function(i) .set_prior_model_weight(prior[[i]], weights[i]))
-      return(prior_mixture(members, components = components))
+      reduced <- prior_mixture(members, components = components)
+      if(prob > 0 && prob < 1){
+        # A label event can keep both an absent and a present branch.
+        # Their gate is still dependent on the other owners.
+        attr(reduced, "formula_inclusion") <- list(joint = layout, term = term, prob = prob,
+                                                    source_labels = positive)
+      }
+      return(reduced)
     }
     attr(prior, "prior_weights") <- weights
   }
@@ -150,6 +153,15 @@
       }
       if(group$K > 0L) core$gates$dilution <- .bt_fi_budget_table(layout, info$budget)
     }else{
+      active <- any(vapply(layout$cases, function(case){
+        length(Filter(Negate(is.null), .bt_fi_event_pins(layout, case, prior, TRUE))) > 0L
+      }, logical(1)))
+      if(!active){
+        out[[name]] <- if(is.prior.factor(prior)){
+          prior_factor("spike", list(0), contrast = prior$budget$contrast)
+        }else prior("spike", list(0))
+        next
+      }
       core <- .bt_fi_large_conditioned_core(core, layout, info$budget)
     }
     attr(core, "formula_inclusion") <- list(joint = layout, budget = info$budget)
@@ -199,4 +211,92 @@
     out$options[[paste0("formula:", id)]] <- options
   }
   out
+}
+
+# Condition complete strata on realized events. A budget-total event
+# without a spike partitions by the first open gate; a mixture event can
+# select labels in either structural class.
+.bt_fi_event_pins <- function(layout, case, prior, value){
+
+  info <- .bt_fi_info(prior)
+  if(!is.null(info$budget)){
+    group <- layout$groups[[info$budget]]
+    if(!is.null(group$spike) && !case$B[[info$budget]]) return(if(!value) list(case))
+    if(is.prior.R2_budget(prior)){
+      if(!group$all_gated || group$truncated) return(if(value) list(case))
+      if(!value) return(list(.bt_fi_pin(case, stats::setNames(rep(FALSE, group$K), group$gated))))
+      return(lapply(seq_len(group$K), function(j){
+        .bt_fi_pin(case, stats::setNames(seq_len(j) == j, group$gated[seq_len(j)]))
+      }))
+    }
+    if(!info$term %in% group$gated) return(if(value) list(case))
+  }else{
+    member <- layout$ordinary[[info$term]]
+    if(!is.null(member$presence)){
+      labels <- attr(prior, "components", exact = TRUE)
+      if(!all(labels %in% c("null", "alternative"))){
+        .bt_fi_stop("Conditional mixture quantities require null and alternative component labels.",
+                    unavailable = TRUE)
+      }
+      take <- (labels == "alternative") == value
+      return(lapply(c(FALSE, TRUE), function(state){
+        prob <- sum(member$conditional[take & member$presence == state])
+        if(!prob) return(NULL)
+        case$log_prob <- case$log_prob + log(prob)
+        .bt_fi_pin(case, stats::setNames(state, info$term))
+      }))
+    }
+  }
+  list(.bt_fi_pin(case, stats::setNames(value, info$term)))
+}
+
+.bt_fi_large_condition <- function(layout, priors, flags){
+
+  .bt_fi_require_cases(layout)
+  cases <- layout$cases
+  for(name in names(flags)){
+    prior <- priors[[name]]
+    cases <- Filter(Negate(is.null), do.call(c, lapply(cases, function(case){
+      .bt_fi_event_pins(layout, case, prior, flags[[name]])
+    })))
+    if(!length(cases)){
+      layout$log_mass <- -Inf
+      return(layout)
+    }
+    if(length(cases) > .bt_R2_law_max_states){
+      .bt_fi_stop("The joint formula condition exceeds the exact prior state limit.", unavailable = TRUE)
+    }
+    term <- .bt_fi_info(prior)$term
+    if(!is.null(term) && !is.null(layout$ordinary[[term]]$presence)){
+      item <- layout$ordinary[[term]]
+      take <- (attr(prior, "components", exact = TRUE) == "alternative") == flags[[name]]
+      for(state in c(FALSE, TRUE)){
+        rows <- item$presence == state
+        if(any(rows & take)){
+          item$conditional[rows & !take] <- 0
+          item$conditional[rows] <- item$conditional[rows] / sum(item$conditional[rows])
+        }
+      }
+      layout$ordinary[[term]] <- item
+    }
+  }
+  cases <- lapply(cases, .bt_fi_reweight)
+  layout$log_mass <- .bt_R2_log_sum(vapply(cases, `[[`, numeric(1), "log_prob"))
+  layout$cases <- lapply(cases, function(case){
+    case$log_prob <- case$log_prob - layout$log_mass
+    case
+  })
+  layout
+}
+
+.bt_fi_large_conditioned_core <- function(core, layout, name){
+
+  if(!is.null(core$gates$spike)){
+    on <- vapply(layout$cases, function(case) case$B[[name]], logical(1))
+    prob <- exp(vapply(layout$cases, `[[`, numeric(1), "log_prob"))
+    core$gates$spike$p <- sum(prob[on])
+    core$gates$spike$q <- sum(prob[!on])
+  }
+  if(core$gates$K > 0L) core$gates$dilution <- .bt_fi_large_budget(layout, name)
+  core
 }

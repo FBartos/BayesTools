@@ -3,15 +3,47 @@
 #' @description A named declaration in the formula prior list of [JAGS_formula()]
 #' or in a formula's list in `JAGS_fit(formula_prior_list = )`. Each selected
 #' term keeps its coefficient prior as its slab. One gate controls all columns
-#' of the term, including all contrasts of a factor or an interaction.
+#' of the term, including all contrasts of a factor or an interaction and all
+#' coefficients of a polynomial.
 #'
 #' @param terms Character vector of formula terms, excluding the intercept.
+#' Omit both \code{terms} and \code{inclusion} to adjust existing gates only.
 #' @param inclusion A point prior on an inclusion probability, an untruncated
 #' Beta prior on one shared rate, or a named list of independent probability
 #' priors for the listed terms, as in [prior_R2()].
 #' @param dilution Nonnegative exponent of the design determinant. A supplied
 #' value applies to all inclusion owners of this formula. Omit it to inherit
 #' an explicit value on another declaration, or zero when none is given.
+#' @details A fixed probability gives independent term gates. A common Beta
+#' prior gives one shared rate per declaration, drawn conditionally on the
+#' number of included terms. A named list gives independent term rates.
+#' Supply a separate coefficient prior for each term, directly or through
+#' the formula defaults. A term with a mixture, a spike and slab, or an
+#' R-squared budget already has an owner and cannot be selected again.
+#'
+#' A positive \code{dilution} on this declaration or on [prior_R2()] tilts
+#' the joint gate law of the population terms of the formula. Existing
+#' mixtures participate when some branches are structurally zero. The
+#' relative probabilities within each class of branches and the declared
+#' null and alternative labels are preserved. Explicit exponents must agree.
+#' For each combination of explicit budget spikes, the raw gate probability
+#' is multiplied by the determinant of the selected blocks raised to this
+#' exponent, then normalized within the combination. This preserves the
+#' joint prior probabilities of the spikes. A closed budget contributes
+#' no block. The geometry uses the weight column of the formula's R-squared
+#' budgets, or equal row weights when no such column is supplied.
+#'
+#' A joint table is used through 12 binary decisions, counting term gates
+#' and explicit budget spikes. Larger formulas need a full-rank stack of
+#' selectable blocks. Exact calculations use the determinant identity for
+#' scalar blocks at exponent one or orthogonal groups of up to 12 gates,
+#' as described in [prior_R2()]. They integrate the separate Beta rates
+#' and partition nonempty restrictions by the first included gate, up to
+#' 65,536 combined rate, spike and restriction states. If no exact provider
+#' is available, a model requiring protected spike normalizers is refused.
+#' Without protected spikes, posterior sampling remains available and
+#' prior-dependent requests are refused. For an R-squared budget acting
+#' alone the single-budget rules in [prior_R2()] apply.
 #' @return A `formula_inclusion` declaration. Its name must differ from the
 #' names of the formula terms and the other prior declarations.
 #' @examples
@@ -28,6 +60,13 @@ formula_inclusion <- function(terms = NULL, inclusion = NULL, dilution = 0){
       .bt_fi_stop("Supply 'terms' and 'inclusion' together in formula_inclusion().")
     }
     if(!is.null(terms)){
+      terms <- .bt_R2_check_terms(terms)
+      # Resolve labels through the same parser as the formula and R2
+      # declarations before comparing term names.
+      terms <- .bt_inline_display(.bt_inline_names(terms))
+      if(!is.prior(inclusion) && !is.null(names(inclusion))){
+        names(inclusion) <- .bt_inline_display(.bt_inline_names(names(inclusion)))
+      }
       terms <- .bt_R2_check_terms(terms)
       law <- .bt_R2_check_inclusion(inclusion, terms)
       if(identical(law$form, "terms") && length(law$laws) != length(terms)){
@@ -111,7 +150,7 @@ print.formula_inclusion <- function(x, ...){
       .bt_fi_stop("The formula_inclusion() name '", name, "' is already used by the formula.")
     }
     spec <- declarations[[name]]
-    for(label in spec$terms){
+    for(label in .bt_inline_names(spec$terms)){
       term <- model_terms[match(.bt_R2_term_key(label), keys)]
       if(is.na(term) || is.null(priors[[term]])){
         .bt_fi_stop("The term '", label, "' of formula_inclusion() '", name,
@@ -134,10 +173,12 @@ print.formula_inclusion <- function(x, ...){
                     unavailable = TRUE)
       }
       inclusion <- if(is.prior(spec$inclusion)) spec$inclusion else
-        spec$inclusion[[match(.bt_R2_term_key(label), .bt_R2_term_key(names(spec$inclusion)))]]
+        spec$inclusion[[match(.bt_R2_term_key(label), .bt_R2_term_key(.bt_inline_names(names(spec$inclusion))))]]
       multiplier <- attr(slab, "multiply_by", exact = TRUE)
       attr(slab, "multiply_by") <- NULL
-      gated <- prior_spike_and_slab(slab, inclusion, prior_weights = .prior_model_weight(slab))
+      gated <- if(is.prior.vector(slab) && !is.prior.factor(slab)){
+        .bt_fi_vector_gate(slab, inclusion, term)
+      }else prior_spike_and_slab(slab, inclusion, prior_weights = .prior_model_weight(slab))
       attr(gated, "multiply_by") <- multiplier
       attr(gated, "inclusion_owner") <- name
       priors[[term]] <- gated
@@ -145,6 +186,20 @@ print.formula_inclusion <- function(x, ...){
     }
   }
   priors
+}
+
+# The slab remains one vector node with its own joint distribution.
+# It has no factor coding or level transformation.
+.bt_fi_vector_gate <- function(slab, inclusion, term){
+
+  K <- slab$parameters[["K"]]
+  if(length(K) != 1L || is.na(K) || K <= 1L || !grepl("BTxFORMx", term, fixed = TRUE)){
+    .bt_fi_stop("Supply a dimensioned vector slab for a polynomial term.", unavailable = TRUE)
+  }
+  zero <- prior("mpoint", list(location = 0, K = K))
+  structure(list(slab, zero), class = c("prior", "prior.spike_and_slab", "prior.vector_spike_and_slab", "prior.mixture"),
+            components = c("alternative", "null"), prior_weights = c(1, 1),
+            model_prior_weights = .prior_model_weight(slab), inclusion_prior = inclusion)
 }
 
 # A formula owner records one raw gate per eligible term, keeping a
@@ -171,13 +226,40 @@ print.formula_inclusion <- function(x, ...){
     role != "zero"
   }, logical(1))
   weights <- attr(prior, "prior_weights", exact = TRUE)
-  weights <- weights / sum(weights)
+  weights <- .model_probability_prior(weights, stage = "component")$probabilities
   prob <- sum(weights[present])
   if(!any(present) || all(present) || prob <= 0 || prob >= 1){
     .bt_fi_stop("The mixture of '", name, "' has no resolved presence gate.", unavailable = TRUE)
   }
   list(prob = prob, presence = present, weights = weights,
        conditional = weights / ifelse(present, prob, sum(weights[!present])))
+}
+
+# A single existing R2 owner retains its established representation. A
+# positive exponent on any owner also governs the other inclusion owners.
+.bt_fi_plan <- function(priors, declarations, parameter, model_terms, budgets, context){
+
+  omega <- .bt_fi_exponent(declarations, budgets)
+  creates <- any(vapply(declarations, function(spec) length(spec$terms) > 0L, logical(1)))
+  if(omega == 0) return(list(joint = creates, omega = omega, budgets = budgets))
+  owners <- names(Filter(function(budget){
+    terms <- model_terms[vapply(priors[model_terms], function(prior){
+      is.prior.R2(prior) && identical(prior$budget$name, budget$name)
+    }, logical(1))]
+    .bt_R2_budget_owns_inclusion(budget, terms, vapply(priors[terms], `[[`, character(1), "declared"))
+  }, budgets))
+  ordinary <- any(vapply(setdiff(model_terms, "intercept"), function(term){
+    prior <- priors[[term]]
+    is.prior.mixture(prior) && !is.prior.ordered(prior) &&
+      identical(.bt_R2_dilution_prior_role(prior, context, paste0(parameter, "_", term)), "owner")
+  }, logical(1)))
+  joint <- creates || ordinary || length(owners) > 1L || (length(declarations) && !length(owners))
+  if(joint || length(owners)){
+    for(name in names(budgets)){
+      budgets[[name]]$dilution <- if(!joint && name %in% owners) omega
+    }
+  }
+  list(joint = joint, omega = omega, budgets = budgets)
 }
 
 .bt_fi_layout <- function(priors, declarations, parameter, model_terms, budgets, context, omega){
@@ -193,7 +275,12 @@ print.formula_inclusion <- function(x, ...){
     owner <- attr(prior, "inclusion_owner", exact = TRUE)
     if(is.null(owner) && (omega == 0 || !is.prior.mixture(prior))) next
     name <- paste0(parameter, "_", term)
-    role <- .bt_R2_dilution_prior_role(prior, context, name, law_of)
+    multiplier <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+    if(omega > 0 && is.character(multiplier) && identical(law_of(multiplier)$law, "owner")){
+      .bt_fi_stop("The multiplier '", multiplier, "' can close '", name,
+                  "'. Its joint inclusion law is unavailable.", unavailable = TRUE)
+    }
+    role <- if(omega == 0) "owner" else .bt_R2_dilution_prior_role(prior, context, name, law_of)
     if(!identical(as.vector(role), "owner")){
       if(is.null(owner)) next
       .bt_fi_stop("The declared gate of '", term, "' does not switch a nonzero slab on and off.")
@@ -214,12 +301,14 @@ print.formula_inclusion <- function(x, ...){
     groups[[id]] <- list(gated = members, K = length(members), truncated = FALSE,
       law = list(type = "shared", a = hyper$a, b = hyper$b, pi = rep(hyper$p, length(members))))
     for(term in members) ordinary[[term]]$shared <- members
+    .bt_R2_check_exclusion(list(name = id), groups[[id]]$law, members)
   }
   independent <- setdiff(names(ordinary), unlist(common, use.names = FALSE))
   if(length(independent)){
     prob <- unname(vapply(ordinary[independent], `[[`, numeric(1), "prob"))
     groups[[".ordinary"]] <- list(gated = independent, K = length(independent), truncated = FALSE,
       law = list(type = "fixed", pi = prob, pi_closed = 1 - prob))
+    .bt_R2_check_exclusion(list(name = parameter), groups[[".ordinary"]]$law, independent)
   }
   for(name in names(budgets)){
     core <- priors[[name]]
@@ -239,7 +328,7 @@ print.formula_inclusion <- function(x, ...){
       paste0("(", paste0("equals(", info$node, ", ", which(info$presence), ")", collapse = " + "), ")")
   }
   for(group in groups) if(!is.null(group$total) && group$K > 0L) raw[group$gated] <- group$nodes$gates
-  list(id = parameter, omega = omega, groups = groups, ordinary = ordinary,
+  list(id = parameter, omega = omega, groups = groups, ordinary = ordinary, multipliers = environment(law_of)$laws,
        protected = protected, gated = gated, raw = raw, declarations = declarations)
 }
 
@@ -297,6 +386,11 @@ print.formula_inclusion <- function(x, ...){
     }
     shift <- max(log_D[supported])
     log_w <- base[supported] + layout$omega * (log_D[supported] - shift)
+    if(any(!is.finite(log_w))){
+      .bt_fi_stop("The dilution exponent for formula '", layout$id,
+                  "' puts a supported configuration outside the numerical range. Reduce 'dilution'.",
+                  unavailable = TRUE)
+    }
     log_Z <- .bt_R2_log_sum(log_w)
     if(layout$omega > 0){
       others <- setdiff(rows, supported)
@@ -350,17 +444,21 @@ print.formula_inclusion <- function(x, ...){
     setdiff(group$terms, group$gated)
   }), use.names = FALSE)
   selected <- c(layout$gated, always)
+  compulsory <- unlist(lapply(layout$groups, function(group){
+    if(is.null(group$spike)) setdiff(group$terms, group$gated)
+  }), use.names = FALSE)
   .bt_R2_dilution_design(
     budget = list(name = layout$id), gates = list(gated = layout$gated,
       spike = if(length(always)) TRUE), budget_terms = selected, prior_list = priors,
-    budgets = budgets, terms_indexes = columns, model_terms = model_terms, context = context)
+    budgets = budgets, terms_indexes = columns, model_terms = model_terms, context = context,
+    compulsory = compulsory)
 }
 
 .bt_fi_bind <- function(priors, declarations, budgets, parameter, model_terms, columns,
                         matrix, weights, context, omega){
 
   layout <- .bt_fi_layout(priors, declarations, parameter, model_terms, budgets, context, omega)
-  if(!length(layout$gated)){
+  if(!length(layout$gated) && !length(layout$protected)){
     .bt_fi_stop("Formula '", parameter, "' has no optional coefficients for formula_inclusion().")
   }
   if(omega == 0){
@@ -371,7 +469,10 @@ print.formula_inclusion <- function(x, ...){
     X <- unclass(as.matrix(matrix))
     attr(X, "assign") <- NULL
     attr(X, "contrasts") <- NULL
-    layout$multipliers <- design$multipliers
+    layout$multipliers[names(design$multipliers)] <- design$multipliers
+    layout$blocks <- design$blocks
+    layout$compulsory <- design$compulsory_terms
+    layout$intercept <- design$intercept
     if(length(layout$protected) + length(layout$gated) <= .bt_R2_dilution_max_gates){
       geometry <- .bt_R2_dilution_bases(X, design$compulsory_columns, design$blocks,
                                         parameter, design$intercept, weights)
@@ -450,13 +551,39 @@ print.formula_inclusion <- function(x, ...){
        multipliers = layout$multipliers)
 }
 
-.bt_fi_constants <- function(priors){
+.bt_fi_record <- function(priors){
 
   for(prior in priors){
     info <- .bt_fi_info(prior)
-    if(!is.null(info)) return(info$joint$data)
+    if(!is.null(info)) return(info$joint)
   }
   NULL
+}
+
+.bt_fi_constants <- function(priors) .bt_fi_record(priors)$data
+
+.bt_fi_require_marginal <- function(prior){
+
+  info <- .bt_fi_info(prior)
+  if(isTRUE(is.na(info$prob))) .bt_fi_require_cases(info$joint)
+  invisible(TRUE)
+}
+
+.bt_fi_check_linear_groups <- function(groups){
+
+  dependent <- vapply(groups, function(group){
+    info <- .bt_fi_info(group$prior)
+    if(is.null(info)) return(NA_character_)
+    .bt_fi_require_marginal(group$prior)
+    layout <- info$joint
+    if(layout$omega > 0) return(layout$id)
+    owner <- layout$ordinary[[info$term]]
+    if(length(owner$shared)) paste(layout$id, owner$owner) else NA_character_
+  }, character(1))
+  if(anyDuplicated(dependent[!is.na(dependent)])){
+    .bt_fi_stop("A density combining several terms with dependent gates requires their joint law. ",
+                "Use joint formula prior draws for this combination.", unavailable = TRUE)
+  }
 }
 
 .bt_fi_probability <- function(prior){
@@ -465,7 +592,7 @@ print.formula_inclusion <- function(x, ...){
   if(is.null(info) || !is.null(info$budget)){
     return(mean(.get_spike_and_slab_inclusion(prior)))
   }
-  if(is.na(info$prob)) .bt_R2_large_unavailable(info$joint$gates, "the tilted configuration law has no exact provider")
+  if(is.na(info$prob)) .bt_fi_require_cases(info$joint)
   info$prob
 }
 

@@ -517,6 +517,10 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     }
     return(c(.JAGS_prior_factor_names(param_name, prior), auxiliary))
   }
+  if(inherits(prior, "prior.vector_spike_and_slab")){
+    return(c(.JAGS_prior_coefficient_names(param_name, prior), paste0(param_name, c("_indicator", "_inclusion")),
+             .JAGS_prior_coefficient_names(paste0(param_name, "_variable"), prior)))
+  }
   if(is.prior.spike_and_slab(prior)){
     return(paste0(param_name, c("", "_indicator", "_inclusion", "_variable")))
   }

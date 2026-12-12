@@ -389,6 +389,7 @@
       stop("conditional mixture posterior distributions are available only for 'null' and 'alternative' components", call. = FALSE)
     }
 
+    .bt_fi_require_marginal(prior)
     prior_weights <- attr(prior, "prior_weights")
     pair <- .model_probability_prior(prior_weights, stage = "component",
       ordinary = prior_weights / sum(prior_weights))

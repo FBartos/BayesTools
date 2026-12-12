@@ -73,7 +73,8 @@ it existed, e.g., in a saved fit) redistributes.}
 
 \item{dilution}{a finite exponent \eqn{\omega \ge 0} (default 0, no
 dilution) that tilts the prior over the configurations of the inclusion
-gates by the redundancy of the selected design blocks; see Details.}
+gates by the redundancy of the selected design blocks. A supplied
+exponent applies to the whole formula. See \code{\link[=formula_inclusion]{formula_inclusion()}} and Details.}
 
 \item{model}{the fixed model choices of the budget, from \code{\link[=R2_model]{R2_model()}}:
 the coefficient law, the cross-model convention and concentration, the
@@ -362,7 +363,8 @@ formula without an intercept under R coding (see \code{\link[=JAGS_formula]{JAGS
 level cells absorb the intercept; the default declared coding keeps the
 structural zero intercept.
 
-A positive \code{dilution} \eqn{\omega} tilts the declared gate prior
+When a single budget owns inclusion in its formula, a positive
+\code{dilution} \eqn{\omega} tilts the declared gate prior
 \eqn{q_0} (the base law above) under the slab by the design:
 \eqn{P(G \mid \textrm{slab}) = q_0(G) D(G)^\omega / Z} over the raw gate
 configurations \eqn{G}, where \eqn{D(G) = \det(Q_S^\top Q_S)} for the
@@ -408,10 +410,10 @@ prior calculation is available, the request raises
 \code{BayesTools_R2_dilution_prior_unavailable}. Fitting, posterior
 draws and estimates are still available.
 
-Dilution is currently available only for a budget that is the only
-inclusion owner of its formula (no other gated or spiked budget, no slope
-whose prior makes it exactly zero with a probability strictly between 0
-and 1) and in formulas without random effects; a slope whose prior is zero
+With other gated or spiked budgets, ordinary spike-and-slab terms or
+mixtures with a zero branch, the exponent applies jointly to all
+inclusion owners, as described in \code{\link[=formula_inclusion]{formula_inclusion()}}. Each combination
+of budget spikes retains its declared probability. A slope whose prior is zero
 on every draw closes its term, and a spike-and-slab intercept stays a
 compulsory intercept.
 A term prior that takes the same nonzero value in every branch (a mixture
@@ -647,8 +649,8 @@ and a name of the generated conditional-probability constants
 (or, in \code{JAGS_fit()}, the output or data of another formula, the
 model \code{data}, the node of an indexed \code{prior_list} entry such as
 \code{<name>[1]}, or a node that the model syntax defines or reads)
-stop with \code{BayesTools_R2_invalid}; another inclusion owner of the
-formula, an unresolved full design above the table size, a slab inclusion or exclusion
+stop with \code{BayesTools_R2_invalid}; an unsupported inclusion owner, an
+unresolved full design above the table size, a slab inclusion or exclusion
 probability of a gated term below the resolution of double-precision
 probabilities, a realized inclusion probability (with the probability
 that the spike is on) below that resolution, a positive configuration

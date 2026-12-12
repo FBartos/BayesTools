@@ -12,9 +12,9 @@
     G <- layout$G[rows, , drop = FALSE]
     B <- layout$B[rows, , drop = FALSE]
   }else if(identical(layout$mode, "active")){
-    G <- .bt_R2_large_raw_draws(.bt_R2_large_sizes(layout$gates, fixed = layout$fixed, draws = TRUE), n)
-    colnames(G) <- layout$gated
-    B <- NULL
+    drawn <- .bt_fi_large_draws(layout, n)
+    G <- drawn$G
+    B <- drawn$B
   }else{
     G <- matrix(0, n, length(layout$gated), dimnames = list(NULL, layout$gated))
     for(group in layout$groups){
@@ -84,6 +84,7 @@
     return(out)
   }
   labels <- joint$labels[[term]]
+  if(length(info$source_labels)) labels <- match(labels, info$source_labels)
   columns <- .JAGS_prior_coefficient_names(name, prior[[1L]])
   out <- matrix(NA_real_, n, length(columns) + 1L,
                 dimnames = list(NULL, c(columns, paste0(name, "_indicator"))))

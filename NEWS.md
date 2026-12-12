@@ -19,6 +19,7 @@
 - `R2{full}` summarizes the R-squared of the full model of a `prior_R2()` budget under `gate_action = "remove"`; it is not part of the default convergence checks
 - `hypothesis_BF()`, `parameter_prior_density()` and prior plots support the realized R-squared `R2{total}` of a `prior_R2()` budget whose terms can be closed or are absent
 - `prior_R2()` gains `dilution`, which weights inclusion by design redundancy and supports more than 12 gates
+- `formula_inclusion()` gates whole formula terms and applies dilution jointly with ordinary and R-squared inclusion priors
 - `JAGS_estimates_table()` records per-chain inclusion frequencies and transitions for diluted budgets
 - `prior_R2()` gains `random = R2_random()`, with which a budget also allocates the variance of the random effects of its formula and owns their SDs
 - `R2_model(weights = )` counts a row of weight w as w observations for `prior_R2()` budgets and predictor standardization
