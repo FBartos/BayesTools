@@ -227,7 +227,7 @@ ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975
     samples <- .transform_scale_samples_list(samples, formula_scale)
   }
   if(apply_modifiers){
-    samples <- .bt_applied_ensemble(samples, parameters)
+    samples <- .bt_applied_ensemble(samples, parameters, transformed_scale || isTRUE(.bt_meta_get(samples, "transform_scaled")))
     units <- vapply(parameters, function(owner){
       label <- attr(samples[[owner]], "modifier_label", exact = TRUE)
       if(length(label) && nzchar(label)) paste0(owner, " (", label, ")") else ""
@@ -250,12 +250,12 @@ ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975
   if(!transform_factors){
     for(parameter in parameters){
       if(isTRUE(attr(samples[[parameter]], "ordered", exact = TRUE))){
-        modified <- apply_modifiers && !is.null(attr(samples[[parameter]], "modifier_label", exact = TRUE))
-        raw <- if(modified) attr(samples[[parameter]], "applied_ordered", exact = TRUE) else
-          .bt_ordered_raw_table_samples(samples[[parameter]])
-        if(modified && (is.null(raw) || nrow(raw) != NROW(samples[[parameter]]))){
+        raw <- if(apply_modifiers) attr(samples[[parameter]], "applied_ordered", exact = TRUE)
+        if(apply_modifiers && ((!is.null(raw) && nrow(raw) != NROW(samples[[parameter]])) ||
+           (is.null(raw) && !is.null(attr(samples[[parameter]], "modifier_label", exact = TRUE))))){
           .bt_apply_modifiers_unsupported("ensemble_estimates_table()", "the applied ordered total is unavailable")
         }
+        if(is.null(raw)) raw <- .bt_ordered_raw_table_samples(samples[[parameter]])
         if(is.null(raw)){
           footnotes <- c(footnotes, "Raw ordered decomposition is unavailable for models with a different nonzero parameterization; coefficient rows are shown.")
         }else{
