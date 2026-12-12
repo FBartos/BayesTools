@@ -305,7 +305,8 @@ test_that("hypotheses about coefficients in residual-SD units hold under a resid
   condition <- expect_error(suppressWarnings(hypothesis_BF(fit, "sigma = 1")),
                             class = "BayesTools_numerical_unavailable")
   expect_match(conditionMessage(condition), "for 'sigma' is unavailable", fixed = TRUE)
-  samples <- suppressWarnings(as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "mu_f")))
+  samples <- suppressWarnings(as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "mu_f"),
+                                                   apply_modifiers = FALSE))
   expect_error(suppressWarnings(marginal_posterior(samples, "mu_f", formula = ~ x + f, at = list(x = 0),
                                                    prior_samples = TRUE)),
                class = "BayesTools_numerical_unavailable")
