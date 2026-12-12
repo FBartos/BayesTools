@@ -301,6 +301,7 @@
       n_rows = n_rows,
       n_draws = n_draws,
       n_columns = ncol(model_matrix),
+      fitted_groups = if(any(!new_row)) length(random_term$group_levels),
       # Keep the conservative allowance for component matrices and the
       # special paths that can require extra output-sized working memory.
       column_contributions = ncol(model_matrix) > 1L &&

@@ -778,6 +778,8 @@ test_that("the conditional prediction estimate charges the per-column contributi
   expect_identical(charged$components[["column_contribution_working"]],
                    8 * 100 * 1000 * 5)
   expect_gt(charged$peak_bytes, base$peak_bytes)
+  expect_equal(estimate(fitted_groups = 2)$components[["fitted_coefficients"]], 8 * 1000 * 2 * 5)
+  expect_equal(estimate(fitted_groups = 100)$components[["fitted_coefficients"]], 8 * 1000 * 100 * 2)
 })
 
 test_that("the dense factor estimate charges one group matrix per block", {

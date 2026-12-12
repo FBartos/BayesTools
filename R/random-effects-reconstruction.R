@@ -1006,9 +1006,15 @@
     return(output)
   }
   contribution <- function(values, column){
-    t(unname(values))[group_map, , drop = FALSE] * unname(model_matrix[, column])
+    if(nrow(model_matrix) < ncol(values)){
+      selected <- t(values[, group_map, drop = FALSE])
+    }else{
+      selected <- t(values)[group_map, , drop = FALSE]
+    }
+    unname(selected) * unname(model_matrix[, column])
   }
   output <- contribution(first, 1L)
+  first <- NULL
   for(column in others){
     output <- output + contribution(coefficient_of(column), column)
   }

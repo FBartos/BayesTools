@@ -162,7 +162,8 @@
     factor_structure = FALSE,
     known_group = FALSE,
     column_contributions = FALSE,
-    group_blocks = NULL){
+    group_blocks = NULL,
+    fitted_groups = NULL){
 
   entries <- if(isTRUE(covariance) && !isTRUE(diagonal_only)){
     .bt_random_effect_memory_product(n_draws, n_rows, n_rows)
@@ -182,6 +183,14 @@
       car_contraction_working = .bt_random_effect_memory_product(4, 8, n_rows, car_columns))
   }
   if(!is.null(n_columns)){
+    if(!is.null(fitted_groups)){
+      # The grouped route holds every column. The streaming route holds
+      # one column and its transpose or a subset of its groups.
+      grouped <- n_columns > 1L && n_draws > 1L && fitted_groups < n_rows / n_columns
+      copies <- if(grouped) n_columns else 2L
+      components <- c(components,
+        fitted_coefficients = .bt_random_effect_memory_product(8, n_draws, fitted_groups, copies))
+    }
     components <- c(components,
       sd_draws_working = .bt_random_effect_memory_product(2, 8, n_draws, n_columns))
     if(isTRUE(factor_structure)){

@@ -24,6 +24,33 @@ test_that("block contributions preserve the fitted group map for repeated and sp
   }
 })
 
+test_that("the prediction memory guard distinguishes grouped and streamed draws", {
+
+  normal <- prior("normal", list(0, 1))
+  make <- function(groups){
+    data <- data.frame(x = seq_len(100), g = factor(rep(seq_len(groups), length.out = 100)))
+    compiled <- JAGS_formula(~ x + diag(1 + x | g), "mu", data,
+      prior_list = list(intercept = normal, x = normal),
+      prior_random = prior_random(g = random_block(
+        sd = prior("normal", list(0, 1), list(0, Inf)),
+        monitor = random_monitor(latent = FALSE, coefficients = TRUE))))
+    columns <- c("mu_intercept", "mu_x", paste0("mu__xREx__g_xRE_COEFx[",
+      rep(seq_len(groups), 2), ",", rep(1:2, each = groups), "]"))
+    fit <- coda::mcmc(matrix(1, 1000, length(columns), dimnames = list(NULL, columns)))
+    attr(fit, "formula_design") <- list(mu = compiled$formula_design)
+    fit
+  }
+  grouped <- make(5)
+  streamed <- make(100)
+  old <- options(BayesTools.random_effects_memory_limit_bytes = 3e6)
+  on.exit(options(old), add = TRUE)
+  predict_mu <- function(fit) JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "conditional")
+  expect_identical(dim(predict_mu(grouped)), c(100L, 1000L))
+  expect_error(predict_mu(streamed), class = "BayesTools_random_effects_memory_limit")
+  options(BayesTools.random_effects_memory_limit_bytes = 5e6)
+  expect_equal(predict_mu(streamed), predict_mu(grouped))
+})
+
 test_that("JAGS_evaluate_formula evaluates monitored observed random effects", {
 
   df <- data.frame(
