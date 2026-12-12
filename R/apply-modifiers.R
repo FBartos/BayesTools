@@ -668,7 +668,8 @@
   which(colSums(map$matrix[rows, , drop = FALSE] != 0) > 0L)
 }
 
-.bt_apply_modifiers_unscale_map <- function(fit, parameter, random_term, leaf, allow_missing = FALSE){
+.bt_apply_modifiers_unscale_map <- function(fit, parameter, random_term, leaf, allow_missing = FALSE,
+                                            include_external = FALSE){
 
   scale <- .bt_apply_modifiers_formula_scale(fit, parameter)
   if(is.null(scale) || length(scale) == 0L){
@@ -676,7 +677,9 @@
   }
   leaves <- .bt_random_effect_unscale_leaf_names(random_term)
   groups <- .random_sd_column_unscale_groups(leaves, scale, parameter)
-  group <- Filter(function(group) leaf %in% group$leaf_names && !isTRUE(group$external_sd), groups)
+  group <- Filter(function(group){
+    leaf %in% group$leaf_names && (include_external || !isTRUE(group$external_sd))
+  }, groups)
   if(length(group) == 0L){
     return(NULL)
   }

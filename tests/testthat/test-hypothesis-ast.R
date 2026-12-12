@@ -142,6 +142,49 @@ test_that("random covariance dependencies are limited to the requested rows", {
   expect_setequal(.ast_owners(build("sigma"), inputs[1L])[[1L]], c(participating, "s", "sigma"))
 })
 
+test_that("correlations read SD ratios and their own zero gates on the requested scale", {
+
+  p <- prior("normal", list(0, 1))
+  sd <- prior("gamma", list(2, 2))
+  fixed <- list(intercept = p, x = p)
+  input <- "cor(1, x | g) > 0"
+  budget <- .ast_prior_fit(~ x + (1 + x | g), list(intercept = p, R2 = prior_R2(random = R2_random())),
+                           prior_random())
+  primitive <- attr(budget, "formula_design")$mu$random_effects[[1L]]$correlation$primitive_names
+  expect_identical(.ast_owners(budget, input, FALSE)[[1L]], primitive)
+  expect_setequal(.ast_owners(budget, input)[[1L]],
+                  c(primitive, "mu_R2", "mu_R2_allocation", "mu_R2_fixed_share_x", "mu_x"))
+
+  spike <- .ast_prior_fit(~ x + (1 + x + z | g), fixed, scaled = list(x = TRUE),
+    random = prior_random(g = random_block(sd = sd, terms = list(x = prior_spike_and_slab(sd),
+                                                                  z = prior_spike_and_slab(sd)))))
+  expect_setequal(.ast_owners(spike, input, FALSE)[[1L]], c(primitive, "mu__xREx__g_x"))
+  expect_setequal(.ast_owners(spike, input)[[1L]], c(primitive, "mu__xREx__g_intercept", "mu__xREx__g_x"))
+
+  weight <- prior("dirichlet", list(alpha = c(1, 2)))
+  allocation <- .ast_prior_fit(~ x + (1 + x | g), fixed, prior_random(random_variance_allocation(
+    name = "gc", terms = "g", target = "sd_component", scale = "mean_variance", sd = sd, weights = weight)))
+  expect_identical(.ast_owners(allocation, input, FALSE)[[1L]], primitive)
+  expect_setequal(.ast_owners(allocation, input)[[1L]], c(primitive, "mu__xRE_ALLOCx_gc__weight"))
+
+  zero_total <- .ast_prior_fit(~ x + (1 + x | g), fixed, prior_random(random_variance_allocation(
+    name = "gc", terms = "g", target = "sd_component", scale = "mean_variance",
+    sd = prior_mixture(list(prior("point", list(0)), sd), is_null = c(TRUE, FALSE)), weights = weight)))
+  total <- "mu__xRE_ALLOCx_gc__allocation_sd"
+  expect_setequal(.ast_owners(zero_total, input, FALSE)[[1L]], c(primitive, total))
+  expect_setequal(.ast_owners(zero_total, input)[[1L]], c(primitive, total, "mu__xRE_ALLOCx_gc__weight"))
+
+  nested <- .ast_prior_fit(~ x + (1 + x | g) + (1 | f), fixed, prior_random(
+    random_variance_allocation(name = "tot", terms = c(g = "g", d = "f"), scale = "total_variance",
+      sd = sd, weights = weight, inclusion = list(g = prior("beta", list(3, 2)))),
+    random_variance_allocation(name = "gc", parent = allocation_ref("tot", "g"), terms = "g",
+      target = "sd_component", scale = "mean_variance", weights = weight)),
+    monitored = "mu__xRE_ALLOCx_tot__include_g_indicator")
+  gate <- "mu__xRE_ALLOCx_tot__include_g_prob"
+  expect_setequal(.ast_owners(nested, input, FALSE)[[1L]], c(primitive, gate))
+  expect_setequal(.ast_owners(nested, input)[[1L]], c(primitive, gate, "mu__xRE_ALLOCx_gc__weight"))
+})
+
 test_that("group selectors resolve declared random coefficients and retain ambiguity", {
 
   p <- prior("normal", list(0, 1))

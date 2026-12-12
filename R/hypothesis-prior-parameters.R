@@ -128,13 +128,17 @@
   if(correlation){
     row <- .bt_random_effect_correlation_rows(term)[[key$index]]
     rows <- row$columns
+    # Row-indexed SDs have no scalar parameter. Their persisted leaves
+    # still distinguish the components of a variance allocation.
+    if(.bt_random_effect_external_sd_block(term)) sd_names <- term$sd_leaves$leaf_names_by_column
   }else{
     leaf <- .bt_apply_modifiers_sd_leaf(term, key)
     rows <- which(sd_names %in% leaf)
   }
   map <- if(transform_scaled && is.null(key$observed_sd_scale)){
-    if(correlation) leaf <- .bt_apply_modifiers_sd_leaf(term, list(index = 1L))
-    .bt_apply_modifiers_unscale_map(fit, quantity$formula_parameter, term, leaf)
+    if(correlation) leaf <- .bt_random_effect_unscale_leaf_names(term)[[1L]]
+    .bt_apply_modifiers_unscale_map(fit, quantity$formula_parameter, term, leaf,
+                                    include_external = correlation)
   }
   columns <- rows
   sd_columns <- if(correlation) integer() else rows
@@ -154,8 +158,25 @@
       reads$multipliers <- unique(unlist(Filter(is.character, term$sd_multiply_by[columns]), use.names = FALSE))
     }
   }
-  reads$columns <- setdiff(reads$columns, c(sd_names, .bt_random_effect_sd_multiplier_parameters(term)))
-  reads$columns <- union(reads$columns, sd_names[sd_columns])
+  if(correlation){
+    priors <- attr(fit, "prior_list", exact = TRUE)
+    reads$columns <- .bt_hypothesis_correlation_priors(term, columns, sd_columns, priors)
+    source <- term$sd_binding$source
+    if(!is.null(source) && !isTRUE(source$positive) &&
+       (!identical(source$shape, "row") || !is.null(map))){
+      # The fitted correlation has no mask for a row source, but a
+      # transformed one is undefined where the common source is zero.
+      owner <- .bt_prior_node_owner(source$name, .bt_random_effect_prior_list_declared(priors))
+      if(is.null(owner)){
+        reads$multipliers <- union(reads$multipliers, source$name)
+      }else if(!isFALSE(.bt_random_effect_node_zero_mass(owner))){
+        reads$columns <- union(reads$columns, owner$owner)
+      }
+    }
+  }else{
+    reads$columns <- setdiff(reads$columns, c(sd_names, .bt_random_effect_sd_multiplier_parameters(term)))
+    reads$columns <- union(reads$columns, sd_names[sd_columns])
+  }
   if(identical(term$correlation$type, "lkj") && length(columns) > 1L){
     # The correlation of vine rows i < j reads the first i Cholesky
     # entries of both rows, hence no later partial correlation of row j.
@@ -166,4 +187,41 @@
     reads$primitives <- term$correlation$primitive_names[used]
   }
   reads
+}
+
+# Separate the SD ratios in a transformed covariance from the event that
+# each SD is positive. A common positive scale cancels from both sides.
+.bt_hypothesis_correlation_priors <- function(term, columns, sd_columns, priors){
+
+  if(.bt_random_effect_is_R2_owned(term)){
+    if(!length(sd_columns)) return(character())
+    return(.bt_R2_random_sd_sources(term, priors))
+  }
+  binding <- term$sd_binding
+  if(is.null(binding$source)){
+    nodes <- unique(term$sd_parameter_names[columns])
+    gated <- vapply(priors[nodes], function(prior){
+      !isFALSE(.bt_random_effect_multiplier_zero_mass(.bt_random_effect_prior_declared(prior)))
+    }, logical(1))
+    return(union(term$sd_parameter_names[sd_columns], nodes[gated]))
+  }
+
+  # A component allocation contributes its own weights to a ratio. Its
+  # parent weights and scale are common, but a closed parent gate still
+  # makes the correlation undefined.
+  owners <- character()
+  for(allocation in binding$allocations){
+    if(length(sd_columns) && identical(allocation$target, "sd_component")){
+      owners <- union(owners, allocation$weight_name)
+    }
+  }
+  gates <- unlist(lapply(binding$factors, function(factor) factor$inclusion_name), use.names = FALSE)
+  if(length(gates)){
+    for(name in names(priors)){
+      if(isTRUE(attr(priors[[name]], "random_allocation_indicator", exact = TRUE) %in% gates)){
+        owners <- union(owners, name)
+      }
+    }
+  }
+  owners
 }

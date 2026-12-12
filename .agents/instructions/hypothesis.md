@@ -88,7 +88,9 @@ This list has one element per original input, including a single union for
 all the sides of each multi-way comparison. It uses the fitted extraction
 keys, the formula transformation's nonzero and state-dependent sources,
 and the same joint budget ownership as prior generation. Only participating
-covariance rows and their LKJ inputs count. Follow registered parents of
+covariance rows and their LKJ inputs count. For correlations include
+the priors of SD ratios and the gates that determine whether the
+correlation exists. A common positive SD cancels. Follow registered parents of
 model-syntax multipliers and refuse an unknown source that survives the
 transform. It does not read draws. A symbol rewrite drops the annotation.
 Passing a catalog alone still asks only for syntax and quoting, without
