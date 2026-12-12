@@ -994,8 +994,7 @@
 
   first <- coefficient_of(1L)
   others <- seq_len(ncol(model_matrix))[-1L]
-  if(length(others) && nrow(first) > 1L &&
-     ncol(first) < nrow(model_matrix) / ncol(model_matrix)){
+  if(.bt_random_effect_group_product(nrow(model_matrix), ncol(model_matrix), nrow(first), ncol(first))){
     coefficients <- c(list(first), lapply(others, coefficient_of))
     output <- matrix(0, nrow(model_matrix), nrow(first))
     for(rows in split(seq_len(nrow(model_matrix)), group_map)){

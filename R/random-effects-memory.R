@@ -151,6 +151,10 @@
 #   rows x rows kernel expansion (K[group_map, group_map]), its lower-triangle
 #   mask and three rows x rows covariance copies per draw (44 bytes per
 #   entry); its diagonal-only output keeps two rows x columns contractions.
+.bt_random_effect_group_product <- function(n_rows, n_columns, n_draws, n_groups){
+  n_columns > 1L && n_draws > 1L && n_groups < n_rows / n_columns
+}
+
 .bt_random_effect_output_memory_estimate <- function(
     operation,
     n_rows,
@@ -163,7 +167,7 @@
     known_group = FALSE,
     column_contributions = FALSE,
     group_blocks = NULL,
-    fitted_groups = NULL){
+    fitted_groups = NULL, fitted_rows = n_rows, latent_columns = 0L){
 
   entries <- if(isTRUE(covariance) && !isTRUE(diagonal_only)){
     .bt_random_effect_memory_product(n_draws, n_rows, n_rows)
@@ -186,10 +190,17 @@
     if(!is.null(fitted_groups)){
       # The grouped route holds every column. The streaming route holds
       # one column and its transpose or a subset of its groups.
-      grouped <- n_columns > 1L && n_draws > 1L && fitted_groups < n_rows / n_columns
+      grouped <- .bt_random_effect_group_product(fitted_rows, n_columns, n_draws, fitted_groups)
       copies <- if(grouped) n_columns else 2L
       components <- c(components,
         fitted_coefficients = .bt_random_effect_memory_product(8, n_draws, fitted_groups, copies))
+      if(latent_columns > 0L){
+        # A dense correlated block retains all latent columns alongside
+        # the running sum, the scaled column and the Cholesky draws.
+        components <- c(components,
+          latent_working = .bt_random_effect_memory_product(8, n_draws, fitted_groups, latent_columns + 2),
+          cholesky_working = .bt_random_effect_memory_product(8, n_draws, latent_columns, latent_columns))
+      }
     }
     components <- c(components,
       sd_draws_working = .bt_random_effect_memory_product(2, 8, n_draws, n_columns))

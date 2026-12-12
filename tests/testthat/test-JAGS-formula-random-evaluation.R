@@ -51,6 +51,24 @@ test_that("the prediction memory guard distinguishes grouped and streamed draws"
   expect_equal(predict_mu(streamed), predict_mu(grouped))
 })
 
+test_that("a sparse prediction accounts for the latent columns of a correlated block", {
+
+  data <- data.frame(x = seq_len(100), z = sin(seq_len(100)), g = factor(seq_len(100)))
+  normal <- prior("normal", list(0, 1))
+  compiled <- JAGS_formula(~ x + z + (1 + x + z | g), "mu", data,
+    list(intercept = normal, x = normal, z = normal),
+    prior_random = prior_random(g = random_block(sd = prior("gamma", list(2, 2)),
+      monitor = random_monitor(latent = TRUE, coefficients = FALSE))))
+  columns <- c("mu_intercept", "mu_x", "mu_z", paste0("mu__xREx__g_xRE_Zx[",
+    rep(seq_len(100), 3), ",", rep(1:3, each = 100), "]"))
+  fit <- coda::mcmc(matrix(1, 1000, length(columns), dimnames = list(NULL, columns)))
+  attr(fit, "formula_design") <- list(mu = compiled$formula_design)
+  old <- options(BayesTools.random_effects_memory_limit_bytes = 2e6)
+  on.exit(options(old), add = TRUE)
+  expect_error(JAGS_evaluate_formula(fit, parameter = "mu", data = data[1:10, ], formula_target = "conditional"),
+               class = "BayesTools_random_effects_memory_limit")
+})
+
 test_that("JAGS_evaluate_formula evaluates monitored observed random effects", {
 
   df <- data.frame(

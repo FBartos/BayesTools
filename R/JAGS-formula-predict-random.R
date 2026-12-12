@@ -295,6 +295,8 @@
   n_draws <- nrow(posterior)
   new_row <- group_map > length(random_term$group_levels)
   row_indexed <- .bt_random_effect_has_row_indexed_external_sd(random_term)
+  latent <- !isTRUE(random_term$monitor$coefficients) && !row_indexed &&
+    .bt_random_effect_structure(random_term, context = "Prediction") == "us"
   .bt_random_effect_check_memory(
     estimate = .bt_random_effect_output_memory_estimate(
       operation = "conditional random-effect prediction",
@@ -302,6 +304,8 @@
       n_draws = n_draws,
       n_columns = ncol(model_matrix),
       fitted_groups = if(any(!new_row)) length(random_term$group_levels),
+      fitted_rows = sum(!new_row),
+      latent_columns = if(latent) ncol(model_matrix) else 0L,
       # Keep the conservative allowance for component matrices and the
       # special paths that can require extra output-sized working memory.
       column_contributions = ncol(model_matrix) > 1L &&
