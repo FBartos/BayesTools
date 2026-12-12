@@ -279,6 +279,10 @@ as \verb{sd(f\{1\})} stops with class \code{BayesTools_selector_unavailable}, na
 unit's quantity. Formula-prefix omission is accepted as an alias.
 Additional aliases are limited to genuine semantic equivalences, such as a
 CS/HCS pairwise correlation referring to its shared \code{cor}.
+A random coefficient can be selected by its grouping factor, for example
+\code{sd(1 | g)}, \code{sd(x | g)} or \code{cor(1, x | g)}, where
+\code{1} denotes the intercept. The block name can replace the group.
+A group alias shared by several blocks is ambiguous.
 Random-effect quantities also carry centrally generated simplified aliases.
 These remove a sole intercept argument and may omit a redundant owner, but
 are considered by resolvers only when \code{simplify_names = TRUE}.

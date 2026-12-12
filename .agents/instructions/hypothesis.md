@@ -70,6 +70,22 @@ one row each; the fitted-model entry points refuse a parsed tree
 (`BayesTools_hypothesis_statement`), so the multiway table of a model comes
 from the statement as a string.
 
+With a fitted object in `catalog`, `hypothesis_parse()` resolves the
+original-scale catalog by default (fitted scale for `transform_scaled = FALSE`)
+and attaches `prior_parameters` to the same AST.
+This list has one element per original input, including a single union for
+all the sides of each multi-way comparison. It uses the fitted extraction
+keys, the formula transformation's nonzero and state-dependent sources,
+and the same joint budget ownership as prior generation. Only participating
+covariance rows and their LKJ inputs count. Follow registered parents of
+model-syntax multipliers and refuse an unknown source that survives the
+transform. It does not read draws. A symbol rewrite drops the annotation.
+Passing a catalog alone still asks only for syntax and quoting, without
+resolving prior owners.
+The aliases `sd(1 | g)`, `sd(x | g)` and `cor(1, x | g)` are registered
+on the quantities of a random block. A repeated group can refer to several
+blocks, so all matches remain available to the usual ambiguity checks.
+
 - `.hypothesis_multiway_split()` splits each statement at its top-level `vs`
   (outside quotes, brackets, and parentheses) in two ordered attempts: as
   written, and with the catalog aliases that the parser quotes masked

@@ -559,9 +559,10 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 # coefficient transforms of the (logical-contrast completed) 'formula_scale':
 # the requested columns, and the fitted coordinates and multiplier states
 # that the transforms combine for them.
-.bt_formula_transform_reads <- function(column_names, formula_scale){
+.bt_formula_transform_reads <- function(column_names, formula_scale, separate_multipliers = FALSE){
 
   needed <- column_names
+  multipliers <- character()
   for(prefix in names(formula_scale)){
     scale <- formula_scale[[prefix]]
     spec <- .bt_formula_unscale_spec(scale)
@@ -569,8 +570,15 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix)
     requested <- intersect(column_names, transform$target_names)
     needed <- union(needed, transform$dependencies$source[transform$dependencies$target %in% requested])
-    needed <- union(needed, transform$state_dependencies$source[transform$state_dependencies$target %in% requested])
+    state <- transform$state_dependencies
+    reads <- state$target %in% requested
+    if(separate_multipliers){
+      multipliers <- union(multipliers, state$source[reads & state$role == "multiplier"])
+      reads <- reads & state$role != "multiplier"
+    }
+    needed <- union(needed, state$source[reads])
   }
+  if(separate_multipliers) return(list(columns = needed, multipliers = multipliers))
   needed
 }
 
@@ -578,9 +586,11 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 # 'columns' read (.bt_formula_transform_reads()), or NULL when a formula scale
 # without a coefficient-transform design matches them (its dependencies are
 # not declared).
-.bt_formula_transform_needed_columns <- function(columns, formula_scale, formula_design = NULL){
+.bt_formula_transform_needed_columns <- function(columns, formula_scale, formula_design = NULL,
+                                                  separate_multipliers = FALSE){
 
   if(is.null(formula_scale) || length(formula_scale) == 0L){
+    if(separate_multipliers) return(list(columns = columns, multipliers = character()))
     return(columns)
   }
   .check_formula_scale_info(formula_scale)
@@ -592,7 +602,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     }
   }
 
-  .bt_formula_transform_reads(columns, formula_scale)
+  .bt_formula_transform_reads(columns, formula_scale, separate_multipliers)
 }
 
 .bt_formula_sample_contributions <- function(context, samples){

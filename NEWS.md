@@ -18,6 +18,7 @@
 - `prior_g()` gives continuous formula terms a shared g prior with optional inclusion gates and `prior_hyper_g()` supports hyper-g mixing
 - `JAGS_formula()` accepts `log(x)`, `I(x^2)` and fixed-effect `poly()` terms and reuses the fitted polynomial basis for prediction
 - `parameter_prior_density()` and `hypothesis_BF()` support coefficients with random slopes and the SDs and variances allocated by an R² budget
+- `hypothesis_parse()` reports prior dependencies per statement when given a fit, and random-effect selectors accept `sd(x | g)` and `cor(1, x | g)`
 - `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does

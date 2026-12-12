@@ -1,5 +1,178 @@
 skip_if_not_test_profile("unit")
 
+.ast_prior_fit <- function(formula, priors, random = NULL, scaled = TRUE,
+                           extra = list(), monitored = character()){
+
+  d <- data.frame(x = seq(1, 4, length.out = 30), f = factor(rep(letters[1:3], 10)),
+                  g = factor(rep(1:6, 5)), z = rep(1:5, 6))
+  compiled <- JAGS_formula(formula, "mu", d, priors, formula_scale = scaled, prior_random = random)
+  compiled$prior_list$sigma <- prior("gamma", list(2, 2))
+  compiled$prior_list <- c(compiled$prior_list, extra)
+  draws <- .generate_prior_sample_matrix(compiled$prior_list, 30L, seed = 12L)
+  primitives <- unlist(lapply(compiled$formula_design$random_effects, function(term){
+    term$correlation$primitive_names
+  }), use.names = FALSE)
+  .prior_monitor_test_fit(compiled, unique(c(colnames(draws), primitives, monitored)))
+}
+
+.ast_multiplier <- function(p, node){
+  attr(p, "multiply_by") <- node
+  p
+}
+
+.ast_owners <- function(fit, text, transform_scaled = TRUE){
+  attr(hypothesis_parse(text, fit, transform_scaled = transform_scaled), "prior_parameters")
+}
+
+test_that("fit-aware parsing reports the prior parameters for each input without reading draws", {
+
+  p <- prior("normal", list(0, 1))
+  scaled <- function(x){
+    attr(x, "multiply_by") <- "sigma"
+    x
+  }
+  factor <- scaled(prior_factor("mnormal", list(0, 1), contrast = "meandif"))
+  fit <- .ast_prior_fit(~ x + f, list(intercept = p, x = scaled(p), f = factor))
+  only_factor <- .ast_prior_fit(~ f, list(intercept = p, f = factor))
+  only_intercept <- .ast_prior_fit(~ 1, list(intercept = p))
+  budget <- .ast_prior_fit(~ x + f, list(intercept = p, R2 = prior_R2()))
+  testthat::local_mocked_bindings(
+    .extract_posterior_samples = function(...) stop("unexpected posterior extraction"),
+    .generate_prior_sample_matrix = function(...) stop("unexpected prior draws"),
+    .package = "BayesTools")
+  inputs <- c("intercept = 0", "x > 0", "f[b] > f[c]", "x < 0 vs x = 0 vs x > 0", "x > 0")
+  parsed <- hypothesis_parse(inputs, catalog = fit)
+  dependencies <- attr(parsed, "prior_parameters")
+  expect_identical(names(dependencies), inputs)
+  expect_setequal(dependencies[[1L]], c("mu_intercept", "mu_x", "sigma"))
+  expect_identical(dependencies[[2L]], "mu_x")
+  expect_identical(dependencies[[3L]], "mu_f")
+  expect_identical(dependencies[[4L]], "mu_x")
+  expect_identical(dependencies[[5L]], "mu_x")
+  expect_length(parsed$statements, 7L)
+  ordinary <- hypothesis_parse(inputs, catalog = parameter_catalog(fit))
+  expect_null(attr(ordinary, "prior_parameters"))
+  expect_identical(hypothesis_render(parsed), hypothesis_render(ordinary))
+  expect_null(attr(hypothesis_rewrite(parsed, c(x = "z")), "prior_parameters"))
+  for(other in list(only_factor, only_intercept)){
+    expect_identical(attr(hypothesis_parse("intercept = 0", other), "prior_parameters")[[1L]], "mu_intercept")
+  }
+  fitted <- hypothesis_parse("intercept = 0", fit, transform_scaled = FALSE)
+  expect_identical(attr(fitted, "prior_parameters")[[1L]], "mu_intercept")
+  expect_error(hypothesis_parse("x > 0", fit, transform_scaled = NA), "transform_scaled")
+  expect_identical(hypothesis_parse(inputs, parameter_catalog(fit), transform_scaled = FALSE), ordinary)
+  union <- hypothesis_parse(c("intercept < 0 vs intercept = 0 vs intercept > 0", "x > 0 & sigma < 1"), fit)
+  expect_length(attr(union, "prior_parameters"), 2L)
+  expect_setequal(attr(union, "prior_parameters")[[1L]], c("mu_intercept", "mu_x", "sigma"))
+  expect_setequal(attr(union, "prior_parameters")[[2L]], c("mu_x", "sigma"))
+  deps <- attr(hypothesis_parse(inputs[1:3], budget), "prior_parameters")
+  expect_true("sigma" %in% deps[[1L]])
+  expect_false("sigma" %in% c(deps[[2L]], deps[[3L]]))
+  expect_true(all(c("mu_R2", "mu_R2_allocation") %in% deps[[2L]]))
+})
+
+test_that("a monitored multiplier requires declared parents only for rows that read it", {
+
+  p <- prior("normal", list(0, 1))
+  fit <- .ast_prior_fit(~ x, list(intercept = p, x = .ast_multiplier(p, "m")), monitored = "m")
+  expect_identical(.ast_owners(fit, "x > 0")[[1L]], "mu_x")
+  expect_identical(.ast_owners(fit, "intercept > 0", FALSE)[[1L]], "mu_intercept")
+  for(text in c("intercept > 0", "m > 0", "intercept < 0 vs intercept = 0 vs intercept > 0")){
+    expect_error(.ast_owners(fit, text), "'m'.*register_parameter_relationships",
+                 class = "BayesTools_hypothesis_prior_unavailable")
+  }
+  masked <- .ast_prior_fit(~ x, list(intercept = p, x = .ast_multiplier(prior("point", list(0)), "m")),
+                           monitored = "m")
+  expect_identical(.ast_owners(masked, "intercept > 0")[[1L]], "mu_intercept")
+  partial <- .ast_prior_fit(~ x + z, list(intercept = p, x = .ast_multiplier(p, "m"),
+    z = .ast_multiplier(p, "sigma")))
+  expect_error(.ast_owners(partial, "intercept > 0"), "'m'", class = "BayesTools_hypothesis_prior_unavailable")
+  cancelled <- .ast_prior_fit(~ x * z, list(intercept = p, x = .ast_multiplier(p, "m"),
+    z = p, "x:z" = .ast_multiplier(p, "m")))
+  expect_setequal(.ast_owners(cancelled, "x > 0")[[1L]], c("mu_x", "mu_x__xXx__z"))
+  catalog <- parameter_catalog(fit)
+  id <- function(name) parameter_catalog_resolve(catalog, name)$quantity_id
+  declared <- register_parameter_relationships(fit,
+    data.frame(source_id = id("sigma"), consumer_id = id("m"), relation = "shifted_scale"), "example")
+  resolved <- .ast_owners(declared, c("m > 0", "intercept > 0", "x > 0"))
+  expect_identical(resolved[[1L]], "sigma")
+  expect_setequal(resolved[[2L]], c("mu_intercept", "mu_x", "sigma"))
+  expect_identical(resolved[[3L]], "mu_x")
+})
+
+test_that("scaled interactions use only the multiplier ratios left after cancellation", {
+
+  p <- prior("normal", list(0, 1))
+  inputs <- c("intercept > 0", "x > 0", "z > 0", "x:z > 0")
+  interaction <- "mu_x__xXx__z"
+  for(node in c("sigma", "q")){
+    fit <- .ast_prior_fit(~ x * z, list(intercept = p, x = .ast_multiplier(p, "sigma"),
+      z = .ast_multiplier(p, "sigma"), "x:z" = .ast_multiplier(p, node)),
+      extra = list(q = prior("gamma", list(2, 2))))
+    owners <- .ast_owners(fit, inputs)
+    remaining <- if(node != "sigma") c("sigma", "q")
+    expect_setequal(owners[[1L]], unique(c("mu_intercept", "mu_x", "mu_z", interaction, "sigma", node)))
+    expect_setequal(owners[[2L]], c("mu_x", interaction, remaining))
+    expect_setequal(owners[[3L]], c("mu_z", interaction, remaining))
+    expect_identical(owners[[4L]], interaction)
+    expect_identical(unname(unlist(.ast_owners(fit, inputs, FALSE))), c("mu_intercept", "mu_x", "mu_z", interaction))
+  }
+})
+
+test_that("random covariance dependencies are limited to the requested rows", {
+
+  p <- prior("normal", list(0, 1))
+  sd <- prior("gamma", list(2, 2))
+  build <- function(slope) .ast_prior_fit(~ x + z + (1 + x + z | g), list(intercept = p, x = p, z = p),
+    prior_random(g = random_block(sd = sd, parameterization = "noncentered", terms = list(
+      intercept = .ast_multiplier(sd, "s"), x = .ast_multiplier(sd, slope), z = .ast_multiplier(sd, "q")))),
+    scaled = list(x = TRUE), extra = list(s = p, q = sd))
+  fit <- build("s")
+  term <- attr(fit, "formula_design")$mu$random_effects[[1L]]
+  primitive <- term$correlation$primitive_names
+  inputs <- c("cor(1, x | g) > 0", "sd(1 | g) > 0", "cor(x, z | g) > 0")
+  owners <- .ast_owners(fit, inputs)
+  participating <- c(term$sd_parameter_names[1:2], primitive[1L])
+  expect_setequal(owners[[1L]], participating)
+  expect_setequal(owners[[2L]], participating)
+  expect_setequal(owners[[3L]], primitive)
+  expect_setequal(.ast_owners(fit, "cor(1, z | g) > 0")[[1L]], c(term$sd_parameter_names[1:2], primitive))
+  expect_identical(.ast_owners(fit, inputs[1L], FALSE)[[1L]], primitive[1L])
+  expect_identical(.ast_owners(fit, "cor(1, z | g) > 0", FALSE)[[1L]], primitive[2L])
+  expect_setequal(.ast_owners(build("sigma"), inputs[1L])[[1L]], c(participating, "s", "sigma"))
+})
+
+test_that("group selectors resolve declared random coefficients and retain ambiguity", {
+
+  p <- prior("normal", list(0, 1))
+  priors <- list(intercept = p, x = p)
+  random <- prior_random(sd = prior("gamma", list(2, 2)))
+  fit <- .ast_prior_fit(~ x + (1 + x | g), priors, random)
+  catalog <- parameter_catalog(fit)
+  resolve <- function(label) parameter_catalog_resolve(catalog, label)$quantity_id
+  expect_identical(resolve("sd(1 | g)"), resolve("(mu) sd(intercept)"))
+  expect_identical(resolve("sd(x | g)"), resolve("(mu) sd(x)"))
+  expect_identical(resolve("cor(1, x | g)"), resolve("(mu) cor(intercept,x)"))
+  expect_identical(resolve("cor(1,x|g)"), resolve("(mu) cor(intercept,x)"))
+  parsed <- hypothesis_parse(c("sd(1 | g) > 0.1", "sd(x | g) < 1", "cor(1, x | g) = 0"), fit)
+  owners <- attr(parsed, "prior_parameters")
+  expect_identical(owners[[2L]], "mu__xREx__g_x")
+  expect_true(all(c("mu__xREx__g_intercept", "mu__xREx__g_x") %in% owners[[1L]]))
+  expect_true(all(c("mu__xREx__g_intercept", "mu__xREx__g_x") %in% owners[[3L]]))
+  primitive <- attr(fit, "formula_design")$mu$random_effects[[1L]]$correlation$primitive_names
+  expect_true(primitive %in% owners[[3L]])
+  fitted <- hypothesis_parse("cor(1, x | g) > 0", fit, transform_scaled = FALSE)
+  expect_identical(attr(fitted, "prior_parameters")[[1L]], unname(primitive))
+  expect_equal(length(hypothesis_symbols(parsed)), 3L)
+  repeated <- .ast_prior_fit(~ x + (1 | g) + (1 + x | g), priors, random)
+  catalog <- parameter_catalog(repeated)
+  expect_error(resolve("sd(1 | g)"), class = "BayesTools_parameter_ambiguous")
+  expect_error(hypothesis_parse("sd(1 | g) > 0.1", repeated), class = "BayesTools_parameter_ambiguous")
+  expect_identical(resolve("sd(1 | g_1)"), resolve("(mu) g_1: sd(intercept)"))
+  expect_identical(resolve("sd(x | g)"), resolve("(mu) g_1: sd(x)"))
+  expect_identical(parameter_labels(catalog$aliases, style = "table"), catalog$aliases$alias)
+})
+
 test_that("escaped literal roots preserve statement grammar on roundtrip", {
   roots <- c("a`b", "a` vs b", "a`=b", "a`>=b", "a`&b", "a`|b",
     "a`<-b", "a\\b", "a`\\ vs b", "a\\`b", "a\\\\`b", "a vs b", "TRUE")

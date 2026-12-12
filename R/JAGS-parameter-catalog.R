@@ -113,6 +113,10 @@
 #' unit's quantity. Formula-prefix omission is accepted as an alias.
 #' Additional aliases are limited to genuine semantic equivalences, such as a
 #' CS/HCS pairwise correlation referring to its shared `cor`.
+#' A random coefficient can be selected by its grouping factor, for example
+#' \code{sd(1 | g)}, \code{sd(x | g)} or \code{cor(1, x | g)}, where
+#' \code{1} denotes the intercept. The block name can replace the group.
+#' A group alias shared by several blocks is ambiguous.
 #' Random-effect quantities also carry centrally generated simplified aliases.
 #' These remove a sole intercept argument and may omit a redundant owner, but
 #' are considered by resolvers only when `simplify_names = TRUE`.
@@ -4721,7 +4725,8 @@ parameter_transform_jacobian <- function(values, transform){
         .bt_parameter_catalog_random_correlation_aliases(
           quantity,
           formula_design
-        )
+        ),
+        .bt_parameter_catalog_random_formula_aliases(quantity, formula_design)
       ))
     }else{
       structured <- if(!is.null(parts)){
@@ -4913,6 +4918,33 @@ parameter_transform_jacobian <- function(values, transform){
     .bt_parameter_catalog_alias_rendering(without_owner, formula_prefix = FALSE,
                                           simplify = TRUE)
   ))
+}
+
+# Formula-style selectors refer to the grouping expression as written, and
+# also to the block name, which can distinguish repeated groupings. Keep all
+# matches so the resolver, including its namespace filter, decides ambiguity.
+.bt_parameter_catalog_random_formula_aliases <- function(quantity, formula_design){
+
+  key <- quantity$extraction_key[[1L]]
+  parts <- quantity$label_parts[[1L]]
+  if(!identical(quantity$owner_type, "random_block") ||
+     !quantity$quantity %in% c("sd", "cor") ||
+     !key$evaluator %in% c("sd", "correlation")) return(list())
+  arguments <- parts$random$arguments
+  if(!length(arguments)) return(list())
+  term <- .bt_parameter_catalog_alias_random_term(formula_design, key)
+  if(is.null(term)) return(list())
+  groups <- unique(c(term$group_label, .bt_random_effect_public_name(term)))
+  arguments[arguments == "intercept"] <- "1"
+  terms <- unique(c(paste(arguments, collapse = ", "), paste(arguments, collapse = ",")))
+  parts$formula_parameter <- ""
+  parts$random$owner <- ""
+  out <- list()
+  for(group in groups) for(label in terms) for(separator in c(" | ", "|")){
+    parts$random$arguments <- parts$random$display_arguments <- paste0(label, separator, group)
+    out[[length(out) + 1L]] <- parts
+  }
+  out
 }
 
 # The label parts of the pairwise aliases of the shared correlation of a

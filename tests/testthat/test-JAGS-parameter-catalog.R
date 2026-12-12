@@ -6597,7 +6597,8 @@ test_that("catalog aliases equal the per-quantity data frame assembly they repla
           if(!is.null(parts)){
             list(.bt_parameter_catalog_alias_rendering(parts, formula_prefix = FALSE))
           },
-          .bt_parameter_catalog_random_correlation_aliases(quantity, formula_design)
+          .bt_parameter_catalog_random_correlation_aliases(quantity, formula_design),
+          .bt_parameter_catalog_random_formula_aliases(quantity, formula_design)
         ))
       }else{
         structured <- if(!is.null(parts)){
