@@ -8,6 +8,67 @@ skip_if_not_test_profile("unit")
 #   JAGS_evaluate_formula() reconstruction of monitored and latent random effects.
 # ============================================================================ #
 
+test_that("block contributions preserve the fitted group map for repeated and sparse rows", {
+
+  design <- cbind(1, seq(-2, 2, length.out = 9))
+  groups <- c(3, 1, 1, 3, 1, 3, 3, 3, 1)
+  coefficients <- list(matrix(1:12, 4, 3), matrix(-12:-1, 4, 3) / 5)
+  for(rows in list(seq_len(9), c(5, 3, 4), 1L)){
+    observed <- .bt_random_effect_block_contribution(
+      design[rows, , drop = FALSE], groups[rows], function(column) coefficients[[column]]
+    )
+    expected <- t(vapply(rows, function(i){
+      coefficients[[1]][, groups[i]] + design[i, 2] * coefficients[[2]][, groups[i]]
+    }, numeric(4)))
+    expect_equal(observed, expected, tolerance = 1e-12)
+  }
+})
+
+test_that("the prediction memory guard distinguishes grouped and streamed draws", {
+
+  normal <- prior("normal", list(0, 1))
+  make <- function(groups){
+    data <- data.frame(x = seq_len(100), g = factor(rep(seq_len(groups), length.out = 100)))
+    compiled <- JAGS_formula(~ x + diag(1 + x | g), "mu", data,
+      prior_list = list(intercept = normal, x = normal),
+      prior_random = prior_random(g = random_block(
+        sd = prior("normal", list(0, 1), list(0, Inf)),
+        monitor = random_monitor(latent = FALSE, coefficients = TRUE))))
+    columns <- c("mu_intercept", "mu_x", paste0("mu__xREx__g_xRE_COEFx[",
+      rep(seq_len(groups), 2), ",", rep(1:2, each = groups), "]"))
+    fit <- coda::mcmc(matrix(1, 1000, length(columns), dimnames = list(NULL, columns)))
+    attr(fit, "formula_design") <- list(mu = compiled$formula_design)
+    fit
+  }
+  grouped <- make(5)
+  streamed <- make(100)
+  old <- options(BayesTools.random_effects_memory_limit_bytes = 3e6)
+  on.exit(options(old), add = TRUE)
+  predict_mu <- function(fit) JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "conditional")
+  expect_identical(dim(predict_mu(grouped)), c(100L, 1000L))
+  expect_error(predict_mu(streamed), class = "BayesTools_random_effects_memory_limit")
+  options(BayesTools.random_effects_memory_limit_bytes = 5e6)
+  expect_equal(predict_mu(streamed), predict_mu(grouped))
+})
+
+test_that("a sparse prediction accounts for the latent columns of a correlated block", {
+
+  data <- data.frame(x = seq_len(100), z = sin(seq_len(100)), g = factor(seq_len(100)))
+  normal <- prior("normal", list(0, 1))
+  compiled <- JAGS_formula(~ x + z + (1 + x + z | g), "mu", data,
+    list(intercept = normal, x = normal, z = normal),
+    prior_random = prior_random(g = random_block(sd = prior("gamma", list(2, 2)),
+      monitor = random_monitor(latent = TRUE, coefficients = FALSE))))
+  columns <- c("mu_intercept", "mu_x", "mu_z", paste0("mu__xREx__g_xRE_Zx[",
+    rep(seq_len(100), 3), ",", rep(1:3, each = 100), "]"))
+  fit <- coda::mcmc(matrix(1, 1000, length(columns), dimnames = list(NULL, columns)))
+  attr(fit, "formula_design") <- list(mu = compiled$formula_design)
+  old <- options(BayesTools.random_effects_memory_limit_bytes = 2e6)
+  on.exit(options(old), add = TRUE)
+  expect_error(JAGS_evaluate_formula(fit, parameter = "mu", data = data[1:10, ], formula_target = "conditional"),
+               class = "BayesTools_random_effects_memory_limit")
+})
+
 test_that("JAGS_evaluate_formula evaluates monitored observed random effects", {
 
   df <- data.frame(

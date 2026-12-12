@@ -1383,6 +1383,16 @@ the distinction between fitted standardized coordinates, original-scale
 display coordinates, unit latent variables, realized group coefficients, and
 covariance parameters.
 
+For multiple draws, prediction applies fixed-term multipliers to the
+coefficient draws in fitted design order and evaluates the fixed part in
+one matrix product. A single draw keeps the arithmetic of the bridge
+reconstruction. For ordinary random blocks with fitted groups, prediction
+multiplies the rows of each group by its coefficient draws when those
+coefficients together are smaller than the result. Otherwise it streams
+one column at a time. Both paths use the same coefficient reconstruction
+and preserve the order of the fixed, random and expression contributions.
+Roundoff within a contribution can differ from the term-wise calculation.
+
 Replayable data-array expressions pair multiple indices pointwise as JAGS does;
 only scalar indices repeat to a common nonzero length. Coordinates must be
 finite positive integers within their declared array dimensions. One-index

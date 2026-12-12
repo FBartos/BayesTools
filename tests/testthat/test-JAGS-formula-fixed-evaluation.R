@@ -41,6 +41,31 @@ skip_if_not_test_profile("unit")
   posterior
 }
 
+test_that("a fixed design product applies each multiplier to the right coefficient draws", {
+
+  data <- data.frame(x = c(-1, 0, 3, 5), f = factor(c("c", "a", "c", "b")))
+  x <- prior("normal", list(0, 1))
+  f <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  attr(x, "multiply_by") <- -2
+  attr(f, "multiply_by") <- "sigma"
+  draws <- cbind(mu_intercept = c(1, 2, 4), mu_x = c(0.5, 0.1, -0.75),
+                 "mu_f[1]" = c(2, 3, 5), "mu_f[2]" = c(-2, -3, -5), sigma = c(1, 2, 0.25))
+  formula <- ~ x + f
+  attr(formula, "log(intercept)") <- TRUE
+  fit <- JAGS_formula_draws(draws, formula, "mu", data,
+    list(intercept = prior("gamma", list(2, 1)), x = x, f = f))
+  expected <- vapply(seq_len(nrow(draws)), function(i){
+    draw <- draws[i, ]
+    cells <- c(0, draw["mu_f[1]"], draw["mu_f[2]"])
+    log(draw["mu_intercept"]) - 2 * draw["mu_x"] * data$x + draw["sigma"] * cells[data$f]
+  }, numeric(nrow(data)))
+  value <- JAGS_evaluate_formula(fit, parameter = "mu")
+  expect_equal(unname(value), unname(expected), tolerance = 1e-12)
+  expect_identical(rownames(value), rownames(data))
+  expect_identical(dim(JAGS_evaluate_formula(fit, parameter = "mu", data = data[FALSE, ])), c(0L, 3L))
+  expect_identical(dimnames(JAGS_evaluate_formula(fit, ~ 1, "mu")), NULL)
+})
+
 test_that("JAGS_evaluate_formula resolves interaction-only continuous predictors", {
   fitted_data <- data.frame(
     x = c(-2, -1, 1, 2),

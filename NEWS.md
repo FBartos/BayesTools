@@ -13,6 +13,7 @@
 ### Features
 - Shared model generics include `summary_models()`, `interpret()`, `log_lik()`, `marginal_means()`, `plot_models()`, `plot_diagnostic()`, `dffits()`, `add_marglik()`, `add_loo()` and `add_waic()`
 - `parameter_catalog()` and `hypothesis_BF()` expose the R² allocated to a term, its fixed and random parts, and individual random-effect blocks
+- `JAGS_evaluate_formula()` and `JAGS_predict_formula()` use less memory for fixed effects and fitted random-effect groups
 - `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does

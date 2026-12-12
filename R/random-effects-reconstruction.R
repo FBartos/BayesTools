@@ -986,6 +986,40 @@
   )
 }
 
+# If all group coefficients together are smaller than the result, multiply
+# each group's rows by its coefficient draws. Otherwise stream one column
+# at a time, transposing the draws x groups matrix before indexing by row.
+# Neither route builds an array of rows x draws x coefficient columns.
+.bt_random_effect_block_contribution <- function(model_matrix, group_map, coefficient_of){
+
+  first <- coefficient_of(1L)
+  others <- seq_len(ncol(model_matrix))[-1L]
+  if(.bt_random_effect_group_product(nrow(model_matrix), ncol(model_matrix), nrow(first), ncol(first))){
+    coefficients <- c(list(first), lapply(others, coefficient_of))
+    output <- matrix(0, nrow(model_matrix), nrow(first))
+    for(rows in split(seq_len(nrow(model_matrix)), group_map)){
+      group <- group_map[rows[1L]]
+      values <- do.call(cbind, lapply(coefficients, function(x) x[, group]))
+      output[rows, ] <- tcrossprod(model_matrix[rows, , drop = FALSE], values)
+    }
+    return(output)
+  }
+  contribution <- function(values, column){
+    if(nrow(model_matrix) < ncol(values)){
+      selected <- t(values[, group_map, drop = FALSE])
+    }else{
+      selected <- t(values)[group_map, , drop = FALSE]
+    }
+    unname(selected) * unname(model_matrix[, column])
+  }
+  output <- contribution(first, 1L)
+  first <- NULL
+  for(column in others){
+    output <- output + contribution(coefficient_of(column), column)
+  }
+  output
+}
+
 # Reconstruct independent random effects without materializing identity matrices.
 .bt_random_effect_independent_contribution_from_latent <- function(
     random_term,
@@ -1026,16 +1060,12 @@
          call. = FALSE)
   }
 
-  output <- matrix(0, nrow = n_rows, ncol = n_draws)
-  for(column in seq_len(n_columns)){
-    coefficient <- .bt_random_effect_independent_column_coefficients(
+  output <- .bt_random_effect_block_contribution(model_matrix, group_map, function(column){
+    .bt_random_effect_independent_column_coefficients(
       posterior[, z_names[, column], drop = FALSE],
       if(!is.null(column_scale_draws)) column_scale_draws[, column]
     )
-    contribution <- t(coefficient[, group_map, drop = FALSE]) *
-      unname(model_matrix[, column])
-    output <- output + contribution
-  }
+  })
   if(!is.null(row_scale_draws)){
     output <- output * t(unname(row_scale_draws))
   }
@@ -1047,9 +1077,7 @@
       byrow = TRUE
     )
   }
-  dimnames(output) <- NULL
-
-  output
+  unname(output)
 }
 
 .bt_try_random_effect_unit_contribution_from_latent <- function(random_term,
@@ -1439,15 +1467,16 @@
                                                              sd_draws,
                                                              cholesky){
 
-  column_contributions <- .bt_random_effect_column_contributions_from_latent_draws(
-    model_matrix = model_matrix,
-    group_map = group_map,
-    z_draws = z_draws,
-    sd_draws = sd_draws,
-    cholesky = cholesky
-  )
-
-  rowSums(column_contributions, dims = 2L)
+  # Retain the single-draw arithmetic of bridge reconstruction.
+  if(nrow(sd_draws) == 1L){
+    return(rowSums(.bt_random_effect_column_contributions_from_latent_draws(
+      model_matrix, group_map, z_draws, sd_draws, cholesky
+    ), dims = 2L))
+  }
+  .bt_random_effect_check_cholesky_finite(cholesky)
+  .bt_random_effect_block_contribution(model_matrix, group_map, function(column){
+    .bt_random_effect_correlated_column_coefficients(z_draws, sd_draws, cholesky, column)
+  })
 }
 
 .bt_random_effect_column_contributions_from_latent_draws <- function(model_matrix,
