@@ -55,6 +55,23 @@ test_that("R2 random SDs and masked correlations retain only participating budge
   }
 })
 
+test_that("fit-aware parsing follows the declared owners of generated coordinates", {
+
+  p <- prior("normal", list(0, 1))
+  inclusion <- prior("beta", list(2, 2))
+  budget <- .ast_prior_fit(~ x + z, list(intercept = p,
+    R2 = prior_R2(inclusion = inclusion, gate_action = "remove")), scaled = FALSE)
+  shared <- .ast_prior_fit(~ x + z, list(intercept = p, JZS = prior_g(inclusion = inclusion)), scaled = FALSE)
+  for(scale in c(FALSE, TRUE)){
+    totals <- .ast_owners(budget, c("mu_R2_full > 0", "R2{inclusion rate} < 0.5",
+                                    "mu_R2_indicator = 1"), scale)
+    for(nodes in totals) expect_setequal(nodes, c("mu_R2", "mu_x", "mu_z"))
+    gates <- .ast_owners(shared, c("(mu) x (inclusion) = 1", "mu_z_indicator = 1",
+                                   "mu_x_inclusion > 0", "mu_z_variable > 0"), scale)
+    for(nodes in gates) expect_setequal(nodes, c("mu_JZS", "mu_x", "mu_z"))
+  }
+})
+
 test_that("fit-aware parsing reports the prior parameters for each input without reading draws", {
 
   p <- prior("normal", list(0, 1))

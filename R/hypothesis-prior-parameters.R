@@ -60,7 +60,8 @@
       }
     }
   }
-  if(identical(quantity$role, "parameter") && identical(key$type, "coordinate")){
+  if(identical(quantity$role, "parameter") && identical(key$type, "coordinate") &&
+     !identical(quantity$owner_type, "r2_budget")){
     states <- columns
   }
   bases <- .bt_parameter_coordinates_base(columns)
@@ -80,6 +81,13 @@
       if(.bt_formula_multiplier_is_expression(node)) setdiff(all.vars(str2lang(node)), "i") else node
     }), use.names = FALSE))
     bases <- .bt_parameter_coordinates_base(nodes)
+    # A generated node such as a shared-g indicator belongs to the
+    # prior that emits it. Resolve that prior before following external
+    # relationships, and include any parents of its parameters.
+    for(i in which(!bases %in% entries)){
+      owner <- .bt_prior_node_owner(nodes[[i]], priors)
+      if(!is.null(owner)) bases[i] <- owner$owner
+    }
     unknown <- nodes[!bases %in% entries]
     for(node in unknown){
       parents <- .bt_hypothesis_node_priors(fit, catalog, node, path)
