@@ -280,7 +280,7 @@
         quantities$fixed_value[[i]] <- NA_real_
       }
     }
-    if(identical(quantities$source_type[[i]], "identity")){
+    if(quantities$source_type[[i]] %in% c("identity", "one_to_one_transform")){
       quantities$source_type[[i]] <- if(is.null(constant)) "composite" else "one_to_one_transform"
     }
   }
@@ -491,14 +491,13 @@
       .bt_parameter_coordinates_base(declaration$name) %in% c(names(attr(fit, "prior_list", exact = TRUE)),
         names(.bt_formula_state_constants(.bt_apply_modifiers_formula_scale(fit, parameter))))
     }, logical(1))
-    # (one multiplier of both sides cancels where it is nonzero: one that is
-    # not certified nonzero, an undecided law, leaves a pair correlation or
-    # the 'rho' of a structured block undefined where it is zero; the
-    # effective route below)
-    undecided <- length(declarations) == 1L && key$evaluator %in% c("correlation", "rho") &&
-      !.bt_apply_modifiers_nonzero(declarations[[1L]], laws)
-    sign_free <- (identical(row$type, "total") && is.null(combined)) ||
-      (length(declarations) == 1L && !undecided) ||
+    # A common multiplier cancels, and a multiple correlation is invariant
+    # to separate rescalings, only where all those multipliers are nonzero.
+    # Otherwise the effective route checks the SDs on each draw.
+    multiple <- identical(row$type, "total") && is.null(combined)
+    cancels <- multiple || length(declarations) == 1L
+    undecided <- cancels && !all(vapply(declarations, .bt_apply_modifiers_nonzero, logical(1), laws = laws))
+    sign_free <- (cancels && !undecided) ||
       (all(vapply(declarations, .bt_apply_modifiers_positive, logical(1), fit = fit, laws = laws)) &&
        (is.null(combined) || all(readable)))
   }
@@ -962,7 +961,23 @@
     values <- abs(values)
   }
 
-  values^modifier$power
+  if(modifier$power == 2L){
+    return(.bt_apply_modifiers_product(values, values, quantity$canonical_name))
+  }
+  values
+}
+
+# Keep genuine zeros and undefined correlations. Reject a product that
+# overflows or loses a nonzero draw, including when squaring a multiplier.
+.bt_apply_modifiers_product <- function(x, y, name){
+
+  product <- x * y
+  if(any(is.infinite(product) | (product == 0 & x != 0 & y != 0), na.rm = TRUE)){
+    .bt_formula_transform_stop(paste0("Applying the multiplier of '", name,
+      "' exceeds the numeric range. Rescale the multiplier or request the declared quantity."),
+      reason = "nonfinite_transform")
+  }
+  product
 }
 
 # The draws 'draws' (an mcmc.list of the quantities 'quantities' of the
@@ -991,7 +1006,11 @@
   for(chain in seq_along(draws)){
     rows <- position + seq_len(nrow(draws[[chain]]))
     for(j in seq_along(multiply)){
-      if(length(rows)) draws[[chain]][, multiply[[j]]] <- draws[[chain]][, multiply[[j]]] * factors[[j]][rows]
+      if(length(rows)){
+        column <- multiply[[j]]
+        draws[[chain]][, column] <- .bt_apply_modifiers_product(
+          draws[[chain]][, column], factors[[j]][rows], quantities$canonical_name[[column]])
+      }
     }
     position <- position + length(rows)
   }
