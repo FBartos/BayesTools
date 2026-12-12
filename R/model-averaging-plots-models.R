@@ -1,6 +1,6 @@
 #' @title Plot estimates from models
 #'
-#' @details Plots prior and posterior estimates of the same parameter
+#' @details The default method plots prior and posterior estimates of the same parameter
 #' across multiple models (prior distributions with orthonormal/meandif contrast
 #' are always plotted as differences from the grand mean).
 #' Ordered factors use the retained semantic level effects, omitting their
@@ -19,6 +19,9 @@
 #' \code{BayesTools_plot_condition}), identifying the model and level; set
 #' \code{prior = FALSE} to plot posterior estimates.
 #'
+#' @param x A fitted model or, for the default method, a list of models as
+#' in [ensemble_inference()]. The default method also accepts the earlier
+#' argument name \code{model_list}.
 #' @param parameter parameter name to be plotted. Does not support
 #' PET-PEESE and weightfunction.
 #' @param inference object created by [ensemble_inference] function
@@ -41,15 +44,30 @@
 #' @inheritParams plot_posterior
 #' @inheritParams format_parameter_names
 #'
-#' @return \code{plot_models} returns either \code{NULL} or
+#' @return The default method returns either \code{NULL} or
 #' an object of class 'ggplot' if plot_type is \code{plot_type = "ggplot"}.
 #'
 #' @seealso [prior()] [lines_prior_list()]  [geom_prior_list()]
 #' @export
-plot_models <- function(model_list, samples, inference, parameter, plot_type = "base", prior = FALSE, conditional = FALSE,
-                        order = NULL,
-                        transformation = NULL, transformation_arguments = NULL, transformation_settings = FALSE,
-                        par_name = NULL, formula_prefix = TRUE, ...){
+plot_models <- function(x, ...){
+
+  # Older callers name model_list and may pass samples positionally.
+  if(.bt_legacy_ensemble_call("plot_models", "model_list", x, ...names(), parent.frame())){
+    legacy <- function(model_list, ...) plot_models.default(model_list, ...)
+    if(missing(x)) return(legacy(...))
+    return(legacy(x, ...))
+  }
+  UseMethod("plot_models")
+}
+
+#' @rdname plot_models
+#' @export
+plot_models.default <- function(x, samples, inference, parameter, plot_type = "base", prior = FALSE, conditional = FALSE,
+                                order = NULL,
+                                transformation = NULL, transformation_arguments = NULL, transformation_settings = FALSE,
+                                par_name = NULL, formula_prefix = TRUE, ...){
+
+  model_list <- x
 
   # check input
   check_list(model_list, "model_list")

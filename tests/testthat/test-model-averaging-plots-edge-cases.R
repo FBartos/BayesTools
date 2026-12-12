@@ -1090,6 +1090,15 @@ test_that("plot_models rejects a parameter that the samples and the inference do
                            plot_type = "ggplot"), expected, fixed = TRUE)
   expect_s3_class(plot_models(fixture$models, fixture$samples, fixture$inference, "theta", plot_type = "ggplot"),
                   "ggplot")
+  expect_s3_class(plot_models(model_list = fixture$models, samples = fixture$samples,
+                             inference = fixture$inference, parameter = "theta", plot_type = "ggplot"), "ggplot")
+  mixed <- structure(fixture$samples, class = c("list", "mixed_posteriors"))
+  expect_s3_class(plot_models(model_list = fixture$models, mixed, fixture$inference,
+                             "theta", plot_type = "ggplot"), "ggplot")
+  expect_s3_class(plot_models(model = fixture$models, samples = mixed, inference = fixture$inference,
+                             parameter = "theta", plot_type = "ggplot"), "ggplot")
+  expect_s3_class(plot_models(model_list = fixture$models, list2DF(fixture$samples), fixture$inference,
+                             "theta", plot_type = "ggplot"), "ggplot")
 })
 
 test_that("individual omega plots validate the figure selector", {
