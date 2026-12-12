@@ -50,7 +50,9 @@
 #' @param ast a `BayesTools_hypothesis_ast` object.
 #' @param occurrences whether to return one row per symbol occurrence.
 #' @param mapping named character vector from exact old roots to new roots.
-#' @param catalog optional `BayesTools_parameter_catalog`. When supplied to
+#' @param catalog optional `BayesTools_parameter_catalog`, or a
+#'   `BayesTools_fit` for `hypothesis_parse()` to also resolve prior
+#'   dependencies on the original predictor scale. When supplied to
 #'   `hypothesis_parse()`, exact non-syntactic public aliases are recognized
 #'   without requiring the caller to add backticks, and a contrast-coefficient
 #'   selector `term{j}` whose coordinate is a level stops with the error of
@@ -78,6 +80,19 @@
 #' ([hypothesis_BF()] for a fitted model, [hypothesis_BF_model()]) take
 #' character statements only, so the table of each hypothesis against the
 #' others comes from the statement passed as a string.
+#'
+#' With a fit in `catalog`, `attr(ast, "prior_parameters")` is a list of
+#' character vectors, one per input statement in input order, named by
+#' the input text. Each vector combines the prior owners of its references
+#' across all sides, including multi-way comparisons. These are fitted
+#' prior-list names, with joint R-squared budgets kept together and LKJ
+#' correlation primitives named by their fitted coordinates. Dependencies
+#' follow the declarations, including the multipliers that remain in an
+#' original-scale coefficient. A multiplier that cancels adds no dependency.
+#' This is a union of the inputs of the referenced quantities, without
+#' simplification of the user's arithmetic. It describes prior dependencies,
+#' not the availability of a Bayes factor. No draws are read or generated.
+#' Rewriting the symbols drops this annotation.
 #' `hypothesis_render()` returns character text.
 #' `hypothesis_symbols()` returns unique roots or an occurrence data frame.
 #' `hypothesis_resolve()` returns a versioned
@@ -96,6 +111,10 @@ NULL
 hypothesis_parse <- function(hypothesis, catalog = NULL, namespace = NULL,
                              component = NULL, simplify_names = FALSE){
 
+  if(inherits(catalog, "BayesTools_fit")){
+    return(.bt_hypothesis_parse_fit(hypothesis, catalog, namespace, component, simplify_names,
+                                    transform_scaled = TRUE))
+  }
   .hypothesis_parse(hypothesis, catalog, namespace, component, simplify_names)
 }
 
@@ -503,6 +522,7 @@ hypothesis_rewrite <- function(ast, mapping){
   }
 
   out <- ast
+  attr(out, "prior_parameters") <- NULL
   out$statements <- lapply(out$statements, function(statement){
     statement$left$expression <- .bt_hypothesis_rewrite_node(
       statement$left$expression,

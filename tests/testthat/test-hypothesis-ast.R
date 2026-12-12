@@ -1,5 +1,94 @@
 skip_if_not_test_profile("unit")
 
+.ast_prior_fit <- function(formula, priors, random = NULL, scaled = TRUE){
+
+  d <- data.frame(x = seq(1, 4, length.out = 30), f = factor(rep(letters[1:3], 10)),
+                  g = factor(rep(1:6, 5)))
+  compiled <- JAGS_formula(formula, "mu", d, priors, formula_scale = scaled, prior_random = random)
+  compiled$prior_list$sigma <- prior("gamma", list(2, 2))
+  draws <- .generate_prior_sample_matrix(compiled$prior_list, 30L, seed = 12L)
+  primitives <- unlist(lapply(compiled$formula_design$random_effects, function(term){
+    term$correlation$primitive_names
+  }), use.names = FALSE)
+  .prior_monitor_test_fit(compiled, unique(c(colnames(draws), primitives)))
+}
+
+test_that("fit-aware parsing reports the prior parameters for each input without reading draws", {
+
+  p <- prior("normal", list(0, 1))
+  scaled <- function(x){
+    attr(x, "multiply_by") <- "sigma"
+    x
+  }
+  factor <- scaled(prior_factor("mnormal", list(0, 1), contrast = "meandif"))
+  fit <- .ast_prior_fit(~ x + f, list(intercept = p, x = scaled(p), f = factor))
+  only_factor <- .ast_prior_fit(~ f, list(intercept = p, f = factor))
+  only_intercept <- .ast_prior_fit(~ 1, list(intercept = p))
+  budget <- .ast_prior_fit(~ x + f, list(intercept = p, R2 = prior_R2()))
+  testthat::local_mocked_bindings(
+    .extract_posterior_samples = function(...) stop("unexpected posterior extraction"),
+    .generate_prior_sample_matrix = function(...) stop("unexpected prior draws"),
+    .package = "BayesTools")
+  inputs <- c("intercept = 0", "x > 0", "f[b] > f[c]", "x < 0 vs x = 0 vs x > 0", "x > 0")
+  parsed <- hypothesis_parse(inputs, catalog = fit)
+  dependencies <- attr(parsed, "prior_parameters")
+  expect_identical(names(dependencies), inputs)
+  expect_setequal(dependencies[[1L]], c("mu_intercept", "mu_x", "sigma"))
+  expect_identical(dependencies[[2L]], "mu_x")
+  expect_identical(dependencies[[3L]], "mu_f")
+  expect_identical(dependencies[[4L]], "mu_x")
+  expect_identical(dependencies[[5L]], "mu_x")
+  expect_length(parsed$statements, 7L)
+  ordinary <- hypothesis_parse(inputs, catalog = parameter_catalog(fit))
+  expect_null(attr(ordinary, "prior_parameters"))
+  expect_identical(hypothesis_render(parsed), hypothesis_render(ordinary))
+  expect_null(attr(hypothesis_rewrite(parsed, c(x = "z")), "prior_parameters"))
+  for(other in list(only_factor, only_intercept)){
+    expect_identical(attr(hypothesis_parse("intercept = 0", other), "prior_parameters")[[1L]], "mu_intercept")
+  }
+  fitted <- .bt_hypothesis_parse_fit("intercept = 0", fit, NULL, NULL, FALSE, transform_scaled = FALSE)
+  expect_identical(attr(fitted, "prior_parameters")[[1L]], "mu_intercept")
+  union <- hypothesis_parse(c("intercept < 0 vs intercept = 0 vs intercept > 0", "x > 0 & sigma < 1"), fit)
+  expect_length(attr(union, "prior_parameters"), 2L)
+  expect_setequal(attr(union, "prior_parameters")[[1L]], c("mu_intercept", "mu_x", "sigma"))
+  expect_setequal(attr(union, "prior_parameters")[[2L]], c("mu_x", "sigma"))
+  deps <- attr(hypothesis_parse(inputs[1:3], budget), "prior_parameters")
+  expect_true("sigma" %in% deps[[1L]])
+  expect_false("sigma" %in% c(deps[[2L]], deps[[3L]]))
+  expect_true(all(c("mu_R2", "mu_R2_allocation") %in% deps[[2L]]))
+})
+
+test_that("group selectors resolve declared random coefficients and retain ambiguity", {
+
+  p <- prior("normal", list(0, 1))
+  priors <- list(intercept = p, x = p)
+  random <- prior_random(sd = prior("gamma", list(2, 2)))
+  fit <- .ast_prior_fit(~ x + (1 + x | g), priors, random)
+  catalog <- parameter_catalog(fit)
+  resolve <- function(label) parameter_catalog_resolve(catalog, label)$quantity_id
+  expect_identical(resolve("sd(1 | g)"), resolve("(mu) sd(intercept)"))
+  expect_identical(resolve("sd(x | g)"), resolve("(mu) sd(x)"))
+  expect_identical(resolve("cor(1, x | g)"), resolve("(mu) cor(intercept,x)"))
+  expect_identical(resolve("cor(1,x|g)"), resolve("(mu) cor(intercept,x)"))
+  parsed <- hypothesis_parse(c("sd(1 | g) > 0.1", "sd(x | g) < 1", "cor(1, x | g) = 0"), fit)
+  owners <- attr(parsed, "prior_parameters")
+  expect_identical(owners[[2L]], "mu__xREx__g_x")
+  expect_true(all(c("mu__xREx__g_intercept", "mu__xREx__g_x") %in% owners[[1L]]))
+  expect_true(all(c("mu__xREx__g_intercept", "mu__xREx__g_x") %in% owners[[3L]]))
+  primitive <- attr(fit, "formula_design")$mu$random_effects[[1L]]$correlation$primitive_names
+  expect_true(primitive %in% owners[[3L]])
+  fitted <- .bt_hypothesis_parse_fit("cor(1, x | g) > 0", fit, NULL, NULL, FALSE, transform_scaled = FALSE)
+  expect_identical(attr(fitted, "prior_parameters")[[1L]], unname(primitive))
+  expect_equal(length(hypothesis_symbols(parsed)), 3L)
+  repeated <- .ast_prior_fit(~ x + (1 | g) + (1 + x | g), priors, random)
+  catalog <- parameter_catalog(repeated)
+  expect_error(resolve("sd(1 | g)"), class = "BayesTools_parameter_ambiguous")
+  expect_error(hypothesis_parse("sd(1 | g) > 0.1", repeated), class = "BayesTools_parameter_ambiguous")
+  expect_identical(resolve("sd(1 | g_1)"), resolve("(mu) g_1: sd(intercept)"))
+  expect_identical(resolve("sd(x | g)"), resolve("(mu) g_1: sd(x)"))
+  expect_identical(parameter_labels(catalog$aliases, style = "table"), catalog$aliases$alias)
+})
+
 test_that("escaped literal roots preserve statement grammar on roundtrip", {
   roots <- c("a`b", "a` vs b", "a`=b", "a`>=b", "a`&b", "a`|b",
     "a`<-b", "a\\b", "a`\\ vs b", "a\\`b", "a\\\\`b", "a vs b", "TRUE")
