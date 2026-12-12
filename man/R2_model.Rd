@@ -72,14 +72,15 @@ blocks), the total is the R-squared of the single observations,
 \eqn{V / (V + \sigma^2)} with \eqn{V} the weighted variance of the fitted
 contributions. The trials of binomial rows are their weights: the prior of
 \code{cbind(successes, failures)} data is that of the same data as 0/1
-rows when both forms give the budget the same predictors. The
-standardization of \code{formula_scale} is unweighted: each form is
-standardized by the mean and SD of its own rows, so a standardized
-predictor in an interaction or a random slope gives another prior in the
-two forms; standardize such a predictor before the call with the mean and
-SD of the single observations instead. Weights need not be whole numbers,
-and rescaling them all by one constant leaves the prior unchanged (only
-the caller's likelihood, through \eqn{\sigma^2 / w_i}, changes): weights
+rows when both forms give the budget the same predictors.
+With \code{formula_scale}, every selected predictor in this formula uses
+the weighted mean and sample variance
+\eqn{\sum_i w_i (x_i - \bar{x}_w)^2 / (\sum_i w_i - 1)}.
+Integer weights give the same standardization as repeating each row
+that many times. Fractional weights are allowed. Standardization requires
+a finite sum of weights greater than one. Multiplying all weights by
+a constant leaves the budget averages for a given design unchanged but
+can change the standardized design, even for equal weights. Weights
 known only up to a constant, such as relative precisions, must be scaled
 by the caller to the numbers of observations they stand for. A weight of
 zero is refused rather than dropped (the row still enters the caller's

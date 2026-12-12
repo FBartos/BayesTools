@@ -1091,8 +1091,10 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' one, and a fixed share fixed to a point) or did not take the same
 #' constants from the data rows and their weights (the metric of each term,
 #' the second moments of the owned blocks, and the log-determinants of a
-#' diluted budget; numbers agree within \code{1e-8}, so that reordered rows
-#' and proportionally rescaled weights are accepted). A rebuilt source with
+#' diluted budget; numbers agree within \code{1e-8}). Reordering rows or
+#' rescaling weights must also preserve the frequency-weighted mean and SD
+#' of every standardized predictor, including those outside the budget.
+#' A rebuilt source with
 #' the name, shape,
 #' and declared \code{inputs} of a fitted \code{parameter_source(values = )}
 #' source of the same block or variance allocation keeps the fitted
@@ -1137,8 +1139,8 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' An explicit \code{"coding"} attribute of \code{formula} that does not give
 #' the carried coding stops with an error of class
 #' \code{BayesTools_formula_transform_unavailable} with reason
-#' \code{"coding_mismatch"}. The check does not cover the standardization of
-#' the predictors or the levels of the grouping factors of random effects and
+#' \code{"coding_mismatch"}. The check does not cover unweighted standardization
+#' or the levels of the grouping factors of random effects and
 #' their order: supply the \code{formula_scale} and \code{data} the draws were
 #' fitted with.
 #' @param data data.frame the formula is fitted to: it determines the factor

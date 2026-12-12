@@ -430,6 +430,8 @@
     random_default_parameterizations = random_default_parameterizations,
     random_compile_modes     = .bt_random_effects_compile_modes_from_terms(random_effects),
     R2_dilution_multipliers  = .bt_R2_dilution_recorded_multipliers(design$prior_list),
+    # Earlier weighted designs used the unweighted mean and sample SD.
+    R2_frequency_scaling     = isTRUE(design$R2_frequency_scaling),
     random_latent_layouts    = random_latent_layouts
   )
 }
@@ -498,8 +500,8 @@
 # the fitted one, refused as bridge sampling refuses it
 # (.bt_stop_formula_input_mismatch()).
 # Only the designs are compared (and the R-squared budgets,
-# .bt_formula_rebuilt_R2_budget_check()): the standardization of the
-# predictors and the levels of the grouping factors come from the supplied
+# .bt_formula_rebuilt_R2_budget_check(), including frequency scaling):
+# other standardization and the grouping levels come from the supplied
 # inputs, which must be those the draws were fitted with.
 .bt_formula_rebuilt_design_check <- function(stored, rebuilt, context, formula = NULL){
 
@@ -738,6 +740,21 @@
     }
     if(!is.null(what)){
       .bt_formula_rebuilt_R2_stop(context, name, stored$parameter, what)
+    }
+  }
+
+  # Frequency weights also scale predictors outside a budget. A change
+  # in their units can leave every budget metric unchanged.
+  if(isTRUE(stored$R2_frequency_scaling)){
+    for(name in union(names(stored$formula_scale), names(rebuilt$formula_scale))){
+      x <- stored$formula_scale[[name]]
+      y <- rebuilt$formula_scale[[name]]
+      if(is.null(x) || is.null(y) || !same(x$sd, y$sd) || !same(x$mean, y$mean, x$sd)){
+        .bt_stop_refit_required(
+          context, ": the supplied inputs change the frequency-weighted standardization of '", name,
+          "'. Supply the data, weights and formula_scale the draws were fitted with."
+        )
+      }
     }
   }
 

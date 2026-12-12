@@ -166,17 +166,99 @@ test_that("the weighted metric is that of the repeated rows, does not depend on 
   expect_identical(.JAGS_add_priors.fun(equal$prior_list), .JAGS_add_priors.fun(plain$prior_list))
   expect_false(identical(.JAGS_add_priors.fun(weighted$prior_list), .JAGS_add_priors.fun(plain$prior_list)))
 
-  # the standardization of formula_scale stays unweighted
+  # Standardization uses frequency weights. The budget still measures
+  # population variance over the standardized rows.
   standardized <- JAGS_formula(~ x + z + f, "mu", data, .wgt_priors("w"), formula_scale = list(x = TRUE))
-  expect_equal(unname(standardized$data$mu_data_x), (data$x - mean(data$x)) / stats::sd(data$x), tolerance = 1e-14)
+  center <- sum(data$x * data$w) / sum(data$w)
+  spread <- sqrt(sum(data$w * (data$x - center)^2) / (sum(data$w) - 1))
+  expect_equal(unname(standardized$data$mu_data_x), (data$x - center) / spread, tolerance = 1e-14)
   expect_lt(max(abs(standardized$prior_list$mu_x$metric - .wgt_covariance(standardized$data$mu_data_x, data$w))), 1e-14)
-  # so rows with weights and the rows repeated as often are centred
-  # differently: at the mean of the rows and at that of the observations
+  expect_equal(as.numeric(standardized$prior_list$mu_x$metric), 1 - 1 / sum(data$w))
+})
+
+test_that("frequency standardization matches expanded rows and uses the absolute counts", {
+
   four <- data.frame(x = c(0, 1, 2, 5), w = c(1, 1, 2, 8))
-  counts <- JAGS_formula(~ x, "mu", four, .wgt_priors("w"), formula_scale = list(x = TRUE))
-  rows <- JAGS_formula(~ x, "mu", .wgt_repeat(four, "w"), .wgt_priors(NULL), formula_scale = list(x = TRUE))
-  expect_equal(counts$formula_scale$mu_x$mean, 2)
-  expect_equal(rows$formula_scale$mu_x$mean, 3.75)
+  bind <- function(d, column = "w", scale = TRUE){
+    JAGS_formula(~ x, "mu", d, .wgt_priors(column), formula_scale = scale)
+  }
+  for(d in list(four, transform(four, w = 3 * w), transform(four, w = 2), transform(four, w = 1))){
+    counts <- bind(d)
+    rows <- bind(.wgt_repeat(d, "w"), NULL)
+    expect_equal(counts$formula_scale$mu_x, rows$formula_scale$mu_x, tolerance = 1e-13)
+    expect_equal(counts$prior_list$mu_x$map, rows$prior_list$mu_x$map, tolerance = 1e-13)
+  }
+  expect_equal(bind(four)$formula_scale$mu_x$mean, 3.75)
+  expect_false(isTRUE(all.equal(bind(four)$formula_scale$mu_x$sd, bind(transform(four, w = 3 * w))$formula_scale$mu_x$sd)))
+  for(weight in c(0.125, 0.25)){
+    d <- transform(four, w = rep(weight, 4))
+    expect_error(bind(d), "greater than one", class = "BayesTools_R2_weights_invalid")
+    expect_no_error(bind(d, scale = FALSE))
+  }
+  expect_error(bind(transform(four, x = 0.1)), class = "BayesTools_R2_invalid")
+})
+
+test_that("a weighted design replays its standardization when rebuilding supplied draws", {
+
+  data <- data.frame(x = c(0, 1, 2, 5), w = c(1, 1, 2, 8))
+  priors <- .wgt_priors("w")
+  compiled <- JAGS_formula(~ x, "mu", data, priors, formula_scale = TRUE)
+  raw <- cbind(.generate_prior_sample_matrix(compiled$prior_list, 20, seed = 43), sigma = 1)
+  carry <- function(draws, d) JAGS_formula_draws(draws, ~ x, "mu", d, priors, formula_scale = TRUE)
+  first <- carry(raw, data)
+  rebuilt <- carry(first, data)
+  expect_equal(attr(rebuilt, "formula_scale")$mu$mu_x$mean, 3.75)
+  expect_equal(JAGS_evaluate_formula(rebuilt, parameter = "mu", data = data),
+               JAGS_evaluate_formula(first, parameter = "mu", data = data))
+  expect_error(carry(first, transform(data, w = 3 * w)), class = "BayesTools_refit_required")
+})
+
+test_that("a rebuild checks frequency scaling outside the budget and replays earlier designs", {
+
+  data <- data.frame(x = -1:1, z = c(1, 0, 1), w = 1)
+  priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)),
+                 R2 = prior_R2(terms = "z", model = R2_model(weights = "w")))
+  scale <- list(x = TRUE, z = FALSE)
+  compiled <- JAGS_formula(~ x + z, "mu", data, priors, formula_scale = scale)
+  raw <- cbind(.generate_prior_sample_matrix(compiled$prior_list, 20, seed = 43), sigma = 1)
+  carry <- function(draws, d) JAGS_formula_draws(draws, ~ x + z, "mu", d, priors, formula_scale = scale)
+  first <- carry(raw, data)
+  expect_error(carry(first, transform(data, w = 2)), "standardization of 'mu_x'", class = "BayesTools_refit_required")
+  expect_no_error(carry(first, data[3:1, ]))
+
+  # With unit counts the earlier unweighted scale is identical. Remove
+  # the new field to represent that design. Weights 1:3 keep the budget
+  # metric of z but would change the mean and SD of x under the new rule.
+  legacy <- first
+  attr(legacy, "formula_design")$mu$R2_frequency_scaling <- NULL
+  unequal <- transform(data, w = 1:3)
+  replay <- carry(legacy, unequal)
+  expect_null(attr(replay, "formula_design")$mu$R2_frequency_scaling)
+  expect_equal(attr(carry(replay, unequal), "formula_scale")$mu$mu_x, list(mean = 0, sd = 1))
+  expect_equal(attr(replay, "formula_scale")$mu$mu_x, list(mean = 0, sd = 1))
+  expect_equal(JAGS_evaluate_formula(replay, parameter = "mu", data = data),
+               JAGS_evaluate_formula(first, parameter = "mu", data = data))
+  expect_equal(attr(carry(raw, unequal), "formula_scale")$mu$mu_x$mean, 1 / 3)
+})
+
+test_that("standardized interactions and random slopes use the same frequencies as the fixed design", {
+
+  data <- .wgt_data()
+  formula <- ~ x * z + (1 + x | g)
+  compile <- function(d, column){
+    JAGS_formula(formula, "mu", d, .wgt_priors(column, random = R2_random()),
+                 formula_scale = TRUE, prior_random = prior_random())
+  }
+  counts <- compile(data, "trials")
+  rows <- compile(.wgt_repeat(data, "trials"), NULL)
+  for(term in c("mu_x", "mu_z")){
+    expect_equal(counts$formula_scale[[term]], rows$formula_scale[[term]], tolerance = 1e-13)
+  }
+  moments <- function(x) x$formula_design$random_effects[[1L]]$sd_binding$R2$second_moments
+  expect_equal(moments(counts), moments(rows), tolerance = 1e-13)
+  expect_equal(moments(counts)[["x"]], 1 - 1 / sum(data$trials), tolerance = 1e-13)
+  .wgt_expect_same_text(.JAGS_add_priors.fun(counts$prior_list), .JAGS_add_priors.fun(rows$prior_list))
+  expect_lt(max(abs(.wgt_prior_draws(counts) - .wgt_prior_draws(rows))), 1e-12)
 })
 
 test_that("integer weights give the designs, maps, model text and prior draws of the rows repeated as often", {

@@ -60,8 +60,10 @@ terms, a spike on the total, the kind of total and the name of an external
 one, and a fixed share fixed to a point) or did not take the same
 constants from the data rows and their weights (the metric of each term,
 the second moments of the owned blocks, and the log-determinants of a
-diluted budget; numbers agree within \code{1e-8}, so that reordered rows
-and proportionally rescaled weights are accepted). A rebuilt source with
+diluted budget; numbers agree within \code{1e-8}). Reordering rows or
+rescaling weights must also preserve the frequency-weighted mean and SD
+of every standardized predictor, including those outside the budget.
+A rebuilt source with
 the name, shape,
 and declared \code{inputs} of a fitted \code{parameter_source(values = )}
 source of the same block or variance allocation keeps the fitted
@@ -106,8 +108,8 @@ metadata, before the formula is compiled.
 An explicit \code{"coding"} attribute of \code{formula} that does not give
 the carried coding stops with an error of class
 \code{BayesTools_formula_transform_unavailable} with reason
-\code{"coding_mismatch"}. The check does not cover the standardization of
-the predictors or the levels of the grouping factors of random effects and
+\code{"coding_mismatch"}. The check does not cover unweighted standardization
+or the levels of the grouping factors of random effects and
 their order: supply the \code{formula_scale} and \code{data} the draws were
 fitted with.}
 
@@ -207,7 +209,9 @@ standardized (mean-centered and scaled by standard deviation). The intercept is 
 standardized. Scaled
 predictors are centered in every fixed and random term, including terms
 without a free intercept, so the model is specified on the standardized
-scale; see Details.}
+scale; see Details. If \code{\link[=R2_model]{R2_model()}} specifies row weights, all selected
+predictors in this formula use the weighted mean and frequency-weighted
+sample SD, with variance denominator \code{sum(weights) - 1}.}
 
 \item{prior_random}{optional \code{prior_random()} object defining random-effect
 standard-deviation, covariance, monitoring, and prediction policies. Required

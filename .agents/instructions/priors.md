@@ -75,14 +75,22 @@ average of the budget is weighted: the
 metric `G_t = sum w (x - xbar_w)(x - xbar_w)' / sum w` (`.bt_R2_metric()`),
 the second moments of owned random-effect children and the dilution
 geometry. Binding reads the column from the raw formula data
-(`.bt_R2_formula_weights()`; `formula_scale` standardizes unweighted) and
+(`.bt_R2_formula_weights()`) and
 refuses (`BayesTools_R2_weights_invalid`, also `BayesTools_R2_invalid`) a
 missing or non-numeric column, a weight that is zero, negative, missing or
 infinite (rows are never dropped), weights whose ratio to the largest
 underflows, and budgets of one formula that declare different weights
 (compared by value, without names). It divides the weights by their largest
 and returns `NULL` for equal weights and for zero rows, so equal weights and
-none take the unweighted arithmetic bit for bit. A weighted column whose
+none use the same arithmetic for budget averages on a given design.
+For every continuous predictor selected by `formula_scale` in the formula,
+the original frequencies determine the mean and sample SD (variance
+denominator `sum(weights) - 1`, including equal frequencies). Standardizing
+requires finite total weight greater than one. Integer weights reproduce
+expanded rows. Rescaling weights can change the SD and the design.
+New weighted designs record `R2_frequency_scaling`. Rebuilding a design
+saved without that field preserves its unweighted standardization.
+A weighted column whose
 values are all equal centres to exactly zero, so it is refused as without
 weights. The weights are not stored with the bound priors or blocks; an
 `R2_model` without the field (every one saved by earlier builds) is
