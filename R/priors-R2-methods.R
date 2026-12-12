@@ -407,6 +407,11 @@
 
   if(is.prior.R2_budget(prior)){
     draws <- .bt_R2_budget_registry_draws(registry, prior_list, param_name, n)
+    if(!is.null(prior$split)){
+      # Fixed shares and child weights are emitted by their own entries.
+      columns <- unlist(.bt_R2_core_nodes(prior), use.names = FALSE)
+      return(draws[, colnames(draws) %in% columns, drop = FALSE])
+    }
     return(draws[, !grepl("^prior_par_z_", colnames(draws)), drop = FALSE])
   }
   if(.bt_R2_is_budget_prior(prior)){

@@ -31,11 +31,26 @@
       child <- if(part == "block") split$children_name
       deps <- c(common, if(!is.null(share) && !is.prior.point(prior_list[[share]])) share,
                 if(!is.null(child)) .bt_R2_random_children_eta(split))
+      selected <- NULL
+      leaves <- record$core$split$leaves
+      if(!is.null(leaves)){
+        which_part <- switch(part, term = TRUE, fixed = leaves$child == 0L,
+                             random = leaves$child > 0L, block = leaves$block == block)
+        selected <- leaves$key[leaves$unit == term$units[[1L]] & which_part]
+        deps <- c(record$total_name, .bt_R2_split_dependencies(record$core$split))
+      }
       sources <- match(deps, coordinates$coordinate_name)
       top <- 1
       if(!is.null(share) && is.prior.point(prior_list[[share]])){
         p <- prior_list[[share]]$parameters[["location"]]
         top <- if(part == "fixed") p else 1 - p
+      }
+      if(!is.null(leaves)){
+        if(!any(leaves$active & leaves$key %in% selected)){
+          top <- 0
+        }else if(any(leaves$gate > 0L | leaves$disabled)){
+          top <- 1
+        }
       }
       canonical <- paste0(record$total_name, "_r2{", i, "_", j, "}")
       status <- if(top == 0) "structural" else if(anyNA(sources) ||
@@ -51,7 +66,7 @@
         source_type = if(top == 0) "structural_zero" else "composite",
         extraction_key = list(type = "R2_part", total = record$total_name, term = term$parameter,
           part = part, share = share, child = child, index = index, top = top,
-          unit_key = unit_key, block = block, label = label,
+          unit_key = unit_key, block = block, label = label, leaves = selected,
           dependencies = deps, aliases = aliases)
       )
     }
@@ -87,6 +102,10 @@
   record <- .bt_R2_budget_records(priors)[[key$total]]
   .bt_R2_require_columns(model_samples, key$dependencies)
   value <- as.numeric(model_samples[, key$total])
+  if(!is.null(key$leaves)){
+    shares <- .bt_R2_split_values(record$core$split, model_samples)$share
+    return(value * rowSums(shares[, key$leaves, drop = FALSE]))
+  }
   if(length(.bt_R2_share_units(record)) > 1L){
     share <- .bt_R2_share_values(record, model_samples, terms = key$term)[, 1L]
     value <- value * share

@@ -27,6 +27,10 @@
     return(.bt_R2_part_component(record, factors, scale = key$top))
   }
 
+  if(!is.null(core$split)){
+    core <- .bt_R2_split_flat_core(core)
+    term$key <- core$unit_term[term$units[[1L]]]
+  }
   states <- .bt_R2_core_term_states(core, term$key)
   open <- states$open
   alpha <- .bt_R2_core_term_alpha(core, term$key)
@@ -56,7 +60,15 @@
     if(open$A[[i]] > 0){
       factors <- c(factors, list(c(alpha, open$A[[i]]) * shapes$rescale[[i]]))
     }
-    .bt_R2_part_component(record, factors, total = total)
+    if(!is.null(key$share) && !is.prior.point(priors[[key$share]])){
+      split <- unname(unlist(priors[[key$share]]$parameters[c("alpha", "beta")]))
+      factors <- c(factors, list(if(key$part == "fixed") split else rev(split)))
+    }
+    if(!is.null(key$child)){
+      alpha <- priors[[key$child]]$parameters[["alpha"]]
+      factors <- c(factors, list(c(alpha[[key$index]], sum(alpha[-key$index]))))
+    }
+    .bt_R2_part_component(record, factors, total = total, scale = key$top)
   })
   mass <- open$prob
   spike <- !conditional && states$closed > 0

@@ -655,7 +655,7 @@ test_that("a model without some terms of the budget keeps the full-model prior: 
   expect_false("mu_R2" %in% names(source))
 })
 
-test_that("non-default conventions and concentrations, and random splits with absent terms, are refused under 'remove'", {
+test_that("non-default conventions and concentrations are refused under 'remove'", {
 
   conflict <- "BayesTools_R2_gate_action_conflict"
   for(model in list(R2_model(convention = "linked"), R2_model(convention = "conditioning"),
@@ -701,12 +701,12 @@ test_that("non-default conventions and concentrations, and random splits with ab
   expect_true(is.prior.R2(.R2_action_bind(prior_R2(terms = c("x", "z", "f"), total = prior("beta", list(3, 2)),
                                                    model = R2_model(convention = "linked")))$mu_x))
 
-  # a random-effect split with an absent term
+  # A split with an absent fixed term keeps its unused allocation unit.
   data <- .R2_action_fit_data()
   data$g <- factor(rep(1:6, 10))
-  expect_error(JAGS_formula(~ x + (1 | g), "mu", data, list(intercept = prior("normal", list(0, 1)),
-                 R2 = prior_R2(terms = c("x", "z"), random = R2_random())), prior_random = prior_random()),
-               class = "BayesTools_R2_random_unavailable")
+  result <- JAGS_formula(~ x + (1 | g), "mu", data, list(intercept = prior("normal", list(0, 1)),
+                 R2 = prior_R2(terms = c("x", "z"), random = R2_random())), prior_random = prior_random())
+  expect_identical(.bt_R2_core_unit_absent(result$prior_list$mu_R2), c(FALSE, FALSE, TRUE))
 })
 
 test_that("dilution tilts the same gate law under both actions; 'remove' keeps its full-model allocation node", {

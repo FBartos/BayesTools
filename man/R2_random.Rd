@@ -44,7 +44,7 @@ deviations of its formula; see Details of \code{\link[=prior_R2]{prior_R2()}}.
 Named concentrations of the budget's \code{\link[=R2_dirichlet]{R2_dirichlet()}} allocation
 describe the full candidate model, as without a split: they name every term
 of the budget (also a term that a formula lacks, or excludes by a point
-prior at zero, whose concentration is then unused) and every random unit of
+prior at zero) and every random unit of
 the formula (\code{random_intercept}, and each random slope without a fixed
 part by its label). Any other name is refused, in every formula. In a
 formula with random effects, no fixed-effect term or random slope can be
@@ -57,6 +57,10 @@ split (\code{<name>_fixed_share_<term>}, \code{<name>_children_<unit>}).
 R2_random()
 R2_random(fixed_share = prior("beta", list(2, 1)), weights = c(subject = 2, item = 1))
 R2_random(fixed_share = list(x = prior("spike", list(1))))
+# Separate inclusion gates on the fixed slope and two random effects
+prior_R2(random = R2_random(), inclusion = list(
+  x = prior("spike", list(0.5)), "1 | g" = prior("spike", list(0.8)),
+  "x | g" = prior("spike", list(0.3))))
 
 }
 \seealso{

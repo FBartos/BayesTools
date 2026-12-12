@@ -690,7 +690,10 @@
         units    = if(isTRUE(record$n_units > 1L)) units,
         children = stats::setNames(lapply(children, function(unit) vapply(unit$children, function(child) paste(child$block, child$key), "")),
                                    key(vapply(children, `[[`, character(1), "key"))),
-        gates    = if(!is.null(record$core$gates)) list(key(record$core$gates$gated), !is.null(record$core$gates$spike)),
+        gates    = if(!is.null(record$core$gates)){
+          list(.bt_R2_split_key(record$core$gates$gated), !is.null(record$core$gates$spike),
+               .bt_R2_gate_action(record$core), record$core$split$leaves)
+        },
         source   = c(record$source$kind, if(identical(record$source$kind, "parameter")) record$source$name),
         shares   = sorted(stats::setNames(lapply(shares, function(prior){
           if(is.prior.point(prior)) as.double(prior$parameters[["location"]]) else NA_real_

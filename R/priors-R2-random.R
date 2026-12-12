@@ -1,4 +1,5 @@
-# R-squared budgets in formulas with random effects (stage 1, single models).
+# R-squared budgets in formulas with random effects.
+# The additional leaf gates are defined in priors-R2-random-gates.R.
 #
 # A budget declared with 'random = R2_random()' owns the random-effect SDs of
 # its formula. Its variance B = sigma^2 W, W = r / (1 - r), is allocated by the
@@ -68,7 +69,7 @@
 #' @details Named concentrations of the budget's [R2_dirichlet()] allocation
 #' describe the full candidate model, as without a split: they name every term
 #' of the budget (also a term that a formula lacks, or excludes by a point
-#' prior at zero, whose concentration is then unused) and every random unit of
+#' prior at zero) and every random unit of
 #' the formula (\code{random_intercept}, and each random slope without a fixed
 #' part by its label). Any other name is refused, in every formula. In a
 #' formula with random effects, no fixed-effect term or random slope can be
@@ -83,6 +84,10 @@
 #' R2_random()
 #' R2_random(fixed_share = prior("beta", list(2, 1)), weights = c(subject = 2, item = 1))
 #' R2_random(fixed_share = list(x = prior("spike", list(1))))
+#' # Separate inclusion gates on the fixed slope and two random effects
+#' prior_R2(random = R2_random(), inclusion = list(
+#'   x = prior("spike", list(0.5)), "1 | g" = prior("spike", list(0.8)),
+#'   "x | g" = prior("spike", list(0.3))))
 #'
 #' @seealso [prior_R2()], [R2_dirichlet()], [R2_model()]
 #' @export
@@ -221,10 +226,10 @@ print.R2_random <- function(x, ...){
 }
 
 # The fixed choices that a budget with a random-effect split cannot combine
-# with in stage 1: gates, dilution, kernel laws, the linked and conditioning
+# with: dilution, kernel laws, the linked and conditioning
 # conventions, and rescaled concentrations (whose full-model total does not
 # include the random units).
-.bt_R2_check_random_budget <- function(random, model, inclusion, dilution, total_inclusion){
+.bt_R2_check_random_budget <- function(random, model, dilution){
 
   if(is.null(random)){
     return(invisible(NULL))
@@ -233,8 +238,6 @@ print.R2_random <- function(x, ...){
     .bt_R2_stop("'random' must be NULL or a specification from 'R2_random()'.")
   }
   unavailable <- character()
-  if(!is.null(inclusion)) unavailable <- c(unavailable, "'inclusion' gates")
-  if(!is.null(total_inclusion)) unavailable <- c(unavailable, "a spike-and-slab 'total'")
   if(isTRUE(dilution > 0)) unavailable <- c(unavailable, "'dilution'")
   if(!identical(model$law, "exact")) unavailable <- c(unavailable, paste0("the '", model$law, "' kernel law"))
   if(!identical(model$convention, "common")) unavailable <- c(unavailable, paste0("the '", model$convention, "' convention"))
@@ -242,7 +245,7 @@ print.R2_random <- function(x, ...){
   if(length(unavailable) > 0L){
     .bt_R2_unavailable(paste0(
       "An R-squared budget with a random-effect split ('random') is available only with the exact law, ",
-      "the common convention, inherited concentrations, and without gates or dilution; it cannot use ",
+      "the common convention, inherited concentrations, and without dilution; it cannot use ",
       paste(unavailable, collapse = ", "), "."),
       class = "BayesTools_R2_random_unavailable")
   }
@@ -928,6 +931,16 @@ print.R2_random <- function(x, ...){
 
 .bt_dnode_R2_random_sd <- function(name, record, child, m, block = NA_character_){
 
+  if(!is.null(record$split)){
+    split <- record$split
+    leaf <- which(split$leaves$unit == child$unit & split$leaves$child == child$child_index)
+    return(.bt_deterministic_node(
+      "R2_random_sd", name, name,
+      dependencies = c(split$variable, .bt_R2_split_dependencies(split)),
+      parameter = record$parameter, block = block,
+      spec = list(split = split, leaf = leaf, m = m)
+    ))
+  }
   fixed_share <- child$fixed_share_name
   children_eta <- if(!is.null(child$children_name)){
     paste0(.JAGS_prior_dirichlet_eta_name(child$children_name), "[", seq_len(child$n_children), "]")
@@ -965,6 +978,10 @@ print.R2_random <- function(x, ...){
 .bt_dnode_R2_random_sd_emit <- function(node){
 
   spec <- node$spec
+  if(!is.null(spec$split)){
+    factors <- .bt_R2_split_variance_emit(spec$split, spec$leaf)
+    return(paste0(node$node, " <- sqrt(", factors, " / ", .JAGS_prior_number(spec$m), ")"))
+  }
   factors <- .bt_R2_variance_source_emit(spec$source)
   if(spec$n_units > 1L){
     factors <- paste0(factors, " * ", spec$allocation_name, "[", spec$unit, "]")
@@ -996,6 +1013,11 @@ print.R2_random <- function(x, ...){
 .bt_dnode_R2_random_sd_evaluate <- function(node, lookup){
 
   spec <- node$spec
+  if(!is.null(spec$split)){
+    variance <- .bt_R2_split_variance_values(spec$split, spec$leaf, lookup)
+    if(is.null(variance)) return(NULL)
+    return(sqrt(variance / spec$m))
+  }
   variance <- .bt_R2_variance_source_values(spec$source, lookup)
   if(is.null(variance)){
     return(NULL)
@@ -1123,6 +1145,9 @@ print.R2_random <- function(x, ...){
 # model's parameters ('model_prior_list'; .bt_R2_source_zero_reason()).
 .bt_R2_random_mean_centering_reason <- function(sd_binding, model_prior_list = NULL){
 
+  if(!is.null(sd_binding$R2$split)){
+    return("the R-squared budget has leaf gates or a restricted set of leaves")
+  }
   children <- sd_binding$R2$block$children
   zero <- vapply(children, function(child){
     prior <- child$fixed_share_prior
@@ -1223,16 +1248,16 @@ print.R2_random <- function(x, ...){
 # Joint prior draws of the fixed shares and the children weights (normalized
 # and gamma coordinates) of the random-effect split of the budget whose total
 # is 'total_name' (a matrix without columns for a budget without a split).
-.bt_R2_random_registry_draws <- function(prior_list, total_name, n){
+.bt_R2_random_registry_draws <- function(prior_list, total_name, n, split = NULL){
 
-  split <- .bt_R2_budget_attribute(prior_list, total_name)$random
+  if(is.null(split)) split <- .bt_R2_budget_attribute(prior_list, total_name)$random
   out <- matrix(numeric(), nrow = n, ncol = 0L)
   for(record in split$records){
     if(!is.null(record$fixed_share_name)){
       out <- cbind(out, .bt_R2_fixed_share_rng(record$fixed_share_prior, n, record$fixed_share_name))
     }
     if(!is.null(record$children_name)){
-      alpha <- prior_list[[record$children_name]]$parameters[["alpha"]]
+      alpha <- if(is.null(prior_list)) split$children_alpha[[record$key]] else prior_list[[record$children_name]]$parameters[["alpha"]]
       gammas <- matrix(vapply(alpha, function(a) stats::rgamma(n, shape = a), numeric(n)), nrow = n)
       weights <- gammas / rowSums(gammas)
       colnames(weights) <- paste0(record$children_name, "[", seq_along(alpha), "]")
@@ -1303,6 +1328,10 @@ print.R2_random <- function(x, ...){
 }
 .bt_R2_random_marginal_is_zero <- function(record){
 
+  if(!is.null(record$core$split)){
+    leaves <- record$core$split$leaves
+    return(!any(leaves$active & leaves$child == 0L))
+  }
   length(record$terms) == 0L
 }
 
@@ -1317,6 +1346,7 @@ print.R2_random <- function(x, ...){
 # The coordinates the marginal R-squared of a record reads.
 .bt_R2_random_marginal_dependencies <- function(record, prior_list){
 
+  if(!is.null(record$core$split)) return(c(record$total_name, .bt_R2_split_dependencies(record$core$split)))
   c(record$total_name, record$gamma_coordinates, .bt_R2_random_fixed_share_names(record, prior_list))
 }
 
@@ -1336,6 +1366,11 @@ print.R2_random <- function(x, ...){
 
   .bt_R2_require_columns(samples, .bt_R2_random_marginal_dependencies(record, prior_list))
   total <- as.numeric(samples[, record$total_name])
+  if(!is.null(record$core$split)){
+    split <- record$core$split
+    share <- .bt_R2_split_values(split, samples)$share
+    return(total * rowSums(share[, split$leaves$child == 0L, drop = FALSE]))
+  }
   if(record$n_units > 1L){
     eta <- samples[, record$gamma_coordinates, drop = FALSE]
     phi <- eta / rowSums(eta)

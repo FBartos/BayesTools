@@ -319,6 +319,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # excluded); NULL for gate plans.
 .bt_parameter_plan_prior_atoms <- function(plan, fit, selection){
 
+  if(identical(plan$kind, "R2_leaves")) return(data.frame(x = 0, mass = plan$null))
   if(!identical(plan$kind, "point") || is.null(plan$prior_probabilities) ||
      any(!is.finite(plan$prior_probabilities))){
     return(NULL)
@@ -1335,6 +1336,10 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   if(identical(plan$kind, "R2_share")){
     if(is.null(model_samples)) model_samples <- as.matrix(.fit_to_posterior(fit))
     return(.bt_R2_share_states(plan, model_samples))
+  }
+  if(identical(plan$kind, "R2_leaves")){
+    if(is.null(model_samples)) model_samples <- as.matrix(.fit_to_posterior(fit))
+    return(.bt_R2_split_gate_states(plan, model_samples, with_event))
   }
   if(identical(plan$kind, "within_block_share")){
     if(is.null(model_samples)){

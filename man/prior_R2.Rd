@@ -58,7 +58,12 @@ a shared inclusion rate (a beta-binomial prior over the models); or a list
 of probability priors named by term labels for independent gates of the
 listed terms (the other terms are always included). A Beta prior in the
 list is marginally its mean probability for its term; a shared rate needs
-the single-prior form. An inclusion prior whose exclusion probability is
+the single-prior form. With \code{random = R2_random()}, a gate can
+control each fixed part and each random child separately. For example,
+\code{"x"}, \code{"1 | g"} and \code{"x | g"} name the fixed effect,
+random intercept and random slope in block \code{g}. A named gate with
+\code{prior("spike", list(0))} fixes that leaf off in a split.
+An inclusion prior whose exclusion probability is
 below 1e-10 is refused (see the section on conditions).}
 
 \item{gate_action}{what happens to the share of a term that a model does
@@ -502,7 +507,8 @@ variation of the slope. The blocks keep the correlation prior of their
 covariance structure; design correlations and the correlations of the
 random coefficients are not allocated, so the realized R-squared equals
 the total for orthogonal, centred designs and on average otherwise. The
-marginal R-squared \eqn{r \sum_t \phi_t \lambda_t} is the catalog quantity
+marginal R-squared, \eqn{r \sum_t \phi_t \lambda_t} when all leaves
+are open, is the catalog quantity
 \code{<name>\{marginal\}} (a structural zero when the budget has no
 fixed-effect term, which hypothesis tests refuse as a fixed quantity with
 \code{BayesTools_hypothesis_fixed}); the fixed shares and the weights are
@@ -511,10 +517,39 @@ fixed-effect term, which hypothesis tests refuse as a fixed quantity with
 like the terms. Named concentrations of the allocation describe the full
 candidate model, as without a split: they name every term of the budget
 once (a term that the formula lacks, or excludes by a point prior at zero,
-is a valid name whose concentration is unused) and every random unit of the
+is a valid name) and every random unit of the
 formula once (\code{random_intercept}, and each random slope without a fixed
 part by its label). A name that is neither is refused in every formula,
 also one without random units or with every term excluded.
+
+A single \code{inclusion} prior gates every fixed part and random child
+with a positive share in the full model. A named list gates just the
+specified leaves. Use the resolved block name, including any explicit
+name or automatic suffix. For a spike-and-slab total, the slab requires
+at least one open leaf. A fixed share of zero or one leaves the
+corresponding zero part out of the gate law.
+
+Let \eqn{S} be the sum of the full-model fractions of the open leaves.
+Each closed leaf contributes zero. Under \code{"remove"} an open leaf
+keeps its variance from the full model and the realized total is
+\eqn{T = r S / (1 - r + r S)}. Under \code{"redistribute"} every open
+variance is divided by \eqn{S} and \eqn{T = r} when any leaf is open.
+When no leaf is open both totals are zero in the realized model.
+The marginal R-squared is \eqn{T} times the open fixed fraction divided
+by \eqn{S}, or zero when no fixed leaf is open. Unit shares divide the
+sum of their open fractions by \eqn{S} and are missing when the unit
+is closed. Fixed shares and child weights report the full-model split.
+
+A closed random slope has zero SD. The block keeps its full correlation
+prior and correlations involving a zero SD are undefined. To fit one
+configuration for \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}, keep the full formula and
+name the leaves to close in \code{inclusion}, for example
+\code{list("x | g" = prior("spike", list(0)))}. Dropping a slope from
+the formula can change the split and the dimension of the LKJ prior.
+Dropping the fixed part of a slope leaves a random-only unit. Use a
+zero inclusion probability on the fixed leaf to keep the original split.
+A stochastic gate or spike-and-slab total requires a noncentered
+parameterization and precludes bridge sampling.
 
 In a formula with random effects, a split reserves these labels: no
 fixed-effect term or random slope can be labelled \code{random_intercept}
@@ -534,11 +569,12 @@ entry.
 The prior distributions of the budget-owned SDs, of the coefficients of a
 term with random children, and of the marginal R-squared (other than its
 structural zero) are unavailable
-(\code{BayesTools_R2_density_unavailable}); their draws, summaries and
-bridge sampling (also with \code{bridge_context = "marginal"}) are
-available. A split is available only with the exact law, the common
-convention, inherited concentrations and without gates, a spike-and-slab
-total or dilution; structured covariance blocks (\code{cs()},
+(\code{BayesTools_R2_density_unavailable}). If a gate can close part
+of a unit, this also applies to the laws of realized unit shares, the
+realized total under \code{"remove"} and coefficients under
+\code{"redistribute"}. Draws and summaries remain available.
+A split requires the exact law, the common convention and inherited
+concentrations. Dilution, structured covariance blocks (\code{cs()},
 \code{hcs()}, \code{ar1()}, \code{har()}, \code{car()}), a known
 between-group covariance, a homogeneous-SD block whose SD spans several
 units, a random slope of a term with its own prior, SD priors, SD sources
