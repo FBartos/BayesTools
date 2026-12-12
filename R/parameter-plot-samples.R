@@ -33,7 +33,8 @@ parameter_plot_samples <- function(fit, selection, conditional = FALSE, transfor
     stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
   }
   apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "parameter_plot_samples()", fit)
-  selection <- .bt_applied_selection(fit, selection, transform_scaled, apply_modifiers)
+  view <- .bt_applied_selection(fit, selection, transform_scaled, apply_modifiers)
+  selection <- view$selection
   values <- parameter_mixed_posterior(fit, selection, conditional = conditional,
                                       transform_scaled = transform_scaled,
                                       apply_modifiers = FALSE)
@@ -80,7 +81,7 @@ parameter_plot_samples <- function(fit, selection, conditional = FALSE, transfor
   }
   attr(out, "prior_list") <- stats::setNames(list(prior_none()), name)
   class(out) <- c("as_mixed_posteriors", "mixed_posteriors", "list")
-  if(selection$applied_request){
+  if(view$applied){
     out[[1L]] <- .bt_meta_set(out[[1L]], "apply_modifiers", TRUE)
     return(.bt_apply_modifiers_mark_source(.bt_meta_set(out, "apply_modifiers", TRUE), fit))
   }

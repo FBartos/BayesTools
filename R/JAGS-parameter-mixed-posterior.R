@@ -174,7 +174,8 @@ parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
   check_bool(conditional, "conditional", allow_NA = FALSE)
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
   apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "parameter_mixed_posterior()", fit)
-  selection <- .bt_applied_selection(fit, selection, transform_scaled, apply_modifiers)
+  view <- .bt_applied_selection(fit, selection, transform_scaled, apply_modifiers)
+  selection <- view$selection
   if(nrow(selection$quantities) != 1L){
     stop("'selection' must contain exactly one parameter quantity.",
          call. = FALSE)
@@ -185,7 +186,7 @@ parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
     fit         = fit,
     selection   = selection,
     conditional = conditional
-  ), "apply_modifiers", selection$applied_request), fit)
+  ), "apply_modifiers", view$applied), fit)
 }
 
 #' Per-draw gate and point states of a catalog quantity
@@ -494,7 +495,9 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     attr(out, "prior_list") <- .bt_prior_without_multiply_by(
       attr(fit, "prior_list", exact = TRUE)[[key$dependencies]])
   }
-  out <- .posterior_support_set(out, if(applied){
+  out <- .posterior_support_set(out, if(isTRUE(conditional) && identical(plan$kind, "R2_leaves")){
+    .bt_parameter_gate_conditioned_support(quantity$support[[1L]], prior_density)
+  }else if(applied){
     quantity$support[[1L]]
   }else if(isTRUE(conditional) && identical(plan$kind, "point")){
     .bt_parameter_point_conditioned_support(fit, plan, quantity)

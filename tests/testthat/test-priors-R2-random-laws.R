@@ -50,6 +50,11 @@ test_that("a Gaussian mixed budget has the analytic split coefficient, SD and va
       expect_identical(zero$behavior, if(gated) "point_mass" else if(square) "regular" else "zero")
       if(gated) expect_equal(density$points$p, 1 - mass)
       if(name != "mu_x"){
+        if(gated){
+          open <- parameter_mixed_posterior(fit, selected, conditional = TRUE)
+          expect_length(.bt_meta_get(open, "support")$points, 0)
+          expect_equal(selected$quantities$support[[1L]]$points, 0)
+        }
         # Under removal the open leaf has the same BetaPrime law as the
         # ungated leaf. Its SD is the square root of that variable.
         key <- selected$quantities$extraction_key[[1L]]

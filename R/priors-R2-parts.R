@@ -88,7 +88,15 @@
 # same law and plots can defer construction of the display grid.
 .bt_R2_part_component <- function(record, factors, total = NULL, scale = 1){
 
-  if(!length(factors)) return(.bt_R2_total_state_prior(record, total))
+  if(!length(factors)){
+    if(scale == 1) return(.bt_R2_total_state_prior(record, total))
+    # A point split of the sole open term rescales the realized total.
+    state <- list(a = total$a, b = total$b,
+                  product = list(a = numeric(), b = numeric(), total = total, scale = scale))
+    out <- .bt_R2_total_state_prior(record, state)
+    out$truncation$upper <- scale
+    return(out)
+  }
   reduced <- .prior_beta_product_reduce(lapply(factors, function(ab){
     list(alpha = ab[[1L]], beta = ab[[2L]], scale = 1)
   }))
@@ -183,6 +191,9 @@
 
 .bt_R2_part_log_pdf <- function(product, x){
 
+  if(!length(product$a)){
+    return(.bt_R2_total_state_log_pdf(product$total, x / product$scale) - log(product$scale))
+  }
   out <- rep(NA_real_, length(x))
   out[!is.na(x) & (x < 0 | x > product$scale)] <- -Inf
   if(any(x == 0, na.rm = TRUE)) out[which(x == 0)] <- .bt_R2_part_boundary(product, FALSE)
@@ -194,6 +205,9 @@
 
 .bt_R2_part_cdf <- function(product, x, lower.tail){
 
+  if(!length(product$a)){
+    return(.bt_R2_total_state_cdf(product$total, x / product$scale, lower.tail))
+  }
   out <- rep(NA_real_, length(x))
   out[which(x <= 0)] <- if(lower.tail) 0 else 1
   out[which(x >= product$scale)] <- if(lower.tail) 1 else 0

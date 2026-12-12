@@ -171,6 +171,22 @@ test_that("a partially gated split allocates its realized total only to open lea
   }
 })
 
+test_that("a point split scales the realized total even when the other term is removed", {
+  budget <- prior_R2(random = R2_random(fixed_share = prior("point", list(.5))),
+                     inclusion = list(z = prior("point", list(.5))))
+  fit <- .R2_parts_fit(budget, ~ x + z + (0 + x | g), prior_random())
+  # With independent uniform full total T and share S, the contribution
+  # before splitting is T*S when z is open and T*S/(1-T+T*S) otherwise.
+  # At 1/2 their CDFs are (1+log(2))/2 and log(2), respectively.
+  for(name in c("r2(x, fixed)", "r2(x, random)")){
+    expect_equal(.R2_parts_draws(fit, name), .5 * .R2_parts_draws(fit, "r2(x)"))
+    h <- hypothesis_BF(fit, paste0(name, " < .25"), include_probabilities = TRUE)
+    expect_equal(h$prior_prob_alt, .25 + .75 * log(2), tolerance = 1e-6)
+    d <- parameter_prior_density(fit, .R2_parts_select(fit, name))
+    expect_equal(exp(prior_density_ordinate(d, .25)$log_density), 5 * log(2) - 2, tolerance = 1e-6)
+  }
+})
+
 test_that("point splits bound the allocated support and retain structural zero parts", {
 
   for(p in c(0, .3, 1)){

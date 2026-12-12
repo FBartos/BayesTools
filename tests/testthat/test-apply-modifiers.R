@@ -1079,8 +1079,14 @@ test_that("applied correlations are those of the signed effective covariance", {
   for(scale in c(TRUE, FALSE)){
     selection <- am_resolve(fit, correlation(fit, scale), scale, TRUE)
     declared <- am_resolve(fit, correlation(fit, scale), scale)
-    expect_identical(parameter_mixed_posterior(fit, selection, transform_scaled = scale),
-                     parameter_mixed_posterior(fit, declared, transform_scaled = scale))
+    # The values and their law agree. Keep the requested view so a table
+    # of applied quantities does not attempt another conversion.
+    reported <- parameter_mixed_posterior(fit, selection, transform_scaled = scale)
+    original <- parameter_mixed_posterior(fit, declared, transform_scaled = scale, apply_modifiers = FALSE)
+    expect_true(posterior_metadata(reported, "apply_modifiers"))
+    expect_false(posterior_metadata(original, "apply_modifiers"))
+    posterior_metadata(original, "apply_modifiers") <- TRUE
+    expect_identical(reported, original)
     expect_identical(parameter_transform(fit, selection), parameter_transform(fit, declared))
   }
 })

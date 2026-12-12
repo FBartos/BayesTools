@@ -18,8 +18,7 @@
   }, logical(1)))) selection <- .bt_apply_modifiers_declared_rows(fit, selection)
   # Unitless quantities use the declared evaluator in either view. Preserve
   # the requested view so an ensemble never tries to multiply them again.
-  selection$applied_request <- applied && .bt_fit_has_modifiers(fit)
-  selection
+  list(selection = selection, applied = applied && .bt_fit_has_modifiers(fit))
 }
 
 .bt_applied_law_unavailable <- function(name, detail){
