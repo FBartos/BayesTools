@@ -672,6 +672,10 @@ test_that("a multiplier of a pair that is not certified nonzero leaves its corre
                  class = "BayesTools_apply_modifiers_unsupported")
     expect_error(parameter_draws(fit, selection, model_samples = samples[, colnames(samples) != "m", drop = FALSE]),
                  "'m'", class = "BayesTools_apply_modifiers_missing")
+    partial <- samples
+    partial[1L, "m"] <- NA_real_
+    expect_error(parameter_draws(fit, selection, model_samples = partial),
+                 class = "BayesTools_formula_transform_unavailable")
   }
 })
 
@@ -706,6 +710,29 @@ test_that("a multiplier of one side of a pair that is not certified nonzero leav
     am_expect_close(applied[!zero], am_draws(fit, name, scale)[!zero], 1e-10)
     expect_error(parameter_mixed_posterior(fit, am_resolve(fit, name, scale, TRUE), transform_scaled = scale),
                  class = "BayesTools_apply_modifiers_unsupported")
+  }
+})
+
+test_that("a multiple correlation is undefined when either applied SD is zero", {
+
+  sd_prior <- prior("normal", list(0, 0.1), list(0, Inf))
+  scaled <- am_scaled(sd_prior, "m")
+  for(side in c("intercept", "f", "both")){
+    block <- random_block(
+      sd = if(side == "both") scaled else sd_prior,
+      terms = if(side != "both") stats::setNames(list(scaled), side),
+      contrasts = c(f = "meandif"), parameterization = "noncentered")
+    fit <- am_fit_step(~ x + (1 + f | g), prior_random(g = block))
+    zero <- am_posterior(fit)[, "m"] == 0
+    expect_true(any(zero) && any(!zero))
+    name <- "(mu) cor_total(intercept,f)"
+    for(scale in c(FALSE, TRUE)){
+      applied <- am_draws(fit, name, scale, TRUE)
+      expect_identical(is.na(applied), unname(zero))
+      am_expect_close(applied[!zero], am_draws(fit, name, scale)[!zero])
+      expect_error(parameter_mixed_posterior(fit, am_resolve(fit, name, scale, TRUE), transform_scaled = scale),
+                   class = "BayesTools_apply_modifiers_unsupported")
+    }
   }
 })
 
@@ -854,6 +881,56 @@ test_that("allocated SDs and variances are |m| * sd and m^2 * var, and the share
   # the applied SD is that of the latent effects in the model
   am_expect_close(am_draws(fit, "(mu) g: sd(intercept)", TRUE, TRUE),
                   unname(posterior[, grep("^mu__xREx__g_xRE_STDx", colnames(posterior))[1L]]))
+})
+
+test_that("a diagonal block with point SDs in different units keeps its applied values", {
+
+  fit <- am_fit(~ x + diag(1 + x | g),
+    list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1))),
+    prior_random(g = random_block(sd = am_sd_prior(), parameterization = "noncentered",
+      terms = list(intercept = am_scaled(prior("point", list(0.5)), 2),
+                   x = am_scaled(prior("point", list(0.3)), 3)))))
+  scale <- attr(fit, "formula_scale")$mu$mu_x
+  variance <- (2 * 0.5)^2 + (3 * 0.3 * scale$mean / scale$sd)^2
+  name <- "(mu) sd(intercept)"
+  refusal <- tryCatch(am_draws(fit, name), error = identity)
+  expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "random_sd_multiplier")
+  expect_true(all(am_draws(fit, name, FALSE) == 0.5))
+  expect_true(all(am_draws(fit, name, FALSE, TRUE) == 1))
+  am_expect_close(am_draws(fit, name, TRUE, TRUE), rep(sqrt(variance), 200))
+  am_expect_close(am_draws(fit, "(mu) var(intercept)", TRUE, TRUE), rep(variance, 200))
+})
+
+test_that("supplied draws of a parent allocation need no single random-effect block", {
+
+  data <- transform(am_data$data, h = factor(rep(1:5, length.out = am_data$n)))
+  weights <- prior("dirichlet", list(alpha = c(1, 1)))
+  for(modified in c(FALSE, TRUE)){
+    total <- prior("gamma", list(2, 2))
+    if(modified) total <- am_scaled(total, "sigma")
+    fit <- am_fit(~ x + random(1 | g, name = "g", covariance = "diag") +
+                    random(1 | h, name = "h", covariance = "diag") +
+                    random(1 | f, name = "f", covariance = "diag"),
+      list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1))),
+      prior_random(
+        random_variance_allocation("top", c(a = "a", b = "b"), scale = "total_variance",
+                                   weights = weights, sd = total),
+        random_variance_allocation("a", c(g = "g", h = "h"), scale = "total_variance",
+                                   parent = allocation_ref("top", "a"), weights = weights),
+        random_variance_allocation("b", c(f = "f"), scale = "total_variance",
+                                   parent = allocation_ref("top", "b"), inclusion = list(f = prior("beta", list(1, 1))))),
+      formula_data = data)
+    samples <- am_posterior(fit)[10:1, , drop = FALSE]
+    multiplier <- if(modified) samples[, "sigma"] else 1
+    for(name in c("sd_total", "var_total", "var_prop(a)", "var_prop(b)")){
+      quantity <- paste0("(mu) top: ", name)
+      selected <- am_resolve(fit, quantity, FALSE, TRUE)
+      values <- parameter_draws(fit, selected, model_samples = samples)
+      power <- switch(name, sd_total = 1, var_total = 2, 0)
+      am_expect_close(as.numeric(as.matrix(values)), am_draws(fit, quantity, FALSE)[10:1] * multiplier^power)
+    }
+  }
 })
 
 test_that("an R-squared budget applies its multiplier to its coefficients and SDs", {
@@ -1013,15 +1090,39 @@ test_that("the applied catalog has the identifiers of the declared one and names
     draws <- parameter_draws(fit, selection)
     expect_true(posterior_metadata(draws, "apply_modifiers"))
     expect_false(posterior_metadata(parameter_draws(fit, parameter_catalog_resolve(declared, "mu_x")), "apply_modifiers"))
-    # the declared prior is that of the declared parameter
-    expect_identical(parameter_declared_prior(fit, selection),
-                     parameter_declared_prior(fit, parameter_catalog_resolve(declared, "mu_x")))
+    expect_null(parameter_declared_prior(fit, selection))
+    # The applied SD and variance depend on sigma as well as the fitted SD.
+    # Their declared source still carries the original multiplier.
+    for(name in c("(mu) sd(x)", "(mu) var(x)")){
+      selected <- parameter_catalog_resolve(applied, name)
+      expect_identical(selected$quantities$source_type, "composite")
+      source <- scale || name == "(mu) var(x)"
+      original <- parameter_declared_prior(fit, parameter_catalog_resolve(declared, name), source = source)
+      expect_identical(attr(original, "multiply_by"), "sigma")
+      expect_identical(parameter_declared_prior(fit, selected, source = source), original)
+    }
   }
   # a number rescales the support, a parameter leaves it underived
   applied <- parameter_catalog(fit, apply_modifiers = TRUE)
   support <- stats::setNames(applied$quantities$support, applied$quantities$canonical_name)
   expect_null(support[["mu_x"]])
   expect_identical(parameter_catalog_schema()$modifiers, c("declared", "applied"))
+})
+
+test_that("applied variances refuse overflow and underflow of a nonzero multiplier", {
+
+  fit <- am_fits()$applied
+  selection <- am_resolve(fit, "(mu) var(x)", FALSE, TRUE)
+  samples <- am_posterior(fit)[1:2, , drop = FALSE]
+  partial <- samples
+  partial[1L, "sigma"] <- Inf
+  expect_error(parameter_draws(fit, am_resolve(fit, "(mu) sd(intercept)", TRUE, TRUE), model_samples = partial),
+               class = "BayesTools_formula_transform_unavailable")
+  for(value in c(1e160, 1e-170)){
+    samples[1L, "sigma"] <- value
+    expect_error(parameter_draws(fit, selection, model_samples = samples),
+                 "numeric range", class = "BayesTools_formula_transform_unavailable")
+  }
 })
 
 test_that("applied draws are marked on every chain and refused as supplied draws", {
