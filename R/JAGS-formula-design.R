@@ -98,6 +98,7 @@
     is.data.frame(design$source_data) &&
     is.list(design$expression_data) &&
     .bt_formula_expression_specs_valid(design$expression_specs) &&
+    .bt_inline_design_valid(design) &&
     .bt_formula_design_contrast_schema_valid(design)
   if(!isTRUE(valid_schema)){
     .bt_stop_refit_required(
@@ -656,7 +657,11 @@ JAGS_formula_design_matrix <- function(fit, parameter, data = NULL, block = NULL
       # need not be in 'data', nor have its fitted type. The columns are taken
       # from a plain data frame: a one-argument subset of a data.table selects
       # rows and would drop every row of a block without predictors
-      block_predictors <- intersect(all.vars(random_term$term_formula), colnames(data))
+      variables <- all.vars(random_term$term_formula)
+      if(length(fitted_design$inline_predictors)){
+        data <- .bt_inline_data(data, fitted_design$inline_predictors, variables)
+      }
+      block_predictors <- intersect(variables, colnames(data))
       block_data <- as.data.frame(data)[, block_predictors, drop = FALSE]
       data <- .bt_apply_formula_scale_to_data(
         fitted_design   = fitted_design,
@@ -674,7 +679,7 @@ JAGS_formula_design_matrix <- function(fit, parameter, data = NULL, block = NULL
     as.numeric(model_matrix),
     nrow     = nrow(model_matrix),
     ncol     = ncol(model_matrix),
-    dimnames = list(rownames(model_matrix), column_names)
+    dimnames = list(rownames(model_matrix), .bt_inline_display(column_names))
   )
 }
 
@@ -869,7 +874,7 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
     dim = c(length(groups), length(coefficients), nrow(posterior)),
     dimnames = list(
       as.character(random_term$group_labels[groups]),
-      random_term$raw_column_names,
+      .bt_inline_display(random_term$raw_column_names),
       NULL
     )
   )
@@ -1091,8 +1096,10 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' one, and a fixed share fixed to a point) or did not take the same
 #' constants from the data rows and their weights (the metric of each term,
 #' the second moments of the owned blocks, and the log-determinants of a
-#' diluted budget; numbers agree within \code{1e-8}, so that reordered rows
-#' and proportionally rescaled weights are accepted). A rebuilt source with
+#' diluted budget; numbers agree within \code{1e-8}). Reordering rows or
+#' rescaling weights must also preserve the frequency-weighted mean and SD
+#' of every standardized predictor, including those outside the budget.
+#' A rebuilt source with
 #' the name, shape,
 #' and declared \code{inputs} of a fitted \code{parameter_source(values = )}
 #' source of the same block or variance allocation keeps the fitted
@@ -1137,8 +1144,8 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
 #' An explicit \code{"coding"} attribute of \code{formula} that does not give
 #' the carried coding stops with an error of class
 #' \code{BayesTools_formula_transform_unavailable} with reason
-#' \code{"coding_mismatch"}. The check does not cover the standardization of
-#' the predictors or the levels of the grouping factors of random effects and
+#' \code{"coding_mismatch"}. The check does not cover unweighted standardization
+#' or the levels of the grouping factors of random effects and
 #' their order: supply the \code{formula_scale} and \code{data} the draws were
 #' fitted with.
 #' @param data data.frame the formula is fitted to: it determines the factor

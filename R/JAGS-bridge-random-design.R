@@ -695,6 +695,7 @@
       scaled_terms
     )
 
+    predictor_terms <- .bt_inline_scale_terms(predictor_terms, parameter_scale)
     scale_list[[parameter]] <- as.list(stats::setNames(rep(TRUE, length(predictor_terms)), predictor_terms))
   }
 

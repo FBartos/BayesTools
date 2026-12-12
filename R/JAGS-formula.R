@@ -110,7 +110,9 @@
 #' standardized. Scaled
 #' predictors are centered in every fixed and random term, including terms
 #' without a free intercept, so the model is specified on the standardized
-#' scale; see Details.
+#' scale; see Details. If [R2_model()] specifies row weights, all selected
+#' predictors in this formula use the weighted mean and frequency-weighted
+#' sample SD, with variance denominator \code{sum(weights) - 1}.
 #' @param prior_random optional `prior_random()` object defining random-effect
 #' standard-deviation, covariance, monitoring, and prediction policies. Required
 #' when \code{formula} contains random effects.
@@ -365,16 +367,30 @@
 #' correlation, allocation weight or inclusion prior, or a component of a
 #' prior, the attribute is refused with class
 #' \code{BayesTools_random_effects_multiply_by} (see [prior_random()]).
-#' Continuous fixed-effect terms must expand to one design-matrix column.
-#' Matrix-valued continuous predictors are not currently supported.
 #' Fixed formulas support literal data-column names and standard formula
 #' operators, including interaction expansion such as \code{(x + z)^2} with
-#' literal whole degrees from 2 through \code{.Machine$integer.max}. This is
-#' formula expansion, not arithmetic powers; \code{I(x^2)} remains unsupported.
+#' literal whole degrees from 2 through \code{.Machine$integer.max}.
 #' Degree 0 or 1 and symbolic degrees retain the base-R formula refusal.
-#' Dot expansion, \code{offset()}, inline transformations, and
-#' arbitrary calls are rejected; create explicit data columns for transformed
-#' predictors. The BayesTools \code{expression(...)} facility accepts finite
+#'
+#' A numeric column can enter as \code{log(x)}, \code{I(x^2)} or
+#' \code{poly(x, degree)}. Supply a positive integer literal for the degree.
+#' The logarithm needs positive values. The default polynomial basis is
+#' orthogonal on the training rows, as in [stats::poly()]. Prediction uses
+#' the fitted basis even on a single new row. Use \code{raw = TRUE} for
+#' powers of the original column. A polynomial is one term, with one
+#' coefficient per column. For example, assign a prior to \code{"poly(x, 2)"}
+#' with \code{prior("mnormal", list(mean = 0, sd = 1, K = 2))} or include
+#' the term in a [prior_R2()] budget. A budget gate controls the whole
+#' polynomial. A polynomial with multiple columns cannot share a term with
+#' a factor. Other matrix-valued predictors are unavailable.
+#'
+#' Name each transformed predictor by its formula label in the prior list
+#' and in a named \code{formula_scale} list. Standardization follows the
+#' transformation, separately for each basis column. Original-scale designs
+#' and coefficients refer to the unstandardized transformed predictors.
+#' [JAGS_parameter_names()] gives the corresponding JAGS names.
+#' Unsupported calls, dot expansion and \code{offset()} are rejected.
+#' The BayesTools \code{expression(...)} facility accepts finite
 #' numeric constants, formula or model data, JAGS-style \code{i} indexing,
 #' sampled scalar or one-dimensional indexed parameters, arithmetic operators,
 #' and \code{abs()}, \code{exp()}, \code{log()}, or \code{sqrt()}. Expressions
@@ -385,9 +401,8 @@
 #' or declared through \code{add_parameters}; opaque deterministic nodes and
 #' formula-output dependencies are rejected by \code{JAGS_fit()} because their
 #' defining JAGS graph is unavailable during replay.
-#' Random-effect predictors likewise support literal data-column names and
-#' formula operators, but not inline transformations or arbitrary calls.
-#' Create transformed random slopes as explicit data columns. Grouping terms
+#' Random-effect coefficient formulas also support \code{log(x)} and
+#' \code{I(x^2)}. Polynomial random slopes are unavailable. Grouping terms
 #' support variables, \code{:} interactions, and \code{/} nesting.
 #'
 #' Random-effect structures have two left-side grammars. `id()`, `diag()`, and
@@ -464,6 +479,8 @@
 #'   \item \code{"homogeneous_scaled_block"}: a homogeneous-SD random block with
 #'     a standardized slope (see Details; the fields \code{parameter} and
 #'     \code{coordinates} name the formula parameter and the shared SD).
+#'   \item \code{"inline_predictor"}: an invalid transformation, a nonfinite
+#'     value or a prior incompatible with the polynomial dimension.
 #'   \item \code{"basis_dependent_factor_prior"}: the prior of an interaction
 #'     term of two or more factors, of which at least one is coded by a
 #'     mean-difference or orthonormal contrast, depends on the basis of that
@@ -671,6 +688,29 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
 
   # remove the specified response
   formula <- .remove_response(formula)
+  inline <- .bt_inline_formula(formula)
+  if(length(inline$specs)){
+    formula <- inline$formula
+    inline$specs <- .bt_inline_bind(inline$specs, data, rebuild)
+    data <- .bt_inline_data(data, inline$specs, names(inline$specs))
+    prior_list <- .bt_inline_prior_names(prior_list)
+    if(is.list(formula_scale)) names(formula_scale) <- .bt_inline_names(names(formula_scale))
+    if(!is.null(prior_random)){
+      for(i in seq_along(prior_random$blocks)){
+        override <- prior_random$blocks[[i]]$terms
+        if(!is.null(override)) names(prior_random$blocks[[i]]$terms) <- .bt_inline_names(names(override))
+      }
+    }
+    if(length(resolved_random_terms)){
+      for(i in seq_along(resolved_random_terms)){
+        term <- resolved_random_terms[[i]]
+        term$term_formula <- .bt_inline_formula(term$term_formula)$formula
+        term$expr <- .bt_formula_rhs(term$term_formula)
+        term$bar_call[[2L]] <- term$expr
+        resolved_random_terms[[i]] <- term
+      }
+    }
+  }
   formula <- .bt_formula_preserve_random_terms(formula, resolved_random_terms)
   .bt_validate_formula_replay_grammar(formula)
   # store log(intercept) attribute (for models relying on mu = log(intercept) + sum(beta_i * x_i) trick
@@ -685,6 +725,14 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   )
   # store random effects (included later via a formula interface)
   parsed_random_effects <- .bt_formula_random_terms(formula)
+  if(length(inline$specs)){
+    for(block in parsed_random_effects){
+      index <- intersect(all.vars(block$term_formula), names(inline$specs))
+      if(length(index) && block$structure %in% c("cs", "hcs", "ar1", "har", "car")){
+        .bt_inline_stop(.bt_inline_display(index[1L]), "Use literal data columns as a structured index.")
+      }
+    }
+  }
   .bt_validate_random_effect_block_names(parsed_random_effects, prior_random)
   random_effects_compile <- .bt_resolve_random_effects_compile(
     random_effects = parsed_random_effects,
@@ -731,7 +779,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   matrix_predictors <- predictors[vapply(
     predictors,
     function(predictor){
-      is.matrix(data[[predictor]]) && ncol(data[[predictor]]) > 1L
+      is.matrix(data[[predictor]]) && ncol(data[[predictor]]) > 1L && !predictor %in% names(inline$specs)
     },
     logical(1)
   )]
@@ -802,6 +850,18 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       return("continuous")
     }
   })
+  if(length(inline$specs)){
+    for(term in model_terms){
+      components <- strsplit(term, ":", fixed = TRUE)[[1L]]
+      basis <- intersect(components, names(inline$specs))
+      if(any(vapply(inline$specs[basis], function(x) x$degree > 1L, logical(1)))){
+        if(identical(model_terms_type[[term]], "factor")){
+          .bt_inline_stop(.bt_inline_display(term), "A polynomial basis cannot share a term with a factor.")
+        }
+        model_terms_type[[term]] <- "basis"
+      }
+    }
+  }
 
   scale_predictors_type <- .bt_merge_predictor_types(predictors_type, random_predictors_type)
   .bt_validate_formula_scale(formula_scale, scale_predictors_type)
@@ -827,10 +887,15 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
                                        random_effects = length(parsed_random_effects) > 0L)
   R2_owner <- NULL
   R2_weights <- NULL
+  scale_weights <- NULL
   if(!is.null(R2_budgets)){
-    # the row weights of the budgets, from the data as supplied (the
-    # standardization of 'formula_scale' does not reach them)
+    # Budget averages use relative weights. For predictor SDs keep the
+    # original frequencies, including equal counts, before scaling any column.
     R2_weights <- .bt_R2_formula_weights(R2_budgets, data)
+    weight_column <- .bt_R2_weights_name(R2_budgets[[1L]])
+    if(!is.null(weight_column) && (is.null(rebuild) || isTRUE(rebuild$R2_frequency_scaling))){
+      scale_weights <- as.numeric(data[[weight_column]])
+    }
     if(length(parsed_random_effects) > 0L){
       # the budget that owns the random effects resolves its units and random
       # children before it binds its terms (R/priors-R2-random.R)
@@ -872,7 +937,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   # fill in missing priors with defaults based on term type
   if(has_defaults){
     missing_terms <- model_terms[!model_terms %in% names(prior_list)]
-    if(any(model_terms_type[missing_terms] == "continuous") && !is.null(default_continuous_prior)){
+    if(any(model_terms_type[missing_terms] %in% c("continuous", "basis")) && !is.null(default_continuous_prior)){
       default_continuous_prior <- .JAGS_formula_resolve_default_prior(
         default_prior = default_continuous_prior,
         default_name  = "__default_continuous"
@@ -890,7 +955,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
         term_type <- model_terms_type[[term]]
         if(term_type == "factor" && !is.null(default_factor_prior)){
           prior_list[[term]] <- default_factor_prior
-        }else if(term_type == "continuous" && !is.null(default_continuous_prior)){
+        }else if(term_type %in% c("continuous", "basis") && !is.null(default_continuous_prior)){
           prior_list[[term]] <- default_continuous_prior
         }
       }
@@ -899,7 +964,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     .JAGS_check_init_range_unused_default(default_factor_prior, "__default_factor",
       any(model_terms_type[missing_terms] == "factor"), parameter)
     .JAGS_check_init_range_unused_default(default_continuous_prior, "__default_continuous",
-      any(model_terms_type[missing_terms] == "continuous"), parameter)
+      any(model_terms_type[missing_terms] %in% c("continuous", "basis")), parameter)
   }
 
   for(term in intersect(model_terms, names(prior_list))){
@@ -1080,16 +1145,37 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       if(!.bt_should_scale_predictor(formula_scale, continuous)){
         next
       }
+      if(is.matrix(data[[continuous]]) && continuous %in% names(inline$specs)){
+        values <- data[[continuous]]
+        for(j in seq_len(ncol(values))){
+          key <- paste0(continuous, j)
+          x <- values[, j]
+          info <- if(is.null(scale_weights)){
+            list(mean = mean(x), sd = stats::sd(x))
+          }else{
+            .bt_R2_frequency_scale(x, scale_weights, .bt_inline_display(key), weight_column)
+          }
+          if(!is.finite(info$sd) || info$sd <= 0){
+            .bt_inline_stop(.bt_inline_display(key), "Standardization requires a positive finite standard deviation.")
+          }
+          scale_info[[key]] <- info
+          values[, j] <- (x - info$mean) / info$sd
+        }
+        data[[continuous]] <- random_effect_scaled_data[[continuous]] <- values
+        next
+      }
       # Columns are read as vectors: `data[, name]` stays a one-column tibble.
-      scale_info[[continuous]] <- list(
-        mean = mean(data[[continuous]], na.rm = TRUE),
-        sd   = stats::sd(data[[continuous]], na.rm = TRUE)
-      )
+      scale_info[[continuous]] <- if(is.null(scale_weights)){
+        list(mean = mean(data[[continuous]], na.rm = TRUE),
+             sd   = stats::sd(data[[continuous]], na.rm = TRUE))
+      }else{
+        .bt_R2_frequency_scale(data[[continuous]], scale_weights, continuous, weight_column)
+      }
       if(is.na(scale_info[[continuous]]$sd) || !is.finite(scale_info[[continuous]]$sd) || scale_info[[continuous]]$sd <= 0){
         scale_error <- paste0("Cannot standardize predictor '", continuous, "' because its standard deviation must be positive and finite.")
-        # a predictor of the random effects that an R-squared budget owns
-        # (R/priors-R2-random.R) is refused with the budget's condition
-        if(!is.null(R2_owner) && continuous %in% random_variables){
+        # Frequency scaling and budget-owned random predictors use the
+        # budget's condition.
+        if(!is.null(scale_weights) || (!is.null(R2_owner) && continuous %in% random_variables)){
           .bt_R2_stop(scale_error)
         }
         stop(scale_error, call. = FALSE)
@@ -1188,6 +1274,12 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       JAGS_data[[data_name]] <- model_matrix[, term_columns]
       jags_data_names[[model_terms[i]]] <- data_name
 
+    }else if(model_terms_type[i] == "basis"){
+      term_columns <- which(terms_indexes == i)
+      this_prior <- .bt_inline_basis_prior(this_prior, length(term_columns), model_terms[i])
+      data_name <- .bt_dnode_linear_predictor_data_name(parameter, model_terms[i])
+      JAGS_data[[data_name]] <- model_matrix[, term_columns, drop = FALSE]
+      jags_data_names[[model_terms[i]]] <- data_name
     }else if(model_terms_type[i] == "factor"){
 
       # factor variables or interactions with a factor requires factor style prior
@@ -1685,7 +1777,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     jags_name = fixed_jags_names,
     kind = rep("fixed", length(fixed_jags_names)),
     formula_parameter = rep(parameter, length(fixed_jags_names)),
-    term = semantic_model_terms,
+    term = .bt_inline_display(semantic_model_terms),
     role = rep("coefficient", length(fixed_jags_names))
   )
   generated_names <- unique(.bt_parameter_coordinates_base(
@@ -1791,6 +1883,20 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     factor_codes      = if(!identical(coding, "legacy")) factor_codes,
     no_intercept      = design_no_intercept
   )
+  if(length(inline$specs)){
+    output$formula_design$inline_predictors <- inline$specs
+    for(key in names(inline$specs)){
+      output$formula_design$source_data[[key]] <- NULL
+      # Keep the polynomial recurrence with the fitted model frame as
+      # stats::poly() does, so replay can check its basis without new rows.
+      if(!is.null(inline$specs[[key]]$coefs)){
+        attr(output$formula_design$model_frame[[key]], "coefs") <- inline$specs[[key]]$coefs
+      }
+    }
+  }
+  if(!is.null(scale_weights)){
+    output$formula_design$R2_frequency_scaling <- TRUE
+  }
   # The formula syntax is the registered 'linear_predictor' node of the fitted
   # design, followed by the random-effect syntax. It ends with a complete line:
   # JAGS_fit() appends the next formula's syntax directly after it, and the SD

@@ -12,6 +12,15 @@
   }
 
   continuous_predictors <- names(predictors_type[predictors_type == "continuous"])
+  if(standardize && length(fitted_design$inline_predictors)){
+    for(key in intersect(names(fitted_design$inline_predictors), names(data))){
+      if(!is.matrix(data[[key]])) next
+      for(j in seq_len(ncol(data[[key]]))){
+        scale <- param_scale[[paste0(parameter, "_", key, j)]]
+        if(!is.null(scale)) data[[key]][, j] <- (data[[key]][, j] - scale$mean) / scale$sd
+      }
+    }
+  }
   scaled_predictors <- .formula_scale_strip_prefix(names(param_scale), parameter)
   continuous_predictors <- unique(c(continuous_predictors, scaled_predictors))
   if(length(continuous_predictors) == 0L){
@@ -98,6 +107,10 @@
   # (an unmonitored expression-point SD multiplier is replayed from its parents)
   posterior <- .bt_random_effect_materialize_sd_multipliers(
     posterior, fitted_design, prior_list, selected_random_effects)
+  if(length(fitted_design$inline_predictors)){
+    variables <- unlist(lapply(selected_random_effects, function(term) all.vars(term$term_formula)))
+    data <- .bt_inline_data(data, fitted_design$inline_predictors, variables)
+  }
   random_data <- .bt_apply_formula_scale_to_data(
     fitted_design = fitted_design,
     data = data,

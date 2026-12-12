@@ -2127,6 +2127,9 @@ random_effects_marginal_variance_factors <- function(
     random_data <- if(structure %in% c("cs", "hcs", "ar1", "car", "har")){
       data
     }else{
+      if(length(design$inline_predictors)){
+        data <- .bt_inline_data(data, design$inline_predictors, all.vars(random_term$term_formula))
+      }
       .bt_random_effect_marginal_covariance_scaled_data(
         design = design,
         data = data

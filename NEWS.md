@@ -11,6 +11,7 @@
 - `prior()` refuses a truncation that keeps less than 1e-8 of the mass of a continuous prior, and so does `JAGS_formula()` for a structured correlation prior restricted to its valid range
 
 ### Features
+- `JAGS_formula()` accepts `log(x)`, `I(x^2)` and fixed-effect `poly()` terms and reuses the fitted polynomial basis for prediction
 - `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does
@@ -20,7 +21,7 @@
 - `prior_R2()` gains `dilution`, which weights inclusion by design redundancy and supports more than 12 gates
 - `JAGS_estimates_table()` records per-chain inclusion frequencies and transitions for diluted budgets
 - `prior_R2()` gains `random = R2_random()`, with which a budget also allocates the variance of the random effects of its formula and owns their SDs
-- `R2_model()` gains `weights`: a row of weight w counts as w observations of a `prior_R2()` budget, such as the trials of binomial rows
+- `R2_model(weights = )` counts a row of weight w as w observations for `prior_R2()` budgets and predictor standardization
 - `prior_R2(total = parameter_source("tau"))` allocates the square of an SD parameter of the model that has its own prior, such as the total heterogeneity of a meta-analysis, in place of an R-squared
 - `random_variance_allocation()` gains `gate_action`: `"redistribute"` divides the variance of closed components among the open ones instead of removing it
 - `multiply_by` on random-effect SD priors states the prior in units of the multiplier (a number or a model parameter such as `"sigma"`)

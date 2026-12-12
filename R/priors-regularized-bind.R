@@ -48,7 +48,7 @@
   })
   members <- lapply(specs, function(spec){
     if(is.null(spec$terms)) return(NULL)
-    indices <- match(keys(spec$terms), keys(terms))
+    indices <- match(keys(.bt_inline_names(spec$terms)), keys(terms))
     if(anyNA(indices)){
       stop("Unknown regularization term '", spec$terms[which(is.na(indices))[1L]],
            "'. Supply a non-intercept term of this formula.", call. = FALSE)

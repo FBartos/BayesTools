@@ -1102,12 +1102,15 @@ metric by its scales `sqrt(diag)` relatively and its correlations absolutely
 second moments relatively, and a diluted budget's `log_D` by difference when
 both have one. Above the table size compare the column owners and the
 projected Gram in the original block frames (the polar factors remove
-singular-vector signs and rotations). So reordered rows and rescaled weights pass, and other data
+singular-vector signs and rotations). Reordered rows and rescaled weights pass only if they also
+preserve the frequency-weighted standardization of every predictor in the
+formula (including terms outside the budget). Compare SDs relatively and
+mean differences in units of the fitted SD at the same tolerance. Other data
 constants, another positional order, gated set or source are refused (owned
 blocks under different terms may be listed in another order, random-only
 units may not); a formula without a budget keeps accepting reordered terms.
 The returned draws carry the supplied budgets, as the other supplied priors.
-The design check does not cover the standardization or the grouping-factor
+The design check does not cover unweighted standardization or the grouping-factor
 levels and their order; the caller supplies the `formula_scale` and data the
 draws were fitted with. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
@@ -1339,7 +1342,16 @@ priors.
 Formula design metadata is authoritative for fixed and random terms. Fixed
 and random coefficient formulas may use literal whole interaction-expansion
 degrees from 2 through `.Machine$integer.max`, such as `(x + z)^2`. This is the
-formula expansion operator, not arithmetic `I(x^2)` or expression arithmetic.
+formula expansion operator. `I(x^2)` is an arithmetic square. The compiler
+lowers `log(x)`, `I(x^2)` and fixed `poly(x, degree, raw = )` terms to
+JAGS-safe names before any formula operations. The source columns,
+declarations and fitted orthogonal basis coefficients are stored in
+`inline_predictors`. Prediction and bridge rebuilds replay the stored
+basis before standardizing, with no lookup in a caller environment.
+Each polynomial is one term with one vector of coefficients and, when
+gated, one inclusion event. The design assignment and prior owner stay
+intact. Its individual numeric columns have separate entries in the
+unscaling map, which uses the unstandardized basis as original units.
 Public degree 0/1 and symbolic powers retain the existing base-R terms refusal;
 fractional degrees retain the grammar refusal. Do not reorder formula parsing.
 Every factor prior carries complete factor metadata (levels, level names,

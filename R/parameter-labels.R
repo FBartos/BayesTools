@@ -343,6 +343,7 @@ parameter_labels <- function(x, style = c("selector", "table", "plot", "warning"
     )
   }, character(1))
 
+  if(style != "selector") out <- .bt_inline_display(out)
   unname(out)
 }
 
@@ -1045,7 +1046,7 @@ parameter_labels <- function(x, style = c("selector", "table", "plot", "warning"
       selector          = parameter
     ))
   }
-  if(!nzchar(formula_parameter) || is.prior.vector(prior)){
+  if(!nzchar(formula_parameter) || (is.prior.vector(prior) && is.null(attr(prior, "basis_dim", exact = TRUE)))){
     return(.bt_label_parts(parameter, selector = parameter))
   }
 

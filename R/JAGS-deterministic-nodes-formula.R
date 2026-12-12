@@ -35,6 +35,7 @@
                                             columns, prior,
                                             log = FALSE){
 
+  if(!is.null(attr(prior, "basis_dim", exact = TRUE))) type <- "basis"
   list(
     parameter = parameter,
     model_term = model_term,
@@ -51,6 +52,9 @@
 # Coordinate names of a fixed term's coefficients.
 .bt_dnode_linear_predictor_coefficient_names <- function(term){
 
+  if(identical(term$type, "basis")){
+    return(paste0(term$name, "[", seq_along(term$columns), "]"))
+  }
   if(identical(term$type, "factor") && .get_prior_factor_levels(term$prior) > 1L){
     return(paste0(term$name, "[", seq_len(.get_prior_factor_levels(term$prior)), "]"))
   }
