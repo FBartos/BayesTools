@@ -1211,7 +1211,7 @@
 #'   The model's [hypothesis_provider()] must declare the capability
 #'   (\code{apply_modifiers_capable}; class
 #'   \code{BayesTools_apply_modifiers_provider}); a model without a modifier
-#'   gives the declared result. Defaults to \code{FALSE}.
+#'   gives the declared result. Defaults to \code{TRUE}.
 #'   For stored marginal means the provider's default applies when the
 #'   argument is omitted. Their units are set when the means are computed.
 #' @param conditional whether to test each quantity within its inclusion event
@@ -1267,7 +1267,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
                                 n_samples = 10000, include_densities = FALSE,
                                 include_probabilities = FALSE, include_method = FALSE,
                                 parameter = NULL, conditional_omitted = FALSE,
-                                apply_modifiers = FALSE, include_pairwise = FALSE){
+                                apply_modifiers = TRUE, include_pairwise = FALSE){
 
   provider <- hypothesis_provider(object)
   .hypothesis_model_validate_provider(provider)

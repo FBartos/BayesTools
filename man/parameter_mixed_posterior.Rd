@@ -9,7 +9,7 @@ parameter_mixed_posterior(
   selection,
   conditional = FALSE,
   transform_scaled = TRUE,
-  apply_modifiers = FALSE
+  apply_modifiers = TRUE
 )
 }
 \arguments{

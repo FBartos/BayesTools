@@ -10,8 +10,10 @@ test_that("actual multiplier fits preserve predictors, gates and physical rows",
   ordinary <- as_mixed_posteriors(fit, "sigma", transform_scaled = TRUE)
   expect_identical(as.numeric(ordinary$sigma), unname(source[, "sigma"]))
   expect_null(.bt_formula_state_get(ordinary))
-  original <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), transform_scaled = TRUE)
-  fitted <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"))
+  expect_error(as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), transform_scaled = TRUE),
+               class = "BayesTools_apply_modifiers_gated")
+  original <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), transform_scaled = TRUE, apply_modifiers = FALSE)
+  fitted <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), apply_modifiers = FALSE)
   expect_equal(as.numeric(original$mu_intercept), 5 - 4 * source[, "sigma"], tolerance = 1e-12)
   expect_equal(as.numeric(original$mu_x), rep(.2, nrow(source)), tolerance = 1e-14)
   for(at in c(0, 1)){
@@ -26,7 +28,8 @@ test_that("actual multiplier fits preserve predictors, gates and physical rows",
   expect_identical(.posterior_atoms_get(row)$mass, mean(source[, "sigma_indicator"] == 1))
   expect_identical(.posterior_support_get(row)$bounds, c(5, Inf))
   expect_identical(.posterior_components_get(row)$index, as.integer(source[, "sigma_indicator"]))
-  conditional <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "sigma"), conditional = "sigma")
+  conditional <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "sigma"), conditional = "sigma",
+                                      apply_modifiers = FALSE)
   selected <- conditional[c("mu_intercept", "mu_x")]
   positive <- which(source[, "sigma_indicator"] == 2)
   expect_identical(.bt_formula_state_get(selected)$draw_index, positive)
@@ -34,7 +37,8 @@ test_that("actual multiplier fits preserve predictors, gates and physical rows",
   expect_equal(as.numeric(row), 5 + 2 * source[positive, "sigma"], tolerance = 1e-12)
   expect_length(.posterior_atoms_get(row)$mass, 0L)
   view <- JAGS_with_draws(fit, fit$mcmc)
-  expect_identical(as.numeric(as_mixed_posteriors(view, "mu_intercept", transform_scaled = TRUE)$mu_intercept),
+  expect_identical(as.numeric(as_mixed_posteriors(view, "mu_intercept", transform_scaled = TRUE,
+                                                apply_modifiers = FALSE)$mu_intercept),
     as.numeric(original$mu_intercept))
   expect_error(JAGS_extend(view), class = "BayesTools_draws_view_unavailable")
 })

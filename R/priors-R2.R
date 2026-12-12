@@ -813,7 +813,7 @@
 #' inference$mu_f$BF
 #'
 #' # posterior summaries in residual-SD units, with factor levels
-#' runjags_estimates_table(models[[2]]$fit, transform_factors = TRUE)
+#' runjags_estimates_table(models[[2]]$fit, transform_factors = TRUE, apply_modifiers = FALSE)
 #'
 #' # implied prior distributions: the total R-squared and a coefficient
 #' priors <- attr(models[[2]]$fit, "prior_list")

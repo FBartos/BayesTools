@@ -9,7 +9,7 @@ parameter_plot_samples(
   selection,
   conditional = FALSE,
   transform_scaled = TRUE,
-  apply_modifiers = FALSE
+  apply_modifiers = TRUE
 )
 }
 \arguments{
@@ -21,8 +21,8 @@ parameter_plot_samples(
 
 \item{transform_scaled}{Whether to request the original predictor scale.
 A pure rescaling of an R2 term transforms the draws, their weights on
-the fitted coordinates, and their prior together. The coefficient
-remains in residual-SD units per original predictor unit.
+the fitted coordinates, and their prior together. For residual-SD
+units, select the declared coefficient and set \code{apply_modifiers = FALSE}.
 When an original-scale R2 coefficient mixes dependent fitted terms with
 no supported prior law, the method raises \code{BayesTools_R2_density_unavailable}.
 An ordinary scalar fixed coefficient is transformed using the formula

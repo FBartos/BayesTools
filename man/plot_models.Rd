@@ -107,6 +107,8 @@ are always plotted as differences from the grand mean).
 Ordered factors use the retained semantic level effects, omitting their
 zero-design reference rows, and per-model transformed level summaries.
 The model-averaged estimate uses the selected scalar level draws.
+Individual estimates use the same declared coefficient units as
+\code{\link[=mix_posteriors]{mix_posteriors()}}, including when the supplied summary applied a multiplier.
 With \code{prior = FALSE}, no prior means or intervals are computed or
 transformed; model
 probabilities and Bayes factors remain available for updating labels.

@@ -22,7 +22,7 @@ hypothesis_BF_model(
   include_method = FALSE,
   parameter = NULL,
   conditional_omitted = FALSE,
-  apply_modifiers = FALSE,
+  apply_modifiers = TRUE,
   include_pairwise = FALSE
 )
 }
@@ -110,7 +110,9 @@ method, \code{NULL} or another estimator is refused with class
 The model's \code{\link[=hypothesis_provider]{hypothesis_provider()}} must declare the capability
 (\code{apply_modifiers_capable}; class
 \code{BayesTools_apply_modifiers_provider}); a model without a modifier
-gives the declared result. Defaults to \code{FALSE}.}
+gives the declared result. Defaults to \code{TRUE}.
+For stored marginal means the provider's default applies when the
+argument is omitted. Their units are set when the means are computed.}
 
 \item{include_pairwise}{whether to add the pairwise Bayes factors of the
 statements with more than two hypotheses as a second table (see

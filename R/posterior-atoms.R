@@ -1683,7 +1683,7 @@ posterior_atoms_free <- function(x){
     }, logical(1))]
     requested <- fixed[fixed %in% union(contributors, intersect(names(samples), fixed))]
     raw <- as_mixed_posteriors(model, unique(c(requested, intersect(conditional, names(prior_list)))),
-      conditional, conditional_rule, transform_scaled = FALSE, n_prior_samples = n_grid)
+      conditional, conditional_rule, transform_scaled = FALSE, n_prior_samples = n_grid, apply_modifiers = FALSE)
     projections <- .bt_ordered_formula_projections(raw, weights,
       transform$source_transforms[transform$source_transforms != "identity"], weight_space = "coefficient")
     .bt_ordered_attach_linear_view(x, projections, weights, raw)
@@ -1742,7 +1742,7 @@ posterior_atoms_free <- function(x){
         any(active %in% .prior_linear_prior_columns(parameter, prior_list[[parameter]]))
       }, logical(1))]
       raw <- as_mixed_posteriors(model, unique(c(contributors, intersect(conditional, names(prior_list)))),
-        conditional, conditional_rule, transform_scaled = FALSE, n_prior_samples = n_grid)
+        conditional, conditional_rule, transform_scaled = FALSE, n_prior_samples = n_grid, apply_modifiers = FALSE)
       plan <- .posterior_atoms_formula_plan(raw, prior_list, R2_gates = TRUE)
       if(!is.null(plan)){
         atoms <- .posterior_atoms_joint_linear(prior_list, plan, weights,

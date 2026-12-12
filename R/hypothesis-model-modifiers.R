@@ -156,7 +156,7 @@
   if(anyNA(index)){
     .hypothesis_model_stop(.hypothesis_model_unknown_level_refusal(names(coefficients)[is.na(index)][[1L]], plan$label))
   }
-  catalog <- parameter_catalog(fit, transform_scaled = plan$transform_scaled)
+  catalog <- parameter_catalog(fit, transform_scaled = plan$transform_scaled, apply_modifiers = FALSE)
   q <- catalog$quantities
   rows <- q[match(levels$quantity_id[index], q$quantity_id), , drop = FALSE]
   weights <- lapply(rows$extraction_key, function(key){

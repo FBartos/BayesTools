@@ -382,7 +382,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
                                      random_effects_metadata = FALSE,
                                      remove_random_effects = NULL, keep_random_effects = NULL,
                                      remove_random_structures = NULL, keep_random_structures = NULL,
-                                     apply_modifiers = FALSE){
+                                     apply_modifiers = TRUE){
 
   # most of the code is shared with .diagnostics_plot_data function (keep them in sync on update)
 
@@ -1040,7 +1040,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   if(apply_modifiers){
     footnotes <- c(footnotes, .bt_applied_table_note(catalog$quantities, parameter_names, colnames(model_samples)))
   }else{
-    catalog <- parameter_catalog(fit)
+    catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
   }
   definedness <- catalog$quantities$definedness[match(parameter_names, catalog$quantities$canonical_name)]
   shares <- which(definedness %in% c("term_included", "positive_block_variance", "allocation_active"))
@@ -1514,7 +1514,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
   BF_log_values <- numeric()
   parameter_roles <- character()
   event_ids <- character()
-  quantities <- if(!is.null(attr(fit, "parameter_map", exact = TRUE))) parameter_catalog(fit)$quantities
+  quantities <- if(!is.null(attr(fit, "parameter_map", exact = TRUE))) parameter_catalog(fit, apply_modifiers = FALSE)$quantities
   row_labels <- character()
 
   for(par in names(prior_list)){
@@ -1879,7 +1879,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     prior_event <- list(included = NULL, unconditioned = FALSE)
     if(identical(summary_type, "var_prop") && identical(allocation$target, "sd_component") &&
        identical(allocation$scale, "mean_variance")){
-      if(is.null(quantities)) quantities <- parameter_catalog(fit)$quantities
+      if(is.null(quantities)) quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
       quantity <- quantities[match(parameter_name, quantities$canonical_name), , drop = FALSE]
       plan <- .bt_parameter_gate_plan(fit, quantity, supplied = colnames(raw_model_samples))
       if(!length(plan$event_gates)) next
@@ -1895,7 +1895,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
       gate_names <- character()
     }else if(summary_type %in% c("sd", "var", "cor", "cor_total")){
       if(is.null(quantities)){
-        quantities <- parameter_catalog(fit)$quantities
+        quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
       }
       prior_event <- .bt_random_effect_summary_prior_event(
         parameter_name    = parameter_name,
@@ -2167,7 +2167,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
 # allocation indicator 'indicator_name'.
 .bt_random_allocation_inference_parts <- function(fit, indicator_name){
 
-  quantities <- parameter_catalog(fit)$quantities
+  quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
   matches <- quantities$role == "random_inclusion" & vapply(
     quantities$extraction_key,
     function(key){

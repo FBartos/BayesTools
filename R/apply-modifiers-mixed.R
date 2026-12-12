@@ -3,7 +3,7 @@
 # composite of several rows of a covariance matrix.
 .bt_applied_mixed_quantities <- function(fit, catalog){
 
-  fitted <- parameter_catalog(fit, transform_scaled = FALSE)$quantities
+  fitted <- parameter_catalog(fit, transform_scaled = FALSE, apply_modifiers = FALSE)$quantities
   columns <- vapply(fitted$extraction_key, function(key){
     if(isTRUE(key$evaluator %in% c("sd", "allocation_sd")) && length(key$source_parameter)){
       return(key$source_parameter)

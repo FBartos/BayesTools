@@ -2259,6 +2259,9 @@ with `parameter_diagnostic_owner()` and pass its owner to `JAGS_diagnostics()`.
 The catalog and selection header also records `modifiers`: `"declared"`
 (the parameters as their priors declare them) or `"applied"`
 (`parameter_catalog(fit, apply_modifiers = TRUE)`, `R/apply-modifiers.R`).
+Applied quantities are the default. On a fit without modifiers either
+setting returns the declared view. Read monitored coordinates with an
+explicit `apply_modifiers = FALSE` before applying any formula multiplier.
 The applied catalog has the ids, names and aliases of the declared one, built
 from it per scale and kept in the parameter-map runtime cache; each modified
 row carries `extraction_key$modifier` (route, declarations, nodes, label,

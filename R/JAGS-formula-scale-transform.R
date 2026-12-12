@@ -436,6 +436,16 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     column_names   = NULL,
     seed           = seed
   ) else matrix(numeric(), n_samples, 0L, dimnames = list(NULL, character()))
+  # A multivariate point has one common location. Retain the unindexed
+  # location when explicitly requested, alongside any coordinate requests.
+  for(owner in intersect(setdiff(column_names, colnames(prior_samples)), names(generation_priors))){
+    prior <- generation_priors[[owner]]
+    if(is.prior.point(prior) && is.prior.vector(prior) && !is.prior.factor(prior) &&
+       length(prior$parameters$location) == 1L){
+      prior_samples <- cbind(prior_samples, matrix(prior$parameters$location, n_samples, 1L,
+                                                   dimnames = list(NULL, owner)))
+    }
+  }
   # Each generator keeps the requested columns only; the columns it drops
   # (primitives that a later generator or the transform still reads) are
   # carried along.

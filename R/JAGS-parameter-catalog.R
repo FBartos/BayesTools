@@ -233,10 +233,9 @@
 #'
 #' `parameter_prior_density()` constructs a deterministic
 #' `prior_linear_density` for supported map-defined quantities: fitted
-#' coordinates and factor levels (the weighted sum of their fitted
-#' coordinates under the fitted prior, whose `multiply_by` scales enter only
-#' the linear predictor; structural levels are point masses at their fixed
-#' value), one-to-one transformations, Dirichlet allocation marginals, and
+#' coordinates and factor levels (weighted sums of their fitted coordinates
+#' with `multiply_by` applied by default, or in the prior's units with
+#' `apply_modifiers = FALSE`), one-to-one transformations, Dirichlet allocation marginals, and
 #' allocation-derived component SDs. Variance proportions are conditional on
 #' an active allocation. They describe the relative gated weights, so their
 #' prior law is the same under every accepted scale prior, owned or external,
@@ -374,7 +373,7 @@
 #'   standardized predictors (`FALSE`), as for [parameter_mixed_posterior()].
 #' @param apply_modifiers for the catalog of a fitted model, whether its
 #'   quantities have the formula modifiers of their priors (`multiply_by`)
-#'   applied (`TRUE`) or are the declared parameters (`FALSE`, the default).
+#'   applied (`TRUE`, the default) or are the declared parameters (`FALSE`).
 #'   With `TRUE`, `parameter_draws()` of a selection from the catalog returns
 #'   a fixed coefficient or factor cell with a multiplier `m` as `m * beta`
 #'   (also the total of an ordered prior, the slab value of a spike-and-slab
@@ -504,17 +503,16 @@ parameter_catalog <- function(object, ...){
 #' @rdname parameter_catalog
 #' @exportS3Method parameter_catalog BayesTools_fit
 parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE,
-                                             apply_modifiers = FALSE, ...){
+                                             apply_modifiers = TRUE, ...){
 
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
   check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
   JAGS_validate_fit_contract(object, requires = "parameter_map")
   predictor_scale <- if(transform_scaled) "original" else "fitted"
   map <- if(transform_scaled) parameter_map(object) else .bt_parameter_fitted_map(object)
-  if(!apply_modifiers){
+  if(!.bt_apply_modifiers_resolve(apply_modifiers, "parameter_catalog()", object)){
     return(.bt_parameter_map_catalog(map, predictor_scale = predictor_scale))
   }
-  .bt_apply_modifiers_record_check(object)
 
   .bt_parameter_map_catalog(
     .bt_parameter_applied_map(object, map, predictor_scale),

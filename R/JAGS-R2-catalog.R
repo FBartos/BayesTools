@@ -975,7 +975,7 @@
 
     # The canonical event IDs and labels are shared with direct selections.
     if(!raw && !remove_inclusion && !is.null(core)){
-      quantities <- parameter_catalog(fit)$quantities
+      quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
       if(need_total_event){
         event <- .bt_R2_event_quantity(quantities, record)
         column <- event$canonical_name

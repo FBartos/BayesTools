@@ -1646,7 +1646,7 @@ parameter_labels <- function(x, style = c("selector", "table", "plot", "warning"
 
   remaining <- vapply(out, is.null, logical(1))
   if(any(remaining) && has_map){
-    quantities <- parameter_catalog(fit)$quantities
+    quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
     quantities <- quantities[quantities$provider == "BayesTools", , drop = FALSE]
     catalog_rows <- match(columns, quantities$canonical_name)
     from_catalog <- remaining & !is.na(catalog_rows)

@@ -170,7 +170,7 @@
 #'   [posterior_metadata()], [posterior_atoms_free()]
 #' @export
 parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
-                                      transform_scaled = TRUE, apply_modifiers = FALSE){
+                                      transform_scaled = TRUE, apply_modifiers = TRUE){
 
   if(!inherits(fit, "BayesTools_fit")){
     stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)

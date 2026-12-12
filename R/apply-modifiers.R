@@ -1118,7 +1118,8 @@
 # selection 'selection') with the quantities of 'selection'.
 .bt_apply_modifiers_declared_rows <- function(fit, selection){
 
-  catalog <- parameter_catalog(fit, transform_scaled = identical(selection$predictor_scale, "original"))
+  catalog <- parameter_catalog(fit, transform_scaled = identical(selection$predictor_scale, "original"),
+                               apply_modifiers = FALSE)
   rows <- match(selection$quantity_id, catalog$quantities$quantity_id)
 
   .bt_parameter_selection_new(catalog, catalog$quantities[rows, , drop = FALSE])

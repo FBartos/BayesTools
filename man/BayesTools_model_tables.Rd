@@ -56,7 +56,7 @@ runjags_estimates_table(
   keep_random_effects = NULL,
   remove_random_structures = NULL,
   keep_random_structures = NULL,
-  apply_modifiers = FALSE
+  apply_modifiers = TRUE
 )
 
 runjags_inference_table(
@@ -100,7 +100,7 @@ JAGS_estimates_table(
   keep_random_effects = NULL,
   remove_random_structures = NULL,
   keep_random_structures = NULL,
-  apply_modifiers = FALSE
+  apply_modifiers = TRUE
 )
 
 JAGS_inference_table(
@@ -465,7 +465,7 @@ For applied samples request \code{TRUE}. Declared samples of a model
 with modifiers require the stored fitted state of their multiplier
 draws for conversion. Otherwise recreate the samples with
 \code{as_mixed_posteriors(..., apply_modifiers = TRUE)}. The table
-identifies the multipliers in a footnote. Defaults to \code{FALSE}.}
+identifies the multipliers in a footnote. Defaults to \code{TRUE}.}
 
 \item{logBF}{whether the Bayes factor should be on log scale. When model
 inference objects store log-space inclusion Bayes factors, log-scale

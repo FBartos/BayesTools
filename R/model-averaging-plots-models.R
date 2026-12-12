@@ -6,6 +6,8 @@
 #' Ordered factors use the retained semantic level effects, omitting their
 #' zero-design reference rows, and per-model transformed level summaries.
 #' The model-averaged estimate uses the selected scalar level draws.
+#' Individual estimates use the same declared coefficient units as
+#' [mix_posteriors()], including when the supplied summary applied a multiplier.
 #' With \code{prior = FALSE}, no prior means or intervals are computed or
 #' transformed; model
 #' probabilities and Bayes factors remain available for updating labels.
@@ -92,13 +94,14 @@ plot_models.default <- function(x, samples, inference, parameter, plot_type = "b
   }
 
   # extract the objects
-  models_summary   <- lapply(model_list, function(m)m[["fit_summary"]])
+  .bt_apply_modifiers_supplied_check(samples, "samples")
   models_inference <- lapply(model_list, function(m)m[["inference"]])
   total_inference  <- inference[[parameter]]
   total_samples    <- samples[[parameter]]
   prior_list       <- attr(total_samples, "prior_list")
 
   # deal with factors
+  transform_levels <- FALSE
   if(inherits(total_samples, "mixed_posteriors.factor")){
 
     # make sure that the orthonormal/meandif priors are transformed to differences from the mean
@@ -114,15 +117,24 @@ plot_models.default <- function(x, samples, inference, parameter, plot_type = "b
       if(ordered){
         total_samples <- .transformed_factor_drop_structural_levels(total_samples)
       }
-      # transform the model summaries
-      if(!all(vapply(models_summary, function(m) all(colnames(total_samples) %in% attr(m, "parameters")), logical(1)))){
-        models_summary <- lapply(model_list, function(m) JAGS_estimates_table(m[["fit"]], transform_factors = TRUE))
-      }
+      transform_levels <- TRUE
 
     }
 
     parameter <- colnames(total_samples)
   }
+
+  # A supplied summary can have the requested columns in applied units.
+  # The model mixture and its priors are always in declared units.
+  models_summary <- lapply(model_list, function(model){
+    fit <- model[["fit"]]
+    summary <- model[["fit_summary"]]
+    if(.bt_fit_has_modifiers(fit) || (transform_levels && !all(parameter %in% attr(summary, "parameters")))){
+      return(JAGS_estimates_table(fit, transform_factors = transform_levels,
+                                  apply_modifiers = FALSE, remove_diagnostics = TRUE))
+    }
+    summary
+  })
 
   # prepare nice parameter names
   if(is.null(par_name)){

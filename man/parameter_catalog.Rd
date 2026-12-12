@@ -18,12 +18,7 @@
 \usage{
 parameter_catalog(object, ...)
 
-\method{parameter_catalog}{BayesTools_fit}(
-  object,
-  transform_scaled = TRUE,
-  apply_modifiers = FALSE,
-  ...
-)
+\method{parameter_catalog}{BayesTools_fit}(object, transform_scaled = TRUE, apply_modifiers = TRUE, ...)
 
 parameter_catalog_schema()
 
@@ -71,7 +66,7 @@ standardized predictors (\code{FALSE}), as for \code{\link[=parameter_mixed_post
 
 \item{apply_modifiers}{for the catalog of a fitted model, whether its
 quantities have the formula modifiers of their priors (\code{multiply_by})
-applied (\code{TRUE}) or are the declared parameters (\code{FALSE}, the default).
+applied (\code{TRUE}, the default) or are the declared parameters (\code{FALSE}).
 With \code{TRUE}, \code{parameter_draws()} of a selection from the catalog returns
 a fixed coefficient or factor cell with a multiplier \code{m} as \code{m * beta}
 (also the total of an ordered prior, the slab value of a spike-and-slab
@@ -405,10 +400,9 @@ keep it by copying the element with
 
 \code{parameter_prior_density()} constructs a deterministic
 \code{prior_linear_density} for supported map-defined quantities: fitted
-coordinates and factor levels (the weighted sum of their fitted
-coordinates under the fitted prior, whose \code{multiply_by} scales enter only
-the linear predictor; structural levels are point masses at their fixed
-value), one-to-one transformations, Dirichlet allocation marginals, and
+coordinates and factor levels (weighted sums of their fitted coordinates
+with \code{multiply_by} applied by default, or in the prior's units with
+\code{apply_modifiers = FALSE}), one-to-one transformations, Dirichlet allocation marginals, and
 allocation-derived component SDs. Variance proportions are conditional on
 an active allocation. They describe the relative gated weights, so their
 prior law is the same under every accepted scale prior, owned or external,

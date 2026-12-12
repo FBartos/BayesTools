@@ -80,9 +80,9 @@
     b <- scale$parameters$scale
     if(what == "pdf"){
       # For a density the Jacobian G/b itself removes the singularity.
-      integrand <- function(g){
-        weight <- stats::dgamma(g, shape = 1 + a, log = TRUE) + log(a) - log(b)
-        exp(weight + evaluate(y * g / b))
+      integrand <- function(u){
+        weight <- stats::dgamma(u, shape = 1 + a, log = TRUE) + log(a) - log(b)
+        exp(weight + evaluate(y * u / b))
       }
       breaks <- sort(unique(c(0, b / y, 1, Inf)))
     }else{
@@ -99,8 +99,8 @@
       breaks <- sort(unique(c(0, (b / y)^a, 1, 10^a, Inf)))
     }
   }else{
-    integrand <- function(p){
-      s <- abs(quant(scale, p))
+    integrand <- function(u){
+      s <- abs(quant(scale, u))
       if(any(!is.finite(s) | s == 0)) .bt_R2_density_stop_unavailable(
         "The R-squared multiplier quantiles are outside the usable range. Check the multiplier prior.")
       value <- evaluate(.bt_R2_density_standardize(y, s))

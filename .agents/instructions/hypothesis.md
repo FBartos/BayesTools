@@ -20,7 +20,9 @@ posterior and its contribution law. A nonzero point involving a stochastic
 multiplier needs an explicit `density_method = "KDE"` request. Consumers
 must preserve that distinction when choosing a provider default. Region
 tests use the applied law without a display grid. An improper multiplier
-prior makes prior-dependent tests unavailable. The default remains `FALSE`.
+prior makes prior-dependent tests unavailable. The fit default is `TRUE`.
+Stored marginal means keep the units of their provider. Consumers that
+apply their own multipliers request `FALSE` explicitly.
 
 ## Files
 

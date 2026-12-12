@@ -118,7 +118,7 @@
 #' with modifiers require the stored fitted state of their multiplier
 #' draws for conversion. Otherwise recreate the samples with
 #' \code{as_mixed_posteriors(..., apply_modifiers = TRUE)}. The table
-#' identifies the multipliers in a footnote. Defaults to \code{FALSE}.
+#' identifies the multipliers in a footnote. Defaults to \code{TRUE}.
 #' @param formula_scale named list containing standardization information
 #' (mean and sd) for each standardized predictor, together with the fitted
 #' design of each formula: the \code{formula_scale} attribute of the fitted
@@ -192,7 +192,7 @@ NULL
 }
 
 #' @rdname BayesTools_ensemble_tables
-ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975), title = NULL, footnotes = NULL, warnings = NULL, transform_factors = FALSE, formula_prefix = TRUE, transform_scaled = FALSE, formula_scale = NULL, apply_modifiers = FALSE){
+ensemble_estimates_table <- function(samples, parameters, probs = c(0.025, 0.975), title = NULL, footnotes = NULL, warnings = NULL, transform_factors = FALSE, formula_prefix = TRUE, transform_scaled = FALSE, formula_scale = NULL, apply_modifiers = TRUE){
 
   # check input
   check_char(parameters, "parameters", check_length = 0)

@@ -41,7 +41,7 @@
 #' transformation acts on the contributions. A model without modifiers
 #' gives the declared samples. Every element of the result
 #' records the value in its draw metadata (see [posterior_metadata()]).
-#' Defaults to \code{FALSE}.
+#' Defaults to \code{TRUE}.
 #' @param n_prior_samples controls the numerical grid used for transformed
 #' prior densities when \code{transform_scaled = TRUE}. Defaults to 10000.
 #' @inheritParams ensemble_inference
@@ -58,7 +58,7 @@
 #' @export
 as_mixed_posteriors <- function(model, parameters, conditional = NULL, conditional_rule = "AND", force_plots = FALSE,
                                  transform_scaled = FALSE, n_prior_samples = 10000,
-                                 apply_modifiers = FALSE){
+                                 apply_modifiers = TRUE){
 
   # check input
   if(!inherits(model, "BayesTools_fit"))
@@ -143,7 +143,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
 
   out    <- list()
   fitted_bernoulli_atoms <- list()
-  catalog <- parameter_catalog(model)
+  catalog <- parameter_catalog(model, apply_modifiers = FALSE)
 
   for(p in seq_along(parameters)){
 
@@ -234,7 +234,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
         # A composite can have a certified continuous posterior even though
         # its prior density is unavailable. Retain its actual original draws.
         if(length(map$refused)){
-          fitted <- parameter_catalog(model, transform_scaled = FALSE)$quantities
+          fitted <- parameter_catalog(model, transform_scaled = FALSE, apply_modifiers = FALSE)$quantities
           fitted <- fitted[fitted$role == "random_sd", , drop = FALSE]
           coordinates <- vapply(fitted$extraction_key, `[[`, character(1), "source_parameter")
           point_free <- vapply(names(map$refused), function(column){

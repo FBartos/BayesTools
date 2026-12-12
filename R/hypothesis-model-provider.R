@@ -233,7 +233,7 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
     component_argument = "namespace",
     transform_scaled_default = FALSE,
     apply_modifiers_capable  = TRUE,
-    apply_modifiers_default  = FALSE,
+    apply_modifiers_default  = TRUE,
     ordinate_label    = "ordinate density methods",
     random_point_mass_advice = paste0(
       "Use a region or directional hypothesis, or 'conditional = TRUE' to ",
@@ -439,7 +439,7 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
 
 .hypothesis_model_default_metadata_compute <- function(fit){
 
-  catalog    <- parameter_catalog(fit)
+  catalog    <- parameter_catalog(fit, apply_modifiers = FALSE)
   quantities <- catalog[["quantities"]]
   public     <- !quantities[["internal"]]
   prior_list <- attr(fit, "prior_list", exact = TRUE)
@@ -828,7 +828,8 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
     conditional      = conditional,
     conditional_rule = conditional_rule,
     transform_scaled = transform_scaled,
-    n_prior_samples  = n_prior_samples
+    n_prior_samples  = n_prior_samples,
+    apply_modifiers = FALSE
   )
 }
 
@@ -862,7 +863,7 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
   if(nrow(entry) != 1L){
     return(NULL)
   }
-  quantities <- parameter_catalog(fit)[["quantities"]]
+  quantities <- parameter_catalog(fit, apply_modifiers = FALSE)[["quantities"]]
   quantity   <- quantities[match(entry[["quantity_id"]], quantities[["quantity_id"]]), , drop = FALSE]
   prior_list <- attr(fit, "prior_list", exact = TRUE)
   owner      <- .bt_ordered_quantity_owner(quantity, prior_list)
@@ -901,9 +902,8 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
 
     entry
   }
-  # (the declared quantities: the default provider applies no formula
-  # modifiers in this version, and its prior draws are those of the declared
-  # quantities, apply_modifiers = FALSE)
+  # The provider reads declared coordinates. The hypothesis plan applies
+  # modifiers once, after identifying all contributors to its target.
   selection_of <- function(entry){
     catalog   <- parameter_catalog(fit, apply_modifiers = FALSE)
     quantity  <- catalog[["quantities"]][
@@ -970,7 +970,7 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
       selection <- selected[["entry"]][["selection"]]
       if(identical(selection[["quantities"]][["owner_type"]], "r2_budget")){
         out <- parameter_plot_samples(fit, selection, conditional = conditional,
-                                      transform_scaled = transform_scaled)
+                                      transform_scaled = transform_scaled, apply_modifiers = FALSE)
         if(!identical(names(out), parameter)){
           columns <- .bt_meta_get(out[[1L]], "quantities")
           columns$column <- parameter
@@ -980,7 +980,7 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
         }
       }else{
         values <- parameter_mixed_posterior(fit, selection, conditional = conditional,
-                                            transform_scaled = transform_scaled)
+                                            transform_scaled = transform_scaled, apply_modifiers = FALSE)
         out <- list(values)
         attr(out, "prior_list") <- list(prior_none())
         class(out) <- c("as_mixed_posteriors", "mixed_posteriors", "list")
@@ -1090,7 +1090,7 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
   if(is.null(sd_evaluator)){
     return(NULL)
   }
-  quantities <- parameter_catalog(fit)[["quantities"]]
+  quantities <- parameter_catalog(fit, apply_modifiers = FALSE)[["quantities"]]
   same <- function(field){
     vapply(quantities[[field]], identical, logical(1), y = quantity[[field]][[1L]])
   }

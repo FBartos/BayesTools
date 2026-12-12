@@ -492,7 +492,7 @@
 #' @param apply_modifiers whether the rendered statements test quantities
 #'   with their formula modifiers applied, as in [hypothesis_BF_model()]. The
 #'   default \code{NULL} is the default of the provider
-#'   (\code{apply_modifiers_default}; \code{FALSE} for a
+#'   (\code{apply_modifiers_default}, \code{TRUE} for a
 #'   \code{BayesTools_fit}).
 #' @param ... unused; unused arguments warn.
 #'

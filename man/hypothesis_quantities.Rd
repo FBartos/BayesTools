@@ -36,7 +36,7 @@ scaled predictors on the original scale (\code{TRUE}) or the fitted scale
 \item{apply_modifiers}{whether the rendered statements test quantities
 with their formula modifiers applied, as in \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}}. The
 default \code{NULL} is the default of the provider
-(\code{apply_modifiers_default}; \code{FALSE} for a
+(\code{apply_modifiers_default}, \code{TRUE} for a
 \code{BayesTools_fit}).}
 }
 \value{

@@ -11,8 +11,8 @@
 #' @param conditional Whether to condition on its declared inclusion event.
 #' @param transform_scaled Whether to request the original predictor scale.
 #'   A pure rescaling of an R2 term transforms the draws, their weights on
-#'   the fitted coordinates, and their prior together. The coefficient
-#'   remains in residual-SD units per original predictor unit.
+#'   the fitted coordinates, and their prior together. For residual-SD
+#'   units, select the declared coefficient and set `apply_modifiers = FALSE`.
 #'   When an original-scale R2 coefficient mixes dependent fitted terms with
 #'   no supported prior law, the method raises `BayesTools_R2_density_unavailable`.
 #'   An ordinary scalar fixed coefficient is transformed using the formula
@@ -27,7 +27,7 @@
 #' @seealso [parameter_mixed_posterior()], [parameter_relationships()]
 #' @export
 parameter_plot_samples <- function(fit, selection, conditional = FALSE, transform_scaled = TRUE,
-                                   apply_modifiers = FALSE){
+                                   apply_modifiers = TRUE){
 
   if(!inherits(fit, "BayesTools_fit")){
     stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)

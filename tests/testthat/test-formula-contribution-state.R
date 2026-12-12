@@ -80,10 +80,11 @@ test_that("irrelevant expression points do not block numeric subset generation",
   numeric <- list(x = normal, scalar = prior("point", list(2)), vector = prior("mpoint", list(location = 3, K = 2)),
     factor = prior_factor_levels(prior_factor("point", list(4), contrast = "treatment"), c("a", "b", "c")))
   out <- .generate_transformed_prior_samples(numeric,
-    c("x", "scalar", "vector", "factor[1]", "factor[2]"), 10L, seed = 817)
+    c("x", "scalar", "vector", "vector[1]", "vector[2]", "factor[1]", "factor[2]"), 10L, seed = 817)
   expect_identical(out[, "x"], expected[, "x"])
   expect_true(all(out[, "scalar"] == 2))
   expect_true(all(out[, "vector"] == 3))
+  expect_identical(unname(out[, c("vector[1]", "vector[2]")]), matrix(3, 10L, 2L))
   expect_identical(unname(rng(numeric$vector, 10L)), matrix(3, 10L, 2L))
   expect_true(all(out[, c("factor[1]", "factor[2]")] == 4))
 })
@@ -403,7 +404,7 @@ test_that("compiled signs and products determine contribution support", {
   fit <- .formula_state_test_fit(slope = prior("beta", list(2, 3)),
     extra_priors = list(sigma = prior("normal", list(0, 1), truncation = list(lower = 0))),
     values = cbind(mu_intercept = c(5, 5), mu_x = c(.2, .7), sigma = c(2, 4)))
-  mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), transform_scaled = TRUE)
+  mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), transform_scaled = TRUE, apply_modifiers = FALSE)
   expect_identical(.posterior_support_get(mixed$mu_intercept)$bounds, c(-Inf, 5))
   expect_identical(.posterior_support_get(mixed$mu_x)$bounds, c(0, .1))
 })
@@ -415,7 +416,7 @@ test_that("posterior atoms use actual joint gate frequencies", {
   fit <- .formula_state_test_fit(extra_priors = list(sigma = sigma),
     values = cbind(mu_intercept = rep(5, 4), mu_x = rep(2, 4),
       sigma = c(0, 0, 0, 2), sigma_indicator = c(1, 1, 1, 2)))
-  mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"))
+  mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), apply_modifiers = FALSE)
   row <- marginal_posterior(mixed, "mu_intercept", formula = ~ x,
     at = list(x = 1), prior_samples = TRUE)$intercept
   expect_identical(as.numeric(row), c(5, 5, 5, 9))
@@ -474,7 +475,7 @@ test_that("distinct zero denominators refuse only requested numeric targets", {
   expect_s3_class(condition, "BayesTools_formula_transform_unavailable")
   expect_false(inherits(condition, "BayesTools_formula_measure_unavailable"))
   expect_identical(condition$reason, "zero_multiplier_denominator")
-  sibling <- as_mixed_posteriors(fit, "mu_z", transform_scaled = TRUE)$mu_z
+  sibling <- as_mixed_posteriors(fit, "mu_z", transform_scaled = TRUE, apply_modifiers = FALSE)$mu_z
   expect_identical(as.numeric(sibling), c(-2.5, -2.5))
   expect_identical(.posterior_atoms_get(sibling)$mass, 1)
   sources[, "u"] <- c(2, 4)
@@ -483,7 +484,7 @@ test_that("distinct zero denominators refuse only requested numeric targets", {
     c(-.8, -.3), tolerance = 1e-14)
   fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(sources)),
     c(compiled$prior_list, ordinary), list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
-  selected <- as_mixed_posteriors(fit, c("mu_x", "mu_z"), transform_scaled = TRUE)
+  selected <- as_mixed_posteriors(fit, c("mu_x", "mu_z"), transform_scaled = TRUE, apply_modifiers = FALSE)
   expect_equal(as.numeric(selected$mu_x), c(-.8, -.3), tolerance = 1e-14)
   expect_identical(posterior_metadata(selected$mu_x, "measure_unavailable")$measure,
     c("prior_density", "atoms", "support"))
@@ -497,7 +498,7 @@ test_that("distinct zero denominators refuse only requested numeric targets", {
 test_that("authoritative scalar coefficient measures follow requested transformations", {
 
   fit <- .formula_state_test_fit()
-  mixed <- as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE)
+  mixed <- as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE, apply_modifiers = FALSE)
   result <- marginal_posterior(mixed, "mu_x", use_formula = FALSE, prior_samples = TRUE,
     transformation = "lin", transformation_arguments = list(a = 1, b = -2))
   expect_equal(as.numeric(result), c(.6, .6), tolerance = 1e-14)
@@ -510,7 +511,7 @@ test_that("declared zero contributions do not require irrelevant states", {
 
   fit <- .formula_state_test_fit(slope = prior("point", list(0)),
     values = cbind(mu_intercept = c(5, 5), mu_x = c(0, 0)))
-  original <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), transform_scaled = TRUE)
+  original <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), transform_scaled = TRUE, apply_modifiers = FALSE)
   expect_identical(as.numeric(original$mu_intercept), c(5, 5))
   expect_identical(as.numeric(original$mu_x), c(0, 0))
   row <- marginal_posterior(original, "mu_intercept", ~ x, list(x = 1), prior_samples = TRUE)$intercept
@@ -664,7 +665,7 @@ test_that("conditioned gate evidence uses original eligible rows", {
   fit <- .formula_state_test_fit(extra_priors = list(sigma = sigma),
     values = cbind(mu_intercept = rep(5, 6), mu_x = rep(2, 6),
       sigma = c(0, 0, 2, 2, 2, 4), sigma_indicator = c(1, 1, 2, 2, 2, 3)))
-  mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "sigma"), conditional = "sigma")
+  mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "sigma"), conditional = "sigma", apply_modifiers = FALSE)
   selected <- mixed[c("mu_intercept", "mu_x")]
   state <- .bt_meta_get(selected, "formula_state")
   expect_identical(state$draw_index, 3:6)
@@ -727,7 +728,7 @@ test_that("ordered projections distinguish raw and compiled contribution spaces"
   fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(values)),
     c(compiled$prior_list, list(sigma = prior("point", list(3)))), list(mu = compiled$formula_design),
     list(mu = compiled$formula_scale))
-  raw <- as_mixed_posteriors(fit, c("mu_intercept", "mu_f", "mu_x", "sigma"))
+  raw <- as_mixed_posteriors(fit, c("mu_intercept", "mu_f", "mu_x", "sigma"), apply_modifiers = FALSE)
   weights <- c(mu_intercept = 0, `mu_f[1]` = 1, `mu_f[2]` = 1, mu_x = 0)
   coefficient <- .bt_ordered_formula_projections(raw, matrix(weights, 1L,
     dimnames = list(NULL, names(weights))), weight_space = "coefficient")
@@ -767,7 +768,7 @@ test_that("ordered contribution replay declines lost finite multiplier folds", {
     values <- cbind(mu_intercept = c(0, 0), mu_x = c(0, 0), sigma = rep(1e-200, 2L), coefficients, sources)
     fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(values)),
       c(compiled$prior_list, list(sigma = prior("point", list(1e-200)))), list(mu = compiled$formula_design), list(mu = compiled$formula_scale))
-    mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_f", "mu_x", "sigma"))
+    mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_f", "mu_x", "sigma"), apply_modifiers = FALSE)
     weights <- c(mu_intercept = 0, `mu_f[1]` = 1e-200, `mu_f[2]` = 1e-200, mu_x = 0)
     actual <- sum(coefficients[1L, ] * if(identical(multiplier, 0)) 0 else 1e-200) * 1e-200
     if(identical(multiplier, 0)) expect_identical(actual, 0) else expect_equal(actual / 1e-200, 1, tolerance = 1e-14)

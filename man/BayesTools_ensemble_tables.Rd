@@ -24,7 +24,7 @@ ensemble_estimates_table(
   formula_prefix = TRUE,
   transform_scaled = FALSE,
   formula_scale = NULL,
-  apply_modifiers = FALSE
+  apply_modifiers = TRUE
 )
 
 ensemble_inference_table(
@@ -207,7 +207,7 @@ For applied samples request \code{TRUE}. Declared samples of a model
 with modifiers require the stored fitted state of their multiplier
 draws for conversion. Otherwise recreate the samples with
 \code{as_mixed_posteriors(..., apply_modifiers = TRUE)}. The table
-identifies the multipliers in a footnote. Defaults to \code{FALSE}.}
+identifies the multipliers in a footnote. Defaults to \code{TRUE}.}
 
 \item{inference}{model inference created by \link{ensemble_inference}.
 \code{ensemble_inference_table()} refuses conditional inference, of the

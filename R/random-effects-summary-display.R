@@ -303,7 +303,7 @@
   designs <- attr(fit, "formula_design", exact = TRUE)
   unavailable <- character()
   excluded <- quantity_ids <- character()
-  quantities <- parameter_catalog(fit)$quantities
+  quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
   for(parameter in names(formula_scale)){
     design <- designs[[parameter]]
     for(term in .bt_formula_design_random_effects(design)){

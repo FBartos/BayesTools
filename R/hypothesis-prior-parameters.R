@@ -3,7 +3,7 @@
 .bt_hypothesis_parse_fit <- function(hypothesis, fit, namespace, component,
                                      simplify_names, transform_scaled){
 
-  catalog <- parameter_catalog(fit, transform_scaled = transform_scaled)
+  catalog <- parameter_catalog(fit, transform_scaled = transform_scaled, apply_modifiers = FALSE)
   parsed <- .hypothesis_parse(hypothesis, catalog, namespace, component, simplify_names, with_origin = TRUE)
   ast <- parsed$ast
   occurrences <- hypothesis_resolve(ast, catalog, namespace, component, simplify_names)$occurrences
@@ -122,7 +122,7 @@
              "register_parameter_relationships(), or supply parameter_catalog(fit) to parse syntax only."),
       node = node)
   }
-  fitted <- parameter_catalog(fit, transform_scaled = FALSE)
+  fitted <- parameter_catalog(fit, transform_scaled = FALSE, apply_modifiers = FALSE)
   rows <- match(inputs$source_id, fitted$quantities$quantity_id)
   unlist(lapply(rows, function(i){
     .bt_hypothesis_quantity_priors(fit, fitted, fitted$quantities[i, , drop = FALSE],

@@ -41,7 +41,7 @@ hypothesis_BF(posterior, ...)
   include_densities = FALSE,
   include_probabilities = FALSE,
   include_method = FALSE,
-  apply_modifiers = FALSE,
+  apply_modifiers = TRUE,
   include_pairwise = FALSE,
   ...
 )
@@ -362,13 +362,13 @@ mass of that combination. Unsupported regions (nonlinear expressions or
 comparisons of different combinations, e.g., \code{mu_fac[A] > 0 &
 mu_fac[B] > 0}) retain their sampled route, or their existing no-draw grid
 route. Only the sampled route draws from the joint prior. For coefficient
-targets, it draws only the priors that the levels' coefficients depend on:
-by default a coefficient whose prior has \code{multiply_by} is tested in the units of
-its prior, so its hypotheses do not draw the multiplier (e.g., a residual SD
+targets, it draws only the priors that the levels' coefficients depend on.
+With \code{apply_modifiers = FALSE} the coefficient is tested in the units
+of its prior. These hypotheses do not draw the multiplier (e.g., a residual SD
 whose prior cannot be sampled) unless the original-scale transform
 (\code{transform_scaled = TRUE}) combines the target with a coefficient
 that has the multiplier (e.g., the intercept with a standardized slope).
-With \code{apply_modifiers = TRUE}, a nonzero threshold uses the applied
+By default (\code{apply_modifiers = TRUE}), a nonzero threshold uses the applied
 law of the coefficient. For a point on a stochastic product, request
 \code{density_method = "KDE"} explicitly. No conditional ordinate is
 available for this target and a kernel estimate can be less accurate.

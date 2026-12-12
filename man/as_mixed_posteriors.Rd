@@ -12,7 +12,7 @@ as_mixed_posteriors(
   force_plots = FALSE,
   transform_scaled = FALSE,
   n_prior_samples = 10000,
-  apply_modifiers = FALSE
+  apply_modifiers = TRUE
 )
 }
 \arguments{
@@ -63,7 +63,7 @@ the formula modifiers of their priors (\code{multiply_by}) applied (see
 transformation acts on the contributions. A model without modifiers
 gives the declared samples. Every element of the result
 records the value in its draw metadata (see \code{\link[=posterior_metadata]{posterior_metadata()}}).
-Defaults to \code{FALSE}.}
+Defaults to \code{TRUE}.}
 }
 \value{
 \code{as_mixed_posteriors} returns a named list of mixed posterior
