@@ -271,8 +271,15 @@
 # integrand underflows). Every other piece is a stats::integrate() call at the
 # relative tolerance 'tolerance' on the integrand divided by its probed
 # maximum, which also keeps the integrand away from underflow.
-.bt_R2_density_integrate <- function(log_f, lower, upper, breaks, tolerance, level){
+.bt_R2_density_integrate <- function(log_f, lower, upper, breaks, tolerance, level, diagnostics = NULL){
 
+  if(!is.null(diagnostics)){
+    evaluate <- log_f
+    log_f <- function(t){
+      diagnostics$evaluations <- diagnostics$evaluations + length(t)
+      evaluate(t)
+    }
+  }
   nodes  <- c(lower, .bt_R2_density_breaks(breaks, lower, upper), upper)
   lo     <- nodes[-length(nodes)]
   hi     <- nodes[-1L]
@@ -298,6 +305,10 @@
       .bt_R2_density_stop_unavailable(paste0(
         "The R-squared functional density was rejected by diagnostics: the integration over the ",
         level, " reported '", piece$message, "'. Use less extreme shapes or evaluate the distribution by simulation."))
+    }
+    if(!is.null(diagnostics)){
+      diagnostics$relative <- max(diagnostics$relative, piece$abs.error / piece$value)
+      diagnostics$pieces <- diagnostics$pieces + 1L
     }
     log_ref[i] + log(piece$value)
   }, numeric(1))
@@ -340,7 +351,7 @@
   level  <- "log-share of a Beta factor"
 
   if(q >= 1){
-    return(.bt_R2_density_integrate(log_f, -Inf, 0, breaks, tolerance, level))
+    return(.bt_R2_density_integrate(log_f, -Inf, 0, breaks, tolerance, level, base$diagnostics))
   }
   breaks  <- .bt_R2_density_breaks(c(breaks, -1), -Inf, 0)
   cut     <- breaks[length(breaks)]
@@ -348,8 +359,8 @@
     l <- log1p(-w^(1 / q))
     (p + shift - 1) * l - log(q) - log_norm + log_inner(l)
   }
-  parts <- c(.bt_R2_density_integrate(log_f, -Inf, cut, breaks[-length(breaks)], tolerance, level),
-             .bt_R2_density_integrate(log_f_w, 0, (-expm1(cut))^q, numeric(), tolerance, level))
+  parts <- c(.bt_R2_density_integrate(log_f, -Inf, cut, breaks[-length(breaks)], tolerance, level, base$diagnostics),
+             .bt_R2_density_integrate(log_f_w, 0, (-expm1(cut))^q, numeric(), tolerance, level, base$diagnostics))
   .bt_R2_density_logsumexp(parts)
 }
 
@@ -378,7 +389,7 @@
   # (a ladder of breaks around the bulk keeps every piece next to it short)
   .bt_R2_density_integrate(log_f_t, -Inf, Inf,
                            c(0, c(-1, 1) %o% c(1.5, 3, 6, 12, 24), (c(2 * log(y), 2 * log(y / z_cut)) - centre) / width),
-                           tolerance, "log signal-to-noise ratio")
+                           tolerance, "log signal-to-noise ratio", base$diagnostics)
 }
 
 # ---------------------------------------------------------------------------
@@ -750,13 +761,13 @@
   breaks <- c(2 * log(x), centre, if(prime) 2 * log(x / if(base$type == "normal") 11 else 42) else 2 * log(x) - log(base$a / base$b))
   level <- "log signal of the unit"
   if(prime){
-    return(.bt_R2_density_integrate(log_f, -Inf, Inf, breaks, tolerance, level))
+    return(.bt_R2_density_integrate(log_f, -Inf, Inf, breaks, tolerance, level, base$diagnostics))
   }
   # u < 0; next to 0 the density h behaves as (-u)^(Q - 1), Q = q1 + q2, which the
   # last piece removes for Q < 1 by the substitution -u = w^(1 / Q)
   Q <- first[2L] + second[2L]
   if(Q >= 1){
-    return(.bt_R2_density_integrate(log_f, -Inf, 0, breaks, tolerance, level))
+    return(.bt_R2_density_integrate(log_f, -Inf, 0, breaks, tolerance, level, base$diagnostics))
   }
   breaks <- .bt_R2_density_breaks(c(breaks, -1), -Inf, 0)
   cut <- breaks[length(breaks)]
@@ -764,8 +775,8 @@
     u <- -w^(1 / Q)
     log_f(u) - log(Q) + (1 / Q - 1) * log(w)
   }
-  parts <- c(.bt_R2_density_integrate(log_f, -Inf, cut, breaks[-length(breaks)], tolerance, level),
-             .bt_R2_density_integrate(log_f_w, 0, (-cut)^Q, numeric(), tolerance, level))
+  parts <- c(.bt_R2_density_integrate(log_f, -Inf, cut, breaks[-length(breaks)], tolerance, level, base$diagnostics),
+             .bt_R2_density_integrate(log_f_w, 0, (-cut)^Q, numeric(), tolerance, level, base$diagnostics))
   .bt_R2_density_logsumexp(parts)
 }
 
@@ -783,6 +794,7 @@
 
   method <- match.arg(method)
   structure <- .bt_R2_density_structure(spec)
+  structure$base$diagnostics <- spec$diagnostics
   evaluate <- if(method == "product" && .bt_R2_density_two_level(structure)){
     .bt_R2_density_eval_product
   }else{

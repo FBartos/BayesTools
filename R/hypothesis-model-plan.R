@@ -557,6 +557,20 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   # that the lines under the table name it as each statement does
   plan[["group"]] <- paste(plan[["group"]], .hypothesis_model_written_label(plan), sep = "\r")
 
+  # A scalar marginal of a joint budget is not its conditional density
+  # given the other fitted coordinates. Primitive ordinate backends have
+  # no joint-budget target. Region tests use the marginal law directly.
+  if(isTRUE(plan$point) && is.null(plan$method_refusals$ordinate)){
+    priors <- attr(provider$fit, "prior_list", exact = TRUE)
+    owner <- priors[[parameter]]
+    joint <- is.prior.R2(owner) && (owner$n_units > 1L || owner$d > 1L ||
+      !is.null(owner$fixed_share_name) || .bt_R2_term_has_core(owner))
+    if(joint || (identical(entry$source, "BayesTools::r2_budget") && identical(entry$quantity, "coefficient"))){
+      plan$method_refusals$ordinate <- .hypothesis_model_cause_refusal(
+        "A joint R-squared budget has no independent scalar conditional prior. Use density_method = 'KDE'.",
+        "random_target")
+    }
+  }
   .hypothesis_model_plan_finish(plan)
 }
 

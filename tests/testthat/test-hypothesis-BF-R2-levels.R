@@ -182,6 +182,16 @@ test_that("the eligibility of the contrasts of budget levels is decided without 
   expect_true(is.finite(hypothesis_BF(fit, "f[b] = f[c]")$BF))
 })
 
+test_that("a kernel level can have a point law without a contrast law", {
+
+  fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(law = "normal", contrast = "treatment")))
+  quantities <- hypothesis_quantities(fit)
+  levels <- quantities[quantities$parameter %in% c("mu_f[b]", "mu_f[c]"), , drop = FALSE]
+  expect_identical(levels$point_test, c(TRUE, TRUE))
+  expect_identical(levels$contrast_test, c(FALSE, FALSE))
+  expect_error(hypothesis_BF(fit, "f[b] = f[c]"), class = "BayesTools_R2_density_unavailable")
+})
+
 test_that("a joint region of several levels of a budget factor takes its prior probability from prior draws", {
 
   # the levels of a mean-difference factor are exchangeable: the prior

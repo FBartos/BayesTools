@@ -157,6 +157,10 @@ For a bound scalar coefficient or an explicit projection of one term,
 marginal. Use the marginal specification directly for regions and ordinates.
 Only plotting grids use interpolated heights. A closable term must first
 separate its zero atom from the slab.
+The evaluation records outer quadrature work and a piecewise error
+estimate. A coefficient's marginal is not a conditional prior given
+other members of the budget. A primitive-only posterior ordinate backend
+cannot use it in place of that conditional prior.
 Under `"remove"`, the variance ratio `r / (1 - r)` of a closable unit is evaluated as
 `r / (1 - r + step(-open))` (`.bt_R2_variance_source_emit()`), so a closed
 unit, whose allocation is zero, gets zero coefficients even where the total
