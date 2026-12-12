@@ -670,8 +670,9 @@ level) stops with \code{BayesTools_R2_invalid}. The \code{weights} of
 \code{\link[=R2_model]{R2_model()}} stop \code{JAGS_formula()} with
 \code{BayesTools_R2_weights_invalid} (also \code{BayesTools_R2_invalid})
 when the formula data lack their column, when it is not numeric, when a
-weight is zero, negative, missing or infinite, and when the budgets of one
-formula declare different weights. All inherit
+weight is zero, negative, missing or infinite, when the budgets of one
+formula declare different weights, or when standardization is requested
+and the sum of weights is nonfinite or at most one. All inherit
 \code{BayesTools_R2_condition}. A constant name that a coefficient of
 another formula or the model's \code{prior_list} uses stops
 \code{JAGS_fit()} with its error for clashing node names. Linear

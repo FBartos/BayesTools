@@ -1091,8 +1091,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       }
       if(is.na(scale_info[[continuous]]$sd) || !is.finite(scale_info[[continuous]]$sd) || scale_info[[continuous]]$sd <= 0){
         scale_error <- paste0("Cannot standardize predictor '", continuous, "' because its standard deviation must be positive and finite.")
-        # a predictor of the random effects that an R-squared budget owns
-        # (R/priors-R2-random.R) is refused with the budget's condition
+        # Frequency scaling and budget-owned random predictors use the
+        # budget's condition.
         if(!is.null(scale_weights) || (!is.null(R2_owner) && continuous %in% random_variables)){
           .bt_R2_stop(scale_error)
         }

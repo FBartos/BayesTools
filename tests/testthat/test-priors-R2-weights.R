@@ -213,6 +213,34 @@ test_that("a weighted design replays its standardization when rebuilding supplie
   expect_error(carry(first, transform(data, w = 3 * w)), class = "BayesTools_refit_required")
 })
 
+test_that("a rebuild checks frequency scaling outside the budget and replays earlier designs", {
+
+  data <- data.frame(x = -1:1, z = c(1, 0, 1), w = 1)
+  priors <- list(intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1)),
+                 R2 = prior_R2(terms = "z", model = R2_model(weights = "w")))
+  scale <- list(x = TRUE, z = FALSE)
+  compiled <- JAGS_formula(~ x + z, "mu", data, priors, formula_scale = scale)
+  raw <- cbind(.generate_prior_sample_matrix(compiled$prior_list, 20, seed = 43), sigma = 1)
+  carry <- function(draws, d) JAGS_formula_draws(draws, ~ x + z, "mu", d, priors, formula_scale = scale)
+  first <- carry(raw, data)
+  expect_error(carry(first, transform(data, w = 2)), "standardization of 'mu_x'", class = "BayesTools_refit_required")
+  expect_no_error(carry(first, data[3:1, ]))
+
+  # With unit counts the earlier unweighted scale is identical. Remove
+  # the new field to represent that design. Weights 1:3 keep the budget
+  # metric of z but would change the mean and SD of x under the new rule.
+  legacy <- first
+  attr(legacy, "formula_design")$mu$R2_frequency_scaling <- NULL
+  unequal <- transform(data, w = 1:3)
+  replay <- carry(legacy, unequal)
+  expect_null(attr(replay, "formula_design")$mu$R2_frequency_scaling)
+  expect_equal(attr(carry(replay, unequal), "formula_scale")$mu$mu_x, list(mean = 0, sd = 1))
+  expect_equal(attr(replay, "formula_scale")$mu$mu_x, list(mean = 0, sd = 1))
+  expect_equal(JAGS_evaluate_formula(replay, parameter = "mu", data = data),
+               JAGS_evaluate_formula(first, parameter = "mu", data = data))
+  expect_equal(attr(carry(raw, unequal), "formula_scale")$mu$mu_x$mean, 1 / 3)
+})
+
 test_that("standardized interactions and random slopes use the same frequencies as the fixed design", {
 
   data <- .wgt_data()
