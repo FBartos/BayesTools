@@ -27,7 +27,7 @@ standardization of data."><meta name="robots" content="noindex"><!-- mathjax -->
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9052</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
       </span>
     </div>
 
@@ -150,8 +150,10 @@ terms, a spike on the total, the kind of total and the name of an external
 one, and a fixed share fixed to a point) or did not take the same
 constants from the data rows and their weights (the metric of each term,
 the second moments of the owned blocks, and the log-determinants of a
-diluted budget; numbers agree within <code>1e-8</code>, so that reordered rows
-and proportionally rescaled weights are accepted). A rebuilt source with
+diluted budget; numbers agree within <code>1e-8</code>). Reordering rows or
+rescaling weights must also preserve the frequency-weighted mean and SD
+of every standardized predictor, including those outside the budget.
+A rebuilt source with
 the name, shape,
 and declared <code>inputs</code> of a fitted <code>parameter_source(values = )</code>
 source of the same block or variance allocation keeps the fitted
@@ -196,8 +198,8 @@ metadata, before the formula is compiled.
 An explicit <code>"coding"</code> attribute of <code>formula</code> that does not give
 the carried coding stops with an error of class
 <code>BayesTools_formula_transform_unavailable</code> with reason
-<code>"coding_mismatch"</code>. The check does not cover the standardization of
-the predictors or the levels of the grouping factors of random effects and
+<code>"coding_mismatch"</code>. The check does not cover unweighted standardization
+or the levels of the grouping factors of random effects and
 their order: supply the <code>formula_scale</code> and <code>data</code> the draws were
 fitted with.</p></dd>
 
@@ -309,7 +311,9 @@ standardized (mean-centered and scaled by standard deviation). The intercept is 
 standardized. Scaled
 predictors are centered in every fixed and random term, including terms
 without a free intercept, so the model is specified on the standardized
-scale; see Details.</p></dd>
+scale; see Details. If <code><a href="R2_model.html">R2_model()</a></code> specifies row weights, all selected
+predictors in this formula use the weighted mean and frequency-weighted
+sample SD, with variance denominator <code>sum(weights) - 1</code>.</p></dd>
 
 
 <dt id="arg-prior-random">prior_random<a class="anchor" aria-label="anchor" href="#arg-prior-random"></a></dt>

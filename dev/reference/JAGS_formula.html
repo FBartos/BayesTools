@@ -19,7 +19,7 @@ function."><meta name="robots" content="noindex"><!-- mathjax --><script src="ht
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9052</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
       </span>
     </div>
 
@@ -209,7 +209,9 @@ standardized (mean-centered and scaled by standard deviation). The intercept is 
 standardized. Scaled
 predictors are centered in every fixed and random term, including terms
 without a free intercept, so the model is specified on the standardized
-scale; see Details.</p></dd>
+scale; see Details. If <code><a href="R2_model.html">R2_model()</a></code> specifies row weights, all selected
+predictors in this formula use the weighted mean and frequency-weighted
+sample SD, with variance denominator <code>sum(weights) - 1</code>.</p></dd>
 
 
 <dt id="arg-prior-random">prior_random<a class="anchor" aria-label="anchor" href="#arg-prior-random"></a></dt>
