@@ -1070,9 +1070,9 @@ print.R2_random <- function(x, ...){
   paste0(node$node, " <- sqrt(", factors, level, " / ", .JAGS_prior_number(spec$m), ")")
 }
 
-# Normalized weights of gamma coordinates 'names' (column 'index'), from the
-# draws of a lookup; NULL when a coordinate is unavailable.
-.bt_R2_random_eta_weight <- function(lookup, names, index){
+# Normalized weights of gamma coordinates 'names' (column 'index', or all
+# columns for a level simplex). NULL when a coordinate is unavailable.
+.bt_R2_random_eta_weight <- function(lookup, names, index = NULL){
 
   if(!all(names %in% colnames(lookup$draws))){
     return(NULL)
@@ -1082,13 +1082,15 @@ print.R2_random <- function(x, ...){
   if(any(!is.finite(eta)) || any(eta < 0) || any(!is.finite(eta_sum)) || any(eta_sum <= 0)){
     .bt_R2_stop_state("R-squared budget allocation gamma coordinates must be finite and nonnegative with positive row sums.")
   }
-  eta[, index] / eta_sum
+  if(is.null(index)) eta / eta_sum else eta[, index] / eta_sum
 }
 
 .bt_dnode_R2_random_sd_evaluate <- function(node, lookup){
 
   spec <- node$spec
-  level <- if(is.null(spec$level)) 1 else .bt_R2_random_eta_weight(lookup, spec$level$eta, spec$level$index)
+  level <- if(is.null(spec$level)) 1 else if(!is.null(lookup$level_weights)){
+    lookup$level_weights[, spec$level$index]
+  }else .bt_R2_random_eta_weight(lookup, spec$level$eta, spec$level$index)
   if(is.null(level)) return(NULL)
   if(!is.null(spec$split)){
     variance <- .bt_R2_split_variance_values(spec$split, spec$leaf, lookup)
@@ -1158,12 +1160,23 @@ print.R2_random <- function(x, ...){
     return(NULL)
   }
   lookup <- .bt_deterministic_lookup(posterior, .bt_R2_random_lookup_priors(random_term, prior_list))
+  .bt_R2_random_block_sd_values(nodes, lookup, random_term$sd_binding$sd_component_index_by_column)
+}
+
+# All level SDs in this one block read the same simplex. Normalize its
+# primitive gamma columns once per set of draws, also for bridge rows.
+.bt_R2_random_block_sd_values <- function(nodes, lookup, index){
+
+  level <- nodes[[1L]]$spec$level
+  if(!is.null(level)){
+    lookup$level_weights <- .bt_R2_random_eta_weight(lookup, level$eta)
+    if(is.null(lookup$level_weights)) return(NULL)
+  }
   values <- lapply(nodes, .bt_deterministic_node_evaluate, lookup = lookup)
   if(any(vapply(values, is.null, logical(1)))){
     return(NULL)
   }
   leaves <- do.call(cbind, values)
-  index <- random_term$sd_binding$sd_component_index_by_column
   leaves[, index, drop = FALSE]
 }
 
@@ -1275,11 +1288,8 @@ print.R2_random <- function(x, ...){
       colnames(draws)[ncol(draws)] <- scalars[[i]]
     }
     lookup <- .bt_deterministic_lookup(draws, prior_list)
-    values <- lapply(nodes, .bt_deterministic_node_evaluate, lookup = lookup)
-    if(any(vapply(values, is.null, logical(1)))){
-      return(NULL)
-    }
-    unname(do.call(cbind, values)[, index, drop = FALSE])
+    values <- .bt_R2_random_block_sd_values(nodes, lookup, index)
+    if(!is.null(values)) unname(values)
   }
 
   list(evaluate = evaluate, coordinates = dependencies)

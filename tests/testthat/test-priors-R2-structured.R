@@ -24,6 +24,17 @@ skip_if_not_test_profile("unit")
   draws[, paste0("prior_par_eta_", node, "[", seq_len(n), "]"), drop = FALSE]
 }
 
+.structured_fit <- function(formula, data, priors, ...){
+  fit <- JAGS_fit(
+    "model{for(i in 1:N){ y[i] ~ dnorm(mu[i],1) }}",
+    data = list(y = data$y, N = nrow(data)),
+    formula_list = list(mu = formula), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = priors), formula_random_prior_list = list(mu = prior_random()),
+    chains = 1, sample = 150, adapt = 100, burnin = 100, seed = 1, ...)
+  expect_s3_class(fit, "BayesTools_fit")
+  fit
+}
+
 test_that("a structured child has the allocated row variance under both gate actions", {
 
   data <- .structured_data()
@@ -56,6 +67,15 @@ test_that("a structured child has the allocated row variance under both gate act
       # caller supplied stale normalized values too.
       draws[, paste0("mu_R2_levels_g[", 1:3, "]")] <- 0
       expect_identical(.bt_R2_random_sd_draws(term, draws, result$prior_list), scales)
+      if(action == "plain"){
+        bridge <- .bt_R2_random_compile_sd_evaluator(term, result$prior_list, colnames(draws))$evaluate
+        expect_equal(bridge(draws), unname(scales))
+        expect_equal(bridge(draws[1, , drop = FALSE]), unname(scales[1, , drop = FALSE]))
+        eta_name <- "prior_par_eta_mu_R2_levels_g[2]"
+        expect_null(bridge(draws[, colnames(draws) != eta_name, drop = FALSE]))
+        draws[1, eta_name] <- -1
+        expect_error(bridge(draws), class = "BayesTools_R2_invalid_state")
+      }
     }else{
       expect_equal(unname(binding$second_moments), 1)
       expect_equal(unname(scales[, 1]^2), unname(target), tolerance = 1e-12)
@@ -160,14 +180,7 @@ test_that("structured SD draws and gated correlations replay the fitted values",
   skip_if_not_installed("rjags")
   data <- .structured_data()
   for(formula in .structured_formulas){
-    fit <- JAGS_fit(
-      "model{for(i in 1:N){ y[i] ~ dnorm(mu[i],1) }}",
-      data = list(y = data$y, N = nrow(data)),
-      formula_list = list(mu = formula), formula_data_list = list(mu = data),
-      formula_prior_list = list(mu = .structured_prior(prior("point", list(.5)))),
-      formula_random_prior_list = list(mu = prior_random()),
-      chains = 1, sample = 150, adapt = 100, burnin = 100, seed = 1)
-    expect_s3_class(fit, "BayesTools_fit")
+    fit <- .structured_fit(formula, data, .structured_prior(prior("point", list(.5))))
     term <- attr(fit, "formula_design")$mu$random_effects[[1L]]
     post <- as.matrix(coda::as.mcmc.list(fit))
     sd <- .bt_R2_random_sd_draws(term, post, attr(fit, "prior_list"))
@@ -194,6 +207,78 @@ test_that("structured SD draws and gated correlations replay the fitted values",
       expect_equal(as.numeric(as.matrix(parameter_draws(fit, share))), unname(expected))
       expect_equal(prior_density_ordinate(parameter_prior_density(fit, share), .25)$log_density,
                    stats::dbeta(.25, 1, 2, log = TRUE))
+    }
+  }
+})
+
+test_that("a budget spike or a permanently closed child makes its correlation undefined", {
+
+  skip_if_not_installed("rjags")
+  data <- .structured_data()
+  for(permanent in c(FALSE, TRUE)){
+    priors <- if(permanent){
+      .structured_prior(list("f | g" = prior("point", list(0))))
+    }else{
+      .structured_prior(total = prior_spike_and_slab(prior("beta", list(1, 1))))
+    }
+    fit <- .structured_fit(~ x + har(f | g), data, priors)
+    post <- as.matrix(coda::as.mcmc.list(fit))
+    closed <- if(permanent) rep(TRUE, nrow(post)) else unname(post[, "mu_R2_indicator"] == 0)
+    if(!permanent) expect_true(any(closed) && any(!closed))
+    catalog <- parameter_catalog(fit)
+    draw <- function(name) as.numeric(as.matrix(parameter_draws(fit, parameter_catalog_resolve(catalog, name))))
+    for(name in paste0("(mu) sd(f[", levels(data$f), "])")){
+      expect_identical(draw(name) == 0, closed)
+    }
+    rho <- draw("(mu) cor")
+    expect_identical(is.na(rho), closed)
+    reported <- JAGS_estimates_table(fit, remove_diagnostics = TRUE)["(mu) cor", "Mean"]
+    if(permanent){
+      expect_true(is.na(reported))
+    }else{
+      expect_equal(reported, mean(rho[!closed]))
+    }
+  }
+})
+
+test_that("public replay preserves weighted structured predictions and rejects changed moments or kernels", {
+
+  skip_if_not_installed("rjags")
+  data <- .structured_data()
+  priors <- .structured_prior()
+  K <- diag(seq_len(10)) + .4
+  dimnames(K) <- list(levels(data$g), levels(data$g))
+  known <- function(kernel) random_effects_formula(~ (1 | g),
+    group_covariance = random_group_covariance(kernel, scale = "cov0"))
+  replay <- function(draws, formula, rows){
+    JAGS_formula_draws(draws, formula, "mu", rows, priors, prior_random = prior_random())
+  }
+  predict <- function(draws) JAGS_evaluate_formula(draws, parameter = "mu", data = data, formula_target = "conditional")
+  for(indexed in c(TRUE, FALSE)){
+    formula <- if(indexed) ~ har(f | g) else known(K)
+    fit <- .structured_fit(formula, data, priors, add_parameters = "mu")
+    post <- as.matrix(coda::as.mcmc.list(fit))
+    # Retain primitive coordinates, forcing the public replay to recover
+    # the deterministic SDs and the conditional predictor from scratch.
+    term <- attr(fit, "formula_design")$mu$random_effects[[1L]]
+    mu <- paste0("mu[", seq_len(nrow(data)), "]")
+    expected <- t(post[, mu])
+    raw <- post[, setdiff(colnames(post), c(mu, term$sd_parameter_names)), drop = FALSE]
+    fitted <- replay(raw, formula, data)
+    equivalent <- replay(fitted, formula, transform(data, w = 3.7 * w))
+    expect_equal(predict(fitted), expected, ignore_attr = TRUE, tolerance = 1e-10)
+    expect_equal(predict(equivalent), expected, ignore_attr = TRUE, tolerance = 1e-10)
+    # Isolate a change of the level frequencies or the group weights.
+    changed <- if(indexed) as.integer(data$f) else as.integer(data$g)
+    expect_error(replay(fitted, formula, transform(data, w = w * changed)), "constants from the data rows",
+                 class = "BayesTools_refit_required")
+    if(!indexed){
+      # Changing only an off-diagonal leaves the cov0 diagonal and the
+      # second moment intact, but reinterprets the sampled effects.
+      other <- K
+      other[2, 3] <- other[3, 2] <- K[2, 3] + .25
+      expect_error(replay(fitted, known(other), data), "another known covariance",
+                   class = "BayesTools_refit_required")
     }
   }
 })
