@@ -139,6 +139,23 @@ skip_if_not_test_profile("unit")
   case$draws[, grep("_xRE_ALLOCx_split__weight\\[", colnames(case$draws)), drop = FALSE]
 }
 
+test_that("a positive row source cancels from correlation prior dependencies", {
+
+  for(allocated in c(TRUE, FALSE)){
+    case <- .external_scaling_fit(~ x + us(1 + x | id), allocation = allocated)
+    primitive <- case$term$correlation$primitive_names
+    owners <- function(scale){
+      parsed <- hypothesis_parse("cor(1, x | id) > 0", case$fit, transform_scaled = scale)
+      attr(parsed, "prior_parameters")[[1L]]
+    }
+    expect_identical(owners(FALSE), primitive)
+    expect_setequal(owners(TRUE), c(primitive, if(allocated) "mu__xRE_ALLOCx_split__weight"))
+  }
+  unknown <- .external_scaling_fit(~ x + us(1 + x | id), sd_source = random_sd_source("tau", shape = "row"))
+  expect_error(hypothesis_parse("cor(1, x | id) > 0", unknown$fit), "'tau'",
+               class = "BayesTools_hypothesis_prior_unavailable")
+})
+
 test_that("the original-scale correlation of a row-source block follows the issue's formula draw by draw", {
 
   for(coding in c("declared", "R")){
