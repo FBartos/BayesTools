@@ -49,6 +49,34 @@ test_that("a Gaussian mixed budget has the analytic split coefficient, SD and va
       zero <- prior_density_ordinate(density, 0)
       expect_identical(zero$behavior, if(gated) "point_mass" else if(square) "regular" else "zero")
       if(gated) expect_equal(density$points$p, 1 - mass)
+      if(name != "mu_x"){
+        # Under removal the open leaf has the same BetaPrime law as the
+        # ungated leaf. Its SD is the square root of that variable.
+        key <- selected$quantities$extraction_key[[1L]]
+        law <- .bt_R2_random_sd_law(fit, key, conditional = TRUE)
+        exponent <- if(square) 1 else 0.5
+        moment <- function(k) beta(1 + exponent * k, b - exponent * k) / beta(1, b)
+        expect_equal(mean(law), moment(1), tolerance = 1e-10)
+        expect_equal(var(law), moment(2) - moment(1)^2, tolerance = 1e-10)
+        probs <- c(0, 0.05, 0.5, 0.95, 1)
+        q <- mquant(law, probs)
+        expect_equal(q, ((1 - probs)^(-1 / b) - 1)^exponent, tolerance = 1e-8)
+        expect_equal(mcdf(law, q), probs, tolerance = 1e-8)
+        expect_equal(mccdf(law, q), 1 - probs, tolerance = 1e-8)
+        set.seed(257)
+        n <- 30000L
+        draws <- rng(law, n)
+        expect_true(all(draws >= 0))
+        expect_lt(abs(mean(draws <= q[3L]) - 0.5), 4 * sqrt(0.25 / n))
+        # At b = 2 * exponent the second moment diverges, while at
+        # b = exponent even the mean is undefined.
+        law$total_state$leaf$b <- 2 * exponent
+        expect_true(is.finite(mean(law)))
+        expect_true(is.nan(var(law)))
+        law$total_state$leaf$b <- exponent
+        expect_true(is.nan(mean(law)))
+        expect_true(is.nan(var(law)))
+      }
       values <- as.numeric(as.matrix(parameter_draws(fit, selected)))
       for(conditional in c(FALSE, TRUE)){
         statement <- paste0("`", name, "` < 0.25")
@@ -93,6 +121,65 @@ test_that("point splits retain the zero atom and redistribution refuses a partia
   for(name in c("mu_x", "(mu) sd(x)", "(mu) var(intercept)")){
     expect_error(parameter_prior_density(fit, parameter_catalog_resolve(parameter_catalog(fit), name)),
                  class = "BayesTools_R2_density_unavailable")
+  }
+})
+
+test_that("a split factor has structural zeros and the full fixed-share contrast under removal", {
+
+  # Synthetic posterior columns, using the declared gate states. The
+  # reference probability below comes from independent primitive draws.
+  set.seed(17)
+  data <- data.frame(f = factor(sample(rep(c("a", "b", "c"), c(9, 19, 32)))),
+                     g = factor(rep(1:6, each = 10)))
+  factor_fit <- function(coding, fixed, inclusion = NULL){
+    budget <- prior_R2(random = R2_random(fixed_share = fixed),
+      model = R2_model(sigma = 1, contrast = coding), inclusion = inclusion, gate_action = "remove")
+    compiled <- JAGS_formula(~ f + diag(1 + f | g), "mu", data,
+      list(intercept = prior("normal", list(0, 1)), R2 = budget),
+      prior_random = prior_random(g = random_block(contrasts = c(f = coding))))
+    draws <- .generate_prior_sample_matrix(compiled$prior_list, 1000L, seed = 3)
+    .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+                                list(mu = compiled$formula_design))
+  }
+  for(coding in c("treatment", "orthonormal")){
+    fit <- factor_fit(coding, prior("spike", list(0)))
+    catalog <- parameter_catalog(fit)
+    for(name in c("f[a]", "f[b]", "f[c]")){
+      level <- parameter_catalog_resolve(catalog, name)
+      support <- level$quantities$support[[1L]]
+      expect_identical(support$type, "points")
+      expect_equal(support$bounds, c(0, 0))
+      expect_equal(support$points, 0)
+      expect_equal(parameter_prior_density(fit, level)$points$p, 1)
+    }
+  }
+
+  # The contrast of cells b and c has squared scale 1/p_b + 1/p_c.
+  # Its direction is a projection of the uniform circle. The signal
+  # multiplies the full-model factor share and the independent fixed
+  # fraction, including when the random slope's gate is closed.
+  set.seed(324)
+  n <- 160000L
+  r <- stats::runif(n)
+  scale <- sqrt(60 / 19 + 60 / 32)
+  signal <- r / (1 - r) * stats::runif(n) * stats::rbeta(n, 2, 2)
+  contrast <- scale * sqrt(signal) * cos(2 * pi * stats::runif(n))
+  open <- stats::runif(n) < 0.35
+  for(gated in c(FALSE, TRUE)){
+    fit <- factor_fit("treatment", prior("beta", list(2, 2)), if(gated) prior("spike", list(0.35)))
+    catalog <- parameter_catalog(fit)
+    level <- function(name) parameter_catalog_resolve(catalog, name)
+    draws <- function(name) as.numeric(as.matrix(parameter_draws(fit, level(name))))
+    difference <- draws("f[b]") - draws("f[c]")
+    included <- if(gated) parameter_gate_states(fit, level("f[b]"))$event else rep(TRUE, length(difference))
+    for(conditional in c(TRUE, FALSE)){
+      result <- hypothesis_BF(fit, "f[b] - f[c] > 0.35", conditional = conditional,
+                              n_samples = 2, seed = 1, include_probabilities = TRUE)
+      reference <- if(!gated) contrast else if(conditional) contrast[open] else contrast * open
+      p <- mean(reference > 0.35)
+      expect_lt(abs(result$prior_prob_alt - p), 4 * sqrt(p * (1 - p) / length(reference)))
+      expect_identical(result$posterior_prob_alt, mean(difference[!conditional | included] > 0.35))
+    }
   }
 })
 

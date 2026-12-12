@@ -1884,8 +1884,8 @@ is.prior.R2_budget <- function(x){
   list(alone = all(core$term_gate[setdiff(core$terms, term)] > 0L), shared = TRUE)
 }
 
-# The structural support of a quantity of a gated or spiked budget (NULL for
-# other quantities).
+# The structural support of a quantity of a gated or spiked budget, or of a
+# coefficient fixed at zero by a split (NULL for other quantities).
 .bt_R2_quantity_support <- function(object, key){
 
   prior_list <- attr(object, "prior_list", exact = TRUE)
@@ -1930,8 +1930,6 @@ is.prior.R2_budget <- function(x){
     return(NULL)
   }
   if(identical(key$type, "coordinate") && length(key$dependencies) == 1L){
-    term <- prior_list[[key$dependencies]]
-    if(is.prior.R2(term) && .bt_R2_fixed_zero(term)) return(.posterior_support_point(0, source = "catalog"))
     core <- .bt_R2_gated_total_core(prior_list, key$dependencies)
     if(!is.null(core)){
       # the realized total of the empty configuration is zero in every draw
@@ -1961,20 +1959,18 @@ is.prior.R2_budget <- function(x){
       }, source = "catalog"))
     }
   }
-  owner <- .bt_R2_gated_term_owner(prior_list, key$dependencies)
-  if(!is.null(owner) && !prior_list[[owner]]$term %in% prior_list[[owner]]$core$terms){
+  owner <- .bt_R2_term_owner(prior_list, key$dependencies)
+  if(is.null(owner)) return(NULL)
+  term <- prior_list[[owner]]
+  if(.bt_R2_fixed_zero(term) || (.bt_R2_term_has_core(term) && !term$term %in% term$core$terms)){
     return(.posterior_support_point(0, source = "catalog"))
   }
-  if(!is.null(owner) && !is.null(.bt_R2_term_open_column(prior_list[[owner]])) &&
-     .bt_R2_term_can_close(prior_list[[owner]])){
+  if(is.null(.bt_R2_term_open_column(term))) return(NULL)
+  if(.bt_R2_term_can_close(term)){
     return(.posterior_support_new(c(-Inf, Inf), points = 0, source = "catalog", type = "mixed"))
   }
-  if(!is.null(owner) && !is.null(.bt_R2_term_open_column(prior_list[[owner]]))){
-    # a term that the condition pattern keeps open has no atom
-    return(.posterior_support_new(c(-Inf, Inf), source = "catalog", type = "interval"))
-  }
-
-  NULL
+  # A term that the condition pattern keeps open has no atom.
+  .posterior_support_new(c(-Inf, Inf), source = "catalog", type = "interval")
 }
 
 # Whether the budget null (no term open) has a positive probability under the
