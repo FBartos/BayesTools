@@ -92,12 +92,20 @@ test_that("a contrast of two exchangeable levels of a budget factor has prior pr
       expect_equal(attr(hypothesis_BF(fit, paste0("f[", pair[2L], "] > f[", pair[1L], "]")), "raw_log_BF"),
                    -attr(result, "raw_log_BF"), tolerance = .R2_levels_tolerance, info = info)
     }
-    # a point on a contrast has no exact prior ordinate under the budget, as a
-    # point on one level: the same classed refusal
-    level   <- tryCatch(hypothesis_BF(fit, "f[b] = 0"), error = identity)
-    between <- tryCatch(hypothesis_BF(fit, "f[b] = f[c]"), error = identity)
-    expect_s3_class(level, "BayesTools_hypothesis_ordinate")
-    expect_identical(class(between), class(level))
+    # For a uniform total with two coded columns, one projection squared
+    # is BetaPrime(1/2, 1) times its squared scale. With balanced groups the
+    # scale is sqrt(6) for the treatment contrast and sqrt(2) for the
+    # deviation from the grand mean.
+    level <- parameter_catalog_resolve(parameter_catalog(fit), "f[b]")
+    d <- parameter_prior_density(fit, level)
+    scale <- if(contrast == "treatment") sqrt(6) else sqrt(2)
+    ordinate <- prior_density_ordinate(d, 0)
+    expect_true(ordinate$exact)
+    expect_equal(exp(ordinate$log_density), 1 / (2 * scale), tolerance = 1e-8)
+    expect_true(is.finite(hypothesis_BF(fit, "f[b] = 0")$BF))
+    between <- hypothesis_BF(fit, "f[b] = f[c]")
+    expect_true(is.finite(between$BF))
+    expect_equal(between$BF, hypothesis_BF(fit, "f[b] - f[c] = 0")$BF)
   }
 })
 
@@ -163,15 +171,15 @@ test_that("the eligibility of the contrasts of budget levels is decided without 
   expect_length(laws, 5L)
   levels <- quantities[quantities$parameter %in% c("mu_f[b]", "mu_f[c]"), , drop = FALSE]
   expect_identical(nrow(levels), 2L)
-  # a point on a contrast has no exact prior ordinate, as a point on a level
+  # A point on a contrast uses the same marginal law as a point on a level.
   expect_identical(levels$contrast_test, levels$point_test)
   expect_identical(levels$contrast_test_methods, levels$point_test_methods)
-  expect_identical(levels$point_test, c(FALSE, FALSE))
+  expect_identical(levels$point_test, c(TRUE, TRUE))
   expect_identical(levels$direction_test, c(TRUE, TRUE))
   # a warm call constructs none
   hypothesis_quantities(fit)
   expect_length(laws, 5L)
-  expect_error(hypothesis_BF(fit, "f[b] = f[c]"), class = "BayesTools_hypothesis_ordinate")
+  expect_true(is.finite(hypothesis_BF(fit, "f[b] = f[c]")$BF))
 })
 
 test_that("a joint region of several levels of a budget factor takes its prior probability from prior draws", {

@@ -45,6 +45,43 @@ skip_if_not_test_profile("unit")
   table <- hypothesis_BF(fit, hypothesis, conditional = conditional, include_probabilities = TRUE)
   c(prior = table$prior_prob_alt, posterior = table$posterior_prob_alt)
 }
+
+test_that("a budget coefficient uses its own law at nonzero thresholds on either predictor scale", {
+
+  data <- .R2_action_fit_data()
+  data$x <- 5 + 2 * data$x
+  for(gated in c(FALSE, TRUE)){
+    budget <- prior_R2(model = R2_model(sigma = 1), inclusion = if(gated) prior("spike", list(.5)))
+    info <- JAGS_formula(~ x + f, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget),
+                         formula_scale = TRUE)
+    samples <- .generate_prior_sample_matrix(info$prior_list, 3000, seed = 43)
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), info$prior_list,
+                                       formula_design = list(mu = info$formula_design))
+    for(original in c(FALSE, TRUE)){
+      # For the uniform total r and independent uniform allocation s,
+      # x = +/- sqrt(s r/(1-r)) / scale when included. Integrate over s.
+      scale <- sqrt(mean((data$x - mean(data$x))^2)) / if(original) 1 else stats::sd(data$x)
+      for(q in c(.5, 1, 2)){
+        upper <- stats::integrate(function(s) .5 * s / (s + (q * scale)^2), 0, 1)$value
+        h <- hypothesis_BF(fit, paste("x >", q), transform_scaled = original,
+                           include_probabilities = TRUE, seed = 1)
+        expect_equal(h$prior_prob_alt, upper, tolerance = 1e-6)
+        if(gated){
+          averaged <- hypothesis_BF(fit, paste("x >", q), conditional = FALSE, transform_scaled = original,
+                                    include_probabilities = TRUE, seed = 1)
+          expect_equal(averaged$prior_prob_alt, .5 * upper, tolerance = 1e-6)
+        }
+      }
+      selected <- parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = original), "mu_x")
+      values <- parameter_plot_samples(fit, selected, transform_scaled = original, conditional = gated)
+      d <- posterior_metadata(values[[1]], "prior_density")
+      ref <- stats::integrate(function(s) s * scale^2 / (s + scale^2)^2, 0, 1)$value
+      ordinate <- prior_density_ordinate(d, 1)
+      expect_true(ordinate$exact)
+      expect_equal(exp(ordinate$log_density), ref, tolerance = 1e-6)
+    }
+  }
+})
 # The realized shares of draws, from the allocation nodes and the open flags:
 # the allocation of a retained term over that of all retained terms where the
 # term is open, NA where it is closed. 'units': the allocation columns of each
