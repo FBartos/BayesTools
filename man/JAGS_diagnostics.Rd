@@ -87,8 +87,8 @@ or ggplot2 \code{"ggplot"} for plotting.}
 \item{lags}{number of lags to be shown for the autocorrelation plot.
 Defaults to \code{30}.}
 
-\item{n_points}{number of equally spaced points
-in the \code{x_range} if \code{x_seq} is unspecified}
+\item{n_points}{number of points in the \code{x_range} if \code{x_seq}
+is unspecified.}
 
 \item{transformations}{named list of transformations to be applied
 to specific parameters}

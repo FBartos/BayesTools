@@ -51,8 +51,8 @@ or ggplot2 \code{"ggplot"} for plotting.}
 When samples were prepared with \code{as_mixed_posteriors(..., transform_scaled = TRUE)},
 the transformed prior samples are automatically used.}
 
-\item{n_points}{number of equally spaced points
-in the \code{x_range} if \code{x_seq} is unspecified}
+\item{n_points}{number of points in the \code{x_range} if \code{x_seq}
+is unspecified.}
 
 \item{n_samples}{number of samples from the prior
 distribution if the density cannot be obtained
