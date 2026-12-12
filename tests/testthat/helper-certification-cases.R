@@ -89,6 +89,10 @@ bayestools_certification_cases <- function() {
       description = "R-squared budgets with random gates against all eight bridge-sampled configurations and the induced LKJ marginal of a block with a closed slope.",
       native      = TRUE
     ),
+    `R2-random-laws` = list(
+      description = "Point hypotheses of mixed R-squared budgets against independently integrated marginal likelihoods.",
+      native      = TRUE
+    ),
     `R2-total-law` = list(
       description = "The realized R-squared of gated, spiked, partial, shared-rate and diluted R-squared budgets under gate_action = 'remove': prior-only fits against its law, and interval and point Bayes factors against an independent simulation of the prior.",
       native      = TRUE

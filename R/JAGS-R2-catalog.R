@@ -1077,6 +1077,9 @@
 # and the inclusion of a gated term (Bernoulli of the marginal probability).
 .bt_R2_quantity_law <- function(object, key, conditional = FALSE){
 
+  if(identical(key$type, "random_summary")){
+    return(.bt_R2_random_sd_law(object, key, conditional))
+  }
   prior_list <- attr(object, "prior_list", exact = TRUE)
   if(identical(key$type, "R2_part")){
     return(.bt_R2_part_law(prior_list, key, conditional))
@@ -1097,6 +1100,8 @@
   if(length(key$dependencies) != 1L){
     return(.bt_R2_level_law(prior_list, key, conditional))
   }
+  term <- prior_list[[key$dependencies]]
+  if(is.prior.R2(term) && .bt_R2_fixed_zero(term)) return(prior("spike", list(0)))
   core <- .bt_R2_gated_total_core(prior_list, key$dependencies)
   if(!is.null(core)){
     return(.bt_R2_core_total_law(core, conditional = conditional))

@@ -1220,22 +1220,12 @@ print.R2_random <- function(x, ...){
   matrix(values, ncol = 1L, dimnames = list(NULL, name))
 }
 
-# The prior laws of the coefficients of a fixed-effect term with random
-# children are unavailable in stage 1: their variance W phi_t lambda_t also
-# depends on the fixed share, which the deterministic quadrature of the budget
-# does not integrate. Draws (rng()) remain available. Those of a budget whose
-# total is an external SD are unavailable too (R/priors-R2-source.R).
-.bt_R2_random_term_law_unavailable <- function(prior){
+# A structural zero in the full model has no continuous coefficient law.
+.bt_R2_fixed_zero <- function(prior){
 
-  .bt_R2_source_term_law_unavailable(prior)
-  if(is.null(prior$fixed_share_name)){
-    return(invisible(TRUE))
-  }
-  .bt_R2_unavailable(paste0(
-    "The prior distribution of the coefficients of the R-squared budget term '",
-    gsub("__xXx__", ":", prior$term, fixed = TRUE), "' is unavailable: the term has random slopes, so its ",
-    "variance is split by its fixed share. Use rng() for prior draws."),
-    class = "BayesTools_R2_density_unavailable")
+  (!is.null(prior$fixed_share_prior) && is.prior.point(prior$fixed_share_prior) &&
+     prior$fixed_share_prior$parameters[["location"]] == 0) ||
+    (!is.null(prior$core$split) && !prior$term %in% prior$core$terms)
 }
 
 # Whether a formula prior is a fixed share or a children-weight prior of a
@@ -1572,22 +1562,4 @@ print.R2_random <- function(x, ...){
   sources[!vapply(sources, function(name){
     is.prior.point(prior_list[[sub("\\[[0-9]+\\]$", "", name)]])
   }, logical(1))]
-}
-
-# The prior laws of the SDs (and variances) of a block that an R-squared
-# budget owns are unavailable in stage 1; its correlations keep their prior.
-.bt_R2_random_sd_law_unavailable <- function(object, key){
-
-  if(identical(key$evaluator, "correlation") || !is.character(key$random_block) || !nzchar(key$random_block)){
-    return(invisible(TRUE))
-  }
-  random_term <- .bt_parameter_catalog_find_random_term(object, key)
-  if(is.null(random_term) || !.bt_random_effect_is_R2_owned(random_term)){
-    return(invisible(TRUE))
-  }
-  .bt_R2_unavailable(paste0(
-    "The prior distribution of the random-effect SDs of block '", random_term$block_name,
-    "' is unavailable: they belong to the R-squared budget '", random_term$sd_binding$R2$budget,
-    "', whose implied SD laws are not yet derived. Posterior draws and summaries are available."),
-    class = "BayesTools_R2_density_unavailable")
 }

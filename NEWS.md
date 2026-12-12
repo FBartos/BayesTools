@@ -13,6 +13,7 @@
 ### Features
 - `parameter_catalog()` and `hypothesis_BF()` expose the R² allocated to a term, its fixed and random parts, and individual random-effect blocks
 - Hypotheses about scalar R² budget coefficients use their marginal prior distributions for regions and point densities
+- `parameter_prior_density()` and `hypothesis_BF()` support coefficients with random slopes and the SDs and variances allocated by an R² budget
 - `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does

@@ -532,12 +532,12 @@ test_that("a point fixed share of one gives zero SDs and of zero a zero coeffici
   expect_true(all(draws[, "mu_x"] != 0))
 })
 
-test_that("prior laws of terms with random slopes and of owned SDs are unavailable, draws are not", {
+test_that("a term with a random slope integrates the independent fixed share", {
 
   result <- .R2_random_compile(~ x + z + (1 + x | g))
   prior_x <- result$prior_list$mu_x
-  expect_error(mpdf(prior_x, 0.1), class = "BayesTools_R2_density_unavailable")
-  expect_error(mquant(prior_x, 0.5), class = "BayesTools_R2_density_unavailable")
+  expect_true(is.finite(mpdf(prior_x, 0.1)))
+  expect_equal(mquant(prior_x, 0.5), 0)
   expect_length(rng(prior_x, 10), 10)
   # a term without random slopes keeps its law
   expect_true(is.finite(mpdf(result$prior_list$mu_z, 0.1)))
@@ -578,8 +578,10 @@ test_that("fitted budgets report the split, derive the owned SDs and recompute t
   expect_true(all(sd_rows$source_type == "composite"))
   # (on the original scale of the standardized slope)
   expect_equal(draws_of("(mu) g: sd(x)"), unname(posterior[, "mu__xREx__g_x"]) / stats::sd(data$x), tolerance = 1e-12)
-  expect_error(parameter_prior_density(fit, parameter_catalog_resolve(catalog, alias = "(mu) g: sd(x)")),
-               class = "BayesTools_R2_density_unavailable")
+  density <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, alias = "(mu) g: sd(x)"))
+  expect_true(prior_density_ordinate(density, 0.2)$exact)
+  expect_error(parameter_prior_density(fit, parameter_catalog_resolve(catalog, alias = "(mu) g: sd(intercept)")),
+               "rescaling of one budget leaf", class = "BayesTools_R2_density_unavailable")
   table <- runjags_estimates_table(fit)
   expect_true(all(c("(mu) R2{marginal}", "(mu) R2[weight: random_intercept, g]", "(mu) R2[fixed share: x]",
                     "(mu) g: sd(x)", "(mu) g: sd(intercept)", "(mu) k: sd(intercept)") %in% rownames(table)))

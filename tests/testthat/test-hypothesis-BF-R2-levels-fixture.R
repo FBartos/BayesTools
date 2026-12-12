@@ -122,20 +122,18 @@ test_that("contrasts of levels of a gated budget factor are tested within the in
   ))
 })
 
-test_that("a factor split between fixed effects and random slopes refuses a contrast as a level", {
+test_that("a factor split between fixed effects and random slopes retains symmetric projections", {
 
-  # the budget's share of the factor between its fixed effects and its random
-  # slopes has no projected law of a level or contrast: both are refused alike
-  # (whether such regions take prior draws is a decision of the maintainer)
   fit <- readRDS(file.path(temp_fits_dir, "fit_R2_random_treatment.RDS"))
-  refusals <- lapply(c("f[b] > 0", "f[b] > f[c]", "f[b] - f[c] > 0.35"), function(statement){
-    tryCatch(hypothesis_BF(fit, statement), error = identity)
-  })
-  expect_s3_class(refusals[[1L]], "BayesTools_R2_density_unavailable")
-  expect_identical(lapply(refusals[-1L], class), rep(list(class(refusals[[1L]])), 2L))
-
-  # the levels are one factor: a joint region is evaluated on their draws
   draws <- .R2_levels_fixture_draws(fit, c("b", "c"))
+  for(statement in c("f[b] > 0", "f[b] > f[c]")){
+    result <- hypothesis_BF(fit, statement, include_probabilities = TRUE)
+    expect_equal(result$prior_prob_alt, 0.5)
+  }
+  contrast <- hypothesis_BF(fit, "f[b] - f[c] > 0.35", include_probabilities = TRUE)
+  expect_identical(contrast$posterior_prob_alt, mean(draws[, "b"] - draws[, "c"] > 0.35))
+  expect_true(contrast$prior_prob_alt > 0 && contrast$prior_prob_alt < 0.5)
+  # the levels are one factor: a joint region is evaluated on their draws
   joint <- hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", n_samples = 2000, seed = 1, include_probabilities = TRUE)
   expect_identical(joint$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] > 0))
 })

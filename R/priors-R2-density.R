@@ -90,7 +90,8 @@
 .bt_R2_density_factors <- function(spec){
 
   c(if(spec$n_units > 1L) list(c(spec$alpha, spec$A - spec$alpha)),
-    if(spec$law == "exact" && spec$d > 1L) list(c(1 / 2, (spec$d - 1) / 2)))
+    if(spec$law == "exact" && spec$d > 1L) list(c(1 / 2, (spec$d - 1) / 2)),
+    spec$split_factors)
 }
 
 # The factors to integrate over and the base X0 (a fair sign times sqrt(W) for
@@ -101,7 +102,11 @@
 
   shrinkers <- .bt_R2_density_factors(spec)
   a         <- spec$a
-  if(spec$n_units > 1L && spec$a == spec$A){
+  if(length(spec$split_factors)){
+    reduced <- .bt_R2_split_reduce(shrinkers, a)
+    a <- reduced$a
+    shrinkers <- reduced$factors
+  }else if(spec$n_units > 1L && spec$a == spec$A){
     a         <- spec$alpha
     shrinkers <- shrinkers[-1L]
   }
@@ -783,6 +788,9 @@
 
   method <- match.arg(method)
   structure <- .bt_R2_density_structure(spec)
+  if(method == "product" && length(structure$shrinkers) > 2L){
+    return(.bt_R2_split_integrate(structure$base, structure$shrinkers, y, what, spec$split_cache))
+  }
   evaluate <- if(method == "product" && .bt_R2_density_two_level(structure)){
     .bt_R2_density_eval_product
   }else{
@@ -859,6 +867,7 @@
 # The log density, finite also where the density underflows.
 .bt_R2_functional_log_pdf <- function(spec, x){
 
+  if(length(spec$split_factors)) spec$split_cache <- new.env(parent = emptyenv())
   x   <- as.numeric(x)
   y   <- .bt_R2_density_standardize(abs(x), spec$scale)
   out <- rep(NA_real_, length(x))
@@ -903,6 +912,7 @@
 
 .bt_R2_functional_cdf <- function(spec, q, lower.tail = TRUE){
 
+  if(length(spec$split_factors)) spec$split_cache <- new.env(parent = emptyenv())
   q     <- as.numeric(q)
   u     <- sign(q) * .bt_R2_density_standardize(abs(q), spec$scale)
   upper <- rep(NA_real_, length(u))
@@ -925,6 +935,7 @@
 # scale-1 law; the bracket in log x is expanded from x = 1.
 .bt_R2_density_root <- function(spec, log_tail){
 
+  if(length(spec$split_factors)) spec$split_cache <- new.env(parent = emptyenv())
   h <- function(u) .bt_R2_density_log(spec, exp(u), "tail") - log_tail
   h_one <- h(0)
   if(h_one == 0){
@@ -985,6 +996,9 @@
   if(spec$n_units > 1L){
     v <- v * stats::rbeta(n, spec$alpha, spec$A - spec$alpha)
   }
+  for(factor in spec$split_factors){
+    v <- v * stats::rbeta(n, factor[1L], factor[2L])
+  }
   sign <- 2 * stats::rbinom(n, 1L, 1 / 2) - 1
   u <- switch(spec$law,
     exact   = if(spec$d == 1L) sign else sign * sqrt(stats::rbeta(n, 1 / 2, (spec$d - 1) / 2)),
@@ -997,6 +1011,7 @@
 
   signal     <- if(spec$b > 1) spec$a / (spec$b - 1) else Inf
   share      <- if(spec$n_units > 1L) spec$alpha / spec$A else 1
+  for(factor in spec$split_factors) share <- share * factor[1L] / sum(factor)
   projection <- if(spec$law == "exact") 1 / spec$d else 1
   spec$scale^2 * signal * share * projection
 }
@@ -1067,10 +1082,10 @@
   shape    <- spec$a
   critical <- spec$b
   inverse  <- .bt_R2_density_inverse_moment(spec$a, spec$b, 1, prime = TRUE)
-  if(spec$n_units > 1L){
-    shape    <- c(shape, spec$alpha)
-    critical <- c(critical, spec$A - spec$alpha)
-    inverse  <- c(inverse, .bt_R2_density_inverse_moment(spec$alpha, spec$A - spec$alpha, 1))
+  for(factor in .bt_R2_density_factors(spec)){
+    shape    <- c(shape, factor[1L])
+    critical <- c(critical, factor[2L])
+    inverse  <- c(inverse, .bt_R2_density_inverse_moment(factor[1L], factor[2L], 1))
   }
   .bt_R2_density_zero_rule(shape, critical, inverse, 1)
 }

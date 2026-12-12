@@ -1930,6 +1930,8 @@ is.prior.R2_budget <- function(x){
     return(NULL)
   }
   if(identical(key$type, "coordinate") && length(key$dependencies) == 1L){
+    term <- prior_list[[key$dependencies]]
+    if(is.prior.R2(term) && .bt_R2_fixed_zero(term)) return(.posterior_support_point(0, source = "catalog"))
     core <- .bt_R2_gated_total_core(prior_list, key$dependencies)
     if(!is.null(core)){
       # the realized total of the empty configuration is zero in every draw
@@ -2075,7 +2077,7 @@ is.prior.R2_budget <- function(x){
   weights <- if(is.null(key$weights)) rep(1, length(key$dependencies)) else as.numeric(key$weights)
   L <- numeric(prior$d)
   L[match(key$dependencies, coefficients)] <- weights
-  if(all(L == 0)){
+  if(all(L == 0) || .bt_R2_fixed_zero(prior)){
     return(prior("spike", list(0)))
   }
   law <- .bt_prior_without_multiply_by(prior)
@@ -2139,7 +2141,7 @@ is.prior.R2_budget <- function(x){
   }else .bt_R2_gated_term_owner(prior_list, key$dependencies)
   if(!is.null(owner)){
     prior <- prior_list[[owner]]
-    if(!prior$term %in% prior$core$terms){
+    if(!is.null(prior$core) && !prior$term %in% prior$core$terms){
       return(list(kind = "R2_leaves", event_gates = character(), event_rule = "OR", null = 1,
                   event_impossible = "the allocation fixes this leaf at zero"))
     }
@@ -2266,6 +2268,7 @@ is.prior.R2_budget <- function(x){
 
 .bt_R2_total_state_log_pdf <- function(state, x){
 
+  if(!is.null(state$leaf)) return(.bt_R2_sd_log_pdf(state, x))
   if(!is.null(state$product)) return(.bt_R2_part_log_pdf(state$product, x))
   x <- as.numeric(x)
   out <- rep(NA_real_, length(x))
@@ -2282,6 +2285,7 @@ is.prior.R2_budget <- function(x){
 
 .bt_R2_total_state_cdf <- function(state, q, lower.tail = TRUE){
 
+  if(!is.null(state$leaf)) return(.bt_R2_sd_cdf(state, q, lower.tail))
   if(!is.null(state$product)) return(.bt_R2_part_cdf(state$product, q, lower.tail))
   q <- as.numeric(q)
   out <- rep(NA_real_, length(q))
@@ -2435,7 +2439,12 @@ is.prior.R2_budget <- function(x){
 
   parts <- if(is.prior.mixture(prior)) lapply(seq_along(prior), function(k) prior[[k]]) else list(prior)
   if(!any(vapply(parts, .bt_R2_is_total_state, logical(1)))){
-    return(NULL)
+    if(!is.prior.mixture(prior)) return(NULL)
+    # A mixture of closed leaves and scalar coefficient slabs also has a
+    # known mass. Check the marginal law before deferring its display grid.
+    slab <- vapply(parts, .bt_R2_scalar_law, logical(1))
+    if(!any(slab) || !all(slab | vapply(parts, .posterior_atoms_is_zero_point, logical(1)))) return(NULL)
+    for(component in parts[slab]) .bt_R2_marginal_spec(component)
   }
   probability <- if(is.prior.mixture(prior)) .prior_density_ordinate_mixture_weights(prior) else 1
   if(is.null(probability)){
@@ -2452,6 +2461,7 @@ is.prior.R2_budget <- function(x){
 # (.bt_R2_grid_law()), interpolates its densities.
 .bt_R2_total_state_method <- function(state, method, value, cache = NULL){
 
+  if(!is.null(state$leaf)) return(.bt_R2_sd_method(state, method, value, cache))
   if(identical(method, "rng")){
     return(.bt_R2_total_state_rng(state, value))
   }
