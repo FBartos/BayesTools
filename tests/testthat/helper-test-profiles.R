@@ -135,6 +135,7 @@ bayestools_test_profile_contexts <- list(
     "model-averaging-edge-cases",
     "continuous-draw-membership",
     "model-averaging-plots-edge-cases",
+    "model-generics",
     "model-probability-plot",
     "posterior-factor-levels",
     "native-registration",
