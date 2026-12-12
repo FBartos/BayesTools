@@ -119,6 +119,31 @@
     (isTRUE(prior$gated_slab) || !.bt_R2_term_closable(prior))
 }
 
+# Collect the outer quadrature work for this request only. The reported
+# error is an estimate based on QUADPACK's largest relative piece error,
+# not an enclosure of any nested kernel approximation.
+.bt_R2_scalar_evaluation <- function(spec){
+
+  diagnostics <- new.env(parent = emptyenv())
+  diagnostics$evaluations <- 0
+  diagnostics$pieces <- 0L
+  diagnostics$relative <- 0
+  if(inherits(spec, "BayesTools_R2_functional_mixture")){
+    spec$specs <- lapply(spec$specs, function(part){
+      part$diagnostics <- diagnostics
+      part
+    })
+  }else{
+    spec$diagnostics <- diagnostics
+  }
+  list(spec = spec, integration = function(scale){
+    if(!diagnostics$pieces) return(NULL)
+    list(kind = "R2_coefficient", exact = FALSE, converged = TRUE, message = "OK",
+         absolute_error = diagnostics$relative * scale, error_bound = .bt_R2_density_tolerance * scale,
+         evaluations = diagnostics$evaluations, budget = NA_real_, pieces = diagnostics$pieces)
+  })
+}
+
 # Draws of the term coefficients (rows) through the registered node, from
 # draws of the budget total, the allocation, and the direction coordinates.
 .bt_R2_term_rng <- function(prior, n, parameter_name = "R2_term"){

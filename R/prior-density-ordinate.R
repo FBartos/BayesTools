@@ -625,7 +625,9 @@ prior_density_has_provenance <- function(x){
 
   provenance <- .prior_density_ordinate_prior_provenance(prior)
   if(.bt_R2_scalar_law(prior)){
-    log_density <- .bt_R2_spec_log_pdf(provenance$parameters, value)
+    evaluation <- .bt_R2_scalar_evaluation(provenance$parameters)
+    log_density <- .bt_R2_spec_log_pdf(evaluation$spec, value)
+    provenance$integration <- evaluation$integration(exp(log_density))
     behavior <- if(is.na(log_density)) "unknown" else if(log_density == Inf) "infinite" else
       if(log_density == -Inf) "zero" else "regular"
     return(.prior_density_ordinate_result(value, behavior, log_density, exact = !is.na(log_density),

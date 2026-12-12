@@ -57,6 +57,8 @@ test_that("a budget coefficient uses its own law at nonzero thresholds on either
     samples <- .generate_prior_sample_matrix(info$prior_list, 3000, seed = 43)
     fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), info$prior_list,
                                        formula_design = list(mu = info$formula_design))
+    plan <- .hypothesis_model_plan(hypothesis_provider(fit), "x = 0.1", conditional = FALSE)
+    expect_match(plan$method_refusals$ordinate$reason, "joint R-squared budget")
     for(original in c(FALSE, TRUE)){
       # For the uniform total r and independent uniform allocation s,
       # x = +/- sqrt(s r/(1-r)) / scale when included. Integrate over s.
@@ -79,6 +81,18 @@ test_that("a budget coefficient uses its own law at nonzero thresholds on either
       ordinate <- prior_density_ordinate(d, 1)
       expect_true(ordinate$exact)
       expect_equal(exp(ordinate$log_density), ref, tolerance = 1e-6)
+      integration <- .prior_density_ordinate_integration(ordinate$provenance)
+      expect_false(integration$exact)
+      expect_true(integration$converged)
+      expect_gt(integration$evaluations, 0)
+      if(gated){
+        averaged <- parameter_plot_samples(fit, selected, transform_scaled = original, conditional = FALSE)
+        marginal <- posterior_metadata(averaged[[1]], "prior_density")
+        expect_equal(exp(prior_density_ordinate(marginal, 1)$log_density), ref / 2, tolerance = 1e-6)
+        expect_no_error(hypothesis_BF(fit, "x = 0.1", conditional = FALSE, transform_scaled = original))
+        expect_error(hypothesis_BF(fit, "x = 0", conditional = FALSE, transform_scaled = original),
+                     class = "BayesTools_point_mass_at_null")
+      }
     }
   }
 })

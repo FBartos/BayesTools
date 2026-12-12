@@ -90,7 +90,13 @@
       .bt_R2_density_exact_base(base, x * exp(half), what)
     }
     value <- .bt_R2_density_logsumexp(rule$log_weights + kernel)
+    if(!is.null(base$diagnostics)){
+      stats <- base$diagnostics
+      stats$pieces <- stats$pieces + 1L
+      stats$evaluations <- stats$evaluations + length(kernel)
+    }
     if(!is.null(previous) && isTRUE(abs(previous - value) <= .bt_R2_density_tolerance)){
+      if(!is.null(base$diagnostics)) stats$relative <- max(stats$relative, abs(previous - value))
       return(value)
     }
     previous <- value

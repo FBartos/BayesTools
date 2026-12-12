@@ -385,10 +385,11 @@ and another quantity, stay `BayesTools_hypothesis_ambiguous`.
 - `hypothesis_quantities()` lists, for a level of such a term, the contrasts
   with the other levels of its term (`contrast_test`, `contrast_test_methods`),
   decided from the structure without the law of a contrast: a contrast with a
-  level fixed at zero is the level, and a point on a contrast of two levels
-  has an exact ordinate exactly when a point on a level has one (both are
-  linear projections of the term's coefficients), so the contrasts report the
-  level's point plan and a cold call constructs the laws of the levels only.
+  level fixed at zero is the level. Under the exact law, both a level and
+  a difference of levels are linear projections with the same eligibility.
+  Under kernel laws, a difference requiring multiple coordinates has no
+  marginal law even if each level does. A cold call constructs only the
+  individual level laws.
 
 ## Scale and conditioning
 
