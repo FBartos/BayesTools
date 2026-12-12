@@ -1011,6 +1011,9 @@
 .hypothesis_joint_prior_owners <- function(prior_list, owners){
 
   entries <- names(prior_list)
+  groups <- lapply(prior_list[entries %in% owners], .bt_g_block)
+  members <- unlist(lapply(groups, function(group) c(group$owner, group$terms)), use.names = FALSE)
+  owners <- union(owners, intersect(entries, members))
   budgets <- vapply(entries, function(entry){
     .bt_R2_budget_total_name(prior_list[[entry]], entry)
   }, character(1), USE.NAMES = FALSE)

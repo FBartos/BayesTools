@@ -565,12 +565,25 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   # no joint-budget target. Region tests use the marginal law directly.
   if(isTRUE(plan$point) && is.null(plan$method_refusals$ordinate)){
     priors <- attr(provider$fit, "prior_list", exact = TRUE)
-    owner <- priors[[parameter]]
-    joint <- is.prior.R2(owner) && (owner$n_units > 1L || owner$d > 1L ||
-      !is.null(owner$fixed_share_name) || .bt_R2_term_has_core(owner))
-    if(joint || (identical(entry$source, "BayesTools::r2_budget") && identical(entry$quantity, "coefficient"))){
+    weights <- c(list(plan$weights), lapply(plan$targets, function(target) target$spec$weights))
+    coordinates <- unlist(lapply(weights, function(w) names(w)[w != 0]), use.names = FALSE)
+    parameters <- unique(c(parameter, sub("\\[[0-9]+\\]$", "", coordinates)))
+    owners <- priors[intersect(names(priors), parameters)]
+    budget <- identical(entry$role, "R2_factor_levels") ||
+      (identical(entry$source, "BayesTools::r2_budget") && identical(entry$quantity, "coefficient")) ||
+      any(vapply(owners, function(owner){
+        is.prior.R2(owner) && (owner$n_units > 1L || owner$d > 1L ||
+          !is.null(owner$fixed_share_name) || .bt_R2_term_has_core(owner))
+      }, logical(1)))
+    shared_g <- any(vapply(owners, function(owner){
+      group <- .bt_g_block(owner)
+      !is.null(group) && (!is.prior.point(group$g) || any(group$gated) ||
+        any(group$gram[lower.tri(group$gram)] != 0))
+    }, logical(1)))
+    if(budget || shared_g){
+      kind <- if(budget) "joint R-squared budget" else "shared g prior"
       plan$method_refusals$ordinate <- .hypothesis_model_cause_refusal(
-        "A joint R-squared budget has no independent scalar conditional prior. Use density_method = 'KDE'.",
+        paste0("A ", kind, " has no independent scalar conditional prior. Use density_method = 'KDE'."),
         "random_target")
     }
   }

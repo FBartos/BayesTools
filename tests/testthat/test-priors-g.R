@@ -255,6 +255,10 @@ test_that("shared g fits expose coefficients, g and gates with their own units",
       dist <- parameter_prior_density(fit, selected)
       expect_equal(prior_density_ordinate(dist, 0)$log_density, lpdf(attr(fit, "prior_list")$mu_x, 0))
       expect_true(is.finite(hypothesis_BF(fit, "mu_z = 0", seed = 41)$BF[[1L]]))
+      plan <- .hypothesis_model_plan(hypothesis_provider(fit), "mu_z = 0", conditional = FALSE)
+      expect_match(plan$method_refusals$ordinate$reason, "shared g prior")
+      parsed <- hypothesis_parse("mu_z = 0", catalog = fit, transform_scaled = FALSE)
+      expect_setequal(attr(parsed, "prior_parameters")[[1L]], c("mu_JZS", "mu_x", "mu_z"))
       edited <- fit
       attr(edited, "prior_list")$mu_JZS$parameters$shape <- 2
       expect_error(JAGS_extend(edited), class = "BayesTools_refit_required")

@@ -48,6 +48,12 @@ skip_if_not_test_profile("unit")
 
 test_that("a budget coefficient uses its own law at nonzero thresholds on either predictor scale", {
 
+  check_region <- function(h){
+    diagnostics <- attr(h, "prior_numerical_diagnostics")[[1L]]$left
+    expect_identical(diagnostics$method, "quadrature")
+    expect_true(diagnostics$convergence)
+    expect_gt(diagnostics$evaluations, 0)
+  }
   data <- .R2_action_fit_data()
   data$x <- 5 + 2 * data$x
   for(gated in c(FALSE, TRUE)){
@@ -68,10 +74,12 @@ test_that("a budget coefficient uses its own law at nonzero thresholds on either
         h <- hypothesis_BF(fit, paste("x >", q), transform_scaled = original,
                            include_probabilities = TRUE, seed = 1)
         expect_equal(h$prior_prob_alt, upper, tolerance = 1e-6)
+        check_region(h)
         if(gated){
           averaged <- hypothesis_BF(fit, paste("x >", q), conditional = FALSE, transform_scaled = original,
                                     include_probabilities = TRUE, seed = 1)
           expect_equal(averaged$prior_prob_alt, .5 * upper, tolerance = 1e-6)
+          check_region(averaged)
         }
       }
       selected <- parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = original), "mu_x")

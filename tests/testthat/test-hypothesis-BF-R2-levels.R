@@ -18,8 +18,9 @@ skip_if_not_test_profile("unit")
 # A fit of 'formula' with the R-squared budget 'budget' on the data above:
 # 'n' normal draws of each coefficient (the draws of the total, the shares,
 # and sigma are placeholders).
-.R2_levels_synthetic_fit <- function(formula, budget, formula_scale = NULL, n = 2000L, seed = 1L){
-  compiled <- JAGS_formula(formula, "mu", .R2_levels_data(),
+.R2_levels_synthetic_fit <- function(formula, budget, formula_scale = NULL, n = 2000L, seed = 1L,
+                                     data = .R2_levels_data()){
+  compiled <- JAGS_formula(formula, "mu", data,
                            list(intercept = prior("normal", list(0, 5)), R2 = budget),
                            formula_scale = formula_scale)
   terms <- setdiff(names(compiled$prior_list), c("mu_intercept", "mu_R2", "mu_R2_allocation"))
@@ -184,12 +185,23 @@ test_that("the eligibility of the contrasts of budget levels is decided without 
 
 test_that("a kernel level can have a point law without a contrast law", {
 
-  fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(law = "normal", contrast = "treatment")))
-  quantities <- hypothesis_quantities(fit)
-  levels <- quantities[quantities$parameter %in% c("mu_f[b]", "mu_f[c]"), , drop = FALSE]
-  expect_identical(levels$point_test, c(TRUE, TRUE))
-  expect_identical(levels$contrast_test, c(FALSE, FALSE))
-  expect_error(hypothesis_BF(fit, "f[b] = f[c]"), class = "BayesTools_R2_density_unavailable")
+  for(law in c("normal", "laplace")){
+    fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(law = law, contrast = "treatment")))
+    quantities <- hypothesis_quantities(fit)
+    levels <- quantities[quantities$parameter %in% c("mu_f[b]", "mu_f[c]"), , drop = FALSE]
+    expect_identical(levels$point_test, c(TRUE, TRUE))
+    expect_identical(levels$contrast_test, c(FALSE, FALSE))
+    expect_error(hypothesis_BF(fit, "f[b] = f[c]"), class = "BayesTools_R2_density_unavailable")
+  }
+})
+
+test_that("a treatment level and its contrast with the reference have the same ordinate methods", {
+  data <- data.frame(f = factor(rep(c("a", "b"), 30)))
+  fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), data = data)
+  for(statement in c("f[b] = 0.1", "f[b] - f[a] = 0.1")){
+    plan <- .hypothesis_model_plan(hypothesis_provider(fit), statement, conditional = FALSE)
+    expect_match(plan$method_refusals$ordinate$reason, "joint R-squared budget")
+  }
 })
 
 test_that("a joint region of several levels of a budget factor takes its prior probability from prior draws", {
