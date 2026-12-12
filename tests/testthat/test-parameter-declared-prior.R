@@ -164,7 +164,7 @@ test_that("one-column ordered and point-vector SDs keep their scalar laws", {
       prior_random = prior_random(id = random_block(sd = sd)))
   }
   check <- function(fit, multiply_by, info){
-    catalog <- parameter_catalog(fit)
+    catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
     sd <- parameter_catalog_resolve(catalog, "(mu) sd(f)")
     variance <- parameter_catalog_resolve(catalog, "(mu) var(f)")
     expected <- total
@@ -720,7 +720,7 @@ test_that("an allocation scaled by a fixed coefficient with multiply_by has the 
   }, 0, 1, rel.tol = 1e-12)$value
   for(record in c(TRUE, FALSE)){
     fit <- .declared_multiplier_fit(result, record)
-    catalog <- parameter_catalog(fit)
+    catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
     ordinate <- function(name, value){
       law <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, name))
       prior_density_ordinate(law, value)$log_density
@@ -755,7 +755,7 @@ test_that("a random-intercept SD has the law of its prior with or without an app
     owner
   }
   check <- function(fit, owner, multiply_by, info){
-    catalog <- parameter_catalog(fit)
+    catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
     sd <- parameter_catalog_resolve(catalog, "(mu) sd(intercept)")
     variance <- parameter_catalog_resolve(catalog, "(mu) var(intercept)")
     for(selection in list(sd, variance)){

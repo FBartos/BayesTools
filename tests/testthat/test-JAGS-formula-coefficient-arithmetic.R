@@ -40,7 +40,7 @@ test_that("original static ratios preserve representable nonzero coefficients an
   expect_identical(ordinate$behavior, "regular")
   expect_identical(ordinate$point_mass, 0)
   expect_equal(ordinate$log_density, dnorm(0, 0, abs(expected), log = TRUE), tolerance = 1e-14)
-  mixed <- as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE)$mu_x
+  mixed <- as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE, apply_modifiers = FALSE)$mu_x
   expect_length(.posterior_atoms_get(mixed)$mass, 0L)
   expect_null(posterior_metadata(mixed, "measure_unavailable"))
 })
@@ -133,7 +133,7 @@ test_that("unrepresentable dynamic recipe scales retain available per-draw value
   error <- tryCatch(JAGS_formula_prior_density(fit, "mu", target = "mu_x"), error = identity)
   expect_s3_class(error, "BayesTools_formula_measure_unavailable")
   expect_identical(error$reason, "numerical_scale_unavailable")
-  leaf <- as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE)$mu_x
+  leaf <- as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE, apply_modifiers = FALSE)$mu_x
   expect_identical(as.numeric(leaf), c(1, -1))
   unavailable <- posterior_metadata(leaf, "measure_unavailable")
   expect_identical(sort(unavailable$measure), sort(c("prior_density", "atoms", "support")))
@@ -165,7 +165,7 @@ test_that("weighted logged dynamic outputs refuse while direct and identity outp
   error <- tryCatch(JAGS_formula_prior_density(fit, "mu", weights = c(mu_intercept = 1)), error = identity)
   expect_s3_class(error, "BayesTools_formula_prior_density_unavailable")
   expect_identical(error$reason, "nonlinear_map")
-  mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), transform_scaled = TRUE)
+  mixed <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), transform_scaled = TRUE, apply_modifiers = FALSE)
   context <- posterior_metadata(mixed, "prior_context")
   list_error <- tryCatch(.prior_density_from_context(context, c(mu_intercept = 1)), error = identity)
   expect_s3_class(list_error, "BayesTools_formula_measure_unavailable")
@@ -176,7 +176,7 @@ test_that("weighted logged dynamic outputs refuse while direct and identity outp
   static <- make_fit(mean = 0, dynamic = FALSE)
   expect_identical(JAGS_formula_coefficient_transform(static, "mu")$targets$map_type[[1L]], "identity")
   expect_identical(prior_density_ordinate(JAGS_formula_prior_density(static, "mu", weights = c(mu_intercept = 1)), exp(5))$point_mass, 1)
-  mixed <- as_mixed_posteriors(static, c("mu_intercept", "mu_x"), transform_scaled = TRUE)
+  mixed <- as_mixed_posteriors(static, c("mu_intercept", "mu_x"), transform_scaled = TRUE, apply_modifiers = FALSE)
   context <- posterior_metadata(mixed, "prior_context")
   expect_identical(prior_density_ordinate(.prior_density_from_context(context, c(mu_intercept = 1)), exp(5))$point_mass, 1)
 })
@@ -263,7 +263,7 @@ test_that("compiled finite-density and fixed ratio owners retain truthful values
       condition <- tryCatch(JAGS_formula_prior_density(fit, "mu", target = "mu_x"), error = identity)
       expect_s3_class(condition, "BayesTools_formula_measure_unavailable")
       expect_identical(condition$reason, "numerical_scale_unavailable")
-      leaf <- as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE)$mu_x
+      leaf <- as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE, apply_modifiers = FALSE)$mu_x
       expect_equal(as.numeric(leaf) / expected, rep(1, 3L), tolerance = 1e-14)
       expect_identical(unique(posterior_metadata(leaf, "measure_unavailable")$reason), "numerical_scale_unavailable")
       expect_error(.bt_formula_measure_check(leaf, "prior_density"), class = "BayesTools_formula_measure_unavailable")

@@ -243,7 +243,7 @@ test_that("shared g fits expose coefficients, g and gates with their own units",
                         list(x = prior("beta", list(2, 3))))){
     fit <- .g_fit(prior_g(inclusion = inclusion), scale = TRUE)
     expect_s3_class(fit, "BayesTools_fit")
-    catalog <- parameter_catalog(fit, transform_scaled = FALSE)
+    catalog <- parameter_catalog(fit, transform_scaled = FALSE, apply_modifiers = FALSE)
     applied <- parameter_catalog(fit, transform_scaled = FALSE, apply_modifiers = TRUE)
     post <- as.matrix(coda::as.mcmc.list(fit))
     draw <- function(cat, name) as.numeric(as.matrix(parameter_draws(fit, parameter_catalog_resolve(cat, name))))
@@ -260,7 +260,7 @@ test_that("shared g fits expose coefficients, g and gates with their own units",
       selected <- parameter_catalog_resolve(catalog, "mu_x")
       dist <- parameter_prior_density(fit, selected)
       expect_equal(prior_density_ordinate(dist, 0)$log_density, lpdf(attr(fit, "prior_list")$mu_x, 0))
-      expect_true(is.finite(hypothesis_BF(fit, "mu_z = 0", seed = 41)$BF[[1L]]))
+      expect_true(is.finite(hypothesis_BF(fit, "mu_z = 0", seed = 41, apply_modifiers = FALSE)$BF[[1L]]))
       plan <- .hypothesis_model_plan(hypothesis_provider(fit), "mu_z = 0", conditional = FALSE)
       expect_match(plan$method_refusals$ordinate$reason, "shared g prior")
       parsed <- hypothesis_parse("mu_z = 0", catalog = fit, transform_scaled = FALSE)

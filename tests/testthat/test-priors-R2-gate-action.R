@@ -82,8 +82,8 @@ test_that("a budget coefficient uses its own law at nonzero thresholds on either
           check_region(averaged)
         }
       }
-      selected <- parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = original), "mu_x")
-      values <- parameter_plot_samples(fit, selected, transform_scaled = original, conditional = gated)
+      selected <- parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = original, apply_modifiers = FALSE), "mu_x")
+      values <- parameter_plot_samples(fit, selected, transform_scaled = original, conditional = gated, apply_modifiers = FALSE)
       d <- posterior_metadata(values[[1]], "prior_density")
       ref <- stats::integrate(function(s) s * scale^2 / (s + scale^2)^2, 0, 1)$value
       ordinate <- prior_density_ordinate(d, 1)
@@ -94,7 +94,7 @@ test_that("a budget coefficient uses its own law at nonzero thresholds on either
       expect_true(integration$converged)
       expect_gt(integration$evaluations, 0)
       if(gated){
-        averaged <- parameter_plot_samples(fit, selected, transform_scaled = original, conditional = FALSE)
+        averaged <- parameter_plot_samples(fit, selected, transform_scaled = original, conditional = FALSE, apply_modifiers = FALSE)
         marginal <- posterior_metadata(averaged[[1]], "prior_density")
         expect_equal(exp(prior_density_ordinate(marginal, 1)$log_density), ref / 2, tolerance = 1e-6)
         expect_no_error(hypothesis_BF(fit, "x = 0.1", conditional = FALSE, transform_scaled = original))
@@ -364,7 +364,7 @@ test_that("the share of a term is its share of the realized total under 'remove'
     expect_identical(ncol(allocation), if(grepl("partial", case)) 4L else 3L, info = case)
     realized <- .R2_action_realized_shares(stub$draws, cases[[case]][[2L]], cases[[case]][[3L]])
     catalog <- parameter_catalog(stub$fit)
-    estimates <- JAGS_estimates_table(stub$fit)
+    estimates <- JAGS_estimates_table(stub$fit, apply_modifiers = FALSE)
     for(term in c("x", "z", "f")){
       label <- paste0("(mu) R2[share: ", term, "]")
       selection <- parameter_catalog_resolve(catalog, alias = label)
@@ -385,7 +385,7 @@ test_that("the share of a term is its share of the realized total under 'remove'
                                  parameters = list(tau = prior("normal", list(0, 1), list(0, Inf))))
     quantities <- parameter_catalog(stub$fit)$quantities
     expect_false(any(quantities$quantity == "share" & quantities$owner_type == "r2_budget"))
-    expect_false(any(grepl("share", rownames(JAGS_estimates_table(stub$fit)), fixed = TRUE)))
+    expect_false(any(grepl("share", rownames(JAGS_estimates_table(stub$fit, apply_modifiers = FALSE)), fixed = TRUE)))
   }
 })
 
@@ -914,7 +914,7 @@ test_that("conditional {full} under 'remove' reads the draws in which the budget
     averaged <- .R2_action_probabilities(fit, "R2{full} > 0.5", conditional = FALSE)
     expect_equal(averaged[["posterior"]], mean(full > 0.5), tolerance = 1e-12, info = name)
     # the conditional estimates table
-    estimates <- JAGS_estimates_table(fit, conditional = TRUE)
+    estimates <- JAGS_estimates_table(fit, conditional = TRUE, apply_modifiers = FALSE)
     expect_equal(unname(estimates["(mu) R2{full}", "Mean"]), mean(full[on]), tolerance = 1e-12, info = name)
     # parameter_mixed_posterior(): the included draws, without an atom
     selection <- parameter_catalog_resolve(parameter_catalog(fit), "R2{full}")
@@ -930,8 +930,8 @@ test_that("conditional {full} under 'remove' reads the draws in which the budget
                    .R2_action_probabilities(open$fit, "R2{full} > 0.5", conditional = FALSE))
   # (the conditional table has no MCMC error columns)
   columns <- c("Mean", "SD", "0.025", "0.5", "0.975")
-  expect_identical(unlist(JAGS_estimates_table(open$fit, conditional = TRUE)["(mu) R2{full}", columns]),
-                   unlist(JAGS_estimates_table(open$fit, conditional = FALSE)["(mu) R2{full}", columns]))
+  expect_identical(unlist(JAGS_estimates_table(open$fit, conditional = TRUE, apply_modifiers = FALSE)["(mu) R2{full}", columns]),
+                   unlist(JAGS_estimates_table(open$fit, conditional = FALSE, apply_modifiers = FALSE)["(mu) R2{full}", columns]))
 })
 
 test_that("replay from the primitive coordinates closes the coefficient of a closed gate, with one unit or several", {

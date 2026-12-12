@@ -4604,7 +4604,8 @@ test_that("transform_scaled slope stays raw and intercept uses compiled products
   fit <- attach_test_parameter_map(fit)
 
   samples <- as_mixed_posteriors(
-    fit, c("mu_intercept", "mu_x", "sigma"), transform_scaled = TRUE, n_prior_samples = 2000
+    fit, c("mu_intercept", "mu_x", "sigma"), transform_scaled = TRUE, n_prior_samples = 2000,
+    apply_modifiers = FALSE
   )
   prior_densities <- .bt_meta_get(samples, "prior_densities")
   ratio <- scale$mean / scale$sd
@@ -7777,7 +7778,8 @@ test_that("transform_scaled raw coefficients of fit_complex_mixed use their own 
   expect_identical(attr(attr(fit, "prior_list")$mu_x_cont1, "multiply_by"), "sigma")
 
   samples <- as_mixed_posteriors(
-    fit, parameters = c("mu_intercept", "mu_x_cont1", "sigma"), transform_scaled = TRUE
+    fit, parameters = c("mu_intercept", "mu_x_cont1", "sigma"), transform_scaled = TRUE,
+    apply_modifiers = FALSE
   )
   marginal <- marginal_posterior(samples, "mu_x_cont1", use_formula = FALSE, prior_samples = TRUE)
   prior_density <- .bt_meta_get(marginal, "prior_density")

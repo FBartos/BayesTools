@@ -342,11 +342,11 @@ test_that("conditioning on gated quantities and their scales is explicit", {
   # law and draws rescaled, the atom of its gate at zero
   scale <- 1 / stats::sd(data$x)
   post <- as.matrix(.fit_to_posterior(fit))
-  original <- hypothesis_BF_model(fit, "x > 0.1", transform_scaled = TRUE, conditional = FALSE)
+  original <- hypothesis_BF_model(fit, "x > 0.1", transform_scaled = TRUE, conditional = FALSE, apply_modifiers = FALSE)
   prior_prob <- mccdf(attr(fit, "prior_list")$mu_x, 0.1 / scale)
   post_prob <- mean(post[, "mu_x"] * scale > 0.1)
   expect_equal(as.numeric(original$BF), (post_prob / (1 - post_prob)) / (prior_prob / (1 - prior_prob)), tolerance = 1e-4)
-  expect_s3_class(hypothesis_BF_model(fit, "x > 0.1"), "data.frame")
+  expect_s3_class(hypothesis_BF_model(fit, "x > 0.1", apply_modifiers = FALSE), "data.frame")
 
   # the prior side of an event across independent priors; the terms of one
   # budget form one joint family with their exact joint law
@@ -358,11 +358,11 @@ test_that("conditioning on gated quantities and their scales is explicit", {
   # P(x and z open) = 0.5 * B(3, 1) / B(1, 1) / (1 - B(1, 4) / B(1, 1))
   both <- .condition_event_model_options(priors, .condition_event(priors, c("mu_x", "mu_z"), "AND"))
   expect_equal(both$event_probability, 0.5 * (1 / 3) / (3 / 4), tolerance = 1e-12)
-  joint <- as_mixed_posteriors(fit, parameters = c("mu_x", "mu_z"), conditional = c("mu_x", "mu_z"))
+  joint <- as_mixed_posteriors(fit, parameters = c("mu_x", "mu_z"), conditional = c("mu_x", "mu_z"), apply_modifiers = FALSE)
   expect_equal(length(joint$mu_x), sum(post[, "mu_R2_indicator"] * post[, "mu_R2_gate[1]"] * post[, "mu_R2_gate[2]"]))
   # an unlabelled term of the budget follows the event: given x open, z is
   # open with probability B(3, 1) / B(2, 1) = 2/3 (the truncation cancels)
-  given_x <- as_mixed_posteriors(fit, parameters = c("mu_x", "mu_z"), conditional = "mu_x")$mu_z
+  given_x <- as_mixed_posteriors(fit, parameters = c("mu_x", "mu_z"), conditional = "mu_x", apply_modifiers = FALSE)$mu_z
   expect_equal(.bt_meta_get(given_x, "prior_density")$points$p, 1 / 3, tolerance = 1e-10)
 
   # mixed posteriors carry the prior density with the atom (or the continuous
@@ -404,7 +404,7 @@ test_that("draws of gated budgets are extracted beyond the analytic limits and f
       R2 = .R2_prior(terms = c("x", "g"), total = prior("beta", list(1, 2)), law = "exact", convention = "common",
         concentration = "inherited", sigma = "sigma", contrast = "orthonormal", inclusion = prior("spike", list(0.5))))),
     chains = 1, adapt = 100, burnin = 100, sample = 300, seed = 9, silent = TRUE)
-  expect_s3_class(as_mixed_posteriors(fit, parameters = "mu_g", conditional = "mu_g")$mu_g, "mixed_posteriors")
+  expect_s3_class(as_mixed_posteriors(fit, parameters = "mu_g", conditional = "mu_g", apply_modifiers = FALSE)$mu_g, "mixed_posteriors")
 
   # 17 gated terms: the fit, its catalog and the extraction of draws need no
   # enumeration of the configurations
@@ -418,7 +418,7 @@ test_that("draws of gated budgets are extracted beyond the analytic limits and f
     formula_list = list(mu = stats::reformulate(paste0("v", 1:17))), formula_data_list = list(mu = wide),
     formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 5)), R2 = many)),
     chains = 1, adapt = 100, burnin = 100, sample = 200, seed = 9, silent = TRUE)
-  mixed <- as_mixed_posteriors(fit, parameters = c("mu_v1", "mu_R2"))
+  mixed <- as_mixed_posteriors(fit, parameters = c("mu_v1", "mu_R2"), apply_modifiers = FALSE)
   expect_length(mixed$mu_v1, 200)
   expect_equal(.bt_meta_get(mixed$mu_v1, "prior_density")$points$p, 0.5)
   expect_true(inherits(JAGS_inference_table(fit), "BayesTools_table"))
@@ -812,14 +812,14 @@ test_that("mixed posteriors keep the atoms of gated coefficients, budget inclusi
   both_closed <- mean(post[, "mu_x"] == 0 & post[, "mu_z"] == 0)
 
   # a gated coefficient keeps the atom of its gate on the original scale
-  original <- as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE)$mu_x
+  original <- as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE, apply_modifiers = FALSE)$mu_x
   atoms <- .posterior_atoms_get(original)
   expect_equal(unname(atoms$locations[, 1]), 0)
   expect_equal(atoms$mass, closed_x)
   expect_identical(.bt_meta_get(original, "support")$points, 0)
 
   # a prediction weighting two gated terms is zero when both are closed
-  samples <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "mu_z"))
+  samples <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "mu_z"), apply_modifiers = FALSE)
   row <- marginal_posterior(samples, "mu_intercept", formula = ~ 1 + x + z, at = list(x = 1, z = 1),
     prior_samples = TRUE)$intercept
   atoms <- .posterior_atoms_get(row)
@@ -876,7 +876,7 @@ test_that("formula atoms resolve the scale that multiplies gated R2 coefficients
   fit <- fit_with(prior_mixture(list(prior("spike", list(0)), prior("normal", list(1, 0.2), list(0, Inf))),
                                 is_null = c(TRUE, FALSE)))
   post <- as.matrix(.fit_to_posterior(fit))
-  samples <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "s"))
+  samples <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "s"), apply_modifiers = FALSE)
   row <- marginal_posterior(samples, "mu_intercept", formula = ~ 1 + x, at = list(x = 1), prior_samples = TRUE)$intercept
   atoms <- .posterior_atoms_get(row)
   expect_equal(unname(atoms$locations[, 1]), 5)
@@ -887,14 +887,14 @@ test_that("formula atoms resolve the scale that multiplies gated R2 coefficients
   scaled <- fit_with(prior_mixture(list(prior("spike", list(0)), prior("normal", list(1, 0.2), list(0, Inf))),
                                    is_null = c(TRUE, FALSE)), scale = list(x = TRUE))
   post <- as.matrix(.fit_to_posterior(scaled))
-  slope <- as_mixed_posteriors(scaled, "mu_x", transform_scaled = TRUE)$mu_x
+  slope <- as_mixed_posteriors(scaled, "mu_x", transform_scaled = TRUE, apply_modifiers = FALSE)$mu_x
   expect_equal(.posterior_atoms_get(slope)$mass, mean(post[, "mu_x"] == 0))
 
   # a discrete multiplier (its zero state is not resolved by the plan) leaves
   # the prediction without an atom certificate instead of declaring it
   # atom-free
   bernoulli <- fit_with(prior("bernoulli", list(0.5)))
-  samples <- as_mixed_posteriors(bernoulli, c("mu_intercept", "mu_x", "s"))
+  samples <- as_mixed_posteriors(bernoulli, c("mu_intercept", "mu_x", "s"), apply_modifiers = FALSE)
   row <- marginal_posterior(samples, "mu_intercept", formula = ~ 1 + x, at = list(x = 1), prior_samples = TRUE)$intercept
   expect_true("atoms" %in% .bt_meta_get(row, "measure_unavailable")$measure)
 })
@@ -957,7 +957,7 @@ test_that("formula atoms of R2 coefficients combined with expression priors are 
     formula_prior_list = list(mu = list(intercept = prior("spike", list(0)), z = z_prior,
       R2 = prior_R2(terms = "x", model = R2_model(sigma = 1)))),
     chains = 1, adapt = 100, burnin = 100, sample = 500, seed = 14, silent = TRUE)
-  samples <- as_mixed_posteriors(multiplied, c("mu_intercept", "mu_x", "mu_z"))
+  samples <- as_mixed_posteriors(multiplied, c("mu_intercept", "mu_x", "mu_z"), apply_modifiers = FALSE)
   row <- marginal_posterior(samples, "mu_intercept", formula = ~ 1 + x + z, at = list(x = 1, z = 1),
     prior_samples = TRUE)$intercept
   expect_true(all(abs(row) < 1e-12))
@@ -975,7 +975,7 @@ test_that("formula atoms of R2 coefficients combined with expression priors are 
       Rx = prior_R2(terms = "x", model = R2_model(sigma = "s")),
       Rz = prior_R2(terms = "z", model = R2_model(sigma = 1)))),
     chains = 1, adapt = 100, burnin = 100, sample = 500, seed = 14, silent = TRUE)
-  samples <- as_mixed_posteriors(dependent, c("mu_intercept", "mu_x", "mu_z", "s"))
+  samples <- as_mixed_posteriors(dependent, c("mu_intercept", "mu_x", "mu_z", "s"), apply_modifiers = FALSE)
   row <- marginal_posterior(samples, "mu_intercept", formula = ~ 1 + x + z, at = list(x = -1, z = 1),
     prior_samples = TRUE)$intercept
   expect_true("atoms" %in% .bt_meta_get(row, "measure_unavailable")$measure)
@@ -1018,7 +1018,7 @@ test_that("prior overlays and prior-list plots keep the atom of a gated factor t
   samples <- .generate_prior_sample_matrix(priors, 300L, seed = 3)
   fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), priors,
                                      formula_design = list(mu = info$formula_design))
-  mixed <- as_mixed_posteriors(fit, "mu_f")
+  mixed <- as_mixed_posteriors(fit, "mu_f", apply_modifiers = FALSE)
   closed <- posterior_metadata(mixed$mu_f, "atoms")$mass
   expect_true(closed > 0 && closed < 1)
   overlay <- spikes(plot_posterior(mixed, "mu_f", level = "b", prior = TRUE, plot_type = "ggplot", n_points = 40L))

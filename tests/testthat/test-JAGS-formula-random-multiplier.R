@@ -656,14 +656,14 @@ test_that("summaries, the catalog, and prior densities report the declared SDs",
     declared <- .rm_fit(plain, extra = extra, draws = .rm_draws(fit))
 
     for(depth in c("standard", "full", "raw")){
-      expect_identical(runjags_estimates_table(fit, random_effects_summary = depth),
-                       runjags_estimates_table(declared, random_effects_summary = depth),
+      expect_identical(runjags_estimates_table(fit, random_effects_summary = depth, apply_modifiers = FALSE),
+                       runjags_estimates_table(declared, random_effects_summary = depth, apply_modifiers = FALSE),
                        info = paste(case, depth))
     }
     # the mixed posteriors and their prior and posterior plots of the SDs
     sd_names <- unique(unlist(lapply(multiplied$formula_design$random_effects, `[[`, "sd_parameter_names")))
-    mixed <- tryCatch(as_mixed_posteriors(fit, sd_names), error = conditionMessage)
-    declared_mixed <- tryCatch(as_mixed_posteriors(declared, sd_names), error = conditionMessage)
+    mixed <- tryCatch(as_mixed_posteriors(fit, sd_names, apply_modifiers = FALSE), error = conditionMessage)
+    declared_mixed <- tryCatch(as_mixed_posteriors(declared, sd_names, apply_modifiers = FALSE), error = conditionMessage)
     if(is.character(declared_mixed)){
       # allocation-derived SDs cannot be mixed, with or without the multiplier
       expect_identical(mixed, declared_mixed, info = case)
@@ -675,15 +675,16 @@ test_that("summaries, the catalog, and prior densities report the declared SDs",
         expect_equal(layers(mixed), layers(declared_mixed), info = paste(case, name))
       }
     }
-    catalog <- parameter_catalog(fit)
-    expect_identical(catalog$quantities$canonical_name, parameter_catalog(declared)$quantities$canonical_name,
+    catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
+    plain_catalog <- parameter_catalog(declared, apply_modifiers = FALSE)
+    expect_identical(catalog$quantities$canonical_name, plain_catalog$quantities$canonical_name,
                      info = case)
     random <- catalog$quantities$canonical_name[grepl("sd|var|inclusion", catalog$quantities$canonical_name) &
                                                   !catalog$quantities$internal]
     expect_gt(length(random), 0L)
     for(name in random){
       selection <- parameter_catalog_resolve(catalog, alias = name)
-      declared_selection <- parameter_catalog_resolve(parameter_catalog(declared), alias = name)
+      declared_selection <- parameter_catalog_resolve(plain_catalog, alias = name)
       info <- paste(case, name)
       expect_equal(parameter_draws(fit, selection), parameter_draws(declared, declared_selection), info = info)
       expect_identical(parameter_prior_density(fit, selection),
@@ -730,7 +731,8 @@ test_that("the scalar projections of a declared SD prior keep its multiplier", {
     expect_identical(attr(fit, "formula_design")$mu$random_effects[[1L]]$sd_multiply_by[[1L]], 2, info = case)
     label <- paste0("(mu) sd(", cases[[case]][[2L]], ")")
     for(source in c(FALSE, TRUE)){
-      got <- parameter_declared_prior(fit, parameter_catalog_resolve(parameter_catalog(fit), label), source = source)
+      catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
+      got <- parameter_declared_prior(fit, parameter_catalog_resolve(catalog, label), source = source)
       expected <- parameter_declared_prior(plain, parameter_catalog_resolve(parameter_catalog(plain), label),
                                            source = source)
       info <- paste(case, source)
@@ -770,10 +772,11 @@ test_that("original-scale correlations are those of the effective covariance", {
   }
   table_mean <- function(object, name){
     JAGS_estimates_table(object, transform_scaled = TRUE, random_effects_summary = "standard",
-                         remove_diagnostics = TRUE)[name, "Mean"]
+                         remove_diagnostics = TRUE, apply_modifiers = FALSE)[name, "Mean"]
   }
   catalog_draws <- function(object, name){
-    as.numeric(as.matrix(parameter_draws(object, parameter_catalog_resolve(parameter_catalog(object), name))))
+    catalog <- parameter_catalog(object, apply_modifiers = FALSE)
+    as.numeric(as.matrix(parameter_draws(object, parameter_catalog_resolve(catalog, name))))
   }
   extra <- list(sigma = prior("gamma", list(4, 2)))
 
@@ -794,7 +797,7 @@ test_that("original-scale correlations are those of the effective covariance", {
     expect_equal(catalog_draws(fit, label), catalog_draws(reference, label), tolerance = 1e-12, info = info)
     expect_equal(table_mean(fit, label), mean(expected), tolerance = 1e-10, info = info)
     hypothesis <- function(object) as.numeric(hypothesis_BF(object, paste(label, "< -0.9"),
-                                                            transform_scaled = TRUE, seed = 1)$BF)
+                                                            transform_scaled = TRUE, seed = 1, apply_modifiers = FALSE)$BF)
     if(is.numeric(multiplier)){
       # the effective model: the rescaled slope SD prior with the effective draws
       rescaled <- .rm_fit(compile(prior("normal", list(0, multiplier), list(0, Inf))), extra = extra,
@@ -823,7 +826,8 @@ test_that("original-scale correlations are those of the effective covariance", {
   refusal <- expect_error(catalog_draws(fit, label), class = "BayesTools_formula_transform_unavailable")
   expect_identical(refusal$reason, "random_sd_multiplier")
   expect_match(conditionMessage(refusal), "the draws lack the multiplier 'sigma'", fixed = TRUE)
-  refusal <- expect_error(hypothesis_BF(fit, paste(label, "< -0.9"), transform_scaled = TRUE, seed = 1),
+  refusal <- expect_error(hypothesis_BF(fit, paste(label, "< -0.9"), transform_scaled = TRUE, seed = 1,
+                                        apply_modifiers = FALSE),
                           class = "BayesTools_formula_transform_unavailable")
   expect_identical(refusal$reason, "random_sd_multiplier")
   expect_true(is.na(table_mean(fit, label)))
@@ -877,11 +881,11 @@ test_that("unscaling commutes with the multiplier and refuses mixing columns of 
   expect_identical(refusal$reason, "random_sd_multiplier")
   expect_identical(refusal$coordinates, "mu__xREx__g_intercept")
   # the tables omit that SD and keep the slope SD
-  table <- runjags_estimates_table(fit, transform_scaled = TRUE)
+  table <- runjags_estimates_table(fit, transform_scaled = TRUE, apply_modifiers = FALSE)
   expect_true(is.na(table["(mu) sd(intercept)", "SD"]))
   expect_equal(table["(mu) sd(x)", "Mean"], mean(.rm_draws(fit)[, "mu__xREx__g_x"] / s), tolerance = 1e-8)
   # a selection of the slope SD is not refused because of the intercept SD
-  catalog <- parameter_catalog(fit)
+  catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
   expect_equal(as.numeric(as.matrix(parameter_draws(fit, parameter_catalog_resolve(catalog, "(mu) sd(x)")))),
                unname(.rm_draws(fit)[, "mu__xREx__g_x"]) / s, tolerance = 1e-12)
   refusal <- expect_error(parameter_draws(fit, parameter_catalog_resolve(catalog, "(mu) sd(intercept)")),

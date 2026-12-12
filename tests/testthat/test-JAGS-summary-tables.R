@@ -759,7 +759,7 @@ test_that("Summary table advanced features work correctly", {
     fit_complex_bias  <- readRDS(complex_optional_fit_files[[1]])
     fit_complex_mixed <- readRDS(complex_optional_fit_files[[2]])
     runjags_summary_complex2 <- runjags_estimates_table(fit_complex_bias, conditional = TRUE)
-    runjags_summary_complex3 <- runjags_estimates_table(fit_complex_mixed, conditional = TRUE)
+    runjags_summary_complex3 <- runjags_estimates_table(fit_complex_mixed, conditional = TRUE, apply_modifiers = FALSE)
   }
 
   # Recompute the estimate columns from the same current posterior draws. The
@@ -831,6 +831,7 @@ test_that("Summary table advanced features work correctly", {
     runjags_samples_complex3 <- runjags_estimates_table(
       fit_complex_mixed,
       conditional = TRUE,
+      apply_modifiers = FALSE,
       return_samples = TRUE
     )
   }
@@ -1022,12 +1023,13 @@ test_that("Summary table advanced features work correctly", {
   test_reference_table_stochastic(runjags_summary_removal_02, "summary_parameter_or_formula_removal02.txt", "Parameter/formula removal")
   test_reference_table_stochastic(runjags_summary_removal_03, "summary_parameter_or_formula_removal03.txt", "Parameter/formula removal")
   if (has_complex_optional_fits) {
-    runjags_summary_removal_04 <- JAGS_estimates_table(fit_complex_mixed)
-    runjags_summary_removal_05 <- JAGS_estimates_table(fit_complex_mixed, remove_parameters = TRUE)
-    runjags_summary_removal_06 <- JAGS_estimates_table(fit_complex_mixed, remove_parameters = TRUE, remove_inclusion = TRUE)
-    runjags_summary_removal_07 <- JAGS_estimates_table(fit_complex_mixed, remove_parameters = "bias")
-    runjags_summary_removal_08 <- JAGS_estimates_table(fit_complex_mixed, remove_parameters = "sigma")
-    runjags_summary_removal_09 <- JAGS_estimates_table(fit_complex_mixed, remove_formulas = "mu")
+    runjags_summary_removal_04 <- JAGS_estimates_table(fit_complex_mixed, apply_modifiers = FALSE)
+    runjags_summary_removal_05 <- JAGS_estimates_table(fit_complex_mixed, remove_parameters = TRUE, apply_modifiers = FALSE)
+    runjags_summary_removal_06 <- JAGS_estimates_table(fit_complex_mixed, remove_parameters = TRUE, remove_inclusion = TRUE,
+                                                     apply_modifiers = FALSE)
+    runjags_summary_removal_07 <- JAGS_estimates_table(fit_complex_mixed, remove_parameters = "bias", apply_modifiers = FALSE)
+    runjags_summary_removal_08 <- JAGS_estimates_table(fit_complex_mixed, remove_parameters = "sigma", apply_modifiers = FALSE)
+    runjags_summary_removal_09 <- JAGS_estimates_table(fit_complex_mixed, remove_formulas = "mu", apply_modifiers = FALSE)
 
     expect_true(any(grepl("inclusion", rownames(runjags_summary_removal_04), fixed = TRUE)))
     expect_false(any(grepl("inclusion", rownames(runjags_summary_removal_06), fixed = TRUE)))
@@ -1263,8 +1265,9 @@ test_that("Summary tables for all saved models", {
     }
 
     # Process runjags estimates table
-    runjags_summary <- runjags_estimates_table(fit)
-    runjags_samples <- runjags_estimates_table(fit, return_samples = TRUE)
+    # The reviewed references summarize the declared coefficients.
+    runjags_summary <- runjags_estimates_table(fit, apply_modifiers = FALSE)
+    runjags_samples <- runjags_estimates_table(fit, return_samples = TRUE, apply_modifiers = FALSE)
     expect_summary_matches_samples(runjags_summary, runjags_samples,
                                    probs = numeric())
     # In the reference draws of fit_marginal_ss, every draw includes x_cont1,

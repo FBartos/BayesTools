@@ -561,7 +561,7 @@ test_that("fitted budgets report the split, derive the owned SDs and recompute t
     "(mu) R2[share: x]", "(mu) R2[share: random_intercept]", "(mu) R2[fixed share: x]",
     "(mu) R2[weight: random_intercept, g]", "(mu) R2[weight: random_intercept, k]", "(mu) R2{marginal}"))
   posterior <- as.matrix(.fit_to_posterior(fit))
-  catalog <- parameter_catalog(fit)
+  catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
   draws_of <- function(alias) as.numeric(as.matrix(parameter_draws(fit, parameter_catalog_resolve(catalog, alias = alias))))
   eta <- posterior[, paste0("prior_par_eta_mu_R2_children_random_intercept[", 1:2, "]")]
   expect_equal(draws_of("(mu) R2[weight: random_intercept, k]"), unname(eta[, 2] / rowSums(eta)), tolerance = 1e-12)
