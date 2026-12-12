@@ -709,7 +709,7 @@
   fit        <- provider[["fit"]]
   quantity   <- selected[["entry"]][["selection"]][["quantities"]]
   key        <- quantity[["extraction_key"]][[1L]]
-  if (key[["type"]] %in% c("ordered_allocation", "R2_share")) {
+  if (key[["type"]] %in% c("ordered_allocation", "R2_share", "R2_part")) {
     return(NULL)
   }
   prior_list <- attr(fit, "prior_list", exact = TRUE)

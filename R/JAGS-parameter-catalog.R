@@ -64,9 +64,22 @@
 #' zero (the term closed) and are tested on these quantities; the levels and
 #' coded coefficients of an exact-law factor have a catalog prior law, including
 #' under gating. For the normal and Laplace kernels, a level that combines
-#' several coded coefficients has no supported marginal prior law. R-squared quantities record
+#' several coded coefficients has no supported marginal prior law.
+#'
+#' The quantity `r2(x)` is the realized total times the normalized share of
+#' term `x` among open terms. It is zero when closed. In a split budget,
+#' `r2(x, fixed)` and `r2(x, random)` give the two parts, `r2(x | g)` the
+#' random slope in block `g`, and `r2(1)` and `r2(1 | g)` the random
+#' intercepts together or in that block. These are allocated contributions,
+#' which need not equal empirical variances when predictors are correlated.
+#' A budget allocating an external SD has no R-squared total or contributions.
+#' [hypothesis_BF()] accepts these names for regions and interior points,
+#' conditioning on term inclusion by default. Use `conditional = FALSE`
+#' for the model-averaged distribution, including any atom at zero.
+#'
+#' R-squared quantities record
 #' `owner_type = "r2_budget"`, the declared budget in `owner_name`, and their
-#' `quantity` (total, share, term or budget inclusion, inclusion rate, or
+#' `quantity` (total, share, explained, term or budget inclusion, inclusion rate, or
 #' coefficient). The budget total is the parent of its members. The level names of transformed summaries,
 #' `<parameter>[dif: level]`, and the row labels those summaries display,
 #' `(formula) term[dif: level]` and `term[dif: level]`, are aliases of the
@@ -1067,7 +1080,7 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }else if(is.null(model_samples)){
     .bt_parameter_draw_dependencies(object, .bt_parameter_draw_present_dependencies(object, key))
   }else{
-    if(key$type %in% c("R2_share", "R2_open", "R2_marginal", "R2_full") && is.matrix(model_samples) && is.numeric(model_samples)){
+    if(key$type %in% c("R2_share", "R2_open", "R2_marginal", "R2_full", "R2_part") && is.matrix(model_samples) && is.numeric(model_samples)){
       .bt_R2_require_columns(model_samples, key$dependencies)
     }
     .bt_parameter_draw_supplied_dependencies(
@@ -1103,6 +1116,8 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       .bt_parameter_draw_ordered_allocation(object, key, model_samples)
     }else if(identical(key$type, "R2_share")){
       .bt_parameter_draw_R2_share(object, key, model_samples)
+    }else if(identical(key$type, "R2_part")){
+      .bt_parameter_draw_R2_part(object, key, model_samples)
     }else if(identical(key$type, "R2_marginal")){
       .bt_parameter_draw_R2_marginal(object, key, model_samples)
     }else if(identical(key$type, "R2_open")){
@@ -4723,6 +4738,9 @@ parameter_transform_jacobian <- function(values, transform){
       values <- unique(c(
         quantity$canonical_name,
         quantity$display_label,
+        if(identical(quantity$extraction_key[[1L]]$type, "R2_part")){
+          .bt_R2_part_aliases(quantity$extraction_key[[1L]], quantity$formula_parameter, formula_design)
+        },
         if(!identical(quantity$owner_type, "r2_budget") || identical(quantity$quantity, "coefficient")){
           quantity$term
         },
@@ -6926,6 +6944,9 @@ parameter_transform_jacobian <- function(values, transform){
   }
   if(identical(key$type, "R2_share")){
     return(.bt_parameter_catalog_valid_R2_share_key(key))
+  }
+  if(identical(key$type, "R2_part")){
+    return(.bt_parameter_catalog_valid_R2_part_key(key))
   }
   if(identical(key$type, "R2_marginal")){
     return(.bt_parameter_catalog_valid_R2_marginal_key(key))

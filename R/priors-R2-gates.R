@@ -1853,6 +1853,12 @@ is.prior.R2_budget <- function(x){
 .bt_R2_quantity_support <- function(object, key){
 
   prior_list <- attr(object, "prior_list", exact = TRUE)
+  if(identical(key$type, "R2_part")){
+    term <- prior_list[[key$term]]
+    closed <- is.prior.R2(term) && .bt_R2_term_has_core(term) && .bt_R2_term_can_close(term)
+    return(.posterior_support_new(c(0, key$top), points = if(closed) 0 else numeric(),
+      source = "catalog", type = if(closed) "mixed" else "interval"))
+  }
   continuous <- prior("beta", list(1, 1))
   if(identical(key$type, "R2_open")){
     return(.posterior_support_from_prior(.bt_R2_bernoulli_law(0.5), source = "catalog"))
@@ -2067,10 +2073,12 @@ is.prior.R2_budget <- function(x){
     return(list(kind = "R2_share", record = record, term = key$term, chain_gates = character(),
                 event_gates = character(), event_rule = "AND"))
   }
-  if(!key$type %in% c("coordinate", "factor_level")){
+  if(!key$type %in% c("coordinate", "factor_level", "R2_part")){
     return(NULL)
   }
-  owner <- .bt_R2_gated_term_owner(prior_list, key$dependencies)
+  owner <- if(identical(key$type, "R2_part")){
+    if(is.prior.R2(prior_list[[key$term]])) key$term
+  }else .bt_R2_gated_term_owner(prior_list, key$dependencies)
   if(!is.null(owner)){
     prior <- prior_list[[owner]]
     column <- .bt_R2_term_open_column(prior)
@@ -2187,6 +2195,7 @@ is.prior.R2_budget <- function(x){
 
 .bt_R2_total_state_log_pdf <- function(state, x){
 
+  if(!is.null(state$product)) return(.bt_R2_part_log_pdf(state$product, x))
   x <- as.numeric(x)
   out <- rep(NA_real_, length(x))
   known <- !is.na(x)
@@ -2202,6 +2211,7 @@ is.prior.R2_budget <- function(x){
 
 .bt_R2_total_state_cdf <- function(state, q, lower.tail = TRUE){
 
+  if(!is.null(state$product)) return(.bt_R2_part_cdf(state$product, q, lower.tail))
   q <- as.numeric(q)
   out <- rep(NA_real_, length(q))
   known <- !is.na(q)
@@ -2225,6 +2235,15 @@ is.prior.R2_budget <- function(x){
 .bt_R2_total_state_moments <- function(state, moment = c("mean", "var")){
 
   moment <- match.arg(moment)
+  if(!is.null(state$product)){
+    p <- state$product
+    base <- if(is.null(p$total)) c(mean = 1, var = 0) else .bt_R2_total_state_moments(p$total, moment)
+    m <- base[["mean"]] * p$scale * prod(p$a / (p$a + p$b))
+    if(moment == "mean") return(c(mean = m))
+    second <- (base[["var"]] + base[["mean"]]^2) * p$scale^2 *
+      prod(p$a / (p$a + p$b) * (p$a + 1) / (p$a + p$b + 1))
+    return(c(mean = m, var = second - m^2))
+  }
   t <- function(u) u^4 / (u^4 + (1 - u)^4)
   dt <- function(u) 4 * u^3 * (1 - u)^3 / (u^4 + (1 - u)^4)^2
   upper <- function(u) .bt_R2_total_state_cdf(state, t(u), lower.tail = FALSE)
@@ -2255,6 +2274,12 @@ is.prior.R2_budget <- function(x){
 
 .bt_R2_total_state_rng <- function(state, n){
 
+  if(!is.null(state$product)){
+    p <- state$product
+    out <- if(is.null(p$total)) rep(p$scale, n) else .bt_R2_total_state_rng(p$total, n) * p$scale
+    for(i in seq_along(p$a)) out <- out * stats::rbeta(n, p$a[i], p$b[i])
+    return(out)
+  }
   r <- stats::rbeta(n, state$a, state$b)
   open <- stats::rgamma(n, shape = state$open)
   .bt_R2_remove_realized_total(r, open, open + stats::rgamma(n, shape = state$A - state$open))
@@ -2373,7 +2398,7 @@ is.prior.R2_budget <- function(x){
       if(is.na(p)) return(NA_real_)
       if(p < 0 || p > 1) .bt_R2_stop("Quantiles need probabilities in [0, 1].")
       if(p <= 0) return(0)
-      if(p >= 1) return(1)
+      if(p >= 1) return(if(is.null(state$product)) 1 else state$product$scale)
       .bt_R2_total_mixture_root(function(t) .bt_R2_total_state_cdf(state, t), p, p, state$a, state$b)
     }, numeric(1)),
     mean = .bt_R2_total_state_moments(state, "mean")[["mean"]],

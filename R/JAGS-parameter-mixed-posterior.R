@@ -1904,6 +1904,9 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # point of the point components and so misdeclare the support of the draws.
 .bt_parameter_point_conditioned_support <- function(fit, plan, quantity){
 
+  if(identical(quantity$extraction_key[[1L]]$type, "R2_part")){
+    return(.posterior_support_new(quantity$support[[1L]]$bounds, source = "catalog", type = "interval"))
+  }
   restricted <- .bt_parameter_point_conditioned_fit(fit, plan, quantity$canonical_name)
   if(is.null(restricted)) return(NULL)
   .bt_parameter_catalog_quantity_support(

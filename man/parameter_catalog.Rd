@@ -230,9 +230,22 @@ the term is open (under either \code{gate_action}). The scalar coefficients of a
 zero (the term closed) and are tested on these quantities; the levels and
 coded coefficients of an exact-law factor have a catalog prior law, including
 under gating. For the normal and Laplace kernels, a level that combines
-several coded coefficients has no supported marginal prior law. R-squared quantities record
+several coded coefficients has no supported marginal prior law.
+
+The quantity \code{r2(x)} is the realized total times the normalized share of
+term \code{x} among open terms. It is zero when closed. In a split budget,
+\code{r2(x, fixed)} and \code{r2(x, random)} give the two parts, \code{r2(x | g)} the
+random slope in block \code{g}, and \code{r2(1)} and \code{r2(1 | g)} the random
+intercepts together or in that block. These are allocated contributions,
+which need not equal empirical variances when predictors are correlated.
+A budget allocating an external SD has no R-squared total or contributions.
+\code{\link[=hypothesis_BF]{hypothesis_BF()}} accepts these names for regions and interior points,
+conditioning on term inclusion by default. Use \code{conditional = FALSE}
+for the model-averaged distribution, including any atom at zero.
+
+R-squared quantities record
 \code{owner_type = "r2_budget"}, the declared budget in \code{owner_name}, and their
-\code{quantity} (total, share, term or budget inclusion, inclusion rate, or
+\code{quantity} (total, share, explained, term or budget inclusion, inclusion rate, or
 coefficient). The budget total is the parent of its members. The level names of transformed summaries,
 \verb{<parameter>[dif: level]}, and the row labels those summaries display,
 \verb{(formula) term[dif: level]} and \code{term[dif: level]}, are aliases of the
