@@ -141,8 +141,8 @@
     registry[[block$owner]] <- .bt_g_draws(block, n)
   }
   samples <- registry[[block$owner]]
-  j <- match(name, block$terms)
-  if(identical(name, block$owner)){
+  j <- attr(prior, "g_index", exact = TRUE)
+  if(!is.null(attr(prior, "g_owner", exact = TRUE))){
     out <- cbind(samples$g)
   }else if(is.prior.spike_and_slab(prior)){
     out <- cbind(samples$u[, j] * samples$active[, j], samples$active[, j],

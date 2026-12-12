@@ -51,6 +51,7 @@ mcdf.prior   <- function(x, q, ...){
 
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop("No mcdf are implemented for spike and slab priors.")
 
   }else if(is.prior.mixture(prior)){
@@ -130,6 +131,7 @@ mccdf.prior  <- function(x, q, ...){
 
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop("No mccdf are implemented for spike and slab priors.")
 
   }else if(is.prior.mixture(prior)){
@@ -216,6 +218,7 @@ mlpdf.prior  <- function(x, y, ...){
   }
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop(sprintf("No %s are implemented for spike and slab priors.", method), call. = FALSE)
 
   }else if(is.prior.mixture(prior)){
@@ -318,6 +321,7 @@ mquant.prior <- function(x, p, ...){
 
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop("No quantile functions are implemented for spike and slab priors.")
 
   }else if(is.prior.mixture(prior)){

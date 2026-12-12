@@ -345,6 +345,9 @@
   prior_density <- NULL
   prior_object <- NULL
   if(inherits(prior, "prior")){
+    # A standalone shared g coefficient has its declared marginal law.
+    # The formula multiplier applies only to its predictor contribution.
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) attr(prior, "multiply_by") <- NULL
     prior_object <- prior
     prior_density <- .prior_linear_combination_density(
       prior_list = setNames(list(prior), parameter),

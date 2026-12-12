@@ -150,6 +150,27 @@
   group
 }
 
+# The catalog and the estimates table name each gate by the same term.
+.bt_g_label_parts_list <- function(prior_list){
+
+  labels <- list()
+  for(name in names(prior_list)){
+    owner <- attr(prior_list[[name]], "g_owner", exact = TRUE)
+    if(is.null(owner)) next
+    parameter <- .bt_label_formula_parameter(prior_list[[name]])
+    labels[[name]] <- .bt_label_parts(components = paste0(owner$name, "{g}"),
+      formula_parameter = parameter, selector = name)
+    for(term in owner$terms[owner$gated]){
+      label <- substring(term, nchar(parameter) + 2L)
+      node <- paste0(term, "_indicator")
+      labels[[node]] <- .bt_label_parts(
+        components = paste0(gsub("__xXx__", ":", label, fixed = TRUE), " (inclusion)"),
+        formula_parameter = parameter, selector = node)
+    }
+  }
+  labels
+}
+
 .bt_g_check_owners <- function(priors){
   for(name in names(priors)){
     block <- .bt_g_block(priors[[name]])

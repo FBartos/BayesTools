@@ -71,6 +71,7 @@ test_that("invalid shared g declarations and singular designs stop before JAGS",
     c(.g_compile(prior_g())$prior_list, list(sigma = prior("normal", list(0, 1))))), class = bad)
   expect_error(.g_compile(prior_g(), formula = ~ x + f), class = bad)
   expect_error(.g_compile(prior_g(), transform(.g_data, x = 0.1)), class = bad)
+  expect_error(.g_compile(prior_g(), transform(.g_data, x = 0.1), scale = TRUE), class = bad)
   expect_error(.g_compile(prior_g(), transform(.g_data, x = 2 * z)), class = bad)
   expect_error(.g_compile(prior_g(), .g_data[1:2, ]), class = bad)
   expect_error(.g_compile(prior_g(terms = "other")), class = bad)
@@ -146,6 +147,38 @@ test_that("coefficient projections retain covariance, scaling and the declared g
   expect_identical(pdf(singular, 0), Inf)
 })
 
+test_that("bound scale mixtures have automatic plotting ranges", {
+
+  for(g in list(prior_hyper_g(3), prior("gamma", list(2, 1)))){
+    p <- .g_compile(prior_g(g = g))$prior_list
+    for(obj in p[c("mu_x", "mu_JZS")]){
+      limits <- range(obj)
+      expect_true(all(is.finite(limits)) && diff(limits) > 0)
+      curve <- stats::density(obj, n_points = 32)
+      expect_true(all(is.finite(curve$y)) && any(curve$y > 0))
+      expect_true(inherits(plot(obj, plot_type = "ggplot", n_points = 32), "ggplot"))
+    }
+  }
+})
+
+test_that("renaming coefficients keeps both scalar margins and their joint law", {
+
+  priors <- .g_compile(prior_g())$prior_list
+  set.seed(12)
+  posterior <- stats::rnorm(300)
+  original <- hypothesis_BF(posterior, prior = priors$mu_x, hypothesis = "mu_x = 0", seed = 12)
+  renamed <- hypothesis_BF(posterior, prior = priors$mu_x, hypothesis = "b = 0", seed = 12)
+  expect_equal(renamed$BF, original$BF)
+  expect_true(is.finite(renamed$BF[[1L]]))
+  aliases <- .marginal_posterior_strip_multiply_by(list(b = priors$mu_x, c = priors$mu_z))
+  law <- .prior_linear_combination_density(aliases, c(b = 1, c = -1))
+  inverse <- solve(attr(priors$mu_JZS, "g_owner")$gram)
+  scale <- sqrt(2)/4 * sqrt(sum(diag(inverse)) - 2 * inverse[1, 2])
+  expect_equal(prior_density_ordinate(law, 0)$log_density, stats::dcauchy(0, scale = scale, log = TRUE))
+  expect_error(.prior_linear_combination_density(list(b = priors$mu_x, c = priors$mu_x), c(b = 1, c = -1)),
+               class = "BayesTools_g_unavailable")
+})
+
 test_that("gated priors draw the precision submatrix and share the Beta inclusion rate", {
 
   p <- .g_compile(prior_g(g = prior("point", list(1)), inclusion = prior("beta", list(1, 1))))$prior_list
@@ -168,6 +201,9 @@ test_that("gated priors draw the precision submatrix and share the Beta inclusio
   cond <- .generate_prior_sample_matrix(event$prior_lists[[1L]], 5000L, seed = 84)
   expect_lt(abs(mean(cond[, "mu_z_indicator"]) - 2/3), .04)
   expect_error(.prior_linear_combination_density(p, c(mu_x = 1)), class = "BayesTools_g_unavailable")
+  expect_error(lpdf(p$mu_x, 0), class = "BayesTools_g_unavailable")
+  expect_error(mpdf(p$mu_x, 0), class = "BayesTools_g_unavailable")
+  expect_error(cdf(p$mu_x, 0), class = "BayesTools_g_unavailable")
   expect_error(JAGS_marglik_priors_rows(s, p), class = "BayesTools_g_unavailable")
 })
 
@@ -185,6 +221,7 @@ test_that("shared g fits expose coefficients, g and gates with their own units",
     expect_equal(draw(catalog, "(mu) JZS{g}"), unname(post[, "mu_JZS"]))
     expect_equal(draw(applied, "mu_x"), unname(post[, "mu_x"] * post[, "sigma"]))
     if(!is.null(inclusion)){
+      expect_equal(draw(catalog, "(mu) x (inclusion)"), unname(post[, "mu_x_indicator"]))
       expect_true(all(post[, "mu_x"] == post[, "mu_x_indicator"] * post[, "mu_x_variable"]))
       expect_equal(nrow(JAGS_inference_table(fit)), if(is.prior(inclusion)) 2L else 1L)
       expect_error(JAGS_bridgesampling(fit, function(parameters, data) 0), class = "BayesTools_g_unavailable")

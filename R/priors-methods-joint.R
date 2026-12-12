@@ -521,6 +521,7 @@ cdf.prior   <- function(x, q, ...){
 
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop("No cdfs are implemented for spike and slab priors.")
 
   }else if(is.prior.mixture(prior)){
@@ -569,6 +570,7 @@ ccdf.prior  <- function(x, q, ...){
 
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop("No ccdf are implemented for spike and slab priors.")
 
   }else if(is.prior.mixture(prior)){
@@ -627,6 +629,7 @@ lpdf.prior  <- function(x, y, ...){
   }
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop(sprintf("No %s are implemented for spike and slab priors.", method), call. = FALSE)
 
   }else if(is.prior.mixture(prior)){
@@ -743,6 +746,7 @@ quant.prior <- function(x, p, ...){
 
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop("No quantile functions are implemented for spike and slab priors.")
 
   }else if(is.prior.mixture(prior)){

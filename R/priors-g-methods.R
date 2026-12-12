@@ -42,7 +42,8 @@
   scale <- prior$parameters$scale
   # Integrate over probability, so that bounded or tightly concentrated
   # mixing priors are represented over the entire interval. Split at the
-  # mode of the conditional normal density viewed as a function of g.
+  # median, or earlier at a mode close to the singular lower endpoint.
+  # A split next to 1 could leave a panel too narrow to integrate.
   one <- function(value){
     if(is.na(value)) return(value)
     if(is.infinite(value)) return(if(density) 0 else as.numeric((value > 0) == lower.tail))
@@ -57,7 +58,7 @@
       sd <- scale * sqrt(quant(g, p))
       if(density) stats::dnorm(value, 0, sd) else stats::pnorm(value, 0, sd, lower.tail = lower.tail)
     }
-    cut <- cdf(g, (value / scale)^2)
+    cut <- min(.5, cdf(g, (value / scale)^2))
     piece <- function(lo, hi){
       if(lo == hi) return(0)
       fit <- tryCatch(stats::integrate(f, lo, hi, rel.tol = 1e-8, abs.tol = 0, subdivisions = 400L),
@@ -137,19 +138,26 @@
   0
 }
 
-# One direction of the joint normal rather than a convolution of its
-# correlated coefficients. The group has a common formula multiplier.
+# A projection keeps the covariance of the joint normal and the common
+# formula multiplier. The fitted index survives a caller renaming a term.
 .bt_g_linear_plan <- function(prior_list, weights, source_transforms){
 
   active <- intersect(names(weights)[weights != 0], names(prior_list))
-  terms <- active[vapply(prior_list[active], function(p) !is.null(attr(p, "g_term", exact = TRUE)), logical(1))]
+  groups <- vapply(prior_list[active], function(p){
+    block <- attr(p, "g_term", exact = TRUE)
+    if(is.null(block)) NA_character_ else block$owner
+  }, character(1))
+  terms <- names(groups)[!is.na(groups)]
   if(!length(terms)) return(NULL)
-  for(name in terms){
-    if(!name %in% names(weights)) next
+  scales <- vapply(prior_list[active], function(p){
+    block <- attr(p, "g_owner", exact = TRUE)
+    if(is.null(block)) NA_character_ else block$owner
+  }, character(1))
+  for(members in split(terms, groups[terms])){
+    name <- members[[1L]]
     block <- attr(prior_list[[name]], "g_term", exact = TRUE)
     if(any(block$gated)) .bt_g_gate_stop("The coefficient prior density")
-    members <- intersect(block$terms, terms)
-    if(block$owner %in% active || any(!is.na(source_transforms[members]))){
+    if(block$owner %in% scales || any(!is.na(source_transforms[members]))){
       .bt_g_unavailable("The prior density of a transformation combining a shared g coefficient with its scale is unavailable. Use joint prior draws.")
     }
     if(length(members) == 1L) next
@@ -157,8 +165,14 @@
     if(length(unique(m)) > 1L){
       .bt_g_unavailable("The prior density of a shared g projection with different multipliers is unavailable. Use joint prior draws.")
     }
+    index <- vapply(prior_list[members], attr, integer(1), which = "g_index", exact = TRUE)
+    if(anyDuplicated(index) || !all(vapply(prior_list[members], function(p){
+      identical(attr(p, "g_term", exact = TRUE), block)
+    }, logical(1)))){
+      .bt_g_unavailable("The shared g terms must refer to distinct coefficients of the same fitted group.")
+    }
     a <- numeric(length(block$terms))
-    a[match(members, block$terms)] <- weights[members]
+    a[index] <- weights[members]
     scale <- sqrt(sum(forwardsolve(t(block$chol), a)^2))
     projected <- .bt_g_marginal(block, scale)
     attr(projected, "multiply_by") <- m[[1L]]

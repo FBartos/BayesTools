@@ -1085,6 +1085,10 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       )
       if(is.na(scale_info[[continuous]]$sd) || !is.finite(scale_info[[continuous]]$sd) || scale_info[[continuous]]$sd <= 0){
         scale_error <- paste0("Cannot standardize predictor '", continuous, "' because its standard deviation must be positive and finite.")
+        if(any(vapply(prior_list, function(p){
+          terms <- attr(p, "g_declaration", exact = TRUE)$terms
+          length(terms) > 0L && continuous %in% unlist(strsplit(terms, ":", fixed = TRUE), use.names = FALSE)
+        }, logical(1)))) .bt_g_stop(scale_error)
         # a predictor of the random effects that an R-squared budget owns
         # (R/priors-R2-random.R) is refused with the budget's condition
         if(!is.null(R2_owner) && continuous %in% random_variables){
