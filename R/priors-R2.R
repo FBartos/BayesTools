@@ -229,11 +229,13 @@
 #' under the kernels), which \code{parameter_prior_density()} and
 #' \code{hypothesis_BF()} use. On the original scale of declared predictor
 #' scales (\code{transform_scaled = TRUE}), a coefficient that the scale
-#' transformation multiplies by a constant has its rescaled law. The prior
+#' transformation multiplies by a constant has its rescaled law. For these
+#' scalar targets, region probabilities and prior density ordinates use
+#' the marginal law directly. Point hypotheses require a finite positive
+#' prior density at the tested value and no atom there. The prior
 #' densities of combinations of several parameters of one budget (an
 #' original-scale coefficient that combines several fitted coefficients
-#' among them), ordinates at a point (Savage-Dickey ratios and point
-#' hypotheses of coefficients) and the common level marginal of the term
+#' among them) and the common level marginal of the term
 #' methods for the kernels with three or more levels or for unequal marginals
 #' are unavailable; point hypotheses at a bound of the support of a share, a
 #' total or an inclusion rate are refused (the posterior density of the draws

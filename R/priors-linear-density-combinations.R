@@ -1634,6 +1634,13 @@
     # (the realized total of an R-squared budget with open shares between zero
     # and one, whose components are each a quadrature)
     if(length(active) == 1L && is.null(gate_measure)) gate_measure <- .bt_R2_total_law_measure(prior_list[[active]])
+    if(length(active) == 1L && is.null(gate_measure)){
+      prior <- prior_list[[active]]
+      if(.bt_R2_scalar_law(prior) && is.null(attr(prior, "multiply_by", exact = TRUE))){
+        .bt_R2_marginal_spec(prior)
+        gate_measure <- list(points = .prior_linear_density_empty_points(), continuous = 1)
+      }
+    }
   }
   if(defer &&
      (is.null(output_transformation) || .prior_density_affine_output_map(output_transformation, output_transformation_arguments)) &&
