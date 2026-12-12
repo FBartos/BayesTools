@@ -82,6 +82,11 @@ test_that("permanently closed leaves print, have zero variance, and permit condi
   priors <- .R2_leaf_priors(list(x = closed, z = prior("spike", list(0.5))))
   result <- .R2_leaf_compile(~ x + z + (1 | g), priors)
   expect_equal(var(result$prior_list$mu_x), 0)
+  heavy <- .R2_leaf_priors(list(x = closed, z = prior("spike", list(0.5))),
+                           total = prior("beta", list(1, .4)))
+  heavy_fit <- .R2_leaf_compile(~ x + z + (1 | g), heavy)
+  expect_equal(mean(heavy_fit$prior_list$mu_x), 0)
+  expect_true(is.nan(mean(heavy_fit$prior_list$mu_z)))
   fit <- .R2_leaf_fit(~ x + z + (1 | g), priors)
   samples <- as_mixed_posteriors(fit, parameters = c("mu_x", "mu_z"), conditional = "mu_z")
   s <- as.matrix(.fit_to_posterior(fit))
