@@ -215,7 +215,9 @@ weighted covariance
 \eqn{G_t(w) = \sum_i w_i (x_i - \bar{x}_w)(x_i - \bar{x}_w)^\top / \sum_i w_i},
 and every other average over the rows of the budget (the second moments of
 the random effects it owns, the geometry of \code{dilution}) is weighted
-alike; the standardization of \code{formula_scale} is not.
+alike. For predictor standardization, \code{formula_scale} uses the
+weighted mean and the sample SD with denominator \eqn{\sum_i w_i - 1}
+in the variance (see \code{\link[=R2_model]{R2_model()}}).
 
 A budget without \code{terms} takes the terms of each formula it binds to,
 so that formula is its full candidate model. This is what a single fit
@@ -475,8 +477,8 @@ place of \eqn{W \phi_t}. A child with variance \eqn{v} gets the SD
 design columns of their second moments (mean squares over the fitted rows,
 weighted by the \code{weights} of \code{\link[=R2_model]{R2_model()}}):
 \eqn{m = 1} for a random intercept and, without weights, \eqn{(n - 1) / n}
-for a standardized slope (with weights, the weighted mean square of the
-slope standardized without weights). A factor with \eqn{K} levels has, in
+for a standardized slope. With weights the standardized slope has
+\eqn{m = (W - 1) / W}, where \eqn{W = \sum_i w_i}. A factor with \eqn{K} levels has, in
 the coding of its block, \eqn{m = (K - 1) / K} with orthonormal and
 \eqn{m = 1} with mean-difference contrasts, for any design; with treatment contrasts \eqn{m} is the
 proportion of rows away from the reference level; with independent

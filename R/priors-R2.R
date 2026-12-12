@@ -208,7 +208,9 @@
 #' \eqn{G_t(w) = \sum_i w_i (x_i - \bar{x}_w)(x_i - \bar{x}_w)^\top / \sum_i w_i},
 #' and every other average over the rows of the budget (the second moments of
 #' the random effects it owns, the geometry of \code{dilution}) is weighted
-#' alike; the standardization of \code{formula_scale} is not.
+#' alike. For predictor standardization, \code{formula_scale} uses the
+#' weighted mean and the sample SD with denominator \eqn{\sum_i w_i - 1}
+#' in the variance (see [R2_model()]).
 #'
 #' A budget without \code{terms} takes the terms of each formula it binds to,
 #' so that formula is its full candidate model. This is what a single fit
@@ -467,8 +469,8 @@
 #' design columns of their second moments (mean squares over the fitted rows,
 #' weighted by the \code{weights} of [R2_model()]):
 #' \eqn{m = 1} for a random intercept and, without weights, \eqn{(n - 1) / n}
-#' for a standardized slope (with weights, the weighted mean square of the
-#' slope standardized without weights). A factor with \eqn{K} levels has, in
+#' for a standardized slope. With weights the standardized slope has
+#' \eqn{m = (W - 1) / W}, where \eqn{W = \sum_i w_i}. A factor with \eqn{K} levels has, in
 #' the coding of its block, \eqn{m = (K - 1) / K} with orthonormal and
 #' \eqn{m = 1} with mean-difference contrasts, for any design; with treatment contrasts \eqn{m} is the
 #' proportion of rows away from the reference level; with independent
@@ -975,14 +977,15 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
 #' \eqn{V / (V + \sigma^2)} with \eqn{V} the weighted variance of the fitted
 #' contributions. The trials of binomial rows are their weights: the prior of
 #' \code{cbind(successes, failures)} data is that of the same data as 0/1
-#' rows when both forms give the budget the same predictors. The
-#' standardization of \code{formula_scale} is unweighted: each form is
-#' standardized by the mean and SD of its own rows, so a standardized
-#' predictor in an interaction or a random slope gives another prior in the
-#' two forms; standardize such a predictor before the call with the mean and
-#' SD of the single observations instead. Weights need not be whole numbers,
-#' and rescaling them all by one constant leaves the prior unchanged (only
-#' the caller's likelihood, through \eqn{\sigma^2 / w_i}, changes): weights
+#' rows when both forms give the budget the same predictors.
+#' With \code{formula_scale}, every selected predictor in this formula uses
+#' the weighted mean and sample variance
+#' \eqn{\sum_i w_i (x_i - \bar{x}_w)^2 / (\sum_i w_i - 1)}.
+#' Integer weights give the same standardization as repeating each row
+#' that many times. Fractional weights are allowed. Standardization requires
+#' a finite sum of weights greater than one. Multiplying all weights by
+#' a constant leaves the budget averages for a given design unchanged but
+#' can change the standardized design, even for equal weights. Weights
 #' known only up to a constant, such as relative precisions, must be scaled
 #' by the caller to the numbers of observations they stand for. A weight of
 #' zero is refused rather than dropped (the row still enters the caller's
@@ -2161,6 +2164,25 @@ is.R2_budget <- function(x){
   }
 
   scaled
+}
+
+# Standardize as if each row appeared its declared number of times.
+# The budget metric itself divides by total weight, not total weight minus one.
+.bt_R2_frequency_scale <- function(x, weights, predictor, column){
+
+  total <- sum(weights)
+  if(!is.finite(total) || total <= 1){
+    .bt_R2_stop(paste0("Cannot standardize predictor '", predictor, "': the sum of weights in '",
+      column, "' is ", format(total), ". Supply frequencies with a finite sum greater than one or ",
+      "turn off standardization for this predictor."),
+      class = c("BayesTools_R2_weights_invalid", "BayesTools_R2_invalid"))
+  }
+  if(any(!is.finite(x))){
+    .bt_R2_stop(paste0("Cannot standardize predictor '", predictor, "'. Supply finite predictor values."))
+  }
+  center <- if(all(x == x[[1L]])) x[[1L]] else stats::weighted.mean(x, weights)
+  spread <- sqrt(sum(weights * (x - center)^2) / (total - 1))
+  list(mean = center, sd = spread)
 }
 
 # Binds the R2 term stubs of a formula once its design matrix is known:

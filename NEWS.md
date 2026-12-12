@@ -19,7 +19,7 @@
 - `hypothesis_BF()`, `parameter_prior_density()` and prior plots support the realized R-squared `R2{total}` of a `prior_R2()` budget whose terms can be closed or are absent
 - `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
 - `prior_R2()` gains `random = R2_random()`, with which a budget also allocates the variance of the random effects of its formula and owns their SDs
-- `R2_model()` gains `weights`: a row of weight w counts as w observations of a `prior_R2()` budget, such as the trials of binomial rows
+- `R2_model(weights = )` counts a row of weight w as w observations for `prior_R2()` budgets and predictor standardization
 - `prior_R2(total = parameter_source("tau"))` allocates the square of an SD parameter of the model that has its own prior, such as the total heterogeneity of a meta-analysis, in place of an R-squared
 - `random_variance_allocation()` gains `gate_action`: `"redistribute"` divides the variance of closed components among the open ones instead of removing it
 - `multiply_by` on random-effect SD priors states the prior in units of the multiplier (a number or a model parameter such as `"sigma"`)

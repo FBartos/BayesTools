@@ -207,7 +207,9 @@ standardized (mean-centered and scaled by standard deviation). The intercept is 
 standardized. Scaled
 predictors are centered in every fixed and random term, including terms
 without a free intercept, so the model is specified on the standardized
-scale; see Details.}
+scale; see Details. If \code{\link[=R2_model]{R2_model()}} specifies row weights, all selected
+predictors in this formula use the weighted mean and frequency-weighted
+sample SD, with variance denominator \code{sum(weights) - 1}.}
 
 \item{prior_random}{optional \code{prior_random()} object defining random-effect
 standard-deviation, covariance, monitoring, and prediction policies. Required

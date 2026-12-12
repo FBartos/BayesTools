@@ -110,7 +110,9 @@
 #' standardized. Scaled
 #' predictors are centered in every fixed and random term, including terms
 #' without a free intercept, so the model is specified on the standardized
-#' scale; see Details.
+#' scale; see Details. If [R2_model()] specifies row weights, all selected
+#' predictors in this formula use the weighted mean and frequency-weighted
+#' sample SD, with variance denominator \code{sum(weights) - 1}.
 #' @param prior_random optional `prior_random()` object defining random-effect
 #' standard-deviation, covariance, monitoring, and prediction policies. Required
 #' when \code{formula} contains random effects.
@@ -825,10 +827,15 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
                                        random_effects = length(parsed_random_effects) > 0L)
   R2_owner <- NULL
   R2_weights <- NULL
+  scale_weights <- NULL
   if(!is.null(R2_budgets)){
-    # the row weights of the budgets, from the data as supplied (the
-    # standardization of 'formula_scale' does not reach them)
+    # Budget averages use relative weights. For predictor SDs keep the
+    # original frequencies, including equal counts, before scaling any column.
     R2_weights <- .bt_R2_formula_weights(R2_budgets, data)
+    weight_column <- .bt_R2_weights_name(R2_budgets[[1L]])
+    if(!is.null(weight_column) && (is.null(rebuild) || isTRUE(rebuild$R2_frequency_scaling))){
+      scale_weights <- as.numeric(data[[weight_column]])
+    }
     if(length(parsed_random_effects) > 0L){
       # the budget that owns the random effects resolves its units and random
       # children before it binds its terms (R/priors-R2-random.R)
@@ -1076,15 +1083,17 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
         next
       }
       # Columns are read as vectors: `data[, name]` stays a one-column tibble.
-      scale_info[[continuous]] <- list(
-        mean = mean(data[[continuous]], na.rm = TRUE),
-        sd   = stats::sd(data[[continuous]], na.rm = TRUE)
-      )
+      scale_info[[continuous]] <- if(is.null(scale_weights)){
+        list(mean = mean(data[[continuous]], na.rm = TRUE),
+             sd   = stats::sd(data[[continuous]], na.rm = TRUE))
+      }else{
+        .bt_R2_frequency_scale(data[[continuous]], scale_weights, continuous, weight_column)
+      }
       if(is.na(scale_info[[continuous]]$sd) || !is.finite(scale_info[[continuous]]$sd) || scale_info[[continuous]]$sd <= 0){
         scale_error <- paste0("Cannot standardize predictor '", continuous, "' because its standard deviation must be positive and finite.")
         # a predictor of the random effects that an R-squared budget owns
         # (R/priors-R2-random.R) is refused with the budget's condition
-        if(!is.null(R2_owner) && continuous %in% random_variables){
+        if(!is.null(scale_weights) || (!is.null(R2_owner) && continuous %in% random_variables)){
           .bt_R2_stop(scale_error)
         }
         stop(scale_error, call. = FALSE)
@@ -1766,6 +1775,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     factor_codes      = if(!identical(coding, "legacy")) factor_codes,
     no_intercept      = design_no_intercept
   )
+  if(!is.null(scale_weights)){
+    output$formula_design$R2_frequency_scaling <- TRUE
+  }
   # The formula syntax is the registered 'linear_predictor' node of the fitted
   # design, followed by the random-effect syntax. It ends with a complete line:
   # JAGS_fit() appends the next formula's syntax directly after it, and the SD
