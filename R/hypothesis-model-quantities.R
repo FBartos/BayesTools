@@ -631,13 +631,18 @@ hypothesis_quantities.BayesTools_fit <- function(object, transform_scaled = NULL
       setdiff(names(entries), "aliases"),
       drop = FALSE
     ])
-    .hypothesis_model_quantities_render(
+    tryCatch(.hypothesis_model_quantities_render(
       provider         = provider,
       entry            = entry,
       metadata         = metadata,
       cache            = cache,
       transform_scaled = transform_scaled
-    )
+    ), BayesTools_apply_modifiers_unavailable = function(e){
+      .hypothesis_model_quantities_row(
+        bracket = identical(entry[["role"]], "formula_coefficient_group"),
+        reason = conditionMessage(e)
+      )
+    })
   })
   rows <- do.call(rbind, rows)[match(keys, unique(keys)), , drop = FALSE]
   out  <- cbind(out, rows)

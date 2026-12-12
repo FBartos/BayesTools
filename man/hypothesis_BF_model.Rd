@@ -93,10 +93,13 @@ ensemble of a mixture prior.}
 
 \item{apply_modifiers}{whether the tested quantities have the formula
 modifiers of their priors (\code{multiply_by}) applied (see
-\code{\link[=parameter_catalog]{parameter_catalog()}}). Hypotheses of applied quantities arrive in a
-later version: \code{TRUE} is refused for a model that declares a
-modifier (class \code{BayesTools_apply_modifiers_unsupported}) and for a
-model whose \code{\link[=hypothesis_provider]{hypothesis_provider()}} does not declare the capability
+\code{\link[=parameter_catalog]{parameter_catalog()}}). A known nonzero constant rescales the comparison
+and its reported densities. With a sampled multiplier, a point at zero
+tests the declared coefficient when the common multiplier is nonzero
+almost surely. A homogeneous region also requires a positive multiplier
+almost surely. Statements that depend on the sampled multiplier are
+refused (class \code{BayesTools_apply_modifiers_unsupported}).
+The model's \code{\link[=hypothesis_provider]{hypothesis_provider()}} must declare the capability
 (\code{apply_modifiers_capable}; class
 \code{BayesTools_apply_modifiers_provider}); a model without a modifier
 gives the declared result. Defaults to \code{FALSE}.}

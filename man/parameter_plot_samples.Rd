@@ -31,14 +31,9 @@ display route raises \code{BayesTools_parameter_plot_scale_unavailable}.
 Use \code{FALSE} for the fitted scale. Budget shares, totals and rates are unitless.}
 
 \item{apply_modifiers}{Whether to request the quantity with the formula
-modifiers of its prior (\code{multiply_by}) applied. Plots of applied
-quantities arrive in a later version: \code{TRUE} is refused for a fit that
-declares a modifier (class \code{BayesTools_apply_modifiers_unsupported}), as
-is a selection of an applied quantity; a fit without one, and the
-quantities of an applied selection that no modifier changes, give the
-declared result. The samples of a fit that declares a modifier record it
-(draw metadata \code{declared_modifiers}), so that
-\code{ensemble_estimates_table(apply_modifiers = TRUE)} refuses them.}
+modifiers of its prior (\code{multiply_by}) applied. Either \code{TRUE} or a
+selection of an applied quantity requests a plot in those units.
+The samples include the prior curve when its law is available.}
 }
 \value{
 A named \code{as_mixed_posteriors} list with one scalar posterior.

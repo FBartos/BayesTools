@@ -59,10 +59,9 @@ prior densities when \code{transform_scaled = TRUE}. Defaults to 10000.}
 
 \item{apply_modifiers}{whether the samples are of the coefficients with
 the formula modifiers of their priors (\code{multiply_by}) applied (see
-\code{\link[=parameter_catalog]{parameter_catalog()}}). Mixed posteriors of applied quantities arrive in
-a later version: \code{TRUE} is refused for a model that declares a
-modifier (class \code{BayesTools_apply_modifiers_unsupported}), and a
-model without one gives the declared samples. Every element of the result
+\code{\link[=parameter_catalog]{parameter_catalog()}}). On the original predictor scale the design
+transformation acts on the contributions. A model without modifiers
+gives the declared samples. Every element of the result
 records the value in its draw metadata (see \code{\link[=posterior_metadata]{posterior_metadata()}}).
 Defaults to \code{FALSE}.}
 }

@@ -48,6 +48,8 @@
       law
     })
   }else{
+    basis <- attr(sample_metadata, "applied_basis", exact = TRUE)
+    if(!is.null(basis)) factor_weights <- factor_weights %*% basis[colnames(factor_weights), , drop = FALSE]
     .factor_prior_level_laws(prior_density_context, factor_weights, selected)
   }
   .factor_prior_laws_plot_data(laws, selected, level_names, level_legends,
@@ -117,6 +119,8 @@
 
 .plot_data_prior_should_use_context <- function(samples, parameter, transform_scaled, prior_list){
 
+  if(isTRUE(.bt_meta_get(samples[[parameter]], "apply_modifiers")) &&
+     inherits(samples[[parameter]], "mixed_posteriors.factor")) return(TRUE)
   if(.plot_data_prior_has_condition(samples, parameter)){
     return(TRUE)
   }
@@ -133,6 +137,14 @@
 
 .plot_data_prior_context_for_plot <- function(prior_density_context, samples, parameter, n_points){
 
+  if(isTRUE(.bt_meta_get(samples[[parameter]], "apply_modifiers"))){
+    context <- .bt_meta_get(samples[[parameter]], "prior_context")
+    if(is.null(context)) context <- prior_density_context
+    if(!identical(context$linear_weight_space, "formula_contribution")){
+      .bt_applied_law_unavailable(parameter, "the applied prior context is missing")
+    }
+    return(context)
+  }
   condition_metadata <- .marginal_posterior_condition_metadata(
     samples,
     condition_source = samples[[parameter]]

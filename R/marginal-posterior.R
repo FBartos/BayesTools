@@ -258,6 +258,9 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
       formula <- .remove_response(formula)
       formula_parameter <- .bt_meta_get(samples[[parameter]], "formula_parameter")
       formula_state <- .bt_formula_state_get(samples, parameter)
+      if(is.null(formula_state) && isTRUE(.bt_meta_get(samples[[parameter]], "apply_modifiers"))){
+        .bt_apply_modifiers_unsupported("marginal_posterior()", "the fitted formula state is unavailable")
+      }
       log_intercept <- .marginal_posterior_log_intercept(
         samples               = samples,
         formula_log_intercept = formula_log_intercept,

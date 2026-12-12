@@ -80,7 +80,10 @@
 #' estimates.
 #' @param include_densities whether to add \code{prior_density} and \code{posterior_density}
 #' when the request contains a point hypothesis. These report the prior and
-#' posterior density at the tested point on its requested scale.
+#' posterior density at the tested point on its requested scale. For a
+#' nested zero null under a sampled multiplier the Bayes factor uses the
+#' declared coefficient. Requesting applied densities for this test is
+#' unavailable because the applied and declared ordinates can differ.
 #' @param include_probabilities whether to add \code{prior_prob_alt}, \code{posterior_prob_alt},
 #' \code{prior_prob_null}, and \code{posterior_prob_null} when the request
 #' contains a region or an explicit \code{unconstrained} side. Each probability

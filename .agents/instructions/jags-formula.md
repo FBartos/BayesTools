@@ -2296,22 +2296,25 @@ A coordinate quantity whose dependencies are all declared multiplied columns
 of a mixture or spike-and-slab prior or ordered total that the compiled nodes
 name, `.bt_dnode_prior_mixture()`, `.bt_dnode_ordered_total()`:
 `<term>_variable`, `<term>_component_<k>`, `<term>_ordered_total_variable`)
-is multiplied like its coefficients. Variance and allocation shares, intercepts,
-R2, indicators and inclusion quantities keep their declared draws.
-A fixed coefficient, factor cell or intercept is its fitted coordinate in the
-catalogs of both predictor scales (times `m` when applied; the display scale
-starts with its fitted scale); the original-scale applied coefficient, and
-`parameter_transform()` of an applied fixed coefficient, arrive in part 2.
+is multiplied like its coefficients. Variance and allocation shares, R2,
+indicators and inclusion quantities keep their declared draws. In a fit
+with modifiers, applied original-scale coefficients use the rows of the
+design basis on the fitted contributions. This includes intercepts and
+lower-order terms that receive a shift, even without their own multiplier.
+There is no division by the target multiplier. The declared catalog keeps
+the fitted coordinates of fixed coefficients on either scale, as does a
+fit without modifiers. See `R/apply-modifiers-fixed.R`.
 A multiplier certified zero with positive prior probability from its
 declaration and a saved design that does not record a declared SD multiplier
 are refused under `TRUE`; the zero atom of an expression multiplier is not
 certified. A coordinate or SD leaf shared by different multipliers has a
 defensive guard (`BayesTools_apply_modifiers_undefined`): no public
-declaration reaches it. Every other function refuses `TRUE` for a fit or samples with a
-modifier (`BayesTools_apply_modifiers_unsupported`) and gives the declared
-result otherwise; prior densities, transforms and gate states of applied
-selections follow the declared quantity only where no applied law is needed.
-Internal helpers take the switch without a default; bridge sampling, the SD
+declaration reaches it. Mixed posteriors, plots and estimates tables opt in
+with `apply_modifiers = TRUE`. The fitted contribution prior context supplies
+the prior law of the requested linear weights. Unsupported joint laws leave
+the posterior available with its prior marked unavailable. Applying a
+sampled multiplier to a nonzero atom requires rebuilding its atom status.
+Bridge sampling, the SD
 and atom unscaling of the stored laws and the provider's prior draws pass
 `FALSE`. The fitted-scale map, plan and prior-density caches key on it.
 Every chain of `parameter_draws()` of an applied selection of a fit with a
@@ -2334,9 +2337,10 @@ ordered spec, density kernel and gate states); the allocation and formula
 draws; `posterior_samples` of `JAGS_formula_predictor_basis()`,
 `.bt_random_effect_marginal_covariance_posterior()` (the marginal
 covariance, factor-state and update-grid readers) and
-`.bt_random_effect_correlation_draws_posterior()`; the ensemble and
-marginal tables on the list as supplied; and `JAGS_bridgesampling_posterior()`
-and the row-wise prior evaluator. The guard on the chains of a fit holds
+`.bt_random_effect_correlation_draws_posterior()`; the marginal estimates
+table on the list as supplied; and `JAGS_bridgesampling_posterior()`
+and the row-wise prior evaluator. The ensemble estimates table explicitly
+accepts applied samples with `apply_modifiers = TRUE`. The guard on the chains of a fit holds
 for fits created by this version: a fit saved by BayesTools 0.4.0 has
 `runjags` first in its class, so with the runjags package loaded
 `coda::as.mcmc()` dispatches to the runjags method. The one-row prior and parameter

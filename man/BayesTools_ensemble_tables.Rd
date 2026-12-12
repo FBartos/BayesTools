@@ -202,11 +202,12 @@ the fit object's \code{formula_scale} attribute.}
 \item{apply_modifiers}{whether the reported quantities have the formula
 modifiers of their priors (\code{multiply_by}) applied: a coefficient
 \code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
-declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Tables of
-applied quantities arrive in a later version: \code{TRUE} is refused for
-a fit or samples that declare a modifier (class
-\code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
-without one give the declared table. Defaults to \code{FALSE}.}
+declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}).
+For applied samples request \code{TRUE}. Declared samples of a model
+with modifiers require the stored fitted state of their multiplier
+draws for conversion. Otherwise recreate the samples with
+\code{as_mixed_posteriors(..., apply_modifiers = TRUE)}. The table
+identifies the multipliers in a footnote. Defaults to \code{FALSE}.}
 
 \item{inference}{model inference created by \link{ensemble_inference}.
 \code{ensemble_inference_table()} refuses conditional inference, of the

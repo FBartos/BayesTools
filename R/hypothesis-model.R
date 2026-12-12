@@ -56,6 +56,13 @@
   out <- .hypothesis_model_add_event_footnote(
     out, .hypothesis_model_written_label(plan), .hypothesis_model_plan_condition(plan)
   )
+  # A constant change of units cancels in the ratio of ordinates, but
+  # the individual densities shown in the table need the Jacobian.
+  if(!is.null(plan[["modifier_scale"]])){
+    for(name in intersect(c("prior_density", "posterior_density"), names(out))){
+      out[[name]] <- out[[name]] / abs(plan[["modifier_scale"]])
+    }
+  }
 
   .hypothesis_model_restore_hypothesis_labels(
     out             = out,
@@ -1184,10 +1191,13 @@
 #'   conversion is unavailable is tested on it.
 #' @param apply_modifiers whether the tested quantities have the formula
 #'   modifiers of their priors (\code{multiply_by}) applied (see
-#'   [parameter_catalog()]). Hypotheses of applied quantities arrive in a
-#'   later version: \code{TRUE} is refused for a model that declares a
-#'   modifier (class \code{BayesTools_apply_modifiers_unsupported}) and for a
-#'   model whose [hypothesis_provider()] does not declare the capability
+#'   [parameter_catalog()]). A known nonzero constant rescales the comparison
+#'   and its reported densities. With a sampled multiplier, a point at zero
+#'   tests the declared coefficient when the common multiplier is nonzero
+#'   almost surely. A homogeneous region also requires a positive multiplier
+#'   almost surely. Statements that depend on the sampled multiplier are
+#'   refused (class \code{BayesTools_apply_modifiers_unsupported}).
+#'   The model's [hypothesis_provider()] must declare the capability
 #'   (\code{apply_modifiers_capable}; class
 #'   \code{BayesTools_apply_modifiers_provider}); a model without a modifier
 #'   gives the declared result. Defaults to \code{FALSE}.
@@ -1305,7 +1315,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       conditional = conditional, logBF = FALSE, BF01 = FALSE, seed = seed,
       density_method = density_method, density_control = density_control, n_samples = n_samples,
       include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE,
-      parameter = parameter
+      parameter = parameter, display_densities = include_densities
     ), multiway)
     return(.hypothesis_multiway_assemble(
       full, multiway, ast, include_densities, include_probabilities, include_method,
@@ -1334,7 +1344,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
                                        transform_scaled, conditional, logBF, BF01, seed,
                                        density_method, density_control, n_samples,
                                        include_densities, include_probabilities,
-                                       include_method, parameter){
+                                       include_method, parameter, display_densities = include_densities){
 
   if(identical(provider[["kind"]], "marginal_means")){
     return(.hypothesis_model_marginal_means(
@@ -1385,6 +1395,12 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       vapply(plans, .hypothesis_model_plan_source, character(1))
     refusals <- list()
     for (i in seq_along(plans)) {
+      if(display_densities && isTRUE(plans[[i]][["nested_modifier"]])){
+        .bt_apply_modifiers_unsupported("hypothesis_BF()", paste0(
+          "the nested null of '", plans[[i]][["parameter"]],
+          "' uses declared ordinates, which do not give densities of the applied quantity. ",
+          "Use 'include_densities = FALSE' for the Bayes factor"))
+      }
       refusal <- .bt_hypothesis_improper_try(
         .hypothesis_model_plan_check(plans[[i]], provider, backend, density_control),
         submitted[[i]], i

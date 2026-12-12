@@ -541,6 +541,9 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   # switch, .hypothesis_model_apply_modifiers()); a key of every cached
   # extraction, as the scale is
   plan[["apply_modifiers"]] <- isTRUE(provider[["apply_modifiers"]])
+  if(plan[["apply_modifiers"]] && inherits(provider[["fit"]], "BayesTools_fit")){
+    plan <- .hypothesis_applied_statement(plan, provider[["fit"]])
+  }
   plan[["written"]] <- .hypothesis_model_written_name(selected)
   plan  <- if (identical(entry[["role"]], "R2_factor_levels")) {
     .hypothesis_model_plan_R2_levels(plan, provider, metadata, cache)
