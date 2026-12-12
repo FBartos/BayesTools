@@ -1007,6 +1007,10 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
 
     samples <- .as_mixed_posteriors.factor(model_samples, prior_variable, parameter, component_member = TRUE)
 
+  }else if(is.prior.vector(prior_variable)){
+
+    samples <- .as_mixed_posteriors.vector(model_samples, prior_variable, parameter)
+
   }else if(is.prior.simple(prior_variable)){
 
     samples <- .as_mixed_posteriors.simple(model_samples, prior_variable, parameter, component_member = TRUE)

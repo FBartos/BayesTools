@@ -51,7 +51,7 @@
 #'
 #' A non-positive-definite Gram matrix, an invalid prior or invalid term
 #' ownership stops with \code{BayesTools_g_invalid}. Random effects,
-#' observation weights, bridge sampling with gates, and coefficient prior
+#' observation weights, dilution of shared g gates, bridge sampling with gates, and coefficient prior
 #' densities for a group with gates are unavailable
 #' (\code{BayesTools_g_unavailable}). Both conditions inherit
 #' \code{BayesTools_g_condition}. There is no fixed group size limit.

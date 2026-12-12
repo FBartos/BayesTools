@@ -705,6 +705,9 @@ parameter_labels <- function(x, style = c("selector", "table", "plot", "warning"
 # attribute; names are never matched against other formula parameters.
 .bt_label_parts_prior <- function(parameter, prior){
 
+  if(inherits(prior, "prior.vector_spike_and_slab")){
+    prior <- .get_spike_and_slab_variable(prior)
+  }
   R2_total <- .bt_R2_total_prior_label_parts(parameter, prior)
   if(!is.null(R2_total)){
     return(list(coordinates = parameter, parts = list(R2_total)))

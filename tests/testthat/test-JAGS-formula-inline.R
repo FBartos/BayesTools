@@ -12,6 +12,25 @@ source(testthat::test_path("common-functions.R"))
 
 .inline_vector <- function(K) prior("mnormal", list(mean = 0, sd = 1, K = K))
 
+test_that("a gated polynomial keeps both fitted columns in mixed posteriors", {
+  priors <- list(intercept = .inline_normal(), "poly(x, 2)" = .inline_vector(2),
+                 choose = formula_inclusion("poly(x, 2)", prior("beta", list(1, 2))))
+  compiled <- JAGS_formula(~ poly(x, 2), "mu", .inline_data(), priors)
+  basis <- grep("BTxFORMx", names(compiled$prior_list), value = TRUE)
+  draws <- .generate_prior_sample_matrix(compiled$prior_list, 200, seed = 43)
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(draws)), compiled$prior_list,
+                                     formula_design = list(mu = compiled$formula_design))
+  on <- draws[, paste0(basis, "_indicator")] == 1
+  expect_true(any(on) && any(!on))
+  for(condition in list(NULL, basis)){
+    mixed <- as_mixed_posteriors(fit, basis, conditional = condition)[[basis]]
+    expected <- draws[if(is.null(condition)) rep(TRUE, nrow(draws)) else on, paste0(basis, "[", 1:2, "]")]
+    expect_identical(dim(mixed), dim(expected))
+    expect_identical(colnames(mixed), colnames(expected))
+    expect_identical(as.numeric(mixed), as.numeric(expected))
+  }
+})
+
 test_that("inline numeric predictors use the declared transformed design and replay only selected terms", {
 
   d <- .inline_data()
