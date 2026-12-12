@@ -132,7 +132,16 @@ test_that("a factor split between fixed effects and random slopes retains symmet
   }
   contrast <- hypothesis_BF(fit, "f[b] - f[c] > 0.35", include_probabilities = TRUE)
   expect_identical(contrast$posterior_prob_alt, mean(draws[, "b"] - draws[, "c"] > 0.35))
-  expect_true(contrast$prior_prob_alt > 0 && contrast$prior_prob_alt < 0.5)
+  # Independent draws of the projected direction, signal, fraction of
+  # the factor among the three units, and its fixed share.
+  set.seed(4277)
+  n <- 160000L
+  f <- attr(fit, "R2_random_inputs")$data$f
+  scale <- sqrt(1 / mean(f == "b") + 1 / mean(f == "c"))
+  r <- stats::runif(n)
+  signal <- r / (1 - r) * stats::rbeta(n, 1, 2) * stats::rbeta(n, 2, 2)
+  p <- mean(scale * sqrt(signal) * cos(2 * pi * stats::runif(n)) > 0.35)
+  expect_lt(abs(contrast$prior_prob_alt - p), 4 * sqrt(p * (1 - p) / n))
   # the levels are one factor: a joint region is evaluated on their draws
   joint <- hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", n_samples = 2000, seed = 1, include_probabilities = TRUE)
   expect_identical(joint$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] > 0))
