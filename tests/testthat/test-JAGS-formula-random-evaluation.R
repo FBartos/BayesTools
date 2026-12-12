@@ -8,6 +8,22 @@ skip_if_not_test_profile("unit")
 #   JAGS_evaluate_formula() reconstruction of monitored and latent random effects.
 # ============================================================================ #
 
+test_that("block contributions preserve the fitted group map for repeated and sparse rows", {
+
+  design <- cbind(1, seq(-2, 2, length.out = 9))
+  groups <- c(3, 1, 1, 3, 1, 3, 3, 3, 1)
+  coefficients <- list(matrix(1:12, 4, 3), matrix(-12:-1, 4, 3) / 5)
+  for(rows in list(seq_len(9), c(5, 3, 4), 1L)){
+    observed <- .bt_random_effect_block_contribution(
+      design[rows, , drop = FALSE], groups[rows], function(column) coefficients[[column]]
+    )
+    expected <- t(vapply(rows, function(i){
+      coefficients[[1]][, groups[i]] + design[i, 2] * coefficients[[2]][, groups[i]]
+    }, numeric(4)))
+    expect_equal(observed, expected, tolerance = 1e-12)
+  }
+})
+
 test_that("JAGS_evaluate_formula evaluates monitored observed random effects", {
 
   df <- data.frame(

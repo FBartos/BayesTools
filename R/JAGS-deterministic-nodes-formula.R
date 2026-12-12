@@ -21,9 +21,8 @@
 # JAGS_formula() writes this syntax from the node of the fitted design
 # (.bt_dnode_linear_predictor()), and the data columns under the node's data
 # names. The fixed terms are evaluated from one term specification per
-# intercept or model term, with the arithmetic of the JAGS terms: coefficient
-# times multiplier times data column, inner products of factor coefficients,
-# and the terms summed in model order.
+# intercept or model term. For many draws the fixed predictor is one design
+# product, with the multipliers applied to the coefficients before summing.
 
 # JAGS data name of a model term's design columns.
 .bt_dnode_linear_predictor_data_name <- function(parameter, model_term){
@@ -357,6 +356,31 @@
 .bt_dnode_linear_predictor_fixed <- function(terms, model_matrix, n_draws,
                                              values_of, multiplier_of,
                                              data_of = NULL){
+
+  # For prediction, collect the effective coefficients in fitted column
+  # order. Only the product itself needs a rows x draws matrix. Keep the
+  # term-wise calculation for a single draw (the bridge arithmetic) and
+  # for marginal posteriors that rebuild a different design per term.
+  if(is.null(data_of) && n_draws > 1L){
+    coefficients <- matrix(0, nrow = ncol(model_matrix), ncol = n_draws)
+    for(term in terms){
+      values <- values_of(term)
+      if(ncol(values) != length(term$columns)){
+        .bt_stop_refit_required("The coefficient draws of '", term$name,
+          "' do not match its fitted design. Refit the model.")
+      }
+      if(identical(term$type, "intercept")){
+        if(isTRUE(term$log)) values <- log(values)
+        # An intercept-only prediction has no row names.
+        if(length(terms) == 1L) model_matrix <- unname(model_matrix)
+      }else{
+        multiplier <- multiplier_of(term)
+        if(!is.null(multiplier)) values <- values * multiplier
+      }
+      coefficients[term$columns, ] <- t(values)
+    }
+    return(model_matrix %*% coefficients)
+  }
 
   if(is.null(data_of)){
     data_of <- function(term) model_matrix[, term$columns, drop = FALSE]
