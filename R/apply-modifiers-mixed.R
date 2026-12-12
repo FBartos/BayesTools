@@ -98,7 +98,9 @@
       atoms <- .bt_parameter_mixed_posterior_atoms(source, quantities, law, plan, states,
         rep(TRUE, nrow(raw)), as.numeric(values))
       x <- .bt_meta_set(x, "atoms", atoms)
-      x <- .posterior_support_set(x, quantities$support[[1L]])
+      support <- quantities$support[[1L]]
+      if(length(event$conditional)) support <- .bt_parameter_gate_conditioned_support(support, law)
+      x <- .posterior_support_set(x, support)
       weights <- .bt_applied_prior_weights(keys[[1L]])
       if(length(weights) && identical(quantities$role, "fixed_coefficient")){
         x <- .bt_meta_set(x, "linear_weights", weights)

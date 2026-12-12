@@ -1815,8 +1815,10 @@
   if(is.null(multiplier_prior) || !is.prior(multiplier_prior)){
     stop("The 'multiply_by' parameter '", multiplier, "' does not have a supported prior distribution.", call. = FALSE)
   }
-  if(!is.null(attr(multiplier_prior, "multiply_by"))){
-    stop("Nested 'multiply_by' prior densities are not supported.", call. = FALSE)
+  if(!is.null(attr(multiplier_prior, "multiply_by", exact = TRUE))){
+    .bt_formula_density_stop("Nested 'multiply_by' prior densities are not supported.",
+      reason = "unsupported_contribution_measure", state = multiplier,
+      detail = paste0("the multiplier '", multiplier, "' itself has a 'multiply_by' modifier"))
   }
   if(.prior_linear_prior_dimension(multiplier_prior) != 1L){
     stop("The 'multiply_by' parameter '", multiplier, "' must have a scalar prior distribution.", call. = FALSE)

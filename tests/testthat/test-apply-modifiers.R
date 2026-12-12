@@ -9,6 +9,81 @@ skip_if_not_test_profile("unit")
 
 skip_if_not_installed("rjags")
 
+test_that("applied gated factors retain exactly the conditioned draws", {
+
+  set.seed(9)
+  data <- data.frame(g = factor(rep(c("a", "b"), each = 15)), x = stats::rnorm(30))
+  data$y <- 0.5 * (data$g == "b") + stats::rnorm(30)
+  budget <- prior_R2(terms = c("x", "g"), total = prior("beta", list(1, 2)),
+    model = R2_model(contrast = "orthonormal"), inclusion = prior("point", list(0.5)))
+  fit <- JAGS_fit(
+    "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+    data = list(y = data$y, N = nrow(data)), prior_list = list(sigma = prior("invgamma", list(1, 1))),
+    formula_list = list(mu = ~ x + g), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("normal", list(0, 5)), R2 = budget)),
+    chains = 1, adapt = 100, burnin = 100, sample = 300, seed = 9)
+  post <- as.matrix(.fit_to_posterior(fit))
+  included <- post[, "mu_R2_open[2]"] == 1
+  expect_true(any(included) && any(!included))
+  draws <- as_mixed_posteriors(fit, "mu_g", conditional = "mu_g", apply_modifiers = TRUE)$mu_g
+  expect_equal(as.numeric(draws), unname(post[included, "sigma"] * post[included, "mu_g"]))
+})
+
+test_that("an applied gated slope keeps zero support exactly when its gate can close", {
+
+  set.seed(11)
+  data <- data.frame(x = 3 + 2 * stats::rnorm(40), z = -1 + stats::rnorm(40))
+  data$y <- 0.2 * data$x + stats::rnorm(40)
+  budget <- prior_R2(inclusion = list(x = prior("point", list(0.5)), z = prior("point", list(0.5))))
+  fit <- JAGS_fit(
+    "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1 / pow(sigma, 2)) } }",
+    data = list(y = data$y, N = nrow(data)), prior_list = list(sigma = prior("invgamma", list(1, 1))),
+    formula_list = list(mu = ~ x + z), formula_data_list = list(mu = data),
+    formula_scale_list = list(mu = list(x = TRUE, z = TRUE)),
+    formula_prior_list = list(mu = list(intercept = prior("point", list(0)), R2 = budget)),
+    chains = 1, adapt = 100, burnin = 100, sample = 300, seed = 9)
+  post <- as.matrix(.fit_to_posterior(fit))
+  selection <- parameter_catalog_resolve(parameter_catalog(fit, apply_modifiers = TRUE), "mu_x")
+  expect_identical(selection$quantities$support[[1L]]$points, 0)
+  for(conditional in c(FALSE, TRUE)){
+    mixed <- as_mixed_posteriors(fit, "mu_x", conditional = if(conditional) "mu_x",
+      transform_scaled = TRUE, apply_modifiers = TRUE)$mu_x
+    scalar <- parameter_mixed_posterior(fit, selection, conditional = conditional, apply_modifiers = TRUE)
+    keep <- !conditional | post[, "mu_R2_open[1]"] == 1
+    target <- post[keep, "sigma"] * post[keep, "mu_x"] / stats::sd(data$x)
+    for(draws in list(mixed, scalar)){
+      expect_equal(as.numeric(draws), unname(target))
+      expect_identical(posterior_metadata(draws, "support")$points, if(conditional) numeric() else 0)
+      if(!conditional) expect_equal(.posterior_atoms_get(draws)$mass, mean(post[, "mu_R2_open[1]"] == 0))
+    }
+  }
+})
+
+test_that("a nested multiplier preserves the applied draws and diagnoses the dependent prior", {
+
+  set.seed(14)
+  data <- data.frame(x = stats::rnorm(40), z = stats::rnorm(40))
+  data$y <- 0.3 * (data$x - data$z) + stats::rnorm(40)
+  z <- prior("point", list(-1))
+  attr(z, "multiply_by") <- "mu_x"
+  fit <- JAGS_fit(
+    "model{ for(i in 1:N){ y[i] ~ dnorm(mu[i], 1) } }",
+    data = list(y = data$y, N = nrow(data)),
+    formula_list = list(mu = ~ x + z), formula_data_list = list(mu = data),
+    formula_prior_list = list(mu = list(intercept = prior("point", list(0)), z = z,
+      R2 = prior_R2(terms = "x", model = R2_model(sigma = 1)))),
+    chains = 1, adapt = 100, burnin = 100, sample = 300, seed = 14)
+  selection <- parameter_catalog_resolve(parameter_catalog(fit, apply_modifiers = TRUE), "mu_z")
+  expect_error(parameter_prior_density(fit, selection), "Nested", class = "BayesTools_formula_measure_unavailable")
+  samples <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "mu_z"), apply_modifiers = TRUE)
+  expect_equal(as.numeric(samples$mu_z), -as.numeric(samples$mu_x))
+  expect_true("prior_density" %in% posterior_metadata(samples$mu_z, "measure_unavailable")$measure)
+  row <- marginal_posterior(samples, "mu_intercept", formula = ~ 1 + x + z, at = list(x = 1, z = 1),
+    prior_samples = TRUE)$intercept
+  expect_true(all(row == 0))
+  expect_true("atoms" %in% posterior_metadata(row, "measure_unavailable")$measure)
+})
+
 am_data <- local({
   set.seed(11)
   n <- 60L

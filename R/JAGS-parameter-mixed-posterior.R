@@ -495,7 +495,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     attr(out, "prior_list") <- .bt_prior_without_multiply_by(
       attr(fit, "prior_list", exact = TRUE)[[key$dependencies]])
   }
-  out <- .posterior_support_set(out, if(isTRUE(conditional) && identical(plan$kind, "R2_leaves")){
+  out <- .posterior_support_set(out, if(isTRUE(conditional) && (applied || identical(plan$kind, "R2_leaves"))){
     .bt_parameter_gate_conditioned_support(quantity$support[[1L]], prior_density)
   }else if(applied){
     quantity$support[[1L]]

@@ -278,7 +278,7 @@
       quantities$display_scale[[i]] <- paste0(quantities$display_scale[[i]], " * ", modifier$label)
     }
     constant <- .bt_apply_modifiers_constant(modifier)
-    quantities$support[i] <- list(.bt_apply_modifiers_support(quantities$support[[i]], constant))
+    quantities$support[i] <- list(.bt_apply_modifiers_support(row, constant, modifier, fit))
     if(identical(quantities$status[[i]], "structural")){
       fixed <- quantities$fixed_value[[i]]
       if(!is.null(constant)){
@@ -717,12 +717,24 @@
   value^modifier$power
 }
 
-# The support of the applied quantity: the declared support rescaled by the
-# number 'constant'; not derived (NULL) for a parameter or an expression,
-# whose product with the declared quantity the declarations do not describe.
-.bt_apply_modifiers_support <- function(support, constant){
+# A single gated R-squared projection has an open component on the whole
+# line and its only point at zero. Both survive a pure change of scale by a
+# separate positive continuous prior, including after predictor scaling.
+.bt_apply_modifiers_support <- function(quantity, constant, modifier, fit){
 
-  if(is.null(support) || is.null(constant)){
+  support <- quantity$support[[1L]]
+  if(is.null(support)) return(NULL)
+  if(is.null(constant)){
+    if(identical(quantity$role, "fixed_coefficient") && !.bt_applied_shifted(modifier) &&
+       identical(support$bounds, c(-Inf, Inf)) && identical(support$points, 0) &&
+       length(modifier$declarations) == 1L && .bt_apply_modifiers_certified_nonzero(modifier)){
+      priors <- attr(fit, "prior_list", exact = TRUE)
+      declaration <- modifier$declarations[[1L]]
+      scale <- priors[[declaration$name]]
+      key <- quantity$extraction_key[[1L]]
+      if(.prior_density_simple_continuous(scale) && .bt_apply_modifiers_positive(declaration, fit, modifier$laws) &&
+         !is.null(.bt_R2_term_owner(priors, key$dependencies))) return(support)
+    }
     return(NULL)
   }
   source <- .posterior_support_from_attribute(support)$source

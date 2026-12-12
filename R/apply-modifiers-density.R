@@ -150,7 +150,16 @@
   if(any(!is.na(states$atom) & states$atom != 0) ||
      (!is.null(states$prior_atoms) && any(states$prior_atoms$x != 0))){
     prior <- if(length(modifier$nodes) == 1L) attr(fit, "prior_list")[[modifier$nodes]]
-    if(is.null(prior) || !.prior_density_simple_continuous(prior)){
+    # A numeric point times a single ungated R-squared coefficient has
+    # no atom away from zero. The multiplier reads that fitted coefficient
+    # directly, even when its own predictor contribution has a scale.
+    inputs <- quantity$extraction_key[[1L]]$dependencies
+    point <- if(length(inputs) == 1L) .bt_formula_numeric_point(attr(fit, "prior_list")[[inputs]])
+    continuous_R2 <- !is.null(point) && is.prior.R2(prior) && isTRUE(prior$d == 1L) &&
+      identical(modifier$declarations[[1L]]$name, modifier$nodes) &&
+      identical(.bt_R2_term_variance_source(prior)$kind, "R2_total") &&
+      !.bt_R2_fixed_zero(prior) && is.null(.bt_R2_term_open_column(prior))
+    if(!continuous_R2 && !.prior_density_simple_continuous(prior)){
       .bt_apply_modifiers_unsupported("parameter_gate_states()", "the multiplier has no simple continuous law")
     }
     states$atom[!is.na(states$atom) & states$atom != 0] <- NA_real_
