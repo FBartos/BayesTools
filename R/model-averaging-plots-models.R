@@ -1,11 +1,13 @@
 #' @title Plot estimates from models
 #'
-#' @details Plots prior and posterior estimates of the same parameter
+#' @details The default method plots prior and posterior estimates of the same parameter
 #' across multiple models (prior distributions with orthonormal/meandif contrast
 #' are always plotted as differences from the grand mean).
 #' Ordered factors use the retained semantic level effects, omitting their
 #' zero-design reference rows, and per-model transformed level summaries.
 #' The model-averaged estimate uses the selected scalar level draws.
+#' Individual estimates use the same declared coefficient units as
+#' [mix_posteriors()], including when the supplied summary applied a multiplier.
 #' With \code{prior = FALSE}, no prior means or intervals are computed or
 #' transformed; model
 #' probabilities and Bayes factors remain available for updating labels.
@@ -19,6 +21,9 @@
 #' \code{BayesTools_plot_condition}), identifying the model and level; set
 #' \code{prior = FALSE} to plot posterior estimates.
 #'
+#' @param x A fitted model or, for the default method, a list of models as
+#' in [ensemble_inference()]. The default method also accepts the earlier
+#' argument name \code{model_list}.
 #' @param parameter parameter name to be plotted. Does not support
 #' PET-PEESE and weightfunction.
 #' @param inference object created by [ensemble_inference] function
@@ -41,15 +46,30 @@
 #' @inheritParams plot_posterior
 #' @inheritParams format_parameter_names
 #'
-#' @return \code{plot_models} returns either \code{NULL} or
+#' @return The default method returns either \code{NULL} or
 #' an object of class 'ggplot' if plot_type is \code{plot_type = "ggplot"}.
 #'
 #' @seealso [prior()] [lines_prior_list()]  [geom_prior_list()]
 #' @export
-plot_models <- function(model_list, samples, inference, parameter, plot_type = "base", prior = FALSE, conditional = FALSE,
-                        order = NULL,
-                        transformation = NULL, transformation_arguments = NULL, transformation_settings = FALSE,
-                        par_name = NULL, formula_prefix = TRUE, ...){
+plot_models <- function(x, ...){
+
+  # Older callers name model_list and may pass samples positionally.
+  if(.bt_legacy_ensemble_call("plot_models", "model_list", x, ...names(), parent.frame())){
+    legacy <- function(model_list, ...) plot_models.default(model_list, ...)
+    if(missing(x)) return(legacy(...))
+    return(legacy(x, ...))
+  }
+  UseMethod("plot_models")
+}
+
+#' @rdname plot_models
+#' @export
+plot_models.default <- function(x, samples, inference, parameter, plot_type = "base", prior = FALSE, conditional = FALSE,
+                                order = NULL,
+                                transformation = NULL, transformation_arguments = NULL, transformation_settings = FALSE,
+                                par_name = NULL, formula_prefix = TRUE, ...){
+
+  model_list <- x
 
   # check input
   check_list(model_list, "model_list")
@@ -74,13 +94,14 @@ plot_models <- function(model_list, samples, inference, parameter, plot_type = "
   }
 
   # extract the objects
-  models_summary   <- lapply(model_list, function(m)m[["fit_summary"]])
+  .bt_apply_modifiers_supplied_check(samples, "samples")
   models_inference <- lapply(model_list, function(m)m[["inference"]])
   total_inference  <- inference[[parameter]]
   total_samples    <- samples[[parameter]]
   prior_list       <- attr(total_samples, "prior_list")
 
   # deal with factors
+  transform_levels <- FALSE
   if(inherits(total_samples, "mixed_posteriors.factor")){
 
     # make sure that the orthonormal/meandif priors are transformed to differences from the mean
@@ -96,15 +117,24 @@ plot_models <- function(model_list, samples, inference, parameter, plot_type = "
       if(ordered){
         total_samples <- .transformed_factor_drop_structural_levels(total_samples)
       }
-      # transform the model summaries
-      if(!all(vapply(models_summary, function(m) all(colnames(total_samples) %in% attr(m, "parameters")), logical(1)))){
-        models_summary <- lapply(model_list, function(m) JAGS_estimates_table(m[["fit"]], transform_factors = TRUE))
-      }
+      transform_levels <- TRUE
 
     }
 
     parameter <- colnames(total_samples)
   }
+
+  # A supplied summary can have the requested columns in applied units.
+  # The model mixture and its priors are always in declared units.
+  models_summary <- lapply(model_list, function(model){
+    fit <- model[["fit"]]
+    summary <- model[["fit_summary"]]
+    if(.bt_fit_has_modifiers(fit) || (transform_levels && !all(parameter %in% attr(summary, "parameters")))){
+      return(JAGS_estimates_table(fit, transform_factors = transform_levels,
+                                  apply_modifiers = FALSE, remove_diagnostics = TRUE))
+    }
+    summary
+  })
 
   # prepare nice parameter names
   if(is.null(par_name)){

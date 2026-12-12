@@ -45,11 +45,11 @@ if both \code{x_range} and \code{x_seq}
 are unspecified. A number in the open interval \code{(0, 0.5)};
 other values are refused. Defaults to \code{0.005}
 for all but Cauchy, Student-t, Gamma, inverse-gamma,
-moment, and inverse-moment distributions that use
+moment, inverse-moment, hyper-g and shared-g normal mixtures that use
 \code{0.010}.}
 
-\item{n_points}{number of equally spaced points
-in the \code{x_range} if \code{x_seq} is unspecified}
+\item{n_points}{number of points in the \code{x_range} if \code{x_seq}
+is unspecified.}
 
 \item{n_samples}{number of samples from the prior
 distribution if the density cannot be obtained

@@ -67,7 +67,11 @@ print.prior <- function(x, short_name = FALSE, parameter_names = FALSE, plot = F
     x <- .prior_expression_to_character(x, jags = FALSE)
   }
 
-  if(is.prior.regularized(x) || is.prior.regularized_term(x)){
+  if(identical(x[["distribution"]], "hyper_g")){
+    output <- paste0("Hyper-g(a = ", x$parameters$a, ", n = ", x$parameters$n, ")")
+  }else if(identical(x[["distribution"]], "g_normal")){
+    output <- "Normal under shared g"
+  }else if(is.prior.regularized(x) || is.prior.regularized_term(x)){
     output <- .print_prior_regularized(x, digits_estimates, short_name)
   }else if(is.prior.none(x)){
     output <- .print.prior.none(x, short_name, parameter_names, plot, digits_estimates, silent)
@@ -178,17 +182,22 @@ print.selection_model <- function(x, ...){
   }
   # (a term that no gate or spike closes is always included, under either
   # gate_action)
-  gated <- if(.bt_R2_term_closable(x)) paste0(", included with probability ",
-    round_value(.bt_R2_gate_marginals(x$core$gates, x$core$terms)$open[[x$term]]))
+  gated <- if(.bt_R2_term_closable(x)){
+    if(.bt_R2_dilution_needs_prior(x$core$gates)) ", inclusion probability unavailable" else
+      paste0(", included with probability ",
+             round_value(.bt_R2_gate_marginals(x$core$gates, x$core$terms)$open[[x$term]]))
+  }
   if(short_name){
     return(paste0("R2 ", law, "(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), "; ", share, ")",
       if(!is.null(gated)) " gated"))
   }
   # the terms of the budget (resolved from the formula for a budget without
   # explicit terms)
-  terms <- paste(gsub("__xXx__", ":", x$budget$terms, fixed = TRUE), collapse = ", ")
+  terms <- paste(.bt_inline_display(gsub("__xXx__", ":", x$budget$terms, fixed = TRUE)), collapse = ", ")
   paste0("R2 ", law, ": R2 ~ Beta(", round_value(x$shapes$a), ", ", round_value(x$shapes$b),
-    "), allocation ", share, gated, " (budget '", x$budget$name, "': ", terms, ")")
+    "), allocation ", share, gated, " (budget '", x$budget$name, "': ", terms, ")",
+    if(!is.null(.bt_fi_info(x))) paste0(", ", x$core$convention, " total, ",
+      if(.bt_R2_removes(x$core)) "remove" else "redistribute", ", dilution ", format(.bt_fi_info(x)$joint$omega)))
 }
 
 # The core of a gated or spiked budget prints its total: zero with the
@@ -211,21 +220,25 @@ print.selection_model <- function(x, ...){
   # the empty configuration under "remove" (no declared term of the budget in
   # the formula) is never on
   empty <- .bt_R2_core_empty(x)
-  null <- if(empty) 1 else .bt_R2_gate_marginals(x$gates, x$terms)$null
+  null <- if(empty) 1 else if(.bt_R2_dilution_needs_prior(x$gates)){
+    if(!is.null(x$gates$spike) || !x$gates$all_gated) .bt_R2_spike_off(x$gates) else NA_real_
+  }else .bt_R2_gate_marginals(x$gates, x$terms)$null
+  null_label <- if(is.na(null)) "unavailable" else round_value(null)
   slab <- paste0("Beta(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), ")")
   # the exponent of a diluted gate law
-  dilution <- if(!is.null(x$gates$dilution)) paste0("dilution ", format(x$gates$dilution$omega))
+  omega <- if(!is.null(.bt_fi_info(x))) .bt_fi_info(x)$joint$omega else x$gates$dilution$omega
+  dilution <- if(!is.null(omega)) paste0("dilution ", format(omega))
   # under "remove" every model keeps the prior of the full model
   removes <- .bt_R2_removes(x)
   if(short_name){
-    return(paste0("R2 gated(", round_value(null), "; ", slab, if(!is.null(dilution)) paste0("; ", dilution),
+    return(paste0("R2 gated(", null_label, "; ", slab, if(!is.null(dilution)) paste0("; ", dilution),
                   if(removes) "; remove", ")"))
   }
   # with a spike-and-slab total the Beta law is the slab, given that the
   # budget is included (the full-model total is zero under the spike)
   spike <- if(!is.null(x$gates$spike)) paste0(" given that the budget is included (excluded by the spike with ",
     "probability ", round_value(.bt_R2_spike_off(x$gates)), ")")
-  paste0("R2 gated budget '", x$name, "': R2 = 0 with probability ", round_value(null),
+  paste0("R2 gated budget '", x$name, "': R2 = 0 with probability ", null_label,
     if(empty) " (no declared term of the budget is in the formula)",
     ", R2 ~ ", slab, " in the full model", spike, if(!is.null(dilution)) paste0(", ", dilution),
     if(removes) ", the shares of closed and absent terms removed")
@@ -605,6 +618,12 @@ format.prior.improper <- function(x, ...){
   ### combine the results together
   if(!plot){
     output <- paste0(variable, " * ", inclusion)
+    info <- .bt_fi_info(x)
+    if(!is.null(info)){
+      output <- paste0(output, " (", info$joint$ordinary[[info$term]]$owner, ", dilution ",
+                       format(info$joint$omega), ", inclusion probability ",
+                       if(is.na(info$prob)) "unavailable" else format(round(info$prob, digits_estimates)), ")")
+    }
   }else{
     output <- bquote(.(variable) ~ "*" ~ .(inclusion))
   }
@@ -619,6 +638,8 @@ format.prior.improper <- function(x, ...){
 
   prior_weights <- attr(x, "prior_weights")
   prior_weights <- paste0("(", round(prior_weights, digits_estimates), "/", round(sum(prior_weights), digits_estimates), ")")
+  info <- .bt_fi_info(x)
+  if(isTRUE(is.na(info$prob))) prior_weights <- rep("(unavailable)", length(x))
 
   prior_components <- attr(x, "components")
   if(all(prior_components %in% c("null", "alternative"))){
@@ -644,6 +665,10 @@ format.prior.improper <- function(x, ...){
       }
     }
 
+    if(!is.null(info)){
+      output <- paste0(output, " (dilution ", format(info$joint$omega), ", presence probability ",
+                       if(is.na(info$prob)) "unavailable" else format(round(info$prob, digits_estimates)), ")")
+    }
   }else{
     output <- Map(function(weight, prior) bquote(.(as.name(weight))~"*"~.(prior)), prior_weights, prior_names)
     output <- Reduce(function(x, y) bquote(.(x)~+~.(y)), output)

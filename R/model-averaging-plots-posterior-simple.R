@@ -48,7 +48,26 @@
       law
     })
   }else{
-    .factor_prior_level_laws(prior_density_context, factor_weights, selected)
+    basis <- attr(sample_metadata, "applied_basis", exact = TRUE)
+    if(!is.null(basis)) factor_weights <- factor_weights %*% basis[colnames(factor_weights), , drop = FALSE]
+    if(isTRUE(.bt_meta_get(sample_metadata, "apply_modifiers")) &&
+       is.prior.R2(prior_density_context$prior_list[[parameter]])){
+      context <- prior_density_context
+      if(is.null(x_range) && is.null(transformation)) x_range <- .bt_applied_R2_plot_range(sample_metadata)
+      lapply(selected, function(i){
+        weights <- factor_weights[i, ]
+        weights <- weights[weights != 0]
+        if(!length(weights)) return(.bt_parameter_prior_density_scalar(prior("spike", list(0)),
+          context$n_grid, context$tail_prob))
+        if(!identical(.bt_R2_term_owner(context$prior_list, names(weights)), parameter)){
+          .bt_R2_linear_density_unavailable(parameter)
+        }
+        .bt_applied_R2_density(context$prior_list, parameter, level_names[[i]], weights, FALSE,
+          context$condition_event, context$n_grid, context$tail_prob)
+      })
+    }else{
+      .factor_prior_level_laws(prior_density_context, factor_weights, selected)
+    }
   }
   .factor_prior_laws_plot_data(laws, selected, level_names, level_legends,
     n_points, x_range, transformation, transformation_arguments, transformation_settings,
@@ -117,6 +136,8 @@
 
 .plot_data_prior_should_use_context <- function(samples, parameter, transform_scaled, prior_list){
 
+  if(isTRUE(.bt_meta_get(samples[[parameter]], "apply_modifiers")) &&
+     inherits(samples[[parameter]], "mixed_posteriors.factor")) return(TRUE)
   if(.plot_data_prior_has_condition(samples, parameter)){
     return(TRUE)
   }
@@ -133,6 +154,9 @@
 
 .plot_data_prior_context_for_plot <- function(prior_density_context, samples, parameter, n_points){
 
+  if(isTRUE(.bt_meta_get(samples[[parameter]], "apply_modifiers"))){
+    return(.bt_applied_factor_context(samples, parameter, prior_density_context))
+  }
   condition_metadata <- .marginal_posterior_condition_metadata(
     samples,
     condition_source = samples[[parameter]]
@@ -305,6 +329,9 @@
     return(NULL)
   }
 
+  if(is.null(x_range) && is.null(transformation) && isTRUE(attr(prior_density, "applied_R2", exact = TRUE))){
+    x_range <- .bt_applied_R2_plot_range(samples[[parameter]])
+  }
   plot_data <- .prior_linear_density_to_plot_data(
     prior_density,
     n_points                  = n_points,

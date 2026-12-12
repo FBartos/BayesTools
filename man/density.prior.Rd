@@ -35,11 +35,11 @@ if both \code{x_range} and \code{x_seq}
 are unspecified. A number in the open interval \code{(0, 0.5)};
 other values are refused. Defaults to \code{0.005}
 for all but Cauchy, Student-t, Gamma, inverse-gamma,
-moment, and inverse-moment distributions that use
+moment, inverse-moment, hyper-g and shared-g normal mixtures that use
 \code{0.010}.}
 
-\item{n_points}{number of equally spaced points
-in the \code{x_range} if \code{x_seq} is unspecified}
+\item{n_points}{number of points in the \code{x_range} if \code{x_seq}
+is unspecified.}
 
 \item{n_samples}{number of samples from the prior
 distribution if the density cannot be obtained
@@ -123,8 +123,11 @@ Sample-based density estimates for continuous priors with finite
 support use boundary-reflected kernel density estimates. The plotting range
 controls the evaluation grid, while reflection is based on the prior's true
 truncation bounds.
+The automatic analytic hyper-g curve spaces its points equally on
+\eqn{\log(1 + n g)} to resolve the peak near zero. Explicit ranges use
+equally spaced points on the requested scale.
 Automatic transformed prior-coordinate ranges keep the existing source
-range and equally spaced source grid. Where the existing marginal and
+range and source grid. Where the existing marginal and
 transformed density route supports it, a source display endpoint with an
 infinite transformed image uses the prior's existing marginal
 tail quantile, controlled by \code{x_range_quant}. Prior-list plots use the

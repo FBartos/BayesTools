@@ -275,7 +275,8 @@
     return(.bt_R2_total_state_region(prior$total_state, region, offset, scale, source_transform))
   }
   regularized <- is.prior.regularized_term(prior)
-  if(!regularized && !.prior_region_primitive_supported(prior)){
+  budget <- .bt_R2_scalar_law(prior)
+  if(!regularized && !budget && !.prior_region_primitive_supported(prior)){
     return(.prior_region_unavailable())
   }
   if(!is.null(source_transform) &&
@@ -309,6 +310,22 @@
   }
   intervals <- .prior_region_check_inverse_intervals(region$intervals, intervals)
   intervals <- .prior_region_intervals(intervals[, 1L], intervals[, 2L])
+  if(budget){
+    evaluation <- .bt_R2_scalar_evaluation(.bt_R2_marginal_spec(prior))
+    spec <- evaluation$spec
+    scale_sum <- 0
+    mass <- vapply(seq_len(nrow(intervals)), function(i){
+      limits <- intervals[i, ]
+      lower <- limits[1L] < 0
+      tails <- .bt_R2_spec_cdf(spec, limits, lower.tail = lower)
+      scale_sum <<- scale_sum + sum(tails)
+      if(lower) diff(tails) else -diff(tails)
+    }, numeric(1))
+    if(any(!is.finite(mass) | mass < 0)){
+      .bt_R2_density_stop_unavailable("The prior probability of this R-squared coefficient interval cannot be resolved.")
+    }
+    return(.prior_region_result(sum(mass), evaluation$integration(scale_sum)))
+  }
   if(regularized){
     log_masses <- vapply(seq_len(nrow(intervals)), function(i){
       .regularized_region_log_mass(prior, intervals[i, 1L], intervals[i, 2L])
@@ -326,7 +343,7 @@
 
   supported <- c(
     "normal", "laplace", "lognormal", "t", "gamma", "invgamma", "beta", "exp",
-    "uniform", "moment", "invmoment"
+    "uniform", "moment", "invmoment", "g_normal", "hyper_g"
   )
   truncation <- prior$truncation
   is.prior.simple(prior) && !is.prior.discrete(prior) && !is.prior.point(prior) &&

@@ -143,14 +143,14 @@ test_that("functions that would evaluate an expression multiplier refuse it", {
     evaluate         = function(fit) JAGS_evaluate_formula(fit, parameter = "mu", data = data),
     predict          = function(fit) JAGS_predict_formula(fit, "mu", data = data, formula_target = "fixed"),
     predictor_basis  = function(fit) JAGS_formula_predictor_basis(fit, directions = c(mu_x = 1)),
-    mixed_original   = function(fit) as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE),
-    mixed_fitted     = function(fit) as_mixed_posteriors(fit, "mu_x", transform_scaled = FALSE),
-    mixed_factor     = function(fit) as_mixed_posteriors(fit, "mu_f", transform_scaled = TRUE),
-    hypothesis       = function(fit) hypothesis_BF(fit, hypothesis = "mu_x > 0"),
-    hypothesis_point = function(fit) hypothesis_BF(fit, hypothesis = "mu_x = 0"),
-    hypothesis_model = function(fit) hypothesis_BF_model(fit, hypothesis = "mu_x > 0"),
+    mixed_original   = function(fit) as_mixed_posteriors(fit, "mu_x", transform_scaled = TRUE, apply_modifiers = FALSE),
+    mixed_fitted     = function(fit) as_mixed_posteriors(fit, "mu_x", transform_scaled = FALSE, apply_modifiers = FALSE),
+    mixed_factor     = function(fit) as_mixed_posteriors(fit, "mu_f", transform_scaled = TRUE, apply_modifiers = FALSE),
+    hypothesis       = function(fit) hypothesis_BF(fit, hypothesis = "mu_x > 0", apply_modifiers = FALSE),
+    hypothesis_point = function(fit) hypothesis_BF(fit, hypothesis = "mu_x = 0", apply_modifiers = FALSE),
+    hypothesis_model = function(fit) hypothesis_BF_model(fit, hypothesis = "mu_x > 0", apply_modifiers = FALSE),
     marginal         = function(fit) marginal_posterior(as_mixed_posteriors(fit, c("mu_intercept", "mu_x", "mu_f"),
-      transform_scaled = FALSE), parameter = "mu", formula = ~ 1 + x + f, at = list(x = 1, f = "a")),
+      transform_scaled = FALSE, apply_modifiers = FALSE), parameter = "mu", formula = ~ 1 + x + f, at = list(x = 1, f = "a")),
     bridge           = function(fit) JAGS_bridgesampling(fit, log_posterior = function(parameters, data) 0,
       data = list(), prior_list = list(sigma = prior("normal", list(0, 1), truncation = list(0, Inf))),
       formula_list = list(mu = ~ 1 + x + f), formula_data_list = list(mu = .mx_data()),
@@ -162,7 +162,7 @@ test_that("functions that would evaluate an expression multiplier refuse it", {
     coefficient_route     = function(fit) JAGS_formula_coefficient_route(fit, "mu", "mu_x"),
     prior_density         = function(fit) JAGS_formula_prior_density(fit, "mu", target = "mu_x"),
     original_samples      = function(fit) transform_scale_samples(fit),
-    original_table        = function(fit) JAGS_estimates_table(fit, transform_scaled = TRUE)
+    original_table        = function(fit) JAGS_estimates_table(fit, transform_scaled = TRUE, apply_modifiers = FALSE)
   )
   for(is_scaled in c(FALSE, TRUE)){
     fit <- .mx_fit("sigma + 1", scaled = is_scaled)
@@ -192,9 +192,9 @@ test_that("functions that would evaluate an expression multiplier refuse it", {
   # results that do not use the multiplier are unchanged
   fit <- .mx_fit("sigma + 1", scaled = FALSE)
   control <- .mx_fit("sigma", scaled = FALSE)
-  expect_identical(JAGS_estimates_table(fit), JAGS_estimates_table(control))
+  expect_identical(JAGS_estimates_table(fit, apply_modifiers = FALSE), JAGS_estimates_table(control, apply_modifiers = FALSE))
   expect_identical(transform_scale_samples(fit), transform_scale_samples(control))
-  selection <- parameter_catalog_resolve(parameter_catalog(fit), alias = "mu_x")
+  selection <- parameter_catalog_resolve(parameter_catalog(fit, apply_modifiers = FALSE), alias = "mu_x")
   expect_identical(parameter_draws(fit, selection), parameter_draws(control, selection))
   # (the record of the multiplier declarations differs by the name only)
   # (exactly: the density does not read the multiplier)

@@ -133,7 +133,9 @@ created with the formula}
 levels and the standardization of the design.}
 
 \item{prior_list}{named list of prior distribution of parameters specified within
-the \code{formula}. The name \code{"intercept"} is reserved for the intercept:
+the \code{formula}. A named \code{\link[=formula_inclusion]{formula_inclusion()}} entry can gate whole
+terms and apply dilution jointly with existing inclusion priors.
+The name \code{"intercept"} is reserved for the intercept:
 no other predictor or prior name may contain the substring \code{"intercept"}.
 When suppressing the intercept in the formula, an
 "intercept" prior can be explicitly specified; otherwise,
@@ -152,7 +154,9 @@ object; in that case it is evaluated only if a missing factor term needs the
 default.}
 }
 These default priors allow for more concise specification when many predictors
-share the same prior distribution. For continuous formula terms,
+share the same prior distribution. A named \code{\link[=prior_g]{prior_g()}} group gives
+several continuous terms a joint prior based on their centred design.
+For continuous formula terms,
 \code{prior_none()} is canonicalized to a point prior at zero. On a factor
 term, a point prior at zero or \code{prior_none()} fixes every coefficient
 at zero, declares no contrast, and takes no part in the coding of the

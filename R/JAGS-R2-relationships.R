@@ -84,6 +84,15 @@
         }
       }
     }
+    for(term in .bt_R2_leaf_terms(record)){
+      if(!isTRUE(term$random) || record$core$term_gate[[term$key]] == 0L) next
+      event <- owned$quantity_id[owned$quantity == "term_inclusion" & owned$term == term$label]
+      index <- record$core$term_gate[[term$key]]
+      edge("coordinate", nodes$gates[[index]], "quantity", event, "raw_gate", term$label)
+      if(!is.null(record$core$gates$spike)){
+        edge("coordinate", nodes$indicator, "quantity", event, "budget_gate", term$label)
+      }
+    }
   }
   .bt_R2_source_owned_relationships(add, quantities, records, formula_design)
   invisible(NULL)

@@ -58,7 +58,12 @@ a shared inclusion rate (a beta-binomial prior over the models); or a list
 of probability priors named by term labels for independent gates of the
 listed terms (the other terms are always included). A Beta prior in the
 list is marginally its mean probability for its term; a shared rate needs
-the single-prior form. An inclusion prior whose exclusion probability is
+the single-prior form. With \code{random = R2_random()}, a gate can
+control each fixed part and each random child separately. For example,
+\code{"x"}, \code{"1 | g"} and \code{"x | g"} name the fixed effect,
+random intercept and random slope in block \code{g}. A named gate with
+\code{prior("spike", list(0))} fixes that leaf off in a split.
+An inclusion prior whose exclusion probability is
 below 1e-10 is refused (see the section on conditions).}
 
 \item{gate_action}{what happens to the share of a term that a model does
@@ -73,7 +78,8 @@ it existed, e.g., in a saved fit) redistributes.}
 
 \item{dilution}{a finite exponent \eqn{\omega \ge 0} (default 0, no
 dilution) that tilts the prior over the configurations of the inclusion
-gates by the redundancy of the selected design blocks; see Details.}
+gates by the redundancy of the selected design blocks. A supplied
+exponent applies to the whole formula. See \code{\link[=formula_inclusion]{formula_inclusion()}} and Details.}
 
 \item{model}{the fixed model choices of the budget, from \code{\link[=R2_model]{R2_model()}}:
 the coefficient law, the cross-model convention and concentration, the
@@ -238,11 +244,13 @@ the exact law, also with unequal cell counts; single coded coefficients
 under the kernels), which \code{parameter_prior_density()} and
 \code{hypothesis_BF()} use. On the original scale of declared predictor
 scales (\code{transform_scaled = TRUE}), a coefficient that the scale
-transformation multiplies by a constant has its rescaled law. The prior
+transformation multiplies by a constant has its rescaled law. For these
+scalar targets, region probabilities and prior density ordinates use
+the marginal law directly. Point hypotheses require a finite positive
+prior density at the tested value and no atom there. The prior
 densities of combinations of several parameters of one budget (an
 original-scale coefficient that combines several fitted coefficients
-among them), ordinates at a point (Savage-Dickey ratios and point
-hypotheses of coefficients) and the common level marginal of the term
+among them) and the common level marginal of the term
 methods for the kernels with three or more levels or for unequal marginals
 are unavailable; point hypotheses at a bound of the support of a share, a
 total or an inclusion rate are refused (the posterior density of the draws
@@ -362,7 +370,8 @@ formula without an intercept under R coding (see \code{\link[=JAGS_formula]{JAGS
 level cells absorb the intercept; the default declared coding keeps the
 structural zero intercept.
 
-A positive \code{dilution} \eqn{\omega} tilts the declared gate prior
+When a single budget owns inclusion in its formula, a positive
+\code{dilution} \eqn{\omega} tilts the declared gate prior
 \eqn{q_0} (the base law above) under the slab by the design:
 \eqn{P(G \mid \textrm{slab}) = q_0(G) D(G)^\omega / Z} over the raw gate
 configurations \eqn{G}, where \eqn{D(G) = \det(Q_S^\top Q_S)} for the
@@ -378,19 +387,40 @@ the constant is projected out, and the residual column space of a
 main-effect factor block is the same under every contrast; with a fixed
 intercept, and for interaction blocks, \eqn{D} follows the fitted columns,
 which follow the factor \code{contrast} of \code{R2_model()}. With a spike-and-slab
-\code{total} the spike probability is unchanged, the gates keep the base
-law under the spike, and the ungated terms of the budget are selected
+\code{total} the spike probability is unchanged and the ungated terms of the budget are selected
 blocks of every slab configuration; a shared inclusion rate keeps its Beta
-law given the gates. The \eqn{2^K} configurations of the \eqn{K} gated terms are
-enumerated when \code{JAGS_formula()} binds the budget (at most 12 gated
-terms), and every prior law, prior draw and inclusion probability of the
-budget uses this table. The chains of a diluted budget with aliased gated
+law given the gates. Up to 12 gated terms, \code{JAGS_formula()} enumerates
+the configurations. The raw gates keep their base law under the spike.
+Every prior law, prior draw and inclusion probability of the budget
+uses this table. The chains of a diluted budget with aliased gated
 terms start in different maximal nonsingular configurations, so that
 convergence diagnostics show whether the chains move between them.
-Dilution is currently available only for a budget that is the only
-inclusion owner of its formula (no other gated or spiked budget, no slope
-whose prior makes it exactly zero with a probability strictly between 0
-and 1) and in formulas without random effects; a slope whose prior is zero
+
+With more than 12 gates the model evaluates the determinant of the
+selected blocks during sampling. The full stack must have linearly
+independent directions after projection, with a numerically resolved
+determinant. Both the spike and the slab use the tilted raw gates.
+This changes the distribution of the raw gates and a shared rate under
+the spike. The spike probability stays as declared, and under the spike
+all realized gates are closed. Strongly correlated predictors can mix
+slowly even when the total R-squared mixes well. Check each chain's
+inclusion frequency and number of switches in the
+\code{dilution_diagnostics} attribute of \code{\link[=JAGS_estimates_table]{JAGS_estimates_table()}}.
+
+Prior-dependent calculations with more than 12 gates are available for
+scalar blocks at \code{dilution = 1} and for mutually orthogonal groups
+of up to 12 gates each at any exponent. The groups are determined after
+projecting out any blocks that are always in the slab. Laws that need
+the total concentration of an open set require equal concentrations
+among free terms of a larger connected scalar group. Where no exact
+prior calculation is available, the request raises
+\code{BayesTools_R2_dilution_prior_unavailable}. Fitting, posterior
+draws and estimates are still available.
+
+With other gated or spiked budgets, ordinary spike-and-slab terms or
+mixtures with a zero branch, the exponent applies jointly to all
+inclusion owners, as described in \code{\link[=formula_inclusion]{formula_inclusion()}}. Each combination
+of budget spikes retains its declared probability. A slope whose prior is zero
 on every draw closes its term, and a spike-and-slab intercept stays a
 compulsory intercept.
 A term prior that takes the same nonzero value in every branch (a mixture
@@ -500,7 +530,8 @@ variation of the slope. The blocks keep the correlation prior of their
 covariance structure; design correlations and the correlations of the
 random coefficients are not allocated, so the realized R-squared equals
 the total for orthogonal, centred designs and on average otherwise. The
-marginal R-squared \eqn{r \sum_t \phi_t \lambda_t} is the catalog quantity
+marginal R-squared, \eqn{r \sum_t \phi_t \lambda_t} when all leaves
+are open, is the catalog quantity
 \code{<name>\{marginal\}} (a structural zero when the budget has no
 fixed-effect term, which hypothesis tests refuse as a fixed quantity with
 \code{BayesTools_hypothesis_fixed}); the fixed shares and the weights are
@@ -509,10 +540,39 @@ fixed-effect term, which hypothesis tests refuse as a fixed quantity with
 like the terms. Named concentrations of the allocation describe the full
 candidate model, as without a split: they name every term of the budget
 once (a term that the formula lacks, or excludes by a point prior at zero,
-is a valid name whose concentration is unused) and every random unit of the
+is a valid name) and every random unit of the
 formula once (\code{random_intercept}, and each random slope without a fixed
 part by its label). A name that is neither is refused in every formula,
 also one without random units or with every term excluded.
+
+A single \code{inclusion} prior gates every fixed part and random child
+with a positive share in the full model. A named list gates just the
+specified leaves. Use the resolved block name, including any explicit
+name or automatic suffix. For a spike-and-slab total, the slab requires
+at least one open leaf. A fixed share of zero or one leaves the
+corresponding zero part out of the gate law.
+
+Let \eqn{S} be the sum of the full-model fractions of the open leaves.
+Each closed leaf contributes zero. Under \code{"remove"} an open leaf
+keeps its variance from the full model and the realized total is
+\eqn{T = r S / (1 - r + r S)}. Under \code{"redistribute"} every open
+variance is divided by \eqn{S} and \eqn{T = r} when any leaf is open.
+When no leaf is open both totals are zero in the realized model.
+The marginal R-squared is \eqn{T} times the open fixed fraction divided
+by \eqn{S}, or zero when no fixed leaf is open. Unit shares divide the
+sum of their open fractions by \eqn{S} and are missing when the unit
+is closed. Fixed shares and child weights report the full-model split.
+
+A closed random slope has zero SD. The block keeps its full correlation
+prior and correlations involving a zero SD are undefined. To fit one
+configuration for \code{\link[=JAGS_bridgesampling]{JAGS_bridgesampling()}}, keep the full formula and
+name the leaves to close in \code{inclusion}, for example
+\code{list("x | g" = prior("spike", list(0)))}. Dropping a slope from
+the formula can change the split and the dimension of the LKJ prior.
+Dropping the fixed part of a slope leaves a random-only unit. Use a
+zero inclusion probability on the fixed leaf to keep the original split.
+A stochastic gate or spike-and-slab total requires a noncentered
+parameterization and precludes bridge sampling.
 
 In a formula with random effects, a split reserves these labels: no
 fixed-effect term or random slope can be labelled \code{random_intercept}
@@ -529,16 +589,25 @@ of an entry of the model's \code{prior_list}, a coefficient or node of
 another formula, or (the marginal R-squared) an \code{add_parameters}
 entry.
 
-The prior distributions of the budget-owned SDs, of the coefficients of a
-term with random children, and of the marginal R-squared (other than its
-structural zero) are unavailable
-(\code{BayesTools_R2_density_unavailable}); their draws, summaries and
-bridge sampling (also with \code{bridge_context = "marginal"}) are
-available. A split is available only with the exact law, the common
-convention, inherited concentrations and without gates, a spike-and-slab
-total or dilution; structured covariance blocks (\code{cs()},
-\code{hcs()}, \code{ar1()}, \code{har()}, \code{car()}), a known
-between-group covariance, a homogeneous-SD block whose SD spans several
+A coefficient with random slopes has the additional scale factor
+\eqn{\sqrt{\lambda_t}} in its marginal prior. The squared SD of a
+child has the law of \eqn{W \phi_t (1 - \lambda_t) \omega_{tc} / m}.
+\code{\link[=parameter_prior_density]{parameter_prior_density()}} and \code{\link[=hypothesis_BF]{hypothesis_BF()}} use these laws for
+single coefficients, projections within one term, SDs and variances,
+including an SD rescaled to its original predictor units. Under
+\code{"remove"} the marginal law of a gated leaf has a point mass at
+zero equal to its exclusion probability. Conditioning on inclusion
+uses the open leaf's law.
+
+The prior law of an original-scale SD that combines several columns
+and that of the marginal R-squared (other than its structural zero)
+remain unavailable (\code{BayesTools_R2_density_unavailable}). If a
+gate can close part of a unit, this also applies to realized unit
+shares, the realized total under \code{"remove"}, and the coefficient,
+SD and variance laws under \code{"redistribute"}. Draws and summaries
+remain available.
+A split requires the exact law, the common convention and inherited
+concentrations. Dilution, a homogeneous-SD block whose SD spans several
 units, a random slope of a term with its own prior, SD priors, SD sources
 and variance allocations of owned blocks, the \code{"centered"}
 parameterization, and the \code{"mean_centered"} parameterization
@@ -551,6 +620,27 @@ second moment (also a constant predictor that \code{formula_scale} cannot
 standardize), a reserved label, a name of the split that another name of
 the model uses, and a named concentration that is neither a term nor a unit
 with \code{BayesTools_R2_invalid}.
+
+A structured block is one child of the fixed term of its index, or a
+random-only unit if that term is absent. A combined index in \code{cs()}
+or \code{hcs()} corresponds to the interaction of its variables.
+A continuous-time \code{car(time | g)} has its own \code{car(time)}
+unit, separate from a fixed trend in \code{time}. Name its gate
+\code{"time | g"}. A single gate controls the whole structured child
+and the reported correlation is undefined when that child is closed.
+The shared SD of \code{cs()}, \code{ar1()} and \code{car()} has second
+moment divisor 1. In \code{hcs()} and \code{har()}, independent
+Dirichlet(1, ..., 1) weights \eqn{w_k} allocate the child's variance
+\eqn{v} across levels. Each level SD is \eqn{\sqrt{v w_k/p_k}}, where
+\eqn{p_k} is its proportion of the fitted rows, weighted when the
+budget uses row weights. The catalog labels the weights
+\code{<name>[weight: <unit> | <block>, <level>]}.
+
+For a known between-group covariance \code{\link[=random_group_covariance]{random_group_covariance()}} in an
+\code{id()}, \code{diag()} or \code{us()} block, each row's contribution
+to a child's second moment is multiplied by \eqn{K_{gg}}, its group's
+diagonal entry of the fitted kernel after ordering and scaling. For
+\code{"cor"} and \code{"cor0"} this entry is one.
 
 With \code{total = parameter_source("tau")}, with or without \code{random},
 the variance that the budget allocates is \eqn{B = \tau^2}, the square of
@@ -626,8 +716,8 @@ and a name of the generated conditional-probability constants
 (or, in \code{JAGS_fit()}, the output or data of another formula, the
 model \code{data}, the node of an indexed \code{prior_list} entry such as
 \code{<name>[1]}, or a node that the model syntax defines or reads)
-stop with \code{BayesTools_R2_invalid}; another inclusion owner of the
-formula, more than 12 gated terms, a slab inclusion or exclusion
+stop with \code{BayesTools_R2_invalid}; an unsupported inclusion owner, an
+unresolved full design above the table size, a slab inclusion or exclusion
 probability of a gated term below the resolution of double-precision
 probabilities, a realized inclusion probability (with the probability
 that the spike is on) below that resolution, a positive configuration
@@ -731,7 +821,7 @@ inference <- ensemble_inference(models, parameters = "mu_f",
 inference$mu_f$BF
 
 # posterior summaries in residual-SD units, with factor levels
-runjags_estimates_table(models[[2]]$fit, transform_factors = TRUE)
+runjags_estimates_table(models[[2]]$fit, transform_factors = TRUE, apply_modifiers = FALSE)
 
 # implied prior distributions: the total R-squared and a coefficient
 priors <- attr(models[[2]]$fit, "prior_list")

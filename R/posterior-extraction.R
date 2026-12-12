@@ -564,7 +564,9 @@ NULL
 .process_spike_and_slab <- function(model_samples, prior_list, par, conditional = FALSE, remove_inclusion = FALSE, warnings = NULL) {
 
   # prepare parameter names
-  if (is.prior.factor(.get_spike_and_slab_variable(prior_list[[par]]))) {
+  if (inherits(prior_list[[par]], "prior.vector_spike_and_slab")) {
+    par_names <- .JAGS_prior_coefficient_names(par, prior_list[[par]])
+  } else if (is.prior.factor(.get_spike_and_slab_variable(prior_list[[par]]))) {
     if (.get_prior_factor_levels(.get_spike_and_slab_variable(prior_list[[par]])) == 1) {
       par_names <- par
     } else {

@@ -345,6 +345,9 @@
   prior_density <- NULL
   prior_object <- NULL
   if(inherits(prior, "prior")){
+    # A standalone shared g coefficient has its declared marginal law.
+    # The formula multiplier applies only to its predictor contribution.
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) attr(prior, "multiply_by") <- NULL
     prior_object <- prior
     prior_density <- .prior_linear_combination_density(
       prior_list = setNames(list(prior), parameter),
@@ -988,15 +991,7 @@
   }
   owners <- unique(unlist(owners, use.names = FALSE))
 
-  budgets <- vapply(entries, function(entry){
-    .bt_R2_budget_total_name(prior_list[[entry]], entry)
-  }, character(1), USE.NAMES = FALSE)
-  shared <- setdiff(unique(budgets[entries %in% owners]), NA_character_)
-  owners <- union(owners, entries[budgets %in% shared | entries %in% shared])
-  # a budget with an external total (R/priors-R2-source.R) is drawn with the
-  # parameter whose square it allocates
-  sources <- unlist(lapply(prior_list[entries %in% owners], .bt_R2_prior_source_name), use.names = FALSE)
-  owners <- union(owners, entries[entries %in% sources])
+  owners <- .hypothesis_joint_prior_owners(prior_list, owners)
 
   omitted <- entries[!entries %in% owners]
   omitted_columns <- character()
@@ -1009,6 +1004,23 @@
 
   list(prior_list = prior_list[entries %in% owners], column_names = columns,
        omitted = omitted, omitted_columns = omitted_columns, whole = FALSE)
+}
+
+# A budget, including the parameter whose square it allocates when the
+# total is external, is one joint prior for both parsing and sampling.
+.hypothesis_joint_prior_owners <- function(prior_list, owners){
+
+  entries <- names(prior_list)
+  groups <- lapply(prior_list[entries %in% owners], .bt_g_block)
+  members <- unlist(lapply(groups, function(group) c(group$owner, group$terms)), use.names = FALSE)
+  owners <- union(owners, intersect(entries, members))
+  budgets <- vapply(entries, function(entry){
+    .bt_R2_budget_total_name(prior_list[[entry]], entry)
+  }, character(1), USE.NAMES = FALSE)
+  shared <- setdiff(unique(budgets[entries %in% owners]), NA_character_)
+  owners <- union(owners, entries[budgets %in% shared | entries %in% shared])
+  sources <- unlist(lapply(prior_list[entries %in% owners], .bt_R2_prior_source_name), use.names = FALSE)
+  union(owners, entries[entries %in% sources])
 }
 
 

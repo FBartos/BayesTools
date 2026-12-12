@@ -670,6 +670,10 @@
     density_method = density_method,
     inverse        = FALSE
   )
+  if(!is.null(quantity$applied_region)){
+    region_side <- quantity$applied_side
+    quantity <- quantity$applied_region
+  }
   region_prior     <- .hypothesis_region_mass(quantity, region_side, prior = TRUE)
   region_posterior <- .hypothesis_region_mass(quantity, region_side, prior = FALSE)
   .hypothesis_check_prior_mass(region_prior, region_side[["label"]],

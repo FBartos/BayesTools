@@ -47,6 +47,14 @@ The `regularized-priors`
 certification case checks the normalized Stan densities, cross-engine agreement,
 and the ridge results against independent numerical integration.
 
+### BayesFactor comparisons
+
+The `bayesfactor` scenario includes a shared-g regression of `attitude`
+ratings on complaints, learning and privileges. It compares bridge
+sampling, `lmBF()` and quadrature using an orthogonal basis for the same
+centred subspace. The `shared-g` certification case also checks fixed
+g, hyper-g and the model probabilities of the six-covariate regression.
+
 ### Random slopes on fitted and original scales
 
 Run `test_scenarios(filter = "^random-slope-scales$")` or step through

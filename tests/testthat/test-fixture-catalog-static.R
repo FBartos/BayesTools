@@ -238,6 +238,12 @@ test_that("the reachable package objects follow calls, names, dispatch, and comp
     passed <- function() lapply(1:2, passed_function)
     passed_function <- function(i) i
     field_reader <- function(x) x$field_name
+    attribute_reader <- function(x) attr(x, "field_name", exact = TRUE)
+    attribute_writer <- function(x) {
+      attr(x, "field_name") <- passed_function
+      x
+    }
+    computed_key <- function(x) attr(x, which = field_name())
     field_name <- function() 1
     tag_writer <- function() list(tag_name = 1)
     tag_name <- function() 1
@@ -300,6 +306,9 @@ test_that("the reachable package objects follow calls, names, dispatch, and comp
   expect_identical(reach("passed"), c("passed", "passed_function"))
   # the field of $, the tag of an argument, and a local variable are not reads
   expect_identical(reach("field_reader"), "field_reader")
+  expect_identical(reach("attribute_reader"), "attribute_reader")
+  expect_identical(reach("attribute_writer"), c("attribute_writer", "passed_function"))
+  expect_identical(reach("computed_key"), c("computed_key", "field_name"))
   expect_identical(reach("tag_writer"), "tag_writer")
   expect_identical(reach("local_shadow"), "local_shadow")
   # a replacement function is reached by the assignment that calls it

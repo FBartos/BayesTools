@@ -45,6 +45,65 @@ skip_if_not_test_profile("unit")
   table <- hypothesis_BF(fit, hypothesis, conditional = conditional, include_probabilities = TRUE)
   c(prior = table$prior_prob_alt, posterior = table$posterior_prob_alt)
 }
+
+test_that("a budget coefficient uses its own law at nonzero thresholds on either predictor scale", {
+
+  check_region <- function(h){
+    diagnostics <- attr(h, "prior_numerical_diagnostics")[[1L]]$left
+    expect_identical(diagnostics$method, "quadrature")
+    expect_true(diagnostics$convergence)
+    expect_gt(diagnostics$evaluations, 0)
+  }
+  data <- .R2_action_fit_data()
+  data$x <- 5 + 2 * data$x
+  for(gated in c(FALSE, TRUE)){
+    budget <- prior_R2(model = R2_model(sigma = 1), inclusion = if(gated) prior("spike", list(.5)))
+    info <- JAGS_formula(~ x + f, "mu", data, list(intercept = prior("normal", list(0, 1)), R2 = budget),
+                         formula_scale = TRUE)
+    samples <- .generate_prior_sample_matrix(info$prior_list, 3000, seed = 43)
+    fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(samples)), info$prior_list,
+                                       formula_design = list(mu = info$formula_design))
+    plan <- .hypothesis_model_plan(hypothesis_provider(fit), "x = 0.1", conditional = FALSE)
+    expect_match(plan$method_refusals$ordinate$reason, "joint R-squared budget")
+    for(original in c(FALSE, TRUE)){
+      # For the uniform total r and independent uniform allocation s,
+      # x = +/- sqrt(s r/(1-r)) / scale when included. Integrate over s.
+      scale <- sqrt(mean((data$x - mean(data$x))^2)) / if(original) 1 else stats::sd(data$x)
+      for(q in c(.5, 1, 2)){
+        upper <- stats::integrate(function(s) .5 * s / (s + (q * scale)^2), 0, 1)$value
+        h <- hypothesis_BF(fit, paste("x >", q), transform_scaled = original,
+                           include_probabilities = TRUE, seed = 1)
+        expect_equal(h$prior_prob_alt, upper, tolerance = 1e-6)
+        check_region(h)
+        if(gated){
+          averaged <- hypothesis_BF(fit, paste("x >", q), conditional = FALSE, transform_scaled = original,
+                                    include_probabilities = TRUE, seed = 1)
+          expect_equal(averaged$prior_prob_alt, .5 * upper, tolerance = 1e-6)
+          check_region(averaged)
+        }
+      }
+      selected <- parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = original, apply_modifiers = FALSE), "mu_x")
+      values <- parameter_plot_samples(fit, selected, transform_scaled = original, conditional = gated, apply_modifiers = FALSE)
+      d <- posterior_metadata(values[[1]], "prior_density")
+      ref <- stats::integrate(function(s) s * scale^2 / (s + scale^2)^2, 0, 1)$value
+      ordinate <- prior_density_ordinate(d, 1)
+      expect_true(ordinate$exact)
+      expect_equal(exp(ordinate$log_density), ref, tolerance = 1e-6)
+      integration <- .prior_density_ordinate_integration(ordinate$provenance)
+      expect_false(integration$exact)
+      expect_true(integration$converged)
+      expect_gt(integration$evaluations, 0)
+      if(gated){
+        averaged <- parameter_plot_samples(fit, selected, transform_scaled = original, conditional = FALSE, apply_modifiers = FALSE)
+        marginal <- posterior_metadata(averaged[[1]], "prior_density")
+        expect_equal(exp(prior_density_ordinate(marginal, 1)$log_density), ref / 2, tolerance = 1e-6)
+        expect_no_error(hypothesis_BF(fit, "x = 0.1", conditional = FALSE, transform_scaled = original))
+        expect_error(hypothesis_BF(fit, "x = 0", conditional = FALSE, transform_scaled = original),
+                     class = "BayesTools_point_mass_at_null")
+      }
+    }
+  }
+})
 # The realized shares of draws, from the allocation nodes and the open flags:
 # the allocation of a retained term over that of all retained terms where the
 # term is open, NA where it is closed. 'units': the allocation columns of each
@@ -305,7 +364,7 @@ test_that("the share of a term is its share of the realized total under 'remove'
     expect_identical(ncol(allocation), if(grepl("partial", case)) 4L else 3L, info = case)
     realized <- .R2_action_realized_shares(stub$draws, cases[[case]][[2L]], cases[[case]][[3L]])
     catalog <- parameter_catalog(stub$fit)
-    estimates <- JAGS_estimates_table(stub$fit)
+    estimates <- JAGS_estimates_table(stub$fit, apply_modifiers = FALSE)
     for(term in c("x", "z", "f")){
       label <- paste0("(mu) R2[share: ", term, "]")
       selection <- parameter_catalog_resolve(catalog, alias = label)
@@ -326,7 +385,7 @@ test_that("the share of a term is its share of the realized total under 'remove'
                                  parameters = list(tau = prior("normal", list(0, 1), list(0, Inf))))
     quantities <- parameter_catalog(stub$fit)$quantities
     expect_false(any(quantities$quantity == "share" & quantities$owner_type == "r2_budget"))
-    expect_false(any(grepl("share", rownames(JAGS_estimates_table(stub$fit)), fixed = TRUE)))
+    expect_false(any(grepl("share", rownames(JAGS_estimates_table(stub$fit, apply_modifiers = FALSE)), fixed = TRUE)))
   }
 })
 
@@ -618,7 +677,7 @@ test_that("a model without some terms of the budget keeps the full-model prior: 
   expect_false("mu_R2" %in% names(source))
 })
 
-test_that("non-default conventions and concentrations, and random splits with absent terms, are refused under 'remove'", {
+test_that("non-default conventions and concentrations are refused under 'remove'", {
 
   conflict <- "BayesTools_R2_gate_action_conflict"
   for(model in list(R2_model(convention = "linked"), R2_model(convention = "conditioning"),
@@ -664,12 +723,12 @@ test_that("non-default conventions and concentrations, and random splits with ab
   expect_true(is.prior.R2(.R2_action_bind(prior_R2(terms = c("x", "z", "f"), total = prior("beta", list(3, 2)),
                                                    model = R2_model(convention = "linked")))$mu_x))
 
-  # a random-effect split with an absent term
+  # A split with an absent fixed term keeps its unused allocation unit.
   data <- .R2_action_fit_data()
   data$g <- factor(rep(1:6, 10))
-  expect_error(JAGS_formula(~ x + (1 | g), "mu", data, list(intercept = prior("normal", list(0, 1)),
-                 R2 = prior_R2(terms = c("x", "z"), random = R2_random())), prior_random = prior_random()),
-               class = "BayesTools_R2_random_unavailable")
+  result <- JAGS_formula(~ x + (1 | g), "mu", data, list(intercept = prior("normal", list(0, 1)),
+                 R2 = prior_R2(terms = c("x", "z"), random = R2_random())), prior_random = prior_random())
+  expect_identical(.bt_R2_core_unit_absent(result$prior_list$mu_R2), c(FALSE, FALSE, TRUE))
 })
 
 test_that("dilution tilts the same gate law under both actions; 'remove' keeps its full-model allocation node", {
@@ -855,7 +914,7 @@ test_that("conditional {full} under 'remove' reads the draws in which the budget
     averaged <- .R2_action_probabilities(fit, "R2{full} > 0.5", conditional = FALSE)
     expect_equal(averaged[["posterior"]], mean(full > 0.5), tolerance = 1e-12, info = name)
     # the conditional estimates table
-    estimates <- JAGS_estimates_table(fit, conditional = TRUE)
+    estimates <- JAGS_estimates_table(fit, conditional = TRUE, apply_modifiers = FALSE)
     expect_equal(unname(estimates["(mu) R2{full}", "Mean"]), mean(full[on]), tolerance = 1e-12, info = name)
     # parameter_mixed_posterior(): the included draws, without an atom
     selection <- parameter_catalog_resolve(parameter_catalog(fit), "R2{full}")
@@ -871,8 +930,8 @@ test_that("conditional {full} under 'remove' reads the draws in which the budget
                    .R2_action_probabilities(open$fit, "R2{full} > 0.5", conditional = FALSE))
   # (the conditional table has no MCMC error columns)
   columns <- c("Mean", "SD", "0.025", "0.5", "0.975")
-  expect_identical(unlist(JAGS_estimates_table(open$fit, conditional = TRUE)["(mu) R2{full}", columns]),
-                   unlist(JAGS_estimates_table(open$fit, conditional = FALSE)["(mu) R2{full}", columns]))
+  expect_identical(unlist(JAGS_estimates_table(open$fit, conditional = TRUE, apply_modifiers = FALSE)["(mu) R2{full}", columns]),
+                   unlist(JAGS_estimates_table(open$fit, conditional = FALSE, apply_modifiers = FALSE)["(mu) R2{full}", columns]))
 })
 
 test_that("replay from the primitive coordinates closes the coefficient of a closed gate, with one unit or several", {

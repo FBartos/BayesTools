@@ -225,6 +225,7 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
 
   # create one full model-averaged ensemble
   averaged_posterior <- as_mixed_posteriors(
+    apply_modifiers = FALSE,
     model        = model,
     parameters   = parameters
   )
@@ -373,6 +374,7 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
                                                 n_samples, force_plots){
 
   conditional_posterior <- as_mixed_posteriors(
+    apply_modifiers = FALSE,
     model            = model,
     parameters       = parameters,
     conditional      = if(length(conditional) == 0) NULL else conditional,

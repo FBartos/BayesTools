@@ -359,7 +359,7 @@ test_that("a standardized formula with a flat intercept keeps its original-scale
   # slope's contribution at the mean of x (in units of sigma)
   fitted <- as.matrix(coda::as.mcmc.list(fit))
   expected <- fitted[, "mu_intercept"] - fitted[, "sigma"] * fitted[, "mu_x"] * mean(data$x) / stats::sd(data$x)
-  mixed <- as_mixed_posteriors(fit, parameters = "mu_intercept", transform_scaled = TRUE)
+  mixed <- as_mixed_posteriors(fit, parameters = "mu_intercept", transform_scaled = TRUE, apply_modifiers = FALSE)
   expect_equal_each(as.numeric(mixed$mu_intercept), expected, tolerance = 1e-12)
   # its prior is the flat improper prior shifted by a quantity independent of
   # the intercept, which is the same flat prior: the law is unavailable
@@ -380,7 +380,7 @@ test_that("a standardized formula with a flat intercept keeps its original-scale
 
   # the catalog keeps this intercept on the fitted scale (the slope's
   # multiplier is a model state) and records its improper prior
-  catalog <- parameter_catalog(fit)
+  catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
   selection <- parameter_catalog_resolve(catalog, "mu_intercept")
   expect_identical(as.numeric(unlist(parameter_draws(fit, selection))), as.numeric(fitted[, "mu_intercept"]))
   record <- tryCatch(parameter_prior_density(fit, selection), error = function(e) e)
@@ -393,13 +393,14 @@ test_that("a standardized formula with a flat intercept keeps its original-scale
   # hypotheses on the slope and the factor levels evaluate; those on the
   # intercept are undefined, also on the original scale
   for(statement in c("mu_x = 0", "mu_x > 0", "mu_f[b] = mu_f[c]", "mu_f[b] > mu_f[c]")){
-    result <- hypothesis_BF(fit, statement)
+    result <- hypothesis_BF(fit, statement, apply_modifiers = FALSE)
     expect_true(is.finite(result$BF[[1L]]) && result$BF[[1L]] > 0, info = statement)
   }
-  condition <- tryCatch(hypothesis_BF(fit, "mu_intercept = 0"), error = function(e) e)
+  condition <- tryCatch(hypothesis_BF(fit, "mu_intercept = 0", apply_modifiers = FALSE), error = function(e) e)
   expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
   expect_identical(condition$parameters, "mu_intercept")
-  condition <- tryCatch(hypothesis_BF(fit, "mu_intercept > 0", transform_scaled = TRUE), error = function(e) e)
+  condition <- tryCatch(hypothesis_BF(fit, "mu_intercept > 0", transform_scaled = TRUE, apply_modifiers = FALSE),
+                        error = function(e) e)
   expect_s3_class(condition, "BayesTools_hypothesis_improper_prior")
   expect_identical(condition$parameters, c("mu_intercept", "sigma"))
 
@@ -686,7 +687,7 @@ test_that("a coefficient hypothesis under the improper residual SD agrees with a
   # each replicate: the log Bayes factor and the kernel shift of its ordinate
   log_BF <- function(sigma, seed){
     fit <- .jeffreys_mixed_fit(sigma, random = FALSE, sample = 3000, seed = seed)
-    c(log_BF = log(hypothesis_BF(fit, "mu_x = 0", seed = seed)$BF[[1L]]),
+    c(log_BF = log(hypothesis_BF(fit, "mu_x = 0", seed = seed, apply_modifiers = FALSE)$BF[[1L]]),
       shift  = .jeffreys_kernel_shift(as.matrix(coda::as.mcmc.list(fit))[, "mu_x"]))
   }
   improper_BF <- vapply(701:704, function(seed) log_BF(improper, seed), numeric(2))

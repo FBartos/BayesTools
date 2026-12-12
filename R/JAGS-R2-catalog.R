@@ -211,7 +211,7 @@
       add(.bt_R2_coefficient_names(prior, term$parameter), "coefficient", term$label, record$parameter)
       add(.bt_R2_direction_coordinates(prior, term$parameter), "direction", term$label, record$parameter)
     }
-    for(unit in record$random$records){
+    for(unit in .bt_R2_random_weight_records(record$random$records)){
       if(!is.null(unit$fixed_share_name)){
         add(unit$fixed_share_name, "fixed_share", unit$label, record$parameter)
       }
@@ -339,6 +339,7 @@
 .bt_R2_share_values <- function(record, samples, terms = names(.bt_R2_share_units(record)),
                                 open = .bt_R2_record_open(record, samples)){
 
+  if(!is.null(record$core$split)) return(.bt_R2_split_shares(record, samples, terms))
   .bt_R2_require_columns(samples, record$gamma_coordinates)
   eta <- samples[, record$gamma_coordinates, drop = FALSE]
   if(any(!is.finite(eta)) || any(eta < 0)){
@@ -386,11 +387,12 @@
     # the weights of the random children of a unit and the marginal
     # R-squared of a random-effect split (R/priors-R2-random.R)
     rows <- c(rows, .bt_R2_random_quantities(record, coordinates, prior_list))
+    rows <- c(rows, .bt_R2_part_quantities(record, coordinates, prior_list))
     # (a single retained unit holds the whole realized total)
     if(length(.bt_R2_share_units(record)) < 2L){
       next
     }
-    dependencies <- c(record$gamma_coordinates, .bt_R2_record_gating(record))
+    dependencies <- .bt_R2_share_dependencies(record)
     sources <- match(dependencies, coordinates$coordinate_name)
     status <- if(anyNA(sources) || any(coordinates$monitor_status[sources] == "unavailable")){
       "unavailable"
@@ -461,7 +463,8 @@
       next
     }
     nodes <- .bt_R2_core_nodes(core)
-    for(term in record$terms){
+    for(term in .bt_R2_leaf_terms(record)){
+      if(!term$key %in% core$terms) next
       gate <- core$term_gate[[term$key]]
       if(gate == 0L){
         next
@@ -564,7 +567,7 @@
     return(.bt_R2_weight_record(prior_list, record, key))
   }
   term <- if(!is.null(record)) .bt_R2_share_units(record)[[key$term]]
-  if(is.null(term) || !identical(c(record$gamma_coordinates, .bt_R2_record_gating(record)), key$dependencies) ||
+  if(is.null(term) || !identical(.bt_R2_share_dependencies(record), key$dependencies) ||
      !identical(as.integer(term$units), as.integer(key$units))){
     .bt_stop_refit_required(
       "The R-squared budget of the share quantity of '", key$term,
@@ -588,11 +591,18 @@
 .bt_R2_share_prior_law <- function(found, conditional = FALSE){
 
   record <- found$record
-  if(!is.null(record$core)){
-    return(.bt_R2_core_share_law(record$core, found$term$key))
+  if(!is.null(record$core) && !isTRUE(found$weight)){
+    core <- .bt_R2_split_flat_core(record$core)
+    term <- core$unit_term[found$term$units[1L]]
+    if(!term %in% core$terms){
+      .bt_R2_unavailable("The prior law of the share is unavailable because its unit is always closed.",
+                         class = "BayesTools_R2_density_unavailable")
+    }
+    return(.bt_R2_core_share_law(core, term))
   }
   alpha <- found$alpha
-  others <- setdiff(unlist(lapply(.bt_R2_share_units(record), `[[`, "units"), use.names = FALSE), found$term$units)
+  others <- if(isTRUE(found$weight)) setdiff(seq_along(alpha), found$term$units) else
+    setdiff(unlist(lapply(.bt_R2_share_units(record), `[[`, "units"), use.names = FALSE), found$term$units)
   # the complement is summed directly (no cancellation in sum(alpha) - share)
   prior("beta", list(alpha = sum(alpha[found$term$units]), beta = sum(alpha[others])))
 }
@@ -639,7 +649,7 @@
 
   core <- record$core
   nodes <- if(!is.null(core)) .bt_R2_core_nodes(core)
-  lapply(record$terms, function(term) .bt_R2_core_open_column(core, term$key, nodes))
+  lapply(.bt_R2_leaf_terms(record), function(term) .bt_R2_core_open_column(core, term$key, nodes))
 }
 
 .bt_R2_record_gating <- function(record){
@@ -674,7 +684,7 @@
 .bt_R2_quantity_rows <- function(quantities, prior_list){
 
   owned <- quantities$provider == "BayesTools" & quantities$owner_type == "r2_budget"
-  selected <- owned & (quantities$quantity %in% c("total", "full", "share", "inclusion_rate", "fixed_share", "weight") |
+  selected <- owned & (quantities$quantity %in% c("total", "full", "share", "explained", "inclusion_rate", "fixed_share", "weight") |
                          (quantities$quantity == "marginal" & quantities$status == "structural"))
   for(i in which(owned & quantities$quantity == "coefficient")){
     key <- quantities$extraction_key[[i]]
@@ -855,7 +865,7 @@
     }
     need_full_event <- full_present && conditional && !is.null(event_node)
     sources <- unique(c(
-      if(show_shares) record$gamma_coordinates,
+      if(show_shares) .bt_R2_share_dependencies(record),
       if(show_split) .bt_R2_random_split_sources(record, prior_list),
       if(need_total_event || need_full_event) event_node,
       unlist(open_columns[needed_terms], use.names = FALSE)
@@ -897,6 +907,7 @@
     # total that can be zero on the draws where the budget is on
     if(conditional && !is.null(core)){
       for(term in names(record$terms)){
+        if(!record$terms[[term]]$key %in% core$terms) next
         if(core$term_gate[[record$terms[[term]]$key]] == 0L && is.null(core$gates$spike)){
           next
         }
@@ -948,6 +959,15 @@
         model_samples <- insert(model_samples, split_columns$weights, position + 1L)
       }
       if(!is.null(split_columns$marginal)){
+        if(conditional && !is.null(core$split)){
+          active <- core$split$leaves$child == 0L & core$split$leaves$active
+          if(any(active) && (!is.null(core$split$indicator) || all(core$split$leaves$gate[active] > 0L))){
+            fixed <- .bt_R2_split_open(core$split, raw_model_samples)[, active, drop = FALSE]
+            included <- rowSums(fixed) > 0L
+            split_columns$marginal[!included, ] <- NA_real_
+            warnings <- c(warnings, .runjags_conditional_warning(.bt_R2_marginal_name(record), sum(included)))
+          }
+        }
         model_samples <- insert(model_samples, split_columns$marginal, total_position() + 1L)
       }
       created <- c(created, split_columns$created)
@@ -955,7 +975,7 @@
 
     # The canonical event IDs and labels are shared with direct selections.
     if(!raw && !remove_inclusion && !is.null(core)){
-      quantities <- parameter_catalog(fit)$quantities
+      quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
       if(need_total_event){
         event <- .bt_R2_event_quantity(quantities, record)
         column <- event$canonical_name
@@ -965,6 +985,7 @@
         inclusion_columns <- c(inclusion_columns, column)
       }
       for(term in names(record$terms)){
+        if(!record$terms[[term]]$key %in% core$terms) next
         if(core$term_gate[[record$terms[[term]]$key]] == 0L){
           next
         }
@@ -977,6 +998,18 @@
         model_samples <- insert(model_samples, matrix(open[, term], ncol = 1L, dimnames = list(NULL, column)), min(present))
         created[[column]] <- event$label_parts[[1L]]
         inclusion_columns <- c(inclusion_columns, column)
+      }
+      if(total_present && !is.null(core$split)){
+        for(term in rev(.bt_R2_leaf_terms(record))){
+          if(!isTRUE(term$random) || core$term_gate[[term$key]] == 0L) next
+          event <- .bt_R2_event_quantity(quantities, record, term)
+          column <- event$canonical_name
+          values <- .bt_R2_event_draws(raw_model_samples, event$extraction_key[[1L]]$dependencies)
+          model_samples <- insert(model_samples, matrix(values, ncol = 1L, dimnames = list(NULL, column)),
+                                  total_position() + 1L)
+          created[[column]] <- event$label_parts[[1L]]
+          inclusion_columns <- c(inclusion_columns, column)
+        }
       }
     }
   }
@@ -1000,7 +1033,8 @@
       next
     }
     marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
-    open_list <- lapply(model_samples_list, function(samples) .bt_R2_record_open(record, as.matrix(samples)))
+    terms <- .bt_R2_leaf_terms(record)
+    open_list <- lapply(model_samples_list, function(samples) .bt_R2_record_open(record, as.matrix(samples), names(terms)))
     if(.bt_R2_record_has_null(record)){
       event <- .bt_R2_event_quantity(quantities, record)
       indicator <- event$extraction_key[[1L]]$dependencies
@@ -1014,17 +1048,20 @@
         indicators = lapply(model_samples_list, .bt_R2_event_draws, column = indicator)
       )
     }
-    for(term in names(record$terms)){
-      key <- record$terms[[term]]$key
-      if(core$term_gate[[key]] == 0L){
+    for(term in names(terms)){
+      key <- terms[[term]]$key
+      if(!key %in% core$terms || core$term_gate[[key]] == 0L){
         next
       }
-      event <- .bt_R2_event_quantity(quantities, record, record$terms[[term]])
+      event <- .bt_R2_event_quantity(quantities, record, terms[[term]])
       rows[[length(rows) + 1L]] <- list(
         parameter  = term,
         event_id   = event$quantity_id,
         role       = "r2_term_inclusion",
-        parts      = .bt_label_parts_inclusion_term(term, prior_list[[term]]),
+        parts      = if(isTRUE(terms[[term]]$random)){
+          .bt_label_parts(components = terms[[term]]$label, formula_parameter = record$parameter,
+                          selector = event$canonical_name)
+        }else .bt_label_parts_inclusion_term(term, prior_list[[term]]),
         prior_prob = marginals$open[[key]],
         prior_null = marginals$closed[[key]],
         indicators = lapply(open_list, function(open) open[, term])
@@ -1040,12 +1077,18 @@
 # and the inclusion of a gated term (Bernoulli of the marginal probability).
 .bt_R2_quantity_law <- function(object, key, conditional = FALSE){
 
+  if(identical(key$type, "random_summary")){
+    return(.bt_R2_random_sd_law(object, key, conditional))
+  }
   prior_list <- attr(object, "prior_list", exact = TRUE)
+  if(identical(key$type, "R2_part")){
+    return(.bt_R2_part_law(prior_list, key, conditional))
+  }
   if(identical(key$type, "R2_open")){
     record <- .bt_R2_budget_records(prior_list)[[key$total]]
     core <- record$core
     marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
-    term_key <- record$terms[[key$term]]$key
+    term_key <- .bt_R2_leaf_terms(record)[[key$term]]$key
     return(.bt_R2_bernoulli_law(marginals$open[[term_key]], marginals$closed[[term_key]]))
   }
   if(identical(key$type, "factor_level")){
@@ -1057,12 +1100,19 @@
   if(length(key$dependencies) != 1L){
     return(.bt_R2_level_law(prior_list, key, conditional))
   }
+  term <- prior_list[[key$dependencies]]
+  if(is.prior.R2(term) && .bt_R2_fixed_zero(term)) return(prior("spike", list(0)))
   core <- .bt_R2_gated_total_core(prior_list, key$dependencies)
   if(!is.null(core)){
     return(.bt_R2_core_total_law(core, conditional = conditional))
   }
   core <- .bt_R2_indicator_core(prior_list, key$dependencies)
   if(!is.null(core)){
+    # The spike indicator has its declared law even when the design
+    # tilt has no exact prior provider for the individual term gates.
+    if(!is.null(core$gates$spike)){
+      return(.bt_R2_bernoulli_law(core$gates$spike$p, .bt_R2_spike_off(core$gates)))
+    }
     marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
     return(.bt_R2_bernoulli_law(marginals$budget, marginals$null))
   }
@@ -1162,6 +1212,10 @@
     return(NULL)
   }
 
+  if(.bt_R2_dilution_needs_prior(core$gates)){
+    if(spike) return(plan(event, core$gates$spike$p, .bt_R2_spike_off(core$gates), TRUE, TRUE))
+    return(.bt_R2_posterior_gate(event, null_atom = !is.null(total_core)))
+  }
   marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
   plan(event, marginals$budget, marginals$null, null_atom = !is.null(total_core) || spike, event = TRUE)
 }

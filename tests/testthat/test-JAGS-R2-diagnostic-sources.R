@@ -185,10 +185,10 @@ test_that("plot samples in original predictor units retain the fitted projection
   }
   original_factor <- 1 / stats::sd(data$x)
   check_projection <- function(fit, alias) {
-    selection <- parameter_catalog_resolve(parameter_catalog(fit), alias, namespace = "mu")
+    selection <- parameter_catalog_resolve(parameter_catalog(fit, apply_modifiers = FALSE), alias, namespace = "mu")
     key <- selection$quantities$extraction_key[[1L]]
     weights <- if(identical(key$type, "coordinate")) 1 else key$weights
-    out <- parameter_plot_samples(fit, selection)
+    out <- parameter_plot_samples(fit, selection, apply_modifiers = FALSE)
     name <- selection$quantities$canonical_name
     q <- posterior_metadata(out[[name]], "quantities")
     # sigma = 2.5 scales the linear predictor. The selected coefficients
@@ -208,8 +208,8 @@ test_that("plot samples in original predictor units retain the fitted projection
   scalar <- fit_formula(~ x, list(intercept = prior("normal", list(0, 1)),
     Signal = prior_R2(total = prior("beta", list(1, 3)), model = R2_model(sigma = 2.5))))
   original <- check_projection(scalar, "x")
-  sel <- parameter_catalog_resolve(parameter_catalog(scalar), "x")
-  fitted <- parameter_plot_samples(scalar, sel, transform_scaled = FALSE)
+  sel <- parameter_catalog_resolve(parameter_catalog(scalar, apply_modifiers = FALSE), "x")
+  fitted <- parameter_plot_samples(scalar, sel, transform_scaled = FALSE, apply_modifiers = FALSE)
   expect_identical(posterior_metadata(fitted[[1L]], "quantities")$weights[[1L]], 1)
   expect_null(.bt_meta_get(fitted, "transform_scaled"))
   expect_null(posterior_metadata(fitted, "prior_densities"))

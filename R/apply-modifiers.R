@@ -14,14 +14,9 @@
 # different multipliers is the SD of the effective covariance, and the applied
 # correlations are those of the signed effective covariance (on the fitted
 # scale the declared correlation times the signs of the multipliers of the
-# pair). A quantity without a modifier, the intercept, the variance shares,
-# R-squared and inclusion quantities are the same under both values.
-#
-# This version applies modifiers in the catalog, its selections and
-# parameter_draws() only; every other function of the interface refuses
-# 'apply_modifiers = TRUE' for a fit that declares a modifier
-# (BayesTools_apply_modifiers_unsupported) and gives the declared result for
-# a fit without one.
+# pair). On the original scale of the predictors the fixed part is the
+# fitted contributions mapped by the design basis, including the intercept.
+# R-squared, inclusion quantities and variance shares keep their units.
 #
 # ============================================================================ #
 
@@ -35,15 +30,14 @@
   )
 }
 
-# The refusal of 'apply_modifiers = TRUE' by a function that does not apply
-# modifiers in this version ('caller', as the user calls it).
+# A classed refusal for an applied request without a supported route.
 .bt_apply_modifiers_unsupported <- function(caller, detail = NULL){
 
   stop(.bt_apply_modifiers_condition(
     paste0(
-      "'apply_modifiers = TRUE' is not available in ", caller, " in this version of BayesTools",
+      "'apply_modifiers = TRUE' is not available for this request in ", caller,
       if(!is.null(detail)) paste0(" (", detail, ")"),
-      ": applied formula modifiers ('multiply_by') arrive for it in a later version. ",
+      ". ",
       "Use 'apply_modifiers = FALSE' for the declared quantities, or the draws of the applied ",
       "quantities from 'parameter_draws()' with a selection of 'parameter_catalog(fit, apply_modifiers = TRUE)'."
     ),
@@ -145,9 +139,7 @@
   invisible(TRUE)
 }
 
-# The value of 'apply_modifiers' that a function of the interface which does
-# not apply modifiers in this version computes with: FALSE, after refusing
-# TRUE for a fit (or samples, 'has_modifiers') that declares a modifier.
+# On an unmodified fit, both settings use the declared path.
 .bt_apply_modifiers_resolve <- function(apply_modifiers, caller, object = NULL,
                                         has_modifiers = NULL){
 
@@ -161,11 +153,7 @@
     }
     has_modifiers <- .bt_fit_has_modifiers(object)
   }
-  if(isTRUE(has_modifiers)){
-    .bt_apply_modifiers_unsupported(caller)
-  }
-
-  FALSE
+  isTRUE(has_modifiers)
 }
 
 # Whether mixed posterior samples ('samples', a list of mixed posteriors or
@@ -227,7 +215,7 @@
   parameter_map_cache(
     map      = parameter_map(fit),
     provider = paste0("BayesTools.applied_modifiers.", predictor_scale),
-    key      = list(version = 1L, predictor_scale = predictor_scale, apply_modifiers = TRUE,
+    key      = list(version = 2L, predictor_scale = predictor_scale, apply_modifiers = TRUE,
                     quantities = map$quantities, prior_list = prior_list,
                     formula_design = formula_design,
                     formula_scale = attr(fit, "formula_scale", exact = TRUE)),
@@ -247,13 +235,24 @@
 
   designs <- attr(fit, "formula_design", exact = TRUE)
   multipliers <- lapply(designs, .bt_apply_modifiers_fixed_declarations)
+  bases <- if(identical(predictor_scale, "original") && .bt_fit_has_modifiers(fit)){
+    lapply(designs, .bt_applied_basis, coordinates = parameter_coordinates(fit))
+  }
   context <- .bt_apply_modifiers_law_context(fit)
   for(i in seq_len(nrow(quantities))){
     if(!identical(quantities$provider[[i]], "BayesTools")){
       next
     }
-    modifier <- .bt_parameter_quantity_modifier(fit, quantities[i, , drop = FALSE], multipliers,
-                                                predictor_scale, context)
+    row <- quantities[i, , drop = FALSE]
+    weights <- .bt_applied_original_weights(row, bases[[row$formula_parameter]])
+    if(inherits(weights, "condition")){
+      key <- row$extraction_key[[1L]]
+      key$modifier <- list(route = "unavailable", refusal = weights, label = "original")
+      quantities$extraction_key[[i]] <- key
+      quantities$support[i] <- list(NULL)
+      next
+    }
+    modifier <- .bt_parameter_quantity_modifier(fit, row, multipliers, predictor_scale, context, weights)
     if(is.null(modifier)){
       next
     }
@@ -268,9 +267,18 @@
     if(isTRUE(modifier$declared_law)){
       next
     }
-    quantities$display_scale[[i]] <- paste0(quantities$display_scale[[i]], " * ", modifier$label)
+    if(identical(modifier$route, "basis")){
+      quantities$display_scale[[i]] <- "original"
+      if(is.null(attr(modifier$weights, "scale", exact = TRUE))){
+        quantities$status[[i]] <- "derived"
+        quantities$fixed_value[[i]] <- NA_real_
+      }
+    }
+    if(nzchar(modifier$label)){
+      quantities$display_scale[[i]] <- paste0(quantities$display_scale[[i]], " * ", modifier$label)
+    }
     constant <- .bt_apply_modifiers_constant(modifier)
-    quantities$support[i] <- list(.bt_apply_modifiers_support(quantities$support[[i]], constant))
+    quantities$support[i] <- list(.bt_apply_modifiers_support(row, constant, modifier, fit))
     if(identical(quantities$status[[i]], "structural")){
       fixed <- quantities$fixed_value[[i]]
       if(!is.null(constant)){
@@ -372,7 +380,8 @@
 # number; 'gated' whether one is zero with positive prior probability
 # (certified from its declared law); 'undefined' the reason the applied
 # quantity has no single value (NULL when it has one).
-.bt_parameter_quantity_modifier <- function(fit, quantity, multipliers, predictor_scale, context){
+.bt_parameter_quantity_modifier <- function(fit, quantity, multipliers, predictor_scale, context,
+                                             weights = NULL){
 
   key <- quantity$extraction_key[[1L]]
   parameter <- quantity$formula_parameter
@@ -398,11 +407,21 @@
         !all(key$dependencies %in% names(multipliers[[parameter]])))){
       return(NULL)
     }
-    declarations <- unique(lapply(key$dependencies, function(dependency){
+    if(!is.null(weights)) route <- "basis"
+    sources <- if(is.null(weights)) key$dependencies else names(weights)
+    declarations <- unique(lapply(sources, function(dependency){
       declaration <- multipliers[[parameter]][[dependency]]
       if(is.null(declaration)) list(type = "constant", value = 1, owner = NA_character_) else declaration
     }))
-    if(length(declarations) > 1L){
+    if(!is.null(weights)){
+      # Cancellation is determined by the multiplier, even when two
+      # different priors supply columns with that same multiplier.
+      declarations <- unique(lapply(declarations, function(d){
+        d$owner <- NULL
+        d
+      }))
+    }
+    if(is.null(weights) && length(declarations) > 1L){
       undefined <- "its coordinates have different 'multiply_by' multipliers"
     }
   }else if(identical(key$type, "random_summary") &&
@@ -472,7 +491,7 @@
   # its route also without one, below)
   effective_correlation <- identical(key$evaluator, "correlation") && identical(route, "effective")
   is_one <- vapply(declarations, .bt_apply_modifiers_is_one, logical(1))
-  if(all(is_one) && !effective_correlation){
+  if(all(is_one) && !effective_correlation && is.null(weights)){
     return(NULL)
   }
   states <- Filter(function(declaration) identical(declaration$type, "state"), declarations)
@@ -501,7 +520,7 @@
       (all(vapply(declarations, .bt_apply_modifiers_positive, logical(1), fit = fit, laws = laws)) &&
        (is.null(combined) || all(readable)))
   }
-  if(!identical(route, "effective") || length(declarations) == 1L){
+  if(is.null(weights) && (!identical(route, "effective") || length(declarations) == 1L)){
     declarations <- declarations[!is_one]
   }
   constants <- unlist(lapply(declarations, function(declaration){
@@ -542,15 +561,17 @@
       if(.bt_formula_multiplier_is_expression(declaration$name)) paste0("(", declaration$name, ")") else declaration$name
   }, character(1))
   label <- if(length(text) == 1L && !undecided) text else paste0("effective(", paste(text, collapse = ", "), ")")
+  if(!is.null(weights) && all(is_one)) label <- ""
   if(sd && power == 1L && length(text) == 1L && length(states) > 0L) label <- paste0("|", label, "|")
   if(power == 2L) label <- paste0(label, "^2")
   if(correlation && !identical(route, "effective")) label <- paste0("sign(", paste(text, collapse = " * "), ")")
 
   list(
     route        = route,
+    weights      = weights,
     declarations = lapply(declarations, function(declaration) declaration[c(
       "type", if(identical(declaration$type, "constant")) "value" else "name")]),
-    owner        = if(!is.null(declarations[[1L]]$owner)) declarations[[1L]]$owner else NA_character_,
+    owner        = if(length(declarations) && !is.null(declarations[[1L]]$owner)) declarations[[1L]]$owner else NA_character_,
     power        = power,
     sd           = sd,
     sign         = correlation && !identical(route, "effective"),
@@ -639,13 +660,26 @@
                                                  leaf = .bt_apply_modifiers_sd_leaf(random_term, list(index = 1L)),
                                                  rows = NULL){
 
+  map <- .bt_apply_modifiers_unscale_map(fit, parameter, random_term, leaf, allow_missing = TRUE)
+  if(is.null(map)) return(NULL)
+  if(is.null(map$matrix)) return(seq_along(map$group$leaf_names_by_column))
+  if(is.null(rows)) rows <- which(map$group$leaf_names_by_column == leaf)
+
+  which(colSums(map$matrix[rows, , drop = FALSE] != 0) > 0L)
+}
+
+.bt_apply_modifiers_unscale_map <- function(fit, parameter, random_term, leaf, allow_missing = FALSE,
+                                            include_external = FALSE){
+
   scale <- .bt_apply_modifiers_formula_scale(fit, parameter)
   if(is.null(scale) || length(scale) == 0L){
     return(NULL)
   }
   leaves <- .bt_random_effect_unscale_leaf_names(random_term)
   groups <- .random_sd_column_unscale_groups(leaves, scale, parameter)
-  group <- Filter(function(group) leaf %in% group$leaf_names && !isTRUE(group$external_sd), groups)
+  group <- Filter(function(group){
+    leaf %in% group$leaf_names && (include_external || !isTRUE(group$external_sd))
+  }, groups)
   if(length(group) == 0L){
     return(NULL)
   }
@@ -654,38 +688,53 @@
   M <- tryCatch(.random_sd_unscale_matrix(
     column_terms = group$column_terms, formula_scale = scale, prefix = parameter,
     random_term = random_term, source_data = design$source_data
-  ), BayesTools_formula_transform_unavailable = function(e) NULL)
-  if(is.null(M)){
-    return(seq_along(group$leaf_names_by_column))
-  }
-  if(ncol(M) != length(group$leaf_names_by_column)){
+  ), BayesTools_formula_transform_unavailable = function(e) if(allow_missing) NULL else stop(e))
+  if(!is.null(M) && ncol(M) != length(group$leaf_names_by_column)){
     stop("Internal error: the original-scale map of a random-effect block disagrees with its SD columns.", call. = FALSE)
   }
-  if(is.null(rows)) rows <- which(group$leaf_names_by_column == leaf)
-
-  which(colSums(M[rows, , drop = FALSE] != 0) > 0L)
+  list(matrix = M, group = group)
 }
 
-# The number the multipliers of a modifier are (to its power), or NULL when
-# one is not a number or it combines several.
+# The fixed scale of a single multiplier, including a named data constant
+# or a numeric point prior. The catalog retains its declared name.
 .bt_apply_modifiers_constant <- function(modifier){
 
-  if(isTRUE(modifier$sign) || length(modifier$declarations) != 1L ||
-     !identical(modifier$declarations[[1L]]$type, "constant")){
-    return(NULL)
+  if(isTRUE(modifier$sign) || length(modifier$declarations) != 1L) return(NULL)
+  declaration <- modifier$declarations[[1L]]
+  value <- declaration$value
+  if(identical(declaration$type, "state")){
+    law <- modifier$laws[[declaration$name]]
+    if(!identical(law$law, "constant")) return(NULL)
+    value <- law$value
   }
-  value <- modifier$declarations[[1L]]$value
+  if(identical(modifier$route, "basis")){
+    scale <- attr(modifier$weights, "scale", exact = TRUE)
+    if(is.null(scale)) return(NULL)
+    value <- value * scale
+  }
   if(isTRUE(modifier$sd) && modifier$power == 1L) value <- abs(value)
 
   value^modifier$power
 }
 
-# The support of the applied quantity: the declared support rescaled by the
-# number 'constant'; not derived (NULL) for a parameter or an expression,
-# whose product with the declared quantity the declarations do not describe.
-.bt_apply_modifiers_support <- function(support, constant){
+# A single gated R-squared projection has an open component on the whole
+# line and its only point at zero. Both survive a pure change of scale by a
+# separate positive continuous prior, including after predictor scaling.
+.bt_apply_modifiers_support <- function(quantity, constant, modifier, fit){
 
-  if(is.null(support) || is.null(constant)){
+  support <- quantity$support[[1L]]
+  if(is.null(support)) return(NULL)
+  if(is.null(constant)){
+    if(identical(quantity$role, "fixed_coefficient") && !.bt_applied_shifted(modifier) &&
+       identical(support$bounds, c(-Inf, Inf)) && identical(support$points, 0) &&
+       length(modifier$declarations) == 1L && .bt_apply_modifiers_certified_nonzero(modifier)){
+      priors <- attr(fit, "prior_list", exact = TRUE)
+      declaration <- modifier$declarations[[1L]]
+      scale <- priors[[declaration$name]]
+      key <- quantity$extraction_key[[1L]]
+      if(.prior_density_simple_continuous(scale) && .bt_apply_modifiers_positive(declaration, fit, modifier$laws) &&
+         !is.null(.bt_R2_term_owner(priors, key$dependencies))) return(support)
+    }
     return(NULL)
   }
   source <- .posterior_support_from_attribute(support)$source
@@ -749,18 +798,23 @@
   # (a correlation names its gated multipliers, the others their label)
   correlation <- isTRUE(quantity$extraction_key[[1L]]$evaluator %in% c("correlation", "rho"))
   gated <- names(Filter(function(law) isTRUE(law$law %in% c("zero", "owner")), modifier$laws))
+  .bt_apply_modifiers_gated_stop(quantity$canonical_name, modifier$label, correlation, gated)
+}
+
+.bt_apply_modifiers_gated_stop <- function(name, label, correlation = FALSE, gated = NULL){
+
   stop(.bt_apply_modifiers_condition(
     paste0(
-      "The applied quantity '", quantity$canonical_name, "' is unavailable: its 'multiply_by' multiplier ",
-      if(correlation && length(gated)) paste0("'", gated, "'", collapse = ", ") else modifier$label,
+      "The applied quantity '", name, "' is unavailable: its 'multiply_by' multiplier ",
+      if(correlation && length(gated)) paste0("'", gated, "'", collapse = ", ") else label,
       " is zero with positive prior probability (a gated multiplier). ",
       if(correlation) "The applied correlation is undefined where an SD of its pair is zero. " else
         "The applied quantity has an atom at zero that its declared prior does not describe. ",
       "Use the declared quantity ('apply_modifiers = FALSE')."
     ),
     class = "BayesTools_apply_modifiers_gated",
-    parameter = quantity$canonical_name,
-    multiplier = modifier$label
+    parameter = name,
+    multiplier = label
   ))
 }
 
@@ -772,6 +826,7 @@
 .bt_apply_modifiers_undefined_check <- function(quantity){
 
   modifier <- quantity$extraction_key[[1L]]$modifier
+  if(identical(modifier$route, "unavailable")) stop(modifier$refusal)
   if(is.null(modifier) || is.null(modifier$undefined)){
     return(invisible(TRUE))
   }
@@ -986,6 +1041,18 @@
 # only source of the multipliers when given.
 .bt_apply_modifiers_multiply <- function(fit, draws, quantities, model_samples){
 
+  basis <- which(vapply(quantities$extraction_key, function(key){
+    identical(key$modifier$route, "basis")
+  }, logical(1)))
+  if(length(basis)){
+    values <- .bt_applied_basis_draws(fit, quantities[basis, , drop = FALSE], model_samples)
+    position <- 0L
+    for(chain in seq_along(draws)){
+      rows <- position + seq_len(nrow(draws[[chain]]))
+      draws[[chain]][, basis] <- values[rows, , drop = FALSE]
+      position <- position + length(rows)
+    }
+  }
   multiply <- which(vapply(quantities$extraction_key, function(key){
     identical(key$modifier$route, "multiply")
   }, logical(1)))
@@ -1024,9 +1091,8 @@
 
 # The hypothesis provider 'provider' with the resolved switch of a request
 # ('apply_modifiers') in its element 'apply_modifiers', which its callbacks
-# read (never an argument of a callback). TRUE is refused for a provider that
-# does not declare the capability ('apply_modifiers_capable'), and, by the
-# engine of this version, for a model that declares a modifier.
+# read (never an argument of a callback). TRUE requires a provider that
+# declares the capability ('apply_modifiers_capable').
 .hypothesis_model_apply_modifiers <- function(provider, apply_modifiers,
                                               caller = provider[["caller"]]){
 
@@ -1048,35 +1114,12 @@
   provider
 }
 
-# The selection 'selection' (validated against the catalog of 'fit') as a
-# selection of the declared catalog of its predictor scale, for a function
-# that does not apply modifiers in this version ('caller'): an applied
-# selection whose quantities have no modifier is the declared selection of
-# them; one with an applied quantity is refused, naming 'needs' (what the
-# applied quantity would need: "its prior law", "its transform").
-.bt_apply_modifiers_declared_selection <- function(fit, selection, caller, needs = NULL){
-
-  if(!identical(.bt_parameter_selection_modifiers(selection), "applied")){
-    return(selection)
-  }
-  modified <- vapply(selection$quantities$extraction_key, function(key){
-    !is.null(key$modifier) && !isTRUE(key$modifier$declared_law)
-  }, logical(1))
-  if(any(modified)){
-    .bt_apply_modifiers_unsupported(caller, paste0(
-      "the selection holds the applied quantity '", selection$quantities$canonical_name[modified][[1L]], "'",
-      if(!is.null(needs)) paste0(", whose ", needs, " needs its applied law")
-    ))
-  }
-
-  .bt_apply_modifiers_declared_rows(fit, selection)
-}
-
 # The selection of the declared catalog (of the predictor scale of the
 # selection 'selection') with the quantities of 'selection'.
 .bt_apply_modifiers_declared_rows <- function(fit, selection){
 
-  catalog <- parameter_catalog(fit, transform_scaled = identical(selection$predictor_scale, "original"))
+  catalog <- parameter_catalog(fit, transform_scaled = identical(selection$predictor_scale, "original"),
+                               apply_modifiers = FALSE)
   rows <- match(selection$quantity_id, catalog$quantities$quantity_id)
 
   .bt_parameter_selection_new(catalog, catalog$quantities[rows, , drop = FALSE])
@@ -1191,17 +1234,14 @@
   FALSE
 }
 
-# The value of 'apply_modifiers' for a table of the samples list 'samples'
-# as the caller supplied it, before it is subset (only FALSE in this
-# version): TRUE is refused for samples that declare a modifier (the list or
-# an element), and samples whose metadata record applied quantities (the
-# list or any element of it) are refused under either value
-# (.bt_apply_modifiers_supplied_check()).
+# A table of applied samples must request the same units. The ensemble
+# table can also apply the modifiers of retained formula states.
 .bt_apply_modifiers_resolve_samples <- function(apply_modifiers, samples, caller){
 
   check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
-  .bt_apply_modifiers_supplied_check(samples, "samples")
+  if(!apply_modifiers) .bt_apply_modifiers_supplied_check(samples, "samples")
 
   .bt_apply_modifiers_resolve(apply_modifiers, caller,
-                              has_modifiers = apply_modifiers && .bt_samples_have_modifiers(samples))
+                              has_modifiers = apply_modifiers &&
+                                (.bt_apply_modifiers_marked(samples) || .bt_samples_have_modifiers(samples)))
 }

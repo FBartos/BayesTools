@@ -9,6 +9,26 @@ random-SD rescaling preserves its prior law and why map 17 requires refitting.
 
 ## Prior Contract
 
+`prior_g()` owns a set of continuous, single-column fixed terms. In their
+declared units the open coefficients have joint precision `G[S,S] / g`,
+where `G` is the centred fitted crossproduct divided by the row count.
+The conditional law uses the submatrix of the precision. Inverting the
+full matrix first and then extracting a submatrix changes the model.
+The default inverse-gamma prior on g gives the multivariate Zellner–Siow
+law. For `prior_hyper_g(a)`, the conventional Zellner parameter is `n*g`
+and the retained fraction `n*g/(1+n*g)` is Beta(1, a/2 - 1).
+
+Keep the group in joint prior draws, including the shared Beta inclusion
+rate when declared. A projection of several active ungated coefficients
+uses the covariance of the projection (`.bt_g_linear_plan()`). Fixed g
+and untruncated inverse-gamma g yield a normal or Student t margin.
+The other margins are normal scale mixtures. Gated coefficient densities
+are unavailable (`BayesTools_g_unavailable`). Do not combine independent
+margins to supply a contrast or an inclusion event of a shared group.
+Space the automatic analytic hyper-g curve uniformly in `log1p(n*g)`
+to resolve its peak at zero. Keep the requested point count and leave
+explicit ranges and grids unchanged.
+
 `prior_regularized()` uses ordinary zero-centered normal and Laplace laws
 for single fixed-scale coefficients. A prior on the global scale defines a joint
 coefficient law. Use the fitted factor design to resolve shrinkage units as for
@@ -108,10 +128,10 @@ binding refuses (`BayesTools_R2_invalid`, `.bt_R2_check_exclusion()`) an
 inclusion prior of a gate or of a spike-and-slab total whose exclusion
 probability is below 1e-10 (strictly: 1e-10 is admitted; a computed closed
 form that underflows to zero counts as below), and, where a spike-and-slab
-total truncates gates over all terms of an undiluted budget, a truncated
-conditional whose closed side falls below 1e-10 (a diluted budget keeps the
-limits of its table below). Small inclusion probabilities have no limit.
-With `dilution` > 0 the binding stores the exact configuration table
+total truncates gates over all terms sampled through the base law, a truncated
+conditional whose closed side falls below 1e-10 (a table-backed diluted
+budget keeps the limits below). Small inclusion probabilities have no limit.
+With `dilution` > 0 and up to 12 gated terms, binding stores the exact configuration table
 (`gates$dilution`, `R/priors-R2-dilution.R`): the base law under the spike,
 the tilted slab law q0 D^omega / Z, aggregated only after weighting complete
 configurations. It is the only source of the budget's probabilities; an
@@ -123,6 +143,27 @@ multiplies it, and a positive row whose weight overflows is refused. Joint
 rows carry log probabilities: a row has mass when its log probability is
 finite, and conditionals over joint rows are normalized in log space.
 Structural gates are those whose positive-mass rows never vary.
+
+Above 12 gates the raw gate law is the tilted law in both states of the
+budget indicator (`R/priors-R2-dilution-large.R`). The projected Gram matrix
+retains the relative lengths of the blocks after projection on always-open
+slab terms. Off-block entries within the geometry's rounding unit are
+treated as zero only when their combined perturbation changes the log
+tilt by at most `1e-10` under the same spectral error model. Both the
+sampler and prior calculations use that same Gram matrix. Its independent
+components supply log masses by gate count.
+Enumerate each component of up to 12 terms. For larger scalar components
+at exponent one, fix the required gates, take the Schur complement and
+expand its determinant in elementary symmetric polynomials of the weighted
+eigenvalues. This gives exact gate probabilities and fixed-size determinant
+samples. Combine component counts before applying shared Beta-rate weights
+and any nonempty restriction. Under the spike the realized flags are all
+closed but the raw gates still follow their tilted law. Resolve joint AND
+conditions in one pattern and OR by the first included label or none.
+An unsupported prior query raises `BayesTools_R2_dilution_prior_unavailable`
+without affecting the fit or posterior draws. A query needing concentration
+states also requires a common raw concentration over the free scalar terms
+of each large component. The ordinary state limit still applies.
 
 `prior_R2(gate_action = )` decides what a model without some units of the
 budget (closed gates, the selected spike, terms that the formula lacks or
@@ -155,11 +196,19 @@ units are all present and ungated compiles to the same text under either
 action. Under `"remove"` the linked and conditioning
 conventions and `fixed_total` are refused at construction when gates or a
 spike can close a unit and at binding when a term is absent
-(`BayesTools_R2_gate_action_conflict`); a random split with an absent term is
-`BayesTools_R2_random_unavailable`. The marginal law of the coefficient of a
+(`BayesTools_R2_gate_action_conflict`). The marginal law of the coefficient of a
 closable term over its gate mixes its law given an open gate (the slab; under
 `"remove"` the full-model law) with an atom at zero whose mass is the closed
 probability that `.bt_R2_core_term_inclusion()` carries beside the open one.
+For a bound scalar coefficient or an explicit projection of one term,
+`.bt_R2_scalar_law()` identifies continuous components with a supported
+marginal. Use the marginal specification directly for regions and ordinates.
+Only plotting grids use interpolated heights. A closable term must first
+separate its zero atom from the slab.
+The evaluation records outer quadrature work and a piecewise error
+estimate. A coefficient's marginal is not a conditional prior given
+other members of the budget. A primitive-only posterior ordinate backend
+cannot use it in place of that conditional prior.
 Under `"remove"`, the variance ratio `r / (1 - r)` of a closable unit is evaluated as
 `r / (1 - r + step(-open))` (`.bt_R2_variance_source_emit()`), so a closed
 unit, whose allocation is zero, gets zero coefficients even where the total
@@ -237,14 +286,11 @@ budget-owned SD is an `R2_random_sd` node,
 (never stored normalized weights), and the block multiplies it by the
 budget's `sigma` through `sd_multiply_by`. `W` is read through one
 variance-source record (`.bt_R2_variance_source()`, its JAGS expression and
-evaluator), which the coefficient node shares, so another source can replace
-it. Prior laws of owned SDs, of the coefficients of a term with children, and
-of the marginal R² (other than its structural zero, a point law) are
-unavailable (`BayesTools_R2_density_unavailable`);
-`rng()` draws the fixed share with the budget. The split refuses gates,
+evaluator), which the coefficient node shares. The prior law of the
+marginal R², other than its structural zero, remains unavailable.
+`rng()` draws the fixed share with the budget. The split refuses
 dilution, kernel laws, the linked and conditioning conventions and
-`fixed_total` at construction, and structured blocks, known group
-covariances, a homogeneous SD over several units, SD priors, sources or
+`fixed_total` at construction, and a homogeneous SD over several units, SD priors, sources or
 allocations of owned blocks, a slope of a term outside the budget, the
 centered parameterization, and the mean-centered parameterization of a block
 with a fixed share fixed at one (an SD of exactly zero, which its conditional
@@ -269,6 +315,49 @@ entry), other formulas, and (the marginal) `add_parameters` with
 `BayesTools_R2_invalid` before JAGS runs. The structural-zero marginal R² is
 a hypothesis-index row, so hypotheses on it stop with
 `BayesTools_hypothesis_fixed`.
+
+The marginal law of a split coefficient adds the fixed share to the
+independent Beta factors of its squared magnitude. An owned SD uses
+the complementary fixed share and the child weight. Its law is the
+absolute value of the corresponding symmetric functional scaled by
+the inverse square root of the design second moment. Variance uses the
+squared functional, with a different threshold at zero. The same
+log-product integral supplies regions and ordinates. When three or more
+factors remain after matched Beta factors are absorbed, Jacobi rules
+integrate the log-share convolution in `R/priors-R2-random-laws.R`.
+The standalone SD or variance display uses these heights at the grid
+knots without the rectangle-sum rescaling for convolutions. Omit a
+singular value at zero. The declared continuous and point masses remain
+separate.
+An original-scale SD must be a scalar rescaling of one leaf. Keep the
+external-total and dependent-combination refusals. The gate mixture
+under remove uses the full-model law and the closed atom.
+
+An indexed block is one child of the unit named by its index (a combined
+index uses the interaction label). CAR has its own `car(time)` unit. Its
+gate is named `time | block`. For `cs`, `ar1` and `car`, m is 1. For
+`hcs` and `har`, the level SDs allocate that child's variance through
+an independent Dirichlet with concentration one per level, divided by
+the corresponding weighted level frequencies. They share the child gate,
+and `R2_random_sd` reads the level Gamma nodes. Each resulting leaf
+records the two shapes of its marginal level weight in `level_weight`.
+A known group covariance contributes its fitted diagonal by group to the
+row second moment of each child in an `id`, `diag` or `us` block.
+
+In a split with gates, a spike or absent fixed terms the core records the
+full unit tree and the leaves to which gates apply (`core$split`,
+`R/priors-R2-random-gates.R`). The fixed leaf of x has mass `phi_x lambda_x`,
+its slope in block g has mass `phi_x (1 - lambda_x) omega_xg`. Each mass
+is multiplied by its own open flag. Named `inclusion` entries use the
+resolved block name (`1 | g`, `x | g`). A zero inclusion probability in
+the list closes the leaf and retains its full-model split and correlation
+matrix. A common inclusion prior gates all leaves with positive fractions.
+The nonempty slab restriction applies across those leaves. A structural
+zero has no gate. The open mass S determines the total under remove and
+the common denominator under redistribute. A partially open unit makes
+the ordinary Dirichlet law of S invalid. The laws that require it refuse
+with `BayesTools_R2_density_unavailable`. The full-model total and fixed
+shares retain their own laws.
 
 An R² budget with `total = parameter_source("tau")` (`R/priors-R2-source.R`,
 stage 1b), with or without `random`, allocates `B = tau^2`, the square of a
@@ -2573,3 +2662,15 @@ density and rejects the excluded location. Preserve the ordinary bounded R
 sampling and quantile sign boundary and its RNG consumption; never redraw an
 unusable start. Live BF named slices align every row carrier by visible vector
 indexing, and both replacement operators invalidate ownership unconditionally.
+
+## Applied R-squared coefficient laws
+
+For a single projection of a budget term with a simple independent scale,
+the scalar law carries the multiplier prior after conditioning on gates.
+Integrate the symmetric declared density at `x / abs(s)` with Jacobian
+`1 / abs(s)`, and its upper tail without the Jacobian. Classify the origin
+from the two limits and inverse moments. A closed term retains its zero
+mass. Only plotted curves may use the checked standardized density spline.
+See the [independent Gaussian reference](../../../research/glmmBMA-upstream/applied-hypotheses/README.md)
+for direct evidence integration, the nonzero point Jacobian, and a
+conditional Monte Carlo comparison with KDE.

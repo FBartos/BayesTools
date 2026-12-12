@@ -230,6 +230,12 @@
 #' \code{r2_budget_inclusion} and \code{r2_term_inclusion}. Subsetting the
 #' table retains the corresponding event IDs, owners and roles.
 #'
+#' With a diluted R-squared budget and diagnostics enabled, the unconditional
+#' estimates table carries a \code{dilution_diagnostics} attribute. It gives
+#' each gated term's inclusion frequency (\code{occupancy}) and number of
+#' changes of its realized indicator (\code{transitions}) per chain across
+#' the fit. Check these values when predictors are strongly correlated.
+#'
 #' An original-scale random-effect correlation is defined in a posterior draw
 #' whenever both of its SDs are positive, including draws with a singular
 #' covariance (for example, a zero scaled intercept SD with a nonzero scaled
@@ -376,7 +382,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
                                      random_effects_metadata = FALSE,
                                      remove_random_effects = NULL, keep_random_effects = NULL,
                                      remove_random_structures = NULL, keep_random_structures = NULL,
-                                     apply_modifiers = FALSE){
+                                     apply_modifiers = TRUE){
 
   # most of the code is shared with .diagnostics_plot_data function (keep them in sync on update)
 
@@ -402,6 +408,10 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   check_bool(transform_scaled, "transform_scaled")
   apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "JAGS_estimates_table()", fit)
   random_effects_summary <- match.arg(random_effects_summary)
+  if(apply_modifiers && identical(random_effects_summary, "raw") &&
+     any(startsWith(coordinates$role, "random_"))){
+    footnotes <- c(footnotes, "Raw random-effect coordinates retain their fitted units without multipliers.")
+  }
   check_bool(simplify_names, "simplify_names", allow_NA = FALSE)
   check_bool(random_effects_metadata, "random_effects_metadata")
   check_bool(remove_diagnostics, "remove_diagnostics")
@@ -449,7 +459,8 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     simplify_names = simplify_names,
     transform_scaled = transform_scaled,
     keep_parameters = keep_parameters,
-    filters = filters
+    filters = filters,
+    apply_modifiers = apply_modifiers
   )
   model_samples <- random_summary$model_samples
   prior_list <- random_summary$prior_list
@@ -458,6 +469,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   if(conditional){
     conditioned <- .bt_random_effect_summary_condition_on_inclusion(
       fit = fit,
+      transform_scaled = transform_scaled,
       model_samples = model_samples,
       raw_model_samples = raw_model_samples,
       prior_list = prior_list,
@@ -472,7 +484,19 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   # Transform scaled coefficients after deriving random-effect summaries. This
   # lets summaries reconstruct point-prior/allocation SDs before covariance
   # transformations, while fixed effects still retain all interaction columns.
-  if(transform_scaled && !is.null(formula_scale) && length(formula_scale) > 0){
+  if(apply_modifiers){
+    omitted <- do.call(.filter_parameters, c(list(prior_list = prior_list), filters,
+      list(remove_spike_0 = FALSE)))
+    owners <- setdiff(names(prior_list), omitted)
+    targets <- union(owners, unlist(lapply(owners, function(owner){
+      .prior_linear_prior_columns(owner, prior_list[[owner]])
+    }), use.names = FALSE))
+    catalog <- parameter_catalog(fit, transform_scaled = transform_scaled, apply_modifiers = TRUE)
+    model_samples <- .bt_applied_table_samples(fit, model_samples, raw_model_samples, catalog, targets)
+    if(!identical(random_effects_summary, "raw")){
+      model_samples <- .bt_remove_internal_random_coordinates(model_samples, coordinates)
+    }
+  }else if(transform_scaled && !is.null(formula_scale) && length(formula_scale) > 0){
     omitted <- do.call(.filter_parameters, c(list(prior_list = prior_list), filters,
       list(remove_spike_0 = FALSE)))
     requested <- unique(unlist(lapply(setdiff(names(prior_list), omitted), function(owner){
@@ -942,7 +966,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   # transform orthonormal factors to differences from mean
   model_samples <- .transform_factor_contrasts(model_samples, prior_list, transform_factors, transformations,
                                                components = component_priors, with_label_parts = TRUE,
-                                               raw_model_samples = if(!transform_scaled) raw_model_samples)
+                                               raw_model_samples = if(!transform_scaled && !apply_modifiers) raw_model_samples)
   contrast_parts <- attr(model_samples, "label_parts", exact = TRUE)
   created_parts <- c(created_parts, contrast_parts)
   attr(model_samples, "label_parts") <- NULL
@@ -1013,7 +1037,11 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     character()
   }
 
-  catalog <- parameter_catalog(fit)
+  if(apply_modifiers){
+    footnotes <- c(footnotes, .bt_applied_table_note(catalog$quantities, parameter_names, colnames(model_samples)))
+  }else{
+    catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
+  }
   definedness <- catalog$quantities$definedness[match(parameter_names, catalog$quantities$canonical_name)]
   shares <- which(definedness %in% c("term_included", "positive_block_variance", "allocation_active"))
   share_labels <- if(length(shares)) make.unique(colnames(model_samples))
@@ -1036,7 +1064,8 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
       declared <- stats::setNames(definedness[shares], share_labels[shares])
       model_samples <- .bt_meta_set(model_samples, "undefined_draws", declared)
     }
-    if(length(shares) || length(transform_notes)) attr(model_samples, "footnotes") <- c(footnotes, transform_notes)
+    if(length(shares) || length(transform_notes) || apply_modifiers) attr(model_samples, "footnotes") <- c(footnotes, transform_notes)
+    if(apply_modifiers) model_samples <- .bt_meta_set(model_samples, "apply_modifiers", TRUE)
     return(model_samples)
   }
 
@@ -1136,6 +1165,10 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     )
   }
 
+  if(length(summary_diagnostic_columns) > 0L){
+    attr(runjags_summary, "dilution_diagnostics") <- .bt_R2_dilution_diagnostics(
+      attr(fit, "prior_list", exact = TRUE), chains)
+  }
   return(runjags_summary)
 }
 
@@ -1481,7 +1514,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
   BF_log_values <- numeric()
   parameter_roles <- character()
   event_ids <- character()
-  quantities <- if(!is.null(attr(fit, "parameter_map", exact = TRUE))) parameter_catalog(fit)$quantities
+  quantities <- if(!is.null(attr(fit, "parameter_map", exact = TRUE))) parameter_catalog(fit, apply_modifiers = FALSE)$quantities
   row_labels <- character()
 
   for(par in names(prior_list)){
@@ -1502,7 +1535,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     }
     if(!is.null(inclusion_prior)){
 
-      temp_prior_prob <- mean(.get_spike_and_slab_inclusion(inclusion_prior))
+      temp_prior_prob <- .bt_fi_probability(inclusion_prior)
       temp_post_prob  <- mean(model_samples[,indicator_name])
       temp_log_BF     <- .inclusion_log_BF.probs(
         prior_probs = c(null = 1 - temp_prior_prob, alternative = temp_prior_prob),
@@ -1550,6 +1583,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
         "model_inclusion"
       }
       components      <- attr(prior_list[[par]], "components")
+      .bt_fi_require_marginal(prior_list[[par]])
       temp_prior_prob <- attr(prior_list[[par]], "prior_weights")
       temp_prior_prob <- sapply(unique(components), function(component) sum(temp_prior_prob[which(components == component)])) / sum(temp_prior_prob)
       temp_post_prob  <- sapply(unique(components), function(component) mean(model_samples[,paste0(par, "_indicator")] %in% which(components == component)))
@@ -1792,7 +1826,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
 }
 
 .bt_random_effect_summary_condition_on_inclusion <- function(
-    fit, model_samples, raw_model_samples, prior_list, warnings){
+    fit, model_samples, raw_model_samples, prior_list, warnings, transform_scaled = FALSE){
 
   designs <- attr(fit, "formula_design", exact = TRUE)
   quantities <- NULL
@@ -1806,6 +1840,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     }
 
     gate_names <- character()
+    binding <- NULL
     formula_parameter <- attr(prior, "parameter", exact = TRUE)
     random_block <- attr(prior, "random_factor", exact = TRUE)
     if(!is.null(formula_parameter) && !is.null(random_block) &&
@@ -1844,7 +1879,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     prior_event <- list(included = NULL, unconditioned = FALSE)
     if(identical(summary_type, "var_prop") && identical(allocation$target, "sd_component") &&
        identical(allocation$scale, "mean_variance")){
-      if(is.null(quantities)) quantities <- parameter_catalog(fit)$quantities
+      if(is.null(quantities)) quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
       quantity <- quantities[match(parameter_name, quantities$canonical_name), , drop = FALSE]
       plan <- .bt_parameter_gate_plan(fit, quantity, supplied = colnames(raw_model_samples))
       if(!length(plan$event_gates)) next
@@ -1860,7 +1895,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
       gate_names <- character()
     }else if(summary_type %in% c("sd", "var", "cor", "cor_total")){
       if(is.null(quantities)){
-        quantities <- parameter_catalog(fit)$quantities
+        quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
       }
       prior_event <- .bt_random_effect_summary_prior_event(
         parameter_name    = parameter_name,
@@ -1868,6 +1903,13 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
         fit_priors        = attr(fit, "prior_list", exact = TRUE),
         raw_model_samples = raw_model_samples
       )
+      if(!is.null(binding$R2$split) && summary_type %in% c("sd", "var")){
+        key <- quantities$extraction_key[[match(parameter_name, quantities$canonical_name)]]
+        plan <- .bt_R2_split_event(fit, key, transform_scaled)
+        if(!is.null(plan)){
+          prior_event$included <- .bt_R2_split_gate_states(plan, raw_model_samples)$event
+        }
+      }
     }
     if(length(gate_names) == 0L && is.null(prior_event$included)){
       if(prior_event$unconditioned){
@@ -2125,7 +2167,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
 # allocation indicator 'indicator_name'.
 .bt_random_allocation_inference_parts <- function(fit, indicator_name){
 
-  quantities <- parameter_catalog(fit)$quantities
+  quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
   matches <- quantities$role == "random_inclusion" & vapply(
     quantities$extraction_key,
     function(key){

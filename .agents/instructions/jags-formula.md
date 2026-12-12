@@ -10,6 +10,26 @@ unavailable table values, and parameter-map 17, see
 
 ## Keep the Fitting Paths Synchronized
 
+The `prior_g()` binder reserves terms before formula defaults and stores
+the centred Gram matrix of their fitted columns with its Cholesky factor
+in the shared `g_owner` and `g_term` records. The group emits one normal
+vector with precision `(D G D + I - D) / g`. The univariate case uses
+`dnorm`. Its scalar aliases are the monitored coefficients or the slab
+variables of the existing spike-and-slab nodes. The design multiplier
+applies `sigma` in the predictor. Bridge sampling uses the ungated aliases
+and g directly, omitting point-fixed g. Its sole joint density contribution
+belongs to the first group term, plus the scalar prior of g, even if JAGS
+samples reciprocal g or the complement of hyper-g shrinkage. Validate
+the complete group on replay. A gated bridge is unavailable.
+
+For blocks owned by an R-squared budget, the known group kernel is
+prepared before the SD nodes and reused for sampling. A structured
+block's gate leaves its latent correlation in the model. The reported
+correlation is undefined on draws where that child is closed. Catalog
+and estimates tables read the fitted gate coordinates, including a
+budget spike. The level weights of `hcs` and `har` are normalized
+Gamma coordinates like the weights over blocks.
+
 Mixtures of ordered prior containers retain constructor and RNG support, but
 JAGS formula binding refuses with the ordered-unavailable condition family.
 Supported mixture or spike-and-slab behavior belongs on the ordered total.
@@ -629,7 +649,7 @@ refused like any other unsupported member; the reason names the law, its
 shapes, the share and the endpoint. The rule reads the Beta laws the total can
 reach, whose masses are monotone in the open concentration: the law of the
 largest open configuration the gates can take (every unit of the formula
-open; under dilution the largest configuration with positive probability in
+open; under table-backed dilution the largest configuration with positive probability in
 the gate table, `.bt_R2_dilution_joint_rows()`, as aliased terms are never
 open together), and under the conditioning convention also the law of the
 smallest open configuration (`.bt_R2_gated_min_shapes()`, shared with the
@@ -660,7 +680,7 @@ declarations.
 The orbit sampler of the full-model R-squared is the rule `r2_orbit` of
 `sampler_policy = "default"` (the sampler policy paragraph below; measured on
 MetaCentrum, `research/budget-samplers/README.md`, "Orbit campaign"). Under the
-rule `JAGS_fit()` declares every R-squared core that removes and has at least
+rule `JAGS_fit()` declares every fixed-only R-squared core that removes and has at least
 two units, absent-only cores included, with
 `BayesTools_orbit_<k> ~ dbt_r2_orbit(<total>_variable, <eta>[1:U],
 c(<open_u>, ...), c(a, b), c(<alpha_u>, ...), <k>)`
@@ -1100,7 +1120,9 @@ on either side by its value; and the data constants at `1e-8`: each term's
 metric by its scales `sqrt(diag)` relatively and its correlations absolutely
 (so the zero entries of a balanced design carry no noise), the owned blocks'
 second moments relatively, and a diluted budget's `log_D` by difference when
-both have one. Reordered rows and rescaled weights pass only if they also
+both have one. Above the table size compare the column owners and the
+projected Gram in the original block frames (the polar factors remove
+singular-vector signs and rotations). Reordered rows and rescaled weights pass only if they also
 preserve the frequency-weighted standardization of every predictor in the
 formula (including terms outside the budget). Compare SDs relatively and
 mean differences in units of the fitted SD at the same tolerance. Other data
@@ -1340,7 +1362,16 @@ priors.
 Formula design metadata is authoritative for fixed and random terms. Fixed
 and random coefficient formulas may use literal whole interaction-expansion
 degrees from 2 through `.Machine$integer.max`, such as `(x + z)^2`. This is the
-formula expansion operator, not arithmetic `I(x^2)` or expression arithmetic.
+formula expansion operator. `I(x^2)` is an arithmetic square. The compiler
+lowers `log(x)`, `I(x^2)` and fixed `poly(x, degree, raw = )` terms to
+JAGS-safe names before any formula operations. The source columns,
+declarations and fitted orthogonal basis coefficients are stored in
+`inline_predictors`. Prediction and bridge rebuilds replay the stored
+basis before standardizing, with no lookup in a caller environment.
+Each polynomial is one term with one vector of coefficients and, when
+gated, one inclusion event. The design assignment and prior owner stay
+intact. Its individual numeric columns have separate entries in the
+unscaling map, which uses the unstandardized basis as original units.
 Public degree 0/1 and symbolic powers retain the existing base-R terms refusal;
 fractional degrees retain the grammar refusal. Do not reorder formula parsing.
 Every factor prior carries complete factor metadata (levels, level names,
@@ -1382,6 +1413,16 @@ lack one (`test-fixture-integrity.R` walks every cached fit for this). Preserve
 the distinction between fitted standardized coordinates, original-scale
 display coordinates, unit latent variables, realized group coefficients, and
 covariance parameters.
+
+For multiple draws, prediction applies fixed-term multipliers to the
+coefficient draws in fitted design order and evaluates the fixed part in
+one matrix product. A single draw keeps the arithmetic of the bridge
+reconstruction. For ordinary random blocks with fitted groups, prediction
+multiplies the rows of each group by its coefficient draws when those
+coefficients together are smaller than the result. Otherwise it streams
+one column at a time. Both paths use the same coefficient reconstruction
+and preserve the order of the fixed, random and expression contributions.
+Roundoff within a contribution can differ from the term-wise calculation.
 
 Replayable data-array expressions pair multiple indices pointwise as JAGS does;
 only scalar indices repeat to a common nonzero length. Coordinates must be
@@ -1960,6 +2001,18 @@ mean-centered block with a fixed share fixed at one (an SD of exactly zero) is
 refused when the block requests mean-centering and noncentered under the
 top-level default.
 
+Gated random splits use noncentered blocks and the full LKJ matrix,
+including on draws with zero SDs. Both deterministic families evaluate
+the same leaf masses from the actual Gamma, fixed-share and gate draws
+(`.bt_R2_split_values()`). A unit share aggregates its open leaves
+and is undefined when none are open. The marginal R² multiplies the
+realized total by the share of the open fixed leaves in the retained
+signal. The split's fixed shares and child weights describe the full
+model. Random SD and variance events use the union of the contributing
+leaf events on the selected predictor scale. The full configuration with
+named zero-probability leaves and no stochastic gates can be bridged under
+both actions. Rebuilds check the recorded leaf hierarchy and gates.
+
 A budget with an external total, `total = parameter_source("tau")`
 (`R/priors-R2-source.R`), allocates `tau^2` and has no total or marginal
 quantity: its shares, fixed shares and weights keep their rows and laws with
@@ -1977,7 +2030,29 @@ one child), from `sd_binding$R2` of its owned block. Its records and
 prior-draw registries are keyed by `<parameter>/<budget>`; JAGS node names
 are unchanged.
 
-A diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
+`formula_inclusion()` is a named declaration alongside the coefficient
+priors. Bind each term once, preserving its scalar, factor or polynomial
+slab and one indicator for all its columns. A declaration with no terms
+adjusts existing owners. A single explicit dilution exponent applies to
+all population-term gates of the formula. Its geometry uses the weight
+column of the formula's R² budgets, or equal row weights when absent.
+
+The `formula_inclusion` attribute of a member records its index and the
+common law. An ordinary mixture has a structural presence map separate
+from its hypothesis labels and retains relative weights within each class.
+Normalize the joint law separately within every combination of explicit
+budget spikes, preserving their probabilities. The joint table counts
+spikes and raw gates toward the 12-decision threshold. Larger formulas
+use an active Gram matrix on the realized flags, with a spike-dependent
+offset equal to one plus the log normalizer minus the least log normalizer.
+Refuse a protected tilt without exact normalizers. Integrate separate
+Beta rates by polynomial-exact Gauss-Jacobi rules, partition nonempty
+restrictions by the first included gate, and project each resulting
+law to an owner's coordinates only after conditioning. The same joint
+state supplies all members in one prior draw. Rebuilds check the gate
+structure and weighted geometry also for an ordinary-only formula.
+
+When it is the only inclusion owner, a diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
 fitted model matrix (after `formula_scale`; directions present in every
 configuration are projected out, the intercept only when it is uncertain and
 then by two-pass centering) and keeps every existing node. With row weights
@@ -1994,7 +2069,8 @@ directions. Compulsory directions at or below the rank cut count as exactly
 dependent, and so does a block direction at or below the absorbed cut (the
 block keeps its other directions; an alias through the dropped one is not
 detected); a block direction between the absorbed and kept cuts is
-unresolved and makes its multi-block configurations undetermined. Its gates
+unresolved and makes its multi-block configurations undetermined. With up
+to 12 gated terms the gates
 under the slab read conditional probabilities from formula `$data` vectors
 `<parameter>_<budget>_gate_slab<t>` indexed by the code of the earlier gates;
 `JAGS_fit()` registers these names in its fit-wide node clash check and,
@@ -2011,11 +2087,22 @@ row only and draws nothing extra for its starting values. A restart of
 (the likelihood can give another maximal row zero density) and draws its
 other starting values as the spread starts would.
 Without an observed descendant (prior only) JAGS forward-samples these
-monitored gates exactly. Stage 1 refuses another
-inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
-terms, a gated term that no slab configuration includes, slab and realized
+monitored gates exactly. The table refuses an unsupported
+inclusion owner of the formula, a gated term that no slab configuration includes, slab and realized
 inclusion probabilities below `eps`, positive weights that overflow, and
 conditionals the sampler cannot represent.
+
+Above `.bt_R2_dilution_max_gates` for this single budget, a
+full-rank selectable stack and a resolved minimum weight are required.
+Use the raw base gates, including their nonempty restriction where needed,
+and an observed zero Poisson count with rate `1 - omega * log_D`. Its
+likelihood is a constant times the tilt for both spike states. The native
+function `bt_dilution_logdet` factors only the active principal submatrix.
+The owner indices, Gram matrix and observed zero are registered formula
+data, named `<parameter>_<budget>_gate_{owner,gram,tilt}`. The estimates
+table with diagnostics includes per-chain occupancy and transition counts
+of the realized flags as `dilution_diagnostics` for both paths. Strong
+collinearity can leave term indicators stuck while the total mixes.
 
 The dilution role of a term with a character `multiply_by` combines the role
 of its coefficient with the law of the multiplier
@@ -2172,6 +2259,9 @@ with `parameter_diagnostic_owner()` and pass its owner to `JAGS_diagnostics()`.
 The catalog and selection header also records `modifiers`: `"declared"`
 (the parameters as their priors declare them) or `"applied"`
 (`parameter_catalog(fit, apply_modifiers = TRUE)`, `R/apply-modifiers.R`).
+Applied quantities are the default. On a fit without modifiers either
+setting returns the declared view. Read monitored coordinates with an
+explicit `apply_modifiers = FALSE` before applying any formula multiplier.
 The applied catalog has the ids, names and aliases of the declared one, built
 from it per scale and kept in the parameter-map runtime cache; each modified
 row carries `extraction_key$modifier` (route, declarations, nodes, label,
@@ -2240,22 +2330,25 @@ A coordinate quantity whose dependencies are all declared multiplied columns
 of a mixture or spike-and-slab prior or ordered total that the compiled nodes
 name, `.bt_dnode_prior_mixture()`, `.bt_dnode_ordered_total()`:
 `<term>_variable`, `<term>_component_<k>`, `<term>_ordered_total_variable`)
-is multiplied like its coefficients. Variance and allocation shares, intercepts,
-R2, indicators and inclusion quantities keep their declared draws.
-A fixed coefficient, factor cell or intercept is its fitted coordinate in the
-catalogs of both predictor scales (times `m` when applied; the display scale
-starts with its fitted scale); the original-scale applied coefficient, and
-`parameter_transform()` of an applied fixed coefficient, arrive in part 2.
+is multiplied like its coefficients. Variance and allocation shares, R2,
+indicators and inclusion quantities keep their declared draws. In a fit
+with modifiers, applied original-scale coefficients use the rows of the
+design basis on the fitted contributions. This includes intercepts and
+lower-order terms that receive a shift, even without their own multiplier.
+There is no division by the target multiplier. The declared catalog keeps
+the fitted coordinates of fixed coefficients on either scale, as does a
+fit without modifiers. See `R/apply-modifiers-fixed.R`.
 A multiplier certified zero with positive prior probability from its
 declaration and a saved design that does not record a declared SD multiplier
 are refused under `TRUE`; the zero atom of an expression multiplier is not
 certified. A coordinate or SD leaf shared by different multipliers has a
 defensive guard (`BayesTools_apply_modifiers_undefined`): no public
-declaration reaches it. Every other function refuses `TRUE` for a fit or samples with a
-modifier (`BayesTools_apply_modifiers_unsupported`) and gives the declared
-result otherwise; prior densities, transforms and gate states of applied
-selections follow the declared quantity only where no applied law is needed.
-Internal helpers take the switch without a default; bridge sampling, the SD
+declaration reaches it. Mixed posteriors, plots and estimates tables opt in
+with `apply_modifiers = TRUE`. The fitted contribution prior context supplies
+the prior law of the requested linear weights. Unsupported joint laws leave
+the posterior available with its prior marked unavailable. Applying a
+sampled multiplier to a nonzero atom requires rebuilding its atom status.
+Bridge sampling, the SD
 and atom unscaling of the stored laws and the provider's prior draws pass
 `FALSE`. The fitted-scale map, plan and prior-density caches key on it.
 Every chain of `parameter_draws()` of an applied selection of a fit with a
@@ -2278,9 +2371,10 @@ ordered spec, density kernel and gate states); the allocation and formula
 draws; `posterior_samples` of `JAGS_formula_predictor_basis()`,
 `.bt_random_effect_marginal_covariance_posterior()` (the marginal
 covariance, factor-state and update-grid readers) and
-`.bt_random_effect_correlation_draws_posterior()`; the ensemble and
-marginal tables on the list as supplied; and `JAGS_bridgesampling_posterior()`
-and the row-wise prior evaluator. The guard on the chains of a fit holds
+`.bt_random_effect_correlation_draws_posterior()`; the marginal estimates
+table on the list as supplied; and `JAGS_bridgesampling_posterior()`
+and the row-wise prior evaluator. The ensemble estimates table explicitly
+accepts applied samples with `apply_modifiers = TRUE`. The guard on the chains of a fit holds
 for fits created by this version: a fit saved by BayesTools 0.4.0 has
 `runjags` first in its class, so with the runjags package loaded
 `coda::as.mcmc()` dispatches to the runjags method. The one-row prior and parameter

@@ -22,7 +22,7 @@ hypothesis_BF_model(
   include_method = FALSE,
   parameter = NULL,
   conditional_omitted = FALSE,
-  apply_modifiers = FALSE,
+  apply_modifiers = TRUE,
   include_pairwise = FALSE
 )
 }
@@ -93,13 +93,26 @@ ensemble of a mixture prior.}
 
 \item{apply_modifiers}{whether the tested quantities have the formula
 modifiers of their priors (\code{multiply_by}) applied (see
-\code{\link[=parameter_catalog]{parameter_catalog()}}). Hypotheses of applied quantities arrive in a
-later version: \code{TRUE} is refused for a model that declares a
-modifier (class \code{BayesTools_apply_modifiers_unsupported}) and for a
-model whose \code{\link[=hypothesis_provider]{hypothesis_provider()}} does not declare the capability
+\code{\link[=parameter_catalog]{parameter_catalog()}}). A known nonzero constant rescales the comparison
+and its reported densities. With a sampled multiplier, a point at zero
+tests the declared coefficient when the common multiplier is nonzero
+almost surely. A homogeneous region also requires a positive multiplier
+almost surely. Other statements use the draws and prior law of the
+applied quantity when available. They are undefined under an improper
+multiplier prior. In a direct comparison of a nested zero point with
+a region, only the region uses the applied law. A point that depends
+on the stochastic multiplier requires
+explicitly setting \code{density_method = "KDE"} because there is no
+conditional ordinate for that product. Kernel estimates can be less
+accurate, especially away from the bulk of the posterior. An omitted
+method, \code{NULL} or another estimator is refused with class
+\code{BayesTools_hypothesis_explicit_KDE}.
+The model's \code{\link[=hypothesis_provider]{hypothesis_provider()}} must declare the capability
 (\code{apply_modifiers_capable}; class
 \code{BayesTools_apply_modifiers_provider}); a model without a modifier
-gives the declared result. Defaults to \code{FALSE}.}
+gives the declared result. Defaults to \code{TRUE}.
+For stored marginal means the provider's default applies when the
+argument is omitted. Their units are set when the means are computed.}
 
 \item{include_pairwise}{whether to add the pairwise Bayes factors of the
 statements with more than two hypotheses as a second table (see

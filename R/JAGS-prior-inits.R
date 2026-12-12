@@ -290,7 +290,15 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
 
   for(i in seq_along(prior_list)){
 
-    if(is.prior.regularized_term(prior_list[[i]])){
+    if(!is.null(attr(prior_list[[i]], "g_term", exact = TRUE))){
+      # The conditional normal vector starts at its zero mean in JAGS.
+      next
+    }else if(.bt_g_reciprocal(prior_list[[i]])){
+      value <- .JAGS_init.simple(prior_list[[i]], names(prior_list)[i])[[1L]]
+      temp_inits[[paste0("prior_par_inv_", names(prior_list)[i])]] <- 1 / value
+    }else if(identical(prior_list[[i]][["distribution"]], "hyper_g")){
+      next
+    }else if(is.prior.regularized_term(prior_list[[i]])){
       # Positive scales are initialized from their declared priors; JAGS can
       # initialize the centred, zero-location coefficient at its typical value.
       temp_inits <- c(temp_inits, .JAGS_get_inits.fun(.bt_regularized_primitives(prior_list[[i]])))
@@ -362,7 +370,7 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
     }
   }
 
-  return(temp_inits)
+  .bt_fi_initial(prior_list, temp_inits, chain)
 }
 .JAGS_init.simple          <- function(prior, parameter_name){
 

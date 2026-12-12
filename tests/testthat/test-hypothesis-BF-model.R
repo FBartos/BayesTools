@@ -847,6 +847,8 @@ test_that("a marginal-means provider is tested on its stored marginal inference"
     }, envir = asNamespace("BayesTools"))
 
   region <- hypothesis_BF_model(model, "f[B] > 0", seed = 1)
+  expect_error(hypothesis_BF_model(model, "f[B] > 0", seed = 1, apply_modifiers = TRUE),
+               class = "BayesTools_apply_modifiers_provider")
   expect_s3_class(region, "BayesTools_hypothesis_BF")
   direct <- hypothesis_BF.default(levels, hypothesis = "f[B] > 0", parameter = "f", seed = 1)
   expect_identical(attr(region, "raw_log_BF"), attr(direct, "raw_log_BF"))

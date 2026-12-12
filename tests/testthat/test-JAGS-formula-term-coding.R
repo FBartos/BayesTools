@@ -1864,10 +1864,11 @@ test_that("multipliers of a formula without an intercept rescale the shifts of i
     density <- JAGS_formula_prior_density(setup$fit, "mu", target = "mu_g[2]")
     expect_equal(prior_density_ordinate(density, 0.1)$log_density, stats::dnorm(0.1, log = TRUE),
       tolerance = 1e-12, info = name)
-    mixed <- as_mixed_posteriors(setup$fit, c("mu_intercept", "mu_g", "mu_x"), transform_scaled = TRUE)
+    mixed <- as_mixed_posteriors(setup$fit, c("mu_intercept", "mu_g", "mu_x"), transform_scaled = TRUE,
+                                 apply_modifiers = FALSE)
     expect_equal(as.numeric(mixed$mu_intercept), unname(original[, "mu_intercept"]), tolerance = 1e-14,
       info = name)
-    estimates <- runjags_estimates_table(setup$fit, transform_scaled = TRUE)
+    estimates <- runjags_estimates_table(setup$fit, transform_scaled = TRUE, apply_modifiers = FALSE)
     expect_equal(estimates["(mu) intercept", "Mean"], mean(original[, "mu_intercept"]), tolerance = 1e-12,
       info = name)
   }

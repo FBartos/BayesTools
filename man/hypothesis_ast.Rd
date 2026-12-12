@@ -15,7 +15,8 @@ hypothesis_parse(
   catalog = NULL,
   namespace = NULL,
   component = NULL,
-  simplify_names = FALSE
+  simplify_names = FALSE,
+  transform_scaled = TRUE
 )
 
 hypothesis_ast_schema()
@@ -37,7 +38,9 @@ hypothesis_resolve(
 \arguments{
 \item{hypothesis}{character vector of hypothesis statements.}
 
-\item{catalog}{optional \code{BayesTools_parameter_catalog}. When supplied to
+\item{catalog}{optional \code{BayesTools_parameter_catalog}, or a
+\code{BayesTools_fit} for \code{hypothesis_parse()} to also resolve prior
+dependencies. When supplied to
 \code{hypothesis_parse()}, exact non-syntactic public aliases are recognized
 without requiring the caller to add backticks, and a contrast-coefficient
 selector \verb{term\{j\}} whose coordinate is a level stops with the error of
@@ -53,6 +56,11 @@ per-occurrence component and must agree with this value when both are used.}
 
 \item{simplify_names}{whether to recognize centrally generated simplified
 random-effect aliases. Defaults to \code{FALSE}.}
+
+\item{transform_scaled}{with a fit in \code{catalog}, use the original predictor
+scale (\code{TRUE}, the default) or the fitted scale (\code{FALSE}) for resolution
+and prior dependencies. A catalog supplied directly retains its own scale
+and is used only for parsing.}
 
 \item{ast}{a \code{BayesTools_hypothesis_ast} object.}
 
@@ -75,6 +83,22 @@ draws evaluates that tree as its two-sided statements (one row per
 (\code{\link[=hypothesis_BF]{hypothesis_BF()}} for a fitted model, \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}}) take
 character statements only, so the table of each hypothesis against the
 others comes from the statement passed as a string.
+
+With a fit in \code{catalog}, \code{attr(ast, "prior_parameters")} is a list of
+character vectors, one per input statement in input order, named by
+the input text. Each vector combines the prior owners of its references
+across all sides, including multi-way comparisons. These are fitted
+prior-list names, with joint R-squared budgets kept together and LKJ
+correlation primitives named by their fitted coordinates. Dependencies
+follow the declarations, including the multipliers that remain in an
+original-scale coefficient. A multiplier that cancels adds no dependency.
+A model node without a known prior or declared inputs raises
+\code{BayesTools_hypothesis_prior_unavailable}. Model builders can declare
+its inputs with \code{\link[=register_parameter_relationships]{register_parameter_relationships()}}.
+This is a union of the inputs of the referenced quantities, without
+simplification of the user's arithmetic. It describes prior dependencies,
+not the availability of a Bayes factor. No draws are read or generated.
+Rewriting the symbols drops this annotation.
 \code{hypothesis_render()} returns character text.
 \code{hypothesis_symbols()} returns unique roots or an occurrence data frame.
 \code{hypothesis_resolve()} returns a versioned

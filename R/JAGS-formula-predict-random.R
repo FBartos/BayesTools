@@ -12,6 +12,15 @@
   }
 
   continuous_predictors <- names(predictors_type[predictors_type == "continuous"])
+  if(standardize && length(fitted_design$inline_predictors)){
+    for(key in intersect(names(fitted_design$inline_predictors), names(data))){
+      if(!is.matrix(data[[key]])) next
+      for(j in seq_len(ncol(data[[key]]))){
+        scale <- param_scale[[paste0(parameter, "_", key, j)]]
+        if(!is.null(scale)) data[[key]][, j] <- (data[[key]][, j] - scale$mean) / scale$sd
+      }
+    }
+  }
   scaled_predictors <- .formula_scale_strip_prefix(names(param_scale), parameter)
   continuous_predictors <- unique(c(continuous_predictors, scaled_predictors))
   if(length(continuous_predictors) == 0L){
@@ -93,11 +102,15 @@
     formula_target = "fixed",
     posterior = posterior
   )
-  fixed <- output
+  if(isTRUE(return_components)) fixed <- output
   random <- NULL
   # (an unmonitored expression-point SD multiplier is replayed from its parents)
   posterior <- .bt_random_effect_materialize_sd_multipliers(
     posterior, fitted_design, prior_list, selected_random_effects)
+  if(length(fitted_design$inline_predictors)){
+    variables <- unlist(lapply(selected_random_effects, function(term) all.vars(term$term_formula)))
+    data <- .bt_inline_data(data, fitted_design$inline_predictors, variables)
+  }
   random_data <- .bt_apply_formula_scale_to_data(
     fitted_design = fitted_design,
     data = data,
@@ -117,12 +130,15 @@
       prior_list = prior_list,
       new_levels = new_levels,
       fitted_rows = fitted_rows,
-      data_supplied = data_supplied
+      data_supplied = data_supplied,
+      return_components = return_components
     )
     output <- output + contribution
     if(isTRUE(return_components)){
       random <- if(is.null(random)) contribution else random + contribution
     }
+    # Release the previous block before reconstructing the next one.
+    contribution <- NULL
   }
   if(length(expressions_to_eval) > 0L){
     expression_data <- .bt_formula_expression_merge_data(
@@ -275,7 +291,8 @@
                                                 group_data = data,
                                                 new_levels = NULL,
                                                 fitted_rows = NULL,
-                                                data_supplied = FALSE){
+                                                data_supplied = FALSE,
+                                                return_components = FALSE){
 
   new_levels <- .bt_random_effect_new_levels_policy(random_term, new_levels)
   prediction <- .bt_random_effect_prediction_data(
@@ -289,13 +306,23 @@
   group_map <- prediction$group_map
   n_rows <- nrow(model_matrix)
   n_draws <- nrow(posterior)
+  new_row <- group_map > length(random_term$group_levels)
+  row_indexed <- .bt_random_effect_has_row_indexed_external_sd(random_term)
+  latent <- !isTRUE(random_term$monitor$coefficients) && !row_indexed &&
+    .bt_random_effect_structure(random_term, context = "Prediction") == "us"
   .bt_random_effect_check_memory(
     estimate = .bt_random_effect_output_memory_estimate(
       operation = "conditional random-effect prediction",
       n_rows = n_rows,
       n_draws = n_draws,
       n_columns = ncol(model_matrix),
-      column_contributions = ncol(model_matrix) > 1L
+      fitted_groups = if(any(!new_row)) length(random_term$group_levels),
+      fitted_rows = sum(!new_row),
+      latent_columns = if(latent) ncol(model_matrix) else 0L,
+      # Keep the conservative allowance for component matrices and the
+      # special paths that can require extra output-sized working memory.
+      column_contributions = ncol(model_matrix) > 1L &&
+        (return_components || row_indexed || any(new_row) || n_draws == 1L)
     ),
     block_name = random_term$block_name,
     alternative = paste0(
@@ -304,10 +331,7 @@
       "after verifying the operation's memory budget."
     )
   )
-  output <- matrix(0, nrow = n_rows, ncol = n_draws)
-  fitted_n_groups <- length(random_term$group_levels)
-  new_row <- group_map > fitted_n_groups
-  prediction_rows <- if(.bt_random_effect_has_row_indexed_external_sd(random_term)){
+  prediction_rows <- if(row_indexed){
     # new rows need the row source only where the new-level policy samples them;
     # under "zero" they contribute 0 and their 'fitted_rows' entries are ignored
     .bt_random_effect_prediction_fitted_rows(
@@ -322,6 +346,18 @@
     NULL
   }
 
+  if(n_rows > 0L && !any(new_row)){
+    return(unname(.bt_JAGS_evaluate_random_effect_term_existing(
+      random_term = random_term,
+      model_matrix = model_matrix,
+      group_map = group_map,
+      posterior = posterior,
+      prior_list = prior_list,
+      group_data = group_data,
+      prediction_rows = if(is.null(prediction_rows)) seq_len(n_rows) else prediction_rows
+    )))
+  }
+  output <- matrix(0, nrow = n_rows, ncol = n_draws)
   if(any(!new_row)){
     existing_rows <- which(!new_row)
     output[existing_rows, ] <- .bt_JAGS_evaluate_random_effect_term_existing(
@@ -418,18 +454,9 @@
                                                             coefficient_names,
                                                             posterior){
 
-  n_draws <- nrow(posterior)
-  n_rows <- nrow(model_matrix)
-  n_columns <- ncol(model_matrix)
-  output <- matrix(0, nrow = n_rows, ncol = n_draws)
-  for(column in seq_len(n_columns)){
-    coefficient_matrix <- posterior[, coefficient_names[, column], drop = FALSE]
-    output <- output +
-      t(coefficient_matrix[, group_map, drop = FALSE]) *
-      matrix(model_matrix[, column], nrow = n_rows, ncol = n_draws)
-  }
-
-  output
+  .bt_random_effect_block_contribution(model_matrix, group_map, function(column){
+    posterior[, coefficient_names[, column], drop = FALSE]
+  })
 }
 
 .bt_random_effect_new_level_contribution_sample <- function(random_term,

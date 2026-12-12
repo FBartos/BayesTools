@@ -140,7 +140,7 @@
       ), "target")
       return(plan)
     }
-    quantities  <- parameter_catalog(provider[["fit"]], transform_scaled = plan[["transform_scaled"]])[["quantities"]]
+    quantities  <- parameter_catalog(provider[["fit"]], transform_scaled = plan[["transform_scaled"]], apply_modifiers = FALSE)[["quantities"]]
     fixed_value <- stats::setNames(
       quantities[["fixed_value"]][match(levels[["quantity_id"]], quantities[["quantity_id"]])],
       levels[["level"]]
@@ -444,7 +444,7 @@
   fit          <- provider[["fit"]]
   coefficients <- forms[[1L]][["coefficients"]]
   rows         <- match(names(coefficients), levels[["level"]])
-  quantities   <- parameter_catalog(fit, transform_scaled = plan[["transform_scaled"]])[["quantities"]]
+  quantities   <- parameter_catalog(fit, transform_scaled = plan[["transform_scaled"]], apply_modifiers = FALSE)[["quantities"]]
   level_rows   <- quantities[match(levels[["quantity_id"]][rows], quantities[["quantity_id"]]), , drop = FALSE]
 
   label <- .hypothesis_model_R2_combination_label(written, plan)
@@ -498,7 +498,7 @@
     selector          = target
   )))
   selection <- .bt_parameter_selection_new(
-    parameter_catalog(fit, transform_scaled = plan[["transform_scaled"]]),
+    parameter_catalog(fit, transform_scaled = plan[["transform_scaled"]], apply_modifiers = FALSE),
     quantity
   )
   selected <- list(
@@ -603,7 +603,7 @@
   plan[["kind"]]  <- "R2_levels"
   plan[["route"]] <- "R2_levels"
   plan[["group"]] <- paste("R2_levels", parameter, sep = "\r")
-  quantities <- parameter_catalog(fit)[["quantities"]]
+  quantities <- parameter_catalog(fit, apply_modifiers = FALSE)[["quantities"]]
   rows       <- match(referenced, levels[["level"]])
   level_rows <- quantities[match(levels[["quantity_id"]][rows], quantities[["quantity_id"]]), , drop = FALSE]
   free       <- !levels[["fixed"]][rows]
@@ -639,7 +639,7 @@
   }
 
   # the joint draws of the levels, within the inclusion event of the term
-  catalog    <- parameter_catalog(fit)
+  catalog    <- parameter_catalog(fit, apply_modifiers = FALSE)
   selections <- lapply(level_rows[["quantity_id"]], function(quantity_id) {
     .bt_parameter_selection_new(catalog, quantities[quantities[["quantity_id"]] == quantity_id, , drop = FALSE])
   })

@@ -96,12 +96,10 @@ test_that("a fixed share cannot declare a range of initial values", {
   expect_s3_class(R2_random(fixed_share = list(x = prior("beta", list(2, 2)))), "R2_random")
 })
 
-test_that("a split refuses gates, dilution, kernels and other conventions", {
+test_that("a split refuses dilution, kernels and other conventions", {
 
   refused <- list(
-    list(inclusion = prior("spike", list(0.5))),
     list(dilution = 1),
-    list(total = prior_spike_and_slab(prior("beta", list(1, 1)), prior_inclusion = prior("spike", list(0.5)))),
     list(model = R2_model(law = "normal")),
     list(model = R2_model(law = "laplace")),
     list(model = R2_model(convention = "linked")),
@@ -124,8 +122,6 @@ test_that("formulas with random effects refuse unsupported owners and blocks", {
     a = prior_R2(terms = "x", random = R2_random()), b = prior_R2(terms = "z", random = R2_random())),
     prior_random = prior_random()), "Only one R-squared budget", class = "BayesTools_R2_random_unavailable")
   refusals <- list(
-    list(~ x + cs(f | g)),
-    list(~ x + ar1(f | g)),
     list(~ x + id(1 + x | g)),
     list(~ x + diag(1 + x | g, hom = TRUE)),
     list(~ x + (1 | g), prior_random(sd = sd_prior)),
@@ -147,8 +143,8 @@ test_that("formulas with random effects refuse unsupported owners and blocks", {
   K <- diag(nlevels(data$g)) + 0.2
   dimnames(K) <- list(levels(data$g), levels(data$g))
   formula <- random_effects_formula(~ (1 | g), group_covariance = random_group_covariance(K, scale = "none"))
-  expect_error(.R2_random_compile(formula, data = data), "known between-group covariance",
-               class = "BayesTools_R2_random_unavailable")
+  result <- .R2_random_compile(formula, data = data)
+  expect_equal(.R2_random_block(result, "g")$term$sd_binding$R2$second_moments[["intercept"]], 1.2)
   # a random slope of a term outside the budget
   expect_error(JAGS_formula(~ x + z + (1 + z | g), "mu", data, list(intercept = prior("normal", list(0, 1)),
     z = prior("normal", list(0, 1)), R2 = prior_R2(random = R2_random())), prior_random = prior_random()),
@@ -236,8 +232,7 @@ test_that("named concentrations of a split must name its units in every formula"
     R2 = prior_R2(terms = c("x", "z"), allocation = R2_dirichlet(c(x = 2, z = 1, bogus = 3)), random = R2_random()))),
     "must be named by the units", class = "BayesTools_R2_invalid")
   # declared terms that the formula lacks or excludes are valid names whose
-  # concentrations are unused, with or without random effects (under
-  # gate_action = "redistribute"; "remove" refuses absent terms of a split)
+  # concentrations are unused under gate_action = "redistribute"
   declared <- prior_R2(terms = c("x", "z"), allocation = R2_dirichlet(c(z = 3, random_intercept = 4, x = 2)),
                        gate_action = "redistribute", random = R2_random())
   result <- .R2_random_compile(~ x + (1 | g), budget = declared)
@@ -535,12 +530,12 @@ test_that("a point fixed share of one gives zero SDs and of zero a zero coeffici
   expect_true(all(draws[, "mu_x"] != 0))
 })
 
-test_that("prior laws of terms with random slopes and of owned SDs are unavailable, draws are not", {
+test_that("a term with a random slope integrates the independent fixed share", {
 
   result <- .R2_random_compile(~ x + z + (1 + x | g))
   prior_x <- result$prior_list$mu_x
-  expect_error(mpdf(prior_x, 0.1), class = "BayesTools_R2_density_unavailable")
-  expect_error(mquant(prior_x, 0.5), class = "BayesTools_R2_density_unavailable")
+  expect_true(is.finite(mpdf(prior_x, 0.1)))
+  expect_equal(mquant(prior_x, 0.5), 0)
   expect_length(rng(prior_x, 10), 10)
   # a term without random slopes keeps its law
   expect_true(is.finite(mpdf(result$prior_list$mu_z, 0.1)))
@@ -566,7 +561,7 @@ test_that("fitted budgets report the split, derive the owned SDs and recompute t
     "(mu) R2[share: x]", "(mu) R2[share: random_intercept]", "(mu) R2[fixed share: x]",
     "(mu) R2[weight: random_intercept, g]", "(mu) R2[weight: random_intercept, k]", "(mu) R2{marginal}"))
   posterior <- as.matrix(.fit_to_posterior(fit))
-  catalog <- parameter_catalog(fit)
+  catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
   draws_of <- function(alias) as.numeric(as.matrix(parameter_draws(fit, parameter_catalog_resolve(catalog, alias = alias))))
   eta <- posterior[, paste0("prior_par_eta_mu_R2_children_random_intercept[", 1:2, "]")]
   expect_equal(draws_of("(mu) R2[weight: random_intercept, k]"), unname(eta[, 2] / rowSums(eta)), tolerance = 1e-12)
@@ -581,8 +576,10 @@ test_that("fitted budgets report the split, derive the owned SDs and recompute t
   expect_true(all(sd_rows$source_type == "composite"))
   # (on the original scale of the standardized slope)
   expect_equal(draws_of("(mu) g: sd(x)"), unname(posterior[, "mu__xREx__g_x"]) / stats::sd(data$x), tolerance = 1e-12)
-  expect_error(parameter_prior_density(fit, parameter_catalog_resolve(catalog, alias = "(mu) g: sd(x)")),
-               class = "BayesTools_R2_density_unavailable")
+  density <- parameter_prior_density(fit, parameter_catalog_resolve(catalog, alias = "(mu) g: sd(x)"))
+  expect_true(prior_density_ordinate(density, 0.2)$exact)
+  expect_error(parameter_prior_density(fit, parameter_catalog_resolve(catalog, alias = "(mu) g: sd(intercept)")),
+               "rescaling of one budget leaf", class = "BayesTools_R2_density_unavailable")
   table <- runjags_estimates_table(fit)
   expect_true(all(c("(mu) R2{marginal}", "(mu) R2[weight: random_intercept, g]", "(mu) R2[fixed share: x]",
                     "(mu) g: sd(x)", "(mu) g: sd(intercept)", "(mu) k: sd(intercept)") %in% rownames(table)))

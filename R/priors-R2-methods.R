@@ -8,7 +8,7 @@
 .bt_R2_term_functional <- function(prior, L){
 
   .bt_R2_require_bound(prior)
-  .bt_R2_random_term_law_unavailable(prior)
+  .bt_R2_source_term_law_unavailable(prior)
   L <- as.numeric(L)
   if(length(L) != prior$d){
     stop("Internal R2 functional dimension does not match the term.", call. = FALSE)
@@ -30,7 +30,7 @@
     unit <- prior$units[coordinate]
     d <- 1L
   }
-  .bt_R2_functional_spec(
+  spec <- .bt_R2_functional_spec(
     law     = prior$law,
     a       = shapes$a,
     b       = shapes$b,
@@ -40,6 +40,10 @@
     d       = d,
     scale   = scale
   )
+  if(!is.null(prior$fixed_share_name)){
+    spec <- .bt_R2_split_functional(spec, prior$fixed_share_prior)
+  }
+  spec
 }
 
 # The rows whose marginals the marginal methods describe: the coefficient of a
@@ -71,13 +75,18 @@
   if(!is.null(prior$functional_L)){
     if(.bt_R2_term_has_core(prior)){
       spec <- .bt_R2_term_gated_specs(prior, prior$functional_L)
+      if(!is.null(prior$applied_scale)){
+        for(i in seq_along(spec$specs)) spec$specs[[i]]$applied_scale <- prior$applied_scale
+      }
       if(isTRUE(prior$gated_slab)){
         spec$weights <- spec$weights / sum(spec$weights)
         spec$atom <- 0
       }
       return(spec)
     }
-    return(.bt_R2_term_functional(prior, prior$functional_L))
+    spec <- .bt_R2_term_functional(prior, prior$functional_L)
+    spec$applied_scale <- prior$applied_scale
+    return(spec)
   }
   rows <- .bt_R2_marginal_rows(prior)
   rows <- rows[rowSums(abs(rows)) > 0, , drop = FALSE]
@@ -103,6 +112,41 @@
     return(spec)
   }
   specs[[1L]]
+}
+
+# Only a bound scalar or an explicit projection has its own univariate
+# law. Gates with an atom are decomposed into their spike and slab first.
+.bt_R2_scalar_law <- function(prior){
+
+  is.prior.R2(prior) && isTRUE(prior$bound) &&
+    (!is.null(prior$functional_L) || (prior$d == 1L && !is.prior.factor(prior))) &&
+    !.bt_R2_fixed_zero(prior) && !identical(.bt_R2_term_variance_source(prior)$kind, "parameter") &&
+    (isTRUE(prior$gated_slab) || !.bt_R2_term_closable(prior))
+}
+
+# Collect the outer quadrature work for this request only. The reported
+# error is an estimate based on QUADPACK's largest relative piece error,
+# not an enclosure of any nested kernel approximation.
+.bt_R2_scalar_evaluation <- function(spec){
+
+  diagnostics <- new.env(parent = emptyenv())
+  diagnostics$evaluations <- 0
+  diagnostics$pieces <- 0L
+  diagnostics$relative <- 0
+  if(inherits(spec, "BayesTools_R2_functional_mixture")){
+    spec$specs <- lapply(spec$specs, function(part){
+      part$diagnostics <- diagnostics
+      part
+    })
+  }else{
+    spec$diagnostics <- diagnostics
+  }
+  list(spec = spec, integration = function(scale){
+    if(!diagnostics$pieces) return(NULL)
+    list(kind = "R2_coefficient", exact = FALSE, converged = TRUE, message = "OK",
+         absolute_error = diagnostics$relative * scale, error_bound = .bt_R2_density_tolerance * scale,
+         evaluations = diagnostics$evaluations, budget = NA_real_, pieces = diagnostics$pieces)
+  })
 }
 
 # Draws of the term coefficients (rows) through the registered node, from
@@ -140,6 +184,7 @@
 .bt_R2_rng <- function(prior, n, transform_factor_samples = TRUE){
 
   values <- if(.bt_R2_term_has_core(prior)) .bt_R2_gated_term_rng(prior, n) else .bt_R2_term_rng(prior, n)
+  if(!is.null(prior$applied_scale)) values <- values * rng(prior$applied_scale, n)
   if(!is.null(prior$functional_L)){
     return(as.vector(matrix(values, nrow = n) %*% prior$functional_L))
   }
@@ -206,13 +251,14 @@
 # combined with terms outside its budget, keeps its exact marginal law.
 .bt_R2_check_linear_groups <- function(groups){
 
+  .bt_fi_check_linear_groups(groups)
   budget <- vapply(groups, function(group){
     prior <- group$prior
     if(is.prior.R2(prior)){
       return(prior$total_name)
     }
     if(.bt_R2_is_budget_prior(prior)){
-      return(sub("_allocation$", "", group$parameter))
+      return(.bt_R2_budget_total_name(prior, group$parameter))
     }
     NA_character_
   }, character(1))
@@ -235,7 +281,7 @@
 
   weights <- weights[is.finite(weights) & weights != 0]
   if(length(weights) == 0L || !any(vapply(prior_list, function(prior){
-    is.prior.R2(prior) || .bt_R2_is_budget_prior(prior)
+    is.prior.R2(prior) || .bt_R2_is_budget_prior(prior) || !is.null(.bt_fi_info(prior))
   }, logical(1)))){
     return(invisible(TRUE))
   }
@@ -249,11 +295,17 @@
   if(!identical(method, "rng")){
     .bt_R2_source_term_law_unavailable(prior)
   }
-  if(!method %in% c("rng", "mean")){
-    .bt_R2_random_term_law_unavailable(prior)
-  }
   if(method %in% c("cdf", "ccdf", "pdf", "lpdf", "quant")){
     .bt_R2_joint_refusal(prior, switch(method, quant = "quantile functions", paste0(method, "s")))
+  }
+  if(method != "rng" && .bt_R2_fixed_zero(prior)){
+    return(switch(method,
+      cdf = , mcdf = ppoint(value, location = 0),
+      ccdf = , mccdf = ppoint(value, location = 0, lower.tail = FALSE),
+      pdf = , mpdf = dpoint(value, location = 0),
+      lpdf = , mlpdf = dpoint(value, location = 0, log = TRUE),
+      quant = , mquant = qpoint(value, location = 0),
+      mean = , var = 0))
   }
   switch(
     method,
@@ -275,7 +327,7 @@
     }else{
       .bt_R2_spec_quantile(.bt_R2_marginal_spec(prior), as.vector(value))
     },
-    mean = .bt_R2_term_mean(prior),
+    mean = if(!is.null(prior$applied_scale) && !is.finite(mean(prior$applied_scale))) NaN else .bt_R2_term_mean(prior),
     var = .bt_R2_spec_variance(.bt_R2_marginal_spec(prior)),
     stop("Internal R2 prior method '", method, "' is unknown.", call. = FALSE)
   )
@@ -300,7 +352,8 @@
     core <- terms[[1L]]$core
   }
   if(is.prior.R2_budget(core)){
-    draws <- .bt_R2_core_draws(core, n)
+    draws <- if(is.null(.bt_fi_info(core))) .bt_R2_core_draws(core, n) else
+      .bt_fi_core_draws(core, n, registry)
     for(term_name in names(terms)){
       directions <- matrix(.bt_R2_direction_rng(terms[[term_name]]$law, n * terms[[term_name]]$d), nrow = n)
       colnames(directions) <- .bt_R2_direction_coordinates(terms[[term_name]], term_name)
@@ -397,6 +450,11 @@
 
   if(is.prior.R2_budget(prior)){
     draws <- .bt_R2_budget_registry_draws(registry, prior_list, param_name, n)
+    if(!is.null(prior$split)){
+      # Fixed shares and child weights are emitted by their own entries.
+      columns <- unlist(.bt_R2_core_nodes(prior), use.names = FALSE)
+      return(draws[, colnames(draws) %in% columns, drop = FALSE])
+    }
     return(draws[, !grepl("^prior_par_z_", colnames(draws)), drop = FALSE])
   }
   if(.bt_R2_is_budget_prior(prior)){

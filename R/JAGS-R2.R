@@ -164,7 +164,8 @@
 # unavailable.
 .bt_R2_core_bridgeable <- function(core){
 
-  .bt_R2_removes(core) && core$gates$K == 0L && is.null(core$gates$spike) && is.null(core$gates$dilution)
+  (.bt_R2_removes(core) || !is.null(core$split)) && core$gates$K == 0L &&
+    is.null(core$gates$spike) && is.null(core$gates$dilution)
 }
 
 .bt_R2_core_bridge_coordinates <- function(core, what = "Bridge sampling"){
@@ -226,6 +227,13 @@
     if(any(!is.finite(eta)) || any(eta < 0) || any(!is.finite(all_eta)) || any(all_eta <= 0)){
       .bt_R2_stop_state("R-squared budget allocation gamma coordinates must be finite and nonnegative with positive row sums.")
     }
+    if(!is.null(core$split)){
+      split <- .bt_R2_split_values(core$split, samples)
+      total <- .bt_R2_split_total(core$split, r, split$S)
+      out <- stats::setNames(list(total), nodes$total)
+      if(!is.null(nodes$full)) out[[nodes$full]] <- r
+      return(out)
+    }
     total <- if(!any(present)){
       0 * r
     }else if(core$n_units == 1L){
@@ -254,7 +262,8 @@
 
 .JAGS_marglik_parameters.R2_budget <- function(samples, core){
 
-  coordinates <- .bt_R2_core_bridge_coordinates(core, "The marginal likelihood")
+  coordinates <- unique(c(.bt_R2_core_bridge_coordinates(core, "The marginal likelihood"),
+                           .bt_R2_split_dependencies(core$split)))
   .bt_R2_core_bridge_values(core)(.bt_R2_core_row(samples, coordinates))
 }
 
@@ -262,11 +271,12 @@
 
   force(core)
   coordinates <- .bt_R2_core_bridge_coordinates(core)
+  parameters <- unique(c(coordinates, .bt_R2_split_dependencies(core$split)))
   log_prior <- .bt_R2_core_log_prior_rows(core)
   values <- .bt_R2_core_bridge_values(core)
   list(
     log_prior = function(samples) log_prior(.bt_R2_core_row(samples, coordinates)),
-    parameters = function(samples) values(.bt_R2_core_row(samples, coordinates))
+    parameters = function(samples) values(.bt_R2_core_row(samples, parameters))
   )
 }
 

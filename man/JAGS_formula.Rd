@@ -49,7 +49,9 @@ applies when \code{formula_scale} standardizes the predictor, which makes
 it numeric. Otherwise convert the predictor to a factor or to numeric 0/1.}
 
 \item{prior_list}{named list of prior distribution of parameters specified within
-the \code{formula}. The name \code{"intercept"} is reserved for the intercept:
+the \code{formula}. A named \code{\link[=formula_inclusion]{formula_inclusion()}} entry can gate whole
+terms and apply dilution jointly with existing inclusion priors.
+The name \code{"intercept"} is reserved for the intercept:
 no other predictor or prior name may contain the substring \code{"intercept"}.
 When suppressing the intercept in the formula, an
 "intercept" prior can be explicitly specified; otherwise,
@@ -68,7 +70,9 @@ object; in that case it is evaluated only if a missing factor term needs the
 default.}
 }
 These default priors allow for more concise specification when many predictors
-share the same prior distribution. For continuous formula terms,
+share the same prior distribution. A named \code{\link[=prior_g]{prior_g()}} group gives
+several continuous terms a joint prior based on their centred design.
+For continuous formula terms,
 \code{prior_none()} is canonicalized to a point prior at zero. On a factor
 term, a point prior at zero or \code{prior_none()} fixes every coefficient
 at zero, declares no contrast, and takes no part in the coding of the
@@ -395,16 +399,30 @@ records the multiplier of each column's SD (\code{sd_multiply_by}). On a
 correlation, allocation weight or inclusion prior, or a component of a
 prior, the attribute is refused with class
 \code{BayesTools_random_effects_multiply_by} (see \code{\link[=prior_random]{prior_random()}}).
-Continuous fixed-effect terms must expand to one design-matrix column.
-Matrix-valued continuous predictors are not currently supported.
 Fixed formulas support literal data-column names and standard formula
 operators, including interaction expansion such as \code{(x + z)^2} with
-literal whole degrees from 2 through \code{.Machine$integer.max}. This is
-formula expansion, not arithmetic powers; \code{I(x^2)} remains unsupported.
+literal whole degrees from 2 through \code{.Machine$integer.max}.
 Degree 0 or 1 and symbolic degrees retain the base-R formula refusal.
-Dot expansion, \code{offset()}, inline transformations, and
-arbitrary calls are rejected; create explicit data columns for transformed
-predictors. The BayesTools \code{expression(...)} facility accepts finite
+
+A numeric column can enter as \code{log(x)}, \code{I(x^2)} or
+\code{poly(x, degree)}. Supply a positive integer literal for the degree.
+The logarithm needs positive values. The default polynomial basis is
+orthogonal on the training rows, as in \code{\link[stats:poly]{stats::poly()}}. Prediction uses
+the fitted basis even on a single new row. Use \code{raw = TRUE} for
+powers of the original column. A polynomial is one term, with one
+coefficient per column. For example, assign a prior to \code{"poly(x, 2)"}
+with \code{prior("mnormal", list(mean = 0, sd = 1, K = 2))} or include
+the term in a \code{\link[=prior_R2]{prior_R2()}} budget. A budget gate controls the whole
+polynomial. A polynomial with multiple columns cannot share a term with
+a factor. Other matrix-valued predictors are unavailable.
+
+Name each transformed predictor by its formula label in the prior list
+and in a named \code{formula_scale} list. Standardization follows the
+transformation, separately for each basis column. Original-scale designs
+and coefficients refer to the unstandardized transformed predictors.
+\code{\link[=JAGS_parameter_names]{JAGS_parameter_names()}} gives the corresponding JAGS names.
+Unsupported calls, dot expansion and \code{offset()} are rejected.
+The BayesTools \code{expression(...)} facility accepts finite
 numeric constants, formula or model data, JAGS-style \code{i} indexing,
 sampled scalar or one-dimensional indexed parameters, arithmetic operators,
 and \code{abs()}, \code{exp()}, \code{log()}, or \code{sqrt()}. Expressions
@@ -415,9 +433,8 @@ likelihood reconstruction. Parameter dependencies must be owned by a prior
 or declared through \code{add_parameters}; opaque deterministic nodes and
 formula-output dependencies are rejected by \code{JAGS_fit()} because their
 defining JAGS graph is unavailable during replay.
-Random-effect predictors likewise support literal data-column names and
-formula operators, but not inline transformations or arbitrary calls.
-Create transformed random slopes as explicit data columns. Grouping terms
+Random-effect coefficient formulas also support \code{log(x)} and
+\code{I(x^2)}. Polynomial random slopes are unavailable. Grouping terms
 support variables, \code{:} interactions, and \code{/} nesting.
 
 Random-effect structures have two left-side grammars. \code{id()}, \code{diag()}, and
@@ -495,6 +512,8 @@ omitted lower-order term, is refused with class
 \item \code{"homogeneous_scaled_block"}: a homogeneous-SD random block with
 a standardized slope (see Details; the fields \code{parameter} and
 \code{coordinates} name the formula parameter and the shared SD).
+\item \code{"inline_predictor"}: an invalid transformation, a nonfinite
+value or a prior incompatible with the polynomial dimension.
 \item \code{"basis_dependent_factor_prior"}: the prior of an interaction
 term of two or more factors, of which at least one is coded by a
 mean-difference or orthonormal contrast, depends on the basis of that

@@ -38,7 +38,7 @@ skip_if_not_installed("rjags")
     chains = 1, adapt = 100, burnin = 200, sample = 1000, seed = 3, silent = TRUE)
 }
 .R2_levels_certification_draws <- function(fit, aliases){
-  catalog <- parameter_catalog(fit)
+  catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
   vapply(aliases, function(alias){
     as.numeric(as.matrix(parameter_draws(fit, parameter_catalog_resolve(catalog, alias = alias))))
   }, numeric(nrow(as.matrix(BayesTools:::.fit_to_posterior(fit)))))
@@ -49,7 +49,8 @@ test_that("a contrast of the cells of a budget interaction is tested on its exac
 
   fit <- .R2_levels_certification_fit(prior_R2(model = R2_model(contrast = "treatment")), ~ x + f * g)
   statement <- "f:g[f=b, g=v] - f:g[f=c, g=v] > 0.35"
-  result    <- hypothesis_BF(fit, statement, n_samples = 2, seed = 1, include_probabilities = TRUE)
+  result    <- hypothesis_BF(fit, statement, n_samples = 2, seed = 1, include_probabilities = TRUE,
+                             apply_modifiers = FALSE)
   reference <- .R2_levels_certification_references$interaction
   expect_lt(abs(result$prior_prob_alt - reference[["p"]]), 4 * reference[["se"]])
   draws <- .R2_levels_certification_draws(fit, c("f:g[f=b, g=v]", "f:g[f=c, g=v]"))
@@ -61,7 +62,8 @@ test_that("a contrast of factor levels of a budget that owns a random intercept 
   fit <- .R2_levels_certification_fit(prior_R2(random = R2_random(), model = R2_model(contrast = "meandif")),
                                       ~ x + f + (1 | grp), random = prior_random())
   statement <- "f[b] - f[c] > 0.35"
-  result    <- hypothesis_BF(fit, statement, n_samples = 2, seed = 1, include_probabilities = TRUE)
+  result    <- hypothesis_BF(fit, statement, n_samples = 2, seed = 1, include_probabilities = TRUE,
+                             apply_modifiers = FALSE)
   reference <- .R2_levels_certification_references$random
   expect_lt(abs(result$prior_prob_alt - reference[["p"]]), 4 * reference[["se"]])
   draws <- .R2_levels_certification_draws(fit, c("f[b]", "f[c]"))

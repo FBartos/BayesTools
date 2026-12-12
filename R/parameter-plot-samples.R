@@ -11,8 +11,8 @@
 #' @param conditional Whether to condition on its declared inclusion event.
 #' @param transform_scaled Whether to request the original predictor scale.
 #'   A pure rescaling of an R2 term transforms the draws, their weights on
-#'   the fitted coordinates, and their prior together. The coefficient
-#'   remains in residual-SD units per original predictor unit.
+#'   the fitted coordinates, and their prior together. For residual-SD
+#'   units, select the declared coefficient and set `apply_modifiers = FALSE`.
 #'   When an original-scale R2 coefficient mixes dependent fitted terms with
 #'   no supported prior law, the method raises `BayesTools_R2_density_unavailable`.
 #'   An ordinary scalar fixed coefficient is transformed using the formula
@@ -20,32 +20,33 @@
 #'   display route raises `BayesTools_parameter_plot_scale_unavailable`.
 #'   Use `FALSE` for the fitted scale. Budget shares, totals and rates are unitless.
 #' @param apply_modifiers Whether to request the quantity with the formula
-#'   modifiers of its prior (`multiply_by`) applied. Plots of applied
-#'   quantities arrive in a later version: `TRUE` is refused for a fit that
-#'   declares a modifier (class `BayesTools_apply_modifiers_unsupported`), as
-#'   is a selection of an applied quantity; a fit without one, and the
-#'   quantities of an applied selection that no modifier changes, give the
-#'   declared result. The samples of a fit that declares a modifier record it
-#'   (draw metadata `declared_modifiers`), so that
-#'   `ensemble_estimates_table(apply_modifiers = TRUE)` refuses them.
+#'   modifiers of its prior (`multiply_by`) applied. Either `TRUE` or a
+#'   selection of an applied quantity requests a plot in those units.
+#'   The samples include the prior curve when its law is available.
 #' @return A named `as_mixed_posteriors` list with one scalar posterior.
 #' @seealso [parameter_mixed_posterior()], [parameter_relationships()]
 #' @export
 parameter_plot_samples <- function(fit, selection, conditional = FALSE, transform_scaled = TRUE,
-                                   apply_modifiers = FALSE){
+                                   apply_modifiers = TRUE){
 
   if(!inherits(fit, "BayesTools_fit")){
     stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
   }
   apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "parameter_plot_samples()", fit)
-  .bt_parameter_selection_scale(fit, selection)
-  selection <- .bt_apply_modifiers_declared_selection(fit, selection, "parameter_plot_samples()")
+  view <- .bt_applied_selection(fit, selection, transform_scaled, apply_modifiers)
+  selection <- view$selection
   values <- parameter_mixed_posterior(fit, selection, conditional = conditional,
                                       transform_scaled = transform_scaled,
                                       apply_modifiers = FALSE)
   q <- selection$quantities
   key <- q$extraction_key[[1L]]
   name <- q$canonical_name
+  if(identical(selection$modifiers, "applied")){
+    out <- stats::setNames(list(values), name)
+    attr(out, "prior_list") <- stats::setNames(list(prior_none()), name)
+    class(out) <- c("as_mixed_posteriors", "mixed_posteriors", "list")
+    return(.bt_apply_modifiers_mark_source(.bt_meta_set(out, "apply_modifiers", TRUE), fit))
+  }
   factor <- 1
   if(transform_scaled && identical(q$owner_type, "r2_budget")){
     if(identical(q$quantity, "coefficient")){
@@ -80,5 +81,9 @@ parameter_plot_samples <- function(fit, selection, conditional = FALSE, transfor
   }
   attr(out, "prior_list") <- stats::setNames(list(prior_none()), name)
   class(out) <- c("as_mixed_posteriors", "mixed_posteriors", "list")
+  if(view$applied){
+    out[[1L]] <- .bt_meta_set(out[[1L]], "apply_modifiers", TRUE)
+    return(.bt_apply_modifiers_mark_source(.bt_meta_set(out, "apply_modifiers", TRUE), fit))
+  }
   .bt_apply_modifiers_mark_source(.bt_apply_modifiers_mark_declared(out), fit)
 }

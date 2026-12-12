@@ -541,8 +541,18 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   # switch, .hypothesis_model_apply_modifiers()); a key of every cached
   # extraction, as the scale is
   plan[["apply_modifiers"]] <- isTRUE(provider[["apply_modifiers"]])
+  if(plan[["apply_modifiers"]] && inherits(provider[["fit"]], "BayesTools_fit")){
+    plan <- .hypothesis_applied_statement(plan, provider[["fit"]])
+  }
   plan[["written"]] <- .hypothesis_model_written_name(selected)
-  plan  <- if (identical(entry[["role"]], "R2_factor_levels")) {
+  if(isTRUE(plan$applied_region)){
+    region <- plan
+    region$refs <- region$refs[0, , drop = FALSE]
+    region <- .hypothesis_model_plan_applied(region, provider, metadata, cache)
+  }
+  plan  <- if (isTRUE(plan[["applied_law"]])) {
+    .hypothesis_model_plan_applied(plan, provider, metadata, cache)
+  } else if (identical(entry[["role"]], "R2_factor_levels")) {
     .hypothesis_model_plan_R2_levels(plan, provider, metadata, cache)
   } else if (random) {
     .hypothesis_model_catalog_labels(
@@ -553,10 +563,49 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   } else {
     .hypothesis_model_plan_scalar(plan, provider, cache)
   }
+  if(isTRUE(plan$applied_region)){
+    if(is.null(plan$refusal)) plan$refusal <- region$refusal
+    if(is.null(plan$refusal) && (!plan$route %in% c("scalar", "random", "combination", "levels") ||
+       !identical(plan$conditional, region$conditional) || !is.null(plan$evaluation$parameter))){
+      .bt_apply_modifiers_unsupported("hypothesis_BF()", "the nested point and applied region need different routes")
+    }
+    # The declared planner may canonicalize the contrast (including
+    # changing its divisor). Keep the applied region's own comparison.
+    plan$region_posterior <- list(posterior = region$draws$posterior, parameter = region$parameter,
+      statement = region$hypothesis$statements[[1L]])
+    plan$group <- paste(plan$group, "applied_region", rlang::hash(region$hypothesis), sep = "\r")
+  }
   # statements that write their quantity differently are evaluated apart, so
   # that the lines under the table name it as each statement does
   plan[["group"]] <- paste(plan[["group"]], .hypothesis_model_written_label(plan), sep = "\r")
 
+  # A scalar marginal of a joint budget is not its conditional density
+  # given the other fitted coordinates. Primitive ordinate backends have
+  # no joint-budget target. Region tests use the marginal law directly.
+  if(isTRUE(plan$point) && is.null(plan$method_refusals$ordinate)){
+    priors <- attr(provider$fit, "prior_list", exact = TRUE)
+    weights <- c(list(plan$weights), lapply(plan$targets, function(target) target$spec$weights))
+    coordinates <- unlist(lapply(weights, function(w) names(w)[w != 0]), use.names = FALSE)
+    parameters <- unique(c(parameter, sub("\\[[0-9]+\\]$", "", coordinates)))
+    owners <- priors[intersect(names(priors), parameters)]
+    budget <- identical(entry$role, "R2_factor_levels") ||
+      (identical(entry$source, "BayesTools::r2_budget") && identical(entry$quantity, "coefficient")) ||
+      any(vapply(owners, function(owner){
+        is.prior.R2(owner) && (owner$n_units > 1L || owner$d > 1L ||
+          !is.null(owner$fixed_share_name) || .bt_R2_term_has_core(owner))
+      }, logical(1)))
+    shared_g <- any(vapply(owners, function(owner){
+      group <- .bt_g_block(owner)
+      !is.null(group) && (!is.prior.point(group$g) || any(group$gated) ||
+        any(group$gram[lower.tri(group$gram)] != 0))
+    }, logical(1)))
+    if(budget || shared_g){
+      kind <- if(budget) "joint R-squared budget" else "shared g prior"
+      plan$method_refusals$ordinate <- .hypothesis_model_cause_refusal(
+        paste0("A ", kind, " has no independent scalar conditional prior. Use density_method = 'KDE'."),
+        "random_target")
+    }
+  }
   .hypothesis_model_plan_finish(plan)
 }
 

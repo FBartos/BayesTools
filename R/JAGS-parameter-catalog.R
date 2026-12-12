@@ -64,9 +64,22 @@
 #' zero (the term closed) and are tested on these quantities; the levels and
 #' coded coefficients of an exact-law factor have a catalog prior law, including
 #' under gating. For the normal and Laplace kernels, a level that combines
-#' several coded coefficients has no supported marginal prior law. R-squared quantities record
+#' several coded coefficients has no supported marginal prior law.
+#'
+#' The quantity `r2(x)` is the realized total times the normalized share of
+#' term `x` among open terms. It is zero when closed. In a split budget,
+#' `r2(x, fixed)` and `r2(x, random)` give the two parts, `r2(x | g)` the
+#' random slope in block `g`, and `r2(1)` and `r2(1 | g)` the random
+#' intercepts together or in that block. These are allocated contributions,
+#' which need not equal empirical variances when predictors are correlated.
+#' A budget allocating an external SD has no R-squared total or contributions.
+#' [hypothesis_BF()] accepts these names for regions and interior points,
+#' conditioning on term inclusion by default. Use `conditional = FALSE`
+#' for the model-averaged distribution, including any atom at zero.
+#'
+#' R-squared quantities record
 #' `owner_type = "r2_budget"`, the declared budget in `owner_name`, and their
-#' `quantity` (total, share, term or budget inclusion, inclusion rate, or
+#' `quantity` (total, share, explained, term or budget inclusion, inclusion rate, or
 #' coefficient). The budget total is the parent of its members. The level names of transformed summaries,
 #' `<parameter>[dif: level]`, and the row labels those summaries display,
 #' `(formula) term[dif: level]` and `term[dif: level]`, are aliases of the
@@ -100,6 +113,10 @@
 #' unit's quantity. Formula-prefix omission is accepted as an alias.
 #' Additional aliases are limited to genuine semantic equivalences, such as a
 #' CS/HCS pairwise correlation referring to its shared `cor`.
+#' A random coefficient can be selected by its grouping factor, for example
+#' \code{sd(1 | g)}, \code{sd(x | g)} or \code{cor(1, x | g)}, where
+#' \code{1} denotes the intercept. The block name can replace the group.
+#' A group alias shared by several blocks is ambiguous.
 #' Random-effect quantities also carry centrally generated simplified aliases.
 #' These remove a sole intercept argument and may omit a redundant owner, but
 #' are considered by resolvers only when `simplify_names = TRUE`.
@@ -216,10 +233,9 @@
 #'
 #' `parameter_prior_density()` constructs a deterministic
 #' `prior_linear_density` for supported map-defined quantities: fitted
-#' coordinates and factor levels (the weighted sum of their fitted
-#' coordinates under the fitted prior, whose `multiply_by` scales enter only
-#' the linear predictor; structural levels are point masses at their fixed
-#' value), one-to-one transformations, Dirichlet allocation marginals, and
+#' coordinates and factor levels (weighted sums of their fitted coordinates
+#' with `multiply_by` applied by default, or in the prior's units with
+#' `apply_modifiers = FALSE`), one-to-one transformations, Dirichlet allocation marginals, and
 #' allocation-derived component SDs. Variance proportions are conditional on
 #' an active allocation. They describe the relative gated weights, so their
 #' prior law is the same under every accepted scale prior, owned or external,
@@ -357,18 +373,18 @@
 #'   standardized predictors (`FALSE`), as for [parameter_mixed_posterior()].
 #' @param apply_modifiers for the catalog of a fitted model, whether its
 #'   quantities have the formula modifiers of their priors (`multiply_by`)
-#'   applied (`TRUE`) or are the declared parameters (`FALSE`, the default).
+#'   applied (`TRUE`, the default) or are the declared parameters (`FALSE`).
 #'   With `TRUE`, `parameter_draws()` of a selection from the catalog returns
 #'   a fixed coefficient or factor cell with a multiplier `m` as `m * beta`
 #'   (also the total of an ordered prior, the slab value of a spike-and-slab
 #'   prior or total, and the monitored components of a mixture), a
 #'   random-effect or allocated SD as `|m| * sd` and a
-#'   variance as `m^2 * var`, on either predictor scale. A fixed coefficient, factor cell
-#'   or intercept is its fitted coordinate in the catalogs of both predictor
-#'   scales, under either value (times its multiplier under `TRUE`, as its
-#'   display scale says); the original-scale coefficient with the modifiers
-#'   applied arrives in a later version, and `parameter_transform()` refuses
-#'   an applied fixed coefficient. A multiplier that is an
+#'   variance as `m^2 * var`, on either predictor scale. In a fit with
+#'   modifiers, `TRUE` with `transform_scaled = TRUE` maps the fixed
+#'   contributions to the original predictor scale, including centering
+#'   shifts in the intercept and lower-order terms. With `FALSE` or no
+#'   modifiers, fixed quantities in both catalogs keep their fitted
+#'   coordinates. A multiplier that is an
 #'   expression is evaluated per draw; a multiplier reads the draws and the
 #'   constants of the fit (its scalar data and point priors) on both
 #'   predictor scales. On the original scale, an SD that
@@ -396,7 +412,7 @@
 #'   zero, and not served as declared. An applied original-scale quantity of a block whose
 #'   original-scale map is not identified is refused (class
 #'   `BayesTools_formula_transform_unavailable`); variance and allocation
-#'   shares, quantities without a modifier, the intercepts, R-squared
+#'   shares, R-squared
 #'   quantities, indicators and inclusion quantities are unchanged. Identifiers, names and aliases are those of the declared
 #'   catalog; the display scale of an applied quantity names its multiplier.
 #'   A multiplier that is zero with positive prior probability (certified
@@ -404,11 +420,17 @@
 #'   that its design does not record are refused (classes
 #'   `BayesTools_apply_modifiers_gated` and `BayesTools_apply_modifiers_refit`);
 #'   the zero atom of an expression multiplier is not certified.
-#'   `parameter_prior_density()` and `parameter_transform()` of an applied
-#'   quantity, and the gate states of one whose atoms a multiplier could move,
-#'   arrive in a later version (class
-#'   `BayesTools_apply_modifiers_unsupported`); quantities without a modifier
-#'   give their declared results. [parameter_declared_prior()] always
+#'   `parameter_prior_density()` uses the law of the applied quantity.
+#'   For a projection of one [prior_R2()] term with a separate continuous
+#'   residual-scale prior, the density and interval probabilities integrate
+#'   over that prior, retaining the mass at zero of a closed term.
+#'   The default prior overlay for an applied budget coefficient spans
+#'   the posterior range and its reflection, so even diffuse scales can
+#'   be displayed. Supply `xlim` to choose another range.
+#'   An unsupported joint law raises `BayesTools_formula_measure_unavailable`.
+#'   `parameter_transform()` accepts constant scalar rescalings and refuses
+#'   a sampled multiplier (`BayesTools_apply_modifiers_unsupported`).
+#'   [parameter_declared_prior()] always
 #'   describes the declared parameter.
 #' @param catalog a `BayesTools_parameter_catalog` object.
 #' @param quantities quantity rows matching the quantity schema.
@@ -481,17 +503,16 @@ parameter_catalog <- function(object, ...){
 #' @rdname parameter_catalog
 #' @exportS3Method parameter_catalog BayesTools_fit
 parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE,
-                                             apply_modifiers = FALSE, ...){
+                                             apply_modifiers = TRUE, ...){
 
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
   check_bool(apply_modifiers, "apply_modifiers", allow_NA = FALSE)
   JAGS_validate_fit_contract(object, requires = "parameter_map")
   predictor_scale <- if(transform_scaled) "original" else "fitted"
   map <- if(transform_scaled) parameter_map(object) else .bt_parameter_fitted_map(object)
-  if(!apply_modifiers){
+  if(!.bt_apply_modifiers_resolve(apply_modifiers, "parameter_catalog()", object)){
     return(.bt_parameter_map_catalog(map, predictor_scale = predictor_scale))
   }
-  .bt_apply_modifiers_record_check(object)
 
   .bt_parameter_map_catalog(
     .bt_parameter_applied_map(object, map, predictor_scale),
@@ -577,7 +598,7 @@ parameter_catalog.BayesTools_fit <- function(object, transform_scaled = TRUE,
 # (a selection of either catalog of the fit) in the catalog of that fit.
 .bt_parameter_fitted_scale <- function(fit, selection){
 
-  # (the callers pass declared selections, .bt_apply_modifiers_declared_selection())
+  # The hypothesis provider supplies declared selections here.
   if(identical(.bt_parameter_selection_modifiers(selection), "applied")) stop("Internal error: an applied selection.", call. = FALSE)
   fitted  <- .bt_parameter_fitted_fit(fit)
   catalog <- .bt_parameter_map_catalog(parameter_map(fitted), predictor_scale = "fitted")
@@ -1067,7 +1088,7 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   }else if(is.null(model_samples)){
     .bt_parameter_draw_dependencies(object, .bt_parameter_draw_present_dependencies(object, key))
   }else{
-    if(key$type %in% c("R2_share", "R2_open", "R2_marginal", "R2_full") && is.matrix(model_samples) && is.numeric(model_samples)){
+    if(key$type %in% c("R2_share", "R2_open", "R2_marginal", "R2_full", "R2_part") && is.matrix(model_samples) && is.numeric(model_samples)){
       .bt_R2_require_columns(model_samples, key$dependencies)
     }
     .bt_parameter_draw_supplied_dependencies(
@@ -1103,6 +1124,8 @@ parameter_draws.BayesTools_fit <- function(object, selection,
       .bt_parameter_draw_ordered_allocation(object, key, model_samples)
     }else if(identical(key$type, "R2_share")){
       .bt_parameter_draw_R2_share(object, key, model_samples)
+    }else if(identical(key$type, "R2_part")){
+      .bt_parameter_draw_R2_part(object, key, model_samples)
     }else if(identical(key$type, "R2_marginal")){
       .bt_parameter_draw_R2_marginal(object, key, model_samples)
     }else if(identical(key$type, "R2_open")){
@@ -1141,9 +1164,6 @@ parameter_prior_density.BayesTools_fit <- function(
     tail_prob = .prior_linear_density_tail_prob(), ...){
 
   object <- .bt_parameter_selection_fit(object, selection)
-  # (the prior law of an applied quantity arrives in a later version)
-  selection <- .bt_apply_modifiers_declared_selection(object, selection, "parameter_prior_density()",
-                                                      needs = "prior density")
   if(nrow(selection$quantities) != 1L){
     stop("'selection' must contain exactly one parameter quantity.",
          call. = FALSE)
@@ -1172,6 +1192,10 @@ parameter_prior_density.BayesTools_fit <- function(
                                                  tail_prob,
                                                  conditional = FALSE){
 
+  modifier <- selection$quantities$extraction_key[[1L]]$modifier
+  if(!is.null(modifier) && !isTRUE(modifier$declared_law)){
+    return(.bt_applied_prior_density(object, selection$quantities, n_grid, tail_prob, conditional))
+  }
   # the random-effect quantities have the laws of their declared priors: the
   # 'multiply_by' multiplier of an SD prior scales only the random effects
   attr(object, "prior_list") <- .bt_random_effect_prior_list_declared(
@@ -1280,9 +1304,6 @@ parameter_prior_density.BayesTools_fit <- function(
   if(!identical(key$type, "random_summary")){
     return(NULL)
   }
-  # the SDs that an R-squared budget owns have no prior law in stage 1
-  .bt_R2_random_sd_law_unavailable(object, key)
-
   out <- .bt_parameter_prior_density_random_summary(
     object      = if(is.null(conditioned)) object else conditioned,
     quantity    = quantity,
@@ -2448,8 +2469,10 @@ parameter_prior_density.BayesTools_fit <- function(
     return(NA_real_)
   }
   components <- attr(prior, "components", exact = TRUE)
+  info <- .bt_fi_info(prior)
+  if(!is.null(info) && is.na(info$prob)) return(NA_real_)
   if(is.prior.spike_and_slab(prior)){
-    probability <- .bt_parameter_prior_density_inclusion_probability(
+    probability <- if(!is.null(info)) info$prob else .bt_parameter_prior_density_inclusion_probability(
       .get_spike_and_slab_inclusion(prior)
     )
     return(switch(
@@ -3784,16 +3807,34 @@ parameter_transform <- function(object, selection){
     stop("'object' must be a BayesTools fit.", call. = FALSE)
   }
   object <- .bt_parameter_selection_fit(object, selection)
-  # (the map of an applied quantity arrives in a later version)
-  selection <- .bt_apply_modifiers_declared_selection(object, selection, "parameter_transform()",
-                                                      needs = "transform")
   if(nrow(selection$quantities) != 1L){
     stop("'selection' must contain exactly one parameter quantity.",
          call. = FALSE)
   }
   quantity <- selection$quantities[1L, , drop = FALSE]
 
-  .bt_parameter_transform_from_quantity(object, quantity)
+  transform <- .bt_parameter_transform_from_quantity(object, quantity)
+  key <- quantity$extraction_key[[1L]]
+  modifier <- key$modifier
+  if(is.null(modifier) || isTRUE(modifier$declared_law)) return(transform)
+  .bt_apply_modifiers_gated_check(quantity)
+  .bt_apply_modifiers_undefined_check(quantity)
+  factor <- .bt_apply_modifiers_constant(modifier)
+  if(is.null(factor)){
+    .bt_apply_modifiers_unsupported("parameter_transform()", "the applied quantity has no constant scalar map")
+  }
+  if(identical(transform$type, "square")){
+    transform$scale <- .bt_parameter_transform_square_scale(transform) * sqrt(factor)
+  }else if(identical(transform$type, "affine")){
+    transform$scale <- transform$scale * factor
+    transform$offset <- transform$offset * factor
+  }else if(identical(transform$type, "identity") || identical(key$type, "coordinate")){
+    transform <- list(type = "affine", offset = 0, scale = factor)
+  }else{
+    return(NULL)
+  }
+  .bt_validate_parameter_transform(transform)
+  transform
 }
 
 .bt_parameter_transform_from_quantity <- function(object, quantity){
@@ -4709,7 +4750,8 @@ parameter_transform_jacobian <- function(values, transform){
         .bt_parameter_catalog_random_correlation_aliases(
           quantity,
           formula_design
-        )
+        ),
+        .bt_parameter_catalog_random_formula_aliases(quantity, formula_design)
       ))
     }else{
       structured <- if(!is.null(parts)){
@@ -4723,6 +4765,9 @@ parameter_transform_jacobian <- function(values, transform){
       values <- unique(c(
         quantity$canonical_name,
         quantity$display_label,
+        if(identical(quantity$extraction_key[[1L]]$type, "R2_part")){
+          .bt_R2_part_aliases(quantity$extraction_key[[1L]], quantity$formula_parameter, formula_design)
+        },
         if(!identical(quantity$owner_type, "r2_budget") || identical(quantity$quantity, "coefficient")){
           quantity$term
         },
@@ -4898,6 +4943,33 @@ parameter_transform_jacobian <- function(values, transform){
     .bt_parameter_catalog_alias_rendering(without_owner, formula_prefix = FALSE,
                                           simplify = TRUE)
   ))
+}
+
+# Formula-style selectors refer to the grouping expression as written, and
+# also to the block name, which can distinguish repeated groupings. Keep all
+# matches so the resolver, including its namespace filter, decides ambiguity.
+.bt_parameter_catalog_random_formula_aliases <- function(quantity, formula_design){
+
+  key <- quantity$extraction_key[[1L]]
+  parts <- quantity$label_parts[[1L]]
+  if(!identical(quantity$owner_type, "random_block") ||
+     !quantity$quantity %in% c("sd", "cor") ||
+     !key$evaluator %in% c("sd", "correlation")) return(list())
+  arguments <- parts$random$arguments
+  if(!length(arguments)) return(list())
+  term <- .bt_parameter_catalog_alias_random_term(formula_design, key)
+  if(is.null(term)) return(list())
+  groups <- unique(c(term$group_label, .bt_random_effect_public_name(term)))
+  arguments[arguments == "intercept"] <- "1"
+  terms <- unique(c(paste(arguments, collapse = ", "), paste(arguments, collapse = ",")))
+  parts$formula_parameter <- ""
+  parts$random$owner <- ""
+  out <- list()
+  for(group in groups) for(label in terms) for(separator in c(" | ", "|")){
+    parts$random$arguments <- parts$random$display_arguments <- paste0(label, separator, group)
+    out[[length(out) + 1L]] <- parts
+  }
+  out
 }
 
 # The label parts of the pairwise aliases of the shared correlation of a
@@ -5129,6 +5201,7 @@ parameter_transform_jacobian <- function(values, transform){
 .bt_parameter_catalog_random_status <- function(
     key, coordinates, prior_list, formula_design, formula_scale){
 
+  if(isTRUE(key$R2_rho$closed)) return(list(status = "derived", fixed_value = NA_real_))
   dependency_rows <- match(key$dependencies, coordinates$coordinate_name)
   if(anyNA(dependency_rows)){
     .bt_stop_refit_required(
@@ -5324,7 +5397,7 @@ parameter_transform_jacobian <- function(values, transform){
       ),
       metadata[names(metadata) %in% c(
         "prior_name", "allocation_label", "parent_allocation", "index",
-        "unit_dimension", "standard_quantity", "observed_sd_scale"
+        "unit_dimension", "standard_quantity", "observed_sd_scale", "R2_rho"
       )]
     )
     label_parts <- .bt_label_parts(
@@ -6054,6 +6127,9 @@ parameter_transform_jacobian <- function(values, transform){
           c(correlation$rho_name, correlation$sample_name)
         )
         out$suppress <- unique(c(out$suppress, dependencies))
+        rho_metadata <- term_metadata
+        rho_metadata$R2_rho <- .bt_R2_structured_rho_state(random_term)
+        dependencies <- c(dependencies, rho_metadata$R2_rho$gates)
         source_prior <- correlation$prior_name
         if(is.null(source_prior) || length(source_prior) != 1L ||
            is.na(source_prior) || !source_prior %in% names(prior_list)){
@@ -6068,7 +6144,7 @@ parameter_transform_jacobian <- function(values, transform){
           parameter = parameter,
           evaluator = "rho",
           dependencies = dependencies,
-          metadata = term_metadata,
+          metadata = rho_metadata,
           block = block,
           term = block,
           fitted_scale = "fitted_covariance",
@@ -6874,7 +6950,13 @@ parameter_transform_jacobian <- function(values, transform){
   # the share of a gated term is undefined where the term is closed (under
   # either gate_action)
   if(identical(key$type, "R2_share")){
-    prior <- attr(object, "prior_list", exact = TRUE)[[key$term]]
+    priors <- attr(object, "prior_list", exact = TRUE)
+    split <- priors[[key$total]]$split
+    if(!is.null(split) && is.null(key$simplex)){
+      rows <- split$leaves$unit %in% key$units & split$leaves$active
+      return(if(!is.null(split$indicator) || all(split$leaves$gate[rows] > 0L)) "term_included" else "always")
+    }
+    prior <- priors[[key$term]]
     if(.bt_R2_term_has_core(prior) && !is.null(.bt_R2_term_open_column(prior)) &&
        .bt_R2_term_can_close(prior)){
       return("term_included")
@@ -6887,6 +6969,7 @@ parameter_transform_jacobian <- function(values, transform){
   if(identical(key$evaluator, "correlation")){
     return(if(identical(quantity$quantity, "cor_total")) "multiple_correlation" else "correlation")
   }
+  if(!is.null(key$R2_rho)) return("correlation")
   if(identical(key$evaluator, "allocation") &&
      identical(quantity$quantity, "var_prop")){
     random_term <- if(nzchar(key$random_block)){
@@ -6926,6 +7009,9 @@ parameter_transform_jacobian <- function(values, transform){
   }
   if(identical(key$type, "R2_share")){
     return(.bt_parameter_catalog_valid_R2_share_key(key))
+  }
+  if(identical(key$type, "R2_part")){
+    return(.bt_parameter_catalog_valid_R2_part_key(key))
   }
   if(identical(key$type, "R2_marginal")){
     return(.bt_parameter_catalog_valid_R2_marginal_key(key))
@@ -7787,6 +7873,10 @@ parameter_transform_jacobian <- function(values, transform){
   }
   if(identical(evaluator, "rho")){
     values <- .bt_random_effect_summary_rho_samples(random_term, model_samples)
+    if(isTRUE(key$R2_rho$closed)) values[] <- NA_real_
+    for(gate in key$R2_rho$gates){
+      values[.bt_R2_event_draws(model_samples, gate) == 0] <- NA_real_
+    }
     # (applied, the effective route: the one multiplier of the block is not
     # certified nonzero, and rho is undefined where it is zero)
     for(multiply_by in if(effective) unique(random_term$sd_multiply_by[lengths(random_term$sd_multiply_by) > 0L])){

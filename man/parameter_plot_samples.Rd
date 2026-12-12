@@ -9,7 +9,7 @@ parameter_plot_samples(
   selection,
   conditional = FALSE,
   transform_scaled = TRUE,
-  apply_modifiers = FALSE
+  apply_modifiers = TRUE
 )
 }
 \arguments{
@@ -21,8 +21,8 @@ parameter_plot_samples(
 
 \item{transform_scaled}{Whether to request the original predictor scale.
 A pure rescaling of an R2 term transforms the draws, their weights on
-the fitted coordinates, and their prior together. The coefficient
-remains in residual-SD units per original predictor unit.
+the fitted coordinates, and their prior together. For residual-SD
+units, select the declared coefficient and set \code{apply_modifiers = FALSE}.
 When an original-scale R2 coefficient mixes dependent fitted terms with
 no supported prior law, the method raises \code{BayesTools_R2_density_unavailable}.
 An ordinary scalar fixed coefficient is transformed using the formula
@@ -31,14 +31,9 @@ display route raises \code{BayesTools_parameter_plot_scale_unavailable}.
 Use \code{FALSE} for the fitted scale. Budget shares, totals and rates are unitless.}
 
 \item{apply_modifiers}{Whether to request the quantity with the formula
-modifiers of its prior (\code{multiply_by}) applied. Plots of applied
-quantities arrive in a later version: \code{TRUE} is refused for a fit that
-declares a modifier (class \code{BayesTools_apply_modifiers_unsupported}), as
-is a selection of an applied quantity; a fit without one, and the
-quantities of an applied selection that no modifier changes, give the
-declared result. The samples of a fit that declares a modifier record it
-(draw metadata \code{declared_modifiers}), so that
-\code{ensemble_estimates_table(apply_modifiers = TRUE)} refuses them.}
+modifiers of its prior (\code{multiply_by}) applied. Either \code{TRUE} or a
+selection of an applied quantity requests a plot in those units.
+The samples include the prior curve when its law is available.}
 }
 \value{
 A named \code{as_mixed_posteriors} list with one scalar posterior.

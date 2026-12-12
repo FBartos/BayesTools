@@ -469,7 +469,8 @@ test_that("formula measure classes cover declared laws and propagate missing met
   fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(values)),
     c(formula$prior_list, extra), list(mu = formula$formula_design), list(mu = formula$formula_scale))
   if(return_fit) return(fit)
-  marginal_posterior(as_mixed_posteriors(fit, c("mu_intercept", "mu_x")),
+  # The formula applies its own multiplier to the fitted coefficients.
+  marginal_posterior(as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), apply_modifiers = FALSE),
     "mu_intercept", formula = ~ x, at = list(x = 1), prior_samples = TRUE)$intercept
 }
 

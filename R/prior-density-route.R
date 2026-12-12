@@ -850,6 +850,12 @@
     ))
   }
 
+  shared_g <- .bt_g_linear_plan(prior_list, weights, source_transforms)
+  if(!is.null(shared_g)){
+    prior_list <- shared_g$prior_list
+    weights <- shared_g$weights
+    source_transforms <- source_transforms[names(weights)]
+  }
   regularized <- .bt_regularized_linear_plan(prior_list, weights, source_transforms)
   if(!is.null(regularized)){
     if(!is.null(regularized$reason)){
@@ -1721,7 +1727,16 @@
       evaluate       = function(source_region){
         .prior_density_route_region(route$source, source_region)
       },
-      hull           = route$hull
+      hull           = function(){
+        # A linear sum's support can be unknown when its sole summand
+        # is a product. For an applied SD the product itself certifies
+        # the nonnegative source of the square map.
+        bounds <- route$hull()
+        if(is.null(bounds) && identical(route$source$type, "scale_product")){
+          bounds <- .prior_density_route_hull(route$source)
+        }
+        bounds
+      }
     )
   )
 }

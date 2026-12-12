@@ -280,7 +280,8 @@ JAGS_predict_formula <- function(fit, parameter, formula = NULL, data = NULL,
   if(is.null(formula) || !.has_random_effects(formula)){
     return(blocks)
   }
-  random_terms <- .bt_parse_random_effects(formula)$terms
+  # Match the requested slopes against the same lowered terms as the fit.
+  random_terms <- .bt_parse_random_effects(.bt_inline_formula(formula)$formula)$terms
   if(length(random_terms) == 0L){
     return(blocks)
   }

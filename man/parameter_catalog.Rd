@@ -18,12 +18,7 @@
 \usage{
 parameter_catalog(object, ...)
 
-\method{parameter_catalog}{BayesTools_fit}(
-  object,
-  transform_scaled = TRUE,
-  apply_modifiers = FALSE,
-  ...
-)
+\method{parameter_catalog}{BayesTools_fit}(object, transform_scaled = TRUE, apply_modifiers = TRUE, ...)
 
 parameter_catalog_schema()
 
@@ -71,18 +66,18 @@ standardized predictors (\code{FALSE}), as for \code{\link[=parameter_mixed_post
 
 \item{apply_modifiers}{for the catalog of a fitted model, whether its
 quantities have the formula modifiers of their priors (\code{multiply_by})
-applied (\code{TRUE}) or are the declared parameters (\code{FALSE}, the default).
+applied (\code{TRUE}, the default) or are the declared parameters (\code{FALSE}).
 With \code{TRUE}, \code{parameter_draws()} of a selection from the catalog returns
 a fixed coefficient or factor cell with a multiplier \code{m} as \code{m * beta}
 (also the total of an ordered prior, the slab value of a spike-and-slab
 prior or total, and the monitored components of a mixture), a
 random-effect or allocated SD as \verb{|m| * sd} and a
-variance as \code{m^2 * var}, on either predictor scale. A fixed coefficient, factor cell
-or intercept is its fitted coordinate in the catalogs of both predictor
-scales, under either value (times its multiplier under \code{TRUE}, as its
-display scale says); the original-scale coefficient with the modifiers
-applied arrives in a later version, and \code{parameter_transform()} refuses
-an applied fixed coefficient. A multiplier that is an
+variance as \code{m^2 * var}, on either predictor scale. In a fit with
+modifiers, \code{TRUE} with \code{transform_scaled = TRUE} maps the fixed
+contributions to the original predictor scale, including centering
+shifts in the intercept and lower-order terms. With \code{FALSE} or no
+modifiers, fixed quantities in both catalogs keep their fitted
+coordinates. A multiplier that is an
 expression is evaluated per draw; a multiplier reads the draws and the
 constants of the fit (its scalar data and point priors) on both
 predictor scales. On the original scale, an SD that
@@ -110,7 +105,7 @@ structured block (its \code{rho} and the pairwise correlations of \code{cs()} an
 zero, and not served as declared. An applied original-scale quantity of a block whose
 original-scale map is not identified is refused (class
 \code{BayesTools_formula_transform_unavailable}); variance and allocation
-shares, quantities without a modifier, the intercepts, R-squared
+shares, R-squared
 quantities, indicators and inclusion quantities are unchanged. Identifiers, names and aliases are those of the declared
 catalog; the display scale of an applied quantity names its multiplier.
 A multiplier that is zero with positive prior probability (certified
@@ -118,11 +113,17 @@ from its declaration) and a saved fit whose priors declare a multiplier
 that its design does not record are refused (classes
 \code{BayesTools_apply_modifiers_gated} and \code{BayesTools_apply_modifiers_refit});
 the zero atom of an expression multiplier is not certified.
-\code{parameter_prior_density()} and \code{parameter_transform()} of an applied
-quantity, and the gate states of one whose atoms a multiplier could move,
-arrive in a later version (class
-\code{BayesTools_apply_modifiers_unsupported}); quantities without a modifier
-give their declared results. \code{\link[=parameter_declared_prior]{parameter_declared_prior()}} always
+\code{parameter_prior_density()} uses the law of the applied quantity.
+For a projection of one \code{\link[=prior_R2]{prior_R2()}} term with a separate continuous
+residual-scale prior, the density and interval probabilities integrate
+over that prior, retaining the mass at zero of a closed term.
+The default prior overlay for an applied budget coefficient spans
+the posterior range and its reflection, so even diffuse scales can
+be displayed. Supply \code{xlim} to choose another range.
+An unsupported joint law raises \code{BayesTools_formula_measure_unavailable}.
+\code{parameter_transform()} accepts constant scalar rescalings and refuses
+a sampled multiplier (\code{BayesTools_apply_modifiers_unsupported}).
+\code{\link[=parameter_declared_prior]{parameter_declared_prior()}} always
 describes the declared parameter.}
 
 \item{catalog}{a \code{BayesTools_parameter_catalog} object.}
@@ -230,9 +231,22 @@ the term is open (under either \code{gate_action}). The scalar coefficients of a
 zero (the term closed) and are tested on these quantities; the levels and
 coded coefficients of an exact-law factor have a catalog prior law, including
 under gating. For the normal and Laplace kernels, a level that combines
-several coded coefficients has no supported marginal prior law. R-squared quantities record
+several coded coefficients has no supported marginal prior law.
+
+The quantity \code{r2(x)} is the realized total times the normalized share of
+term \code{x} among open terms. It is zero when closed. In a split budget,
+\code{r2(x, fixed)} and \code{r2(x, random)} give the two parts, \code{r2(x | g)} the
+random slope in block \code{g}, and \code{r2(1)} and \code{r2(1 | g)} the random
+intercepts together or in that block. These are allocated contributions,
+which need not equal empirical variances when predictors are correlated.
+A budget allocating an external SD has no R-squared total or contributions.
+\code{\link[=hypothesis_BF]{hypothesis_BF()}} accepts these names for regions and interior points,
+conditioning on term inclusion by default. Use \code{conditional = FALSE}
+for the model-averaged distribution, including any atom at zero.
+
+R-squared quantities record
 \code{owner_type = "r2_budget"}, the declared budget in \code{owner_name}, and their
-\code{quantity} (total, share, term or budget inclusion, inclusion rate, or
+\code{quantity} (total, share, explained, term or budget inclusion, inclusion rate, or
 coefficient). The budget total is the parent of its members. The level names of transformed summaries,
 \verb{<parameter>[dif: level]}, and the row labels those summaries display,
 \verb{(formula) term[dif: level]} and \code{term[dif: level]}, are aliases of the
@@ -266,6 +280,10 @@ as \verb{sd(f\{1\})} stops with class \code{BayesTools_selector_unavailable}, na
 unit's quantity. Formula-prefix omission is accepted as an alias.
 Additional aliases are limited to genuine semantic equivalences, such as a
 CS/HCS pairwise correlation referring to its shared \code{cor}.
+A random coefficient can be selected by its grouping factor, for example
+\code{sd(1 | g)}, \code{sd(x | g)} or \code{cor(1, x | g)}, where
+\code{1} denotes the intercept. The block name can replace the group.
+A group alias shared by several blocks is ambiguous.
 Random-effect quantities also carry centrally generated simplified aliases.
 These remove a sole intercept argument and may omit a redundant owner, but
 are considered by resolvers only when \code{simplify_names = TRUE}.
@@ -382,10 +400,9 @@ keep it by copying the element with
 
 \code{parameter_prior_density()} constructs a deterministic
 \code{prior_linear_density} for supported map-defined quantities: fitted
-coordinates and factor levels (the weighted sum of their fitted
-coordinates under the fitted prior, whose \code{multiply_by} scales enter only
-the linear predictor; structural levels are point masses at their fixed
-value), one-to-one transformations, Dirichlet allocation marginals, and
+coordinates and factor levels (weighted sums of their fitted coordinates
+with \code{multiply_by} applied by default, or in the prior's units with
+\code{apply_modifiers = FALSE}), one-to-one transformations, Dirichlet allocation marginals, and
 allocation-derived component SDs. Variance proportions are conditional on
 an active allocation. They describe the relative gated weights, so their
 prior law is the same under every accepted scale prior, owned or external,

@@ -1423,6 +1423,12 @@ save_fit <- function(fit, name, marglik = NULL, simple_priors = FALSE, vector_pr
         if (head_name %in% c("$", "@")) {
           arguments <- arguments[1L]
         }
+        # A literal attribute key is a field name too. Keep computed keys
+        # and the value of an attribute assignment in the traversal.
+        if (head_name %in% c("attr", "attr<-") && length(arguments) >= 2L) {
+          key <- match("which", names(arguments), nomatch = 2L)
+          if (is.character(arguments[[key]])) arguments <- arguments[-key]
+        }
       } else {
         visit(head)
       }

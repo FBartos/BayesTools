@@ -369,7 +369,7 @@
       stop("conditional mixture posterior distributions are available only for 'null' and 'alternative' components", call. = FALSE)
     }
 
-    inclusion <- mean(.get_spike_and_slab_inclusion(prior))
+    inclusion <- .bt_fi_probability(prior)
     inclusion <- min(max(inclusion, 0), 1)
     probabilities <- ifelse(components == "alternative", inclusion, 1 - inclusion)
 
@@ -389,6 +389,7 @@
       stop("conditional mixture posterior distributions are available only for 'null' and 'alternative' components", call. = FALSE)
     }
 
+    .bt_fi_require_marginal(prior)
     prior_weights <- attr(prior, "prior_weights")
     pair <- .model_probability_prior(prior_weights, stage = "component",
       ordinary = prior_weights / sum(prior_weights))
@@ -414,7 +415,7 @@
 .prior_density_copy_parent_attributes <- function(component, parent){
 
   parent_attributes <- attributes(parent)
-  skip <- c("class", "names", "components", "prior_weights", "inclusion_prior")
+  skip <- c("class", "names", "components", "prior_weights", "inclusion_prior", "formula_inclusion", "inclusion_owner")
   child_owner <- attr(component, "model_probability_declaration", exact = TRUE)
   parent_owner <- attr(parent, "model_probability_declaration", exact = TRUE)
   skip <- c(skip, "model_prior_weights", "model_log_prior_weights", "model_probability_declaration")

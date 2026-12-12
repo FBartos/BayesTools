@@ -258,6 +258,9 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
       formula <- .remove_response(formula)
       formula_parameter <- .bt_meta_get(samples[[parameter]], "formula_parameter")
       formula_state <- .bt_formula_state_get(samples, parameter)
+      if(is.null(formula_state) && isTRUE(.bt_meta_get(samples[[parameter]], "apply_modifiers"))){
+        .bt_apply_modifiers_unsupported("marginal_posterior()", "the fitted formula state is unavailable")
+      }
       log_intercept <- .marginal_posterior_log_intercept(
         samples               = samples,
         formula_log_intercept = formula_log_intercept,
@@ -831,6 +834,10 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
     if(inherits(samples[[parameter]], "mixed_posteriors.factor")){
 
       parameter_samples <- samples[[parameter]]
+      applied_factor <- isTRUE(.bt_meta_get(parameter_samples, "apply_modifiers"))
+      if(applied_factor){
+        prior_density_context <- .bt_applied_factor_context(samples, parameter, .bt_meta_get(samples, "prior_context"))
+      }
       # the parameter's own metadata take precedence over those of the list
       posterior_density_sources <- .posterior_density_sources(parameter_samples, samples)
       posterior_ordinate_sources <- .posterior_ordinate_sources(parameter_samples, samples)
@@ -860,6 +867,10 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
         parameter       = parameter,
         samples         = samples
       )
+      if(applied_factor){
+        basis <- attr(parameter_samples, "applied_basis", exact = TRUE)
+        if(!is.null(basis)) factor_weights <- factor_weights %*% basis[colnames(factor_weights), , drop = FALSE]
+      }
       marginal_factor_support <- .bt_meta_get(marginal_factor_metadata, "support")
       marginal_factor_support <- .marginal_posterior_support_for_context(
         marginal_factor_support,
@@ -870,7 +881,7 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
       if(is.null(level_names) || is.list(level_names)){
         level_names <- .factor_cell_labels(.factor_level_list(marginal_posterior_samples))
       }
-      if(is.null(marginal_factor_support)){
+      if(is.null(marginal_factor_support) && is.null(prior_density_context)){
         prior_density_context <- .marginal_posterior_prior_density_context(
           samples    = samples,
           prior_list = prior_list,
@@ -889,6 +900,8 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
         class(temp_marginal_posterior_samples) <- c(class(temp_marginal_posterior_samples), "marginal_posterior.factor")
         attr(temp_marginal_posterior_samples, "parameter")  <- parameter
         attr(temp_marginal_posterior_samples, "level_name") <- level_names[lvl_i]
+        if(applied_factor) temp_marginal_posterior_samples <- .bt_meta_set(temp_marginal_posterior_samples,
+          "apply_modifiers", TRUE)
         if(!is.null(level_quantities)){
           temp_quantities <- level_quantities[lvl_i, , drop = FALSE]
           temp_quantities$column <- level_names[lvl_i]
@@ -1164,10 +1177,11 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
           )
           if(!is.null(marginal_factor_expression[[lvl_i]])) next
 
-          prior_density <- tryCatch(.prior_density_from_context(
-            prior_density_context,
-            weights
-          ), BayesTools_formula_measure_unavailable = function(e) e)
+          prior_density <- tryCatch({
+            if(applied_factor){
+              .bt_applied_factor_density(prior_density_context, parameter, level_names[[lvl_i]], weights)
+            }else .prior_density_from_context(prior_density_context, weights)
+          }, BayesTools_formula_measure_unavailable = function(e) e)
           if(inherits(prior_density, "BayesTools_formula_measure_unavailable")){
             marginal_posterior_samples[[level_names[[lvl_i]]]] <- .bt_formula_measure_mark(
               marginal_posterior_samples[[level_names[[lvl_i]]]], level_names[[lvl_i]], "prior_density",

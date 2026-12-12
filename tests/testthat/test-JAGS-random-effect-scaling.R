@@ -3575,7 +3575,8 @@ test_that("the posterior plot of a prior with multiply_by keeps the block design
       matrix(stats::rgamma(n * length(sd_names), 2, 2), n, length(sd_names), dimnames = list(NULL, sd_names))
     )
     fit <- make_random_scale_table_fit(formula_result, posterior)
-    mixed <- as_mixed_posteriors(fit, c("mu_x", sd_names), conditional = "mu_x", transform_scaled = TRUE)
+    mixed <- as_mixed_posteriors(fit, c("mu_x", sd_names), conditional = "mu_x", transform_scaled = TRUE,
+                                 apply_modifiers = FALSE)
 
     # the context rebuilt without the multiplier has the design of the stored context
     context <- .plot_data_prior_context_for_plot(
@@ -4462,7 +4463,7 @@ alloc_scale_variance_name <- function(name){
 
 alloc_scale_selection <- function(fit, name, original = TRUE){
 
-  parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = original), name)
+  parameter_catalog_resolve(parameter_catalog(fit, transform_scaled = original, apply_modifiers = FALSE), name)
 }
 
 alloc_scale_key <- function(fit, name, original = TRUE){
@@ -6016,7 +6017,7 @@ alloc_external_law <- function(fit, name, original, conditional, values){
 
 alloc_external_quantities <- function(fit, original){
 
-  quantities <- parameter_catalog(fit, transform_scaled = original)$quantities
+  quantities <- parameter_catalog(fit, transform_scaled = original, apply_modifiers = FALSE)$quantities
   quantities[!quantities$internal & quantities$quantity %in%
     c("sd", "var", "sd_total", "var_total", "sd_common", "var_common", "var_prop"), , drop = FALSE]
 }

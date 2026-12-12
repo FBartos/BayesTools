@@ -1,14 +1,17 @@
 #' @title Interpret ensemble inference and estimates
 #'
-#' @description Provides textual summary for posterior
+#' @description The default method summarizes posterior
 #' distributions created by [mix_posteriors] and ensemble inference
 #' created by [ensemble_inference].
 #'
-#' @param inference model inference created by [ensemble_inference]
+#' @param object A fitted model or, for the default method, model inference
+#' created by [ensemble_inference]. The default method also accepts the
+#' earlier argument name \code{inference}.
+#' @param ... Additional arguments passed to the method.
 #' @param samples posterior samples created by [mix_posteriors]
 #' @param specification list of lists specifying the generated text.
 #' Each inner list carries: (1) \code{inference} specifying the name of
-#' in the \code{inference} entry and optionally \code{inference_name}
+#' the entry in \code{object} and optionally \code{inference_name}
 #' as a name to use in the text and \code{inference_BF_name} as a
 #' symbol to be used instead of the default \code{"BF"}. Finite-sample
 #' BF bounds can be supplied either as a \code{bound_operator} attribute
@@ -25,7 +28,7 @@
 #' appended at the beginning of each sentence.
 #'
 #'
-#' @return \code{interpret} returns character.
+#' @return The default method and \code{interpret2()} return character.
 #'
 #' @export interpret
 #' @export interpret2
@@ -35,7 +38,23 @@
 NULL
 
 #' @rdname interpret
-interpret <- function(inference, samples, specification, method){
+interpret <- function(object, ...){
+
+  # Older callers name inference and may pass samples positionally.
+  if(.bt_legacy_ensemble_call("interpret", "inference", object, ...names(), parent.frame())){
+    legacy <- function(inference, ...) interpret.default(inference, ...)
+    if(missing(object)) return(legacy(...))
+    return(legacy(object, ...))
+  }
+  UseMethod("interpret")
+}
+
+#' @rdname interpret
+#' @export
+interpret.default <- function(object, samples, specification, method, ...){
+
+  rlang::check_dots_empty()
+  inference <- object
 
   # check input
   check_list(specification, "specification", check_length = 0)

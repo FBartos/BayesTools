@@ -151,14 +151,21 @@ NULL
 .rng_spike_and_slab_parts <- function(prior, n, transform_factor_samples = TRUE,
                                       sample_components = FALSE){
 
-  inclusion_probability <- rng(.get_spike_and_slab_inclusion(prior), n)
+  info <- .bt_fi_info(prior)
+  if(is.null(info)){
+    inclusion_probability <- rng(.get_spike_and_slab_inclusion(prior), n)
+  }else{
+    joint <- .bt_fi_draws(info$joint, n)
+    inclusion_probability <- joint$rates[[info$term]]
+  }
   if(!is.numeric(inclusion_probability) || !is.null(dim(inclusion_probability)) ||
      length(inclusion_probability) != n ||
      anyNA(inclusion_probability) || any(!is.finite(inclusion_probability)) ||
      any(inclusion_probability < 0 | inclusion_probability > 1)){
     stop("'prior_inclusion' must generate scalar probabilities within 0 and 1.", call. = FALSE)
   }
-  inclusion <- stats::rbinom(n, size = 1, prob = inclusion_probability)
+  inclusion <- if(is.null(info)) stats::rbinom(n, size = 1, prob = inclusion_probability) else
+    as.numeric(joint$G[, info$term])
   if(sample_components){
     return(list(inclusion = inclusion))
   }
@@ -238,6 +245,14 @@ rng.prior   <- function(x, n, ...){
 
   if(is.prior.spike_and_slab(prior)){
 
+    block <- attr(prior, "g_term", exact = TRUE)
+    if(!is.null(block)){
+      draws <- .bt_g_draws(block, n)
+      j <- attr(prior, "g_index", exact = TRUE)
+      included <- as.numeric(draws$active[, j])
+      if(sample_components) return(included)
+      return(structure(draws$u[, j] * included, inclusion = included))
+    }
     parts <- .rng_spike_and_slab_parts(
       prior, n,
       transform_factor_samples = transform_factor_samples,
@@ -251,6 +266,7 @@ rng.prior   <- function(x, n, ...){
 
   }else if(is.prior.mixture(prior)){
 
+    .bt_fi_require_marginal(prior)
     components <- .rng_mixture_components(attr(prior, "prior_weights"), n)
 
     if(sample_components)
@@ -513,6 +529,7 @@ cdf.prior   <- function(x, q, ...){
 
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop("No cdfs are implemented for spike and slab priors.")
 
   }else if(is.prior.mixture(prior)){
@@ -561,6 +578,7 @@ ccdf.prior  <- function(x, q, ...){
 
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop("No ccdf are implemented for spike and slab priors.")
 
   }else if(is.prior.mixture(prior)){
@@ -619,6 +637,7 @@ lpdf.prior  <- function(x, y, ...){
   }
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop(sprintf("No %s are implemented for spike and slab priors.", method), call. = FALSE)
 
   }else if(is.prior.mixture(prior)){
@@ -735,6 +754,7 @@ quant.prior <- function(x, p, ...){
 
   if(is.prior.spike_and_slab(prior)){
 
+    if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("The coefficient prior law")
     stop("No quantile functions are implemented for spike and slab priors.")
 
   }else if(is.prior.mixture(prior)){
@@ -776,6 +796,7 @@ quant.prior <- function(x, p, ...){
 
 .prior_simple_base_d <- function(prior, x, log = FALSE){
 
+  if(prior$distribution %in% c("hyper_g", "g_normal")) return(.bt_g_density(prior, x, log))
   if(is.prior.regularized_term(prior))
     return(.regularized_marginal(prior, x, density = TRUE, log = log))
   switch(
@@ -798,6 +819,7 @@ quant.prior <- function(x, p, ...){
 
 .prior_simple_base_p <- function(prior, q, lower.tail = TRUE, log.p = FALSE){
 
+  if(prior$distribution %in% c("hyper_g", "g_normal")) return(.bt_g_probability(prior, q, lower.tail, log.p))
   if(is.prior.regularized_term(prior))
     return(.regularized_marginal(prior, q, density = FALSE, log = log.p, lower.tail = lower.tail))
   switch(
@@ -821,6 +843,7 @@ quant.prior <- function(x, p, ...){
 
 .prior_simple_base_q <- function(prior, p, lower.tail = TRUE, log.p = FALSE){
 
+  if(prior$distribution %in% c("hyper_g", "g_normal")) return(.bt_g_quantile(prior, p, lower.tail, log.p))
   if(is.prior.regularized_term(prior)){
     if(log.p && any(is.finite(p) & exp(p) == 0)) .regularized_numerical_unavailable("quantile")
     q <- .regularized_quantile(prior, if(log.p) exp(p) else p)
@@ -846,6 +869,11 @@ quant.prior <- function(x, p, ...){
 
 .prior_simple_base_r <- function(prior, n){
 
+  if(prior$distribution == "hyper_g") return(.bt_g_quantile(prior, stats::runif(n)))
+  if(prior$distribution == "g_normal"){
+    if(prior$gated) .bt_g_gate_stop("Sampling an isolated slab")
+    return(stats::rnorm(n, 0, prior$parameters$scale * sqrt(rng(prior$g, n))))
+  }
   switch(
     prior[["distribution"]],
     "normal"    = stats::rnorm(n, mean = prior$parameters[["mean"]], sd = prior$parameters[["sd"]]),
@@ -1698,6 +1726,8 @@ quant.prior <- function(x, p, ...){
 .is_prior_default_range   <- function(prior){
   switch(
     prior[["distribution"]],
+    "g_normal"  = TRUE,
+    "hyper_g"   = TRUE,
     "regularized" = TRUE,
     "normal"    = is.infinite(prior$truncation[["lower"]])          & is.infinite(prior$truncation[["upper"]]),
     "laplace"   = is.infinite(prior$truncation$lower) & is.infinite(prior$truncation$upper),

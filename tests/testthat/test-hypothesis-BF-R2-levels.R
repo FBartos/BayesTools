@@ -1,5 +1,7 @@
 skip_if_not_test_profile("unit")
 
+# These reference laws describe the coefficients in residual SD units.
+
 # Statements on several levels of a factor term that an R-squared budget owns
 # are statements on one factor (R/hypothesis-model-R2.R): one linear
 # combination of the levels is tested on its own law, other regions on the
@@ -18,8 +20,9 @@ skip_if_not_test_profile("unit")
 # A fit of 'formula' with the R-squared budget 'budget' on the data above:
 # 'n' normal draws of each coefficient (the draws of the total, the shares,
 # and sigma are placeholders).
-.R2_levels_synthetic_fit <- function(formula, budget, formula_scale = NULL, n = 2000L, seed = 1L){
-  compiled <- JAGS_formula(formula, "mu", .R2_levels_data(),
+.R2_levels_synthetic_fit <- function(formula, budget, formula_scale = NULL, n = 2000L, seed = 1L,
+                                     data = .R2_levels_data()){
+  compiled <- JAGS_formula(formula, "mu", data,
                            list(intercept = prior("normal", list(0, 5)), R2 = budget),
                            formula_scale = formula_scale)
   terms <- setdiff(names(compiled$prior_list), c("mu_intercept", "mu_R2", "mu_R2_allocation"))
@@ -49,7 +52,7 @@ skip_if_not_test_profile("unit")
 }
 # the draws of the levels of 'term' (catalog aliases '<term>[<level>]')
 .R2_levels_draws <- function(fit, levels, term = "f"){
-  catalog <- parameter_catalog(fit)
+  catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
   vapply(levels, function(level){
     selection <- parameter_catalog_resolve(catalog, alias = paste0(term, "[", level, "]"))
     as.numeric(as.matrix(parameter_draws(fit, selection)))
@@ -79,25 +82,33 @@ test_that("a contrast of two exchangeable levels of a budget factor has prior pr
     for(pair in cases[[contrast]]){
       statement <- paste0("f[", pair[1L], "] > f[", pair[2L], "]")
       info      <- paste(contrast, statement)
-      result <- hypothesis_BF(fit, statement, include_probabilities = TRUE)
+      result <- hypothesis_BF(fit, apply_modifiers = FALSE, statement, include_probabilities = TRUE)
       expect_equal(result$prior_prob_alt, 0.5, tolerance = .R2_levels_tolerance, info = info)
       expect_equal(attr(result, "raw_BF"),
                    .R2_levels_odds(mean(draws[, pair[1L]] > draws[, pair[2L]])),
                    tolerance = .R2_levels_tolerance, info = info)
       # an ungated budget has no inclusion event: both values of 'conditional' agree
-      expect_identical(attr(hypothesis_BF(fit, statement, conditional = FALSE), "raw_log_BF"),
+      expect_identical(attr(hypothesis_BF(fit, apply_modifiers = FALSE, statement, conditional = FALSE), "raw_log_BF"),
                        attr(result, "raw_log_BF"), info = info)
       expect_null(attr(result, "footnotes"))
       # the opposite contrast (its complement on the same law, up to rounding)
-      expect_equal(attr(hypothesis_BF(fit, paste0("f[", pair[2L], "] > f[", pair[1L], "]")), "raw_log_BF"),
+      expect_equal(attr(hypothesis_BF(fit, apply_modifiers = FALSE, paste0("f[", pair[2L], "] > f[", pair[1L], "]")), "raw_log_BF"),
                    -attr(result, "raw_log_BF"), tolerance = .R2_levels_tolerance, info = info)
     }
-    # a point on a contrast has no exact prior ordinate under the budget, as a
-    # point on one level: the same classed refusal
-    level   <- tryCatch(hypothesis_BF(fit, "f[b] = 0"), error = identity)
-    between <- tryCatch(hypothesis_BF(fit, "f[b] = f[c]"), error = identity)
-    expect_s3_class(level, "BayesTools_hypothesis_ordinate")
-    expect_identical(class(between), class(level))
+    # For a uniform total with two coded columns, one projection squared
+    # is BetaPrime(1/2, 1) times its squared scale. With balanced groups the
+    # scale is sqrt(6) for the treatment contrast and sqrt(2) for the
+    # deviation from the grand mean.
+    level <- parameter_catalog_resolve(parameter_catalog(fit, apply_modifiers = FALSE), "f[b]")
+    d <- parameter_prior_density(fit, level)
+    scale <- if(contrast == "treatment") sqrt(6) else sqrt(2)
+    ordinate <- prior_density_ordinate(d, 0)
+    expect_true(ordinate$exact)
+    expect_equal(exp(ordinate$log_density), 1 / (2 * scale), tolerance = 1e-8)
+    expect_true(is.finite(hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] = 0")$BF))
+    between <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] = f[c]")
+    expect_true(is.finite(between$BF))
+    expect_equal(between$BF, hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] - f[c] = 0")$BF)
   }
 })
 
@@ -111,7 +122,7 @@ test_that("equivalent writings of one combination of budget levels are tested on
     law(...)
   }, .package = "BayesTools")
   log_BF <- function(statement){
-    attr(hypothesis_BF(fit, statement, n_samples = 80, seed = 1), "raw_log_BF")
+    attr(hypothesis_BF(fit, apply_modifiers = FALSE, statement, n_samples = 80, seed = 1), "raw_log_BF")
   }
 
   # multiples of a combination (the sign turning the inequality), bounds,
@@ -135,12 +146,12 @@ test_that("equivalent writings of one combination of budget levels are tested on
   }
   # one law for the contrast and one for the level, also without prior draws
   expect_identical(laws, 2L)
-  result <- hypothesis_BF(fit, "f[b] > f[c] vs f[c] >= f[b]", n_samples = 2, include_probabilities = TRUE)
+  result <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] vs f[c] >= f[b]", n_samples = 2, include_probabilities = TRUE)
   expect_equal(result$prior_prob_alt, 0.5, tolerance = .R2_levels_tolerance)
 
   # statements on two combinations remain regions of the joint draws
   draws <- .R2_levels_draws(fit, c("b", "c"))
-  joint <- hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", n_samples = 80, seed = 1, include_probabilities = TRUE)
+  joint <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] & f[c] > 0", n_samples = 80, seed = 1, include_probabilities = TRUE)
   expect_identical(joint$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] > 0))
   expect_identical(laws, 2L)
 })
@@ -156,22 +167,43 @@ test_that("the eligibility of the contrasts of budget levels is decided without 
   }, .package = "BayesTools")
 
   # the laws of the total, of {full} (under the default "remove", the total
-  # of this complete ungated budget) and of the two levels, as without the
+  # of this complete ungated budget), the allocated term and the two levels, as without the
   # contrasts
-  quantities <- hypothesis_quantities(fit)
-  expect_setequal(laws, c("mu_R2", "mu_R2{full}", "mu_f[b]", "mu_f[c]"))
-  expect_length(laws, 4L)
+  quantities <- hypothesis_quantities(fit, apply_modifiers = FALSE)
+  expect_setequal(laws, c("mu_R2", "mu_R2{full}", "mu_R2_r2{1_1}", "mu_f[b]", "mu_f[c]"))
+  expect_length(laws, 5L)
   levels <- quantities[quantities$parameter %in% c("mu_f[b]", "mu_f[c]"), , drop = FALSE]
   expect_identical(nrow(levels), 2L)
-  # a point on a contrast has no exact prior ordinate, as a point on a level
+  # A point on a contrast uses the same marginal law as a point on a level.
   expect_identical(levels$contrast_test, levels$point_test)
   expect_identical(levels$contrast_test_methods, levels$point_test_methods)
-  expect_identical(levels$point_test, c(FALSE, FALSE))
+  expect_identical(levels$point_test, c(TRUE, TRUE))
   expect_identical(levels$direction_test, c(TRUE, TRUE))
   # a warm call constructs none
-  hypothesis_quantities(fit)
-  expect_length(laws, 4L)
-  expect_error(hypothesis_BF(fit, "f[b] = f[c]"), class = "BayesTools_hypothesis_ordinate")
+  hypothesis_quantities(fit, apply_modifiers = FALSE)
+  expect_length(laws, 5L)
+  expect_true(is.finite(hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] = f[c]")$BF))
+})
+
+test_that("a kernel level can have a point law without a contrast law", {
+
+  for(law in c("normal", "laplace")){
+    fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(law = law, contrast = "treatment")))
+    quantities <- hypothesis_quantities(fit, apply_modifiers = FALSE)
+    levels <- quantities[quantities$parameter %in% c("mu_f[b]", "mu_f[c]"), , drop = FALSE]
+    expect_identical(levels$point_test, c(TRUE, TRUE))
+    expect_identical(levels$contrast_test, c(FALSE, FALSE))
+    expect_error(hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] = f[c]"), class = "BayesTools_R2_density_unavailable")
+  }
+})
+
+test_that("a treatment level and its contrast with the reference have the same ordinate methods", {
+  data <- data.frame(f = factor(rep(c("a", "b"), 30)))
+  fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), data = data)
+  for(statement in c("f[b] = 0.1", "f[b] - f[a] = 0.1")){
+    plan <- .hypothesis_model_plan(hypothesis_provider(fit), statement, conditional = FALSE)
+    expect_match(plan$method_refusals$ordinate$reason, "joint R-squared budget")
+  }
 })
 
 test_that("a joint region of several levels of a budget factor takes its prior probability from prior draws", {
@@ -182,7 +214,7 @@ test_that("a joint region of several levels of a budget factor takes its prior p
   draws <- .R2_levels_draws(fit, c("a", "b", "c"))
   n     <- 60000
   state <- .Random.seed
-  result <- hypothesis_BF(fit, "f[b] > f[c] & f[c] > f[a]", n_samples = n, seed = 1,
+  result <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] & f[c] > f[a]", n_samples = n, seed = 1,
                           include_probabilities = TRUE)
   expect_identical(.Random.seed, state)
   expect_identical(result$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] > draws[, "a"]))
@@ -192,7 +224,7 @@ test_that("a joint region of several levels of a budget factor takes its prior p
                .R2_levels_odds(result$posterior_prob_alt) / .R2_levels_odds(result$prior_prob_alt),
                tolerance = 1e-12)
   # a seeded call is reproducible
-  expect_identical(attr(hypothesis_BF(fit, "f[b] > f[c] & f[c] > f[a]", n_samples = n, seed = 1), "raw_log_BF"),
+  expect_identical(attr(hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] & f[c] > f[a]", n_samples = n, seed = 1), "raw_log_BF"),
                    attr(result, "raw_log_BF"))
 
   # the prior draws are in the units of the coefficients, without the
@@ -200,13 +232,13 @@ test_that("a joint region of several levels of a budget factor takes its prior p
   # region with a nonzero threshold, which levels multiplied by two would move)
   multiplied <- .R2_levels_synthetic_fit(~ x + f, prior_R2(model = R2_model(contrast = "meandif", sigma = 2)))
   threshold  <- function(fit){
-    hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0.1", n_samples = 4000, seed = 1,
+    hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] & f[c] > 0.1", n_samples = 4000, seed = 1,
                   include_probabilities = TRUE)$prior_prob_alt
   }
   expect_identical(threshold(multiplied), threshold(fit))
 
   # a point side on another combination is refused, as for prior_factor() levels
-  expect_error(hypothesis_BF(fit, "f[b] = f[c] vs f[c] > 0"),
+  expect_error(hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] = f[c] vs f[c] > 0"),
                "must all use the same linear combination", class = "BayesTools_hypothesis_statement")
 })
 
@@ -219,41 +251,41 @@ test_that("the identities of the coding of a budget factor are substituted befor
     for(statement in c("f[a] + f[b] + f[c] > 0", "f[a] + f[b] + f[c] > 0 & f[c] > 0",
                        "!(f[a] + f[b] + f[c] > 0) | f[b] > 0", "f[b] > 0 vs f[a] + f[b] + f[c] <= 0",
                        "2*f[c] + 2*f[a] + 2*f[b] = 1")){
-      expect_error(hypothesis_BF(fit, statement, n_samples = 80, seed = 1), class = "BayesTools_hypothesis_fixed",
+      expect_error(hypothesis_BF(fit, apply_modifiers = FALSE, statement, n_samples = 80, seed = 1), class = "BayesTools_hypothesis_fixed",
                    info = paste(contrast, statement))
     }
     # f[a] + f[b] is -f[c]: one law, without prior draws, as a statement on f[c]
-    level <- hypothesis_BF(fit, "f[c] < -.35", include_probabilities = TRUE)
+    level <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[c] < -.35", include_probabilities = TRUE)
     for(statement in c("-f[c] > .35 vs f[a] + f[b] <= .35", "f[a] + f[b] > .35")){
       info   <- paste(contrast, statement)
-      result <- hypothesis_BF(fit, statement, n_samples = 80, seed = 1, include_probabilities = TRUE)
-      expect_identical(attr(hypothesis_BF(fit, statement, n_samples = 2, seed = 2), "raw_log_BF"),
+      result <- hypothesis_BF(fit, apply_modifiers = FALSE, statement, n_samples = 80, seed = 1, include_probabilities = TRUE)
+      expect_identical(attr(hypothesis_BF(fit, apply_modifiers = FALSE, statement, n_samples = 2, seed = 2), "raw_log_BF"),
                        attr(result, "raw_log_BF"), info = info)
       expect_equal(attr(result, "raw_log_BF"), attr(level, "raw_log_BF"), tolerance = .R2_levels_tolerance, info = info)
       expect_identical(result$posterior_prob_alt, level$posterior_prob_alt, info = info)
     }
     # a region on several combinations is evaluated on the draws of the levels
     draws <- .R2_levels_draws(fit, c("a", "b", "c"))
-    joint <- hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", n_samples = 80, seed = 1, include_probabilities = TRUE)
+    joint <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] & f[c] > 0", n_samples = 80, seed = 1, include_probabilities = TRUE)
     expect_identical(joint$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] > 0), info = contrast)
   }
 
   # the reference level of a treatment factor is zero; there is no other identity
   treatment <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), seed = 2L)
-  expect_error(hypothesis_BF(treatment, "f[a] > 0 & f[b] > 0", n_samples = 80, seed = 1),
+  expect_error(hypothesis_BF(treatment, apply_modifiers = FALSE, "f[a] > 0 & f[b] > 0", n_samples = 80, seed = 1),
                class = "BayesTools_hypothesis_fixed")
-  expect_identical(attr(hypothesis_BF(treatment, "f[b] > f[a] & f[c] > 0", n_samples = 80, seed = 1), "raw_log_BF"),
-                   attr(hypothesis_BF(treatment, "f[b] > 0 & f[c] > 0", n_samples = 80, seed = 1), "raw_log_BF"))
+  expect_identical(attr(hypothesis_BF(treatment, apply_modifiers = FALSE, "f[b] > f[a] & f[c] > 0", n_samples = 80, seed = 1), "raw_log_BF"),
+                   attr(hypothesis_BF(treatment, apply_modifiers = FALSE, "f[b] > 0 & f[c] > 0", n_samples = 80, seed = 1), "raw_log_BF"))
 
   # an interaction of two mean-difference factors sums to zero along each factor
   fit   <- .R2_levels_synthetic_fit(~ f * g, prior_R2(model = R2_model(contrast = "meandif")), seed = 2L)
   along <- c(f = "f:g[f=a, g=u] + f:g[f=b, g=u] + f:g[f=c, g=u]", g = "f:g[f=a, g=u] + f:g[f=a, g=v] + f:g[f=a, g=w]")
   for(statement in c(paste(along[["f"]], "> 0 & f:g[f=c, g=w] > 0"), paste(along[["g"]], "< 0 | f:g[f=b, g=v] > 0"))){
-    expect_error(hypothesis_BF(fit, statement, n_samples = 80, seed = 1), class = "BayesTools_hypothesis_fixed",
+    expect_error(hypothesis_BF(fit, apply_modifiers = FALSE, statement, n_samples = 80, seed = 1), class = "BayesTools_hypothesis_fixed",
                  info = statement)
   }
   draws <- .R2_levels_draws(fit, c("f=b, g=v", "f=c, g=w"), term = "f:g")
-  joint <- hypothesis_BF(fit, "f:g[f=c, g=w] > f:g[f=b, g=v] & f:g[f=b, g=v] > 0", n_samples = 80, seed = 1,
+  joint <- hypothesis_BF(fit, apply_modifiers = FALSE, "f:g[f=c, g=w] > f:g[f=b, g=v] & f:g[f=b, g=v] > 0", n_samples = 80, seed = 1,
                          include_probabilities = TRUE)
   expect_identical(joint$posterior_prob_alt, mean(draws[, 2L] > draws[, 1L] & draws[, 1L] > 0))
 })
@@ -267,12 +299,12 @@ test_that("the identities are substituted in each comparison that has a linear f
     fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = contrast)), seed = 2L)
     for(statement in c("f[a] + f[b] + f[c] > 0 & abs(f[c]) > 0.05", "abs(f[c]) > 0.05 | !(f[a] + f[b] + f[c] < 0)",
                        "abs(f[c]) > 0.05 vs f[c] + f[b] + f[a] <= 0")){
-      expect_error(hypothesis_BF(fit, statement, n_samples = 80, seed = 1), class = "BayesTools_hypothesis_fixed",
+      expect_error(hypothesis_BF(fit, apply_modifiers = FALSE, statement, n_samples = 80, seed = 1), class = "BayesTools_hypothesis_fixed",
                    info = paste(contrast, statement))
     }
   }
   treatment <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), seed = 2L)
-  expect_error(hypothesis_BF(treatment, "f[a] > 0 & abs(f[c]) > 0.05", n_samples = 80, seed = 1),
+  expect_error(hypothesis_BF(treatment, apply_modifiers = FALSE, "f[a] > 0 & abs(f[c]) > 0.05", n_samples = 80, seed = 1),
                class = "BayesTools_hypothesis_fixed")
 
   # the other regions are evaluated on the joint draws of the levels, with the
@@ -288,18 +320,18 @@ test_that("the identities are substituted in each comparison that has a linear f
     "abs(f[b] - f[c]) > 0.05"                = abs(draws[, "b"] - draws[, "c"]) > 0.05
   )
   for(statement in names(posterior)){
-    result <- hypothesis_BF(fit, statement, n_samples = n, seed = 1, include_probabilities = TRUE)
+    result <- hypothesis_BF(fit, apply_modifiers = FALSE, statement, n_samples = n, seed = 1, include_probabilities = TRUE)
     expect_identical(result$posterior_prob_alt, mean(posterior[[statement]]), info = statement)
     expect_equal(attr(result, "raw_BF"),
                  .R2_levels_odds(result$posterior_prob_alt) / .R2_levels_odds(result$prior_prob_alt),
                  tolerance = 1e-12, info = statement)
-    expect_identical(attr(hypothesis_BF(fit, statement, n_samples = n, seed = 1), "raw_log_BF"),
+    expect_identical(attr(hypothesis_BF(fit, apply_modifiers = FALSE, statement, n_samples = n, seed = 1), "raw_log_BF"),
                      attr(result, "raw_log_BF"), info = statement)
   }
   # the substituted region has the prior probability of its combination, from
   # n prior draws (within 4 of their standard errors of the law of the level)
-  level  <- hypothesis_BF(fit, "-f[c] > 0.12 & abs(f[c]) >= 0.12", include_probabilities = TRUE)$prior_prob_alt
-  joint  <- hypothesis_BF(fit, "f[a] + f[b] > 0.12 & abs(f[c]) >= 0.12", n_samples = n, seed = 1,
+  level  <- hypothesis_BF(fit, apply_modifiers = FALSE, "-f[c] > 0.12 & abs(f[c]) >= 0.12", include_probabilities = TRUE)$prior_prob_alt
+  joint  <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[a] + f[b] > 0.12 & abs(f[c]) >= 0.12", n_samples = n, seed = 1,
                           include_probabilities = TRUE)$prior_prob_alt
   expect_lt(abs(joint - level), 4 * sqrt(level * (1 - level) / n))
 })
@@ -349,7 +381,7 @@ test_that("writings of budget levels share a law only with identical canonical c
   draws[1:800, c("mu_f[1]", "mu_f[2]")] <- 0.4
   fit$mcmc <- coda::mcmc.list(coda::mcmc(draws))
   levels <- .R2_levels_draws(fit, c("b", "c"))
-  result <- hypothesis_BF(fit, "f[b] > f[c] vs f[b] <= 0.9999999999999998*f[c]", n_samples = 80, seed = 1,
+  result <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] vs f[b] <= 0.9999999999999998*f[c]", n_samples = 80, seed = 1,
                           include_probabilities = TRUE)
   expect_identical(result$posterior_prob_alt, mean(levels[, "b"] > levels[, "c"]))
   expect_identical(result$posterior_prob_null, mean(levels[, "b"] <= 0.9999999999999998 * levels[, "c"]))
@@ -357,7 +389,7 @@ test_that("writings of budget levels share a law only with identical canonical c
   # a combination whose canonical coefficients are not representable keeps its
   # own coefficients: the Bayes factor of its dominant level
   fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), seed = 2L)
-  log_BF <- function(statement) attr(hypothesis_BF(fit, statement), "raw_log_BF")
+  log_BF <- function(statement) attr(hypothesis_BF(fit, apply_modifiers = FALSE, statement), "raw_log_BF")
   for(statement in c("2e-160*f[b] + 4e149*f[c] > 0", "1e-150*f[b] + 1e150*f[c] > 0")){
     expect_equal(log_BF(statement), log_BF("f[c] > 0"), tolerance = .R2_levels_tolerance, info = statement)
   }
@@ -383,39 +415,39 @@ test_that("the original-scale levels of an interaction with a scaled predictor a
   # an original-scale level is its fitted level divided by sd(x): a region at
   # the threshold t on the original scale is the fitted region at t * sd(x),
   # in the posterior draws and in the prior draws of the same seed
-  original <- hypothesis_BF(fit, "x:f[b] > x:f[c] & x:f[c] < -0.05", transform_scaled = TRUE,
+  original <- hypothesis_BF(fit, apply_modifiers = FALSE, "x:f[b] > x:f[c] & x:f[c] < -0.05", transform_scaled = TRUE,
                             n_samples = 4000, seed = 1, include_probabilities = TRUE)
-  fitted   <- hypothesis_BF(fit, sprintf("x:f[b] > x:f[c] & x:f[c] < %.17g", -0.05 * sd_x),
+  fitted   <- hypothesis_BF(fit, apply_modifiers = FALSE, sprintf("x:f[b] > x:f[c] & x:f[c] < %.17g", -0.05 * sd_x),
                             n_samples = 4000, seed = 1, include_probabilities = TRUE)
   expect_identical(original$prior_prob_alt, fitted$prior_prob_alt)
   expect_identical(original$posterior_prob_alt, fitted$posterior_prob_alt)
   expect_identical(fitted$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] < -0.05 * sd_x))
   expect_false(isTRUE(all.equal(original$prior_prob_alt,
-    hypothesis_BF(fit, "x:f[b] > x:f[c] & x:f[c] < -0.05", n_samples = 4000, seed = 1,
+    hypothesis_BF(fit, apply_modifiers = FALSE, "x:f[b] > x:f[c] & x:f[c] < -0.05", n_samples = 4000, seed = 1,
                   include_probabilities = TRUE)$prior_prob_alt)))
 
   # the original-scale levels of 'f' combine its fitted coefficients with
   # those of 'x:f' (x is centered): they have no joint law
-  expect_error(hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", transform_scaled = TRUE),
+  expect_error(hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] & f[c] > 0", transform_scaled = TRUE),
                "combine several fitted coefficients", class = "BayesTools_hypothesis_target")
-  expect_true(is.finite(attr(hypothesis_BF(fit, "f[b] > f[c] & f[c] > 0", seed = 1), "raw_log_BF")))
+  expect_true(is.finite(attr(hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] & f[c] > 0", seed = 1), "raw_log_BF")))
 })
 
 test_that("levels of an interaction term are one factor; other combinations stay ambiguous", {
 
   fit    <- .R2_levels_synthetic_fit(~ x + f * g, prior_R2(model = R2_model(contrast = "treatment")))
   draws  <- .R2_levels_draws(fit, c("f=b, g=v", "f=c, g=v"), term = "f:g")
-  result <- hypothesis_BF(fit, "f:g[f=b, g=v] > f:g[f=c, g=v] & f:g[f=c, g=v] > 0", n_samples = 2000, seed = 1,
+  result <- hypothesis_BF(fit, apply_modifiers = FALSE, "f:g[f=b, g=v] > f:g[f=c, g=v] & f:g[f=c, g=v] > 0", n_samples = 2000, seed = 1,
                           include_probabilities = TRUE)
   expect_identical(result$posterior_prob_alt, mean(draws[, 1L] > draws[, 2L] & draws[, 2L] > 0))
 
   # levels of two terms, a level and another coefficient
   for(statement in c("f[b] > g[v]", "f[b] > x", "f:g[f=b, g=v] > f[b]")){
-    expect_error(hypothesis_BF(fit, statement), "references several parameters of 'mu'",
+    expect_error(hypothesis_BF(fit, apply_modifiers = FALSE, statement), "references several parameters of 'mu'",
                  class = "BayesTools_hypothesis_ambiguous", info = statement)
   }
   # a level and a contrast coefficient of the same term
   meandif <- .R2_levels_synthetic_fit(~ x + f, prior_R2(model = R2_model(contrast = "meandif")))
-  expect_error(hypothesis_BF(meandif, "f[b] > f{1}"), "references several parameters of 'mu'",
+  expect_error(hypothesis_BF(meandif, apply_modifiers = FALSE, "f[b] > f{1}"), "references several parameters of 'mu'",
                class = "BayesTools_hypothesis_ambiguous")
 })

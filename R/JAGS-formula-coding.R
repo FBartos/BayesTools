@@ -432,6 +432,7 @@
     R2_dilution_multipliers  = .bt_R2_dilution_recorded_multipliers(design$prior_list),
     # Earlier weighted designs used the unweighted mean and sample SD.
     R2_frequency_scaling     = isTRUE(design$R2_frequency_scaling),
+    inline_predictors        = design$inline_predictors,
     random_latent_layouts    = random_latent_layouts
   )
 }
@@ -505,6 +506,11 @@
 # inputs, which must be those the draws were fitted with.
 .bt_formula_rebuilt_design_check <- function(stored, rebuilt, context, formula = NULL){
 
+  g_groups <- function(design) Filter(Negate(is.null),
+    lapply(design$prior_list, attr, which = "g_owner", exact = TRUE))
+  if(!isTRUE(all.equal(g_groups(stored), g_groups(rebuilt), tolerance = 1e-12))){
+    .bt_stop_refit_required(context, ": the shared g priors or their fitted Gram matrices differ. Supply the original formula, data and priors.")
+  }
   by_name <- function(x){
     if(is.null(names(x))) x else x[order(names(x), method = "radix")]
   }
@@ -690,7 +696,10 @@
         units    = if(isTRUE(record$n_units > 1L)) units,
         children = stats::setNames(lapply(children, function(unit) vapply(unit$children, function(child) paste(child$block, child$key), "")),
                                    key(vapply(children, `[[`, character(1), "key"))),
-        gates    = if(!is.null(record$core$gates)) list(key(record$core$gates$gated), !is.null(record$core$gates$spike)),
+        gates    = if(!is.null(record$core$gates)){
+          list(.bt_R2_split_key(record$core$gates$gated), !is.null(record$core$gates$spike),
+               .bt_R2_gate_action(record$core), record$core$split$leaves)
+        },
         source   = c(record$source$kind, if(identical(record$source$kind, "parameter")) record$source$name),
         shares   = sorted(stats::setNames(lapply(shares, function(prior){
           if(is.prior.point(prior)) as.double(prior$parameters[["location"]]) else NA_real_
@@ -699,7 +708,9 @@
                                    key(vapply(record$terms, `[[`, character(1), "key"))),
         moments  = stats::setNames(lapply(blocks, function(random_term) sorted(random_term$sd_binding$R2$second_moments)),
                                    vapply(blocks, `[[`, character(1), "block_name")),
-        log_D    = record$core$gates$dilution$log_D
+        log_D    = record$core$gates$dilution$log_D,
+        gram     = record$core$gates$dilution$replay_gram,
+        owner    = record$core$gates$dilution$owner
       )
     })
   }
@@ -718,6 +729,23 @@
     identical(dim(x), dim(y)) && same(scales_x, scales_y) &&
       same(x / outer(scales_x, scales_x), y / outer(scales_y, scales_y), 1)
   }
+  # A change in the joint gate law can change the interpretation of
+  # an indicator even when no R2 budget is present.
+  original <- .bt_fi_record(stored$prior_list)
+  current <- .bt_fi_record(rebuilt$prior_list)
+  if(!is.null(original) || !is.null(current)){
+    fields <- c("mode", "omega", "groups", "ordinary", "gated", "protected", "blocks",
+                "compulsory", "intercept", "owner")
+    if(!identical(original[fields], current[fields]) ||
+       !same(original$log_D, current$log_D, 1) ||
+       !identical(dim(original$replay_gram), dim(current$replay_gram)) ||
+       !same(original$replay_gram, current$replay_gram, 1)){
+      .bt_stop_refit_required(
+        context, ": the supplied inputs change the joint inclusion law of '", stored$parameter,
+        "'. Supply the formula, priors, data and weights the draws were fitted with."
+      )
+    }
+  }
   fitted <- budgets(stored)
   supplied <- budgets(rebuilt)
   for(name in union(names(fitted), names(supplied))){
@@ -735,7 +763,9 @@
       "its fixed share"
     }else if(!all(mapply(same_metric, x$metric, y$metric[names(x$metric)])) ||
              !all(mapply(function(a, b) identical(names(a), names(b)) && same(a, b), x$moments, y$moments[names(x$moments)])) ||
-             (length(x$log_D) && length(y$log_D) && !same(x$log_D, y$log_D, 1))){
+             (length(x$log_D) && length(y$log_D) && !same(x$log_D, y$log_D, 1)) ||
+             (length(x$gram) && length(y$gram) &&
+              (!identical(x$owner, y$owner) || !identical(dim(x$gram), dim(y$gram)) || !same(x$gram, y$gram, 1)))){
       "the constants from the data rows and their weights"
     }
     if(!is.null(what)){

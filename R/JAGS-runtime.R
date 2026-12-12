@@ -687,7 +687,9 @@ JAGS_package_builds <- function(packages){
     return(FALSE)
   }
 
-  if(isTRUE(prior[["distribution"]] %in% c("invgamma", "moment", "invmoment")) ||
+  if(identical(.bt_fi_info(prior)$joint$mode, "active") ||
+     (is.prior.R2_budget(prior) && .bt_R2_large_dilution(prior$gates)) ||
+     isTRUE(prior[["distribution"]] %in% c("invgamma", "moment", "invmoment")) ||
      is.prior.improper(prior)){
     return(TRUE)
   }

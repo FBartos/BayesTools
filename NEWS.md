@@ -11,19 +11,31 @@
 - `prior()` refuses a truncation that keeps less than 1e-8 of the mass of a continuous prior, and so does `JAGS_formula()` for a structured correlation prior restricted to its valid range
 
 ### Features
+- Shared model generics include `summary_models()`, `interpret()`, `log_lik()`, `marginal_means()`, `plot_models()`, `plot_diagnostic()`, `dffits()`, `add_marglik()`, `add_loo()` and `add_waic()`
+- `parameter_catalog()` and `hypothesis_BF()` expose the R² allocated to a term, its fixed and random parts, and individual random-effect blocks
+- `JAGS_evaluate_formula()` and `JAGS_predict_formula()` use less memory for fixed effects and fitted random-effect groups
+- Hypotheses about scalar R² budget coefficients use their marginal prior distributions for regions and point densities
+- `prior_g()` gives continuous formula terms a shared g prior with optional inclusion gates and `prior_hyper_g()` supports hyper-g mixing
+- `JAGS_formula()` accepts `log(x)`, `I(x^2)` and fixed-effect `poly()` terms and reuses the fitted polynomial basis for prediction
+- `parameter_prior_density()` and `hypothesis_BF()` support coefficients with random slopes and the SDs and variances allocated by an R² budget
+- `hypothesis_parse()` reports prior dependencies per statement when given a fit, and random-effect selectors accept `sd(x | g)` and `cor(1, x | g)`
 - `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does
 - `prior_R2()` gains `gate_action`: `"redistribute"` divides the shares of the terms a model lacks among its terms, as before
 - `R2{full}` summarizes the R-squared of the full model of a `prior_R2()` budget under `gate_action = "remove"`; it is not part of the default convergence checks
 - `hypothesis_BF()`, `parameter_prior_density()` and prior plots support the realized R-squared `R2{total}` of a `prior_R2()` budget whose terms can be closed or are absent
-- `prior_R2()` gains `dilution`, which tilts the inclusion prior of gated terms by the redundancy of their design blocks
-- `prior_R2()` gains `random = R2_random()`, with which a budget also allocates the variance of the random effects of its formula and owns their SDs
+- `prior_R2()` gains `dilution`, which weights inclusion by design redundancy and supports more than 12 gates
+- `formula_inclusion()` gates whole formula terms and applies dilution jointly with ordinary and R-squared inclusion priors
+- `JAGS_estimates_table()` records per-chain inclusion frequencies and transitions for diluted budgets
+- `prior_R2(random = R2_random())` allocates variance to random effects and supports separate inclusion gates for fixed effects, random intercepts and random slopes
 - `R2_model(weights = )` counts a row of weight w as w observations for `prior_R2()` budgets and predictor standardization
+- `R2_random()` supports structured random effects (`cs()`, `hcs()`, `ar1()`, `har()` and `car()`) and known group covariances
 - `prior_R2(total = parameter_source("tau"))` allocates the square of an SD parameter of the model that has its own prior, such as the total heterogeneity of a meta-analysis, in place of an R-squared
 - `random_variance_allocation()` gains `gate_action`: `"redistribute"` divides the variance of closed components among the open ones instead of removing it
 - `multiply_by` on random-effect SD priors states the prior in units of the multiplier (a number or a model parameter such as `"sigma"`)
-- `parameter_catalog(apply_modifiers = TRUE)` and `parameter_draws()` give coefficients, random-effect SDs and correlations with the `multiply_by` of their priors applied; the tables, mixed posteriors, plots and hypothesis tests gain `apply_modifiers`, which accepts `TRUE` only for fits without a modifier for now
+- Catalog quantities, posterior summaries, parameter plots and hypotheses apply `multiply_by` by default. Set `apply_modifiers = FALSE` for the declared scale used by `plot_models()`
+- Point hypotheses that require a stochastic multiplier's density need an explicit `density_method = "KDE"`
 - Several unnamed random-effect terms on one grouping factor are named `g`, `g_1`, ... when no prior addresses a block by name
 - `prior_random(parameterization = "mean_centered")` mean-centers every random-effect block that can be mean-centered, except structured blocks (`cs()`, `hcs()`, `ar1()`, `har()`), and samples the others noncentered; when an explicit mean-centering request would otherwise be refused, structured blocks follow the default like the other blocks
 - `attr(prior, "init_range") <- c(lower, upper)` draws the initial values of a continuous prior initialized as one scalar node, of every coordinate of a factor prior, or of the total R-squared of a `prior_R2()` budget (on its Beta `total`), from that range

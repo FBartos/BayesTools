@@ -32,6 +32,7 @@ mean.prior   <- function(x, ...){
 
   .check_prior(x, "x")
   if(is.prior.improper(x)) .bt_prior_improper_stop(x, "mean()")
+  if(isTRUE(x$distribution %in% c("hyper_g", "g_normal"))) return(.bt_g_moment(x, FALSE))
   if(is.prior.regularized_term(x)) return(.regularized_moment(.bt_regularized_level_prior(x), FALSE))
   if(is.prior.R2(x)){
     return(.bt_R2_prior_method(x, "mean"))
@@ -42,7 +43,7 @@ mean.prior   <- function(x, ...){
 
   if(is.prior.spike_and_slab(x)){
 
-    inclusion_mean <- mean(.get_spike_and_slab_inclusion(x))
+    inclusion_mean <- .bt_fi_probability(x)
     # inclusion 0 (the spike alone) has the mean 0 whatever the slab (a Cauchy
     # slab has no mean: NaN * 0)
     m <- if(isTRUE(inclusion_mean == 0)) 0 else mean(.get_spike_and_slab_variable(x)) * inclusion_mean
@@ -234,6 +235,7 @@ var.prior   <- function(x, ...){
 
   .check_prior(x, "x")
   if(is.prior.improper(x)) .bt_prior_improper_stop(x, "var()")
+  if(isTRUE(x$distribution %in% c("hyper_g", "g_normal"))) return(.bt_g_moment(x, TRUE))
   if(is.prior.regularized_term(x)) return(.regularized_moment(.bt_regularized_level_prior(x), TRUE))
   if(is.prior.R2(x)){
     return(.bt_R2_prior_method(x, "var"))
@@ -244,7 +246,7 @@ var.prior   <- function(x, ...){
 
   if(is.prior.spike_and_slab(x)){
 
-    inclusion_mean <- mean(.get_spike_and_slab_inclusion(x))
+    inclusion_mean <- .bt_fi_probability(x)
     if(isTRUE(inclusion_mean == 0)){
       # the spike alone, whatever the slab
       var <- 0

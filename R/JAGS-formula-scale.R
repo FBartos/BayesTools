@@ -180,6 +180,10 @@
 
   scaled_vars <- .formula_scale_strip_prefix(scaled_terms, prefix)
   term_components <- unique(unlist(lapply(term_names, .parse_term_components, prefix = prefix), use.names = FALSE))
+  basis <- attr(formula_scale, "unscale_design", exact = TRUE)$basis_columns
+  for(key in intersect(names(basis), term_components)){
+    term_components <- c(term_components, basis[[key]])
+  }
   random_scaled_vars <- .formula_scale_random_scaled_vars(
     formula_scale,
     scaled_vars = scaled_vars
@@ -908,6 +912,17 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
     owner_scope       = "compiler",
     complete          = FALSE
   )
+  # Numeric basis columns transform separately even though the prior,
+  # inclusion gate and model-matrix assignment belong to the whole term.
+  basis <- Filter(function(x) x$degree > 1L, design$inline_predictors)
+  if(length(basis)){
+    spec$basis_columns <- lapply(names(basis), function(key) paste0(key, seq_len(basis[[key]]$degree)))
+    names(spec$basis_columns) <- names(basis)
+    columns <- unlist(spec$basis_columns, use.names = FALSE)
+    spec$continuous <- c(setdiff(continuous, names(basis)), columns)
+    flags <- continuous_logical[setdiff(continuous, names(basis))]
+    spec$continuous_logical <- c(flags, stats::setNames(rep(FALSE, length(columns)), columns))
+  }
   # the stored codes of the fixed-effect terms (absent in designs saved by
   # BayesTools 0.5.0 and earlier, which follow R's codes of the formula)
   if(!is.null(design$factor_codes)){
@@ -1107,11 +1122,9 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   scaled_names <- paste0(prefix, "_", continuous)
   is_scaled <- scaled_names %in% names(formula_scale)
 
-  factor_table <- attr(stats::terms(spec$formula), "factors")
   product_sets <- list(character())
-  if(length(factor_table) > 0L && length(continuous) > 0L){
-    for(term_i in seq_len(ncol(factor_table))){
-      term_variables <- rownames(factor_table)[factor_table[, term_i] > 0]
+  if(length(continuous) > 0L){
+    for(term_variables in .bt_formula_unscale_variables(spec, by_term = TRUE)){
       term_continuous <- intersect(term_variables, continuous)
       for(size in seq_along(term_continuous)){
         product_sets <- c(
@@ -1190,12 +1203,39 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   list(standardized = standardized, original = original)
 }
 
+# A basis appears as one variable in the formula and as one numeric
+# predictor per column in the affine map.
+.bt_formula_unscale_variables <- function(spec, by_term = FALSE){
+
+  table <- attr(stats::terms(spec$formula), "factors")
+  if(by_term && !length(spec$basis_columns)){
+    if(!length(table)) return(list())
+    return(lapply(seq_len(ncol(table)), function(j) rownames(table)[table[, j] > 0L]))
+  }
+  lapply(seq_along(spec$assign), function(i){
+    index <- spec$assign[i]
+    if(index == 0L) return(character())
+    variables <- rownames(table)[table[, index] > 0L]
+    for(key in if(length(spec$basis_columns)) intersect(variables, names(spec$basis_columns))){
+      column <- strsplit(spec$raw_column_names[i], ":", fixed = TRUE)[[1L]]
+      variables[variables == key] <- intersect(column, spec$basis_columns[[key]])
+    }
+    variables
+  })
+}
+
 .bt_formula_unscale_model_matrix <- function(spec, data, prefix){
 
   # Stored formulas drop their environment; fixed formulas contain only
   # data-column names, so base functions suffice for model-frame evaluation.
   formula <- spec$formula
   environment(formula) <- baseenv()
+  for(key in names(spec$basis_columns)){
+    columns <- spec$basis_columns[[key]]
+    basis <- as.matrix(data[columns])
+    colnames(basis) <- as.character(seq_along(columns))
+    data[[key]] <- basis
+  }
   if(isTRUE(spec$random_block)){
     # a random-coefficient block is built as its own design matrix is, from
     # its stored codes (.bt_random_effect_unscale_design_spec())
@@ -1493,10 +1533,7 @@ JAGS_formula_scale_finalize <- function(formula_scale, design = NULL,
   is_logical <- vapply(spec$continuous, function(v) isTRUE(spec$continuous_logical[[v]]), logical(1))
   numeric_names <- spec$continuous[!is_logical | is_scaled]
   categorical_names <- setdiff(names(data), numeric_names)
-  factor_table <- attr(stats::terms(spec$formula), "factors")
-  variables <- lapply(spec$assign, function(a){
-    if(a == 0L) character() else rownames(factor_table)[factor_table[, a] > 0L]
-  })
+  variables <- .bt_formula_unscale_variables(spec)
   subsets <- lapply(variables, function(v) sort(intersect(v, numeric_names), method = "radix"))
   categorical_sets <- lapply(variables, function(v) setdiff(v, numeric_names))
   key <- function(v) paste0("{", paste(v, collapse = "\r"), "}")

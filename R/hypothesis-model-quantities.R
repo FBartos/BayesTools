@@ -82,7 +82,7 @@
       region   = list(plan_of(paste0(
         reference(), " > ", .hypothesis_model_quantities_region_value(point)
       ))),
-      contrast = .hypothesis_model_quantities_R2_contrasts(metadata, entry, point)
+      contrast = .hypothesis_model_quantities_R2_contrasts(metadata, entry, point, provider[["fit"]])
     ))
   }
 
@@ -115,7 +115,7 @@
 # linear projection of the term's coefficients, whose point has an exact
 # prior ordinate when, and only when, a point of the level has one. Each
 # contrast is represented by the level's point plan 'point'.
-.hypothesis_model_quantities_R2_contrasts <- function(metadata, entry, point) {
+.hypothesis_model_quantities_R2_contrasts <- function(metadata, entry, point, fit) {
 
   quantities <- metadata[["catalog"]][["quantities"]]
   row <- quantities[match(entry[["quantity_id"]], quantities[["quantity_id"]]), , drop = FALSE]
@@ -135,6 +135,25 @@
   }, logical(1)), , drop = FALSE]
   if (nrow(others) == 0L) {
     return(NULL)
+  }
+
+  # A single coded level can have a kernel marginal even if the
+  # difference from another level uses two independent kernel directions.
+  prior_list <- attr(fit, "prior_list", exact = TRUE)
+  key <- row$extraction_key[[1L]]
+  owner <- .bt_R2_term_owner(prior_list, key$dependencies)
+  if (!is.null(owner) && !identical(prior_list[[owner]]$law, "exact")) {
+    multiple <- vapply(others$extraction_key, function(other) {
+      if(!length(other$dependencies)) return(FALSE)
+      weights <- lapply(list(left = key, right = other), function(k) stats::setNames(as.numeric(k$weights), k$dependencies))
+      difference <- .hypothesis_linear_target_combine_weights(weights, c(left = 1, right = -1))
+      sum(difference != 0) > 1L
+    }, logical(1))
+    if (any(multiple)) {
+      point$refusal <- .hypothesis_model_refusal(
+        "A contrast combining several coded coefficients has no marginal law under this R-squared kernel.",
+        "target")
+    }
   }
 
   list(point)
@@ -473,7 +492,7 @@
 #' @param apply_modifiers whether the rendered statements test quantities
 #'   with their formula modifiers applied, as in [hypothesis_BF_model()]. The
 #'   default \code{NULL} is the default of the provider
-#'   (\code{apply_modifiers_default}; \code{FALSE} for a
+#'   (\code{apply_modifiers_default}, \code{TRUE} for a
 #'   \code{BayesTools_fit}).
 #' @param ... unused; unused arguments warn.
 #'
@@ -612,13 +631,18 @@ hypothesis_quantities.BayesTools_fit <- function(object, transform_scaled = NULL
       setdiff(names(entries), "aliases"),
       drop = FALSE
     ])
-    .hypothesis_model_quantities_render(
+    tryCatch(.hypothesis_model_quantities_render(
       provider         = provider,
       entry            = entry,
       metadata         = metadata,
       cache            = cache,
       transform_scaled = transform_scaled
-    )
+    ), BayesTools_apply_modifiers_unavailable = function(e){
+      .hypothesis_model_quantities_row(
+        bracket = identical(entry[["role"]], "formula_coefficient_group"),
+        reason = conditionMessage(e)
+      )
+    })
   })
   rows <- do.call(rbind, rows)[match(keys, unique(keys)), , drop = FALSE]
   out  <- cbind(out, rows)

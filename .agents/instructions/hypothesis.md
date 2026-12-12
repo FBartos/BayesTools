@@ -7,6 +7,23 @@ Contract of `hypothesis_BF()` for a fitted model, the engine behind it
 [priors.md](priors.md) (Savage-Dickey Ordinates); formula and parameter-map
 metadata are in [jags-formula.md](jags-formula.md).
 
+With `apply_modifiers = TRUE`, the hypothesis planner checks the compiled
+quantity before using the declared posterior. A zero point is the same
+nested model when the common multiplier is nonzero almost surely. Sign and
+homogeneous comparisons require positivity almost surely. A known constant
+changes thresholds and the two reported ordinates by the density Jacobian.
+For a nested zero point with a sampled multiplier, the declared ordinates
+give the nested-model Bayes factor. An explicit request to display the
+applied ordinates is refused because the two laws can differ at zero.
+Other scalar statements and linear level contrasts use the applied
+posterior and its contribution law. A nonzero point involving a stochastic
+multiplier needs an explicit `density_method = "KDE"` request. Consumers
+must preserve that distinction when choosing a provider default. Region
+tests use the applied law without a display grid. An improper multiplier
+prior makes prior-dependent tests unavailable. The fit default is `TRUE`.
+Stored marginal means keep the units of their provider. Consumers that
+apply their own multipliers request `FALSE` explicitly.
+
 ## Files
 
 - `R/hypothesis-BF.R`: `hypothesis_BF()` generic; `.default` (draws, marginal
@@ -69,6 +86,24 @@ caller can read the targets before evaluating. The draws method
 one row each; the fitted-model entry points refuse a parsed tree
 (`BayesTools_hypothesis_statement`), so the multiway table of a model comes
 from the statement as a string.
+
+With a fitted object in `catalog`, `hypothesis_parse()` resolves the
+original-scale catalog by default (fitted scale for `transform_scaled = FALSE`)
+and attaches `prior_parameters` to the same AST.
+This list has one element per original input, including a single union for
+all the sides of each multi-way comparison. It uses the fitted extraction
+keys, the formula transformation's nonzero and state-dependent sources,
+and the same joint budget ownership as prior generation. Only participating
+covariance rows and their LKJ inputs count. For correlations include
+the priors of SD ratios and the gates that determine whether the
+correlation exists. A common positive SD cancels. Follow registered parents of
+model-syntax multipliers and refuse an unknown source that survives the
+transform. It does not read draws. A symbol rewrite drops the annotation.
+Passing a catalog alone still asks only for syntax and quoting, without
+resolving prior owners.
+The aliases `sd(1 | g)`, `sd(x | g)` and `cor(1, x | g)` are registered
+on the quantities of a random block. A repeated group can refer to several
+blocks, so all matches remain available to the usual ambiguity checks.
 
 - `.hypothesis_multiway_split()` splits each statement at its top-level `vs`
   (outside quotes, brackets, and parentheses) in two ordered attempts: as
@@ -262,6 +297,15 @@ the continuous components of a spike-and-slab or `null`/`alternative` mixture
 prior of an SD, a variance, or a structured correlation); quantities that
 combine several coordinates with point masses stop with its error.
 
+The allocated contribution `r2(x)` is a unitless `R2_part` catalog quantity,
+zero on closed draws. Its gate plan follows the open term. Evaluate the
+product of the realized total and the within-state share **before** mixing
+over gate states. In an ungated split, the fixed or complementary random
+fraction and optional child share multiply this amount. Point splits scale
+its support or give a structural zero. The negative-log convolution in
+`priors-R2-parts.R` evaluates probabilities and ordinates independently of
+the display grid. An external variance source declares no R-squared.
+
 The selection of an R-squared budget total, share, coefficient or factor level
 keeps the selected quantity's prior law. Its provider entry uses the source
 `BayesTools::r2_budget` and retains the catalog's `quantity` kind. A law
@@ -369,17 +413,18 @@ and another quantity, stay `BayesTools_hypothesis_ambiguous`.
   coefficients there is refused (`BayesTools_hypothesis_target`). A point
   side of such a statement is refused (`BayesTools_hypothesis_statement`), as
   for `prior_factor()` levels.
-- A factor whose own allocation is split between fixed effects and random
-  slopes (`R2_random(fixed_share = )`) has no projected law: a level and a
-  contrast are refused alike (`BayesTools_R2_density_unavailable`). Whether
-  such regions take prior draws instead is open for the maintainer.
+- A factor split between fixed effects and random slopes projects the
+  full-model law with the extra fixed-share shrinker, also on an open
+  gate under `"remove"`. Redistribution over partly open split units
+  needs a different joint law (`BayesTools_R2_density_unavailable`).
 - `hypothesis_quantities()` lists, for a level of such a term, the contrasts
   with the other levels of its term (`contrast_test`, `contrast_test_methods`),
   decided from the structure without the law of a contrast: a contrast with a
-  level fixed at zero is the level, and a point on a contrast of two levels
-  has an exact ordinate exactly when a point on a level has one (both are
-  linear projections of the term's coefficients), so the contrasts report the
-  level's point plan and a cold call constructs the laws of the levels only.
+  level fixed at zero is the level. Under the exact law, both a level and
+  a difference of levels are linear projections with the same eligibility.
+  Under kernel laws, a difference requiring multiple coordinates has no
+  marginal law even if each level does. A cold call constructs only the
+  individual level laws.
 
 ## Scale and conditioning
 

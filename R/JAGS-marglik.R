@@ -532,6 +532,7 @@ JAGS_bridgesampling <- function(fit, log_posterior, data = NULL, prior_list = NU
     all_prior_list <- prior_list
   }
 
+  .bt_g_bridge_check(all_prior_list)
   if(length(all_prior_list) > 0L && any(sapply(all_prior_list, is.prior.discrete)))
     stop("Discrete or spike and slab priors are not supported with bridgesampling.", call. = FALSE)
 

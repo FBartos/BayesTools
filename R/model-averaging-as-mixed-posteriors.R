@@ -37,12 +37,11 @@
 #' \code{BayesTools_formula_measure_unavailable} (see [posterior_measure_check()]).
 #' @param apply_modifiers whether the samples are of the coefficients with
 #' the formula modifiers of their priors (\code{multiply_by}) applied (see
-#' [parameter_catalog()]). Mixed posteriors of applied quantities arrive in
-#' a later version: \code{TRUE} is refused for a model that declares a
-#' modifier (class \code{BayesTools_apply_modifiers_unsupported}), and a
-#' model without one gives the declared samples. Every element of the result
+#' [parameter_catalog()]). On the original predictor scale the design
+#' transformation acts on the contributions. A model without modifiers
+#' gives the declared samples. Every element of the result
 #' records the value in its draw metadata (see [posterior_metadata()]).
-#' Defaults to \code{FALSE}.
+#' Defaults to \code{TRUE}.
 #' @param n_prior_samples controls the numerical grid used for transformed
 #' prior densities when \code{transform_scaled = TRUE}. Defaults to 10000.
 #' @inheritParams ensemble_inference
@@ -59,7 +58,7 @@
 #' @export
 as_mixed_posteriors <- function(model, parameters, conditional = NULL, conditional_rule = "AND", force_plots = FALSE,
                                  transform_scaled = FALSE, n_prior_samples = 10000,
-                                 apply_modifiers = FALSE){
+                                 apply_modifiers = TRUE){
 
   # check input
   if(!inherits(model, "BayesTools_fit"))
@@ -82,7 +81,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   # Only scaled predictors define an original-scale transformation; entries
   # without one (which still carry their unscale design) map every
   # coefficient to itself.
-  scaled <- transform_scaled && .bt_formula_scale_has_scaled(formula_scale)
+  scaled <- !apply_modifiers && transform_scaled && .bt_formula_scale_has_scaled(formula_scale)
   condition_event <- .condition_event(
     prior_list        = priors,
     conditional       = conditional,
@@ -125,8 +124,12 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
 
   # apply scale transformation to posterior samples if requested
   original_model_samples <- model_samples
-  formula_state <- .bt_formula_state_new(model, original_model_samples, parameters, source_rows,
-    condition_event = condition_event, original = transform_scaled)
+  formula_state <- tryCatch(.bt_formula_state_new(model, original_model_samples, parameters, source_rows,
+    condition_event = condition_event, original = transform_scaled && !apply_modifiers),
+    BayesTools_formula_multiplier_expression = function(e){
+      if(!apply_modifiers) stop(e)
+      NULL
+    })
   if(scaled){
     model_samples <- .bt_transform_scale_posterior(model_samples, formula_scale,
       formula_design = attr(model, "formula_design", exact = TRUE),
@@ -140,7 +143,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
 
   out    <- list()
   fitted_bernoulli_atoms <- list()
-  catalog <- parameter_catalog(model)
+  catalog <- parameter_catalog(model, apply_modifiers = FALSE)
 
   for(p in seq_along(parameters)){
 
@@ -231,7 +234,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
         # A composite can have a certified continuous posterior even though
         # its prior density is unavailable. Retain its actual original draws.
         if(length(map$refused)){
-          fitted <- parameter_catalog(model, transform_scaled = FALSE)$quantities
+          fitted <- parameter_catalog(model, transform_scaled = FALSE, apply_modifiers = FALSE)$quantities
           fitted <- fitted[fitted$role == "random_sd", , drop = FALSE]
           coordinates <- vapply(fitted$extraction_key, `[[`, character(1), "source_parameter")
           point_free <- vapply(names(map$refused), function(column){
@@ -413,6 +416,10 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   }
   # (the declared coefficients)
   out <- .bt_apply_modifiers_mark_declared(out)
+  if(apply_modifiers){
+    return(.bt_applied_mixed_finish(out, model, original_model_samples, transform_scaled,
+                                    n_prior_samples, condition_event))
+  }
   return(out)
 }
 
@@ -999,6 +1006,10 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   if(is.prior.factor(prior_variable)){
 
     samples <- .as_mixed_posteriors.factor(model_samples, prior_variable, parameter, component_member = TRUE)
+
+  }else if(is.prior.vector(prior_variable)){
+
+    samples <- .as_mixed_posteriors.vector(model_samples, prior_variable, parameter)
 
   }else if(is.prior.simple(prior_variable)){
 

@@ -488,7 +488,20 @@ posterior_transform <- function(x, transformation, transformation_arguments = NU
       set("measure_unavailable", .bt_meta_get(holder, "measure_unavailable"))
       NULL
     }
-    tryCatch(.prior_density_output_transform(density, map),
+    tryCatch({
+      out <- .prior_density_output_transform(density, map)
+      provenance <- attr(density, "parameter_prior_density", exact = TRUE)
+      if(isTRUE(provenance$apply_modifiers)){
+        if(identical(provenance$multiplier_kind, "product")){
+          null <- provenance$nested_null
+          provenance$nested_null <- if(isTRUE(is.finite(null)) && !identical(map$name, "custom")){
+            suppressWarnings(map$fun(null))
+          }else NA_real_
+        }
+        attr(out, "parameter_prior_density") <- provenance
+      }
+      out
+    },
       BayesTools_formula_measure_unavailable = function(condition){
         if(!condition$reason %in% setdiff(.bt_formula_measure_causes, "missing_multiplier_law")) stop(condition)
         mark(condition, condition$reason)

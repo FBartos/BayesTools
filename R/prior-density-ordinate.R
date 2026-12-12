@@ -470,12 +470,23 @@ prior_density_has_provenance <- function(x){
 
 .prior_density_ordinate_prior_provenance <- function(prior){
 
+  if(.bt_R2_scalar_law(prior)){
+    return(list(kind = "primitive", family = "R2_coefficient", parameters = .bt_R2_marginal_spec(prior)))
+  }
   if(is.prior.regularized_term(prior)){
     return(list(kind = "regularized_coefficient", family = prior$regularization$family,
                 regularization = prior$regularization, truncation = prior$truncation))
   }
   if(.bt_R2_is_total_state(prior)){
     state <- prior$total_state
+    if(!is.null(state$leaf)){
+      return(list(kind = "primitive", family = if(state$square) "R2_variance" else "R2_sd",
+                  parameters = state$leaf, truncation = .prior_density_ordinate_compact(prior$truncation)))
+    }
+    if(!is.null(state$product)){
+      return(list(kind = "primitive", family = "R2_allocated", parameters = state$product,
+                  truncation = .prior_density_ordinate_compact(prior$truncation)))
+    }
     return(list(kind = "primitive", family = "R2_realized_total",
                 parameters = list(a = state$a, b = state$b, open = state$open, A = state$A),
                 truncation = .prior_density_ordinate_compact(prior$truncation)))
@@ -613,6 +624,15 @@ prior_density_has_provenance <- function(x){
 .prior_density_ordinate_primitive <- function(prior, value){
 
   provenance <- .prior_density_ordinate_prior_provenance(prior)
+  if(.bt_R2_scalar_law(prior)){
+    evaluation <- .bt_R2_scalar_evaluation(provenance$parameters)
+    log_density <- .bt_R2_spec_log_pdf(evaluation$spec, value)
+    provenance$integration <- evaluation$integration(exp(log_density))
+    behavior <- if(is.na(log_density)) "unknown" else if(log_density == Inf) "infinite" else
+      if(log_density == -Inf) "zero" else "regular"
+    return(.prior_density_ordinate_result(value, behavior, log_density, exact = !is.na(log_density),
+      method = "scale_mixture", provenance = provenance))
+  }
   if(is.prior.regularized_term(prior)){
     height <- if(value == 0) .regularized_zero_log_density(prior) else tryCatch(
       .regularized_marginal(prior, value, density = TRUE, log = TRUE),
@@ -627,9 +647,17 @@ prior_density_has_provenance <- function(x){
     return(.bt_R2_total_state_ordinate(prior$total_state, value, provenance))
   }
   family <- prior$distribution
+  if(identical(family, "g_normal")){
+    height <- .bt_g_density(prior, value, log = TRUE)
+    if(is.finite(value) && !is.finite(height) && !isTRUE(value == 0 && height == Inf)) .bt_g_mixture_stop()
+    behavior <- if(is.infinite(value)) "zero" else if(height == Inf) "infinite" else "regular"
+    provenance$mixing <- .prior_density_ordinate_prior_provenance(prior$g)
+    return(.prior_density_ordinate_result(value, behavior, height, exact = TRUE,
+      method = "scale_mixture", provenance = provenance))
+  }
   supported <- c(
     "normal", "laplace", "lognormal", "t", "gamma", "invgamma", "beta", "exp",
-    "uniform", "moment", "invmoment", "point", "bernoulli"
+    "uniform", "moment", "invmoment", "point", "bernoulli", "hyper_g"
   )
   if(!is.character(family) || length(family) != 1L || !family %in% supported ||
      !.prior_density_ordinate_parameters_numeric(prior)){
@@ -697,6 +725,7 @@ prior_density_has_provenance <- function(x){
 
   behavior <- switch(
     family,
+    "hyper_g" = "regular",
     "normal" = "regular",
     "laplace" = "regular",
     "t" = "regular",
@@ -829,9 +858,10 @@ prior_density_has_provenance <- function(x){
 
 .prior_density_ordinate_mixture_weights <- function(prior){
 
+  .bt_fi_require_marginal(prior)
   if(is.prior.spike_and_slab(prior)){
     inclusion <- tryCatch(
-      mean(.get_spike_and_slab_inclusion(prior)),
+      .bt_fi_probability(prior),
       error = function(e) NA_real_
     )
     components <- attr(prior, "components", exact = TRUE)

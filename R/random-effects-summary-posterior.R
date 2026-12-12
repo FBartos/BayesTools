@@ -81,7 +81,7 @@ random_effects_summary_posterior <- function(
     stop("'prior_list' must be a list of priors.", call. = FALSE)
   }
 
-  catalog <- parameter_catalog(fit)
+  catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
   quantities <- catalog$quantities
   target <- if(identical(summary, "standard")){
     .bt_standard_allocation_quantity(quantities)

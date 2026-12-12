@@ -9,7 +9,7 @@ parameter_mixed_posterior(
   selection,
   conditional = FALSE,
   transform_scaled = TRUE,
-  apply_modifiers = FALSE
+  apply_modifiers = TRUE
 )
 }
 \arguments{
@@ -81,12 +81,14 @@ scale. Fits without scaled predictors, and quantities that the scaling
 does not affect, are unchanged.}
 
 \item{apply_modifiers}{whether the quantity has the formula modifiers of
-its prior (\code{multiply_by}) applied (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Mixed
-posteriors of applied quantities arrive in a later version: \code{TRUE} is
-refused for a fit that declares a modifier (class
-\code{BayesTools_apply_modifiers_unsupported}), as is a selection of an
-applied quantity; a fit without one, and the quantities of an applied
-selection that no modifier changes, give the declared result. The draw
+its prior (\code{multiply_by}) applied (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Either
+\code{TRUE} or a selection of an applied quantity requests the applied
+posterior. Its prior density is attached where the law is available.
+An extracted stochastic product lacks the declared posterior for a
+nested point at zero and the paired SD for a variance point. Use
+\code{\link[=hypothesis_BF]{hypothesis_BF()}} on the fit for those tests. Other point tests of
+such an extracted product require an explicit \code{density_method = "KDE"}.
+A fit without modifiers gives the declared result. The draw
 metadata record the value (\code{apply_modifiers}), and that the fit declares
 a modifier (\code{declared_modifiers}).}
 }

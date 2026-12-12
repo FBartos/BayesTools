@@ -80,7 +80,10 @@
 #' estimates.
 #' @param include_densities whether to add \code{prior_density} and \code{posterior_density}
 #' when the request contains a point hypothesis. These report the prior and
-#' posterior density at the tested point on its requested scale.
+#' posterior density at the tested point on its requested scale. For a
+#' nested zero null under a sampled multiplier the Bayes factor uses the
+#' declared coefficient. Requesting applied densities for this test is
+#' unavailable because the applied and declared ordinates can differ.
 #' @param include_probabilities whether to add \code{prior_prob_alt}, \code{posterior_prob_alt},
 #' \code{prior_prob_null}, and \code{posterior_prob_null} when the request
 #' contains a region or an explicit \code{unconstrained} side. Each probability
@@ -230,12 +233,23 @@
 #' comparisons of different combinations, e.g., \code{mu_fac[A] > 0 &
 #' mu_fac[B] > 0}) retain their sampled route, or their existing no-draw grid
 #' route. Only the sampled route draws from the joint prior. For coefficient
-#' targets, it draws only the priors that the levels' coefficients depend on:
-#' a coefficient whose prior has \code{multiply_by} is tested in the units of
-#' its prior, so its hypotheses do not draw the multiplier (e.g., a residual SD
+#' targets, it draws only the priors that the levels' coefficients depend on.
+#' With \code{apply_modifiers = FALSE} the coefficient is tested in the units
+#' of its prior. These hypotheses do not draw the multiplier (e.g., a residual SD
 #' whose prior cannot be sampled) unless the original-scale transform
 #' (\code{transform_scaled = TRUE}) combines the target with a coefficient
 #' that has the multiplier (e.g., the intercept with a standardized slope).
+#' By default (\code{apply_modifiers = TRUE}), a nonzero threshold uses the applied
+#' law of the coefficient. For a point on a stochastic product, request
+#' \code{density_method = "KDE"} explicitly. No conditional ordinate is
+#' available for this target and a kernel estimate can be less accurate.
+#' A point at zero with a common nonzero multiplier still tests the nested
+#' model on the declared coefficient, and a common positive multiplier
+#' also preserves signs and homogeneous level comparisons.
+#' Use the fit for a nested zero point or a variance point on a stochastic
+#' product. The extracted marginal alone does not supply the declared
+#' coefficient or the paired SD. Other point tests on the extracted
+#' product require explicitly requesting \code{density_method = "KDE"}.
 #' Linear-predictor targets, a coefficient without a prior of its own, and
 #' legacy standardization information without a declared coefficient
 #' transform draw the whole prior list. With standardization information, so
@@ -378,9 +392,11 @@
 #' posterior and prior ordinates of the tested quantity;
 #' [hypothesis_BF_model()] describes the engine, its refusals, and the density
 #' backends that evaluate point hypotheses ([hypothesis_density_backend()]).
-#' The result is the same as extracting the quantity
+#' When the marginal carries all the information for the test, the
+#' result is the same as extracting the quantity
 #' ([parameter_mixed_posterior()] or [as_mixed_posteriors()] with
-#' [marginal_posterior()]) and testing its draws.
+#' [marginal_posterior()]) and testing its draws. For a stochastic
+#' multiplier, use the fit for nested zero and variance point tests.
 #'
 #' A statement whose quantity depends on a parameter with an improper prior
 #' ([prior_jeffreys()]) is undefined and stops with an error of class
@@ -464,6 +480,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
   columns <- .hypothesis_BF_output_columns(
     hypothesis_ast, include_densities, include_probabilities, include_method
   )
+  .hypothesis_applied_extracted_check(posterior, hypothesis_ast, density_method)
   draws <- function() .hypothesis_BF_draws(
     posterior = posterior, prior = prior, hypothesis = hypothesis_ast,
     parameter = parameter, logBF = logBF, BF01 = BF01, seed = seed,
@@ -479,7 +496,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
 
 # The fit engine supplies the same selected columns for every parameter group.
 .hypothesis_BF_draws <- function(posterior, prior = NULL, hypothesis, parameter = NULL,
-                                 logBF, BF01, seed, density_method, columns) {
+                                 logBF, BF01, seed, density_method, columns, region_posterior = NULL) {
 
   check_char(parameter, "parameter", check_length = 1, allow_NULL = TRUE,
              allow_NA = FALSE)
@@ -504,6 +521,16 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
     statements = statements,
     parameter  = parameter
   ), sources, seq_along(statements))
+  if(!is.null(region_posterior)){
+    statement <- region_posterior$statement
+    regions <- .as_hypothesis_quantities(region_posterior$posterior, prior = NULL, statements = list(statement),
+                                         parameter = region_posterior$parameter)
+    if(length(quantities) != 1L || length(regions) != 1L){
+      stop("Internal error: a nested point and applied region must have one scalar target.", call. = FALSE)
+    }
+    quantities[[1L]]$applied_region <- regions[[1L]]
+    quantities[[1L]]$applied_side <- if(statement$left$type == "region") statement$left else statement$right
+  }
 
   rows <- list()
   log_results <- numeric()
@@ -594,7 +621,7 @@ hypothesis_BF.BayesTools_fit <- function(posterior, hypothesis, namespace = NULL
                                          density_control = NULL,
                                          n_samples = 10000,
                                          include_densities = FALSE, include_probabilities = FALSE,
-                                         include_method = FALSE, apply_modifiers = FALSE,
+                                         include_method = FALSE, apply_modifiers = TRUE,
                                          include_pairwise = FALSE, ...){
 
   .hypothesis_model_warn_unused_dots(
@@ -614,7 +641,7 @@ hypothesis_BF.BayesTools_fit <- function(posterior, hypothesis, namespace = NULL
     logBF               = logBF,
     BF01                = BF01,
     seed                = seed,
-    density_method      = density_method,
+    density_method      = if(missing(density_method)) NULL else density_method,
     density_control     = density_control,
     n_samples           = n_samples,
     include_densities   = include_densities,

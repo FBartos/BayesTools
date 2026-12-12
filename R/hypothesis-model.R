@@ -56,6 +56,13 @@
   out <- .hypothesis_model_add_event_footnote(
     out, .hypothesis_model_written_label(plan), .hypothesis_model_plan_condition(plan)
   )
+  # A constant change of units cancels in the ratio of ordinates, but
+  # the individual densities shown in the table need the Jacobian.
+  if(!is.null(plan[["modifier_scale"]])){
+    for(name in intersect(c("prior_density", "posterior_density"), names(out))){
+      out[[name]] <- out[[name]] / abs(plan[["modifier_scale"]])
+    }
+  }
 
   .hypothesis_model_restore_hypothesis_labels(
     out             = out,
@@ -305,6 +312,7 @@
 
   out <- .hypothesis_BF_draws(
     posterior      = posterior,
+    region_posterior = plan$region_posterior,
     hypothesis     = hypothesis,
     parameter      = plan[["parameter"]],
     logBF          = logBF,
@@ -379,6 +387,7 @@
 
   out <- .hypothesis_BF_draws(
     posterior      = posterior,
+    region_posterior = plan$region_posterior,
     hypothesis     = hypothesis,
     parameter      = plan[["parameter"]],
     logBF          = logBF,
@@ -446,6 +455,7 @@
 
   out <- .hypothesis_BF_draws(
     posterior      = target[["posterior"]],
+    region_posterior = plan$region_posterior,
     hypothesis     = target[["hypothesis"]],
     parameter      = target[["parameter"]],
     logBF          = logBF,
@@ -1184,13 +1194,26 @@
 #'   conversion is unavailable is tested on it.
 #' @param apply_modifiers whether the tested quantities have the formula
 #'   modifiers of their priors (\code{multiply_by}) applied (see
-#'   [parameter_catalog()]). Hypotheses of applied quantities arrive in a
-#'   later version: \code{TRUE} is refused for a model that declares a
-#'   modifier (class \code{BayesTools_apply_modifiers_unsupported}) and for a
-#'   model whose [hypothesis_provider()] does not declare the capability
+#'   [parameter_catalog()]). A known nonzero constant rescales the comparison
+#'   and its reported densities. With a sampled multiplier, a point at zero
+#'   tests the declared coefficient when the common multiplier is nonzero
+#'   almost surely. A homogeneous region also requires a positive multiplier
+#'   almost surely. Other statements use the draws and prior law of the
+#'   applied quantity when available. They are undefined under an improper
+#'   multiplier prior. In a direct comparison of a nested zero point with
+#'   a region, only the region uses the applied law. A point that depends
+#'   on the stochastic multiplier requires
+#'   explicitly setting \code{density_method = "KDE"} because there is no
+#'   conditional ordinate for that product. Kernel estimates can be less
+#'   accurate, especially away from the bulk of the posterior. An omitted
+#'   method, \code{NULL} or another estimator is refused with class
+#'   \code{BayesTools_hypothesis_explicit_KDE}.
+#'   The model's [hypothesis_provider()] must declare the capability
 #'   (\code{apply_modifiers_capable}; class
 #'   \code{BayesTools_apply_modifiers_provider}); a model without a modifier
-#'   gives the declared result. Defaults to \code{FALSE}.
+#'   gives the declared result. Defaults to \code{TRUE}.
+#'   For stored marginal means the provider's default applies when the
+#'   argument is omitted. Their units are set when the means are computed.
 #' @param conditional whether to test each quantity within its inclusion event
 #'   (\code{TRUE}, the default): spike-and-slab and mixture coefficients
 #'   through [as_mixed_posteriors()] (\code{conditional} parameter, rule
@@ -1244,10 +1267,15 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
                                 n_samples = 10000, include_densities = FALSE,
                                 include_probabilities = FALSE, include_method = FALSE,
                                 parameter = NULL, conditional_omitted = FALSE,
-                                apply_modifiers = FALSE, include_pairwise = FALSE){
+                                apply_modifiers = TRUE, include_pairwise = FALSE){
 
   provider <- hypothesis_provider(object)
   .hypothesis_model_validate_provider(provider)
+  # A marginal-means provider stores quantities already on the scale it
+  # reports. Only its own provider can declare another default for them.
+  if(missing(apply_modifiers) && identical(provider[["kind"]], "marginal_means")){
+    apply_modifiers <- isTRUE(provider[["apply_modifiers_default"]])
+  }
   if(inherits(hypothesis, "BayesTools_hypothesis_ast")){
     .hypothesis_model_stop(.hypothesis_model_refusal(
       paste0(
@@ -1305,7 +1333,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       conditional = conditional, logBF = FALSE, BF01 = FALSE, seed = seed,
       density_method = density_method, density_control = density_control, n_samples = n_samples,
       include_densities = TRUE, include_probabilities = TRUE, include_method = TRUE,
-      parameter = parameter
+      parameter = parameter, display_densities = include_densities
     ), multiway)
     return(.hypothesis_multiway_assemble(
       full, multiway, ast, include_densities, include_probabilities, include_method,
@@ -1334,7 +1362,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
                                        transform_scaled, conditional, logBF, BF01, seed,
                                        density_method, density_control, n_samples,
                                        include_densities, include_probabilities,
-                                       include_method, parameter){
+                                       include_method, parameter, display_densities = include_densities){
 
   if(identical(provider[["kind"]], "marginal_means")){
     return(.hypothesis_model_marginal_means(
@@ -1349,6 +1377,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
     stop("'parameter' is used by marginal-means providers only.", call. = FALSE)
   }
 
+  explicit_kde <- .hypothesis_explicit_kde(density_method)
   density_method <- .hypothesis_model_density_method(
     density_method, .hypothesis_model_density_methods(provider)
   )
@@ -1385,6 +1414,18 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       vapply(plans, .hypothesis_model_plan_source, character(1))
     refusals <- list()
     for (i in seq_along(plans)) {
+      # The selected default can itself be KDE. It is not consent to use
+      # that approximation for a point on a stochastic product. Keep this
+      # distinction outside the cached, method-independent plans.
+      if(isTRUE(plans[[i]]$applied_law) && isTRUE(plans[[i]]$point) && !explicit_kde){
+        plans[[i]]$source_refusals[[backend$type]] <- .hypothesis_applied_kde_refusal()
+      }
+      if(display_densities && isTRUE(plans[[i]][["nested_modifier"]])){
+        .bt_apply_modifiers_unsupported("hypothesis_BF()", paste0(
+          "the nested null of '", plans[[i]][["parameter"]],
+          "' uses declared ordinates, which do not give densities of the applied quantity. ",
+          "Use 'include_densities = FALSE' for the Bayes factor"))
+      }
       refusal <- .bt_hypothesis_improper_try(
         .hypothesis_model_plan_check(plans[[i]], provider, backend, density_control),
         submitted[[i]], i

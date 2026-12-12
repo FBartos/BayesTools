@@ -169,14 +169,14 @@ test_that("original-scale summaries of R2 terms keep posteriors and refuse depen
 
   # an orthonormal R2 factor on the original scale keeps its posterior and
   # declares its prior density unavailable; the plot draws the posterior only
-  levels <- as_mixed_posteriors(fit, parameters = "mu_f", transform_scaled = TRUE)
+  levels <- as_mixed_posteriors(fit, parameters = "mu_f", transform_scaled = TRUE, apply_modifiers = FALSE)
   expect_s3_class(levels, "mixed_posteriors")
   unavailable <- .bt_meta_get(levels$mu_f, "measure_unavailable")
   expect_identical(unique(unavailable$measure), "prior_density")
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
   expect_warning(plot_posterior(levels, "mu_f", prior = TRUE), class = "BayesTools_prior_curve_unavailable")
-  slope <- as_mixed_posteriors(fit, parameters = "mu_x", transform_scaled = TRUE)
+  slope <- as_mixed_posteriors(fit, parameters = "mu_x", transform_scaled = TRUE, apply_modifiers = FALSE)
   expect_silent(plot_posterior(slope, "mu_x", prior = TRUE))
 })
 

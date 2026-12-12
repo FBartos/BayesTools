@@ -1123,6 +1123,7 @@ test_that("posterior plot model averaging based on complex single JAGS models (f
   fit1 <- readRDS(file.path(temp_fits_dir, "fit_complex_mixed.RDS"))
 
   mixed_posteriors <- as_mixed_posteriors(
+    apply_modifiers = FALSE,
     mode       = fit1,
     parameters = names(attr(fit1, "prior_list"))
   )
@@ -1204,6 +1205,7 @@ test_that("posterior plot model averaging based on complex single JAGS models (f
   })
 
   mixed_posteriors_conditional2 <- as_mixed_posteriors(
+    apply_modifiers = FALSE,
     mode       = fit1,
     parameters  = "mu_x_cont1",
     conditional = "mu_x_cont1",
@@ -1364,6 +1366,7 @@ test_that("posterior plot model averaging based on simple single JAGS models  (f
   fit1 <- readRDS(file.path(temp_fits_dir, "fit_simple_formula_mixed.RDS"))
 
   mixed_posteriors <- as_mixed_posteriors(
+    apply_modifiers = FALSE,
     mode       = fit1,
     parameters = names(attr(fit1, "prior_list"))
   )

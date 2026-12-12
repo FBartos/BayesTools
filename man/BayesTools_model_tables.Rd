@@ -56,7 +56,7 @@ runjags_estimates_table(
   keep_random_effects = NULL,
   remove_random_structures = NULL,
   keep_random_structures = NULL,
-  apply_modifiers = FALSE
+  apply_modifiers = TRUE
 )
 
 runjags_inference_table(
@@ -100,7 +100,7 @@ JAGS_estimates_table(
   keep_random_effects = NULL,
   remove_random_structures = NULL,
   keep_random_structures = NULL,
-  apply_modifiers = FALSE
+  apply_modifiers = TRUE
 )
 
 JAGS_inference_table(
@@ -460,11 +460,12 @@ Non-random parameters are left unaffected.}
 \item{apply_modifiers}{whether the reported quantities have the formula
 modifiers of their priors (\code{multiply_by}) applied: a coefficient
 \code{m * beta} and a random-effect SD \code{|m| * sd} in place of the
-declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}). Tables of
-applied quantities arrive in a later version: \code{TRUE} is refused for
-a fit or samples that declare a modifier (class
-\code{BayesTools_apply_modifiers_unsupported}), and a fit or samples
-without one give the declared table. Defaults to \code{FALSE}.}
+declared \code{beta} and \code{sd} (see \code{\link[=parameter_catalog]{parameter_catalog()}}).
+For applied samples request \code{TRUE}. Declared samples of a model
+with modifiers require the stored fitted state of their multiplier
+draws for conversion. Otherwise recreate the samples with
+\code{as_mixed_posteriors(..., apply_modifiers = TRUE)}. The table
+identifies the multipliers in a footnote. Defaults to \code{TRUE}.}
 
 \item{logBF}{whether the Bayes factor should be on log scale. When model
 inference objects store log-space inclusion Bayes factors, log-scale
@@ -534,6 +535,12 @@ an empty string when no such quantity is registered. \code{parameters}
 identifies the tested owner and \code{parameter_roles} distinguishes
 \code{r2_budget_inclusion} and \code{r2_term_inclusion}. Subsetting the
 table retains the corresponding event IDs, owners and roles.
+
+With a diluted R-squared budget and diagnostics enabled, the unconditional
+estimates table carries a \code{dilution_diagnostics} attribute. It gives
+each gated term's inclusion frequency (\code{occupancy}) and number of
+changes of its realized indicator (\code{transitions}) per chain across
+the fit. Check these values when predictors are strongly correlated.
 
 An original-scale random-effect correlation is defined in a posterior draw
 whenever both of its SDs are positive, including draws with a singular

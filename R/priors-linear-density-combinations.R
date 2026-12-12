@@ -6,6 +6,7 @@
 
 .prior_linear_prior_dimension <- function(prior){
 
+  if(!is.null(attr(prior, "basis_dim", exact = TRUE))) return(attr(prior, "basis_dim"))
   if(.prior_linear_is_factor_prior(prior)){
     if(!is.null(attr(prior, "K")) && !is.na(attr(prior, "K"))){
       return(attr(prior, "K"))
@@ -334,7 +335,7 @@
 
   if(is.prior.spike_and_slab(prior)){
     # a slab of probability zero is never evaluated
-    if(min(max(mean(.get_spike_and_slab_inclusion(prior)), 0), 1) == 0){
+    if(min(max(.bt_fi_probability(prior), 0), 1) == 0){
       return(c(0, 0))
     }
     variable_prior <- .get_spike_and_slab_variable(prior)
@@ -547,8 +548,7 @@
 
   if(is.prior.spike_and_slab(prior)){
     variable_prior  <- .get_spike_and_slab_variable(prior)
-    inclusion_prior <- .get_spike_and_slab_inclusion(prior)
-    inclusion <- mean(inclusion_prior)
+    inclusion <- .bt_fi_probability(prior)
     inclusion <- min(max(inclusion, 0), 1)
     if(inclusion == 0){
       # a slab of probability zero is never evaluated (it may be unevaluable)
@@ -583,6 +583,7 @@
   }
 
   if(is.prior.mixture(prior)){
+    .bt_fi_require_marginal(prior)
     prior_weights <- attr(prior, "prior_weights")
     prior_weights <- prior_weights / sum(prior_weights)
     # components of probability zero are not evaluated
@@ -1573,6 +1574,11 @@
     return(.prior_linear_density_transform(dist, output_transformation, output_transformation_arguments, n_grid))
   }
 
+  shared_g <- .bt_g_linear_plan(prior_list, weights, source_transforms)
+  if(!is.null(shared_g)){
+    prior_list <- shared_g$prior_list
+    weights <- shared_g$weights
+  }
   regularized <- .bt_regularized_linear_plan(prior_list, weights, source_transforms)
   if(!is.null(regularized)){
     constant <- .prior_linear_density_constant_location(output_transformation, output_transformation_arguments)
@@ -1634,14 +1640,23 @@
     # (the realized total of an R-squared budget with open shares between zero
     # and one, whose components are each a quadrature)
     if(length(active) == 1L && is.null(gate_measure)) gate_measure <- .bt_R2_total_law_measure(prior_list[[active]])
+    if(length(active) == 1L && is.null(gate_measure)){
+      prior <- prior_list[[active]]
+      if(.bt_R2_scalar_law(prior) && is.null(attr(prior, "multiply_by", exact = TRUE))){
+        .bt_R2_marginal_spec(prior)
+        gate_measure <- list(points = .prior_linear_density_empty_points(), continuous = 1)
+      }
+    }
   }
   if(defer &&
      (is.null(output_transformation) || .prior_density_affine_output_map(output_transformation, output_transformation_arguments)) &&
-     any(vapply(prior_list, is.prior.regularized_term, logical(1)))){
+     any(vapply(prior_list, function(p) is.prior.regularized_term(p) ||
+       identical(p[["distribution"]], "g_normal"), logical(1)))){
     split <- .prior_linear_split_multiply_groups(prior_list, weights)
     if(!length(split$product_groups)){
       parts <- .prior_density_route_scalar_parts(prior_list, split$additive_weights, source_transforms)
-      unplanned <- is.prior.regularized_term(parts$group$prior) &&
+      unplanned <- (is.prior.regularized_term(parts$group$prior) ||
+        identical(parts$group$prior[["distribution"]], "g_normal")) &&
         is.finite(parts$offset) && all(is.na(source_transforms[names(parts$group$weights)]))
     }
   }
@@ -1800,8 +1815,10 @@
   if(is.null(multiplier_prior) || !is.prior(multiplier_prior)){
     stop("The 'multiply_by' parameter '", multiplier, "' does not have a supported prior distribution.", call. = FALSE)
   }
-  if(!is.null(attr(multiplier_prior, "multiply_by"))){
-    stop("Nested 'multiply_by' prior densities are not supported.", call. = FALSE)
+  if(!is.null(attr(multiplier_prior, "multiply_by", exact = TRUE))){
+    .bt_formula_density_stop("Nested 'multiply_by' prior densities are not supported.",
+      reason = "unsupported_contribution_measure", state = multiplier,
+      detail = paste0("the multiplier '", multiplier, "' itself has a 'multiply_by' modifier"))
   }
   if(.prior_linear_prior_dimension(multiplier_prior) != 1L){
     stop("The 'multiply_by' parameter '", multiplier, "' must have a scalar prior distribution.", call. = FALSE)
@@ -1914,6 +1931,10 @@
   )
   dist <- .prior_linear_density_transform(dist, output_transformation,
                                           output_transformation_arguments, n_grid)
+  if(length(weights) == 1L && weights == 1 && length(prior_list) == 1L &&
+     all(is.na(source_transforms)) && .prior_density_identity_output(output_transformation, output_transformation_arguments)){
+    dist <- .bt_R2_sd_display_grid(dist, prior_list[[1L]])
+  }
   attr(dist, "weights") <- weights
   # whether the grids of product components resolve their densities
   # (.prior_linear_density_route_product()); plots of combinations without

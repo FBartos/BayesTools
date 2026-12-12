@@ -519,7 +519,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   catalog <- NULL
   for(i in which(defined)){
     if(inherits(fits[[i]], "BayesTools_fit")){
-      catalog <- parameter_catalog(fits[[i]])
+      catalog <- parameter_catalog(fits[[i]], apply_modifiers = FALSE)
       break
     }
   }
@@ -735,7 +735,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     if(!inherits(fit, "BayesTools_fit")){
       return(NULL)
     }
-    catalog <- tryCatch(parameter_catalog(fit), error = function(e) NULL)
+    catalog <- tryCatch(parameter_catalog(fit, apply_modifiers = FALSE), error = function(e) NULL)
     if(is.null(catalog)){
       return(NULL)
     }

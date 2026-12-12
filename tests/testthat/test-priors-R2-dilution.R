@@ -2171,10 +2171,13 @@ test_that("diluted budgets refuse invalid and unavailable specifications with cl
   # every slab configuration singular: aliased ungated terms of a spiked budget
   expect_error(.dil_bind(~ x2 + x1 + u, d, .dil_budget(list(x2 = prior("spike", list(0.5))), total = .dil_spike())),
                "has no configuration whose design blocks are linearly independent", class = "BayesTools_R2_invalid")
-  # more gated terms than the table supports
+  # Above the table size the full set of selectable directions must have
+  # full rank. A duplicate is refused at binding, before JAGS sees it.
   wide <- as.data.frame(matrix(stats::rnorm(60 * 13), 60, dimnames = list(NULL, paste0("v", 1:13))))
-  error <- expect_error(.dil_bind(stats::reformulate(names(wide)), wide, .dil_budget()), class = "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(error), "unavailable for 13 gated terms: its exact configuration table supports at most 12", fixed = TRUE)
+  expect_no_error(.dil_bind(stats::reformulate(names(wide)), wide, .dil_budget()))
+  wide$v2 <- wide$v1
+  expect_error(.dil_bind(stats::reformulate(names(wide)), wide, .dil_budget()),
+               "singular or unresolved", class = "BayesTools_R2_dilution_ambiguous_rank")
 
   # another inclusion owner of the formula
   owners <- list(
@@ -2186,6 +2189,12 @@ test_that("diluted budgets refuse invalid and unavailable specifications with cl
   )
   for(name in names(owners)){
     formula <- if(identical(name, "ordered")) ~ x1 + x2 + f else ~ x1 + x2 + x3
+    if(!identical(name, "ordered")){
+      bound <- .dil_bind(formula, d, .dil_budget(terms = c("x1", "x2")),
+                         priors = c(list(intercept = normal), owners[[name]]))
+      expect_identical(.dil_table(bound)$mode, "joint")
+      next
+    }
     error <- expect_error(.dil_bind(formula, d, .dil_budget(terms = c("x1", "x2")),
                                     priors = c(list(intercept = normal), owners[[name]])), class = "BayesTools_R2_unavailable")
     expect_match(conditionMessage(error), "is not yet available in a formula with another inclusion owner", fixed = TRUE)
@@ -2442,14 +2451,12 @@ test_that("a term's role follows the values its prior can take, against single-p
            "inclusion.")
   }
   literal <- .dil_role_bind(prior_mixture(list(point(0), normal)))
-  expect_s3_class(literal, "BayesTools_R2_unavailable")
-  expect_identical(conditionMessage(literal), owner())
-  for(condition in list(
-    .dil_role_fit(prior_mixture(list(point(expression(k)), normal)), data = list(k = 0)),
-    .dil_role_bind(prior_mixture(list(prior("bernoulli", list(0.5)), normal))))){
-    expect_s3_class(condition, "BayesTools_R2_unavailable")
-    expect_identical(conditionMessage(condition), owner())
-  }
+  expect_identical(.dil_table(literal)$mode, "joint")
+  fit <- .dil_role_fit(prior_mixture(list(point(expression(k)), normal)), data = list(k = 0))
+  expect_equal(.dil_fit_table(fit)$log_slab, .dil_table(literal)$log_slab)
+  condition <- .dil_role_bind(prior_mixture(list(prior("bernoulli", list(0.5)), normal)))
+  expect_s3_class(condition, "BayesTools_R2_unavailable")
+  expect_match(conditionMessage(condition), "does not establish structural presence")
   condition <- .dil_role_bind(prior_ordered(prior("bernoulli", list(0.5))), term = "h")
   expect_s3_class(condition, "BayesTools_R2_unavailable")
   expect_identical(conditionMessage(condition), owner("h"))

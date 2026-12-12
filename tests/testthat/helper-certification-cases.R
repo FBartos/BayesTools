@@ -77,6 +77,14 @@ bayestools_certification_cases <- function() {
       description = "Diluted R-squared budget gates in live fits: prior-only joint tables and Bayes factors, duplicate-chain connectivity, the bridge-sampling model average, and an exact alias at one million rows.",
       native      = TRUE
     ),
+    `R2-dilution-large` = list(
+      description = "Active-Gram dilution with more than 12 gates: spike laws, repeated block indices, and posterior-only access.",
+      native      = TRUE
+    ),
+    `formula-inclusion` = list(
+      description = "Joint formula gates with polynomial slabs, mixture labels and protected R-squared spikes.",
+      native      = TRUE
+    ),
     `R2-gate-action` = list(
       description = "Configuration probabilities of a gated three-term R-squared budget against bridge-sampled single-model fits under both gate actions.",
       native      = TRUE
@@ -85,12 +93,28 @@ bayestools_certification_cases <- function() {
       description = "The orbit sampler of the full-model R-squared (rule 'r2_orbit' of sampler_policy = 'default'): prior-only laws of the total, the configurations and the realized R-squared against quadrature, a Gaussian model and a model reading the full-model R-squared against the fit without a policy with a Rao-Blackwell check, the policy record through extension, parallel workers, conditional and marginal bridge sampling and the draw rebuilds, a caller's block, and the factory's declines.",
       native      = TRUE
     ),
+    `R2-random-gates` = list(
+      description = "R-squared budgets with random gates against all eight bridge-sampled configurations and the induced LKJ marginal of a block with a closed slope.",
+      native      = TRUE
+    ),
+    `R2-random-laws` = list(
+      description = "Point hypotheses of mixed R-squared budgets against independently integrated marginal likelihoods.",
+      native      = TRUE
+    ),
     `R2-total-law` = list(
       description = "The realized R-squared of gated, spiked, partial, shared-rate and diluted R-squared budgets under gate_action = 'remove': prior-only fits against its law, and interval and point Bayes factors against an independent simulation of the prior.",
       native      = TRUE
     ),
+    `R2-structured` = list(
+      description = "A structured random-effect R-squared budget against an independent compound-symmetric precision matrix in JAGS.",
+      native      = TRUE
+    ),
     `R2-weights` = list(
       description = "R-squared budgets over row weights in live fits: prior draws and posteriors of integer weights against the expanded rows, a bridge-sampling Bayes factor of a weighted regression against independent quadrature, and binomial counts with trials against the same data as 0/1 rows.",
+      native      = TRUE
+    ),
+    `shared-g` = list(
+      description = "Shared g regression priors against fixed-g and hyper-g formulas and BayesFactor's enumeration of attitude.",
       native      = TRUE
     ),
     `sampler-policy` = list(

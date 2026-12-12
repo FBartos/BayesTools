@@ -121,16 +121,16 @@ in place of a fit (\code{\link[=JAGS_evaluate_formula]{JAGS_evaluate_formula()}}
 \code{\link[=random_effects_correlation_draws]{random_effects_correlation_draws()}}, \code{\link[=random_allocation_weights]{random_allocation_weights()}},
 \code{\link[=random_allocation_variance_shares]{random_allocation_variance_shares()}},
 \code{\link[=JAGS_bridgesampling_posterior]{JAGS_bridgesampling_posterior()}}, \code{\link[=JAGS_marglik_priors_rows]{JAGS_marglik_priors_rows()}}, and the
-ensemble and marginal estimates tables. The guard on the chains of a fit
+marginal estimates table. The ensemble estimates table accepts applied
+draws with \code{apply_modifiers = TRUE}. The guard on the chains of a fit
 holds for fits created by this version: a fit saved by BayesTools 0.4.0
 has the class \code{runjags} first, so with the runjags package loaded
 \code{coda::as.mcmc()} and \code{coda::as.mcmc.list()} dispatch to the
 methods of runjags, which do not check its chains.}
 \item{\code{"declared_modifiers"}}{\code{TRUE} when the draws of
 \code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} or \code{\link[=parameter_plot_samples]{parameter_plot_samples()}} come from a fit
-that declares formula modifiers (\code{multiply_by}); the functions that do
-not apply modifiers yet refuse such samples under
-\code{apply_modifiers = TRUE}.}
+that declares formula modifiers (\code{multiply_by}). The ensemble
+estimates table reads this record even for a subset of the samples.}
 \item{\code{"linear_weight_space"}}{\code{"coefficient"} for coefficient
 recipes, or \code{"formula_contribution"} for fitted design rows and compiled
 multipliers. Contribution weights never pass through coefficient C/A again.

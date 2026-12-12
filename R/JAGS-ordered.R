@@ -104,7 +104,7 @@ JAGS_ordered_parameter_spec <- function(fit, parameters = NULL, weights = NULL, 
   for(parameter in names(ordered)) .bt_require_ordered_metadata(ordered[[parameter]], parameter)
   specs <- Map(.bt_ordered_spec, names(ordered), ordered)
   if(length(specs)){
-    catalog <- parameter_catalog(fit)
+    catalog <- parameter_catalog(fit, apply_modifiers = FALSE)
     coordinates <- parameter_coordinates(fit)
     specs <- lapply(specs,function(spec){
       spec$total_quantities <- catalog$quantities[match(spec$total_names,catalog$quantities$canonical_name),,drop=FALSE]

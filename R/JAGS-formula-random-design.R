@@ -723,6 +723,14 @@
     )
   }
   R_codes_differ <- length(R_level_terms) > 0L
+  # For a budget-owned block use the diagonal of the very same fitted
+  # group kernel that generates the group effects (after scaling and ordering).
+  group_kernel <- NULL
+  if(!is.null(sd_binding$R2) && !is.null(random_term$group_covariance)){
+    group_kernel <- .bt_prepare_group_covariance_kernel(random_term$group_covariance,
+      grouping_factor_levels, random_term$block_name)
+    sd_binding$R2$group_variance <- unname(diag(group_kernel$kernel)[grouping_mapping])
+  }
   # Resolve the canonical SD leaves and bindings before choosing a sampled
   # parameterization. Centered eligibility depends on their zero/external
   # support, not only on the user-facing block prior.
@@ -1026,6 +1034,7 @@
   }
   group_covariance <- .bt_random_effect_prepare_known_group_covariance(
     random_term = random_term,
+    prepared = group_kernel,
     group_levels = grouping_factor_levels,
     n_columns = n_par,
     model_matrix = model_matrix,

@@ -96,7 +96,7 @@ format_parameter_names <- function(parameters, formula_parameters = NULL, formul
 
   parameters[grep("__xXx__", parameters)] <- gsub("__xXx__", ":", parameters[grep("__xXx__", parameters)])
 
-  return(parameters)
+  return(.bt_inline_display(parameters))
 }
 #' @rdname parameter_names
 JAGS_parameter_names   <- function(parameters, formula_parameter = NULL){
@@ -104,6 +104,7 @@ JAGS_parameter_names   <- function(parameters, formula_parameter = NULL){
   check_char(parameters, "parameters", check_length = FALSE)
   check_char(formula_parameter, "formula_parameter", check_length = TRUE, allow_NULL = TRUE)
 
+  parameters <- .bt_inline_names(parameters)
   if(!is.null(formula_parameter)){
     parameters <- paste0(formula_parameter, "_", parameters)
   }
@@ -294,6 +295,9 @@ JAGS_indexed_parameter_vector <- function(row, parameter){
 # JAGS monitors a scalar term by name and a factor by its fitted coefficients.
 .JAGS_prior_coefficient_names <- function(parameter, prior){
 
+  if(!is.null(attr(prior, "basis_dim", exact = TRUE))){
+    return(paste0(parameter, "[", seq_len(attr(prior, "basis_dim")), "]"))
+  }
   if(is.prior.factor(prior)){
     return(.JAGS_prior_factor_names(parameter, prior))
   }

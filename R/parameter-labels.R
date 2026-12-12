@@ -343,6 +343,7 @@ parameter_labels <- function(x, style = c("selector", "table", "plot", "warning"
     )
   }, character(1))
 
+  if(style != "selector") out <- .bt_inline_display(out)
   unname(out)
 }
 
@@ -704,6 +705,9 @@ parameter_labels <- function(x, style = c("selector", "table", "plot", "warning"
 # attribute; names are never matched against other formula parameters.
 .bt_label_parts_prior <- function(parameter, prior){
 
+  if(inherits(prior, "prior.vector_spike_and_slab")){
+    prior <- .get_spike_and_slab_variable(prior)
+  }
   R2_total <- .bt_R2_total_prior_label_parts(parameter, prior)
   if(!is.null(R2_total)){
     return(list(coordinates = parameter, parts = list(R2_total)))
@@ -1045,7 +1049,7 @@ parameter_labels <- function(x, style = c("selector", "table", "plot", "warning"
       selector          = parameter
     ))
   }
-  if(!nzchar(formula_parameter) || is.prior.vector(prior)){
+  if(!nzchar(formula_parameter) || (is.prior.vector(prior) && is.null(attr(prior, "basis_dim", exact = TRUE)))){
     return(.bt_label_parts(parameter, selector = parameter))
   }
 
@@ -1642,7 +1646,7 @@ parameter_labels <- function(x, style = c("selector", "table", "plot", "warning"
 
   remaining <- vapply(out, is.null, logical(1))
   if(any(remaining) && has_map){
-    quantities <- parameter_catalog(fit)$quantities
+    quantities <- parameter_catalog(fit, apply_modifiers = FALSE)$quantities
     quantities <- quantities[quantities$provider == "BayesTools", , drop = FALSE]
     catalog_rows <- match(columns, quantities$canonical_name)
     from_catalog <- remaining & !is.na(catalog_rows)

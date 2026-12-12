@@ -150,12 +150,14 @@
 #'   scale. Fits without scaled predictors, and quantities that the scaling
 #'   does not affect, are unchanged.
 #' @param apply_modifiers whether the quantity has the formula modifiers of
-#'   its prior (`multiply_by`) applied (see [parameter_catalog()]). Mixed
-#'   posteriors of applied quantities arrive in a later version: `TRUE` is
-#'   refused for a fit that declares a modifier (class
-#'   `BayesTools_apply_modifiers_unsupported`), as is a selection of an
-#'   applied quantity; a fit without one, and the quantities of an applied
-#'   selection that no modifier changes, give the declared result. The draw
+#'   its prior (`multiply_by`) applied (see [parameter_catalog()]). Either
+#'   `TRUE` or a selection of an applied quantity requests the applied
+#'   posterior. Its prior density is attached where the law is available.
+#'   An extracted stochastic product lacks the declared posterior for a
+#'   nested point at zero and the paired SD for a variance point. Use
+#'   [hypothesis_BF()] on the fit for those tests. Other point tests of
+#'   such an extracted product require an explicit `density_method = "KDE"`.
+#'   A fit without modifiers gives the declared result. The draw
 #'   metadata record the value (`apply_modifiers`), and that the fit declares
 #'   a modifier (`declared_modifiers`).
 #'
@@ -168,7 +170,7 @@
 #'   [posterior_metadata()], [posterior_atoms_free()]
 #' @export
 parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
-                                      transform_scaled = TRUE, apply_modifiers = FALSE){
+                                      transform_scaled = TRUE, apply_modifiers = TRUE){
 
   if(!inherits(fit, "BayesTools_fit")){
     stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
@@ -176,31 +178,19 @@ parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
   check_bool(conditional, "conditional", allow_NA = FALSE)
   check_bool(transform_scaled, "transform_scaled", allow_NA = FALSE)
   apply_modifiers <- .bt_apply_modifiers_resolve(apply_modifiers, "parameter_mixed_posterior()", fit)
-  scale <- .bt_parameter_selection_scale(fit, selection)
-  selection <- .bt_apply_modifiers_declared_selection(fit, selection, "parameter_mixed_posterior()")
+  view <- .bt_applied_selection(fit, selection, transform_scaled, apply_modifiers)
+  selection <- view$selection
   if(nrow(selection$quantities) != 1L){
     stop("'selection' must contain exactly one parameter quantity.",
          call. = FALSE)
   }
-  if(transform_scaled && identical(scale, "fitted") && .bt_parameter_fit_has_scaled_predictors(fit)){
-    .bt_parameter_selection_stop(
-      "The parameter selection belongs to the catalog of the fitted scale ('parameter_catalog(fit, transform_scaled = FALSE)'), not to that of the original scale: use 'transform_scaled = FALSE'."
-    )
-  }
-  if(!transform_scaled && identical(scale, "fitted")){
-    fit <- .bt_parameter_fitted_fit(fit)
-  }else if(!transform_scaled){
-    # The caller requested fitted units for a selection from the original catalog.
-    fitted    <- .bt_parameter_fitted_scale(fit, selection)
-    fit       <- fitted$fit
-    selection <- fitted$selection
-  }
+  if(!transform_scaled) fit <- .bt_parameter_fitted_fit(fit)
 
   .bt_apply_modifiers_mark_source(.bt_meta_set(.bt_parameter_mixed_posterior(
     fit         = fit,
     selection   = selection,
     conditional = conditional
-  ), "apply_modifiers", FALSE), fit)
+  ), "apply_modifiers", view$applied), fit)
 }
 
 #' Per-draw gate and point states of a catalog quantity
@@ -276,7 +266,13 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
            call. = FALSE)
     }
     states <- parameter_gate_states(fit, .bt_apply_modifiers_declared_rows(fit, selection), draws)
-    return(.bt_apply_modifiers_gate_states(selection$quantities[1L, , drop = FALSE], states))
+    quantity <- selection$quantities[1L, , drop = FALSE]
+    modifier <- quantity$extraction_key[[1L]]$modifier
+    if(!is.null(modifier) && .bt_apply_modifiers_certified_nonzero(modifier)){
+      if(!is.null(draws)) draws <- .bt_deterministic_draws_matrix(draws)
+      return(.bt_applied_atom_states(fit, quantity, states, draws, gate_states = TRUE))
+    }
+    return(.bt_apply_modifiers_gate_states(quantity, states))
   }
   fit <- .bt_parameter_selection_fit(fit, selection)
   if(nrow(selection$quantities) != 1L){
@@ -319,6 +315,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # excluded); NULL for gate plans.
 .bt_parameter_plan_prior_atoms <- function(plan, fit, selection){
 
+  if(identical(plan$kind, "R2_leaves")) return(data.frame(x = 0, mass = plan$null))
   if(!identical(plan$kind, "point") || is.null(plan$prior_probabilities) ||
      any(!is.finite(plan$prior_probabilities))){
     return(NULL)
@@ -361,6 +358,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # prior (in the order of its component list; NA when not defined).
 .bt_prior_component_probabilities <- function(prior){
 
+  if(isTRUE(is.na(.bt_fi_info(prior)$prob))) return(rep(NA_real_, length(prior)))
   components <- attr(prior, "components", exact = TRUE)
   if(is.prior.spike_and_slab(prior)){
     return(vapply(components, function(component){
@@ -385,8 +383,9 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   quantity <- selection$quantities[1L, , drop = FALSE]
   name <- quantity$canonical_name
   original_sources <- as.matrix(.fit_to_posterior(fit))
+  applied <- identical(.bt_parameter_selection_modifiers(selection), "applied")
   draws <- .bt_parameter_draws_from_quantities(fit, quantity, model_samples = original_sources,
-                                               apply_modifiers = FALSE)
+                                               apply_modifiers = applied)
   values <- unname(as.numeric(as.matrix(draws)[, 1L]))
   plan <- .bt_parameter_gate_plan(fit, quantity)
   if(isTRUE(conditional) && !is.null(plan$event_impossible)){
@@ -462,11 +461,14 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     conditional = conditional
   ), BayesTools_formula_measure_unavailable = function(e){
     # the posterior of a quantity whose prior is improper has no prior law
-    if(!e$reason %in% c("positive_block_variance_prior_unavailable", "improper_prior")) stop(e)
+    if(!applied && !e$reason %in% c("positive_block_variance_prior_unavailable", "improper_prior")) stop(e)
     e
   })
   prior_failure <- if(inherits(prior_density, "condition")) prior_density
   if(!is.null(prior_failure)) prior_density <- NULL
+  if(applied){
+    states <- .bt_applied_atom_states(fit, quantity, states, original_sources)
+  }
   atoms <- .bt_parameter_mixed_posterior_atoms(
     fit           = fit,
     quantity      = quantity,
@@ -476,9 +478,9 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     keep          = keep,
     draws         = values[keep]
   )
-  components <- .bt_parameter_mixed_posterior_components(fit, quantity, original_sources, keep, plan)
+  components <- if(!applied) .bt_parameter_mixed_posterior_components(fit, quantity, original_sources, keep, plan)
 
-  if(!is.null(plan) && identical(plan$kind,"ordered_projection") && length(plan$specs)==1L){
+  if(!applied && !is.null(plan) && identical(plan$kind,"ordered_projection") && length(plan$specs)==1L){
     spec <- plan$specs[[1L]]
     retained <- .bt_ordered_source_new(spec$parameter,list(spec),
       list(.bt_ordered_source_rows(spec,original_sources,seq_len(nrow(original_sources)))),
@@ -492,12 +494,16 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   attr(out, "parameter")  <- name
   attr(out, "prior_list") <- prior_none()
   key <- quantity$extraction_key[[1L]]
-  if(identical(key$type, "coordinate") && length(key$dependencies) == 1L &&
+  if(!applied && identical(key$type, "coordinate") && length(key$dependencies) == 1L &&
      key$dependencies %in% names(attr(fit, "prior_list", exact = TRUE))){
     attr(out, "prior_list") <- .bt_prior_without_multiply_by(
       attr(fit, "prior_list", exact = TRUE)[[key$dependencies]])
   }
-  out <- .posterior_support_set(out, if(isTRUE(conditional) && identical(plan$kind, "point")){
+  out <- .posterior_support_set(out, if(isTRUE(conditional) && (applied || identical(plan$kind, "R2_leaves"))){
+    .bt_parameter_gate_conditioned_support(quantity$support[[1L]], prior_density)
+  }else if(applied){
+    quantity$support[[1L]]
+  }else if(isTRUE(conditional) && identical(plan$kind, "point")){
     .bt_parameter_point_conditioned_support(fit, plan, quantity)
   }else if(isTRUE(conditional) && isTRUE(plan$kind %in% c("component", "total", "var_prop"))){
     .bt_parameter_gate_conditioned_support(quantity$support[[1L]], prior_density)
@@ -546,6 +552,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   if(!is.null(quantities)){
     out <- .bt_meta_set(out, "quantities", quantities)
   }
+  if(applied) attr(out, "modifier_label") <- key$modifier$label
   class(out) <- c(
     "mixed_posteriors",
     "mixed_posteriors.simple",
@@ -674,7 +681,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   # a Bernoulli coordinate takes only the states its prior declares: those are
   # its atoms, with the draw frequencies as masses (as for as_mixed_posteriors())
   key <- quantity$extraction_key[[1L]]
-  if(identical(key$type, "coordinate") && length(key$dependencies) == 1L &&
+  if(is.null(key$modifier) && identical(key$type, "coordinate") && length(key$dependencies) == 1L &&
      key$dependencies %in% names(attr(fit, "prior_list", exact = TRUE))){
     coordinate_prior <- .bt_prior_without_multiply_by(
       attr(fit, "prior_list", exact = TRUE)[[key$dependencies]]
@@ -697,7 +704,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
       return(.posterior_atoms_new(source = "parameter_structure"))
     }
   }
-  if(is.null(plan)){
+  if(is.null(plan) && is.null(states)){
     if(is.null(prior_density) && .bt_parameter_point_free(fit, quantity)){
       return(.posterior_atoms_new(source = "parameter_structure"))
     }
@@ -1332,9 +1339,19 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     if(is.null(model_samples)) model_samples <- as.matrix(.fit_to_posterior(fit))
     return(.bt_ordered_share_states(plan, n, model_samples, with_event))
   }
+  if(identical(plan$kind, "R2_event")){
+    if(is.null(model_samples)) model_samples <- as.matrix(.bt_parameter_draw_dependencies(fit, plan$event_gates))
+    event <- .bt_R2_event_draws(model_samples, plan$event_gates) == 1
+    return(list(atom = ifelse(!event & plan$null_atom, 0, NA_real_),
+                defined = rep(TRUE, n), event = event, known = TRUE))
+  }
   if(identical(plan$kind, "R2_share")){
     if(is.null(model_samples)) model_samples <- as.matrix(.fit_to_posterior(fit))
     return(.bt_R2_share_states(plan, model_samples))
+  }
+  if(identical(plan$kind, "R2_leaves")){
+    if(is.null(model_samples)) model_samples <- as.matrix(.fit_to_posterior(fit))
+    return(.bt_R2_split_gate_states(plan, model_samples, with_event))
   }
   if(identical(plan$kind, "within_block_share")){
     if(is.null(model_samples)){
@@ -1904,6 +1921,9 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # point of the point components and so misdeclare the support of the draws.
 .bt_parameter_point_conditioned_support <- function(fit, plan, quantity){
 
+  if(identical(quantity$extraction_key[[1L]]$type, "R2_part")){
+    return(.posterior_support_new(quantity$support[[1L]]$bounds, source = "catalog", type = "interval"))
+  }
   restricted <- .bt_parameter_point_conditioned_fit(fit, plan, quantity$canonical_name)
   if(is.null(restricted)) return(NULL)
   .bt_parameter_catalog_quantity_support(

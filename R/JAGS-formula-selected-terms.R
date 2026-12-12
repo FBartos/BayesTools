@@ -31,9 +31,9 @@
     }, logical(1)))
     if(length(candidates) != 1L){
       .bt_formula_transform_stop(
-        paste0("The selected formula term '", requested_labels[[column]],
+        paste0("The selected formula term '", .bt_inline_display(requested_labels[[column]]),
                "' is unavailable in the fitted formula."),
-        reason = "selected_term_unavailable", term = requested_labels[[column]]
+        reason = "selected_term_unavailable", term = .bt_inline_display(requested_labels[[column]])
       )
     }
     candidates[[1L]]

@@ -600,7 +600,8 @@
     return(NULL)
   }
   budgets <- Filter(is.R2_budget, declared)
-  if(!any(vapply(budgets, function(budget) .bt_R2_budget_dilution(budget) > 0, logical(1)))){
+  selection <- Filter(function(x) inherits(x, "formula_inclusion"), declared)
+  if(!any(vapply(c(budgets, selection), function(budget) .bt_R2_budget_dilution(budget) > 0, logical(1)))){
     return(NULL)
   }
   defaults <- c("__default_factor", "__default_continuous")

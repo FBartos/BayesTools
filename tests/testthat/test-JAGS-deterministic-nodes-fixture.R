@@ -620,11 +620,17 @@ test_that("marginal posteriors of formula parameters evaluate the linear predict
     fit, parameter = "mu", data = data.frame(x = c(-1, 0, 1), z = 0.3)
   )
 
-  # The same terms, multipliers, and floating-point operations as the formula
-  # evaluator: (multiplier * coefficient) * data, summed in model order.
+  # The formula evaluator now takes one matrix product. Check both paths
+  # against the fitted nodes directly. BLAS may fuse a product and a sum.
+  draws <- as.matrix(.fit_to_posterior(fit))
   expect_identical(names(marginal), c("-1SD", "0SD", "1SD"))
   for(i in 1:3){
-    expect_identical(as.vector(marginal[[i]]), unname(evaluated[i, ]))
+    expected <- draws[, "mu_intercept"] + .5 * draws[, "mu_x"] * (i - 2) +
+      draws[, "b_scale"] * draws[, "mu_z"] * .3
+    expect_identical(length(marginal[[i]]), length(expected))
+    expect_identical(ncol(evaluated), length(expected))
+    expect_lte(max(abs(as.vector(marginal[[i]]) - expected)), 1e-14)
+    expect_lte(max(abs(evaluated[i, ] - expected)), 1e-14)
   }
 })
 

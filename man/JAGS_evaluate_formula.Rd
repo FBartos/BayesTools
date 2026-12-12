@@ -126,8 +126,10 @@ draw. Replaying a fitted formula restores the
 stored expression syntax, dependency classification, and fitted data
 snapshot. Supply an explicit
 expression-free formula to evaluate a selected subset without those offsets.
-Inline transformations, offsets, dot expansion, and arbitrary calls are not
-supported. Create transformed predictors as explicit columns in \code{data}.
+Supply the original numeric columns of \code{log(x)}, \code{I(x^2)} and
+\code{poly(x, degree)} in \code{data}. The fitted polynomial basis and
+standardization are reused. Other calls, offsets and dot expansion
+are unavailable.
 Selected existing terms retain fitted factor coding and variable order,
 including interactions requested with reversed variable order. Predictors
 outside the selected terms are not required. Expression-valued scalar point

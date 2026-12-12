@@ -436,6 +436,16 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     column_names   = NULL,
     seed           = seed
   ) else matrix(numeric(), n_samples, 0L, dimnames = list(NULL, character()))
+  # A multivariate point has one common location. Retain the unindexed
+  # location when explicitly requested, alongside any coordinate requests.
+  for(owner in intersect(setdiff(column_names, colnames(prior_samples)), names(generation_priors))){
+    prior <- generation_priors[[owner]]
+    if(is.prior.point(prior) && is.prior.vector(prior) && !is.prior.factor(prior) &&
+       length(prior$parameters$location) == 1L){
+      prior_samples <- cbind(prior_samples, matrix(prior$parameters$location, n_samples, 1L,
+                                                   dimnames = list(NULL, owner)))
+    }
+  }
   # Each generator keeps the requested columns only; the columns it drops
   # (primitives that a later generator or the transform still reads) are
   # carried along.
@@ -492,8 +502,8 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
 # The columns of the prior draws of the entry 'param_name' with the prior
 # 'prior' (.generate_prior_sample_matrix()) that its kind fixes before any
-# draw, which the generator names its draws with: one column for a
-# prior_none(), point or simple prior, the value with the indicator, inclusion
+# draw. A prior_none(), scalar point or simple prior has one column.
+# A vector point has one per coordinate. Also include the indicator, inclusion
 # probability and slab columns of a spike-and-slab prior, and the
 # coefficients of a factor prior with the auxiliary columns of a factor
 # spike-and-slab or mixture prior. NULL for a prior whose draws or shared
@@ -517,10 +527,17 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     }
     return(c(.JAGS_prior_factor_names(param_name, prior), auxiliary))
   }
+  if(inherits(prior, "prior.vector_spike_and_slab")){
+    return(c(.JAGS_prior_coefficient_names(param_name, prior), paste0(param_name, c("_indicator", "_inclusion")),
+             .JAGS_prior_coefficient_names(paste0(param_name, "_variable"), prior)))
+  }
   if(is.prior.spike_and_slab(prior)){
     return(paste0(param_name, c("", "_indicator", "_inclusion", "_variable")))
   }
-  if(is.prior.point(prior) || is.prior.simple(prior)){
+  if(is.prior.point(prior)){
+    return(.prior_linear_prior_columns(param_name, prior))
+  }
+  if(is.prior.simple(prior)){
     return(param_name)
   }
   NULL
@@ -559,9 +576,10 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 # coefficient transforms of the (logical-contrast completed) 'formula_scale':
 # the requested columns, and the fitted coordinates and multiplier states
 # that the transforms combine for them.
-.bt_formula_transform_reads <- function(column_names, formula_scale){
+.bt_formula_transform_reads <- function(column_names, formula_scale, separate_multipliers = FALSE){
 
   needed <- column_names
+  multipliers <- character()
   for(prefix in names(formula_scale)){
     scale <- formula_scale[[prefix]]
     spec <- .bt_formula_unscale_spec(scale)
@@ -569,8 +587,15 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     transform <- .bt_formula_coefficient_transform(names(spec$multipliers), scale, prefix)
     requested <- intersect(column_names, transform$target_names)
     needed <- union(needed, transform$dependencies$source[transform$dependencies$target %in% requested])
-    needed <- union(needed, transform$state_dependencies$source[transform$state_dependencies$target %in% requested])
+    state <- transform$state_dependencies
+    reads <- state$target %in% requested
+    if(separate_multipliers){
+      multipliers <- union(multipliers, state$source[reads & state$role == "multiplier"])
+      reads <- reads & state$role != "multiplier"
+    }
+    needed <- union(needed, state$source[reads])
   }
+  if(separate_multipliers) return(list(columns = needed, multipliers = multipliers))
   needed
 }
 
@@ -578,9 +603,11 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 # 'columns' read (.bt_formula_transform_reads()), or NULL when a formula scale
 # without a coefficient-transform design matches them (its dependencies are
 # not declared).
-.bt_formula_transform_needed_columns <- function(columns, formula_scale, formula_design = NULL){
+.bt_formula_transform_needed_columns <- function(columns, formula_scale, formula_design = NULL,
+                                                  separate_multipliers = FALSE){
 
   if(is.null(formula_scale) || length(formula_scale) == 0L){
+    if(separate_multipliers) return(list(columns = columns, multipliers = character()))
     return(columns)
   }
   .check_formula_scale_info(formula_scale)
@@ -592,7 +619,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     }
   }
 
-  .bt_formula_transform_reads(columns, formula_scale)
+  .bt_formula_transform_reads(columns, formula_scale, separate_multipliers)
 }
 
 .bt_formula_sample_contributions <- function(context, samples){
@@ -895,6 +922,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
   allocation_registry <- new.env(parent = emptyenv())
   regularized_scales <- new.env(parent = emptyenv())
   R2_registry <- new.env(parent = emptyenv())
+  g_registry <- new.env(parent = emptyenv())
   # the external totals of R-squared budgets, drawn once for the budget and
   # their own columns (R/priors-R2-source.R)
   R2_sources <- .bt_R2_source_names(prior_list)
@@ -911,13 +939,15 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
       samples_list[[param_name]] <- matrix(0, nrow = n_samples, ncol = 1)
       colnames(samples_list[[param_name]]) <- param_name
 
+    }else if(!is.null(.bt_g_block(prior))){
+      samples_list[[param_name]] <- .bt_g_sample_columns(prior, param_name, n_samples, g_registry)
     }else if(param_name %in% R2_sources){
       samples_list[[param_name]] <- .bt_R2_source_draws(.bt_R2_variance_source_parameter(param_name), n_samples,
                                                         prior_list, R2_registry)
 
     }else if(.bt_has_regularized_term(prior)){
       samples_list[[param_name]] <- .bt_regularized_draw_columns(
-        prior, param_name, n_samples, regularized_scales)
+        prior, param_name, n_samples, regularized_scales, gate_registry = R2_registry)
 
     }else if(is.prior.none(prior)){
       # No effect prior - use zeros
@@ -926,6 +956,9 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
     }else if(is.prior.R2(prior) || .bt_R2_is_budget_prior(prior)){
       samples_list[[param_name]] <- .bt_R2_prior_sample_columns(prior, param_name, prior_list, n_samples, R2_registry)
+
+    }else if(!is.null(.bt_fi_info(prior)) && is.null(.bt_fi_info(prior)$budget) && is.prior.mixture(prior)){
+      samples_list[[param_name]] <- .bt_fi_prior_columns(prior, param_name, n_samples, R2_registry)
 
     }else if(.bt_prior_sample_is_factor(prior)){
       samples_list[[param_name]] <- .generate_factor_prior_sample_matrix(
@@ -945,13 +978,14 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
       colnames(samples_list[[param_name]]) <- .bt_prior_sample_names(prior, param_name)
 
     }else if(is.prior.point(prior)){
-      # Point prior - constant values
+      # A closed polynomial remains a whole vector of fixed coefficients.
+      columns <- .bt_prior_sample_names(prior, param_name)
       samples_list[[param_name]] <- matrix(
         prior$parameters[["location"]],
         nrow = n_samples,
-        ncol = 1
+        ncol = length(columns),
+        dimnames = list(NULL, columns)
       )
-      colnames(samples_list[[param_name]]) <- .bt_prior_sample_names(prior, param_name)
 
     }else if(is.prior.simple(prior)){
       # Simple priors - single column

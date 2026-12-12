@@ -350,8 +350,10 @@ test_that("a multiplier on the total SD scales the component covariances under b
       name <- paste0("(mu) total: var_prop(", component, ")")
       expect_identical(.ga_values(fit, name), .ga_values(declared, name), label = paste(action, name))
     }
-    expect_identical(.ga_values(fit, "(mu) total: sd_total"), .ga_values(declared, "(mu) total: sd_total"),
-                     label = action)
+    name <- "(mu) total: sd_total"
+    selected <- parameter_catalog_resolve(parameter_catalog(fit, apply_modifiers = FALSE), name)
+    expect_identical(as.numeric(as.matrix(parameter_draws(fit, selected))), .ga_values(declared, name), label = action)
+    expect_equal(.ga_values(fit, name), 2 * .ga_values(declared, name), label = action)
   }
 })
 

@@ -46,6 +46,7 @@ JAGS_add_priors           <- function(syntax, prior_list){
   .bt_check_improper_prior_list(prior_list)
   .bt_validate_ordered_shared_allocations(prior_list)
   .bt_regularized_validate_roots(prior_list)
+  .bt_g_check_owners(prior_list)
 
   .JAGS_add_priors.fun(prior_list, pieces = TRUE)
 }
@@ -82,7 +83,9 @@ JAGS_add_priors           <- function(syntax, prior_list){
 
     piece <- NULL
     matched <- TRUE
-    if(is.prior.regularized(prior_list[[i]])){
+    if(!is.null(.bt_g_block(prior_list[[i]]))){
+      piece <- .bt_g_syntax(prior_list[[i]], names(prior_list)[i])
+    }else if(is.prior.regularized(prior_list[[i]])){
       stop("Bind a regularization group in a formula prior list before generating JAGS priors.", call. = FALSE)
     }else if(is.prior.regularized_term(prior_list[[i]])){
       piece <- .bt_regularized_jags(prior_list[[i]], names(prior_list)[i])
@@ -550,6 +553,9 @@ JAGS_add_priors           <- function(syntax, prior_list){
   prior_inclusion_list <- list(.get_spike_and_slab_inclusion(prior))
   names(prior_variable_list)  <- paste0(parameter_name, "_variable")
   names(prior_inclusion_list) <- paste0(parameter_name, "_inclusion")
+  if(!is.null(.bt_fi_info(prior))){
+    return(.bt_fi_spike_syntax(prior, parameter_name, prior_variable_list, numeric_literals))
+  }
 
   syntax <- paste0(
     .JAGS_add_priors.fun(prior_variable_list, numeric_literals),
@@ -627,7 +633,9 @@ JAGS_add_priors           <- function(syntax, prior_list){
 
     prior_weights    <- attr(prior_list, "prior_weights")
     .check_mixture_prior_weights(prior_weights)
-    prior_weights <- if(numeric_literals){
+    prior_weights <- if(!is.null(.bt_fi_info(prior_list))){
+      .bt_fi_mixture_weights(prior_list)
+    }else if(numeric_literals){
       # JAGS draws from the weights it reads from these literals, which can
       # differ from the stored weights in the last digits
       literals <- vapply(prior_weights,.prior_ordered_format_number,character(1))
