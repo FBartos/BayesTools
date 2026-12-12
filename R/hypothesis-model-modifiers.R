@@ -264,21 +264,59 @@
 # Plain draws and unchanged quantities have no such provenance.
 .hypothesis_applied_extracted_check <- function(posterior, ast, density_method){
 
-  if(!is.numeric(posterior) || !.hypothesis_inherits_marginal_posterior(posterior)) return(invisible(NULL))
-  provenance <- attr(.bt_meta_get(posterior, "prior_density"), "parameter_prior_density", exact = TRUE)
-  if(!isTRUE(provenance$multiplier_kind %in% c("product", "joint"))) return(invisible(NULL))
+  if(!.hypothesis_inherits_marginal_posterior(posterior)) return(invisible(NULL))
+  metadata <- function(x){
+    origin <- attr(.bt_meta_get(x, "prior_density"), "parameter_prior_density", exact = TRUE)
+    if(is.null(origin$multiplier_kind) && isTRUE(.bt_meta_get(x, "apply_modifiers")) &&
+       length(attr(x, "modifier_label", exact = TRUE))) return(list(multiplier_kind = "unknown"))
+    origin
+  }
+  laws <- if(is.list(posterior)) lapply(posterior, metadata) else list(metadata(posterior))
+  stochastic <- vapply(laws, function(law) isTRUE(law$multiplier_kind %in% c("product", "joint", "unknown")), logical(1))
+  if(!any(stochastic)) return(invisible(NULL))
+  need_fit <- function(detail) hypothesis_stop(paste0("An extracted applied posterior lacks the ", detail,
+    ". Use hypothesis_BF() on the fit with apply_modifiers = TRUE."), "target",
+    class = "BayesTools_applied_point_requires_fit")
   for(statement in ast$statements){
     for(side in statement[c("left", "right")]){
       if(!side$type %in% c("point", "not_point")) next
       expr <- .bt_hypothesis_node_language(side$expression)
-      form <- .hypothesis_affine_read(expr, .hypothesis_expression_symbols(expr))
-      nested <- identical(provenance$multiplier_kind, "product") &&
-        (is.null(form) || side$value == form$constant / form$divisor)
-      if(nested || isTRUE(provenance$variance)){
-        hypothesis_stop(paste0("An extracted applied posterior lacks the ",
-          if(nested) "declared coefficient for this nested point" else "paired standard deviation for this variance point",
-          ". Use hypothesis_BF() on the fit with apply_modifiers = TRUE."), "target",
-          class = "BayesTools_applied_point_requires_fit")
+      symbols <- .hypothesis_expression_symbols(expr)
+      form <- .hypothesis_affine_read(expr, symbols)
+      selected <- laws
+      if(is.list(posterior)){
+        refs <- .hypothesis_level_references(list(statement))
+        refs <- refs[refs$symbol %in% symbols, , drop = FALSE]
+        if(nrow(refs)){
+          levels <- .hypothesis_match_level_names(refs$level, names(posterior), refs$parameter[[1L]])
+          if(!any(stochastic[levels])) next
+          selected <- stats::setNames(laws[levels], refs$symbol)
+        }
+      }
+      if(any(vapply(selected, function(law) identical(law$multiplier_kind, "unknown"), logical(1)))){
+        need_fit("multiplier provenance for this point")
+      }
+      if(any(vapply(selected, function(law) isTRUE(law$variance), logical(1)))){
+        need_fit("paired standard deviation for this variance point")
+      }
+      product <- vapply(selected, function(law) identical(law$multiplier_kind, "product"), logical(1))
+      if(any(product)){
+        if(is.null(form) || !all(product) || length(unique(lapply(selected, `[[`, "multiplier"))) != 1L){
+          need_fit("joint multiplier information for this point")
+        }
+        # A monotone output transformation moves the image of zero. For
+        # a linear combination use that image in the written point form.
+        nulls <- vapply(selected, function(law){
+          if(isTRUE(is.finite(law$nested_null))) law$nested_null else NA_real_
+        }, numeric(1))
+        if(length(nulls) > 1L && length(symbols) == 1L){
+          # A whole-factor point tests each level separately.
+          nested <- (form$constant + form$coefficients * nulls) / form$divisor
+        }else{
+          if(length(nulls) > 1L) nulls <- nulls[names(form$coefficients)]
+          nested <- (form$constant + sum(form$coefficients * nulls)) / form$divisor
+        }
+        if(any(!is.finite(nested) | side$value == nested)) need_fit("declared coefficient for this nested point")
       }
       if(!.hypothesis_explicit_kde(density_method)) .hypothesis_model_stop(.hypothesis_applied_kde_refusal())
     }

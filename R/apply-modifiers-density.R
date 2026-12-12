@@ -82,6 +82,10 @@
     apply_modifiers = TRUE, multiplier_kind = .bt_applied_multiplier_kind(modifier),
     variance = isTRUE(modifier$sd) && isTRUE(modifier$power == 2L)),
     if(conditional) list(conditional = "inclusion"))
+  if(identical(provenance$multiplier_kind, "product")){
+    provenance$multiplier <- modifier$declarations[[1L]]$name
+    provenance$nested_null <- 0
+  }
   weights <- .bt_applied_prior_weights(key)
   if(!length(weights)) unavailable("the quantity requires a joint covariance or allocation law")
   owner <- .bt_R2_term_owner(attr(fit, "prior_list", exact = TRUE), names(weights))
@@ -126,6 +130,50 @@
     output_transformation_arguments = if(square) list(a = 0, b = 2))
   attr(result, "parameter_prior_density") <- provenance
   result
+}
+
+# The rows of the level map are applied to fitted contributions. Keep
+# the shared multiplier of a level explicit, including in an extracted
+# list of marginals that no longer has the fit's catalog.
+.bt_applied_factor_context <- function(samples, parameter, context){
+
+  own <- .bt_meta_get(samples[[parameter]], "prior_context")
+  if(!is.null(own)) context <- own
+  if(!identical(context$linear_weight_space, "formula_contribution")){
+    .bt_applied_law_unavailable(parameter, "the applied prior context is missing")
+  }
+  context
+}
+
+.bt_applied_factor_density <- function(context, parameter, level, weights){
+
+  active <- weights[weights != 0]
+  priors <- context$prior_list
+  sources <- lapply(names(active), function(column){
+    .bt_parameter_coordinate_owner(priors, column)
+  })
+  if(any(!lengths(sources))) .bt_applied_law_unavailable(level, "the factor sources are unavailable")
+  owners <- unique(unlist(sources, use.names = FALSE))
+  multipliers <- unique(lapply(priors[owners], function(prior){
+    .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
+  }))
+  origin <- list(source = "fitted_parameter_map", apply_modifiers = TRUE, multiplier_kind = "constant")
+  if(any(vapply(multipliers, is.character, logical(1)))){
+    if(length(multipliers) == 1L){
+      origin$multiplier_kind <- "product"
+      origin$multiplier <- multipliers[[1L]]
+      origin$nested_null <- 0
+    }else{
+      origin$multiplier_kind <- "joint"
+    }
+  }
+  density <- if(is.prior.R2(priors[[parameter]]) && length(active)){
+    if(!identical(.bt_R2_term_owner(priors, names(active)), parameter)) .bt_R2_linear_density_unavailable(parameter)
+    .bt_applied_R2_density(priors, parameter, level, active, FALSE, context$condition_event,
+      context$n_grid, context$tail_prob)
+  }else .prior_density_from_context(context, weights)
+  attr(density, "parameter_prior_density") <- origin
+  density
 }
 
 # Point masses of a scalar coefficient under an independent multiplier.
