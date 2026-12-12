@@ -41,7 +41,7 @@
 # The fitted draws carried by a mixed posterior retain each model's
 # multiplier. Convert declared coefficients for a table only when this
 # state identifies every multiplier, including for a subset of the list.
-.bt_applied_ensemble <- function(samples, parameters){
+.bt_applied_ensemble <- function(samples, parameters, original){
 
   refuse <- function(owner) .bt_apply_modifiers_unsupported("ensemble_estimates_table()",
     paste0("recreate '", owner, "' with as_mixed_posteriors(..., apply_modifiers = TRUE)"))
@@ -59,6 +59,26 @@
       if(isTRUE(record$absent) || owner %in% record$zero_owners) next
       prior <- record$declaration_priors[[owner]]
       if(is.null(prior)) refuse(owner)
+      parameter <- .bt_meta_get(x, "formula_parameter")
+      scale <- record$formula_scale[[parameter]]
+      constants <- .bt_formula_state_constants(scale)
+      context <- .bt_R2_dilution_multiplier_context(record$prior_list, as.list(constants))
+      if(original && length(scale)){
+        # A lower-order row can absorb a shifted interaction even when its
+        # own prior has no modifier. Check every nonzero basis contribution.
+        spec <- .bt_formula_unscale_spec(scale)
+        basis <- .build_unscale_matrix(names(spec$multipliers), scale, parameter)
+        targets <- intersect(.prior_linear_prior_columns(owner, prior), rownames(basis))
+        active <- colSums(abs(basis[targets, , drop = FALSE])) != 0
+        for(declaration in spec$multipliers[colnames(basis)[active]]){
+          if(identical(declaration$type, "constant")){
+            if(declaration$value == 0) .bt_apply_modifiers_gated_stop(owner, "0")
+          }else{
+            law <- .bt_R2_dilution_multiplier_law(declaration$name, context)
+            if(law$law %in% c("zero", "owner")) .bt_apply_modifiers_gated_stop(owner, declaration$name)
+          }
+        }
+      }
       m <- .bt_formula_multiplier_value(attr(prior, "multiply_by", exact = TRUE))
       if(is.null(m)) next
       rows <- which(state$model == index)
@@ -67,8 +87,6 @@
         if(m == 0) .bt_apply_modifiers_gated_stop(owner, as.character(m))
         value <- m
       }else{
-        constants <- .bt_formula_state_constants(record$formula_scale[[.bt_meta_get(x, "formula_parameter")]])
-        context <- .bt_R2_dilution_multiplier_context(record$prior_list, as.list(constants))
         law <- .bt_R2_dilution_multiplier_law(m, context)
         if(law$law %in% c("zero", "owner")) .bt_apply_modifiers_gated_stop(owner, m)
         value <- if(m %in% colnames(state$values)) state$values[rows, m] else if(m %in% names(constants)){

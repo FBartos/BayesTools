@@ -262,6 +262,23 @@ test_that("an expression multiplier is evaluated per draw, also on a mixture", {
     outer(applied("mu_x"), data$x) + outer(applied("mu_z"), data$z)
   monitored <- am_posterior(fit)[, paste0("mu[", seq_len(nrow(data)), "]")]
   expect_lt(max(abs(predictor - unname(monitored))), 1e-10)
+  # The centering shift is evaluable although the prior law of the
+  # expression multiplier is unavailable.
+  selection <- am_resolve(fit, "mu_intercept", TRUE, TRUE)
+  expect_null(parameter_gate_states(fit, selection))
+  mixed <- as_mixed_posteriors(fit, "mu_intercept", transform_scaled = TRUE, apply_modifiers = TRUE,
+                                 n_prior_samples = 128)
+  for(x in list(mixed$mu_intercept, parameter_mixed_posterior(fit, selection))){
+    am_expect_close(as.numeric(x), am_draws(fit, "mu_intercept", TRUE, TRUE))
+    expect_null(posterior_metadata(x, "prior_density"))
+  }
+  # With a gate, its atom status needs the unavailable expression law.
+  unit <- prior("normal", list(0, 1))
+  gated <- am_fit(~ x, list(intercept = prior_spike_and_slab(unit), x = am_scaled(unit, "sigma + 1")))
+  selection <- am_resolve(gated, "mu_intercept", TRUE, TRUE)
+  x <- parameter_mixed_posterior(gated, selection)
+  am_expect_close(as.numeric(x), am_draws(gated, "mu_intercept", TRUE, TRUE))
+  expect_null(posterior_metadata(x, "atoms"))
 })
 
 test_that("a multiplier reads the data constants of the fit on both predictor scales", {
@@ -1515,6 +1532,14 @@ test_that("a multiplier that is zero with positive prior probability is refused 
   # the gate states of an applied quantity whose multiplier can be zero
   expect_error(parameter_gate_states(gated, am_resolve(gated, "mu_x", apply_modifiers = TRUE)),
                class = "BayesTools_apply_modifiers_unsupported")
+  unit <- prior("normal", list(0, 1))
+  shifted <- am_fit(~ x * z, list(intercept = unit, x = unit, z = unit, "x:z" = am_scaled(unit, "delta")),
+                    prior_list = list(sigma = am_sd_prior(), delta = prior_spike_and_slab(unit)))
+  declared <- function(original) as_mixed_posteriors(shifted, "mu_z", transform_scaled = original, n_prior_samples = 128)
+  expect_error(ensemble_estimates_table(declared(TRUE), "mu_z", apply_modifiers = TRUE),
+               class = "BayesTools_apply_modifiers_gated")
+  expect_equal(ensemble_estimates_table(declared(FALSE), "mu_z", apply_modifiers = TRUE)$Mean,
+               mean(am_posterior(shifted)[, "mu_z"]))
 })
 
 test_that("a saved design that does not record a declared SD multiplier is refused under TRUE", {
@@ -1721,6 +1746,10 @@ test_that("ordered totals and level contrasts use the same multiplier, shares re
                                     apply_modifiers = applied, n_prior_samples = 128)
     ensemble_estimates_table(samples, "mu_f", apply_modifiers = applied)
   }
+  expect_equal(raw_table(TRUE)$Mean, raw_table(FALSE)$Mean)
+  expect_true("(mu) f{total}" %in% rownames(raw_table(TRUE)))
+  unchanged <- am_fit(~ x * f, list(intercept = unit, x = am_scaled(unit, "sigma"),
+                                     f = prior_ordered(unit), "x:f" = prior_ordered(unit)))
   expect_equal(raw_table(TRUE)$Mean, raw_table(FALSE)$Mean)
   expect_true("(mu) f{total}" %in% rownames(raw_table(TRUE)))
   fit <- am_fit(~ x + f, list(intercept = unit, x = unit, f = am_scaled(prior_ordered(unit), "sigma")))
