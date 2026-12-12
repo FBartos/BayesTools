@@ -1412,6 +1412,37 @@ test_that("a model without prior probability asks nothing of the formula state o
     second <- formula_fit(if(scaled) scaled_unit else unit, 2)
     third  <- formula_fit(if(scaled) scaled_unit else unit, 3)
     first_draws <- as.matrix(first$mcmc)
+    if(scaled){
+      # Sigma supplies the multiplier in one model, and keeps its own
+      # units in both. Read the selected rows from the fitted chains.
+      other <- formula_fit(unit, 4)
+      active <- list(entry(first, -50, 1), entry(other, -50, 1))
+      both <- mix_posteriors(active, parameters, rep(list(c(FALSE, FALSE)), 3),
+                             seed = 12, n_samples = 100)
+      model <- .bt_draws_model_component(both$mu_x)
+      draws <- .bt_meta_get(both$mu_x, "draw_index")
+      expect_setequal(unique(model), c(1, 2))
+      raw <- function(name) ifelse(model == 1, first_draws[draws, name], as.matrix(other$mcmc)[draws, name])
+      sigma_draws <- raw("sigma")
+      multiplier <- ifelse(model == 1, sigma_draws, 1)
+      scale <- attr(first, "formula_scale")
+      for(original in c(FALSE, TRUE)){
+        slope <- raw("mu_x") / if(original) scale$mu$mu_x$sd else 1
+        intercept <- raw("mu_intercept")
+        if(original) intercept <- intercept - scale$mu$mu_x$mean * slope * multiplier
+        for(applied in c(FALSE, TRUE)){
+          tab <- ensemble_estimates_table(both, parameters, transform_scaled = original,
+            formula_scale = scale, apply_modifiers = applied)
+          expect_equal(tab["sigma", "Mean"], mean(sigma_draws))
+          expect_equal(tab["(mu) intercept", "Mean"], mean(intercept))
+          expect_equal(tab["(mu) x", "Mean"], mean(if(applied) slope * multiplier else slope))
+        }
+      }
+      missing <- both
+      attr(missing$sigma, "prior_list") <- NULL
+      expect_error(ensemble_estimates_table(missing, parameters, apply_modifiers = TRUE),
+                   class = "BayesTools_apply_modifiers_unsupported")
+    }
     # weight zero (marginal likelihood finite or missing) under every policy,
     # and a failed model that 'drop' removes
     cases <- list(list(logml = -50, weight = 0, policies = c("error", "drop", "zero")),

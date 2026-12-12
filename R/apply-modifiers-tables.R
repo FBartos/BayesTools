@@ -50,6 +50,16 @@
     marker <- .bt_meta_get(x, "apply_modifiers")
     if(isTRUE(marker)) next
     if(is.null(marker)) refuse(owner)
+    # A model mixture retains one prior per model for an ancillary
+    # parameter such as sigma. It can supply another owner's multiplier
+    # without itself being a formula coefficient or requiring conversion.
+    if(is.null(.bt_meta_get(x, "formula_parameter")) && !is.null(.bt_draws_model_component(x))){
+      priors <- attr(x, "prior_list", exact = TRUE)
+      models <- .bt_meta_get(x, "model_probabilities")$posterior$logs
+      if(length(models) && length(priors) == length(models) && all(vapply(priors, function(prior){
+        is.prior(prior) && is.null(attr(prior, "parameter", exact = TRUE))
+      }, logical(1))) && !.bt_samples_have_modifiers(x)) next
+    }
     state <- .bt_formula_state_get(samples, owner)
     if(is.null(state)) refuse(owner)
     factor <- rep(1, NROW(x))
