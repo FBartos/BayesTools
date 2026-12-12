@@ -272,7 +272,7 @@
     }else{
       source_sd <- posterior[, group$leaf_names_by_column, drop = FALSE]
       if(!is.null(effective_multipliers)){
-        source_sd <- source_sd * effective_multipliers
+        source_sd <- .bt_apply_modifiers_product(source_sd, effective_multipliers, group_key)
       }
       source_cor <- .random_sd_correlation_draws(
         posterior = posterior,

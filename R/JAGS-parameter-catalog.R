@@ -1025,7 +1025,10 @@ parameter_draws.BayesTools_fit <- function(object, selection,
   # multiplier is matched by its exact coordinate name ('v[2]') or its name.
   modifier_state <- NULL
   effective <- apply_modifiers && isTRUE(key$modifier$route %in% c("effective", "common"))
-  if(effective || (apply_modifiers && !is.null(model_samples) && identical(key$type, "random_summary"))){
+  # A parent allocation can span several blocks. Its multiplier comes
+  # from the allocation source, with no block-specific dependencies.
+  if(effective || (apply_modifiers && !is.null(model_samples) &&
+                   identical(key$type, "random_summary") && nzchar(key$random_block))){
     random_term <- .bt_parameter_catalog_find_random_term(object, key)
     block_multipliers <- .bt_random_effect_sd_multiplier_parameters(random_term)
     in_block <- key$dependencies %in% block_multipliers |
@@ -5155,6 +5158,13 @@ parameter_transform_jacobian <- function(values, transform){
     .bt_parameter_draw_random_summary(fit, key, values, apply_modifiers = FALSE),
     error = function(error) error
   )
+  # A row mixing SDs in different units has no declared original-scale
+  # value, even if all dependencies are points. Defer that refusal to
+  # extraction so the fitted and applied views remain available.
+  if(inherits(fixed_value, "BayesTools_formula_transform_unavailable") &&
+     identical(fixed_value$reason, "random_sd_multiplier")){
+    return(list(status = "derived", fixed_value = NA_real_))
+  }
   if(inherits(fixed_value, "error") || length(fixed_value) != 1L ||
      !is.finite(fixed_value)){
     .bt_stop_refit_required(

@@ -2775,6 +2775,10 @@ column's correlations are unavailable for the same reason. `shared_leaf =
 of refusing the block, so a selection is refused only when it is one of them
 (`.random_sd_multiplier_check_selection()`); `"stop"` (whole-posterior
 transforms) refuses and `"na"` (tables) writes `NA`.
+When all dependencies are points, a row that has no declared SD because
+its units differ stays derived in the catalog. Only a request for the
+unavailable view fails. Supplied draws of a parent allocation that spans
+blocks use the allocation source directly, without looking up a single block.
 `random_effects_marginal_update_plan()` is unsupported (reason
 `"random_sd_multiplier"`) for a formula with any multiplied block, since its
 plans place candidate values on the column scales.

@@ -883,6 +883,56 @@ test_that("allocated SDs and variances are |m| * sd and m^2 * var, and the share
                   unname(posterior[, grep("^mu__xREx__g_xRE_STDx", colnames(posterior))[1L]]))
 })
 
+test_that("a diagonal block with point SDs in different units keeps its applied values", {
+
+  fit <- am_fit(~ x + diag(1 + x | g),
+    list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1))),
+    prior_random(g = random_block(sd = am_sd_prior(), parameterization = "noncentered",
+      terms = list(intercept = am_scaled(prior("point", list(0.5)), 2),
+                   x = am_scaled(prior("point", list(0.3)), 3)))))
+  scale <- attr(fit, "formula_scale")$mu$mu_x
+  variance <- (2 * 0.5)^2 + (3 * 0.3 * scale$mean / scale$sd)^2
+  name <- "(mu) sd(intercept)"
+  refusal <- tryCatch(am_draws(fit, name), error = identity)
+  expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal$reason, "random_sd_multiplier")
+  expect_true(all(am_draws(fit, name, FALSE) == 0.5))
+  expect_true(all(am_draws(fit, name, FALSE, TRUE) == 1))
+  am_expect_close(am_draws(fit, name, TRUE, TRUE), rep(sqrt(variance), 200))
+  am_expect_close(am_draws(fit, "(mu) var(intercept)", TRUE, TRUE), rep(variance, 200))
+})
+
+test_that("supplied draws of a parent allocation need no single random-effect block", {
+
+  data <- transform(am_data$data, h = factor(rep(1:5, length.out = am_data$n)))
+  weights <- prior("dirichlet", list(alpha = c(1, 1)))
+  for(modified in c(FALSE, TRUE)){
+    total <- prior("gamma", list(2, 2))
+    if(modified) total <- am_scaled(total, "sigma")
+    fit <- am_fit(~ x + random(1 | g, name = "g", covariance = "diag") +
+                    random(1 | h, name = "h", covariance = "diag") +
+                    random(1 | f, name = "f", covariance = "diag"),
+      list(intercept = prior("normal", list(0, 5)), x = prior("normal", list(0, 1))),
+      prior_random(
+        random_variance_allocation("top", c(a = "a", b = "b"), scale = "total_variance",
+                                   weights = weights, sd = total),
+        random_variance_allocation("a", c(g = "g", h = "h"), scale = "total_variance",
+                                   parent = allocation_ref("top", "a"), weights = weights),
+        random_variance_allocation("b", c(f = "f"), scale = "total_variance",
+                                   parent = allocation_ref("top", "b"), inclusion = list(f = prior("beta", list(1, 1))))),
+      formula_data = data)
+    samples <- am_posterior(fit)[10:1, , drop = FALSE]
+    multiplier <- if(modified) samples[, "sigma"] else 1
+    for(name in c("sd_total", "var_total", "var_prop(a)", "var_prop(b)")){
+      quantity <- paste0("(mu) top: ", name)
+      selected <- am_resolve(fit, quantity, FALSE, TRUE)
+      values <- parameter_draws(fit, selected, model_samples = samples)
+      power <- switch(name, sd_total = 1, var_total = 2, 0)
+      am_expect_close(as.numeric(as.matrix(values)), am_draws(fit, quantity, FALSE)[10:1] * multiplier^power)
+    }
+  }
+})
+
 test_that("an R-squared budget applies its multiplier to its coefficients and SDs", {
 
   fit <- am_fit(~ x + z + (1 | g), list(intercept = prior("normal", list(0, 5)), R2 = prior_R2(random = R2_random())),
@@ -1064,6 +1114,10 @@ test_that("applied variances refuse overflow and underflow of a nonzero multipli
   fit <- am_fits()$applied
   selection <- am_resolve(fit, "(mu) var(x)", FALSE, TRUE)
   samples <- am_posterior(fit)[1:2, , drop = FALSE]
+  partial <- samples
+  partial[1L, "sigma"] <- Inf
+  expect_error(parameter_draws(fit, am_resolve(fit, "(mu) sd(intercept)", TRUE, TRUE), model_samples = partial),
+               class = "BayesTools_formula_transform_unavailable")
   for(value in c(1e160, 1e-170)){
     samples[1L, "sigma"] <- value
     expect_error(parameter_draws(fit, selection, model_samples = samples),
