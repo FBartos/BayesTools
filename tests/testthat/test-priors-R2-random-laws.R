@@ -125,3 +125,26 @@ test_that("three Beta shrinkers agree with a single Gamma integral and independe
   }
   expect_equal(.bt_R2_density_zero(spec), Inf)
 })
+
+test_that("a standalone variance grid retains the split density near a singular endpoint", {
+
+  # With independent uniform lambda and phi the density of the allocated
+  # variance diverges at zero. The display has no finite ordinate there.
+  spec <- .bt_R2_functional_spec("exact", a = 1, b = 1, alpha = 1, A = 2, n_units = 2L)
+  spec <- .bt_R2_split_functional(spec, prior("beta", list(1, 1)), random = TRUE, weight = c(1, 1))
+  state <- list(leaf = spec, square = TRUE)
+  law <- .bt_R2_total_state_prior(list(name = "R2", total_name = "mu_R2"), state)
+  law$truncation$upper <- Inf
+  for(weight in c(1, 0.6)){
+    prior <- .bt_R2_mixture(list(prior("point", list(0)), law), c(1 - weight, weight), c(TRUE, FALSE))
+    density <- .bt_parameter_prior_density_scalar(.bt_R2_grid_law(prior), 256L, 1e-4)
+    grid <- density$density
+    expect_true(all(grid$x > 0))
+    expect_true(all(is.finite(grid$y)))
+    expect_equal(grid$mass, weight)
+    for(i in c(1L, 10L, length(grid$x))){
+      height <- exp(prior_density_ordinate(density, grid$x[i])$log_density)
+      expect_lt(abs(grid$y[i] * weight / height - 1), 2e-6)
+    }
+  }
+})

@@ -273,6 +273,10 @@ squared functional, with a different threshold at zero. The same
 log-product integral supplies regions and ordinates. When three or more
 factors remain after matched Beta factors are absorbed, Jacobi rules
 integrate the log-share convolution in `R/priors-R2-random-laws.R`.
+The standalone SD or variance display uses these heights at the grid
+knots without the rectangle-sum rescaling for convolutions. Omit a
+singular value at zero. The declared continuous and point masses remain
+separate.
 An original-scale SD must be a scalar rescaling of one leaf. Keep the
 external-total and dependent-combination refusals. The gate mixture
 under remove uses the full-model law and the closed atom.

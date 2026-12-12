@@ -233,6 +233,32 @@
   }, numeric(1))
 }
 
+# The convolution grid normalizes a rectangle sum for combining terms.
+# On a standalone budget SD or variance the density is available directly,
+# even next to an infinite left endpoint. Keep its evaluated heights and
+# omit the endpoint itself if its ordinate is infinite.
+.bt_R2_sd_display_grid <- function(dist, prior){
+
+  if(is.null(dist$density)) return(dist)
+  parts <- if(is.prior.mixture(prior)) unclass(prior) else list(prior)
+  leaf <- vapply(parts, function(p) .bt_R2_is_total_state(p) && !is.null(p$total_state$leaf), logical(1))
+  if(!any(leaf) || !all(leaf | vapply(parts, .posterior_atoms_is_zero_point, logical(1)))) return(dist)
+  p <- if(is.prior.mixture(prior)) .prior_density_ordinate_mixture_weights(prior) else 1
+  grid <- dist$density
+  values <- lapply(which(leaf), function(i){
+    p[i] * exp(.bt_R2_sd_log_pdf(parts[[i]]$total_state, grid$x, parts[[i]]$grid_interpolation))
+  })
+  y <- Reduce(`+`, values)
+  keep <- !(grid$x == 0 & y == Inf)
+  if(!all(is.finite(y[keep])) || !any(keep)){
+    .bt_R2_density_stop_unavailable("The display range of the budget SD or variance has no finite grid.")
+  }
+  dist$density$x <- grid$x[keep]
+  dist$density$y <- y[keep] / sum(p[leaf])
+  attr(dist, "grid_normalization") <- NULL
+  dist
+}
+
 .bt_R2_sd_method <- function(state, method, value, cache){
 
   spec <- state$leaf
