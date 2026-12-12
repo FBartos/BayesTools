@@ -108,10 +108,10 @@ binding refuses (`BayesTools_R2_invalid`, `.bt_R2_check_exclusion()`) an
 inclusion prior of a gate or of a spike-and-slab total whose exclusion
 probability is below 1e-10 (strictly: 1e-10 is admitted; a computed closed
 form that underflows to zero counts as below), and, where a spike-and-slab
-total truncates gates over all terms of an undiluted budget, a truncated
-conditional whose closed side falls below 1e-10 (a diluted budget keeps the
-limits of its table below). Small inclusion probabilities have no limit.
-With `dilution` > 0 the binding stores the exact configuration table
+total truncates gates over all terms sampled through the base law, a truncated
+conditional whose closed side falls below 1e-10 (a table-backed diluted
+budget keeps the limits below). Small inclusion probabilities have no limit.
+With `dilution` > 0 and up to 12 gated terms, binding stores the exact configuration table
 (`gates$dilution`, `R/priors-R2-dilution.R`): the base law under the spike,
 the tilted slab law q0 D^omega / Z, aggregated only after weighting complete
 configurations. It is the only source of the budget's probabilities; an
@@ -123,6 +123,27 @@ multiplies it, and a positive row whose weight overflows is refused. Joint
 rows carry log probabilities: a row has mass when its log probability is
 finite, and conditionals over joint rows are normalized in log space.
 Structural gates are those whose positive-mass rows never vary.
+
+Above 12 gates the raw gate law is the tilted law in both states of the
+budget indicator (`R/priors-R2-dilution-large.R`). The projected Gram matrix
+retains the relative lengths of the blocks after projection on always-open
+slab terms. Off-block entries within the geometry's rounding unit are
+treated as zero only when their combined perturbation changes the log
+tilt by at most `1e-10` under the same spectral error model. Both the
+sampler and prior calculations use that same Gram matrix. Its independent
+components supply log masses by gate count.
+Enumerate each component of up to 12 terms. For larger scalar components
+at exponent one, fix the required gates, take the Schur complement and
+expand its determinant in elementary symmetric polynomials of the weighted
+eigenvalues. This gives exact gate probabilities and fixed-size determinant
+samples. Combine component counts before applying shared Beta-rate weights
+and any nonempty restriction. Under the spike the realized flags are all
+closed but the raw gates still follow their tilted law. Resolve joint AND
+conditions in one pattern and OR by the first included label or none.
+An unsupported prior query raises `BayesTools_R2_dilution_prior_unavailable`
+without affecting the fit or posterior draws. A query needing concentration
+states also requires a common raw concentration over the free scalar terms
+of each large component. The ordinary state limit still applies.
 
 `prior_R2(gate_action = )` decides what a model without some units of the
 budget (closed gates, the selected spike, terms that the formula lacks or

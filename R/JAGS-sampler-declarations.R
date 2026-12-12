@@ -742,7 +742,7 @@ JAGS_mixture_sources <- function(prior_list, name){
 .bt_sampler_R2_core_total_leaves <- function(core){
 
   nodes <- .bt_R2_core_nodes(core)
-  A_open <- if(is.null(core$gates$dilution)){
+  A_open <- if(is.null(core$gates$dilution) || .bt_R2_large_dilution(core$gates)){
     sum(core$unit_alpha[!.bt_R2_core_unit_absent(core)])
   }else{
     rows <- .bt_R2_dilution_joint_rows(core)

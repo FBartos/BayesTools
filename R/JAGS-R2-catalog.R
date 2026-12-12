@@ -1103,6 +1103,11 @@
   }
   core <- .bt_R2_indicator_core(prior_list, key$dependencies)
   if(!is.null(core)){
+    # The spike indicator has its declared law even when the design
+    # tilt has no exact prior provider for the individual term gates.
+    if(!is.null(core$gates$spike)){
+      return(.bt_R2_bernoulli_law(core$gates$spike$p, .bt_R2_spike_off(core$gates)))
+    }
     marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
     return(.bt_R2_bernoulli_law(marginals$budget, marginals$null))
   }
@@ -1202,6 +1207,10 @@
     return(NULL)
   }
 
+  if(.bt_R2_dilution_needs_prior(core$gates)){
+    if(spike) return(plan(event, core$gates$spike$p, .bt_R2_spike_off(core$gates), TRUE, TRUE))
+    return(.bt_R2_posterior_gate(event, null_atom = !is.null(total_core)))
+  }
   marginals <- .bt_R2_gate_marginals(core$gates, core$terms)
   plan(event, marginals$budget, marginals$null, null_atom = !is.null(total_core) || spike, event = TRUE)
 }

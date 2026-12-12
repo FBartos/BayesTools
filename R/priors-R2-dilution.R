@@ -1,6 +1,6 @@
 # Design-based dilution of the inclusion gates of an R-squared budget.
 #
-# With 'dilution' = omega > 0 the raw gates G of a budget (in gates$gated
+# With a table and 'dilution' = omega > 0 the raw gates G (in gates$gated
 # order) keep their undiluted law q0 (independent probabilities or the
 # beta-binomial law of a shared Beta rate, with the nonempty truncation of a
 # spiked budget whose terms are all gated) under the spike B = 0, and follow
@@ -21,7 +21,8 @@
 # prior draws (research/dilution/proposal.md in BayesToolsVerse).
 #
 # This stage supports one budget that is the only inclusion owner of its
-# formula, with at most .bt_R2_dilution_max_gates gated terms.
+# formula. Above .bt_R2_dilution_max_gates, use the active Gram matrix
+# (R/priors-R2-dilution-large.R).
 
 # The largest number of gated terms of a diluted budget (2^K table rows).
 .bt_R2_dilution_max_gates <- 12L
@@ -643,7 +644,8 @@
 # matrix is factorized as an unweighted one: the columnwise backward error of
 # Householder QR does not depend on the scaling of the rows. 'n' stays the
 # number of rows, which bounds the rank of the weighted design.
-.bt_R2_dilution_bases <- function(X, compulsory, blocks, budget_name, center, weights = NULL){
+.bt_R2_dilution_bases <- function(X, compulsory, blocks, budget_name, center, weights = NULL,
+                                  keep_right = FALSE){
 
   n <- nrow(X)
   unit_columns <- function(columns){
@@ -710,13 +712,14 @@
     # a diagnostic that separates dependence within the block from absorption
     own <- svd(M, nu = 0L, nv = 0L)$d
     own <- own[own > cut * own[[1L]]]
-    s <- svd(project_out(M), nu = min(dim(M)), nv = 0L)
+    s <- svd(project_out(M), nu = min(dim(M)), nv = if(keep_right) min(dim(M)) else 0L)
     kept <- s$d > cut * loading
     unresolved <- !kept & s$d > cut
     if(!any(kept | unresolved)){
       .bt_R2_dilution_absorbed(names(blocks)[[t]], budget_name)
     }
-    list(Q = s$u[, kept, drop = FALSE], rank = sum(kept), kappa = if(any(kept)) 1 / min(s$d[kept]) else NA_real_,
+    list(Q = s$u[, kept, drop = FALSE], V = if(keep_right) s$v[, kept, drop = FALSE],
+         rank = sum(kept), kappa = if(any(kept)) 1 / min(s$d[kept]) else NA_real_,
          kappa_own = own[[1L]] / own[[length(own)]], loading = loading, unresolved = s$d[unresolved], cut = cut)
   })
   names(bases) <- names(blocks)
@@ -1164,21 +1167,21 @@
   }
   design <- .bt_R2_dilution_design(budget, gates, budget_terms, prior_list, budgets, terms_indexes, model_terms,
                                    multiplier_context)
-  if(gates$K > .bt_R2_dilution_max_gates){
-    .bt_R2_unavailable(paste0("Dilution of the R-squared budget '", budget$name, "' is unavailable for ", gates$K,
-      " gated terms: its exact configuration table supports at most ", .bt_R2_dilution_max_gates,
-      " gated terms. Gate fewer terms or set 'dilution' = 0."))
-  }
   X <- unclass(as.matrix(model_matrix))
   attr(X, "assign") <- NULL
   attr(X, "contrasts") <- NULL
-  table <- .bt_R2_dilution_table(budget, gates, design, X, omega, weights)
+  large <- gates$K > .bt_R2_dilution_max_gates
+  table <- if(large){
+    .bt_R2_large_geometry(budget, gates, design, X, parameter, omega, weights)
+  }else{
+    .bt_R2_dilution_table(budget, gates, design, X, omega, weights)
+  }
   # (the laws of the character multipliers, which a rebuild of the fitted
   # design replays: .bt_R2_dilution_multiplier_context())
   if(!is.null(design$multipliers)){
     table$multipliers <- design$multipliers
   }
-  if(gates$K > 1L){
+  if(!large && gates$K > 1L){
     table$data_names[-1L] <- paste0(parameter, "_", budget$name, "_gate_slab", seq_len(gates$K)[-1L])
   }
   gates$dilution <- table
@@ -1194,6 +1197,9 @@
   names <- lapply(prior_list[vapply(prior_list, is.prior.R2_budget, logical(1))], function(core){
     table <- core$gates$dilution
     if(is.null(table) || core$gates$K < 2L) return(character())
+    if(.bt_R2_large_dilution(core$gates)){
+      return(stats::setNames(table$data_names, rep(core$name, length(table$data_names))))
+    }
     stats::setNames(table$data_names[-1L], rep(core$name, core$gates$K - 1L))
   })
   c(character(), unlist(unname(names)))
@@ -1211,13 +1217,15 @@
     if(is.null(table)){
       next
     }
-    for(t in seq_len(core$gates$K)[-1L]){
+    large <- .bt_R2_large_dilution(core$gates)
+    if(large) constants <- list(table$owner, table$gram, 0)
+    for(t in if(large) seq_along(constants) else seq_len(core$gates$K)[-1L]){
       name <- table$data_names[[t]]
       if(name %in% taken){
         .bt_R2_stop(paste0("The constants of the diluted R-squared budget '", core$name, "' would be named '", name,
           "', which the formula already uses; rename the budget."))
       }
-      data[[name]] <- table$conditional[[t]]
+      data[[name]] <- if(large) constants[[t]] else table$conditional[[t]]
     }
   }
   data
@@ -1351,6 +1359,9 @@
 # rows in log space (-Inf for an impossible pattern).
 .bt_R2_dilution_pattern_log_mass <- function(core, flags, total = NA){
 
+  if(.bt_R2_large_dilution(core$gates)){
+    return(.bt_R2_large_pattern(core, flags, total)$log_mass)
+  }
   rows <- .bt_R2_dilution_joint_rows(core)
   log_prob <- rows$log_prob[.bt_R2_dilution_pattern_rows(rows, flags, total)]
   if(length(log_prob) == 0L) -Inf else .bt_R2_log_sum(log_prob)
@@ -1366,6 +1377,9 @@
 # finite normalized states.
 .bt_R2_dilution_core_states <- function(core, fixed, target, concentrations, allow, log_mass){
 
+  if(.bt_R2_large_dilution(core$gates)){
+    return(.bt_R2_large_states(core, fixed, target, concentrations, allow, log_mass))
+  }
   gates <- core$gates
   table <- gates$dilution
   shared <- identical(gates$law$type, "shared")
@@ -1414,6 +1428,7 @@
 # earlier ones with the slab conditional (or the base law under the spike).
 .bt_R2_dilution_gate_draws <- function(core, n){
 
+  if(.bt_R2_large_dilution(core$gates)) return(.bt_R2_large_draws(core, n))
   gates <- core$gates
   nodes <- .bt_R2_core_nodes(core)
   out <- list()
@@ -1439,6 +1454,10 @@
 # of the spike drawn given the indicator).
 .bt_R2_dilution_pattern_draws <- function(core, n){
 
+  if(.bt_R2_large_dilution(core$gates)){
+    state <- .bt_R2_large_draws(core, n)
+    return(.bt_R2_core_draws_given(core, n, state$g, state$indicator, state$out))
+  }
   pattern <- core$pattern
   free <- core
   free$pattern <- NULL
@@ -1470,9 +1489,13 @@
 
   law <- core$gates$law
   K <- core$gates$K
-  rows <- .bt_R2_dilution_joint_rows(core)
-  size <- rowSums(rows$G)
-  weights <- vapply(0:K, function(k) sum(rows$prob[size == k]), numeric(1))
+  weights <- if(.bt_R2_large_dilution(core$gates)){
+    .bt_R2_large_rate_weights(core)
+  }else{
+    rows <- .bt_R2_dilution_joint_rows(core)
+    size <- rowSums(rows$G)
+    vapply(0:K, function(k) sum(rows$prob[size == k]), numeric(1))
+  }
   .bt_R2_mixture(lapply(0:K, function(k) prior("beta", list(alpha = law$a + k, beta = law$b + K - k))),
                  weights, rep(FALSE, K + 1L))
 }
@@ -1480,6 +1503,7 @@
 # Marginal probabilities of a diluted core (as .bt_R2_gate_marginals()).
 .bt_R2_dilution_marginals <- function(gates, budget_terms){
 
+  if(.bt_R2_large_dilution(gates)) return(.bt_R2_large_marginals(gates, budget_terms))
   table <- gates$dilution
   on <- if(is.null(gates$spike)) 1 else gates$spike$p
   off <- .bt_R2_spike_off(gates)
@@ -1535,6 +1559,7 @@
 # with positive probability all have it open or all have it closed.
 .bt_R2_dilution_structural_gates <- function(core){
 
+  if(.bt_R2_large_dilution(core$gates)) return(rep(FALSE, core$gates$K))
   rows <- .bt_R2_dilution_joint_rows(core)
   G <- rows$G[is.finite(rows$log_prob), , drop = FALSE]
   apply(G, 2L, all) | !apply(G, 2L, any)

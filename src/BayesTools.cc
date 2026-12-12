@@ -9,6 +9,7 @@ static_assert(JAGS_MAJOR >= 5, "BayesTools requires JAGS 5.0.0 or later");
 #include "distributions/DBTMoment.h"
 #include "distributions/DBTInvMoment.h"
 #include "functions/BTLKJCholesky.h"
+#include "functions/BTDilutionLogDet.h"
 #include "distributions/DBTSamplerMarker.h"
 #include "distributions/DBTR2OrbitMarker.h"
 #include "samplers/BTGatedSlice.h"
@@ -45,6 +46,7 @@ namespace jags {
       insert(new BTLKJCholesky);
       insert(new BTLKJCholeskyOrdered);
       insert(new BTLKJCorr);
+      insert(new BTDilutionLogDet);
       insert(new DBTSamplerMarker(gate_marker_name));
       insert(new DBTSamplerMarker(block_marker_name));
       insert(new DBTR2OrbitMarker);

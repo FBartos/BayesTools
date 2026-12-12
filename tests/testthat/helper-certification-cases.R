@@ -77,6 +77,10 @@ bayestools_certification_cases <- function() {
       description = "Diluted R-squared budget gates in live fits: prior-only joint tables and Bayes factors, duplicate-chain connectivity, the bridge-sampling model average, and an exact alias at one million rows.",
       native      = TRUE
     ),
+    `R2-dilution-large` = list(
+      description = "Active-Gram dilution with more than 12 gates: spike laws, repeated block indices, and posterior-only access.",
+      native      = TRUE
+    ),
     `R2-gate-action` = list(
       description = "Configuration probabilities of a gated three-term R-squared budget against bridge-sampled single-model fits under both gate actions.",
       native      = TRUE

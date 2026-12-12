@@ -1332,7 +1332,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     )
     R2_random_split <- attr(prior_list, "R2_random_split", exact = TRUE)
     attr(prior_list, "R2_random_split") <- NULL
-    # the conditional gate probabilities of diluted budgets reach JAGS as
+    # the constants of diluted budgets reach JAGS as
     # formula data, like the design columns
     JAGS_data <- .bt_R2_dilution_jags_data(JAGS_data, prior_list, parameter)
   }

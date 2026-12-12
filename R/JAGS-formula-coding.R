@@ -702,7 +702,9 @@
                                    key(vapply(record$terms, `[[`, character(1), "key"))),
         moments  = stats::setNames(lapply(blocks, function(random_term) sorted(random_term$sd_binding$R2$second_moments)),
                                    vapply(blocks, `[[`, character(1), "block_name")),
-        log_D    = record$core$gates$dilution$log_D
+        log_D    = record$core$gates$dilution$log_D,
+        gram     = record$core$gates$dilution$replay_gram,
+        owner    = record$core$gates$dilution$owner
       )
     })
   }
@@ -738,7 +740,9 @@
       "its fixed share"
     }else if(!all(mapply(same_metric, x$metric, y$metric[names(x$metric)])) ||
              !all(mapply(function(a, b) identical(names(a), names(b)) && same(a, b), x$moments, y$moments[names(x$moments)])) ||
-             (length(x$log_D) && length(y$log_D) && !same(x$log_D, y$log_D, 1))){
+             (length(x$log_D) && length(y$log_D) && !same(x$log_D, y$log_D, 1)) ||
+             (length(x$gram) && length(y$gram) &&
+              (!identical(x$owner, y$owner) || !identical(dim(x$gram), dim(y$gram)) || !same(x$gram, y$gram, 1)))){
       "the constants from the data rows and their weights"
     }
     if(!is.null(what)){
