@@ -1564,7 +1564,9 @@ print.BayesTools_R2_budget <- function(x, ...){
     }
     cat("  inclusion:  ", base, gates, "\n", sep = "")
   }else if(is.list(x$inclusion_spec) && !is.prior(x$inclusion_spec)){
-    laws <- lapply(seq_along(x$inclusion_spec), function(i){
+    laws <- if(!is.null(x$random)){
+      .bt_R2_split_inclusion(x$inclusion_spec, NULL)$laws
+    }else lapply(seq_along(x$inclusion_spec), function(i){
       .bt_R2_probability_law(x$inclusion_spec[[i]], "'inclusion'")
     })
     cat("  inclusion:  ", base, paste0(names(x$inclusion_spec), ": ", vapply(laws, law_text, character(1)), collapse = ", "),

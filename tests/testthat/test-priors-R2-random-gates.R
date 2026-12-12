@@ -55,6 +55,58 @@ test_that("a split matches gates to fixed terms and to individual children by bl
   expect_identical(auto$formula_design$random_effects[[1L]]$parameterization_resolved, "noncentered")
 })
 
+test_that("a repeated grouping factor uses its resolved block names for gates", {
+
+  gate <- prior("spike", list(0.35))
+  for(named in c(FALSE, TRUE)){
+    formula <- if(named){
+      ~ x + (1 | g) + random(0 + x | g, name = "slope")
+    }else ~ x + (1 | g) + (0 + x | g)
+    name <- if(named) "x | slope" else "x | g_1"
+    priors <- .R2_leaf_priors(stats::setNames(list(gate), name))
+    fit <- .R2_leaf_compile(formula, priors)
+    core <- fit$prior_list$mu_R2
+    expect_identical(core$gates$gated, name)
+    expect_identical(core$term_gate[["1 | g"]], 0L)
+    expect_identical(core$term_gate[[name]], 1L)
+    expect_error(.R2_leaf_compile(formula, .R2_leaf_priors(list("x | g" = gate))),
+                 "no active leaf", class = "BayesTools_R2_invalid")
+  }
+})
+
+test_that("permanently closed leaves print, have zero variance, and permit conditioning on a peer", {
+
+  skip_if_not_installed("rjags")
+  closed <- prior("spike", list(0))
+  expect_output(print(.R2_leaf_priors(list("x | g" = closed))$R2), "x | g: 0", fixed = TRUE)
+  priors <- .R2_leaf_priors(list(x = closed, z = prior("spike", list(0.5))))
+  result <- .R2_leaf_compile(~ x + z + (1 | g), priors)
+  expect_equal(var(result$prior_list$mu_x), 0)
+  fit <- .R2_leaf_fit(~ x + z + (1 | g), priors)
+  samples <- as_mixed_posteriors(fit, parameters = c("mu_x", "mu_z"), conditional = "mu_z")
+  s <- as.matrix(.fit_to_posterior(fit))
+  expect_true(all(samples$mu_x == 0))
+  expect_equal(as.numeric(samples$mu_z), s[s[, "mu_R2_open"] == 1, "mu_z"])
+})
+
+test_that("a saved mixed draw cannot switch the allocation action", {
+
+  skip_if_not_installed("rjags")
+  data <- .R2_leaf_data()
+  formula <- ~ x + (1 + x | g)
+  rebuild <- function(draws, action){
+    JAGS_formula_draws(draws, formula, "mu", data, .R2_leaf_priors(action = action),
+                       prior_random = prior_random())
+  }
+  for(action in c("remove", "redistribute")){
+    fit <- .R2_leaf_fit(formula, .R2_leaf_priors(action = action))
+    first <- rebuild(as.matrix(.fit_to_posterior(fit)), action)
+    expect_no_error(rebuild(first, action))
+    expect_error(rebuild(first, if(action == "remove") "redistribute" else "remove"),
+                 "its gates", class = "BayesTools_refit_required")
+  }
+})
+
 test_that("the split draws all leaves jointly, including one-unit and structural-zero models", {
 
   # In a one-unit model p_fixed = 0.4, p_random = 0.6. A closed
