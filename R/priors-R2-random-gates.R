@@ -301,7 +301,22 @@
   }else if(identical(key$type, "random_summary") && key$evaluator %in% c("sd", "sd_variance")){
     term <- .bt_parameter_catalog_find_random_term(fit, key)
     record <- term$sd_binding$R2
-    if(is.null(record$split)) return(NULL)
+    if(is.null(record)) return(NULL)
+    if(is.null(record$split)){
+      # Without gates a fixed share of one can still force an SD to zero.
+      # This holds on the original scale only for a pure rescaling.
+      if(any(vapply(record$block$children, function(child){
+        !is.null(child$fixed_share_prior) && is.prior.point(child$fixed_share_prior) &&
+          child$fixed_share_prior$parameters[["location"]] == 1
+      }, logical(1)))){
+        leaf <- tryCatch(.bt_R2_sd_leaf(fit, term, key), BayesTools_R2_density_unavailable = function(e) NULL)
+        if(!is.null(leaf) && .bt_R2_sd_leaf_zero(leaf)){
+          return(list(kind = "R2_leaves", event_gates = character(), event_rule = "OR", null = 1,
+                      event_impossible = "the allocation fixes this SD at zero"))
+        }
+      }
+      return(NULL)
+    }
     core <- priors[[paste0(record$parameter, "_", record$budget)]]
     leaves <- core$split$leaves
     columns <- term$sd_binding$sd_component_index_by_column

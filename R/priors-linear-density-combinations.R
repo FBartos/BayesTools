@@ -1928,6 +1928,10 @@
   )
   dist <- .prior_linear_density_transform(dist, output_transformation,
                                           output_transformation_arguments, n_grid)
+  if(length(weights) == 1L && weights == 1 && length(prior_list) == 1L &&
+     all(is.na(source_transforms)) && .prior_density_identity_output(output_transformation, output_transformation_arguments)){
+    dist <- .bt_R2_sd_display_grid(dist, prior_list[[1L]])
+  }
   attr(dist, "weights") <- weights
   # whether the grids of product components resolve their densities
   # (.prior_linear_density_route_product()); plots of combinations without

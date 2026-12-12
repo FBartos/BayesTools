@@ -8,7 +8,7 @@
 .bt_R2_term_functional <- function(prior, L){
 
   .bt_R2_require_bound(prior)
-  .bt_R2_random_term_law_unavailable(prior)
+  .bt_R2_source_term_law_unavailable(prior)
   L <- as.numeric(L)
   if(length(L) != prior$d){
     stop("Internal R2 functional dimension does not match the term.", call. = FALSE)
@@ -30,7 +30,7 @@
     unit <- prior$units[coordinate]
     d <- 1L
   }
-  .bt_R2_functional_spec(
+  spec <- .bt_R2_functional_spec(
     law     = prior$law,
     a       = shapes$a,
     b       = shapes$b,
@@ -40,6 +40,10 @@
     d       = d,
     scale   = scale
   )
+  if(!is.null(prior$fixed_share_name)){
+    spec <- .bt_R2_split_functional(spec, prior$fixed_share_prior)
+  }
+  spec
 }
 
 # The rows whose marginals the marginal methods describe: the coefficient of a
@@ -111,7 +115,7 @@
 
   is.prior.R2(prior) && isTRUE(prior$bound) &&
     (!is.null(prior$functional_L) || (prior$d == 1L && !is.prior.factor(prior))) &&
-    is.null(prior$fixed_share_name) && !identical(.bt_R2_term_variance_source(prior)$kind, "parameter") &&
+    !.bt_R2_fixed_zero(prior) && !identical(.bt_R2_term_variance_source(prior)$kind, "parameter") &&
     (isTRUE(prior$gated_slab) || !.bt_R2_term_closable(prior))
 }
 
@@ -222,7 +226,7 @@
       return(prior$total_name)
     }
     if(.bt_R2_is_budget_prior(prior)){
-      return(sub("_allocation$", "", group$parameter))
+      return(.bt_R2_budget_total_name(prior, group$parameter))
     }
     NA_character_
   }, character(1))
@@ -259,11 +263,17 @@
   if(!identical(method, "rng")){
     .bt_R2_source_term_law_unavailable(prior)
   }
-  if(!method %in% c("rng", "mean")){
-    .bt_R2_random_term_law_unavailable(prior)
-  }
   if(method %in% c("cdf", "ccdf", "pdf", "lpdf", "quant")){
     .bt_R2_joint_refusal(prior, switch(method, quant = "quantile functions", paste0(method, "s")))
+  }
+  if(method != "rng" && .bt_R2_fixed_zero(prior)){
+    return(switch(method,
+      cdf = , mcdf = ppoint(value, location = 0),
+      ccdf = , mccdf = ppoint(value, location = 0, lower.tail = FALSE),
+      pdf = , mpdf = dpoint(value, location = 0),
+      lpdf = , mlpdf = dpoint(value, location = 0, log = TRUE),
+      quant = , mquant = qpoint(value, location = 0),
+      mean = , var = 0))
   }
   switch(
     method,

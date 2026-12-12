@@ -579,13 +579,23 @@
 #' another formula, or (the marginal R-squared) an \code{add_parameters}
 #' entry.
 #'
-#' The prior distributions of the budget-owned SDs, of the coefficients of a
-#' term with random children, and of the marginal R-squared (other than its
-#' structural zero) are unavailable
-#' (\code{BayesTools_R2_density_unavailable}). If a gate can close part
-#' of a unit, this also applies to the laws of realized unit shares, the
-#' realized total under \code{"remove"} and coefficients under
-#' \code{"redistribute"}. Draws and summaries remain available.
+#' A coefficient with random slopes has the additional scale factor
+#' \eqn{\sqrt{\lambda_t}} in its marginal prior. The squared SD of a
+#' child has the law of \eqn{W \phi_t (1 - \lambda_t) \omega_{tc} / m}.
+#' [parameter_prior_density()] and [hypothesis_BF()] use these laws for
+#' single coefficients, projections within one term, SDs and variances,
+#' including an SD rescaled to its original predictor units. Under
+#' \code{"remove"} the marginal law of a gated leaf has a point mass at
+#' zero equal to its exclusion probability. Conditioning on inclusion
+#' uses the open leaf's law.
+#'
+#' The prior law of an original-scale SD that combines several columns
+#' and that of the marginal R-squared (other than its structural zero)
+#' remain unavailable (\code{BayesTools_R2_density_unavailable}). If a
+#' gate can close part of a unit, this also applies to realized unit
+#' shares, the realized total under \code{"remove"}, and the coefficient,
+#' SD and variance laws under \code{"redistribute"}. Draws and summaries
+#' remain available.
 #' A split requires the exact law, the common convention and inherited
 #' concentrations. Dilution, structured covariance blocks (\code{cs()},
 #' \code{hcs()}, \code{ar1()}, \code{har()}, \code{car()}), a known

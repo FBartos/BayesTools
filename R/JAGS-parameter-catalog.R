@@ -1295,9 +1295,6 @@ parameter_prior_density.BayesTools_fit <- function(
   if(!identical(key$type, "random_summary")){
     return(NULL)
   }
-  # the SDs that an R-squared budget owns have no prior law in stage 1
-  .bt_R2_random_sd_law_unavailable(object, key)
-
   out <- .bt_parameter_prior_density_random_summary(
     object      = if(is.null(conditioned)) object else conditioned,
     quantity    = quantity,

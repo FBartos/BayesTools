@@ -282,10 +282,8 @@ budget-owned SD is an `R2_random_sd` node,
 (never stored normalized weights), and the block multiplies it by the
 budget's `sigma` through `sd_multiply_by`. `W` is read through one
 variance-source record (`.bt_R2_variance_source()`, its JAGS expression and
-evaluator), which the coefficient node shares, so another source can replace
-it. Prior laws of owned SDs, of the coefficients of a term with children, and
-of the marginal R² (other than its structural zero, a point law) are
-unavailable (`BayesTools_R2_density_unavailable`);
+evaluator), which the coefficient node shares. The prior law of the
+marginal R², other than its structural zero, remains unavailable.
 `rng()` draws the fixed share with the budget. The split refuses
 dilution, kernel laws, the linked and conditioning conventions and
 `fixed_total` at construction, and structured blocks, known group
@@ -314,6 +312,23 @@ entry), other formulas, and (the marginal) `add_parameters` with
 `BayesTools_R2_invalid` before JAGS runs. The structural-zero marginal R² is
 a hypothesis-index row, so hypotheses on it stop with
 `BayesTools_hypothesis_fixed`.
+
+The marginal law of a split coefficient adds the fixed share to the
+independent Beta factors of its squared magnitude. An owned SD uses
+the complementary fixed share and the child weight. Its law is the
+absolute value of the corresponding symmetric functional scaled by
+the inverse square root of the design second moment. Variance uses the
+squared functional, with a different threshold at zero. The same
+log-product integral supplies regions and ordinates. When three or more
+factors remain after matched Beta factors are absorbed, Jacobi rules
+integrate the log-share convolution in `R/priors-R2-random-laws.R`.
+The standalone SD or variance display uses these heights at the grid
+knots without the rectangle-sum rescaling for convolutions. Omit a
+singular value at zero. The declared continuous and point masses remain
+separate.
+An original-scale SD must be a scalar rescaling of one leaf. Keep the
+external-total and dependent-combination refusals. The gate mixture
+under remove uses the full-model law and the closed atom.
 
 In a split with gates, a spike or absent fixed terms the core records the
 full unit tree and the leaves to which gates apply (`core$split`,

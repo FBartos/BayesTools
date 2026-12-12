@@ -378,10 +378,10 @@ and another quantity, stay `BayesTools_hypothesis_ambiguous`.
   coefficients there is refused (`BayesTools_hypothesis_target`). A point
   side of such a statement is refused (`BayesTools_hypothesis_statement`), as
   for `prior_factor()` levels.
-- A factor whose own allocation is split between fixed effects and random
-  slopes (`R2_random(fixed_share = )`) has no projected law: a level and a
-  contrast are refused alike (`BayesTools_R2_density_unavailable`). Whether
-  such regions take prior draws instead is open for the maintainer.
+- A factor split between fixed effects and random slopes projects the
+  full-model law with the extra fixed-share shrinker, also on an open
+  gate under `"remove"`. Redistribution over partly open split units
+  needs a different joint law (`BayesTools_R2_density_unavailable`).
 - `hypothesis_quantities()` lists, for a level of such a term, the contrasts
   with the other levels of its term (`contrast_test`, `contrast_test_methods`),
   decided from the structure without the law of a contrast: a contrast with a
