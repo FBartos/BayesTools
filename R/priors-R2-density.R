@@ -789,7 +789,11 @@
     .bt_R2_density_eval
   }
   tryCatch(
-    evaluate(structure$base, structure$shrinkers, y, what, .bt_R2_density_tolerance),
+    if(is.null(spec$applied_scale)){
+      evaluate(structure$base, structure$shrinkers, y, what, .bt_R2_density_tolerance)
+    }else{
+      .bt_R2_applied_log(spec, y, what)
+    },
     error = function(e){
       if(inherits(e, "BayesTools_R2_density_unavailable")){
         stop(e)
@@ -839,6 +843,7 @@
   shrinkers <- .bt_R2_density_factors(spec)
   inverse   <- c(.bt_R2_density_inverse_moment(spec$a, spec$b, 1 / 2, prime = TRUE),
                  vapply(shrinkers, function(s) .bt_R2_density_inverse_moment(s[1L], s[2L], 1 / 2), numeric(1)))
+  if(!is.null(spec$applied_scale)) return(.bt_R2_applied_zero(spec, inverse))
   if(spec$law != "exact"){
     kernel_zero <- if(spec$law == "normal") 1 / sqrt(2 * pi) else sqrt(2) / 2
     return(kernel_zero * prod(inverse))
@@ -998,7 +1003,8 @@
   signal     <- if(spec$b > 1) spec$a / (spec$b - 1) else Inf
   share      <- if(spec$n_units > 1L) spec$alpha / spec$A else 1
   projection <- if(spec$law == "exact") 1 / spec$d else 1
-  spec$scale^2 * signal * share * projection
+  multiplier <- if(is.null(spec$applied_scale)) 1 else var(spec$applied_scale) + mean(spec$applied_scale)^2
+  spec$scale^2 * signal * share * projection * multiplier
 }
 
 # ---------------------------------------------------------------------------

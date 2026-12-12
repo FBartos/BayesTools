@@ -362,6 +362,10 @@
       })
   }
   if(is.null(exact) && isTRUE(deterministic_only)) return(NULL)
+  if(is.null(exact) && isTRUE(attr(prior_density, "parameter_prior_density", exact = TRUE)$apply_modifiers)){
+    .bt_applied_law_unavailable(parameter,
+      "the region cannot be evaluated from the applied prior law. Use a scalar interval")
+  }
   prob <- if(is.null(exact)){
     .hypothesis_prior_density_grid_prob(prior_density, comparison, condition,
                                         parameter)

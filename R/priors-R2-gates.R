@@ -2329,8 +2329,8 @@ is.prior.R2_budget <- function(x){
                                  exact = !is.na(log_density), method = "scale_mixture", provenance = provenance)
 }
 
-# The measure of a law of the realized total with states (the atom at zero and
-# the mass of its continuous part; NULL for other priors), with which its
+# The measure of a realized total with states or a gated scalar coefficient
+# (zero atom and mass of the continuous part, NULL for other priors). Its
 # prior-density grid is built only when it is read
 # (.prior_linear_combination_density()): the region probabilities and
 # ordinates of hypotheses use the distribution functions and densities of its
@@ -2339,7 +2339,11 @@ is.prior.R2_budget <- function(x){
 
   parts <- if(is.prior.mixture(prior)) lapply(seq_along(prior), function(k) prior[[k]]) else list(prior)
   if(!any(vapply(parts, .bt_R2_is_total_state, logical(1)))){
-    return(NULL)
+    if(!is.prior.mixture(prior)) return(NULL)
+    coefficient <- vapply(parts, function(p) .bt_R2_scalar_law(p) &&
+      is.null(attr(p, "multiply_by", exact = TRUE)), logical(1))
+    if(!any(coefficient) || !all(coefficient | vapply(parts, .posterior_atoms_is_zero_point, logical(1)))) return(NULL)
+    for(part in parts[coefficient]) .bt_R2_marginal_spec(part)
   }
   probability <- if(is.prior.mixture(prior)) .prior_density_ordinate_mixture_weights(prior) else 1
   if(is.null(probability)){
@@ -2942,6 +2946,10 @@ is.prior.R2_budget <- function(x){
 # vectors are exact.
 .bt_R2_spec_log_pdf_grid <- function(spec, x, cache = new.env(parent = emptyenv())){
 
+  parts <- if(inherits(spec, "BayesTools_R2_functional_mixture")) spec$specs else list(spec)
+  if(length(parts) && !is.null(parts[[1L]]$applied_scale)){
+    return(.bt_R2_applied_log_grid(spec, parts, x, cache))
+  }
   x <- as.numeric(x)
   y <- abs(x)
   out <- rep(NA_real_, length(x))

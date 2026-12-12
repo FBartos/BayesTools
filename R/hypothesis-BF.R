@@ -234,11 +234,18 @@
 #' mu_fac[B] > 0}) retain their sampled route, or their existing no-draw grid
 #' route. Only the sampled route draws from the joint prior. For coefficient
 #' targets, it draws only the priors that the levels' coefficients depend on:
-#' a coefficient whose prior has \code{multiply_by} is tested in the units of
+#' by default a coefficient whose prior has \code{multiply_by} is tested in the units of
 #' its prior, so its hypotheses do not draw the multiplier (e.g., a residual SD
 #' whose prior cannot be sampled) unless the original-scale transform
 #' (\code{transform_scaled = TRUE}) combines the target with a coefficient
 #' that has the multiplier (e.g., the intercept with a standardized slope).
+#' With \code{apply_modifiers = TRUE}, a nonzero threshold uses the applied
+#' law of the coefficient. For a point on a stochastic product, request
+#' \code{density_method = "KDE"} explicitly. No conditional ordinate is
+#' available for this target and a kernel estimate can be less accurate.
+#' A point at zero with a common nonzero multiplier still tests the nested
+#' model on the declared coefficient, and a common positive multiplier
+#' also preserves signs and homogeneous level comparisons.
 #' Linear-predictor targets, a coefficient without a prior of its own, and
 #' legacy standardization information without a declared coefficient
 #' transform draw the whole prior list. With standardization information, so
@@ -482,7 +489,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
 
 # The fit engine supplies the same selected columns for every parameter group.
 .hypothesis_BF_draws <- function(posterior, prior = NULL, hypothesis, parameter = NULL,
-                                 logBF, BF01, seed, density_method, columns) {
+                                 logBF, BF01, seed, density_method, columns, region_posterior = NULL) {
 
   check_char(parameter, "parameter", check_length = 1, allow_NULL = TRUE,
              allow_NA = FALSE)
@@ -507,6 +514,14 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
     statements = statements,
     parameter  = parameter
   ), sources, seq_along(statements))
+  if(!is.null(region_posterior)){
+    regions <- .as_hypothesis_quantities(region_posterior, prior = NULL, statements = statements,
+                                         parameter = parameter)
+    if(length(quantities) != 1L || length(regions) != 1L){
+      stop("Internal error: a nested point and applied region must have one scalar target.", call. = FALSE)
+    }
+    quantities[[1L]]$applied_region <- regions[[1L]]
+  }
 
   rows <- list()
   log_results <- numeric()
@@ -617,7 +632,7 @@ hypothesis_BF.BayesTools_fit <- function(posterior, hypothesis, namespace = NULL
     logBF               = logBF,
     BF01                = BF01,
     seed                = seed,
-    density_method      = density_method,
+    density_method      = if(missing(density_method)) NULL else density_method,
     density_control     = density_control,
     n_samples           = n_samples,
     include_densities   = include_densities,

@@ -545,7 +545,14 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
     plan <- .hypothesis_applied_statement(plan, provider[["fit"]])
   }
   plan[["written"]] <- .hypothesis_model_written_name(selected)
-  plan  <- if (identical(entry[["role"]], "R2_factor_levels")) {
+  if(isTRUE(plan$applied_region)){
+    region <- plan
+    region$refs <- region$refs[0, , drop = FALSE]
+    region <- .hypothesis_model_plan_applied(region, provider, metadata, cache)
+  }
+  plan  <- if (isTRUE(plan[["applied_law"]])) {
+    .hypothesis_model_plan_applied(plan, provider, metadata, cache)
+  } else if (identical(entry[["role"]], "R2_factor_levels")) {
     .hypothesis_model_plan_R2_levels(plan, provider, metadata, cache)
   } else if (random) {
     .hypothesis_model_catalog_labels(
@@ -555,6 +562,15 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
     .hypothesis_model_plan_linear(plan, provider, metadata, cache)
   } else {
     .hypothesis_model_plan_scalar(plan, provider, cache)
+  }
+  if(isTRUE(plan$applied_region)){
+    if(is.null(plan$refusal)) plan$refusal <- region$refusal
+    if(is.null(plan$refusal) && (!plan$route %in% c("scalar", "random") ||
+       !identical(plan$conditional, region$conditional) || !is.null(plan$evaluation$parameter))){
+      .bt_apply_modifiers_unsupported("hypothesis_BF()", "the nested point and applied region need different routes")
+    }
+    plan$region_posterior <- region$draws$posterior
+    plan$group <- paste(plan$group, "applied_region", sep = "\r")
   }
   # statements that write their quantity differently are evaluated apart, so
   # that the lines under the table name it as each statement does

@@ -2570,3 +2570,12 @@ density and rejects the excluded location. Preserve the ordinary bounded R
 sampling and quantile sign boundary and its RNG consumption; never redraw an
 unusable start. Live BF named slices align every row carrier by visible vector
 indexing, and both replacement operators invalidate ownership unconditionally.
+
+## Applied R-squared coefficient laws
+
+For a single projection of a budget term with a simple independent scale,
+the scalar law carries the multiplier prior after conditioning on gates.
+Integrate the symmetric declared density at `x / abs(s)` with Jacobian
+`1 / abs(s)`, and its upper tail without the Jacobian. Classify the origin
+from the two limits and inverse moments. A closed term retains its zero
+mass. Only plotted curves may use the checked standardized density spline.

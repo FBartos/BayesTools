@@ -65,6 +65,17 @@
   name <- quantity$canonical_name
   parameter <- quantity$formula_parameter
   unavailable <- function(reason) .bt_applied_law_unavailable(name, reason)
+  weights <- .bt_applied_prior_weights(key)
+  if(!length(weights)) unavailable("the quantity requires a joint covariance or allocation law")
+  owner <- .bt_R2_term_owner(attr(fit, "prior_list", exact = TRUE), names(weights))
+  if(!is.null(owner)){
+    if(is.null(context)) context <- .bt_applied_prior_context(fit, n_grid, tail_prob)
+    result <- .bt_applied_R2_density(context$prior_list, owner, name, weights, conditional,
+      context$condition_event, n_grid, tail_prob)
+    attr(result, "parameter_prior_density") <- c(list(quantity_id = quantity$quantity_id,
+      source = "fitted_parameter_map", apply_modifiers = TRUE), if(conditional) list(conditional = "inclusion"))
+    return(result)
+  }
   if(isTRUE(conditional)){
     plan <- .bt_parameter_gate_plan(fit, quantity)
     if(!identical(plan$kind, "point")) unavailable("the gate requires a joint allocation law")
@@ -72,8 +83,6 @@
     fit <- .bt_parameter_point_conditioned_fit(fit, plan, name)
     if(is.null(fit)) unavailable("the conditional prior is unavailable")
   }
-  weights <- .bt_applied_prior_weights(key)
-  if(!length(weights)) unavailable("the quantity requires a joint covariance or allocation law")
   if(any(vapply(modifier$declarations, function(d){
     identical(d$type, "state") && .bt_formula_multiplier_is_expression(d$name)
   }, logical(1)))) unavailable("a multiplier is an expression")

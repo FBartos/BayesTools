@@ -119,6 +119,12 @@ that its design does not record are refused (classes
 \code{BayesTools_apply_modifiers_gated} and \code{BayesTools_apply_modifiers_refit});
 the zero atom of an expression multiplier is not certified.
 \code{parameter_prior_density()} uses the law of the applied quantity.
+For a projection of one \code{\link[=prior_R2]{prior_R2()}} term with a separate continuous
+residual-scale prior, the density and interval probabilities integrate
+over that prior, retaining the mass at zero of a closed term.
+The default prior overlay for an applied budget coefficient spans
+the posterior range and its reflection, so even diffuse scales can
+be displayed. Supply \code{xlim} to choose another range.
 An unsupported joint law raises \code{BayesTools_formula_measure_unavailable}.
 \code{parameter_transform()} accepts constant scalar rescalings and refuses
 a sampled multiplier (\code{BayesTools_apply_modifiers_unsupported}).

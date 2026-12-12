@@ -405,6 +405,12 @@
 #'   `BayesTools_apply_modifiers_gated` and `BayesTools_apply_modifiers_refit`);
 #'   the zero atom of an expression multiplier is not certified.
 #'   `parameter_prior_density()` uses the law of the applied quantity.
+#'   For a projection of one [prior_R2()] term with a separate continuous
+#'   residual-scale prior, the density and interval probabilities integrate
+#'   over that prior, retaining the mass at zero of a closed term.
+#'   The default prior overlay for an applied budget coefficient spans
+#'   the posterior range and its reflection, so even diffuse scales can
+#'   be displayed. Supply `xlim` to choose another range.
 #'   An unsupported joint law raises `BayesTools_formula_measure_unavailable`.
 #'   `parameter_transform()` accepts constant scalar rescalings and refuses
 #'   a sampled multiplier (`BayesTools_apply_modifiers_unsupported`).
