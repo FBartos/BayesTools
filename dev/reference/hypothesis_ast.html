@@ -54,7 +54,7 @@ component); both are also BayesTools_parameter_resolution_error.'><meta name="ro
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9054</span>
       </span>
     </div>
 
@@ -148,7 +148,8 @@ level differs from <code>component</code> stops with an error of class
 <span>  catalog <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  namespace <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  component <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  simplify_names <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  simplify_names <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  transform_scaled <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">hypothesis_ast_schema</span><span class="op">(</span><span class="op">)</span></span>
@@ -177,7 +178,9 @@ level differs from <code>component</code> stops with an error of class
 
 
 <dt id="arg-catalog">catalog<a class="anchor" aria-label="anchor" href="#arg-catalog"></a></dt>
-<dd><p>optional <code>BayesTools_parameter_catalog</code>. When supplied to
+<dd><p>optional <code>BayesTools_parameter_catalog</code>, or a
+<code>BayesTools_fit</code> for <code>hypothesis_parse()</code> to also resolve prior
+dependencies. When supplied to
 <code>hypothesis_parse()</code>, exact non-syntactic public aliases are recognized
 without requiring the caller to add backticks, and a contrast-coefficient
 selector <code>term{j}</code> whose coordinate is a level stops with the error of
@@ -199,6 +202,13 @@ per-occurrence component and must agree with this value when both are used.</p><
 <dt id="arg-simplify-names">simplify_names<a class="anchor" aria-label="anchor" href="#arg-simplify-names"></a></dt>
 <dd><p>whether to recognize centrally generated simplified
 random-effect aliases. Defaults to <code>FALSE</code>.</p></dd>
+
+
+<dt id="arg-transform-scaled">transform_scaled<a class="anchor" aria-label="anchor" href="#arg-transform-scaled"></a></dt>
+<dd><p>with a fit in <code>catalog</code>, use the original predictor
+scale (<code>TRUE</code>, the default) or the fitted scale (<code>FALSE</code>) for resolution
+and prior dependencies. A catalog supplied directly retains its own scale
+and is used only for parsing.</p></dd>
 
 
 <dt id="arg-ast">ast<a class="anchor" aria-label="anchor" href="#arg-ast"></a></dt>
@@ -228,7 +238,22 @@ draws evaluates that tree as its two-sided statements (one row per
 <code>"a vs unconstrained"</code>); the fitted-model entry points
 (<code><a href="hypothesis_BF.html">hypothesis_BF()</a></code> for a fitted model, <code><a href="hypothesis_BF_model.html">hypothesis_BF_model()</a></code>) take
 character statements only, so the table of each hypothesis against the
-others comes from the statement passed as a string.
+others comes from the statement passed as a string.</p>
+<p>With a fit in <code>catalog</code>, <code>attr(ast, "prior_parameters")</code> is a list of
+character vectors, one per input statement in input order, named by
+the input text. Each vector combines the prior owners of its references
+across all sides, including multi-way comparisons. These are fitted
+prior-list names, with joint R-squared budgets kept together and LKJ
+correlation primitives named by their fitted coordinates. Dependencies
+follow the declarations, including the multipliers that remain in an
+original-scale coefficient. A multiplier that cancels adds no dependency.
+A model node without a known prior or declared inputs raises
+<code>BayesTools_hypothesis_prior_unavailable</code>. Model builders can declare
+its inputs with <code><a href="parameter_relationships.html">register_parameter_relationships()</a></code>.
+This is a union of the inputs of the referenced quantities, without
+simplification of the user's arithmetic. It describes prior dependencies,
+not the availability of a Bayes factor. No draws are read or generated.
+Rewriting the symbols drops this annotation.
 <code>hypothesis_render()</code> returns character text.
 <code>hypothesis_symbols()</code> returns unique roots or an occurrence data frame.
 <code>hypothesis_resolve()</code> returns a versioned

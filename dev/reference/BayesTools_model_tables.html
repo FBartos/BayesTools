@@ -18,7 +18,7 @@ from JAGS_fit()."><meta name="robots" content="noindex"><!-- mathjax --><script 
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9054</span>
       </span>
     </div>
 
@@ -111,7 +111,7 @@ from <code><a href="JAGS_fit.html">JAGS_fit()</a></code>.</p>
 <span>  keep_random_effects <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  remove_random_structures <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  keep_random_structures <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  apply_modifiers <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">runjags_inference_table</span><span class="op">(</span></span>
@@ -155,7 +155,7 @@ from <code><a href="JAGS_fit.html">JAGS_fit()</a></code>.</p>
 <span>  keep_random_effects <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  remove_random_structures <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  keep_random_structures <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  apply_modifiers <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">JAGS_inference_table</span><span class="op">(</span></span>
@@ -574,11 +574,12 @@ Non-random parameters are left unaffected.</p></dd>
 <dd><p>whether the reported quantities have the formula
 modifiers of their priors (<code>multiply_by</code>) applied: a coefficient
 <code>m * beta</code> and a random-effect SD <code>|m| * sd</code> in place of the
-declared <code>beta</code> and <code>sd</code> (see <code><a href="parameter_catalog.html">parameter_catalog()</a></code>). Tables of
-applied quantities arrive in a later version: <code>TRUE</code> is refused for
-a fit or samples that declare a modifier (class
-<code>BayesTools_apply_modifiers_unsupported</code>), and a fit or samples
-without one give the declared table. Defaults to <code>FALSE</code>.</p></dd>
+declared <code>beta</code> and <code>sd</code> (see <code><a href="parameter_catalog.html">parameter_catalog()</a></code>).
+For applied samples request <code>TRUE</code>. Declared samples of a model
+with modifiers require the stored fitted state of their multiplier
+draws for conversion. Otherwise recreate the samples with
+<code>as_mixed_posteriors(..., apply_modifiers = TRUE)</code>. The table
+identifies the multipliers in a footnote. Defaults to <code>TRUE</code>.</p></dd>
 
 
 <dt id="arg-logbf">logBF<a class="anchor" aria-label="anchor" href="#arg-logbf"></a></dt>
@@ -654,6 +655,11 @@ an empty string when no such quantity is registered. <code>parameters</code>
 identifies the tested owner and <code>parameter_roles</code> distinguishes
 <code>r2_budget_inclusion</code> and <code>r2_term_inclusion</code>. Subsetting the
 table retains the corresponding event IDs, owners and roles.</p>
+<p>With a diluted R-squared budget and diagnostics enabled, the unconditional
+estimates table carries a <code>dilution_diagnostics</code> attribute. It gives
+each gated term's inclusion frequency (<code>occupancy</code>) and number of
+changes of its realized indicator (<code>transitions</code>) per chain across
+the fit. Check these values when predictors are strongly correlated.</p>
 <p>An original-scale random-effect correlation is defined in a posterior draw
 whenever both of its SDs are positive, including draws with a singular
 covariance (for example, a zero scaled intercept SD with a nonzero scaled

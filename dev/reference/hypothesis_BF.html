@@ -36,7 +36,7 @@ marginal-posterior list is reused for matching level hypotheses."><meta name="ro
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9054</span>
       </span>
     </div>
 
@@ -143,7 +143,7 @@ marginal-posterior list is reused for matching level hypotheses.</p>
 <span>  include_densities <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  include_probabilities <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  include_method <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  apply_modifiers <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  include_pairwise <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
@@ -238,7 +238,10 @@ estimates.</p></dd>
 <dt id="arg-include-densities">include_densities<a class="anchor" aria-label="anchor" href="#arg-include-densities"></a></dt>
 <dd><p>whether to add <code>prior_density</code> and <code>posterior_density</code>
 when the request contains a point hypothesis. These report the prior and
-posterior density at the tested point on its requested scale.</p></dd>
+posterior density at the tested point on its requested scale. For a
+nested zero null under a sampled multiplier the Bayes factor uses the
+declared coefficient. Requesting applied densities for this test is
+unavailable because the applied and declared ordinates can differ.</p></dd>
 
 
 <dt id="arg-include-probabilities">include_probabilities<a class="anchor" aria-label="anchor" href="#arg-include-probabilities"></a></dt>
@@ -459,12 +462,23 @@ mass of that combination. Unsupported regions (nonlinear expressions or
 comparisons of different combinations, e.g., <code>mu_fac[A] &gt; 0 &amp;
 mu_fac[B] &gt; 0</code>) retain their sampled route, or their existing no-draw grid
 route. Only the sampled route draws from the joint prior. For coefficient
-targets, it draws only the priors that the levels' coefficients depend on:
-a coefficient whose prior has <code>multiply_by</code> is tested in the units of
-its prior, so its hypotheses do not draw the multiplier (e.g., a residual SD
+targets, it draws only the priors that the levels' coefficients depend on.
+With <code>apply_modifiers = FALSE</code> the coefficient is tested in the units
+of its prior. These hypotheses do not draw the multiplier (e.g., a residual SD
 whose prior cannot be sampled) unless the original-scale transform
 (<code>transform_scaled = TRUE</code>) combines the target with a coefficient
 that has the multiplier (e.g., the intercept with a standardized slope).
+By default (<code>apply_modifiers = TRUE</code>), a nonzero threshold uses the applied
+law of the coefficient. For a point on a stochastic product, request
+<code>density_method = "KDE"</code> explicitly. No conditional ordinate is
+available for this target and a kernel estimate can be less accurate.
+A point at zero with a common nonzero multiplier still tests the nested
+model on the declared coefficient, and a common positive multiplier
+also preserves signs and homogeneous level comparisons.
+Use the fit for a nested zero point or a variance point on a stochastic
+product. The extracted marginal alone does not supply the declared
+coefficient or the paired SD. Other point tests on the extracted
+product require explicitly requesting <code>density_method = "KDE"</code>.
 Linear-predictor targets, a coefficient without a prior of its own, and
 legacy standardization information without a declared coefficient
 transform draw the whole prior list. With standardization information, so
@@ -556,9 +570,11 @@ The fit method evaluates the Savage-Dickey density ratio
 posterior and prior ordinates of the tested quantity;
 <code><a href="hypothesis_BF_model.html">hypothesis_BF_model()</a></code> describes the engine, its refusals, and the density
 backends that evaluate point hypotheses (<code><a href="hypothesis_density_backend.html">hypothesis_density_backend()</a></code>).
-The result is the same as extracting the quantity
+When the marginal carries all the information for the test, the
+result is the same as extracting the quantity
 (<code><a href="parameter_mixed_posterior.html">parameter_mixed_posterior()</a></code> or <code><a href="as_mixed_posteriors.html">as_mixed_posteriors()</a></code> with
-<code><a href="marginal_posterior.html">marginal_posterior()</a></code>) and testing its draws.</p>
+<code><a href="marginal_posterior.html">marginal_posterior()</a></code>) and testing its draws. For a stochastic
+multiplier, use the fit for nested zero and variance point tests.</p>
 <p>A statement whose quantity depends on a parameter with an improper prior
 (<code><a href="prior_jeffreys.html">prior_jeffreys()</a></code>) is undefined and stops with an error of class
 <code>BayesTools_hypothesis_improper_prior</code> (parent

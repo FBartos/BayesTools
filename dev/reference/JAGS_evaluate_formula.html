@@ -50,8 +50,10 @@ draw. Replaying a fitted formula restores the
 stored expression syntax, dependency classification, and fitted data
 snapshot. Supply an explicit
 expression-free formula to evaluate a selected subset without those offsets.
-Inline transformations, offsets, dot expansion, and arbitrary calls are not
-supported. Create transformed predictors as explicit columns in data.
+Supply the original numeric columns of log(x), I(x^2) and
+poly(x, degree) in data. The fitted polynomial basis and
+standardization are reused. Other calls, offsets and dot expansion
+are unavailable.
 Selected existing terms retain fitted factor coding and variable order,
 including interactions requested with reversed variable order. Predictors
 outside the selected terms are not required. Expression-valued scalar point
@@ -78,7 +80,7 @@ eligibility or establish a structural point law from constant draws.'><meta name
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9054</span>
       </span>
     </div>
 
@@ -177,8 +179,10 @@ draw. Replaying a fitted formula restores the
 stored expression syntax, dependency classification, and fitted data
 snapshot. Supply an explicit
 expression-free formula to evaluate a selected subset without those offsets.
-Inline transformations, offsets, dot expansion, and arbitrary calls are not
-supported. Create transformed predictors as explicit columns in <code>data</code>.
+Supply the original numeric columns of <code>log(x)</code>, <code>I(x^2)</code> and
+<code>poly(x, degree)</code> in <code>data</code>. The fitted polynomial basis and
+standardization are reused. Other calls, offsets and dot expansion
+are unavailable.
 Selected existing terms retain fitted factor coding and variable order,
 including interactions requested with reversed variable order. Predictors
 outside the selected terms are not required. Expression-valued scalar point

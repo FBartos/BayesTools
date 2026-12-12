@@ -17,7 +17,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9054</span>
       </span>
     </div>
 
@@ -69,8 +69,11 @@
     </div>
 
     <div id="ref-usage">
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">plot_models</span><span class="op">(</span></span>
-<span>  <span class="va">model_list</span>,</span>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">plot_models</span><span class="op">(</span><span class="va">x</span>, <span class="va">...</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># Default S3 method</span></span>
+<span><span class="fu">plot_models</span><span class="op">(</span></span>
+<span>  <span class="va">x</span>,</span>
 <span>  <span class="va">samples</span>,</span>
 <span>  <span class="va">inference</span>,</span>
 <span>  <span class="va">parameter</span>,</span>
@@ -91,10 +94,26 @@
     <h2>Arguments</h2>
 
 
-<dl><dt id="arg-model-list">model_list<a class="anchor" aria-label="anchor" href="#arg-model-list"></a></dt>
-<dd><p>list of models, each of which contains marginal
-likelihood estimated with bridge sampling <code>marglik</code> and prior model
-odds <code>prior_weights</code></p></dd>
+<dl><dt id="arg-x">x<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
+<dd><p>A fitted model or, for the default method, a list of models as
+in <code><a href="ensemble_inference.html">ensemble_inference()</a></code>. The default method also accepts the earlier
+argument name <code>model_list</code>.</p></dd>
+
+
+<dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
+<dd><p>additional arguments. E.g.:</p><dl><dt><code>"show_updating"</code></dt>
+<dd><p>whether Bayes factors and change from
+prior to posterior odds should be shown on the secondary y-axis</p></dd>
+
+<dt><code>"show_estimates"</code></dt>
+<dd><p>whether posterior estimates and 95% CI
+should be shown on the secondary y-axis</p></dd>
+
+<dt><code>"y_axis2"</code></dt>
+<dd><p>whether the secondary y-axis should be shown</p></dd>
+
+
+</dl></dd>
 
 
 <dt id="arg-samples">samples<a class="anchor" aria-label="anchor" href="#arg-samples"></a></dt>
@@ -180,36 +199,22 @@ parameter that needs to be transformed.</p></dd>
 <dd><p>whether the <code>formula_parameters</code> names should be
 kept. Defaults to <code>TRUE</code>.</p></dd>
 
-
-<dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
-<dd><p>additional arguments. E.g.:</p><dl><dt><code>"show_updating"</code></dt>
-<dd><p>whether Bayes factors and change from
-prior to posterior odds should be shown on the secondary y-axis</p></dd>
-
-<dt><code>"show_estimates"</code></dt>
-<dd><p>whether posterior estimates and 95% CI
-should be shown on the secondary y-axis</p></dd>
-
-<dt><code>"y_axis2"</code></dt>
-<dd><p>whether the secondary y-axis should be shown</p></dd>
-
-
-</dl></dd>
-
 </dl></div>
     <div id="value">
     <h2>Value</h2>
-    <p><code>plot_models</code> returns either <code>NULL</code> or
+    <p>The default method returns either <code>NULL</code> or
 an object of class 'ggplot' if plot_type is <code>plot_type = "ggplot"</code>.</p>
     </div>
     <div id="details">
     <h2>Details</h2>
-    <p>Plots prior and posterior estimates of the same parameter
+    <p>The default method plots prior and posterior estimates of the same parameter
 across multiple models (prior distributions with orthonormal/meandif contrast
 are always plotted as differences from the grand mean).
 Ordered factors use the retained semantic level effects, omitting their
 zero-design reference rows, and per-model transformed level summaries.
 The model-averaged estimate uses the selected scalar level draws.
+Individual estimates use the same declared coefficient units as
+<code><a href="mix_posteriors.html">mix_posteriors()</a></code>, including when the supplied summary applied a multiplier.
 With <code>prior = FALSE</code>, no prior means or intervals are computed or
 transformed; model
 probabilities and Bayes factors remain available for updating labels.

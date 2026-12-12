@@ -18,7 +18,7 @@ into a single formula and parsed BayesTools random-effect terms."><meta name="ro
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9054</span>
       </span>
     </div>
 
@@ -164,9 +164,9 @@ respectively. An explicit <code>random_covariance(structure = ...)</code> prior 
 match that resolved heterogeneous structure. Direct <code>cs()</code> / <code>ar1()</code> tags
 retain their homogeneous meaning; use <code>hcs()</code> / <code>har()</code> for heterogeneous
 SDs.</p>
-<p>Random-effect predictors must be literal data-column names combined with
-standard formula operators. Inline transformations and arbitrary calls are
-rejected; create transformed predictors as explicit columns first. Grouping
+<p>Random-coefficient formulas accept literal data-column names,
+<code>log(x)</code> and <code>I(x^2)</code> with standard formula operators.
+Structured indexes require literal data-column names. Grouping
 terms support variables, <code>:</code> interactions, and <code>/</code> nesting. Grouping
 interactions follow base-R/lme4 lexicographic tuple order, and the fitted
 tuple-to-index map is stored for replay.

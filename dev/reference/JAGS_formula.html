@@ -19,7 +19,7 @@ function."><meta name="robots" content="noindex"><!-- mathjax --><script src="ht
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9054</span>
       </span>
     </div>
 
@@ -129,7 +129,9 @@ it numeric. Otherwise convert the predictor to a factor or to numeric 0/1.</p></
 
 <dt id="arg-prior-list">prior_list<a class="anchor" aria-label="anchor" href="#arg-prior-list"></a></dt>
 <dd><p>named list of prior distribution of parameters specified within
-the <code>formula</code>. The name <code>"intercept"</code> is reserved for the intercept:
+the <code>formula</code>. A named <code><a href="formula_inclusion.html">formula_inclusion()</a></code> entry can gate whole
+terms and apply dilution jointly with existing inclusion priors.
+The name <code>"intercept"</code> is reserved for the intercept:
 no other predictor or prior name may contain the substring <code>"intercept"</code>.
 When suppressing the intercept in the formula, an
 "intercept" prior can be explicitly specified; otherwise,
@@ -150,7 +152,9 @@ default.</p></dd>
 
 
 </dl><p>These default priors allow for more concise specification when many predictors
-share the same prior distribution. For continuous formula terms,
+share the same prior distribution. A named <code><a href="prior_g.html">prior_g()</a></code> group gives
+several continuous terms a joint prior based on their centred design.
+For continuous formula terms,
 <code><a href="prior.html">prior_none()</a></code> is canonicalized to a point prior at zero. On a factor
 term, a point prior at zero or <code><a href="prior.html">prior_none()</a></code> fixes every coefficient
 at zero, declares no contrast, and takes no part in the coding of the
@@ -471,16 +475,28 @@ records the multiplier of each column's SD (<code>sd_multiply_by</code>). On a
 correlation, allocation weight or inclusion prior, or a component of a
 prior, the attribute is refused with class
 <code>BayesTools_random_effects_multiply_by</code> (see <code><a href="prior_random.html">prior_random()</a></code>).
-Continuous fixed-effect terms must expand to one design-matrix column.
-Matrix-valued continuous predictors are not currently supported.
 Fixed formulas support literal data-column names and standard formula
 operators, including interaction expansion such as <code>(x + z)^2</code> with
-literal whole degrees from 2 through <code>.Machine$integer.max</code>. This is
-formula expansion, not arithmetic powers; <code>I(x^2)</code> remains unsupported.
-Degree 0 or 1 and symbolic degrees retain the base-R formula refusal.
-Dot expansion, <code><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset()</a></code>, inline transformations, and
-arbitrary calls are rejected; create explicit data columns for transformed
-predictors. The BayesTools <code>expression(...)</code> facility accepts finite
+literal whole degrees from 2 through <code>.Machine$integer.max</code>.
+Degree 0 or 1 and symbolic degrees retain the base-R formula refusal.</p>
+<p>A numeric column can enter as <code>log(x)</code>, <code>I(x^2)</code> or
+<code>poly(x, degree)</code>. Supply a positive integer literal for the degree.
+The logarithm needs positive values. The default polynomial basis is
+orthogonal on the training rows, as in <code><a href="https://rdrr.io/r/stats/poly.html" class="external-link">stats::poly()</a></code>. Prediction uses
+the fitted basis even on a single new row. Use <code>raw = TRUE</code> for
+powers of the original column. A polynomial is one term, with one
+coefficient per column. For example, assign a prior to <code>"poly(x, 2)"</code>
+with <code>prior("mnormal", list(mean = 0, sd = 1, K = 2))</code> or include
+the term in a <code><a href="prior_R2.html">prior_R2()</a></code> budget. A budget gate controls the whole
+polynomial. A polynomial with multiple columns cannot share a term with
+a factor. Other matrix-valued predictors are unavailable.</p>
+<p>Name each transformed predictor by its formula label in the prior list
+and in a named <code>formula_scale</code> list. Standardization follows the
+transformation, separately for each basis column. Original-scale designs
+and coefficients refer to the unstandardized transformed predictors.
+<code><a href="parameter_names.html">JAGS_parameter_names()</a></code> gives the corresponding JAGS names.
+Unsupported calls, dot expansion and <code><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset()</a></code> are rejected.
+The BayesTools <code>expression(...)</code> facility accepts finite
 numeric constants, formula or model data, JAGS-style <code>i</code> indexing,
 sampled scalar or one-dimensional indexed parameters, arithmetic operators,
 and <code><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs()</a></code>, <code><a href="https://rdrr.io/r/base/Log.html" class="external-link">exp()</a></code>, <code><a href="https://rdrr.io/r/base/Log.html" class="external-link">log()</a></code>, or <code><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">sqrt()</a></code>. Expressions
@@ -491,9 +507,8 @@ likelihood reconstruction. Parameter dependencies must be owned by a prior
 or declared through <code>add_parameters</code>; opaque deterministic nodes and
 formula-output dependencies are rejected by <code><a href="JAGS_fit.html">JAGS_fit()</a></code> because their
 defining JAGS graph is unavailable during replay.
-Random-effect predictors likewise support literal data-column names and
-formula operators, but not inline transformations or arbitrary calls.
-Create transformed random slopes as explicit data columns. Grouping terms
+Random-effect coefficient formulas also support <code>log(x)</code> and
+<code>I(x^2)</code>. Polynomial random slopes are unavailable. Grouping terms
 support variables, <code>:</code> interactions, and <code>/</code> nesting.</p>
 <p>Random-effect structures have two left-side grammars. <code>id()</code>, <code><a href="https://rdrr.io/r/base/diag.html" class="external-link">diag()</a></code>, and
 <code>us()</code> / <code>un()</code> use a coefficient formula, so <code>1</code>, <code>0</code>, and <code>-1</code> control the
@@ -567,6 +582,8 @@ omitted lower-order term, is refused with class
 <li><p><code>"homogeneous_scaled_block"</code>: a homogeneous-SD random block with
 a standardized slope (see Details; the fields <code>parameter</code> and
 <code>coordinates</code> name the formula parameter and the shared SD).</p></li>
+<li><p><code>"inline_predictor"</code>: an invalid transformation, a nonfinite
+value or a prior incompatible with the polynomial dimension.</p></li>
 <li><p><code>"basis_dependent_factor_prior"</code>: the prior of an interaction
 term of two or more factors, of which at least one is coded by a
 mean-difference or orthonormal contrast, depends on the basis of that

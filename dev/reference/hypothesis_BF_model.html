@@ -28,7 +28,7 @@ methods to evaluate a point hypothesis are the density backends
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9054</span>
       </span>
     </div>
 
@@ -109,7 +109,7 @@ methods to evaluate a point hypothesis are the density backends
 <span>  include_method <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  parameter <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  conditional_omitted <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  apply_modifiers <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  apply_modifiers <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  include_pairwise <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -209,13 +209,26 @@ ensemble of a mixture prior.</p></dd>
 <dt id="arg-apply-modifiers">apply_modifiers<a class="anchor" aria-label="anchor" href="#arg-apply-modifiers"></a></dt>
 <dd><p>whether the tested quantities have the formula
 modifiers of their priors (<code>multiply_by</code>) applied (see
-<code><a href="parameter_catalog.html">parameter_catalog()</a></code>). Hypotheses of applied quantities arrive in a
-later version: <code>TRUE</code> is refused for a model that declares a
-modifier (class <code>BayesTools_apply_modifiers_unsupported</code>) and for a
-model whose <code><a href="hypothesis_provider.html">hypothesis_provider()</a></code> does not declare the capability
+<code><a href="parameter_catalog.html">parameter_catalog()</a></code>). A known nonzero constant rescales the comparison
+and its reported densities. With a sampled multiplier, a point at zero
+tests the declared coefficient when the common multiplier is nonzero
+almost surely. A homogeneous region also requires a positive multiplier
+almost surely. Other statements use the draws and prior law of the
+applied quantity when available. They are undefined under an improper
+multiplier prior. In a direct comparison of a nested zero point with
+a region, only the region uses the applied law. A point that depends
+on the stochastic multiplier requires
+explicitly setting <code>density_method = "KDE"</code> because there is no
+conditional ordinate for that product. Kernel estimates can be less
+accurate, especially away from the bulk of the posterior. An omitted
+method, <code>NULL</code> or another estimator is refused with class
+<code>BayesTools_hypothesis_explicit_KDE</code>.
+The model's <code><a href="hypothesis_provider.html">hypothesis_provider()</a></code> must declare the capability
 (<code>apply_modifiers_capable</code>; class
 <code>BayesTools_apply_modifiers_provider</code>); a model without a modifier
-gives the declared result. Defaults to <code>FALSE</code>.</p></dd>
+gives the declared result. Defaults to <code>TRUE</code>.
+For stored marginal means the provider's default applies when the
+argument is omitted. Their units are set when the means are computed.</p></dd>
 
 
 <dt id="arg-include-pairwise">include_pairwise<a class="anchor" aria-label="anchor" href="#arg-include-pairwise"></a></dt>

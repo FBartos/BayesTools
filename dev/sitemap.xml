@@ -24,6 +24,7 @@
 <url><loc>https://fbartos.github.io/BayesTools/reference/format_BF.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/format_BF_from_log.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/formula_add_intercept.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/formula_inclusion.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/geom_prior.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/geom_prior_list.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/harrell_davis_quantile.html</loc></url>
@@ -90,6 +91,7 @@
 <url><loc>https://fbartos.github.io/BayesTools/reference/marginal_posterior.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/mean.prior.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/mix_posteriors.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/model_generics.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/mpoint.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/parameter_catalog.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/parameter_declared_prior.html</loc></url>
@@ -135,6 +137,7 @@
 <url><loc>https://fbartos.github.io/BayesTools/reference/prior_factor_levels.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/prior_functions.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/prior_functions_methods.html</loc></url>
+<url><loc>https://fbartos.github.io/BayesTools/reference/prior_g.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/prior_informed.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/prior_informed_medicine_names.html</loc></url>
 <url><loc>https://fbartos.github.io/BayesTools/reference/prior_jeffreys.html</loc></url>

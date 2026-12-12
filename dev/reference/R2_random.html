@@ -22,7 +22,7 @@ deviations of its formula; see Details of prior_R2()."><meta name="robots" conte
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9054</span>
       </span>
     </div>
 
@@ -105,7 +105,9 @@ with a random intercept): <code>NULL</code> (default) for concentration 1, a
 single value for every child, or a vector named by the random-effect
 blocks, which gives each block's children that concentration and must name
 every block of the formula once. Each value must be finite and at least
-<code>0.01</code>.</p></dd>
+<code>0.01</code>. The additional weights over the levels of <code>hcs()</code> and
+<code>har()</code> have concentration one per level, independently of these
+weights over blocks.</p></dd>
 
 
 <dt id="arg-x">x<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
@@ -125,7 +127,7 @@ every block of the formula once. Each value must be finite and at least
     <p>Named concentrations of the budget's <code><a href="R2_dirichlet.html">R2_dirichlet()</a></code> allocation
 describe the full candidate model, as without a split: they name every term
 of the budget (also a term that a formula lacks, or excludes by a point
-prior at zero, whose concentration is then unused) and every random unit of
+prior at zero) and every random unit of
 the formula (<code>random_intercept</code>, and each random slope without a fixed
 part by its label). Any other name is refused, in every formula. In a
 formula with random effects, no fixed-effect term or random slope can be
@@ -153,6 +155,21 @@ split (<code>&lt;name&gt;_fixed_share_&lt;term&gt;</code>, <code>&lt;name&gt;_ch
 <span class="r-out co"><span class="r-pr">#&gt;</span> R-squared budget split of random effects</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   fixed share: x: fixed at 1; Beta(1, 1) for other terms with random slopes</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   weights:     flat Dirichlet over the random children of a term</span>
+<span class="r-in"><span><span class="co"># Separate inclusion gates on the fixed slope and two random effects</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="prior_R2.html">prior_R2</a></span><span class="op">(</span>random <span class="op">=</span> <span class="fu">R2_random</span><span class="op">(</span><span class="op">)</span>, inclusion <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>  x <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"spike"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">0.5</span><span class="op">)</span><span class="op">)</span>, <span class="st">"1 | g"</span> <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"spike"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">0.8</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  <span class="st">"x | g"</span> <span class="op">=</span> <span class="fu"><a href="prior.html">prior</a></span><span class="op">(</span><span class="st">"spike"</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">0.3</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> R-squared budget prior (exact allocation)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   terms:      every formula term without its own prior (resolved when the formula binds the budget)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   total:      Beta(1, 1) of the full model, kept in every model</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   inclusion:  x: 0.5, 1 | g: 0.8, x | g: 0.3 (terms matched when the formula binds the budget)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   allocation: flat Dirichlet, retained terms keep their concentrations</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   gate action: remove (a model without some terms keeps the prior of the full model; their shares are not allocated)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   random:     the random intercept and random slopes are units of the allocation</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   fixed share: Beta(1, 1) for every term with random slopes</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   weights:    flat Dirichlet over the random children of a term</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   scale:      coefficients and random-effect SDs in units of 'sigma'</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   contrast:   orthonormal (factor terms only)</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

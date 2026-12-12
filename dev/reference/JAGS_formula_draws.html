@@ -27,7 +27,7 @@ standardization of data."><meta name="robots" content="noindex"><!-- mathjax -->
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9053</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9054</span>
       </span>
     </div>
 
@@ -231,7 +231,9 @@ levels and the standardization of the design.</p></dd>
 
 <dt id="arg-prior-list">prior_list<a class="anchor" aria-label="anchor" href="#arg-prior-list"></a></dt>
 <dd><p>named list of prior distribution of parameters specified within
-the <code>formula</code>. The name <code>"intercept"</code> is reserved for the intercept:
+the <code>formula</code>. A named <code><a href="formula_inclusion.html">formula_inclusion()</a></code> entry can gate whole
+terms and apply dilution jointly with existing inclusion priors.
+The name <code>"intercept"</code> is reserved for the intercept:
 no other predictor or prior name may contain the substring <code>"intercept"</code>.
 When suppressing the intercept in the formula, an
 "intercept" prior can be explicitly specified; otherwise,
@@ -252,7 +254,9 @@ default.</p></dd>
 
 
 </dl><p>These default priors allow for more concise specification when many predictors
-share the same prior distribution. For continuous formula terms,
+share the same prior distribution. A named <code><a href="prior_g.html">prior_g()</a></code> group gives
+several continuous terms a joint prior based on their centred design.
+For continuous formula terms,
 <code><a href="prior.html">prior_none()</a></code> is canonicalized to a point prior at zero. On a factor
 term, a point prior at zero or <code><a href="prior.html">prior_none()</a></code> fixes every coefficient
 at zero, declares no contrast, and takes no part in the coding of the
