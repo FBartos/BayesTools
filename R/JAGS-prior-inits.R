@@ -362,7 +362,7 @@ JAGS_get_inits            <- function(prior_list, chains, seed){
     }
   }
 
-  return(temp_inits)
+  .bt_fi_initial(prior_list, temp_inits, chain)
 }
 .JAGS_init.simple          <- function(prior, parameter_name){
 

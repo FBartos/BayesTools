@@ -334,7 +334,7 @@
 
   if(is.prior.spike_and_slab(prior)){
     # a slab of probability zero is never evaluated
-    if(min(max(mean(.get_spike_and_slab_inclusion(prior)), 0), 1) == 0){
+    if(min(max(.bt_fi_probability(prior), 0), 1) == 0){
       return(c(0, 0))
     }
     variable_prior <- .get_spike_and_slab_variable(prior)
@@ -547,8 +547,7 @@
 
   if(is.prior.spike_and_slab(prior)){
     variable_prior  <- .get_spike_and_slab_variable(prior)
-    inclusion_prior <- .get_spike_and_slab_inclusion(prior)
-    inclusion <- mean(inclusion_prior)
+    inclusion <- .bt_fi_probability(prior)
     inclusion <- min(max(inclusion, 0), 1)
     if(inclusion == 0){
       # a slab of probability zero is never evaluated (it may be unevaluable)

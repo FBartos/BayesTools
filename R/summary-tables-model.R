@@ -1512,7 +1512,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     }
     if(!is.null(inclusion_prior)){
 
-      temp_prior_prob <- mean(.get_spike_and_slab_inclusion(inclusion_prior))
+      temp_prior_prob <- .bt_fi_probability(inclusion_prior)
       temp_post_prob  <- mean(model_samples[,indicator_name])
       temp_log_BF     <- .inclusion_log_BF.probs(
         prior_probs = c(null = 1 - temp_prior_prob, alternative = temp_prior_prob),

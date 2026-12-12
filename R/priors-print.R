@@ -611,6 +611,12 @@ format.prior.improper <- function(x, ...){
   ### combine the results together
   if(!plot){
     output <- paste0(variable, " * ", inclusion)
+    info <- .bt_fi_info(x)
+    if(!is.null(info)){
+      output <- paste0(output, " (", info$joint$ordinary[[info$term]]$owner, ", dilution ",
+                       format(info$joint$omega), ", inclusion probability ",
+                       if(is.na(info$prob)) "unavailable" else format(round(info$prob, digits_estimates)), ")")
+    }
   }else{
     output <- bquote(.(variable) ~ "*" ~ .(inclusion))
   }

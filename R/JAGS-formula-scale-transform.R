@@ -927,6 +927,9 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     }else if(is.prior.R2(prior) || .bt_R2_is_budget_prior(prior)){
       samples_list[[param_name]] <- .bt_R2_prior_sample_columns(prior, param_name, prior_list, n_samples, R2_registry)
 
+    }else if(!is.null(.bt_fi_info(prior)) && is.null(.bt_fi_info(prior)$budget) && is.prior.mixture(prior)){
+      samples_list[[param_name]] <- .bt_fi_prior_columns(prior, param_name, n_samples, R2_registry)
+
     }else if(.bt_prior_sample_is_factor(prior)){
       samples_list[[param_name]] <- .generate_factor_prior_sample_matrix(
         prior, param_name, n_samples, auxiliary = TRUE,

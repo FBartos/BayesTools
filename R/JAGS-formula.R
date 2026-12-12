@@ -655,6 +655,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   if(!is.data.frame(data))
     stop("'data' must be a data.frame")
   check_list(prior_list, "prior_list")
+  selection <- .bt_fi_declarations(prior_list)
+  if(length(selection)) prior_list[names(selection)] <- NULL
   .JAGS_formula_check_prior_list(prior_list)
   .bt_check_improper_formula_prior_list(prior_list, parameter, data, formula)
   .bt_check_prior_random(prior_random, allow_NULL = TRUE)
@@ -904,6 +906,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     prior_list[[term]] <- .JAGS_formula_canonicalize_none_prior(
       prior_list[[term]]
     )
+  }
+  if(length(selection)){
+    prior_list <- .bt_fi_assign(prior_list, selection, model_terms, R2_budgets)
   }
 
   # check that all predictors have a prior distribution
@@ -1296,6 +1301,14 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
 
   prior_list <- .bt_regularized_bind_terms(prior_list, parameter)
+  if(length(selection)){
+    exponent <- .bt_fi_exponent(selection, R2_budgets)
+    if(exponent > 0 && length(parsed_random_effects)){
+      .bt_fi_stop("Formula-wide dilution with random effects is unavailable.", unavailable = TRUE)
+    }
+    # Joint dilution binds once all of the local R2 owners exist.
+    for(name in names(R2_budgets)) R2_budgets[[name]]$dilution <- NULL
+  }
   # bind the R-squared budgets to the design: coefficient maps, Beta shapes,
   # and the total and allocation priors of each budget
   R2_random_split <- NULL
@@ -1326,6 +1339,18 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     # the constants of diluted budgets reach JAGS as
     # formula data, like the design columns
     JAGS_data <- .bt_R2_dilution_jags_data(JAGS_data, prior_list, parameter)
+  }
+  if(length(selection)){
+    context <- .bt_R2_dilution_multiplier_context(
+      prior_list = c(model_prior_list, stats::setNames(Filter(is.prior, prior_list),
+                                                       paste0(parameter, "_", names(Filter(is.prior, prior_list))))),
+      data = multiplier_data, rebuild = rebuild, parameter = parameter)
+    prior_list <- .bt_fi_bind(prior_list, selection, R2_budgets, parameter, model_terms, terms_indexes,
+                              model_matrix, R2_weights, context, exponent)
+    constants <- .bt_fi_constants(prior_list)
+    clashes <- intersect(names(constants), c(names(JAGS_data), paste0(parameter, "_", names(prior_list))))
+    if(length(clashes)) .bt_fi_stop("The formula already uses inclusion node '", clashes[[1L]], "'.")
+    JAGS_data <- c(JAGS_data, constants)
   }
   if(fixed_only){
     fixed_priors <- Filter(is.prior, prior_list)

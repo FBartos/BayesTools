@@ -300,7 +300,8 @@
     core <- terms[[1L]]$core
   }
   if(is.prior.R2_budget(core)){
-    draws <- .bt_R2_core_draws(core, n)
+    draws <- if(is.null(.bt_fi_info(core))) .bt_R2_core_draws(core, n) else
+      .bt_fi_core_draws(core, n, registry)
     for(term_name in names(terms)){
       directions <- matrix(.bt_R2_direction_rng(terms[[term_name]]$law, n * terms[[term_name]]$d), nrow = n)
       colnames(directions) <- .bt_R2_direction_coordinates(terms[[term_name]], term_name)

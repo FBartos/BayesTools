@@ -1766,7 +1766,7 @@ density.prior <- function(x,
 }
 .density.prior.spike_and_slab         <- function(x, x_seq, x_range, n_points, n_samples, force_samples, transformation, transformation_arguments, truncate_end){
 
-  inclusion_prob <- mean(.get_spike_and_slab_inclusion(x))
+  inclusion_prob <- .bt_fi_probability(x)
 
   # The inclusion layer is the spike at zero with the prior mass 1 - inclusion_prob.
   # Under a transformation, a layer without mass (inclusion probability 1) is not

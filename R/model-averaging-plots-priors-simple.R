@@ -364,7 +364,7 @@
 
   # The components of a spike-and-slab mixture carry unit weights; the
   # inclusion probability lives in the inclusion prior.
-  inclusion <- mean(.get_spike_and_slab_inclusion(prior))
+  inclusion <- .bt_fi_probability(prior)
   if(!is.finite(inclusion) || inclusion < 0 || inclusion > 1){
     stop("Spike-and-slab inclusion prior must have a finite mean in [0, 1].", call. = FALSE)
   }

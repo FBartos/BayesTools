@@ -831,7 +831,7 @@ prior_density_has_provenance <- function(x){
 
   if(is.prior.spike_and_slab(prior)){
     inclusion <- tryCatch(
-      mean(.get_spike_and_slab_inclusion(prior)),
+      .bt_fi_probability(prior),
       error = function(e) NA_real_
     )
     components <- attr(prior, "components", exact = TRUE)
