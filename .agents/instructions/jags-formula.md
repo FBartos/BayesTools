@@ -10,6 +10,14 @@ unavailable table values, and parameter-map 17, see
 
 ## Keep the Fitting Paths Synchronized
 
+For blocks owned by an R-squared budget, the known group kernel is
+prepared before the SD nodes and reused for sampling. A structured
+block's gate leaves its latent correlation in the model. The reported
+correlation is undefined on draws where that child is closed. Catalog
+and estimates tables read the fitted gate coordinates, including a
+budget spike. The level weights of `hcs` and `har` are normalized
+Gamma coordinates like the weights over blocks.
+
 Mixtures of ordered prior containers retain constructor and RNG support, but
 JAGS formula binding refuses with the ordered-unavailable condition family.
 Supported mixture or spike-and-slab behavior belongs on the ordered total.

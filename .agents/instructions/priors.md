@@ -234,8 +234,7 @@ of the marginal R² (other than its structural zero, a point law) are
 unavailable (`BayesTools_R2_density_unavailable`);
 `rng()` draws the fixed share with the budget. The split refuses
 dilution, kernel laws, the linked and conditioning conventions and
-`fixed_total` at construction, and structured blocks, known group
-covariances, a homogeneous SD over several units, SD priors, sources or
+`fixed_total` at construction, and a homogeneous SD over several units, SD priors, sources or
 allocations of owned blocks, a slope of a term outside the budget, the
 centered parameterization, and the mean-centered parameterization of a block
 with a fixed share fixed at one (an SD of exactly zero, which its conditional
@@ -260,6 +259,17 @@ entry), other formulas, and (the marginal) `add_parameters` with
 `BayesTools_R2_invalid` before JAGS runs. The structural-zero marginal R² is
 a hypothesis-index row, so hypotheses on it stop with
 `BayesTools_hypothesis_fixed`.
+
+An indexed block is one child of the unit named by its index (a combined
+index uses the interaction label). CAR has its own `car(time)` unit. Its
+gate is named `time | block`. For `cs`, `ar1` and `car`, m is 1. For
+`hcs` and `har`, the level SDs allocate that child's variance through
+an independent Dirichlet with concentration one per level, divided by
+the corresponding weighted level frequencies. They share the child gate,
+and `R2_random_sd` reads the level Gamma nodes. Each resulting leaf
+records the two shapes of its marginal level weight in `level_weight`.
+A known group covariance contributes its fitted diagonal by group to the
+row second moment of each child in an `id`, `diag` or `us` block.
 
 In a split with gates, a spike or absent fixed terms the core records the
 full unit tree and the leaves to which gates apply (`core$split`,

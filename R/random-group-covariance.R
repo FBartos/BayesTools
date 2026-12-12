@@ -635,7 +635,7 @@ print.random_group_covariance <- function(x, ...){
                                                             model_matrix,
                                                             random_structure,
                                                             row_indexed_external_sd,
-                                                            parameterization){
+                                                            parameterization, prepared = NULL){
 
   group_covariance <- random_term$group_covariance
   if(is.null(group_covariance)){
@@ -651,6 +651,7 @@ print.random_group_covariance <- function(x, ...){
     parameterization = parameterization
   )
 
+  if(!is.null(prepared)) return(prepared)
   .bt_prepare_group_covariance_kernel(
     x = group_covariance,
     group_levels = group_levels,

@@ -5129,6 +5129,7 @@ parameter_transform_jacobian <- function(values, transform){
 .bt_parameter_catalog_random_status <- function(
     key, coordinates, prior_list, formula_design, formula_scale){
 
+  if(isTRUE(key$R2_rho$closed)) return(list(status = "derived", fixed_value = NA_real_))
   dependency_rows <- match(key$dependencies, coordinates$coordinate_name)
   if(anyNA(dependency_rows)){
     .bt_stop_refit_required(
@@ -5324,7 +5325,7 @@ parameter_transform_jacobian <- function(values, transform){
       ),
       metadata[names(metadata) %in% c(
         "prior_name", "allocation_label", "parent_allocation", "index",
-        "unit_dimension", "standard_quantity", "observed_sd_scale"
+        "unit_dimension", "standard_quantity", "observed_sd_scale", "R2_rho"
       )]
     )
     label_parts <- .bt_label_parts(
@@ -6054,6 +6055,9 @@ parameter_transform_jacobian <- function(values, transform){
           c(correlation$rho_name, correlation$sample_name)
         )
         out$suppress <- unique(c(out$suppress, dependencies))
+        rho_metadata <- term_metadata
+        rho_metadata$R2_rho <- .bt_R2_structured_rho_state(random_term)
+        dependencies <- c(dependencies, rho_metadata$R2_rho$gates)
         source_prior <- correlation$prior_name
         if(is.null(source_prior) || length(source_prior) != 1L ||
            is.na(source_prior) || !source_prior %in% names(prior_list)){
@@ -6068,7 +6072,7 @@ parameter_transform_jacobian <- function(values, transform){
           parameter = parameter,
           evaluator = "rho",
           dependencies = dependencies,
-          metadata = term_metadata,
+          metadata = rho_metadata,
           block = block,
           term = block,
           fitted_scale = "fitted_covariance",
@@ -6893,6 +6897,7 @@ parameter_transform_jacobian <- function(values, transform){
   if(identical(key$evaluator, "correlation")){
     return(if(identical(quantity$quantity, "cor_total")) "multiple_correlation" else "correlation")
   }
+  if(!is.null(key$R2_rho)) return("correlation")
   if(identical(key$evaluator, "allocation") &&
      identical(quantity$quantity, "var_prop")){
     random_term <- if(nzchar(key$random_block)){
@@ -7793,6 +7798,10 @@ parameter_transform_jacobian <- function(values, transform){
   }
   if(identical(evaluator, "rho")){
     values <- .bt_random_effect_summary_rho_samples(random_term, model_samples)
+    if(isTRUE(key$R2_rho$closed)) values[] <- NA_real_
+    for(gate in key$R2_rho$gates){
+      values[.bt_R2_event_draws(model_samples, gate) == 0] <- NA_real_
+    }
     # (applied, the effective route: the one multiplier of the block is not
     # certified nonzero, and rho is undefined where it is zero)
     for(multiply_by in if(effective) unique(random_term$sd_multiply_by[lengths(random_term$sd_multiply_by) > 0L])){

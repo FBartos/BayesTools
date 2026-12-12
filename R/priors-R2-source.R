@@ -133,6 +133,7 @@
     if(!is.null(record$children_name)){
       return(.bt_R2_children_entry(budget$name, record$label))
     }
+    if(length(record$level_weights)) return(record$level_weights[[1L]]$entry)
   }
   NULL
 }

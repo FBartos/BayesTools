@@ -23,7 +23,9 @@ with a random intercept): \code{NULL} (default) for concentration 1, a
 single value for every child, or a vector named by the random-effect
 blocks, which gives each block's children that concentration and must name
 every block of the formula once. Each value must be finite and at least
-\code{0.01}.}
+\code{0.01}. The additional weights over the levels of \code{hcs()} and
+\code{har()} have concentration one per level, independently of these
+weights over blocks.}
 
 \item{x}{a random-effect split specification.}
 

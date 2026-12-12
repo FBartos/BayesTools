@@ -562,9 +562,7 @@
 #' realized total under \code{"remove"} and coefficients under
 #' \code{"redistribute"}. Draws and summaries remain available.
 #' A split requires the exact law, the common convention and inherited
-#' concentrations. Dilution, structured covariance blocks (\code{cs()},
-#' \code{hcs()}, \code{ar1()}, \code{har()}, \code{car()}), a known
-#' between-group covariance, a homogeneous-SD block whose SD spans several
+#' concentrations. Dilution, a homogeneous-SD block whose SD spans several
 #' units, a random slope of a term with its own prior, SD priors, SD sources
 #' and variance allocations of owned blocks, the \code{"centered"}
 #' parameterization, and the \code{"mean_centered"} parameterization
@@ -577,6 +575,27 @@
 #' standardize), a reserved label, a name of the split that another name of
 #' the model uses, and a named concentration that is neither a term nor a unit
 #' with \code{BayesTools_R2_invalid}.
+#'
+#' A structured block is one child of the fixed term of its index, or a
+#' random-only unit if that term is absent. A combined index in \code{cs()}
+#' or \code{hcs()} corresponds to the interaction of its variables.
+#' A continuous-time \code{car(time | g)} has its own \code{car(time)}
+#' unit, separate from a fixed trend in \code{time}. Name its gate
+#' \code{"time | g"}. A single gate controls the whole structured child
+#' and the reported correlation is undefined when that child is closed.
+#' The shared SD of \code{cs()}, \code{ar1()} and \code{car()} has second
+#' moment divisor 1. In \code{hcs()} and \code{har()}, independent
+#' Dirichlet(1, ..., 1) weights \eqn{w_k} allocate the child's variance
+#' \eqn{v} across levels. Each level SD is \eqn{\sqrt{v w_k/p_k}}, where
+#' \eqn{p_k} is its proportion of the fitted rows, weighted when the
+#' budget uses row weights. The catalog labels the weights
+#' \code{<name>[weight: <unit> | <block>, <level>]}.
+#'
+#' For a known between-group covariance [random_group_covariance()] in an
+#' \code{id()}, \code{diag()} or \code{us()} block, each row's contribution
+#' to a child's second moment is multiplied by \eqn{K_{gg}}, its group's
+#' diagonal entry of the fitted kernel after ordering and scaling. For
+#' \code{"cor"} and \code{"cor0"} this entry is one.
 #'
 #' With \code{total = parameter_source("tau")}, with or without \code{random},
 #' the variance that the budget allocates is \eqn{B = \tau^2}, the square of
