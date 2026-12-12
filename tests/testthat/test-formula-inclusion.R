@@ -68,14 +68,16 @@ test_that("existing owners preserve their label weights and omitted exponents in
   expect_equal(.bt_fi_probability(bound$prior_list$mu_x), 0.4 * (0.25 + 0.75 * D) / Z)
   expect_match(print(bound$prior_list$mu_x, silent = TRUE), "inclusion probability")
   alt <- p
-  alt$y <- prior_mixture(list(.fi_point(0), .fi_normal(), prior("normal", list(0, 2), prior_weights = 2)),
-                         components = c("alternative", "alternative", "null"))
+  alt$y <- prior_mixture(list(.fi_point(0), prior("normal", list(0, 2), prior_weights = 2), .fi_normal()),
+                         components = c("alternative", "null", "alternative"))
   priors <- JAGS_formula(~ x + y, "mu", d, alt)$prior_list
   event <- .condition_event(priors, "mu_y", "AND")
   conditioned <- .condition_event_model_options(priors, event)
   expect_equal(conditioned$event_probability, (1 - py) + py / 3)
+  expect_identical(.bt_fi_info(conditioned$prior_lists[[1]]$mu_y)$source_labels, c(1L, 3L))
   sampled <- .generate_prior_sample_matrix(conditioned$prior_lists[[1]], 4000L, seed = 984)
   expect_true(all(sampled[, "mu_y_indicator"] %in% 1:2))
+  expect_true(all((sampled[, "mu_y_indicator"] == 2) == (sampled[, "mu_y"] != 0)))
   expect_lt(abs(mean(sampled[, "mu_y"] != 0 & sampled[, "mu_x_indicator"] == 1) -
                 (0.4 * 0.25 * D / Z) / conditioned$event_probability), 0.05)
   p$R2 <- prior_R2(terms = "z", inclusion = .fi_point(0.3), model = R2_model(sigma = 1))
@@ -327,5 +329,30 @@ test_that("a regularized factor uses the joint gates in draws and projected meas
     expect_equal(measure$points, data.frame(x = 0, p = 1 - included))
     projected <- .bt_regularized_project_component(o$prior_list$mu_f, 1:2, c(-1, 1))
     expect_equal(.bt_fi_info(projected)$prob, included)
+  }
+})
+
+test_that("an OR hypothesis keeps all the indexed zero columns of a closed polynomial", {
+
+  set.seed(917)
+  d <- data.frame(x = rnorm(30), z = rnorm(30))
+  for(omega in c(0, 1)){
+    p <- list(intercept = .fi_normal(), z = .fi_normal(), "poly(x, 2)" = prior("mnormal", list(0, 1, 2)),
+              choose = formula_inclusion(c("poly(x, 2)", "z"), .fi_point(0.5), omega))
+    bound <- JAGS_formula(~ poly(x, 2) + z, "mu", d, p)
+    basis <- grep("BTxFORMx", names(bound$prior_list), value = TRUE)
+    indexed <- paste0(basis, "[", 1:2, "]")
+    columns <- c(indexed, "mu_z")
+    context <- .prior_density_conditional_context(bound$prior_list, columns, c(basis, "mu_z"), "OR")
+    closed <- Filter(function(priors) is.prior.point(priors[[basis]]), context$prior_lists)
+    expect_length(closed, 1L)
+    expect_identical(.bt_prior_sample_names(closed[[1L]][[basis]], basis), indexed)
+    samples <- .hypothesis_prior_samples_from_conditional_context(context, 1000L)
+    expect_identical(colnames(samples), columns)
+    expect_true(all(is.finite(samples)))
+    off <- samples[, indexed[1L]] == 0
+    expect_true(any(off) && any(!off))
+    expect_identical(samples[, indexed[2L]] == 0, off)
+    expect_true(all(samples[off, "mu_z"] != 0))
   }
 })

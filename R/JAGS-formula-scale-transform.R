@@ -524,7 +524,10 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
   if(is.prior.spike_and_slab(prior)){
     return(paste0(param_name, c("", "_indicator", "_inclusion", "_variable")))
   }
-  if(is.prior.point(prior) || is.prior.simple(prior)){
+  if(is.prior.point(prior)){
+    return(.prior_linear_prior_columns(param_name, prior))
+  }
+  if(is.prior.simple(prior)){
     return(param_name)
   }
   NULL
@@ -965,13 +968,14 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
       colnames(samples_list[[param_name]]) <- .bt_prior_sample_names(prior, param_name)
 
     }else if(is.prior.point(prior)){
-      # Point prior - constant values
+      # A closed polynomial remains a whole vector of fixed coefficients.
+      columns <- .bt_prior_sample_names(prior, param_name)
       samples_list[[param_name]] <- matrix(
         prior$parameters[["location"]],
         nrow = n_samples,
-        ncol = 1
+        ncol = length(columns),
+        dimnames = list(NULL, columns)
       )
-      colnames(samples_list[[param_name]]) <- .bt_prior_sample_names(prior, param_name)
 
     }else if(is.prior.simple(prior)){
       # Simple priors - single column
