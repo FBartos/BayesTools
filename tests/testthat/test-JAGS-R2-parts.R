@@ -139,8 +139,12 @@ test_that("random and fixed parts sum to the term and block allocations split th
   ref <- stats::integrate(function(t) log(t / q)^2 * (1 - t) / t, q, 1, rel.tol = 1e-10)$value
   expect_equal(exp(prior_density_ordinate(d, q)$log_density), ref, tolerance = 1e-6)
 
-  fit <- .R2_parts_fit(prior_R2(random = R2_random(weights = c(g = 1, h = 3))),
+  fit <- .R2_parts_fit(prior_R2(random = R2_random(weights = c(h = 3, g = 1))),
                        ~ x + z + (1 + x | g) + (1 + x | h), prior_random())
+  below <- function(group){
+    hypothesis_BF(fit, paste0("r2(x | ", group, ") < 0.05"), include_probabilities = TRUE)$prior_prob_alt
+  }
+  expect_gt(below("g"), below("h"))
   for(group in c("g", "h")){
     for(term in c("x", "1")){
       owner <- if(term == "1") "random_intercept" else "x"

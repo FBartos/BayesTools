@@ -156,11 +156,11 @@ test_that("the eligibility of the contrasts of budget levels is decided without 
   }, .package = "BayesTools")
 
   # the laws of the total, of {full} (under the default "remove", the total
-  # of this complete ungated budget) and of the two levels, as without the
+  # of this complete ungated budget), the allocated term and the two levels, as without the
   # contrasts
   quantities <- hypothesis_quantities(fit)
-  expect_setequal(laws, c("mu_R2", "mu_R2{full}", "mu_f[b]", "mu_f[c]"))
-  expect_length(laws, 4L)
+  expect_setequal(laws, c("mu_R2", "mu_R2{full}", "mu_R2_r2{1_1}", "mu_f[b]", "mu_f[c]"))
+  expect_length(laws, 5L)
   levels <- quantities[quantities$parameter %in% c("mu_f[b]", "mu_f[c]"), , drop = FALSE]
   expect_identical(nrow(levels), 2L)
   # a point on a contrast has no exact prior ordinate, as a point on a level
@@ -170,7 +170,7 @@ test_that("the eligibility of the contrasts of budget levels is decided without 
   expect_identical(levels$direction_test, c(TRUE, TRUE))
   # a warm call constructs none
   hypothesis_quantities(fit)
-  expect_length(laws, 4L)
+  expect_length(laws, 5L)
   expect_error(hypothesis_BF(fit, "f[b] = f[c]"), class = "BayesTools_hypothesis_ordinate")
 })
 
