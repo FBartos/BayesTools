@@ -1191,16 +1191,16 @@ test_that("fixed formulas reject unsupported calls before data lookup", {
   )
   invalid_formulas <- list(
     ~ .,
-    ~ I(x^2),
-    ~ stats::poly(x, 2),
+    ~ I(x^3),
+    ~ stats::poly(x, degree),
     ~ scale(x),
     ~ offset(z),
     ~ custom_transform(x)
   )
   offending <- c(
     ".",
-    "I(x^2)",
-    "stats::poly(x, 2)",
+    "I(x^3)",
+    "stats::poly(x, degree)",
     "scale(x)",
     "offset(z)",
     "custom_transform(x)"
@@ -1248,8 +1248,7 @@ test_that("fixed formulas reject unsupported calls before data lookup", {
       data,
       valid_result$prior_list
     ),
-    "Unsupported fixed-formula call 'I(x^2)'",
-    fixed = TRUE
+    class = "BayesTools_formula_transform_unavailable"
   )
 })
 

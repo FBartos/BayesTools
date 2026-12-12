@@ -352,6 +352,11 @@
       return(invisible(TRUE))
     }
     if(is.call(expression)){
+      spec <- .bt_inline_spec(expression)
+      if(!is.null(spec)){
+        if(spec$op == "poly") .bt_inline_stop(spec$label, "Polynomial random slopes are unavailable.")
+        return(invisible(TRUE))
+      }
       call_name <- if(is.symbol(expression[[1L]])){
         as.character(expression[[1L]])
       }else{
@@ -490,6 +495,10 @@
     block_name <- group_label
   }
   block_name <- .bt_random_effect_sanitize_name(block_name)
+  if(structure %in% c("cs", "hcs", "ar1", "har", "car") &&
+     length(.bt_inline_formula(.bt_rhs_formula(expr, baseenv()))$specs)){
+    .bt_inline_stop(.bt_deparse_expr(expr), "Use literal data columns as a structured index.")
+  }
   .bt_random_effect_validate_predictor_expr(expr, block_name)
 
   term <- list(

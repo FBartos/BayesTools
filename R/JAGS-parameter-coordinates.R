@@ -664,6 +664,7 @@
     scaled_names,
     formula_parameter
   )
+  scaled_variables <- .bt_inline_scale_terms(scaled_variables, formula_scale[[formula_parameter]])
   term <- .formula_scale_strip_prefix(
     .bt_parameter_coordinates_base(coordinate_name),
     formula_parameter
@@ -816,6 +817,10 @@
     }
     if(!is.null(map_row) && identical(map_row$kind, "fixed") &&
        nzchar(map_row$term)){
+      if(!is.null(attr(prior, "basis_dim", exact = TRUE))){
+        return(verbatim(paste0(map_row$term, "[", .bt_parameter_coordinates_index(coordinate_name), "]"),
+                        map_row$formula_parameter))
+      }
       components <- attr(prior, "interaction_terms", exact = TRUE)
       if(is.null(components) || length(components) == 0L){
         components <- map_row$term

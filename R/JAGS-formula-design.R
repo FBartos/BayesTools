@@ -98,6 +98,7 @@
     is.data.frame(design$source_data) &&
     is.list(design$expression_data) &&
     .bt_formula_expression_specs_valid(design$expression_specs) &&
+    .bt_inline_design_valid(design) &&
     .bt_formula_design_contrast_schema_valid(design)
   if(!isTRUE(valid_schema)){
     .bt_stop_refit_required(
@@ -656,7 +657,11 @@ JAGS_formula_design_matrix <- function(fit, parameter, data = NULL, block = NULL
       # need not be in 'data', nor have its fitted type. The columns are taken
       # from a plain data frame: a one-argument subset of a data.table selects
       # rows and would drop every row of a block without predictors
-      block_predictors <- intersect(all.vars(random_term$term_formula), colnames(data))
+      variables <- all.vars(random_term$term_formula)
+      if(length(fitted_design$inline_predictors)){
+        data <- .bt_inline_data(data, fitted_design$inline_predictors, variables)
+      }
+      block_predictors <- intersect(variables, colnames(data))
       block_data <- as.data.frame(data)[, block_predictors, drop = FALSE]
       data <- .bt_apply_formula_scale_to_data(
         fitted_design   = fitted_design,
@@ -674,7 +679,7 @@ JAGS_formula_design_matrix <- function(fit, parameter, data = NULL, block = NULL
     as.numeric(model_matrix),
     nrow     = nrow(model_matrix),
     ncol     = ncol(model_matrix),
-    dimnames = list(rownames(model_matrix), column_names)
+    dimnames = list(rownames(model_matrix), .bt_inline_display(column_names))
   )
 }
 

@@ -11,6 +11,7 @@
 - `prior()` refuses a truncation that keeps less than 1e-8 of the mass of a continuous prior, and so does `JAGS_formula()` for a structured correlation prior restricted to its valid range
 
 ### Features
+- `JAGS_formula()` accepts `log(x)`, `I(x^2)` and fixed-effect `poly()` terms and reuses the fitted polynomial basis for prediction
 - `plot_model_probabilities()` marks the boundaries between models with short axis ticks (`model_ticks`)
 - Mean-difference and orthonormal priors are available for interactions whose lower-order term is omitted
 - `attr(formula, "coding") <- "R"` codes the factors of the fixed-effect terms and random-coefficient blocks of a formula as `stats::model.matrix()` does

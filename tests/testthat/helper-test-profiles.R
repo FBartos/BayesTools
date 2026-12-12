@@ -100,6 +100,7 @@ bayestools_test_profile_contexts <- list(
     "JAGS-formula-default-priors",
     "JAGS-formula-design-matrix",
     "JAGS-formula-group-effects",
+    "JAGS-formula-inline",
     "JAGS-formula-fixed-design",
     "JAGS-formula-fixed-evaluation",
     "JAGS-formula-expressions",

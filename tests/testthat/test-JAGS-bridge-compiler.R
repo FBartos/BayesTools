@@ -1708,7 +1708,7 @@ test_that("formula reconstruction rejects unknown priors instead of returning ze
 })
 
 test_that("formula reconstruction rejects unsupported fixed-formula calls", {
-  invalid_formula <- ~ I(x^2)
+  invalid_formula <- ~ sqrt(x)
   formula_prior_list <- list(
     mu = list(mu_intercept = prior("point", list(0)))
   )
@@ -1721,7 +1721,7 @@ test_that("formula reconstruction rejects unsupported fixed-formula calls", {
       formula_prior_list = formula_prior_list,
       prior_list_parameters = list()
     ),
-    "Unsupported fixed-formula call 'I(x^2)'",
+    "Unsupported fixed-formula call 'sqrt(x)'",
     fixed = TRUE
   )
   expect_error(
@@ -1732,7 +1732,7 @@ test_that("formula reconstruction rejects unsupported fixed-formula calls", {
       formula_design_list = NULL,
       model_data = list()
     ),
-    "Unsupported fixed-formula call 'I(x^2)'",
+    "Unsupported fixed-formula call 'sqrt(x)'",
     fixed = TRUE
   )
 })

@@ -1621,6 +1621,7 @@ is.R2_budget <- function(x){
 .bt_R2_term_key <- function(labels){
 
   labels <- gsub("__xXx__", ":", labels, fixed = TRUE)
+  if(any(grepl("(", labels, fixed = TRUE))) labels <- .bt_inline_names(labels)
   vapply(labels, function(label){
     paste(sort(trimws(strsplit(label, ":", fixed = TRUE)[[1]])), collapse = ":")
   }, character(1), USE.NAMES = FALSE)
@@ -1857,12 +1858,15 @@ is.R2_budget <- function(x){
 .bt_R2_declared_dimensions <- function(budget, formula, data, coding = "R",
                                        factor_codes = NULL, why = NULL, alternative = NULL){
 
-  declared <- budget$terms
+  declared <- .bt_inline_names(budget$terms)
   formula_labels <- attr(stats::terms(formula), "term.labels")
   missing <- setdiff(.bt_R2_term_key(declared), .bt_R2_term_key(formula_labels))
   full_labels <- c(formula_labels, declared[.bt_R2_term_key(declared) %in% missing])
   variables <- unique(unlist(strsplit(full_labels, ":", fixed = TRUE)))
   variables <- trimws(variables)
+  if(any(grepl("BTxFORMx", variables, fixed = TRUE))){
+    data <- .bt_inline_candidate_data(data, variables)
+  }
   if(any(!variables %in% colnames(data))){
     .bt_R2_stop(paste0("The R-squared budget '", budget$name, "' ",
       if(is.null(why)) paste0("uses the '", budget$convention, "' convention with a kernel law") else why,

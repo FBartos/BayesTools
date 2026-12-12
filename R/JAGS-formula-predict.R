@@ -51,8 +51,10 @@
 #' stored expression syntax, dependency classification, and fitted data
 #' snapshot. Supply an explicit
 #' expression-free formula to evaluate a selected subset without those offsets.
-#' Inline transformations, offsets, dot expansion, and arbitrary calls are not
-#' supported. Create transformed predictors as explicit columns in \code{data}.
+#' Supply the original numeric columns of \code{log(x)}, \code{I(x^2)} and
+#' \code{poly(x, degree)} in \code{data}. The fitted polynomial basis and
+#' standardization are reused. Other calls, offsets and dot expansion
+#' are unavailable.
 #' Selected existing terms retain fitted factor coding and variable order,
 #' including interactions requested with reversed variable order. Predictors
 #' outside the selected terms are not required. Expression-valued scalar point
@@ -212,6 +214,10 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
 
   # remove the specified response (would crash the model.frame if not included)
   formula <- .remove_response(formula)
+  inline <- .bt_inline_formula(formula)
+  if(length(inline$specs)){
+    formula <- inline$formula
+  }
   .bt_validate_formula_replay_grammar(formula)
   formula_has_random <- .has_random_effects(formula)
   fitted_has_random <- .bt_formula_design_has_any_random_effects(fitted_design)
@@ -289,6 +295,10 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
   has_intercept    <- attr(formula_terms, "intercept") == 1
   predictors       <- as.character(attr(formula_terms, "variables"))[-1]
   model_terms      <- c(if(has_intercept) "intercept", attr(formula_terms, "term.labels"))
+  if(length(fitted_design$inline_predictors)){
+    data <- .bt_inline_data(data, fitted_design$inline_predictors, predictors)
+    names(prior_list_formula) <- .bt_inline_names(names(prior_list_formula))
+  }
 
   # check that all predictors have data and prior distribution (the design
   # steps run in prediction's order of checks: the data's predictors, the
@@ -306,6 +316,8 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
   model_terms_type <- sapply(model_terms, function(model_term){
     if(model_term == "intercept"){
       return("continuous")
+    }else if(!is.null(attr(prior_list_formula[[model_term]], "basis_dim", exact = TRUE))){
+      return("basis")
     }else if(is.prior.factor(prior_list_formula[[model_term]]) || inherits(prior_list_formula[[model_term]], "prior.factor_mixture") || inherits(prior_list_formula[[model_term]], "prior.factor_spike_and_slab")){
       return("factor")
     }else if(is.prior.simple(prior_list_formula[[model_term]]) || inherits(prior_list_formula[[model_term]], "prior.simple_mixture") || inherits(prior_list_formula[[model_term]], "prior.simple_spike_and_slab")){
@@ -368,12 +380,8 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
       columns = which(terms_indexes == i),
       prior = prior_list_formula[[model_terms[i]]]
     )
-    term$coefficient_names <- paste0(
-      JAGS_parameter_names(model_terms[i], formula_parameter = parameter),
-      if(model_terms_type[i] == "factor" && .get_prior_factor_levels(term$prior) > 1){
-        paste0("[", 1:.get_prior_factor_levels(term$prior), "]")
-      }
-    )
+    term$name <- JAGS_parameter_names(model_terms[i], formula_parameter = parameter)
+    term$coefficient_names <- .bt_dnode_linear_predictor_coefficient_names(term)
     terms[[length(terms) + 1L]] <- term
   }
   output <- .bt_dnode_linear_predictor_fixed(
@@ -385,7 +393,7 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
         name <- JAGS_parameter_names(term$model_term, formula_parameter = parameter)
         return(.bt_formula_point_values(name, term$prior, fitted_design,
           posterior, n_draws = nrow(posterior),
-          n_values = if(identical(term$type, "factor")) .get_prior_factor_levels(term$prior) else 1L))
+          n_values = length(term$columns)))
       }
       columns <- if(identical(term$type, "intercept")){
         JAGS_parameter_names("intercept", formula_parameter = parameter)
@@ -468,6 +476,9 @@ JAGS_evaluate_formula <- function(fit, formula = NULL, parameter,
                                             standardize = TRUE){
 
   predictors <- as.character(attr(selected_terms$terms, "variables"))[-1]
+  if(length(fitted_design$inline_predictors)){
+    data <- .bt_inline_data(data, fitted_design$inline_predictors, predictors)
+  }
   .bt_formula_design_check_predictors(predictors, data)
   predictors_type <- .bt_JAGS_evaluate_predictor_types(
     predictors = predictors,

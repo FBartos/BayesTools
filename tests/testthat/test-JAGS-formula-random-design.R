@@ -1289,9 +1289,9 @@ test_that("one-component random-effect gates do not create artificial weights", 
   )
 })
 
-test_that("random formulas reject transformations and persist tuple ordering", {
+test_that("random formulas reject unsupported transformations and persist tuple ordering", {
   for(random_formula in list(
-    ~ 1 + diag(1 + I(x^2) | g1),
+    ~ 1 + diag(1 + sqrt(x) | g1),
     ~ 1 + diag(1 + scale(x) | g1),
     ~ 1 + diag(1 + custom_transform(x) | g1)
   )){
