@@ -639,6 +639,16 @@
                                                  leaf = .bt_apply_modifiers_sd_leaf(random_term, list(index = 1L)),
                                                  rows = NULL){
 
+  map <- .bt_apply_modifiers_unscale_map(fit, parameter, random_term, leaf, allow_missing = TRUE)
+  if(is.null(map)) return(NULL)
+  if(is.null(map$matrix)) return(seq_along(map$group$leaf_names_by_column))
+  if(is.null(rows)) rows <- which(map$group$leaf_names_by_column == leaf)
+
+  which(colSums(map$matrix[rows, , drop = FALSE] != 0) > 0L)
+}
+
+.bt_apply_modifiers_unscale_map <- function(fit, parameter, random_term, leaf, allow_missing = FALSE){
+
   scale <- .bt_apply_modifiers_formula_scale(fit, parameter)
   if(is.null(scale) || length(scale) == 0L){
     return(NULL)
@@ -654,16 +664,11 @@
   M <- tryCatch(.random_sd_unscale_matrix(
     column_terms = group$column_terms, formula_scale = scale, prefix = parameter,
     random_term = random_term, source_data = design$source_data
-  ), BayesTools_formula_transform_unavailable = function(e) NULL)
-  if(is.null(M)){
-    return(seq_along(group$leaf_names_by_column))
-  }
-  if(ncol(M) != length(group$leaf_names_by_column)){
+  ), BayesTools_formula_transform_unavailable = function(e) if(allow_missing) NULL else stop(e))
+  if(!is.null(M) && ncol(M) != length(group$leaf_names_by_column)){
     stop("Internal error: the original-scale map of a random-effect block disagrees with its SD columns.", call. = FALSE)
   }
-  if(is.null(rows)) rows <- which(group$leaf_names_by_column == leaf)
-
-  which(colSums(M[rows, , drop = FALSE] != 0) > 0L)
+  list(matrix = M, group = group)
 }
 
 # The number the multipliers of a modifier are (to its power), or NULL when
