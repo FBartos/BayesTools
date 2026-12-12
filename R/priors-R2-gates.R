@@ -2124,9 +2124,12 @@ is.prior.R2_budget <- function(x){
   # the mass of the null. Its Beta law is shared by every nonempty
   # configuration, even if the free terms have different concentrations.
   if(.bt_R2_large_dilution(core$gates) && !.bt_R2_removes(core) &&
-     (identical(core$convention, "common") || identical(core$concentration, "fixed_total")) &&
-     is.null(core$pattern)){
-    if(is.null(core$gates$spike) && core$gates$all_gated){
+     (identical(core$convention, "common") || identical(core$concentration, "fixed_total"))){
+    if(!is.null(core$pattern)){
+      states <- .bt_R2_core_states(core, concentrations = FALSE)
+      on <- sum(states$prob)
+      off <- states$empty + states$off
+    }else if(is.null(core$gates$spike) && core$gates$all_gated){
       marginal <- .bt_R2_gate_marginals(core$gates, core$terms)
       on <- marginal$budget
       off <- marginal$null

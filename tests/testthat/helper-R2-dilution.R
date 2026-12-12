@@ -85,3 +85,23 @@ R2_oracle_pair <- function(n, rho, seed, means = c(0, 0)){
   z <- z %*% solve(chol(crossprod(z) / n))
   data.frame(x1 = means[[1L]] + z[, 1], x2 = means[[2L]] + rho * z[, 1] + sqrt(1 - rho^2) * z[, 2])
 }
+
+.large_design <- function(K = 13L){
+
+  set.seed(732)
+  x <- matrix(stats::rnorm(90 * K), 90, K, dimnames = list(NULL, paste0("x", seq_len(K))))
+  x[, 2] <- x[, 2] * 0.6 + x[, 1]
+  as.data.frame(x)
+}
+
+.large_priors <- function(omega = 1, shared = TRUE, spike = FALSE, inclusion = NULL, weights = NULL){
+
+  total <- prior("beta", list(1.5, 2))
+  if(spike) total <- prior_spike_and_slab(total, prior_inclusion = prior("spike", list(0.4)))
+  if(is.null(inclusion)){
+    inclusion <- if(shared) prior("beta", list(1.3, 2.4)) else prior("spike", list(0.45))
+  }
+  list(intercept = prior("normal", list(0, 1)),
+       R2 = prior_R2(total = total, inclusion = inclusion, dilution = omega,
+                     model = R2_model(sigma = 1, weights = weights)))
+}

@@ -263,6 +263,7 @@ bayestools_test_profile_contexts <- list(
     "certification-regularized-priors",
     "certification-R2-budget-priors",
     "certification-R2-dilution",
+    "certification-R2-dilution-large",
     "certification-R2-gate-action",
     "certification-R2-orbit",
     "certification-R2-total-law",
