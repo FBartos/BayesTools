@@ -211,7 +211,8 @@
     expected <- tryCatch(.bt_inline_spec(str2lang(spec$label)), error = function(e) NULL)
     if(is.null(expected) || !identical(spec[names(expected)], expected)) return(FALSE)
     if(spec$op != "poly" || spec$raw) return(TRUE)
-    if(!is.list(spec$coefs)) return(FALSE)
+    if(!is.list(spec$coefs) ||
+       !identical(spec$coefs, attr(design$model_frame[[key]], "coefs", exact = TRUE))) return(FALSE)
     alpha <- spec$coefs$alpha
     norm2 <- spec$coefs$norm2
     is.numeric(alpha) && length(alpha) == spec$degree && all(is.finite(alpha)) &&

@@ -87,6 +87,8 @@ test_that("one polynomial vector preserves the fitted basis on new rows, reverse
                class = "BayesTools_refit_required")
   attr(saved, "formula_design")$mu$inline_predictors[[1L]]$coefs <- NULL
   expect_error(JAGS_formula_design_matrix(saved, "mu", d), class = "BayesTools_refit_required")
+  attr(saved, "formula_design")$mu$inline_predictors[[1L]]$coefs <- attr(stats::poly(d$z, 3), "coefs")
+  expect_error(JAGS_formula_design_matrix(saved, "mu", d), class = "BayesTools_refit_required")
 })
 
 test_that("a polynomial has one R-squared share, gate and dilution block", {
@@ -193,6 +195,37 @@ test_that("scalar random slopes use the same transformations as fixed terms", {
     posterior_samples = samples, prior_list = compiled$prior_list)
   expected <- tcrossprod(cbind(1, log(new$x), new$x^2)) * outer(new$g, new$g, "==")
   expect_equal(as.numeric(covariance$samples[1L, , ]), as.numeric(expected))
+  z <- as.vector(.bt_random_effect_latent_names(block, block$n_groups, block$n_columns))
+  draws <- cbind(mu_intercept = c(1, 2), matrix(1, 2, length(z), dimnames = list(NULL, z)))
+  carrier <- JAGS_formula_draws(draws, f, "mu", d, priors, prior_random = random)
+  prediction <- JAGS_predict_formula(carrier, "mu", formula = ~ diag(1 + log(x) + I(x^2) | g),
+                                     data = new, formula_target = "marginal")
+  expect_equal(as.numeric(prediction$vcov$samples[1L, , ]), as.numeric(expected))
+  effects <- JAGS_formula_group_effects(carrier, "mu", "g")
+  expect_identical(dimnames(effects)[[2L]], colnames(JAGS_formula_design_matrix(carrier, "mu", block = "g")))
+})
+
+test_that("a named regularization group matches inline predictors", {
+
+  d <- .inline_data()
+  compiled <- JAGS_formula(~ log(x) + z, "mu", d,
+    list(intercept = .inline_normal(), z = .inline_normal(), group = prior_regularized("ridge", 2, terms = "log(x)")))
+  expect_equal(compiled$prior_list[[JAGS_parameter_names("log(x)", "mu")]]$parameters$sd, 2)
+})
+
+test_that("only a one-column polynomial accepts a scalar coefficient prior", {
+
+  d <- .inline_data()
+  priors <- list(intercept = .inline_normal(), "__default_continuous" = .inline_normal())
+  one <- JAGS_formula(~ poly(x, 1), "mu", d, priors)
+  expect_equal(one$formula_design$model_matrix, stats::model.matrix(~ poly(x, 1), d), ignore_attr = TRUE)
+  expect_true(is.prior.simple(one$prior_list[[JAGS_parameter_names("poly(x, 1)", "mu")]]))
+  expect_error(JAGS_formula(~ poly(x, 2), "mu", d, priors), class = "BayesTools_formula_transform_unavailable")
+  for(degree in 1:2){
+    formula <- stats::as.formula(paste0("~ diag(1 + poly(x, ", degree, ") | g)"))
+    expect_error(JAGS_formula(formula, "mu", d, priors,
+      prior_random = prior_random(sd = prior("point", list(1)))), class = "BayesTools_formula_transform_unavailable")
+  }
 })
 
 test_that("inline grammar and dimensions are checked without evaluating arbitrary code", {

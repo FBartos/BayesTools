@@ -874,7 +874,7 @@ JAGS_formula_group_effects <- function(fit, parameter, block,
     dim = c(length(groups), length(coefficients), nrow(posterior)),
     dimnames = list(
       as.character(random_term$group_labels[groups]),
-      random_term$raw_column_names,
+      .bt_inline_display(random_term$raw_column_names),
       NULL
     )
   )

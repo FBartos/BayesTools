@@ -1860,7 +1860,14 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   )
   if(length(inline$specs)){
     output$formula_design$inline_predictors <- inline$specs
-    for(key in names(inline$specs)) output$formula_design$source_data[[key]] <- NULL
+    for(key in names(inline$specs)){
+      output$formula_design$source_data[[key]] <- NULL
+      # Keep the polynomial recurrence with the fitted model frame as
+      # stats::poly() does, so replay can check its basis without new rows.
+      if(!is.null(inline$specs[[key]]$coefs)){
+        attr(output$formula_design$model_frame[[key]], "coefs") <- inline$specs[[key]]$coefs
+      }
+    }
   }
   if(!is.null(scale_weights)){
     output$formula_design$R2_frequency_scaling <- TRUE
