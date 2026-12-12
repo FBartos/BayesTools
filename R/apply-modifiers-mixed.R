@@ -91,7 +91,7 @@
       x <- .bt_meta_set(x, "prior_density", law)
       plan <- .bt_parameter_gate_plan(source, quantities)
       states <- .bt_parameter_gate_states(source, plan, nrow(raw), model_samples = raw, with_event = FALSE)
-      states <- .bt_applied_atom_states(source, quantities, states)
+      states <- .bt_applied_atom_states(source, quantities, states, raw)
       atoms <- .bt_parameter_mixed_posterior_atoms(source, quantities, law, plan, states,
         rep(TRUE, nrow(raw)), as.numeric(values))
       x <- .bt_meta_set(x, "atoms", atoms)
@@ -106,7 +106,9 @@
         attr(x, "applied_basis") <- .bt_applied_basis(design, parameter_coordinates(fit))
       }
       atoms <- .posterior_atoms_get(x, allow_partial = TRUE)
-      if(!is.null(atoms) && nrow(atoms$locations) && any(atoms$locations != 0)){
+      if(any(vapply(modifiers, .bt_applied_shifted, logical(1)))){
+        x <- .bt_applied_shifted_factor_atoms(x, source, quantities, raw)
+      }else if(!is.null(atoms) && nrow(atoms$locations) && any(atoms$locations != 0)){
         scales <- lapply(modifiers, .bt_apply_modifiers_constant)
         if(any(vapply(scales, is.null, logical(1)))){
           .bt_apply_modifiers_unsupported("as_mixed_posteriors()", "a factor has nonzero atoms under a sampled multiplier")
@@ -127,4 +129,33 @@
     posterior_density = NULL, posterior_densities = NULL, posterior_ordinate = NULL, posterior_ordinates = NULL,
     transform_scaled = original, prior_densities = densities))
   .bt_apply_modifiers_mark_source(out, fit)
+}
+
+# The fitted factor's gate no longer suffices after centering. A joint
+# atom needs every coordinate to be a point in the same draws.
+.bt_applied_shifted_factor_atoms <- function(x, fit, quantities, raw){
+
+  locations <- matrix(NA_real_, nrow(raw), ncol(x), dimnames = list(NULL, colnames(x)))
+  for(i in seq_len(ncol(x))){
+    q <- quantities[i, , drop = FALSE]
+    plan <- .bt_parameter_gate_plan(fit, q)
+    states <- .bt_parameter_gate_states(fit, plan, nrow(raw), model_samples = raw)
+    states <- .bt_applied_atom_states(fit, q, states, raw)
+    if(is.null(states) && .bt_parameter_point_free(fit, q)) next
+    if(!isTRUE(states$known)){
+      x <- .bt_meta_set(x, "atoms", NULL)
+      return(.bt_formula_measure_mark(x, colnames(x)[[i]], "atoms",
+        "The joint gate states of the original-scale applied factor are unavailable."))
+    }
+    locations[, i] <- states$atom
+  }
+  atoms <- function(columns, marginals = NULL){
+    cells <- locations[, columns, drop = FALSE]
+    point <- stats::complete.cases(cells)
+    .posterior_atoms_new(cells[point, , drop = FALSE], rep(1 / nrow(raw), sum(point)),
+      column_names = columns, source = "formula_structure", continuous_rows = !point,
+      marginals = marginals)
+  }
+  marginals <- stats::setNames(lapply(colnames(x), atoms), colnames(x))
+  .posterior_atoms_set(x, atoms(colnames(x), marginals))
 }

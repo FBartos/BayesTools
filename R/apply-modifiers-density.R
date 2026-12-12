@@ -107,20 +107,28 @@
 # Point masses of a scalar coefficient under an independent multiplier.
 # A continuous nonzero multiplier preserves zero and spreads each nonzero
 # point over its support. A fixed multiplier rescales every location.
-.bt_applied_atom_states <- function(fit, quantity, states){
+.bt_applied_atom_states <- function(fit, quantity, states, draws, gate_states = FALSE){
 
   modifier <- quantity$extraction_key[[1L]]$modifier
-  if(is.null(states) || is.null(modifier) || isTRUE(modifier$declared_law)) return(states)
+  if(is.null(modifier) || isTRUE(modifier$declared_law)) return(states)
+  if(.bt_applied_shifted(modifier)){
+    if(is.null(draws)) draws <- as.matrix(.fit_to_posterior(fit))
+    states <- .bt_applied_shifted_states(fit, quantity, draws, states$event)
+    if(gate_states){
+      law <- tryCatch(.bt_applied_prior_density(fit, quantity, .prior_linear_density_default_grid(),
+        .prior_linear_density_tail_prob()), BayesTools_formula_measure_unavailable = function(e) NULL)
+      if(!is.null(law)){
+        states$prior_atoms <- data.frame(x = law$points$x, mass = law$points$p)
+      }
+      states$unavailable <- NULL
+    }
+    return(states)
+  }
+  if(is.null(states)) return(NULL)
   scale <- .bt_apply_modifiers_constant(modifier)
   if(!is.null(scale)){
     states$atom <- states$atom * scale
     if(!is.null(states$prior_atoms)) states$prior_atoms$x <- states$prior_atoms$x * scale
-    return(states)
-  }
-  if(identical(modifier$route, "basis") && is.null(attr(modifier$weights, "scale", exact = TRUE))){
-    states$known <- FALSE
-    states$atom[] <- NA_real_
-    states$prior_atoms <- NULL
     return(states)
   }
   if(any(!is.na(states$atom) & states$atom != 0) ||
@@ -134,4 +142,57 @@
     if(!is.null(states$prior_atoms)) states$prior_atoms <- states$prior_atoms[states$prior_atoms$x == 0, , drop = FALSE]
   }
   states
+}
+
+.bt_applied_shifted <- function(modifier){
+  identical(modifier$route, "basis") && is.null(attr(modifier$weights, "scale", exact = TRUE))
+}
+
+# Centering can add another gated term to a reported coefficient. Resolve
+# each joint state once, preserving the multiplier of each fitted source
+# when its mixture component is selected. Compare no coefficient draws to
+# zero: the contribution law determines whether the state is a point.
+.bt_applied_shifted_states <- function(fit, quantity, draws, event){
+
+  weights <- quantity$extraction_key[[1L]]$modifier$weights
+  parameter <- quantity$formula_parameter
+  intercept <- paste0(parameter, "_intercept")
+  logged <- intercept %in% names(weights) && isTRUE(attr(fit, "formula_design")[[parameter]]$log_intercept)
+  context <- .bt_applied_prior_context(fit, .prior_linear_density_default_grid())
+  priors <- context$prior_list
+  owners <- unique(unlist(lapply(names(weights), function(column){
+    .bt_parameter_coordinate_owner(priors, column)
+  }), use.names = FALSE))
+  n <- nrow(draws)
+  atom <- rep(NA_real_, n)
+  continuous <- rep(NA, n)
+  result <- function() list(atom = atom, continuous = continuous, defined = rep(TRUE, n),
+    event = event, known = !anyNA(continuous), unavailable = is.na(continuous), prior_atoms = NULL)
+  if(any(vapply(priors[owners], is.prior.R2, logical(1)))) return(result())
+  gates <- owners[vapply(priors[owners], .posterior_components_is_mixture, logical(1))]
+  indicators <- paste0(gates, "_indicator")
+  if(length(gates) && !all(indicators %in% colnames(draws))) return(result())
+  components <- lapply(gates, function(owner){
+    .bt_component_from_indicator(priors[[owner]], draws[, paste0(owner, "_indicator")])
+  })
+  group <- if(length(gates)) do.call(paste, components) else rep(1L, n)
+  for(rows in split(seq_len(n), group)){
+    selected <- priors
+    for(i in seq_along(gates)){
+      owner <- gates[[i]]
+      member <- .posterior_atoms_component_prior(priors[[owner]], components[[i]][rows[[1L]]], FALSE)
+      attr(member, "multiply_by") <- attr(priors[[owner]], "multiply_by", exact = TRUE)
+      selected[[owner]] <- member
+    }
+    component <- if(length(gates)) .prior_density_build_context(selected, context$column_names) else context
+    certificate <- tryCatch(.bt_formula_route_atom_certificate(.prior_density_route_context(
+      component, weights, if(logged) stats::setNames("log", intercept), if(logged) "exp", NULL)),
+      BayesTools_formula_measure_unavailable = function(e) NULL)
+    if(identical(certificate$type, "atom_free")) continuous[rows] <- TRUE
+    if(identical(certificate$type, "point")){
+      atom[rows] <- certificate$location
+      continuous[rows] <- FALSE
+    }
+  }
+  result()
 }
