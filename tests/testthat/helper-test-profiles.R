@@ -69,6 +69,7 @@ bayestools_test_profile_contexts <- list(
     "regularized-scale-integration",
     "JAGS-R2-bridge",
     "JAGS-R2-catalog",
+    "JAGS-R2-parts",
     "JAGS-R2-orbit",
     "priors-R2-gates",
     "priors-R2-gate-action",

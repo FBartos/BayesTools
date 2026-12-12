@@ -476,6 +476,10 @@ prior_density_has_provenance <- function(x){
   }
   if(.bt_R2_is_total_state(prior)){
     state <- prior$total_state
+    if(!is.null(state$product)){
+      return(list(kind = "primitive", family = "R2_allocated", parameters = state$product,
+                  truncation = .prior_density_ordinate_compact(prior$truncation)))
+    }
     return(list(kind = "primitive", family = "R2_realized_total",
                 parameters = list(a = state$a, b = state$b, open = state$open, A = state$A),
                 truncation = .prior_density_ordinate_compact(prior$truncation)))
