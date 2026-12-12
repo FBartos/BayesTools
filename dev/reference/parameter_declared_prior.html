@@ -21,7 +21,7 @@ and any spike-and-slab inclusion prior."><meta name="robots" content="noindex"><
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">BayesTools</a>
-        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9051</span>
+        <span class="version label label-danger" data-toggle="tooltip" data-placement="bottom" title="In-development version">0.5.0.9052</span>
       </span>
     </div>
 
@@ -97,7 +97,10 @@ and any spike-and-slab inclusion prior.</p>
 identity of a scalar prior. With <code>TRUE</code>, a one-to-one transformation such as
 a variance or a rescaled slope SD returns its source prior in fitted units.
 For a fitted two-column LKJ correlation this is the Beta prior on its primitive
-in <code>[0, 1]</code>. A composite quantity has no single source prior.</p></dd>
+in <code>[0, 1]</code>. A quantity that is composite on its declared scale has
+no single source prior. With <code>apply_modifiers = TRUE</code>, this accessor
+still uses the declared quantity, even when a sampled multiplier makes
+the applied quantity composite.</p></dd>
 
 </dl></div>
     <div id="value">
