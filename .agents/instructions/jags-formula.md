@@ -22,6 +22,14 @@ belongs to the first group term, plus the scalar prior of g, even if JAGS
 samples reciprocal g or the complement of hyper-g shrinkage. Validate
 the complete group on replay. A gated bridge is unavailable.
 
+For blocks owned by an R-squared budget, the known group kernel is
+prepared before the SD nodes and reused for sampling. A structured
+block's gate leaves its latent correlation in the model. The reported
+correlation is undefined on draws where that child is closed. Catalog
+and estimates tables read the fitted gate coordinates, including a
+budget spike. The level weights of `hcs` and `har` are normalized
+Gamma coordinates like the weights over blocks.
+
 Mixtures of ordered prior containers retain constructor and RNG support, but
 JAGS formula binding refuses with the ordered-unavailable condition family.
 Supported mixture or spike-and-slab behavior belongs on the ordered total.

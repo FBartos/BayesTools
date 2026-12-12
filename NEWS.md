@@ -29,6 +29,7 @@
 - `JAGS_estimates_table()` records per-chain inclusion frequencies and transitions for diluted budgets
 - `prior_R2(random = R2_random())` allocates variance to random effects and supports separate inclusion gates for fixed effects, random intercepts and random slopes
 - `R2_model(weights = )` counts a row of weight w as w observations for `prior_R2()` budgets and predictor standardization
+- `R2_random()` supports structured random effects (`cs()`, `hcs()`, `ar1()`, `har()` and `car()`) and known group covariances
 - `prior_R2(total = parameter_source("tau"))` allocates the square of an SD parameter of the model that has its own prior, such as the total heterogeneity of a meta-analysis, in place of an R-squared
 - `random_variance_allocation()` gains `gate_action`: `"redistribute"` divides the variance of closed components among the open ones instead of removing it
 - `multiply_by` on random-effect SD priors states the prior in units of the multiplier (a number or a model parameter such as `"sigma"`)

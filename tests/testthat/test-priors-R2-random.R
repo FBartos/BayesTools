@@ -122,8 +122,6 @@ test_that("formulas with random effects refuse unsupported owners and blocks", {
     a = prior_R2(terms = "x", random = R2_random()), b = prior_R2(terms = "z", random = R2_random())),
     prior_random = prior_random()), "Only one R-squared budget", class = "BayesTools_R2_random_unavailable")
   refusals <- list(
-    list(~ x + cs(f | g)),
-    list(~ x + ar1(f | g)),
     list(~ x + id(1 + x | g)),
     list(~ x + diag(1 + x | g, hom = TRUE)),
     list(~ x + (1 | g), prior_random(sd = sd_prior)),
@@ -145,8 +143,8 @@ test_that("formulas with random effects refuse unsupported owners and blocks", {
   K <- diag(nlevels(data$g)) + 0.2
   dimnames(K) <- list(levels(data$g), levels(data$g))
   formula <- random_effects_formula(~ (1 | g), group_covariance = random_group_covariance(K, scale = "none"))
-  expect_error(.R2_random_compile(formula, data = data), "known between-group covariance",
-               class = "BayesTools_R2_random_unavailable")
+  result <- .R2_random_compile(formula, data = data)
+  expect_equal(.R2_random_block(result, "g")$term$sd_binding$R2$second_moments[["intercept"]], 1.2)
   # a random slope of a term outside the budget
   expect_error(JAGS_formula(~ x + z + (1 + z | g), "mu", data, list(intercept = prior("normal", list(0, 1)),
     z = prior("normal", list(0, 1)), R2 = prior_R2(random = R2_random())), prior_random = prior_random()),

@@ -904,6 +904,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       R2_budgets[[R2_owner]]$random_tree <- .bt_R2_random_tree(
         budget         = R2_budgets[[R2_owner]],
         random_effects = parsed_random_effects,
+        data           = data,
         prior_random   = prior_random,
         model_terms    = model_terms,
         prior_list     = prior_list

@@ -101,6 +101,10 @@ bayestools_certification_cases <- function() {
       description = "The realized R-squared of gated, spiked, partial, shared-rate and diluted R-squared budgets under gate_action = 'remove': prior-only fits against its law, and interval and point Bayes factors against an independent simulation of the prior.",
       native      = TRUE
     ),
+    `R2-structured` = list(
+      description = "A structured random-effect R-squared budget against an independent compound-symmetric precision matrix in JAGS.",
+      native      = TRUE
+    ),
     `R2-weights` = list(
       description = "R-squared budgets over row weights in live fits: prior draws and posteriors of integer weights against the expanded rows, a bridge-sampling Bayes factor of a weighted regression against independent quadrature, and binomial counts with trials against the same data as 0/1 rows.",
       native      = TRUE

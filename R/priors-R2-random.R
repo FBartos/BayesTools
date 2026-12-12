@@ -14,8 +14,9 @@
 # children by the Dirichlet weights omega_t (gamma coordinates, for two or more
 # children). The SD of a child with variance v is tau = sqrt(v / m), with m the
 # sum over the child's design columns of their second moments mean(z^2) over
-# the fitted rows; every SD column of the child gets that SD (one SD for the
-# whole term in the block). In residual-SD units the SD parameter of a child is
+# the fitted rows, with the fitted kernel diagonal for known group covariances.
+# Heterogeneous structured children first split their variance across levels.
+# In residual-SD units the SD parameter of a child is
 #   sqrt(W * phi_t * (1 - lambda_t) * omega_tc / m),
 # a deterministic node ('R2_random_sd'), and the block multiplies it by the
 # budget's sigma ('sd_multiply_by'). The coefficients of a fixed-effect term
@@ -62,7 +63,9 @@
 #' single value for every child, or a vector named by the random-effect
 #' blocks, which gives each block's children that concentration and must name
 #' every block of the formula once. Each value must be finite and at least
-#' \code{0.01}.
+#' \code{0.01}. The additional weights over the levels of \code{hcs()} and
+#' \code{har()} have concentration one per level, independently of these
+#' weights over blocks.
 #' @param x a random-effect split specification.
 #' @param ... additional arguments, currently unused.
 #'
@@ -284,8 +287,8 @@ print.R2_random <- function(x, ...){
 # parsed random-effect terms of the formula, before the budget binds its
 # terms. 'model_terms' are the fixed-effect terms of the formula (labels with
 # ':'), 'prior_list' the formula prior list with the user priors. Refuses the
-# blocks that the stage-1 split does not support.
-.bt_R2_random_tree <- function(budget, random_effects, prior_random, model_terms, prior_list){
+# blocks that cannot have their SDs resolved by unit.
+.bt_R2_random_tree <- function(budget, random_effects, prior_random, model_terms, prior_list, data){
 
   fixed_terms <- setdiff(model_terms, "intercept")
   fixed_keys <- .bt_R2_term_key(fixed_terms)
@@ -319,23 +322,22 @@ print.R2_random <- function(x, ...){
   for(random_term in random_effects){
     block <- random_term$block_name
     structure <- .bt_random_term_structure(random_term, prior_random)
-    if(structure %in% c("cs", "hcs", "ar1", "har", "car")){
+    indexed <- structure %in% c("cs", "hcs", "ar1", "har", "car")
+    if(indexed && !is.null(random_term$group_covariance)){
       .bt_R2_unavailable(paste0(
-        "The R-squared budget '", budget$name, "' cannot own the random-effect block '", block,
-        "' with the structured covariance '", structure, "'; structured blocks are not yet supported by ",
-        "R-squared budgets. Use an id(), diag(), or us() block."),
-        class = "BayesTools_R2_random_unavailable")
-    }
-    if(!is.null(random_term$group_covariance)){
-      .bt_R2_unavailable(paste0(
-        "The R-squared budget '", budget$name, "' cannot own the random-effect block '", block,
-        "' with a known between-group covariance; the variance of a group's effect then depends on the ",
-        "diagonal of that covariance, which the budget does not allocate."),
+        "A known between-group covariance is unavailable for the structured block '", block,
+        "'. Use an id(), diag() or us() block for this covariance."),
         class = "BayesTools_R2_random_unavailable")
     }
     block_terms <- stats::terms(random_term$term_formula)
-    has_intercept <- attr(block_terms, "intercept") == 1
-    labels <- attr(block_terms, "term.labels")
+    has_intercept <- !indexed && attr(block_terms, "intercept") == 1
+    labels <- if(identical(structure, "car")){
+      # Time is an index for CAR, distinct from a fixed linear trend.
+      paste0("car(", .bt_random_effect_car_time_variable(block_terms), ")")
+    }else if(indexed){
+      index <- .bt_random_effect_structured_index_variables(random_term$term_formula, structure)
+      paste(index, collapse = ":")
+    }else attr(block_terms, "term.labels")
     if(isTRUE(.bt_random_effect_homogeneous_sd(random_term, structure)) && (length(labels) + has_intercept) > 1L){
       .bt_R2_unavailable(paste0(
         "The R-squared budget '", budget$name, "' cannot own the random-effect block '", block,
@@ -397,6 +399,13 @@ print.R2_random <- function(x, ...){
                   if(!is.na(position)) "excluded" else "random_only", block, key)
       }
       block_units[[key]] <- key
+      if(structure %in% c("hcs", "har")){
+        levels <- .bt_random_effect_structured_index_resolve(data, index)$labels
+        if(length(levels) > 1L){
+          child <- length(units[[key]]$children)
+          units[[key]]$children[[child]]$levels <- levels
+        }
+      }
     }
     blocks[[block]] <- list(block = block, intercept = has_intercept, units = block_units)
   }
@@ -622,6 +631,7 @@ print.R2_random <- function(x, ...){
   paste0(budget_name, "_fixed_share_", gsub(":", "__xXx__", term, fixed = TRUE))
 }
 .bt_R2_children_entry <- function(budget_name, unit_label){
+  unit_label <- sub("^car\\((.*)\\)$", "car__\\1", unit_label)
   paste0(budget_name, "_children_", gsub(":", "__xXx__", unit_label, fixed = TRUE))
 }
 
@@ -669,10 +679,37 @@ print.R2_random <- function(x, ...){
       prior_list[[entry]] <- children_prior
       record$children_name <- paste0(parameter, "_", entry)
     }
+    # Each heterogeneous structured block is one child, hence has one
+    # inclusion gate. Its separate SDs divide its variance over the levels.
+    for(child in unit$children){
+      if(is.null(child$levels)) next
+      entry <- paste0(budget$name, "_levels_", child$block)
+      if(entry %in% names(prior_list)){
+        .bt_R2_stop(paste0("The level weights of the R-squared budget '", budget$name,
+          "' clash with '", entry, "' of the formula prior list. Rename the budget or the block."))
+      }
+      K <- length(child$levels)
+      weights <- .bt_R2_dirichlet_prior(rep(1, K))
+      label <- paste(record$label, "|", child$block)
+      attr(weights, "R2_budget") <- list(name = budget$name, role = "children", law = budget$law,
+                                         term = label, units = child$levels)
+      prior_list[[entry]] <- weights
+      record$level_weights[[child$block]] <- list(
+        entry = entry, label = label, children_name = paste0(parameter, "_", entry),
+        children = lapply(child$levels, function(level) list(block = level)),
+        n_children = K, alpha = weights$parameters$alpha)
+    }
     records[[unit$key]] <- record
   }
 
   list(prior_list = prior_list, records = records)
+}
+
+# The catalog, joint sampler and monitor all use the same normalized
+# Gamma coordinates for the block shares and any within-block shares.
+.bt_R2_random_weight_records <- function(records){
+  levels <- unlist(lapply(records, "[[", "level_weights"), recursive = FALSE, use.names = FALSE)
+  c(records, levels)
 }
 
 # The split record of a budget that the owned blocks read: the variance
@@ -695,6 +732,7 @@ print.R2_random <- function(x, ...){
         fixed_share_prior = unit$fixed_share_prior,
         children_name = unit$children_name, child_index = index, n_children = unit$n_children
       )
+      children[[block_key]]$levels <- unit$level_weights[[block$block]]
     }
     blocks[[block$block]] <- list(block = block$block, intercept = block$intercept, children = children)
   }
@@ -761,7 +799,7 @@ print.R2_random <- function(x, ...){
     if(.bt_R2_random_has_marginal(record)){
       add(.bt_R2_marginal_name(record), record$name, record$parameter, "its marginal R-squared", catalog = TRUE)
     }
-    for(unit in record$random$records){
+    for(unit in .bt_R2_random_weight_records(record$random$records)){
       if(!is.null(unit$fixed_share_name)){
         add(unit$fixed_share_name, record$name, record$parameter, paste0("the fixed share of '", unit$label, "'"),
             listed = TRUE)
@@ -809,12 +847,14 @@ print.R2_random <- function(x, ...){
 # Second moment of a child: the sum over its design columns of their mean
 # squares over the fitted rows, weighted by the row weights 'weights' of the
 # budget (NULL: every row once, the arithmetic of earlier versions).
-.bt_R2_random_second_moment <- function(model_matrix, columns, weights = NULL){
+.bt_R2_random_second_moment <- function(model_matrix, columns, weights = NULL, group_variance = NULL){
 
+  squares <- model_matrix[, columns, drop = FALSE]^2
+  if(!is.null(group_variance)) squares <- squares * group_variance
   if(is.null(weights)){
-    return(sum(colMeans(model_matrix[, columns, drop = FALSE]^2)))
+    return(sum(colMeans(squares)))
   }
-  sum(colSums(model_matrix[, columns, drop = FALSE]^2 * weights)) / sum(weights)
+  sum(colSums(squares * weights)) / sum(weights)
 }
 
 # The SD specification of a block whose SDs a budget owns: one deterministic
@@ -832,6 +872,8 @@ print.R2_random <- function(x, ...){
   # the row weights of the budget enter the second moments only
   weights <- record$weights
   record$weights <- NULL
+  group_variance <- record$group_variance
+  record$group_variance <- NULL
   if(!is.null(weights) && length(weights) != nrow(model_matrix)){
     stop("Internal error: the row weights of the R-squared budget do not match the rows of random-effect block '",
          block$block, "'.", call. = FALSE)
@@ -853,15 +895,43 @@ print.R2_random <- function(x, ...){
   # the budget key of each column's term
   column_keys <- ifelse(terms_indexes == 0, "intercept",
                         .bt_R2_term_key(gsub("__xXx__", ":", model_terms[pmax(terms_indexes, 1L)], fixed = TRUE)))
+  if(random_structure %in% c("cs", "hcs", "ar1", "har", "car")){
+    child <- block$children[[1L]]
+    column_keys <- rep(names(block$children), n_columns)
+    if(!is.null(child$levels)){
+      levels <- child$levels
+      child$levels <- NULL
+      if(levels$n_children != n_columns || leaves$n_leaves != n_columns){
+        .bt_R2_stop(paste0("The level weights of block '", block$block, "' do not match its index columns."))
+      }
+      # Use positions as internal keys. A valid index label can be empty
+      # or share the name of a special term such as the intercept.
+      column_keys <- paste0("level_", seq_len(n_columns))
+      alpha_total <- sum(levels$alpha)
+      block$children <- stats::setNames(lapply(seq_len(n_columns), function(j){
+        child$level_name <- levels$children_name
+        child$level_index <- j
+        child$level_weight <- c(levels$alpha[j], alpha_total - levels$alpha[j])
+        child
+      }), column_keys)
+      record$block <- block
+    }
+  }
   if(!setequal(unique(column_keys), names(block$children))){
     stop("Internal error: the resolved terms of random-effect block '", block$block,
          "' do not match the R-squared budget's random children.", call. = FALSE)
   }
   second_moments <- vapply(names(block$children), function(key){
-    .bt_R2_random_second_moment(model_matrix, which(column_keys == key), weights)
+    .bt_R2_random_second_moment(model_matrix, which(column_keys == key), weights, group_variance)
   }, numeric(1))
   for(key in names(second_moments)){
     if(!is.finite(second_moments[[key]]) || second_moments[[key]] <= 0){
+      index <- block$children[[key]]$level_index
+      if(!is.null(index)){
+        .bt_R2_stop(paste0("Index level '", levels$children[[index]]$block, "' of block '", block$block,
+          "' has no positive fitted row proportion. Drop unused levels or check the row weights ",
+          "of the R-squared budget '", record$budget, "'."))
+      }
       .bt_R2_stop(paste0("The random ", if(identical(key, "intercept")) "intercept" else paste0("slope of '", key, "'"),
         " in block '", block$block, "' has design columns whose second moment is zero on the fitted rows; ",
         "its variance cannot carry a share of the R-squared budget '", record$budget, "'."))
@@ -931,14 +1001,18 @@ print.R2_random <- function(x, ...){
 
 .bt_dnode_R2_random_sd <- function(name, record, child, m, block = NA_character_){
 
+  level <- if(!is.null(child$level_name)){
+    list(name = child$level_name, index = child$level_index,
+         eta = paste0(.JAGS_prior_dirichlet_eta_name(child$level_name), "[", seq_along(record$block$children), "]"))
+  }
   if(!is.null(record$split)){
     split <- record$split
     leaf <- which(split$leaves$unit == child$unit & split$leaves$child == child$child_index)
     return(.bt_deterministic_node(
       "R2_random_sd", name, name,
-      dependencies = c(split$variable, .bt_R2_split_dependencies(split)),
+      dependencies = c(split$variable, .bt_R2_split_dependencies(split), level$eta),
       parameter = record$parameter, block = block,
-      spec = list(split = split, leaf = leaf, m = m)
+      spec = c(list(split = split, leaf = leaf, m = m), if(!is.null(level)) list(level = level))
     ))
   }
   fixed_share <- child$fixed_share_name
@@ -955,11 +1029,11 @@ print.R2_random <- function(x, ...){
       .bt_R2_variance_source_dependencies(record$source),
       if(record$n_units > 1L) record$eta,
       fixed_share,
-      children_eta
+      children_eta, level$eta
     ),
     parameter = record$parameter,
     block = block,
-    spec = list(
+    spec = c(list(
       source          = record$source,
       allocation_name = record$allocation_name,
       n_units         = record$n_units,
@@ -971,16 +1045,17 @@ print.R2_random <- function(x, ...){
       child_index     = child$child_index,
       n_children      = child$n_children,
       m               = m
-    )
+    ), if(!is.null(level)) list(level = level))
   )
 }
 
 .bt_dnode_R2_random_sd_emit <- function(node){
 
   spec <- node$spec
+  level <- if(!is.null(spec$level)) paste0(" * ", spec$level$name, "[", spec$level$index, "]")
   if(!is.null(spec$split)){
     factors <- .bt_R2_split_variance_emit(spec$split, spec$leaf)
-    return(paste0(node$node, " <- sqrt(", factors, " / ", .JAGS_prior_number(spec$m), ")"))
+    return(paste0(node$node, " <- sqrt(", factors, level, " / ", .JAGS_prior_number(spec$m), ")"))
   }
   factors <- .bt_R2_variance_source_emit(spec$source)
   if(spec$n_units > 1L){
@@ -992,7 +1067,7 @@ print.R2_random <- function(x, ...){
   if(spec$n_children > 1L){
     factors <- paste0(factors, " * ", spec$children_name, "[", spec$child_index, "]")
   }
-  paste0(node$node, " <- sqrt(", factors, " / ", .JAGS_prior_number(spec$m), ")")
+  paste0(node$node, " <- sqrt(", factors, level, " / ", .JAGS_prior_number(spec$m), ")")
 }
 
 # Normalized weights of gamma coordinates 'names' (column 'index'), from the
@@ -1013,10 +1088,12 @@ print.R2_random <- function(x, ...){
 .bt_dnode_R2_random_sd_evaluate <- function(node, lookup){
 
   spec <- node$spec
+  level <- if(is.null(spec$level)) 1 else .bt_R2_random_eta_weight(lookup, spec$level$eta, spec$level$index)
+  if(is.null(level)) return(NULL)
   if(!is.null(spec$split)){
     variance <- .bt_R2_split_variance_values(spec$split, spec$leaf, lookup)
     if(is.null(variance)) return(NULL)
-    return(sqrt(variance / spec$m))
+    return(sqrt(variance * level / spec$m))
   }
   variance <- .bt_R2_variance_source_values(spec$source, lookup)
   if(is.null(variance)){
@@ -1048,7 +1125,7 @@ print.R2_random <- function(x, ...){
     variance <- variance * weight
   }
 
-  sqrt(variance / spec$m)
+  sqrt(variance * level / spec$m)
 }
 
 # The budget-owned SD nodes of a random-effect block.
@@ -1242,12 +1319,14 @@ print.R2_random <- function(x, ...){
 
   if(is.null(split)) split <- .bt_R2_budget_attribute(prior_list, total_name)$random
   out <- matrix(numeric(), nrow = n, ncol = 0L)
-  for(record in split$records){
+  for(record in .bt_R2_random_weight_records(split$records)){
     if(!is.null(record$fixed_share_name)){
       out <- cbind(out, .bt_R2_fixed_share_rng(record$fixed_share_prior, n, record$fixed_share_name))
     }
     if(!is.null(record$children_name)){
-      alpha <- if(is.null(prior_list)) split$children_alpha[[record$key]] else prior_list[[record$children_name]]$parameters[["alpha"]]
+      alpha <- if(!is.null(record$alpha)) record$alpha else if(is.null(prior_list)){
+        split$children_alpha[[record$key]]
+      }else prior_list[[record$children_name]]$parameters[["alpha"]]
       gammas <- matrix(vapply(alpha, function(a) stats::rgamma(n, shape = a), numeric(n)), nrow = n)
       weights <- gammas / rowSums(gammas)
       colnames(weights) <- paste0(record$children_name, "[", seq_along(alpha), "]")
@@ -1273,7 +1352,7 @@ print.R2_random <- function(x, ...){
 
 .bt_R2_random_children_columns <- function(record){
 
-  unlist(lapply(record$random$records, function(unit){
+  unlist(lapply(.bt_R2_random_weight_records(record$random$records), function(unit){
     if(!is.null(unit$children_name)) paste0(unit$children_name, "[", seq_len(unit$n_children), "]")
   }), use.names = FALSE)
 }
@@ -1345,7 +1424,7 @@ print.R2_random <- function(x, ...){
 
   unique(c(
     if(.bt_R2_random_has_marginal(record)) .bt_R2_random_marginal_dependencies(record, prior_list),
-    unlist(lapply(record$random$records, function(unit){
+    unlist(lapply(.bt_R2_random_weight_records(record$random$records), function(unit){
       if(!is.null(unit$children_name)) .bt_R2_random_children_eta(unit)
     }), use.names = FALSE)
   ))
@@ -1422,7 +1501,7 @@ print.R2_random <- function(x, ...){
       )
     )
   }
-  for(unit in record$random$records){
+  for(unit in .bt_R2_random_weight_records(record$random$records)){
     if(is.null(unit$children_name)){
       next
     }
@@ -1467,7 +1546,7 @@ print.R2_random <- function(x, ...){
 .bt_R2_weight_record <- function(prior_list, record, key){
 
   unit <- if(!is.null(record)){
-    Filter(function(unit) identical(unit$children_name, key$simplex), record$random$records)
+    Filter(function(unit) identical(unit$children_name, key$simplex), .bt_R2_random_weight_records(record$random$records))
   }
   if(length(unit) != 1L || !identical(.bt_R2_random_children_eta(unit[[1L]]), key$dependencies) ||
      key$units > unit[[1L]]$n_children){
@@ -1506,7 +1585,7 @@ print.R2_random <- function(x, ...){
     created[[.bt_R2_marginal_name(record)]] <- .bt_R2_marginal_label_parts(record)
   }
   weights <- NULL
-  for(unit in record$random$records){
+  for(unit in .bt_R2_random_weight_records(record$random$records)){
     if(is.null(unit$children_name)){
       next
     }
@@ -1562,4 +1641,27 @@ print.R2_random <- function(x, ...){
   sources[!vapply(sources, function(name){
     is.prior.point(prior_list[[sub("\\[[0-9]+\\]$", "", name)]])
   }, logical(1))]
+}
+
+# A structured child has one gate, even with separate level SDs. Its
+# correlation is undefined on draws where the child contributes no signal.
+# Only the summary is masked. The latent correlation keeps its prior and
+# still enters the generative model and bridge density.
+.bt_R2_structured_rho_state <- function(random_term){
+
+  record <- random_term$sd_binding$R2
+  if(is.null(record)) return(NULL)
+  split <- record$split
+  child <- record$block$children[[1L]]
+  fixed <- child$fixed_share_prior
+  closed <- (is.prior.point(fixed) && isTRUE(fixed$parameters$location == 1)) ||
+    (is.prior.point(record$source$prior) && isTRUE(record$source$prior$parameters$location == 0))
+  gates <- NULL
+  if(!is.null(split)){
+    row <- split$leaves[split$leaves$block == random_term$block_name, , drop = FALSE]
+    closed <- !row$active
+    gates <- c(split$gates[row$gate], split$indicator)
+  }
+  if(!closed && !length(gates)) return(NULL)
+  list(closed = closed, gates = gates)
 }

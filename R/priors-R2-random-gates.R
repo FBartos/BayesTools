@@ -59,7 +59,8 @@
     }
     for(j in seq_along(unit$children)){
       block <- unit$children[[j]]$block
-      label <- paste(if(identical(unit$kind, "intercept")) "1" else unit$label, "|", block)
+      term <- if(identical(unit$kind, "intercept")) "1" else sub("^car\\((.*)\\)$", "\\1", unit$label)
+      label <- paste(term, "|", block)
       rows[[length(rows) + 1L]] <- data.frame(
         key = label, label = label, unit = unit$unit, block = block, child = j,
         active = !isTRUE(point == 1)

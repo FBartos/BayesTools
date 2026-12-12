@@ -211,7 +211,7 @@
       add(.bt_R2_coefficient_names(prior, term$parameter), "coefficient", term$label, record$parameter)
       add(.bt_R2_direction_coordinates(prior, term$parameter), "direction", term$label, record$parameter)
     }
-    for(unit in record$random$records){
+    for(unit in .bt_R2_random_weight_records(record$random$records)){
       if(!is.null(unit$fixed_share_name)){
         add(unit$fixed_share_name, "fixed_share", unit$label, record$parameter)
       }
