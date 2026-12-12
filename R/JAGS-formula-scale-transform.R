@@ -492,8 +492,8 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
 # The columns of the prior draws of the entry 'param_name' with the prior
 # 'prior' (.generate_prior_sample_matrix()) that its kind fixes before any
-# draw, which the generator names its draws with: one column for a
-# prior_none(), point or simple prior, the value with the indicator, inclusion
+# draw. A prior_none(), scalar point or simple prior has one column.
+# A vector point has one per coordinate. Also include the indicator, inclusion
 # probability and slab columns of a spike-and-slab prior, and the
 # coefficients of a factor prior with the auxiliary columns of a factor
 # spike-and-slab or mixture prior. NULL for a prior whose draws or shared

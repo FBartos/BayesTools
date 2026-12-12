@@ -1210,6 +1210,8 @@
 #'   (\code{apply_modifiers_capable}; class
 #'   \code{BayesTools_apply_modifiers_provider}); a model without a modifier
 #'   gives the declared result. Defaults to \code{FALSE}.
+#'   For stored marginal means the provider's default applies when the
+#'   argument is omitted. Their units are set when the means are computed.
 #' @param conditional whether to test each quantity within its inclusion event
 #'   (\code{TRUE}, the default): spike-and-slab and mixture coefficients
 #'   through [as_mixed_posteriors()] (\code{conditional} parameter, rule
@@ -1267,6 +1269,11 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
 
   provider <- hypothesis_provider(object)
   .hypothesis_model_validate_provider(provider)
+  # A marginal-means provider stores quantities already on the scale it
+  # reports. Only its own provider can declare another default for them.
+  if(missing(apply_modifiers) && identical(provider[["kind"]], "marginal_means")){
+    apply_modifiers <- isTRUE(provider[["apply_modifiers_default"]])
+  }
   if(inherits(hypothesis, "BayesTools_hypothesis_ast")){
     .hypothesis_model_stop(.hypothesis_model_refusal(
       paste0(
