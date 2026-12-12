@@ -61,6 +61,7 @@ JAGS_marglik_priors                <- function(samples, prior_list){
   if(is.prior(prior_list) | !all(sapply(prior_list, is.prior)))
     stop("'prior_list' must be a list of priors.", call. = FALSE)
   .check_prior_list_unique_names(prior_list)
+  .bt_g_bridge_check(prior_list)
 
   invisible(TRUE)
 }
@@ -80,7 +81,10 @@ JAGS_marglik_priors                <- function(samples, prior_list){
   ordered_allocation_keys <- unique(emitted_allocations)
   for(i in seq_along(prior_list)){
 
-    if(is.prior.weightfunction(prior_list[[i]])){
+    if(!is.null(attr(prior_list[[i]], "g_term", exact = TRUE))){
+      density <- .bt_g_bridge_density(prior_list[[i]], names(prior_list)[i])
+      marglik <- marglik + density(.bt_regularized_bridge_row(samples))
+    }else if(is.prior.weightfunction(prior_list[[i]])){
 
       marglik <- marglik + .JAGS_marglik_priors.weightfunction(samples, prior_list[[i]])
 
@@ -252,6 +256,9 @@ JAGS_marglik_priors_rows_evaluator <- function(prior_list){
   force(prior_object)
   force(parameter_name)
 
+  if(!is.null(attr(prior_object, "g_term", exact = TRUE))){
+    return(.bt_g_bridge_density(prior_object, parameter_name))
+  }
   if(is.prior.regularized_term(prior_object)){
     return(.bt_regularized_bridge_density(prior_object, parameter_name))
   }

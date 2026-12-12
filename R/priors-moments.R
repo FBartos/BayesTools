@@ -32,6 +32,7 @@ mean.prior   <- function(x, ...){
 
   .check_prior(x, "x")
   if(is.prior.improper(x)) .bt_prior_improper_stop(x, "mean()")
+  if(isTRUE(x$distribution %in% c("hyper_g", "g_normal"))) return(.bt_g_moment(x, FALSE))
   if(is.prior.regularized_term(x)) return(.regularized_moment(.bt_regularized_level_prior(x), FALSE))
   if(is.prior.R2(x)){
     return(.bt_R2_prior_method(x, "mean"))
@@ -234,6 +235,7 @@ var.prior   <- function(x, ...){
 
   .check_prior(x, "x")
   if(is.prior.improper(x)) .bt_prior_improper_stop(x, "var()")
+  if(isTRUE(x$distribution %in% c("hyper_g", "g_normal"))) return(.bt_g_moment(x, TRUE))
   if(is.prior.regularized_term(x)) return(.regularized_moment(.bt_regularized_level_prior(x), TRUE))
   if(is.prior.R2(x)){
     return(.bt_R2_prior_method(x, "var"))

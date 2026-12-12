@@ -342,7 +342,7 @@
 
   supported <- c(
     "normal", "laplace", "lognormal", "t", "gamma", "invgamma", "beta", "exp",
-    "uniform", "moment", "invmoment"
+    "uniform", "moment", "invmoment", "g_normal", "hyper_g"
   )
   truncation <- prior$truncation
   is.prior.simple(prior) && !is.prior.discrete(prior) && !is.prior.point(prior) &&

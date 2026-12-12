@@ -67,7 +67,11 @@ print.prior <- function(x, short_name = FALSE, parameter_names = FALSE, plot = F
     x <- .prior_expression_to_character(x, jags = FALSE)
   }
 
-  if(is.prior.regularized(x) || is.prior.regularized_term(x)){
+  if(identical(x[["distribution"]], "hyper_g")){
+    output <- paste0("Hyper-g(a = ", x$parameters$a, ", n = ", x$parameters$n, ")")
+  }else if(identical(x[["distribution"]], "g_normal")){
+    output <- "Normal under shared g"
+  }else if(is.prior.regularized(x) || is.prior.regularized_term(x)){
     output <- .print_prior_regularized(x, digits_estimates, short_name)
   }else if(is.prior.none(x)){
     output <- .print.prior.none(x, short_name, parameter_names, plot, digits_estimates, silent)

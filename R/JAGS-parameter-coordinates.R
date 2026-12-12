@@ -519,7 +519,7 @@
   if(is.null(prior)){
     return("parameter")
   }
-  if(!is.null(attr(prior, "R2_budget", exact = TRUE))){
+  if(!is.null(attr(prior, "R2_budget", exact = TRUE)) || !is.null(attr(prior, "g_owner", exact = TRUE))){
     return("parameter")
   }
   metadata <- .bt_random_effect_metadata(prior)
@@ -911,6 +911,7 @@
   factor_cache <- new.env(parent = emptyenv())
   weight_bins <- .bt_weight_bin_interval_labels(prior_list)
   ordered_totals <- c(.bt_ordered_total_label_parts_list(prior_list),
+                      .bt_g_label_parts_list(prior_list),
                       .bt_R2_total_label_parts_list(prior_list))
   lapply(seq_len(nrow(coordinates)), function(i){
     coordinate_name <- coordinates$coordinate_name[i]
@@ -1040,6 +1041,7 @@
   )
   weight_bins <- .bt_weight_bin_interval_labels(prior_list)
   ordered_totals <- c(.bt_ordered_total_label_parts_list(prior_list),
+                      .bt_g_label_parts_list(prior_list),
                       .bt_R2_total_label_parts_list(prior_list))
   coefficient_auxiliaries <-
     .bt_parameter_coordinates_coefficient_auxiliaries(prior_list)

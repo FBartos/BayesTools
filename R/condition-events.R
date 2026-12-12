@@ -441,15 +441,15 @@
   if(length(families) == 0L){
     return(NULL)
   }
-  # the labels of one gated R-squared budget form one joint family (see
-  # R/priors-R2-gates.R); the other families are independent
+  # Gated R-squared budgets and shared g blocks each form a joint family.
   R2_joint <- .bt_R2_condition_joint_options(prior_list, families, event[["conditional_rule"]])
-  plain <- families[!names(families) %in% R2_joint$members]
+  g_joint <- .bt_g_condition_options(prior_list, families, event[["conditional_rule"]])
+  plain <- families[!names(families) %in% c(R2_joint$members, g_joint$members)]
   options <- lapply(plain, function(family){
     .condition_event_family_options(prior_list, family)
   })
   names(options) <- names(plain)
-  options <- c(options, R2_joint$options)
+  options <- c(options, R2_joint$options, g_joint$options)
 
   option_grid <- expand.grid(lapply(options, seq_along))
   keep <- logical(nrow(option_grid))

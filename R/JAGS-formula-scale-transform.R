@@ -895,6 +895,7 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
   allocation_registry <- new.env(parent = emptyenv())
   regularized_scales <- new.env(parent = emptyenv())
   R2_registry <- new.env(parent = emptyenv())
+  g_registry <- new.env(parent = emptyenv())
   # the external totals of R-squared budgets, drawn once for the budget and
   # their own columns (R/priors-R2-source.R)
   R2_sources <- .bt_R2_source_names(prior_list)
@@ -911,6 +912,8 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
       samples_list[[param_name]] <- matrix(0, nrow = n_samples, ncol = 1)
       colnames(samples_list[[param_name]]) <- param_name
 
+    }else if(!is.null(.bt_g_block(prior))){
+      samples_list[[param_name]] <- .bt_g_sample_columns(prior, param_name, n_samples, g_registry)
     }else if(param_name %in% R2_sources){
       samples_list[[param_name]] <- .bt_R2_source_draws(.bt_R2_variance_source_parameter(param_name), n_samples,
                                                         prior_list, R2_registry)

@@ -850,6 +850,12 @@
     ))
   }
 
+  shared_g <- .bt_g_linear_plan(prior_list, weights, source_transforms)
+  if(!is.null(shared_g)){
+    prior_list <- shared_g$prior_list
+    weights <- shared_g$weights
+    source_transforms <- source_transforms[names(weights)]
+  }
   regularized <- .bt_regularized_linear_plan(prior_list, weights, source_transforms)
   if(!is.null(regularized)){
     if(!is.null(regularized$reason)){

@@ -641,9 +641,17 @@ prior_density_has_provenance <- function(x){
     return(.bt_R2_total_state_ordinate(prior$total_state, value, provenance))
   }
   family <- prior$distribution
+  if(identical(family, "g_normal")){
+    height <- .bt_g_density(prior, value, log = TRUE)
+    if(is.finite(value) && !is.finite(height) && !isTRUE(value == 0 && height == Inf)) .bt_g_mixture_stop()
+    behavior <- if(is.infinite(value)) "zero" else if(height == Inf) "infinite" else "regular"
+    provenance$mixing <- .prior_density_ordinate_prior_provenance(prior$g)
+    return(.prior_density_ordinate_result(value, behavior, height, exact = TRUE,
+      method = "scale_mixture", provenance = provenance))
+  }
   supported <- c(
     "normal", "laplace", "lognormal", "t", "gamma", "invgamma", "beta", "exp",
-    "uniform", "moment", "invmoment", "point", "bernoulli"
+    "uniform", "moment", "invmoment", "point", "bernoulli", "hyper_g"
   )
   if(!is.character(family) || length(family) != 1L || !family %in% supported ||
      !.prior_density_ordinate_parameters_numeric(prior)){
@@ -711,6 +719,7 @@ prior_density_has_provenance <- function(x){
 
   behavior <- switch(
     family,
+    "hyper_g" = "regular",
     "normal" = "regular",
     "laplace" = "regular",
     "t" = "regular",

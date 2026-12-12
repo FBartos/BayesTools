@@ -54,7 +54,9 @@
 #'     default.}
 #' }
 #' These default priors allow for more concise specification when many predictors
-#' share the same prior distribution. For continuous formula terms,
+#' share the same prior distribution. A named [prior_g()] group gives
+#' several continuous terms a joint prior based on their centred design.
+#' For continuous formula terms,
 #' \code{prior_none()} is canonicalized to a point prior at zero. On a factor
 #' term, a point prior at zero or \code{prior_none()} fixes every coefficient
 #' at zero, declares no contrast, and takes no part in the coding of the
@@ -818,6 +820,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   # R-squared budgets (the entries named by their budgets): their terms get
   # unbound R2 term priors before the defaults fill the remaining terms (see
   # R/priors-R2.R)
+  prior_list <- .bt_g_assign_terms(prior_list, model_terms, model_terms_type, length(parsed_random_effects) > 0L)
   R2_entries <- .bt_R2_budget_entries(prior_list)
   R2_declarations <- prior_list[R2_entries]
   prior_list <- .bt_regularized_assign_terms(
@@ -1091,8 +1094,11 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       }
       if(is.na(scale_info[[continuous]]$sd) || !is.finite(scale_info[[continuous]]$sd) || scale_info[[continuous]]$sd <= 0){
         scale_error <- paste0("Cannot standardize predictor '", continuous, "' because its standard deviation must be positive and finite.")
-        # Frequency scaling and budget-owned random predictors use the
-        # budget's condition.
+        if(any(vapply(prior_list, function(p){
+          terms <- attr(p, "g_declaration", exact = TRUE)$terms
+          length(terms) > 0L && continuous %in% unlist(strsplit(terms, ":", fixed = TRUE), use.names = FALSE)
+        }, logical(1)))) .bt_g_stop(scale_error)
+        # Frequency scaling and budget-owned random predictors use the budget's condition.
         if(!is.null(scale_weights) || (!is.null(R2_owner) && continuous %in% random_variables)){
           .bt_R2_stop(scale_error)
         }
@@ -1305,6 +1311,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   }
 
   prior_list <- .bt_regularized_bind_terms(prior_list, parameter)
+  g_binding <- .bt_g_binding(prior_list, parameter, model_matrix, terms_indexes, model_terms, JAGS_data)
+  prior_list <- g_binding$priors
+  JAGS_data <- g_binding$data
   # bind the R-squared budgets to the design: coefficient maps, Beta shapes,
   # and the total and allocation priors of each budget
   R2_random_split <- NULL

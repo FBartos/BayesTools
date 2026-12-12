@@ -2344,6 +2344,7 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
 
   coordinates <- .bt_require_fit_contract(fit)
   .bt_R2_validate_fitted_owners(fit)
+  .bt_g_check_fitted(fit)
   if(!is.null(formula_design)){
     if(!is.list(formula_design) || is.null(names(formula_design)) ||
        any(!nzchar(names(formula_design))) || anyDuplicated(names(formula_design))){

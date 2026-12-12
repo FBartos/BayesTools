@@ -2079,6 +2079,8 @@ range.prior  <- function(x, quantiles = NULL, ..., na.rm = FALSE){
   switch(
     prior[["distribution"]],
     "regularized" = .01,
+    "g_normal"  = .010,
+    "hyper_g"   = .010,
     "normal"    = .005,
     "laplace"   = .005,
     "lognormal" = .005,

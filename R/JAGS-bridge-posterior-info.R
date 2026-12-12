@@ -1,5 +1,6 @@
 .JAGS_marglik_stop_unsupported_mixture <- function(prior){
 
+  if(!is.null(attr(prior, "g_term", exact = TRUE))) .bt_g_gate_stop("Bridge sampling")
   if(inherits(prior, "prior.bias_mixture")){
     selection_backend_spec(prior, include_init = FALSE)
     stop(

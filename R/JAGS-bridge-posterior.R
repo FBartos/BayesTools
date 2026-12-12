@@ -370,6 +370,7 @@ JAGS_bridgesampling_posterior <- function(posterior, prior_list, add_parameters 
   # without duplicates), with the condition of JAGS_bridgesampling()
   .check_prior_list_unique_names(prior_list)
   .bt_JAGS_bridge_check_no_prior_expressions(prior_list, NULL)
+  .bt_g_bridge_check(prior_list)
 
   # these are not generally possible because the component indicators are discrete and bridgesampling
   # package cannot currently deal with them

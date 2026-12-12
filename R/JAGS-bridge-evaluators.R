@@ -14,6 +14,7 @@
   if(is.prior(prior_list) | !all(sapply(prior_list, is.prior)))
     stop("'prior_list' must be a list of priors.", call. = FALSE)
   .check_prior_list_unique_names(prior_list)
+  .bt_g_bridge_check(prior_list)
 
   evaluators <- vector("list", length(prior_list))
   ordered_allocation_keys <- unique(emitted_allocations)
@@ -61,7 +62,14 @@
   force(prior_object)
   force(parameter_name)
 
-  if(is.prior.weightfunction(prior_object)){
+  if(!is.null(attr(prior_object, "g_term", exact = TRUE))){
+    density <- .bt_g_bridge_density(prior_object, parameter_name)
+    values <- .bt_JAGS_bridge_compile_parameter_values(prior_object, parameter_name)
+    return(list(
+      log_prior = function(samples) density(.bt_regularized_bridge_row(samples)),
+      parameters = function(samples) stats::setNames(list(values(samples)), parameter_name)
+    ))
+  }else if(is.prior.weightfunction(prior_object)){
     return(.bt_JAGS_bridge_compile_weightfunction_evaluator(prior_object))
   }else if(is.prior.none(prior_object)){
     return(list(

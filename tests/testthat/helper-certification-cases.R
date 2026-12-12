@@ -101,6 +101,10 @@ bayestools_certification_cases <- function() {
       description = "R-squared budgets over row weights in live fits: prior draws and posteriors of integer weights against the expanded rows, a bridge-sampling Bayes factor of a weighted regression against independent quadrature, and binomial counts with trials against the same data as 0/1 rows.",
       native      = TRUE
     ),
+    `shared-g` = list(
+      description = "Shared g regression priors against fixed-g and hyper-g formulas and BayesFactor's enumeration of attitude.",
+      native      = TRUE
+    ),
     `sampler-policy` = list(
       description = "Sampler policies of JAGS_fit() in seeded live fits: 'default' and 'jags' against the fits without a policy or without sampler declarations, the mean-centering rule against explicit mean-centering, and the record through saving, extension and the bridge-sampling rebuild.",
       native      = TRUE

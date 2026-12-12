@@ -152,7 +152,9 @@ object; in that case it is evaluated only if a missing factor term needs the
 default.}
 }
 These default priors allow for more concise specification when many predictors
-share the same prior distribution. For continuous formula terms,
+share the same prior distribution. A named \code{\link[=prior_g]{prior_g()}} group gives
+several continuous terms a joint prior based on their centred design.
+For continuous formula terms,
 \code{prior_none()} is canonicalized to a point prior at zero. On a factor
 term, a point prior at zero or \code{prior_none()} fixes every coefficient
 at zero, declares no contrast, and takes no part in the coding of the
