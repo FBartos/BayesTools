@@ -629,7 +629,7 @@ refused like any other unsupported member; the reason names the law, its
 shapes, the share and the endpoint. The rule reads the Beta laws the total can
 reach, whose masses are monotone in the open concentration: the law of the
 largest open configuration the gates can take (every unit of the formula
-open; under dilution the largest configuration with positive probability in
+open; under table-backed dilution the largest configuration with positive probability in
 the gate table, `.bt_R2_dilution_joint_rows()`, as aliased terms are never
 open together), and under the conditioning convention also the law of the
 smallest open configuration (`.bt_R2_gated_min_shapes()`, shared with the
@@ -1100,7 +1100,9 @@ on either side by its value; and the data constants at `1e-8`: each term's
 metric by its scales `sqrt(diag)` relatively and its correlations absolutely
 (so the zero entries of a balanced design carry no noise), the owned blocks'
 second moments relatively, and a diluted budget's `log_D` by difference when
-both have one. So reordered rows and rescaled weights pass, and other data
+both have one. Above the table size compare the column owners and the
+projected Gram in the original block frames (the polar factors remove
+singular-vector signs and rotations). So reordered rows and rescaled weights pass, and other data
 constants, another positional order, gated set or source are refused (owned
 blocks under different terms may be listed in another order, random-only
 units may not); a formula without a budget keeps accepting reordered terms.
@@ -1991,7 +1993,8 @@ directions. Compulsory directions at or below the rank cut count as exactly
 dependent, and so does a block direction at or below the absorbed cut (the
 block keeps its other directions; an alias through the dropped one is not
 detected); a block direction between the absorbed and kept cuts is
-unresolved and makes its multi-block configurations undetermined. Its gates
+unresolved and makes its multi-block configurations undetermined. With up
+to 12 gated terms the gates
 under the slab read conditional probabilities from formula `$data` vectors
 `<parameter>_<budget>_gate_slab<t>` indexed by the code of the earlier gates;
 `JAGS_fit()` registers these names in its fit-wide node clash check and,
@@ -2008,11 +2011,22 @@ row only and draws nothing extra for its starting values. A restart of
 (the likelihood can give another maximal row zero density) and draws its
 other starting values as the spread starts would.
 Without an observed descendant (prior only) JAGS forward-samples these
-monitored gates exactly. Stage 1 refuses another
-inclusion owner of the formula, more than `.bt_R2_dilution_max_gates` gated
-terms, a gated term that no slab configuration includes, slab and realized
+monitored gates exactly. The table refuses another
+inclusion owner of the formula, a gated term that no slab configuration includes, slab and realized
 inclusion probabilities below `eps`, positive weights that overflow, and
 conditionals the sampler cannot represent.
+
+Above `.bt_R2_dilution_max_gates` the same one-owner rule applies. A
+full-rank selectable stack and a resolved minimum weight are required.
+Use the raw base gates, including their nonempty restriction where needed,
+and an observed zero Poisson count with rate `1 - omega * log_D`. Its
+likelihood is a constant times the tilt for both spike states. The native
+function `bt_dilution_logdet` factors only the active principal submatrix.
+The owner indices, Gram matrix and observed zero are registered formula
+data, named `<parameter>_<budget>_gate_{owner,gram,tilt}`. The estimates
+table with diagnostics includes per-chain occupancy and transition counts
+of the realized flags as `dilution_diagnostics` for both paths. Strong
+collinearity can leave term indicators stuck while the total mixes.
 
 The dilution role of a term with a character `multiply_by` combines the role
 of its coefficient with the law of the multiplier

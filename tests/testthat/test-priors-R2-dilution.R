@@ -2171,10 +2171,13 @@ test_that("diluted budgets refuse invalid and unavailable specifications with cl
   # every slab configuration singular: aliased ungated terms of a spiked budget
   expect_error(.dil_bind(~ x2 + x1 + u, d, .dil_budget(list(x2 = prior("spike", list(0.5))), total = .dil_spike())),
                "has no configuration whose design blocks are linearly independent", class = "BayesTools_R2_invalid")
-  # more gated terms than the table supports
+  # Above the table size the full set of selectable directions must have
+  # full rank. A duplicate is refused at binding, before JAGS sees it.
   wide <- as.data.frame(matrix(stats::rnorm(60 * 13), 60, dimnames = list(NULL, paste0("v", 1:13))))
-  error <- expect_error(.dil_bind(stats::reformulate(names(wide)), wide, .dil_budget()), class = "BayesTools_R2_unavailable")
-  expect_match(conditionMessage(error), "unavailable for 13 gated terms: its exact configuration table supports at most 12", fixed = TRUE)
+  expect_no_error(.dil_bind(stats::reformulate(names(wide)), wide, .dil_budget()))
+  wide$v2 <- wide$v1
+  expect_error(.dil_bind(stats::reformulate(names(wide)), wide, .dil_budget()),
+               "singular or unresolved", class = "BayesTools_R2_dilution_ambiguous_rank")
 
   # another inclusion owner of the formula
   owners <- list(

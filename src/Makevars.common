@@ -26,6 +26,7 @@ native-sources.o: \
 	../inst/include/BayesTools/sampler_declarations.h
 
 BayesTools.o: distributions/DBTLKJCPC.h distributions/DBTInvGamma.h distributions/DBTJeffreys.h \
+	functions/BTDilutionLogDet.h \
 	distributions/DBTMoment.h distributions/DBTInvMoment.h functions/BTLKJCholesky.h \
 	distributions/DBTSamplerMarker.h samplers/BTGatedSlice.h samplers/BTFactorSlice.h \
 	samplers/BTFiniteReadout.h samplers/BTImproperCheck.h distributions/DBTR2OrbitMarker.h samplers/BTR2Orbit.h

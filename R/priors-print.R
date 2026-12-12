@@ -178,8 +178,11 @@ print.selection_model <- function(x, ...){
   }
   # (a term that no gate or spike closes is always included, under either
   # gate_action)
-  gated <- if(.bt_R2_term_closable(x)) paste0(", included with probability ",
-    round_value(.bt_R2_gate_marginals(x$core$gates, x$core$terms)$open[[x$term]]))
+  gated <- if(.bt_R2_term_closable(x)){
+    if(.bt_R2_dilution_needs_prior(x$core$gates)) ", inclusion probability unavailable" else
+      paste0(", included with probability ",
+             round_value(.bt_R2_gate_marginals(x$core$gates, x$core$terms)$open[[x$term]]))
+  }
   if(short_name){
     return(paste0("R2 ", law, "(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), "; ", share, ")",
       if(!is.null(gated)) " gated"))
@@ -211,21 +214,24 @@ print.selection_model <- function(x, ...){
   # the empty configuration under "remove" (no declared term of the budget in
   # the formula) is never on
   empty <- .bt_R2_core_empty(x)
-  null <- if(empty) 1 else .bt_R2_gate_marginals(x$gates, x$terms)$null
+  null <- if(empty) 1 else if(.bt_R2_dilution_needs_prior(x$gates)){
+    if(!is.null(x$gates$spike) || !x$gates$all_gated) .bt_R2_spike_off(x$gates) else NA_real_
+  }else .bt_R2_gate_marginals(x$gates, x$terms)$null
+  null_label <- if(is.na(null)) "unavailable" else round_value(null)
   slab <- paste0("Beta(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), ")")
   # the exponent of a diluted gate law
   dilution <- if(!is.null(x$gates$dilution)) paste0("dilution ", format(x$gates$dilution$omega))
   # under "remove" every model keeps the prior of the full model
   removes <- .bt_R2_removes(x)
   if(short_name){
-    return(paste0("R2 gated(", round_value(null), "; ", slab, if(!is.null(dilution)) paste0("; ", dilution),
+    return(paste0("R2 gated(", null_label, "; ", slab, if(!is.null(dilution)) paste0("; ", dilution),
                   if(removes) "; remove", ")"))
   }
   # with a spike-and-slab total the Beta law is the slab, given that the
   # budget is included (the full-model total is zero under the spike)
   spike <- if(!is.null(x$gates$spike)) paste0(" given that the budget is included (excluded by the spike with ",
     "probability ", round_value(.bt_R2_spike_off(x$gates)), ")")
-  paste0("R2 gated budget '", x$name, "': R2 = 0 with probability ", round_value(null),
+  paste0("R2 gated budget '", x$name, "': R2 = 0 with probability ", null_label,
     if(empty) " (no declared term of the budget is in the formula)",
     ", R2 ~ ", slab, " in the full model", spike, if(!is.null(dilution)) paste0(", ", dilution),
     if(removes) ", the shares of closed and absent terms removed")

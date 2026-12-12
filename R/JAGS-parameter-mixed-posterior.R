@@ -1332,6 +1332,12 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     if(is.null(model_samples)) model_samples <- as.matrix(.fit_to_posterior(fit))
     return(.bt_ordered_share_states(plan, n, model_samples, with_event))
   }
+  if(identical(plan$kind, "R2_event")){
+    if(is.null(model_samples)) model_samples <- as.matrix(.bt_parameter_draw_dependencies(fit, plan$event_gates))
+    event <- .bt_R2_event_draws(model_samples, plan$event_gates) == 1
+    return(list(atom = ifelse(!event & plan$null_atom, 0, NA_real_),
+                defined = rep(TRUE, n), event = event, known = TRUE))
+  }
   if(identical(plan$kind, "R2_share")){
     if(is.null(model_samples)) model_samples <- as.matrix(.fit_to_posterior(fit))
     return(.bt_R2_share_states(plan, model_samples))

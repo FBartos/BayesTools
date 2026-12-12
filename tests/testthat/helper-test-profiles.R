@@ -74,6 +74,7 @@ bayestools_test_profile_contexts <- list(
     "priors-R2-gate-action",
     "priors-R2-total-law",
     "priors-R2-dilution",
+    "priors-R2-dilution-large",
     "JAGS-R2-ownership",
     "JAGS-R2-summary-sources",
     "JAGS-R2-diagnostic-sources",

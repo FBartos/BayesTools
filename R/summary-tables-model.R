@@ -230,6 +230,12 @@
 #' \code{r2_budget_inclusion} and \code{r2_term_inclusion}. Subsetting the
 #' table retains the corresponding event IDs, owners and roles.
 #'
+#' With a diluted R-squared budget and diagnostics enabled, the unconditional
+#' estimates table carries a \code{dilution_diagnostics} attribute. It gives
+#' each gated term's inclusion frequency (\code{occupancy}) and number of
+#' changes of its realized indicator (\code{transitions}) per chain across
+#' the fit. Check these values when predictors are strongly correlated.
+#'
 #' An original-scale random-effect correlation is defined in a posterior draw
 #' whenever both of its SDs are positive, including draws with a singular
 #' covariance (for example, a zero scaled intercept SD with a nonzero scaled
@@ -1136,6 +1142,10 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
     )
   }
 
+  if(length(summary_diagnostic_columns) > 0L){
+    attr(runjags_summary, "dilution_diagnostics") <- .bt_R2_dilution_diagnostics(
+      attr(fit, "prior_list", exact = TRUE), chains)
+  }
   return(runjags_summary)
 }
 

@@ -369,15 +369,36 @@
 #' main-effect factor block is the same under every contrast; with a fixed
 #' intercept, and for interaction blocks, \eqn{D} follows the fitted columns,
 #' which follow the factor \code{contrast} of \code{R2_model()}. With a spike-and-slab
-#' \code{total} the spike probability is unchanged, the gates keep the base
-#' law under the spike, and the ungated terms of the budget are selected
+#' \code{total} the spike probability is unchanged and the ungated terms of the budget are selected
 #' blocks of every slab configuration; a shared inclusion rate keeps its Beta
-#' law given the gates. The \eqn{2^K} configurations of the \eqn{K} gated terms are
-#' enumerated when \code{JAGS_formula()} binds the budget (at most 12 gated
-#' terms), and every prior law, prior draw and inclusion probability of the
-#' budget uses this table. The chains of a diluted budget with aliased gated
+#' law given the gates. Up to 12 gated terms, \code{JAGS_formula()} enumerates
+#' the configurations. The raw gates keep their base law under the spike.
+#' Every prior law, prior draw and inclusion probability of the budget
+#' uses this table. The chains of a diluted budget with aliased gated
 #' terms start in different maximal nonsingular configurations, so that
 #' convergence diagnostics show whether the chains move between them.
+#'
+#' With more than 12 gates the model evaluates the determinant of the
+#' selected blocks during sampling. The full stack must have linearly
+#' independent directions after projection, with a numerically resolved
+#' determinant. Both the spike and the slab use the tilted raw gates.
+#' This changes the distribution of the raw gates and a shared rate under
+#' the spike. The spike probability stays as declared, and under the spike
+#' all realized gates are closed. Strongly correlated predictors can mix
+#' slowly even when the total R-squared mixes well. Check each chain's
+#' inclusion frequency and number of switches in the
+#' \code{dilution_diagnostics} attribute of [JAGS_estimates_table()].
+#'
+#' Prior-dependent calculations with more than 12 gates are available for
+#' scalar blocks at \code{dilution = 1} and for mutually orthogonal groups
+#' of up to 12 gates each at any exponent. The groups are determined after
+#' projecting out any blocks that are always in the slab. Laws that need
+#' the total concentration of an open set require equal concentrations
+#' among free terms of a larger connected scalar group. Where no exact
+#' prior calculation is available, the request raises
+#' \code{BayesTools_R2_dilution_prior_unavailable}. Fitting, posterior
+#' draws and estimates are still available.
+#'
 #' Dilution is currently available only for a budget that is the only
 #' inclusion owner of its formula (no other gated or spiked budget, no slope
 #' whose prior makes it exactly zero with a probability strictly between 0
@@ -615,7 +636,7 @@
 #' model \code{data}, the node of an indexed \code{prior_list} entry such as
 #' \code{<name>[1]}, or a node that the model syntax defines or reads)
 #' stop with \code{BayesTools_R2_invalid}; another inclusion owner of the
-#' formula, more than 12 gated terms, a slab inclusion or exclusion
+#' formula, an unresolved full design above the table size, a slab inclusion or exclusion
 #' probability of a gated term below the resolution of double-precision
 #' probabilities, a realized inclusion probability (with the probability
 #' that the spike is on) below that resolution, a positive configuration
@@ -2290,7 +2311,7 @@ is.R2_budget <- function(x){
     allocation_name <- if(n_units > 1L) paste0(parameter, "_", budget$name, "_allocation") else NA_character_
     gates <- .bt_R2_gate_structure(budget, budget_terms, declared)
     if(.bt_R2_budget_dilution(budget) > 0){
-      # the configuration table of the tilted gate law (R/priors-R2-dilution.R)
+      # the table or active Gram matrix of the tilted gate law
       gates <- .bt_R2_dilution_bind(budget, gates, budget_terms, prior_list, budgets, parameter,
                                     model_matrix, terms_indexes, model_terms, multiplier_context, weights)
     }
