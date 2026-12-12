@@ -458,6 +458,7 @@ runjags_estimates_table  <- function(fit, transformations = NULL, title = NULL, 
   if(conditional){
     conditioned <- .bt_random_effect_summary_condition_on_inclusion(
       fit = fit,
+      transform_scaled = transform_scaled,
       model_samples = model_samples,
       raw_model_samples = raw_model_samples,
       prior_list = prior_list,
@@ -1792,7 +1793,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
 }
 
 .bt_random_effect_summary_condition_on_inclusion <- function(
-    fit, model_samples, raw_model_samples, prior_list, warnings){
+    fit, model_samples, raw_model_samples, prior_list, warnings, transform_scaled = FALSE){
 
   designs <- attr(fit, "formula_design", exact = TRUE)
   quantities <- NULL
@@ -1806,6 +1807,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     }
 
     gate_names <- character()
+    binding <- NULL
     formula_parameter <- attr(prior, "parameter", exact = TRUE)
     random_block <- attr(prior, "random_factor", exact = TRUE)
     if(!is.null(formula_parameter) && !is.null(random_block) &&
@@ -1868,6 +1870,13 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
         fit_priors        = attr(fit, "prior_list", exact = TRUE),
         raw_model_samples = raw_model_samples
       )
+      if(!is.null(binding$R2$split) && summary_type %in% c("sd", "var")){
+        key <- quantities$extraction_key[[match(parameter_name, quantities$canonical_name)]]
+        plan <- .bt_R2_split_event(fit, key, transform_scaled)
+        if(!is.null(plan)){
+          prior_event$included <- .bt_R2_split_gate_states(plan, raw_model_samples)$event
+        }
+      }
     }
     if(length(gate_names) == 0L && is.null(prior_event$included)){
       if(prior_event$unconditioned){

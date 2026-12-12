@@ -69,7 +69,12 @@
 #' of probability priors named by term labels for independent gates of the
 #' listed terms (the other terms are always included). A Beta prior in the
 #' list is marginally its mean probability for its term; a shared rate needs
-#' the single-prior form. An inclusion prior whose exclusion probability is
+#' the single-prior form. With \code{random = R2_random()}, a gate can
+#' control each fixed part and each random child separately. For example,
+#' \code{"x"}, \code{"1 | g"} and \code{"x | g"} name the fixed effect,
+#' random intercept and random slope in block \code{g}. A named gate with
+#' \code{prior("spike", list(0))} fixes that leaf off in a split.
+#' An inclusion prior whose exclusion probability is
 #' below 1e-10 is refused (see the section on conditions).
 #' @param gate_action what happens to the share of a term that a model does
 #' not contain (a closed gate, the spike of a spike-and-slab total, or a term
@@ -490,7 +495,8 @@
 #' covariance structure; design correlations and the correlations of the
 #' random coefficients are not allocated, so the realized R-squared equals
 #' the total for orthogonal, centred designs and on average otherwise. The
-#' marginal R-squared \eqn{r \sum_t \phi_t \lambda_t} is the catalog quantity
+#' marginal R-squared, \eqn{r \sum_t \phi_t \lambda_t} when all leaves
+#' are open, is the catalog quantity
 #' \code{<name>\{marginal\}} (a structural zero when the budget has no
 #' fixed-effect term, which hypothesis tests refuse as a fixed quantity with
 #' \code{BayesTools_hypothesis_fixed}); the fixed shares and the weights are
@@ -499,10 +505,39 @@
 #' like the terms. Named concentrations of the allocation describe the full
 #' candidate model, as without a split: they name every term of the budget
 #' once (a term that the formula lacks, or excludes by a point prior at zero,
-#' is a valid name whose concentration is unused) and every random unit of the
+#' is a valid name) and every random unit of the
 #' formula once (\code{random_intercept}, and each random slope without a fixed
 #' part by its label). A name that is neither is refused in every formula,
 #' also one without random units or with every term excluded.
+#'
+#' A single \code{inclusion} prior gates every fixed part and random child
+#' with a positive share in the full model. A named list gates just the
+#' specified leaves. Use the resolved block name, including any explicit
+#' name or automatic suffix. For a spike-and-slab total, the slab requires
+#' at least one open leaf. A fixed share of zero or one leaves the
+#' corresponding zero part out of the gate law.
+#'
+#' Let \eqn{S} be the sum of the full-model fractions of the open leaves.
+#' Each closed leaf contributes zero. Under \code{"remove"} an open leaf
+#' keeps its variance from the full model and the realized total is
+#' \eqn{T = r S / (1 - r + r S)}. Under \code{"redistribute"} every open
+#' variance is divided by \eqn{S} and \eqn{T = r} when any leaf is open.
+#' When no leaf is open both totals are zero in the realized model.
+#' The marginal R-squared is \eqn{T} times the open fixed fraction divided
+#' by \eqn{S}, or zero when no fixed leaf is open. Unit shares divide the
+#' sum of their open fractions by \eqn{S} and are missing when the unit
+#' is closed. Fixed shares and child weights report the full-model split.
+#'
+#' A closed random slope has zero SD. The block keeps its full correlation
+#' prior and correlations involving a zero SD are undefined. To fit one
+#' configuration for [JAGS_bridgesampling()], keep the full formula and
+#' name the leaves to close in \code{inclusion}, for example
+#' \code{list("x | g" = prior("spike", list(0)))}. Dropping a slope from
+#' the formula can change the split and the dimension of the LKJ prior.
+#' Dropping the fixed part of a slope leaves a random-only unit. Use a
+#' zero inclusion probability on the fixed leaf to keep the original split.
+#' A stochastic gate or spike-and-slab total requires a noncentered
+#' parameterization and precludes bridge sampling.
 #'
 #' In a formula with random effects, a split reserves these labels: no
 #' fixed-effect term or random slope can be labelled \code{random_intercept}
@@ -522,11 +557,12 @@
 #' The prior distributions of the budget-owned SDs, of the coefficients of a
 #' term with random children, and of the marginal R-squared (other than its
 #' structural zero) are unavailable
-#' (\code{BayesTools_R2_density_unavailable}); their draws, summaries and
-#' bridge sampling (also with \code{bridge_context = "marginal"}) are
-#' available. A split is available only with the exact law, the common
-#' convention, inherited concentrations and without gates, a spike-and-slab
-#' total or dilution; structured covariance blocks (\code{cs()},
+#' (\code{BayesTools_R2_density_unavailable}). If a gate can close part
+#' of a unit, this also applies to the laws of realized unit shares, the
+#' realized total under \code{"remove"} and coefficients under
+#' \code{"redistribute"}. Draws and summaries remain available.
+#' A split requires the exact law, the common convention and inherited
+#' concentrations. Dilution, structured covariance blocks (\code{cs()},
 #' \code{hcs()}, \code{ar1()}, \code{har()}, \code{car()}), a known
 #' between-group covariance, a homogeneous-SD block whose SD spans several
 #' units, a random slope of a term with its own prior, SD priors, SD sources
@@ -820,7 +856,7 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
     .bt_refuse_nested_improper(allocation, "allocation", "an R-squared prior")
     .bt_R2_check_allocation_spec(allocation)
     .bt_refuse_nested_improper(inclusion, "inclusion", "an R-squared prior")
-    .bt_R2_check_inclusion(inclusion, terms)
+    .bt_R2_check_inclusion(inclusion, terms, split = !is.null(random))
     if(dilution_supplied){
       dilution <- .bt_R2_check_dilution(dilution)
     }
@@ -831,8 +867,7 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
   total_init_range <- if(is.null(source)) .bt_R2_total_init_range(total)
   .bt_R2_check_source_budget(source, model, inclusion, if(dilution_supplied) dilution else 0)
   .bt_refuse_nested_improper(random, "random", "an R-squared prior")
-  .bt_R2_check_random_budget(random, model, inclusion, if(dilution_supplied) dilution else 0,
-                             shapes[["inclusion"]])
+  .bt_R2_check_random_budget(random, model, if(dilution_supplied) dilution else 0)
   # gates and a spike make models with fewer units, whose prior "remove"
   # takes from the full model without a convention or concentration
   if(!is.null(inclusion) || !is.null(shapes[["inclusion"]])){
@@ -899,7 +934,7 @@ prior_R2 <- function(terms = NULL, total = prior("beta", list(1, 1)), allocation
   .bt_R2_validated({
     budget$alpha <- stats::setNames(.bt_R2_allocation_alpha(budget$allocation, terms, positional = !budget$implicit,
                                                             extra_names = !is.null(budget$random)), terms)
-    budget$inclusion <- .bt_R2_check_inclusion(budget$inclusion_spec, terms)
+    budget$inclusion <- .bt_R2_check_inclusion(budget$inclusion_spec, terms, split = !is.null(budget$random))
   })
 
   # the full-model total concentration is known here unless a kernel law
@@ -1265,7 +1300,7 @@ print.R2_dirichlet <- function(x, ...){
 # that makes the model prior beta-binomial), or per-term laws ("terms":
 # independent gates with their marginal probabilities; terms not listed are
 # always included).
-.bt_R2_check_inclusion <- function(inclusion, terms){
+.bt_R2_check_inclusion <- function(inclusion, terms, split = FALSE){
 
   if(is.null(inclusion)){
     return(NULL)
@@ -1277,6 +1312,9 @@ print.R2_dirichlet <- function(x, ...){
      anyNA(names(inclusion)) || any(!nzchar(trimws(names(inclusion))))){
     stop("'inclusion' must be NULL, one probability prior for every term, or a list of probability priors ",
          "named by the term labels.", call. = FALSE)
+  }
+  if(split){
+    return(.bt_R2_split_inclusion(inclusion, terms))
   }
   keys <- .bt_R2_term_key(trimws(names(inclusion)))
   if(anyDuplicated(keys)){
@@ -1982,19 +2020,11 @@ is.R2_budget <- function(x){
 # per term with the term's concentration, times its number of coded
 # coefficients under the kernel laws (the sum of the Gamma coordinates of
 # its coefficients, whose law is that of one coordinate with the summed
-# concentration). A non-default convention or concentration, and a budget
-# with a random-effect split, are refused.
+# concentration). A non-default convention or concentration is refused.
 .bt_R2_absent_units <- function(budget, absent, formula, data, coding, factor_codes){
 
   reason <- paste0("this formula lacks or excludes its term", if(length(absent) > 1L) "s", " ",
                    paste0("'", absent, "'", collapse = ", "))
-  if(!is.null(budget$random)){
-    .bt_R2_unavailable(paste0(
-      "The R-squared budget '", budget$name, "' with 'random' under gate_action = 'remove' is unavailable when ",
-      reason, " (as a term without random slopes): the shares of absent terms are not yet allocated in a ",
-      "random-effect split. Use prior_R2(gate_action = 'redistribute') or include the term in the formula."),
-      class = "BayesTools_R2_random_unavailable")
-  }
   .bt_R2_check_gate_action_model("remove", budget, reason, budget$name)
   position <- match(.bt_R2_term_key(absent), .bt_R2_term_key(budget$terms))
   alpha <- unname(budget$alpha[position])
@@ -2288,7 +2318,34 @@ is.R2_budget <- function(x){
     total_name <- if(is.null(budget$source)) paste0(parameter, "_", budget$name) else
       .bt_R2_source_budget_key(parameter, budget$name)
     allocation_name <- if(n_units > 1L) paste0(parameter, "_", budget$name, "_allocation") else NA_character_
-    gates <- .bt_R2_gate_structure(budget, budget_terms, declared)
+    # A random split allocates to units, but gates their fixed and random
+    # leaves separately. Resolve the tree before the gate law and keep the
+    # original prior-list order for models without gates.
+    leaves <- NULL
+    gate_terms <- budget_terms
+    gate_labels <- declared
+    bound <- NULL
+    if(!is.null(budget$random_tree)){
+      bound <- .bt_R2_random_bind_units(prior_list, budget, parameter, unit_term)
+      if(!is.null(budget$inclusion) || !is.null(budget$total_inclusion) ||
+         (length(absent) > 0L && is.null(budget$source))){
+        leaves <- .bt_R2_split_leaves(budget, bound$records, budget_terms, declared, unit_term)
+        gate_terms <- leaves$key[leaves$active]
+        gate_labels <- leaves$label[leaves$active]
+      }
+    }else if(!is.null(budget$random)){
+      laws <- budget$inclusion$laws
+      if(any(grepl("|", names(laws), fixed = TRUE))){
+        .bt_R2_stop("A random inclusion leaf requires a matching random-effect block in the formula.")
+      }
+      if(any(vapply(laws, function(law) law$p == 0, logical(1)))){
+        .bt_R2_stop("A zero inclusion probability requires a random-effect split in the formula. For a fixed-only model, exclude the term by a point prior at zero.")
+      }
+    }
+    gates <- .bt_R2_gate_structure(budget, gate_terms, gate_labels)
+    if(is.null(gates) && !is.null(leaves) && any(!leaves$active)){
+      gates <- .bt_R2_gate_structure_none()
+    }
     if(.bt_R2_budget_dilution(budget) > 0){
       # the configuration table of the tilted gate law (R/priors-R2-dilution.R)
       gates <- .bt_R2_dilution_bind(budget, gates, budget_terms, prior_list, budgets, parameter,
@@ -2330,8 +2387,11 @@ is.R2_budget <- function(x){
       # a gated or spiked budget: one core entry emits the gates, the budget
       # indicator, the allocation and the total of the open configuration
       .bt_R2_check_gated_shapes(budget, gates, budget_terms, unit_alpha, unit_term, unit_reference)
-      core <- .bt_R2_core_prior(budget, gates, parameter, budget_terms, unit_term, unit_alpha,
+      core <- .bt_R2_core_prior(budget, gates, parameter, gate_terms, unit_term, unit_alpha,
                                 unit_reference, shapes)
+      if(!is.null(leaves)){
+        core$split <- .bt_R2_split_spec(core, leaves, bound$records, bound$prior_list)
+      }
       attr(core, "R2_budget")$units <- .bt_R2_unit_labels(unit_term, maps)
       prior_list[[budget$name]] <- core
       nodes <- .bt_R2_core_nodes(core)
@@ -2346,17 +2406,22 @@ is.R2_budget <- function(x){
       if(.bt_R2_removes(core)){
         gating$gate_action <- "remove"
       }
+      if(!is.null(core$split)) gating$split <- core$split
     }
 
     unit_records <- NULL
     if(!is.null(budget$random_tree)){
       # the fixed shares and children weights, and the split record that the
       # blocks owned by the budget read
-      bound <- .bt_R2_random_bind_units(prior_list, budget, parameter, unit_term)
-      prior_list <- bound$prior_list
+      entries <- setdiff(names(bound$prior_list), names(prior_list))
+      prior_list[entries] <- bound$prior_list[entries]
       unit_records <- bound$records
       random_split <- .bt_R2_random_split_record(budget, parameter, unit_records, n_units, total_name, allocation_name,
                                                  weights)
+      if(!is.null(gating$split)){
+        random_split$split <- gating$split
+        random_split$source <- .bt_R2_variance_source(gating$split$variable)
+      }
     }
     # the entries of a budget with an external total record its key
     # (R/priors-R2-source.R)
@@ -2381,7 +2446,7 @@ is.R2_budget <- function(x){
       if(!is.null(budget$random_tree)){
         budget_attribute$random <- list(
           units     = .bt_R2_unit_labels(unit_term, maps),
-          n_fixed   = length(unit_term) - length(random_labels),
+          n_fixed   = length(budget_terms),
           records   = unit_records,
           n_units   = n_units,
           allocation_name = allocation_name,
@@ -2412,12 +2477,15 @@ is.R2_budget <- function(x){
       this_prior$allocation_name <- allocation_name
       this_prior$budget_terms <- budget_terms
       this_prior$gating <- gating
+      if(!is.null(gating$split)){
+        this_prior$gating$leaf <- match(term, gating$split$leaves$key)
+      }
       # the core of a gated budget, for the marginal methods of the term
       this_prior$core <- if(!is.null(gating)) prior_list[[budget$name]]
       # under "remove" a term has the signal variance W phi_u of the full
       # model, W from the full-model total (and a single unit W times its
       # open flag), so that its coefficients read only primitive coordinates
-      if(identical(gating$gate_action, "remove")){
+      if(identical(gating$gate_action, "remove") || !is.null(gating$split)){
         this_prior$variance_source <- .bt_R2_variance_source(.bt_R2_core_nodes(this_prior$core)$variable)
       }
       # the fixed share of a term with random children (absent otherwise, so
@@ -2566,6 +2634,10 @@ is.R2_budget <- function(x){
   if(!is.null(prior$variance_source)){
     node$spec$variance_source <- prior$variance_source
   }
+  if(!is.null(prior$gating$split)){
+    node$dependencies <- c(prior$gating$split$variable, .bt_R2_split_dependencies(prior$gating$split),
+                           node$spec$directions)
+  }
   node
 }
 
@@ -2578,6 +2650,9 @@ is.R2_budget <- function(x){
   # (.bt_R2_variance_guarded())
   source <- .bt_R2_term_variance_source(spec)
   share <- function(unit){
+    if(!is.null(spec$gating$split)){
+      return(.bt_R2_split_variance_emit(spec$gating$split, spec$gating$leaf))
+    }
     variance <- .bt_R2_variance_source_emit(source,
       open = if(.bt_R2_variance_guarded(spec)) .bt_R2_unit_open_emit(spec$gating, unit) else "1")
     out <- if(spec$n_units > 1L){
@@ -2625,6 +2700,14 @@ is.R2_budget <- function(x){
 .bt_dnode_R2_coefficient_evaluate <- function(node, lookup){
 
   spec <- node$spec
+  if(!is.null(spec$gating$split)){
+    variance <- .bt_R2_split_variance_values(spec$gating$split, spec$gating$leaf, lookup)
+    if(is.null(variance) || !all(spec$directions %in% colnames(lookup$draws))) return(NULL)
+    z <- lookup$draws[, spec$directions, drop = FALSE]
+    values <- sqrt(variance) * ((z / sqrt(rowSums(z^2))) %*% t(spec$map))
+    colnames(values) <- spec$coefficients
+    return(values)
+  }
   # the open flags of the units, where the coefficients read them (the guard
   # below, the allocation of a gated budget, the single unit under "remove");
   # NULL, the coefficients not recomputed, when they are not available (a

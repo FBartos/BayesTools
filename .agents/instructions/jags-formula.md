@@ -660,7 +660,7 @@ declarations.
 The orbit sampler of the full-model R-squared is the rule `r2_orbit` of
 `sampler_policy = "default"` (the sampler policy paragraph below; measured on
 MetaCentrum, `research/budget-samplers/README.md`, "Orbit campaign"). Under the
-rule `JAGS_fit()` declares every R-squared core that removes and has at least
+rule `JAGS_fit()` declares every fixed-only R-squared core that removes and has at least
 two units, absent-only cores included, with
 `BayesTools_orbit_<k> ~ dbt_r2_orbit(<total>_variable, <eta>[1:U],
 c(<open_u>, ...), c(a, b), c(<alpha_u>, ...), <k>)`
@@ -1956,6 +1956,18 @@ owned block is noncentered (also for `"auto"`) or mean-centered; a
 mean-centered block with a fixed share fixed at one (an SD of exactly zero) is
 refused when the block requests mean-centering and noncentered under the
 top-level default.
+
+Gated random splits use noncentered blocks and the full LKJ matrix,
+including on draws with zero SDs. Both deterministic families evaluate
+the same leaf masses from the actual Gamma, fixed-share and gate draws
+(`.bt_R2_split_values()`). A unit share aggregates its open leaves
+and is undefined when none are open. The marginal R² multiplies the
+realized total by the share of the open fixed leaves in the retained
+signal. The split's fixed shares and child weights describe the full
+model. Random SD and variance events use the union of the contributing
+leaf events on the selected predictor scale. The full configuration with
+named zero-probability leaves and no stochastic gates can be bridged under
+both actions. Rebuilds check the recorded leaf hierarchy and gates.
 
 A budget with an external total, `total = parameter_source("tau")`
 (`R/priors-R2-source.R`), allocates `tau^2` and has no total or marginal

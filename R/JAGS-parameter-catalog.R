@@ -6874,7 +6874,13 @@ parameter_transform_jacobian <- function(values, transform){
   # the share of a gated term is undefined where the term is closed (under
   # either gate_action)
   if(identical(key$type, "R2_share")){
-    prior <- attr(object, "prior_list", exact = TRUE)[[key$term]]
+    priors <- attr(object, "prior_list", exact = TRUE)
+    split <- priors[[key$total]]$split
+    if(!is.null(split) && is.null(key$simplex)){
+      rows <- split$leaves$unit %in% key$units & split$leaves$active
+      return(if(!is.null(split$indicator) || all(split$leaves$gate[rows] > 0L)) "term_included" else "always")
+    }
+    prior <- priors[[key$term]]
     if(.bt_R2_term_has_core(prior) && !is.null(.bt_R2_term_open_column(prior)) &&
        .bt_R2_term_can_close(prior)){
       return("term_included")

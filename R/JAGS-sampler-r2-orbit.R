@@ -1,7 +1,7 @@
 # The orbit sampler of the full-model R-squared of a budget core under
 # gate_action = "remove" (src/samplers/BTR2Orbit.h), the rule "r2_orbit" of
 # sampler_policy = "default" (R/JAGS-sampler-policy.R). Under the rule,
-# JAGS_fit() declares every core that removes and has at least two units with
+# JAGS_fit() declares every fixed-only core that removes and has at least two units with
 # an observed marker
 #   BayesTools_orbit_<k> ~ dbt_r2_orbit(<r>, <eta>[1:U], c(<open_u>, ...),
 #                                       c(<a>, <b>), c(<alpha_u>, ...), <k>)
@@ -31,7 +31,9 @@
   rows <- list()
   for(name in names(prior_list)){
     core <- prior_list[[name]]
-    if(!is.prior.R2_budget(core) || !.bt_R2_removes(core) || core$n_units < 2L){
+    # The orbit move assumes a binary open flag per allocation unit.
+    # A split can retain just part of a unit.
+    if(!is.prior.R2_budget(core) || !.bt_R2_removes(core) || core$n_units < 2L || !is.null(core$split)){
       next
     }
     nodes <- .bt_R2_core_nodes(core)

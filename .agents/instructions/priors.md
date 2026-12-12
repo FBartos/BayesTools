@@ -147,8 +147,7 @@ units are all present and ungated compiles to the same text under either
 action. Under `"remove"` the linked and conditioning
 conventions and `fixed_total` are refused at construction when gates or a
 spike can close a unit and at binding when a term is absent
-(`BayesTools_R2_gate_action_conflict`); a random split with an absent term is
-`BayesTools_R2_random_unavailable`. The marginal law of the coefficient of a
+(`BayesTools_R2_gate_action_conflict`). The marginal law of the coefficient of a
 closable term over its gate mixes its law given an open gate (the slab; under
 `"remove"` the full-model law) with an atom at zero whose mass is the closed
 probability that `.bt_R2_core_term_inclusion()` carries beside the open one.
@@ -233,7 +232,7 @@ evaluator), which the coefficient node shares, so another source can replace
 it. Prior laws of owned SDs, of the coefficients of a term with children, and
 of the marginal R² (other than its structural zero, a point law) are
 unavailable (`BayesTools_R2_density_unavailable`);
-`rng()` draws the fixed share with the budget. The split refuses gates,
+`rng()` draws the fixed share with the budget. The split refuses
 dilution, kernel laws, the linked and conditioning conventions and
 `fixed_total` at construction, and structured blocks, known group
 covariances, a homogeneous SD over several units, SD priors, sources or
@@ -261,6 +260,21 @@ entry), other formulas, and (the marginal) `add_parameters` with
 `BayesTools_R2_invalid` before JAGS runs. The structural-zero marginal R² is
 a hypothesis-index row, so hypotheses on it stop with
 `BayesTools_hypothesis_fixed`.
+
+In a split with gates, a spike or absent fixed terms the core records the
+full unit tree and the leaves to which gates apply (`core$split`,
+`R/priors-R2-random-gates.R`). The fixed leaf of x has mass `phi_x lambda_x`,
+its slope in block g has mass `phi_x (1 - lambda_x) omega_xg`. Each mass
+is multiplied by its own open flag. Named `inclusion` entries use the
+resolved block name (`1 | g`, `x | g`). A zero inclusion probability in
+the list closes the leaf and retains its full-model split and correlation
+matrix. A common inclusion prior gates all leaves with positive fractions.
+The nonempty slab restriction applies across those leaves. A structural
+zero has no gate. The open mass S determines the total under remove and
+the common denominator under redistribute. A partially open unit makes
+the ordinary Dirichlet law of S invalid. The laws that require it refuse
+with `BayesTools_R2_density_unavailable`. The full-model total and fixed
+shares retain their own laws.
 
 An R² budget with `total = parameter_source("tau")` (`R/priors-R2-source.R`,
 stage 1b), with or without `random`, allocates `B = tau^2`, the square of a

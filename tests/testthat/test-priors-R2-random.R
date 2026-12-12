@@ -96,12 +96,10 @@ test_that("a fixed share cannot declare a range of initial values", {
   expect_s3_class(R2_random(fixed_share = list(x = prior("beta", list(2, 2)))), "R2_random")
 })
 
-test_that("a split refuses gates, dilution, kernels and other conventions", {
+test_that("a split refuses dilution, kernels and other conventions", {
 
   refused <- list(
-    list(inclusion = prior("spike", list(0.5))),
     list(dilution = 1),
-    list(total = prior_spike_and_slab(prior("beta", list(1, 1)), prior_inclusion = prior("spike", list(0.5)))),
     list(model = R2_model(law = "normal")),
     list(model = R2_model(law = "laplace")),
     list(model = R2_model(convention = "linked")),
@@ -236,8 +234,7 @@ test_that("named concentrations of a split must name its units in every formula"
     R2 = prior_R2(terms = c("x", "z"), allocation = R2_dirichlet(c(x = 2, z = 1, bogus = 3)), random = R2_random()))),
     "must be named by the units", class = "BayesTools_R2_invalid")
   # declared terms that the formula lacks or excludes are valid names whose
-  # concentrations are unused, with or without random effects (under
-  # gate_action = "redistribute"; "remove" refuses absent terms of a split)
+  # concentrations are unused under gate_action = "redistribute"
   declared <- prior_R2(terms = c("x", "z"), allocation = R2_dirichlet(c(z = 3, random_intercept = 4, x = 2)),
                        gate_action = "redistribute", random = R2_random())
   result <- .R2_random_compile(~ x + (1 | g), budget = declared)
