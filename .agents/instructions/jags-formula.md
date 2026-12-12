@@ -1100,12 +1100,15 @@ on either side by its value; and the data constants at `1e-8`: each term's
 metric by its scales `sqrt(diag)` relatively and its correlations absolutely
 (so the zero entries of a balanced design carry no noise), the owned blocks'
 second moments relatively, and a diluted budget's `log_D` by difference when
-both have one. So reordered rows and rescaled weights pass, and other data
+both have one. Reordered rows and rescaled weights pass only if they also
+preserve the frequency-weighted standardization of every predictor in the
+formula (including terms outside the budget). Compare SDs relatively and
+mean differences in units of the fitted SD at the same tolerance. Other data
 constants, another positional order, gated set or source are refused (owned
 blocks under different terms may be listed in another order, random-only
 units may not); a formula without a budget keeps accepting reordered terms.
 The returned draws carry the supplied budgets, as the other supplied priors.
-The design check does not cover the standardization or the grouping-factor
+The design check does not cover unweighted standardization or the grouping-factor
 levels and their order; the caller supplies the `formula_scale` and data the
 draws were fitted with. Every rebuild keeps the stored compile mode of each
 block it shares with the stored design: a supplied compilation that samples
