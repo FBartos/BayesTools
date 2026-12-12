@@ -72,7 +72,9 @@ test_that("a structured child has the allocated row variance under both gate act
         expect_equal(bridge(draws), unname(scales))
         expect_equal(bridge(draws[1, , drop = FALSE]), unname(scales[1, , drop = FALSE]))
         eta_name <- "prior_par_eta_mu_R2_levels_g[2]"
-        expect_null(bridge(draws[, colnames(draws) != eta_name, drop = FALSE]))
+        incomplete <- draws[, colnames(draws) != eta_name, drop = FALSE]
+        expect_null(bridge(incomplete))
+        expect_null(.bt_R2_random_sd_draws(term, incomplete, result$prior_list))
         draws[1, eta_name] <- -1
         expect_error(bridge(draws), class = "BayesTools_R2_invalid_state")
       }

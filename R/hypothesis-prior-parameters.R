@@ -49,6 +49,16 @@
     columns <- reads$columns
     states <- reads$multipliers
     primitives <- reads$primitives
+    # A gated budget owns its own generated gate, total and allocation
+    # nodes. The structured correlation is masked by its child's gate.
+    if(nzchar(key$random_block) && key$evaluator %in% c("sd", "sd_variance", "rho")){
+      term <- .bt_parameter_catalog_find_random_term(fit, key)
+      record <- term$sd_binding$R2
+      if(!is.null(record$split) &&
+         (!identical(key$evaluator, "rho") || !is.null(.bt_R2_structured_rho_state(term)))){
+        columns <- union(columns, paste0(record$parameter, "_", record$budget))
+      }
+    }
   }
   if(identical(quantity$role, "parameter") && identical(key$type, "coordinate")){
     states <- columns
@@ -194,6 +204,18 @@
 .bt_hypothesis_correlation_priors <- function(term, columns, sd_columns, priors){
 
   if(.bt_random_effect_is_R2_owned(term)){
+    record <- term$sd_binding$R2
+    split <- record$split
+    if(!is.null(split)){
+      # On either scale an SD gate matters only for a participating
+      # leaf. A total inclusion gate applies to every leaf.
+      used <- unique(term$sd_binding$sd_component_index_by_column[columns])
+      units <- vapply(record$block$children[record$leaf_keys[used]], `[[`, integer(1), "unit")
+      rows <- split$leaves$block == term$block_name & split$leaves$unit %in% units
+      if(length(sd_columns) || length(split$indicator) || any(split$leaves$gate[rows] > 0L)){
+        return(paste0(record$parameter, "_", record$budget))
+      }
+    }
     if(!length(sd_columns)) return(character())
     return(.bt_R2_random_sd_sources(term, priors))
   }

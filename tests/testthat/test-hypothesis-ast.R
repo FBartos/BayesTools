@@ -24,6 +24,37 @@ skip_if_not_test_profile("unit")
   attr(hypothesis_parse(text, fit, transform_scaled = transform_scaled), "prior_parameters")
 }
 
+test_that("R2 random SDs and masked correlations retain only participating budget gates", {
+
+  gate <- prior("point", list(.5))
+  build <- function(formula, node){
+    budget <- prior_R2(random = R2_random(), model = R2_model(sigma = 1),
+                       inclusion = stats::setNames(list(gate), node))
+    .ast_prior_fit(formula, list(intercept = prior("normal", list(0, 1)), R2 = budget),
+                   prior_random(), scaled = FALSE)
+  }
+  ar <- build(~ x + ar1(f | g), "f | g")
+  unrelated <- build(~ x + ar1(f | g), "x")
+  lkj <- build(~ x + (1 + x + z | g), "x | g")
+  total <- prior_spike_and_slab(prior("beta", list(2, 4)), prior_inclusion = gate)
+  budget <- prior_R2(random = R2_random(), model = R2_model(sigma = 1), total = total,
+                     inclusion = list("x" = gate))
+  shared <- .ast_prior_fit(~ x + (1 + x | g), list(intercept = prior("normal", list(0, 1)), R2 = budget),
+                           prior_random(), scaled = FALSE)
+  for(scale in c(FALSE, TRUE)){
+    values <- .ast_owners(ar, c("(mu) sd > 0", "(mu) cor > 0"), scale)
+    expect_setequal(values[[1L]], c("mu_x", "mu_R2"))
+    expect_setequal(values[[2L]], c("mu_x", "mu_R2", "mu__xREx__g_rho"))
+    expect_identical(.ast_owners(unrelated, "(mu) cor > 0", scale)[[1L]], "mu__xREx__g_rho")
+    values <- .ast_owners(lkj, c("cor(1, x | g) > 0", "cor(1, z | g) > 0"), scale)
+    expect_true("mu_R2" %in% values[[1L]])
+    expect_identical(values[[2L]], "mu__xREx__g_xRE_CORx_lkj_u[2]")
+    expect_true("mu_R2" %in% .ast_owners(shared, "cor(1, x | g) > 0", scale)[[1L]])
+    parts <- .ast_owners(lkj, c("r2(x) > 0", "r2(x, fixed) > 0", "r2(x, random) > 0", "r2(x | g) > 0"), scale)
+    expect_true(all(vapply(parts, function(x) "mu_R2" %in% x && !"sigma" %in% x, logical(1))))
+  }
+})
+
 test_that("fit-aware parsing reports the prior parameters for each input without reading draws", {
 
   p <- prior("normal", list(0, 1))
