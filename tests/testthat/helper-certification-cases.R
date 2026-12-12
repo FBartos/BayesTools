@@ -81,6 +81,10 @@ bayestools_certification_cases <- function() {
       description = "Active-Gram dilution with more than 12 gates: spike laws, repeated block indices, and posterior-only access.",
       native      = TRUE
     ),
+    `formula-inclusion` = list(
+      description = "Joint formula gates with polynomial slabs, mixture labels and protected R-squared spikes.",
+      native      = TRUE
+    ),
     `R2-gate-action` = list(
       description = "Configuration probabilities of a gated three-term R-squared budget against bridge-sampled single-model fits under both gate actions.",
       native      = TRUE

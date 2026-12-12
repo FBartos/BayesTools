@@ -353,6 +353,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
 # prior (in the order of its component list; NA when not defined).
 .bt_prior_component_probabilities <- function(prior){
 
+  if(isTRUE(is.na(.bt_fi_info(prior)$prob))) return(rep(NA_real_, length(prior)))
   components <- attr(prior, "components", exact = TRUE)
   if(is.prior.spike_and_slab(prior)){
     return(vapply(components, function(component){

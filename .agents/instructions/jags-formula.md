@@ -1120,8 +1120,9 @@ on either side by its value; and the data constants at `1e-8`: each term's
 metric by its scales `sqrt(diag)` relatively and its correlations absolutely
 (so the zero entries of a balanced design carry no noise), the owned blocks'
 second moments relatively, and a diluted budget's `log_D` by difference when
-both have one. Above the table size compare column owners and the projected
-Gram in the original block frames. Reordered rows and rescaled weights pass only if they also
+both have one. Above the table size compare the column owners and the
+projected Gram in the original block frames (the polar factors remove
+singular-vector signs and rotations). Reordered rows and rescaled weights pass only if they also
 preserve the frequency-weighted standardization of every predictor in the
 formula (including terms outside the budget). Compare SDs relatively and
 mean differences in units of the fitted SD at the same tolerance. Other data
@@ -2029,7 +2030,29 @@ one child), from `sd_binding$R2` of its owned block. Its records and
 prior-draw registries are keyed by `<parameter>/<budget>`; JAGS node names
 are unchanged.
 
-A diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
+`formula_inclusion()` is a named declaration alongside the coefficient
+priors. Bind each term once, preserving its scalar, factor or polynomial
+slab and one indicator for all its columns. A declaration with no terms
+adjusts existing owners. A single explicit dilution exponent applies to
+all population-term gates of the formula. Its geometry uses the weight
+column of the formula's R² budgets, or equal row weights when absent.
+
+The `formula_inclusion` attribute of a member records its index and the
+common law. An ordinary mixture has a structural presence map separate
+from its hypothesis labels and retains relative weights within each class.
+Normalize the joint law separately within every combination of explicit
+budget spikes, preserving their probabilities. The joint table counts
+spikes and raw gates toward the 12-decision threshold. Larger formulas
+use an active Gram matrix on the realized flags, with a spike-dependent
+offset equal to one plus the log normalizer minus the least log normalizer.
+Refuse a protected tilt without exact normalizers. Integrate separate
+Beta rates by polynomial-exact Gauss-Jacobi rules, partition nonempty
+restrictions by the first included gate, and project each resulting
+law to an owner's coordinates only after conditioning. The same joint
+state supplies all members in one prior draw. Rebuilds check the gate
+structure and weighted geometry also for an ordinary-only formula.
+
+When it is the only inclusion owner, a diluted R² budget computes its geometry in `.bt_R2_bind_formula()` from the
 fitted model matrix (after `formula_scale`; directions present in every
 configuration are projected out, the intercept only when it is uncertain and
 then by two-pass centering) and keeps every existing node. With row weights
@@ -2064,12 +2087,12 @@ row only and draws nothing extra for its starting values. A restart of
 (the likelihood can give another maximal row zero density) and draws its
 other starting values as the spread starts would.
 Without an observed descendant (prior only) JAGS forward-samples these
-monitored gates exactly. The table refuses another
+monitored gates exactly. The table refuses an unsupported
 inclusion owner of the formula, a gated term that no slab configuration includes, slab and realized
 inclusion probabilities below `eps`, positive weights that overflow, and
 conditionals the sampler cannot represent.
 
-Above `.bt_R2_dilution_max_gates` the same one-owner rule applies. A
+Above `.bt_R2_dilution_max_gates` for this single budget, a
 full-rank selectable stack and a resolved minimum weight are required.
 Use the raw base gates, including their nonempty restriction where needed,
 and an observed zero Poisson count with rate `1 - omega * log_D`. Its

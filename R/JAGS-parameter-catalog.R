@@ -2465,8 +2465,10 @@ parameter_prior_density.BayesTools_fit <- function(
     return(NA_real_)
   }
   components <- attr(prior, "components", exact = TRUE)
+  info <- .bt_fi_info(prior)
+  if(!is.null(info) && is.na(info$prob)) return(NA_real_)
   if(is.prior.spike_and_slab(prior)){
-    probability <- .bt_parameter_prior_density_inclusion_probability(
+    probability <- if(!is.null(info)) info$prob else .bt_parameter_prior_density_inclusion_probability(
       .get_spike_and_slab_inclusion(prior)
     )
     return(switch(

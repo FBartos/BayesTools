@@ -73,6 +73,12 @@ test_that("invalid shared g declarations and singular designs stop before JAGS",
   expect_error(.g_compile(prior_g(), transform(.g_data, x = 0.1)), class = bad)
   expect_error(.g_compile(prior_g(), transform(.g_data, x = 0.1), scale = TRUE), class = bad)
   expect_error(.g_compile(prior_g(), transform(.g_data, x = 2 * z)), class = bad)
+  expect_error(JAGS_formula(~ x + z, "mu", .g_data, c(.g_priors(prior_g()),
+    list(select = formula_inclusion("x", prior("point", list(.5)))))),
+    class = "BayesTools_formula_inclusion_invalid")
+  expect_error(JAGS_formula(~ x + z, "mu", .g_data,
+    c(.g_priors(prior_g(inclusion = prior("beta", list(1, 2)))), list(select = formula_inclusion(dilution = 1)))),
+    class = "BayesTools_g_unavailable")
   expect_error(.g_compile(prior_g(), .g_data[1:2, ]), class = bad)
   expect_error(.g_compile(prior_g(terms = "other")), class = bad)
   expect_error(JAGS_formula(~ x + (1 | f), "mu", .g_data, .g_priors(prior_g()), prior_random = prior_random()),

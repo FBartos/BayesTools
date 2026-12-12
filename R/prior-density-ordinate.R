@@ -858,9 +858,10 @@ prior_density_has_provenance <- function(x){
 
 .prior_density_ordinate_mixture_weights <- function(prior){
 
+  .bt_fi_require_marginal(prior)
   if(is.prior.spike_and_slab(prior)){
     inclusion <- tryCatch(
-      mean(.get_spike_and_slab_inclusion(prior)),
+      .bt_fi_probability(prior),
       error = function(e) NA_real_
     )
     components <- attr(prior, "components", exact = TRUE)

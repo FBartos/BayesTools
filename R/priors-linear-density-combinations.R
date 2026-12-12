@@ -6,6 +6,7 @@
 
 .prior_linear_prior_dimension <- function(prior){
 
+  if(!is.null(attr(prior, "basis_dim", exact = TRUE))) return(attr(prior, "basis_dim"))
   if(.prior_linear_is_factor_prior(prior)){
     if(!is.null(attr(prior, "K")) && !is.na(attr(prior, "K"))){
       return(attr(prior, "K"))
@@ -334,7 +335,7 @@
 
   if(is.prior.spike_and_slab(prior)){
     # a slab of probability zero is never evaluated
-    if(min(max(mean(.get_spike_and_slab_inclusion(prior)), 0), 1) == 0){
+    if(min(max(.bt_fi_probability(prior), 0), 1) == 0){
       return(c(0, 0))
     }
     variable_prior <- .get_spike_and_slab_variable(prior)
@@ -547,8 +548,7 @@
 
   if(is.prior.spike_and_slab(prior)){
     variable_prior  <- .get_spike_and_slab_variable(prior)
-    inclusion_prior <- .get_spike_and_slab_inclusion(prior)
-    inclusion <- mean(inclusion_prior)
+    inclusion <- .bt_fi_probability(prior)
     inclusion <- min(max(inclusion, 0), 1)
     if(inclusion == 0){
       # a slab of probability zero is never evaluated (it may be unevaluable)
@@ -583,6 +583,7 @@
   }
 
   if(is.prior.mixture(prior)){
+    .bt_fi_require_marginal(prior)
     prior_weights <- attr(prior, "prior_weights")
     prior_weights <- prior_weights / sum(prior_weights)
     # components of probability zero are not evaluated

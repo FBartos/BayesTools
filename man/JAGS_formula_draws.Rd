@@ -133,7 +133,9 @@ created with the formula}
 levels and the standardization of the design.}
 
 \item{prior_list}{named list of prior distribution of parameters specified within
-the \code{formula}. The name \code{"intercept"} is reserved for the intercept:
+the \code{formula}. A named \code{\link[=formula_inclusion]{formula_inclusion()}} entry can gate whole
+terms and apply dilution jointly with existing inclusion priors.
+The name \code{"intercept"} is reserved for the intercept:
 no other predictor or prior name may contain the substring \code{"intercept"}.
 When suppressing the intercept in the formula, an
 "intercept" prior can be explicitly specified; otherwise,

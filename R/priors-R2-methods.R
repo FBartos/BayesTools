@@ -245,6 +245,7 @@
 # combined with terms outside its budget, keeps its exact marginal law.
 .bt_R2_check_linear_groups <- function(groups){
 
+  .bt_fi_check_linear_groups(groups)
   budget <- vapply(groups, function(group){
     prior <- group$prior
     if(is.prior.R2(prior)){
@@ -274,7 +275,7 @@
 
   weights <- weights[is.finite(weights) & weights != 0]
   if(length(weights) == 0L || !any(vapply(prior_list, function(prior){
-    is.prior.R2(prior) || .bt_R2_is_budget_prior(prior)
+    is.prior.R2(prior) || .bt_R2_is_budget_prior(prior) || !is.null(.bt_fi_info(prior))
   }, logical(1)))){
     return(invisible(TRUE))
   }
@@ -345,7 +346,8 @@
     core <- terms[[1L]]$core
   }
   if(is.prior.R2_budget(core)){
-    draws <- .bt_R2_core_draws(core, n)
+    draws <- if(is.null(.bt_fi_info(core))) .bt_R2_core_draws(core, n) else
+      .bt_fi_core_draws(core, n, registry)
     for(term_name in names(terms)){
       directions <- matrix(.bt_R2_direction_rng(terms[[term_name]]$law, n * terms[[term_name]]$d), nrow = n)
       colnames(directions) <- .bt_R2_direction_coordinates(terms[[term_name]], term_name)

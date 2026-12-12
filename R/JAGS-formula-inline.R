@@ -259,6 +259,8 @@
 
   if(is.prior.R2(prior)){
     class(prior)[class(prior) == "prior.simple"] <- "prior.vector"
+  }else if(inherits(prior, "prior.vector_spike_and_slab")){
+    for(i in seq_along(prior)) prior[[i]] <- .bt_inline_basis_prior(prior[[i]], size, term)
   }else if(.bt_formula_is_plain_zero_prior(prior) && !is.prior.vector(prior)){
     # A structural zero fixes the entire term, also in a budget submodel.
     prior$distribution <- "mpoint"

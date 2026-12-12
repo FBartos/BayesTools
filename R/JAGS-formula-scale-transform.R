@@ -517,6 +517,10 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
     }
     return(c(.JAGS_prior_factor_names(param_name, prior), auxiliary))
   }
+  if(inherits(prior, "prior.vector_spike_and_slab")){
+    return(c(.JAGS_prior_coefficient_names(param_name, prior), paste0(param_name, c("_indicator", "_inclusion")),
+             .JAGS_prior_coefficient_names(paste0(param_name, "_variable"), prior)))
+  }
   if(is.prior.spike_and_slab(prior)){
     return(paste0(param_name, c("", "_indicator", "_inclusion", "_variable")))
   }
@@ -939,6 +943,9 @@ transform_prior_samples <- function(fit, n_samples = 10000, seed = NULL, formula
 
     }else if(is.prior.R2(prior) || .bt_R2_is_budget_prior(prior)){
       samples_list[[param_name]] <- .bt_R2_prior_sample_columns(prior, param_name, prior_list, n_samples, R2_registry)
+
+    }else if(!is.null(.bt_fi_info(prior)) && is.null(.bt_fi_info(prior)$budget) && is.prior.mixture(prior)){
+      samples_list[[param_name]] <- .bt_fi_prior_columns(prior, param_name, n_samples, R2_registry)
 
     }else if(.bt_prior_sample_is_factor(prior)){
       samples_list[[param_name]] <- .generate_factor_prior_sample_matrix(

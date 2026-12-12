@@ -1535,7 +1535,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
     }
     if(!is.null(inclusion_prior)){
 
-      temp_prior_prob <- mean(.get_spike_and_slab_inclusion(inclusion_prior))
+      temp_prior_prob <- .bt_fi_probability(inclusion_prior)
       temp_post_prob  <- mean(model_samples[,indicator_name])
       temp_log_BF     <- .inclusion_log_BF.probs(
         prior_probs = c(null = 1 - temp_prior_prob, alternative = temp_prior_prob),
@@ -1583,6 +1583,7 @@ runjags_inference_table  <- function(fit, title = NULL, footnotes = NULL, warnin
         "model_inclusion"
       }
       components      <- attr(prior_list[[par]], "components")
+      .bt_fi_require_marginal(prior_list[[par]])
       temp_prior_prob <- attr(prior_list[[par]], "prior_weights")
       temp_prior_prob <- sapply(unique(components), function(component) sum(temp_prior_prob[which(components == component)])) / sum(temp_prior_prob)
       temp_post_prob  <- sapply(unique(components), function(component) mean(model_samples[,paste0(par, "_indicator")] %in% which(components == component)))

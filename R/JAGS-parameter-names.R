@@ -295,6 +295,9 @@ JAGS_indexed_parameter_vector <- function(row, parameter){
 # JAGS monitors a scalar term by name and a factor by its fitted coefficients.
 .JAGS_prior_coefficient_names <- function(parameter, prior){
 
+  if(!is.null(attr(prior, "basis_dim", exact = TRUE))){
+    return(paste0(parameter, "[", seq_len(attr(prior, "basis_dim")), "]"))
+  }
   if(is.prior.factor(prior)){
     return(.JAGS_prior_factor_names(parameter, prior))
   }

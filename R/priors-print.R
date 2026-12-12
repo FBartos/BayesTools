@@ -193,9 +193,11 @@ print.selection_model <- function(x, ...){
   }
   # the terms of the budget (resolved from the formula for a budget without
   # explicit terms)
-  terms <- paste(gsub("__xXx__", ":", x$budget$terms, fixed = TRUE), collapse = ", ")
+  terms <- paste(.bt_inline_display(gsub("__xXx__", ":", x$budget$terms, fixed = TRUE)), collapse = ", ")
   paste0("R2 ", law, ": R2 ~ Beta(", round_value(x$shapes$a), ", ", round_value(x$shapes$b),
-    "), allocation ", share, gated, " (budget '", x$budget$name, "': ", terms, ")")
+    "), allocation ", share, gated, " (budget '", x$budget$name, "': ", terms, ")",
+    if(!is.null(.bt_fi_info(x))) paste0(", ", x$core$convention, " total, ",
+      if(.bt_R2_removes(x$core)) "remove" else "redistribute", ", dilution ", format(.bt_fi_info(x)$joint$omega)))
 }
 
 # The core of a gated or spiked budget prints its total: zero with the
@@ -224,7 +226,8 @@ print.selection_model <- function(x, ...){
   null_label <- if(is.na(null)) "unavailable" else round_value(null)
   slab <- paste0("Beta(", round_value(x$shapes$a), ", ", round_value(x$shapes$b), ")")
   # the exponent of a diluted gate law
-  dilution <- if(!is.null(x$gates$dilution)) paste0("dilution ", format(x$gates$dilution$omega))
+  omega <- if(!is.null(.bt_fi_info(x))) .bt_fi_info(x)$joint$omega else x$gates$dilution$omega
+  dilution <- if(!is.null(omega)) paste0("dilution ", format(omega))
   # under "remove" every model keeps the prior of the full model
   removes <- .bt_R2_removes(x)
   if(short_name){
@@ -615,6 +618,12 @@ format.prior.improper <- function(x, ...){
   ### combine the results together
   if(!plot){
     output <- paste0(variable, " * ", inclusion)
+    info <- .bt_fi_info(x)
+    if(!is.null(info)){
+      output <- paste0(output, " (", info$joint$ordinary[[info$term]]$owner, ", dilution ",
+                       format(info$joint$omega), ", inclusion probability ",
+                       if(is.na(info$prob)) "unavailable" else format(round(info$prob, digits_estimates)), ")")
+    }
   }else{
     output <- bquote(.(variable) ~ "*" ~ .(inclusion))
   }
@@ -629,6 +638,8 @@ format.prior.improper <- function(x, ...){
 
   prior_weights <- attr(x, "prior_weights")
   prior_weights <- paste0("(", round(prior_weights, digits_estimates), "/", round(sum(prior_weights), digits_estimates), ")")
+  info <- .bt_fi_info(x)
+  if(isTRUE(is.na(info$prob))) prior_weights <- rep("(unavailable)", length(x))
 
   prior_components <- attr(x, "components")
   if(all(prior_components %in% c("null", "alternative"))){
@@ -654,6 +665,10 @@ format.prior.improper <- function(x, ...){
       }
     }
 
+    if(!is.null(info)){
+      output <- paste0(output, " (dilution ", format(info$joint$omega), ", presence probability ",
+                       if(is.na(info$prob)) "unavailable" else format(round(info$prob, digits_estimates)), ")")
+    }
   }else{
     output <- Map(function(weight, prior) bquote(.(as.name(weight))~"*"~.(prior)), prior_weights, prior_names)
     output <- Reduce(function(x, y) bquote(.(x)~+~.(y)), output)

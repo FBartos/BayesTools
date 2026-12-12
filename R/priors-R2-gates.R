@@ -716,12 +716,15 @@ is.prior.R2_budget <- function(x){
   for(t in seq_len(gates$K)){
     s <- if(t == 1L) "0" else gate_sum(t - 1L)
     probability <- .bt_R2_gate_probability_syntax(gates, t, s)
-    if(!is.null(gates$dilution) && !.bt_R2_large_dilution(gates)){
+    joint <- .bt_fi_info(core)$joint
+    if(identical(joint$mode, "table")){
+      probability <- joint$syntax[[gates$gated[[t]]]]
+    }else if(is.null(joint) && !is.null(gates$dilution) && !.bt_R2_large_dilution(gates)){
       probability <- .bt_R2_dilution_gate_syntax(core, nodes, t, probability)
     }
     lines <- c(lines, paste0(nodes$gates[[t]], " ~ dbern(", probability, ")"))
   }
-  if(.bt_R2_large_dilution(gates)) lines <- c(lines, .bt_R2_large_syntax(core))
+  if(.bt_R2_large_dilution(gates) && is.null(.bt_fi_info(core))) lines <- c(lines, .bt_R2_large_syntax(core))
   # the budget indicator: the spike-and-slab total, or any gate open. (The
   # sampler takes one side of each inclusion law, dbern(p), and carries the
   # closed side as 1 - p: binding refuses exclusion probabilities below
@@ -2954,8 +2957,10 @@ is.prior.R2_budget <- function(x){
 
   budget <- .bt_R2_condition_budget(prior_list[[parameter]])
   families <- condition_event[["families"]]
+  joint <- .bt_fi_info(prior_list[[parameter]])$joint$id
   involved <- vapply(names(families), function(name){
-    identical(.bt_R2_condition_budget(prior_list[[name]]), budget)
+    identical(.bt_R2_condition_budget(prior_list[[name]]), budget) ||
+      (!is.null(joint) && identical(.bt_fi_info(prior_list[[name]])$joint$id, joint))
   }, logical(1))
   if(is.null(budget) || !any(involved)){
     return(NULL)

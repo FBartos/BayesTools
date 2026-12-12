@@ -30,7 +30,7 @@
 # a spiked budget belongs to every slab configuration: project it out
 # *after* normalizing the blocks. Its constant determinant cancels. The
 # residual blocks must not be normalized again.
-.bt_R2_large_geometry <- function(budget, gates, design, X, parameter, omega, weights){
+.bt_R2_large_geometry <- function(budget, gates, design, X, parameter, omega, weights, geometry_only = FALSE){
 
   geometry <- .bt_R2_dilution_bases(X, design$compulsory_columns, design$blocks, budget$name,
                                     design$intercept, weights, keep_right = TRUE)
@@ -98,6 +98,7 @@
   table <- list(mode = "active", name = budget$name, omega = omega, gated = gates$gated,
                 always_open = design$always_open, owner = owner, gram = gram, replay_gram = crossprod(frame),
                 data_names = paste0(parameter, "_", budget$name, "_gate_", c("owner", "gram", "tilt")))
+  if(geometry_only) return(table)
   table$groups <- .bt_R2_large_groups(table, gates)
   if(!is.null(table$groups)){
     gates$dilution <- table
@@ -265,6 +266,7 @@
 # shared-rate law, gate probabilities and backward sampling.
 .bt_R2_large_sizes <- function(gates, fixed = NULL, draws = FALSE){
 
+  if(length(gates$dilution$pieces)) return(.bt_fi_sizes(gates, fixed, draws))
   parts <- .bt_R2_large_parts(gates, fixed, draws)
   counts <- 0
   for(i in seq_along(parts)){
@@ -277,6 +279,12 @@
 .bt_R2_large_configuration <- function(gates, open){
 
   table <- gates$dilution
+  if(length(table$pieces)){
+    return(vapply(seq_len(nrow(open)), function(i){
+      mass <- .bt_fi_sizes(gates, stats::setNames(open[i, ], gates$gated))$log_mass
+      exp(.bt_R2_log_sum(mass))
+    }, numeric(1)))
+  }
   if(is.null(table$groups)) .bt_R2_large_parts(gates)
   base <- as.numeric(open %*% .bt_R2_large_log_odds(gates)) + .bt_R2_large_count_weight(gates)[rowSums(open) + 1L]
   log_D <- vapply(seq_len(nrow(open)), function(i){
@@ -309,6 +317,13 @@
   gates <- core$gates
   pattern <- core$pattern
   all <- .bt_R2_large_sizes(gates)$log_mass - gates$dilution$log_Z
+  if(length(gates$dilution$off_pieces)){
+    off <- .bt_fi_sizes(gates, off = TRUE)$log_mass
+    if(is.null(pattern)){
+      return(exp(.bt_R2_log_add(log(gates$spike$p) + all, log(.bt_R2_spike_off(gates)) + off)))
+    }
+    all <- off
+  }
   if(is.null(pattern)) return(exp(all))
   event <- .bt_R2_large_pattern(core, pattern$flags, pattern$total)
   exp(.bt_R2_log_add(event$slab$log_mass, event$off + all) - event$log_mass)
@@ -371,6 +386,9 @@
 .bt_R2_large_states <- function(core, fixed, target, concentrations, allow, log_mass){
 
   gates <- core$gates
+  if(length(gates$dilution$pieces)){
+    return(.bt_fi_states(core, fixed, target, concentrations, allow, log_mass))
+  }
   alpha <- vapply(core$terms, function(term){
     if(concentrations && !identical(term, target)) .bt_R2_core_term_alpha(core, term) else 0
   }, numeric(1))
@@ -431,7 +449,8 @@
   keep <- allow[["on"]] & terms > 0 & prob > 0
   out <- list(s = states$s[keep], A = states$A[keep], units = states$units[keep],
               terms = terms[keep], prob = prob[keep])
-  if(any(keep)) out <- .bt_R2_states_merge(out, identical(gates$law$type, "shared"), core)
+  if(any(keep)) out <- .bt_R2_states_merge(out, identical(gates$law$type, "shared") ||
+                                         isTRUE(gates$dilution$keep_size), core)
   out$empty <- if(allow[["empty"]]) sum(prob[terms == 0]) else 0
   out$off <- if(allow[["off"]]) exp(log(.bt_R2_spike_off(gates)) - log_mass) else 0
   out
@@ -503,6 +522,7 @@
 
 .bt_R2_large_raw_draws <- function(sizes, n){
 
+  if(length(sizes$pieces)) return(.bt_fi_piece_draws(sizes, n))
   remaining <- .bt_R2_large_sample(sizes$log_mass, n) - 1L
   G <- matrix(0, n, length(sizes$log_mass) - 1L)
   for(part in rev(sizes$parts)){
@@ -539,13 +559,20 @@
     sizes <- .bt_R2_large_sizes(gates, draws = TRUE)
     G <- .bt_R2_large_raw_draws(sizes, n)
     indicator <- if(is.null(spike)) rep(1, n) else stats::rbinom(n, 1, spike$p)
+    if(length(gates$dilution$off_pieces) && any(!indicator)){
+      G[!indicator, ] <- .bt_R2_large_raw_draws(.bt_fi_sizes(gates, draws = TRUE, off = TRUE), sum(!indicator))
+    }
   }else{
     event <- .bt_R2_large_pattern(core, pattern$flags, pattern$total, draws = TRUE)
     indicator <- .bt_R2_large_sample(c(event$off, .bt_R2_log_sum(event$slab$log_mass)), n) - 1L
     G <- matrix(0, n, gates$K)
     on <- indicator == 1
     if(any(on)) G[on, ] <- .bt_R2_large_raw_draws(event$slab, sum(on))
-    if(any(!on)) G[!on, ] <- .bt_R2_large_raw_draws(.bt_R2_large_sizes(gates, draws = TRUE), sum(!on))
+    if(any(!on)){
+      off <- if(length(gates$dilution$off_pieces)) .bt_fi_sizes(gates, draws = TRUE, off = TRUE) else
+        .bt_R2_large_sizes(gates, draws = TRUE)
+      G[!on, ] <- .bt_R2_large_raw_draws(off, sum(!on))
+    }
   }
   out <- list()
   if(identical(spike$type, "beta")){
@@ -560,14 +587,25 @@
 
   rows <- list()
   for(core in prior_list){
-    if(!is.prior.R2_budget(core) || is.null(core$gates$dilution)) next
-    nodes <- .bt_R2_core_nodes(core)$open
+    info <- .bt_fi_info(core)
+    if(!is.null(info) && is.null(info$budget) && info$joint$omega > 0){
+      member <- info$joint$ordinary[[info$term]]
+      nodes <- member$node
+      terms <- info$term
+      owner <- member$owner
+    }else if(is.prior.R2_budget(core) && !is.null(core$gates$dilution)){
+      member <- NULL
+      nodes <- .bt_R2_core_nodes(core)$open
+      terms <- core$gates$gated
+      owner <- core$total_name
+    }else next
     for(i in seq_along(chains)){
       chain <- chains[[i]]
       if(!all(nodes %in% colnames(chain))) next
       open <- as.matrix(chain)[, nodes, drop = FALSE]
+      if(!is.null(member$presence)) open[, 1L] <- member$presence[open[, 1L]]
       rows[[length(rows) + 1L]] <- data.frame(
-        budget = core$total_name, term = gsub("__xXx__", ":", core$gates$gated, fixed = TRUE),
+        budget = owner, term = .bt_inline_display(gsub("__xXx__", ":", terms, fixed = TRUE)),
         chain = i, occupancy = colMeans(open), transitions = colSums(open[-1L, , drop = FALSE] !=
           open[-nrow(open), , drop = FALSE]), row.names = NULL
       )

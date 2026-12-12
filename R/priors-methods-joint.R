@@ -151,14 +151,21 @@ NULL
 .rng_spike_and_slab_parts <- function(prior, n, transform_factor_samples = TRUE,
                                       sample_components = FALSE){
 
-  inclusion_probability <- rng(.get_spike_and_slab_inclusion(prior), n)
+  info <- .bt_fi_info(prior)
+  if(is.null(info)){
+    inclusion_probability <- rng(.get_spike_and_slab_inclusion(prior), n)
+  }else{
+    joint <- .bt_fi_draws(info$joint, n)
+    inclusion_probability <- joint$rates[[info$term]]
+  }
   if(!is.numeric(inclusion_probability) || !is.null(dim(inclusion_probability)) ||
      length(inclusion_probability) != n ||
      anyNA(inclusion_probability) || any(!is.finite(inclusion_probability)) ||
      any(inclusion_probability < 0 | inclusion_probability > 1)){
     stop("'prior_inclusion' must generate scalar probabilities within 0 and 1.", call. = FALSE)
   }
-  inclusion <- stats::rbinom(n, size = 1, prob = inclusion_probability)
+  inclusion <- if(is.null(info)) stats::rbinom(n, size = 1, prob = inclusion_probability) else
+    as.numeric(joint$G[, info$term])
   if(sample_components){
     return(list(inclusion = inclusion))
   }
@@ -259,6 +266,7 @@ rng.prior   <- function(x, n, ...){
 
   }else if(is.prior.mixture(prior)){
 
+    .bt_fi_require_marginal(prior)
     components <- .rng_mixture_components(attr(prior, "prior_weights"), n)
 
     if(sample_components)

@@ -43,7 +43,7 @@ mean.prior   <- function(x, ...){
 
   if(is.prior.spike_and_slab(x)){
 
-    inclusion_mean <- mean(.get_spike_and_slab_inclusion(x))
+    inclusion_mean <- .bt_fi_probability(x)
     # inclusion 0 (the spike alone) has the mean 0 whatever the slab (a Cauchy
     # slab has no mean: NaN * 0)
     m <- if(isTRUE(inclusion_mean == 0)) 0 else mean(.get_spike_and_slab_variable(x)) * inclusion_mean
@@ -246,7 +246,7 @@ var.prior   <- function(x, ...){
 
   if(is.prior.spike_and_slab(x)){
 
-    inclusion_mean <- mean(.get_spike_and_slab_inclusion(x))
+    inclusion_mean <- .bt_fi_probability(x)
     if(isTRUE(inclusion_mean == 0)){
       # the spike alone, whatever the slab
       var <- 0

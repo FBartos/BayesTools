@@ -553,6 +553,9 @@ JAGS_add_priors           <- function(syntax, prior_list){
   prior_inclusion_list <- list(.get_spike_and_slab_inclusion(prior))
   names(prior_variable_list)  <- paste0(parameter_name, "_variable")
   names(prior_inclusion_list) <- paste0(parameter_name, "_inclusion")
+  if(!is.null(.bt_fi_info(prior))){
+    return(.bt_fi_spike_syntax(prior, parameter_name, prior_variable_list, numeric_literals))
+  }
 
   syntax <- paste0(
     .JAGS_add_priors.fun(prior_variable_list, numeric_literals),
@@ -630,7 +633,9 @@ JAGS_add_priors           <- function(syntax, prior_list){
 
     prior_weights    <- attr(prior_list, "prior_weights")
     .check_mixture_prior_weights(prior_weights)
-    prior_weights <- if(numeric_literals){
+    prior_weights <- if(!is.null(.bt_fi_info(prior_list))){
+      .bt_fi_mixture_weights(prior_list)
+    }else if(numeric_literals){
       # JAGS draws from the weights it reads from these literals, which can
       # differ from the stored weights in the last digits
       literals <- vapply(prior_weights,.prior_ordered_format_number,character(1))

@@ -35,7 +35,9 @@
 #' applies when \code{formula_scale} standardizes the predictor, which makes
 #' it numeric. Otherwise convert the predictor to a factor or to numeric 0/1.
 #' @param prior_list named list of prior distribution of parameters specified within
-#' the \code{formula}. The name \code{"intercept"} is reserved for the intercept:
+#' the \code{formula}. A named [formula_inclusion()] entry can gate whole
+#' terms and apply dilution jointly with existing inclusion priors.
+#' The name \code{"intercept"} is reserved for the intercept:
 #' no other predictor or prior name may contain the substring \code{"intercept"}.
 #' When suppressing the intercept in the formula, an
 #' "intercept" prior can be explicitly specified; otherwise,
@@ -674,6 +676,8 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   if(!is.data.frame(data))
     stop("'data' must be a data.frame")
   check_list(prior_list, "prior_list")
+  selection <- .bt_fi_declarations(prior_list)
+  if(length(selection)) prior_list[names(selection)] <- NULL
   .JAGS_formula_check_prior_list(prior_list)
   .bt_check_improper_formula_prior_list(prior_list, parameter, data, formula)
   .bt_check_prior_random(prior_random, allow_NULL = TRUE)
@@ -973,6 +977,9 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
     prior_list[[term]] <- .JAGS_formula_canonicalize_none_prior(
       prior_list[[term]]
     )
+  }
+  if(length(selection)){
+    prior_list <- .bt_fi_assign(prior_list, selection, model_terms, R2_budgets)
   }
 
   # check that all predictors have a prior distribution
@@ -1398,6 +1405,16 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   g_binding <- .bt_g_binding(prior_list, parameter, model_matrix, terms_indexes, model_terms, JAGS_data)
   prior_list <- g_binding$priors
   JAGS_data <- g_binding$data
+  joint <- FALSE
+  if(length(selection) || length(R2_budgets)){
+    context <- .bt_R2_dilution_multiplier_context(
+      prior_list = c(model_prior_list, stats::setNames(Filter(is.prior, prior_list),
+                                                       paste0(parameter, "_", names(Filter(is.prior, prior_list))))),
+      data = multiplier_data, rebuild = rebuild, parameter = parameter)
+    plan <- .bt_fi_plan(prior_list, selection, parameter, model_terms, R2_budgets, context)
+    joint <- plan$joint
+    R2_budgets <- plan$budgets
+  }
   # bind the R-squared budgets to the design: coefficient maps, Beta shapes,
   # and the total and allocation priors of each budget
   R2_random_split <- NULL
@@ -1418,16 +1435,21 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
       # budget: the priors of the fit and of this formula's terms, and the
       # model data (unknown to JAGS_formula() alone); a rebuild replays the
       # fitted laws
-      multiplier_context = .bt_R2_dilution_multiplier_context(
-        prior_list = c(model_prior_list, stats::setNames(Filter(is.prior, prior_list),
-                                                         paste0(parameter, "_", names(Filter(is.prior, prior_list))))),
-        data = multiplier_data, rebuild = rebuild, parameter = parameter)
+      multiplier_context = context
     )
     R2_random_split <- attr(prior_list, "R2_random_split", exact = TRUE)
     attr(prior_list, "R2_random_split") <- NULL
     # the constants of diluted budgets reach JAGS as
     # formula data, like the design columns
     JAGS_data <- .bt_R2_dilution_jags_data(JAGS_data, prior_list, parameter)
+  }
+  if(joint){
+    prior_list <- .bt_fi_bind(prior_list, selection, R2_budgets, parameter, model_terms, terms_indexes,
+                              model_matrix, R2_weights, context, plan$omega)
+    constants <- .bt_fi_constants(prior_list)
+    clashes <- intersect(names(constants), c(names(JAGS_data), paste0(parameter, "_", names(prior_list))))
+    if(length(clashes)) .bt_fi_stop("The formula already uses inclusion node '", clashes[[1L]], "'.")
+    JAGS_data <- c(JAGS_data, constants)
   }
   if(fixed_only){
     fixed_priors <- Filter(is.prior, prior_list)
@@ -1888,6 +1910,7 @@ JAGS_formula <- function(formula, parameter, data, prior_list, formula_scale = N
   # assignments that end the syntax of a marginalized block have no newline.
   output$formula_syntax <- paste0(
     .bt_deterministic_node_emit(.bt_dnode_linear_predictor(output$formula_design)),
+    .bt_fi_record(output$prior_list)$tilt,
     paste0(random_syntax, collapse = "\n"),
     collapse = "\n"
   )

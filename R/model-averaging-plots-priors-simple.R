@@ -21,21 +21,21 @@
   # dispatching for spike and slab priors
   if(length(prior_list) == 1 && is.prior.spike_and_slab(prior_list[[1]])){
 
-    prior_inclusion   <- .get_spike_and_slab_inclusion(prior_list[[1]])
+    probability       <- .bt_fi_probability(prior_list[[1]])
     prior_variable    <- .get_spike_and_slab_variable(prior_list[[1]])
 
-    if(mean(prior_inclusion) < 1 && mean(prior_inclusion) > 0){
+    if(probability < 1 && probability > 0){
       # create a dummy list for the simple mixture
-      prior_null                        <- prior("spike", list(0), prior_weights = 1-mean(prior_inclusion))
-      prior_variable[["prior_weights"]] <- mean(prior_inclusion)
+      prior_null                        <- prior("spike", list(0), prior_weights = 1 - probability)
+      prior_variable[["prior_weights"]] <- probability
 
       prior_list <- list(
         prior_variable,
         prior_null
       )
-    }else if(mean(prior_inclusion) >= 1){
+    }else if(probability >= 1){
       prior_list <- list(prior_variable)
-    }else if(mean(prior_inclusion) <= 0){
+    }else if(probability <= 0){
       prior_list <- list(prior("spike", list(0)))
     }
   }
@@ -252,7 +252,7 @@
 .plot_prior_list_bernoulli_atoms <- function(prior_list){
 
   if(is.prior.mixture(prior_list)){
-    class(prior_list) <- NULL
+    prior_list <- .plot_prior_mixture_components(prior_list)
   }else if(is.prior(prior_list)){
     prior_list <- list(prior_list)
   }
@@ -278,6 +278,18 @@
     atoms
   }))
 }
+.plot_prior_mixture_components <- function(prior){
+
+  if(is.null(.bt_fi_info(prior))){
+    class(prior) <- NULL
+    return(prior)
+  }
+  if(is.prior.spike_and_slab(prior)) return(.plot_prior_spike_and_slab_components(prior))
+  .bt_fi_require_marginal(prior)
+  weights <- attr(prior, "prior_weights", exact = TRUE)
+  lapply(seq_along(prior), function(i) .model_probability_split_prior(prior, prior[[i]], weights[i]))
+}
+
 .simplify_prior_list <- function(prior_list){
 
   # as_mixed_priors stores non-listed priors
@@ -285,7 +297,7 @@
   if(is.prior.spike_and_slab(prior_list)){
     prior_list <- .plot_prior_spike_and_slab_components(prior_list)
   }else if(is.prior.mixture(prior_list)){
-    class(prior_list) <- NULL
+    prior_list <- .plot_prior_mixture_components(prior_list)
   } else if(is.prior(prior_list)){
     prior_list <- list(prior_list)
   }
@@ -364,7 +376,7 @@
 
   # The components of a spike-and-slab mixture carry unit weights; the
   # inclusion probability lives in the inclusion prior.
-  inclusion <- mean(.get_spike_and_slab_inclusion(prior))
+  inclusion <- .bt_fi_probability(prior)
   if(!is.finite(inclusion) || inclusion < 0 || inclusion > 1){
     stop("Spike-and-slab inclusion prior must have a finite mean in [0, 1].", call. = FALSE)
   }
