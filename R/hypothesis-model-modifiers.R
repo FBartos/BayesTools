@@ -23,6 +23,9 @@
     }
     .bt_apply_modifiers_gated_check(row)
     .bt_apply_modifiers_undefined_check(row)
+    if(any(vapply(m$declarations, function(d){
+      identical(d$type, "state") && .bt_formula_multiplier_is_expression(d$name)
+    }, logical(1)))) refuse()
     if(identical(m$route, "basis") && identical(row$role, "fixed_coefficient")){
       # The intercept is already expressed in response units. The same
       # holds for an unmodified target receiving a centering shift.
@@ -37,9 +40,8 @@
         next
       }
     }
-    if(length(m$declarations) != 1L) refuse()
+    if(length(m$declarations) != 1L) return(list(joint = TRUE))
     d <- m$declarations[[1L]]
-    if(identical(d$type, "state") && .bt_formula_multiplier_is_expression(d$name)) refuse()
     k <- .bt_formula_multiplier_constant(d, .bt_apply_modifiers_constants(fit, row$formula_parameter))
     if(!is.null(k)){
       scale <- if(isTRUE(m$sign)) sign(k) else if(isTRUE(m$sd)) abs(k)^m$power else k
@@ -55,7 +57,7 @@
   }
   if(!length(factors)) return(list(scale = 1))
   factors <- unique(factors)
-  if(length(factors) != 1L) refuse()
+  if(length(factors) != 1L) return(list(joint = TRUE))
   factors[[1L]]
 }
 
@@ -81,12 +83,14 @@
     if(!is.call(expr)) return(expr)
     as.call(c(list(expr[[1L]]), lapply(as.list(expr)[-1L], rescale)))
   }
+  dependent <- isTRUE(multiplier$joint)
+  nested <- FALSE
   convert <- function(side){
     if(identical(side$type, "unconstrained")) return(side)
     expr <- .bt_hypothesis_node_language(side$expression)
     if(identical(side$type, "region")){
       if(is.null(k)){
-        if(!isTRUE(multiplier$positive) || !homogeneous(expr)) refuse()
+        if(!isTRUE(multiplier$positive) || !homogeneous(expr)) dependent <<- TRUE
       }else{
         side$expression <- .bt_hypothesis_ast_node(rescale(expr))
       }
@@ -95,7 +99,7 @@
       if(is.null(form)) refuse()
       shift <- form$constant / form$divisor
       if(is.null(k)){
-        if(side$value != shift) refuse()
+        if(side$value != shift) dependent <<- TRUE else nested <<- TRUE
       }else{
         side$value <- shift + (side$value - shift) / k
         if(!is.finite(side$value)) refuse()
@@ -106,10 +110,131 @@
   statement <- plan$hypothesis$statements[[1L]]
   statement$left <- convert(statement$left)
   statement$right <- if(statement$explicit) convert(statement$right) else .bt_hypothesis_complement_side(statement$left)
+  if(dependent){
+    if(nested && !isTRUE(multiplier$joint)){
+      # For x = 0 vs x > c, the point still tests the nested model.
+      # Only the region needs the posterior and prior of the product.
+      if(!plan$region || plan$selected$entry$role %in% c("formula_coefficient_group", "R2_factor_levels")) refuse()
+      plan$nested_modifier <- TRUE
+      plan$applied_region <- TRUE
+      return(plan)
+    }
+    plan$applied_law <- TRUE
+    return(plan)
+  }
   statement$source <- .bt_hypothesis_render_statement(statement)
   plan$hypothesis$statements[[1L]] <- statement
   plan$refs <- hypothesis_parse_point_reference(plan$hypothesis, allow_compound = TRUE)
   plan$modifier_scale <- k
   plan$nested_modifier <- is.null(k) && nrow(plan$refs) > 0L
   plan
+}
+
+# Collapse a comparison of levels to a single fitted projection before
+# evaluating its multiplier. The levels of a factor share the same gate,
+# scale and coding coordinates. Drawing their marginal priors separately
+# would change the distribution of a contrast.
+.hypothesis_applied_projection <- function(plan, fit, metadata){
+
+  parameter <- plan$parameter
+  levels <- .hypothesis_model_plan_term_levels(metadata, plan$selected$entry)
+  ast <- .hypothesis_model_catalog_levels(plan$hypothesis, parameter, levels$level)
+  forms <- .hypothesis_model_R2_statement_forms(ast$statements[[1L]], parameter)
+  unavailable <- function() .bt_apply_modifiers_unsupported("hypothesis_BF()",
+    paste0("the applied statement on '", parameter, "' requires a joint law of its levels"))
+  if(!length(forms) || any(!lengths(lapply(forms, `[[`, "coefficients")))) unavailable()
+  if(!.hypothesis_model_R2_one_combination(forms)){
+    if(plan$point) unavailable()
+    forms <- lapply(forms, .hypothesis_model_R2_canonical_form)
+    if(any(vapply(forms, is.null, logical(1))) || !.hypothesis_model_R2_one_combination(forms)) unavailable()
+  }
+  coefficients <- forms[[1L]]$coefficients
+  index <- match(names(coefficients), levels$level)
+  if(anyNA(index)){
+    .hypothesis_model_stop(.hypothesis_model_unknown_level_refusal(names(coefficients)[is.na(index)][[1L]], plan$label))
+  }
+  catalog <- parameter_catalog(fit, transform_scaled = plan$transform_scaled)
+  q <- catalog$quantities
+  rows <- q[match(levels$quantity_id[index], q$quantity_id), , drop = FALSE]
+  weights <- lapply(rows$extraction_key, function(key){
+    stats::setNames(as.numeric(key$weights), key$dependencies)
+  })
+  weights <- .hypothesis_linear_target_combine_weights(stats::setNames(weights, names(coefficients)), coefficients)
+  weights <- weights[weights != 0]
+  if(!length(weights)) .hypothesis_model_stop(.hypothesis_model_plan_fixed_refusal(plan$label))
+  row <- rows[1L, , drop = FALSE]
+  row$extraction_key <- I(list(list(type = "factor_level", dependencies = names(weights), weights = unname(weights))))
+  row$quantity_id <- paste0("BayesToolsHypothesis::applied_", rlang::hash(weights))
+  row$canonical_name <- parameter
+  row$status <- "derived"
+  row$fixed_value <- NA_real_
+  row$support <- I(list(NULL))
+  row <- .bt_parameter_applied_quantities(fit, row, if(plan$transform_scaled) "original" else "fitted")
+  list(row = row, hypothesis = .hypothesis_model_R2_rewrite(ast, forms, function(form) paste0("`", parameter, "`")))
+}
+
+.hypothesis_model_plan_applied <- function(plan, provider, metadata, cache){
+
+  fit <- provider$fit
+  entry <- plan$selected$entry
+  plan$kind <- plan$route <- "scalar"
+  plan$group <- paste("applied", plan$parameter, sep = "\r")
+  catalog <- parameter_catalog(fit, transform_scaled = plan$transform_scaled, apply_modifiers = TRUE)
+  if(entry$role %in% c("formula_coefficient_group", "R2_factor_levels")){
+    projection <- .hypothesis_applied_projection(plan, fit, metadata)
+    row <- projection$row
+    plan$hypothesis <- projection$hypothesis
+    plan$refs <- hypothesis_parse_point_reference(plan$hypothesis, allow_compound = TRUE)
+  }else{
+    row <- catalog$quantities[match(entry$quantity_id, catalog$quantities$quantity_id), , drop = FALSE]
+    plan$refusal <- .hypothesis_model_plan_direct_refusal(plan)
+    if(!is.null(plan$refusal)) return(plan)
+  }
+  if(.hypothesis_model_plan_quantity_fixed(row$status, row$fixed_value)){
+    plan$refusal <- .hypothesis_model_plan_fixed_refusal(plan$label)
+    return(plan)
+  }
+  selection <- .bt_parameter_selection_new(catalog, row)
+  source <- if(plan$transform_scaled) fit else .bt_parameter_fitted_fit(fit)
+  plan$group <- paste(plan$group, row$quantity_id, sep = "\r")
+  extract <- function(conditional){
+    key <- paste(plan$group, plan$transform_scaled, conditional, plan$n_samples, sep = "\r")
+    .hypothesis_model_plan_cached(cache, key, function(){
+      tryCatch({
+        posterior <- .bt_parameter_mixed_posterior(source, selection, conditional, n_grid = plan$n_samples)
+        .hypothesis_model_measure_check(posterior, "prior_density")
+        posterior
+      }, BayesTools_formula_measure_unavailable = identity,
+         BayesTools_R2_density_unavailable = identity,
+         BayesTools_no_inclusion_event = identity,
+         BayesTools_no_defined_posterior_draws = identity)
+    })
+  }
+  posterior <- extract(plan$conditional)
+  if(inherits(posterior, "BayesTools_no_inclusion_event") && !identical(posterior$event_probability, 0)){
+    plan$conditional <- FALSE
+    posterior <- extract(FALSE)
+  }
+  if(inherits(posterior, "condition")){
+    plan$refusal <- .hypothesis_model_refusal_from_condition(posterior)
+    return(plan)
+  }
+  plan$draws <- list(posterior = posterior)
+  plan$prior_density <- posterior_metadata(posterior, "prior_density")
+  plan$support <- .hypothesis_model_plan_support_bounds(posterior)
+  plan$targets <- .hypothesis_model_plan_point_targets(plan, provider, plan$prior_density,
+    atoms = posterior_metadata(posterior, "atoms"), support = plan$support,
+    description = paste0("applied coefficient '", plan$parameter, "'"))
+  refusal <- .hypothesis_applied_kde_refusal()
+  plan$method_refusals <- list(ordinate = refusal, normal = refusal)
+  plan
+}
+
+.hypothesis_applied_kde_refusal <- function(){
+  .hypothesis_model_refusal(paste0(
+    "A point on a coefficient with a stochastic formula multiplier has no conditional ordinate. ",
+    "Explicitly set density_method = 'KDE' to estimate the posterior density from draws, ",
+    "which can be less accurate, especially in the tails."),
+    condition = c("BayesTools_hypothesis_explicit_KDE", "BayesTools_hypothesis_method",
+                  "BayesTools_hypothesis_unavailable"))
 }

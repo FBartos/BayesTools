@@ -312,6 +312,7 @@
 
   out <- .hypothesis_BF_draws(
     posterior      = posterior,
+    region_posterior = plan$region_posterior,
     hypothesis     = hypothesis,
     parameter      = plan[["parameter"]],
     logBF          = logBF,
@@ -1195,8 +1196,16 @@
 #'   and its reported densities. With a sampled multiplier, a point at zero
 #'   tests the declared coefficient when the common multiplier is nonzero
 #'   almost surely. A homogeneous region also requires a positive multiplier
-#'   almost surely. Statements that depend on the sampled multiplier are
-#'   refused (class \code{BayesTools_apply_modifiers_unsupported}).
+#'   almost surely. Other statements use the draws and prior law of the
+#'   applied quantity when available. They are undefined under an improper
+#'   multiplier prior. In a direct comparison of a nested zero point with
+#'   a region, only the region uses the applied law. A point that depends
+#'   on the stochastic multiplier requires
+#'   explicitly setting \code{density_method = "KDE"} because there is no
+#'   conditional ordinate for that product. Kernel estimates can be less
+#'   accurate, especially away from the bulk of the posterior. An omitted
+#'   method, \code{NULL} or another estimator is refused with class
+#'   \code{BayesTools_hypothesis_explicit_KDE}.
 #'   The model's [hypothesis_provider()] must declare the capability
 #'   (\code{apply_modifiers_capable}; class
 #'   \code{BayesTools_apply_modifiers_provider}); a model without a modifier
@@ -1359,6 +1368,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
     stop("'parameter' is used by marginal-means providers only.", call. = FALSE)
   }
 
+  explicit_kde <- length(density_method) == 1L && isTRUE(toupper(density_method) == "KDE")
   density_method <- .hypothesis_model_density_method(
     density_method, .hypothesis_model_density_methods(provider)
   )
@@ -1395,6 +1405,12 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       vapply(plans, .hypothesis_model_plan_source, character(1))
     refusals <- list()
     for (i in seq_along(plans)) {
+      # The selected default can itself be KDE. It is not consent to use
+      # that approximation for a point on a stochastic product. Keep this
+      # distinction outside the cached, method-independent plans.
+      if(isTRUE(plans[[i]]$applied_law) && isTRUE(plans[[i]]$point) && !explicit_kde){
+        plans[[i]]$source_refusals[[backend$type]] <- .hypothesis_applied_kde_refusal()
+      }
       if(display_densities && isTRUE(plans[[i]][["nested_modifier"]])){
         .bt_apply_modifiers_unsupported("hypothesis_BF()", paste0(
           "the nested null of '", plans[[i]][["parameter"]],

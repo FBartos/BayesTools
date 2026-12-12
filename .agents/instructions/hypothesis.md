@@ -15,8 +15,12 @@ changes thresholds and the two reported ordinates by the density Jacobian.
 For a nested zero point with a sampled multiplier, the declared ordinates
 give the nested-model Bayes factor. An explicit request to display the
 applied ordinates is refused because the two laws can differ at zero.
-An unresolved dependence on a sampled multiplier is refused with
-`BayesTools_apply_modifiers_unsupported`. The default remains `FALSE`.
+Other scalar statements and linear level contrasts use the applied
+posterior and its contribution law. A nonzero point involving a stochastic
+multiplier needs an explicit `density_method = "KDE"` request. Consumers
+must preserve that distinction when choosing a provider default. Region
+tests use the applied law without a display grid. An improper multiplier
+prior makes prior-dependent tests unavailable. The default remains `FALSE`.
 
 ## Files
 

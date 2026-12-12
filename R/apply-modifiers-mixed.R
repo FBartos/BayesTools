@@ -16,6 +16,9 @@
 
 .bt_applied_mixed_finish <- function(out, fit, raw, original, n_grid, event){
 
+  # Conditional rows are a subset of the chains, so their original MCMC
+  # start/end no longer describe the matrix supplied to the catalog.
+  if(length(event$conditional)) raw <- .bt_draws_plain(raw)
   catalog <- parameter_catalog(fit, transform_scaled = original, apply_modifiers = TRUE)
   columns <- .bt_applied_mixed_quantities(fit, catalog)
   context <- .bt_applied_prior_context(fit, n_grid, condition_event = event)

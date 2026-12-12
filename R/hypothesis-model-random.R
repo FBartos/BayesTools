@@ -127,6 +127,7 @@
 
   out <- .hypothesis_BF_draws(
     posterior      = posterior,
+    region_posterior = plan$region_posterior,
     hypothesis     = hypothesis,
     parameter      = parameter,
     logBF          = logBF,

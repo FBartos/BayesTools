@@ -75,13 +75,18 @@
   if(!is.null(prior$functional_L)){
     if(.bt_R2_term_has_core(prior)){
       spec <- .bt_R2_term_gated_specs(prior, prior$functional_L)
+      if(!is.null(prior$applied_scale)){
+        for(i in seq_along(spec$specs)) spec$specs[[i]]$applied_scale <- prior$applied_scale
+      }
       if(isTRUE(prior$gated_slab)){
         spec$weights <- spec$weights / sum(spec$weights)
         spec$atom <- 0
       }
       return(spec)
     }
-    return(.bt_R2_term_functional(prior, prior$functional_L))
+    spec <- .bt_R2_term_functional(prior, prior$functional_L)
+    spec$applied_scale <- prior$applied_scale
+    return(spec)
   }
   rows <- .bt_R2_marginal_rows(prior)
   rows <- rows[rowSums(abs(rows)) > 0, , drop = FALSE]
@@ -179,6 +184,7 @@
 .bt_R2_rng <- function(prior, n, transform_factor_samples = TRUE){
 
   values <- if(.bt_R2_term_has_core(prior)) .bt_R2_gated_term_rng(prior, n) else .bt_R2_term_rng(prior, n)
+  if(!is.null(prior$applied_scale)) values <- values * rng(prior$applied_scale, n)
   if(!is.null(prior$functional_L)){
     return(as.vector(matrix(values, nrow = n) %*% prior$functional_L))
   }
@@ -321,7 +327,7 @@
     }else{
       .bt_R2_spec_quantile(.bt_R2_marginal_spec(prior), as.vector(value))
     },
-    mean = .bt_R2_term_mean(prior),
+    mean = if(!is.null(prior$applied_scale) && !is.finite(mean(prior$applied_scale))) NaN else .bt_R2_term_mean(prior),
     var = .bt_R2_spec_variance(.bt_R2_marginal_spec(prior)),
     stop("Internal R2 prior method '", method, "' is unknown.", call. = FALSE)
   )

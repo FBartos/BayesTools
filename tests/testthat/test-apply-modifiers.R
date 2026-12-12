@@ -1628,15 +1628,122 @@ test_that("applied hypotheses use invariant statements and rescale numeric thres
     expect_error(bf(h, densities = TRUE), "declared ordinates", class = "BayesTools_apply_modifiers_unsupported")
   }
   expect_true(any(hypothesis_quantities(fit, apply_modifiers = TRUE)$direction_test))
-  expect_error(bf("x > 0.1"), class = "BayesTools_apply_modifiers_unsupported")
-  expect_error(bf("f[b] > f[c] + 0.5"), class = "BayesTools_apply_modifiers_unsupported")
-  expect_error(bf("x = 0.2"), class = "BayesTools_apply_modifiers_unsupported")
   old <- bf("z = 0.3", FALSE, densities = TRUE)
   new <- bf("z = 0.6", densities = TRUE)
   expect_identical(attr(old, "raw_BF"), attr(new, "raw_BF"))
   expect_equal(new$prior_density, old$prior_density / 2)
   expect_equal(new$posterior_density, old$posterior_density / 2)
   expect_identical(attr(bf("z > 0.2 & z < 2"), "raw_BF"), attr(bf("z > 0.1 & z < 1", FALSE), "raw_BF"))
+})
+
+test_that("a stochastic multiplier requires explicit KDE only for applied points", {
+
+  fit <- am_fits()$applied
+  for(fun in list(hypothesis_BF, hypothesis_BF_model)){
+    expect_error(fun(fit, "x = 0.2", apply_modifiers = TRUE), class = "BayesTools_hypothesis_explicit_KDE")
+    expect_error(fun(fit, "x = 0.2", density_method = NULL, apply_modifiers = TRUE),
+                 class = "BayesTools_hypothesis_explicit_KDE")
+    expect_error(fun(fit, "x = 0.2", density_method = "normal", apply_modifiers = TRUE),
+                 class = "BayesTools_hypothesis_explicit_KDE")
+    point <- fun(fit, "x = 0.2", density_method = "KDE", apply_modifiers = TRUE,
+                 include_densities = TRUE, include_method = TRUE)
+    expect_match(point$method, "KDE")
+    expect_equal(point$prior_density, besselK(0.1, 0) / (2 * pi), tolerance = 1e-6)
+    # Neither a previous explicit request nor a mixed call opts in.
+    expect_error(fun(fit, c("x = 0", "x = 0.2"), apply_modifiers = TRUE),
+                 class = "BayesTools_hypothesis_explicit_KDE")
+    expect_error(fun(fit, "x < 0.2 vs x = 0.2 vs x > 0.2", apply_modifiers = TRUE),
+                 class = "BayesTools_hypothesis_explicit_KDE")
+  }
+  backend <- hypothesis_density_backend(name = "modifierOrdinate", type = "ordinate",
+    attach = function(posterior, request, control, cache) stop("unexpected ordinate call"))
+  register_hypothesis_density_backend(backend)
+  withr::defer(unregister_hypothesis_density_backend(backend$name))
+  expect_error(hypothesis_BF(fit, "x = 0.2", density_method = backend$name, apply_modifiers = TRUE),
+               class = "BayesTools_hypothesis_explicit_KDE")
+  region <- function(h) hypothesis_BF(fit, h, apply_modifiers = TRUE, include_probabilities = TRUE)
+  threshold <- region("x > 0.1")
+  upper <- stats::integrate(function(s) 2 * stats::dnorm(s, sd = 2) * stats::pnorm(-0.1 / s),
+                            0, Inf, rel.tol = 1e-9)$value
+  expect_equal(threshold$prior_prob_alt, upper, tolerance = 1e-6)
+  expect_equal(threshold$posterior_prob_alt, mean(am_draws(fit, "mu_x", FALSE, TRUE) > 0.1))
+  # In the transitive comparison the point part is the declared nested
+  # test and only the interval part uses the applied distribution.
+  point <- attr(hypothesis_BF(fit, "x = 0 vs unconstrained"), "raw_BF")
+  region_bf <- threshold$posterior_prob_alt / threshold$prior_prob_alt
+  expect_equal(attr(region("x = 0 vs x > 0.1"), "raw_BF"), point / region_bf)
+  expect_equal(attr(region("x > 0.1 vs x = 0"), "raw_BF"), region_bf / point)
+  contrast <- region("f[b] > f[c] + 0.5")
+  difference <- am_draws(fit, "mu_f[b]", FALSE, TRUE) - am_draws(fit, "mu_f[c]", FALSE, TRUE)
+  expect_equal(contrast$posterior_prob_alt, mean(difference > 0.5))
+  expect_error(region("abs(x) > 0.1"), class = "BayesTools_formula_measure_unavailable")
+})
+
+test_that("a budget projection mixes its declared law over the residual scale and keeps gate masses", {
+
+  # With a single predictor, total Beta(1/2, 3/2), the declared slope
+  # has the law of t(3) / sqrt(3), divided by the design population SD.
+  for(gated in c(FALSE, TRUE)){
+    budget <- prior_R2(total = prior("beta", list(0.5, 1.5)),
+                       inclusion = if(gated) prior("spike", list(0.5)))
+    fit <- am_fit(~ x, list(intercept = prior("normal", list(0, 1)), R2 = budget),
+                  prior_list = list(sigma = prior("uniform", list(0.5, 2))))
+    for(original in c(FALSE, TRUE)){
+      divisor <- sqrt(59 / 60) * if(original) stats::sd(am_data$data$x) else 1
+      scale <- sqrt(3) * divisor
+      at <- function(x) stats::integrate(function(s) stats::dt(x * scale / s, df = 3) * scale / s,
+                                         0.5, 2)$value / 1.5
+      above <- stats::integrate(function(s) stats::pt(-0.1 * scale / s, df = 3), 0.5, 2)$value / 1.5
+      selection <- am_resolve(fit, "mu_x", original, TRUE)
+      law <- parameter_prior_density(fit, selection, n_grid = 128)
+      open <- if(gated) 0.5 else 1
+      expect_equal(sum(law$points$p), 1 - open)
+      for(x in c(0, 0.2)){
+        ordinate <- prior_density_ordinate(law, x)
+        expect_true(ordinate$exact)
+        expect_equal(exp(ordinate$log_density), open * at(x), tolerance = 1e-7)
+      }
+      result <- function(h, conditional = TRUE, densities = FALSE){
+        hypothesis_BF(fit, h, apply_modifiers = TRUE, transform_scaled = original, conditional = conditional,
+                      density_method = "KDE", include_densities = densities, include_probabilities = TRUE)
+      }
+      expect_equal(result("x > 0.1")$prior_prob_alt, above, tolerance = 1e-7)
+      expect_equal(result("x > 0.1", FALSE)$prior_prob_alt, open * above, tolerance = 1e-7)
+      expect_equal(result("x = 0.2", densities = TRUE)$prior_density, at(0.2), tolerance = 1e-7)
+      expect_identical(attr(result("x = 0"), "raw_BF"),
+                       attr(hypothesis_BF(fit, "x = 0", transform_scaled = original), "raw_BF"))
+      region <- result("x > 0.1")
+      transitive <- result("x = 0 vs x > 0.1")
+      expect_equal(attr(transitive, "raw_BF"), region$prior_prob_alt /
+                   (region$posterior_prob_alt * attr(result("x = 0"), "raw_BF")))
+      mixed <- as_mixed_posteriors(fit, "mu_x", conditional = if(gated) "mu_x", transform_scaled = original,
+                                    apply_modifiers = TRUE, n_prior_samples = 128)
+      expected <- am_draws(fit, "mu_x", original, TRUE)
+      if(gated) expected <- expected[parameter_gate_states(fit, selection)$event]
+      am_expect_close(as.numeric(mixed$mu_x), expected)
+      conditioned <- posterior_metadata(mixed$mu_x, "prior_density")
+      expect_equal(exp(prior_density_ordinate(conditioned, 0.2)$log_density), at(0.2), tolerance = 1e-7)
+    }
+  }
+})
+
+test_that("a diffuse inverse-gamma multiplier has a finite plot range and an applied law", {
+
+  sigma <- prior("invgamma", list(0.01, 0.01))
+  attr(sigma, "init_range") <- c(0.9, 1.1)
+  fit <- am_fit(~ x, list(intercept = prior("normal", list(0, 1)), R2 = prior_R2()),
+                prior_list = list(sigma = sigma))
+  values <- parameter_plot_samples(fit, am_resolve(fit, "mu_x", FALSE, TRUE), transform_scaled = FALSE)
+  law <- posterior_metadata(values$mu_x, "prior_density")
+  # Direct integration over log sigma for a uniform budget total.
+  x <- 0.2
+  divisor <- sqrt(59 / 60)
+  height <- stats::integrate(function(t){
+    z <- x * divisor * exp(-t)
+    z / (1 + z^2)^2 * divisor * exp(-t) * stats::dgamma(0.01 * exp(-t), shape = 0.01) * 0.01 * exp(-t)
+  }, -30, 60, rel.tol = 1e-9)$value
+  expect_equal(exp(prior_density_ordinate(law, x)$log_density), height, tolerance = 1e-7)
+  expect_s3_class(plot_posterior(values, "mu_x", prior = TRUE, plot_type = "ggplot", n_points = 64), "ggplot")
 })
 
 test_that("a shifted applied coefficient uses the joint gates of its fitted contributions", {
@@ -1793,6 +1900,9 @@ test_that("an improper positive scale leaves sign and nested point hypotheses un
     expect_identical(attr(hypothesis_BF(fit, h, seed = 12, apply_modifiers = TRUE), "raw_BF"),
                      attr(hypothesis_BF(fit, h, seed = 12), "raw_BF"))
   }
+  expect_error(hypothesis_BF(fit, "x > 0.1", apply_modifiers = TRUE), class = "BayesTools_hypothesis_improper_prior")
+  expect_error(hypothesis_BF(fit, "x = 0.1", density_method = "KDE", apply_modifiers = TRUE),
+               class = "BayesTools_hypothesis_improper_prior")
   mixed <- as_mixed_posteriors(fit, "mu_x", apply_modifiers = TRUE, n_prior_samples = 128)
   expect_null(posterior_metadata(mixed$mu_x, "prior_density"))
   expect_warning(plot_posterior(mixed, "mu_x", prior = TRUE, plot_type = "ggplot"), "improper")
@@ -1984,8 +2094,17 @@ test_that("the state-dependent original-coefficient refusal stays under FALSE", 
   expect_match(conditionMessage(default), "state_dependent_map", fixed = TRUE)
   expect_identical(class(declared), class(default))
   expect_identical(conditionMessage(declared), conditionMessage(default))
+  # The applied target is sigma * beta_z - c * beta_xz. No common
+  # multiplier cancels, even at zero. Its conditional variance given
+  # sigma is sigma^2 + c^2.
   expect_error(hypothesis_BF_model(fit, "(mu) z = 0", transform_scaled = TRUE, seed = 1, apply_modifiers = TRUE),
-               class = "BayesTools_apply_modifiers_unsupported")
+               class = "BayesTools_hypothesis_explicit_KDE")
+  result <- hypothesis_BF_model(fit, "(mu) z = 0", transform_scaled = TRUE, seed = 1, apply_modifiers = TRUE,
+                                density_method = "KDE", include_densities = TRUE)
+  offset <- 2 * mean(am_data$data$x) / stats::sd(am_data$data$x)
+  height <- stats::integrate(function(s) 2 * stats::dnorm(s, sd = 2) *
+    stats::dnorm(0, sd = sqrt(s^2 + offset^2)), 0, Inf, rel.tol = 1e-9)$value
+  expect_equal(result$prior_density, height, tolerance = 1e-6)
   # the fitted-scale hypothesis is unaffected
   expect_s3_class(hypothesis_BF_model(fit, "(mu) z = 0", seed = 1), "BayesTools_hypothesis_BF")
 })
