@@ -105,6 +105,16 @@
   specs[[1L]]
 }
 
+# Only a bound scalar or an explicit projection has its own univariate
+# law. Gates with an atom are decomposed into their spike and slab first.
+.bt_R2_scalar_law <- function(prior){
+
+  is.prior.R2(prior) && isTRUE(prior$bound) &&
+    (!is.null(prior$functional_L) || (prior$d == 1L && !is.prior.factor(prior))) &&
+    is.null(prior$fixed_share_name) && !identical(.bt_R2_term_variance_source(prior)$kind, "parameter") &&
+    (isTRUE(prior$gated_slab) || !.bt_R2_term_closable(prior))
+}
+
 # Draws of the term coefficients (rows) through the registered node, from
 # draws of the budget total, the allocation, and the direction coordinates.
 .bt_R2_term_rng <- function(prior, n, parameter_name = "R2_term"){
