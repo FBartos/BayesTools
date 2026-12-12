@@ -2223,10 +2223,16 @@ applied modifiers read its declared row) and is read from the effective
 covariance of its two rows, which needs only the multipliers of the columns
 they combine, where the declared route reads every multiplier of the block
 (one whose pair has a JAGS data multiplier, which the declared route cannot
-read, is a modifier with the effective route); a multiple
-correlation (`cor_total`, sign invariant) has none on the fitted scale and is
-read from the effective covariance where the original scale mixes columns. A
-coordinate quantity whose dependencies are all declared multiplied columns
+read, is a modifier with the effective route). A multiple correlation
+(`cor_total`) is invariant to nonzero rescaling of either side. It uses
+the effective covariance where the original scale mixes columns and checks
+the effective SDs on either scale when a multiplier can vanish.
+An applied SD or variance that also depends on a sampled multiplier is
+composite in the catalog. Its extraction key keeps the declared source
+for `parameter_declared_prior()`. Missing values of required multipliers and
+products that overflow or lose a nonzero draw are refused with
+`BayesTools_formula_transform_unavailable`.
+A coordinate quantity whose dependencies are all declared multiplied columns
 (the total of an ordered prior, and the value coordinates of the components
 of a mixture or spike-and-slab prior or ordered total that the compiled nodes
 name, `.bt_dnode_prior_mixture()`, `.bt_dnode_ordered_total()`:

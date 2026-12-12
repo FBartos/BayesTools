@@ -672,6 +672,10 @@ test_that("a multiplier of a pair that is not certified nonzero leaves its corre
                  class = "BayesTools_apply_modifiers_unsupported")
     expect_error(parameter_draws(fit, selection, model_samples = samples[, colnames(samples) != "m", drop = FALSE]),
                  "'m'", class = "BayesTools_apply_modifiers_missing")
+    partial <- samples
+    partial[1L, "m"] <- NA_real_
+    expect_error(parameter_draws(fit, selection, model_samples = partial),
+                 class = "BayesTools_formula_transform_unavailable")
   }
 })
 
@@ -706,6 +710,29 @@ test_that("a multiplier of one side of a pair that is not certified nonzero leav
     am_expect_close(applied[!zero], am_draws(fit, name, scale)[!zero], 1e-10)
     expect_error(parameter_mixed_posterior(fit, am_resolve(fit, name, scale, TRUE), transform_scaled = scale),
                  class = "BayesTools_apply_modifiers_unsupported")
+  }
+})
+
+test_that("a multiple correlation is undefined when either applied SD is zero", {
+
+  sd_prior <- prior("normal", list(0, 0.1), list(0, Inf))
+  scaled <- am_scaled(sd_prior, "m")
+  for(side in c("intercept", "f", "both")){
+    block <- random_block(
+      sd = if(side == "both") scaled else sd_prior,
+      terms = if(side != "both") stats::setNames(list(scaled), side),
+      contrasts = c(f = "meandif"), parameterization = "noncentered")
+    fit <- am_fit_step(~ x + (1 + f | g), prior_random(g = block))
+    zero <- am_posterior(fit)[, "m"] == 0
+    expect_true(any(zero) && any(!zero))
+    name <- "(mu) cor_total(intercept,f)"
+    for(scale in c(FALSE, TRUE)){
+      applied <- am_draws(fit, name, scale, TRUE)
+      expect_identical(is.na(applied), unname(zero))
+      am_expect_close(applied[!zero], am_draws(fit, name, scale)[!zero])
+      expect_error(parameter_mixed_posterior(fit, am_resolve(fit, name, scale, TRUE), transform_scaled = scale),
+                   class = "BayesTools_apply_modifiers_unsupported")
+    }
   }
 })
 
@@ -1013,15 +1040,35 @@ test_that("the applied catalog has the identifiers of the declared one and names
     draws <- parameter_draws(fit, selection)
     expect_true(posterior_metadata(draws, "apply_modifiers"))
     expect_false(posterior_metadata(parameter_draws(fit, parameter_catalog_resolve(declared, "mu_x")), "apply_modifiers"))
-    # the declared prior is that of the declared parameter
-    expect_identical(parameter_declared_prior(fit, selection),
-                     parameter_declared_prior(fit, parameter_catalog_resolve(declared, "mu_x")))
+    expect_null(parameter_declared_prior(fit, selection))
+    # The applied SD and variance depend on sigma as well as the fitted SD.
+    # Their declared source still carries the original multiplier.
+    for(name in c("(mu) sd(x)", "(mu) var(x)")){
+      selected <- parameter_catalog_resolve(applied, name)
+      expect_identical(selected$quantities$source_type, "composite")
+      source <- scale || name == "(mu) var(x)"
+      original <- parameter_declared_prior(fit, parameter_catalog_resolve(declared, name), source = source)
+      expect_identical(attr(original, "multiply_by"), "sigma")
+      expect_identical(parameter_declared_prior(fit, selected, source = source), original)
+    }
   }
   # a number rescales the support, a parameter leaves it underived
   applied <- parameter_catalog(fit, apply_modifiers = TRUE)
   support <- stats::setNames(applied$quantities$support, applied$quantities$canonical_name)
   expect_null(support[["mu_x"]])
   expect_identical(parameter_catalog_schema()$modifiers, c("declared", "applied"))
+})
+
+test_that("applied variances refuse overflow and underflow of a nonzero multiplier", {
+
+  fit <- am_fits()$applied
+  selection <- am_resolve(fit, "(mu) var(x)", FALSE, TRUE)
+  samples <- am_posterior(fit)[1:2, , drop = FALSE]
+  for(value in c(1e160, 1e-170)){
+    samples[1L, "sigma"] <- value
+    expect_error(parameter_draws(fit, selection, model_samples = samples),
+                 "numeric range", class = "BayesTools_formula_transform_unavailable")
+  }
 })
 
 test_that("applied draws are marked on every chain and refused as supplied draws", {

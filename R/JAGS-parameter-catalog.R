@@ -1042,6 +1042,10 @@ parameter_draws.BayesTools_fit <- function(object, selection,
                                          setdiff(needed, found),
                                          declared = effective && !isTRUE(key$modifier$declared_law))
       }
+      if(effective && any(!is.finite(state))){
+        .bt_formula_transform_stop(paste0("The multiplier of the applied quantity '", quantities$canonical_name,
+                                          "' is not finite in some draws."), reason = "nonfinite_transform")
+      }
       modifier_state <- state
     }
     # (a multiplier that is also a sampled SD coordinate of the block stays a
