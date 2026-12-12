@@ -387,6 +387,7 @@
 
   out <- .hypothesis_BF_draws(
     posterior      = posterior,
+    region_posterior = plan$region_posterior,
     hypothesis     = hypothesis,
     parameter      = plan[["parameter"]],
     logBF          = logBF,
@@ -454,6 +455,7 @@
 
   out <- .hypothesis_BF_draws(
     posterior      = target[["posterior"]],
+    region_posterior = plan$region_posterior,
     hypothesis     = target[["hypothesis"]],
     parameter      = target[["parameter"]],
     logBF          = logBF,
@@ -1368,7 +1370,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
     stop("'parameter' is used by marginal-means providers only.", call. = FALSE)
   }
 
-  explicit_kde <- length(density_method) == 1L && isTRUE(toupper(density_method) == "KDE")
+  explicit_kde <- .hypothesis_explicit_kde(density_method)
   density_method <- .hypothesis_model_density_method(
     density_method, .hypothesis_model_density_methods(provider)
   )

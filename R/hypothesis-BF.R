@@ -246,6 +246,10 @@
 #' A point at zero with a common nonzero multiplier still tests the nested
 #' model on the declared coefficient, and a common positive multiplier
 #' also preserves signs and homogeneous level comparisons.
+#' Use the fit for a nested zero point or a variance point on a stochastic
+#' product. The extracted marginal alone does not supply the declared
+#' coefficient or the paired SD. Other point tests on the extracted
+#' product require explicitly requesting \code{density_method = "KDE"}.
 #' Linear-predictor targets, a coefficient without a prior of its own, and
 #' legacy standardization information without a declared coefficient
 #' transform draw the whole prior list. With standardization information, so
@@ -474,6 +478,7 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
   columns <- .hypothesis_BF_output_columns(
     hypothesis_ast, include_densities, include_probabilities, include_method
   )
+  .hypothesis_applied_extracted_check(posterior, hypothesis_ast, density_method)
   draws <- function() .hypothesis_BF_draws(
     posterior = posterior, prior = prior, hypothesis = hypothesis_ast,
     parameter = parameter, logBF = logBF, BF01 = BF01, seed = seed,
@@ -515,12 +520,14 @@ hypothesis_BF.default <- function(posterior, prior = NULL, hypothesis,
     parameter  = parameter
   ), sources, seq_along(statements))
   if(!is.null(region_posterior)){
-    regions <- .as_hypothesis_quantities(region_posterior, prior = NULL, statements = statements,
-                                         parameter = parameter)
+    statement <- region_posterior$statement
+    regions <- .as_hypothesis_quantities(region_posterior$posterior, prior = NULL, statements = list(statement),
+                                         parameter = region_posterior$parameter)
     if(length(quantities) != 1L || length(regions) != 1L){
       stop("Internal error: a nested point and applied region must have one scalar target.", call. = FALSE)
     }
     quantities[[1L]]$applied_region <- regions[[1L]]
+    quantities[[1L]]$applied_side <- if(statement$left$type == "region") statement$left else statement$right
   }
 
   rows <- list()

@@ -26,6 +26,9 @@
     if(any(vapply(m$declarations, function(d){
       identical(d$type, "state") && .bt_formula_multiplier_is_expression(d$name)
     }, logical(1)))) refuse()
+    if(length(m$declarations) > 1L && identical(.bt_applied_multiplier_kind(m), "joint")){
+      return(list(joint = TRUE))
+    }
     if(identical(m$route, "basis") && identical(row$role, "fixed_coefficient")){
       # The intercept is already expressed in response units. The same
       # holds for an unmodified target receiving a centering shift.
@@ -114,7 +117,7 @@
     if(nested && !isTRUE(multiplier$joint)){
       # For x = 0 vs x > c, the point still tests the nested model.
       # Only the region needs the posterior and prior of the product.
-      if(!plan$region || plan$selected$entry$role %in% c("formula_coefficient_group", "R2_factor_levels")) refuse()
+      if(!plan$region) refuse()
       plan$nested_modifier <- TRUE
       plan$applied_region <- TRUE
       return(plan)
@@ -187,6 +190,11 @@
     plan$refs <- hypothesis_parse_point_reference(plan$hypothesis, allow_compound = TRUE)
   }else{
     row <- catalog$quantities[match(entry$quantity_id, catalog$quantities$quantity_id), , drop = FALSE]
+    key <- row$extraction_key[[1L]]
+    if(plan$point && !isTRUE(plan$applied_region) &&
+       isTRUE(key$evaluator %in% c("sd_variance", "allocation_var"))){
+      return(.hypothesis_model_plan_applied_variance(plan, provider, catalog))
+    }
     plan$refusal <- .hypothesis_model_plan_direct_refusal(plan)
     if(!is.null(plan$refusal)) return(plan)
   }
@@ -222,12 +230,64 @@
   plan$draws <- list(posterior = posterior)
   plan$prior_density <- posterior_metadata(posterior, "prior_density")
   plan$support <- .hypothesis_model_plan_support_bounds(posterior)
+  if(isTRUE(plan$applied_region)) return(plan)
   plan$targets <- .hypothesis_model_plan_point_targets(plan, provider, plan$prior_density,
     atoms = posterior_metadata(posterior, "atoms"), support = plan$support,
     description = paste0("applied coefficient '", plan$parameter, "'"))
   refusal <- .hypothesis_applied_kde_refusal()
   plan$method_refusals <- list(ordinate = refusal, normal = refusal)
   plan
+}
+
+# The variance/SD pair uses the same positive change of coordinates as
+# for declared variances. Both the tested variance and its SD evaluation
+# must come from the applied catalog, separate from cached declared draws.
+.hypothesis_model_plan_applied_variance <- function(plan, provider, catalog){
+
+  random <- provider$random
+  random$mixed_posterior <- function(parameter, transform_scaled, conditional, selected){
+    selection <- parameter_catalog_resolve(catalog, parameter)
+    sample <- parameter_mixed_posterior(provider$fit, selection, conditional = conditional,
+      transform_scaled = transform_scaled, apply_modifiers = TRUE)
+    stats::setNames(list(sample), parameter)
+  }
+  random$support <- function(selected) c(0, Inf)
+  plan <- .hypothesis_model_plan_random(plan, provider, .hypothesis_model_plan_cache(), random = random)
+  plan$group <- paste("applied", plan$group, sep = "\r")
+  refusal <- .hypothesis_applied_kde_refusal()
+  plan$method_refusals <- list(ordinate = refusal, normal = refusal)
+  plan
+}
+
+# Extracted marginals retain the applied law, but do not carry the
+# declared posterior for a nested test or the paired SD of a variance.
+# Plain draws and unchanged quantities have no such provenance.
+.hypothesis_applied_extracted_check <- function(posterior, ast, density_method){
+
+  if(!is.numeric(posterior) || !.hypothesis_inherits_marginal_posterior(posterior)) return(invisible(NULL))
+  provenance <- attr(.bt_meta_get(posterior, "prior_density"), "parameter_prior_density", exact = TRUE)
+  if(!isTRUE(provenance$multiplier_kind %in% c("product", "joint"))) return(invisible(NULL))
+  for(statement in ast$statements){
+    for(side in statement[c("left", "right")]){
+      if(!side$type %in% c("point", "not_point")) next
+      expr <- .bt_hypothesis_node_language(side$expression)
+      form <- .hypothesis_affine_read(expr, .hypothesis_expression_symbols(expr))
+      nested <- identical(provenance$multiplier_kind, "product") &&
+        (is.null(form) || side$value == form$constant / form$divisor)
+      if(nested || isTRUE(provenance$variance)){
+        hypothesis_stop(paste0("An extracted applied posterior lacks the ",
+          if(nested) "declared coefficient for this nested point" else "paired standard deviation for this variance point",
+          ". Use hypothesis_BF() on the fit with apply_modifiers = TRUE."), "target",
+          class = "BayesTools_applied_point_requires_fit")
+      }
+      if(!.hypothesis_explicit_kde(density_method)) .hypothesis_model_stop(.hypothesis_applied_kde_refusal())
+    }
+  }
+  invisible(NULL)
+}
+
+.hypothesis_explicit_kde <- function(method){
+  is.character(method) && length(method) == 1L && isTRUE(toupper(method) == "KDE")
 }
 
 .hypothesis_applied_kde_refusal <- function(){

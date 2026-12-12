@@ -565,12 +565,15 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
   }
   if(isTRUE(plan$applied_region)){
     if(is.null(plan$refusal)) plan$refusal <- region$refusal
-    if(is.null(plan$refusal) && (!plan$route %in% c("scalar", "random") ||
+    if(is.null(plan$refusal) && (!plan$route %in% c("scalar", "random", "combination", "levels") ||
        !identical(plan$conditional, region$conditional) || !is.null(plan$evaluation$parameter))){
       .bt_apply_modifiers_unsupported("hypothesis_BF()", "the nested point and applied region need different routes")
     }
-    plan$region_posterior <- region$draws$posterior
-    plan$group <- paste(plan$group, "applied_region", sep = "\r")
+    # The declared planner may canonicalize the contrast (including
+    # changing its divisor). Keep the applied region's own comparison.
+    plan$region_posterior <- list(posterior = region$draws$posterior, parameter = region$parameter,
+      statement = region$hypothesis$statements[[1L]])
+    plan$group <- paste(plan$group, "applied_region", rlang::hash(region$hypothesis), sep = "\r")
   }
   # statements that write their quantity differently are evaluated apart, so
   # that the lines under the table name it as each statement does

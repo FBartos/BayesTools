@@ -375,6 +375,10 @@ available for this target and a kernel estimate can be less accurate.
 A point at zero with a common nonzero multiplier still tests the nested
 model on the declared coefficient, and a common positive multiplier
 also preserves signs and homogeneous level comparisons.
+Use the fit for a nested zero point or a variance point on a stochastic
+product. The extracted marginal alone does not supply the declared
+coefficient or the paired SD. Other point tests on the extracted
+product require explicitly requesting \code{density_method = "KDE"}.
 Linear-predictor targets, a coefficient without a prior of its own, and
 legacy standardization information without a declared coefficient
 transform draw the whole prior list. With standardization information, so
