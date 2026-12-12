@@ -155,12 +155,7 @@
 .plot_data_prior_context_for_plot <- function(prior_density_context, samples, parameter, n_points){
 
   if(isTRUE(.bt_meta_get(samples[[parameter]], "apply_modifiers"))){
-    context <- .bt_meta_get(samples[[parameter]], "prior_context")
-    if(is.null(context)) context <- prior_density_context
-    if(!identical(context$linear_weight_space, "formula_contribution")){
-      .bt_applied_law_unavailable(parameter, "the applied prior context is missing")
-    }
-    return(context)
+    return(.bt_applied_factor_context(samples, parameter, prior_density_context))
   }
   condition_metadata <- .marginal_posterior_condition_metadata(
     samples,

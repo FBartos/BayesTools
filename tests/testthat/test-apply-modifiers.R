@@ -1699,6 +1699,10 @@ test_that("a positive applied variance point uses the paired applied SD and its 
       density_method = "KDE", include_densities = TRUE, include_probabilities = TRUE)
     variance <- test("(mu) var(x) = 0.04")
     sd <- test("(mu) sd(x) = 0.2")
+    extracted <- parameter_mixed_posterior(fit, am_resolve(fit, "(mu) var(x)", original, TRUE),
+                                           transform_scaled = original)
+    expect_error(hypothesis_BF(extracted, hypothesis = "theta = 0.04", density_method = "KDE"),
+                 "paired standard deviation", class = "BayesTools_applied_point_requires_fit")
     expect_equal(attr(variance, "raw_BF"), attr(sd, "raw_BF"))
     expect_equal(variance$prior_density, sd$prior_density / 0.4)
     expect_equal(variance$posterior_density, sd$posterior_density / 0.4)
@@ -1708,6 +1712,33 @@ test_that("a positive applied variance point uses the paired applied SD and its 
     expect_equal(mixed$prior_prob_null, reference$prior_prob_null, tolerance = 1e-6)
     expect_equal(mixed$posterior_prob_null, reference$posterior_prob_null)
   }
+})
+
+test_that("extracted factor levels retain the common applied law and nested point", {
+
+  fit <- am_fits()$applied
+  samples <- as_mixed_posteriors(fit, "mu_f", apply_modifiers = TRUE, n_prior_samples = 128)
+  levels <- marginal_posterior(samples, "mu_f", use_formula = FALSE, prior_samples = TRUE, n_samples = 128)
+  expect_true(posterior_metadata(levels$b, "apply_modifiers"))
+  expect_identical(attr(posterior_metadata(levels$b, "prior_context")$prior_list$mu_f, "multiply_by"), "sigma")
+  expect_error(hypothesis_BF(levels, hypothesis = "mu_f[b] = 0.2"), class = "BayesTools_hypothesis_explicit_KDE")
+  for(h in c("mu_f[b] = 0", "mu_f[b] = mu_f[c]")){
+    expect_error(hypothesis_BF(levels, hypothesis = h, density_method = "KDE"),
+                 class = "BayesTools_applied_point_requires_fit")
+  }
+  at <- function(x, h) hypothesis_BF(x, hypothesis = h, density_method = "KDE", include_densities = TRUE)
+  point <- at(levels, "mu_f[b] = 0.2")
+  expected <- hypothesis_BF(fit, "f[b] = 0.2", apply_modifiers = TRUE, density_method = "KDE",
+                            include_densities = TRUE)
+  expect_equal(point$prior_density, expected$prior_density)
+  expect_equal(attr(point, "raw_BF"), attr(expected, "raw_BF"))
+  contrast <- hypothesis_BF(levels, hypothesis = "mu_f[b] > mu_f[c] + 0.5")
+  expect_equal(attr(contrast, "raw_BF"),
+               attr(hypothesis_BF(fit, "f[b] > f[c] + 0.5", apply_modifiers = TRUE), "raw_BF"))
+  shifted <- posterior_transform(levels, "lin", list(a = 1, b = 2))
+  expect_error(at(shifted, "mu_f[b] = 1"), class = "BayesTools_applied_point_requires_fit")
+  expect_error(at(shifted, "mu_f[b] = mu_f[c]"), class = "BayesTools_applied_point_requires_fit")
+  expect_equal(attr(at(shifted, "mu_f[b] = 1.4"), "raw_BF"), attr(point, "raw_BF"))
 })
 
 test_that("a budget projection mixes its declared law over the residual scale and keeps gate masses", {
@@ -1763,6 +1794,17 @@ test_that("a budget projection mixes its declared law over the residual scale an
                    class = "BayesTools_hypothesis_explicit_KDE")
       point <- hypothesis_BF(posterior, hypothesis = "mu_x = 0.2", density_method = "KDE")
       expect_equal(attr(point, "raw_BF"), attr(result("x = 0.2"), "raw_BF"))
+      if(!original && !gated){
+        for(shift in c(0, 1)){
+          transformed <- posterior_transform(posterior, "lin", list(a = shift, b = 2))
+          expect_error(hypothesis_BF(transformed, hypothesis = paste("mu_x =", shift), density_method = "KDE"),
+                       class = "BayesTools_applied_point_requires_fit")
+          h <- paste("mu_x =", shift + 0.4)
+          expect_error(hypothesis_BF(transformed, hypothesis = h), class = "BayesTools_hypothesis_explicit_KDE")
+          expect_equal(attr(hypothesis_BF(transformed, hypothesis = h, density_method = "KDE"), "raw_BF"),
+                       attr(point, "raw_BF"))
+        }
+      }
       expect_equal(attr(hypothesis_BF(posterior, hypothesis = "mu_x > 0.1"), "raw_BF"),
                    attr(result("x > 0.1"), "raw_BF"))
     }

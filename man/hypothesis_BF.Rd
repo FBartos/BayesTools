@@ -467,9 +467,11 @@ The fit method evaluates the Savage-Dickey density ratio
 posterior and prior ordinates of the tested quantity;
 \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}} describes the engine, its refusals, and the density
 backends that evaluate point hypotheses (\code{\link[=hypothesis_density_backend]{hypothesis_density_backend()}}).
-The result is the same as extracting the quantity
+When the marginal carries all the information for the test, the
+result is the same as extracting the quantity
 (\code{\link[=parameter_mixed_posterior]{parameter_mixed_posterior()}} or \code{\link[=as_mixed_posteriors]{as_mixed_posteriors()}} with
-\code{\link[=marginal_posterior]{marginal_posterior()}}) and testing its draws.
+\code{\link[=marginal_posterior]{marginal_posterior()}}) and testing its draws. For a stochastic
+multiplier, use the fit for nested zero and variance point tests.
 
 A statement whose quantity depends on a parameter with an improper prior
 (\code{\link[=prior_jeffreys]{prior_jeffreys()}}) is undefined and stops with an error of class

@@ -392,9 +392,11 @@
 #' posterior and prior ordinates of the tested quantity;
 #' [hypothesis_BF_model()] describes the engine, its refusals, and the density
 #' backends that evaluate point hypotheses ([hypothesis_density_backend()]).
-#' The result is the same as extracting the quantity
+#' When the marginal carries all the information for the test, the
+#' result is the same as extracting the quantity
 #' ([parameter_mixed_posterior()] or [as_mixed_posteriors()] with
-#' [marginal_posterior()]) and testing its draws.
+#' [marginal_posterior()]) and testing its draws. For a stochastic
+#' multiplier, use the fit for nested zero and variance point tests.
 #'
 #' A statement whose quantity depends on a parameter with an improper prior
 #' ([prior_jeffreys()]) is undefined and stops with an error of class
