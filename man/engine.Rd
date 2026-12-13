@@ -1,0 +1,67 @@
+\name{bt_run}
+\alias{bt_run}
+\alias{bt_extend}
+\title{Run JAGS and continue saved chains}
+\usage{
+bt_run(program, data, monitor, chains = 3L, sample = 5000L, burnin = 2000L,
+  adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE)
+
+bt_extend(run, sample, adapt = 0L)
+}
+\arguments{
+  \item{program}{One character string containing the JAGS model. Supply
+    realized inputs in \code{data}. JAGS data blocks are unsupported.}
+  \item{data}{A named list of numeric or logical scalars, vectors or arrays.
+    Use \code{list()} for no inputs and \code{NA} for missing observations.
+    Names within arrays and other R metadata are discarded.}
+  \item{monitor}{Distinct JAGS monitor names. Each requested trace must be
+    available and finite at every retained iteration.}
+  \item{chains}{Positive integer number of chains. JAGS uses one thread.}
+  \item{sample}{Positive number of draws to retain per chain in this call.}
+  \item{burnin}{Number of draws to discard per chain after adaptation.}
+  \item{adapt}{Number of draws allocated to sampler adaptation on this call.
+    Set to zero to disable adaptation. JAGS can skip unnecessary adaptation.}
+  \item{thin}{Positive integer number of iterations per draw.}
+  \item{seed}{Optional integer seed. An explicit seed preserves the caller's
+    random number stream. Otherwise chain seeds come from that stream.}
+  \item{inits}{Optional named list of initial values or one such list per
+    chain. The engine supplies the random number generator fields.}
+  \item{silent}{Logical. Suppress compilation messages and progress bars.}
+  \item{run}{An unchanged result of \code{bt_run()} or \code{bt_extend()}.}
+}
+\description{
+Compile and sample a JAGS model or extend all chains from their saved
+terminal states. The input run stays unchanged.
+}
+\details{
+The counts for adaptation, burn-in and sampling are whole numbers in units
+of \code{thin} iterations. The first public iteration is
+\code{(adapt + burnin) * thin + 1}. Extension appends to this schedule
+and records its own adaptation separately. An incomplete requested
+adaptation produces a warning.
+
+Save with \code{saveRDS()} and restore with \code{readRDS()}. Extension
+requires the same JAGS and rjags versions and the same available modules
+and sampler settings. JAGS rebuilds its samplers from the last parameter
+and generator states. Adaptive samplers can follow a different path from
+an uninterrupted run because their tuning history is not saved.
+
+Invalid requests, missing monitors, backend errors and changes to a saved
+run raise a condition inheriting from \code{bt_engine_error}.
+}
+\value{
+A serializable \code{bt_run} list. The \code{chains} field is a
+\code{coda::mcmc.list} with JAGS column names. The record includes
+\code{program}, \code{data}, \code{monitor}, \code{end_state} for each
+chain, the cumulative per-chain \code{sample} count, original settings,
+the initial adaptation result, the extension history, backend versions,
+a schema version and a fingerprint. No live JAGS model is retained.
+}
+\examples{
+\dontrun{
+run <- bt_run("model { mu ~ dnorm(0, 1); y ~ dnorm(mu, 1) }",
+              list(y = 0.2), "mu", chains = 2L, sample = 200L, seed = 12L)
+longer <- bt_extend(run, 100L)
+summary(longer$chains)
+}
+}

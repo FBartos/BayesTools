@@ -1,0 +1,82 @@
+# Reduce a contrast to its nonzero coordinates before enumerating any gates.
+# The resulting law is an exact mixture of affine Normal or constant terms.
+bt_linear_law <- function(model, weights, conditional = TRUE) {
+  if (!inherits(model, "bt_model") || !is.numeric(weights) || !.valid_ids(names(weights)) ||
+      !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
+    .model_stop("Use one weight per declared coefficient.")
+  }
+  weights <- weights[weights != 0]
+  if (!length(weights)) .model_stop("The contrast is constant.", "BayesTools_linear_target_unavailable")
+  groups <- model$groups[names(weights)]
+  active <- unique(unname(groups))
+  gated <- intersect(active, names(model$gates))
+  if (length(gated) > 14L) .model_stop("This request requires more than 16384 component laws.")
+  components <- seq_len(2^length(gated))
+  open <- matrix(TRUE, length(components), length(active), dimnames = list(NULL, active))
+  probability <- rep(1, nrow(open))
+  for (i in seq_along(gated)) {
+    key <- gated[i]
+    open[, key] <- bitwAnd(components - 1L, bitwShiftL(1L, i - 1L)) != 0L
+    p <- model$inclusion[[key]]
+    probability <- probability * ifelse(open[, key], p, 1 - p)
+  }
+  keep <- if (conditional) rowSums(open) > 0 else rep(TRUE, nrow(open))
+  if (!any(keep)) .model_stop("The contrast has no eligible prior population.")
+  open <- open[keep, , drop = FALSE]
+  probability <- probability[keep] / sum(probability[keep])
+  center <- variance <- numeric(nrow(open))
+  for (id in names(weights)) {
+    for (state in c(TRUE, FALSE)) {
+      rows <- open[, groups[[id]]] == state
+      if (!any(rows)) next
+      law <- if (state) model$priors[[id]] else model$nulls[[id]]
+      p <- law$parameters
+      if (law$distribution == "point") {
+        center[rows] <- center[rows] + weights[id] * p$location
+      } else if (law$distribution == "normal" && law$lower == -Inf && law$upper == Inf) {
+        center[rows] <- center[rows] + weights[id] * p$mean
+        variance[rows] <- variance[rows] + (weights[id] * p$sd)^2
+      } else {
+        .model_stop("This linear law requires point or untruncated Normal coefficients.",
+                    "BayesTools_linear_target_unavailable")
+      }
+    }
+  }
+  data.frame(probability = probability, mean = center, sd = sqrt(variance))
+}
+
+bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE) {
+  .require_fit(fit)
+  if (!relation %in% c("=", ">", "<") || !is.numeric(threshold) ||
+      length(threshold) != 1L || !is.finite(threshold)) .model_stop("Invalid linear test.")
+  law <- bt_linear_law(fit$model, weights, conditional)
+  projection <- bt_project(fit, matrix(weights, nrow = 1L, dimnames = list(NULL, names(weights))),
+                           conditional = conditional)
+  x <- as.numeric(projection$values)
+  if (relation == "=") {
+    if (any(law$sd == 0)) {
+      .model_stop("A point-null density comparison requires an atom-free contrast. Resolve its inclusion first.",
+                  "BayesTools_linear_target_unavailable")
+    }
+    bandwidth <- stats::bw.nrd0(x)
+    if (!is.finite(bandwidth) || bandwidth <= 0 || !is.finite(stats::sd(x)) || stats::sd(x) == 0) {
+      .model_stop("Constant draws cannot estimate a continuous density.")
+    }
+    prior <- sum(law$probability * stats::dnorm(threshold, law$mean, law$sd))
+    posterior <- mean(stats::dnorm(threshold, x, bandwidth))
+    if (min(prior, posterior) <= 0) .model_stop("Insufficient density at the requested null.")
+    log_bf <- log(prior) - log(posterior)
+  } else {
+    in_region <- if (relation == ">") function(x) x > threshold else function(x) x < threshold
+    probability <- as.numeric(in_region(law$mean))
+    continuous <- law$sd > 0
+    probability[continuous] <- stats::pnorm(threshold, law$mean[continuous], law$sd[continuous],
+                                            lower.tail = relation == "<")
+    prior <- sum(law$probability * probability)
+    posterior <- mean(in_region(x))
+    if (any(c(prior, posterior) %in% c(0, 1))) .model_stop("Both regions need prior and posterior support.")
+    log_bf <- stats::qlogis(posterior) - stats::qlogis(prior)
+  }
+  list(log_bf = log_bf, prior = prior, posterior = posterior, rows = projection$rows,
+       event = projection$event, groups = unique(unname(fit$model$groups[names(weights)[weights != 0]])))
+}

@@ -1,0 +1,244 @@
+# JAGS objects stay local to one transaction. The sampled variables and
+# terminal RNG states together identify the input to the next transaction.
+.engine_error <- function(message, kind = "request") {
+  stop(errorCondition(message, class = c(paste0("bt_engine_", kind, "_error"),
+                                         "bt_engine_error"), call = NULL))
+}
+
+.engine_count <- function(x, name, minimum = 0L) {
+  if (!is.numeric(x) || !is.null(dim(x)) || length(x) != 1L || !is.finite(x) ||
+      x < minimum || x > .Machine$integer.max || x != floor(x)) {
+    .engine_error(sprintf("'%s' must be one whole number from %d to %d.",
+                          name, minimum, .Machine$integer.max))
+  }
+  as.integer(x)
+}
+
+.engine_backend <- function() {
+  jags <- rjags::jags.version()
+  interface <- numeric_version(getNamespaceVersion("rjags"))
+  if (jags < "5.0.0" || interface < "5-5") {
+    .engine_error("Use JAGS 5.0.0 or later with rjags 5-5 or later.", "backend")
+  }
+  list(jags = as.character(jags), rjags = as.character(interface))
+}
+
+# JAGS consumes array values in R storage order. Keep the dimensions and
+# drop R-specific metadata, which may retain the caller's environment.
+.engine_arrays <- function(x, name) {
+  if (!is.list(x) || is.object(x) || !is.null(dim(x))) {
+    .engine_error(paste0("Supply '", name, "' as a named list of JAGS arrays."))
+  }
+  if (!length(x)) return(list())
+  ids <- names(x)
+  if (is.null(ids) || anyNA(ids) || any(!nzchar(trimws(ids))) || anyDuplicated(ids)) {
+    .engine_error(paste0("Supply unique, nonempty names in '", name, "'."))
+  }
+  out <- lapply(seq_along(x), function(i) {
+    value <- x[[i]]
+    if (is.object(value) || !typeof(value) %in% c("double", "integer", "logical") ||
+        !length(value) || any(is.nan(value) | is.infinite(value))) {
+      .engine_error(sprintf("Invalid '%s' entry '%s'. Supply numeric values or NA.", name, ids[i]))
+    }
+    shape <- dim(value)
+    attributes(value) <- NULL
+    if (is.logical(value)) value <- as.integer(value)
+    if (!is.null(shape)) dim(value) <- as.integer(shape)
+    value
+  })
+  stats::setNames(out, as.character(ids))
+}
+
+.engine_seeds <- function(chains, seed) {
+  if (!is.null(seed)) {
+    saved <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    if (saved) previous <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    kinds <- RNGkind()
+    on.exit({
+      do.call(RNGkind, as.list(kinds))
+      if (saved) {
+        assign(".Random.seed", previous, envir = .GlobalEnv)
+      } else {
+        rm(".Random.seed", envir = .GlobalEnv)
+      }
+    })
+    set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+  }
+  sample.int(.Machine$integer.max, chains)
+}
+
+.engine_initial_values <- function(inits, chains, seed) {
+  if (is.null(inits)) inits <- list()
+  if (!is.list(inits) || is.object(inits)) {
+    .engine_error("Supply 'inits' as a named list or one list for each chain.")
+  }
+  if (length(inits) && all(vapply(inits, is.list, logical(1)))) {
+    if (length(inits) != chains) .engine_error("Supply one initial-value list per chain.")
+    values <- lapply(inits, .engine_arrays, name = "inits")
+  } else {
+    values <- rep(list(.engine_arrays(inits, "inits")), chains)
+  }
+  if (any(vapply(values, function(x) length(x) > 0L && any(startsWith(names(x), ".RNG.")), logical(1)))) {
+    .engine_error("Use 'seed' to set the JAGS generators. Omit .RNG.* from 'inits'.")
+  }
+  seeds <- .engine_seeds(chains, seed)
+  lapply(seq_len(chains), function(i) {
+    c(values[[i]], list(.RNG.name = "base::Super-Duper", .RNG.seed = seeds[i]))
+  })
+}
+
+.engine_steps <- function(adapt, burnin, sample, thin) {
+  if ((as.double(adapt) + burnin + sample) * thin > .Machine$integer.max) {
+    .engine_error("The requested iterations exceed JAGS limits. Reduce adapt, burnin, sample or thin.")
+  }
+}
+
+.engine_check_block <- function(chains, states, n, sample, thin, variables = NULL) {
+  if (!inherits(chains, "mcmc.list") || length(chains) != n || n < 1L ||
+      !is.list(states) || length(states) != n) {
+    .engine_error("Expected one sample matrix and terminal state per chain.", "source")
+  }
+  if (is.null(variables)) variables <- colnames(chains[[1L]])
+  if (!length(variables) || anyNA(variables) || any(!nzchar(variables)) || anyDuplicated(variables)) {
+    .engine_error("The requested monitors must produce distinct, named JAGS columns.", "monitor")
+  }
+  for (i in seq_len(n)) {
+    chain <- chains[[i]]
+    if (!inherits(chain, "mcmc") || !is.matrix(chain) || !is.numeric(chain) ||
+        nrow(chain) != sample || !identical(colnames(chain), variables) ||
+        !identical(attr(chain, "mcpar"), attr(chains[[1L]], "mcpar")) || coda::thin(chain) != thin) {
+      .engine_error("The sampled chain dimensions, timing or monitor names do not agree.", "source")
+    }
+    if (any(!is.finite(chain))) {
+      .engine_error("A monitored value is missing or nonfinite. Monitor defined coordinates only.", "monitor")
+    }
+    state <- states[[i]]
+    if (!is.list(state) || !is.character(state[[".RNG.name"]]) ||
+        length(state[[".RNG.name"]]) != 1L || !nzchar(state[[".RNG.name"]]) ||
+        !is.numeric(state[[".RNG.state"]]) || !length(state[[".RNG.state"]]) ||
+        anyNA(state[[".RNG.state"]])) {
+      .engine_error(sprintf("Missing terminal RNG state for chain %d.", i), "source")
+    }
+  }
+  invisible(NULL)
+}
+
+.engine_sample <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent) {
+  .engine_steps(adapt, burnin, sample, thin)
+  connection <- textConnection(program)
+  on.exit(close(connection))
+  progress <- if (silent) "none" else "text"
+  n <- length(initial)
+  tryCatch({
+    model <- withCallingHandlers(
+      rjags::jags.model(connection, data = data, inits = initial, n.chains = n,
+                        n.adapt = 0L, n.threads = 1L, quiet = silent),
+      warning = function(w) .engine_error(conditionMessage(w), "backend")
+    )
+    adapted <- rjags::adapt(model, adapt * thin, end.adaptation = TRUE, progress.bar = progress)
+    if (adapt > 0L && !adapted) {
+      warning(warningCondition("JAGS adaptation was incomplete.", class = "bt_engine_adaptation_warning",
+                               call = NULL))
+    }
+    if (burnin > 0L) stats::update(model, n.iter = burnin * thin, progress.bar = progress)
+    chains <- withCallingHandlers(
+      rjags::coda.samples(model, variable.names = monitor, n.iter = sample * thin,
+                          thin = thin, na.rm = FALSE, progress.bar = progress),
+      warning = function(w) .engine_error(conditionMessage(w), "monitor")
+    )
+    states <- model$state(internal = TRUE)
+    .engine_check_block(chains, states, n, sample, thin)
+    list(chains = chains, end_state = states, adapted = adapted)
+  }, error = function(e) {
+    if (inherits(e, "bt_engine_error")) stop(e)
+    .engine_error(conditionMessage(e), "backend")
+  })
+}
+
+.engine_stamp <- function(record) {
+  record$fingerprint <- digest::digest(record, algo = "xxhash64", serializeVersion = 2L)
+  structure(record, class = "bt_run")
+}
+
+.engine_validate <- function(run) {
+  if (!identical(class(run), "bt_run") || !is.list(run) || !identical(run[["version"]], 1L)) {
+    .engine_error("Supply a current bt_run() result. Refit older models.", "source")
+  }
+  record <- unclass(run)
+  fingerprint <- record[["fingerprint"]]
+  record[["fingerprint"]] <- NULL
+  if (!identical(fingerprint, digest::digest(record, algo = "xxhash64", serializeVersion = 2L))) {
+    .engine_error("The saved JAGS run has changed. Restore the original run or refit.", "source")
+  }
+  if (!identical(record$backend, .engine_backend())) {
+    .engine_error("The JAGS or rjags version has changed. Refit before extending.", "backend")
+  }
+  .engine_check_block(record$chains, record$end_state, length(record$chains), record$sample, record$thin)
+  record
+}
+
+# Adaptation, burn-in and sampling counts use retained-draw units. JAGS
+# skips adaptation for samplers that require none. Public iteration labels
+# reserve the requested warm-up interval in either case.
+bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin = 2000L,
+                   adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE) {
+  if (!is.character(program) || length(program) != 1L || is.na(program) || !nzchar(trimws(program))) {
+    .engine_error("Supply one nonempty JAGS model program.")
+  }
+  program <- as.character(program)
+  if (grepl("\\bdata\\s*\\{", gsub("#[^\n]*", "", program), perl = TRUE)) {
+    .engine_error("Supply realized data directly. JAGS data blocks cannot be replayed.")
+  }
+  if (!is.character(monitor) || !is.null(dim(monitor)) || !length(monitor) ||
+      anyNA(monitor) || any(!nzchar(trimws(monitor))) || anyDuplicated(monitor)) {
+    .engine_error("Supply distinct, nonempty JAGS monitor names.", "monitor")
+  }
+  monitor <- as.character(monitor)
+  data <- .engine_arrays(data, "data")
+  chains <- .engine_count(chains, "chains", 1L)
+  sample <- .engine_count(sample, "sample", 1L)
+  burnin <- .engine_count(burnin, "burnin")
+  adapt <- .engine_count(adapt, "adapt")
+  thin <- .engine_count(thin, "thin", 1L)
+  if (!is.null(seed)) seed <- .engine_count(seed, "seed", -.Machine$integer.max)
+  if (!is.logical(silent) || length(silent) != 1L || is.na(silent)) .engine_error("Supply TRUE or FALSE for 'silent'.")
+  silent <- isTRUE(silent)
+  .engine_steps(adapt, burnin, sample, thin)
+  backend <- .engine_backend()
+  initial <- .engine_initial_values(inits, chains, seed)
+  block <- .engine_sample(program, data, monitor, initial, sample, burnin, adapt, thin, silent)
+  first <- (as.double(adapt) + burnin) * thin + 1
+  draws <- coda::mcmc.list(lapply(block$chains, function(chain) {
+    coda::mcmc(as.matrix(chain), start = first, thin = thin)
+  }))
+  .engine_stamp(list(version = 1L, backend = backend, program = program, data = data, monitor = monitor,
+                     chains = draws, end_state = block$end_state, sample = sample, burnin = burnin,
+                     adapt = adapt, adapted = block$adapted, thin = thin, seed = seed, silent = silent,
+                     extensions = list()))
+}
+
+bt_extend <- function(run, sample, adapt = 0L) {
+  record <- .engine_validate(run)
+  sample <- .engine_count(sample, "sample", 1L)
+  adapt <- .engine_count(adapt, "adapt")
+  first <- stats::start(record$chains[[1L]])
+  total <- as.double(record$sample) + sample
+  if (first + (total - 1) * record$thin > .Machine$integer.max) {
+    .engine_error("The extended iteration numbers exceed the integer limit.")
+  }
+  block <- .engine_sample(record$program, record$data, record$monitor, record$end_state,
+                          sample, 0L, adapt, record$thin, record$silent)
+  n <- length(record$chains)
+  .engine_check_block(block$chains, block$end_state, n, sample, record$thin,
+                      colnames(record$chains[[1L]]))
+  record$chains <- coda::mcmc.list(lapply(seq_len(n), function(i) {
+    values <- rbind(as.matrix(record$chains[[i]]), as.matrix(block$chains[[i]]))
+    coda::mcmc(values, start = first, thin = record$thin)
+  }))
+  record$sample <- as.integer(total)
+  record$end_state <- block$end_state
+  record$extensions[[length(record$extensions) + 1L]] <- list(
+    sample = sample, adapt = adapt, adapted = block$adapted
+  )
+  .engine_stamp(record)
+}

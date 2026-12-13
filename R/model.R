@@ -1,0 +1,185 @@
+# Model compilation is the only place where semantic IDs become JAGS nodes.
+# The same binding drives monitor selection, reported draws and gate events.
+.model_stop <- function(message, class = "bt_invalid_model") {
+  stop(errorCondition(message, class = c(class, "bt_error"), call = NULL))
+}
+
+bt_record <- function(type, fields) {
+  if (!is.character(type) || length(type) != 1L || is.na(type) || !nzchar(type) ||
+      !is.list(fields) || !length(fields) || is.null(names(fields)) ||
+      anyNA(names(fields)) || any(!nzchar(names(fields))) || anyDuplicated(names(fields))) {
+    .model_stop("Records require a type and distinct named fields.")
+  }
+  object <- list2env(fields, parent = emptyenv())
+  class(object) <- type
+  lockEnvironment(object, bindings = TRUE)
+  object
+}
+
+.valid_ids <- function(x) is.character(x) && !anyNA(x) && all(nzchar(x)) && !anyDuplicated(x)
+
+bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names(priors),
+                     nulls = list(), derived = character()) {
+  .compile_model(syntax, data, priors, nodes, groups, nulls, derived, NULL)
+}
+
+.compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design) {
+  if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
+      !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
+    .model_stop("Supply one complete JAGS model block.")
+  }
+  ids <- names(priors)
+  if (!is.list(priors) || !length(priors) || !.valid_ids(ids) ||
+      !all(vapply(priors, inherits, logical(1), "bt_law"))) {
+    .model_stop("Supply a named prior law per fitted coordinate.")
+  }
+  if (!is.list(data) || (length(data) && !.valid_ids(names(data))) ||
+      !all(vapply(data, function(x) is.numeric(x) && length(x) && all(is.finite(x)), logical(1)))) {
+    .model_stop("Supply named, nonempty finite numeric JAGS data.")
+  }
+  if (!is.character(groups) || length(groups) != length(ids) || anyNA(groups) || any(!nzchar(groups)) ||
+      length(nodes) != length(ids) || !.valid_ids(nodes) ||
+      !is.character(derived) || (length(derived) && !.valid_ids(names(derived))) ||
+      !.valid_ids(c(ids, names(derived))) || !.valid_ids(c(nodes, unname(derived))) ||
+      any(!grepl("^[A-Za-z][A-Za-z0-9_]*$", c(nodes, derived)))) {
+    .model_stop("Use one group and one distinct scalar JAGS name per coordinate.")
+  }
+  if (!is.list(nulls) || (length(nulls) && (!.valid_ids(names(nulls)) ||
+      !all(names(nulls) %in% ids) || !all(vapply(nulls, inherits, logical(1), "bt_law"))))) {
+    .model_stop("Each null law must name a fitted coordinate.")
+  }
+  keys <- unique(groups)
+  gates <- setNames(character(), character())
+  mass <- setNames(rep(1, length(keys)), keys)
+  code <- character()
+  for (k in seq_along(keys)) {
+    key <- keys[k]
+    index <- which(groups == key)
+    gated <- ids[index] %in% names(nulls)
+    if (any(gated) && !all(gated)) .model_stop("A gate must cover its complete coefficient group.")
+    if (all(gated)) {
+      probs <- vapply(ids[index], function(id) {
+        a <- priors[[id]]$weight
+        b <- nulls[[id]]$weight
+        stats::plogis(log(a) - log(b))
+      }, numeric(1))
+      if (length(unique(probs)) != 1L || probs[1L] <= 0 || probs[1L] >= 1) {
+        .model_stop("Coefficients sharing a gate require the same representable prior odds.")
+      }
+      mass[key] <- probs[1L]
+      gate <- paste0("btgate", k)
+      gates[key] <- gate
+      code <- c(code, sprintf("%s ~ dbern(%.17g)", gate, mass[key]))
+    }
+    for (j in index) {
+      id <- ids[j]
+      if (!all(gated)) {
+        code <- c(code, bt_law_jags(priors[[id]], nodes[j]))
+      } else {
+        on <- paste0("bton", j)
+        off <- paste0("btoff", j)
+        code <- c(code, bt_law_jags(priors[[id]], on), bt_law_jags(nulls[[id]], off),
+                  sprintf("%s <- %s * %s + (1 - %s) * %s", nodes[j], gate, on, gate, off))
+      }
+    }
+  }
+  bindings <- c(setNames(nodes, ids), derived)
+  monitor <- c(unname(bindings), unname(gates))
+  if (anyDuplicated(monitor) || any(monitor %in% names(data))) .model_stop("Duplicate model binding.")
+  body <- sub("^\\s*model\\s*\\{", "", syntax)
+  program <- paste(c("model {", code, body), collapse = "\n")
+  bt_record("bt_model", list(program = program, data = data, priors = priors,
+    nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
+    bindings = bindings, monitor = monitor, design = design))
+}
+
+bt_fit <- function(model, ...) {
+  if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model)) {
+    .model_stop("Expected a compiled model.")
+  }
+  execution <- bt_run(model$program, model$data, model$monitor, ...)
+  .bind_fit(model, execution, 1L)
+}
+
+bt_refit <- function(fit, sample, adapt = 0L) {
+  .require_fit(fit)
+  .bind_fit(fit$model, bt_extend(fit$execution, sample = sample, adapt = adapt), fit$generation + 1L)
+}
+
+.require_fit <- function(fit) {
+  if (!is.environment(fit) || !inherits(fit, "bt_fit") || !environmentIsLocked(fit) ||
+      !identical(fit$schema, 1L)) {
+    .model_stop("This analysis must be refitted with the new BayesTools.", "BayesTools_refit_required")
+  }
+}
+
+.bind_fit <- function(model, execution, generation) {
+  chains <- lapply(execution$chains, function(chain) {
+    if (!all(model$monitor %in% colnames(chain))) .model_stop("A declared model coordinate was not returned.")
+    part <- chain[, unname(model$bindings), drop = FALSE]
+    colnames(part) <- names(model$bindings)
+    part
+  })
+  n <- sum(vapply(chains, nrow, integer(1)))
+  events <- matrix(TRUE, n, length(model$inclusion), dimnames = list(NULL, names(model$inclusion)))
+  for (key in names(model$gates)) {
+    x <- unlist(lapply(execution$chains, function(x) x[, model$gates[[key]]]), use.names = FALSE)
+    if (length(x) != n || !all(x %in% 0:1)) .model_stop("A sampled inclusion gate has invalid states.")
+    events[, key] <- x == 1
+  }
+  atoms <- matrix(NA, n, length(model$bindings), dimnames = list(NULL, names(model$bindings)))
+  for (id in names(model$priors)) {
+    on <- events[, model$groups[[id]]]
+    atoms[on, id] <- model$priors[[id]]$distribution == "point"
+    if (any(!on)) atoms[!on, id] <- model$nulls[[id]]$distribution == "point"
+  }
+  source <- digest::digest(list(model$program, model$data, model$bindings, generation, execution$chains),
+                           algo = "xxhash64", serializeVersion = 2L)
+  population <- bt_draws(chains, events = events, atoms = atoms, generation = generation)
+  bt_record("bt_fit", list(schema = 1L, model = model, execution = execution,
+                           generation = generation, source = source,
+                           population = population, events = events))
+}
+
+bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
+  .require_fit(fit)
+  if (!is.numeric(weights) || !is.matrix(weights) || !nrow(weights) || !ncol(weights) ||
+      !.valid_ids(colnames(weights)) || !all(colnames(weights) %in% names(fit$model$groups)) ||
+      any(!is.finite(weights))) .model_stop("Use a finite matrix with named coefficient columns.")
+  if (!is.logical(conditional) || length(conditional) != 1L || is.na(conditional)) {
+    .model_stop("Set conditional to TRUE or FALSE.")
+  }
+  groups <- fit$model$groups[colnames(weights)]
+  active <- weights != 0
+  inclusion <- vapply(seq_len(nrow(weights)), function(j) {
+    used <- unique(groups[active[j, ]])
+    rowSums(fit$events[, used, drop = FALSE]) > 0
+  }, logical(nrow(fit$events)))
+  dim(inclusion) <- c(nrow(fit$events), nrow(weights))
+  if (!is.null(event)) {
+    if (!is.character(event) || length(event) != 1L || !event %in% colnames(fit$events)) {
+      .model_stop("Unknown inclusion event.")
+    }
+    inclusion[] <- fit$events[, event]
+  }
+  if (conditional && is.null(event) && nrow(weights) > 1L) {
+    # Two distinct events can happen to contain exactly the same sampled
+    # iterations. Their prior populations are still different.
+    required <- lapply(seq_len(nrow(weights)), function(j) {
+      keys <- unique(unname(groups[active[j, ]]))
+      if (any(!keys %in% names(fit$model$gates))) return(TRUE)
+      sort(keys)
+    })
+    if (!all(vapply(required, identical, logical(1), required[[1L]]))) {
+      .model_stop("These outputs have different inclusion events. Request them separately.")
+    }
+  }
+  keep <- if (conditional) inclusion[, 1L] else rep(TRUE, nrow(inclusion))
+  if (!any(keep)) .model_stop("No posterior draws satisfy this event.", "bt_empty_event")
+  block <- bt_samples(fit$population, colnames(weights), event = if (conditional) keep)
+  values <- as.matrix(block) %*% t(weights)
+  mask <- bt_sample_masks(block)$atom
+  atoms <- (!mask) %*% t(active) == 0
+  dimnames(atoms) <- dimnames(values)
+  list(values = values, atom = atoms, event = keep, included = inclusion, rows = bt_sample_info(block))
+}
