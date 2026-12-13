@@ -69,7 +69,7 @@ skip_if_not_installed("rjags")
 }
 
 .cert_ga_ess <- function(fit, column){
-  chains <- lapply(fit$mcmc, function(chain) as.numeric(chain[, column]))
+  chains <- lapply(coda::as.mcmc.list(fit), function(chain) as.numeric(chain[, column]))
   if(all(vapply(chains, function(x) length(unique(x)) == 1L, logical(1)))) return(Inf)
   sum(vapply(chains, function(x) coda::effectiveSize(coda::mcmc(x)), numeric(1)))
 }
@@ -79,7 +79,7 @@ skip_if_not_installed("rjags")
 # A chain on which the indicator is constant has no autocorrelation to
 # estimate and contributes its length.
 .cert_ga_indicator_ess <- function(fit, indicator){
-  lengths <- vapply(fit$mcmc, nrow, integer(1))
+  lengths <- vapply(coda::as.mcmc.list(fit), nrow, integer(1))
   stopifnot(length(indicator) == sum(lengths))
   chains <- split(as.numeric(indicator), rep(seq_along(lengths), lengths))
   sum(vapply(chains, function(x){
@@ -103,7 +103,7 @@ skip_if_not_installed("rjags")
 }
 
 .cert_ga_switch_rate <- function(fit, column){
-  mean(vapply(fit$mcmc, function(chain) mean(diff(as.numeric(chain[, column])) != 0), numeric(1)))
+  mean(vapply(coda::as.mcmc.list(fit), function(chain) mean(diff(as.numeric(chain[, column])) != 0), numeric(1)))
 }
 
 test_that("JAGS monitors equal the R reconstruction of redistributed allocations", {

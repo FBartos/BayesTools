@@ -90,20 +90,20 @@ test_that("nested fits reconstruct from saved state and retain the original raw-
     c(unname(plan$nodes), "PET_1")
   )
   expect_true(any(fit$samplers$Node == "bias_indicator" & fit$samplers$Sampler == "base::Finite"))
-  draws <- as.matrix(fit$mcmc)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
   expect_setequal(colnames(draws), c("bias_indicator", paste0("omega[", 1:5, "]"), "mu", "PET"))
 
   control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
                   sample_extend = 20, max_extend = 1)
   reloaded <- unserialize(serialize(fit, NULL))
   extended <- JAGS_extend(reloaded, autofit_control = control)
-  expect_identical(extended$model, fit$model)
-  expect_identical(extended$data, fit$data)
+  expect_identical(bt_execution(extended)$model, bt_execution(fit)$model)
+  expect_identical(bt_execution(extended)$data, bt_execution(fit)$data)
   expect_identical(extended$samplers, fit$samplers)
   expect_identical(attr(extended, "sampler_declarations")$nested_weights, layout)
-  for(i in seq_along(fit$mcmc)){
-    expect_equal(nrow(extended$mcmc[[i]]), 120)
-    expect_identical(extended$mcmc[[i]][1:100, ], fit$mcmc[[i]][1:100, ])
+  for(i in seq_along(coda::as.mcmc.list(fit))){
+    expect_equal(nrow(coda::as.mcmc.list(extended)[[i]]), 120)
+    expect_identical(coda::as.mcmc.list(extended)[[i]][1:100, ], coda::as.mcmc.list(fit)[[i]][1:100, ])
   }
 
   # An explicit raw request must return the same fitted raw nodes and draws.
@@ -112,9 +112,9 @@ test_that("nested fits reconstruct from saved state and retain the original raw-
   declined <- attr(fallback, "sampler_declarations")$nested_weights
   expect_false(declined$realized)
   expect_match(declined$reason, "eta_component_1")
-  expect_identical(fallback$model, ordinary$model)
-  expect_identical(fallback$mcmc, ordinary$mcmc)
-  expect_true(all(paste0("eta_component_1[", 1:4, "]") %in% colnames(as.matrix(fallback$mcmc))))
+  expect_identical(bt_execution(fallback)$model, bt_execution(ordinary)$model)
+  expect_identical(coda::as.mcmc.list(fallback), coda::as.mcmc.list(ordinary))
+  expect_true(all(paste0("eta_component_1[", 1:4, "]") %in% colnames(as.matrix(coda::as.mcmc.list(fallback)))))
 
   # Readout requests also refer to the original graph, even if the requested
   # continuous node cannot be claimed by the finite sampler.
@@ -124,12 +124,12 @@ test_that("nested fits reconstruct from saved state and retain the original raw-
   declined <- attr(fallback_readout, "sampler_declarations")$nested_weights
   expect_false(declined$realized)
   expect_match(declined$reason, "eta_component_1")
-  expect_length(fallback_readout$end_state[[1L]]$eta_component_1, 4L)
-  expect_identical(fallback_readout$model, ordinary_readout$model)
-  expect_identical(fallback_readout$mcmc, ordinary_readout$mcmc)
-  expect_identical(fallback_readout$sampler_probabilities, list("eta_component_1[2]" = NULL))
+  expect_length(bt_execution(fallback_readout)$end_state[[1L]]$eta_component_1, 4L)
+  expect_identical(bt_execution(fallback_readout)$model, bt_execution(ordinary_readout)$model)
+  expect_identical(coda::as.mcmc.list(fallback_readout), coda::as.mcmc.list(ordinary_readout))
+  expect_identical(bt_execution(fallback_readout)$sampler_probabilities, list("eta_component_1[2]" = NULL))
 
   bias_readout <- run(TRUE, probabilities = "bias_indicator")
   expect_true(attr(bias_readout, "sampler_declarations")$nested_weights$realized)
-  expect_s3_class(bias_readout$sampler_probabilities$bias_indicator, "mcmc.list")
+  expect_s3_class(bt_execution(bias_readout)$sampler_probabilities$bias_indicator, "mcmc.list")
 })

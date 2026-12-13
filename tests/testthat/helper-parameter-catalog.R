@@ -40,7 +40,7 @@ test_fit_from_chains <- function(chains){
     formula_scale = formula_scale
   )
   fit <- .bt_attach_draw_geometry(fit)
-  .bt_attach_fit_contract(fit)
+  seal_test_projection(.bt_attach_fit_contract(fit))
 }
 
 .parameter_catalog_random_summary_samples <- function(

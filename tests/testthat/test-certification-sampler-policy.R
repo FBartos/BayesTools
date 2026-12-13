@@ -114,7 +114,7 @@ test_that("'jags' gives the fit without sampler declarations and stock samplers"
   jags  <- do.call(.policy_bias_fit, c(declared, list(sampler_policy = "jags")))
   expect_identical(.policy_comparable(jags), .policy_comparable(stock))
   expect_false(any(startsWith(jags$samplers$Sampler, "BayesTools::")))
-  expect_null(jags$sampler_probabilities)
+  expect_null(bt_execution(jags)$sampler_probabilities)
   expect_null(attr(jags, "sampler_declarations", exact = TRUE))
   expect_identical(attr(jags, "sampler_policy", exact = TRUE)$ignored, names(declared))
   # the same declarations without the policy do claim nodes with the module's samplers
@@ -142,7 +142,7 @@ test_that("'jags' gives the fit without sampler declarations and stock samplers"
     sampler_policy = "jags"
   ))
   expect_false(inherits(scientific, "error"))
-  expect_match(scientific$model, "dbt_invgamma", fixed = TRUE)
+  expect_match(bt_execution(scientific)$model, "dbt_invgamma", fixed = TRUE)
   expect_false(any(startsWith(scientific$samplers$Sampler, "BayesTools::")))
 })
 
@@ -161,7 +161,7 @@ test_that("'jags' gives the fit without sampler declarations and stock samplers"
   ))$logml
 }
 .policy_draws <- function(fit, formula, random){
-  draws <- as.matrix(fit$mcmc)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
   attr(draws, "formula_design") <- attr(fit, "formula_design", exact = TRUE)
   JAGS_formula_draws(draws, formula, "mu", .policy_data, list(intercept = .policy_prior, x = .policy_prior),
                      prior_random = random)
@@ -254,7 +254,7 @@ test_that("rebuilds read the fitted design, not the rules, and the record surviv
   extended <- JAGS_extend(restored, autofit_control = extend_control, silent = TRUE)
   expect_gt(JAGS_draw_geometry(extended)$total_draws, JAGS_draw_geometry(restored)$total_draws)
   expect_identical(attr(extended, "sampler_policy", exact = TRUE), record)
-  expect_identical(extended$model, restored$model)
+  expect_identical(bt_execution(extended)$model, bt_execution(restored)$model)
   expect_identical(JAGS_formula_design(extended), JAGS_formula_design(restored))
 
   # the bridge and the draws rebuild an undeclared prior as the fit compiled

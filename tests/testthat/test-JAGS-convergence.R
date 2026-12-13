@@ -1924,7 +1924,7 @@ test_that("a stuck latent slab draw is checked only when requested", {
   # The readiness check between burn-in and sampling uses the same selection.
   block_Rhat <- function(monitor){
     BayesTools:::.bt_burnin_block_Rhat(
-      fit$mcmc, parameter_coordinates(fit), attr(fit, "prior_list"),
+      coda::as.mcmc.list(fit), parameter_coordinates(fit), attr(fit, "prior_list"),
       monitor = monitor, check_indicators = TRUE
     )
   }
@@ -2125,7 +2125,7 @@ test_that("the full-model R-squared of a budget is checked only when requested",
   # The readiness check between burn-in and sampling uses the same selection.
   block_Rhat <- function(monitor){
     BayesTools:::.bt_burnin_block_Rhat(
-      fit$mcmc, parameter_coordinates(fit), attr(fit, "prior_list"),
+      coda::as.mcmc.list(fit), parameter_coordinates(fit), attr(fit, "prior_list"),
       monitor = monitor, check_indicators = FALSE
     )
   }

@@ -29,33 +29,41 @@ testthat::test_that("Pastes nested random intercepts", {
   fit_lme4 <- lme4::lmer(strength_z ~ 1 + (1 | batch/cask), data = Pastes, REML = FALSE)
 
   fit_allocation <- scenario_fit("fit_allocation", {
-    JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = formula_list, formula_data_list = list(mu = Pastes),
-      formula_prior_list = list(mu = list(intercept = unit_prior)),
-      # the intercept and the ten batch effects trade off; the mean-centered
-      # batch block samples them around the intercept
-      formula_random_prior_list = list(mu = prior_random(
-        batch      = random_block(parameterization = "mean_centered"),
-        allocation = random_variance_allocation(
-          name    = "nested_re",
-          terms   = c(batch = "batch", cask = "cask_batch"),
-          sd      = unit_sd_prior,
-          weights = prior("dirichlet", parameters = list(alpha = c(1, 1)))
-        )
-      )),
+    bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = formula_list[["mu"]], data = Pastes,
+          priors = list(intercept = unit_prior),
+          # the intercept and the ten batch effects trade off; the mean-centered
+          # batch block samples them around the intercept
+          random = prior_random(
+            batch      = random_block(parameterization = "mean_centered"),
+            allocation = random_variance_allocation(
+              name    = "nested_re",
+              terms   = c(batch = "batch", cask = "cask_batch"),
+              sd      = unit_sd_prior,
+              weights = prior("dirichlet", parameters = list(alpha = c(1, 1)))
+            )
+          )
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 4000, seed = 41
     )
   })
   fit_independent <- scenario_fit("fit_independent", {
-    JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = formula_list, formula_data_list = list(mu = Pastes),
-      formula_prior_list = list(mu = list(intercept = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(
-        batch      = random_block(sd = unit_sd_prior, parameterization = "mean_centered"),
-        cask_batch = random_block(sd = unit_sd_prior)
-      )),
+    bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = formula_list[["mu"]], data = Pastes,
+          priors = list(intercept = unit_prior),
+          random = prior_random(
+            batch      = random_block(sd = unit_sd_prior, parameterization = "mean_centered"),
+            cask_batch = random_block(sd = unit_sd_prior)
+          )
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 4000, seed = 42
     )
   })

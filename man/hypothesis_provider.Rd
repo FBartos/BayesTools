@@ -77,8 +77,11 @@ the engine that name that argument ("The 'hypothesis' argument selects
 namespace = 'mu' but 'namespace' was set to 'random'.") use it; a model
 class that passes the selection under another name sets it, for example
 \code{"component"}.}
+\item{\code{density_backends}}{optional list of \code{\link[=hypothesis_density_backend]{hypothesis_density_backend()}}
+results for this provider. Names must be unique ignoring case, including
+the built-in names.}
 \item{\code{density_methods}}{the names that \code{density_method} can
-match, in order (default: the registered backends that are not of type
+match, in order (default: the built-in and provider backends that are not of type
 \code{"stored"}).}
 \item{\code{components}}{the selection vocabulary of the \code{namespace}
 argument as data: \code{values} (the accepted values, in the order of the

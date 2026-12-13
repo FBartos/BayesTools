@@ -1065,7 +1065,7 @@ test_that("saved fits and standalone catalogs require the current parameter-map 
   current <- parameter_map_schema()$schema_version
   expect_identical(JAGS_fit_contract(fit)$parameter_map_version, current)
   expect_identical(JAGS_validate_fit_contract(fit)$parameter_map_version, current)
-  expect_equal(as.numeric(as.matrix(parameter_draws(fit, selection))), as.numeric(fit$mcmc[[1L]][, "tau"]))
+  expect_equal(as.numeric(as.matrix(parameter_draws(fit, selection))), as.numeric(coda::as.mcmc.list(fit)[[1L]][, "tau"]))
   readers <- list(parameter_map, parameter_coordinates, parameter_relationships,
     JAGS_fit_contract, JAGS_validate_fit_contract, parameter_catalog,
     function(x) parameter_catalog(x, transform_scaled = FALSE),
@@ -1561,7 +1561,7 @@ test_that("a coefficient of another formula and a model parameter of two formula
                      if(grepl("nested", name)) "fixed_auxiliary" else "generated")
 
     # the conditional linear predictors read the SD source of the other formula
-    draws <- as.matrix(model$mcmc)
+    draws <- as.matrix(coda::as.mcmc.list(model))
     z_g   <- draws[, paste0("mu__xREx__g_xRE_Zx[", seq_len(8L), ",1]")]
     slope <- if(grepl("nested", name)) "mu_x_z" else "mu_x"
     mu    <- draws[, "mu_intercept"] + outer(draws[, slope], frame$x) + draws[, source] * z_g[, as.integer(frame$g)]

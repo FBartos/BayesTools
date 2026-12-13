@@ -36,7 +36,7 @@ test_that("actual multiplier fits preserve predictors, gates and physical rows",
   row <- marginal_posterior(selected, "mu_intercept", ~ x, list(x = 1))$intercept
   expect_equal(as.numeric(row), 5 + 2 * source[positive, "sigma"], tolerance = 1e-12)
   expect_length(.posterior_atoms_get(row)$mass, 0L)
-  view <- JAGS_with_draws(fit, fit$mcmc)
+  view <- JAGS_with_draws(fit, coda::as.mcmc.list(fit))
   expect_identical(as.numeric(as_mixed_posteriors(view, "mu_intercept", transform_scaled = TRUE,
                                                 apply_modifiers = FALSE)$mu_intercept),
     as.numeric(original$mu_intercept))
@@ -157,9 +157,10 @@ test_that("actual fitted-scale requests replay an ordered term only where an ori
   skip_if_missing_fits("fit_fitted_scale_ordered")
   fit <- readRDS(file.path(temp_fits_dir, "fit_fitted_scale_ordered.RDS"))
   gamma <- .bt_ordered_spec("mu_f", attr(fit, "prior_list")$mu_f)$allocations[[1L]]$gamma_coordinates
-  expect_true(all(gamma %in% colnames(fit$mcmc[[1L]])))
-  corrupt <- fit
-  corrupt$mcmc[[1L]][1L, gamma] <- 0
+  expect_true(all(gamma %in% colnames(coda::as.mcmc.list(fit)[[1L]])))
+  chains <- coda::as.mcmc.list(fit)
+  chains[[1L]][1L, gamma] <- 0
+  corrupt <- JAGS_with_draws(fit, chains)
   # a request that does not involve the term, on either scale and later
   for(original in c(FALSE, TRUE)){
     expect_identical(as.numeric(as_mixed_posteriors(corrupt, "mu_intercept", transform_scaled = original)$mu_intercept),

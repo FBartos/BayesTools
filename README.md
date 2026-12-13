@@ -350,13 +350,13 @@ plot_posterior(mixed_posteriors, parameter = "mu", transformation = "exp", lwd =
 Or comparing estimates from the different models.
 
 ``` r
-plot_models(model_list = models, samples = mixed_posteriors, inference = inference, parameter = "mu", col = "blue")
+plot_ensemble_models(model_list = models, samples = mixed_posteriors, inference = inference, parameter = "mu", col = "blue")
 ```
 
 <img src="man/figures/README-unnamed-chunk-12-1.png" alt="" width="50%" />
 
 ``` r
-plot_models(model_list = models, samples = mixed_posteriors, inference = inference, parameter = "mu", prior = TRUE, plot_type = "ggplot")
+plot_ensemble_models(model_list = models, samples = mixed_posteriors, inference = inference, parameter = "mu", prior = TRUE, plot_type = "ggplot")
 ```
 
 <img src="man/figures/README-unnamed-chunk-12-2.png" alt="" width="50%" />

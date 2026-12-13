@@ -85,61 +85,81 @@ testthat::test_that("sleepstudy random intercepts, slopes, and HCS", {
   # each fit block returns the fit and, where a Bayes factor needs it, its
   # bridge-sampling marginal likelihood
   intercept <- scenario_fit("fit_intercept", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Days + (1 | Subject)), formula_data_list = list(mu = sleepstudy),
-      formula_prior_list = list(mu = list(intercept = unit_prior, Days = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(Subject = random_block(sd = unit_sd_prior, parameterization = "mean_centered"))),
-      formula_scale_list = list(mu = list(Days = TRUE)),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Days + (1 | Subject), data = sleepstudy,
+          priors = list(intercept = unit_prior, Days = unit_prior),
+          random = prior_random(Subject = random_block(sd = unit_sd_prior, parameterization = "mean_centered")),
+          scale = list(Days = TRUE)
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(
       fit, log_posterior = log_posterior, data = data_list, prior_list = list(sigma = unit_sd_prior), seed = 1))
   })
   slope <- scenario_fit("fit_slope", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Days + (1 + Days | Subject)), formula_data_list = list(mu = sleepstudy),
-      formula_prior_list = list(mu = list(intercept = unit_prior, Days = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(Subject = random_block(sd = unit_sd_prior, cor = prior_lkj(eta = 1)))),
-      formula_scale_list = list(mu = list(Days = TRUE)),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Days + (1 + Days | Subject), data = sleepstudy,
+          priors = list(intercept = unit_prior, Days = unit_prior),
+          random = prior_random(Subject = random_block(sd = unit_sd_prior, cor = prior_lkj(eta = 1))),
+          scale = list(Days = TRUE)
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(
       fit, log_posterior = log_posterior, data = data_list, prior_list = list(sigma = unit_sd_prior), seed = 1))
   })
   independent <- scenario_fit("fit_independent", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Days + (1 + Days || Subject)), formula_data_list = list(mu = sleepstudy),
-      formula_prior_list = list(mu = list(intercept = unit_prior, Days = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(Subject = random_block(sd = unit_sd_prior))),
-      formula_scale_list = list(mu = list(Days = TRUE)),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Days + (1 + Days || Subject), data = sleepstudy,
+          priors = list(intercept = unit_prior, Days = unit_prior),
+          random = prior_random(Subject = random_block(sd = unit_sd_prior)),
+          scale = list(Days = TRUE)
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(
       fit, log_posterior = log_posterior, data = data_list, prior_list = list(sigma = unit_sd_prior), seed = 1))
   })
   fit_slope_spike <- scenario_fit("fit_slope_spike", {
-    JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Days + (1 + Days | Subject)), formula_data_list = list(mu = sleepstudy),
-      formula_prior_list = list(mu = list(intercept = unit_prior, Days = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(Subject = random_block(
-        cor   = prior_lkj(eta = 1),
-        terms = list(intercept = unit_sd_prior, Days = prior_spike_and_slab(prior_parameter = unit_sd_prior))
-      ))),
-      formula_scale_list = list(mu = list(Days = TRUE)),
+    bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Days + (1 + Days | Subject), data = sleepstudy,
+          priors = list(intercept = unit_prior, Days = unit_prior),
+          random = prior_random(Subject = random_block(
+            cor   = prior_lkj(eta = 1),
+            terms = list(intercept = unit_sd_prior, Days = prior_spike_and_slab(prior_parameter = unit_sd_prior))
+          )),
+          scale = list(Days = TRUE)
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1
     )
   })
   hcs <- scenario_fit("fit_hcs", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Days + hcs(Days_f | Subject)), formula_data_list = list(mu = sleepstudy),
-      formula_prior_list = list(mu = list(intercept = unit_prior, Days = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(Subject = random_block(sd = unit_sd_prior))),
-      formula_scale_list = list(mu = list(Days = TRUE)),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Days + hcs(Days_f | Subject), data = sleepstudy,
+          priors = list(intercept = unit_prior, Days = unit_prior),
+          random = prior_random(Subject = random_block(sd = unit_sd_prior)),
+          scale = list(Days = TRUE)
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 5000, seed = 31
     )
     list(fit = fit, marglik = JAGS_bridgesampling(
@@ -147,39 +167,47 @@ testthat::test_that("sleepstudy random intercepts, slopes, and HCS", {
   })
   # the null model of the HCS correlation test: the correlation fixed at 0.9
   hcs_null <- scenario_fit("fit_hcs_null", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Days + hcs(Days_f | Subject)), formula_data_list = list(mu = sleepstudy),
-      formula_prior_list = list(mu = list(intercept = unit_prior, Days = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(Subject = random_block(
-        sd         = unit_sd_prior,
-        covariance = random_covariance(cor = prior("spike", list(location = 0.9)), cor_scale = "cor")
-      ))),
-      formula_scale_list = list(mu = list(Days = TRUE)),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Days + hcs(Days_f | Subject), data = sleepstudy,
+          priors = list(intercept = unit_prior, Days = unit_prior),
+          random = prior_random(Subject = random_block(
+            sd         = unit_sd_prior,
+            covariance = random_covariance(cor = prior("spike", list(location = 0.9)), cor_scale = "cor")
+          )),
+          scale = list(Days = TRUE)
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 5000, seed = 31
     )
     list(fit = fit, marglik = JAGS_bridgesampling(
       fit, log_posterior = log_posterior, data = data_list, prior_list = list(sigma = unit_sd_prior), seed = 1))
   })
   fit_hcs_test <- scenario_fit("fit_hcs_test", {
-    JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Days + hcs(Days_f | Subject)), formula_data_list = list(mu = sleepstudy),
-      formula_prior_list = list(mu = list(intercept = unit_prior, Days = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(Subject = random_block(
-        sd         = unit_sd_prior,
-        covariance = random_covariance(
-          cor       = prior_mixture(
-            prior_list = list(
-              prior("spike",   list(location = 0.9)),
-              prior("uniform", list(a = -1/9, b = 1))
-            ),
-            is_null = c(TRUE, FALSE)
-          ),
-          cor_scale = "cor"
-        )
-      ))),
-      formula_scale_list = list(mu = list(Days = TRUE)),
+    bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Days + hcs(Days_f | Subject), data = sleepstudy,
+          priors = list(intercept = unit_prior, Days = unit_prior),
+          random = prior_random(Subject = random_block(
+            sd         = unit_sd_prior,
+            covariance = random_covariance(
+              cor       = prior_mixture(
+                prior_list = list(
+                  prior("spike",   list(location = 0.9)),
+                  prior("uniform", list(a = -1/9, b = 1))
+                ),
+                is_null = c(TRUE, FALSE)
+              ),
+              cor_scale = "cor"
+            )
+          )),
+          scale = list(Days = TRUE)
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 5000, seed = 31
     )
   })

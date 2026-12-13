@@ -222,12 +222,12 @@ JAGS_with_draws <- function(fit, draws){
   }
   .bt_apply_modifiers_supplied_check(draws, "draws")
   draws <- coda::as.mcmc.list(draws)
-  if(is.null(fit[["mcmc"]])){
+  if(is.null(.bt_chains(fit))){
     stop("'fit' has no replaceable 'mcmc' component.", call. = FALSE)
   }
   original <- if(inherits(fit, "BayesTools_draws_view")) fit[["original_fit"]] else fit
   if(!inherits(original, "BayesTools_fit") ||
-     inherits(original, "BayesTools_draws_view") || is.null(original[["mcmc"]])){
+     inherits(original, "BayesTools_draws_view") || is.null(.bt_chains(original))){
     stop("'fit$original_fit' must be a 'BayesTools_fit' with an 'mcmc' component and must not be a derived-draw view.", call. = FALSE)
   }
   out <- structure(list(original_fit = original, mcmc = draws),
@@ -271,7 +271,7 @@ as.mcmc.list.BayesTools_fit <- function(x, vars = NA, ...){
   # (every reader of the chains of a fit comes here: chains replaced by draws
   # of applied quantities are not its fitted coordinates)
   .bt_apply_modifiers_supplied_check(x, "fit$mcmc")
-  chains <- coda::as.mcmc.list(x[["mcmc"]])
+  chains <- coda::as.mcmc.list(.bt_chains(x))
   # every variable: no selection, the default NA, or only missing or blank names
   if(length(vars) == 0L || identical(vars, NA) ||
      (is.character(vars) && all(is.na(vars) | !nzchar(vars)))){

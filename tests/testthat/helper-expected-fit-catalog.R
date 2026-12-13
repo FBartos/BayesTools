@@ -2610,19 +2610,16 @@ expect_marglik_object <- function(marglik) {
 }
 
 .bayestools_fit_mcmc_list <- function(fit) {
-  samples <- fit[["mcmc"]]
-  if (inherits(samples, "mcmc.list")) {
-    return(samples)
-  }
-  if (inherits(samples, "mcmc")) {
-    return(coda::mcmc.list(samples))
-  }
-
-  suppressWarnings(coda::as.mcmc.list(fit))
+  execution <- BayesTools::bt_execution(fit)
+  samples <- coda::as.mcmc.list(fit)
+  testthat::expect_identical(samples, execution$mcmc)
+  testthat::expect_length(execution$end_state, length(samples))
+  testthat::expect_true(all(vapply(execution$end_state, is.list, logical(1))))
+  samples
 }
 
 expect_fit_monitors <- function(fit, expected_monitor) {
-  testthat::expect_s3_class(fit, "BayesTools_fit")
+  testthat::expect_s3_class(fit, "bt_fit")
   testthat::expect_s3_class(fit, "BayesTools_fit")
 
   samples <- .bayestools_fit_mcmc_list(fit)
@@ -2736,7 +2733,7 @@ expect_fit_formula_metadata <- function(fit, expected_formula_parameters = chara
 }
 
 expect_fit_declared_metadata <- function(fit, row) {
-  testthat::expect_s3_class(fit, "BayesTools_fit")
+  testthat::expect_s3_class(fit, "bt_fit")
   testthat::expect_s3_class(fit, "BayesTools_fit")
 
   fixture_metadata <- attr(fit, "fixture_metadata")

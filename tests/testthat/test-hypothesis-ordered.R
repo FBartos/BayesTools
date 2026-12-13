@@ -162,7 +162,7 @@ test_that("ordered totals and shares are catalog quantities with support and pri
   expect_identical(unclass(total$support[[1L]])$bounds, c(-Inf, Inf))
 
   # the draws are the normalized gamma nodes
-  eta <- as.matrix(fit$mcmc)[, paste0("prior_par_eta_mu_f_ordered_alloc_f_1[", 1:3, "]")]
+  eta <- as.matrix(coda::as.mcmc.list(fit))[, paste0("prior_par_eta_mu_f_ordered_alloc_f_1[", 1:3, "]")]
   for(j in 1:3){
     selection <- parameter_catalog_resolve(catalog, shares$canonical_name[[j]])
     expect_equal(as.numeric(as.matrix(parameter_draws(fit, selection))), unname(eta[, j] / rowSums(eta)),
@@ -304,13 +304,13 @@ test_that("spike-and-slab and mixture totals refuse point tests of the null with
   # posterior mass is the share of positive draws
   region <- .ordered_hypothesis_bf(fit, "f{total} > 0", conditional = FALSE)
   expect_length(region$warnings, 0L)
-  posterior_mass <- mean(as.matrix(fit$mcmc)[, "mu_f_ordered_total"] > 0)
+  posterior_mass <- mean(as.matrix(coda::as.mcmc.list(fit))[, "mu_f_ordered_total"] > 0)
   expect_equal(region$BF, (posterior_mass / (1 - posterior_mass)) / (.25 / .75), tolerance = 1e-6)
   # the inclusion event is the default
   conditional_region <- .ordered_hypothesis_bf(fit, "f{total} > 0")
   expect_length(conditional_region$warnings, 0L)
   expect_identical(conditional_region$BF, .ordered_hypothesis_bf(fit, "f{total} > 0", conditional = TRUE)$BF)
-  included_mass <- mean(as.matrix(fit$mcmc)[as.matrix(fit$mcmc)[, "mu_f_ordered_total_indicator"] == 1, "mu_f_ordered_total"] > 0)
+  included_mass <- mean(as.matrix(coda::as.mcmc.list(fit))[as.matrix(coda::as.mcmc.list(fit))[, "mu_f_ordered_total_indicator"] == 1, "mu_f_ordered_total"] > 0)
   expect_equal(conditional_region$BF, (included_mass / (1 - included_mass)) / 1, tolerance = 1e-6)
 
   # a mixture of a point null and an alternative
@@ -381,7 +381,7 @@ test_that("shares under a spike-and-slab total follow the prior outside the incl
                    stats::rgamma(n, 1))
   })
   selection <- parameter_catalog_resolve(parameter_catalog(fit), "f[share: mid]")
-  indicator <- as.matrix(fit$mcmc)[, "mu_f_ordered_total_indicator"]
+  indicator <- as.matrix(coda::as.mcmc.list(fit))[, "mu_f_ordered_total_indicator"]
   unconditional <- parameter_mixed_posterior(fit, selection, transform_scaled = FALSE)
   conditional   <- parameter_mixed_posterior(fit, selection, conditional = TRUE, transform_scaled = FALSE)
   expect_length(unconditional, n)
@@ -583,7 +583,7 @@ test_that("unconditional shares do not need the inclusion indicator of their tot
     sources <- .ordered_gamma(sources, stats::rgamma(n, 3), stats::rgamma(n, 1))
     sources[, !grepl("_indicator$", colnames(sources)), drop = FALSE]
   })
-  expect_false("mu_f_ordered_total_indicator" %in% colnames(as.matrix(fit$mcmc)))
+  expect_false("mu_f_ordered_total_indicator" %in% colnames(as.matrix(coda::as.mcmc.list(fit))))
   selection <- parameter_catalog_resolve(parameter_catalog(fit), "f[share: mid]")
   expect_identical(selection$quantities$status, "derived")
   expect_length(parameter_mixed_posterior(fit, selection, transform_scaled = FALSE), n)

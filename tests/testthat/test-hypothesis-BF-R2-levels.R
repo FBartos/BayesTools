@@ -377,9 +377,9 @@ test_that("writings of budget levels share a law only with identical canonical c
   # 800 of the 2,000 posterior draws on the boundary f[b] = f[c] of the first
   # comparison, which the second, almost parallel, classifies differently
   fit <- .R2_levels_synthetic_fit(~ f, prior_R2(model = R2_model(contrast = "treatment")), seed = 4L)
-  draws <- as.matrix(fit$mcmc[[1L]])
+  draws <- as.matrix(coda::as.mcmc.list(fit)[[1L]])
   draws[1:800, c("mu_f[1]", "mu_f[2]")] <- 0.4
-  fit$mcmc <- coda::mcmc.list(coda::mcmc(draws))
+  fit <- replace_test_projection_draws(fit, coda::mcmc.list(coda::mcmc(draws)))
   levels <- .R2_levels_draws(fit, c("b", "c"))
   result <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] vs f[b] <= 0.9999999999999998*f[c]", n_samples = 80, seed = 1,
                           include_probabilities = TRUE)

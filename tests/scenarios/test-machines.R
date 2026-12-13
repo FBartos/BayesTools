@@ -59,94 +59,126 @@ testthat::test_that("Machines factor random slopes and covariance structures", {
   centered_block <- function(...) random_block(sd = unit_sd_prior, parameterization = "mean_centered", ...)
   # one correlated coefficient per machine (no random intercept)
   structures[["us"]] <- scenario_fit("fit_us", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Machine + us(0 + Machine | Worker)), formula_data_list = list(mu = Machines),
-      formula_prior_list = fixed_priors,
-      formula_random_prior_list = list(mu = prior_random(Worker = centered_block(
-        cor = prior_lkj(eta = 1), contrasts = c(Machine = "independent")))),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Machine + us(0 + Machine | Worker), data = Machines,
+          priors = fixed_priors[["mu"]],
+          random = prior_random(Worker = centered_block(
+            cor = prior_lkj(eta = 1), contrasts = c(Machine = "independent")))
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = marglik(fit))
   })
   # a random intercept with correlated treatment-contrast machine slopes
   structures[["slope"]] <- scenario_fit("fit_slope", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Machine + (1 + Machine | Worker)), formula_data_list = list(mu = Machines),
-      formula_prior_list = fixed_priors,
-      formula_random_prior_list = list(mu = prior_random(Worker = centered_block(
-        cor = prior_lkj(eta = 1)))),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Machine + (1 + Machine | Worker), data = Machines,
+          priors = fixed_priors[["mu"]],
+          random = prior_random(Worker = centered_block(
+            cor = prior_lkj(eta = 1)))
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = marglik(fit))
   })
   # mean-difference machine slopes: one exchangeable unit with a shared SD
   structures[["meandif"]] <- scenario_fit("fit_meandif", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Machine + (1 + Machine | Worker)), formula_data_list = list(mu = Machines),
-      formula_prior_list = fixed_priors,
-      formula_random_prior_list = list(mu = prior_random(Worker = centered_block(
-        cor = prior_lkj(eta = 1), contrasts = c(Machine = "meandif")))),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Machine + (1 + Machine | Worker), data = Machines,
+          priors = fixed_priors[["mu"]],
+          random = prior_random(Worker = centered_block(
+            cor = prior_lkj(eta = 1), contrasts = c(Machine = "meandif")))
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = marglik(fit))
   })
   # independent machine coefficients with one SD each
   structures[["diag"]] <- scenario_fit("fit_diag", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Machine + diag(0 + Machine | Worker)), formula_data_list = list(mu = Machines),
-      formula_prior_list = fixed_priors,
-      formula_random_prior_list = list(mu = prior_random(Worker = centered_block(
-        contrasts = c(Machine = "independent")))),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Machine + diag(0 + Machine | Worker), data = Machines,
+          priors = fixed_priors[["mu"]],
+          random = prior_random(Worker = centered_block(
+            contrasts = c(Machine = "independent")))
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = marglik(fit))
   })
   # independent machine coefficients with one shared SD
   structures[["id"]] <- scenario_fit("fit_id", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Machine + id(0 + Machine | Worker)), formula_data_list = list(mu = Machines),
-      formula_prior_list = fixed_priors,
-      formula_random_prior_list = list(mu = prior_random(Worker = centered_block(
-        contrasts = c(Machine = "independent")))),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Machine + id(0 + Machine | Worker), data = Machines,
+          priors = fixed_priors[["mu"]],
+          random = prior_random(Worker = centered_block(
+            contrasts = c(Machine = "independent")))
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = marglik(fit))
   })
   # compound symmetry over the machines: one SD and one correlation
   structures[["cs"]] <- scenario_fit("fit_cs", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Machine + cs(Machine | Worker)), formula_data_list = list(mu = Machines),
-      formula_prior_list = fixed_priors,
-      formula_random_prior_list = list(mu = prior_random(Worker = centered_block())),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Machine + cs(Machine | Worker), data = Machines,
+          priors = fixed_priors[["mu"]],
+          random = prior_random(Worker = centered_block())
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = marglik(fit))
   })
   # heterogeneous compound symmetry: one SD per machine and one correlation
   structures[["hcs"]] <- scenario_fit("fit_hcs", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Machine + hcs(Machine | Worker)), formula_data_list = list(mu = Machines),
-      formula_prior_list = fixed_priors,
-      formula_random_prior_list = list(mu = prior_random(Worker = centered_block())),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Machine + hcs(Machine | Worker), data = Machines,
+          priors = fixed_priors[["mu"]],
+          random = prior_random(Worker = centered_block())
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = marglik(fit))
   })
   # worker intercepts and worker-by-machine intercepts
   structures[["nested"]] <- scenario_fit("fit_nested", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = list(mu = ~ Machine + (1 | Worker/Machine)), formula_data_list = list(mu = Machines),
-      formula_prior_list = fixed_priors,
-      formula_random_prior_list = list(mu = prior_random(
-        sd = unit_sd_prior, Worker = centered_block(), Machine_Worker = centered_block())),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Machine + (1 | Worker/Machine), data = Machines,
+          priors = fixed_priors[["mu"]],
+          random = prior_random(
+            sd = unit_sd_prior, Worker = centered_block(), Machine_Worker = centered_block())
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = 4000, seed = 1
     )
     list(fit = fit, marglik = marglik(fit))

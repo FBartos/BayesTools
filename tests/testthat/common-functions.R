@@ -43,6 +43,33 @@ attach_test_model_probabilities <- function(draws, posterior_probs, prior_weight
     posterior = BayesTools:::.model_probability_pair(posterior_probs, log(posterior_probs), "posterior", "raw")))
 }
 
+# Project explicit fixture draws onto a locked source. No simulated JAGS
+# version, initializations or continuation state belong to this projection.
+seal_test_projection <- function(fit) {
+  if (!inherits(fit, "BayesTools_fit") ||
+      inherits(fit, c("bt_fit", "BayesTools_draws_view"))) {
+    stop("Supply unsealed synthetic chains with their fitted metadata.", call. = FALSE)
+  }
+  chains <- coda::as.mcmc.list(fit)
+  fit[["mcmc"]] <- chains
+  fit[["sample"]] <- nrow(chains[[1L]])
+  fit[["backend"]] <- list(kind = "synthetic_projection")
+  fit[["end_state"]] <- vector("list", length(chains))
+  BayesTools:::.bt_seal_source(fit)
+}
+
+# Deliberate changes to a synthetic projection create a new source. Tests
+# supplying alternative draws for a sampled fit use JAGS_with_draws().
+replace_test_projection_draws <- function(fit, chains) {
+  if (!identical(BayesTools::bt_execution(fit)$backend$kind, "synthetic_projection")) {
+    stop("Only synthetic test projections may be rebuilt.", call. = FALSE)
+  }
+  fit <- BayesTools:::.bt_open_execution(fit)
+  fit[["mcmc"]] <- chains
+  fit[["monitor"]] <- colnames(chains[[1L]])
+  attach_test_parameter_map(fit)
+}
+
 attach_test_parameter_map <- function(fit, monitor_names = NULL) {
   designs <- attr(fit, "formula_design", exact = TRUE)
   scales <- attr(fit, "formula_scale", exact = TRUE)
@@ -93,7 +120,12 @@ attach_test_parameter_map <- function(fit, monitor_names = NULL) {
     monitor_names = monitor_names
   )
   fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  BayesTools:::.bt_attach_fit_contract(fit)
+  fit <- BayesTools:::.bt_attach_fit_contract(fit)
+  # Bridge tests also decorate raw coda draws. Keep those as raw draws.
+  if (!inherits(fit, "BayesTools_fit") || inherits(fit, c("bt_fit", "BayesTools_draws_view"))) {
+    return(fit)
+  }
+  seal_test_projection(fit)
 }
 
 # Deterministic source-complete ordered fixture for computed and visual plots.
@@ -270,7 +302,8 @@ build_test_parameter_coordinates <- function(columns, monitor_names = columns,
 # Paths of the formulas, terms objects, and closures stored in 'x' (list
 # elements and attributes, recursively) whose environment a saved copy of 'x'
 # serializes with everything it holds: any environment other than the base or
-# empty environment or a namespace. Environments are not entered.
+# empty environment or a namespace. Inspect the sealed execution record
+# as a list, without walking the contents of arbitrary environments.
 stored_environment_paths <- function(x, path = "x") {
   captured <- function(env) {
     !(identical(env, baseenv()) || identical(env, emptyenv()) || isNamespace(env))
@@ -278,6 +311,9 @@ stored_environment_paths <- function(x, path = "x") {
   out <- character()
   visit <- function(x, path) {
     if (is.environment(x)) {
+      if (inherits(x, "bt_source")) {
+        visit(x[["state"]], paste0(path, "$state"))
+      }
       return(invisible())
     }
     if (is.function(x)) {
@@ -1017,6 +1053,11 @@ save_fit <- function(fit, name, marglik = NULL, simple_priors = FALSE, vector_pr
                      expression_priors = FALSE, multi_formula = FALSE,
                      autofit = FALSE, parallel = FALSE, thinning = FALSE,
                      add_parameters = FALSE, assertion_only = FALSE, note = "") {
+
+  execution <- BayesTools::bt_execution(fit)
+  if (identical(execution$backend$kind, "synthetic_projection")) {
+    stop("A synthetic projection cannot be cached as a sampled fit.", call. = FALSE)
+  }
 
   registry_entry <- data.frame(
     model_name = name,

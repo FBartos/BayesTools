@@ -2,7 +2,7 @@
 
 .bt_parameter_encoding_version <- 1L
 .bt_formula_name_map_version <- 1L
-.bt_fit_contract_version <- 2L
+.bt_fit_contract_version <- 3L
 
 .bt_fit_contract_components <- c(
   "name_encoding",

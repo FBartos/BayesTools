@@ -295,7 +295,7 @@ test_that("JAGS LKJ correlation diagonals are exactly 1 and structural in conver
 
   for(K in 2:3){
     fit <- fits[[paste0("K", K)]]
-    samples <- as.matrix(fit$mcmc)
+    samples <- as.matrix(coda::as.mcmc.list(fit))
     stem <- attr(fit, "formula_design")$mu$random_effects[[1L]]$parameter_stem
     cell <- function(matrix_name, row, column){
       samples[, paste0(stem, "_xRE_CORx_", matrix_name, "[", row, ",", column, "]")]
@@ -551,7 +551,7 @@ test_that("runjags_estimates_table works with fitted models", {
   skip_if_no_fits()
 
   fit_simple <- readRDS(file.path(temp_fits_dir, "fit_simple_normal.RDS"))
-  fit_draws <- do.call(rbind, lapply(fit_simple$mcmc, as.matrix))
+  fit_draws <- do.call(rbind, lapply(coda::as.mcmc.list(fit_simple), as.matrix))
   expect_estimates_from_fit <- function(table){
     parameters <- attr(table, "parameters")
     probs <- c(0.025, 0.5, 0.975)

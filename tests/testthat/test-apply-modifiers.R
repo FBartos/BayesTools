@@ -375,7 +375,7 @@ test_that("a multiplier reads the data constants of the fit on both predictor sc
   }
 
   # a draw view reads the data of its original fit
-  view <- JAGS_with_draws(fit, fit$mcmc)
+  view <- JAGS_with_draws(fit, coda::as.mcmc.list(fit))
   for(scale in c(TRUE, FALSE)){
     am_expect_close(am_draws(view, "mu_z", scale, TRUE), sigma / 4 * am_draws(fit, "mu_z", scale))
   }
@@ -1533,7 +1533,7 @@ test_that("bridge sampling reads the chains of a fit, not its other fields", {
   # applied chain in another field has the value of the same fit without it
   runjags_bridge <- function(fit) JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data,
     prior_list = list(beta = prior("normal", list(0, 1))), seed = 95, cores = 1)$logml
-  runjags_fit <- structure(list(mcmc = fit$mcmc, burnin = 150, sample = 600), class = "runjags")
+  runjags_fit <- structure(list(mcmc = coda::as.mcmc.list(fit), burnin = 150, sample = 600), class = "runjags")
   plain <- runjags_bridge(runjags_fit)
   expect_lt(abs(plain - expected), 0.01)
   runjags_fit$saved_summary <- saved$saved_summary
@@ -1681,7 +1681,7 @@ test_that("model plots use declared factor units for each model and its mixture"
     models <- models_inference(list(entry, entry))
     mixed <- mix_posteriors(models, "mu_f", list(c(FALSE, FALSE)), n_samples = 200, seed = 41)
     inference <- ensemble_inference(models, "mu_f", list(c(FALSE, FALSE)))
-    plots <- plot_models(models, mixed, inference, "mu_f", plot_type = "ggplot")
+    plots <- plot_ensemble_models(models, mixed, inference, "mu_f", plot_type = "ggplot")
     draws <- transform_factor_samples(mixed)$mu_f
     expected <- reference$Mean[match(colnames(draws), attr(reference, "parameters"))]
     expect_length(plots, 3L)
@@ -1759,8 +1759,7 @@ test_that("a stochastic multiplier requires explicit KDE only for applied points
   }
   backend <- hypothesis_density_backend(name = "modifierOrdinate", type = "ordinate",
     attach = function(posterior, request, control, cache) stop("unexpected ordinate call"))
-  register_hypothesis_density_backend(backend)
-  withr::defer(unregister_hypothesis_density_backend(backend$name))
+  .local_hypothesis_backend(backend)
   expect_error(hypothesis_BF(fit, "x = 0.2", density_method = backend$name, apply_modifiers = TRUE),
                class = "BayesTools_hypothesis_explicit_KDE")
   region <- function(h) hypothesis_BF(fit, h, apply_modifiers = TRUE, include_probabilities = TRUE)

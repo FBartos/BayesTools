@@ -1057,7 +1057,7 @@ test_that("JAGS_evaluate_formula takes the log(intercept) flag of an explicit fo
   expect_equal(intercept_part[2L, ], intercept_part[1L, ])
   expect_equal(
     unname(intercept_part[1L, ]),
-    unname(log(as.matrix(fit$mcmc)[, "log_sigma_intercept"])),
+    unname(log(as.matrix(coda::as.mcmc.list(fit))[, "log_sigma_intercept"])),
     tolerance = 1e-12
   )
   expect_false(isTRUE(all.equal(unname(slope_part), unname(replay))))

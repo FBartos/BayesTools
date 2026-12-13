@@ -6,6 +6,7 @@ test_that("direct scenario loops keep changed snapshots and continue; managed ru
   helper <- new.env(parent = globalenv())
   helper$.scenario_state <- new.env(parent = emptyenv())
   source(testthat::test_path("..", "scenarios", "helper-scenarios.R"), local = helper)
+  expect_identical(helper$.scenario_resolve_timing_functions(c("bt_fit", "JAGS_fit")), "bt_fit")
   helper$.scenario_is_interactive <- function() TRUE
   helper$.scenario_snapshot_context <- function() NULL
   withr::local_envvar(c(BAYESTOOLS_SCENARIO_RUNNER = "FALSE", BAYESTOOLS_SCENARIO_UPDATE = "FALSE",

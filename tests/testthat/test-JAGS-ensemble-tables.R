@@ -317,7 +317,7 @@ test_that("Summary table advanced features work correctly", {
       samples_units     = NULL
     )
   )
-  interpretation <- interpret(
+  interpretation <- interpret_ensemble(
     inference_for_interpret,
     interpretation_samples,
     interpretation_specification,
@@ -355,7 +355,7 @@ test_that("Summary table advanced features work correctly", {
       inference_BF_name   = "BF_pb"
     )
   )
-  interpretation2 <- interpret(
+  interpretation2 <- interpret_ensemble(
     inference,
     interpretation_samples,
     interpretation2_specification,

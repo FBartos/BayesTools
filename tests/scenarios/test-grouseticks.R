@@ -62,40 +62,64 @@ testthat::test_that("grouseticks Poisson and negative-binomial brood GLMMs", {
   ### BayesTools fits ----
   fits <- list()
   fits[["poisson"]] <- scenario_fit("fit_poisson", {
-    fit <- JAGS_fit(poisson_likelihood, data_list,
-                    formula_list = list(mu = ~ HEIGHT + YEAR + (1 | BROOD)), formula_data_list = list(mu = gt),
-                    formula_scale_list = list(mu = list(HEIGHT = TRUE)),
-                    formula_prior_list = list(mu = list(intercept = intercept_prior, HEIGHT = unit_prior, YEAR = year_prior)),
-                    formula_random_prior_list = list(mu = prior_random(BROOD = random_block(sd = unit_sd_prior, parameterization = "centered"))),
-                    chains = 4, adapt = 1000, burnin = 5000, sample = 20000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = poisson_likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ HEIGHT + YEAR + (1 | BROOD), data = gt,
+          priors = list(intercept = intercept_prior, HEIGHT = unit_prior, YEAR = year_prior),
+          random = prior_random(BROOD = random_block(sd = unit_sd_prior, parameterization = "centered")),
+          scale = list(HEIGHT = TRUE)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 5000, sample = 20000, seed = 1
+    )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = poisson_log_posterior, data = data_list, seed = 1))
   })
   fits[["poisson_no_year"]] <- scenario_fit("fit_poisson_no_year", {
-    fit <- JAGS_fit(poisson_likelihood, data_list,
-                    formula_list = list(mu = ~ HEIGHT + (1 | BROOD)), formula_data_list = list(mu = gt),
-                    formula_scale_list = list(mu = list(HEIGHT = TRUE)),
-                    formula_prior_list = list(mu = list(intercept = intercept_prior, HEIGHT = unit_prior)),
-                    formula_random_prior_list = list(mu = prior_random(BROOD = random_block(sd = unit_sd_prior, parameterization = "centered"))),
-                    chains = 4, adapt = 1000, burnin = 5000, sample = 20000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = poisson_likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ HEIGHT + (1 | BROOD), data = gt,
+          priors = list(intercept = intercept_prior, HEIGHT = unit_prior),
+          random = prior_random(BROOD = random_block(sd = unit_sd_prior, parameterization = "centered")),
+          scale = list(HEIGHT = TRUE)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 5000, sample = 20000, seed = 1
+    )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = poisson_log_posterior, data = data_list, seed = 1))
   })
   fits[["nb"]] <- scenario_fit("fit_nb", {
-    fit <- JAGS_fit(nb_likelihood, data_list, prior_list = list(phi = phi_prior),
-                    formula_list = list(mu = ~ HEIGHT + YEAR + (1 | BROOD)), formula_data_list = list(mu = gt),
-                    formula_scale_list = list(mu = list(HEIGHT = TRUE)),
-                    formula_prior_list = list(mu = list(intercept = intercept_prior, HEIGHT = unit_prior, YEAR = year_prior)),
-                    formula_random_prior_list = list(mu = prior_random(BROOD = random_block(sd = unit_sd_prior, parameterization = "centered"))),
-                    chains = 4, adapt = 1000, burnin = 5000, sample = 20000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = nb_likelihood, data = data_list, priors = list(phi = phi_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ HEIGHT + YEAR + (1 | BROOD), data = gt,
+          priors = list(intercept = intercept_prior, HEIGHT = unit_prior, YEAR = year_prior),
+          random = prior_random(BROOD = random_block(sd = unit_sd_prior, parameterization = "centered")),
+          scale = list(HEIGHT = TRUE)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 5000, sample = 20000, seed = 1
+    )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = nb_log_posterior, data = data_list,
                                                   prior_list = list(phi = phi_prior), seed = 1))
   })
   fits[["nb_no_year"]] <- scenario_fit("fit_nb_no_year", {
-    fit <- JAGS_fit(nb_likelihood, data_list, prior_list = list(phi = phi_prior),
-                    formula_list = list(mu = ~ HEIGHT + (1 | BROOD)), formula_data_list = list(mu = gt),
-                    formula_scale_list = list(mu = list(HEIGHT = TRUE)),
-                    formula_prior_list = list(mu = list(intercept = intercept_prior, HEIGHT = unit_prior)),
-                    formula_random_prior_list = list(mu = prior_random(BROOD = random_block(sd = unit_sd_prior, parameterization = "centered"))),
-                    chains = 4, adapt = 1000, burnin = 5000, sample = 20000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = nb_likelihood, data = data_list, priors = list(phi = phi_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ HEIGHT + (1 | BROOD), data = gt,
+          priors = list(intercept = intercept_prior, HEIGHT = unit_prior),
+          random = prior_random(BROOD = random_block(sd = unit_sd_prior, parameterization = "centered")),
+          scale = list(HEIGHT = TRUE)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 5000, sample = 20000, seed = 1
+    )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = nb_log_posterior, data = data_list,
                                                   prior_list = list(phi = phi_prior), seed = 1))
   })

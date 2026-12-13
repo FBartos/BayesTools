@@ -30,13 +30,18 @@ testthat::test_that("sleepstudy random slopes on fitted and original scales", {
     fixed <- list(intercept = normal(2), Days = normal(width("Days")), Late = normal(width("Late")),
                   Phase = prior_factor("normal", list(mean = 0, sd = 2), contrast = "treatment"))
     terms <- c("intercept", all.vars(reformulas::nobars(formula)))
-    JAGS_fit(
-      model_syntax = likelihood, data = list(Reaction_z = data$Reaction_z, N = nrow(data)),
-      prior_list = list(sigma = half_normal(1)),
-      formula_list = list(mu = formula), formula_data_list = list(mu = data),
-      formula_prior_list = list(mu = fixed[terms]),
-      formula_random_prior_list = list(mu = random_prior(half_normal, width)),
-      formula_scale_list = list(mu = stats::setNames(as.list(rep(TRUE, length(scaled))), scaled)),
+    bt_fit(
+      bt_model(
+        syntax = likelihood,
+        data = list(Reaction_z = data$Reaction_z, N = nrow(data)),
+        priors = list(sigma = half_normal(1)),
+        predictors = list(mu = bt_predictor(
+          formula = formula, data = data,
+          priors = fixed[terms],
+          random = random_prior(half_normal, width),
+          scale = stats::setNames(as.list(rep(TRUE, length(scaled))), scaled)
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 2000, sample = samples, seed = 219
     )
   }

@@ -30,7 +30,8 @@ plot_posterior(
   legend_position = NULL,
   ...,
   density_method = c("KDE", "precomputed"),
-  level = NULL
+  level = NULL,
+  as_data = FALSE
 )
 }
 \arguments{
@@ -159,11 +160,15 @@ continuous curve stops with a remedy to supply matching metadata or use
 continuous part of the posterior; atoms are drawn from the declared
 posterior atoms with either method.}
 
+\item{as_data}{Return the combined weightfunction or PET-PEESE curves for
+\code{\link[=draw_bias_plot]{draw_bias_plot()}} without drawing. Requires \code{individual = FALSE}.}
+
 \item{level}{optional character vector of original factor level labels, in
 display order. The default uses all plotted levels in fitted order. For
 interactions, use the joint cell label shown in the default legend.}
 }
 \value{
+With \code{as_data = TRUE}, a list of prepared bias curves and display options.
 Base graphics draws the figures and returns invisibly. With
 \code{plot_type = "ggplot"}, a combined factor plot is a ggplot and
 individual factor plots are a list of ggplots named by original level.

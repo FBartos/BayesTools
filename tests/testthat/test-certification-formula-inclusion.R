@@ -21,7 +21,7 @@ test_that("a joint polynomial slab and transformed terms each retain one indicat
   f <- ~ poly(x, 2) + I(y^2) + I(z^2)
   fit <- .fi_fit(f, d, p)
   expect_s3_class(fit, "BayesTools_fit")
-  draws <- as.matrix(fit$mcmc)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
   priors <- attr(fit, "prior_list")
   joint <- .bt_fi_record(priors)
   expect_length(joint$gated, 3L)
@@ -51,7 +51,7 @@ test_that("a large joint fit keeps its declared spike probability under a consta
                               total = spike, model = R2_model(sigma = 1)))
   fit <- .fi_fit(stats::reformulate(names(d)), d, p)
   expect_s3_class(fit, "BayesTools_fit")
-  draws <- as.matrix(fit$mcmc)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
   priors <- attr(fit, "prior_list")
   expect_equal(draws[, "mu_x1_inclusion"], draws[, "mu_x2_inclusion"])
   expect_true(all(draws[, "mu_signal_open[2]"] == draws[, "mu_signal_indicator"] * draws[, "mu_signal_gate[2]"]))
@@ -104,7 +104,7 @@ test_that("ordinary and R2 gates use the full candidate design and recover separ
   prior_mass <- c(12, 6, 6, 6 * (1 - cor(d$x, d$z)^2))
   expect_equal(exp(joint$log_prob), prior_mass / sum(prior_mass))
   posterior <- prior_mass * evidence / sum(prior_mass * evidence)
-  draws <- as.matrix(fit$mcmc)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
   code <- 1 + draws[, "mu_x_indicator"] + 2 * draws[, "mu_z_indicator"]
   for(i in 1:4){
     batches <- colMeans(matrix(code == i, 100))

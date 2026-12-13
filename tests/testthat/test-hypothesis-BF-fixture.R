@@ -583,8 +583,7 @@ test_that("the refusal of a random-effect density target keeps its type and caus
       c(paste0("review_density_", cause), "review_density_unavailable")
     }
   )
-  register_hypothesis_density_backend(backend)
-  withr::defer(unregister_hypothesis_density_backend("reviewRefusal"))
+  .local_hypothesis_backend(backend)
 
   # the classes of the engine's refusal, then the backend's
   expected <- c("BayesTools_hypothesis_target", "BayesTools_hypothesis_unavailable",
@@ -616,8 +615,7 @@ test_that("the callbacks of a backend receive the declared conditioning of the d
 
   state   <- new.env()
   backend <- .hypothesis_review_backend(state)
-  register_hypothesis_density_backend(backend)
-  withr::defer(unregister_hypothesis_density_backend("reviewNormal"))
+  .local_hypothesis_backend(backend)
 
   # conditional draws: the request carries the declared conditioning
   fit <- .hypothesis_review_fit("fit_re_summary_point_components")
@@ -701,7 +699,7 @@ test_that("the callbacks of a backend receive the declared conditioning of the d
 
 .hypothesis_treatment_level_marginal_for_test <- function(fit){
 
-  model <- test_fit_from_chains(coda::as.mcmc(as.matrix(fit[["mcmc"]])))
+  model <- test_fit_from_chains(coda::as.mcmc(as.matrix(coda::as.mcmc.list(fit))))
   attr(model, "prior_list") <- attr(fit, "prior_list", exact = TRUE)
   model <- attach_test_parameter_map(model)
 
@@ -727,7 +725,7 @@ test_that("the callbacks of a backend receive the declared conditioning of the d
 # treatment contrast, level B minus level A is the coefficient itself.
 .hypothesis_draws_log_odds_for_test <- function(fit, parameter){
 
-  indicator <- coda::mcmc.list(lapply(fit[["mcmc"]], function(chain){
+  indicator <- coda::mcmc.list(lapply(coda::as.mcmc.list(fit), function(chain){
     coda::mcmc(as.numeric(chain[, parameter] > 0))
   }))
   p   <- mean(unlist(indicator))
@@ -775,7 +773,7 @@ test_that("hypothesis_BF point-null agrees with bridge-sampling model BF", {
   ml_alt <- readRDS(file.path(temp_marglik_dir, "fit_simple_normal.RDS"))
   ml_null <- readRDS(file.path(temp_marglik_dir, "fit_simple_spike.RDS"))
 
-  post <- as.matrix(fit_alt[["mcmc"]])[, "m"]
+  post <- as.matrix(coda::as.mcmc.list(fit_alt))[, "m"]
   prior <- attr(fit_alt, "prior_list")[["m"]]
 
   bf_hyp <- hypothesis_BF(
@@ -897,7 +895,7 @@ test_that("hypothesis_BF nested coefficient agrees with bridge-sampling model BF
   ml_alt <- readRDS(file.path(temp_marglik_dir, "fit_formula_treatment.RDS"))
   ml_null <- readRDS(file.path(temp_marglik_dir, "fit_formula_simple.RDS"))
 
-  post <- as.matrix(fit_alt[["mcmc"]])[, "mu_x_fac2t"]
+  post <- as.matrix(coda::as.mcmc.list(fit_alt))[, "mu_x_fac2t"]
   prior <- attr(fit_alt, "prior_list")[["mu_x_fac2t"]]
 
   bf_hyp <- hypothesis_BF(

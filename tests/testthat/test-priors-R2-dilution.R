@@ -2141,7 +2141,7 @@ test_that("a generated constant that an indexed 'prior_list' entry names is refu
   fit <- withCallingHandlers(
     .dil_names_fit(prior_list = list(`w[1]` = beta, `mu_R2_gate_slab20[1]` = beta)),
     warning = function(w) if(startsWith(conditionMessage(w), "Unused initial value")) invokeRestart("muffleWarning"))
-  draws <- as.matrix(fit$mcmc[[1L]])
+  draws <- as.matrix(coda::as.mcmc.list(fit)[[1L]])
   expect_gt(length(unique(draws[, "w[1]"])), 1L)
   expect_gt(length(unique(draws[, "mu_R2_gate_slab20[1]"])), 1L)
 })

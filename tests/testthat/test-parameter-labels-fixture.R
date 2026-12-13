@@ -71,7 +71,7 @@ test_that("raw rows of LKJ primitives are rendered backend coordinates", {
   # each primitive row summarizes its own backend coordinate
   expect_true(all(primitives %in% rownames(raw)))
   expect_false(any(grepl("lkj_u[", rownames(raw), fixed = TRUE)))
-  draws <- do.call(rbind, lapply(fit$mcmc, as.matrix))
+  draws <- do.call(rbind, lapply(coda::as.mcmc.list(fit), as.matrix))
   expect_equal(
     raw[primitives, "Mean"],
     unname(colMeans(draws[, paste0("mu__xREx__id_xRE_CORx_lkj_u[", 1:3, "]")])),
@@ -120,7 +120,7 @@ test_that("ordered-factor tables show sampled parameters or level effects", {
   table <- JAGS_estimates_table(fit, random_effects_summary = "raw",
                                 remove_diagnostics = TRUE)
   expect_identical(rownames(table), c(expected, nodes))
-  samples <- as.matrix(fit$mcmc)
+  samples <- as.matrix(coda::as.mcmc.list(fit))
   eta <- samples[, nodes, drop = FALSE]
   expect_equal(
     unname(table[3:4, "Mean"]),

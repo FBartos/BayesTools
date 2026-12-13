@@ -382,7 +382,7 @@ test_that("the mean and variance of the realized total near one, beside a narrow
     expect_lt(max(abs(public_moments(row$core) / with_sd(row$reference) - 1)), 1e-8)
   }
 
-  # the prior summary of plot_models(): the prior mean 1 / 1.04 and the
+  # the prior summary of plot_ensemble_models(): the prior mean 1 / 1.04 and the
   # central interval of Beta(1, 0.04) of the second row
   core <- rows[[2L]]$core
   set.seed(1)
@@ -393,7 +393,7 @@ test_that("the mean and variance of the realized total near one, beside a narrow
   attr(summary, "parameters") <- "mu_R2"
   models <- list(list(fit = structure(list(), prior_list = list(mu_R2 = core)), fit_summary = summary,
                       inference = list(prior_prob = 1, post_prob = 1, inclusion_BF = NA_real_)))
-  figure <- plot_models(models, list(mu_R2 = structure(draws, class = "mixed_posteriors", prior_list = list(core))),
+  figure <- plot_ensemble_models(models, list(mu_R2 = structure(draws, class = "mixed_posteriors", prior_list = list(core))),
                         list(mu_R2 = structure(list(), is_null = FALSE)), "mu_R2", plot_type = "ggplot", prior = TRUE)
   layers <- ggplot2::ggplot_build(figure)$data
   expect_lt(min(abs(unlist(lapply(layers, `[[`, "x")) * 1.04 - 1), na.rm = TRUE), 1e-8)

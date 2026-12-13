@@ -2,10 +2,10 @@
 # hypothesis-model-backends.R
 # ============================================================================ #
 #
-# Registry of the density backends of the hypothesis engine
+# Density backends of the hypothesis engine
 # (hypothesis_BF_model()): the methods a point hypothesis can be evaluated
 # with. The built-ins evaluate the posterior draws ("KDE", "normal") or draws
-# that carry their ordinates ("precomputed"); a downstream package registers an
+# that carry their ordinates ("precomputed"); a downstream provider supplies an
 # ordinate backend that computes its own posterior ordinates. See
 # .agents/instructions/hypothesis.md.
 #
@@ -21,12 +21,12 @@
 #' posterior draws, and \code{"precomputed"} uses ordinates that are stored on
 #' the draws (it is for draw inputs only, not for fitted models). A package
 #' that computes posterior ordinates itself, for example by a likelihood-aware
-#' estimator that cannot be written as a function of the draws, registers an
-#' \emph{ordinate} backend. [hypothesis_density_backend()] creates a backend
-#' object, [register_hypothesis_density_backend()] adds it to the registry (a
-#' package registers its backends in \code{.onLoad()} and removes them with
-#' [unregister_hypothesis_density_backend()] in \code{.onUnload()}), and
-#' [hypothesis_density_backends()] lists the registered backends.
+#' estimator that cannot be written as a function of the draws, supplies an
+#' \emph{ordinate} backend. Create it with [hypothesis_density_backend()] and
+#' return it in the \code{density_backends} list of [hypothesis_provider()].
+#' [hypothesis_density_backends()] lists the built-ins and any backends
+#' supplied by that provider. Loading a package cannot add methods to other
+#' providers.
 #'
 #' @details A backend has a \code{type}: \code{"draws"} (evaluated from the
 #' posterior draws by [hypothesis_BF()] with the density method
@@ -34,7 +34,7 @@
 #' ordinates of the tested values to the draws; they are then evaluated as
 #' \code{"precomputed"} ordinates), or \code{"stored"} (the ordinates are
 #' already attached to the draws). Matching of \code{density_method} to the
-#' registered names ignores case and accepts unambiguous partial names.
+#' backend names ignores case and accepts unambiguous partial names.
 #'
 #' The engine calls the callbacks of a backend as follows; each is optional
 #' except \code{attach} of an ordinate backend.
@@ -144,8 +144,6 @@
 #'   engine (for example \code{BayesTools_hypothesis_target} and
 #'   \code{BayesTools_hypothesis_unavailable}). A provider names the cause of
 #'   the refusal of a random-effect quantity ([hypothesis_provider()]).}
-#'   \item{\code{clear_cache()}}{drops the caches of the backend; the engine
-#'   calls it when it drops its own caches.}
 #' }
 #' \code{policy} is a list of the settings that the backend declares for its
 #' acceptance of ordinates (thresholds on its error estimates, for example). It
@@ -157,7 +155,7 @@
 #' @param name the name of the density method (a single string that starts
 #'   with a letter).
 #' @param type \code{"ordinate"}, \code{"draws"}, or \code{"stored"}.
-#' @param available,control,attach,reuse,warnings,diagnostics,bind_diagnostics,rescale_failure,refusal_classes,clear_cache
+#' @param available,control,attach,reuse,warnings,diagnostics,bind_diagnostics,rescale_failure,refusal_classes
 #'   the callbacks of the backend, functions or \code{NULL} for the default;
 #'   see Details.
 #' @param method for a \code{"draws"} backend, the evaluation of
@@ -166,17 +164,13 @@
 #' @param advertised whether [hypothesis_quantities()] lists the backend among
 #'   the methods that evaluate a quantity.
 #' @param package the name of the package that provides the backend.
-#' @param backend a backend created with [hypothesis_density_backend()].
-#' @param overwrite whether registering replaces a registered backend of the
-#'   same name. Replacing a built-in backend is not possible.
+#' @param provider a [hypothesis_provider()] result, or \code{NULL} for the
+#'   built-in backends only.
 #'
 #' @return \code{hypothesis_density_backend()} returns an object of class
 #'   \code{BayesTools_hypothesis_density_backend}.
-#'   \code{register_hypothesis_density_backend()} returns the backend
-#'   invisibly, and \code{unregister_hypothesis_density_backend()} returns
-#'   whether a backend was removed (invisibly).
 #'   \code{hypothesis_density_backends()} returns a data frame with one row per
-#'   registered backend in the order of registration: \code{name},
+#'   backend in provider order, with the built-ins first: \code{name},
 #'   \code{type}, \code{package}, \code{advertised}, and the list column
 #'   \code{policy}.
 #'
@@ -199,9 +193,7 @@
 #'     posterior
 #'   }
 #' )
-#' register_hypothesis_density_backend(normal_ordinate)
-#' hypothesis_density_backends()$name
-#' unregister_hypothesis_density_backend("exactNormal")
+#' # A provider can return list(normal_ordinate) in its density_backends field.
 #'
 #' @seealso [hypothesis_BF()], [hypothesis_BF_model()],
 #'   [hypothesis_provider()]
@@ -214,7 +206,7 @@ hypothesis_density_backend <- function(name, type = c("ordinate", "draws", "stor
                                        bind_diagnostics = NULL,
                                        rescale_failure = NULL,
                                        refusal_classes = NULL,
-                                       clear_cache = NULL, method = NULL,
+                                       method = NULL,
                                        policy = list(), advertised = TRUE,
                                        package = NULL){
 
@@ -228,7 +220,7 @@ hypothesis_density_backend <- function(name, type = c("ordinate", "draws", "stor
     available = available, control = control, attach = attach, reuse = reuse,
     warnings = warnings, diagnostics = diagnostics,
     bind_diagnostics = bind_diagnostics, rescale_failure = rescale_failure,
-    refusal_classes = refusal_classes, clear_cache = clear_cache
+    refusal_classes = refusal_classes
   )
   for(callback in names(callbacks)){
     if(!is.null(callbacks[[callback]]) && !is.function(callbacks[[callback]])){
@@ -269,71 +261,13 @@ hypothesis_density_backend <- function(name, type = c("ordinate", "draws", "stor
 
 #' @rdname hypothesis_density_backend
 #' @export
-register_hypothesis_density_backend <- function(backend, overwrite = FALSE){
+hypothesis_density_backends <- function(provider = NULL){
 
-  if(!inherits(backend, "BayesTools_hypothesis_density_backend")){
-    stop("'backend' must be created with 'hypothesis_density_backend()'.",
-         call. = FALSE)
+  if(!is.null(provider)){
+    .hypothesis_model_validate_provider(provider)
   }
-  check_bool(overwrite, "overwrite", allow_NA = FALSE)
-  registry <- .hypothesis_model_backend_registry()
-  name     <- backend[["name"]]
-  if(!is.null(registry[[name]])){
-    if(isTRUE(registry[[name]][["builtin"]])){
-      stop("The built-in density backend '", name, "' cannot be replaced.",
-           call. = FALSE)
-    }
-    if(!overwrite){
-      stop("A density backend named '", name, "' is registered already; use ",
-           "'overwrite = TRUE' to replace it.", call. = FALSE)
-    }
-  }
-  # Names that differ only in case or by a prefix would make the matching of
-  # 'density_method' ambiguous in exactly the cases it is meant to resolve.
-  others <- setdiff(names(registry), name)
-  clash  <- others[tolower(others) == tolower(name)]
-  if(length(clash) > 0L){
-    stop("The name '", name, "' differs from the registered density backend '",
-         clash[[1L]], "' by case only.", call. = FALSE)
-  }
-  if(!is.null(registry[[name]])){
-    .hypothesis_model_backend_clear_cache(registry[[name]][["backend"]])
-  }
-  entry <- list(backend = backend, builtin = FALSE)
-  registry[[name]] <- entry
-  .hypothesis_model_backend_registry_order(add = name)
 
-  invisible(backend)
-}
-
-
-#' @rdname hypothesis_density_backend
-#' @export
-unregister_hypothesis_density_backend <- function(name){
-
-  check_char(name, "name", check_length = 1, allow_NA = FALSE)
-  registry <- .hypothesis_model_backend_registry()
-  entry    <- registry[[name]]
-  if(is.null(entry)){
-    return(invisible(FALSE))
-  }
-  if(isTRUE(entry[["builtin"]])){
-    stop("The built-in density backend '", name, "' cannot be removed.",
-         call. = FALSE)
-  }
-  .hypothesis_model_backend_clear_cache(entry[["backend"]])
-  rm(list = name, envir = registry)
-  .hypothesis_model_backend_registry_order(remove = name)
-
-  invisible(TRUE)
-}
-
-
-#' @rdname hypothesis_density_backend
-#' @export
-hypothesis_density_backends <- function(){
-
-  backends <- .hypothesis_model_backends()
+  backends <- .hypothesis_model_backends(provider)
   out <- data.frame(
     name       = vapply(backends, `[[`, character(1), "name"),
     type       = vapply(backends, `[[`, character(1), "type"),
@@ -351,87 +285,37 @@ hypothesis_density_backends <- function(){
 
 
 # ---------------------------------------------------------------------------- #
-# Registry
+# Provider-owned backends
 # ---------------------------------------------------------------------------- #
 
-# The registry is an environment of the package: the registered backends by
-# name, and the order of their registration (the order of the methods that the
-# engine offers).
-.hypothesis_model_backend_registry <- function(){
+.hypothesis_model_backends <- function(provider = NULL){
 
-  registry <- .BayesTools_private$hypothesis_backends
-  if(is.null(registry)){
-    registry <- .hypothesis_model_backend_registry_reset()
+  extra <- provider[["density_backends"]]
+  backends <- c(.hypothesis_model_builtin_backends(), extra)
+  names(backends) <- vapply(backends, function(backend) backend[["name"]], character(1))
+  if(anyDuplicated(tolower(names(backends)))){
+    rlang::abort("Density backend names, including built-ins, must be unique ignoring case.",
+                 class = "BayesTools_hypothesis_provider_error")
   }
 
-  registry
+  backends
 }
 
 
-.hypothesis_model_backend_registry_reset <- function(){
-
-  registry <- new.env(parent = emptyenv())
-  .BayesTools_private$hypothesis_backends      <- registry
-  .BayesTools_private$hypothesis_backend_order <- character()
-  for(backend in .hypothesis_model_builtin_backends()){
-    registry[[backend[["name"]]]] <- list(backend = backend, builtin = TRUE)
-    .hypothesis_model_backend_registry_order(add = backend[["name"]])
-  }
-
-  registry
-}
-
-
-.hypothesis_model_backend_registry_order <- function(add = NULL, remove = NULL){
-
-  order <- .BayesTools_private$hypothesis_backend_order
-  if(is.null(order)){
-    order <- character()
-  }
-  order <- c(setdiff(order, c(add, remove)), add)
-  .BayesTools_private$hypothesis_backend_order <- order
-
-  invisible(order)
-}
-
-
-# The registered backends in the order of registration.
-.hypothesis_model_backends <- function(){
-
-  registry <- .hypothesis_model_backend_registry()
-  order    <- .BayesTools_private$hypothesis_backend_order
-  order    <- order[order %in% names(registry)]
-
-  stats::setNames(lapply(order, function(name) registry[[name]][["backend"]]), order)
-}
-
-
-.hypothesis_model_backend_clear_cache <- function(backend){
-
-  if(is.function(backend[["clear_cache"]])){
-    backend[["clear_cache"]]()
-  }
-
-  invisible(NULL)
-}
-
-
-# The names a request for 'density_method' can match: the registered backends
-# that a fitted model can use (not the stored-ordinate method of draw inputs),
-# unless the provider names its own.
+# A provider may restrict and order the methods available on fitted models.
 .hypothesis_model_density_methods <- function(provider = NULL){
 
   if(!is.null(provider[["density_methods"]])){
     return(provider[["density_methods"]])
   }
-  backends <- .hypothesis_model_backends()
+  backends <- .hypothesis_model_backends(provider)
   names(backends)[vapply(backends, function(backend) {
     !identical(backend[["type"]], "stored")
   }, logical(1))]
 }
 
 
-# The registered name that 'density_method' stands for. Matching ignores case
+# The backend name that 'density_method' stands for. Matching ignores case
 # and accepts an unambiguous partial name; NULL selects the first allowed
 # name.
 .hypothesis_model_density_method <- function(density_method, allowed){
@@ -463,12 +347,12 @@ hypothesis_density_backends <- function(){
 }
 
 
-# The registered backend named 'name'.
-.hypothesis_model_backend <- function(name){
+# The provider backend named 'name'.
+.hypothesis_model_backend <- function(name, provider = NULL){
 
-  backend <- .hypothesis_model_backend_registry()[[name]][["backend"]]
+  backend <- .hypothesis_model_backends(provider)[[name]]
   if(is.null(backend)){
-    stop("The density backend '", name, "' is not registered.", call. = FALSE)
+    stop("The density backend '", name, "' is not available from this provider.", call. = FALSE)
   }
 
   backend

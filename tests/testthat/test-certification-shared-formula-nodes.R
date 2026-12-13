@@ -193,8 +193,8 @@ test_that("formulas sharing a random-effect SD source match independent referenc
     first_rows <- match(1:8, as.integer(shared_nodes_frame$g))
     predictor  <- JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "conditional") -
       JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "fixed")
-    expect_lt(max(abs(t(predictor[first_rows, , drop = FALSE]) - realized(as.matrix(fit$mcmc))[, 1:8])), 1e-10)
-    fitted <- shared_nodes_moments(coda::as.mcmc.list(lapply(fit$mcmc, function(chain){
+    expect_lt(max(abs(t(predictor[first_rows, , drop = FALSE]) - realized(as.matrix(coda::as.mcmc.list(fit)))[, 1:8])), 1e-10)
+    fitted <- shared_nodes_moments(coda::as.mcmc.list(lapply(coda::as.mcmc.list(fit), function(chain){
       draws <- as.matrix(chain)
       coda::mcmc(cbind(draws[, parameters, drop = FALSE], realized(draws)))
     })))

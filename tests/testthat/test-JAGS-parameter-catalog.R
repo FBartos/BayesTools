@@ -668,7 +668,7 @@ test_that("factor selectors name level labels, never coordinate positions", {
       info <- paste(contrast, level_set)
       fit <- .label_contract_fit(levels, contrast)
       catalog <- parameter_catalog(fit)
-      samples <- as.matrix(fit$mcmc)
+      samples <- as.matrix(coda::as.mcmc.list(fit))
 
       # Independent reference: marginal_posterior() evaluates each level
       # through the fitted model matrix; without the intercept it is the
@@ -1051,7 +1051,7 @@ test_that("contrast-coefficient selectors of level coordinates name the level", 
 # catalog quantity, whose draws the table summarizes.
 .expect_ordered_sampled_rows <- function(table, fit, levels, prefix, info){
 
-  samples <- as.matrix(fit$mcmc)
+  samples <- as.matrix(coda::as.mcmc.list(fit))
   eta <- samples[, startsWith(colnames(samples), "prior_par_eta_"), drop = FALSE]
   head <- if(prefix) "(mu) " else ""
   rows <- setdiff(rownames(table), paste0(head, "intercept"))
@@ -6783,14 +6783,14 @@ test_that("supplied single MCMC timing survives ordinary and derived extraction"
     quantity <- if(i == 1L) "theta" else "(mu) var(intercept)"
     expected <- if(i == 1L) c(-1, 0, 1) else c(1, 4, 9)
     selected <- parameter_catalog_resolve(parameter_catalog(fit), quantity)
-    input <- coda::mcmc(as.matrix(fit$mcmc), start = 1001, thin = 5)
+    input <- coda::mcmc(as.matrix(coda::as.mcmc.list(fit)), start = 1001, thin = 5)
     output <- parameter_draws(fit, selected, model_samples = input)
     expect_identical(attr(output[[1L]], "mcpar"), attr(input, "mcpar"))
     expect_identical(as.numeric(output[[1L]]), expected)
-    plain <- parameter_draws(fit, selected, model_samples = as.matrix(fit$mcmc))
+    plain <- parameter_draws(fit, selected, model_samples = as.matrix(coda::as.mcmc.list(fit)))
     expect_identical(attr(plain[[1L]], "mcpar"), c(1, 3, 1))
     expect_identical(as.numeric(plain[[1L]]), expected)
-    matrix_input <- as.matrix(fit$mcmc)
+    matrix_input <- as.matrix(coda::as.mcmc.list(fit))
     attr(matrix_input, "mcpar") <- c(1001, 1011, 5)
     matrix_output <- parameter_draws(fit, selected, model_samples = matrix_input)
     expect_identical(attr(matrix_output[[1L]], "mcpar"), c(1, 3, 1))
@@ -6909,7 +6909,7 @@ test_that("a quantity of a prior with expression parameters keeps its draws and 
 
   fit <- .expression_point_scaled_fit()
   catalog <- parameter_catalog(fit)
-  posterior <- as.matrix(fit$mcmc)
+  posterior <- as.matrix(coda::as.mcmc.list(fit))
   select <- function(name) parameter_catalog_resolve(catalog, name)
 
   # the catalog density is NULL (no R-side law), and the mixed posterior is the draws without it

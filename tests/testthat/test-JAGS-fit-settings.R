@@ -2267,14 +2267,14 @@ test_that("JAGS_extend sizes each extension from the last check and stops at max
   # the one-chain fit: the check of the supplied fit, which only sizes the
   # first extension, skips R-hat without the one-chain warning of the others
   expect_identical(vapply(backend$checks, `[[`, logical(1), "Rhat"), c(FALSE, rep(TRUE, 4L)))
-  expect_identical(nrow(extended$mcmc[[1L]]), 12902L)
+  expect_identical(nrow(coda::as.mcmc.list(extended)[[1L]]), 12902L)
   expect_null(attr(extended, "warnings"))
   # a named "auto" runs as "auto"
   backend <- .autofit_size_test_backend()
   named <- JAGS_extend(fit, autofit_control = .autofit_size_test_control(
     sample_extend = c(step = "auto")))
   expect_identical(backend$samples, c(1000L, 2000L, 6000L, 3900L))
-  expect_identical(nrow(named$mcmc[[1L]]), 12902L)
+  expect_identical(nrow(coda::as.mcmc.list(named)[[1L]]), 12902L)
   # at most the draws whose sampling iterations the backend can run, to which
   # the minimum yields: with thin 2.5e6, 800 (2147483647 / 2.5e6 = 859.0);
   # with an adaptation of 50 draws, whose iterations the rebuilt sampler
@@ -2412,7 +2412,7 @@ test_that("JAGS_extend sizes the first automatic extension of a multi-chain fit 
   expect_identical(samples, 1700L)
   expect_identical(vapply(checks, `[[`, integer(1), "n"), c(1525L, 3225L))
   expect_identical(vapply(checks, `[[`, logical(1), "Rhat"), c(TRUE, TRUE))
-  expect_identical(nrow(extended$mcmc[[2L]]), 3225L)
+  expect_identical(nrow(coda::as.mcmc.list(extended)[[2L]]), 3225L)
 })
 
 test_that("an automatic JAGS_extend gives the one-chain warning as often as the fixed step", {
@@ -2496,7 +2496,7 @@ test_that("JAGS_fit sizes automatic extensions from each failed check", {
   expect_identical(backend$samples, c(2000L, 6000L, 3900L))
   expect_identical(vapply(backend$checks, `[[`, integer(1), "n"), c(1000L, 3000L, 9000L, 12900L))
   expect_false(any(vapply(backend$checks, `[[`, logical(1), "fail_fast")))
-  expect_identical(nrow(fit$mcmc[[1L]]), 12900L)
+  expect_identical(nrow(coda::as.mcmc.list(fit)[[1L]]), 12900L)
   expect_identical(attr(fit, "adaptation")$extensions$adapt, rep(100L, 3L))
 
   # at most the draws whose sampling iterations the backend can run: 4500
@@ -2628,7 +2628,7 @@ test_that("automatic fitting extends only for quantities that can be assessed", 
       expect_length(backend$samples, 0L)
       expect_identical(vapply(backend$checks, `[[`, logical(1), "allow_not_assessable"), TRUE,
         info = info)
-      expect_identical(nrow(fit$mcmc[[1L]]), 12500L, info = info)
+      expect_identical(nrow(coda::as.mcmc.list(fit)[[1L]]), 12500L, info = info)
       expect_identical(extensions(fit), 0L, info = info)
       expect_null(attr(fit, "warnings"))
     }
@@ -2665,7 +2665,7 @@ test_that("automatic fitting extends only for quantities that can be assessed", 
       expect_identical(backend$samples, rep(1000L, 15L))
       expect_identical(backend$checks[[length(backend$checks)]]$n, 25000L)
     }
-    expect_identical(nrow(run$value$mcmc[[2L]]), backend$checks[[length(backend$checks)]]$n)
+    expect_identical(nrow(coda::as.mcmc.list(run$value)[[2L]]), backend$checks[[length(backend$checks)]]$n)
     .expect_autofit_not_assessable_warning(run, .autofit_not_assessable_message(
       "R-hat diagnostic is not assessable for 'theta'."), silent = FALSE,
       info = paste(sample_extend))
@@ -2713,7 +2713,7 @@ test_that("automatic JAGS_extend extends only for quantities that can be assesse
       autofit_control = .autofit_size_test_control(), silent = silent))
     expect_identical(backend$samples, c(1000L, 2000L, 6000L, 3900L))
     expect_true(all(vapply(backend$checks, `[[`, logical(1), "allow_not_assessable")))
-    expect_identical(nrow(run$value$mcmc[[1L]]), 12902L)
+    expect_identical(nrow(coda::as.mcmc.list(run$value)[[1L]]), 12902L)
     .expect_autofit_not_assessable_warning(run, theta_ESS, silent, info = paste(silent))
     expect_null(attr(run$value, "warnings"))
     backend <- .autofit_size_test_backend(not_assessable = TRUE)
@@ -2821,7 +2821,7 @@ test_that("an automatic fit of a slowly mixing model reaches its ESS target in f
     "Increase 'adapt', 'burnin' or 'thin'.", fixed = TRUE, class = "BayesTools_burnin_not_converged"
   )
   expect_identical(extensions(stopped), 0L)
-  expect_identical(nrow(stopped$mcmc[[1L]]), 1000L)
+  expect_identical(nrow(coda::as.mcmc.list(stopped)[[1L]]), 1000L)
   expect_identical(attr(stopped, "burnin_check")$stop_reason, "max_time")
   expect_identical(attr(stopped, "warnings"), c(
     "The automatic model fitting was terminated due to the 'max_time' constraint.",
@@ -2869,11 +2869,11 @@ test_that("an automatic fit stops at once when only a component that no chain vi
     elapsed <- as.numeric(difftime(Sys.time(), start, units = "secs"))
     expect_lt(elapsed, max_time$time / 3)
     expect_identical(nrow(attr(fit, "adaptation")$extensions), 0L, info = info)
-    expect_identical(nrow(fit$mcmc[[1L]]), 1000L, info = info)
+    expect_identical(nrow(coda::as.mcmc.list(fit)[[1L]]), 1000L, info = info)
     .expect_autofit_not_assessable_warning(run, .autofit_not_assessable_message(
       "R-hat, ESS diagnostics are not assessable for 'theta'."), silent, info = info)
     expect_null(attr(fit, "warnings"))
-    expect_identical(unique(unlist(lapply(fit$mcmc, function(chain) chain[, "theta"]))), 0,
+    expect_identical(unique(unlist(lapply(coda::as.mcmc.list(fit), function(chain) chain[, "theta"]))), 0,
       info = info)
     # the check of the returned fit reports 'theta' unless allow_not_assessable
     for(allow in c(FALSE, TRUE)){

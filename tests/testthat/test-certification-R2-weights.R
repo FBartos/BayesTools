@@ -116,8 +116,8 @@ test_that("a budget over integer weights draws the prior of the rows repeated as
 
   weighted <- R2_weights_fit(weighted = TRUE, likelihood = FALSE)
   expanded <- R2_weights_fit(weighted = FALSE, likelihood = FALSE)
-  draws_weighted <- as.matrix(weighted$mcmc)
-  draws_expanded <- as.matrix(expanded$mcmc)
+  draws_weighted <- as.matrix(coda::as.mcmc.list(weighted))
+  draws_expanded <- as.matrix(coda::as.mcmc.list(expanded))
   expect_identical(colnames(draws_weighted), colnames(draws_expanded))
   expect_gt(length(grep("^mu_x", colnames(draws_weighted))), 0L)
   # the constants of the two texts differ in their last printed digits
@@ -130,7 +130,7 @@ test_that("the weighted likelihood of the rows gives the posterior of the expand
 
   weighted <- R2_weights_fit(weighted = TRUE, likelihood = TRUE, seed = 12, sample = 10000, chains = 3)
   expanded <- R2_weights_fit(weighted = FALSE, likelihood = TRUE, seed = 13, sample = 10000, chains = 3)
-  parameters <- R2_weights_expect_same_posterior(weighted$mcmc, expanded$mcmc)
+  parameters <- R2_weights_expect_same_posterior(coda::as.mcmc.list(weighted), coda::as.mcmc.list(expanded))
   expect_true(all(c("sigma", "mu_intercept", "mu_x", "mu_R2") %in% parameters))
 })
 
@@ -297,7 +297,7 @@ test_that("binomial counts with their trials as weights give the posterior and m
 
   weighted <- R2_weights_binomial_fit(weighted = TRUE, seed = 31)
   expanded <- R2_weights_binomial_fit(weighted = FALSE, seed = 32)
-  parameters <- R2_weights_expect_same_posterior(weighted$fit$mcmc, expanded$fit$mcmc)
+  parameters <- R2_weights_expect_same_posterior(coda::as.mcmc.list(weighted$fit), coda::as.mcmc.list(expanded$fit))
   expect_true(all(c("mu_intercept", "mu_x", "mu_R2") %in% parameters))
   difference <- weighted$bridge$logml - expanded$bridge$logml
   cat(sprintf("\nbinomial: log marginal likelihoods differ by %8.4f, sum(lchoose) %8.4f, discrepancy %7.4f\n",

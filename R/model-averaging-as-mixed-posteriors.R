@@ -60,6 +60,12 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
                                  transform_scaled = FALSE, n_prior_samples = 10000,
                                  apply_modifiers = TRUE){
 
+  .bt_coefficient_projection(model, parameters, conditional, conditional_rule, force_plots,
+                             transform_scaled, n_prior_samples, apply_modifiers, selected_only = FALSE)
+}
+
+.bt_coefficient_projection <- function(model, parameters, conditional, conditional_rule, force_plots,
+                                       transform_scaled, n_prior_samples, apply_modifiers, selected_only) {
   # check input
   if(!inherits(model, "BayesTools_fit"))
     stop("'model' must be a 'BayesTools_fit'")
@@ -72,7 +78,13 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   check_int(n_prior_samples, "n_prior_samples", lower = 1)
 
   # extract the list of priors
-  priors <- attr(model, "prior_list")
+  priors <- attr(model, "prior_list", exact = TRUE)
+  if (selected_only) {
+    drop <- vapply(priors, function(prior) {
+      is.prior.vector(prior) && any(startsWith(names(attributes(prior)), "random_"))
+    }, logical(1))
+    priors <- priors[!drop | names(priors) %in% c(parameters, conditional)]
+  }
   ordered_specs <- JAGS_ordered_parameter_spec(model,intersect(parameters,names(priors)[vapply(priors,is.prior.ordered,logical(1))]))
   prior_density_priors <- priors
   # the logical predictors of the fitted designs keep their recorded contrasts
@@ -88,39 +100,17 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
     conditional_rule  = conditional_rule
   )
 
-  # extract the samples
-  model_samples <- .extract_posterior_samples(model, as_list = FALSE)
-  if(!is.matrix(model_samples)){
-    # deal with automatic coercion into a vector in case of a single predictor
-    model_samples <- matrix(model_samples, ncol = 1)
-    colnames(model_samples) <- model$monitor
+  projection <- .bt_fitted_projection(model, condition_event, priors)
+  if (is.null(projection)) {
+    warning("No samples left after conditioning.", call. = FALSE, immediate. = TRUE)
+    return(list())
   }
-  posterior_density_sources <- .posterior_density_sources(model, model_samples)
-  posterior_ordinate_sources <- .posterior_ordinate_sources(model, model_samples)
-  source_rows <- seq_len(nrow(model_samples))
-
-  # apply conditioning
-  condition_probability <- NULL
-  if(length(condition_event[["conditional"]]) > 0){
-
-    # subset the posterior distribution
-    conditioning_samples <- .condition_event_posterior_mask(
-      event        = condition_event,
-      prior_list   = priors,
-      model_samples = model_samples
-    )
-    # the share of the posterior draws in the event
-    condition_probability <- mean(conditioning_samples)
-
-    if(sum(conditioning_samples) == 0){
-      warning("No samples left after conditioning.", call. = FALSE, immediate. = TRUE)
-      return(list())
-    }
-
-
-    model_samples <- .bt_draws_subset_rows(model_samples, conditioning_samples)
-    source_rows <- source_rows[conditioning_samples]
-  }
+  source_rows <- projection$binding$source
+  condition_probability <- projection$probability
+  model_samples <- as.matrix(projection$samples)
+  density_source <- if (is.null(condition_probability)) model_samples else .extract_posterior_samples(model)
+  posterior_density_sources <- .posterior_density_sources(model, density_source)
+  posterior_ordinate_sources <- .posterior_ordinate_sources(model, density_source)
 
   # apply scale transformation to posterior samples if requested
   original_model_samples <- model_samples
@@ -417,10 +407,11 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
   # (the declared coefficients)
   out <- .bt_apply_modifiers_mark_declared(out)
   if(apply_modifiers){
-    return(.bt_applied_mixed_finish(out, model, original_model_samples, transform_scaled,
-                                    n_prior_samples, condition_event))
+    out <- .bt_applied_mixed_finish(out, model, original_model_samples, transform_scaled,
+                                     n_prior_samples, condition_event)
   }
-  return(out)
+  attr(out, "bt_binding") <- projection$binding
+  out
 }
 
 # The prior density of a random-effect SD whose law on the original predictor

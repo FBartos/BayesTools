@@ -297,7 +297,7 @@
 
 # Table availability is separate from the catalog's surviving-coordinate
 # convention. Never display a fitted intercept as an original-unit intercept.
-.bt_random_effect_table_transform_status <- function(fit, coordinates){
+.bt_random_effect_table_transform_status <- function(fit, coordinates, advice = TRUE){
 
   formula_scale <- attr(fit, "formula_scale", exact = TRUE)
   designs <- attr(fit, "formula_design", exact = TRUE)
@@ -353,7 +353,7 @@
       shared_note <- "its shared design columns cannot be certified to have a single SD on the original scale"
       table_note <- function(detail){
         paste0("NA: the original-scale value is unavailable because ", detail,
-               ". Use 'transform_scaled = FALSE' for fitted-scale values.")
+               ".", if (advice) " Use 'transform_scaled = FALSE' for fitted-scale values.")
       }
       if(whole_block){
         detail <- if(identical(transform$reason, "original_scale_not_identified")){

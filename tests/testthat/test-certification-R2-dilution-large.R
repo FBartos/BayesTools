@@ -26,7 +26,7 @@ test_that("posterior-only calls work without an exact prior provider", {
   diagnostics <- attr(estimates, "dilution_diagnostics")
   expect_equal(nrow(diagnostics), 2 * ncol(d))
   for(i in 1:2){
-    chain <- as.matrix(fit$mcmc[[i]])[, "mu_R2_open[1]"]
+    chain <- as.matrix(coda::as.mcmc.list(fit)[[i]])[, "mu_R2_open[1]"]
     row <- diagnostics[diagnostics$term == "x1" & diagnostics$chain == i, ]
     expect_equal(row$occupancy, mean(chain))
     expect_equal(row$transitions, sum(diff(chain) != 0))
@@ -43,7 +43,7 @@ test_that("a live active-Gram fit keeps both the spike rate and the raw tilted g
   d <- .large_design()
   fit <- .large_fit(d, .large_priors(shared = FALSE, spike = TRUE), n = 1500L)
   expect_s3_class(fit, "BayesTools_fit")
-  draws <- as.matrix(fit$mcmc)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
   indicator <- draws[, "mu_R2_indicator"]
   raw <- draws[, paste0("mu_R2_gate[", 1:13, "]")]
   realized <- draws[, paste0("mu_R2_open[", 1:13, "]")]
@@ -88,7 +88,7 @@ test_that("the native determinant includes every column of a selected factor", {
   # length is in its span, so selecting both incurs a weight of (1/2)^2.
   p <- 0.45
   joint <- (p^2 / 4) / (1 - p^2 + p^2 / 4)
-  gates <- as.matrix(fit$mcmc)[, c("mu_R2_open[1]", "mu_R2_open[2]")]
+  gates <- as.matrix(coda::as.mcmc.list(fit))[, c("mu_R2_open[1]", "mu_R2_open[2]")]
   batches <- rowsum(gates[, 1L] * gates[, 2L], rep(1:50, each = 100)) / 100
   se <- stats::sd(as.numeric(batches)) / sqrt(50)
   expect_lt(abs(mean(batches) - joint), 6 * se)

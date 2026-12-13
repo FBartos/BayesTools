@@ -40,24 +40,32 @@ testthat::test_that("Konstantopoulos three-level meta-analysis", {
   # with 11 districts the pooled effect and the district effects trade off;
   # the mean-centered district block samples them around the pooled effect
   three_level <- scenario_fit("fit_three_level", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = ~ 1 + (1 | district/school)), formula_data_list = list(mu = dat),
-      formula_prior_list = list(mu = list(intercept = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(
-        district        = random_block(sd = sd_prior, parameterization = "mean_centered"),
-        school_district = random_block(sd = sd_prior)
-      )),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ 1 + (1 | district/school), data = dat,
+          priors = list(intercept = unit_prior),
+          random = prior_random(
+            district        = random_block(sd = sd_prior, parameterization = "mean_centered"),
+            school_district = random_block(sd = sd_prior)
+          )
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data_list, seed = 1))
   })
   two_level <- scenario_fit("fit_two_level", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = ~ 1 + (1 | district:school)), formula_data_list = list(mu = dat),
-      formula_prior_list = list(mu = list(intercept = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(sd = sd_prior)),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ 1 + (1 | district:school), data = dat,
+          priors = list(intercept = unit_prior),
+          random = prior_random(sd = sd_prior)
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data_list, seed = 1))
@@ -65,32 +73,40 @@ testthat::test_that("Konstantopoulos three-level meta-analysis", {
   # the total heterogeneity SD with a Dirichlet(1, 1) split of its variance
   # between districts and schools
   fit_allocation <- scenario_fit("fit_allocation", {
-    JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = ~ 1 + (1 | district/school)), formula_data_list = list(mu = dat),
-      formula_prior_list = list(mu = list(intercept = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(
-        district   = random_block(parameterization = "mean_centered"),
-        allocation = random_variance_allocation(
-          name    = "heterogeneity",
-          terms   = c(district = "district", school = "school_district"),
-          sd      = sd_prior,
-          weights = prior("dirichlet", parameters = list(alpha = c(1, 1)))
-        )
-      )),
+    bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ 1 + (1 | district/school), data = dat,
+          priors = list(intercept = unit_prior),
+          random = prior_random(
+            district   = random_block(parameterization = "mean_centered"),
+            allocation = random_variance_allocation(
+              name    = "heterogeneity",
+              terms   = c(district = "district", school = "school_district"),
+              sd      = sd_prior,
+              weights = prior("dirichlet", parameters = list(alpha = c(1, 1)))
+            )
+          )
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1
     )
   })
   # a spike-and-slab prior on the district SD
   fit_district_spike <- scenario_fit("fit_district_spike", {
-    JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = ~ 1 + (1 | district/school)), formula_data_list = list(mu = dat),
-      formula_prior_list = list(mu = list(intercept = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(
-        district        = random_block(sd = prior_spike_and_slab(prior_parameter = sd_prior)),
-        school_district = random_block(sd = sd_prior)
-      )),
+    bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ 1 + (1 | district/school), data = dat,
+          priors = list(intercept = unit_prior),
+          random = prior_random(
+            district        = random_block(sd = prior_spike_and_slab(prior_parameter = sd_prior)),
+            school_district = random_block(sd = sd_prior)
+          )
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
     )
   })

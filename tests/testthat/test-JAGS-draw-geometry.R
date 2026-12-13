@@ -128,7 +128,7 @@ test_that("replacement draws refresh fitted draw geometry", {
 
   expect_equal(nrow(replaced[["mcmc"]][[1L]]), 4L)
   expect_equal(JAGS_draw_geometry(replaced)$total_draws, 4L)
-  expect_equal(nrow(fit[["mcmc"]][[1L]]), 6L)
+  expect_equal(nrow(coda::as.mcmc.list(fit)[[1L]]), 6L)
 })
 
 test_that("zero-public materialization retains chain and iteration dimensions", {
@@ -224,12 +224,12 @@ test_that("the coda methods of a fit select variables with 'vars'", {
 
   # the chains keep their timing and values
   chains <- coda::as.mcmc.list(fit, vars = "mu_x$")
-  expect_identical(lapply(chains, attr, "mcpar"), lapply(fit$mcmc, attr, "mcpar"))
-  expect_identical(lapply(chains, as.vector), lapply(fit$mcmc, function(chain) as.vector(chain[, "mu_x"])))
+  expect_identical(lapply(chains, attr, "mcpar"), lapply(coda::as.mcmc.list(fit), attr, "mcpar"))
+  expect_identical(lapply(chains, as.vector), lapply(coda::as.mcmc.list(fit), function(chain) as.vector(chain[, "mu_x"])))
   # the pooled draws select the same variables
   pooled <- coda::as.mcmc(fit, vars = c("sigma", "'mu_x'"))
   expect_identical(colnames(pooled), c("sigma", "mu_x"))
-  expect_identical(as.vector(pooled[, "mu_x"]), c(as.vector(fit$mcmc[[1L]][, "mu_x"]), as.vector(fit$mcmc[[2L]][, "mu_x"])))
+  expect_identical(as.vector(pooled[, "mu_x"]), c(as.vector(coda::as.mcmc.list(fit)[[1L]][, "mu_x"]), as.vector(coda::as.mcmc.list(fit)[[2L]][, "mu_x"])))
 
   # unmatched and malformed selectors are refused
   for(coerce in list(coda::as.mcmc.list, coda::as.mcmc)){

@@ -44,26 +44,33 @@ testthat::test_that("Lim 2014 phylogenetic meta-analysis", {
   # the phylogenetic effects share the tree's species correlation; their mean
   # trades off with the pooled effect, so the chains are long and thinned
   phylo <- scenario_fit("fit_phylo", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = random_effects_formula(
-        ~ 1 + (1 | article) + (1 | species) + (1 | species_phy),
-        group_covariance = list(species_phy = random_group_covariance(phylogeny))
-      )),
-      formula_data_list = list(mu = dat),
-      formula_prior_list = list(mu = list(intercept = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(sd = sd_prior)),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = random_effects_formula(
+            ~ 1 + (1 | article) + (1 | species) + (1 | species_phy),
+            group_covariance = list(species_phy = random_group_covariance(phylogeny))
+          ),
+          data = dat,
+          priors = list(intercept = unit_prior),
+          random = prior_random(sd = sd_prior)
+        ))
+      ),
       chains = 4, adapt = 200, burnin = 400, sample = 10000, thin = 5, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data_list, seed = 1))
   })
   no_phylo <- scenario_fit("fit_no_phylo", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = ~ 1 + (1 | article) + (1 | species)),
-      formula_data_list = list(mu = dat),
-      formula_prior_list = list(mu = list(intercept = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(sd = sd_prior)),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ 1 + (1 | article) + (1 | species), data = dat,
+          priors = list(intercept = unit_prior),
+          random = prior_random(sd = sd_prior)
+        ))
+      ),
       chains = 4, adapt = 200, burnin = 400, sample = 10000, thin = 5, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data_list, seed = 1))

@@ -40,8 +40,18 @@ testthat::test_that("sleepstudy random intercept and slope under an R-squared bu
       formula_random_prior_list = list(mu = prior_random()),
       formula_scale_list = list(mu = list(Days = TRUE))
     )
-    fit <- do.call(JAGS_fit, c(list(model_syntax = likelihood, chains = 4, adapt = 1000, burnin = 1000,
-                                    sample = 4000, seed = 1), arguments))
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = arguments$data, priors = arguments$prior_list,
+        predictors = list(mu = bt_predictor(
+          formula = arguments$formula_list$mu, data = arguments$formula_data_list$mu,
+          priors = arguments$formula_prior_list$mu,
+          random = arguments$formula_random_prior_list$mu,
+          scale = arguments$formula_scale_list$mu
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 4000, seed = 1
+    )
     log_posterior <- function(parameters, data){
       sum(stats::dnorm(data[["Reaction_z"]], parameters[["mu"]], parameters[["sigma"]], log = TRUE))
     }

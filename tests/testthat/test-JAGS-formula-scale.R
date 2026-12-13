@@ -911,8 +911,8 @@ test_that("Manual and automatic scaling produce equivalent results", {
   expect_equal(manual_scale$mu_x_cont2$sd,   auto_scale$mu_x_cont2$sd, tolerance = 1e-10)
 
   # Extract posterior samples
-  posterior_manual <- as.matrix(fit_manual$mcmc[[1]])
-  posterior_auto   <- as.matrix(fit_auto$mcmc[[1]])
+  posterior_manual <- as.matrix(coda::as.mcmc.list(fit_manual)[[1]])
+  posterior_auto   <- as.matrix(coda::as.mcmc.list(fit_auto)[[1]])
 
   # The raw posterior samples should be very similar (both are on scaled space)
   # since both models were fit with the same seed and same scaled data
@@ -1495,7 +1495,7 @@ test_that("Dual parameter model with log(intercept) has correct formula_scale st
   expect_true(isTRUE(attr(formula_scale$log_sigma, "log_intercept")))
 
   # Verify the model has expected parameters
-  param_names <- colnames(fit_dual$mcmc[[1]])
+  param_names <- colnames(coda::as.mcmc.list(fit_dual)[[1]])
   expect_true("mu_intercept" %in% param_names)
   expect_true("mu_x_mu" %in% param_names)
   expect_true("log_sigma_intercept" %in% param_names)
@@ -1511,7 +1511,7 @@ test_that("transform_scale_samples works with dual parameter model", {
   formula_scale <- attr(fit_dual, "formula_scale")
 
   # Extract posterior samples
-  posterior <- as.matrix(fit_dual$mcmc[[1]])
+  posterior <- as.matrix(coda::as.mcmc.list(fit_dual)[[1]])
 
   # Transform to original scale
   posterior_transformed <- BayesTools:::.bt_transform_scale_posterior(posterior, formula_scale)

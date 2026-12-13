@@ -604,9 +604,9 @@ test_that("joint numerical refusal retains independently declared omega scalars"
 test_that("posterior support uses declared posterior logs and fixed inclusion boundaries", {
   narrow <- .model_probability_test_model(prior("uniform", list(1, 2)), 0)
   broad <- .model_probability_test_model(prior("uniform", list(-20, 20)), -Inf)
-  narrow$fit$mcmc <- coda::mcmc.list(coda::mcmc(cbind(theta = seq(1.1, 1.9, length.out = 20))))
-  # Reattach the unchanged declared geometry after replacing this synthetic fixture's draws.
-  narrow$fit <- attach_test_parameter_map(narrow$fit)
+  fit <- test_fit_from_chains(cbind(theta = seq(1.1, 1.9, length.out = 20)))
+  attr(fit, "prior_list") <- attr(narrow$fit, "prior_list")
+  narrow$fit <- attach_test_parameter_map(fit)
   for(evidence in c(-Inf, -1000)){
     broad$marglik <- bridgesampling_object(evidence)
     mixed <- mix_posteriors(list(narrow, broad), "theta", list(c(FALSE, FALSE)), seed = 3, n_samples = 20)
@@ -1411,7 +1411,7 @@ test_that("a model without prior probability asks nothing of the formula state o
     first  <- formula_fit(if(scaled) scaled_unit else unit, 1)
     second <- formula_fit(if(scaled) scaled_unit else unit, 2)
     third  <- formula_fit(if(scaled) scaled_unit else unit, 3)
-    first_draws <- as.matrix(first$mcmc)
+    first_draws <- as.matrix(coda::as.mcmc.list(first))
     if(scaled){
       # Sigma supplies the multiplier in one model, and keeps its own
       # units in both. Read the selected rows from the fitted chains.
@@ -1422,7 +1422,7 @@ test_that("a model without prior probability asks nothing of the formula state o
       model <- .bt_draws_model_component(both$mu_x)
       draws <- .bt_meta_get(both$mu_x, "draw_index")
       expect_setequal(unique(model), c(1, 2))
-      raw <- function(name) ifelse(model == 1, first_draws[draws, name], as.matrix(other$mcmc)[draws, name])
+      raw <- function(name) ifelse(model == 1, first_draws[draws, name], as.matrix(coda::as.mcmc.list(other))[draws, name])
       sigma_draws <- raw("sigma")
       multiplier <- ifelse(model == 1, sigma_draws, 1)
       scale <- attr(first, "formula_scale")

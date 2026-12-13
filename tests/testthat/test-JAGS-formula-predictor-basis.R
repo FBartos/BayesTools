@@ -215,7 +215,7 @@ test_that("formula predictor bases take declared scalar constants as multipliers
   # supplied draws still align the rows of the directions
   basis <- JAGS_formula_predictor_basis(
     with_column, directions = c(mu_x = 1),
-    posterior_samples = as.matrix(with_column$mcmc)
+    posterior_samples = as.matrix(coda::as.mcmc.list(with_column))
   )
   expect_equal(unname(basis$basis), matrix(3 * x_column, nrow = 2L, ncol = 3L, byrow = TRUE))
 })

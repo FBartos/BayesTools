@@ -461,6 +461,7 @@
 #'   `parameter_transform()`.
 #' @param n_grid number of grid points used for deterministic induced prior
 #'   densities.
+#' @param conditional Whether to restrict the prior law to the selected quantity's inclusion event.
 #' @param tail_prob probability omitted from each continuous source-prior tail
 #'   when constructing a finite numerical grid.
 #' @param values numeric values on the source scale for
@@ -1161,7 +1162,7 @@ parameter_draws.BayesTools_fit <- function(object, selection,
 #' @exportS3Method parameter_prior_density BayesTools_fit
 parameter_prior_density.BayesTools_fit <- function(
     object, selection, n_grid = .prior_linear_density_default_grid(),
-    tail_prob = .prior_linear_density_tail_prob(), ...){
+    tail_prob = .prior_linear_density_tail_prob(), ..., conditional = FALSE){
 
   object <- .bt_parameter_selection_fit(object, selection)
   if(nrow(selection$quantities) != 1L){
@@ -1172,11 +1173,13 @@ parameter_prior_density.BayesTools_fit <- function(
   check_real(tail_prob, "tail_prob", lower = 0, upper = 0.5,
              allow_bound = FALSE)
 
+  check_bool(conditional, "conditional", allow_NA = FALSE)
   .bt_parameter_prior_density_quantity(
-    object    = object,
-    selection = selection,
-    n_grid    = n_grid,
-    tail_prob = tail_prob
+    object      = object,
+    selection   = selection,
+    n_grid      = n_grid,
+    tail_prob   = tail_prob,
+    conditional = conditional
   )
 }
 

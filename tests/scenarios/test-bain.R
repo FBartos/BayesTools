@@ -26,11 +26,15 @@ testthat::test_that("Hypothesis reporting for the mean department rating", {
   fit_mean <- scenario_fit("mean_rating", {
     # The common boundary (and interval midpoint) is zero. The rank is two.
     mean_sd <- sqrt(stats::vcov(mean_lm)[1, 1] * stats::nobs(mean_lm) / 2)
-    JAGS_fit("model { for (i in 1:N) { rating[i] ~ dnorm(mu, pow(sigma, -2)) } }",
-             data = list(rating = departments$rating, N = nrow(departments)),
-             prior_list = list(mu = prior("normal", list(0, mean_sd)),
-                               sigma = prior("normal", list(0, 1), truncation = list(0, Inf))),
-             chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1)
+    bt_fit(
+      bt_model(
+        syntax = "model { for (i in 1:N) { rating[i] ~ dnorm(mu, pow(sigma, -2)) } }",
+        data = list(rating = departments$rating, N = nrow(departments)),
+        priors = list(mu = prior("normal", list(0, mean_sd)),
+                          sigma = prior("normal", list(0, 1), truncation = list(0, Inf)))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1
+    )
   })
 
   # Point on the left of vs makes the numerator agree with bain's H1.
@@ -67,16 +71,21 @@ testthat::test_that("Hypothesis reporting for adjusted department rating slopes"
     V <- stats::vcov(regression_lm)[slopes, slopes] * stats::nobs(regression_lm) / 3
     loading <- V["complaints", "raises"] / V["raises", "raises"]
     conditional_sd <- sqrt(V["complaints", "complaints"] - loading * V["complaints", "raises"])
-    JAGS_fit("model { for (i in 1:N) { rating[i] ~ dnorm(mu[i], pow(sigma, -2)) } }",
-             data = list(rating = departments$rating, N = nrow(departments), loading = loading),
-             prior_list = list(sigma = prior("normal", list(0, 1), truncation = list(0, Inf))),
-             formula_list = list(mu = ~ complaints + raises),
-             formula_data_list = list(mu = departments),
-             formula_prior_list = list(mu = list(
-               intercept = prior("normal", list(0, 1)),
-               raises = prior("normal", list(0, sqrt(V["raises", "raises"]))),
-               complaints = prior("normal", list(expression(0.5 + loading * mu_raises), conditional_sd)))),
-             chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1)
+    bt_fit(
+      bt_model(
+        syntax = "model { for (i in 1:N) { rating[i] ~ dnorm(mu[i], pow(sigma, -2)) } }",
+        data = list(rating = departments$rating, N = nrow(departments), loading = loading),
+        priors = list(sigma = prior("normal", list(0, 1), truncation = list(0, Inf))),
+        predictors = list(mu = bt_predictor(
+          formula = ~ complaints + raises, data = departments,
+          priors = list(
+            intercept = prior("normal", list(0, 1)),
+            raises = prior("normal", list(0, sqrt(V["raises", "raises"]))),
+            complaints = prior("normal", list(expression(0.5 + loading * mu_raises), conditional_sd)))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1
+    )
   })
 
   # H1 asks whether a ten-point improvement in complaint handling predicts

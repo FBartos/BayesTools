@@ -150,16 +150,16 @@ test_that("recording preserves competing stock joint updates and the physical RN
   stock <- do.call(JAGS_fit, args)
   fit <- do.call(JAGS_fit, c(args, list(sampler_probabilities = c("x", "recorded", "unused"))))
   expect_s3_class(fit, "BayesTools_fit")
-  expect_identical(fit$mcmc, stock$mcmc)
-  expect_identical(fit$end_state, stock$end_state)
+  expect_identical(coda::as.mcmc.list(fit), coda::as.mcmc.list(stock))
+  expect_identical(bt_execution(fit)$end_state, bt_execution(stock)$end_state)
   roster <- stock$samplers
   expect_setequal(roster$Node[roster$Sampler == "bugs::DiscreteDSum"], c("x", "w"))
   roster$Sampler[roster$Node == "recorded"] <- "BayesTools::Finite"
   expect_identical(fit$samplers, roster)
-  expect_null(fit$sampler_probabilities$x)
-  expect_null(fit$sampler_probabilities$unused)
-  expect_s3_class(fit$sampler_probabilities$recorded, "mcmc.list")
-  for(chain in fit$mcmc){
+  expect_null(bt_execution(fit)$sampler_probabilities$x)
+  expect_null(bt_execution(fit)$sampler_probabilities$unused)
+  expect_s3_class(bt_execution(fit)$sampler_probabilities$recorded, "mcmc.list")
+  for(chain in coda::as.mcmc.list(fit)){
     expect_setequal(chain[, "x"], 0:1)
     expect_true(all(chain[, "x"] + chain[, "w"] == 1))
   }
@@ -243,12 +243,12 @@ test_that("compiled aliases share finite readouts and real scientific names rema
   stock <- do.call(JAGS_fit, args)
   fit <- do.call(JAGS_fit, c(args, list(sampler_probabilities = c("z", "a", "g", "g[1]"))))
   expect_s3_class(fit, "BayesTools_fit")
-  expect_identical(fit$mcmc, stock$mcmc)
-  expect_identical(fit$end_state, stock$end_state)
-  expect_s3_class(fit$sampler_probabilities$z, "mcmc.list")
-  expect_s3_class(fit$sampler_probabilities$g, "mcmc.list")
-  expect_identical(fit$sampler_probabilities$z, fit$sampler_probabilities$a)
-  expect_identical(fit$sampler_probabilities$g, fit$sampler_probabilities[["g[1]"]])
+  expect_identical(coda::as.mcmc.list(fit), coda::as.mcmc.list(stock))
+  expect_identical(bt_execution(fit)$end_state, bt_execution(stock)$end_state)
+  expect_s3_class(bt_execution(fit)$sampler_probabilities$z, "mcmc.list")
+  expect_s3_class(bt_execution(fit)$sampler_probabilities$g, "mcmc.list")
+  expect_identical(bt_execution(fit)$sampler_probabilities$z, bt_execution(fit)$sampler_probabilities$a)
+  expect_identical(bt_execution(fit)$sampler_probabilities$g, bt_execution(fit)$sampler_probabilities[["g[1]"]])
 
   scientific <- c("BayesTools_finite_readout_user", "BayesTools_finite_readout_1")
   syntax <- paste0("model { ", scientific[1], " ~ dbern(0.5) ", scientific[2], " ~ dbern(0.5)",
@@ -256,7 +256,7 @@ test_that("compiled aliases share finite readouts and real scientific names rema
   ordinary <- JAGS_fit(syntax, data = list(y = 1), prior_list = args$prior_list,
     add_parameters = scientific, chains = 1L, adapt = 50L, burnin = 50L, sample = 100L, seed = 3109L)
   expect_s3_class(ordinary, "BayesTools_fit")
-  expect_true(all(scientific %in% colnames(ordinary$mcmc[[1L]])))
+  expect_true(all(scientific %in% colnames(coda::as.mcmc.list(ordinary)[[1L]])))
 })
 
 test_that("public finite requests refuse manual witness and unrequested-node tags", {
@@ -274,11 +274,11 @@ test_that("public finite requests refuse manual witness and unrequested-node tag
   stock <- fit()
   recorded <- fit(probabilities = "z")
   expect_s3_class(recorded, "BayesTools_fit")
-  expect_identical(recorded$mcmc, stock$mcmc)
-  expect_identical(recorded$end_state, stock$end_state)
-  expect_named(recorded$sampler_probabilities, "z")
+  expect_identical(coda::as.mcmc.list(recorded), coda::as.mcmc.list(stock))
+  expect_identical(bt_execution(recorded)$end_state, bt_execution(stock)$end_state)
+  expect_named(bt_execution(recorded)$sampler_probabilities, "z")
   expect_identical(recorded$samplers$Node[recorded$samplers$Sampler == "BayesTools::Finite"], "z")
-  expect_identical(recorded$sampler_probabilities$z[[1L]][, "selected"], recorded$mcmc[[1L]][, "z"])
+  expect_identical(bt_execution(recorded)$sampler_probabilities$z[[1L]][, "selected"], coda::as.mcmc.list(recorded)[[1L]][, "z"])
   for(extra in c("extra <- bt_finite_witness_tag(z, w)", "extra <- bt_finite_tag(z2)")){
     expect_error(fit(extra, "z"), "The model calls the private finite readout function",
       fixed = TRUE, class = "BayesTools_sampler_declaration_error")
@@ -304,25 +304,25 @@ test_that("public finite readouts follow scientific draws and survive parallel s
   )))
   expect_s3_class(fit, "BayesTools_fit")
   expect_s3_class(parallel, "BayesTools_fit")
-  expect_null(control$sampler_probabilities)
-  expect_named(fit$sampler_probabilities, c("label", "x", "gate[1]"))
-  expect_null(fit$sampler_probabilities[["x"]])
-  expect_identical(fit$mcmc, control$mcmc)
-  expect_identical(fit$end_state, control$end_state)
-  expect_identical(fit$mcmc, parallel$mcmc)
-  expect_identical(fit$sampler_probabilities, parallel$sampler_probabilities)
-  expect_identical(fit$end_state, parallel$end_state)
+  expect_null(bt_execution(control)$sampler_probabilities)
+  expect_named(bt_execution(fit)$sampler_probabilities, c("label", "x", "gate[1]"))
+  expect_null(bt_execution(fit)$sampler_probabilities[["x"]])
+  expect_identical(coda::as.mcmc.list(fit), coda::as.mcmc.list(control))
+  expect_identical(bt_execution(fit)$end_state, bt_execution(control)$end_state)
+  expect_identical(coda::as.mcmc.list(fit), coda::as.mcmc.list(parallel))
+  expect_identical(bt_execution(fit)$sampler_probabilities, bt_execution(parallel)$sampler_probabilities)
+  expect_identical(bt_execution(fit)$end_state, bt_execution(parallel)$end_state)
 
   check_rows <- function(fit){
     for(node in c("label", "gate[1]")){
-      readout <- fit$sampler_probabilities[[node]]
+      readout <- bt_execution(fit)$sampler_probabilities[[node]]
       categories <- if(node == "label") 1:3 else 0:1
       expect_s3_class(readout, "mcmc.list")
       expect_identical(colnames(readout[[1L]]),
         c(paste0("p[", categories, "]"), paste0("log_p[", categories, "]"), "selected", "lower"))
       for(i in seq_along(readout)){
-        expect_identical(stats::time(readout[[i]]), stats::time(fit$mcmc[[i]]))
-        expect_identical(as.numeric(readout[[i]][, "selected"]), as.numeric(fit$mcmc[[i]][, node]))
+        expect_identical(stats::time(readout[[i]]), stats::time(coda::as.mcmc.list(fit)[[i]]))
+        expect_identical(as.numeric(readout[[i]][, "selected"]), as.numeric(coda::as.mcmc.list(fit)[[i]][, node]))
         expect_equal(rowSums(readout[[i]][, seq_along(categories), drop = FALSE]),
           rep(1, nrow(readout[[i]])), tolerance = 1e-14)
       }
@@ -333,14 +333,14 @@ test_that("public finite readouts follow scientific draws and survive parallel s
     max_error = NULL, max_SD_error = NULL, max_time = NULL)
   extended <- JAGS_extend(unserialize(serialize(fit, NULL)), autofit_control = settings,
     parallel = TRUE, cores = 2L)
-  expect_identical(extended$sample, 115)
-  expect_identical(extended$end_state, JAGS_extend(control, autofit_control = settings)$end_state)
-  expect_null(extended$sampler_probabilities[["x"]])
-  expect_identical(names(extended$sampler_probabilities), names(fit$sampler_probabilities))
+  expect_identical(bt_execution(extended)$sample, 115)
+  expect_identical(bt_execution(extended)$end_state, bt_execution(JAGS_extend(control, autofit_control = settings))$end_state)
+  expect_null(bt_execution(extended)$sampler_probabilities[["x"]])
+  expect_identical(names(bt_execution(extended)$sampler_probabilities), names(bt_execution(fit)$sampler_probabilities))
   check_rows(extended)
-  expect_identical(lapply(extended$sampler_probabilities$label, function(draws){
+  expect_identical(lapply(bt_execution(extended)$sampler_probabilities$label, function(draws){
     as.matrix(draws)[seq_len(100L), , drop = FALSE]
-  }), lapply(fit$sampler_probabilities$label, as.matrix))
+  }), lapply(bt_execution(fit)$sampler_probabilities$label, as.matrix))
 })
 
 test_that("BUGS comments preserve finite and package declarations and the coordinate map", {
@@ -373,12 +373,12 @@ test_that("BUGS comments preserve finite and package declarations and the coordi
   baseline <- fit(plain, "z", declare("z"))
   actual <- fit(annotated, "z", declare("z"))
   expect_s3_class(actual, "BayesTools_fit")
-  expect_s3_class(actual$sampler_probabilities$z, "mcmc.list")
-  expect_identical(actual$sampler_probabilities$z, baseline$sampler_probabilities$z)
-  expect_identical(actual$mcmc, baseline$mcmc)
-  expect_identical(actual$end_state, baseline$end_state)
+  expect_s3_class(bt_execution(actual)$sampler_probabilities$z, "mcmc.list")
+  expect_identical(bt_execution(actual)$sampler_probabilities$z, bt_execution(baseline)$sampler_probabilities$z)
+  expect_identical(coda::as.mcmc.list(actual), coda::as.mcmc.list(baseline))
+  expect_identical(bt_execution(actual)$end_state, bt_execution(baseline)$end_state)
   expect_identical(parameter_coordinates(actual), parameter_coordinates(baseline))
-  expect_match(actual$model, "package_block ~ dbt_block(z, 1)", fixed = TRUE)
+  expect_match(bt_execution(actual)$model, "package_block ~ dbt_block(z, 1)", fixed = TRUE)
   for(node in c("hash_ghost", "block_ghost")){
     expect_error(fit(annotated, node, NULL), "unavailable in the model", fixed = TRUE,
       class = "BayesTools_sampler_declaration_error")
@@ -409,14 +409,14 @@ test_that("hash comment line endings preserve real gate dependencies and hide no
   for(line_end in c("\n", "\r\n", "\r")){
     candidate <- fit(line_end, TRUE, "z")
     expect_s3_class(candidate, "BayesTools_fit")
-    expect_identical(candidate$mcmc, baseline$mcmc)
-    expect_identical(candidate$end_state, baseline$end_state)
+    expect_identical(coda::as.mcmc.list(candidate), coda::as.mcmc.list(baseline))
+    expect_identical(bt_execution(candidate)$end_state, bt_execution(baseline)$end_state)
     expect_identical(candidate$samplers$Sampler[candidate$samplers$Node == "PET_1"], "bugs::ConjugateNormal")
     declarations <- attr(candidate, "sampler_declarations", exact = TRUE)
     expect_equal(nrow(declarations$gates), 0L)
     expect_match(declarations$declined$reason, "occurs outside the statements of the mixture", fixed = TRUE)
-    expect_s3_class(candidate$sampler_probabilities$z, "mcmc.list")
-    expect_identical(candidate$sampler_probabilities$z[[1L]][, "selected"], candidate$mcmc[[1L]][, "z"])
+    expect_s3_class(bt_execution(candidate)$sampler_probabilities$z, "mcmc.list")
+    expect_identical(bt_execution(candidate)$sampler_probabilities$z[[1L]][, "selected"], coda::as.mcmc.list(candidate)[[1L]][, "z"])
 
     hidden <- paste0("model {\n# Heading", line_end, "y ~ dnorm(x + private_terminal, 1)\n}")
     expect_error(JAGS_fit(hidden, data = list(y = 0.5), prior_list = list(x = prior("normal", list(0, 1))),
@@ -438,10 +438,10 @@ test_that("the native matrix operator survives structural scanning of generated 
   stock <- do.call(JAGS_fit, args)
   recorded <- do.call(JAGS_fit, c(args, list(sampler_probabilities = "z")))
   expect_s3_class(recorded, "BayesTools_fit")
-  expect_identical(as.numeric(recorded$data$converted), c(2, -1))
-  expect_identical(recorded$mcmc, stock$mcmc)
-  expect_identical(recorded$end_state, stock$end_state)
-  expect_equal(as.numeric(recorded$sampler_probabilities$z[[1L]][, "p[1]"]),
+  expect_identical(as.numeric(bt_execution(recorded)$data$converted), c(2, -1))
+  expect_identical(coda::as.mcmc.list(recorded), coda::as.mcmc.list(stock))
+  expect_identical(bt_execution(recorded)$end_state, bt_execution(stock)$end_state)
+  expect_equal(as.numeric(bt_execution(recorded)$sampler_probabilities$z[[1L]][, "p[1]"]),
     rep(stats::plogis(0.9), 100L), tolerance = 1e-14)
 })
 
@@ -466,7 +466,7 @@ test_that("validated package declarations survive recompilation without replayin
   settings <- list(max_extend = 1L, sample_extend = 13L, max_Rhat = NULL, min_ESS = NULL,
     max_error = NULL, max_SD_error = NULL, max_time = NULL)
   extended <- JAGS_extend(unserialize(serialize(fit, NULL)), autofit_control = settings)
-  expect_identical(extended$sample, 113)
+  expect_identical(bt_execution(extended)$sample, 113)
   expect_identical(called, 1L)
   expect_identical(extended$samplers, fit$samplers)
   expect_identical(attr(extended, "sampler_declarations"), attr(fit, "sampler_declarations"))

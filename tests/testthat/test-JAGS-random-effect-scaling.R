@@ -1191,7 +1191,7 @@ test_that("parameter_draws declares undefined correlation draws for ensemble tab
     drop = FALSE
   ]
   expect_equal(nrow(selected), 1L)
-  posterior_samples <- as.matrix(fit$mcmc[[1L]])
+  posterior_samples <- as.matrix(coda::as.mcmc.list(fit)[[1L]])
   selection <- parameter_catalog_resolve(
     catalog = catalog,
     alias = selected$canonical_name[1L],

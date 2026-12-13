@@ -394,7 +394,7 @@ test_that("random-effect summary posterior extracts mean-variance multipliers", 
     parameter_transform(fit, multiplier_selection),
     list(type = "affine", offset = 0, scale = 2)
   )
-  supplied_samples <- as.matrix(fit$mcmc[[1L]])
+  supplied_samples <- as.matrix(coda::as.mcmc.list(fit)[[1L]])
   supplied_samples[, grep("weight\\[1\\]$", colnames(supplied_samples))] <-
     c(.1, .2)
   supplied_samples[, grep("weight\\[2\\]$", colnames(supplied_samples))] <-
@@ -516,7 +516,7 @@ test_that("within-block share tables retain undefined rows and summarize the pos
     sd = prior_spike_and_slab(prior("gamma", list(2, 2))))
   name <- "(mu) allocation: var_prop(x)"
   allocation <- attr(fit, "formula_design")$mu$random_allocations[[1L]]
-  raw <- as.matrix(fit$mcmc[[1L]])[rep(1:2, 2), , drop = FALSE]
+  raw <- as.matrix(coda::as.mcmc.list(fit)[[1L]])[rep(1:2, 2), , drop = FALSE]
   raw[, allocation$source_node] <- c(0, 1, 2, 0)
   raw <- cbind(raw, as.numeric(raw[, allocation$source_node] > 0))
   colnames(raw)[ncol(raw)] <- paste0(allocation$source_node, "_indicator")
@@ -563,7 +563,7 @@ test_that("within-block share conditional summaries use the declared source even
     prior("gamma", list(2, 2))), is_null = c(TRUE, FALSE, FALSE))
   fit <- .random_effects_mean_variance_allocation_fit(sd = source)
   allocation <- attr(fit, "formula_design")$mu$random_allocations[[1L]]
-  raw <- as.matrix(fit$mcmc[[1L]])[c(1L, 2L, 2L, 1L), , drop = FALSE]
+  raw <- as.matrix(coda::as.mcmc.list(fit)[[1L]])[c(1L, 2L, 2L, 1L), , drop = FALSE]
   raw[, allocation$source_node] <- c(1, 0, 2, 3)
   raw <- cbind(raw, c(1, 2, 3, 3))
   colnames(raw)[ncol(raw)] <- paste0(allocation$source_node, "_indicator")
@@ -2582,7 +2582,7 @@ test_that("conditioning a nested total uses its parent gates and refuses both ga
   # SDs. A total is conditioned on its parent-allocation gates; a total whose
   # components all have inclusion gates and which also has parent gates
   # combines two kinds of gates and is refused.
-  columns <- colnames(.nested_allocation_gate_split_fit(n = 1L)$mcmc[[1L]])
+  columns <- colnames(coda::as.mcmc.list(.nested_allocation_gate_split_fit(n = 1L))[[1L]])
   parent_gate <- grep("heterogeneity.*indicator", columns, value = TRUE)
   expect_length(parent_gate, 1L)
   draws <- stats::setNames(list(c(1, 0, 1, 1)), parent_gate)
@@ -2607,7 +2607,7 @@ test_that("conditioning a nested total uses its parent gates and refuses both ga
   split_inclusion <- list(study = prior("spike", list(.3)), paper = prior("spike", list(.6)))
   split_gates <- grep(
     "component_1_split.*(study|paper).*indicator",
-    colnames(.nested_allocation_gate_split_fit(split_inclusion = split_inclusion, n = 1L)$mcmc[[1L]]),
+    colnames(coda::as.mcmc.list(.nested_allocation_gate_split_fit(split_inclusion = split_inclusion, n = 1L))[[1L]]),
     value = TRUE
   )
   expect_length(split_gates, 2L)
@@ -2788,7 +2788,7 @@ test_that("spike-and-slab scalar correlations follow the SD inclusion convention
     prior_name <- paste0("mu__xREx__id_", switch(
       case[2L], fisher_z = "rho_z", logit = "rho_logit", cor = "rho"
     ))
-    indicator <- as.numeric(as.matrix(fit$mcmc)[, paste0(prior_name, "_indicator")])
+    indicator <- as.numeric(as.matrix(coda::as.mcmc.list(fit))[, paste0(prior_name, "_indicator")])
     expect_true(any(indicator == 0) && any(indicator == 1))
 
     # the inference row is the correlation of the block, as `id: sd(x)` for SDs
@@ -2927,7 +2927,7 @@ test_that("spike-and-slab scalar correlations follow the SD inclusion convention
   # its inclusion event is the 'alternative' component: the conditional summary
   # and parameter_mixed_posterior(conditional = TRUE) keep the same draws
   mixture_selection <- parameter_catalog_resolve(parameter_catalog(mixture), "(mu) cor")
-  mixture_indicator <- as.numeric(as.matrix(mixture$mcmc)[, "mu__xREx__id_rho_z_indicator"])
+  mixture_indicator <- as.numeric(as.matrix(coda::as.mcmc.list(mixture))[, "mu__xREx__id_rho_z_indicator"])
   expect_true(all(mixture_indicator %in% 1:2) && any(mixture_indicator == 1))
   mixture_draws <- as.numeric(as.matrix(parameter_draws(mixture, mixture_selection))[, 1L])
   mixture_conditional <- parameter_mixed_posterior(mixture, mixture_selection, conditional = TRUE)
@@ -3168,14 +3168,13 @@ test_that("conditional gated allocation quantities declare the support of their 
   # draws visit every gate state
   fit <- .random_effects_gated_total_variance_allocation_fit()
   draws <- BayesTools:::.generate_prior_sample_matrix(attr(fit, "prior_list"), 2000, seed = 42)
-  gates <- grep("_indicator$", colnames(as.matrix(fit$mcmc)), value = TRUE)
+  gates <- grep("_indicator$", colnames(as.matrix(coda::as.mcmc.list(fit))), value = TRUE)
   set.seed(123)
   for(gate in gates){
     draws <- cbind(draws, stats::rbinom(nrow(draws), 1, 0.5))
     colnames(draws)[ncol(draws)] <- gate
   }
-  fit$mcmc <- coda::mcmc.list(coda::mcmc(draws))
-  fit$sample <- nrow(draws)
+  fit <- replace_test_projection_draws(fit, coda::mcmc.list(coda::mcmc(draws)))
   catalog <- parameter_catalog(fit)
   reciprocal <- function(x) posterior_transform(x, "exp_lin", list(a = 0, b = -1))
 

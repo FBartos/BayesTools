@@ -5,7 +5,7 @@ skip_if_not_test_profile(c("visual", "visual-fixture"))
 # ============================================================================ #
 #
 # PURPOSE:
-#   Tests for plot_prior_list, plot_posterior, plot_models, and related
+#   Tests for plot_prior_list, plot_posterior, plot_ensemble_models, and related
 #   visualization functions in model averaging.
 #   Semantic plot-data companions live in
 #   test-model-averaging-plots-edge-cases.R; this file is for presentation
@@ -184,7 +184,7 @@ ordered_model_plot_inputs <- function(){
 test_that("ordered model estimates have prior and posterior visual coverage", {
   inputs <- ordered_model_plot_inputs()
   for(prior in c(FALSE, TRUE)){
-    plots <- plot_models(inputs$models, inputs$mixed, inputs$inference, "mu_f", prior = prior, plot_type = "ggplot")
+    plots <- plot_ensemble_models(inputs$models, inputs$mixed, inputs$inference, "mu_f", prior = prior, plot_type = "ggplot")
     for(level in c(1L, 3L)){
       vdiffr::expect_doppelganger(paste0("ordered-models-prior-", prior, "-level", level, "-ggplot"), plots[[level]])
     }
@@ -199,7 +199,7 @@ test_that("ordered model estimates have base-graphics visual coverage", {
   for(prior in c(FALSE, TRUE)){
     vdiffr::expect_doppelganger(paste0("ordered-models-prior-", prior, "-base"), function(){
       graphics::par(mfrow = c(3, 1))
-      plot_models(inputs$models, inputs$mixed, inputs$inference, "mu_f", prior = prior)
+      plot_ensemble_models(inputs$models, inputs$mixed, inputs$inference, "mu_f", prior = prior)
     })
   }
 })
@@ -537,9 +537,9 @@ test_that("plot_posterior handles weightfunction posteriors", {
 
 
 # ============================================================================ #
-# SECTION 5: plot_models tests
+# SECTION 5: plot_ensemble_models tests
 # ============================================================================ #
-test_that("plot_models handles various configurations", {
+test_that("plot_ensemble_models handles various configurations", {
   set.seed(1)
   skip_if_not_visual_fixture_tests()
   skip_if_not_installed("rjags")
@@ -573,20 +573,20 @@ test_that("plot_models handles various configurations", {
     n_samples = 1000
   )
 
-  # Test basic plot_models
+  # Test basic plot_ensemble_models
   vdiffr::expect_doppelganger("plot-models-basic", function() {
-    plot_models(models, mixed_posteriors, inference, "m")
+    plot_ensemble_models(models, mixed_posteriors, inference, "m")
   })
 
   # Test ggplot version
   vdiffr::expect_doppelganger("plot-models-ggplot", {
-    plot_models(models, mixed_posteriors, inference, "m", plot_type = "ggplot")
+    plot_ensemble_models(models, mixed_posteriors, inference, "m", plot_type = "ggplot")
   })
 
 })
 
 
-test_that("plot_models handles order argument", {
+test_that("plot_ensemble_models handles order argument", {
   set.seed(1)
   skip_if_not_visual_fixture_tests()
   skip_if_not_installed("rjags")
@@ -622,43 +622,43 @@ test_that("plot_models handles order argument", {
 
   # Test with order = decreasing by estimate
   vdiffr::expect_doppelganger("plot-models-order-decreasing-estimate", function() {
-    BayesTools::plot_models(models, mixed_posteriors, inference, "m", order = list("decreasing", "estimate"))
+    BayesTools::plot_ensemble_models(models, mixed_posteriors, inference, "m", order = list("decreasing", "estimate"))
   })
 
   # Test with order = increasing by BF
   vdiffr::expect_doppelganger("plot-models-order-increasing-bf", function() {
-    BayesTools::plot_models(models, mixed_posteriors, inference, "m", order = list("decreasing", "BF"))
+    BayesTools::plot_ensemble_models(models, mixed_posteriors, inference, "m", order = list("decreasing", "BF"))
   })
 
   # Test with order = decreasing by probability
   vdiffr::expect_doppelganger("plot-models-order-decreasing-prob", function() {
-    BayesTools::plot_models(models, mixed_posteriors, inference, "m", order = list("decreasing", "probability"))
+    BayesTools::plot_ensemble_models(models, mixed_posteriors, inference, "m", order = list("decreasing", "probability"))
   })
 
   # Test with transformation
   vdiffr::expect_doppelganger("plot-models-order-trans", function() {
-    BayesTools::plot_models(models, mixed_posteriors, inference, "m", transformation = "exp")
+    BayesTools::plot_ensemble_models(models, mixed_posteriors, inference, "m", transformation = "exp")
   })
 
   # Test with transformation and prior
   vdiffr::expect_doppelganger("plot-models-order-trans-prior", function() {
-    BayesTools::plot_models(models, mixed_posteriors, inference, "m", prior = TRUE, transformation = "exp")
+    BayesTools::plot_ensemble_models(models, mixed_posteriors, inference, "m", prior = TRUE, transformation = "exp")
   })
 
   # Test with transformation ggplot
   vdiffr::expect_doppelganger("plot-models-order-trans-ggplot", {
-    BayesTools::plot_models(models, mixed_posteriors, inference, "m", transformation = "exp", plot_type = "ggplot")
+    BayesTools::plot_ensemble_models(models, mixed_posteriors, inference, "m", transformation = "exp", plot_type = "ggplot")
   })
 
   # Test with transformation and prior ggplot
   vdiffr::expect_doppelganger("plot-models-order-trans-prior-ggplot", {
-    BayesTools::plot_models(models, mixed_posteriors, inference, "m", prior = TRUE, transformation = "exp", plot_type = "ggplot")
+    BayesTools::plot_ensemble_models(models, mixed_posteriors, inference, "m", prior = TRUE, transformation = "exp", plot_type = "ggplot")
   })
 
 })
 
 
-test_that("plot_models handles orthonormal priors", {
+test_that("plot_ensemble_models handles orthonormal priors", {
   set.seed(1)
   skip_if_not_visual_fixture_tests()
   skip_if_not_installed("rjags")
@@ -704,21 +704,21 @@ test_that("plot_models handles orthonormal priors", {
     oldpar <- graphics::par(no.readonly = TRUE)
     on.exit(graphics::par(mar = oldpar[["mar"]]))
     par(mar = c(4, 4, 1, 4), mfrow = c(3, 1))
-    BayesTools::plot_models(models, mixed_posteriors, inference, factor_params)
+    BayesTools::plot_ensemble_models(models, mixed_posteriors, inference, factor_params)
   })
 
   vdiffr::expect_doppelganger("plot-models-orthonormal-2", function() {
     oldpar <- graphics::par(no.readonly = TRUE)
     on.exit(graphics::par(mar = oldpar[["mar"]]))
     par(mar = c(4, 4, 1, 4), mfrow = c(3, 1))
-    BayesTools::plot_models(models, mixed_posteriors, inference, factor_params, transformation = "exp")
+    BayesTools::plot_ensemble_models(models, mixed_posteriors, inference, factor_params, transformation = "exp")
   })
 
   vdiffr::expect_doppelganger("plot-models-orthonormal-3", function() {
     oldpar <- graphics::par(no.readonly = TRUE)
     on.exit(graphics::par(mar = oldpar[["mar"]]))
     par(mar = c(4, 4, 1, 4), mfrow = c(3, 1))
-    BayesTools::plot_models(models, mixed_posteriors, inference, factor_params, transformation = "exp", prior = TRUE)
+    BayesTools::plot_ensemble_models(models, mixed_posteriors, inference, factor_params, transformation = "exp", prior = TRUE)
   })
 
 })

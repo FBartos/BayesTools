@@ -211,15 +211,13 @@ make_lkj_coordinate_summary_fit <- function(){
     )
   )
 
-  samples <- as.matrix(fit$mcmc[[1L]])
+  samples <- as.matrix(coda::as.mcmc.list(fit)[[1L]])
   rho <- seq(-0.8, -0.4, length.out = nrow(samples))
   samples[, R_names] <- cbind(1, rho, rho, 1)
   samples[, L_names] <- cbind(1, 0, rho, sqrt(1 - rho^2))
   samples[, random_term$correlation$primitive_names] <- (rho + 1) / 2
   samples[, random_term$correlation$cpc_names] <- rho
-  fit$mcmc <- coda::mcmc.list(coda::mcmc(samples))
-
-  attach_test_parameter_map(fit)
+  replace_test_projection_draws(fit, coda::mcmc.list(coda::mcmc(samples)))
 }
 
 make_two_block_random_summary_fit <- function(){
@@ -1545,7 +1543,7 @@ test_that("parameter_mixed_posterior() refuses missing draws of an always-define
   skip_if_missing_fits("fit_simple_normal")
 
   fit   <- readRDS(file.path(temp_fits_dir, "fit_simple_normal.RDS"))
-  draws <- fit[["mcmc"]]
+  draws <- coda::as.mcmc.list(fit)
   n_draws <- sum(vapply(draws, nrow, integer(1)))
   draws[[1L]][1:5, "m"] <- NA
 
@@ -1571,7 +1569,7 @@ test_that("parameter_mixed_posterior() refuses missing draws of an always-define
     fixed = TRUE)
 
   # complete draws keep every draw and declare no undefined draws
-  complete <- parameter_mixed_posterior(JAGS_with_draws(fit, fit[["mcmc"]]), selection)
+  complete <- parameter_mixed_posterior(JAGS_with_draws(fit, coda::as.mcmc.list(fit)), selection)
   expect_length(complete, n_draws)
   expect_false(anyNA(complete))
   expect_null(posterior_metadata(complete, "undefined_draws"))

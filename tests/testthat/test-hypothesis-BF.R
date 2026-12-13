@@ -3576,7 +3576,7 @@ test_that("linear level expressions use the joint prior density for normal ordin
   fit <- attach_test_parameter_map(fit)
   posterior <- marginal_posterior(as_mixed_posteriors(fit, "mu_fac"), "mu_fac",
                                   use_formula = FALSE, prior_samples = TRUE)
-  draws <- fit$mcmc[[1L]][, "mu_fac[1]"] - fit$mcmc[[1L]][, "mu_fac[2]"]
+  draws <- coda::as.mcmc.list(fit)[[1L]][, "mu_fac[1]"] - coda::as.mcmc.list(fit)[[1L]][, "mu_fac[2]"]
   for(method in c("KDE", "normal")){
     contrast <- hypothesis_BF(posterior, hypothesis = "mu_fac[B] - mu_fac[C] = 0",
                               density_method = method, include_densities = TRUE, include_method = TRUE)

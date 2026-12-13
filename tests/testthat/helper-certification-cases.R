@@ -133,6 +133,10 @@ bayestools_certification_cases <- function() {
       description = "Formulas sharing a random-effect SD source (a coefficient of another formula, a model parameter of two formulas): posteriors against hand-written JAGS models and quadrature, and bridge-sampling marginal likelihoods against exact integrals.",
       native      = TRUE
     ),
+    source = list(
+      description = "Retained iterations, terminal states and posterior moments of a sealed two-chain fit against a conjugate normal model.",
+      native      = TRUE
+    ),
     `simplex-priors` = list(
       description = "Bridge-sampling log marginal likelihoods with Dirichlet priors against closed forms.",
       native      = TRUE

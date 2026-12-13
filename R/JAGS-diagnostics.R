@@ -63,7 +63,11 @@
 #' a spike prior; the trace is produced as for any other parameter. A parameter
 #' with a [prior_none()] prior is not sampled: the call returns \code{NULL} with
 #' a message for every type of \code{statistic = "value"}.
-#' @param ... additional arguments
+#' @param as_data if true, return the computed panels and style without drawing.
+#' @param data panels prepared with \code{as_data = TRUE}.
+#' @param ... named graphical arguments. For prepared plots, use \code{col},
+#' \code{lwd}, \code{lty}, \code{main}, \code{xlab}, \code{ylab}, or the
+#' \code{cex.} and \code{col.} options for axis, lab and main.
 #' @inheritParams density.prior
 #' @inheritParams plot.prior
 #' @inheritParams print.prior
@@ -71,7 +75,11 @@
 #'
 #' @seealso [JAGS_fit()] [JAGS_check_convergence()]
 #'
-#' @return \code{diagnostics} returns either \code{NULL} if \code{plot_type = "base"}
+#' @return With \code{as_data = TRUE}, a list of panels, one per coordinate,
+#' with separate chains and their plotting ranges. A fixed parameter gives an
+#' empty list of panels. Save the result with \code{saveRDS()} and render it
+#' with \code{bt_draw_diagnostic()} without the fitted model.
+#' Drawing returns either \code{NULL} if \code{plot_type = "base"}
 #' or an object/list of objects (depending on the number of parameters to be plotted)
 #' of class 'ggplot' if \code{plot_type = "ggplot"}.
 #'
@@ -87,7 +95,9 @@ JAGS_diagnostics                 <- function(fit, parameter, type, plot_type = "
                                              xlim = NULL, ylim = NULL, lags = 30, n_points = 1000,
                                              transformations = NULL, transform_factors = FALSE,
                                              short_name = FALSE, parameter_names = FALSE, formula_prefix = TRUE, ...,
-                                             statistic = "value", batch_size = NULL){
+                                             statistic = "value", batch_size = NULL, as_data = FALSE){
+
+  check_bool(as_data, "as_data", allow_NA = FALSE)
 
   if("transform_orthonormal" %in% ...names()){
     stop("The 'transform_orthonormal' argument was removed; use 'transform_factors = TRUE'.",
@@ -147,16 +157,25 @@ JAGS_diagnostics                 <- function(fit, parameter, type, plot_type = "
     stop("'alpha' and 'pi_null' diagnostics require at least one p-hacking component in the 'bias' prior.", call. = FALSE)
   .bt_require_fit_contract(fit)
 
+  # Keep the no-plot result explicit in detached data.
+  prepared <- function(panels = list(), style = list()) {
+    data <- list(version = 1L, parameter = parameter, type = type, statistic = statistic,
+                 batch_size = batch_size, lags = if (type == "autocorrelation") lags,
+                 panels = panels, style = style)
+    .bt_check_diagnostic_data(data)
+    data
+  }
+
   # do not produce diagnostics for a spike prior
   if(!indicator_trace && is.prior.point(prior_list[[parameter]])){
     message("No diagnostic plots are produced for a spike prior distribution")
-    return(NULL)
+    return(if (as_data) prepared() else NULL)
   }
 
   # a parameter without a prior is not sampled: there are no draws to diagnose
   if(!indicator_trace && is.prior.none(prior_list[[parameter]])){
     message("No diagnostic plots are produced for a parameter without a prior distribution (prior_none())")
-    return(NULL)
+    return(if (as_data) prepared() else NULL)
   }
 
   # prepare the plot data
@@ -172,7 +191,7 @@ JAGS_diagnostics                 <- function(fit, parameter, type, plot_type = "
   structural <- attr(plot_data, "structural", exact = TRUE)
   if(type != "trace" && length(structural) > 0L && all(structural)){
     message("No diagnostic plots are produced for a spike prior distribution")
-    return(NULL)
+    return(if (as_data) prepared() else NULL)
   }
 
   plot_data <- switch(
@@ -230,9 +249,155 @@ JAGS_diagnostics                 <- function(fit, parameter, type, plot_type = "
   if(is.null(dots[["lty"]]))  dots$lty  <-  1
   if(is.null(dots[["lwd"]]))  dots$lwd  <-  1
 
-  if(length(dots[["col"]]) == 1)  dots$col  <- rep(dots$col, attr(plot_data, "chains"))
-  if(length(dots[["lty"]]) == 1)  dots$lty  <- rep(dots$lty, attr(plot_data, "chains"))
-  if(length(dots[["lwd"]]) == 1)  dots$lwd  <- rep(dots$lwd, attr(plot_data, "chains"))
+  panels <- .bt_diagnostic_panels(plot_data, type)
+  if (as_data) {
+    dots$main <- .bt_diagnostic_title_parts(dots$main)
+    return(prepared(panels, dots))
+  }
+  .bt_render_diagnostic(panels, dots, type, indicator_trace, plot_type)
+}
+
+# Preserve plotmath prior titles in plain values. Only the operators used by
+# print.prior() can be reconstructed. Neither text nor calls are evaluated.
+.bt_diagnostic_title_parts <- function(x) {
+  if (is.symbol(x)) return(list(symbol = as.character(x)))
+  if (!is.call(x)) return(x)
+  list(op = as.character(x[[1L]]), args = lapply(as.list(x)[-1L], .bt_diagnostic_title_parts))
+}
+
+.bt_diagnostic_title <- function(x) {
+  if (is.character(x) || is.numeric(x)) return(x)
+  if (is.list(x) && identical(names(x), "symbol") &&
+      is.character(x$symbol) && length(x$symbol) == 1L && !is.na(x$symbol)) {
+    # bquote() uses the empty symbol for omitted parts.
+    return(if (nzchar(x$symbol)) as.name(x$symbol) else bquote())
+  }
+  if (!is.list(x) || !identical(names(x), c("op", "args")) ||
+      !is.character(x$op) || length(x$op) != 1L ||
+      !x$op %in% c("~", "+", "-", "*", "(", "[", "italic") ||
+      !is.list(x$args) || !length(x$args) || length(x$args) > 2L) {
+    .bt_diagnostics_unavailable("Invalid diagnostic title.")
+  }
+  as.call(c(list(as.name(x$op)), lapply(x$args, .bt_diagnostic_title)))
+}
+
+.bt_diagnostic_styles <- c("main", "xlab", "ylab", "col", "lty", "lwd",
+                           "cex.axis", "cex.lab", "cex.main", "col.axis", "col.lab", "col.main")
+
+.bt_diagnostic_panels <- function(plot_data, type) {
+  lapply(plot_data, function(panel) {
+    chains <- lapply(panel, function(chain) {
+      values <- list(x = chain$x, y = chain$y)
+      if (type == "autocorrelation") {
+        values$pair_count <- attr(chain, "pair_count", exact = TRUE)
+        values$reason <- attr(chain, "unavailability_reason", exact = TRUE)
+      }
+      values
+    })
+    list(x_range = attr(panel, "x_range", exact = TRUE),
+         y_range = attr(panel, "y_range", exact = TRUE), chains = chains)
+  })
+}
+
+.bt_check_diagnostic_data <- function(data) {
+  fail <- function() .bt_diagnostics_unavailable("Invalid stored diagnostic. Prepare the plot again.")
+  number <- function(x) is.numeric(x) && is.null(dim(x))
+  choice <- function(x, choices) is.character(x) && length(x) == 1L && x %in% choices
+  limits <- function(x) number(x) && length(x) == 2L && all(is.finite(x))
+  if (!is.list(data) ||
+      !identical(names(data), c("version", "parameter", "type", "statistic", "batch_size",
+                               "lags", "panels", "style")) ||
+      !identical(data$version, 1L) || !is.character(data$parameter) ||
+      length(data$parameter) != 1L || is.na(data$parameter) || !nzchar(data$parameter) ||
+      !choice(data$type, c("trace", "density", "autocorrelation")) ||
+      !choice(data$statistic, c("value", "inclusion", "component", "switching")) ||
+      !is.list(data$panels) || !is.list(data$style)) fail()
+  indicator <- data$statistic != "value"
+  acf <- data$type == "autocorrelation"
+  integer_at_least <- function(x, low) {
+    number(x) && length(x) == 1L && is.finite(x) && x >= low && x == floor(x)
+  }
+  if ((indicator && data$type != "trace") ||
+      (!is.null(data$batch_size) && (!indicator ||
+       !integer_at_least(data$batch_size, if (data$statistic == "switching") 2L else 1L))) ||
+      (acf && !integer_at_least(data$lags, 0L)) || (!acf && !is.null(data$lags))) fail()
+  panels <- data$panels
+  if (!length(panels)) {
+    if (indicator || length(data$style)) fail()
+    return(invisible(NULL))
+  }
+  style <- data$style
+  if (is.null(names(panels)) || anyNA(names(panels)) || any(!nzchar(names(panels))) ||
+      anyDuplicated(names(panels)) || anyDuplicated(names(style)) ||
+      !all(.bt_diagnostic_styles[1:6] %in% names(style)) ||
+      any(!names(style) %in% .bt_diagnostic_styles)) fail()
+  if (!is.list(panels[[1L]])) fail()
+  n_chains <- length(panels[[1L]][["chains"]])
+  if (!n_chains) fail()
+  title <- .bt_diagnostic_title(style$main)
+  if (indicator && !length(title) %in% c(1L, length(panels))) {
+    .bt_diagnostics_unavailable("'main' must have length 1 or one title for each of the ",
+                                length(panels), " indicator trace plots.")
+  }
+  for (key in setdiff(names(style), "main")) {
+    value <- style[[key]]
+    if (!is.null(value) && (!is.atomic(value) || is.object(value) || !is.null(dim(value)))) fail()
+    if (key %in% c("col", "lwd", "lty") && length(value) != 1L && length(value) < n_chains) {
+      .bt_diagnostics_unavailable("Supply one '", key, "' or one per chain.")
+    }
+  }
+  for (panel in panels) {
+    if (!is.list(panel) || !identical(names(panel), c("x_range", "y_range", "chains")) ||
+        !limits(panel$x_range) || !limits(panel$y_range) ||
+        !is.list(panel$chains) || length(panel$chains) != n_chains) fail()
+    for (chain in panel$chains) {
+      if (!is.list(chain) || !identical(names(chain), c("x", "y", if (acf) c("pair_count", "reason"))) ||
+          !number(chain$x) || !number(chain$y) || !length(chain$x) ||
+          length(chain$x) != length(chain$y) || any(!is.finite(chain$x)) ||
+          any(is.infinite(chain$y)) || any(is.nan(chain$y))) fail()
+      x <- chain$x
+      y <- chain$y
+      if (data$type == "density" && (anyNA(y) || any(y < 0))) fail()
+      if (data$type == "trace" && is.unsorted(x, strictly = TRUE)) fail()
+      if (indicator && (any(y < 0 | y > 1, na.rm = TRUE) ||
+          (anyNA(y) && (data$statistic != "switching" || length(y) == 1L || anyNA(y[-length(y)]))))) fail()
+      if (acf && (length(x) != data$lags + 1 || any(x != seq_along(x) - 1L) ||
+          !is.integer(chain$pair_count) || length(chain$pair_count) != length(x) ||
+          anyNA(chain$pair_count) || any(chain$pair_count < 0L) ||
+          !is.character(chain$reason) || length(chain$reason) != length(x) ||
+          any(is.na(chain$reason) == is.na(y)) ||
+          any(!chain$reason[is.na(y)] %in% c("chain_too_short", "no_finite_pairs",
+                                            "nonfinite_autocorrelation")))) fail()
+    }
+  }
+  invisible(NULL)
+}
+
+#' @rdname JAGS_diagnostics
+#' @export
+bt_draw_diagnostic <- function(data, plot_type = "base", ...) {
+  check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"), allow_NA = FALSE)
+  overrides <- list(...)
+  if (length(overrides) && (is.null(names(overrides)) || anyDuplicated(names(overrides)) ||
+                            any(!names(overrides) %in% .bt_diagnostic_styles))) {
+    .bt_diagnostics_unavailable("Only named diagnostic style options can change at drawing time.")
+  }
+  .bt_check_diagnostic_data(data)
+  if (!length(data$panels)) return(invisible(NULL))
+  if (length(overrides)) {
+    data$style[names(overrides)] <- overrides
+    .bt_check_diagnostic_data(data)
+  }
+  dots <- data$style
+  dots$main <- .bt_diagnostic_title(dots$main)
+  .bt_render_diagnostic(data$panels, dots, data$type, data$statistic != "value", plot_type)
+}
+
+.bt_render_diagnostic <- function(plot_data, dots, type, indicator_trace, plot_type) {
+  n_chains <- length(plot_data[[1L]]$chains)
+  if(length(dots[["col"]]) == 1)  dots$col  <- rep(dots$col, n_chains)
+  if(length(dots[["lty"]]) == 1)  dots$lty  <- rep(dots$lty, n_chains)
+  if(length(dots[["lwd"]]) == 1)  dots$lwd  <- rep(dots$lwd, n_chains)
 
   if(indicator_trace && !length(dots$main) %in% c(1L, length(plot_data))){
     .bt_diagnostics_unavailable("'main' must have length 1 or one title for each of the ",
@@ -249,8 +414,8 @@ JAGS_diagnostics                 <- function(fit, parameter, type, plot_type = "
     temp_dots[["xlab"]] <- if(length(temp_dots[["xlab"]]) > 1) temp_dots[["xlab"]][i] else temp_dots[["xlab"]]
     temp_dots[["ylab"]] <- if(length(temp_dots[["ylab"]]) > 1) temp_dots[["ylab"]][i] else temp_dots[["ylab"]]
 
-    if(is.null(temp_dots[["xlim"]])) temp_dots$xlim <-  attr(plot_data[[i]], "x_range")
-    if(is.null(temp_dots[["ylim"]])) temp_dots$ylim <-  attr(plot_data[[i]], "y_range", exact = TRUE)
+    if(is.null(temp_dots[["xlim"]])) temp_dots$xlim <-  plot_data[[i]]$x_range
+    if(is.null(temp_dots[["ylim"]])) temp_dots$ylim <-  plot_data[[i]]$y_range
 
 
     if(plot_type == "ggplot"){
@@ -259,10 +424,10 @@ JAGS_diagnostics                 <- function(fit, parameter, type, plot_type = "
       .plot.prior_empty("simple", temp_dots)
     }
 
-    for(j in seq_along(plot_data[[i]])){
+    for(j in seq_along(plot_data[[i]]$chains)){
 
       temp_args <- list()
-      temp_args[["plot_data"]] <- plot_data[[i]][[j]]
+      temp_args[["plot_data"]] <- plot_data[[i]]$chains[[j]]
       temp_args[["col"]]       <- dots[["col"]][j]
       temp_args[["lwd"]]       <- dots[["lwd"]][j]
       temp_args[["lty"]]       <- dots[["lty"]][j]

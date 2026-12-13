@@ -29,6 +29,7 @@ bayestools_quiet_llm_reporter <- function(...) {
 
 bayestools_test_profile_contexts <- list(
   unit = c(
+    "00-prepared-bias",
     "model-averaging-contracts",
     "density-display-coherence",
     "backend-fingerprint",
@@ -146,6 +147,8 @@ bayestools_test_profile_contexts <- list(
     "native-range",
     "parameter-declared-prior",
     "parameter-labels",
+    "population",
+    "quantity",
     "prior-density-ordinate",
     "prior-density-allocation-edges",
     "prior-ordered",
@@ -285,7 +288,8 @@ bayestools_test_profile_contexts <- list(
     "certification-savage-dickey-ordinates",
     "certification-scaled-priors",
     "certification-shared-formula-nodes",
-    "certification-simplex-priors"
+    "certification-simplex-priors",
+    "certification-source"
   )
 )
 

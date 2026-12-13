@@ -117,7 +117,7 @@ test_that("complete declarations certify absent terms with a valid empty source 
     list(intercept = prior("normal", list(0, 1))))
   fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(cbind(mu_intercept = c(1, 2, 3)))),
     compiled$prior_list, list(mu = compiled$formula_design))
-  state <- .bt_formula_state_new(fit, as.matrix(fit$mcmc), "mu_g")
+  state <- .bt_formula_state_new(fit, as.matrix(coda::as.mcmc.list(fit)), "mu_g")
   expect_identical(dim(state$values), c(3L, 0L))
   expect_identical(names(state$models[[1L]]$declaration_priors), "mu_intercept")
   expect_null(.bt_formula_state_validate(state))
@@ -128,7 +128,7 @@ test_that("complete declarations certify absent terms with a valid empty source 
   design <- attr(broken, "formula_design")
   design$mu$prior_list <- list()
   attr(broken, "formula_design") <- design
-  expect_error(.bt_formula_state_new(broken, as.matrix(broken$mcmc), "mu_g"), class = "BayesTools_formula_transform_unavailable")
+  expect_error(.bt_formula_state_new(broken, as.matrix(coda::as.mcmc.list(broken)), "mu_g"), class = "BayesTools_formula_transform_unavailable")
 })
 
 .formula_state_test_fit <- function(multiplier = "sigma", mean = 20, sd = 10,

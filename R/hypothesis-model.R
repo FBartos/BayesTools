@@ -1229,7 +1229,7 @@
 #'   For a marginal-means provider, \code{TRUE} selects the conditional and
 #'   \code{FALSE} the averaged marginal means.
 #' @param logBF,BF01,seed,include_densities,include_probabilities,include_method see [hypothesis_BF()].
-#' @param density_method the name of a registered density backend
+#' @param density_method the name of a density backend of the provider
 #'   ([hypothesis_density_backends()]); matching ignores case and accepts an
 #'   unambiguous partial name. \code{NULL} selects the first backend of the
 #'   provider (the stored method of a marginal-means provider).
@@ -1381,7 +1381,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
   density_method <- .hypothesis_model_density_method(
     density_method, .hypothesis_model_density_methods(provider)
   )
-  backend <- .hypothesis_model_backend(density_method)
+  backend <- .hypothesis_model_backend(density_method, provider)
   if(identical(backend[["type"]], "ordinate") || !is.null(density_control)){
     density_control <- .hypothesis_model_backend_control(
       backend, density_control, provider
@@ -1521,7 +1521,7 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
     density_method <- .hypothesis_model_density_method(
       density_method, .hypothesis_model_density_methods(provider)
     )
-    backend <- .hypothesis_model_backend(density_method)
+    backend <- .hypothesis_model_backend(density_method, provider)
     cache   <- .hypothesis_model_plan_cache(provider)
     plans   <- lapply(ast$statements, function(parsed) {
       statement <- ast
@@ -1595,22 +1595,6 @@ hypothesis_BF_model <- function(object, hypothesis, namespace = NULL,
       )
     }
   })
-}
-
-
-#' @title Drop the caches of the hypothesis engine
-#'
-#' @description Drops the cached plans of [hypothesis_BF_model()] and
-#' [hypothesis_quantities()] (draws, selections, and plans are kept per model
-#' object for the session) and the caches of the registered density backends
-#' ([hypothesis_density_backend()]). A package calls it when a function the
-#' plans are built with has been replaced (for example after reloading).
-#'
-#' @return \code{NULL}, invisibly.
-#' @export
-hypothesis_cache_clear <- function(){
-
-  .hypothesis_model_plan_cache_clear()
 }
 
 

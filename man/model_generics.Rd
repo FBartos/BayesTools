@@ -2,6 +2,8 @@
 % Please edit documentation in R/model-generics.R
 \name{model_generics}
 \alias{model_generics}
+\alias{interpret}
+\alias{plot_models}
 \alias{summary_models}
 \alias{log_lik}
 \alias{marginal_means}
@@ -13,6 +15,10 @@
 \alias{dffits.default}
 \title{Shared methods for fitted models}
 \usage{
+interpret(object, ...)
+
+plot_models(x, ...)
+
 summary_models(object, ...)
 
 log_lik(object, ...)
@@ -48,13 +54,13 @@ arguments and return value.
 }
 \details{
 \code{summary_models()} summarizes the models in an ensemble.
+\code{plot_models()} plots results for a model and \code{interpret()}
+describes its results. For a list of separately fitted models, use
+\code{\link[=plot_ensemble_models]{plot_ensemble_models()}} and \code{\link[=interpret_ensemble]{interpret_ensemble()}}.
 \code{log_lik()} extracts log likelihoods and \code{marginal_means()}
 computes marginal means. \code{plot_diagnostic()} plots diagnostics.
 \code{add_marglik()}, \code{add_loo()} and \code{add_waic()} add marginal
 likelihoods, leave-one-out estimates and WAIC to a fit, respectively.
 \code{dffits()} measures the influence of observations on fitted values.
 Its default method calls \code{\link[stats:influence.measures]{stats::dffits()}}.
-}
-\seealso{
-\code{\link[=interpret]{interpret()}}, \code{\link[=plot_models]{plot_models()}}
 }

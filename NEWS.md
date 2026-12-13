@@ -1,5 +1,7 @@
 # development version
 ### Breaking changes
+- New model, joint sample and quantity interfaces require refitting older models.
+- Ensemble plots and interpretation now use `plot_ensemble_models()` and `interpret_ensemble()`.
 - A fixed-effect or random-effect interaction whose lower-order term is omitted keeps its factor's declared contrast instead of one coefficient per level (`~ g + g:x`, `us(1 + g + g:x | id)`)
 - An independent prior on an interaction codes all its factors by level also when they have main effects (`~ g * h`)
 - `hypothesis_BF()` on a fitted model tests each quantity within its inclusion event by default (`conditional = TRUE`) and names the event and its posterior probability under the table; `conditional = FALSE` gives the model-averaged statement, and the warning about tests on the full ensemble is removed
@@ -199,7 +201,7 @@
 - adds `parameter_prior_density()`, `prior_density_ordinate()`, and `prior_ordinate_status()` for exact prior densities and ordinates of model quantities, including random-effect SDs, variance allocations, and LKJ correlations
 - adds `hypothesis_BF()` for point and region hypotheses specified as expressions (including comparisons of factor levels), with the hypothesis parser `hypothesis_parse()` and `hypothesis_linear_target()`
 - `hypothesis_BF()` also tests the quantities of a fitted model by the names of its parameter catalog
-- adds `hypothesis_BF_model()`, `hypothesis_provider()`, and `register_hypothesis_density_backend()` for downstream model classes and density methods
+- adds `hypothesis_BF_model()`, `hypothesis_provider()`, and `hypothesis_density_backend()` for downstream model classes and density methods
 - adds the `density_method` argument to `Savage_Dickey_BF()`, `plot_posterior()`, and `plot_marginal()` for posterior densities precomputed by downstream packages
 - adds `JAGS_formula_coefficient_transform()` and `JAGS_formula_prior_density()` for original-scale prior densities of scaled formula coefficients
 - adds `JAGS_formula_draws()` for evaluating formulas on draws without a fit

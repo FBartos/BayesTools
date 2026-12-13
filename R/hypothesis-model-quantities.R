@@ -296,7 +296,7 @@
 # settings of the method (computed on every call).
 .hypothesis_model_quantities_status <- function(plan, provider, method) {
 
-  backend <- .hypothesis_model_backend(method)
+  backend <- .hypothesis_model_backend(method, provider)
 
   .hypothesis_model_plan_status(
     plan, provider, backend,
@@ -305,12 +305,12 @@
 }
 
 
-# The methods that hypothesis_quantities() lists: the registered backends that
+# The methods that hypothesis_quantities() lists: the provider backends that
 # are advertised and offered for the model (the normal approximation is a
 # rough check of near-normal interior ordinates and is not advertised).
 .hypothesis_model_quantities_methods <- function(provider) {
 
-  backends <- .hypothesis_model_backends()
+  backends <- .hypothesis_model_backends(provider)
   allowed  <- .hypothesis_model_density_methods(provider)
   names(backends)[vapply(backends, function(backend) {
     isTRUE(backend[["advertised"]]) && backend[["name"]] %in% allowed
@@ -513,7 +513,7 @@
 #' factor term of an R-squared budget ([prior_R2()]), listed as a quantity of
 #' its own, lists the contrast-test methods available for its contrasts with
 #' the other levels of its term. Region tests
-#' do not use a density method. The methods are the registered density
+#' do not use a density method. The methods are the provider's density
 #' backends that are advertised ([hypothesis_density_backends()]; the normal
 #' approximation is a rough check and is not listed).
 #'

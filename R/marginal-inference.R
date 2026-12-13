@@ -224,9 +224,8 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
   density_method <- .marginal_inference_density_method(density_method)
 
   # create one full model-averaged ensemble
-  averaged_posterior <- as_mixed_posteriors(
-    apply_modifiers = FALSE,
-    model        = model,
+  averaged_posterior <- bt_coefficients(
+    fit          = model,
     parameters   = parameters
   )
 
@@ -373,9 +372,8 @@ as_marginal_inference <- function(model, marginal_parameters, parameters, condit
                                                 formula, conditional, conditional_rule,
                                                 n_samples, force_plots){
 
-  conditional_posterior <- as_mixed_posteriors(
-    apply_modifiers = FALSE,
-    model            = model,
+  conditional_posterior <- bt_coefficients(
+    fit              = model,
     parameters       = parameters,
     conditional      = if(length(conditional) == 0) NULL else conditional,
     conditional_rule = conditional_rule,

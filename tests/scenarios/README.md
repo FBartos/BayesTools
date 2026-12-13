@@ -26,7 +26,7 @@ test_scenarios(filter = "penicillin")
 test_scenarios(filter = "penicillin", refit = TRUE, update_timings = TRUE)
 review_scenario_snapshots()
 plot_scenario_times("penicillin", unit = "m")
-plot_scenario_times(functions = c("JAGS_fit", "JAGS_bridgesampling"))
+plot_scenario_times(functions = c("bt_fit", "JAGS_bridgesampling"))
 ```
 
 For a BayesTools–RStan comparison, run `test_scenarios(filter = "^regularized$")`

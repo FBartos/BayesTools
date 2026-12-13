@@ -99,7 +99,7 @@ skip_if_not_test_profile("unit")
 .ga_expect_one_level <- function(fit, reference, total, share, info){
   components <- c("study", "drug")
   nodes <- paste0("mu__xREx__", components, "_intercept")
-  draws <- as.matrix(fit$mcmc[[1L]])
+  draws <- as.matrix(coda::as.mcmc.list(fit)[[1L]])
   evaluated <- JAGS_evaluate_deterministic(fit, draws, nodes = nodes)
   prepared <- JAGS_deterministic_evaluator(fit, nodes = nodes)(draws)
   expect_lt(.ga_max_abs(unname(evaluated^2), reference), 1e-12, label = info)
@@ -438,7 +438,7 @@ test_that("each nested level acts on the SD its parent passed down", {
                 label = info)
       expect_identical(.ga_values(fit, "(mu) paper: var(intercept)"), 0, label = info)
       expect_identical(.ga_values(fit, "(mu) drug: var(intercept)"), 0, label = info)
-      draws <- as.matrix(fit$mcmc[[1L]])
+      draws <- as.matrix(coda::as.mcmc.list(fit)[[1L]])
       expect_lt(abs(JAGS_evaluate_deterministic(fit, draws, nodes = "mu__xREx__study_intercept")[1L, 1L]^2 -
                       leaf[[info]]), 1e-12, label = info)
       # the local totals: the root passes down its retained variance; the
@@ -924,7 +924,7 @@ test_that("gate states read the weights the draws carry: simplex, Gamma coordina
     simplex <- .ga_fit(result, .ga_draws(gates, source = 2))
     weight_name <- result$formula_design$random_allocations$total$weight_name
     weights <- paste0(weight_name, "[", 1:2, "]")
-    samples <- as.matrix(simplex$mcmc[[1L]])
+    samples <- as.matrix(coda::as.mcmc.list(simplex)[[1L]])
     # the Gamma coordinates of the same weights (any common scale)
     eta <- samples[, weights] * 3
     colnames(eta) <- paste0(BayesTools:::.JAGS_prior_dirichlet_eta_name(weight_name), "[", 1:2, "]")
@@ -1097,7 +1097,7 @@ test_that("removal records keep the fields of designs that predate the gate acti
 test_that("a missing gate of another component stops like a missing own gate", {
 
   fit <- .ga_fit(.ga_one_level("redistribute"), .ga_draws(cbind(study = c(1, 0), drug = c(1, 1))))
-  draws <- as.matrix(fit$mcmc[[1L]])
+  draws <- as.matrix(coda::as.mcmc.list(fit)[[1L]])
   peer <- "mu__xRE_ALLOCx_total__include_drug_indicator"
   own <- "mu__xRE_ALLOCx_total__include_study_indicator"
   message <- function(gate){

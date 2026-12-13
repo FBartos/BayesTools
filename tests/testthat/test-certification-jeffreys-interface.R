@@ -319,7 +319,7 @@ test_that("model comparisons require the same improper priors", {
   expect_s3_class(condition, "BayesTools_prior_improper")
   expect_identical(condition$reason, "improper_prior")
 
-  # plot_models() draws the posterior summaries and omits the prior ones
+  # plot_ensemble_models() draws the posterior summaries and omits the prior ones
   models <- lapply(models_inference(same), function(model){
     model$fit_summary <- runjags_estimates_table(model$fit)
     model
@@ -327,7 +327,7 @@ test_that("model comparisons require the same improper priors", {
   inference <- ensemble_inference(same, c("mu", "sigma"), list(mu = c(FALSE, FALSE), sigma = c(FALSE, FALSE)))
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
-  expect_warning(plot <- plot_models(models, mixed, inference, "sigma", prior = TRUE, plot_type = "ggplot"),
+  expect_warning(plot <- plot_ensemble_models(models, mixed, inference, "sigma", prior = TRUE, plot_type = "ggplot"),
                  class = "BayesTools_prior_curve_unavailable")
   expect_s3_class(plot, "ggplot")
 })

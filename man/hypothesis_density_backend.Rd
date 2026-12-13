@@ -2,8 +2,6 @@
 % Please edit documentation in R/hypothesis-model-backends.R
 \name{hypothesis_density_backend}
 \alias{hypothesis_density_backend}
-\alias{register_hypothesis_density_backend}
-\alias{unregister_hypothesis_density_backend}
 \alias{hypothesis_density_backends}
 \title{Density backends of fit-level hypothesis Bayes factors}
 \usage{
@@ -19,18 +17,13 @@ hypothesis_density_backend(
   bind_diagnostics = NULL,
   rescale_failure = NULL,
   refusal_classes = NULL,
-  clear_cache = NULL,
   method = NULL,
   policy = list(),
   advertised = TRUE,
   package = NULL
 )
 
-register_hypothesis_density_backend(backend, overwrite = FALSE)
-
-unregister_hypothesis_density_backend(name)
-
-hypothesis_density_backends()
+hypothesis_density_backends(provider = NULL)
 }
 \arguments{
 \item{name}{the name of the density method (a single string that starts
@@ -38,7 +31,7 @@ with a letter).}
 
 \item{type}{\code{"ordinate"}, \code{"draws"}, or \code{"stored"}.}
 
-\item{available, control, attach, reuse, warnings, diagnostics, bind_diagnostics, rescale_failure, refusal_classes, clear_cache}{the callbacks of the backend, functions or \code{NULL} for the default;
+\item{available, control, attach, reuse, warnings, diagnostics, bind_diagnostics, rescale_failure, refusal_classes}{the callbacks of the backend, functions or \code{NULL} for the default;
 see Details.}
 
 \item{method}{for a \code{"draws"} backend, the evaluation of
@@ -51,19 +44,14 @@ the methods that evaluate a quantity.}
 
 \item{package}{the name of the package that provides the backend.}
 
-\item{backend}{a backend created with \code{\link[=hypothesis_density_backend]{hypothesis_density_backend()}}.}
-
-\item{overwrite}{whether registering replaces a registered backend of the
-same name. Replacing a built-in backend is not possible.}
+\item{provider}{a \code{\link[=hypothesis_provider]{hypothesis_provider()}} result, or \code{NULL} for the
+built-in backends only.}
 }
 \value{
 \code{hypothesis_density_backend()} returns an object of class
 \code{BayesTools_hypothesis_density_backend}.
-\code{register_hypothesis_density_backend()} returns the backend
-invisibly, and \code{unregister_hypothesis_density_backend()} returns
-whether a backend was removed (invisibly).
 \code{hypothesis_density_backends()} returns a data frame with one row per
-registered backend in the order of registration: \code{name},
+backend in provider order, with the built-ins first: \code{name},
 \code{type}, \code{package}, \code{advertised}, and the list column
 \code{policy}.
 }
@@ -75,12 +63,12 @@ built-in backends \code{"KDE"} and \code{"normal"} estimate it from the
 posterior draws, and \code{"precomputed"} uses ordinates that are stored on
 the draws (it is for draw inputs only, not for fitted models). A package
 that computes posterior ordinates itself, for example by a likelihood-aware
-estimator that cannot be written as a function of the draws, registers an
-\emph{ordinate} backend. \code{\link[=hypothesis_density_backend]{hypothesis_density_backend()}} creates a backend
-object, \code{\link[=register_hypothesis_density_backend]{register_hypothesis_density_backend()}} adds it to the registry (a
-package registers its backends in \code{.onLoad()} and removes them with
-\code{\link[=unregister_hypothesis_density_backend]{unregister_hypothesis_density_backend()}} in \code{.onUnload()}), and
-\code{\link[=hypothesis_density_backends]{hypothesis_density_backends()}} lists the registered backends.
+estimator that cannot be written as a function of the draws, supplies an
+\emph{ordinate} backend. Create it with \code{\link[=hypothesis_density_backend]{hypothesis_density_backend()}} and
+return it in the \code{density_backends} list of \code{\link[=hypothesis_provider]{hypothesis_provider()}}.
+\code{\link[=hypothesis_density_backends]{hypothesis_density_backends()}} lists the built-ins and any backends
+supplied by that provider. Loading a package cannot add methods to other
+providers.
 }
 \details{
 A backend has a \code{type}: \code{"draws"} (evaluated from the
@@ -89,7 +77,7 @@ posterior draws by \code{\link[=hypothesis_BF]{hypothesis_BF()}} with the densit
 ordinates of the tested values to the draws; they are then evaluated as
 \code{"precomputed"} ordinates), or \code{"stored"} (the ordinates are
 already attached to the draws). Matching of \code{density_method} to the
-registered names ignores case and accepts unambiguous partial names.
+backend names ignores case and accepts unambiguous partial names.
 
 The engine calls the callbacks of a backend as follows; each is optional
 except \code{attach} of an ordinate backend.
@@ -199,8 +187,7 @@ refusals of the ordinate backends for a generic cause
 engine (for example \code{BayesTools_hypothesis_target} and
 \code{BayesTools_hypothesis_unavailable}). A provider names the cause of
 the refusal of a random-effect quantity (\code{\link[=hypothesis_provider]{hypothesis_provider()}}).}
-\item{\code{clear_cache()}}{drops the caches of the backend; the engine
-calls it when it drops its own caches.}
+
 }
 \code{policy} is a list of the settings that the backend declares for its
 acceptance of ordinates (thresholds on its error estimates, for example). It
@@ -228,10 +215,7 @@ normal_ordinate <- hypothesis_density_backend(
     posterior
   }
 )
-register_hypothesis_density_backend(normal_ordinate)
-hypothesis_density_backends()$name
-unregister_hypothesis_density_backend("exactNormal")
-
+# A provider can return list(normal_ordinate) in its density_backends field.
 }
 \seealso{
 \code{\link[=hypothesis_BF]{hypothesis_BF()}}, \code{\link[=hypothesis_BF_model]{hypothesis_BF_model()}},

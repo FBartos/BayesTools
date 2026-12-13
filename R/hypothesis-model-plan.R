@@ -233,7 +233,7 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
 
 # The refusal of the density method 'backend' for a plan, or NULL when the
 # method evaluates the statement. It is computed on every call from the
-# registered backend and the normalized 'control', and never cached. The
+# provider backend and the normalized 'control', and never cached. The
 # precedence is: a refusal of the whole plan (fixed quantities, unsupported
 # targets and statements), then the refusals of the point targets (their
 # values), then the refusal of a provider without the model the method needs
@@ -315,25 +315,8 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
 # Plan caches
 # ---------------------------------------------------------------------------- #
 
-# The cache of the plans of a model object (a fit or a marginal-means object):
-# mixed posteriors, marginal posteriors, random-effect selections, and the
-# plans of the statements themselves are built once per object and kept for
-# the session, whichever of hypothesis_BF_model() and hypothesis_quantities()
-# asks for them again. An object is identified by the hash of its whole
-# content (draws, data, priors and everything else the plans read), so another
-# object never reads them; an object that cannot be hashed gets a cache of its
-# own call only. The caches are environments of the package, so they never
-# travel with a saved fit, leave with the session, and are dropped when the
-# package is reloaded. Each is bounded by its entries and their size, and the
-# package keeps the caches of a few objects, the oldest out.
-.hypothesis_model_plan_registry <- new.env(parent = emptyenv())
-
-
-# Objects whose caches are kept.
-.hypothesis_model_plan_registry_limit <- function() 4L
-
-
-# Entries, and bytes, kept per object.
+# Cache plans, draws and random-effect selections only within one request.
+# Identical fit objects can be interpreted by providers with different callbacks.
 .hypothesis_model_plan_cache_limit <- function() 256L
 
 
@@ -342,48 +325,10 @@ hypothesis_stop <- function(reason, type = c("target", "fixed", "method",
 
 .hypothesis_model_plan_cache <- function(provider = NULL) {
 
-  cache <- if (!is.null(provider)) .hypothesis_model_plan_object_cache(provider)
+  cache <- new.env(parent = emptyenv())
+  cache[[".bounded"]] <- TRUE
 
-  if (is.null(cache)) new.env(parent = emptyenv()) else cache
-}
-
-
-.hypothesis_model_plan_object_cache <- function(provider) {
-
-  key <- tryCatch(rlang::hash(provider[["object"]]), error = function(e) NULL)
-  if (is.null(key)) {
-    return(NULL)
-  }
-  registry <- .hypothesis_model_plan_registry
-  if (!exists(key, envir = registry, inherits = FALSE)) {
-    cache <- new.env(parent = emptyenv())
-    assign(".bounded", TRUE, envir = cache)
-    order <- c(setdiff(registry[[".order"]], key), key)
-    assign(key, cache, envir = registry)
-    if (length(order) > .hypothesis_model_plan_registry_limit()) {
-      evicted <- order[seq_len(length(order) - .hypothesis_model_plan_registry_limit())]
-      rm(list = evicted, envir = registry)
-      order <- setdiff(order, evicted)
-    }
-    assign(".order", order, envir = registry)
-  }
-
-  get(key, envir = registry, inherits = FALSE)
-}
-
-
-# Drop the caches of every object, and those of the density backends. A test
-# that replaces a function the plans are built with, between two plans of one
-# statement, drops them too.
-.hypothesis_model_plan_cache_clear <- function() {
-
-  rm(list = ls(.hypothesis_model_plan_registry, all.names = TRUE),
-     envir = .hypothesis_model_plan_registry)
-  for (backend in .hypothesis_model_backends()) {
-    .hypothesis_model_backend_clear_cache(backend)
-  }
-
-  invisible(NULL)
+  cache
 }
 
 

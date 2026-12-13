@@ -8,6 +8,39 @@ skip_if_not_installed("rjags")
 # test-00-model-fits.R, which runs only when its cache is stale; each block fits
 # live, and the case is certified again when the code it reaches changes.
 
+test_that("scenario cache hits validate every source in nested fit and evidence bundles", {
+
+  helper <- new.env(parent = globalenv())
+  helper$.scenario_state <- new.env(parent = emptyenv())
+  source(testthat::test_path("..", "scenarios", "helper-scenarios.R"), local = helper)
+  withr::local_envvar(c(BAYESTOOLS_SCENARIO_RUNNER = "TRUE", BAYESTOOLS_SCENARIO_REFIT = "FALSE",
+                        BAYESTOOLS_SCENARIO_REGENERATE = "FALSE", BAYESTOOLS_SCENARIO_UPDATE = "FALSE"))
+  root <- withr::local_tempdir()
+  helper$scenario_start("unit", root = root)
+
+  model <- bt_model("model{ y ~ dnorm(mu, 1) }", data = list(y = 0),
+                    priors = list(mu = prior("normal", list(0, 1))))
+  fit <- bt_fit(model, chains = 1L, sample = 100L, adapt = 250L, burnin = 100L,
+                seed = 49L, silent = TRUE)
+  bundle <- list(reference = NULL, results = list(fit = fit, marglik = bridgesampling_object(0)))
+  helper$scenario_fit("bundle", bundle)
+  helper$scenario_start("unit", root = root)
+  expect_identical(bt_source_id(helper$scenario_fit("bundle", bundle)$results$fit), bt_source_id(fit))
+  path <- helper$.scenario_fit_paths("bundle")[["fit"]]
+  stale <- bundle
+  stale$results$fit[["source"]] <- NULL
+  saveRDS(stale, path)
+  helper$scenario_start("unit", root = root)
+  error <- tryCatch(helper$scenario_fit("bundle", bundle), error = identity)
+  expect_s3_class(error, "BayesTools_scenario_stale_cache")
+  expect_s3_class(error, "BayesTools_refit_required")
+  expect_identical(error$fit, "bundle")
+  expect_identical(error$scenario, "unit")
+  expect_identical(helper$.scenario_cached_fit_names(), character())
+  expect_null(readRDS(path)$results$fit[["source"]])
+})
+
+
 test_that("pre-fit sampler sources and the fitted catalog agree in their respective roles", {
 
   predictors <- data.frame(
@@ -410,7 +443,7 @@ test_that("JAGS_fit runs dummy structured random-effect formula models", {
   expect_s3_class(fit_cs, "BayesTools_fit")
   expect_equal(attr(fit_cs, "jags_modules"), character())
   expect_equal(JAGS_formula_design(fit_cs, "mu")$random_effects[[1]]$structure, "cs")
-  expect_true("mu__xREx__id_rho" %in% colnames(as.matrix(fit_cs$mcmc)))
+  expect_true("mu__xREx__id_rho" %in% colnames(as.matrix(coda::as.mcmc.list(fit_cs))))
 
   df_ar1 <- data.frame(
     y = c(-0.2, 0.1, 0.4, 0.7, -0.1, 0.3, 0.5, 0.9, 0.2, 0.6, 0.8, 1.0),
@@ -445,7 +478,7 @@ test_that("JAGS_fit runs dummy structured random-effect formula models", {
   ar1_design <- JAGS_formula_design(fit_ar1, "mu")$random_effects[[1]]
   expect_equal(ar1_design$structure, "ar1")
   expect_equal(ar1_design$column_names, c("fa", "fb", "fc"))
-  expect_true("mu__xREx__id_rho" %in% colnames(as.matrix(fit_ar1$mcmc)))
+  expect_true("mu__xREx__id_rho" %in% colnames(as.matrix(coda::as.mcmc.list(fit_ar1))))
 
   df_us <- data.frame(
     y = c(-0.2, 0.1, 0.4, 0.7, -0.1, 0.3),
@@ -479,7 +512,7 @@ test_that("JAGS_fit runs dummy structured random-effect formula models", {
   expect_s3_class(fit_us, "BayesTools_fit")
   expect_equal(attr(fit_us, "jags_modules"), "BayesTools")
   expect_equal(JAGS_formula_design(fit_us, "mu")$random_effects[[1]]$structure, "us")
-  expect_true(any(grepl("mu__xREx__id_xRE_CORx_L", colnames(as.matrix(fit_us$mcmc)), fixed = TRUE)))
+  expect_true(any(grepl("mu__xREx__id_xRE_CORx_L", colnames(as.matrix(coda::as.mcmc.list(fit_us))), fixed = TRUE)))
 })
 
 test_that("emitted marginal random-effect covariance JAGS syntax reproduces random_effects_marginal_vcov()", {
@@ -638,7 +671,7 @@ test_that("emitted marginal random-effect covariance JAGS syntax reproduces rand
       if(!inherits(fit, "BayesTools_fit")){
         next
       }
-      draws <- as.matrix(coda::as.mcmc.list(fit$mcmc))
+      draws <- as.matrix(coda::as.mcmc.list(fit))
       covariance <- random_effects_marginal_vcov(fit, parameter = "mu")$samples
 
       expect_identical(dim(covariance)[1L], nrow(draws), info = info)
@@ -684,7 +717,7 @@ test_that("JAGS_fit monitors random coefficients for observed-level prediction",
     seed = 103
   ))
 
-  posterior <- as.matrix(fit$mcmc)
+  posterior <- as.matrix(coda::as.mcmc.list(fit))
   expect_true(any(grepl("mu__xREx__id_xRE_COEFx", colnames(posterior), fixed = TRUE)))
 
   prediction <- JAGS_evaluate_formula(
@@ -736,7 +769,7 @@ test_that("JAGS_fit predicts observed random effects from latent monitors", {
     seed = 104
   ))
 
-  posterior <- as.matrix(fit$mcmc)
+  posterior <- as.matrix(coda::as.mcmc.list(fit))
   expect_true(any(grepl("mu__xREx__id_xRE_Zx", colnames(posterior), fixed = TRUE)))
   expect_false(any(grepl("mu__xREx__id_xRE_COEFx", colnames(posterior), fixed = TRUE)))
 
@@ -784,7 +817,7 @@ test_that("mean-centered fits read the semantic predictor through their group lo
       formula_random_prior_list = list(mu = model[[2L]]),
       add_parameters = "mu", chains = 1, adapt = 100, burnin = 200, sample = 300, silent = TRUE, seed = 3
     )
-    draws <- as.matrix(fit$mcmc)
+    draws <- as.matrix(coda::as.mcmc.list(fit))
     evaluated <- JAGS_evaluate_formula(fit, parameter = "mu", formula_target = "conditional")
     expect_lt(max(abs(t(evaluated) - draws[, paste0("mu[", seq_len(nrow(data)), "]")])), 1e-12)
   }
@@ -858,8 +891,8 @@ test_that("centered and noncentered fits preserve substantive output schemas", {
 
   noncentered <- fit_parameterization("noncentered", 207)
   centered    <- fit_parameterization("centered", 208)
-  noncentered_draws <- as.matrix(noncentered$mcmc)
-  centered_draws    <- as.matrix(centered$mcmc)
+  noncentered_draws <- as.matrix(coda::as.mcmc.list(noncentered))
+  centered_draws    <- as.matrix(coda::as.mcmc.list(centered))
   centered_term <- JAGS_formula_design(centered, "mu")$random_effects[[1L]]
   sd_name       <- centered_term$sd_parameter_names[[1L]]
   rho_name      <- centered_term$correlation$rho_name
@@ -917,7 +950,7 @@ test_that("group-local structured fits monitor only active latent cells", {
     seed = 209
   ))
   term <- JAGS_formula_design(fit, "mu")$random_effects[[1L]]
-  posterior <- as.matrix(fit$mcmc)
+  posterior <- as.matrix(coda::as.mcmc.list(fit))
   z_names <- grep("_xRE_Zx[", colnames(posterior), fixed = TRUE, value = TRUE)
 
   expect_s3_class(
@@ -984,7 +1017,7 @@ test_that("JAGS_fit predicts row-indexed external SD random effects from latent 
     seed = 105
   ))
 
-  posterior <- as.matrix(fit$mcmc)
+  posterior <- as.matrix(coda::as.mcmc.list(fit))
   tau_names <- paste0("tau[", seq_len(nrow(df)), "]")
   mu_names <- paste0("mu[", seq_len(nrow(df)), "]")
 
@@ -1268,13 +1301,13 @@ test_that("JASP progress preserves adaptive chains and finite readouts", {
     reference <- fit_with(103L, parallel)
     fit <- fit_with(103L, parallel, is_JASP = TRUE, is_JASP_prefix = "Subgroup A")
     expect_s3_class(fit, "BayesTools_fit")
-    expect_equal(fit$sample, 103L)
-    expect_identical(vapply(fit$mcmc, nrow, integer(1)), rep(103L, 3L))
-    expect_identical(fit$mcmc, reference$mcmc)
-    expect_identical(fit$end_state, reference$end_state)
-    expect_null(fit$sampler_probabilities$mu)
-    expect_s3_class(fit$sampler_probabilities$gate, "mcmc.list")
-    expect_identical(fit$sampler_probabilities, reference$sampler_probabilities)
+    expect_equal(bt_execution(fit)$sample, 103L)
+    expect_identical(vapply(coda::as.mcmc.list(fit), nrow, integer(1)), rep(103L, 3L))
+    expect_identical(coda::as.mcmc.list(fit), coda::as.mcmc.list(reference))
+    expect_identical(bt_execution(fit)$end_state, bt_execution(reference)$end_state)
+    expect_null(bt_execution(fit)$sampler_probabilities$mu)
+    expect_s3_class(bt_execution(fit)$sampler_probabilities$gate, "mcmc.list")
+    expect_identical(bt_execution(fit)$sampler_probabilities, bt_execution(reference)$sampler_probabilities)
     expect_identical(attr(fit, "adaptation"), attr(reference, "adaptation"))
     expect_null(fit[["live_model"]])
   }
@@ -1286,9 +1319,9 @@ test_that("JASP progress preserves adaptive chains and finite readouts", {
     max_Rhat = NULL, min_ESS = 1e9, max_error = NULL, max_SD_error = NULL, max_time = NULL,
     max_extend = 1L, sample_extend = 7L))
   expect_s3_class(fit, "BayesTools_fit")
-  expect_identical(fit$mcmc, reference$mcmc)
-  expect_identical(fit$sampler_probabilities, reference$sampler_probabilities)
-  expect_identical(fit$end_state, reference$end_state)
+  expect_identical(coda::as.mcmc.list(fit), coda::as.mcmc.list(reference))
+  expect_identical(bt_execution(fit)$sampler_probabilities, bt_execution(reference)$sampler_probabilities)
+  expect_identical(bt_execution(fit)$end_state, bt_execution(reference)$end_state)
   expect_identical(attr(fit, "adaptation")$extensions, data.frame(adapt = 334L, rebuilt = FALSE))
   expect_null(fit[["live_model"]])
 })
@@ -2020,7 +2053,7 @@ test_that("native JAGS LKJ blocks with an exchangeable unit extend their fits", 
   within <- paste0("mu__xREx__id_xRE_CORx_R[", c(2, 2, 3, 3, 4, 4), ",", c(3, 4, 2, 4, 2, 3), "]")
 
   fit <- unit_fit(22L)
-  samples <- as.matrix(fit$mcmc)
+  samples <- as.matrix(coda::as.mcmc.list(fit))
   expect_true(all(samples[, within] == 0))
   expect_gt(length(unique(samples[, "mu__xREx__id_xRE_CORx_R[1,2]"])), 1L)
   extended <- JAGS_extend(
@@ -2033,7 +2066,7 @@ test_that("native JAGS LKJ blocks with an exchangeable unit extend their fits", 
     silent = TRUE
   )
   expect_identical(JAGS_draw_geometry(extended)$total_draws, 600L)
-  extended_samples <- as.matrix(extended$mcmc)
+  extended_samples <- as.matrix(coda::as.mcmc.list(extended))
   expect_true(all(extended_samples[, within] == 0))
   expect_identical(parameter_catalog(extended), parameter_catalog(fit))
 
@@ -2057,7 +2090,7 @@ test_that("native JAGS LKJ blocks with an exchangeable unit extend their fits", 
     chains = 2, adapt = 100, burnin = 100, sample = 200, seed = 23L, silent = TRUE
   )
   unit_cholesky <- paste0("mu__xREx__id_xRE_CORx_L[", c(1, 2, 3, 2, 3, 3), ",", c(1, 1, 1, 2, 2, 3), "]")
-  leading_samples <- as.matrix(leading$mcmc)[, unit_cholesky]
+  leading_samples <- as.matrix(coda::as.mcmc.list(leading))[, unit_cholesky]
   # one value per cell over all draws: the identity up to rounding of the
   # diagonal row norms
   expect_identical(apply(leading_samples, 2L, function(cell) length(unique(cell))), stats::setNames(rep(1L, 6L), unit_cholesky))
@@ -2507,7 +2540,7 @@ test_that("JAGS_fit loads BayesTools module from generated LKJ metadata", {
 
   expect_s3_class(fit, "BayesTools_fit")
   expect_equal(attr(fit, "jags_modules"), "BayesTools")
-  samples <- as.matrix(fit$mcmc)
+  samples <- as.matrix(coda::as.mcmc.list(fit))
   expect_true(all(c("Omega_L[1,1]", "Omega_R[1,2]") %in% colnames(samples)))
 })
 
@@ -2538,7 +2571,7 @@ test_that("one-dimensional generated LKJ module runs without native LKJ calls", 
   ))
 
   expect_s3_class(fit, "BayesTools_fit")
-  samples <- as.matrix(fit$mcmc)
+  samples <- as.matrix(coda::as.mcmc.list(fit))
   expect_equal(colnames(samples), c("One_L", "One_R"))
   expect_equal(unname(samples[, "One_L"]), rep(1, nrow(samples)))
   expect_equal(unname(samples[, "One_R"]), rep(1, nrow(samples)))
@@ -4937,7 +4970,7 @@ test_that("BayesTools JAGS module samples nonlocal priors", {
 
     expect_s3_class(fit, "BayesTools_fit")
     expect_true("BayesTools" %in% attr(fit, "jags_modules"))
-    samples <- as.matrix(fit$mcmc)
+    samples <- as.matrix(coda::as.mcmc.list(fit))
     expect_true("theta" %in% colnames(samples))
     expect_nonlocal_prior_only_samples(priors[[prior_name]], samples[, "theta"])
 
@@ -5125,7 +5158,7 @@ test_that("prior-only JAGS draws differ between chains of adjacent seeds", {
       seed         = seed
     )
   }
-  chain_draws <- function(fit, chain) as.numeric(fit$mcmc[[chain]][, "mu"])
+  chain_draws <- function(fit, chain) as.numeric(coda::as.mcmc.list(fit)[[chain]][, "mu"])
 
   fit_1       <- fit_prior_only(1)
   fit_1_again <- fit_prior_only(1)
@@ -5156,7 +5189,7 @@ test_that("JAGS fits with priors only in the model syntax are reproducible for a
       seed           = seed
     )
   }
-  chain_draws <- function(fit, chain) as.numeric(fit$mcmc[[chain]][, "mu"])
+  chain_draws <- function(fit, chain) as.numeric(coda::as.mcmc.list(fit)[[chain]][, "mu"])
 
   fit_1       <- fit_syntax_prior(1)
   fit_1_again <- fit_syntax_prior(1)
@@ -5212,16 +5245,16 @@ test_that("seeded public functions leave the caller's random-number state unchan
   is_null_list <- list(mu = c(FALSE, TRUE), s = c(FALSE, FALSE))
 
   .expect_scoped_rng("JAGS_fit", function(){
-    as.matrix(fit(priors, seed = 7)$mcmc)
+    as.matrix(coda::as.mcmc.list(fit(priors, seed = 7)))
   })
   .expect_scoped_rng("JAGS_fit (autofit)", function(){
-    as.matrix(fit(
+    as.matrix(coda::as.mcmc.list(fit(
       priors, seed = 7, autofit = TRUE,
       autofit_control = list(min_ESS = 1e6, max_extend = 1, sample_extend = 50)
-    )$mcmc)
+    )))
   })
   .expect_scoped_rng("JAGS_fit (parallel)", function(){
-    as.matrix(fit(priors, seed = 7, parallel = TRUE, cores = 2)$mcmc)
+    as.matrix(coda::as.mcmc.list(fit(priors, seed = 7, parallel = TRUE, cores = 2)))
   })
   .expect_scoped_rng("JAGS_bridgesampling", function(){
     JAGS_bridgesampling(fit_alternative, log_posterior, data, priors, seed = 2)$logml
@@ -5294,19 +5327,19 @@ test_that("data-block-only monitors and sampled cells survive model reconstructi
   roles <- setNames(coordinates$convergence_role, coordinates$coordinate_name)
   expect_identical(roles[["y[2]"]], "sampled")
   expect_identical(roles[["generated[2]"]], "structural")
-  expect_true(is.na(fit$data$y[2L]))
-  for(state in fit$end_state){
+  expect_true(is.na(bt_execution(fit)$data$y[2L]))
+  for(state in bt_execution(fit)$end_state){
     expect_identical(is.na(as.numeric(state$y)), c(TRUE, FALSE, TRUE))
   }
 
   extended <- JAGS_extend(unserialize(serialize(fit, NULL)),
     autofit_control = list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL,
       max_SD_error = NULL, max_extend = 1, sample_extend = 25))
-  expect_identical(extended$data, fit$data)
-  for(chain in extended$mcmc){
+  expect_identical(bt_execution(extended)$data, bt_execution(fit)$data)
+  for(chain in coda::as.mcmc.list(extended)){
     expect_equal(nrow(chain), 125L)
-    expect_identical(as.numeric(chain[, "generated[2]"]), rep(fit$data$generated[2L], 125L))
-    expect_identical(as.numeric(chain[, "y[1]"]), rep(fit$data$y[1L], 125L))
+    expect_identical(as.numeric(chain[, "generated[2]"]), rep(bt_execution(fit)$data$generated[2L], 125L))
+    expect_identical(as.numeric(chain[, "y[1]"]), rep(bt_execution(fit)$data$y[1L], 125L))
     expect_true(length(unique(chain[101:125, "y[2]"])) > 1L)
   }
 })
@@ -5324,21 +5357,21 @@ test_that("PSOCK workers and a reloaded extension share generated data and prese
   }
   fit <- fit_once()
   expect_identical(class(fit), "BayesTools_fit")
-  expect_identical(coda::as.mcmc.list(fit), fit$mcmc)
-  expect_true(all(vapply(fit$end_state, function(chain) length(chain$.RNG.state) > 0L, logical(1))))
-  generated <- fit$data$y_raw
+  expect_identical(coda::as.mcmc.list(fit), bt_execution(fit)$mcmc)
+  expect_true(all(vapply(bt_execution(fit)$end_state, function(chain) length(chain$.RNG.state) > 0L, logical(1))))
+  generated <- bt_execution(fit)$data$y_raw
   expect_true(length(generated) == 1L && is.finite(generated))
-  expect_identical(fit_once()$data$y_raw, generated)
+  expect_identical(bt_execution(fit_once())$data$y_raw, generated)
 
   saved <- unserialize(serialize(fit, NULL))
   control <- list(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
                   max_extend = 1, sample_extend = 25)
   extended <- JAGS_extend(saved, autofit_control = control, parallel = TRUE, cores = 2)
-  expect_identical(extended$data$y_raw, generated)
-  expect_length(extended$mcmc, 3L)
-  for(i in seq_along(fit$mcmc)){
-    before <- fit$mcmc[[i]]
-    after <- extended$mcmc[[i]]
+  expect_identical(bt_execution(extended)$data$y_raw, generated)
+  expect_length(coda::as.mcmc.list(extended), 3L)
+  for(i in seq_along(coda::as.mcmc.list(fit))){
+    before <- coda::as.mcmc.list(fit)[[i]]
+    after <- coda::as.mcmc.list(extended)[[i]]
     expect_equal(nrow(before), 100)
     expect_equal(nrow(after), 125)
     expect_equal(coda::thin(after), 3)
@@ -5365,7 +5398,7 @@ test_that("JAGS_extend draws depend only on the stored fit", {
     max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL,
     sample_extend = 50, max_extend = 1
   )
-  draws <- function(extended) as.matrix(extended$mcmc)
+  draws <- function(extended) as.matrix(coda::as.mcmc.list(extended))
 
   # The session's compiled model is not continued: extending the same object
   # twice, a saved and reloaded copy, or under another caller state gives the
@@ -5378,15 +5411,15 @@ test_that("JAGS_extend draws depend only on the stored fit", {
   expect_identical(draws(second), draws(first))
   expect_identical(draws(reloaded), draws(first))
   expect_identical(draws(other_caller), draws(first))
-  expect_false(identical(draws(first), as.matrix(fit$mcmc)))
+  expect_false(identical(draws(first), as.matrix(coda::as.mcmc.list(fit))))
 
   # The public fit drops the compiled model and rebuilds from its saved state.
   expect_null(fit$live_model)
   expect_null(first$live_model)
   with_model <- fit
-  model_text <- textConnection(fit$model)
-  with_model$live_model <- rjags::jags.model(model_text, fit$data, fit$end_state,
-                                            n.chains = length(fit$mcmc),
+  model_text <- textConnection(bt_execution(fit)$model)
+  with_model$live_model <- rjags::jags.model(model_text, bt_execution(fit)$data, bt_execution(fit)$end_state,
+                                            n.chains = length(coda::as.mcmc.list(fit)),
                                             n.threads = 1, n.adapt = 0, quiet = TRUE)
   close(model_text)
   model_size <- length(serialize(with_model$live_model, NULL))
@@ -5514,7 +5547,7 @@ test_that("a fit created in a function does not keep that function's frame", {
   # A kept frame adds the 8 MB local object; the parameter map's runtime cache
   # id, unique per fit, may differ by a few bytes.
   expect_lt(abs(length(serialize(large, NULL)) - small_size), 1024)
-  expect_identical(as.matrix(large$mcmc), as.matrix(small$mcmc))
+  expect_identical(as.matrix(coda::as.mcmc.list(large)), as.matrix(coda::as.mcmc.list(small)))
   expect_identical(JAGS_formula_design(large), JAGS_formula_design(small))
   expect_identical(
     without_id(attr(large, "parameter_map")),
@@ -5946,12 +5979,12 @@ test_that("gated fits of a bias mixture reproduce the quadrature posterior", {
     declarations <- attr(fit, "sampler_declarations")
     if(gates){
       expect_identical(declarations$gates$node, "PET_1")
-      expect_true(grepl("BayesTools_gate_1 ~ dbt_gate(PET_1, equals(bias_indicator, 2))", fit$model, fixed = TRUE))
+      expect_true(grepl("BayesTools_gate_1 ~ dbt_gate(PET_1, equals(bias_indicator, 2))", bt_execution(fit)$model, fixed = TRUE))
     }else{
       expect_null(declarations)
-      expect_false(grepl("dbt_gate", fit$model, fixed = TRUE))
+      expect_false(grepl("dbt_gate", bt_execution(fit)$model, fixed = TRUE))
     }
-    checks <- .sampler_test_mcse_checks(fit$mcmc, list(
+    checks <- .sampler_test_mcse_checks(coda::as.mcmc.list(fit), list(
       probability_PET = list(series = function(x) as.numeric(x[, "bias_indicator"] == 2), target = probability),
       model_averaged_mu = list(series = function(x) x[, "mu"], target = model_averaged_mu)
     ))
@@ -6356,7 +6389,7 @@ test_that("a rarely selected gated branch fits without adaptation warnings", {
     }
   )
   expect_identical(attr(fit, "sampler_declarations")$gates$node, "PET_1")
-  expect_lt(mean(as.matrix(fit$mcmc)[, "bias_indicator"] == 2), 0.05)
+  expect_lt(mean(as.matrix(coda::as.mcmc.list(fit))[, "bias_indicator"] == 2), 0.05)
   expect_identical(warnings, character())
 })
 
@@ -6385,10 +6418,10 @@ test_that("declared fits run serially, in parallel, with autofit, and extend aft
     expect_identical(declarations$blocks$node, c("mu", "tau"))
     expect_true("BayesTools" %in% attr(fit, "jags_modules"))
     expect_true("BayesTools" %in% attr(fit, "required_packages"))
-    expect_true(grepl("BayesTools_block_2 ~ dbt_block(tau, 1)", fit$model, fixed = TRUE))
+    expect_true(grepl("BayesTools_block_2 ~ dbt_block(tau, 1)", bt_execution(fit)$model, fixed = TRUE))
     expect_false(grepl("BayesTools_", attr(fit, "model_syntax"), fixed = TRUE))
     expect_identical(JAGS_draw_geometry(fit)$total_draws, as.integer(draws))
-    samples <- as.matrix(fit$mcmc)
+    samples <- as.matrix(coda::as.mcmc.list(fit))
     expect_false(any(startsWith(colnames(samples), "BayesTools_")))
     expect_true(all(is.finite(samples[, c("mu", "tau")])))
   }
@@ -6397,7 +6430,7 @@ test_that("declared fits run serially, in parallel, with autofit, and extend aft
   expect_declared(serial, 1000L)
   plain <- JAGS_fit(model_syntax = syntax, data = data, prior_list = prior_list,
                     chains = 2, adapt = 100, burnin = 100, sample = 500, seed = 3, silent = TRUE)
-  expect_identical(colnames(as.matrix(serial$mcmc)), colnames(as.matrix(plain$mcmc)))
+  expect_identical(colnames(as.matrix(coda::as.mcmc.list(serial))), colnames(as.matrix(coda::as.mcmc.list(plain))))
   expect_identical(parameter_catalog(serial), parameter_catalog(plain))
 
   # 'sampler_blocks' as a function of the combined prior list (here: the
@@ -6416,11 +6449,11 @@ test_that("declared fits run serially, in parallel, with autofit, and extend aft
   expect_identical(calls, 1L)
   expect_declared(from_function, 1000L)
   expect_identical(attr(from_function, "sampler_declarations"), attr(serial, "sampler_declarations"))
-  expect_identical(from_function$model, serial$model)
-  expect_identical(as.matrix(from_function$mcmc), as.matrix(serial$mcmc))
+  expect_identical(bt_execution(from_function)$model, bt_execution(serial)$model)
+  expect_identical(as.matrix(coda::as.mcmc.list(from_function)), as.matrix(coda::as.mcmc.list(serial)))
   compiled_samplers <- function(fit){
     .sampler_test_node_samplers(rjags::jags.model(
-      textConnection(fit$model), data = fit$data, n.chains = 1, n.adapt = 0, quiet = TRUE
+      textConnection(bt_execution(fit)$model), data = bt_execution(fit)$data, n.chains = 1, n.adapt = 0, quiet = TRUE
     ))
   }
   samplers <- compiled_samplers(from_function)
@@ -6461,7 +6494,7 @@ test_that("declared fits run serially, in parallel, with autofit, and extend aft
   saveRDS(serial, file)
   reloaded <- JAGS_extend(readRDS(file), autofit_control = control, silent = TRUE)
   expect_declared(reloaded, 1400L)
-  expect_identical(as.matrix(reloaded$mcmc), as.matrix(extended$mcmc))
+  expect_identical(as.matrix(coda::as.mcmc.list(reloaded)), as.matrix(coda::as.mcmc.list(extended)))
   extended_parallel <- JAGS_extend(serial, autofit_control = control, silent = TRUE, parallel = TRUE, cores = 2)
   expect_declared(extended_parallel, 1400L)
 })
@@ -6535,25 +6568,25 @@ test_that("a block of a random-effect SD and a scalar correlation keeps the post
   declarations <- attr(declared, "sampler_declarations")
   expect_identical(declarations$blocks$node, c("mu_intercept", random_names))
   expect_identical(nrow(declarations$declined), 0L)
-  expect_true(grepl("BayesTools_block_3 ~ dbt_block(mu__xREx__g_rho, 1)", declared$model, fixed = TRUE))
-  model <- rjags::jags.model(textConnection(declared$model), data = declared$data,
+  expect_true(grepl("BayesTools_block_3 ~ dbt_block(mu__xREx__g_rho, 1)", bt_execution(declared)$model, fixed = TRUE))
+  model <- rjags::jags.model(textConnection(bt_execution(declared)$model), data = bt_execution(declared)$data,
                              n.chains = 1, n.adapt = 0, quiet = TRUE)
   samplers <- rjags::list.samplers(model)
   expect_identical(sum(names(samplers) == "BayesTools::FactorSlice"), 1L)
   expect_setequal(samplers[[which(names(samplers) == "BayesTools::FactorSlice")]], c("mu_intercept", random_names))
-  expect_identical(colnames(as.matrix(declared$mcmc)), colnames(as.matrix(plain$mcmc)))
+  expect_identical(colnames(as.matrix(coda::as.mcmc.list(declared))), colnames(as.matrix(coda::as.mcmc.list(plain))))
 
   # posterior means, variances about the plain fit's mean and probabilities
   # above its median agree with the fit without the block within Monte Carlo
   # error: each quantity of the declared fit is compared with the plain fit's
   # estimate in units of the combined Monte Carlo standard error of both
-  plain_samples <- as.matrix(plain$mcmc)
+  plain_samples <- as.matrix(coda::as.mcmc.list(plain))
   quantities <- unlist(lapply(c("mu_intercept", random_names), function(name){
     center <- mean(plain_samples[, name])
     .sampler_test_scalar_quantities(name, center, 0, stats::median(plain_samples[, name]), 0)
   }), recursive = FALSE)
-  plain_checks <- .sampler_test_mcse_checks(plain$mcmc, quantities)
-  declared_checks <- .sampler_test_mcse_checks(declared$mcmc, quantities)
+  plain_checks <- .sampler_test_mcse_checks(coda::as.mcmc.list(plain), quantities)
+  declared_checks <- .sampler_test_mcse_checks(coda::as.mcmc.list(declared), quantities)
   checks <- data.frame(
     quantity = plain_checks$quantity, plain = plain_checks$estimate, declared = declared_checks$estimate,
     ess_plain = plain_checks$ess, ess = declared_checks$ess,
@@ -6570,13 +6603,13 @@ test_that("guarded spike-and-slab priors keep stock samplers and refuse blocks",
   skip_if_not(isTRUE(BayesTools_load_JAGS_module(quiet = TRUE, warn = FALSE)))
 
   expect_stock <- function(fit, guarded){
-    data <- fit$data
-    model <- rjags::jags.model(textConnection(fit$model), data = data, n.chains = 1, n.adapt = 0, quiet = TRUE)
+    data <- bt_execution(fit)$data
+    model <- rjags::jags.model(textConnection(bt_execution(fit)$model), data = data, n.chains = 1, n.adapt = 0, quiet = TRUE)
     samplers <- .sampler_test_node_samplers(model)
     guarded_nodes <- names(samplers)[startsWith(names(samplers), guarded)]
     expect_gt(length(guarded_nodes), 0L)
     expect_false(any(samplers[guarded_nodes] %in% c("BayesTools::GatedSlice", "BayesTools::FactorSlice")))
-    markers <- regmatches(fit$model, gregexpr("dbt_(gate|block)\\([^,]+", fit$model))[[1L]]
+    markers <- regmatches(bt_execution(fit)$model, gregexpr("dbt_(gate|block)\\([^,]+", bt_execution(fit)$model))[[1L]]
     expect_false(any(grepl(guarded, markers, fixed = TRUE)))
   }
 
@@ -6676,7 +6709,7 @@ test_that("a serial extension adapts a factor slice block again", {
   expect_identical(JAGS_draw_geometry(extended)$total_draws, 8000L)
   # the effective sample size of b1 in the fit and in the 2 x 2000 extension draws
   ess <- function(fit, rows){
-    sum(vapply(fit$mcmc, function(chain){
+    sum(vapply(coda::as.mcmc.list(fit), function(chain){
       coda::effectiveSize(coda::mcmc(as.matrix(chain)[rows, "b1"]))
     }, numeric(1)))
   }
@@ -6834,18 +6867,18 @@ test_that("a passing readiness check leaves the draws as they are with the check
     expect_identical(attr(on, "burnin_check")$thin, setting$thin, info = info)
     expect_identical(attr(on, "burnin_check")$extension, 0, info = info)
     expect_null(attr(off, "burnin_check"), info = info)
-    expect_identical(on$mcmc, off$mcmc, info = info)
-    expect_identical(on$end_state, off$end_state, info = info)
+    expect_identical(coda::as.mcmc.list(on), coda::as.mcmc.list(off), info = info)
+    expect_identical(bt_execution(on)$end_state, bt_execution(off)$end_state, info = info)
     expect_identical(on$samplers, off$samplers, info = info)
-    expect_identical(on$sampler_probabilities, off$sampler_probabilities, info = info)
+    expect_identical(bt_execution(on)$sampler_probabilities, bt_execution(off)$sampler_probabilities, info = info)
     expect_identical(attr(on, "warnings"), attr(off, "warnings"), info = info)
-    expect_identical(on$burnin, setting$burnin, info = info)
-    expect_identical(on$burnin, off$burnin, info = info)
+    expect_identical(bt_execution(on)$burnin, setting$burnin, info = info)
+    expect_identical(bt_execution(on)$burnin, bt_execution(off)$burnin, info = info)
     start <- (as.double(setting$adapt) + setting$burnin) * setting$thin + 1
-    expect_identical(stats::start(on$mcmc[[1L]]), start, info = info)
-    for(node in names(on$sampler_probabilities)){
-      if(!is.null(on$sampler_probabilities[[node]])){
-        expect_identical(stats::start(on$sampler_probabilities[[node]][[1L]]), start, info = info)
+    expect_identical(stats::start(coda::as.mcmc.list(on)[[1L]]), start, info = info)
+    for(node in names(bt_execution(on)$sampler_probabilities)){
+      if(!is.null(bt_execution(on)$sampler_probabilities[[node]])){
+        expect_identical(stats::start(bt_execution(on)$sampler_probabilities[[node]][[1L]]), start, info = info)
       }
     }
   }
@@ -6859,7 +6892,7 @@ test_that("the automatic readiness threshold counts every chain of a parallel fi
   fit <- JAGS_fit("model{ y ~ dnorm(mu, 1) }", data = list(y = 0.5),
     prior_list = list(mu = prior("normal", list(0, 1))), chains = 4L, parallel = TRUE, cores = 2L,
     adapt = 100L, burnin = 300L, sample = 100L, seed = 11L, autofit_control = .readiness_control())
-  expect_length(fit$mcmc, 4L)
+  expect_length(coda::as.mcmc.list(fit), 4L)
   expect_identical(attr(fit, "burnin_check")$burnin_max_Rhat, 1.925)
 })
 
@@ -6881,10 +6914,10 @@ test_that("a model without samplers runs as with the readiness check off", {
     off <- fit_with(FALSE, parallel = parallel, is_JASP = jasp)
     expect_identical(nrow(on$samplers), 0L, info = info)
     expect_null(attr(on, "burnin_check"), info = info)
-    expect_identical(on$mcmc, off$mcmc, info = info)
-    expect_identical(on$end_state, off$end_state, info = info)
+    expect_identical(coda::as.mcmc.list(on), coda::as.mcmc.list(off), info = info)
+    expect_identical(bt_execution(on)$end_state, bt_execution(off)$end_state, info = info)
     expect_identical(attr(on, "warnings"), attr(off, "warnings"), info = info)
-    expect_identical(on$burnin, 700L, info = info)
+    expect_identical(bt_execution(on)$burnin, 700L, info = info)
   }
 })
 
@@ -6903,12 +6936,12 @@ test_that("a monitored predictive node changes the stream of a passing check, no
   }
   on <- fit_with(TRUE, "ypred")
   expect_identical(attr(on, "burnin_check")$status, "ready")
-  expect_false(identical(on$mcmc, fit_with(FALSE, "ypred")$mcmc))
-  expect_identical(fit_with(TRUE, NULL)$mcmc, fit_with(FALSE, NULL)$mcmc)
+  expect_false(identical(coda::as.mcmc.list(on), coda::as.mcmc.list(fit_with(FALSE, "ypred"))))
+  expect_identical(coda::as.mcmc.list(fit_with(TRUE, NULL)), coda::as.mcmc.list(fit_with(FALSE, NULL)))
 
   # the conjugate posterior N(sum(y) / 11, 1 / 11) and its predictive N(., 1 + 1 / 11),
   # within four Monte Carlo standard errors (the draws are close to independent)
-  draws <- do.call(rbind, lapply(on$mcmc, as.matrix))
+  draws <- do.call(rbind, lapply(coda::as.mcmc.list(on), as.matrix))
   n <- nrow(draws)
   expect_lt(abs(mean(draws[, "mu"]) - sum(y) / 11), 4 * sqrt(1 / 11 / n))
   expect_lt(abs(mean(draws[, "ypred"]) - sum(y) / 11), 4 * sqrt((1 + 1 / 11) / n))
@@ -6937,9 +6970,9 @@ test_that("a requested indicator state that first appears after burn-in does not
   record <- attr(on, "burnin_check")
   expect_identical(record[c("status", "stop_reason", "extension")],
     list(status = "not_assessable", stop_reason = "not_assessable", extension = 0))
-  states <- unlist(lapply(on$mcmc, function(chain) chain[, "mu_indicator"]))
+  states <- unlist(lapply(coda::as.mcmc.list(on), function(chain) chain[, "mu_indicator"]))
   expect_gt(sum(states == 3), 0)
-  expect_identical(on$mcmc, off$mcmc)
+  expect_identical(coda::as.mcmc.list(on), coda::as.mcmc.list(off))
   expect_true(JAGS_check_convergence(on, monitor = "mu_indicator (state 3)", max_Rhat = NULL,
     min_ESS = NULL, max_error = NULL, max_SD_error = NULL))
 })
@@ -6968,14 +7001,14 @@ test_that("chains in separated modes warn without autofit and extend burn-in up 
       "'autofit = TRUE'[.]$"),
     class = "BayesTools_burnin_not_converged"
   )
-  signs <- vapply(fit$mcmc, function(chain) unique(sign(chain[, "m"])), numeric(1))
+  signs <- vapply(coda::as.mcmc.list(fit), function(chain) unique(sign(chain[, "m"])), numeric(1))
   expect_identical(signs, c(-1, 1, -1))
   record <- attr(fit, "burnin_check")
   expect_identical(record[c("status", "stop_reason", "extension")],
     list(status = "not_ready", stop_reason = "no_autofit", extension = 0))
   expect_identical(record[c("burnin_max_Rhat", "block", "thin")], list(burnin_max_Rhat = 2, block = 150L, thin = 2L))
   expect_gt(record$blocks$Rhat, 100)
-  expect_identical(fit$burnin, 150L)
+  expect_identical(bt_execution(fit)$burnin, 150L)
   expect_identical(attr(fit, "warnings"), BayesTools:::.bt_burnin_warning(record))
 
   expect_warning(
@@ -6987,17 +7020,17 @@ test_that("chains in separated modes warn without autofit and extend burn-in up 
   expect_identical(record$stop_reason, "max_extend")
   expect_identical(record$blocks$draws, c(150L, 200L, 200L))
   expect_identical(record$extension, 400)
-  expect_identical(fit$burnin, 550L)
+  expect_identical(bt_execution(fit)$burnin, 550L)
   # (50 + 550) * 2 + 1: the iterations of earlier versions' adapt = 100,
   # burnin = 300 and two extensions of 400
   expect_identical(JAGS_draw_geometry(fit)$chains$start, rep(1201L, 3L))
   expect_identical(JAGS_draw_geometry(fit)$chains$end, rep(1201L + 99L * 2L, 3L))
   for(chain in seq_len(3L)){
-    expect_identical(attr(fit$sampler_probabilities$gate[[chain]], "mcpar"), c(1201, 1399, 2))
-    expect_identical(as.numeric(fit$sampler_probabilities$gate[[chain]][, "selected"]),
-      as.numeric(fit$mcmc[[chain]][, "gate"]))
+    expect_identical(attr(bt_execution(fit)$sampler_probabilities$gate[[chain]], "mcpar"), c(1201, 1399, 2))
+    expect_identical(as.numeric(bt_execution(fit)$sampler_probabilities$gate[[chain]][, "selected"]),
+      as.numeric(coda::as.mcmc.list(fit)[[chain]][, "gate"]))
   }
-  expect_identical(vapply(fit$mcmc, function(chain) unique(sign(chain[, "m"])), numeric(1)), signs)
+  expect_identical(vapply(coda::as.mcmc.list(fit), function(chain) unique(sign(chain[, "m"])), numeric(1)), signs)
 })
 
 test_that("no compiled model is left on a worker after a failure in a burn-in block", {
@@ -7081,16 +7114,16 @@ test_that("a fit adapts, burns in and samples 'thin' iterations per draw and num
     expect_equal(adapted, 100 * thin, info = info)
     expect_equal(before_sampling, (100 + 200) * thin, info = info)
     expect_identical(attr(fit, "adaptation")$initial, 100L, info = info)
-    expect_identical(fit$burnin, 200L, info = info)
-    expect_identical(fit$sample, 100L, info = info)
-    expect_identical(fit$thin, thin, info = info)
+    expect_identical(bt_execution(fit)$burnin, 200L, info = info)
+    expect_identical(bt_execution(fit)$sample, 100L, info = info)
+    expect_identical(bt_execution(fit)$thin, thin, info = info)
     record <- attr(fit, "burnin_check")
     expect_identical(record[c("block", "thin", "extension", "status")],
       list(block = 200L, thin = thin, extension = 0, status = "ready"), info = info)
     expect_identical(record$blocks$draws, 200L, info = info)
     # the first retained draw is iteration (100 + 200) * thin + 1, the last
     # (100 + 200 + 100 - 1) * thin + 1
-    for(chain in fit$mcmc){
+    for(chain in coda::as.mcmc.list(fit)){
       expect_identical(attr(chain, "mcpar"), c((100 + 200) * thin + 1, (100 + 200 + 99) * thin + 1, thin),
         info = info)
       expect_identical(nrow(chain), 100L, info = info)
@@ -7120,11 +7153,11 @@ test_that("a fit adapts, burns in and samples 'thin' iterations per draw and num
     expect_identical(attr(explicit, "adaptation")$initial, 100L, info = info)
     expect_identical(attr(explicit, "adaptation")$extensions$adapt, 60L, info = info)
     expect_identical(attr(near, "adaptation"), attr(explicit, "adaptation"), info = info)
-    expect_identical(near$mcmc, explicit$mcmc, info = info)
-    expect_identical(near$end_state, explicit$end_state, info = info)
+    expect_identical(coda::as.mcmc.list(near), coda::as.mcmc.list(explicit), info = info)
+    expect_identical(bt_execution(near)$end_state, bt_execution(explicit)$end_state, info = info)
     # the slice sampler adapts, so the adaptation changes the appended draws
-    expect_false(identical(explicit$mcmc, inherited$mcmc), info = info)
-    for(chain in explicit$mcmc){
+    expect_false(identical(coda::as.mcmc.list(explicit), coda::as.mcmc.list(inherited)), info = info)
+    for(chain in coda::as.mcmc.list(explicit)){
       expect_identical(attr(chain, "mcpar"), c(300 * thin + 1, (300 + 199) * thin + 1, thin), info = info)
     }
   }
@@ -7139,18 +7172,18 @@ test_that("adapt = 250 and burnin = 500 at thin = 2 run the iterations of the ea
   # burn-in iterations, then 200 sampling iterations thinned by 2 (monitoring
   # the readiness block changes no sampler)
   inits <- JAGS_get_inits(attr(fit, "prior_list"), chains = 2, seed = 1)
-  model <- rjags::jags.model(textConnection(fit$model), data = fit$data, inits = inits, n.chains = 2,
+  model <- rjags::jags.model(textConnection(bt_execution(fit)$model), data = bt_execution(fit)$data, inits = inits, n.chains = 2,
     n.adapt = 0, quiet = TRUE)
   rjags::adapt(model, n.iter = 500, end.adaptation = TRUE, progress.bar = "none")
   stats::update(model, n.iter = 1000, progress.bar = "none")
   reference <- rjags::coda.samples(model, c("mu", "sigma"), n.iter = 200, thin = 2, progress.bar = "none")
   for(chain in 1:2){
-    expect_identical(unname(as.matrix(fit$mcmc[[chain]])[, c("mu", "sigma")]),
+    expect_identical(unname(as.matrix(coda::as.mcmc.list(fit)[[chain]])[, c("mu", "sigma")]),
       unname(as.matrix(reference[[chain]])[, c("mu", "sigma")]))
   }
-  expect_identical(fit$end_state, model$state(internal = TRUE))
-  expect_identical(attr(fit$mcmc[[1L]], "mcpar"), c(1501, 1699, 2))
-  expect_identical(fit$burnin, 500)
+  expect_identical(bt_execution(fit)$end_state, model$state(internal = TRUE))
+  expect_identical(attr(coda::as.mcmc.list(fit)[[1L]], "mcpar"), c(1501, 1699, 2))
+  expect_identical(bt_execution(fit)$burnin, 500)
   expect_identical(attr(fit, "burnin_check")[c("block", "thin", "status")],
     list(block = 500L, thin = 2, status = "ready"))
 
@@ -7163,16 +7196,16 @@ test_that("adapt = 250 and burnin = 500 at thin = 2 run the iterations of the ea
   # random numbers the slice sampler draws. The rjags reference above shows
   # the identity on every platform.
   skip_if(.Platform$OS.type != "windows", "values pinned on Windows")
-  expect_identical(lapply(fit$end_state, `[[`, ".RNG.name"), rep(list("base::Super-Duper"), 2L))
-  expect_identical(lapply(fit$end_state, `[[`, ".RNG.state"),
+  expect_identical(lapply(bt_execution(fit)$end_state, `[[`, ".RNG.name"), rep(list("base::Super-Duper"), 2L))
+  expect_identical(lapply(bt_execution(fit)$end_state, `[[`, ".RNG.state"),
     list(c(993861771, 1093724209), c(-1621646870, -107494039)))
-  expect_equal(unname(fit$mcmc[[1L]][c(1L, 50L, 100L), "mu"]),
+  expect_equal(unname(coda::as.mcmc.list(fit)[[1L]][c(1L, 50L, 100L), "mu"]),
     c(0.51234744241818353, 0.51506102361899775, 0.17386462115027174), tolerance = 1e-10)
-  expect_equal(unname(fit$mcmc[[1L]][c(1L, 50L, 100L), "sigma"]),
+  expect_equal(unname(coda::as.mcmc.list(fit)[[1L]][c(1L, 50L, 100L), "sigma"]),
     c(0.44650524093002697, 0.67136730635643005, 1.0033387888462699), tolerance = 1e-10)
-  expect_equal(unname(fit$mcmc[[2L]][c(1L, 50L, 100L), "mu"]),
+  expect_equal(unname(coda::as.mcmc.list(fit)[[2L]][c(1L, 50L, 100L), "mu"]),
     c(0.54590634906879953, 0.30750871440048355, 0.39223734805373445), tolerance = 1e-10)
-  expect_equal(unname(fit$mcmc[[2L]][c(1L, 50L, 100L), "sigma"]),
+  expect_equal(unname(coda::as.mcmc.list(fit)[[2L]][c(1L, 50L, 100L), "sigma"]),
     c(0.88513699296000226, 1.0963839598105984, 0.78908217304607797), tolerance = 1e-10)
 })
 
@@ -7187,14 +7220,14 @@ test_that("settings that are whole within the validator's tolerance run as the w
     settings <- utils::modifyList(list(adapt = 250, burnin = 500, sample = 100, thin = 2), near)
     info <- paste(names(near), format(unlist(near), digits = 17), collapse = ", ")
     fit <- do.call(.thinned_fit, settings)
-    expect_identical(fit$mcmc, whole$mcmc, info = info)
-    expect_identical(fit$end_state, whole$end_state, info = info)
-    expect_identical(list(burnin = fit$burnin, sample = fit$sample, thin = fit$thin),
+    expect_identical(coda::as.mcmc.list(fit), coda::as.mcmc.list(whole), info = info)
+    expect_identical(bt_execution(fit)$end_state, bt_execution(whole)$end_state, info = info)
+    expect_identical(list(burnin = bt_execution(fit)$burnin, sample = bt_execution(fit)$sample, thin = bt_execution(fit)$thin),
       list(burnin = 500, sample = 100, thin = 2), info = info)
     expect_identical(attr(fit, "burnin_check"), attr(whole, "burnin_check"), info = info)
     expect_identical(attr(fit, "adaptation"), attr(whole, "adaptation"), info = info)
   }
-  expect_identical(nrow(whole$mcmc[[1L]]), 100L)
+  expect_identical(nrow(coda::as.mcmc.list(whole)[[1L]]), 100L)
 })
 
 test_that("the fitted model multiplies a fixed term by the value of an expression multiplier", {

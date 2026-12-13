@@ -1013,7 +1013,7 @@ test_that("estimates tables blank inclusion rows identified from metadata", {
     c("beta (inclusion)", "par (inclusion: comp)", "par (inclusion: other)")
   )
   expect_summary_rows(simple_table, c("beta", "par", "inclusion_rate"))
-  simple_draws <- as.matrix(simple_fit$mcmc[[1L]])
+  simple_draws <- as.matrix(coda::as.mcmc.list(simple_fit)[[1L]])
   expect_equal(
     as.numeric(simple_table["beta (inclusion)", "Mean"]),
     mean(simple_draws[, "beta_indicator"])
@@ -1199,7 +1199,7 @@ test_that("estimates tables blank inclusion rows identified from metadata", {
   expect_inclusion_rows(ordered_table, ordered_inclusion)
   expect_equal(
     as.numeric(ordered_table[ordered_inclusion, "Mean"]),
-    mean(as.matrix(ordered_fit$mcmc[[1L]])[, "mu_f_ordered_total_indicator"])
+    mean(as.matrix(coda::as.mcmc.list(ordered_fit)[[1L]])[, "mu_f_ordered_total_indicator"])
   )
 })
 
@@ -1264,7 +1264,7 @@ test_that("remove_inclusion removes every row flagged as an inclusion row", {
   default <- runjags_estimates_table(ordered_fit, remove_diagnostics = TRUE)
   expect_equal(
     as.numeric(default["(mu) f{total} (inclusion)", "Mean"]),
-    mean(as.matrix(ordered_fit$mcmc[[1L]])[, "mu_f_ordered_total_indicator"])
+    mean(as.matrix(coda::as.mcmc.list(ordered_fit)[[1L]])[, "mu_f_ordered_total_indicator"])
   )
 
   # the raw gates of a variance allocation (the standard summary reports them
@@ -1446,7 +1446,7 @@ test_that("conditional random-effect SD summaries use the inclusion event of the
     )
   )
   for(case in cases){
-    draws <- as.matrix(case$fit$mcmc[[1L]])
+    draws <- as.matrix(coda::as.mcmc.list(case$fit)[[1L]])
     included <- draws[, indicator_name] %in% case$alternative
     expect_gt(abs(mean(draws[included, sd_name]) - mean(draws[, sd_name])), 0.05)
 
@@ -1517,7 +1517,7 @@ test_that("conditional random-effect SD summaries use the inclusion event of the
     ),
     2
   )
-  draws <- as.matrix(components$mcmc[[1L]])
+  draws <- as.matrix(coda::as.mcmc.list(components)[[1L]])
   standard <- estimates(components, conditional = TRUE, random_effects_summary = "full")
   expect_equal(
     row_values(standard, "(mu) sd(x)"),
@@ -1626,7 +1626,7 @@ test_that("estimates tables keep their row labels when display labels collide", 
     rownames(runjags_estimates_table(fit, remove_diagnostics = TRUE)),
     c("(mu) intercept", "(mu) x", "(sigma) intercept", "(sigma) x")
   )
-  mixed <- as_mixed_posteriors(fit, names(fit$mcmc[[1L]][1L, ]), n_prior_samples = 32L)
+  mixed <- as_mixed_posteriors(fit, names(coda::as.mcmc.list(fit)[[1L]][1L, ]), n_prior_samples = 32L)
   ensemble <- ensemble_estimates_table(
     mixed,
     c("mu_intercept", "mu_x", "sigma_intercept", "sigma_x"),

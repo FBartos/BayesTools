@@ -1615,8 +1615,8 @@ test_that("Advanced JAGS_fit features work correctly", {
   fit_add_parameters <- result$fit
 
   # Verify that 'g' is in the output
-  expect_true("g" %in% colnames(fit_add_parameters$mcmc[[1]]))
-  expect_equal(ncol(fit_add_parameters$mcmc[[1]]), 3) # m, s, g
+  expect_true("g" %in% colnames(coda::as.mcmc.list(fit_add_parameters)[[1]]))
+  expect_equal(ncol(coda::as.mcmc.list(fit_add_parameters)[[1]]), 3) # m, s, g
 
   # Test 2: autofit - automatic refitting until convergence
   # Using a model that requires more samples to converge
@@ -1679,7 +1679,7 @@ test_that("Advanced JAGS_fit features work correctly", {
   fit_autofit_ess <- result$fit
 
   summary_autofit_ess <- summary(fit_autofit_ess)
-  expect_gt(nrow(fit_autofit_ess$mcmc[[1L]]), 100L)
+  expect_gt(nrow(coda::as.mcmc.list(fit_autofit_ess)[[1L]]), 100L)
   expect_gte(summary_autofit_ess[1,"ESS"], 250)
 
   # Test 3: parallel - running chains in parallel
@@ -1694,8 +1694,8 @@ test_that("Advanced JAGS_fit features work correctly", {
   fit_parallel <- result$fit
 
   # Verify the fit worked and has the expected structure
-  expect_equal(length(fit_parallel$mcmc), 2) # 2 chains
-  expect_true(all(sapply(fit_parallel$mcmc, function(mcmc) ncol(mcmc) == 2))) # m and s
+  expect_equal(length(coda::as.mcmc.list(fit_parallel)), 2) # 2 chains
+  expect_true(all(sapply(coda::as.mcmc.list(fit_parallel), function(mcmc) ncol(mcmc) == 2))) # m and s
 })
 
 
@@ -2251,10 +2251,10 @@ test_that("Dual parameter regression with log(intercept) and formula_scale fits 
   fit_dual_param_regression <- result$fit
 
   # Verify the model has the expected structure
-  expect_true("mu_intercept" %in% colnames(fit_dual_param_regression$mcmc[[1]]))
-  expect_true("mu_x_mu" %in% colnames(fit_dual_param_regression$mcmc[[1]]))
-  expect_true("log_sigma_intercept" %in% colnames(fit_dual_param_regression$mcmc[[1]]))
-  expect_true("log_sigma_x_sigma" %in% colnames(fit_dual_param_regression$mcmc[[1]]))
+  expect_true("mu_intercept" %in% colnames(coda::as.mcmc.list(fit_dual_param_regression)[[1]]))
+  expect_true("mu_x_mu" %in% colnames(coda::as.mcmc.list(fit_dual_param_regression)[[1]]))
+  expect_true("log_sigma_intercept" %in% colnames(coda::as.mcmc.list(fit_dual_param_regression)[[1]]))
+  expect_true("log_sigma_x_sigma" %in% colnames(coda::as.mcmc.list(fit_dual_param_regression)[[1]]))
 })
 
 # ============================================================================ #
@@ -2799,7 +2799,7 @@ test_that("Parameter-label models fit correctly", {
   model_registry[["fit_ordered_literal_point"]] <<- save_fit(literal_fit,
     "fit_ordered_literal_point",simple_priors=TRUE,factor_priors=TRUE,formulas=TRUE,
     assertion_only=TRUE,note="Fixed ordered total 2.5 and weights 1:3/6 for faithful literals and exact scalar atoms.")$registry_entry
-  raw <- as.matrix(literal_fit$mcmc)
+  raw <- as.matrix(coda::as.mcmc.list(literal_fit))
   expected <- 2.5 * (c(1,2,3)/6)
   expect_identical(as.numeric(raw[1,paste0("mu_f[",1:3,"]")]),expected)
   replay <- JAGS_evaluate_deterministic(literal_fit,raw,nodes="mu_f")
@@ -3646,8 +3646,8 @@ test_that("JAGS_extend works correctly", {
     c(0L, 0L, 0L)
   )
   # the stored chain and generator states start each extension
-  expect_identical(backend_calls[[1L]]$end_state, fit_formula$end_state)
-  expect_identical(backend_calls[[3L]]$end_state, override$end_state)
+  expect_identical(backend_calls[[1L]]$end_state, bt_execution(fit_formula)$end_state)
+  expect_identical(backend_calls[[3L]]$end_state, bt_execution(override)$end_state)
 
   no_extensions <- data.frame(adapt = integer(), rebuilt = logical())
   expect_identical(attr(fit_formula, "adaptation"), list(initial = 100L, extensions = no_extensions))

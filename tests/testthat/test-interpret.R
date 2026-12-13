@@ -5,7 +5,7 @@ skip_if_not_test_profile("unit")
 # ============================================================================ #
 #
 # PURPOSE:
-#   Tests for interpret and interpret2 functions that generate human-readable
+#   Tests for interpret_ensemble and interpret2 functions that generate human-readable
 #   summaries of Bayesian inference results.
 #
 # DEPENDENCIES:
@@ -257,7 +257,7 @@ test_that(".interpret.BF reports finite-sample BF bounds", {
   )
 
   expect_identical(
-    interpret(
+    interpret_ensemble(
       list(effect = list(BF = 9, BF_bound_operator = ">")),
       list(dummy = 1),
       list(list(inference = "effect", inference_name = "effect", inference_BF_name = "Inclusion BF")),
@@ -272,7 +272,7 @@ test_that(".interpret.BF reports finite-sample BF bounds", {
 test_that(".interpret.BF never prints a bound that rounds to zero as 0.000", {
 
   # a small positive bound is printed as its reciprocal, as in the BF tables
-  small <- interpret(
+  small <- interpret_ensemble(
     list(effect = list(BF = 1e-4, BF_bound_operator = "<")),
     list(dummy = 1),
     list(list(inference = "effect")),
@@ -335,7 +335,7 @@ test_that(".interpret.BF rejects invalid Bayes factors before formatting", {
     "numeric vector"
   )
   expect_error(
-    interpret(
+    interpret_ensemble(
       list(effect = list(BF = "2")),
       list(dummy = 1),
       list(list(inference = "effect", inference_name = "effect")),
@@ -448,7 +448,7 @@ test_that("interpret2 maps wrappers to core helpers and validates missing fields
 })
 
 
-test_that("interpret wrapper maps named inference and samples to core helpers", {
+test_that("interpret_ensemble maps named inference and samples to core helpers", {
 
   inference <- list(effect = list(BF = 10))
   samples <- list(theta = c(1, 2, 3))
@@ -471,24 +471,24 @@ test_that("interpret wrapper maps named inference and samples to core helpers", 
     BayesTools:::.interpret.par(c(1, 2, 3), "mu", NULL, FALSE),
     "."
   )
-  expect_identical(interpret(inference, samples, specification, "Method"), expected)
-  expect_identical(interpret(object = inference, samples = samples, specification = specification,
-                             method = "Method"), expected)
-  expect_identical(interpret(inference = inference, samples = samples, specification = specification,
-                             method = "Method"), expected)
-  expect_identical(interpret(inference = inference, samples, specification, "Method"), expected)
+  expect_identical(interpret_ensemble(inference, samples, specification, "Method"), expected)
+  expect_identical(interpret_ensemble(inference, samples = samples, specification = specification,
+                                      method = "Method"), expected)
+  expect_identical(interpret_ensemble(inference = inference, samples = samples, specification = specification,
+                                      method = "Method"), expected)
+  expect_identical(interpret_ensemble(inference = inference, samples, specification, "Method"), expected)
   mixed <- structure(samples, class = c("list", "mixed_posteriors"))
-  expect_identical(interpret(inference = inference, mixed, specification, "Method"), expected)
-  expect_identical(interpret(inference = inference, as.data.frame(samples), specification, "Method"), expected)
-  expect_identical(interpret(inf = inference, samples = samples, specification = specification, method = "Method"), expected)
-  expect_error(interpret(inference, samples, specification, "Method", unused = TRUE), "unused")
+  expect_identical(interpret_ensemble(inference = inference, mixed, specification, "Method"), expected)
+  expect_identical(interpret_ensemble(inference = inference, as.data.frame(samples), specification, "Method"), expected)
+  expect_identical(interpret_ensemble(inf = inference, samples = samples, specification = specification, method = "Method"), expected)
+  expect_error(interpret_ensemble(inference, samples, specification, "Method", unused = TRUE), "unused")
 
   expect_error(
-    interpret(list(effect = list()), list(dummy = 1), list(list(inference = "effect")), "Method"),
+    interpret_ensemble(list(effect = list()), list(dummy = 1), list(list(inference = "effect")), "Method"),
     "inference_BF"
   )
   expect_error(
-    interpret(list(effect = list(BF = 2)), list(dummy = 1), list(list(inference = "effect", samples = "theta")), "Method"),
+    interpret_ensemble(list(effect = list(BF = 2)), list(dummy = 1), list(list(inference = "effect", samples = "theta")), "Method"),
     "theta.*missing|missing.*theta"
   )
 
@@ -908,13 +908,13 @@ test_that("interpret_tables aliases interpret_records and supports optional miss
 })
 
 
-test_that("interpret function input validation works", {
+test_that("interpret_ensemble input validation works", {
 
   # Test specification validation
-  expect_error(interpret(list(), list(), "not a list", "Test"))
+  expect_error(interpret_ensemble(list(), list(), "not a list", "Test"))
 
   # Test invalid specification elements
-  expect_error(interpret(list(), list(), list(list(inference = 1)), "Test"))
+  expect_error(interpret_ensemble(list(), list(), list(list(inference = 1)), "Test"))
 
 })
 

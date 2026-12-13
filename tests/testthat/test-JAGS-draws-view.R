@@ -143,9 +143,7 @@ test_that("estimates diagnostics match known-answer chains parameter by paramete
   draws <- coda::mcmc.list(lapply(0:3, function(chain) {
     coda::mcmc(cbind(theta = ar1(0.5), eta = ar1(0.9) + 0.5 * chain))
   }))
-  fit <- .draws_view_fit_for_test()
-  fit$mcmc    <- draws
-  fit$monitor <- c("theta", "eta")
+  fit <- test_fit_from_chains(draws)
   attr(fit, "prior_list") <- list(theta = prior("normal", list(0, 1)), eta = prior("normal", list(0, 1)))
   fit   <- attach_test_parameter_map(fit)
   table <- JAGS_estimates_table(JAGS_with_draws(fit, draws))

@@ -21,8 +21,9 @@ testthat::test_that("Wool and loom tension model probabilities", {
   # All active coefficients have independent N(0, sigma^2) priors given the
   # residual variance. A single indicator switches both tension coefficients.
   fit <- scenario_fit("product-space", {
-    JAGS_fit(
-      "model {
+    bt_fit(
+      bt_model(
+        syntax = "model {
         wool_on ~ dbern(0.5)
         tension_on ~ dbern(0.5)
         active[1] <- 1
@@ -37,9 +38,10 @@ testthat::test_that("Wool and loom tension model probabilities", {
           y[i] ~ dnorm(inprod(X[i, ], effect), precision)
         }
       }",
-      data = list(y = y, X = X, N = length(y)),
-      prior_list = list(precision = prior("gamma", list(shape = 2, rate = 0.5))),
-      add_parameters = c("wool_on", "tension_on", "effect"),
+        data = list(y = y, X = X, N = length(y)),
+        priors = list(precision = prior("gamma", list(shape = 2, rate = 0.5))),
+        monitor = c("wool_on", "tension_on", "effect")
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 20000, seed = 1
     )
   })

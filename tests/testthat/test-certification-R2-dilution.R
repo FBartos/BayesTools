@@ -30,7 +30,7 @@ R2_dilution_cert_se <- function(chains, batch = 500L){
 }
 
 R2_dilution_cert_chains <- function(fit, columns){
-  lapply(fit$mcmc, function(chain) as.matrix(chain)[, columns, drop = FALSE])
+  lapply(coda::as.mcmc.list(fit), function(chain) as.matrix(chain)[, columns, drop = FALSE])
 }
 
 R2_dilution_cert_budget <- function(total, dilution = 1, inclusion = prior("beta", list(1, 1)), terms = NULL){
@@ -290,17 +290,17 @@ test_that("a restored fit extends with its draws kept; prior-only Bayes factors 
                   chains = 4, adapt = 500, burnin = 1000, sample = 20000, seed = 72107, silent = TRUE)
   restored <- unserialize(serialize(fit, NULL))
   longer <- JAGS_extend(restored, adapt = 100, autofit_control = list(sample_extend = 2000, max_extend = 1))
-  for(i in seq_along(fit$mcmc)){
-    expect_identical(as.matrix(longer$mcmc[[i]])[seq_len(nrow(fit$mcmc[[i]])), , drop = FALSE], as.matrix(fit$mcmc[[i]]))
+  for(i in seq_along(coda::as.mcmc.list(fit))){
+    expect_identical(as.matrix(coda::as.mcmc.list(longer)[[i]])[seq_len(nrow(coda::as.mcmc.list(fit)[[i]])), , drop = FALSE], as.matrix(coda::as.mcmc.list(fit)[[i]]))
   }
-  expect_identical(nrow(longer$mcmc[[1L]]), nrow(fit$mcmc[[1L]]) + 2000L)
-  expect_identical(longer$model, fit$model)
-  expect_identical(longer$data, fit$data)
+  expect_identical(nrow(coda::as.mcmc.list(longer)[[1L]]), nrow(coda::as.mcmc.list(fit)[[1L]]) + 2000L)
+  expect_identical(bt_execution(longer)$model, bt_execution(fit)$model)
+  expect_identical(bt_execution(longer)$data, bt_execution(fit)$data)
   table <- JAGS_formula(~ x1 + x2, "mu", data, priors)$prior_list$mu_R2$gates$dilution
-  expect_identical(fit$data$mu_R2_gate_slab2, table$conditional[[2L]])
+  expect_identical(bt_execution(fit)$data$mu_R2_gate_slab2, table$conditional[[2L]])
 
   # the generated constants are data: neither monitored nor summarized
-  expect_false(any(grepl("gate_slab", colnames(longer$mcmc[[1L]]), fixed = TRUE)))
+  expect_false(any(grepl("gate_slab", colnames(coda::as.mcmc.list(longer)[[1L]]), fixed = TRUE)))
   expect_false(any(grepl("gate_slab", unlist(parameter_map(longer)), fixed = TRUE)))
   expect_false(any(grepl("gate_slab", unlist(parameter_catalog(longer)$quantities), fixed = TRUE)))
   expect_false(any(grepl("gate_slab", rownames(JAGS_estimates_table(longer)), fixed = TRUE)))
@@ -313,7 +313,7 @@ test_that("a restored fit extends with its draws kept; prior-only Bayes factors 
   se_open <- R2_dilution_cert_se(open_chains)
   tolerance <- 5 * se_open / (prior_open * (1 - prior_open))
   cat(sprintf("\nlog BF %s (tolerance %s); P(B = 1) %.4f\n", paste(round(log(inference[rows, "inclusion_BF"]), 4), collapse = ", "),
-              paste(round(tolerance, 4), collapse = ", "), mean(as.matrix(longer$mcmc)[, "mu_R2_indicator"])))
+              paste(round(tolerance, 4), collapse = ", "), mean(as.matrix(coda::as.mcmc.list(longer))[, "mu_R2_indicator"])))
   expect_true(all(abs(log(inference[rows, "inclusion_BF"])) <= tolerance))
   # the prior draws in R give the same inclusion probability
   draws <- transform_prior_samples(longer, n_samples = 40000, seed = 72108)

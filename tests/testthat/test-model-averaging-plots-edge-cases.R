@@ -168,7 +168,7 @@ test_that("ordered model plots use selected semantic levels and skip prior summa
   mixed <- mix_posteriors(models, "mu_f", is_null_list = list(c(FALSE, FALSE)),
     n_samples = 200L, seed = 178)
   transformed <- .transformed_factor_drop_structural_levels(transform_factor_samples(mixed)$mu_f)
-  plots <- plot_models(models, mixed, inference, "mu_f", plot_type = "ggplot", prior = FALSE)
+  plots <- plot_ensemble_models(models, mixed, inference, "mu_f", plot_type = "ggplot", prior = FALSE)
   expect_length(plots, 3L)
   # The first layer is the selected scalar model-averaged interval, not a
   # flattening across factor levels.
@@ -180,7 +180,7 @@ test_that("ordered model plots use selected semantic levels and skip prior summa
     if(anyNA(x)) stop("The transformation does not accept missing values.")
     x + 3
   }, inv = function(x) x - 3, jac = function(x) rep(1, length(x)))
-  transformed_plots <- plot_models(models, mixed, inference, "mu_f",
+  transformed_plots <- plot_ensemble_models(models, mixed, inference, "mu_f",
     plot_type = "ggplot", prior = FALSE, transformation = validating_transform)
   expect_length(transformed_plots, 3L)
   for(i in seq_along(transformed_plots)){
@@ -198,7 +198,7 @@ test_that("ordered model plots use selected semantic levels and skip prior summa
   expect_identical(conditionMessage(error), paste0("Prior interval/mean for model 2 and level 'mu_f[middle]' ",
     "is unavailable: the total mean is undefined, non-finite, or depends on an unresolved expression. ",
     "Set 'prior = FALSE' to plot posterior estimates."))
-  expect_length(plot_models(models, mixed, inference, "mu_f", plot_type = "ggplot", prior = TRUE), 3L)
+  expect_length(plot_ensemble_models(models, mixed, inference, "mu_f", plot_type = "ggplot", prior = TRUE), 3L)
 })
 
 test_that("ordered prior model intervals use analytic means and generalized structural quantiles", {
@@ -1007,12 +1007,12 @@ test_that("plot_prior_list rejects prior_list_mu when not needed", {
   )
 }
 
-test_that("plot_models rejects invalid ordering options before rendering", {
+test_that("plot_ensemble_models rejects invalid ordering options before rendering", {
 
   fixture <- .test_plot_models_fixture()
 
   expect_error(
-    plot_models(
+    plot_ensemble_models(
       fixture$models,
       fixture$samples,
       fixture$inference,
@@ -1023,7 +1023,7 @@ test_that("plot_models rejects invalid ordering options before rendering", {
     "order\\[\\[1\\]\\]"
   )
   expect_error(
-    plot_models(
+    plot_ensemble_models(
       fixture$models,
       fixture$samples,
       fixture$inference,
@@ -1036,7 +1036,7 @@ test_that("plot_models rejects invalid ordering options before rendering", {
 
 })
 
-test_that("plot_models helper rejects unknown non-point parameters", {
+test_that("plot_ensemble_models helper rejects unknown non-point parameters", {
 
   fixture <- .test_plot_models_fixture()
 
@@ -1053,7 +1053,7 @@ test_that("plot_models helper rejects unknown non-point parameters", {
 
 })
 
-test_that("plot_models conditional view rejects empty model sets", {
+test_that("plot_ensemble_models conditional view rejects empty model sets", {
 
   fixture <- .test_plot_models_fixture(is_null = c(TRUE, TRUE))
 
@@ -1080,24 +1080,24 @@ test_that("plot_models conditional view rejects empty model sets", {
 
 })
 
-test_that("plot_models rejects a parameter that the samples and the inference do not contain", {
+test_that("plot_ensemble_models rejects a parameter that the samples and the inference do not contain", {
 
   fixture <- .test_plot_models_fixture()
   expected <- "must be a parameter of both 'samples' and 'inference'."
-  expect_error(plot_models(fixture$models, fixture$samples, fixture$inference, "missing", plot_type = "ggplot"),
+  expect_error(plot_ensemble_models(fixture$models, fixture$samples, fixture$inference, "missing", plot_type = "ggplot"),
                expected, fixed = TRUE)
-  expect_error(plot_models(fixture$models, fixture$samples, list(other = fixture$total_inference), "theta",
+  expect_error(plot_ensemble_models(fixture$models, fixture$samples, list(other = fixture$total_inference), "theta",
                            plot_type = "ggplot"), expected, fixed = TRUE)
-  expect_s3_class(plot_models(fixture$models, fixture$samples, fixture$inference, "theta", plot_type = "ggplot"),
+  expect_s3_class(plot_ensemble_models(fixture$models, fixture$samples, fixture$inference, "theta", plot_type = "ggplot"),
                   "ggplot")
-  expect_s3_class(plot_models(model_list = fixture$models, samples = fixture$samples,
+  expect_s3_class(plot_ensemble_models(model_list = fixture$models, samples = fixture$samples,
                              inference = fixture$inference, parameter = "theta", plot_type = "ggplot"), "ggplot")
   mixed <- structure(fixture$samples, class = c("list", "mixed_posteriors"))
-  expect_s3_class(plot_models(model_list = fixture$models, mixed, fixture$inference,
+  expect_s3_class(plot_ensemble_models(model_list = fixture$models, mixed, fixture$inference,
                              "theta", plot_type = "ggplot"), "ggplot")
-  expect_s3_class(plot_models(model = fixture$models, samples = mixed, inference = fixture$inference,
+  expect_s3_class(plot_ensemble_models(model = fixture$models, samples = mixed, inference = fixture$inference,
                              parameter = "theta", plot_type = "ggplot"), "ggplot")
-  expect_s3_class(plot_models(model_list = fixture$models, list2DF(fixture$samples), fixture$inference,
+  expect_s3_class(plot_ensemble_models(model_list = fixture$models, list2DF(fixture$samples), fixture$inference,
                              "theta", plot_type = "ggplot"), "ggplot")
 })
 
@@ -1134,7 +1134,7 @@ test_that("individual omega plots validate the figure selector", {
   expect_length(figure, 1L)
 })
 
-test_that("plot_models rejects bad transformations and invalid style switches", {
+test_that("plot_ensemble_models rejects bad transformations and invalid style switches", {
 
   fixture <- .test_plot_models_fixture()
 
@@ -1182,7 +1182,7 @@ test_that("plot_models rejects bad transformations and invalid style switches", 
 
 })
 
-test_that("plot_models ggplot layer data follows requested estimate ordering", {
+test_that("plot_ensemble_models ggplot layer data follows requested estimate ordering", {
 
   skip_if_not_installed("ggplot2")
 
@@ -1221,7 +1221,7 @@ test_that("plot_models ggplot layer data follows requested estimate ordering", {
   samples <- list(theta = theta)
   inference <- list(theta = structure(list(), is_null = c(FALSE, FALSE)))
 
-  plot <- plot_models(
+  plot <- plot_ensemble_models(
     models,
     samples,
     inference,
@@ -1256,7 +1256,7 @@ test_that("plot_models ggplot layer data follows requested estimate ordering", {
   )
 })
 
-test_that("plot_models conditional view filters nulls before probability ordering", {
+test_that("plot_ensemble_models conditional view filters nulls before probability ordering", {
 
   skip_if_not_installed("ggplot2")
 
@@ -4976,7 +4976,7 @@ test_that("the unknown-atoms refusal of posterior plots asks for a refit by clas
   expect_match(conditionMessage(condition), "(refitting models fitted with 0.3.0).", fixed = TRUE)
 })
 
-test_that("plot_models orders the endpoints of intervals mapped by a decreasing transformation", {
+test_that("plot_ensemble_models orders the endpoints of intervals mapped by a decreasing transformation", {
 
   make_summary <- function(mean, lo, hi){
     out <- data.frame(Mean = mean, "0.025" = lo, "0.975" = hi, check.names = FALSE)
@@ -4993,7 +4993,7 @@ test_that("plot_models orders the endpoints of intervals mapped by a decreasing 
   ))
   inference <- list(theta = structure(list(), is_null = FALSE))
   draw <- function(plot_type, ...){
-    plot_models(models, list(theta = total), inference, "theta", plot_type = plot_type, prior = TRUE, ...)
+    plot_ensemble_models(models, list(theta = total), inference, "theta", plot_type = plot_type, prior = TRUE, ...)
   }
   layers_with <- function(figure, column){
     layers <- ggplot2::ggplot_build(figure)$data
@@ -5176,7 +5176,7 @@ test_that("the plot functions state which object their samples must be", {
     plot_marginal(list(mu = 1), "mu"),
     "'samples' must be an object generated by 'marginal_posterior' function.", fixed = TRUE)
   expect_error(
-    plot_models(list(list(fit_summary = fit_summary)), list(mu = 1), list(mu = 1), "mu"),
+    plot_ensemble_models(list(list(fit_summary = fit_summary)), list(mu = 1), list(mu = 1), "mu"),
     "'samples' must be an object generated by 'mix_posteriors' function.", fixed = TRUE)
   expect_error(
     plot_posterior(list(mu = list()), "mu"),

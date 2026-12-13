@@ -8,6 +8,15 @@ For the rationale and superseded alternatives behind random-summary scaling,
 unavailable table values, and parameter-map 17, see
 [maintainer decisions](decision-rationale.md).
 
+## Model and execution records
+
+Use `bt_predictor()` once per predictor and pass the named declarations to
+`bt_model()`. The sampler owns parallel compiler arguments internally.
+Successful sampling commits one versioned source with all chains and their
+continuation states. Read its numeric fields through `bt_execution()` and
+the joint population through `bt_draws()`. No extension of a view.
+Coordinate and display projections must retain the originating row set.
+
 ## Keep the Fitting Paths Synchronized
 
 The `prior_g()` binder reserves terms before formula defaults and stores

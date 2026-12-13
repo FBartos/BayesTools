@@ -5986,7 +5986,7 @@ test_that("transformed prior densities are computed once per fit and only for th
 
   # every column equals the unmemoized computation from the same inputs
   prior_list <- attr(fit, "prior_list")
-  column_names <- colnames(as.matrix(fit$mcmc[[1L]]))
+  column_names <- colnames(as.matrix(coda::as.mcmc.list(fit)[[1L]]))
   reference <- .generate_transformed_prior_densities(
     prior_list, column_names, attr(fit, "formula_scale"), n_grid = 512L,
     apply_modifiers = FALSE
@@ -6093,7 +6093,7 @@ test_that("the transformed prior density memo keeps the two most recently used i
     list(calls = calls, payload = payloads(.bt_meta_get(samples, "prior_densities")))
   }
   prior_list <- attr(fit, "prior_list")
-  column_names <- colnames(as.matrix(fit$mcmc[[1L]]))
+  column_names <- colnames(as.matrix(coda::as.mcmc.list(fit)[[1L]]))
   reference <- function(n_grid){
     payloads(.generate_transformed_prior_densities(
       prior_list, column_names, attr(fit, "formula_scale"), n_grid = n_grid,

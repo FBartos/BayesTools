@@ -2,7 +2,7 @@ skip_if_not_test_profile("unit")
 
 # ============================================================================ #
 # TEST FILE: Fit-level hypothesis Bayes factors (the engine, the provider, and
-# the density backend registry)
+# provider-owned density backends)
 # ============================================================================ #
 #
 # The fits are synthetic: a compiled formula with a scaled predictor and a
@@ -90,10 +90,9 @@ skip_if_not_test_profile("unit")
   )
 }
 
-with_toy_backend <- function(backend, code, env = parent.frame()){
+with_toy_backend <- function(backend, code){
 
-  register_hypothesis_density_backend(backend, overwrite = TRUE)
-  withr::defer(unregister_hypothesis_density_backend(backend$name), envir = env)
+  .local_hypothesis_backend(backend)
   force(code)
 }
 
@@ -120,7 +119,6 @@ test_that("hypothesis_BF is a generic and the draw-based method is unchanged", {
 test_that("the fit method equals the three-step extraction of a coefficient", {
 
   fit <- .hypothesis_model_test_fit()
-  hypothesis_cache_clear()
   set.seed(11)
   engine <- hypothesis_BF(fit, "x = 0.1", seed = 1)
   engine_seed <- .Random.seed
@@ -149,7 +147,7 @@ test_that("the fit method equals the three-step extraction of a coefficient", {
 test_that("unconstrained comparisons report formula region masses on either side", {
 
   fit <- .hypothesis_model_test_fit()
-  draws <- as.matrix(fit$mcmc[[1L]])
+  draws <- as.matrix(bt_execution(fit)$mcmc[[1L]])
   targets <- c("x", "f[B]", "f[B] - f[C]")
   regions <- paste("-0.2 <=", targets, "< 0.4")
   statements <- c(paste(regions, "vs unconstrained"), paste("unconstrained vs", regions))
@@ -439,7 +437,7 @@ test_that("hypothesis_stop raises the classes of the refusals", {
 })
 
 
-test_that("the registry keeps built-ins and validates registrations", {
+test_that("backend ownership is local to each provider", {
 
   backends <- hypothesis_density_backends()
   expect_identical(backends$name[1:3], c("KDE", "normal", "precomputed"))
@@ -448,7 +446,6 @@ test_that("the registry keeps built-ins and validates registrations", {
 
   toy <- .hypothesis_model_toy_backend()
   expect_s3_class(toy, "BayesTools_hypothesis_density_backend")
-  expect_error(register_hypothesis_density_backend("toy"), "hypothesis_density_backend")
   expect_error(hypothesis_density_backend("1bad", "ordinate", attach = function(...) NULL),
                "start with a letter")
   expect_error(hypothesis_density_backend("noattach", "ordinate"), "needs an 'attach'")
@@ -458,25 +455,29 @@ test_that("the registry keeps built-ins and validates registrations", {
   expect_error(hypothesis_density_backend("x", "ordinate", attach = function(...) NULL,
                                           reuse = 1), "must be a function")
 
-  register_hypothesis_density_backend(toy)
-  withr::defer(unregister_hypothesis_density_backend("toyNormal"))
-  expect_true("toyNormal" %in% hypothesis_density_backends()$name)
-  expect_error(register_hypothesis_density_backend(toy), "registered already")
-  expect_s3_class(register_hypothesis_density_backend(toy, overwrite = TRUE),
-                  "BayesTools_hypothesis_density_backend")
-  expect_error(
-    register_hypothesis_density_backend(.hypothesis_model_toy_backend("TOYNORMAL")),
-    "differs from the registered density backend 'toyNormal' by case only"
-  )
-  expect_error(
-    register_hypothesis_density_backend(
-      hypothesis_density_backend("KDE", "draws", method = "KDE"), overwrite = TRUE),
-    "built-in"
-  )
-  expect_error(unregister_hypothesis_density_backend("KDE"), "built-in")
-  expect_true(unregister_hypothesis_density_backend("toyNormal"))
-  expect_false(unregister_hypothesis_density_backend("toyNormal"))
+  base <- hypothesis_provider(.hypothesis_model_test_fit())
+  a <- b <- base
+  a$density_backends <- list(toy)
+  b$density_backends <- list(.hypothesis_model_toy_backend(policy = list(name = "other")))
+  expect_identical(hypothesis_density_backends(base), backends)
+  expect_identical(hypothesis_density_backends(a)$name, c(backends$name, "toyNormal"))
+  expect_identical(.hypothesis_model_backend("toyNormal", a)$policy, list())
+  expect_identical(.hypothesis_model_backend("toyNormal", b)$policy$name, "other")
+  expect_error(.hypothesis_model_backend("toyNormal", base), "this provider")
   expect_false("toyNormal" %in% hypothesis_density_backends()$name)
+
+  invalid <- base
+  broken <- toy
+  broken$attach <- 1
+  for(bad in list("toy", list("toy"), list(broken), list(toy, toy),
+                  list(toy, .hypothesis_model_toy_backend("TOYNORMAL")),
+                  list(.hypothesis_model_toy_backend("KDE")))){
+    invalid$density_backends <- bad
+    expect_error(hypothesis_density_backends(invalid), class = "BayesTools_hypothesis_provider_error")
+  }
+  invalid <- base
+  invalid$density_methods <- "toyNormal"
+  expect_error(hypothesis_density_backends(invalid), "density_methods")
 
 })
 
@@ -495,7 +496,7 @@ test_that("density_method matching ignores case and accepts partial names", {
       attr(hypothesis_BF(fit, "x = 0.1", density_method = "kde", seed = 1), "raw_log_BF"),
       attr(hypothesis_BF(fit, "x = 0.1", seed = 1), "raw_log_BF")
     )
-    # 'n' selects 'normal' only while it is the only registered name that starts with n
+    # 'n' selects 'normal' only while it is the only backend name that starts with n
     expect_error(hypothesis_BF(fit, "x = 0.1", density_method = "zz"), "must be one of")
   })
 
@@ -511,7 +512,7 @@ test_that("an ordinate backend attaches ordinates that the draws evaluate", {
                                          data.frame(method = "toy", n = 1L)
                                        })
   with_toy_backend(toy, {
-    registered <- hypothesis_density_backends()
+    registered <- hypothesis_density_backends(hypothesis_provider(fit))
     expect_identical(registered$policy[[match("toyNormal", registered$name)]]$error,
                      c(0.025, 0.05))
     toy_table <- hypothesis_BF(fit, "x = 0.1", density_method = "toyNormal", seed = 1)
@@ -830,6 +831,7 @@ test_that("a marginal-means provider is tested on its stored marginal inference"
       provider <- list(
         kind = "marginal_means", object = object, build = "BayesTools",
         refit_class = NULL, caller = "toy()", ordinate_label = "toy ordinates",
+        density_backends = list(.hypothesis_model_toy_backend()),
         density_methods = c("KDE", "toyNormal"),
         inference = list(averaged = list(f = levels), conditional = list(f = levels)),
         model_averaged = FALSE, capability_object = "source",
@@ -938,6 +940,7 @@ test_that("a marginal-means provider is tested on its stored marginal inference"
     provider <- list(
       kind = "marginal_means", object = object, build = "BayesTools",
       refit_class = NULL, caller = "toy()", ordinate_label = "toy ordinates",
+      density_backends = list(.hypothesis_model_toy_backend()),
       density_methods = c("KDE", "toyNormal"),
       inference = list(averaged = list(f = levels), conditional = list(f = levels)),
       model_averaged = FALSE, capability_object = "source",
@@ -1628,7 +1631,6 @@ test_that("the exported helpers of the engine describe formula coefficients", {
   expect_equal(posterior_fitted_linear_weights(levels$B, weights), weights)
   expect_null(posterior_linear_weight_space(as_mixed_posteriors(fit, "mu_x")$mu_x))
 
-  expect_null(hypothesis_cache_clear())
   expect_s3_class(hypothesis_BF(fit, "x > 0", seed = 1), "BayesTools_hypothesis_BF")
 
 })
@@ -1646,12 +1648,7 @@ test_that("the eligibility table lists what the engine tests", {
   factor_rows <- quantities[quantities$parameter == "mu_f", ]
   expect_true(all(factor_rows$bracket == "mu_f[level]"))
   expect_true(all(factor_rows$contrast_test))
-  # the methods of the backends of BayesTools (backends of other packages that
-  # are registered in the session are listed next to them)
-  registered <- hypothesis_density_backends()
-  own        <- registered$name[!is.na(registered$package) & registered$package == "BayesTools"]
-  listed     <- lapply(strsplit(quantities$point_test_methods, ", ", fixed = TRUE), intersect, own)
-  expect_true(all(vapply(listed, identical, logical(1), y = "KDE")))
+  expect_true(all(quantities$point_test_methods == "KDE"))
   expect_identical(sort(unique(quantities$component)), c("model", "mu"))
   expect_true(all(c("x", "(mu) x", "mu_x") %in% quantities$alias))
   expect_warning(hypothesis_quantities(fit, nonsense = 1), "Unused argument")
@@ -1662,54 +1659,31 @@ test_that("the eligibility table lists what the engine tests", {
 
 
 # ---------------------------------------------------------------------------- #
-# The session cache of plans
+# Request-local plans
 # ---------------------------------------------------------------------------- #
 
-# The cache of an object is found by the hash of the object's whole content. The
-# objects here are plain lists: the cache does not read what it is a cache of.
-# The provider of an object names the object the cache belongs to.
 .hypothesis_model_test_cache <- function(object){
 
   .hypothesis_model_plan_cache(list(object = object))
 }
 
 
-test_that("an object has one cache, found by its content", {
+test_that("plan caches never cross requests, even for an identical provider", {
 
-  hypothesis_cache_clear()
-  withr::defer(hypothesis_cache_clear())
-  object  <- list(fit = list(draws = c(1, 2, 3)), data = "a", priors = "p")
-  copy    <- list(fit = list(draws = c(1, 2, 3)), data = "a", priors = "p")
-  other   <- list(fit = list(draws = c(1, 2, 4)), data = "a", priors = "p")
-  changed <- list(fit = list(draws = c(1, 2, 3)), data = "a", priors = "q")
-
-  cache <- .hypothesis_model_test_cache(object)
-  expect_true(is.environment(cache))
-  expect_identical(.hypothesis_model_test_cache(object), cache)
-  expect_identical(.hypothesis_model_test_cache(copy), cache)
-  # other draws, or other priors, are other objects
-  expect_false(identical(.hypothesis_model_test_cache(other), cache))
-  expect_false(identical(.hypothesis_model_test_cache(changed), cache))
-  # without an object the cache is that of the call
-  expect_false(identical(.hypothesis_model_plan_cache(), .hypothesis_model_plan_cache()))
-  expect_false(isTRUE(.hypothesis_model_plan_cache()[[".bounded"]]))
+  provider <- list(object = list(a = 1))
+  cache <- .hypothesis_model_plan_cache(provider)
+  cache$entry <- "first"
+  again <- .hypothesis_model_plan_cache(provider)
+  expect_null(again$entry)
+  expect_false(identical(again, cache))
   expect_true(isTRUE(cache[[".bounded"]]))
-
-  # an object that cannot be hashed has the cache of its call only
-  local_mocked_bindings(
-    hash = function(x, ...) stop("cannot hash"),
-    .package = "rlang"
-  )
-  expect_false(identical(.hypothesis_model_test_cache(object),
-                         .hypothesis_model_test_cache(object)))
+  expect_false(identical(.hypothesis_model_plan_cache(), .hypothesis_model_plan_cache()))
 
 })
 
 
-test_that("a plan is computed once per object, statement and arguments", {
+test_that("a plan is computed once per request, statement and arguments", {
 
-  hypothesis_cache_clear()
-  withr::defer(hypothesis_cache_clear())
   builds <- 0L
   build  <- function(){
     builds <<- builds + 1L
@@ -1735,10 +1709,8 @@ test_that("a plan is computed once per object, statement and arguments", {
 })
 
 
-test_that("the cache of an object keeps a bounded number of entries and no entry above its size", {
+test_that("a request cache keeps a bounded number of entries and no entry above its size", {
 
-  hypothesis_cache_clear()
-  withr::defer(hypothesis_cache_clear())
   cache <- .hypothesis_model_test_cache(list(a = 1))
   limit <- .hypothesis_model_plan_cache_limit()
   for(i in seq_len(limit + 5L)){
@@ -1778,25 +1750,6 @@ test_that("the cache of an object keeps a bounded number of entries and no entry
 })
 
 
-test_that("the package keeps the caches of a few objects, the oldest out", {
-
-  hypothesis_cache_clear()
-  withr::defer(hypothesis_cache_clear())
-  limit    <- .hypothesis_model_plan_registry_limit()
-  objects  <- lapply(seq_len(limit + 2L), function(i) list(draws = i))
-  caches   <- lapply(objects, .hypothesis_model_test_cache)
-  registry <- setdiff(ls(.hypothesis_model_plan_registry, all.names = TRUE), ".order")
-  expect_length(registry, limit)
-  # the last objects' caches are kept and found again; the first is new again
-  expect_identical(.hypothesis_model_test_cache(objects[[limit + 2L]]), caches[[limit + 2L]])
-  expect_false(identical(.hypothesis_model_test_cache(objects[[1L]]), caches[[1L]]))
-
-  hypothesis_cache_clear()
-  expect_length(ls(.hypothesis_model_plan_registry, all.names = TRUE), 0L)
-
-})
-
-
 # The number of plans `expr` builds.
 .hypothesis_model_test_plan_builds <- function(expr){
 
@@ -1815,7 +1768,7 @@ test_that("the package keeps the caches of a few objects, the oldest out", {
 }
 
 
-test_that("hypothesis_BF() and hypothesis_quantities() build the plan of a statement once per fit", {
+test_that("hypothesis_BF() and hypothesis_quantities() share plans only within each call", {
 
   fit      <- .hypothesis_model_test_fit()
   provider <- hypothesis_provider(fit)
@@ -1824,12 +1777,11 @@ test_that("hypothesis_BF() and hypothesis_quantities() build the plan of a state
   entry    <- as.list(entries[entries$parameter == "mu_x", setdiff(names(entries), "aliases"),
                               drop = FALSE])
   statement <- paste0("`", .hypothesis_model_quantities_reference_root(metadata, entry), "` = 0")
+  cache <- .hypothesis_model_plan_cache(provider)
   plan_of   <- function(...){
-    .hypothesis_model_plans(provider, statement, component = entry$component,
+    .hypothesis_model_plans(provider, statement, component = entry$component, cache = cache,
                             metadata = metadata, ...)[[1L]]
   }
-  hypothesis_cache_clear()
-  withr::defer(hypothesis_cache_clear())
 
   first <- .hypothesis_model_test_plan_builds(plan_of())
   expect_identical(first$builds, 1L)
@@ -1843,20 +1795,19 @@ test_that("hypothesis_BF() and hypothesis_quantities() build the plan of a state
 
   # hypothesis_quantities() plans every statement of the fit once, the statement
   # above among them, and once again for the next call
-  hypothesis_cache_clear()
   quantities <- .hypothesis_model_test_plan_builds(hypothesis_quantities(fit))
   expect_gt(quantities$builds, 1L)
   expect_identical(.hypothesis_model_test_plan_builds(plan_of())$builds, 0L)
   repeated <- .hypothesis_model_test_plan_builds(hypothesis_quantities(fit))
-  expect_identical(repeated$builds, 0L)
+  expect_identical(repeated$builds, quantities$builds)
   expect_identical(repeated$value, quantities$value)
 
-  # and so does hypothesis_BF(), which reads the plan the method above kept
+  # A separate public call builds its own plan.
   call <- .hypothesis_model_test_plan_builds(suppressWarnings(tryCatch(
     hypothesis_BF(fit, statement, namespace = entry$component, seed = 1),
     error = function(e) e
   )))
-  expect_identical(call$builds, 0L)
+  expect_identical(call$builds, 1L)
   expect_s3_class(call$value, "BayesTools_hypothesis_BF")
 
 })
@@ -1868,10 +1819,9 @@ test_that("the results of a cache are those of a call without one", {
   metadata <- hypothesis_provider(fit)$metadata()
   entries  <- metadata$entries
   run <- function(cached){
-    hypothesis_cache_clear()
     with_mocked_bindings(
       {
-        # each statement twice: the second time from the cache
+        # Compare repeated public calls with and without request-local caching.
         statements <- lapply(seq_len(nrow(entries)), function(i){
           entry     <- as.list(entries[i, setdiff(names(entries), "aliases"), drop = FALSE])
           statement <- paste0(
@@ -1890,12 +1840,11 @@ test_that("the results of a cache are those of a call without one", {
       .hypothesis_model_plan_cache = if(cached){
         .hypothesis_model_plan_cache
       }else{
-        function(provider = NULL) new.env(parent = emptyenv())
+        function(provider = NULL) NULL
       },
       .package = "BayesTools"
     )
   }
-  withr::defer(hypothesis_cache_clear())
   cached   <- run(TRUE)
   uncached <- run(FALSE)
   expect_identical(cached, uncached)
@@ -3036,21 +2985,10 @@ test_that("different level expressions with equal fitted weights are separate gr
   draws <- cbind(fixed, sds, correlation, cholesky)
 
   chains  <- coda::mcmc.list(coda::mcmc(draws))
-  carrier <- .parameter_catalog_test_fit(
+  .parameter_catalog_test_fit(
     chains, compiled$prior_list,
     list(mu = compiled$formula_design), list(mu = compiled$formula_scale)
   )
-  fit <- structure(
-    list(mcmc = chains, sample = n,
-         monitor = colnames(draws)),
-    class = "BayesTools_fit"
-  )
-  for(name in c("prior_list", "formula_design", "formula_scale", "parameter_map")){
-    attr(fit, name) <- attr(carrier, name)
-  }
-  fit <- .bt_attach_draw_geometry(fit)
-
-  .bt_attach_fit_contract(fit)
 }
 
 # The log Bayes factor of the point statement 'q = value' for the draws of a
@@ -3069,10 +3007,7 @@ test_that("different level expressions with equal fitted weights are separate gr
   parameter_catalog_resolve(parameter_catalog(fit), name)
 }
 
-# The fit as a model whose density methods are those of the backends of
-# BayesTools: the refusals of backends that other packages register in the
-# session are not listed in its eligibility
-# table.
+# A provider with an explicit built-in method list.
 .hypothesis_model_test_own_methods <- function(fit){
 
   registered <- hypothesis_density_backends()
@@ -3291,7 +3226,7 @@ test_that("the support and the Bayes factors of a standardized coefficient are t
 })
 
 
-test_that("method refusals follow the evaluation method of a registered draws backend", {
+test_that("method refusals follow the evaluation method of a provider's draws backend", {
 
   # the exponential of a linear combination of the fitted coefficients is
   # tested with KDE only
@@ -3490,21 +3425,10 @@ test_that("the messages name the argument that the provider selects the componen
   )
 
   chains  <- coda::mcmc.list(coda::mcmc(draws))
-  carrier <- .parameter_catalog_test_fit(
+  .parameter_catalog_test_fit(
     chains, compiled$prior_list,
     list(mu = compiled$formula_design), list(mu = compiled$formula_scale)
   )
-  fit <- structure(
-    list(mcmc = chains, sample = n,
-         monitor = colnames(draws)),
-    class = "BayesTools_fit"
-  )
-  for(name in c("prior_list", "formula_design", "formula_scale", "parameter_map")){
-    attr(fit, name) <- attr(carrier, name)
-  }
-  fit <- .bt_attach_draw_geometry(fit)
-
-  .bt_attach_fit_contract(fit)
 }
 
 

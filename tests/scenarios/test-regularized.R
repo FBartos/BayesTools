@@ -30,11 +30,17 @@ testthat::test_that("Shrinkage of Swiss fertility predictors", {
   ### Ridge ----
   # The intercept has its own Normal prior. All slopes share the global scale.
   fit_ridge <- scenario_fit("fit_ridge", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = slopes), formula_data_list = list(mu = dat),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        shrinkage = prior_regularized("ridge", scale = global))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 89211)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = slopes, data = dat,
+          priors = list(intercept = intercept,
+            shrinkage = prior_regularized("ridge", scale = global))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 89211
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 238354864)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -58,7 +64,7 @@ testthat::test_that("Shrinkage of Swiss fertility predictors", {
   stan_names <- setNames(c("alpha", sprintf("beta[%d]", seq_along(predictors)), "tau"), parameters)
 
   draws_ridge <- list(
-    BayesTools = scenario_draws(jags_ridge$mcmc, jags_names),
+    BayesTools = scenario_draws(coda::as.mcmc.list(jags_ridge), jags_names),
     RStan = scenario_draws(rstan::As.mcmc.list(stan_ridge), stan_names))
   scenario_comparison("comparison-ridge", parameters, posteriors = draws_ridge,
                       main = "Swiss fertility: ridge", show_table = TRUE)
@@ -78,11 +84,17 @@ testthat::test_that("Shrinkage of Swiss fertility predictors", {
 
   ### Lasso ----
   fit_lasso <- scenario_fit("fit_lasso", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = slopes), formula_data_list = list(mu = dat),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        shrinkage = prior_regularized("lasso", scale = global))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 89211)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = slopes, data = dat,
+          priors = list(intercept = intercept,
+            shrinkage = prior_regularized("lasso", scale = global))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 89211
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 256602512)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -101,7 +113,7 @@ testthat::test_that("Shrinkage of Swiss fertility predictors", {
   scenario_text("stan-estimates-lasso", round(rstan::summary(stan_lasso, pars = c("alpha", "beta", "tau"))$summary, 3))
 
   draws_lasso <- list(
-    BayesTools = scenario_draws(jags_lasso$mcmc, jags_names),
+    BayesTools = scenario_draws(coda::as.mcmc.list(jags_lasso), jags_names),
     RStan = scenario_draws(rstan::As.mcmc.list(stan_lasso), stan_names))
   scenario_comparison("comparison-lasso", parameters, posteriors = draws_lasso,
                       main = "Swiss fertility: lasso", show_table = TRUE)
@@ -144,11 +156,17 @@ testthat::test_that("Shrinkage of Swiss fertility predictors", {
 
   ### Horseshoe ----
   fit_horseshoe <- scenario_fit("fit_horseshoe", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = slopes), formula_data_list = list(mu = dat),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        shrinkage = prior_regularized("horseshoe", scale = global))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 89211)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = slopes, data = dat,
+          priors = list(intercept = intercept,
+            shrinkage = prior_regularized("horseshoe", scale = global))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 89211
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 104941567)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -167,7 +185,7 @@ testthat::test_that("Shrinkage of Swiss fertility predictors", {
   scenario_text("stan-estimates-horseshoe", round(rstan::summary(stan_horseshoe, pars = c("alpha", "beta", "tau"))$summary, 3))
 
   draws_horseshoe <- list(
-    BayesTools = scenario_draws(jags_horseshoe$mcmc, jags_names),
+    BayesTools = scenario_draws(coda::as.mcmc.list(jags_horseshoe), jags_names),
     RStan = scenario_draws(rstan::As.mcmc.list(stan_horseshoe), stan_names))
   scenario_comparison("comparison-horseshoe", parameters, posteriors = draws_horseshoe,
                       main = "Swiss fertility: horseshoe", show_table = TRUE)
@@ -175,11 +193,17 @@ testthat::test_that("Shrinkage of Swiss fertility predictors", {
   ### Regularized horseshoe (finite slab) ----
   # The Student-t slab has scale 2 and four degrees of freedom.
   fit_regularized_horseshoe <- scenario_fit("fit_regularized_horseshoe", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = slopes), formula_data_list = list(mu = dat),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        shrinkage = prior_regularized("horseshoe", scale = global, slab_scale = 2, slab_df = 4))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 89211)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = slopes, data = dat,
+          priors = list(intercept = intercept,
+            shrinkage = prior_regularized("horseshoe", scale = global, slab_scale = 2, slab_df = 4))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 89211
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 152666980)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -198,7 +222,7 @@ testthat::test_that("Shrinkage of Swiss fertility predictors", {
   scenario_text("stan-estimates-regularized_horseshoe", round(rstan::summary(stan_regularized_horseshoe, pars = c("alpha", "beta", "tau"))$summary, 3))
 
   draws_regularized_horseshoe <- list(
-    BayesTools = scenario_draws(jags_regularized_horseshoe$mcmc, jags_names),
+    BayesTools = scenario_draws(coda::as.mcmc.list(jags_regularized_horseshoe), jags_names),
     RStan = scenario_draws(rstan::As.mcmc.list(stan_regularized_horseshoe), stan_names))
   scenario_comparison("comparison-regularized_horseshoe", parameters, posteriors = draws_regularized_horseshoe,
                       main = "Swiss fertility: horseshoe with a finite slab", show_table = TRUE)

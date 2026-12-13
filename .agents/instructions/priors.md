@@ -818,7 +818,7 @@ nonzero weight on the flat location prior, which no other weighted prior
 reads, is atom-free with the support of the real line
 (`.bt_formula_improper_continuous_rows()`): the original-scale intercept of a
 standardized formula plots, and a prior overlay warns
-(`BayesTools_prior_curve_unavailable`; `plot_models()` omits the prior
+(`BayesTools_prior_curve_unavailable`; `plot_ensemble_models()` omits the prior
 summaries with the same class). Admitted places: a plain scalar of
 `prior_list` and a formula intercept of the location type; every other place
 is refused before JAGS with `BayesTools_prior_improper_unsupported` (fields

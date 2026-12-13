@@ -6,6 +6,9 @@
 #'
 #' @details
 #' \code{summary_models()} summarizes the models in an ensemble.
+#' \code{plot_models()} plots results for a model and \code{interpret()}
+#' describes its results. For a list of separately fitted models, use
+#' [plot_ensemble_models()] and [interpret_ensemble()].
 #' \code{log_lik()} extracts log likelihoods and \code{marginal_means()}
 #' computes marginal means. \code{plot_diagnostic()} plots diagnostics.
 #' \code{add_marglik()}, \code{add_loo()} and \code{add_waic()} add marginal
@@ -20,21 +23,19 @@
 #' plot, an updated fit or influence measures, depending on the generic
 #' and the model class.
 #'
-#' @seealso [interpret()], [plot_models()]
 #' @name model_generics
 NULL
 
-# A named legacy first argument can leave the generic dispatching on
-# positional samples. Preserve the old match unless the class supplies a
-# method of its own, in which case that name belongs to the method.
-.bt_legacy_ensemble_call <- function(generic, first, object, named, envir){
+#' @rdname model_generics
+#' @export
+interpret <- function(object, ...){
+  UseMethod("interpret")
+}
 
-  named <- as.character(named)
-  if(!any(nzchar(named) & startsWith(first, named))) return(FALSE)
-  if(missing(object) || !is.object(object)) return(TRUE)
-  !any(vapply(class(object), function(cls){
-    !is.null(utils::getS3method(generic, cls, optional = TRUE, envir = envir))
-  }, logical(1)))
+#' @rdname model_generics
+#' @export
+plot_models <- function(x, ...){
+  UseMethod("plot_models")
 }
 
 #' @rdname model_generics

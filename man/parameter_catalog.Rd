@@ -43,7 +43,8 @@ parameter_prior_density(object, selection, ...)
   selection,
   n_grid = .prior_linear_density_default_grid(),
   tail_prob = .prior_linear_density_tail_prob(),
-  ...
+  ...,
+  conditional = FALSE
 )
 
 parameter_transform(object, selection)
@@ -163,6 +164,8 @@ ordered sources raise \code{BayesTools_ordered_coordinates_unavailable}.}
 
 \item{n_grid}{number of grid points used for deterministic induced prior
 densities.}
+
+\item{conditional}{Whether to restrict the prior law to the selected quantity's inclusion event.}
 
 \item{tail_prob}{probability omitted from each continuous source-prior tail
 when constructing a finite numerical grid.}

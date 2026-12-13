@@ -763,7 +763,8 @@
   constants <- .bt_formula_bridge_state_constants(lapply(parameters, function(name){
     list(formula_scale = .bt_apply_modifiers_formula_scale(fit, name))
   }))
-  data <- if(inherits(fit, "BayesTools_draws_view")) fit[["original_fit"]][["data"]] else fit[["data"]]
+  owner <- if(inherits(fit, "BayesTools_draws_view")) fit[["original_fit"]] else fit
+  data <- if(inherits(owner, "bt_fit")) bt_execution(owner)$data else owner[["data"]]
   for(name in setdiff(names(data), names(constants))){
     value <- data[[name]]
     if(is.numeric(value) && length(value) == 1L && is.null(dim(value)) && is.finite(value)){
@@ -1224,7 +1225,7 @@
     return(TRUE)
   }
   if(inherits(x, c("BayesTools_fit", "runjags"))){
-    return(.bt_apply_modifiers_marked(x[["mcmc"]]))
+    return(.bt_apply_modifiers_marked(.bt_chains(x)))
   }
   if(is.list(x)){
     for(element in unclass(x)){

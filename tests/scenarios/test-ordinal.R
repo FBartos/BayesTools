@@ -51,37 +51,61 @@ testthat::test_that("Ordered-factor predictors for the Gun and cake data", {
 
   gun <- list()
   gun[["ordered"]] <- scenario_fit("fit_gun_ordered", {
-    fit <- JAGS_fit(gun_likelihood, gun_data, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ Method + Physique + (1 | Team)), formula_data_list = list(mu = Gun),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, Method = meandif_prior, Physique = prior_ordered(unit_prior))),
-                    formula_random_prior_list = list(mu = prior_random(Team = random_block(sd = unit_sd_prior))),
-                    chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = gun_likelihood, data = gun_data, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Method + Physique + (1 | Team), data = Gun,
+          priors = list(intercept = unit_prior, Method = meandif_prior, Physique = prior_ordered(unit_prior)),
+          random = prior_random(Team = random_block(sd = unit_sd_prior))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = gun_marglik(fit))
   })
   gun[["unordered"]] <- scenario_fit("fit_gun_unordered", {
-    fit <- JAGS_fit(gun_likelihood, gun_data, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ Method + Physique + (1 | Team)), formula_data_list = list(mu = Gun),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, Method = meandif_prior, Physique = meandif_prior)),
-                    formula_random_prior_list = list(mu = prior_random(Team = random_block(sd = unit_sd_prior))),
-                    chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = gun_likelihood, data = gun_data, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Method + Physique + (1 | Team), data = Gun,
+          priors = list(intercept = unit_prior, Method = meandif_prior, Physique = meandif_prior),
+          random = prior_random(Team = random_block(sd = unit_sd_prior))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = gun_marglik(fit))
   })
   gun[["null"]] <- scenario_fit("fit_gun_null", {
-    fit <- JAGS_fit(gun_likelihood, gun_data, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ Method + (1 | Team)), formula_data_list = list(mu = Gun),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, Method = meandif_prior)),
-                    formula_random_prior_list = list(mu = prior_random(Team = random_block(sd = unit_sd_prior))),
-                    chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = gun_likelihood, data = gun_data, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Method + (1 | Team), data = Gun,
+          priors = list(intercept = unit_prior, Method = meandif_prior),
+          random = prior_random(Team = random_block(sd = unit_sd_prior))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = gun_marglik(fit))
   })
   # spike-and-slab on the ordered total: one fit includes or excludes physique
   fit_gun_spike <- scenario_fit("fit_gun_spike", {
-    JAGS_fit(gun_likelihood, gun_data, prior_list = list(sigma = unit_sd_prior),
-             formula_list = list(mu = ~ Method + Physique + (1 | Team)), formula_data_list = list(mu = Gun),
-             formula_prior_list = list(mu = list(intercept = unit_prior, Method = meandif_prior,
-                                                 Physique = prior_ordered(prior_spike_and_slab(unit_prior)))),
-             formula_random_prior_list = list(mu = prior_random(Team = random_block(sd = unit_sd_prior))),
-             chains = 4, adapt = 1000, burnin = 2000, sample = 20000, seed = 1)
+    bt_fit(
+      bt_model(
+        syntax = gun_likelihood, data = gun_data, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Method + Physique + (1 | Team), data = Gun,
+          priors = list(intercept = unit_prior, Method = meandif_prior,
+                                              Physique = prior_ordered(prior_spike_and_slab(unit_prior))),
+          random = prior_random(Team = random_block(sd = unit_sd_prior))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 2000, sample = 20000, seed = 1
+    )
   })
 
   # brms: mo() with D = 2 increments, so b ~ N(0, 1/2) gives the N(0, 1)
@@ -253,28 +277,46 @@ testthat::test_that("Ordered-factor predictors for the Gun and cake data", {
   }
   cake_fits <- list()
   cake_fits[["ordered"]] <- scenario_fit("fit_cake_ordered", {
-    fit <- JAGS_fit(cake_likelihood, cake_data, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ recipe + temperature_f + (1 | block)), formula_data_list = list(mu = cake),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, recipe = meandif_prior, temperature_f = prior_ordered(unit_prior))),
-                    formula_random_prior_list = list(mu = prior_random(block = random_block(sd = unit_sd_prior, parameterization = "mean_centered"))),
-                    chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = cake_likelihood, data = cake_data, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ recipe + temperature_f + (1 | block), data = cake,
+          priors = list(intercept = unit_prior, recipe = meandif_prior, temperature_f = prior_ordered(unit_prior)),
+          random = prior_random(block = random_block(sd = unit_sd_prior, parameterization = "mean_centered"))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = cake_marglik(fit))
   })
   cake_fits[["unordered"]] <- scenario_fit("fit_cake_unordered", {
-    fit <- JAGS_fit(cake_likelihood, cake_data, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ recipe + temperature_f + (1 | block)), formula_data_list = list(mu = cake),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, recipe = meandif_prior, temperature_f = meandif_prior)),
-                    formula_random_prior_list = list(mu = prior_random(block = random_block(sd = unit_sd_prior, parameterization = "mean_centered"))),
-                    chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = cake_likelihood, data = cake_data, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ recipe + temperature_f + (1 | block), data = cake,
+          priors = list(intercept = unit_prior, recipe = meandif_prior, temperature_f = meandif_prior),
+          random = prior_random(block = random_block(sd = unit_sd_prior, parameterization = "mean_centered"))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = cake_marglik(fit))
   })
   cake_fits[["linear"]] <- scenario_fit("fit_cake_linear", {
-    fit <- JAGS_fit(cake_likelihood, cake_data, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ recipe + temp + (1 | block)), formula_data_list = list(mu = cake),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, recipe = meandif_prior, temp = unit_prior)),
-                    formula_scale_list = list(mu = list(temp = TRUE)),
-                    formula_random_prior_list = list(mu = prior_random(block = random_block(sd = unit_sd_prior, parameterization = "mean_centered"))),
-                    chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = cake_likelihood, data = cake_data, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ recipe + temp + (1 | block), data = cake,
+          priors = list(intercept = unit_prior, recipe = meandif_prior, temp = unit_prior),
+          random = prior_random(block = random_block(sd = unit_sd_prior, parameterization = "mean_centered")),
+          scale = list(temp = TRUE)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 2000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = cake_marglik(fit))
   })
 

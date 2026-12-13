@@ -5,6 +5,7 @@
 \alias{JAGS_diagnostics_density}
 \alias{JAGS_diagnostics_autocorrelation}
 \alias{JAGS_diagnostics_trace}
+\alias{bt_draw_diagnostic}
 \title{Plot diagnostics of a 'JAGS' model}
 \usage{
 JAGS_diagnostics(
@@ -23,8 +24,11 @@ JAGS_diagnostics(
   formula_prefix = TRUE,
   ...,
   statistic = "value",
-  batch_size = NULL
+  batch_size = NULL,
+  as_data = FALSE
 )
+
+bt_draw_diagnostic(data, plot_type = "base", ...)
 
 JAGS_diagnostics_density(
   fit,
@@ -119,7 +123,9 @@ printed}
 \item{formula_prefix}{whether the parameter prefix from formula should
 be printed. Defaults to \code{TRUE}.}
 
-\item{...}{additional arguments}
+\item{...}{named graphical arguments. For prepared plots, use \code{col},
+\code{lwd}, \code{lty}, \code{main}, \code{xlab}, \code{ylab}, or the
+\code{cex.} and \code{col.} options for axis, lab and main.}
 
 \item{statistic}{trace quantity. \code{"value"} shows parameter draws.
 \code{"inclusion"} shows the fraction of each batch in the declared
@@ -141,9 +147,17 @@ trace. An explicit width keeps the final partial batch. By default the
 shortest chain is divided into approximately the square root of its length
 in balanced batches; longer chains use the same approximate width.
 Switching needs at least two draws per batch and chain.}
+
+\item{as_data}{if true, return the computed panels and style without drawing.}
+
+\item{data}{panels prepared with \code{as_data = TRUE}.}
 }
 \value{
-\code{diagnostics} returns either \code{NULL} if \code{plot_type = "base"}
+With \code{as_data = TRUE}, a list of panels, one per coordinate,
+with separate chains and their plotting ranges. A fixed parameter gives an
+empty list of panels. Save the result with \code{saveRDS()} and render it
+with \code{bt_draw_diagnostic()} without the fitted model.
+Drawing returns either \code{NULL} if \code{plot_type = "base"}
 or an object/list of objects (depending on the number of parameters to be plotted)
 of class 'ggplot' if \code{plot_type = "ggplot"}.
 }

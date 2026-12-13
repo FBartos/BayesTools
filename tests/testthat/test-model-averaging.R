@@ -70,7 +70,7 @@ source(testthat::test_path("common-functions.R"))
   )
   if (!is.matrix(samples)) {
     samples <- matrix(samples, ncol = 1)
-    colnames(samples) <- fit$monitor
+    colnames(samples) <- bt_execution(fit)$monitor
   }
 
   as.matrix(samples)
@@ -686,7 +686,7 @@ test_that("as_mixed_posteriors works correctly with BayesTools_fit objects", {
   current_samples <- suppressWarnings(coda::as.mcmc(fit_simple_normal))
   if (!is.matrix(current_samples)) {
     current_samples <- matrix(current_samples, ncol = 1)
-    colnames(current_samples) <- fit_simple_normal$monitor
+    colnames(current_samples) <- bt_execution(fit_simple_normal)$monitor
   }
 
   expect_equal(as.numeric(mixed$m), as.numeric(current_samples[, "m"]))

@@ -1289,7 +1289,7 @@ marginal_posterior <- function(samples, parameter, formula = NULL, at = NULL, pr
       .bt_posterior_transformation(transformation, transformation_arguments)
     )
   }
-  return(marginal_posterior_samples)
+  .bt_bind_marginals(marginal_posterior_samples, samples)
 }
 
 # Mixed posteriors transformed by posterior_transform() carry the prior of

@@ -78,7 +78,7 @@ skip_if_not_installed("bridgesampling")
 }
 
 .orbit_cert_draws <- function(fit, columns){
-  lapply(fit$mcmc, function(chain) as.matrix(chain)[, columns, drop = FALSE])
+  lapply(coda::as.mcmc.list(fit), function(chain) as.matrix(chain)[, columns, drop = FALSE])
 }
 
 # The standardized difference of the mean of an indicator (or any) series,
@@ -97,7 +97,7 @@ skip_if_not_installed("bridgesampling")
 # flags (a unit is open when its allocation is positive), r, and T.
 .orbit_cert_state <- function(fit, units = 3L){
   allocation <- paste0("mu_R2_allocation[", seq_len(units), "]")
-  lapply(fit$mcmc, function(chain){
+  lapply(coda::as.mcmc.list(fit), function(chain){
     chain <- as.matrix(chain)
     list(open = chain[, allocation, drop = FALSE] > 0, r = chain[, "mu_R2_variable"], T = chain[, "mu_R2"])
   })
@@ -306,7 +306,7 @@ test_that("a prior-only fit with two absent units of unequal shapes keeps the la
 .orbit_cert_compare_means <- function(on, off, columns, label){
   for(column in columns){
     m <- vapply(list(on, off), function(fit){
-      series <- lapply(fit$mcmc, function(chain) as.numeric(as.matrix(chain)[, column]))
+      series <- lapply(coda::as.mcmc.list(fit), function(chain) as.numeric(as.matrix(chain)[, column]))
       values <- unlist(series)
       ess <- sum(coda::effectiveSize(coda::mcmc.list(lapply(series, coda::mcmc))))
       c(mean(values), stats::sd(values) / sqrt(max(ess, 1)))
@@ -391,17 +391,17 @@ test_that("without a policy, and under 'default' for a budget the rule does not 
     none <- fit(NULL)
     stock <- without_rule(fit("default"))
     default <- fit("default")
-    expect_false(grepl("dbt_r2_orbit", none$model, fixed = TRUE), label = name)
+    expect_false(grepl("dbt_r2_orbit", bt_execution(none)$model, fixed = TRUE), label = name)
     expect_false(any(startsWith(none$samplers$Sampler, "BayesTools::")), label = name)
     expect_null(attr(none, "sampler_declarations", exact = TRUE))
     expect_identical(.orbit_cert_comparable(none), .orbit_cert_comparable(stock), label = name)
 
     # under the rule: one marker line more, the core's nodes sampled by the
     # owner, and every other node by the sampler it has without the rule
-    lines <- strsplit(default$model, "\n", fixed = TRUE)[[1L]]
+    lines <- strsplit(bt_execution(default)$model, "\n", fixed = TRUE)[[1L]]
     marker <- grepl("dbt_r2_orbit", lines, fixed = TRUE)
     expect_identical(sum(marker), 1L, label = name)
-    expect_identical(paste0(paste(lines[!marker], collapse = "\n"), "\n"), none$model, label = name)
+    expect_identical(paste0(paste(lines[!marker], collapse = "\n"), "\n"), bt_execution(none)$model, label = name)
     expect_setequal(.orbit_cert_owner_nodes(default), .orbit_cert_owned)
     owned <- default$samplers$Sampler == "BayesTools::R2Orbit"
     others <- !.orbit_cert_nodes(none$samplers$Node) %in% .orbit_cert_owned
@@ -496,7 +496,7 @@ test_that("without a policy, and under 'default' for a budget the rule does not 
 
 # The draws of both formulas rebuilt from the fit's draws with its design.
 .orbit_cert_mixed_draws <- function(fit){
-  draws <- as.matrix(fit$mcmc)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
   attr(draws, "formula_design") <- attr(fit, "formula_design", exact = TRUE)
   inputs <- .orbit_cert_mixed_inputs
   lapply(c(mu = "mu", nu = "nu"), function(parameter){
@@ -539,7 +539,7 @@ test_that("a fit under the rule passes extension, parallel workers, bridge sampl
     # one move per iteration of each chain: adaptation, burn-in (with any
     # extension of the readiness check) and sampling; every move is an orbit
     # move (the absent unit is always closed, the others always open)
-    expect_identical(.orbit_cert_moves(orbit), 2 * (500 + fit$burnin + fit$sample), label = name)
+    expect_identical(.orbit_cert_moves(orbit), 2 * (500 + bt_execution(fit)$burnin + bt_execution(fit)$sample), label = name)
     expect_identical(orbit$moves_orbit, .orbit_cert_moves(orbit), label = name)
 
     # the extension continues the move, one per iteration of each chain: the
@@ -553,16 +553,16 @@ test_that("a fit under the rule passes extension, parallel workers, bridge sampl
                      label = name)
     .orbit_cert_partition(extended_orbit, paste(name, "extension"))
     expect_identical(attr(extended, "sampler_policy", exact = TRUE), record, label = name)
-    expect_identical(extended$model, fit$model, label = name)
+    expect_identical(bt_execution(extended)$model, bt_execution(fit)$model, label = name)
 
     # the draw rebuilds and the catalog draws
     rebuilt <- .orbit_cert_mixed_draws(fit)
     for(parameter in names(rebuilt)){
       expect_identical(colnames(rebuilt[[parameter]]), colnames(none_draws[[parameter]]), label = name)
-      expect_identical(nrow(rebuilt[[parameter]]), nrow(as.matrix(fit$mcmc)), label = name)
+      expect_identical(nrow(rebuilt[[parameter]]), nrow(as.matrix(coda::as.mcmc.list(fit))), label = name)
     }
     full <- parameter_draws(fit, parameter_catalog_resolve(parameter_catalog(fit), alias = "R2{full}"))
-    expect_identical(as.numeric(as.matrix(full)), unname(as.matrix(fit$mcmc)[, "mu_R2_full"]), label = name)
+    expect_identical(as.numeric(as.matrix(full)), unname(as.matrix(coda::as.mcmc.list(fit))[, "mu_R2_full"]), label = name)
   }
 
   # bridge sampling with the formula rebuild (which checks the record), with
@@ -933,7 +933,7 @@ test_that("a core that an observed sum or dsum constrains is declined, and the s
     expect_identical(record$reason, "a node of the core is a parent of an observed sum", label = name)
     expect_identical(record$proposals, 0, label = name)
     # the draws of this run: their spread in each chain and their mean
-    series <- lapply(current$mcmc, function(chain) utils::tail(as.numeric(as.matrix(chain)[, "mu_R2_full"]), 3000L))
+    series <- lapply(coda::as.mcmc.list(current), function(chain) utils::tail(as.numeric(as.matrix(chain)[, "mu_R2_full"]), 3000L))
     expect_true(all(vapply(series, stats::sd, numeric(1)) > 0.15), label = name)
     expect_lt(abs(.orbit_cert_z(series, 0.4)), .orbit_cert_bound, label = name)
   }
@@ -966,7 +966,7 @@ test_that("a core that an observed sum or dsum constrains is declined, and the s
     expect_identical(record$status, "declined", label = name)
     expect_identical(record$reason, "a node of the core is a parent of an observed sum", label = name)
     expect_identical(record$proposals, 0, label = name)
-    series <- lapply(current$mcmc, function(chain) utils::tail(as.numeric(as.matrix(chain)[, "outside_share"]), 3000L))
+    series <- lapply(coda::as.mcmc.list(current), function(chain) utils::tail(as.numeric(as.matrix(chain)[, "outside_share"]), 3000L))
     expect_true(all(vapply(series, stats::sd, numeric(1)) > 0.12), label = name)
     expect_lt(abs(.orbit_cert_z(series, 2 / 3)), .orbit_cert_bound, label = name)
     for(level in c(0.1, 0.9)){
@@ -1002,7 +1002,7 @@ test_that("a fit assembled from JAGS_formula() output owns its core and extends"
                   restarts = 1, max_extend = 1)
   extended <- JAGS_extend(fit, autofit_control = control, silent = TRUE)
   expect_false(inherits(extended, "error"))
-  expect_identical(nrow(as.matrix(extended$mcmc)), 180L)
+  expect_identical(nrow(as.matrix(coda::as.mcmc.list(extended))), 180L)
   expect_identical(attr(extended, "sampler_policy"), attr(fit, "sampler_policy"))
   expect_gt(.orbit_cert_moves(attr(extended, "sampler_declarations")$r2_orbit), .orbit_cert_moves(orbit))
 })
@@ -1096,11 +1096,14 @@ test_that("a JAGS_extend() call records the extensions it returns", {
     orbit <- attr(fit, "sampler_declarations")$r2_orbit
     expect_identical(orbit$status, case)
     expect_identical(orbit$reason, if(case == "declined") .orbit_cert_sum_reason else NA_character_)
-    broken <- fit
-    broken$end_state[[1L]]$mu_intercept <- NaN
-    expect_warning(extended <- JAGS_extend(broken, autofit_control = control, silent = TRUE),
-                   "returning the last valid fit")
-    expect_identical(extended$mcmc, fit$mcmc, label = case)
+    fail_first <- function(fit, ...){
+      fit$end_state[[1L]]$mu_intercept <- NaN
+      backend_extend(fit, ...)
+    }
+    expect_warning(extended <- testthat::with_mocked_bindings(
+      JAGS_extend(fit, autofit_control = control, silent = TRUE),
+      .bt_rjags_extend = fail_first, .package = "BayesTools"), "returning the last valid fit")
+    expect_identical(coda::as.mcmc.list(extended), coda::as.mcmc.list(fit), label = case)
     expect_identical(attr(extended, "sampler_declarations")$r2_orbit, orbit, label = case)
 
     # stopped by the time limit (on a clock that reads one second) before it
@@ -1108,7 +1111,7 @@ test_that("a JAGS_extend() call records the extensions it returns", {
     timed <- testthat::with_mocked_bindings(
       JAGS_extend(fit, autofit_control = c(control, list(max_time = list(time = 0, unit = "secs"))), silent = TRUE),
       .bt_autofit_elapsed = function(start_time, max_time) c(time = 1, secs = 1), .package = "BayesTools")
-    expect_identical(timed$mcmc, fit$mcmc, label = case)
+    expect_identical(coda::as.mcmc.list(timed), coda::as.mcmc.list(fit), label = case)
     expect_identical(attr(timed, "sampler_declarations")$r2_orbit, orbit, label = case)
 
     # a successful extension and a failed second one: the draws and the
@@ -1120,7 +1123,7 @@ test_that("a JAGS_extend() call records the extensions it returns", {
     expect_warning(partial <- testthat::with_mocked_bindings(
       JAGS_extend(fit, autofit_control = twice, silent = TRUE),
       .bt_rjags_extend = fail_second, .package = "BayesTools"), "returning the last valid fit")
-    expect_identical(partial$mcmc, first$mcmc, label = case)
+    expect_identical(coda::as.mcmc.list(partial), coda::as.mcmc.list(first), label = case)
     expect_identical(attr(partial, "sampler_declarations")$r2_orbit,
                      attr(first, "sampler_declarations")$r2_orbit, label = case)
   }
@@ -1149,12 +1152,12 @@ test_that("an automatic extension that continues the model keeps its decisions a
                            data = .orbit_cert_record_cases[[case]]$data, chains = 2, sample = 300, seed = 83,
                            autofit = TRUE, autofit_control = control, runtime_report = report)
     expect_identical(nested$record$status, "owned", label = case)
-    expect_identical(nrow(fit$mcmc[[1L]]), 350L, label = case)
+    expect_identical(nrow(coda::as.mcmc.list(fit)[[1L]]), 350L, label = case)
     expect_identical(attr(fit, "adaptation")$extensions$rebuilt, FALSE, label = case)
     orbit <- attr(fit, "sampler_declarations")$r2_orbit
     expect_identical(orbit$status, case)
     expect_identical(orbit$reason, if(case == "declined") .orbit_cert_sum_reason else NA_character_)
-    expect_identical(.orbit_cert_moves(orbit), if(case == "declined") 0 else 2 * (500 + fit$burnin + 350), label = case)
+    expect_identical(.orbit_cert_moves(orbit), if(case == "declined") 0 else 2 * (500 + bt_execution(fit)$burnin + 350), label = case)
     .orbit_cert_partition(orbit, case)
   }
 })
@@ -1169,7 +1172,7 @@ test_that("an automatic extension with retained workers keeps their decline acro
       inner <- BayesTools::JAGS_fit(model_syntax = "model{\n  z ~ dnorm(m, 1)\n}\n", data = list(z = 0.2),
                                     prior_list = list(m = BayesTools::prior("normal", list(0, 1))),
                                     chains = 1, adapt = 50, burnin = 50, sample = 100, seed = 5, silent = TRUE)
-      NROW(inner$mcmc[[1L]])
+      NROW(coda::as.mcmc.list(inner)[[1L]])
     }
   }
   environment(nest) <- globalenv()

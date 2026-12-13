@@ -101,65 +101,113 @@ testthat::test_that("ToothGrowth fixed-effect linear models", {
   # bridge-sampling marginal likelihood
   fits <- list()
   fits[["null"]] <- scenario_fit("fit_null", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ 1), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = unit_prior)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ 1, data = tg,
+          priors = list(intercept = unit_prior)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit))
   })
   fits[["supp"]] <- scenario_fit("fit_supp", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ supp), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, supp = meandif_prior)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ supp, data = tg,
+          priors = list(intercept = unit_prior, supp = meandif_prior)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit))
   })
   fits[["dose"]] <- scenario_fit("fit_dose", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ dose), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, dose = unit_prior)),
-                    formula_scale_list = list(mu = list(dose = TRUE)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ dose, data = tg,
+          priors = list(intercept = unit_prior, dose = unit_prior),
+          scale = list(dose = TRUE)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit))
   })
   fits[["add"]] <- scenario_fit("fit_add", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ supp + dose), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, supp = meandif_prior, dose = unit_prior)),
-                    formula_scale_list = list(mu = list(dose = TRUE)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ supp + dose, data = tg,
+          priors = list(intercept = unit_prior, supp = meandif_prior, dose = unit_prior),
+          scale = list(dose = TRUE)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit))
   })
   fits[["full"]] <- scenario_fit("fit_full", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ supp * dose), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, supp = meandif_prior, dose = unit_prior,
-                                                        "supp:dose" = meandif_prior)),
-                    formula_scale_list = list(mu = list(dose = TRUE)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ supp * dose, data = tg,
+          priors = list(intercept = unit_prior, supp = meandif_prior, dose = unit_prior,
+                                              "supp:dose" = meandif_prior),
+          scale = list(dose = TRUE)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit))
   })
   fit_spike <- scenario_fit("fit_full_spike", {
-    JAGS_fit(likelihood, data_list, prior_list = list(sigma = unit_sd_prior),
-             formula_list = list(mu = ~ supp * dose), formula_data_list = list(mu = tg),
-             formula_prior_list = list(mu = list(intercept = unit_prior, supp = meandif_prior, dose = unit_prior,
-                                                 "supp:dose" = prior_spike_and_slab(meandif_prior))),
-             formula_scale_list = list(mu = list(dose = TRUE)),
-             chains = 4, adapt = 1000, burnin = 1000, sample = 20000, seed = 1)
+    bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ supp * dose, data = tg,
+          priors = list(intercept = unit_prior, supp = meandif_prior, dose = unit_prior,
+                                              "supp:dose" = prior_spike_and_slab(meandif_prior)),
+          scale = list(dose = TRUE)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 20000, seed = 1
+    )
   })
   fits[["factor_add"]] <- scenario_fit("fit_factor_add", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ supp + dose_f), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, supp = ortho_prior, dose_f = ortho_prior)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ supp + dose_f, data = tg,
+          priors = list(intercept = unit_prior, supp = ortho_prior, dose_f = ortho_prior)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit))
   })
   fits[["factor_full"]] <- scenario_fit("fit_factor_full", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(sigma = unit_sd_prior),
-                    formula_list = list(mu = ~ supp * dose_f), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = unit_prior, supp = ortho_prior, dose_f = ortho_prior,
-                                                        "supp:dose_f" = ortho_prior)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ supp * dose_f, data = tg,
+          priors = list(intercept = unit_prior, supp = ortho_prior, dose_f = ortho_prior,
+                                              "supp:dose_f" = ortho_prior)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit))
   })
 

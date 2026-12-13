@@ -210,7 +210,7 @@ test_that("the model-fit key hashes the package functions that the fit generator
   post_fit_code <- c(
     "marginal_inference", "mix_posteriors", "ensemble_inference",
     "plot_posterior", "plot_prior_list", "runjags_estimates_table",
-    "interpret", "hypothesis_BF",
+    "interpret", "interpret_ensemble", "hypothesis_BF",
     "parameter_prior_density", "JAGS_extend"
   )
   namespace_names <- ls(asNamespace("BayesTools"), all.names = TRUE)
@@ -787,7 +787,7 @@ test_that("the model-fit cache key follows the code, the registry, and the fitti
   # a post-fit function that no fit generator reaches leaves the cache current
   # (the first of the candidates that the generators do not reach: which
   # functions are reached is a property of the generators, not of this test)
-  candidates <- c("plot_prior_list", "hypothesis_BF", "inclusion_BF", "interpret", "mix_posteriors")
+  candidates <- c("plot_prior_list", "hypothesis_BF", "inclusion_BF", "interpret_ensemble", "mix_posteriors")
   reached <- names(.test_cache_package_function_hashes("model-fit"))
   unreached <- candidates[!paste0("package_fn_", candidates) %in% reached]
   expect_gt(length(unreached), 0L)

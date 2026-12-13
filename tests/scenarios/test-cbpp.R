@@ -39,69 +39,89 @@ testthat::test_that("cbpp binomial random herd intercepts", {
   # block used in a bridge-sampling Bayes factor also returns its marginal
   # likelihood
   herd <- scenario_fit("fit_herd", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = ~ period + (1 | herd)), formula_data_list = list(mu = cbpp),
-      formula_prior_list = list(mu = list(
-        intercept = prior("normal", list(mean = 0, sd = 2.5)),
-        period    = prior_factor("normal", list(mean = 0, sd = 1), contrast = "treatment")
-      )),
-      formula_random_prior_list = list(mu = prior_random(
-        herd = random_block(sd = prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf)))
-      )),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ period + (1 | herd), data = cbpp,
+          priors = list(
+            intercept = prior("normal", list(mean = 0, sd = 2.5)),
+            period    = prior_factor("normal", list(mean = 0, sd = 1), contrast = "treatment")
+          ),
+          random = prior_random(
+            herd = random_block(sd = prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf)))
+          )
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data_list, seed = 1))
   })
   no_period <- scenario_fit("fit_no_period", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = ~ 1 + (1 | herd)), formula_data_list = list(mu = cbpp),
-      formula_prior_list = list(mu = list(intercept = prior("normal", list(mean = 0, sd = 2.5)))),
-      formula_random_prior_list = list(mu = prior_random(
-        herd = random_block(sd = prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf)))
-      )),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ 1 + (1 | herd), data = cbpp,
+          priors = list(intercept = prior("normal", list(mean = 0, sd = 2.5))),
+          random = prior_random(
+            herd = random_block(sd = prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf)))
+          )
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data_list, seed = 1))
   })
   no_herd <- scenario_fit("fit_no_herd", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = ~ period), formula_data_list = list(mu = cbpp),
-      formula_prior_list = list(mu = list(
-        intercept = prior("normal", list(mean = 0, sd = 2.5)),
-        period    = prior_factor("normal", list(mean = 0, sd = 1), contrast = "treatment")
-      )),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ period, data = cbpp,
+          priors = list(
+            intercept = prior("normal", list(mean = 0, sd = 2.5)),
+            period    = prior_factor("normal", list(mean = 0, sd = 1), contrast = "treatment")
+          )
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data_list, seed = 1))
   })
   fit_herd_spike <- scenario_fit("fit_herd_spike", {
-    JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = ~ period + (1 | herd)), formula_data_list = list(mu = cbpp),
-      formula_prior_list = list(mu = list(
-        intercept = prior("normal", list(mean = 0, sd = 2.5)),
-        period    = prior_factor("normal", list(mean = 0, sd = 1), contrast = "treatment")
-      )),
-      formula_random_prior_list = list(mu = prior_random(herd = random_block(
-        sd = prior_spike_and_slab(prior_parameter = prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf)))
-      ))),
+    bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ period + (1 | herd), data = cbpp,
+          priors = list(
+            intercept = prior("normal", list(mean = 0, sd = 2.5)),
+            period    = prior_factor("normal", list(mean = 0, sd = 1), contrast = "treatment")
+          ),
+          random = prior_random(herd = random_block(
+            sd = prior_spike_and_slab(prior_parameter = prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf)))
+          ))
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
     )
   })
   overdispersion <- scenario_fit("fit_overdispersion", {
-    fit <- JAGS_fit(
-      model_syntax = likelihood, data = data_list,
-      formula_list = list(mu = ~ period + (1 | herd) + (1 | obs)), formula_data_list = list(mu = cbpp),
-      formula_prior_list = list(mu = list(
-        intercept = prior("normal", list(mean = 0, sd = 2.5)),
-        period    = prior_factor("normal", list(mean = 0, sd = 1), contrast = "treatment")
-      )),
-      formula_random_prior_list = list(mu = prior_random(
-        sd = prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf))
-      )),
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list,
+        predictors = list(mu = bt_predictor(
+          formula = ~ period + (1 | herd) + (1 | obs), data = cbpp,
+          priors = list(
+            intercept = prior("normal", list(mean = 0, sd = 2.5)),
+            period    = prior_factor("normal", list(mean = 0, sd = 1), contrast = "treatment")
+          ),
+          random = prior_random(
+            sd = prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf))
+          )
+        ))
+      ),
       chains = 4, adapt = 1000, burnin = 1000, sample = 5000, seed = 1
     )
     list(fit = fit, marglik = JAGS_bridgesampling(fit, log_posterior = log_posterior, data = data_list, seed = 1))

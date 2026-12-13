@@ -374,7 +374,7 @@ test_that("the top-level mean-centering default fits as explicit requests and ag
       vapply(JAGS_formula_design(seeded_default)$mu$random_effects, `[[`, character(1), "parameterization_resolved"),
       rep("mean_centered", length(model$explicit$blocks))
     )
-    expect_identical(seeded_default$mcmc, seeded_explicit$mcmc)
+    expect_identical(coda::as.mcmc.list(seeded_default), coda::as.mcmc.list(seeded_explicit))
     expect_identical(JAGS_evaluate_formula(seeded_default, parameter = "mu", formula_target = "conditional"),
                      JAGS_evaluate_formula(seeded_explicit, parameter = "mu", formula_target = "conditional"))
     extended <- JAGS_extend(seeded_default, autofit_control = list(
@@ -389,7 +389,7 @@ test_that("the top-level mean-centering default fits as explicit requests and ag
   blocks <- JAGS_formula_design(default)$mu$random_effects
   expect_identical(vapply(blocks, `[[`, character(1), "parameterization_resolved"), c("mean_centered", "noncentered"))
   expect_identical(vapply(blocks, `[[`, character(1), "parameterization_requested"), rep("mean_centered", 2L))
-  expect_identical(default$mcmc, explicit$mcmc)
+  expect_identical(coda::as.mcmc.list(default), coda::as.mcmc.list(explicit))
 
   columns <- c("mu_intercept", "mu_x", unlist(lapply(blocks, `[[`, "sd_parameter_names")))
   moments <- lapply(list(default, noncentered), function(fit) {

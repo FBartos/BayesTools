@@ -76,7 +76,7 @@ contrast-test methods available for all pairs of its levels. A level of a
 factor term of an R-squared budget (\code{\link[=prior_R2]{prior_R2()}}), listed as a quantity of
 its own, lists the contrast-test methods available for its contrasts with
 the other levels of its term. Region tests
-do not use a density method. The methods are the registered density
+do not use a density method. The methods are the provider's density
 backends that are advertised (\code{\link[=hypothesis_density_backends]{hypothesis_density_backends()}}; the normal
 approximation is a rough check and is not listed).
 }

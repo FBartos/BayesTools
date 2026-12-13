@@ -5077,7 +5077,7 @@ test_that("mixed ordered spike-and-slab totals declare their within-model spike"
 
   unmonitored <- models[[1]]
   unmonitored$fit <- .mock_mixing_fit_for_marginal(
-    as.matrix(unmonitored$fit$mcmc[[1]])[, c("mu_f[1]", "mu_f[2]")],
+    as.matrix(coda::as.mcmc.list(unmonitored$fit)[[1]])[, c("mu_f[1]", "mu_f[2]")],
     list(mu_f = ordered_prior)
   )
   expect_error(

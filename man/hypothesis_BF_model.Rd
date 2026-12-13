@@ -71,7 +71,7 @@ For a marginal-means provider, \code{TRUE} selects the conditional and
 
 \item{logBF, BF01, seed, include_densities, include_probabilities, include_method}{see \code{\link[=hypothesis_BF]{hypothesis_BF()}}.}
 
-\item{density_method}{the name of a registered density backend
+\item{density_method}{the name of a density backend of the provider
 (\code{\link[=hypothesis_density_backends]{hypothesis_density_backends()}}); matching ignores case and accepts an
 unambiguous partial name. \code{NULL} selects the first backend of the
 provider (the stored method of a marginal-means provider).}

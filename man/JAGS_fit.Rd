@@ -105,7 +105,7 @@ only: the returned fit keeps the initial setting, which later calls without
 burn-in iterations. Defaults to \code{1000}. Its last draws are checked for
 agreement of the chains before sampling starts, and with \code{autofit}
 burn-in can be extended (see \code{burnin_max_Rhat} in
-\code{autofit_control}); \code{fit$burnin} holds the burn-in that was run,
+\code{autofit_control}); \code{bt_execution(fit)$burnin} holds the burn-in that was run,
 in draws.}
 
 \item{sample}{number of draws to retain per chain, defaults to \code{4000}.
@@ -533,7 +533,7 @@ text and data.}
 
 \item{sampler_probabilities}{optional character vector of sampled finite
 indicator node names or scalar indexed references in the compiled model.
-\code{fit$sampler_probabilities} gives one entry per requested indicator.
+\code{bt_execution(fit)$sampler_probabilities} gives one entry per requested indicator.
 The recorder can replace an active JAGS 5 \code{base::Finite} update for a
 full-rank scalar \code{dbern} or \code{dcat} with fixed integer support starting at
 0 or 1, respectively. It preserves competing sampler assignments. Its
@@ -740,8 +740,8 @@ claim of readiness and extends nothing), \code{stop_reason}
 \code{"iteration_limit"}, \code{"no_autofit"}, or \code{"not_assessable"}),
 and \code{failing} (the
 quantities of the last block above the threshold, with their values). Its
-counts are draws at the fit's thinning, as are \code{fit$sample} and
-\code{fit$burnin}, the burn-in that was run; each draw stands for
+counts are draws at the fit's thinning, as are \code{bt_execution(fit)$sample} and
+\code{bt_execution(fit)$burnin}, the burn-in that was run; each draw stands for
 \code{thin} iterations, which the iteration numbers of the draws and of
 \code{sampler_probabilities} count.
 }

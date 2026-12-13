@@ -523,6 +523,7 @@
 .hypothesis_validate_level_conditionals <- function(posterior, parameter,
                                                     levels) {
 
+  .bt_require_joint_levels(posterior, levels)
   averaged <- vapply(levels, function(level) {
     .hypothesis_level_averaged(posterior[[level]])
   }, logical(1))

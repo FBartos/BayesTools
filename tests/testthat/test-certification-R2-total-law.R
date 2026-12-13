@@ -73,7 +73,7 @@ test_that("prior-only fits draw the realized total from its law", {
     atom <- mcdf(core, 0)
     values <- c(0, mquant(core, atom + (1 - atom) * c(0.1, 0.3, 0.5, 0.7, 0.9)))
     expected <- mcdf(core, values)
-    chains <- lapply(fit$mcmc, function(chain){
+    chains <- lapply(coda::as.mcmc.list(fit), function(chain){
       draws <- as.matrix(chain)[, "mu_R2"]
       outer(draws, values, "<=") * 1
     })

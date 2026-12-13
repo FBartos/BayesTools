@@ -894,7 +894,7 @@ JAGS_check_convergence <- function(
   if(isTRUE(check)){
     attr(check, "not_assessable") <- .bt_convergence_not_assessable(
       attr(check, "diagnostics", exact = TRUE),
-      max_Rhat = if(length(fit[["mcmc"]]) >= 2L) max_Rhat,
+      max_Rhat = if(length(.bt_chains(fit)) >= 2L) max_Rhat,
       min_ESS = autofit_control[["min_ESS"]],
       max_error = autofit_control[["max_error"]],
       max_SD_error = autofit_control[["max_SD_error"]]
@@ -975,7 +975,7 @@ JAGS_check_convergence <- function(
 
   .bt_autofit_extension_size(
     diagnostics = attr(check, "diagnostics", exact = TRUE),
-    n = NROW(fit[["mcmc"]][[1L]]),
+    n = NROW(.bt_chains(fit)[[1L]]),
     max_Rhat = autofit_control[["max_Rhat"]],
     min_ESS = autofit_control[["min_ESS"]],
     max_error = autofit_control[["max_error"]],

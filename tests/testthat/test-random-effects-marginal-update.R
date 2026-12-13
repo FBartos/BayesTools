@@ -524,7 +524,7 @@ test_that("a source-coordinate plan lists every block that uses the source", {
     )
   }
   change <- function(fit, blocks, tau_value){
-    posterior <- as.matrix(fit$mcmc)
+    posterior <- as.matrix(coda::as.mcmc.list(fit))
     reference <- random_effects_marginal_vcov(
       fit, parameter = "mu", blocks = blocks, posterior_samples = posterior
     )$samples[1L, , ]
@@ -749,7 +749,7 @@ test_that("non-affine update grids reproduce compiled factor states", {
       current$role,
       current$component
     )
-    posterior <- as.matrix(fit$mcmc)
+    posterior <- as.matrix(coda::as.mcmc.list(fit))
     grid <- random_effects_marginal_update_grid(
       fit = fit,
       update = plan,
@@ -841,7 +841,7 @@ test_that("the update of an SD shared by several columns drives all of them", {
   # the grid replaces the scale of every column of the shared SD: its factor
   # states are those of the posterior with the SD coordinate replaced
   plan <- .random_update_test_plan(fit, "random_sd", "flag:z")
-  posterior <- as.matrix(fit$mcmc)
+  posterior <- as.matrix(coda::as.mcmc.list(fit))
   values <- c(0.25, 0.8)
   grid <- random_effects_marginal_update_grid(
     fit = fit, update = plan, values = values, posterior_samples = posterior
@@ -944,7 +944,7 @@ test_that("every random covariance structure declares an exact update route", {
         fit = fit,
         update = update,
         values = values,
-        posterior_samples = as.matrix(fit$mcmc)
+        posterior_samples = as.matrix(coda::as.mcmc.list(fit))
       )
       expect_identical(grid$family, update$family, info = structure)
       expect_identical(nrow(grid$coefficient_scale), 2L, info = structure)
@@ -1022,7 +1022,7 @@ test_that("correlated component allocations retain nonlinear covariances", {
   expect_identical(.random_update_test_plan(fit, "random_sd_total")$family,
                    "affine")
 
-  posterior <- as.matrix(fit$mcmc)[rep(1L, 3L), , drop = FALSE]
+  posterior <- as.matrix(coda::as.mcmc.list(fit))[rep(1L, 3L), , drop = FALSE]
   weight <- "mu__xRE_ALLOCx_allocation__weight"
   values <- c(.1, .5, .9)
   posterior[, paste0(weight, "[1]")] <- values
@@ -1059,7 +1059,7 @@ test_that("correlated component allocations retain nonlinear covariances", {
     fit = fit,
     update = component_sd,
     values = c(0.25, 0.75),
-    posterior_samples = as.matrix(fit$mcmc)
+    posterior_samples = as.matrix(coda::as.mcmc.list(fit))
   )
   expect_identical(grid$family, "factor")
   expect_equal(grid$candidate_scale[, 1L], c(0.25, 0.75))
@@ -1097,7 +1097,7 @@ test_that("correlated component allocations retain nonlinear covariances", {
     expect_equal(kronecker(diag(2), tcrossprod(coefficient_factor)),
                  expected, tolerance = 1e-14)
 
-    candidate <- as.matrix(fit$mcmc)
+    candidate <- as.matrix(coda::as.mcmc.list(fit))
     candidate[, "tau"] <- grid$candidate_scale[i, 1L] / sqrt(0.5)
     direct <- random_effects_marginal_vcov(
       fit, parameter = "mu", posterior_samples = candidate
@@ -1581,7 +1581,7 @@ test_that("an allocation-derived SD update holds the weights fixed and moves the
     fit <- case$fit
     weights <- case$weights
     current_sd <- case$tau * sqrt(weights[1L])
-    posterior <- as.matrix(fit$mcmc)
+    posterior <- as.matrix(coda::as.mcmc.list(fit))
     catalog <- parameter_catalog(fit)
     sd_rows <- catalog$quantities[catalog$quantities$role == "random_sd", , drop = FALSE]
     plan <- random_effects_marginal_update_plan(
@@ -1669,7 +1669,7 @@ test_that("an allocation-derived SD update holds the weights fixed and moves the
   direct_plan <- .random_update_test_plan(direct, "random_sd", "f[x]")
   expect_null(direct_plan$held_fixed)
   expect_null(random_effects_marginal_update_grid(
-    direct, direct_plan, values = 0.3, posterior_samples = as.matrix(direct$mcmc)
+    direct, direct_plan, values = 0.3, posterior_samples = as.matrix(coda::as.mcmc.list(direct))
   )$column_factor)
 })
 
@@ -1759,7 +1759,7 @@ test_that("an allocation-derived SD update lists every block that the moved scal
   for(study_structure in c("diag", "us")){
     case <- .random_update_test_split_root_fit(study_structure)
     fit <- case$fit
-    posterior <- as.matrix(fit$mcmc)
+    posterior <- as.matrix(coda::as.mcmc.list(fit))
     catalog <- parameter_catalog(fit)
     vcov_of <- function(samples, blocks = NULL){
       random_effects_marginal_vcov(
@@ -1865,7 +1865,7 @@ test_that("a scale shared by several blocks reaches all of them in an allocation
       extra_columns = "tau",
       values = values
     )
-    posterior <- as.matrix(fit$mcmc)
+    posterior <- as.matrix(coda::as.mcmc.list(fit))
     catalog <- parameter_catalog(fit)
     vcov_of <- function(samples, blocks = NULL){
       random_effects_marginal_vcov(
@@ -2001,7 +2001,7 @@ test_that("a scale that reaches several blocks only in part has no allocation-de
 .random_update_test_scale_reach <- function(fit, name, source, factor, unreached,
                                             info = name){
 
-  posterior <- as.matrix(fit$mcmc)
+  posterior <- as.matrix(coda::as.mcmc.list(fit))
   selection <- parameter_catalog_resolve(parameter_catalog(fit), name)
   plan <- random_effects_marginal_update_plan(fit, selection)
   vcov_of <- function(samples, blocks = NULL){

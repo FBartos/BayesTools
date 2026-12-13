@@ -131,7 +131,7 @@ test_that("replay propagates ordinary parent outputs to all dependent families",
 test_that("JAGS_deterministic_evaluator() resolves the nodes once and reproduces their evaluators", {
 
   fit <- .dnode_gated_fit()
-  draws <- as.matrix(fit$mcmc[[1L]])
+  draws <- as.matrix(coda::as.mcmc.list(fit)[[1L]])
   nodes <- c("mu__xREx__study_intercept", "mu__xREx__esid_intercept")
   registry <- BayesTools:::.bt_deterministic_nodes_fit(fit)
   prior_list <- attr(fit, "prior_list")

@@ -659,8 +659,8 @@ test_that("the check runs on the last block of burn-in when it can and the fit r
   record <- attr(fit, "burnin_check")
   expect_identical(record$status, "ready")
   expect_identical(record$block, 500L)
-  expect_identical(fit$burnin, 600)
-  expect_identical(stats::start(fit$mcmc[[1L]]), 701)
+  expect_identical(bt_execution(fit)$burnin, 600)
+  expect_identical(stats::start(coda::as.mcmc.list(fit)[[1L]]), 701)
   expect_null(attr(fit, "warnings"))
   expect_null(fit$live_model)
 
@@ -712,8 +712,8 @@ test_that("the block holds the last draws of burn-in at the fit's thinning and t
     expect_identical(record[c("block", "thin", "extension", "status")],
       list(block = 500L, thin = thin, extension = 0, status = "ready"), info = info)
     expect_identical(record$blocks$draws, 500L, info = info)
-    expect_identical(fit$burnin, 2000, info = info)
-    expect_identical(stats::start(fit$mcmc[[1L]]), (100 + 2000) * thin + 1, info = info)
+    expect_identical(bt_execution(fit)$burnin, 2000, info = info)
+    expect_identical(stats::start(coda::as.mcmc.list(fit)[[1L]]), (100 + 2000) * thin + 1, info = info)
   }
 
   # 'thin' never switches the check off: with burnin = 100 and thin = 101,
@@ -809,8 +809,8 @@ test_that("a model without samplers is not checked", {
   expect_identical(state$groups[[1L]][c("block", "prepare")], list(block = 500L, prepare = TRUE))
   expect_length(state$extension_draws, 0L)
   expect_null(attr(fit, "burnin_check"))
-  expect_identical(fit$burnin, 600)
-  expect_identical(stats::start(fit$mcmc[[1L]]), 701)
+  expect_identical(bt_execution(fit)$burnin, 600)
+  expect_identical(stats::start(coda::as.mcmc.list(fit)[[1L]]), 701)
 
   # the processes of a parallel fit compile the same graph and must agree
   testthat::local_mocked_bindings(
@@ -844,7 +844,7 @@ test_that("chains that disagree without autofit sample after one warning", {
   record <- attr(fit, "burnin_check")
   expect_identical(record[c("status", "stop_reason", "extension")],
     list(status = "not_ready", stop_reason = "no_autofit", extension = 0))
-  expect_identical(fit$burnin, 600)
+  expect_identical(bt_execution(fit)$burnin, 600)
   expect_identical(attr(fit, "warnings"), BayesTools:::.bt_burnin_warning(record))
   expect_true(inherits(
     tryCatch(BayesTools:::.bt_burnin_warn(record), warning = identity),
@@ -916,7 +916,7 @@ test_that("automatic extensions and JAGS_extend() never run the check", {
   expect_identical(state$events, c("block", rep("sampling", 5L)))
   expect_identical(lapply(state$groups[2:5], `[`, c("block", "burnin", "prepare")),
     rep(list(list(block = 0L, burnin = 0L, prepare = FALSE)), 4L))
-  expect_identical(NROW(extended$mcmc[[1L]]), 600L)
+  expect_identical(NROW(coda::as.mcmc.list(extended)[[1L]]), 600L)
   expect_identical(attr(extended, "burnin_check"), attr(fit, "burnin_check"))
 })
 
@@ -937,9 +937,9 @@ test_that("autofit extends burn-in in blocks and the iteration numbers count the
   expect_identical(record[c("block", "burnin_extend", "thin", "extension")],
     list(block = 300L, burnin_extend = 300, thin = 2L, extension = 600))
   expect_identical(record$blocks$draws, c(300L, 300L, 300L))
-  expect_identical(fit$burnin, 1200)
-  expect_identical(stats::start(fit$mcmc[[1L]]), (100 + 1200) * 2 + 1)
-  expect_identical(coda::thin(fit$mcmc[[1L]]), 2)
+  expect_identical(bt_execution(fit)$burnin, 1200)
+  expect_identical(stats::start(coda::as.mcmc.list(fit)[[1L]]), (100 + 1200) * 2 + 1)
+  expect_identical(coda::thin(coda::as.mcmc.list(fit)[[1L]]), 2)
   geometry <- JAGS_draw_geometry(fit)
   expect_identical(geometry$chains$start, rep(2601L, 3L))
   expect_identical(geometry$chains$end, rep(2601L + 199L * 2L, 3L))
@@ -948,9 +948,9 @@ test_that("autofit extends burn-in in blocks and the iteration numbers count the
   # 'fit$burnin' keeps the type it was given
   state <- .readiness_backend(list(.readiness_chains(shift = 10), .readiness_chains()))
   fit <- .readiness_fit(autofit = TRUE, burnin = 600L)
-  expect_identical(fit$burnin, 1100L)
+  expect_identical(bt_execution(fit)$burnin, 1100L)
   state <- .readiness_backend(list(.readiness_chains()))
-  expect_identical(.readiness_fit(burnin = 600L)$burnin, 600L)
+  expect_identical(bt_execution(.readiness_fit(burnin = 600L))$burnin, 600L)
 
   # the record's 'extension' keeps the type of 'burnin_extend' at the
   # default thin = 1
@@ -977,9 +977,9 @@ test_that("autofit extends burn-in in blocks and the iteration numbers count the
   expect_identical(record[c("block", "burnin_extend", "thin", "extension", "status")],
     list(block = 200L, burnin_extend = 200L, thin = 2, extension = 200L, status = "ready"))
   expect_identical(record$blocks$draws, c(200L, 200L))
-  expect_identical(whole$fit$burnin, 801L)
-  expect_identical(whole$fit$thin, 2)
-  expect_identical(stats::start(whole$fit$mcmc[[1L]]), (100 + 801) * 2 + 1)
+  expect_identical(bt_execution(whole$fit)$burnin, 801L)
+  expect_identical(bt_execution(whole$fit)$thin, 2)
+  expect_identical(stats::start(coda::as.mcmc.list(whole$fit)[[1L]]), (100 + 801) * 2 + 1)
   for(thin in c(2 - 1e-9, 2 + 1e-9)){
     near <- fit_with_thin(thin)
     expect_identical(near$state$groups, whole$state$groups, info = format(thin, digits = 17))
@@ -1010,11 +1010,11 @@ test_that("autofit extends burn-in in blocks and the iteration numbers count the
   expect_identical(attr(whole$fit, "burnin_check")[c("block", "burnin_extend", "extension")],
     list(block = 200L, burnin_extend = 200, extension = 200))
   expect_identical(attr(whole$fit, "burnin_check")$blocks$draws, c(200L, 200L))
-  expect_identical(list(burnin = whole$fit$burnin, sample = whole$fit$sample, extended = whole$extended$sample),
+  expect_identical(list(burnin = bt_execution(whole$fit)$burnin, sample = bt_execution(whole$fit)$sample, extended = bt_execution(whole$extended)$sample),
     list(burnin = 801L, sample = 600, extended = 800))
-  expect_identical(c(NROW(whole$fit$mcmc[[1L]]), NROW(whole$extended$mcmc[[1L]])), c(600L, 800L))
-  expect_identical(attr(whole$fit$mcmc[[1L]], "mcpar"), c((100 + 801) * 2 + 1, (100 + 801 + 599) * 2 + 1, 2))
-  expect_identical(attr(whole$extended$mcmc[[1L]], "mcpar"), c((100 + 801) * 2 + 1, (100 + 801 + 799) * 2 + 1, 2))
+  expect_identical(c(NROW(coda::as.mcmc.list(whole$fit)[[1L]]), NROW(coda::as.mcmc.list(whole$extended)[[1L]])), c(600L, 800L))
+  expect_identical(attr(coda::as.mcmc.list(whole$fit)[[1L]], "mcpar"), c((100 + 801) * 2 + 1, (100 + 801 + 599) * 2 + 1, 2))
+  expect_identical(attr(coda::as.mcmc.list(whole$extended)[[1L]], "mcpar"), c((100 + 801) * 2 + 1, (100 + 801 + 799) * 2 + 1, 2))
   for(value in c(200 - 1e-9, 200 + 1e-9)){
     for(control in c("burnin_extend", "sample_extend")){
       info <- paste(control, format(value, digits = 17))
@@ -1035,7 +1035,7 @@ test_that("autofit extends burn-in in blocks and the iteration numbers count the
     class = "BayesTools_burnin_not_converged"
   )
   expect_identical(attr(fit, "burnin_check")$stop_reason, "max_extend")
-  expect_identical(fit$burnin, 1600)
+  expect_identical(bt_execution(fit)$burnin, 1600)
   expect_length(attr(fit, "warnings"), 1L)
 
   # max_time on the fit's clock, read before each block
@@ -1086,7 +1086,7 @@ test_that("no extension numbers the draws beyond the integer range", {
   record <- attr(fit, "burnin_check")
   expect_identical(record[c("stop_reason", "extension")], list(stop_reason = "iteration_limit", extension = 500))
   expect_identical(state$extension_draws, 500)
-  expect_identical(fit$burnin, 1100)
+  expect_identical(bt_execution(fit)$burnin, 1100)
   expect_identical(JAGS_draw_geometry(fit)$chains$end, rep(limit - 200L, 3L))
 
   # with thin = 2 a block of 500 draws runs 1000 iterations: the room after
@@ -1103,7 +1103,7 @@ test_that("no extension numbers the draws beyond the integer range", {
   expect_identical(record[c("stop_reason", "extension")], list(stop_reason = "iteration_limit", extension = 1000))
   expect_identical(record$blocks$draws, c(500L, 500L, 500L))
   expect_identical(state$extension_draws, c(500, 500))
-  expect_identical(fit$burnin, 1600)
+  expect_identical(bt_execution(fit)$burnin, 1600)
   expect_identical(JAGS_draw_geometry(fit)$chains$end, rep(limit, 3L))
   expect_identical((adapt + 1600 + 199) * 2 + 1, as.double(limit))
 
@@ -1116,7 +1116,7 @@ test_that("no extension numbers the draws beyond the integer range", {
   fit <- .readiness_fit(autofit = TRUE, adapt = limit - 1000, burnin = 600, min_ESS = 1e6,
     sample_extend = 200, max_extend = 5)
   expect_identical(state$batches, 2L)
-  expect_identical(NROW(fit$mcmc[[1L]]), 400L)
+  expect_identical(NROW(coda::as.mcmc.list(fit)[[1L]]), 400L)
   expect_identical(JAGS_draw_geometry(fit)$chains$end, rep(limit, 3L))
   expect_identical(attr(fit, "warnings"), message)
 
@@ -1125,7 +1125,7 @@ test_that("no extension numbers the draws beyond the integer range", {
   fit <- .readiness_fit(autofit = TRUE, adapt = limit - 1000, burnin = 600, min_ESS = 1e6,
     sample_extend = "auto", max_extend = 5, max_time = NULL)
   expect_identical(state$batches, 1L)
-  expect_identical(NROW(fit$mcmc[[1L]]), 200L)
+  expect_identical(NROW(coda::as.mcmc.list(fit)[[1L]]), 200L)
   expect_match(attr(fit, "warnings"), "an extension of 1000 draws per chain", fixed = TRUE)
 
   # JAGS_extend(): an extension of 300 draws would pass the limit (the last
@@ -1136,7 +1136,7 @@ test_that("no extension numbers the draws beyond the integer range", {
     sub("200 draws", "300 draws", message, fixed = TRUE), fixed = TRUE
   )
   expect_identical(state$batches, 1L)
-  expect_identical(extended$mcmc, fit$mcmc)
+  expect_identical(coda::as.mcmc.list(extended), coda::as.mcmc.list(fit))
   expect_true(sub("200 draws", "300 draws", message, fixed = TRUE) %in% attr(extended, "warnings"))
 
   # JAGS_extend() refuses an 'adapt' whose iterations at the fit's thinning
@@ -1175,7 +1175,7 @@ test_that("no extension numbers the draws beyond the integer range", {
 
     refused <- JAGS_extend(fit, autofit_control = case$control, adapt = case$largest + 1)
     expect_identical(state$batches, 1L, info = info)
-    expect_identical(refused$mcmc, fit$mcmc, info = info)
+    expect_identical(coda::as.mcmc.list(refused), coda::as.mcmc.list(fit), info = info)
     expect_identical(attr(refused, "warnings"), sub("200 draws", paste(case$size, "draws"), message, fixed = TRUE),
       info = info)
     expect_identical(nrow(attr(refused, "adaptation")$extensions), 0L, info = info)
@@ -1185,7 +1185,7 @@ test_that("no extension numbers the draws beyond the integer range", {
     expect_identical(state$groups[[2L]][c("adapt", "sample", "thin")],
       list(adapt = as.integer(case$largest), sample = case$size, thin = case$thin), info = info)
     expect_identical(attr(extended, "adaptation")$extensions$adapt, as.integer(case$largest), info = info)
-    expect_identical(NROW(extended$mcmc[[1L]]), as.integer(200 + case$size), info = info)
+    expect_identical(NROW(coda::as.mcmc.list(extended)[[1L]]), as.integer(200 + case$size), info = info)
   }
 })
 
@@ -1435,7 +1435,7 @@ test_that("numbers are read and fits are refused under a decimal-comma LC_NUMERI
 
   suppressWarnings(Sys.setlocale("LC_NUMERIC", old))
   fit <- fit_here()
-  draws <- unlist(lapply(fit$mcmc, function(chain) as.numeric(chain[, "mu"])))
+  draws <- unlist(lapply(coda::as.mcmc.list(fit), function(chain) as.numeric(chain[, "mu"])))
   # Monte Carlo standard error 0.25 / sqrt(1000) = 0.008
   expect_lt(abs(mean(draws) - 0.5), 0.05)
   suppressWarnings(Sys.setlocale("LC_NUMERIC", set))

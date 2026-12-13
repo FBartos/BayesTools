@@ -400,7 +400,7 @@ test_that("mixed posteriors carry the fitted coordinate and catalog quantity of 
     )
   )
   catalog <- parameter_catalog(fit)
-  draws <- as.matrix(fit$mcmc)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
   mixed <- as_mixed_posteriors(fit, parameters = names(attr(fit, "prior_list")))
   for(parameter in names(mixed)){
     samples <- mixed[[parameter]]
@@ -476,7 +476,7 @@ test_that("original-scale ensemble tables transform mixed columns through the fi
   formula_scale <- attr(fit, "formula_scale")
   m <- formula_scale$mu$mu_x$mean
   s <- formula_scale$mu$mu_x$sd
-  draws <- as.matrix(fit$mcmc)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
   expected <- .label_test_level_slope_original(
     intercept = draws[, "mu_intercept"],
     levels    = draws[, c("mu_g[1]", "mu_g[2]"), drop = FALSE],
@@ -1332,7 +1332,7 @@ test_that("estimates tables blank the diagnostics of declared structural weight 
     )
   )
   table <- JAGS_estimates_table(fixed)
-  expect_equal(table[["Mean"]], c(mean(c(fixed$mcmc[[1]][, "mu"], fixed$mcmc[[2]][, "mu"])), 1, .5))
+  expect_equal(table[["Mean"]], c(mean(c(coda::as.mcmc.list(fixed)[[1]][, "mu"], coda::as.mcmc.list(fixed)[[2]][, "mu"])), 1, .5))
   expect_true(all(is.na(unlist(table[c("omega[0,0.05]", "omega[0.05,1]"), diagnostics]))))
   expect_false(anyNA(unlist(table["mu", diagnostics])))
 
@@ -1557,7 +1557,7 @@ test_that("original-scale transforms require the fitted design of the formula", 
     message,
     fixed = TRUE
   )
-  draws <- as.matrix(fit$mcmc)
+  draws <- as.matrix(coda::as.mcmc.list(fit))
   expect_error(
     .bt_transform_scale_posterior(draws, hand_built),
     class = "BayesTools_formula_transform_unavailable"
@@ -1617,7 +1617,7 @@ test_that("publication-weight bin rows are catalog selectors of their bins", {
   round_trip <- function(fit, expected_rows){
     catalog <- parameter_catalog(fit)
     table <- JAGS_estimates_table(fit, remove_diagnostics = TRUE)
-    draws <- do.call(rbind, lapply(fit$mcmc, as.matrix))
+    draws <- do.call(rbind, lapply(coda::as.mcmc.list(fit), as.matrix))
     rows <- rownames(table)[startsWith(rownames(table), "omega[")]
     expect_identical(rows, expected_rows)
     for(row in rows){
@@ -1894,10 +1894,10 @@ test_that("the SD columns of random interactions are labelled by level cell or e
       case[[4L]]$labels, info = label
     )
     # the columns are the fitted SD draws of the term, in coordinate order
-    sd_columns <- grep(case[[3L]], colnames(as.matrix(fit$mcmc[[1L]])), fixed = TRUE, value = TRUE)
+    sd_columns <- grep(case[[3L]], colnames(as.matrix(coda::as.mcmc.list(fit)[[1L]])), fixed = TRUE, value = TRUE)
     expect_equal(
       as.vector(as.matrix(element)),
-      as.vector(as.matrix(fit$mcmc[[1L]])[, sd_columns, drop = FALSE]),
+      as.vector(as.matrix(coda::as.mcmc.list(fit)[[1L]])[, sd_columns, drop = FALSE]),
       tolerance = 1e-12, info = label
     )
     # the estimates table names the same quantities

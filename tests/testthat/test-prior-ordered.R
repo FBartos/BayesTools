@@ -921,10 +921,11 @@ test_that("ordered scalar measures use declared contractions and exact primitive
   # intermediate levels and when a derived monitor is stale.
   continuous <- make(prior("normal",list(0,1)),
     gamma=matrix((seq_len(120)^.7 + .3)/7,40))
-  original_monitors <- continuous$fit$mcmc
-  stale_fit <- continuous$fit
-  stale_fit$mcmc[[1L]][1L,continuous$spec$coefficient_names] <-
-    stale_fit$mcmc[[1L]][1L,continuous$spec$coefficient_names] + 1
+  original_monitors <- coda::as.mcmc.list(continuous$fit)
+  stale <- original_monitors
+  stale[[1L]][1L,continuous$spec$coefficient_names] <-
+    stale[[1L]][1L,continuous$spec$coefficient_names] + 1
+  stale_fit <- replace_test_projection_draws(continuous$fit, stale)
   continuous_raw <- as_mixed_posteriors(stale_fit,"mu_f")
   continuous_levels <- transform_factor_samples(continuous_raw)$mu_f
   continuous_marginal <- marginal_posterior(continuous_raw,"mu_f",use_formula=FALSE,prior_samples=FALSE)
@@ -949,8 +950,8 @@ test_that("ordered scalar measures use declared contractions and exact primitive
   expect_identical(vapply(formula_marginal[level_names],as.numeric,numeric(40)),expected_levels)
   expect_identical(as.numeric(continuous_levels[,4L]),as.numeric(continuous$draws[,continuous$spec$total_names]))
   expect_true(posterior_atoms_free(continuous_raw$mu_f))
-  expect_identical(continuous$fit$mcmc,original_monitors)
-  expect_identical(stale_fit$mcmc[[1L]][1L,continuous$spec$coefficient_names],
+  expect_identical(coda::as.mcmc.list(continuous$fit),original_monitors)
+  expect_identical(coda::as.mcmc.list(stale_fit)[[1L]][1L,continuous$spec$coefficient_names],
     original_monitors[[1L]][1L,continuous$spec$coefficient_names] + 1)
   source <- .bt_meta_get(continuous_raw$mu_f,"ordered_source")
   expect_identical(.bt_meta_get(continuous_levels,"ordered_source")$primitives,source$primitives)
@@ -1168,7 +1169,7 @@ test_that("ordered projections preserve slice events, shared unions and original
       rows <- which(source$model==model)
       for(column in seq_len(ncol(values))){
         projection <- JAGS_ordered_parameter_spec(fits[[model]],weights=design[column,],
-          draws=as.matrix(fits[[model]]$mcmc))
+          draws=as.matrix(coda::as.mcmc.list(fits[[model]])))
         expected[rows,column] <- projection$values[source$draw_index[rows]]
       }
     }
@@ -1284,9 +1285,7 @@ test_that("scaled ordered formula marginals reuse aligned fitted ordinary source
   # ordered term and a model from which no draws are selected.
   absent_info <- JAGS_formula(~x,"mu",data,list(intercept=prior("normal",list(0,1)),
     x=prior("normal",list(0,1))),formula_scale=list(x=TRUE))
-  absent_fit <- fit
-  absent_fit$mcmc <- coda::mcmc.list(coda::mcmc(beta,start=11L,thin=2L))
-  absent_fit$monitor <- colnames(beta)
+  absent_fit <- test_fit_from_chains(coda::mcmc.list(coda::mcmc(beta,start=11L,thin=2L)))
   attr(absent_fit,"prior_list") <- absent_info$prior_list
   attr(absent_fit,"formula_design") <- list(mu=absent_info$formula_design)
   attr(absent_fit,"formula_scale") <- list(mu=absent_info$formula_scale)
@@ -1530,7 +1529,8 @@ test_that("unscaled ordered producers always restore raw primitive semantics", {
           # its declared total and allocation primitives remain unchanged.
           stale_draws <- draws
           stale_draws[,spec$coefficient_names] <- stale_draws[,spec$coefficient_names,drop=FALSE]+1
-          source_fit$mcmc <- coda::mcmc.list(coda::mcmc(stale_draws,start=11L,thin=2L))
+          source_fit <- replace_test_projection_draws(fit,
+            coda::mcmc.list(coda::mcmc(stale_draws,start=11L,thin=2L)))
         }
         source_bytes <- serialize(source_fit,NULL)
         outputs <- lapply(c(FALSE,TRUE),function(scaled){

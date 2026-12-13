@@ -345,16 +345,15 @@ scenario_fit <- function(name, code, cache_version = NULL) {
 }
 
 
-# Refuse a cached BayesTools fit that the current build treats as stale. The
-# cache key is the fitting call, so a fit saved under an earlier fitted-object
-# contract (e.g., an older parameter-map version) would otherwise load and fail
-# in the middle of a block. The check validates the fit contract and the
-# persisted parameter map; both stop with a "BayesTools_refit_required"
-# condition, whose classes the error keeps. Objects that are not BayesTools
-# fits, such as lme4 reference fits, are not checked.
+# A scenario may cache a fit alongside bridge evidence or a sequence of
+# analyses. Check every source in plain list bundles and leave reference
+# objects (for example Stan and lme4 fits) to their own packages.
 .scenario_check_cached_fit <- function(name, fit) {
 
   if (!inherits(fit, "BayesTools_fit")) {
+    if (is.list(fit) && !is.object(fit)) {
+      for (item in fit) .scenario_check_cached_fit(name, item)
+    }
     return(invisible(fit))
   }
 
@@ -366,9 +365,11 @@ scenario_fit <- function(name, code, cache_version = NULL) {
     {
       BayesTools::JAGS_validate_fit_contract(fit, requires = components)
       BayesTools::parameter_map(fit)
+      BayesTools::bt_source_id(fit)
       NULL
     },
-    BayesTools_refit_required = function(condition) condition
+    BayesTools_refit_required = function(condition) condition,
+    BayesTools_invalid_request = function(condition) condition
   )
   if (is.null(refusal)) {
     return(invisible(fit))
@@ -650,7 +651,7 @@ scenario_fit <- function(name, code, cache_version = NULL) {
 .scenario_timing_function_aliases <- function() {
 
   return(list(
-    "JAGS_fit"                  = "JAGS_fit",
+    "bt_fit"                    = c("bt_fit", "JAGS_fit"),
     "JAGS_bridgesampling"       = c("JAGS_bridgesampling", "bridgesampling", "marglik"),
     "JAGS_estimates_table"      = c("JAGS_estimates_table", "estimates"),
     "JAGS_inference_table"      = c("JAGS_inference_table", "inference"),
@@ -691,7 +692,7 @@ scenario_fit <- function(name, code, cache_version = NULL) {
   functions[timings[["type"]] == "fit_marglik"] <- "JAGS_bridgesampling"
 
   aliases      <- .scenario_timing_function_aliases()
-  constructors <- "JAGS_fit"
+  constructors <- "bt_fit"
   for (name in constructors) {
     selected <- timings[["type"]] == "fit_model" & is.na(functions)
     functions[selected] <- name

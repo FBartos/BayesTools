@@ -41,11 +41,17 @@ testthat::test_that("Monthly ozone effects under centered shrinkage priors", {
   ### Mean-difference coding / Ridge ----
   # The intercept has its own Normal prior. All slopes share the global scale.
   fit_meandif_ridge <- scenario_fit("fit_meandif_ridge", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = ~ Month + Wind), formula_data_list = list(mu = ozone),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        sh = prior_regularized("ridge", scale = global, contrast = "meandif"))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Month + Wind, data = ozone,
+          priors = list(intercept = intercept,
+            sh = prior_regularized("ridge", scale = global, contrast = "meandif"))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 53214280)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -99,11 +105,17 @@ testthat::test_that("Monthly ozone effects under centered shrinkage priors", {
   ### Mean-difference coding / Lasso ----
   # The month contrasts form one group-lasso term. Wind has a scalar Laplace prior.
   fit_meandif_lasso <- scenario_fit("fit_meandif_lasso", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = ~ Month + Wind), formula_data_list = list(mu = ozone),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        sh = prior_regularized("lasso", scale = global, contrast = "meandif"))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Month + Wind, data = ozone,
+          priors = list(intercept = intercept,
+            sh = prior_regularized("lasso", scale = global, contrast = "meandif"))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 55271485)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -141,11 +153,17 @@ testthat::test_that("Monthly ozone effects under centered shrinkage priors", {
 
   ### Mean-difference coding / Horseshoe ----
   fit_meandif_horseshoe <- scenario_fit("fit_meandif_horseshoe", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = ~ Month + Wind), formula_data_list = list(mu = ozone),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        sh = prior_regularized("horseshoe", scale = global, contrast = "meandif"))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Month + Wind, data = ozone,
+          priors = list(intercept = intercept,
+            sh = prior_regularized("horseshoe", scale = global, contrast = "meandif"))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 148854667)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -220,11 +238,17 @@ testthat::test_that("Monthly ozone effects under centered shrinkage priors", {
   ### Mean-difference coding / Regularized horseshoe (finite slab) ----
   # The Student-t slab has scale 2 and four degrees of freedom.
   fit_meandif_regularized_horseshoe <- scenario_fit("fit_meandif_regularized_horseshoe", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = ~ Month + Wind), formula_data_list = list(mu = ozone),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        sh = prior_regularized("horseshoe", scale = global, contrast = "meandif", slab_scale = 2, slab_df = 4))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Month + Wind, data = ozone,
+          priors = list(intercept = intercept,
+            sh = prior_regularized("horseshoe", scale = global, contrast = "meandif", slab_scale = 2, slab_df = 4))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 1086261)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -272,11 +296,17 @@ testthat::test_that("Monthly ozone effects under centered shrinkage priors", {
   ### Orthonormal coding / Ridge ----
   # The intercept has its own Normal prior. All slopes share the global scale.
   fit_orthonormal_ridge <- scenario_fit("fit_orthonormal_ridge", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = ~ Month + Wind), formula_data_list = list(mu = ozone),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        sh = prior_regularized("ridge", scale = global, contrast = "orthonormal"))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Month + Wind, data = ozone,
+          priors = list(intercept = intercept,
+            sh = prior_regularized("ridge", scale = global, contrast = "orthonormal"))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 109793227)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -304,11 +334,17 @@ testthat::test_that("Monthly ozone effects under centered shrinkage priors", {
   ### Orthonormal coding / Lasso ----
   # The month contrasts form one group-lasso term. Wind has a scalar Laplace prior.
   fit_orthonormal_lasso <- scenario_fit("fit_orthonormal_lasso", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = ~ Month + Wind), formula_data_list = list(mu = ozone),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        sh = prior_regularized("lasso", scale = global, contrast = "orthonormal"))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Month + Wind, data = ozone,
+          priors = list(intercept = intercept,
+            sh = prior_regularized("lasso", scale = global, contrast = "orthonormal"))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 230491521)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -346,11 +382,17 @@ testthat::test_that("Monthly ozone effects under centered shrinkage priors", {
 
   ### Orthonormal coding / Horseshoe ----
   fit_orthonormal_horseshoe <- scenario_fit("fit_orthonormal_horseshoe", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = ~ Month + Wind), formula_data_list = list(mu = ozone),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        sh = prior_regularized("horseshoe", scale = global, contrast = "orthonormal"))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Month + Wind, data = ozone,
+          priors = list(intercept = intercept,
+            sh = prior_regularized("horseshoe", scale = global, contrast = "orthonormal"))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 99242205)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)
@@ -377,11 +419,17 @@ testthat::test_that("Monthly ozone effects under centered shrinkage priors", {
   ### Orthonormal coding / Regularized horseshoe (finite slab) ----
   # The Student-t slab has scale 2 and four degrees of freedom.
   fit_orthonormal_regularized_horseshoe <- scenario_fit("fit_orthonormal_regularized_horseshoe", {
-    fit <- JAGS_fit(likelihood, data_list, prior_list = list(),
-      formula_list = list(mu = ~ Month + Wind), formula_data_list = list(mu = ozone),
-      formula_prior_list = list(mu = list(intercept = intercept,
-        sh = prior_regularized("horseshoe", scale = global, contrast = "orthonormal", slab_scale = 2, slab_df = 4))),
-      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429)
+    fit <- bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(),
+        predictors = list(mu = bt_predictor(
+          formula = ~ Month + Wind, data = ozone,
+          priors = list(intercept = intercept,
+            sh = prior_regularized("horseshoe", scale = global, contrast = "orthonormal", slab_scale = 2, slab_df = 4))
+        ))
+      ),
+      chains = 3, adapt = 1500, burnin = 3000, sample = 15000, seed = 73429
+    )
     ml <- JAGS_bridgesampling(fit, log_posterior = log_likelihood, data = data_list, seed = 190355105)
     list(fit = fit, marglik = ml)
   }, cache_version = fit_version)

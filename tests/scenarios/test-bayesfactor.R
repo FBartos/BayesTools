@@ -107,30 +107,54 @@ testthat::test_that("BayesFactor default Bayes factors", {
 
   one_sample <- list()
   one_sample[["alternative"]] <- scenario_fit("fit_one_sample", {
-    fit <- JAGS_fit("model{ for(i in 1:N){ d[i] ~ dnorm(sigma * delta, pow(sigma, -2)) } }", one_sample_data,
-                    prior_list = one_sample_prior, chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = "model{ for(i in 1:N){ d[i] ~ dnorm(sigma * delta, pow(sigma, -2)) } }",
+        data = one_sample_data,
+        priors = one_sample_prior
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, one_sample_data, one_sample_log_posterior, one_sample_prior))
   })
   one_sample[["null"]] <- scenario_fit("fit_one_sample_null", {
-    fit <- JAGS_fit("model{ for(i in 1:N){ d[i] ~ dnorm(0, pow(sigma, -2)) } }", one_sample_data,
-                    prior_list = list(sigma = sigma_prior), chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = "model{ for(i in 1:N){ d[i] ~ dnorm(0, pow(sigma, -2)) } }",
+        data = one_sample_data,
+        priors = list(sigma = sigma_prior)
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, one_sample_data, one_sample_null_log_posterior))
   })
   two_sample <- list()
   two_sample[["alternative"]] <- scenario_fit("fit_two_sample", {
     data_list <- list(y = sl$y, N = nrow(sl))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ group), formula_data_list = list(mu = sl),
-                    formula_prior_list = list(mu = list(intercept = flat_prior, group = factor_prior(1 / 2))),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ group, data = sl,
+          priors = list(intercept = flat_prior, group = factor_prior(1 / 2))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   two_sample[["null"]] <- scenario_fit("fit_two_sample_null", {
     data_list <- list(y = sl$y, N = nrow(sl))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ 1), formula_data_list = list(mu = sl),
-                    formula_prior_list = list(mu = list(intercept = flat_prior)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ 1, data = sl,
+          priors = list(intercept = flat_prior)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
 
@@ -197,44 +221,74 @@ testthat::test_that("BayesFactor default Bayes factors", {
   anova <- list()
   anova[["null"]] <- scenario_fit("fit_anova_null", {
     data_list <- list(y = tg$y, N = nrow(tg))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ 1), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = flat_prior)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ 1, data = tg,
+          priors = list(intercept = flat_prior)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   anova[["supp"]] <- scenario_fit("fit_anova_supp", {
     data_list <- list(y = tg$y, N = nrow(tg))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ supp), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = flat_prior, supp = factor_prior(1 / 2))),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ supp, data = tg,
+          priors = list(intercept = flat_prior, supp = factor_prior(1 / 2))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   anova[["dose"]] <- scenario_fit("fit_anova_dose", {
     data_list <- list(y = tg$y, N = nrow(tg))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ dose_f), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = flat_prior, dose_f = factor_prior(1 / 2))),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ dose_f, data = tg,
+          priors = list(intercept = flat_prior, dose_f = factor_prior(1 / 2))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   anova[["add"]] <- scenario_fit("fit_anova_add", {
     data_list <- list(y = tg$y, N = nrow(tg))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ supp + dose_f), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = flat_prior, supp = factor_prior(1 / 2),
-                                                        dose_f = factor_prior(1 / 2))),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ supp + dose_f, data = tg,
+          priors = list(intercept = flat_prior, supp = factor_prior(1 / 2),
+                                              dose_f = factor_prior(1 / 2))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   anova[["full"]] <- scenario_fit("fit_anova_full", {
     data_list <- list(y = tg$y, N = nrow(tg))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ supp * dose_f), formula_data_list = list(mu = tg),
-                    formula_prior_list = list(mu = list(intercept = flat_prior, supp = factor_prior(1 / 2),
-                                                        dose_f = factor_prior(1 / 2), "supp:dose_f" = factor_prior(1 / 2))),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ supp * dose_f, data = tg,
+          priors = list(intercept = flat_prior, supp = factor_prior(1 / 2),
+                                              dose_f = factor_prior(1 / 2), "supp:dose_f" = factor_prior(1 / 2))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   # spike-and-slab on the interaction: one fit includes or excludes it; the
@@ -243,11 +297,17 @@ testthat::test_that("BayesFactor default Bayes factors", {
   fit_anova_spike <- scenario_fit("fit_anova_spike", {
     interaction_prior <- prior_spike_and_slab(prior_factor("mcauchy", list(location = 0, scale = 1 / 2), contrast = "orthonormal"))
     attr(interaction_prior, "multiply_by") <- "sigma"
-    JAGS_fit(normal_likelihood, list(y = tg$y, N = nrow(tg)), prior_list = list(sigma = sigma_prior),
-             formula_list = list(mu = ~ supp * dose_f), formula_data_list = list(mu = tg),
-             formula_prior_list = list(mu = list(intercept = flat_prior, supp = factor_prior(1 / 2), dose_f = factor_prior(1 / 2),
-                                                 "supp:dose_f" = interaction_prior)),
-             chains = 4, adapt = 1000, burnin = 1000, sample = 20000, seed = 1)
+    bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = list(y = tg$y, N = nrow(tg)), priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ supp * dose_f, data = tg,
+          priors = list(intercept = flat_prior, supp = factor_prior(1 / 2), dose_f = factor_prior(1 / 2),
+                                              "supp:dose_f" = interaction_prior)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 20000, seed = 1
+    )
   })
   anova_terms <- list(
     supp = list(supp_columns),
@@ -304,18 +364,30 @@ testthat::test_that("BayesFactor default Bayes factors", {
   random <- list()
   random[["alternative"]] <- scenario_fit("fit_random_group", {
     data_list <- list(y = sl$y, N = nrow(sl))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ group + ID), formula_data_list = list(mu = sl),
-                    formula_prior_list = list(mu = list(intercept = flat_prior, group = factor_prior(1 / 2), ID = factor_prior(1))),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ group + ID, data = sl,
+          priors = list(intercept = flat_prior, group = factor_prior(1 / 2), ID = factor_prior(1))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   random[["null"]] <- scenario_fit("fit_random_null", {
     data_list <- list(y = sl$y, N = nrow(sl))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ ID), formula_data_list = list(mu = sl),
-                    formula_prior_list = list(mu = list(intercept = flat_prior, ID = factor_prior(1))),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ ID, data = sl,
+          priors = list(intercept = flat_prior, ID = factor_prior(1))
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   scenario_text("bayes-factor-random-factor", {
@@ -340,18 +412,30 @@ testthat::test_that("BayesFactor default Bayes factors", {
     data_list <- list(y = at$y, N = nrow(at))
     slope_prior <- prior("cauchy", list(location = 0, scale = sqrt(2) / 4))
     attr(slope_prior, "multiply_by") <- "sigma"
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ complaints_s), formula_data_list = list(mu = at),
-                    formula_prior_list = list(mu = list(intercept = flat_prior, complaints_s = slope_prior)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ complaints_s, data = at,
+          priors = list(intercept = flat_prior, complaints_s = slope_prior)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   regression[["null"]] <- scenario_fit("fit_regression_null", {
     data_list <- list(y = at$y, N = nrow(at))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ 1), formula_data_list = list(mu = at),
-                    formula_prior_list = list(mu = list(intercept = flat_prior)),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ 1, data = at,
+          priors = list(intercept = flat_prior)
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   scenario_text("bayes-factor-regression", {
@@ -365,11 +449,16 @@ testthat::test_that("BayesFactor default Bayes factors", {
   predictors <- data.frame(scale(at[c("complaints", "learning", "privileges")], scale = FALSE))
   multiple <- scenario_fit("fit_regression_multiple", {
     data_list <- list(y = at$y, N = nrow(at))
-    fit <- JAGS_fit(normal_likelihood, data_list, prior_list = list(sigma = sigma_prior),
-                    formula_list = list(mu = ~ complaints + learning + privileges),
-                    formula_data_list = list(mu = predictors),
-                    formula_prior_list = list(mu = list(intercept = flat_prior, JZS = prior_g())),
-                    chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+    fit <- bt_fit(
+      bt_model(
+        syntax = normal_likelihood, data = data_list, priors = list(sigma = sigma_prior),
+        predictors = list(mu = bt_predictor(
+          formula = ~ complaints + learning + privileges, data = predictors,
+          priors = list(intercept = flat_prior, JZS = prior_g())
+        ))
+      ),
+      chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+    )
     list(fit = fit, marglik = marglik(fit, data_list))
   })
   scenario_text("bayes-factor-regression-multiple", {
@@ -400,12 +489,25 @@ testthat::test_that("BayesFactor default Bayes factors", {
       prior_1   <- list(p = prior("dirichlet", list(alpha = rep(1, length(table)))))
       prior_0   <- list(r = prior("dirichlet", list(alpha = rep(1, nrow(table)))),
                         cc = prior("dirichlet", list(alpha = rep(1, ncol(table)))))
-      fit_1 <- JAGS_fit("model{ y[1:K] ~ dmulti(p[1:K], N) }", data_list[c("y", "K", "N")], prior_list = prior_1,
-                        chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
-      fit_0 <- JAGS_fit("model{
+      fit_1 <- bt_fit(
+        bt_model(
+          syntax = "model{ y[1:K] ~ dmulti(p[1:K], N) }",
+          data = data_list[c("y", "K", "N")],
+          priors = prior_1
+        ),
+        chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+      )
+      fit_0 <- bt_fit(
+        bt_model(
+          syntax = "model{
         for(i in 1:I){ for(j in 1:J){ q[(j - 1) * I + i] <- r[i] * cc[j] } }
         y[1:K] ~ dmulti(q[1:K], N)
-      }", data_list, prior_list = prior_0, chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1)
+      }",
+          data = data_list,
+          priors = prior_0
+        ),
+        chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
+      )
       list(alternative = marglik(fit_1, data_list, multinomial_log_posterior, prior_1),
            null        = marglik(fit_0, data_list, multinomial_log_posterior, prior_0))
     })

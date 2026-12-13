@@ -93,12 +93,16 @@ testthat::test_that("Dyestuff one-way random intercepts against an exact referen
   fit_random <- function(name, data, parameterization) {
     scenario_fit(name, {
       unit_sd_prior <- prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf))
-      fit <- JAGS_fit(
-        model_syntax = likelihood, data = data_list(data), prior_list = list(sigma = unit_sd_prior),
-        formula_list = list(mu = ~ 1 + (1 | Batch)), formula_data_list = list(mu = data),
-        formula_prior_list = list(mu = list(intercept = prior("normal", list(mean = 0, sd = 1)))),
-        formula_random_prior_list = list(mu = prior_random(Batch = random_block(
-          sd = unit_sd_prior, parameterization = parameterization))),
+      fit <- bt_fit(
+        bt_model(
+          syntax = likelihood, data = data_list(data), priors = list(sigma = unit_sd_prior),
+          predictors = list(mu = bt_predictor(
+            formula = ~ 1 + (1 | Batch), data = data,
+            priors = list(intercept = prior("normal", list(mean = 0, sd = 1))),
+            random = prior_random(Batch = random_block(
+              sd = unit_sd_prior, parameterization = parameterization))
+          ))
+        ),
         chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
       )
       list(fit = fit, marglik = JAGS_bridgesampling(
@@ -108,10 +112,14 @@ testthat::test_that("Dyestuff one-way random intercepts against an exact referen
   fit_null <- function(name, data) {
     scenario_fit(name, {
       unit_sd_prior <- prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf))
-      fit <- JAGS_fit(
-        model_syntax = likelihood, data = data_list(data), prior_list = list(sigma = unit_sd_prior),
-        formula_list = list(mu = ~ 1), formula_data_list = list(mu = data),
-        formula_prior_list = list(mu = list(intercept = prior("normal", list(mean = 0, sd = 1)))),
+      fit <- bt_fit(
+        bt_model(
+          syntax = likelihood, data = data_list(data), priors = list(sigma = unit_sd_prior),
+          predictors = list(mu = bt_predictor(
+            formula = ~ 1, data = data,
+            priors = list(intercept = prior("normal", list(mean = 0, sd = 1)))
+          ))
+        ),
         chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
       )
       list(fit = fit, marglik = JAGS_bridgesampling(
@@ -121,12 +129,16 @@ testthat::test_that("Dyestuff one-way random intercepts against an exact referen
   fit_spike <- function(name, data) {
     scenario_fit(name, {
       unit_sd_prior <- prior("normal", list(mean = 0, sd = 1), truncation = list(0, Inf))
-      JAGS_fit(
-        model_syntax = likelihood, data = data_list(data), prior_list = list(sigma = unit_sd_prior),
-        formula_list = list(mu = ~ 1 + (1 | Batch)), formula_data_list = list(mu = data),
-        formula_prior_list = list(mu = list(intercept = prior("normal", list(mean = 0, sd = 1)))),
-        formula_random_prior_list = list(mu = prior_random(Batch = random_block(
-          sd = prior_spike_and_slab(prior_parameter = unit_sd_prior)))),
+      bt_fit(
+        bt_model(
+          syntax = likelihood, data = data_list(data), priors = list(sigma = unit_sd_prior),
+          predictors = list(mu = bt_predictor(
+            formula = ~ 1 + (1 | Batch), data = data,
+            priors = list(intercept = prior("normal", list(mean = 0, sd = 1))),
+            random = prior_random(Batch = random_block(
+              sd = prior_spike_and_slab(prior_parameter = unit_sd_prior)))
+          ))
+        ),
         chains = 4, adapt = 1000, burnin = 1000, sample = 10000, seed = 1
       )
     })

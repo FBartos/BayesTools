@@ -23,6 +23,8 @@
 #' @param dots_data additional styling arguments for observed p-value rug marks.
 #' Supports \code{col}/\code{color}, \code{alpha}, \code{lwd}/\code{linewidth},
 #' \code{side}/\code{rug_side}, and \code{height}/\code{rug_height}.
+#' @param as_data Return the combined weightfunction or PET-PEESE curves for
+#'   [draw_bias_plot()] without drawing. Requires `individual = FALSE`.
 #' @param level optional character vector of original factor level labels, in
 #' display order. The default uses all plotted levels in fitted order. For
 #' interactions, use the joint cell label shown in the default legend.
@@ -123,7 +125,8 @@
 #' the active \code{ylim2} are clipped with a warning; redraw the initial plot
 #' with wider limits to display them.
 #'
-#' @return Base graphics draws the figures and returns invisibly. With
+#' @return With `as_data = TRUE`, a list of prepared bias curves and display options.
+#' Base graphics draws the figures and returns invisibly. With
 #' \code{plot_type = "ggplot"}, a combined factor plot is a ggplot and
 #' individual factor plots are a list of ggplots named by original level.
 #'
@@ -143,7 +146,7 @@ plot_posterior <- function(samples, parameter, plot_type = "base", prior = FALSE
                            rescale_x = FALSE, par_name = NULL, effect_direction = "positive",
                            dots_prior = list(), data = NULL, show_data = FALSE, dots_data = list(),
                            legend = TRUE, legend_title = NULL, legend_labels = NULL, legend_position = NULL,
-                           ..., density_method = c("KDE", "precomputed"), level = NULL){
+                           ..., density_method = c("KDE", "precomputed"), level = NULL, as_data = FALSE){
 
   # check input
   check_list(samples, "prior_list")
@@ -181,6 +184,10 @@ plot_posterior <- function(samples, parameter, plot_type = "base", prior = FALSE
     parameter <- "PEESE"
   }
 
+  check_bool(as_data, "as_data", allow_NA = FALSE)
+  if(as_data && (individual || !parameter %in% c("omega", "PET", "PEESE", "PETPEESE"))){
+    stop("'as_data' requires a combined weightfunction or PET-PEESE curve.", call. = FALSE)
+  }
   if(!is.null(level) && !inherits(samples[[parameter]], "mixed_posteriors.factor")){
     stop("'level' requires a factor-valued posterior.", call. = FALSE)
   }
@@ -406,41 +413,12 @@ plot_posterior <- function(samples, parameter, plot_type = "base", prior = FALSE
         ylim <- range(as.vector(sapply(plot_data_joined, attr, which = "y_range", exact = TRUE)))
         attr(plot_data_prior, "x_range") <- xlim
         attr(plot_data_prior, "y_range") <- ylim
-        dots_prior <- .transfer_dots(dots_prior, ...)
-
-        args           <- dots_prior
-        args$x         <- prior_list
-        args$plot_data <- plot_data_prior
-        args$rescale_x <- rescale_x
-        args$plot_type <- plot_type
-        args$par_name  <- par_name
-        plot           <- do.call(.plot.prior.weightfunction, args)
-
-        if(plot_type == "ggplot"){
-          plot <- plot + .geom_prior.weightfunction(plot_data, rescale_x = rescale_x, ...)
-          if(show_data){
-            plot <- plot + .geom.weightfunction_data(data_p, plot_data, rescale_x, dots_data)
-          }
-        }else{
-          .lines.prior.weightfunction(plot_data, rescale_x = rescale_x, ...)
-          if(show_data){
-            .lines.weightfunction_data(data_p, plot_data, rescale_x, dots_data)
-          }
-        }
-
-      }else{
-
-        # plot just posterior otherwise
-        plot <- .plot.prior.weightfunction(NULL, plot_data = plot_data, plot_type = plot_type, rescale_x = rescale_x, par_name = par_name, ...)
-        if(show_data){
-          if(plot_type == "ggplot"){
-            plot <- plot + .geom.weightfunction_data(data_p, plot_data, rescale_x, dots_data)
-          }else{
-            .lines.weightfunction_data(data_p, plot_data, rescale_x, dots_data)
-          }
-        }
-
       }
+
+      data <- .bias_plot_data("weightfunction", plot_data, if(prior) plot_data_prior,
+                              rescale_x, par_name, data_p, dots_data, dots_prior, dots)
+      if(as_data) return(.portable_bias_plot(data))
+      plot <- .draw_bias_plot(data, plot_type)
     }
 
   }else if(is.element(parameter, c("PET", "PEESE", "PETPEESE")) && !individual){
@@ -538,28 +516,12 @@ plot_posterior <- function(samples, parameter, plot_type = "base", prior = FALSE
       }
       attr(plot_data_prior, "x_range") <- xlim
       attr(plot_data_prior, "y_range") <- ylim
-      dots_prior <- .transfer_dots(dots_prior, ...)
-
-      args           <- dots_prior
-      args$x         <- prior_list
-      args$plot_data <- plot_data_prior
-      args$plot_type <- plot_type
-      args$par_name  <- par_name
-      plot           <- do.call(.plot.prior.PETPEESE, args)
-
-      if(plot_type == "ggplot"){
-        plot <- plot + .geom_prior.PETPEESE(plot_data, ...)
-      }else{
-        .lines.prior.PETPEESE(plot_data, ...)
-      }
-
-    }else{
-
-      # plot just posterior otherwise
-      plot <- .plot.prior.PETPEESE(NULL, plot_data = plot_data, plot_type = plot_type, par_name = par_name, ...)
-
     }
 
+    data <- .bias_plot_data("pet_peese", plot_data, if(prior) plot_data_prior,
+                            FALSE, par_name, NULL, NULL, dots_prior, dots)
+    if(as_data) return(.portable_bias_plot(data))
+    plot <- .draw_bias_plot(data, plot_type)
 
   }else{
     # regular prior distributions (or individual plots for parameters PET-PEESE)

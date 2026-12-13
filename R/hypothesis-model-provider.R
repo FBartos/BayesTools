@@ -68,8 +68,11 @@
 #'   namespace = 'mu' but 'namespace' was set to 'random'.") use it; a model
 #'   class that passes the selection under another name sets it, for example
 #'   \code{"component"}.}
+#'   \item{\code{density_backends}}{optional list of [hypothesis_density_backend()]
+#'   results for this provider. Names must be unique ignoring case, including
+#'   the built-in names.}
 #'   \item{\code{density_methods}}{the names that \code{density_method} can
-#'   match, in order (default: the registered backends that are not of type
+#'   match, in order (default: the built-in and provider backends that are not of type
 #'   \code{"stored"}).}
 #'   \item{\code{components}}{the selection vocabulary of the \code{namespace}
 #'   argument as data: \code{values} (the accepted values, in the order of the
@@ -239,6 +242,7 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
       "Use a region or directional hypothesis, or 'conditional = TRUE' to ",
       "test the quantity within its inclusion event."
     ),
+    density_backends  = NULL,
     density_methods   = NULL,
     components        = list(
       values   = values,
@@ -303,7 +307,8 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
 .hypothesis_model_validate_provider <- function(provider){
 
   fail <- function(...){
-    stop("Invalid hypothesis provider: ", ..., call. = FALSE)
+    rlang::abort(paste0("Invalid hypothesis provider: ", ...),
+                 class = "BayesTools_hypothesis_provider_error")
   }
   if(!inherits(provider, "BayesTools_hypothesis_provider") || !is.list(provider)){
     fail("'hypothesis_provider()' must return an object of class ",
@@ -337,10 +342,28 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
       !nzchar(provider[["component_argument"]]))){
     fail("'component_argument' must be a string or NULL.")
   }
-  if(!is.null(provider[["density_methods"]]) &&
-     (!is.character(provider[["density_methods"]]) ||
-      length(provider[["density_methods"]]) == 0L)){
-    fail("'density_methods' must be NULL or a character vector.")
+  # Descriptors are ordinary lists. Recheck them once at the provider boundary
+  # so a changed callback or a missing field fails before a plan can be built.
+  extra <- provider[["density_backends"]]
+  if(!is.null(extra)){
+    valid <- function(backend){
+      if(!inherits(backend, "BayesTools_hypothesis_density_backend")) return(FALSE)
+      checked <- tryCatch(
+        do.call(hypothesis_density_backend, unclass(backend), quote = TRUE),
+        error = function(e) NULL
+      )
+      identical(checked, backend)
+    }
+    if(!is.list(extra) || !all(vapply(extra, valid, logical(1)))){
+      fail("'density_backends' must be a list of hypothesis_density_backend() results.")
+    }
+  }
+  backends <- .hypothesis_model_backends(provider)
+  methods <- provider[["density_methods"]]
+  if(!is.null(methods) &&
+     (!is.character(methods) || !length(methods) || anyNA(methods) ||
+      anyDuplicated(methods) || !all(methods %in% names(backends)))){
+    fail("'density_methods' must name distinct density backends available from this provider.")
   }
   for(name in c("apply_modifiers_capable", "apply_modifiers_default", "apply_modifiers")){
     if(!is.null(provider[[name]]) && !isTRUE(provider[[name]]) && !isFALSE(provider[[name]])){
@@ -809,28 +832,8 @@ hypothesis_provider.BayesTools_fit <- function(object, ...){
     fit, parameters, conditional, conditional_rule, transform_scaled,
     n_prior_samples){
 
-  prior_list <- attr(fit, "prior_list", exact = TRUE)
-  if(!is.null(prior_list)){
-    protected <- unique(c(parameters, conditional))
-    drop <- vapply(prior_list, function(prior){
-      prior_attributes <- names(attributes(prior))
-      is.prior.vector(prior) && any(startsWith(prior_attributes, "random_"))
-    }, logical(1))
-    drop[names(prior_list) %in% protected] <- FALSE
-    if(any(drop)){
-      attr(fit, "prior_list") <- prior_list[!drop]
-    }
-  }
-
-  as_mixed_posteriors(
-    model            = fit,
-    parameters       = parameters,
-    conditional      = conditional,
-    conditional_rule = conditional_rule,
-    transform_scaled = transform_scaled,
-    n_prior_samples  = n_prior_samples,
-    apply_modifiers = FALSE
-  )
+  bt_coefficients(fit, parameters, conditional, conditional_rule,
+                  transform_scaled, n_prior_samples)
 }
 
 

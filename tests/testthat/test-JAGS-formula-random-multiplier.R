@@ -90,7 +90,7 @@ skip_if_not_test_profile("unit")
   )
 }
 
-.rm_draws <- function(fit) as.matrix(fit$mcmc[[1L]])
+.rm_draws <- function(fit) as.matrix(coda::as.mcmc.list(fit)[[1L]])
 
 test_that("an SD multiplier multiplies the effective SD of every route that accepts it", {
 

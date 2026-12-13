@@ -29,33 +29,41 @@ testthat::test_that("Penicillin crossed random intercepts", {
   fit_lme4 <- lme4::lmer(diameter_z ~ 1 + (1 | plate) + (1 | sample), data = Penicillin, REML = FALSE)
 
   fit_independent <- scenario_fit("fit_independent", {
-    JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = formula_list, formula_data_list = list(mu = Penicillin),
-      formula_prior_list = list(mu = list(intercept = unit_prior)),
-      # with six samples, the intercept and the sample effects trade off; the
-      # mean-centered sample block samples them around the intercept
-      formula_random_prior_list = list(mu = prior_random(
-        plate  = random_block(sd = unit_sd_prior),
-        sample = random_block(sd = unit_sd_prior, parameterization = "mean_centered")
-      )),
+    bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = formula_list[["mu"]], data = Penicillin,
+          priors = list(intercept = unit_prior),
+          # with six samples, the intercept and the sample effects trade off; the
+          # mean-centered sample block samples them around the intercept
+          random = prior_random(
+            plate  = random_block(sd = unit_sd_prior),
+            sample = random_block(sd = unit_sd_prior, parameterization = "mean_centered")
+          )
+        ))
+      ),
       chains = 4, adapt = 2000, burnin = 2000, sample = 4000, seed = 2
     )
   })
   fit_allocation <- scenario_fit("fit_allocation", {
-    JAGS_fit(
-      model_syntax = likelihood, data = data_list, prior_list = list(sigma = unit_sd_prior),
-      formula_list = formula_list, formula_data_list = list(mu = Penicillin),
-      formula_prior_list = list(mu = list(intercept = unit_prior)),
-      formula_random_prior_list = list(mu = prior_random(
-        sample     = random_block(parameterization = "mean_centered"),
-        allocation = random_variance_allocation(
-          name    = "total_re",
-          terms   = c(plate = "plate", sample = "sample"),
-          sd      = unit_sd_prior,
-          weights = prior("dirichlet", parameters = list(alpha = c(1, 1)))
-        )
-      )),
+    bt_fit(
+      bt_model(
+        syntax = likelihood, data = data_list, priors = list(sigma = unit_sd_prior),
+        predictors = list(mu = bt_predictor(
+          formula = formula_list[["mu"]], data = Penicillin,
+          priors = list(intercept = unit_prior),
+          random = prior_random(
+            sample     = random_block(parameterization = "mean_centered"),
+            allocation = random_variance_allocation(
+              name    = "total_re",
+              terms   = c(plate = "plate", sample = "sample"),
+              sd      = unit_sd_prior,
+              weights = prior("dirichlet", parameters = list(alpha = c(1, 1)))
+            )
+          )
+        ))
+      ),
       chains = 4, adapt = 2000, burnin = 2000, sample = 4000, seed = 3
     )
   })

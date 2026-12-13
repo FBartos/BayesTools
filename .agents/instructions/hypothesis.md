@@ -2,7 +2,7 @@
 
 Contract of `hypothesis_BF()` for a fitted model, the engine behind it
 (`hypothesis_BF_model()`), the provider that describes a model to the engine
-(`hypothesis_provider()`), and the registry of density backends. Draw-based
+(`hypothesis_provider()`), and provider-owned density backends. Draw-based
 `hypothesis_BF.default()`, the parser and the Bayes-factor algebra are in
 [priors.md](priors.md) (Savage-Dickey Ordinates); formula and parameter-map
 metadata are in [jags-formula.md](jags-formula.md).
@@ -33,7 +33,7 @@ apply their own multipliers request `FALSE` explicitly.
   (calls the engine; unused `...` warn; the statements are character strings,
   a parsed hypothesis stops with `BayesTools_hypothesis_statement`).
 - `R/hypothesis-model.R`: entry `hypothesis_BF_model()`, group execution,
-  binding, row names, `hypothesis_cache_clear()`.
+  binding and row names.
 - `R/hypothesis-model-plan.R`: refusals, plan cache, plan skeleton, scalar,
   linear (levels, combinations), exp-affine routes, formula route
   (`JAGS_formula_coefficient_route()`), linear-weight checks
@@ -51,7 +51,7 @@ apply their own multipliers request `FALSE` explicitly.
   through a backend, warning and diagnostics lifting to table rows.
 - `R/hypothesis-model-provider.R`: `hypothesis_provider()` generic, the default
   provider of a `BayesTools_fit`, provider validation.
-- `R/hypothesis-model-backends.R`: backend constructor and registry.
+- `R/hypothesis-model-backends.R`: backend constructor and provider dispatch.
 - `R/hypothesis-model-quantities.R`: `hypothesis_quantities()`.
 - `R/hypothesis-multiway.R`: statements with more than two hypotheses, for
   draws and fitted models alike (see More than two hypotheses).
@@ -166,7 +166,7 @@ factor term without a level stands for the token's level (`x = 0.1` with
 
 1. Arguments are checked; the provider is validated; `density_method` is
    matched (case-insensitive, partial) over `provider$density_methods` or the
-   registered backends that are not of type `"stored"`; the provider's
+   built-in and provider backends that are not of type `"stored"`; the provider's
    `check_density_control()` runs first, then the backend's `control()`
    normalizes `density_control` (ordinate backends always, other backends when
    a control is supplied).
@@ -223,13 +223,11 @@ region, after any random numbers that earlier statements of the call used.
 
 ## Caching
 
-One cache per model object (`rlang::hash(provider$object)`), bounded (4 objects,
-256 entries, 256 MB each), holds structural plans, draws, and random-effect
-selections; the key of a plan contains the component, level component, scale,
-conditioning, `n_samples`, and the provider metadata. Backends own their caches
-(`clear_cache()`); `hypothesis_cache_clear()` drops the plan caches and calls
-every registered backend's `clear_cache()`. The cache is lost with the
-session and when the package is reloaded.
+One bounded cache per public request (256 entries, 256 MB) holds structural
+plans, draws and random-effect selections. Plan keys include the component,
+level component, scale, conditioning, `n_samples` and provider metadata.
+A new call obtains a fresh provider and plan cache, including on the same fit.
+Each downstream package owns any persistent numerical caches it requires.
 
 ## Provider (`hypothesis_provider()`)
 
@@ -243,7 +241,8 @@ starts from `hypothesis_provider(<its fit>)` and replaces callbacks with
 | `object`, `fit`, `capability_object` | model object (hashed, passed to backends as `request$model`), its `BayesTools_fit`, object backends compute from (`request$object`; default `object`) |
 | `build`, `refit_class`, `caller`, `component_argument`, `ordinate_label`, `random_point_mass_advice`, `transform_scaled_default` | wording and class hooks: build named in refit requests, classes prefixed to `BayesTools_refit_required`, entry point named in reasons (`"hypothesis_BF()"`), the user-facing argument that selects a `components` value in the messages of the engine (default `"namespace"`; a model class whose argument is `component` sets `"component"`), label of the ordinate backends in refusal reasons, sentence ending the random point-mass reason, default scale of `hypothesis_quantities()` |
 | `apply_modifiers_capable`, `apply_modifiers_default`, `apply_modifiers` | whether the callbacks read the resolved switch of `hypothesis_BF_model(apply_modifiers = )` from the provider element `apply_modifiers` (set by the engine, never a callback argument; without the capability `TRUE` is refused with `BayesTools_apply_modifiers_provider`), and the `hypothesis_quantities()` default; the plan and draw caches key on the switch |
-| `density_methods` | names `density_method` may match, in order (default: registered non-`stored` backends) |
+| `density_backends` | optional list of additional `hypothesis_density_backend()` descriptors |
+| `density_methods` | names `density_method` may match, in order (default: built-in and provider non-`stored` backends) |
 | `components` | `values`, `synonyms`, `default`, `refused` (named reasons), `random`, `advice`; fit provider: `auto`, formula parameters / `model`, `random` |
 | `metadata()` | `list(catalog, entries)`; entry columns `quantity_id, parameter, component, term, source, formula_parameter, role, quantity, status, fixed_value, aliases, member_quantity_ids`; alias rows of the extended catalog carry `namespace = component = entry component` |
 | `uncovered(resolution, quantity_ids, symbol, metadata)` | refusal list (`reason` plus `type` or complete `class`) for resolved quantities without an entry |
@@ -517,10 +516,10 @@ ensemble is gone, and `conditional_omitted` is accepted and unused.
 
 `hypothesis_density_backend(name, type, available, control, attach, reuse,
 warnings, diagnostics, bind_diagnostics, rescale_failure, refusal_classes,
-clear_cache, method, policy, advertised, package)`; registry in the package
-environment (`register_hypothesis_density_backend(backend, overwrite)`,
-`unregister_hypothesis_density_backend(name)`,
-`hypothesis_density_backends()`). Built-ins: `KDE` and `normal` (type `draws`,
+method, policy, advertised, package)` returns a descriptor for the provider's
+`density_backends` list. `hypothesis_density_backends(provider)` lists the
+descriptors of one provider and `hypothesis_density_backends()` lists the
+built-ins. They are `KDE` and `normal` (type `draws`,
 evaluated by `.hypothesis_BF_draws()`; `normal` is not advertised) and
 `precomputed` (type `stored`, draw inputs only). Names must not differ only by
 case; built-ins are not replaceable. Types: `draws` (method `KDE`/`normal`),
@@ -539,7 +538,7 @@ label, value`; default reads `diagnostics$warning`);
 and `diagnostics()` receive the group's first attach request, never `NULL`;
 `rescale_failure(condition, requested, evaluated, label, density_method)` for
 variances evaluated through SDs; `refusal_classes(cause)` for the generic causes
-`original_scale`, `conditional_random`, `random_target`; `clear_cache()`.
+`original_scale`, `conditional_random`, `random_target`.
 `request`: `kind` (`scalar`/`level`), `route` (plan kind), `object`, `model`,
 `parameter`, `label`, `level`, `values` (those not reused), `conditional`,
 `condition` (the non-`NULL` of `conditional`, `conditional_rule`,

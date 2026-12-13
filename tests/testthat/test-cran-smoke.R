@@ -55,18 +55,21 @@ test_that("the JAGS module compiles, samples, and bridges a minimal model", {
   gate <- "z ~ dnorm(0, 1)\ngate_marker ~ dbt_gate(z, 0)"
 
   likelihood <- "for(i in 1:4){ y[i] ~ dnorm(mu, 1 / pow(tau, 2)) }"
-  fit <- suppressWarnings(JAGS_fit(
-    model_syntax   = paste0("model{\n", lkj$syntax, ordered, "\n", gate, "\n", likelihood, "\n}"),
-    data           = list(position = c(3, 1, 2), gate_marker = 0, y = y),
-    prior_list     = prior_list,
-    add_parameters = c(lkj$monitor, "Omega_lkj_u", "Omega_L_ordered"),
+  model <- bt_model(
+    syntax = paste0("model{\n", lkj$syntax, ordered, "\n", gate, "\n", likelihood, "\n}"),
+    data = list(position = c(3, 1, 2), gate_marker = 0, y = y),
+    priors = prior_list,
+    monitor = c(lkj$monitor, "Omega_lkj_u", "Omega_L_ordered")
+  )
+  fit <- suppressWarnings(bt_fit(model,
     chains = 1, adapt = 100, burnin = 100, sample = 500,
     silent = TRUE, seed = 1, sampler_blocks = list(c("theta", "phi"))
   ))
+  expect_s3_class(fit, "bt_fit")
   expect_s3_class(fit, "BayesTools_fit")
   expect_identical(attr(fit, "sampler_declarations")$blocks$node, c("theta", "phi"))
   expect_true("BayesTools" %in% attr(fit, "jags_modules"))
-  samples <- as.matrix(fit$mcmc)
+  samples <- as.matrix(coda::as.mcmc(fit))
   expect_true(all(c("theta", "phi", "sigma", "mu", "tau") %in% colnames(samples)))
   expect_true(all(is.finite(samples)))
   expect_true(all(samples[, "sigma"] > 0))
