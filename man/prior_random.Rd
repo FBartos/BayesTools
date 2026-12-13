@@ -38,7 +38,7 @@ allocation_ref(allocation_name, component)
 \arguments{
 \item{...}{Named random blocks.}
 \item{sd}{Scalar prior for the common standard deviation.}
-\item{covariance}{A covariance declaration.}
+\item{covariance}{A shared declaration applies when the local block omits covariance. Supplying a local random_covariance() replaces the whole shared declaration, including its correlation scale.}
 \item{cor}{A correlation prior. Scalar priors supplied to RoBMA default to the Fisher z scale.}
 \item{monitor}{Requested monitoring of random quantities.}
 \item{new_levels}{Requested handling of new groups.}

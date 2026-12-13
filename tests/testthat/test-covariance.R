@@ -37,3 +37,11 @@ test_that("Fisher coordinates retain the lower CAR density", {
                      index = c(1,3), cor_scale = "fisher_z")
   expect_equal(exp(bt_log_density(p$laws$correlation, 0)), 2 * dnorm(0))
 })
+
+test_that("the Fisher prior has the correct limiting CS density", {
+  Z <- diag(3)
+  colnames(Z) <- letters[1:3]
+  base <- prior("normal", list(0, 1), list(atanh(-.5), Inf))
+  law <- bt_covariance(Z, matrix(1,3,3), "cs", base, cor_scale = "fisher_z")$laws$correlation
+  expect_equal(bt_log_density(law, -.5), bt_log_density(base, atanh(-.5)) - log(.75))
+})
