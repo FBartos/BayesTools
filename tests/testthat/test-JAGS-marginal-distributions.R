@@ -5525,6 +5525,8 @@ test_that("Bernoulli slabs validate included states and factor model averages re
 
 test_that("Bernoulli atom extraction retains vector monitors and the first joint refusal", {
 
+  fit <- .parameter_catalog_test_fit(coda::mcmc.list(coda::mcmc(cbind(b = c(1, 0, 1, 1)))),
+                                     list(b = prior("bernoulli", list(.5))))
   testthat::local_mocked_bindings(
     .extract_posterior_samples = function(fit) c(1, 0, 1, 1),
     .random_sd_original_scale_laws = function(...) list(
@@ -5532,7 +5534,6 @@ test_that("Bernoulli atom extraction retains vector monitors and the first joint
       refused = c("mu_f[1]" = "random_effect_design_unavailable",
                   "mu_f[3]" = "random_sd_prior_law_unavailable")),
     .package = "BayesTools")
-  fit <- structure(list(monitor = "b"), class = "BayesTools_fit")
   pair <- .model_probability_pair(1, 0, "posterior", "ordinary")
   actual <- .mix_posteriors_bernoulli_atoms(list(fit), list(prior("bernoulli", list(.5))),
     "b", "b", pair)[[1L]]

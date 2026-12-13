@@ -39,3 +39,64 @@ test_that("malformed declarations fail before compilation", {
   expect_error(bt_model("model {}", predictors = list(bt_predictor(~x, data.frame(x=1), list()))),
                class = "BayesTools_invalid_request")
 })
+
+test_that("fixed-predictor proposals have an explicit basis and no continuation rights", {
+  x <- data.frame(x = c(1, 3, 5))
+  model <- bt_model(
+    "model { for (i in 1:3) { y[i] ~ dnorm(mu[i], 4) } }",
+    data = list(y = c(0, 1, 2)),
+    predictors = list(mu = bt_predictor(~x, x, list(
+      intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))), scale = TRUE))
+  )
+  fit <- bt_fit(model, chains = 2L, sample = 100L, adapt = 100L, burnin = 100L, seed = 4L)
+  selected <- bt_samples(bt_draws(fit), c("mu_intercept", "mu_x"), rows = c(158L, 3L, 19L))
+  proposal <- as.matrix(selected)
+  expected <- outer(proposal[, "mu_x"], c(-1, 0, 1)) + proposal[, "mu_intercept"]
+  expect_lt(max(abs(bt_formula_at(fit, "mu", selected) - expected)), 1e-5)
+  expected_new <- proposal[, "mu_intercept"] + 2 * proposal[, "mu_x"]
+  expect_lt(max(abs(bt_formula_at(fit, "mu", proposal, data.frame(x = 7)) - expected_new)), 1e-5)
+  external <- bt_samples(bt_population(proposal, bt_source_id(fit)), colnames(proposal))
+  expect_error(bt_formula_at(fit, "mu", external), class = "BayesTools_population_error")
+  expect_error(bt_source_id(selected), class = "BayesTools_invalid_request")
+  values <- bt_coefficients(fit, c("mu_intercept", "mu_x"))
+  values$mu_x[] <- rev(as.numeric(values$mu_x))
+  expect_error(marginal_posterior(values, "mu_x", formula = ~x),
+               class = "BayesTools_incompatible_population")
+})
+
+test_that("a binding identifies the fit, each input block and the predictor basis", {
+  declaration <- bt_model(
+    "model { for (i in 1:3) { y[i] ~ dnorm(mu[i], 4) } }",
+    data = list(y = c(-1, 0, 1)),
+    predictors = list(mu = bt_predictor(~x, data.frame(x = c(8, 10, 12)), list(
+      intercept = prior("normal", list(0, 1)), x = prior("normal", list(0, 1))), scale = TRUE))
+  )
+  fit <- bt_fit(declaration, chains = 2L, sample = 200L, adapt = 100L, burnin = 100L, seed = 5L)
+  declaration$data$y <- c(0, 0, 2)
+  other <- bt_fit(declaration, chains = 2L, sample = 200L, adapt = 100L, burnin = 100L, seed = 5L)
+  changed <- fit
+  changed$source <- other$source
+  expect_error(bt_source_id(changed), class = "BayesTools_refit_required")
+  expect_error(JAGS_extend(changed), class = "BayesTools_refit_required")
+  expect_error(coda::as.mcmc(changed), class = "BayesTools_refit_required")
+  prior_format <- .bt_open_execution(fit)
+  class(prior_format) <- "BayesTools_fit"
+  attr(prior_format, "fit_contract")$schema_version <- 2L
+  expect_error(coda::as.mcmc(prior_format), class = "BayesTools_refit_required")
+  attr(prior_format, "fit_contract") <- NULL
+  expect_error(coda::as.mcmc.list(prior_format), class = "BayesTools_refit_required")
+  coefficients <- function(x, original = FALSE) {
+    bt_coefficients(x, c("mu_intercept", "mu_x"), transform_scaled = original)
+  }
+  levels <- function(x) marginal_posterior(x, "mu_x", ~x, prior_samples = TRUE)
+  mixed <- coefficients(fit)
+  mixed$mu_x <- coefficients(other)$mu_x
+  expect_error(levels(mixed), class = "BayesTools_incompatible_population")
+  for (original in c(FALSE, TRUE)) {
+    grid <- bt_marginal_grid(fit, levels(coefficients(fit, original)))
+    expect_equal(grid$data$x, if (original) -1:1 else c(8, 10, 12))
+    state <- as.matrix(coda::as.mcmc(fit))
+    expected <- state[, "mu_intercept"] + outer(state[, "mu_x"], (grid$data$x - 10) / 2)
+    expect_lt(max(abs(expected - grid$draws)), 1e-5)
+  }
+})

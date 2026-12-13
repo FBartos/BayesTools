@@ -1,3 +1,5 @@
+skip_if_not_test_profile("unit")
+
 source(testthat::test_path("common-functions.R"))
 
 # Each row identifies its source model and position independently of metadata.
@@ -67,4 +69,39 @@ test_that("unseeded mixtures consume a single seed and failures leave no partial
   expect_error(mix_posteriors(models, c("x", "y"), list(c(FALSE, TRUE), c(TRUE, FALSE)),
                               conditional = TRUE), "identical posterior model probabilities")
   expect_identical(.Random.seed, expected)
+})
+
+test_that("single-column chains retain their owned coordinate in full-population atom laws", {
+
+  budget <- prior_R2(inclusion = list(x = prior("point", list(.5))), model = R2_model(sigma = 1))
+  formula <- JAGS_formula(~ x, "mu", data.frame(x = 1:6),
+                           list(intercept = prior("point", list(0)), R2 = budget),
+                           formula_scale = list(x = TRUE))
+  term <- formula$prior_list$mu_x
+  gate <- term$gating$gate_names[[1L]]
+  binary <- prior("bernoulli", list(.5))
+  pair <- .model_probability_pair(1, 0, "posterior", "ordinary")
+  values <- c(0, 1, 1, 1, 0, 0, 1, 1)
+  chains <- coda::mcmc.list(lapply(list(1:4, 5:8), function(i){
+    coda::mcmc(matrix(values[i], ncol = 1L, dimnames = list(NULL, gate)))
+  }))
+  fit <- .parameter_catalog_test_fit(chains, stats::setNames(list(binary), gate))
+  expect_null(fit[["monitor"]])
+  raw <- .extract_posterior_samples(fit)
+  expect_identical(dim(raw), c(8L, 1L))
+  expect_identical(colnames(raw), gate)
+  check_atoms <- function(){
+    read <- .mix_posteriors_reader(list(fit))
+    expect_identical(colnames(read(1L)), gate)
+    bernoulli <- .mix_posteriors_bernoulli_atoms(list(fit), list(binary), gate, gate, pair, read)[[1L]]
+    closed <- .posterior_atoms_R2_gate_components(list(term), list(fit), 1L, "mu_x", 0, read)[[1L]]
+    expect_equal(bernoulli$mass, c(mean(values == 0), mean(values == 1)))
+    expect_equal(closed$mass, mean(values == 0))
+  }
+  check_atoms()
+  testthat::with_mocked_bindings(
+    check_atoms(),
+    .extract_posterior_samples = function(fit) values,
+    .package = "BayesTools"
+  )
 })

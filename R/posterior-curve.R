@@ -101,7 +101,8 @@ posterior_curve <- function(draws = numeric(), atoms = NULL, bounds = c(-Inf, In
                        "density.prior.simple")
       attr(line, "x_range") <- range(value$x)
       attr(line, "y_range") <- c(0, max(value$y))
-      layers[["density"]] <- line
+      # Draw the curve first so spikes and their arrowheads remain visible.
+      layers <- c(list(density = line), layers)
     }
     for(j in seq_along(layers)){
       layer <- layers[[j]]
@@ -132,7 +133,13 @@ draw_density_curves <- function(curves, priors = NULL, levels = NULL, selected =
     stop("Invalid curve layout.", call. = FALSE)
   }
   data <- .bt_curve_layers(curves, levels, selected)
-  prior <- if(!is.null(priors)) .bt_curve_layers(priors, levels, selected)
+  prior <- if(!is.null(priors)){
+    # Draw coincident curves once when every graphical option is shared.
+    # This leaves the separate numerical records of each level intact.
+    shared <- length(priors) > 1L && all(lengths(dots_prior) <= 1L) &&
+      all(vapply(priors, identical, logical(1), priors[[1L]]))
+    if(shared) .bt_curve_layers(priors[1L], NULL, 1L) else .bt_curve_layers(priors, levels, selected)
+  }
   dots <- list(...)
   if(!is.null(levels)){
     plot <- .plot_posterior_factor_levels(data, prior, levels[selected], individual, plot_type,

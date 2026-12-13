@@ -50,12 +50,17 @@ seal_test_projection <- function(fit) {
       inherits(fit, c("bt_fit", "BayesTools_draws_view"))) {
     stop("Supply unsealed synthetic chains with their fitted metadata.", call. = FALSE)
   }
-  chains <- coda::as.mcmc.list(fit)
-  fit[["mcmc"]] <- chains
-  fit[["sample"]] <- nrow(chains[[1L]])
+  fit[["mcmc"]] <- coda::as.mcmc.list(fit[["mcmc"]])
+  BayesTools:::.bt_seal_source(test_projection_record(fit))
+}
+
+# A backend mock that exercises fitting only carries no continuation state.
+# JAGS_fit() seals its result after attaching the analysis metadata.
+test_projection_record <- function(fit) {
+  fit[["sample"]] <- nrow(fit[["mcmc"]][[1L]])
   fit[["backend"]] <- list(kind = "synthetic_projection")
-  fit[["end_state"]] <- vector("list", length(chains))
-  BayesTools:::.bt_seal_source(fit)
+  fit[["end_state"]] <- vector("list", length(fit[["mcmc"]]))
+  fit
 }
 
 # Deliberate changes to a synthetic projection create a new source. Tests
@@ -172,18 +177,22 @@ hd_reference <- function(x, p) {
 # Only mocked extensions use these states. Distinct per-chain RNG states and
 # JAGS provenance give the record the same continuation fields as a real fit.
 add_test_chain_states <- function(fit) {
+  fit$sample <- nrow(fit$mcmc[[1L]])
   fit$end_state <- lapply(seq_along(fit$mcmc), function(i) {
     list(.RNG.name = "base::Wichmann-Hill", .RNG.state = c(i, i + 1L, i + 2L))
   })
-  fit$backend <- list(jags = as.character(rjags::jags.version()), rjags = as.character(utils::packageVersion("rjags")))
+  fit$backend <- list(kind = "mock_backend", jags = as.character(rjags::jags.version()),
+                      rjags = as.character(utils::packageVersion("rjags")))
   fit
 }
 
-contract_test_backend_fit <- function(chains = 1L) {
+# Raw backend output for the runtime mocks. Only the extension entry point
+# needs an already sealed source.
+contract_test_backend_fit <- function(chains = 1L, iterations = 2L, thin = 1L) {
   mcmc <- coda::mcmc.list(lapply(seq_len(chains), function(i) {
-    coda::mcmc(matrix(0, nrow = 2L, ncol = 1L, dimnames = list(NULL, "x")))
+    coda::mcmc(matrix(0, nrow = iterations, ncol = 1L, dimnames = list(NULL, "x")), thin = thin)
   }))
-  fit <- add_test_chain_states(structure(list(mcmc = mcmc), class = "BayesTools_fit"))
+  fit <- add_test_chain_states(structure(list(mcmc = mcmc, thin = thin), class = "BayesTools_fit"))
   attr(fit, "parameter_map") <- BayesTools:::.bt_build_parameter_map(character())
   fit <- BayesTools:::.bt_attach_draw_geometry(fit)
   BayesTools:::.bt_attach_fit_contract(fit)
@@ -1055,7 +1064,7 @@ save_fit <- function(fit, name, marglik = NULL, simple_priors = FALSE, vector_pr
                      add_parameters = FALSE, assertion_only = FALSE, note = "") {
 
   execution <- BayesTools::bt_execution(fit)
-  if (identical(execution$backend$kind, "synthetic_projection")) {
+  if (isTRUE(execution$backend$kind %in% c("synthetic_projection", "mock_backend"))) {
     stop("A synthetic projection cannot be cached as a sampled fit.", call. = FALSE)
   }
 
@@ -1997,4 +2006,3 @@ mark_refit_cache_complete <- function(name, required_fits = NULL, required_margl
   testthat::succeed(paste0("The fit cache '", name, "' is marked as validated."))
   invisible(TRUE)
 }
-

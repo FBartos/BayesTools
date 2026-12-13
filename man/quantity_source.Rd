@@ -24,9 +24,12 @@ quantity_evaluate(plan, samples, units = "declared")
 \arguments{
 \item{id}{One source column name.}
 \item{modifier}{A finite constant or name of a column of the same sample block.}
-\item{gate}{Name of a 0/1 column, or a list with \code{id} and \code{open}.
-Use 2 for the alternative of a 1/2 indicator, or 0 or 1 for a 0/1
-indicator. The default uses the source inclusion mask.}
+\item{gate}{Name of a 0/1 column open at 1, or a list with \code{id},
+\code{domain} and \code{open}. Declare all integer states in \code{domain}
+and a nonempty subset of those states in \code{open}. For instance,
+\code{list(id = "g", domain = 1:2, open = 1)} selects the first branch and
+\code{list(id = "g", domain = 1:4, open = c(2, 4))} selects two mixture
+components. Without a gate, read the source's inclusion mask.}
 \item{modifier_law}{For a column multiplier, \code{"unknown"},
 \code{"nonzero"} (certified nonzero) or \code{"gated"} (zero with positive
 prior probability). Applied requests refuse gated multipliers.}
@@ -54,7 +57,11 @@ Apply repeatedly to compose final output maps.}
 A basis change with modifiers requires applied units.}
 }
 \details{
-Gates identify events and do not zero fitted columns. A numeric zero alone
+Gates identify events and do not zero fitted columns. Inclusion is checked
+independently of definedness. An undefined gate yields unknown membership.
+For arithmetic and numeric checks a row must define every surviving source
+and every multiplier used in the requested units. Structural restrictions
+on applied units hold for the whole plan. A numeric zero alone
 does not identify a point mass. A constant without an explicit event has
 unknown inclusion. This interface describes per-draw point membership.
 It does not estimate population atom mass, a prior density or a Jacobian

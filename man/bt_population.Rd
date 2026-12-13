@@ -68,7 +68,9 @@ population. These are distinct from observation powers.}
 list or as a vector for a single chain. Defaults to the recorded coda
 iterations or sequential indices. Simulations have no chain diagnostics.}
 
-\item{constants}{Optional named numeric vector of fixed quantities.}
+\item{constants}{Optional named numeric vector of fixed quantities.
+Supply masks for the chain columns only. Each constant is defined and
+belongs to a point mass. Its inclusion status is unknown.}
 
 \item{positive_infinite}{IDs for which positive infinity is a legal value.}
 

@@ -291,11 +291,7 @@ test_that("JAGS_fit restarts change the chain seeds and retain generated observa
 
   recorded_inits <- list()
   recorded_data <- list()
-  recovered_fit <- structure(
-    list(mcmc = list(matrix(0, nrow = 2, ncol = 1,
-                            dimnames = list(NULL, "mu")))),
-    class = "BayesTools_fit"
-  )
+  recovered_fit <- test_projection_record(test_fit_from_chains(cbind(mu = c(0, 0))))
   testthat::local_mocked_bindings(
     .bt_rjags_fit = function(...){
       recorded_inits[[length(recorded_inits) + 1L]] <<- list(...)[["inits"]]
@@ -356,7 +352,7 @@ test_that("JAGS_fit restarts change the chain seeds and retain generated observa
 })
 
 test_that("JAGS_extend validates runtime controls before extension", {
-  fit <- contract_test_backend_fit()
+  fit <- .bt_seal_source(contract_test_backend_fit())
   invalid <- list(
     parallel = NA,
     cores = Inf,
@@ -374,17 +370,16 @@ test_that("JAGS_extend validates runtime controls before extension", {
   }
 })
 
-.jags_extend_test_fit <- function(chains = 1L){
+.jags_extend_test_fit <- function(chains = 1L, iterations = 2L, thin = 1L){
 
-  fit <- contract_test_backend_fit(chains = chains)
-  fit$thin <- 1L
+  fit <- contract_test_backend_fit(chains, iterations, thin)
   attr(fit, "prior_list") <- list()
   attr(fit, "model_syntax") <- "model{}"
   attr(fit, "required_packages") <- character()
   attr(fit, "jags_modules") <- character()
   attr(fit, "add_parameters") <- character()
   attr(fit, "adaptation") <- .bt_adaptation_record(500L)
-  fit
+  .bt_seal_source(fit)
 }
 
 .jags_extend_test_control <- function(max_time = list(time = 60, unit = "secs")){
@@ -518,7 +513,8 @@ test_that("JAGS_extend preserves the last valid fit after a backend error", {
   expected_fit <- fit
   attr(expected_fit, "warnings") <-
     "The model extension failed; returning the last valid fit. Backend error: backend exploded"
-  expect_identical(result, expected_fit)
+  expect_identical(bt_source_id(result), bt_source_id(expected_fit))
+  expect_identical(.bt_open_execution(result), .bt_open_execution(expected_fit))
   expect_identical(
     attr(result, "warnings"),
     "The model extension failed; returning the last valid fit. Backend error: backend exploded"
@@ -527,10 +523,7 @@ test_that("JAGS_extend preserves the last valid fit after a backend error", {
 
 test_that("JAGS_fit autofit preserves the last valid fit after a backend error", {
 
-  initial_fit <- structure(
-    list(mcmc = list(matrix(0, nrow = 2, ncol = 1, dimnames = list(NULL, "mu")))),
-    class = "BayesTools_fit"
-  )
+  initial_fit <- test_projection_record(test_fit_from_chains(cbind(mu = c(0, 0))))
   testthat::local_mocked_bindings(
     .bt_rjags_fit = function(...) initial_fit,
     .bt_rjags_extend = function(...) stop("backend exploded"),
@@ -572,7 +565,7 @@ test_that("JAGS_fit autofit preserves the last valid fit after a backend error",
   )
   expect_s3_class(result, "BayesTools_fit")
   expect_false(inherits(result, "error"))
-  expect_identical(result$mcmc, initial_fit$mcmc)
+  expect_identical(bt_execution(result)$mcmc, initial_fit$mcmc)
   expect_identical(
     attr(result, "warnings"),
     "The model extension failed; returning the last valid fit. Backend error: backend exploded"
@@ -587,13 +580,9 @@ test_that("fits leave JAGS_fit and JAGS_extend without the compiled rjags model"
     structure(list(ptr = function() model_data), class = "jags")
   }
   backend_fit <- function(){
-    structure(
-      list(
-        mcmc = list(matrix(0, nrow = 2, ncol = 1, dimnames = list(NULL, "mu"))),
-        live_model = compiled_model()
-      ),
-      class = "BayesTools_fit"
-    )
+    fit <- test_projection_record(test_fit_from_chains(cbind(mu = c(0, 0))))
+    fit$live_model <- compiled_model()
+    fit
   }
   # a fitted object (built before the fitted-metadata helpers are mocked)
   # that still carries a compiled model
@@ -684,11 +673,7 @@ test_that("JAGS build checks distinguish adjacent numeric literals", {
 test_that("JAGS_fit reports and records backend errors recovered by a restart", {
 
   backend_calls <- 0L
-  recovered_fit <- structure(
-    list(mcmc = list(matrix(0, nrow = 2, ncol = 1,
-                            dimnames = list(NULL, "mu")))),
-    class = "BayesTools_fit"
-  )
+  recovered_fit <- test_projection_record(test_fit_from_chains(cbind(mu = c(0, 0))))
   testthat::local_mocked_bindings(
     .bt_rjags_fit = function(...){
       backend_calls <<- backend_calls + 1L
@@ -1093,14 +1078,15 @@ test_that("JAGS_extend resets its time budget for every call", {
 
 .jags_extend_test_fit_with_draws <- function(chains = 2L){
 
-  fit <- .jags_extend_test_fit()
+  fit <- .bt_open_execution(.jags_extend_test_fit(chains))
   set.seed(71)
   draws <- cbind(mu = stats::rnorm(50), theta = stats::rnorm(50))
   fit$mcmc <- coda::mcmc.list(lapply(seq_len(chains), function(i) coda::mcmc(draws + 0.1 * (i - 1L))))
-  fit <- add_test_chain_states(fit)
+  fit$sample <- nrow(draws)
   attr(fit, "prior_list") <- list(mu = prior("normal", list(0, 1)))
   attr(fit, "add_parameters") <- "theta"
-  attach_test_parameter_map(fit)
+  fit <- .bt_attach_parameter_map(fit)
+  .bt_seal_source(.bt_attach_fit_contract(.bt_attach_draw_geometry(fit)))
 }
 
 test_that("JAGS_extend forwards explicit convergence monitor policy", {
@@ -1172,7 +1158,7 @@ test_that("JAGS_extend keeps the fit's warnings after successful extensions", {
   testthat::local_mocked_bindings(
     .bt_rjags_extend = function(fit, ...){
       structure(
-        list(mcmc = fit$mcmc),
+        fit[c("mcmc", "sample", "thin", "backend", "end_state")],
         class = "BayesTools_fit"
       )
     },
@@ -1301,12 +1287,9 @@ test_that("JAGS_fit rejects unknown convergence monitors before sampling", {
   backend_calls <- 0L
   set.seed(72)
   draws <- cbind(mu = stats::rnorm(50), theta = stats::rnorm(50))
-  sampled_fit <- structure(
-    list(
-      mcmc = coda::mcmc.list(coda::mcmc(draws), coda::mcmc(draws + 0.1))
-    ),
-    class = "BayesTools_fit"
-  )
+  sampled_fit <- test_projection_record(test_fit_from_chains(
+    coda::mcmc.list(coda::mcmc(draws), coda::mcmc(draws + 0.1))
+  ))
   testthat::local_mocked_bindings(
     .bt_rjags_fit = function(...){
       backend_calls <<- backend_calls + 1L
@@ -1832,10 +1815,11 @@ test_that("JAGS_extend inherits the initial adaptation and applies an override t
   expect_true(all(vapply(calls, function(call) !"burnin" %in% names(call), logical(1))))
   expect_identical(lapply(calls, `[[`, "sample"), rep(list(1), 4))
   expect_true(all(vapply(calls, function(call) !"inits" %in% names(call), logical(1))))
-  expect_identical(calls[[1L]]$fit$end_state, fit$end_state)
+  expect_identical(calls[[1L]]$fit$end_state, bt_execution(fit)$end_state)
 
   # an explicit value equal to the initial one is the omitted value
-  expect_identical(omitted, explicit)
+  expect_identical(bt_source_id(omitted), bt_source_id(explicit))
+  expect_identical(.bt_open_execution(omitted), .bt_open_execution(explicit))
   expect_identical(attr(omitted, "adaptation"), .jags_adaptation_test_record(5000, 5000, TRUE))
   # the override is recorded for its extension and does not replace the
   # initial setting, which the next extension without 'adapt' uses again
@@ -1927,11 +1911,13 @@ test_that("JAGS_extend validates 'adapt' as JAGS_fit does", {
 test_that("JAGS_extend requires a current fit, chain states and adaptation record", {
 
   fit <- .jags_extend_test_fit()
-  legacy <- missing_adaptation <- malformed <- missing_state <- fit
+  legacy <- missing_adaptation <- malformed <- fit
   class(legacy) <- c("runjags", "BayesTools_fit")
   attr(missing_adaptation, "adaptation") <- NULL
   attr(malformed, "adaptation") <- list(initial = "500")
-  missing_state$end_state <- NULL
+  missing_state <- .bt_open_execution(fit)
+  missing_state$end_state <- list(NULL)
+  missing_state <- .bt_seal_source(missing_state)
   for (object in list(legacy, missing_adaptation, malformed, missing_state)) {
     expect_error(JAGS_extend(object, autofit_control = .jags_extend_test_control()),
                  class = "BayesTools_refit_required")
@@ -1977,13 +1963,9 @@ test_that("the incomplete-adaptation warning belongs to the fit diagnostics", {
 test_that("JAGS_fit forwards its adaptation to automatic extensions", {
 
   backend_fit <- function(...){
-    structure(
-      list(
-        mcmc = list(matrix(0, nrow = 2, ncol = 1, dimnames = list(NULL, "mu"))),
-        live_model = structure(list(), class = "jags")
-      ),
-      class = "BayesTools_fit"
-    )
+    fit <- test_projection_record(test_fit_from_chains(cbind(mu = c(0, 0))))
+    fit$live_model <- structure(list(), class = "jags")
+    fit
   }
   run_calls <- list()
   recorder <- .jags_extension_recorder(live_model = TRUE)
@@ -2222,6 +2204,7 @@ test_that("automatic extensions are sized from the failed convergence check", {
       coda::mcmc(rbind(as.matrix(chain),
         matrix(0, nrow = sample, ncol = ncol(chain), dimnames = list(NULL, colnames(chain)))))
     }))
+    fit$sample <- nrow(fit$mcmc[[1L]])
     fit
   }
   testthat::local_mocked_bindings(
@@ -2280,8 +2263,7 @@ test_that("JAGS_extend sizes each extension from the last check and stops at max
   # with an adaptation of 50 draws, whose iterations the rebuilt sampler
   # counts with those of the extension ((50 + 800) * 2.5e6 is in range)
   backend <- .autofit_size_test_backend()
-  thinned <- fit
-  thinned$thin <- 2500000L
+  thinned <- .jags_extend_test_fit(thin = 2500000L)
   suppressWarnings(JAGS_extend(thinned, autofit_control = .autofit_size_test_control(
     max_extend = 1), adapt = 50))
   expect_identical(backend$samples, 800L)
@@ -2382,11 +2364,7 @@ test_that("JAGS_extend sizes the first automatic extension of a multi-chain fit 
   # two chains of 1525 draws, an R-hat above max_Rhat and the other criteria
   # met: the check of the supplied fit requests R-hat, so the first extension
   # is 1.1 n = 1677.5 rounded up to 1700 (without R-hat, the minimum of 1000)
-  fit <- .jags_extend_test_fit(chains = 2L)
-  fit$mcmc <- coda::mcmc.list(lapply(1:2, function(i){
-    coda::mcmc(matrix(0, nrow = 1525L, ncol = 1L, dimnames = list(NULL, "x")))
-  }))
-  fit <- .bt_attach_fit_contract(.bt_attach_draw_geometry(fit))
+  fit <- .jags_extend_test_fit(chains = 2L, iterations = 1525L)
   samples <- integer()
   checks <- list()
   testthat::local_mocked_bindings(
@@ -2396,6 +2374,7 @@ test_that("JAGS_extend sizes the first automatic extension of a multi-chain fit 
         coda::mcmc(rbind(as.matrix(chain),
           matrix(0, nrow = sample, ncol = ncol(chain), dimnames = list(NULL, colnames(chain)))))
       }))
+      fit$sample <- nrow(fit$mcmc[[1L]])
       fit
     },
     .bt_check_convergence = function(fit, ..., max_Rhat, fail_fast){
@@ -2429,6 +2408,7 @@ test_that("an automatic JAGS_extend gives the one-chain warning as often as the 
           dimnames = list(NULL, colnames(chain)))
         coda::mcmc(rbind(as.matrix(chain), draws))
       }))
+      fit$sample <- nrow(fit$mcmc[[1L]])
       fit
     },
     .package = "BayesTools"
@@ -2461,12 +2441,12 @@ test_that("an automatic JAGS_extend gives the one-chain warning as often as the 
   n_chains <- 1L
   testthat::local_mocked_bindings(
     .bt_rjags_fit = function(sample, ...){
-      structure(list(
-        mcmc = coda::mcmc.list(lapply(seq_len(n_chains), function(chain){
-          coda::mcmc(matrix(0, nrow = sample, ncol = 1, dimnames = list(NULL, "mu")))
-        })),
-        live_model = structure(list(), class = "jags")
-      ), class = "BayesTools_fit")
+      chains <- coda::mcmc.list(lapply(seq_len(n_chains), function(chain){
+        coda::mcmc(matrix(0, nrow = sample, ncol = 1, dimnames = list(NULL, "mu")))
+      }))
+      fit <- test_projection_record(test_fit_from_chains(chains))
+      fit$live_model <- structure(list(), class = "jags")
+      fit
     },
     .JAGS_require_packages = function(...) invisible(NULL),
     .JAGS_load_modules = function(...) invisible(NULL),

@@ -66,7 +66,7 @@
 # assessed are left out.
 .bt_burnin_block_Rhat <- function(block, coordinates, prior_list, monitor, check_indicators){
 
-  block_fit <- structure(list(mcmc = block), class = "BayesTools_fit")
+  block_fit <- structure(list(mcmc = block), class = c("bt_sampling_transaction", "BayesTools_fit"))
   attr(block_fit, "prior_list") <- prior_list
   prepared <- .bt_convergence_prepare(
     fit = block_fit,

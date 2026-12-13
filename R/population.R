@@ -101,6 +101,8 @@
 #'   list or as a vector for a single chain. Defaults to the recorded coda
 #'   iterations or sequential indices. Simulations have no chain diagnostics.
 #' @param constants Optional named numeric vector of fixed quantities.
+#'   Supply masks for the chain columns only. Each constant is defined and
+#'   belongs to a point mass. Its inclusion status is unknown.
 #' @param positive_infinite IDs for which positive infinity is a legal value.
 #' @param populations Nonempty list of independent population owners of the
 #'   same kind. A source may represent an exact model with one constant row.
@@ -139,6 +141,16 @@ bt_population <- function(chains, generation, events = NULL, defined = NULL,
                           included = NULL, atom = NULL, constants = NULL,
                           positive_infinite = character()){
 
+  .bt_population_from_rows(chains, generation, events, defined, kind, log_weights,
+                           iterations, included, atom, constants, positive_infinite)
+}
+
+# Only a validated fitted source can issue an owner token. A generation label
+# supplied by an importer remains descriptive and never grants provenance.
+.bt_population_from_rows <- function(chains, generation, events = NULL, defined = NULL,
+                                     kind = "posterior", log_weights = NULL, iterations = NULL,
+                                     included = NULL, atom = NULL, constants = NULL,
+                                     positive_infinite = character(), owner = NULL) {
   if(missing(generation) || length(generation) != 1L || !is.null(dim(generation)) ||
      !(is.character(generation) && !is.na(generation) && nzchar(generation) ||
        is.numeric(generation) && is.finite(generation) && generation >= 0 && generation == floor(generation))){
@@ -167,6 +179,9 @@ bt_population <- function(chains, generation, events = NULL, defined = NULL,
   times <- unlist(Map(.bt_population_iterations, chains, iterations), use.names = FALSE)
   values <- do.call(rbind, unname(lapply(chains, function(z) matrix(as.numeric(z), nrow(z), ncol(z)))))
   colnames(values) <- ids
+  defined <- .bt_population_mask(defined, values, "defined", TRUE)
+  included <- .bt_population_mask(included, values, "included", NA)
+  atom <- .bt_population_mask(atom, values, "atom", NA)
   if(!is.null(constants)){
     fixed <- .bt_population_ids(names(constants), "Constant names")
     if(!is.numeric(constants) || !is.null(dim(constants)) || anyNA(constants) || any(fixed %in% ids)){
@@ -174,6 +189,11 @@ bt_population <- function(chains, generation, events = NULL, defined = NULL,
     }
     values <- cbind(values, matrix(constants, count, length(fixed), byrow = TRUE,
                                    dimnames = list(NULL, fixed)))
+    fixed_mask <- matrix(TRUE, count, length(fixed), dimnames = list(NULL, fixed))
+    defined <- cbind(defined, fixed_mask)
+    atom <- cbind(atom, fixed_mask)
+    fixed_mask[] <- NA
+    included <- cbind(included, fixed_mask)
     ids <- c(ids, fixed)
   }
   positive_infinite <- .bt_population_ids(positive_infinite, "Infinite-value IDs", empty = TRUE)
@@ -181,9 +201,6 @@ bt_population <- function(chains, generation, events = NULL, defined = NULL,
      any(is.infinite(values[, !ids %in% positive_infinite, drop = FALSE]))){
     .bt_population_error("Draws contain an invalid infinity or NaN, or an unknown infinite-value ID.")
   }
-  defined <- .bt_population_mask(defined, values, "defined", TRUE)
-  included <- .bt_population_mask(included, values, "included", NA)
-  atom <- .bt_population_mask(atom, values, "atom", NA)
   if(anyNA(defined) || any(defined == is.na(values)) || any(!defined & !is.na(atom))){
     .bt_population_error("Definedness, missing values and atom membership are inconsistent.")
   }
@@ -195,7 +212,7 @@ bt_population <- function(chains, generation, events = NULL, defined = NULL,
   events <- matrix(as.logical(events), count, ncol(events), dimnames = list(NULL, colnames(events)))
   if(is.null(log_weights)) log_weights <- numeric(count)
   .bt_population_record("bt_population",
-    generation = generation, kind = kind, values = values, defined = defined,
+    generation = generation, source_owner = owner, kind = kind, values = values, defined = defined,
     included = included, atom = atom, events = events, sizes = unname(sizes),
     iterations = times, log_weights = .bt_population_logs(log_weights, count, "Row weights"))
 }

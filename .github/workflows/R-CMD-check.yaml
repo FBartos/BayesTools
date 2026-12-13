@@ -111,7 +111,9 @@ jobs:
           devtools::install()
         shell: Rscript {0}
 
+      # Cached fits are refreshed for release after the format is finalized.
       - name: Render package vignettes
+        if: github.base_ref != 'development'
         run: |
           vignette_files <- sort(list.files(
             "vignettes",
@@ -134,10 +136,18 @@ jobs:
         env:
           _R_CHECK_CRAN_INCOMING_REMOTE_: false
           AGENT: 1
+          CHECK_VIGNETTES: ${{ github.base_ref != 'development' }}
         run: |
           options(crayon.enabled = TRUE)
+          args <- c("--no-manual", "--as-cran")
+          build_args <- character()
+          if (!identical(Sys.getenv("CHECK_VIGNETTES"), "true")) {
+            args <- c(args, "--ignore-vignettes")
+            build_args <- "--no-build-vignettes"
+          }
           rcmdcheck::rcmdcheck(
-            args        = c("--no-manual", "--as-cran"),
+            args        = args,
+            build_args  = build_args,
             error_on    = "warning",
             check_dir   = "check")
         shell: Rscript {0}

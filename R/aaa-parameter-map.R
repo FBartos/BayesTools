@@ -441,14 +441,19 @@ parameter_map_cache <- function(map, provider, key, compute){
   if(inherits(fit, "error")){
     return(fit)
   }
+  # This is the private ingestion boundary for backend-emitted raw blocks.
+  if (identical(class(fit), "BayesTools_fit")) {
+    class(fit) <- c("bt_sampling_transaction", "BayesTools_fit")
+  }
   samples <- .extract_posterior_samples(fit, as_list = FALSE)
   columns <- colnames(samples)
   if(is.null(monitor_names)){
-    monitor_names <- if(is.list(fit) && !is.null(fit$monitor)){
-      fit$monitor
-    }else{
-      columns
+    monitor_names <- if(inherits(fit, "bt_fit")){
+      .bt_require_source(fit)$state[["monitor"]]
+    }else if(is.list(fit)){
+      fit[["monitor"]]
     }
+    if(is.null(monitor_names)) monitor_names <- columns
   }
   attr(fit, "parameter_map") <- .bt_build_parameter_map(
     columns = columns,

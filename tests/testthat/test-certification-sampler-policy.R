@@ -67,7 +67,8 @@ skip_if_not_test_profile("certification")
   map <- attr(fit, "parameter_map", exact = TRUE)
   attr(map, "runtime_cache_id") <- NULL
   attr(fit, "parameter_map") <- map
-  fit
+  # Independent fits have distinct owners even when their executions match.
+  list(source = bt_source_id(fit), execution = .bt_open_execution(fit))
 }
 
 .policy_mock_rules <- function(rules, env = parent.frame()){

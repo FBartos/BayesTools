@@ -11,8 +11,8 @@
 #' probability must provide an explicit compatible simplex prior or point prior
 #' on the simplex.
 #'
-#' Mixture draws are aligned across parameters by restarting from one shared
-#' sampling seed and requiring identical posterior model probabilities for every
+#' Mixture draws use one allocation of models and original source rows for all
+#' columns. Posterior model probabilities must be identical for every
 #' requested parameter. That holds for unconditional averaging even when
 #' \code{is_null_list} differs by parameter. Conditional averaging
 #' (\code{conditional = TRUE}) with different null indicators per parameter
@@ -110,7 +110,7 @@
 #' @param seed integer specifying seed for sampling posteriors for
 #' model averaging. The caller's random-number state (\code{.Random.seed} and
 #' \code{RNGkind()}) is restored afterwards. Defaults to \code{NULL}, which
-#' draws the shared sampling seed from the caller's random-number stream (one
+#' draws the allocation seed from the caller's random-number stream (one
 #' draw).
 #' @param n_samples number of samples to be drawn for the model-averaged
 #' posterior distribution
@@ -128,11 +128,10 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
                            n_samples = 10000,
                            on_failure = c("error", "drop", "zero")){
 
-  # A seeded call leaves the caller's random-number state as it found it.
-  if(!is.null(seed)){
-    rng_state <- .bt_rng_state()
-    on.exit(.bt_rng_restore(rng_state), add = TRUE)
-  }
+  # A successful unseeded call consumes exactly one draw. On failure restore
+  # the caller's state, even when validation needs a sampled occurrence.
+  rng_state <- .bt_rng_state()
+  on.exit(.bt_rng_restore(rng_state), add = TRUE)
 
   # check input
   check_list(model_list, "model_list")
@@ -171,17 +170,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     warning(.model_averaging_failure_message(failure_audit$model, on_failure),
             call. = FALSE, immediate. = TRUE)
   }
-  # Use one shared sampling seed so formula terms are drawn from aligned
-  # posterior rows across parameters.
-  if(!is.null(seed)){
-    set.seed(seed)
-    common_sample_seed <- seed
-  }else{
-    # One draw from the caller's stream; the sampling below is scoped.
-    common_sample_seed <- sample(.Machine$integer.max, 1)
-    rng_state <- .bt_rng_state()
-    on.exit(.bt_rng_restore(rng_state), add = TRUE)
-  }
+  read <- .mix_posteriors_reader(fits)
 
   .mix_posteriors_assert_aligned_post_probs(inference, parameters)
   ordered_conditions <- list()
@@ -189,7 +178,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     for(parameter in parameters){
       parameter_priors <- lapply(priors,function(prior) prior[[parameter]])
       if(!any(vapply(parameter_priors,is.prior.ordered,logical(1)))) next
-      condition <- .mix_posteriors_ordered_condition(fits,parameter_priors,parameter,inference[[parameter]])
+      condition <- .mix_posteriors_ordered_condition(fits, parameter_priors, parameter, inference[[parameter]], read)
       inference[[parameter]] <- .model_probability_inference_set(inference[[parameter]],
         condition$prior, condition$posterior)
       ordered_conditions[[parameter]] <- condition
@@ -202,6 +191,15 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     }
   }
 
+  if(!length(parameters)) .bt_population_error("Select at least one parameter to mix.")
+  after_seed <- NULL
+  if(is.null(seed)){
+    seed <- sample(.Machine$integer.max, 1)
+    after_seed <- .bt_rng_state()
+  }
+  reference <- .model_probability_inference_get(inference[[parameters[[1L]]]], "posterior")
+  condition <- if(length(parameters) == 1L) ordered_conditions[[parameters[[1L]]]]
+  allocation <- .mix_posteriors_allocate(fits, reference, n_samples, seed, condition, read)
   out <- list()
 
   for(p in seq_along(parameters)){
@@ -246,40 +244,18 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     if(any(sapply(temp_priors, is.prior.weightfunction)) && all(sapply(temp_priors, is.prior.weightfunction) | sapply(temp_priors, .is_prior_weightfunction_null) | sapply(temp_priors, is.null))){
       # weightfunctions:
 
-      # replace missing priors with default prior: none
-      for(i in 1:length(fits)){
-        if(is.null(temp_priors[[i]])){
-          temp_priors[[i]] <- prior_none()
-        }
-      }
+      temp_priors <- .mix_posteriors_declare(temp_priors, prior_pair, absent = prior_none())
 
-      # replace prior odds with the corresponding prior model odds
-      for(i in seq_along(temp_priors)){
-        declaration <- prior_pair$declaration
-        declaration$model_indices <- as.integer(i)
-        temp_priors[[i]] <- .set_prior_model_probability(temp_priors[[i]], prior_pair$probabilities[i], prior_pair$logs[i], declaration)
-      }
-
-      out[[temp_parameter]] <- .mix_posteriors.weightfunction(fits, temp_priors, temp_parameter, temp_inference$post_probs, common_sample_seed, n_samples, posterior_pair = posterior_pair)
+      out[[temp_parameter]] <- .mix_posteriors.weightfunction(fits, temp_priors, temp_parameter, temp_inference$post_probs,
+        allocation = allocation, posterior_pair = posterior_pair)
 
     }else if(any(sapply(temp_priors, is.prior.factor)) && all(sapply(temp_priors, is.prior.factor) | sapply(temp_priors, is.prior.point) | sapply(temp_priors, is.null))){
       # factor priors
 
-      # replace missing priors with default prior: spike(0)
-      for(i in 1:length(fits)){
-        if(is.null(temp_priors[[i]])){
-          temp_priors[[i]] <- prior("spike", parameters = list("location" = 0))
-        }
-      }
+      temp_priors <- .mix_posteriors_declare(temp_priors, prior_pair)
 
-      # replace prior odds with the corresponding prior model odds
-      for(i in seq_along(temp_priors)){
-        declaration <- prior_pair$declaration
-        declaration$model_indices <- as.integer(i)
-        temp_priors[[i]] <- .set_prior_model_probability(temp_priors[[i]], prior_pair$probabilities[i], prior_pair$logs[i], declaration)
-      }
-
-      out[[temp_parameter]] <- .mix_posteriors.factor(fits, temp_priors, temp_parameter, temp_inference$post_probs, common_sample_seed, n_samples,
+      out[[temp_parameter]] <- .mix_posteriors.factor(fits, temp_priors, temp_parameter, temp_inference$post_probs,
+        allocation = allocation,
         ordered_condition=ordered_conditions[[temp_parameter]], posterior_pair = posterior_pair)
 
     }else if(any(sapply(temp_priors, is.prior.vector)) && all(sapply(temp_priors, is.prior.vector) | sapply(temp_priors, is.prior.point) | sapply(temp_priors, is.null))){
@@ -293,53 +269,28 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
         log_prior_probs = prior_pair$logs, log_post_probs = posterior_pair$logs
       )
 
-      # replace missing priors with default prior: spike(0)
-      for(i in 1:length(fits)){
-        if(is.null(temp_priors[[i]])){
-          temp_priors[[i]] <- prior("spike", parameters = list("location" = 0))
-        }
-      }
+      temp_priors <- .mix_posteriors_declare(temp_priors, prior_pair)
 
-      # replace prior odds with the corresponding prior model odds
-      for(i in seq_along(temp_priors)){
-        declaration <- prior_pair$declaration
-        declaration$model_indices <- as.integer(i)
-        temp_priors[[i]] <- .set_prior_model_probability(temp_priors[[i]], prior_pair$probabilities[i], prior_pair$logs[i], declaration)
-      }
-
-      out[[temp_parameter]] <- .mix_posteriors.vector(fits, temp_priors, temp_parameter, temp_inference$post_probs, common_sample_seed, n_samples, posterior_pair = posterior_pair)
+      out[[temp_parameter]] <- .mix_posteriors.vector(fits, temp_priors, temp_parameter, temp_inference$post_probs,
+        allocation = allocation, posterior_pair = posterior_pair)
 
     }else if(length(temp_priors) > 0L && all(vapply(temp_priors, is.prior.improper, logical(1)))){
       # improper priors (the same in every model, as the comparison of the
       # marginal likelihoods requires): the posterior draws mix as usual; the
       # mixed prior is the improper prior, without a prior law
       .mix_posteriors_check_improper(temp_priors, temp_parameter)
-      for(i in seq_along(temp_priors)){
-        declaration <- prior_pair$declaration
-        declaration$model_indices <- as.integer(i)
-        temp_priors[[i]] <- .set_prior_model_probability(temp_priors[[i]], prior_pair$probabilities[i], prior_pair$logs[i], declaration)
-      }
-      out[[temp_parameter]] <- .mix_posteriors.simple(fits, temp_priors, temp_parameter, temp_inference$post_probs, common_sample_seed, n_samples, posterior_pair = posterior_pair)
+      temp_priors <- .mix_posteriors_declare(temp_priors, prior_pair)
+      out[[temp_parameter]] <- .mix_posteriors.simple(fits, temp_priors, temp_parameter, temp_inference$post_probs,
+        allocation = allocation, posterior_pair = posterior_pair)
       out[[temp_parameter]] <- .bt_improper_mark_prior_density(out[[temp_parameter]], temp_parameter, temp_priors[[1L]])
 
     }else if(all(sapply(temp_priors, is.prior.simple) | sapply(temp_priors, is.prior.point) | sapply(temp_priors, is.null))){
       # simple priors:
 
-      # replace missing priors with default prior: spike(0)
-      for(i in 1:length(fits)){
-        if(is.null(temp_priors[[i]])){
-          temp_priors[[i]] <- prior("spike", parameters = list("location" = 0))
-        }
-      }
+      temp_priors <- .mix_posteriors_declare(temp_priors, prior_pair)
 
-      # replace prior odds with the corresponding prior model odds
-      for(i in seq_along(temp_priors)){
-        declaration <- prior_pair$declaration
-        declaration$model_indices <- as.integer(i)
-        temp_priors[[i]] <- .set_prior_model_probability(temp_priors[[i]], prior_pair$probabilities[i], prior_pair$logs[i], declaration)
-      }
-
-      out[[temp_parameter]] <- .mix_posteriors.simple(fits, temp_priors, temp_parameter, temp_inference$post_probs, common_sample_seed, n_samples, posterior_pair = posterior_pair)
+      out[[temp_parameter]] <- .mix_posteriors.simple(fits, temp_priors, temp_parameter, temp_inference$post_probs,
+        allocation = allocation, posterior_pair = posterior_pair)
 
     }else if(any(vapply(temp_priors, is.prior.R2_budget, logical(1)))){
       .mix_posteriors_R2_unavailable(temp_parameter, temp_priors)
@@ -436,10 +387,9 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
           dimnames = list(NULL, character()))
         next
       }
-      original <- .extract_posterior_samples(fits[[model]], as_list = FALSE)
-      original_rows <- seq_len(nrow(original))
+      original <- allocation$read(model)
       condition <- ordered_conditions[[formula_owners[[1L]]]]
-      if(!is.null(condition)) original_rows <- condition$eligible[[model]]
+      original_rows <- allocation$eligible(model)
       fitted_state <- .bt_formula_state_new(fits[[model]], original[original_rows, , drop = FALSE],
         formula_owners, original_rows, condition_event = if(!is.null(condition))
           .condition_event(attr(fits[[model]], "prior_list", exact = TRUE), formula_owners[[1L]], "AND"),
@@ -490,6 +440,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   }
   # (the declared coefficients of the models)
   out <- .bt_apply_modifiers_mark_declared(out)
+  if(!is.null(after_seed)) rng_state <- after_seed
   return(out)
 }
 
@@ -850,7 +801,114 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   invisible(TRUE)
 }
 
-.mix_posteriors.simple         <- function(fits, priors, parameter, post_probs, seed = NULL, n_samples = 10000, posterior_pair = NULL){
+# Fill absent terms only after family-specific compatibility checks. The
+# declaration belongs to the source model, including models without display rows.
+.mix_posteriors_declare <- function(priors, pair, absent = prior("spike", list(location = 0))){
+
+  for(i in seq_along(priors)){
+    if(is.null(priors[[i]])) priors[[i]] <- absent
+    declaration <- pair$declaration
+    declaration$model_indices <- as.integer(i)
+    priors[[i]] <- .set_prior_model_probability(priors[[i]], pair$probabilities[i],
+                                                 pair$logs[i], declaration)
+  }
+  priors
+}
+
+# Read each model once on demand. A positive model without display rows can
+# still supply a formula state, an ordered event or a full-population atom law.
+.mix_posteriors_reader <- function(fits){
+
+  cache <- vector("list", length(fits))
+  function(i){
+    if(is.null(cache[[i]])){
+      fit <- fits[[i]]
+      values <- if(inherits(fit, "null_model")){
+        matrix(numeric(), 1L, 0L)
+      }else if(inherits(fit, "stanfit")){
+        .extract_stan(fit)
+      }else{
+        .extract_posterior_samples(fit)
+      }
+      if(!is.matrix(values)){
+        # A dropped dimension is recoverable only for one owned coordinate.
+        # The monitor request can name an entire vector rather than its column.
+        chains <- .bt_chains(fit)
+        ids <- colnames(chains[[1L]])
+        if(length(ids) != 1L || length(values) != sum(vapply(chains, nrow, integer(1L)))){
+          .bt_population_error("Cannot bind vector draws to a single fitted coordinate.")
+        }
+        values <- matrix(values, ncol = 1L, dimnames = list(NULL, ids))
+      }
+      cache[[i]] <<- values
+    }
+    cache[[i]]
+  }
+}
+
+# The inference and ordered-event steps already own the normalized model
+# masses. Keep the established multinomial allocation and source order. The
+# draw index is an original row of a model, never a row of a conditional slice.
+.mix_posteriors_allocate <- function(fits, posterior_pair, n_samples, seed,
+                                     ordered_condition = NULL, read = .mix_posteriors_reader(fits)){
+
+  check_real(seed, "seed", allow_NULL = TRUE)
+  check_int(n_samples, "n_samples", lower = 1, allow_NA = FALSE)
+  if(!is.null(seed)) set.seed(seed)
+  counts <- .posterior_mixture_sample_counts(posterior_pair$probabilities, n_samples)
+  eligible <- function(i){
+    if(is.null(ordered_condition)) seq_len(nrow(read(i))) else ordered_condition$eligible[[i]]
+  }
+  selected <- which(counts > 0L)
+  rows <- vector("list", length(fits))
+  for(i in selected){
+    pool <- eligible(i)
+    if(!length(pool)) .bt_population_error("An allocated model has no eligible posterior rows.")
+    rows[[i]] <- pool[sample.int(length(pool), counts[[i]], replace = TRUE)]
+  }
+  .bt_population_record("bt_mixture_allocation",
+    read = read, eligible = eligible, selected = selected, rows = rows,
+    component = rep.int(seq_along(fits), counts),
+    draw_index = unlist(rows, use.names = FALSE))
+}
+
+# Gather an entire block from the same model occurrences, including repeated
+# draws and repeated weight-function columns. Fixed locations are declarations.
+.mix_posteriors_gather <- function(allocation, priors, width, columns, weights = FALSE){
+
+  blocks <- lapply(allocation$selected, function(i){
+    prior <- priors[[i]]
+    rows <- allocation$rows[[i]]
+    fixed <- if(weights) .is_prior_weightfunction_null(prior) else .mix_posteriors_is_numeric_point(prior)
+    if(fixed){
+      value <- if(weights) 1 else prior$parameters[["location"]]
+      if(!length(value) %in% c(1L, width)){
+        .bt_population_error("The fixed location and the mixture block have different dimensions.")
+      }
+      return(matrix(value, length(rows), width, byrow = TRUE))
+    }
+    values <- allocation$read(i)
+    ids <- if(is.function(columns)) columns(i) else columns
+    if(length(ids) != width || !all(ids %in% colnames(values))){
+      .bt_population_error(paste0("Missing fitted coordinates for mixture model ", i, "."))
+    }
+    values[rows, ids, drop = FALSE]
+  })
+  unname(do.call(rbind, blocks))
+}
+
+.mix_posteriors_bind <- function(samples, allocation, priors, parameter, posterior_pair){
+
+  samples <- .bt_meta_set(samples, "draw_index", allocation$draw_index)
+  samples <- .model_probability_component_set(samples, allocation$component, priors,
+                                              posterior_pair$probabilities, posterior_pair)
+  attr(samples, "parameter") <- parameter
+  attr(samples, "prior_list") <- priors
+  samples
+}
+
+.mix_posteriors.simple         <- function(fits, priors, parameter, post_probs, seed = NULL, n_samples = 10000, posterior_pair = NULL,
+                                           allocation = .mix_posteriors_allocate(fits, posterior_pair, n_samples, seed)){
 
   # check input
   check_list(fits, "fits")
@@ -858,8 +916,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   check_char(parameter, "parameter")
   check_real(post_probs, "post_probs", lower = 0, upper = 1, check_length = length(fits))
   if(is.null(posterior_pair)) posterior_pair <- .model_probability_pair(post_probs, log(post_probs), "posterior", "raw")
-  check_real(seed, "seed", allow_NULL = TRUE)
-  check_int(n_samples, "n_samples")
+
   .mix_posteriors_check_fits(fits)
   if(!all(sapply(priors, is.prior.simple) | sapply(priors, is.prior.point) | sapply(priors, is.prior.improper)))
     stop("'priors' must be a list of simple priors")
@@ -886,58 +943,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     priors_info <- priors_info[[1]]
   }
 
-
-
-  # When seed is NULL, continue using the current RNG state so mix_posteriors()
-  # can coordinate draws across parameters.
-  if(!is.null(seed)){
-    set.seed(seed)
-  }
-
-  # prepare output objects
-  samples <- NULL
-  draw_index <- NULL
-  model_component <- NULL
-
-  # mix samples
-  sample_counts <- .posterior_mixture_sample_counts(post_probs, n_samples)
-  for(i in seq_along(fits)[sample_counts > 0]){
-
-    # obtain posterior samples
-    if(inherits(fits[[i]], "null_model")){
-      # deal with a possibility of completely null model
-      model_samples <- matrix()
-    }else if(inherits(fits[[i]], "BayesTools_fit")){
-      model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
-      if(!is.matrix(model_samples)){
-        # deal with automatic coercion into a vector in case of a single predictor
-        model_samples <- matrix(model_samples, ncol = 1)
-        colnames(model_samples) <- fits[[i]]$monitor
-      }
-    }else if(inherits(fits[[i]], "stanfit")){
-      .check_rstan()
-      model_samples <- .extract_stan(fits[[i]])
-    }
-
-    # sample indexes
-    temp_ind <- sample(nrow(model_samples), sample_counts[i], replace = TRUE)
-
-    if(.mix_posteriors_is_numeric_point(priors[[i]])){
-      # not sampling the priors as the samples would be already transformed
-      samples <- c(samples, rep(priors[[i]]$parameters[["location"]], length(temp_ind)))
-    }else{
-      samples <- c(samples, model_samples[temp_ind, parameter])
-    }
-
-    draw_index <- c(draw_index, temp_ind)
-    model_component <- c(model_component, rep(i, length(temp_ind)))
-  }
-
-  samples <- unname(samples)
-  samples <- .bt_meta_set(samples, "draw_index", draw_index)
-  samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-  attr(samples, "parameter")  <- parameter
-  attr(samples, "prior_list") <- priors
+  samples <- .mix_posteriors_gather(allocation, priors, 1L, parameter)[, 1L]
+  samples <- .mix_posteriors_bind(samples, allocation, priors, parameter, posterior_pair)
   attr(samples, "interaction")       <- if(length(priors_info) == 0) FALSE else priors_info[["interaction"]]
   attr(samples, "interaction_terms") <- priors_info[["interaction_terms"]]
   support_pair <- .bt_meta_get(samples, "model_probabilities")$posterior
@@ -950,11 +957,11 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       posterior_pair = posterior_pair,
       n_columns = 1L,
       column_names = parameter,
-      draw_component = model_component,
+      draw_component = allocation$component,
       component_atoms = .posterior_atoms_merge_components(
-        .mix_posteriors_bernoulli_atoms(fits, priors, parameter, parameter, posterior_pair),
+        .mix_posteriors_bernoulli_atoms(fits, priors, parameter, parameter, posterior_pair, allocation$read),
         .posterior_atoms_R2_gate_components(priors, fits, 1L, parameter,
-          log_post_probs = if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs))
+          log_post_probs = posterior_pair$logs, read = allocation$read)
       )
     )
   )
@@ -963,7 +970,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   return(samples)
 }
 .mix_posteriors.vector         <- function(fits, priors, parameter, post_probs, seed = NULL, n_samples = 10000,
-                                           column_names = NULL, posterior_pair = NULL){
+                                           column_names = NULL, posterior_pair = NULL,
+                                           allocation = .mix_posteriors_allocate(fits, posterior_pair, n_samples, seed)){
 
   # check input
   check_list(fits, "fits")
@@ -971,8 +979,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   check_char(parameter, "parameter")
   check_real(post_probs, "post_probs", lower = 0, upper = 1, check_length = length(fits))
   if(is.null(posterior_pair)) posterior_pair <- .model_probability_pair(post_probs, log(post_probs), "posterior", "raw")
-  check_real(seed, "seed", allow_NULL = TRUE)
-  check_int(n_samples, "n_samples")
+
   .mix_posteriors_check_fits(fits)
   vector_prior <- vapply(priors, function(p){
     is.prior.vector(p) || (is.prior.regularized_term(p) && is.prior.factor(p))
@@ -980,71 +987,15 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   if(!all(vector_prior | sapply(priors, is.prior.point)))
     stop("'priors' must be a list of vector priors")
 
-  # When seed is NULL, continue using the current RNG state so mix_posteriors()
-  # can coordinate draws across parameters.
-  if(!is.null(seed)){
-    set.seed(seed)
-  }
 
-  # prepare output objects
   K <- unique(sapply(priors[vector_prior], function(p) p$parameters[["K"]]))
   if(length(K) != 1)
     stop("all vector priors must be of the same length")
 
-  samples    <- matrix(nrow = 0, ncol = K)
-  draw_index <- NULL
-  model_component <- NULL
-
-  # mix samples
-  sample_counts <- .posterior_mixture_sample_counts(post_probs, n_samples)
-  for(i in seq_along(fits)[sample_counts > 0]){
-
-    # obtain posterior samples
-    if(inherits(fits[[i]], "null_model")){
-      # deal with a possibility of completely null model
-      model_samples <- matrix()
-    }else if(inherits(fits[[i]], "BayesTools_fit")){
-      model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
-      if(!is.matrix(model_samples)){
-        # deal with automatic coercion into a vector in case of a single predictor
-        model_samples <- matrix(model_samples, ncol = 1)
-        colnames(model_samples) <- fits[[i]]$monitor
-      }
-    }else if(inherits(fits[[i]], "stanfit")){
-      .check_rstan()
-      model_samples <- .extract_stan(fits[[i]])
-    }
-
-    # sample indexes
-    temp_ind <- sample(nrow(model_samples), sample_counts[i], replace = TRUE)
-
-    if(is.prior.point(priors[[i]])){
-      # not sampling the priors as the samples would be already transformed
-      samples <- rbind(
-        samples,
-        matrix(
-          rep(priors[[i]]$parameters[["location"]], times = length(temp_ind)),
-          nrow = length(temp_ind),
-          ncol = K,
-          byrow = TRUE
-        )
-      )
-    }else if(K == 1){
-      samples <- rbind(samples, matrix(model_samples[temp_ind, parameter], nrow = length(temp_ind), ncol = K))
-    }else{
-      samples <- rbind(samples, model_samples[temp_ind, paste0(parameter,"[",1:K,"]")])
-    }
-
-    draw_index <- c(draw_index, temp_ind)
-    model_component <- c(model_component, rep(i, length(temp_ind)))
-  }
-
-  rownames(samples) <- NULL
+  columns <- if(K == 1L) parameter else paste0(parameter, "[", seq_len(K), "]")
+  samples <- .mix_posteriors_gather(allocation, priors, K, columns)
   colnames(samples) <- if(is.null(column_names)) paste0(parameter,"[",1:K,"]") else column_names
-  samples <- .bt_meta_set(samples, "draw_index", draw_index)
-  samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-  attr(samples, "parameter")  <- parameter
-  attr(samples, "prior_list") <- priors
+  samples <- .mix_posteriors_bind(samples, allocation, priors, parameter, posterior_pair)
   support_pair <- .bt_meta_get(samples, "model_probabilities")$posterior
   samples <- .posterior_support_set_columns_from_prior_list(samples, priors[is.finite(support_pair$logs)])
   samples <- .posterior_atoms_set(
@@ -1056,7 +1007,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       n_columns = K,
       column_names = colnames(samples),
       component_atoms = .posterior_atoms_R2_gate_components(priors, fits, K, colnames(samples),
-        log_post_probs = if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs))
+        log_post_probs = posterior_pair$logs, read = allocation$read)
     )
   )
   class(samples) <- c("mixed_posteriors", "mixed_posteriors.vector")
@@ -1064,7 +1015,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   return(samples)
 }
 .mix_posteriors.factor         <- function(fits, priors, parameter, post_probs, seed = NULL, n_samples = 10000,
-                                           ordered_condition = NULL, posterior_pair = NULL){
+                                           ordered_condition = NULL, posterior_pair = NULL,
+                                           allocation = .mix_posteriors_allocate(fits, posterior_pair, n_samples, seed, ordered_condition)){
 
   # check input
   check_list(fits, "fits")
@@ -1072,8 +1024,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   check_char(parameter, "parameter")
   check_real(post_probs, "post_probs", lower = 0, upper = 1, check_length = length(fits))
   if(is.null(posterior_pair)) posterior_pair <- .model_probability_pair(post_probs, log(post_probs), "posterior", "raw")
-  check_real(seed, "seed", allow_NULL = TRUE)
-  check_int(n_samples, "n_samples")
+
   .mix_posteriors_check_fits(fits)
   if(!all(sapply(priors, is.prior.factor) | sapply(priors, is.prior.point)))
     stop("'priors' must be a list of factor priors")
@@ -1124,19 +1075,10 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
 
   if(priors_info[["ordered"]]){
 
-    if(!is.null(seed)){
-      set.seed(seed)
-    }
 
     ordered_prior <- priors[[which(vapply(priors, is.prior.ordered, logical(1)))[1]]]
-    coefficient_names <- .JAGS_prior_factor_names(parameter, ordered_prior)
-    indicator_name    <- paste0(.prior_ordered_total_name(parameter), "_indicator")
-    samples    <- matrix(nrow = 0, ncol = levels)
-    draw_index <- NULL
-    model_component <- NULL
-    # per-draw component of the ordered total of models whose total has a
-    # spike at zero (NA for the other models); formula-level atoms split by it
-    total_indicator <- NULL
+    columns <- function(i) .JAGS_prior_factor_names(parameter, priors[[i]])
+    samples <- .mix_posteriors_gather(allocation, priors, levels, columns)
     source_models <- lapply(seq_along(priors),function(i){
       .bt_ordered_source_model(priors[[i]],parameter,if(inherits(fits[[i]],"BayesTools_fit")) fits[[i]])
     })
@@ -1144,70 +1086,22 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     finite_states <- .bt_ordered_has_discrete_total(source_models)
     population <- vector("list", length(priors))
 
-    sample_counts <- .posterior_mixture_sample_counts(post_probs, n_samples)
-    for(i in which(sample_counts > 0 | (finite_states & is.finite(posterior_pair$logs)))){
-
-      if(inherits(fits[[i]], "null_model")){
-        model_samples <- matrix()
-      }else if(inherits(fits[[i]], "BayesTools_fit")){
-        model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
-        if(!is.matrix(model_samples)){
-          model_samples <- matrix(model_samples, ncol = 1)
-          colnames(model_samples) <- fits[[i]]$monitor
-        }
-      }else if(inherits(fits[[i]], "stanfit")){
-        .check_rstan()
-        model_samples <- .extract_stan(fits[[i]])
+    if(finite_states){
+      for(i in which(is.finite(posterior_pair$logs))){
+        population[[i]] <- .bt_ordered_atom_population_rows(
+          source_models[[i]], allocation$read(i), allocation$eligible(i))
       }
-
-      eligible <- if(is.null(ordered_condition)) seq_len(nrow(model_samples)) else ordered_condition$eligible[[i]]
-      if(finite_states) population[[i]] <- .bt_ordered_atom_population_rows(source_models[[i]], model_samples, eligible)
-      if(sample_counts[[i]] == 0L) next
-      temp_ind <- eligible[sample(length(eligible),sample_counts[i],replace=TRUE)]
-      if(.mix_posteriors_ordered_total_has_indicator(priors[[i]]) && !indicator_name %in% colnames(model_samples)){
-        .mix_posteriors_stop_missing_total_indicator(parameter,indicator_name)
-      }
-      source_samples[[i]] <- .bt_ordered_source_rows(source_models[[i]], model_samples, temp_ind)
-
-      if(is.prior.point(priors[[i]])){
-        samples <- rbind(
-          samples,
-          matrix(
-            rep(priors[[i]]$parameters[["location"]], times = length(temp_ind)),
-            nrow = length(temp_ind),
-            ncol = levels,
-            byrow = TRUE
-          )
-        )
-      }else{
-        temp_names <- .JAGS_prior_factor_names(parameter, priors[[i]])
-        samples <- rbind(samples, model_samples[temp_ind, temp_names, drop = FALSE])
-      }
-
-      temp_total_indicator <- rep(NA_integer_, length(temp_ind))
-      if(.mix_posteriors_ordered_total_has_indicator(priors[[i]])){
-        if(!indicator_name %in% colnames(model_samples)){
-          .mix_posteriors_stop_missing_total_indicator(parameter, indicator_name)
-        }
-        temp_total_indicator <- .bt_component_from_indicator(
-          priors[[i]]$total,
-          model_samples[temp_ind, indicator_name]
-        )
-      }
-
-      draw_index <- c(draw_index, temp_ind)
-      model_component <- c(model_component, rep(i, length(temp_ind)))
-      total_indicator <- c(total_indicator, temp_total_indicator)
+    }
+    for(i in allocation$selected){
+      source_samples[[i]] <- .bt_ordered_source_rows(source_models[[i]], allocation$read(i), allocation$rows[[i]])
     }
 
-    rownames(samples) <- NULL
     # the first ordered coordinate is a level cell; later ones are contrast
     # coefficients `{j}`, never bracketed positions
     colnames(samples) <- .bt_label_prior_column_names(parameter, ordered_prior)
-    samples <- .bt_meta_set(samples, "draw_index", draw_index)
-    samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-    source <- .bt_ordered_source_new(parameter, source_models, source_samples, model_component, draw_index,
-      posterior_pair = posterior_pair)
+    samples <- .mix_posteriors_bind(samples, allocation, priors, parameter, posterior_pair)
+    source <- .bt_ordered_source_new(parameter, source_models, source_samples,
+                                     allocation$component, allocation$draw_index, posterior_pair = posterior_pair)
     if(finite_states){
       counts <- lapply(population, `[[`, "counts")
       models <- rep(seq_along(priors), lengths(counts))
@@ -1217,50 +1111,23 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
                                       counts = unlist(counts, use.names = FALSE))
     }
     samples <- .bt_meta_set(samples, "ordered_source", source)
-    attr(samples, "parameter")  <- parameter
-    attr(samples, "prior_list") <- priors
-    if(any(!is.na(total_indicator))){
-      samples <- .bt_meta_set(samples, "ordered_total_component", total_indicator)
+
+    ordered_law <- .mix_posteriors_ordered_law(allocation, priors, parameter, posterior_pair, colnames(samples))
+    if(any(!is.na(ordered_law$indicator))){
+      samples <- .bt_meta_set(samples, "ordered_total_component", ordered_law$indicator)
     }
     class(samples) <- c("mixed_posteriors", "mixed_posteriors.factor", "mixed_posteriors.vector")
 
   }else if(priors_info[["treatment"]] || priors_info[["independent"]]){
 
-    if(levels == 1){
-
-      samples <- .mix_posteriors.simple(fits, priors, parameter, post_probs, seed, n_samples, posterior_pair = posterior_pair)
-
-      draw_index <- .bt_meta_get(samples, "draw_index")
-      model_component <- .bt_meta_get(samples, "component")
-
-      samples <- matrix(samples, ncol = 1)
-
-    }else{
-
-      # keep the same seed across levels
-      if(is.null(seed)){
-        seed <- sample(666666, 1)
-      }
-
-      samples <- lapply(1:levels, function(i) .mix_posteriors.simple(fits, priors, paste0(parameter, "[", i, "]"), post_probs, seed, n_samples, posterior_pair = posterior_pair))
-
-      draw_index <- .bt_meta_get(samples[[1]], "draw_index")
-      model_component <- .bt_meta_get(samples[[1]], "component")
-
-      samples <- do.call(cbind, samples)
-
-    }
-
-    rownames(samples) <- NULL
+    columns <- if(levels == 1L) parameter else paste0(parameter, "[", seq_len(levels), "]")
+    samples <- .mix_posteriors_gather(allocation, priors, levels, columns)
     # level cells from the term's design (a full-rank interaction such as
     # `~ g + g:x` includes the first level); cumulative increments of an
     # interaction with an ordered factor are contrast coefficients `{j}`
     factor_prior <- priors[vapply(priors, is.prior.factor, logical(1))][[1]]
     colnames(samples) <- .bt_label_prior_column_names(parameter, factor_prior)
-    samples <- .bt_meta_set(samples, "draw_index", draw_index)
-    samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-    attr(samples, "parameter")  <- parameter
-    attr(samples, "prior_list") <- priors
+    samples <- .mix_posteriors_bind(samples, allocation, priors, parameter, posterior_pair)
     class(samples) <- c("mixed_posteriors", "mixed_posteriors.factor", "mixed_posteriors.vector")
 
   }else if(priors_info[["orthonormal"]] | priors_info[["meandif"]]){
@@ -1273,7 +1140,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
 
     factor_prior <- priors[vapply(priors, is.prior.factor, logical(1))][[1]]
     samples <- .mix_posteriors.vector(
-      fits, priors, parameter, post_probs, seed, n_samples,
+      fits, priors, parameter, post_probs, allocation = allocation,
       column_names = .bt_label_prior_column_names(parameter, factor_prior), posterior_pair = posterior_pair
     )
     class(samples) <- c(class(samples), "mixed_posteriors.factor")
@@ -1320,20 +1187,16 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       posterior_pair = posterior_pair,
       draw_component = if(!isTRUE(priors_info[["ordered"]])) .bt_draws_model_component(samples),
       component_atoms = if(isTRUE(priors_info[["ordered"]])){
-        .mix_posteriors_ordered_component_atoms(fits, priors, parameter, ncol(samples), colnames(samples),
-          log_post_probs = if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs),
-          eligible = if(!is.null(ordered_condition)) ordered_condition$eligible)
+        ordered_law$atoms
       }else{
         .posterior_atoms_merge_components(
-          .mix_posteriors_bernoulli_atoms(fits, priors, parameter, colnames(samples), posterior_pair),
+          .mix_posteriors_bernoulli_atoms(fits, priors, parameter, colnames(samples), posterior_pair, allocation$read),
           .posterior_atoms_R2_gate_components(priors, fits, ncol(samples), colnames(samples),
-            log_post_probs = posterior_pair$logs)
+            log_post_probs = posterior_pair$logs, read = allocation$read)
         )
       },
       exclusion_probabilities = if(isTRUE(priors_info[["ordered"]])){
-        .mix_posteriors_ordered_exclusion_probabilities(fits, priors, parameter, post_probs,
-          log_post_probs=if(!is.null(posterior_pair)) posterior_pair$logs else log(post_probs),
-          eligible=if(!is.null(ordered_condition)) ordered_condition$eligible)
+        ordered_law$exclusion
       }
     )
   )
@@ -1359,21 +1222,20 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
 
 # Use all retained rows of each positive-weight model, even if the display
 # resampling drew no rows from it. Model probabilities are applied by the caller.
-.mix_posteriors_bernoulli_atoms <- function(fits, priors, parameter, labels, posterior_pair){
+.mix_posteriors_bernoulli_atoms <- function(fits, priors, parameter, labels, posterior_pair,
+                                              read = .mix_posteriors_reader(fits)){
 
   bernoulli <- vapply(priors, .posterior_atoms_is_bernoulli, logical(1))
   if(!any(bernoulli)) return(NULL)
   lapply(seq_along(priors), function(i){
     if(!bernoulli[[i]] || !is.finite(posterior_pair$logs[[i]])) return(NULL)
-    fit <- fits[[i]]
-    draws <- if(inherits(fit, "stanfit")) .extract_stan(fit) else .extract_posterior_samples(fit)
-    if(!is.matrix(draws)) draws <- matrix(draws, ncol = 1L, dimnames = list(NULL, fit$monitor))
+    draws <- read(i)
     columns <- if(length(labels) == 1L) parameter else .JAGS_prior_factor_names(parameter, priors[[i]])
     .posterior_atoms_bernoulli_from_draws(priors[[i]], draws[, columns, drop = FALSE], labels)
   })
 }
 
-.mix_posteriors_ordered_condition <- function(fits, priors, parameter, inference){
+.mix_posteriors_ordered_condition <- function(fits, priors, parameter, inference, read){
 
   eligible <- options <- vector("list",length(priors))
   posterior <- prior_probability <- numeric(length(priors))
@@ -1382,7 +1244,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   for(i in seq_along(priors)){
     prior <- priors[[i]]
     if(is.null(prior) || is.prior.none(prior) || .posterior_atoms_is_zero_point(prior) || inherits(fits[[i]],"null_model")) next
-    draws <- if(inherits(fits[[i]],"stanfit")) .extract_stan(fits[[i]]) else as.matrix(.fit_to_posterior(fits[[i]]))
+    draws <- read(i)
     if(is.prior.ordered(prior) && is.prior.mixture(prior$total)){
       nested <- TRUE
       own <- setNames(list(prior),parameter)
@@ -1440,51 +1302,33 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
 # Posterior probability that an ordered total (spike-and-slab, or a mixture
 # with point(0) components) is excluded within each model, from the fitted
 # total-prior indicator.
-.mix_posteriors_ordered_component_atoms <- function(fits, priors, parameter,
-                                                   n_columns, column_names,
-                                                   eligible = NULL, log_post_probs){
+# Atom and exclusion probabilities use the full eligible population, while
+# the per-occurrence indicator follows the very same display allocation.
+.mix_posteriors_ordered_law <- function(allocation, priors, parameter, posterior_pair, labels){
 
   indicator_name <- paste0(.prior_ordered_total_name(parameter), "_indicator")
-  lapply(seq_along(priors), function(i){
+  atoms <- vector("list", length(priors))
+  exclusion <- numeric(length(priors))
+  indicator <- lapply(allocation$rows, function(rows) rep(NA_integer_, length(rows)))
+  for(i in which(is.finite(posterior_pair$logs))){
     prior <- priors[[i]]
-    if(!is.finite(log_post_probs[[i]]) || !is.prior.ordered(prior) ||
-       !is.prior.mixture(prior$total)) return(NULL)
-    model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
-    if(!is.matrix(model_samples)){
-      model_samples <- matrix(model_samples, ncol = 1L)
-      colnames(model_samples) <- fits[[i]]$monitor
-    }
-    if(!indicator_name %in% colnames(model_samples)){
+    if(!is.prior.ordered(prior) || !is.prior.mixture(prior$total)) next
+    values <- allocation$read(i)
+    if(!indicator_name %in% colnames(values)){
       .mix_posteriors_stop_missing_total_indicator(parameter, indicator_name)
     }
-    component <- .bt_component_from_indicator(prior$total, model_samples[, indicator_name])
-    if(!is.null(eligible)) component <- component[eligible[[i]]]
-    .posterior_atoms_from_ordered_total(prior, n_columns, column_names, component,
-      "original_ordered_total_posterior_indicator")
-  })
+    component <- .bt_component_from_indicator(prior$total, values[, indicator_name])
+    eligible <- component[allocation$eligible(i)]
+    atoms[i] <- list(.posterior_atoms_from_ordered_total(prior, length(labels), labels, eligible,
+      "original_ordered_total_posterior_indicator"))
+    if(.mix_posteriors_ordered_total_has_indicator(prior)){
+      exclusion[i] <- .posterior_atoms_ordered_exclusion(prior$total, eligible)
+      indicator[[i]] <- component[allocation$rows[[i]]]
+    }
+  }
+  list(atoms = atoms, exclusion = exclusion, indicator = unlist(indicator, use.names = FALSE))
 }
 
-.mix_posteriors_ordered_exclusion_probabilities <- function(fits, priors, parameter, post_probs,eligible=NULL,
-                                                           log_post_probs=log(post_probs)){
-
-  indicator_name <- paste0(.prior_ordered_total_name(parameter), "_indicator")
-  vapply(seq_along(priors), function(i){
-    if(!is.finite(log_post_probs[i]) || !.mix_posteriors_ordered_total_has_indicator(priors[[i]])){
-      return(0)
-    }
-    model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
-    if(!is.matrix(model_samples)){
-      model_samples <- matrix(model_samples, ncol = 1)
-      colnames(model_samples) <- fits[[i]]$monitor
-    }
-    if(!indicator_name %in% colnames(model_samples)){
-      .mix_posteriors_stop_missing_total_indicator(parameter, indicator_name)
-    }
-    component <- .bt_component_from_indicator(priors[[i]]$total,model_samples[,indicator_name])
-    if(!is.null(eligible)) component <- component[eligible[[i]]]
-    .posterior_atoms_ordered_exclusion(priors[[i]]$total,component)
-  }, numeric(1))
-}
 # Whether a model's ordered prior has a total with a within-model spike at zero
 # whose posterior share is read from the fitted total-prior indicator.
 .mix_posteriors_ordered_total_has_indicator <- function(prior){
@@ -1501,7 +1345,8 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     indicator_name, "'. Refit the model with this package version."
   )
 }
-.mix_posteriors.weightfunction <- function(fits, priors, parameter, post_probs, seed = NULL, n_samples = 10000, posterior_pair = NULL){
+.mix_posteriors.weightfunction <- function(fits, priors, parameter, post_probs, seed = NULL, n_samples = 10000, posterior_pair = NULL,
+                                           allocation = .mix_posteriors_allocate(fits, posterior_pair, n_samples, seed)){
 
   # check input
   check_list(fits, "fits")
@@ -1509,70 +1354,23 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
   check_char(parameter, "parameter")
   check_real(post_probs, "post_probs", lower = 0, upper = 1, check_length = length(fits))
   if(is.null(posterior_pair)) posterior_pair <- .model_probability_pair(post_probs, log(post_probs), "posterior", "raw")
-  check_real(seed, "seed", allow_NULL = TRUE)
-  check_int(n_samples, "n_samples")
+
   .mix_posteriors_check_fits(fits)
   if(!all(sapply(priors, is.prior.weightfunction) | sapply(priors, .is_prior_weightfunction_null)))
     stop("'priors' must be a list of weightfunction priors or point(1)/none null priors")
 
-
-  # When seed is NULL, continue using the current RNG state so mix_posteriors()
-  # can coordinate draws across parameters.
-  if(!is.null(seed)){
-    set.seed(seed)
-  }
 
   # obtain mapping for the weight coefficients
   omega_mapping <- weightfunctions_mapping(priors)
   omega_cuts    <- weightfunctions_mapping(priors, cuts_only = TRUE)
   omega_names   <- sapply(1:(length(omega_cuts)-1), function(i)paste0("omega[",omega_cuts[i],",",omega_cuts[i+1],"]"))
 
-  # prepare output objects
-  samples    <- matrix(nrow = 0, ncol = length(omega_cuts) - 1)
-  draw_index <- NULL
-  model_component <- NULL
-
-  # mix samples
-  sample_counts <- .posterior_mixture_sample_counts(post_probs, n_samples)
-  for(i in seq_along(fits)[sample_counts > 0]){
-
-    # obtain posterior samples
-    if(inherits(fits[[i]], "null_model")){
-      # deal with a possibility of completely null model
-      model_samples <- matrix()
-    }else if(inherits(fits[[i]], "BayesTools_fit")){
-      model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
-      if(!is.matrix(model_samples)){
-        # deal with automatic coercion into a vector in case of a single predictor
-        model_samples <- matrix(model_samples, ncol = 1)
-        colnames(model_samples) <- fits[[i]]$monitor
-      }
-    }else if(inherits(fits[[i]], "stanfit")){
-      .check_rstan()
-      model_samples <- .extract_stan(fits[[i]])
-    }
-
-    # sample indexes
-    temp_ind <- sample(nrow(model_samples), sample_counts[i], replace = TRUE)
-
-    if(.is_prior_weightfunction_null(priors[[i]])){
-      samples <- rbind(samples, matrix(1, ncol = length(omega_cuts) - 1, nrow = length(temp_ind)))
-    }else{
-      samples <- rbind(samples, model_samples[temp_ind, paste0("omega[",omega_mapping[[i]],"]")])
-    }
-
-    draw_index <- c(draw_index, temp_ind)
-    model_component <- c(model_component, rep(i, length(temp_ind)))
-  }
-
-  rownames(samples) <- NULL
+  columns <- function(i) paste0("omega[", omega_mapping[[i]], "]")
+  samples <- .mix_posteriors_gather(allocation, priors, length(omega_names), columns, weights = TRUE)
   colnames(samples) <- omega_names
   # each weight mixes different fitted coordinates across the models
   samples <- .bt_meta_set(samples, "quantities", .bt_verbatim_quantities(omega_names))
-  samples <- .bt_meta_set(samples, "draw_index", draw_index)
-  samples <- .model_probability_component_set(samples, model_component, priors, post_probs, posterior_pair)
-  attr(samples, "parameter")  <- parameter
-  attr(samples, "prior_list") <- priors
+  samples <- .mix_posteriors_bind(samples, allocation, priors, parameter, posterior_pair)
   samples <- .posterior_support_set_weightfunction_columns(
     samples,
     priors,

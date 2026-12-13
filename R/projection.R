@@ -15,7 +15,8 @@
     }), use.names = FALSE)
   }
   if (active && !any(mask)) return(NULL)
-  owner <- bt_population(chains, generation = generation,
+  owner <- .bt_population_from_rows(chains, generation = generation,
+    owner = if (!view) model[["source"]]$owner,
     events = if (active) cbind(selected = mask))
   ids <- if (ncol(chains[[1L]])) colnames(chains[[1L]]) else character()
   projection <- bt_samples(owner, ids, event = if (active) "selected")
@@ -34,10 +35,12 @@
 .bt_bind_marginals <- function(x, samples) {
   source <- attr(samples, "bt_binding", exact = TRUE)
   if (is.null(source) || !is.list(x) || !length(x)) return(x)
+  source$origin <- source$columns <- NULL
   parameter <- attr(x, "parameter", exact = TRUE)
   if (!is.null(parameter) && length(parameter) == 1L) {
     source$predictor <- .bt_meta_get(samples[[parameter]], "formula_parameter")
   }
+  source$original_basis <- isTRUE(.bt_meta_get(samples, "transform_scaled"))
   source$levels <- names(x)
   source$grid <- attr(x, "level_at", exact = TRUE)
   for (id in names(x)) {
@@ -135,7 +138,7 @@ bt_marginal_grid <- function(fit, levels) {
   }
   predictor <- source$predictor
   if (is.null(predictor)) .bt_request_error("No predictor is bound to this grid.")
-  scale <- attr(fit, "formula_scale", exact = TRUE)[[predictor]]
+  scale <- if (!isTRUE(source$original_basis)) attr(fit, "formula_scale", exact = TRUE)[[predictor]]
   for (variable in names(grid)) {
     key <- JAGS_parameter_names(variable, formula_parameter = predictor)
     moments <- scale[[key]]
@@ -145,4 +148,44 @@ bt_marginal_grid <- function(fit, levels) {
   }
   draws <- do.call(cbind, values)
   list(data = grid, draws = draws)
+}
+
+# Verify at the boundary between the projection and the measure evaluator.
+# A caller can subset a named request, but cannot splice new numeric blocks
+# into it by editing a list of individually valid marginals.
+.bt_values_key <- function(x) {
+  if (is.list(x)) {
+    return(digest::digest(lapply(x, .bt_values_key), algo = "xxhash64", serializeVersion = 2L))
+  }
+  digest::digest(list(shape = dim(x), columns = colnames(x), values = as.vector(x)),
+                 algo = "xxhash64", serializeVersion = 2L)
+}
+
+.bt_bind_coefficients <- function(x, binding) {
+  # Distinguish separately produced projections even if all their numeric
+  # columns are equal (e.g. a closed gate). The tag is shared only inside
+  # this projection, and has no reference back to a model.
+  tag <- new.env(parent = emptyenv())
+  lockEnvironment(tag, bindings = TRUE)
+  for (id in names(x)) attr(x[[id]], "bt_origin") <- tag
+  binding$origin <- tag
+  binding$columns <- vapply(x, .bt_values_key, character(1))
+  attr(x, "bt_binding") <- binding
+  x
+}
+
+.bt_require_coefficients <- function(x) {
+  binding <- attr(x, "bt_binding", exact = TRUE)
+  if (is.null(binding)) return(invisible(NULL))
+  valid <- vapply(x, function(child) {
+    identical(attr(child, "bt_origin", exact = TRUE), binding$origin)
+  }, logical(1))
+  if (!all(valid) || is.null(names(x)) || anyDuplicated(names(x)) ||
+      !identical(binding$columns[names(x)], vapply(x, .bt_values_key, character(1)))) {
+    .bt_population_error(
+      "Coefficient values or row order changed. Request the joint projection from the fitted source.",
+      "BayesTools_incompatible_population"
+    )
+  }
+  invisible(binding)
 }

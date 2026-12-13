@@ -4,7 +4,7 @@ test_fit_from_chains <- function(chains){
     chains <- coda::mcmc.list(coda::as.mcmc(chains))
   }
   structure(list(mcmc = chains, sample = nrow(chains[[1L]]),
-                 monitor = colnames(chains[[1L]])), class = "BayesTools_fit")
+                 monitor = colnames(chains[[1L]])), class = c("bt_sampling_transaction", "BayesTools_fit"))
 }
 
 .parameter_catalog_test_fit <- function(chains, prior_list,

@@ -844,6 +844,7 @@ test_that("JAGS_extend preserves marginalized random-effect metadata", {
     result$formula_design, result$prior_list, owner_scope = "fit")
   attr(fit, "formula_design")$mu$formula_scale <- completed_scale
   attr(fit, "formula_scale") <- list(mu = completed_scale)
+  fit <- .bt_seal_source(fit)
 
   extended <- JAGS_extend(
     fit,

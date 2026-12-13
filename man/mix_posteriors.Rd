@@ -40,7 +40,7 @@ from the renormalized probabilities would be \code{Inf}.}
 \item{seed}{integer specifying seed for sampling posteriors for
 model averaging. The caller's random-number state (\code{.Random.seed} and
 \code{RNGkind()}) is restored afterwards. Defaults to \code{NULL}, which
-draws the shared sampling seed from the caller's random-number stream (one
+draws the allocation seed from the caller's random-number stream (one
 draw).}
 
 \item{n_samples}{number of samples to be drawn for the model-averaged
@@ -77,8 +77,8 @@ vector is off the simplex. Every model with positive prior or posterior
 probability must provide an explicit compatible simplex prior or point prior
 on the simplex.
 
-Mixture draws are aligned across parameters by restarting from one shared
-sampling seed and requiring identical posterior model probabilities for every
+Mixture draws use one allocation of models and original source rows for all
+columns. Posterior model probabilities must be identical for every
 requested parameter. That holds for unconditional averaging even when
 \code{is_null_list} differs by parameter. Conditional averaging
 (\code{conditional = TRUE}) with different null indicators per parameter

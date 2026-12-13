@@ -359,7 +359,8 @@ test_that("a model that reads the full-model R-squared keeps its posterior with 
   map <- attr(fit, "parameter_map", exact = TRUE)
   attr(map, "runtime_cache_id") <- NULL
   attr(fit, "parameter_map") <- map
-  fit
+  # Independent fits have distinct owners even when their executions match.
+  list(source = bt_source_id(fit), execution = .bt_open_execution(fit))
 }
 
 # The nodes of a sampler table: JAGS names the total by either of its names

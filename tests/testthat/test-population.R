@@ -33,6 +33,31 @@ test_that("a single population owns aligned quantities, source rows and masks", 
   fixed <- bt_population(matrix(numeric(), 1, 0), 2, constants = c(df = Inf, b = 0),
                          positive_infinite = "df")
   expect_equal(as.numeric(as.matrix(bt_samples(fixed, c("b", "df")))), c(0, Inf))
+  expect_true(all(bt_sample_masks(bt_samples(fixed, c("df", "b")))$atom))
+})
+
+test_that("constant declarations extend chain masks without inferring atoms from repeated draws", {
+
+  chains <- list(cbind(x = c(0, NA_real_)), cbind(x = c(0, 0)))
+  p <- bt_population(chains, "source", constants = c(fixed = 0, scale = 2),
+                     defined = cbind(x = c(TRUE, FALSE, TRUE, TRUE)),
+                     included = cbind(x = c(TRUE, FALSE, FALSE, TRUE)),
+                     atom = cbind(x = c(FALSE, NA, TRUE, FALSE)))
+  s <- bt_samples(p, c("fixed", "x", "scale"), rows = c(3, 2, 1))
+  masks <- bt_sample_masks(s)
+  expect_identical(masks$defined[, "x"], c(TRUE, FALSE, TRUE))
+  expect_identical(masks$included[, "x"], c(FALSE, FALSE, TRUE))
+  expect_identical(masks$atom[, "x"], c(TRUE, NA, FALSE))
+  expect_true(all(masks$defined[, c("fixed", "scale")]))
+  expect_true(all(masks$atom[, c("fixed", "scale")]))
+  expect_true(all(is.na(masks$included[, c("fixed", "scale")])))
+  expect_identical(as.matrix(s)[, "scale"], rep(2, 3))
+  p <- bt_population(cbind(x = c(0, 0)), 1, constants = c(z = 0))
+  flags <- bt_sample_masks(bt_samples(p, c("z", "x")))$atom
+  expect_true(all(flags[, "z"]))
+  expect_true(all(is.na(flags[, "x"])))
+  expect_error(bt_population(cbind(x = 1), 1, constants = c(z = 0), atom = cbind(x = TRUE, z = FALSE)),
+               class = "BayesTools_population_error")
 })
 
 test_that("a joint event is applied before projection and excludes no arbitrary values", {

@@ -607,7 +607,7 @@
   out$burnin <- burnin
   out$backend <- list(jags = as.character(rjags::jags.version()),
     rjags = as.character(utils::packageVersion("rjags")))
-  class(out) <- "BayesTools_fit"
+  class(out) <- c("bt_sampling_transaction", "BayesTools_fit")
   attr(out, "burnin_check") <- record
   attr(out, "r2_orbit_report") <- r2_orbit
   out

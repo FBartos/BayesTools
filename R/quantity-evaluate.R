@@ -1,21 +1,22 @@
 # An explicit gate is a membership test, independent of the value expressed
 # by the quantity. Unknown membership propagates by three-valued AND / OR.
-.quantity_column <- function(x, id) {
+.quantity_column <- function(x, id, rows = TRUE) {
   j <- match(id, colnames(x))
   if (is.na(j)) {
     .quantity_stop(paste0("Missing quantity source '", id, "'. Include it in the joint samples."),
                    "BayesTools_quantity_unavailable")
   }
-  unname(x[, j])
+  unname(x[rows, j])
 }
 
 .quantity_gate_rows <- function(gate, values) {
   state <- .quantity_column(values, gate$id)
-  valid <- if (gate$open == 2L) 1:2 else 0:1
-  if (any(!is.na(state) & !state %in% valid)) {
-    .quantity_stop(paste0("Invalid state of gate '", gate$id, "'."))
+  if (any(!is.na(state) & !state %in% gate$domain)) {
+    .quantity_stop(paste0("Invalid state of gate '", gate$id, "' outside its declared domain."))
   }
-  state == gate$open
+  member <- state %in% gate$open
+  member[is.na(state)] <- NA
+  member
 }
 
 .quantity_included <- function(plan, values, masks) {
@@ -32,22 +33,38 @@
   Reduce(if (event == "any") `|` else `&`, members)
 }
 
-.quantity_source_values <- function(source, values, masks, applied, joint) {
-  x <- .quantity_column(values, source$id)
-  atom <- .quantity_column(masks$atom, source$id)
-  defined <- .quantity_column(masks$defined, source$id)
-  m <- source$modifier
-  if (applied && !is.null(m)) {
+# Establish the support of the entire expression before inspecting a single
+# draw. Neither the order of terms nor a missing applied multiplier should
+# expose a partial result to arithmetic or domain checks.
+.quantity_defined <- function(sources, defined, applied) {
+  rows <- rep(TRUE, nrow(defined))
+  for (source in sources) {
+    rows <- rows & .quantity_column(defined, source$id)
+    m <- source$modifier
+    if (!applied || is.null(m)) next
     if (source$law == "gated" || identical(m, 0)) {
       .quantity_stop(paste0("The multiplier for '", source$id,
                             "' is zero with positive prior probability. Request declared units."),
                      "BayesTools_quantity_unavailable")
     }
+    if (is.character(m)) rows <- rows & .quantity_column(defined, m)
+  }
+  rows
+}
+
+.quantity_source_values <- function(source, values, atoms, rows, applied, joint) {
+  x <- .quantity_column(values, source$id, rows)
+  atom <- .quantity_column(atoms, source$id, rows)
+  if (any(!is.finite(x))) {
+    .quantity_stop(paste0("A defined draw of '", source$id, "' is outside numeric range."),
+                   "BayesTools_quantity_numeric")
+  }
+  m <- source$modifier
+  if (applied && !is.null(m)) {
     if (is.character(m)) {
-      factor <- .quantity_column(values, m)
-      defined <- defined & .quantity_column(masks$defined, m)
-      factor_atom <- .quantity_column(masks$atom, m)
-      if (source$law == "nonzero" && any(defined & factor == 0)) {
+      factor <- .quantity_column(values, m, rows)
+      factor_atom <- .quantity_column(atoms, m, rows)
+      if (source$law == "nonzero" && any(factor == 0)) {
         .quantity_stop(paste0("The supplied multiplier '", m, "' contradicts its nonzero declaration."))
       }
       # A zero is informative only with a point certificate. Two individually
@@ -59,15 +76,11 @@
       point[!known] <- NA
       point[which(zero)] <- TRUE
       atom <- point
-      m <- factor[defined]
+      m <- factor
     }
-    x[defined] <- .quantity_product(x[defined], m)
+    x <- .quantity_product(x, m)
   }
-  if (any(!is.finite(x[defined]))) {
-    .quantity_stop(paste0("A defined draw of '", source$id, "' is outside numeric range."),
-                   "BayesTools_quantity_numeric")
-  }
-  list(values = x, defined = defined, atom = atom)
+  list(values = x, atom = atom)
 }
 
 .quantity_output <- function(x, maps) {
@@ -108,26 +121,26 @@ quantity_evaluate <- function(plan, samples, units = "declared") {
   values <- as.matrix(samples)
   n <- nrow(values)
   included <- .quantity_included(x, values, masks)
-  result <- rep(x$offset, n)
-  defined <- rep(TRUE, n)
-  unknown <- rep(FALSE, n)
-  continuous <- integer(n)
+  defined <- .quantity_defined(x$sources, masks$defined, applied)
+  k <- sum(defined)
+  total <- rep(x$offset, k)
+  unknown <- logical(k)
+  continuous <- integer(k)
   for (j in seq_along(x$sources)) {
-    source <- .quantity_source_values(x$sources[[j]], values, masks, applied, x$joint)
-    defined <- defined & source$defined
+    source <- .quantity_source_values(x$sources[[j]], values, masks$atom, defined, applied, x$joint)
     unknown <- unknown | is.na(source$atom)
     continuous <- continuous + (!is.na(source$atom) & !source$atom)
-    term <- .quantity_product(source$values[defined], x$weights[j])
-    result[defined] <- result[defined] + term
-    if (any(!is.finite(result[defined]))) {
+    total <- total + .quantity_product(source$values, x$weights[j])
+    if (any(!is.finite(total))) {
       .quantity_stop("The combined quantity is outside numeric range.", "BayesTools_quantity_numeric")
     }
   }
-  atom <- continuous == 0L
-  atom[unknown | !defined | (continuous > 1L & x$joint == "unknown")] <- NA
-  output <- .quantity_output(result[defined], x$maps)
+  known <- !unknown & (continuous <= 1L | x$joint == "continuous")
+  atom <- rep(NA, n)
+  atom[defined] <- ifelse(known, continuous == 0L, NA)
+  output <- .quantity_output(total, x$maps)
+  result <- rep(NA_real_, n)
   result[defined] <- output$values
-  result[!defined] <- NA_real_
   jac <- rep(NA_real_, n)
   jac[defined] <- output$log_abs_jacobian
   structure(list(values = result, defined = defined, included = included, atom = atom,

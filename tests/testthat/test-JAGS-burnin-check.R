@@ -1170,8 +1170,8 @@ test_that("no extension numbers the draws beyond the integer range", {
     expect_gt((case$largest + 1 + case$size) * case$thin, limit)
     state <- .readiness_backend(list(.readiness_chains()))
     fit <- .readiness_fit(thin = case$thin)
-    expect_true(BayesTools:::.bt_extension_fits_iterations(fit, case$size, case$largest), info = info)
-    expect_false(BayesTools:::.bt_extension_fits_iterations(fit, case$size, case$largest + 1), info = info)
+    expect_true(BayesTools:::.bt_extension_fits_iterations(bt_execution(fit), case$size, case$largest), info = info)
+    expect_false(BayesTools:::.bt_extension_fits_iterations(bt_execution(fit), case$size, case$largest + 1), info = info)
 
     refused <- JAGS_extend(fit, autofit_control = case$control, adapt = case$largest + 1)
     expect_identical(state$batches, 1L, info = info)

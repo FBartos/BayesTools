@@ -28,14 +28,23 @@
   as.numeric(x)
 }
 
+# A gate domain is declared independently of which levels occur in a sample.
 .quantity_gate <- function(gate) {
-  if (is.character(gate)) gate <- list(id = gate, open = 1L)
-  if (!is.list(gate) || !identical(sort(names(gate)), c("id", "open"))) {
-    .quantity_stop("Specify a gate column or a list with 'id' and 'open'.")
+  if (is.character(gate)) gate <- list(id = gate, domain = 0:1, open = 1L)
+  if (!is.list(gate) || !identical(sort(names(gate)), c("domain", "id", "open"))) {
+    .quantity_stop("Specify a 0/1 gate column or a list with 'id', 'domain' and 'open'.")
   }
-  open <- .quantity_numbers(gate$open, 1L, "open")
-  if (!open %in% 0:2) .quantity_stop("The open state must be 0, 1 or 2.")
-  list(id = .quantity_id(gate$id), open = as.integer(open))
+  states <- function(x, argument) {
+    if (!is.numeric(x) || !is.vector(x) || !length(x) || any(!is.finite(x)) ||
+        any(x != trunc(x)) || any(abs(x) > .Machine$integer.max) || anyDuplicated(x)) {
+      .quantity_stop(paste0("Gate '", argument, "' must contain distinct integer states."))
+    }
+    sort(as.integer(x))
+  }
+  domain <- states(gate$domain, "domain")
+  open <- states(gate$open, "open")
+  if (!all(open %in% domain)) .quantity_stop("Each open state must belong to the gate domain.")
+  list(id = .quantity_id(gate$id), domain = domain, open = open)
 }
 
 .quantity_event <- function(event) {
@@ -48,8 +57,10 @@
   .quantity_option(event, c("any", "all"), "event")
 }
 
+.quantity_plan_version <- 2L
+
 .quantity_plan <- function(sources, weights, offset, event, joint, maps = character(), basis = NULL) {
-  data <- list(version = 1L, sources = sources, weights = weights, offset = offset,
+  data <- list(version = .quantity_plan_version, sources = sources, weights = weights, offset = offset,
                event = event, joint = joint, maps = maps, basis = basis)
   structure(list(expression = data, fingerprint = rlang::hash(data)), class = "bt_quantity")
 }
@@ -57,7 +68,7 @@
 .quantity_read <- function(plan) {
   if (!identical(class(plan), "bt_quantity") || !is.list(plan) ||
       !identical(names(plan), c("expression", "fingerprint")) ||
-      !is.list(plan$expression) || !identical(plan$expression$version, 1L) ||
+      !is.list(plan$expression) || !identical(plan$expression$version, .quantity_plan_version) ||
       !identical(plan$fingerprint, rlang::hash(plan$expression))) {
     .quantity_stop("Invalid or modified quantity plan. Reconstruct it from its declarations.")
   }
@@ -76,9 +87,12 @@
 #' @param modifier Optional finite scalar or the name of a column of the same
 #'   sample block. A column is read on the corresponding draw, without applying
 #'   its own formula modifier.
-#' @param gate Optional name of a 0/1 column, or a list with `id` and `open`.
-#'   Use `open = 2` for the alternative of a 1/2 indicator. Use 0 or 1 for
-#'   a 0/1 indicator. By default read the source's inclusion mask.
+#' @param gate Optional name of a 0/1 column open at 1, or a list with
+#'   `id`, `domain` and `open`. Declare the complete set of integer states in
+#'   `domain` and a nonempty subset of those states in `open`. For instance,
+#'   `list(id = "g", domain = 1:2, open = 1)` selects the first branch and
+#'   `list(id = "g", domain = 1:4, open = c(2, 4))` selects two mixture
+#'   components. Without a gate, read the source's inclusion mask.
 #' @param modifier_law For a column multiplier, `"unknown"`, `"nonzero"`
 #'   (certified nonzero) or `"gated"` (zero with positive prior probability).
 #'   Gated multipliers are unavailable for applied requests. This law concerns
@@ -112,6 +126,10 @@
 #' @details Exact cancellation of repeated sources removes both the value and
 #'   its gate from an automatic event. A constant has no automatic inclusion
 #'   event. Gates do not zero the values supplied by the fitted model.
+#'   Inclusion is checked independently of definedness. An undefined gate
+#'   yields unknown membership. For arithmetic and numeric checks a row must
+#'   define every surviving source and every multiplier used in the requested
+#'   units. Structural restrictions on applied units hold for the whole plan.
 #'   A value of zero alone never identifies an atom. This interface describes
 #'   membership per draw, not the mass of atoms in a population. It does not
 #'   infer a prior density, Jacobian for a stochastic product or conditioning

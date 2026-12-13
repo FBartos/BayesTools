@@ -375,6 +375,117 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   .model_probability_prior(weights, stage = "component")$probabilities
 }
 
+#' Declared support of one catalog quantity
+#'
+#' @description Resolve the support on the selection's scale. With
+#' \code{conditional = TRUE}, restrict the law to the same inclusion event as
+#' [parameter_gate_states()]. This uses the declared components, including
+#' those absent from the sample.
+#' @param fit A fitted model.
+#' @param selection A single quantity from [parameter_catalog_resolve()].
+#' @param conditional Whether to require the quantity's inclusion event.
+#' @return A [posterior_support_attribute()] record, or \code{NULL} for unknown
+#' support. Only use the bounds for boundary correction when \code{exact} is true.
+#' @export
+parameter_support <- function(fit, selection, conditional = FALSE) {
+  check_bool(conditional, "conditional", allow_NA = FALSE)
+  # An applied catalog can include an unmodified quantity. Resolve that
+  # quantity on the same scale and under the same law as the posterior.
+  original <- identical(selection[["predictor_scale"]], "original")
+  selection <- .bt_applied_selection(fit, selection, original, apply_modifiers = FALSE)$selection
+  if (nrow(selection$quantities) != 1L) {
+    .bt_parameter_selection_stop("'selection' must contain exactly one parameter quantity.")
+  }
+  quantity <- selection$quantities
+  if (!conditional) return(quantity$support[[1L]])
+  if (!original) fit <- .bt_parameter_fitted_fit(fit)
+  plan <- .bt_parameter_request_plan(fit, quantity, conditional)
+  .bt_parameter_inclusion_check(fit, quantity$canonical_name, plan)
+  applied <- identical(.bt_parameter_selection_modifiers(selection), "applied")
+  # Only some allocation laws need the prior density to identify surviving
+  # atoms. Keep that argument lazy for ordinary coordinates and factor cells.
+  .bt_parameter_request_support(
+    fit, quantity, conditional, plan, applied,
+    .bt_parameter_request_prior(fit, selection, conditional, applied)
+  )
+}
+
+.bt_parameter_request_plan <- function(fit, quantity, conditional) {
+  name <- quantity$canonical_name
+  plan <- .bt_parameter_gate_plan(fit, quantity)
+  if(isTRUE(conditional) && !is.null(plan$event_impossible)){
+    # an inclusion event of prior probability zero in this model
+    .bt_parameter_impossible_event_stop(name, plan$event_impossible)
+  }
+  if(isTRUE(conditional) && identical(plan$kind, "point")){
+    # a point plan is conditioned on its own terms (or refused naming its source)
+    .bt_parameter_point_event_check(name, plan)
+  }
+  plan
+}
+
+# The structural checks apply to both support and draw selection. A caller
+# selecting rows must additionally be able to read the event on those draws.
+.bt_parameter_inclusion_check <- function(fit, name, plan, states) {
+  if(is.null(plan) || length(plan$event_gates) == 0L){
+    # (classed: a caller that conditions by default takes the unconditional
+    # posterior of such a quantity, which is the same distribution)
+    stop(errorCondition(paste0(
+      "The inclusion event of '", name, "' is unavailable: the quantity has ",
+      "no inclusion gate. Use 'conditional = FALSE'."
+    ), class = "BayesTools_no_inclusion_event", call = NULL))
+  }
+  if(!missing(states) && is.null(states$event)){
+    if(identical(plan$kind, "ordered_share")) .bt_ordered_stop(states$event_reason)
+    if(identical(plan$kind, "within_block_share")) stop(errorCondition(
+      paste0("The inclusion event of '", name, "' is unavailable: ", states$event_reason, "."),
+      class = "BayesTools_inclusion_event_unavailable", call = NULL))
+    stop(
+      "The inclusion event of '", name, "' is unavailable: it combines ",
+      "parent-allocation and component inclusion gates. Use ",
+      "'conditional = FALSE'.",
+      call. = FALSE
+    )
+  }
+  if(isTRUE(plan$kind %in% c("component", "total", "var_prop"))){
+    .bt_parameter_gate_event_check(fit, name, plan)
+  }
+  invisible(NULL)
+}
+
+.bt_parameter_request_prior <- function(fit, selection, conditional, applied,
+                                        n_grid = .prior_linear_density_default_grid(),
+                                        tail_prob = .prior_linear_density_tail_prob()) {
+  tryCatch(.bt_parameter_prior_density_quantity(
+    object      = fit,
+    selection   = selection,
+    n_grid      = n_grid,
+    tail_prob   = tail_prob,
+    conditional = conditional
+  ), BayesTools_formula_measure_unavailable = function(e){
+    # the posterior of a quantity whose prior is improper has no prior law
+    if(!applied && !e$reason %in% c("positive_block_variance_prior_unavailable", "improper_prior")) stop(e)
+    e
+  })
+}
+
+.bt_parameter_request_support <- function(fit, quantity, conditional, plan, applied, prior_density) {
+  support <- quantity$support[[1L]]
+  if (!conditional) return(support)
+  if (applied || plan$kind %in% c("R2_leaves", "component", "total", "var_prop")) {
+    if (!length(support$points)) return(support)
+    if (inherits(prior_density, "condition")) prior_density <- NULL
+    return(.bt_parameter_gate_conditioned_support(support, prior_density))
+  }
+  if (identical(plan$kind, "point")) {
+    return(.bt_parameter_point_conditioned_support(fit, plan, quantity))
+  }
+  if (identical(plan$kind, "ordered_projection")) {
+    return(.bt_ordered_conditioned_support(fit, plan, quantity))
+  }
+  support
+}
+
 .bt_parameter_mixed_posterior <- function(fit, selection, conditional = FALSE,
                                           n_grid = .prior_linear_density_default_grid(),
                                           tail_prob = .prior_linear_density_tail_prob(),
@@ -387,15 +498,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
   draws <- .bt_parameter_draws_from_quantities(fit, quantity, model_samples = original_sources,
                                                apply_modifiers = applied)
   values <- unname(as.numeric(as.matrix(draws)[, 1L]))
-  plan <- .bt_parameter_gate_plan(fit, quantity)
-  if(isTRUE(conditional) && !is.null(plan$event_impossible)){
-    # an inclusion event of prior probability zero in this model
-    .bt_parameter_impossible_event_stop(name, plan$event_impossible)
-  }
-  if(isTRUE(conditional) && identical(plan$kind, "point")){
-    # a point plan is conditioned on its own terms (or refused naming its source)
-    .bt_parameter_point_event_check(name, plan)
-  }
+  plan <- .bt_parameter_request_plan(fit, quantity, conditional)
   states <- .bt_parameter_gate_states(
     fit, plan, length(values), model_samples = original_sources,
     with_event = isTRUE(conditional)
@@ -421,29 +524,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     )
   }
   if(isTRUE(conditional)){
-    if(is.null(plan) || length(plan$event_gates) == 0L){
-      # (classed: a caller that conditions by default takes the unconditional
-      # posterior of such a quantity, which is the same distribution)
-      stop(errorCondition(paste0(
-        "The inclusion event of '", name, "' is unavailable: the quantity has ",
-        "no inclusion gate. Use 'conditional = FALSE'."
-      ), class = "BayesTools_no_inclusion_event", call = NULL))
-    }
-    if(is.null(states$event)){
-      if(identical(plan$kind, "ordered_share")) .bt_ordered_stop(states$event_reason)
-      if(identical(plan$kind, "within_block_share")) stop(errorCondition(
-        paste0("The inclusion event of '", name, "' is unavailable: ", states$event_reason, "."),
-        class = "BayesTools_inclusion_event_unavailable", call = NULL))
-      stop(
-        "The inclusion event of '", name, "' is unavailable: it combines ",
-        "parent-allocation and component inclusion gates. Use ",
-        "'conditional = FALSE'.",
-        call. = FALSE
-      )
-    }
-    if(isTRUE(plan$kind %in% c("component", "total", "var_prop"))){
-      .bt_parameter_gate_event_check(fit, name, plan)
-    }
+    .bt_parameter_inclusion_check(fit, name, plan, states)
     keep <- keep & states$event
   }
   if(!any(keep)){
@@ -453,17 +534,7 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     ), class = "BayesTools_no_defined_posterior_draws", call = NULL))
   }
 
-  prior_density <- tryCatch(.bt_parameter_prior_density_quantity(
-    object      = fit,
-    selection   = selection,
-    n_grid      = n_grid,
-    tail_prob   = tail_prob,
-    conditional = conditional
-  ), BayesTools_formula_measure_unavailable = function(e){
-    # the posterior of a quantity whose prior is improper has no prior law
-    if(!applied && !e$reason %in% c("positive_block_variance_prior_unavailable", "improper_prior")) stop(e)
-    e
-  })
+  prior_density <- .bt_parameter_request_prior(fit, selection, conditional, applied, n_grid, tail_prob)
   prior_failure <- if(inherits(prior_density, "condition")) prior_density
   if(!is.null(prior_failure)) prior_density <- NULL
   if(applied){
@@ -499,19 +570,8 @@ parameter_gate_states <- function(fit, selection, draws = NULL){
     attr(out, "prior_list") <- .bt_prior_without_multiply_by(
       attr(fit, "prior_list", exact = TRUE)[[key$dependencies]])
   }
-  out <- .posterior_support_set(out, if(isTRUE(conditional) && (applied || identical(plan$kind, "R2_leaves"))){
-    .bt_parameter_gate_conditioned_support(quantity$support[[1L]], prior_density)
-  }else if(applied){
-    quantity$support[[1L]]
-  }else if(isTRUE(conditional) && identical(plan$kind, "point")){
-    .bt_parameter_point_conditioned_support(fit, plan, quantity)
-  }else if(isTRUE(conditional) && isTRUE(plan$kind %in% c("component", "total", "var_prop"))){
-    .bt_parameter_gate_conditioned_support(quantity$support[[1L]], prior_density)
-  }else if(isTRUE(conditional) && identical(plan$kind, "ordered_projection")){
-    .bt_ordered_conditioned_support(fit, plan, quantity)
-  }else{
-    quantity$support[[1L]]
-  })
+  support <- .bt_parameter_request_support(fit, quantity, conditional, plan, applied, prior_density)
+  out <- .posterior_support_set(out, support)
   if(!is.null(prior_density)){
     out <- .bt_meta_set(out, "prior_density", prior_density)
   }else if(!is.null(prior_failure)){

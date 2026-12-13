@@ -117,6 +117,7 @@ bt_fit <- function(model, ...) {
   owner <- new.env(parent = emptyenv())
   lockEnvironment(owner, bindings = TRUE)
   fit[["source"]] <- .bt_population_record("bt_source", id = id, state = state, owner = owner)
+  attr(fit, "source_owner") <- owner
   class(fit) <- c("bt_fit", "BayesTools_fit")
   fit
 }
@@ -126,8 +127,10 @@ bt_fit <- function(model, ...) {
   if (!inherits(fit, "bt_fit") || !identical(class(source), "bt_source") ||
       !is.environment(source) || !environmentIsLocked(source) ||
       !identical(source$version, 1L) || !identical(source$record_type, "bt_source") ||
-      !all(c("state", "id") %in% ls(source)) || !bindingIsLocked("state", source) ||
-      !bindingIsLocked("id", source) || any(.bt_execution_fields %in% names(fit))) {
+      !all(c("state", "id", "owner") %in% ls(source)) || !bindingIsLocked("owner", source) || !bindingIsLocked("state", source) ||
+      !bindingIsLocked("id", source) || !is.environment(source$owner) ||
+      !identical(source$owner, attr(fit, "source_owner", exact = TRUE)) ||
+      any(.bt_execution_fields %in% names(fit))) {
     .bt_stop_refit_required("Invalid fitted source. Refit the model with the current BayesTools.")
   }
   source
@@ -137,7 +140,8 @@ bt_fit <- function(model, ...) {
 # component lazily. Neither a failed update nor a new fit mutates the owner.
 .bt_open_execution <- function(fit) {
   state <- bt_execution(fit)
-  class(fit) <- "BayesTools_fit"
+  class(fit) <- c("bt_sampling_transaction", "BayesTools_fit")
+  attr(fit, "source_owner") <- NULL
   fit[["source"]] <- NULL
   fit[names(state)] <- state
   fit
@@ -146,6 +150,12 @@ bt_fit <- function(model, ...) {
 # During sampling and for a derived view the backend owns its current block.
 .bt_chains <- function(x) {
   if (inherits(x, "bt_fit")) return(.bt_require_source(x)$state$mcmc)
+  if (inherits(x, "BayesTools_draws_view")) {
+    JAGS_fit_contract(x)
+    .bt_require_source(x[["original_fit"]])
+  } else if (inherits(x, "BayesTools_fit") && !inherits(x, "bt_sampling_transaction")) {
+    .bt_stop_refit_required("Unsupported draw source. Refit with the current BayesTools.")
+  }
   x[["mcmc"]]
 }
 
@@ -158,8 +168,8 @@ bt_fit <- function(model, ...) {
 #'   fitted object unchanged.
 #' @export
 bt_source_id <- function(fit) {
-  if (inherits(fit, "BayesTools_draws_view")) {
-    .bt_request_error("A projection cannot be used as an original fit.")
+  if (!inherits(fit, "BayesTools_fit") || inherits(fit, "BayesTools_draws_view")) {
+    .bt_request_error("Supply the original fitted model to inspect a sampling source.")
   }
   JAGS_fit_contract(fit)
   .bt_require_source(fit)$id
@@ -169,7 +179,10 @@ bt_source_id <- function(fit) {
 #' @export
 bt_execution <- function(fit) {
   bt_source_id(fit)
-  fit[["source"]]$state
+  result <- fit[["source"]]$state
+  result$samplers <- fit[["samplers"]]
+  result$samplers_by_worker <- fit[["samplers_by_worker"]]
+  result
 }
 
 #' @rdname bt_source_id
@@ -183,7 +196,7 @@ bt_draws <- function(fit) {
   atom <- matrix(NA, sum(vapply(chains, nrow, integer(1L))), length(ids),
                  dimnames = list(NULL, ids))
   atom[, ids %in% constants] <- TRUE
-  bt_population(chains, generation = id, atom = atom)
+  .bt_population_from_rows(chains, generation = id, atom = atom, owner = fit[["source"]]$owner)
 }
 
 #' Original-basis random-effect availability

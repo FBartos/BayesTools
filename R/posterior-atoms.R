@@ -1092,7 +1092,8 @@ posterior_atoms_free <- function(x){
 # for models without posterior probability, and NULL when no prior is a gated
 # R2 term.
 .posterior_atoms_R2_gate_components <- function(priors, fits, n_columns, column_names = NULL,
-                                                log_post_probs = NULL){
+                                                log_post_probs = NULL,
+                                                read = .mix_posteriors_reader(fits)){
 
   priors <- as.list(priors)
   gated <- vapply(priors, function(prior) is.prior.R2(prior) && .bt_R2_term_has_core(prior), logical(1))
@@ -1103,11 +1104,7 @@ posterior_atoms_free <- function(x){
     if(!gated[[i]] || (!is.null(log_post_probs) && !is.finite(log_post_probs[[i]]))){
       return(NULL)
     }
-    model_samples <- .extract_posterior_samples(fits[[i]], as_list = FALSE)
-    if(!is.matrix(model_samples)){
-      model_samples <- matrix(model_samples, ncol = 1L)
-      colnames(model_samples) <- fits[[i]]$monitor
-    }
+    model_samples <- read(i)
     closed <- mean(.bt_R2_term_open_draws(priors[[i]], model_samples) == 0)
     if(closed <= 0){
       return(NULL)

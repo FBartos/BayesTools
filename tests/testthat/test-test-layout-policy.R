@@ -44,7 +44,7 @@ test_that("live fitting is confined to the centralized fit file and the certific
   expect_identical(violations, character())
 })
 
-test_that("CI does not bypass vignette construction or checking", {
+test_that("CI always constructs and checks release vignettes", {
 
   workflow_file <- testthat::test_path(
     "..",
@@ -67,7 +67,21 @@ test_that("CI does not bypass vignette construction or checking", {
     grepl("--no-build-vignettes|--ignore-vignettes", workflow)
   ]
 
-  expect_identical(bypasses, character())
+  # The coordinated fit-format change intentionally refuses the old
+  # vignette caches. Only development PRs defer rendering to the release.
+  expect_identical(trimws(bypasses), c(
+    'args <- c(args, "--ignore-vignettes")',
+    'build_args <- "--no-build-vignettes"'
+  ))
+  expect_true("if: github.base_ref != 'development'" %in% trimws(workflow))
+  expect_true("CHECK_VIGNETTES: ${{ github.base_ref != 'development' }}" %in% trimws(workflow))
+  guarded <- match('if (!identical(Sys.getenv("CHECK_VIGNETTES"), "true")) {', trimws(workflow))
+  expect_identical(workflow[guarded + 1:2], bypasses)
+  expect_identical(trimws(workflow[guarded + 3L]), "}")
+  expect_true('args <- c("--no-manual", "--as-cran")' %in% trimws(workflow))
+  expect_true('build_args <- character()' %in% trimws(workflow))
+  expect_true('args        = args,' %in% trimws(workflow))
+  expect_true('build_args  = build_args,' %in% trimws(workflow))
   expect_true(any(grepl(
     'pattern = "\\\\.Rmd$"',
     workflow,

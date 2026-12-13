@@ -1443,8 +1443,14 @@ test_that("the shared readers of fitted coordinates refuse applied draws and rea
     }
   }
   # a fit whose chains were replaced by applied draws, and by declared ones
-  replaced <- fit
-  replaced$mcmc <- marked
+  # Inject the malformed chains at the sampler boundary. There is no
+  # continuation state for these synthetic projections.
+  with_chains <- function(fit, chains){
+    mock <- .bt_open_execution(fit)
+    mock$mcmc <- chains
+    .bt_seal_source(test_projection_record(mock))
+  }
+  replaced <- with_chains(fit, marked)
   selection <- am_resolve(fit, "mu_z", FALSE)
   expect_error(parameter_draws(replaced, selection), class = supplied)
   expect_error(parameter_draws(replaced, am_resolve(fit, "mu_z", FALSE, TRUE)), class = supplied)
@@ -1454,7 +1460,7 @@ test_that("the shared readers of fitted coordinates refuse applied draws and rea
   expect_error(replay$evaluate(replaced), class = supplied)
   expect_error(JAGS_bridgesampling(replaced, function(parameters, data) 0, data = list(), cores = 1), class = supplied)
   expect_error(JAGS_extend(replaced), class = supplied)
-  replaced$mcmc <- declared
+  replaced <- with_chains(fit, declared)
   expect_identical(parameter_draws(replaced, selection), parameter_draws(fit, selection))
   # a fit marked on itself only, not on its chains
   marked_fit <- fit
@@ -1462,8 +1468,7 @@ test_that("the shared readers of fitted coordinates refuse applied draws and rea
   expect_error(coda::as.mcmc.list(marked_fit), class = supplied)
   expect_error(JAGS_extend(marked_fit), class = supplied)
   applied_fit <- am_fits()$applied
-  replaced <- applied_fit
-  replaced$mcmc <- applied_chains(applied_fit, "mu_w_variable")
+  replaced <- with_chains(applied_fit, applied_chains(applied_fit, "mu_w_variable"))
   expect_error(JAGS_evaluate_deterministic(replaced, nodes = "mu_w"), class = supplied)
 
   # the predictor basis, the marginal covariance and the factor states: mu_z

@@ -137,6 +137,7 @@ JAGS_fit_contract <- function(fit){
   if(!inherits(fit, "BayesTools_fit")){
     stop("'fit' must be a 'BayesTools_fit' object.", call. = FALSE)
   }
+  if (inherits(fit, "bt_fit")) .bt_require_source(fit)
   contract <- attr(fit, "fit_contract", exact = TRUE)
   .bt_validate_fit_contract_object(contract)
   map <- attr(fit, "parameter_map", exact = TRUE)

@@ -378,7 +378,7 @@ test_that("fit retries and extensions use the actual current worker topology", {
     parallel = TRUE, cores = 2, silent = TRUE),
     "returning the last valid fit.*Parallel JAGS worker communication failed.*error reading from connection")
   expect_identical(extension_calls, 1L)
-  expect_identical(retained$end_state, fit$end_state)
+  expect_identical(bt_execution(retained)$end_state, bt_execution(fit)$end_state)
   expect_s3_class(retained, "BayesTools_fit")
 })
 

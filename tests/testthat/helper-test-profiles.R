@@ -31,6 +31,7 @@ bayestools_test_profile_contexts <- list(
   unit = c(
     "00-prepared-bias",
     "model-averaging-contracts",
+    "joint-mixture-allocation",
     "density-display-coherence",
     "backend-fingerprint",
     "bounded-plot-transformations",
@@ -139,6 +140,7 @@ bayestools_test_profile_contexts <- list(
     "marginal-inference-conditioning",
     "model-averaging-edge-cases",
     "continuous-draw-membership",
+    "parameter-support",
     "model-averaging-plots-edge-cases",
     "model-generics",
     "model-probability-plot",

@@ -410,8 +410,7 @@ as_mixed_posteriors <- function(model, parameters, conditional = NULL, condition
     out <- .bt_applied_mixed_finish(out, model, original_model_samples, transform_scaled,
                                      n_prior_samples, condition_event)
   }
-  attr(out, "bt_binding") <- projection$binding
-  out
+  .bt_bind_coefficients(out, projection$binding)
 }
 
 # The prior density of a random-effect SD whose law on the original predictor
