@@ -29,3 +29,11 @@ test_that("LKJ partial correlations reconstruct a normalized covariance", {
   expect_equal(actual, tcrossprod(L * s), tolerance = 1e-5)
   expect_error(bt_covariance(Z, diag(3), "id", weights = rep(1,3)), "shares")
 })
+
+test_that("Fisher coordinates retain the lower CAR density", {
+  Z <- diag(2)
+  colnames(Z) <- letters[1:2]
+  p <- bt_covariance(Z, matrix(1,2,2), "car", prior("normal", list(0,1), list(0,Inf)),
+                     index = c(1,3), cor_scale = "fisher_z")
+  expect_equal(exp(bt_log_density(p$laws$correlation, 0)), 2 * dnorm(0))
+})

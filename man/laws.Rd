@@ -7,7 +7,7 @@
 \alias{bt_cdf}
 \alias{bt_quantile}
 \title{Declare and evaluate a scalar prior law}
-\description{
+\description{The invchi law takes scale and degrees of freedom. Its reciprocal square has Gamma shape df/2 and rate df times scale squared divided by two.
 Use the same distribution, parameters and effective support for JAGS code,
 log densities, random draws, cumulative probabilities and quantiles.
 }

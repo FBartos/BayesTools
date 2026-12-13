@@ -177,6 +177,27 @@
     gamma = family(c("shape", "rate"), c("shape", "rate"), stats::dgamma, stats::pgamma, stats::qgamma,
       function(node, p, lo, hi) .law_statement(node, "dgamma", c(p$shape, p$rate), lo, hi),
       positive),
+    invchi = family(c("scale", "df"), c("scale", "df"),
+      function(x, scale, df, log) {
+        result <- rep(-Inf, length(x))
+        ok <- x > 0
+        result[ok] <- stats::dgamma(1/x[ok]^2, df/2, rate = df * scale^2 / 2, log = TRUE) +
+          log(2) - 3 * log(x[ok])
+        result
+      },
+      function(x, scale, df, lower.tail, log.p) {
+        stats::pgamma(1/x^2, df/2, rate = df * scale^2 / 2, lower.tail = !lower.tail, log.p = TRUE)
+      },
+      function(p, scale, df, lower.tail, log.p) {
+        1 / sqrt(stats::qgamma(p, df/2, rate = df * scale^2 / 2, lower.tail = !lower.tail, log.p = TRUE))
+      },
+      function(node, p, lo, hi) {
+        precision <- paste0("bt_precision_", node)
+        left <- if (is.finite(hi)) 1 / hi^2 else -Inf
+        right <- if (is.finite(lo)) 1 / lo^2 else Inf
+        paste0(.law_statement(precision, "dgamma", c(p$df/2, p$df * p$scale^2 / 2), left, right),
+               "\n", node, " <- 1 / sqrt(", precision, ")")
+      }, positive),
     invgamma = family(c("shape", "scale"), c("shape", "scale"),
       function(x, shape, scale, log) {
         out <- rep(-Inf, length(x))
@@ -427,7 +448,10 @@ bt_log_density <- function(law, x) {
   out <- rep(-Inf, length(x))
   if (any(keep)) {
     if (!is.null(ctx$map)) {
-      ok <- keep & x > ctx$map$minimum & x < 1
+      # A finite Fisher transform at a structural endpoint such as
+      # CAR rho = 0 retains the one-sided density at that endpoint.
+      lower <- if (ctx$map$link == "fisher_z") -1 else ctx$map$minimum
+      ok <- keep & x > lower & x < 1
       z <- .correlation_inverse(ctx$map, x[ok])
       jac <- if (ctx$map$link == "fisher_z") -log1p(-x[ok]^2) else
         log(1-ctx$map$minimum) - log(x[ok]-ctx$map$minimum) - log1p(-x[ok])
