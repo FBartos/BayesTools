@@ -40,3 +40,21 @@ test_that("curve labels are inert plotmath expressions throughout layered render
     }
   }
 })
+
+
+test_that("a common spike is shared only on request and only with equal mass", {
+
+  curve <- function(mass) {
+    posterior_curve(atoms = data.frame(x = 0, mass = mass),
+                    density = list(x = c(-1, 0, 1), y = c(0, 1 - mass, 0)))
+  }
+  markers <- function(mass, ...) {
+    plot <- draw_density_curves(lapply(mass, curve), levels = c("a", "b"),
+                                plot_type = "ggplot", col = c("red", "green4"), ...)
+    segments <- Filter(function(x) "xend" %in% names(x), ggplot2::ggplot_build(plot)$data)
+    unlist(lapply(segments, "[[", "colour"), use.names = FALSE)
+  }
+  expect_length(markers(c(.2, .2)), 1L)
+  expect_identical(markers(c(.2, .2), share_atoms = FALSE), c("red", "green4"))
+  expect_identical(markers(c(.2, .3)), c("red", "green4"))
+})

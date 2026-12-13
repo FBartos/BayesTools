@@ -25,6 +25,8 @@
 #' @param dots_prior Graphical options for prior overlays.
 #' @param ordered Whether the levels belong to an ordered term. Prior
 #'   overlays then default to the posterior level colours and dashed lines.
+#' @param share_atoms Draw identical point masses once across levels. Set to
+#'   `FALSE` when each level needs its own point markers, as for marginal means.
 #' @param ... Other graphical options as in [plot_posterior()].
 #' @return `posterior_curve()` returns a plain list of coordinates, atoms and
 #' continuous mass. `draw_density_curves()` returns a ggplot or a named list of
@@ -115,10 +117,10 @@ posterior_curve <- function(draws = numeric(), atoms = NULL, bounds = c(-Inf, In
 }
 
 # Translate numeric layers to the existing renderer's internal format only at draw time.
-.bt_curve_layers <- function(curves, levels, selected, ordered = FALSE){
+.bt_curve_layers <- function(curves, levels, selected, ordered = FALSE, share_atoms = TRUE){
 
   out <- list()
-  common <- !is.null(levels) && length(curves) > 1L &&
+  common <- share_atoms && !is.null(levels) && length(curves) > 1L &&
     all(vapply(curves, function(x) identical(x$atoms, curves[[1L]]$atoms), logical(1)))
   for(i in seq_along(curves)){
     value <- curves[[i]]
@@ -152,11 +154,12 @@ posterior_curve <- function(draws = numeric(), atoms = NULL, bounds = c(-Inf, In
 #' @export
 draw_density_curves <- function(curves, priors = NULL, levels = NULL, selected = seq_along(curves),
                                 individual = FALSE, plot_type = "base", par_name = NULL,
-                                dots_prior = list(), ordered = FALSE, ...){
+                                dots_prior = list(), ordered = FALSE, share_atoms = TRUE, ...){
 
   check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
   check_bool(individual, "individual", allow_NA = FALSE)
   check_bool(ordered, "ordered", allow_NA = FALSE)
+  check_bool(share_atoms, "share_atoms", allow_NA = FALSE)
   if(ordered && is.null(levels)) .bt_request_error("An ordered term requires explicit level labels.")
   if(!length(curves) || length(selected) != length(curves) || anyDuplicated(selected) ||
      (!is.null(priors) && length(priors) != length(curves)) ||
@@ -165,13 +168,15 @@ draw_density_curves <- function(curves, priors = NULL, levels = NULL, selected =
        !all(selected %in% seq_along(levels))))){
     stop("Invalid curve layout.", call. = FALSE)
   }
-  data <- .bt_curve_layers(curves, levels, selected, ordered)
+  data <- .bt_curve_layers(curves, levels, selected, ordered, share_atoms)
   prior <- if(!is.null(priors)){
     # Draw coincident curves once when every graphical option is shared.
     # This leaves the separate numerical records of each level intact.
-    shared <- !ordered && length(priors) > 1L && all(lengths(dots_prior) <= 1L) &&
+    shared <- !ordered && length(priors) > 1L && (share_atoms || !nrow(priors[[1L]]$atoms)) &&
+      all(lengths(dots_prior) <= 1L) &&
       all(vapply(priors, identical, logical(1), priors[[1L]]))
-    if(shared) .bt_curve_layers(priors[1L], NULL, 1L) else .bt_curve_layers(priors, levels, selected, ordered)
+    if(shared) .bt_curve_layers(priors[1L], NULL, 1L) else
+      .bt_curve_layers(priors, levels, selected, ordered, share_atoms)
   }
   # A plotmath call is one label. Keep it inert when a layer later forwards
   # its options through do.call(), including in the factor and prior paths.
