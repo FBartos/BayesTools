@@ -248,6 +248,7 @@ posterior_transform <- function(x, transformation, transformation_arguments = NU
 .bt_posterior_transform <- function(x, map){
 
   if(is.list(x) && !is.numeric(x)){
+    binding <- .bt_require_coefficients(x)
     x_attributes <- attributes(x)
     for(i in seq_along(x)){
       name <- if(is.null(names(x))) NULL else names(x)[[i]]
@@ -260,6 +261,7 @@ posterior_transform <- function(x, transformation, transformation_arguments = NU
     if(length(updates) > 0L){
       x <- .bt_meta_assign(x, updates)
     }
+    if (!is.null(binding)) x <- .bt_bind_coefficients(x, binding)
     return(x)
   }
 
@@ -459,12 +461,23 @@ posterior_transform <- function(x, transformation, transformation_arguments = NU
   x <- .bt_posterior_transform_source_law(x, parent, parameter)
   fields <- .bt_meta_get_fields(x, .bt_meta_fields())
 
+  level <- attr(x, "bt_level", exact = TRUE)
+  if (!is.null(level) && !identical(level$key, .bt_values_key(x))) {
+    .bt_population_error("The level changed before transformation.",
+                         "BayesTools_incompatible_population")
+  }
   out <- .bt_draws_transform_values(x, map$fun)
   updates <- .bt_posterior_transform_fields(fields, map,
     parameter = parameter)
   # the draws record the transformations applied to their values
   updates["output_transformations"] <- list(c(fields$output_transformations, map$name))
   out <- .bt_meta_assign(out, updates)
+  if (!is.null(level)) {
+    level$key <- .bt_values_key(out)
+    level$source$transforms <- c(level$source$transforms,
+      list(list(name = map$name, arguments = map$arguments)))
+    attr(out, "bt_level") <- level
+  }
   out
 }
 

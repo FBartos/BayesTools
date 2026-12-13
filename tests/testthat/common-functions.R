@@ -43,26 +43,6 @@ attach_test_model_probabilities <- function(draws, posterior_probs, prior_weight
     posterior = BayesTools:::.model_probability_pair(posterior_probs, log(posterior_probs), "posterior", "raw")))
 }
 
-# Project explicit fixture draws onto a locked source. No simulated JAGS
-# version, initializations or continuation state belong to this projection.
-seal_test_projection <- function(fit) {
-  if (!inherits(fit, "BayesTools_fit") ||
-      inherits(fit, c("bt_fit", "BayesTools_draws_view"))) {
-    stop("Supply unsealed synthetic chains with their fitted metadata.", call. = FALSE)
-  }
-  fit[["mcmc"]] <- coda::as.mcmc.list(fit[["mcmc"]])
-  BayesTools:::.bt_seal_source(test_projection_record(fit))
-}
-
-# A backend mock that exercises fitting only carries no continuation state.
-# JAGS_fit() seals its result after attaching the analysis metadata.
-test_projection_record <- function(fit) {
-  fit[["sample"]] <- nrow(fit[["mcmc"]][[1L]])
-  fit[["backend"]] <- list(kind = "synthetic_projection")
-  fit[["end_state"]] <- vector("list", length(fit[["mcmc"]]))
-  fit
-}
-
 # Deliberate changes to a synthetic projection create a new source. Tests
 # supplying alternative draws for a sampled fit use JAGS_with_draws().
 replace_test_projection_draws <- function(fit, chains) {
@@ -177,6 +157,7 @@ hd_reference <- function(x, p) {
 # Only mocked extensions use these states. Distinct per-chain RNG states and
 # JAGS provenance give the record the same continuation fields as a real fit.
 add_test_chain_states <- function(fit) {
+  class(fit) <- unique(c("bt_sampling_transaction", class(fit)))
   fit$sample <- nrow(fit$mcmc[[1L]])
   fit$end_state <- lapply(seq_along(fit$mcmc), function(i) {
     list(.RNG.name = "base::Wichmann-Hill", .RNG.state = c(i, i + 1L, i + 2L))
@@ -192,7 +173,8 @@ contract_test_backend_fit <- function(chains = 1L, iterations = 2L, thin = 1L) {
   mcmc <- coda::mcmc.list(lapply(seq_len(chains), function(i) {
     coda::mcmc(matrix(0, nrow = iterations, ncol = 1L, dimnames = list(NULL, "x")), thin = thin)
   }))
-  fit <- add_test_chain_states(structure(list(mcmc = mcmc, thin = thin), class = "BayesTools_fit"))
+  fit <- add_test_chain_states(structure(list(mcmc = mcmc, thin = thin),
+    class = c("bt_sampling_transaction", "BayesTools_fit")))
   attr(fit, "parameter_map") <- BayesTools:::.bt_build_parameter_map(character())
   fit <- BayesTools:::.bt_attach_draw_geometry(fit)
   BayesTools:::.bt_attach_fit_contract(fit)

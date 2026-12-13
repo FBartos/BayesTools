@@ -107,7 +107,16 @@ test_that("positive deterministic subnormal region masses retain authoritative l
 test_that("level targets require the same complete declared joint context", {
   first <- .hypothesis_factor_marginal_for_test(independent = TRUE)
   second <- .hypothesis_factor_marginal_for_test(sd = 2, independent = TRUE)
-  incompatible <- first; incompatible$B <- second$B
+  swapped <- first
+  swapped$B <- second$B
+  expect_error(hypothesis_linear_target(swapped, "mu_fac[A] - mu_fac[B] = 0", "mu_fac"),
+               class = "BayesTools_incompatible_population")
+  expect_error(hypothesis_BF(swapped, hypothesis = "mu_fac[A] - mu_fac[B] > 0",
+                             parameter = "mu_fac", seed = 19),
+               class = "BayesTools_incompatible_population")
+  # Isolate a wrong declared prior context on correctly paired source rows.
+  incompatible <- first
+  incompatible$B <- .bt_meta_set(first$B, "prior_context", .bt_meta_get(second$B, "prior_context"))
   condition <- expect_error(hypothesis_linear_target(incompatible, "mu_fac[A] - mu_fac[B] = 0", "mu_fac"), class = "BayesTools_linear_target_unavailable")
   expect_identical(condition$reason, "prior_context")
   if(inherits(condition, "condition")) expect_null(conditionCall(condition))

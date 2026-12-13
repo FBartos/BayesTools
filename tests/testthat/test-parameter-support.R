@@ -52,3 +52,20 @@ test_that("an unrelated slope modifier leaves the intercept's conditional suppor
     expect_error(parameter_support(fit, slope, conditional = TRUE), class = "BayesTools_no_inclusion_event")
   }
 })
+
+test_that("numerical prior curves use consistent transformation arguments for heights and atoms", {
+  mix <- prior_mixture(list(prior("point", list(1)), prior("normal", list(0, 1))),
+                       is_null = c(TRUE, FALSE))
+  law <- transformed_prior_density(list(theta = mix), "theta", parameter = "theta")
+  args <- list(a = 1, b = -2)
+  native <- posterior_curve(density = law, prior_range = c(-1, 4), transformation = "lin",
+                            transformation_arguments = args, transformation_settings = FALSE)
+  displayed <- posterior_curve(density = law, prior_range = c(-7, 3), transformation = "lin",
+                               transformation_arguments = args)
+  for (curve in list(native, displayed)) {
+    expect_false(is.unsorted(curve$x))
+    expect_equal(range(curve$x), c(-7, 3))
+    expect_equal(curve$atoms, data.frame(x = -1, mass = .5))
+    expect_equal(curve$y, .5 * stats::dnorm(curve$x, 1, 2))
+  }
+})

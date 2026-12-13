@@ -229,7 +229,7 @@ test_that("exp_lin keeps the curve of a root map when the source density is infi
   attr(fit, "prior_list") <- prior_list
   fit <- BayesTools:::.bt_attach_parameter_map(fit, monitor_names = NULL)
   fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  BayesTools:::.bt_attach_fit_contract(fit)
+  seal_test_projection(BayesTools:::.bt_attach_fit_contract(fit))
 }
 # evaluates 'expr', returning its value and the warnings it signalled
 .kde_collect_warnings <- function(expr){

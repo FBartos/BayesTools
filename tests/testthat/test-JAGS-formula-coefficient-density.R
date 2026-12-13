@@ -386,7 +386,7 @@ test_that("formula coefficient transforms expose the sample transformation", {
     formula_design = formula_design,
     formula_scale = formula_scale
   )
-  .bt_attach_fit_contract(fit)
+  seal_test_projection(.bt_attach_fit_contract(.bt_attach_draw_geometry(fit)))
 }
 
 test_that("unscaled fitted chains return a numeric matrix in chain order", {

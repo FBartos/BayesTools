@@ -111,6 +111,26 @@
   return(NULL)
 }
 
+#' Centered display contrast for a factor term
+#'
+#' Compiled factor axes determine whether a term is displayed jointly across
+#' all its level cells. An interaction can require this projection even when
+#' its coefficient prior uses treatment coding. In that case retain structural
+#' zero cells from the other axes. Standalone priors use their own contrast.
+#'
+#' @param x A factor prior or one factor-valued block of mixed posterior draws.
+#' @return \code{"contr.orthonormal"} or \code{"contr.meandif"} for a centered
+#'   display, or \code{NULL} for a term without a centered display contrast.
+#'   The orthonormal contrast takes precedence when both occur.
+#' @export
+factor_display_contrast <- function(x){
+
+  if(!.bt_prior_is_factor_family(x) && !inherits(x, "mixed_posteriors.factor")){
+    .bt_request_error("Supply a factor prior or a factor posterior block.")
+  }
+  .factor_display_centered_contrast(x)
+}
+
 # A term's coefficient prior can use a different family from the contrasts
 # of its interacting factors. The compiled axes determine the displayed
 # quantities. Standalone priors and legacy draw objects may lack these axes.

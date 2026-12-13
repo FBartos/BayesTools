@@ -6,10 +6,15 @@
 #' @param draws Numeric vector of the continuous draws only.
 #' @param atoms Data frame with numeric columns `x` and `mass`.
 #' @param bounds Lower and upper support limits used for KDE reflection.
-#' @param n_points Number of KDE evaluation points.
+#' @param range_bounds Optional limits on the KDE evaluation grid before
+#'   transformation. These limits do not introduce reflection.
+#' @param n_points Number of evaluation points for KDE or a prior law.
 #' @param density A precomputed list with `x` and `y`, a `prior_linear_density` with its own atoms, or `NULL` for KDE.
 #' @param prior_range Optional display interval for evaluating a prior law.
-#' @param transformation Optional display transformation with `fun`, `inv` and `jac`.
+#' @param transformation Optional named transformation or a list with `fun`, `inv` and `jac`.
+#' @param transformation_arguments Named arguments for the transformation.
+#' @param transformation_settings Whether `prior_range` is in the displayed
+#'   units (the default). Set to `FALSE` for the law's original units.
 #' @param curves List of numerical curves returned by `posterior_curve()`.
 #' @param priors Optional list of matching prior curves.
 #' @param levels All labels for a factor, in fitted order, or `NULL` for a scalar.
@@ -24,23 +29,44 @@
 #' ggplots for the ggplot backend and invisible NULL for the base backend.
 #' @export
 posterior_curve <- function(draws = numeric(), atoms = NULL, bounds = c(-Inf, Inf),
-                            n_points = 1000L, density = NULL, transformation = NULL, prior_range = NULL){
+                            n_points = 1000L, density = NULL, transformation = NULL, prior_range = NULL,
+                            transformation_arguments = NULL, transformation_settings = TRUE,
+                            range_bounds = NULL){
 
   check_int(n_points, "n_points", lower = 2L)
+  check_bool(transformation_settings, "transformation_settings", allow_NA = FALSE)
+  check_list(transformation_arguments, "transformation_arguments", allow_NULL = TRUE)
+  if(!is.null(range_bounds) && (!is.null(density) || !is.numeric(range_bounds) ||
+     !is.null(dim(range_bounds)) || length(range_bounds) != 2L || anyNA(range_bounds) ||
+     range_bounds[1L] >= range_bounds[2L])){
+    stop("'range_bounds' requires two increasing limits for a KDE.", call. = FALSE)
+  }
   if(inherits(density, "prior_linear_density")){
     if(!is.null(atoms) || length(draws)) stop("A prior law declares its own atoms.", call. = FALSE)
     # The display interval only changes the continuous grid. All atoms retain
     # their full probabilities, including those outside the visible window.
     law <- density
     display <- .prior_linear_density_to_plot_data(law, n_points = n_points, x_range = prior_range,
-      transformation = transformation, transformation_settings = TRUE)
+      transformation = transformation, transformation_arguments = transformation_arguments,
+      transformation_settings = transformation_settings)
     density <- display[["density"]]
+    # A decreasing transformation reverses a source-coordinate grid. Reverse
+    # both vectors together so vertical edges keep the correct orientation.
+    if(!is.null(density) && !is.null(transformation) && is.unsorted(density$x) &&
+       !is.unsorted(rev(density$x))){
+      density$x <- rev(density$x)
+      density$y <- rev(density$y)
+    }
     atoms <- data.frame(x = as.numeric(law$points$x), mass = as.numeric(law$points$p))
     atoms <- atoms[atoms$mass > 0, , drop = FALSE]
     if(!is.null(transformation) && nrow(atoms)){
-      atoms$x <- .density.prior_transformation_checked_x(atoms$x, transformation)
+      atoms$x <- .density.prior_transformation_checked_x(atoms$x, transformation, transformation_arguments)
     }
     transformation <- NULL
+    if(is.null(density) && !nrow(atoms)){
+      stop(errorCondition("The prior has no available curve or point masses.",
+        class = "BayesTools_prior_display_unavailable", call = NULL))
+    }
     if(is.null(density) && isTRUE(law$density$mass > 0)){
       stop(errorCondition("A continuous prior curve is unavailable for this display.",
         class = "BayesTools_prior_display_unavailable", call = NULL))
@@ -67,13 +93,16 @@ posterior_curve <- function(draws = numeric(), atoms = NULL, bounds = c(-Inf, In
   }
   mass <- 1 - sum(atoms$mass)
   if(!is.null(transformation) && nrow(atoms)){
-    atoms$x <- .density.prior_transformation_checked_x(atoms$x, transformation)
+    atoms$x <- .density.prior_transformation_checked_x(atoms$x, transformation, transformation_arguments)
   }
   curve <- NULL
   if(length(draws) || !is.null(density) || mass > 1e-12){
     if(mass <= 0) stop("The continuous component has no mass.", call. = FALSE)
+    if(!is.null(range_bounds) && max(range_bounds[1L], bounds[1L]) >= min(range_bounds[2L], bounds[2L])){
+      stop("The KDE evaluation grid must overlap the support.", call. = FALSE)
+    }
     curve <- .plot_data_posterior_curve(density, draws, mass, n_points, function() bounds,
-                                       transformation, NULL)
+                                       transformation, transformation_arguments, range_bounds = range_bounds)
     if(is.null(curve)) .plot_data_stop_posterior_curve_unavailable()
   }else{
     mass <- 0
@@ -140,17 +169,29 @@ draw_density_curves <- function(curves, priors = NULL, levels = NULL, selected =
       all(vapply(priors, identical, logical(1), priors[[1L]]))
     if(shared) .bt_curve_layers(priors[1L], NULL, 1L) else .bt_curve_layers(priors, levels, selected)
   }
-  dots <- list(...)
+  # A plotmath call is one label. Keep it inert when a layer later forwards
+  # its options through do.call(), including in the factor and prior paths.
+  label <- function(value){
+    if(is.call(value) || is.name(value)) as.expression(list(value)) else value
+  }
+  labels <- function(dots){
+    fields <- intersect(names(dots), c("main", "xlab", "ylab", "ylab2", "legend_title"))
+    for(field in fields) dots[[field]] <- label(dots[[field]])
+    dots
+  }
+  par_name <- label(par_name)
+  dots <- labels(list(...))
+  dots_prior <- labels(dots_prior)
   if(!is.null(levels)){
     plot <- .plot_posterior_factor_levels(data, prior, levels[selected], individual, plot_type,
       par_name, dots, dots_prior, if(is.null(dots[["legend"]])) TRUE else dots[["legend"]],
       dots$legend_title, dots$legend_labels, dots$legend_position)
   }else if(is.null(prior)){
-    plot <- .plot_prior_list.both(data, plot_type, par_name, ...)
+    plot <- do.call(.plot_prior_list.both, c(list(data, plot_type, par_name), dots), quote = TRUE)
   }else{
     axes <- c(prior, data)
     scale <- .plot_scale_y2_resolve(axes, dots)
-    first <- .transfer_dots(dots_prior, ...)
+    first <- do.call(.transfer_dots, c(list(dots_prior), dots), quote = TRUE)
     first$plot_data <- prior
     first$axis_data <- axes
     first$plot_type <- plot_type
@@ -158,13 +199,13 @@ draw_density_curves <- function(curves, priors = NULL, levels = NULL, selected =
     first$legend <- FALSE
     first$scale_y2 <- scale
     if(plot_type == "ggplot") first$hardcode <- TRUE
-    plot <- do.call(.plot_prior_list.both, first)
+    plot <- do.call(.plot_prior_list.both, first, quote = TRUE)
     dots$plot_data <- data
     dots$plot_type <- plot_type
     dots$par_name <- par_name
     dots$scale_y2 <- scale
     dots$add <- TRUE
-    overlay <- do.call(.plot_prior_list.both, dots)
+    overlay <- do.call(.plot_prior_list.both, dots, quote = TRUE)
     if(plot_type == "ggplot") plot <- plot + overlay
   }
   if(plot_type == "base") return(invisible(NULL))

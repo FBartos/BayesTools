@@ -119,7 +119,9 @@ test_that("replacement draws refresh fitted draw geometry", {
   )
   attr(fit, "parameter_map") <- .bt_build_parameter_map(columns = "theta")
   attr(fit, "draw_geometry") <- .bt_draw_geometry_from_chains(original)
-  fit <- .bt_attach_fit_contract(fit)
+  fit$sample <- nrow(original[[1L]])
+  fit$end_state <- vector("list", length(original))
+  fit <- .bt_seal_source(.bt_attach_fit_contract(fit))
   replacement <- coda::mcmc.list(coda::mcmc(
     matrix(1:4, ncol = 1L, dimnames = list(NULL, "theta"))
   ))

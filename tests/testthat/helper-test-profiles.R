@@ -29,6 +29,7 @@ bayestools_quiet_llm_reporter <- function(...) {
 
 bayestools_test_profile_contexts <- list(
   unit = c(
+    "00-density-plotmath",
     "00-prepared-bias",
     "model-averaging-contracts",
     "joint-mixture-allocation",

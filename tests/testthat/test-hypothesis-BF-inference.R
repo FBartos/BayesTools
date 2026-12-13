@@ -470,14 +470,17 @@ test_that("formula measure classes cover declared laws and propagate missing met
     c(formula$prior_list, extra), list(mu = formula$formula_design), list(mu = formula$formula_scale))
   if(return_fit) return(fit)
   # The formula applies its own multiplier to the fitted coefficients.
-  marginal_posterior(as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), apply_modifiers = FALSE),
-    "mu_intercept", formula = ~ x, at = list(x = 1), prior_samples = TRUE)$intercept
+  samples <- as_mixed_posteriors(fit, c("mu_intercept", "mu_x"), apply_modifiers = FALSE)
+  producer <- marginal_posterior(samples, "mu_intercept", formula = ~ x, at = list(x = 1),
+                                 prior_samples = TRUE)$intercept
+  list(samples = samples, producer = producer)
 }
 
 test_that("direct and compiled combinations retain canonical component supports", {
 
   for(gate in c(FALSE, TRUE)){
-    producer <- .inference_component_fixture(gate)
+    fixture <- .inference_component_fixture(gate)
+    producer <- fixture$producer
     expected <- if(gate) list(c(7, 9), c(25, 27)) else list(c(2, 5), c(-28, -25))
     components <- .posterior_components_get(producer)
     expect_identical(lapply(components$supports, `[[`, "bounds"), expected)
@@ -497,6 +500,11 @@ test_that("direct and compiled combinations retain canonical component supports"
     levels <- list(A = fixed, B = producer)
     class(levels) <- c("marginal_posterior.factor", "marginal_posterior", "list")
     attr(levels, "parameter") <- parameter
+    # The zero reference is deterministic on the same rows as the producer.
+    # A loose list cannot establish this pairing.
+    expect_error(hypothesis_linear_target(levels, "mu_intercept[B] - mu_intercept[A] = 2", parameter),
+                 class = "BayesTools_incompatible_population")
+    levels <- .bt_bind_marginals(levels, fixture$samples)
     compiled <- hypothesis_linear_target(levels, "mu_intercept[B] - mu_intercept[A] = 2", parameter)
     expect_equal(as.numeric(compiled$posterior), as.numeric(producer), tolerance = 1e-14)
     expect_identical(lapply(.posterior_components_get(compiled$posterior)$supports, `[[`, "bounds"), expected)
@@ -552,7 +560,8 @@ test_that("marginal estimate exports remove hidden logs and preserve numeric val
 
 test_that("repeated component gates and declared weight spaces require alignment", {
 
-  producer <- .inference_component_fixture()
+  fixture <- .inference_component_fixture()
+  producer <- fixture$producer
   context <- .bt_meta_get(producer, "prior_context")
   weights <- .bt_meta_get(producer, "linear_weights")[1L, ]
   components <- .posterior_components_get(producer)
@@ -563,6 +572,12 @@ test_that("repeated component gates and declared weight spaces require alignment
   second <- .bt_meta_set(producer, "linear_weight_space", "coefficient")
   levels <- list(A = producer, B = second)
   class(levels) <- c("marginal_posterior.factor", "marginal_posterior", "list")
-  expect_error(hypothesis_linear_target(levels, "mu_intercept[A] + mu_intercept[B] = 2", "mu_intercept"),
-    class = "BayesTools_linear_target_unavailable")
+  # Keep the pairing valid so the incompatible weight spaces are tested.
+  attr(levels, "parameter") <- "mu_intercept"
+  levels <- .bt_bind_marginals(levels, fixture$samples)
+  failure <- expect_error(
+    hypothesis_linear_target(levels, "mu_intercept[A] + mu_intercept[B] = 2", "mu_intercept"),
+    class = "BayesTools_linear_target_unavailable"
+  )
+  expect_identical(failure$reason, "weight_space")
 })

@@ -1159,7 +1159,7 @@ test_that("JAGS_extend keeps the fit's warnings after successful extensions", {
     .bt_rjags_extend = function(fit, ...){
       structure(
         fit[c("mcmc", "sample", "thin", "backend", "end_state")],
-        class = "BayesTools_fit"
+        class = c("bt_sampling_transaction", "BayesTools_fit")
       )
     },
     .package = "BayesTools"
@@ -1360,7 +1360,7 @@ test_that("autofit treats deterministic user monitors of constants as structural
     }
     structure(
       list(mcmc = coda::mcmc.list(chain(), chain())),
-      class = "BayesTools_fit"
+      class = c("bt_sampling_transaction", "BayesTools_fit")
     )
   }
   control <- list(
@@ -1489,7 +1489,7 @@ test_that("autofit checks user and sampled generated monitors but not derived on
       list(
         mcmc = coda::mcmc.list(chain(0), chain(10))
       ),
-      class = "BayesTools_fit"
+      class = c("bt_sampling_transaction", "BayesTools_fit")
     )
   }
   control <- list(
@@ -1615,7 +1615,7 @@ test_that("autofit does not extend a fit for a stuck latent slab draw unless req
     }
     add_test_chain_states(structure(
       list(mcmc = coda::mcmc.list(chain(-5), chain(5))),
-      class = "BayesTools_fit"
+      class = c("bt_sampling_transaction", "BayesTools_fit")
     ))
   })
   control <- function(monitor = NULL){

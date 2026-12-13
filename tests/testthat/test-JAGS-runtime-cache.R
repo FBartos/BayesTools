@@ -681,11 +681,10 @@ test_that("runtime report warnings and errors are recorded for kept runs and nev
 test_that("fits without a runtime report are unchanged and never contact the workers for one", {
 
   state <- .report_test_backend(.report_test_state(unconverged = 1L))
-  # the attributes of the base commit (58f0495) for this mocked fit and its
-  # extension, with and without an explicit NULL
+  # The source owner changes on extension. Neither call stores a report.
   base_attributes <- c("names", "class", "parameter_map", "draw_geometry", "fit_contract",
     "prior_list", "model_syntax", "add_parameters", "required_packages", "jags_modules",
-    "adaptation")
+    "adaptation", "source_owner")
   for(explicit in c(FALSE, TRUE)){
     .report_test_script(state, unconverged = 1L)
     fit <- if(explicit){

@@ -1,5 +1,26 @@
 skip_if_not_test_profile("unit")
 
+test_that("compiled axes determine the display contrast independently of the interaction prior", {
+
+  data <- expand.grid(f = factor(c("A", "B")), h = factor(c("p", "q")))
+  treatment <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  expect_null(factor_display_contrast(treatment))
+  expect_error(factor_display_contrast(prior("normal", list(0, 1))), class = "BayesTools_invalid_request")
+  for(contrast in c("meandif", "orthonormal")){
+    centered <- prior_factor("mnormal", list(0, 1), contrast = contrast)
+    expected <- paste0("contr.", contrast)
+    expect_identical(factor_display_contrast(centered), expected)
+    compiled <- JAGS_formula(~ f * h, "mu", data, list(
+      intercept = prior("normal", list(0, 1)), f = centered, h = treatment, `f:h` = treatment))
+    map <- compiled$formula_design$name_map
+    id <- map$jags_name[map$kind == "fixed" & map$term == "f:h"]
+    interaction <- compiled$prior_list[[id]]
+    expect_true(is.prior.treatment(interaction))
+    expect_identical(factor_display_contrast(interaction), expected)
+    expect_null(factor_display_contrast(compiled$prior_list$mu_h))
+  }
+})
+
 .expanded_formula_atom_fixture <- function(point = FALSE, scaled = TRUE, mixture = FALSE){
 
   contrast <- if(point) "treatment" else "meandif"

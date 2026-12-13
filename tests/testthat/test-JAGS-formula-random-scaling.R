@@ -882,8 +882,8 @@ test_that("transform_prior_samples unscales correlated random slopes from LKJ pr
   attr(fit, "formula_design") <- list(mu = formula_result$formula_design)
   attr(fit, "formula_scale") <- list(mu = formula_result$formula_scale)
 
-  raw <- transform_prior_samples(fit, n_samples = 200, seed = 7, formula_scale = list())
   fit <- attach_test_parameter_map(fit)
+  raw <- transform_prior_samples(fit, n_samples = 200, seed = 7, formula_scale = list())
   transformed <- transform_prior_samples(fit, n_samples = 200, seed = 7)
   expect_true(all(c(sd_names, R_names, L_names, u_names) %in% colnames(raw)))
   expect_true(all(c(sd_names, R_names, L_names, u_names) %in% colnames(transformed)))

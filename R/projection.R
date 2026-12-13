@@ -44,12 +44,16 @@
   source$levels <- names(x)
   source$grid <- attr(x, "level_at", exact = TRUE)
   for (id in names(x)) {
-    values <- as.numeric(x[[id]])
-    if (length(values) != length(source$source)) {
-      .bt_population_error("One value per source occurrence is required for a marginal level.")
+    leaf <- x[[id]]
+    # An explicit 'at' grid may vary nuisance predictors within a level.
+    # Stored matrices have one column per draw and one row per setting.
+    n <- length(source$source)
+    width <- if (is.matrix(leaf) && ncol(leaf) == n) nrow(leaf) else 1L
+    if (!width || length(leaf) != n * width) {
+      .bt_population_error("The level must have a consistent block of settings for each occurrence.")
     }
-    attr(x[[id]], "bt_level") <- list(source = source, id = id,
-      key = digest::digest(values, algo = "xxhash64", serializeVersion = 2L))
+    source$settings_per_draw <- width
+    attr(x[[id]], "bt_level") <- list(source = source, id = id, key = .bt_values_key(leaf))
   }
   attr(x, "bt_bound") <- TRUE
   x
@@ -63,7 +67,7 @@
   }
   for (i in seq_along(levels)) {
     record <- bindings[[i]]
-    key <- digest::digest(as.numeric(x[[levels[i]]]), algo = "xxhash64", serializeVersion = 2L)
+    key <- .bt_values_key(x[[levels[i]]])
     if (!identical(record$id, levels[[i]]) || !identical(record$key, key) ||
         !identical(record$source, bindings[[1L]]$source)) {
       .bt_population_error("These levels do not share an intact ordered projection. Resolve the contrast against the fitted model.",
@@ -115,7 +119,7 @@ bt_marginal_values <- function(fit, levels) {
     x <- levels[[level]]
     source <- attr(x, "bt_level", exact = TRUE)$source
     if (!identical(source$generation, id) || !identical(source$view, FALSE) ||
-        !identical(source$owner, fit[["source"]]$owner) || length(source$source) != length(x)) {
+        !identical(source$owner, fit[["source"]]$owner) || length(source$source) * source$settings_per_draw != length(x)) {
       .bt_population_error("Expected a complete level from this fitted model.")
     }
     as.numeric(x)
@@ -130,7 +134,8 @@ bt_marginal_grid <- function(fit, levels) {
   .bt_require_joint_levels(levels, names(levels))
   source <- attr(levels[[1L]], "bt_level", exact = TRUE)$source
   grid <- attr(levels, "level_at", exact = TRUE)
-  if (!is.data.frame(grid) || !identical(source$grid, grid) ||
+  if (!identical(source$settings_per_draw, 1L) || !is.data.frame(grid) ||
+      !identical(source$grid, grid) ||
       !identical(names(levels), source$levels) || nrow(grid) != length(levels) ||
       isTRUE(source$conditional) ||
       !identical(source$source, seq_len(sum(vapply(.bt_chains(fit), nrow, integer(1)))))) {

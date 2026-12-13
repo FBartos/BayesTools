@@ -5310,7 +5310,8 @@ test_that("a gated variance share keeps its prior law at a point-zero scale", {
     allocation <- design$random_allocations$split
     gates <- .bt_random_effect_summary_allocation_gate_names(allocation)
     if(!independent){
-      gates <- c(gates, .bt_random_effect_summary_allocation_gate_names(design$random_allocations$root))
+      # A child allocation can already include the parent's gate.
+      gates <- union(gates, .bt_random_effect_summary_allocation_gate_names(design$random_allocations$root))
     }
     source_name <- if(external) "tau" else if(independent) allocation$source$name else
       design$random_allocations$root$source$name

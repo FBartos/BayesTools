@@ -1108,7 +1108,7 @@ test_that("individual omega plots validate the figure selector", {
     attr(fit, "prior_list") <- priors
     fit <- BayesTools:::.bt_attach_parameter_map(fit)
     fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-    BayesTools:::.bt_attach_fit_contract(fit)
+    seal_test_projection(BayesTools:::.bt_attach_fit_contract(fit))
   }
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
@@ -5034,7 +5034,7 @@ test_that("individual omega plots honour density_method and transformations", {
     attr(fit, "prior_list") <- priors
     fit <- BayesTools:::.bt_attach_parameter_map(fit)
     fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-    BayesTools:::.bt_attach_fit_contract(fit)
+    seal_test_projection(BayesTools:::.bt_attach_fit_contract(fit))
   }
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
@@ -5126,7 +5126,7 @@ test_that("the y range of PET-PEESE posterior plots with priors collapses only b
     )
     fit <- BayesTools:::.bt_attach_parameter_map(fit)
     fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-    fit <- BayesTools:::.bt_attach_fit_contract(fit)
+    fit <- seal_test_projection(BayesTools:::.bt_attach_fit_contract(fit))
     as_mixed_posteriors(fit, c("mu", "PET"))
   }
   grDevices::pdf(NULL)

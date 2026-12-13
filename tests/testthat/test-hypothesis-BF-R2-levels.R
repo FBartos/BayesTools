@@ -137,23 +137,37 @@ test_that("equivalent writings of one combination of budget levels are tested on
     c("f[b] > 0", "f[b] > f[a]", "f[b] > f[a] vs f[b] <= 0", "-f[a] + f[b] > 0"),
     c("f[b] > 0.35", "f[b] - f[a] > 0.35", "-.35 > f[a] - f[b]")
   )
-  for(statements in equivalent){
+  # Independent calls must establish each law afresh. Keep their results
+  # as numerical references for the batched evaluation of the same statements.
+  separate <- lapply(equivalent, function(statements){
     values <- vapply(statements, log_BF, numeric(1))
     expect_identical(unname(values), rep(values[[1L]], length(values)), info = statements[[1L]])
+    unname(values)
+  })
+  statements <- unlist(equivalent, use.names = FALSE)
+  expect_identical(laws, length(statements))
+  complements <- c("f[b] - f[c] < 0 | f[b] - f[c] > .35", "!(0 < f[b] - f[c] & f[b] - f[c] < .35)")
+  opposite <- vapply(complements, function(complement){
+    value <- log_BF(complement)
+    expect_identical(value, -log_BF("0 < f[b] - f[c] < .35"), info = complement)
+    value
+  }, numeric(1), USE.NAMES = FALSE)
+  # Each batch builds one law for the contrast and one for the level.
+  laws <- 0L
+  reference <- c(unlist(separate, use.names = FALSE), opposite)
+  for(batch in 1:2){
+    expect_identical(log_BF(c(statements, complements)), reference)
+    expect_identical(laws, 2L * batch)
   }
-  for(complement in c("f[b] - f[c] < 0 | f[b] - f[c] > .35", "!(0 < f[b] - f[c] & f[b] - f[c] < .35)")){
-    expect_identical(log_BF(complement), -log_BF("0 < f[b] - f[c] < .35"), info = complement)
-  }
-  # one law for the contrast and one for the level, also without prior draws
-  expect_identical(laws, 2L)
   result <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] vs f[c] >= f[b]", n_samples = 2, include_probabilities = TRUE)
   expect_equal(result$prior_prob_alt, 0.5, tolerance = .R2_levels_tolerance)
+  expect_identical(laws, 5L)
 
-  # statements on two combinations remain regions of the joint draws
+  # Statements on two combinations use joint draws without a new marginal law.
   draws <- .R2_levels_draws(fit, c("b", "c"))
   joint <- hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] > f[c] & f[c] > 0", n_samples = 80, seed = 1, include_probabilities = TRUE)
   expect_identical(joint$posterior_prob_alt, mean(draws[, "b"] > draws[, "c"] & draws[, "c"] > 0))
-  expect_identical(laws, 2L)
+  expect_identical(laws, 5L)
 })
 
 test_that("the eligibility of the contrasts of budget levels is decided without their laws", {
@@ -179,9 +193,11 @@ test_that("the eligibility of the contrasts of budget levels is decided without 
   expect_identical(levels$contrast_test_methods, levels$point_test_methods)
   expect_identical(levels$point_test, c(TRUE, TRUE))
   expect_identical(levels$direction_test, c(TRUE, TRUE))
-  # a warm call constructs none
-  hypothesis_quantities(fit, apply_modifiers = FALSE)
-  expect_length(laws, 5L)
+  # A separate discovery request rebuilds exactly the same five laws.
+  first <- laws
+  laws <- character()
+  expect_identical(hypothesis_quantities(fit, apply_modifiers = FALSE), quantities)
+  expect_identical(laws, first)
   expect_true(is.finite(hypothesis_BF(fit, apply_modifiers = FALSE, "f[b] = f[c]")$BF))
 })
 

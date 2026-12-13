@@ -48,10 +48,7 @@ test_that(".extract_posterior_samples extracts samples correctly", {
   mcmc_list <- coda::mcmc.list(mcmc1, mcmc2)
   
   # Create a minimal BayesTools fit
-  fit <- structure(
-    list(mcmc = mcmc_list),
-    class = "BayesTools_fit"
-  )
+  fit <- .parameter_catalog_test_fit(mcmc_list, list(mu = prior("normal", list(0, 1))))
 
   # Test matrix extraction (as_list = FALSE)
   # This calls coda::as.mcmc on the BayesTools fit which returns an mcmc object

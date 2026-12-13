@@ -440,12 +440,17 @@ parameter_support <- function(fit, selection, conditional = FALSE) {
     if(identical(plan$kind, "within_block_share")) stop(errorCondition(
       paste0("The inclusion event of '", name, "' is unavailable: ", states$event_reason, "."),
       class = "BayesTools_inclusion_event_unavailable", call = NULL))
-    stop(
+  }
+  # The total requires (any component open) AND (all parents open).
+  # Support queries have no sampled gate states, but need the same refusal.
+  combined <- identical(plan$kind, "total") && isTRUE(plan$all_gated) &&
+    length(plan$parent_gates) > 0L
+  if (combined || (!missing(states) && is.null(states$event))) {
+    stop(errorCondition(paste0(
       "The inclusion event of '", name, "' is unavailable: it combines ",
       "parent-allocation and component inclusion gates. Use ",
-      "'conditional = FALSE'.",
-      call. = FALSE
-    )
+      "'conditional = FALSE'."
+    ), class = "BayesTools_inclusion_event_unavailable", call = NULL))
   }
   if(isTRUE(plan$kind %in% c("component", "total", "var_prop"))){
     .bt_parameter_gate_event_check(fit, name, plan)

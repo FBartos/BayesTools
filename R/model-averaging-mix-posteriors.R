@@ -1086,6 +1086,10 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     finite_states <- .bt_ordered_has_discrete_total(source_models)
     population <- vector("list", length(priors))
 
+    # the first ordered coordinate is a level cell; later ones are contrast
+    # coefficients `{j}`, never bracketed positions
+    colnames(samples) <- .bt_label_prior_column_names(parameter, ordered_prior)
+    ordered_law <- .mix_posteriors_ordered_law(allocation, priors, parameter, posterior_pair, colnames(samples))
     if(finite_states){
       for(i in which(is.finite(posterior_pair$logs))){
         population[[i]] <- .bt_ordered_atom_population_rows(
@@ -1096,9 +1100,6 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
       source_samples[[i]] <- .bt_ordered_source_rows(source_models[[i]], allocation$read(i), allocation$rows[[i]])
     }
 
-    # the first ordered coordinate is a level cell; later ones are contrast
-    # coefficients `{j}`, never bracketed positions
-    colnames(samples) <- .bt_label_prior_column_names(parameter, ordered_prior)
     samples <- .mix_posteriors_bind(samples, allocation, priors, parameter, posterior_pair)
     source <- .bt_ordered_source_new(parameter, source_models, source_samples,
                                      allocation$component, allocation$draw_index, posterior_pair = posterior_pair)
@@ -1112,7 +1113,7 @@ mix_posteriors <- function(model_list, parameters, is_null_list,
     }
     samples <- .bt_meta_set(samples, "ordered_source", source)
 
-    ordered_law <- .mix_posteriors_ordered_law(allocation, priors, parameter, posterior_pair, colnames(samples))
+
     if(any(!is.na(ordered_law$indicator))){
       samples <- .bt_meta_set(samples, "ordered_total_component", ordered_law$indicator)
     }

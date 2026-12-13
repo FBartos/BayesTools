@@ -89,7 +89,7 @@ test_that("bridge chain metadata preserves owned fit conversion errors", {
   )
   expect_error(
     BayesTools:::.bt_JAGS_bridge_chain_metadata(
-      structure(list(), class = "BayesTools_fit"), matrix(1, nrow = 2)
+      structure(list(), class = c("bt_sampling_transaction", "BayesTools_fit")), matrix(1, nrow = 2)
     ),
     "Malformed fit chains.", fixed = TRUE
   )

@@ -1,3 +1,23 @@
+# Project explicit fixture draws onto a locked source. No simulated JAGS
+# version, initializations or continuation state belong to this projection.
+seal_test_projection <- function(fit) {
+  if (!inherits(fit, "BayesTools_fit") ||
+      inherits(fit, c("bt_fit", "BayesTools_draws_view"))) {
+    stop("Supply unsealed synthetic chains with their fitted metadata.", call. = FALSE)
+  }
+  fit[["mcmc"]] <- coda::as.mcmc.list(fit[["mcmc"]])
+  BayesTools:::.bt_seal_source(test_projection_record(fit))
+}
+
+# A backend mock that exercises fitting only carries no continuation state.
+# JAGS_fit() seals its result after attaching the analysis metadata.
+test_projection_record <- function(fit) {
+  fit[["sample"]] <- nrow(fit[["mcmc"]][[1L]])
+  fit[["backend"]] <- list(kind = "synthetic_projection")
+  fit[["end_state"]] <- vector("list", length(fit[["mcmc"]]))
+  fit
+}
+
 # Construct the owned draw container for inference tests which do not fit JAGS.
 test_fit_from_chains <- function(chains){
   if(!inherits(chains, "mcmc.list")){
