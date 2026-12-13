@@ -33,3 +33,5 @@ export(bt_formula_at)
 
 importFrom(Rdpack,reprompt)
 export(selection_model)
+
+export(bt_continuous_support)

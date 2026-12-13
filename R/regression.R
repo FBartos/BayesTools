@@ -8,6 +8,15 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   if (!all(design$ids %in% names(priors)) || any(c("X", "N") %in% names(data))) {
     .model_stop("Provide one law for each design coordinate. X and N belong to the design.")
   }
+  for (j in seq_along(design$ids)) {
+    id <- design$ids[j]
+    factors <- intersect(names(design$contrast), design$variables[design$columns[j, ] > 0L])
+    for (law in list(priors[[id]], nulls[[id]])) {
+      if (!is.null(law$contrast) && (!length(factors) || any(design$contrast[factors] != law$contrast))) {
+        .model_stop(paste("The factor coding for", id, "does not agree with its fitted design."))
+      }
+    }
+  }
   additional <- setdiff(names(priors), design$ids)
   if (any(additional %in% design$terms)) .model_stop("A model parameter would alias a predictor gate.")
   ids <- c(design$ids, additional)

@@ -12,13 +12,14 @@ express fitted coefficients in the original predictor units.
 \usage{
 bt_design(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif")
 
-bt_design_at(design, newdata)
+bt_design_at(design, newdata, average = character())
 
 bt_grid(design, term)
 
 bt_basis(design)
 }
 \arguments{
+\item{average}{Factor names whose contrast columns are averaged over all levels.}
 \item{formula}{A one-sided formula with an optional intercept, named
 predictors and interactions. For example, \code{~ x * g} includes both
 main effects and their interaction.}

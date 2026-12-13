@@ -125,7 +125,7 @@
   is.numeric(x) && is.null(dim(x)) && !is.object(x) && all(is.finite(x))
 }
 
-.design_matrix <- function(design, data) {
+.design_matrix <- function(design, data, average = character()) {
 
   missing <- setdiff(design$variables, names(data))
   if (length(missing)) {
@@ -136,7 +136,15 @@
     x <- data[[v]]
     rank <- design$columns[, v]
     active <- which(rank != 0L)
-    if (is.null(design$levels[[v]])) {
+    if (v %in% average) {
+      # Equal weights over the full Cartesian product factor by axis.
+      # Use the structural zero for a centered contrast, so cancellation
+      # cannot introduce a spurious inclusion event through roundoff.
+      means <- if (design$contrast[[v]] %in% c("meandif", "orthonormal")) {
+        rep(0, length(active))
+      } else colMeans(design$contrasts[[v]])[rank[active]]
+      values <- matrix(means, nrow(data), length(active), byrow = TRUE)
+    } else if (is.null(design$levels[[v]])) {
       if (!.design_numeric(x)) .design_stop(paste("Expected finite numeric values for", v))
       values <- (as.double(x) - design$center[[v]]) / design$scale[[v]]
     } else {
@@ -199,11 +207,14 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   bt_record("bt_design", fields)
 }
 
-bt_design_at <- function(design, newdata) {
+bt_design_at <- function(design, newdata, average = character()) {
 
   .design_check(design)
   .design_data(newdata)
-  .design_matrix(design, newdata)
+  if (!is.character(average) || anyDuplicated(average) || !all(average %in% names(design$levels))) {
+    .design_stop("Only distinct declared factors can be averaged.")
+  }
+  .design_matrix(design, newdata, average)
 }
 
 bt_grid <- function(design, term) {

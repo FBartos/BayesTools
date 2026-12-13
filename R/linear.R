@@ -1,6 +1,6 @@
 # Reduce a contrast to its nonzero coordinates before enumerating any gates.
 # The resulting law is an exact mixture of affine Normal or constant terms.
-bt_linear_law <- function(model, weights, conditional = TRUE) {
+.linear_states <- function(model, weights, conditional = TRUE, event = NULL) {
   if (!inherits(model, "bt_model") || !is.numeric(weights) || !.valid_ids(names(weights)) ||
       !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
     .model_stop("Use one weight per declared coefficient.")
@@ -20,10 +20,46 @@ bt_linear_law <- function(model, weights, conditional = TRUE) {
     p <- model$inclusion[[key]]
     probability <- probability * ifelse(open[, key], p, 1 - p)
   }
-  keep <- if (conditional) rowSums(open) > 0 else rep(TRUE, nrow(open))
+  if (!is.null(event) && (length(event) != 1L || !event %in% active)) {
+    .model_stop("The requested gate must be a contributing group.")
+  }
+  keep <- if (!conditional) rep(TRUE, nrow(open)) else if (is.null(event)) {
+    rowSums(open) > 0
+  } else open[, event]
   if (!any(keep)) .model_stop("The contrast has no eligible prior population.")
   open <- open[keep, , drop = FALSE]
   probability <- probability[keep] / sum(probability[keep])
+  list(weights = weights, groups = groups, open = open, probability = probability)
+}
+
+bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL) {
+  parts <- .linear_states(model, weights, conditional, event)
+  lower <- upper <- numeric(nrow(parts$open))
+  for (id in names(parts$weights)) {
+    for (state in c(TRUE, FALSE)) {
+      rows <- parts$open[, parts$groups[[id]]] == state
+      if (!any(rows)) next
+      law <- if (state) model$priors[[id]] else model$nulls[[id]]
+      limits <- range(parts$weights[id] * c(law$lower, law$upper))
+      lower[rows] <- lower[rows] + limits[1L]
+      upper[rows] <- upper[rows] + limits[2L]
+    }
+  }
+  i <- which(lower < upper)
+  i <- i[order(lower[i])]
+  if (!length(i)) .model_stop("There is no continuous component.")
+  if (length(i) > 1L && any(lower[i][-1L] > cummax(upper[i])[-length(i)])) {
+    .model_stop("A single kernel cannot represent this disconnected continuous support.")
+  }
+  c(min(lower[i]), max(upper[i]))
+}
+
+bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
+  parts <- .linear_states(model, weights, conditional, event)
+  weights <- parts$weights
+  groups <- parts$groups
+  open <- parts$open
+  probability <- parts$probability
   center <- variance <- numeric(nrow(open))
   for (id in names(weights)) {
     for (state in c(TRUE, FALSE)) {
@@ -45,13 +81,13 @@ bt_linear_law <- function(model, weights, conditional = TRUE) {
   data.frame(probability = probability, mean = center, sd = sqrt(variance))
 }
 
-bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE) {
+bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, event = NULL) {
   .require_fit(fit)
   if (!relation %in% c("=", ">", "<") || !is.numeric(threshold) ||
       length(threshold) != 1L || !is.finite(threshold)) .model_stop("Invalid linear test.")
-  law <- bt_linear_law(fit$model, weights, conditional)
+  law <- bt_linear_law(fit$model, weights, conditional, event)
   projection <- bt_project(fit, matrix(weights, nrow = 1L, dimnames = list(NULL, names(weights))),
-                           conditional = conditional)
+                           conditional = conditional, event = event)
   x <- as.numeric(projection$values)
   if (relation == "=") {
     if (any(law$sd == 0)) {
@@ -78,5 +114,5 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE) {
     log_bf <- stats::qlogis(posterior) - stats::qlogis(prior)
   }
   list(log_bf = log_bf, prior = prior, posterior = posterior, rows = projection$rows,
-       event = projection$event, groups = unique(unname(fit$model$groups[names(weights)[weights != 0]])))
+       event = projection$event, groups = if (is.null(event)) unique(unname(fit$model$groups[names(weights)[weights != 0]])) else event)
 }
