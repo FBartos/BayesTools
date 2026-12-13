@@ -23,7 +23,8 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   .compile_model(syntax, data, priors, nodes, groups, nulls, derived, NULL)
 }
 
-.compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design) {
+.compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
+                           scale = NULL, auxiliary = list()) {
   if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
       !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
     .model_stop("Supply one complete JAGS model block.")
@@ -49,11 +50,20 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     .model_stop("Each null law must name a fitted coordinate.")
   }
   keys <- unique(groups)
-  gates <- setNames(character(), character())
+  if (is.null(design) && any(vapply(priors,inherits,logical(1),"structured_law"))) {
+    .model_stop("Structured terms require a regression design.")
+  }
+  structured <- .structured_plan(design, priors, nulls, nodes, groups)
+  gates <- structured$gates
   mass <- setNames(rep(1, length(keys)), keys)
-  code <- character()
+  mass[names(structured$inclusion)] <- structured$inclusion
+  code <- structured$code
+  data <- c(data, structured$data)
+  derived <- c(derived, structured$monitor)
+  if (anyDuplicated(names(data)) || anyDuplicated(c(ids,names(derived)))) .model_stop("Duplicate model binding.")
   for (k in seq_along(keys)) {
     key <- keys[k]
+    if (key %in% names(structured$inclusion)) next
     index <- which(groups == key)
     gated <- ids[index] %in% names(nulls)
     if (any(gated) && !all(gated)) .model_stop("A gate must cover its complete coefficient group.")
@@ -90,7 +100,8 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   program <- paste(c("model {", code, body), collapse = "\n")
   bt_record("bt_model", list(program = program, data = data, priors = priors,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
-    bindings = bindings, monitor = monitor, design = design))
+    bindings = bindings, monitor = monitor, design = design,
+    scale = scale, auxiliary = auxiliary, structured = structured))
 }
 
 bt_fit <- function(model, ...) {
@@ -101,9 +112,9 @@ bt_fit <- function(model, ...) {
   .bind_fit(model, execution, 1L)
 }
 
-bt_refit <- function(fit, sample, adapt = 0L) {
+bt_refit <- function(fit, sample, adapt = 0L, cores = 1L) {
   .require_fit(fit)
-  .bind_fit(fit$model, bt_extend(fit$execution, sample = sample, adapt = adapt), fit$generation + 1L)
+  .bind_fit(fit$model, bt_extend(fit$execution, sample = sample, adapt = adapt, cores = cores), fit$generation + 1L)
 }
 
 .require_fit <- function(fit) {
@@ -130,8 +141,12 @@ bt_refit <- function(fit, sample, adapt = 0L) {
   atoms <- matrix(NA, n, length(model$bindings), dimnames = list(NULL, names(model$bindings)))
   for (id in names(model$priors)) {
     on <- events[, model$groups[[id]]]
-    atoms[on, id] <- model$priors[[id]]$distribution == "point"
+    atoms[on, id] <- if (id %in% model$structured$ids) model$structured$atom[[id]] else
+      model$priors[[id]]$distribution == "point"
     if (any(!on)) atoms[!on, id] <- model$nulls[[id]]$distribution == "point"
+  }
+  if (length(model$structured$monitor)) {
+    atoms[, names(model$structured$monitor)] <- .structured_masks(model$structured, events)
   }
   source <- digest::digest(list(model$program, model$data, model$bindings, generation, execution$chains),
                            algo = "xxhash64", serializeVersion = 2L)
@@ -180,6 +195,11 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
   values <- as.matrix(block) %*% t(weights)
   mask <- bt_sample_masks(block)$atom
   atoms <- (!mask) %*% t(active) == 0
+  if (length(fit$model$structured$ids)) {
+    projected <- .structured_projection(fit, weights, keep, values, atoms)
+    values <- projected$values
+    atoms <- projected$atom
+  }
   dimnames(atoms) <- dimnames(values)
   list(values = values, atom = atoms, event = keep, included = inclusion, rows = bt_sample_info(block))
 }

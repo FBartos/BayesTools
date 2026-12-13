@@ -4,11 +4,12 @@
 \title{Run JAGS and continue saved chains}
 \usage{
 bt_run(program, data, monitor, chains = 3L, sample = 5000L, burnin = 2000L,
-  adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE)
+  adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L)
 
-bt_extend(run, sample, adapt = 0L)
+bt_extend(run, sample, adapt = 0L, cores = 1L)
 }
 \arguments{
+\item{cores}{Number of worker processes for independent chains. One runs sequentially.}
   \item{program}{One character string containing the JAGS model. Supply
     realized inputs in \code{data}. JAGS data blocks are unsupported.}
   \item{data}{A named list of numeric or logical scalars, vectors or arrays.

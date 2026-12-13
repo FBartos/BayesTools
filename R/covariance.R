@@ -1,0 +1,180 @@
+# Grouping, term coding and covariance parameters are separate declarations.
+# A constructor describes intent. bt_covariance() resolves names on a design.
+.random_record <- function(type, ...) {
+  fields <- list(...)
+  if (anyDuplicated(names(fields)) || any(!nzchar(names(fields)))) .model_stop("Name each block once.")
+  structure(fields, class = type)
+}
+.switches <- function(...) {
+  if (!all(vapply(list(...), function(x) isTRUE(x) || isFALSE(x), logical(1)))) {
+    .model_stop("Use scalar logical monitoring flags.")
+  }
+}
+prior_lkj <- function(eta = 1, include_correlation = TRUE, include_primitives = FALSE) {
+  .switches(include_correlation, include_primitives)
+  if (!is.numeric(eta) || length(eta)!=1L || !is.finite(eta) || eta <= 0) .model_stop("Use positive LKJ shape.")
+  .random_record("bt_lkj", eta = eta, include_correlation = include_correlation,
+                 include_primitives = include_primitives)
+}
+random_monitor <- function(latent = TRUE, coefficients = FALSE, correlation = TRUE, lkj_primitives = FALSE) {
+  .switches(latent, coefficients, correlation, lkj_primitives)
+  .random_record("bt_monitor", latent = latent, coefficients = coefficients,
+                 correlation = correlation, lkj_primitives = lkj_primitives)
+}
+random_new_levels <- function(method = c("error", "zero", "sample")) {
+  .random_record("bt_new_levels", method = match.arg(method))
+}
+random_sd_source <- function(source, shape = c("scalar","row"), positive = FALSE) {
+  .switches(positive)
+  if (!.valid_ids(source) || length(source)!=1L) .model_stop("Supply a scalar SD source ID.")
+  .random_record("bt_sd_source", source = source, shape = match.arg(shape), positive = positive)
+}
+random_covariance <- function(structure = NULL, sd = NULL, cor = NULL, eta = NULL,
+                              cor_scale = c("fisher_z","cor","logit")) {
+  if (!is.null(cor) && !is.null(eta)) .model_stop("Specify one correlation law.")
+  if (!is.null(eta)) cor <- prior_lkj(eta)
+  .random_record("bt_random_covariance", structure = structure, sd = sd, cor = cor,
+                 cor_scale = if (missing(cor_scale)) NULL else match.arg(cor_scale))
+}
+random_block <- function(sd = NULL, covariance = NULL, cor = NULL, monitor = NULL,
+                         new_levels = NULL, terms = NULL, contrasts = NULL,
+                         sd_source = NULL, parameterization = NULL) {
+  if (!is.null(sd_source) && (!is.null(sd) || !is.null(covariance$sd))) .model_stop("Duplicate SD source.")
+  if (!is.null(covariance) && !inherits(covariance,"bt_random_covariance")) .model_stop("Expected random_covariance().")
+  if (!is.null(cor) && !is.null(covariance$cor)) .model_stop("Duplicate correlation prior.")
+  .random_record("bt_random_block", sd=sd, covariance=covariance, cor=cor, monitor=monitor,
+                 new_levels=new_levels, terms=terms, contrasts=contrasts, sd_source=sd_source,
+                 parameterization=parameterization)
+}
+allocation_ref <- function(allocation_name, component) {
+  if (!.valid_ids(allocation_name) || length(allocation_name)!=1L ||
+      !.valid_ids(component) || length(component)!=1L) .model_stop("Use named allocation and component IDs.")
+  .random_record("bt_allocation_ref", name=allocation_name, component=component)
+}
+random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = NULL, parent = NULL,
+                                      target = c("block","sd_component"),
+                                      scale = c("total_variance","mean_variance"), sd_source = NULL,
+                                      inclusion = NULL, gate_action = c("remove","redistribute"),
+                                      display_name = name, component_names = NULL) {
+  if (length(name)!=1L || !.valid_ids(name)) .model_stop("Use a named variance allocation.")
+  if (sum(!vapply(list(sd,sd_source,parent), is.null, logical(1))) > 1L) .model_stop("Conflicting variance sources.")
+  if (!is.null(parent) && !inherits(parent,"bt_allocation_ref")) .model_stop("Supply an allocation reference.")
+  .random_record("bt_allocation", name=name, terms=terms, sd=sd, weights=weights, parent=parent,
+    target=match.arg(target), scale=match.arg(scale), sd_source=sd_source, inclusion=inclusion,
+    gate_action=match.arg(gate_action), display_name=display_name, component_names=component_names)
+}
+prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor = random_monitor(),
+                          new_levels = random_new_levels(), allocation = NULL, parameterization = NULL) {
+  blocks <- list(...)
+  if (length(blocks) && (!.valid_ids(names(blocks)) || !all(vapply(blocks,inherits,logical(1),"bt_random_block")))) {
+    .model_stop("Supply named random_block declarations.")
+  }
+  .random_record("bt_random", blocks=blocks, sd=sd, covariance=covariance, cor=cor, monitor=monitor,
+                 new_levels=new_levels, allocation=allocation, parameterization=parameterization)
+}
+
+# Each matrix in the sum has a fixed row layout. Its coefficient is a
+# mathematical expression built from internal names and numeric constants.
+# Generate JAGS and evaluate in R from those same expressions.
+bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = colnames(Z),
+                           index = NULL, weights = NULL) {
+  if (!is.matrix(Z) || !is.numeric(Z) || any(!is.finite(Z)) || !ncol(Z) ||
+      !is.matrix(groups) || !identical(dim(groups),rep(nrow(Z),2L)) || !isSymmetric(groups) ||
+      any(!is.finite(groups))) .model_stop("Invalid random coefficient design or group covariance.")
+  structure <- match.arg(structure,c("us","diag","id","cs","hcs","ar","har","car"))
+  p <- ncol(Z)
+  if (!.valid_ids(labels) || length(labels) != p) .model_stop("Missing random coefficient identities.")
+  heterogeneous <- structure %in% c("us","diag","hcs","har") && p > 1L
+  laws <- list()
+  one <- rep(list(1),p)
+  proportions <- one
+  if (heterogeneous) {
+    if (is.null(weights)) weights <- rep(1,p)
+    if (!is.numeric(weights) || length(weights)!=p || any(!is.finite(weights) | weights<=0)) {
+      .model_stop("Use positive Dirichlet concentrations matching the SD components.")
+    }
+    remaining <- 1
+    for (j in seq_len(p-1L)) {
+      id <- paste0("share",j)
+      laws[[id]] <- prior("beta",list(weights[j],sum(weights[(j+1L):p])))
+      proportions[[j]] <- substitute(a * b, list(a=remaining,b=as.name(id)))
+      remaining <- substitute(a * (1-b), list(a=remaining,b=as.name(id)))
+    }
+    proportions[[p]] <- remaining
+  }
+  multipliers <- if (heterogeneous) lapply(proportions,function(w) substitute(sqrt(p*w),list(p=p,w=w))) else one
+  corr <- matrix(vector("list",p*p),p,p)
+  for (j in seq_len(p)) corr[[j,j]] <- 1
+  scalar <- NULL
+  if (p>1L && !structure %in% c("diag","id")) {
+    if (structure == "us" && (p>2L || inherits(correlation,"bt_lkj") && correlation$eta!=1)) {
+      if (!is.null(correlation) && !inherits(correlation,"bt_lkj")) .model_stop("Use prior_lkj for an unrestricted correlation matrix.")
+      eta <- if (is.null(correlation)) 1 else correlation$eta
+      # In the canonical partial-correlation parameterization, entries in
+      # column j have symmetric beta shape eta + (p-j-1)/2.
+      L <- matrix(vector("list",p*p),p,p)
+      L[[1L,1L]] <- 1
+      for (i in 2:p) {
+        remainder <- 1
+        for (j in seq_len(i-1L)) {
+          id <- paste0("cpc",i,"x",j)
+          laws[[id]] <- prior("beta",as.list(rep(eta+(p-j-1)/2,2L)))
+          cpc <- substitute(2*x-1,list(x=as.name(id)))
+          L[[i,j]] <- substitute(x*s,list(x=cpc,s=remainder))
+          remainder <- substitute(s*sqrt(1-x*x),list(s=remainder,x=cpc))
+        }
+        L[[i,i]] <- remainder
+        for (j in seq_len(i-1L)) {
+          products <- lapply(seq_len(j),function(k) substitute(a*b,list(a=L[[i,k]],b=L[[j,k]])))
+          corr[[i,j]] <- Reduce(function(x,y) substitute(a+b,list(a=x,b=y)),products)
+        }
+      }
+    } else {
+      lower <- switch(structure, cs=,hcs= -1/(p-1L), car=0, -1)
+      if (is.null(correlation) || inherits(correlation,"bt_lkj")) {
+        correlation <- prior("uniform",list(lower,1))
+      }
+      if (!inherits(correlation,"bt_law") || correlation$lower < lower || correlation$upper > 1 ||
+          (correlation$distribution == "point" && (correlation$upper >= 1 ||
+           (structure!="car" && correlation$lower <= lower)))) .model_stop("Invalid correlation support.")
+      scalar <- "correlation"
+      laws[[scalar]] <- correlation
+      for (i in 2:p) for (j in seq_len(i-1L)) {
+        lag <- if (structure=="car") abs(index[i]-index[j]) else if (structure %in% c("ar","har")) i-j else 1
+        corr[[i,j]] <- substitute(correlation^h,list(h=lag))
+      }
+    }
+  } else if (!is.null(correlation)) .model_stop("This random block has no correlation parameter.")
+  kernels <- expressions <- list()
+  pairs <- matrix(integer(),0L,2L)
+  for (i in seq_len(p)) for (j in seq_len(i)) {
+    cij <- corr[[i,j]]
+    if (is.null(cij)) next
+    kernel <- tcrossprod(Z[,i],Z[,j])
+    if (i!=j) kernel <- kernel+t(kernel)
+    pairs <- rbind(pairs,c(i,j))
+    kernels[[length(kernels)+1L]] <- unname(kernel*groups)
+    expressions[[length(expressions)+1L]] <- substitute(a*b*c,list(a=multipliers[[i]],b=multipliers[[j]],c=cij))
+  }
+  bt_record("bt_covariance",list(laws=laws,kernels=kernels,expressions=expressions,Z=Z,pairs=pairs,
+    multipliers=multipliers, correlation=corr, labels=labels, type=structure, cor_id=scalar,
+    cor_label=if (!is.null(scalar) && structure=="us") paste0("rho(",labels[1L],",",labels[2L],")") else "rho"))
+}
+
+bt_covariance_at <- function(plan, draws) {
+  if (!inherits(plan,"bt_covariance") || !is.matrix(draws) ||
+      !all(names(plan$laws) %in% colnames(draws))) .model_stop("Missing covariance coordinates.")
+  env <- as.list(as.data.frame(draws[,names(plan$laws),drop=FALSE]))
+  evaluate <- function(x) {
+    values <- eval(x,env,baseenv())
+    if (length(values)==1L) rep(values,nrow(draws)) else values
+  }
+  combine <- function(x) matrix(unlist(lapply(x,evaluate),use.names=FALSE),nrow(draws))
+  list(weights=combine(plan$expressions),sd=combine(plan$multipliers),
+       cor=combine(plan$correlation[plan$pairs]))
+}
+
+bt_covariance_code <- function(plan) {
+  if (!inherits(plan,"bt_covariance")) .model_stop("Supply a covariance plan.")
+  vapply(plan$expressions, function(x) paste(deparse(x,width.cutoff=500L,control="keepNA"),collapse=" "), "")
+}

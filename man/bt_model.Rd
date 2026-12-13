@@ -11,17 +11,21 @@
 bt_model(syntax, data, priors, nodes = names(priors), groups = names(priors), nulls = list(),
     derived = character())
 
-bt_regression(design, likelihood, data, priors, nulls = list(), derived = character())
+bt_regression(design, likelihood, data, priors, nulls = list(), derived = character(),
+    scale = NULL, auxiliary = list())
 
 bt_fit(model, ...)
 
-bt_refit(fit, sample, adapt = 0L)
+bt_refit(fit, sample, adapt = 0L, cores = 1L)
 
 bt_formula_at(fit, newdata = NULL, coefficients = NULL)
 
 bt_record(type, fields)
 }
 \arguments{
+\item{cores}{Number of worker processes for independent chains. One runs sequentially.}
+\item{scale}{Optional aligned design for a natural SD times an exponential predictor.}
+\item{auxiliary}{Named scalar laws for latent coordinates, in compiler order.}
 \item{syntax}{A JAGS model block without declarations for the priors supplied here.}
 \item{data}{Named list of numeric arrays. In a regression the predictor supplies X and N.}
 \item{priors}{Named list of prior laws, one per coordinate.}

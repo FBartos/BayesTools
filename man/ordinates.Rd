@@ -1,0 +1,76 @@
+\name{bt_ordinate}
+\alias{bt_ordinate}
+\alias{bt_density_control}
+\alias{bt_linear_probability}
+\title{Evaluate a conditional mixture ordinate or a prior contrast}
+\description{
+Specify one conditional kernel per joint posterior draw. Conditional density
+estimation normalizes each kernel separately. Importance weighting evaluates
+a fitted conditional proposal on the original draws and multiplies by a
+joint density ratio. The prior contrast calculation uses declared laws and
+gate probabilities.
+}
+\usage{
+bt_ordinate(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
+  lower = -Inf, upper = Inf, chain = rep(1L, length(x)), ids = seq_along(x),
+  method = "qCMDE", control = NULL, population = NULL)
+
+bt_density_control(method = "qCMDE", control = NULL)
+
+bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
+}
+\arguments{
+\item{x}{Focal values from the continuous branch of the selected population.}
+\item{at}{Finite coordinates for the ordinate, or one finite threshold for the prior.}
+\item{log_kernel}{Function of two paired vectors, row numbers in \code{x}
+and candidate values. Return one unnormalized conditional log density per pair.
+The nuisance state and normalization convention must stay fixed within each row.}
+\item{gaussian}{Numeric matrix with a mean and standard deviation per row
+before support truncation. Use two missing entries for a row that needs
+\code{log_kernel}. Never pass an approximation as an exact Gaussian row.}
+\item{nuisance}{Numeric matrix of conditioning coordinates invariant under focal replacement.
+Required only for conditional IWMDE weights. With no columns the proposal is marginal.}
+\item{lower, upper}{Focal support limits, scalar or one value per draw.}
+\item{chain, ids}{Chain labels and distinct positive integer source row IDs.}
+\item{method}{\code{"qCMDE"} or \code{"IWMDE"}.}
+\item{control}{Named list of density controls. \code{samples} selects a fixed
+budget (500 for qCMDE, 1000 for IWMDE, or \code{Inf} for all draws).
+\code{normalization_points} and \code{normalization_prob} control quadrature
+resolution. \code{target_relative_mcse}, \code{display_grid} and \code{n_points}
+describe precision and display requests for use by callers.}
+\item{population}{For a mixed distribution, a list with \code{chain} and
+\code{active} (a logical mask) for the full selected population. Active rows
+must correspond to \code{x} in order.}
+\item{model}{A compiled model declaration.}
+\item{weights}{Named coefficients of a linear contrast.}
+\item{conditional}{Restrict the prior to the inclusion event.}
+\item{event}{Name of the requested gate. By default resolve the union of
+the remaining nonzero groups.}
+}
+\details{
+Numerical rows use a tangent transformation of the full support and a
+composite Gauss-Legendre rule with a coarser-grid comparison. An exact
+Gaussian row uses its Normal interval mass. IWMDE fits Gaussian working
+weights, a logit chart for finite intervals and a compact positive-distance
+proposal for a single finite boundary. Its normalization diagnostic is
+computed separately and does not rescale the estimate.
+
+Monte Carlo standard errors use within-chain batches. They omit the
+uncertainty of estimating a proposal. If only some active rows of a mixed
+population are selected, the reported relative error adds the active-mass
+and active-branch relative errors as a conservative bound. The separate
+finite-population subsampling error is not added a second time.
+}
+\value{
+\code{bt_density_control()} returns validated settings.
+\code{bt_linear_probability()} returns continuous density, probability below
+and above the threshold, and the discrete probability at the threshold.
+\code{bt_ordinate()} returns estimated ordinates, their logs, source IDs,
+mass, estimated precision and integration diagnostics. Clients must inspect
+the numerical and precision diagnostics before using an estimate.
+}
+\examples{
+x <- qnorm((seq_len(200) - 0.5) / 200)
+r <- bt_ordinate(x, c(-1, 0, 1), gaussian = cbind(rep(0, 200), 1))
+r$values
+}

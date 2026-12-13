@@ -63,7 +63,7 @@
 
 .design_contrasts <- function(levels, contrast) {
 
-  choices <- c("meandif", "orthonormal", "treatment", "independent")
+  choices <- c("meandif", "orthonormal", "treatment", "independent", "cumulative", "cumulative_levels")
   if (!is.character(contrast) || !is.vector(contrast) || !length(contrast) ||
       !all(contrast %in% choices)) {
     .design_stop(paste("Choose a contrast from", paste(choices, collapse = ", ")))
@@ -82,6 +82,10 @@
   if (contrast == "independent") return(diag(k))
   if (k < 2L) .design_stop("A factor contrast requires at least two levels.")
   if (contrast == "treatment") return(diag(k)[, -1L, drop = FALSE])
+  if (contrast %in% c("cumulative", "cumulative_levels")) {
+    code <- 1 * outer(seq_len(k), seq_len(k), ">=")
+    return(if (contrast == "cumulative") code[, -1L, drop = FALSE] else code)
+  }
 
   # Helmert column j has squared length j(j+1). The orthonormal basis
   # projects onto the centred space with diagonal 1 - 1/k. Normalizing
@@ -251,9 +255,10 @@ bt_grid <- function(design, term) {
   lower <- match(paste(target, collapse = ","), keys)
   if (!is.na(lower)) return(lower)
   candidates <- list()
-  for (v in names(design$contrast)[design$contrast == "independent"]) {
+  for (v in names(design$contrast)[design$contrast %in% c("independent", "cumulative_levels")]) {
     if (target[[v]] != 0L) next
-    rows <- vapply(seq_along(design$levels[[v]]), function(i) {
+    basis <- if (design$contrast[[v]] == "cumulative_levels") 1L else seq_along(design$levels[[v]])
+    rows <- vapply(basis, function(i) {
       cell <- target
       cell[[v]] <- i
       match(paste(cell, collapse = ","), keys)

@@ -34,13 +34,16 @@
 
 bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL) {
   parts <- .linear_states(model, weights, conditional, event)
-  lower <- upper <- numeric(nrow(parts$open))
-  for (id in names(parts$weights)) {
+  ordered <- .structured_limits(model, parts)
+  lower <- ordered$lower
+  upper <- ordered$upper
+  for (id in setdiff(names(parts$weights), ordered$ids)) {
     for (state in c(TRUE, FALSE)) {
       rows <- parts$open[, parts$groups[[id]]] == state
       if (!any(rows)) next
       law <- if (state) model$priors[[id]] else model$nulls[[id]]
-      limits <- range(parts$weights[id] * c(law$lower, law$upper))
+      support <- if (inherits(law,"structured_law")) model$structured$bounds[id,] else c(law$lower,law$upper)
+      limits <- range(parts$weights[id] * support)
       lower[rows] <- lower[rows] + limits[1L]
       upper[rows] <- upper[rows] + limits[2L]
     }

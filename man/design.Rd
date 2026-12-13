@@ -35,7 +35,8 @@ interactions. Each scaled predictor needs a positive finite standard deviation.}
 \item{contrast}{A single coding for all categorical predictors or a character
 vector naming one coding per categorical predictor. Choices are
 \code{"meandif"}, \code{"orthonormal"}, \code{"treatment"} and
-\code{"independent"}.}
+\code{"independent"}, or ordered \code{"cumulative"} and
+\code{"cumulative_levels"}. See \code{\link{prior_ordered}}.}
 \item{design}{A design record returned by \code{bt_design()}.}
 \item{newdata}{A data frame with the recorded predictor columns. Extra
 columns are ignored. Categorical labels must belong to the recorded levels.

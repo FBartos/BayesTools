@@ -227,7 +227,7 @@
                "BayesTools_prior_truncation_mass")
   }
   list(spec = spec, p = p, point = point, support = support, left = left, right = right,
-       log_mass = log_mass, upper_tail = upper_tail, start = start)
+       log_mass = log_mass, upper_tail = upper_tail, start = start, lower = lo, upper = hi)
 }
 
 prior <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
@@ -288,10 +288,13 @@ bt_law_jags <- function(law, node) {
 }
 
 bt_log_density <- function(law, x) {
-  ctx <- .law_context(law)
+  .law_log_density(.law_context(law), x)
+}
+
+.law_log_density <- function(ctx, x) {
   .law_values(x)
-  if (ctx$point) return(ifelse(x == law$lower, 0, -Inf))
-  keep <- x >= law$lower & x <= law$upper & is.finite(x)
+  if (ctx$point) return(ifelse(x == ctx$lower, 0, -Inf))
+  keep <- x >= ctx$lower & x <= ctx$upper & is.finite(x)
   out <- rep(-Inf, length(x))
   if (any(keep)) {
     out[keep] <- do.call(ctx$spec$d, c(list(x[keep]), unname(ctx$p), list(log = TRUE))) - ctx$log_mass

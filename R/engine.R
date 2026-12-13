@@ -155,6 +155,25 @@
   })
 }
 
+.sample_chains <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores) {
+  count <- min(.engine_count(cores, "cores", 1L), length(initial))
+  if (count == 1L) return(.engine_sample(program, data, monitor, initial, sample, burnin, adapt, thin, silent))
+  workers <- parallel::makePSOCKcluster(count)
+  on.exit(parallel::stopCluster(workers))
+  parallel::clusterCall(workers, function(paths) { .libPaths(paths); NULL }, .libPaths())
+  blocks <- parallel::parLapply(workers, initial, .single_chain, program = program,
+    data = data, monitor = monitor, sample = sample, burnin = burnin, adapt = adapt, thin = thin)
+  adapted <- all(vapply(blocks, function(block) block$adapted, logical(1)))
+  if (!adapted && adapt > 0) warning(warningCondition("JAGS adaptation was incomplete.",
+    class = "bt_engine_adaptation_warning", call = NULL))
+  list(chains = coda::mcmc.list(lapply(blocks, function(block) block$chains[[1L]])),
+       end_state = lapply(blocks, function(block) block$end_state[[1L]]), adapted = adapted)
+}
+
+.single_chain <- function(state, program, data, monitor, sample, burnin, adapt, thin) {
+  .engine_sample(program, data, monitor, list(state), sample, burnin, adapt, thin, TRUE)
+}
+
 .engine_stamp <- function(record) {
   record$fingerprint <- digest::digest(record, algo = "xxhash64", serializeVersion = 2L)
   structure(record, class = "bt_run")
@@ -181,7 +200,7 @@
 # skips adaptation for samplers that require none. Public iteration labels
 # reserve the requested warm-up interval in either case.
 bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin = 2000L,
-                   adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE) {
+                   adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L) {
   if (!is.character(program) || length(program) != 1L || is.na(program) || !nzchar(trimws(program))) {
     .engine_error("Supply one nonempty JAGS model program.")
   }
@@ -206,7 +225,7 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
   .engine_steps(adapt, burnin, sample, thin)
   backend <- .engine_backend()
   initial <- .engine_initial_values(inits, chains, seed)
-  block <- .engine_sample(program, data, monitor, initial, sample, burnin, adapt, thin, silent)
+  block <- .sample_chains(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores)
   first <- (as.double(adapt) + burnin) * thin + 1
   draws <- coda::mcmc.list(lapply(block$chains, function(chain) {
     coda::mcmc(as.matrix(chain), start = first, thin = thin)
@@ -217,7 +236,7 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
                      extensions = list()))
 }
 
-bt_extend <- function(run, sample, adapt = 0L) {
+bt_extend <- function(run, sample, adapt = 0L, cores = 1L) {
   record <- .engine_validate(run)
   sample <- .engine_count(sample, "sample", 1L)
   adapt <- .engine_count(adapt, "adapt")
@@ -226,8 +245,8 @@ bt_extend <- function(run, sample, adapt = 0L) {
   if (first + (total - 1) * record$thin > .Machine$integer.max) {
     .engine_error("The extended iteration numbers exceed the integer limit.")
   }
-  block <- .engine_sample(record$program, record$data, record$monitor, record$end_state,
-                          sample, 0L, adapt, record$thin, record$silent)
+  block <- .sample_chains(record$program, record$data, record$monitor, record$end_state,
+                          sample, 0L, adapt, record$thin, record$silent, cores)
   n <- length(record$chains)
   .engine_check_block(block$chains, block$end_state, n, sample, record$thin,
                       colnames(record$chains[[1L]]))
