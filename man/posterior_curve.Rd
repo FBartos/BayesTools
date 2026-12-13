@@ -10,7 +10,7 @@ posterior_curve(draws = numeric(), atoms = NULL, bounds = c(-Inf, Inf),
 
 draw_density_curves(curves, priors = NULL, levels = NULL,
   selected = seq_along(curves), individual = FALSE, plot_type = "base",
-  par_name = NULL, dots_prior = list(), ...)
+  par_name = NULL, dots_prior = list(), ordered = FALSE, ...)
 }
 \arguments{
 \item{draws}{Numeric vector of the continuous draws only.}
@@ -33,6 +33,8 @@ units (the default). Set to \code{FALSE} for the law's original units.}
 \item{plot_type}{Graphics backend, \code{"base"} or \code{"ggplot"}.}
 \item{par_name}{Parameter label.}
 \item{dots_prior}{Graphical options for prior overlays.}
+\item{ordered}{Whether the levels belong to an ordered term. Prior
+overlays then default to the posterior level colours and dashed lines.}
 \item{...}{Other graphical options as in \code{\link{plot_posterior}()}.}
 }
 \value{

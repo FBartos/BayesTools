@@ -450,7 +450,7 @@ parameter_support <- function(fit, selection, conditional = FALSE) {
       "The inclusion event of '", name, "' is unavailable: it combines ",
       "parent-allocation and component inclusion gates. Use ",
       "'conditional = FALSE'."
-    ), class = "BayesTools_inclusion_event_unavailable", call = NULL))
+    ), class = "BayesTools_combined_gate_unavailable", call = NULL))
   }
   if(isTRUE(plan$kind %in% c("component", "total", "var_prop"))){
     .bt_parameter_gate_event_check(fit, name, plan)

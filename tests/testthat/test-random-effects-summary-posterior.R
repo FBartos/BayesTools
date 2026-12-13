@@ -2624,7 +2624,7 @@ test_that("conditioning a nested total uses its parent gates and refuses both ga
     fixed = TRUE
   )
   expect_error(parameter_support(gated, resolve(gated), conditional = TRUE),
-               class = "BayesTools_inclusion_event_unavailable")
+               class = "BayesTools_combined_gate_unavailable")
   expect_length(parameter_mixed_posterior(gated, resolve(gated)), 4L)
 })
 
