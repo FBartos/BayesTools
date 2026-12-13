@@ -628,12 +628,9 @@ test_that("ordered source retention follows selected model and row without extra
       colnames(gamma) <- spec$allocations[[1L]]$gamma_coordinates
       draws <- cbind(draws, gamma)
     }
-    fit <- structure(list(mcmc=coda::mcmc.list(coda::mcmc(draws))), class="BayesTools_fit")
-    attr(fit,"prior_list") <- info$prior_list
-    attr(fit,"formula_design") <- list(mu=info$formula_design)
-    attr(fit,"parameter_map") <- .bt_build_parameter_map(colnames(draws), prior_list = info$prior_list,
-      formula_design=list(mu=info$formula_design))
-    fit <- .bt_attach_fit_contract(.bt_attach_draw_geometry(fit))
+    fit <- test_fit_from_chains(draws)
+    attr(fit, "prior_list") <- info$prior_list
+    attr(fit, "formula_design") <- list(mu = info$formula_design)
     fit <- attach_test_parameter_map(fit)
     list(fit=fit, prior=p, theta=theta, weights=weights)
   }
