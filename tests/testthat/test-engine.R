@@ -137,3 +137,17 @@ test_that("extension rejects altered sources before calling JAGS", {
     expect_error(bt_extend(change(run), 1L), class = "bt_engine_source_error")
   }
 })
+
+test_that("discarding a warm-up block retains the terminal state and draw order", {
+  program <- "model { x ~ dnorm(0, 1) }"
+  pilot <- bt_run(program, list(), "x", chains = 2L, sample = 18L, burnin = 0L,
+                  thin = 2L, adapt = 0L, seed = 102L)
+  complete <- bt_extend(pilot, 9L)
+  sampling <- bt_extend(pilot, 9L, discard_previous = TRUE)
+  expect_equal(sampling$burnin, 18)
+  expect_equal(sampling$end_state, complete$end_state)
+  for (i in 1:2) {
+    expect_identical(as.numeric(sampling$chains[[i]]), as.numeric(complete$chains[[i]][19:27, ]))
+  }
+  expect_error(bt_extend(pilot, 1L, discard_previous = NA), class = "bt_engine_error")
+})

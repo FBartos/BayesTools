@@ -112,9 +112,10 @@ bt_fit <- function(model, ...) {
   .bind_fit(model, execution, 1L)
 }
 
-bt_refit <- function(fit, sample, adapt = 0L, cores = 1L) {
+bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE) {
   .require_fit(fit)
-  .bind_fit(fit$model, bt_extend(fit$execution, sample = sample, adapt = adapt, cores = cores), fit$generation + 1L)
+  execution <- bt_extend(fit$execution, sample, adapt, cores, discard_previous)
+  .bind_fit(fit$model, execution, fit$generation + 1L)
 }
 
 .require_fit <- function(fit) {

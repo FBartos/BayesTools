@@ -16,13 +16,14 @@ bt_regression(design, likelihood, data, priors, nulls = list(), derived = charac
 
 bt_fit(model, ...)
 
-bt_refit(fit, sample, adapt = 0L, cores = 1L)
+bt_refit(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE)
 
 bt_formula_at(fit, newdata = NULL, coefficients = NULL)
 
 bt_record(type, fields)
 }
 \arguments{
+\item{discard_previous}{If true, treat all earlier draws as warm-up. Continue from their terminal states and keep only the new draws.}
 \item{cores}{Number of worker processes for independent chains. One runs sequentially.}
 \item{scale}{Optional aligned design for a natural SD times an exponential predictor.}
 \item{auxiliary}{Named scalar laws for latent coordinates, in compiler order.}

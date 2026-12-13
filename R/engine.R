@@ -236,10 +236,11 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
                      extensions = list()))
 }
 
-bt_extend <- function(run, sample, adapt = 0L, cores = 1L) {
+bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE) {
   record <- .engine_validate(run)
   sample <- .engine_count(sample, "sample", 1L)
   adapt <- .engine_count(adapt, "adapt")
+  if (!isTRUE(discard_previous) && !isFALSE(discard_previous)) .engine_error("Invalid discard_previous.")
   first <- stats::start(record$chains[[1L]])
   total <- as.double(record$sample) + sample
   if (first + (total - 1) * record$thin > .Machine$integer.max) {
@@ -250,14 +251,20 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L) {
   n <- length(record$chains)
   .engine_check_block(block$chains, block$end_state, n, sample, record$thin,
                       colnames(record$chains[[1L]]))
+  if (discard_previous) {
+    first <- first + as.double(record$sample) * record$thin
+    record$burnin <- as.double(record$burnin) + record$sample
+    total <- sample
+  }
   record$chains <- coda::mcmc.list(lapply(seq_len(n), function(i) {
-    values <- rbind(as.matrix(record$chains[[i]]), as.matrix(block$chains[[i]]))
+    values <- as.matrix(block$chains[[i]])
+    if (!discard_previous) values <- rbind(as.matrix(record$chains[[i]]), values)
     coda::mcmc(values, start = first, thin = record$thin)
   }))
   record$sample <- as.integer(total)
   record$end_state <- block$end_state
   record$extensions[[length(record$extensions) + 1L]] <- list(
-    sample = sample, adapt = adapt, adapted = block$adapted
+    sample = sample, adapt = adapt, adapted = block$adapted, discard_previous = discard_previous
   )
   .engine_stamp(record)
 }
