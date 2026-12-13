@@ -31,6 +31,6 @@ bt_samples(fit$population, c("mu_intercept", "mu_x"), event = "x")
 
 ## Verification
 
-Run the installed testthat suite first. The model scripts in `tests/scenarios/rewrite` run from the package root. They cover the nineteen historical analysis families, including Gaussian and count mixed models, ordered predictors, shrinkage, constrained hypotheses and phylogenetic covariance. Each script specifies the estimand and comparison. Some use model-specific JAGS equations. Those equations do not imply a general high-level model builder.
+Run the installed testthat suite first. The model scripts in `tests/scenarios/rewrite` run from the package root. For the independent reference comparisons install ape, bain, BayesFactor, lme4, metadat, metafor and nlme. They cover the nineteen historical analysis families, including Gaussian and count mixed models, ordered predictors, shrinkage, constrained hypotheses and phylogenetic covariance. Each script specifies the estimand and comparison. Some use model-specific JAGS equations. Those equations do not imply a general high-level model builder.
 
 This is a breaking development branch. Historical fits require their original software. Other downstream packages, vignettes and prior-version snapshots have separate migration and release work.

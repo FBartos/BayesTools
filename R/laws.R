@@ -31,8 +31,113 @@
   text
 }
 
-# Parameter order is also the positional order of the stats distribution.
-# Only location-scale t and inverse gamma need different evaluation maps.
+# For a nonlocal prior, X - location is an independent fair sign times
+# a transformed unit-rate Gamma draw G. The same transform determines
+# the density Jacobian, tail probabilities and JAGS truncation interval.
+.moment_inputs <- function(parameters, inverse) {
+  if (!is.list(parameters) || is.object(parameters)) .law_error("Supply 'parameters' as a list.")
+  positional <- if (inverse) c("mode", "df") else "mode"
+  if (is.null(names(parameters))) {
+    parameters <- .law_fields(parameters, positional, "parameters")
+  }
+  keys <- names(parameters)
+  if (inverse) keys[keys == "nu"] <- "df"
+  allowed <- c(positional, "tau", "order", "location")
+  if (anyNA(keys) || anyDuplicated(keys) || !all(keys %in% allowed) ||
+      sum(keys %in% c("mode", "tau")) != 1L || (inverse && !"df" %in% keys) ||
+      !all(vapply(parameters, .law_scalar, logical(1)))) {
+    .law_error("Specify one finite mode or tau, optional order and location, and df for an inverse moment.")
+  }
+  names(parameters) <- keys
+  if (is.null(parameters$order)) parameters$order <- 1
+  if (is.null(parameters$location)) parameters$location <- 0
+  if (parameters$order < 1 || (inverse && parameters$df <= 0)) .law_error("Use positive order and df.")
+  if (!is.null(parameters$mode)) {
+    r <- parameters$order
+    factor <- if (inverse) ((parameters$df + 1)/(2*r))^(1/r) else 1/(2*r)
+    parameters$tau <- parameters$mode^2 * factor
+    parameters$mode <- NULL
+  }
+  parameters
+}
+
+.moment_shape <- function(order, df) if (is.null(df)) order + .5 else df / (2*order)
+.moment_log_gamma <- function(distance, tau, order, df) {
+  if (is.null(df)) 2*log(distance) - log(tau) - log(2) else order * (log(tau) - 2*log(distance))
+}
+
+.moment_density <- function(x, location, tau, order, df = NULL, log) {
+  result <- rep(-Inf, length(x))
+  active <- x != location
+  distance <- abs(x[active] - location)
+  log_g <- .moment_log_gamma(distance, tau, order, df)
+  shape <- .moment_shape(order, df)
+  multiplier <- if (is.null(df)) 1 else order
+  result[active] <- log(multiplier) + shape * log_g - exp(log_g) - lgamma(shape) - log(distance)
+  result
+}
+
+.moment_cdf <- function(x, location, tau, order, df = NULL, lower.tail, log.p) {
+  g <- exp(.moment_log_gamma(abs(x-location), tau, order, df))
+  small <- stats::pgamma(g, .moment_shape(order, df), lower.tail = !is.null(df), log.p = TRUE) - log(2)
+  ifelse((x <= location) == lower.tail, small, log1p(-exp(small)))
+}
+
+.moment_quantile <- function(p, location, tau, order, df = NULL, lower.tail, log.p) {
+  # The scalar quantile evaluator supplies log probabilities on the smaller side.
+  if (any(p > -log(2))) .law_error("A nonlocal quantile is unresolved at the center.")
+  g <- stats::qgamma(p + log(2), .moment_shape(order, df), lower.tail = !is.null(df), log.p = TRUE)
+  radius <- if (is.null(df)) sqrt(tau) * sqrt(2*g) else sqrt(tau) * g^(-1/(2*order))
+  if (lower.tail) location - radius else location + radius
+}
+
+.moment_jags <- function(node, p, lo, hi) {
+  location <- p$location
+  shape <- .moment_shape(p$order, p$df)
+  inverse <- !is.null(p$df)
+  interval <- function(distance) {
+    bounds <- exp(.moment_log_gamma(distance, p$tau, p$order, p$df))
+    if (any(is.finite(distance) & distance > 0 & (!is.finite(bounds) | bounds == 0))) {
+      .law_error("The Gamma bounds for a moment prior cannot be represented. Rescale the prior.")
+    }
+    sort(bounds)
+  }
+  block <- function(bounds, id) {
+    lower <- if (bounds[1L] == 0) -Inf else bounds[1L]
+    .law_statement(id, "dgamma", c(shape, 1), lower, bounds[2L])
+  }
+  radius <- function(id) {
+    power <- if (inverse) -1 / (2*p$order) else .5
+    scale <- sqrt(p$tau) * if (inverse) 1 else sqrt(2)
+    sprintf("(%s * pow(%s, %s))", .law_number(scale), id, .law_number(power))
+  }
+  left <- if (lo < location) interval(c(max(0, location-hi), location-lo))
+  right <- if (hi > location) interval(c(max(0, lo-location), hi-location))
+  g <- paste0("bt_radius_", node)
+  sign <- paste0("bt_sign_", node)
+  if (is.null(left) || is.null(right)) {
+    positive <- is.null(left)
+    code <- block(if (positive) right else left, g)
+    offset <- paste(if (positive) "+" else "-", radius(g))
+  } else if (identical(left, right)) {
+    code <- c(block(right, g), .law_statement(sign, "dbern", .5))
+    offset <- sprintf("+ (2 * %s - 1) * %s", sign, radius(g))
+  } else {
+    # Truncation crosses the center. Each sign has its own retained
+    # probability and conditional radius, with the unused radius integrated out.
+    mass <- function(bounds) {
+      if (inverse) stats::pgamma(bounds[1L], shape, lower.tail = FALSE) else stats::pgamma(bounds[2L], shape)
+    }
+    prob <- mass(right) / (mass(left) + mass(right))
+    if (!is.finite(prob) || prob <= 0 || prob >= 1) .law_error("Cannot resolve both moment-prior tails.")
+    negative <- paste0("bt_negative_", node)
+    code <- c(block(right, g), block(left, negative), .law_statement(sign, "dbern", prob))
+    offset <- sprintf("+ %s * %s - (1 - %s) * %s", sign, radius(g), sign, radius(negative))
+  }
+  paste(c(code, paste(node, "<-", .law_number(location), offset)), collapse = "\n")
+}
+
+# Parameter order is also the positional order of the density evaluator.
 .law_registry <- local({
   real_line <- function(p) c(-Inf, Inf)
   positive <- function(p) c(0, Inf)
@@ -61,6 +166,11 @@
       precision_node, aliases = c("student", "studentt")),
     cauchy = family(c("location", "scale"), "scale", stats::dcauchy, stats::pcauchy, stats::qcauchy,
       function(node, p, lo, hi) precision_node(node, c(p, list(df = 1)), lo, hi)),
+    moment = family(c("location", "tau", "order"), c("tau", "order"),
+      .moment_density, .moment_cdf, .moment_quantile, .moment_jags, aliases = "pmom"),
+    invmoment = family(c("location", "tau", "order", "df"), c("tau", "order", "df"),
+      .moment_density, .moment_cdf, .moment_quantile, .moment_jags,
+      aliases = c("inversemoment", "pimom")),
     point = family("location", character(), NULL, NULL, NULL,
       function(node, p, lo, hi) paste0(node, " <- ", .law_number(p$location)),
       function(p) rep(p$location, 2L), aliases = "spike"),
@@ -154,6 +264,10 @@
     if (field %in% spec$positive && p[[field]] <= 0) .law_error(paste0("'", field, "' must be positive."))
     p[[field]] <- as.numeric(p[[field]])
   }
+  if (distribution %in% c("moment", "invmoment") &&
+      (p$order != floor(p$order) || p$order > .Machine$integer.max || .moment_shape(p$order, p$df) <= 0)) {
+    .law_error("Use positive integer order and a representable Gamma shape for a moment prior.")
+  }
   if (distribution == "uniform" && (p$lower >= p$upper || !is.finite(p$upper - p$lower))) {
     .law_error("Uniform bounds must be increasing with a finite width.")
   }
@@ -242,6 +356,9 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
   if (sum(matched) != 1L) .law_error(paste0("Unknown scalar distribution '", distribution, "'."))
   distribution <- names[matched]
   spec <- .law_registry[[distribution]]
+  if (distribution %in% c("moment", "invmoment")) {
+    parameters <- .moment_inputs(parameters, distribution == "invmoment")
+  }
   p <- .law_parameters(distribution, parameters, spec)
   limits <- .law_fields(truncation, c("lower", "upper"), "truncation", list(lower = -Inf, upper = Inf))
   if (!all(vapply(limits, .law_scalar, logical(1), finite = FALSE))) {
@@ -336,6 +453,9 @@ bt_cdf <- function(law, x) {
     log_prob <- .law_tail(ctx$spec, ctx$p, x[keep], !ctx$upper_tail)
     mass <- if (ctx$upper_tail) .law_logdiff(ctx$start, log_prob) else .law_logdiff(log_prob, ctx$left)
     out[keep] <- exp(mass - ctx$log_mass)
+    if (law$distribution %in% c("moment", "invmoment") && ctx$left == ctx$right) {
+      out[x == ctx$p$location] <- .5
+    }
     if (anyNA(out) || any(out > 1)) .law_error("The conditional CDF cannot be resolved. Check the prior scale.")
   }
   out
@@ -350,6 +470,15 @@ bt_quantile <- function(law, p) {
   if (ctx$point) return(out)
   out[p == 1] <- law$upper
   keep <- which(p > 0 & p < 1)
+  if (length(keep) && law$distribution %in% c("moment", "invmoment") &&
+      law$lower < ctx$p$location && ctx$p$location < law$upper) {
+    # The density vanishes at the center. A rounding error in the inverse
+    # probability can move a symmetric inverse-moment median by a large amount.
+    center <- if (ctx$left == ctx$right) .5 else exp(.law_logdiff(-log(2), ctx$left) - ctx$log_mass)
+    at_center <- p[keep] == center
+    out[keep[at_center]] <- ctx$p$location
+    keep <- keep[!at_center]
+  }
   if (length(keep)) {
     left <- .law_logadd(ctx$left, log(p[keep]) + ctx$log_mass)
     right <- .law_logadd(ctx$right, log1p(-p[keep]) + ctx$log_mass)

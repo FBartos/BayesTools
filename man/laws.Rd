@@ -50,6 +50,11 @@ The available distributions and their parameters are
 \item{\code{normal}}{\code{mean}, \code{sd}.}
 \item{\code{t}}{\code{location}, \code{scale}, \code{df}. Also \code{"student-t"}.}
 \item{\code{cauchy}}{\code{location}, \code{scale}.}
+\item{\code{moment}}{Mode distance, with optional named \code{order}
+and \code{location}. Also \code{"pmom"}.}
+\item{\code{invmoment}}{Mode distance and \code{df}, with optional
+named \code{order} and \code{location}. Also \code{"pimom"} and
+\code{"inverse-moment"}. A named \code{nu} can replace \code{df}.}
 \item{\code{point}}{\code{location}. Also \code{"spike"}.}
 \item{\code{gamma}}{\code{shape}, \code{rate}. A named \code{scale} can replace \code{rate}.}
 \item{\code{invgamma}}{\code{shape}, \code{scale}. The reciprocal is gamma
@@ -65,6 +70,23 @@ The log density uses the retained mass as its normalizer. At a point prior
 it returns the log probability mass, zero at the declared point and
 \code{-Inf} elsewhere. The CDF includes its right endpoint, and the zero and
 one quantiles return the support endpoints.
+
+Both nonlocal priors have zero density at their \code{location}
+(default 0) and symmetric modes. Supply the distance from the center to
+either mode as \code{mode} or use its absolute value as the first positional
+argument. A negative mode denotes the same symmetric law. Alternatively
+specify \code{tau} by name. For positive integer order \eqn{r} (default 1),
+mode distance \eqn{m} and degrees of freedom \eqn{\nu}, the moment law uses
+\eqn{\tau = m^2/(2r)} and the inverse-moment law uses
+\eqn{\tau = m^2 ((\nu+1)/(2r))^{1/r}}.
+
+With independent fair sign \eqn{S} and a unit-rate Gamma variate \eqn{G},
+the centered moment variate is \eqn{S\sqrt{2\tau G}} with shape
+\eqn{r + 1/2}. The inverse-moment variate is
+\eqn{S\sqrt{\tau} G^{-1/(2r)}} with shape \eqn{\nu/(2r)}.
+A truncation crossing the center assigns each sign its retained prior
+probability, normalized across the two signs. Reserve the auxiliary
+JAGS prefixes \code{bt_sign_}, \code{bt_radius_} and \code{bt_negative_}.
 
 \code{prior_factor()} records a contrast for the design and a scalar law
 for each coordinate. It accepts \code{"mnormal"} and \code{"mpoint"} as
@@ -93,4 +115,6 @@ bt_log_density(tau, c(-0.2, 0, 0.2))
 bt_cdf(tau, bt_quantile(tau, c(0.1, 0.5, 0.9)))
 bt_rng(tau, 3)
 prior_factor("normal", list(0, 0.25), contrast = "meandif")
+prior("moment", list(-0.5))
+prior("invmoment", list(tau = 0.5, df = 3), list(lower = 0))
 }
