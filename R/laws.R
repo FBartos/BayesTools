@@ -534,7 +534,12 @@ bt_rng <- function(law, n) {
 # Coordinates exposed to samples, likelihoods, tests and bridges are always
 # correlations. Only the JAGS prior primitive lives on the transformed scale.
 .correlation_forward <- function(map, z) {
-  if (map$link == "fisher_z") tanh(z) else map$minimum + (1 - map$minimum) * stats::plogis(z)
+  if (map$link == "logit") return(map$minimum + (1 - map$minimum) * stats::plogis(z))
+  rho <- tanh(z)
+  # tanh(atanh(r)) is not necessarily r on every libm. Preserve an
+  # explicitly declared endpoint without extending the admissible interval.
+  rho[z == atanh(map$minimum)] <- map$minimum
+  rho
 }
 .correlation_inverse <- function(map, rho) {
   if (map$link == "fisher_z") atanh(rho) else stats::qlogis((rho - map$minimum) / (1 - map$minimum))
@@ -544,7 +549,7 @@ bt_rng <- function(law, n) {
   if (!link %in% c("fisher_z","logit")) .law_error("Unknown correlation scale.")
   map <- list(base = base, link = link, minimum = minimum)
   limits <- .correlation_forward(map, c(base$lower, base$upper))
-  if (limits[1L] < minimum || limits[2L] > 1) {
+  if ((link == "fisher_z" && base$lower < atanh(minimum)) || limits[1L] < minimum || limits[2L] > 1) {
     .law_error("The declared correlation prior exceeds admissible values. Use a bounded law or logit scale.")
   }
   if (base$distribution == "point") return(prior("point", list(limits[1L]), prior_weights = base$weight))

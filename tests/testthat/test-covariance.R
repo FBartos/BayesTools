@@ -44,4 +44,8 @@ test_that("the Fisher prior has the correct limiting CS density", {
   base <- prior("normal", list(0, 1), list(atanh(-.5), Inf))
   law <- bt_covariance(Z, matrix(1,3,3), "cs", base, cor_scale = "fisher_z")$laws$correlation
   expect_equal(bt_log_density(law, -.5), bt_log_density(base, atanh(-.5)) - log(.75))
+  expect_identical(bt_quantile(law, 0), -.5)
+  invalid <- prior("normal", list(0, 1), list(atanh(-.5) - 1e-10, Inf))
+  expect_error(bt_covariance(Z, matrix(1,3,3), "cs", invalid, cor_scale = "fisher_z"),
+               class = "BayesTools_invalid_law")
 })
