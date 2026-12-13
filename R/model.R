@@ -187,9 +187,10 @@ bt_execution <- function(fit) {
 
 #' @rdname bt_source_id
 #' @export
-bt_draws <- function(fit) {
+#' @param quantities Optional coordinate IDs to materialize in the population.
+bt_draws <- function(fit, quantities = NULL) {
   id <- bt_source_id(fit)
-  chains <- JAGS_materialize_draws(fit)
+  chains <- JAGS_materialize_draws(fit, parameters = quantities)
   coordinates <- parameter_coordinates(fit)
   constants <- coordinates$coordinate_name[coordinates$monitor_status == "structural"]
   ids <- colnames(chains[[1L]])

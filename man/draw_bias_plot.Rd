@@ -2,13 +2,17 @@
 % Please edit documentation in R/bias-plot-data.R
 \name{draw_bias_plot}
 \alias{draw_bias_plot}
+\alias{validate_bias_plot_data}
 \title{Draw prepared publication bias curves}
 \usage{
 draw_bias_plot(data, plot_type = "base", ...)
+
+validate_bias_plot_data(data)
 }
 \arguments{
 \item{data}{Combined weightfunction or PET-PEESE data from
-\code{\link[=plot_posterior]{plot_posterior()}} with \code{as_data = TRUE}.}
+\code{\link[=plot_posterior]{plot_posterior()}} with \code{as_data = TRUE} or the \code{curves} element
+returned by \code{\link[=bt_bias_plot_data]{bt_bias_plot_data()}}.}
 
 \item{plot_type}{Either \code{"base"} or \code{"ggplot"}.}
 
@@ -16,6 +20,8 @@ draw_bias_plot(data, plot_type = "base", ...)
 }
 \value{
 An invisible result for base graphics or a ggplot object.
+\code{validate_bias_plot_data()} checks the stored data without drawing
+and returns them invisibly.
 }
 \description{
 Draw prepared publication bias curves

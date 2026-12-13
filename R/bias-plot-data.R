@@ -3,6 +3,14 @@
 .bias_plot_data <- function(kind, posterior, prior, rescale_x, par_name, data_p,
                             dots_data, dots_prior, dots){
 
+  if(!is.null(prior)){
+    attr(prior, "x_range") <- range(attr(prior, "x_range"), attr(posterior, "x_range"))
+    ylim <- range(attr(prior, "y_range"), attr(posterior, "y_range"))
+    if(kind == "pet_peese" && diff(ylim) < .01){
+      ylim <- if(all(ylim >= 0 & ylim < .01)) c(0, 1) else mean(ylim) + c(-.5, .5)
+    }
+    attr(prior, "y_range") <- ylim
+  }
   curve <- function(value){
     if(is.null(value)) return(NULL)
     out <- lapply(value[c("x", "y", "y_lCI", "y_uCI")], as.numeric)
@@ -15,6 +23,15 @@
        dots_data = dots_data, dots_prior = dots_prior, style = dots)
 }
 
+
+# Preserve the fitted convention when reducing repeated prior branches.
+.weightfunction_overlay <- function(prior_list, xlim, n_points, n_samples){
+  omega_context <- attr(prior_list, "omega_context", exact = TRUE)
+  prior_list <- .simplify_prior_list(prior_list)
+  attr(prior_list, "omega_context") <- omega_context
+  .plot_data_prior_list.weightfunction(prior_list, x_seq = NULL, x_range = xlim,
+    x_range_quant = NULL, n_points = n_points, n_samples = n_samples)
+}
 
 # The portable form deliberately excludes calls, fitted objects and callbacks.
 .portable_bias_plot <- function(data){
@@ -38,36 +55,25 @@
 #' Draw prepared publication bias curves
 #'
 #' @param data Combined weightfunction or PET-PEESE data from
-#'   [plot_posterior()] with `as_data = TRUE`.
+#'   [plot_posterior()] with `as_data = TRUE` or the `curves` element
+#'   returned by [bt_bias_plot_data()].
 #' @param plot_type Either `"base"` or `"ggplot"`.
 #' @param ... Named graphical overrides such as `col` and `lwd`.
 #' @return An invisible result for base graphics or a ggplot object.
+#'   `validate_bias_plot_data()` checks the stored data without drawing
+#'   and returns them invisibly.
+#' @md
 #' @export
 draw_bias_plot <- function(data, plot_type = "base", ...){
 
-  .draw_bias_plot(.portable_bias_plot(data), plot_type, ...)
+  validate_bias_plot_data(data)
+  .draw_bias_plot(data, plot_type, ...)
 }
 
 
 .draw_bias_plot <- function(data, plot_type, ...){
 
   check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"), allow_NA = FALSE)
-  if(!is.list(data) || !identical(data$version, 1L) ||
-     !(identical(data$kind, "weightfunction") || identical(data$kind, "pet_peese"))){
-    stop("Expected bias plot data from 'plot_posterior(..., as_data = TRUE)'.", call. = FALSE)
-  }
-  check_bool(data$rescale_x, "rescale_x", allow_NA = FALSE)
-  if(!is.list(data$style)){
-    stop("Missing prepared bias plot options.", call. = FALSE)
-  }
-  for(curve in c(list(data$posterior), if(!is.null(data$prior)) list(data$prior))){
-    if(!is.list(curve) || !identical(names(curve), c("x", "y", "y_lCI", "y_uCI")) ||
-       !length(curve$x) || !all(vapply(curve, is.numeric, logical(1))) ||
-       any(lengths(curve) != length(curve$x))){
-      stop("Invalid prepared publication bias curve.", call. = FALSE)
-    }
-  }
-
   dots <- data$style
   overrides <- list(...)
   if(length(overrides)){
@@ -107,4 +113,55 @@ draw_bias_plot <- function(data, plot_type = "base", ...){
   }
   if(plot_type == "base") return(invisible())
   plot
+}
+
+
+#' @rdname draw_bias_plot
+#' @export
+validate_bias_plot_data <- function(data){
+
+  .portable_bias_plot(data)
+  invalid <- function(message){
+    stop(errorCondition(message, class = "BayesTools_plot_condition", call = NULL))
+  }
+  fields <- c("version", "kind", "posterior", "prior", "rescale_x", "par_name",
+              "data_p", "dots_data", "dots_prior", "style")
+  if(!is.list(data) || !identical(names(data), fields) || !identical(data$version, 1L) ||
+     !(identical(data$kind, "weightfunction") || identical(data$kind, "pet_peese"))){
+    invalid("Expected bias plot data from a fitted model or a combined posterior plot.")
+  }
+  weights <- data$kind == "weightfunction"
+  if(!is.logical(data$rescale_x) || length(data$rescale_x) != 1L || is.na(data$rescale_x) ||
+     (!weights && data$rescale_x) || !is.list(data$style) ||
+     (!is.null(data$dots_prior) && !is.list(data$dots_prior)) ||
+     (!is.null(data$dots_data) && !is.list(data$dots_data))){
+    invalid("Invalid prepared bias plot options.")
+  }
+  vector <- function(x) is.numeric(x) && is.null(dim(x))
+  if(!is.null(data$data_p) && (!weights || !vector(data$data_p) ||
+     any(!is.finite(data$data_p) | data$data_p < 0 | data$data_p > 1))){
+    invalid("Invalid observed p-values for a weightfunction plot.")
+  }
+  for(layer in c("posterior", "prior")){
+    curve <- data[[layer]]
+    if(layer == "prior" && is.null(curve)) next
+    # Some heavy-tailed weight priors have no finite mean for a bin.
+    # The renderer omits +Inf means. Intervals must still be finite.
+    gap <- weights && layer == "prior"
+    if(!is.list(curve) || !identical(names(curve), c("x", "y", "y_lCI", "y_uCI")) ||
+       !all(vapply(curve, vector, logical(1))) || !length(curve$x) ||
+       any(lengths(curve) != length(curve$x)) || any(!is.finite(curve$x)) ||
+       any(diff(curve$x) < 0) || anyNA(curve$y) || any(curve$y == -Inf) ||
+       (!gap && any(is.infinite(curve$y))) || any(!is.finite(curve$y_lCI) | !is.finite(curve$y_uCI)) ||
+       any(curve$y_lCI > curve$y_uCI)){
+      invalid("Invalid prepared publication bias curve.")
+    }
+    for(axis in c("x_range", "y_range")){
+      limits <- attr(curve, axis, exact = TRUE)
+      if(!vector(limits) || length(limits) != 2L || !all(is.finite(limits)) || limits[1] > limits[2]){
+        invalid("Invalid prepared bias plot range.")
+      }
+    }
+  }
+  invisible(data)
 }

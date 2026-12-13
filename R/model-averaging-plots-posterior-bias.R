@@ -35,6 +35,13 @@
     }
   }
 
+  .petpeese_posterior_curve(new_samples, x_seq, x_range, n_points, transformation,
+                             transformation_arguments, effect_direction)
+}
+
+.petpeese_posterior_curve <- function(new_samples, x_seq, x_range, n_points, transformation,
+                                       transformation_arguments, effect_direction, keep_samples = TRUE){
+
   # get the plotting range
   if(is.null(x_range)){
     x_range <- c(0, 1)
@@ -49,7 +56,8 @@
     transformation           = transformation,
     transformation_arguments = transformation_arguments,
     effect_direction         = effect_direction,
-    quantile_method          = "harrell_davis"
+    quantile_method          = "harrell_davis",
+    keep_samples             = keep_samples
   )
 
 
@@ -77,7 +85,8 @@
 # Prior draws use empirical quantiles.
 .petpeese_line_summary_from_samples <- function(samples, x_seq, transformation, transformation_arguments,
                                                 effect_direction = "positive",
-                                                quantile_method = c("harrell_davis", "empirical")){
+                                                quantile_method = c("harrell_davis", "empirical"),
+                                                keep_samples = TRUE){
 
   quantile_method <- match.arg(quantile_method)
   samples <- as.matrix(samples)
@@ -88,28 +97,30 @@
   direction_sign <- if(effect_direction == "negative") -1 else 1
   n_samples <- nrow(samples)
 
-  x_sam <- matrix(samples[,1], nrow = n_samples, ncol = length(x_seq)) +
-    direction_sign * matrix(samples[,2], nrow = n_samples, ncol = length(x_seq)) *
-      matrix(x_seq, nrow = n_samples, ncol = length(x_seq), byrow = TRUE) +
-    direction_sign * matrix(samples[,3], nrow = n_samples, ncol = length(x_seq)) *
-      matrix(x_seq^2, nrow = n_samples, ncol = length(x_seq), byrow = TRUE)
-
-  if(!is.null(transformation)){
-    x_sam <- .density.prior_transformation_x(x_sam, transformation, transformation_arguments)
-  }
-
-  if(quantile_method == "harrell_davis"){
-    quantiles <- harrell_davis_quantile(x_sam, probs = c(.500, .025, .975))
-  }else{
-    quantiles <- apply(x_sam, 2, stats::quantile, probs = c(.500, .025, .975), names = FALSE)
-    quantiles <- matrix(quantiles, nrow = 3)
+  # A display needs three ordinates per x, regardless of chain length.
+  # Bound temporary draw matrices. A user function still sees the whole grid.
+  width <- if(keep_samples || is.list(transformation)) length(x_seq) else max(1L, floor(2^19 / n_samples))
+  quantiles <- matrix(NA_real_, 3L, length(x_seq))
+  for(first in seq.int(1L, length(x_seq), by = width)){
+    index <- seq.int(first, min(length(x_seq), first + width - 1L))
+    x <- x_seq[index]
+    x_sam <- samples[, 1L] + outer(direction_sign * samples[, 2L], x) +
+      outer(direction_sign * samples[, 3L], x^2)
+    if(!is.null(transformation)){
+      x_sam <- .density.prior_transformation_x(x_sam, transformation, transformation_arguments)
+    }
+    quantiles[, index] <- if(quantile_method == "harrell_davis"){
+      harrell_davis_quantile(x_sam, probs = c(.500, .025, .975))
+    }else{
+      apply(x_sam, 2, stats::quantile, probs = c(.500, .025, .975), names = FALSE)
+    }
   }
 
   list(
     median  = quantiles[1,],
     lCI     = quantiles[2,],
     uCI     = quantiles[3,],
-    samples = x_sam
+    samples = if(keep_samples) x_sam
   )
 }
 .plot_data_samples.weightfunction <- function(samples, x_seq, x_range, x_range_quant, n_points){
@@ -127,14 +138,6 @@
   if (!(is.prior.mixture(prior_list) || is.prior.spike_and_slab(prior_list)) && is.prior(prior_list))
     prior_list <- list(prior_list)
 
-  # get the plotting range
-  if(is.null(x_range)){
-    x_range <- c(0, 1)
-  }
-  if(is.null(x_seq)){
-    x_seq   <- seq(x_range[1], x_range[2], length.out = n_points)
-  }
-
   omega_columns <- grepl("^omega\\[", colnames(samples))
   if(any(omega_columns)){
     samples <- samples[, omega_columns, drop = FALSE]
@@ -147,6 +150,11 @@
   if(is.null(omega_cuts)){
     omega_cuts <- .weightfunction_prior_list_context(prior_list)$omega_cuts
   }
+  .weightfunction_posterior_curve(samples, omega_cuts, n_points)
+}
+
+.weightfunction_posterior_curve <- function(samples, omega_cuts, n_points){
+
   if(length(omega_cuts) - 1L != ncol(samples)){
     stop("The weightfunction posterior columns do not match the weightfunction bins.", call. = FALSE)
   }

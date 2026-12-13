@@ -10,10 +10,12 @@ bt_source_id(fit)
 
 bt_execution(fit)
 
-bt_draws(fit)
+bt_draws(fit, quantities = NULL)
 }
 \arguments{
 \item{fit}{A newly fitted model with the original retained chains.}
+
+\item{quantities}{Optional coordinate IDs to materialize in the population.}
 }
 \value{
 The source identifier, realized JAGS execution record or a joint

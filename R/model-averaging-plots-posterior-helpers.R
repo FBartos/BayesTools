@@ -137,11 +137,16 @@
 }
 .petpeese_samples_prior_pairs <- function(samples, mu_name){
 
+  .petpeese_prior_pairs(attr(samples, "prior_list", exact = TRUE), mu_name,
+                         .bias_samples_condition_event(samples))
+}
+
+.petpeese_prior_pairs <- function(prior_list, mu_name, condition_event = NULL){
+
   # Joint prior of the effect and the bias branch under the samples'
   # condition. A condition may involve mu, the bias event, other parameters,
   # or combine them with OR, so mu and bias are paired within each model
   # option of the condition event rather than conditioned separately.
-  prior_list <- attr(samples, "prior_list", exact = TRUE)
   if(is.list(prior_list) && is.prior(prior_list[[mu_name]]) && is.prior(prior_list[["bias"]])){
     .model_probability_plot_check(prior_list[[mu_name]])
     .model_probability_plot_check(prior_list[["bias"]])
@@ -151,7 +156,6 @@
     return(NULL)
   }
 
-  condition_event <- .bias_samples_condition_event(samples)
   models <- NULL
   if(!is.null(condition_event) &&
      length(.posterior_density_normalize_condition(condition_event[["conditional"]])) > 0L){

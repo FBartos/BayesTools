@@ -400,19 +400,7 @@ plot_posterior <- function(samples, parameter, plot_type = "base", prior = FALSE
           stop("No 'omega' or 'bias' samples found.")
         }
 
-        omega_context   <- attr(prior_list, "omega_context")
-        prior_list      <- .simplify_prior_list(prior_list)
-        attr(prior_list, "omega_context") <- omega_context
-        plot_data_prior <- .plot_data_prior_list.weightfunction(prior_list, x_seq = NULL, x_range = xlim, x_range_quant = NULL,
-                                                                n_points = n_points, n_samples = n_samples)
-
-        # transplant common xlim and ylim
-        plot_data_joined <- list(plot_data_prior, plot_data)
-
-        xlim <- range(as.vector(sapply(plot_data_joined, attr, which = "x_range")))
-        ylim <- range(as.vector(sapply(plot_data_joined, attr, which = "y_range", exact = TRUE)))
-        attr(plot_data_prior, "x_range") <- xlim
-        attr(plot_data_prior, "y_range") <- ylim
+        plot_data_prior <- .weightfunction_overlay(prior_list, xlim, n_points, n_samples)
       }
 
       data <- .bias_plot_data("weightfunction", plot_data, if(prior) plot_data_prior,
@@ -503,19 +491,6 @@ plot_posterior <- function(samples, parameter, plot_type = "base", prior = FALSE
                                                   transformation_settings = transformation_settings, prior_list_mu = prior_list_mu,
                                                   effect_direction = effect_direction, force_samples = force_samples)
 
-      # transplant common xlim and ylim
-      plot_data_joined <- list(plot_data_prior, plot_data)
-
-      xlim <- range(as.vector(sapply(plot_data_joined, attr, which = "x_range")))
-      ylim <- range(as.vector(sapply(plot_data_joined, attr, which = "y_range", exact = TRUE)))
-      # make sure y-range does not collapse: a collapsed range (by its width) is
-      # widened around its values, a collapsed range of small non-negative
-      # values keeps the unit interval, and a wider range is kept
-      if(diff(ylim) < .01){
-        ylim <- if(all(ylim >= 0 & ylim < .01)) c(0, 1) else mean(ylim) + c(-.5, .5)
-      }
-      attr(plot_data_prior, "x_range") <- xlim
-      attr(plot_data_prior, "y_range") <- ylim
     }
 
     data <- .bias_plot_data("pet_peese", plot_data, if(prior) plot_data_prior,

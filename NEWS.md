@@ -13,6 +13,7 @@
 - `prior()` refuses a truncation that keeps less than 1e-8 of the mass of a continuous prior, and so does `JAGS_formula()` for a structured correlation prior restricted to its valid range
 
 ### Features
+- `bt_bias_plot_data()` prepares weightfunction and PET-PEESE curves from fitted draws
 - Shared model generics include `summary_models()`, `interpret()`, `log_lik()`, `marginal_means()`, `plot_models()`, `plot_diagnostic()`, `dffits()`, `add_marglik()`, `add_loo()` and `add_waic()`
 - `parameter_catalog()` and `hypothesis_BF()` expose the R² allocated to a term, its fixed and random parts, and individual random-effect blocks
 - `JAGS_evaluate_formula()` and `JAGS_predict_formula()` use less memory for fixed effects and fitted random-effect groups

@@ -5,6 +5,14 @@ diagnostics, plot-data helpers, and base/ggplot renderers.
 
 ## Architecture
 
+Use `bt_bias_plot_data()` for an unconditional publication bias curve on a
+fitted source. Read its indicators and displayed coordinates in one joint
+projection. Keep local two-sided cuts for standalone weights and use the
+declared joint cuts for a selection mixture. Preserve every prior branch
+in that mapping. A prior mean at positive infinity denotes a gap in its
+weight line. The interval remains visible. The mixed-ensemble adapter shares
+the curve calculations while resolving its own conditional prior pairs.
+
 For standalone priors, posterior overlays and plotted draws, the persisted
 factor contrasts determine whether the term displays level deviations.
 A treatment prior on a mixed-contrast interaction's coefficient coordinates
