@@ -100,3 +100,30 @@ test_that("a binding identifies the fit, each input block and the predictor basi
     expect_lt(max(abs(expected - grid$draws)), 1e-5)
   }
 })
+
+
+test_that("a standalone weight law named bias retains its declared p-value scale", {
+  for(side in c("one-sided", "two-sided")){
+    law <- prior_weightfunction(side, .05, wf_fixed(c(1, .4)))
+    declaration <- bt_model(
+      "model { for (i in 1:3) { y[i] ~ dnorm(mu, 4) } }",
+      data = list(y = c(.1, .2, .3)),
+      priors = list(mu = prior("normal", list(0, 1)), bias = law)
+    )
+    fit <- bt_fit(declaration, chains = 2L, sample = 100L, burnin = 50L,
+                  adapt = 50L, seed = 1L, silent = TRUE)
+    ids <- c("omega[2]", "omega[1]")
+    population <- bt_draws(fit, quantities = ids)
+    block <- as.matrix(bt_samples(population, ids))
+    expect_identical(colnames(block), ids)
+    expect_equal(block[, 1L], rep(.4, 200))
+    expect_error(bt_samples(population, "mu"), class = "BayesTools_population_error")
+    bands <- bt_bias_plot_data(fit, "weightfunction", prior = TRUE)
+    for(layer in c("prior", "posterior")){
+      expect_equal(bands$curves[[layer]]$x, c(0, .05, .05, 1))
+      expect_equal(bands$curves[[layer]]$y, c(1, 1, .4, .4))
+    }
+    expect_error(bt_bias_plot_data(fit, "weightfunction", transformation_settings = TRUE),
+                 class = "BayesTools_invalid_request")
+  }
+})

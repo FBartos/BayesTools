@@ -56,3 +56,24 @@ test_that("a blocked line keeps the transformed quantiles across the last partia
                  harrell_davis_quantile(values, c(.025, .5, .975)), tolerance = 1e-5)
   }
 })
+
+
+test_that("a vectorized PET transformation retains each standard error as a separate column", {
+  draws <- cbind(mu = c(0, .2, .5), PET = c(.1, .2, .3), PEESE = c(.05, 0, .1))
+  grid <- c(0, .1, .6, 1)
+  transform <- list(fun = function(x, k) k * as.numeric(x),
+                    inv = function(x, k) x / k, jac = function(x, k) k)
+  for(method in c("harrell_davis", "empirical")){
+    actual <- .petpeese_line_summary_from_samples(draws, grid, transform, list(k = 2),
+                                                   quantile_method = method)
+    expected <- .petpeese_line_summary_from_samples(draws, grid, "lin", list(a = 0, b = 2),
+                                                     quantile_method = method)
+    expect_equal(actual, expected)
+    expect_identical(dim(actual$samples), c(3L, 4L))
+  }
+  for(fun in list(function(x) 1, function(x) t(x))){
+    transform$fun <- fun
+    expect_error(.petpeese_line_summary_from_samples(draws, grid, transform, NULL),
+                 class = "BayesTools_invalid_request")
+  }
+})

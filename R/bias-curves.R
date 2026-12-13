@@ -32,7 +32,8 @@ bt_bias_plot_data <- function(fit, kind, prior = FALSE, location = "mu",
   bias <- priors[["bias"]]
   overlay <- NULL
   if(kind == "weightfunction"){
-    if(!is.null(studies) || !is.null(transformation) || !is.null(transformation_arguments)){
+    if(!is.null(studies) || !is.null(transformation) || !is.null(transformation_arguments) ||
+       !identical(transformation_settings, FALSE)){
       .bt_request_error("Weightfunction plots use p-values and untransformed weights.")
     }
     data_p <- .weightfunction_plot_data_pvalues(data_p, !is.null(data_p))
@@ -43,7 +44,7 @@ bt_bias_plot_data <- function(fit, kind, prior = FALSE, location = "mu",
     # Standalone two-sided weights use local bins. Composed models use the
     # union of the one-sided cuts, including unoccupied selection branches.
     mapping <- .weightfunction_mapping_info(.selection_prior_selection_priors(owner),
-                                             one_sided = !is.null(bias))
+                                             one_sided = !is.prior.weightfunction(owner))
     ids <- if(length(mapping$pars) == 1L) "omega" else mapping$pars
     weights <- .bt_bias_coordinates(fit, ids, priors)
     posterior <- .weightfunction_posterior_curve(weights, mapping$cuts, 1000L)
@@ -57,14 +58,16 @@ bt_bias_plot_data <- function(fit, kind, prior = FALSE, location = "mu",
     check_char(location, "location", allow_values = c("mu", "mu_intercept"), allow_NA = FALSE)
     check_char(effect_direction, "effect_direction", allow_values = c("positive", "negative"), allow_NA = FALSE)
     check_real(xlim, "xlim", check_length = 2L, allow_NA = FALSE)
-    if(any(!is.finite(xlim)) || xlim[1L] >= xlim[2L]) .bt_request_error("Supply two increasing finite grid limits.")
+    if(any(!is.finite(xlim)) || xlim[1L] == xlim[2L]) .bt_request_error("Supply two distinct finite grid limits.")
+    # Grid order is independent of the direction of the displayed axis.
+    xlim <- range(xlim)
     .check_transformation_input(transformation, transformation_arguments, transformation_settings)
     if(!is.null(studies)){
       if(!is.data.frame(studies) || !identical(names(studies), c("yi", "sei")) ||
          !all(vapply(studies, function(x) is.numeric(x) && is.null(dim(x)) && all(is.finite(x)), logical(1))) ||
          any(studies$sei < 0)) .bt_request_error("Supply finite effects and nonnegative standard errors.")
       if(!is.null(transformation)){
-        studies$yi <- .density.prior_transformation_checked_x(studies$yi, transformation, transformation_arguments)
+        studies$yi <- .petpeese_transform_values(studies$yi, transformation, transformation_arguments)
       }
     }
     if(!is.prior(priors[[location]])) .bt_request_error("Missing fitted location prior.")
@@ -101,7 +104,12 @@ bt_bias_plot_data <- function(fit, kind, prior = FALSE, location = "mu",
 .bt_bias_coordinates <- function(fit, ids, priors, location = NULL){
   owners <- c(location, "bias")
   mixtures <- owners[vapply(owners, function(id){
-    is.prior.mixture(priors[[id]]) || is.prior.spike_and_slab(priors[[id]])
+    prior <- priors[[id]]
+    # The single selection branch writes omega directly. Other mixtures,
+    # including a standalone PET bias mixture, still monitor an indicator.
+    if(id == "bias" && is.prior.mixture(prior) && length(prior) == 1L &&
+       .selection_prior_has_selection(prior)) return(FALSE)
+    is.prior.mixture(prior) || is.prior.spike_and_slab(prior)
   }, logical(1))]
   indicators <- if(length(mixtures)) paste0(mixtures, "_indicator")
   coordinates <- c(ids, indicators)

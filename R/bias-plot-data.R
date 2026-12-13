@@ -79,10 +79,14 @@ draw_bias_plot <- function(data, plot_type = "base", ...){
   if(length(overrides)){
     if(is.null(names(overrides)) || any(!nzchar(names(overrides))) ||
        anyDuplicated(names(overrides)) ||
-       any(names(overrides) %in% c("plot_data", "x", "rescale_x", "par_name", "prior", "show_data"))){
+       any(names(overrides) %in% c("plot_data", "x", "rescale_x", "prior", "show_data"))){
       stop("Use named graphical overrides to redraw bias curves.", call. = FALSE)
     }
-    dots[names(overrides)] <- overrides
+    if("par_name" %in% names(overrides)){
+      data$par_name <- overrides$par_name
+      overrides$par_name <- NULL
+    }
+    if(length(overrides)) dots[names(overrides)] <- overrides
   }
   weightfunction <- identical(data$kind, "weightfunction")
   base_layer <- if(weightfunction) .plot.prior.weightfunction else .plot.prior.PETPEESE
@@ -133,6 +137,7 @@ validate_bias_plot_data <- function(data){
   weights <- data$kind == "weightfunction"
   if(!is.logical(data$rescale_x) || length(data$rescale_x) != 1L || is.na(data$rescale_x) ||
      (!weights && data$rescale_x) || !is.list(data$style) ||
+     any(names(data$style) %in% c("par_name", "plot_data", "x", "rescale_x", "plot_type")) ||
      (!is.null(data$dots_prior) && !is.list(data$dots_prior)) ||
      (!is.null(data$dots_data) && !is.list(data$dots_data))){
     invalid("Invalid prepared bias plot options.")
@@ -162,6 +167,9 @@ validate_bias_plot_data <- function(data){
         invalid("Invalid prepared bias plot range.")
       }
     }
+  }
+  if(!is.null(data$prior) && !identical(data$posterior$x, data$prior$x)){
+    invalid("Invalid prepared bias overlay. Both curves must use the same grid.")
   }
   invisible(data)
 }

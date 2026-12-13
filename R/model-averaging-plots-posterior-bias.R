@@ -107,7 +107,7 @@
     x_sam <- samples[, 1L] + outer(direction_sign * samples[, 2L], x) +
       outer(direction_sign * samples[, 3L], x^2)
     if(!is.null(transformation)){
-      x_sam <- .density.prior_transformation_x(x_sam, transformation, transformation_arguments)
+      x_sam <- .petpeese_transform_values(x_sam, transformation, transformation_arguments)
     }
     quantiles[, index] <- if(quantile_method == "harrell_davis"){
       harrell_davis_quantile(x_sam, probs = c(.500, .025, .975))
@@ -123,6 +123,20 @@
     samples = if(keep_samples) x_sam
   )
 }
+
+# Vectorized display functions may drop matrix dimensions. A vector of the
+# correct length still has the original draw-within-grid ordering. A different
+# shape cannot be recycled into independent pointwise intervals.
+.petpeese_transform_values <- function(x, transformation, arguments){
+  image <- .density.prior_transformation_x(x, transformation, arguments)
+  if(!is.numeric(image) || length(image) != length(x) ||
+     (!is.null(dim(image)) && !identical(dim(image), dim(x))) || any(!is.finite(image))){
+    .bt_request_error("A PET-PEESE display transform must return one finite value per input in the original order.")
+  }
+  if(is.null(dim(image)) && !is.null(dim(x))) dim(image) <- dim(x)
+  image
+}
+
 .plot_data_samples.weightfunction <- function(samples, x_seq, x_range, x_range_quant, n_points){
 
   check_list(samples, "samples", check_names = "omega", allow_other = TRUE)
@@ -134,6 +148,7 @@
     stop("No 'omega' or 'bias' samples found.")
   }
 
+  mapping <- attr(samples, "omega_context", exact = TRUE)
   prior_list <- attr(samples, "prior_list")
   if (!(is.prior.mixture(prior_list) || is.prior.spike_and_slab(prior_list)) && is.prior(prior_list))
     prior_list <- list(prior_list)
@@ -143,10 +158,10 @@
     samples <- samples[, omega_columns, drop = FALSE]
   }
 
-  # The mixed samples define their own bins (mix_posteriors() maps all priors,
-  # including those with zero prior weight); the prior context is a fallback
-  # for nonstandard column names.
-  omega_cuts <- .weightfunction_omega_column_cuts(colnames(samples))
+  # Use recorded cuts before trying legacy labels, which can lose digits.
+  omega_cuts <- if(!is.null(mapping) && identical(colnames(samples), mapping$names)){
+    mapping$cuts
+  }else .weightfunction_omega_column_cuts(colnames(samples))
   if(is.null(omega_cuts)){
     omega_cuts <- .weightfunction_prior_list_context(prior_list)$omega_cuts
   }
