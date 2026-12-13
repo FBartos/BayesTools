@@ -193,6 +193,10 @@
 # Records contain no functions or derived probability caches. Validate the
 # record at the boundary, including manual edits to a previously valid law.
 .law_context <- function(law) {
+  if (inherits(law, "bt_correlation")) {
+    base <- .law_context(law$parameters$base)
+    return(list(map = law$parameters, base = base, point = FALSE, lower = law$lower, upper = law$upper))
+  }
   fields <- c("distribution", "parameters", "weight", "lower", "upper", "contrast")
   if (!inherits(law, "bt_law") || !is.list(law) || !identical(names(law), fields) ||
       !is.character(law$distribution) || length(law$distribution) != 1L ||
@@ -275,6 +279,14 @@ bt_law_jags <- function(law, node) {
   if (!is.character(node) || length(node) != 1L || is.na(node) || !grepl(pattern, node)) {
     .law_error("Supply one JAGS node name with optional indices.")
   }
+  if (!is.null(ctx$map)) {
+    if (grepl("[", node, fixed = TRUE)) .law_error("Use a scalar correlation node.")
+    z <- paste0(node, "Primitive")
+    scale <- ctx$map$minimum
+    expression <- if (ctx$map$link == "fisher_z") sprintf("tanh(%s)", z) else
+      sprintf("(%s) + %s * ilogit(%s)", .law_number(scale), .law_number(1-scale), z)
+    return(paste0(bt_law_jags(ctx$map$base, z), "\n", node, " <- ", expression))
+  }
   lo <- if (law$lower == ctx$support[1L]) -Inf else law$lower
   hi <- if (law$upper == ctx$support[2L]) Inf else law$upper
   ctx$spec$jags(node, ctx$p, lo, hi)
@@ -297,6 +309,14 @@ bt_log_density <- function(law, x) {
   keep <- x >= ctx$lower & x <= ctx$upper & is.finite(x)
   out <- rep(-Inf, length(x))
   if (any(keep)) {
+    if (!is.null(ctx$map)) {
+      ok <- keep & x > ctx$map$minimum & x < 1
+      z <- .correlation_inverse(ctx$map, x[ok])
+      jac <- if (ctx$map$link == "fisher_z") -log1p(-x[ok]^2) else
+        log(1-ctx$map$minimum) - log(x[ok]-ctx$map$minimum) - log1p(-x[ok])
+      out[ok] <- .law_log_density(ctx$base, z) + jac
+      return(out)
+    }
     out[keep] <- do.call(ctx$spec$d, c(list(x[keep]), unname(ctx$p), list(log = TRUE))) - ctx$log_mass
     if (anyNA(out)) .law_error("The log density cannot be represented. Check the prior scale.")
   }
@@ -309,6 +329,10 @@ bt_cdf <- function(law, x) {
   out <- as.numeric(x >= law$upper)
   keep <- x > law$lower & x < law$upper
   if (any(keep)) {
+    if (!is.null(ctx$map)) {
+      out[keep] <- bt_cdf(ctx$map$base, .correlation_inverse(ctx$map, x[keep]))
+      return(out)
+    }
     log_prob <- .law_tail(ctx$spec, ctx$p, x[keep], !ctx$upper_tail)
     mass <- if (ctx$upper_tail) .law_logdiff(ctx$start, log_prob) else .law_logdiff(log_prob, ctx$left)
     out[keep] <- exp(mass - ctx$log_mass)
@@ -321,6 +345,7 @@ bt_quantile <- function(law, p) {
   ctx <- .law_context(law)
   .law_values(p)
   if (any(p < 0 | p > 1)) .law_error("Quantile probabilities must be in [0, 1].")
+  if (!is.null(ctx$map)) return(.correlation_forward(ctx$map, bt_quantile(ctx$map$base, p)))
   out <- rep(law$lower, length(p))
   if (ctx$point) return(out)
   out[p == 1] <- law$upper
@@ -351,4 +376,26 @@ bt_rng <- function(law, n) {
     return(rep(law$lower, n))
   }
   bt_quantile(law, stats::runif(n))
+}
+
+# Coordinates exposed to samples, likelihoods, tests and bridges are always
+# correlations. Only the JAGS prior primitive lives on the transformed scale.
+.correlation_forward <- function(map, z) {
+  if (map$link == "fisher_z") tanh(z) else map$minimum + (1 - map$minimum) * stats::plogis(z)
+}
+.correlation_inverse <- function(map, rho) {
+  if (map$link == "fisher_z") atanh(rho) else stats::qlogis((rho - map$minimum) / (1 - map$minimum))
+}
+.correlation_law <- function(base, link, minimum) {
+  .law_context(base)
+  if (!link %in% c("fisher_z","logit")) .law_error("Unknown correlation scale.")
+  map <- list(base = base, link = link, minimum = minimum)
+  limits <- .correlation_forward(map, c(base$lower, base$upper))
+  if (limits[1L] < minimum || limits[2L] > 1) {
+    .law_error("The declared correlation prior exceeds admissible values. Use a bounded law or logit scale.")
+  }
+  if (base$distribution == "point") return(prior("point", list(limits[1L]), prior_weights = base$weight))
+  if (limits[1L] >= limits[2L]) .law_error("The correlation prior saturates its scale.")
+  structure(list(distribution = link, parameters = map, weight = base$weight, lower = limits[1L],
+                 upper = limits[2L], contrast = NULL), class = c("bt_correlation","bt_law"))
 }

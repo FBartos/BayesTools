@@ -77,7 +77,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 # mathematical expression built from internal names and numeric constants.
 # Generate JAGS and evaluate in R from those same expressions.
 bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = colnames(Z),
-                           index = NULL, weights = NULL) {
+                           index = NULL, weights = NULL, design = NULL, cor_scale = "cor") {
   if (!is.matrix(Z) || !is.numeric(Z) || any(!is.finite(Z)) || !ncol(Z) ||
       !is.matrix(groups) || !identical(dim(groups),rep(nrow(Z),2L)) || !isSymmetric(groups) ||
       any(!is.finite(groups))) .model_stop("Invalid random coefficient design or group covariance.")
@@ -85,6 +85,10 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
   p <- ncol(Z)
   if (!.valid_ids(labels) || length(labels) != p) .model_stop("Missing random coefficient identities.")
   heterogeneous <- structure %in% c("us","diag","hcs","har") && p > 1L
+  if (!is.null(weights) && !heterogeneous) .model_stop("Variance shares require distinct SD components.")
+  if (structure == "car" && (!is.numeric(index) || length(index) != p || any(!is.finite(index)) ||
+                             anyDuplicated(index))) .model_stop("Specify distinct numeric distances for CAR.")
+  if (inherits(correlation, "bt_lkj") && structure != "us") .model_stop("Use LKJ with an unrestricted matrix.")
   laws <- list()
   one <- rep(list(1),p)
   proportions <- one
@@ -133,6 +137,8 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
       lower <- switch(structure, cs=,hcs= -1/(p-1L), car=0, -1)
       if (is.null(correlation) || inherits(correlation,"bt_lkj")) {
         correlation <- prior("uniform",list(lower,1))
+      } else if (cor_scale != "cor") {
+        correlation <- .correlation_law(correlation, cor_scale, lower)
       }
       if (!inherits(correlation,"bt_law") || correlation$lower < lower || correlation$upper > 1 ||
           (correlation$distribution == "point" && (correlation$upper >= 1 ||
@@ -156,7 +162,7 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
     kernels[[length(kernels)+1L]] <- unname(kernel*groups)
     expressions[[length(expressions)+1L]] <- substitute(a*b*c,list(a=multipliers[[i]],b=multipliers[[j]],c=cij))
   }
-  bt_record("bt_covariance",list(laws=laws,kernels=kernels,expressions=expressions,Z=Z,pairs=pairs,
+  bt_record("bt_covariance",list(laws=laws,kernels=kernels,expressions=expressions,Z=Z,pairs=pairs,design=design,
     multipliers=multipliers, correlation=corr, labels=labels, type=structure, cor_id=scalar,
     cor_label=if (!is.null(scalar) && structure=="us") paste0("rho(",labels[1L],",",labels[2L],")") else "rho"))
 }

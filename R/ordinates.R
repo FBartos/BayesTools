@@ -183,11 +183,16 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   size <- max(2L, floor(sqrt(min(lengths(by_chain)))))
   count <- floor(lengths(by_chain) / size)
   if (any(count < 2)) return(c(relative = NA_real_, ess = NA_real_))
-  batches <- unlist(lapply(by_chain, function(z) {
-    n <- floor(length(z) / size)
-    colMeans(matrix(z[seq_len(n * size)], nrow = size))
-  }), use.names = FALSE)
-  mcse <- stats::sd(batches) / sqrt(length(batches))
+  # Partition each chain into nearly equal batches. Weight their means
+  # by actual batch length so the final draws retain their influence.
+  sums <- vapply(by_chain, function(z) {
+    n <- length(z)
+    k <- floor(n / size)
+    group <- 1 + floor((seq_len(n) - 1) * k / n)
+    totals <- rowsum(z - average, group, reorder = FALSE)
+    sum(totals^2 / tabulate(group, nbins = k))
+  }, numeric(1L))
+  mcse <- sqrt(sum(sums) / ((sum(count) - 1) * length(x)))
   variance <- stats::var(x)
   kish <- sum(x)^2 / sum(x^2)
   inefficiency <- if (sqrt(variance) <= 16 * .Machine$double.eps * average) 1 else {
@@ -325,17 +330,64 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
        exact = all(closed), n_weight_fallbacks = fallback, normalization_points = points)
 }
 
+# Resolve the independent scalar coordinates of a functional without
+# splitting an ordered total into fictitious independent increments.
+bt_linear_coordinates <- function(model, weights) {
+  if (!inherits(model, "bt_model") || !is.numeric(weights) || !.valid_ids(names(weights)) ||
+      !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
+    .model_stop("Use one weight per declared coefficient.")
+  }
+  w <- weights[weights != 0]
+  if (!length(w)) .model_stop("The contrast is constant.", "BayesTools_linear_target_unavailable")
+  ids <- names(w)
+  groups <- model$groups[ids]
+  priors <- model$priors[ids]
+  nulls <- model$nulls[intersect(ids, names(model$nulls))]
+  ordered <- list()
+  for (unit in model$structured$units) {
+    use <- intersect(unit$ids, ids)
+    if (!length(use)) next
+    law <- unit$law
+    if (law$distribution == "regularized" && law$family == "ridge" && is.numeric(law$scale)) {
+      priors[use] <- list(prior("normal", list(0, law$scale)))
+      next
+    }
+    if (law$distribution != "ordered") {
+      .model_stop("A shared or local random scale needs a joint prior calculation.",
+                  "BayesTools_linear_target_unavailable")
+    }
+    multiplier <- .ordered_weights(unit, w)
+    if (length(multiplier) != 1L) {
+      .model_stop("This ordered contrast depends on the random allocation. Test the total or specify fixed shares.",
+                  "BayesTools_linear_target_unavailable")
+    }
+    id <- unit$total
+    ordered[[id]] <- unit
+    # Keep the original term's inclusion event even at a fixed zero share.
+    # The null in an ordered block is structurally zero when it exists.
+    w <- w[!names(w) %in% use]
+    w[id] <- multiplier
+    groups[id] <- groups[[use[1L]]]
+    priors[[id]] <- if (multiplier == 0) prior("point", list(0)) else law$total
+    nulls[[id]] <- nulls[[use[1L]]]
+  }
+  ids <- names(w)
+  list(weights = w, groups = groups[ids], priors = priors[ids],
+       nulls = nulls[intersect(ids, names(nulls))], ordered = ordered)
+}
+
 # Evaluate the mixed prior on its actual support. A sign reversal changes
 # the tail, a scale change changes the density, and neither changes atom mass.
 bt_linear_probability <- function(model, weights, at, conditional = TRUE, event = NULL) {
   if (!is.numeric(at) || length(at) != 1L || !is.finite(at)) .ordinate_error("Expected a finite threshold.")
   states <- .linear_states(model, weights, conditional, event)
-  w <- states$weights
+  chart <- bt_linear_coordinates(model, states$weights)
+  w <- chart$weights
   ids <- names(w)
   component <- function(j) {
-    on <- states$open[j, states$groups[ids]]
+    on <- states$open[j, chart$groups[ids]]
     laws <- lapply(seq_along(w), function(k) {
-      if (on[k]) model$priors[[ids[k]]] else model$nulls[[ids[k]]]
+      if (on[k]) chart$priors[[ids[k]]] else chart$nulls[[ids[k]]]
     })
     fixed <- vapply(laws, function(law) law$distribution == "point", logical(1))
     offset <- sum(w[fixed] * vapply(laws[fixed], function(law) law$parameters$location, numeric(1)))
@@ -370,6 +422,12 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
       left <- 1
       right <- 0
     } else {
+      # The density uses the Jacobian on the public scale. Tail probability
+      # under a monotone link uses only the inverse threshold.
+      if (!is.null(context$map)) {
+        from <- .correlation_inverse(context$map, from)
+        context <- context$base
+      }
       lower <- .law_tail(context$spec, context$p, from, TRUE)
       upper <- .law_tail(context$spec, context$p, from, FALSE)
       left <- exp(.law_logdiff(lower, context$left) - context$log_mass)

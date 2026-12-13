@@ -65,11 +65,13 @@ The coefficient map expands each standardized product algebraically,
 independently of the rank of the training matrix. For example, centering a
 slope shifts the intercept, and centering a numeric predictor crossed with
 a factor shifts the factor coefficients. A complete set of independent
-level indicators can absorb a missing common shift. If there is no unique
-destination for a nonzero shift, \code{bt_basis()} raises a
-\code{BayesTools_design_basis_unavailable} error. This occurs, for example,
-for \code{~ 0 + x} with nonzero training mean and scaling. Prediction on the
-fitted basis remains available. The map does not multiply coefficients by
+level indicators can absorb a missing common shift. Otherwise, when a
+centered slope induces a constant in a model without a fitted intercept,
+the last row of \code{bt_basis()} represents that derived intercept. Append
+a column of ones to the original-unit design to evaluate those coefficients.
+Unresolved shifts into other missing terms, such as a factor main effect
+in \code{~ x:g}, raise a \code{BayesTools_design_basis_unavailable} error.
+Prediction on the fitted basis remains available. The map does not multiply coefficients by
 any model-specific scale.
 }
 \value{
@@ -90,7 +92,7 @@ training mean and one standard deviation either side. Other predictors
 take their first level or training mean. A numeric grid requires distinct
 finite settings.
 
-\code{bt_basis()} returns a square numeric matrix with output coefficient
+\code{bt_basis()} returns a numeric matrix with output coefficient
 IDs on the rows and fitted IDs on the columns. For a fitted coefficient
 column vector \code{b}, the original-unit vector is
 \code{bt_basis(design) \%*\% b}.

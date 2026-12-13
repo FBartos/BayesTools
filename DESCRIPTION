@@ -15,6 +15,6 @@ LazyData: true
 SystemRequirements: JAGS (>= 5.0.0)
 Depends: R (>= 4.3.0)
 Imports: bridgesampling, parallel, coda, digest, rjags (>= 5-5), stats, Rdpack
-Suggests: BayesFactor, testthat (>= 3.3.0), metadat, metafor
+Suggests: lme4, nlme, BayesFactor, testthat (>= 3.3.0), metadat, metafor
 RdMacros: Rdpack
 Config/testthat/edition: 3

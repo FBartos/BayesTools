@@ -164,11 +164,17 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
   if (!is.logical(conditional) || length(conditional) != 1L || is.na(conditional)) {
     .model_stop("Set conditional to TRUE or FALSE.")
   }
-  groups <- fit$model$groups[colnames(weights)]
   active <- weights != 0
-  inclusion <- vapply(seq_len(nrow(weights)), function(j) {
-    used <- unique(groups[active[j, ]])
-    rowSums(fit$events[, used, drop = FALSE]) > 0
+  contributors <- lapply(seq_len(nrow(weights)), function(j) {
+    .linear_contributors(fit$model, setNames(as.numeric(weights[j, ]), colnames(weights)))
+  })
+  required <- lapply(contributors, function(keys) {
+    if (!length(keys) || any(!keys %in% names(fit$model$gates))) return(TRUE)
+    sort(keys)
+  })
+  inclusion <- vapply(required, function(keys) {
+    if (isTRUE(keys)) return(rep(TRUE, nrow(fit$events)))
+    rowSums(fit$events[, keys, drop = FALSE]) > 0
   }, logical(nrow(fit$events)))
   dim(inclusion) <- c(nrow(fit$events), nrow(weights))
   if (!is.null(event)) {
@@ -180,11 +186,6 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
   if (conditional && is.null(event) && nrow(weights) > 1L) {
     # Two distinct events can happen to contain exactly the same sampled
     # iterations. Their prior populations are still different.
-    required <- lapply(seq_len(nrow(weights)), function(j) {
-      keys <- unique(unname(groups[active[j, ]]))
-      if (any(!keys %in% names(fit$model$gates))) return(TRUE)
-      sort(keys)
-    })
     if (!all(vapply(required, identical, logical(1), required[[1L]]))) {
       .model_stop("These outputs have different inclusion events. Request them separately.")
     }
@@ -201,5 +202,6 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
     atoms <- projected$atom
   }
   dimnames(atoms) <- dimnames(values)
-  list(values = values, atom = atoms, event = keep, included = inclusion, rows = bt_sample_info(block))
+  list(values = values, atom = atoms, event = keep, included = inclusion, rows = bt_sample_info(block),
+       contributors = contributors)
 }

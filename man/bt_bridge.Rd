@@ -39,6 +39,13 @@ Derived coordinates and undisclosed priors cannot be inferred from JAGS
 syntax. A supplied function is responsible for preserving the fitted
 target and any coordinate mapping. In particular, do not multiply
 predictive deletion scores to approximate a correlated joint density.
+
+For \code{\link{prior_ordered}()} models the bridge uses the total and
+independent beta fractions of the remaining allocation, once per shared
+simplex. For \code{\link{prior_regularized}()} it uses independent standard
+Gaussian coefficients alongside the declared scales. The likelihood receives
+the physical increments or regression coefficients in either case. Do not
+supply the corresponding scale or allocation monitors through \code{extra}.
 }
 \value{
 A list with \code{logml} (the median log evidence for repeated bridges),

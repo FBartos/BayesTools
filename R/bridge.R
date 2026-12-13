@@ -27,6 +27,13 @@
     block <- cbind(block, extension$values)
   }
   if (!all(vapply(laws, inherits, logical(1), "bt_law"))) .bridge_error("Supply one scalar law per coordinate.")
+  mapping <- NULL
+  if (length(model$structured$ids)) {
+    mapped <- .structured_bridge(model$structured, laws, block, physical)
+    laws <- mapped$laws
+    block <- mapped$block
+    mapping <- mapped$mapping
+  }
   fixed <- vapply(laws, function(law) law$distribution == "point", logical(1))
   invisible(lapply(laws[fixed], .law_context))
   constants <- vapply(laws[fixed], function(law) law$parameters$location, numeric(1))
@@ -51,7 +58,7 @@
     if (length(same)) groups[[same]] <- c(groups[[same]], id) else groups[[length(groups) + 1L]] <- id
   }
   list(block = block, lower = lower, upper = upper,
-       constants = constants, laws = laws, groups = groups)
+       constants = constants, laws = laws, groups = groups, mapping = mapping)
 }
 
 .bridge_integrand <- function(theta, data) {
@@ -64,7 +71,9 @@
   }
   if (prior == -Inf) return(-Inf)
   if (!is.finite(prior)) .bridge_error("The prior density cannot be represented at a bridge proposal.")
-  ll <- data$callback(c(theta, data$constants))
+  values <- c(theta, data$constants)
+  if (!is.null(data$mapping)) values <- .bridge_coefficients(values, data$mapping)
+  ll <- data$callback(values)
   if (!is.numeric(ll) || !is.null(dim(ll)) || length(ll) != 1L || is.na(ll) || ll == Inf) {
     .bridge_error("The likelihood callback must return one natural log likelihood per proposal.")
   }
@@ -105,7 +114,7 @@ bt_bridge <- function(fit, log_likelihood, ..., method = "normal", repetitions =
   plan <- .bridge_binding(fit, extra)
   blocks <- lapply(plan$groups, function(ids) list(ids = ids, context = .law_context(plan$laws[[ids[1L]]])))
   target <- list(callback = .bind_bridge_callback(log_likelihood, list(...)),
-                 ids = names(plan$laws), blocks = blocks, constants = plan$constants)
+                 ids = names(plan$laws), blocks = blocks, constants = plan$constants, mapping = plan$mapping)
   if (!ncol(plan$block)) {
     value <- .bridge_integrand(numeric(), target)
     if (!is.finite(value)) .bridge_error("The exact likelihood must have finite logarithm.")

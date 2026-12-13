@@ -1,0 +1,100 @@
+# Work in the independent variables of the generative model. Shrinkage
+# coefficients are standardized Gaussian draws. A K-part simplex is K-1
+# independent beta draws of the fraction of the remaining mass. Thus all
+# bridge dimensions have normalized scalar priors, with no density on the
+# redundant last coordinate or additional Jacobian in the likelihood.
+.structured_bridge <- function(plan, laws, block, physical) {
+  ids <- names(laws)
+  if (any(names(plan$monitor) %in% ids)) {
+    .bridge_error("A structured monitor overlaps an additional bridge dimension.")
+  }
+  keep <- setdiff(ids, plan$ids)
+  free <- laws[keep]
+  values <- setNames(lapply(keep, function(id) block[, id]), keep)
+  mapping <- list(output = ids, ordered = list(), regularized = list())
+  for (k in names(plan$globals)) {
+    owner <- plan$globals[[k]]
+    global <- paste0("regularization_scale[", k, "]")
+    free[[global]] <- if (is.numeric(owner$scale)) prior("point", list(owner$scale)) else owner$scale
+    values[[global]] <- physical[, global]
+    if (!is.null(owner$slab_scale)) {
+      slab <- paste0("regularization_slab[", k, "]")
+      free[[slab]] <- prior("invgamma", list(owner$slab_df / 2, owner$slab_df * owner$slab_scale^2 / 2))
+      values[[slab]] <- physical[, slab]
+    }
+  }
+  for (i in seq_along(plan$units)) {
+    u <- plan$units[[i]]
+    law <- u$law
+    if (law$distribution == "ordered") {
+      free[[u$total]] <- law$total
+      values[[u$total]] <- physical[, u$total]
+      fixed <- u$fixed
+      if (law$total$distribution == "point" && law$total$lower == 0) fixed <- rep(0, length(u$ids))
+      sticks <- NULL
+      if (is.null(fixed)) {
+        sticks <- u$shares[-length(u$shares)]
+        if (!sticks[1L] %in% names(free)) {
+          alpha <- plan$allocations[[u$split]]$alpha
+          parts <- physical[, u$shares, drop = FALSE]
+          if (any(!is.finite(parts) | parts <= 0) || any(abs(rowSums(parts) - 1) > 1e-10)) {
+            .bridge_error("Ordered shares need to be strictly inside the simplex.")
+          }
+          for (j in seq_along(sticks)) {
+            tail <- (j + 1L):length(alpha)
+            free[[sticks[j]]] <- prior("beta", list(alpha[j], sum(alpha[tail])))
+            values[[sticks[j]]] <- parts[, j] / rowSums(parts[, c(j, tail), drop = FALSE])
+          }
+        }
+      }
+      mapping$ordered[[u$total]] <- list(ids = u$ids, total = u$total, fixed = fixed, sticks = sticks)
+    } else {
+      global <- sprintf("regularization_scale[%d]", u$owner)
+      local <- slab <- NULL
+      scale <- values[[global]]
+      if (law$family != "ridge") {
+        local <- sprintf("regularization_local[%d]", i)
+        free[[local]] <- if (law$family == "lasso") {
+          prior("gamma", list((length(u$ids) + 1) / 2, .5))
+        } else prior("cauchy", list(0, 1), list(0, Inf))
+        values[[local]] <- physical[, local]
+        scale <- scale * if (law$family == "lasso") sqrt(values[[local]]) else values[[local]]
+        if (!is.null(law$slab_scale)) {
+          slab <- sprintf("regularization_slab[%d]", u$owner)
+          scale <- 1 / sqrt(1 / values[[slab]] + scale^-2)
+        }
+      }
+      if (any(!is.finite(scale) | scale <= 0)) .bridge_error("A shrinkage scale is not representable.")
+      for (id in u$ids) {
+        free[[id]] <- prior("normal", list(0, 1))
+        values[[id]] <- physical[, id] / scale
+      }
+      mapping$regularized[[u$ids[1L]]] <- list(ids = u$ids, global = global, local = local,
+                                               lasso = law$family == "lasso", slab = slab)
+    }
+  }
+  result <- do.call(cbind, unname(values[names(free)]))
+  colnames(result) <- names(free)
+  list(laws = free, block = result, mapping = mapping)
+}
+
+.bridge_coefficients <- function(x, mapping) {
+  for (unit in mapping$ordered) {
+    shares <- unit$fixed
+    if (is.null(shares)) {
+      fractions <- x[unit$sticks]
+      shares <- c(fractions, 1) * cumprod(c(1, 1 - fractions))
+    }
+    x[unit$ids] <- x[[unit$total]] * shares
+  }
+  for (unit in mapping$regularized) {
+    scale <- x[[unit$global]]
+    if (!is.null(unit$local)) {
+      local <- x[[unit$local]]
+      scale <- scale * if (unit$lasso) sqrt(local) else local
+      if (!is.null(unit$slab)) scale <- 1 / sqrt(1 / x[[unit$slab]] + scale^-2)
+    }
+    x[unit$ids] <- x[unit$ids] * scale
+  }
+  x[mapping$output]
+}

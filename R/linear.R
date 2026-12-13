@@ -1,3 +1,15 @@
+# An ungated constant shifts a projection without opening its population.
+# A gated point alternative still carries information about inclusion.
+.linear_contributors <- function(model, weights) {
+  ids <- names(weights)[weights != 0]
+  keys <- unname(model$groups[ids])
+  variable <- vapply(ids, function(id) {
+    if (id %in% model$structured$ids) return(!model$structured$atom[[id]])
+    model$priors[[id]]$distribution != "point"
+  }, logical(1))
+  unique(keys[variable | keys %in% names(model$gates)])
+}
+
 # Reduce a contrast to its nonzero coordinates before enumerating any gates.
 # The resulting law is an exact mixture of affine Normal or constant terms.
 .linear_states <- function(model, weights, conditional = TRUE, event = NULL) {
@@ -23,8 +35,11 @@
   if (!is.null(event) && (length(event) != 1L || !event %in% active)) {
     .model_stop("The requested gate must be a contributing group.")
   }
-  keep <- if (!conditional) rep(TRUE, nrow(open)) else if (is.null(event)) {
-    rowSums(open) > 0
+  contributors <- .linear_contributors(model, weights)
+  keep <- if (!conditional || (is.null(event) && !length(contributors))) {
+    rep(TRUE, nrow(open))
+  } else if (is.null(event)) {
+    rowSums(open[, contributors, drop = FALSE]) > 0
   } else open[, event]
   if (!any(keep)) .model_stop("The contrast has no eligible prior population.")
   open <- open[keep, , drop = FALSE]
@@ -117,5 +132,5 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
     log_bf <- stats::qlogis(posterior) - stats::qlogis(prior)
   }
   list(log_bf = log_bf, prior = prior, posterior = posterior, rows = projection$rows,
-       event = projection$event, groups = if (is.null(event)) unique(unname(fit$model$groups[names(weights)[weights != 0]])) else event)
+       event = projection$event, groups = if (is.null(event)) .linear_contributors(fit$model, weights) else event)
 }

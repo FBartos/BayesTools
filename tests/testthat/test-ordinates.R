@@ -76,3 +76,46 @@ test_that("the continuous ordinate retains its full conditioned mass", {
   expect_identical(s$uncertainty_scope, "selected_active_rows_with_mass_bound")
   expect_equal(s$relative_mcse, s$active_mass_relative_mcse + s$active_branch_relative_mcse)
 })
+
+test_that("a scalar chart preserves ordered totals, fixed shares and joint gates", {
+  d <- bt_design(~ g * x, data.frame(g = ordered(rep(letters[1:3], 4)), x = 1:12),
+                 contrast = "cumulative")
+  law <- prior_ordered(prior("normal", list(0, .25)), allocation = list(alpha = c(2, 1)), id = "shared")
+  fixed <- prior_ordered(prior("normal", list(0, .4)), allocation = c(.25, .75))
+  spec <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }",
+    list(y = rep(c(0, .1, .2), 4)), priors = list(intercept = prior("normal", list(0, 1)),
+      g = law, x = prior_regularized("ridge", .5), "g:x" = fixed),
+    nulls = list(g = prior("point", list(0))))
+  w <- setNames(c(1, 1, 1, 1, 0), d$ids[-1L])
+  coordinates <- bt_linear_coordinates(spec, w)
+  expect_length(coordinates$ordered, 2L)
+  expect_equal(length(coordinates$weights), 3L)
+  open <- stats::dnorm(0, sd = sqrt(.25^2 + .5^2 + (.4 * .25)^2))
+  closed <- stats::dnorm(0, sd = sqrt(.5^2 + (.4 * .25)^2))
+  expect_equal(bt_linear_probability(spec, w, 0, TRUE, "g")$density, open)
+  expect_equal(bt_linear_probability(spec, w, 0, FALSE)$density, mean(c(open, closed)))
+  expect_error(bt_linear_probability(spec, w[1L], 0), "random allocation",
+               class = "BayesTools_linear_target_unavailable")
+})
+
+test_that("a terminal excursion contributes to the batch Monte Carlo error", {
+  x <- stats::qnorm((1:103 - .5) / 103)
+  law <- cbind(c(rep(0, 102), 3), 1)
+  p <- bt_ordinate(x, 0, gaussian = law)
+  expect_gt(p$relative_mcse, 0)
+})
+
+test_that("a structurally fixed offset contributes no unconditional inclusion gate", {
+  m <- bt_model("model { y ~ dnorm(x + offset,1) }", list(y = 0),
+                list(x = prior("normal", list(0, 1)), offset = prior("point", list(.2))),
+                nulls = list(x = prior("point", list(0))))
+  p <- bt_linear_probability(m, c(x = 1, offset = 1), .2, conditional = TRUE)
+  expect_equal(p$atom, 0)
+  expect_equal(p$density, stats::dnorm(0))
+  avg <- bt_linear_probability(m, c(x = 1, offset = 1), .2, conditional = FALSE)
+  expect_equal(avg$atom, .5)
+  fit <- bt_fit(m, chains = 1L, sample = 300L, burnin = 100L, adapt = 500L, seed = 35L)
+  z <- bt_project(fit, rbind(c(x = 1, offset = 1), c(x = 1, offset = 0)), conditional = TRUE)
+  expect_equal(z$values[, 1L], z$values[, 2L] + .2)
+  expect_identical(z$event, fit$events[, "x"])
+})

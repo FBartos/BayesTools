@@ -1,6 +1,6 @@
 # BayesTools · independent rewrite
 
-This is a development package. It depends on R, rjags, coda and digest.
+This is a development package. Install it before the matched RoBMA branch.
 It has no dependency on another build of BayesTools or its native module.
 Use a separate library with JAGS 5 and rjags 5-5 or later.
 
@@ -25,8 +25,12 @@ bt_samples(fit$population, c("mu_intercept", "mu_x"), event = "x")
 - `samples.R` records the source, ordered occurrences, events, weights and structural masks for each projection. A weighted ensemble samples all coordinates together.
 - `linear.R` derives the prior of a linear contrast after cancellation and evaluates Gaussian-kernel and region tests.
 
-The first release target includes many more laws, mixed models, prior transformations, diagnostics, evidence and downstream consumers. This build cannot replace the released package. Historical fits require their original software.
+- `covariance.R` defines random coefficient axes, variance shares and correlation coordinates. The same expressions drive the JAGS graph and R evaluation.
+- `structured-laws.R` resolves ordered increments and regularized groups. `structured-bridge.R` maps independent prior coordinates to the corresponding physical coefficients.
+- `bridge.R` and `ordinates.R` evaluate marginal evidence and point densities. They require the likelihood of the declared target.
 
 ## Verification
 
-Run the installed testthat suite and `tests/scenarios/rewrite/linear.R`. The latter runs the eight ToothGrowth models using the original controls and independently integrates out coefficients and residual SD. Earlier scenarios, figures and vignettes are retained as migration references. They are outside the installed runtime and are not counted as passing tests.
+Run the installed testthat suite first. The model scripts in `tests/scenarios/rewrite` run from the package root. They cover the nineteen historical analysis families, including Gaussian and count mixed models, ordered predictors, shrinkage, constrained hypotheses and phylogenetic covariance. Each script specifies the estimand and comparison. Some use model-specific JAGS equations. Those equations do not imply a general high-level model builder.
+
+This is a breaking development branch. Historical fits require their original software. Other downstream packages, vignettes and prior-version snapshots have separate migration and release work.

@@ -2,6 +2,7 @@
 \alias{bt_ordinate}
 \alias{bt_density_control}
 \alias{bt_linear_probability}
+\alias{bt_linear_coordinates}
 \title{Evaluate a conditional mixture ordinate or a prior contrast}
 \description{
 Specify one conditional kernel per joint posterior draw. Conditional density
@@ -16,6 +17,8 @@ bt_ordinate(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
   method = "qCMDE", control = NULL, population = NULL)
 
 bt_density_control(method = "qCMDE", control = NULL)
+
+bt_linear_coordinates(model, weights)
 
 bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
 }
@@ -63,6 +66,10 @@ finite-population subsampling error is not added a second time.
 }
 \value{
 \code{bt_density_control()} returns validated settings.
+\code{bt_linear_coordinates()} returns weights on scalar coordinates,
+their prior and null laws, groups and ordered unit declarations. Ordered
+totals and fixed shares reduce exactly. A contrast depending on random
+allocation shares or a learned regularization scale is unavailable.
 \code{bt_linear_probability()} returns continuous density, probability below
 and above the threshold, and the discrete probability at the threshold.
 \code{bt_ordinate()} returns estimated ordinates, their logs, source IDs,

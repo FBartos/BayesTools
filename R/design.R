@@ -265,6 +265,9 @@ bt_grid <- function(design, term) {
     }, integer(1))
     if (!anyNA(rows)) candidates[[v]] <- rows
   }
+  # A constant offset can always be reported as a derived intercept,
+  # without introducing an extra stochastic dimension into the fit.
+  if (!length(candidates) && !any(target != 0L)) return(integer())
   if (length(candidates) != 1L) {
     .design_stop(paste0("No unique lower-order term for the centering shift of '", id,
                         "'. Include its missing lower-order terms or fit without scaling."),
@@ -279,6 +282,7 @@ bt_basis <- function(design) {
   map <- diag(length(design$ids))
   dimnames(map) <- list(design$ids, design$ids)
   if (!length(design$center)) return(map)
+  induced <- numeric(length(design$ids))
   keys <- apply(design$columns, 1L, paste, collapse = ",")
   # Updating one axis at a time propagates its shifts into every lower
   # product, including the intercept of an interaction of numeric slopes.
@@ -291,8 +295,18 @@ bt_basis <- function(design) {
       target[[v]] <- 0L
       rows <- .design_shift_rows(design, target, keys, design$ids[j])
       shift <- design$center[[v]] * map[j, ]
-      map[rows, ] <- sweep(map[rows, , drop = FALSE], 2L, shift, "-")
+      if (!length(rows)) {
+        induced <- induced - shift
+      } else {
+        map[rows, ] <- sweep(map[rows, , drop = FALSE], 2L, shift, "-")
+      }
     }
+  }
+  if (any(induced != 0)) {
+    id <- paste0(design$prefix, "_intercept")
+    if (id %in% design$ids) .design_stop("A moderator name collides with the induced intercept.")
+    map <- rbind(map, induced)
+    rownames(map)[nrow(map)] <- id
   }
   if (any(!is.finite(map)) || any(diag(map) == 0)) {
     .design_stop("The coefficient map is outside numeric range.", "BayesTools_design_numeric")
