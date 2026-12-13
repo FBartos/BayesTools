@@ -2278,6 +2278,7 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
   if(!inherits(fit, "BayesTools_fit") || inherits(fit, "error")){
     stop("'fit' must be a fitted 'BayesTools_fit'.", call. = FALSE)
   }
+  coordinates <- .bt_require_fit_contract(fit)
   fit <- .bt_open_execution(fit)
   # The transaction appends only complete chains.
   .bt_apply_modifiers_supplied_check(fit, "fit$mcmc")
@@ -2343,7 +2344,6 @@ JAGS_extend <- function(fit, autofit_control = list(max_Rhat = 1.05, min_ESS = 5
   # the fitted designs, never executed)
   sampler_policy     <- .bt_sampler_policy_fit_record(fit, .bt_JAGS_bridge_formula_design_list(formula_design))
 
-  coordinates <- .bt_require_fit_contract(fit)
   .bt_R2_validate_fitted_owners(fit)
   .bt_g_check_fitted(fit)
   if(!is.null(formula_design)){

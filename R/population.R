@@ -5,6 +5,17 @@
   stop(errorCondition(message, class = c(class, "BayesTools_population_error"), call = NULL))
 }
 
+# The refusal of missing draws of a quantity that is not declared as possibly
+# undefined: 'detail' completes the second sentence for the caller.
+.bt_missing_draws_message <- function(label, detail){
+
+  paste0(
+    "The posterior draws of '", label, "' contain missing values. Missing ",
+    "draws are accepted only for quantities declared as possibly undefined",
+    detail
+  )
+}
+
 .bt_population_ids <- function(ids, what, empty = FALSE){
 
   if(!is.character(ids) || !is.null(dim(ids)) || (!empty && !length(ids)) ||
@@ -202,6 +213,14 @@ bt_population <- function(chains, generation, events = NULL, defined = NULL,
     .bt_population_error("Draws contain an invalid infinity or NaN, or an unknown infinite-value ID.")
   }
   if(anyNA(defined) || any(defined == is.na(values)) || any(!defined & !is.na(atom))){
+    if(kind == "posterior" && any(defined & is.na(values), na.rm = TRUE)){
+      bad <- which(defined & is.na(values), arr.ind = TRUE)
+      column <- bad[1L, "col"]
+      .bt_population_error(.bt_missing_draws_message(
+        ids[column], paste0(". Supply complete draws for this coordinate. The first missing draw is ",
+                            bad[1L, "row"], ".")
+      ))
+    }
     .bt_population_error("Definedness, missing values and atom membership are inconsistent.")
   }
   if(is.null(events)) events <- matrix(FALSE, count, 0L)

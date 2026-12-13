@@ -166,6 +166,11 @@ test_that("invalid bindings are rejected at ingestion and projection", {
   reject(bt_population(x, NA_integer_))
   reject(bt_population(x, 1, defined = matrix(TRUE, 3, 2)))
   reject(bt_population(cbind(a = NA_real_), 1))
+  incomplete <- x
+  incomplete[2L, "b"] <- NA_real_
+  expect_error(bt_population(incomplete, 1),
+               "posterior draws of 'b'.*first missing draw is 2",
+               class = "BayesTools_population_error")
   reject(bt_population(cbind(a = NaN), 1))
   reject(bt_population(cbind(a = Inf), 1))
   reject(bt_population(x, 1, events = cbind(e = c(TRUE, NA, FALSE))))
