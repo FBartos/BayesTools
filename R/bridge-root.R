@@ -13,35 +13,12 @@
        slope = sum(w * stats::plogis(-x)) / sum(w))
 }
 
-# Initial monotone positive sequence of adjacent covariance pairs. The
-# posterior variance calculation stays within each original chain and
-# never joins the final draw of one chain to the first of the next.
-.bridge_long_run <- function(x) {
-  n <- length(x)
-  variance <- stats::var(x)
-  if (variance <= (.Machine$double.eps * mean(x))^2 || n < 4L) return(variance)
-  lag <- min(n - 1L, ceiling(8 * sqrt(n)))
-  rho <- as.numeric(stats::acf(x, lag.max = lag, plot = FALSE, type = "correlation")$acf)
-  pairs <- seq.int(1L, length(rho) - 1L, by = 2L)
-  sums <- rho[pairs] + rho[pairs + 1L]
-  stop_at <- match(TRUE, sums <= 0, nomatch = length(sums) + 1L)
-  retained <- sums[seq_len(stop_at - 1L)]
-  # Use independent-sample variance as a conservative floor.
-  variance * max(1, 2 * sum(cummin(retained)) - 1)
-}
-
 .bridge_uncertainty <- function(posterior, proposal, chain, slope) {
   n <- length(posterior)
   if (n < 2L || !is.finite(slope) || slope <= 0) {
     return(list(error = NA_real_, posterior_ess = NA_real_))
   }
-  traces <- split(posterior, chain)
-  variances <- vapply(traces, .bridge_long_run, 0)
-  first <- sum(lengths(traces) * variances) / n^2
-  if (length(traces) > 1L) {
-    between <- stats::var(vapply(traces, mean, 0)) / length(traces)
-    first <- max(first, between)
-  }
+  first <- bt_mean_mcse(posterior, chain)^2
   ess <- if (first == 0) n else min(n, stats::var(posterior) / first)
   second <- stats::var(proposal) / length(proposal)
   list(error = sqrt(first + second) / slope, posterior_ess = ess)

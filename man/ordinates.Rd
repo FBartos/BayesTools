@@ -72,7 +72,8 @@ weights, a logit chart for finite intervals and a compact positive-distance
 proposal for a single finite boundary. Its normalization diagnostic is
 computed separately and does not rescale the estimate.
 
-Monte Carlo standard errors use within-chain batches. They omit the
+Monte Carlo standard errors use within-chain batches and a lower bound
+from the dispersion of chain means. They omit the
 uncertainty of estimating a proposal. If only some active rows of a mixed
 population are selected, the reported relative error adds the active-mass
 and active-branch relative errors as a conservative bound. The separate

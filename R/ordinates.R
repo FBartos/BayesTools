@@ -199,7 +199,8 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
     totals <- rowsum(z - average, group, reorder = FALSE)
     sum(totals^2 / tabulate(group, nbins = k))
   }, numeric(1L))
-  mcse <- sqrt(sum(sums) / ((sum(count) - 1) * length(x)))
+  batch_variance <- sum(sums) / ((sum(count) - 1) * length(x))
+  mcse <- sqrt(max(batch_variance, .between_mean_variance(by_chain, average)))
   variance <- stats::var(x)
   kish <- sum(x)^2 / sum(x^2)
   inefficiency <- if (sqrt(variance) <= 16 * .Machine$double.eps * average) 1 else {
