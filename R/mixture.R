@@ -47,28 +47,70 @@ bt_components <- function(laws) {
   cases
 }
 
-.mixture_quantile <- function(law,p) {
-  q <- lapply(law$laws,bt_quantile,p=p)
-  vapply(seq_along(p),function(i) {
-    bounds <- range(vapply(q,"[[",0,i))
-    if (bounds[1L]==bounds[2L] || p[i]==0) return(bounds[1L])
-    if (p[i]==1) return(bounds[2L])
-    atoms <- Filter(function(x) x$distribution=="point",law$laws)
-    for (a in atoms) {
-      right <- bt_cdf(law,a$lower)
-      mass <- sum(vapply(atoms,function(x) if (x$lower==a$lower) x$weight else 0,0)) / law$weight
-      if (p[i]<=right && p[i]>right-mass) return(a$lower)
+.mixture_logsum <- function(values) {
+  values <- values[is.finite(values)]
+  if (!length(values)) return(-Inf)
+  peak <- max(values)
+  peak + log(sum(exp(values - peak)))
+}
+
+# Compare F(x) against target probability p using each component's smaller
+# log tail so separated components never collapse onto a rounded plateau.
+# Returns -1 (F < p), 0 (F == p), or +1 (F > p). With strict = TRUE,
+# point masses at x are excluded (evaluating the left limit F(x-)).
+.mixture_cdf_sign <- function(law, x, p, strict = FALSE) {
+  weights <- vapply(law$laws, `[[`, 0, "weight")
+  total <- sum(weights)
+  log_weights <- log(weights)
+  left_mask <- logical(length(weights))
+  pos_logs <- numeric()
+  neg_logs <- numeric()
+  for (k in seq_along(law$laws)) {
+    child <- law$laws[[k]]
+    if (strict && child$distribution == "point" && child$lower == x) next
+    tails <- .law_log_tails(child, x)
+    if (tails$log_lower > tails$log_upper) {
+      left_mask[k] <- TRUE
+      if (is.finite(tails$log_upper)) neg_logs <- c(neg_logs, log_weights[k] + tails$log_upper)
+    } else if (is.finite(tails$log_lower)) {
+      pos_logs <- c(pos_logs, log_weights[k] + tails$log_lower)
     }
-    if (bt_cdf(law,bounds[1L])>=p[i]) return(bounds[1L])
-    if (bt_cdf(law,bounds[2L])<=p[i]) return(bounds[2L])
+  }
+  delta <- sum(weights[left_mask]) - p * total
+  if (delta > 0) pos_logs <- c(pos_logs, log(delta))
+  if (delta < 0) neg_logs <- c(neg_logs, log(-delta))
+  log_pos <- .mixture_logsum(pos_logs)
+  log_neg <- .mixture_logsum(neg_logs)
+  if (log_pos == log_neg) 0L else if (log_pos > log_neg) 1L else -1L
+}
+
+.mixture_quantile <- function(law, p) {
+  q <- lapply(law$laws, bt_quantile, p = p)
+  vapply(seq_along(p), function(i) {
+    bounds <- range(vapply(q, "[[", 0, i))
+    if (bounds[1L] == bounds[2L] || p[i] == 0) return(bounds[1L])
+    if (p[i] == 1) return(bounds[2L])
+    atoms <- Filter(function(x) x$distribution == "point", law$laws)
+    for (a in atoms) {
+      if (.mixture_cdf_sign(law, a$lower, p[i], strict = TRUE) < 0L &&
+          .mixture_cdf_sign(law, a$lower, p[i], strict = FALSE) >= 0L) {
+        return(a$lower)
+      }
+    }
+    if (.mixture_cdf_sign(law, bounds[1L], p[i]) >= 0L) return(bounds[1L])
+    if (.mixture_cdf_sign(law, bounds[2L], p[i]) < 0L) {
+      .law_error("Cannot resolve this mixture quantile. Rescale its components.")
+    }
     # Invert monotonically. An entire gap between two components can
     # have a constant CDF; the quantile is its leftmost solution.
     for (iteration in seq_len(160L)) {
-      mid <- bounds[1L]/2 + bounds[2L]/2
-      if (mid==bounds[1L] || mid==bounds[2L]) return(bounds[2L])
-      if (bt_cdf(law,mid) >= p[i]) bounds[2L] <- mid else bounds[1L] <- mid
+      mid <- bounds[1L] / 2 + bounds[2L] / 2
+      if (mid == bounds[1L] || mid == bounds[2L]) return(bounds[2L])
+      if (.mixture_cdf_sign(law, mid, p[i]) >= 0L) bounds[2L] <- mid else bounds[1L] <- mid
     }
-    if (abs(bt_cdf(law,bounds[2L])-p[i])>1e-8) .law_error("Cannot resolve this mixture quantile. Rescale its components.")
+    if (.mixture_cdf_sign(law, bounds[2L], p[i]) < 0L) {
+      .law_error("Cannot resolve this mixture quantile. Rescale its components.")
+    }
     bounds[2L]
-  },0)
+  }, 0)
 }

@@ -18,7 +18,23 @@ bridge_sampler.bt_bridge_result <- function(samples, ...) {
 }
 
 .log_values <- function(x) {
-  if (inherits(x,"bt_bridge_result")) x <- x$logml
+  if (inherits(x, "bt_bridge_result")) {
+    unconverged <- is.logical(x$converged) && any(!x$converged)
+    unusable <- is.logical(x$usable_evidence) && any(!x$usable_evidence)
+    if (unconverged || unusable) {
+      reason <- if (unconverged) {
+        "The bridge estimate did not converge. Inspect bridge_sampler() diagnostics or increase 'maxiter'."
+      } else {
+        "The bridge estimate failed sampling adequacy checks. Inspect bridge_sampler() diagnostics or refit."
+      }
+      stop(errorCondition(
+        reason,
+        class = c(if (unconverged) "BayesTools_marglik_unconverged", "BayesTools_marglik_unusable",
+                  "bt_bridge_error", "bt_error"),
+        call = NULL))
+    }
+    x <- x$logml
+  }
   if (!is.numeric(x) || !is.null(dim(x)) || !length(x) || any(!is.finite(x))) {
     .bridge_error("Use finite log marginal likelihoods or completed bridges.")
   }

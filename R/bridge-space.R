@@ -33,7 +33,10 @@
       x[, j] <- hi - exp(v)
     }
     if (any(!is.finite(x[, j]) | x[, j] <= lo | x[, j] >= hi)) {
-      .bridge_error(paste("The bridge proposal cannot be represented inside the support of", colnames(z)[j]))
+      stop(errorCondition(
+        paste("The bridge proposal cannot be represented inside the support of", colnames(z)[j]),
+        class = c("BayesTools_bridge_boundary_representation", "bt_bridge_error", "bt_error"),
+        coordinate = colnames(z)[j], call = NULL))
     }
   }
   x

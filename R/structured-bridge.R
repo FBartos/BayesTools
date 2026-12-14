@@ -36,15 +36,25 @@
         sticks <- u$shares[-length(u$shares)]
         if (!sticks[1L] %in% names(free)) {
           alpha <- plan$allocations[[u$split]]$alpha
-          parts <- physical[, u$shares, drop = FALSE]
-          if (any(!is.finite(parts) | parts <= 0) || any(abs(rowSums(parts) - 1) > 1e-10)) {
-            .bridge_error("Ordered shares need to be strictly inside the simplex.")
-          }
-          for (j in seq_along(sticks)) {
-            tail <- (j + 1L):length(alpha)
-            free[[sticks[j]]] <- prior("beta", list(alpha[j], sum(alpha[tail])))
-            values[[sticks[j]]] <- log(parts[, j]) - log(rowSums(parts[, tail, drop = FALSE]))
-            mapping$sticks <- c(mapping$sticks,sticks[j])
+          stored_logits <- u$logits
+          if (!is.null(stored_logits) && all(stored_logits %in% colnames(physical))) {
+            for (j in seq_along(sticks)) {
+              tail <- (j + 1L):length(alpha)
+              free[[sticks[j]]] <- prior("beta", list(alpha[j], sum(alpha[tail])))
+              values[[sticks[j]]] <- physical[, stored_logits[j]]
+              mapping$sticks <- c(mapping$sticks, sticks[j])
+            }
+          } else {
+            parts <- physical[, u$shares, drop = FALSE]
+            if (any(!is.finite(parts) | parts <= 0) || any(abs(rowSums(parts) - 1) > 1e-10)) {
+              .bridge_error("Ordered shares need to be strictly inside the simplex.")
+            }
+            for (j in seq_along(sticks)) {
+              tail <- (j + 1L):length(alpha)
+              free[[sticks[j]]] <- prior("beta", list(alpha[j], sum(alpha[tail])))
+              values[[sticks[j]]] <- log(parts[, j]) - log(rowSums(parts[, tail, drop = FALSE]))
+              mapping$sticks <- c(mapping$sticks, sticks[j])
+            }
           }
         }
       }

@@ -67,6 +67,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   # deterministic alias, point or compound law is never a scalar site.
   sites <- list()
   logit_nodes <- character()
+  branch_logits <- list()
   mixtures <- list()
   declare <- function(law, node, id, index, state) {
     if (!inherits(law,"bt_mixture")) return(bt_law_jags(law,node))
@@ -115,7 +116,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
         code <- c(code, sprintf("%s <- %s",nodes[j],nodes[match(aliases[[id]],ids)]))
       } else if (!all(gated)) {
         law <- priors[[id]]
-        if (!length(nulls) && .sparse_beta(law)) {
+        if (.sparse_beta(law)) {
           # The gamma sum integrates to one independently of the ratio.
           # Save the logit directly, even when the reported probability
           # rounds to one. Its complement cannot be recovered afterwards.
@@ -130,16 +131,31 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       } else {
         on <- paste0("bton", j)
         off <- paste0("btoff", j)
-        register(on,id,priors[[id]],gate,1L)
-        register(off,id,nulls[[id]],gate,0L)
-        code <- c(code, declare(priors[[id]], on, id, j, "on"),
-                  declare(nulls[[id]], off, id, j, "off"),
-                  sprintf("%s <- %s * %s + (1 - %s) * %s", nodes[j], gate, on, gate, off))
+        if (.sparse_beta(priors[[id]])) {
+          base <- paste0("btOnOdds", j)
+          branch_logits[[id]]$on <- base
+          code <- c(code, .beta_logit_code(base, priors[[id]]),
+                    sprintf("%s <- ilogit(%s)", on, base))
+        } else {
+          register(on,id,priors[[id]],gate,1L)
+          code <- c(code, declare(priors[[id]], on, id, j, "on"))
+        }
+        if (.sparse_beta(nulls[[id]])) {
+          base <- paste0("btOffOdds", j)
+          branch_logits[[id]]$off <- base
+          code <- c(code, .beta_logit_code(base, nulls[[id]]),
+                    sprintf("%s <- ilogit(%s)", off, base))
+        } else {
+          register(off,id,nulls[[id]],gate,0L)
+          code <- c(code, declare(nulls[[id]], off, id, j, "off"))
+        }
+        code <- c(code, sprintf("%s <- %s * %s + (1 - %s) * %s", nodes[j], gate, on, gate, off))
       }
     }
   }
   bindings <- c(setNames(nodes, ids), derived)
-  monitor <- c(unname(bindings), unname(gates), unname(logit_nodes), unlist(mixtures,use.names=FALSE))
+  monitor <- c(unname(bindings), unname(gates), unname(logit_nodes),
+               unlist(branch_logits, use.names = FALSE), unlist(mixtures, use.names = FALSE))
   if (anyDuplicated(monitor) || any(monitor %in% names(data))) .model_stop("Duplicate model binding.")
   body <- sub("^\\s*model\\s*\\{", "", syntax)
   program <- paste(c("model {", code, body), collapse = "\n")
@@ -164,7 +180,8 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     }
     replay <- list(program=paste(c("model {",input,equations,"}"),collapse="\n"),data=observed_data)
   }
-  bt_record("bt_model", list(program = program, data = data, priors = priors, replay = replay, logit_nodes = logit_nodes, mixtures = mixtures,
+  bt_record("bt_model", list(program = program, data = data, priors = priors, replay = replay,
+    logit_nodes = logit_nodes, branch_logits = branch_logits, mixtures = mixtures,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,

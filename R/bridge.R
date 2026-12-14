@@ -114,7 +114,8 @@
   if (length(bridge$converged) == repetitions) within <- within & bridge$converged
   details <- data.frame(repetition = seq_len(repetitions), logml = bridge$logml, niter = iterations,
                         within_maxiter = within, success = is.finite(bridge$logml))
-  for (field in c("converged", "residual", "overlap", "overlap_count", "posterior_ess",
+  for (field in c("converged", "root_converged", "overlap_adequate", "sampling_adequate",
+                  "usable_evidence", "residual", "overlap", "overlap_count", "posterior_ess",
                   "mcse_logml", "cv", "percentage")) {
     if (!is.null(bridge[[field]])) details[[field]] <- bridge[[field]]
   }
@@ -137,7 +138,17 @@
       class = c("BayesTools_marglik_iteration_limit", "BayesTools_marglik_diagnostic"),
       repetitions = details[which(!details$within_maxiter), , drop = FALSE], maxiter = maxiter, call = NULL))
   }
-  list(success = TRUE, iteration_limit_exceeded = exceeded, repetitions = details)
+  inadequate <- is.logical(details$sampling_adequate) && any(!details$sampling_adequate)
+  if (isTRUE(inadequate) && !isTRUE(exceeded)) {
+    warning(warningCondition(
+      "Bridge sampling posterior exploration is inadequate (low effective sample size or missing chain coverage). Refit with longer chains or check mixing.",
+      class = c("BayesTools_marglik_sampling_inadequate", "BayesTools_marglik_diagnostic"),
+      repetitions = details[which(!details$sampling_adequate), , drop = FALSE], call = NULL))
+  }
+  list(success = TRUE, iteration_limit_exceeded = exceeded,
+       sampling_adequate = !isTRUE(inadequate),
+       usable_evidence = !isTRUE(exceeded) && !isTRUE(inadequate) && all(details$converged),
+       repetitions = details)
 }
 
 .bridge_split <- function(chain) {
@@ -231,7 +242,8 @@ bt_bridge_draws <- function(draws, log_target, ..., lower = NULL, upper = NULL,
     if (!is.finite(value)) .bridge_error("The exact likelihood must have finite logarithm.")
     return(list(logml = value, bridge = NULL, method = "exact", seed = seed, source = source,
                 integrated_auxiliary = integrated_auxiliary, success = TRUE, converged = TRUE,
-                iteration_limit_exceeded = FALSE))
+                root_converged = TRUE, overlap_adequate = TRUE, sampling_adequate = TRUE,
+                usable_evidence = TRUE, iteration_limit_exceeded = FALSE))
   }
 
   split <- .bridge_split(chain)
@@ -263,5 +275,5 @@ bt_bridge_draws <- function(draws, log_target, ..., lower = NULL, upper = NULL,
   class(record) <- c("bt_bridge_result", if (repetitions == 1L) "bridge" else "bridge_list", "list")
   c(list(logml = stats::median(record$logml), bridge = record, method = method, seed = seed,
          source = source, integrated_auxiliary = integrated_auxiliary,
-         converged = all(record$converged)), info)
+         converged = all(record$converged), root_converged = all(record$root_converged)), info)
 }

@@ -88,6 +88,11 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
   if (!is.matrix(Z) || !is.numeric(Z) || any(!is.finite(Z)) || !ncol(Z) ||
       !is.matrix(groups) || !identical(dim(groups),rep(nrow(Z),2L)) || !isSymmetric(groups) ||
       any(!is.finite(groups))) .model_stop("Invalid random coefficient design or group covariance.")
+  ev <- eigen(groups, symmetric = TRUE, only.values = TRUE)$values
+  tol <- -64 * max(1, nrow(groups)) * .Machine$double.eps * max(1, max(ev))
+  if (min(ev) < tol) {
+    .model_stop("The group covariance matrix must be positive semidefinite.")
+  }
   structure <- match.arg(structure,c("us","diag","id","cs","hcs","ar","har","car"))
   p <- ncol(Z)
   if (!.valid_ids(labels) || length(labels) != p) .model_stop("Missing random coefficient identities.")
@@ -224,9 +229,14 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 }
 
 bt_covariance_at <- function(plan, draws) {
-  if (!inherits(plan,"bt_covariance") || !is.matrix(draws) ||
-      !all(names(plan$laws) %in% colnames(draws))) .model_stop("Missing covariance coordinates.")
-  env <- as.list(as.data.frame(draws[,names(plan$laws),drop=FALSE]))
+  if (!inherits(plan,"bt_covariance") || !is.matrix(draws) || !is.numeric(draws) ||
+      is.null(colnames(draws)) || anyDuplicated(colnames(draws)) ||
+      !all(names(plan$laws) %in% colnames(draws))) {
+    .model_stop("Missing or ambiguous covariance coordinates.")
+  }
+  needed <- draws[, names(plan$laws), drop = FALSE]
+  if (any(!is.finite(needed))) .model_stop("Covariance draw coordinates must be finite.")
+  env <- as.list(as.data.frame(needed))
   evaluate <- function(x) {
     values <- eval(x,env,baseenv())
     if (length(values)==1L) rep(values,nrow(draws)) else values

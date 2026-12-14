@@ -550,6 +550,61 @@ bt_cdf <- function(law, x) {
   out
 }
 
+.law_log_tails <- function(law, x) {
+  ctx <- .law_context(law)
+  .law_values(x)
+  n <- length(x)
+  if (ctx$point) {
+    at_or_above <- x >= ctx$lower
+    return(list(
+      log_lower = ifelse(at_or_above, 0, -Inf),
+      log_upper = ifelse(at_or_above, -Inf, 0)
+    ))
+  }
+  log_lo <- rep(-Inf, n)
+  log_hi <- rep(-Inf, n)
+  log_lo[x >= law$upper] <- 0
+  log_hi[x <= law$lower] <- 0
+  keep <- x > law$lower & x < law$upper
+  if (any(keep)) {
+    if (!is.null(ctx$map)) {
+      mapped <- .law_log_tails(ctx$map$base, .correlation_inverse(ctx$map, x[keep]))
+      log_lo[keep] <- mapped$log_lower
+      log_hi[keep] <- mapped$log_upper
+      return(list(log_lower = log_lo, log_upper = log_hi))
+    }
+    xk <- x[keep]
+    lp_lo <- .law_tail(ctx$spec, ctx$p, xk, TRUE)
+    lp_hi <- .law_tail(ctx$spec, ctx$p, xk, FALSE)
+    s_lo <- if (law$lower == ctx$support[1L]) 0 else .law_tail(ctx$spec, ctx$p, law$lower, FALSE)
+    f_hi <- if (law$upper == ctx$support[2L]) 0 else .law_tail(ctx$spec, ctx$p, law$upper, TRUE)
+    left_half <- lp_lo <= log(.5)
+    num_lo <- numeric(length(xk))
+    num_hi <- numeric(length(xk))
+    if (any(left_half)) {
+      num_lo[left_half] <- .law_logdiff(lp_lo[left_half], ctx$left)
+      num_hi[left_half] <- .law_logdiff(f_hi, lp_lo[left_half])
+    }
+    if (any(!left_half)) {
+      num_lo[!left_half] <- .law_logdiff(s_lo, lp_hi[!left_half])
+      num_hi[!left_half] <- .law_logdiff(lp_hi[!left_half], ctx$right)
+    }
+    lo_val <- pmin(0, num_lo - ctx$log_mass)
+    hi_val <- pmin(0, num_hi - ctx$log_mass)
+    if (law$distribution %in% c("moment", "invmoment") && ctx$left == ctx$right) {
+      center <- xk == ctx$p$location
+      lo_val[center] <- log(.5)
+      hi_val[center] <- log(.5)
+    }
+    if (anyNA(lo_val) || anyNA(hi_val)) {
+      .law_error("The conditional log tail probability cannot be resolved. Check the prior scale.")
+    }
+    log_lo[keep] <- lo_val
+    log_hi[keep] <- hi_val
+  }
+  list(log_lower = log_lo, log_upper = log_hi)
+}
+
 bt_quantile <- function(law, p) {
   if (inherits(law,"bt_mixture")) return(.mixture_quantile(law,p))
   ctx <- .law_context(law)

@@ -306,12 +306,39 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors)
     shares <- recipe$allocations[[k]]
     if (is.numeric(shares)) next
     size <- length(shares$alpha)
-    data[[paste0("bsAlpha", k)]] <- shares$alpha
-    code <- c(code, sprintf("bsSplit%d[1:%d] ~ ddirch(bsAlpha%d[])", k, size, k))
-    for (j in seq_len(size)) {
-      node <- sprintf("bsShare%dC%d", k, j)
-      code <- c(code, sprintf("%s <- bsSplit%d[%d]", node, k, j))
-      monitor[sprintf("ordered_share_%d[%d]", k, j)] <- node
+    if (min(shares$alpha) < .5) {
+      # Sparse Dirichlet shares can round to zero/one on the physical scale.
+      # Sample independent stick-breaking Beta logits via shape augmentation.
+      for (j in seq_len(size - 1L)) {
+        logit_node <- sprintf("bsStickLogit%dC%d", k, j)
+        stick_law <- prior("beta", list(shares$alpha[j], sum(shares$alpha[(j + 1L):size])))
+        code <- c(code, .beta_logit_code(logit_node, stick_law))
+        monitor[sprintf("ordered_logit_%d[%d]", k, j)] <- logit_node
+        share_node <- sprintf("bsShare%dC%d", k, j)
+        rem_node <- sprintf("bsRem%dC%d", k, j)
+        if (j == 1L) {
+          code <- c(code,
+                    sprintf("%s <- ilogit(%s)", share_node, logit_node),
+                    sprintf("%s <- ilogit(-(%s))", rem_node, logit_node))
+        } else {
+          prev_rem <- sprintf("bsRem%dC%d", k, j - 1L)
+          code <- c(code,
+                    sprintf("%s <- %s * ilogit(%s)", share_node, prev_rem, logit_node),
+                    sprintf("%s <- %s * ilogit(-(%s))", rem_node, prev_rem, logit_node))
+        }
+        monitor[sprintf("ordered_share_%d[%d]", k, j)] <- share_node
+      }
+      last_share <- sprintf("bsShare%dC%d", k, size)
+      code <- c(code, sprintf("%s <- bsRem%dC%d", last_share, k, size - 1L))
+      monitor[sprintf("ordered_share_%d[%d]", k, size)] <- last_share
+    } else {
+      data[[paste0("bsAlpha", k)]] <- shares$alpha
+      code <- c(code, sprintf("bsSplit%d[1:%d] ~ ddirch(bsAlpha%d[])", k, size, k))
+      for (j in seq_len(size)) {
+        node <- sprintf("bsShare%dC%d", k, j)
+        code <- c(code, sprintf("%s <- bsSplit%d[%d]", node, k, j))
+        monitor[sprintf("ordered_share_%d[%d]", k, j)] <- node
+      }
     }
   }
   for (i in seq_along(recipe$units)) {
@@ -334,6 +361,9 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors)
         split <- vapply(shares, .law_number, "")
       } else {
         unit$shares <- sprintf("ordered_share_%d[%d]", unit$owner, seq_len(size))
+        if (min(shares$alpha) < .5) {
+          unit$logits <- sprintf("ordered_logit_%d[%d]", unit$owner, seq_len(size - 1L))
+        }
         split <- monitor[unit$shares]
       }
       code <- c(code, sprintf("%s <- %s * %s", nodes[unit$ids], total, split))
