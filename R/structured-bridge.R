@@ -3,16 +3,21 @@
 # independent beta draws of the fraction of the remaining mass. Thus all
 # bridge dimensions have normalized scalar priors, with no density on the
 # redundant last coordinate or additional Jacobian in the likelihood.
-.structured_bridge <- function(plan, laws, block, physical) {
+.structured_bridge <- function(plan, laws, block, physical, active_units = NULL) {
   ids <- names(laws)
   if (any(names(plan$monitor) %in% ids)) {
     .bridge_error("A structured monitor overlaps an additional bridge dimension.")
   }
-  keep <- setdiff(ids, plan$ids)
+  if (is.null(active_units)) active_units <- seq_along(plan$units)
+  active_struct_ids <- unique(unlist(lapply(plan$units[active_units], function(u) u$ids), use.names = FALSE))
+  keep <- setdiff(ids, active_struct_ids)
   free <- laws[keep]
   values <- setNames(lapply(keep, function(id) block[, id]), keep)
   mapping <- list(output = ids, ordered = list(), regularized = list())
-  for (k in names(plan$globals)) {
+  active_owners <- unique(unlist(lapply(plan$units[active_units], function(u) {
+    if (u$law$distribution != "ordered") as.character(u$owner) else character()
+  }), use.names = FALSE))
+  for (k in intersect(names(plan$globals), active_owners)) {
     owner <- plan$globals[[k]]
     global <- paste0("regularization_scale[", k, "]")
     free[[global]] <- if (is.numeric(owner$scale)) prior("point", list(owner$scale)) else owner$scale
@@ -23,7 +28,7 @@
       values[[slab]] <- physical[, slab]
     }
   }
-  for (i in seq_along(plan$units)) {
+  for (i in active_units) {
     u <- plan$units[[i]]
     law <- u$law
     if (law$distribution == "ordered") {

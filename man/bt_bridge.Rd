@@ -9,10 +9,10 @@ by bridge sampling or evaluate a fully fixed model exactly.
 \usage{
 bt_bridge(fit, log_likelihood = NULL, ..., method = "normal", repetitions = 1L,
   maxiter = 10000L, cores = 1L, silent = TRUE, seed = NULL, extra = NULL,
-  integrated_auxiliary = character())
+  integrated_auxiliary = character(), discrete = NULL)
 }
 \arguments{
-\item{fit}{A current \code{\link{bt_fit}()} result without inclusion gates.}
+\item{fit}{A current \code{\link{bt_fit}()} result, either a single model or a product-space model with inclusion gates or scalar mixtures.}
 \item{log_likelihood}{A function of a named vector in the declared
 parameterization, followed by any supplied arguments. Return one natural log
 joint likelihood, including normalizing constants and omitting prior densities.
@@ -38,6 +38,10 @@ scale, without dividing rounded cumulative weights.}
 integrated out in the supplied likelihood. That likelihood must include
 the entire normalized prior integral over these variables. Their draws
 and densities are omitted from the bridge.}
+\item{discrete}{Optional list describing domain-level discrete model states for
+product-space bridge sampling: \code{state} (per-draw state labels),
+\code{log_prior} (named normalized log prior probabilities), and optional
+\code{extra(state_key, rows, physical)} returning per-state extra coordinates.}
 }
 \details{
 For an ungated sparse beta coordinate with a shape below one half, the

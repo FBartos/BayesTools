@@ -116,7 +116,7 @@
                         within_maxiter = within, success = is.finite(bridge$logml))
   for (field in c("converged", "root_converged", "overlap_adequate", "sampling_adequate",
                   "usable_evidence", "residual", "overlap", "overlap_count", "posterior_ess",
-                  "mcse_logml", "cv", "percentage")) {
+                  "mcse_logml", "coverage_rate", "cv", "percentage")) {
     if (!is.null(bridge[[field]])) details[[field]] <- bridge[[field]]
   }
   if (any(!details$success)) {
@@ -164,8 +164,20 @@
 
 bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repetitions = 1L,
                       maxiter = 10000L, cores = 1L, silent = TRUE, seed = NULL, extra = NULL,
-                      integrated_auxiliary = character()) {
+                      integrated_auxiliary = character(), discrete = NULL) {
   .require_fit(fit)
+  product_space <- length(fit$model$gates) > 0L || length(fit$model$mixtures) > 0L || !is.null(discrete)
+  if (product_space) {
+    if (is.null(log_likelihood)) {
+      if (!is.null(extra) || length(integrated_auxiliary) || !is.null(discrete)) {
+        .bridge_error("An extra coordinate, discrete state, or integrated auxiliary requires an explicit log likelihood.")
+      }
+      log_likelihood <- .jags_physical_target(fit)
+    }
+    return(.bridge_product_estimate(fit, log_likelihood, list(...), method, repetitions,
+                                    maxiter, cores, silent, seed, extra,
+                                    integrated_auxiliary, discrete))
+  }
   if (is.null(log_likelihood)) {
     if (!is.null(extra) || length(integrated_auxiliary)) {
       .bridge_error("An extra coordinate or integrated auxiliary requires an explicit log likelihood.")

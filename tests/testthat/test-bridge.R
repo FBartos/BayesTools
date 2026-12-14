@@ -43,8 +43,11 @@ test_that("a fixed model has an exact likelihood and no proposal", {
   mixture <- bt_model("model { y ~ dnorm(mu, 1) }", list(y = -.1),
                       list(mu = prior("normal", list(0, .5))),
                       nulls = list(mu = prior("point", list(0))))
-  averaged <- bt_fit(mixture, chains = 1L, sample = 80L, burnin = 50L, adapt = 100L, seed = 7L)
-  expect_error(bt_bridge(averaged, f), class = "bt_bridge_error")
+  averaged <- bt_fit(mixture, chains = 2L, sample = 600L, burnin = 100L, adapt = 100L, seed = 7L)
+  exact_avg <- log(0.5 * dnorm(-.1, 0, sqrt(1 + .5^2)) + 0.5 * dnorm(-.1, 0, 1))
+  res_avg <- bt_bridge(averaged, f, seed = 7L)
+  expect_true(isTRUE(res_avg$product_space))
+  expect_lt(abs(res_avg$logml - exact_avg), max(0.05, 4 * res_avg$bridge$mcse_logml))
 })
 
 test_that("regression evidence retains the original full likelihood", {

@@ -100,3 +100,44 @@ bt_jags_target <- function(fit) {
   attr(score, "bt_batch") <- .target_function(recipe)
   score
 }
+
+# Physical-coordinate JAGS likelihood target for gated or mixture models.
+# Evaluates observation densities at any physical parameter vector without
+# compiling prior gates or mixture selectors into the target graph.
+.jags_physical_target <- function(fit) {
+  .require_fit(fit)
+  model <- fit$model
+  source <- model$physical_replay
+  if (is.null(source)) {
+    .target_error("No physical likelihood replay graph is available for this product-space model.")
+  }
+  execution <- .engine_validate(fit$execution)
+  if (!identical(execution$program, model$program) ||
+      !identical(execution$data, .engine_arrays(model$data, "data"))) {
+    .target_error("The fitted model and the executed graph differ. Refit the model.")
+  }
+  laws <- c(model$priors[setdiff(names(model$priors), names(model$aliases))], model$auxiliary)
+  same_point <- vapply(names(laws), function(id) {
+    laws[[id]]$distribution == "point" &&
+      (!id %in% names(model$nulls) || (model$nulls[[id]]$distribution == "point" &&
+        identical(laws[[id]]$parameters$location, model$nulls[[id]]$parameters$location)))
+  }, logical(1))
+  fixed <- vapply(laws[same_point], function(law) law$parameters$location, 0)
+  free <- names(laws)[!same_point]
+  nodes <- unname(model$bindings[free])
+  if (length(nodes) && !.valid_ids(nodes)) .target_error("Invalid JAGS target coordinates.")
+  initial <- if (length(nodes)) {
+    values <- as.numeric(execution$chains[[1L]][1L, nodes])
+    setNames(as.list(values), nodes)
+  } else list()
+  recipe <- list(program = source$program, data = .engine_arrays(source$data, "data"),
+                 modules = execution$modules, initial = initial, nodes = nodes,
+                 free = free, fixed = fixed, aliases = model$aliases,
+                 allowed = c(names(laws), names(model$aliases)),
+                 lower = setNames(rep(-Inf, length(free)), free),
+                 upper = setNames(rep(Inf, length(free)), free))
+  .open_target(recipe)
+  score <- .target_function(recipe)
+  attr(score, "bt_batch") <- .target_function(recipe)
+  score
+}

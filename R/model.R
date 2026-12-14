@@ -163,24 +163,43 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   # score the identical observation equations in a graph whose inputs
   # are those coordinates. Keep the prior graph out of this target.
   replay <- NULL
-  laws <- c(priors,auxiliary)
-  direct <- vapply(laws,function(law) law$distribution=="point" || .direct_site(law),logical(1))
-  if (!length(gates) && (!all(direct) || length(auxiliary_charts) || length(logit_nodes))) {
-    equations <- if (is.null(likelihood_body)) sub("\\}\\s*$","",body) else likelihood_body
-    input <- vapply(names(laws),function(id) {
+  physical_replay <- NULL
+  laws <- c(priors, auxiliary)
+  direct <- vapply(laws, function(law) law$distribution == "point" || .direct_site(law), logical(1))
+  if (!length(gates) && !length(mixtures) && (!all(direct) || length(auxiliary_charts) || length(logit_nodes))) {
+    equations <- if (is.null(likelihood_body)) sub("\\}\\s*$", "", body) else likelihood_body
+    input <- vapply(names(laws), function(id) {
       node <- bindings[[id]]
-      if (id %in% names(aliases)) return(paste(node,"<-",bindings[[aliases[[id]]]]))
-      if (laws[[id]]$distribution=="point") return(bt_law_jags(laws[[id]],node))
+      if (id %in% names(aliases)) return(paste(node, "<-", bindings[[aliases[[id]]]]))
+      if (laws[[id]]$distribution == "point") return(bt_law_jags(laws[[id]], node))
       # A writable scalar node. Its own density is never evaluated.
-      paste(node,"~ dnorm(0,1)")
-    },"")
+      paste(node, "~ dnorm(0,1)")
+    }, "")
     for (id in names(auxiliary_charts)) {
       chart <- auxiliary_charts[[id]]
-      input <- c(input,sprintf("%s <- %s + %s * %s",chart$node,chart$mean,chart$sd,bindings[[id]]))
+      input <- c(input, sprintf("%s <- %s + %s * %s", chart$node, chart$mean, chart$sd, bindings[[id]]))
     }
-    replay <- list(program=paste(c("model {",input,equations,"}"),collapse="\n"),data=observed_data)
+    replay <- list(program = paste(c("model {", input, equations, "}"), collapse = "\n"), data = observed_data)
+  }
+  if (length(gates) || length(mixtures)) {
+    equations <- if (is.null(likelihood_body)) sub("\\}\\s*$", "", body) else likelihood_body
+    input <- vapply(names(laws), function(id) {
+      node <- bindings[[id]]
+      if (id %in% names(aliases)) return(paste(node, "<-", bindings[[aliases[[id]]]]))
+      same_point <- laws[[id]]$distribution == "point" &&
+        (!id %in% names(nulls) || (nulls[[id]]$distribution == "point" &&
+          identical(laws[[id]]$parameters$location, nulls[[id]]$parameters$location)))
+      if (same_point) return(bt_law_jags(laws[[id]], node))
+      paste(node, "~ dnorm(0,1)")
+    }, "")
+    for (id in names(auxiliary_charts)) {
+      chart <- auxiliary_charts[[id]]
+      input <- c(input, sprintf("%s <- %s + %s * %s", chart$node, chart$mean, chart$sd, bindings[[id]]))
+    }
+    physical_replay <- list(program = paste(c("model {", input, equations, "}"), collapse = "\n"), data = observed_data)
   }
   bt_record("bt_model", list(program = program, data = data, priors = priors, replay = replay,
+    physical_replay = physical_replay,
     logit_nodes = logit_nodes, branch_logits = branch_logits, mixtures = mixtures,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
