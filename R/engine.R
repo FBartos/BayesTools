@@ -148,7 +148,8 @@
     )
     states <- model$state(internal = TRUE)
     .engine_check_block(chains, states, n, sample, thin)
-    list(chains = chains, end_state = states, adapted = adapted)
+    list(chains = chains, end_state = states, adapted = adapted,
+         samplers = rjags::list.samplers(model))
   }, error = function(e) {
     if (inherits(e, "bt_engine_error")) stop(e)
     .engine_error(conditionMessage(e), "backend")
@@ -170,20 +171,47 @@
   invisible(NULL)
 }
 
-.sample_chains <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores, modules) {
+# Execution hooks belong to the current process. The run carries only
+# optional disposable acceleration data, never code, handles or paths.
+.sample_chains <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent,
+                           cores, modules, worker_output, module_control, previous = NULL) {
   .load_jags_packages(modules)
   count <- min(.engine_count(cores, "cores", 1L), length(initial))
-  if (count == 1L) return(.engine_sample(program, data, monitor, initial, sample, burnin, adapt, thin, silent))
-  workers <- parallel::makePSOCKcluster(count)
+  if (!is.character(worker_output) || length(worker_output) != 1L || is.na(worker_output) ||
+      (nzchar(worker_output) && (!dir.exists(dirname(worker_output)) || dir.exists(worker_output)))) {
+    .engine_error("Specify an output file in an existing directory or an empty string.")
+  }
+  if (!is.null(module_control)) {
+    if (!is.list(module_control) || !is.function(module_control$begin) ||
+        !is.function(module_control$end)) .engine_error("Invalid module lifecycle.")
+    states <- vector("list", count)
+    for (i in seq_along(previous)) {
+      j <- (i - 1L) %% count + 1L
+      states[[j]] <- c(states[[j]], previous[i])
+    }
+  }
+  if (count == 1L) {
+    if (!is.null(module_control)) module_control$begin(states[[1L]], module_control$config, count)
+    block <- .engine_sample(program, data, monitor, initial, sample, burnin, adapt, thin, silent)
+    if (!is.null(module_control)) block$module_state <- list(module_control$end(module_control$config))
+    return(block)
+  }
+  workers <- if (nzchar(worker_output)) parallel::makePSOCKcluster(count, outfile = worker_output) else
+    parallel::makePSOCKcluster(count)
   on.exit(parallel::stopCluster(workers))
   parallel::clusterCall(workers, function(paths) { .libPaths(paths); NULL }, .libPaths())
   if (length(modules)) parallel::clusterCall(workers, .load_jags_packages, modules)
+  if (!is.null(module_control)) {
+    parallel::clusterApply(workers, states, module_control$begin, module_control$config, count)
+  }
   blocks <- parallel::parLapply(workers, initial, .single_chain, program = program,
     data = data, monitor = monitor, sample = sample, burnin = burnin, adapt = adapt, thin = thin)
   adapted <- all(vapply(blocks, function(block) block$adapted, logical(1)))
   if (!adapted && adapt > 0) warning(warningCondition("JAGS adaptation was incomplete.",
     class = "bt_engine_adaptation_warning", call = NULL))
-  list(chains = coda::mcmc.list(lapply(blocks, function(block) block$chains[[1L]])),
+  state <- if (!is.null(module_control)) parallel::clusterCall(workers,module_control$end,module_control$config)
+  list(samplers = blocks[[1L]]$samplers, module_state = state,
+       chains = coda::mcmc.list(lapply(blocks, function(block) block$chains[[1L]])),
        end_state = lapply(blocks, function(block) block$end_state[[1L]]), adapted = adapted)
 }
 
@@ -217,7 +245,8 @@
 # skips adaptation for samplers that require none. Public iteration labels
 # reserve the requested warm-up interval in either case.
 bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin = 2000L,
-                   adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L, modules = character()) {
+                   adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L, modules = character(),
+                   worker_output = "", module_control = NULL) {
   if (!is.character(program) || length(program) != 1L || is.na(program) || !nzchar(trimws(program))) {
     .engine_error("Supply one nonempty JAGS model program.")
   }
@@ -248,7 +277,7 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
     if (!requireNamespace(pkg, quietly = TRUE)) .engine_error(paste("Install the module package", pkg))
     as.character(getNamespaceVersion(pkg))
   }, character(1))
-  block <- .sample_chains(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores, modules)
+  block <- .sample_chains(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores, modules, worker_output, module_control)
   first <- (as.double(adapt) + burnin) * thin + 1
   draws <- coda::mcmc.list(lapply(block$chains, function(chain) {
     coda::mcmc(as.matrix(chain), start = first, thin = thin)
@@ -256,10 +285,12 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
   .engine_stamp(list(version = 1L, backend = backend, program = program, data = data, monitor = monitor,
                      chains = draws, end_state = block$end_state, sample = sample, burnin = burnin,
                      adapt = adapt, adapted = block$adapted, thin = thin, seed = seed, silent = silent,
-                     extensions = list(), modules = modules))
+                     extensions = list(), modules = modules, samplers = block$samplers,
+                     module_state = block$module_state))
 }
 
-bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL) {
+bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL,
+                      worker_output = "", module_control = NULL) {
   record <- .engine_validate(run)
   if (!is.null(silent)) {
     if (!isTRUE(silent) && !isFALSE(silent)) .engine_error("Supply TRUE or FALSE for 'silent'.")
@@ -274,7 +305,8 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
     .engine_error("The extended iteration numbers exceed the integer limit.")
   }
   block <- .sample_chains(record$program, record$data, record$monitor, record$end_state,
-                          sample, 0L, adapt, record$thin, record$silent, cores, record$modules)
+                          sample, 0L, adapt, record$thin, record$silent, cores, record$modules,
+                          worker_output, module_control, record$module_state)
   n <- length(record$chains)
   .engine_check_block(block$chains, block$end_state, n, sample, record$thin,
                       colnames(record$chains[[1L]]))
@@ -288,6 +320,8 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
     if (!discard_previous) values <- rbind(as.matrix(record$chains[[i]]), values)
     coda::mcmc(values, start = first, thin = record$thin)
   }))
+  record$samplers <- block$samplers
+  record$module_state <- block$module_state
   record$sample <- as.integer(total)
   record$end_state <- block$end_state
   record$extensions[[length(record$extensions) + 1L]] <- list(

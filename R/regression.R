@@ -87,7 +87,12 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
     id <- design$ids[j]
     factors <- intersect(names(design$contrast), design$variables[design$columns[j, ] > 0L])
     for (law in list(priors[[id]], nulls[[id]])) {
-      if (!inherits(law,"structured_law") && !is.null(law$contrast) && (!length(factors) || !law$contrast %in% design$contrast[factors])) {
+      term <- design$terms[j]
+      assigned <- design$term_contrast[[term]]
+      if (length(design$promoted[[term]])) assigned <- c(assigned, "treatment")
+      if (!inherits(law,"structured_law") && !is.null(law$contrast) &&
+          !(law$distribution == "point" && law$lower == 0) &&
+          (!length(factors) || !law$contrast %in% assigned)) {
         .model_stop(paste("The factor coding for", id, "does not agree with its fitted design."))
       }
     }

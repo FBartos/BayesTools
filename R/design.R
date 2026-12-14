@@ -58,7 +58,7 @@
     parts <- c(list(character()), parts)
   }
   if (!length(labels)) .design_stop("The formula has no design columns.")
-  list(variables = variables, labels = labels, parts = parts)
+  list(variables = variables, labels = labels, parts = parts, factors = attr(parsed, "factors"))
 }
 
 .design_contrasts <- function(levels, contrast) {
@@ -95,10 +95,12 @@
   sweep(unname(stats::contr.helmert(k)), 2L, sqrt(j * (j + 1) * diagonal), "/")
 }
 
-.design_layout <- function(spec, codes, prefix) {
+.design_layout <- function(spec, codes, prefix, positions = NULL) {
 
-  blocks <- lapply(spec$parts, function(part) {
+  blocks <- lapply(seq_along(spec$parts), function(j) {
+    part <- spec$parts[[j]]
     axes <- lapply(part, function(v) {
+      if (!is.null(positions) && !is.null(positions[[j]][[v]])) return(positions[[j]][[v]])
       if (is.null(codes[[v]])) 1L else seq_len(ncol(codes[[v]]))
     })
     # As in a model matrix, the first axis varies fastest within a term.
@@ -138,15 +140,18 @@
   out <- matrix(1, nrow(data), length(design$ids), dimnames = list(rownames(data), design$ids))
   for (v in design$variables) {
     x <- data[[v]]
+    if (v %in% design$logical_numeric && is.logical(x)) x <- as.numeric(x)
     rank <- design$columns[, v]
     active <- which(rank != 0L)
     if (v %in% average) {
       # Equal weights over the full Cartesian product factor by axis.
       # Use the structural zero for a centered contrast, so cancellation
       # cannot introduce a spurious inclusion event through roundoff.
-      means <- if (design$contrast[[v]] %in% c("meandif", "orthonormal")) {
-        rep(0, length(active))
-      } else colMeans(design$contrasts[[v]])[rank[active]]
+      means <- colMeans(design$contrasts[[v]])[rank[active]]
+      centered <- vapply(design$terms[active], function(term) {
+        design$term_contrast[[term]][[v]] %in% c("meandif", "orthonormal")
+      }, logical(1))
+      means[centered] <- 0
       values <- matrix(means, nrow(data), length(active), byrow = TRUE)
     } else if (is.null(design$levels[[v]])) {
       if (!.design_numeric(x)) .design_stop(paste("Expected finite numeric values for", v))
@@ -167,14 +172,23 @@
   out
 }
 
-bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif") {
+bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",
+                      formula_parsing = "declared", term_contrasts = NULL, random = FALSE) {
 
   .design_data(data)
   if (!nrow(data)) .design_stop("Training data must contain at least one row.")
   if (length(prefix) != 1L || !.design_names(prefix)) .design_stop("Invalid coefficient prefix.")
   if (!isTRUE(scale) && !isFALSE(scale)) .design_stop("'scale' must be TRUE or FALSE.")
+  if (!is.character(formula_parsing) || length(formula_parsing) != 1L ||
+      !formula_parsing %in% c("declared", "R") || !(isTRUE(random) || isFALSE(random))) {
+    .design_stop("Use formula_parsing = 'declared' or 'R' and a logical random flag.")
+  }
+  if (!is.null(term_contrasts) && formula_parsing != "R") .design_stop("Term overrides require R parsing.")
   spec <- .design_terms(formula, data)
   input <- data[spec$variables]
+  logical_axes <- names(input)[vapply(input, is.logical, logical(1))]
+  logical_numeric <- if (formula_parsing == "R" && scale && !random) logical_axes else character()
+  for (v in logical_numeric) input[[v]] <- as.numeric(input[[v]])
   factor_axes <- vapply(input, .design_categorical, logical(1))
   numeric_axes <- vapply(input, .design_numeric, logical(1))
   invalid <- names(input)[!(factor_axes | numeric_axes)]
@@ -182,7 +196,8 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     .design_stop(paste("Expected complete numeric or categorical columns:", paste(invalid, collapse = ", ")))
   }
   levels <- lapply(input[factor_axes], function(x) {
-    if (is.factor(x)) levels(x) else levels(factor(x))
+    if (formula_parsing == "R" && is.logical(x)) c("FALSE", "TRUE") else
+      if (is.factor(x)) levels(x) else levels(factor(x))
   })
   for (v in names(levels)) {
     if (!length(levels[[v]]) || anyNA(levels[[v]]) || anyNA(input[[v]])) {
@@ -190,8 +205,16 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     }
   }
   coding <- .design_contrasts(levels, contrast)
-  codes <- Map(.design_codes, levels, coding)
-  layout <- .design_layout(spec, codes, prefix)
+  if (formula_parsing == "R") {
+    parsed <- .r_coding(spec, levels, coding, term_contrasts, logical_axes, random)
+    codes <- parsed$codes
+    term_coding <- parsed$terms
+    layout <- .design_layout(spec, codes, prefix, parsed$positions)
+  } else {
+    codes <- Map(.design_codes, levels, coding)
+    term_coding <- setNames(lapply(spec$parts, function(v) coding[intersect(v, names(coding))]), spec$labels)
+    layout <- .design_layout(spec, codes, prefix)
+  }
   continuous <- input[numeric_axes]
   means <- vapply(continuous, mean, numeric(1))
   sds <- vapply(continuous, stats::sd, numeric(1))
@@ -203,11 +226,14 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   # so a prediction never reads a variable from the caller's environment.
   environment(formula) <- baseenv()
   fields <- c(layout, list(formula = formula, prefix = prefix, variables = spec$variables,
+    coding = formula_parsing, term_contrast = term_coding, logical_numeric = logical_numeric,
+    logical_axes = logical_axes, promoted = if (formula_parsing == "R") parsed$promoted else list(),
     levels = levels, contrast = coding, contrasts = codes, means = means, sds = sds,
     center = if (scale) means else 0 * means,
     scale = if (scale) sds else stats::setNames(rep(1, length(means)), names(means)),
     version = 1L))
   fields$matrix <- .design_matrix(fields, data)
+  if (formula_parsing == "R") fields$raw_column_names <- .check_r_matrix(fields, data, spec, random)
   bt_record("bt_design", fields)
 }
 
@@ -293,10 +319,15 @@ bt_basis <- function(design) {
     for (j in active) {
       target <- stats::setNames(design$columns[j, ], design$variables)
       target[[v]] <- 0L
-      rows <- .design_shift_rows(design, target, keys, design$ids[j])
+      if (design$coding == "R") {
+        expansion <- .r_shift(design, target)
+        rows <- expansion$rows
+      } else rows <- .design_shift_rows(design, target, keys, design$ids[j])
       shift <- design$center[[v]] * map[j, ]
       if (!length(rows)) {
         induced <- induced - shift
+      } else if (design$coding == "R") {
+        map[rows, ] <- map[rows, , drop = FALSE] - outer(expansion$weights, shift)
       } else {
         map[rows, ] <- sweep(map[rows, , drop = FALSE], 2L, shift, "-")
       }

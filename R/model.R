@@ -116,9 +116,11 @@ bt_fit <- function(model, ...) {
   .bind_fit(model, execution, 1L)
 }
 
-bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL) {
+bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL,
+                     worker_output = "", module_control = NULL) {
   .require_fit(fit)
-  execution <- bt_extend(fit$execution, sample, adapt, cores, discard_previous, silent)
+  execution <- bt_extend(fit$execution, sample, adapt, cores, discard_previous, silent,
+                         worker_output, module_control)
   .bind_fit(fit$model, execution, fit$generation + 1L)
 }
 
@@ -209,4 +211,14 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
   dimnames(atoms) <- dimnames(values)
   list(values = values, atom = atoms, event = keep, included = inclusion, rows = bt_sample_info(block),
        contributors = contributors)
+}
+
+bt_drop_module_cache <- function(fit) {
+  .require_fit(fit)
+  if (is.null(fit$execution$module_state)) return(fit)
+  record <- .engine_validate(fit$execution)
+  record$module_state <- NULL
+  fields <- as.list.environment(fit, all.names=TRUE)
+  fields$execution <- .engine_stamp(record)
+  bt_record("bt_fit",fields)
 }

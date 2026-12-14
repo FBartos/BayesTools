@@ -83,7 +83,8 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 # mathematical expression built from internal names and numeric constants.
 # Generate JAGS and evaluate in R from those same expressions.
 bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = colnames(Z),
-                           index = NULL, weights = NULL, design = NULL, cor_scale = "cor") {
+                           index = NULL, weights = NULL, design = NULL, cor_scale = "cor",
+                           allocation = NULL) {
   if (!is.matrix(Z) || !is.numeric(Z) || any(!is.finite(Z)) || !ncol(Z) ||
       !is.matrix(groups) || !identical(dim(groups),rep(nrow(Z),2L)) || !isSymmetric(groups) ||
       any(!is.finite(groups))) .model_stop("Invalid random coefficient design or group covariance.")
@@ -91,7 +92,12 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
   p <- ncol(Z)
   if (!.valid_ids(labels) || length(labels) != p) .model_stop("Missing random coefficient identities.")
   heterogeneous <- structure %in% c("us","diag","hcs","har") && p > 1L
-  if (!is.null(weights) && !heterogeneous) .model_stop("Variance shares require distinct SD components.")
+  if ((!is.null(weights) || !is.null(allocation)) && !heterogeneous) {
+    .model_stop("Variance shares require distinct SD components.")
+  }
+  if (!is.null(allocation) && (!inherits(allocation,"bt_allocation") ||
+      allocation$target != "sd_component")) .model_stop("Expected an SD component allocation.")
+  variance_multiplier <- if (identical(allocation$scale, "total_variance")) 1L else p
   if (structure == "car" && (!is.numeric(index) || length(index) != p || any(!is.finite(index)) ||
                              anyDuplicated(index))) .model_stop("Specify distinct numeric distances for CAR.")
   if (inherits(correlation, "bt_lkj") && structure != "us") .model_stop("Use LKJ with an unrestricted matrix.")
@@ -112,7 +118,7 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
     }
     proportions[[p]] <- remaining
   }
-  multipliers <- if (heterogeneous) lapply(proportions,function(w) substitute(sqrt(p*w),list(p=p,w=w))) else one
+  multipliers <- if (heterogeneous) lapply(proportions,function(w) substitute(sqrt(p*w),list(p=variance_multiplier,w=w))) else one
   corr <- matrix(vector("list",p*p),p,p)
   for (j in seq_len(p)) corr[[j,j]] <- 1
   scalar <- NULL
@@ -169,7 +175,8 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
     expressions[[length(expressions)+1L]] <- substitute(a*b*c,list(a=multipliers[[i]],b=multipliers[[j]],c=cij))
   }
   bt_record("bt_covariance",list(laws=laws,kernels=kernels,expressions=expressions,Z=Z,pairs=pairs,design=design,
-    multipliers=multipliers, correlation=corr, labels=labels, type=structure, cor_id=scalar,
+    multipliers=multipliers, variance_multiplier=variance_multiplier, allocation_name=allocation$name,
+    correlation=corr, labels=labels, type=structure, cor_id=scalar,
     cor_label=if (!is.null(scalar) && structure=="us") paste0("rho(",labels[1L],",",labels[2L],")") else "rho"))
 }
 

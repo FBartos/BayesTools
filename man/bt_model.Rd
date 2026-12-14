@@ -3,6 +3,7 @@
 \alias{bt_regression}
 \alias{bt_fit}
 \alias{bt_refit}
+\alias{bt_drop_module_cache}
 \alias{bt_formula_at}
 \alias{bt_contributions}
 \alias{bt_basis_inputs}
@@ -19,7 +20,10 @@ bt_regression(design, likelihood, data, priors, nulls = list(), derived = charac
 
 bt_fit(model, ...)
 
-bt_refit(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL)
+bt_drop_module_cache(fit)
+
+bt_refit(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL,
+    worker_output = "", module_control = NULL)
 
 bt_formula_at(fit, newdata = NULL, coefficients = NULL)
 
@@ -33,6 +37,8 @@ bt_record(type, fields)
 }
 \arguments{
 \item{silent}{Suppress compilation messages. A null value retains the previous setting.}
+\item{worker_output}{Optional log file in an existing directory for parallel worker output. The empty string disables capture.}
+\item{module_control}{Optional list with functions \code{begin(previous, config, workers)} and \code{end(config)} and a configuration named \code{config}. The first function installs process-local acceleration data before model compilation. The second may return serializable cache data for the next run. Supply the hooks again when extending. They must leave the target distribution unchanged.}
 \item{discard_previous}{If true, treat all earlier draws as warm-up. Continue from their terminal states and keep only the new draws.}
 \item{cores}{Number of worker processes for independent chains. One runs sequentially.}
 \item{component_scales}{Alternative to a common \code{scale}. Named list

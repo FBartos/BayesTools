@@ -10,7 +10,8 @@ levels, contrasts, scaling and column order to evaluate new rows or
 express fitted coefficients in the original predictor units.
 }
 \usage{
-bt_design(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif")
+bt_design(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",
+  formula_parsing = "declared", term_contrasts = NULL, random = FALSE)
 
 bt_design_at(design, newdata, average = character())
 
@@ -29,6 +30,14 @@ and logical vectors are categorical. Supply complete predictor values.}
 \item{prefix}{A coefficient name prefix starting with a letter. Names can
 contain letters, digits, underscores and periods. The predictor name
 \code{intercept} and the interaction separator \code{__xXx__} are reserved.}
+\item{formula_parsing}{Use \code{"declared"} for the same factor basis
+across terms or \code{"R"} for the indicator and contrast columns of
+\code{\link[stats]{model.matrix}}.}
+\item{term_contrasts}{Optional named character vector of overrides for
+individual R-coded terms. An independent term codes every categorical
+axis with indicators.}
+\item{random}{Logical. For a random-coefficient design retain one TRUE
+column for each logical predictor, including without an intercept.}
 \item{scale}{A single logical. If true, subtract each continuous predictor's
 training mean and divide by its sample standard deviation before forming
 interactions. Each scaled predictor needs a positive finite standard deviation.}
@@ -61,6 +70,15 @@ random effects are unsupported. The formula expression is retained without
 its calling environment. Prediction uses the resolved columns, so changes
 to the original data or global contrast settings cannot affect the result.
 
+With \code{formula_parsing = "R"}, the first factor in an intercept-free
+formula uses indicators. Omitted lower-order terms can require the same
+axis to use several bases in one formula. For example, \code{~ g + g:x}
+uses contrasts for \code{g} and one slope per level for \code{g:x}.
+The training matrix is checked against R's term assignments. Subsequent
+rows use the frozen column map. Standardized logical predictors in
+fixed formulas use numeric zero and one. Convert unstandardized logical
+predictors to factors when R would expand them to indicators.
+
 The coefficient map expands each standardized product algebraically,
 independently of the rank of the training matrix. For example, centering a
 slope shifts the intercept, and centering a numeric predictor crossed with
@@ -83,7 +101,10 @@ its term. Multiple columns of a term receive one-based suffixes such as
 The record also stores the \code{formula}, \code{prefix}, \code{variables},
 \code{levels}, \code{contrast} names, \code{contrasts} matrices, training
 \code{means} and \code{sds}, applied \code{center} and \code{scale}, and
-the integer coordinate layout \code{columns}.
+the integer coordinate layout \code{columns}. The \code{coding} field
+records the parser. The \code{term_contrast} list identifies the effective
+basis for each categorical axis of each term. R-coded designs retain
+\code{raw_column_names} and the promoted indicator axes in \code{promoted}.
 
 \code{bt_design_at()} returns a numeric matrix in the same column order.
 \code{bt_grid()} returns a predictor data frame varying the selected

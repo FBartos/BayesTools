@@ -130,10 +130,11 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors)
     }
     block <- design$columns[keys, , drop = FALSE]
     factors <- intersect(names(design$levels), colnames(block)[block[1L, ] > 0])
+    coding <- design$term_contrast[[term]]
     ordered <- law$distribution == "ordered"
     if (ordered) {
-      axis <- factors[design$contrast[factors] %in% c("cumulative", "cumulative_levels")]
-      if (length(axis) != 1L || design$contrast[[axis]] != law$contrast) {
+      axis <- factors[coding[factors] %in% c("cumulative", "cumulative_levels")]
+      if (length(axis) != 1L || coding[[axis]] != law$contrast) {
         .structured_stop("Each ordered term needs one axis with the matching cumulative contrast.")
       }
       separate <- setdiff(factors, axis)
@@ -145,15 +146,16 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors)
           !all(vapply(priors[ids[group %in% members]], identical, logical(1), law))) {
         .structured_stop("All declared group members must share their regularization law.")
       }
-      if (any(design$contrast[factors] %in% c("cumulative", "cumulative_levels"))) {
+      if (any(coding[factors] %in% c("cumulative", "cumulative_levels"))) {
         .structured_stop("Use an ordered prior for a cumulative contrast.")
       }
-      if (!is.null(law$contrast) && length(factors) && !law$contrast %in% design$contrast[factors]) {
+      if (!is.null(law$contrast) && length(factors) && !law$contrast %in% coding[factors] &&
+          !(law$contrast == "treatment" && length(design$promoted[[term]]))) {
         .structured_stop("The shrinkage contrast must match the fitted factor coding.")
       }
       owner <- match(members[1L], selected)
       global[[as.character(owner)]] <- law
-      separate <- factors[design$contrast[factors] %in% c("independent", "treatment")]
+      separate <- factors[coding[factors] %in% c("independent", "treatment")]
     }
     label <- if (length(separate)) apply(block[, separate, drop = FALSE], 1L, paste, collapse = ":") else rep("all", length(keys))
     for (slice in unique(label)) {

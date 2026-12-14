@@ -4,11 +4,15 @@
 \title{Run JAGS and continue saved chains}
 \usage{
 bt_run(program, data, monitor, chains = 3L, sample = 5000L, burnin = 2000L,
-  adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L, modules = character())
+  adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L, modules = character(),
+  worker_output = "", module_control = NULL)
 
-bt_extend(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL)
+bt_extend(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL,
+    worker_output = "", module_control = NULL)
 }
 \arguments{
+\item{worker_output}{Optional log file in an existing directory for parallel worker output. The empty string disables capture.}
+\item{module_control}{Optional list with functions \code{begin(previous, config, workers)} and \code{end(config)} and a configuration named \code{config}. The first function installs process-local acceleration data before model compilation. The second may return serializable cache data for the next run. Supply the hooks again when extending. They must leave the target distribution unchanged.}
 \item{discard_previous}{If true, treat all earlier draws as warm-up. Continue from their terminal states and keep only the new draws.}
 \item{modules}{Installed R packages with a JAGS module matching the package name. Each worker loads its own module. Saved chains require matching package versions.}
 \item{cores}{Number of worker processes for independent chains. One runs sequentially.}

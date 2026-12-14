@@ -6,7 +6,7 @@
 \description{Resolve a design and group kernel into a common set of matrices and scalar weights. Evaluate the same expressions in JAGS or on named R draws. For heterogeneous variances the mean component variance is one before multiplication by the squared study scale.}
 \usage{
 bt_covariance(Z, groups, structure, correlation = NULL, labels = colnames(Z), index = NULL,
-    weights = NULL, design = NULL, cor_scale = "cor")
+    weights = NULL, design = NULL, cor_scale = "cor", allocation = NULL)
 
 bt_covariance_at(plan, draws)
 
@@ -19,6 +19,7 @@ bt_covariance_code(plan)
 \item{correlation}{Scalar prior or an LKJ declaration for an unrestricted correlation matrix.}
 \item{labels}{Unique names of coefficient axes.}
 \item{index}{Numeric index distances for continuous autoregression.}
+\item{allocation}{Optional SD-component declaration for the block. Under total variance, squared multipliers sum to one. The default mean-variance convention sets their mean to one. The normalized concentrations are provided via \code{weights}.}
 \item{weights}{Optional Dirichlet concentrations for the component variance shares.}
 \item{design}{Optional training design for prediction.}
 \item{cor_scale}{Scale of a scalar prior. Use cor, fisher_z or logit.}
