@@ -67,6 +67,12 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   # deterministic alias, point or compound law is never a scalar site.
   sites <- list()
   register <- function(node, id, law, gate=NULL, active=NULL) {
+    # The sampler acts on the independent prior coordinate. Draws and
+    # likelihood replay still use the physical correlation binding.
+    if (inherits(law, "bt_correlation")) {
+      node <- .correlation_primitive(node)
+      law <- law$parameters$base
+    }
     if (!is.null(law) && !.direct_site(law)) return(NULL)
     sites[[node]] <<- list(id=id,node=node,law=law,gate=gate,active=active)
   }

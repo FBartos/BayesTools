@@ -193,7 +193,10 @@
   }
   if (count == 1L) {
     if (!is.null(module_control)) module_control$begin(states[[1L]], module_control$config, count)
-    if (native) .sampler_begin()
+    if (native) {
+      .sampler_begin()
+      on.exit(.Call(C_bt_sampler_report,NULL), add = TRUE)
+    }
     # Apple's dispatch backend can execute several chains concurrently
     # even with n.threads=1. Use a single live chain at a time there.
     if (length(initial)>1L && identical(unname(Sys.info()["sysname"]),"Darwin")) {
@@ -201,7 +204,10 @@
                        burnin=burnin,adapt=adapt,thin=thin)
       block <- .join_chains(pieces,adapt)
     } else block <- .engine_sample(program,data,monitor,initial,sample,burnin,adapt,thin,silent)
-    if (native) block$reports <- list(.sampler_collect())
+    if (native) {
+      block$reports <- list(.sampler_collect())
+      .record_corrections(block$reports)
+    }
     if (!is.null(module_control)) block$module_state <- list(module_control$end(module_control$config))
     return(block)
   }
@@ -221,6 +227,7 @@
   block <- .join_chains(blocks,adapt)
   block$module_state <- state
   block$reports <- reports
+  if (native) .record_corrections(reports)
   block
 }
 
@@ -366,15 +373,18 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
 
 .sampler_session <- new.env(parent=emptyenv())
 .sampler_begin <- function() .Call(C_bt_sampler_report,TRUE)
-.sampler_collect <- function() {
-  result <- .Call(C_bt_sampler_report,FALSE)
-  for (entry in result) {
+.sampler_collect <- function() .Call(C_bt_sampler_report,FALSE)
+
+# The controller owns session totals. Count each returned transition
+# exactly once regardless of how chains were split across processes.
+.record_corrections <- function(reports) {
+  for (worker in reports) for (entry in worker) {
     if (entry[[2L]]=="R2Orbit") next
     counters <- entry[[1L]]
     old <- bt_sampler_counts()
     .sampler_session$corrections <- old+counters[c(4L,5L)]+counters[c(6L,7L)]
   }
-  result
+  invisible(NULL)
 }
 
 bt_sampler_counts <- function(clear=FALSE) {

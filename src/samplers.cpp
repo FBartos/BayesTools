@@ -43,7 +43,7 @@ struct Marker final : jags::VectorDist {
   bool isSupportFixed(std::vector<bool> const&) const override {return true;}
   bool checkParameterLength(const Lengths& len) const override {
     return len.size()==8 && len[0]>0 && len[1]==1 && len[2]>0 && len[3]==18 &&
-           len[4]>0 && len[4]==len[6] && len[4]==len[7] && len[5]%len[4]==0;
+           len[4]>0 && len[6]>0 && len[4]==len[7] && len[5]%len[4]==0;
   }
   bool checkParameterValue(const Params& p,const Lengths&) const override {
     auto x=p[3];
@@ -129,7 +129,7 @@ struct Kernel final : jags::Sampler {
     Vec width;
     for(auto& e:entries) {
       e.start=dimension;
-      if(method==Scale && e.role()==Innovation) {
+      if(method!=Gaussian && e.role()==Innovation) {
         local.emplace_back(new GraphView(std::vector<StochasticNode*>{e.node},model));
       } else local.emplace_back();
       for(unsigned long k=0;k<e.node->length();++k) width.push_back(e.control()[11]);
@@ -222,14 +222,24 @@ struct Kernel final : jags::Sampler {
     GaussianJointData data{parents[4]->length(),std::size_t(p),std::size_t(m),parents[4]->value(chain),
       parents[5]->value(chain),parents[6]->value(chain),parents[7]->value(chain),
       mean.data(),sd.data(),group.data()};
+    int last=dimension;
+    while(last>p+m && entries[last-1].role()==Innovation) --last;
+    const bool clustered=last<dimension;
+    if(parents[6]->length()!=data.n*(clustered?3:1))
+      throw std::runtime_error("Mismatched Gaussian cluster declaration");
+    const double* loading=data.precision+data.n;
+    if(clustered) workspace.clusters.initialize(loading+data.n,data.n,dimension-last);
+    auto marginal=[&]() {
+      return clustered?workspace.clusters.integrate(data,loading):data;
+    };
     // Integrate all location coefficients while sampling the SD and
     // its optional inclusion gate. Re-draw them immediately afterwards.
     // The JAGS deterministic graph recomputes precision and offset at
     // each candidate. No current coefficient enters this likelihood.
-    for(int j=p+m;j<dimension;++j) {
+    for(int j=p+m;j<last;++j) {
       auto& e=entries[j];
       auto collapsed=[&]() {
-        return gaussian_collapsed(data,gates.data(),workspace)+e.node->logDensity(chain,jags::PDF_FULL);
+        return gaussian_collapsed(marginal(),gates.data(),workspace)+e.node->logDensity(chain,jags::PDF_FULL);
       };
       if(e.role()==Indicator) {
         x[j]=0; view->setValue(x,chain);
@@ -250,7 +260,8 @@ struct Kernel final : jags::Sampler {
         }
       } else throw std::runtime_error("Unexpected Gaussian scale coordinate");
     }
-    gaussian_joint_update(data,prob.data(),gates.data(),x.data(),rng,workspace);
+    gaussian_joint_update(marginal(),prob.data(),gates.data(),x.data(),rng,workspace);
+    if(clustered) workspace.clusters.restore(data,loading,gates.data(),x.data(),x.data()+last,rng);
     for(int j=0;j<m;++j) x[j+p]=gates[j];
     view->setValue(x,chain);
   }
@@ -278,7 +289,7 @@ struct Kernel final : jags::Sampler {
     struct Transport {int i;double closed,open;};
     std::vector<Transport> moves;
     double jacobian=0;
-    if(!first && indicator.control()[16]==-1 && rng.uniform()<.8) {
+    if(!first && indicator.control()[16]<0 && rng.uniform()<.8) {
       auto& parents=indicator.tag->parents();
       int n=int(parents[4]->length()), p=int(parents[5]->length())/n;
       std::vector<int> index(p,-1), group(p,0);
@@ -296,6 +307,16 @@ struct Kernel final : jags::Sampler {
       GaussianJointData data{std::size_t(n),std::size_t(p),0,parents[4]->value(chain),X,
         parents[6]->value(chain),offset.data(),mean.data(),sd.data(),group.data()};
       auto& w=workspaces.at(chain);
+      std::vector<int> innovations;
+      const double* loading=data.precision+n;
+      if(indicator.control()[16]==-3) {
+        for(const auto& e:entries) if(e.role()==Innovation) innovations.push_back(e.start);
+        w.clusters.initialize(loading+n,n,innovations.size());
+        for(int i=0;i<n;++i) offset[i]-=loading[i]*x[innovations[w.clusters.owner[i]]];
+        data=w.clusters.integrate(data,loading);
+      }
+      if(indicator.control()[16]==-2)
+        w.whiten.apply(data,parents[6]->value(chain),parents[6]->length());
       gaussian_detail::prepare(data,w);
       gaussian_detail::condition(data,w,w.current);
       auto& fit=w.current;
@@ -313,6 +334,23 @@ struct Kernel final : jags::Sampler {
         }
       }
       for(int k=0;k<p;++k) jacobian-=w.log_scale[k]+std::log(fit.lower[k*p+k]);
+      // Keep the conditional standard-normal residual of each cluster
+      // innovation fixed. Only the conditional mean moves, with unit
+      // Jacobian. The selection normalizer remains in the exact score.
+      if(!innovations.empty()) {
+        Vec shift(innovations.size());
+        const double* precision=parents[6]->value(chain);
+        for(int i=0;i<n;++i) {
+          double delta=0;
+          for(int k=0;k<p;++k) delta+=X[i+k*n]*moves[k].open;
+          shift[w.clusters.owner[i]]-=loading[i]*precision[i]*delta;
+        }
+        for(std::size_t k=0;k<innovations.size();++k) {
+          const int id=innovations[k];
+          double change=shift[k]/w.clusters.information[k];
+          moves.push_back({id,x[id]-x[j]*change,x[id]+(1-x[j])*change});
+        }
+      }
     }
     auto set=[&](int state) {
       x[j]=state;
@@ -561,6 +599,13 @@ struct Factory final : jags::SamplerFactory {
         if(!p[2]->isFixed() || !p[3]->isFixed()) throw std::runtime_error("Sampling declarations must be fixed");
         Entry entry{node,child};
         auto settings=entry.control();
+        if(settings[16]==-3 && 3*p[4]->length()!=p[6]->length())
+          throw std::runtime_error("Mismatched Gaussian cluster loadings");
+        if(settings[16]!=-2 && settings[16]!=-3 && p[4]->length()!=p[6]->length() &&
+           !(settings[1]==Gaussian && 3*p[4]->length()==p[6]->length()))
+          throw std::runtime_error("Mismatched Gaussian observation precisions");
+        if(settings[16]<0 && (settings[12]!=2 || (settings[1]!=Location && settings[1]!=Cluster && settings[1]!=Bias)))
+          throw std::runtime_error("Unsupported Gaussian gate working chart");
         if(settings[1]==Orbit && node->length()!=1) {
           throw std::runtime_error("A variance budget requires scalar coordinates");
         }
@@ -616,6 +661,7 @@ static SamplerModule module;
 #include <Rinternals.h>
 
 extern "C" SEXP bt_sampler_report(SEXP reset) {
+  if(reset==R_NilValue) {bt::records.clear();bt::capture=false;return R_NilValue;}
   if(TYPEOF(reset)!=LGLSXP || XLENGTH(reset)!=1 || LOGICAL(reset)[0]==NA_LOGICAL)
     Rf_error("Invalid sampler report request");
   if(LOGICAL(reset)[0]) {bt::records.clear();bt::capture=true;return R_NilValue;}

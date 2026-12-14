@@ -459,6 +459,8 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
   law
 }
 
+.correlation_primitive <- function(node) paste0(node, "Primitive")
+
 bt_law_jags <- function(law, node) {
   ctx <- .law_context(law)
   key <- "[[:alpha:]][[:alnum:]_.]*"
@@ -469,7 +471,7 @@ bt_law_jags <- function(law, node) {
   }
   if (!is.null(ctx$map)) {
     if (grepl("[", node, fixed = TRUE)) .law_error("Use a scalar correlation node.")
-    z <- paste0(node, "Primitive")
+    z <- .correlation_primitive(node)
     scale <- ctx$map$minimum
     expression <- if (ctx$map$link == "fisher_z") sprintf("tanh(%s)", z) else
       sprintf("(%s) + %s * ilogit(%s)", .law_number(scale), .law_number(1-scale), z)

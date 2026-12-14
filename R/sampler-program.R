@@ -53,6 +53,10 @@ bt_sampler_program <- function(model, groups, sites, gaussian=NULL, orbit=NULL,
       context <- paste("jointFixed[i] +",gaussian$offset)
       code <- c(code,sprintf("for(i in 1:N){ jointOffset[i] <- %s }",context))
       payload <- "jointY[],jointX[],prec[],jointOffset[]"
+      if (length(gaussian$innovations)) {
+        code <- c(code,sprintf("for(i in 1:N){ jointLoading[i] <- %s }",gaussian$loading))
+        payload <- sprintf("jointY[],jointX[],c(prec[],jointLoading[],%s),jointOffset[]",gaussian$membership)
+      }
     }
     for (k in seq_along(group$nodes)) {
       key <- group$nodes[[k]]
@@ -86,19 +90,49 @@ bt_sampler_program <- function(model, groups, sites, gaussian=NULL, orbit=NULL,
       arguments <- payload
       if (!is.null(s$working)) {
         w <- s$working
-        if (!finite || gauss || !isTRUE(w$predictor %in% c("linear","eta")) ||
+        if (!finite || gauss || !isTRUE(w$predictor %in% c("linear","eta","meanY","selectedMean","sampledMean")) ||
             nrow(w$X)!=length(w$y) || length(w$weight)!=length(w$y)) .model_stop("Invalid gate chart.")
-        settings[17L] <- -1
         suffix <- paste0("move",index)
-        added[[paste0(suffix,"Y")]] <- as.numeric(w$y)
-        added[[paste0(suffix,"X")]] <- as.numeric(w$X)
-        added[[paste0(suffix,"Weight")]] <- as.numeric(w$weight)
-        precision <- if (is.null(w$se)) "prec[i]" else {
-          added[[paste0(suffix,"V")]] <- as.numeric(w$se^2)
-          paste0("1 / (",suffix,"V[i]",if (w$spread) " + spread[i]^2",")")
+        rows <- seq_along(w$y)
+        if (!is.null(w$blocks)) {
+          settings[17L] <- -2
+          rows <- unlist(w$blocks, use.names=FALSE)
+          if (!identical(sort(as.integer(rows)),seq_along(w$y)) || any(w$weight!=1)) {
+            .model_stop("Gaussian blocks must partition the observations without likelihood powers.")
+          }
+          if (is.matrix(w$covariance)) {
+            # For a known covariance the factor never changes between draws.
+            if (length(w$blocks)!=1L || nrow(w$covariance)!=length(rows)) .model_stop("Invalid fixed covariance.")
+            added[[paste0(suffix,"Factor")]] <- c(-length(rows),t(chol(w$covariance)))
+            precision <- paste0(suffix,"Factor[]")
+          } else {
+            if (length(w$blocks)!=length(w$covariance)) .model_stop("Missing covariance declaration.")
+            parts <- paste(lengths(w$blocks),w$covariance,sep=",")
+            precision <- paste0("c(",paste(parts, collapse=","),")")
+          }
+          added[[paste0(suffix,"Row")]] <- as.numeric(rows)
+          code <- c(code,sprintf("for(i in 1:N){ %sOffset[i] <- %s[%sRow[i]] }",suffix,w$predictor,suffix))
+          offset <- paste0(suffix,"Offset[]")
+        } else {
+          settings[17L] <- -1
+          added[[paste0(suffix,"Weight")]] <- as.numeric(w$weight)
+          variance <- if (is.null(w$se)) NULL else {
+            added[[paste0(suffix,"V")]] <- as.numeric(w$se^2)
+            paste0(suffix,"V[i]",if (w$spread) " + spread[i]^2")
+          }
+          term <- if (is.null(variance)) "prec[i]" else paste0("1 / (",variance,")")
+          code <- c(code,sprintf("for(i in 1:N){ %sPrec[i] <- %sWeight[i] * %s }",suffix,suffix,term))
+          precision <- paste0(suffix,"Prec[]")
+          offset <- paste0(w$predictor,"[]")
+          if (!is.null(w$loading)) {
+            settings[17L] <- -3
+            code <- c(code,sprintf("for(i in 1:N){ %sLoading[i] <- %s }",suffix,w$loading))
+            precision <- sprintf("c(%s,%sLoading[],%s)",precision,suffix,w$membership)
+          }
         }
-        code <- c(code,sprintf("for(i in 1:N){ %sPrec[i] <- %sWeight[i] * %s }",suffix,suffix,precision))
-        arguments <- paste0(suffix,"Y[],",suffix,"X[],",suffix,"Prec[],",w$predictor,"[]")
+        added[[paste0(suffix,"Y")]] <- as.numeric(w$y[rows])
+        added[[paste0(suffix,"X")]] <- as.numeric(w$X[rows,,drop=FALSE])
+        arguments <- paste0(suffix,"Y[],",suffix,"X[],",precision,",",offset)
       }
       param <- paste0("rmControl",index)
       active <- paste0("rmActive",index)

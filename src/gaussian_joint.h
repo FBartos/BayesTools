@@ -42,9 +42,137 @@ inline void require_finite(double x) {
 
 } // namespace gaussian_detail
 
+// A proposal may use the same observation blocks as the likelihood.
+// Work with L^-1(y - offset) and L^-1 X, where L L' = covariance.
+// Each block is stored as its order and its column-major entries. For
+// known covariance the compiler can supply L directly (negative order).
+struct GaussianWhitening {
+  std::vector<double> y, X, unit, factor;
+
+  void apply(GaussianJointData& d, const double* block, std::size_t available) {
+    const std::size_t n = d.n;
+    y.resize(n);
+    X.assign(d.X, d.X + n * d.p);
+    unit.assign(n, 1.);
+    for (std::size_t i = 0; i < n; ++i) y[i] = d.y[i] - d.offset[i];
+    std::size_t start = 0;
+    while (start < n) {
+      if (!available) throw std::domain_error("Missing Gaussian covariance block.");
+      const double header = *block++;
+      --available;
+      const double order = std::abs(header);
+      if (!(order > 0 && order <= n - start && order == std::floor(order)))
+        throw std::domain_error("Invalid Gaussian covariance block order.");
+      const std::size_t k = static_cast<std::size_t>(order);
+      if (available / k < k) throw std::domain_error("Incomplete Gaussian covariance block.");
+      const double* lower = block;
+      if (header > 0) {
+        factor.resize(k*k);
+        for (std::size_t j = 0; j < k; ++j) {
+          for (std::size_t i = j; i < k; ++i) {
+            double value = block[i + k*j];
+            for (std::size_t h = 0; h < j; ++h) value -= factor[i + k*h] * factor[j + k*h];
+            if (i == j && !(value > 0))
+              throw std::domain_error("The working Gaussian covariance is not positive definite.");
+            factor[i + k*j] = i == j ? std::sqrt(value) : value / factor[j + k*j];
+          }
+        }
+        lower = factor.data();
+      }
+      auto solve = [&](double* v) {
+        for (std::size_t i = 0; i < k; ++i) {
+          for (std::size_t j = 0; j < i; ++j) v[i] -= lower[i + k*j] * v[j];
+          v[i] /= lower[i + k*i];
+        }
+      };
+      solve(y.data() + start);
+      for (std::size_t j = 0; j < d.p; ++j) solve(X.data() + start + n*j);
+      block += k*k;
+      available -= k*k;
+      start += k;
+    }
+    if (available) throw std::domain_error("Unexpected Gaussian covariance block.");
+    d.y = y.data();
+    d.X = X.data();
+    d.offset = nullptr;
+    d.precision = unit.data();
+  }
+};
+
+// Integrate a standard-normal innovation shared by each cluster. A running
+// scalar normal regression gives the triangular whitening of y and every
+// column of X in O(n p). Restore the innovations given the final location.
+struct GaussianClusters {
+  std::vector<std::size_t> owner;
+  std::vector<double> y, X, precision, information, score, gain;
+
+  void initialize(const double* membership, std::size_t n, std::size_t k) {
+    owner.resize(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      double group = membership[i];
+      if (!(group >= 1 && group <= k && group == std::floor(group)))
+        throw std::domain_error("Invalid Gaussian cluster index.");
+      owner[i] = static_cast<std::size_t>(group) - 1;
+    }
+    information.resize(k);
+  }
+
+  GaussianJointData integrate(GaussianJointData d, const double* loading) {
+    std::fill(information.begin(), information.end(), 1.);
+    y.resize(d.n);
+    X.resize(d.n*d.p);
+    precision.resize(d.n);
+    gain.resize(d.n);
+    for (std::size_t i = 0; i < d.n; ++i) {
+      double& h = information[owner[i]];
+      const double u = loading[i], w = d.precision[i];
+      if (!(w > 0)) throw std::domain_error("Invalid Gaussian precision.");
+      gain[i] = u / h;
+      const double before = h;
+      h += u*u*w;
+      precision[i] = w * (before / h);
+    }
+    auto transform = [&](const double* src, double* dest, const double* offset) {
+      score.assign(information.size(), 0.);
+      for (std::size_t i = 0; i < d.n; ++i) {
+        double& b = score[owner[i]];
+        const double value = src[i] - (offset ? offset[i] : 0.);
+        dest[i] = value - gain[i]*b;
+        b += loading[i]*d.precision[i]*value;
+      }
+    };
+    transform(d.y, y.data(), d.offset);
+    for (std::size_t j = 0; j < d.p; ++j) transform(d.X + j*d.n, X.data() + j*d.n, nullptr);
+    d.y = y.data();
+    d.X = X.data();
+    d.precision = precision.data();
+    d.offset = nullptr;
+    return d;
+  }
+
+  template<class RNG>
+  void restore(const GaussianJointData& d, const double* loading, const int* gates,
+               const double* beta, double* innovations, RNG& rng) {
+    score.assign(information.size(), 0.);
+    for (std::size_t i = 0; i < d.n; ++i) {
+      double residual = d.y[i] - d.offset[i];
+      for (std::size_t j = 0; j < d.p; ++j) {
+        if (!d.group[j] || gates[d.group[j]-1]) residual -= d.X[i+j*d.n]*beta[j];
+      }
+      score[owner[i]] += d.precision[i] * loading[i] * residual;
+    }
+    for (std::size_t g = 0; g < score.size(); ++g) {
+      innovations[g] = score[g]/information[g] + rng.normal()/std::sqrt(information[g]);
+      gaussian_detail::require_finite(innovations[g]);
+    }
+  }
+};
+
 // Scratch storage belongs to one chain. No computed state is reused
 // across iterations: both the precision and offset can change.
 struct GaussianJointWorkspace {
+  GaussianWhitening whiten;
+  GaussianClusters clusters;
   std::vector<double> weighted, centered, columns, shift, gram;
   std::vector<double> scale, inverse, log_scale, noise, raw;
   std::vector<int> gates;

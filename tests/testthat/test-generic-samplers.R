@@ -48,3 +48,14 @@ test_that("a directional group respects the dormant refresh policy", {
     expect_identical(records[[1L]][[1L]][9L]>0,enabled)
   }
 })
+
+test_that("a failed monitor cannot leave an active sampler report", {
+  m <- bt_model("model { y ~ dnorm(x,1) }", list(y=.2), list(x=prior("normal",list(0,1))),
+                nulls=list(x=prior("point",list(0))))
+  fit <- bt_fit(m, samplers=list(gates=TRUE), chains=1L, sample=20L, burnin=0L, adapt=50L, seed=1L)
+  marked <- fit$model
+  expect_error(bt_run(marked$program, marked$data, monitor="nonexistent_node",
+                      chains=1L, sample=10L, burnin=0L, adapt=10L, seed=1L, modules="BayesTools"),
+               "nonexistent_node")
+  expect_length(.sampler_collect(), 0L)
+})
