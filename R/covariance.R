@@ -66,6 +66,12 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = 
 prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor = random_monitor(),
                           new_levels = random_new_levels(), allocation = NULL, parameterization = NULL) {
   blocks <- list(...)
+  split <- vapply(blocks, inherits, logical(1), "bt_allocation")
+  if (any(split)) {
+    if (!is.null(allocation)) .model_stop("Declare allocations only once.")
+    allocation <- blocks[split]
+    blocks <- blocks[!split]
+  }
   if (length(blocks) && (!.valid_ids(names(blocks)) || !all(vapply(blocks,inherits,logical(1),"bt_random_block")))) {
     .model_stop("Supply named random_block declarations.")
   }

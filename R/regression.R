@@ -142,7 +142,14 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
       groups <- c(groups, root$groups)
       terms <- paste(sprintf("%s * %s[i,%d]", beta, prefix, columns), collapse = " + ")
     }
-    code <- c(code, sprintf("for(i in 1:N){ %s[i] <- %s * exp(%s) }", root$node, root$id, terms))
+    source <- root$id
+    if (length(root$axis_ids)) {
+      if (!all(root$axis_ids %in% names(priors)) || anyDuplicated(root$axis_ids)) {
+        .model_stop("Invalid independent SD coordinates.")
+      }
+      source <- sprintf("sqrt((%s)/%d)", paste0(root$axis_ids,"^2",collapse=" + "), length(root$axis_ids))
+    }
+    code <- c(code, sprintf("for(i in 1:N){ %s[i] <- %s * exp(%s) }", root$node, source, terms))
   }
   additional <- setdiff(names(priors), ids)
   if (any(additional %in% groups) || anyDuplicated(ids)) .model_stop("The parameter names overlap.")
@@ -215,7 +222,8 @@ bt_component_scales <- function(model, draws, newdata = NULL) {
     if (!all(c(root$id, root$ids) %in% colnames(draws))) .model_stop("Missing SD coordinates.")
     d <- root$design
     X <- if (is.null(newdata)) d$matrix else bt_design_at(d, newdata)
-    base <- as.numeric(draws[, root$id])
+    base <- if (length(root$axis_ids)) sqrt(rowMeans(draws[, root$axis_ids, drop=FALSE]^2)) else
+      as.numeric(draws[,root$id])
     result <- if (!length(root$ids)) matrix(base, nrow(draws), nrow(X)) else {
       eta <- draws[, root$ids, drop = FALSE] %*% t(X[, root$ids, drop = FALSE])
       # The closed branch is exactly zero regardless of unused slopes.
