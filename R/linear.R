@@ -80,25 +80,29 @@ bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
   groups <- parts$groups
   open <- parts$open
   probability <- parts$probability
-  center <- variance <- numeric(nrow(open))
-  for (id in names(weights)) {
-    for (state in c(TRUE, FALSE)) {
-      rows <- open[, groups[[id]]] == state
-      if (!any(rows)) next
-      law <- if (state) model$priors[[id]] else model$nulls[[id]]
-      p <- law$parameters
-      if (law$distribution == "point") {
-        center[rows] <- center[rows] + weights[id] * p$location
-      } else if (law$distribution == "normal" && law$lower == -Inf && law$upper == Inf) {
-        center[rows] <- center[rows] + weights[id] * p$mean
-        variance[rows] <- variance[rows] + (weights[id] * p$sd)^2
-      } else {
-        .model_stop("This linear law requires point or untruncated Normal coefficients.",
-                    "BayesTools_linear_target_unavailable")
+  pieces <- lapply(seq_len(nrow(open)),function(row) {
+    laws <- lapply(names(weights),function(id) {
+      if (open[row,groups[[id]]]) model$priors[[id]] else model$nulls[[id]]
+    })
+    do.call(rbind,lapply(bt_components(laws),function(case) {
+      center <- variance <- 0
+      for (j in seq_along(weights)) {
+        law <- case$laws[[j]]
+        p <- law$parameters
+        if (law$distribution=="point") {
+          center <- center + weights[[j]]*p$location
+        } else if (law$distribution=="normal" && law$lower == -Inf && law$upper == Inf) {
+          center <- center + weights[[j]]*p$mean
+          variance <- variance + (weights[[j]]*p$sd)^2
+        } else {
+          .model_stop("This linear law requires point or untruncated Normal coefficients.",
+                      "BayesTools_linear_target_unavailable")
+        }
       }
-    }
-  }
-  data.frame(probability = probability, mean = center, sd = sqrt(variance))
+      c(probability=probability[row]*case$probability,mean=center,sd=sqrt(variance))
+    }))
+  })
+  as.data.frame(do.call(rbind,pieces))
 }
 
 bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, event = NULL) {

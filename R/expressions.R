@@ -1,0 +1,108 @@
+.hypothesis_invalid <- function(message) {
+  stop(errorCondition(message, class = c("BayesTools_hypothesis_statement","bt_error"), call = NULL))
+}
+
+# Find operators outside level selectors and quoted display labels. In
+# particular the equals sign in g:h[g=A,h=B] belongs to the selector.
+bt_tokens <- function(statement, pattern, outside = FALSE) {
+  if (!is.character(statement) || length(statement)!=1L || is.na(statement) || !nzchar(trimws(statement)) ||
+      !is.character(pattern) || length(pattern)!=1L || is.na(pattern) || !nzchar(pattern) ||
+      (!isTRUE(outside) && !isFALSE(outside))) .hypothesis_invalid("Supply one statement and operator pattern.")
+  chars <- strsplit(statement, "", fixed = TRUE)[[1L]]
+  masked <- chars
+  quote <- ""
+  depth <- parentheses <- 0L
+  for (i in seq_along(chars)) {
+    ch <- chars[i]
+    if (nzchar(quote)) {
+      masked[i] <- "_"
+      if (ch == quote) quote <- ""
+    } else if (ch %in% c("'", '"', "\u0060")) {
+      if (depth == 0L) quote <- ch
+      masked[i] <- "_"
+    } else if (ch == "[") {
+      depth <- depth + 1L
+    } else if (ch == "]") {
+      depth <- depth - 1L
+      if (depth < 0L) .hypothesis_invalid("Unmatched level selector.")
+    } else if (depth) masked[i] <- "_" else if (outside) {
+      if (ch == "(") parentheses <- parentheses + 1L
+      if (ch == ")") parentheses <- parentheses - 1L
+      if (parentheses < 0L) .hypothesis_invalid("Unmatched parenthesis.")
+      if (parentheses) masked[i] <- "_"
+    }
+  }
+  if (depth || parentheses || nzchar(quote)) .hypothesis_invalid("Unclosed selector or quoted parameter.")
+  pos <- gregexpr(pattern, paste0(masked, collapse = ""), perl = TRUE)[[1L]]
+  if (pos[1L] < 0L) return(list(op = character(), terms = trimws(statement)))
+  end <- as.integer(pos) + attr(pos, "match.length")
+  list(op = substring(statement, pos, end - 1L),
+       terms = trimws(substring(statement, c(1L, end), c(pos - 1L, nchar(statement)))))
+}
+
+.expression_scale <- function(x, multiple) {
+  x$weights <- x$weights * multiple
+  x$offset <- x$offset * multiple
+  x
+}
+
+.expression_add <- function(x, y) {
+  ids <- union(names(x$weights), names(y$weights))
+  out <- setNames(numeric(length(ids)),ids)
+  if (length(x$weights)) out[names(x$weights)] <- x$weights
+  if (length(y$weights)) out[names(y$weights)] <- out[names(y$weights)] + y$weights
+  list(weights=out, offset=x$offset+y$offset)
+}
+
+# Domain resolvers can retain additional term and inclusion provenance.
+bt_affine <- function(text, resolve, scale = .expression_scale, add = .expression_add, calls = character()) {
+  if (!is.character(text) || length(text)!=1L || is.na(text) || !is.function(resolve) ||
+      !is.function(scale) || !is.function(add) || !is.character(calls) || anyNA(calls)) {
+    .hypothesis_invalid("Supply one expression and a label resolver.")
+  }
+  scalar <- function(value) list(weights=numeric(),offset=value)
+  label <- function(name) {
+    value <- resolve(name)
+    if (!is.list(value)) .hypothesis_invalid("The resolver must return a coordinate list.")
+    w <- value$weights
+    if (!is.numeric(w) || !is.null(dim(w)) || (length(w) && !.valid_ids(names(w))) ||
+        any(!is.finite(w)) || !.law_scalar(value$offset)) .hypothesis_invalid("Invalid affine coordinates.")
+    value
+  }
+  visit <- function(node) {
+    if (is.numeric(node) && length(node) == 1L && is.finite(node)) return(scalar(node))
+    if (is.symbol(node)) return(label(as.character(node)))
+    if (!is.call(node) || !is.symbol(node[[1L]])) .hypothesis_invalid("Use a parameter or an affine expression.")
+    operator <- as.character(node[[1L]])
+    if (operator %in% calls) {
+      return(label(gsub(", ", ",", deparse1(node), fixed = TRUE)))
+    }
+    if (operator == "(" && length(node) == 2L) return(visit(node[[2L]]))
+    if (operator == ":" && length(node) == 3L) return(label(deparse1(node)))
+    if (operator == "[" && length(node) == 3L && is.symbol(node[[2L]]) &&
+        (is.symbol(node[[3L]]) || is.character(node[[3L]]) || is.numeric(node[[3L]]))) {
+      return(label(paste0(node[[2L]], "[", node[[3L]], "]")))
+    }
+    if (length(node) == 2L && !operator %in% c("+","-")) .hypothesis_invalid("Invalid unary operator.")
+    if (!operator %in% c("+", "-", "*", "/") || !length(node) %in% 2:3) {
+      .hypothesis_invalid("Only affine expressions are supported in this comparison.")
+    }
+    a <- visit(node[[2L]])
+    if (length(node) == 2L) return(scale(a, if (operator == "-") -1 else 1))
+    b <- visit(node[[3L]])
+    if (operator == "+") return(add(a, b))
+    if (operator == "-") return(add(a, scale(b, -1)))
+    if (!length(b$weights)) {
+      if (operator == "/" && b$offset == 0) .hypothesis_invalid("Cannot divide by zero.")
+      return(scale(a, if (operator == "/") 1 / b$offset else b$offset))
+    }
+    if (!length(a$weights) && operator == "*") return(scale(b, a$offset))
+    .hypothesis_invalid("One factor must be a scalar constant.")
+  }
+  text <- trimws(text)
+  if (grepl("^[[:alnum:]_.:]+\\[[^][]+\\]$", text) && !grepl("[\"']", text)) return(label(text))
+  if (grepl("^[[:alnum:]_.:]+\\{[1-9][0-9]*\\}$", text)) return(label(text))
+  expr <- tryCatch(parse(text = text, keep.source = FALSE), error = function(e) .hypothesis_invalid("Invalid hypothesis expression."))
+  if (length(expr) != 1L || grepl("#", text, fixed = TRUE)) .hypothesis_invalid("Specify a single expression on each side.")
+  visit(expr[[1L]])
+}

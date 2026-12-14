@@ -29,13 +29,26 @@ A seeded call restores the caller's RNG state even if the callback fails.}
 \item{extra}{Optional function of the full fitted draw matrix. For domain
 models with additional stochastic coordinates, return a list containing
 \code{values}, an aligned numeric matrix, and \code{laws}, a named list
-of independent scalar priors in column order.}
+of independent scalar priors in column order. For an untruncated beta
+law, name any columns that already contain logits in a character vector
+\code{logits}. The callback still receives probabilities. The beta
+density and the change of variables are evaluated together on the logit
+scale, without dividing rounded cumulative weights.}
 \item{integrated_auxiliary}{Distinct IDs of declared auxiliary variables
 integrated out in the supplied likelihood. That likelihood must include
 the entire normalized prior integral over these variables. Their draws
 and densities are omitted from the bridge.}
 }
 \details{
+For an ungated sparse beta coordinate with a shape below one half, the
+compiler monitors the log ratio of two independently augmented gamma
+variates. The reported probability can round to one without losing its
+logit. The gamma sum integrates out independently. Ordered simplex
+coordinates use log ratios of the original shares and remaining sums.
+For a custom likelihood that depends on a tail smaller than floating
+point resolution, expose the logit as a coordinate of \code{bt_bridge_draws}
+and evaluate the tail on its log scale.
+
 The first half of each chain trains the proposal. The remaining draws
 supply posterior evaluations. Real coordinates are unchanged. Half-bounded
 coordinates use the logarithm of their distance from the finite endpoint,

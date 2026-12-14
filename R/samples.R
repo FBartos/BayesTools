@@ -198,7 +198,11 @@ bt_ensemble <- function(sources, log_mass) {
     .draw_error("Supply a positive integer sample size and a nonnegative integer seed.")
   }
   p <- exp(rows$log_weight)
-  if (any(p == 0)) .draw_error("A positive sampling weight underflows. Use the complete weighted sample.")
+  # A display sample uses the representable normalized probabilities.
+  # The nonsampled source retains every finite log mass for conditioning.
+  if (any(p == 0)) warning(warningCondition(
+    "Some model probabilities are below the display sampling resolution. Condition on the full weighted population.",
+    class="BayesTools_sampling_resolution", call=NULL))
   if (!is.null(seed)) {
     saved <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
     on.exit({

@@ -11,7 +11,7 @@ express fitted coefficients in the original predictor units.
 }
 \usage{
 bt_design(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",
-  formula_parsing = "declared", term_contrasts = NULL, random = FALSE)
+  formula_parsing = "declared", term_contrasts = NULL, random = FALSE, weights = NULL)
 
 bt_design_at(design, newdata, average = character())
 
@@ -20,6 +20,9 @@ bt_grid(design, term)
 bt_basis(design)
 }
 \arguments{
+\item{weights}{Optional nonnegative frequencies used for training means
+and SDs. The variance divisor is the sum of frequencies minus one.
+These weights do not change the likelihood or drop factor levels.}
 \item{average}{Factor names whose contrast columns are averaged over all levels.}
 \item{formula}{A one-sided formula with an optional intercept, named
 predictors and interactions. For example, \code{~ x * g} includes both

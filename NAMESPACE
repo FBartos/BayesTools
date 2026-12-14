@@ -99,3 +99,24 @@ export(bt_r2_orbit)
 export(bt_sampler_program)
 
 export(bt_sampler_scale)
+
+export(bt_bridge_draws)
+export(bt_r2)
+export(bt_gate)
+export(bt_summary)
+export(bt_model_weights)
+
+export(bt_initial)
+
+export(bt_affine)
+export(bt_tokens)
+
+export(bt_mixture)
+export(bt_components)
+
+export(bt_model_modules)
+
+export(bt_prepare_plot)
+export(bt_draw_plot)
+S3method(bt_prepare_plot,default)
+S3method(bt_draw_plot,default)

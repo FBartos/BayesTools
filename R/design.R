@@ -173,7 +173,7 @@
 }
 
 bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",
-                      formula_parsing = "declared", term_contrasts = NULL, random = FALSE) {
+                      formula_parsing = "declared", term_contrasts = NULL, random = FALSE, weights = NULL) {
 
   .design_data(data)
   if (!nrow(data)) .design_stop("Training data must contain at least one row.")
@@ -216,8 +216,22 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     layout <- .design_layout(spec, codes, prefix)
   }
   continuous <- input[numeric_axes]
-  means <- vapply(continuous, mean, numeric(1))
-  sds <- vapply(continuous, stats::sd, numeric(1))
+  if (is.null(weights)) {
+    means <- vapply(continuous, mean, numeric(1))
+    sds <- vapply(continuous, stats::sd, numeric(1))
+  } else {
+    if (!is.numeric(weights) || !is.null(dim(weights)) || length(weights) != nrow(data) ||
+        any(!is.finite(weights) | weights < 0) || !is.finite(sum(weights)) || sum(weights) <= 0) {
+      .design_stop("Supply a nonnegative frequency per training row with a finite positive sum.")
+    }
+    n <- sum(weights)
+    means <- vapply(continuous, stats::weighted.mean, numeric(1), w = weights)
+    sds <- vapply(names(continuous), function(v) {
+      if (n <= 1) return(NA_real_)
+      keep <- weights > 0
+      sqrt(sum(weights[keep] * (continuous[[v]][keep] - means[[v]])^2) / (n - 1))
+    }, numeric(1))
+  }
   if (scale && any(!is.finite(sds) | sds <= 0)) {
     invalid <- names(sds)[!is.finite(sds) | sds <= 0]
     .design_stop(paste("Cannot standardize columns without a positive finite SD:", paste(invalid, collapse = ", ")))
@@ -228,7 +242,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   fields <- c(layout, list(formula = formula, prefix = prefix, variables = spec$variables,
     coding = formula_parsing, term_contrast = term_coding, logical_numeric = logical_numeric,
     logical_axes = logical_axes, promoted = if (formula_parsing == "R") parsed$promoted else list(),
-    levels = levels, contrast = coding, contrasts = codes, means = means, sds = sds,
+    levels = levels, contrast = coding, contrasts = codes, means = means, sds = sds, weights = weights,
     center = if (scale) means else 0 * means,
     scale = if (scale) sds else stats::setNames(rep(1, length(means)), names(means)),
     version = 1L))

@@ -7,6 +7,10 @@
                     dimnames = list(NULL, names(target$constants)))
     theta <- cbind(theta, fixed)
   }
+  # Ordered shares consume both tails of the logit, avoiding 1 - p.
+  for (id in setdiff(names(target$logits),target$mapping$sticks)) {
+    theta[,id] <- stats::plogis(theta[,id])
+  }
   if (!is.null(target$mapping)) {
     keys <- target$mapping$output
     converted <- vapply(seq_len(n), function(i) {
@@ -44,6 +48,12 @@
   }
   n <- nrow(theta)
   prior <- numeric(n)
+  for (id in names(target$logits)) {
+    p <- target$logits[[id]]$parameters
+    z <- theta[,id]
+    prior <- prior + p$alpha * stats::plogis(z,log.p=TRUE) +
+      p$beta * stats::plogis(-z,log.p=TRUE) - lbeta(p$alpha,p$beta)
+  }
   for (block in target$blocks) {
     density <- .law_log_density(block$context, as.numeric(theta[, block$ids, drop = FALSE]))
     prior <- prior + rowSums(matrix(density, nrow = n))

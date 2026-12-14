@@ -143,6 +143,11 @@ bt_sampler_program <- function(model, groups, sites, gaussian=NULL, orbit=NULL,
     }
   }
   added$rmMark <- rep(1,length(entries))
+  # Preserve the physical likelihood before sampler-only observations
+  # and their deterministic parents are added to the fitted graph.
+  if (is.null(fields$replay) && !length(model$gates)) {
+    fields$replay <- list(program=model$program, data=model$data)
+  }
   fields$program <- sub("}\\s*$",paste(c(code,"}"),collapse="\n"),fields$program)
   if (length(intersect(names(added),names(fields$data)))) .model_stop("Reserved sampler data name.")
   fields$data <- c(fields$data,added)

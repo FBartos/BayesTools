@@ -82,8 +82,9 @@ Log weights are normalized within each source. Model weights are normalized
 separately. Negative infinity represents zero mass. Each weight vector
 must have at least one finite element. Positive infinity, missing weights
 and unrepresentable log weight ranges are rejected. If a positive weight
-underflows when converted to a sampling probability, use the complete
-weighted projection.
+underflows when converted to a sampling probability, the display sample
+warns with \code{BayesTools_sampling_resolution}. Always condition on
+the full log-weighted source before drawing a display sample.
 
 Conditioning multiplies each model's mass by its within-model event
 probability before normalizing the mixture. Further conditions refine the

@@ -43,7 +43,8 @@
           for (j in seq_along(sticks)) {
             tail <- (j + 1L):length(alpha)
             free[[sticks[j]]] <- prior("beta", list(alpha[j], sum(alpha[tail])))
-            values[[sticks[j]]] <- parts[, j] / rowSums(parts[, c(j, tail), drop = FALSE])
+            values[[sticks[j]]] <- log(parts[, j]) - log(rowSums(parts[, tail, drop = FALSE]))
+            mapping$sticks <- c(mapping$sticks,sticks[j])
           }
         }
       }
@@ -76,7 +77,7 @@
   }
   result <- do.call(cbind, unname(values[names(free)]))
   colnames(result) <- names(free)
-  list(laws = free, block = result, mapping = mapping)
+  list(laws = free, block = result, mapping = mapping, logits=mapping$sticks)
 }
 
 .bridge_coefficients <- function(x, mapping) {
@@ -84,7 +85,7 @@
     shares <- unit$fixed
     if (is.null(shares)) {
       fractions <- x[unit$sticks]
-      shares <- c(fractions, 1) * cumprod(c(1, 1 - fractions))
+      shares <- c(stats::plogis(fractions), 1) * cumprod(c(1, stats::plogis(-fractions)))
     }
     x[unit$ids] <- x[[unit$total]] * shares
   }

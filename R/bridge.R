@@ -6,7 +6,7 @@
 .bridge_binding <- function(fit, extra, integrated_auxiliary = character()) {
   .require_fit(fit)
   model <- fit$model
-  if (length(model$gates)) .bridge_error("A bridge requires one model with continuous or fixed coordinates.")
+  if (length(model$gates) || length(model$mixtures)) .bridge_error("A bridge requires one model with continuous or fixed coordinates.")
   if (!is.character(integrated_auxiliary) || !is.null(dim(integrated_auxiliary)) ||
       anyDuplicated(integrated_auxiliary) || !all(integrated_auxiliary %in% names(model$auxiliary))) {
     .bridge_error("Only declared auxiliary coordinates can be integrated in the likelihood.")
@@ -18,6 +18,11 @@
     .bridge_error("Some prior coordinates have no unique source in the fitted population.")
   }
   block <- physical[, names(laws), drop = FALSE]
+  logits <- names(model$logit_nodes)
+  for (id in logits) {
+    node <- model$logit_nodes[[id]]
+    block[,id] <- unlist(lapply(fit$execution$chains, function(x) x[,node]), use.names=FALSE)
+  }
   if (!is.null(extra)) {
     if (!is.function(extra)) .bridge_error("Supply a coordinate builder for extra bridge dimensions.")
     extension <- extra(physical)
@@ -27,6 +32,12 @@
         !identical(colnames(extension$values), names(extension$laws)) ||
         any(names(extension$laws) %in% c(names(laws), names(model$aliases), integrated_auxiliary))) {
       .bridge_error("Extra draws must align with the fitted rows, have matching laws and use distinct IDs.")
+    }
+    if (length(extension$logits)) {
+      if (!.valid_ids(extension$logits) || !all(extension$logits %in% names(extension$laws))) {
+        .bridge_error("Declare logit columns by their extra coordinate IDs.")
+      }
+      logits <- c(logits, extension$logits)
     }
     laws <- c(laws, extension$laws)
     block <- cbind(block, extension$values)
@@ -38,6 +49,7 @@
     laws <- mapped$laws
     block <- mapped$block
     mapping <- mapped$mapping
+    logits <- c(logits, mapped$logits)
   }
   fixed <- vapply(laws, function(law) law$distribution == "point", logical(1))
   invisible(lapply(laws[fixed], .law_context))
@@ -51,6 +63,14 @@
   block <- block[, !fixed, drop = FALSE]
   lower <- vapply(laws, function(law) law$lower, numeric(1))
   upper <- vapply(laws, function(law) law$upper, numeric(1))
+  for (id in logits) {
+    law <- laws[[id]]
+    if (!identical(law$distribution,"beta") || law$lower!=0 || law$upper!=1) {
+      .bridge_error("Logit coordinates require an untruncated beta prior.")
+    }
+    lower[id] <- -Inf
+    upper[id] <- Inf
+  }
   # Repeated laws, including auxiliary Normal effects, share one vectorized
   # prior evaluation. Names alone cannot establish law equivalence.
   groups <- list()
@@ -59,11 +79,12 @@
     if (any(!is.finite(v) | v <= lower[id] | v >= upper[id])) {
       .bridge_error(paste("Draws cannot be transformed at the boundary of", id))
     }
+    if (id %in% logits) next
     same <- which(vapply(groups, function(g) identical(laws[[g[1L]]], laws[[id]]), logical(1)))
     if (length(same)) groups[[same]] <- c(groups[[same]], id) else groups[[length(groups) + 1L]] <- id
   }
   list(block = block, lower = lower, upper = upper,
-       constants = constants, laws = laws, groups = groups, mapping = mapping)
+       constants = constants, laws = laws, groups = groups, mapping = mapping, logits=laws[logits])
 }
 
 # This closure needs only the supplied function and its explicit arguments,
@@ -140,7 +161,51 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
     }
     log_likelihood <- bt_jags_target(fit)
   }
-  if (!is.function(log_likelihood)) .bridge_error("Supply a joint log likelihood without prior factors.")
+  plan <- .bridge_binding(fit, extra, integrated_auxiliary)
+  plan$ids <- names(plan$laws)
+  plan$aliases <- fit$model$aliases
+  .bridge_estimate(plan, bt_sample_info(fit$population)$chain, fit$source,
+                   log_likelihood, list(...), method, repetitions, maxiter,
+                   cores, silent, seed, integrated_auxiliary)
+}
+
+# New backends supply one normalized joint target on their own independent
+# coordinates. The same solver and uncertainty code serves all backends.
+bt_bridge_draws <- function(draws, log_target, ..., lower = NULL, upper = NULL,
+                            method = "normal", repetitions = 1L, maxiter = 10000L,
+                            cores = 1L, silent = TRUE, seed = NULL) {
+  if (inherits(draws, "bt_draws")) draws <- bt_samples(draws)
+  data <- .draw_data(draws, "bt_samples")
+  rows <- bt_sample_info(draws)
+  if (!inherits(data$plan$owner, "bt_draws") || length(data$plan$conditions) ||
+      !is.null(data$plan$allocation) || any(rows$log_weight != rows$log_weight[1L]) ||
+      nrow(rows) != nrow(data$plan$blocks[[1L]]$rows)) {
+    .bridge_error("Supply complete, unweighted posterior chains from a single model.")
+  }
+  block <- as.matrix(draws)
+  ids <- data$ids
+  bound <- function(value, default) {
+    if (is.null(value)) return(setNames(rep(default, length(ids)), ids))
+    if (!is.numeric(value) || !is.null(dim(value)) || length(value) != length(ids) ||
+        anyNA(value) || (!is.null(names(value)) && !identical(names(value), ids))) {
+      .bridge_error("Supply one bound per coordinate in posterior column order.")
+    }
+    setNames(as.numeric(value), ids)
+  }
+  lower <- bound(lower, -Inf)
+  upper <- bound(upper, Inf)
+  if (any(lower >= upper) || any(!is.finite(block)) || any(bt_sample_masks(draws)$atom, na.rm=TRUE) ||
+      any(t(block) <= lower | t(block) >= upper)) {
+    .bridge_error("Use finite continuous coordinates strictly inside their declared bounds.")
+  }
+  plan <- list(block = block, lower = lower, upper = upper, ids = ids)
+  .bridge_estimate(plan, rows$chain, data$plan$owner, log_target, list(...), method,
+                   repetitions, maxiter, cores, silent, seed, character())
+}
+
+.bridge_estimate <- function(plan, chain, source, log_likelihood, arguments, method,
+                             repetitions, maxiter, cores, silent, seed, integrated_auxiliary) {
+  if (!is.function(log_likelihood)) .bridge_error("Supply a joint log density function.")
   if (!is.character(method) || length(method) != 1L || !method %in% c("normal", "warp3")) {
     .bridge_error("Use the normal or warp3 proposal.")
   }
@@ -154,24 +219,22 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
     on.exit(.bridge_restore_rng(before, kinds), add = TRUE)
     set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
   }
-  plan <- .bridge_binding(fit, extra, integrated_auxiliary)
-  arguments <- list(...)
   batch <- attr(log_likelihood, "bt_batch", exact = TRUE)
   if (!is.null(batch) && !is.function(batch)) .bridge_error("The batch likelihood must be a function.")
   blocks <- lapply(plan$groups, function(ids) list(ids = ids, context = .law_context(plan$laws[[ids[1L]]])))
   target <- list(callback = .bind_bridge_callback(log_likelihood, arguments),
                  batch = if (!is.null(batch)) .bind_bridge_callback(batch, arguments),
-                 ids = names(plan$laws), blocks = blocks, constants = plan$constants, mapping = plan$mapping,
-                 aliases = fit$model$aliases)
+                 ids = plan$ids, blocks = blocks, constants = plan$constants, mapping = plan$mapping, logits=plan$logits,
+                 aliases = plan$aliases)
   if (!ncol(plan$block)) {
     value <- .bridge_integrand(numeric(), target)
     if (!is.finite(value)) .bridge_error("The exact likelihood must have finite logarithm.")
-    return(list(logml = value, bridge = NULL, method = "exact", seed = seed, source = fit$source,
+    return(list(logml = value, bridge = NULL, method = "exact", seed = seed, source = source,
                 integrated_auxiliary = integrated_auxiliary, success = TRUE, converged = TRUE,
                 iteration_limit_exceeded = FALSE))
   }
 
-  split <- .bridge_split(bt_sample_info(fit$population)$chain)
+  split <- .bridge_split(chain)
   space <- .bridge_space(plan$block[split$training, , drop = FALSE], plan$lower, plan$upper)
   x <- plan$block[split$held, , drop = FALSE]
   z <- .bridge_forward(x, plan$lower, plan$upper)
@@ -199,6 +262,6 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
                             n_posterior = n, n_proposal = n))
   class(record) <- c("bt_bridge_result", if (repetitions == 1L) "bridge" else "bridge_list", "list")
   c(list(logml = stats::median(record$logml), bridge = record, method = method, seed = seed,
-         source = fit$source, integrated_auxiliary = integrated_auxiliary,
+         source = source, integrated_auxiliary = integrated_auxiliary,
          converged = all(record$converged)), info)
 }

@@ -431,6 +431,12 @@ bt_linear_coordinates <- function(model, weights) {
 # Uniform interface to density, both strict tails and the point mass.
 # Thresholds may be vectorized for integration over another coordinate.
 bt_law_probability <- function(law, at, scale = 1, offset = 0) {
+  if (inherits(law,"bt_mixture")) {
+    components <- lapply(law$laws,bt_law_probability,at=at,scale=scale,offset=offset)
+    return(setNames(lapply(names(components[[1L]]),function(field) {
+      Reduce(`+`,Map(function(part,w) w*part[[field]],components,law$probability))
+    }),names(components[[1L]])))
+  }
   context <- .law_context(law)
   if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale) || !.law_scalar(offset)) {
     .ordinate_error("Provide numeric thresholds, a finite multiplier and a finite offset.")
@@ -502,52 +508,55 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
     laws <- lapply(seq_along(w), function(k) {
       if (on[k]) chart$priors[[ids[k]]] else chart$nulls[[ids[k]]]
     })
-    if (any(vapply(laws, inherits, logical(1), "structured_law"))) {
-      .model_stop("The null shrinkage law needs a joint prior calculation.",
+    evaluate <- function(laws) {
+      if (any(vapply(laws, inherits, logical(1), "structured_law"))) {
+        .model_stop("The null shrinkage law needs a joint prior calculation.",
+                    "BayesTools_linear_target_unavailable")
+      }
+      fixed <- vapply(laws, function(law) law$distribution == "point", logical(1))
+      offset <- sum(w[fixed] * vapply(laws[fixed], function(law) law$parameters$location, numeric(1)))
+      if (all(fixed)) {
+        return(c(density = 0, below = as.numeric(offset < at), above = as.numeric(offset > at),
+                 atom = as.numeric(offset == at)))
+      }
+      laws <- laws[!fixed]
+      active <- w[!fixed]
+      # A single random scale shared by several normal coefficients yields
+      # one Student t projection. Combining independent t draws here would
+      # destroy the induced dependence.
+      keys <- names(active)
+      owners <- chart$scale_ids[keys]
+      null <- !on[!fixed]
+      owners[null] <- chart$null_scale_ids[keys[null]]
+      gaussian <- vapply(laws, function(law) law$distribution == "normal" &&
+        law$lower == -Inf && law$upper == Inf, logical(1))
+      owners[gaussian] <- "gaussian"
+      for (owner in unique(owners[!is.na(owners)])) {
+        group <- which(owners == owner)
+        if (length(group) == 1L) next
+        index <- group[1L]
+        if (owner == "gaussian") {
+          mu <- vapply(laws[group], function(law) law$parameters$mean, 0)
+          sd <- vapply(laws[group], function(law) law$parameters$sd, 0)
+          reduced <- prior("normal", list(sum(active[group] * mu), sqrt(sum((active[group] * sd)^2))))
+        } else {
+          sd <- vapply(laws[group], function(law) law$parameters$scale, 0)
+          reduced <- prior("t", list(0, sqrt(sum((active[group] * sd)^2)), laws[[index]]$parameters$df))
+        }
+        laws[[index]] <- reduced
+        active[index] <- 1
+        active[group[-1L]] <- 0
+      }
+      laws <- laws[active != 0]
+      active <- active[active != 0]
+      if (length(laws) == 1L) {
+        return(unlist(bt_law_probability(laws[[1L]], at, unname(active), offset), use.names = TRUE))
+      }
+      if (length(laws) == 2L) return(.convolve_pair(laws, active, at - offset))
+      .model_stop("This combination requires a higher-dimensional prior integral.",
                   "BayesTools_linear_target_unavailable")
     }
-    fixed <- vapply(laws, function(law) law$distribution == "point", logical(1))
-    offset <- sum(w[fixed] * vapply(laws[fixed], function(law) law$parameters$location, numeric(1)))
-    if (all(fixed)) {
-      return(c(density = 0, below = as.numeric(offset < at), above = as.numeric(offset > at),
-               atom = as.numeric(offset == at)))
-    }
-    laws <- laws[!fixed]
-    active <- w[!fixed]
-    # A single random scale shared by several normal coefficients yields
-    # one Student t projection. Combining independent t draws here would
-    # destroy the induced dependence.
-    keys <- names(active)
-    owners <- chart$scale_ids[keys]
-    null <- !on[!fixed]
-    owners[null] <- chart$null_scale_ids[keys[null]]
-    gaussian <- vapply(laws, function(law) law$distribution == "normal" &&
-      law$lower == -Inf && law$upper == Inf, logical(1))
-    owners[gaussian] <- "gaussian"
-    for (owner in unique(owners[!is.na(owners)])) {
-      group <- which(owners == owner)
-      if (length(group) == 1L) next
-      index <- group[1L]
-      if (owner == "gaussian") {
-        mu <- vapply(laws[group], function(law) law$parameters$mean, 0)
-        sd <- vapply(laws[group], function(law) law$parameters$sd, 0)
-        reduced <- prior("normal", list(sum(active[group] * mu), sqrt(sum((active[group] * sd)^2))))
-      } else {
-        sd <- vapply(laws[group], function(law) law$parameters$scale, 0)
-        reduced <- prior("t", list(0, sqrt(sum((active[group] * sd)^2)), laws[[index]]$parameters$df))
-      }
-      laws[[index]] <- reduced
-      active[index] <- 1
-      active[group[-1L]] <- 0
-    }
-    laws <- laws[active != 0]
-    active <- active[active != 0]
-    if (length(laws) == 1L) {
-      return(unlist(bt_law_probability(laws[[1L]], at, unname(active), offset), use.names = TRUE))
-    }
-    if (length(laws) == 2L) return(.convolve_pair(laws, active, at - offset))
-    .model_stop("This combination requires a higher-dimensional prior integral.",
-                "BayesTools_linear_target_unavailable")
+    Reduce(`+`,lapply(bt_components(laws),function(case) case$probability*evaluate(case$laws)))
   }
   values <- vapply(seq_len(nrow(states$open)), component, numeric(4))
   as.list(drop(values %*% states$probability))

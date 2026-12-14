@@ -132,7 +132,9 @@ test_that("conditioning on a very small model retains within-model mass ratios",
   expect_equal(attr(index, "log_event_mass"), -1e20)
   expect_equal(exp(index$log_weight), c(.75, .25))
   expect_equal(exp(attr(index, "log_model_mass")), c(0, 1))
-  expect_error(bt_samples(ensemble, n = 5), class = "bt_samples_error")
+  expect_warning(display <- bt_samples(ensemble, n=5),class="BayesTools_sampling_resolution")
+  expect_true(all(as.matrix(display)[,"x"]==1))
+  expect_equal(exp(bt_sample_info(bt_samples(ensemble,event="rare"))$log_weight), c(.75,.25))
 })
 
 test_that("invalid sources and requests fail before sampling", {

@@ -69,7 +69,7 @@
 bt_jags_target <- function(fit) {
   .require_fit(fit)
   model <- fit$model
-  if (length(model$gates)) {
+  if (length(model$gates) || length(model$mixtures)) {
     .target_error("The compiled likelihood requires one ungated model with direct scalar priors.")
   }
   execution <- .engine_validate(fit$execution)

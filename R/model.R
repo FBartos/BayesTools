@@ -66,6 +66,14 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   # Register the stochastic site where its statement is emitted. A
   # deterministic alias, point or compound law is never a scalar site.
   sites <- list()
+  logit_nodes <- character()
+  mixtures <- list()
+  declare <- function(law, node, id, index, state) {
+    if (!inherits(law,"bt_mixture")) return(bt_law_jags(law,node))
+    branch <- .mixture_code(law,node,paste0("btMix",index,state))
+    mixtures[[id]][[state]] <<- branch$node
+    branch$code
+  }
   register <- function(node, id, law, gate=NULL, active=NULL) {
     # The sampler acts on the independent prior coordinate. Draws and
     # likelihood replay still use the physical correlation binding.
@@ -106,20 +114,32 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       if (id %in% names(aliases)) {
         code <- c(code, sprintf("%s <- %s",nodes[j],nodes[match(aliases[[id]],ids)]))
       } else if (!all(gated)) {
-        register(nodes[j],id,priors[[id]])
-        code <- c(code, bt_law_jags(priors[[id]], nodes[j]))
+        law <- priors[[id]]
+        if (!length(nulls) && .sparse_beta(law)) {
+          # The gamma sum integrates to one independently of the ratio.
+          # Save the logit directly, even when the reported probability
+          # rounds to one. Its complement cannot be recovered afterwards.
+          base <- paste0("btOdds",j)
+          logit_nodes[id] <- base
+          code <- c(code, .beta_logit_code(base, law),
+                    sprintf("%s <- ilogit(%s)", nodes[j],base))
+        } else {
+          register(nodes[j],id,law)
+          code <- c(code, declare(law, nodes[j], id, j, "on"))
+        }
       } else {
         on <- paste0("bton", j)
         off <- paste0("btoff", j)
         register(on,id,priors[[id]],gate,1L)
         register(off,id,nulls[[id]],gate,0L)
-        code <- c(code, bt_law_jags(priors[[id]], on), bt_law_jags(nulls[[id]], off),
+        code <- c(code, declare(priors[[id]], on, id, j, "on"),
+                  declare(nulls[[id]], off, id, j, "off"),
                   sprintf("%s <- %s * %s + (1 - %s) * %s", nodes[j], gate, on, gate, off))
       }
     }
   }
   bindings <- c(setNames(nodes, ids), derived)
-  monitor <- c(unname(bindings), unname(gates))
+  monitor <- c(unname(bindings), unname(gates), unname(logit_nodes), unlist(mixtures,use.names=FALSE))
   if (anyDuplicated(monitor) || any(monitor %in% names(data))) .model_stop("Duplicate model binding.")
   body <- sub("^\\s*model\\s*\\{", "", syntax)
   program <- paste(c("model {", code, body), collapse = "\n")
@@ -129,7 +149,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   replay <- NULL
   laws <- c(priors,auxiliary)
   direct <- vapply(laws,function(law) law$distribution=="point" || .direct_site(law),logical(1))
-  if (!length(gates) && (!all(direct) || length(auxiliary_charts))) {
+  if (!length(gates) && (!all(direct) || length(auxiliary_charts) || length(logit_nodes))) {
     equations <- if (is.null(likelihood_body)) sub("\\}\\s*$","",body) else likelihood_body
     input <- vapply(names(laws),function(id) {
       node <- bindings[[id]]
@@ -144,7 +164,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     }
     replay <- list(program=paste(c("model {",input,equations,"}"),collapse="\n"),data=observed_data)
   }
-  bt_record("bt_model", list(program = program, data = data, priors = priors, replay = replay,
+  bt_record("bt_model", list(program = program, data = data, priors = priors, replay = replay, logit_nodes = logit_nodes, mixtures = mixtures,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
@@ -163,11 +183,7 @@ bt_fit <- function(model, ..., samplers = NULL) {
   # another R session, supplies no modules at the next fit.
   required <- unique(c(model$modules, controls$modules, if (length(model$sampler_plan)) "BayesTools"))
   if (length(required)) {
-    if (!identical(model$modules,required)) {
-      fields <- as.list.environment(model,all.names=TRUE)
-      fields$modules <- required
-      model <- bt_record("bt_model",fields)
-    }
+    model <- bt_model_modules(model,required)
     controls$modules <- required
   }
   execution <- do.call(bt_run,c(list(program=model$program,data=model$data,monitor=model$monitor),controls))
@@ -210,6 +226,20 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
       model$priors[[id]]$distribution == "point"
     if (any(!on)) atoms[!on, id] <- model$nulls[[id]]$distribution == "point"
   }
+  choices <- list()
+  for (id in names(model$mixtures)) {
+    active <- events[, model$groups[[id]]]
+    for (state in names(model$mixtures[[id]])) {
+      node <- model$mixtures[[id]][[state]]
+      branch <- as.integer(unlist(lapply(execution$chains, function(x) x[,node]),use.names=FALSE))
+      law <- if (state=="on") model$priors[[id]] else model$nulls[[id]]
+      if (!all(branch %in% seq_along(law$laws))) .model_stop("Invalid mixture component index.")
+      use <- active == (state=="on")
+      points <- vapply(law$laws,function(x) x$distribution=="point",logical(1))
+      atoms[use,id] <- points[branch[use]]
+      choices[[id]][[state]] <- branch
+    }
+  }
   if (length(model$structured$monitor)) {
     atoms[, names(model$structured$monitor)] <- .structured_masks(model$structured, events)
   }
@@ -218,7 +248,7 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
   population <- bt_draws(chains, events = events, atoms = atoms, generation = generation)
   bt_record("bt_fit", list(schema = 1L, model = model, execution = execution,
                            generation = generation, source = source,
-                           population = population, events = events))
+                           population = population, events = events, choices = choices))
 }
 
 bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
@@ -281,4 +311,16 @@ bt_drop_module_cache <- function(fit) {
   fields <- as.list.environment(fit, all.names=TRUE)
   fields$execution <- .engine_stamp(record)
   bt_record("bt_fit",fields)
+}
+
+bt_model_modules <- function(model, modules) {
+  if (!inherits(model,"bt_model") || !is.character(modules) || !is.null(dim(modules)) ||
+      anyNA(modules) || any(!grepl("^[A-Za-z][A-Za-z0-9.]*$", modules))) {
+    .model_stop("Declare JAGS modules by their package names.")
+  }
+  required <- unique(c(model$modules,modules))
+  if (identical(required,model$modules)) return(model)
+  fields <- as.list.environment(model,all.names=TRUE)
+  fields$modules <- required
+  bt_record("bt_model",fields)
 }

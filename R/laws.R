@@ -206,7 +206,7 @@
         1 / sqrt(stats::qgamma(p, df/2, rate = df * scale^2 / 2, lower.tail = !lower.tail, log.p = TRUE))
       },
       function(node, p, lo, hi) {
-        precision <- paste0("bt_precision_", node)
+        precision <- .law_node(node,"invchi")
         left <- if (is.finite(hi)) 1 / hi^2 else -Inf
         right <- if (is.finite(lo)) 1 / lo^2 else Inf
         paste0(.law_statement(precision, "dgamma", c(p$df/2, p$df * p$scale^2 / 2), left, right),
@@ -227,7 +227,7 @@
       },
       function(node, p, lo, hi) {
         # X ~ InvGamma(shape, scale) iff 1/X ~ Gamma(shape, rate = scale).
-        aux <- paste0("bt_recip_", node)
+        aux <- .law_node(node,"invgamma")
         left <- if (is.finite(hi)) 1 / hi else -Inf
         right <- if (is.finite(lo)) 1 / lo else Inf
         if (is.finite(lo) && !is.finite(right)) {
@@ -490,6 +490,13 @@ bt_law_jags <- function(law, node) {
 }
 
 bt_log_density <- function(law, x) {
+  if (inherits(law,"bt_mixture")) {
+    if (any(vapply(law$laws,function(x) x$distribution=="point",logical(1)))) {
+      .law_error("Resolve the component of a mixed discrete and continuous prior before requesting a density.")
+    }
+    parts <- Map(function(child,w) log(w)+bt_log_density(child,x), law$laws,law$probability)
+    return(Reduce(.law_logadd,parts))
+  }
   .law_log_density(.law_context(law), x)
 }
 
@@ -517,6 +524,9 @@ bt_log_density <- function(law, x) {
 }
 
 bt_cdf <- function(law, x) {
+  if (inherits(law,"bt_mixture")) {
+    return(Reduce(`+`, Map(function(child,w) w*bt_cdf(child,x), law$laws,law$probability)))
+  }
   ctx <- .law_context(law)
   .law_values(x)
   out <- as.numeric(x >= law$upper)
@@ -538,6 +548,7 @@ bt_cdf <- function(law, x) {
 }
 
 bt_quantile <- function(law, p) {
+  if (inherits(law,"bt_mixture")) return(.mixture_quantile(law,p))
   ctx <- .law_context(law)
   .law_values(p)
   if (any(p < 0 | p > 1)) .law_error("Quantile probabilities must be in [0, 1].")
@@ -579,6 +590,12 @@ bt_rng <- function(law, n) {
   if (inherits(law, "bt_law") && identical(law$distribution, "point")) {
     .law_context(law)
     return(rep(law$lower, n))
+  }
+  if (inherits(law,"bt_mixture")) {
+    choice <- sample.int(length(law$laws),n,replace=TRUE,prob=law$probability)
+    out <- numeric(n)
+    for (j in unique(choice)) out[choice==j] <- bt_rng(law$laws[[j]],sum(choice==j))
+    return(out)
   }
   bt_quantile(law, stats::runif(n))
 }
@@ -622,4 +639,90 @@ bt_sampler_scale <- function(law) {
   if (!.direct_site(law)) return(NULL)
   width <- diff(bt_quantile(law,c(.25,.75))) / (2*stats::qnorm(.75))
   if (is.finite(width) && width>0) unname(width)
+}
+
+# Resolve backend names in the same place as the density declarations.
+.law_node <- function(node, distribution) {
+  switch(distribution, invgamma = paste0("bt_recip_", node),
+         invchi = paste0("bt_precision_", node), node)
+}
+
+bt_initial <- function(model, values, branch = NULL) {
+  if (!is.null(branch) && !identical(branch,"alternative") && !identical(branch,"null")) {
+    .model_stop("Use alternative or null for a gated initial value.")
+  }
+  if (!inherits(model, "bt_model") || !is.numeric(values) || !is.null(dim(values)) ||
+      !length(values) || !.valid_ids(names(values)) || any(!is.finite(values)) ||
+      !all(names(values) %in% names(model$priors))) {
+    .model_stop("Supply named finite starts for declared scalar priors.")
+  }
+  result <- list()
+  for (id in names(values)) {
+    if (id %in% c(names(model$aliases), model$structured$ids)) {
+      .model_stop(paste("Use an ungated, independent coordinate to initialize", id))
+    }
+    node <- model$bindings[[id]]
+    law <- model$priors[[id]]
+    if (id %in% names(model$nulls)) {
+      if (is.null(branch)) .model_stop("Specify a branch for each gated start.")
+      if (branch=="null") law <- model$nulls[[id]]
+      matches <- Filter(function(s) identical(s$id,id) && identical(s$active,as.integer(branch=="alternative")),
+                        model$sites)
+      if (length(matches)!=1L) .model_stop("This gated start requires a direct scalar site.")
+      node <- matches[[1L]]$node
+      if (inherits(law,"bt_correlation")) {
+        if (x<=law$lower || x>=law$upper) .model_stop(paste("Start strictly inside the support of", id))
+        x <- .correlation_inverse(law$parameters,x)
+        law <- law$parameters$base
+      }
+    }
+    x <- values[[id]]
+    if (x <= law$lower || x >= law$upper) .model_stop(paste("Start strictly inside the support of", id))
+    if (inherits(law,"bt_correlation")) {
+      x <- .correlation_inverse(law$parameters, x)
+      node <- .correlation_primitive(node)
+      law <- law$parameters$base
+    }
+    if (id %in% names(model$logit_nodes)) {
+      base <- model$logit_nodes[[id]]
+      parts <- c(x, 1-x)
+      shape <- c(law$parameters$alpha, law$parameters$beta)
+      # Fix each gamma at one and solve the augmentation for U so
+      # G(a+1)*U^(1/a) equals the desired positive part.
+      u <- parts^shape
+      if (any(u <= 0 | u >= 1)) .model_stop("Cannot represent this beta start.")
+      result[paste0(base,c("AG","BG"))] <- list(1,1)
+      result[paste0(base,c("AU","BU"))] <- as.list(u)
+      next
+    }
+    key <- law$distribution
+    value <- switch(key, invgamma = 1/x, invchi = 1/x^2, {
+      if (!.direct_site(law)) .model_stop(paste("No independent initial coordinate for", id))
+      x
+    })
+    if (!is.finite(value) || (key %in% c("invgamma","invchi") && value == 0)) {
+      .model_stop(paste("Cannot represent the initial coordinate of", id))
+    }
+    result[[.law_node(node,key)]] <- value
+  }
+  result
+}
+
+.sparse_beta <- function(law) {
+  identical(law$distribution,"beta") && law$lower==0 && law$upper==1 &&
+    min(law$parameters$alpha,law$parameters$beta) < .5
+}
+
+# Shape augmentation G(a) = G(a+1) U^(1/a) avoids sampling an unbounded
+# density at zero. The log ratio is evaluated before exponentiation.
+.beta_logit_code <- function(node, law) {
+  .law_context(law)
+  shape <- c(law$parameters$alpha,law$parameters$beta)
+  parts <- paste0(node,c("A","B"))
+  c(vapply(seq_len(2L),function(i) {
+    id <- parts[i]
+    paste(.law_statement(paste0(id,"G"),"dgamma",c(shape[i]+1,1)),
+          sprintf("%sU ~ dunif(0,1)",id),
+          sprintf("%s <- log(%sG) + log(%sU) / %s",id,id,id,.law_number(shape[i])),sep="\n")
+  },""),sprintf("%s <- %sA - %sB",node,node,node))
 }

@@ -84,53 +84,93 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 # Generate JAGS and evaluate in R from those same expressions.
 bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = colnames(Z),
                            index = NULL, weights = NULL, design = NULL, cor_scale = "cor",
-                           allocation = NULL) {
+                           allocation = NULL, units = list()) {
   if (!is.matrix(Z) || !is.numeric(Z) || any(!is.finite(Z)) || !ncol(Z) ||
       !is.matrix(groups) || !identical(dim(groups),rep(nrow(Z),2L)) || !isSymmetric(groups) ||
       any(!is.finite(groups))) .model_stop("Invalid random coefficient design or group covariance.")
   structure <- match.arg(structure,c("us","diag","id","cs","hcs","ar","har","car"))
   p <- ncol(Z)
   if (!.valid_ids(labels) || length(labels) != p) .model_stop("Missing random coefficient identities.")
-  heterogeneous <- structure %in% c("us","diag","hcs","har") && p > 1L
+  # A leaf is a single SD source. The coefficient design, kernels and
+  # emitted expressions always retain the original p-column ordering.
+  if (!is.list(units) || (length(units) && !structure %in% c("us","diag"))) {
+    .model_stop("Exchangeable coefficient units require a diagonal or unrestricted block.")
+  }
+  sd_axis <- labels
+  assigned <- logical(p)
+  for (unit in units) {
+    if (!is.list(unit)) .model_stop("Each coefficient unit must be a named list.")
+    columns <- unit$columns
+    if (!is.numeric(columns) || !length(columns) || any(!columns %in% seq_len(p)) ||
+        anyDuplicated(columns) || any(assigned[columns]) ||
+        !.valid_ids(unit$label) || length(unit$label)!=1L ||
+        !.valid_ids(unit$cells) || !is.matrix(unit$weights) || !is.numeric(unit$weights) ||
+        !identical(dim(unit$weights),c(length(unit$cells),length(columns))) ||
+        any(!is.finite(unit$weights)) || any(rowSums(unit$weights^2)==0)) {
+      .model_stop("Declare disjoint coefficient columns, one SD label and a weight row per unit cell.")
+    }
+    assigned[columns] <- TRUE
+    sd_axis[columns] <- unit$label
+  }
+  sd_labels <- unique(sd_axis)
+  q <- length(sd_labels)
+  if (q != sum(!assigned)+length(units)) .model_stop("Each SD component requires a distinct name.")
+  sd_index <- match(sd_axis,sd_labels)
+  multi <- Filter(function(unit) length(unit$columns)>1L, units)
+  if (structure=="us" && length(multi)>1L) {
+    .model_stop(paste("A correlated block can contain one multi-column exchangeable unit.",
+                      "Use diagonal covariance, separate blocks or independent level contrasts."),
+                "BayesTools_random_effects_exchangeable_units_unavailable")
+  }
+  identity <- if (structure=="us" && length(multi)) multi[[1L]]$columns else integer()
+  vine_order <- c(identity,setdiff(seq_len(p),identity))
+  heterogeneous <- structure %in% c("us","diag","hcs","har") && q > 1L
   if ((!is.null(weights) || !is.null(allocation)) && !heterogeneous) {
     .model_stop("Variance shares require distinct SD components.")
   }
   if (!is.null(allocation) && (!inherits(allocation,"bt_allocation") ||
       allocation$target != "sd_component")) .model_stop("Expected an SD component allocation.")
-  variance_multiplier <- if (identical(allocation$scale, "total_variance")) 1L else p
+  variance_multiplier <- if (identical(allocation$scale, "total_variance")) 1L else q
   if (structure == "car" && (!is.numeric(index) || length(index) != p || any(!is.finite(index)) ||
                              anyDuplicated(index))) .model_stop("Specify distinct numeric distances for CAR.")
   if (inherits(correlation, "bt_lkj") && structure != "us") .model_stop("Use LKJ with an unrestricted matrix.")
   laws <- list()
-  one <- rep(list(1),p)
+  one <- rep(list(1),q)
   proportions <- one
   if (heterogeneous) {
-    if (is.null(weights)) weights <- rep(1,p)
-    if (!is.numeric(weights) || length(weights)!=p || any(!is.finite(weights) | weights<=0)) {
+    if (is.null(weights)) weights <- rep(1,q)
+    if (!is.numeric(weights) || length(weights)!=q || any(!is.finite(weights) | weights<=0)) {
       .model_stop("Use positive Dirichlet concentrations matching the SD components.")
     }
     remaining <- 1
-    for (j in seq_len(p-1L)) {
+    for (j in seq_len(q-1L)) {
       id <- paste0("share",j)
-      laws[[id]] <- prior("beta",list(weights[j],sum(weights[(j+1L):p])))
+      laws[[id]] <- prior("beta",list(weights[j],sum(weights[(j+1L):q])))
       proportions[[j]] <- substitute(a * b, list(a=remaining,b=as.name(id)))
       remaining <- substitute(a * (1-b), list(a=remaining,b=as.name(id)))
     }
-    proportions[[p]] <- remaining
+    proportions[[q]] <- remaining
   }
   multipliers <- if (heterogeneous) lapply(proportions,function(w) substitute(sqrt(p*w),list(p=variance_multiplier,w=w))) else one
+  multipliers <- multipliers[sd_index]
   corr <- matrix(vector("list",p*p),p,p)
   for (j in seq_len(p)) corr[[j,j]] <- 1
   scalar <- NULL
-  if (p>1L && !structure %in% c("diag","id")) {
-    if (structure == "us" && (p>2L || inherits(correlation,"bt_lkj") && correlation$eta!=1)) {
+  eta <- NULL
+  if (q>1L && !structure %in% c("diag","id")) {
+    unit_vine <- length(units)>0L && (is.null(correlation) || inherits(correlation,"bt_lkj"))
+    if (structure == "us" && (p>2L || unit_vine || inherits(correlation,"bt_lkj") && correlation$eta!=1)) {
       if (!is.null(correlation) && !inherits(correlation,"bt_lkj")) .model_stop("Use prior_lkj for an unrestricted correlation matrix.")
       eta <- if (is.null(correlation)) 1 else correlation$eta
       # In the canonical partial-correlation parameterization, entries in
       # column j have symmetric beta shape eta + (p-j-1)/2.
       L <- matrix(vector("list",p*p),p,p)
-      L[[1L,1L]] <- 1
-      for (i in 2:p) {
+      # Put the unit first in the vine and fix its leading Cholesky
+      # block to the identity. All other partials keep their p-axis
+      # beta laws. Return the resulting R to physical design order.
+      leading <- max(1L,length(identity))
+      for (i in seq_len(leading)) L[[i,i]] <- 1
+      for (i in seq.int(leading+1L,p)) {
         remainder <- 1
         for (j in seq_len(i-1L)) {
           id <- paste0("cpc",i,"x",j)
@@ -141,8 +181,10 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
         }
         L[[i,i]] <- remainder
         for (j in seq_len(i-1L)) {
-          products <- lapply(seq_len(j),function(k) substitute(a*b,list(a=L[[i,k]],b=L[[j,k]])))
-          corr[[i,j]] <- Reduce(function(x,y) substitute(a+b,list(a=x,b=y)),products)
+          terms <- if (j<=leading) j else seq_len(j)
+          products <- lapply(terms,function(k) substitute(a*b,list(a=L[[i,k]],b=L[[j,k]])))
+          pair <- vine_order[c(i,j)]
+          corr[[max(pair),min(pair)]] <- Reduce(function(x,y) substitute(a+b,list(a=x,b=y)),products)
         }
       }
     } else {
@@ -176,6 +218,7 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
   }
   bt_record("bt_covariance",list(laws=laws,kernels=kernels,expressions=expressions,Z=Z,pairs=pairs,design=design,
     multipliers=multipliers, variance_multiplier=variance_multiplier, allocation_name=allocation$name,
+    sd_labels=sd_labels, sd_index=sd_index, units=units, vine_order=vine_order, lkj_eta=eta,
     correlation=corr, labels=labels, type=structure, cor_id=scalar,
     cor_label=if (!is.null(scalar) && structure=="us") paste0("rho(",labels[1L],",",labels[2L],")") else "rho"))
 }

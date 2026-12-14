@@ -36,3 +36,19 @@ bt_samples(fit$population, c("mu_intercept", "mu_x"), event = "x")
 Run the installed testthat suite first. The model scripts in `tests/scenarios/rewrite` run from the package root. For the independent reference comparisons install ape, bain, BayesFactor, lme4, metadat, metafor and nlme. They cover the nineteen historical analysis families, including Gaussian and count mixed models, ordered predictors, shrinkage, constrained hypotheses and phylogenetic covariance. Each script specifies the estimand and comparison. Some use model-specific JAGS equations. Those equations do not imply a general high-level model builder.
 
 This is a breaking development branch. Historical fits require their original software. Other downstream packages, vignettes and prior-version snapshots have separate migration and release work.
+
+## Working with the matched packages
+
+- Use `bt_draws()` for an original set of aligned chains. Bind per-model
+  masses with `bt_ensemble()`, then select a shared population with
+  `bt_samples()`. Conditioning happens before display resampling.
+  `bt_summary()` uses the full row probabilities directly.
+- A fitted JAGS model supplies its own normalized prior and can use
+  `bt_bridge()`. For a different sampler, `bt_bridge_draws()` takes exact
+  joint log scores in the supplied continuous coordinates. Include every
+  change of variables up to that boundary.
+- Model inclusion is a declared event. Use `bt_mixture()` for different
+  laws within an inclusion state, including point alternatives.
+- `bt_prepare_plot()` and `bt_draw_plot()` dispatch on the model and
+  panel respectively. Load the domain package when rendering a saved
+  panel in a new R process.
