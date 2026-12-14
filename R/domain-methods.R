@@ -14,3 +14,6 @@ diagnostics <- function(fit, ...) UseMethod("diagnostics")
 diagnostics_density <- function(fit, ...) UseMethod("diagnostics_density")
 diagnostics_trace <- function(fit, ...) UseMethod("diagnostics_trace")
 diagnostics_autocorrelation <- function(fit, ...) UseMethod("diagnostics_autocorrelation")
+
+# Keep ordinary regression diagnostics available when this package is attached.
+dffits.default <- function(model, ...) stats::dffits(model, ...)

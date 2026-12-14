@@ -97,3 +97,8 @@ test_that("small requested quantile names survive data-frame construction", {
   x <- bt_draws(cbind(theta=1:4))
   expect_named(bt_summary(x,c(1e-5,.5,.99999)),c("parameter","mean","sd","q1e-05","q0.5","q0.99999"))
 })
+
+test_that("attaching the domain generics preserves ordinary linear-model diagnostics", {
+  fit <- stats::lm(y ~ x, data.frame(y=c(1,2,1,3,4), x=1:5))
+  expect_equal(dffits(fit),stats::dffits(fit))
+})

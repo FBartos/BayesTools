@@ -50,3 +50,16 @@ test_that("selectors, units and empirical probability boundaries survive project
     }
   }
 })
+
+test_that("a balanced prefix preserves both sides of a weighted jump", {
+  for (n in c(1:9, 511L, 4000L, 10001L)) {
+    w <- rep(1/n,n)
+    expect_equal(.weight_prefix(w),seq_len(n)/n,tolerance=1e-14)
+  }
+  for (p in c(.2,.5,.95)) {
+    a <- bt_draws(cbind(x=rep(-1,5001L)))
+    b <- bt_draws(cbind(x=rep(1,1111L)))
+    mix <- bt_ensemble(list(a,b),log(c(p,1-p)))
+    expect_identical(as.numeric(bt_summary(mix,probs=p+c(-1e-10,0,1e-10))[1,4:6]),c(-1,-1,1))
+  }
+})

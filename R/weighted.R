@@ -27,6 +27,20 @@ bt_model_weights <- function(logml, prior_weight, status) {
   weight
 }
 
+# Pair adjacent weights at each level, then recover the odd prefixes.
+# On systems where long double equals double, a sequential running sum
+# can put an exact half of the population on the wrong side of a spike.
+.weight_prefix <- function(w) {
+  n <- length(w)
+  if (n < 2L) return(w)
+  even <- seq.int(2L,n,by=2L)
+  pairs <- .weight_prefix(w[even-1L]+w[even])
+  w[even] <- pairs
+  odd <- even[even<n]+1L
+  w[odd] <- pairs[seq_along(odd)] + w[odd]
+  w
+}
+
 # Empirical inverse CDF. Never interpolate between a point and a slab.
 bt_summary <- function(draws, probs = c(.025, .5, .975)) {
   if (!inherits(draws, "bt_samples")) draws <- bt_samples(draws)
@@ -37,7 +51,7 @@ bt_summary <- function(draws, probs = c(.025, .5, .975)) {
   values <- as.matrix(draws)
   if (anyNA(values)) .draw_error("Condition on rows where every requested quantity is defined.")
   w <- exp(bt_sample_info(draws)$log_weight)
-  w <- w / sum(w)
+  w <- w / .weight_prefix(w)[length(w)]
   fields <- c("mean", "sd", if (length(probs)) paste0("q", probs))
   out <- matrix(0, ncol(values), length(fields), dimnames = list(NULL, fields))
   for (j in seq_len(ncol(values))) {
@@ -49,7 +63,8 @@ bt_summary <- function(draws, probs = c(.025, .5, .975)) {
     mu <- if (any(is.infinite(x))) Inf else sum(w*x)
     sd <- if (is.infinite(mu)) NA_real_ else sqrt(sum(w*(x-mu)^2))
     index <- order(x)
-    cdf <- cumsum(w[index])
+    cdf <- if (any(probs<=.5)) .weight_prefix(w[index])
+    reverse <- if (any(probs>.5 & probs<1)) .weight_prefix(rev(w[index]))
     quantiles <- vapply(probs, function(p) {
       if (p == 1) return(max(x))
       # A normalized mass such as .8 can round just below its own
@@ -58,8 +73,7 @@ bt_summary <- function(draws, probs = c(.025, .5, .975)) {
         i <- match(TRUE, cdf >= p*(1-8*.Machine$double.eps), nomatch=length(cdf))
         return(x[index[i]])
       }
-      reverse <- cumsum(rev(w[index]))
-      i <- match(TRUE, reverse > (1-p)*(1+8*.Machine$double.eps), nomatch=length(cdf))
+      i <- match(TRUE, reverse > (1-p)*(1+8*.Machine$double.eps), nomatch=length(index))
       x[index[length(index)+1L-i]]
     }, numeric(1))
     out[j, ] <- c(mu, sd, quantiles)
