@@ -259,8 +259,12 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
                      extensions = list(), modules = modules))
 }
 
-bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE) {
+bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL) {
   record <- .engine_validate(run)
+  if (!is.null(silent)) {
+    if (!isTRUE(silent) && !isFALSE(silent)) .engine_error("Supply TRUE or FALSE for 'silent'.")
+    record$silent <- isTRUE(silent)
+  }
   sample <- .engine_count(sample, "sample", 1L)
   adapt <- .engine_count(adapt, "adapt")
   if (!isTRUE(discard_previous) && !isFALSE(discard_previous)) .engine_error("Invalid discard_previous.")

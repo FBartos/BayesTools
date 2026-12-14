@@ -19,7 +19,7 @@ bt_regression(design, likelihood, data, priors, nulls = list(), derived = charac
 
 bt_fit(model, ...)
 
-bt_refit(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE)
+bt_refit(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL)
 
 bt_formula_at(fit, newdata = NULL, coefficients = NULL)
 
@@ -32,6 +32,7 @@ bt_component_scales(model, draws, newdata = NULL)
 bt_record(type, fields)
 }
 \arguments{
+\item{silent}{Suppress compilation messages. A null value retains the previous setting.}
 \item{discard_previous}{If true, treat all earlier draws as warm-up. Continue from their terminal states and keep only the new draws.}
 \item{cores}{Number of worker processes for independent chains. One runs sequentially.}
 \item{component_scales}{Alternative to a common \code{scale}. Named list
