@@ -82,16 +82,16 @@ S3method(bayes_factor,numeric)
 S3method(post_prob,bt_bridge_result)
 S3method(post_prob,numeric)
 S3method(print,bt_bridge_result)
-S3method(print,bf_default)
-S3method(print,bf_bridge_list)
+S3method(print,bt_bf)
+S3method(print,bt_bf_repetitions)
 
 useDynLib(BayesTools, .registration=TRUE, .fixes="C_")
 export(bt_jags_target)
 
 importFrom(rjags,list.modules)
 
-S3method(as.data.frame,bf_default)
-S3method(as.data.frame,bf_bridge_list)
+S3method(as.data.frame,bt_bf)
+S3method(as.data.frame,bt_bf_repetitions)
 
 export(bt_sampler_counts)
 export(bt_r2_orbit)

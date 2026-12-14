@@ -15,3 +15,14 @@ test_that("a numeric vector contains models, repetitions require a bridge record
   expect_equal(unname(post_prob(c(-2,-1),c(-3,-4))),z/sum(z))
   expect_equal(unname(post_prob(-2,-3)),c(plogis(1),plogis(-1)))
 })
+
+test_that("BayesTools dispatch owns the output while retaining comparison classes", {
+  x <- bf(-1,-2)
+  y <- bf(c(-1,-1.2),c(-2,-2.1))
+  expect_s3_class(x,"bt_bf")
+  expect_s3_class(x,"bf_default")
+  expect_s3_class(y,"bt_bf_repetitions")
+  expect_s3_class(y,"bf_bridge_list")
+  expect_equal(as.data.frame(x)$value,exp(1))
+  expect_equal(as.data.frame(y)$value[1:2],exp(c(1,.9)))
+})

@@ -53,18 +53,18 @@ bf.bt_bridge_result <- function(x1, x2, log = FALSE, ...) {
   rows <- .evidence_rows(list(x1,x2))
   report <- if (log) identity else exp
   value <- report(rows[,1]-rows[,2])
-  if (length(value)==1L) return(structure(list(bf=value,log=log),class="bf_default"))
-  structure(list(bf=value,bf_median_based=report(logml(x1)-logml(x2)),log=log),class="bf_bridge_list")
+  if (length(value)==1L) return(structure(list(bf=value,log=log),class=c("bt_bf","bf_default")))
+  structure(list(bf=value,bf_median_based=report(logml(x1)-logml(x2)),log=log),class=c("bt_bf_repetitions","bf_bridge_list"))
 }
 bf.numeric <- bf.bt_bridge_result
 bayes_factor.bt_bridge_result <- bf.bt_bridge_result
 bayes_factor.numeric <- bf.bt_bridge_result
 
-print.bf_default <- function(x, ...) {
+print.bt_bf <- function(x, ...) {
   cat(if (x$log) "Log Bayes factor" else "Bayes factor",format(x$bf,...),"\n")
   invisible(x)
 }
-print.bf_bridge_list <- function(x, ...) {
+print.bt_bf_repetitions <- function(x, ...) {
   cat(if (x$log) "Log Bayes factors" else "Bayes factors","\n")
   print(x$bf,...)
   cat("From median log evidence",format(x$bf_median_based,...),"\n")
@@ -104,12 +104,12 @@ post_prob.bt_bridge_result <- function(x, ..., prior_prob = NULL, model_names = 
 }
 post_prob.numeric <- post_prob.bt_bridge_result
 
-as.data.frame.bf_default <- function(x, row.names=NULL, optional=FALSE, stringsAsFactors=FALSE, ...) {
+as.data.frame.bt_bf <- function(x, row.names=NULL, optional=FALSE, stringsAsFactors=FALSE, ...) {
   if (...length()) .bridge_error("Unexpected Bayes factor conversion arguments.")
   data.frame(component="summary",parameter=if (x$log) "log_BF" else "BF",value=x$bf,
              row.names=row.names,stringsAsFactors=stringsAsFactors)
 }
-as.data.frame.bf_bridge_list <- function(x, row.names=NULL, optional=FALSE, stringsAsFactors=FALSE, ...) {
+as.data.frame.bt_bf_repetitions <- function(x, row.names=NULL, optional=FALSE, stringsAsFactors=FALSE, ...) {
   if (...length()) .bridge_error("Unexpected Bayes factor conversion arguments.")
   n <- length(x$bf)
   key <- if (x$log) "log_BF" else "BF"
