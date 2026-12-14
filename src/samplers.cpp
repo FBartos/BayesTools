@@ -10,7 +10,7 @@
 #include <rng/RNG.h>
 
 #include <BayesTools_api.h>
-#include "bt_sampler_codec.hpp"
+#include "bt_sampler_codec.h"
 #include "gaussian_joint.h"
 #include "orbit.h"
 
@@ -680,6 +680,18 @@ struct Factory final : jags::SamplerFactory {
         if ((spec.levels > 0) != node->isDiscreteValued() ||
             (node->length() > 1 && node->distribution()->name() != "ddirch")) {
           throw std::runtime_error("The declared sampling coordinate has the wrong support");
+        }
+        if (spec.levels > 0) {
+          if (node->length() != 1) {
+            throw std::runtime_error("A finite discrete sampler requires a scalar node");
+          }
+          double lo = 0.0, hi = 0.0;
+          node->support(&lo, &hi, 1, 0);
+          const double expected_lo = (spec.role == SamplerRole::kBranch) ? 1.0 : 0.0;
+          const double expected_hi = expected_lo + static_cast<double>(spec.levels - 1);
+          if (!std::isfinite(lo) || !std::isfinite(hi) || lo != expected_lo || hi != expected_hi) {
+            throw std::runtime_error("Declared finite sampler levels do not match node support");
+          }
         }
         groups[spec.group_id].push_back(Entry{node, child, std::move(spec), 0});
       }

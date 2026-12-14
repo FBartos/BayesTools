@@ -75,8 +75,10 @@ test_that("product-space bridge handles pure 0-D discrete ensembles and uncovere
   l0 <- log(0.4) + stats::dnorm(y, 0, 0.5, log = TRUE)
   exact <- max(l1, l0) + log(sum(exp(c(l1, l0) - max(l1, l0))))
   br <- bt_bridge(fit, seed = 15L)
-  expect_true(all(br$bridge$states$dim == 0L))
-  expect_lt(abs(br$logml - exact), max(0.03, 4 * br$bridge$mcse_logml))
+  expect_identical(br$method, "exact")
+  expect_true(isTRUE(br$usable_evidence))
+  expect_equal(br$n_states_declared, 2L)
+  expect_equal(br$logml, exact, tolerance = 1e-12)
 
   # Direct solver check: omit a state carrying >60% of posterior mass (post_covered = 35% TRUE)
   set.seed(202)

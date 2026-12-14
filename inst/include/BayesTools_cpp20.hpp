@@ -81,6 +81,12 @@ struct MatConst {
     if (nrow < 0 || ncol < 0 || stride < nrow || (nrow > 0 && ncol > 0 && !data)) {
       throw Error(BT_ERR_INVALID_ARGUMENT, "Invalid constant matrix view.");
     }
+    if (ncol > 0 && stride > 0) {
+      constexpr std::uint64_t kMaxIndex = static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max());
+      if (static_cast<std::uint64_t>(ncol) > kMaxIndex / static_cast<std::uint64_t>(stride)) {
+        throw Error(BT_ERR_DIMENSION_MISMATCH, "Constant matrix view size overflows addressable index range.");
+      }
+    }
   }
   double operator()(std::int64_t r, std::int64_t c) const noexcept {
     return data[c * stride + r];
@@ -97,6 +103,12 @@ struct MatMut {
       : data(v.data), nrow(v.nrow), ncol(v.ncol), stride(v.col_stride) {
     if (nrow < 0 || ncol < 0 || stride < nrow || (nrow > 0 && ncol > 0 && !data)) {
       throw Error(BT_ERR_INVALID_ARGUMENT, "Invalid mutable matrix view.");
+    }
+    if (ncol > 0 && stride > 0) {
+      constexpr std::uint64_t kMaxIndex = static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max());
+      if (static_cast<std::uint64_t>(ncol) > kMaxIndex / static_cast<std::uint64_t>(stride)) {
+        throw Error(BT_ERR_DIMENSION_MISMATCH, "Mutable matrix view size overflows addressable index range.");
+      }
     }
   }
   double& operator()(std::int64_t r, std::int64_t c) const noexcept {
@@ -196,7 +208,7 @@ inline void cholesky_lower(const MatConst& sym, bool allow_singular, MatMut& low
   }
 }
 
-// Reflected bounded Gaussian KDE (single-pass reflection, identical semantics to RoBMA/BayesTools).
+// Reflected bounded Gaussian KDE (single-pass boundary reflection).
 inline void reflect_kde(std::span<const double> x, double lo, double hi, double bw,
                         std::span<const double> eval_x, std::span<double> out_y) {
   if (x.empty() || !(bw > 0.0) || !std::isfinite(bw) || eval_x.size() != out_y.size()) {

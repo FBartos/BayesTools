@@ -98,7 +98,199 @@
     )
   }), uniq)
 
-  list(keys = keys, descriptors = descriptors)
+  list(keys = keys, descriptors = descriptors,
+       gate_mat = gate_mat, mix_mat = mix_mat, dom_key = dom_key)
+}
+
+# Enumerate all declared discrete model states (gates x scalar mixtures x domain
+# states) up to max_states so exact 0-D ensembles and unvisited-axis checks can
+# inspect the complete declared state space.
+.bridge_declared_states <- function(fit, discrete, max_states = 256L) {
+  model <- fit$model
+  gate_names <- names(model$gates)
+  mix_ids <- names(model$mixtures)
+  inc <- if (length(gate_names)) model$inclusion[gate_names] else numeric(0)
+  dom_names <- if (!is.null(discrete)) names(discrete$log_prior) else ""
+  dom_lp <- if (!is.null(discrete)) unname(discrete$log_prior) else 0
+
+  # Compute exact total declared state count without blowing up memory.
+  total <- length(dom_names)
+  n_gate_combos <- if (length(gate_names) <= 20L) as.integer(2L^length(gate_names)) else NA_integer_
+  if (is.na(n_gate_combos) || total * as.numeric(n_gate_combos) > max_states) {
+    # Still compute exact total when feasible for reporting.
+    approx_total <- if (length(gate_names) <= 30L) length(dom_names) * (2^length(gate_names)) else Inf
+    return(list(total = approx_total, descriptors = NULL))
+  }
+
+  # Expand gates first.
+  states <- list(list(gate_on = logical(0), mix_choice = integer(0), domain_key = "", log_prior = 0))
+  for (g in gate_names) {
+    p_on <- inc[[g]]
+    next_states <- vector("list", 2L * length(states))
+    idx <- 0L
+    for (st in states) {
+      for (val in c(FALSE, TRUE)) {
+        idx <- idx + 1L
+        ns <- st
+        ns$gate_on <- c(st$gate_on, setNames(val, g))
+        ns$log_prior <- st$log_prior + (if (val) log(p_on) else log1p(-p_on))
+        next_states[[idx]] <- ns
+      }
+    }
+    states <- next_states
+    if (length(states) > max_states) return(list(total = Inf, descriptors = NULL))
+  }
+
+  # Expand active scalar mixtures conditional on each gate pattern.
+  for (id in mix_ids) {
+    grp <- model$groups[[id]]
+    next_states <- list()
+    for (st in states) {
+      is_on <- if (grp %in% names(st$gate_on)) st$gate_on[[grp]] else TRUE
+      raw_law <- if (is_on) model$priors[[id]] else model$nulls[[id]]
+      if (inherits(raw_law, "bt_mixture")) {
+        probs <- raw_law$probability
+        for (ch in seq_along(probs)) {
+          ns <- st
+          ns$mix_choice <- c(st$mix_choice, setNames(as.integer(ch), id))
+          ns$log_prior <- st$log_prior + log(probs[ch])
+          next_states[[length(next_states) + 1L]] <- ns
+        }
+      } else {
+        ns <- st
+        ns$mix_choice <- c(st$mix_choice, setNames(0L, id))
+        next_states[[length(next_states) + 1L]] <- ns
+      }
+      if (length(next_states) > max_states) return(list(total = Inf, descriptors = NULL))
+    }
+    states <- next_states
+  }
+
+  # Expand domain discrete states.
+  if (length(dom_names) > 1L || nzchar(dom_names[1L])) {
+    next_states <- vector("list", length(states) * length(dom_names))
+    idx <- 0L
+    for (st in states) {
+      for (di in seq_along(dom_names)) {
+        idx <- idx + 1L
+        ns <- st
+        ns$domain_key <- dom_names[di]
+        ns$log_prior <- st$log_prior + dom_lp[di]
+        next_states[[idx]] <- ns
+      }
+    }
+    states <- next_states
+    if (length(states) > max_states) return(list(total = length(states), descriptors = NULL))
+  }
+
+  keys <- vapply(states, function(st) {
+    gs <- if (length(gate_names)) paste(as.integer(st$gate_on[gate_names]), collapse = ",") else ""
+    ms <- if (length(mix_ids)) paste(as.integer(st$mix_choice[mix_ids]), collapse = ",") else ""
+    paste(gs, ms, st$domain_key, sep = "|")
+  }, character(1))
+  for (i in seq_along(states)) states[[i]]$key <- keys[i]
+  names(states) <- keys
+  list(total = length(states), descriptors = states)
+}
+
+# Check whether a declared state descriptor (possibly unvisited) is 0-D and,
+# if so, return its exact binding for direct target evaluation.
+.bridge_inspect_declared_state <- function(fit, desc, physical, chains_raw,
+                                           integrated_auxiliary, extra_all, discrete) {
+  model <- fit$model
+  if (length(model$structured$units)) {
+    active_units <- which(vapply(model$structured$units, function(u) {
+      is_on <- if (u$term %in% names(desc$gate_on)) desc$gate_on[[u$term]] else TRUE
+      isTRUE(u$null) == (!is_on)
+    }, logical(1)))
+    if (length(active_units)) return(list(dim = 1L, bind = NULL))
+  }
+  bind <- tryCatch(
+    .bridge_state_binding(fit, desc, integer(0), physical, chains_raw,
+                          integrated_auxiliary, extra_all, discrete),
+    error = function(e) NULL
+  )
+  if (is.null(bind)) return(list(dim = NA_integer_, bind = NULL))
+  list(dim = ncol(bind$block), bind = if (ncol(bind$block) == 0L) bind else NULL)
+}
+
+# Check discrete-state exploration across chains (axis traversal + occupancy Rhat/ESS).
+.bridge_discrete_diagnostics <- function(part, split, fit, discrete) {
+  model <- fit$model
+  gate_names <- names(model$gates)
+  mix_ids <- names(model$mixtures)
+  unvisited_axes <- character()
+  for (g in gate_names) {
+    if (length(unique(part$gate_mat[, g])) < 2L) {
+      unvisited_axes <- c(unvisited_axes, g)
+    }
+  }
+  for (j in seq_along(mix_ids)) {
+    id <- mix_ids[j]
+    grp <- model$groups[[id]]
+    on_mask <- if (grp %in% gate_names) part$gate_mat[, grp] else rep(TRUE, nrow(part$mix_mat))
+    if ("on" %in% names(model$mixtures[[id]]) && any(on_mask)) {
+      if (length(unique(part$mix_mat[on_mask, j])) < 2L) unvisited_axes <- c(unvisited_axes, id)
+    }
+    if ("off" %in% names(model$mixtures[[id]]) && any(!on_mask)) {
+      if (length(unique(part$mix_mat[!on_mask, j])) < 2L) unvisited_axes <- c(unvisited_axes, paste0(id, " (null)"))
+    }
+  }
+  if (!is.null(discrete) && length(discrete$log_prior) >= 2L) {
+    if (length(unique(part$dom_key)) < 2L) unvisited_axes <- c(unvisited_axes, "discrete")
+  }
+
+  held_keys <- part$keys[split$held]
+  chain <- split$chain
+  uniq_chains <- unique(chain)
+  n_transitions <- sum(vapply(uniq_chains, function(ch) {
+    s <- held_keys[chain == ch]
+    if (length(s) < 2L) 0L else sum(s[-1L] != s[-length(s)])
+  }, integer(1)))
+
+  visited_held <- unique(held_keys)
+  max_rhat <- 1
+  min_ess <- Inf
+  chain_disagreement <- FALSE
+  if (length(uniq_chains) >= 2L && length(visited_held) > 1L) {
+    for (k in visited_held) {
+      ind <- as.numeric(held_keys == k)
+      p_bar <- mean(ind)
+      if (p_bar < 0.02 || p_bar > 0.98) next
+      by_ch <- lapply(uniq_chains, function(ch) ind[chain == ch])
+      ch_means <- vapply(by_ch, mean, numeric(1))
+      if (max(ch_means) >= 0.10 && min(ch_means) == 0) {
+        chain_disagreement <- TRUE
+      }
+      n_c <- mean(vapply(by_ch, length, numeric(1)))
+      W <- mean(vapply(by_ch, stats::var, numeric(1)))
+      B <- stats::var(ch_means) * n_c
+      if (W == 0) {
+        rhat <- if (B > 0) Inf else 1
+      } else {
+        v_hat <- ((n_c - 1) / n_c) * W + B / n_c
+        rhat <- sqrt(v_hat / W)
+      }
+      if (rhat > max_rhat) max_rhat <- rhat
+      mcse <- tryCatch(bt_mean_mcse(ind, chain), error = function(e) NA_real_)
+      v_ind <- stats::var(ind)
+      ess <- if (is.finite(mcse) && mcse > 0 && v_ind > 0) v_ind / (mcse^2) else Inf
+      if (ess < min_ess) min_ess <- ess
+    }
+  }
+  state_mixing_adequate <- !chain_disagreement &&
+    (is.finite(max_rhat) && max_rhat <= 1.15) &&
+    (min_ess >= 10)
+  if (length(visited_held) > 1L && n_transitions == 0L) {
+    state_mixing_adequate <- FALSE
+  }
+  list(
+    unvisited_axes = unique(unvisited_axes),
+    n_transitions = as.integer(n_transitions),
+    max_state_rhat = max_rhat,
+    min_state_ess = if (is.finite(min_ess)) min_ess else NA_real_,
+    state_mixing_adequate = state_mixing_adequate
+  )
 }
 
 .bridge_state_binding <- function(fit, desc, rows, physical, chains_raw,
@@ -291,6 +483,7 @@
   }
 
   part <- .bridge_discrete_partition(fit, discrete)
+  declared <- .bridge_declared_states(fit, discrete, max_states = 256L)
   chain <- bt_sample_info(fit$population)$chain
   split <- .bridge_split(chain)
 
@@ -304,6 +497,39 @@
     list(callback = cb, batch = batch_cb, ids = bind$ids, blocks = blocks,
          constants = bind$constants, mapping = bind$mapping, logits = bind$logits,
          aliases = bind$aliases)
+  }
+
+  # When the entire declared discrete state space is small and 0-dimensional
+  # (every state is a pure point model), evaluate the exact mixture evidence
+  # directly over all declared states rather than relying on MCMC occupancy.
+  if (!is.null(declared$descriptors) && length(declared$descriptors) > 0L) {
+    inspected <- lapply(declared$descriptors, function(desc) {
+      .bridge_inspect_declared_state(fit, desc, physical, chains_raw,
+                                     integrated_auxiliary, extra_all, discrete)
+    })
+    dims <- vapply(inspected, `[[`, integer(1), "dim")
+    if (!anyNA(dims) && all(dims == 0L)) {
+      log_terms <- vapply(seq_along(declared$descriptors), function(idx) {
+        desc <- declared$descriptors[[idx]]
+        target_m <- make_target(inspected[[idx]]$bind)
+        val <- .bridge_integrand(numeric(), target_m)
+        if (!is.finite(val)) .bridge_error("A 0-D discrete state has nonfinite target log density.")
+        desc$log_prior + val
+      }, numeric(1))
+      peak <- max(log_terms)
+      exact_logml <- peak + log(sum(exp(log_terms - peak)))
+      return(list(
+        logml = exact_logml, bridge = NULL, method = "exact", seed = seed,
+        source = fit$source, integrated_auxiliary = integrated_auxiliary,
+        product_space = TRUE, n_states_declared = length(declared$descriptors),
+        n_states_visited = length(unique(part$keys)),
+        n_states_covered = length(declared$descriptors),
+        coverage_rate = 1, state_exploration_adequate = TRUE,
+        success = TRUE, converged = TRUE, root_converged = TRUE,
+        overlap_adequate = TRUE, sampling_adequate = TRUE,
+        usable_evidence = TRUE, iteration_limit_exceeded = FALSE
+      ))
+    }
   }
 
   train_keys <- part$keys[split$training]
@@ -427,6 +653,60 @@
   })
   names(columns) <- names(results[[1L]])
   info <- .bridge_repetitions(columns, repetitions, maxiter)
+
+  # Discrete-state exploration and between-chain agreement diagnostics.
+  disc_diag <- .bridge_discrete_diagnostics(part, split, fit, discrete)
+  axis_exploration_adequate <- TRUE
+  if (length(disc_diag$unvisited_axes)) {
+    axis_exploration_adequate <- FALSE
+    # If every unvisited declared state is 0-D, evaluate them directly to check
+    # whether they carry provably negligible posterior mass (< 1e-6 relative).
+    if (!is.null(declared$descriptors)) {
+      unvisited_keys <- setdiff(names(declared$descriptors), all_keys)
+      if (!length(unvisited_keys)) {
+        axis_exploration_adequate <- TRUE
+      } else {
+        inspected_u <- lapply(declared$descriptors[unvisited_keys], function(desc) {
+          .bridge_inspect_declared_state(fit, desc, physical, chains_raw,
+                                         integrated_auxiliary, extra_all, discrete)
+        })
+        u_dims <- vapply(inspected_u, `[[`, integer(1), "dim")
+        if (!anyNA(u_dims) && all(u_dims == 0L)) {
+          u_terms <- vapply(seq_along(unvisited_keys), function(idx) {
+            desc <- declared$descriptors[[unvisited_keys[idx]]]
+            target_u <- make_target(inspected_u[[idx]]$bind)
+            val <- tryCatch(.bridge_integrand(numeric(), target_u), error = function(e) NA_real_)
+            if (!is.finite(val)) NA_real_ else desc$log_prior + val
+          }, numeric(1))
+          if (all(is.finite(u_terms))) {
+            u_peak <- max(u_terms)
+            u_lse <- u_peak + log(sum(exp(u_terms - u_peak)))
+            est_med <- stats::median(columns$logml)
+            if (is.finite(est_med) && (u_lse - est_med) < log(1e-6)) {
+              axis_exploration_adequate <- TRUE
+            }
+          }
+        }
+      }
+    }
+  }
+  state_exploration_adequate <- axis_exploration_adequate && isTRUE(disc_diag$state_mixing_adequate)
+  if (!state_exploration_adequate) {
+    columns$usable_evidence <- rep(FALSE, length(columns$usable_evidence))
+    info$usable_evidence <- FALSE
+    info$repetitions$usable_evidence <- rep(FALSE, nrow(info$repetitions))
+    msg <- if (length(disc_diag$unvisited_axes) && !axis_exploration_adequate) {
+      sprintf("Product-space bridge did not explore discrete axis: %s. Evidence marked unusable.",
+              paste(disc_diag$unvisited_axes, collapse = ", "))
+    } else {
+      "Product-space bridge chains did not mix adequately across discrete states. Evidence marked unusable."
+    }
+    warning(warningCondition(msg,
+      class = c("BayesTools_marglik_unexplored_states", "BayesTools_marglik_sampling_adequacy",
+                "bt_bridge_warning", "bt_warning"),
+      call = NULL))
+  }
+
   record <- c(columns, list(
     method = method,
     repetitions = as.integer(repetitions),
@@ -435,16 +715,27 @@
     n_posterior = n_post,
     n_proposal = n_post,
     product_space = TRUE,
+    n_states_declared = declared$total,
     n_states_visited = length(all_keys),
     n_states_covered = length(S_keys),
+    n_state_transitions = disc_diag$n_transitions,
+    unvisited_axes = disc_diag$unvisited_axes,
+    max_state_rhat = disc_diag$max_state_rhat,
+    min_state_ess = disc_diag$min_state_ess,
+    state_exploration_adequate = state_exploration_adequate,
     coverage_rate = mean(post_covered),
     states = state_summary
   ))
   class(record) <- c("bt_bridge_result", if (repetitions == 1L) "bridge" else "bridge_list", "list")
   c(list(logml = stats::median(record$logml), bridge = record, method = method, seed = seed,
          source = fit$source, integrated_auxiliary = integrated_auxiliary,
-         product_space = TRUE, n_states_visited = length(all_keys),
-         n_states_covered = length(S_keys), coverage_rate = mean(post_covered),
+         product_space = TRUE, n_states_declared = declared$total,
+         n_states_visited = length(all_keys),
+         n_states_covered = length(S_keys),
+         n_state_transitions = disc_diag$n_transitions,
+         unvisited_axes = disc_diag$unvisited_axes,
+         state_exploration_adequate = state_exploration_adequate,
+         coverage_rate = mean(post_covered),
          converged = all(record$converged), root_converged = all(record$root_converged),
          overlap_adequate = all(record$overlap_adequate)), info)
 }

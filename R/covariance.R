@@ -274,6 +274,17 @@ bt_covariance_at <- function(plan, draws) {
     }
     needed <- draws[, names(plan$laws), drop = FALSE]
     if (any(!is.finite(needed))) .model_stop("Covariance draw coordinates must be finite.")
+    if (!is.null(plan$cor_id) && plan$cor_id %in% colnames(needed)) {
+      r_vals <- needed[, plan$cor_id]
+      p_dim <- length(plan$labels)
+      r_lo <- if (plan$type == "car") 0 else if (plan$type %in% c("cs", "hcs")) -1 / (p_dim - 1) else -1
+      r_hi <- 1
+      bad <- r_vals < r_lo | r_vals > r_hi
+      if (any(bad)) {
+        .model_stop(sprintf("Correlation coordinate '%s' is outside the admissible domain [%g, %g].",
+                            plan$cor_id, r_lo, r_hi))
+      }
+    }
   } else {
     if (!is.null(colnames(draws)) && anyDuplicated(colnames(draws))) {
       .model_stop("Missing or ambiguous covariance coordinates.")

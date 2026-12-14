@@ -6,10 +6,10 @@
 #include <BayesTools_api.h>
 #include <BayesTools_cpp20.hpp>
 
-#include "bt_allocation_conv.hpp"
-#include "bt_bridge_core.hpp"
-#include "bt_covariance_factors.hpp"
-#include "bt_summaries.hpp"
+#include "bt_allocation_conv.h"
+#include "bt_bridge_core.h"
+#include "bt_covariance_factors.h"
+#include "bt_summaries.h"
 
 #include <algorithm>
 #include <cmath>
@@ -54,7 +54,10 @@ bt_status_t api_project_gaussian_batch(
       throw bt::Error(BT_ERR_DIMENSION_MISMATCH, "Mismatched dimensions in project_gaussian_batch.");
     }
     const std::int64_t k = c.nrow;
-    std::vector<double> L(static_cast<std::size_t>(k * k), 0.0);
+    if (k > 65536) {
+      throw bt::Error(BT_ERR_DIMENSION_MISMATCH, "Covariance block dimension exceeds supported limit.");
+    }
+    std::vector<double> L(static_cast<std::size_t>(k) * static_cast<std::size_t>(k), 0.0);
     bt_matrix_mut_v1 lv{L.data(), k, k, k};
     bt::MatMut lm(lv);
     bt::cholesky_lower(c, true, lm);

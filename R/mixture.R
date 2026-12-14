@@ -9,8 +9,13 @@ bt_mixture <- function(laws) {
   invisible(lapply(laws,.law_context))
   weights <- vapply(laws,function(x) x$weight,0,USE.NAMES=FALSE)
   if (!is.finite(sum(weights)) || any(weights/sum(weights)==0)) .law_error("Rescale the mixture weights.")
+  # Keep exact mantissas (rescale only by an exact power of two if extreme)
+  # so rational ratios like 11/20, 55/100, and 5*0.01/(6*0.01) stay exact.
+  mx <- max(weights)
+  raw_weights <- if (mx > 1e100 || mx < 1e-100) weights * 2^(-floor(log2(mx))) else weights
   structure(list(distribution="mixture", laws=unname(laws), probability=weights/sum(weights),
-                 weight=sum(weights), lower=min(vapply(laws,function(x) x$lower,0)),
+                 raw_weights=raw_weights, weight=sum(weights),
+                 lower=min(vapply(laws,function(x) x$lower,0)),
                  upper=max(vapply(laws,function(x) x$upper,0))), class=c("bt_mixture","bt_law"))
 }
 
@@ -54,16 +59,57 @@ bt_components <- function(laws) {
   peak + log(sum(exp(values - peak)))
 }
 
-# Compare F(x) against target probability p using each component's smaller
-# log tail so separated components never collapse onto a rounded plateau.
+# Exact Dekker double-double primitives for scale-invariant mixture mass comparisons.
+.dd_two_sum <- function(a, b) {
+  s <- a + b
+  v <- s - a
+  e <- (a - (s - v)) + (b - v)
+  c(s, e)
+}
+
+.dd_add <- function(x, y) {
+  s <- .dd_two_sum(x[1L], y[1L])
+  t <- .dd_two_sum(x[2L], y[2L])
+  s[2L] <- s[2L] + t[1L]
+  s <- .dd_two_sum(s[1L], s[2L])
+  s[2L] <- s[2L] + t[2L]
+  .dd_two_sum(s[1L], s[2L])
+}
+
+.dd_sum <- function(vals) {
+  acc <- c(0, 0)
+  for (v in vals) acc <- .dd_add(acc, c(v, 0))
+  acc
+}
+
+.dd_two_prod <- function(a, b) {
+  p <- a * b
+  split <- 134217729 # 2^27 + 1
+  ca <- split * a
+  ah <- ca - (ca - a)
+  al <- a - ah
+  cb <- split * b
+  bh <- cb - (cb - b)
+  bl <- b - bh
+  err <- ((ah * bh - p) + ah * bl + al * bh) + al * bl
+  c(p, err)
+}
+
+.dd_mul_d <- function(x, b) {
+  p <- .dd_two_prod(x[1L], b)
+  p[2L] <- p[2L] + x[2L] * b
+  .dd_two_sum(p[1L], p[2L])
+}
+
+# Compare F(x) against target probability p using unnormalized scale-invariant
+# raw weights with compensated double-double arithmetic and log tails so neither
+# weight rescaling nor normalized-mass rounding perturbs exact boundaries.
 # Returns -1 (F < p), 0 (F == p), or +1 (F > p). With strict = TRUE,
 # point masses at x are excluded (evaluating the left limit F(x-)).
 .mixture_cdf_sign <- function(law, x, p, strict = FALSE) {
-  # Use the same normalized mixing probabilities as bt_cdf() so rescaling raw
-  # prior weights preserves every jump boundary and quantile identically.
-  prob <- law$probability
-  log_prob <- log(prob)
-  left_mask <- logical(length(prob))
+  w <- if (!is.null(law$raw_weights)) law$raw_weights else law$probability
+  log_w <- log(w)
+  left_mask <- logical(length(w))
   pos_logs <- numeric()
   neg_logs <- numeric()
   for (k in seq_along(law$laws)) {
@@ -72,12 +118,30 @@ bt_components <- function(laws) {
     tails <- .law_log_tails(child, x)
     if (tails$log_lower > tails$log_upper) {
       left_mask[k] <- TRUE
-      if (is.finite(tails$log_upper)) neg_logs <- c(neg_logs, log_prob[k] + tails$log_upper)
+      if (is.finite(tails$log_upper)) neg_logs <- c(neg_logs, log_w[k] + tails$log_upper)
     } else if (is.finite(tails$log_lower)) {
-      pos_logs <- c(pos_logs, log_prob[k] + tails$log_lower)
+      pos_logs <- c(pos_logs, log_w[k] + tails$log_lower)
     }
   }
-  delta <- sum(prob[left_mask]) - p
+  dd_L <- .dd_sum(w[left_mask])
+  dd_R <- .dd_sum(w[!left_mask])
+  dd_tot <- .dd_add(dd_L, dd_R)
+  # Pure discrete jump (no continuous tails): match exact rational CDF ratio
+  # w_L / (w_L + w_R) identically under any rescaling of raw weights using
+  # double-double division refinement (exact to < 0.5 ULP).
+  if (!length(pos_logs) && !length(neg_logs)) {
+    q1 <- dd_L[1L] / dd_tot[1L]
+    rem <- .dd_add(dd_L, c(-1, -1) * .dd_mul_d(dd_tot, q1))
+    cdf_val <- q1 + (rem[1L] + rem[2L]) / dd_tot[1L]
+    if (cdf_val == p) return(0L)
+    return(if (cdf_val > p) 1L else -1L)
+  }
+  # Exact symmetric baseline: W_L * (1 - p) - W_R * p in double-double.
+  dd_1mp <- .dd_add(c(1, 0), c(-p, 0))
+  term_L <- .dd_add(.dd_mul_d(dd_L, dd_1mp[1L]), .dd_mul_d(dd_L, dd_1mp[2L]))
+  term_R <- .dd_mul_d(dd_R, p)
+  dd_delta <- .dd_add(term_L, c(-term_R[1L], -term_R[2L]))
+  delta <- dd_delta[1L] + dd_delta[2L]
   if (delta > 0) pos_logs <- c(pos_logs, log(delta))
   if (delta < 0) neg_logs <- c(neg_logs, log(-delta))
   log_pos <- .mixture_logsum(pos_logs)

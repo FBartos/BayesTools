@@ -1,5 +1,5 @@
-#ifndef BAYESTOOLS_ALLOCATION_CONV_HPP
-#define BAYESTOOLS_ALLOCATION_CONV_HPP
+#ifndef BAYESTOOLS_ALLOCATION_CONV_H
+#define BAYESTOOLS_ALLOCATION_CONV_H
 
 #include "BayesTools_cpp20.hpp"
 
@@ -302,44 +302,183 @@ inline void beta_product_log_pdf(
     return -da * x + (b - 1.0) * log_ratio - lb;
   };
 
-  static constexpr std::array<double, 11> kShiftGrid = {
-      0.0, 0.001, 0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99, 0.999, 1.0};
-
   auto convolve_log = [&](double s, double a, double b,
                           const std::function<double(double)>& log_left,
                           const std::function<double(double)>& log_right) {
     if (s <= 0.0) {
       return log_left(0.0) + log_right(0.0) + log_beta_fn(a, b);
     }
-    double shift = -kInf;
-    for (double w : kShiftGrid) {
-      shift = std::max(shift, log_left(s * w) + log_right(s * (1.0 - w)));
-    }
-    const double inv_a = 1.0 / a;
-    const double inv_b = 1.0 / b;
-    const double log_c_left = -a * std::log(2.0) - std::log(a);
-    const double log_c_right = -b * std::log(2.0) - std::log(b);
 
-    auto f_left = [&](double u) {
-      const double w = 0.5 * std::pow(u, inv_a);
-      const double lp = log_c_left + (b - 1.0) * std::log1p(-w) +
-                        log_left(s * w) + log_right(s * (1.0 - w)) - shift;
-      return std::exp(lp);
+    // Maximize a 1D log-integrand over (lo, hi) with dense scan + golden section.
+    auto find_mode = [&](const auto& log_fn, double lo, double hi) {
+      constexpr int kScan = 33;
+      double best_x = 0.5 * (lo + hi);
+      double best_y = -kInf;
+      int best_idx = 0;
+      std::array<double, kScan> xs{};
+      std::array<double, kScan> ys{};
+      for (int k = 0; k < kScan; ++k) {
+        const double frac = (static_cast<double>(k) + 0.5) / static_cast<double>(kScan);
+        xs[k] = lo + (hi - lo) * frac;
+        ys[k] = log_fn(xs[k]);
+        if (ys[k] > best_y) {
+          best_y = ys[k];
+          best_x = xs[k];
+          best_idx = k;
+        }
+      }
+      double left = (best_idx > 0) ? xs[best_idx - 1] : lo;
+      double right = (best_idx + 1 < kScan) ? xs[best_idx + 1] : hi;
+      constexpr double kInvPhi = 0.6180339887498948482;
+      double c = right - kInvPhi * (right - left);
+      double d_pt = left + kInvPhi * (right - left);
+      double fc = log_fn(c);
+      double fd = log_fn(d_pt);
+      for (int it = 0; it < 44; ++it) {
+        if (fc > fd) {
+          right = d_pt;
+          d_pt = c;
+          fd = fc;
+          c = right - kInvPhi * (right - left);
+          fc = log_fn(c);
+        } else {
+          left = c;
+          c = d_pt;
+          fc = fd;
+          d_pt = left + kInvPhi * (right - left);
+          fd = log_fn(d_pt);
+        }
+      }
+      const double xm = 0.5 * (left + right);
+      const double ym = log_fn(xm);
+      if (ym > best_y) {
+        best_x = xm;
+        best_y = ym;
+      }
+      if (fc > best_y) {
+        best_x = c;
+        best_y = fc;
+      }
+      if (fd > best_y) {
+        best_x = d_pt;
+        best_y = fd;
+      }
+      return std::pair<double, double>{best_x, best_y};
     };
-    auto f_right = [&](double u) {
-      const double omw = 0.5 * std::pow(u, inv_b);
-      const double w = 1.0 - omw;
-      const double lp = log_c_right + (a - 1.0) * std::log(w) +
-                        log_left(s * w) + log_right(s * (1.0 - w)) - shift;
-      return std::exp(lp);
+
+    // Integrate exp(log_fn(x)) on [lo, hi] using exact mode-centering and
+    // effective-support splitting so sharply concentrated peaks never underflow
+    // or trip premature stopping.
+    auto integrate_log_interval = [&](const auto& log_fn, double lo, double hi) {
+      auto [mode_x, shift] = find_mode(log_fn, lo, hi);
+      if (!std::isfinite(shift)) {
+        throw Error(BT_ERR_NONCONVERGENCE, "Nested Beta product integrand is not finite.");
+      }
+      // Locate tight bracket around mode where log_fn(x) - shift >= -42 (e^-42 ~ 6e-19).
+      auto find_edge = [&](double a_in, double b_out) {
+        if (log_fn(b_out) - shift >= -42.0) return b_out;
+        double in_pt = a_in;
+        double out_pt = b_out;
+        for (int it = 0; it < 40; ++it) {
+          const double mid = 0.5 * (in_pt + out_pt);
+          if (log_fn(mid) - shift >= -42.0) in_pt = mid;
+          else out_pt = mid;
+        }
+        return out_pt;
+      };
+      const double eff_lo = find_edge(mode_x, lo);
+      const double eff_hi = find_edge(mode_x, hi);
+
+      auto scaled = [&](double x) {
+        const double lv = log_fn(x);
+        if (!std::isfinite(lv)) return 0.0;
+        const double diff = lv - shift;
+        return (diff < -740.0) ? 0.0 : std::exp(diff);
+      };
+
+      // Split into up to 4 sub-intervals: [lo, eff_lo], [eff_lo, mode_x], [mode_x, eff_hi], [eff_hi, hi].
+      std::array<double, 5> pts{};
+      int n_pts = 0;
+      auto push_pt = [&](double v) {
+        if (n_pts == 0 || v > pts[n_pts - 1] + 1e-15 * std::max(1.0, hi - lo)) {
+          pts[n_pts++] = v;
+        }
+      };
+      push_pt(lo);
+      push_pt(eff_lo);
+      push_pt(mode_x);
+      push_pt(eff_hi);
+      push_pt(hi);
+
+      // Integrate peak sub-intervals first (pure relative tolerance, abs_tol = 0) to establish scale.
+      double total = 0.0;
+      double total_err = 0.0;
+      const double sub_rtol = std::max(1e-14, rel_tol * 0.2);
+      std::array<bool, 4> is_peak{};
+      for (int p = 0; p + 1 < n_pts; ++p) {
+        const double mid = 0.5 * (pts[p] + pts[p + 1]);
+        is_peak[p] = (mid >= eff_lo && mid <= eff_hi);
+      }
+      for (int pass = 0; pass < 2; ++pass) {
+        for (int p = 0; p + 1 < n_pts; ++p) {
+          if ((pass == 0) != is_peak[p]) continue;
+          const double sub_atol = (pass == 0) ? 0.0 : (sub_rtol * std::max(total, 1e-300) * 0.05);
+          const auto q = gk15_adaptive(scaled, pts[p], pts[p + 1], sub_rtol, sub_atol, 512);
+          if (!q.converged || !std::isfinite(q.value)) {
+            throw Error(BT_ERR_NONCONVERGENCE, "Nested Beta product convolution did not converge.");
+          }
+          total += q.value;
+          total_err += q.abs_error;
+        }
+      }
+      if (!(total > 0.0) || !std::isfinite(total) ||
+          total_err > std::max(abs_tol, rel_tol) * std::abs(total) + 1e-300) {
+        throw Error(BT_ERR_NONCONVERGENCE, "Nested Beta product convolution did not meet accuracy tolerance.");
+      }
+      return shift + std::log(total);
     };
-    const auto q1 = gk15_adaptive(f_left, 0.0, 1.0, rel_tol * 0.25, abs_tol * 0.1, 256);
-    const auto q2 = gk15_adaptive(f_right, 0.0, 1.0, rel_tol * 0.25, abs_tol * 0.1, 256);
-    const double total = q1.value + q2.value;
-    if (!q1.converged || !q2.converged || !(total > 0.0) || !std::isfinite(total)) {
-      throw Error(BT_ERR_NONCONVERGENCE, "Nested Beta product convolution did not converge.");
+
+    auto log_direct = [&](double w) {
+      if (!(w > 0.0 && w < 1.0)) return -kInf;
+      return (a - 1.0) * std::log(w) + (b - 1.0) * std::log1p(-w) +
+             log_left(s * w) + log_right(s * (1.0 - w));
+    };
+
+    if (a >= 1.0 && b >= 1.0) {
+      return integrate_log_interval(log_direct, 0.0, 1.0);
     }
-    return shift + std::log(total);
+
+    double log_q1 = -kInf;
+    if (a < 1.0) {
+      const double inv_a = 1.0 / a;
+      const double log_c_left = -a * std::log(2.0) - std::log(a);
+      auto log_left_warp = [&](double u) {
+        if (!(u > 0.0 && u <= 1.0)) return -kInf;
+        const double w = 0.5 * std::pow(u, inv_a);
+        return log_c_left + (b - 1.0) * std::log1p(-w) +
+               log_left(s * w) + log_right(s * (1.0 - w));
+      };
+      log_q1 = integrate_log_interval(log_left_warp, 0.0, 1.0);
+    } else {
+      log_q1 = integrate_log_interval(log_direct, 0.0, 0.5);
+    }
+
+    double log_q2 = -kInf;
+    if (b < 1.0) {
+      const double inv_b = 1.0 / b;
+      const double log_c_right = -b * std::log(2.0) - std::log(b);
+      auto log_right_warp = [&](double u) {
+        if (!(u > 0.0 && u <= 1.0)) return -kInf;
+        const double omw = 0.5 * std::pow(u, inv_b);
+        const double w = 1.0 - omw;
+        return log_c_right + (a - 1.0) * std::log(w) +
+               log_left(s * w) + log_right(s * (1.0 - w));
+      };
+      log_q2 = integrate_log_interval(log_right_warp, 0.0, 1.0);
+    } else {
+      log_q2 = integrate_log_interval(log_direct, 0.5, 1.0);
+    }
+    return logaddexp(log_q1, log_q2);
   };
 
   double B_prev = ordered[0].beta;
@@ -393,4 +532,4 @@ inline void beta_product_pdf(
 
 }  // namespace bt
 
-#endif  // BAYESTOOLS_ALLOCATION_CONV_HPP
+#endif  // BAYESTOOLS_ALLOCATION_CONV_H

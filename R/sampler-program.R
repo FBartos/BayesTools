@@ -109,6 +109,12 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       index <- length(entries) + 1L
       entries[[index]] <- s
       finite <- s$role %in% c("indicator", "branch")
+      if (s$role == "branch") {
+        if (!is.numeric(branches) || length(branches) != 1L || !is.finite(branches) ||
+            branches < 2 || branches != floor(branches)) {
+          .model_stop("Branch sampler requires a whole integer branch count of at least two.")
+        }
+      }
       levels <- if (!finite) 0L else if (s$role == "branch") as.integer(branches) else 2L
       flags <- (if (isTRUE(group$coarse)) 1L else 0L) +
                (if (identical(group$method, "FiniteReadout")) 2L else 0L) +
