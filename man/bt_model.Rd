@@ -16,7 +16,7 @@ bt_model(syntax, data, priors, nodes = names(priors), groups = names(priors), nu
     derived = character())
 
 bt_regression(design, likelihood, data, priors, nulls = list(), derived = character(),
-    scale = NULL, auxiliary = list(), component_scales = NULL)
+    scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL, aliases = NULL)
 
 bt_fit(model, ...)
 
@@ -50,6 +50,14 @@ its slope coordinates, and a distinct group \code{prefix}. Supply
 \code{groups} as the prefixed design terms for those slopes in column
 order, or \code{character()} for a constant scale.}
 \item{scale}{Optional aligned design for a natural SD times an exponential predictor.}
+\item{aliases}{Optional named character vector mapping additional scalar nodes to ungated regression coefficients. Each alias shares its source's law, sampled value and bridge coordinate.}
+\item{auxiliary_charts}{Optional named list for sampling a standard
+normal auxiliary in centered coordinates. Each entry gives the scalar
+JAGS names \code{node} for the sampled value, \code{mean} for its center
+(or \code{"0"}), and \code{sd} for a strictly positive scale. The mean
+and scale may depend on model parameters but must be independent of
+the auxiliary innovation. The stored auxiliary remains the standardized
+innovation, so evidence calculations integrate its standard normal law.}
 \item{auxiliary}{Named scalar laws for latent coordinates, in compiler order.}
 \item{syntax}{A JAGS model block without declarations for the priors supplied here.}
 \item{data}{Named list of numeric arrays. In a regression the predictor supplies X and N.}

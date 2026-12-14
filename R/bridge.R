@@ -12,7 +12,7 @@
     .bridge_error("Only declared auxiliary coordinates can be integrated in the likelihood.")
   }
   keep <- !names(model$auxiliary) %in% integrated_auxiliary
-  laws <- c(model$priors, model$auxiliary[keep])
+  laws <- c(model$priors[setdiff(names(model$priors),names(model$aliases))], model$auxiliary[keep])
   physical <- as.matrix(fit$population)
   if (!.valid_ids(names(laws)) || !all(names(laws) %in% colnames(physical))) {
     .bridge_error("Some prior coordinates have no unique source in the fitted population.")
@@ -25,7 +25,7 @@
         !.valid_ids(names(extension$laws)) || !is.matrix(extension$values) ||
         !is.numeric(extension$values) || nrow(extension$values) != nrow(block) ||
         !identical(colnames(extension$values), names(extension$laws)) ||
-        any(names(extension$laws) %in% c(names(laws), integrated_auxiliary))) {
+        any(names(extension$laws) %in% c(names(laws), names(model$aliases), integrated_auxiliary))) {
       .bridge_error("Extra draws must align with the fitted rows, have matching laws and use distinct IDs.")
     }
     laws <- c(laws, extension$laws)
@@ -78,6 +78,7 @@
   if (!is.finite(prior)) .bridge_error("The prior density cannot be represented at a bridge proposal.")
   values <- c(theta, data$constants)
   if (!is.null(data$mapping)) values <- .bridge_coefficients(values, data$mapping)
+  if (length(data$aliases)) values[names(data$aliases)] <- values[data$aliases]
   ll <- data$callback(values)
   if (!is.numeric(ll) || !is.null(dim(ll)) || length(ll) != 1L || is.na(ll) || ll == Inf) {
     .bridge_error("The likelihood callback must return one natural log likelihood per proposal.")
@@ -176,7 +177,8 @@ bt_bridge <- function(fit, log_likelihood, ..., method = "normal", repetitions =
   plan <- .bridge_binding(fit, extra, integrated_auxiliary)
   blocks <- lapply(plan$groups, function(ids) list(ids = ids, context = .law_context(plan$laws[[ids[1L]]])))
   target <- list(callback = .bind_bridge_callback(log_likelihood, list(...)),
-                 ids = names(plan$laws), blocks = blocks, constants = plan$constants, mapping = plan$mapping)
+                 ids = names(plan$laws), blocks = blocks, constants = plan$constants, mapping = plan$mapping,
+                 aliases = fit$model$aliases)
   if (!ncol(plan$block)) {
     value <- .bridge_integrand(numeric(), target)
     if (!is.finite(value)) .bridge_error("The exact likelihood must have finite logarithm.")

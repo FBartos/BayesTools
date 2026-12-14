@@ -24,7 +24,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
 }
 
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
-                           scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL) {
+                           scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL) {
   if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
       !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
     .model_stop("Supply one complete JAGS model block.")
@@ -86,7 +86,9 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     }
     for (j in index) {
       id <- ids[j]
-      if (!all(gated)) {
+      if (id %in% names(aliases)) {
+        code <- c(code, sprintf("%s <- %s",nodes[j],nodes[match(aliases[[id]],ids)]))
+      } else if (!all(gated)) {
         code <- c(code, bt_law_jags(priors[[id]], nodes[j]))
       } else {
         on <- paste0("bton", j)
@@ -105,7 +107,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
-    component_scales = component_scales))
+    component_scales = component_scales, aliases = aliases))
 }
 
 bt_fit <- function(model, ...) {
@@ -171,6 +173,8 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
   if (!is.logical(conditional) || length(conditional) != 1L || is.na(conditional)) {
     .model_stop("Set conditional to TRUE or FALSE.")
   }
+  event <- .alias_event(fit$model,event)
+  weights <- .fold_aliases(fit$model,weights)
   active <- weights != 0
   contributors <- lapply(seq_len(nrow(weights)), function(j) {
     .linear_contributors(fit$model, setNames(as.numeric(weights[j, ]), colnames(weights)))

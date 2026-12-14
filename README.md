@@ -20,8 +20,9 @@ bt_samples(fit$population, c("mu_intercept", "mu_x"), event = "x")
 ## Implementation
 
 - `laws.R` defines scalar priors, normalization and JAGS syntax.
-- `design.R` records fitted axes and coefficient maps. `regression.R` uses that design for compilation and prediction.
-- `model.R` binds coordinate IDs and shared gates. `engine.R` runs JAGS and records the chain states needed for extension.
+- `design.R` records fitted axes and coefficient maps. The R coding mode records term-specific indicator and contrast columns. Prediction uses the stored basis even when a new dataset lacks some levels.
+- `regression.R` binds shared coordinates once. A location coefficient can also provide a scale. A centered group mean can expose its standardized innovation. Both operations preserve the physical coordinates needed for bridge sampling.
+- `model.R` binds coordinate IDs and shared gates. `engine.R` runs JAGS and records the chain states needed for extension. Module initialization runs separately in each worker. Optional acceleration data can be removed with `bt_drop_module_cache()` without changing the posterior.
 - `samples.R` records the source, ordered occurrences, events, weights and structural masks for each projection. A weighted ensemble samples all coordinates together.
 - `linear.R` derives the prior of a linear contrast after cancellation and evaluates Gaussian-kernel and region tests.
 

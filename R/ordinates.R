@@ -363,6 +363,7 @@ bt_linear_coordinates <- function(model, weights) {
       !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
     .model_stop("Use one weight per declared coefficient.")
   }
+  weights <- .fold_aliases(model,weights)
   w <- weights[weights != 0]
   if (!length(w)) .model_stop("The contrast is constant.", "BayesTools_linear_target_unavailable")
   ids <- names(w)

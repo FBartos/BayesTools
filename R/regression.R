@@ -70,13 +70,31 @@ bt_basis_inputs <- function(model, draws) {
 # A design has one owner. The compiler and prediction both use its exact
 # columns, even when JAGS needs different internal identifiers.
 bt_regression <- function(design, likelihood, data, priors, nulls = list(), derived = character(),
-                          scale = NULL, auxiliary = list(), component_scales = NULL) {
+                          scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL, aliases = NULL) {
   .design_check(design)
   if (!is.null(scale) && !is.null(component_scales)) .model_stop("Choose a common or component-specific SD.")
   .check_component_scales(component_scales, nrow(design$matrix), priors)
   extra <- c(scale$ids, unlist(lapply(component_scales, function(root) root$ids), use.names = FALSE))
   priors <- .expand_priors(design, priors, extra)
   if (length(nulls)) nulls <- .expand_priors(design, nulls, extra)
+  # A second use of an existing coordinate has one law and one stochastic
+  # node. Only a fixed-effect source can own an additional scalar alias.
+  if (!is.null(aliases)) {
+    if (!is.character(aliases) || !length(aliases) || !.valid_ids(names(aliases)) ||
+        any(names(aliases) %in% c(design$ids,extra)) || !all(aliases %in% design$ids) ||
+        any(c(aliases,names(aliases)) %in% names(nulls))) {
+      .model_stop("Bind each scalar alias to one ungated regression coordinate.")
+    }
+    for (key in names(aliases)) {
+      owner <- priors[[aliases[[key]]]]
+      if (!inherits(owner,"bt_law") || inherits(owner,"structured_law") ||
+          !is.null(attr(owner,"multiply_by",exact=TRUE)) ||
+          (!is.null(priors[[key]]) && !identical(priors[[key]],owner))) {
+        .model_stop("An alias inherits its scalar source law without modifications.")
+      }
+      priors[[key]] <- owner
+    }
+  }
   if (!is.character(likelihood) || !length(likelihood) || anyNA(likelihood)) {
     .model_stop("Supply JAGS statements for the likelihood.")
   }
@@ -161,15 +179,16 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   ids <- c(ids, additional)
   nodes <- c(nodes, additional)
   groups <- c(groups, additional)
+  if (!length(auxiliary) && length(auxiliary_charts)) .model_stop("Auxiliary charts require auxiliary laws.")
   if (length(auxiliary)) {
     if (!.valid_ids(names(auxiliary)) || any(names(auxiliary) %in% ids)) .model_stop("Invalid auxiliary IDs.")
     aux_nodes <- paste0("auxiliary", seq_along(auxiliary))
-    code <- c(code, vapply(seq_along(auxiliary), function(i) bt_law_jags(auxiliary[[i]], aux_nodes[i]), ""))
+    code <- c(code, .auxiliary_statements(auxiliary, aux_nodes, auxiliary_charts))
     derived <- c(derived, setNames(aux_nodes, names(auxiliary)))
   }
   syntax <- paste(c("model {", code, likelihood, "}"), collapse = "\n")
   .compile_model(syntax, c(inputs, data), priors[ids], nodes, groups, nulls,
-                 derived, design, scale, auxiliary, modifiers, component_scales)
+                 derived, design, scale, auxiliary, modifiers, component_scales, aliases)
 }
 
 bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
@@ -240,4 +259,33 @@ bt_component_scales <- function(model, draws, newdata = NULL) {
     }
     result
   })
+}
+
+# A centered Gaussian may be a more convenient sampled coordinate than
+# its innovation. Keep the latter as the public variable and bridge input.
+.auxiliary_statements <- function(laws, nodes, charts) {
+  if (!is.null(charts) && (!is.list(charts) ||
+      (length(charts) && (!.valid_ids(names(charts)) || !all(names(charts) %in% names(laws)))))) {
+    .model_stop("Name each auxiliary chart by an existing standard-normal auxiliary.")
+  }
+  scalar <- function(x) is.character(x) && length(x) == 1L && !is.na(x) &&
+    grepl("^[A-Za-z][A-Za-z0-9_]*$", x)
+  statements <- vapply(seq_along(laws), function(i) {
+    id <- names(laws)[i]
+    law <- laws[[i]]
+    if (!id %in% names(charts)) return(bt_law_jags(law, nodes[i]))
+    chart <- charts[[id]]
+    if (!identical(law, prior("normal", list(0, 1))) || !is.list(chart) ||
+        length(chart) != 3L || !setequal(names(chart), c("node", "mean", "sd")) ||
+        !scalar(chart$node) || !scalar(chart$sd) ||
+        !(scalar(chart$mean) || identical(chart$mean, "0"))) {
+      .model_stop("A centered auxiliary requires a standard Normal law and scalar node, mean and sd names.")
+    }
+    sprintf("%s ~ dnorm(%s,pow(%s,-2))\n%s <- (%s - %s) / %s", chart$node, chart$mean, chart$sd,
+            nodes[i], chart$node, chart$mean, chart$sd)
+  }, "")
+  if (length(charts) && anyDuplicated(c(nodes, vapply(charts, function(chart) chart$node, "")))) {
+    .model_stop("Sampled auxiliary nodes must have distinct names.")
+  }
+  statements
 }

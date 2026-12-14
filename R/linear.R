@@ -17,6 +17,8 @@
       !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
     .model_stop("Use one weight per declared coefficient.")
   }
+  event <- .alias_event(model,event)
+  weights <- .fold_aliases(model,weights)
   weights <- weights[weights != 0]
   if (!length(weights)) .model_stop("The contrast is constant.", "BayesTools_linear_target_unavailable")
   groups <- model$groups[names(weights)]
@@ -133,4 +135,28 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
   }
   list(log_bf = log_bf, prior = prior, posterior = posterior, rows = projection$rows,
        event = projection$event, groups = if (is.null(event)) .linear_contributors(fit$model, weights) else event)
+}
+
+# Coefficients sharing a source describe one random variable. Combine
+# their weights before classifying cancellation or propagating variance.
+.fold_aliases <- function(model, weights) {
+  if (!length(model$aliases)) return(weights)
+  vector <- is.null(dim(weights))
+  if (vector) weights <- matrix(weights,nrow=1L,dimnames=list(NULL,names(weights)))
+  for (key in intersect(colnames(weights), names(model$aliases))) {
+    owner <- model$aliases[[key]]
+    if (owner %in% colnames(weights)) {
+      weights[,owner] <- weights[,owner] + weights[,key]
+      weights[,key] <- 0
+    } else colnames(weights)[match(key,colnames(weights))] <- owner
+  }
+  if (!all(is.finite(weights))) .model_stop("The combined weight cannot be represented.")
+  if (vector) setNames(as.numeric(weights),colnames(weights)) else weights
+}
+
+.alias_event <- function(model, event) {
+  if (length(event)==1L && event %in% names(model$aliases)) {
+    return(unname(model$groups[[model$aliases[[event]]]]))
+  }
+  event
 }
