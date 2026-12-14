@@ -332,7 +332,10 @@
 }
 
 .law_logadd <- function(a, b) {
-  pmax(a, b) + log1p(exp(-abs(a - b)))
+  largest <- pmax(a,b)
+  both <- is.finite(largest)
+  if (any(both)) largest[both] <- largest[both] + log1p(exp(-abs(a-b)[both]))
+  largest
 }
 
 .law_tail <- function(spec, p, x, lower) {
@@ -663,6 +666,7 @@ bt_initial <- function(model, values, branch = NULL) {
     }
     node <- model$bindings[[id]]
     law <- model$priors[[id]]
+    x <- values[[id]]
     if (id %in% names(model$nulls)) {
       if (is.null(branch)) .model_stop("Specify a branch for each gated start.")
       if (branch=="null") law <- model$nulls[[id]]
@@ -676,7 +680,6 @@ bt_initial <- function(model, values, branch = NULL) {
         law <- law$parameters$base
       }
     }
-    x <- values[[id]]
     if (x <= law$lower || x >= law$upper) .model_stop(paste("Start strictly inside the support of", id))
     if (inherits(law,"bt_correlation")) {
       x <- .correlation_inverse(law$parameters, x)

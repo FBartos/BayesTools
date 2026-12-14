@@ -243,6 +243,7 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
   if (length(model$structured$monitor)) {
     atoms[, names(model$structured$monitor)] <- .structured_masks(model$structured, events)
   }
+  for (alias in names(model$aliases)) atoms[,alias] <- atoms[,model$aliases[[alias]]]
   source <- digest::digest(list(model$program, model$data, model$bindings, generation, execution$chains),
                            algo = "xxhash64", serializeVersion = 2L)
   population <- bt_draws(chains, events = events, atoms = atoms, generation = generation)

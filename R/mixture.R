@@ -61,6 +61,14 @@ bt_components <- function(laws) {
     }
     if (bt_cdf(law,bounds[1L])>=p[i]) return(bounds[1L])
     if (bt_cdf(law,bounds[2L])<=p[i]) return(bounds[2L])
-    stats::uniroot(function(x) bt_cdf(law,x)-p[i],bounds,tol=1e-10)$root
+    # Invert monotonically. An entire gap between two components can
+    # have a constant CDF; the quantile is its leftmost solution.
+    for (iteration in seq_len(160L)) {
+      mid <- bounds[1L]/2 + bounds[2L]/2
+      if (mid==bounds[1L] || mid==bounds[2L]) return(bounds[2L])
+      if (bt_cdf(law,mid) >= p[i]) bounds[2L] <- mid else bounds[1L] <- mid
+    }
+    if (abs(bt_cdf(law,bounds[2L])-p[i])>1e-8) .law_error("Cannot resolve this mixture quantile. Rescale its components.")
+    bounds[2L]
   },0)
 }

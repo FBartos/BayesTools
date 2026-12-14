@@ -102,7 +102,27 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
   text <- trimws(text)
   if (grepl("^[[:alnum:]_.:]+\\[[^][]+\\]$", text) && !grepl("[\"']", text)) return(label(text))
   if (grepl("^[[:alnum:]_.:]+\\{[1-9][0-9]*\\}$", text)) return(label(text))
-  expr <- tryCatch(parse(text = text, keep.source = FALSE), error = function(e) .hypothesis_invalid("Invalid hypothesis expression."))
+  expr <- tryCatch(parse(text = .affine_labels(text), keep.source = FALSE), error = function(e) .hypothesis_invalid("Invalid hypothesis expression."))
   if (length(expr) != 1L || grepl("#", text, fixed = TRUE)) .hypothesis_invalid("Specify a single expression on each side.")
-  visit(expr[[1L]])
+  result <- visit(expr[[1L]])
+  if (any(!is.finite(result$weights)) || !.law_scalar(result$offset)) {
+    .hypothesis_invalid("The affine expression cannot be represented. Rescale its coefficients.")
+  }
+  result
+}
+
+# Protect literal labels before parsing arithmetic. R otherwise treats
+# a named selector such as g[a=1] as an argument and drops the key.
+.affine_labels <- function(text) {
+  pattern <- paste0("(\u0060[^\u0060]*\u0060)|",
+    "([[:alpha:]_.][[:alnum:]_.:]*(?:\\[[^][]+\\]|\\{[1-9][0-9]*\\}))")
+  at <- gregexpr(pattern,text,perl=TRUE)
+  tokens <- regmatches(text,at)[[1L]]
+  if (!length(tokens)) return(text)
+  wrap <- !startsWith(tokens,"\u0060")
+  if (any(grepl("[\u0060\\\\]",tokens[wrap]))) .hypothesis_invalid("Invalid quoted selector.")
+  tokens[wrap] <- gsub("\\[(['\"])([^'\"]+)\\1\\]$","[\\2]",tokens[wrap],perl=TRUE)
+  if (any(wrap)) tokens[wrap] <- paste0("\u0060",tokens[wrap],"\u0060")
+  regmatches(text,at) <- list(tokens)
+  text
 }

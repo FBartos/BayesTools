@@ -42,14 +42,25 @@ bt_summary <- function(draws, probs = c(.025, .5, .975)) {
   out <- matrix(0, ncol(values), length(fields), dimnames = list(NULL, fields))
   for (j in seq_len(ncol(values))) {
     x <- values[, j]
+    if (all(x==x[1L])) {
+      out[j,] <- c(x[1L], if (is.infinite(x[1L])) NA_real_ else 0, rep(x[1L],length(probs)))
+      next
+    }
     mu <- if (any(is.infinite(x))) Inf else sum(w*x)
     sd <- if (is.infinite(mu)) NA_real_ else sqrt(sum(w*(x-mu)^2))
     index <- order(x)
     cdf <- cumsum(w[index])
     quantiles <- vapply(probs, function(p) {
       if (p == 1) return(max(x))
-      i <- match(TRUE, cdf >= p, nomatch = length(cdf))
-      x[index[i]]
+      # A normalized mass such as .8 can round just below its own
+      # boundary when represented by many identical occurrences.
+      if (p<=.5) {
+        i <- match(TRUE, cdf >= p*(1-8*.Machine$double.eps), nomatch=length(cdf))
+        return(x[index[i]])
+      }
+      reverse <- cumsum(rev(w[index]))
+      i <- match(TRUE, reverse > (1-p)*(1+8*.Machine$double.eps), nomatch=length(cdf))
+      x[index[length(index)+1L-i]]
     }, numeric(1))
     out[j, ] <- c(mu, sd, quantiles)
   }

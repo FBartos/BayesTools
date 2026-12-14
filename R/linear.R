@@ -52,19 +52,29 @@
 bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL) {
   parts <- .linear_states(model, weights, conditional, event)
   ordered <- .structured_limits(model, parts)
-  lower <- ordered$lower
-  upper <- ordered$upper
-  for (id in setdiff(names(parts$weights), ordered$ids)) {
-    for (state in c(TRUE, FALSE)) {
-      rows <- parts$open[, parts$groups[[id]]] == state
-      if (!any(rows)) next
-      law <- if (state) model$priors[[id]] else model$nulls[[id]]
-      support <- if (inherits(law,"structured_law")) model$structured$bounds[id,] else c(law$lower,law$upper)
-      limits <- range(parts$weights[id] * support)
-      lower[rows] <- lower[rows] + limits[1L]
-      upper[rows] <- upper[rows] + limits[2L]
-    }
-  }
+  # A point separated from a continuous component cannot extend its
+  # support. Expand only active laws after applying the inclusion event.
+  ids <- setdiff(names(parts$weights), ordered$ids)
+  intervals <- lapply(seq_len(nrow(parts$open)),function(row) {
+    origin <- c(ordered$lower[row],ordered$upper[row])
+    if (!length(ids)) return(matrix(origin,nrow=1L))
+    active <- lapply(ids,function(id) {
+      if (parts$open[row,parts$groups[[id]]]) model$priors[[id]] else model$nulls[[id]]
+    })
+    do.call(rbind,lapply(bt_components(active),function(case) {
+      bounds <- origin
+      for (j in seq_along(ids)) {
+        id <- ids[j]
+        law <- case$laws[[j]]
+        support <- if (inherits(law,"structured_law")) model$structured$bounds[id,] else c(law$lower,law$upper)
+        bounds <- bounds + range(parts$weights[id] * support)
+      }
+      bounds
+    }))
+  })
+  limits <- do.call(rbind,intervals)
+  lower <- limits[,1L]
+  upper <- limits[,2L]
   i <- which(lower < upper)
   i <- i[order(lower[i])]
   if (!length(i)) .model_stop("There is no continuous component.")

@@ -225,10 +225,13 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
       .design_stop("Supply a nonnegative frequency per training row with a finite positive sum.")
     }
     n <- sum(weights)
-    means <- vapply(continuous, stats::weighted.mean, numeric(1), w = weights)
+    keep <- weights > 0
+    means <- vapply(continuous, function(x) {
+      if (all(x[keep]==x[keep][1L])) return(as.numeric(x[keep][1L]))
+      stats::weighted.mean(x, weights)
+    }, numeric(1))
     sds <- vapply(names(continuous), function(v) {
       if (n <= 1) return(NA_real_)
-      keep <- weights > 0
       sqrt(sum(weights[keep] * (continuous[[v]][keep] - means[[v]])^2) / (n - 1))
     }, numeric(1))
   }
