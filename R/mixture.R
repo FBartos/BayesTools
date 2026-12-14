@@ -59,10 +59,11 @@ bt_components <- function(laws) {
 # Returns -1 (F < p), 0 (F == p), or +1 (F > p). With strict = TRUE,
 # point masses at x are excluded (evaluating the left limit F(x-)).
 .mixture_cdf_sign <- function(law, x, p, strict = FALSE) {
-  weights <- vapply(law$laws, `[[`, 0, "weight")
-  total <- sum(weights)
-  log_weights <- log(weights)
-  left_mask <- logical(length(weights))
+  # Use the same normalized mixing probabilities as bt_cdf() so rescaling raw
+  # prior weights preserves every jump boundary and quantile identically.
+  prob <- law$probability
+  log_prob <- log(prob)
+  left_mask <- logical(length(prob))
   pos_logs <- numeric()
   neg_logs <- numeric()
   for (k in seq_along(law$laws)) {
@@ -71,12 +72,12 @@ bt_components <- function(laws) {
     tails <- .law_log_tails(child, x)
     if (tails$log_lower > tails$log_upper) {
       left_mask[k] <- TRUE
-      if (is.finite(tails$log_upper)) neg_logs <- c(neg_logs, log_weights[k] + tails$log_upper)
+      if (is.finite(tails$log_upper)) neg_logs <- c(neg_logs, log_prob[k] + tails$log_upper)
     } else if (is.finite(tails$log_lower)) {
-      pos_logs <- c(pos_logs, log_weights[k] + tails$log_lower)
+      pos_logs <- c(pos_logs, log_prob[k] + tails$log_lower)
     }
   }
-  delta <- sum(weights[left_mask]) - p * total
+  delta <- sum(prob[left_mask]) - p
   if (delta > 0) pos_logs <- c(pos_logs, log(delta))
   if (delta < 0) neg_logs <- c(neg_logs, log(-delta))
   log_pos <- .mixture_logsum(pos_logs)

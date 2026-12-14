@@ -722,18 +722,26 @@ bt_initial <- function(model, values, branch = NULL) {
     node <- model$bindings[[id]]
     law <- model$priors[[id]]
     x <- values[[id]]
+    logit_base <- NULL
     if (id %in% names(model$nulls)) {
       if (is.null(branch)) .model_stop("Specify a branch for each gated start.")
-      if (branch=="null") law <- model$nulls[[id]]
-      matches <- Filter(function(s) identical(s$id,id) && identical(s$active,as.integer(branch=="alternative")),
-                        model$sites)
-      if (length(matches)!=1L) .model_stop("This gated start requires a direct scalar site.")
-      node <- matches[[1L]]$node
+      if (branch == "null") law <- model$nulls[[id]]
+      side <- if (branch == "alternative") "on" else "off"
+      if (!is.null(model$branch_logits[[id]][[side]])) {
+        logit_base <- model$branch_logits[[id]][[side]]
+      } else {
+        matches <- Filter(function(s) identical(s$id,id) && identical(s$active,as.integer(branch=="alternative")),
+                          model$sites)
+        if (length(matches)!=1L) .model_stop("This gated start requires a direct scalar site.")
+        node <- matches[[1L]]$node
+      }
       if (inherits(law,"bt_correlation")) {
         if (x<=law$lower || x>=law$upper) .model_stop(paste("Start strictly inside the support of", id))
         x <- .correlation_inverse(law$parameters,x)
         law <- law$parameters$base
       }
+    } else if (id %in% names(model$logit_nodes)) {
+      logit_base <- model$logit_nodes[[id]]
     }
     if (x <= law$lower || x >= law$upper) .model_stop(paste("Start strictly inside the support of", id))
     if (inherits(law,"bt_correlation")) {
@@ -741,8 +749,8 @@ bt_initial <- function(model, values, branch = NULL) {
       node <- .correlation_primitive(node)
       law <- law$parameters$base
     }
-    if (id %in% names(model$logit_nodes)) {
-      base <- model$logit_nodes[[id]]
+    if (!is.null(logit_base)) {
+      base <- logit_base
       parts <- c(x, 1-x)
       shape <- c(law$parameters$alpha, law$parameters$beta)
       # Fix each gamma at one and solve the augmentation for U so

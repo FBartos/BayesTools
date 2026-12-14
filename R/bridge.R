@@ -275,5 +275,6 @@ bt_bridge_draws <- function(draws, log_target, ..., lower = NULL, upper = NULL,
   class(record) <- c("bt_bridge_result", if (repetitions == 1L) "bridge" else "bridge_list", "list")
   c(list(logml = stats::median(record$logml), bridge = record, method = method, seed = seed,
          source = source, integrated_auxiliary = integrated_auxiliary,
-         converged = all(record$converged), root_converged = all(record$root_converged)), info)
+         converged = all(record$converged), root_converged = all(record$root_converged),
+         overlap_adequate = all(record$overlap_adequate)), info)
 }

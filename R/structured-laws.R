@@ -447,12 +447,41 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   for (k in seq_along(plan$allocations)) {
     shares <- plan$allocations[[k]]
     if (is.numeric(shares)) next
-    cols <- sprintf("ordered_share_%d[%d]", k, seq_along(shares$alpha))
-    raw <- matrix(stats::rgamma(n * length(cols), shape = rep(shares$alpha, each = n)), nrow = n)
-    if (any(raw <= 0) || any(!is.finite(rowSums(raw)))) {
-      .structured_stop("The Dirichlet shares cannot be represented. Check the concentrations.")
+    alpha <- shares$alpha
+    size <- length(alpha)
+    cols <- sprintf("ordered_share_%d[%d]", k, seq_len(size))
+    if (min(alpha) < .5) {
+      # Simulate independent stick-breaking Beta logits in log space via
+      # G(a + 1) * U^(1/a) so tiny shapes never underflow to zero.
+      draw_log_gamma <- function(shape) {
+        if (shape < .5) {
+          log(stats::rgamma(n, shape = shape + 1)) + log(stats::runif(n)) / shape
+        } else {
+          g <- stats::rgamma(n, shape = shape)
+          if (any(g <= 0) || any(!is.finite(g))) {
+            .structured_stop("The Dirichlet shares cannot be represented. Check the concentrations.")
+          }
+          log(g)
+        }
+      }
+      rem <- rep(1, n)
+      for (j in seq_len(size - 1L)) {
+        logit_val <- draw_log_gamma(alpha[j]) - draw_log_gamma(sum(alpha[(j + 1L):size]))
+        if (any(!is.finite(logit_val))) {
+          .structured_stop("The Dirichlet shares cannot be represented. Check the concentrations.")
+        }
+        x[, sprintf("ordered_logit_%d[%d]", k, j)] <- logit_val
+        x[, cols[j]] <- rem * stats::plogis(logit_val)
+        rem <- rem * stats::plogis(-logit_val)
+      }
+      x[, cols[size]] <- rem
+    } else {
+      raw <- matrix(stats::rgamma(n * size, shape = rep(alpha, each = n)), nrow = n)
+      if (any(raw <= 0) || any(!is.finite(rowSums(raw)))) {
+        .structured_stop("The Dirichlet shares cannot be represented. Check the concentrations.")
+      }
+      x[, cols] <- raw / rowSums(raw)
     }
-    x[, cols] <- raw / rowSums(raw)
   }
   for (side in names(plan$scalar)) {
     for (id in names(plan$scalar[[side]])) {
