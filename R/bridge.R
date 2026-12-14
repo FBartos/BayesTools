@@ -1,5 +1,5 @@
-# Bind all declared dimensions once, before the upstream sampler splits the
-# chains. Domain packages can supply additional stochastic coordinates from
+# Bind the declared independent dimensions before splitting chains.
+# Domain packages can supply additional stochastic coordinates from
 # the same fitted rows, for example local ratios of cumulative selection weights.
 .bridge_error <- function(message) .model_stop(message, "bt_bridge_error")
 
@@ -66,26 +66,6 @@
        constants = constants, laws = laws, groups = groups, mapping = mapping)
 }
 
-.bridge_integrand <- function(theta, data) {
-  if (length(theta) && (!identical(names(theta), data$ids) || any(!is.finite(theta)))) {
-    .bridge_error("A bridge proposal does not supply finite values for every fitted coordinate.")
-  }
-  prior <- 0
-  for (block in data$blocks) {
-    prior <- prior + sum(.law_log_density(block$context, theta[block$ids]))
-  }
-  if (prior == -Inf) return(-Inf)
-  if (!is.finite(prior)) .bridge_error("The prior density cannot be represented at a bridge proposal.")
-  values <- c(theta, data$constants)
-  if (!is.null(data$mapping)) values <- .bridge_coefficients(values, data$mapping)
-  if (length(data$aliases)) values[names(data$aliases)] <- values[data$aliases]
-  ll <- data$callback(values)
-  if (!is.numeric(ll) || !is.null(dim(ll)) || length(ll) != 1L || is.na(ll) || ll == Inf) {
-    .bridge_error("The likelihood callback must return one natural log likelihood per proposal.")
-  }
-  unname(prior + ll)
-}
-
 # This closure needs only the supplied function and its explicit arguments,
 # so worker serialization cannot capture the sampler's live call frame.
 .bind_bridge_callback <- function(fun, arguments) {
@@ -95,34 +75,13 @@
   function(theta) do.call(fun, c(list(theta), arguments), quote = TRUE)
 }
 
-# The covariance is fitted on the first half of each chain, in the
-# transformed coordinates of the upstream proposal. Test those columns
-# after standardization so an arbitrary change of units does not affect rank.
-.bridge_rank <- function(x, lower, upper) {
-  for (j in seq_len(ncol(x))) {
-    lo <- lower[j]
-    hi <- upper[j]
-    z <- x[, j]
-    if (is.finite(lo) && is.finite(hi)) z <- stats::qnorm((z-lo) / (hi-lo))
-    else if (is.finite(lo)) z <- log(z-lo)
-    else if (is.finite(hi)) z <- log(hi-z)
-    if (any(!is.finite(z))) .bridge_error(paste("Cannot transform the bridge coordinate", colnames(x)[j]))
-    s <- stats::sd(z)
-    if (!is.finite(s)) .bridge_error(paste("Cannot standardize the bridge coordinate", colnames(x)[j]))
-    x[, j] <- if (s == 0) 0 else (z - mean(z)) / s
+.bridge_restore_rng <- function(before, kinds) {
+  do.call(RNGkind, as.list(kinds))
+  if (!is.null(before)) {
+    assign(".Random.seed", before, envir = globalenv())
+  } else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+    rm(".Random.seed", envir = globalenv())
   }
-  factor <- qr(x, tol = 1e-10)
-  rank <- min(factor$rank, nrow(x)-1L)
-  if (rank == ncol(x)) return(invisible(NULL))
-  dependent <- colnames(x)[factor$pivot[seq.int(rank+1L, ncol(x))]]
-  short <- nrow(x) <= ncol(x)
-  advice <- if (short) "Fit more draws with a larger 'sample'." else
-    paste0("Check posterior variation and dependence among ", paste(dependent[seq_len(min(length(dependent), 3L))], collapse = ", "), ".")
-  stop(errorCondition(
-    sprintf("The bridge proposal has rank %d of %d across %d draws. %s", rank, ncol(x), nrow(x), advice),
-    class = c("BayesTools_marglik_rank_deficiency", "bt_bridge_error", "bt_error"), call = NULL,
-    reason = if (short) "insufficient_draws" else "dependent_coordinates",
-    rank = rank, n_coordinates = ncol(x), n_draws = nrow(x), dependent_coordinates = dependent))
 }
 
 .bridge_repetitions <- function(bridge, repetitions, maxiter) {
@@ -130,31 +89,57 @@
   iterations <- rep(NA_real_, repetitions)
   observed <- bridge$niter
   if (length(observed) == repetitions) iterations[is.finite(observed)] <- observed[is.finite(observed)]
+  within <- iterations <= maxiter
+  if (length(bridge$converged) == repetitions) within <- within & bridge$converged
   details <- data.frame(repetition = seq_len(repetitions), logml = bridge$logml, niter = iterations,
-                        within_maxiter = iterations <= maxiter, success = is.finite(bridge$logml))
+                        within_maxiter = within, success = is.finite(bridge$logml))
+  for (field in c("converged", "residual", "overlap", "overlap_count", "posterior_ess",
+                  "mcse_logml", "cv", "percentage")) {
+    if (!is.null(bridge[[field]])) details[[field]] <- bridge[[field]]
+  }
   if (any(!details$success)) {
     bad <- details[!details$success, , drop = FALSE]
+    overlap <- any(bad$overlap_count < 1)
+    reason <- if (overlap) "Insufficient target and proposal overlap" else "Non-finite log marginal likelihood"
     stop(errorCondition(
-      paste0("Non-finite log marginal likelihood in bridge repetition(s) ",
-             paste(bad$repetition, collapse = ", "), ". Inspect posterior draws and increase 'maxiter'."),
-      class = c("BayesTools_marglik_repetition_failure", "bt_bridge_repetition_failure", "bt_error"),
+      paste0(reason, " in bridge repetition(s) ", paste(bad$repetition, collapse = ", "),
+             ". Check posterior coverage and the proposal parameterization."),
+      class = c(if (overlap) "bt_bridge_overlap_error", "BayesTools_marglik_repetition_failure",
+                "bt_bridge_repetition_failure", "bt_bridge_error", "bt_error"),
       repetitions = bad, call = NULL))
   }
   exceeded <- any(!details$within_maxiter)
   if (isTRUE(exceeded)) {
     warning(warningCondition(
-      sprintf("Bridge sampling used up to %d iterations with 'maxiter = %d'. Increase 'maxiter' and check stability.",
-              max(iterations, na.rm = TRUE), maxiter),
+      sprintf("Bridge sampling reached the iteration limit (maxiter = %d). Increase 'maxiter' and check stability.",
+              maxiter),
       class = c("BayesTools_marglik_iteration_limit", "BayesTools_marglik_diagnostic"),
       repetitions = details[which(!details$within_maxiter), , drop = FALSE], maxiter = maxiter, call = NULL))
   }
   list(success = TRUE, iteration_limit_exceeded = exceeded, repetitions = details)
 }
 
-bt_bridge <- function(fit, log_likelihood, ..., method = "normal", repetitions = 1L,
+.bridge_split <- function(chain) {
+  chains <- split(seq_along(chain), chain)
+  if (length(unique(lengths(chains))) != 1L || min(lengths(chains)) < 4L) {
+    .bridge_error("A bridge requires complete chains of at least four draws.")
+  }
+  n <- round(length(chains[[1L]]) / 2)
+  training <- unlist(lapply(chains, function(i) i[seq_len(n)]), use.names = FALSE)
+  held <- unlist(lapply(chains, function(i) i[-seq_len(n)]), use.names = FALSE)
+  list(training = training, held = held, chain = chain[held])
+}
+
+bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repetitions = 1L,
                       maxiter = 10000L, cores = 1L, silent = TRUE, seed = NULL, extra = NULL,
                       integrated_auxiliary = character()) {
   .require_fit(fit)
+  if (is.null(log_likelihood)) {
+    if (!is.null(extra) || length(integrated_auxiliary)) {
+      .bridge_error("An extra coordinate or integrated auxiliary requires an explicit log likelihood.")
+    }
+    log_likelihood <- bt_jags_target(fit)
+  }
   if (!is.function(log_likelihood)) .bridge_error("Supply a joint log likelihood without prior factors.")
   if (!is.character(method) || length(method) != 1L || !method %in% c("normal", "warp3")) {
     .bridge_error("Use the normal or warp3 proposal.")
@@ -166,39 +151,54 @@ bt_bridge <- function(fit, log_likelihood, ..., method = "normal", repetitions =
   if (!is.null(seed)) {
     before <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
     kinds <- RNGkind()
-    on.exit({
-      do.call(RNGkind, as.list(kinds))
-      if (is.null(before)) {
-        rm(".Random.seed", envir = globalenv())
-      } else assign(".Random.seed", before, envir = globalenv())
-    })
+    on.exit(.bridge_restore_rng(before, kinds), add = TRUE)
     set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
   }
   plan <- .bridge_binding(fit, extra, integrated_auxiliary)
+  arguments <- list(...)
+  batch <- attr(log_likelihood, "bt_batch", exact = TRUE)
+  if (!is.null(batch) && !is.function(batch)) .bridge_error("The batch likelihood must be a function.")
   blocks <- lapply(plan$groups, function(ids) list(ids = ids, context = .law_context(plan$laws[[ids[1L]]])))
-  target <- list(callback = .bind_bridge_callback(log_likelihood, list(...)),
+  target <- list(callback = .bind_bridge_callback(log_likelihood, arguments),
+                 batch = if (!is.null(batch)) .bind_bridge_callback(batch, arguments),
                  ids = names(plan$laws), blocks = blocks, constants = plan$constants, mapping = plan$mapping,
                  aliases = fit$model$aliases)
   if (!ncol(plan$block)) {
     value <- .bridge_integrand(numeric(), target)
     if (!is.finite(value)) .bridge_error("The exact likelihood must have finite logarithm.")
     return(list(logml = value, bridge = NULL, method = "exact", seed = seed, source = fit$source,
-                integrated_auxiliary = integrated_auxiliary, success = TRUE, iteration_limit_exceeded = FALSE))
+                integrated_auxiliary = integrated_auxiliary, success = TRUE, converged = TRUE,
+                iteration_limit_exceeded = FALSE))
   }
-  chain <- bt_sample_info(fit$population)$chain
-  chains <- split(seq_len(nrow(plan$block)), chain)
-  if (length(unique(lengths(chains))) != 1L || min(lengths(chains)) < 4L) {
-    .bridge_error("A bridge requires complete chains of at least four draws.")
-  }
-  half <- unlist(lapply(chains, function(i) i[seq_len(round(length(i) / 2))]), use.names = FALSE)
-  .bridge_rank(plan$block[half, , drop = FALSE], plan$lower, plan$upper)
-  samples <- coda::mcmc.list(lapply(chains, function(i) coda::mcmc(plan$block[i, , drop = FALSE])))
-  bridge <- bridgesampling::bridge_sampler(
-    samples = samples, log_posterior = .bridge_integrand, data = target,
-    lb = plan$lower, ub = plan$upper, method = method, repetitions = as.integer(repetitions),
-    maxiter = as.integer(maxiter), silent = silent, cores = as.integer(cores), packages = "BayesTools"
-  )
-  diagnostics <- .bridge_repetitions(bridge, repetitions, maxiter)
-  c(list(logml = as.numeric(bridgesampling::logml(bridge)), bridge = bridge, method = method,
-         seed = seed, source = fit$source, integrated_auxiliary = integrated_auxiliary), diagnostics)
+
+  split <- .bridge_split(bt_sample_info(fit$population)$chain)
+  space <- .bridge_space(plan$block[split$training, , drop = FALSE], plan$lower, plan$upper)
+  x <- plan$block[split$held, , drop = FALSE]
+  z <- .bridge_forward(x, plan$lower, plan$upper)
+  w <- .bridge_whiten(z, space)
+  n <- nrow(w)
+  p <- ncol(w)
+  warp <- method == "warp3"
+  workers <- .bridge_workers(as.integer(cores))
+  if (!is.null(workers)) on.exit(parallel::stopCluster(workers), add = TRUE, after = FALSE)
+  posterior <- .bridge_scores(w, z, x, target, space, warp, workers)
+  results <- lapply(seq_len(repetitions), function(i) {
+    if (!silent) message(sprintf("Bridge sampling, repetition %d of %d.", i, repetitions))
+    reference <- matrix(stats::rnorm(n * p), nrow = n, ncol = p)
+    proposed <- .bridge_unwhiten(reference, space)
+    proposal <- .bridge_scores(reference, proposed, NULL, target, space, warp, workers)
+    .bridge_solve(posterior, proposal, split$chain, method, maxiter)
+  })
+  columns <- lapply(names(results[[1L]]), function(field) {
+    vapply(results, "[[", results[[1L]][[field]], field, USE.NAMES = FALSE)
+  })
+  names(columns) <- names(results[[1L]])
+  info <- .bridge_repetitions(columns, repetitions, maxiter)
+  record <- c(columns, list(method = method, repetitions = as.integer(repetitions),
+                            diagnostics = info$repetitions, n_train = length(split$training),
+                            n_posterior = n, n_proposal = n))
+  class(record) <- c("bt_bridge_result", if (repetitions == 1L) "bridge" else "bridge_list", "list")
+  c(list(logml = stats::median(record$logml), bridge = record, method = method, seed = seed,
+         source = fit$source, integrated_auxiliary = integrated_auxiliary,
+         converged = all(record$converged)), info)
 }

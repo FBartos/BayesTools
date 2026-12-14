@@ -1,0 +1,10 @@
+test_that("model probabilities retain structural zeros and repeated evidence", {
+  x <- structure(list(logml=c(-1e5,-1e5+2)),class="bt_bridge_result")
+  y <- structure(list(logml=c(-1e5-2,-1e5+1)),class="bt_bridge_result")
+  expect_equal(logml(x),-1e5+1)
+  expect_equal(bf(x,y,log=TRUE)$bf,c(2,1))
+  expect_equal(bayes_factor(x,y)$bf_median_based,exp(1.5))
+  expect_equal(unname(post_prob(x,y)[,1]),plogis(c(2,1)))
+  expect_equal(post_prob(1e6,-1e6,prior_prob=c(0,1),model_names=c("A","B")),c(A=0,B=1))
+  expect_error(post_prob(x,y,prior_prob=c(0,0)),class="bt_bridge_error")
+})

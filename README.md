@@ -28,7 +28,8 @@ bt_samples(fit$population, c("mu_intercept", "mu_x"), event = "x")
 
 - `covariance.R` defines random coefficient axes, variance shares and correlation coordinates. The same expressions drive the JAGS graph and R evaluation.
 - `structured-laws.R` resolves ordered increments and regularized groups. `structured-bridge.R` maps independent prior coordinates to the corresponding physical coefficients.
-- `bridge.R` and `ordinates.R` evaluate marginal evidence and point densities. They require the likelihood of the declared target.
+- `bt_bridge()` fits the Gaussian proposal on a separate part of each chain and estimates evidence on the remaining draws. The normal and Warp-III solvers, uncertainty estimates and comparison methods run in BayesTools. Eligible scalar JAGS models use a private compiled likelihood automatically. Structured models and alternative integration targets use explicit callbacks.
+- The JAGS module uses graph declarations for gated and directional updates, finite probabilities and R-squared orbit proposals. Domain packages can request joint Gaussian updates and delayed corrections through the same engine.
 
 ## Verification
 

@@ -4,3 +4,6 @@
 
 - Specify models, joint draws and contrasts using the new BayesTools interfaces.
 - Fit ordered predictors and shared shrinkage priors and evaluate their marginal likelihoods.
+
+- Estimate marginal likelihoods with built-in normal and Warp-III bridges and a direct JAGS likelihood for eligible models.
+- Select gated, factor, indicator and R-squared budget samplers when fitting a declared model.

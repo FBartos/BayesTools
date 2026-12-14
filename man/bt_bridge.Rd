@@ -7,7 +7,7 @@ scalar priors and a user-supplied log likelihood. Estimate its evidence
 by bridge sampling or evaluate a fully fixed model exactly.
 }
 \usage{
-bt_bridge(fit, log_likelihood, ..., method = "normal", repetitions = 1L,
+bt_bridge(fit, log_likelihood = NULL, ..., method = "normal", repetitions = 1L,
   maxiter = 10000L, cores = 1L, silent = TRUE, seed = NULL, extra = NULL,
   integrated_auxiliary = character())
 }
@@ -15,14 +15,16 @@ bt_bridge(fit, log_likelihood, ..., method = "normal", repetitions = 1L,
 \item{fit}{A current \code{\link{bt_fit}()} result without inclusion gates.}
 \item{log_likelihood}{A function of a named vector in the declared
 parameterization, followed by any supplied arguments. Return one natural log
-joint likelihood, including normalizing constants and omitting prior densities.}
+joint likelihood, including normalizing constants and omitting prior densities.
+The default uses \code{\link{bt_jags_target}(fit)}. Additional coordinates or
+integrated auxiliary variables require an explicit likelihood.}
 \item{...}{Additional arguments passed to \code{log_likelihood}.}
 \item{method}{Use \code{"normal"} or \code{"warp3"}.}
 \item{repetitions}{Number of independent proposal sets.}
 \item{maxiter}{Maximum iterations per bridge.}
 \item{cores}{Number of workers for posterior evaluations. The default is one.}
 \item{silent}{Suppress progress output.}
-\item{seed}{Optional nonnegative integer for the upstream proposal generator.
+\item{seed}{Optional nonnegative integer for the proposal generator.
 A seeded call restores the caller's RNG state even if the callback fails.}
 \item{extra}{Optional function of the full fitted draw matrix. For domain
 models with additional stochastic coordinates, return a list containing
@@ -34,8 +36,25 @@ the entire normalized prior integral over these variables. Their draws
 and densities are omitted from the bridge.}
 }
 \details{
-Chain halves are split within each chain by \pkg{bridgesampling}. The
-fitted coefficient identifiers are passed to the likelihood, even if
+The first half of each chain trains the proposal. The remaining draws
+supply posterior evaluations. Real coordinates are unchanged. Half-bounded
+coordinates use the logarithm of their distance from the finite endpoint,
+and finite intervals use log odds. The absolute Jacobian enters the joint
+density. The normal method fits a multivariate Gaussian in this space.
+Warp-III averages the transformed density at opposite whitened coordinates
+before comparing it to the standard Normal reference.
+
+Each repetition draws an independent proposal set against the same
+held-out posterior draws and solves the bridge identity on the log scale.
+The controller generates all proposal draws, so changing the number of
+PSOCK workers preserves seeded results for deterministic callbacks.
+Supply data explicitly via \code{...} or a serializable closure. Workers
+do not inherit objects from the caller's global workspace. For vectorized
+evaluation, set the callback's \code{"bt_batch"} attribute to a function
+accepting a matrix with the same named columns, followed by the same
+additional arguments. Return a vector of one log likelihood per row.
+
+Fitted coefficient identifiers are passed to the likelihood, even if
 the JAGS variables have different names. Fixed values remain in the
 parameter vector but are absent from the continuous bridge. Include
 every stochastic dimension used by the likelihood in the model's priors
@@ -55,16 +74,35 @@ supply the corresponding scale or allocation monitors through \code{extra}.
 }
 \value{
 A list with \code{logml} (the median log evidence for repeated bridges),
-\code{bridge} (upstream object or \code{NULL} for a fixed model),
+\code{bridge} (a \code{bt_bridge_result} or \code{NULL} for a fixed model),
 \code{method}, \code{seed}, \code{integrated_auxiliary} and the fitted
 \code{source} identifier. \code{success} indicates finite results.
 For sampled bridges, \code{repetitions} reports one row per proposal set.
-The \code{iteration_limit_exceeded} flag is true if any reported count,
-including retries, exceeds \code{maxiter}, and missing if the counts
-cannot establish this. Finite results remain available with a
-\code{BayesTools_marglik_iteration_limit} warning. Non-finite results
-raise \code{BayesTools_marglik_repetition_failure}. A rank-deficient
-proposal sample raises \code{BayesTools_marglik_rank_deficiency}.
+The same table appears in \code{bridge$diagnostics}, with one estimate,
+iteration count, convergence flag, residual, overlap and precision record
+per proposal set. Converged estimates report \code{mcse_logml} using a
+chain-aware delta method with independent proposal uncertainty. This
+estimate is conditional on the trained proposal. The posterior contribution
+uses a monotone sequence of positive autocovariance pairs within each
+chain, with independent-sample and between-chain variance checks. The
+proposal contribution uses independent rows. The uncertainty estimate
+excludes uncertainty in the fitted transformation. Warp-III uses the
+same symmetrized score for both signs of a retained posterior draw.
+
+The pooled average of \eqn{4A(1-A)}, where \eqn{A=p/(p+q)} for the
+normalized target and proposal in the whitened coordinates, estimates
+their overlap. The effective crossover count equals half this estimate
+times the number of held-out draws. The normal method reports the
+approximate coefficient of variation \code{cv} and
+\code{percentage} on the evidence scale.
+
+If the equation remains unresolved at \code{maxiter}, a finite result is
+flagged with \code{converged = FALSE}, \code{iteration_limit_exceeded = TRUE}
+and a \code{BayesTools_marglik_iteration_limit} warning. Fewer than one
+effective crossover between the two populations triggers a
+\code{bt_bridge_overlap_error}. Non-finite results raise
+\code{BayesTools_marglik_repetition_failure}. A rank-deficient proposal
+sample raises \code{BayesTools_marglik_rank_deficiency}.
 }
 \examples{
 model <- bt_model("model { y ~ dnorm(mu, 1) }", list(y = 0.1),

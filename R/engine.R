@@ -176,6 +176,7 @@
 .sample_chains <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent,
                            cores, modules, worker_output, module_control, previous = NULL) {
   .load_jags_packages(modules)
+  native <- "BayesTools" %in% names(modules)
   count <- min(.engine_count(cores, "cores", 1L), length(initial))
   if (!is.character(worker_output) || length(worker_output) != 1L || is.na(worker_output) ||
       (nzchar(worker_output) && (!dir.exists(dirname(worker_output)) || dir.exists(worker_output)))) {
@@ -192,7 +193,9 @@
   }
   if (count == 1L) {
     if (!is.null(module_control)) module_control$begin(states[[1L]], module_control$config, count)
+    if (native) .sampler_begin()
     block <- .engine_sample(program, data, monitor, initial, sample, burnin, adapt, thin, silent)
+    if (native) block$reports <- list(.sampler_collect())
     if (!is.null(module_control)) block$module_state <- list(module_control$end(module_control$config))
     return(block)
   }
@@ -204,13 +207,18 @@
   if (!is.null(module_control)) {
     parallel::clusterApply(workers, states, module_control$begin, module_control$config, count)
   }
+  if (native) parallel::clusterCall(workers,.sampler_begin)
   blocks <- parallel::parLapply(workers, initial, .single_chain, program = program,
     data = data, monitor = monitor, sample = sample, burnin = burnin, adapt = adapt, thin = thin)
   adapted <- all(vapply(blocks, function(block) block$adapted, logical(1)))
   if (!adapted && adapt > 0) warning(warningCondition("JAGS adaptation was incomplete.",
     class = "bt_engine_adaptation_warning", call = NULL))
+  reports <- if (native) parallel::clusterCall(workers,.sampler_collect)
   state <- if (!is.null(module_control)) parallel::clusterCall(workers,module_control$end,module_control$config)
-  list(samplers = blocks[[1L]]$samplers, module_state = state,
+  if (!all(vapply(blocks,function(x) identical(x$samplers,blocks[[1L]]$samplers),logical(1)))) {
+    .engine_error("Parallel JAGS chains received different sampler assignments.", "backend")
+  }
+  list(samplers = blocks[[1L]]$samplers, module_state = state, reports = reports,
        chains = coda::mcmc.list(lapply(blocks, function(block) block$chains[[1L]])),
        end_state = lapply(blocks, function(block) block$end_state[[1L]]), adapted = adapted)
 }
@@ -286,6 +294,7 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
                      chains = draws, end_state = block$end_state, sample = sample, burnin = burnin,
                      adapt = adapt, adapted = block$adapted, thin = thin, seed = seed, silent = silent,
                      extensions = list(), modules = modules, samplers = block$samplers,
+                     reports = .engine_reports(block, sample, thin, length(initial)),
                      module_state = block$module_state))
 }
 
@@ -320,6 +329,11 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
     if (!discard_previous) values <- rbind(as.matrix(record$chains[[i]]), values)
     coda::mcmc(values, start = first, thin = record$thin)
   }))
+  if (discard_previous) record$reports <- NULL
+  record$reports <- c(record$reports, .engine_reports(block, sample, record$thin, n))
+  if (!identical(record$samplers,block$samplers)) {
+    .engine_error("JAGS sampler assignments changed during extension.", "backend")
+  }
   record$samplers <- block$samplers
   record$module_state <- block$module_state
   record$sample <- as.integer(total)
@@ -328,4 +342,30 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
     sample = sample, adapt = adapt, adapted = block$adapted, discard_previous = discard_previous
   )
   .engine_stamp(record)
+}
+
+# Diagnostic records describe completed sampling blocks. Unlike
+# acceleration data, they remain part of a fit after cache removal.
+.engine_reports <- function(block, sample, thin, chains) {
+  if (!length(block$reports)) return(NULL)
+  list(list(workers=block$reports, sample=sample, thin=thin, chains=chains))
+}
+
+.sampler_session <- new.env(parent=emptyenv())
+.sampler_begin <- function() .Call(C_bt_sampler_report,TRUE)
+.sampler_collect <- function() {
+  result <- .Call(C_bt_sampler_report,FALSE)
+  for (entry in result) {
+    if (entry[[2L]]=="R2Orbit") next
+    counters <- entry[[1L]]
+    old <- bt_sampler_counts()
+    .sampler_session$corrections <- old+counters[c(4L,5L)]+counters[c(6L,7L)]
+  }
+  result
+}
+
+bt_sampler_counts <- function(clear=FALSE) {
+  if (!isTRUE(clear) && !isFALSE(clear)) .engine_error("Use TRUE or FALSE for clear.")
+  if (clear || is.null(.sampler_session$corrections)) .sampler_session$corrections <- c(0,0)
+  .sampler_session$corrections
 }

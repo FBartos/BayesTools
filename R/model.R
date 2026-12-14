@@ -61,6 +61,15 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   mass <- setNames(rep(1, length(keys)), keys)
   mass[names(structured$inclusion)] <- structured$inclusion
   code <- structured$code
+  # Register the stochastic site where its statement is emitted. A
+  # deterministic alias, point or compound law is never a scalar site.
+  sites <- list()
+  register <- function(node, id, law, gate=NULL, active=NULL) {
+    if (!is.null(law$distribution) && (!is.null(law$map) ||
+        !law$distribution %in% c("normal","t","laplace","cauchy","gamma","beta","uniform",
+                                "exponential","lognormal"))) return(NULL)
+    sites[[node]] <<- list(id=id,node=node,law=law,gate=gate,active=active)
+  }
   data <- c(data, structured$data)
   derived <- c(derived, structured$monitor)
   if (anyDuplicated(names(data)) || anyDuplicated(c(ids,names(derived)))) .model_stop("Duplicate model binding.")
@@ -82,6 +91,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       mass[key] <- probs[1L]
       gate <- paste0("btgate", k)
       gates[key] <- gate
+      register(gate,key,NULL)
       code <- c(code, sprintf("%s ~ dbern(%.17g)", gate, mass[key]))
     }
     for (j in index) {
@@ -89,10 +99,13 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       if (id %in% names(aliases)) {
         code <- c(code, sprintf("%s <- %s",nodes[j],nodes[match(aliases[[id]],ids)]))
       } else if (!all(gated)) {
+        register(nodes[j],id,priors[[id]])
         code <- c(code, bt_law_jags(priors[[id]], nodes[j]))
       } else {
         on <- paste0("bton", j)
         off <- paste0("btoff", j)
+        register(on,id,priors[[id]],gate,1L)
+        register(off,id,nulls[[id]],gate,0L)
         code <- c(code, bt_law_jags(priors[[id]], on), bt_law_jags(nulls[[id]], off),
                   sprintf("%s <- %s * %s + (1 - %s) * %s", nodes[j], gate, on, gate, off))
       }
@@ -107,14 +120,19 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
-    component_scales = component_scales, aliases = aliases))
+    component_scales = component_scales, aliases = aliases, sites = sites))
 }
 
-bt_fit <- function(model, ...) {
+bt_fit <- function(model, ..., samplers = NULL) {
   if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model)) {
     .model_stop("Expected a compiled model.")
   }
-  execution <- bt_run(model$program, model$data, model$monitor, ...)
+  controls <- list(...)
+  if (!is.null(samplers)) {
+    model <- .bind_samplers(model,samplers)
+    if (length(model$sampler_plan)) controls$modules <- unique(c(controls$modules,"BayesTools"))
+  }
+  execution <- do.call(bt_run,c(list(program=model$program,data=model$data,monitor=model$monitor),controls))
   .bind_fit(model, execution, 1L)
 }
 
