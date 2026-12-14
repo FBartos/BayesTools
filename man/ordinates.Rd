@@ -73,7 +73,10 @@ proposal for a single finite boundary. Its normalization diagnostic is
 computed separately and does not rescale the estimate.
 
 Monte Carlo standard errors use within-chain batches and a lower bound
-from the dispersion of chain means. They omit the
+from the dispersion of chain means. The effective count uses the
+batch-adjusted Kish count, capped separately by the variance of a
+contribution divided by the between-chain variance estimate for the mean.
+The errors omit the
 uncertainty of estimating a proposal. If only some active rows of a mixed
 population are selected, the reported relative error adds the active-mass
 and active-branch relative errors as a conservative bound. The separate

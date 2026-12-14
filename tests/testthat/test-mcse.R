@@ -22,3 +22,14 @@ test_that("ragged chains and disagreeing ordinate estimates retain uncertainty",
   expect_equal(unname(precision["relative"]), sqrt(.25 * .75) / .75)
   expect_lt(unname(precision["ess"]), 2)
 })
+
+test_that("a mean ESS cap keeps the contribution variance in its original units", {
+  # Two chains with different means but identical batch means within each
+  # chain. The between-chain variance of the mean is (.1 / 2)^2.
+  x <- c(rep(c(0, 1, 0, 0, 0), 80), rep(c(0, .5, 0, 0, 0), 80))
+  chain <- rep(1:2, each = 400)
+  p <- .ordinate_precision(x, chain, 1:2)
+  expect_equal(unname(p["relative"]), .05 / .15)
+  expect_equal(unname(p["ess"]), stats::var(x) / .05^2)
+  expect_equal(.ordinate_precision(x * 12, chain, 1:2), p)
+})

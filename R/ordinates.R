@@ -200,13 +200,18 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
     sum(totals^2 / tabulate(group, nbins = k))
   }, numeric(1L))
   batch_variance <- sum(sums) / ((sum(count) - 1) * length(x))
-  mcse <- sqrt(max(batch_variance, .between_mean_variance(by_chain, average)))
+  between <- .between_mean_variance(by_chain, average)
+  mcse <- sqrt(max(batch_variance, between))
   variance <- stats::var(x)
   kish <- sum(x)^2 / sum(x^2)
-  inefficiency <- if (sqrt(variance) <= 16 * .Machine$double.eps * average) 1 else {
-    max(1, length(x) * mcse^2 / variance)
+  effective <- kish
+  if (sqrt(variance) > 16 * .Machine$double.eps * average) {
+    # Preserve the batch-adjusted weight ESS. Chain disagreement also
+    # bounds the effective draws for the mean. This second estimate already
+    # reflects the full variance of the weights, so apply it as a separate cap.
+    effective <- kish / max(1, length(x) * batch_variance / variance)
+    if (between > 0) effective <- min(effective, variance / between)
   }
-  effective <- kish / inefficiency
   c(relative = mcse / average, ess = effective)
 }
 
