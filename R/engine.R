@@ -155,12 +155,29 @@
   })
 }
 
-.sample_chains <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores) {
+# Only installed R package names and versions are persisted. Resolve the
+# DLL in the active library on every process, including fresh PSOCK workers.
+.load_jags_packages <- function(modules) {
+  for (pkg in names(modules)) {
+    if (!requireNamespace(pkg, quietly = TRUE) ||
+        as.character(getNamespaceVersion(pkg)) != modules[[pkg]]) {
+      .engine_error(paste("Install the matching JAGS module package", pkg, modules[[pkg]]), "backend")
+    }
+    dll <- getLoadedDLLs()[[pkg]]
+    if (is.null(dll)) .engine_error(paste("No package DLL for", pkg), "backend")
+    rjags::load.module(pkg, path = dirname(dll[["path"]]), quiet = TRUE)
+  }
+  invisible(NULL)
+}
+
+.sample_chains <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores, modules) {
+  .load_jags_packages(modules)
   count <- min(.engine_count(cores, "cores", 1L), length(initial))
   if (count == 1L) return(.engine_sample(program, data, monitor, initial, sample, burnin, adapt, thin, silent))
   workers <- parallel::makePSOCKcluster(count)
   on.exit(parallel::stopCluster(workers))
   parallel::clusterCall(workers, function(paths) { .libPaths(paths); NULL }, .libPaths())
+  if (length(modules)) parallel::clusterCall(workers, .load_jags_packages, modules)
   blocks <- parallel::parLapply(workers, initial, .single_chain, program = program,
     data = data, monitor = monitor, sample = sample, burnin = burnin, adapt = adapt, thin = thin)
   adapted <- all(vapply(blocks, function(block) block$adapted, logical(1)))
@@ -200,7 +217,7 @@
 # skips adaptation for samplers that require none. Public iteration labels
 # reserve the requested warm-up interval in either case.
 bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin = 2000L,
-                   adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L) {
+                   adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L, modules = character()) {
   if (!is.character(program) || length(program) != 1L || is.na(program) || !nzchar(trimws(program))) {
     .engine_error("Supply one nonempty JAGS model program.")
   }
@@ -225,7 +242,13 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
   .engine_steps(adapt, burnin, sample, thin)
   backend <- .engine_backend()
   initial <- .engine_initial_values(inits, chains, seed)
-  block <- .sample_chains(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores)
+  if (!is.character(modules) || anyNA(modules) || anyDuplicated(modules) ||
+      !all(grepl("^[A-Za-z][A-Za-z0-9.]*$", modules))) .engine_error("Invalid JAGS module package names.")
+  modules <- vapply(modules, function(pkg) {
+    if (!requireNamespace(pkg, quietly = TRUE)) .engine_error(paste("Install the module package", pkg))
+    as.character(getNamespaceVersion(pkg))
+  }, character(1))
+  block <- .sample_chains(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores, modules)
   first <- (as.double(adapt) + burnin) * thin + 1
   draws <- coda::mcmc.list(lapply(block$chains, function(chain) {
     coda::mcmc(as.matrix(chain), start = first, thin = thin)
@@ -233,7 +256,7 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
   .engine_stamp(list(version = 1L, backend = backend, program = program, data = data, monitor = monitor,
                      chains = draws, end_state = block$end_state, sample = sample, burnin = burnin,
                      adapt = adapt, adapted = block$adapted, thin = thin, seed = seed, silent = silent,
-                     extensions = list()))
+                     extensions = list(), modules = modules))
 }
 
 bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE) {
@@ -247,7 +270,7 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
     .engine_error("The extended iteration numbers exceed the integer limit.")
   }
   block <- .sample_chains(record$program, record$data, record$monitor, record$end_state,
-                          sample, 0L, adapt, record$thin, record$silent, cores)
+                          sample, 0L, adapt, record$thin, record$silent, cores, record$modules)
   n <- length(record$chains)
   .engine_check_block(block$chains, block$end_state, n, sample, record$thin,
                       colnames(record$chains[[1L]]))

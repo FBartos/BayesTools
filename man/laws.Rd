@@ -49,6 +49,8 @@ The available distributions and their parameters are
 \describe{
 \item{\code{normal}}{\code{mean}, \code{sd}.}
 \item{\code{t}}{\code{location}, \code{scale}, \code{df}. Also \code{"student-t"}.}
+\item{\code{laplace}}{\code{location}, \code{scale}. The standard deviation
+is the scale times \eqn{\sqrt{2}}. Also \code{"doubleexponential"}.}
 \item{\code{cauchy}}{\code{location}, \code{scale}.}
 \item{\code{moment}}{Mode distance, with optional named \code{order}
 and \code{location}. Also \code{"pmom"}.}
@@ -88,10 +90,21 @@ A truncation crossing the center assigns each sign its retained prior
 probability, normalized across the two signs. Reserve the auxiliary
 JAGS prefixes \code{bt_sign_}, \code{bt_radius_} and \code{bt_negative_}.
 
-\code{prior_factor()} records a contrast for the design and a scalar law
-for each coordinate. It accepts \code{"mnormal"} and \code{"mpoint"} as
-factor spellings. Multivariate t distributions require a shared scale
-and are unavailable. These functions do not compute a joint factor density.
+\code{prior_factor()} records the contrast of a factor term. Independent
+normal and point coordinates support \code{"mnormal"} and \code{"mpoint"}.
+For centered contrasts, \code{"mt"} uses location zero, positive scale and
+degrees of freedom. \code{"mcauchy"} uses one degree of freedom.
+The entire vector shares an inverse-chi scale with those parameters,
+as in \code{\link{prior_regularized}()}. Thus a linear contrast with
+weights \eqn{w} is Student distributed, with scale multiplied by
+\eqn{\sqrt{\sum_j w_j^2}}. A shared Student vector cannot be truncated.
+Use \code{\link{bt_structured_rng}()} for simulation on a design.
+
+\code{prior("dirichlet", list(alpha = ...))} declares positive
+concentrations for a simplex allocation. It can be passed to
+\code{\link{prior_ordered}()} or to a random variance allocation. Use
+a concentration per increment for an ordered term. The declaration
+itself has no one-dimensional density or quantile.
 
 The JAGS statement uses precision for normal, t, Cauchy and lognormal
 laws. An inverse gamma uses a gamma auxiliary node prefixed with

@@ -41,9 +41,13 @@ scale and degrees of freedom. Leave the scale unset for a classical horseshoe.}
 \item{design}{A fitted predictor design from \code{\link{bt_design}}.}
 \item{priors}{Named priors per coordinate, term or regularization group.}
 \item{n}{Positive number of prior draws.}
-\item{nulls}{Optional named zero point priors for complete gated terms.}
+\item{nulls}{Optional named null priors for complete gated terms.
+For ordered terms use a point at zero. A regularized alternative and a
+regularized null own separate global and local scales even when their
+declarations are the same.}
 \item{fit}{A current model fit.}
-\item{term}{A term label in the fitted design.}
+\item{term}{A term label in the fitted design. Prefix terms in the log
+standard deviation design with \code{"scale:"}.}
 \item{quantity}{Request fitted coordinates, factor cells, ordered totals or
 allocation fractions. Totals and fractions require an ordered term.}
 \item{conditional}{Keep draws with the named term's inclusion gate open.}
@@ -52,7 +56,9 @@ allocation fractions. Totals and fractions require an ordered term.}
 With cumulative coding the first level is zero. With cumulative-levels coding
 each level receives an increment, including the first. Each increment is the
 product of the signed total and a simplex fraction. A term can have one ordered
-axis crossed with other predictors. Allocation draws remain defined when
+axis crossed with other predictors. Location and log-scale regressions
+have separate scale and allocation owners even when their terms have
+identical names. Allocation draws remain defined when
 the inclusion gate is closed.
 
 Centered factors share a local scale across their exchangeable coordinates.

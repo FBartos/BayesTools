@@ -11,7 +11,11 @@ test_that("a scalar law records canonical parameters and physical support", {
   expect_equal(prior("beta", list(2, 1))$upper, 1)
   expect_identical(prior_factor("mnormal", list(0, 1))$contrast, "meandif")
   expect_identical(prior_factor("mpoint", list(0), contrast = "dummy")$contrast, "treatment")
-  expect_error(prior_factor("mt", list(0, 1, 4)), "shared scale", class = "BayesTools_invalid_law")
+  mt <- prior_factor("mt", list(0, 1, 4))
+  expect_identical(mt$scale, prior("invchi", list(1, 4)))
+  expect_identical(mt$factor_law, prior("t", list(0, 1, 4)))
+  expect_error(prior_factor("mt", list(0, 1, 4), list(0, Inf)), "truncation", class = "BayesTools_invalid_law")
+  expect_error(prior_factor("mt", list(.1, 1, 4)), "zero location", class = "BayesTools_invalid_law")
 })
 
 test_that("truncated probability laws normalize and invert on their own support", {

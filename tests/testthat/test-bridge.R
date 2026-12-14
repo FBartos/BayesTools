@@ -63,3 +63,42 @@ test_that("regression evidence retains the original full likelihood", {
                     sum(y * solve(M, y)))
   expect_lt(abs(bt_bridge(fit, f, outcome = y, design = d, seed = 3L)$logml - expected), .06)
 })
+
+test_that("a marginal callback can integrate only declared auxiliary effects", {
+  y <- c(.12, -.08)
+  design <- bt_design(~1, data.frame(y = y))
+  model <- bt_regression(design, "for(i in 1:N) { y[i] ~ dnorm(eta[i] + auxiliary1, 4) }",
+    list(y = y), list(mu_intercept = prior("point", list(0))),
+    auxiliary = list(b = prior("normal", list(0, .4))))
+  fit <- bt_fit(model, chains = 1L, sample = 25L, burnin = 100L, adapt = 100L, seed = 41L)
+  marginal <- function(theta) {
+    stopifnot(identical(names(theta), "mu_intercept"))
+    sum(dnorm(c(sum(y), diff(y))/sqrt(2), sd = sqrt(c(.25 + 2*.4^2, .25)), log = TRUE))
+  }
+  result <- bt_bridge(fit, marginal, integrated_auxiliary = "b")
+  expect_equal(result$logml, marginal(c(mu_intercept = 0)))
+  expect_identical(result$integrated_auxiliary, "b")
+  expect_error(bt_bridge(fit, marginal, integrated_auxiliary = "mu_intercept"), class = "bt_bridge_error")
+  expect_error(bt_bridge(fit, marginal, integrated_auxiliary = c("b", "b")), class = "bt_bridge_error")
+})
+
+test_that("bridge rank and repetition diagnostics retain counts and failed identities", {
+  x <- cbind(mu = 1:6, tau = exp(1:6))
+  err <- tryCatch(.bridge_rank(x, c(-Inf, 0), c(Inf, Inf)), error = identity)
+  expect_s3_class(err, "BayesTools_marglik_rank_deficiency")
+  expect_equal(err$rank, 1)
+  expect_equal(err$reason, "dependent_coordinates")
+  short <- tryCatch(.bridge_rank(x[1:2, ], c(-Inf, 0), c(Inf, Inf)), error = identity)
+  expect_equal(short$reason, "insufficient_draws")
+  result <- list(logml = c(-1, -2), niter = c(4, 7))
+  expect_warning(info <- .bridge_repetitions(result, 2L, 5L), class = "BayesTools_marglik_iteration_limit")
+  expect_true(info$success)
+  expect_true(info$iteration_limit_exceeded)
+  expect_identical(info$repetitions$within_maxiter, c(TRUE, FALSE))
+  result$niter <- NULL
+  expect_true(is.na(.bridge_repetitions(result, 2L, 5L)$iteration_limit_exceeded))
+  result$logml[2] <- NA
+  err <- tryCatch(.bridge_repetitions(result, 2L, 5L), error = identity)
+  expect_s3_class(err, "BayesTools_marglik_repetition_failure")
+  expect_identical(err$repetitions$repetition, 2L)
+})

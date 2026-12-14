@@ -24,7 +24,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
 }
 
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
-                           scale = NULL, auxiliary = list()) {
+                           scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL) {
   if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
       !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
     .model_stop("Supply one complete JAGS model block.")
@@ -50,10 +50,13 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     .model_stop("Each null law must name a fitted coordinate.")
   }
   keys <- unique(groups)
-  if (is.null(design) && any(vapply(priors,inherits,logical(1),"structured_law"))) {
+  if (is.null(design) && any(vapply(c(priors, nulls),inherits,logical(1),"structured_law"))) {
     .model_stop("Structured terms require a regression design.")
   }
-  structured <- .structured_plan(design, priors, nulls, nodes, groups)
+  if (is.null(design) && any(vapply(c(priors, nulls), function(law) {
+    !is.null(attr(law, "multiply_by", exact = TRUE))
+  }, logical(1)))) .model_stop("A formula multiplier requires bt_regression().")
+  structured <- .structured_plan(design, priors, nulls, nodes, groups, scale, component_scales)
   gates <- structured$gates
   mass <- setNames(rep(1, length(keys)), keys)
   mass[names(structured$inclusion)] <- structured$inclusion
@@ -101,7 +104,8 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   bt_record("bt_model", list(program = program, data = data, priors = priors,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
-    scale = scale, auxiliary = auxiliary, structured = structured))
+    scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
+    component_scales = component_scales))
 }
 
 bt_fit <- function(model, ...) {

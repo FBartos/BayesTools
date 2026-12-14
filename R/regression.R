@@ -1,10 +1,82 @@
+# Record the multiplier once on the contribution, never on a sampled
+# coefficient. Scale hyperparameters are already expressed in model units.
+.formula_modifiers <- function(design, priors, nulls) {
+  input <- function(law) attr(law, "multiply_by", exact = TRUE)
+  result <- list()
+  for (id in names(priors)) {
+    value <- input(priors[[id]])
+    other <- input(nulls[[id]])
+    if (is.null(value) && is.null(other)) next
+    if (!id %in% design$ids || design$terms[match(id, design$ids)] == "intercept") {
+      .model_stop("A formula multiplier needs a location slope.")
+    }
+    if (!is.null(other) && !identical(other, value)) .model_stop("A term and its null require the same multiplier.")
+    if (!is.null(nulls[[id]]) && is.null(other) &&
+        !(nulls[[id]]$distribution == "point" && nulls[[id]]$lower == 0)) {
+      .model_stop("Specify the same multiplier on both active and null laws.")
+    }
+    if (is.character(value)) {
+      if (length(value) != 1L || !value %in% setdiff(names(priors), design$ids) ||
+          inherits(priors[[value]], "structured_law")) {
+        .model_stop("Use one scalar parameter outside the location formula as a multiplier.")
+      }
+    } else if (!.law_scalar(value)) .model_stop("A formula multiplier must be a finite number or parameter name.")
+    if (!is.numeric(value) || value != 1) result[[id]] <- unname(value)
+  }
+  result
+}
+
+# These matrices include columns only for the chosen location design.
+# In particular, bridge callers may supply auxiliary dimensions.
+bt_contributions <- function(model, draws) {
+  if (!inherits(model, "bt_model") || is.null(model$design)) .model_stop("Supply a fitted regression specification.")
+  ids <- model$design$ids
+  if (!is.matrix(draws) || !is.numeric(draws) || !nrow(draws) || !.valid_ids(colnames(draws)) ||
+      !all(ids %in% colnames(draws))) .model_stop("Supply the raw coefficient matrix with fitted coordinate names.")
+  values <- draws[, ids, drop = FALSE]
+  for (id in names(model$modifiers)) {
+    multiplier <- model$modifiers[[id]]
+    if (is.character(multiplier)) {
+      if (!multiplier %in% colnames(draws)) .model_stop(paste("Missing formula multiplier", multiplier))
+      multiplier <- draws[, multiplier]
+    }
+    values[, id] <- values[, id] * multiplier
+  }
+  if (any(!is.finite(values))) .model_stop("Formula contributions exceed numeric range.")
+  values
+}
+
+# A raw coefficient remains in its own units. Its centering shift enters
+# lower-order terms on the contribution scale. Equal modifiers on both
+# terms cancel identically, even when their current value is zero.
+bt_basis_inputs <- function(model, draws) {
+  effective <- bt_contributions(model, draws)
+  basis <- bt_basis(model$design)
+  raw <- draws[, colnames(basis), drop = FALSE]
+  result <- effective %*% t(basis)
+  for (id in names(model$modifiers)) {
+    incoming <- names(which(basis[id, ] != 0))
+    if (!all(vapply(incoming, function(key) identical(model$modifiers[[key]], model$modifiers[[id]]),
+                    logical(1)))) {
+      .model_stop("The centering shift combines different multipliers. Request standardized coefficients.",
+                  "BayesTools_design_basis_unavailable")
+    }
+    result[, id] <- raw %*% basis[id, ]
+  }
+  if (any(!is.finite(result))) .model_stop("Original-unit coefficients exceed numeric range.")
+  result
+}
+
 # A design has one owner. The compiler and prediction both use its exact
 # columns, even when JAGS needs different internal identifiers.
 bt_regression <- function(design, likelihood, data, priors, nulls = list(), derived = character(),
-                          scale = NULL, auxiliary = list()) {
+                          scale = NULL, auxiliary = list(), component_scales = NULL) {
   .design_check(design)
-  priors <- bt_expand_priors(design, priors)
-  if (length(nulls)) nulls <- bt_expand_priors(design, nulls)
+  if (!is.null(scale) && !is.null(component_scales)) .model_stop("Choose a common or component-specific SD.")
+  .check_component_scales(component_scales, nrow(design$matrix), priors)
+  extra <- c(scale$ids, unlist(lapply(component_scales, function(root) root$ids), use.names = FALSE))
+  priors <- .expand_priors(design, priors, extra)
+  if (length(nulls)) nulls <- .expand_priors(design, nulls, extra)
   if (!is.character(likelihood) || !length(likelihood) || anyNA(likelihood)) {
     .model_stop("Supply JAGS statements for the likelihood.")
   }
@@ -15,7 +87,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
     id <- design$ids[j]
     factors <- intersect(names(design$contrast), design$variables[design$columns[j, ] > 0L])
     for (law in list(priors[[id]], nulls[[id]])) {
-      if (!inherits(law,"structured_law") && !is.null(law$contrast) && (!length(factors) || any(design$contrast[factors] != law$contrast))) {
+      if (!inherits(law,"structured_law") && !is.null(law$contrast) && (!length(factors) || !law$contrast %in% design$contrast[factors])) {
         .model_stop(paste("The factor coding for", id, "does not agree with its fitted design."))
       }
     }
@@ -25,7 +97,17 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   ids <- design$ids
   nodes <- paste0("coefficient", seq_along(ids))
   groups <- design$terms
-  terms <- paste(sprintf("%s * X[i,%d]", nodes, seq_along(nodes)), collapse = " + ")
+  modifiers <- .formula_modifiers(design, priors, nulls)
+  contribution <- nodes
+  for (id in names(modifiers)) {
+    j <- match(id, ids)
+    multiplier <- modifiers[[id]]
+    if (is.character(multiplier)) {
+      if (multiplier %in% extra) .model_stop("Use a scalar multiplier outside either formula.")
+    } else multiplier <- .law_number(multiplier)
+    contribution[j] <- sprintf("(%s) * %s", multiplier, nodes[j])
+  }
+  terms <- paste(sprintf("%s * X[i,%d]", contribution, seq_along(nodes)), collapse = " + ")
   code <- sprintf("for(i in 1:N){ eta[i] <- %s }", terms)
   inputs <- list(N = nrow(design$matrix), X = unname(design$matrix))
   if (!is.null(scale)) {
@@ -46,6 +128,22 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
     }
     code <- c(code, sprintf("for(i in 1:N){ spread[i] <- tau * exp(%s) }", terms))
   }
+  for (j in seq_along(component_scales)) {
+    root <- component_scales[[j]]
+    if (!is.null(nulls[[root$id]]) && nulls[[root$id]]$lower < 0) .model_stop("An SD null must be nonnegative.")
+    terms <- "0"
+    if (length(root$ids)) {
+      columns <- seq_along(root$ids)
+      prefix <- paste0("componentX", j)
+      inputs[[prefix]] <- unname(root$design$matrix[, root$ids, drop = FALSE])
+      beta <- paste0("componentB", j, "s", columns)
+      ids <- c(ids, root$ids)
+      nodes <- c(nodes, beta)
+      groups <- c(groups, root$groups)
+      terms <- paste(sprintf("%s * %s[i,%d]", beta, prefix, columns), collapse = " + ")
+    }
+    code <- c(code, sprintf("for(i in 1:N){ %s[i] <- %s * exp(%s) }", root$node, root$id, terms))
+  }
   additional <- setdiff(names(priors), ids)
   if (any(additional %in% groups) || anyDuplicated(ids)) .model_stop("The parameter names overlap.")
   ids <- c(ids, additional)
@@ -59,7 +157,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   }
   syntax <- paste(c("model {", code, likelihood, "}"), collapse = "\n")
   .compile_model(syntax, c(inputs, data), priors[ids], nodes, groups, nulls,
-                 derived, design, scale, auxiliary)
+                 derived, design, scale, auxiliary, modifiers, component_scales)
 }
 
 bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
@@ -67,13 +165,66 @@ bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
   design <- fit$model$design
   .design_check(design)
   X <- if (is.null(newdata)) design$matrix else bt_design_at(design, newdata)
+  modifiers <- fit$model$modifiers
+  sources <- unlist(Filter(is.character, modifiers), use.names = FALSE)
+  required <- unique(c(design$ids, sources))
   if (is.null(coefficients)) {
-    coefficients <- as.matrix(bt_samples(fit$population, design$ids))
+    coefficients <- as.matrix(bt_samples(fit$population, required))
+  } else if (!is.matrix(coefficients) || !setequal(colnames(coefficients), required)) {
+    .model_stop("Supply one column per fitted design coordinate and any named formula multiplier.")
   }
-  if (!is.matrix(coefficients) || !is.numeric(coefficients) || any(!is.finite(coefficients)) ||
-      !nrow(coefficients) || !.valid_ids(colnames(coefficients)) ||
-      !setequal(colnames(coefficients), design$ids)) {
-    .model_stop("Supply one finite column per fitted design coordinate.")
+  bt_contributions(fit$model, coefficients) %*% t(X)
+}
+
+# Each component owns one scalar SD and its own log-linear design.
+# The same descriptors are used by the JAGS writer and by replay.
+.check_component_scales <- function(roots, n, priors) {
+  if (is.null(roots)) return(invisible(NULL))
+  if (!is.list(roots) || !length(roots) || !.valid_ids(names(roots))) {
+    .model_stop("Supply distinct named SD component descriptions.")
   }
-  coefficients[, design$ids, drop = FALSE] %*% t(X)
+  ids <- nodes <- prefixes <- character()
+  for (root in roots) {
+    if (!is.list(root)) .model_stop("Each SD component needs a design and scalar source.")
+    d <- root$design
+    .design_check(d)
+    if (!all(vapply(list(root$id, root$node, root$prefix), function(x) length(x) == 1L &&
+                     .valid_ids(x), logical(1))) ||
+        !all(grepl("^[A-Za-z][A-Za-z0-9_]*$", c(root$id, root$node))) ||
+        nrow(d$matrix) != n || d$terms[1L] != "intercept" ||
+        !identical(root$ids, d$ids[-1L]) ||
+        !identical(root$groups, if (length(root$ids)) paste0(root$prefix, d$terms[-1L]) else character()) ||
+        !all(c(root$id, root$ids) %in% names(priors)) || priors[[root$id]]$lower < 0) {
+      .model_stop("Each component requires an aligned SD intercept and matching log-linear slope declarations.")
+    }
+    ids <- c(ids, root$id, root$ids)
+    nodes <- c(nodes, root$node)
+    prefixes <- c(prefixes, root$prefix)
+  }
+  if (anyDuplicated(c(nodes, ids)) || anyDuplicated(prefixes)) {
+    .model_stop("A scale coordinate or group prefix belongs to more than one component.")
+  }
+}
+
+bt_component_scales <- function(model, draws, newdata = NULL) {
+  if (!inherits(model, "bt_model") || !length(model$component_scales) ||
+      !is.matrix(draws) || !is.numeric(draws) || !nrow(draws) || !.valid_ids(colnames(draws))) {
+    .model_stop("Supply a component regression and its named draw matrix.")
+  }
+  lapply(model$component_scales, function(root) {
+    if (!all(c(root$id, root$ids) %in% colnames(draws))) .model_stop("Missing SD coordinates.")
+    d <- root$design
+    X <- if (is.null(newdata)) d$matrix else bt_design_at(d, newdata)
+    base <- as.numeric(draws[, root$id])
+    result <- if (!length(root$ids)) matrix(base, nrow(draws), nrow(X)) else {
+      eta <- draws[, root$ids, drop = FALSE] %*% t(X[, root$ids, drop = FALSE])
+      # The closed branch is exactly zero regardless of unused slopes.
+      eta[base == 0, ] <- 0
+      base * exp(eta)
+    }
+    if (any(!is.finite(result) | result < 0 | (result == 0 & base > 0))) {
+      .model_stop(paste("The component SD is outside numeric range for", root$id))
+    }
+    result
+  })
 }

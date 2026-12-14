@@ -4,6 +4,9 @@
 \alias{bt_fit}
 \alias{bt_refit}
 \alias{bt_formula_at}
+\alias{bt_contributions}
+\alias{bt_basis_inputs}
+\alias{bt_component_scales}
 \alias{bt_record}
 \title{Compile and fit a model with explicit inclusion groups}
 \description{A declaration gives each parameter a prior, JAGS binding and group. A group with a null law shares a single indicator across all its coordinates. Fit a new source or extend one from its stored terminal states. A regression uses the same fitted design for sampling and prediction.}
@@ -12,7 +15,7 @@ bt_model(syntax, data, priors, nodes = names(priors), groups = names(priors), nu
     derived = character())
 
 bt_regression(design, likelihood, data, priors, nulls = list(), derived = character(),
-    scale = NULL, auxiliary = list())
+    scale = NULL, auxiliary = list(), component_scales = NULL)
 
 bt_fit(model, ...)
 
@@ -20,11 +23,25 @@ bt_refit(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE)
 
 bt_formula_at(fit, newdata = NULL, coefficients = NULL)
 
+bt_contributions(model, draws)
+
+bt_basis_inputs(model, draws)
+
+bt_component_scales(model, draws, newdata = NULL)
+
 bt_record(type, fields)
 }
 \arguments{
 \item{discard_previous}{If true, treat all earlier draws as warm-up. Continue from their terminal states and keep only the new draws.}
 \item{cores}{Number of worker processes for independent chains. One runs sequentially.}
+\item{component_scales}{Alternative to a common \code{scale}. Named list
+of descriptions for separate standard deviation predictors. Each description
+supplies \code{id} for the nonnegative baseline prior coordinate,
+\code{node} for the JAGS vector used in the likelihood, \code{design} for
+the fitted log-linear predictor including an intercept, \code{ids} for
+its slope coordinates, and a distinct group \code{prefix}. Supply
+\code{groups} as the prefixed design terms for those slopes in column
+order, or \code{character()} for a constant scale.}
 \item{scale}{Optional aligned design for a natural SD times an exponential predictor.}
 \item{auxiliary}{Named scalar laws for latent coordinates, in compiler order.}
 \item{syntax}{A JAGS model block without declarations for the priors supplied here.}
@@ -42,11 +59,26 @@ bt_record(type, fields)
 \item{sample}{Number of additional retained draws per chain.}
 \item{adapt}{Adaptation draws when rebuilding the sampler.}
 \item{newdata}{Optional data frame of new settings.}
-\item{coefficients}{Optional numeric matrix with one column for each design ID.}
+\item{coefficients}{Optional numeric matrix with one column for each design ID
+and any scalar multiplier sources.}
+\item{draws}{A numeric matrix of raw coefficient draws and named multiplier
+sources. Additional columns are ignored.}
 \item{type}{Record class name.}
 \item{fields}{Named fields for a locked record.}
 }
-\value{The model and fit are locked records. Prediction returns one row per draw and one column per setting. The record constructor is for package developers.}
+\details{
+A location slope can carry a \code{multiply_by} attribute, containing a
+finite scalar or a scalar prior coordinate outside both regression designs.
+\code{bt_contributions()} applies it once on the fitted scale. A slope
+coefficient remains in its own units in \code{bt_basis_inputs()}. Its
+centering shift enters lower-order coefficients on the contribution scale.
+A lower-order term with a different nontrivial multiplier requires a
+separate interpretation. In this case request standardized coefficients.
+}
+\value{\code{bt_component_scales()} returns one matrix per component,
+with a row per posterior draw and a column per predictor setting.
+The two coefficient helpers return matrices with one row per draw.
+The model and fit are locked records. Prediction returns one row per draw and one column per setting. The record constructor is for package developers.}
 \examples{
 d <- bt_design(~x, data.frame(x = c(1,2,3)))
 p <- prior("normal", list(0,1))

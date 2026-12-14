@@ -124,7 +124,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 # Normalize over the full support. A tangent chart keeps both infinite tails
 # without clipping any parameter. Compare composite Gauss-Legendre rules with
 # different resolutions and check concentration in the finest cells.
-.ordinate_integrate <- function(log_q, rows, x, scale, lo, hi, control) {
+.ordinate_integrate <- function(log_q, rows, x, scale, lo, hi, control, chart) {
   n <- control$normalization_points
   if (is.null(n)) n <- 256L
   target <- 1 - control$normalization_prob
@@ -141,18 +141,25 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
     grid <- as.numeric(outer(nodes, seq_len(panels) - 1L, "+")) / panels
     log_weight <- rep(log(weights) - log(panels), panels)
     n <- length(grid)
-    lower <- atan((lo - x) / scale)
-    width <- atan((hi - x) / scale) - lower
+    forward <- if (chart == "logistic") stats::plogis else atan
+    lower <- forward((lo - x) / scale)
+    width <- forward((hi - x) / scale) - lower
     top <- rep(-Inf, length(rows))
     total <- numeric(length(rows))
     block <- max(1L, floor(8192 / length(rows)))
     for (first in seq.int(1L, n, by = block)) {
       cells <- seq.int(first, min(n, first + block - 1L))
-      angles <- lower + outer(width, grid[cells])
-      point <- x + scale * tan(angles)
+      u <- lower + outer(width, grid[cells])
+      if (chart == "logistic") {
+        point <- x + scale * stats::qlogis(u)
+        jacobian <- -log(u) - log1p(-u)
+      } else {
+        point <- x + scale * tan(u)
+        jacobian <- -2 * log(cos(u))
+      }
       log_density <- log_q(rep(rows, times = length(cells)), as.numeric(point))
       dim(log_density) <- dim(point)
-      terms <- sweep(log_density + log(width) + log(scale) - 2 * log(cos(angles)),
+      terms <- sweep(log_density + log(width) + log(scale) + jacobian,
                      2L, log_weight[cells], "+")
       previous <- top
       top <- pmax(top, terms[cbind(seq_along(rows), max.col(terms, ties.method = "first"))])
@@ -205,8 +212,11 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                         lower = -Inf, upper = Inf, chain = rep(1L, length(x)),
                         ids = seq_along(x), method = "qCMDE", control = NULL,
-                        population = NULL) {
+                        population = NULL, inverse = NULL, normalization_chart = "tangent") {
   control <- bt_density_control(method, control)
+  if (!is.character(normalization_chart) || length(normalization_chart) != 1L ||
+      !normalization_chart %in% c("tangent", "logistic")) .ordinate_error("Unknown normalization chart.")
+  if (!is.null(inverse) && !is.function(inverse)) .ordinate_error("A coordinate inverse must be a function.")
   n <- length(x)
   vector <- function(x) is.numeric(x) && is.null(dim(x)) && length(x) > 0L && all(is.finite(x))
   if (!vector(x) || !vector(at) || !vector(ids) || length(ids) != n ||
@@ -262,7 +272,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     r <- rows[!closed]
     scale <- stats::sd(x)
     if (!is.finite(scale) || scale <= 0) .ordinate_error("Continuous target has no usable spread.")
-    normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control)
+    normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart)
     log_mass[!closed] <- normalized$log_mass
     error[!closed] <- normalized$error
     points <- normalized$points
@@ -298,7 +308,23 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     }
   }
   stats <- vapply(at, function(t) {
-    terms <- kernel(rows, rep(t, size)) + adjustment
+    # Normalize and fit importance weights on the supplied chart. Only
+    # the evaluation coordinates require the inverse and its Jacobian.
+    if (is.null(inverse)) {
+      terms <- kernel(rows, rep(t, size)) + adjustment
+    } else {
+      map <- inverse(rows, rep(t, size))
+      if (!is.list(map) || !is.numeric(map$value) || !is.numeric(map$log_jacobian) ||
+          length(map$value) != size || length(map$log_jacobian) != size ||
+          anyNA(map$log_jacobian) || any(map$log_jacobian == Inf)) {
+        .ordinate_error("Invalid evaluation coordinates or unresolved density Jacobian.")
+      }
+      use <- is.finite(map$log_jacobian)
+      terms <- rep(-Inf, size)
+      if (any(use)) {
+        terms[use] <- kernel(rows[use], map$value[use]) + adjustment[use] + map$log_jacobian[use]
+      }
+    }
     finite <- is.finite(terms)
     if (!any(finite)) {
       return(c(ordinate = 0, log_ordinate = -Inf, relative = NA_real_, ess = NA_real_,
@@ -327,7 +353,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
        max_weight_share = unname(stats["share", ]), finite_terms = unname(stats["finite", ]),
        sampling_relative_mcse = unname(stats["sampling", ]), method = method, ids = ids[rows],
        normalization_relative_error = check, quadrature_relative_change = max(error),
-       exact = all(closed), n_weight_fallbacks = fallback, normalization_points = points)
+       exact = all(closed), normalization_chart = normalization_chart, n_weight_fallbacks = fallback, normalization_points = points)
 }
 
 # Resolve the independent scalar coordinates of a functional without
@@ -344,15 +370,38 @@ bt_linear_coordinates <- function(model, weights) {
   priors <- model$priors[ids]
   nulls <- model$nulls[intersect(ids, names(model$nulls))]
   ordered <- list()
+  scale_ids <- null_scale_ids <- character()
+  multipliers <- null_multipliers <- numeric()
   for (unit in model$structured$units) {
     use <- intersect(unit$ids, ids)
     if (!length(use)) next
     law <- unit$law
-    if (law$distribution == "regularized" && law$family == "ridge" && is.numeric(law$scale)) {
-      priors[use] <- list(prior("normal", list(0, law$scale)))
-      next
+    null <- isTRUE(unit$null)
+    if (law$distribution == "regularized" && law$family == "ridge") {
+      multiplier <- if (is.null(law$multiplier)) 1 else law$multiplier
+      if (is.numeric(law$scale)) {
+        reduced <- prior("normal", list(0, law$scale * multiplier))
+        if (null) nulls[use] <- list(reduced) else priors[use] <- list(reduced)
+        next
+      }
+      if (law$scale$distribution == "invchi" && law$scale$lower == 0 && law$scale$upper == Inf) {
+        p <- law$scale$parameters
+        reduced <- prior("t", list(0, p$scale * multiplier, p$df))
+        monitor <- sprintf("regularization_scale[%d]", unit$owner)
+        if (null) {
+          nulls[use] <- list(reduced)
+          null_scale_ids[use] <- monitor
+          null_multipliers[use] <- multiplier
+        } else {
+          priors[use] <- list(reduced)
+          scale_ids[use] <- monitor
+          multipliers[use] <- multiplier
+        }
+        next
+      }
     }
     if (law$distribution != "ordered") {
+      if (null) next
       .model_stop("A shared or local random scale needs a joint prior calculation.",
                   "BayesTools_linear_target_unavailable")
     }
@@ -373,7 +422,70 @@ bt_linear_coordinates <- function(model, weights) {
   }
   ids <- names(w)
   list(weights = w, groups = groups[ids], priors = priors[ids],
-       nulls = nulls[intersect(ids, names(nulls))], ordered = ordered)
+       nulls = nulls[intersect(ids, names(nulls))], ordered = ordered,
+       scale_ids = scale_ids, multipliers = multipliers,
+       null_scale_ids = null_scale_ids, null_multipliers = null_multipliers)
+}
+
+# Uniform interface to density, both strict tails and the point mass.
+# Thresholds may be vectorized for integration over another coordinate.
+bt_law_probability <- function(law, at, scale = 1, offset = 0) {
+  context <- .law_context(law)
+  if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale) || !.law_scalar(offset)) {
+    .ordinate_error("Provide numeric thresholds, a finite multiplier and a finite offset.")
+  }
+  if (context$point || scale == 0) {
+    value <- if (scale == 0) offset else offset + scale * law$lower
+    return(list(density = numeric(length(at)), below = as.numeric(value < at),
+                above = as.numeric(value > at), atom = as.numeric(value == at)))
+  }
+  from <- (at - offset) / scale
+  density <- exp(.law_log_density(context, from) - log(abs(scale)))
+  left <- as.numeric(from >= law$upper)
+  right <- as.numeric(from <= law$lower)
+  inside <- from > law$lower & from < law$upper
+  if (any(inside)) {
+    z <- from[inside]
+    if (!is.null(context$map)) {
+      z <- .correlation_inverse(context$map, z)
+      context <- context$base
+    }
+    lower <- .law_tail(context$spec, context$p, z, TRUE)
+    upper <- .law_tail(context$spec, context$p, z, FALSE)
+    left[inside] <- exp(.law_logdiff(lower, context$left) - context$log_mass)
+    right[inside] <- exp(.law_logdiff(upper, context$right) - context$log_mass)
+    if (any(!is.finite(left + right) | abs(left + right - 1) > 1e-8)) {
+      .ordinate_error("The prior tail probabilities cannot be resolved.")
+    }
+  }
+  list(density = density, below = if (scale > 0) left else right,
+       above = if (scale > 0) right else left, atom = numeric(length(at)))
+}
+
+# Integrate the wider law analytically conditional on the narrower one.
+# Splitting the quantile integral at support changes also handles bounded
+# prior densities with a jump at an endpoint.
+.convolve_pair <- function(laws, w, at) {
+  span <- vapply(laws, function(law) diff(bt_quantile(law, c(.1, .9))), 0)
+  large <- which.max(abs(w) * span)
+  small <- 3L - large
+  selected <- laws[[large]]
+  mixture <- laws[[small]]
+  breaks <- (at - w[large] * c(selected$lower, selected$upper)) / w[small]
+  if (any(!is.finite(breaks) & !is.infinite(breaks))) .ordinate_error("Invalid integration boundary.")
+  cuts <- sort(unique(c(0, 1, bt_cdf(mixture, breaks))))
+  moment <- function(key) {
+    f <- function(u) {
+      y <- at - w[small] * bt_quantile(mixture, u)
+      bt_law_probability(selected, y, w[large])[[key]]
+    }
+    sum(vapply(seq_len(length(cuts) - 1L), function(i) {
+      out <- tryCatch(stats::integrate(f, cuts[i], cuts[i + 1L], rel.tol = 1e-7, abs.tol = 1e-12),
+                      error = function(e) .ordinate_error("The prior convolution could not be resolved."))
+      out$value
+    }, 0))
+  }
+  c(density = moment("density"), below = moment("below"), above = moment("above"), atom = 0)
 }
 
 # Evaluate the mixed prior on its actual support. A sign reversal changes
@@ -389,6 +501,10 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
     laws <- lapply(seq_along(w), function(k) {
       if (on[k]) chart$priors[[ids[k]]] else chart$nulls[[ids[k]]]
     })
+    if (any(vapply(laws, inherits, logical(1), "structured_law"))) {
+      .model_stop("The null shrinkage law needs a joint prior calculation.",
+                  "BayesTools_linear_target_unavailable")
+    }
     fixed <- vapply(laws, function(law) law$distribution == "point", logical(1))
     offset <- sum(w[fixed] * vapply(laws[fixed], function(law) law$parameters$location, numeric(1)))
     if (all(fixed)) {
@@ -397,47 +513,40 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
     }
     laws <- laws[!fixed]
     active <- w[!fixed]
+    # A single random scale shared by several normal coefficients yields
+    # one Student t projection. Combining independent t draws here would
+    # destroy the induced dependence.
+    keys <- names(active)
+    owners <- chart$scale_ids[keys]
+    null <- !on[!fixed]
+    owners[null] <- chart$null_scale_ids[keys[null]]
+    gaussian <- vapply(laws, function(law) law$distribution == "normal" &&
+      law$lower == -Inf && law$upper == Inf, logical(1))
+    owners[gaussian] <- "gaussian"
+    for (owner in unique(owners[!is.na(owners)])) {
+      group <- which(owners == owner)
+      if (length(group) == 1L) next
+      index <- group[1L]
+      if (owner == "gaussian") {
+        mu <- vapply(laws[group], function(law) law$parameters$mean, 0)
+        sd <- vapply(laws[group], function(law) law$parameters$sd, 0)
+        reduced <- prior("normal", list(sum(active[group] * mu), sqrt(sum((active[group] * sd)^2))))
+      } else {
+        sd <- vapply(laws[group], function(law) law$parameters$scale, 0)
+        reduced <- prior("t", list(0, sqrt(sum((active[group] * sd)^2)), laws[[index]]$parameters$df))
+      }
+      laws[[index]] <- reduced
+      active[index] <- 1
+      active[group[-1L]] <- 0
+    }
+    laws <- laws[active != 0]
+    active <- active[active != 0]
     if (length(laws) == 1L) {
-      law <- laws[[1L]]
-      scale <- unname(active[1L])
-    } else {
-      gaussian <- vapply(laws, function(law) law$distribution == "normal" &&
-        law$lower == -Inf && law$upper == Inf, logical(1))
-      if (!all(gaussian)) {
-        .model_stop("An exact prior is unavailable for this combination of non-Gaussian effects.",
-                    "BayesTools_linear_target_unavailable")
-      }
-      mu <- vapply(laws, function(law) law$parameters$mean, numeric(1))
-      sd <- vapply(laws, function(law) law$parameters$sd, numeric(1))
-      law <- prior("normal", list(sum(active * mu), sqrt(sum((active * sd)^2))))
-      scale <- 1
+      return(unlist(bt_law_probability(laws[[1L]], at, unname(active), offset), use.names = TRUE))
     }
-    from <- (at - offset) / scale
-    context <- .law_context(law)
-    density <- exp(bt_log_density(law, from) - log(abs(scale)))
-    if (from <= law$lower) {
-      left <- 0
-      right <- 1
-    } else if (from >= law$upper) {
-      left <- 1
-      right <- 0
-    } else {
-      # The density uses the Jacobian on the public scale. Tail probability
-      # under a monotone link uses only the inverse threshold.
-      if (!is.null(context$map)) {
-        from <- .correlation_inverse(context$map, from)
-        context <- context$base
-      }
-      lower <- .law_tail(context$spec, context$p, from, TRUE)
-      upper <- .law_tail(context$spec, context$p, from, FALSE)
-      left <- exp(.law_logdiff(lower, context$left) - context$log_mass)
-      right <- exp(.law_logdiff(upper, context$right) - context$log_mass)
-      if (!is.finite(left + right) || abs(left + right - 1) > 1e-8) {
-        .ordinate_error("The prior tail probabilities cannot be resolved.")
-      }
-    }
-    c(density = density, below = if (scale > 0) left else right,
-      above = if (scale > 0) right else left, atom = 0)
+    if (length(laws) == 2L) return(.convolve_pair(laws, active, at - offset))
+    .model_stop("This combination requires a higher-dimensional prior integral.",
+                "BayesTools_linear_target_unavailable")
   }
   values <- vapply(seq_len(nrow(states$open)), component, numeric(4))
   as.list(drop(values %*% states$probability))

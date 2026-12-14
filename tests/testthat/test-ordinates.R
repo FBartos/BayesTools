@@ -119,3 +119,63 @@ test_that("a structurally fixed offset contributes no unconditional inclusion ga
   expect_equal(z$values[, 1L], z$values[, 2L] + .2)
   expect_identical(z$event, fit$events[, "x"])
 })
+
+test_that("a signed affine law keeps transformed atoms and stable tails", {
+  x <- bt_law_probability(prior("point", list(.25)), c(0, .5, 1), -2, 1)
+  expect_equal(x$atom, c(0, 1, 0))
+  p <- bt_law_probability(prior("normal", list(1, .5)), c(-9, 0, 9), -2, 2)
+  expect_equal(p$above, stats::pnorm(c(-9, 0, 9), lower.tail = FALSE))
+  expect_gt(p$above[3L], 0)
+})
+
+test_that("non-Gaussian contrasts use the joint law of their coefficients", {
+  model <- bt_model("model { y ~ dnorm(x + z,1) }", list(y = 0),
+                    list(x = prior("cauchy", list(0, 1)), z = prior("cauchy", list(.25, .5))))
+  p <- bt_linear_probability(model, c(x = 1, z = -2), .3)
+  expect_equal(p$density, stats::dcauchy(.3, -.5, 2), tolerance = 1e-5)
+  expect_equal(p$below, stats::pcauchy(.3, -.5, 2), tolerance = 1e-5)
+  design <- bt_design(~ x + z, data.frame(x = 1:6, z = rep(c(-1, 1), 3)))
+  grouped <- prior_regularized("ridge", prior("invchi", list(.5, 4)), terms = c("x", "z"))
+  m <- bt_regression(design, "for(i in 1:N) { y[i] ~ dnorm(eta[i],1) }",
+                     list(y = 1:6), list(intercept = prior("point", list(0)), pair = grouped))
+  result <- bt_linear_probability(m, c(mu_x = 3, mu_z = -4), .3)
+  expect_equal(result$density, stats::dt(.3 / 2.5, 4) / 2.5, tolerance = 1e-5)
+  expect_equal(result$above, stats::pt(.3 / 2.5, 4, lower.tail = FALSE), tolerance = 1e-5)
+})
+
+test_that("a null shrinkage group has its own law and scale owner", {
+  d <- bt_design(~ x, data.frame(x = 1:6))
+  ridge <- function(s) prior_regularized("ridge", prior("invchi", list(s, 4)))
+  model <- bt_regression(d, "for(i in 1:N) { y[i] ~ dnorm(eta[i],1) }", list(y = 1:6),
+                         list(intercept = prior("point", list(0)), x = ridge(.6)), list(x = ridge(.1)))
+  p <- bt_linear_probability(model, c(mu_x = 1), .2, conditional = FALSE)
+  reference <- mean(stats::dt(.2 / c(.6, .1), 4) / c(.6, .1))
+  expect_equal(p$density, reference, tolerance = 1e-5)
+  chart <- bt_linear_coordinates(model, c(mu_x = 1))
+  expect_false(identical(chart$scale_ids, chart$null_scale_ids))
+  conditional <- bt_linear_probability(model, c(mu_x = 1), .2)
+  expect_equal(conditional$density, stats::dt(.2 / .6, 4) / .6, tolerance = 1e-5)
+})
+
+test_that("a row-dependent inverse affects the ordinate and leaves normalization unchanged", {
+  x <- stats::qnorm((seq_len(300) - .5) / 300)
+  rows <- cbind(rep(0, length(x)), 1)
+  scale <- rep(c(1, 2), 150L)
+  inverse <- function(i, value) {
+    list(value = log(value / scale[i]), log_jacobian = -log(value))
+  }
+  y <- c(.25, 1, 5)
+  result <- bt_ordinate(x, y, gaussian = rows, inverse = inverse)
+  expect_equal(result$values, (stats::dlnorm(y) + stats::dlnorm(y, log(2))) / 2)
+  expect_equal(result$normalization_relative_error, 0)
+  expect_error(bt_ordinate(x, y, gaussian = rows, inverse = function(i, y) list()),
+               class = "bt_ordinate_error")
+})
+
+test_that("the logistic chart normalizes an unbounded log-link slope", {
+  x <- stats::qnorm((1:120 - .5) / 120, 0, .25)
+  d <- bt_ordinate(x, 0, log_kernel = function(i, value) stats::dnorm(value, 0, .25, log = TRUE),
+                   normalization_chart = "logistic")
+  expect_equal(d$values, stats::dnorm(0, 0, .25), tolerance = 1e-5)
+  expect_error(bt_ordinate(x, 0, normalization_chart = "other"), class = "bt_ordinate_error")
+})

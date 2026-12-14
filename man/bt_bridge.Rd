@@ -8,7 +8,8 @@ by bridge sampling or evaluate a fully fixed model exactly.
 }
 \usage{
 bt_bridge(fit, log_likelihood, ..., method = "normal", repetitions = 1L,
-  maxiter = 10000L, cores = 1L, silent = TRUE, seed = NULL, extra = NULL)
+  maxiter = 10000L, cores = 1L, silent = TRUE, seed = NULL, extra = NULL,
+  integrated_auxiliary = character())
 }
 \arguments{
 \item{fit}{A current \code{\link{bt_fit}()} result without inclusion gates.}
@@ -27,6 +28,10 @@ A seeded call restores the caller's RNG state even if the callback fails.}
 models with additional stochastic coordinates, return a list containing
 \code{values}, an aligned numeric matrix, and \code{laws}, a named list
 of independent scalar priors in column order.}
+\item{integrated_auxiliary}{Distinct IDs of declared auxiliary variables
+integrated out in the supplied likelihood. That likelihood must include
+the entire normalized prior integral over these variables. Their draws
+and densities are omitted from the bridge.}
 }
 \details{
 Chain halves are split within each chain by \pkg{bridgesampling}. The
@@ -36,7 +41,8 @@ parameter vector but are absent from the continuous bridge. Include
 every stochastic dimension used by the likelihood in the model's priors
 or auxiliary declarations, or supply an explicit additional binding.
 Derived coordinates and undisclosed priors cannot be inferred from JAGS
-syntax. A supplied function is responsible for preserving the fitted
+syntax. \code{integrated_auxiliary} cannot remove model coefficients.
+A supplied function is responsible for preserving the fitted
 target and any coordinate mapping. In particular, do not multiply
 predictive deletion scores to approximate a correlated joint density.
 
@@ -50,7 +56,15 @@ supply the corresponding scale or allocation monitors through \code{extra}.
 \value{
 A list with \code{logml} (the median log evidence for repeated bridges),
 \code{bridge} (upstream object or \code{NULL} for a fixed model),
-\code{method}, \code{seed} and the fitted \code{source} identifier.
+\code{method}, \code{seed}, \code{integrated_auxiliary} and the fitted
+\code{source} identifier. \code{success} indicates finite results.
+For sampled bridges, \code{repetitions} reports one row per proposal set.
+The \code{iteration_limit_exceeded} flag is true if any reported count,
+including retries, exceeds \code{maxiter}, and missing if the counts
+cannot establish this. Finite results remain available with a
+\code{BayesTools_marglik_iteration_limit} warning. Non-finite results
+raise \code{BayesTools_marglik_repetition_failure}. A rank-deficient
+proposal sample raises \code{BayesTools_marglik_rank_deficiency}.
 }
 \examples{
 model <- bt_model("model { y ~ dnorm(mu, 1) }", list(y = 0.1),

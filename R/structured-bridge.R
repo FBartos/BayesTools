@@ -64,12 +64,13 @@
           scale <- 1 / sqrt(1 / values[[slab]] + scale^-2)
         }
       }
+      scale <- scale * law$multiplier
       if (any(!is.finite(scale) | scale <= 0)) .bridge_error("A shrinkage scale is not representable.")
       for (id in u$ids) {
         free[[id]] <- prior("normal", list(0, 1))
         values[[id]] <- physical[, id] / scale
       }
-      mapping$regularized[[u$ids[1L]]] <- list(ids = u$ids, global = global, local = local,
+      mapping$regularized[[u$ids[1L]]] <- list(ids = u$ids, global = global, local = local, multiplier = law$multiplier,
                                                lasso = law$family == "lasso", slab = slab)
     }
   }
@@ -94,7 +95,7 @@
       scale <- scale * if (unit$lasso) sqrt(local) else local
       if (!is.null(unit$slab)) scale <- 1 / sqrt(1 / x[[unit$slab]] + scale^-2)
     }
-    x[unit$ids] <- x[unit$ids] * scale
+    x[unit$ids] <- x[unit$ids] * (scale * unit$multiplier)
   }
   x[mapping$output]
 }

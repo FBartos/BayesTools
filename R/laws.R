@@ -164,6 +164,20 @@
         location + scale * stats::qt(p, df, lower.tail = lower.tail, log.p = TRUE)
       },
       precision_node, aliases = c("student", "studentt")),
+    laplace = family(c("location", "scale"), "scale",
+      function(x, location, scale, log) -log(2) - log(scale) - abs(x - location) / scale,
+      function(x, location, scale, lower.tail, log.p) {
+        z <- (x - location) / scale
+        if (!lower.tail) z <- -z
+        small <- -log(2) - abs(z)
+        ifelse(z <= 0, small, log1p(-exp(small)))
+      },
+      function(p, location, scale, lower.tail, log.p) {
+        z <- ifelse(p <= -log(2), log(2) + p, -log(2) - log(-expm1(p)))
+        location + scale * if (lower.tail) z else -z
+      },
+      function(node, p, lo, hi) .law_statement(node, "ddexp", c(p$location, 1/p$scale), lo, hi),
+      aliases = "doubleexponential"),
     cauchy = family(c("location", "scale"), "scale", stats::dcauchy, stats::pcauchy, stats::qcauchy,
       function(node, p, lo, hi) precision_node(node, c(p, list(df = 1)), lo, hi)),
     moment = family(c("location", "tau", "order"), c("tau", "order"),
@@ -328,6 +342,8 @@
 # Records contain no functions or derived probability caches. Validate the
 # record at the boundary, including manual edits to a previously valid law.
 .law_context <- function(law) {
+  if (inherits(law, "bt_dirichlet")) .law_error("Bind a Dirichlet declaration to a simplex allocation.")
+
   if (inherits(law, "bt_correlation")) {
     base <- .law_context(law$parameters$base)
     return(list(map = law$parameters, base = base, point = FALSE, lower = law$lower, upper = law$upper))
@@ -372,6 +388,20 @@
 prior <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
                   prior_weights = 1) {
   key <- .law_name(distribution)
+  if (key == "dirichlet") {
+    alpha <- .law_fields(parameters, "alpha", "parameters")$alpha
+    if (!is.numeric(alpha) || !length(alpha) || !is.null(dim(alpha)) ||
+        any(!is.finite(alpha) | alpha <= 0) || !is.finite(sum(alpha)) ||
+        (!is.null(names(alpha)) && !.valid_ids(names(alpha)))) {
+      .law_error("Dirichlet concentrations must be finite positive numbers with distinct optional names.")
+    }
+    limits <- .law_fields(truncation, c("lower", "upper"), "truncation", list(lower = -Inf, upper = Inf))
+    if (!identical(unname(limits), list(-Inf, Inf)) || !.law_scalar(prior_weights) || prior_weights <= 0) {
+      .law_error("Dirichlet allocations require untruncated support and a positive weight.")
+    }
+    return(structure(list(distribution = key, parameters = list(alpha = alpha), weight = prior_weights,
+                          lower = 0, upper = 1, contrast = NULL), class = c("bt_dirichlet", "bt_law")))
+  }
   names <- names(.law_registry)
   matched <- names == key | vapply(.law_registry, function(s) key %in% s$aliases, logical(1))
   if (sum(matched) != 1L) .law_error(paste0("Unknown scalar distribution '", distribution, "'."))
@@ -395,17 +425,37 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
 
 prior_factor <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
                          prior_weights = 1, contrast = "meandif") {
-  # Isotropic normal coordinates and point coordinates have scalar laws.
-  # A multivariate t would require a shared scale across all coordinates.
+  # A centered Student vector is conditionally isotropic Gaussian.
+  # The entire term shares one inverse-chi scale, including interactions.
   key <- .law_name(distribution)
-  if (key %in% c("mt", "mstudent", "mcauchy", "multivariatet", "multivariatestudent",
-                 "multivariatecauchy")) {
-    .law_error("A multivariate t factor requires a shared scale and is unavailable.")
+  contrast <- .law_contrast(contrast)
+  cauchy <- key %in% c("mcauchy", "multivariatecauchy")
+  joint <- cauchy || key %in% c("mt", "mstudent", "multivariatet", "multivariatestudent")
+  if (joint) {
+    if (!contrast %in% c("orthonormal", "meandif")) {
+      .law_error("Multivariate factor priors require orthonormal or meandif contrasts.")
+    }
+    law <- prior(if (cauchy) "cauchy" else "t", parameters, truncation, prior_weights)
+    p <- law$parameters
+    if (p$location != 0 || is.finite(law$lower) || is.finite(law$upper)) {
+      .law_error("Centered Student terms require zero location and no truncation.")
+    }
+    df <- if (cauchy) 1 else p$df
+    factor <- prior_regularized("ridge", prior("invchi", list(p$scale, df)), contrast = contrast)
+    factor$weight <- prior_weights
+    factor$factor_law <- prior("t", list(0, p$scale, df), prior_weights = prior_weights)
+    return(factor)
   }
   if (key %in% c("mnorm", "mnormal", "multivariatenormal", "multivariatenorm")) key <- "normal"
   if (key %in% c("mspike", "mpoint")) key <- "point"
   law <- prior(key, parameters, truncation, prior_weights)
-  law$contrast <- .law_contrast(contrast)
+  if (contrast %in% c("orthonormal", "meandif")) {
+    if (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0 ||
+        (law$distribution == "normal" && (law$lower != -Inf || law$upper != Inf))) {
+      .law_error("Centered factors require an untruncated zero-centered joint law or a zero point.")
+    }
+  }
+  law$contrast <- contrast
   law
 }
 

@@ -4,12 +4,13 @@
 \title{Run JAGS and continue saved chains}
 \usage{
 bt_run(program, data, monitor, chains = 3L, sample = 5000L, burnin = 2000L,
-  adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L)
+  adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L, modules = character())
 
 bt_extend(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE)
 }
 \arguments{
 \item{discard_previous}{If true, treat all earlier draws as warm-up. Continue from their terminal states and keep only the new draws.}
+\item{modules}{Installed R packages with a JAGS module matching the package name. Each worker loads its own module. Saved chains require matching package versions.}
 \item{cores}{Number of worker processes for independent chains. One runs sequentially.}
   \item{program}{One character string containing the JAGS model. Supply
     realized inputs in \code{data}. JAGS data blocks are unsupported.}
