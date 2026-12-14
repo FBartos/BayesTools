@@ -222,10 +222,44 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
     kernels[[length(kernels)+1L]] <- unname(kernel*groups)
     expressions[[length(expressions)+1L]] <- substitute(a*b*c,list(a=multipliers[[i]],b=multipliers[[j]],c=cij))
   }
+  native_structure <- match(structure, c("us", "diag", "id", "cs", "hcs", "ar", "har", "car")) - 1L
+  share_names <- if (heterogeneous) paste0("share", seq_len(q - 1L)) else character()
+  use_vine <- is.null(scalar) && q > 1L && !structure %in% c("diag", "id")
+  vine_leading <- if (use_vine) max(1L, length(identity)) else 1L
+  cpc_i <- cpc_j <- integer()
+  cpc_names <- character()
+  if (use_vine) {
+    for (i in seq.int(vine_leading + 1L, p)) {
+      for (j in seq_len(i - 1L)) {
+        cpc_i <- c(cpc_i, as.integer(i - 1L))
+        cpc_j <- c(cpc_j, as.integer(j - 1L))
+        cpc_names <- c(cpc_names, paste0("cpc", i, "x", j))
+      }
+    }
+  }
+  native_plan <- list(
+    structure = as.integer(native_structure),
+    p = as.integer(p),
+    q = as.integer(q),
+    leading = as.integer(vine_leading),
+    heterogeneous = isTRUE(heterogeneous),
+    use_vine = isTRUE(use_vine),
+    variance_multiplier = as.numeric(variance_multiplier),
+    sd_index = as.integer(sd_index - 1L),
+    vine_order = as.integer(vine_order - 1L),
+    car_index = if (structure == "car") as.numeric(index) else numeric(0),
+    pair_i = as.integer(pairs[, 1L] - 1L),
+    pair_j = as.integer(pairs[, 2L] - 1L),
+    share_names = share_names,
+    cor_name = if (is.null(scalar)) "" else scalar,
+    cpc_i = cpc_i,
+    cpc_j = cpc_j,
+    cpc_names = cpc_names
+  )
   bt_record("bt_covariance",list(laws=laws,kernels=kernels,expressions=expressions,Z=Z,pairs=pairs,design=design,
     multipliers=multipliers, variance_multiplier=variance_multiplier, allocation_name=allocation$name,
     sd_labels=sd_labels, sd_index=sd_index, units=units, vine_order=vine_order, lkj_eta=eta,
-    correlation=corr, labels=labels, type=structure, cor_id=scalar,
+    correlation=corr, labels=labels, type=structure, cor_id=scalar, native_plan=native_plan,
     cor_label=if (!is.null(scalar) && structure=="us") paste0("rho(",labels[1L],",",labels[2L],")") else "rho"))
 }
 
@@ -240,13 +274,46 @@ bt_covariance_at <- function(plan, draws) {
     }
     needed <- draws[, names(plan$laws), drop = FALSE]
     if (any(!is.finite(needed))) .model_stop("Covariance draw coordinates must be finite.")
-    env <- as.list(as.data.frame(needed))
   } else {
     if (!is.null(colnames(draws)) && anyDuplicated(colnames(draws))) {
       .model_stop("Missing or ambiguous covariance coordinates.")
     }
-    env <- list()
+    needed <- matrix(numeric(0), nrow(draws), 0L)
   }
+  np <- plan$native_plan
+  if (!is.null(np)) {
+    if (!is.double(needed)) storage.mode(needed) <- "double"
+    cols <- colnames(needed)
+    has_axis <- length(plan$axis_ids) > 0L
+    share_cols <- if (!has_axis && length(np$share_names)) as.integer(match(np$share_names, cols) - 1L) else integer(0)
+    axis_cols <- if (has_axis) as.integer(match(plan$axis_ids, cols) - 1L) else integer(0)
+    cor_col <- if (nzchar(np$cor_name)) as.integer(match(np$cor_name, cols) - 1L) else -1L
+    cpc_col <- if (length(np$cpc_names)) as.integer(match(np$cpc_names, cols) - 1L) else integer(0)
+    if (!anyNA(share_cols) && !anyNA(axis_cols) && !is.na(cor_col) && !anyNA(cpc_col)) {
+      spec <- list(
+        structure = np$structure,
+        p = np$p,
+        q = np$q,
+        leading = np$leading,
+        heterogeneous = if (has_axis) FALSE else np$heterogeneous,
+        use_vine = np$use_vine,
+        variance_multiplier = np$variance_multiplier,
+        sd_index = np$sd_index,
+        vine_order = np$vine_order,
+        car_index = np$car_index,
+        pair_i = np$pair_i,
+        pair_j = np$pair_j,
+        share_cols = share_cols,
+        axis_cols = axis_cols,
+        cor_col = cor_col,
+        cpc_i = np$cpc_i,
+        cpc_j = np$cpc_j,
+        cpc_col = cpc_col
+      )
+      return(.Call(C_bt_covariance_eval, spec, needed))
+    }
+  }
+  env <- if (length(plan$laws)) as.list(as.data.frame(needed)) else list()
   evaluate <- function(x) {
     values <- eval(x,env,baseenv())
     if (length(values)==1L) rep(values,nrow(draws)) else values

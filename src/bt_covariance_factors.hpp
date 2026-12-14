@@ -36,6 +36,7 @@ struct CovPlan {
   std::vector<int> pair_i;       // 0-based row indices matching bt_covariance()$pairs
   std::vector<int> pair_j;       // 0-based col indices matching bt_covariance()$pairs
   std::vector<int> share_cols;   // length q - 1 if heterogeneous
+  std::vector<int> axis_cols;    // length q if independent-axis RMS parameterization
   int cor_col = -1;              // scalar correlation col if !use_vine && has_cor
   std::vector<int> cpc_i;
   std::vector<int> cpc_j;
@@ -73,7 +74,22 @@ inline void evaluate_covariance_factors(
   }
 
   for (std::int64_t r = 0; r < n; ++r) {
-    if (plan.heterogeneous) {
+    if (!plan.axis_cols.empty()) {
+      double s = 0.0;
+      for (int j = 0; j < q; ++j) {
+        const double a = draws(r, plan.axis_cols[static_cast<std::size_t>(j)]);
+        if (!std::isfinite(a)) {
+          throw Error(BT_ERR_DOMAIN, "Nonfinite axis SD draw.", r, j);
+        }
+        prop[static_cast<std::size_t>(j)] = a;
+        s += a * a;
+      }
+      const double rms = std::sqrt(s / static_cast<double>(q) + (s == 0.0 ? 1.0 : 0.0));
+      for (int j = 0; j < p; ++j) {
+        mult[static_cast<std::size_t>(j)] =
+            prop[static_cast<std::size_t>(plan.sd_index[static_cast<std::size_t>(j)])] / rms;
+      }
+    } else if (plan.heterogeneous) {
       double rem = 1.0;
       for (int j = 0; j < q - 1; ++j) {
         const double s = draws(r, plan.share_cols[static_cast<std::size_t>(j)]);

@@ -133,7 +133,7 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
       .model_stop("Constant draws cannot estimate a continuous density.")
     }
     prior <- sum(law$probability * stats::dnorm(threshold, law$mean, law$sd))
-    posterior <- mean(stats::dnorm(threshold, x, bandwidth))
+    posterior <- bt_reflect_kde(x, threshold, bw = bandwidth)
     if (min(prior, posterior) <= 0) .model_stop("Insufficient density at the requested null.")
     log_bf <- log(prior) - log(posterior)
   } else {

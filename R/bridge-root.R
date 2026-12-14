@@ -24,63 +24,55 @@
   list(error = sqrt(first + second) / slope, posterior_ess = ess)
 }
 
-.bridge_solve <- function(posterior, proposal, chain, method, maxiter) {
-  n <- length(posterior)
-  if (length(proposal) != n || length(chain) != n || !n ||
-      any(!is.finite(posterior)) || anyNA(proposal) || any(proposal == Inf)) {
+.bridge_solve <- function(posterior, proposal, chain, method, maxiter, post_covered = NULL) {
+  n_post <- length(posterior)
+  n_prop <- length(proposal)
+  if (!n_post || !n_prop || length(chain) != n_post || anyNA(chain)) {
     .bridge_error("The posterior and proposal bridge scores are invalid or misaligned.")
   }
-  if (!any(is.finite(proposal))) {
+  if (is.null(post_covered)) {
+    if (n_prop != n_post) {
+      .bridge_error("The posterior and proposal bridge scores are invalid or misaligned.")
+    }
+    post_covered <- rep(TRUE, n_post)
+  } else {
+    if (!is.logical(post_covered) || length(post_covered) != n_post || anyNA(post_covered)) {
+      .bridge_error("Invalid posterior coverage mask.")
+    }
+  }
+  if (any(!is.finite(posterior[post_covered])) || anyNA(proposal) || any(proposal == Inf)) {
+    .bridge_error("The posterior and proposal bridge scores are invalid or misaligned.")
+  }
+  if (!any(post_covered) || !any(is.finite(proposal))) {
     return(list(logml = NA_real_, niter = 0L, converged = FALSE, root_converged = FALSE,
                 overlap_adequate = FALSE, sampling_adequate = FALSE, usable_evidence = FALSE,
                 residual = NA_real_, overlap = 0, overlap_count = 0,
                 posterior_ess = NA_real_, mcse_logml = NA_real_,
+                coverage_rate = mean(post_covered),
                 cv = NA_real_, percentage = NA_real_))
   }
-  offset <- stats::median(posterior)
-  posterior <- posterior - offset
-  proposal <- proposal - offset
-  limits <- range(posterior, proposal[is.finite(proposal)])
-  margin <- log(n) + 2
-  lo <- limits[1L] - margin
-  hi <- limits[2L] + margin
-  b <- 0
-  iteration <- 0L
-  repeat {
-    left <- .bridge_balance(proposal - b)
-    right <- .bridge_balance(b - posterior)
-    residual <- left$log_mean - right$log_mean
-    slope <- left$slope + right$slope
-    root_converged <- abs(residual) <= 1e-10
-    if (root_converged || iteration == maxiter) break
-    if (residual > 0) lo <- b else hi <- b
-    next_b <- b + residual / slope
-    b <- if (is.finite(next_b) && next_b > lo && next_b < hi) next_b else lo / 2 + hi / 2
-    iteration <- iteration + 1L
-  }
-  # For A = p / (p + q), the pooled expectation of 4 A(1 - A) is
-  # the integral of 2pq/(p + q), with each summand in [0, 1].
-  overlap <- 2 * (left$transition + right$transition)
-  overlap_count <- n * overlap / 2
-  overlap_adequate <- overlap_count >= 1 && slope > 0
-  uncertainty <- .bridge_uncertainty(right$score, left$score, chain, slope)
-  chain_ids <- unique(chain)
-  chain_covered <- length(chain_ids) <= 1L ||
-    all(vapply(chain_ids, function(cid) sum(right$score[chain == cid]) > 0, logical(1)))
-  min_ess <- min(10, 0.25 * n)
-  sampling_adequate <- isTRUE(overlap_adequate) &&
-    is.finite(uncertainty$posterior_ess) && uncertainty$posterior_ess >= min_ess &&
-    is.finite(uncertainty$error) && chain_covered
-  usable_evidence <- isTRUE(root_converged && overlap_adequate && sampling_adequate)
-  mcse <- if (root_converged && overlap_adequate) uncertainty$error else NA_real_
-  cv <- if (method == "normal") mcse else NA_real_
-  list(logml = if (overlap_adequate) offset + b else NA_real_, niter = iteration,
-       converged = root_converged && overlap_adequate,
-       root_converged = root_converged,
-       overlap_adequate = overlap_adequate,
-       sampling_adequate = sampling_adequate,
-       usable_evidence = usable_evidence,
-       residual = abs(residual),
-       overlap = overlap, overlap_count = overlap_count, posterior_ess = uncertainty$posterior_ess,
-       mcse_logml = mcse, cv = cv, percentage = 100 * cv)
+  post_num <- as.numeric(posterior)
+  post_num[!post_covered] <- 0
+  chain_int <- as.integer(match(chain, unique(chain)))
+  res <- tryCatch(
+    .Call(C_bt_bridge_solve_cpp, post_num, as.logical(post_covered),
+          as.numeric(proposal), chain_int, as.integer(maxiter), 1e-10),
+    error = function(e) .bridge_error(conditionMessage(e))
+  )
+  cv <- if (identical(method, "normal")) res$mcse_logml else NA_real_
+  list(logml = res$logml,
+       niter = res$niter,
+       converged = isTRUE(res$root_converged && res$overlap_adequate),
+       root_converged = isTRUE(res$root_converged),
+       overlap_adequate = isTRUE(res$overlap_adequate),
+       sampling_adequate = isTRUE(res$sampling_adequate),
+       usable_evidence = isTRUE(res$usable_evidence),
+       residual = res$residual,
+       overlap = res$overlap,
+       overlap_count = res$overlap_count,
+       posterior_ess = res$posterior_ess,
+       mcse_logml = res$mcse_logml,
+       coverage_rate = res$coverage_rate,
+       cv = cv,
+       percentage = 100 * cv)
 }

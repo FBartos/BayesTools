@@ -245,6 +245,7 @@ extern "C" SEXP bt_covariance_eval(SEXP spec, SEXP draws_sexp) {
     plan.pair_i = read_int_vec(get_list_element(spec, "pair_i"), "pair_i");
     plan.pair_j = read_int_vec(get_list_element(spec, "pair_j"), "pair_j");
     plan.share_cols = read_int_vec(get_list_element(spec, "share_cols"), "share_cols");
+    plan.axis_cols = read_int_vec(get_list_element(spec, "axis_cols"), "axis_cols");
     plan.cpc_i = read_int_vec(get_list_element(spec, "cpc_i"), "cpc_i");
     plan.cpc_j = read_int_vec(get_list_element(spec, "cpc_j"), "cpc_j");
     plan.cpc_col = read_int_vec(get_list_element(spec, "cpc_col"), "cpc_col");
@@ -256,12 +257,16 @@ extern "C" SEXP bt_covariance_eval(SEXP spec, SEXP draws_sexp) {
         static_cast<int>(plan.sd_index.size()) != plan.p ||
         static_cast<int>(plan.vine_order.size()) != plan.p ||
         plan.pair_i.size() != plan.pair_j.size() ||
-        (plan.heterogeneous && static_cast<int>(plan.share_cols.size()) != plan.q - 1) ||
+        (!plan.axis_cols.empty() && static_cast<int>(plan.axis_cols.size()) != plan.q) ||
+        (plan.axis_cols.empty() && plan.heterogeneous && static_cast<int>(plan.share_cols.size()) != plan.q - 1) ||
         plan.cpc_i.size() != plan.cpc_j.size() || plan.cpc_i.size() != plan.cpc_col.size()) {
       throw bt::Error(BT_ERR_DIMENSION_MISMATCH, "Inconsistent native covariance plan vectors.");
     }
     for (int col : plan.share_cols) {
       if (col < 0 || col >= ncol) throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Share column out of range.");
+    }
+    for (int col : plan.axis_cols) {
+      if (col < 0 || col >= ncol) throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Axis column out of range.");
     }
     if (plan.cor_col >= ncol) throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Correlation column out of range.");
     for (int col : plan.cpc_col) {
