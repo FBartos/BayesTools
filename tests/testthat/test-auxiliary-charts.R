@@ -14,6 +14,7 @@ test_that("a centered auxiliary still exposes a standard-normal innovation to th
   }
   exact <- stats::dnorm(.2, 0, sqrt(.5^2 + .3^2 + .2^2), log = TRUE)
   expect_lt(abs(bt_bridge(fit, score, seed = 43L)$logml - exact), .03)
+  expect_equal(bt_bridge(fit,seed=43L)$logml,bt_bridge(fit,score,seed=43L)$logml,tolerance=1e-8)
   expect_error(bt_regression(d, code, list(y = .2), laws, auxiliary = z,
                              auxiliary_charts = list(other = chart[[1L]])), "existing standard-normal")
   expect_error(bt_regression(d, code, list(y = .2), laws, auxiliary = list(innovation = prior("t", list(0,1,3))),

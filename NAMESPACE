@@ -97,3 +97,5 @@ export(bt_sampler_counts)
 export(bt_r2_orbit)
 
 export(bt_sampler_program)
+
+export(bt_sampler_scale)

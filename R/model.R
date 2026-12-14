@@ -24,7 +24,8 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
 }
 
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
-                           scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL) {
+                           scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL,
+                           likelihood_body = NULL, auxiliary_charts = NULL) {
   if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
       !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
     .model_stop("Supply one complete JAGS model block.")
@@ -56,6 +57,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   if (is.null(design) && any(vapply(c(priors, nulls), function(law) {
     !is.null(attr(law, "multiply_by", exact = TRUE))
   }, logical(1)))) .model_stop("A formula multiplier requires bt_regression().")
+  observed_data <- data
   structured <- .structured_plan(design, priors, nulls, nodes, groups, scale, component_scales)
   gates <- structured$gates
   mass <- setNames(rep(1, length(keys)), keys)
@@ -65,11 +67,10 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   # deterministic alias, point or compound law is never a scalar site.
   sites <- list()
   register <- function(node, id, law, gate=NULL, active=NULL) {
-    if (!is.null(law$distribution) && (!is.null(law$map) ||
-        !law$distribution %in% c("normal","t","laplace","cauchy","gamma","beta","uniform",
-                                "exponential","lognormal"))) return(NULL)
+    if (!is.null(law) && !.direct_site(law)) return(NULL)
     sites[[node]] <<- list(id=id,node=node,law=law,gate=gate,active=active)
   }
+  for (key in names(structured$gates)) register(structured$gates[[key]],key,NULL)
   data <- c(data, structured$data)
   derived <- c(derived, structured$monitor)
   if (anyDuplicated(names(data)) || anyDuplicated(c(ids,names(derived)))) .model_stop("Duplicate model binding.")
@@ -116,7 +117,28 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   if (anyDuplicated(monitor) || any(monitor %in% names(data))) .model_stop("Duplicate model binding.")
   body <- sub("^\\s*model\\s*\\{", "", syntax)
   program <- paste(c("model {", code, body), collapse = "\n")
-  bt_record("bt_model", list(program = program, data = data, priors = priors,
+  # When a prior generates a physical coordinate deterministically,
+  # score the identical observation equations in a graph whose inputs
+  # are those coordinates. Keep the prior graph out of this target.
+  replay <- NULL
+  laws <- c(priors,auxiliary)
+  direct <- vapply(laws,function(law) law$distribution=="point" || .direct_site(law),logical(1))
+  if (!length(gates) && (!all(direct) || length(auxiliary_charts))) {
+    equations <- if (is.null(likelihood_body)) sub("\\}\\s*$","",body) else likelihood_body
+    input <- vapply(names(laws),function(id) {
+      node <- bindings[[id]]
+      if (id %in% names(aliases)) return(paste(node,"<-",bindings[[aliases[[id]]]]))
+      if (laws[[id]]$distribution=="point") return(bt_law_jags(laws[[id]],node))
+      # A writable scalar node. Its own density is never evaluated.
+      paste(node,"~ dnorm(0,1)")
+    },"")
+    for (id in names(auxiliary_charts)) {
+      chart <- auxiliary_charts[[id]]
+      input <- c(input,sprintf("%s <- %s + %s * %s",chart$node,chart$mean,chart$sd,bindings[[id]]))
+    }
+    replay <- list(program=paste(c("model {",input,equations,"}"),collapse="\n"),data=observed_data)
+  }
+  bt_record("bt_model", list(program = program, data = data, priors = priors, replay = replay,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
@@ -130,8 +152,8 @@ bt_fit <- function(model, ..., samplers = NULL) {
   controls <- list(...)
   if (!is.null(samplers)) {
     model <- .bind_samplers(model,samplers)
-    if (length(model$sampler_plan)) controls$modules <- unique(c(controls$modules,"BayesTools"))
   }
+  if (length(model$sampler_plan)) controls$modules <- unique(c(controls$modules,"BayesTools"))
   execution <- do.call(bt_run,c(list(program=model$program,data=model$data,monitor=model$monitor),controls))
   .bind_fit(model, execution, 1L)
 }

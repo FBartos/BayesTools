@@ -11,6 +11,7 @@ test_that("a structured bridge recovers marginal likelihoods on the observation 
                                  0, 1)$value
   expected <- log(integrated) + sum(stats::dnorm(y[c(1, 3)], c(0, .8), 1, log = TRUE))
   expect_lt(abs(bt_bridge(fit, score, seed = 321L)$logml - expected), .03)
+  expect_equal(bt_bridge(fit,seed=321L)$logml,bt_bridge(fit,score,seed=321L)$logml,tolerance=1e-8)
 
   d <- bt_design(~x, data.frame(x = c(-1, 0, 1)))
   model <- bt_regression(d, likelihood, list(y = y),

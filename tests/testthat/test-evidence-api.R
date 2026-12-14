@@ -8,3 +8,10 @@ test_that("model probabilities retain structural zeros and repeated evidence", {
   expect_equal(post_prob(1e6,-1e6,prior_prob=c(0,1),model_names=c("A","B")),c(A=0,B=1))
   expect_error(post_prob(x,y,prior_prob=c(0,0)),class="bt_bridge_error")
 })
+
+test_that("a numeric vector contains models, repetitions require a bridge record", {
+  expect_equal(post_prob(c(-2,-3),model_names=c("A","B")),c(A=plogis(1),B=plogis(-1)))
+  z <- exp(c(-2,-1,-3,-4))
+  expect_equal(unname(post_prob(c(-2,-1),c(-3,-4))),z/sum(z))
+  expect_equal(unname(post_prob(-2,-3)),c(plogis(1),plogis(-1)))
+})

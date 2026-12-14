@@ -27,10 +27,13 @@ if a model encodes another likelihood through auxiliary observations,
 the target evaluates the declared observations, including any constants
 specific to that encoding.
 
-Every unobserved stochastic node must be a directly bound continuous
-scalar with its own prior. Gated models, partially observed nodes, hidden
-latent variables, transformed prior coordinates, centered auxiliary
-charts and structured priors require an explicit likelihood function.
+For transformed and structured priors and centered auxiliaries, the
+compiler creates a likelihood-only graph with the original predictor and
+observation equations. The supplied physical coefficients replace the
+sampling coordinates. The bridge accounts for their normalized prior in
+its own independent coordinates. The likelihood never includes the
+density of a temporary input node. Partially observed nodes, hidden latent
+variables and gated models cannot use this target.
 Supply a model-specific function to \code{\link{bt_bridge}()} when a
 different representation or integration boundary is needed.
 

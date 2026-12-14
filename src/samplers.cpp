@@ -117,7 +117,7 @@ struct Kernel final : jags::Sampler {
   std::vector<RecordPtr> reports;
   std::vector<Vec> widths;
   std::vector<int> steps;
-  GaussianJointWorkspace workspace;
+  std::vector<GaussianJointWorkspace> workspaces;
   std::vector<std::unique_ptr<GraphView>> local;
 
   Kernel(GraphView* graph,std::vector<Entry> fields,const jags::Graph& model):Sampler(graph),view(graph),entries(std::move(fields)) {
@@ -137,6 +137,7 @@ struct Kernel final : jags::Sampler {
     }
     for(unsigned int c=0;c<jags::nchain(view);++c) {
       widths.push_back(width);
+      if(method==Gaussian) workspaces.emplace_back();
       steps.push_back(0);
       int directions=0;
       for(auto const& e:entries) directions+=std::max(1,int(e.node->length())-1);
@@ -195,6 +196,7 @@ struct Kernel final : jags::Sampler {
   }
 
   void gaussian(Vec& x,unsigned int chain,RNG& rng) {
+    auto& workspace=workspaces.at(chain);
     auto& parents=entries.front().tag->parents();
     const int p=int(parents[5]->length()/parents[4]->length());
     if(p<1 || p>int(entries.size()) || dimension!=int(entries.size()))
@@ -270,12 +272,33 @@ struct Kernel final : jags::Sampler {
           e.node->distribution()->name()=="dnorm") intercept=&e;
     }
     double center=intercept?x[intercept->start]+shift(x[j]):0;
+    // At fixed standardized coordinates, switching the indicator moves
+    // every associated slab in one step. The diagonal map is fixed at
+    // compilation. Its determinant is part of the finite conditional.
+    struct Transport {int i;double closed,open;};
+    std::vector<Transport> moves;
+    double jacobian=0;
+    if(!first && (method==Location || method==Cluster || method==Bias) && rng.uniform()<.8) {
+      for(auto const& e:entries) {
+        auto cfg=e.control();
+        if(cfg[16]<=0 || e.tag->parents()[1]!=indicator.node) continue;
+        double old=x[e.start];
+        double closed=x[j]==0?old:cfg[14]+(old-cfg[15])/cfg[16];
+        double open=x[j]==1?old:cfg[15]+(old-cfg[14])*cfg[16];
+        moves.push_back({e.start,closed,open});
+        jacobian+=std::log(cfg[16]);
+      }
+    }
+    auto set=[&](int state) {
+      x[j]=state;
+      if(intercept) x[intercept->start]=center-shift(x[j]);
+      for(auto& move:moves) x[move.i]=state?move.open:move.closed;
+      view->setValue(x,chain);
+    };
     Vec lp(k);
     for(int i=0;i<k;++i) {
-      x[j]=first+i;
-      if(intercept) x[intercept->start]=center-shift(x[j]);
-      view->setValue(x,chain);
-      lp[i]=view->logFullConditional(chain);
+      set(first+i);
+      lp[i]=view->logFullConditional(chain)+(i==1?jacobian:0.);
     }
     const double hi=*std::max_element(lp.begin(),lp.end());
     if(!std::isfinite(hi)) throw std::runtime_error("No admissible state in finite sampler");
@@ -289,9 +312,7 @@ struct Kernel final : jags::Sampler {
     double u=rng.uniform()*mass;
     int selected=0;
     while(selected<k-1 && u>=lp[selected]) u-=lp[selected++];
-    x[j]=first+selected;
-    if(intercept) x[intercept->start]=center-shift(x[j]);
-    view->setValue(x,chain);
+    set(first+selected);
   }
 
   // A sequence of reversible updates is reversible when its order and
@@ -306,17 +327,26 @@ struct Kernel final : jags::Sampler {
     for(auto const& e:entries) {
       if(e.levels()) continue;
       e.node->support(lo.data()+e.start,hi.data()+e.start,e.node->length(),chain);
-      if(e.node->length()>1) directional=false;
     }
     if(directional) {
       int n=0;
-      for(auto const& e:entries) if(e.active(chain)) ++n;
+      for(auto const& e:entries) if(e.active(chain)) n+=std::max(1,int(e.node->length())-1);
       // A random orthogonal frame keeps full support in the block and
       // does not depend on any current coordinate along the line.
       std::vector<Vec> frame;
       for(int i=0;i<n;++i) {
         Vec v(dimension);
-        for(auto const& e:entries) if(e.active(chain)) v[e.start]=rng.normal();
+        for(auto const& e:entries) if(e.active(chain)) {
+          // A simplex contributes d-1 directions, orthogonal to the
+          // vector of ones. Use the same scalar width within one simplex.
+          int size=int(e.node->length());
+          if(size==1) {v[e.start]=rng.normal();continue;}
+          for(int k=1;k<size;++k) {
+            double q=rng.normal()/std::sqrt(double(k)*(k+1));
+            for(int j=0;j<k;++j) v[e.start+j]+=q;
+            v[e.start+k]-=k*q;
+          }
+        }
         for(auto const& q:frame) {
           double dot=std::inner_product(q.begin(),q.end(),v.begin(),0.);
           for(int j=0;j<dimension;++j) v[j]-=dot*q[j];
@@ -328,7 +358,14 @@ struct Kernel final : jags::Sampler {
       }
       if(rng.uniform()<.5) std::reverse(frame.begin(),frame.end());
       for(auto const& axis:frame) {
-        for(int j=0;j<dimension;++j) d[j]=axis[j]*widths[chain][j];
+        for(auto const& e:entries) {
+          int j=e.start, size=int(e.node->length());
+          double w=widths[chain][j];
+          if(size==1) {d[j]=w*axis[j];continue;}
+          double sum=0;
+          for(int k=0;k<size-1;++k) {d[j+k]=w*axis[j+k];sum+=d[j+k];}
+          d[j+size-1]=-sum;
+        }
         line(x,d,lo,hi,chain,rng);
       }
     }
@@ -431,7 +468,7 @@ struct Kernel final : jags::Sampler {
       sweep(x,chain,*rng,report);
       if(screen) coarseEnd=view->logFullConditional(chain);
     }
-    if(trial.fields[4]!=0.) {
+    if(trial.fields[4]!=0. && (method!=Screen || x!=before)) {
       double change=(view->logFullConditional(chain)-start)-(coarseEnd-coarseStart);
       if(std::isnan(change)) throw std::runtime_error("Invalid selection correction ratio");
       bool keep=std::log(rng->uniform())<change;

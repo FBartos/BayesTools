@@ -69,7 +69,7 @@
 bt_jags_target <- function(fit) {
   .require_fit(fit)
   model <- fit$model
-  if (length(model$gates) || length(model$structured$ids)) {
+  if (length(model$gates)) {
     .target_error("The compiled likelihood requires one ungated model with direct scalar priors.")
   }
   execution <- .engine_validate(fit$execution)
@@ -82,19 +82,15 @@ bt_jags_target <- function(fit) {
   fixed <- vapply(laws[point], function(law) law$parameters$location, 0)
   free <- names(laws)[!point]
   nodes <- unname(model$bindings[free])
-  if (!.valid_ids(nodes) || any(!vapply(laws[free], function(law) {
-    !inherits(law, "bt_correlation") && law$distribution %in%
-      c("normal", "t", "laplace", "cauchy", "gamma", "beta", "uniform", "exponential", "lognormal")
-  }, logical(1)))) {
-    .target_error("Compound or transformed priors need an explicit likelihood callback.")
-  }
+  if (length(nodes) && !.valid_ids(nodes)) .target_error("Invalid JAGS target coordinates.")
+  source <- if (is.null(model$replay)) execution else model$replay
   # Starting from a valid fitted row avoids guessing constrained starting
   # values. These are unrelated to the live state of any sampled chain.
   initial <- if (length(nodes)) {
     values <- as.numeric(execution$chains[[1L]][1L, nodes])
     setNames(as.list(values), nodes)
   } else list()
-  recipe <- list(program = execution$program, data = execution$data, modules = execution$modules,
+  recipe <- list(program = source$program, data = .engine_arrays(source$data,"data"), modules = execution$modules,
                  initial = initial, nodes = nodes, free = free, fixed = fixed,
                  aliases = model$aliases, allowed = c(names(laws), names(model$aliases)),
                  lower = vapply(laws[free], function(law) law$lower, 0),

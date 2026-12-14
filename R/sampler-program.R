@@ -25,7 +25,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian=NULL, orbit=NULL,
       }
     }
     if (identical(group$method,"GaussianJoint")) {
-      if (!domain || !identical(gaussian$X,model$data$X) ||
+      if (!domain || !identical(gaussian$X,model$data$X[,gaussian$index,drop=FALSE]) ||
           !identical(as.numeric(gaussian$y),as.numeric(model$data$y)) ||
           !identical(group$nodes[seq_along(gaussian$ids)],gaussian$nodes)) {
         .model_stop("Invalid Gaussian sampling design.")
@@ -49,7 +49,8 @@ bt_sampler_program <- function(model, groups, sites, gaussian=NULL, orbit=NULL,
     if (gauss) {
       added$jointY <- as.numeric(gaussian$y)
       added$jointX <- as.numeric(gaussian$X)
-      context <- gaussian$offset
+      added$jointFixed <- as.numeric(gaussian$fixed_offset)
+      context <- paste("jointFixed[i] +",gaussian$offset)
       code <- c(code,sprintf("for(i in 1:N){ jointOffset[i] <- %s }",context))
       payload <- "jointY[],jointX[],prec[],jointOffset[]"
     }
@@ -72,6 +73,10 @@ bt_sampler_program <- function(model, groups, sites, gaussian=NULL, orbit=NULL,
         if (is.null(s$shift)) 0 else s$shift, if (normal) gaussian$mean[k] else 0,
         if (normal) gaussian$sd[k] else 0,if (normal) gaussian$group[k] else probability,
         length(group$nodes))
+      if (!gauss && !is.null(s$transport)) {
+        if (length(s$transport)!=3L || s$transport[3L]<=0) .model_stop("Invalid joint gate transport.")
+        settings[15:17] <- s$transport
+      }
       if (group$method=="R2Orbit") {
         settings[15:16] <- if (k==1L) c(orbit$a,orbit$b) else c(orbit$alpha[k-1L],0)
       }
@@ -112,7 +117,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian=NULL, orbit=NULL,
     } else {
       s$role <- "coefficient"
       s$term <- model$groups[[s$id]]
-      s$scale <- unname(diff(bt_quantile(s$law,c(.25,.75))) / (2*stats::qnorm(.75)))
+      s$scale <- bt_sampler_scale(s$law)
     }
     sites[[s$node]] <- s
   }

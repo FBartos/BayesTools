@@ -81,7 +81,8 @@ test_that("the target refuses missing laws, inactive coordinates and invalid pro
   expect_error(bt_jags_target(fit(gated)), class = "bt_jags_target_error")
   compound <- bt_model("model { y ~ dnorm(0,1/variance) }", list(y=.2),
                        list(variance = prior("invgamma", list(2, 1))))
-  expect_error(bt_jags_target(fit(compound)), "Compound")
+  score <- bt_jags_target(fit(compound))
+  expect_equal(score(c(variance=.5)),dnorm(.2,0,sqrt(.5),log=TRUE),tolerance=1e-8)
   prior_only <- bt_model("model { }", list(), list(mu = normal))
   expect_error(bt_jags_target(fit(prior_only)), "no observed")
   direct <- bt_model("model { y ~ dnorm(mu,1) }", list(y=.2), list(mu=prior("uniform",list(0,1))))

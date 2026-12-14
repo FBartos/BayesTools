@@ -142,9 +142,9 @@
   real_line <- function(p) c(-Inf, Inf)
   positive <- function(p) c(0, Inf)
   family <- function(fields, positive_fields, d, p, q, jags,
-                     support = real_line, aliases = character()) {
+                     support = real_line, aliases = character(), direct = TRUE) {
     list(fields = fields, positive = positive_fields, d = d, p = p, q = q,
-         jags = jags, support = support, aliases = aliases)
+         jags = jags, support = support, aliases = aliases, direct = direct)
   }
   precision_node <- function(node, p, lo, hi) {
     .law_statement(node, "dt", c(p$location, .law_precision(p$scale), p$df), lo, hi)
@@ -181,13 +181,13 @@
     cauchy = family(c("location", "scale"), "scale", stats::dcauchy, stats::pcauchy, stats::qcauchy,
       function(node, p, lo, hi) precision_node(node, c(p, list(df = 1)), lo, hi)),
     moment = family(c("location", "tau", "order"), c("tau", "order"),
-      .moment_density, .moment_cdf, .moment_quantile, .moment_jags, aliases = "pmom"),
+      .moment_density, .moment_cdf, .moment_quantile, .moment_jags, aliases = "pmom", direct=FALSE),
     invmoment = family(c("location", "tau", "order", "df"), c("tau", "order", "df"),
       .moment_density, .moment_cdf, .moment_quantile, .moment_jags,
-      aliases = c("inversemoment", "pimom")),
+      aliases = c("inversemoment", "pimom"), direct=FALSE),
     point = family("location", character(), NULL, NULL, NULL,
       function(node, p, lo, hi) paste0(node, " <- ", .law_number(p$location)),
-      function(p) rep(p$location, 2L), aliases = "spike"),
+      function(p) rep(p$location, 2L), aliases = "spike", direct=FALSE),
     gamma = family(c("shape", "rate"), c("shape", "rate"), stats::dgamma, stats::pgamma, stats::qgamma,
       function(node, p, lo, hi) .law_statement(node, "dgamma", c(p$shape, p$rate), lo, hi),
       positive),
@@ -211,7 +211,7 @@
         right <- if (is.finite(lo)) 1 / lo^2 else Inf
         paste0(.law_statement(precision, "dgamma", c(p$df/2, p$df * p$scale^2 / 2), left, right),
                "\n", node, " <- 1 / sqrt(", precision, ")")
-      }, positive),
+      }, positive, direct=FALSE),
     invgamma = family(c("shape", "scale"), c("shape", "scale"),
       function(x, shape, scale, log) {
         out <- rep(-Inf, length(x))
@@ -236,7 +236,7 @@
         paste0(.law_statement(aux, "dgamma", c(p$shape, p$scale), left, right),
                "\n", node, " <- 1 / ", aux)
       },
-      positive, aliases = "inversegamma"),
+      positive, aliases = "inversegamma", direct=FALSE),
     beta = family(c("alpha", "beta"), c("alpha", "beta"), stats::dbeta, stats::pbeta, stats::qbeta,
       function(node, p, lo, hi) .law_statement(node, "dbeta", c(p$alpha, p$beta), lo, hi),
       function(p) c(0, 1)),
@@ -606,4 +606,18 @@ bt_rng <- function(law, n) {
   if (limits[1L] >= limits[2L]) .law_error("The correlation prior saturates its scale.")
   structure(list(distribution = link, parameters = map, weight = base$weight, lower = limits[1L],
                  upper = limits[2L], contrast = NULL), class = c("bt_correlation","bt_law"))
+}
+
+# A direct site can be perturbed in physical units. A compound or
+# transformed law requires its own chart or a likelihood-only graph.
+.direct_site <- function(law) {
+  !inherits(law,c("structured_law","bt_correlation")) &&
+    isTRUE(.law_registry[[law$distribution]]$direct)
+}
+
+bt_sampler_scale <- function(law) {
+  if (!inherits(law,"bt_law")) .law_error("Expected a declared prior law.")
+  if (!.direct_site(law)) return(NULL)
+  width <- diff(bt_quantile(law,c(.25,.75))) / (2*stats::qnorm(.75))
+  if (is.finite(width) && width>0) unname(width)
 }

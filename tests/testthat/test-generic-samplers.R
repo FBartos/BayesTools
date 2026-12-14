@@ -18,3 +18,17 @@ test_that("a generic gated factor and exact readout preserve a Gaussian mixture"
   expect_length(extended$execution$reports,2)
   expect_identical(extended$execution$samplers,fit$execution$samplers)
 })
+
+test_that("a previously marked model loads its engine in a clean worker", {
+  m <- bt_model("model { y ~ dnorm(x,1) }",list(y=.2),
+    list(x=prior("normal",list(0,1))),nulls=list(x=prior("point",list(0))))
+  f <- bt_fit(m,samplers=list(gates=TRUE),chains=1L,sample=50L,burnin=100L,adapt=500L,seed=421)
+  worker <- parallel::makePSOCKcluster(1L)
+  on.exit(parallel::stopCluster(worker))
+  parallel::clusterCall(worker,function(paths) { .libPaths(paths); NULL },.libPaths())
+  g <- parallel::clusterCall(worker, function(m) {
+    BayesTools::bt_fit(m,chains=1L,sample=50L,burnin=100L,adapt=500L,seed=421)
+  }, f$model)[[1L]]
+  expect_identical(f$execution$samplers,g$execution$samplers)
+  expect_identical(as.matrix(f$population),as.matrix(g$population))
+})

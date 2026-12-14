@@ -73,11 +73,18 @@ print.bf_bridge_list <- function(x, ...) {
 
 post_prob.bt_bridge_result <- function(x, ..., prior_prob = NULL, model_names = NULL) {
   inputs <- list(x,...)
-  n <- length(inputs)
+  # An unclassed vector is a collection of distinct model evidences.
+  # A bridge record alone owns repeated estimates of the same model.
+  sizes <- vapply(inputs,function(z) if (inherits(z,"bt_bridge_result")) 1L else length(.log_values(z)),integer(1))
+  n <- sum(sizes)
   if (n<2L) .bridge_error("Supply at least two models.")
   if (is.null(model_names)) {
-    model_names <- vapply(as.list(substitute(list(x,...)))[-1L],deparse1,"",USE.NAMES=FALSE)
+    labels <- vapply(as.list(substitute(list(x,...)))[-1L],deparse1,"",USE.NAMES=FALSE)
+    model_names <- rep(labels,sizes)
   }
+  inputs <- do.call(c,unname(lapply(inputs,function(z) {
+    if (inherits(z,"bt_bridge_result")) list(z) else as.list(unname(z))
+  })))
   if (!is.character(model_names) || !is.null(dim(model_names)) || length(model_names)!=n || anyNA(model_names) ||
       any(!nzchar(model_names))) .bridge_error("Supply one name per model.")
   if (is.null(prior_prob)) prior_prob <- rep(1,n)

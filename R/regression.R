@@ -179,6 +179,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   ids <- c(ids, additional)
   nodes <- c(nodes, additional)
   groups <- c(groups, additional)
+  predictor <- code
   if (!length(auxiliary) && length(auxiliary_charts)) .model_stop("Auxiliary charts require auxiliary laws.")
   if (length(auxiliary)) {
     if (!.valid_ids(names(auxiliary)) || any(names(auxiliary) %in% ids)) .model_stop("Invalid auxiliary IDs.")
@@ -188,7 +189,8 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   }
   syntax <- paste(c("model {", code, likelihood, "}"), collapse = "\n")
   .compile_model(syntax, c(inputs, data), priors[ids], nodes, groups, nulls,
-                 derived, design, scale, auxiliary, modifiers, component_scales, aliases)
+                 derived, design, scale, auxiliary, modifiers, component_scales, aliases,
+                 likelihood_body=c(predictor,likelihood), auxiliary_charts=auxiliary_charts)
 }
 
 bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
