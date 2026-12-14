@@ -153,7 +153,17 @@ bt_fit <- function(model, ..., samplers = NULL) {
   if (!is.null(samplers)) {
     model <- .bind_samplers(model,samplers)
   }
-  if (length(model$sampler_plan)) controls$modules <- unique(c(controls$modules,"BayesTools"))
+  # Carry module ownership with the model even if another chain, or
+  # another R session, supplies no modules at the next fit.
+  required <- unique(c(model$modules, controls$modules, if (length(model$sampler_plan)) "BayesTools"))
+  if (length(required)) {
+    if (!identical(model$modules,required)) {
+      fields <- as.list.environment(model,all.names=TRUE)
+      fields$modules <- required
+      model <- bt_record("bt_model",fields)
+    }
+    controls$modules <- required
+  }
   execution <- do.call(bt_run,c(list(program=model$program,data=model$data,monitor=model$monitor),controls))
   .bind_fit(model, execution, 1L)
 }

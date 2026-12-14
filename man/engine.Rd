@@ -23,7 +23,9 @@ bt_extend(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent 
     Names within arrays and other R metadata are discarded.}
   \item{monitor}{Distinct JAGS monitor names. Each requested trace must be
     available and finite at every retained iteration.}
-  \item{chains}{Positive integer number of chains. JAGS uses one thread.}
+  \item{chains}{Positive integer number of chains. Serial evaluation requests
+    one thread. On macOS each serial chain runs in its own sequential
+    JAGS call because the dispatch backend can ignore the thread count.}
   \item{sample}{Positive number of draws to retain per chain in this call.}
   \item{burnin}{Number of draws to discard per chain after adaptation.}
   \item{adapt}{Number of draws allocated to sampler adaptation on this call.

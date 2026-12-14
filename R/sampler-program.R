@@ -83,18 +83,36 @@ bt_sampler_program <- function(model, groups, sites, gaussian=NULL, orbit=NULL,
       if (length(settings)!=18L || any(!is.finite(settings)) || s$scale<=0) {
         .model_stop("Invalid sampler declaration.")
       }
+      arguments <- payload
+      if (!is.null(s$working)) {
+        w <- s$working
+        if (!finite || gauss || !isTRUE(w$predictor %in% c("linear","eta")) ||
+            nrow(w$X)!=length(w$y) || length(w$weight)!=length(w$y)) .model_stop("Invalid gate chart.")
+        settings[17L] <- -1
+        suffix <- paste0("move",index)
+        added[[paste0(suffix,"Y")]] <- as.numeric(w$y)
+        added[[paste0(suffix,"X")]] <- as.numeric(w$X)
+        added[[paste0(suffix,"Weight")]] <- as.numeric(w$weight)
+        precision <- if (is.null(w$se)) "prec[i]" else {
+          added[[paste0(suffix,"V")]] <- as.numeric(w$se^2)
+          paste0("1 / (",suffix,"V[i]",if (w$spread) " + spread[i]^2",")")
+        }
+        code <- c(code,sprintf("for(i in 1:N){ %sPrec[i] <- %sWeight[i] * %s }",suffix,suffix,precision))
+        arguments <- paste0(suffix,"Y[],",suffix,"X[],",suffix,"Prec[],",w$predictor,"[]")
+      }
       param <- paste0("rmControl",index)
       active <- paste0("rmActive",index)
       added[[param]] <- as.numeric(settings)
       added[[active]] <- if (is.null(s$active)) -1 else as.numeric(s$active)
       gate <- if (is.null(s$gate)) "1" else s$gate
-      code <- c(code,sprintf("rmMark[%d] ~ %s(%s,%s,%s[],%s[],%s)",index,marker,key,gate,active,param,payload))
+      code <- c(code,sprintf("rmMark[%d] ~ %s(%s,%s,%s[],%s[],%s)",index,marker,key,gate,active,param,arguments))
     }
   }
   added$rmMark <- rep(1,length(entries))
   fields$program <- sub("}\\s*$",paste(c(code,"}"),collapse="\n"),fields$program)
   if (length(intersect(names(added),names(fields$data)))) .model_stop("Reserved sampler data name.")
   fields$data <- c(fields$data,added)
+  if (domain) fields$modules <- unique(c(fields$modules,"RoBMA"))
   fields$sampler_plan <- groups
   fields$sampler_sites <- entries
   bt_record("bt_model",fields)
@@ -118,6 +136,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian=NULL, orbit=NULL,
       s$role <- "coefficient"
       s$term <- model$groups[[s$id]]
       s$scale <- bt_sampler_scale(s$law)
+      if (!isTRUE(control$gates)) s$active <- NULL
     }
     sites[[s$node]] <- s
   }

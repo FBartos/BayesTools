@@ -137,7 +137,7 @@ struct Kernel final : jags::Sampler {
     }
     for(unsigned int c=0;c<jags::nchain(view);++c) {
       widths.push_back(width);
-      if(method==Gaussian) workspaces.emplace_back();
+      if(method==Gaussian || method==Location || method==Cluster || method==Bias) workspaces.emplace_back();
       steps.push_back(0);
       int directions=0;
       for(auto const& e:entries) directions+=std::max(1,int(e.node->length())-1);
@@ -272,22 +272,47 @@ struct Kernel final : jags::Sampler {
           e.node->distribution()->name()=="dnorm") intercept=&e;
     }
     double center=intercept?x[intercept->start]+shift(x[j]):0;
-    // At fixed standardized coordinates, switching the indicator moves
-    // every associated slab in one step. The diagonal map is fixed at
-    // compilation. Its determinant is part of the finite conditional.
+    // A gate transports its entire slab at fixed standardized noise.
+    // The offset excludes the current term. The remaining predictor
+    // and precision are therefore the same on both sides of the move.
     struct Transport {int i;double closed,open;};
     std::vector<Transport> moves;
     double jacobian=0;
-    if(!first && (method==Location || method==Cluster || method==Bias) && rng.uniform()<.8) {
-      for(auto const& e:entries) {
+    if(!first && indicator.control()[16]==-1 && rng.uniform()<.8) {
+      auto& parents=indicator.tag->parents();
+      int n=int(parents[4]->length()), p=int(parents[5]->length())/n;
+      std::vector<int> index(p,-1), group(p,0);
+      Vec mean(p),sd(p),offset(parents[7]->value(chain),parents[7]->value(chain)+n);
+      const auto* X=parents[5]->value(chain);
+      for(const auto& e:entries) {
         auto cfg=e.control();
         if(cfg[16]<=0 || e.tag->parents()[1]!=indicator.node) continue;
-        double old=x[e.start];
-        double closed=x[j]==0?old:cfg[14]+(old-cfg[15])/cfg[16];
-        double open=x[j]==1?old:cfg[15]+(old-cfg[14])*cfg[16];
-        moves.push_back({e.start,closed,open});
-        jacobian+=std::log(cfg[16]);
+        int k=int(cfg[16])-1;
+        if(k<0 || k>=p || index[k]!=-1 || !(cfg[15]>0)) throw std::runtime_error("Invalid slab coordinate");
+        index[k]=e.start; mean[k]=cfg[14]; sd[k]=cfg[15];
+        if(x[j]==1) for(int h=0;h<n;++h) offset[h]-=X[h+k*n]*x[e.start];
       }
+      if(std::find(index.begin(),index.end(),-1)!=index.end()) throw std::runtime_error("Missing slab coordinate");
+      GaussianJointData data{std::size_t(n),std::size_t(p),0,parents[4]->value(chain),X,
+        parents[6]->value(chain),offset.data(),mean.data(),sd.data(),group.data()};
+      auto& w=workspaces.at(chain);
+      gaussian_detail::prepare(data,w);
+      gaussian_detail::condition(data,w,w.current);
+      auto& fit=w.current;
+      Vec z(p);
+      if(x[j]==0) {
+        for(int k=0;k<p;++k) z[k]=(x[index[k]]-mean[k])/sd[k];
+        gaussian_detail::solve_transpose(fit,z);
+        for(int k=0;k<p;++k) moves.push_back({index[k],x[index[k]],mean[k]+w.scale[k]*(fit.mode[k]+z[k])});
+      } else {
+        for(int k=0;k<p;++k) z[k]=(x[index[k]]-mean[k])/w.scale[k]-fit.mode[k];
+        for(int k=0;k<p;++k) {
+          double prior=0;
+          for(int h=k;h<p;++h) prior+=fit.lower[h*p+k]*z[h];
+          moves.push_back({index[k],mean[k]+sd[k]*prior,x[index[k]]});
+        }
+      }
+      for(int k=0;k<p;++k) jacobian-=w.log_scale[k]+std::log(fit.lower[k*p+k]);
     }
     auto set=[&](int state) {
       x[j]=state;
@@ -324,10 +349,23 @@ struct Kernel final : jags::Sampler {
     if(rng.uniform()<.5) std::reverse(order.begin(),order.end());
     bool together=method==Block || method==GatedBlock || method==Factor;
     bool directional=together && entries.size()>1;
+    bool simplex=false, sparse=false;
     for(auto const& e:entries) {
       if(e.levels()) continue;
       e.node->support(lo.data()+e.start,hi.data()+e.start,e.node->length(),chain);
+      if(e.node->length()>1) {
+        simplex=true;
+        const auto* shape=e.node->parents().front();
+        if(shape->isFixed() && shape->length()==e.node->length()) {
+          auto alpha=shape->value(chain);
+          sparse|=(*std::min_element(alpha,alpha+shape->length())<.5);
+        }
+      }
     }
+    // A very small simplex spacing limits a common line even in a
+    // direction intended to move a different parameter. Alternate
+    // joint and separate kernels with state-independent probabilities.
+    if(directional && simplex) directional=rng.uniform()<(sparse?.1:.4);
     if(directional) {
       int n=0;
       for(auto const& e:entries) if(e.active(chain)) n+=std::max(1,int(e.node->length())-1);
@@ -388,6 +426,19 @@ struct Kernel final : jags::Sampler {
         continue;
       }
       if(directional) continue;
+      if(size>1 && sparse && rng.uniform()<.5) {
+        // Independence proposal from this simplex prior. The other
+        // sampled coordinates are fixed, so only its children contribute.
+        double start=view->logLikelihood(chain);
+        e.node->randomSample(&rng,chain);
+        Vec next=x;
+        std::copy_n(e.node->value(chain),size,next.begin()+j);
+        view->setValue(next,chain);
+        double change=view->logLikelihood(chain)-start;
+        if(std::isnan(change)) throw std::runtime_error("Undefined simplex proposal ratio");
+        if(std::log(rng.uniform())<change) x.swap(next); else view->setValue(x,chain);
+        continue;
+      }
       if(size==1) {
         std::fill(d.begin(),d.end(),0.);
         d[j]=widths[chain][j];
@@ -465,7 +516,11 @@ struct Kernel final : jags::Sampler {
     {
       ProposalScope scope(screen?&trial:nullptr);
       if(screen) coarseStart=view->logFullConditional(chain);
+      double entering=trial.fields[4];
       sweep(x,chain,*rng,report);
+      // The correction concerns the endpoints only. Evaluating a third
+      // level during enumeration is not evidence about this proposal.
+      trial.fields[4]=entering;
       if(screen) coarseEnd=view->logFullConditional(chain);
     }
     if(trial.fields[4]!=0. && (method!=Screen || x!=before)) {

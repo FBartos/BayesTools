@@ -194,7 +194,13 @@
   if (count == 1L) {
     if (!is.null(module_control)) module_control$begin(states[[1L]], module_control$config, count)
     if (native) .sampler_begin()
-    block <- .engine_sample(program, data, monitor, initial, sample, burnin, adapt, thin, silent)
+    # Apple's dispatch backend can execute several chains concurrently
+    # even with n.threads=1. Use a single live chain at a time there.
+    if (length(initial)>1L && identical(unname(Sys.info()["sysname"]),"Darwin")) {
+      pieces <- lapply(initial,.single_chain,program=program,data=data,monitor=monitor,sample=sample,
+                       burnin=burnin,adapt=adapt,thin=thin)
+      block <- .join_chains(pieces,adapt)
+    } else block <- .engine_sample(program,data,monitor,initial,sample,burnin,adapt,thin,silent)
     if (native) block$reports <- list(.sampler_collect())
     if (!is.null(module_control)) block$module_state <- list(module_control$end(module_control$config))
     return(block)
@@ -210,15 +216,22 @@
   if (native) parallel::clusterCall(workers,.sampler_begin)
   blocks <- parallel::parLapply(workers, initial, .single_chain, program = program,
     data = data, monitor = monitor, sample = sample, burnin = burnin, adapt = adapt, thin = thin)
+  reports <- if (native) parallel::clusterCall(workers,.sampler_collect)
+  state <- if (!is.null(module_control)) parallel::clusterCall(workers,module_control$end,module_control$config)
+  block <- .join_chains(blocks,adapt)
+  block$module_state <- state
+  block$reports <- reports
+  block
+}
+
+.join_chains <- function(blocks,adapt) {
   adapted <- all(vapply(blocks, function(block) block$adapted, logical(1)))
   if (!adapted && adapt > 0) warning(warningCondition("JAGS adaptation was incomplete.",
     class = "bt_engine_adaptation_warning", call = NULL))
-  reports <- if (native) parallel::clusterCall(workers,.sampler_collect)
-  state <- if (!is.null(module_control)) parallel::clusterCall(workers,module_control$end,module_control$config)
   if (!all(vapply(blocks,function(x) identical(x$samplers,blocks[[1L]]$samplers),logical(1)))) {
-    .engine_error("Parallel JAGS chains received different sampler assignments.", "backend")
+    .engine_error("JAGS chains received different sampler assignments.", "backend")
   }
-  list(samplers = blocks[[1L]]$samplers, module_state = state, reports = reports,
+  list(samplers = blocks[[1L]]$samplers,
        chains = coda::mcmc.list(lapply(blocks, function(block) block$chains[[1L]])),
        end_state = lapply(blocks, function(block) block$end_state[[1L]]), adapted = adapted)
 }

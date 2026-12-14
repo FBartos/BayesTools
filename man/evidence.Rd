@@ -17,7 +17,9 @@ bt_bridge_error_measures(x)
 }
 \arguments{
 \item{samples}{A BayesTools fit with a joint likelihood supplied through the remaining arguments, a domain analysis or a completed bridge.}
-\item{x, x1, x2}{Completed bridge, finite numeric log evidence or a supported domain analysis. For uncertainty measures use a sampled bridge.}
+\item{x, x1, x2}{Completed bridge, finite numeric log evidence or a supported domain analysis.
+For \code{post_prob()}, each element of a numeric vector represents a distinct
+model. A completed bridge record represents one model across repetitions. For uncertainty measures use a sampled bridge.}
 \item{log}{Report the natural log Bayes factor.}
 \item{prior_prob}{One nonnegative weight per model. The default assigns equal mass.}
 \item{model_names}{Optional names in comparison order.}
