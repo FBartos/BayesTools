@@ -20,7 +20,13 @@
 #include <vector>
 
 extern "C" SEXP bt_sampler_report(SEXP);
-extern "C" double* bt_current_proposal();
+extern "C" SEXP bt_abi_info(void);
+extern "C" SEXP bt_covariance_eval(SEXP, SEXP);
+extern "C" SEXP bt_bridge_solve_cpp(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_weighted_summary_cpp(SEXP, SEXP, SEXP);
+extern "C" SEXP bt_reflect_kde_cpp(SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_beta_product_log_pdf_cpp(SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" const struct bt_api_v1* bt_get_api_v1(void);
 
 namespace {
 
@@ -178,9 +184,15 @@ SEXP evaluate_target(SEXP handle, SEXP input) {
 }
 
 const R_CallMethodDef methods[] = {
-    {"bt_sampler_report",reinterpret_cast<DL_FUNC>(&bt_sampler_report),1},
+    {"bt_sampler_report", reinterpret_cast<DL_FUNC>(&bt_sampler_report), 1},
     {"bt_target_compile", reinterpret_cast<DL_FUNC>(&compile_target), 2},
     {"bt_target_values", reinterpret_cast<DL_FUNC>(&evaluate_target), 2},
+    {"bt_abi_info", reinterpret_cast<DL_FUNC>(&bt_abi_info), 0},
+    {"bt_covariance_eval", reinterpret_cast<DL_FUNC>(&bt_covariance_eval), 2},
+    {"bt_bridge_solve_cpp", reinterpret_cast<DL_FUNC>(&bt_bridge_solve_cpp), 6},
+    {"bt_weighted_summary_cpp", reinterpret_cast<DL_FUNC>(&bt_weighted_summary_cpp), 3},
+    {"bt_reflect_kde_cpp", reinterpret_cast<DL_FUNC>(&bt_reflect_kde_cpp), 5},
+    {"bt_beta_product_log_pdf_cpp", reinterpret_cast<DL_FUNC>(&bt_beta_product_log_pdf_cpp), 5},
     {nullptr, nullptr, 0}
 };
 
@@ -188,7 +200,7 @@ const R_CallMethodDef methods[] = {
 
 extern "C" void attribute_visible R_init_BayesTools(DllInfo* dll) {
     R_registerRoutines(dll, nullptr, methods, nullptr, nullptr);
-    R_RegisterCCallable("BayesTools","bt_current_proposal_v1",reinterpret_cast<DL_FUNC>(&bt_current_proposal));
+    R_RegisterCCallable("BayesTools", "bt_get_api_v1", reinterpret_cast<DL_FUNC>(&bt_get_api_v1));
     R_useDynamicSymbols(dll, FALSE);
     R_forceSymbols(dll, TRUE);
 }

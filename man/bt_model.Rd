@@ -4,6 +4,7 @@
 \alias{bt_fit}
 \alias{bt_sampler_counts}
 \alias{bt_sampler_program}
+\alias{bt_model_add_monitors}
 \alias{bt_sampler_scale}
 \alias{bt_refit}
 \alias{bt_drop_module_cache}
@@ -28,7 +29,10 @@ bt_sampler_counts(clear = FALSE)
 bt_sampler_scale(law)
 
 bt_sampler_program(model, groups, sites, gaussian = NULL, orbit = NULL,
-  domain = FALSE, branches = 0L, grid = c(0, 0, 0), rules = 3L, min_acceptance = 0)
+  namespace = NULL, modules = NULL, inactive_likelihood_invariant = FALSE,
+  branches = 0L, grid = c(0, 0, 0), rules = 3L, min_acceptance = 0)
+
+bt_model_add_monitors(model, monitors)
 
 bt_drop_module_cache(fit)
 
@@ -53,7 +57,8 @@ bt_record(type, fields)
 \item{law}{Scalar prior law. The proposal scale is its interquartile range divided by that of a standard normal, or \code{NULL} for a fixed or indirect binding.}
 \item{sites}{Domain compiler records for the stochastic nodes claimed by each sampler group. Prefer the \code{samplers} argument of \code{bt_fit()} for ordinary use.}
 \item{gaussian, orbit}{Optional Gaussian design or R-squared budget declaration.}
-\item{domain, branches}{Whether to emit domain-specific markers and how many branch labels are declared.}
+\item{namespace, modules, inactive_likelihood_invariant, branches}{Optional sampler namespace prefix (at most 32 ASCII bytes), required JAGS modules, whether inactive parameter redraws leave the likelihood invariant, and how many branch labels are declared.}
+\item{monitors}{Distinct valid JAGS node names to append to the model monitor list.}
 \item{grid, rules, min_acceptance}{Three proposal grid steps, the surrogate rule limit and the minimum per-direction adaptation acceptance.}
 \item{clear}{Reset the process counters for proposal corrections. The count pair gives proposed and accepted transitions.}
 \item{discard_previous}{If true, treat all earlier draws as warm-up. Continue from their terminal states and keep only the new draws.}

@@ -332,13 +332,32 @@ bt_drop_module_cache <- function(fit) {
 }
 
 bt_model_modules <- function(model, modules) {
-  if (!inherits(model,"bt_model") || !is.character(modules) || !is.null(dim(modules)) ||
+  if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model) ||
+      !is.character(modules) || !is.null(dim(modules)) ||
       anyNA(modules) || any(!grepl("^[A-Za-z][A-Za-z0-9.]*$", modules))) {
     .model_stop("Declare JAGS modules by their package names.")
   }
-  required <- unique(c(model$modules,modules))
-  if (identical(required,model$modules)) return(model)
-  fields <- as.list.environment(model,all.names=TRUE)
+  required <- unique(c(model$modules, modules))
+  if (identical(required, model$modules)) return(model)
+  fields <- as.list.environment(model, all.names = TRUE)
   fields$modules <- required
-  bt_record("bt_model",fields)
+  bt_record("bt_model", fields)
+}
+
+bt_model_add_monitors <- function(model, monitors) {
+  if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model)) {
+    .model_stop("Expected a compiled model.")
+  }
+  if (!is.character(monitors) || !is.null(dim(monitors)) || anyNA(monitors) ||
+      any(!nzchar(monitors)) || anyDuplicated(monitors) ||
+      any(!grepl("^[A-Za-z][A-Za-z0-9_]*(\\[[0-9]+(,[0-9]+)*\\])?$", monitors))) {
+    .model_stop("Supply distinct valid JAGS monitor names.")
+  }
+  if (!length(monitors)) return(model)
+  if (any(monitors %in% model$monitor) || any(monitors %in% names(model$data))) {
+    .model_stop("Duplicate model monitor binding.")
+  }
+  fields <- as.list.environment(model, all.names = TRUE)
+  fields$monitor <- c(fields$monitor, unname(monitors))
+  bt_record("bt_model", fields)
 }

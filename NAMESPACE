@@ -116,6 +116,7 @@ export(bt_mixture)
 export(bt_components)
 
 export(bt_model_modules)
+export(bt_model_add_monitors)
 
 export(bt_prepare_plot)
 export(bt_draw_plot)
