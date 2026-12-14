@@ -115,8 +115,14 @@ approximate coefficient of variation \code{cv} and
 
 If the equation remains unresolved at \code{maxiter}, a finite result is
 flagged with \code{converged = FALSE}, \code{iteration_limit_exceeded = TRUE}
-and a \code{BayesTools_marglik_iteration_limit} warning. Fewer than one
-effective crossover between the two populations triggers a
+and a \code{BayesTools_marglik_iteration_limit} warning. Top-level flags
+\code{root_converged}, \code{overlap_adequate}, \code{sampling_adequate}, and
+\code{usable_evidence} summarize whether each repetition converged, had adequate
+target-proposal overlap, met Monte Carlo sampling adequacy, and produced usable
+evidence for downstream comparisons. Product-space bridges additionally report
+\code{product_space}, \code{n_states_visited}, \code{n_states_covered},
+\code{coverage_rate}, and a per-state summary table in \code{bridge$states}.
+Fewer than one effective crossover between the two populations triggers a
 \code{bt_bridge_overlap_error}. Non-finite results raise
 \code{BayesTools_marglik_repetition_failure}. A rank-deficient proposal
 sample raises \code{BayesTools_marglik_rank_deficiency}.
