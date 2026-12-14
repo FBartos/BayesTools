@@ -119,3 +119,27 @@ test_that("P3.1 and P3.3: codec validates categorical support and bt_covariance_
   fit_ok <- bt_fit(prog_ok, chains = 1L, sample = 200L, burnin = 20L, adapt = 50L, seed = 12L, silent = TRUE)
   expect_true(all(c(1, 2, 3) %in% as.matrix(fit_ok$population)[, "label"]))
 })
+
+test_that("bt_ordinate bounded-interval retry stabilizes varying-support rows whose draw sits in the tail", {
+  # Simulate varying bounded supports [0, hi_i] where most rows have small hi_i
+  # (small global sd(x)), while one row has wide hi_i = 2 and a tail draw x_i = 0.2
+  # for a conditional density proportional to exp(3 * v) peaking at hi_i.
+  set.seed(71)
+  n <- 80L
+  hi <- c(rep(0.25, n - 1L), 2.0)
+  u <- stats::runif(n, 0.05, 0.95)
+  x <- hi * u
+  x[n] <- 0.2
+  log_k <- function(i, v) 3 * v
+  res <- bt_ordinate(
+    x = x, at = 0, log_kernel = log_k,
+    lower = rep(0, n), upper = hi,
+    chain = rep(1:2, each = n / 2L),
+    method = "qCMDE",
+    control = list(samples = n, normalization_points = 128L)
+  )
+  # Exact normalized conditional density at 0 on [0, hi_i] is 3 / (exp(3 * hi_i) - 1)
+  exact_mean <- mean(3 / expm1(3 * hi))
+  expect_true(is.finite(res$normalization_relative_error) && res$normalization_relative_error < 1e-4)
+  expect_equal(res$values, exact_mean, tolerance = 1e-5)
+})

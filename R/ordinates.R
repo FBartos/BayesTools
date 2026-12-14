@@ -136,33 +136,33 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   eig <- eigen(jacobi + t(jacobi), symmetric = TRUE)
   nodes <- (eig$values + 1) / 2
   weights <- eig$vectors[1L, ]^2
-  log_integral <- function(n) {
-    panels <- ceiling(n / length(nodes))
+  log_integral <- function(n_pts, r_rows, center, sc, l_b, u_b, use_chart, strict = TRUE) {
+    panels <- ceiling(n_pts / length(nodes))
     grid <- as.numeric(outer(nodes, seq_len(panels) - 1L, "+")) / panels
     log_weight <- rep(log(weights) - log(panels), panels)
-    n <- length(grid)
-    forward <- if (chart == "logistic") stats::plogis else atan
-    lower <- forward((lo - x) / scale)
-    width <- forward((hi - x) / scale) - lower
-    top <- rep(-Inf, length(rows))
-    total <- numeric(length(rows))
-    block <- max(1L, floor(8192 / length(rows)))
-    for (first in seq.int(1L, n, by = block)) {
-      cells <- seq.int(first, min(n, first + block - 1L))
+    n_pts <- length(grid)
+    forward <- if (use_chart == "logistic") stats::plogis else atan
+    lower <- forward((l_b - center) / sc)
+    width <- forward((u_b - center) / sc) - lower
+    top <- rep(-Inf, length(r_rows))
+    total <- numeric(length(r_rows))
+    block <- max(1L, floor(8192 / length(r_rows)))
+    for (first in seq.int(1L, n_pts, by = block)) {
+      cells <- seq.int(first, min(n_pts, first + block - 1L))
       u <- lower + outer(width, grid[cells])
-      if (chart == "logistic") {
-        point <- x + scale * stats::qlogis(u)
+      if (use_chart == "logistic") {
+        point <- center + sc * stats::qlogis(u)
         jacobian <- -log(u) - log1p(-u)
       } else {
-        point <- x + scale * tan(u)
+        point <- center + sc * tan(u)
         jacobian <- -2 * log(cos(u))
       }
-      log_density <- log_q(rep(rows, times = length(cells)), as.numeric(point))
+      log_density <- log_q(rep(r_rows, times = length(cells)), as.numeric(point))
       dim(log_density) <- dim(point)
-      terms <- sweep(log_density + log(width) + log(scale) + jacobian,
+      terms <- sweep(log_density + log(width) + log(sc) + jacobian,
                      2L, log_weight[cells], "+")
       previous <- top
-      top <- pmax(top, terms[cbind(seq_along(rows), max.col(terms, ties.method = "first"))])
+      top <- pmax(top, terms[cbind(seq_along(r_rows), max.col(terms, ties.method = "first"))])
       ok <- is.finite(top)
       if (any(ok)) {
         total[ok] <- total[ok] * exp(previous[ok] - top[ok]) +
@@ -170,14 +170,38 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       }
     }
     if (any(!is.finite(top) | !is.finite(total) | total <= 0)) {
-      .ordinate_error("Conditional density cannot be normalized on its support.")
+      if (strict) .ordinate_error("Conditional density cannot be normalized on its support.")
+      return(list(log_mass = rep(NA_real_, length(r_rows)), share = rep(Inf, length(r_rows))))
     }
     list(log_mass = top + log(total), share = 1 / total)
   }
-  coarse <- log_integral(floor(n / 2))
-  fine <- log_integral(n)
+  coarse <- log_integral(floor(n / 2), rows, x, scale, lo, hi, chart, strict = TRUE)
+  fine <- log_integral(n, rows, x, scale, lo, hi, chart, strict = TRUE)
   relative <- abs(expm1(fine$log_mass - coarse$log_mass))
   relative[fine$share > .25] <- Inf
+  # For bounded intervals whose sampled coordinate lies far from the mode
+  # relative to the global scale, retry with an interval-centered logistic
+  # chart and accept only when it strictly improves the stability estimate.
+  retry <- which((!is.finite(relative) | relative > 1e-3) & is.finite(lo) & is.finite(hi))
+  if (length(retry)) {
+    mid <- 0.5 * (lo[retry] + hi[retry])
+    span <- 0.25 * (hi[retry] - lo[retry])
+    valid <- is.finite(mid) & is.finite(span) & span > 0
+    retry <- retry[valid]
+    if (length(retry)) {
+      mid <- mid[valid]
+      span <- span[valid]
+      coarse_b <- log_integral(floor(n / 2), rows[retry], mid, span, lo[retry], hi[retry], "logistic", strict = FALSE)
+      fine_b <- log_integral(n, rows[retry], mid, span, lo[retry], hi[retry], "logistic", strict = FALSE)
+      rel_b <- abs(expm1(fine_b$log_mass - coarse_b$log_mass))
+      rel_b[!is.finite(fine_b$log_mass) | !is.finite(coarse_b$log_mass) | fine_b$share > .25] <- Inf
+      better <- is.finite(rel_b) & rel_b < relative[retry]
+      if (any(better)) {
+        fine$log_mass[retry[better]] <- fine_b$log_mass[better]
+        relative[retry[better]] <- rel_b[better]
+      }
+    }
+  }
   list(log_mass = fine$log_mass, error = relative, points = ceiling(n / length(nodes)) * length(nodes))
 }
 
