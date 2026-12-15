@@ -517,14 +517,24 @@ bt_log_density <- function(law, x) {
       if (any(ok)) {
         xk <- x[ok]
         z <- .correlation_inverse(ctx$map, xk)
-        # Recognize exact declared finite endpoints so forward/inverse libm rounding
-        # never pushes inverse(forward(base_end)) outside [base$lower, base$upper].
+        # Recognize exact declared finite endpoints and keep strictly interior
+        # points within [base$lower, base$upper] against libm forward/inverse rounding.
         at_lo <- is.finite(ctx$map$base$lower) & xk == ctx$lower
         if (any(at_lo)) z[at_lo] <- ctx$map$base$lower
         at_hi <- is.finite(ctx$map$base$upper) & xk == ctx$upper
         if (any(at_hi)) z[at_hi] <- ctx$map$base$upper
-        jac <- if (ctx$map$link == "fisher_z") -log1p(-xk^2) else
+        z <- pmin(ctx$map$base$upper, pmax(ctx$map$base$lower, z))
+        jac <- if (ctx$map$link == "fisher_z") {
+          -log1p(-xk^2)
+        } else if (ctx$map$minimum == -1) {
+          j <- numeric(length(xk))
+          mid <- abs(xk) < 0.5
+          if (any(mid)) j[mid] <- log(2) - log1p(-xk[mid]^2)
+          if (any(!mid)) j[!mid] <- log(2) - log(1 + xk[!mid]) - log1p(-xk[!mid])
+          j
+        } else {
           log(1 - ctx$map$minimum) - log(xk - ctx$map$minimum) - log1p(-xk)
+        }
         out[ok] <- .law_log_density(ctx$base, z) + jac
       }
       return(out)
@@ -577,7 +587,9 @@ bt_cdf <- function(law, x) {
   keep <- x > law$lower & x < law$upper
   if (any(keep)) {
     if (!is.null(ctx$map)) {
-      mapped <- .law_log_tails(ctx$map$base, .correlation_inverse(ctx$map, x[keep]))
+      z <- .correlation_inverse(ctx$map, x[keep])
+      z <- pmin(ctx$map$base$upper, pmax(ctx$map$base$lower, z))
+      mapped <- .law_log_tails(ctx$map$base, z)
       log_lo[keep] <- mapped$log_lower
       log_hi[keep] <- mapped$log_upper
       return(list(log_lower = log_lo, log_upper = log_hi))
@@ -670,7 +682,19 @@ bt_rng <- function(law, n) {
 # Coordinates exposed to samples, likelihoods, tests and bridges are always
 # correlations. Only the JAGS prior primitive lives on the transformed scale.
 .correlation_forward <- function(map, z) {
-  if (map$link == "logit") return(map$minimum + (1 - map$minimum) * stats::plogis(z))
+  if (map$link == "logit") {
+    m <- map$minimum
+    out <- rep(NA_real_, length(z))
+    mid <- !is.na(z) & abs(z) < 0.5
+    if (any(mid)) {
+      out[mid] <- if (m == -1) tanh(z[mid] / 2) else 0.5 * (1 + m) + 0.5 * (1 - m) * tanh(z[mid] / 2)
+    }
+    hi <- !is.na(z) & z >= 0.5
+    if (any(hi)) out[hi] <- 1 - (1 - m) * stats::plogis(-z[hi])
+    lo <- !is.na(z) & z <= -0.5
+    if (any(lo)) out[lo] <- m + (1 - m) * stats::plogis(z[lo])
+    return(out)
+  }
   rho <- tanh(z)
   # tanh(atanh(r)) is not necessarily r on every libm. Preserve an
   # explicitly declared endpoint without extending the admissible interval.
@@ -678,7 +702,17 @@ bt_rng <- function(law, n) {
   rho
 }
 .correlation_inverse <- function(map, rho) {
-  if (map$link == "fisher_z") atanh(rho) else stats::qlogis((rho - map$minimum) / (1 - map$minimum))
+  if (map$link == "fisher_z") return(atanh(rho))
+  m <- map$minimum
+  if (m == -1) return(2 * atanh(rho))
+  mid <- 0.5 * (1 + m)
+  half <- 0.5 * (1 - m)
+  out <- rep(NA_real_, length(rho))
+  near <- !is.na(rho) & abs(rho - mid) < 0.5 * half
+  if (any(near)) out[near] <- 2 * atanh((rho[near] - mid) / half)
+  far <- !is.na(rho) & !near
+  if (any(far)) out[far] <- log(rho[far] - m) - log1p(-rho[far])
+  out
 }
 .correlation_law <- function(base, link, minimum) {
   .law_context(base)

@@ -96,21 +96,40 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
       !length(z$weights) &&
         (is.null(z$offset_w) || (length(z$offset_w) == 1L && abs(z$offset_w[1L]) == 1))
     }
-    if (operator == "*" && !length(a$weights) && !length(b$weights)) {
-      if (is_plain_scalar(a)) return(scale(b, a$offset))
-      if (is_plain_scalar(b)) return(scale(a, b$offset))
-      if (!is.null(b$offset_w) && length(b$offset_w)) {
-        return(Reduce(add, lapply(seq_along(b$offset_w), function(k) {
-          scale(scale(a, b$offset_w[k]), b$offset_x[k])
+    mul_by_const <- function(expr, const) {
+      if (is_plain_scalar(const)) return(scale(expr, const$offset))
+      if (!is.null(const$offset_w) && length(const$offset_w)) {
+        return(Reduce(add, lapply(seq_along(const$offset_w), function(k) {
+          scale(scale(expr, const$offset_w[k]), const$offset_x[k])
         })))
       }
-      return(scale(a, b$offset))
+      scale(expr, const$offset)
+    }
+    if (operator == "*" && !length(a$weights) && !length(b$weights)) {
+      if (is_plain_scalar(b) && abs(b$offset) == 1) return(scale(a, b$offset))
+      if (is_plain_scalar(a)) return(scale(b, a$offset))
+      if (is_plain_scalar(b)) return(scale(a, b$offset))
+      return(mul_by_const(a, b))
     }
     if (!length(b$weights)) {
-      if (operator == "/" && b$offset == 0) .hypothesis_invalid("Cannot divide by zero.")
-      return(scale(a, if (operator == "/") 1 / b$offset else b$offset))
+      if (operator == "/") {
+        if (!is_plain_scalar(b) && !is.null(b$offset_w) && length(b$offset_w)) {
+          d_exp <- .exact_sum_prods_exp(b$offset_w, b$offset_x)
+          d_hi <- d_exp[length(d_exp)]
+          if (d_hi == 0) .hypothesis_invalid("Cannot divide by zero.")
+          if (length(d_exp) == 1L) return(scale(a, 1 / d_hi))
+          r_hi <- 1 / d_hi
+          rem <- -.exact_sum_prods(c(d_exp, -1), c(rep(r_hi, length(d_exp)), 1))
+          r_lo <- rem / d_hi
+          if (is.finite(r_lo) && r_lo != 0) return(add(scale(a, r_hi), scale(a, r_lo)))
+          return(scale(a, r_hi))
+        }
+        if (b$offset == 0) .hypothesis_invalid("Cannot divide by zero.")
+        return(scale(a, 1 / b$offset))
+      }
+      return(mul_by_const(a, b))
     }
-    if (!length(a$weights) && operator == "*") return(scale(b, a$offset))
+    if (!length(a$weights) && operator == "*") return(mul_by_const(b, a))
     .hypothesis_invalid("One factor must be a scalar constant.")
   }
   text <- trimws(text)

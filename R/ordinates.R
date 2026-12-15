@@ -370,15 +370,86 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
        exact = all(closed), normalization_chart = normalization_chart, n_weight_fallbacks = fallback, normalization_points = points)
 }
 
+.parse_weight_err <- function(model, weights, weight_err) {
+  if (is.null(weight_err)) return(NULL)
+  nms_w <- names(weights)
+  we <- setNames(replicate(length(weights), numeric(0), simplify = FALSE), nms_w)
+  if (is.numeric(weight_err)) {
+    if (!is.null(dim(weight_err)) || any(!is.finite(weight_err)) ||
+        (length(weight_err) && (!.valid_ids(names(weight_err)) || !all(names(weight_err) %in% names(model$priors))))) {
+      .ordinate_error("Provide finite weight_err values on declared coordinates.")
+    }
+    if (length(weight_err)) {
+      extra <- setdiff(names(weight_err), nms_w)
+      if (length(extra) && any(weight_err[extra] != 0)) {
+        .ordinate_error("Provide weight_err only on declared contrast coordinates.")
+      }
+      for (nm in intersect(names(weight_err), nms_w)) {
+        v <- unname(weight_err[[nm]])
+        if (v != 0) we[[nm]] <- v
+      }
+    }
+    return(we)
+  }
+  if (is.list(weight_err)) {
+    if (length(weight_err) && (!.valid_ids(names(weight_err)) || !all(names(weight_err) %in% names(model$priors)))) {
+      .ordinate_error("Provide finite weight_err values on declared coordinates.")
+    }
+    for (nm in names(weight_err)) {
+      v <- weight_err[[nm]]
+      if (!is.numeric(v) || !is.null(dim(v)) || any(!is.finite(v))) {
+        .ordinate_error("Provide finite weight_err values on declared coordinates.")
+      }
+      v <- unname(as.numeric(v[v != 0]))
+      if (!nm %in% nms_w) {
+        if (length(v)) .ordinate_error("Provide weight_err only on declared contrast coordinates.")
+        next
+      }
+      if (length(v)) we[[nm]] <- v
+    }
+    return(we)
+  }
+  .ordinate_error("Provide finite weight_err values on declared coordinates.")
+}
+
+.fold_aliases_exp <- function(model, weights, we = NULL) {
+  if (is.null(we) || !length(model$aliases)) {
+    return(list(weights = .fold_aliases(model, weights), weight_err = we))
+  }
+  w <- weights
+  for (key in intersect(names(w), names(model$aliases))) {
+    owner <- model$aliases[[key]]
+    if (owner %in% names(w)) {
+      vals <- c(w[[owner]], we[[owner]], w[[key]], we[[key]])
+      e <- .exact_sum_prods_exp(rep(1, length(vals)), vals)
+      w[[owner]] <- e[length(e)]
+      we[[owner]] <- if (length(e) > 1L) e[-length(e)] else numeric(0)
+      w[[key]] <- 0
+      we[[key]] <- numeric(0)
+    } else {
+      idx <- match(key, names(w))
+      names(w)[idx] <- owner
+      names(we)[idx] <- owner
+    }
+  }
+  if (!all(is.finite(w))) .model_stop("The combined weight cannot be represented.")
+  list(weights = w, weight_err = we)
+}
+
 # Resolve the independent scalar coordinates of a functional without
 # splitting an ordered total into fictitious independent increments.
-bt_linear_coordinates <- function(model, weights) {
+bt_linear_coordinates <- function(model, weights, weight_err = NULL) {
   if (!inherits(model, "bt_model") || !is.numeric(weights) || !.valid_ids(names(weights)) ||
       !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
     .model_stop("Use one weight per declared coefficient.")
   }
-  weights <- .fold_aliases(model,weights)
-  w <- weights[weights != 0]
+  we <- .parse_weight_err(model, weights, weight_err)
+  folded <- .fold_aliases_exp(model, weights, we)
+  weights <- folded$weights
+  we <- folded$weight_err
+  nz <- weights != 0 | (if (is.null(we)) FALSE else lengths(we) > 0L)
+  w <- weights[nz]
+  if (!is.null(we)) we <- we[nz]
   if (!length(w)) .model_stop("The contrast is constant.", "BayesTools_linear_target_unavailable")
   ids <- names(w)
   groups <- model$groups[ids]
@@ -420,33 +491,47 @@ bt_linear_coordinates <- function(model, weights) {
       .model_stop("A shared or local random scale needs a joint prior calculation.",
                   "BayesTools_linear_target_unavailable")
     }
-    multiplier <- .ordered_weights(unit, w)
-    if (length(multiplier) != 1L) {
+    e_ord <- .ordered_weights_exp(unit, w, we)
+    if (is.null(e_ord)) {
       .model_stop("This ordered contrast depends on the random allocation. Test the total or specify fixed shares.",
                   "BayesTools_linear_target_unavailable")
     }
+    multiplier <- e_ord[length(e_ord)]
+    multiplier_err <- if (length(e_ord) > 1L) e_ord[-length(e_ord)] else numeric(0)
     id <- unit$total
     ordered[[id]] <- unit
     # Keep the original term's inclusion event even at a fixed zero share.
     # The null in an ordered block is structurally zero when it exists.
     w <- w[!names(w) %in% use]
     w[id] <- multiplier
+    if (!is.null(we) || length(multiplier_err)) {
+      if (is.null(we)) we <- setNames(replicate(length(w), numeric(0), simplify = FALSE), names(w))
+      we <- we[!names(we) %in% use]
+      we[[id]] <- multiplier_err
+    }
     groups[id] <- groups[[use[1L]]]
-    priors[[id]] <- if (multiplier == 0) prior("point", list(0)) else law$total
+    priors[[id]] <- if (multiplier == 0 && !length(multiplier_err)) prior("point", list(0)) else law$total
     nulls[[id]] <- nulls[[use[1L]]]
   }
   ids <- names(w)
-  list(weights = w, groups = groups[ids], priors = priors[ids],
+  has_we <- !is.null(we) && any(lengths(we) > 0L)
+  list(weights = w, weight_err = if (has_we) we[ids] else NULL,
+       groups = groups[ids], priors = priors[ids],
        nulls = nulls[intersect(ids, names(nulls))], ordered = ordered,
        scale_ids = scale_ids, multipliers = multipliers,
        null_scale_ids = null_scale_ids, null_multipliers = null_multipliers)
 }
 
 .parse_offset <- function(offset) {
-  if (is.list(offset) && all(c("w", "x") %in% names(offset))) {
-    w <- offset$w; x <- offset$x
-    if (!is.numeric(w) || !is.numeric(x) || length(w) != length(x) ||
-        any(!is.finite(w)) || any(!is.finite(x))) {
+  if (is.list(offset)) {
+    nms <- names(offset)
+    if (is.null(nms) || length(nms) != 2L || anyDuplicated(nms) || !setequal(nms, c("w", "x"))) {
+      .ordinate_error("Provide finite offset terms.")
+    }
+    w <- offset[["w", exact = TRUE]]
+    x <- offset[["x", exact = TRUE]]
+    if (!is.numeric(w) || !is.numeric(x) || !is.null(dim(w)) || !is.null(dim(x)) ||
+        length(w) != length(x) || any(!is.finite(w)) || any(!is.finite(x))) {
       .ordinate_error("Provide finite offset terms.")
     }
     keep <- w != 0 & x != 0
@@ -459,6 +544,30 @@ bt_linear_coordinates <- function(model, weights) {
   list(w = rep(1, sum(keep)), x = unname(as.numeric(offset[keep])))
 }
 
+.parse_scale <- function(scale) {
+  if (is.list(scale)) {
+    nms <- names(scale)
+    if (is.null(nms) || length(nms) != 2L || anyDuplicated(nms) || !setequal(nms, c("w", "x"))) {
+      .ordinate_error("Provide numeric thresholds, a finite multiplier and a finite offset.")
+    }
+    w <- scale[["w", exact = TRUE]]
+    x <- scale[["x", exact = TRUE]]
+    if (!is.numeric(w) || !is.numeric(x) || !is.null(dim(w)) || !is.null(dim(x)) ||
+        length(w) != length(x) || any(!is.finite(w)) || any(!is.finite(x))) {
+      .ordinate_error("Provide numeric thresholds, a finite multiplier and a finite offset.")
+    }
+    e <- .exact_sum_prods_exp(w, x)
+    if (any(!is.finite(e))) {
+      .ordinate_error("Provide numeric thresholds, a finite multiplier and a finite offset.")
+    }
+    return(e)
+  }
+  if (!.law_scalar(scale)) {
+    .ordinate_error("Provide numeric thresholds, a finite multiplier and a finite offset.")
+  }
+  unname(as.numeric(scale))
+}
+
 # Raw CDF and density on interior unscaled points (scale = 1, offset = 0).
 .law_prob_raw <- function(law, context, x) {
   density <- exp(.law_log_density(context, x))
@@ -469,6 +578,7 @@ bt_linear_coordinates <- function(model, weights) {
     z <- x[inside]
     if (!is.null(context$map)) {
       z <- .correlation_inverse(context$map, z)
+      z <- pmin(context$map$base$upper, pmax(context$map$base$lower, z))
       context <- context$base
     }
     lower <- .law_tail(context$spec, context$p, z, TRUE)
@@ -492,11 +602,14 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       Reduce(`+`, Map(function(part, w) w * part[[field]], components, law$probability))
     }), names(components[[1L]])))
   }
-  if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale)) {
+  if (!is.numeric(at) || !length(at) || anyNA(at)) {
     .ordinate_error("Provide numeric thresholds, a finite multiplier and a finite offset.")
   }
+  sc <- .parse_scale(scale)
   off <- .parse_offset(offset)
-  .single_law_probability(law, scale, at, off$w, off$x)
+  s_hi <- sc[length(sc)]
+  s_err <- if (length(sc) > 1L) sc[-length(sc)] else numeric(0)
+  .single_law_probability(law, s_hi, at, off$w, off$x, scale_err = s_err)
 }
 
 .conv_gl_rule <- function(n) {
@@ -547,7 +660,10 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
         log_jac[edge] <- -log(delta_lo[edge]) - log(delta_hi[edge])
       }
     } else {
-      z[ok] <- log(delta_lo[ok]) - log(delta_hi[ok])
+      mid <- ok & delta_lo >= 0.25 * span_nat & delta_hi >= 0.25 * span_nat
+      edge <- ok & !mid
+      if (any(mid)) z[mid] <- .correlation_inverse(map, x_clamped[mid])
+      if (any(edge)) z[edge] <- log(delta_lo[edge]) - log(delta_hi[edge])
       log_jac[ok] <- log(span_nat) - log(delta_lo[ok]) - log(delta_hi[ok])
     }
   }
@@ -1026,9 +1142,9 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
 }
 
 # Exact floating-point expansion sum of products sum(ws * xs) using
-# Veltkamp-Dekker TwoProd and Shewchuk Grow-Expansion + Compress. Preserves
-# exact sign and leading double even under complete multi-term cancellation.
-.exact_sum_prods <- function(ws, xs) {
+# Veltkamp-Dekker TwoProd and Shewchuk Grow-Expansion + Compress. Returns
+# the compressed non-overlapping expansion (leading double last).
+.exact_sum_prods_exp <- function(ws, xs) {
   split_c <- 134217729
   grow <- function(exp_vec, b) {
     if (b == 0) return(exp_vec)
@@ -1112,7 +1228,20 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     out[k] <- q
     e <- out[seq_len(k)]
   }
+  nz <- e != 0
+  if (!any(nz)) return(0)
+  e[nz]
+}
+
+.exact_sum_prods <- function(ws, xs) {
+  e <- .exact_sum_prods_exp(ws, xs)
   e[length(e)]
+}
+
+.exact_sum_prods_dd <- function(ws, xs) {
+  e <- .exact_sum_prods_exp(ws, xs)
+  k <- length(e)
+  c(e[k], if (k > 1L) e[k - 1L] else 0)
 }
 
 .conv_end_asymp <- function(law, ctx, side) {
@@ -1142,7 +1271,8 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
 # directly on the z-coordinate of one factor, anchoring panels at BOTH laws' quantiles,
 # support edges, and singular endpoints while determining exact signed endpoint residuals
 # directly against the unrounded threshold and fixed coordinates.
-.convolve_pair <- function(laws, w, at, need = "all", fixed_w = numeric(0), fixed_x = numeric(0)) {
+.convolve_pair <- function(laws, w, at, need = "all", fixed_w = numeric(0), fixed_x = numeric(0),
+                           w_err = NULL) {
   span <- vapply(laws, function(law) diff(bt_quantile(law, c(0.1, 0.9))), 0)
   sing <- vapply(laws, function(law) {
     min(.conv_end_order(law, "lower"), .conv_end_order(law, "upper")) < 1
@@ -1159,6 +1289,8 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   mixture <- laws[[small]]
   w_l <- unname(w[large])
   w_s <- unname(w[small])
+  we_l <- if (is.null(w_err)) numeric(0) else unname(w_err[[large]])
+  we_s <- if (is.null(w_err)) numeric(0) else unname(w_err[[small]])
   ctx_mix <- .law_context(mixture)
   ctx_sel <- .law_context(selected)
 
@@ -1172,7 +1304,9 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   sel_end_b <- if (same_sign) selected$lower else selected$upper
 
   corner_res <- function(y_val, z_val) {
-    .exact_sum_prods(c(w_l, w_s, unname(fixed_w), -1), c(y_val, z_val, unname(fixed_x), at))
+    ws_c <- c(we_l, w_l, we_s, w_s, unname(fixed_w), -1)
+    xs_c <- c(rep(y_val, length(we_l) + 1L), rep(z_val, length(we_s) + 1L), unname(fixed_x), at)
+    .exact_sum_prods(ws_c, xs_c)
   }
 
   touch_density <- function(mix_side, sel_side) {
@@ -1755,7 +1889,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     above = unname(c_f[["above"]]) / tot_f, atom = 0)
 }
 
-.reduce_linear_component <- function(laws, w, on, chart) {
+.reduce_linear_component <- function(laws, w, on, chart, w_err = NULL) {
   if (any(vapply(laws, inherits, logical(1), "structured_law"))) {
     .model_stop("The null shrinkage law needs a joint prior calculation.",
                 "BayesTools_linear_target_unavailable")
@@ -1763,10 +1897,23 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   fixed <- vapply(laws, function(law) law$distribution == "point", logical(1))
   fixed_w <- w[fixed]
   fixed_x <- vapply(laws[fixed], function(law) law$parameters$location, numeric(1))
+  has_fixed_err <- FALSE
+  if (!is.null(w_err)) {
+    fe_list <- w_err[fixed]
+    if (any(lengths(fe_list) > 0L)) {
+      has_fixed_err <- TRUE
+      fixed_w <- c(unname(fixed_w), unlist(fe_list, use.names = FALSE))
+      fixed_x <- c(unname(fixed_x), rep(unname(fixed_x), lengths(fe_list)))
+    }
+  }
   offset <- .exact_dot_vec(fixed_w, fixed_x)
-  if (all(fixed)) return(list(point = TRUE, offset = offset, fixed_w = fixed_w, fixed_x = fixed_x))
+  if (all(fixed)) {
+    return(list(point = TRUE, offset = offset, fixed_w = fixed_w, fixed_x = fixed_x,
+                has_w_err = has_fixed_err))
+  }
   laws <- laws[!fixed]
   active <- w[!fixed]
+  active_err <- if (is.null(w_err)) replicate(length(active), numeric(0), simplify = FALSE) else unname(w_err[!fixed])
   # A single random scale shared by several normal coefficients yields
   # one Student t projection. Combining independent t draws here would
   # destroy the induced dependence.
@@ -1781,45 +1928,69 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     group <- which(owners == owner)
     if (length(group) == 1L) next
     index <- group[1L]
+    wg <- active[group] + vapply(active_err[group], function(v) if (length(v)) sum(v) else 0, numeric(1))
     if (owner == "gaussian") {
       mu <- vapply(laws[group], function(law) law$parameters$mean, 0)
       sd <- vapply(laws[group], function(law) law$parameters$sd, 0)
-      reduced <- prior("normal", list(sum(active[group] * mu), sqrt(sum((active[group] * sd)^2))))
+      reduced <- prior("normal", list(sum(wg * mu), sqrt(sum((wg * sd)^2))))
     } else {
       sd <- vapply(laws[group], function(law) law$parameters$scale, 0)
-      reduced <- prior("t", list(0, sqrt(sum((active[group] * sd)^2)), laws[[index]]$parameters$df))
+      reduced <- prior("t", list(0, sqrt(sum((wg * sd)^2)), laws[[index]]$parameters$df))
     }
     laws[[index]] <- reduced
     active[index] <- 1
+    active_err[[index]] <- numeric(0)
     active[group[-1L]] <- 0
+    for (g_i in group[-1L]) active_err[[g_i]] <- numeric(0)
   }
-  laws <- laws[active != 0]
-  active <- active[active != 0]
+  nz <- active != 0 | lengths(active_err) > 0L
+  laws <- laws[nz]
+  active <- active[nz]
+  active_err <- active_err[nz]
   list(point = FALSE, offset = offset, fixed_w = fixed_w, fixed_x = fixed_x,
-       laws = laws, active = active)
+       laws = laws, active = active, active_err = active_err, has_w_err = has_fixed_err)
 }
 
 # Evaluate a single continuous law plus exact fixed coordinates without
 # losing sub-ULP endpoint distances to rounded (at - offset) / scale.
-.single_law_probability <- function(law, scale, at, fixed_w = numeric(0), fixed_x = numeric(0)) {
+.single_law_probability <- function(law, scale, at, fixed_w = numeric(0), fixed_x = numeric(0),
+                                    scale_err = numeric(0)) {
   if (inherits(law, "bt_mixture")) {
     components <- lapply(law$laws, .single_law_probability, scale = scale, at = at,
-                         fixed_w = fixed_w, fixed_x = fixed_x)
+                         fixed_w = fixed_w, fixed_x = fixed_x, scale_err = scale_err)
     return(setNames(lapply(names(components[[1L]]), function(field) {
       Reduce(`+`, Map(function(part, w) w * part[[field]], components, law$probability))
     }), names(components[[1L]])))
   }
   ctx <- .law_context(law)
-  offset <- .exact_dot_vec(fixed_w, fixed_x)
+  scale_err <- unname(scale_err[scale_err != 0])
+  se <- c(scale_err, scale)
+  n_se <- length(se)
+  fw_u <- unname(fixed_w)
+  fx_u <- unname(fixed_x)
+  offset <- .exact_dot_vec(fw_u, fx_u)
   if (ctx$point || scale == 0) {
-    value <- if (scale == 0) offset else .exact_dot_vec(c(fixed_w, scale), c(fixed_x, law$lower))
-    return(list(density = numeric(length(at)), below = as.numeric(value < at),
-                above = as.numeric(value > at), atom = as.numeric(value == at)))
+    if (!length(scale_err)) {
+      value <- if (scale == 0) offset else .exact_dot_vec(c(fw_u, scale), c(fx_u, law$lower))
+      return(list(density = numeric(length(at)), below = as.numeric(value < at),
+                  above = as.numeric(value > at), atom = as.numeric(value == at)))
+    }
+    n <- length(at)
+    bel <- abv <- atm <- numeric(n)
+    for (i in seq_len(n)) {
+      res_i <- if (scale == 0) {
+        .exact_sum_prods(c(fw_u, -1), c(fx_u, at[i]))
+      } else {
+        .exact_sum_prods(c(se, fw_u, -1), c(rep(law$lower, n_se), fx_u, at[i]))
+      }
+      bel[i] <- as.numeric(res_i < 0)
+      abv[i] <- as.numeric(res_i > 0)
+      atm[i] <- as.numeric(res_i == 0)
+    }
+    return(list(density = numeric(n), below = bel, above = abv, atom = atm))
   }
   n <- length(at)
   dens <- left <- right <- numeric(n)
-  fw_u <- unname(fixed_w)
-  fx_u <- unname(fixed_x)
   log_abs_s <- log(abs(scale))
   for (i in seq_len(n)) {
     t_i <- at[i]
@@ -1830,10 +2001,10 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       next
     }
     d_lo <- if (is.finite(law$lower)) {
-      -.exact_sum_prods(c(scale, fw_u, -1), c(law$lower, fx_u, t_i)) / scale
+      -.exact_sum_prods(c(se, fw_u, -1), c(rep(law$lower, n_se), fx_u, t_i)) / scale
     } else Inf
     d_hi <- if (is.finite(law$upper)) {
-      .exact_sum_prods(c(scale, fw_u, -1), c(law$upper, fx_u, t_i)) / scale
+      .exact_sum_prods(c(se, fw_u, -1), c(rep(law$upper, n_se), fx_u, t_i)) / scale
     } else Inf
     if (is.finite(law$lower) && d_lo <= 0) {
       dens[i] <- if (d_lo == 0) exp(.law_log_density(ctx, law$lower) - log_abs_s) else 0
@@ -1845,6 +2016,10 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       right[i] <- 0
     } else {
       from_i <- -.exact_sum_prods(c(fw_u, -1), c(fx_u, t_i)) / scale
+      if (length(scale_err) && is.finite(from_i) && from_i != 0) {
+        res_f <- -.exact_sum_prods(c(se, fw_u, -1), c(rep(from_i, n_se), fx_u, t_i))
+        from_i <- from_i + res_f / scale
+      }
       dens[i] <- exp(.conv_log_density(law, ctx, from_i, d_lo, d_hi) - log_abs_s)
       tails_i <- .conv_law_tails(law, ctx, from_i, 1, d_lo, d_hi)
       left[i] <- tails_i$below
@@ -1870,12 +2045,19 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
 
 # Evaluate the mixed prior on its actual support. A sign reversal changes
 # the tail, a scale change changes the density, and neither changes atom mass.
-bt_linear_probability <- function(model, weights, at, conditional = TRUE, event = NULL, offset = 0) {
+bt_linear_probability <- function(model, weights, at, conditional = TRUE, event = NULL, offset = 0,
+                                  weight_err = NULL) {
   if (!is.numeric(at) || length(at) != 1L || !is.finite(at)) .ordinate_error("Expected a finite threshold.")
   off <- .parse_offset(offset)
   states <- .linear_states(model, weights, conditional, event)
-  chart <- bt_linear_coordinates(model, states$weights)
+  we_in <- NULL
+  if (!is.null(weight_err)) {
+    we0 <- .parse_weight_err(model, weights, weight_err)
+    we_in <- .fold_aliases_exp(model, weights, we0)$weight_err[names(states$weights)]
+  }
+  chart <- bt_linear_coordinates(model, states$weights, weight_err = we_in)
   w <- chart$weights
+  we <- chart$weight_err
   ids <- names(w)
   component <- function(j) {
     on <- states$open[j, chart$groups[ids]]
@@ -1883,8 +2065,13 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
       if (on[k]) chart$priors[[ids[k]]] else chart$nulls[[ids[k]]]
     })
     evaluate <- function(laws) {
-      red <- .reduce_linear_component(laws, w, on, chart)
+      red <- .reduce_linear_component(laws, w, on, chart, w_err = we)
       if (red$point) {
+        if (isTRUE(red$has_w_err)) {
+          res <- .exact_sum_prods(c(red$fixed_w, off$w, -1), c(red$fixed_x, off$x, at))
+          return(c(density = 0, below = as.numeric(res < 0), above = as.numeric(res > 0),
+                   atom = as.numeric(res == 0)))
+        }
         val <- if (length(off$w)) .exact_dot_vec(c(red$fixed_w, off$w), c(red$fixed_x, off$x)) else red$offset
         return(c(density = 0, below = as.numeric(val < at), above = as.numeric(val > at),
                  atom = as.numeric(val == at)))
@@ -1892,10 +2079,12 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
       fw <- c(red$fixed_w, off$w)
       fx <- c(red$fixed_x, off$x)
       if (length(red$laws) == 1L) {
-        return(unlist(.single_law_probability(red$laws[[1L]], unname(red$active), at, fw, fx), use.names = TRUE))
+        return(unlist(.single_law_probability(red$laws[[1L]], unname(red$active), at, fw, fx,
+                                              scale_err = red$active_err[[1L]]), use.names = TRUE))
       }
       if (length(red$laws) == 2L) {
-        return(.convolve_pair(red$laws, red$active, at, fixed_w = fw, fixed_x = fx))
+        return(.convolve_pair(red$laws, red$active, at, fixed_w = fw, fixed_x = fx,
+                              w_err = red$active_err))
       }
       .model_stop("This combination requires a higher-dimensional prior integral.",
                   "BayesTools_linear_target_unavailable")
@@ -1944,7 +2133,7 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
 # structural atom in each leaf's original coordinates.
 bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, event = NULL,
                                 separate_atoms = FALSE, eval_weights = NULL, offset = 0,
-                                boundary_specs = NULL, eval_offsets = NULL) {
+                                boundary_specs = NULL, eval_offsets = NULL, weight_err = NULL) {
   if (!is.logical(separate_atoms) || length(separate_atoms) != 1L || is.na(separate_atoms)) {
     .ordinate_error("Expected a logical flag for separate_atoms.")
   }
@@ -1973,14 +2162,21 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
   }
   if (m == 0L && !separate_atoms) return(1)
   states <- .linear_states(model, weights, conditional, event)
-  chart <- bt_linear_coordinates(model, states$weights)
+  we_in <- NULL
+  if (!is.null(weight_err)) {
+    we0 <- .parse_weight_err(model, weights, weight_err)
+    we_in <- .fold_aliases_exp(model, weights, we0)$weight_err[names(states$weights)]
+  }
+  chart <- bt_linear_coordinates(model, states$weights, weight_err = we_in)
   w <- chart$weights
+  we <- chart$weight_err
   ids <- names(w)
   leaf_charts <- if (!is.null(eval_weights)) {
     lapply(eval_weights, function(ew) bt_linear_coordinates(model, ew))
   }
   spec_charts <- spec_offs <- spec_ats <- spec_flips <- NULL
   if (use_specs && m > 0L) {
+    allowed_fields <- c("weights", "weight_err", "at", "offset", "flip")
     w_decl <- states$weights
     d_ids <- names(w_decl)
     wd_ref <- w_decl[d_ids]
@@ -1988,48 +2184,79 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
     has_nz_reduced <- any(w != 0)
     pk_ref <- if (has_nz_reduced) which.max(abs(w)) else NA_integer_
     nz_r <- w != 0
+    spec_raw_w <- vector("list", m)
+    spec_raw_we <- vector("list", m)
+    spec_raw_at <- vector("list", m)
+    spec_raw_off <- vector("list", m)
+    spec_raw_flip <- vector("list", m)
     for (i in seq_len(m)) {
       sp <- boundary_specs[[i]]
-      if (!is.list(sp) || is.null(sp$weights) || is.null(sp$at)) {
+      if (!is.list(sp)) {
         .ordinate_error("Each boundary specification must be a list with weights and at.")
       }
-      if (!is.numeric(sp$weights) || !length(sp$weights) || !.valid_ids(names(sp$weights)) ||
-          !all(names(sp$weights) %in% names(model$priors)) || any(!is.finite(sp$weights))) {
+      nms <- names(sp)
+      if (is.null(nms) || anyNA(nms) || any(!nzchar(nms)) || anyDuplicated(nms) ||
+          !all(nms %in% allowed_fields) || !all(c("weights", "at") %in% nms)) {
+        .ordinate_error("Each boundary specification must have unique valid fields including weights and at.")
+      }
+      sw <- sp[["weights", exact = TRUE]]
+      sa <- sp[["at", exact = TRUE]]
+      if (is.null(sw) || is.null(sa)) {
+        .ordinate_error("Each boundary specification must be a list with weights and at.")
+      }
+      if (!is.numeric(sw) || !is.null(dim(sw)) || !length(sw) || !.valid_ids(names(sw)) ||
+          !all(names(sw) %in% names(model$priors)) || any(!is.finite(sw))) {
         .ordinate_error("Each boundary specification must supply finite weights on declared coordinates.")
       }
+      swe <- sp[["weight_err", exact = TRUE]]
+      spec_raw_w[[i]] <- sw
+      if (!is.null(swe)) spec_raw_we[[i]] <- .parse_weight_err(model, sw, swe)
+      spec_raw_at[[i]] <- sa
+      so <- sp[["offset", exact = TRUE]]
+      if (!is.null(so)) spec_raw_off[[i]] <- so
+      sf <- sp[["flip", exact = TRUE]]
+      if (!is.null(sf)) spec_raw_flip[[i]] <- sf
     }
-    spec_decl <- lapply(boundary_specs, function(sp) {
-      wd <- .fold_aliases(model, sp$weights)
-      wd <- wd[wd != 0]
+    spec_decl <- vector("list", m)
+    spec_decl_err <- vector("list", m)
+    for (i in seq_len(m)) {
+      sw <- spec_raw_w[[i]]
+      we0 <- spec_raw_we[[i]]
+      folded_s <- .fold_aliases_exp(model, sw, we0)
+      wd <- folded_s$weights
+      wed <- folded_s$weight_err
+      nz_s <- wd != 0 | (if (is.null(wed)) FALSE else lengths(wed) > 0L)
+      wd <- wd[nz_s]
+      if (!is.null(wed)) wed <- wed[nz_s]
       if (!length(wd) || !setequal(names(wd), d_ids)) {
         .ordinate_error("Each boundary specification must match the reference coordinates.")
       }
-      wd[d_ids]
-    })
-    spec_charts <- lapply(spec_decl, function(wd) {
-      ch <- bt_linear_coordinates(model, wd)
+      spec_decl[[i]] <- wd[d_ids]
+      if (!is.null(wed)) spec_decl_err[[i]] <- wed[d_ids]
+    }
+    spec_charts <- lapply(seq_len(m), function(i) {
+      ch <- bt_linear_coordinates(model, spec_decl[[i]], weight_err = spec_decl_err[[i]])
       if (!setequal(names(ch$weights), ids)) {
         .ordinate_error("Each boundary specification must match the reference coordinates.")
       }
       ch
     })
-    spec_offs <- lapply(boundary_specs, function(sp) {
-      .parse_offset(if (is.null(sp$offset)) 0 else sp$offset)
-    })
-    spec_ats <- vapply(boundary_specs, function(sp) {
-      if (!is.numeric(sp$at) || length(sp$at) != 1L || !is.finite(sp$at)) {
+    spec_offs <- lapply(spec_raw_off, function(o) .parse_offset(if (is.null(o)) 0 else o))
+    spec_ats <- vapply(spec_raw_at, function(sa) {
+      if (!is.numeric(sa) || length(sa) != 1L || !is.finite(sa)) {
         .ordinate_error("Expected finite numeric boundary thresholds.")
       }
-      sp$at
+      sa
     }, numeric(1))
-    spec_flips <- vapply(boundary_specs, function(sp) {
-      fl <- if (is.null(sp$flip)) FALSE else sp$flip
+    spec_flips <- vapply(spec_raw_flip, function(fl) {
+      if (is.null(fl)) fl <- FALSE
       if (!is.logical(fl) || length(fl) != 1L || is.na(fl)) {
         .ordinate_error("Expected a logical flag for boundary specification flip.")
       }
       fl
     }, logical(1))
     spec_pivs <- numeric(m)
+    spec_piv_errs <- replicate(m, numeric(0), simplify = FALSE)
     for (i in seq_len(m)) {
       wd_i <- spec_decl[[i]]
       ratio_d <- unname(wd_i[pk_decl] / wd_ref[pk_decl])
@@ -2043,6 +2270,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
         .ordinate_error("Each boundary specification must lie on the same scalar direction as weights.")
       }
       w_i <- spec_charts[[i]]$weights[ids]
+      we_i <- spec_charts[[i]]$weight_err
       if (has_nz_reduced) {
         if (w_i[pk_ref] == 0) {
           .ordinate_error("Each boundary specification must lie on the same scalar direction as weights.")
@@ -2057,43 +2285,53 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
           .ordinate_error("Each boundary specification must lie on the same scalar direction as weights.")
         }
         spec_pivs[i] <- unname(w_i[pk_ref])
+        if (!is.null(we_i) && length(we_i[[ids[pk_ref]]])) spec_piv_errs[[i]] <- we_i[[ids[pk_ref]]]
       } else {
         if (any(w_i != 0)) {
           .ordinate_error("Each boundary specification must lie on the same scalar direction as weights.")
         }
         spec_pivs[i] <- unname(wd_i[pk_decl])
+        if (!is.null(spec_decl_err[[i]]) && length(spec_decl_err[[i]][[pk_decl]])) {
+          spec_piv_errs[[i]] <- spec_decl_err[[i]][[pk_decl]]
+        }
       }
     }
     if (m > 1L) {
       cmp_spec <- function(i, j) {
-        p1 <- abs(spec_pivs[i]); p2 <- abs(spec_pivs[j])
         s1 <- if (spec_flips[i]) -1 else 1
         s2 <- if (spec_flips[j]) -1 else 1
+        p1 <- abs(spec_pivs[i]); p2 <- abs(spec_pivs[j])
+        e1 <- sign(spec_pivs[i]) * spec_piv_errs[[i]]
+        e2 <- sign(spec_pivs[j]) * spec_piv_errs[[j]]
         sp_p <- 2^(-floor(log2(max(p1, p2))))
-        p1s <- p1 * sp_p; p2s <- p2 * sp_p
+        p1_t <- c(p1 * sp_p, if (length(e1)) e1 * sp_p)
+        p2_t <- c(p2 * sp_p, if (length(e2)) e2 * sp_p)
         o1 <- spec_offs[[i]]; o2 <- spec_offs[[j]]
         av <- abs(c(spec_ats[i], spec_ats[j], o1$w * o1$x, o2$w * o2$x))
         av <- av[is.finite(av) & av > 0]
         sv <- if (length(av)) 2^(-floor(log2(max(av)))) else 1
         split_c <- 134217729
-        ws <- c(s1 * p2s, -s2 * p1s)
-        xs <- c(spec_ats[i] * sv, spec_ats[j] * sv)
-        add_s <- function(mult, ow, ox) {
-          for (k in seq_along(ow)) {
-            eb <- if (ow[k] != 0) floor(log2(abs(ow[k]))) else 0
-            bks <- ow[k] * 2^(-eb)
-            xks <- ox[k] * (sv * 2^eb)
-            pab <- mult * bks
-            ca <- split_c * mult; ah <- ca - (ca - mult); al <- mult - ah
-            cb <- split_c * bks; bh <- cb - (cb - bks); bl <- bks - bh
-            eab <- ((ah * bh - pab) + ah * bl + al * bh) + al * bl
-            if (!is.finite(eab)) eab <- 0
-            ws <<- c(ws, pab, eab)
-            xs <<- c(xs, xks, xks)
+        ws <- c(s1 * p2_t, -s2 * p1_t)
+        xs <- c(rep(spec_ats[i] * sv, length(p2_t)), rep(spec_ats[j] * sv, length(p1_t)))
+        add_s <- function(mult_vec, ow, ox) {
+          for (mult in mult_vec) {
+            if (mult == 0) next
+            for (k in seq_along(ow)) {
+              eb <- if (ow[k] != 0) floor(log2(abs(ow[k]))) else 0
+              bks <- ow[k] * 2^(-eb)
+              xks <- ox[k] * (sv * 2^eb)
+              pab <- mult * bks
+              ca <- split_c * mult; ah <- ca - (ca - mult); al <- mult - ah
+              cb <- split_c * bks; bh <- cb - (cb - bks); bl <- bks - bh
+              eab <- ((ah * bh - pab) + ah * bl + al * bh) + al * bl
+              if (!is.finite(eab)) eab <- 0
+              ws <<- c(ws, pab, eab)
+              xs <<- c(xs, xks, xks)
+            }
           }
         }
-        add_s(-s1 * p2s, o1$w, o1$x)
-        add_s(s2 * p1s, o2$w, o2$x)
+        add_s(-s1 * p2_t, o1$w, o1$x)
+        add_s(s2 * p1_t, o2$w, o2$x)
         .exact_sum_prods(ws, xs)
       }
       for (i in seq_len(m - 1L)) {
@@ -2134,7 +2372,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
     for (case in bt_components(laws)) {
       wt <- states$probability[j] * case$probability
       if (wt <= 0) next
-      red <- .reduce_linear_component(case$laws, w, on, chart)
+      red <- .reduce_linear_component(case$laws, w, on, chart, w_err = we)
       if (red$point) {
         if (separate_atoms) {
           locs <- setNames(vapply(case$laws, function(law) law$parameters$location, numeric(1)), ids)
@@ -2157,13 +2395,31 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
           for (i in seq_len(m)) {
             sc_i <- spec_charts[[i]]
             w_i <- sc_i$weights[ids]
-            red_i <- .reduce_linear_component(case$laws, w_i, on, sc_i)
-            val_i <- .exact_dot_vec(red_i$fixed_w, red_i$fixed_x, offset = spec_offs[[i]])
-            b_i <- as.numeric(val_i < spec_ats[i])
-            a_i <- as.numeric(val_i > spec_ats[i])
-            atm_v[i] <- as.numeric(val_i == spec_ats[i])
+            we_i <- if (is.null(sc_i$weight_err)) NULL else sc_i$weight_err[ids]
+            red_i <- .reduce_linear_component(case$laws, w_i, on, sc_i, w_err = we_i)
+            if (isTRUE(red_i$has_w_err)) {
+              res_i <- .exact_sum_prods(c(red_i$fixed_w, spec_offs[[i]]$w, -1),
+                                        c(red_i$fixed_x, spec_offs[[i]]$x, spec_ats[i]))
+              b_i <- as.numeric(res_i < 0)
+              a_i <- as.numeric(res_i > 0)
+              atm_v[i] <- as.numeric(res_i == 0)
+            } else {
+              val_i <- .exact_dot_vec(red_i$fixed_w, red_i$fixed_x, offset = spec_offs[[i]])
+              b_i <- as.numeric(val_i < spec_ats[i])
+              a_i <- as.numeric(val_i > spec_ats[i])
+              atm_v[i] <- as.numeric(val_i == spec_ats[i])
+            }
             bel_v[i] <- if (spec_flips[i]) a_i else b_i
             abv_v[i] <- if (spec_flips[i]) b_i else a_i
+          }
+          mass <- mass + wt * .partition_cells(bel_v, abv_v, atm_v)
+        } else if (isTRUE(red$has_w_err)) {
+          bel_v <- abv_v <- atm_v <- numeric(m)
+          for (i in seq_len(m)) {
+            res_i <- .exact_sum_prods(c(red$fixed_w, off$w, -1), c(red$fixed_x, off$x, thresholds[i]))
+            bel_v[i] <- as.numeric(res_i < 0)
+            abv_v[i] <- as.numeric(res_i > 0)
+            atm_v[i] <- as.numeric(res_i == 0)
           }
           mass <- mass + wt * .partition_cells(bel_v, abv_v, atm_v)
         } else {
@@ -2184,18 +2440,20 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
         for (i in seq_len(m)) {
           sc_i <- spec_charts[[i]]
           w_i <- sc_i$weights[ids]
-          red_i <- .reduce_linear_component(case$laws, w_i, on, sc_i)
+          we_i <- if (is.null(sc_i$weight_err)) NULL else sc_i$weight_err[ids]
+          red_i <- .reduce_linear_component(case$laws, w_i, on, sc_i, w_err = we_i)
           if (red_i$point || length(red_i$laws) > 2L) {
             .ordinate_error("Boundary specification does not match the continuous component.")
           }
           fw_i <- c(red_i$fixed_w, spec_offs[[i]]$w)
           fx_i <- c(red_i$fixed_x, spec_offs[[i]]$x)
           if (length(red_i$laws) == 1L) {
-            p <- .single_law_probability(red_i$laws[[1L]], unname(red_i$active), spec_ats[i], fw_i, fx_i)
+            p <- .single_law_probability(red_i$laws[[1L]], unname(red_i$active), spec_ats[i], fw_i, fx_i,
+                                         scale_err = red_i$active_err[[1L]])
             b_i <- p$below[1L]; a_i <- p$above[1L]
           } else {
             p <- .convolve_pair(red_i$laws, red_i$active, spec_ats[i], need = "probability",
-                                fixed_w = fw_i, fixed_x = fx_i)
+                                fixed_w = fw_i, fixed_x = fx_i, w_err = red_i$active_err)
             b_i <- p[["below"]]; a_i <- p[["above"]]
           }
           if (spec_flips[i]) {
@@ -2210,7 +2468,8 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
       } else if (length(red$laws) == 1L) {
         fw <- c(red$fixed_w, off$w)
         fx <- c(red$fixed_x, off$x)
-        p <- .single_law_probability(red$laws[[1L]], unname(red$active), thresholds, fw, fx)
+        p <- .single_law_probability(red$laws[[1L]], unname(red$active), thresholds, fw, fx,
+                                     scale_err = red$active_err[[1L]])
         mass <- mass + wt * .partition_cells(p$below, p$above, p$atom)
       } else {
         fw <- c(red$fixed_w, off$w)
@@ -2218,7 +2477,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
         bel_v <- abv_v <- numeric(m)
         for (i in seq_len(m)) {
           p <- .convolve_pair(red$laws, red$active, thresholds[i], need = "probability",
-                              fixed_w = fw, fixed_x = fx)
+                              fixed_w = fw, fixed_x = fx, w_err = red$active_err)
           bel_v[i] <- p[["below"]]
           abv_v[i] <- p[["above"]]
         }

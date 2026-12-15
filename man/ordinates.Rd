@@ -23,14 +23,14 @@ bt_density_control(method = "qCMDE", control = NULL)
 
 bt_law_probability(law, at, scale = 1, offset = 0)
 
-bt_linear_coordinates(model, weights)
+bt_linear_coordinates(model, weights, weight_err = NULL)
 
 bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL,
-  offset = 0)
+  offset = 0, weight_err = NULL)
 
 bt_linear_partition(model, weights, thresholds, conditional = TRUE,
   event = NULL, separate_atoms = FALSE, eval_weights = NULL, offset = 0,
-  boundary_specs = NULL, eval_offsets = NULL)
+  boundary_specs = NULL, eval_offsets = NULL, weight_err = NULL)
 }
 \arguments{
 \item{x}{Focal values from the continuous branch of the selected population.}
@@ -65,11 +65,17 @@ Normalization and proposal fitting stay on the original coordinates.}
 must correspond to \code{x} in order.}
 \item{law}{A scalar prior declaration.}
 \item{scale, offset}{The multiplier and constant of an affine transformation.
+\code{scale} accepts a finite numeric scalar or a list with exact fields \code{w}
+and \code{x} representing the exact multiplier \code{sum(w * x)}.
 \code{offset} accepts a finite numeric value (or vector of additive terms), or
-a list with finite numeric vectors \code{w} and \code{x} representing exact
+a list with exact fields \code{w} and \code{x} representing exact
 additive terms \code{sum(w * x)} without pre-collapsing them into \code{at}.}
 \item{model}{A compiled model declaration.}
 \item{weights}{Named coefficients of a linear contrast.}
+\item{weight_err}{Optional named numeric vector (or named list of finite
+numeric residual vectors) matching \code{weights}, carrying the exact
+low-order expansion terms of compound coefficients into boundary residual
+evaluation.}
 \item{conditional}{Restrict the prior to the inclusion event.}
 \item{event}{Name of the requested gate. By default resolve the union of
 the remaining nonzero groups.}
@@ -80,7 +86,8 @@ separated discrete atom using the same compensated projection arithmetic as
 \code{bt_project()}. Each contrast must be deterministic at every separated
 reference atom; otherwise a classed \code{bt_ordinate_error} is raised.}
 \item{boundary_specs}{Optional strictly increasing ordered list of boundary
-specifications \code{list(weights, at, offset, flip)} evaluated in each leaf's
+specifications with unique valid fields \code{weights}, \code{at}, and optional
+\code{offset}, \code{flip}, and \code{weight_err}, evaluated in each leaf's
 own unrescaled coordinates and uncollapsed offset inside every atomic component.
 Each specification must share the scalar direction of \code{weights}, set
 logical \code{flip} to \code{TRUE} iff its weights oppose the sign of

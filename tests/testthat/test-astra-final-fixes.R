@@ -1114,11 +1114,175 @@ test_that("R14 P1.1, P2.1, P2.2, P2.3 & P3.1: symmetric compound constants, exac
                                    boundary_specs = list(list(weights = c(x = 1), at = 0), list(at = 1))),
                class = "bt_ordinate_error")
 
-  # R14 P3.1: truncated Gamma and Beta tiny lower-endpoint tails do not erase to zero
+  # R14 P3.1 / R15 P3.1: truncated Gamma and Beta tiny tails use strict positivity + relative error
   ga_12 <- prior("gamma", list(1, 1), truncation = list(lower = 12, upper = Inf))
-  expect_equal(bt_law_probability(ga_12, 0, offset = list(w = c(-1, -1), x = c(12, 2e-12)))$below,
-               -expm1(-2e-12), tolerance = 1e-10)
+  p_ga12 <- bt_law_probability(ga_12, 0, offset = list(w = c(-1, -1), x = c(12, 2e-12)))$below
+  ref_ga12 <- -expm1(-2e-12)
+  expect_gt(p_ga12, 0)
+  expect_lt(abs(p_ga12 / ref_ga12 - 1), 1e-10)
   be_20 <- prior("beta", list(1, 20), truncation = list(lower = 0.5, upper = 1))
-  expect_equal(bt_law_probability(be_20, 0, offset = list(w = c(-1, -1), x = c(0.5, 2e-12)))$below,
-               1 - (1 - 4e-12)^20, tolerance = 1e-10)
+  p_be20 <- bt_law_probability(be_20, 0, offset = list(w = c(-1, -1), x = c(0.5, 2e-12)))$below
+  ref_be20 <- -expm1(20 * log1p(-2e-12 / 0.5))
+  expect_gt(p_be20, 0)
+  expect_lt(abs(p_be20 / ref_be20 - 1), 1e-10)
+  be_20u <- prior("beta", list(20, 1), truncation = list(lower = 0, upper = 0.5))
+  p_be20u <- bt_law_probability(be_20u, 0, offset = c(-0.5, 1e-12))$above
+  ref_be20u <- -expm1(20 * log1p(-1e-12 / 0.5))
+  expect_gt(p_be20u, 0)
+  expect_lt(abs(p_be20u / ref_be20u - 1), 1e-10)
+})
+
+test_that("R15 P1.1-P1.3, P2.1 & P3.2: compound factors, equal shares, correlation interior evaluators, and strict specs", {
+  # P1.1: bt_affine distributes compound constants multiplying parameters, and weight_err / scale list preserve residuals
+  mk_res <- function(name) list(weights = setNames(1, name), offset = 0, offset_w = numeric(0), offset_x = numeric(0))
+  mk_scale <- function(x, m) {
+    x$weights <- x$weights * m
+    x$offset <- x$offset * m
+    if (!is.null(x$offset_w) && length(x$offset_w)) {
+      x$offset_w <- x$offset_w * m
+    } else if (x$offset != 0) {
+      x$offset_w <- 1; x$offset_x <- x$offset
+    }
+    x
+  }
+  mk_add <- function(a, b) {
+    ids <- union(names(a$weights), names(b$weights))
+    out <- setNames(numeric(length(ids)), ids)
+    if (length(a$weights)) out[names(a$weights)] <- a$weights
+    if (length(b$weights)) out[names(b$weights)] <- out[names(b$weights)] + b$weights
+    ow <- c(if (!is.null(a$offset_w)) a$offset_w else if (a$offset != 0) 1,
+            if (!is.null(b$offset_w)) b$offset_w else if (b$offset != 0) 1)
+    ox <- c(if (!is.null(a$offset_x)) a$offset_x else if (a$offset != 0) a$offset,
+            if (!is.null(b$offset_x)) b$offset_x else if (b$offset != 0) b$offset)
+    list(weights = out, offset = a$offset + b$offset, offset_w = ow, offset_x = ox)
+  }
+  # P1.1 distribution of (1.2 - 0.2)*(x + 1) preserves compound offset terms
+  r_dist <- bt_affine("(1.2 - 0.2)*(x + 1)", mk_res, mk_scale, mk_add)
+  expect_equal(sort(r_dist$offset_w), c(-0.2, 1.2))
+  # P1.2: 0.6*1 and 1*0.6 normalize identically
+  r_106 <- bt_affine("1*0.6", mk_res, mk_scale, mk_add)
+  r_061 <- bt_affine("0.6*1", mk_res, mk_scale, mk_add)
+  expect_identical(r_106$offset_w, r_061$offset_w)
+  expect_identical(r_106$offset_x, r_061$offset_x)
+  # Compound scale list on bt_law_probability preserves exact 3*0.9 endpoint residual
+  be10 <- prior("beta", list(1, 0.1))
+  p_sc3 <- bt_law_probability(be10, 0, scale = list(w = 3, x = 0.9), offset = list(w = -3, x = 0.9))
+  expect_identical(p_sc3$below, 1)
+  expect_identical(p_sc3$above, 0)
+  expect_true(is.infinite(p_sc3$density))
+  # weight_err vector and multi-term list on bt_linear_probability / bt_linear_partition
+  m_be <- bt_model("model { d ~ dnorm(x, 1) }", list(d = 0.5), list(x = be10))
+  p_we <- bt_linear_probability(m_be, c(x = 1), 0, conditional = FALSE,
+                                offset = list(w = c(-1, 1), x = c(1.2, 0.2)),
+                                weight_err = c(x = -2^(-54)))
+  expect_true(is.infinite(p_we$density))
+  expect_identical(p_we$below, 1)
+  # 3-term expansion ((1.2 - 0.2)^2)*x = (1.2 - 0.2)^2 at x = 1
+  p_we3 <- bt_linear_probability(m_be, c(x = 1), 0, conditional = FALSE,
+                                 offset = list(w = -c(1.2, -0.2, -1.2, 0.2), x = c(1.2, 1.2, 0.2, 0.2)),
+                                 weight_err = list(x = c(2^(-108), -2^(-53))))
+  expect_true(is.infinite(p_we3$density))
+  expect_identical(p_we3$below, 1)
+  expect_error(bt_law_probability(be10, 0.5, scale = c(1, 2)), class = "bt_ordinate_error")
+  expect_error(bt_law_probability(be10, 0.5, scale = list(w = 1, x = 1, extra = 1)), class = "bt_ordinate_error")
+
+  # P1.3: equal fixed ordered shares rep(1/3, 3) cancel exactly across integer multiples
+  d_eq <- bt_design(~ g, data.frame(g = factor(rep(letters[1:4], 4L))), contrast = "cumulative")
+  m_eq <- bt_regression(
+    d_eq, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 4) }",
+    list(y = rep(c(0.1, 0.2, 0.3, 0.4), 4L)),
+    priors = list(intercept = prior("point", list(0.1)),
+                  g = prior_ordered(prior("normal", list(0, 0.3)), rep(1 / 3, 3L))),
+    nulls = list(g = prior("point", list(0)))
+  )
+  f_eq <- bt_fit(m_eq, chains = 2L, adapt = 120L, burnin = 120L, sample = 200L, seed = 1501L, silent = TRUE)
+  w_eq <- setNames(c(0, 1, 2, -3), d_eq$ids)
+  for (k in c(1, 2, 3, 5, 6)) {
+    vk <- k * w_eq
+    expect_identical(unname(bt_linear_coordinates(m_eq, vk)$weights), 0)
+    expect_identical(bt_linear_probability(m_eq, vk, 0, conditional = TRUE)$atom, 1)
+    expect_equal(bt_linear_partition(m_eq, vk, 0, conditional = TRUE), c(0, 1, 0), tolerance = 0)
+    expect_equal(
+      bt_linear_partition(m_eq, w_eq, numeric(0), conditional = TRUE,
+                          boundary_specs = list(list(weights = vk, at = 0, offset = 0, flip = FALSE))),
+      c(0, 1, 0), tolerance = 0
+    )
+    zk <- bt_project(f_eq, matrix(vk, 1L, dimnames = list(NULL, names(vk))), conditional = TRUE)
+    expect_true(all(zk$atom))
+    expect_true(all(zk$values == 0))
+  }
+
+  # P2.1: direct bt_quantile, bt_cdf, bt_log_density for logit & fisher_z correlation laws near 0 and truncated endpoints
+  Z_c <- diag(3)
+  colnames(Z_c) <- letters[1:3]
+  law_lbe <- bt_covariance(Z_c, matrix(1, 3, 3), "ar", prior("beta", list(0.1, 1)), cor_scale = "logit")$laws$correlation
+  for (p_q in c(0.01, 0.025, 0.05, 0.1, 0.25, 0.5)) {
+    z_ref <- p_q^10
+    rho_ref <- tanh(z_ref / 2)
+    q_got <- bt_quantile(law_lbe, p_q)
+    c_got <- bt_cdf(law_lbe, rho_ref)
+    d_got <- exp(bt_log_density(law_lbe, rho_ref))
+    d_ref <- 0.1 * z_ref^(-0.9) * 2 / (1 - rho_ref^2)
+    expect_gt(q_got, 0)
+    expect_lt(abs(q_got / rho_ref - 1), 1e-12)
+    expect_lt(abs(c_got / p_q - 1), 1e-12)
+    expect_lt(abs(d_got / d_ref - 1), 1e-12)
+  }
+  for (link in c("fisher_z", "logit")) {
+    for (k_tr in c(0.1, 0.3, 0.5, 1, 1.5, 2, 3)) {
+      law_tr <- bt_covariance(
+        Z_c, matrix(1, 3, 3), "ar",
+        prior("normal", list(0, 1), truncation = list(lower = -k_tr, upper = k_tr)),
+        cor_scale = link
+      )$laws$correlation
+      for (sg in c(-1, 1)) {
+        e <- if (sg == 1) law_tr$upper else law_tr$lower
+        step <- 2^(floor(log2(abs(e))) - 52)
+        r_in <- e - sg * step
+        r_out <- e + sg * step
+        ref_d <- stats::dnorm(k_tr) / (stats::pnorm(k_tr) - stats::pnorm(-k_tr)) *
+          (if (link == "logit") 2 else 1) / (1 - e^2)
+        expect_lt(abs(exp(bt_log_density(law_tr, e)) / ref_d - 1), 1e-12)
+        expect_lt(abs(exp(bt_log_density(law_tr, r_in)) / ref_d - 1), 1e-9)
+        expect_identical(exp(bt_log_density(law_tr, r_out)), 0)
+      }
+    }
+  }
+  # Non-symmetric minimum correlation map (compound symmetry m = -0.5)
+  law_cs <- bt_covariance(Z_c, matrix(1, 3, 3), "cs", prior("beta", list(0.1, 1)), cor_scale = "logit")$laws$correlation
+  rho_cs05 <- bt_quantile(law_cs, 0.05)
+  expect_gt(rho_cs05, 0.25)
+  expect_equal(rho_cs05, 0.25 + 0.75 * tanh(0.05^10 / 2), tolerance = 1e-15)
+  expect_lt(abs(bt_cdf(law_cs, rho_cs05) / (2 * atanh((rho_cs05 - 0.25) / 0.75))^0.1 - 1), 1e-12)
+  rho_cs25 <- bt_quantile(law_cs, 0.25)
+  expect_lt(abs(bt_cdf(law_cs, rho_cs25) / 0.25 - 1), 1e-9)
+
+  # P3.2: boundary_specs rejects partial names, duplicate names, and unknown fields
+  n01 <- prior("normal", list(0, 1))
+  m_sp <- bt_model("model { d ~ dnorm(x + z, 1) }", list(d = 1), list(x = n01, z = n01))
+  a_sp <- c(x = 1, z = 1)
+  bad_specs <- list(
+    list(weights = a_sp),
+    list(weights = a_sp, at = 0, at = 1),
+    list(weights = a_sp, at_wrong = 1),
+    list(weights_bad = a_sp, at = 1),
+    list(weights = a_sp, at = 1, extra = 0),
+    list(weights = c(1, 1), at = 1),
+    list(weights = a_sp, at = NA_real_),
+    list(weights = a_sp, at = NaN),
+    list(weights = a_sp, at = c(0, 1)),
+    list(weights = a_sp, at = 0, flip = NA),
+    list(weights = a_sp, at = 0, offset = NA_real_),
+    NULL,
+    1
+  )
+  for (bs in bad_specs) {
+    expect_error(
+      bt_linear_partition(m_sp, a_sp, numeric(0), FALSE, boundary_specs = list(bs)),
+      class = "bt_ordinate_error"
+    )
+  }
+  p_ok <- bt_linear_partition(m_sp, a_sp, numeric(0), FALSE,
+                              boundary_specs = list(list(weights = -rev(a_sp), at = -1, flip = TRUE)))
+  expect_equal(p_ok, c(stats::pnorm(1 / sqrt(2)), 0, stats::pnorm(1 / sqrt(2), lower.tail = FALSE)), tolerance = 1e-12)
 })

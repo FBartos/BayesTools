@@ -655,8 +655,40 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
   use <- intersect(unit$ids, names(weights))
   w[match(use, unit$ids)] <- weights[use]
   if (all(w == w[1L])) return(w[1L])
-  if (!is.null(unit$fixed)) return(sum(w * unit$fixed))
+  if (!is.null(unit$fixed)) return(.exact_sum_prods(w, unit$fixed))
   w
+}
+
+.ordered_weights_exp <- function(unit, weights, weight_err = NULL) {
+  w <- numeric(length(unit$ids))
+  use <- intersect(unit$ids, names(weights))
+  w[match(use, unit$ids)] <- weights[use]
+  we_list <- vector("list", length(unit$ids))
+  has_we <- FALSE
+  if (!is.null(weight_err)) {
+    use_e <- intersect(unit$ids, names(weight_err))
+    for (nm in use_e) {
+      idx <- match(nm, unit$ids)
+      v <- weight_err[[nm]]
+      v <- v[v != 0]
+      if (length(v)) {
+        we_list[[idx]] <- v
+        has_we <- TRUE
+      }
+    }
+  }
+  if (all(w == w[1L]) && (!has_we || all(vapply(we_list, identical, logical(1), we_list[[1L]])))) {
+    return(c(we_list[[1L]], w[1L]))
+  }
+  if (!is.null(unit$fixed)) {
+    if (has_we) {
+      ws_all <- c(w, unlist(we_list, use.names = FALSE))
+      xs_all <- c(unit$fixed, rep(unit$fixed, lengths(we_list)))
+      return(.exact_sum_prods_exp(ws_all, xs_all))
+    }
+    return(.exact_sum_prods_exp(w, unit$fixed))
+  }
+  NULL
 }
 
 # For any fixed totals the contrast is linear in each simplex. Its extrema
