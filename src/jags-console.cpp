@@ -2,6 +2,22 @@
 // Exposes open/update/adapt_finish/set_monitors/collect/close behind a finalized
 // R external pointer so Ctrl+C interrupts unwind safely in R without longjmp
 // over live C++ Console frames.
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#ifdef ERROR
+#undef ERROR
+#endif
+#ifdef WARNING
+#undef WARNING
+#endif
+#endif
+
 #define R_NO_REMAP
 #include <Console.h>
 #include <version.h>
@@ -16,6 +32,7 @@
 #include <Rinternals.h>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -103,9 +120,10 @@ bool require_bool(SEXP x, const char* what) {
 }
 
 std::vector<double> read_double_vec(SEXP x, const char* what) {
-  if (x == R_NilValue || XLENGTH(x) == 0) return {};
+  if (x == R_NilValue) return {};
   if (TYPEOF(x) == REALSXP) {
     const R_xlen_t n = XLENGTH(x);
+    if (n == 0) return {};
     const double* p = REAL(x);
     std::vector<double> out(static_cast<std::size_t>(n));
     for (R_xlen_t i = 0; i < n; ++i) {
@@ -116,6 +134,7 @@ std::vector<double> read_double_vec(SEXP x, const char* what) {
   }
   if (TYPEOF(x) == INTSXP) {
     const R_xlen_t n = XLENGTH(x);
+    if (n == 0) return {};
     const int* p = INTEGER(x);
     std::vector<double> out(static_cast<std::size_t>(n));
     for (R_xlen_t i = 0; i < n; ++i) {
@@ -128,9 +147,10 @@ std::vector<double> read_double_vec(SEXP x, const char* what) {
 }
 
 std::vector<int> read_int_vec(SEXP x, const char* what) {
-  if (x == R_NilValue || XLENGTH(x) == 0) return {};
+  if (x == R_NilValue) return {};
   if (TYPEOF(x) == INTSXP) {
     const R_xlen_t n = XLENGTH(x);
+    if (n == 0) return {};
     const int* p = INTEGER(x);
     std::vector<int> out(static_cast<std::size_t>(n));
     for (R_xlen_t i = 0; i < n; ++i) {
@@ -141,6 +161,7 @@ std::vector<int> read_int_vec(SEXP x, const char* what) {
   }
   if (TYPEOF(x) == REALSXP) {
     const R_xlen_t n = XLENGTH(x);
+    if (n == 0) return {};
     const double* p = REAL(x);
     std::vector<int> out(static_cast<std::size_t>(n));
     for (R_xlen_t i = 0; i < n; ++i) {
@@ -155,9 +176,10 @@ std::vector<int> read_int_vec(SEXP x, const char* what) {
 }
 
 std::vector<std::string> read_string_vec(SEXP x, const char* what) {
-  if (x == R_NilValue || XLENGTH(x) == 0) return {};
+  if (x == R_NilValue) return {};
   if (TYPEOF(x) != STRSXP) throw std::runtime_error(std::string("Expected character vector for ") + what);
   const R_xlen_t n = XLENGTH(x);
+  if (n == 0) return {};
   std::vector<std::string> out;
   out.reserve(static_cast<std::size_t>(n));
   for (R_xlen_t i = 0; i < n; ++i) {
@@ -168,8 +190,9 @@ std::vector<std::string> read_string_vec(SEXP x, const char* what) {
 }
 
 void write_table(SEXP data, Table& table) {
-  if (data == R_NilValue || XLENGTH(data) == 0) return;
+  if (data == R_NilValue) return;
   if (TYPEOF(data) != VECSXP) throw std::runtime_error("Expected named list for JAGS table");
+  if (XLENGTH(data) == 0) return;
   SEXP names = Rf_getAttrib(data, R_NamesSymbol);
   if (TYPEOF(names) != STRSXP || XLENGTH(names) != XLENGTH(data)) {
     throw std::runtime_error("JAGS data/parameter list must be named");
@@ -177,18 +200,24 @@ void write_table(SEXP data, Table& table) {
   const R_xlen_t n_elem = XLENGTH(data);
   for (R_xlen_t i = 0; i < n_elem; ++i) {
     SEXP raw = VECTOR_ELT(data, i);
-    if (raw == R_NilValue || XLENGTH(raw) == 0) continue;
+    if (raw == R_NilValue) continue;
     const std::string nm(CHAR(STRING_ELT(names, i)));
+    if (TYPEOF(raw) != REALSXP && TYPEOF(raw) != INTSXP && TYPEOF(raw) != LGLSXP) {
+      throw std::runtime_error("Non-numeric entry in JAGS data/inits: " + nm);
+    }
+    const R_xlen_t len = XLENGTH(raw);
+    if (len == 0) continue;
     SEXP dim = Rf_getAttrib(raw, R_DimSymbol);
     std::vector<unsigned long> shape;
     if (dim == R_NilValue) {
-      shape.assign(1, static_cast<unsigned long>(XLENGTH(raw)));
-    } else {
+      shape.assign(1, static_cast<unsigned long>(len));
+    } else if (TYPEOF(dim) == INTSXP) {
       for (R_xlen_t j = 0; j < XLENGTH(dim); ++j) {
         shape.push_back(static_cast<unsigned long>(INTEGER(dim)[j]));
       }
+    } else {
+      throw std::runtime_error("Invalid dim attribute in JAGS data/inits: " + nm);
     }
-    const R_xlen_t len = XLENGTH(raw);
     std::vector<double> vals(static_cast<std::size_t>(len));
     if (TYPEOF(raw) == REALSXP) {
       const double* p = REAL(raw);
@@ -198,13 +227,11 @@ void write_table(SEXP data, Table& table) {
       for (R_xlen_t j = 0; j < len; ++j) {
         vals[static_cast<std::size_t>(j)] = (p[j] == NA_INTEGER) ? JAGS_NA : static_cast<double>(p[j]);
       }
-    } else if (TYPEOF(raw) == LGLSXP) {
+    } else {
       const int* p = LOGICAL(raw);
       for (R_xlen_t j = 0; j < len; ++j) {
         vals[static_cast<std::size_t>(j)] = (p[j] == NA_LOGICAL) ? JAGS_NA : static_cast<double>(p[j]);
       }
-    } else {
-      throw std::runtime_error("Non-numeric entry in JAGS data/inits: " + nm);
     }
     jags::SArray arr(shape);
     arr.setValue(vals);
@@ -270,6 +297,9 @@ std::shared_ptr<bt::WorkingChartData> parse_working_chart(SEXP s_wc, jags::BUGSM
   if (wc->pred_mode == bt::PredictorMode::kNode) {
     const std::string pred_expr = require_string(list_field(s_wc, "predictor"), "working.predictor");
     wc->predictor_ref = bt::resolve_node_ref(bm, pred_expr);
+    if (wc->predictor_ref.len != wc->n) {
+      throw std::runtime_error("Mismatched working predictor length: " + pred_expr);
+    }
   } else {
     wc->fixed_design_X = read_double_vec(list_field(s_wc, "fixed_design_X"), "working.fixed_design_X");
     SEXP s_terms = list_field(s_wc, "fixed_design_terms");
@@ -439,11 +469,17 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
         e.gate = bt::resolve_scalar_node(bm, require_string(s_gate, "entry.gate"));
       }
       e.active_levels = read_int_vec(list_field(se, "active"), "entry.active");
+      if (!e.active_levels.empty() && !e.gate) {
+        throw std::runtime_error("Active levels require a declared gate node");
+      }
       e.site_id = require_int(list_field(se, "site_id"), "entry.site_id");
       const int rid = require_int(list_field(se, "role_id"), "entry.role_id");
       if (rid < 1 || rid > 9) throw std::runtime_error("Invalid sampler role_id");
       e.role = static_cast<bt::SamplerRole>(rid);
       e.levels = require_int(list_field(se, "levels"), "entry.levels");
+      if (e.levels < 0 || e.levels == 1) {
+        throw std::runtime_error("Sampler levels must be 0 or at least 2");
+      }
       e.scale = require_double(list_field(se, "scale"), "entry.scale");
       if (!(e.scale > 0.0)) throw std::runtime_error("Sampler scale must be positive");
       e.shift = require_double(list_field(se, "shift"), "entry.shift");
@@ -483,9 +519,35 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
       grp.entries.push_back(std::move(e));
     }
 
+    if (grp.method == bt::SamplerMethod::kReadout || grp.readout) {
+      if (grp.entries.size() != 1 || grp.entries[0].levels < 2 || grp.entries[0].node->length() != 1) {
+        throw std::runtime_error("FiniteReadout requires exactly one scalar finite target");
+      }
+    }
+
+    SEXP s_auto = list_field(sg, "auto_split");
+    const bool auto_split = (s_auto != R_NilValue) ? require_bool(s_auto, "group.auto_split") : false;
+
     if (n_inf == 0) {
       grp.prior_only = true;
     } else if (n_inf != static_cast<int>(n_ent)) {
+      if (auto_split && grp.method == bt::SamplerMethod::kFactor) {
+        bt::ResolvedGroup po_grp = grp;
+        po_grp.prior_only = true;
+        po_grp.entries.clear();
+        std::vector<bt::ResolvedEntry> inf_entries;
+        for (auto& ent : grp.entries) {
+          if (informative.count(ent.node)) {
+            inf_entries.push_back(std::move(ent));
+          } else {
+            po_grp.entries.push_back(std::move(ent));
+          }
+        }
+        grp.entries = std::move(inf_entries);
+        plan.groups.push_back(std::move(grp));
+        if (!po_grp.entries.empty()) plan.groups.push_back(std::move(po_grp));
+        continue;
+      }
       throw std::runtime_error("A sampler group mixes informative and prior-only targets");
     }
 
@@ -557,7 +619,15 @@ SEXP serialize_reports(const std::vector<bt::RecordPtr>& records, int sample_ste
         SET_VECTOR_ELT(entry, 2, trace);
         UNPROTECT(1);
       } else {
-        const int ncols = static_cast<int>(s.probability.size() / static_cast<std::size_t>(s.levels));
+        const std::size_t n_lvl = static_cast<std::size_t>(s.levels);
+        if (n_lvl == 0 || (s.probability.size() % n_lvl) != 0) {
+          throw std::runtime_error("Corrupted finite readout probability trace length");
+        }
+        const std::size_t ncols_sz = s.probability.size() / n_lvl;
+        if (ncols_sz > static_cast<std::size_t>(INT_MAX)) {
+          throw std::runtime_error("Finite readout trace exceeds matrix column limit");
+        }
+        const int ncols = static_cast<int>(ncols_sz);
         SEXP trace = PROTECT(Rf_allocMatrix(REALSXP, s.levels, ncols));
         std::copy(s.probability.begin(), s.probability.end(), REAL(trace));
         SET_VECTOR_ELT(entry, 2, trace);
@@ -578,16 +648,34 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
   SEXP out = R_NilValue;
   int n_prot = 0;
   try {
-    // Verify compile-time JAGS SDK matches loaded libjags runtime version.
-    const std::string compiled_ver =
-        std::to_string(JAGS_MAJOR) + "." + std::to_string(JAGS_MINOR) + "." + std::to_string(JAGS_PATCH);
+    // Verify loaded JAGS runtime major.minor matches compiled SDK (allows binary-compatible patch updates).
     const char* rt_ptr = jags_version();
     const std::string runtime_ver = rt_ptr ? std::string(rt_ptr) : std::string();
-    if (runtime_ver != compiled_ver) {
+    int rt_major = -1, rt_minor = -1;
+    if (std::sscanf(runtime_ver.c_str(), "%d.%d", &rt_major, &rt_minor) != 2 ||
+        rt_major != JAGS_MAJOR || rt_minor != JAGS_MINOR) {
       throw std::runtime_error("JAGS runtime version (" + runtime_ver +
-                               ") differs from compiled BayesTools SDK (" + compiled_ver +
-                               "). Reinstall BayesTools against the active JAGS.");
+                               ") is incompatible with compiled BayesTools SDK (" +
+                               std::to_string(JAGS_MAJOR) + "." + std::to_string(JAGS_MINOR) +
+                               ".x). Reinstall BayesTools against the active JAGS.");
     }
+#ifdef _WIN32
+    // Guard against mismatched ConsoleStream vs stock Console ABI layouts on Windows DLLs.
+    {
+      const std::string dll_name = "libjags-" + std::to_string(JAGS_MAJOR) + ".dll";
+      HMODULE hmod = GetModuleHandleA(dll_name.c_str());
+      if (hmod != nullptr) {
+        const bool runtime_has_console_stream =
+            GetProcAddress(hmod, "_ZN4jags13ConsoleStream5drainEv") != nullptr;
+        constexpr bool compiled_has_console_stream = (sizeof(jags::Console) >= 256);
+        if (runtime_has_console_stream != compiled_has_console_stream) {
+          throw std::runtime_error("Loaded " + dll_name +
+                                   " has an incompatible jags::Console ABI layout. "
+                                   "Reinstall BayesTools against the active JAGS installation.");
+        }
+      }
+    }
+#endif
 
     const std::string path = require_string(file, "file");
     if (TYPEOF(inits) != VECSXP || XLENGTH(inits) < 1) {
@@ -623,13 +711,16 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
     // Match rjags unused-variable checks on data.
     const auto& var_vec = sess->console->variableNames();
     std::unordered_set<std::string> var_set(var_vec.begin(), var_vec.end());
-    if (data != R_NilValue && XLENGTH(data) > 0) {
-      SEXP dnames = Rf_getAttrib(data, R_NamesSymbol);
-      if (TYPEOF(dnames) != STRSXP) throw std::runtime_error("JAGS data must be a named list");
-      for (R_xlen_t i = 0; i < XLENGTH(data); ++i) {
-        const std::string nm(CHAR(STRING_ELT(dnames, i)));
-        if (!var_set.count(nm)) {
-          throw std::runtime_error("Unused variable \"" + nm + "\" in data");
+    if (data != R_NilValue) {
+      if (TYPEOF(data) != VECSXP) throw std::runtime_error("JAGS data must be a named list");
+      if (XLENGTH(data) > 0) {
+        SEXP dnames = Rf_getAttrib(data, R_NamesSymbol);
+        if (TYPEOF(dnames) != STRSXP) throw std::runtime_error("JAGS data must be a named list");
+        for (R_xlen_t i = 0; i < XLENGTH(data); ++i) {
+          const std::string nm(CHAR(STRING_ELT(dnames, i)));
+          if (!var_set.count(nm)) {
+            throw std::runtime_error("Unused variable \"" + nm + "\" in data");
+          }
         }
       }
     }
@@ -647,19 +738,22 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
         }
       }
       SEXP init_c = VECTOR_ELT(inits, c);
-      if (init_c != R_NilValue && XLENGTH(init_c) > 0) {
-        SEXP inames = Rf_getAttrib(init_c, R_NamesSymbol);
-        if (TYPEOF(inames) != STRSXP) throw std::runtime_error("Initial values must be a named list");
-        for (R_xlen_t i = 0; i < XLENGTH(init_c); ++i) {
-          const std::string nm(CHAR(STRING_ELT(inames, i)));
-          if (nm != ".RNG.seed" && nm != ".RNG.state" && nm != ".RNG.name" && !var_set.count(nm)) {
-            throw std::runtime_error("Unused initial value for \"" + nm + "\" in chain " +
-                                     std::to_string(c + 1));
+      if (init_c != R_NilValue) {
+        if (TYPEOF(init_c) != VECSXP) throw std::runtime_error("Initial values must be a named list");
+        if (XLENGTH(init_c) > 0) {
+          SEXP inames = Rf_getAttrib(init_c, R_NamesSymbol);
+          if (TYPEOF(inames) != STRSXP) throw std::runtime_error("Initial values must be a named list");
+          for (R_xlen_t i = 0; i < XLENGTH(init_c); ++i) {
+            const std::string nm(CHAR(STRING_ELT(inames, i)));
+            if (nm != ".RNG.seed" && nm != ".RNG.state" && nm != ".RNG.name" && !var_set.count(nm)) {
+              throw std::runtime_error("Unused initial value for \"" + nm + "\" in chain " +
+                                       std::to_string(c + 1));
+            }
           }
+          Table param_table;
+          write_table(init_c, param_table);
+          need(sess->console->setParameters(param_table, static_cast<unsigned int>(c + 1)), "setParameters");
         }
-        Table param_table;
-        write_table(init_c, param_table);
-        need(sess->console->setParameters(param_table, static_cast<unsigned int>(c + 1)), "setParameters");
       }
     }
 
@@ -676,20 +770,23 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
     }
 
     sess->adapting = sess->console->isAdapting();
+    const std::string compile_out = sess->out.str();
     SEXP ptr = PROTECT(R_MakeExternalPtr(sess.get(), session_tag(), R_NilValue));
     ++n_prot;
     R_RegisterCFinalizerEx(ptr, release_jags_session, TRUE);
     const bool adapting_flag = sess->adapting;
     sess.release();
 
-    out = PROTECT(Rf_allocVector(VECSXP, 2));
+    out = PROTECT(Rf_allocVector(VECSXP, 3));
     ++n_prot;
-    SEXP onames = PROTECT(Rf_allocVector(STRSXP, 2));
+    SEXP onames = PROTECT(Rf_allocVector(STRSXP, 3));
     ++n_prot;
     SET_VECTOR_ELT(out, 0, ptr);
     SET_STRING_ELT(onames, 0, Rf_mkChar("handle"));
     SET_VECTOR_ELT(out, 1, Rf_ScalarLogical(adapting_flag));
     SET_STRING_ELT(onames, 1, Rf_mkChar("adapting"));
+    SET_VECTOR_ELT(out, 2, Rf_mkString(compile_out.c_str()));
+    SET_STRING_ELT(onames, 2, Rf_mkChar("output"));
     Rf_setAttrib(out, R_NamesSymbol, onames);
   } catch (const std::exception& e) {
     std::snprintf(problem, sizeof(problem), "%s", e.what());

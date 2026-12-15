@@ -123,35 +123,49 @@
   invisible(NULL)
 }
 
-# Parse JAGS monitor variable name ("mu", "omega", "b[1:3]", "M[1:2,2]") into
-# base variable name and integer lower/upper bounds matching rjags::parse.varname.
+# Parse JAGS monitor variable name ("mu", "omega", "b[1:3]", "M[1:2,2]", "x[2L]")
+# strictly matching JAGS/rjags subset grammar without discarding empty fields.
 .engine_parse_varname <- function(varname) {
-  s <- gsub("[[:space:]]+", "", varname)
+  s <- trimws(varname)
   if (!grepl("\\[", s)) {
+    if (!grepl("^[A-Za-z][A-Za-z0-9._]*$", s)) {
+      .engine_error(paste("Invalid monitor name:", varname), "monitor")
+    }
     return(list(name = s, lower = NULL, upper = NULL))
   }
-  m <- regexec("^([A-Za-z][A-Za-z0-9._]*)\\[(.*)\\]$", s)
+  m <- regexec("^([A-Za-z][A-Za-z0-9._]*)\\s*\\[(.*)\\]$", s)
   parts <- regmatches(s, m)[[1L]]
   if (length(parts) != 3L) .engine_error(paste("Invalid monitor name:", varname), "monitor")
   base <- parts[2L]
-  inside <- parts[3L]
-  if (!nzchar(inside)) return(list(name = base, lower = NULL, upper = NULL))
-  toks <- strsplit(inside, ",", fixed = TRUE)[[1L]]
+  inside <- trimws(parts[3L])
+  if (!nzchar(inside) || startsWith(inside, ",") || endsWith(inside, ",") ||
+      grepl(",\\s*,", inside)) {
+    .engine_error(paste("Invalid monitor subset:", varname), "monitor")
+  }
+  parse_pos_int <- function(tok) {
+    tok <- trimws(tok)
+    if (!grepl("^[1-9][0-9]*L?$", tok)) {
+      .engine_error(paste("Invalid monitor index:", varname), "monitor")
+    }
+    val <- suppressWarnings(as.integer(sub("L$", "", tok)))
+    if (is.na(val) || val < 1L) .engine_error(paste("Invalid monitor index:", varname), "monitor")
+    val
+  }
+  toks <- trimws(strsplit(inside, ",", fixed = TRUE)[[1L]])
   lower <- upper <- integer(length(toks))
   for (i in seq_along(toks)) {
     tk <- toks[i]
-    if (!nzchar(tk)) .engine_error(paste("Blank slice index not supported in monitor:", varname), "monitor")
+    if (!nzchar(tk) || startsWith(tk, ":") || endsWith(tk, ":")) {
+      .engine_error(paste("Invalid monitor slice:", varname), "monitor")
+    }
     ab <- strsplit(tk, ":", fixed = TRUE)[[1L]]
     if (length(ab) == 1L) {
-      val <- suppressWarnings(as.integer(ab))
-      if (is.na(val) || val < 1L) .engine_error(paste("Invalid monitor index:", varname), "monitor")
+      val <- parse_pos_int(ab)
       lower[i] <- upper[i] <- val
     } else if (length(ab) == 2L) {
-      lo <- suppressWarnings(as.integer(ab[1L]))
-      hi <- suppressWarnings(as.integer(ab[2L]))
-      if (is.na(lo) || is.na(hi) || lo < 1L || hi < lo) {
-        .engine_error(paste("Invalid monitor slice:", varname), "monitor")
-      }
+      lo <- parse_pos_int(ab[1L])
+      hi <- parse_pos_int(ab[2L])
+      if (hi < lo) .engine_error(paste("Invalid monitor slice:", varname), "monitor")
       lower[i] <- lo
       upper[i] <- hi
     } else {
@@ -210,6 +224,9 @@
     error = function(e) .engine_error(conditionMessage(e), "backend")
   )
   on.exit(.Call(C_bt_jags_close, sess$handle), add = TRUE)
+  if (!silent && is.character(sess$output) && length(sess$output) == 1L && nzchar(sess$output)) {
+    cat(sess$output)
+  }
 
   run_chunks <- function(total_iter, label) {
     if (total_iter <= 0L) return(invisible(NULL))
@@ -394,9 +411,17 @@
   if (!is.null(module_control)) {
     parallel::clusterApply(workers, states, module_control$begin, module_control$config, count)
   }
-  blocks <- parallel::parLapply(workers, initial, .single_chain, program = program,
+  raw_blocks <- parallel::parLapply(workers, initial, .single_chain_safe, program = program,
     data = data, monitor = monitor, sample = sample, burnin = burnin, adapt = adapt, thin = thin,
     sampler_plan = sampler_plan)
+  for (i in seq_along(raw_blocks)) {
+    res <- raw_blocks[[i]]
+    if (!isTRUE(res$ok)) {
+      cls <- if (is.character(res$classes) && length(res$classes)) res$classes else c("bt_engine_backend_error", "bt_engine_error", "error", "condition")
+      stop(errorCondition(res$message, class = setdiff(cls, c("error", "condition")), call = NULL))
+    }
+  }
+  blocks <- lapply(raw_blocks, `[[`, "value")
   state <- if (!is.null(module_control)) parallel::clusterCall(workers, module_control$end, module_control$config)
   block <- .join_chains(blocks, adapt)
   block$module_state <- state
@@ -421,6 +446,18 @@
 .single_chain <- function(state, program, data, monitor, sample, burnin, adapt, thin, sampler_plan = NULL) {
   .engine_sample(program, data, monitor, list(state), sample, burnin, adapt, thin, TRUE,
                  sampler_plan = sampler_plan)
+}
+
+.single_chain_safe <- function(state, program, data, monitor, sample, burnin, adapt, thin, sampler_plan = NULL) {
+  tryCatch(
+    list(ok = TRUE, value = .single_chain(state, program, data, monitor, sample, burnin, adapt, thin, sampler_plan)),
+    error = function(e) list(ok = FALSE, message = conditionMessage(e), classes = class(e))
+  )
+}
+
+.engine_plan_binding <- function(program, data) {
+  digest::digest(list(program = as.character(program), data = data),
+                 algo = "xxhash64", serializeVersion = 2L)
 }
 
 .engine_stamp <- function(record) {
@@ -473,8 +510,16 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
   if (!is.null(seed)) seed <- .engine_count(seed, "seed", -.Machine$integer.max)
   if (!is.logical(silent) || length(silent) != 1L || is.na(silent)) .engine_error("Supply TRUE or FALSE for 'silent'.")
   silent <- isTRUE(silent)
-  if (!is.null(sampler_plan) && (!is.list(sampler_plan) || !identical(sampler_plan$version, 2L))) {
-    .engine_error("Supply a valid Stage B2 sampler plan or NULL.")
+  if (!is.null(sampler_plan)) {
+    if (!is.list(sampler_plan) || !identical(sampler_plan$version, 2L) || !is.list(sampler_plan$groups)) {
+      .engine_error("Supply a valid Stage B2 sampler plan or NULL.")
+    }
+    if (length(sampler_plan$groups) > 0L || !is.null(sampler_plan$binding)) {
+      expected_binding <- .engine_plan_binding(program, data)
+      if (!identical(sampler_plan$binding, expected_binding)) {
+        .engine_error("Sampler plan does not match the supplied JAGS program and data. Rebuild it from this model.")
+      }
+    }
   }
   .engine_steps(adapt, burnin, sample, thin)
   backend <- .engine_backend()

@@ -7,15 +7,30 @@
     .model_stop("Invalid gate chart.")
   }
   pred_mode <- if (!is.null(w$fixed_design)) 1L else 0L
+  pred_expr <- NULL
   if (pred_mode == 0L) {
     if (!is.character(w$predictor) || length(w$predictor) != 1L ||
-        is.na(w$predictor) || !nzchar(w$predictor)) {
+        is.na(w$predictor) || !nzchar(trimws(w$predictor))) {
       .model_stop("Invalid gate chart predictor.")
     }
+    raw_pred <- trimws(w$predictor)
+    pred_expr <- if (grepl("\\[", raw_pred)) raw_pred else paste0(raw_pred, "[]")
+  } else {
+    if (!is.list(w$fixed_design) || !is.matrix(w$fixed_design$X) || !is.numeric(w$fixed_design$X) ||
+        !is.list(w$fixed_design$terms) || nrow(w$fixed_design$X) != length(w$y) ||
+        ncol(w$fixed_design$X) != length(w$fixed_design$terms)) {
+      .model_stop("Invalid fixed-design gate chart predictor.")
+    }
+  }
+  if (!is.null(w$blocks) && (!is.null(w$loading) || !is.null(w$prec_blocks))) {
+    .model_stop("Block covariance gate chart cannot also specify cluster loading or prec_blocks.")
+  }
+  if ((!is.null(w$loading) || !is.null(w$prec_blocks)) && !is.null(w$se)) {
+    .model_stop("Cluster gate chart cannot also specify scalar SE.")
   }
   base <- list(
     pred_mode = pred_mode,
-    predictor = if (pred_mode == 0L) paste0(sub("\\[.*$", "", w$predictor), "[]") else NULL,
+    predictor = pred_expr,
     fixed_design_X = if (pred_mode == 1L) as.numeric(w$fixed_design$X) else NULL,
     fixed_design_terms = if (pred_mode == 1L) w$fixed_design$terms else NULL,
     weight = as.numeric(w$weight),
@@ -28,6 +43,9 @@
     }
     base$y <- as.numeric(w$y[rows])
     base$X <- as.numeric(w$X[rows, , drop = FALSE])
+    if (pred_mode == 1L) {
+      base$fixed_design_X <- as.numeric(w$fixed_design$X[rows, , drop = FALSE])
+    }
     base$rows <- as.integer(rows)
     if (is.matrix(w$covariance)) {
       if (length(w$blocks) != 1L || nrow(w$covariance) != length(rows)) {
@@ -141,6 +159,15 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   for (g in seq_along(groups)) {
     group <- groups[[g]]
     if (!isTRUE(group$method %in% methods)) .model_stop("Invalid sampler site or method.")
+    if (identical(group$method, "FiniteReadout")) {
+      if (length(group$nodes) != 1L) {
+        .model_stop("FiniteReadout requires exactly one scalar finite target.")
+      }
+      s_ro <- sites[[group$nodes[[1L]]]]
+      if (!isTRUE(s_ro$role %in% c("indicator", "branch"))) {
+        .model_stop("FiniteReadout requires a finite indicator or branch target.")
+      }
+    }
     gauss <- identical(group$method, "GaussianJoint")
     n_gauss_coef <- if (gauss) length(gaussian$ids) else 0L
     n_gauss_gate <- if (gauss && length(gaussian$group)) max(as.integer(gaussian$group)) else 0L
@@ -199,7 +226,9 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
 
       working_spec <- NULL
       if (!is.null(s$working)) {
-        if (!finite || gauss) .model_stop("Invalid gate chart.")
+        if (!finite || !group$method %in% c("LocationBlock", "JointCluster", "IndependentBiasJoint")) {
+          .model_stop("Invalid gate chart.")
+        }
         working_spec <- .build_working_spec(s$working)
       }
 
@@ -247,6 +276,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       ns_prefix = ns_prefix,
       coarse = isTRUE(group$coarse),
       readout = identical(group$method, "FiniteReadout"),
+      auto_split = isTRUE(group$auto_split),
       min_acceptance = as.numeric(min_acceptance),
       grid = as.numeric(grid),
       rules = as.integer(rules),
@@ -259,7 +289,11 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   if (length(modules)) fields$modules <- unique(c(fields$modules, modules))
   fields$sampler_plan <- groups
   fields$sampler_sites <- entries
-  fields$sampler_plan_spec <- list(version = 2L, groups = plan_groups)
+  fields$sampler_plan_spec <- list(
+    version = 2L,
+    binding = .engine_plan_binding(model$program, .engine_arrays(model$data, "data")),
+    groups = plan_groups
+  )
   bt_record("bt_model", fields)
 }
 
@@ -285,8 +319,9 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     }
     sites[[s$node]] <- s
   }
-  add <- function(method, nodes) {
-    groups[[length(groups) + 1L]] <<- list(method = method, nodes = unname(nodes), coarse = FALSE)
+  add <- function(method, nodes, auto_split = FALSE) {
+    groups[[length(groups) + 1L]] <<- list(method = method, nodes = unname(nodes),
+                                           coarse = FALSE, auto_split = auto_split)
   }
   if (!is.null(control$probabilities)) {
     ids <- control$probabilities
@@ -313,7 +348,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   if (isTRUE(control$blocks)) {
     blocks <- split(names(continuous), vapply(continuous, function(s) s$term, ""))
     for (nodes in blocks) if (length(nodes) > 1L) {
-      add("FactorSlice", nodes)
+      add("FactorSlice", nodes, auto_split = TRUE)
       continuous[nodes] <- NULL
     }
   }

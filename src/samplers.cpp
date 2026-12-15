@@ -11,6 +11,7 @@
 #include <sampler/SamplerFactory.h>
 
 #include <BayesTools_api.h>
+#include "bt_proposal_hook_registry.h"
 #include "bt_sampler_runtime.h"
 #include "gaussian_joint.h"
 #include "orbit.h"
@@ -34,14 +35,11 @@ using jags::RNG;
 using jags::StochasticNode;
 constexpr double inf = std::numeric_limits<double>::infinity();
 
-bool lookup_proposal_hook(const std::string& dist_name, bt_proposal_hook_v2& out);
-
 namespace {
 
 struct ChildPlan {
   StochasticNode* child = nullptr;
-  bool has_hook = false;
-  bt_proposal_hook_v2 hook{};
+  ProposalHookPtr hook_entry;
 };
 
 struct ViewPlan {
@@ -59,21 +57,31 @@ ViewPlan build_view_plan(const GraphView* gv) {
   for (StochasticNode* child : kids) {
     ChildPlan cp;
     cp.child = child;
-    bt_proposal_hook_v2 hook{};
-    if (child && child->distribution() && lookup_proposal_hook(child->distribution()->name(), hook)) {
-      if (!jags::isObserved(child) || !child->isFixed() ||
-          child->lowerBound() != nullptr || child->upperBound() != nullptr) {
-        throw std::runtime_error("Proposal hook requires a fully observed unbounded stochastic child");
+    ProposalHookPtr entry = (child && child->distribution())
+        ? lookup_proposal_hook(child->distribution()->name())
+        : nullptr;
+    if (entry) {
+      int32_t expected_n_parents = 0;
+      bool is_active = false;
+      {
+        std::lock_guard<std::mutex> lock(entry->call_mtx);
+        is_active = entry->active && entry->hook.evaluate_proposal != nullptr;
+        expected_n_parents = entry->hook.expected_n_parents;
       }
-      const auto n_parents = static_cast<int32_t>(child->parents().size());
-      if (hook.expected_n_parents > 0 && n_parents != hook.expected_n_parents) {
-        throw std::runtime_error("Proposal hook parent arity mismatch");
+      if (is_active) {
+        if (!jags::isObserved(child) || !child->isFixed() ||
+            child->lowerBound() != nullptr || child->upperBound() != nullptr) {
+          throw std::runtime_error("Proposal hook requires a fully observed unbounded stochastic child");
+        }
+        const auto n_parents = static_cast<int32_t>(child->parents().size());
+        if (expected_n_parents > 0 && n_parents != expected_n_parents) {
+          throw std::runtime_error("Proposal hook parent arity mismatch");
+        }
+        cp.hook_entry = std::move(entry);
+        plan.any_hook = true;
       }
-      cp.has_hook = true;
-      cp.hook = hook;
-      plan.any_hook = true;
     }
-    plan.children.push_back(cp);
+    plan.children.push_back(std::move(cp));
   }
   return plan;
 }
@@ -86,7 +94,13 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
   std::vector<const double*> parent_ptrs;
   std::vector<int64_t> parent_lens;
   for (const auto& cp : plan.children) {
-    if (!cp.has_hook) {
+    if (!cp.hook_entry) {
+      sum += cp.child->logDensity(chain, jags::PDF_LIKELIHOOD);
+      continue;
+    }
+    std::unique_lock<std::mutex> hlock(cp.hook_entry->call_mtx);
+    if (!cp.hook_entry->active || !cp.hook_entry->hook.evaluate_proposal) {
+      hlock.unlock();
       sum += cp.child->logDensity(chain, jags::PDF_LIKELIHOOD);
       continue;
     }
@@ -105,8 +119,8 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
     double term = 0.0;
     bt_error_v1 err{};
     bt_error_init(&err);
-    const bt_status_t st = cp.hook.evaluate_proposal(
-        cp.hook.user_data,
+    const bt_status_t st = cp.hook_entry->hook.evaluate_proposal(
+        cp.hook_entry->hook.user_data,
         cp.child->value(chain),
         static_cast<int64_t>(cp.child->length()),
         parent_ptrs.data(),
@@ -115,6 +129,7 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
         grid,
         &term,
         &err);
+    hlock.unlock();
     if (st != BT_OK) {
       throw std::runtime_error(err.message[0] ? err.message : "Domain proposal hook evaluation failed");
     }
@@ -553,6 +568,9 @@ struct Kernel final : jags::Sampler {
     for (double& v : lp) { v = std::exp(v - hi); mass += v; }
     if (!(mass > 0.0)) throw std::runtime_error("Invalid finite sampler probabilities");
     if (method == SamplerMethod::kReadout && !adapt) {
+      if (report.levels != 0 && report.levels != k) {
+        throw std::runtime_error("Inconsistent FiniteReadout level count");
+      }
       report.levels = k;
       for (double p_val : lp) report.probability.push_back(p_val / mass);
     }
@@ -776,6 +794,19 @@ void validate_group_in_graph(const ResolvedGroup& grp, const jags::Graph& graph)
     if (e.gate && !e.gate->isFixed() && !graph.contains(const_cast<jags::Node*>(e.gate))) {
       throw std::runtime_error("Sampler gate node is not in the informative JAGS graph");
     }
+    if (!e.active_levels.empty() && e.gate) {
+      if (const auto* sgate = dynamic_cast<const jags::StochasticNode*>(e.gate)) {
+        double glo = 0.0, ghi = 0.0;
+        sgate->support(&glo, &ghi, 1, 0);
+        if (std::isfinite(glo) && std::isfinite(ghi)) {
+          for (int lvl : e.active_levels) {
+            if (static_cast<double>(lvl) < glo || static_cast<double>(lvl) > ghi) {
+              throw std::runtime_error("Declared sampler active level is outside gate support");
+            }
+          }
+        }
+      }
+    }
     if (grp.method == SamplerMethod::kOrbit && e.node->length() != 1) {
       throw std::runtime_error("A variance budget requires scalar coordinates");
     }
@@ -796,6 +827,11 @@ void validate_group_in_graph(const ResolvedGroup& grp, const jags::Graph& graph)
       }
     }
     if (e.working && e.working->kind != WorkingChartKind::kNone) {
+      if (grp.method != SamplerMethod::kLocation &&
+          grp.method != SamplerMethod::kCluster &&
+          grp.method != SamplerMethod::kBias) {
+        throw std::runtime_error("Unsupported Gaussian gate working chart");
+      }
       const auto& wc = *e.working;
       if (wc.pred_mode == PredictorMode::kNode) {
         wc.predictor_ref.validate_informative(graph);

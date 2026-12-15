@@ -9,6 +9,7 @@
 #include "bt_allocation_conv.h"
 #include "bt_bridge_core.h"
 #include "bt_covariance_factors.h"
+#include "bt_proposal_hook_registry.h"
 #include "bt_summaries.h"
 
 #include <algorithm>
@@ -26,7 +27,7 @@ namespace {
 
 struct RegisteredHook {
   std::string owner;
-  bt_proposal_hook_v2 hook;
+  bt::ProposalHookPtr entry;
 };
 
 std::mutex& hook_mutex() {
@@ -37,6 +38,13 @@ std::mutex& hook_mutex() {
 std::unordered_map<std::string, RegisteredHook>& hook_registry() {
   static std::unordered_map<std::string, RegisteredHook> reg;
   return reg;
+}
+
+void invalidate_hook_entry(const bt::ProposalHookPtr& entry) noexcept {
+  if (!entry) return;
+  std::lock_guard<std::mutex> lock(entry->call_mtx);
+  entry->active = false;
+  entry->hook = {};
 }
 
 bt_status_t api_register_proposal_hook(
@@ -54,15 +62,23 @@ bt_status_t api_register_proposal_hook(
     if (!hook->evaluate_proposal || hook->expected_n_parents < 0) {
       throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Invalid proposal hook callback or expected parent arity.");
     }
-    std::lock_guard<std::mutex> lock(hook_mutex());
-    auto& reg = hook_registry();
-    const std::string key(dist_name);
-    const std::string own(owner);
-    auto it = reg.find(key);
-    if (it != reg.end() && it->second.owner != own) {
-      throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Proposal hook for distribution already registered by another owner.");
+    auto fresh = std::make_shared<bt::ProposalHookEntry>();
+    fresh->active = true;
+    fresh->hook = *hook;
+    bt::ProposalHookPtr replaced;
+    {
+      std::lock_guard<std::mutex> lock(hook_mutex());
+      auto& reg = hook_registry();
+      const std::string key(dist_name);
+      const std::string own(owner);
+      auto it = reg.find(key);
+      if (it != reg.end() && it->second.owner != own) {
+        throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Proposal hook for distribution already registered by another owner.");
+      }
+      if (it != reg.end()) replaced = it->second.entry;
+      reg[key] = RegisteredHook{own, std::move(fresh)};
     }
-    reg[key] = RegisteredHook{own, *hook};
+    invalidate_hook_entry(replaced);
   });
 }
 
@@ -73,13 +89,21 @@ bt_status_t api_unregister_proposal_hooks(
     if (!owner || !owner[0]) {
       throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Proposal hook unregistration requires a nonempty owner.");
     }
-    std::lock_guard<std::mutex> lock(hook_mutex());
-    auto& reg = hook_registry();
-    const std::string own(owner);
-    for (auto it = reg.begin(); it != reg.end(); ) {
-      if (it->second.owner == own) it = reg.erase(it);
-      else ++it;
+    std::vector<bt::ProposalHookPtr> removed;
+    {
+      std::lock_guard<std::mutex> lock(hook_mutex());
+      auto& reg = hook_registry();
+      const std::string own(owner);
+      for (auto it = reg.begin(); it != reg.end(); ) {
+        if (it->second.owner == own) {
+          removed.push_back(it->second.entry);
+          it = reg.erase(it);
+        } else {
+          ++it;
+        }
+      }
     }
+    for (const auto& entry : removed) invalidate_hook_entry(entry);
   });
 }
 
@@ -258,13 +282,12 @@ extern "C" const bt_api_v2* bt_get_api_v2(void) {
 }
 
 namespace bt {
-bool lookup_proposal_hook(const std::string& dist_name, bt_proposal_hook_v2& out) {
+ProposalHookPtr lookup_proposal_hook(const std::string& dist_name) {
   std::lock_guard<std::mutex> lock(hook_mutex());
   const auto& reg = hook_registry();
   auto it = reg.find(dist_name);
-  if (it == reg.end()) return false;
-  out = it->second.hook;
-  return true;
+  if (it == reg.end()) return nullptr;
+  return it->second.entry;
 }
 }  // namespace bt
 

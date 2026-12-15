@@ -197,6 +197,218 @@ test_that("Stage B2 handles prior-only FiniteReadout and rejects mixed informati
   )
 })
 
+test_that("Stage B2 binds sampler plans to program/data and enforces FiniteReadout and working-chart invariants", {
+  # P1.1: Reusing a sampler plan with changed data or program is rejected
+  d <- bt_design(~ 1, data.frame(id = 1:4))
+  m <- bt_regression(
+    d,
+    "for(i in 1:N){ prec[i] <- 4; y[i] ~ dnorm(eta[i], prec[i]) }",
+    list(y = rep(-2, 4)),
+    list(mu_intercept = prior("normal", list(0, 1)))
+  )
+  s_int <- m$sites[[1L]]
+  gaussian <- list(
+    ids = "mu_intercept", nodes = s_int$node, index = 1L,
+    X = m$data$X, y = m$data$y, mean = 0, sd = 1,
+    group = 0L, groups = character(0), fixed_offset = rep(0, 4L), offset = "0"
+  )
+  sites <- setNames(list(list(id = "mu_intercept", node = s_int$node, role = "intercept", scale = 1)), s_int$node)
+  m_gj <- bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = s_int$node, coarse = FALSE)),
+                             sites, gaussian = gaussian)
+  changed_data <- m_gj$data
+  changed_data$y <- rep(2, 4)
+  expect_error(
+    bt_run(m_gj$program, changed_data, m_gj$monitor, chains = 1L, sample = 10L, burnin = 0L, adapt = 0L,
+           seed = 1L, sampler_plan = m_gj$sampler_plan_spec),
+    "does not match", class = "bt_engine_request_error"
+  )
+  changed_prog <- sub("dnorm\\(0, 1\\)", "dnorm(50, 1)", m_gj$program)
+  expect_error(
+    bt_run(changed_prog, m_gj$data, m_gj$monitor, chains = 1L, sample = 10L, burnin = 0L, adapt = 0L,
+           seed = 1L, sampler_plan = m_gj$sampler_plan_spec),
+    "does not match", class = "bt_engine_request_error"
+  )
+
+  # P1.2: Multi-target FiniteReadout is refused at both R declaration and native parse
+  m_ro <- bt_model(
+    "model { y ~ dnorm(a + b, 1) }", list(y = 0.2),
+    list(a = prior("normal", list(0, 1)), b = prior("normal", list(0, 1))),
+    nulls = list(a = prior("point", list(0)), b = prior("point", list(0)))
+  )
+  g1 <- unname(m_ro$gates[["a"]])
+  g2 <- unname(m_ro$gates[["b"]])
+  ro_sites <- list()
+  ro_sites[[g1]] <- list(id = "a", node = g1, role = "indicator", scale = 1)
+  ro_sites[[g2]] <- list(id = "b", node = g2, role = "indicator", scale = 1)
+  expect_error(
+    bt_sampler_program(m_ro, list(list(method = "FiniteReadout", nodes = c(g1, g2), coarse = FALSE)), ro_sites),
+    "FiniteReadout requires exactly one", class = "bt_invalid_model"
+  )
+
+  # Bypassing R declaration directly into native parser also refuses multi-target FiniteReadout
+  m_ro_one <- bt_sampler_program(m_ro, list(list(method = "FiniteReadout", nodes = g1, coarse = FALSE)), ro_sites[g1])
+  bad_ro <- as.list.environment(m_ro_one, all.names = TRUE)
+  e2 <- bad_ro$sampler_plan_spec$groups[[1L]]$entries[[1L]]
+  e2$node <- g2
+  e2$site_id <- 2L
+  bad_ro$sampler_plan_spec$groups[[1L]]$entries[[2L]] <- e2
+  expect_error(
+    bt_fit(bt_record("bt_model", bad_ro), chains = 1L, sample = 5L, burnin = 0L, adapt = 0L, seed = 1L),
+    "FiniteReadout requires exactly one", class = "bt_engine_backend_error"
+  )
+
+  # P3-f / P3.1: Out-of-support active level and closure in grid fail cleanly
+  bad_act <- as.list.environment(m_ro_one, all.names = TRUE)
+  bton_a <- Filter(function(s) identical(s$id, "a") && identical(s$active, 1L), m_ro$sites)[[1L]]$node
+  s_a <- list()
+  s_a[[bton_a]] <- list(id = "a", node = bton_a, role = "coefficient", gate = g1, active = 9L, scale = 1)
+  m_bad_act <- bt_sampler_program(m_ro, list(list(method = "GatedSlice", nodes = bton_a, coarse = FALSE)), s_a)
+  expect_error(
+    bt_fit(m_bad_act, chains = 1L, sample = 5L, burnin = 0L, adapt = 5L, seed = 1L),
+    "outside gate support", class = "bt_engine_backend_error"
+  )
+  bad_clos <- as.list.environment(m_ro_one, all.names = TRUE)
+  bad_clos$sampler_plan_spec$groups[[1L]]$grid <- function() 1
+  expect_error(
+    bt_fit(bt_record("bt_model", bad_clos), chains = 1L, sample = 5L, burnin = 0L, adapt = 0L, seed = 1L),
+    class = "bt_engine_backend_error"
+  )
+  bad_lvl <- as.list.environment(m_ro_one, all.names = TRUE)
+  bad_lvl$sampler_plan_spec$groups[[1L]]$entries[[1L]]$levels <- -1L
+  expect_error(
+    bt_fit(bt_record("bt_model", bad_lvl), chains = 1L, sample = 5L, burnin = 0L, adapt = 0L, seed = 1L),
+    "levels", class = "bt_engine_backend_error"
+  )
+})
+
+test_that("Stage B2 preserves working predictor slices and permutes fixed-design rows reversibly", {
+  # P1.3 & P1.4: Two-observation Gaussian spike-and-slab with analytic inclusion 0.7112346
+  y <- c(0.7, -0.8)
+  x_col <- c(1, -1)
+  exact_p <- stats::plogis(-0.5 * log(9) + (4 * sum(y * x_col))^2 / 18)
+
+  # P1.3: Matrix column slice pred[,2] (where pred[,1] == 0)
+  m_slice <- bt_model(
+    "model {
+      for (i in 1:2) {
+        pred[i, 1] <- 0
+        pred[i, 2] <- b * X[i]
+        y[i] ~ dnorm(pred[i, 2], 4)
+      }
+    }",
+    list(y = y, X = x_col),
+    list(b = prior("normal", list(0, 1))),
+    nulls = list(b = prior("point", list(0)))
+  )
+  g <- unname(m_slice$gates[["b"]])
+  s_on <- Filter(function(s) identical(s$id, "b") && identical(s$active, 1L), m_slice$sites)[[1L]]$node
+  sites_sl <- list()
+  sites_sl[[s_on]] <- list(id = "b", node = s_on, role = "coefficient", gate = g, active = 1L,
+                           scale = 1, transport = c(0, 1, 1))
+  sites_sl[[g]] <- list(id = "b", node = g, role = "indicator", scale = 1,
+                        working = list(y = y, X = matrix(x_col, 2, 1), weight = c(1, 1),
+                                       blocks = list(1:2), covariance = diag(0.25, 2),
+                                       predictor = "pred[,2]"))
+  m_sl_plan <- bt_sampler_program(m_slice, list(list(method = "LocationBlock", nodes = c(s_on, g), coarse = FALSE)),
+                                  sites_sl)
+  expect_identical(m_sl_plan$sampler_plan_spec$groups[[1L]]$entries[[2L]]$working$predictor, "pred[,2]")
+  fit_sl <- bt_fit(m_sl_plan, chains = 2L, sample = 2000L, burnin = 200L, adapt = 200L, seed = 41L)
+  expect_lt(abs(mean(fit_sl$events[, "b"]) - exact_p), 0.03)
+
+  # P1.4: Fixed-design predictor with reversed row block permutation c(2L, 1L)
+  sites_fd <- sites_sl
+  sites_fd[[g]]$working <- list(
+    y = y, X = matrix(x_col, 2, 1), weight = c(1, 1),
+    blocks = list(c(2L, 1L)), covariance = diag(0.25, 2),
+    fixed_design = list(X = matrix(x_col, 2, 1),
+                        terms = list(list(is_fixed = FALSE, node = unname(m_slice$bindings[["b"]]))))
+  )
+  m_fd_plan <- bt_sampler_program(m_slice, list(list(method = "LocationBlock", nodes = c(s_on, g), coarse = FALSE)),
+                                  sites_fd)
+  fit_fd <- bt_fit(m_fd_plan, chains = 2L, sample = 2000L, burnin = 200L, adapt = 200L, seed = 42L)
+  expect_lt(abs(mean(fit_fd$events[, "b"]) - exact_p), 0.03)
+})
+
+test_that("Stage B2 splits generic automatic factor blocks with prior-only members cleanly", {
+  # P2.3: x is observed; v contributes only to derived quantity z <- x + v
+  m <- bt_model(
+    "model { y ~ dnorm(x, 4); z <- x + v }",
+    list(y = 0.5),
+    list(x = prior("normal", list(0, 1)), v = prior("normal", list(0, 1))),
+    groups = c("grp", "grp"),
+    nulls = list(x = prior("point", list(0)), v = prior("point", list(0))),
+    derived = c(z = "z")
+  )
+  for (gated in c(FALSE, TRUE)) {
+    fit <- bt_fit(m, samplers = list(blocks = TRUE, gates = gated),
+                  chains = 1L, sample = 60L, burnin = 20L, adapt = 40L, seed = 51L)
+    expect_true(all(is.finite(as.matrix(fit$population))))
+    expect_true("BayesTools::FactorSlice" %in% names(fit$execution$samplers))
+  }
+})
+
+test_that("Stage B2 matches monitor grammar, preserves PSOCK error classes, and tests handle lifecycle", {
+  program <- "model {
+    for (i in 1:3) { x[i] ~ dnorm(0, 1); y[i] ~ dnorm(x[i], 1) }
+    for (r in 1:2) { for (c in 1:2) { M[r, c] <- x[r] + c } }
+  }"
+  inputs <- list(y = c(0.1, 0.2, 0.3))
+  empty_plan <- list(version = 2L, groups = list())
+
+  # P2.4: Monitor subset grammar parity
+  r_lit <- bt_run(program, inputs, c("x[2L]", "M[1,1:2]"), chains = 1L, sample = 10L, burnin = 0L, adapt = 0L,
+                  seed = 61L, sampler_plan = empty_plan)
+  expect_setequal(colnames(r_lit$chains[[1L]]), c("x[2]", "M[1,1]", "M[1,2]"))
+  for (bad_mon in c("x[2,]", "x[2:]", "x[]", "x[1.9]", "x[1 2]", "x[,2]", "x[0]")) {
+    expect_error(
+      bt_run(program, inputs, bad_mon, chains = 1L, sample = 5L, burnin = 0L, adapt = 0L,
+             seed = 61L, sampler_plan = empty_plan),
+      class = "bt_engine_monitor_error"
+    )
+  }
+
+  # P2.5: PSOCK workers preserve bt_engine_*_error classes
+  expect_error(
+    bt_run(program, inputs, "no_such_mon", chains = 2L, cores = 2L, sample = 5L, burnin = 0L, adapt = 0L,
+           seed = 62L, sampler_plan = empty_plan),
+    "no_such_mon", class = "bt_engine_monitor_error"
+  )
+  expect_error(
+    bt_run(program, c(inputs, list(unused_var = 1)), "x[1]", chains = 2L, cores = 2L, sample = 5L,
+           burnin = 0L, adapt = 0L, seed = 62L, sampler_plan = empty_plan),
+    "unused_var", class = "bt_engine_backend_error"
+  )
+
+  # Fable P2-3 & P3-a: Handle lifecycle (double close, use after close, GC), silent = FALSE, discard_previous
+  pf <- tempfile(fileext = ".bug")
+  on.exit(unlink(pf), add = TRUE)
+  writeLines(program, pf)
+  s1 <- .Call(BayesTools:::C_bt_jags_open, pf, inputs, list(list(.RNG.seed = 1L)), "base::Super-Duper", empty_plan)
+  expect_null(.Call(BayesTools:::C_bt_jags_close, s1$handle))
+  expect_null(.Call(BayesTools:::C_bt_jags_close, s1$handle))
+  expect_error(.Call(BayesTools:::C_bt_jags_update, s1$handle, 1L), "closed")
+  for (k in 1:5) {
+    tmp_s <- .Call(BayesTools:::C_bt_jags_open, pf, inputs, list(list(.RNG.seed = k)), "base::Super-Duper", empty_plan)
+    rm(tmp_s)
+  }
+  gc()
+
+  # silent = FALSE prints JAGS compilation output and progress bars
+  loud_out <- capture.output(
+    bt_run(program, inputs, "x[1]", chains = 1L, sample = 10L, burnin = 5L, adapt = 5L,
+           seed = 63L, silent = FALSE, sampler_plan = empty_plan)
+  )
+  expect_true(any(grepl("Compiling model graph|Sampling", loud_out)))
+
+  # discard_previous = TRUE on a planned fit retains one report block
+  m_dp <- bt_model("model { y ~ dnorm(mu, 1) }", list(y = 0.2), list(mu = prior("normal", list(0, 1))),
+                   nulls = list(mu = prior("point", list(0))))
+  f_dp <- bt_fit(m_dp, samplers = list(gates = TRUE), chains = 2L, sample = 20L, burnin = 5L, adapt = 20L, seed = 64L)
+  f_dp2 <- bt_refit(f_dp, sample = 15L, discard_previous = TRUE)
+  expect_identical(f_dp2$execution$sample, 15L)
+  expect_length(f_dp2$execution$reports, 1L)
+})
+
 test_that("GaussianJoint is usable generically through bt_sampler_program", {
   d <- bt_design(~ 1 + x, data.frame(x = c(-1, 0, 1, 2)))
   m <- bt_regression(
