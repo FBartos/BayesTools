@@ -1,16 +1,17 @@
-// Model-local sampling declarations. Only a graph containing a plan
-// observation can activate this factory. The observation has unit mass.
-#include <distribution/VectorDist.h>
+// Stage B2 sampler runtime: lifecycle-scoped ScopedPlanFactory, explicit
+// bt_proposal_hook_v2 surrogate evaluators, and run-local Record collection.
+// Zero dbtplan graph markers and zero thread_local side-channels.
 #include <graph/Graph.h>
 #include <graph/StochasticNode.h>
+#include <model/Model.h>
+#include <module/Module.h>
+#include <rng/RNG.h>
 #include <sampler/GraphView.h>
 #include <sampler/Sampler.h>
 #include <sampler/SamplerFactory.h>
-#include <module/Module.h>
-#include <rng/RNG.h>
 
 #include <BayesTools_api.h>
-#include "bt_sampler_codec.h"
+#include "bt_sampler_runtime.h"
 #include "gaussian_joint.h"
 #include "orbit.h"
 
@@ -19,84 +20,23 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
-#include <map>
 #include <memory>
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace bt {
 using Vec = std::vector<double>;
-using Lengths = std::vector<unsigned long>;
-using Params = std::vector<const double*>;
-using jags::StochasticNode;
 using jags::GraphView;
 using jags::RNG;
+using jags::StochasticNode;
 constexpr double inf = std::numeric_limits<double>::infinity();
 
-struct Marker final : jags::VectorDist {
-  Marker() : VectorDist("dbtplan", 8) {}
-  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
-  bool checkParameterLength(const Lengths& len) const override {
-    return len.size() == 8 && len[0] > 0 && len[1] == 1 && len[2] > 0 &&
-           len[3] >= kSamplerHeaderLen && len[3] <= kSamplerHeaderLen + kSamplerMaxNamespaceLen &&
-           len[4] > 0 && len[6] > 0 && len[4] == len[7] && len[5] % len[4] == 0;
-  }
-  bool checkParameterValue(const Params& p, const Lengths& len) const override {
-    if (len[2] == 1 && p[2][0] == -1.0) {
-      // Always active sentinel.
-    } else {
-      for (unsigned long i = 0; i < len[2]; ++i) {
-        if (!is_exact_int_in(p[2][i], 0, 10000000)) return false;
-      }
-    }
-    SamplerSpecV1 spec;
-    return decode_sampler_spec(p[3], static_cast<std::size_t>(len[3]), spec);
-  }
-  unsigned long length(const Lengths&) const override { return 1; }
-  double logDensity(const double* x, jags::PDFType, const Params&, const Lengths&) const override {
-    return x[0] == 1.0 ? 0.0 : -inf;
-  }
-  void randomSample(double* x, const Params&, const Lengths&, RNG*) const override { x[0] = 1.0; }
-  void support(double* l, double* u, const Params&, const Lengths&) const override { *l = 1.0; *u = 1.0; }
-};
-
-struct Entry {
-  StochasticNode* node;
-  StochasticNode* tag;
-  SamplerSpecV1 spec;
-  int start = 0;
-
-  int id() const noexcept { return spec.site_id; }
-  SamplerRole role() const noexcept { return spec.role; }
-  int levels() const noexcept { return spec.levels; }
-  bool active(double value) const {
-    auto* levels_node = tag->parents()[2];
-    const double* p = levels_node->value(0);
-    return p[0] == -1.0 || std::find(p, p + levels_node->length(), value) != p + levels_node->length();
-  }
-  bool active(unsigned int chain) const { return active(*tag->parents()[1]->value(chain)); }
-};
-
-// Only the sampler that owns this record writes to it. History is collected
-// separately from restorable caches and never participates in proposals.
-struct Record {
-  int id;
-  SamplerMethod method;
-  int chain, dimension;
-  int warm = 0, warmAccepted = 0, proposed = 0, accepted = 0, redraws = 0, exact = 0;
-  bool fallback = false;
-  int levels = 0;
-  Vec probability;
-  Record(const Entry& e, SamplerMethod m, int c, int d)
-      : id(e.id()), method(m), chain(c + 1), dimension(d) {}
-};
-using RecordPtr = std::shared_ptr<Record>;
-static thread_local std::vector<RecordPtr> records;
-static thread_local bool capture = false;
-
 bool lookup_proposal_hook(const std::string& dist_name, bt_proposal_hook_v2& out);
+
+namespace {
 
 struct ChildPlan {
   StochasticNode* child = nullptr;
@@ -199,9 +139,19 @@ double eval_full_conditional(const ViewPlan& plan, unsigned int chain, bt_propos
   return total;
 }
 
+struct ChainScratch {
+  Vec prec;
+  Vec loading;
+  Vec offset;
+  Vec pred;
+  Vec block;
+  Vec tmp;
+};
+
 struct Kernel final : jags::Sampler {
   GraphView* view;
-  std::vector<Entry> entries;
+  ResolvedGroup group_spec;
+  std::vector<ResolvedEntry> entries;
   SamplerMethod method;
   int dimension;
   bool adapt = true;
@@ -212,22 +162,23 @@ struct Kernel final : jags::Sampler {
   std::vector<Vec> widths;
   std::vector<int> steps;
   std::vector<GaussianJointWorkspace> workspaces;
+  std::vector<ChainScratch> scratches;
   std::vector<std::unique_ptr<GraphView>> local;
   ViewPlan main_plan;
   std::vector<ViewPlan> local_plans;
 
-  Kernel(GraphView* graph, std::vector<Entry> fields, const jags::Graph& model)
-      : Sampler(graph), view(graph), entries(std::move(fields)) {
-    const auto& head = entries.front().spec;
-    method = head.method;
+  Kernel(GraphView* graph, ResolvedGroup grp, const jags::Graph& model,
+         const std::shared_ptr<std::vector<RecordPtr>>& collector)
+      : Sampler(graph), view(graph), group_spec(std::move(grp)), entries(std::move(group_spec.entries)) {
+    method = group_spec.method;
     adapt = method != SamplerMethod::kReadout && method != SamplerMethod::kGaussian;
-    corrected = head.coarse();
-    threshold = head.min_acceptance;
+    corrected = group_spec.coarse;
+    threshold = group_spec.min_acceptance;
     grid.struct_size = static_cast<uint32_t>(sizeof(bt_proposal_grid_v1));
-    grid.mean_step = head.grid_mean;
-    grid.var_step = head.grid_var;
-    grid.log_weight_step = head.grid_log_weight;
-    grid.max_rules = static_cast<int32_t>(head.max_rules);
+    grid.mean_step = group_spec.grid_mean;
+    grid.var_step = group_spec.grid_var;
+    grid.log_weight_step = group_spec.grid_log_weight;
+    grid.max_rules = static_cast<int32_t>(group_spec.max_rules);
     grid.used_surrogate = 0;
 
     dimension = 0;
@@ -236,33 +187,38 @@ struct Kernel final : jags::Sampler {
     local_plans.reserve(entries.size());
     for (auto& e : entries) {
       e.start = dimension;
-      if (method != SamplerMethod::kGaussian && e.role() == SamplerRole::kInnovation) {
+      if (method != SamplerMethod::kGaussian && e.role == SamplerRole::kInnovation) {
         local.emplace_back(new GraphView(std::vector<StochasticNode*>{e.node}, model));
         local_plans.push_back(build_view_plan(local.back().get()));
       } else {
         local.emplace_back();
         local_plans.emplace_back();
       }
-      for (unsigned long k = 0; k < e.node->length(); ++k) width.push_back(e.spec.scale);
+      for (unsigned long k = 0; k < e.node->length(); ++k) width.push_back(e.scale);
       dimension += static_cast<int>(e.node->length());
     }
-    for (unsigned int c = 0; c < jags::nchain(view); ++c) {
+    const unsigned int nch = jags::nchain(view);
+    const bool needs_gauss_ws = (method == SamplerMethod::kGaussian ||
+                                 method == SamplerMethod::kLocation ||
+                                 method == SamplerMethod::kCluster ||
+                                 method == SamplerMethod::kBias);
+    for (unsigned int c = 0; c < nch; ++c) {
       widths.push_back(width);
-      if (method == SamplerMethod::kGaussian || method == SamplerMethod::kLocation ||
-          method == SamplerMethod::kCluster || method == SamplerMethod::kBias) {
+      if (needs_gauss_ws) {
         workspaces.emplace_back();
+        scratches.emplace_back();
       }
       steps.push_back(0);
       int directions = 0;
       for (auto const& e : entries) directions += std::max(1, static_cast<int>(e.node->length()) - 1);
-      auto record = std::make_shared<Record>(entries.front(), method, static_cast<int>(c), directions);
+      auto record = std::make_shared<Record>(entries.front().id(), method, static_cast<int>(c), directions);
       reports.push_back(record);
-      if (capture) records.push_back(record);
+      if (collector) collector->push_back(record);
     }
   }
 
   std::string name() const override {
-    return entries.front().spec.qualified_method_name();
+    return qualified_method_name(group_spec.ns_prefix, method);
   }
   bool isAdaptive() const override {
     return method != SamplerMethod::kGaussian && method != SamplerMethod::kReadout;
@@ -316,72 +272,67 @@ struct Kernel final : jags::Sampler {
   }
 
   void gaussian(Vec& x, unsigned int chain, RNG& rng) {
+    if (!group_spec.gaussian) throw std::runtime_error("Missing GaussianJoint plan");
+    const auto& gp = *group_spec.gaussian;
     auto& workspace = workspaces.at(chain);
-    auto& parents = entries.front().tag->parents();
-    const std::uint64_t n_obs = static_cast<std::uint64_t>(parents[4]->length());
-    const std::uint64_t x_len = static_cast<std::uint64_t>(parents[5]->length());
-    if (n_obs == 0 || x_len % n_obs != 0) throw std::runtime_error("Invalid Gaussian design");
-    const std::uint64_t p_u64 = x_len / n_obs;
-    if (p_u64 < 1 || p_u64 > static_cast<std::uint64_t>(entries.size()) ||
+    auto& scratch = scratches.at(chain);
+    const std::size_t p = gp.p;
+    const std::size_t m = gp.m;
+    if (p == 0 || static_cast<int>(p + m) > dimension ||
         dimension != static_cast<int>(entries.size())) {
       throw std::runtime_error("Invalid Gaussian coefficient layout");
     }
-    const int p = static_cast<int>(p_u64);
-    int m = 0;
-    std::vector<int> group(p);
-    Vec mean(p), sd(p);
-    for (int j = 0; j < p; ++j) {
-      const auto& sp = entries[j].spec;
-      if (sp.tag != PayloadTag::kGaussianCoef) {
-        throw std::runtime_error("Invalid Gaussian coefficient declaration");
-      }
-      mean[j] = sp.payload[0];
-      sd[j] = sp.payload[1];
-      group[j] = static_cast<int>(sp.payload[2]);
-      if (group[j] < 0 || group[j] > dimension - p || !(sd[j] > 0.0)) {
-        throw std::runtime_error("Invalid Gaussian group");
-      }
-      m = std::max(m, group[j]);
-    }
-    if (p + m > dimension) throw std::runtime_error("Invalid Gaussian indicator layout");
     std::vector<int> gates(m);
-    Vec prob(m);
-    for (int j = 0; j < m; ++j) {
-      const auto& sp = entries[j + p].spec;
-      if (sp.tag != PayloadTag::kGaussianGate) {
-        throw std::runtime_error("Invalid Gaussian indicator declaration");
-      }
-      prob[j] = sp.payload[0];
+    for (std::size_t j = 0; j < m; ++j) {
       gates[j] = static_cast<int>(x[j + p]);
     }
-    GaussianJointData data{
-        static_cast<std::size_t>(n_obs), static_cast<std::size_t>(p), static_cast<std::size_t>(m),
-        parents[4]->value(chain), parents[5]->value(chain), parents[6]->value(chain),
-        parents[7]->value(chain), mean.data(), sd.data(), group.data()};
     int last = dimension;
-    while (last > p + m && entries[last - 1].role() == SamplerRole::kInnovation) --last;
+    while (last > static_cast<int>(p + m) && entries[last - 1].role == SamplerRole::kInnovation) --last;
     const bool clustered = last < dimension;
-    if (static_cast<std::uint64_t>(parents[6]->length()) != n_obs * (clustered ? 3ULL : 1ULL)) {
+    if (clustered != gp.clustered) {
       throw std::runtime_error("Mismatched Gaussian cluster declaration");
     }
-    const double* loading = data.precision + data.n;
-    if (clustered) workspace.clusters.initialize(loading + data.n, data.n, static_cast<std::size_t>(dimension - last));
-    auto marginal = [&]() {
-      return clustered ? workspace.clusters.integrate(data, loading) : data;
+    if (clustered) {
+      workspace.clusters.initialize(gp.membership.data(), gp.n, static_cast<std::size_t>(dimension - last));
+    }
+
+    // Refresh owned buffers on every evaluation after any setValue().
+    auto refresh_base = [&]() -> GaussianJointData {
+      gp.prec_ref.read(chain, scratch.prec);
+      if (scratch.prec.size() != gp.n) throw std::runtime_error("Mismatched Gaussian precision length");
+      if (!gp.offset_ref.empty()) {
+        gp.offset_ref.read(chain, scratch.offset);
+        if (scratch.offset.size() != gp.n) throw std::runtime_error("Mismatched Gaussian offset length");
+        for (std::size_t i = 0; i < gp.n; ++i) scratch.offset[i] += gp.fixed_offset[i];
+      } else {
+        scratch.offset = gp.fixed_offset;
+      }
+      if (clustered) {
+        gp.loading_ref.read(chain, scratch.loading);
+        if (scratch.loading.size() != gp.n) throw std::runtime_error("Mismatched Gaussian loading length");
+      }
+      return GaussianJointData{
+          gp.n, gp.p, gp.m, gp.y.data(), gp.X.data(), scratch.prec.data(),
+          scratch.offset.data(), gp.mean.data(), gp.sd.data(), gp.group.data()};
     };
-    for (int j = p + m; j < last; ++j) {
+    auto marginal = [&]() -> GaussianJointData {
+      GaussianJointData d = refresh_base();
+      return clustered ? workspace.clusters.integrate(d, scratch.loading.data()) : d;
+    };
+
+    for (int j = static_cast<int>(p + m); j < last; ++j) {
       auto& e = entries[j];
       auto collapsed = [&]() {
         return gaussian_collapsed(marginal(), gates.data(), workspace) + e.node->logDensity(chain, jags::PDF_FULL);
       };
-      if (e.role() == SamplerRole::kIndicator) {
+      if (e.role == SamplerRole::kIndicator) {
         x[j] = 0.0; view->setValue(x, chain);
         double off = collapsed();
         x[j] = 1.0; view->setValue(x, chain);
         double on = collapsed();
         if (!std::isfinite(off - on)) throw std::runtime_error("Unresolved Gaussian scale odds");
         if (rng.uniform() >= 1.0 / (1.0 + std::exp(off - on))) { x[j] = 0.0; view->setValue(x, chain); }
-      } else if (e.role() == SamplerRole::kSpread) {
+      } else if (e.role == SamplerRole::kSpread) {
         if (!e.active(chain)) {
           e.node->randomSample(&rng, chain);
           x[j] = e.node->value(chain)[0]; view->setValue(x, chain);
@@ -395,30 +346,33 @@ struct Kernel final : jags::Sampler {
         throw std::runtime_error("Unexpected Gaussian scale coordinate");
       }
     }
-    gaussian_joint_update(marginal(), prob.data(), gates.data(), x.data(), rng, workspace);
-    if (clustered) workspace.clusters.restore(data, loading, gates.data(), x.data(), x.data() + last, rng);
-    for (int j = 0; j < m; ++j) x[j + p] = static_cast<double>(gates[j]);
+    gaussian_joint_update(marginal(), gp.inclusion.data(), gates.data(), x.data(), rng, workspace);
+    if (clustered) {
+      GaussianJointData base = refresh_base();
+      workspace.clusters.restore(base, scratch.loading.data(), gates.data(), x.data(), x.data() + last, rng);
+    }
+    for (std::size_t j = 0; j < m; ++j) x[j + p] = static_cast<double>(gates[j]);
     view->setValue(x, chain);
   }
 
   // At a branch switch translate the active intercept to keep the
   // average bias-adjusted predictor constant. The change of variables
   // has unit Jacobian. Sample in this coordinate by exact enumeration.
-  void finite(Vec& x, const Entry& indicator, unsigned int chain, RNG& rng, Record& report,
+  void finite(Vec& x, const ResolvedEntry& indicator, unsigned int chain, RNG& rng, Record& report,
               bt_proposal_grid_v1* active_grid = nullptr) {
-    const int first = indicator.role() == SamplerRole::kBranch ? 1 : 0;
-    const int k = indicator.levels(), j = indicator.start;
-    const Entry* intercept = nullptr;
+    const int first = indicator.role == SamplerRole::kBranch ? 1 : 0;
+    const int k = indicator.levels, j = indicator.start;
+    const ResolvedEntry* intercept = nullptr;
     auto shift = [&](double branch) {
       double result = 0.0;
       for (auto const& e : entries) {
-        if (e.role() == SamplerRole::kSlope && e.active(branch)) result += x[e.start] * e.spec.shift;
+        if (e.role == SamplerRole::kSlope && e.active(branch)) result += x[e.start] * e.shift;
       }
       return result;
     };
     if (first == 1 && method != SamplerMethod::kReadout) {
       for (auto const& e : entries) {
-        if (e.role() == SamplerRole::kIntercept && e.active(chain) && !jags::isBounded(e.node) &&
+        if (e.role == SamplerRole::kIntercept && e.active(chain) && !jags::isBounded(e.node) &&
             e.node->distribution()->name() == "dnorm") {
           intercept = &e;
         }
@@ -428,74 +382,152 @@ struct Kernel final : jags::Sampler {
     struct Transport { int i; double closed, open; };
     std::vector<Transport> moves;
     double jacobian = 0.0;
-    if (!first && indicator.spec.has_working_chart() && rng.uniform() < 0.8) {
-      auto& parents = indicator.tag->parents();
-      const std::uint64_t n_u64 = static_cast<std::uint64_t>(parents[4]->length());
-      const std::uint64_t x_len = static_cast<std::uint64_t>(parents[5]->length());
-      if (n_u64 == 0 || x_len % n_u64 != 0) throw std::runtime_error("Invalid working design");
-      const int n = static_cast<int>(n_u64);
-      const int p = static_cast<int>(x_len / n_u64);
+    if (!first && indicator.working && indicator.working->kind != WorkingChartKind::kNone && rng.uniform() < 0.8) {
+      const auto& wc = *indicator.working;
+      auto& w = workspaces.at(chain);
+      auto& scratch = scratches.at(chain);
+      const std::size_t n = wc.n;
+      const std::size_t p = wc.p;
+      if (n == 0 || p == 0) throw std::runtime_error("Invalid working design");
       std::vector<int> index(p, -1), group(p, 0);
-      Vec mean(p), sd(p), offset(parents[7]->value(chain), parents[7]->value(chain) + n);
-      const double* X = parents[5]->value(chain);
+      Vec mean(p), sd(p);
       for (const auto& e : entries) {
-        if (e.spec.tag != PayloadTag::kTransportCoef || e.tag->parents()[1] != indicator.node) continue;
-        const int col = static_cast<int>(e.spec.payload[2]) - 1;
-        if (col < 0 || col >= p || index[col] != -1 || !(e.spec.payload[1] > 0.0)) {
+        if (!e.transport.active || e.gate != indicator.node) continue;
+        const int col = e.transport.col - 1;
+        if (col < 0 || col >= static_cast<int>(p) || index[col] != -1 || !(e.transport.sd > 0.0)) {
           throw std::runtime_error("Invalid slab coordinate");
         }
         index[col] = e.start;
-        mean[col] = e.spec.payload[0];
-        sd[col] = e.spec.payload[1];
-        if (x[j] == 1.0) {
-          for (int h = 0; h < n; ++h) offset[h] -= X[h + static_cast<std::size_t>(col) * n] * x[e.start];
-        }
+        mean[col] = e.transport.mean;
+        sd[col] = e.transport.sd;
       }
       if (std::find(index.begin(), index.end(), -1) != index.end()) {
         throw std::runtime_error("Missing slab coordinate");
       }
-      GaussianJointData data{
-          static_cast<std::size_t>(n), static_cast<std::size_t>(p), 0, parents[4]->value(chain), X,
-          parents[6]->value(chain), offset.data(), mean.data(), sd.data(), group.data()};
-      auto& w = workspaces.at(chain);
-      std::vector<int> innovations;
-      const double* loading = data.precision + n;
-      if (indicator.spec.tag == PayloadTag::kWorkingCluster) {
-        for (const auto& e : entries) {
-          if (e.role() == SamplerRole::kInnovation) innovations.push_back(e.start);
+
+      // Build current offset from informative predictor node or fixed-effect design.
+      if (wc.pred_mode == PredictorMode::kFixedDesign) {
+        scratch.offset.assign(n, 0.0);
+        const std::size_t p_all = wc.fixed_design_terms.size();
+        for (std::size_t col = 0; col < p_all; ++col) {
+          const auto& term = wc.fixed_design_terms[col];
+          const double beta = term.is_fixed ? term.fixed_value : term.node.read_scalar(chain);
+          if (beta != 0.0) {
+            for (std::size_t h = 0; h < n; ++h) {
+              scratch.offset[h] += wc.fixed_design_X[h + col * n] * beta;
+            }
+          }
         }
-        w.clusters.initialize(loading + n, static_cast<std::size_t>(n), innovations.size());
-        for (int i = 0; i < n; ++i) offset[i] -= loading[i] * x[innovations[w.clusters.owner[i]]];
-        data = w.clusters.integrate(data, loading);
-      } else if (indicator.spec.tag == PayloadTag::kWorkingBlock) {
-        w.whiten.apply(data, parents[6]->value(chain), static_cast<std::size_t>(parents[6]->length()));
+      } else {
+        wc.predictor_ref.read(chain, scratch.pred);
+        if (wc.rows.empty()) {
+          if (scratch.pred.size() != n) throw std::runtime_error("Mismatched working predictor length");
+          scratch.offset = scratch.pred;
+        } else {
+          scratch.offset.resize(n);
+          for (std::size_t h = 0; h < n; ++h) {
+            const int r_idx = wc.rows[h] - 1;
+            if (r_idx < 0 || static_cast<std::size_t>(r_idx) >= scratch.pred.size()) {
+              throw std::runtime_error("Working predictor row index out of range");
+            }
+            scratch.offset[h] = scratch.pred[static_cast<std::size_t>(r_idx)];
+          }
+        }
       }
+      if (x[j] == 1.0) {
+        for (std::size_t col = 0; col < p; ++col) {
+          for (std::size_t h = 0; h < n; ++h) {
+            scratch.offset[h] -= wc.X[h + col * n] * x[index[col]];
+          }
+        }
+      }
+
+      GaussianJointData data{
+          n, p, 0, wc.y.data(), wc.X.data(), nullptr, scratch.offset.data(),
+          mean.data(), sd.data(), group.data()};
+      std::vector<int> innovations;
+      const bool is_cluster_chart = (wc.kind == WorkingChartKind::kClusterPrec ||
+                                     wc.kind == WorkingChartKind::kClusterBlock1x1);
+      if (wc.kind == WorkingChartKind::kScalarPrec) {
+        wc.prec_ref.read(chain, scratch.prec);
+        for (std::size_t h = 0; h < n; ++h) scratch.prec[h] *= wc.weight[h];
+        data.precision = scratch.prec.data();
+      } else if (wc.kind == WorkingChartKind::kScalarSeSpread) {
+        scratch.prec.resize(n);
+        if (wc.use_spread) wc.spread_ref.read(chain, scratch.tmp);
+        for (std::size_t h = 0; h < n; ++h) {
+          const double sp = wc.use_spread ? (wc.spread_ref.len == 1 ? scratch.tmp[0] : scratch.tmp[h]) : 0.0;
+          const double v = wc.se[h] * wc.se[h] + sp * sp;
+          scratch.prec[h] = wc.weight[h] / v;
+        }
+        data.precision = scratch.prec.data();
+      } else if (wc.kind == WorkingChartKind::kClusterPrec) {
+        wc.prec_ref.read(chain, scratch.prec);
+        for (std::size_t h = 0; h < n; ++h) scratch.prec[h] *= wc.weight[h];
+        wc.loading_ref.read(chain, scratch.loading);
+        data.precision = scratch.prec.data();
+      } else if (wc.kind == WorkingChartKind::kClusterBlock1x1) {
+        scratch.prec.resize(n);
+        for (std::size_t h = 0; h < n; ++h) {
+          const double v11 = wc.cov_blocks[h].read_scalar(chain);
+          scratch.prec[h] = wc.weight[h] / v11;
+        }
+        wc.loading_ref.read(chain, scratch.loading);
+        data.precision = scratch.prec.data();
+      } else if (wc.kind == WorkingChartKind::kBlockFixedChol) {
+        w.whiten.apply(data, wc.fixed_chol.data(), wc.fixed_chol.size());
+      } else if (wc.kind == WorkingChartKind::kBlockDynamicCov) {
+        scratch.block.clear();
+        for (std::size_t h = 0; h < wc.cov_blocks.size(); ++h) {
+          const int sz = wc.block_sizes[h];
+          scratch.block.push_back(static_cast<double>(sz));
+          wc.cov_blocks[h].read(chain, scratch.tmp);
+          if (scratch.tmp.size() != static_cast<std::size_t>(sz) * static_cast<std::size_t>(sz)) {
+            throw std::runtime_error("Mismatched working covariance block size");
+          }
+          scratch.block.insert(scratch.block.end(), scratch.tmp.begin(), scratch.tmp.end());
+        }
+        w.whiten.apply(data, scratch.block.data(), scratch.block.size());
+      } else {
+        throw std::runtime_error("Unknown working chart kind");
+      }
+
+      if (is_cluster_chart) {
+        for (const auto& e : entries) {
+          if (e.role == SamplerRole::kInnovation) innovations.push_back(e.start);
+        }
+        w.clusters.initialize(wc.membership.data(), n, innovations.size());
+        for (std::size_t i = 0; i < n; ++i) {
+          scratch.offset[i] -= scratch.loading[i] * x[innovations[w.clusters.owner[i]]];
+        }
+        data = w.clusters.integrate(data, scratch.loading.data());
+      }
+
       gaussian_detail::prepare(data, w);
       gaussian_detail::condition(data, w, w.current);
       auto& fit = w.current;
       Vec z(p);
       if (x[j] == 0.0) {
-        for (int col = 0; col < p; ++col) z[col] = (x[index[col]] - mean[col]) / sd[col];
+        for (std::size_t col = 0; col < p; ++col) z[col] = (x[index[col]] - mean[col]) / sd[col];
         gaussian_detail::solve_transpose(fit, z);
-        for (int col = 0; col < p; ++col) {
+        for (std::size_t col = 0; col < p; ++col) {
           moves.push_back({index[col], x[index[col]], mean[col] + w.scale[col] * (fit.mode[col] + z[col])});
         }
       } else {
-        for (int col = 0; col < p; ++col) z[col] = (x[index[col]] - mean[col]) / w.scale[col] - fit.mode[col];
-        for (int col = 0; col < p; ++col) {
+        for (std::size_t col = 0; col < p; ++col) z[col] = (x[index[col]] - mean[col]) / w.scale[col] - fit.mode[col];
+        for (std::size_t col = 0; col < p; ++col) {
           double prior = 0.0;
-          for (int h = col; h < p; ++h) prior += fit.lower[h * p + col] * z[h];
+          for (std::size_t h = col; h < p; ++h) prior += fit.lower[h * p + col] * z[h];
           moves.push_back({index[col], mean[col] + sd[col] * prior, x[index[col]]});
         }
       }
-      for (int col = 0; col < p; ++col) jacobian -= w.log_scale[col] + std::log(fit.lower[col * p + col]);
+      for (std::size_t col = 0; col < p; ++col) jacobian -= w.log_scale[col] + std::log(fit.lower[col * p + col]);
       if (!innovations.empty()) {
-        Vec shift_vec(innovations.size());
-        const double* precision = parents[6]->value(chain);
-        for (int i = 0; i < n; ++i) {
+        Vec shift_vec(innovations.size(), 0.0);
+        for (std::size_t i = 0; i < n; ++i) {
           double delta = 0.0;
-          for (int col = 0; col < p; ++col) delta += X[i + static_cast<std::size_t>(col) * n] * moves[col].open;
-          shift_vec[w.clusters.owner[i]] -= loading[i] * precision[i] * delta;
+          for (std::size_t col = 0; col < p; ++col) delta += wc.X[i + col * n] * moves[col].open;
+          shift_vec[w.clusters.owner[i]] -= scratch.loading[i] * scratch.prec[i] * delta;
         }
         for (std::size_t col = 0; col < innovations.size(); ++col) {
           const int id = innovations[col];
@@ -522,7 +554,7 @@ struct Kernel final : jags::Sampler {
     if (!(mass > 0.0)) throw std::runtime_error("Invalid finite sampler probabilities");
     if (method == SamplerMethod::kReadout && !adapt) {
       report.levels = k;
-      for (double p : lp) report.probability.push_back(p / mass);
+      for (double p_val : lp) report.probability.push_back(p_val / mass);
     }
     double u = rng.uniform() * mass;
     int selected = 0;
@@ -542,7 +574,7 @@ struct Kernel final : jags::Sampler {
     bool directional = together && entries.size() > 1;
     bool simplex = false, sparse = false;
     for (auto const& e : entries) {
-      if (e.levels()) continue;
+      if (e.levels) continue;
       e.node->support(lo.data() + e.start, hi.data() + e.start, e.node->length(), chain);
       if (e.node->length() > 1) {
         simplex = true;
@@ -596,11 +628,9 @@ struct Kernel final : jags::Sampler {
     for (int i : order) {
       auto const& e = entries[i];
       const int j = e.start, size = static_cast<int>(e.node->length());
-      if (e.levels()) { finite(x, e, chain, rng, report, active_grid); continue; }
+      if (e.levels) { finite(x, e, chain, rng, report, active_grid); continue; }
       if (!e.active(chain)) {
-        // Only skip the likelihood ratio when the compiler explicitly marked
-        // inactive draws as likelihood-invariant.
-        const bool invariant = e.spec.inactive_likelihood_invariant();
+        const bool invariant = e.inactive_likelihood_invariant;
         const double start = invariant ? 0.0 : eval_likelihood(main_plan, chain, active_grid);
         e.node->randomSample(&rng, chain);
         Vec next = x;
@@ -651,7 +681,7 @@ struct Kernel final : jags::Sampler {
     entries[0].node->support(&l, &u, 1, chain);
     if (!(y[0] > l && y[0] < u)) return;
     int innovations = 0;
-    for (const auto& e : entries) if (e.role() == SamplerRole::kInnovation) {
+    for (const auto& e : entries) if (e.role == SamplerRole::kInnovation) {
       y[e.start] *= std::exp(-t);
       ++innovations;
     }
@@ -663,21 +693,20 @@ struct Kernel final : jags::Sampler {
   }
 
   void orbit(Vec& x, unsigned int chain, RNG& rng, Record& report) {
-    const auto& root = entries.front().spec;
-    if (root.tag != PayloadTag::kOrbitRoot) throw std::runtime_error("Invalid orbit root declaration");
+    if (!entries.front().orbit.is_root) throw std::runtime_error("Invalid orbit root declaration");
     std::vector<int> open;
     Vec alpha;
     for (int j = 1; j < dimension; ++j) {
-      if (entries[j].spec.tag != PayloadTag::kOrbitAmount) {
+      if (entries[j].orbit.is_root || !(entries[j].orbit.alpha > 0.0)) {
         throw std::runtime_error("Invalid orbit amount declaration");
       }
-      const double flag = entries[j].tag->parents()[1]->value(chain)[0];
+      const double flag = entries[j].gate ? entries[j].gate->value(chain)[0] : 1.0;
       if (flag != 0.0 && flag != 1.0) throw std::runtime_error("Invalid budget gate");
       open.push_back(static_cast<int>(flag));
-      alpha.push_back(entries[j].spec.payload[0]);
+      alpha.push_back(entries[j].orbit.alpha);
     }
     Vec proposal = x;
-    if (!orbit_proposal(proposal, open, root.payload[0], root.payload[1], alpha, rng)) return;
+    if (!orbit_proposal(proposal, open, entries.front().orbit.a, entries.front().orbit.b, alpha, rng)) return;
     const double initial = view->logLikelihood(chain);
     view->setValue(proposal, chain);
     const double change = view->logLikelihood(chain) - initial;
@@ -694,8 +723,8 @@ struct Kernel final : jags::Sampler {
     if (method == SamplerMethod::kGaussian) { gaussian(x, chain, *rng); return; }
     Vec before = x;
     bool screen = corrected && !report.fallback && main_plan.any_hook;
-    if (screen && entries.front().tag->parents()[2]->value(0)[0] != -1.0 &&
-        std::all_of(entries.begin(), entries.end(), [&](const Entry& e) { return !e.active(chain); })) {
+    if (screen && !entries.front().active_levels.empty() &&
+        std::all_of(entries.begin(), entries.end(), [&](const ResolvedEntry& e) { return !e.active(chain); })) {
       screen = false;
     }
     const double start = screen ? view->logFullConditional(chain) : 0.0;
@@ -737,139 +766,144 @@ struct Kernel final : jags::Sampler {
   }
 };
 
-struct Factory final : jags::SamplerFactory {
-  std::string name() const override { return "BayesTools::Declarations"; }
-  std::vector<jags::Sampler*> makeSamplers(std::list<StochasticNode*> const& nodes,
-                                           jags::Graph const& graph) const override {
-    std::map<int, std::vector<Entry>> groups;
-    for (auto* node : nodes) {
-      for (auto* child : *node->stochasticChildren()) {
-        if (!graph.contains(child) || !dynamic_cast<Marker const*>(child->distribution()) ||
-            child->parents()[0] != node || !jags::isObserved(child)) continue;
-        auto& p = child->parents();
-        if (!p[2]->isFixed() || !p[3]->isFixed()) {
-          throw std::runtime_error("Sampling declarations must be fixed");
-        }
-        SamplerSpecV1 spec;
-        if (!decode_sampler_spec(p[3]->value(0), static_cast<std::size_t>(p[3]->length()), spec)) {
-          throw std::runtime_error("Invalid sampler declaration");
-        }
-        const std::uint64_t len4 = static_cast<std::uint64_t>(p[4]->length());
-        const std::uint64_t len6 = static_cast<std::uint64_t>(p[6]->length());
-        if (spec.tag == PayloadTag::kWorkingCluster && 3ULL * len4 != len6) {
-          throw std::runtime_error("Mismatched Gaussian cluster loadings");
-        }
-        if (spec.tag != PayloadTag::kWorkingBlock && spec.tag != PayloadTag::kWorkingCluster &&
-            len4 != len6 && !(spec.method == SamplerMethod::kGaussian && 3ULL * len4 == len6)) {
-          throw std::runtime_error("Mismatched Gaussian observation precisions");
-        }
-        if (spec.has_working_chart() &&
-            (spec.levels != 2 ||
-             (spec.method != SamplerMethod::kLocation &&
-              spec.method != SamplerMethod::kCluster &&
-              spec.method != SamplerMethod::kBias))) {
-          throw std::runtime_error("Unsupported Gaussian gate working chart");
-        }
-        if (spec.method == SamplerMethod::kOrbit && node->length() != 1) {
-          throw std::runtime_error("A variance budget requires scalar coordinates");
-        }
-        if ((spec.levels > 0) != node->isDiscreteValued() ||
-            (node->length() > 1 && node->distribution()->name() != "ddirch")) {
-          throw std::runtime_error("The declared sampling coordinate has the wrong support");
-        }
-        if (spec.levels > 0) {
-          if (node->length() != 1) {
-            throw std::runtime_error("A finite discrete sampler requires a scalar node");
-          }
-          double lo = 0.0, hi = 0.0;
-          node->support(&lo, &hi, 1, 0);
-          const double expected_lo = (spec.role == SamplerRole::kBranch) ? 1.0 : 0.0;
-          const double expected_hi = expected_lo + static_cast<double>(spec.levels - 1);
-          if (!std::isfinite(lo) || !std::isfinite(hi) || lo != expected_lo || hi != expected_hi) {
-            throw std::runtime_error("Declared finite sampler levels do not match node support");
-          }
-        }
-        groups[spec.group_id].push_back(Entry{node, child, std::move(spec), 0});
+void validate_group_in_graph(const ResolvedGroup& grp, const jags::Graph& graph) {
+  if (grp.gaussian) {
+    grp.gaussian->prec_ref.validate_informative(graph);
+    if (!grp.gaussian->loading_ref.empty()) grp.gaussian->loading_ref.validate_informative(graph);
+    if (!grp.gaussian->offset_ref.empty()) grp.gaussian->offset_ref.validate_informative(graph);
+  }
+  for (const auto& e : grp.entries) {
+    if (e.gate && !e.gate->isFixed() && !graph.contains(const_cast<jags::Node*>(e.gate))) {
+      throw std::runtime_error("Sampler gate node is not in the informative JAGS graph");
+    }
+    if (grp.method == SamplerMethod::kOrbit && e.node->length() != 1) {
+      throw std::runtime_error("A variance budget requires scalar coordinates");
+    }
+    if ((e.levels > 0) != e.node->isDiscreteValued() ||
+        (e.node->length() > 1 && e.node->distribution()->name() != "ddirch")) {
+      throw std::runtime_error("The declared sampling coordinate has the wrong support");
+    }
+    if (e.levels > 0) {
+      if (e.node->length() != 1) {
+        throw std::runtime_error("A finite discrete sampler requires a scalar node");
+      }
+      double lo = 0.0, hi = 0.0;
+      e.node->support(&lo, &hi, 1, 0);
+      const double expected_lo = (e.role == SamplerRole::kBranch) ? 1.0 : 0.0;
+      const double expected_hi = expected_lo + static_cast<double>(e.levels - 1);
+      if (!std::isfinite(lo) || !std::isfinite(hi) || lo != expected_lo || hi != expected_hi) {
+        throw std::runtime_error("Declared finite sampler levels do not match node support");
       }
     }
-    std::vector<jags::Sampler*> out;
-    try {
-      for (auto& pair : groups) {
-        auto& group = pair.second;
-        if (group.size() != static_cast<std::size_t>(group.front().spec.group_size)) {
-          throw std::runtime_error("Incomplete sampler declaration for group " + std::to_string(pair.first));
+    if (e.working && e.working->kind != WorkingChartKind::kNone) {
+      const auto& wc = *e.working;
+      if (wc.pred_mode == PredictorMode::kNode) {
+        wc.predictor_ref.validate_informative(graph);
+      } else {
+        for (const auto& term : wc.fixed_design_terms) {
+          if (!term.is_fixed) term.node.validate_informative(graph);
         }
-        for (auto const& e : group) {
-          if (e.spec.method != group.front().spec.method ||
-              e.spec.group_size != group.front().spec.group_size ||
-              e.spec.ns_prefix != group.front().spec.ns_prefix ||
-              e.spec.coarse() != group.front().spec.coarse()) {
-            throw std::runtime_error("Inconsistent block membership");
-          }
-        }
-        std::sort(group.begin(), group.end(), [](auto const& a, auto const& b) { return a.id() < b.id(); });
-        std::vector<StochasticNode*> block;
-        block.reserve(group.size());
-        for (auto& e : group) block.push_back(e.node);
-        auto* graphView = new GraphView(block, graph);
-        out.push_back(new Kernel(graphView, std::move(group), graph));
       }
-    } catch (...) {
-      for (auto* sampler : out) delete sampler;
-      throw;
+      if (!wc.prec_ref.empty()) wc.prec_ref.validate_informative(graph);
+      if (!wc.spread_ref.empty()) wc.spread_ref.validate_informative(graph);
+      if (!wc.loading_ref.empty()) wc.loading_ref.validate_informative(graph);
+      for (const auto& b : wc.cov_blocks) b.validate_informative(graph);
     }
-    return out;
   }
-};
-
-class SamplerModule final : public jags::Module {
-public:
-  SamplerModule() : jags::Module("BayesTools") {
-    insert(new Marker);
-    insert(new Factory);
-  }
-  ~SamplerModule() override {
-    unload();
-    for (auto* factory : samplerFactories()) delete factory;
-    for (auto* distribution : distributions()) delete distribution;
-  }
-};
-static SamplerModule module;
-}  // namespace bt
-
-#define R_NO_REMAP
-#include <Rinternals.h>
-
-extern "C" SEXP bt_sampler_report(SEXP reset) {
-  if (reset == R_NilValue) { bt::records.clear(); bt::capture = false; return R_NilValue; }
-  if (TYPEOF(reset) != LGLSXP || XLENGTH(reset) != 1 || LOGICAL(reset)[0] == NA_LOGICAL) {
-    Rf_error("Invalid sampler report request");
-  }
-  if (LOGICAL(reset)[0]) { bt::records.clear(); bt::capture = true; return R_NilValue; }
-  SEXP result = PROTECT(Rf_allocVector(VECSXP, static_cast<R_xlen_t>(bt::records.size())));
-  for (std::size_t k = 0; k < bt::records.size(); ++k) {
-    auto& s = *bt::records[k];
-    SEXP entry = PROTECT(Rf_allocVector(VECSXP, 3));
-    SEXP meta = PROTECT(Rf_allocVector(REALSXP, 11));
-    double fields[] = {
-        static_cast<double>(s.id), static_cast<double>(s.chain), static_cast<double>(s.dimension),
-        static_cast<double>(s.warm), static_cast<double>(s.warmAccepted), static_cast<double>(s.proposed),
-        static_cast<double>(s.accepted), static_cast<double>(s.fallback), static_cast<double>(s.redraws),
-        static_cast<double>(s.exact), static_cast<double>(s.levels)};
-    std::copy_n(fields, 11, REAL(meta));
-    SET_VECTOR_ELT(entry, 0, meta);
-    SET_VECTOR_ELT(entry, 1, Rf_mkString(bt::kMethodNames[static_cast<int>(s.method)]));
-    if (s.levels) {
-      SEXP trace = PROTECT(Rf_allocMatrix(REALSXP, s.levels, static_cast<int>(s.probability.size() / s.levels)));
-      std::copy(s.probability.begin(), s.probability.end(), REAL(trace));
-      SET_VECTOR_ELT(entry, 2, trace);
-      UNPROTECT(1);
-    }
-    SET_VECTOR_ELT(result, static_cast<R_xlen_t>(k), entry);
-    UNPROTECT(2);
-  }
-  bt::records.clear();
-  bt::capture = false;
-  UNPROTECT(1);
-  return result;
 }
+
+// Empty JAGS module preserved so rjags::load.module("BayesTools", ...) remains
+// a clean no-op for any downstream caller. Exposes zero distributions/factories.
+class BayesToolsModule final : public jags::Module {
+public:
+  BayesToolsModule() : jags::Module("BayesTools") {}
+  ~BayesToolsModule() override { unload(); }
+};
+static BayesToolsModule bt_jags_module;
+
+}  // namespace
+
+ScopedPlanFactory::ScopedPlanFactory(ResolvedPlan plan,
+                                     std::shared_ptr<std::vector<RecordPtr>> collector,
+                                     unsigned int nchain)
+    : plan_(std::move(plan)), collector_(std::move(collector)), nchain_(nchain) {
+  for (const auto& g : plan_.groups) {
+    if (!g.prior_only) has_informative_groups_ = true;
+  }
+  jags::Model::samplerFactories().push_front(this);
+  installed_ = true;
+}
+
+ScopedPlanFactory::~ScopedPlanFactory() {
+  if (installed_) {
+    jags::Model::samplerFactories().remove(this);
+    installed_ = false;
+  }
+}
+
+std::vector<jags::Sampler*> ScopedPlanFactory::makeSamplers(
+    std::list<StochasticNode*> const& nodes,
+    jags::Graph const& graph) const {
+  auto* self = const_cast<ScopedPlanFactory*>(this);
+  if (self->consumed_ || !has_informative_groups_) return {};
+
+  std::unordered_set<const StochasticNode*> available(nodes.begin(), nodes.end());
+  for (const auto& grp : self->plan_.groups) {
+    if (grp.prior_only) continue;
+    for (const auto& e : grp.entries) {
+      if (!available.count(e.node)) {
+        throw std::runtime_error("Declared sampler target was not available in the JAGS sampling graph");
+      }
+    }
+    validate_group_in_graph(grp, graph);
+  }
+
+  std::vector<std::unique_ptr<jags::Sampler>> built;
+  built.reserve(self->plan_.groups.size());
+  for (auto& grp : self->plan_.groups) {
+    if (grp.prior_only) continue;
+    std::sort(grp.entries.begin(), grp.entries.end(),
+              [](const ResolvedEntry& a, const ResolvedEntry& b) { return a.id() < b.id(); });
+    std::vector<StochasticNode*> block;
+    block.reserve(grp.entries.size());
+    for (const auto& e : grp.entries) block.push_back(e.node);
+    built.emplace_back(new Kernel(new GraphView(block, graph), std::move(grp), graph, collector_));
+  }
+  self->consumed_ = true;
+  std::vector<jags::Sampler*> out;
+  out.reserve(built.size());
+  for (auto& s : built) out.push_back(s.release());
+  return out;
+}
+
+void ScopedPlanFactory::emit_prior_only_records() {
+  if (!collector_) return;
+  for (const auto& grp : plan_.groups) {
+    if (!grp.prior_only || grp.entries.empty()) continue;
+    int directions = 0;
+    for (const auto& e : grp.entries) {
+      directions += std::max(1, static_cast<int>(e.node->length()) - 1);
+    }
+    for (unsigned int c = 0; c < nchain_; ++c) {
+      auto rec = std::make_shared<Record>(grp.entries.front().id(), grp.method,
+                                          static_cast<int>(c), directions);
+      rec->prior_only = true;
+      if (grp.method == SamplerMethod::kReadout) {
+        if (grp.prior_probs.empty() || static_cast<int>(grp.prior_probs.size()) != grp.entries.front().levels) {
+          throw std::runtime_error("Prior-only FiniteReadout requires declared prior probabilities");
+        }
+        rec->levels = grp.entries.front().levels;
+        rec->prior_probs = grp.prior_probs;
+      }
+      collector_->push_back(std::move(rec));
+    }
+  }
+}
+
+void ScopedPlanFactory::verify_complete() const {
+  if (has_informative_groups_ && !consumed_) {
+    throw std::runtime_error("Declared sampler plan was not consumed during JAGS initialization");
+  }
+}
+
+}  // namespace bt

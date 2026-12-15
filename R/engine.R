@@ -123,7 +123,184 @@
   invisible(NULL)
 }
 
-.engine_sample <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent) {
+# Parse JAGS monitor variable name ("mu", "omega", "b[1:3]", "M[1:2,2]") into
+# base variable name and integer lower/upper bounds matching rjags::parse.varname.
+.engine_parse_varname <- function(varname) {
+  s <- gsub("[[:space:]]+", "", varname)
+  if (!grepl("\\[", s)) {
+    return(list(name = s, lower = NULL, upper = NULL))
+  }
+  m <- regexec("^([A-Za-z][A-Za-z0-9._]*)\\[(.*)\\]$", s)
+  parts <- regmatches(s, m)[[1L]]
+  if (length(parts) != 3L) .engine_error(paste("Invalid monitor name:", varname), "monitor")
+  base <- parts[2L]
+  inside <- parts[3L]
+  if (!nzchar(inside)) return(list(name = base, lower = NULL, upper = NULL))
+  toks <- strsplit(inside, ",", fixed = TRUE)[[1L]]
+  lower <- upper <- integer(length(toks))
+  for (i in seq_along(toks)) {
+    tk <- toks[i]
+    if (!nzchar(tk)) .engine_error(paste("Blank slice index not supported in monitor:", varname), "monitor")
+    ab <- strsplit(tk, ":", fixed = TRUE)[[1L]]
+    if (length(ab) == 1L) {
+      val <- suppressWarnings(as.integer(ab))
+      if (is.na(val) || val < 1L) .engine_error(paste("Invalid monitor index:", varname), "monitor")
+      lower[i] <- upper[i] <- val
+    } else if (length(ab) == 2L) {
+      lo <- suppressWarnings(as.integer(ab[1L]))
+      hi <- suppressWarnings(as.integer(ab[2L]))
+      if (is.na(lo) || is.na(hi) || lo < 1L || hi < lo) {
+        .engine_error(paste("Invalid monitor slice:", varname), "monitor")
+      }
+      lower[i] <- lo
+      upper[i] <- hi
+    } else {
+      .engine_error(paste("Invalid monitor slice:", varname), "monitor")
+    }
+  }
+  list(name = base, lower = lower, upper = upper)
+}
+
+.engine_coda_names <- function(basename, dim) {
+  if (prod(dim) == 1) return(basename)
+  ndim <- length(dim)
+  lower <- rep(1L, ndim)
+  upper <- as.integer(dim)
+  pn <- tryCatch(.engine_parse_varname(basename), error = function(e) NULL)
+  if (!is.null(pn) && !is.null(pn$lower) && !is.null(pn$upper)) {
+    if (length(pn$lower) == length(pn$upper)) {
+      dim2 <- pn$upper - pn$lower + 1L
+      if (isTRUE(all.equal(dim[dim != 1L], dim2[dim2 != 1L], check.attributes = FALSE))) {
+        basename <- pn$name
+        lower <- pn$lower
+        upper <- pn$upper
+        ndim <- length(dim2)
+      }
+    }
+  }
+  indices <- as.character(seq.int(lower[1L], upper[1L]))
+  if (ndim > 1L) {
+    for (i in 2:ndim) {
+      indices <- outer(indices, seq.int(lower[i], upper[i]), FUN = paste, sep = ",")
+    }
+  }
+  paste0(basename, "[", as.vector(indices), "]")
+}
+
+.engine_sample_native <- function(program, data, monitor, initial, sample, burnin, adapt, thin,
+                                  silent, sampler_plan) {
+  loadNamespace("rjags")
+  .engine_steps(adapt, burnin, sample, thin)
+  prog_file <- tempfile(fileext = ".bug")
+  writeLines(program, prog_file)
+  on.exit(unlink(prog_file), add = TRUE)
+  n <- length(initial)
+  rng_names <- vapply(initial, function(st) {
+    if (is.list(st) && is.character(st[[".RNG.name"]]) && length(st[[".RNG.name"]]) == 1L) {
+      st[[".RNG.name"]]
+    } else NA_character_
+  }, character(1))
+  inits_clean <- lapply(initial, function(st) {
+    if (!is.list(st)) return(list())
+    st[[".RNG.name"]] <- NULL
+    st
+  })
+  sess <- tryCatch(
+    .Call(C_bt_jags_open, prog_file, data, inits_clean, rng_names, sampler_plan),
+    error = function(e) .engine_error(conditionMessage(e), "backend")
+  )
+  on.exit(.Call(C_bt_jags_close, sess$handle), add = TRUE)
+
+  run_chunks <- function(total_iter, label) {
+    if (total_iter <= 0L) return(invisible(NULL))
+    pb <- if (!silent && total_iter > 0L) {
+      cat(label, "\n")
+      utils::txtProgressBar(min = 0, max = total_iter, style = 3L)
+    } else NULL
+    if (!is.null(pb)) on.exit(close(pb), add = TRUE)
+    chunk <- max(1L, min(total_iter, as.integer(ceiling(total_iter / 50))))
+    done <- 0L
+    while (done < total_iter) {
+      step <- min(chunk, total_iter - done)
+      .Call(C_bt_jags_update, sess$handle, as.integer(step))
+      done <- done + step
+      if (!is.null(pb)) utils::setTxtProgressBar(pb, done)
+    }
+    invisible(NULL)
+  }
+
+  tryCatch({
+    adapted <- TRUE
+    if (isTRUE(sess$adapting)) {
+      if (adapt > 0L) run_chunks(as.integer(adapt * thin), "Adapting")
+      adapted <- isTRUE(.Call(C_bt_jags_adapt_finish, sess$handle))
+      if (adapt > 0L && !adapted) {
+        warning(warningCondition("JAGS adaptation was incomplete.", class = "bt_engine_adaptation_warning",
+                                 call = NULL))
+      }
+    }
+    if (burnin > 0L) run_chunks(as.integer(burnin * thin), "Burn-in")
+
+    parsed <- lapply(monitor, .engine_parse_varname)
+    base_names <- vapply(parsed, `[[`, character(1), "name")
+    lowers <- lapply(parsed, `[[`, "lower")
+    uppers <- lapply(parsed, `[[`, "upper")
+    tryCatch(
+      .Call(C_bt_jags_set_monitors, sess$handle, base_names, lowers, uppers, as.integer(thin)),
+      error = function(e) .engine_error(conditionMessage(e), "monitor")
+    )
+
+    run_chunks(as.integer(sample * thin), "Sampling")
+    raw <- .Call(C_bt_jags_collect, sess$handle, as.integer(sample * thin))
+
+    mon <- raw$monitors
+    if (!length(mon)) .engine_error("No monitored values were returned by JAGS.", "monitor")
+    start_iter <- (if (isTRUE(sess$adapting)) as.double(adapt) else 0) * thin + as.double(burnin) * thin + thin
+    ans <- vector("list", n)
+    for (ch in seq_len(n)) {
+      ans_ch <- vector("list", length(mon))
+      vnames_ch <- character(0)
+      for (i in seq_along(mon)) {
+        varname <- names(mon)[[i]]
+        arr <- mon[[i]]
+        d <- dim(arr)
+        if (length(d) < 3L) .engine_error("Invalid dimensions for sampled output.", "monitor")
+        vardim <- d[seq_len(length(d) - 2L)]
+        nvar <- as.integer(prod(vardim))
+        niter <- d[length(d) - 1L]
+        vals <- as.vector(arr)
+        mat <- matrix(NA_real_, nrow = niter, ncol = nvar)
+        for (j in seq_len(nvar)) {
+          mat[, j] <- vals[j + (seq_len(niter) - 1L) * nvar + (ch - 1L) * niter * nvar]
+        }
+        vnames_ch <- c(vnames_ch, .engine_coda_names(varname, vardim))
+        ans_ch[[i]] <- mat
+      }
+      mat_ch <- do.call(cbind, ans_ch)
+      colnames(mat_ch) <- vnames_ch
+      ans[[ch]] <- coda::mcmc(mat_ch, start = start_iter, thin = thin)
+    }
+    chains <- coda::mcmc.list(ans)
+
+    states <- raw$state
+    for (ch in seq_len(n)) {
+      states[[ch]][[".RNG.name"]] <- raw$rng[ch]
+    }
+    .engine_check_block(chains, states, n, sample, thin)
+    list(chains = chains, end_state = states, adapted = adapted,
+         samplers = raw$samplers, reports = raw$reports)
+  }, error = function(e) {
+    if (inherits(e, "bt_engine_error")) stop(e)
+    .engine_error(conditionMessage(e), "backend")
+  })
+}
+
+.engine_sample <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent,
+                           sampler_plan = NULL) {
+  if (!is.null(sampler_plan)) {
+    return(.engine_sample_native(program, data, monitor, initial, sample, burnin, adapt, thin,
+                                 silent, sampler_plan))
+  }
   .engine_steps(adapt, burnin, sample, thin)
   connection <- textConnection(program)
   on.exit(close(connection))
@@ -149,7 +326,7 @@
     states <- model$state(internal = TRUE)
     .engine_check_block(chains, states, n, sample, thin)
     list(chains = chains, end_state = states, adapted = adapted,
-         samplers = rjags::list.samplers(model))
+         samplers = rjags::list.samplers(model), reports = NULL)
   }, error = function(e) {
     if (inherits(e, "bt_engine_error")) stop(e)
     .engine_error(conditionMessage(e), "backend")
@@ -174,9 +351,9 @@
 # Execution hooks belong to the current process. The run carries only
 # optional disposable acceleration data, never code, handles or paths.
 .sample_chains <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent,
-                           cores, modules, worker_output, module_control, previous = NULL) {
+                           cores, modules, worker_output, module_control, previous = NULL,
+                           sampler_plan = NULL) {
   .load_jags_packages(modules)
-  native <- "BayesTools" %in% names(modules)
   count <- min(.engine_count(cores, "cores", 1L), length(initial))
   if (!is.character(worker_output) || length(worker_output) != 1L || is.na(worker_output) ||
       (nzchar(worker_output) && (!dir.exists(dirname(worker_output)) || dir.exists(worker_output)))) {
@@ -193,21 +370,19 @@
   }
   if (count == 1L) {
     if (!is.null(module_control)) module_control$begin(states[[1L]], module_control$config, count)
-    if (native) {
-      .sampler_begin()
-      on.exit(.Call(C_bt_sampler_report,NULL), add = TRUE)
-    }
     # Apple's dispatch backend can execute several chains concurrently
     # even with n.threads=1. Use a single live chain at a time there.
-    if (length(initial)>1L && identical(unname(Sys.info()["sysname"]),"Darwin")) {
-      pieces <- lapply(initial,.single_chain,program=program,data=data,monitor=monitor,sample=sample,
-                       burnin=burnin,adapt=adapt,thin=thin)
-      block <- .join_chains(pieces,adapt)
-    } else block <- .engine_sample(program,data,monitor,initial,sample,burnin,adapt,thin,silent)
-    if (native) {
-      block$reports <- list(.sampler_collect())
-      .record_corrections(block$reports)
+    if (length(initial) > 1L && identical(unname(Sys.info()["sysname"]), "Darwin")) {
+      pieces <- lapply(initial, .single_chain, program = program, data = data, monitor = monitor,
+                       sample = sample, burnin = burnin, adapt = adapt, thin = thin,
+                       sampler_plan = sampler_plan)
+      block <- .join_chains(pieces, adapt)
+    } else {
+      block <- .engine_sample(program, data, monitor, initial, sample, burnin, adapt, thin, silent,
+                              sampler_plan = sampler_plan)
+      if (length(block$reports)) block$reports <- list(block$reports) else block$reports <- NULL
     }
+    if (length(block$reports)) .record_corrections(block$reports)
     if (!is.null(module_control)) block$module_state <- list(module_control$end(module_control$config))
     return(block)
   }
@@ -219,32 +394,33 @@
   if (!is.null(module_control)) {
     parallel::clusterApply(workers, states, module_control$begin, module_control$config, count)
   }
-  if (native) parallel::clusterCall(workers,.sampler_begin)
   blocks <- parallel::parLapply(workers, initial, .single_chain, program = program,
-    data = data, monitor = monitor, sample = sample, burnin = burnin, adapt = adapt, thin = thin)
-  reports <- if (native) parallel::clusterCall(workers,.sampler_collect)
-  state <- if (!is.null(module_control)) parallel::clusterCall(workers,module_control$end,module_control$config)
-  block <- .join_chains(blocks,adapt)
+    data = data, monitor = monitor, sample = sample, burnin = burnin, adapt = adapt, thin = thin,
+    sampler_plan = sampler_plan)
+  state <- if (!is.null(module_control)) parallel::clusterCall(workers, module_control$end, module_control$config)
+  block <- .join_chains(blocks, adapt)
   block$module_state <- state
-  block$reports <- reports
-  if (native) .record_corrections(reports)
+  if (length(block$reports)) .record_corrections(block$reports)
   block
 }
 
-.join_chains <- function(blocks,adapt) {
+.join_chains <- function(blocks, adapt) {
   adapted <- all(vapply(blocks, function(block) block$adapted, logical(1)))
   if (!adapted && adapt > 0) warning(warningCondition("JAGS adaptation was incomplete.",
     class = "bt_engine_adaptation_warning", call = NULL))
-  if (!all(vapply(blocks,function(x) identical(x$samplers,blocks[[1L]]$samplers),logical(1)))) {
+  if (!all(vapply(blocks, function(x) identical(x$samplers, blocks[[1L]]$samplers), logical(1)))) {
     .engine_error("JAGS chains received different sampler assignments.", "backend")
   }
+  reports <- Filter(length, lapply(blocks, function(block) block$reports))
   list(samplers = blocks[[1L]]$samplers,
        chains = coda::mcmc.list(lapply(blocks, function(block) block$chains[[1L]])),
-       end_state = lapply(blocks, function(block) block$end_state[[1L]]), adapted = adapted)
+       end_state = lapply(blocks, function(block) block$end_state[[1L]]), adapted = adapted,
+       reports = if (length(reports)) reports else NULL)
 }
 
-.single_chain <- function(state, program, data, monitor, sample, burnin, adapt, thin) {
-  .engine_sample(program, data, monitor, list(state), sample, burnin, adapt, thin, TRUE)
+.single_chain <- function(state, program, data, monitor, sample, burnin, adapt, thin, sampler_plan = NULL) {
+  .engine_sample(program, data, monitor, list(state), sample, burnin, adapt, thin, TRUE,
+                 sampler_plan = sampler_plan)
 }
 
 .engine_stamp <- function(record) {
@@ -253,7 +429,7 @@
 }
 
 .engine_validate <- function(run) {
-  if (!identical(class(run), "bt_run") || !is.list(run) || !identical(run[["version"]], 1L)) {
+  if (!identical(class(run), "bt_run") || !is.list(run) || !identical(run[["version"]], 2L)) {
     .engine_error("Supply a current bt_run() result. Refit older models.", "source")
   }
   record <- unclass(run)
@@ -273,8 +449,9 @@
 # skips adaptation for samplers that require none. Public iteration labels
 # reserve the requested warm-up interval in either case.
 bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin = 2000L,
-                   adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L, modules = character(),
-                   worker_output = "", module_control = NULL) {
+                   adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L,
+                   modules = character(), worker_output = "", module_control = NULL,
+                   sampler_plan = NULL) {
   if (!is.character(program) || length(program) != 1L || is.na(program) || !nzchar(trimws(program))) {
     .engine_error("Supply one nonempty JAGS model program.")
   }
@@ -296,6 +473,9 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
   if (!is.null(seed)) seed <- .engine_count(seed, "seed", -.Machine$integer.max)
   if (!is.logical(silent) || length(silent) != 1L || is.na(silent)) .engine_error("Supply TRUE or FALSE for 'silent'.")
   silent <- isTRUE(silent)
+  if (!is.null(sampler_plan) && (!is.list(sampler_plan) || !identical(sampler_plan$version, 2L))) {
+    .engine_error("Supply a valid Stage B2 sampler plan or NULL.")
+  }
   .engine_steps(adapt, burnin, sample, thin)
   backend <- .engine_backend()
   initial <- .engine_initial_values(inits, chains, seed)
@@ -305,17 +485,18 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
     if (!requireNamespace(pkg, quietly = TRUE)) .engine_error(paste("Install the module package", pkg))
     as.character(getNamespaceVersion(pkg))
   }, character(1))
-  block <- .sample_chains(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores, modules, worker_output, module_control)
+  block <- .sample_chains(program, data, monitor, initial, sample, burnin, adapt, thin, silent, cores,
+                          modules, worker_output, module_control, sampler_plan = sampler_plan)
   first <- (as.double(adapt) + burnin) * thin + 1
   draws <- coda::mcmc.list(lapply(block$chains, function(chain) {
     coda::mcmc(as.matrix(chain), start = first, thin = thin)
   }))
-  .engine_stamp(list(version = 1L, backend = backend, program = program, data = data, monitor = monitor,
+  .engine_stamp(list(version = 2L, backend = backend, program = program, data = data, monitor = monitor,
                      chains = draws, end_state = block$end_state, sample = sample, burnin = burnin,
                      adapt = adapt, adapted = block$adapted, thin = thin, seed = seed, silent = silent,
                      extensions = list(), modules = modules, samplers = block$samplers,
                      reports = .engine_reports(block, sample, thin, length(initial)),
-                     module_state = block$module_state))
+                     module_state = block$module_state, sampler_plan = sampler_plan))
 }
 
 bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL,
@@ -335,7 +516,8 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
   }
   block <- .sample_chains(record$program, record$data, record$monitor, record$end_state,
                           sample, 0L, adapt, record$thin, record$silent, cores, record$modules,
-                          worker_output, module_control, record$module_state)
+                          worker_output, module_control, record$module_state,
+                          sampler_plan = record$sampler_plan)
   n <- length(record$chains)
   .engine_check_block(block$chains, block$end_state, n, sample, record$thin,
                       colnames(record$chains[[1L]]))
@@ -351,7 +533,7 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
   }))
   if (discard_previous) record$reports <- NULL
   record$reports <- c(record$reports, .engine_reports(block, sample, record$thin, n))
-  if (!identical(record$samplers,block$samplers)) {
+  if (!identical(record$samplers, block$samplers)) {
     .engine_error("JAGS sampler assignments changed during extension.", "backend")
   }
   record$samplers <- block$samplers
@@ -368,27 +550,25 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
 # acceleration data, they remain part of a fit after cache removal.
 .engine_reports <- function(block, sample, thin, chains) {
   if (!length(block$reports)) return(NULL)
-  list(list(workers=block$reports, sample=sample, thin=thin, chains=chains))
+  list(list(workers = block$reports, sample = sample, thin = thin, chains = chains))
 }
 
-.sampler_session <- new.env(parent=emptyenv())
-.sampler_begin <- function() .Call(C_bt_sampler_report,TRUE)
-.sampler_collect <- function() .Call(C_bt_sampler_report,FALSE)
+.sampler_session <- new.env(parent = emptyenv())
 
 # The controller owns session totals. Count each returned transition
 # exactly once regardless of how chains were split across processes.
 .record_corrections <- function(reports) {
   for (worker in reports) for (entry in worker) {
-    if (entry[[2L]]=="R2Orbit") next
+    if (entry[[2L]] == "R2Orbit") next
     counters <- entry[[1L]]
     old <- bt_sampler_counts()
-    .sampler_session$corrections <- old+counters[c(4L,5L)]+counters[c(6L,7L)]
+    .sampler_session$corrections <- old + counters[c(4L, 5L)] + counters[c(6L, 7L)]
   }
   invisible(NULL)
 }
 
-bt_sampler_counts <- function(clear=FALSE) {
+bt_sampler_counts <- function(clear = FALSE) {
   if (!isTRUE(clear) && !isFALSE(clear)) .engine_error("Use TRUE or FALSE for clear.")
-  if (clear || is.null(.sampler_session$corrections)) .sampler_session$corrections <- c(0,0)
+  if (clear || is.null(.sampler_session$corrections)) .sampler_session$corrections <- c(0, 0)
   .sampler_session$corrections
 }

@@ -49,13 +49,18 @@ test_that("a directional group respects the dormant refresh policy", {
   }
 })
 
-test_that("a failed monitor cannot leave an active sampler report", {
+test_that("a failed monitor cannot leak session state into subsequent runs", {
   m <- bt_model("model { y ~ dnorm(x,1) }", list(y=.2), list(x=prior("normal",list(0,1))),
                 nulls=list(x=prior("point",list(0))))
   fit <- bt_fit(m, samplers=list(gates=TRUE), chains=1L, sample=20L, burnin=0L, adapt=50L, seed=1L)
   marked <- fit$model
-  expect_error(bt_run(marked$program, marked$data, monitor="nonexistent_node",
-                      chains=1L, sample=10L, burnin=0L, adapt=10L, seed=1L, modules="BayesTools"),
-               "nonexistent_node")
-  expect_length(.sampler_collect(), 0L)
+  expect_error(
+    bt_run(marked$program, marked$data, monitor="nonexistent_node",
+           chains=1L, sample=10L, burnin=0L, adapt=10L, seed=1L,
+           modules="BayesTools", sampler_plan=marked$sampler_plan_spec),
+    "nonexistent_node", class = "bt_engine_monitor_error"
+  )
+  fit2 <- bt_fit(marked, chains=1L, sample=20L, burnin=0L, adapt=50L, seed=1L)
+  expect_identical(as.matrix(fit2$population), as.matrix(fit$population))
+  expect_length(fit2$execution$reports[[1L]]$workers[[1L]], 1L)
 })

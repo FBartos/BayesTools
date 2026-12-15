@@ -222,7 +222,8 @@ bt_fit <- function(model, ..., samplers = NULL) {
     model <- bt_model_modules(model,required)
     controls$modules <- required
   }
-  execution <- do.call(bt_run,c(list(program=model$program,data=model$data,monitor=model$monitor),controls))
+  execution <- do.call(bt_run, c(list(program = model$program, data = model$data, monitor = model$monitor,
+                                      sampler_plan = model$sampler_plan_spec), controls))
   .bind_fit(model, execution, 1L)
 }
 

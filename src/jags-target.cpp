@@ -19,7 +19,12 @@
 #include <unordered_set>
 #include <vector>
 
-extern "C" SEXP bt_sampler_report(SEXP);
+extern "C" SEXP bt_jags_open(SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_jags_update(SEXP, SEXP);
+extern "C" SEXP bt_jags_adapt_finish(SEXP);
+extern "C" SEXP bt_jags_set_monitors(SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_jags_collect(SEXP, SEXP);
+extern "C" SEXP bt_jags_close(SEXP);
 extern "C" SEXP bt_abi_info(void);
 extern "C" SEXP bt_covariance_eval(SEXP, SEXP);
 extern "C" SEXP bt_bridge_solve_cpp(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -184,7 +189,12 @@ SEXP evaluate_target(SEXP handle, SEXP input) {
 }
 
 const R_CallMethodDef methods[] = {
-    {"bt_sampler_report", reinterpret_cast<DL_FUNC>(&bt_sampler_report), 1},
+    {"bt_jags_open", reinterpret_cast<DL_FUNC>(&bt_jags_open), 5},
+    {"bt_jags_update", reinterpret_cast<DL_FUNC>(&bt_jags_update), 2},
+    {"bt_jags_adapt_finish", reinterpret_cast<DL_FUNC>(&bt_jags_adapt_finish), 1},
+    {"bt_jags_set_monitors", reinterpret_cast<DL_FUNC>(&bt_jags_set_monitors), 5},
+    {"bt_jags_collect", reinterpret_cast<DL_FUNC>(&bt_jags_collect), 2},
+    {"bt_jags_close", reinterpret_cast<DL_FUNC>(&bt_jags_close), 1},
     {"bt_target_compile", reinterpret_cast<DL_FUNC>(&compile_target), 2},
     {"bt_target_values", reinterpret_cast<DL_FUNC>(&evaluate_target), 2},
     {"bt_abi_info", reinterpret_cast<DL_FUNC>(&bt_abi_info), 0},

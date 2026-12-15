@@ -14,9 +14,10 @@ and class names in the pre-migration notes describe the historical packages.
   predictor transformations and R/covariance.R owns variance units, component
   weights and correlation bases. Resolve missing columns before sampling.
 - R/model.R owns declared nodes and events. R/engine.R owns JAGS 5 execution
-  and continuation. R/sampler-program.R and src/samplers.cpp bind the model's
-  declared samplers. A marker must have unit mass. Keep the likelihood replay
-  graph independent of sampler-only nodes.
+  and continuation. R/sampler-program.R, src/jags-console.cpp, and
+  src/samplers.cpp bind declared samplers directly to compiled JAGS nodes via
+  a lifecycle-scoped factory and explicit v2 domain proposal hooks. Keep the
+  JAGS model graph free of sampler-only marker nodes.
 - R/samples.R owns row identity, including conditioning, weights, atoms and
   repeated draws. Keep one allocation across columns. A report, plot or
   backend matrix cannot define inclusion or an atom by inspecting its values.

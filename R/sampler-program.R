@@ -1,12 +1,80 @@
-# One versioned schema for neutral marker observations. Sampler metadata live on
-# the graph, so unrelated models cannot inherit policy from this fit.
-.encode_sampler_spec <- function(group_id, method_id, site_id, group_size,
-                                 role_id, levels, flags, tag_id,
-                                 min_acceptance, grid, rules, scale, shift,
-                                 payload = c(0, 0, 0), ns_prefix = "") {
-  ns_bytes <- if (nzchar(ns_prefix)) as.numeric(charToRaw(ns_prefix)) else numeric(0)
-  c(1, group_id, method_id, site_id, group_size, role_id, levels, flags, tag_id,
-    min_acceptance, grid, rules, scale, shift, payload, length(ns_bytes), ns_bytes)
+# Stage B2 typed sampler declarations: bind model nodes cleanly at JAGS
+# console initialization without injecting dbtplan markers into the graph.
+.build_working_spec <- function(w) {
+  if (is.null(w)) return(NULL)
+  if (!is.list(w) || !is.matrix(w$X) || !is.numeric(w$y) ||
+      nrow(w$X) != length(w$y) || length(w$weight) != length(w$y)) {
+    .model_stop("Invalid gate chart.")
+  }
+  pred_mode <- if (!is.null(w$fixed_design)) 1L else 0L
+  if (pred_mode == 0L) {
+    if (!is.character(w$predictor) || length(w$predictor) != 1L ||
+        is.na(w$predictor) || !nzchar(w$predictor)) {
+      .model_stop("Invalid gate chart predictor.")
+    }
+  }
+  base <- list(
+    pred_mode = pred_mode,
+    predictor = if (pred_mode == 0L) paste0(sub("\\[.*$", "", w$predictor), "[]") else NULL,
+    fixed_design_X = if (pred_mode == 1L) as.numeric(w$fixed_design$X) else NULL,
+    fixed_design_terms = if (pred_mode == 1L) w$fixed_design$terms else NULL,
+    weight = as.numeric(w$weight),
+    rows = integer(0)
+  )
+  if (!is.null(w$blocks)) {
+    rows <- unlist(w$blocks, use.names = FALSE)
+    if (!identical(sort(as.integer(rows)), seq_along(w$y)) || any(w$weight != 1)) {
+      .model_stop("Gaussian blocks must partition the observations without likelihood powers.")
+    }
+    base$y <- as.numeric(w$y[rows])
+    base$X <- as.numeric(w$X[rows, , drop = FALSE])
+    base$rows <- as.integer(rows)
+    if (is.matrix(w$covariance)) {
+      if (length(w$blocks) != 1L || nrow(w$covariance) != length(rows)) {
+        .model_stop("Invalid fixed covariance.")
+      }
+      base$kind <- 5L
+      base$fixed_chol <- c(-as.numeric(length(rows)), as.numeric(t(chol(w$covariance))))
+    } else {
+      if (length(w$blocks) != length(w$covariance)) .model_stop("Missing covariance declaration.")
+      base$kind <- 6L
+      base$covariance <- as.character(w$covariance)
+      base$block_sizes <- as.integer(lengths(w$blocks))
+    }
+    return(base)
+  }
+  base$y <- as.numeric(w$y)
+  base$X <- as.numeric(w$X)
+  if (!is.null(w$prec_blocks)) {
+    base$kind <- 4L
+    base$prec_blocks <- as.character(w$prec_blocks)
+    base$loading <- as.character(w$loading)
+    base$membership <- as.numeric(w$membership)
+    return(base)
+  }
+  if (!is.null(w$loading)) {
+    base$kind <- 3L
+    base$prec <- "prec[]"
+    base$loading <- as.character(w$loading)
+    base$membership <- as.numeric(w$membership)
+    return(base)
+  }
+  if (!is.null(w$se)) {
+    base$kind <- 2L
+    base$se <- as.numeric(w$se)
+    if (is.character(w$spread)) {
+      if (length(w$spread) != 1L || is.na(w$spread) || !nzchar(w$spread)) {
+        .model_stop("Invalid gate chart spread node.")
+      }
+      base$spread <- unname(w$spread)
+    } else {
+      base$spread <- if (isTRUE(w$spread)) "spread[]" else FALSE
+    }
+    return(base)
+  }
+  base$kind <- 1L
+  base$prec <- "prec[]"
+  base
 }
 
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL,
@@ -62,47 +130,28 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
 
   ns_prefix <- if (is.null(namespace)) "" else namespace
   fields <- as.list.environment(model, all.names = TRUE)
-  added <- list()
-  code <- character()
   methods <- c("GatedSlice", "FactorSlice", "CorrectedSlice", "CorrectedBlock", "GatedCorrectedBlock",
                "ScreenedFinite", "FiniteReadout", "GaussianJoint", "IndependentBiasJoint",
                "LocationBlock", "JointCluster", "LocationScale", "R2Orbit")
   roles <- c("intercept", "coefficient", "scale", "parameter", "indicator", "branch",
              "bias_slope", "weight", "innovation")
-  tags <- list(
-    none = 0L,
-    gaussian_coef = 1L,
-    gaussian_gate = 2L,
-    transport_coef = 3L,
-    working_scalar = 4L,
-    working_block = 5L,
-    working_cluster = 6L,
-    orbit_root = 7L,
-    orbit_amount = 8L
-  )
+
   entries <- list()
+  plan_groups <- vector("list", length(groups))
   for (g in seq_along(groups)) {
     group <- groups[[g]]
+    if (!isTRUE(group$method %in% methods)) .model_stop("Invalid sampler site or method.")
     gauss <- identical(group$method, "GaussianJoint")
     n_gauss_coef <- if (gauss) length(gaussian$ids) else 0L
     n_gauss_gate <- if (gauss && length(gaussian$group)) max(as.integer(gaussian$group)) else 0L
-    payload <- "1,1,1,1"
-    if (gauss) {
-      added$jointY <- as.numeric(gaussian$y)
-      added$jointX <- as.numeric(gaussian$X)
-      added$jointFixed <- as.numeric(gaussian$fixed_offset)
-      context <- paste("jointFixed[i] +", gaussian$offset)
-      code <- c(code, sprintf("for(i in 1:N){ jointOffset[i] <- %s }", context))
-      payload <- "jointY[],jointX[],prec[],jointOffset[]"
-      if (length(gaussian$innovations)) {
-        code <- c(code, sprintf("for(i in 1:N){ jointLoading[i] <- %s }", gaussian$loading))
-        payload <- sprintf("jointY[],jointX[],c(prec[],jointLoading[],%s),jointOffset[]", gaussian$membership)
-      }
-    }
+    gauss_inclusion <- numeric(n_gauss_gate)
+    group_entries <- vector("list", length(group$nodes))
+    group_prior_probs <- numeric(0)
+
     for (k in seq_along(group$nodes)) {
       key <- group$nodes[[k]]
       s <- sites[[key]]
-      if (!identical(unname(s$node), unname(key)) || !isTRUE(group$method %in% methods) ||
+      if (!identical(unname(s$node), unname(key)) ||
           !isTRUE(s$role %in% roles) || !.law_scalar(s$scale) || s$scale <= 0) {
         .model_stop("Invalid sampler site or method.")
       }
@@ -116,127 +165,101 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
         }
       }
       levels <- if (!finite) 0L else if (s$role == "branch") as.integer(branches) else 2L
-      flags <- (if (isTRUE(group$coarse)) 1L else 0L) +
-               (if (identical(group$method, "FiniteReadout")) 2L else 0L) +
-               (if (isTRUE(inactive_likelihood_invariant)) 4L else 0L)
-      tag_id <- tags$none
-      spec_payload <- c(0, 0, 0)
-      if (gauss && k <= n_gauss_coef) {
-        tag_id <- tags$gaussian_coef
-        spec_payload <- c(gaussian$mean[k], gaussian$sd[k], gaussian$group[k])
-      } else if (gauss && k <= n_gauss_coef + n_gauss_gate) {
+
+      if (identical(group$method, "FiniteReadout") && k == 1L) {
+        if (s$role == "indicator" && !is.null(s$id) && s$id %in% names(model$inclusion)) {
+          p_on <- model$inclusion[[s$id]]
+          group_prior_probs <- c(1 - p_on, p_on)
+        } else if (s$role == "branch" && !is.null(s$prior_probs)) {
+          group_prior_probs <- as.numeric(s$prior_probs)
+        }
+      }
+
+      if (gauss && k > n_gauss_coef && k <= n_gauss_coef + n_gauss_gate) {
         if (!finite) .model_stop("Invalid Gaussian indicator declaration.")
-        tag_id <- tags$gaussian_gate
-        spec_payload <- c(model$inclusion[[s$id]], 0, 0)
-      } else if (!gauss && !is.null(s$transport)) {
+        gauss_inclusion[k - n_gauss_coef] <- model$inclusion[[s$id]]
+      }
+
+      transport_spec <- NULL
+      if (!gauss && !is.null(s$transport)) {
         if (length(s$transport) != 3L || s$transport[2L] <= 0 || s$transport[3L] <= 0) {
           .model_stop("Invalid joint gate transport.")
         }
-        tag_id <- tags$transport_coef
-        spec_payload <- as.numeric(s$transport)
-      } else if (identical(group$method, "R2Orbit")) {
-        if (k == 1L) {
-          tag_id <- tags$orbit_root
-          spec_payload <- c(orbit$a, orbit$b, 0)
+        transport_spec <- as.numeric(s$transport)
+      }
+
+      orbit_spec <- NULL
+      if (identical(group$method, "R2Orbit")) {
+        orbit_spec <- if (k == 1L) {
+          list(is_root = TRUE, a = as.numeric(orbit$a), b = as.numeric(orbit$b))
         } else {
-          tag_id <- tags$orbit_amount
-          spec_payload <- c(orbit$alpha[k - 1L], 0, 0)
+          list(is_root = FALSE, alpha = as.numeric(orbit$alpha[k - 1L]))
         }
       }
 
-      arguments <- payload
+      working_spec <- NULL
       if (!is.null(s$working)) {
-        w <- s$working
-        if (!finite || gauss || !is.character(w$predictor) || length(w$predictor) != 1L ||
-            is.na(w$predictor) || !grepl("^[A-Za-z][A-Za-z0-9_]*$", w$predictor) ||
-            nrow(w$X) != length(w$y) || length(w$weight) != length(w$y)) {
-          .model_stop("Invalid gate chart.")
-        }
-        suffix <- paste0("move", index)
-        rows <- seq_along(w$y)
-        if (!is.null(w$blocks)) {
-          tag_id <- tags$working_block
-          rows <- unlist(w$blocks, use.names = FALSE)
-          if (!identical(sort(as.integer(rows)), seq_along(w$y)) || any(w$weight != 1)) {
-            .model_stop("Gaussian blocks must partition the observations without likelihood powers.")
-          }
-          if (is.matrix(w$covariance)) {
-            if (length(w$blocks) != 1L || nrow(w$covariance) != length(rows)) {
-              .model_stop("Invalid fixed covariance.")
-            }
-            added[[paste0(suffix, "Factor")]] <- c(-length(rows), t(chol(w$covariance)))
-            precision <- paste0(suffix, "Factor[]")
-          } else {
-            if (length(w$blocks) != length(w$covariance)) .model_stop("Missing covariance declaration.")
-            parts <- paste(lengths(w$blocks), w$covariance, sep = ",")
-            precision <- paste0("c(", paste(parts, collapse = ","), ")")
-          }
-          added[[paste0(suffix, "Row")]] <- as.numeric(rows)
-          code <- c(code, sprintf("for(i in 1:N){ %sOffset[i] <- %s[%sRow[i]] }", suffix, w$predictor, suffix))
-          offset <- paste0(suffix, "Offset[]")
-        } else {
-          tag_id <- tags$working_scalar
-          added[[paste0(suffix, "Weight")]] <- as.numeric(w$weight)
-          variance <- if (is.null(w$se)) NULL else {
-            added[[paste0(suffix, "V")]] <- as.numeric(w$se^2)
-            paste0(suffix, "V[i]", if (w$spread) " + spread[i]^2")
-          }
-          term <- if (is.null(variance)) "prec[i]" else paste0("1 / (", variance, ")")
-          code <- c(code, sprintf("for(i in 1:N){ %sPrec[i] <- %sWeight[i] * %s }", suffix, suffix, term))
-          precision <- paste0(suffix, "Prec[]")
-          offset <- paste0(w$predictor, "[]")
-          if (!is.null(w$loading)) {
-            tag_id <- tags$working_cluster
-            code <- c(code, sprintf("for(i in 1:N){ %sLoading[i] <- %s }", suffix, w$loading))
-            precision <- sprintf("c(%s,%sLoading[],%s)", precision, suffix, w$membership)
-          }
-        }
-        added[[paste0(suffix, "Y")]] <- as.numeric(w$y[rows])
-        added[[paste0(suffix, "X")]] <- as.numeric(w$X[rows, , drop = FALSE])
-        arguments <- paste0(suffix, "Y[],", suffix, "X[],", precision, ",", offset)
+        if (!finite || gauss) .model_stop("Invalid gate chart.")
+        working_spec <- .build_working_spec(s$working)
       }
 
-      settings <- .encode_sampler_spec(
-        group_id = g,
-        method_id = match(group$method, methods),
-        site_id = index,
-        group_size = length(group$nodes),
-        role_id = match(s$role, roles),
-        levels = levels,
-        flags = flags,
-        tag_id = tag_id,
-        min_acceptance = min_acceptance,
-        grid = grid,
-        rules = rules,
-        scale = s$scale,
-        shift = if (is.null(s$shift)) 0 else s$shift,
-        payload = spec_payload,
-        ns_prefix = ns_prefix
+      group_entries[[k]] <- list(
+        node = unname(as.character(key)),
+        gate = if (is.null(s$gate)) NULL else unname(as.character(s$gate)),
+        active = if (is.null(s$active)) integer(0) else as.integer(s$active),
+        site_id = as.integer(index),
+        role_id = as.integer(match(s$role, roles)),
+        levels = as.integer(levels),
+        scale = as.numeric(s$scale),
+        shift = as.numeric(if (is.null(s$shift)) 0 else s$shift),
+        inactive_likelihood_invariant = isTRUE(inactive_likelihood_invariant),
+        transport = transport_spec,
+        orbit = orbit_spec,
+        working = working_spec
       )
-      if (any(!is.finite(settings)) || s$scale <= 0) {
-        .model_stop("Invalid sampler declaration.")
-      }
-      param <- paste0("rmControl", index)
-      active <- paste0("rmActive", index)
-      added[[param]] <- as.numeric(settings)
-      added[[active]] <- if (is.null(s$active)) -1 else as.numeric(s$active)
-      gate <- if (is.null(s$gate)) "1" else s$gate
-      code <- c(code, sprintf("rmMark[%d] ~ dbtplan(%s,%s,%s[],%s[],%s)",
-                              index, key, gate, active, param, arguments))
     }
+
+    gauss_spec <- NULL
+    if (gauss) {
+      clustered <- length(gaussian$innovations) > 0L
+      offset_node <- if (!is.null(gaussian$offset) && !identical(gaussian$offset, "0")) {
+        as.character(gaussian$offset)
+      } else NULL
+      gauss_spec <- list(
+        y = as.numeric(gaussian$y),
+        X = as.numeric(gaussian$X),
+        fixed_offset = as.numeric(gaussian$fixed_offset),
+        mean = as.numeric(gaussian$mean),
+        sd = as.numeric(gaussian$sd),
+        group = as.integer(gaussian$group),
+        inclusion = as.numeric(gauss_inclusion),
+        prec = "prec[]",
+        offset_node = offset_node,
+        clustered = clustered,
+        loading = if (clustered) as.character(gaussian$loading) else NULL,
+        membership = if (clustered) as.numeric(gaussian$membership) else NULL
+      )
+    }
+
+    plan_groups[[g]] <- list(
+      group_id = as.integer(g),
+      method_id = as.integer(match(group$method, methods)),
+      ns_prefix = ns_prefix,
+      coarse = isTRUE(group$coarse),
+      readout = identical(group$method, "FiniteReadout"),
+      min_acceptance = as.numeric(min_acceptance),
+      grid = as.numeric(grid),
+      rules = as.integer(rules),
+      prior_probs = as.numeric(group_prior_probs),
+      entries = group_entries,
+      gaussian = gauss_spec
+    )
   }
-  added$rmMark <- rep(1, length(entries))
-  # Preserve the physical likelihood before sampler-only observations
-  # and their deterministic parents are added to the fitted graph.
-  if (is.null(fields$replay) && !length(model$gates)) {
-    fields$replay <- list(program = model$program, data = model$data)
-  }
-  fields$program <- sub("}\\s*$", paste(c(code, "}"), collapse = "\n"), fields$program)
-  if (length(intersect(names(added), names(fields$data)))) .model_stop("Reserved sampler data name.")
-  fields$data <- c(fields$data, added)
+
   if (length(modules)) fields$modules <- unique(c(fields$modules, modules))
   fields$sampler_plan <- groups
   fields$sampler_sites <- entries
+  fields$sampler_plan_spec <- list(version = 2L, groups = plan_groups)
   bt_record("bt_model", fields)
 }
 
