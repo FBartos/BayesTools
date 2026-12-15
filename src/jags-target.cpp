@@ -26,7 +26,7 @@ extern "C" SEXP bt_bridge_solve_cpp(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_weighted_summary_cpp(SEXP, SEXP, SEXP);
 extern "C" SEXP bt_reflect_kde_cpp(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_beta_product_log_pdf_cpp(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
-extern "C" const struct bt_api_v1* bt_get_api_v1(void);
+extern "C" const struct bt_api_v2* bt_get_api_v2(void);
 
 namespace {
 
@@ -200,7 +200,7 @@ const R_CallMethodDef methods[] = {
 
 extern "C" void attribute_visible R_init_BayesTools(DllInfo* dll) {
     R_registerRoutines(dll, nullptr, methods, nullptr, nullptr);
-    R_RegisterCCallable("BayesTools", "bt_get_api_v1", reinterpret_cast<DL_FUNC>(&bt_get_api_v1));
+    R_RegisterCCallable("BayesTools", "bt_get_api_v2", reinterpret_cast<DL_FUNC>(&bt_get_api_v2));
     R_useDynamicSymbols(dll, FALSE);
     R_forceSymbols(dll, TRUE);
 }

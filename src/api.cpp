@@ -15,13 +15,73 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <mutex>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
-extern "C" bt_proposal_grid_v1* bt_current_proposal_grid(void);
-
 namespace {
+
+struct RegisteredHook {
+  std::string owner;
+  bt_proposal_hook_v2 hook;
+};
+
+std::mutex& hook_mutex() {
+  static std::mutex m;
+  return m;
+}
+
+std::unordered_map<std::string, RegisteredHook>& hook_registry() {
+  static std::unordered_map<std::string, RegisteredHook> reg;
+  return reg;
+}
+
+bt_status_t api_register_proposal_hook(
+    const char* owner,
+    const char* dist_name,
+    const bt_proposal_hook_v2* hook,
+    bt_error_v1* err) noexcept {
+  return bt::guard_abi(err, [&]() {
+    if (!owner || !owner[0] || !dist_name || !dist_name[0] || !hook) {
+      throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Proposal hook registration requires owner, dist_name, and hook.");
+    }
+    if (hook->struct_size < sizeof(bt_proposal_hook_v2)) {
+      throw bt::Error(BT_ERR_ABI_MISMATCH, "Incompatible bt_proposal_hook_v2 struct size.");
+    }
+    if (!hook->evaluate_proposal || hook->expected_n_parents < 0) {
+      throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Invalid proposal hook callback or expected parent arity.");
+    }
+    std::lock_guard<std::mutex> lock(hook_mutex());
+    auto& reg = hook_registry();
+    const std::string key(dist_name);
+    const std::string own(owner);
+    auto it = reg.find(key);
+    if (it != reg.end() && it->second.owner != own) {
+      throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Proposal hook for distribution already registered by another owner.");
+    }
+    reg[key] = RegisteredHook{own, *hook};
+  });
+}
+
+bt_status_t api_unregister_proposal_hooks(
+    const char* owner,
+    bt_error_v1* err) noexcept {
+  return bt::guard_abi(err, [&]() {
+    if (!owner || !owner[0]) {
+      throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Proposal hook unregistration requires a nonempty owner.");
+    }
+    std::lock_guard<std::mutex> lock(hook_mutex());
+    auto& reg = hook_registry();
+    const std::string own(owner);
+    for (auto it = reg.begin(); it != reg.end(); ) {
+      if (it->second.owner == own) it = reg.erase(it);
+      else ++it;
+    }
+  });
+}
 
 bt_status_t api_cholesky_lower(
     const bt_matrix_view_v1* sym,
@@ -143,10 +203,11 @@ bt_status_t api_log_beta_product_pdf(
   });
 }
 
-const bt_api_v1 kApiV1 = {
-    BT_API_VERSION_1,
-    static_cast<uint32_t>(sizeof(bt_api_v1)),
-    &bt_current_proposal_grid,
+const bt_api_v2 kApiV2 = {
+    BT_API_VERSION_2,
+    static_cast<uint32_t>(sizeof(bt_api_v2)),
+    &api_register_proposal_hook,
+    &api_unregister_proposal_hooks,
     &api_cholesky_lower,
     &api_project_gaussian_batch,
     &api_solve_bridge,
@@ -192,17 +253,28 @@ std::vector<double> read_real_vec(SEXP x, const char* what) {
 
 }  // namespace
 
-extern "C" const bt_api_v1* bt_get_api_v1(void) {
-  return &kApiV1;
+extern "C" const bt_api_v2* bt_get_api_v2(void) {
+  return &kApiV2;
 }
+
+namespace bt {
+bool lookup_proposal_hook(const std::string& dist_name, bt_proposal_hook_v2& out) {
+  std::lock_guard<std::mutex> lock(hook_mutex());
+  const auto& reg = hook_registry();
+  auto it = reg.find(dist_name);
+  if (it == reg.end()) return false;
+  out = it->second.hook;
+  return true;
+}
+}  // namespace bt
 
 extern "C" SEXP bt_abi_info(void) {
   SEXP out = PROTECT(Rf_allocVector(VECSXP, 2));
   SEXP names = PROTECT(Rf_allocVector(STRSXP, 2));
   SET_STRING_ELT(names, 0, Rf_mkChar("version"));
   SET_STRING_ELT(names, 1, Rf_mkChar("struct_size"));
-  SET_VECTOR_ELT(out, 0, Rf_ScalarInteger(static_cast<int>(kApiV1.api_version)));
-  SET_VECTOR_ELT(out, 1, Rf_ScalarInteger(static_cast<int>(kApiV1.struct_size)));
+  SET_VECTOR_ELT(out, 0, Rf_ScalarInteger(static_cast<int>(kApiV2.api_version)));
+  SET_VECTOR_ELT(out, 1, Rf_ScalarInteger(static_cast<int>(kApiV2.struct_size)));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

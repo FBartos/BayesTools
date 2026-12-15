@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define BT_API_VERSION_1 1u
+#define BT_API_VERSION_2 2u
 
 typedef enum bt_status_t {
   BT_OK = 0,
@@ -52,17 +52,21 @@ typedef struct bt_proposal_grid_v1 {
   int32_t used_surrogate;
 } bt_proposal_grid_v1;
 
-typedef struct bt_proposal_hook_v1 {
+typedef struct bt_proposal_hook_v2 {
   uint32_t struct_size;
   void* user_data;
+  int32_t expected_n_parents;
   bt_status_t (*evaluate_proposal)(
       void* user_data,
-      const bt_proposal_grid_v1* grid,
-      const double* params,
-      int64_t n_params,
+      const double* value,
+      int64_t value_len,
+      const double* const* parents,
+      const int64_t* parent_lens,
+      int32_t n_parents,
+      bt_proposal_grid_v1* grid,
       double* out_log_density,
       bt_error_v1* err);
-} bt_proposal_hook_v1;
+} bt_proposal_hook_v2;
 
 typedef struct bt_bridge_result_v1 {
   uint32_t struct_size;
@@ -80,11 +84,19 @@ typedef struct bt_bridge_result_v1 {
   int32_t usable_evidence;
 } bt_bridge_result_v1;
 
-typedef struct bt_api_v1 {
+typedef struct bt_api_v2 {
   uint32_t api_version;
   uint32_t struct_size;
 
-  bt_proposal_grid_v1* (*current_proposal_grid)(void);
+  bt_status_t (*register_proposal_hook)(
+      const char* owner,
+      const char* dist_name,
+      const bt_proposal_hook_v2* hook,
+      bt_error_v1* err);
+
+  bt_status_t (*unregister_proposal_hooks)(
+      const char* owner,
+      bt_error_v1* err);
 
   bt_status_t (*cholesky_lower)(
       const bt_matrix_view_v1* sym,
@@ -131,9 +143,9 @@ typedef struct bt_api_v1 {
       double abs_tol,
       double* out_log_pdf,
       bt_error_v1* err);
-} bt_api_v1;
+} bt_api_v2;
 
-typedef const bt_api_v1* (*bt_get_api_v1_fn)(void);
+typedef const bt_api_v2* (*bt_get_api_v2_fn)(void);
 
 static inline void bt_error_init(bt_error_v1* err) {
   if (!err) return;
@@ -144,8 +156,8 @@ static inline void bt_error_init(bt_error_v1* err) {
   err->message[0] = '\0';
 }
 
-static inline bt_status_t bt_validate_api_v1(
-    const bt_api_v1* api,
+static inline bt_status_t bt_validate_api_v2(
+    const bt_api_v2* api,
     uint32_t required_size,
     bt_error_v1* err) {
   bt_error_init(err);
@@ -160,10 +172,10 @@ static inline bt_status_t bt_validate_api_v1(
     }
     return BT_ERR_ABI_MISMATCH;
   }
-  if (api->api_version != BT_API_VERSION_1 || api->struct_size < required_size) {
+  if (api->api_version != BT_API_VERSION_2 || api->struct_size < required_size) {
     if (err) {
       err->code = BT_ERR_ABI_MISMATCH;
-      const char* msg = "BayesTools C ABI version or struct size mismatch; reinstall matched packages.";
+      const char* msg = "BayesTools C ABI v2 version or struct size mismatch; reinstall matched packages.";
       for (size_t i = 0; i < sizeof(err->message) - 1 && msg[i]; ++i) {
         err->message[i] = msg[i];
         err->message[i + 1] = '\0';

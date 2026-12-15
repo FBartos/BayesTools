@@ -96,21 +96,108 @@ using RecordPtr = std::shared_ptr<Record>;
 static thread_local std::vector<RecordPtr> records;
 static thread_local bool capture = false;
 
-// Domain modules consult this thread-local typed proposal grid through the
-// versioned bt_api_v1 C ABI. An exact evaluation always sees a null pointer.
-static thread_local bt_proposal_grid_v1* active_proposal_grid = nullptr;
+bool lookup_proposal_hook(const std::string& dist_name, bt_proposal_hook_v2& out);
 
-extern "C" bt_proposal_grid_v1* bt_current_proposal_grid(void) {
-  return active_proposal_grid;
+struct ChildPlan {
+  StochasticNode* child = nullptr;
+  bool has_hook = false;
+  bt_proposal_hook_v2 hook{};
+};
+
+struct ViewPlan {
+  const GraphView* view = nullptr;
+  std::vector<ChildPlan> children;
+  bool any_hook = false;
+};
+
+ViewPlan build_view_plan(const GraphView* gv) {
+  ViewPlan plan;
+  plan.view = gv;
+  if (!gv) return plan;
+  const auto& kids = gv->stochasticChildren();
+  plan.children.reserve(kids.size());
+  for (StochasticNode* child : kids) {
+    ChildPlan cp;
+    cp.child = child;
+    bt_proposal_hook_v2 hook{};
+    if (child && child->distribution() && lookup_proposal_hook(child->distribution()->name(), hook)) {
+      if (!jags::isObserved(child) || !child->isFixed() ||
+          child->lowerBound() != nullptr || child->upperBound() != nullptr) {
+        throw std::runtime_error("Proposal hook requires a fully observed unbounded stochastic child");
+      }
+      const auto n_parents = static_cast<int32_t>(child->parents().size());
+      if (hook.expected_n_parents > 0 && n_parents != hook.expected_n_parents) {
+        throw std::runtime_error("Proposal hook parent arity mismatch");
+      }
+      cp.has_hook = true;
+      cp.hook = hook;
+      plan.any_hook = true;
+    }
+    plan.children.push_back(cp);
+  }
+  return plan;
 }
 
-struct ProposalScope {
-  bt_proposal_grid_v1* previous;
-  explicit ProposalScope(bt_proposal_grid_v1* next) noexcept : previous(active_proposal_grid) {
-    active_proposal_grid = next;
+double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_grid_v1* grid) {
+  if (!grid || !plan.any_hook) {
+    return plan.view->logLikelihood(chain);
   }
-  ~ProposalScope() noexcept { active_proposal_grid = previous; }
-};
+  double sum = 0.0;
+  std::vector<const double*> parent_ptrs;
+  std::vector<int64_t> parent_lens;
+  for (const auto& cp : plan.children) {
+    if (!cp.has_hook) {
+      sum += cp.child->logDensity(chain, jags::PDF_LIKELIHOOD);
+      continue;
+    }
+    if (!cp.child->checkParentValues(chain)) {
+      sum += -inf;
+      continue;
+    }
+    const auto& parents = cp.child->parents();
+    const std::size_t n_p = parents.size();
+    parent_ptrs.resize(n_p);
+    parent_lens.resize(n_p);
+    for (std::size_t k = 0; k < n_p; ++k) {
+      parent_ptrs[k] = parents[k]->value(chain);
+      parent_lens[k] = static_cast<int64_t>(parents[k]->length());
+    }
+    double term = 0.0;
+    bt_error_v1 err{};
+    bt_error_init(&err);
+    const bt_status_t st = cp.hook.evaluate_proposal(
+        cp.hook.user_data,
+        cp.child->value(chain),
+        static_cast<int64_t>(cp.child->length()),
+        parent_ptrs.data(),
+        parent_lens.data(),
+        static_cast<int32_t>(n_p),
+        grid,
+        &term,
+        &err);
+    if (st != BT_OK) {
+      throw std::runtime_error(err.message[0] ? err.message : "Domain proposal hook evaluation failed");
+    }
+    sum += term;
+  }
+  if (std::isnan(sum)) {
+    throw std::runtime_error("Undefined log likelihood during proposal evaluation");
+  }
+  return sum;
+}
+
+double eval_full_conditional(const ViewPlan& plan, unsigned int chain, bt_proposal_grid_v1* grid) {
+  if (!grid || !plan.any_hook) {
+    return plan.view->logFullConditional(chain);
+  }
+  const double lp = plan.view->logPrior(chain);
+  const double ll = eval_likelihood(plan, chain, grid);
+  const double total = lp + ll;
+  if (std::isnan(total)) {
+    throw std::runtime_error("Undefined log full conditional during proposal evaluation");
+  }
+  return total;
+}
 
 struct Kernel final : jags::Sampler {
   GraphView* view;
@@ -126,6 +213,8 @@ struct Kernel final : jags::Sampler {
   std::vector<int> steps;
   std::vector<GaussianJointWorkspace> workspaces;
   std::vector<std::unique_ptr<GraphView>> local;
+  ViewPlan main_plan;
+  std::vector<ViewPlan> local_plans;
 
   Kernel(GraphView* graph, std::vector<Entry> fields, const jags::Graph& model)
       : Sampler(graph), view(graph), entries(std::move(fields)) {
@@ -143,12 +232,16 @@ struct Kernel final : jags::Sampler {
 
     dimension = 0;
     Vec width;
+    main_plan = build_view_plan(view);
+    local_plans.reserve(entries.size());
     for (auto& e : entries) {
       e.start = dimension;
       if (method != SamplerMethod::kGaussian && e.role() == SamplerRole::kInnovation) {
         local.emplace_back(new GraphView(std::vector<StochasticNode*>{e.node}, model));
+        local_plans.push_back(build_view_plan(local.back().get()));
       } else {
         local.emplace_back();
+        local_plans.emplace_back();
       }
       for (unsigned long k = 0; k < e.node->length(); ++k) width.push_back(e.spec.scale);
       dimension += static_cast<int>(e.node->length());
@@ -181,7 +274,7 @@ struct Kernel final : jags::Sampler {
   // shrinkage. Bracketing expands a uniformly split number of times.
   void line(Vec& x, const Vec& direction, const Vec& lower, const Vec& upper,
             unsigned int chain, RNG& rng, const std::function<double()>& collapsed = {},
-            const GraphView* single = nullptr, int focal = 0) {
+            const ViewPlan* single = nullptr, int focal = 0, bt_proposal_grid_v1* active_grid = nullptr) {
     double left = -inf, right = inf;
     for (int j = 0; j < dimension; ++j) if (direction[j] != 0.0) {
       double a = (lower[j] - x[j]) / direction[j], b = (upper[j] - x[j]) / direction[j];
@@ -196,14 +289,16 @@ struct Kernel final : jags::Sampler {
         y[j] = x[j] + t * direction[j];
         if (!(y[j] > lower[j] && y[j] < upper[j])) return -inf;
       }
-      if (single) {
-        single->setValue(&y[focal], 1, chain);
-        return single->logFullConditional(chain);
+      if (single && single->view) {
+        single->view->setValue(&y[focal], 1, chain);
+        return eval_full_conditional(*single, chain, active_grid);
       }
       view->setValue(y, chain);
-      return collapsed ? collapsed() : view->logFullConditional(chain);
+      return collapsed ? collapsed() : eval_full_conditional(main_plan, chain, active_grid);
     };
-    double current = collapsed ? collapsed() : (single ? single : view)->logFullConditional(chain);
+    double current = collapsed
+        ? collapsed()
+        : eval_full_conditional((single && single->view) ? *single : main_plan, chain, active_grid);
     if (!std::isfinite(current)) throw std::runtime_error("Nonfinite initial full conditional");
     double height = current - rng.exponential();
     double l = -rng.uniform(), r = l + 1.0;
@@ -309,7 +404,8 @@ struct Kernel final : jags::Sampler {
   // At a branch switch translate the active intercept to keep the
   // average bias-adjusted predictor constant. The change of variables
   // has unit Jacobian. Sample in this coordinate by exact enumeration.
-  void finite(Vec& x, const Entry& indicator, unsigned int chain, RNG& rng, Record& report) {
+  void finite(Vec& x, const Entry& indicator, unsigned int chain, RNG& rng, Record& report,
+              bt_proposal_grid_v1* active_grid = nullptr) {
     const int first = indicator.role() == SamplerRole::kBranch ? 1 : 0;
     const int k = indicator.levels(), j = indicator.start;
     const Entry* intercept = nullptr;
@@ -417,7 +513,7 @@ struct Kernel final : jags::Sampler {
     Vec lp(k);
     for (int i = 0; i < k; ++i) {
       set(first + i);
-      lp[i] = view->logFullConditional(chain) + (i == 1 ? jacobian : 0.0);
+      lp[i] = eval_full_conditional(main_plan, chain, active_grid) + (i == 1 ? jacobian : 0.0);
     }
     const double hi = *std::max_element(lp.begin(), lp.end());
     if (!std::isfinite(hi)) throw std::runtime_error("No admissible state in finite sampler");
@@ -434,7 +530,8 @@ struct Kernel final : jags::Sampler {
     set(first + selected);
   }
 
-  void sweep(Vec& x, unsigned int chain, RNG& rng, Record& report) {
+  void sweep(Vec& x, unsigned int chain, RNG& rng, Record& report,
+             bt_proposal_grid_v1* active_grid = nullptr) {
     Vec lo(dimension), hi(dimension), d(dimension);
     std::vector<int> order(entries.size());
     std::iota(order.begin(), order.end(), 0);
@@ -493,35 +590,35 @@ struct Kernel final : jags::Sampler {
           for (int k = 0; k < size - 1; ++k) { d[j + k] = w * axis[j + k]; sum += d[j + k]; }
           d[j + size - 1] = -sum;
         }
-        line(x, d, lo, hi, chain, rng);
+        line(x, d, lo, hi, chain, rng, {}, nullptr, 0, active_grid);
       }
     }
     for (int i : order) {
       auto const& e = entries[i];
       const int j = e.start, size = static_cast<int>(e.node->length());
-      if (e.levels()) { finite(x, e, chain, rng, report); continue; }
+      if (e.levels()) { finite(x, e, chain, rng, report, active_grid); continue; }
       if (!e.active(chain)) {
         // Only skip the likelihood ratio when the compiler explicitly marked
         // inactive draws as likelihood-invariant.
         const bool invariant = e.spec.inactive_likelihood_invariant();
-        const double start = invariant ? 0.0 : view->logLikelihood(chain);
+        const double start = invariant ? 0.0 : eval_likelihood(main_plan, chain, active_grid);
         e.node->randomSample(&rng, chain);
         Vec next = x;
         std::copy_n(e.node->value(chain), size, next.begin() + j);
         view->setValue(next, chain);
-        if (invariant || std::log(rng.uniform()) < view->logLikelihood(chain) - start) x.swap(next);
+        if (invariant || std::log(rng.uniform()) < eval_likelihood(main_plan, chain, active_grid) - start) x.swap(next);
         else view->setValue(x, chain);
         ++report.redraws;
         continue;
       }
       if (directional) continue;
       if (size > 1 && sparse && rng.uniform() < 0.5) {
-        const double start = view->logLikelihood(chain);
+        const double start = eval_likelihood(main_plan, chain, active_grid);
         e.node->randomSample(&rng, chain);
         Vec next = x;
         std::copy_n(e.node->value(chain), size, next.begin() + j);
         view->setValue(next, chain);
-        const double change = view->logLikelihood(chain) - start;
+        const double change = eval_likelihood(main_plan, chain, active_grid) - start;
         if (std::isnan(change)) throw std::runtime_error("Undefined simplex proposal ratio");
         if (std::log(rng.uniform()) < change) x.swap(next); else view->setValue(x, chain);
         continue;
@@ -529,7 +626,8 @@ struct Kernel final : jags::Sampler {
       if (size == 1) {
         std::fill(d.begin(), d.end(), 0.0);
         d[j] = widths[chain][j];
-        line(x, d, lo, hi, chain, rng, {}, local[i].get(), j);
+        const ViewPlan* single = local_plans[i].view ? &local_plans[i] : nullptr;
+        line(x, d, lo, hi, chain, rng, {}, single, j, active_grid);
       } else {
         const int pivot = static_cast<int>(rng.uniform() * size);
         const bool forward = rng.uniform() < 0.5;
@@ -538,7 +636,7 @@ struct Kernel final : jags::Sampler {
           std::fill(d.begin(), d.end(), 0.0);
           d[j + pivot] = widths[chain][j + pivot];
           d[j + k] = -d[j + pivot];
-          line(x, d, lo, hi, chain, rng);
+          line(x, d, lo, hi, chain, rng, {}, nullptr, 0, active_grid);
         }
       }
     }
@@ -595,7 +693,7 @@ struct Kernel final : jags::Sampler {
     auto& report = *reports[chain];
     if (method == SamplerMethod::kGaussian) { gaussian(x, chain, *rng); return; }
     Vec before = x;
-    bool screen = corrected && !report.fallback;
+    bool screen = corrected && !report.fallback && main_plan.any_hook;
     if (screen && entries.front().tag->parents()[2]->value(0)[0] != -1.0 &&
         std::all_of(entries.begin(), entries.end(), [&](const Entry& e) { return !e.active(chain); })) {
       screen = false;
@@ -604,16 +702,14 @@ struct Kernel final : jags::Sampler {
     double coarseStart = 0.0, coarseEnd = 0.0;
     bt_proposal_grid_v1 trial = grid;
     trial.used_surrogate = 0;
-    {
-      ProposalScope scope(screen ? &trial : nullptr);
-      if (screen) coarseStart = view->logFullConditional(chain);
-      const int32_t entering = trial.used_surrogate;
-      sweep(x, chain, *rng, report);
-      // The correction concerns the endpoints only. Evaluating a third
-      // level during enumeration is not evidence about this proposal.
-      trial.used_surrogate = entering;
-      if (screen) coarseEnd = view->logFullConditional(chain);
-    }
+    bt_proposal_grid_v1* active_grid = screen ? &trial : nullptr;
+    if (screen) coarseStart = eval_full_conditional(main_plan, chain, active_grid);
+    const int32_t entering = trial.used_surrogate;
+    sweep(x, chain, *rng, report, active_grid);
+    // The correction concerns the endpoints only. Evaluating a third
+    // level during enumeration is not evidence about this proposal.
+    trial.used_surrogate = entering;
+    if (screen) coarseEnd = eval_full_conditional(main_plan, chain, active_grid);
     if (trial.used_surrogate != 0 && (method != SamplerMethod::kScreen || x != before)) {
       const double change = (view->logFullConditional(chain) - start) - (coarseEnd - coarseStart);
       if (std::isnan(change)) throw std::runtime_error("Invalid selection correction ratio");

@@ -1,7 +1,7 @@
-test_that("BayesTools exposes versioned C ABI v1 metadata", {
+test_that("BayesTools exposes versioned C ABI v2 metadata", {
   info <- .Call(BayesTools:::C_bt_abi_info)
-  expect_identical(info$version, 1L)
-  expect_true(is.integer(info$struct_size) && info$struct_size >= 56L)
+  expect_identical(info$version, 2L)
+  expect_true(is.integer(info$struct_size) && info$struct_size >= 64L)
 })
 
 test_that("bt_model_add_monitors extends compiled models safely", {
