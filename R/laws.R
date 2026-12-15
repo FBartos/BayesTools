@@ -527,10 +527,7 @@ bt_log_density <- function(law, x) {
 }
 
 bt_cdf <- function(law, x) {
-  if (inherits(law,"bt_mixture")) {
-    w <- if (!is.null(law$raw_weights)) law$raw_weights else law$probability
-    return(Reduce(`+`, Map(function(child, wt) wt * bt_cdf(child, x), law$laws, w)) / sum(w))
-  }
+  if (inherits(law, "bt_mixture")) return(.mixture_cdf_eval(law, x))
   ctx <- .law_context(law)
   .law_values(x)
   out <- as.numeric(x >= law$upper)

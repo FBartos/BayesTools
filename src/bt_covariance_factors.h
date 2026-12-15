@@ -60,16 +60,25 @@ inline void evaluate_covariance_factors(
     throw Error(BT_ERR_DIMENSION_MISMATCH, "Mismatched covariance output dimensions.");
   }
 
+  const std::size_t p_sz = static_cast<std::size_t>(p);
+  if (p_sz > std::numeric_limits<std::size_t>::max() / p_sz) {
+    throw Error(BT_ERR_DIMENSION_MISMATCH, "Covariance dimension overflows addressable buffer size.");
+  }
+  const std::size_t pp = p_sz * p_sz;
   std::vector<double> prop(static_cast<std::size_t>(q), 1.0);
-  std::vector<double> mult(static_cast<std::size_t>(p), 1.0);
-  std::vector<double> L(static_cast<std::size_t>(p * p), 0.0);
-  std::vector<double> R(static_cast<std::size_t>(p * p), 0.0);
+  std::vector<double> mult(p_sz, 1.0);
+  std::vector<double> L(pp, 0.0);
+  std::vector<double> R(pp, 0.0);
+
+  auto idx = [p_sz](int i, int j) noexcept -> std::size_t {
+    return static_cast<std::size_t>(i) * p_sz + static_cast<std::size_t>(j);
+  };
 
   std::vector<int> cpc_lookup;
   if (plan.use_vine) {
-    cpc_lookup.assign(static_cast<std::size_t>(p * p), -1);
+    cpc_lookup.assign(pp, -1);
     for (std::size_t k = 0; k < plan.cpc_col.size(); ++k) {
-      cpc_lookup[static_cast<std::size_t>(plan.cpc_i[k] * p + plan.cpc_j[k])] = plan.cpc_col[k];
+      cpc_lookup[idx(plan.cpc_i[k], plan.cpc_j[k])] = plan.cpc_col[k];
     }
   }
 
@@ -112,39 +121,39 @@ inline void evaluate_covariance_factors(
     for (int j = 0; j < p; ++j) sd_out(r, j) = mult[static_cast<std::size_t>(j)];
 
     std::fill(R.begin(), R.end(), 0.0);
-    for (int i = 0; i < p; ++i) R[static_cast<std::size_t>(i * p + i)] = 1.0;
+    for (int i = 0; i < p; ++i) R[idx(i, i)] = 1.0;
 
     if (plan.use_vine) {
       std::fill(L.begin(), L.end(), 0.0);
-      for (int i = 0; i < plan.leading; ++i) L[static_cast<std::size_t>(i * p + i)] = 1.0;
+      for (int i = 0; i < plan.leading; ++i) L[idx(i, i)] = 1.0;
       for (int i = plan.leading; i < p; ++i) {
         double rem = 1.0;
         for (int j = 0; j < i; ++j) {
-          const int col = cpc_lookup[static_cast<std::size_t>(i * p + j)];
+          const int col = cpc_lookup[idx(i, j)];
           const double raw = draws(r, col);
           if (!std::isfinite(raw) || raw < 0.0 || raw > 1.0) {
             throw Error(BT_ERR_DOMAIN, "Vine partial correlation primitive outside [0, 1].", r, col);
           }
           const double cpc = 2.0 * raw - 1.0;
-          L[static_cast<std::size_t>(i * p + j)] = cpc * rem;
+          L[idx(i, j)] = cpc * rem;
           rem *= std::sqrt(std::max(0.0, 1.0 - cpc * cpc));
         }
-        L[static_cast<std::size_t>(i * p + i)] = rem;
+        L[idx(i, i)] = rem;
         for (int j = 0; j < i; ++j) {
           double dot = 0.0;
           if (j < plan.leading) {
-            dot = L[static_cast<std::size_t>(i * p + j)];
+            dot = L[idx(i, j)];
           } else {
             for (int k = 0; k <= j; ++k) {
-              dot += L[static_cast<std::size_t>(i * p + k)] * L[static_cast<std::size_t>(j * p + k)];
+              dot += L[idx(i, k)] * L[idx(j, k)];
             }
           }
           const int pi = plan.vine_order[static_cast<std::size_t>(i)];
           const int pj = plan.vine_order[static_cast<std::size_t>(j)];
           const int hi = std::max(pi, pj);
           const int lo = std::min(pi, pj);
-          R[static_cast<std::size_t>(hi * p + lo)] = dot;
-          R[static_cast<std::size_t>(lo * p + hi)] = dot;
+          R[idx(hi, lo)] = dot;
+          R[idx(lo, hi)] = dot;
         }
       }
     } else if (plan.cor_col >= 0) {
@@ -162,8 +171,8 @@ inline void evaluate_covariance_factors(
           } else if (plan.structure == CovStructure::kAR || plan.structure == CovStructure::kHAR) {
             cij = std::pow(rho, static_cast<double>(i - j));
           }
-          R[static_cast<std::size_t>(i * p + j)] = cij;
-          R[static_cast<std::size_t>(j * p + i)] = cij;
+          R[idx(i, j)] = cij;
+          R[idx(j, i)] = cij;
         }
       }
     }
@@ -171,7 +180,7 @@ inline void evaluate_covariance_factors(
     for (std::size_t k = 0; k < n_pairs; ++k) {
       const int i = plan.pair_i[k];
       const int j = plan.pair_j[k];
-      const double cij = R[static_cast<std::size_t>(i * p + j)];
+      const double cij = R[idx(i, j)];
       cor_out(r, static_cast<std::int64_t>(k)) = cij;
       weights_out(r, static_cast<std::int64_t>(k)) =
           mult[static_cast<std::size_t>(i)] * mult[static_cast<std::size_t>(j)] * cij;

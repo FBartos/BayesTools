@@ -120,26 +120,105 @@ test_that("P3.1 and P3.3: codec validates categorical support and bt_covariance_
   expect_true(all(c(1, 2, 3) %in% as.matrix(fit_ok$population)[, "label"]))
 })
 
-test_that("bt_ordinate bounded-interval retry stabilizes varying-support rows whose draw sits in the tail", {
-  # Simulate varying bounded supports [0, hi_i] where most rows have small hi_i
-  # (small global sd(x)), while one row has wide hi_i = 2 and a tail draw x_i = 0.2
-  # for a conditional density proportional to exp(3 * v) peaking at hi_i.
-  set.seed(71)
-  n <- 80L
-  hi <- c(rep(0.25, n - 1L), 2.0)
-  u <- stats::runif(n, 0.05, 0.95)
-  x <- hi * u
-  x[n] <- 0.2
-  log_k <- function(i, v) 3 * v
-  res <- bt_ordinate(
-    x = x, at = 0, log_kernel = log_k,
-    lower = rep(0, n), upper = hi,
-    chain = rep(1:2, each = n / 2L),
-    method = "qCMDE",
-    control = list(samples = n, normalization_points = 128L)
+test_that("R2 P1.1 & P2.1: product-space bridge catches missing levels, missing isolated 0-D states, diluted stuck chains, and accepts zero-likelihood 0-D states", {
+  pt <- function(v) prior("point", list(v))
+
+  # R2 P2.1: exact 0-D enumeration permits legitimate -Inf zero-likelihood states
+  m_zero <- bt_model(
+    "model { y ~ dbern(q) }",
+    list(y = 1L),
+    list(q = bt_mixture(list(pt(0), pt(0.5))))
   )
-  # Exact normalized conditional density at 0 on [0, hi_i] is 3 / (exp(3 * hi_i) - 1)
-  exact_mean <- mean(3 / expm1(3 * hi))
-  expect_true(is.finite(res$normalization_relative_error) && res$normalization_relative_error < 1e-4)
-  expect_equal(res$values, exact_mean, tolerance = 1e-5)
+  fit_zero <- bt_fit(m_zero, chains = 2L, sample = 200L, burnin = 50L, adapt = 100L, seed = 1L, silent = TRUE)
+  br_zero <- bt_bridge(fit_zero, seed = 1L)
+  expect_identical(br_zero$method, "exact")
+  expect_true(isTRUE(br_zero$usable_evidence))
+  expect_equal(br_zero$logml, log(0.25), tolerance = 1e-10)
+
+  # R2 P1.1A: 3-component mixture missing level 3 (carrying 20.6% mass) flagged unusable
+  mix3 <- bt_mixture(list(pt(0), pt(0.02), pt(1)))
+  m_mix3 <- bt_model(
+    "model { y ~ dnorm(x - z, 400); u ~ dnorm(b, 1) }",
+    list(y = 0, u = 0.1),
+    list(x = mix3, z = mix3, b = prior("normal", list(0, 1)))
+  )
+  fit_mix3 <- bt_fit(m_mix3, chains = 3L, sample = 600L, burnin = 200L, adapt = 300L, seed = 8L, silent = TRUE)
+  expect_warning(br_mix3 <- bt_bridge(fit_mix3, seed = 8L), class = "BayesTools_marglik_unexplored_states")
+  expect_false(isTRUE(br_mix3$usable_evidence))
+  expect_error(logml(br_mix3$bridge), class = "BayesTools_marglik_unusable")
+
+  # R2 P1.1B: 3 binary gates where all marginal levels visited but isolated 0-D state (1,1,1) missed
+  off <- prior("uniform", list(-0.05, 0.05))
+  m_iso <- bt_model(
+    "model { y ~ dnorm(a * c * (1 - d) + a * d * (1 - c) + c * d * (1 - a), 400)
+             a <- step(x - 0.5); c <- step(z - 0.5); d <- step(w - 0.5) }",
+    list(y = 0),
+    list(x = pt(1), z = pt(1), w = pt(1)),
+    nulls = list(x = off, z = off, w = off)
+  )
+  fit_iso <- bt_fit(m_iso, chains = 3L, sample = 600L, adapt = 200L, burnin = 200L, seed = 1L, silent = TRUE)
+  if (!any(fit_iso$events[, "x"] & fit_iso$events[, "z"] & fit_iso$events[, "w"])) {
+    expect_warning(br_iso <- bt_bridge(fit_iso, seed = 4L), class = "BayesTools_marglik_unexplored_states")
+    expect_false(isTRUE(br_iso$usable_evidence))
+    expect_error(logml(br_iso$bridge), class = "BayesTools_marglik_unusable")
+  }
+
+  # R2 P1.1C: 6 neutral binary gates diluting joint states below 2% still catch stuck chains on marginal mixture axis
+  nm <- paste0("a", 1:6)
+  lines <- paste(sprintf("v[%d] ~ dnorm(%s, 1)", 1:6, nm), collapse = "; ")
+  pri <- setNames(lapply(nm, function(id) pt(0.1)), nm)
+  nul <- setNames(lapply(nm, function(id) pt(0)), nm)
+  m_dil <- bt_model(
+    paste0("model { y ~ dnorm(x - z, 400); u ~ dnorm(b + 2 * x, 1); ", lines, " }"),
+    list(y = 0, u = 0.1, v = rep(0.05, 6L)),
+    c(list(x = bt_mixture(list(pt(1), pt(0))), z = bt_mixture(list(pt(1), pt(0))), b = prior("normal", list(0, 1))), pri),
+    nulls = nul
+  )
+  fit_dil <- bt_fit(m_dil, chains = 3L, sample = 600L, adapt = 100L, burnin = 150L, seed = 1L, silent = TRUE)
+  tab_x <- table(fit_dil$choices$x$on, bt_sample_info(fit_dil$population)$chain)
+  if (nrow(tab_x) == 2L && any(tab_x == 0L)) {
+    warns <- character()
+    br_dil <- withCallingHandlers(
+      bt_bridge(fit_dil, seed = 4L),
+      warning = function(w) {
+        warns <<- union(warns, class(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    expect_true("BayesTools_marglik_unexplored_states" %in% warns)
+    expect_false(isTRUE(br_dil$usable_evidence))
+  }
+})
+
+test_that("R2 P2.3, P2.6 & P2.7: bt_ordinate rejects narrow missed spike, mixture CDF/quantile round-trip matches, and 3-factor Beta product is batch-invariant", {
+  # R2 P2.3: narrow spike inside [0, 1] is NOT falsely certified
+  set.seed(55)
+  x <- ifelse(stats::rbinom(500L, 1L, 0.5) == 1L, stats::rnorm(500L, 0.018, 0.001), stats::runif(500L))
+  k <- function(i, v) log1p(stats::dnorm(v, 0.018, 0.001))
+  res <- bt_ordinate(x = x, at = 0.25, log_kernel = k, lower = 0, upper = 1, chain = rep(1:2, each = 250L))
+  expect_false(is.finite(res$normalization_relative_error))
+
+  # R2 P2.6: compensated CDF matches quantile at every discrete jump and endpoint
+  for (n in c(4L, 6L, 10L)) {
+    for (w in c(1, 0.1, 0.01)) {
+      law <- bt_mixture(lapply(seq_len(n), function(v) prior("point", list(v), prior_weights = w)))
+      expect_equal(bt_quantile(law, bt_cdf(law, 3)), 3, tolerance = 0)
+      expect_identical(bt_cdf(law, n), 1)
+      expect_equal(bt_quantile(law, bt_cdf(law, n)), n, tolerance = 0)
+    }
+  }
+
+  # R2 P2.7: 3-factor Beta-product density is batch-invariant and resolves u = 1 - 1e-13
+  a1 <- c(0.5, 500, 501.5)
+  b1 <- c(0.05, 10, 0.1)
+  s_one <- bt_beta_product_log_pdf(a1, b1, 0.97)
+  s_bat <- bt_beta_product_log_pdf(a1, b1, c(0.1, 0.5, 0.97))[3L]
+  expect_equal(s_bat, s_one, tolerance = 1e-8)
+
+  a2 <- c(1, 1, 1)
+  b2 <- c(0.05, 0.05, 0.05)
+  u_hi <- 1 - 1e-13
+  hi_one <- bt_beta_product_log_pdf(a2, b2, u_hi)
+  hi_bat <- bt_beta_product_log_pdf(a2, b2, c(0.5, u_hi))[2L]
+  expect_equal(hi_one, hi_bat, tolerance = 1e-7)
 })

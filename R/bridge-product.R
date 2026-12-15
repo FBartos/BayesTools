@@ -214,7 +214,8 @@
   list(dim = ncol(bind$block), bind = if (ncol(bind$block) == 0L) bind else NULL)
 }
 
-# Check discrete-state exploration across chains (axis traversal + occupancy Rhat/ESS).
+# Check discrete-state exploration across chains (all declared levels + marginal
+# and joint occupancy Rhat/ESS + per-axis transitions).
 .bridge_discrete_diagnostics <- function(part, split, fit, discrete) {
   model <- fit$model
   gate_names <- names(model$gates)
@@ -230,55 +231,102 @@
     grp <- model$groups[[id]]
     on_mask <- if (grp %in% gate_names) part$gate_mat[, grp] else rep(TRUE, nrow(part$mix_mat))
     if ("on" %in% names(model$mixtures[[id]]) && any(on_mask)) {
-      if (length(unique(part$mix_mat[on_mask, j])) < 2L) unvisited_axes <- c(unvisited_axes, id)
+      n_declared <- length(model$priors[[id]]$laws)
+      if (length(unique(part$mix_mat[on_mask, j])) < n_declared) {
+        unvisited_axes <- c(unvisited_axes, id)
+      }
     }
     if ("off" %in% names(model$mixtures[[id]]) && any(!on_mask)) {
-      if (length(unique(part$mix_mat[!on_mask, j])) < 2L) unvisited_axes <- c(unvisited_axes, paste0(id, " (null)"))
+      n_declared <- length(model$nulls[[id]]$laws)
+      if (length(unique(part$mix_mat[!on_mask, j])) < n_declared) {
+        unvisited_axes <- c(unvisited_axes, paste0(id, " (null)"))
+      }
     }
   }
   if (!is.null(discrete) && length(discrete$log_prior) >= 2L) {
-    if (length(unique(part$dom_key)) < 2L) unvisited_axes <- c(unvisited_axes, "discrete")
+    if (length(unique(part$dom_key)) < length(discrete$log_prior)) {
+      unvisited_axes <- c(unvisited_axes, "discrete")
+    }
   }
 
-  held_keys <- part$keys[split$held]
+  held_idx <- split$held
+  held_keys <- part$keys[held_idx]
   chain <- split$chain
   uniq_chains <- unique(chain)
-  n_transitions <- sum(vapply(uniq_chains, function(ch) {
-    s <- held_keys[chain == ch]
-    if (length(s) < 2L) 0L else sum(s[-1L] != s[-length(s)])
-  }, integer(1)))
+  count_transitions <- function(seq_vals) {
+    sum(vapply(uniq_chains, function(ch) {
+      s <- seq_vals[chain == ch]
+      if (length(s) < 2L) 0L else sum(s[-1L] != s[-length(s)])
+    }, integer(1)))
+  }
+  n_transitions <- count_transitions(held_keys)
 
   visited_held <- unique(held_keys)
   max_rhat <- 1
   min_ess <- Inf
   chain_disagreement <- FALSE
-  if (length(uniq_chains) >= 2L && length(visited_held) > 1L) {
-    for (k in visited_held) {
-      ind <- as.numeric(held_keys == k)
-      p_bar <- mean(ind)
-      if (p_bar < 0.02 || p_bar > 0.98) next
-      by_ch <- lapply(uniq_chains, function(ch) ind[chain == ch])
-      ch_means <- vapply(by_ch, mean, numeric(1))
-      if (max(ch_means) >= 0.10 && min(ch_means) == 0) {
-        chain_disagreement <- TRUE
-      }
-      n_c <- mean(vapply(by_ch, length, numeric(1)))
-      W <- mean(vapply(by_ch, stats::var, numeric(1)))
-      B <- stats::var(ch_means) * n_c
-      if (W == 0) {
-        rhat <- if (B > 0) Inf else 1
-      } else {
-        v_hat <- ((n_c - 1) / n_c) * W + B / n_c
-        rhat <- sqrt(v_hat / W)
-      }
-      if (rhat > max_rhat) max_rhat <- rhat
-      mcse <- tryCatch(bt_mean_mcse(ind, chain), error = function(e) NA_real_)
-      v_ind <- stats::var(ind)
-      ess <- if (is.finite(mcse) && mcse > 0 && v_ind > 0) v_ind / (mcse^2) else Inf
-      if (ess < min_ess) min_ess <- ess
+  axis_stuck <- FALSE
+
+  check_indicator <- function(ind) {
+    if (length(uniq_chains) < 2L) return(invisible(NULL))
+    by_ch <- lapply(uniq_chains, function(ch) ind[chain == ch])
+    ch_means <- vapply(by_ch, mean, numeric(1))
+    if (max(ch_means) >= 0.10 && min(ch_means) == 0) {
+      chain_disagreement <<- TRUE
+    }
+    p_bar <- mean(ind)
+    spread <- max(ch_means) - min(ch_means)
+    if ((p_bar < 0.01 || p_bar > 0.99) && spread < 0.05) return(invisible(NULL))
+    n_c <- mean(vapply(by_ch, length, numeric(1)))
+    W <- mean(vapply(by_ch, stats::var, numeric(1)))
+    B <- stats::var(ch_means) * n_c
+    if (W == 0) {
+      rhat <- if (B > 0) Inf else 1
+    } else {
+      v_hat <- ((n_c - 1) / n_c) * W + B / n_c
+      rhat <- sqrt(v_hat / W)
+    }
+    if (rhat > max_rhat) max_rhat <<- rhat
+    mcse <- tryCatch(bt_mean_mcse(ind, chain), error = function(e) NA_real_)
+    v_ind <- stats::var(ind)
+    ess <- if (is.finite(mcse) && mcse > 0 && v_ind > 0) v_ind / (mcse^2) else Inf
+    if (ess < min_ess) min_ess <<- ess
+    invisible(NULL)
+  }
+
+  # Marginal discrete axis checks (immune to joint-state dilution across neutral gates).
+  for (g in gate_names) {
+    vals <- as.integer(part$gate_mat[held_idx, g])
+    if (length(unique(vals)) > 1L) {
+      if (count_transitions(vals) == 0L) axis_stuck <- TRUE
+      check_indicator(as.numeric(vals == 1L))
     }
   }
-  state_mixing_adequate <- !chain_disagreement &&
+  for (j in seq_along(mix_ids)) {
+    vals <- part$mix_mat[held_idx, j]
+    u_vals <- unique(vals)
+    if (length(u_vals) > 1L) {
+      if (count_transitions(vals) == 0L) axis_stuck <- TRUE
+      for (uv in u_vals) check_indicator(as.numeric(vals == uv))
+    }
+  }
+  if (!is.null(discrete) && length(discrete$log_prior) >= 2L) {
+    vals <- part$dom_key[held_idx]
+    u_vals <- unique(vals)
+    if (length(u_vals) > 1L) {
+      if (count_transitions(vals) == 0L) axis_stuck <- TRUE
+      for (uv in u_vals) check_indicator(as.numeric(vals == uv))
+    }
+  }
+
+  # Joint state checks across chains.
+  if (length(uniq_chains) >= 2L && length(visited_held) > 1L) {
+    for (k in visited_held) {
+      check_indicator(as.numeric(held_keys == k))
+    }
+  }
+
+  state_mixing_adequate <- !chain_disagreement && !axis_stuck &&
     (is.finite(max_rhat) && max_rhat <= 1.15) &&
     (min_ess >= 10)
   if (length(visited_held) > 1L && n_transitions == 0L) {
@@ -513,9 +561,14 @@
         desc <- declared$descriptors[[idx]]
         target_m <- make_target(inspected[[idx]]$bind)
         val <- .bridge_integrand(numeric(), target_m)
-        if (!is.finite(val)) .bridge_error("A 0-D discrete state has nonfinite target log density.")
-        desc$log_prior + val
+        if (is.na(val) || is.nan(val) || val == Inf) {
+          .bridge_error("A 0-D discrete state has invalid target log density.")
+        }
+        if (val == -Inf) -Inf else desc$log_prior + val
       }, numeric(1))
+      if (all(log_terms == -Inf)) {
+        .bridge_error("Every declared 0-D discrete state has zero likelihood.")
+      }
       peak <- max(log_terms)
       exact_logml <- peak + log(sum(exp(log_terms - peak)))
       return(list(
@@ -654,50 +707,59 @@
   names(columns) <- names(results[[1L]])
   info <- .bridge_repetitions(columns, repetitions, maxiter)
 
-  # Discrete-state exploration and between-chain agreement diagnostics.
+  # Discrete-state exploration, exact unvisited 0-D mass check, and between-chain
+  # agreement diagnostics. Inspect unvisited declared states independently of
+  # marginal axis traversal so isolated missing joint states are caught too.
   disc_diag <- .bridge_discrete_diagnostics(part, split, fit, discrete)
-  axis_exploration_adequate <- TRUE
-  if (length(disc_diag$unvisited_axes)) {
-    axis_exploration_adequate <- FALSE
-    # If every unvisited declared state is 0-D, evaluate them directly to check
-    # whether they carry provably negligible posterior mass (< 1e-6 relative).
-    if (!is.null(declared$descriptors)) {
-      unvisited_keys <- setdiff(names(declared$descriptors), all_keys)
-      if (!length(unvisited_keys)) {
-        axis_exploration_adequate <- TRUE
-      } else {
-        inspected_u <- lapply(declared$descriptors[unvisited_keys], function(desc) {
-          .bridge_inspect_declared_state(fit, desc, physical, chains_raw,
-                                         integrated_auxiliary, extra_all, discrete)
-        })
-        u_dims <- vapply(inspected_u, `[[`, integer(1), "dim")
-        if (!anyNA(u_dims) && all(u_dims == 0L)) {
-          u_terms <- vapply(seq_along(unvisited_keys), function(idx) {
-            desc <- declared$descriptors[[unvisited_keys[idx]]]
-            target_u <- make_target(inspected_u[[idx]]$bind)
-            val <- tryCatch(.bridge_integrand(numeric(), target_u), error = function(e) NA_real_)
-            if (!is.finite(val)) NA_real_ else desc$log_prior + val
-          }, numeric(1))
-          if (all(is.finite(u_terms))) {
-            u_peak <- max(u_terms)
-            u_lse <- u_peak + log(sum(exp(u_terms - u_peak)))
-            est_med <- stats::median(columns$logml)
-            if (is.finite(est_med) && (u_lse - est_med) < log(1e-6)) {
-              axis_exploration_adequate <- TRUE
-            }
+  est_med <- stats::median(columns$logml)
+  unvisited_0d_ok <- TRUE
+  all_unvisited_0d <- FALSE
+  if (!is.null(declared$descriptors)) {
+    unvisited_keys <- setdiff(names(declared$descriptors), all_keys)
+    if (!length(unvisited_keys)) {
+      all_unvisited_0d <- TRUE
+    } else {
+      inspected_u <- lapply(declared$descriptors[unvisited_keys], function(desc) {
+        .bridge_inspect_declared_state(fit, desc, physical, chains_raw,
+                                       integrated_auxiliary, extra_all, discrete)
+      })
+      u_dims <- vapply(inspected_u, `[[`, integer(1), "dim")
+      all_unvisited_0d <- !anyNA(u_dims) && all(u_dims == 0L)
+      zero_idx <- which(!is.na(u_dims) & u_dims == 0L)
+      if (length(zero_idx)) {
+        u_terms <- vapply(zero_idx, function(idx) {
+          desc <- declared$descriptors[[unvisited_keys[idx]]]
+          target_u <- make_target(inspected_u[[idx]]$bind)
+          val <- tryCatch(.bridge_integrand(numeric(), target_u), error = function(e) NA_real_)
+          if (is.na(val) || is.nan(val) || val == Inf) return(NA_real_)
+          if (val == -Inf) -Inf else desc$log_prior + val
+        }, numeric(1))
+        if (anyNA(u_terms)) {
+          unvisited_0d_ok <- FALSE
+        } else if (any(u_terms > -Inf)) {
+          u_peak <- max(u_terms)
+          u_lse <- u_peak + log(sum(exp(u_terms - u_peak)))
+          if (!is.finite(est_med) || (u_lse - est_med) >= log(1e-6)) {
+            unvisited_0d_ok <- FALSE
           }
         }
       }
     }
   }
-  state_exploration_adequate <- axis_exploration_adequate && isTRUE(disc_diag$state_mixing_adequate)
+  axis_exploration_adequate <- !length(disc_diag$unvisited_axes) ||
+    (all_unvisited_0d && unvisited_0d_ok)
+  state_exploration_adequate <- axis_exploration_adequate &&
+    unvisited_0d_ok &&
+    isTRUE(disc_diag$state_mixing_adequate)
   if (!state_exploration_adequate) {
     columns$usable_evidence <- rep(FALSE, length(columns$usable_evidence))
     info$usable_evidence <- FALSE
     info$repetitions$usable_evidence <- rep(FALSE, nrow(info$repetitions))
     msg <- if (length(disc_diag$unvisited_axes) && !axis_exploration_adequate) {
-      sprintf("Product-space bridge did not explore discrete axis: %s. Evidence marked unusable.",
+      sprintf("Product-space bridge did not explore all levels of discrete axis: %s. Evidence marked unusable.",
               paste(disc_diag$unvisited_axes, collapse = ", "))
+    } else if (!unvisited_0d_ok) {
+      "Product-space bridge missed unvisited discrete state(s) carrying non-negligible posterior mass. Evidence marked unusable."
     } else {
       "Product-space bridge chains did not mix adequately across discrete states. Evidence marked unusable."
     }

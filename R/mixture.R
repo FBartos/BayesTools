@@ -101,6 +101,33 @@ bt_components <- function(laws) {
   .dd_two_sum(p[1L], p[2L])
 }
 
+.dd_div_ratio <- function(dd_num, dd_den) {
+  q1 <- dd_num[1L] / dd_den[1L]
+  rem <- .dd_add(dd_num, c(-1, -1) * .dd_mul_d(dd_den, q1))
+  q1 + (rem[1L] + rem[2L]) / dd_den[1L]
+}
+
+# Compensated mixture CDF matching .mixture_cdf_sign() bit-for-bit on discrete
+# jumps and structural endpoints, invariant under uniform weight rescaling.
+.mixture_cdf_eval <- function(law, x) {
+  .law_values(x)
+  w <- if (!is.null(law$raw_weights)) law$raw_weights else law$probability
+  dd_tot <- .dd_sum(w)
+  c_mat <- vapply(law$laws, bt_cdf, numeric(length(x)), x = x)
+  if (length(x) == 1L) c_mat <- matrix(c_mat, nrow = 1L)
+  vapply(seq_along(x), function(i) {
+    ci <- c_mat[i, ]
+    if (all(ci <= 0)) return(0)
+    if (all(ci >= 1)) return(1)
+    dd_num <- c(0, 0)
+    for (k in seq_along(w)) {
+      if (ci[k] != 0) dd_num <- .dd_add(dd_num, .dd_two_prod(w[k], ci[k]))
+    }
+    val <- .dd_div_ratio(dd_num, dd_tot)
+    min(1, max(0, val))
+  }, numeric(1))
+}
+
 # Compare F(x) against target probability p using unnormalized scale-invariant
 # raw weights with compensated double-double arithmetic and log tails so neither
 # weight rescaling nor normalized-mass rounding perturbs exact boundaries.
@@ -126,13 +153,10 @@ bt_components <- function(laws) {
   dd_L <- .dd_sum(w[left_mask])
   dd_R <- .dd_sum(w[!left_mask])
   dd_tot <- .dd_add(dd_L, dd_R)
-  # Pure discrete jump (no continuous tails): match exact rational CDF ratio
-  # w_L / (w_L + w_R) identically under any rescaling of raw weights using
-  # double-double division refinement (exact to < 0.5 ULP).
+  # Pure discrete jump (no continuous tails): share the exact double-double ratio
+  # with .mixture_cdf_eval() so bt_quantile(m, bt_cdf(m, x)) agrees identically.
   if (!length(pos_logs) && !length(neg_logs)) {
-    q1 <- dd_L[1L] / dd_tot[1L]
-    rem <- .dd_add(dd_L, c(-1, -1) * .dd_mul_d(dd_tot, q1))
-    cdf_val <- q1 + (rem[1L] + rem[2L]) / dd_tot[1L]
+    cdf_val <- if (!any(left_mask)) 0 else if (all(left_mask)) 1 else min(1, max(0, .dd_div_ratio(dd_L, dd_tot)))
     if (cdf_val == p) return(0L)
     return(if (cdf_val > p) 1L else -1L)
   }

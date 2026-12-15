@@ -146,9 +146,13 @@ inline std::vector<BetaFactor> reduce_beta_factors(
   return factors;
 }
 
-// Piecewise Chebyshev interpolant of smooth C^infty log(phi_k(s)) on [0, s_max].
+// Adaptive piecewise Chebyshev interpolant of smooth C^infty log(phi_k(s)) on [0, s_max].
+// Subdivides panels until the Chebyshev tail norm meets interp_tol so intermediate
+// convolution accuracy is uniform and independent of unrelated batch evaluation points.
 struct LogPhiSpline {
   static constexpr int kDegree = 24;
+  static constexpr int kMaxDepth = 16;
+  static constexpr std::size_t kMaxPanels = 512;
   struct Panel {
     double lo = 0.0;
     double hi = 1.0;
@@ -157,35 +161,52 @@ struct LogPhiSpline {
   std::vector<Panel> panels;
 
   template <class Fn>
-  static std::unique_ptr<LogPhiSpline> build(double s_max, Fn&& eval_log) {
+  static std::unique_ptr<LogPhiSpline> build(double s_max, double da_scale, Fn&& eval_log,
+                                             double interp_tol = 1e-10) {
     auto sp = std::make_unique<LogPhiSpline>();
+    if (!(s_max > 0.0) || !std::isfinite(s_max)) {
+      throw Error(BT_ERR_DOMAIN, "Invalid upper bound for Beta-product spline.");
+    }
+
     std::vector<double> knots;
     knots.push_back(0.0);
+    // Anchor initial step to the exponential transition scale 1 / max(1, da_scale)
+    // while ensuring even ultra-small s_max (<= 1e-12) always builds a valid panel.
     double cur = 0.0;
-    double step = std::min(0.25, s_max);
-    while (cur < s_max - 1e-12) {
+    const double base_step = (da_scale > 4.0) ? (1.0 / da_scale) : 0.25;
+    double step = std::min(base_step, s_max);
+    if (!(step > 0.0)) step = s_max;
+    while (cur < s_max * (1.0 - 1e-12)) {
       double next = std::min(s_max, cur + step);
       if (s_max - next < 0.25 * step) next = s_max;
+      if (next <= cur) next = s_max;
       knots.push_back(next);
       cur = next;
-      step = std::min(2.0, step * 1.6);
+      step = std::min(2.0, step * 2.0);
     }
+    if (knots.size() < 2) knots.push_back(s_max);
 
     std::array<double, kDegree + 1> cheb_x{};
     for (int j = 0; j <= kDegree; ++j) {
       cheb_x[j] = std::cos(kPi * static_cast<double>(j) / static_cast<double>(kDegree));
     }
 
-    sp->panels.reserve(knots.size() - 1);
-    for (std::size_t p = 0; p + 1 < knots.size(); ++p) {
+    auto fit_panel = [&](double lo, double hi, double& tail_err, double& max_abs) -> Panel {
       Panel pan;
-      pan.lo = knots[p];
-      pan.hi = knots[p + 1];
-      const double mid = 0.5 * (pan.lo + pan.hi);
-      const double half = 0.5 * (pan.hi - pan.lo);
+      pan.lo = lo;
+      pan.hi = hi;
+      const double mid = 0.5 * (lo + hi);
+      const double half = 0.5 * (hi - lo);
       std::array<double, kDegree + 1> vals{};
+      max_abs = 0.0;
       for (int j = 0; j <= kDegree; ++j) {
-        vals[j] = eval_log(mid + half * cheb_x[j]);
+        const double x = std::clamp(mid + half * cheb_x[j], lo, hi);
+        const double v = eval_log(x);
+        if (!std::isfinite(v)) {
+          throw Error(BT_ERR_NONCONVERGENCE, "Nonfinite intermediate Beta-product log density.");
+        }
+        vals[j] = v;
+        max_abs = std::max(max_abs, std::abs(v));
       }
       for (int k = 0; k <= kDegree; ++k) {
         double sum = 0.0;
@@ -196,7 +217,40 @@ struct LogPhiSpline {
         const double scale = (k == 0 || k == kDegree) ? (1.0 / kDegree) : (2.0 / kDegree);
         pan.coef[k] = scale * sum;
       }
+      tail_err = std::abs(pan.coef[kDegree - 3]) + std::abs(pan.coef[kDegree - 2]) +
+                 std::abs(pan.coef[kDegree - 1]) + std::abs(pan.coef[kDegree]);
+      return pan;
+    };
+
+    std::function<void(double, double, int)> add_panel = [&](double lo, double hi, int depth) {
+      double tail_err = 0.0;
+      double max_abs = 0.0;
+      Panel pan = fit_panel(lo, hi, tail_err, max_abs);
+      const double tol = std::max(interp_tol, 1e-12 * std::max(1.0, max_abs));
+      const double min_width = 1e-13 * std::max(1.0, hi);
+      if (tail_err <= tol) {
+        sp->panels.push_back(pan);
+        return;
+      }
+      if (depth < kMaxDepth && (hi - lo) > min_width && sp->panels.size() + 2 <= kMaxPanels) {
+        const double mid = 0.5 * (lo + hi);
+        if (mid > lo && mid < hi) {
+          add_panel(lo, mid, depth + 1);
+          add_panel(mid, hi, depth + 1);
+          return;
+        }
+      }
+      const double hard_tol = std::max(1e-7, 1e-9 * std::max(1.0, max_abs));
+      if (tail_err > hard_tol) {
+        throw Error(BT_ERR_NONCONVERGENCE,
+                    "Intermediate Beta-product spline interpolation did not converge.");
+      }
       sp->panels.push_back(pan);
+    };
+
+    sp->panels.reserve(knots.size() * 2);
+    for (std::size_t p = 0; p + 1 < knots.size(); ++p) {
+      add_panel(knots[p], knots[p + 1], 0);
     }
     return sp;
   }
@@ -494,7 +548,9 @@ inline void beta_product_log_pdf(
       return convolve_log(s, B_left, b_cur, prev_fn,
                           [&](double x) { return log_base(step, x); });
     };
-    storage.push_back(LogPhiSpline::build(s_max, eval_step));
+    const double da_scale = ordered[step].alpha - alpha_min;
+    const double interp_tol = std::max(1e-11, std::min(1e-9, rel_tol));
+    storage.push_back(LogPhiSpline::build(s_max, da_scale, eval_step, interp_tol));
     const LogPhiSpline* ptr = storage.back().get();
     cur_log_phi = [ptr](double s) { return ptr->eval_log(s); };
     B_prev += b_cur;
