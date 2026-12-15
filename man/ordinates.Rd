@@ -23,14 +23,12 @@ bt_density_control(method = "qCMDE", control = NULL)
 
 bt_law_probability(law, at, scale = 1, offset = 0)
 
-bt_linear_coordinates(model, weights, weight_err = NULL)
+bt_linear_coordinates(model, weights)
 
-bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL,
-  offset = 0, weight_err = NULL)
+bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
 
 bt_linear_partition(model, weights, thresholds, conditional = TRUE,
-  event = NULL, separate_atoms = FALSE, eval_weights = NULL, offset = 0,
-  boundary_specs = NULL, eval_offsets = NULL, weight_err = NULL)
+  event = NULL, separate_atoms = FALSE, eval_weights = NULL)
 }
 \arguments{
 \item{x}{Focal values from the continuous branch of the selected population.}
@@ -64,18 +62,9 @@ Normalization and proposal fitting stay on the original coordinates.}
 \code{active} (a logical mask) for the full selected population. Active rows
 must correspond to \code{x} in order.}
 \item{law}{A scalar prior declaration.}
-\item{scale, offset}{The multiplier and constant of an affine transformation.
-\code{scale} accepts a finite numeric scalar or a list with exact fields \code{w}
-and \code{x} representing the exact multiplier \code{sum(w * x)}.
-\code{offset} accepts a finite numeric value (or vector of additive terms), or
-a list with exact fields \code{w} and \code{x} representing exact
-additive terms \code{sum(w * x)} without pre-collapsing them into \code{at}.}
+\item{scale, offset}{The multiplier and constant of an affine transformation.}
 \item{model}{A compiled model declaration.}
 \item{weights}{Named coefficients of a linear contrast.}
-\item{weight_err}{Optional named numeric vector (or named list of finite
-numeric residual vectors) matching \code{weights}, carrying the exact
-low-order expansion terms of compound coefficients into boundary residual
-evaluation.}
 \item{conditional}{Restrict the prior to the inclusion event.}
 \item{event}{Name of the requested gate. By default resolve the union of
 the remaining nonzero groups.}
@@ -85,16 +74,6 @@ probabilities and discrete point-mass states separately.}
 separated discrete atom using the same compensated projection arithmetic as
 \code{bt_project()}. Each contrast must be deterministic at every separated
 reference atom; otherwise a classed \code{bt_ordinate_error} is raised.}
-\item{boundary_specs}{Optional strictly increasing ordered list of boundary
-specifications with unique valid fields \code{weights}, \code{at}, and optional
-\code{offset}, \code{flip}, and \code{weight_err}, evaluated in each leaf's
-own unrescaled coordinates and uncollapsed offset inside every atomic component.
-Each specification must share the scalar direction of \code{weights}, set
-logical \code{flip} to \code{TRUE} iff its weights oppose the sign of
-\code{weights}, and increase strictly along \code{weights}; when supplied,
-\code{thresholds} is ignored.}
-\item{eval_offsets}{Optional list of offsets matching \code{eval_weights} for
-one-step exact forward evaluation of separated discrete atoms.}
 }
 \details{
 Numerical rows use a tangent transformation of the full support and a
@@ -121,7 +100,7 @@ their prior and null laws, groups and ordered unit declarations. Ordered
 totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
 \code{bt_law_probability()} accepts one or several thresholds for a single law. It and \code{bt_linear_probability()} return continuous density, probability below
 and above the threshold, and the discrete probability at the threshold.
-\code{bt_linear_partition()} returns the \code{2 * m + 1} disjoint interval and point-atom probabilities (where \code{m} is \code{length(boundary_specs)} when \code{boundary_specs} is supplied and \code{length(thresholds)} otherwise), computed within each atomic component before applying mixture weights, or a list with \code{continuous} and \code{atoms} when \code{separate_atoms = TRUE}.
+\code{bt_linear_partition()} returns the \code{2 * length(thresholds) + 1} disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights, or a list with \code{continuous} and \code{atoms} when \code{separate_atoms = TRUE}.
 \code{bt_ordinate()} returns estimated ordinates, their logs, source IDs,
 mass, estimated precision and integration diagnostics. Clients must inspect
 the numerical and precision diagnostics before using an estimate.
