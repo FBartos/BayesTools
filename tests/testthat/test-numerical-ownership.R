@@ -63,3 +63,13 @@ test_that("a balanced prefix preserves both sides of a weighted jump", {
     expect_identical(as.numeric(bt_summary(mix,probs=p+c(-1e-10,0,1e-10))[1,4:6]),c(-1,-1,1))
   }
 })
+
+test_that("bt_summary quantile column names are invariant to options(scipen)", {
+  a <- bt_draws(cbind(x = seq_len(20) / 10))
+  for (sc in c(-6L, 0L, 9L)) {
+    old <- options(scipen = sc)
+    tab <- bt_summary(a, c(.025, .5, .975))
+    options(old)
+    expect_identical(names(tab), c("parameter", "mean", "sd", "q0.025", "q0.5", "q0.975"))
+  }
+})

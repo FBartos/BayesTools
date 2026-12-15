@@ -41,16 +41,23 @@ bt_model_weights <- function(logml, prior_weight, status) {
   w
 }
 
+.summary_prob_labels <- function(probs) {
+  vapply(probs, format, "", trim = TRUE, digits = 15L, scientific = 0L, decimal.mark = ".")
+}
+
 # Empirical inverse CDF. Never interpolate between a point and a slab.
 bt_summary <- function(draws, probs = c(.025, .5, .975)) {
   if (!inherits(draws, "bt_samples")) draws <- bt_samples(draws)
+  labels <- if (length(probs) && is.numeric(probs) && is.null(dim(probs))) {
+    paste0("q", .summary_prob_labels(probs))
+  } else character()
   if (!is.numeric(probs) || !is.null(dim(probs)) || any(!is.finite(probs) | probs < 0 | probs > 1) ||
-      (length(probs) && anyDuplicated(paste0("q", probs)))) {
+      (length(probs) && anyDuplicated(labels))) {
     .draw_error("Supply distinct probabilities between zero and one.")
   }
   values <- as.matrix(draws)
   if (anyNA(values)) .draw_error("Condition on rows where every requested quantity is defined.")
-  fields <- c("mean", "sd", if (length(probs)) paste0("q", probs))
+  fields <- c("mean", "sd", labels)
   if (!ncol(values)) {
     out <- matrix(numeric(0), 0L, length(fields), dimnames = list(NULL, fields))
     return(data.frame(parameter = character(), out, row.names = NULL, check.names = FALSE))

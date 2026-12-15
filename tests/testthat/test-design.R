@@ -153,6 +153,9 @@ test_that("exported contrast constructors match bt_design bases and validate inp
     expect_identical(unname(bt_design(~ g, data.frame(g = factor(levels)), contrast = "orthonormal")$contrasts$g), orth)
     expect_identical(unname(bt_design(~ g, data.frame(g = factor(levels)), contrast = "meandif")$contrasts$g), md)
   }
+  expect_identical(contr.independent(1), diag(1L))
+  expect_identical(contr.independent("a"), diag(1L))
+  expect_error(contr.independent(0), class = "BayesTools_design_input")
   expect_error(contr.orthonormal(1), class = "BayesTools_design_input")
   expect_error(contr.meandif("a"), class = "BayesTools_design_input")
   expect_error(contr.independent(3, NA), class = "BayesTools_design_input")

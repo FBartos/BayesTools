@@ -102,7 +102,8 @@
   }
   if (!is.null(dim(n))) .design_stop("Supply a level count or a vector of levels.")
   k <- if (length(n) == 1L && is.numeric(n)) n else length(n)
-  if (!is.numeric(k) || !is.finite(k) || k != floor(k) || k < 2L) {
+  min_k <- if (type == "independent") 1L else 2L
+  if (!is.numeric(k) || !is.finite(k) || k != floor(k) || k < min_k) {
     .design_stop("Not enough degrees of freedom to define contrasts.")
   }
   k <- as.integer(k)

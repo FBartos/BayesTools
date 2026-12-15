@@ -64,7 +64,9 @@ columns are ignored. Categorical labels must belong to the recorded levels.
 A predictor-free design needs only the requested number of rows.}
 \item{term}{A term label from \code{design$terms}, such as \code{"g"},
 \code{"x:g"} or \code{"intercept"}.}
-\item{n}{A level count of at least two, or a vector of factor levels.}
+\item{n}{A level count (at least one for \code{contr.independent}, at least
+two for \code{contr.orthonormal} and \code{contr.meandif}), or a vector of
+factor levels.}
 \item{contrasts}{Logical. When \code{FALSE}, return the identity indicator matrix.}
 }
 \details{
