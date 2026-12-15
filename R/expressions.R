@@ -92,6 +92,20 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
     b <- visit(node[[3L]])
     if (operator == "+") return(add(a, b))
     if (operator == "-") return(add(a, scale(b, -1)))
+    is_plain_scalar <- function(z) {
+      !length(z$weights) &&
+        (is.null(z$offset_w) || (length(z$offset_w) == 1L && abs(z$offset_w[1L]) == 1))
+    }
+    if (operator == "*" && !length(a$weights) && !length(b$weights)) {
+      if (is_plain_scalar(a)) return(scale(b, a$offset))
+      if (is_plain_scalar(b)) return(scale(a, b$offset))
+      if (!is.null(b$offset_w) && length(b$offset_w)) {
+        return(Reduce(add, lapply(seq_along(b$offset_w), function(k) {
+          scale(scale(a, b$offset_w[k]), b$offset_x[k])
+        })))
+      }
+      return(scale(a, b$offset))
+    }
     if (!length(b$weights)) {
       if (operator == "/" && b$offset == 0) .hypothesis_invalid("Cannot divide by zero.")
       return(scale(a, if (operator == "/") 1 / b$offset else b$offset))

@@ -514,10 +514,19 @@ bt_log_density <- function(law, x) {
       # CAR rho = 0 retains the one-sided density at that endpoint.
       lower <- if (ctx$map$link == "fisher_z") -1 else ctx$map$minimum
       ok <- keep & x > lower & x < 1
-      z <- .correlation_inverse(ctx$map, x[ok])
-      jac <- if (ctx$map$link == "fisher_z") -log1p(-x[ok]^2) else
-        log(1-ctx$map$minimum) - log(x[ok]-ctx$map$minimum) - log1p(-x[ok])
-      out[ok] <- .law_log_density(ctx$base, z) + jac
+      if (any(ok)) {
+        xk <- x[ok]
+        z <- .correlation_inverse(ctx$map, xk)
+        # Recognize exact declared finite endpoints so forward/inverse libm rounding
+        # never pushes inverse(forward(base_end)) outside [base$lower, base$upper].
+        at_lo <- is.finite(ctx$map$base$lower) & xk == ctx$lower
+        if (any(at_lo)) z[at_lo] <- ctx$map$base$lower
+        at_hi <- is.finite(ctx$map$base$upper) & xk == ctx$upper
+        if (any(at_hi)) z[at_hi] <- ctx$map$base$upper
+        jac <- if (ctx$map$link == "fisher_z") -log1p(-xk^2) else
+          log(1 - ctx$map$minimum) - log(xk - ctx$map$minimum) - log1p(-xk)
+        out[ok] <- .law_log_density(ctx$base, z) + jac
+      }
       return(out)
     }
     out[keep] <- do.call(ctx$spec$d, c(list(x[keep]), unname(ctx$p), list(log = TRUE))) - ctx$log_mass
@@ -534,7 +543,9 @@ bt_cdf <- function(law, x) {
   keep <- x > law$lower & x < law$upper
   if (any(keep)) {
     if (!is.null(ctx$map)) {
-      out[keep] <- bt_cdf(ctx$map$base, .correlation_inverse(ctx$map, x[keep]))
+      z <- .correlation_inverse(ctx$map, x[keep])
+      z <- pmin(ctx$map$base$upper, pmax(ctx$map$base$lower, z))
+      out[keep] <- bt_cdf(ctx$map$base, z)
       return(out)
     }
     log_prob <- .law_tail(ctx$spec, ctx$p, x[keep], !ctx$upper_tail)

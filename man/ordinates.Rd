@@ -114,7 +114,7 @@ their prior and null laws, groups and ordered unit declarations. Ordered
 totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
 \code{bt_law_probability()} accepts one or several thresholds for a single law. It and \code{bt_linear_probability()} return continuous density, probability below
 and above the threshold, and the discrete probability at the threshold.
-\code{bt_linear_partition()} returns the \code{2 * length(thresholds) + 1} disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights, or a list with \code{continuous} and \code{atoms} when \code{separate_atoms = TRUE}.
+\code{bt_linear_partition()} returns the \code{2 * m + 1} disjoint interval and point-atom probabilities (where \code{m} is \code{length(boundary_specs)} when \code{boundary_specs} is supplied and \code{length(thresholds)} otherwise), computed within each atomic component before applying mixture weights, or a list with \code{continuous} and \code{atoms} when \code{separate_atoms = TRUE}.
 \code{bt_ordinate()} returns estimated ordinates, their logs, source IDs,
 mass, estimated precision and integration diagnostics. Clients must inspect
 the numerical and precision diagnostics before using an estimate.

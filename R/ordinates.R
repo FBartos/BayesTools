@@ -685,15 +685,36 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       use <- is.finite(d_lo) & d_lo > 0 & (d_lo < 1e-6 * span_l | x <= d_L)
       if (any(use)) {
         dl_u <- d_lo[use]
-        tiny <- dl_u < 1e-12 * d_L
+        ld_l <- .law_log_density(ctx, d_L)
+        tiny <- dl_u < 1e-7 * min(d_L, 1 - d_L)
+        if (any(tiny)) {
+          x_t <- pmin(law$upper, d_L + dl_u[tiny])
+          ld_t <- .law_log_density(ctx, x_t)
+          bad_t <- !is.finite(ld_l) | !is.finite(ld_t) | abs(ld_t - ld_l) > 1e-4
+          if (any(bad_t)) tiny[which(tiny)[bad_t]] <- FALSE
+        }
+        tiny <- tiny | dl_u < 1e-12 * d_L
         p_sub <- numeric(length(dl_u))
         if (any(tiny)) {
-          ld_l <- .law_log_density(ctx, d_L)
-          p_sub[tiny] <- pmin(1, exp(ld_l + log(dl_u[tiny])))
+          ld_mid <- rep(ld_l, sum(tiny))
+          mid_x <- d_L + 0.5 * dl_u[tiny]
+          mid_ok <- mid_x > d_L & mid_x < law$upper
+          if (any(mid_ok)) {
+            ld_m <- .law_log_density(ctx, mid_x[mid_ok])
+            fin_m <- is.finite(ld_m) & abs(ld_m - ld_l) <= 1e-4
+            if (any(fin_m)) ld_mid[which(mid_ok)[fin_m]] <- ld_m[fin_m]
+          }
+          p_sub[tiny] <- pmin(1, exp(ld_mid + log(dl_u[tiny])))
         }
         if (any(!tiny)) {
-          p_sub[!tiny] <- pmin(1, pmax(0, (stats::pbeta(d_L + dl_u[!tiny], a, b) -
-                                             stats::pbeta(d_L, a, b)) * mass_inv))
+          p_base <- stats::pbeta(d_L, a, b)
+          diff_p <- if (p_base > 0.5) {
+            stats::pbeta(d_L, a, b, lower.tail = FALSE) -
+              stats::pbeta(d_L + dl_u[!tiny], a, b, lower.tail = FALSE)
+          } else {
+            stats::pbeta(d_L + dl_u[!tiny], a, b) - p_base
+          }
+          p_sub[!tiny] <- pmin(1, pmax(0, diff_p * mass_inv))
         }
         left[use] <- p_sub
         right[use] <- pmax(0, 1 - p_sub)
@@ -710,15 +731,36 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       use <- is.finite(d_hi) & d_hi > 0 & (d_hi < 1e-6 * span_l | x >= law$upper)
       if (any(use)) {
         dh_u <- d_hi[use]
-        tiny <- dh_u < 1e-12 * d_U
+        ld_u <- .law_log_density(ctx, law$upper)
+        tiny <- dh_u < 1e-7 * min(d_U, 1 - d_U)
+        if (any(tiny)) {
+          x_t <- pmax(law$lower, law$upper - dh_u[tiny])
+          ld_t <- .law_log_density(ctx, x_t)
+          bad_t <- !is.finite(ld_u) | !is.finite(ld_t) | abs(ld_t - ld_u) > 1e-4
+          if (any(bad_t)) tiny[which(tiny)[bad_t]] <- FALSE
+        }
+        tiny <- tiny | dh_u < 1e-12 * d_U
         p_sub <- numeric(length(dh_u))
         if (any(tiny)) {
-          ld_u <- .law_log_density(ctx, law$upper)
-          p_sub[tiny] <- pmin(1, exp(ld_u + log(dh_u[tiny])))
+          ld_mid <- rep(ld_u, sum(tiny))
+          mid_x <- law$upper - 0.5 * dh_u[tiny]
+          mid_ok <- mid_x > law$lower & mid_x < law$upper
+          if (any(mid_ok)) {
+            ld_m <- .law_log_density(ctx, mid_x[mid_ok])
+            fin_m <- is.finite(ld_m) & abs(ld_m - ld_u) <= 1e-4
+            if (any(fin_m)) ld_mid[which(mid_ok)[fin_m]] <- ld_m[fin_m]
+          }
+          p_sub[tiny] <- pmin(1, exp(ld_mid + log(dh_u[tiny])))
         }
         if (any(!tiny)) {
-          p_sub[!tiny] <- pmin(1, pmax(0, (stats::pbeta(d_U + dh_u[!tiny], b, a) -
-                                             stats::pbeta(d_U, b, a)) * mass_inv))
+          p_base <- stats::pbeta(d_U, b, a)
+          diff_p <- if (p_base > 0.5) {
+            stats::pbeta(d_U, b, a, lower.tail = FALSE) -
+              stats::pbeta(d_U + dh_u[!tiny], b, a, lower.tail = FALSE)
+          } else {
+            stats::pbeta(d_U + dh_u[!tiny], b, a) - p_base
+          }
+          p_sub[!tiny] <- pmin(1, pmax(0, diff_p * mass_inv))
         }
         right[use] <- p_sub
         left[use] <- pmax(0, 1 - p_sub)
@@ -736,18 +778,39 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       }
     } else if (is.finite(law$lower) && law$lower > 0) {
       d_L <- law$lower
-      use <- is.finite(d_lo) & d_lo > 0 & (d_lo < 1e-12 * d_L | x <= d_L)
+      use <- is.finite(d_lo) & d_lo > 0 & (d_lo < 1e-7 * min(d_L, 1 / rate) | d_lo < 1e-12 * d_L | x <= d_L)
       if (any(use)) {
         dl_u <- d_lo[use]
-        tiny <- dl_u < 1e-12 * min(d_L, 1 / rate)
+        ld_l <- .law_log_density(ctx, d_L)
+        tiny <- dl_u < 1e-7 * min(d_L, 1 / rate)
+        if (any(tiny)) {
+          x_t <- pmin(law$upper, d_L + dl_u[tiny])
+          ld_t <- .law_log_density(ctx, x_t)
+          bad_t <- !is.finite(ld_l) | !is.finite(ld_t) | abs(ld_t - ld_l) > 1e-4
+          if (any(bad_t)) tiny[which(tiny)[bad_t]] <- FALSE
+        }
+        tiny <- tiny | dl_u < 1e-12 * min(d_L, 1 / rate)
         p_sub <- numeric(length(dl_u))
         if (any(tiny)) {
-          ld_l <- .law_log_density(ctx, d_L)
-          p_sub[tiny] <- pmin(1, exp(ld_l + log(dl_u[tiny])))
+          ld_mid <- rep(ld_l, sum(tiny))
+          mid_x <- d_L + 0.5 * dl_u[tiny]
+          mid_ok <- mid_x > d_L & mid_x < law$upper
+          if (any(mid_ok)) {
+            ld_m <- .law_log_density(ctx, mid_x[mid_ok])
+            fin_m <- is.finite(ld_m) & abs(ld_m - ld_l) <= 1e-4
+            if (any(fin_m)) ld_mid[which(mid_ok)[fin_m]] <- ld_m[fin_m]
+          }
+          p_sub[tiny] <- pmin(1, exp(ld_mid + log(dl_u[tiny])))
         }
         if (any(!tiny)) {
-          p_sub[!tiny] <- pmin(1, pmax(0, (stats::pgamma(d_L + dl_u[!tiny], a, rate = rate) -
-                                             stats::pgamma(d_L, a, rate = rate)) * exp(-ctx$log_mass)))
+          p_base <- stats::pgamma(d_L, a, rate = rate)
+          diff_p <- if (p_base > 0.5) {
+            stats::pgamma(d_L, a, rate = rate, lower.tail = FALSE) -
+              stats::pgamma(d_L + dl_u[!tiny], a, rate = rate, lower.tail = FALSE)
+          } else {
+            stats::pgamma(d_L + dl_u[!tiny], a, rate = rate) - p_base
+          }
+          p_sub[!tiny] <- pmin(1, pmax(0, diff_p * exp(-ctx$log_mass)))
         }
         left[use] <- p_sub
         right[use] <- pmax(0, 1 - p_sub)
@@ -844,9 +907,9 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   list(below = if (scale > 0) left else right, above = if (scale > 0) right else left)
 }
 
-# Exact order-independent sum of IEEE-754 doubles (Shewchuk Grow-Expansion + Compress).
-# Guarantees identical nearest-double rounding across term orders, architectures,
-# and model-coordinate vs literal-offset partitions.
+# Order-independent compressed Shewchuk expansion sum of IEEE-754 doubles
+# (Grow-Expansion + Compress), guaranteeing identical rounding across term
+# orders, architectures, and model-coordinate vs literal-offset partitions.
 .exact_sum_terms <- function(vals) {
   vals <- unname(vals[vals != 0])
   n <- length(vals)
@@ -1918,9 +1981,33 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
   }
   spec_charts <- spec_offs <- spec_ats <- spec_flips <- NULL
   if (use_specs && m > 0L) {
-    pk_ref <- which.max(abs(w))
-    spec_charts <- lapply(boundary_specs, function(sp) {
-      ch <- bt_linear_coordinates(model, sp$weights)
+    w_decl <- states$weights
+    d_ids <- names(w_decl)
+    wd_ref <- w_decl[d_ids]
+    pk_decl <- which.max(abs(wd_ref))
+    has_nz_reduced <- any(w != 0)
+    pk_ref <- if (has_nz_reduced) which.max(abs(w)) else NA_integer_
+    nz_r <- w != 0
+    for (i in seq_len(m)) {
+      sp <- boundary_specs[[i]]
+      if (!is.list(sp) || is.null(sp$weights) || is.null(sp$at)) {
+        .ordinate_error("Each boundary specification must be a list with weights and at.")
+      }
+      if (!is.numeric(sp$weights) || !length(sp$weights) || !.valid_ids(names(sp$weights)) ||
+          !all(names(sp$weights) %in% names(model$priors)) || any(!is.finite(sp$weights))) {
+        .ordinate_error("Each boundary specification must supply finite weights on declared coordinates.")
+      }
+    }
+    spec_decl <- lapply(boundary_specs, function(sp) {
+      wd <- .fold_aliases(model, sp$weights)
+      wd <- wd[wd != 0]
+      if (!length(wd) || !setequal(names(wd), d_ids)) {
+        .ordinate_error("Each boundary specification must match the reference coordinates.")
+      }
+      wd[d_ids]
+    })
+    spec_charts <- lapply(spec_decl, function(wd) {
+      ch <- bt_linear_coordinates(model, wd)
       if (!setequal(names(ch$weights), ids)) {
         .ordinate_error("Each boundary specification must match the reference coordinates.")
       }
@@ -1944,20 +2031,38 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
     }, logical(1))
     spec_pivs <- numeric(m)
     for (i in seq_len(m)) {
-      w_i <- spec_charts[[i]]$weights[ids]
-      if (w_i[pk_ref] == 0) {
-        .ordinate_error("Each boundary specification must lie on the same scalar direction as weights.")
-      }
-      ratio_i <- unname(w_i[pk_ref] / w[pk_ref])
+      wd_i <- spec_decl[[i]]
+      ratio_d <- unname(wd_i[pk_decl] / wd_ref[pk_decl])
       exp_sign <- if (spec_flips[i]) -1 else 1
-      if (sign(ratio_i) != exp_sign) {
+      if (!is.finite(ratio_d) || ratio_d == 0 || sign(ratio_d) != exp_sign) {
         .ordinate_error("Boundary specification flip does not match the sign of its weights relative to weights.")
       }
-      ref_mag <- max(abs(w_i), abs(ratio_i * w))
-      if (any(abs(w_i - ratio_i * w) > 1e-12 * ref_mag)) {
+      scaled_d <- ratio_d * wd_ref
+      if (any(sign(wd_i) != sign(scaled_d)) ||
+          any(abs(wd_i - scaled_d) > 1e-12 * pmax(abs(wd_i), abs(scaled_d)))) {
         .ordinate_error("Each boundary specification must lie on the same scalar direction as weights.")
       }
-      spec_pivs[i] <- unname(w_i[pk_ref])
+      w_i <- spec_charts[[i]]$weights[ids]
+      if (has_nz_reduced) {
+        if (w_i[pk_ref] == 0) {
+          .ordinate_error("Each boundary specification must lie on the same scalar direction as weights.")
+        }
+        ratio_r <- unname(w_i[pk_ref] / w[pk_ref])
+        if (!is.finite(ratio_r) || sign(ratio_r) != exp_sign) {
+          .ordinate_error("Boundary specification flip does not match the sign of its weights relative to weights.")
+        }
+        scaled_r <- ratio_r * w[nz_r]
+        if (any(sign(w_i[nz_r]) != sign(scaled_r)) ||
+            any(abs(w_i[nz_r] - scaled_r) > 1e-12 * pmax(abs(w_i[nz_r]), abs(scaled_r)))) {
+          .ordinate_error("Each boundary specification must lie on the same scalar direction as weights.")
+        }
+        spec_pivs[i] <- unname(w_i[pk_ref])
+      } else {
+        if (any(w_i != 0)) {
+          .ordinate_error("Each boundary specification must lie on the same scalar direction as weights.")
+        }
+        spec_pivs[i] <- unname(wd_i[pk_decl])
+      }
     }
     if (m > 1L) {
       cmp_spec <- function(i, j) {

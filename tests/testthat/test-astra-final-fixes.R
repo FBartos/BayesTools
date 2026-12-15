@@ -1006,3 +1006,119 @@ test_that("R13 P1.1, P2.1, P2.2, P3.1 & unified forward projection: zero-endpoin
   )
   expect_true(any(vapply(lp_ord$atoms, function(a) a$values[1L], 0) == 0.6))
 })
+
+test_that("R14 P1.1, P2.1, P2.2, P2.3 & P3.1: symmetric compound constants, exact correlation endpoints, zero-reduced ordered contrasts, unit-invariant direction checks, and truncated tail stability", {
+  pt <- function(v) prior("point", list(v))
+
+  # R14 P1.1: bt_affine preserves compound constant terms symmetrically across both multiplication orders
+  sc_cb <- function(x, m) {
+    w <- if (is.null(x$offset_w)) if (x$offset == 0) numeric(0) else 1 else x$offset_w
+    xv <- if (is.null(x$offset_x)) if (x$offset == 0) numeric(0) else x$offset else x$offset_x
+    x$weights <- x$weights * m
+    x$offset <- x$offset * m
+    x$offset_w <- if (m == 0) numeric(0) else w * m
+    x$offset_x <- if (m == 0) numeric(0) else xv
+    x
+  }
+  add_cb <- function(a, b) {
+    aw <- if (is.null(a$offset_w)) if (a$offset == 0) numeric(0) else 1 else a$offset_w
+    ax <- if (is.null(a$offset_x)) if (a$offset == 0) numeric(0) else a$offset else a$offset_x
+    bw <- if (is.null(b$offset_w)) if (b$offset == 0) numeric(0) else 1 else b$offset_w
+    bx <- if (is.null(b$offset_x)) if (b$offset == 0) numeric(0) else b$offset else b$offset_x
+    list(weights = numeric(0), offset = a$offset + b$offset,
+         offset_w = c(aw, bw), offset_x = c(ax, bx))
+  }
+  res_cb <- function(name) list(weights = setNames(1, name), offset = 0, offset_w = numeric(0), offset_x = numeric(0))
+  a1 <- bt_affine("2*(0.6 - 0.1)", res_cb, scale = sc_cb, add = add_cb)
+  a2 <- bt_affine("(0.6 - 0.1)*2", res_cb, scale = sc_cb, add = add_cb)
+  a3 <- bt_affine("2*0.6 - 2*0.1", res_cb, scale = sc_cb, add = add_cb)
+  expect_identical(a1$offset_w, a2$offset_w)
+  expect_identical(a1$offset_x, a2$offset_x)
+  expect_identical(a1$offset_w, a3$offset_w)
+  a_prod <- bt_affine("(0.6 - 0.1)*(0.3 + 0.2)", res_cb, scale = sc_cb, add = add_cb)
+  expect_length(a_prod$offset_w, 4L)
+  expect_equal(bt_law_probability(prior("beta", list(1, 0.1)), 0,
+                                  offset = list(w = -a1$offset_w, x = a1$offset_x))$above,
+               (2^(-54))^0.1, tolerance = 1e-12)
+
+  # R14 P2.1: exact finite transformed correlation endpoints retain positive finite density
+  Z3 <- diag(3L)
+  colnames(Z3) <- c("a", "b", "c")
+  M3 <- matrix(1, 3L, 3L)
+  base_03 <- prior("normal", list(0, 1), truncation = list(lower = -0.3, upper = 0.3))
+  Z_03 <- stats::pnorm(0.3) - stats::pnorm(-0.3)
+  law_fz <- bt_covariance(Z3, M3, "ar", base_03, cor_scale = "fisher_z")$laws$correlation
+  law_lg <- bt_covariance(Z3, M3, "ar", base_03, cor_scale = "logit")$laws$correlation
+  ref_fz_u <- (stats::dnorm(0.3) / Z_03) / (1 - tanh(0.3)^2)
+  p_fz_u <- bt_law_probability(law_fz, law_fz$upper)
+  expect_equal(p_fz_u$density, ref_fz_u, tolerance = 1e-12)
+  expect_equal(exp(bt_log_density(law_fz, law_fz$upper)), ref_fz_u, tolerance = 1e-12)
+  expect_equal(exp(bt_log_density(law_fz, law_fz$lower)), ref_fz_u, tolerance = 1e-12)
+  expect_identical(bt_law_probability(law_fz, law_fz$upper + 1e-12)$density, 0)
+  rho_lg_u <- law_lg$upper
+  ref_lg_u <- (stats::dnorm(0.3) / Z_03) * 2 / ((rho_lg_u + 1) * (1 - rho_lg_u))
+  p_lg_u <- bt_law_probability(law_lg, rho_lg_u)
+  expect_equal(p_lg_u$density, ref_lg_u, tolerance = 1e-12)
+  expect_equal(exp(bt_log_density(law_lg, rho_lg_u)), ref_lg_u, tolerance = 1e-12)
+  expect_identical(bt_law_probability(law_lg, rho_lg_u + 1e-12)$density, 0)
+
+  # R14 P2.2: valid ordered contrasts that reduce to zero under fixed shares work in boundary_specs
+  des_ord <- bt_design(~ g, data.frame(g = factor(rep(letters[1:3], 4L))), contrast = "cumulative")
+  for (sh in list(c(0.5, 0.5), c(0, 1))) {
+    m_o <- bt_regression(
+      des_ord, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 4) }",
+      list(y = rep(c(0.1, 0.2, 0.3), 4L)),
+      priors = list(intercept = pt(0.1), g = prior_ordered(pt(0.2), sh)),
+      nulls = list(g = pt(0))
+    )
+    v <- setNames(if (sh[1L] == 0.5) c(0, 1, -1) else c(0, 1, 0), des_ord$ids)
+    ord_p <- bt_linear_partition(m_o, v, 0.5, conditional = FALSE, offset = c(0.1, 0.2))
+    spec_p <- bt_linear_partition(m_o, v, numeric(0), conditional = FALSE, boundary_specs = list(
+      list(weights = v, at = 0.5, offset = c(0.1, 0.2), flip = FALSE)
+    ))
+    expect_equal(spec_p, ord_p, tolerance = 1e-15)
+    expect_equal(spec_p, c(1, 0, 0), tolerance = 1e-15)
+    bad_v <- setNames(c(0, 1, 1), des_ord$ids)
+    expect_error(
+      bt_linear_partition(m_o, v, numeric(0), conditional = FALSE, boundary_specs = list(
+        list(weights = bad_v, at = 0.5, offset = 0, flip = FALSE)
+      )),
+      class = "bt_ordinate_error"
+    )
+  }
+
+  # R14 P2.3: component-relative direction validation across scales + malformed boundary_specs
+  for (s in c(1, 1e6, 1e12, 1e13)) {
+    m_u <- bt_model("model { d ~ dnorm(x + z, 1) }", list(d = 1),
+                    list(x = prior("normal", list(0, 1)), z = prior("normal", list(0, s))))
+    a_u <- c(x = 1, z = 1 / s)
+    p_rev <- bt_linear_partition(m_u, a_u, numeric(0), conditional = FALSE, boundary_specs = list(
+      list(weights = a_u, at = 0, offset = 0, flip = FALSE),
+      list(weights = rev(a_u), at = 1, offset = 0, flip = FALSE)
+    ))
+    expect_equal(p_rev[3L], stats::pnorm(1 / sqrt(2)) - 0.5, tolerance = 1e-12)
+    for (bad_w in list(c(x = 1, z = 2 / s), c(x = 1, z = -1 / s))) {
+      expect_error(
+        bt_linear_partition(m_u, a_u, numeric(0), conditional = FALSE, boundary_specs = list(
+          list(weights = a_u, at = 0, offset = 0, flip = FALSE),
+          list(weights = bad_w, at = 1, offset = 0, flip = FALSE)
+        )),
+        class = "bt_ordinate_error"
+      )
+    }
+  }
+  m_u1 <- bt_model("model { d ~ dnorm(x, 1) }", list(d = 1), list(x = prior("normal", list(0, 1))))
+  expect_error(bt_linear_partition(m_u1, c(x = 1), numeric(0), boundary_specs = list(1, 2)),
+               class = "bt_ordinate_error")
+  expect_error(bt_linear_partition(m_u1, c(x = 1), numeric(0),
+                                   boundary_specs = list(list(weights = c(x = 1), at = 0), list(at = 1))),
+               class = "bt_ordinate_error")
+
+  # R14 P3.1: truncated Gamma and Beta tiny lower-endpoint tails do not erase to zero
+  ga_12 <- prior("gamma", list(1, 1), truncation = list(lower = 12, upper = Inf))
+  expect_equal(bt_law_probability(ga_12, 0, offset = list(w = c(-1, -1), x = c(12, 2e-12)))$below,
+               -expm1(-2e-12), tolerance = 1e-10)
+  be_20 <- prior("beta", list(1, 20), truncation = list(lower = 0.5, upper = 1))
+  expect_equal(bt_law_probability(be_20, 0, offset = list(w = c(-1, -1), x = c(0.5, 2e-12)))$below,
+               1 - (1 - 4e-12)^20, tolerance = 1e-10)
+})
