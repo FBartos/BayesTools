@@ -279,9 +279,45 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     scale <- stats::sd(x)
     if (!is.finite(scale) || scale <= 0) .ordinate_error("Continuous target has no usable spread.")
     normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart)
-    log_mass[!closed] <- normalized$log_mass
-    error[!closed] <- normalized$error
+    lm_r <- normalized$log_mass
+    err_r <- normalized$error
     points <- normalized$points
+    # Tail draws far from the marginal bulk can compress the conditional peak
+    # into a tiny fraction of the tangent/logistic chart; adaptively retry only
+    # flagged rows so one tail draw does not reject an otherwise clean ordinate.
+    bad <- which(!is.finite(err_r) | err_r >= 0.025)
+    if (length(bad)) {
+      med <- stats::median(x)
+      retry_one <- function(idx, center_vec, scale_vec, ctrl) {
+        res <- tryCatch(
+          .ordinate_integrate(kernel, r[idx], center_vec, scale_vec,
+                              lower[r[idx]], upper[r[idx]], ctrl, normalization_chart),
+          error = function(e) NULL
+        )
+        if (is.null(res)) return(invisible(NULL))
+        better <- is.finite(res$log_mass) &
+          ((!is.finite(err_r[idx]) & is.finite(res$error)) | (res$error < err_r[idx]))
+        if (any(better)) {
+          lm_r[idx[better]] <<- res$log_mass[better]
+          err_r[idx[better]] <<- res$error[better]
+        }
+        invisible(NULL)
+      }
+      wide_sc <- pmax(scale, abs(x[r[bad]] - med))
+      if (any(wide_sc > scale)) retry_one(bad, x[r[bad]], wide_sc, control)
+      bad <- which(!is.finite(err_r) | err_r >= 0.025)
+      if (length(bad)) retry_one(bad, rep(med, length(bad)), rep(scale, length(bad)), control)
+      bad <- which(!is.finite(err_r) | err_r >= 0.025)
+      if (length(bad)) retry_one(bad, x[r[bad]], rep(0.25 * scale, length(bad)), control)
+      bad <- which(!is.finite(err_r) | err_r >= 0.025)
+      if (length(bad)) {
+        ctrl_fine <- control
+        ctrl_fine$normalization_points <- min(2048L, max(512L, 2L * as.integer(points)))
+        retry_one(bad, x[r[bad]], pmax(scale, abs(x[r[bad]] - med)), ctrl_fine)
+      }
+    }
+    log_mass[!closed] <- lm_r
+    error[!closed] <- err_r
   }
   fallback <- 0L
   if (method == "qCMDE") {
@@ -886,7 +922,11 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     sp_exact < 1e-6 * outer_ref_sc
 
   if (!narrow_outer && z_a >= z_b) {
-    .ordinate_error("The prior convolution could not be resolved.")
+    ratio_str <- format(max(ratio_w, 1 / ratio_w), digits = 3L)
+    .ordinate_error(paste0(
+      "The prior convolution could not be resolved (component weight ratio ", ratio_str,
+      "). Rescale the terms to a comparable magnitude."
+    ))
   }
 
   if (narrow_outer) {

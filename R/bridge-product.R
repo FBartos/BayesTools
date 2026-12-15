@@ -547,8 +547,12 @@
 
 .bridge_product_estimate <- function(fit, log_likelihood, arguments, method, repetitions,
                                      maxiter, cores, silent, seed, extra,
-                                     integrated_auxiliary, discrete) {
+                                     integrated_auxiliary, discrete,
+                                     state_log_evidence = NULL) {
   if (!is.function(log_likelihood)) .bridge_error("Supply a joint log density function.")
+  if (!is.null(state_log_evidence) && !is.function(state_log_evidence)) {
+    .bridge_error("Supply a function for 'state_log_evidence'.")
+  }
   if (!is.character(method) || length(method) != 1L || !method %in% c("normal", "warp3")) {
     .bridge_error("Use the normal or warp3 proposal.")
   }
@@ -790,9 +794,16 @@
           break
         }
         if (info_u$dim > 0L) {
-          unvisited_states_ok <- FALSE
-          unvisited_reason <- "unvisited_continuous"
-          break
+          val <- if (is.function(state_log_evidence)) {
+            tryCatch(state_log_evidence(desc), error = function(e) NA_real_)
+          } else NA_real_
+          if (!is.numeric(val) || length(val) != 1L || is.na(val) || is.nan(val) || val == Inf) {
+            unvisited_states_ok <- FALSE
+            unvisited_reason <- "unvisited_continuous"
+            break
+          }
+          u_log_masses[idx] <- if (val == -Inf) -Inf else desc$log_prior + val
+          next
         }
         target_u <- make_target(info_u$bind)
         val <- tryCatch(.bridge_integrand(numeric(), target_u), error = function(e) NA_real_)

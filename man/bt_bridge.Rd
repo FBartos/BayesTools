@@ -9,7 +9,8 @@ by bridge sampling or evaluate a fully fixed model exactly.
 \usage{
 bt_bridge(fit, log_likelihood = NULL, ..., method = "normal", repetitions = 1L,
   maxiter = 10000L, cores = 1L, silent = TRUE, seed = NULL, extra = NULL,
-  integrated_auxiliary = character(), discrete = NULL)
+  integrated_auxiliary = character(), discrete = NULL,
+  state_log_evidence = NULL)
 }
 \arguments{
 \item{fit}{A current \code{\link{bt_fit}()} result, either a single model or a product-space model with inclusion gates or scalar mixtures.}
@@ -42,6 +43,10 @@ and densities are omitted from the bridge.}
 product-space bridge sampling: \code{state} (per-draw state labels),
 \code{log_prior} (named normalized log prior probabilities), and optional
 \code{extra(state_key, rows, physical)} returning per-state extra coordinates.}
+\item{state_log_evidence}{Optional function \code{function(descriptor)} returning
+an exact log marginal likelihood for an unvisited positive-dimensional discrete
+state (or \code{NA_real_} when unavailable) so the completeness audit can certify
+whether unvisited states carry negligible posterior mass.}
 }
 \details{
 For an ungated sparse beta coordinate with a shape below one half, the

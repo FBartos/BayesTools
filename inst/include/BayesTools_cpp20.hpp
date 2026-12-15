@@ -214,12 +214,23 @@ inline void reflect_kde(std::span<const double> x, double lo, double hi, double 
   if (x.empty() || !(bw > 0.0) || !std::isfinite(bw) || eval_x.size() != out_y.size()) {
     throw Error(BT_ERR_INVALID_ARGUMENT, "Invalid reflected KDE inputs.");
   }
+  if (std::isnan(lo) || std::isnan(hi) || lo > hi) {
+    throw Error(BT_ERR_DOMAIN, "Invalid reflected KDE support bounds.");
+  }
+  for (std::size_t i = 0; i < x.size(); ++i) {
+    if (!std::isfinite(x[i])) {
+      throw Error(BT_ERR_DOMAIN, "Reflected KDE samples must be finite.", static_cast<std::int64_t>(i));
+    }
+  }
   const double inv_bw = 1.0 / bw;
   const double norm = 1.0 / (static_cast<double>(x.size()) * bw * std::sqrt(2.0 * kPi));
   const bool finite_lo = std::isfinite(lo);
   const bool finite_hi = std::isfinite(hi);
   for (std::size_t j = 0; j < eval_x.size(); ++j) {
     const double t = eval_x[j];
+    if (std::isnan(t)) {
+      throw Error(BT_ERR_DOMAIN, "Reflected KDE evaluation points must not be NaN.", static_cast<std::int64_t>(j));
+    }
     if (!std::isfinite(t) || (finite_lo && t < lo) || (finite_hi && t > hi)) {
       out_y[j] = 0.0;
       continue;

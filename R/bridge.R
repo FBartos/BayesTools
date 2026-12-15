@@ -164,7 +164,8 @@
 
 bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repetitions = 1L,
                       maxiter = 10000L, cores = 1L, silent = TRUE, seed = NULL, extra = NULL,
-                      integrated_auxiliary = character(), discrete = NULL) {
+                      integrated_auxiliary = character(), discrete = NULL,
+                      state_log_evidence = NULL) {
   .require_fit(fit)
   product_space <- length(fit$model$gates) > 0L || length(fit$model$mixtures) > 0L || !is.null(discrete)
   if (product_space) {
@@ -176,7 +177,7 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
     }
     return(.bridge_product_estimate(fit, log_likelihood, list(...), method, repetitions,
                                     maxiter, cores, silent, seed, extra,
-                                    integrated_auxiliary, discrete))
+                                    integrated_auxiliary, discrete, state_log_evidence))
   }
   if (is.null(log_likelihood)) {
     if (!is.null(extra) || length(integrated_auxiliary)) {

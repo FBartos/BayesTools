@@ -288,6 +288,14 @@ inline void beta_product_log_pdf(
   if (u_eval.size() != out_log_pdf.size()) {
     throw Error(BT_ERR_DIMENSION_MISMATCH, "Evaluation and output vectors must have equal length.");
   }
+  if (!std::isfinite(rel_tol) || !(rel_tol > 0.0) || !std::isfinite(abs_tol) || abs_tol < 0.0) {
+    throw Error(BT_ERR_INVALID_ARGUMENT, "Invalid Beta product integration tolerances.");
+  }
+  for (std::size_t i = 0; i < u_eval.size(); ++i) {
+    if (std::isnan(u_eval[i])) {
+      throw Error(BT_ERR_DOMAIN, "Beta product evaluation points must not be NaN.", static_cast<std::int64_t>(i));
+    }
+  }
   const auto factors = reduce_beta_factors(alpha, beta);
   const std::size_t d = factors.size();
 

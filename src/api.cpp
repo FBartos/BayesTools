@@ -62,7 +62,7 @@ bt_status_t api_project_gaussian_batch(
     bt::MatMut lm(lv);
     bt::cholesky_lower(c, true, lm);
     for (std::int64_t r = 0; r < z.nrow; ++r) {
-      for (std::int64_t i = 0; i < k; ++i) {
+      for (std::int64_t i = k - 1; i >= 0; --i) {
         double acc = 0.0;
         for (std::int64_t j = 0; j <= i; ++j) acc += lm(i, j) * z(r, j);
         out(r, i) = acc;
