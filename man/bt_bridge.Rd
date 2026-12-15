@@ -119,9 +119,12 @@ and a \code{BayesTools_marglik_iteration_limit} warning. Top-level flags
 \code{root_converged}, \code{overlap_adequate}, \code{sampling_adequate}, and
 \code{usable_evidence} summarize whether each repetition converged, had adequate
 target-proposal overlap, met Monte Carlo sampling adequacy, and produced usable
-evidence for downstream comparisons. Product-space bridges additionally report
-\code{product_space}, \code{n_states_visited}, \code{n_states_covered},
-\code{coverage_rate}, and a per-state summary table in \code{bridge$states}.
+evidence for downstream comparisons. Product-space bridges additionally report \code{product_space},
+\code{n_states_declared}, \code{n_states_visited}, \code{n_states_covered},
+\code{state_exploration_adequate}, \code{coverage_rate}, and a per-state
+summary table in \code{bridge$states}. Unexplored discrete states or poor
+between-state mixing trigger a \code{BayesTools_marglik_unexplored_states}
+warning and mark \code{usable_evidence = FALSE}.
 Fewer than one effective crossover between the two populations triggers a
 \code{bt_bridge_overlap_error}. Non-finite results raise
 \code{BayesTools_marglik_repetition_failure}. A rank-deficient proposal

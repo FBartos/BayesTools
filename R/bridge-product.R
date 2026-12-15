@@ -102,9 +102,9 @@
        gate_mat = gate_mat, mix_mat = mix_mat, dom_key = dom_key)
 }
 
-# Enumerate all declared discrete model states (gates x scalar mixtures x domain
-# states) up to max_states so exact 0-D ensembles and unvisited-axis checks can
-# inspect the complete declared state space.
+# Exact cardinality and optional enumeration of all declared discrete model
+# states (gates x scalar mixtures x domain states) up to max_states so exact
+# 0-D ensembles and completeness checks inspect the complete declared space.
 .bridge_declared_states <- function(fit, discrete, max_states = 256L) {
   model <- fit$model
   gate_names <- names(model$gates)
@@ -112,24 +112,55 @@
   inc <- if (length(gate_names)) model$inclusion[gate_names] else numeric(0)
   dom_names <- if (!is.null(discrete)) names(discrete$log_prior) else ""
   dom_lp <- if (!is.null(discrete)) unname(discrete$log_prior) else 0
+  dom_keep <- is.finite(dom_lp)
+  dom_names <- dom_names[dom_keep]
+  dom_lp <- dom_lp[dom_keep]
 
-  # Compute exact total declared state count without blowing up memory.
-  total <- length(dom_names)
-  n_gate_combos <- if (length(gate_names) <= 20L) as.integer(2L^length(gate_names)) else NA_integer_
-  if (is.na(n_gate_combos) || total * as.numeric(n_gate_combos) > max_states) {
-    # Still compute exact total when feasible for reporting.
-    approx_total <- if (length(gate_names) <= 30L) length(dom_names) * (2^length(gate_names)) else Inf
-    return(list(total = approx_total, descriptors = NULL))
+  # Compute exact cardinality independently of max_states:
+  #   |dom| * prod_{ungated mix} n_on(id) *
+  #   prod_{g in gates} (I(p_on > 0) prod_{id on g} n_on(id) + I(p_on < 1) prod_{id on g} n_off(id)).
+  exact_total <- as.numeric(length(dom_names))
+  gate_on_mult <- setNames(rep(1, length(gate_names)), gate_names)
+  gate_off_mult <- setNames(rep(1, length(gate_names)), gate_names)
+  for (id in mix_ids) {
+    grp <- model$groups[[id]]
+    on_law <- model$priors[[id]]
+    off_law <- if (id %in% names(model$nulls)) model$nulls[[id]] else NULL
+    n_on <- if (inherits(on_law, "bt_mixture")) sum(on_law$probability > 0) else 1
+    n_off <- if (inherits(off_law, "bt_mixture")) sum(off_law$probability > 0) else 1
+    if (grp %in% gate_names) {
+      gate_on_mult[[grp]] <- gate_on_mult[[grp]] * n_on
+      gate_off_mult[[grp]] <- gate_off_mult[[grp]] * n_off
+    } else {
+      exact_total <- exact_total * n_on
+    }
+    if (!is.finite(exact_total) || exact_total > 2^53) exact_total <- Inf
+  }
+  if (is.finite(exact_total)) {
+    for (g in gate_names) {
+      p_on <- inc[[g]]
+      g_mult <- (if (p_on > 0) gate_on_mult[[g]] else 0) +
+        (if (p_on < 1) gate_off_mult[[g]] else 0)
+      exact_total <- exact_total * g_mult
+      if (!is.finite(exact_total) || exact_total > 2^53) {
+        exact_total <- Inf
+        break
+      }
+    }
+  }
+  if (!is.finite(exact_total) || exact_total > max_states) {
+    return(list(total = exact_total, descriptors = NULL))
   }
 
   # Expand gates first.
   states <- list(list(gate_on = logical(0), mix_choice = integer(0), domain_key = "", log_prior = 0))
   for (g in gate_names) {
     p_on <- inc[[g]]
-    next_states <- vector("list", 2L * length(states))
+    vals <- c(if (p_on < 1) FALSE, if (p_on > 0) TRUE)
+    next_states <- vector("list", length(vals) * length(states))
     idx <- 0L
     for (st in states) {
-      for (val in c(FALSE, TRUE)) {
+      for (val in vals) {
         idx <- idx + 1L
         ns <- st
         ns$gate_on <- c(st$gate_on, setNames(val, g))
@@ -138,7 +169,6 @@
       }
     }
     states <- next_states
-    if (length(states) > max_states) return(list(total = Inf, descriptors = NULL))
   }
 
   # Expand active scalar mixtures conditional on each gate pattern.
@@ -150,7 +180,7 @@
       raw_law <- if (is_on) model$priors[[id]] else model$nulls[[id]]
       if (inherits(raw_law, "bt_mixture")) {
         probs <- raw_law$probability
-        for (ch in seq_along(probs)) {
+        for (ch in which(probs > 0)) {
           ns <- st
           ns$mix_choice <- c(st$mix_choice, setNames(as.integer(ch), id))
           ns$log_prior <- st$log_prior + log(probs[ch])
@@ -161,13 +191,12 @@
         ns$mix_choice <- c(st$mix_choice, setNames(0L, id))
         next_states[[length(next_states) + 1L]] <- ns
       }
-      if (length(next_states) > max_states) return(list(total = Inf, descriptors = NULL))
     }
     states <- next_states
   }
 
   # Expand domain discrete states.
-  if (length(dom_names) > 1L || nzchar(dom_names[1L])) {
+  if (length(dom_names) > 1L || (length(dom_names) == 1L && nzchar(dom_names[1L]))) {
     next_states <- vector("list", length(states) * length(dom_names))
     idx <- 0L
     for (st in states) {
@@ -180,7 +209,6 @@
       }
     }
     states <- next_states
-    if (length(states) > max_states) return(list(total = length(states), descriptors = NULL))
   }
 
   keys <- vapply(states, function(st) {
@@ -190,7 +218,7 @@
   }, character(1))
   for (i in seq_along(states)) states[[i]]$key <- keys[i]
   names(states) <- keys
-  list(total = length(states), descriptors = states)
+  list(total = exact_total, descriptors = states)
 }
 
 # O(P) structural check whether every declared state in the model is 0-D (pure
@@ -215,7 +243,7 @@
 }
 
 # Inspect a declared state descriptor (possibly unvisited) and return its
-# continuous dimension and binding for exact (0-D) or IS-probe (>0-D) evaluation.
+# continuous dimension and binding for exact 0-D evaluation.
 .bridge_inspect_declared_state <- function(fit, desc, physical, chains_raw,
                                            integrated_auxiliary, extra_all, discrete) {
   model <- fit$model
@@ -233,113 +261,6 @@
   )
   if (is.null(bind)) return(list(dim = NA_integer_, bind = NULL))
   list(dim = ncol(bind$block), bind = bind)
-}
-
-# Defensive importance-sampling probe for an unvisited positive-dimensional
-# declared state: mixes exact prior draws with a truncated-Normal fit to visited
-# posterior draws for shared coordinates, checking both estimated mass and ESS.
-.bridge_probe_unvisited_state <- function(desc, bind, target_u, physical, n_draws = 64L) {
-  ids <- bind$ids
-  d <- length(ids)
-  if (d == 0L || !is.null(bind$mapping)) return(list(resolved = FALSE, log_mass = NA_real_, ess = 0))
-  logit_ids <- names(target_u$logits)
-
-  # Build optional visited-posterior proposals for non-logit coordinates present in physical.
-  q_vis_laws <- vector("list", d)
-  names(q_vis_laws) <- ids
-  has_vis <- FALSE
-  for (id in ids) {
-    if (id %in% logit_ids || !id %in% colnames(physical)) next
-    lo <- bind$lower[[id]]
-    hi <- bind$upper[[id]]
-    v <- physical[, id]
-    v <- v[is.finite(v) & v > lo & v < hi]
-    if (length(v) >= 20L) {
-      mu <- mean(v)
-      s <- stats::sd(v)
-      if (is.finite(mu) && is.finite(s) && s > 0) {
-        q_law <- tryCatch(
-          prior("normal", list(mu, 1.5 * s), list(lo, hi)),
-          error = function(e) NULL
-        )
-        if (!is.null(q_law)) {
-          q_vis_laws[[id]] <- q_law
-          has_vis <- TRUE
-        }
-      }
-    }
-  }
-
-  n_vis <- if (has_vis) as.integer(n_draws / 2L) else 0L
-  n_pri <- as.integer(n_draws - n_vis)
-  theta <- matrix(NA_real_, nrow = n_draws, ncol = d, dimnames = list(NULL, ids))
-
-  draw_prior_col <- function(id, n) {
-    law <- bind$laws[[id]]
-    vals <- bt_rng(law, n)
-    if (id %in% logit_ids) {
-      eps <- 1e-12
-      vals <- stats::qlogis(pmin(1 - eps, pmax(eps, vals)))
-    }
-    vals
-  }
-
-  for (id in ids) {
-    theta[seq_len(n_pri), id] <- draw_prior_col(id, n_pri)
-    if (n_vis > 0L) {
-      q_law <- q_vis_laws[[id]]
-      idx_v <- (n_pri + 1L):n_draws
-      theta[idx_v, id] <- if (!is.null(q_law)) bt_rng(q_law, n_vis) else draw_prior_col(id, n_vis)
-    }
-  }
-  if (any(!is.finite(theta))) return(list(resolved = FALSE, log_mass = NA_real_, ess = 0))
-
-  ll <- tryCatch(
-    .bridge_callback_values(.bridge_values(theta, target_u), target_u),
-    error = function(e) rep(NA_real_, n_draws)
-  )
-  if (anyNA(ll) || any(is.nan(ll)) || any(ll == Inf)) {
-    return(list(resolved = FALSE, log_mass = NA_real_, ess = 0))
-  }
-  if (all(ll == -Inf)) return(list(resolved = TRUE, log_mass = -Inf, ess = as.numeric(n_draws)))
-
-  if (n_vis == 0L) {
-    log_w <- ifelse(ll == -Inf, -Inf, desc$log_prior + ll)
-  } else {
-    log_p <- numeric(n_draws)
-    for (id in logit_ids) {
-      p <- target_u$logits[[id]]$parameters
-      z <- theta[, id]
-      log_p <- log_p + p$alpha * stats::plogis(z, log.p = TRUE) +
-        p$beta * stats::plogis(-z, log.p = TRUE) - lbeta(p$alpha, p$beta)
-    }
-    for (blk in target_u$blocks) {
-      vals <- as.numeric(theta[, blk$ids, drop = FALSE])
-      log_p <- log_p + rowSums(matrix(.law_log_density(blk$context, vals), nrow = n_draws))
-    }
-    log_qv <- log_p
-    for (id in ids) {
-      q_law <- q_vis_laws[[id]]
-      if (is.null(q_law)) next
-      log_qv <- log_qv - bt_log_density(bind$laws[[id]], theta[, id]) + bt_log_density(q_law, theta[, id])
-    }
-    if (any(!is.finite(log_p)) || any(!is.finite(log_qv))) {
-      return(list(resolved = FALSE, log_mass = NA_real_, ess = 0))
-    }
-    w_pri <- log(n_pri / n_draws) + log_p
-    w_vis <- log(n_vis / n_draws) + log_qv
-    log_q <- .law_logadd(w_pri, w_vis)
-    log_w <- ifelse(ll == -Inf, -Inf, desc$log_prior + log_p + ll - log_q)
-  }
-  if (anyNA(log_w) || any(is.nan(log_w)) || any(log_w == Inf)) {
-    return(list(resolved = FALSE, log_mass = NA_real_, ess = 0))
-  }
-  lw_max <- max(log_w)
-  if (lw_max == -Inf) return(list(resolved = TRUE, log_mass = -Inf, ess = as.numeric(n_draws)))
-  w_rel <- exp(log_w - lw_max)
-  log_mass <- lw_max + log(mean(w_rel))
-  ess <- (sum(w_rel)^2) / sum(w_rel^2)
-  list(resolved = is.finite(log_mass) && is.finite(ess) && ess >= 8, log_mass = log_mass, ess = ess)
 }
 
 # Check discrete-state exploration across chains (all declared levels + marginal
@@ -837,17 +758,18 @@
   names(columns) <- names(results[[1L]])
   info <- .bridge_repetitions(columns, repetitions, maxiter)
 
-  # Discrete-state exploration, completeness audit over unvisited declared states,
-  # and between-chain agreement diagnostics. Inspect EVERY unvisited declared
-  # state (exact for 0-D; defensive IS probe + ESS check for >0-D) independently
-  # of marginal axis traversal, and refuse certification if the declared state
-  # space exceeds the audit budget while unvisited states remain.
+  # Discrete-state exploration, exact completeness audit over unvisited declared
+  # states, and between-chain agreement diagnostics. Unvisited 0-D states are
+  # evaluated deterministically; any unvisited positive-dimensional declared state
+  # cannot be certified as negligible from a black-box likelihood and marks
+  # evidence unusable. Above the enumeration budget, completeness requires every
+  # declared state to have been visited (exact finite cardinality).
   disc_diag <- .bridge_discrete_diagnostics(part, split, fit, discrete)
   est_med <- stats::median(columns$logml)
   unvisited_states_ok <- TRUE
   unvisited_reason <- NULL
   if (is.null(declared$descriptors)) {
-    if (!is.finite(declared$total) || length(all_keys) < declared$total) {
+    if (!is.finite(declared$total) || length(all_keys) != declared$total) {
       unvisited_states_ok <- FALSE
       unvisited_reason <- "budget"
     }
@@ -867,24 +789,19 @@
           unvisited_reason <- "unresolved"
           break
         }
-        target_u <- make_target(info_u$bind)
-        if (info_u$dim == 0L) {
-          val <- tryCatch(.bridge_integrand(numeric(), target_u), error = function(e) NA_real_)
-          if (is.na(val) || is.nan(val) || val == Inf) {
-            unvisited_states_ok <- FALSE
-            unvisited_reason <- "unresolved"
-            break
-          }
-          u_log_masses[idx] <- if (val == -Inf) -Inf else desc$log_prior + val
-        } else {
-          probe <- .bridge_probe_unvisited_state(desc, info_u$bind, target_u, physical, n_draws = 64L)
-          if (!isTRUE(probe$resolved)) {
-            unvisited_states_ok <- FALSE
-            unvisited_reason <- "unresolved"
-            break
-          }
-          u_log_masses[idx] <- probe$log_mass
+        if (info_u$dim > 0L) {
+          unvisited_states_ok <- FALSE
+          unvisited_reason <- "unvisited_continuous"
+          break
         }
+        target_u <- make_target(info_u$bind)
+        val <- tryCatch(.bridge_integrand(numeric(), target_u), error = function(e) NA_real_)
+        if (is.na(val) || is.nan(val) || val == Inf) {
+          unvisited_states_ok <- FALSE
+          unvisited_reason <- "unresolved"
+          break
+        }
+        u_log_masses[idx] <- if (val == -Inf) -Inf else desc$log_prior + val
       }
       if (unvisited_states_ok && any(u_log_masses > -Inf)) {
         u_peak <- max(u_log_masses)
@@ -910,6 +827,8 @@
     } else if (identical(unvisited_reason, "budget")) {
       sprintf("Product-space bridge declared %s discrete states (%d visited), exceeding the completeness audit limit (%d). Evidence marked unusable.",
               format(declared$total, scientific = FALSE), length(all_keys), enum_limit)
+    } else if (identical(unvisited_reason, "unvisited_continuous")) {
+      "Product-space bridge did not visit one or more positive-dimensional discrete state(s), whose omitted evidence cannot be certified. Evidence marked unusable."
     } else if (!unvisited_states_ok) {
       "Product-space bridge missed unvisited discrete state(s) carrying non-negligible or unresolved posterior mass. Evidence marked unusable."
     } else {

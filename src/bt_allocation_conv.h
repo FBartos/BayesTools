@@ -586,6 +586,17 @@ inline void beta_product_log_pdf(
   const double b_last = ordered[last].beta;
   const double B_total = B_prev + b_last;
 
+  auto eval_final = [&](double s) {
+    return convolve_log(s, B_prev, b_last, cur_log_phi,
+                        [&](double x) { return log_base(last, x); });
+  };
+  std::unique_ptr<LogPhiSpline> final_spline;
+  if (u_eval.size() > 128) {
+    const double da_last = ordered[last].alpha - alpha_min;
+    const double interp_tol = std::max(1e-11, std::min(1e-10, rel_tol));
+    final_spline = LogPhiSpline::build(s_max, da_last, eval_final, interp_tol);
+  }
+
   for (std::size_t i = 0; i < u_eval.size(); ++i) {
     double s = 0.0;
     if (neg_log_input) {
@@ -602,8 +613,7 @@ inline void beta_product_log_pdf(
       }
       s = -std::log(u);
     }
-    const double lp = convolve_log(s, B_prev, b_last, cur_log_phi,
-                                   [&](double x) { return log_base(last, x); });
+    const double lp = final_spline ? final_spline->eval_log(s) : eval_final(s);
     const double lead_s = neg_log_input ? (-alpha_min * s) : ((alpha_min - 1.0) * (-s));
     out_log_pdf[i] = lead_s + (B_total - 1.0) * std::log(s) + lp;
   }

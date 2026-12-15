@@ -264,3 +264,104 @@ test_that("R3 P1.1: product-space bridge catches missing continuous joint states
   expect_true(isTRUE(br_9$usable_evidence))
   expect_equal(br_9$logml, exact_9, tolerance = 1e-10)
 })
+
+test_that("R4 P1.1: declared-state cardinality is exact and budget-independent for gates + mixtures", {
+  pt <- function(v) prior("point", list(v))
+  mix2 <- bt_mixture(list(prior("normal", list(-0.5, 1)), prior("normal", list(0.5, 1))))
+
+  # 9 binary gates + 1 ungated 2-component mixture = 1024 exact states regardless of max_states
+  ids6 <- paste0("g", 1:6)
+  lines6 <- paste(sprintf("v[%d] ~ dnorm(%s, 1)", 1:6, ids6), collapse = "; ")
+  m_9m <- bt_model(
+    paste0("model { y ~ dnorm(x * z * (1 - w) + x * w * (1 - z) + z * w * (1 - x), 400); u ~ dnorm(b, 1); ", lines6, " }"),
+    list(y = 0, u = 0, v = rep(0.05, 6L)),
+    c(list(x = pt(1), z = pt(1), w = pt(1), b = mix2), setNames(lapply(ids6, function(i) pt(0.1)), ids6)),
+    nulls = c(list(x = pt(0), z = pt(0), w = pt(0)), setNames(lapply(ids6, function(i) pt(0)), ids6))
+  )
+  fit_9m <- bt_fit(m_9m, chains = 2L, sample = 1200L, burnin = 150L, adapt = 150L, seed = 1L, silent = TRUE)
+  expect_equal(BayesTools:::.bridge_declared_states(fit_9m, NULL, 256L)$total, 1024)
+  expect_equal(BayesTools:::.bridge_declared_states(fit_9m, NULL, 1024L)$total, 1024)
+  warns_9m <- character()
+  br_9m <- withCallingHandlers(
+    bt_bridge(fit_9m, seed = 4L),
+    warning = function(w) {
+      warns_9m <<- union(warns_9m, class(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_true("BayesTools_marglik_unexplored_states" %in% warns_9m)
+  expect_equal(br_9m$n_states_declared, 1024)
+  expect_false(isTRUE(br_9m$usable_evidence))
+  expect_error(logml(br_9m$bridge), class = "BayesTools_marglik_unusable")
+
+  # Shared gate with conditional on/off mixtures: gate g has (3 * 2) on + (1 * 2) off = 8 states
+  mix3 <- bt_mixture(list(pt(1), pt(2), pt(3)))
+  mix_off <- bt_mixture(list(pt(-1), pt(-2)))
+  m_sh <- bt_model(
+    "model { y ~ dnorm(a + b, 1) }",
+    list(y = 0),
+    list(a = mix3, b = mix2),
+    nulls = list(a = prior("point", list(0), prior_weights = 3), b = mix_off),
+    groups = c(a = "g", b = "g")
+  )
+  fit_sh <- bt_fit(m_sh, chains = 2L, sample = 50L, burnin = 20L, adapt = 20L, seed = 1L, silent = TRUE)
+  d_small <- BayesTools:::.bridge_declared_states(fit_sh, NULL, 4L)
+  d_full <- BayesTools:::.bridge_declared_states(fit_sh, NULL, 64L)
+  expect_equal(d_small$total, 8)
+  expect_equal(d_full$total, 8)
+  expect_equal(length(d_full$descriptors), 8L)
+
+  # 8 binary gates + 2-component mixture = 512 exact states (> 256 budget), all 512 visited -> usable
+  ids8 <- paste0("g", 1:8)
+  lines8 <- paste(sprintf("v[%d] ~ dnorm(%s, 1)", 1:8, ids8), collapse = "; ")
+  m_8m <- bt_model(
+    paste0("model { u ~ dnorm(b, 1); ", lines8, " }"),
+    list(u = 0, v = rep(0.05, 8L)),
+    c(setNames(lapply(ids8, function(i) pt(0.1)), ids8), list(b = mix2)),
+    nulls = setNames(lapply(ids8, function(i) pt(0)), ids8)
+  )
+  fit_8m <- bt_fit(m_8m, chains = 3L, sample = 5000L, burnin = 200L, adapt = 200L, seed = 1L, silent = TRUE)
+  expect_equal(BayesTools:::.bridge_declared_states(fit_8m, NULL, 256L)$total, 512)
+  br_8m <- bt_bridge(fit_8m, seed = 4L)
+  expect_equal(br_8m$n_states_declared, 512)
+  if (br_8m$n_states_visited == 512L) {
+    exact_8m <- 8 * stats::dnorm(0.05, 0, 1, log = TRUE) + stats::dnorm(0, 0.5, sqrt(2), log = TRUE)
+    expect_true(isTRUE(br_8m$state_exploration_adequate))
+    expect_true(isTRUE(br_8m$usable_evidence))
+    expect_lt(abs(logml(br_8m$bridge) - exact_8m), max(0.05, 5 * br_8m$bridge$mcse_logml))
+  }
+})
+
+test_that("R4 P1.2: unvisited positive-dimensional discrete states are never certified by heuristic probes", {
+  pt <- function(v) prior("point", list(v))
+
+  # Two-gate probit model with concentrated unvisited (1,1) branch carrying ~16.8% evidence
+  m_prob <- bt_model(
+    "model { y ~ dbin(0.05 + 0.9 * phi((b + g * h) / 0.01), 30) }",
+    list(y = 15L),
+    list(g = pt(1), h = pt(1), b = prior("normal", list(0, 1))),
+    nulls = list(g = pt(0), h = pt(0))
+  )
+  fit_prob <- bt_fit(m_prob, chains = 3L, sample = 600L, adapt = 200L, burnin = 200L, seed = 1L, silent = TRUE)
+  if (!any(fit_prob$events[, "g"] & fit_prob$events[, "h"])) {
+    expect_warning(br_prob <- bt_bridge(fit_prob, seed = 4L), class = "BayesTools_marglik_unexplored_states")
+    expect_false(isTRUE(br_prob$state_exploration_adequate))
+    expect_false(isTRUE(br_prob$usable_evidence))
+    expect_error(logml(br_prob$bridge), class = "BayesTools_marglik_unusable")
+  }
+
+  # Single-gate narrow uniform likelihood where unvisited state carries ~37.8% evidence
+  m_unif <- bt_model(
+    "model { y ~ dunif(b + g - 0.01, b + g + 0.01) }",
+    list(y = 0),
+    list(g = pt(1), b = prior("normal", list(0, 1))),
+    nulls = list(g = pt(0))
+  )
+  fit_unif <- bt_fit(m_unif, chains = 3L, sample = 600L, adapt = 200L, burnin = 200L, seed = 2L, silent = TRUE)
+  if (length(unique(fit_unif$events[, "g"])) < 2L) {
+    expect_warning(br_unif <- bt_bridge(fit_unif, seed = 4L), class = "BayesTools_marglik_unexplored_states")
+    expect_false(isTRUE(br_unif$state_exploration_adequate))
+    expect_false(isTRUE(br_unif$usable_evidence))
+    expect_error(logml(br_unif$bridge), class = "BayesTools_marglik_unusable")
+  }
+})
