@@ -832,3 +832,177 @@ test_that("R12 P1.1, P2.1 & P2.2: direct affine residuals, unit invariance, boun
     expect_equal(rg75$density * s, ref_75, tolerance = 1e-9)
   }
 })
+
+test_that("R13 P1.1, P2.1, P2.2, P3.1 & unified forward projection: zero-endpoint residuals, truncated Beta/Gamma, correlation laws, boundary_specs, and structured offsets", {
+  pt <- function(v) prior("point", list(v))
+  mo <- function(x, z = pt(0), a = pt(0)) {
+    bt_model("model { d ~ dnorm(x + z + a, 1) }", list(d = 1), list(x = x, z = z, a = a))
+  }
+
+  # R13 P1.1: zero-endpoint density & positive-inverse residual on lognormal and narrow HalfNormal
+  d_res <- 2^(-53)
+  for (s in c(1, 1e-6, 1e-12)) {
+    ln <- prior("lognormal", list(log(s), 5))
+    ref_d <- stats::dlnorm(d_res, log(s), 5)
+    ref_p <- stats::plnorm(d_res, log(s), 5)
+    p_dir <- bt_law_probability(ln, 3, scale = 1, offset = list(w = 10, x = 0.3))
+    p_mod <- bt_linear_probability(mo(ln, a = pt(0.3)), c(x = 1, a = 10), 3, conditional = FALSE)
+    expect_equal(p_dir$density, ref_d, tolerance = 1e-12)
+    expect_equal(p_mod$density, ref_d, tolerance = 1e-12)
+    expect_equal(p_dir$below, ref_p, tolerance = 1e-12)
+    expect_equal(p_mod$below, ref_p, tolerance = 1e-12)
+  }
+  s_hn <- 1e-15
+  hn <- prior("normal", list(0, s_hn), truncation = list(lower = 0))
+  at_hn <- 0.3 + s_hn
+  p_hn_off <- bt_law_probability(hn, at_hn, scale = 1, offset = c(0.1, 0.2))
+  # Exact IEEE-754 residual: at_hn - 0.1 - 0.2
+  x_hn_ex <- (at_hn - 0.3) - 2^(-55)
+  expect_equal(p_hn_off$below, 2 * stats::pnorm(x_hn_ex / s_hn) - 1, tolerance = 1e-12)
+  expect_equal(p_hn_off$density, 2 * stats::dnorm(x_hn_ex / s_hn) / s_hn, tolerance = 1e-12)
+
+  # R13 P2.1: truncated Beta(1, 0.1)[0, 1 - g] and truncated Gamma analytic endpoint tails
+  for (g in c(1e-8, 1e-12)) {
+    bt_tr <- prior("beta", list(1, 0.1), truncation = list(lower = 0, upper = 1 - g))
+    at_v <- 1 - 10 * g
+    d_U <- 1 - bt_tr$upper
+    d_hi <- bt_tr$upper - at_v
+    ref_abv <- (stats::pbeta(d_U + d_hi, 0.1, 1) - stats::pbeta(d_U, 0.1, 1)) /
+      (1 - stats::pbeta(d_U, 0.1, 1))
+    p_tr <- bt_law_probability(bt_tr, at_v)
+    expect_equal(p_tr$above, ref_abv, tolerance = 1e-11)
+    expect_equal(p_tr$below + p_tr$above, 1, tolerance = 1e-14)
+    part_tr <- bt_linear_partition(mo(bt_tr), c(x = 1), at_v, conditional = FALSE)
+    expect_equal(part_tr[3L], ref_abv, tolerance = 1e-11)
+    expect_equal(sum(part_tr), 1, tolerance = 1e-14)
+  }
+  ga_tr <- prior("gamma", list(0.5, 2), truncation = list(lower = 0.2, upper = 2))
+  d_ga <- 1e-10
+  p_ga <- bt_law_probability(ga_tr, 0, scale = 1, offset = list(w = c(-1, -1), x = c(0.2, d_ga)))
+  ref_ga <- (stats::pgamma(0.2 + d_ga, 0.5, rate = 2) - stats::pgamma(0.2, 0.5, rate = 2)) /
+    (stats::pgamma(2, 0.5, rate = 2) - stats::pgamma(0.2, 0.5, rate = 2))
+  expect_equal(p_ga$below, ref_ga, tolerance = 1e-6)
+  expect_equal(p_ga$below + p_ga$above, 1, tolerance = 1e-14)
+
+  # R13 P2.2: transformed fisher_z and logit correlation laws (untruncated near 1 - 2^-54 and truncated)
+  Z2 <- diag(2L)
+  colnames(Z2) <- c("a", "b")
+  M2 <- matrix(1, 2L, 2L)
+  Z3 <- diag(3L)
+  colnames(Z3) <- c("a", "b", "c")
+  M3 <- matrix(1, 3L, 3L)
+  base_c <- prior("cauchy", list(0, 1))
+  law_fz <- bt_covariance(Z2, M2, "cs", base_c, cor_scale = "fisher_z")$laws$correlation
+  law_lg <- bt_covariance(Z3, M3, "cs", base_c, cor_scale = "logit")$laws$correlation
+  for (gap in c(2^(-40), 2^(-53), 2^(-54))) {
+    z_fz <- 0.5 * (log(2 - gap) - log(gap))
+    ref_fz_d <- stats::dcauchy(z_fz) / (gap * (2 - gap))
+    ref_fz_a <- stats::pcauchy(z_fz, lower.tail = FALSE)
+    pf <- bt_law_probability(law_fz, 0, scale = 1, offset = list(w = c(-1, 1), x = c(1, gap)))
+    expect_equal(pf$density, ref_fz_d, tolerance = 1e-11)
+    expect_equal(pf$above, ref_fz_a, tolerance = 1e-11)
+
+    lo_lg <- -0.5
+    span_lg <- 1 - lo_lg
+    z_lg <- log(span_lg - gap) - log(gap)
+    ref_lg_d <- stats::dcauchy(z_lg) * span_lg / (gap * (span_lg - gap))
+    ref_lg_a <- stats::pcauchy(z_lg, lower.tail = FALSE)
+    pl <- bt_law_probability(law_lg, 0, scale = 1, offset = list(w = c(-1, 1), x = c(1, gap)))
+    expect_equal(pl$density, ref_lg_d, tolerance = 1e-11)
+    expect_equal(pl$above, ref_lg_a, tolerance = 1e-11)
+  }
+  # Truncated fisher_z: out-of-support returns 0 density, boundary and sub-ULP interior match exact formula
+  base_tr <- prior("normal", list(0, 1), truncation = list(lower = -1, upper = 1))
+  law_fz_tr <- bt_covariance(Z2, M2, "cs", base_tr, cor_scale = "fisher_z")$laws$correlation
+  U_fz <- law_fz_tr$upper
+  Z_n <- stats::pnorm(1) - stats::pnorm(-1)
+  p_out <- bt_law_probability(law_fz_tr, U_fz + 0.05)
+  expect_identical(p_out$density, 0)
+  expect_identical(p_out$below, 1)
+  expect_identical(p_out$above, 0)
+  for (d_sub in c(1e-20, 1e-16, 1e-12)) {
+    p_sub <- bt_law_probability(law_fz_tr, 0, scale = 1, offset = list(w = c(-1, 1), x = c(U_fz, d_sub)))
+    dz <- atanh(d_sub / (1 - U_fz * (U_fz - d_sub)))
+    ref_d <- (stats::dnorm(1 - dz) / Z_n) / (1 - (U_fz - d_sub)^2)
+    ref_a <- (stats::dnorm(1) + 4 * stats::dnorm(1 - 0.5 * dz) + stats::dnorm(1 - dz)) / 6 / Z_n * dz
+    expect_equal(p_sub$density, ref_d, tolerance = 1e-11)
+    expect_equal(p_sub$above, ref_a, tolerance = 1e-10)
+  }
+
+  # R13 P3.1: boundary_specs direction, flip, and strict ordering validation (same & distinct scales)
+  m_sp <- bt_model("model { y ~ dnorm(x + z, 1) }", list(y = 0),
+                   list(x = prior("normal", list(0, 1)), z = prior("normal", list(0, 1))))
+  expect_error(
+    bt_linear_partition(m_sp, c(x = 1, z = 1), numeric(0), boundary_specs = list(
+      list(weights = c(x = 1, z = -1), at = 0, offset = 0, flip = FALSE)
+    )),
+    class = "bt_ordinate_error"
+  )
+  expect_error(
+    bt_linear_partition(m_sp, c(x = 1), numeric(0), boundary_specs = list(
+      list(weights = c(x = 1), at = 0, offset = 0, flip = "TRUE")
+    )),
+    class = "bt_ordinate_error"
+  )
+  expect_error(
+    bt_linear_partition(m_sp, c(x = 1), numeric(0), boundary_specs = list(
+      list(weights = c(x = -1), at = 0, offset = 0, flip = FALSE)
+    )),
+    class = "bt_ordinate_error"
+  )
+  expect_error(
+    bt_linear_partition(m_sp, c(x = 1), numeric(0), boundary_specs = list(
+      list(weights = c(x = 1), at = 0, offset = 0, flip = FALSE),
+      list(weights = c(x = 1), at = -1e-5, offset = 0, flip = FALSE)
+    )),
+    class = "bt_ordinate_error"
+  )
+  expect_error(
+    bt_linear_partition(m_sp, c(x = 1), numeric(0), boundary_specs = list(
+      list(weights = c(x = 1), at = 1, offset = 0, flip = FALSE),
+      list(weights = c(x = 2), at = 2, offset = 0, flip = FALSE)
+    )),
+    class = "bt_ordinate_error"
+  )
+  expect_error(
+    bt_linear_partition(m_sp, c(x = 1), numeric(0), boundary_specs = list(
+      list(weights = c(x = 1), at = 1, offset = 0, flip = FALSE),
+      list(weights = c(x = 2), at = 2 - 2.220446049250313e-16, offset = 0, flip = FALSE)
+    )),
+    class = "bt_ordinate_error"
+  )
+  p_sp_ok <- bt_linear_partition(m_sp, c(x = 3), numeric(0), boundary_specs = list(
+    list(weights = c(x = -1), at = 0.5, offset = 0, flip = TRUE),
+    list(weights = c(x = 2), at = 1, offset = 0, flip = FALSE)
+  ))
+  expect_equal(sum(p_sp_ok), 1, tolerance = 1e-14)
+  expect_equal(p_sp_ok[3L], stats::pnorm(0.5) - stats::pnorm(-0.5), tolerance = 1e-12)
+
+  # Unified forward projection (bt_project offset & eval_offsets) including ordered structured models
+  des_ord <- bt_design(~ g, data.frame(g = factor(rep(letters[1:3], 4L))), contrast = "cumulative")
+  m_ord_bt <- bt_regression(
+    des_ord, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 4) }",
+    list(y = rep(c(0.1, 0.2, 0.3), 4L)),
+    priors = list(intercept = pt(0.1), g = prior_ordered(pt(0.2), c(0.5, 0.5))),
+    nulls = list(g = pt(0))
+  )
+  fit_ord_bt <- bt_fit(m_ord_bt, chains = 1L, adapt = 40L, burnin = 40L, sample = 80L, seed = 1301L, silent = TRUE)
+  w_int <- matrix(0, nrow = 1L, ncol = length(des_ord$ids), dimnames = list(NULL, des_ord$ids))
+  w_int[1L, des_ord$ids[1L]] <- 1
+  p_int0 <- bt_project(fit_ord_bt, w_int, conditional = FALSE, offset = 0)
+  p_int3 <- bt_project(fit_ord_bt, w_int, conditional = FALSE, offset = 0.3)
+  expect_equal(as.numeric(p_int3$values - p_int0$values), rep(0.3, nrow(p_int0$values)), tolerance = 1e-15)
+  ord_u <- Filter(function(u) u$law$distribution == "ordered", fit_ord_bt$model$structured$units)[[1L]]
+  w_mix <- w_int
+  w_mix[1L, ord_u$ids] <- 1
+  p_mix0 <- bt_project(fit_ord_bt, w_mix, conditional = FALSE, offset = 0)
+  p_mix3 <- bt_project(fit_ord_bt, w_mix, conditional = FALSE, offset = 0.3)
+  expect_equal(mean(p_mix3$values - p_mix0$values), 0.3, tolerance = 1e-14)
+  on_atoms <- p_mix3$values[p_mix3$atom & p_mix0$values > 0.25]
+  expect_true(length(on_atoms) > 0L && all(on_atoms == 0.6))
+  lp_ord <- bt_linear_partition(
+    m_ord_bt, w_mix[1L, ], 0.6, conditional = FALSE, separate_atoms = TRUE,
+    eval_weights = list(w_mix[1L, ]), eval_offsets = list(0.3)
+  )
+  expect_true(any(vapply(lp_ord$atoms, function(a) a$values[1L], 0) == 0.6))
+})

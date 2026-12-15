@@ -288,13 +288,19 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
                            population = population, events = events, choices = choices))
 }
 
-bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
+bt_project <- function(fit, weights, conditional = FALSE, event = NULL, offset = 0) {
   .require_fit(fit)
   if (!is.numeric(weights) || !is.matrix(weights) || !nrow(weights) || !ncol(weights) ||
       !.valid_ids(colnames(weights)) || !all(colnames(weights) %in% names(fit$model$groups)) ||
       any(!is.finite(weights))) .model_stop("Use a finite matrix with named coefficient columns.")
   if (!is.logical(conditional) || length(conditional) != 1L || is.na(conditional)) {
     .model_stop("Set conditional to TRUE or FALSE.")
+  }
+  off_list <- if (is.list(offset) && !all(c("w", "x") %in% names(offset))) {
+    if (length(offset) != nrow(weights)) .model_stop("Supply one offset per contrast row.")
+    lapply(offset, .parse_offset)
+  } else {
+    rep(list(.parse_offset(offset)), nrow(weights))
   }
   event <- .alias_event(fit$model,event)
   weights <- .fold_aliases(fit$model,weights)
@@ -332,14 +338,20 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
   mask <- bt_sample_masks(block)$atom
   atoms <- (!mask) %*% t(active) == 0
   for (j in seq_len(nrow(weights))) {
+    off_j <- off_list[[j]]
+    has_off <- length(off_j$w) > 0L
     if (any(atoms[, j])) {
       ar <- which(atoms[, j])
       act_j <- active[j, ]
-      values[ar, j] <- .exact_dot_matrix(raw[ar, act_j, drop = FALSE], weights[j, act_j])
+      values[ar, j] <- .exact_dot_matrix(raw[ar, act_j, drop = FALSE], weights[j, act_j], offset = off_j)
+    }
+    if (has_off && any(!atoms[, j])) {
+      nar <- which(!atoms[, j])
+      values[nar, j] <- values[nar, j] + .exact_dot_vec(numeric(0), numeric(0), offset = off_j)
     }
   }
   if (length(fit$model$structured$ids)) {
-    projected <- .structured_projection(fit, weights, keep, values, atoms)
+    projected <- .structured_projection(fit, weights, keep, values, atoms, off_list)
     values <- projected$values
     atoms <- projected$atom
   }

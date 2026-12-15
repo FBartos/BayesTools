@@ -580,7 +580,7 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
 # A complete ordered level is the stored total. Adding its constituent
 # increments in floating point can manufacture many nearby pseudo-atoms.
 # Collapse any share-independent unit before evaluating the linear map.
-.structured_projection <- function(fit, weights, keep, values, atoms) {
+.structured_projection <- function(fit, weights, keep, values, atoms, off_list = NULL) {
   ordered <- Filter(function(unit) unit$law$distribution == "ordered", fit$model$structured$units)
   if (!length(ordered)) return(list(values = values, atom = atoms))
   total_ids <- vapply(ordered, function(u) u$total, "")
@@ -588,7 +588,10 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
   block <- bt_samples(fit$population, ids, event = keep)
   raw <- as.matrix(block)
   mask <- bt_sample_masks(block)$atom
+  zero_off <- list(w = numeric(0), x = numeric(0))
   for (j in seq_len(nrow(weights))) {
+    off_j <- if (is.null(off_list)) zero_off else off_list[[j]]
+    has_off <- length(off_j$w) > 0L
     multiplier <- setNames(numeric(length(ids)), ids)
     multiplier[colnames(weights)] <- weights[j, ]
     constants <- list()
@@ -609,20 +612,37 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
     active <- which(multiplier != 0)
     values[, j] <- raw[, active, drop = FALSE] %*% multiplier[active]
     atoms[, j] <- rowSums(!mask[, active, drop = FALSE]) == 0L
-    if (any(atoms[, j])) {
-      ar <- which(atoms[, j])
-      values[ar, j] <- .exact_dot_matrix(raw[ar, active, drop = FALSE], multiplier[active])
-    }
+    const_fixed <- list()
     for (key in names(constants)) {
       contribution <- constants[[key]]
       fixed <- rowSums(contribution != contribution[, 1L]) == 0L
-      values[fixed, j] <- values[fixed, j] + contribution[fixed, 1L]
+      if (any(fixed)) {
+        const_fixed[[key]] <- list(fixed = fixed, val = contribution[, 1L])
+        values[fixed, j] <- values[fixed, j] + contribution[fixed, 1L]
+      }
       if (any(!fixed)) {
         unit <- ordered[[which(vapply(ordered, function(u) u$split == key, logical(1)))[1L]]]
         share <- as.matrix(bt_samples(fit$population, unit$shares, event = keep))
         values[!fixed, j] <- values[!fixed, j] + rowSums(contribution * share)[!fixed]
         atoms[!fixed, j] <- FALSE
       }
+    }
+    if (any(atoms[, j])) {
+      ar <- which(atoms[, j])
+      if (length(const_fixed)) {
+        extra_m <- do.call(cbind, lapply(const_fixed, function(cf) ifelse(cf$fixed[ar], cf$val[ar], 0)))
+        values[ar, j] <- .exact_dot_matrix(
+          cbind(raw[ar, active, drop = FALSE], extra_m),
+          c(multiplier[active], rep(1, ncol(extra_m))),
+          offset = off_j
+        )
+      } else {
+        values[ar, j] <- .exact_dot_matrix(raw[ar, active, drop = FALSE], multiplier[active], offset = off_j)
+      }
+    }
+    if (has_off && any(!atoms[, j])) {
+      nar <- which(!atoms[, j])
+      values[nar, j] <- values[nar, j] + .exact_dot_vec(numeric(0), numeric(0), offset = off_j)
     }
   }
   list(values = values, atom = atoms)

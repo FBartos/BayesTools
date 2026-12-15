@@ -30,7 +30,7 @@ bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL,
 
 bt_linear_partition(model, weights, thresholds, conditional = TRUE,
   event = NULL, separate_atoms = FALSE, eval_weights = NULL, offset = 0,
-  boundary_specs = NULL)
+  boundary_specs = NULL, eval_offsets = NULL)
 }
 \arguments{
 \item{x}{Focal values from the continuous branch of the selected population.}
@@ -79,9 +79,15 @@ probabilities and discrete point-mass states separately.}
 separated discrete atom using the same compensated projection arithmetic as
 \code{bt_project()}. Each contrast must be deterministic at every separated
 reference atom; otherwise a classed \code{bt_ordinate_error} is raised.}
-\item{boundary_specs}{Optional ordered list of boundary specifications
-\code{list(weights, at, offset, flip)} evaluated in each leaf's own unrescaled
-coordinates and uncollapsed offset inside every atomic continuous component.}
+\item{boundary_specs}{Optional strictly increasing ordered list of boundary
+specifications \code{list(weights, at, offset, flip)} evaluated in each leaf's
+own unrescaled coordinates and uncollapsed offset inside every atomic component.
+Each specification must share the scalar direction of \code{weights}, set
+logical \code{flip} to \code{TRUE} iff its weights oppose the sign of
+\code{weights}, and increase strictly along \code{weights}; when supplied,
+\code{thresholds} is ignored.}
+\item{eval_offsets}{Optional list of offsets matching \code{eval_weights} for
+one-step exact forward evaluation of separated discrete atoms.}
 }
 \details{
 Numerical rows use a tangent transformation of the full support and a
