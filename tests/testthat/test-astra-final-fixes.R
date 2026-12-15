@@ -487,3 +487,102 @@ test_that("R8 P2.1: convolution preserves endpoint distances for singular Beta/G
   expect_equal(sep$atoms[[1L]]$probability, 0.5, tolerance = 1e-14)
   expect_equal(unname(sep$atoms[[1L]]$locations[c("a", "b")]), c(0.45, 0), tolerance = 0)
 })
+
+test_that("R9 P1.1, P2.2, P2.3 & P3.2: exact structural-atom dot products, touching boundary limits, near-boundary singular warps, and empty partitions", {
+  # P1.1: multi-coordinate fixed atom 0.1 + 0.2 + 0.3 == 0.6 agrees identically across bt_project and bt_linear_partition
+  pt <- function(v) prior("point", list(v))
+  m_multi <- bt_model(
+    "model { y ~ dnorm(a + b + c + u, 1) }",
+    list(y = 0.6),
+    list(a = pt(0.1), b = pt(0.2), c = pt(0.3), u = prior("normal", list(0, 0.2))),
+    nulls = list(u = pt(0))
+  )
+  fit_multi <- bt_fit(m_multi, chains = 2L, sample = 200L, burnin = 50L, adapt = 50L, seed = 91L, silent = TRUE)
+  w1 <- c(a = 1, b = 1, c = 1, u = 1)
+  w3 <- c(a = 3, b = 3, c = 3, u = 3)
+  w10 <- c(a = 10, b = 10, c = 10, u = 10)
+  proj <- bt_project(fit_multi, rbind(w1, w3, w10), conditional = FALSE)
+  sep <- bt_linear_partition(m_multi, w1, 0.6, conditional = FALSE, separate_atoms = TRUE,
+                             eval_weights = list(w1, w3, w10))
+  at1 <- as.logical(proj$atom[, 1L])
+  expect_true(any(at1))
+  expect_identical(unique(proj$values[at1, 1L]), sep$atoms[[1L]]$values[1L])
+  expect_identical(unique(proj$values[at1, 2L]), sep$atoms[[1L]]$values[2L])
+  expect_identical(unique(proj$values[at1, 3L]), sep$atoms[[1L]]$values[3L])
+  expect_identical(unique(proj$values[at1, 1L]), 0.6)
+
+  # P2.2: exact touching outer boundary limits for Gamma(a, r) + Gamma(a, r) at 0
+  for (spec in list(list(a = 0.25, exp_d = Inf), list(a = 0.5, exp_d = 2), list(a = 0.75, exp_d = 0))) {
+    g <- prior("gamma", list(spec$a, 2))
+    mg <- bt_model("model { y ~ dnorm(x + z, 1) }", list(y = 1), list(x = g, z = g))
+    p_pos <- bt_linear_probability(mg, c(x = 1, z = 1), 0, conditional = FALSE)
+    p_neg <- bt_linear_probability(mg, c(x = -1, z = -1), 0, conditional = FALSE)
+    expect_equal(p_pos$density, spec$exp_d, tolerance = 1e-12)
+    expect_equal(p_neg$density, spec$exp_d, tolerance = 1e-12)
+  }
+
+  # P2.3: weighted singular Beta(1, 0.25) - 0.3 * Uniform(0, 1) at decimal 0.7 and integer rescaling 7
+  m_bu <- bt_model(
+    "model { y ~ dnorm(x + z, 1) }",
+    list(y = 0.7),
+    list(x = prior("beta", list(1, 0.25)), z = prior("uniform", list(0, 1)))
+  )
+  p_dec <- bt_linear_probability(m_bu, c(x = 1, z = -0.3), 0.7, conditional = FALSE)
+  p_int <- bt_linear_probability(m_bu, c(x = 10, z = -3), 7, conditional = FALSE)
+  ref_dec <- ((1 - 0.7)^0.25 - (2^(-54))^0.25) / 0.3
+  ref_int <- 0.3^(-0.75)
+  expect_equal(p_dec$density, ref_dec, tolerance = 1e-7)
+  expect_equal(p_int$density * 10, ref_int, tolerance = 1e-7)
+
+  # P3.2: empty threshold partition with 3+ gated continuous laws returns continuous mass and atoms cleanly
+  g2 <- prior("gamma", list(2, 2))
+  m3 <- bt_model(
+    "model { y ~ dnorm(x + z + w, 1) }",
+    list(y = 1),
+    list(x = g2, z = g2, w = g2),
+    nulls = list(x = pt(0), z = pt(0), w = pt(0))
+  )
+  empty_sep <- bt_linear_partition(m3, c(x = 3, z = 2, w = -1), numeric(0),
+                                   conditional = FALSE, separate_atoms = TRUE)
+  expect_equal(empty_sep$continuous, 0.875, tolerance = 1e-14)
+  expect_length(empty_sep$atoms, 1L)
+  expect_equal(empty_sep$atoms[[1L]]$probability, 0.125, tolerance = 1e-14)
+
+  # Separate-atoms reconstruction agrees with bt_linear_partition on 3*0.1 + 2*0.3 - 0.4 == 0.5
+  n_mix <- prior("normal", list(0.1, 0.35))
+  m_sep <- bt_model(
+    "model { y ~ dnorm(x + u + z, 1) }",
+    list(y = 1),
+    list(x = pt(0.1), u = bt_mixture(list(pt(0.3), pt(-0.1), n_mix)), z = n_mix),
+    nulls = list(z = pt(0.4))
+  )
+  w_sep <- c(x = 3, u = 2, z = -1)
+  t_sep <- c(-1, -0.3, 0, 0.5, 1.5)
+  p_sep <- bt_linear_partition(m_sep, w_sep, t_sep, conditional = FALSE)
+  r_sep <- bt_linear_partition(m_sep, w_sep, t_sep, conditional = FALSE, separate_atoms = TRUE)
+  rec_sep <- r_sep$continuous
+  for (at_item in r_sep$atoms) {
+    val <- sum(w_sep * at_item$locations[names(w_sep)])
+    idx <- 1L + 2L * sum(t_sep < val) + as.integer(any(t_sep == val))
+    rec_sep[idx] <- rec_sep[idx] + at_item$probability
+  }
+  expect_equal(rec_sep, p_sep, tolerance = 1e-14)
+
+  # Unclipped selected singular endpoint preserves exact 0 gap (no spurious ULP cutoff)
+  m_gscale <- bt_model(
+    "model { y ~ dnorm(x + z, 1) }",
+    list(y = 1),
+    list(x = prior("gamma", list(0.1, 1)), z = prior("gamma", list(2, 0.01)))
+  )
+  p_gs <- bt_linear_probability(m_gscale, c(x = 1, z = 0.01), 1e-4, conditional = FALSE)
+  expect_equal(p_gs$density, stats::dgamma(1e-4, shape = 2.1, rate = 1), tolerance = 1e-6)
+  expect_equal(p_gs$below, stats::pgamma(1e-4, shape = 2.1, rate = 1), tolerance = 1e-6)
+
+  m_bsing <- bt_model(
+    "model { y ~ dnorm(x + z, 1) }",
+    list(y = 0.5),
+    list(x = prior("beta", list(0.1, 0.3)), z = prior("uniform", list(0, 1)))
+  )
+  p_bs <- bt_linear_probability(m_bsing, c(x = 1, z = 1), 1e-10, conditional = FALSE)
+  expect_equal(p_bs$density, stats::pbeta(1e-10, 0.1, 0.3), tolerance = 1e-6)
+})

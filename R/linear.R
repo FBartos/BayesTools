@@ -95,20 +95,22 @@ bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
       if (open[row,groups[[id]]]) model$priors[[id]] else model$nulls[[id]]
     })
     do.call(rbind,lapply(bt_components(laws),function(case) {
-      center <- variance <- 0
+      locs <- numeric(length(weights))
+      variance <- 0
       for (j in seq_along(weights)) {
         law <- case$laws[[j]]
         p <- law$parameters
         if (law$distribution=="point") {
-          center <- center + weights[[j]]*p$location
+          locs[j] <- p$location
         } else if (law$distribution=="normal" && law$lower == -Inf && law$upper == Inf) {
-          center <- center + weights[[j]]*p$mean
+          locs[j] <- p$mean
           variance <- variance + (weights[[j]]*p$sd)^2
         } else {
           .model_stop("This linear law requires point or untruncated Normal coefficients.",
                       "BayesTools_linear_target_unavailable")
         }
       }
+      center <- .exact_dot_vec(weights, locs)
       c(probability=probability[row]*case$probability,mean=center,sd=sqrt(variance))
     }))
   })

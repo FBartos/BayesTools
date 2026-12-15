@@ -327,9 +327,17 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
   keep <- if (conditional) inclusion[, 1L] else rep(TRUE, nrow(inclusion))
   if (!any(keep)) .model_stop("No posterior draws satisfy this event.", "bt_empty_event")
   block <- bt_samples(fit$population, colnames(weights), event = if (conditional) keep)
-  values <- as.matrix(block) %*% t(weights)
+  raw <- as.matrix(block)
+  values <- raw %*% t(weights)
   mask <- bt_sample_masks(block)$atom
   atoms <- (!mask) %*% t(active) == 0
+  for (j in seq_len(nrow(weights))) {
+    if (any(atoms[, j])) {
+      ar <- which(atoms[, j])
+      act_j <- active[j, ]
+      values[ar, j] <- .exact_dot_matrix(raw[ar, act_j, drop = FALSE], weights[j, act_j])
+    }
+  }
   if (length(fit$model$structured$ids)) {
     projected <- .structured_projection(fit, weights, keep, values, atoms)
     values <- projected$values

@@ -28,7 +28,7 @@ bt_linear_coordinates(model, weights)
 bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
 
 bt_linear_partition(model, weights, thresholds, conditional = TRUE,
-  event = NULL, separate_atoms = FALSE)
+  event = NULL, separate_atoms = FALSE, eval_weights = NULL)
 }
 \arguments{
 \item{x}{Focal values from the continuous branch of the selected population.}
@@ -70,6 +70,9 @@ must correspond to \code{x} in order.}
 the remaining nonzero groups.}
 \item{separate_atoms}{Logical flag. When \code{TRUE}, return continuous cell
 probabilities and discrete point-mass states separately.}
+\item{eval_weights}{Optional list of named weight vectors evaluated at each
+separated discrete atom using the same compensated projection arithmetic as
+\code{bt_project()}.}
 }
 \details{
 Numerical rows use a tangent transformation of the full support and a

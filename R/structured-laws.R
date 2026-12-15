@@ -609,6 +609,10 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
     active <- which(multiplier != 0)
     values[, j] <- raw[, active, drop = FALSE] %*% multiplier[active]
     atoms[, j] <- rowSums(!mask[, active, drop = FALSE]) == 0L
+    if (any(atoms[, j])) {
+      ar <- which(atoms[, j])
+      values[ar, j] <- .exact_dot_matrix(raw[ar, active, drop = FALSE], multiplier[active])
+    }
     for (key in names(constants)) {
       contribution <- constants[[key]]
       fixed <- rowSums(contribution != contribution[, 1L]) == 0L
