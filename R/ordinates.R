@@ -568,7 +568,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
 # Compensated sum of coordinate products (Knuth TwoSum on wi * xi) sorted by
 # canonical coordinate name when named so prior and posterior structural-atom
 # projections agree identically across architectures, BLAS builds, and term
-# orders and match R's sum(w * x).
+# orders.
 .exact_dot_matrix <- function(M, w) {
   n <- nrow(M)
   k <- length(w)
@@ -599,17 +599,40 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   .exact_dot_matrix(matrix(as.numeric(x), nrow = 1L), w)[1L]
 }
 
-# Exact compensated 3-term inner product (Veltkamp-Dekker TwoProd + Knuth TwoSum)
-# for boundary residuals where two terms cancel to sub-ULP precision.
-.exact_residual3 <- function(w1, x1, w2, x2, w3, x3) {
+# Exact floating-point expansion sum of products sum(ws * xs) using
+# Veltkamp-Dekker TwoProd and Shewchuk Grow-Expansion + Compress. Preserves
+# exact sign and leading double even under complete multi-term cancellation.
+.exact_sum_prods <- function(ws, xs) {
   split_c <- 134217729
-  ws <- c(w1, w2, w3)
-  xs <- c(x1, x2, x3)
-  s <- 0
-  err <- 0
-  for (i in 1:3) {
-    wi <- ws[i]
-    xi <- xs[i]
+  grow <- function(exp_vec, b) {
+    if (b == 0) return(exp_vec)
+    n_e <- length(exp_vec)
+    if (n_e == 0L) return(b)
+    q <- b
+    out <- numeric(n_e + 1L)
+    k <- 0L
+    for (i in seq_len(n_e)) {
+      a <- exp_vec[i]
+      s <- q + a
+      bv <- s - q
+      err <- (q - (s - bv)) + (a - bv)
+      if (!is.finite(err)) err <- 0
+      if (err != 0) {
+        k <- k + 1L
+        out[k] <- err
+      }
+      q <- s
+    }
+    if (q != 0 || k == 0L) {
+      k <- k + 1L
+      out[k] <- q
+    }
+    out[seq_len(k)]
+  }
+  e <- numeric(0)
+  for (i in seq_along(ws)) {
+    wi <- unname(ws[i])
+    xi <- unname(xs[i])
     if (wi == 0 || xi == 0) next
     p <- wi * xi
     cw <- split_c * wi
@@ -620,14 +643,50 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     xl <- xi - xh
     ep <- ((wh * xh - p) + wh * xl + wl * xh) + wl * xl
     if (!is.finite(ep)) ep <- 0
-    t_s <- s + p
-    v <- t_s - s
-    es <- (s - (t_s - v)) + (p - v)
-    if (!is.finite(es)) es <- 0
-    s <- t_s
-    err <- err + es + ep
+    e <- grow(e, ep)
+    e <- grow(e, p)
   }
-  s + err
+  if (!length(e)) return(0)
+  if (length(e) > 1L) {
+    q <- e[length(e)]
+    top <- numeric(length(e))
+    b_idx <- length(e)
+    for (i in seq.int(length(e) - 1L, 1L, by = -1L)) {
+      s <- q + e[i]
+      bv <- s - q
+      err <- (q - (s - bv)) + (e[i] - bv)
+      if (!is.finite(err)) err <- 0
+      if (err != 0) {
+        top[b_idx] <- s
+        b_idx <- b_idx - 1L
+        q <- err
+      } else {
+        q <- s
+      }
+    }
+    top[b_idx] <- q
+    e2 <- top[b_idx:length(e)]
+    k <- 0L
+    out <- numeric(length(e2))
+    q <- e2[1L]
+    if (length(e2) > 1L) {
+      for (i in 2L:length(e2)) {
+        s <- q + e2[i]
+        bv <- s - q
+        err <- (q - (s - bv)) + (e2[i] - bv)
+        if (!is.finite(err)) err <- 0
+        if (err != 0) {
+          k <- k + 1L
+          out[k] <- err
+        }
+        q <- s
+      }
+    }
+    k <- k + 1L
+    out[k] <- q
+    e <- out[seq_len(k)]
+  }
+  e[length(e)]
 }
 
 .conv_end_asymp <- function(law, ctx, side) {
@@ -653,11 +712,11 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   list(order = Inf, log_c = -Inf)
 }
 
-# Integrate the two-coordinate convolution S = w[1]*X1 + w[2]*X2 directly on
-# the z-coordinate of one factor, anchoring panels at BOTH laws' quantiles
-# (shifted to `at`), support edges, and singular endpoints while preserving
-# exact positive endpoint distances without cancellation.
-.convolve_pair <- function(laws, w, at, need = "all") {
+# Integrate the two-coordinate convolution S = w[1]*X1 + w[2]*X2 + sum(fixed_w*fixed_x)
+# directly on the z-coordinate of one factor, anchoring panels at BOTH laws' quantiles,
+# support edges, and singular endpoints while determining exact signed endpoint residuals
+# directly against the unrounded threshold and fixed coordinates.
+.convolve_pair <- function(laws, w, at, need = "all", fixed_w = numeric(0), fixed_x = numeric(0)) {
   span <- vapply(laws, function(law) diff(bt_quantile(law, c(0.1, 0.9))), 0)
   sing <- vapply(laws, function(law) {
     min(.conv_end_order(law, "lower"), .conv_end_order(law, "upper")) < 1
@@ -677,54 +736,155 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   ctx_mix <- .law_context(mixture)
   ctx_sel <- .law_context(selected)
 
-  z_lo <- mixture$lower
-  z_hi <- mixture$upper
-  z_sel_raw <- (at - w_l * c(selected$lower, selected$upper)) / w_s
-  if (any(is.nan(z_sel_raw))) .ordinate_error("Invalid integration boundary.")
-  z_sel_ends <- sort(z_sel_raw)
-  z_a <- max(z_lo, z_sel_ends[1L])
-  z_b <- min(z_hi, z_sel_ends[2L])
-  sel_side_a <- if (w_s * w_l > 0) "upper" else "lower"
-  sel_side_b <- if (w_s * w_l > 0) "lower" else "upper"
+  offset <- .exact_dot_vec(fixed_w, fixed_x)
+  at_adj <- at - offset
+  ratio_w <- abs(w_s / w_l)
+  same_sign <- w_s * w_l > 0
+  sel_side_a <- if (same_sign) "upper" else "lower"
+  sel_side_b <- if (same_sign) "lower" else "upper"
+  sel_end_a <- if (same_sign) selected$upper else selected$lower
+  sel_end_b <- if (same_sign) selected$lower else selected$upper
 
-  if (z_a >= z_b) {
-    bel <- if (z_hi <= z_sel_ends[1L]) {
-      as.numeric(w_s > 0)
-    } else {
-      as.numeric(w_s < 0)
-    }
-    dens_touch <- 0
-    if (z_a == z_b && is.finite(z_a) && !identical(need, "probability")) {
-      if (z_hi == z_sel_ends[1L]) {
-        a1 <- .conv_end_asymp(mixture, ctx_mix, "upper")
-        a2 <- .conv_end_asymp(selected, ctx_sel, sel_side_a)
-      } else {
-        a1 <- .conv_end_asymp(mixture, ctx_mix, "lower")
-        a2 <- .conv_end_asymp(selected, ctx_sel, sel_side_b)
-      }
-      ord_sum <- a1$order + a2$order
-      if (is.finite(a1$log_c) && is.finite(a2$log_c)) {
-        if (ord_sum < 1 - 1e-12) {
-          dens_touch <- Inf
-        } else if (ord_sum <= 1 + 1e-12) {
-          dens_touch <- exp(a1$log_c + a2$log_c + lbeta(a1$order, a2$order) -
-                              a1$order * log(abs(w_s)) - a2$order * log(abs(w_l)))
-        }
-      }
-    }
-    return(c(density = dens_touch, below = bel, above = 1 - bel, atom = 0))
+  corner_res <- function(y_val, z_val) {
+    .exact_sum_prods(c(w_l, w_s, unname(fixed_w), -1), c(y_val, z_val, unname(fixed_x), at))
   }
 
-  p_lo_out <- if (z_a > z_lo) bt_law_probability(mixture, z_a)$below else 0
-  p_hi_out <- if (z_b < z_hi) bt_law_probability(mixture, z_b)$above else 0
+  touch_density <- function(mix_side, sel_side) {
+    if (identical(need, "probability")) return(0)
+    a1 <- .conv_end_asymp(mixture, ctx_mix, mix_side)
+    a2 <- .conv_end_asymp(selected, ctx_sel, sel_side)
+    ord_sum <- a1$order + a2$order
+    if (!is.finite(a1$log_c) || !is.finite(a2$log_c)) return(0)
+    if (ord_sum < 1) return(Inf)
+    if (ord_sum == 1) {
+      return(exp(a1$log_c + a2$log_c + lbeta(a1$order, a2$order) -
+                   a1$order * log(abs(w_s)) - a2$order * log(abs(w_l))))
+    }
+    0
+  }
+
+  z_lo <- mixture$lower
+  z_hi <- mixture$upper
+  z_sel_raw <- (at_adj - w_l * c(selected$lower, selected$upper)) / w_s
+  if (any(is.nan(z_sel_raw))) .ordinate_error("Invalid integration boundary.")
+  z_sel_ends <- sort(z_sel_raw)
+
+  # Exact disjointness and outer touching-boundary checks using unrounded corner residuals.
+  if (is.finite(z_hi) && is.finite(sel_end_a)) {
+    diff_hi_a <- corner_res(sel_end_a, z_hi) / w_s
+    if (diff_hi_a <= 0) {
+      bel <- as.numeric(w_s > 0)
+      dens_touch <- if (diff_hi_a == 0) touch_density("upper", sel_side_a) else 0
+      return(c(density = dens_touch, below = bel, above = 1 - bel, atom = 0))
+    }
+  }
+  if (is.finite(z_lo) && is.finite(sel_end_b)) {
+    diff_b_lo <- -corner_res(sel_end_b, z_lo) / w_s
+    if (diff_b_lo <= 0) {
+      bel <- as.numeric(w_s < 0)
+      dens_touch <- if (diff_b_lo == 0) touch_density("lower", sel_side_b) else 0
+      return(c(density = dens_touch, below = bel, above = 1 - bel, atom = 0))
+    }
+  }
+
+  z_a <- max(z_lo, z_sel_ends[1L])
+  z_b <- min(z_hi, z_sel_ends[2L])
+
+  # Determine which coordinate clips each integration endpoint from exact signed residuals.
+  if (!is.finite(z_a)) {
+    gap_z_mix_a <- Inf; gap_z_sel_a <- Inf; gap_sel_a <- Inf
+  } else if (is.finite(z_lo) && is.finite(sel_end_a)) {
+    delta_a <- corner_res(sel_end_a, z_lo) / w_s
+    if (delta_a > 0) {
+      z_a <- z_lo
+      gap_z_mix_a <- 0
+      gap_z_sel_a <- delta_a
+      gap_sel_a <- ratio_w * delta_a
+    } else if (delta_a < 0) {
+      gap_sel_a <- 0
+      gap_z_sel_a <- 0
+      gap_z_mix_a <- -delta_a
+    } else {
+      z_a <- z_lo
+      gap_sel_a <- 0
+      gap_z_sel_a <- 0
+      gap_z_mix_a <- 0
+    }
+  } else if (is.finite(z_lo)) {
+    z_a <- z_lo
+    gap_z_mix_a <- 0; gap_z_sel_a <- Inf; gap_sel_a <- Inf
+  } else {
+    gap_z_mix_a <- Inf; gap_z_sel_a <- 0; gap_sel_a <- 0
+  }
+
+  if (!is.finite(z_b)) {
+    gap_z_mix_b <- Inf; gap_z_sel_b <- Inf; gap_sel_b <- Inf
+  } else if (is.finite(z_hi) && is.finite(sel_end_b)) {
+    delta_b <- -corner_res(sel_end_b, z_hi) / w_s
+    if (delta_b > 0) {
+      z_b <- z_hi
+      gap_z_mix_b <- 0
+      gap_z_sel_b <- delta_b
+      gap_sel_b <- ratio_w * delta_b
+    } else if (delta_b < 0) {
+      gap_sel_b <- 0
+      gap_z_sel_b <- 0
+      gap_z_mix_b <- -delta_b
+    } else {
+      z_b <- z_hi
+      gap_sel_b <- 0
+      gap_z_sel_b <- 0
+      gap_z_mix_b <- 0
+    }
+  } else if (is.finite(z_hi)) {
+    z_b <- z_hi
+    gap_z_mix_b <- 0; gap_z_sel_b <- Inf; gap_sel_b <- Inf
+  } else {
+    gap_z_mix_b <- Inf; gap_z_sel_b <- 0; gap_sel_b <- 0
+  }
+
+  if (z_a >= z_b) {
+    .ordinate_error("The prior convolution could not be resolved.")
+  }
+
+  p_lo_out <- if (is.finite(z_a) && gap_z_mix_a > 0) {
+    if (is.finite(z_lo)) {
+      .conv_law_tails(mixture, ctx_mix, z_a, 1, gap_z_mix_a,
+                      if (is.finite(z_hi)) max(0, z_hi - z_a) else Inf)$below
+    } else {
+      bt_law_probability(mixture, z_a)$below
+    }
+  } else 0
+  p_hi_out <- if (is.finite(z_b) && gap_z_mix_b > 0) {
+    if (is.finite(z_hi)) {
+      .conv_law_tails(mixture, ctx_mix, z_b, 1,
+                      if (is.finite(z_lo)) max(0, z_b - z_lo) else Inf,
+                      gap_z_mix_b)$above
+    } else {
+      bt_law_probability(mixture, z_b)$above
+    }
+  } else 0
   base_bel <- if (w_s > 0) p_lo_out else p_hi_out
   base_abv <- if (w_s > 0) p_hi_out else p_lo_out
-  active_mass <- if (z_a == z_lo && z_b == z_hi) {
+  active_mass <- if (gap_z_mix_a == 0 && gap_z_mix_b == 0) {
     1
-  } else if (z_a == z_lo) {
-    bt_law_probability(mixture, z_b)$below
-  } else if (z_b == z_hi) {
-    bt_law_probability(mixture, z_a)$above
+  } else if (p_lo_out + p_hi_out <= 0.5) {
+    max(0, 1 - p_lo_out - p_hi_out)
+  } else if (gap_z_mix_a == 0) {
+    if (is.finite(z_hi)) {
+      .conv_law_tails(mixture, ctx_mix, z_b, 1,
+                      if (is.finite(z_lo)) max(0, z_b - z_lo) else Inf,
+                      gap_z_mix_b)$below
+    } else {
+      bt_law_probability(mixture, z_b)$below
+    }
+  } else if (gap_z_mix_b == 0) {
+    if (is.finite(z_lo)) {
+      .conv_law_tails(mixture, ctx_mix, z_a, 1, gap_z_mix_a,
+                      if (is.finite(z_hi)) max(0, z_hi - z_a) else Inf)$above
+    } else {
+      bt_law_probability(mixture, z_a)$above
+    }
   } else {
     pl <- bt_law_probability(mixture, z_a)
     ph <- bt_law_probability(mixture, z_b)
@@ -734,9 +894,9 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   q_grid <- c(1e-12, 1e-9, 1e-6, 1e-4, 1e-2, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99,
               1 - 1e-4, 1 - 1e-6, 1 - 1e-9, 1 - 1e-12)
   z_mix_q <- bt_quantile(mixture, q_grid)
-  z_sel_q <- (at - w_l * bt_quantile(selected, q_grid)) / w_s
+  z_sel_q <- (at_adj - w_l * bt_quantile(selected, q_grid)) / w_s
   z_med_mix <- bt_quantile(mixture, 0.5)
-  z_med_sel <- (at - w_l * bt_quantile(selected, 0.5)) / w_s
+  z_med_sel <- (at_adj - w_l * bt_quantile(selected, 0.5)) / w_s
   z_raw <- c(z_mix_q, z_sel_q, 0.5 * (z_med_mix + z_med_sel))
   z_in <- z_raw[is.finite(z_raw) & z_raw > z_a & z_raw < z_b]
 
@@ -750,53 +910,15 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     if (!is.finite(z_b)) cap_hi <- cap_lo + tail_sc
   }
 
-  ratio_w <- abs(w_s / w_l)
-  same_sign <- w_s * w_l > 0
   span_fin <- cap_hi - cap_lo
 
-  # Exact non-negative distances from selected's finite endpoints at z_a and z_b.
-  # When z_a > z_lo (resp. z_b < z_hi), the integration boundary IS selected's own
-  # endpoint so its exact distance is 0; when z_a == z_lo (resp. z_b == z_hi),
-  # mixture's exact bound clips selected and the true residual is evaluated with
-  # TwoProd + TwoSum without inverse-bound rounding.
-  sel_end_a <- if (same_sign) selected$upper else selected$lower
-  sel_end_b <- if (same_sign) selected$lower else selected$upper
-  gap_sel_a <- if (is.finite(sel_end_a) && is.finite(z_a)) {
-    if (z_a > z_lo) {
-      0
-    } else {
-      raw_g <- if (same_sign) {
-        .exact_residual3(w_l, sel_end_a, w_s, z_a, -1, at) / w_l
-      } else {
-        .exact_residual3(1, at, -w_s, z_a, -w_l, sel_end_a) / w_l
-      }
-      max(0, raw_g)
-    }
-  } else Inf
-  gap_sel_b <- if (is.finite(sel_end_b) && is.finite(z_b)) {
-    if (z_b < z_hi) {
-      0
-    } else {
-      raw_g <- if (same_sign) {
-        .exact_residual3(1, at, -w_s, z_b, -w_l, sel_end_b) / w_l
-      } else {
-        .exact_residual3(w_l, sel_end_b, w_s, z_b, -1, at) / w_l
-      }
-      max(0, raw_g)
-    }
-  } else Inf
-  gap_z_sel_a <- if (is.finite(gap_sel_a)) gap_sel_a / ratio_w else Inf
-  gap_z_sel_b <- if (is.finite(gap_sel_b)) gap_sel_b / ratio_w else Inf
-  gap_z_mix_a <- if (is.finite(z_lo) && is.finite(z_a)) max(0, z_a - z_lo) else Inf
-  gap_z_mix_b <- if (is.finite(z_hi) && is.finite(z_b)) max(0, z_hi - z_b) else Inf
-
-  ord_mix_lo_ex <- if (is.finite(z_a) && z_a == z_lo) .conv_end_order(mixture, "lower") else 1
-  ord_mix_hi_ex <- if (is.finite(z_b) && z_b == z_hi) .conv_end_order(mixture, "upper") else 1
+  ord_mix_lo_ex <- if (is.finite(z_a) && gap_z_mix_a == 0) .conv_end_order(mixture, "lower") else 1
+  ord_mix_hi_ex <- if (is.finite(z_b) && gap_z_mix_b == 0) .conv_end_order(mixture, "upper") else 1
   ord_sel_a_ex <- if (is.finite(z_a) && gap_sel_a == 0) .conv_end_order(selected, sel_side_a) else 1
   ord_sel_b_ex <- if (is.finite(z_b) && gap_sel_b == 0) .conv_end_order(selected, sel_side_b) else 1
   dens_inf <- !identical(need, "probability") && (
-    (is.finite(z_a) && z_a == z_lo && gap_sel_a == 0 && ord_mix_lo_ex + ord_sel_a_ex <= 1 + 1e-12) ||
-    (is.finite(z_b) && z_b == z_hi && gap_sel_b == 0 && ord_mix_hi_ex + ord_sel_b_ex <= 1 + 1e-12)
+    (is.finite(z_a) && gap_z_mix_a == 0 && gap_sel_a == 0 && ord_mix_lo_ex + ord_sel_a_ex <= 1) ||
+    (is.finite(z_b) && gap_z_mix_b == 0 && gap_sel_b == 0 && ord_mix_hi_ex + ord_sel_b_ex <= 1)
   )
   need_dens <- !identical(need, "probability") && !dens_inf
   if (identical(need, "density") && dens_inf) {
@@ -862,7 +984,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       sel_d_lo <- if (is.finite(selected$lower)) gap_sel_a + ratio_w * da else rep(Inf, length(idx))
       sel_d_hi <- if (is.finite(selected$upper)) gap_sel_b + ratio_w * db else rep(Inf, length(idx))
     }
-    y_sel <- (at - w_s * zv) / w_l
+    y_sel <- (at_adj - w_s * zv) / w_l
     if (need_dens) {
       ls <- .conv_log_density(selected, ctx_sel, y_sel, sel_d_lo, sel_d_hi) - log(abs(w_l))
       ld <- lm + ls
@@ -884,16 +1006,17 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   has_left_inf <- !is.finite(z_a)
   has_right_inf <- !is.finite(z_b)
 
-  # Split warped u-panels at crossover knees u_* = (gap / sp_k)^(1/q) so near-endpoint
-  # singularities remain analytic on every sub-panel without moving the boundary.
+  # Split warped u-panels at geometric crossover knees d = gap * 100^k so
+  # near-endpoint singularities remain analytic on every sub-panel without moving the boundary.
   u_subbreaks <- function(gaps, sp_k, q_p) {
     pts <- c(0, 1)
     for (gz in gaps) {
       if (is.finite(gz) && gz > 0 && gz < sp_k) {
-        uk <- (gz / sp_k)^(1 / q_p)
-        if (uk > 1e-6 && uk < 0.9) {
-          pts <- c(pts, uk)
-          if (4 * uk < 0.9) pts <- c(pts, 4 * uk)
+        d_cur <- gz
+        while (d_cur < 0.5 * sp_k) {
+          uk <- (d_cur / sp_k)^(1 / q_p)
+          if (uk > 1e-14 && uk < 0.98) pts <- c(pts, uk)
+          d_cur <- d_cur * 100
         }
       }
     }
@@ -1114,7 +1237,9 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
                 "BayesTools_linear_target_unavailable")
   }
   fixed <- vapply(laws, function(law) law$distribution == "point", logical(1))
-  offset <- .exact_dot_vec(w[fixed], vapply(laws[fixed], function(law) law$parameters$location, numeric(1)))
+  fixed_w <- w[fixed]
+  fixed_x <- vapply(laws[fixed], function(law) law$parameters$location, numeric(1))
+  offset <- .exact_dot_vec(fixed_w, fixed_x)
   if (all(fixed)) return(list(point = TRUE, offset = offset))
   laws <- laws[!fixed]
   active <- w[!fixed]
@@ -1146,7 +1271,8 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   }
   laws <- laws[active != 0]
   active <- active[active != 0]
-  list(point = FALSE, offset = offset, laws = laws, active = active)
+  list(point = FALSE, offset = offset, fixed_w = fixed_w, fixed_x = fixed_x,
+       laws = laws, active = active)
 }
 
 # Evaluate the mixed prior on its actual support. A sign reversal changes
@@ -1171,7 +1297,9 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
       if (length(red$laws) == 1L) {
         return(unlist(bt_law_probability(red$laws[[1L]], at, unname(red$active), red$offset), use.names = TRUE))
       }
-      if (length(red$laws) == 2L) return(.convolve_pair(red$laws, red$active, at - red$offset))
+      if (length(red$laws) == 2L) {
+        return(.convolve_pair(red$laws, red$active, at, fixed_w = red$fixed_w, fixed_x = red$fixed_x))
+      }
       .model_stop("This combination requires a higher-dimensional prior integral.",
                   "BayesTools_linear_target_unavailable")
     }
@@ -1223,13 +1351,35 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
   chart <- bt_linear_coordinates(model, states$weights)
   w <- chart$weights
   ids <- names(w)
-  leaf_w <- if (separate_atoms && !is.null(eval_weights)) {
-    lapply(eval_weights, function(ew) bt_linear_coordinates(model, ew)$weights)
+  leaf_charts <- if (!is.null(eval_weights)) {
+    lapply(eval_weights, function(ew) bt_linear_coordinates(model, ew))
+  }
+  resolve_eval_coord <- function(lc, cid, open_row, locs) {
+    if (cid %in% ids && !(cid %in% names(chart$ordered) && w[[cid]] == 0)) {
+      return(locs[[cid]])
+    }
+    g_id <- lc$groups[[cid]]
+    if (g_id %in% names(open_row)) {
+      law_c <- if (open_row[[g_id]]) lc$priors[[cid]] else lc$nulls[[cid]]
+      if (identical(law_c$distribution, "point")) return(law_c$parameters$location)
+    } else if (!(g_id %in% names(model$gates))) {
+      law_c <- lc$priors[[cid]]
+      if (identical(law_c$distribution, "point")) return(law_c$parameters$location)
+    } else {
+      p_on <- lc$priors[[cid]]
+      p_off <- lc$nulls[[cid]]
+      if (identical(p_on$distribution, "point") && identical(p_off$distribution, "point") &&
+          identical(p_on$parameters$location, p_off$parameters$location)) {
+        return(p_on$parameters$location)
+      }
+    }
+    .ordinate_error("An eval_weights contrast is not deterministic at a reference atom.")
   }
   mass <- numeric(2L * m + 1L)
   atoms <- list()
   for (j in seq_len(nrow(states$open))) {
-    on <- states$open[j, chart$groups[ids]]
+    open_row <- setNames(as.logical(states$open[j, ]), colnames(states$open))
+    on <- open_row[chart$groups[ids]]
     laws <- lapply(seq_along(w), function(k) {
       if (on[k]) chart$priors[[ids[k]]] else chart$nulls[[ids[k]]]
     })
@@ -1241,8 +1391,15 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
         if (separate_atoms) {
           locs <- setNames(vapply(case$laws, function(law) law$parameters$location, numeric(1)), ids)
           entry <- list(probability = wt, locations = locs)
-          if (!is.null(leaf_w)) {
-            entry$values <- vapply(leaf_w, function(wi) .exact_dot_vec(wi, locs[names(wi)]), numeric(1))
+          if (!is.null(leaf_charts)) {
+            entry$values <- vapply(leaf_charts, function(lc) {
+              wi <- lc$weights
+              active_wi <- wi[wi != 0]
+              if (!length(active_wi)) return(0)
+              coord_vals <- vapply(names(active_wi), resolve_eval_coord, numeric(1),
+                                   lc = lc, open_row = open_row, locs = locs)
+              .exact_dot_vec(active_wi, coord_vals)
+            }, numeric(1))
           }
           atoms[[length(atoms) + 1L]] <- entry
         } else {
@@ -1263,7 +1420,8 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
       } else {
         bel_v <- abv_v <- numeric(m)
         for (i in seq_len(m)) {
-          p <- .convolve_pair(red$laws, red$active, thresholds[i] - red$offset, need = "probability")
+          p <- .convolve_pair(red$laws, red$active, thresholds[i], need = "probability",
+                              fixed_w = red$fixed_w, fixed_x = red$fixed_x)
           bel_v[i] <- p[["below"]]
           abv_v[i] <- p[["above"]]
         }

@@ -548,7 +548,7 @@ test_that("R9 P1.1, P2.2, P2.3 & P3.2: exact structural-atom dot products, touch
   expect_length(empty_sep$atoms, 1L)
   expect_equal(empty_sep$atoms[[1L]]$probability, 0.125, tolerance = 1e-14)
 
-  # Separate-atoms reconstruction agrees with bt_linear_partition on 3*0.1 + 2*0.3 - 0.4 == 0.5
+  # Separate-atoms reconstruction using eval_weights agrees identically with bt_linear_partition
   n_mix <- prior("normal", list(0.1, 0.35))
   m_sep <- bt_model(
     "model { y ~ dnorm(x + u + z, 1) }",
@@ -559,10 +559,11 @@ test_that("R9 P1.1, P2.2, P2.3 & P3.2: exact structural-atom dot products, touch
   w_sep <- c(x = 3, u = 2, z = -1)
   t_sep <- c(-1, -0.3, 0, 0.5, 1.5)
   p_sep <- bt_linear_partition(m_sep, w_sep, t_sep, conditional = FALSE)
-  r_sep <- bt_linear_partition(m_sep, w_sep, t_sep, conditional = FALSE, separate_atoms = TRUE)
+  r_sep <- bt_linear_partition(m_sep, w_sep, t_sep, conditional = FALSE,
+                               separate_atoms = TRUE, eval_weights = list(w_sep))
   rec_sep <- r_sep$continuous
   for (at_item in r_sep$atoms) {
-    val <- sum(w_sep * at_item$locations[names(w_sep)])
+    val <- at_item$values[1L]
     idx <- 1L + 2L * sum(t_sep < val) + as.integer(any(t_sep == val))
     rec_sep[idx] <- rec_sep[idx] + at_item$probability
   }
@@ -585,4 +586,110 @@ test_that("R9 P1.1, P2.2, P2.3 & P3.2: exact structural-atom dot products, touch
   )
   p_bs <- bt_linear_probability(m_bsing, c(x = 1, z = 1), 1e-10, conditional = FALSE)
   expect_equal(p_bs$density, stats::pbeta(1e-10, 0.1, 0.3), tolerance = 1e-6)
+})
+
+test_that("R10 P1.1, P2.1, P2.3, P3.2 & P3.3: exact offset residuals, paired singular gaps, ordered eval_weights, and exact touching orders", {
+  pt <- function(v) prior("point", list(v))
+
+  # P1.1: fixed offset A = 0.3 cancels exact endpoint in A + X - 0.3*Z = 1
+  for (spec in list(
+    list(b = 0.5, c = 0.5, ref = Inf),
+    list(b = 0.25, c = 0.25, ref = Inf),
+    list(b = 0.55, c = 0.55, ref = 0.55 * 0.55 * 0.3^(-0.45) / 0.1),
+    list(b = 0.1, c = 1, ref = 0.1 * 0.3^(-0.9) / 0.1)
+  )) {
+    lx <- prior("beta", list(1, spec$b))
+    lz <- if (spec$c == 1) prior("uniform", list(0, 1)) else prior("beta", list(1, spec$c))
+    m_off <- bt_model("model { d ~ dnorm(a + x + z, 1) }", list(d = 1), list(a = pt(0.3), x = lx, z = lz))
+    m_ref <- bt_model("model { d ~ dnorm(x + v, 1) }", list(d = 1), list(x = lx, v = prior("beta", list(spec$c, 1))))
+    res_off <- bt_linear_probability(m_off, c(a = 1, x = 1, z = -0.3), 1, conditional = FALSE)
+    res_ref <- bt_linear_probability(m_ref, c(x = 1, v = 0.3), 1, conditional = FALSE)
+    if (is.infinite(spec$ref)) {
+      expect_true(is.infinite(res_off$density))
+      expect_true(is.infinite(res_ref$density))
+    } else {
+      expect_equal(res_off$density, spec$ref, tolerance = 1e-10)
+      expect_equal(res_off$density, res_ref$density, tolerance = 1e-10)
+    }
+  }
+
+  # P2.1: two singular Betas with sub-ULP integration-coordinate gap preserve exact finite density
+  m_b5 <- bt_model("model { d ~ dnorm(x + z, 1) }", list(d = 1),
+                   list(x = prior("beta", list(1, 0.5)), z = prior("beta", list(1, 0.5))))
+  ref_b5 <- asinh(sqrt(0.9 / 2^(-55))) / (2 * sqrt(0.9))
+  p1 <- bt_linear_probability(m_b5, c(x = 1, z = -0.9), 0.1, conditional = FALSE)
+  p2 <- bt_linear_probability(m_b5, c(z = -0.9, x = 1), 0.1, conditional = FALSE)
+  p3 <- bt_linear_probability(m_b5, c(x = -1, z = 0.9), -0.1, conditional = FALSE)
+  expect_equal(p1$density, ref_b5, tolerance = 1e-10)
+  expect_equal(p2$density, ref_b5, tolerance = 1e-10)
+  expect_equal(p3$density, ref_b5, tolerance = 1e-10)
+
+  m_b25 <- bt_model("model { d ~ dnorm(x + z, 1) }", list(d = 1),
+                    list(x = prior("beta", list(1, 0.25)), z = prior("beta", list(1, 0.25))))
+  p25 <- bt_linear_probability(m_b25, c(x = 1, z = -0.1), 0.9, conditional = FALSE)
+  expect_equal(p25$density, 110631069.6018785, tolerance = 1e-8)
+
+  # P2.3: eval_weights recovers true ordered totals and deterministic omitted coordinates, and rejects non-deterministic ones
+  des <- bt_design(~ g, data.frame(g = factor(rep(letters[1:4], 4L))), contrast = "cumulative")
+  m_ord <- bt_regression(
+    des, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 4) }",
+    list(y = rep(c(0.1, 0.175, 0.25, 0.4), 4L)),
+    priors = list(intercept = pt(0.1), g = prior_ordered(pt(0.3), c(0.25, 0.25, 0.5))),
+    nulls = list(g = pt(0))
+  )
+  w_zero <- setNames(c(1, 1, 1, -1), des$ids)
+  w_all <- abs(w_zero)
+  s_cond <- bt_linear_partition(m_ord, w_zero, 0.1, conditional = TRUE, separate_atoms = TRUE,
+                                eval_weights = list(w_zero, w_all))
+  expect_length(s_cond$atoms, 1L)
+  expect_equal(s_cond$atoms[[1L]]$values, c(0.1, 0.4), tolerance = 1e-15)
+  s_uncond <- bt_linear_partition(m_ord, w_zero, 0.1, conditional = FALSE, separate_atoms = TRUE,
+                                  eval_weights = list(w_zero, w_all))
+  expect_length(s_uncond$atoms, 2L)
+  expect_setequal(vapply(s_uncond$atoms, function(a) a$values[2L], 0), c(0.1, 0.4))
+
+  m_omit <- bt_model(
+    "model { y ~ dnorm(a + b + u, 1) }",
+    list(y = 0.5),
+    list(a = pt(0.1), b = pt(0.2), u = prior("normal", list(0, 0.3))),
+    nulls = list(u = pt(0))
+  )
+  s_omit <- bt_linear_partition(m_omit, c(a = 1, u = 1), 0.1, conditional = FALSE,
+                                separate_atoms = TRUE,
+                                eval_weights = list(c(a = 1), c(b = 1), c(a = 1, b = 1)))
+  expect_equal(s_omit$atoms[[1L]]$values, c(0.1, 0.2, 0.3), tolerance = 1e-15)
+  expect_error(
+    bt_linear_partition(m_omit, c(a = 1), 0.1, conditional = FALSE,
+                        separate_atoms = TRUE, eval_weights = list(c(u = 1))),
+    class = "bt_ordinate_error"
+  )
+
+  # P3.2: exact touching-order classification without 1e-12 fuzz
+  for (sp in list(
+    list(a2 = 0.5 - 5e-13, exp_d = Inf),
+    list(a2 = 0.5, exp_d = 2),
+    list(a2 = 0.5 + 5e-13, exp_d = 0)
+  )) {
+    m_t <- bt_model("model { y ~ dnorm(x + z, 1) }", list(y = 1),
+                    list(x = prior("gamma", list(0.5, 2)), z = prior("gamma", list(sp$a2, 2))))
+    res_t <- bt_linear_probability(m_t, c(x = 1, z = 1), 0, conditional = FALSE)
+    expect_equal(res_t$density, sp$exp_d, tolerance = 1e-12)
+  }
+
+  # P3.3: compensated projection aligns bt_project and bt_linear_partition under cancellation
+  m_can <- bt_model(
+    "model { y ~ dnorm(d + e + f + u, 1) }",
+    list(y = 0),
+    list(d = pt(0.0001), e = pt(1), f = pt(-1), u = prior("normal", list(0, 0.2))),
+    nulls = list(u = pt(0))
+  )
+  fit_can <- bt_fit(m_can, chains = 2L, sample = 100L, burnin = 50L, adapt = 50L, seed = 99L, silent = TRUE)
+  w_can <- c(d = 1, e = 1, f = 1, u = 1)
+  pr_can <- bt_project(fit_can, rbind(w_can), conditional = FALSE)
+  sp_can <- bt_linear_partition(m_can, w_can, 0.0001, conditional = FALSE,
+                                separate_atoms = TRUE, eval_weights = list(w_can))
+  at_can <- as.logical(pr_can$atom[, 1L])
+  expect_true(any(at_can))
+  expect_identical(unique(pr_can$values[at_can, 1L]), sp_can$atoms[[1L]]$values[1L])
+  expect_identical(sp_can$atoms[[1L]]$values[1L], 0.0001)
 })

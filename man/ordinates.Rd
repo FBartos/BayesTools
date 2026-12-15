@@ -72,7 +72,8 @@ the remaining nonzero groups.}
 probabilities and discrete point-mass states separately.}
 \item{eval_weights}{Optional list of named weight vectors evaluated at each
 separated discrete atom using the same compensated projection arithmetic as
-\code{bt_project()}.}
+\code{bt_project()}. Each contrast must be deterministic at every separated
+reference atom; otherwise a classed \code{bt_ordinate_error} is raised.}
 }
 \details{
 Numerical rows use a tangent transformation of the full support and a
