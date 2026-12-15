@@ -28,7 +28,7 @@ bt_linear_coordinates(model, weights)
 bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
 
 bt_linear_partition(model, weights, thresholds, conditional = TRUE,
-  event = NULL)
+  event = NULL, separate_atoms = FALSE)
 }
 \arguments{
 \item{x}{Focal values from the continuous branch of the selected population.}
@@ -68,6 +68,8 @@ must correspond to \code{x} in order.}
 \item{conditional}{Restrict the prior to the inclusion event.}
 \item{event}{Name of the requested gate. By default resolve the union of
 the remaining nonzero groups.}
+\item{separate_atoms}{Logical flag. When \code{TRUE}, return continuous cell
+probabilities and discrete point-mass states separately.}
 }
 \details{
 Numerical rows use a tangent transformation of the full support and a
@@ -94,7 +96,7 @@ their prior and null laws, groups and ordered unit declarations. Ordered
 totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
 \code{bt_law_probability()} accepts one or several thresholds for a single law. It and \code{bt_linear_probability()} return continuous density, probability below
 and above the threshold, and the discrete probability at the threshold.
-\code{bt_linear_partition()} returns the \code{2 * length(thresholds) + 1} disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights.
+\code{bt_linear_partition()} returns the \code{2 * length(thresholds) + 1} disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights, or a list with \code{continuous} and \code{atoms} when \code{separate_atoms = TRUE}.
 \code{bt_ordinate()} returns estimated ordinates, their logs, source IDs,
 mass, estimated precision and integration diagnostics. Clients must inspect
 the numerical and precision diagnostics before using an estimate.

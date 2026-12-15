@@ -426,3 +426,64 @@ test_that("R7 P1.3: two-coordinate convolution and bt_linear_partition resolve h
   expect_equal(g_bb1$below, 0.5, tolerance = 1e-7)
   expect_equal(g_bb1$above, 0.5, tolerance = 1e-7)
 })
+
+test_that("R8 P2.1: convolution preserves endpoint distances for singular Beta/Gamma sums, differences, and meeting densities", {
+  # Case A: Beta(0.25, 0.25) + Beta(0.25, 0.25) away from meeting singularity
+  m_b25 <- bt_model(
+    "model { y ~ dnorm(x + z, 1) }",
+    list(y = 1),
+    list(x = prior("beta", list(0.25, 0.25)), z = prior("beta", list(0.25, 0.25)))
+  )
+  ref_b25_abv <- stats::integrate(function(u) {
+    d <- 0.75 * u^4
+    exp(-lbeta(0.25, 0.25) - 0.75 * log(d) - 0.75 * log1p(-d)) *
+      stats::pbeta(0.25 + d, 0.25, 0.25, lower.tail = FALSE) * 3 * u^3
+  }, 0, 1, rel.tol = 1e-11, abs.tol = 0)$value
+  p_b25 <- bt_linear_probability(m_b25, c(x = 1, z = 1), 1.25, conditional = FALSE)
+  expect_equal(p_b25$above, ref_b25_abv, tolerance = 1e-8)
+  expect_equal(p_b25$below + p_b25$above, 1, tolerance = 1e-10)
+  part_b25 <- bt_linear_partition(m_b25, c(x = 1, z = 1), 1.25, conditional = FALSE)
+  expect_equal(part_b25[3L], ref_b25_abv, tolerance = 1e-8)
+
+  # Case B: Beta(0.6, 0.6) sum at 1.0 and difference at 0.0 (exact meeting density B(0.2, 0.2) / B(0.6, 0.6)^2)
+  m_b6 <- bt_model(
+    "model { y ~ dnorm(x + z, 1) }",
+    list(y = 1),
+    list(x = prior("beta", list(0.6, 0.6)), z = prior("beta", list(0.6, 0.6)))
+  )
+  exact_b6 <- exp(lbeta(0.2, 0.2) - 2 * lbeta(0.6, 0.6))
+  p_sum <- bt_linear_probability(m_b6, c(x = 1, z = 1), 1.0, conditional = FALSE)
+  expect_equal(p_sum$density, exact_b6, tolerance = 1e-7)
+  expect_equal(p_sum$below, 0.5, tolerance = 1e-7)
+  expect_equal(p_sum$above, 0.5, tolerance = 1e-7)
+  p_diff <- bt_linear_probability(m_b6, c(x = 1, z = -1), 0.0, conditional = FALSE)
+  expect_equal(p_diff$density, exact_b6, tolerance = 1e-7)
+  expect_equal(p_diff$below, 0.5, tolerance = 1e-7)
+  expect_equal(p_diff$above, 0.5, tolerance = 1e-7)
+
+  # Case C: Gamma(0.25, 1) + Gamma(0.25, 1) == Gamma(0.5, 1) exact closure
+  m_g25 <- bt_model(
+    "model { y ~ dnorm(x + z, 1) }",
+    list(y = 0.5),
+    list(x = prior("gamma", list(0.25, 1)), z = prior("gamma", list(0.25, 1)))
+  )
+  for (at in c(0.05, 0.3, 1.5)) {
+    pg <- bt_linear_probability(m_g25, c(x = 1, z = 1), at, conditional = FALSE)
+    expect_equal(pg$density, stats::dgamma(at, 0.5, 1), tolerance = 1e-7)
+    expect_equal(pg$below, stats::pgamma(at, 0.5, 1), tolerance = 1e-7)
+    expect_equal(pg$above, stats::pgamma(at, 0.5, 1, lower.tail = FALSE), tolerance = 1e-7)
+  }
+
+  # separate_atoms = TRUE returns continuous partition and exact discrete locations separately
+  m_sp <- bt_model(
+    "model { y ~ dnorm(a + b, 1) }",
+    list(y = 0),
+    list(a = prior("point", list(0.45)), b = prior("normal", list(0, 0.2))),
+    nulls = list(b = prior("point", list(0)))
+  )
+  sep <- bt_linear_partition(m_sp, c(a = 6, b = 6), c(-6, 2.7), conditional = FALSE, separate_atoms = TRUE)
+  expect_equal(sum(sep$continuous), 0.5, tolerance = 1e-12)
+  expect_length(sep$atoms, 1L)
+  expect_equal(sep$atoms[[1L]]$probability, 0.5, tolerance = 1e-14)
+  expect_equal(unname(sep$atoms[[1L]]$locations[c("a", "b")]), c(0.45, 0), tolerance = 0)
+})
