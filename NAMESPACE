@@ -37,6 +37,7 @@ export(bt_continuous_support)
 # New analysis interfaces
 export(bt_linear_coordinates)
 export(bt_linear_probability)
+export(bt_linear_partition)
 export(bt_density_control)
 export(bt_ordinate)
 export(bt_mean_mcse)

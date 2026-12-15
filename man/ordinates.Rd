@@ -2,6 +2,7 @@
 \alias{bt_ordinate}
 \alias{bt_density_control}
 \alias{bt_linear_probability}
+\alias{bt_linear_partition}
 \alias{bt_law_probability}
 \alias{bt_linear_coordinates}
 \title{Evaluate a conditional mixture ordinate or a prior contrast}
@@ -25,10 +26,14 @@ bt_law_probability(law, at, scale = 1, offset = 0)
 bt_linear_coordinates(model, weights)
 
 bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
+
+bt_linear_partition(model, weights, thresholds, conditional = TRUE,
+  event = NULL)
 }
 \arguments{
 \item{x}{Focal values from the continuous branch of the selected population.}
 \item{at}{Finite coordinates for the ordinate, or one finite threshold for the prior.}
+\item{thresholds}{Strictly increasing finite numeric thresholds partitioning the scalar axis.}
 \item{log_kernel}{Function of two paired vectors, row numbers in \code{x}
 and candidate values. Return one unnormalized conditional log density per pair.
 The nuisance state and normalization convention must stay fixed within each row.}
@@ -89,6 +94,7 @@ their prior and null laws, groups and ordered unit declarations. Ordered
 totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
 \code{bt_law_probability()} accepts one or several thresholds for a single law. It and \code{bt_linear_probability()} return continuous density, probability below
 and above the threshold, and the discrete probability at the threshold.
+\code{bt_linear_partition()} returns the \code{2 * length(thresholds) + 1} disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights.
 \code{bt_ordinate()} returns estimated ordinates, their logs, source IDs,
 mass, estimated precision and integration diagnostics. Clients must inspect
 the numerical and precision diagnostics before using an estimate.

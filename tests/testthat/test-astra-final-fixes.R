@@ -365,3 +365,64 @@ test_that("R4 P1.2: unvisited positive-dimensional discrete states are never cer
     expect_error(logml(br_unif$bridge), class = "BayesTools_marglik_unusable")
   }
 })
+
+test_that("R7 P1.3: two-coordinate convolution and bt_linear_partition resolve heavy Student-t tails, negative weights, and singular endpoints", {
+  m_nt <- bt_model(
+    "model { y ~ dnorm(x + z, 1) }",
+    list(y = 0),
+    list(x = prior("normal", list(0, 0.1)), z = prior("t", list(0, 0.05, 5)))
+  )
+  w_sum <- c(x = 1, z = 1)
+  ref_abv <- function(a) {
+    stats::integrate(function(u) stats::dnorm(u, 0, 0.1) * stats::pt((a - u) / 0.05, 5, lower.tail = FALSE),
+                     -Inf, Inf, rel.tol = 1e-11, abs.tol = 0)$value
+  }
+  ref_dens <- function(a) {
+    stats::integrate(function(u) stats::dnorm(u, 0, 0.1) * stats::dt((a - u) / 0.05, 5) / 0.05,
+                     -Inf, Inf, rel.tol = 1e-11, abs.tol = 0)$value
+  }
+  for (at in c(0.6, 1.0, 1.1, 1.2, -1.0)) {
+    got <- bt_linear_probability(m_nt, w_sum, at, conditional = FALSE)
+    expect_equal(got$below + got$above, 1, tolerance = 1e-10)
+    expect_equal(got$density, ref_dens(at), tolerance = 1e-8)
+    if (at > 0) {
+      expect_equal(got$above, ref_abv(at), tolerance = 1e-8)
+    } else {
+      expect_equal(got$below, ref_abv(-at), tolerance = 1e-8)
+    }
+  }
+  # Partition cells on (1, 1.1) and (1.1, 1.2) match exact tail differences
+  part <- bt_linear_partition(m_nt, w_sum, c(1.0, 1.1, 1.2), conditional = FALSE)
+  expect_equal(sum(part), 1, tolerance = 1e-10)
+  expect_equal(part[3L], ref_abv(1.0) - ref_abv(1.1), tolerance = 1e-8)
+  expect_equal(part[5L], ref_abv(1.1) - ref_abv(1.2), tolerance = 1e-8)
+  expect_equal(part[7L], ref_abv(1.2), tolerance = 1e-8)
+
+  # Negative weights and spike-and-slab partition preserving exact atom mass
+  m_sp <- bt_model(
+    "model { y ~ dnorm(a + b, 1) }",
+    list(y = 0),
+    list(a = prior("point", list(0.45)), b = prior("normal", list(0, 0.2))),
+    nulls = list(b = prior("point", list(0)))
+  )
+  p_pos <- bt_linear_partition(m_sp, c(a = 1, b = 3), c(-1, 0.45), conditional = FALSE)
+  expect_equal(p_pos[4L], 0.5, tolerance = 1e-14)
+  p_neg <- bt_linear_partition(m_sp, c(a = -1, b = -3), c(-0.45, 1), conditional = FALSE)
+  expect_equal(p_neg[2L], 0.5, tolerance = 1e-14)
+
+  # Bounded singular pair: Beta(0.5, 0.5) + Beta(0.5, 0.5) (exact density at 1 is 2/pi * ... wait: int_0^1 dbeta(z,.5,.5)*dbeta(1-z,.5,.5) dz)
+  m_bb <- bt_model(
+    "model { y ~ dnorm(u + v, 1) }",
+    list(y = 1),
+    list(u = prior("beta", list(0.5, 0.5)), v = prior("beta", list(0.5, 0.5)))
+  )
+  g_bb <- bt_linear_probability(m_bb, c(u = 1, v = 1), 0.3, conditional = FALSE)
+  ref_bb_bel <- stats::integrate(function(th) (2 / pi) * stats::pbeta(0.3 - sin(th)^2, 0.5, 0.5),
+                                 0, asin(sqrt(0.3)), rel.tol = 1e-11, abs.tol = 0)$value
+  expect_equal(g_bb$below, ref_bb_bel, tolerance = 1e-7)
+  expect_equal(g_bb$below + g_bb$above, 1, tolerance = 1e-10)
+  g_bb1 <- bt_linear_probability(m_bb, c(u = 1, v = 1), 1.0, conditional = FALSE)
+  expect_true(is.infinite(g_bb1$density) && g_bb1$density > 0)
+  expect_equal(g_bb1$below, 0.5, tolerance = 1e-7)
+  expect_equal(g_bb1$above, 0.5, tolerance = 1e-7)
+})
