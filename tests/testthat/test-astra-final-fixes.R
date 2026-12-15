@@ -761,3 +761,74 @@ test_that("R11 P1.1, P1.2, P2.1 & P3.1: narrow outer widths, single-law offsets,
                                 separate_atoms = TRUE, eval_weights = list(c(a = 1), c(b = 1)))
   expect_equal(s_dmix$atoms[[1L]]$values, c(0.1, 0.2), tolerance = 1e-15)
 })
+
+test_that("R12 P1.1, P2.1 & P2.2: direct affine residuals, unit invariance, boundary specs, and coincident singularities", {
+  pt <- function(v) prior("point", list(v))
+  be <- function(a, b) prior("beta", list(a, b))
+  ga <- function(a, r) prior("gamma", list(a, r))
+  un <- function(a, b) prior("uniform", list(a, b))
+  mo <- function(x, z = pt(0), a = pt(0)) {
+    bt_model("model { d ~ dnorm(x + z + a, 1) }", list(d = 1), list(x = x, z = z, a = a))
+  }
+
+  # P1.1: direct bt_law_probability and zero-fixed-coordinate single-law calls preserve exact residuals
+  ref_d <- 0.1 * (2^(-54))^(-0.9)
+  ref_abv <- (2^(-54))^0.1
+  p_dir <- bt_law_probability(be(1, 0.1), c(-Inf, 0.9, 1.2, Inf), scale = 1, offset = 0.2)
+  expect_equal(p_dir$density[3L], ref_d, tolerance = 1e-12)
+  expect_equal(p_dir$above[3L], ref_abv, tolerance = 1e-12)
+  expect_identical(p_dir$below[1L], 0)
+  expect_identical(p_dir$below[4L], 1)
+
+  p_lin_off <- bt_linear_probability(mo(be(1, 0.1)), c(x = 1), 1.2, conditional = FALSE, offset = 0.2)
+  expect_equal(p_lin_off$density, ref_d, tolerance = 1e-12)
+  expect_equal(p_lin_off$above, ref_abv, tolerance = 1e-12)
+
+  for (s in c(3, 10, -3, -10)) {
+    th <- if (abs(s) == 3) sign(s) * 0.9 else sign(s) * 3
+    r_d <- bt_law_probability(un(0, 0.3), th, scale = s)
+    r_1 <- bt_linear_probability(mo(un(0, 0.3)), c(x = s), th, conditional = FALSE)
+    r_2 <- bt_linear_probability(mo(un(0, 0.3)), c(x = s, a = 1), th, conditional = FALSE)
+    expect_identical(r_d$density, 0)
+    expect_identical(unlist(r_d), unlist(r_1))
+    expect_identical(unlist(r_1), unlist(r_2))
+  }
+
+  # boundary_specs on bt_linear_partition preserves per-leaf coordinates and uncollapsed offsets
+  m_off <- mo(be(1, 0.1), a = pt(0.2))
+  specs <- list(
+    list(weights = c(x = -7, a = -7), at = -7, offset = 0, flip = TRUE),
+    list(weights = c(x = 1, a = 1), at = 1.2, offset = 0, flip = FALSE)
+  )
+  sp_part <- bt_linear_partition(m_off, c(x = 1, a = 1), numeric(0), conditional = FALSE,
+                                 separate_atoms = TRUE, boundary_specs = specs)
+  expect_equal(sp_part$continuous[3L], 0.2^0.1 - (2^(-54))^0.1, tolerance = 1e-13)
+  expect_equal(sum(sp_part$continuous), 1, tolerance = 1e-13)
+
+  # P2.1: smooth-endpoint tail fallback preserves unit invariance and unit partition sum
+  for (s in c(1, 1e-12, 5e-13, 1e-15)) {
+    hn <- prior("normal", list(0, s), truncation = list(lower = 0))
+    p1 <- bt_linear_probability(mo(hn), c(x = 1, a = 1), 0.75 * s, conditional = FALSE)
+    expect_equal(p1$below, 2 * stats::pnorm(0.75) - 1, tolerance = 1e-12)
+    expect_equal(p1$density * s, 2 * stats::dnorm(0.75), tolerance = 1e-12)
+    pt1 <- bt_linear_partition(mo(hn), c(x = 1, a = 1), c(1.6, 2) * s, conditional = FALSE)
+    expect_equal(sum(pt1), 1, tolerance = 1e-13)
+    expect_equal(pt1[5L], 2 * stats::pnorm(2, lower.tail = FALSE), tolerance = 1e-12)
+    p2 <- bt_linear_partition(mo(hn, hn), c(x = 1, z = 1), s, conditional = FALSE)
+    expect_equal(p2[1L], (2 * stats::pnorm(1 / sqrt(2)) - 1)^2, tolerance = 1e-10)
+  }
+
+  # P2.2: narrow-scale coincident singularities still classify exact divergent densities as Inf
+  for (s in c(1, 1e-6, 1e-7)) {
+    for (a in c(0.25, 0.5)) {
+      m_g <- mo(ga(a, 1 / s), prior("gamma", list(a, 1 / s), truncation = list(upper = s)))
+      rg <- bt_linear_probability(m_g, c(x = 1, z = -1), 0, conditional = FALSE)
+      expect_true(is.infinite(rg$density) && rg$density > 0)
+      expect_equal(rg$below, stats::pgamma(1, a) / 2, tolerance = 1e-10)
+    }
+    m_g75 <- mo(ga(0.75, 1 / s), prior("gamma", list(0.75, 1 / s), truncation = list(upper = s)))
+    rg75 <- bt_linear_probability(m_g75, c(x = 1, z = -1), 0, conditional = FALSE)
+    ref_75 <- stats::pgamma(2, 0.5) * gamma(0.5) / 2^0.5 / gamma(0.75)^2 / stats::pgamma(1, 0.75)
+    expect_equal(rg75$density * s, ref_75, tolerance = 1e-9)
+  }
+})

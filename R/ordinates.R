@@ -442,31 +442,31 @@ bt_linear_coordinates <- function(model, weights) {
        null_scale_ids = null_scale_ids, null_multipliers = null_multipliers)
 }
 
-# Uniform interface to density, both strict tails and the point mass.
-# Thresholds may be vectorized for integration over another coordinate.
-bt_law_probability <- function(law, at, scale = 1, offset = 0) {
-  if (inherits(law,"bt_mixture")) {
-    components <- lapply(law$laws,bt_law_probability,at=at,scale=scale,offset=offset)
-    return(setNames(lapply(names(components[[1L]]),function(field) {
-      Reduce(`+`,Map(function(part,w) w*part[[field]],components,law$probability))
-    }),names(components[[1L]])))
+.parse_offset <- function(offset) {
+  if (is.list(offset) && all(c("w", "x") %in% names(offset))) {
+    w <- offset$w; x <- offset$x
+    if (!is.numeric(w) || !is.numeric(x) || length(w) != length(x) ||
+        any(!is.finite(w)) || any(!is.finite(x))) {
+      .ordinate_error("Provide finite offset terms.")
+    }
+    keep <- w != 0 & x != 0
+    return(list(w = unname(as.numeric(w[keep])), x = unname(as.numeric(x[keep]))))
   }
-  context <- .law_context(law)
-  if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale) || !.law_scalar(offset)) {
+  if (!is.numeric(offset) || !length(offset) || !is.null(dim(offset)) || any(!is.finite(offset))) {
     .ordinate_error("Provide numeric thresholds, a finite multiplier and a finite offset.")
   }
-  if (context$point || scale == 0) {
-    value <- if (scale == 0) offset else offset + scale * law$lower
-    return(list(density = numeric(length(at)), below = as.numeric(value < at),
-                above = as.numeric(value > at), atom = as.numeric(value == at)))
-  }
-  from <- (at - offset) / scale
-  density <- exp(.law_log_density(context, from) - log(abs(scale)))
-  left <- as.numeric(from >= law$upper)
-  right <- as.numeric(from <= law$lower)
-  inside <- from > law$lower & from < law$upper
+  keep <- offset != 0
+  list(w = rep(1, sum(keep)), x = unname(as.numeric(offset[keep])))
+}
+
+# Raw CDF and density on interior unscaled points (scale = 1, offset = 0).
+.law_prob_raw <- function(law, context, x) {
+  density <- exp(.law_log_density(context, x))
+  left <- as.numeric(x >= law$upper)
+  right <- as.numeric(x <= law$lower)
+  inside <- x > law$lower & x < law$upper
   if (any(inside)) {
-    z <- from[inside]
+    z <- x[inside]
     if (!is.null(context$map)) {
       z <- .correlation_inverse(context$map, z)
       context <- context$base
@@ -479,8 +479,24 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       .ordinate_error("The prior tail probabilities cannot be resolved.")
     }
   }
-  list(density = density, below = if (scale > 0) left else right,
-       above = if (scale > 0) right else left, atom = numeric(length(at)))
+  list(density = density, below = left, above = right, atom = numeric(length(x)))
+}
+
+# Uniform interface to density, both strict tails and the point mass.
+# Preserves exact affine endpoint residuals via expansion arithmetic for both
+# direct scalar calls and model-based single-law evaluations.
+bt_law_probability <- function(law, at, scale = 1, offset = 0) {
+  if (inherits(law, "bt_mixture")) {
+    components <- lapply(law$laws, bt_law_probability, at = at, scale = scale, offset = offset)
+    return(setNames(lapply(names(components[[1L]]), function(field) {
+      Reduce(`+`, Map(function(part, w) w * part[[field]], components, law$probability))
+    }), names(components[[1L]])))
+  }
+  if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale)) {
+    .ordinate_error("Provide numeric thresholds, a finite multiplier and a finite offset.")
+  }
+  off <- .parse_offset(offset)
+  .single_law_probability(law, scale, at, off$w, off$x)
 }
 
 .conv_gl_rule <- function(n) {
@@ -521,7 +537,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     a <- law$parameters$shape
     rate <- law$parameters$rate
     c0 <- a * log(rate) - lgamma(a) - ctx$log_mass
-    use <- is.finite(d_lo) & d_lo > 0 & d_lo < 1e-3
+    use <- is.finite(d_lo) & d_lo > 0
     if (any(use)) ld[use] <- c0 + (a - 1) * log(d_lo[use]) - rate * d_lo[use]
   }
   ld
@@ -529,7 +545,16 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
 
 .conv_law_tails <- function(law, ctx, x, scale, d_lo, d_hi) {
   x_clamped <- pmin(law$upper, pmax(law$lower, x))
-  p0 <- bt_law_probability(law, x_clamped)
+  # At zero endpoints, 0 + d_lo and 0 - d_hi suffer no cancellation in IEEE-754.
+  if (is.finite(law$lower) && law$lower == 0) {
+    fix_zero <- is.finite(d_lo) & d_lo > 0 & x_clamped <= 0
+    if (any(fix_zero)) x_clamped[fix_zero] <- pmin(law$upper, d_lo[fix_zero])
+  }
+  if (is.finite(law$upper) && law$upper == 0) {
+    fix_zero <- is.finite(d_hi) & d_hi > 0 & x_clamped >= 0
+    if (any(fix_zero)) x_clamped[fix_zero] <- pmax(law$lower, -d_hi[fix_zero])
+  }
+  p0 <- .law_prob_raw(law, ctx, x_clamped)
   left <- p0$below
   right <- p0$above
   span_l <- law$upper - law$lower
@@ -555,7 +580,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   } else if (identical(law$distribution, "gamma") && law$lower == 0) {
     a <- law$parameters$shape
     rate <- law$parameters$rate
-    use <- is.finite(d_lo) & d_lo > 0 & (d_lo < 1e-6 * min(1, law$upper) | x <= 0)
+    use <- is.finite(d_lo) & d_lo > 0 & (d_lo < 1e-6 * min(1 / rate, law$upper) | x <= 0)
     if (any(use)) {
       lp <- stats::pgamma(d_lo[use], a, rate = rate, lower.tail = TRUE, log.p = TRUE) - ctx$log_mass
       left[use] <- pmin(1, exp(lp))
@@ -573,29 +598,46 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       left[use_hi] <- pmax(0, 1 - right[use_hi])
     }
   }
-  # Smooth non-singular finite endpoints: preserve tail probabilities at sub-ULP distances.
+  # Smooth non-zero finite endpoints: only apply first-order endpoint tail when
+  # endpoint + d loses precision AND d is tiny relative to the law's own scale.
   handled_lo <- (identical(law$distribution, "beta") && law$lower == 0) ||
     (identical(law$distribution, "gamma") && law$lower == 0) ||
-    identical(law$distribution, "uniform")
+    identical(law$distribution, "uniform") ||
+    (is.finite(law$lower) && law$lower == 0)
   handled_hi <- (identical(law$distribution, "beta") && law$upper == 1) ||
-    identical(law$distribution, "uniform")
+    identical(law$distribution, "uniform") ||
+    (is.finite(law$upper) && law$upper == 0)
+  law_sc <- NULL
+  get_law_sc <- function() {
+    if (is.null(law_sc)) {
+      q <- bt_quantile(law, c(0.1, 0.9))
+      law_sc <<- max(.Machine$double.xmin, diff(q))
+    }
+    law_sc
+  }
   if (!handled_lo && is.finite(law$lower)) {
-    ld_lo <- .law_log_density(ctx, law$lower)
-    if (is.finite(ld_lo)) {
-      use_lo <- is.finite(d_lo) & d_lo > 0 & (d_lo < 1e-12 * max(1, abs(law$lower)) | x <= law$lower)
-      if (any(use_lo)) {
-        left[use_lo] <- pmin(1, exp(ld_lo + log(d_lo[use_lo])))
-        right[use_lo] <- pmax(0, 1 - left[use_lo])
+    cand_lo <- is.finite(d_lo) & d_lo > 0 & d_lo < 1e-10 * abs(law$lower)
+    if (any(cand_lo)) {
+      ld_lo <- .law_log_density(ctx, law$lower)
+      if (is.finite(ld_lo)) {
+        use_lo <- cand_lo & d_lo < 1e-10 * get_law_sc()
+        if (any(use_lo)) {
+          left[use_lo] <- pmin(1, exp(ld_lo + log(d_lo[use_lo])))
+          right[use_lo] <- pmax(0, 1 - left[use_lo])
+        }
       }
     }
   }
   if (!handled_hi && is.finite(law$upper)) {
-    ld_hi <- .law_log_density(ctx, law$upper)
-    if (is.finite(ld_hi)) {
-      use_hi <- is.finite(d_hi) & d_hi > 0 & (d_hi < 1e-12 * max(1, abs(law$upper)) | x >= law$upper)
-      if (any(use_hi)) {
-        right[use_hi] <- pmin(1, exp(ld_hi + log(d_hi[use_hi])))
-        left[use_hi] <- pmax(0, 1 - right[use_hi])
+    cand_hi <- is.finite(d_hi) & d_hi > 0 & d_hi < 1e-10 * abs(law$upper)
+    if (any(cand_hi)) {
+      ld_hi <- .law_log_density(ctx, law$upper)
+      if (is.finite(ld_hi)) {
+        use_hi <- cand_hi & d_hi < 1e-10 * get_law_sc()
+        if (any(use_hi)) {
+          right[use_hi] <- pmin(1, exp(ld_hi + log(d_hi[use_hi])))
+          left[use_hi] <- pmax(0, 1 - right[use_hi])
+        }
       }
     }
   }
@@ -884,10 +926,31 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
 
   mix_sc <- abs(span[small])
   sel_sc <- abs(w_l * span[large] / w_s)
+
+  # Classify exact coincident-singularity divergence unconditionally before
+  # selecting the quadrature parameterization so probability integration is
+  # preserved even on narrow intersections.
+  ord_mix_lo_ex <- if (is.finite(z_a) && gap_z_mix_a == 0) .conv_end_order(mixture, "lower") else 1
+  ord_mix_hi_ex <- if (is.finite(z_b) && gap_z_mix_b == 0) .conv_end_order(mixture, "upper") else 1
+  ord_sel_a_ex <- if (is.finite(z_a) && gap_sel_a == 0) .conv_end_order(selected, sel_side_a) else 1
+  ord_sel_b_ex <- if (is.finite(z_b) && gap_sel_b == 0) .conv_end_order(selected, sel_side_b) else 1
+  dens_inf <- !identical(need, "probability") && (
+    (is.finite(z_a) && gap_z_mix_a == 0 && gap_sel_a == 0 &&
+       .exact_sum_prods(c(1, 1, -1), c(ord_mix_lo_ex, ord_sel_a_ex, 1)) <= 0) ||
+    (is.finite(z_b) && gap_z_mix_b == 0 && gap_sel_b == 0 &&
+       .exact_sum_prods(c(1, 1, -1), c(ord_mix_hi_ex, ord_sel_b_ex, 1)) <= 0)
+  )
+  need_dens <- !identical(need, "probability") && !dens_inf
+  if (identical(need, "density") && dens_inf) {
+    return(c(density = Inf, below = 0, above = 0, atom = 0))
+  }
+
   is_outer_hi <- gap_sel_a == 0 && gap_z_mix_b == 0 && is.finite(diff_hi_a) && diff_hi_a > 0
   is_outer_lo <- gap_z_mix_a == 0 && gap_sel_b == 0 && is.finite(diff_b_lo) && diff_b_lo > 0
   sp_exact <- if (is_outer_hi) diff_hi_a else if (is_outer_lo) diff_b_lo else Inf
-  outer_ref_sc <- max(1, abs(if (is_outer_hi) z_hi else if (is_outer_lo) z_lo else 0), mix_sc, sel_sc)
+  outer_ref_sc <- max(.Machine$double.xmin,
+                      abs(if (is_outer_hi) z_hi else if (is_outer_lo) z_lo else 0),
+                      mix_sc, sel_sc)
   narrow_outer <- (is_outer_hi || is_outer_lo) && is.finite(sp_exact) && sp_exact > 0 &&
     sp_exact < 1e-6 * outer_ref_sc
 
@@ -911,8 +974,6 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     }
     base_bel <- if (w_s > 0) p_lo_out else p_hi_out
     base_abv <- if (w_s > 0) p_hi_out else p_lo_out
-    dens_inf <- FALSE
-    need_dens <- !identical(need, "probability")
     ord_lo <- if (is_outer_hi) .conv_end_order(selected, sel_side_a) else .conv_end_order(mixture, "lower")
     ord_hi <- if (is_outer_hi) .conv_end_order(mixture, "upper") else .conv_end_order(selected, sel_side_b)
     q_l <- if (ord_lo < 1) {
@@ -927,7 +988,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     raw_br <- numeric(0)
     u_br_l <- c(0, 1)
     u_br_r <- c(0, 1)
-    tail_sc <- max(1e-6, mix_sc, sel_sc)
+    tail_sc <- max(.Machine$double.xmin, mix_sc, sel_sc)
     cap_lo <- if (is_outer_hi) z_hi - sp_exact else z_lo
     cap_hi <- if (is_outer_hi) z_hi else z_lo + sp_exact
   } else {
@@ -984,7 +1045,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     z_raw <- c(z_mix_q, z_sel_q, 0.5 * (z_med_mix + z_med_sel))
     z_in <- z_raw[is.finite(z_raw) & z_raw > z_a & z_raw < z_b]
 
-    tail_sc <- max(1e-6, mix_sc, sel_sc)
+    tail_sc <- max(.Machine$double.xmin, mix_sc, sel_sc)
     cap_lo <- if (is.finite(z_a)) z_a else if (length(z_in)) min(z_in) else min(0, if (is.finite(z_b)) z_b - tail_sc else -tail_sc)
     cap_hi <- if (is.finite(z_b)) z_b else if (length(z_in)) max(z_in) else max(0, if (is.finite(z_a)) z_a + tail_sc else tail_sc)
     if (cap_hi <= cap_lo) {
@@ -993,21 +1054,6 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
     }
 
     span_fin <- cap_hi - cap_lo
-
-    ord_mix_lo_ex <- if (is.finite(z_a) && gap_z_mix_a == 0) .conv_end_order(mixture, "lower") else 1
-    ord_mix_hi_ex <- if (is.finite(z_b) && gap_z_mix_b == 0) .conv_end_order(mixture, "upper") else 1
-    ord_sel_a_ex <- if (is.finite(z_a) && gap_sel_a == 0) .conv_end_order(selected, sel_side_a) else 1
-    ord_sel_b_ex <- if (is.finite(z_b) && gap_sel_b == 0) .conv_end_order(selected, sel_side_b) else 1
-    dens_inf <- !identical(need, "probability") && (
-      (is.finite(z_a) && gap_z_mix_a == 0 && gap_sel_a == 0 &&
-         .exact_sum_prods(c(1, 1, -1), c(ord_mix_lo_ex, ord_sel_a_ex, 1)) <= 0) ||
-      (is.finite(z_b) && gap_z_mix_b == 0 && gap_sel_b == 0 &&
-         .exact_sum_prods(c(1, 1, -1), c(ord_mix_hi_ex, ord_sel_b_ex, 1)) <= 0)
-    )
-    need_dens <- !identical(need, "probability") && !dens_inf
-    if (identical(need, "density") && dens_inf) {
-      return(c(density = Inf, below = 0, above = 0, atom = 0))
-    }
 
     # Activate power warps for both exact and near-boundary singularities (no endpoint snapping).
     near_lim <- 0.05 * span_fin
@@ -1024,9 +1070,9 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       min(64, max(2, ceiling(2 / max(0.05, ord_hi))))
     } else if (is.finite(ord_hi) && ord_hi != floor(ord_hi)) 2 else 1
 
-    tol_b <- 1e-12 * max(1, span_fin)
-    min_sc <- min(max(1e-12, mix_sc), max(1e-12, sel_sc))
-    guard_sc <- min(0.15 * min(1, span_fin), 0.1 * min_sc)
+    tol_b <- 1e-12 * span_fin
+    min_sc <- min(max(.Machine$double.xmin, mix_sc), max(.Machine$double.xmin, sel_sc))
+    guard_sc <- min(0.15 * span_fin, 0.1 * min_sc)
     lo_g <- if (q_l > 1) cap_lo + guard_sc else cap_lo + tol_b
     hi_g <- if (q_r > 1) cap_hi - guard_sc else cap_hi - tol_b
     z_mid <- sort(unique(z_in[z_in > lo_g & z_in < hi_g]))
@@ -1035,8 +1081,8 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       keep_br <- rep(TRUE, length(raw_br))
       last_k <- raw_br[1L]
       for (idx in 2L:(length(raw_br) - 1L)) {
-        step_tol <- max(1e-14 * max(1, abs(raw_br[idx])),
-                        min(1e-12 * max(1, abs(raw_br[idx])), 0.05 * min_sc))
+        ref_i <- max(abs(raw_br[idx]), span_fin)
+        step_tol <- max(1e-14 * ref_i, min(1e-12 * ref_i, 0.05 * min_sc))
         if (raw_br[idx] - last_k <= step_tol) {
           keep_br[idx] <- FALSE
         } else {
@@ -1371,7 +1417,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   fixed_w <- w[fixed]
   fixed_x <- vapply(laws[fixed], function(law) law$parameters$location, numeric(1))
   offset <- .exact_dot_vec(fixed_w, fixed_x)
-  if (all(fixed)) return(list(point = TRUE, offset = offset))
+  if (all(fixed)) return(list(point = TRUE, offset = offset, fixed_w = fixed_w, fixed_x = fixed_x))
   laws <- laws[!fixed]
   active <- w[!fixed]
   # A single random scale shared by several normal coefficients yields
@@ -1407,7 +1453,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
 }
 
 # Evaluate a single continuous law plus exact fixed coordinates without
-# losing sub-ULP endpoint distances to rounded at - offset subtraction.
+# losing sub-ULP endpoint distances to rounded (at - offset) / scale.
 .single_law_probability <- function(law, scale, at, fixed_w = numeric(0), fixed_x = numeric(0)) {
   if (inherits(law, "bt_mixture")) {
     components <- lapply(law$laws, .single_law_probability, scale = scale, at = at,
@@ -1416,13 +1462,12 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       Reduce(`+`, Map(function(part, w) w * part[[field]], components, law$probability))
     }), names(components[[1L]])))
   }
-  if (!length(fixed_w)) {
-    return(bt_law_probability(law, at, scale, 0))
-  }
   ctx <- .law_context(law)
   offset <- .exact_dot_vec(fixed_w, fixed_x)
   if (ctx$point || scale == 0) {
-    return(bt_law_probability(law, at, scale, offset))
+    value <- if (scale == 0) offset else .exact_dot_vec(c(fixed_w, scale), c(fixed_x, law$lower))
+    return(list(density = numeric(length(at)), below = as.numeric(value < at),
+                above = as.numeric(value > at), atom = as.numeric(value == at)))
   }
   n <- length(at)
   dens <- left <- right <- numeric(n)
@@ -1431,6 +1476,12 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   log_abs_s <- log(abs(scale))
   for (i in seq_len(n)) {
     t_i <- at[i]
+    if (!is.finite(t_i)) {
+      dens[i] <- 0
+      left[i] <- as.numeric(if (scale > 0) t_i > 0 else t_i < 0)
+      right[i] <- 1 - left[i]
+      next
+    }
     d_lo <- if (is.finite(law$lower)) {
       -.exact_sum_prods(c(scale, fw_u, -1), c(law$lower, fx_u, t_i)) / scale
     } else Inf
@@ -1472,8 +1523,9 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
 
 # Evaluate the mixed prior on its actual support. A sign reversal changes
 # the tail, a scale change changes the density, and neither changes atom mass.
-bt_linear_probability <- function(model, weights, at, conditional = TRUE, event = NULL) {
+bt_linear_probability <- function(model, weights, at, conditional = TRUE, event = NULL, offset = 0) {
   if (!is.numeric(at) || length(at) != 1L || !is.finite(at)) .ordinate_error("Expected a finite threshold.")
+  off <- .parse_offset(offset)
   states <- .linear_states(model, weights, conditional, event)
   chart <- bt_linear_coordinates(model, states$weights)
   w <- chart$weights
@@ -1486,15 +1538,17 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
     evaluate <- function(laws) {
       red <- .reduce_linear_component(laws, w, on, chart)
       if (red$point) {
-        return(c(density = 0, below = as.numeric(red$offset < at), above = as.numeric(red$offset > at),
-                 atom = as.numeric(red$offset == at)))
+        val <- if (length(off$w)) .exact_dot_vec(c(red$fixed_w, off$w), c(red$fixed_x, off$x)) else red$offset
+        return(c(density = 0, below = as.numeric(val < at), above = as.numeric(val > at),
+                 atom = as.numeric(val == at)))
       }
+      fw <- c(red$fixed_w, off$w)
+      fx <- c(red$fixed_x, off$x)
       if (length(red$laws) == 1L) {
-        return(unlist(.single_law_probability(red$laws[[1L]], unname(red$active), at,
-                                              red$fixed_w, red$fixed_x), use.names = TRUE))
+        return(unlist(.single_law_probability(red$laws[[1L]], unname(red$active), at, fw, fx), use.names = TRUE))
       }
       if (length(red$laws) == 2L) {
-        return(.convolve_pair(red$laws, red$active, at, fixed_w = red$fixed_w, fixed_x = red$fixed_x))
+        return(.convolve_pair(red$laws, red$active, at, fixed_w = fw, fixed_x = fx))
       }
       .model_stop("This combination requires a higher-dimensional prior integral.",
                   "BayesTools_linear_target_unavailable")
@@ -1507,18 +1561,32 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
 
 .partition_cells <- function(bel_v, abv_v, atm_v) {
   m <- length(bel_v)
+  if (m == 0L) return(1)
+  if (any(!is.finite(bel_v)) || any(!is.finite(abv_v)) || any(!is.finite(atm_v)) ||
+      any(bel_v < -1e-9 | bel_v > 1 + 1e-9) ||
+      any(abv_v < -1e-9 | abv_v > 1 + 1e-9) ||
+      any(atm_v < -1e-9 | atm_v > 1 + 1e-9) ||
+      any(abs(bel_v + abv_v + atm_v - 1) > 1e-5)) {
+    .ordinate_error("The prior partition probabilities could not be resolved consistently.")
+  }
   mass <- numeric(2L * m + 1L)
-  mass[1L] <- bel_v[1L]
+  mass[1L] <- max(0, bel_v[1L])
   for (i in seq_len(m)) {
-    mass[2L * i] <- atm_v[i]
+    mass[2L * i] <- max(0, atm_v[i])
     if (i < m) {
       left_diff <- bel_v[i + 1L] - (bel_v[i] + atm_v[i])
       right_diff <- abv_v[i] - (abv_v[i + 1L] + atm_v[i + 1L])
+      if (left_diff < -1e-5 || right_diff < -1e-5) {
+        .ordinate_error("The prior partition probabilities are not monotone across thresholds.")
+      }
       cell <- if (abv_v[i] < bel_v[i + 1L]) right_diff else left_diff
       mass[2L * i + 1L] <- max(0, cell)
     }
   }
-  mass[2L * m + 1L] <- abv_v[m]
+  mass[2L * m + 1L] <- max(0, abv_v[m])
+  if (abs(sum(mass) - 1) > 1e-5) {
+    .ordinate_error("The prior partition probabilities do not sum to one.")
+  }
   mass
 }
 
@@ -1528,27 +1596,55 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
 # states separately so callers combining differently scaled leaves can evaluate each
 # structural atom in each leaf's original coordinates.
 bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, event = NULL,
-                                separate_atoms = FALSE, eval_weights = NULL) {
-  if (!is.numeric(thresholds) || any(!is.finite(thresholds))) {
-    .ordinate_error("Expected finite numeric thresholds.")
-  }
+                                separate_atoms = FALSE, eval_weights = NULL, offset = 0,
+                                boundary_specs = NULL) {
   if (!is.logical(separate_atoms) || length(separate_atoms) != 1L || is.na(separate_atoms)) {
     .ordinate_error("Expected a logical flag for separate_atoms.")
   }
   if (!is.null(eval_weights) && !is.list(eval_weights)) {
     .ordinate_error("Expected a list of named weight vectors for eval_weights.")
   }
-  m <- length(thresholds)
-  if (m == 0L && !separate_atoms) return(1)
-  if (m > 1L && any(diff(thresholds) <= 0)) {
-    .ordinate_error("Expected strictly increasing thresholds.")
+  off <- .parse_offset(offset)
+  use_specs <- !is.null(boundary_specs)
+  if (use_specs) {
+    if (!is.list(boundary_specs)) .ordinate_error("Expected a list of boundary specifications.")
+    m <- length(boundary_specs)
+  } else {
+    if (!is.numeric(thresholds) || any(!is.finite(thresholds))) {
+      .ordinate_error("Expected finite numeric thresholds.")
+    }
+    m <- length(thresholds)
+    if (m > 1L && any(diff(thresholds) <= 0)) {
+      .ordinate_error("Expected strictly increasing thresholds.")
+    }
   }
+  if (m == 0L && !separate_atoms) return(1)
   states <- .linear_states(model, weights, conditional, event)
   chart <- bt_linear_coordinates(model, states$weights)
   w <- chart$weights
   ids <- names(w)
   leaf_charts <- if (!is.null(eval_weights)) {
     lapply(eval_weights, function(ew) bt_linear_coordinates(model, ew))
+  }
+  spec_charts <- spec_offs <- spec_ats <- spec_flips <- NULL
+  if (use_specs && m > 0L) {
+    spec_charts <- lapply(boundary_specs, function(sp) {
+      ch <- bt_linear_coordinates(model, sp$weights)
+      if (!setequal(names(ch$weights), ids)) {
+        .ordinate_error("Each boundary specification must match the reference coordinates.")
+      }
+      ch
+    })
+    spec_offs <- lapply(boundary_specs, function(sp) {
+      .parse_offset(if (is.null(sp$offset)) 0 else sp$offset)
+    })
+    spec_ats <- vapply(boundary_specs, function(sp) {
+      if (!is.numeric(sp$at) || length(sp$at) != 1L || !is.finite(sp$at)) {
+        .ordinate_error("Expected finite numeric boundary thresholds.")
+      }
+      sp$at
+    }, numeric(1))
+    spec_flips <- vapply(boundary_specs, function(sp) isTRUE(sp$flip), logical(1))
   }
   resolve_eval_coord <- function(lc, cid, open_row, locs) {
     if (cid %in% ids && !(cid %in% names(chart$ordered) && w[[cid]] == 0)) {
@@ -1597,11 +1693,28 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
             }, numeric(1))
           }
           atoms[[length(atoms) + 1L]] <- entry
+        } else if (use_specs) {
+          bel_v <- abv_v <- atm_v <- numeric(m)
+          for (i in seq_len(m)) {
+            sc_i <- spec_charts[[i]]
+            w_i <- sc_i$weights[ids]
+            red_i <- .reduce_linear_component(case$laws, w_i, on, sc_i)
+            val_i <- if (length(spec_offs[[i]]$w)) {
+              .exact_dot_vec(c(red_i$fixed_w, spec_offs[[i]]$w), c(red_i$fixed_x, spec_offs[[i]]$x))
+            } else red_i$offset
+            b_i <- as.numeric(val_i < spec_ats[i])
+            a_i <- as.numeric(val_i > spec_ats[i])
+            atm_v[i] <- as.numeric(val_i == spec_ats[i])
+            bel_v[i] <- if (spec_flips[i]) a_i else b_i
+            abv_v[i] <- if (spec_flips[i]) b_i else a_i
+          }
+          mass <- mass + wt * .partition_cells(bel_v, abv_v, atm_v)
         } else {
+          val <- if (length(off$w)) .exact_dot_vec(c(red$fixed_w, off$w), c(red$fixed_x, off$x)) else red$offset
           mass <- mass + wt * .partition_cells(
-            as.numeric(red$offset < thresholds),
-            as.numeric(red$offset > thresholds),
-            as.numeric(red$offset == thresholds)
+            as.numeric(val < thresholds),
+            as.numeric(val > thresholds),
+            as.numeric(val == thresholds)
           )
         }
       } else if (m == 0L) {
@@ -1609,15 +1722,46 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
       } else if (length(red$laws) > 2L) {
         .model_stop("This combination requires a higher-dimensional prior integral.",
                     "BayesTools_linear_target_unavailable")
+      } else if (use_specs) {
+        bel_v <- abv_v <- numeric(m)
+        for (i in seq_len(m)) {
+          sc_i <- spec_charts[[i]]
+          w_i <- sc_i$weights[ids]
+          red_i <- .reduce_linear_component(case$laws, w_i, on, sc_i)
+          if (red_i$point || length(red_i$laws) > 2L) {
+            .ordinate_error("Boundary specification does not match the continuous component.")
+          }
+          fw_i <- c(red_i$fixed_w, spec_offs[[i]]$w)
+          fx_i <- c(red_i$fixed_x, spec_offs[[i]]$x)
+          if (length(red_i$laws) == 1L) {
+            p <- .single_law_probability(red_i$laws[[1L]], unname(red_i$active), spec_ats[i], fw_i, fx_i)
+            b_i <- p$below[1L]; a_i <- p$above[1L]
+          } else {
+            p <- .convolve_pair(red_i$laws, red_i$active, spec_ats[i], need = "probability",
+                                fixed_w = fw_i, fixed_x = fx_i)
+            b_i <- p[["below"]]; a_i <- p[["above"]]
+          }
+          if (spec_flips[i]) {
+            bel_v[i] <- a_i
+            abv_v[i] <- b_i
+          } else {
+            bel_v[i] <- b_i
+            abv_v[i] <- a_i
+          }
+        }
+        mass <- mass + wt * .partition_cells(bel_v, abv_v, numeric(m))
       } else if (length(red$laws) == 1L) {
-        p <- .single_law_probability(red$laws[[1L]], unname(red$active), thresholds,
-                                     red$fixed_w, red$fixed_x)
+        fw <- c(red$fixed_w, off$w)
+        fx <- c(red$fixed_x, off$x)
+        p <- .single_law_probability(red$laws[[1L]], unname(red$active), thresholds, fw, fx)
         mass <- mass + wt * .partition_cells(p$below, p$above, p$atom)
       } else {
+        fw <- c(red$fixed_w, off$w)
+        fx <- c(red$fixed_x, off$x)
         bel_v <- abv_v <- numeric(m)
         for (i in seq_len(m)) {
           p <- .convolve_pair(red$laws, red$active, thresholds[i], need = "probability",
-                              fixed_w = red$fixed_w, fixed_x = red$fixed_x)
+                              fixed_w = fw, fixed_x = fx)
           bel_v[i] <- p[["below"]]
           abv_v[i] <- p[["above"]]
         }

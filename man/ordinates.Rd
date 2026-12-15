@@ -25,10 +25,12 @@ bt_law_probability(law, at, scale = 1, offset = 0)
 
 bt_linear_coordinates(model, weights)
 
-bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
+bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL,
+  offset = 0)
 
 bt_linear_partition(model, weights, thresholds, conditional = TRUE,
-  event = NULL, separate_atoms = FALSE, eval_weights = NULL)
+  event = NULL, separate_atoms = FALSE, eval_weights = NULL, offset = 0,
+  boundary_specs = NULL)
 }
 \arguments{
 \item{x}{Focal values from the continuous branch of the selected population.}
@@ -62,7 +64,10 @@ Normalization and proposal fitting stay on the original coordinates.}
 \code{active} (a logical mask) for the full selected population. Active rows
 must correspond to \code{x} in order.}
 \item{law}{A scalar prior declaration.}
-\item{scale, offset}{The multiplier and constant of an affine transformation.}
+\item{scale, offset}{The multiplier and constant of an affine transformation.
+\code{offset} accepts a finite numeric value (or vector of additive terms), or
+a list with finite numeric vectors \code{w} and \code{x} representing exact
+additive terms \code{sum(w * x)} without pre-collapsing them into \code{at}.}
 \item{model}{A compiled model declaration.}
 \item{weights}{Named coefficients of a linear contrast.}
 \item{conditional}{Restrict the prior to the inclusion event.}
@@ -74,6 +79,9 @@ probabilities and discrete point-mass states separately.}
 separated discrete atom using the same compensated projection arithmetic as
 \code{bt_project()}. Each contrast must be deterministic at every separated
 reference atom; otherwise a classed \code{bt_ordinate_error} is raised.}
+\item{boundary_specs}{Optional ordered list of boundary specifications
+\code{list(weights, at, offset, flip)} evaluated in each leaf's own unrescaled
+coordinates and uncollapsed offset inside every atomic continuous component.}
 }
 \details{
 Numerical rows use a tangent transformation of the full support and a
