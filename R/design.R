@@ -95,6 +95,25 @@
   sweep(unname(stats::contr.helmert(k)), 2L, sqrt(j * (j + 1) * diagonal), "/")
 }
 
+.factor_contrast <- function(n, contrasts, type) {
+
+  if (!isTRUE(contrasts) && !isFALSE(contrasts)) {
+    .design_stop("Set 'contrasts' to TRUE or FALSE.")
+  }
+  if (!is.null(dim(n))) .design_stop("Supply a level count or a vector of levels.")
+  k <- if (length(n) == 1L && is.numeric(n)) n else length(n)
+  if (!is.numeric(k) || !is.finite(k) || k != floor(k) || k < 2L) {
+    .design_stop("Not enough degrees of freedom to define contrasts.")
+  }
+  k <- as.integer(k)
+  if (!contrasts || type == "independent") return(diag(k))
+  .design_codes(seq_len(k), type)
+}
+
+contr.meandif <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "meandif")
+contr.orthonormal <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "orthonormal")
+contr.independent <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "independent")
+
 .design_layout <- function(spec, codes, prefix, positions = NULL) {
 
   blocks <- lapply(seq_along(spec$parts), function(j) {

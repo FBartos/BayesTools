@@ -3,6 +3,9 @@
 \alias{bt_design_at}
 \alias{bt_grid}
 \alias{bt_basis}
+\alias{contr.orthonormal}
+\alias{contr.meandif}
+\alias{contr.independent}
 \title{Build and reuse a fixed-effect design}
 \description{
 Resolve the coding of a formula on training data. Reuse its predictor
@@ -18,6 +21,12 @@ bt_design_at(design, newdata, average = character())
 bt_grid(design, term)
 
 bt_basis(design)
+
+contr.orthonormal(n, contrasts = TRUE)
+
+contr.meandif(n, contrasts = TRUE)
+
+contr.independent(n, contrasts = TRUE)
 }
 \arguments{
 \item{weights}{Optional nonnegative frequencies used for training means
@@ -55,6 +64,8 @@ columns are ignored. Categorical labels must belong to the recorded levels.
 A predictor-free design needs only the requested number of rows.}
 \item{term}{A term label from \code{design$terms}, such as \code{"g"},
 \code{"x:g"} or \code{"intercept"}.}
+\item{n}{A level count of at least two, or a vector of factor levels.}
+\item{contrasts}{Logical. When \code{FALSE}, return the identity indicator matrix.}
 }
 \details{
 The design uses declared contrasts throughout. Omitting an intercept or a

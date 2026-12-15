@@ -137,3 +137,24 @@ test_that("invalid predictor declarations fail before evaluating any expression"
   expect_error(bt_design(~ y, data.frame(y = c("a", NA))), class = "BayesTools_design_level")
   expect_error(bt_design_at(list(), d), class = "BayesTools_design_input")
 })
+
+test_that("exported contrast constructors match bt_design bases and validate inputs", {
+  for (k in 2:6) {
+    levels <- letters[seq_len(k)]
+    orth <- contr.orthonormal(levels)
+    md <- contr.meandif(k)
+    expect_equal(crossprod(orth), diag(k - 1L), tolerance = 1e-12)
+    expect_equal(rowSums(md^2), rep(1, k), tolerance = 1e-12)
+    expect_equal(colSums(orth), rep(0, k - 1L), tolerance = 1e-12)
+    expect_equal(colSums(md), rep(0, k - 1L), tolerance = 1e-12)
+    expect_identical(contr.independent(levels), diag(k))
+    expect_identical(contr.orthonormal(k, FALSE), diag(k))
+    expect_identical(contr.meandif(levels, FALSE), diag(k))
+    expect_identical(unname(bt_design(~ g, data.frame(g = factor(levels)), contrast = "orthonormal")$contrasts$g), orth)
+    expect_identical(unname(bt_design(~ g, data.frame(g = factor(levels)), contrast = "meandif")$contrasts$g), md)
+  }
+  expect_error(contr.orthonormal(1), class = "BayesTools_design_input")
+  expect_error(contr.meandif("a"), class = "BayesTools_design_input")
+  expect_error(contr.independent(3, NA), class = "BayesTools_design_input")
+  expect_error(contr.meandif(matrix(1:4, 2, 2)), class = "BayesTools_design_input")
+})
