@@ -182,7 +182,7 @@ struct LogPhiSpline {
       if (next <= cur) next = s_max;
       knots.push_back(next);
       cur = next;
-      step = std::min(2.0, step * 2.0);
+      step *= 2.0;
     }
     if (knots.size() < 2) knots.push_back(s_max);
 
@@ -275,14 +275,16 @@ struct LogPhiSpline {
 };
 
 // Evaluate log f_U(u) for U = prod_{j=1}^d Beta(alpha_j, beta_j) at u_eval in (0, 1),
-// returning -Inf outside (0, 1).
+// or log f_S(s) for S = -log(U) > 0 when neg_log_input is true.
+// Returns -Inf outside the valid support.
 inline void beta_product_log_pdf(
     std::span<const double> alpha,
     std::span<const double> beta,
     std::span<const double> u_eval,
     std::span<double> out_log_pdf,
     double rel_tol = 1e-10,
-    double abs_tol = 1e-14) {
+    double abs_tol = 1e-14,
+    bool neg_log_input = false) {
   if (u_eval.size() != out_log_pdf.size()) {
     throw Error(BT_ERR_DIMENSION_MISMATCH, "Evaluation and output vectors must have equal length.");
   }
@@ -294,11 +296,22 @@ inline void beta_product_log_pdf(
     const double b = factors[0].beta;
     const double lb = log_beta_fn(a, b);
     for (std::size_t i = 0; i < u_eval.size(); ++i) {
-      const double u = u_eval[i];
-      if (!(u > 0.0 && u < 1.0)) {
-        out_log_pdf[i] = -kInf;
+      if (neg_log_input) {
+        const double s = u_eval[i];
+        if (!(s > 0.0 && std::isfinite(s))) {
+          out_log_pdf[i] = -kInf;
+        } else {
+          const double log_om = (s > 1e-8) ? std::log(-std::expm1(-s))
+                                           : (std::log(s) + std::log1p(s * (-0.5 + s * (1.0 / 6.0 - s / 24.0))));
+          out_log_pdf[i] = -a * s + (b - 1.0) * log_om - lb;
+        }
       } else {
-        out_log_pdf[i] = (a - 1.0) * std::log(u) + (b - 1.0) * std::log1p(-u) - lb;
+        const double u = u_eval[i];
+        if (!(u > 0.0 && u < 1.0)) {
+          out_log_pdf[i] = -kInf;
+        } else {
+          out_log_pdf[i] = (a - 1.0) * std::log(u) + (b - 1.0) * std::log1p(-u) - lb;
+        }
       }
     }
     return;
@@ -316,20 +329,33 @@ inline void beta_product_log_pdf(
     const double a = factors[0].alpha;
     const double log_pref = static_cast<double>(d) * std::log(a) - std::lgamma(static_cast<double>(d));
     for (std::size_t i = 0; i < u_eval.size(); ++i) {
-      const double u = u_eval[i];
-      if (!(u > 0.0 && u < 1.0)) {
-        out_log_pdf[i] = -kInf;
+      if (neg_log_input) {
+        const double s = u_eval[i];
+        if (!(s > 0.0 && std::isfinite(s))) {
+          out_log_pdf[i] = -kInf;
+        } else {
+          out_log_pdf[i] = log_pref - a * s + static_cast<double>(d - 1) * std::log(s);
+        }
       } else {
-        const double s = -std::log(u);
-        out_log_pdf[i] = log_pref + (a - 1.0) * (-s) + static_cast<double>(d - 1) * std::log(s);
+        const double u = u_eval[i];
+        if (!(u > 0.0 && u < 1.0)) {
+          out_log_pdf[i] = -kInf;
+        } else {
+          const double s = -std::log(u);
+          out_log_pdf[i] = log_pref + (a - 1.0) * (-s) + static_cast<double>(d - 1) * std::log(s);
+        }
       }
     }
     return;
   }
 
   double s_max = 0.0;
-  for (double u : u_eval) {
-    if (u > 0.0 && u < 1.0) s_max = std::max(s_max, -std::log(u));
+  for (double val : u_eval) {
+    if (neg_log_input) {
+      if (val > 0.0 && std::isfinite(val)) s_max = std::max(s_max, val);
+    } else {
+      if (val > 0.0 && val < 1.0) s_max = std::max(s_max, -std::log(val));
+    }
   }
   if (s_max == 0.0) {
     std::fill(out_log_pdf.begin(), out_log_pdf.end(), -kInf);
@@ -561,15 +587,25 @@ inline void beta_product_log_pdf(
   const double B_total = B_prev + b_last;
 
   for (std::size_t i = 0; i < u_eval.size(); ++i) {
-    const double u = u_eval[i];
-    if (!(u > 0.0 && u < 1.0)) {
-      out_log_pdf[i] = -kInf;
-      continue;
+    double s = 0.0;
+    if (neg_log_input) {
+      s = u_eval[i];
+      if (!(s > 0.0 && std::isfinite(s))) {
+        out_log_pdf[i] = -kInf;
+        continue;
+      }
+    } else {
+      const double u = u_eval[i];
+      if (!(u > 0.0 && u < 1.0)) {
+        out_log_pdf[i] = -kInf;
+        continue;
+      }
+      s = -std::log(u);
     }
-    const double s = -std::log(u);
     const double lp = convolve_log(s, B_prev, b_last, cur_log_phi,
                                    [&](double x) { return log_base(last, x); });
-    out_log_pdf[i] = (alpha_min - 1.0) * (-s) + (B_total - 1.0) * std::log(s) + lp;
+    const double lead_s = neg_log_input ? (-alpha_min * s) : ((alpha_min - 1.0) * (-s));
+    out_log_pdf[i] = lead_s + (B_total - 1.0) * std::log(s) + lp;
   }
 }
 

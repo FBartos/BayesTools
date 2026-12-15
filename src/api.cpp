@@ -435,12 +435,15 @@ extern "C" SEXP bt_reflect_kde_cpp(SEXP x_sexp, SEXP lo_sexp, SEXP hi_sexp,
 }
 
 extern "C" SEXP bt_beta_product_log_pdf_cpp(SEXP alpha_sexp, SEXP beta_sexp, SEXP u_sexp,
-                                            SEXP rel_tol_sexp, SEXP abs_tol_sexp) {
+                                            SEXP rel_tol_sexp, SEXP abs_tol_sexp,
+                                            SEXP neg_log_sexp) {
   if (TYPEOF(alpha_sexp) != REALSXP || TYPEOF(beta_sexp) != REALSXP ||
       XLENGTH(alpha_sexp) < 1 || XLENGTH(alpha_sexp) != XLENGTH(beta_sexp) ||
       TYPEOF(u_sexp) != REALSXP ||
       TYPEOF(rel_tol_sexp) != REALSXP || XLENGTH(rel_tol_sexp) != 1 ||
-      TYPEOF(abs_tol_sexp) != REALSXP || XLENGTH(abs_tol_sexp) != 1) {
+      TYPEOF(abs_tol_sexp) != REALSXP || XLENGTH(abs_tol_sexp) != 1 ||
+      TYPEOF(neg_log_sexp) != LGLSXP || XLENGTH(neg_log_sexp) != 1 ||
+      LOGICAL(neg_log_sexp)[0] == NA_LOGICAL) {
     Rf_error("Invalid Beta product density arguments.");
   }
   const R_xlen_t n_eval = XLENGTH(u_sexp);
@@ -452,7 +455,8 @@ extern "C" SEXP bt_beta_product_log_pdf_cpp(SEXP alpha_sexp, SEXP beta_sexp, SEX
         std::span<const double>(REAL(beta_sexp), static_cast<std::size_t>(XLENGTH(beta_sexp))),
         std::span<const double>(REAL(u_sexp), static_cast<std::size_t>(n_eval)),
         std::span<double>(REAL(out), static_cast<std::size_t>(n_eval)),
-        REAL(rel_tol_sexp)[0], REAL(abs_tol_sexp)[0]);
+        REAL(rel_tol_sexp)[0], REAL(abs_tol_sexp)[0],
+        LOGICAL(neg_log_sexp)[0] != 0);
   } catch (const std::exception& e) {
     std::snprintf(problem, sizeof(problem), "%s", e.what());
   } catch (...) {

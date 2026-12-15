@@ -25,7 +25,7 @@ extern "C" SEXP bt_covariance_eval(SEXP, SEXP);
 extern "C" SEXP bt_bridge_solve_cpp(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_weighted_summary_cpp(SEXP, SEXP, SEXP);
 extern "C" SEXP bt_reflect_kde_cpp(SEXP, SEXP, SEXP, SEXP, SEXP);
-extern "C" SEXP bt_beta_product_log_pdf_cpp(SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_beta_product_log_pdf_cpp(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" const struct bt_api_v1* bt_get_api_v1(void);
 
 namespace {
@@ -192,7 +192,7 @@ const R_CallMethodDef methods[] = {
     {"bt_bridge_solve_cpp", reinterpret_cast<DL_FUNC>(&bt_bridge_solve_cpp), 6},
     {"bt_weighted_summary_cpp", reinterpret_cast<DL_FUNC>(&bt_weighted_summary_cpp), 3},
     {"bt_reflect_kde_cpp", reinterpret_cast<DL_FUNC>(&bt_reflect_kde_cpp), 5},
-    {"bt_beta_product_log_pdf_cpp", reinterpret_cast<DL_FUNC>(&bt_beta_product_log_pdf_cpp), 5},
+    {"bt_beta_product_log_pdf_cpp", reinterpret_cast<DL_FUNC>(&bt_beta_product_log_pdf_cpp), 6},
     {nullptr, nullptr, 0}
 };
 

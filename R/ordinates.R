@@ -328,7 +328,15 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       use <- is.finite(map$log_jacobian)
       terms <- rep(-Inf, size)
       if (any(use)) {
-        terms[use] <- kernel(rows[use], map$value[use]) + adjustment[use] + map$log_jacobian[use]
+        if (!is.null(map$log_kernel)) {
+          lk <- map$log_kernel
+          if (!is.numeric(lk) || length(lk) != size || anyNA(lk[use]) || any(lk[use] == Inf)) {
+            .ordinate_error("Invalid inverse log kernel values.")
+          }
+          terms[use] <- lk[use] + adjustment[use] + map$log_jacobian[use]
+        } else {
+          terms[use] <- kernel(rows[use], map$value[use]) + adjustment[use] + map$log_jacobian[use]
+        }
       }
     }
     finite <- is.finite(terms)

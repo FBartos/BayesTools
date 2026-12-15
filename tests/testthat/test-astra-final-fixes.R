@@ -221,4 +221,46 @@ test_that("R2 P2.3, P2.6 & P2.7: bt_ordinate rejects narrow missed spike, mixtur
   hi_one <- bt_beta_product_log_pdf(a2, b2, u_hi)
   hi_bat <- bt_beta_product_log_pdf(a2, b2, c(0.5, u_hi))[2L]
   expect_equal(hi_one, hi_bat, tolerance = 1e-7)
+
+  # R3: log_scale = TRUE preserves upper-tail precision down to s = 1e-40
+  ls_tiny <- bt_beta_product_log_pdf(c(0.7, 0.5), c(0.025, 0.025), c(1e-40, 1e-10), log_scale = TRUE)
+  expect_true(all(is.finite(ls_tiny)))
+})
+
+test_that("R3 P1.1: product-space bridge catches missing continuous joint states and enumerates 9-gate pure point ensembles exactly", {
+  pt <- function(v) prior("point", list(v))
+  off <- prior("uniform", list(-0.05, 0.05))
+
+  # R3 P1.1A: 3 interaction gates + independent continuous b ~ N(0, 1)
+  m_cont <- bt_model(
+    "model { y ~ dnorm(a * c * (1 - d) + a * d * (1 - c) + c * d * (1 - a), 400)
+             u ~ dnorm(b, 1)
+             a <- step(x - 0.5); c <- step(z - 0.5); d <- step(w - 0.5) }",
+    list(y = 0, u = 0.1),
+    list(x = pt(1), z = pt(1), w = pt(1), b = prior("normal", list(0, 1))),
+    nulls = list(x = off, z = off, w = off)
+  )
+  fit_cont <- bt_fit(m_cont, chains = 3L, sample = 600L, adapt = 200L, burnin = 200L, seed = 1L, silent = TRUE)
+  if (!any(fit_cont$events[, "x"] & fit_cont$events[, "z"] & fit_cont$events[, "w"])) {
+    expect_warning(br_cont <- bt_bridge(fit_cont, seed = 4L), class = "BayesTools_marglik_unexplored_states")
+    expect_false(isTRUE(br_cont$usable_evidence))
+    expect_error(logml(br_cont$bridge), class = "BayesTools_marglik_unusable")
+  }
+
+  # R3 P1.1B: 9 binary gates (512 pure-point states > 256) enumerated exactly
+  nm <- paste0("g", 1:6)
+  lines <- paste(sprintf("v[%d] ~ dnorm(%s, 1)", 1:6, nm), collapse = "; ")
+  m_9 <- bt_model(
+    paste0("model { y ~ dnorm(x * z * (1 - w) + x * w * (1 - z) + z * w * (1 - x), 400); ", lines, " }"),
+    list(y = 0, v = rep(0.05, 6L)),
+    c(list(x = pt(1), z = pt(1), w = pt(1)), setNames(lapply(nm, function(k) pt(0.1)), nm)),
+    nulls = c(list(x = pt(0), z = pt(0), w = pt(0)), setNames(lapply(nm, function(k) pt(0)), nm))
+  )
+  fit_9 <- bt_fit(m_9, chains = 2L, sample = 300L, adapt = 100L, burnin = 100L, seed = 1L, silent = TRUE)
+  br_9 <- bt_bridge(fit_9, seed = 1L)
+  exact_9 <- log((5 * stats::dnorm(0, 0, 0.05) + 3 * stats::dnorm(0, 1, 0.05)) / 8) +
+    6 * stats::dnorm(0.05, 0, 1, log = TRUE)
+  expect_identical(br_9$method, "exact")
+  expect_true(isTRUE(br_9$usable_evidence))
+  expect_equal(br_9$logml, exact_9, tolerance = 1e-10)
 })
