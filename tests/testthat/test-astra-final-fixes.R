@@ -693,3 +693,71 @@ test_that("R10 P1.1, P2.1, P2.3, P3.2 & P3.3: exact offset residuals, paired sin
   expect_identical(unique(pr_can$values[at_can, 1L]), sp_can$atoms[[1L]]$values[1L])
   expect_identical(sp_can$atoms[[1L]]$values[1L], 0.0001)
 })
+
+test_that("R11 P1.1, P1.2, P2.1 & P3.1: narrow outer widths, single-law offsets, exact order sums, and deterministic omitted mixtures", {
+  pt <- function(v) prior("point", list(v))
+  be <- function(s) prior("beta", list(1, s))
+  ga <- function(a) prior("gamma", list(a, 2))
+
+  # P1.1: narrow positive outer-boundary intersections (upper, lower, and offset)
+  m_b25 <- bt_model("model { d ~ dnorm(a + x + z, 1) }", list(d = 1),
+                    list(a = pt(0.3), x = be(0.25), z = be(0.25)))
+  g_82 <- 2^(-54)
+  ref_82_d <- 0.25^2 * beta(0.25, 0.25) * g_82^(-0.5) / (0.8 * 0.2)^0.25
+  ref_82_p <- ref_82_d * g_82 / 0.5
+  p_82 <- bt_linear_probability(m_b25, c(x = 0.8, z = 0.2), 1, conditional = FALSE)
+  expect_equal(p_82$density, ref_82_d, tolerance = 1e-10)
+  expect_equal(p_82$above, ref_82_p, tolerance = 1e-10)
+  p_82_neg <- bt_linear_probability(m_b25, c(x = -0.8, z = -0.2), -1, conditional = FALSE)
+  expect_equal(p_82_neg$density, ref_82_d, tolerance = 1e-10)
+  expect_equal(p_82_neg$below, ref_82_p, tolerance = 1e-10)
+
+  g_23 <- 3 * 2^(-54)
+  ref_23_d <- 0.25^2 * beta(0.25, 0.25) * g_23^(-0.5)
+  p_23 <- bt_linear_probability(m_b25, c(a = 1, x = 1, z = 1), 2.3, conditional = FALSE)
+  expect_equal(p_23$density, ref_23_d, tolerance = 1e-10)
+
+  m_g25 <- bt_model("model { d ~ dnorm(a + x + z, 1) }", list(d = 1),
+                    list(a = pt(0.3), x = ga(0.25), z = ga(0.25)))
+  p_gl <- bt_linear_probability(m_g25, c(a = 10, x = 1, z = 1), 3, conditional = FALSE)
+  expect_equal(p_gl$density, stats::dgamma(2^(-53), shape = 0.5, rate = 2), tolerance = 1e-10)
+  expect_equal(p_gl$below, stats::pgamma(2^(-53), shape = 0.5, rate = 2), tolerance = 1e-10)
+
+  # P1.2: single-law branch with fixed offsets preserves sub-ULP support membership
+  m_s1 <- bt_model("model { d ~ dnorm(a + x, 1) }", list(d = 1), list(a = pt(0.2), x = be(0.1)))
+  p_s1 <- bt_linear_probability(m_s1, c(a = 1, x = 1), 1.2, conditional = FALSE)
+  expect_equal(p_s1$density, 0.1 * (2^(-54))^(-0.9), tolerance = 1e-10)
+  expect_equal(p_s1$above, (2^(-54))^0.1, tolerance = 1e-10)
+  expect_equal(bt_linear_partition(m_s1, c(a = 1, x = 1), 1.2, conditional = FALSE)[3L],
+               (2^(-54))^0.1, tolerance = 1e-10)
+
+  m_su <- bt_model("model { d ~ dnorm(a + x, 1) }", list(d = 1),
+                   list(a = pt(0.3), x = prior("uniform", list(0, 1))))
+  p_su <- bt_linear_probability(m_su, c(a = 1, x = 1), 1.3, conditional = FALSE)
+  expect_identical(p_su$density, 0)
+  expect_identical(p_su$below, 1)
+  expect_identical(p_su$above, 0)
+
+  # P2.1: exact binary64 shape sums at touching Gamma boundary
+  for (sp in list(
+    list(a = 0.2, b = 0.8, exp_d = 0),
+    list(a = 0.3, b = 0.7, exp_d = Inf),
+    list(a = 0.4, b = 0.6, exp_d = 2),
+    list(a = 0.5, b = 0.5, exp_d = 2)
+  )) {
+    m_o <- bt_model("model { d ~ dnorm(x + z, 1) }", list(d = 1), list(x = ga(sp$a), z = ga(sp$b)))
+    res_o <- bt_linear_probability(m_o, c(x = 1, z = 1), 0, conditional = FALSE)
+    expect_equal(res_o$density, sp$exp_d, tolerance = 1e-12)
+  }
+
+  # P3.1: deterministic omitted mixture resolves cleanly through eval_weights
+  m_dmix <- bt_model(
+    "model { d ~ dnorm(a + b + u, 1) }",
+    list(d = 1),
+    list(a = pt(0.1), b = bt_mixture(list(pt(0.2), pt(0.2))), u = prior("normal", list(0, 0.3))),
+    nulls = list(u = pt(0))
+  )
+  s_dmix <- bt_linear_partition(m_dmix, c(a = 1, u = 1), 0.1, conditional = FALSE,
+                                separate_atoms = TRUE, eval_weights = list(c(a = 1), c(b = 1)))
+  expect_equal(s_dmix$atoms[[1L]]$values, c(0.1, 0.2), tolerance = 1e-15)
+})
