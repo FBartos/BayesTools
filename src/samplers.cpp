@@ -784,6 +784,28 @@ struct Kernel final : jags::Sampler {
   }
 };
 
+void validate_entry_support(const ResolvedEntry& e, SamplerMethod method) {
+  if (method == SamplerMethod::kOrbit && e.node->length() != 1) {
+    throw std::runtime_error("A variance budget requires scalar coordinates");
+  }
+  if ((e.levels > 0) != e.node->isDiscreteValued() ||
+      (e.node->length() > 1 && e.node->distribution()->name() != "ddirch")) {
+    throw std::runtime_error("The declared sampling coordinate has the wrong support");
+  }
+  if (e.levels > 0) {
+    if (e.node->length() != 1) {
+      throw std::runtime_error("A finite discrete sampler requires a scalar node");
+    }
+    double lo = 0.0, hi = 0.0;
+    e.node->support(&lo, &hi, 1, 0);
+    const double expected_lo = (e.role == SamplerRole::kBranch) ? 1.0 : 0.0;
+    const double expected_hi = expected_lo + static_cast<double>(e.levels - 1);
+    if (!std::isfinite(lo) || !std::isfinite(hi) || lo != expected_lo || hi != expected_hi) {
+      throw std::runtime_error("Declared finite sampler levels do not match node support");
+    }
+  }
+}
+
 void validate_group_in_graph(const ResolvedGroup& grp, const jags::Graph& graph) {
   if (grp.gaussian) {
     grp.gaussian->prec_ref.validate_informative(graph);
@@ -807,25 +829,7 @@ void validate_group_in_graph(const ResolvedGroup& grp, const jags::Graph& graph)
         }
       }
     }
-    if (grp.method == SamplerMethod::kOrbit && e.node->length() != 1) {
-      throw std::runtime_error("A variance budget requires scalar coordinates");
-    }
-    if ((e.levels > 0) != e.node->isDiscreteValued() ||
-        (e.node->length() > 1 && e.node->distribution()->name() != "ddirch")) {
-      throw std::runtime_error("The declared sampling coordinate has the wrong support");
-    }
-    if (e.levels > 0) {
-      if (e.node->length() != 1) {
-        throw std::runtime_error("A finite discrete sampler requires a scalar node");
-      }
-      double lo = 0.0, hi = 0.0;
-      e.node->support(&lo, &hi, 1, 0);
-      const double expected_lo = (e.role == SamplerRole::kBranch) ? 1.0 : 0.0;
-      const double expected_hi = expected_lo + static_cast<double>(e.levels - 1);
-      if (!std::isfinite(lo) || !std::isfinite(hi) || lo != expected_lo || hi != expected_hi) {
-        throw std::runtime_error("Declared finite sampler levels do not match node support");
-      }
-    }
+    validate_entry_support(e, grp.method);
     if (e.working && e.working->kind != WorkingChartKind::kNone) {
       if (grp.method != SamplerMethod::kLocation &&
           grp.method != SamplerMethod::kCluster &&
@@ -913,13 +917,14 @@ std::vector<jags::Sampler*> ScopedPlanFactory::makeSamplers(
 }
 
 void ScopedPlanFactory::emit_prior_only_records() {
-  if (!collector_) return;
   for (const auto& grp : plan_.groups) {
     if (!grp.prior_only || grp.entries.empty()) continue;
     int directions = 0;
     for (const auto& e : grp.entries) {
+      validate_entry_support(e, grp.method);
       directions += std::max(1, static_cast<int>(e.node->length()) - 1);
     }
+    if (!collector_) continue;
     for (unsigned int c = 0; c < nchain_; ++c) {
       auto rec = std::make_shared<Record>(grp.entries.front().id(), grp.method,
                                           static_cast<int>(c), directions);
@@ -927,6 +932,16 @@ void ScopedPlanFactory::emit_prior_only_records() {
       if (grp.method == SamplerMethod::kReadout) {
         if (grp.prior_probs.empty() || static_cast<int>(grp.prior_probs.size()) != grp.entries.front().levels) {
           throw std::runtime_error("Prior-only FiniteReadout requires declared prior probabilities");
+        }
+        double psum = 0.0;
+        for (double p : grp.prior_probs) {
+          if (!std::isfinite(p) || p < 0.0) {
+            throw std::runtime_error("Prior-only FiniteReadout requires valid nonnegative prior probabilities");
+          }
+          psum += p;
+        }
+        if (std::abs(psum - 1.0) > 1e-6) {
+          throw std::runtime_error("Prior-only FiniteReadout prior probabilities must sum to one");
         }
         rec->levels = grp.entries.front().levels;
         rec->prior_probs = grp.prior_probs;

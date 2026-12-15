@@ -184,6 +184,41 @@ test_that("Stage B2 handles prior-only FiniteReadout and rejects mixed informati
   expect_equal(dim(ro_recs[[1L]][[3L]]), c(2L, 30L))
   expect_true(all(abs(ro_recs[[1L]][[3L]] - 0.5) < 1e-12))
 
+  # Astra R2 P2.1: Prior-only FiniteReadout validates actual stochastic support
+  m_po_norm <- bt_model("model { y ~ dnorm(mu, 1); z ~ dnorm(0, 1) }", list(y = 0.2),
+                        list(mu = prior("normal", list(0, 1))), derived = c(z = "z"))
+  m_po_norm_bad <- bt_sampler_program(
+    m_po_norm,
+    list(list(method = "FiniteReadout", nodes = "z", coarse = FALSE)),
+    list(z = list(id = "z", node = "z", role = "branch", scale = 1, prior_probs = c(0.5, 0.5))),
+    branches = 2L
+  )
+  expect_error(
+    bt_fit(m_po_norm_bad, chains = 1L, sample = 5L, burnin = 0L, adapt = 0L, seed = 1L),
+    "wrong support", class = "bt_engine_backend_error"
+  )
+
+  m_po_cat <- bt_model("model { y ~ dnorm(mu, 1); b ~ dcat(p[]) }", list(y = 0.2, p = c(1, 1, 1)),
+                       list(mu = prior("normal", list(0, 1))), derived = c(b = "b"))
+  m_po_cat_bad <- bt_sampler_program(
+    m_po_cat,
+    list(list(method = "FiniteReadout", nodes = "b", coarse = FALSE)),
+    list(b = list(id = "b", node = "b", role = "branch", scale = 1, prior_probs = c(0.5, 0.5))),
+    branches = 2L
+  )
+  expect_error(
+    bt_fit(m_po_cat_bad, chains = 1L, sample = 5L, burnin = 0L, adapt = 0L, seed = 1L),
+    "do not match node support", class = "bt_engine_backend_error"
+  )
+  m_po_cat_ok <- bt_sampler_program(
+    m_po_cat,
+    list(list(method = "FiniteReadout", nodes = "b", coarse = FALSE)),
+    list(b = list(id = "b", node = "b", role = "branch", scale = 1, prior_probs = rep(1 / 3, 3))),
+    branches = 3L
+  )
+  fit_po_cat <- bt_fit(m_po_cat_ok, chains = 1L, sample = 10L, burnin = 0L, adapt = 0L, seed = 1L)
+  expect_identical(dim(fit_po_cat$execution$reports[[1L]]$workers[[1L]][[1L]][[3L]]), c(3L, 10L))
+
   # Mixed informative (mu) and prior-only (unused) in one group fails explicitly
   sites_mix <- list()
   sites_mix[[site_mu]] <- list(id = "mu", node = site_mu, role = "coefficient", scale = 1)
@@ -355,11 +390,18 @@ test_that("Stage B2 matches monitor grammar, preserves PSOCK error classes, and 
   inputs <- list(y = c(0.1, 0.2, 0.3))
   empty_plan <- list(version = 2L, groups = list())
 
-  # P2.4: Monitor subset grammar parity
-  r_lit <- bt_run(program, inputs, c("x[2L]", "M[1,1:2]"), chains = 1L, sample = 10L, burnin = 0L, adapt = 0L,
+  # P2.4 & R2 P2.2: Monitor subset grammar parity (including zero-padded indices)
+  r_lit <- bt_run(program, inputs, c("x[2L]", "M[1,1:2]"),
+                  chains = 1L, sample = 10L, burnin = 0L, adapt = 0L,
                   seed = 61L, sampler_plan = empty_plan)
   expect_setequal(colnames(r_lit$chains[[1L]]), c("x[2]", "M[1,1]", "M[1,2]"))
-  for (bad_mon in c("x[2,]", "x[2:]", "x[]", "x[1.9]", "x[1 2]", "x[,2]", "x[0]")) {
+  r_pad1 <- bt_run(program, inputs, "x[02]", chains = 1L, sample = 10L, burnin = 0L, adapt = 0L,
+                   seed = 61L, sampler_plan = empty_plan)
+  expect_identical(colnames(r_pad1$chains[[1L]]), "x[2]")
+  r_pad2 <- bt_run(program, inputs, "x[01:03]", chains = 1L, sample = 10L, burnin = 0L, adapt = 0L,
+                   seed = 61L, sampler_plan = empty_plan)
+  expect_identical(colnames(r_pad2$chains[[1L]]), c("x[1]", "x[2]", "x[3]"))
+  for (bad_mon in c("x[2,]", "x[2:]", "x[]", "x[1.9]", "x[1 2]", "x[,2]", "x[0]", "x[00]", "x[99999999999]")) {
     expect_error(
       bt_run(program, inputs, bad_mon, chains = 1L, sample = 5L, burnin = 0L, adapt = 0L,
              seed = 61L, sampler_plan = empty_plan),

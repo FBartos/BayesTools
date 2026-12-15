@@ -144,7 +144,7 @@
   }
   parse_pos_int <- function(tok) {
     tok <- trimws(tok)
-    if (!grepl("^[1-9][0-9]*L?$", tok)) {
+    if (!grepl("^[0-9]+L?$", tok)) {
       .engine_error(paste("Invalid monitor index:", varname), "monitor")
     }
     val <- suppressWarnings(as.integer(sub("L$", "", tok)))
