@@ -148,7 +148,7 @@ contr.independent <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts
 
 .design_numeric <- function(x) {
 
-  is.numeric(x) && is.null(dim(x)) && !is.object(x) && all(is.finite(x))
+  is.numeric(x) && is.null(dim(x)) && (!is.object(x) || identical(class(x), "AsIs")) && all(is.finite(x))
 }
 
 .design_matrix <- function(design, data, average = character()) {
@@ -235,7 +235,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     term_coding <- setNames(lapply(spec$parts, function(v) coding[intersect(v, names(coding))]), spec$labels)
     layout <- .design_layout(spec, codes, prefix)
   }
-  continuous <- input[numeric_axes]
+  continuous <- lapply(input[numeric_axes], as.double)
   if (is.null(weights)) {
     means <- vapply(continuous, mean, numeric(1))
     sds <- vapply(continuous, stats::sd, numeric(1))

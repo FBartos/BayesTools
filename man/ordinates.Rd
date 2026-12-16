@@ -2,6 +2,7 @@
 \alias{bt_ordinate}
 \alias{bt_density_control}
 \alias{bt_linear_probability}
+\alias{bt_linear_density}
 \alias{bt_linear_partition}
 \alias{bt_law_probability}
 \alias{bt_linear_coordinates}
@@ -26,6 +27,8 @@ bt_law_probability(law, at, scale = 1, offset = 0)
 bt_linear_coordinates(model, weights)
 
 bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
+
+bt_linear_density(model, weights, at, conditional = TRUE, event = NULL)
 
 bt_linear_partition(model, weights, thresholds, conditional = TRUE,
   event = NULL, separate_atoms = FALSE, eval_weights = NULL)
@@ -98,7 +101,7 @@ finite-population subsampling error is not added a second time.
 \code{bt_linear_coordinates()} returns weights on scalar coordinates,
 their prior and null laws, groups and ordered unit declarations. Ordered
 totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
-\code{bt_law_probability()} accepts one or several thresholds for a single law. It and \code{bt_linear_probability()} return continuous density, probability below
+\code{bt_law_probability()} accepts one or several thresholds for a single law. It, \code{bt_linear_probability()}, and vectorized \code{bt_linear_density()} return continuous density, probability below
 and above the threshold, and the discrete probability at the threshold.
 \code{bt_linear_partition()} returns the \code{2 * length(thresholds) + 1} disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights, or a list with \code{continuous} and \code{atoms} when \code{separate_atoms = TRUE}.
 \code{bt_ordinate()} returns estimated ordinates, their logs, source IDs,

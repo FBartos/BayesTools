@@ -34,7 +34,8 @@ enum class SamplerMethod : int {
   kLocation = 10,
   kCluster = 11,
   kScale = 12,
-  kOrbit = 13
+  kOrbit = 13,
+  kElliptical = 14
 };
 
 enum class SamplerRole : int {
@@ -56,7 +57,10 @@ enum class WorkingChartKind : int {
   kClusterPrec = 3,
   kClusterBlock1x1 = 4,
   kBlockFixedChol = 5,
-  kBlockDynamicCov = 6
+  kBlockDynamicCov = 6,
+  kBlockEig2 = 7,
+  kBlockDynamicChol = 8,
+  kClusterBlockCov = 9
 };
 
 enum class PredictorMode : int {
@@ -78,11 +82,12 @@ inline constexpr const char* kMethodNames[] = {
     "LocationBlock",
     "JointCluster",
     "LocationScale",
-    "R2Orbit"};
+    "R2Orbit",
+    "EllipticalSlice"};
 
 inline std::string qualified_method_name(const std::string& ns_prefix, SamplerMethod method) {
   const int idx = static_cast<int>(method);
-  const char* mname = (idx >= 1 && idx <= 13) ? kMethodNames[idx] : "Unknown";
+  const char* mname = (idx >= 1 && idx <= 14) ? kMethodNames[idx] : "Unknown";
   return (ns_prefix.empty() ? std::string("BayesTools") : ns_prefix) + "::" + mname;
 }
 
@@ -316,6 +321,13 @@ struct WorkingChartData {
   NodeRef spread_ref;
   NodeRef loading_ref;
   std::vector<NodeRef> cov_blocks;
+  // For kBlockEig2: rotated two-component covariance V_h + a_h I + b_h 1 1^T.
+  std::vector<int> eig_has_Q;
+  std::vector<double> eig_Q;
+  std::vector<double> eig_lam;
+  std::vector<double> eig_u;
+  std::vector<NodeRef> eig_a_refs;
+  std::vector<NodeRef> eig_b_refs;
 };
 
 struct TransportCoefData {
@@ -373,6 +385,7 @@ struct ResolvedGroup {
   double grid_var = 0.0;
   double grid_log_weight = 0.0;
   int max_rules = 3;
+  int scale_share_mode = -1;
   std::vector<ResolvedEntry> entries;
   std::shared_ptr<GaussianPlanData> gaussian;
   std::vector<double> prior_probs;

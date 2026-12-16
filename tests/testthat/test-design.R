@@ -161,3 +161,15 @@ test_that("exported contrast constructors match bt_design bases and validate inp
   expect_error(contr.independent(3, NA), class = "BayesTools_design_input")
   expect_error(contr.meandif(matrix(1:4, 2, 2)), class = "BayesTools_design_input")
 })
+
+test_that("plain numeric AsIs predictor columns are accepted as continuous inputs", {
+  df <- data.frame(x = I(c(1, 2, 3, 4)), g = factor(c("a", "b", "a", "b")))
+  d_asis <- bt_design(~ x + g, df)
+  d_plain <- bt_design(~ x + g, data.frame(x = c(1, 2, 3, 4), g = df$g))
+  expect_equal(d_asis$matrix, d_plain$matrix)
+  expect_equal(d_asis$center, d_plain$center)
+  expect_equal(d_asis$scale, d_plain$scale)
+  df_bad <- data.frame(g = factor(c("a", "b")))
+  df_bad$x <- I(list(1, 2))
+  expect_error(bt_design(~ x, df_bad), class = "BayesTools_design_input")
+})

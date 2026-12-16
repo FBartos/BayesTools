@@ -1,6 +1,7 @@
 // Stage B2 sampler runtime: lifecycle-scoped ScopedPlanFactory, explicit
 // bt_proposal_hook_v2 surrogate evaluators, and run-local Record collection.
 // Zero dbtplan graph markers and zero thread_local side-channels.
+#include <distribution/ScalarDist.h>
 #include <graph/Graph.h>
 #include <graph/StochasticNode.h>
 #include <model/Model.h>
@@ -91,8 +92,10 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
     return plan.view->logLikelihood(chain);
   }
   double sum = 0.0;
-  std::vector<const double*> parent_ptrs;
-  std::vector<int64_t> parent_lens;
+  const double* ptr_stack[16];
+  int64_t len_stack[16];
+  std::vector<const double*> ptr_heap;
+  std::vector<int64_t> len_heap;
   for (const auto& cp : plan.children) {
     if (!cp.hook_entry) {
       sum += cp.child->logDensity(chain, jags::PDF_LIKELIHOOD);
@@ -110,11 +113,11 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
     }
     const auto& parents = cp.child->parents();
     const std::size_t n_p = parents.size();
-    parent_ptrs.resize(n_p);
-    parent_lens.resize(n_p);
+    const double** p_ptrs = (n_p <= 16) ? ptr_stack : (ptr_heap.resize(n_p), ptr_heap.data());
+    int64_t* p_lens = (n_p <= 16) ? len_stack : (len_heap.resize(n_p), len_heap.data());
     for (std::size_t k = 0; k < n_p; ++k) {
-      parent_ptrs[k] = parents[k]->value(chain);
-      parent_lens[k] = static_cast<int64_t>(parents[k]->length());
+      p_ptrs[k] = parents[k]->value(chain);
+      p_lens[k] = static_cast<int64_t>(parents[k]->length());
     }
     double term = 0.0;
     bt_error_v1 err{};
@@ -123,8 +126,8 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
         cp.hook_entry->hook.user_data,
         cp.child->value(chain),
         static_cast<int64_t>(cp.child->length()),
-        parent_ptrs.data(),
-        parent_lens.data(),
+        p_ptrs,
+        p_lens,
         static_cast<int32_t>(n_p),
         grid,
         &term,
@@ -186,8 +189,9 @@ struct Kernel final : jags::Sampler {
          const std::shared_ptr<std::vector<RecordPtr>>& collector)
       : Sampler(graph), view(graph), group_spec(std::move(grp)), entries(std::move(group_spec.entries)) {
     method = group_spec.method;
-    adapt = method != SamplerMethod::kReadout && method != SamplerMethod::kGaussian;
     corrected = group_spec.coarse;
+    adapt = method != SamplerMethod::kReadout && method != SamplerMethod::kGaussian &&
+            (method != SamplerMethod::kElliptical || corrected);
     threshold = group_spec.min_acceptance;
     grid.struct_size = static_cast<uint32_t>(sizeof(bt_proposal_grid_v1));
     grid.mean_step = group_spec.grid_mean;
@@ -202,7 +206,8 @@ struct Kernel final : jags::Sampler {
     local_plans.reserve(entries.size());
     for (auto& e : entries) {
       e.start = dimension;
-      if (method != SamplerMethod::kGaussian && e.role == SamplerRole::kInnovation) {
+      if (method != SamplerMethod::kGaussian && method != SamplerMethod::kElliptical &&
+          e.role == SamplerRole::kInnovation) {
         local.emplace_back(new GraphView(std::vector<StochasticNode*>{e.node}, model));
         local_plans.push_back(build_view_plan(local.back().get()));
       } else {
@@ -236,7 +241,8 @@ struct Kernel final : jags::Sampler {
     return qualified_method_name(group_spec.ns_prefix, method);
   }
   bool isAdaptive() const override {
-    return method != SamplerMethod::kGaussian && method != SamplerMethod::kReadout;
+    return method != SamplerMethod::kGaussian && method != SamplerMethod::kReadout &&
+           (method != SamplerMethod::kElliptical || corrected);
   }
   void adaptOff() override { adapt = false; }
   bool checkAdaptation() const override { return true; }
@@ -323,8 +329,12 @@ struct Kernel final : jags::Sampler {
         scratch.offset = gp.fixed_offset;
       }
       if (clustered) {
-        gp.loading_ref.read(chain, scratch.loading);
-        if (scratch.loading.size() != gp.n) throw std::runtime_error("Mismatched Gaussian loading length");
+        if (gp.loading_ref.len == 1) {
+          scratch.loading.assign(gp.n, gp.loading_ref.read_scalar(chain));
+        } else {
+          gp.loading_ref.read(chain, scratch.loading);
+          if (scratch.loading.size() != gp.n) throw std::runtime_error("Mismatched Gaussian loading length");
+        }
       }
       return GaussianJointData{
           gp.n, gp.p, gp.m, gp.y.data(), gp.X.data(), scratch.prec.data(),
@@ -462,7 +472,8 @@ struct Kernel final : jags::Sampler {
           mean.data(), sd.data(), group.data()};
       std::vector<int> innovations;
       const bool is_cluster_chart = (wc.kind == WorkingChartKind::kClusterPrec ||
-                                     wc.kind == WorkingChartKind::kClusterBlock1x1);
+                                     wc.kind == WorkingChartKind::kClusterBlock1x1 ||
+                                     wc.kind == WorkingChartKind::kClusterBlockCov);
       if (wc.kind == WorkingChartKind::kScalarPrec) {
         wc.prec_ref.read(chain, scratch.prec);
         for (std::size_t h = 0; h < n; ++h) scratch.prec[h] *= wc.weight[h];
@@ -479,7 +490,11 @@ struct Kernel final : jags::Sampler {
       } else if (wc.kind == WorkingChartKind::kClusterPrec) {
         wc.prec_ref.read(chain, scratch.prec);
         for (std::size_t h = 0; h < n; ++h) scratch.prec[h] *= wc.weight[h];
-        wc.loading_ref.read(chain, scratch.loading);
+        if (wc.loading_ref.len == 1) {
+          scratch.loading.assign(n, wc.loading_ref.read_scalar(chain));
+        } else {
+          wc.loading_ref.read(chain, scratch.loading);
+        }
         data.precision = scratch.prec.data();
       } else if (wc.kind == WorkingChartKind::kClusterBlock1x1) {
         scratch.prec.resize(n);
@@ -487,7 +502,11 @@ struct Kernel final : jags::Sampler {
           const double v11 = wc.cov_blocks[h].read_scalar(chain);
           scratch.prec[h] = wc.weight[h] / v11;
         }
-        wc.loading_ref.read(chain, scratch.loading);
+        if (wc.loading_ref.len == 1) {
+          scratch.loading.assign(n, wc.loading_ref.read_scalar(chain));
+        } else {
+          wc.loading_ref.read(chain, scratch.loading);
+        }
         data.precision = scratch.prec.data();
       } else if (wc.kind == WorkingChartKind::kBlockFixedChol) {
         w.whiten.apply(data, wc.fixed_chol.data(), wc.fixed_chol.size());
@@ -503,11 +522,121 @@ struct Kernel final : jags::Sampler {
           scratch.block.insert(scratch.block.end(), scratch.tmp.begin(), scratch.tmp.end());
         }
         w.whiten.apply(data, scratch.block.data(), scratch.block.size());
+      } else if (wc.kind == WorkingChartKind::kBlockEig2) {
+        w.whiten.y.resize(n);
+        w.whiten.X.assign(data.X, data.X + n * p);
+        w.whiten.unit.assign(n, 1.0);
+        for (std::size_t i = 0; i < n; ++i) w.whiten.y[i] = data.y[i] - data.offset[i];
+        std::size_t row_off = 0, q_off = 0;
+        for (std::size_t h = 0; h < wc.block_sizes.size(); ++h) {
+          const std::size_t m = static_cast<std::size_t>(wc.block_sizes[h]);
+          const double a = wc.eig_a_refs[h].len > 0 ? wc.eig_a_refs[h].read_scalar(chain) : 0.0;
+          const double b = wc.eig_b_refs[h].len > 0 ? wc.eig_b_refs[h].read_scalar(chain) : 0.0;
+          const bool has_Q = wc.eig_has_Q[h] != 0;
+          const double* Qh = has_Q ? (wc.eig_Q.data() + q_off) : nullptr;
+          if (has_Q) q_off += m * m;
+          scratch.block.resize(2 * m);
+          double* inv_sd = scratch.block.data();
+          double* ut = scratch.block.data() + m;
+          double gamma = 0.0;
+          for (std::size_t i = 0; i < m; ++i) {
+            const double dv = wc.eig_lam[row_off + i] + a;
+            if (!(dv > 0.0)) throw std::domain_error("Non-positive working variance in eig2 block.");
+            const double isd = 1.0 / std::sqrt(dv);
+            inv_sd[i] = isd;
+            const double ui = wc.eig_u[row_off + i] * isd;
+            ut[i] = ui;
+            gamma += ui * ui;
+          }
+          double alpha = 0.0;
+          if (b > 0.0 && gamma > 0.0) {
+            const double rt = std::sqrt(1.0 + b * gamma);
+            alpha = b / (rt * (1.0 + rt));
+          }
+          auto apply_vec = [&](double* v) {
+            if (has_Q) {
+              scratch.tmp.resize(m);
+              for (std::size_t j = 0; j < m; ++j) {
+                const double* col = Qh + j * m;
+                double acc = 0.0;
+                for (std::size_t i = 0; i < m; ++i) acc += col[i] * v[i];
+                scratch.tmp[j] = acc;
+              }
+              std::copy(scratch.tmp.begin(), scratch.tmp.end(), v);
+            }
+            double dot = 0.0;
+            for (std::size_t i = 0; i < m; ++i) {
+              v[i] *= inv_sd[i];
+              dot += ut[i] * v[i];
+            }
+            if (alpha > 0.0) {
+              const double coef = alpha * dot;
+              for (std::size_t i = 0; i < m; ++i) v[i] -= coef * ut[i];
+            }
+          };
+          apply_vec(w.whiten.y.data() + row_off);
+          for (std::size_t col = 0; col < p; ++col) apply_vec(w.whiten.X.data() + row_off + n * col);
+          row_off += m;
+        }
+        data.y = w.whiten.y.data();
+        data.X = w.whiten.X.data();
+        data.offset = nullptr;
+        data.precision = w.whiten.unit.data();
+      } else if (wc.kind == WorkingChartKind::kBlockDynamicChol) {
+        scratch.block.clear();
+        for (std::size_t h = 0; h < wc.cov_blocks.size(); ++h) {
+          const int sz = wc.block_sizes[h];
+          const std::size_t m = static_cast<std::size_t>(sz);
+          scratch.block.push_back(-static_cast<double>(sz));
+          wc.cov_blocks[h].read(chain, scratch.tmp);
+          if (scratch.tmp.size() != m * (m + 1) / 2) {
+            throw std::runtime_error("Mismatched working Cholesky block size");
+          }
+          const std::size_t base = scratch.block.size();
+          scratch.block.resize(base + m * m, 0.0);
+          for (std::size_t i = 0; i < m; ++i) {
+            const double* row = scratch.tmp.data() + (i * (i + 1)) / 2;
+            for (std::size_t j = 0; j <= i; ++j) {
+              scratch.block[base + i + m * j] = row[j];
+            }
+          }
+        }
+        w.whiten.apply(data, scratch.block.data(), scratch.block.size());
+      } else if (wc.kind == WorkingChartKind::kClusterBlockCov) {
+        if (wc.loading_ref.len == 1) {
+          scratch.loading.assign(n, wc.loading_ref.read_scalar(chain));
+        } else {
+          wc.loading_ref.read(chain, scratch.tmp);
+          scratch.loading.resize(n);
+          for (std::size_t h = 0; h < n; ++h) {
+            const std::size_t idx = wc.rows.empty() ? h : static_cast<std::size_t>(wc.rows[h] - 1);
+            scratch.loading[h] = scratch.tmp[idx];
+          }
+        }
+        for (const auto& e : entries) {
+          if (e.role == SamplerRole::kInnovation) innovations.push_back(e.start);
+        }
+        w.clusters.initialize(wc.membership.data(), n, innovations.size());
+        for (std::size_t i = 0; i < n; ++i) {
+          scratch.offset[i] -= scratch.loading[i] * x[innovations[w.clusters.owner[i]]];
+        }
+        scratch.block.clear();
+        for (std::size_t h = 0; h < wc.cov_blocks.size(); ++h) {
+          const int sz = wc.block_sizes[h];
+          scratch.block.push_back(static_cast<double>(sz));
+          wc.cov_blocks[h].read(chain, scratch.tmp);
+          if (scratch.tmp.size() != static_cast<std::size_t>(sz) * static_cast<std::size_t>(sz)) {
+            throw std::runtime_error("Mismatched cluster working covariance block size");
+          }
+          scratch.block.insert(scratch.block.end(), scratch.tmp.begin(), scratch.tmp.end());
+        }
+        w.whiten.apply(data, scratch.block.data(), scratch.block.size(), scratch.loading.data());
+        data = w.clusters.integrate(data, scratch.loading.data());
       } else {
         throw std::runtime_error("Unknown working chart kind");
       }
 
-      if (is_cluster_chart) {
+      if (is_cluster_chart && wc.kind != WorkingChartKind::kClusterBlockCov) {
         for (const auto& e : entries) {
           if (e.role == SamplerRole::kInnovation) innovations.push_back(e.start);
         }
@@ -538,11 +667,14 @@ struct Kernel final : jags::Sampler {
       }
       for (std::size_t col = 0; col < p; ++col) jacobian -= w.log_scale[col] + std::log(fit.lower[col * p + col]);
       if (!innovations.empty()) {
+        const bool whitened_cluster = (wc.kind == WorkingChartKind::kClusterBlockCov);
+        const double* X_pre = whitened_cluster ? w.whiten.X.data() : wc.X.data();
+        const double* prec_pre = whitened_cluster ? w.whiten.unit.data() : scratch.prec.data();
         Vec shift_vec(innovations.size(), 0.0);
         for (std::size_t i = 0; i < n; ++i) {
           double delta = 0.0;
-          for (std::size_t col = 0; col < p; ++col) delta += wc.X[i + col * n] * moves[col].open;
-          shift_vec[w.clusters.owner[i]] -= scratch.loading[i] * scratch.prec[i] * delta;
+          for (std::size_t col = 0; col < p; ++col) delta += X_pre[i + col * n] * moves[col].open;
+          shift_vec[w.clusters.owner[i]] -= scratch.loading[i] * prec_pre[i] * delta;
         }
         for (std::size_t col = 0; col < innovations.size(); ++col) {
           const int id = innovations[col];
@@ -690,24 +822,220 @@ struct Kernel final : jags::Sampler {
     }
   }
 
-  void rescale(Vec& x, unsigned int chain, RNG& rng) {
-    if (!(x[0] > 0.0)) return;
-    const double t = 0.4 * rng.normal() / std::sqrt(static_cast<double>(dimension));
-    Vec y = x;
-    y[0] *= std::exp(t);
-    double l = 0.0, u = 0.0;
-    entries[0].node->support(&l, &u, 1, chain);
-    if (!(y[0] > l && y[0] < u)) return;
-    int innovations = 0;
-    for (const auto& e : entries) if (e.role == SamplerRole::kInnovation) {
-      y[e.start] *= std::exp(-t);
-      ++innovations;
+  static double scalar_prior_log_density(const StochasticNode* node, double val, unsigned int chain) {
+    const auto* dist = dynamic_cast<const jags::ScalarDist*>(node->distribution());
+    if (!dist) return -inf;
+    const unsigned long npar = dist->npar();
+    std::vector<const double*> pars(npar);
+    for (unsigned long i = 0; i < npar; ++i) pars[i] = node->parents()[i]->value(chain);
+    return dist->logDensity(val, jags::PDF_PRIOR, pars, node->lowerLimit(chain), node->upperLimit(chain));
+  }
+
+  static bool is_std_normal_innovation(const ResolvedEntry& e) {
+    return e.role == SamplerRole::kInnovation && e.node->length() == 1 && !jags::isBounded(e.node) &&
+           e.node->distribution()->name() == "dnorm" && e.node->parents().size() >= 2 &&
+           e.node->parents()[0]->isFixed() && e.node->parents()[1]->isFixed() &&
+           e.node->parents()[0]->value(0)[0] == 0.0 && e.node->parents()[1]->value(0)[0] == 1.0;
+  }
+
+  // Exact centered (mu_intercept, z_1..z_K) translation move along the constant
+  // predictor ridge mu' = mu + s, z_c' = z_c - s / lambda (unit Jacobian).
+  // Draws s from its exact prior conditional and verifies with an exact MH
+  // likelihood check (accepting at ~100% when mu + lambda * z_c is invariant).
+  void shift_intercept(Vec& x, unsigned int chain, RNG& rng, bool& have_lp, double& known_lp) {
+    const ResolvedEntry* intercept = nullptr;
+    const WorkingChartData* wc = nullptr;
+    std::vector<int> inn_idx;
+    for (const auto& e : entries) {
+      if (e.role == SamplerRole::kIntercept) {
+        if (intercept) return;
+        intercept = &e;
+      } else if (e.role == SamplerRole::kInnovation) {
+        if (!is_std_normal_innovation(e)) return;
+        inn_idx.push_back(e.start);
+      }
+      if (!wc && e.working && e.working->loading_ref.len == 1) wc = e.working.get();
     }
-    const double lp = view->logFullConditional(chain);
+    if (!intercept || !wc || inn_idx.empty() || !intercept->active(chain) ||
+        intercept->node->length() != 1 || jags::isBounded(intercept->node) ||
+        intercept->node->distribution()->name() != "dnorm" || intercept->node->parents().size() < 2) {
+      return;
+    }
+    const double lambda = wc->loading_ref.read_scalar(chain);
+    if (!std::isfinite(lambda) || !(lambda > 1e-12)) return;
+    const double m0 = intercept->node->parents()[0]->value(chain)[0];
+    const double prec0 = intercept->node->parents()[1]->value(chain)[0];
+    if (!std::isfinite(m0) || !std::isfinite(prec0) || !(prec0 > 0.0)) return;
+    const double mu = x[intercept->start];
+    double sum_z = 0.0;
+    for (int id : inn_idx) sum_z += x[id];
+    const double inv_lam = 1.0 / lambda;
+    const double post_prec = prec0 + static_cast<double>(inn_idx.size()) * inv_lam * inv_lam;
+    if (!std::isfinite(post_prec) || !(post_prec > 0.0)) return;
+    const double post_mean = (prec0 * (m0 - mu) + sum_z * inv_lam) / post_prec;
+    const double s = post_mean + rng.normal() / std::sqrt(post_prec);
+    if (!std::isfinite(s) || s == 0.0) return;
+    Vec y = x;
+    y[intercept->start] = mu + s;
+    for (int id : inn_idx) y[id] = x[id] - s * inv_lam;
+    const double ll_before = have_lp ? (known_lp - view->logPrior(chain)) : view->logLikelihood(chain);
+    if (!std::isfinite(ll_before)) return;
     view->setValue(y, chain);
-    const double ratio = view->logFullConditional(chain) - lp + (1.0 - innovations) * t;
-    if (std::isnan(ratio)) throw std::runtime_error("Invalid random-scale move");
-    if (std::log(rng.uniform()) < ratio) x.swap(y); else view->setValue(x, chain);
+    const double ll_after = view->logLikelihood(chain);
+    const double delta = ll_after - ll_before;
+    if (std::isfinite(delta) && (delta >= 0.0 || std::log(rng.uniform()) < delta)) {
+      x.swap(y);
+      have_lp = true;
+      known_lp = ll_after + view->logPrior(chain);
+    } else {
+      view->setValue(x, chain);
+      have_lp = true;
+      known_lp = ll_before + view->logPrior(chain);
+    }
+  }
+
+  // Exact scale-group interweaving move along the likelihood-invariant orbit
+  // (tau_between -> e^u tau_between, z -> e^-u z, holding tau_within constant
+  // when rho is present). Samples u via a 1D prior-only slice step (zero
+  // likelihood evaluations) followed by an exact MH likelihood check.
+  void rescale(Vec& x, unsigned int chain, RNG& rng, bool& have_lp, double& known_lp) {
+    const ResolvedEntry* scale_entry = nullptr;
+    const ResolvedEntry* rho_entry = nullptr;
+    std::vector<int> inn_idx;
+    for (const auto& e : entries) {
+      if (e.role == SamplerRole::kSpread) {
+        if (scale_entry) return;
+        scale_entry = &e;
+      } else if (e.role == SamplerRole::kParameter && group_spec.scale_share_mode > 0) {
+        if (rho_entry) return;
+        rho_entry = &e;
+      } else if (e.role == SamplerRole::kInnovation) {
+        inn_idx.push_back(e.start);
+      }
+    }
+    if (!scale_entry || inn_idx.empty() || !scale_entry->active(chain)) return;
+    const int scale_idx = scale_entry->start;
+    const double a = x[scale_idx];
+    if (!(a > 0.0) || !std::isfinite(a)) return;
+    double a_lo = 0.0, a_hi = 0.0;
+    scale_entry->node->support(&a_lo, &a_hi, 1, chain);
+    if (!(a > a_lo && a < a_hi)) return;
+
+    const int mode = group_spec.scale_share_mode;
+    const bool all_std_norm = std::all_of(entries.begin(), entries.end(), [](const ResolvedEntry& e) {
+      return e.role != SamplerRole::kInnovation || is_std_normal_innovation(e);
+    });
+    if (mode < 0 || !all_std_norm || (mode > 0 && (!rho_entry || !rho_entry->active(chain)))) {
+      // Fallback: generic 1-parameter (tau, z) MH move when share mode is undeclared.
+      const double t = 0.4 * rng.normal() / std::sqrt(static_cast<double>(dimension));
+      Vec y = x;
+      y[scale_idx] *= std::exp(t);
+      if (!(y[scale_idx] > a_lo && y[scale_idx] < a_hi)) return;
+      for (int id : inn_idx) y[id] *= std::exp(-t);
+      const double lp = have_lp ? known_lp : view->logFullConditional(chain);
+      view->setValue(y, chain);
+      const double lp_after = view->logFullConditional(chain);
+      const double ratio = lp_after - lp + (1.0 - static_cast<double>(inn_idx.size())) * t;
+      if (std::isnan(ratio)) throw std::runtime_error("Invalid random-scale move");
+      if (std::log(rng.uniform()) < ratio) {
+        x.swap(y);
+        have_lp = true;
+        known_lp = lp_after;
+      } else {
+        view->setValue(x, chain);
+        have_lp = true;
+        known_lp = lp;
+      }
+      return;
+    }
+
+    constexpr double kWeightFloor = 9.5367431640625e-7;  // 2^-20
+    const int K = static_cast<int>(inn_idx.size());
+    double z2 = 0.0;
+    for (int id : inn_idx) z2 += x[id] * x[id];
+    double r_lo = 0.0, r_hi = 1.0, ws = 1.0, wrest = 0.0;
+    int rho_idx = -1;
+    if (mode > 0) {
+      rho_idx = rho_entry->start;
+      const double rho = x[rho_idx];
+      rho_entry->node->support(&r_lo, &r_hi, 1, chain);
+      if (!(rho > r_lo && rho < r_hi)) return;
+      ws = (mode == 1) ? rho : (1.0 - rho);
+      wrest = (mode == 1) ? (1.0 - rho) : rho;
+      if (!(ws >= kWeightFloor && ws <= 1.0 - kWeightFloor)) return;
+    }
+
+    auto transform = [&](double u, double& a_new, double& rho_new, double& c_out) -> bool {
+      const double c = std::exp(u);
+      const double c2 = std::exp(2.0 * u);
+      if (!(c > 0.0) || !std::isfinite(c) || !(c2 > 0.0) || !std::isfinite(c2)) return false;
+      c_out = c;
+      if (mode == 0) {
+        a_new = a * c;
+        rho_new = 0.0;
+        return std::isfinite(a_new) && a_new > a_lo && a_new < a_hi;
+      }
+      const double d = wrest + ws * c2;
+      if (!(d > 0.0) || !std::isfinite(d)) return false;
+      a_new = a * std::sqrt(d);
+      const double ws_new = (ws * c2) / d;
+      rho_new = (mode == 1) ? ws_new : (wrest / d);
+      return std::isfinite(a_new) && a_new > a_lo && a_new < a_hi &&
+             std::isfinite(rho_new) && rho_new > r_lo && rho_new < r_hi &&
+             ws_new >= kWeightFloor && ws_new <= 1.0 - kWeightFloor;
+    };
+
+    auto log_f = [&](double u) -> double {
+      double a_new = 0.0, rho_new = 0.0, c = 1.0;
+      if (!transform(u, a_new, rho_new, c)) return -inf;
+      double lp = scalar_prior_log_density(scale_entry->node, a_new, chain);
+      if (mode > 0) lp += scalar_prior_log_density(rho_entry->node, rho_new, chain);
+      const double zterm = -0.5 * z2 / (c * c);
+      const double jac = (mode == 0)
+          ? (1.0 - static_cast<double>(K)) * u
+          : (2.0 - static_cast<double>(K)) * u - 3.0 * std::log(a_new);
+      const double val = lp + zterm + jac;
+      return std::isfinite(val) ? val : -inf;
+    };
+
+    const double f0 = log_f(0.0);
+    if (!std::isfinite(f0)) return;
+    const double logy = f0 - rng.exponential();
+    double u_lo = -0.5 * rng.uniform();
+    double u_hi = u_lo + 0.5;
+    int s_lo = static_cast<int>(std::floor(40.0 * rng.uniform()));
+    int s_hi = 39 - s_lo;
+    while (s_lo > 0 && log_f(u_lo) > logy) { u_lo -= 0.5; --s_lo; }
+    while (s_hi > 0 && log_f(u_hi) > logy) { u_hi += 0.5; --s_hi; }
+    double u_sel = 0.0;
+    for (int iter = 0; iter < 256; ++iter) {
+      if (!(u_hi > u_lo)) return;
+      const double u_try = u_lo + (u_hi - u_lo) * rng.uniform();
+      if (log_f(u_try) >= logy) { u_sel = u_try; break; }
+      if (u_try < 0.0) u_lo = u_try;
+      else u_hi = u_try;
+    }
+    if (u_sel == 0.0) return;
+    double a_new = 0.0, rho_new = 0.0, c = 1.0;
+    if (!transform(u_sel, a_new, rho_new, c)) return;
+    Vec y = x;
+    y[scale_idx] = a_new;
+    if (mode > 0) y[rho_idx] = rho_new;
+    for (int id : inn_idx) y[id] = x[id] / c;
+    const double ll_before = have_lp ? (known_lp - view->logPrior(chain)) : view->logLikelihood(chain);
+    if (!std::isfinite(ll_before)) return;
+    view->setValue(y, chain);
+    const double ll_after = view->logLikelihood(chain);
+    const double delta = ll_after - ll_before;
+    if (std::isfinite(delta) && (delta >= 0.0 || std::log(rng.uniform()) < delta)) {
+      x.swap(y);
+      have_lp = true;
+      known_lp = ll_after + view->logPrior(chain);
+    } else {
+      view->setValue(x, chain);
+      have_lp = true;
+      known_lp = ll_before + view->logPrior(chain);
+    }
   }
 
   void orbit(Vec& x, unsigned int chain, RNG& rng, Record& report) {
@@ -734,6 +1062,45 @@ struct Kernel final : jags::Sampler {
     if (!adapt) { ++report.proposed; report.accepted += keep; }
   }
 
+  // Exact elliptical slice sampler (Murray, Adams & MacKay 2010) for
+  // coupled i.i.d. N(0, 1) latent innovation blocks. Zero tuning parameters;
+  // updates all G coordinates simultaneously in O(1) likelihood evaluations.
+  void elliptical(Vec& x, unsigned int chain, RNG& rng, bt_proposal_grid_v1* active_grid = nullptr) {
+    constexpr double kTwoPi = 6.283185307179586476925286766559;
+    Vec nu(dimension), prop(dimension);
+    for (int j = 0; j < dimension; ++j) nu[j] = rng.normal();
+    const double ll_cur = eval_likelihood(main_plan, chain, active_grid);
+    if (!std::isfinite(ll_cur)) throw std::runtime_error("Nonfinite initial elliptical log likelihood");
+    const double log_y = ll_cur - rng.exponential();
+    double theta = kTwoPi * rng.uniform();
+    double theta_min = theta - kTwoPi;
+    double theta_max = theta;
+    for (int iter = 0; iter < 2048; ++iter) {
+      const double ct = std::cos(theta);
+      const double st = std::sin(theta);
+      for (int j = 0; j < dimension; ++j) prop[j] = x[j] * ct + nu[j] * st;
+      view->setValue(prop, chain);
+      const double ll_prop = eval_likelihood(main_plan, chain, active_grid);
+      if (std::isnan(ll_prop)) {
+        view->setValue(x, chain);
+        throw std::runtime_error("Undefined elliptical log likelihood");
+      }
+      if (ll_prop >= log_y) {
+        x.swap(prop);
+        return;
+      }
+      if (theta < 0.0) theta_min = theta;
+      else theta_max = theta;
+      if (!(theta_max > theta_min)) {
+        view->setValue(x, chain);
+        return;
+      }
+      theta = theta_min + (theta_max - theta_min) * rng.uniform();
+    }
+    view->setValue(x, chain);
+    throw std::runtime_error("Elliptical slice could not resolve the conditional support");
+  }
+
   void update(unsigned int chain, RNG* rng) override {
     Vec x(dimension);
     view->getValue(x, chain);
@@ -745,46 +1112,94 @@ struct Kernel final : jags::Sampler {
         std::all_of(entries.begin(), entries.end(), [&](const ResolvedEntry& e) { return !e.active(chain); })) {
       screen = false;
     }
-    const double start = screen ? view->logFullConditional(chain) : 0.0;
+    const bool defer_exact_start = screen && (method == SamplerMethod::kScreen);
+    const double start = (screen && !defer_exact_start) ? view->logFullConditional(chain) : 0.0;
     double coarseStart = 0.0, coarseEnd = 0.0;
     bt_proposal_grid_v1 trial = grid;
     trial.used_surrogate = 0;
     bt_proposal_grid_v1* active_grid = screen ? &trial : nullptr;
     if (screen) coarseStart = eval_full_conditional(main_plan, chain, active_grid);
     const int32_t entering = trial.used_surrogate;
-    sweep(x, chain, *rng, report, active_grid);
+    if (method == SamplerMethod::kElliptical) {
+      elliptical(x, chain, *rng, active_grid);
+    } else {
+      sweep(x, chain, *rng, report, active_grid);
+    }
     // The correction concerns the endpoints only. Evaluating a third
     // level during enumeration is not evidence about this proposal.
     trial.used_surrogate = entering;
-    if (screen) coarseEnd = eval_full_conditional(main_plan, chain, active_grid);
-    if (trial.used_surrogate != 0 && (method != SamplerMethod::kScreen || x != before)) {
-      const double change = (view->logFullConditional(chain) - start) - (coarseEnd - coarseStart);
+    bool have_exact_lp = false;
+    double current_exact_lp = 0.0;
+    const bool screen_unchanged = (method == SamplerMethod::kScreen && x == before);
+    if (screen && !screen_unchanged) {
+      coarseEnd = eval_full_conditional(main_plan, chain, active_grid);
+    }
+    if (trial.used_surrogate != 0 && !screen_unchanged) {
+      const double end_exact = view->logFullConditional(chain);
+      double start_exact = start;
+      if (defer_exact_start) {
+        view->setValue(before, chain);
+        start_exact = view->logFullConditional(chain);
+      }
+      const double change = (end_exact - start_exact) - (coarseEnd - coarseStart);
       if (std::isnan(change)) throw std::runtime_error("Invalid selection correction ratio");
       const bool keep = std::log(rng->uniform()) < change;
-      if (!keep) { view->setValue(before, chain); x = before; }
+      if (keep) {
+        if (defer_exact_start) view->setValue(x, chain);
+        have_exact_lp = true;
+        current_exact_lp = end_exact;
+      } else {
+        if (!defer_exact_start) view->setValue(before, chain);
+        x = before;
+        have_exact_lp = true;
+        current_exact_lp = start_exact;
+      }
       if (adapt) { ++report.warm; report.warmAccepted += keep; }
       else { ++report.proposed; report.accepted += keep; }
     } else {
+      if (screen && !defer_exact_start && x == before) {
+        have_exact_lp = true;
+        current_exact_lp = start;
+      }
       ++report.exact;
     }
-    if (method == SamplerMethod::kScale) rescale(x, chain, *rng);
+    if (method == SamplerMethod::kLocation || method == SamplerMethod::kCluster) {
+      shift_intercept(x, chain, *rng, have_exact_lp, current_exact_lp);
+    }
+    if (method == SamplerMethod::kScale ||
+        ((method == SamplerMethod::kLocation || method == SamplerMethod::kCluster) &&
+         group_spec.scale_share_mode >= 0)) {
+      rescale(x, chain, *rng, have_exact_lp, current_exact_lp);
+    }
     if (method == SamplerMethod::kOrbit) orbit(x, chain, *rng, report);
     if (adapt) {
       const int iteration = ++steps[chain];
-      if (iteration <= 5000) for (int j = 0; j < dimension; ++j) {
+      if (method != SamplerMethod::kElliptical && iteration <= 5000) for (int j = 0; j < dimension; ++j) {
         double& w = widths[chain][j];
         const double target = std::abs(x[j] - before[j]) * 3.0;
         if (target > 0.0 && std::isfinite(target)) w += (target - w) / std::min(100, iteration + 5);
       }
-      if (report.warm == 50 &&
-          std::pow(static_cast<double>(report.warmAccepted) / 50.0, 1.0 / report.dimension) < threshold) {
-        report.fallback = true;
+      if (report.warm == 50) {
+        const double rate = static_cast<double>(report.warmAccepted) / 50.0;
+        const double eff = (method == SamplerMethod::kElliptical)
+            ? rate
+            : std::pow(rate, 1.0 / report.dimension);
+        if (eff < threshold) report.fallback = true;
       }
     }
   }
 };
 
 void validate_entry_support(const ResolvedEntry& e, SamplerMethod method) {
+  if (method == SamplerMethod::kElliptical) {
+    if (e.node->length() != 1 || e.levels > 0 || jags::isBounded(e.node) ||
+        e.node->distribution()->name() != "dnorm" || e.node->parents().size() < 2 ||
+        !e.node->parents()[0]->isFixed() || !e.node->parents()[1]->isFixed() ||
+        e.node->parents()[0]->value(0)[0] != 0.0 || e.node->parents()[1]->value(0)[0] != 1.0) {
+      throw std::runtime_error("EllipticalSlice requires unbounded i.i.d. dnorm(0, 1) scalar nodes");
+    }
+    return;
+  }
   if (method == SamplerMethod::kOrbit && e.node->length() != 1) {
     throw std::runtime_error("A variance budget requires scalar coordinates");
   }

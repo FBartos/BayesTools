@@ -70,12 +70,14 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 
 # The fitted proposal depends only on the nuisance chart. A rank-deficient
 # predictor block has the same span as its independent QR columns.
-.chen_weight <- function(x, nuisance, lo, hi) {
+.chen_weight <- function(x, nuisance, lo, hi, stratum = NULL) {
   type <- ifelse(is.finite(lo), 1L, 0L) + ifelse(is.finite(hi), 2L, 0L)
+  keys <- if (is.null(stratum)) as.character(type) else paste(type, stratum, sep = ":")
   log_w <- rep(-Inf, length(x))
   fallback <- 0L
-  for (kind in unique(type)) {
-    i <- which(type == kind)
+  for (key in unique(keys)) {
+    i <- which(keys == key)
+    kind <- type[i[1L]]
     z <- x[i]
     jac <- 0
     if (kind == 1L) z <- z - lo[i]
@@ -184,12 +186,14 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 .ordinate_precision <- function(x, chain, expected) {
   average <- mean(x)
   if (average <= 0 || length(x) < 4L || !all(expected %in% chain)) {
-    return(c(relative = NA_real_, ess = NA_real_))
+    return(c(relative = NA_real_, ess = NA_real_, batch_var = NA_real_, between_var = NA_real_))
   }
   by_chain <- split(x, chain)
   size <- max(2L, floor(sqrt(min(lengths(by_chain)))))
   count <- floor(lengths(by_chain) / size)
-  if (any(count < 2)) return(c(relative = NA_real_, ess = NA_real_))
+  if (any(count < 2)) {
+    return(c(relative = NA_real_, ess = NA_real_, batch_var = NA_real_, between_var = NA_real_))
+  }
   # Partition each chain into nearly equal batches. Weight their means
   # by actual batch length so the final draws retain their influence.
   sums <- vapply(by_chain, function(z) {
@@ -212,7 +216,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
     effective <- kish / max(1, length(x) * batch_variance / variance)
     if (between > 0) effective <- min(effective, variance / between)
   }
-  c(relative = mcse / average, ess = effective)
+  c(relative = mcse / average, ess = effective, batch_var = batch_variance, between_var = between)
 }
 
 bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
@@ -265,73 +269,108 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     }
     out
   }
+  stratum <- attr(x, "bt_stratum", exact = TRUE)
+  direct_only <- isTRUE(attr(x, "bt_direct_only", exact = TRUE))
+  direct_mask <- attr(x, "bt_direct_mask", exact = TRUE)
+  if (!is.null(stratum) && (length(stratum) != n || anyNA(stratum))) {
+    .ordinate_error("Invalid stratum vector.")
+  }
+  if (!is.null(direct_mask)) {
+    if (!is.logical(direct_mask) || length(direct_mask) != n || anyNA(direct_mask)) {
+      .ordinate_error("Invalid direct evaluation mask.")
+    }
+  } else {
+    direct_mask <- rep(direct_only, n)
+  }
+  all_direct <- all(direct_mask)
   rows <- .ordinate_subset(ids, control$samples)
   size <- length(rows)
+  dr_sel <- direct_mask[rows]
   log_mass <- error <- numeric(size)
-  closed <- exact[rows]
+  closed <- (!dr_sel) & exact[rows]
   if (any(closed)) {
     r <- rows[closed]
     log_mass[closed] <- .log_normal_interval(lower[r], upper[r], gaussian[r, 1L], gaussian[r, 2L])
   }
   points <- 0L
-  if (any(!closed)) {
-    r <- rows[!closed]
-    scale <- stats::sd(x)
-    if (!is.finite(scale) || scale <= 0) .ordinate_error("Continuous target has no usable spread.")
-    normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart)
-    lm_r <- normalized$log_mass
-    err_r <- normalized$error
-    points <- normalized$points
-    # Tail draws far from the marginal bulk can compress the conditional peak
-    # into a tiny fraction of the tangent/logistic chart; adaptively retry only
-    # flagged rows so one tail draw does not reject an otherwise clean ordinate.
-    bad <- which(!is.finite(err_r) | err_r >= 0.025)
-    if (length(bad)) {
-      med <- stats::median(x)
-      retry_one <- function(idx, center_vec, scale_vec, ctrl) {
-        res <- tryCatch(
-          .ordinate_integrate(kernel, r[idx], center_vec, scale_vec,
-                              lower[r[idx]], upper[r[idx]], ctrl, normalization_chart),
-          error = function(e) NULL
-        )
-        if (is.null(res)) return(invisible(NULL))
-        better <- is.finite(res$log_mass) &
-          ((!is.finite(err_r[idx]) & is.finite(res$error)) | (res$error < err_r[idx]))
-        if (any(better)) {
-          lm_r[idx[better]] <<- res$log_mass[better]
-          err_r[idx[better]] <<- res$error[better]
-        }
-        invisible(NULL)
-      }
-      wide_sc <- pmax(scale, abs(x[r[bad]] - med))
-      if (any(wide_sc > scale)) retry_one(bad, x[r[bad]], wide_sc, control)
-      bad <- which(!is.finite(err_r) | err_r >= 0.025)
-      if (length(bad)) retry_one(bad, rep(med, length(bad)), rep(scale, length(bad)), control)
-      bad <- which(!is.finite(err_r) | err_r >= 0.025)
-      if (length(bad)) retry_one(bad, x[r[bad]], rep(0.25 * scale, length(bad)), control)
+  need_int <- (!dr_sel) & (!closed)
+  if (any(need_int)) {
+    r_all <- rows[need_int]
+    st_r <- if (is.null(stratum)) rep(1L, length(r_all)) else stratum[r_all]
+    lm_all <- err_all <- numeric(length(r_all))
+    for (st_val in unique(st_r)) {
+      loc_idx <- which(st_r == st_val)
+      r <- r_all[loc_idx]
+      x_pool <- if (is.null(stratum)) x[!direct_mask] else x[!direct_mask & stratum == st_val]
+      scale <- stats::sd(x_pool)
+      if (!is.finite(scale) || scale <= 0) .ordinate_error("Continuous target has no usable spread.")
+      normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart)
+      lm_r <- normalized$log_mass
+      err_r <- normalized$error
+      points <- max(points, normalized$points)
+      # Tail draws far from the marginal bulk can compress the conditional peak
+      # into a tiny fraction of the tangent/logistic chart; adaptively retry only
+      # flagged rows so one tail draw does not reject an otherwise clean ordinate.
       bad <- which(!is.finite(err_r) | err_r >= 0.025)
       if (length(bad)) {
-        ctrl_fine <- control
-        ctrl_fine$normalization_points <- min(2048L, max(512L, 2L * as.integer(points)))
-        retry_one(bad, x[r[bad]], pmax(scale, abs(x[r[bad]] - med)), ctrl_fine)
+        med <- stats::median(x_pool)
+        retry_one <- function(idx, center_vec, scale_vec, ctrl) {
+          res <- tryCatch(
+            .ordinate_integrate(kernel, r[idx], center_vec, scale_vec,
+                                lower[r[idx]], upper[r[idx]], ctrl, normalization_chart),
+            error = function(e) NULL
+          )
+          if (is.null(res)) return(invisible(NULL))
+          better <- is.finite(res$log_mass) &
+            ((!is.finite(err_r[idx]) & is.finite(res$error)) | (res$error < err_r[idx]))
+          if (any(better)) {
+            lm_r[idx[better]] <<- res$log_mass[better]
+            err_r[idx[better]] <<- res$error[better]
+          }
+          invisible(NULL)
+        }
+        wide_sc <- pmax(scale, abs(x[r[bad]] - med))
+        if (any(wide_sc > scale)) retry_one(bad, x[r[bad]], wide_sc, control)
+        bad <- which(!is.finite(err_r) | err_r >= 0.025)
+        if (length(bad)) retry_one(bad, rep(med, length(bad)), rep(scale, length(bad)), control)
+        bad <- which(!is.finite(err_r) | err_r >= 0.025)
+        if (length(bad)) retry_one(bad, x[r[bad]], rep(0.25 * scale, length(bad)), control)
+        bad <- which(!is.finite(err_r) | err_r >= 0.025)
+        if (length(bad)) {
+          ctrl_fine <- control
+          ctrl_fine$normalization_points <- min(2048L, max(512L, 2L * as.integer(points)))
+          retry_one(bad, x[r[bad]], pmax(scale, abs(x[r[bad]] - med)), ctrl_fine)
+        }
       }
+      lm_all[loc_idx] <- lm_r
+      err_all[loc_idx] <- err_r
     }
-    log_mass[!closed] <- lm_r
-    error[!closed] <- err_r
+    log_mass[need_int] <- lm_all
+    error[need_int] <- err_all
   }
   fallback <- 0L
-  if (method == "qCMDE") {
+  if (all_direct || all(dr_sel)) {
+    adjustment <- numeric(size)
+    check <- 0
+  } else if (method == "qCMDE") {
     adjustment <- -log_mass
     check <- max(error)
   } else {
-    proposal <- .chen_weight(x, nuisance, lower, upper)
+    nd_all <- which(!direct_mask)
+    proposal <- .chen_weight(x[nd_all], nuisance[nd_all, , drop = FALSE],
+                             lower[nd_all], upper[nd_all],
+                             stratum = if (is.null(stratum)) NULL else stratum[nd_all])
     fallback <- proposal$fallback
-    baseline <- kernel(rows, x[rows])
+    log_w_all <- rep(0, n)
+    log_w_all[nd_all] <- proposal$log_weight
+    adjustment <- numeric(size)
+    nd_sel <- which(!dr_sel)
+    baseline <- kernel(rows[nd_sel], x[rows[nd_sel]])
     if (any(!is.finite(baseline))) .ordinate_error("Nonfinite sampled joint log density.")
-    adjustment <- proposal$log_weight[rows] - baseline
+    adjustment[nd_sel] <- log_w_all[rows[nd_sel]] - baseline
     # The integral of each importance-weighted row equals w(x)/p(x|nuisance).
-    # This is a separate reliability check. Do not normalize these contributions.
-    check <- abs(mean(exp(adjustment + log_mass)) - 1)
+    # Exclude direct rows that bypass proposal weighting via map$log_density.
+    check <- abs(mean(exp(adjustment[nd_sel] + log_mass[nd_sel])) - 1)
   }
   mass <- 1
   mass_mcse <- 0
@@ -349,6 +388,8 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       scope <- if (size == n) "complete_conditioned_chain" else "selected_active_rows_with_mass_bound"
     }
   }
+  extra_quad_err <- 0
+  used_direct <- FALSE
   stats <- vapply(at, function(t) {
     # Normalize and fit importance weights on the supplied chart. Only
     # the evaluation coordinates require the inverse and its Jacobian.
@@ -361,23 +402,46 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           anyNA(map$log_jacobian) || any(map$log_jacobian == Inf)) {
         .ordinate_error("Invalid evaluation coordinates or unresolved density Jacobian.")
       }
+      if (!is.null(map$quadrature_error)) {
+        qe <- map$quadrature_error
+        if (length(qe)) extra_quad_err <<- max(extra_quad_err, qe, na.rm = TRUE)
+      }
       use <- is.finite(map$log_jacobian)
       terms <- rep(-Inf, size)
       if (any(use)) {
-        if (!is.null(map$log_kernel)) {
-          lk <- map$log_kernel
-          if (!is.numeric(lk) || length(lk) != size || anyNA(lk[use]) || any(lk[use] == Inf)) {
-            .ordinate_error("Invalid inverse log kernel values.")
+        has_ld <- !is.null(map$log_density)
+        row_direct <- if (has_ld) {
+          ld <- map$log_density
+          if (!is.numeric(ld) || length(ld) != size || any(ld[use] == Inf, na.rm = TRUE)) {
+            .ordinate_error("Invalid direct log density values.")
           }
-          terms[use] <- lk[use] + adjustment[use] + map$log_jacobian[use]
-        } else {
-          terms[use] <- kernel(rows[use], map$value[use]) + adjustment[use] + map$log_jacobian[use]
+          use & !is.na(ld)
+        } else rep(FALSE, size)
+        if (any(row_direct)) {
+          used_direct <<- TRUE
+          terms[row_direct] <- map$log_density[row_direct]
+        }
+        rem <- use & !row_direct
+        if (any(rem)) {
+          if (!is.null(map$log_kernel)) {
+            lk <- map$log_kernel
+            if (!is.numeric(lk) || length(lk) != size || any(lk[rem] == Inf, na.rm = TRUE)) {
+              .ordinate_error("Invalid inverse log kernel values.")
+            }
+            has_lk <- rem & !is.na(lk)
+            no_lk <- rem & is.na(lk)
+            if (any(has_lk)) terms[has_lk] <- lk[has_lk] + adjustment[has_lk] + map$log_jacobian[has_lk]
+            if (any(no_lk)) terms[no_lk] <- kernel(rows[no_lk], map$value[no_lk]) + adjustment[no_lk] + map$log_jacobian[no_lk]
+          } else {
+            terms[rem] <- kernel(rows[rem], map$value[rem]) + adjustment[rem] + map$log_jacobian[rem]
+          }
         }
       }
     }
     finite <- is.finite(terms)
     if (!any(finite)) {
       return(c(ordinate = 0, log_ordinate = -Inf, relative = NA_real_, ess = NA_real_,
+               batch_var = 0, between_var = 0,
                share = NA_real_, finite = 0, sampling = NA_real_, branch = NA_real_))
     }
     peak <- max(terms)
@@ -389,21 +453,33 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       full <- numeric(length(population$active))
       full[population$active] <- scaled
       precision <- .ordinate_precision(full, population$chain, unique(population$chain))
+      var_scale <- exp(2 * peak)
     } else if (mass < 1) {
       precision["relative"] <- branch + mass_mcse
+      var_scale <- (mass * exp(peak))^2
+    } else {
+      var_scale <- exp(2 * peak)
     }
     sampling <- if (size == n) 0 else sqrt((1 - size / n) * stats::var(scaled) / size) / mean(scaled)
-    c(ordinate = exp(log_value), log_ordinate = log_value, precision,
+    c(ordinate = exp(log_value), log_ordinate = log_value,
+      relative = unname(precision["relative"]), ess = unname(precision["ess"]),
+      batch_var = unname(precision["batch_var"]) * var_scale,
+      between_var = unname(precision["between_var"]) * var_scale,
       share = max(scaled) / sum(scaled), finite = sum(finite), sampling = sampling, branch = branch)
-  }, numeric(8))
+  }, numeric(10))
+  quad_change <- max(c(error, extra_quad_err), na.rm = TRUE)
+  norm_err <- if (direct_only || method == "qCMDE") max(check, extra_quad_err, na.rm = TRUE) else max(check, extra_quad_err, na.rm = TRUE)
   list(values = unname(stats["ordinate", ]), log_values = unname(stats["log_ordinate", ]),
        active_mass = mass, active_mass_relative_mcse = mass_mcse, uncertainty_scope = scope,
        active_branch_relative_mcse = unname(stats["branch", ]),
        relative_mcse = unname(stats["relative", ]), ess = unname(stats["ess", ]),
+       batch_variance = unname(stats["batch_var", ]),
+       between_variance = unname(stats["between_var", ]),
        max_weight_share = unname(stats["share", ]), finite_terms = unname(stats["finite", ]),
        sampling_relative_mcse = unname(stats["sampling", ]), method = method, ids = ids[rows],
-       normalization_relative_error = check, quadrature_relative_change = max(error),
-       exact = all(closed), normalization_chart = normalization_chart, n_weight_fallbacks = fallback, normalization_points = points)
+       normalization_relative_error = norm_err, quadrature_relative_change = quad_change,
+       exact = all(closed) && !used_direct, normalization_chart = normalization_chart,
+       n_weight_fallbacks = fallback, normalization_points = points)
 }
 
 # Resolve the independent scalar coordinates of a functional without
@@ -1515,6 +1591,8 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
 bt_linear_probability <- function(model, weights, at, conditional = TRUE, event = NULL) {
   if (!is.numeric(at) || length(at) != 1L || !is.finite(at)) .ordinate_error("Expected a finite threshold.")
   states <- .linear_states(model, weights, conditional, event)
+  plan <- .linear_projection_plan(model, states$weights)
+  if (!is.null(plan)) return(.ordered_linear_probability(model, states, plan, at))
   chart <- bt_linear_coordinates(model, states$weights)
   w <- chart$weights
   ids <- names(w)
@@ -1598,6 +1676,12 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
     .ordinate_error("Expected strictly increasing thresholds.")
   }
   states <- .linear_states(model, weights, conditional, event)
+  plan <- .linear_projection_plan(model, states$weights)
+  if (!is.null(plan)) {
+    return(.ordered_linear_partition(model, states, plan, thresholds,
+                                     separate_atoms = separate_atoms,
+                                     eval_weights = eval_weights))
+  }
   chart <- bt_linear_coordinates(model, states$weights)
   w <- chart$weights
   ids <- names(w)

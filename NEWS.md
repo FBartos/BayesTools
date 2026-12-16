@@ -6,7 +6,8 @@
 - Fit ordered predictors and shared shrinkage priors and evaluate their marginal likelihoods.
 
 - Estimate marginal likelihoods with built-in normal and Warp-III bridges, including product-space bridges for gated and mixture models, and a direct JAGS likelihood for eligible models.
-- Register external `bridgesampling` S3 methods regardless of package load order.
+- Export `contr.orthonormal()`, `contr.meandif()`, `contr.independent()`, `contr.cumulative()`, and `contr.monotonic()` contrast helpers.
+- Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Select gated, factor, indicator and R-squared budget samplers when fitting a declared model.
 - Add `bt_model_add_monitors()`, `bt_reflect_kde()`, and `bt_beta_product_log_pdf()`, and expose a versioned C++20 native API (`BayesTools_api.h`) for downstream packages.
 

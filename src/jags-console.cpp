@@ -275,7 +275,7 @@ std::shared_ptr<bt::WorkingChartData> parse_working_chart(SEXP s_wc, jags::BUGSM
   if (s_wc == R_NilValue) return nullptr;
   auto wc = std::make_shared<bt::WorkingChartData>();
   const int kind_id = require_int(list_field(s_wc, "kind"), "working.kind");
-  if (kind_id < 1 || kind_id > 6) throw std::runtime_error("Invalid working chart kind");
+  if (kind_id < 1 || kind_id > 9) throw std::runtime_error("Invalid working chart kind");
   wc->kind = static_cast<bt::WorkingChartKind>(kind_id);
   const int pred_id = require_int(list_field(s_wc, "pred_mode"), "working.pred_mode");
   if (pred_id < 0 || pred_id > 1) throw std::runtime_error("Invalid working predictor mode");
@@ -358,7 +358,9 @@ std::shared_ptr<bt::WorkingChartData> parse_working_chart(SEXP s_wc, jags::BUGSM
       wc->prec_ref = bt::resolve_node_ref(bm, require_string(list_field(s_wc, "prec"), "working.prec"));
       wc->loading_ref = bt::resolve_node_ref(bm, require_string(list_field(s_wc, "loading"), "working.loading"));
       wc->membership = read_double_vec(list_field(s_wc, "membership"), "working.membership");
-      if (wc->prec_ref.len != wc->n || wc->loading_ref.len != wc->n || wc->membership.size() != wc->n) {
+      if (wc->prec_ref.len != wc->n ||
+          (wc->loading_ref.len != 1 && wc->loading_ref.len != wc->n) ||
+          wc->membership.size() != wc->n) {
         throw std::runtime_error("Mismatched cluster working chart dimensions");
       }
       break;
@@ -368,7 +370,8 @@ std::shared_ptr<bt::WorkingChartData> parse_working_chart(SEXP s_wc, jags::BUGSM
       wc->membership = read_double_vec(list_field(s_wc, "membership"), "working.membership");
       const auto block_exprs = read_string_vec(list_field(s_wc, "prec_blocks"), "working.prec_blocks");
       if (block_exprs.size() != wc->n ||
-          wc->loading_ref.len != wc->n || wc->membership.size() != wc->n) {
+          (wc->loading_ref.len != 1 && wc->loading_ref.len != wc->n) ||
+          wc->membership.size() != wc->n) {
         throw std::runtime_error("Mismatched singleton-block cluster chart dimensions");
       }
       wc->cov_blocks.reserve(block_exprs.size());
@@ -406,6 +409,93 @@ std::shared_ptr<bt::WorkingChartData> parse_working_chart(SEXP s_wc, jags::BUGSM
       if (sum_sz != wc->n) throw std::runtime_error("Working covariance blocks do not partition observations");
       break;
     }
+    case bt::WorkingChartKind::kClusterBlockCov: {
+      const auto cov_exprs = read_string_vec(list_field(s_wc, "covariance"), "working.covariance");
+      wc->block_sizes = read_int_vec(list_field(s_wc, "block_sizes"), "working.block_sizes");
+      wc->loading_ref = bt::resolve_node_ref(bm, require_string(list_field(s_wc, "loading"), "working.loading"));
+      wc->membership = read_double_vec(list_field(s_wc, "membership"), "working.membership");
+      if (cov_exprs.size() != wc->block_sizes.size() || cov_exprs.empty() ||
+          (wc->loading_ref.len != 1 && wc->loading_ref.len != wc->n) ||
+          wc->membership.size() != wc->n) {
+        throw std::runtime_error("Mismatched cluster dynamic covariance working blocks");
+      }
+      wc->cov_blocks.reserve(cov_exprs.size());
+      std::size_t sum_sz = 0;
+      for (std::size_t h = 0; h < cov_exprs.size(); ++h) {
+        if (wc->block_sizes[h] <= 0) throw std::runtime_error("Invalid covariance block size");
+        const std::size_t sz = static_cast<std::size_t>(wc->block_sizes[h]);
+        bt::NodeRef r = bt::resolve_node_ref(bm, cov_exprs[h]);
+        if (r.len != sz * sz) {
+          throw std::runtime_error("Covariance block length mismatch: " + cov_exprs[h]);
+        }
+        wc->cov_blocks.push_back(std::move(r));
+        sum_sz += sz;
+      }
+      if (sum_sz != wc->n) throw std::runtime_error("Working covariance blocks do not partition observations");
+      break;
+    }
+    case bt::WorkingChartKind::kBlockEig2: {
+      wc->block_sizes = read_int_vec(list_field(s_wc, "block_sizes"), "working.block_sizes");
+      wc->eig_has_Q = read_int_vec(list_field(s_wc, "eig_has_Q"), "working.eig_has_Q");
+      wc->eig_Q = read_double_vec(list_field(s_wc, "eig_Q"), "working.eig_Q");
+      wc->eig_lam = read_double_vec(list_field(s_wc, "eig_lam"), "working.eig_lam");
+      wc->eig_u = read_double_vec(list_field(s_wc, "eig_u"), "working.eig_u");
+      const auto a_exprs = read_string_vec(list_field(s_wc, "eig_a"), "working.eig_a");
+      const auto b_exprs = read_string_vec(list_field(s_wc, "eig_b"), "working.eig_b");
+      const std::size_t nblk = wc->block_sizes.size();
+      if (nblk == 0 || wc->eig_has_Q.size() != nblk || a_exprs.size() != nblk || b_exprs.size() != nblk ||
+          wc->eig_lam.size() != wc->n || wc->eig_u.size() != wc->n) {
+        throw std::runtime_error("Mismatched eig2 working chart dimensions");
+      }
+      std::size_t sum_sz = 0, sum_q = 0;
+      wc->eig_a_refs.reserve(nblk);
+      wc->eig_b_refs.reserve(nblk);
+      for (std::size_t h = 0; h < nblk; ++h) {
+        if (wc->block_sizes[h] <= 0) throw std::runtime_error("Invalid eig2 block size");
+        const std::size_t sz = static_cast<std::size_t>(wc->block_sizes[h]);
+        sum_sz += sz;
+        if (wc->eig_has_Q[h] != 0) sum_q += sz * sz;
+        if (a_exprs[h].empty()) {
+          wc->eig_a_refs.push_back(bt::NodeRef{});
+        } else {
+          bt::NodeRef ra = bt::resolve_node_ref(bm, a_exprs[h]);
+          if (ra.len != 1) throw std::runtime_error("Expected scalar eig2 a node: " + a_exprs[h]);
+          wc->eig_a_refs.push_back(std::move(ra));
+        }
+        if (b_exprs[h].empty()) {
+          wc->eig_b_refs.push_back(bt::NodeRef{});
+        } else {
+          bt::NodeRef rb = bt::resolve_node_ref(bm, b_exprs[h]);
+          if (rb.len != 1) throw std::runtime_error("Expected scalar eig2 b node: " + b_exprs[h]);
+          wc->eig_b_refs.push_back(std::move(rb));
+        }
+      }
+      if (sum_sz != wc->n || sum_q != wc->eig_Q.size()) {
+        throw std::runtime_error("Working eig2 blocks do not match observations or Q size");
+      }
+      break;
+    }
+    case bt::WorkingChartKind::kBlockDynamicChol: {
+      const auto chol_exprs = read_string_vec(list_field(s_wc, "covariance"), "working.covariance");
+      wc->block_sizes = read_int_vec(list_field(s_wc, "block_sizes"), "working.block_sizes");
+      if (chol_exprs.size() != wc->block_sizes.size() || chol_exprs.empty()) {
+        throw std::runtime_error("Mismatched dynamic Cholesky working blocks");
+      }
+      wc->cov_blocks.reserve(chol_exprs.size());
+      std::size_t sum_sz = 0;
+      for (std::size_t h = 0; h < chol_exprs.size(); ++h) {
+        if (wc->block_sizes[h] <= 0) throw std::runtime_error("Invalid Cholesky block size");
+        const std::size_t sz = static_cast<std::size_t>(wc->block_sizes[h]);
+        bt::NodeRef r = bt::resolve_node_ref(bm, chol_exprs[h]);
+        if (r.len != sz * (sz + 1) / 2) {
+          throw std::runtime_error("Cholesky block length mismatch: " + chol_exprs[h]);
+        }
+        wc->cov_blocks.push_back(std::move(r));
+        sum_sz += sz;
+      }
+      if (sum_sz != wc->n) throw std::runtime_error("Working Cholesky blocks do not partition observations");
+      break;
+    }
     default:
       throw std::runtime_error("Unsupported working chart kind");
   }
@@ -430,7 +520,7 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
     bt::ResolvedGroup grp;
     grp.group_id = require_int(list_field(sg, "group_id"), "group.group_id");
     const int mid = require_int(list_field(sg, "method_id"), "group.method_id");
-    if (mid < 1 || mid > 13) throw std::runtime_error("Invalid sampler method_id");
+    if (mid < 1 || mid > 14) throw std::runtime_error("Invalid sampler method_id");
     grp.method = static_cast<bt::SamplerMethod>(mid);
     grp.ns_prefix = require_string(list_field(sg, "ns_prefix"), "group.ns_prefix");
     grp.coarse = require_bool(list_field(sg, "coarse"), "group.coarse");
@@ -445,6 +535,11 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
     grp.grid_log_weight = grid[2];
     grp.max_rules = require_int(list_field(sg, "rules"), "group.rules");
     if (grp.max_rules < 3) throw std::runtime_error("Invalid sampler max rules");
+    SEXP s_ssm = list_field(sg, "scale_share_mode");
+    grp.scale_share_mode = (s_ssm != R_NilValue) ? require_int(s_ssm, "group.scale_share_mode") : -1;
+    if (grp.scale_share_mode < -1 || grp.scale_share_mode > 2) {
+      throw std::runtime_error("Invalid sampler scale_share_mode");
+    }
     grp.prior_probs = read_double_vec(list_field(sg, "prior_probs"), "group.prior_probs");
 
     SEXP s_entries = list_field(sg, "entries");
@@ -579,7 +674,8 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
       if (gp->clustered) {
         gp->loading_ref = bt::resolve_node_ref(bm, require_string(list_field(s_gauss, "loading"), "gaussian.loading"));
         gp->membership = read_double_vec(list_field(s_gauss, "membership"), "gaussian.membership");
-        if (gp->loading_ref.len != gp->n || gp->membership.size() != gp->n) {
+        if ((gp->loading_ref.len != 1 && gp->loading_ref.len != gp->n) ||
+            gp->membership.size() != gp->n) {
           throw std::runtime_error("Mismatched GaussianJoint cluster loading/membership");
         }
       }

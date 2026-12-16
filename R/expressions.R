@@ -100,7 +100,10 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
     .hypothesis_invalid("One factor must be a scalar constant.")
   }
   text <- trimws(text)
-  if (grepl("^[[:alnum:]_.:]+\\[[^][]+\\]$", text) && !grepl("[\"']", text)) return(label(text))
+  if (grepl("[\\[\\]]", text) && !grepl("[\"']", text) &&
+      grepl("^(?:[[:alpha:]_.][[:alnum:]_.]*(?:\\[[^][]+\\])?)(?::[[:alpha:]_.][[:alnum:]_.]*(?:\\[[^][]+\\])?)*$", text, perl = TRUE)) {
+    return(label(text))
+  }
   if (grepl("^[[:alnum:]_.:]+\\{[1-9][0-9]*\\}$", text)) return(label(text))
   expr <- tryCatch(parse(text = .affine_labels(text), keep.source = FALSE), error = function(e) .hypothesis_invalid("Invalid hypothesis expression."))
   if (length(expr) != 1L || grepl("#", text, fixed = TRUE)) .hypothesis_invalid("Specify a single expression on each side.")
@@ -115,14 +118,14 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
 # a named selector such as g[a=1] as an argument and drops the key.
 .affine_labels <- function(text) {
   pattern <- paste0("(\u0060[^\u0060]*\u0060)|",
-    "([[:alpha:]_.][[:alnum:]_.:]*(?:\\[[^][]+\\]|\\{[1-9][0-9]*\\}))")
-  at <- gregexpr(pattern,text,perl=TRUE)
-  tokens <- regmatches(text,at)[[1L]]
+    "([[:alpha:]_.][[:alnum:]_.]*(?:\\[[^][]+\\])?(?::[[:alpha:]_.][[:alnum:]_.]*(?:\\[[^][]+\\])?)*(?:\\{[1-9][0-9]*\\})?)")
+  at <- gregexpr(pattern, text, perl = TRUE)
+  tokens <- regmatches(text, at)[[1L]]
   if (!length(tokens)) return(text)
-  wrap <- !startsWith(tokens,"\u0060")
-  if (any(grepl("[\u0060\\\\]",tokens[wrap]))) .hypothesis_invalid("Invalid quoted selector.")
-  tokens[wrap] <- gsub("\\[(['\"])([^'\"]+)\\1\\]$","[\\2]",tokens[wrap],perl=TRUE)
-  if (any(wrap)) tokens[wrap] <- paste0("\u0060",tokens[wrap],"\u0060")
-  regmatches(text,at) <- list(tokens)
+  wrap <- !startsWith(tokens, "\u0060") & grepl("[\\[\\{]", tokens)
+  if (any(grepl("[\u0060\\\\]", tokens[wrap]))) .hypothesis_invalid("Invalid quoted selector.")
+  tokens[wrap] <- gsub("\\[(['\"])([^'\"]+)\\1\\]", "[\\2]", tokens[wrap], perl = TRUE)
+  if (any(wrap)) tokens[wrap] <- paste0("\u0060", tokens[wrap], "\u0060")
+  regmatches(text, at) <- list(tokens)
   text
 }

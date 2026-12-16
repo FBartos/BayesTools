@@ -49,7 +49,8 @@ inline void require_finite(double x) {
 struct GaussianWhitening {
   std::vector<double> y, X, unit, factor;
 
-  void apply(GaussianJointData& d, const double* block, std::size_t available) {
+  void apply(GaussianJointData& d, const double* block, std::size_t available,
+             double* extra_vec = nullptr) {
     const std::size_t n = d.n;
     y.resize(n);
     X.assign(d.X, d.X + n * d.p);
@@ -87,6 +88,7 @@ struct GaussianWhitening {
       };
       solve(y.data() + start);
       for (std::size_t j = 0; j < d.p; ++j) solve(X.data() + start + n*j);
+      if (extra_vec) solve(extra_vec + start);
       block += k*k;
       available -= k*k;
       start += k;

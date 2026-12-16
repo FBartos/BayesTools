@@ -22,8 +22,12 @@
       .model_stop("Invalid fixed-design gate chart predictor.")
     }
   }
-  if (!is.null(w$blocks) && (!is.null(w$loading) || !is.null(w$prec_blocks))) {
-    .model_stop("Block covariance gate chart cannot also specify cluster loading or prec_blocks.")
+  if (!is.null(w$blocks) && !is.null(w$prec_blocks)) {
+    .model_stop("Block covariance gate chart cannot also specify prec_blocks.")
+  }
+  if (!is.null(w$blocks) && !is.null(w$loading) &&
+      (!is.null(w$eig2) || is.matrix(w$covariance) || isTRUE(w$cholesky))) {
+    .model_stop("Cluster block covariance gate chart requires dynamic full covariance blocks.")
   }
   if ((!is.null(w$loading) || !is.null(w$prec_blocks)) && !is.null(w$se)) {
     .model_stop("Cluster gate chart cannot also specify scalar SE.")
@@ -47,15 +51,36 @@
       base$fixed_design_X <- as.numeric(w$fixed_design$X[rows, , drop = FALSE])
     }
     base$rows <- as.integer(rows)
-    if (is.matrix(w$covariance)) {
+    if (!is.null(w$eig2)) {
+      e2 <- w$eig2
+      base$kind <- 7L
+      base$block_sizes <- as.integer(lengths(w$blocks))
+      base$eig_has_Q <- as.integer(e2$has_Q)
+      base$eig_Q <- as.numeric(e2$Q)
+      base$eig_lam <- as.numeric(e2$lam)
+      base$eig_u <- as.numeric(e2$u)
+      base$eig_a <- as.character(e2$a)
+      base$eig_b <- as.character(e2$b)
+    } else if (is.matrix(w$covariance)) {
       if (length(w$blocks) != 1L || nrow(w$covariance) != length(rows)) {
         .model_stop("Invalid fixed covariance.")
       }
       base$kind <- 5L
       base$fixed_chol <- c(-as.numeric(length(rows)), as.numeric(t(chol(w$covariance))))
+    } else if (!is.null(w$loading)) {
+      if (length(w$blocks) != length(w$covariance)) .model_stop("Missing covariance declaration.")
+      if (is.null(w$membership) || length(w$membership) != length(w$y) ||
+          !all(vapply(w$blocks, function(r) length(unique(w$membership[r])) == 1L, logical(1)))) {
+        .model_stop("Cluster block covariance blocks must lie inside a single cluster.")
+      }
+      base$kind <- 9L
+      base$covariance <- as.character(w$covariance)
+      base$block_sizes <- as.integer(lengths(w$blocks))
+      base$loading <- as.character(w$loading)
+      base$membership <- as.numeric(w$membership[rows])
     } else {
       if (length(w$blocks) != length(w$covariance)) .model_stop("Missing covariance declaration.")
-      base$kind <- 6L
+      base$kind <- if (isTRUE(w$cholesky)) 8L else 6L
       base$covariance <- as.character(w$covariance)
       base$block_sizes <- as.integer(lengths(w$blocks))
     }
@@ -150,7 +175,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   fields <- as.list.environment(model, all.names = TRUE)
   methods <- c("GatedSlice", "FactorSlice", "CorrectedSlice", "CorrectedBlock", "GatedCorrectedBlock",
                "ScreenedFinite", "FiniteReadout", "GaussianJoint", "IndependentBiasJoint",
-               "LocationBlock", "JointCluster", "LocationScale", "R2Orbit")
+               "LocationBlock", "JointCluster", "LocationScale", "R2Orbit", "EllipticalSlice")
   roles <- c("intercept", "coefficient", "scale", "parameter", "indicator", "branch",
              "bias_slope", "weight", "innovation")
 
@@ -280,6 +305,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       min_acceptance = as.numeric(min_acceptance),
       grid = as.numeric(grid),
       rules = as.integer(rules),
+      scale_share_mode = as.integer(if (is.null(group$scale_share_mode)) -1L else group$scale_share_mode),
       prior_probs = as.numeric(group_prior_probs),
       entries = group_entries,
       gaussian = gauss_spec

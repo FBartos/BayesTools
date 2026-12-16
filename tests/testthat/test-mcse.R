@@ -31,5 +31,7 @@ test_that("a mean ESS cap keeps the contribution variance in its original units"
   p <- .ordinate_precision(x, chain, 1:2)
   expect_equal(unname(p["relative"]), .05 / .15)
   expect_equal(unname(p["ess"]), stats::var(x) / .05^2)
-  expect_equal(.ordinate_precision(x * 12, chain, 1:2), p)
+  p12 <- .ordinate_precision(x * 12, chain, 1:2)
+  expect_equal(p12[c("relative", "ess")], p[c("relative", "ess")])
+  expect_equal(p12[c("batch_var", "between_var")], p[c("batch_var", "between_var")] * 12^2)
 })
