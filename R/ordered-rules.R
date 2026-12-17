@@ -69,7 +69,8 @@
 }
 
 bt_gl_rule <- function(n) {
-  if (!is.numeric(n) || length(n) != 1L || !is.finite(n) || n < 1 || n != floor(n)) {
+  if (!is.numeric(n) || length(n) != 1L || !is.finite(n) ||
+      n < 1 || n > .Machine$integer.max || n != floor(n)) {
     .ordinate_error("Supply a positive integer Gauss-Legendre rule order.")
   }
   .ordered_gl_rule(as.integer(n))
@@ -194,12 +195,22 @@ bt_gl_rule <- function(n) {
   w_ok <- w[ok]
   target_mass <- if (lo <= 0 && hi >= 1) {
     1
-  } else if (hi <= 0.5) {
-    stats::pbeta(hi, A, B) - stats::pbeta(lo, A, B)
-  } else if (lo >= 0.5) {
-    stats::pbeta(lo, A, B, lower.tail = FALSE) - stats::pbeta(hi, A, B, lower.tail = FALSE)
   } else {
-    1 - stats::pbeta(lo, A, B) - stats::pbeta(hi, A, B, lower.tail = FALSE)
+    p_lo <- stats::pbeta(lo, A, B)
+    if (p_lo >= 0.5) {
+      lp_lo <- stats::pbeta(lo, A, B, lower.tail = FALSE, log.p = TRUE)
+      lp_hi <- stats::pbeta(hi, A, B, lower.tail = FALSE, log.p = TRUE)
+      if (!is.finite(lp_lo)) 0 else if (!is.finite(lp_hi)) exp(lp_lo) else exp(lp_lo) * (-expm1(lp_hi - lp_lo))
+    } else {
+      p_hi <- stats::pbeta(hi, A, B)
+      if (p_hi <= 0.5) {
+        lp_lo <- stats::pbeta(lo, A, B, log.p = TRUE)
+        lp_hi <- stats::pbeta(hi, A, B, log.p = TRUE)
+        if (!is.finite(lp_hi)) 0 else if (!is.finite(lp_lo)) exp(lp_hi) else exp(lp_hi) * (-expm1(lp_lo - lp_hi))
+      } else {
+        1 - p_lo - stats::pbeta(hi, A, B, lower.tail = FALSE)
+      }
+    }
   }
   list(u = u[ok], w = w_ok, log_u = lu[ok], log_1mu = l1[ok],
        mass_error = abs(sum(w_ok) - target_mass))
@@ -218,8 +229,15 @@ bt_beta_quad_nodes <- function(A, B, extra = numeric(0), lo = 0, hi = 1, n_gl = 
     .ordinate_error("Supply valid sub-interval bounds 0 <= lo <= hi <= 1.")
   }
   if (!is.numeric(n_gl) || length(n_gl) != 1L || !is.finite(n_gl) ||
-      n_gl < 1 || n_gl != floor(n_gl)) {
+      n_gl < 1 || n_gl > .Machine$integer.max || n_gl != floor(n_gl)) {
     .ordinate_error("Supply a positive integer Gauss-Legendre rule order.")
+  }
+  if (!is.numeric(extra) || !is.null(dim(extra)) || any(!is.finite(extra))) {
+    .ordinate_error("Supply finite numeric extra knot locations.")
+  }
+  if (!is.numeric(probs) || !is.null(dim(probs)) || any(!is.finite(probs)) ||
+      any(probs <= 0 | probs >= 1)) {
+    .ordinate_error("Supply quantile probabilities strictly inside (0, 1).")
   }
   if (!is.logical(compact) || length(compact) != 1L || is.na(compact)) {
     .ordinate_error("Supply a logical compact flag.")

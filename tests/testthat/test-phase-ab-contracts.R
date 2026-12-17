@@ -30,6 +30,10 @@ test_that("shared quadrature, exact sum, and boundary asymptotic exports work", 
   expect_equal(bt_exact_sum_prods(50000L, 50000L), 2.5e9, tolerance = 0)
   expect_error(bt_exact_sum_prods(2, c(4, 9)), class = "bt_ordinate_error")
   expect_error(bt_exact_sum_prods(1e308, 1e10), class = "bt_ordinate_error")
+  # Dekker split overflow must fail explicitly instead of silently dropping rounding terms
+  w_big <- 2^1000 * (1 + 2^-52)
+  x_sml <- 2^-896 * (1 - 2^-52)
+  expect_error(bt_exact_sum_prods(c(w_big, -2^104), c(x_sml, 1)), class = "bt_ordinate_error")
 
   # Partial sub-interval Beta quadrature reports error against P(lo <= U <= hi)
   bn_mid <- bt_beta_quad_nodes(1, 1, lo = 0.2, hi = 0.8, n_gl = 16L)
@@ -39,8 +43,15 @@ test_that("shared quadrature, exact sum, and boundary asymptotic exports work", 
   expect_equal(sum(bn_hi$w), stats::pbeta(0.6, 2, 3, lower.tail = FALSE) - stats::pbeta(0.95, 2, 3, lower.tail = FALSE),
                tolerance = 1e-13)
   expect_lt(bn_hi$mass_error, 1e-12)
+  # Deep asymmetric Beta tail interval avoids catastrophic cancellation in mass_error
+  bn_asym <- bt_beta_quad_nodes(1, 100, lo = 0.4, hi = 0.45, n_gl = 16L)
+  expect_lt(bn_asym$mass_error, 1e-30)
   expect_error(bt_beta_quad_nodes(1, 1, lo = 0.8, hi = 0.2), class = "bt_ordinate_error")
   expect_error(bt_gl_rule(0), class = "bt_ordinate_error")
+  expect_error(bt_gl_rule(2^31), class = "bt_ordinate_error")
+  expect_error(bt_beta_quad_nodes(1, 1, n_gl = 2^31), class = "bt_ordinate_error")
+  expect_error(bt_beta_quad_nodes(1, 1, extra = "a"), class = "bt_ordinate_error")
+  expect_error(bt_beta_quad_nodes(1, 1, probs = c(-0.1, 1.1)), class = "bt_ordinate_error")
 
   ig_lo <- bt_law_end_asymp(prior("invgamma", list(2, 1)), "lower")
   ln_lo <- bt_law_end_asymp(prior("lognormal", list(0, 1)), "lower")
@@ -60,6 +71,10 @@ test_that("shared quadrature, exact sum, and boundary asymptotic exports work", 
     expect_equal(as_neg$order, 2 * ord + 1)
     expect_equal(as_neg$log_c, as_pos$log_c, tolerance = 1e-12)
   }
+  m_huge <- prior("moment", list(tau = 1e308, order = 1), truncation = list(0, Inf))
+  as_huge <- bt_law_end_asymp(m_huge, "lower")
+  expect_equal(as_huge$order, 3)
+  expect_true(is.finite(as_huge$log_c))
   expect_error(bt_law_end_asymp(prior("point", list(0)), "lower"), class = "bt_ordinate_error")
 
   expect_error(bt_hypothesis_error("invalid hypothesis"), class = "BayesTools_hypothesis_statement")
@@ -116,6 +131,140 @@ test_that("parallel abort checks start with a small calibration chunk even for l
   expect_s3_class(err2, "bt_engine_sibling_abort_error")
   expect_length(native_steps, 1L)
   expect_lte(native_steps[1L], 25L)
+
+  # 3. Cross-phase 4x growth cap across adapt -> burnin (both rjags and native),
+  # plus 0-iter conjugate rjags::adapt and thin > 1 sampling calibration.
+  rjags_phase <- list(adapt = integer(), burn = integer(), sample_raw = integer())
+  rjags_iter <- 0L
+  fn_rjags2 <- get(".engine_sample", envir = asNamespace("BayesTools"))
+  env_rjags2 <- new.env(parent = environment(fn_rjags2))
+  env_rjags2[["::"]] <- function(pkg, name) {
+    p <- as.character(substitute(pkg))
+    n <- as.character(substitute(name))
+    if (p == "rjags" && n == "jags.model") {
+      return(function(...) structure(list(iter = function() rjags_iter), class = "mock_jags"))
+    }
+    if (p == "rjags" && n == "adapt") {
+      return(function(m, n.iter, ...) {
+        rjags_phase$adapt <<- c(rjags_phase$adapt, n.iter)
+        rjags_iter <<- rjags_iter + as.integer(n.iter)
+        TRUE
+      })
+    }
+    if (p == "stats" && n == "update") {
+      return(function(m, n.iter, ...) {
+        rjags_phase$burn <<- c(rjags_phase$burn, n.iter)
+        file.create(abort_file)
+        NULL
+      })
+    }
+    getExportedValue(p, n)
+  }
+  environment(fn_rjags2) <- env_rjags2
+  unlink(abort_file)
+  err3 <- tryCatch(
+    fn_rjags2("model { x ~ dnorm(0, 1) }", list(), "x", list(list()),
+              sample = 50000L, burnin = 50000L, adapt = 26L, thin = 1L,
+              silent = TRUE, sampler_plan = NULL, abort_file = abort_file),
+    error = function(e) e
+  )
+  expect_s3_class(err3, "bt_engine_sibling_abort_error")
+  expect_identical(rjags_phase$adapt, c(25L, 1L))
+  expect_length(rjags_phase$burn, 1L)
+  expect_lte(rjags_phase$burn[1L], 100L)
+
+  # 0-iter conjugate rjags::adapt (iter() unchanged) must not accelerate burn-in chunking
+  rjags_phase0 <- list(adapt = integer(), burn = integer())
+  fn_rjags0 <- get(".engine_sample", envir = asNamespace("BayesTools"))
+  env_rjags0 <- new.env(parent = environment(fn_rjags0))
+  env_rjags0[["::"]] <- function(pkg, name) {
+    p <- as.character(substitute(pkg))
+    n <- as.character(substitute(name))
+    if (p == "rjags" && n == "jags.model") {
+      return(function(...) structure(list(iter = function() 0L), class = "mock_jags"))
+    }
+    if (p == "rjags" && n == "adapt") {
+      return(function(m, n.iter, ...) { rjags_phase0$adapt <<- c(rjags_phase0$adapt, n.iter); TRUE })
+    }
+    if (p == "stats" && n == "update") {
+      return(function(m, n.iter, ...) { rjags_phase0$burn <<- c(rjags_phase0$burn, n.iter); file.create(abort_file); NULL })
+    }
+    getExportedValue(p, n)
+  }
+  environment(fn_rjags0) <- env_rjags0
+  unlink(abort_file)
+  err0 <- tryCatch(
+    fn_rjags0("model { x ~ dnorm(0, 1) }", list(), "x", list(list()),
+              sample = 50000L, burnin = 50000L, adapt = 2000L, thin = 1L,
+              silent = TRUE, sampler_plan = NULL, abort_file = abort_file),
+    error = function(e) e
+  )
+  expect_s3_class(err0, "bt_engine_sibling_abort_error")
+  expect_true(all(rjags_phase0$adapt <= 25L))
+  expect_length(rjags_phase0$burn, 1L)
+  expect_lte(rjags_phase0$burn[1L], 25L)
+
+  # Uncalibrated sampling with thin = 10 uses floor(25 / 10) = 2 draws (20 raw iters <= 25)
+  rjags_samp_raw <- integer()
+  fn_rjags_thin <- get(".engine_sample", envir = asNamespace("BayesTools"))
+  env_rjags_thin <- new.env(parent = environment(fn_rjags_thin))
+  env_rjags_thin[["::"]] <- function(pkg, name) {
+    p <- as.character(substitute(pkg))
+    n <- as.character(substitute(name))
+    if (p == "rjags" && n == "jags.model") {
+      return(function(...) structure(list(iter = function() 0L), class = "mock_jags"))
+    }
+    if (p == "rjags" && n == "adapt") return(function(m, n.iter, ...) TRUE)
+    if (p == "rjags" && n == "coda.samples") {
+      return(function(m, variable.names, n.iter, thin, ...) {
+        rjags_samp_raw <<- c(rjags_samp_raw, as.integer(n.iter))
+        file.create(abort_file)
+        list(coda::mcmc(matrix(0, nrow = as.integer(n.iter / thin), ncol = 1L, dimnames = list(NULL, "x")),
+                        start = thin, thin = thin))
+      })
+    }
+    getExportedValue(p, n)
+  }
+  environment(fn_rjags_thin) <- env_rjags_thin
+  unlink(abort_file)
+  err_thin <- tryCatch(
+    fn_rjags_thin("model { x ~ dnorm(0, 1) }", list(), "x", list(list()),
+                  sample = 1000L, burnin = 0L, adapt = 0L, thin = 10L,
+                  silent = TRUE, sampler_plan = NULL, abort_file = abort_file),
+    error = function(e) e
+  )
+  expect_s3_class(err_thin, "bt_engine_sibling_abort_error")
+  expect_length(rjags_samp_raw, 1L)
+  expect_lte(rjags_samp_raw[1L], 25L)
+
+  # Native cross-phase 4x cap across adapt = 26 -> burnin = 50000
+  native_phase <- integer()
+  fn_native2 <- get(".engine_sample_native", envir = asNamespace("BayesTools"))
+  env_native2 <- new.env(parent = environment(fn_native2))
+  env_native2[[".Call"]] <- function(sym, ...) {
+    nm <- as.character(substitute(sym))
+    args <- list(...)
+    if (identical(nm, "C_bt_jags_open")) return(list(handle = NULL, adapting = TRUE, output = ""))
+    if (identical(nm, "C_bt_jags_adapt_finish")) return(TRUE)
+    if (identical(nm, "C_bt_jags_close")) return(NULL)
+    if (identical(nm, "C_bt_jags_update")) {
+      native_phase <<- c(native_phase, as.integer(args[[2L]]))
+      if (length(native_phase) >= 3L) file.create(abort_file)
+      return(NULL)
+    }
+    stop("unexpected native call: ", nm)
+  }
+  environment(fn_native2) <- env_native2
+  unlink(abort_file)
+  err4 <- tryCatch(
+    fn_native2("model { x ~ dnorm(0, 1) }", list(), "x", list(list()),
+               sample = 50000L, burnin = 50000L, adapt = 26L, thin = 1L,
+               silent = TRUE, sampler_plan = list(), abort_file = abort_file),
+    error = function(e) e
+  )
+  expect_s3_class(err4, "bt_engine_sibling_abort_error")
+  expect_identical(native_phase[1:2], c(25L, 1L))
+  expect_lte(native_phase[3L], 100L)
 })
 
 test_that("bt_ordinate_plan supports direct and stratified plans without attribute side channels", {

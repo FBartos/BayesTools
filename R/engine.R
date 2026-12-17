@@ -238,22 +238,30 @@
     cat(sess$output)
   }
 
-  sec_per_iter <- NA_real_
-  next_adaptive_chunk <- function(rem, step, dt, min_unit = 1L, target_sec = 2.0) {
-    if (is.finite(dt) && dt > 1e-4) sec_per_iter <<- dt / step
-    if (is.finite(dt) && dt > 1e-2) {
-      est <- max(min_unit, as.integer(round(step * target_sec / dt)))
-      max(min_unit, min(rem, est, as.integer(min(as.double(rem), as.double(step) * 4))))
-    } else {
-      max(min_unit, min(rem, as.integer(min(as.double(rem), as.double(step) * 4))))
+  next_raw_step <- 25L
+  update_adaptive_state <- function(actual_raw, dt, unit = 1L, target_sec = 2.0) {
+    if (actual_raw <= 0L) return(next_raw_step)
+    cap <- as.integer(min(as.double(.Machine$integer.max),
+                          as.double(max(1L, next_raw_step)) * 4))
+    full_raw <- max(as.double(unit), floor(as.double(next_raw_step) / unit) * unit)
+    is_full <- as.double(actual_raw) >= full_raw
+    if (is.finite(dt) && dt >= 0.02) {
+      est <- max(1L, as.integer(round(actual_raw * target_sec / dt)))
+      if (dt > target_sec) {
+        next_raw_step <<- min(est, actual_raw)
+      } else if (is_full) {
+        next_raw_step <<- min(est, cap)
+      } else {
+        tail_cap <- as.integer(min(as.double(cap), as.double(actual_raw) * 4))
+        next_raw_step <<- min(est, max(next_raw_step, tail_cap))
+      }
+    } else if (is_full) {
+      next_raw_step <<- cap
     }
+    next_raw_step
   }
-  init_adaptive_chunk <- function(total, unit = 1L, target_sec = 2.0) {
-    if (is.finite(sec_per_iter) && sec_per_iter > 0) {
-      max(1L, min(total, as.integer(round(target_sec / (sec_per_iter * unit)))))
-    } else {
-      max(1L, min(total, as.integer(ceiling(25 / unit))))
-    }
+  init_adaptive_raw <- function(total_raw) {
+    max(1, min(total_raw, as.double(max(1L, next_raw_step))))
   }
 
   run_chunks <- function(total_iter, label) {
@@ -266,7 +274,7 @@
     chunk <- if (is.null(abort_file)) {
       max(1L, min(total_iter, as.integer(ceiling(total_iter / 50))))
     } else {
-      init_adaptive_chunk(total_iter, unit = 1L)
+      as.integer(init_adaptive_raw(as.double(total_iter)))
     }
     done <- 0L
     while (done < total_iter) {
@@ -275,9 +283,10 @@
       t0 <- if (!is.null(abort_file)) proc.time()[["elapsed"]] else 0
       .Call(C_bt_jags_update, sess$handle, as.integer(step))
       done <- done + step
-      if (!is.null(abort_file) && done < total_iter) {
+      if (!is.null(abort_file)) {
         dt <- proc.time()[["elapsed"]] - t0
-        chunk <- next_adaptive_chunk(total_iter - done, step, dt, min_unit = 1L)
+        next_step <- update_adaptive_state(step, dt)
+        if (done < total_iter) chunk <- max(1L, min(total_iter - done, next_step))
       }
       if (!is.null(pb)) utils::setTxtProgressBar(pb, done)
     }
@@ -382,38 +391,52 @@
         warning = function(w) .engine_error(conditionMessage(w), "monitor")
       )
     } else {
-      sec_per_iter <- NA_real_
-      init_chunk <- function(total, unit = 1L, target_sec = 2.0) {
-        if (is.finite(sec_per_iter) && sec_per_iter > 0) {
-          max(1L, min(total, as.integer(round(target_sec / (sec_per_iter * unit)))))
-        } else {
-          max(1L, min(total, as.integer(ceiling(25 / unit))))
+      next_raw_step <- 25L
+      update_state <- function(actual_raw, dt, unit = 1L, target_sec = 2.0) {
+        if (actual_raw <= 0L) return(next_raw_step)
+        cap <- as.integer(min(as.double(.Machine$integer.max),
+                              as.double(max(1L, next_raw_step)) * 4))
+        full_raw <- max(as.double(unit), floor(as.double(next_raw_step) / unit) * unit)
+        is_full <- as.double(actual_raw) >= full_raw
+        if (is.finite(dt) && dt >= 0.02) {
+          est <- max(1L, as.integer(round(actual_raw * target_sec / dt)))
+          if (dt > target_sec) {
+            next_raw_step <<- min(est, actual_raw)
+          } else if (is_full) {
+            next_raw_step <<- min(est, cap)
+          } else {
+            tail_cap <- as.integer(min(as.double(cap), as.double(actual_raw) * 4))
+            next_raw_step <<- min(est, max(next_raw_step, tail_cap))
+          }
+        } else if (is_full) {
+          next_raw_step <<- cap
         }
+        next_raw_step
       }
-      next_chunk <- function(rem, step, unit, dt, target_sec = 2.0) {
-        raw_iters <- as.double(step) * as.double(unit)
-        if (is.finite(dt) && dt > 1e-4) sec_per_iter <<- dt / raw_iters
-        if (is.finite(dt) && dt > 1e-2) {
-          est <- max(1L, as.integer(round(step * target_sec / dt)))
-          max(1L, min(rem, est, as.integer(min(as.double(rem), as.double(step) * 4))))
-        } else {
-          max(1L, min(rem, as.integer(min(as.double(rem), as.double(step) * 4))))
-        }
+      init_raw <- function(total_raw) {
+        max(1, min(total_raw, as.double(max(1L, next_raw_step))))
       }
       adapt_total <- as.integer(adapt * thin)
       if (adapt_total > 0L) {
-        chunk <- init_chunk(adapt_total, unit = 1L)
+        chunk <- as.integer(init_raw(as.double(adapt_total)))
         done <- 0L
         adapted <- TRUE
         while (done < adapt_total) {
           .engine_check_abort(abort_file)
           step <- min(chunk, adapt_total - done)
           last_chunk <- (done + step) >= adapt_total
+          iter_before <- if (is.list(model) && is.function(model$iter)) model$iter() else NA_integer_
           t0 <- proc.time()[["elapsed"]]
           adapted <- rjags::adapt(model, step, end.adaptation = last_chunk, progress.bar = "none")
-          done <- done + step
           dt <- proc.time()[["elapsed"]] - t0
-          if (!last_chunk) chunk <- next_chunk(adapt_total - done, step, 1L, dt)
+          iter_after <- if (is.list(model) && is.function(model$iter)) model$iter() else NA_integer_
+          actual <- if (is.numeric(iter_before) && length(iter_before) == 1L && is.finite(iter_before) &&
+                        is.numeric(iter_after) && length(iter_after) == 1L && is.finite(iter_after)) {
+            as.integer(max(0L, iter_after - iter_before))
+          } else step
+          done <- done + step
+          next_step <- update_state(actual, dt)
+          if (!last_chunk) chunk <- max(1L, min(adapt_total - done, next_step))
         }
       } else {
         .engine_check_abort(abort_file)
@@ -425,19 +448,21 @@
       }
       burn_total <- as.integer(burnin * thin)
       if (burn_total > 0L) {
-        chunk <- init_chunk(burn_total, unit = 1L)
+        chunk <- as.integer(init_raw(as.double(burn_total)))
         done <- 0L
         while (done < burn_total) {
           .engine_check_abort(abort_file)
           step <- min(chunk, burn_total - done)
           t0 <- proc.time()[["elapsed"]]
           stats::update(model, n.iter = step, progress.bar = "none")
-          done <- done + step
           dt <- proc.time()[["elapsed"]] - t0
-          if (done < burn_total) chunk <- next_chunk(burn_total - done, step, 1L, dt)
+          done <- done + step
+          next_step <- update_state(step, dt)
+          if (done < burn_total) chunk <- max(1L, min(burn_total - done, next_step))
         }
       }
-      chunk_draws <- init_chunk(sample, unit = thin)
+      raw_init <- init_raw(as.double(sample) * as.double(thin))
+      chunk_draws <- max(1L, min(sample, as.integer(floor(raw_init / thin))))
       done_draws <- 0L
       parts <- list()
       first_start <- NULL
@@ -450,11 +475,14 @@
                               thin = thin, na.rm = FALSE, progress.bar = "none"),
           warning = function(w) .engine_error(conditionMessage(w), "monitor")
         )
+        dt <- proc.time()[["elapsed"]] - t0
         if (is.null(first_start)) first_start <- stats::start(part[[1L]])
         parts[[length(parts) + 1L]] <- part
         done_draws <- done_draws + step_draws
-        dt <- proc.time()[["elapsed"]] - t0
-        if (done_draws < sample) chunk_draws <- next_chunk(sample - done_draws, step_draws, thin, dt)
+        next_raw <- update_state(as.integer(step_draws * thin), dt, unit = thin)
+        if (done_draws < sample) {
+          chunk_draws <- max(1L, min(sample - done_draws, as.integer(floor(next_raw / thin))))
+        }
       }
       if (length(parts) == 1L) {
         chains <- parts[[1L]]

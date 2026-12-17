@@ -72,13 +72,18 @@
     p <- wi * xi
     if (!is.finite(p)) .ordinate_error("Exact inner product overflowed double precision.")
     cw <- split_c * wi
+    cx <- split_c * xi
+    if (!is.finite(cw) || !is.finite(cx)) {
+      .ordinate_error("Exact inner product split overflowed double precision.")
+    }
     wh <- cw - (cw - wi)
     wl <- wi - wh
-    cx <- split_c * xi
     xh <- cx - (cx - xi)
     xl <- xi - xh
     ep <- ((wh * xh - p) + wh * xl + wl * xh) + wl * xl
-    if (!is.finite(ep)) ep <- 0
+    if (!is.finite(ep)) {
+      .ordinate_error("Exact inner product split overflowed double precision.")
+    }
     e <- grow(e, ep)
     e <- grow(e, p)
   }
@@ -150,7 +155,7 @@
     tau <- law$parameters$tau
     shape <- r + 0.5
     return(list(order = 2 * r + 1,
-                log_c = -shape * log(2 * tau) - lgamma(shape) - ctx$log_mass))
+                log_c = -shape * (log(2) + log(tau)) - lgamma(shape) - ctx$log_mass))
   }
   ld <- .law_log_density(ctx, end)
   if (is.finite(ld)) return(list(order = 1, log_c = ld))
