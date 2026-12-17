@@ -382,6 +382,15 @@ struct Kernel final : jags::Sampler {
 
   // At a branch switch translate the active intercept to keep the
   // average bias-adjusted predictor constant. The change of variables
+  struct BranchFit {
+    bool ok = false;
+    Vec mode, lower, scale;
+    double log_jac = 0.0;
+    // Cluster-chart cached terms for exact innovation centering:
+    bool has_cluster = false;
+    Vec y_pre, X_pre, prec_pre, load_pre, info;
+  };
+
   // has unit Jacobian. Sample in this coordinate by exact enumeration.
   void finite(Vec& x, const ResolvedEntry& indicator, unsigned int chain, RNG& rng, Record& report,
               bt_proposal_grid_v1* active_grid = nullptr) {
@@ -467,150 +476,23 @@ struct Kernel final : jags::Sampler {
         }
       }
 
-      GaussianJointData data{
-          n, p, 0, wc.y.data(), wc.X.data(), nullptr, scratch.offset.data(),
-          mean.data(), sd.data(), group.data()};
+      Vec offset_in = scratch.offset;
       std::vector<int> innovations;
+      Vec raw_loading;
       const bool is_cluster_chart = (wc.kind == WorkingChartKind::kClusterPrec ||
                                      wc.kind == WorkingChartKind::kClusterBlock1x1 ||
                                      wc.kind == WorkingChartKind::kClusterBlockCov);
-      if (wc.kind == WorkingChartKind::kScalarPrec) {
-        wc.prec_ref.read(chain, scratch.prec);
-        for (std::size_t h = 0; h < n; ++h) scratch.prec[h] *= wc.weight[h];
-        data.precision = scratch.prec.data();
-      } else if (wc.kind == WorkingChartKind::kScalarSeSpread) {
-        scratch.prec.resize(n);
-        if (wc.use_spread) wc.spread_ref.read(chain, scratch.tmp);
-        for (std::size_t h = 0; h < n; ++h) {
-          const double sp = wc.use_spread ? (wc.spread_ref.len == 1 ? scratch.tmp[0] : scratch.tmp[h]) : 0.0;
-          const double v = wc.se[h] * wc.se[h] + sp * sp;
-          scratch.prec[h] = wc.weight[h] / v;
-        }
-        data.precision = scratch.prec.data();
-      } else if (wc.kind == WorkingChartKind::kClusterPrec) {
-        wc.prec_ref.read(chain, scratch.prec);
-        for (std::size_t h = 0; h < n; ++h) scratch.prec[h] *= wc.weight[h];
+      if (is_cluster_chart) {
         if (wc.loading_ref.len == 1) {
-          scratch.loading.assign(n, wc.loading_ref.read_scalar(chain));
-        } else {
-          wc.loading_ref.read(chain, scratch.loading);
-        }
-        data.precision = scratch.prec.data();
-      } else if (wc.kind == WorkingChartKind::kClusterBlock1x1) {
-        scratch.prec.resize(n);
-        for (std::size_t h = 0; h < n; ++h) {
-          const double v11 = wc.cov_blocks[h].read_scalar(chain);
-          scratch.prec[h] = wc.weight[h] / v11;
-        }
-        if (wc.loading_ref.len == 1) {
-          scratch.loading.assign(n, wc.loading_ref.read_scalar(chain));
-        } else {
-          wc.loading_ref.read(chain, scratch.loading);
-        }
-        data.precision = scratch.prec.data();
-      } else if (wc.kind == WorkingChartKind::kBlockFixedChol) {
-        w.whiten.apply(data, wc.fixed_chol.data(), wc.fixed_chol.size());
-      } else if (wc.kind == WorkingChartKind::kBlockDynamicCov) {
-        scratch.block.clear();
-        for (std::size_t h = 0; h < wc.cov_blocks.size(); ++h) {
-          const int sz = wc.block_sizes[h];
-          scratch.block.push_back(static_cast<double>(sz));
-          wc.cov_blocks[h].read(chain, scratch.tmp);
-          if (scratch.tmp.size() != static_cast<std::size_t>(sz) * static_cast<std::size_t>(sz)) {
-            throw std::runtime_error("Mismatched working covariance block size");
-          }
-          scratch.block.insert(scratch.block.end(), scratch.tmp.begin(), scratch.tmp.end());
-        }
-        w.whiten.apply(data, scratch.block.data(), scratch.block.size());
-      } else if (wc.kind == WorkingChartKind::kBlockEig2) {
-        w.whiten.y.resize(n);
-        w.whiten.X.assign(data.X, data.X + n * p);
-        w.whiten.unit.assign(n, 1.0);
-        for (std::size_t i = 0; i < n; ++i) w.whiten.y[i] = data.y[i] - data.offset[i];
-        std::size_t row_off = 0, q_off = 0;
-        for (std::size_t h = 0; h < wc.block_sizes.size(); ++h) {
-          const std::size_t m = static_cast<std::size_t>(wc.block_sizes[h]);
-          const double a = wc.eig_a_refs[h].len > 0 ? wc.eig_a_refs[h].read_scalar(chain) : 0.0;
-          const double b = wc.eig_b_refs[h].len > 0 ? wc.eig_b_refs[h].read_scalar(chain) : 0.0;
-          const bool has_Q = wc.eig_has_Q[h] != 0;
-          const double* Qh = has_Q ? (wc.eig_Q.data() + q_off) : nullptr;
-          if (has_Q) q_off += m * m;
-          scratch.block.resize(2 * m);
-          double* inv_sd = scratch.block.data();
-          double* ut = scratch.block.data() + m;
-          double gamma = 0.0;
-          for (std::size_t i = 0; i < m; ++i) {
-            const double dv = wc.eig_lam[row_off + i] + a;
-            if (!(dv > 0.0)) throw std::domain_error("Non-positive working variance in eig2 block.");
-            const double isd = 1.0 / std::sqrt(dv);
-            inv_sd[i] = isd;
-            const double ui = wc.eig_u[row_off + i] * isd;
-            ut[i] = ui;
-            gamma += ui * ui;
-          }
-          double alpha = 0.0;
-          if (b > 0.0 && gamma > 0.0) {
-            const double rt = std::sqrt(1.0 + b * gamma);
-            alpha = b / (rt * (1.0 + rt));
-          }
-          auto apply_vec = [&](double* v) {
-            if (has_Q) {
-              scratch.tmp.resize(m);
-              for (std::size_t j = 0; j < m; ++j) {
-                const double* col = Qh + j * m;
-                double acc = 0.0;
-                for (std::size_t i = 0; i < m; ++i) acc += col[i] * v[i];
-                scratch.tmp[j] = acc;
-              }
-              std::copy(scratch.tmp.begin(), scratch.tmp.end(), v);
-            }
-            double dot = 0.0;
-            for (std::size_t i = 0; i < m; ++i) {
-              v[i] *= inv_sd[i];
-              dot += ut[i] * v[i];
-            }
-            if (alpha > 0.0) {
-              const double coef = alpha * dot;
-              for (std::size_t i = 0; i < m; ++i) v[i] -= coef * ut[i];
-            }
-          };
-          apply_vec(w.whiten.y.data() + row_off);
-          for (std::size_t col = 0; col < p; ++col) apply_vec(w.whiten.X.data() + row_off + n * col);
-          row_off += m;
-        }
-        data.y = w.whiten.y.data();
-        data.X = w.whiten.X.data();
-        data.offset = nullptr;
-        data.precision = w.whiten.unit.data();
-      } else if (wc.kind == WorkingChartKind::kBlockDynamicChol) {
-        scratch.block.clear();
-        for (std::size_t h = 0; h < wc.cov_blocks.size(); ++h) {
-          const int sz = wc.block_sizes[h];
-          const std::size_t m = static_cast<std::size_t>(sz);
-          scratch.block.push_back(-static_cast<double>(sz));
-          wc.cov_blocks[h].read(chain, scratch.tmp);
-          if (scratch.tmp.size() != m * (m + 1) / 2) {
-            throw std::runtime_error("Mismatched working Cholesky block size");
-          }
-          const std::size_t base = scratch.block.size();
-          scratch.block.resize(base + m * m, 0.0);
-          for (std::size_t i = 0; i < m; ++i) {
-            const double* row = scratch.tmp.data() + (i * (i + 1)) / 2;
-            for (std::size_t j = 0; j <= i; ++j) {
-              scratch.block[base + i + m * j] = row[j];
-            }
-          }
-        }
-        w.whiten.apply(data, scratch.block.data(), scratch.block.size());
-      } else if (wc.kind == WorkingChartKind::kClusterBlockCov) {
-        if (wc.loading_ref.len == 1) {
-          scratch.loading.assign(n, wc.loading_ref.read_scalar(chain));
+          raw_loading.assign(n, wc.loading_ref.read_scalar(chain));
         } else {
           wc.loading_ref.read(chain, scratch.tmp);
-          scratch.loading.resize(n);
+          raw_loading.resize(n);
           for (std::size_t h = 0; h < n; ++h) {
-            const std::size_t idx = wc.rows.empty() ? h : static_cast<std::size_t>(wc.rows[h] - 1);
-            scratch.loading[h] = scratch.tmp[idx];
+            const std::size_t idx = (wc.kind == WorkingChartKind::kClusterBlockCov && !wc.rows.empty())
+                                        ? static_cast<std::size_t>(wc.rows[h] - 1)
+                                        : h;
+            raw_loading[h] = scratch.tmp[idx];
           }
         }
         for (const auto& e : entries) {
@@ -618,67 +500,40 @@ struct Kernel final : jags::Sampler {
         }
         w.clusters.initialize(wc.membership.data(), n, innovations.size());
         for (std::size_t i = 0; i < n; ++i) {
-          scratch.offset[i] -= scratch.loading[i] * x[innovations[w.clusters.owner[i]]];
+          offset_in[i] -= raw_loading[i] * x[innovations[w.clusters.owner[i]]];
         }
-        scratch.block.clear();
-        for (std::size_t h = 0; h < wc.cov_blocks.size(); ++h) {
-          const int sz = wc.block_sizes[h];
-          scratch.block.push_back(static_cast<double>(sz));
-          wc.cov_blocks[h].read(chain, scratch.tmp);
-          if (scratch.tmp.size() != static_cast<std::size_t>(sz) * static_cast<std::size_t>(sz)) {
-            throw std::runtime_error("Mismatched cluster working covariance block size");
-          }
-          scratch.block.insert(scratch.block.end(), scratch.tmp.begin(), scratch.tmp.end());
-        }
-        w.whiten.apply(data, scratch.block.data(), scratch.block.size(), scratch.loading.data());
-        data = w.clusters.integrate(data, scratch.loading.data());
-      } else {
-        throw std::runtime_error("Unknown working chart kind");
       }
-
-      if (is_cluster_chart && wc.kind != WorkingChartKind::kClusterBlockCov) {
-        for (const auto& e : entries) {
-          if (e.role == SamplerRole::kInnovation) innovations.push_back(e.start);
-        }
-        w.clusters.initialize(wc.membership.data(), n, innovations.size());
-        for (std::size_t i = 0; i < n; ++i) {
-          scratch.offset[i] -= scratch.loading[i] * x[innovations[w.clusters.owner[i]]];
-        }
-        data = w.clusters.integrate(data, scratch.loading.data());
-      }
-
-      gaussian_detail::prepare(data, w);
-      gaussian_detail::condition(data, w, w.current);
+      BranchFit bf;
+      fit_working_chart(wc, mean, sd, group, offset_in,
+                        is_cluster_chart ? &raw_loading : nullptr,
+                        innovations, chain, w, scratch, bf);
       auto& fit = w.current;
       Vec z(p);
       if (x[j] == 0.0) {
         for (std::size_t col = 0; col < p; ++col) z[col] = (x[index[col]] - mean[col]) / sd[col];
         gaussian_detail::solve_transpose(fit, z);
         for (std::size_t col = 0; col < p; ++col) {
-          moves.push_back({index[col], x[index[col]], mean[col] + w.scale[col] * (fit.mode[col] + z[col])});
+          moves.push_back({index[col], x[index[col]], mean[col] + bf.scale[col] * (fit.mode[col] + z[col])});
         }
       } else {
-        for (std::size_t col = 0; col < p; ++col) z[col] = (x[index[col]] - mean[col]) / w.scale[col] - fit.mode[col];
+        for (std::size_t col = 0; col < p; ++col) z[col] = (x[index[col]] - mean[col]) / bf.scale[col] - fit.mode[col];
         for (std::size_t col = 0; col < p; ++col) {
           double prior = 0.0;
           for (std::size_t h = col; h < p; ++h) prior += fit.lower[h * p + col] * z[h];
           moves.push_back({index[col], mean[col] + sd[col] * prior, x[index[col]]});
         }
       }
-      for (std::size_t col = 0; col < p; ++col) jacobian -= w.log_scale[col] + std::log(fit.lower[col * p + col]);
-      if (!innovations.empty()) {
-        const bool whitened_cluster = (wc.kind == WorkingChartKind::kClusterBlockCov);
-        const double* X_pre = whitened_cluster ? w.whiten.X.data() : wc.X.data();
-        const double* prec_pre = whitened_cluster ? w.whiten.unit.data() : scratch.prec.data();
+      jacobian += bf.log_jac;
+      if (bf.has_cluster) {
         Vec shift_vec(innovations.size(), 0.0);
         for (std::size_t i = 0; i < n; ++i) {
           double delta = 0.0;
-          for (std::size_t col = 0; col < p; ++col) delta += X_pre[i + col * n] * moves[col].open;
-          shift_vec[w.clusters.owner[i]] -= scratch.loading[i] * prec_pre[i] * delta;
+          for (std::size_t col = 0; col < p; ++col) delta += bf.X_pre[i + col * n] * moves[col].open;
+          shift_vec[w.clusters.owner[i]] -= bf.load_pre[i] * bf.prec_pre[i] * delta;
         }
         for (std::size_t col = 0; col < innovations.size(); ++col) {
           const int id = innovations[col];
-          const double change = shift_vec[col] / w.clusters.information[col];
+          const double change = shift_vec[col] / bf.info[col];
           moves.push_back({id, x[id] - x[j] * change, x[id] + (1.0 - x[j]) * change});
         }
       }
@@ -711,15 +566,6 @@ struct Kernel final : jags::Sampler {
     while (selected < k - 1 && u >= lp[selected]) u -= lp[selected++];
     set(first + selected);
   }
-
-  struct BranchFit {
-    bool ok = false;
-    Vec mode, lower, scale;
-    double log_jac = 0.0;
-    // Cluster-chart cached terms for exact innovation centering:
-    bool has_cluster = false;
-    Vec y_pre, X_pre, prec_pre, load_pre, info;
-  };
 
   // Condition the working Gaussian chart for a given non-slab, non-innovation
   // offset vector. Writes into `w` and `scratch` and populates `out`.

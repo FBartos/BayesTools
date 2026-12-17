@@ -63,11 +63,14 @@
     out[seq_len(k)]
   }
   e <- numeric(0)
+  ws <- as.double(ws)
+  xs <- as.double(xs)
   for (i in seq_along(ws)) {
     wi <- unname(ws[i])
     xi <- unname(xs[i])
     if (wi == 0 || xi == 0) next
     p <- wi * xi
+    if (!is.finite(p)) .ordinate_error("Exact inner product overflowed double precision.")
     cw <- split_c * wi
     wh <- cw - (cw - wi)
     wl <- wi - wh
@@ -119,7 +122,9 @@
     out[k] <- q
     e <- out[seq_len(k)]
   }
-  e[length(e)]
+  res <- e[length(e)]
+  if (!is.finite(res)) .ordinate_error("Exact inner product overflowed double precision.")
+  res
 }
 
 .conv_end_asymp <- function(law, ctx, side) {
@@ -140,14 +145,30 @@
     rate <- law$parameters$rate
     return(list(order = a, log_c = a * log(rate) - lgamma(a) - ctx$log_mass))
   }
+  if (identical(law$distribution, "moment") && end == law$parameters$location) {
+    r <- law$parameters$order
+    tau <- law$parameters$tau
+    shape <- r + 0.5
+    return(list(order = 2 * r + 1,
+                log_c = -shape * log(2 * tau) - lgamma(shape) - ctx$log_mass))
+  }
   ld <- .law_log_density(ctx, end)
   if (is.finite(ld)) return(list(order = 1, log_c = ld))
   list(order = Inf, log_c = -Inf)
 }
 
-bt_exact_sum_prods <- function(ws, xs) .exact_sum_prods(ws, xs)
+bt_exact_sum_prods <- function(ws, xs) {
+  if (!is.numeric(ws) || !is.numeric(xs) || !is.null(dim(ws)) || !is.null(dim(xs)) ||
+      length(ws) != length(xs) || any(!is.finite(ws)) || any(!is.finite(xs))) {
+    .ordinate_error("Supply equal-length finite numeric vectors.")
+  }
+  .exact_sum_prods(ws, xs)
+}
 
 bt_law_end_asymp <- function(law, side = c("lower", "upper")) {
+  if (!inherits(law, "bt_law") || identical(law$distribution, "point")) {
+    .ordinate_error("Boundary asymptotics require a continuous bt_law prior.")
+  }
   side <- match.arg(side)
   .conv_end_asymp(law, .law_context(law), side)
 }

@@ -238,6 +238,24 @@
     cat(sess$output)
   }
 
+  sec_per_iter <- NA_real_
+  next_adaptive_chunk <- function(rem, step, dt, min_unit = 1L, target_sec = 2.0) {
+    if (is.finite(dt) && dt > 1e-4) sec_per_iter <<- dt / step
+    if (is.finite(dt) && dt > 1e-2) {
+      est <- max(min_unit, as.integer(round(step * target_sec / dt)))
+      max(min_unit, min(rem, est, as.integer(min(as.double(rem), as.double(step) * 4))))
+    } else {
+      max(min_unit, min(rem, as.integer(min(as.double(rem), as.double(step) * 4))))
+    }
+  }
+  init_adaptive_chunk <- function(total, unit = 1L, target_sec = 2.0) {
+    if (is.finite(sec_per_iter) && sec_per_iter > 0) {
+      max(1L, min(total, as.integer(round(target_sec / (sec_per_iter * unit)))))
+    } else {
+      max(1L, min(total, as.integer(ceiling(25 / unit))))
+    }
+  }
+
   run_chunks <- function(total_iter, label) {
     if (total_iter <= 0L) return(invisible(NULL))
     pb <- if (!silent && total_iter > 0L) {
@@ -245,7 +263,11 @@
       utils::txtProgressBar(min = 0, max = total_iter, style = 3L)
     } else NULL
     if (!is.null(pb)) on.exit(close(pb), add = TRUE)
-    chunk <- max(1L, min(total_iter, as.integer(ceiling(total_iter / 50))))
+    chunk <- if (is.null(abort_file)) {
+      max(1L, min(total_iter, as.integer(ceiling(total_iter / 50))))
+    } else {
+      init_adaptive_chunk(total_iter, unit = 1L)
+    }
     done <- 0L
     while (done < total_iter) {
       .engine_check_abort(abort_file)
@@ -255,9 +277,7 @@
       done <- done + step
       if (!is.null(abort_file) && done < total_iter) {
         dt <- proc.time()[["elapsed"]] - t0
-        if (is.finite(dt) && dt > 2.5 && step > 1L) {
-          chunk <- max(1L, as.integer(floor(step * 2.0 / dt)))
-        }
+        chunk <- next_adaptive_chunk(total_iter - done, step, dt, min_unit = 1L)
       }
       if (!is.null(pb)) utils::setTxtProgressBar(pb, done)
     }
@@ -362,9 +382,27 @@
         warning = function(w) .engine_error(conditionMessage(w), "monitor")
       )
     } else {
+      sec_per_iter <- NA_real_
+      init_chunk <- function(total, unit = 1L, target_sec = 2.0) {
+        if (is.finite(sec_per_iter) && sec_per_iter > 0) {
+          max(1L, min(total, as.integer(round(target_sec / (sec_per_iter * unit)))))
+        } else {
+          max(1L, min(total, as.integer(ceiling(25 / unit))))
+        }
+      }
+      next_chunk <- function(rem, step, unit, dt, target_sec = 2.0) {
+        raw_iters <- as.double(step) * as.double(unit)
+        if (is.finite(dt) && dt > 1e-4) sec_per_iter <<- dt / raw_iters
+        if (is.finite(dt) && dt > 1e-2) {
+          est <- max(1L, as.integer(round(step * target_sec / dt)))
+          max(1L, min(rem, est, as.integer(min(as.double(rem), as.double(step) * 4))))
+        } else {
+          max(1L, min(rem, as.integer(min(as.double(rem), as.double(step) * 4))))
+        }
+      }
       adapt_total <- as.integer(adapt * thin)
       if (adapt_total > 0L) {
-        chunk <- max(1L, min(adapt_total, as.integer(ceiling(adapt_total / 20))))
+        chunk <- init_chunk(adapt_total, unit = 1L)
         done <- 0L
         adapted <- TRUE
         while (done < adapt_total) {
@@ -375,9 +413,7 @@
           adapted <- rjags::adapt(model, step, end.adaptation = last_chunk, progress.bar = "none")
           done <- done + step
           dt <- proc.time()[["elapsed"]] - t0
-          if (!last_chunk && is.finite(dt) && dt > 2.5 && step > 1L) {
-            chunk <- max(1L, as.integer(floor(step * 2.0 / dt)))
-          }
+          if (!last_chunk) chunk <- next_chunk(adapt_total - done, step, 1L, dt)
         }
       } else {
         .engine_check_abort(abort_file)
@@ -389,7 +425,7 @@
       }
       burn_total <- as.integer(burnin * thin)
       if (burn_total > 0L) {
-        chunk <- max(1L, min(burn_total, as.integer(ceiling(burn_total / 20))))
+        chunk <- init_chunk(burn_total, unit = 1L)
         done <- 0L
         while (done < burn_total) {
           .engine_check_abort(abort_file)
@@ -398,12 +434,10 @@
           stats::update(model, n.iter = step, progress.bar = "none")
           done <- done + step
           dt <- proc.time()[["elapsed"]] - t0
-          if (done < burn_total && is.finite(dt) && dt > 2.5 && step > 1L) {
-            chunk <- max(1L, as.integer(floor(step * 2.0 / dt)))
-          }
+          if (done < burn_total) chunk <- next_chunk(burn_total - done, step, 1L, dt)
         }
       }
-      chunk_draws <- max(1L, min(sample, as.integer(ceiling(sample / 20))))
+      chunk_draws <- init_chunk(sample, unit = thin)
       done_draws <- 0L
       parts <- list()
       first_start <- NULL
@@ -420,9 +454,7 @@
         parts[[length(parts) + 1L]] <- part
         done_draws <- done_draws + step_draws
         dt <- proc.time()[["elapsed"]] - t0
-        if (done_draws < sample && is.finite(dt) && dt > 2.5 && step_draws > 1L) {
-          chunk_draws <- max(1L, as.integer(floor(step_draws * 2.0 / dt)))
-        }
+        if (done_draws < sample) chunk_draws <- next_chunk(sample - done_draws, step_draws, thin, dt)
       }
       if (length(parts) == 1L) {
         chains <- parts[[1L]]

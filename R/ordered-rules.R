@@ -68,7 +68,12 @@
   }, numeric(1))
 }
 
-bt_gl_rule <- function(n) .ordered_gl_rule(n)
+bt_gl_rule <- function(n) {
+  if (!is.numeric(n) || length(n) != 1L || !is.finite(n) || n < 1 || n != floor(n)) {
+    .ordinate_error("Supply a positive integer Gauss-Legendre rule order.")
+  }
+  .ordered_gl_rule(as.integer(n))
+}
 
 # Build exact Gauss-Legendre quadrature nodes on (lo, hi) subset of (0, 1) for
 # U ~ Beta(A, B). On [0, 0.5] when A < 1, integrate in s = u^A space so u^(A-1) du
@@ -187,14 +192,43 @@ bt_gl_rule <- function(n) .ordered_gl_rule(n)
   l1 <- c(left$log_1mu, right$log_1mu)
   ok <- is.finite(u) & is.finite(w) & u >= 0 & u <= 1 & w > 0
   w_ok <- w[ok]
+  target_mass <- if (lo <= 0 && hi >= 1) {
+    1
+  } else if (hi <= 0.5) {
+    stats::pbeta(hi, A, B) - stats::pbeta(lo, A, B)
+  } else if (lo >= 0.5) {
+    stats::pbeta(lo, A, B, lower.tail = FALSE) - stats::pbeta(hi, A, B, lower.tail = FALSE)
+  } else {
+    1 - stats::pbeta(lo, A, B) - stats::pbeta(hi, A, B, lower.tail = FALSE)
+  }
   list(u = u[ok], w = w_ok, log_u = lu[ok], log_1mu = l1[ok],
-       mass_error = abs(sum(w_ok) - 1))
+       mass_error = abs(sum(w_ok) - target_mass))
 }
 
 bt_beta_quad_nodes <- function(A, B, extra = numeric(0), lo = 0, hi = 1, n_gl = 32L,
                                probs = c(1e-4, 1e-2, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 1 - 1e-4),
                                compact = FALSE) {
-  .beta_quad_nodes(A, B, extra = extra, lo = lo, hi = hi, n_gl = n_gl,
+  if (!is.numeric(A) || length(A) != 1L || !is.finite(A) || A <= 0 ||
+      !is.numeric(B) || length(B) != 1L || !is.finite(B) || B <= 0) {
+    .ordinate_error("Supply positive finite Beta shape parameters.")
+  }
+  if (!is.numeric(lo) || length(lo) != 1L || !is.finite(lo) ||
+      !is.numeric(hi) || length(hi) != 1L || !is.finite(hi) ||
+      lo < 0 || hi > 1 || lo > hi) {
+    .ordinate_error("Supply valid sub-interval bounds 0 <= lo <= hi <= 1.")
+  }
+  if (!is.numeric(n_gl) || length(n_gl) != 1L || !is.finite(n_gl) ||
+      n_gl < 1 || n_gl != floor(n_gl)) {
+    .ordinate_error("Supply a positive integer Gauss-Legendre rule order.")
+  }
+  if (!is.logical(compact) || length(compact) != 1L || is.na(compact)) {
+    .ordinate_error("Supply a logical compact flag.")
+  }
+  if (lo == hi) {
+    return(list(u = numeric(0), w = numeric(0), log_u = numeric(0),
+                log_1mu = numeric(0), mass_error = 0))
+  }
+  .beta_quad_nodes(A, B, extra = extra, lo = lo, hi = hi, n_gl = as.integer(n_gl),
                    probs = probs, compact = compact)
 }
 

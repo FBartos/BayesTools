@@ -26,5 +26,7 @@ bt_law_end_asymp(law, side = c("lower", "upper"))
 \item{law}{A \code{bt_law} prior object.}
 \item{side}{Boundary side, \code{"lower"} or \code{"upper"}.}
 }
-\value{Rule nodes and weights, exact inner product scalar, or leading boundary
-asymptotic \code{list(order, log_c)}.}
+\value{Rule nodes and weights (with \code{mass_error} reporting the absolute
+error \code{|sum(w) - P(lo <= U <= hi)|} for \code{bt_beta_quad_nodes()}),
+exact inner product scalar, or leading boundary asymptotic
+\code{list(order, log_c)}.}
