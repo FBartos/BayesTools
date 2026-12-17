@@ -1,6 +1,7 @@
 \name{bt_affine}
 \alias{bt_affine}
 \alias{bt_tokens}
+\alias{bt_hypothesis_error}
 \title{Parse an affine hypothesis without evaluating user code}
 \description{Separate comparison operators outside quoted labels and selectors.
 Resolve scalar arithmetic to named coordinates using domain-supplied functions.}
@@ -8,9 +9,11 @@ Resolve scalar arithmetic to named coordinates using domain-supplied functions.}
 bt_affine(text, resolve, scale = .expression_scale, add = .expression_add,
   calls = character())
 bt_tokens(statement, pattern, outside = FALSE)
+bt_hypothesis_error(message)
 }
 \arguments{
 \item{text, statement}{One character expression or hypothesis.}
+\item{message}{Character error message for a classed hypothesis statement error.}
 \item{resolve}{Function from a label to a list containing a named numeric
 vector of weights and a scalar offset.}
 \item{scale, add}{Functions for scalar multiplication and addition of

@@ -2,6 +2,8 @@
   stop(errorCondition(message, class = c("BayesTools_hypothesis_statement","bt_error"), call = NULL))
 }
 
+bt_hypothesis_error <- function(message) .hypothesis_invalid(message)
+
 # Find operators outside level selectors and quoted display labels. In
 # particular the equals sign in g:h[g=A,h=B] belongs to the selector.
 bt_tokens <- function(statement, pattern, outside = FALSE) {

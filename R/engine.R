@@ -201,8 +201,17 @@
   paste0(basename, "[", as.vector(indices), "]")
 }
 
+.engine_check_abort <- function(abort_file) {
+  if (!is.null(abort_file) && file.exists(abort_file)) {
+    stop(errorCondition("Chain aborted after a sibling chain failed.",
+                        class = c("bt_engine_sibling_abort_error", "bt_engine_error"),
+                        call = NULL))
+  }
+}
+
 .engine_sample_native <- function(program, data, monitor, initial, sample, burnin, adapt, thin,
-                                  silent, sampler_plan) {
+                                  silent, sampler_plan, abort_file = NULL) {
+  .engine_check_abort(abort_file)
   loadNamespace("rjags")
   .engine_steps(adapt, burnin, sample, thin)
   prog_file <- tempfile(fileext = ".bug")
@@ -219,6 +228,7 @@
     st[[".RNG.name"]] <- NULL
     st
   })
+  .engine_check_abort(abort_file)
   sess <- tryCatch(
     .Call(C_bt_jags_open, prog_file, data, inits_clean, rng_names, sampler_plan),
     error = function(e) .engine_error(conditionMessage(e), "backend")
@@ -238,9 +248,17 @@
     chunk <- max(1L, min(total_iter, as.integer(ceiling(total_iter / 50))))
     done <- 0L
     while (done < total_iter) {
+      .engine_check_abort(abort_file)
       step <- min(chunk, total_iter - done)
+      t0 <- if (!is.null(abort_file)) proc.time()[["elapsed"]] else 0
       .Call(C_bt_jags_update, sess$handle, as.integer(step))
       done <- done + step
+      if (!is.null(abort_file) && done < total_iter) {
+        dt <- proc.time()[["elapsed"]] - t0
+        if (is.finite(dt) && dt > 2.5 && step > 1L) {
+          chunk <- max(1L, as.integer(floor(step * 2.0 / dt)))
+        }
+      }
       if (!is.null(pb)) utils::setTxtProgressBar(pb, done)
     }
     invisible(NULL)
@@ -313,33 +331,108 @@
 }
 
 .engine_sample <- function(program, data, monitor, initial, sample, burnin, adapt, thin, silent,
-                           sampler_plan = NULL) {
+                           sampler_plan = NULL, abort_file = NULL) {
   if (!is.null(sampler_plan)) {
     return(.engine_sample_native(program, data, monitor, initial, sample, burnin, adapt, thin,
-                                 silent, sampler_plan))
+                                 silent, sampler_plan, abort_file = abort_file))
   }
+  .engine_check_abort(abort_file)
   .engine_steps(adapt, burnin, sample, thin)
   connection <- textConnection(program)
   on.exit(close(connection))
   progress <- if (silent) "none" else "text"
   n <- length(initial)
   tryCatch({
+    .engine_check_abort(abort_file)
     model <- withCallingHandlers(
       rjags::jags.model(connection, data = data, inits = initial, n.chains = n,
                         n.adapt = 0L, n.threads = 1L, quiet = silent),
       warning = function(w) .engine_error(conditionMessage(w), "backend")
     )
-    adapted <- rjags::adapt(model, adapt * thin, end.adaptation = TRUE, progress.bar = progress)
-    if (adapt > 0L && !adapted) {
-      warning(warningCondition("JAGS adaptation was incomplete.", class = "bt_engine_adaptation_warning",
-                               call = NULL))
+    if (is.null(abort_file)) {
+      adapted <- rjags::adapt(model, adapt * thin, end.adaptation = TRUE, progress.bar = progress)
+      if (adapt > 0L && !adapted) {
+        warning(warningCondition("JAGS adaptation was incomplete.", class = "bt_engine_adaptation_warning",
+                                 call = NULL))
+      }
+      if (burnin > 0L) stats::update(model, n.iter = burnin * thin, progress.bar = progress)
+      chains <- withCallingHandlers(
+        rjags::coda.samples(model, variable.names = monitor, n.iter = sample * thin,
+                            thin = thin, na.rm = FALSE, progress.bar = progress),
+        warning = function(w) .engine_error(conditionMessage(w), "monitor")
+      )
+    } else {
+      adapt_total <- as.integer(adapt * thin)
+      if (adapt_total > 0L) {
+        chunk <- max(1L, min(adapt_total, as.integer(ceiling(adapt_total / 20))))
+        done <- 0L
+        adapted <- TRUE
+        while (done < adapt_total) {
+          .engine_check_abort(abort_file)
+          step <- min(chunk, adapt_total - done)
+          last_chunk <- (done + step) >= adapt_total
+          t0 <- proc.time()[["elapsed"]]
+          adapted <- rjags::adapt(model, step, end.adaptation = last_chunk, progress.bar = "none")
+          done <- done + step
+          dt <- proc.time()[["elapsed"]] - t0
+          if (!last_chunk && is.finite(dt) && dt > 2.5 && step > 1L) {
+            chunk <- max(1L, as.integer(floor(step * 2.0 / dt)))
+          }
+        }
+      } else {
+        .engine_check_abort(abort_file)
+        adapted <- rjags::adapt(model, 0L, end.adaptation = TRUE, progress.bar = "none")
+      }
+      if (adapt > 0L && !adapted) {
+        warning(warningCondition("JAGS adaptation was incomplete.", class = "bt_engine_adaptation_warning",
+                                 call = NULL))
+      }
+      burn_total <- as.integer(burnin * thin)
+      if (burn_total > 0L) {
+        chunk <- max(1L, min(burn_total, as.integer(ceiling(burn_total / 20))))
+        done <- 0L
+        while (done < burn_total) {
+          .engine_check_abort(abort_file)
+          step <- min(chunk, burn_total - done)
+          t0 <- proc.time()[["elapsed"]]
+          stats::update(model, n.iter = step, progress.bar = "none")
+          done <- done + step
+          dt <- proc.time()[["elapsed"]] - t0
+          if (done < burn_total && is.finite(dt) && dt > 2.5 && step > 1L) {
+            chunk <- max(1L, as.integer(floor(step * 2.0 / dt)))
+          }
+        }
+      }
+      chunk_draws <- max(1L, min(sample, as.integer(ceiling(sample / 20))))
+      done_draws <- 0L
+      parts <- list()
+      first_start <- NULL
+      while (done_draws < sample) {
+        .engine_check_abort(abort_file)
+        step_draws <- min(chunk_draws, sample - done_draws)
+        t0 <- proc.time()[["elapsed"]]
+        part <- withCallingHandlers(
+          rjags::coda.samples(model, variable.names = monitor, n.iter = as.integer(step_draws * thin),
+                              thin = thin, na.rm = FALSE, progress.bar = "none"),
+          warning = function(w) .engine_error(conditionMessage(w), "monitor")
+        )
+        if (is.null(first_start)) first_start <- stats::start(part[[1L]])
+        parts[[length(parts) + 1L]] <- part
+        done_draws <- done_draws + step_draws
+        dt <- proc.time()[["elapsed"]] - t0
+        if (done_draws < sample && is.finite(dt) && dt > 2.5 && step_draws > 1L) {
+          chunk_draws <- max(1L, as.integer(floor(step_draws * 2.0 / dt)))
+        }
+      }
+      if (length(parts) == 1L) {
+        chains <- parts[[1L]]
+      } else {
+        chains <- coda::mcmc.list(lapply(seq_len(n), function(ch) {
+          mat <- do.call(rbind, lapply(parts, function(pt) as.matrix(pt[[ch]])))
+          coda::mcmc(mat, start = first_start, thin = thin)
+        }))
+      }
     }
-    if (burnin > 0L) stats::update(model, n.iter = burnin * thin, progress.bar = progress)
-    chains <- withCallingHandlers(
-      rjags::coda.samples(model, variable.names = monitor, n.iter = sample * thin,
-                          thin = thin, na.rm = FALSE, progress.bar = progress),
-      warning = function(w) .engine_error(conditionMessage(w), "monitor")
-    )
     states <- model$state(internal = TRUE)
     .engine_check_block(chains, states, n, sample, thin)
     list(chains = chains, end_state = states, adapted = adapted,
@@ -405,7 +498,9 @@
   }
   workers <- if (nzchar(worker_output)) parallel::makePSOCKcluster(count, outfile = worker_output) else
     parallel::makePSOCKcluster(count)
-  on.exit(parallel::stopCluster(workers))
+  on.exit(parallel::stopCluster(workers), add = TRUE)
+  abort_file <- tempfile("bt_abort_")
+  on.exit(unlink(abort_file), add = TRUE)
   parallel::clusterCall(workers, function(paths) { .libPaths(paths); NULL }, .libPaths())
   if (length(modules)) parallel::clusterCall(workers, .load_jags_packages, modules)
   if (!is.null(module_control)) {
@@ -413,13 +508,22 @@
   }
   raw_blocks <- parallel::parLapply(workers, initial, .single_chain_safe, program = program,
     data = data, monitor = monitor, sample = sample, burnin = burnin, adapt = adapt, thin = thin,
-    sampler_plan = sampler_plan)
+    sampler_plan = sampler_plan, abort_file = abort_file)
+  first_real <- NULL
+  first_any <- NULL
   for (i in seq_along(raw_blocks)) {
     res <- raw_blocks[[i]]
     if (!isTRUE(res$ok)) {
-      cls <- if (is.character(res$classes) && length(res$classes)) res$classes else c("bt_engine_backend_error", "bt_engine_error", "error", "condition")
-      stop(errorCondition(res$message, class = setdiff(cls, c("error", "condition")), call = NULL))
+      if (is.null(first_any)) first_any <- res
+      if (is.null(first_real) && !("bt_engine_sibling_abort_error" %in% res$classes)) {
+        first_real <- res
+      }
     }
+  }
+  if (!is.null(first_any)) {
+    err <- if (!is.null(first_real)) first_real else first_any
+    cls <- if (is.character(err$classes) && length(err$classes)) err$classes else c("bt_engine_backend_error", "bt_engine_error", "error", "condition")
+    stop(errorCondition(err$message, class = setdiff(cls, c("error", "condition")), call = NULL))
   }
   blocks <- lapply(raw_blocks, `[[`, "value")
   state <- if (!is.null(module_control)) parallel::clusterCall(workers, module_control$end, module_control$config)
@@ -443,15 +547,28 @@
        reports = if (length(reports)) reports else NULL)
 }
 
-.single_chain <- function(state, program, data, monitor, sample, burnin, adapt, thin, sampler_plan = NULL) {
+.single_chain <- function(state, program, data, monitor, sample, burnin, adapt, thin,
+                          sampler_plan = NULL, abort_file = NULL) {
   .engine_sample(program, data, monitor, list(state), sample, burnin, adapt, thin, TRUE,
-                 sampler_plan = sampler_plan)
+                 sampler_plan = sampler_plan, abort_file = abort_file)
 }
 
-.single_chain_safe <- function(state, program, data, monitor, sample, burnin, adapt, thin, sampler_plan = NULL) {
+.single_chain_safe <- function(state, program, data, monitor, sample, burnin, adapt, thin,
+                               sampler_plan = NULL, abort_file = NULL) {
+  if (!is.null(abort_file) && file.exists(abort_file)) {
+    return(list(ok = FALSE,
+                message = "Chain aborted after a sibling chain failed.",
+                classes = c("bt_engine_sibling_abort_error", "bt_engine_error", "error", "condition")))
+  }
   tryCatch(
-    list(ok = TRUE, value = .single_chain(state, program, data, monitor, sample, burnin, adapt, thin, sampler_plan)),
-    error = function(e) list(ok = FALSE, message = conditionMessage(e), classes = class(e))
+    list(ok = TRUE, value = .single_chain(state, program, data, monitor, sample, burnin, adapt, thin,
+                                          sampler_plan = sampler_plan, abort_file = abort_file)),
+    error = function(e) {
+      if (!is.null(abort_file) && !inherits(e, "bt_engine_sibling_abort_error")) {
+        try(writeLines("abort", abort_file), silent = TRUE)
+      }
+      list(ok = FALSE, message = conditionMessage(e), classes = class(e))
+    }
   )
 }
 

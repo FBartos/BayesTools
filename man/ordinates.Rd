@@ -1,5 +1,6 @@
 \name{bt_ordinate}
 \alias{bt_ordinate}
+\alias{bt_ordinate_plan}
 \alias{bt_density_control}
 \alias{bt_linear_probability}
 \alias{bt_linear_density}
@@ -15,10 +16,14 @@ joint density ratio. The prior contrast calculation uses declared laws and
 gate probabilities.
 }
 \usage{
+bt_ordinate_plan(x, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
+  lower = -Inf, upper = Inf, inverse = NULL, direct = FALSE, stratum = NULL,
+  normalization_chart = "tangent")
+
 bt_ordinate(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
   lower = -Inf, upper = Inf, chain = rep(1L, length(x)), ids = seq_along(x),
   method = "qCMDE", control = NULL, population = NULL, inverse = NULL,
-  normalization_chart = "tangent")
+  normalization_chart = "tangent", direct = FALSE, stratum = NULL)
 
 bt_density_control(method = "qCMDE", control = NULL)
 
@@ -34,7 +39,8 @@ bt_linear_partition(model, weights, thresholds, conditional = TRUE,
   event = NULL, separate_atoms = FALSE, eval_weights = NULL)
 }
 \arguments{
-\item{x}{Focal values from the continuous branch of the selected population.}
+\item{x}{Focal values from the continuous branch of the selected population,
+or a \code{bt_ordinate_plan} object passed to \code{bt_ordinate()}.}
 \item{at}{Finite coordinates for the ordinate, or one finite threshold for the prior.}
 \item{thresholds}{Strictly increasing finite numeric thresholds partitioning the scalar axis.}
 \item{log_kernel}{Function of two paired vectors, row numbers in \code{x}
@@ -56,6 +62,11 @@ describe precision and display requests for use by callers.}
 \item{normalization_chart}{Use \code{"tangent"} for general integrands or
 \code{"logistic"} to map the full support of log-link slopes without
 exponentiating very large candidate values in the outer panels.}
+\item{direct}{Logical scalar or per-draw mask indicating rows whose
+\code{inverse} supplies normalized \code{log_density} directly, bypassing
+row-kernel normalization and IWMDE proposal weighting.}
+\item{stratum}{Optional per-draw stratum identifier vector used to group
+disjoint branch scales during numerical normalization and IWMDE proposal fitting.}
 \item{inverse}{Optional function of row indices and evaluation values for
 a conditional, one-to-one transformation. Return a list of the corresponding
 original coordinates (\code{value}) and log absolute inverse derivative
@@ -98,6 +109,7 @@ finite-population subsampling error is not added a second time.
 }
 \value{
 \code{bt_density_control()} returns validated settings.
+\code{bt_ordinate_plan()} returns a validated \code{bt_ordinate_plan} object.
 \code{bt_linear_coordinates()} returns weights on scalar coordinates,
 their prior and null laws, groups and ordered unit declarations. Ordered
 totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
