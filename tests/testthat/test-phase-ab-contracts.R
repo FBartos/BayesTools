@@ -397,6 +397,45 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     expect_equal(unname(ord_bi$values), c(exact_bi, exact_bi), tolerance = 1e-3, info = paste("sd =", sd_bi))
     expect_lt(ord_bi$normalization_relative_error, 0.005)
   }
+
+  # Unequal-width and unequal-weight separated bimodal mixtures (Astra R2 P1 #1 & Fable R2 P2 #5)
+  cases_asym <- list(
+    list(w = c(0.5, 0.5), m = c(-1, 1), s = c(0.15, 0.01), n = 400L, at = 1),
+    list(w = c(0.6, 0.4), m = c(-1, 1), s = c(0.08, 0.005), n = 200L, at = 1),
+    list(w = c(0.98, 0.02), m = c(0, 1), s = c(0.02, 0.02), n = 500L, at = 1)
+  )
+  for (cc in cases_asym) {
+    set.seed(814L)
+    n1 <- as.integer(round(cc$n * cc$w[1L]))
+    n2 <- cc$n - n1
+    x_a <- c(stats::rnorm(n1, cc$m[1L], cc$s[1L]), stats::rnorm(n2, cc$m[2L], cc$s[2L]))
+    ch_a <- rep(1:2, length.out = cc$n)
+    lk_a <- function(rows, val) {
+      a1 <- stats::dnorm(val, cc$m[1L], cc$s[1L], log = TRUE) + log(cc$w[1L])
+      a2 <- stats::dnorm(val, cc$m[2L], cc$s[2L], log = TRUE) + log(cc$w[2L])
+      mx <- pmax(a1, a2)
+      mx + log(exp(a1 - mx) + exp(a2 - mx))
+    }
+    pl_a <- bt_ordinate_plan(x = x_a, log_kernel = lk_a, lower = -Inf, upper = Inf)
+    ord_a <- bt_ordinate(pl_a, at = cc$at, chain = ch_a, ids = seq_len(cc$n), method = "qCMDE")
+    ex_a <- cc$w[1L] * stats::dnorm(cc$at, cc$m[1L], cc$s[1L]) +
+      cc$w[2L] * stats::dnorm(cc$at, cc$m[2L], cc$s[2L])
+    expect_equal(unname(ord_a$values), ex_a, tolerance = 1e-3)
+    expect_lt(ord_a$normalization_relative_error, 1e-3)
+  }
+
+  # Varying-sd unimodal rows must not suffer false mass-drop vetoes (Fable R2 P2 #1)
+  set.seed(815L)
+  n_v <- 600L
+  sd_v <- exp(stats::rnorm(n_v, 0, 2.2))
+  x_v <- stats::rnorm(n_v, 0, sd_v)
+  ch_v <- rep(1:2, length.out = n_v)
+  lk_v <- function(rows, val) stats::dnorm(val, 0, sd_v[rows], log = TRUE)
+  pl_v <- bt_ordinate_plan(x = x_v, log_kernel = lk_v, lower = -Inf, upper = Inf)
+  ord_v <- bt_ordinate(pl_v, at = 0, chain = ch_v, ids = seq_len(n_v), method = "qCMDE",
+                       control = list(samples = Inf))
+  expect_lt(ord_v$normalization_relative_error, 0.025)
+  expect_equal(unname(ord_v$values), mean(stats::dnorm(0, 0, sd_v)), tolerance = 1e-4)
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {

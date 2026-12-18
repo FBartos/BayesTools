@@ -158,10 +158,87 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       x_pool <- if (is.null(stratum)) x[!direct_mask] else x[!direct_mask & stratum == st_val]
       scale <- stats::sd(x_pool)
       if (!is.finite(scale) || scale <= 0) .ordinate_error("Continuous target has no usable spread.")
-      normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart, method = method)
-      lm_r <- normalized$log_mass
-      err_r <- normalized$error
-      points <- max(points, normalized$points)
+      # Detect separated concentrations in x_pool (empty interior gaps > 0.5 * scale
+      # separating clusters with at least min_side draws each) so multimodal
+      # densities with unequal widths or weights integrate every mode on its own scale.
+      cluster_cuts <- numeric(0)
+      if (length(x_pool) >= 6L) {
+        xs <- sort(x_pool)
+        gaps <- diff(xs)
+        cand_g <- which(gaps > 0.5 * scale)
+        if (length(cand_g)) {
+          min_side <- max(3L, as.integer(floor(0.005 * length(xs))))
+          kept <- integer(0)
+          prev_end <- 0L
+          n_xs <- length(xs)
+          for (g in cand_g) {
+            if ((g - prev_end) >= min_side && (n_xs - g) >= min_side) {
+              kept <- c(kept, g)
+              prev_end <- g
+              if (length(kept) >= 7L) break
+            }
+          }
+          if (length(kept)) cluster_cuts <- 0.5 * (xs[kept] + xs[kept + 1L])
+        }
+      }
+      if (length(cluster_cuts)) {
+        m_r <- length(r)
+        edges <- c(-Inf, cluster_cuts, Inf)
+        n_cl <- length(edges) - 1L
+        lm_parts <- matrix(-Inf, m_r, n_cl)
+        err_parts <- matrix(0, m_r, n_cl)
+        for (cl in seq_len(n_cl)) {
+          lo_cl <- pmax(lower[r], edges[cl])
+          hi_cl <- pmin(upper[r], edges[cl + 1L])
+          ok_cl <- which(hi_cl > lo_cl)
+          if (!length(ok_cl)) next
+          x_cl <- x_pool[x_pool > edges[cl] & x_pool < edges[cl + 1L]]
+          c_cl <- stats::median(x_cl)
+          sd_cl <- stats::sd(x_cl)
+          s_cl <- if (is.finite(sd_cl) && sd_cl > 0) max(1e-6 * scale, min(scale, sd_cl)) else scale
+          res_cl <- .ordinate_integrate(
+            kernel, r[ok_cl], rep(c_cl, length(ok_cl)), rep(s_cl, length(ok_cl)),
+            lo_cl[ok_cl], hi_cl[ok_cl], control, normalization_chart,
+            method = method, allow_zero = TRUE
+          )
+          lm_parts[ok_cl, cl] <- res_cl$log_mass
+          err_parts[ok_cl, cl] <- res_cl$error
+          points <- max(points, res_cl$points)
+        }
+        m_top <- apply(lm_parts, 1L, max)
+        ok_top <- is.finite(m_top)
+        w_mat <- matrix(0, m_r, n_cl)
+        if (any(ok_top)) {
+          fin_p <- is.finite(lm_parts) & ok_top
+          w_mat[fin_p] <- exp(lm_parts[fin_p] - m_top[row(lm_parts)[fin_p]])
+        }
+        w_tot <- rowSums(w_mat)
+        lm_r <- ifelse(ok_top & w_tot > 0, m_top + log(w_tot), NA_real_)
+        err_r <- rep(Inf, m_r)
+        ok_c <- is.finite(lm_r)
+        if (any(ok_c)) {
+          wt_c <- w_tot[ok_c]
+          wm_c <- w_mat[ok_c, , drop = FALSE]
+          em_c <- err_parts[ok_c, , drop = FALSE]
+          # Only propagate Inf from pieces carrying > 1e-12 share of total mass.
+          err_c <- ifelse(wm_c > 1e-12 * wt_c, wm_c * em_c, wm_c)
+          err_r[ok_c] <- rowSums(err_c) / wt_c
+        }
+        if (any(!is.finite(lm_r))) {
+          # Fall back to standard global pass for any row that saw zero mass across clusters.
+          miss <- which(!is.finite(lm_r))
+          fb <- .ordinate_integrate(kernel, r[miss], x[r[miss]], rep(scale, length(miss)),
+                                    lower[r[miss]], upper[r[miss]], control, normalization_chart, method = method)
+          lm_r[miss] <- fb$log_mass
+          err_r[miss] <- fb$error
+          points <- max(points, fb$points)
+        }
+      } else {
+        normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart, method = method)
+        lm_r <- normalized$log_mass
+        err_r <- normalized$error
+        points <- max(points, normalized$points)
+      }
       # Tail draws far from the marginal bulk or near a sharp conditional peak
       # (e.g. tau | retained random effects near 0) can compress the peak into a
       # tiny fraction of the tangent/logistic chart; adaptively retry only flagged
@@ -170,32 +247,43 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       bad <- which(!is.finite(err_r) | err_r >= 0.025)
       if (length(bad)) {
         med <- stats::median(x_pool)
-        max_lm <- ifelse(is.finite(lm_r) & is.finite(err_r) & err_r < 0.25, lm_r, -Inf)
+        init_res <- is.finite(lm_r) & is.finite(err_r) & err_r < 0.25
+        max_lm <- ifelse(init_res, lm_r, -Inf)
+        max_lm_err <- ifelse(init_res, err_r, Inf)
         update_best <- function(idx, cand_lm, cand_err) {
           fin_cand <- is.finite(cand_lm)
           if (!any(fin_cand)) return(invisible(NULL))
-          # Track the largest mass seen by any reasonably resolved chart (err < 0.25)
-          # so an unresolved single-node overestimate cannot block a valid retry,
-          # while a candidate that drops a resolved mode cannot win silently.
+          # Track the largest mass seen by a reasonably resolved chart together
+          # with its own error bound, so a coarse overestimate cannot veto a
+          # tighter retry while a drop exceeding combined bounds is flagged.
           seen_hi <- max_lm[idx]
-          mass_drop <- fin_cand & is.finite(seen_hi) & (cand_lm < seen_hi - 1e-3)
+          seen_err <- max_lm_err[idx]
+          cand_e_fin <- ifelse(is.finite(cand_err), cand_err, 0)
+          tol_drop <- pmax(1e-3, 1.5 * (seen_err + cand_e_fin))
+          mass_drop <- fin_cand & is.finite(seen_hi) & (cand_lm < seen_hi - tol_drop)
           eff_err <- cand_err
           if (any(mass_drop)) {
             eff_err[mass_drop] <- pmax(eff_err[mass_drop], abs(expm1(seen_hi[mass_drop] - cand_lm[mass_drop])))
           }
           resolved_cand <- fin_cand & is.finite(cand_err) & cand_err < 0.25
-          if (any(resolved_cand)) {
-            max_lm[idx[resolved_cand]] <<- pmax(max_lm[idx[resolved_cand]], cand_lm[resolved_cand])
-          }
           better <- fin_cand & !mass_drop &
             ((!is.finite(err_r[idx]) & is.finite(eff_err)) | (eff_err < err_r[idx]))
           if (any(better)) {
             lm_r[idx[better]] <<- cand_lm[better]
             err_r[idx[better]] <<- eff_err[better]
           }
+          # Update resolved-mass tracker: adopt higher resolved mass, or tighten
+          # the reference when a lower-error candidate beats it within tolerance.
+          upd_hi <- resolved_cand & (!is.finite(seen_hi) | cand_lm > seen_hi |
+                                       (better & cand_err < seen_err))
+          if (any(upd_hi)) {
+            max_lm[idx[upd_hi]] <<- cand_lm[upd_hi]
+            max_lm_err[idx[upd_hi]] <<- cand_err[upd_hi]
+          }
           # If a newly resolved chart uncovers strictly more mass than the current
-          # estimate, reflect that discrepancy in its error bound.
-          mass_gain <- resolved_cand & is.finite(lm_r[idx]) & (cand_lm > lm_r[idx] + 1e-3) & !better
+          # estimate beyond combined error bounds, reflect that discrepancy.
+          cur_tol <- pmax(1e-3, 1.5 * (ifelse(is.finite(err_r[idx]), err_r[idx], 0) + cand_e_fin))
+          mass_gain <- resolved_cand & is.finite(lm_r[idx]) & (cand_lm > lm_r[idx] + cur_tol) & !better
           if (any(mass_gain)) {
             disc <- abs(expm1(cand_lm[mass_gain] - lm_r[idx[mass_gain]]))
             err_r[idx[mass_gain]] <<- pmax(err_r[idx[mass_gain]], disc)
@@ -209,6 +297,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             error = function(e) NULL
           )
           if (is.null(res)) return(invisible(NULL))
+          points <<- max(points, res$points)
           update_best(idx, res$log_mass, res$error)
         }
         wide_sc <- pmax(scale, abs(x[r[bad]] - med))
@@ -279,6 +368,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               error = function(e) NULL
             )
             if (is.null(res_m)) return(invisible(NULL))
+            points <<- max(points, res_m$points)
             lm_l <- rep(-Inf, m_b); err_l <- numeric(m_b)
             lm_u <- rep(-Inf, m_b); err_u <- numeric(m_b)
             has_l <- which(a_b > lo_b)
@@ -306,6 +396,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                 error = function(e) NULL
               )
               if (is.null(res_l)) return(invisible(NULL))
+              points <<- max(points, res_l$points)
               lm_l[has_l] <- res_l$log_mass
               err_l[has_l] <- res_l$error
             }
@@ -334,6 +425,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                 error = function(e) NULL
               )
               if (is.null(res_u)) return(invisible(NULL))
+              points <<- max(points, res_u$points)
               lm_u[has_u] <- res_u$log_mass
               err_u[has_u] <- res_u$error
             }

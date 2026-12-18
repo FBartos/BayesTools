@@ -299,7 +299,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       verify <- which(is.finite(fine$error) & fine$error < 0.025 & jump_fine >= 0.01)
       if (length(verify)) {
         v_idx <- refine2[verify]
-        finer <- eval_panels(v_idx, min(64L, 2L * panels_fine))
+        finer <- eval_panels(v_idx, min(256L, 2L * panels_fine))
         disagree <- ifelse(is.finite(finer$log_mass) & is.finite(fine$log_mass[verify]),
                            abs(expm1(finer$log_mass - fine$log_mass[verify])), Inf)
         lm[v_idx] <- finer$log_mass
