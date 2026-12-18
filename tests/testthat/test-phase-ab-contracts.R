@@ -436,6 +436,44 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
                        control = list(samples = Inf))
   expect_lt(ord_v$normalization_relative_error, 0.025)
   expect_equal(unname(ord_v$values), mean(stats::dnorm(0, 0, sd_v)), tolerance = 1e-4)
+
+  # Multi-scale 3-mode and wide-plus-embedded-spike mixtures (Astra R3 P1 #1)
+  set.seed(1L)
+  ix3 <- sample.int(3L, 300L, replace = TRUE, prob = c(0.5, 0.2, 0.3))
+  m3 <- c(-1, -0.6, 1)
+  s3 <- c(0.04, 0.005, 0.08)
+  w3 <- c(0.5, 0.2, 0.3)
+  x3 <- stats::rnorm(300L, m3[ix3], s3[ix3])
+  lk3 <- function(rows, val) {
+    a1 <- stats::dnorm(val, m3[1L], s3[1L], log = TRUE) + log(w3[1L])
+    a2 <- stats::dnorm(val, m3[2L], s3[2L], log = TRUE) + log(w3[2L])
+    a3 <- stats::dnorm(val, m3[3L], s3[3L], log = TRUE) + log(w3[3L])
+    mx <- pmax(a1, a2, a3)
+    mx + log(exp(a1 - mx) + exp(a2 - mx) + exp(a3 - mx))
+  }
+  ord3 <- bt_ordinate(bt_ordinate_plan(x = x3, log_kernel = lk3, lower = -Inf, upper = Inf),
+                      at = m3, chain = rep(1:2, length.out = 300L), ids = seq_len(300L), method = "qCMDE")
+  ex3 <- vapply(m3, function(z) sum(w3 * stats::dnorm(z, m3, s3)), numeric(1L))
+  expect_equal(unname(ord3$values), ex3, tolerance = 1e-4)
+  expect_lt(ord3$normalization_relative_error, 1e-4)
+
+  set.seed(1L)
+  ix2 <- sample.int(2L, 300L, replace = TRUE, prob = c(0.6, 0.4))
+  m2 <- c(0, 1)
+  s2 <- c(0.3, 0.001)
+  w2 <- c(0.6, 0.4)
+  x2 <- stats::rnorm(300L, m2[ix2], s2[ix2])
+  lk2 <- function(rows, val) {
+    a1 <- stats::dnorm(val, m2[1L], s2[1L], log = TRUE) + log(w2[1L])
+    a2 <- stats::dnorm(val, m2[2L], s2[2L], log = TRUE) + log(w2[2L])
+    mx <- pmax(a1, a2)
+    mx + log(exp(a1 - mx) + exp(a2 - mx))
+  }
+  ord2 <- bt_ordinate(bt_ordinate_plan(x = x2, log_kernel = lk2, lower = -Inf, upper = Inf),
+                      at = m2, chain = rep(1:2, length.out = 300L), ids = seq_len(300L), method = "qCMDE")
+  ex2 <- vapply(m2, function(z) sum(w2 * stats::dnorm(z, m2, s2)), numeric(1L))
+  expect_equal(unname(ord2$values), ex2, tolerance = 1e-3)
+  expect_lt(ord2$normalization_relative_error, 1e-3)
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {

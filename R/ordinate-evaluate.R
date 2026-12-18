@@ -158,28 +158,109 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       x_pool <- if (is.null(stratum)) x[!direct_mask] else x[!direct_mask & stratum == st_val]
       scale <- stats::sd(x_pool)
       if (!is.finite(scale) || scale <= 0) .ordinate_error("Continuous target has no usable spread.")
-      # Detect separated concentrations in x_pool (empty interior gaps > 0.5 * scale
-      # separating clusters with at least min_side draws each) so multimodal
-      # densities with unequal widths or weights integrate every mode on its own scale.
+      # Detect separated concentrations (recursive local-scale gaps > 0.5 * local SD)
+      # and sharp embedded spikes (dense >= 5% window > 50x narrower than local SD)
+      # so multi-scale and narrow-in-wide multimodal densities integrate every mode
+      # on its own local scale.
       cluster_cuts <- numeric(0)
       if (length(x_pool) >= 6L) {
         xs <- sort(x_pool)
-        gaps <- diff(xs)
-        cand_g <- which(gaps > 0.5 * scale)
-        if (length(cand_g)) {
-          min_side <- max(3L, as.integer(floor(0.005 * length(xs))))
-          kept <- integer(0)
-          prev_end <- 0L
-          n_xs <- length(xs)
-          for (g in cand_g) {
-            if ((g - prev_end) >= min_side && (n_xs - g) >= min_side) {
-              kept <- c(kept, g)
-              prev_end <- g
-              if (length(kept) >= 7L) break
+        n_xs <- length(xs)
+        min_side <- max(3L, as.integer(floor(0.005 * n_xs)))
+        segs <- list(c(1L, n_xs))
+        cuts_acc <- numeric(0)
+        for (depth in 1:4) {
+          next_segs <- list()
+          split_any <- FALSE
+          for (sg in segs) {
+            i1 <- sg[1L]
+            i2 <- sg[2L]
+            m_sg <- i2 - i1 + 1L
+            if (m_sg < 2L * min_side || length(cuts_acc) >= 10L) {
+              next_segs[[length(next_segs) + 1L]] <- sg
+              next
             }
+            x_sg <- xs[i1:i2]
+            sd_sg <- stats::sd(x_sg)
+            if (!is.finite(sd_sg) || sd_sg <= 0) {
+              next_segs[[length(next_segs) + 1L]] <- sg
+              next
+            }
+            gaps <- diff(x_sg)
+            cand_g <- which(gaps > 0.5 * sd_sg)
+            kept <- integer(0)
+            prev_end <- 0L
+            for (g in cand_g) {
+              if ((g - prev_end) >= min_side && (m_sg - g) >= min_side) {
+                kept <- c(kept, g)
+                prev_end <- g
+                if (length(cuts_acc) + length(kept) >= 10L) break
+              }
+            }
+            if (length(kept)) {
+              split_any <- TRUE
+              cuts_acc <- c(cuts_acc, 0.5 * (x_sg[kept] + x_sg[kept + 1L]))
+              starts <- c(1L, kept + 1L)
+              ends <- c(kept, m_sg)
+              for (k in seq_along(starts)) {
+                next_segs[[length(next_segs) + 1L]] <- c(i1 + starts[k] - 1L, i1 + ends[k] - 1L)
+              }
+              next
+            }
+            w_sp <- max(8L, as.integer(floor(0.05 * m_sg)))
+            if (m_sg >= 2L * w_sp + 4L && length(cuts_acc) <= 8L) {
+              spans <- x_sg[(w_sp + 1L):m_sg] - x_sg[1L:(m_sg - w_sp)]
+              k_min <- which.min(spans)
+              sp_min <- spans[k_min]
+              if (is.finite(sp_min) && sp_min > 0 && sp_min < 0.02 * sd_sg) {
+                core_lo <- k_min
+                core_hi <- k_min + w_sp
+                step_ref <- max(sp_min / w_sp, 1e-12 * sd_sg)
+                while (core_lo > 1L && (x_sg[core_lo] - x_sg[core_lo - 1L]) <= 12 * step_ref) {
+                  core_lo <- core_lo - 1L
+                }
+                while (core_hi < m_sg && (x_sg[core_hi + 1L] - x_sg[core_hi]) <= 12 * step_ref) {
+                  core_hi <- core_hi + 1L
+                }
+                sp_sd <- stats::sd(x_sg[core_lo:core_hi])
+                sp_med <- stats::median(x_sg[core_lo:core_hi])
+                if (is.finite(sp_sd) && sp_sd > 0 && sp_sd < 0.05 * sd_sg) {
+                  pad <- max(8 * sp_sd, 0.5 * (x_sg[core_hi] - x_sg[core_lo]))
+                  c_lo <- sp_med - pad
+                  c_hi <- sp_med + pad
+                  new_pts <- integer(0)
+                  added_cut <- FALSE
+                  if (core_lo > min_side && c_lo > x_sg[1L]) {
+                    cuts_acc <- c(cuts_acc, c_lo)
+                    added_cut <- TRUE
+                    new_pts <- c(new_pts, max(1L, sum(x_sg < c_lo)))
+                  }
+                  if ((m_sg - core_hi) >= min_side && c_hi < x_sg[m_sg]) {
+                    cuts_acc <- c(cuts_acc, c_hi)
+                    added_cut <- TRUE
+                    new_pts <- c(new_pts, min(m_sg - 1L, sum(x_sg <= c_hi)))
+                  }
+                  if (added_cut) {
+                    split_any <- TRUE
+                    new_pts <- sort(unique(new_pts[new_pts >= 1L & new_pts < m_sg]))
+                    if (length(new_pts)) {
+                      starts <- c(1L, new_pts + 1L)
+                      ends <- c(new_pts, m_sg)
+                      for (k in seq_along(starts)) {
+                        next_segs[[length(next_segs) + 1L]] <- c(i1 + starts[k] - 1L, i1 + ends[k] - 1L)
+                      }
+                      next
+                    }
+                  }
+                }
+              }
+            }
+            next_segs[[length(next_segs) + 1L]] <- sg
           }
-          if (length(kept)) cluster_cuts <- 0.5 * (xs[kept] + xs[kept + 1L])
+          segs <- next_segs
+          if (!split_any) break
         }
+        if (length(cuts_acc)) cluster_cuts <- sort(unique(cuts_acc))
       }
       if (length(cluster_cuts)) {
         m_r <- length(r)
@@ -192,10 +273,19 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           hi_cl <- pmin(upper[r], edges[cl + 1L])
           ok_cl <- which(hi_cl > lo_cl)
           if (!length(ok_cl)) next
-          x_cl <- x_pool[x_pool > edges[cl] & x_pool < edges[cl + 1L]]
-          c_cl <- stats::median(x_cl)
-          sd_cl <- stats::sd(x_cl)
-          s_cl <- if (is.finite(sd_cl) && sd_cl > 0) max(1e-6 * scale, min(scale, sd_cl)) else scale
+          x_cl <- x_pool[x_pool >= edges[cl] & x_pool <= edges[cl + 1L]]
+          if (length(x_cl)) {
+            c_cl <- stats::median(x_cl)
+            sd_cl <- stats::sd(x_cl)
+            s_cl <- if (is.finite(sd_cl) && sd_cl > 0) max(1e-6 * scale, min(scale, sd_cl)) else scale
+          } else {
+            c_cl <- if (is.finite(edges[cl]) && is.finite(edges[cl + 1L])) {
+              0.5 * (edges[cl] + edges[cl + 1L])
+            } else {
+              stats::median(x_pool)
+            }
+            s_cl <- scale
+          }
           res_cl <- .ordinate_integrate(
             kernel, r[ok_cl], rep(c_cl, length(ok_cl)), rep(s_cl, length(ok_cl)),
             lo_cl[ok_cl], hi_cl[ok_cl], control, normalization_chart,

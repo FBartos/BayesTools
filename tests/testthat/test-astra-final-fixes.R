@@ -191,12 +191,17 @@ test_that("R2 P1.1 & P2.1: product-space bridge catches missing levels, missing 
 })
 
 test_that("R2 P2.3, P2.6 & P2.7: bt_ordinate rejects narrow missed spike, mixture CDF/quantile round-trip matches, and 3-factor Beta product is batch-invariant", {
-  # R2 P2.3: narrow spike inside [0, 1] is NOT falsely certified
+  # R2 P2.3: narrow spike inside [0, 1] is either resolved accurately (when sampled)
+  # or rejected with non-finite error (when unsampled), never falsely certified
   set.seed(55)
   x <- ifelse(stats::rbinom(500L, 1L, 0.5) == 1L, stats::rnorm(500L, 0.018, 0.001), stats::runif(500L))
   k <- function(i, v) log1p(stats::dnorm(v, 0.018, 0.001))
   res <- bt_ordinate(x = x, at = 0.25, log_kernel = k, lower = 0, upper = 1, chain = rep(1:2, each = 250L))
-  expect_false(is.finite(res$normalization_relative_error))
+  expect_equal(unname(res$values), 0.5, tolerance = 1e-3)
+  expect_lt(res$normalization_relative_error, 1e-3)
+  res_miss <- bt_ordinate(x = stats::runif(500L), at = 0.25, log_kernel = k, lower = 0, upper = 1,
+                          chain = rep(1:2, each = 250L))
+  expect_false(is.finite(res_miss$normalization_relative_error))
 
   # R2 P2.6: compensated CDF matches quantile at every discrete jump and endpoint
   for (n in c(4L, 6L, 10L)) {
