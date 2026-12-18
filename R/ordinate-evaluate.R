@@ -158,20 +158,21 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       x_pool <- if (is.null(stratum)) x[!direct_mask] else x[!direct_mask & stratum == st_val]
       scale <- stats::sd(x_pool)
       if (!is.finite(scale) || scale <= 0) .ordinate_error("Continuous target has no usable spread.")
-      normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart)
+      normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart, method = method)
       lm_r <- normalized$log_mass
       err_r <- normalized$error
       points <- max(points, normalized$points)
-      # Tail draws far from the marginal bulk can compress the conditional peak
-      # into a tiny fraction of the tangent/logistic chart; adaptively retry only
-      # flagged rows so one tail draw does not reject an otherwise clean ordinate.
+      # Tail draws far from the marginal bulk or near a sharp conditional peak
+      # (e.g. tau | retained random effects near 0) can compress the peak into a
+      # tiny fraction of the tangent/logistic chart; adaptively retry only flagged
+      # rows so one draw does not reject an otherwise clean ordinate.
       bad <- which(!is.finite(err_r) | err_r >= 0.025)
       if (length(bad)) {
         med <- stats::median(x_pool)
         retry_one <- function(idx, center_vec, scale_vec, ctrl) {
           res <- tryCatch(
             .ordinate_integrate(kernel, r[idx], center_vec, scale_vec,
-                                lower[r[idx]], upper[r[idx]], ctrl, normalization_chart),
+                                lower[r[idx]], upper[r[idx]], ctrl, normalization_chart, method = method),
             error = function(e) NULL
           )
           if (is.null(res)) return(invisible(NULL))
@@ -191,9 +192,44 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         if (length(bad)) retry_one(bad, x[r[bad]], rep(0.25 * scale, length(bad)), control)
         bad <- which(!is.finite(err_r) | err_r >= 0.025)
         if (length(bad)) {
-          ctrl_fine <- control
-          ctrl_fine$normalization_points <- min(2048L, max(512L, 2L * as.integer(points)))
-          retry_one(bad, x[r[bad]], pmax(scale, abs(x[r[bad]] - med)), ctrl_fine)
+          # Estimate local conditional scale from 3-point curvature and distance
+          # to any finite support boundary so sharp near-boundary peaks resolve.
+          rb <- r[bad]
+          xb <- x[rb]
+          lob <- lower[rb]
+          hib <- upper[rb]
+          d_bound <- pmin(xb - lob, hib - xb)
+          h <- pmin(0.05 * scale, ifelse(is.finite(d_bound) & d_bound > 0, 0.25 * d_bound, 0.05 * scale))
+          loc_sc <- ifelse(is.finite(d_bound) & d_bound > 0 & d_bound < scale, 0.25 * d_bound, 0.02 * scale)
+          ok_h <- is.finite(h) & h > 0 & (xb - h > lob) & (xb + h < hib)
+          if (any(ok_h)) {
+            idx_h <- which(ok_h)
+            rh <- rb[idx_h]
+            xh <- xb[idx_h]
+            hh <- h[idx_h]
+            f_vals <- tryCatch(
+              kernel(c(rh, rh, rh), c(xh - hh, xh, xh + hh)),
+              error = function(e) NULL
+            )
+            if (!is.null(f_vals) && length(f_vals) == 3L * length(idx_h)) {
+              m_h <- length(idx_h)
+              curv <- -(f_vals[(2L * m_h + 1L):(3L * m_h)] - 2 * f_vals[(m_h + 1L):(2L * m_h)] + f_vals[seq_len(m_h)]) / (hh * hh)
+              use_c <- is.finite(curv) & curv > 0
+              if (any(use_c)) loc_sc[idx_h[use_c]] <- 1 / sqrt(curv[use_c])
+            }
+          }
+          loc_sc <- pmax(1e-8 * scale, pmin(scale, loc_sc))
+          retry_one(bad, xb, loc_sc, control)
+          bad <- which(!is.finite(err_r) | err_r >= 0.025)
+          if (length(bad)) {
+            ctrl_fine <- control
+            ctrl_fine$normalization_points <- min(2048L, max(512L, 2L * as.integer(points)))
+            rb2 <- r[bad]
+            xb2 <- x[rb2]
+            d2 <- pmin(xb2 - lower[rb2], upper[rb2] - xb2)
+            sc2 <- pmax(1e-8 * scale, ifelse(is.finite(d2) & d2 > 0 & d2 < scale, 0.25 * d2, pmax(scale, abs(xb2 - med))))
+            retry_one(bad, xb2, sc2, ctrl_fine)
+          }
         }
       }
       lm_all[loc_idx] <- lm_r

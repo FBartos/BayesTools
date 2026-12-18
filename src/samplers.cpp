@@ -179,11 +179,143 @@ struct Kernel final : jags::Sampler {
   std::vector<RecordPtr> reports;
   std::vector<Vec> widths;
   std::vector<int> steps;
+  // Covariance-adapted principal axes (Welford + cyclic Jacobi in Helmert
+  // tangent coordinates) learned during adaptation and frozen on adaptOff().
+  struct PcaState {
+    int n = 0;
+    Vec mean;
+    Vec m2;
+    Vec vecs;    // dof x dof, column k is eigenvector k
+    Vec pwidths; // dof
+    bool ready = false;
+  };
+  bool use_pca = false;
+  int pca_dof = 0;
+  std::vector<PcaState> pca_states;
   std::vector<GaussianJointWorkspace> workspaces;
   std::vector<ChainScratch> scratches;
   std::vector<std::unique_ptr<GraphView>> local;
   ViewPlan main_plan;
   std::vector<ViewPlan> local_plans;
+
+  bool all_continuous_active(unsigned int chain) const {
+    for (auto const& e : entries) {
+      if (e.levels == 0 && !e.active(chain)) return false;
+    }
+    return true;
+  }
+
+  void state_to_tangent(const Vec& x, Vec& u) const {
+    int pos = 0;
+    for (auto const& e : entries) {
+      if (e.levels > 0) continue;
+      const int size = static_cast<int>(e.node->length());
+      if (size == 1) {
+        u[pos++] = x[e.start];
+      } else {
+        double sum_prev = 0.0;
+        for (int k = 1; k < size; ++k) {
+          sum_prev += x[e.start + k - 1];
+          u[pos++] = (sum_prev - static_cast<double>(k) * x[e.start + k]) /
+                     std::sqrt(static_cast<double>(k) * (k + 1));
+        }
+      }
+    }
+  }
+
+  void tangent_dir_to_step(const Vec& vecs, int col, double w, Vec& d) const {
+    std::fill(d.begin(), d.end(), 0.0);
+    int pos = 0;
+    for (auto const& e : entries) {
+      if (e.levels > 0) continue;
+      const int j = e.start;
+      const int size = static_cast<int>(e.node->length());
+      if (size == 1) {
+        d[j] = w * vecs[static_cast<std::size_t>(pos++) * pca_dof + col];
+      } else {
+        for (int k = 1; k < size; ++k) {
+          const double coef = (w * vecs[static_cast<std::size_t>(pos++) * pca_dof + col]) /
+                              std::sqrt(static_cast<double>(k) * (k + 1));
+          for (int r = 0; r < k; ++r) d[j + r] += coef;
+          d[j + k] -= static_cast<double>(k) * coef;
+        }
+        double ssum = 0.0;
+        for (int r = 0; r < size - 1; ++r) ssum += d[j + r];
+        d[j + size - 1] = -ssum;
+      }
+    }
+  }
+
+  void fit_pca(PcaState& st) const {
+    const int m = pca_dof;
+    if (m < 2 || st.n < 2 * m + 10) return;
+    Vec A(static_cast<std::size_t>(m) * m, 0.0);
+    const double inv_n = 1.0 / static_cast<double>(st.n - 1);
+    double tr = 0.0;
+    for (int r = 0; r < m; ++r) {
+      for (int c = 0; c <= r; ++c) {
+        const double val = 0.5 * (st.m2[r * m + c] + st.m2[c * m + r]) * inv_n;
+        if (!std::isfinite(val)) return;
+        A[r * m + c] = val;
+        A[c * m + r] = val;
+      }
+      tr += std::max(0.0, A[r * m + r]);
+    }
+    const double ridge = 1e-10 * std::max(1.0, tr / static_cast<double>(m));
+    for (int r = 0; r < m; ++r) A[r * m + r] += ridge;
+
+    Vec V(static_cast<std::size_t>(m) * m, 0.0);
+    for (int r = 0; r < m; ++r) V[r * m + r] = 1.0;
+
+    for (int sweep = 0; sweep < 60; ++sweep) {
+      bool changed = false;
+      for (int p = 0; p < m - 1; ++p) {
+        for (int q = p + 1; q < m; ++q) {
+          const double apq = A[p * m + q];
+          const double app = A[p * m + p];
+          const double aqq = A[q * m + q];
+          if (std::abs(apq) <= 1e-14 * std::sqrt(std::max(1e-30, std::abs(app * aqq)))) continue;
+          changed = true;
+          const double tau = (aqq - app) / (2.0 * apq);
+          const double t = (tau >= 0.0 ? 1.0 : -1.0) / (std::abs(tau) + std::hypot(1.0, tau));
+          const double cs = 1.0 / std::hypot(1.0, t);
+          const double sn = t * cs;
+          A[p * m + p] = app - t * apq;
+          A[q * m + q] = aqq + t * apq;
+          A[p * m + q] = 0.0;
+          A[q * m + p] = 0.0;
+          for (int r = 0; r < m; ++r) {
+            if (r == p || r == q) continue;
+            const double arp = A[r * m + p];
+            const double arq = A[r * m + q];
+            A[r * m + p] = cs * arp - sn * arq;
+            A[p * m + r] = A[r * m + p];
+            A[r * m + q] = sn * arp + cs * arq;
+            A[q * m + r] = A[r * m + q];
+          }
+          for (int r = 0; r < m; ++r) {
+            const double vrp = V[r * m + p];
+            const double vrq = V[r * m + q];
+            V[r * m + p] = cs * vrp - sn * vrq;
+            V[r * m + q] = sn * vrp + cs * vrq;
+          }
+        }
+      }
+      if (!changed) break;
+    }
+    Vec pw(m, 1.0);
+    for (int k = 0; k < m; ++k) {
+      const double ev = A[k * m + k];
+      if (!std::isfinite(ev)) return;
+      double w = 2.5 * std::sqrt(std::max(ev, 1e-12));
+      if (w < 1e-6) w = 1e-6;
+      if (w > 1e6) w = 1e6;
+      pw[k] = w;
+    }
+    st.vecs = std::move(V);
+    st.pwidths = std::move(pw);
+    st.ready = true;
+  }
 
   Kernel(GraphView* graph, ResolvedGroup grp, const jags::Graph& model,
          const std::shared_ptr<std::vector<RecordPtr>>& collector)
@@ -218,12 +350,31 @@ struct Kernel final : jags::Sampler {
       dimension += static_cast<int>(e.node->length());
     }
     const unsigned int nch = jags::nchain(view);
+    const bool together_block = (method == SamplerMethod::kBlock ||
+                                 method == SamplerMethod::kGatedBlock ||
+                                 method == SamplerMethod::kFactor);
+    if (together_block && entries.size() > 1) {
+      int dof = 0;
+      for (auto const& e : entries) {
+        if (e.levels == 0) dof += std::max(1, static_cast<int>(e.node->length()) - 1);
+      }
+      if (dof >= 2 && dof <= 32) {
+        use_pca = true;
+        pca_dof = dof;
+      }
+    }
     const bool needs_gauss_ws = (method == SamplerMethod::kGaussian ||
                                  method == SamplerMethod::kLocation ||
                                  method == SamplerMethod::kCluster ||
                                  method == SamplerMethod::kBias);
     for (unsigned int c = 0; c < nch; ++c) {
       widths.push_back(width);
+      if (use_pca) {
+        PcaState st;
+        st.mean.assign(pca_dof, 0.0);
+        st.m2.assign(static_cast<std::size_t>(pca_dof) * pca_dof, 0.0);
+        pca_states.push_back(std::move(st));
+      }
       if (needs_gauss_ws) {
         workspaces.emplace_back();
         scratches.emplace_back();
@@ -244,7 +395,12 @@ struct Kernel final : jags::Sampler {
     return method != SamplerMethod::kGaussian && method != SamplerMethod::kReadout &&
            (method != SamplerMethod::kElliptical || corrected);
   }
-  void adaptOff() override { adapt = false; }
+  void adaptOff() override {
+    adapt = false;
+    if (use_pca) {
+      for (auto& st : pca_states) fit_pca(st);
+    }
+  }
   bool checkAdaptation() const override { return true; }
 
   // Restricted line slice with randomized finite stepping-out and
@@ -1030,8 +1186,24 @@ struct Kernel final : jags::Sampler {
         }
       }
     }
-    if (directional && simplex) directional = rng.uniform() < (sparse ? 0.1 : 0.4);
-    if (directional) {
+    const bool pca_ready = use_pca && pca_states[chain].ready && all_continuous_active(chain);
+    if (directional && pca_ready) {
+      directional = rng.uniform() < (sparse ? 0.4 : 0.8);
+    } else if (directional && simplex) {
+      directional = rng.uniform() < (sparse ? 0.1 : 0.4);
+    }
+    if (directional && pca_ready) {
+      const auto& st = pca_states[chain];
+      std::vector<int> axes_ord(pca_dof);
+      std::iota(axes_ord.begin(), axes_ord.end(), 0);
+      for (int i = pca_dof - 1; i > 0; --i) {
+        std::swap(axes_ord[i], axes_ord[static_cast<int>(rng.uniform() * (i + 1))]);
+      }
+      for (int col : axes_ord) {
+        tangent_dir_to_step(st.vecs, col, st.pwidths[col], d);
+        line(x, d, lo, hi, chain, rng, {}, nullptr, 0, active_grid);
+      }
+    } else if (directional) {
       int n = 0;
       for (auto const& e : entries) {
         if (e.active(chain)) n += std::max(1, static_cast<int>(e.node->length()) - 1);
@@ -1486,6 +1658,33 @@ struct Kernel final : jags::Sampler {
         double& w = widths[chain][j];
         const double target = std::abs(x[j] - before[j]) * 3.0;
         if (target > 0.0 && std::isfinite(target)) w += (target - w) / std::min(100, iteration + 5);
+      }
+      if (use_pca && iteration <= 5000 && all_continuous_active(chain)) {
+        auto& st = pca_states[chain];
+        Vec u(pca_dof, 0.0);
+        state_to_tangent(x, u);
+        bool finite_u = true;
+        for (double v : u) if (!std::isfinite(v)) { finite_u = false; break; }
+        if (finite_u) {
+          ++st.n;
+          const double inv_k = 1.0 / static_cast<double>(st.n);
+          Vec delta(pca_dof), delta2(pca_dof);
+          for (int r = 0; r < pca_dof; ++r) {
+            delta[r] = u[r] - st.mean[r];
+            st.mean[r] += delta[r] * inv_k;
+            delta2[r] = u[r] - st.mean[r];
+          }
+          for (int r = 0; r < pca_dof; ++r) {
+            for (int c = 0; c <= r; ++c) {
+              const double inc = delta[r] * delta2[c];
+              st.m2[r * pca_dof + c] += inc;
+              if (c != r) st.m2[c * pca_dof + r] += inc;
+            }
+          }
+          if (st.n == 100 || st.n == 250 || st.n == 500 || (st.n > 500 && st.n % 500 == 0)) {
+            fit_pca(st);
+          }
+        }
       }
       if (report.warm == 50) {
         const double rate = static_cast<double>(report.warmAccepted) / 50.0;

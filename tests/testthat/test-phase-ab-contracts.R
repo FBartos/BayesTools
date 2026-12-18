@@ -314,3 +314,101 @@ test_that("bt_ordinate_plan supports direct and stratified plans without attribu
   bad_plan <- bt_ordinate_plan(x = x, direct = TRUE, inverse = bad_inv)
   expect_error(bt_ordinate(bad_plan, at = 0), class = "bt_ordinate_error")
 })
+
+test_that("error_measures generic and bridgesampling S3 registration work on bt_bridge_result", {
+  fake_bridge <- structure(
+    list(cv = 0.012, percentage = "1%", mcse_logml = 0.012, overlap = 0.9),
+    class = "bt_bridge_result"
+  )
+  em <- error_measures(fake_bridge)
+  expect_equal(em$cv, 0.012)
+  expect_equal(em$re2, 0.012^2)
+  expect_identical(em$percentage, "1%")
+  expect_error(error_measures(fake_bridge, extra = 1), class = "bt_bridge_error")
+  # Verify external bridgesampling::error_measures S3 hook in an isolated subprocess
+  # so the main test session does not load bridgesampling.
+  if (nzchar(system.file(package = "bridgesampling"))) {
+    lp <- paste(deparse(.libPaths()), collapse = "")
+    expr <- paste(
+      sprintf(".libPaths(%s);", lp),
+      "library(BayesTools);",
+      "fb <- structure(list(cv=0.012, percentage='1%', mcse_logml=0.012, overlap=0.9), class='bt_bridge_result');",
+      "em <- bridgesampling::error_measures(fb);",
+      "stopifnot(abs(em$cv - 0.012) < 1e-12, abs(em$re2 - 0.012^2) < 1e-12)"
+    )
+    rc <- system2(file.path(R.home("bin"), "Rscript"),
+                  c("--vanilla", "-e", shQuote(expr)),
+                  stdout = FALSE, stderr = FALSE)
+    expect_identical(rc, 0L)
+  }
+})
+
+test_that("composite G7-K15 ordinate integration handles row chunking and narrow spikes", {
+  # Large row count (> chunk_size = 2048) matches exact normal density
+  set.seed(711L)
+  m <- 2500L
+  x <- stats::rnorm(m, mean = 0.3, sd = 0.7)
+  ctrl <- bt_density_control("qCMDE", list(samples = Inf))
+  lk <- function(rows, val) stats::dnorm(val, mean = 0.3, sd = 0.7, log = TRUE)
+  res <- BayesTools:::.ordinate_integrate(lk, seq_len(m), x, rep(0.7, m),
+                                          rep(-Inf, m), rep(Inf, m), ctrl, "tangent")
+  expect_equal(res$log_mass, rep(0, m), tolerance = 1e-4)
+  expect_lt(max(res$error), 1e-3)
+
+  # Narrow off-center spike triggers adaptive refinement and resolves accurately
+  lk_spike <- function(rows, val) stats::dnorm(val, mean = 0.2, sd = 0.05, log = TRUE)
+  res_sp <- BayesTools:::.ordinate_integrate(lk_spike, seq_len(5L), rep(0, 5L), rep(1.0, 5L),
+                                             rep(-Inf, 5L), rep(Inf, 5L), ctrl, "tangent")
+  expect_equal(res_sp$log_mass, rep(0, 5L), tolerance = 1e-4)
+  expect_gt(res_sp$points, 30L)
+
+  # Sharp near-boundary conditional peak (e.g. tau | retained random effects near 0)
+  # resolves via local-curvature retry inside bt_ordinate.
+  x_nb <- c(seq(0.05, 0.45, length.out = 49L), 0.002)
+  chain_nb <- rep(1:2, length.out = 50L)
+  lk_nb <- function(rows, val) {
+    # Inverse-gamma-like peak centered at x_nb[rows] with narrow SD = 0.15 * x_nb[rows]
+    s <- 0.15 * x_nb[rows]
+    stats::dnorm(val, mean = x_nb[rows], sd = s, log = TRUE) -
+      stats::pnorm(0, mean = x_nb[rows], sd = s, lower.tail = FALSE, log.p = TRUE)
+  }
+  plan_nb <- bt_ordinate_plan(x = x_nb, log_kernel = lk_nb, lower = 0, upper = Inf)
+  ord_nb <- bt_ordinate(plan_nb, at = c(0.1, 0.25, 0.4), chain = chain_nb, ids = seq_along(x_nb),
+                        method = "qCMDE", control = list(samples = Inf))
+  expect_true(is.finite(ord_nb$normalization_relative_error))
+  expect_lt(ord_nb$normalization_relative_error, 1e-4)
+})
+
+test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {
+  skip_on_cran()
+  # Strongly correlated bivariate regression using explicit FactorSlice (PCA axes)
+  set.seed(42L)
+  x <- seq(-1, 1, length.out = 20L)
+  d <- data.frame(x1 = x, x2 = 0.92 * x + 0.15 * sin(seq_along(x)))
+  design <- bt_design(~ x1 + x2, d)
+  X_d <- design$matrix
+  y <- as.numeric(X_d %*% c(0.2, 0.5, -0.3) + stats::rnorm(20L, 0, 0.3))
+  model <- bt_regression(
+    design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1 / 0.09) }", list(y = y),
+    priors = list(intercept = prior("normal", list(0, 1)),
+                  x1 = prior("normal", list(0, 1)),
+                  x2 = prior("normal", list(0, 1)))
+  )
+  # Exact conjugate normal posterior
+  P <- diag(ncol(X_d)) + (1 / 0.09) * crossprod(X_d)
+  S <- solve(P)
+  m_exact <- unname(drop(S %*% ((1 / 0.09) * crossprod(X_d, y))))
+  sd_exact <- unname(sqrt(diag(S)))
+
+  ids <- design$ids
+  nodes <- vapply(model$sites, `[[`, "", "node")
+  sites <- setNames(lapply(model$sites, function(s) {
+    list(node = s$node, id = s$id, role = "coefficient", scale = 1, dimension = 1L, distribution = "normal")
+  }), nodes)
+  mp <- bt_sampler_program(model, list(list(method = "FactorSlice", nodes = nodes, coarse = FALSE)), sites)
+  fit <- bt_fit(mp, chains = 2L, adapt = 400L, burnin = 200L, sample = 2000L, seed = 42L)
+  expect_true("BayesTools::FactorSlice" %in% names(fit$execution$samplers))
+  draws <- as.matrix(fit$population)[, ids, drop = FALSE]
+  expect_equal(unname(colMeans(draws)), m_exact, tolerance = 0.04)
+  expect_equal(unname(apply(draws, 2L, stats::sd)), sd_exact, tolerance = 0.04)
+})

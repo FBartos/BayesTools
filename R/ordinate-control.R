@@ -124,63 +124,168 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 }
 
 # Normalize over the full support. A tangent chart keeps both infinite tails
-# without clipping any parameter. Compare composite Gauss-Legendre rules with
-# different resolutions and check concentration in the finest cells.
-.ordinate_integrate <- function(log_q, rows, x, scale, lo, hi, control, chart) {
-  n <- control$normalization_points
-  if (is.null(n)) n <- 256L
-  target <- 1 - control$normalization_prob
-  if (target > 0) n <- max(n, min(1024, ceiling(8 / sqrt(target))))
-  # Interior nodes avoid evaluating singular densities at a finite endpoint.
-  off <- (1:7) / sqrt(4 * (1:7)^2 - 1)
-  jacobi <- matrix(0, 8L, 8L)
-  jacobi[cbind(1:7, 2:8)] <- off
-  eig <- eigen(jacobi + t(jacobi), symmetric = TRUE)
-  nodes <- (eig$values + 1) / 2
-  weights <- eig$vectors[1L, ]^2
-  log_integral <- function(n) {
-    panels <- ceiling(n / length(nodes))
-    grid <- as.numeric(outer(nodes, seq_len(panels) - 1L, "+")) / panels
-    log_weight <- rep(log(weights) - log(panels), panels)
-    n <- length(grid)
-    forward <- if (chart == "logistic") stats::plogis else atan
-    lower <- forward((lo - x) / scale)
-    width <- forward((hi - x) / scale) - lower
-    top <- rep(-Inf, length(rows))
-    total <- numeric(length(rows))
-    block <- max(1L, floor(8192 / length(rows)))
-    for (first in seq.int(1L, n, by = block)) {
-      cells <- seq.int(first, min(n, first + block - 1L))
-      u <- lower + outer(width, grid[cells])
-      if (chart == "logistic") {
-        point <- x + scale * stats::qlogis(u)
-        jacobian <- -log(u) - log1p(-u)
-      } else {
-        point <- x + scale * tan(u)
-        jacobian <- -2 * log(cos(u))
+# without clipping any parameter. Use embedded composite Gauss-Kronrod G7-K15
+# rules so coarse and fine estimates share all evaluations, refining only
+# flagged rows when the caller leaves normalization_points automatic.
+.gk15_rule <- local({
+  t15 <- c(
+    -0.991455371120812639206854697526329, -0.949107912342758524526189684047851,
+    -0.864864423359769072789712788640926, -0.741531185599394439863864773280788,
+    -0.586087235467691130294144838258730, -0.405845151377397166906606412076961,
+    -0.207784955007898467600689403773245,  0.0,
+     0.207784955007898467600689403773245,  0.405845151377397166906606412076961,
+     0.586087235467691130294144838258730,  0.741531185599394439863864773280788,
+     0.864864423359769072789712788640926,  0.949107912342758524526189684047851,
+     0.991455371120812639206854697526329
+  )
+  wk15 <- c(
+    0.022935322010529224963732008058970, 0.063092092629978553290700663189204,
+    0.104790010322250183839876322541518, 0.140653259715525918745189590510238,
+    0.169004726639267902826583426598550, 0.190350578064785409913256402421014,
+    0.204432940075298892414161999234649, 0.209482141084727828012999174891714,
+    0.204432940075298892414161999234649, 0.190350578064785409913256402421014,
+    0.169004726639267902826583426598550, 0.140653259715525918745189590510238,
+    0.104790010322250183839876322541518, 0.063092092629978553290700663189204,
+    0.022935322010529224963732008058970
+  ) * 0.5
+  g7_idx <- c(2L, 4L, 6L, 8L, 10L, 12L, 14L)
+  wg7 <- c(
+    0.129484966168869693270611432679082, 0.279705391489276667901467771423780,
+    0.381830050505118944950369775488975, 0.417959183673469387755102040816327,
+    0.381830050505118944950369775488975, 0.279705391489276667901467771423780,
+    0.129484966168869693270611432679082
+  ) * 0.5
+  g7_mask <- rep(FALSE, 15L)
+  g7_mask[g7_idx] <- TRUE
+  log_wg_full <- rep(-Inf, 15L)
+  log_wg_full[g7_idx] <- log(wg7)
+  list(nodes = (t15 + 1) * 0.5, log_wk = log(wk15), g7_mask = g7_mask, log_wg = log_wg_full)
+})
+
+.ordinate_integrate <- function(log_q, rows, x, scale, lo, hi, control, chart, method = "qCMDE") {
+  forward <- if (chart == "logistic") stats::plogis else atan
+  lower_all <- forward((lo - x) / scale)
+  width_all <- forward((hi - x) / scale) - lower_all
+  log_ws_all <- log(width_all) + log(scale)
+
+  eval_panels <- function(idx, panels) {
+    m_all <- length(idx)
+    grid <- as.numeric(outer(.gk15_rule$nodes, seq_len(panels) - 1L, "+")) / panels
+    log_wk <- rep(.gk15_rule$log_wk - log(panels), panels)
+    log_wg <- rep(.gk15_rule$log_wg - log(panels), panels)
+    is_g7 <- rep(.gk15_rule$g7_mask, panels)
+    n_pts <- length(grid)
+    lm_f <- rep(NA_real_, m_all)
+    err_out <- rep(Inf, m_all)
+    chunk_size <- 2048L
+    for (c_start in seq.int(1L, m_all, by = chunk_size)) {
+      c_end <- min(m_all, c_start + chunk_size - 1L)
+      c_pos <- seq.int(c_start, c_end)
+      c_idx <- idx[c_pos]
+      m <- length(c_idx)
+      r_sub <- rows[c_idx]
+      x_sub <- x[c_idx]
+      sc_sub <- scale[c_idx]
+      lo_sub <- lower_all[c_idx]
+      wd_sub <- width_all[c_idx]
+      lws_sub <- log_ws_all[c_idx]
+      top_f <- rep(-Inf, m)
+      total_f <- numeric(m)
+      top_c <- rep(-Inf, m)
+      total_c <- numeric(m)
+      row_seq <- seq_len(m)
+      block <- max(1L, min(n_pts, as.integer(floor(32768 / m))))
+      for (first in seq.int(1L, n_pts, by = block)) {
+        cells <- seq.int(first, min(n_pts, first + block - 1L))
+        u <- lo_sub + outer(wd_sub, grid[cells])
+        if (chart == "logistic") {
+          point <- x_sub + sc_sub * stats::qlogis(u)
+          jacobian <- -log(u) - log1p(-u)
+        } else {
+          point <- x_sub + sc_sub * tan(u)
+          jacobian <- -2 * log(cos(u))
+        }
+        log_density <- log_q(rep(r_sub, times = length(cells)), as.numeric(point))
+        dim(log_density) <- dim(point)
+        base <- log_density + lws_sub + jacobian
+        terms_f <- sweep(base, 2L, log_wk[cells], "+")
+        prev_f <- top_f
+        top_f <- pmax(top_f, terms_f[cbind(row_seq, max.col(terms_f, ties.method = "first"))])
+        ok_f <- is.finite(top_f)
+        if (any(ok_f)) {
+          total_f[ok_f] <- total_f[ok_f] * exp(prev_f[ok_f] - top_f[ok_f]) +
+            rowSums(exp(terms_f[ok_f, , drop = FALSE] - top_f[ok_f]))
+        }
+        g_loc <- which(is_g7[cells])
+        if (length(g_loc)) {
+          terms_c <- sweep(base[, g_loc, drop = FALSE], 2L, log_wg[cells[g_loc]], "+")
+          prev_c <- top_c
+          top_c <- pmax(top_c, terms_c[cbind(row_seq, max.col(terms_c, ties.method = "first"))])
+          ok_c <- is.finite(top_c)
+          if (any(ok_c)) {
+            total_c[ok_c] <- total_c[ok_c] * exp(prev_c[ok_c] - top_c[ok_c]) +
+              rowSums(exp(terms_c[ok_c, , drop = FALSE] - top_c[ok_c]))
+          }
+        }
       }
-      log_density <- log_q(rep(rows, times = length(cells)), as.numeric(point))
-      dim(log_density) <- dim(point)
-      terms <- sweep(log_density + log(width) + log(scale) + jacobian,
-                     2L, log_weight[cells], "+")
-      previous <- top
-      top <- pmax(top, terms[cbind(seq_along(rows), max.col(terms, ties.method = "first"))])
-      ok <- is.finite(top)
-      if (any(ok)) {
-        total[ok] <- total[ok] * exp(previous[ok] - top[ok]) +
-          rowSums(exp(terms[ok, , drop = FALSE] - top[ok]))
-      }
+      valid_f <- is.finite(top_f) & is.finite(total_f) & total_f > 0
+      valid_c <- is.finite(top_c) & is.finite(total_c) & total_c > 0
+      lm_c_sub <- ifelse(valid_f, top_f + log(total_f), NA_real_)
+      lm_g_sub <- ifelse(valid_c, top_c + log(total_c), NA_real_)
+      err_sub <- rep(Inf, m)
+      both <- valid_f & valid_c
+      if (any(both)) err_sub[both] <- abs(expm1(lm_c_sub[both] - lm_g_sub[both]))
+      err_sub[!valid_f | (1 / total_f) > .25] <- Inf
+      lm_f[c_pos] <- lm_c_sub
+      err_out[c_pos] <- err_sub
     }
-    if (any(!is.finite(top) | !is.finite(total) | total <= 0)) {
+    list(log_mass = lm_f, error = err_out, points = n_pts)
+  }
+
+  target <- 1 - control$normalization_prob
+  n_req <- control$normalization_points
+  if (!is.null(n_req)) {
+    if (target > 0) n_req <- max(n_req, min(1024L, as.integer(ceiling(8 / sqrt(target)))))
+    panels <- max(1L, as.integer(ceiling(n_req / 15)))
+    res <- eval_panels(seq_along(rows), panels)
+    if (any(!is.finite(res$log_mass))) {
       .ordinate_error("Conditional density cannot be normalized on its support.")
     }
-    list(log_mass = top + log(total), share = 1 / total)
+    return(res)
   }
-  coarse <- log_integral(floor(n / 2))
-  fine <- log_integral(n)
-  relative <- abs(expm1(fine$log_mass - coarse$log_mass))
-  relative[fine$share > .25] <- Inf
-  list(log_mass = fine$log_mass, error = relative, points = ceiling(n / length(nodes)) * length(nodes))
+
+  is_iwmde <- identical(method, "IWMDE")
+  start_panels <- if (is_iwmde) 2L else 4L
+  tol_refine <- if (is_iwmde) 1e-4 else 1e-6
+  res <- eval_panels(seq_along(rows), start_panels)
+  lm <- res$log_mass
+  err <- res$error
+  points <- res$points
+  refine <- which(!is.finite(lm) | !is.finite(err) | err >= tol_refine)
+  if (length(refine)) {
+    if (is_iwmde) {
+      mid <- eval_panels(refine, 8L)
+      lm[refine] <- mid$log_mass
+      err[refine] <- mid$error
+      points <- max(points, mid$points)
+      refine2 <- refine[which(!is.finite(mid$log_mass) | !is.finite(mid$error) | mid$error >= tol_refine)]
+    } else {
+      refine2 <- refine
+    }
+    if (length(refine2)) {
+      n_fine <- 240L
+      if (target > 0) n_fine <- max(n_fine, min(1024L, as.integer(ceiling(8 / sqrt(target)))))
+      panels_fine <- max(16L, as.integer(ceiling(n_fine / 15)))
+      fine <- eval_panels(refine2, panels_fine)
+      lm[refine2] <- fine$log_mass
+      err[refine2] <- fine$error
+      points <- max(points, fine$points)
+    }
+  }
+  if (any(!is.finite(lm))) {
+    .ordinate_error("Conditional density cannot be normalized on its support.")
+  }
+  list(log_mass = lm, error = err, points = points)
 }
 
 .ordinate_precision <- function(x, chain, expected) {

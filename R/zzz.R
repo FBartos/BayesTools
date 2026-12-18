@@ -18,5 +18,6 @@
   .bt_register_external_s3("bridgesampling", "bf", "bt_bridge_result", bf.bt_bridge_result)
   .bt_register_external_s3("bridgesampling", "bayes_factor", "bt_bridge_result", bayes_factor.bt_bridge_result)
   .bt_register_external_s3("bridgesampling", "post_prob", "bt_bridge_result", post_prob.bt_bridge_result)
+  .bt_register_external_s3("bridgesampling", "error_measures", "bt_bridge_result", error_measures.bt_bridge_result)
   invisible(NULL)
 }

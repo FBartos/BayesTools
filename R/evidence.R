@@ -5,6 +5,7 @@ logml <- function(x, ...) UseMethod("logml")
 bf <- function(x1, x2, log = FALSE, ...) UseMethod("bf")
 bayes_factor <- function(x1, x2, log = FALSE, ...) UseMethod("bayes_factor")
 post_prob <- function(x, ..., prior_prob = NULL, model_names = NULL) UseMethod("post_prob")
+error_measures <- function(bridge_object, ...) UseMethod("error_measures")
 
 bridge_sampler.bt_fit <- function(samples, ...) {
   result <- bt_bridge(samples, ...)
@@ -50,6 +51,11 @@ logml.numeric <- logml.bt_bridge_result
 bt_bridge_error_measures <- function(x) {
   if (!inherits(x,"bt_bridge_result")) .bridge_error("Use a completed bridge record.")
   list(cv=x$cv, re2=x$cv^2, percentage=x$percentage, mcse_logml=x$mcse_logml, overlap=x$overlap)
+}
+
+error_measures.bt_bridge_result <- function(bridge_object, ...) {
+  if (...length()) .bridge_error("Unexpected arguments to error_measures().")
+  bt_bridge_error_measures(bridge_object)
 }
 
 print.bt_bridge_result <- function(x, ...) {
