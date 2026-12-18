@@ -377,6 +377,26 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
                         method = "qCMDE", control = list(samples = Inf))
   expect_true(is.finite(ord_nb$normalization_relative_error))
   expect_lt(ord_nb$normalization_relative_error, 1e-4)
+
+  # Separated bimodal conditional density must resolve both modes without silently
+  # normalizing only the nearby peak (regression test for narrow bimodal kernels).
+  for (sd_bi in c(0.04, 0.01)) {
+    set.seed(812L)
+    x_bi <- c(stats::rnorm(200L, -1, sd_bi), stats::rnorm(200L, 1, sd_bi))
+    chain_bi <- rep(1:2, length.out = length(x_bi))
+    lk_bi <- function(rows, val) {
+      a1 <- stats::dnorm(val, -1, sd_bi, log = TRUE) + log(0.5)
+      a2 <- stats::dnorm(val,  1, sd_bi, log = TRUE) + log(0.5)
+      m <- pmax(a1, a2)
+      m + log(exp(a1 - m) + exp(a2 - m))
+    }
+    plan_bi <- bt_ordinate_plan(x = x_bi, log_kernel = lk_bi, lower = -Inf, upper = Inf)
+    ord_bi <- bt_ordinate(plan_bi, at = c(-1, 1), chain = chain_bi, ids = seq_along(x_bi),
+                          method = "qCMDE")
+    exact_bi <- 0.5 * stats::dnorm(1, 1, sd_bi) + 0.5 * stats::dnorm(1, -1, sd_bi)
+    expect_equal(unname(ord_bi$values), c(exact_bi, exact_bi), tolerance = 1e-3, info = paste("sd =", sd_bi))
+    expect_lt(ord_bi$normalization_relative_error, 0.005)
+  }
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {

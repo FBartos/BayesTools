@@ -162,11 +162,12 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   list(nodes = (t15 + 1) * 0.5, log_wk = log(wk15), g7_mask = g7_mask, log_wg = log_wg_full)
 })
 
-.ordinate_integrate <- function(log_q, rows, x, scale, lo, hi, control, chart, method = "qCMDE") {
+.ordinate_integrate <- function(log_q, rows, x, scale, lo, hi, control, chart, method = "qCMDE",
+                                allow_zero = FALSE) {
   forward <- if (chart == "logistic") stats::plogis else atan
   lower_all <- forward((lo - x) / scale)
   width_all <- forward((hi - x) / scale) - lower_all
-  log_ws_all <- log(width_all) + log(scale)
+  log_ws_all <- ifelse(width_all > 0, log(width_all) + log(scale), -Inf)
 
   eval_panels <- function(idx, panels) {
     m_all <- length(idx)
@@ -230,12 +231,21 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       }
       valid_f <- is.finite(top_f) & is.finite(total_f) & total_f > 0
       valid_c <- is.finite(top_c) & is.finite(total_c) & total_c > 0
-      lm_c_sub <- ifelse(valid_f, top_f + log(total_f), NA_real_)
-      lm_g_sub <- ifelse(valid_c, top_c + log(total_c), NA_real_)
+      lm_c_sub <- ifelse(valid_f, top_f + log(total_f), if (allow_zero) -Inf else NA_real_)
+      lm_g_sub <- ifelse(valid_c, top_c + log(total_c), if (allow_zero) -Inf else NA_real_)
       err_sub <- rep(Inf, m)
       both <- valid_f & valid_c
       if (any(both)) err_sub[both] <- abs(expm1(lm_c_sub[both] - lm_g_sub[both]))
-      err_sub[!valid_f | (1 / total_f) > .25] <- Inf
+      if (allow_zero) {
+        both_zero <- !valid_f & !valid_c
+        if (any(both_zero)) err_sub[both_zero] <- 0
+        # For sub-domain integrals, only flag single-node dominance when G7 and
+        # K15 also disagree noticeably (pure decaying boundary tails naturally
+        # concentrate mass on the first node while carrying negligible mass).
+        err_sub[valid_f & (1 / total_f) > .25 & (!both | err_sub >= 1e-3)] <- Inf
+      } else {
+        err_sub[!valid_f | (1 / total_f) > .25] <- Inf
+      }
       lm_f[c_pos] <- lm_c_sub
       err_out[c_pos] <- err_sub
     }
@@ -248,7 +258,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
     if (target > 0) n_req <- max(n_req, min(1024L, as.integer(ceiling(8 / sqrt(target)))))
     panels <- max(1L, as.integer(ceiling(n_req / 15)))
     res <- eval_panels(seq_along(rows), panels)
-    if (any(!is.finite(res$log_mass))) {
+    if (!allow_zero && any(!is.finite(res$log_mass))) {
       .ordinate_error("Conditional density cannot be normalized on its support.")
     }
     return(res)
@@ -256,22 +266,24 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 
   is_iwmde <- identical(method, "IWMDE")
   start_panels <- if (is_iwmde) 2L else 4L
-  tol_refine <- if (is_iwmde) 1e-4 else 1e-6
+  tol_refine <- if (is_iwmde) 1e-4 else 1e-5
   res <- eval_panels(seq_along(rows), start_panels)
   lm <- res$log_mass
   err <- res$error
   points <- res$points
-  refine <- which(!is.finite(lm) | !is.finite(err) | err >= tol_refine)
+  refine <- which((!allow_zero & !is.finite(lm)) | !is.finite(err) | err >= tol_refine)
   if (length(refine)) {
-    if (is_iwmde) {
-      mid <- eval_panels(refine, 8L)
-      lm[refine] <- mid$log_mass
-      err[refine] <- mid$error
-      points <- max(points, mid$points)
-      refine2 <- refine[which(!is.finite(mid$log_mass) | !is.finite(mid$error) | mid$error >= tol_refine)]
-    } else {
-      refine2 <- refine
-    }
+    prev_lm <- lm[refine]
+    mid <- eval_panels(refine, 8L)
+    lm[refine] <- mid$log_mass
+    err[refine] <- mid$error
+    points <- max(points, mid$points)
+    jump_mid <- ifelse(is.finite(prev_lm) & is.finite(mid$log_mass),
+                       abs(expm1(mid$log_mass - prev_lm)), 0)
+    keep2 <- (!allow_zero & !is.finite(mid$log_mass)) | !is.finite(mid$error) |
+      mid$error >= tol_refine | jump_mid >= 0.01
+    refine2 <- refine[which(keep2)]
+    prev_lm2 <- mid$log_mass[which(keep2)]
     if (length(refine2)) {
       n_fine <- 240L
       if (target > 0) n_fine <- max(n_fine, min(1024L, as.integer(ceiling(8 / sqrt(target)))))
@@ -280,9 +292,23 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       lm[refine2] <- fine$log_mass
       err[refine2] <- fine$error
       points <- max(points, fine$points)
+      # If refinement uncovered materially different mass than the coarser grid,
+      # confirm with a doubled panel count so a newly discovered mode is resolved.
+      jump_fine <- ifelse(is.finite(prev_lm2) & is.finite(fine$log_mass),
+                          abs(expm1(fine$log_mass - prev_lm2)), 0)
+      verify <- which(is.finite(fine$error) & fine$error < 0.025 & jump_fine >= 0.01)
+      if (length(verify)) {
+        v_idx <- refine2[verify]
+        finer <- eval_panels(v_idx, min(64L, 2L * panels_fine))
+        disagree <- ifelse(is.finite(finer$log_mass) & is.finite(fine$log_mass[verify]),
+                           abs(expm1(finer$log_mass - fine$log_mass[verify])), Inf)
+        lm[v_idx] <- finer$log_mass
+        err[v_idx] <- pmax(finer$error, disagree)
+        points <- max(points, finer$points)
+      }
     }
   }
-  if (any(!is.finite(lm))) {
+  if (!allow_zero && any(!is.finite(lm))) {
     .ordinate_error("Conditional density cannot be normalized on its support.")
   }
   list(log_mass = lm, error = err, points = points)

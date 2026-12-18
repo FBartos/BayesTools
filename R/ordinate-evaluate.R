@@ -165,10 +165,43 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       # Tail draws far from the marginal bulk or near a sharp conditional peak
       # (e.g. tau | retained random effects near 0) can compress the peak into a
       # tiny fraction of the tangent/logistic chart; adaptively retry only flagged
-      # rows so one draw does not reject an otherwise clean ordinate.
+      # rows while never shrinking the global chart alone (which can drop a
+      # distant mode on a multimodal conditional density).
       bad <- which(!is.finite(err_r) | err_r >= 0.025)
       if (length(bad)) {
         med <- stats::median(x_pool)
+        max_lm <- ifelse(is.finite(lm_r) & is.finite(err_r) & err_r < 0.25, lm_r, -Inf)
+        update_best <- function(idx, cand_lm, cand_err) {
+          fin_cand <- is.finite(cand_lm)
+          if (!any(fin_cand)) return(invisible(NULL))
+          # Track the largest mass seen by any reasonably resolved chart (err < 0.25)
+          # so an unresolved single-node overestimate cannot block a valid retry,
+          # while a candidate that drops a resolved mode cannot win silently.
+          seen_hi <- max_lm[idx]
+          mass_drop <- fin_cand & is.finite(seen_hi) & (cand_lm < seen_hi - 1e-3)
+          eff_err <- cand_err
+          if (any(mass_drop)) {
+            eff_err[mass_drop] <- pmax(eff_err[mass_drop], abs(expm1(seen_hi[mass_drop] - cand_lm[mass_drop])))
+          }
+          resolved_cand <- fin_cand & is.finite(cand_err) & cand_err < 0.25
+          if (any(resolved_cand)) {
+            max_lm[idx[resolved_cand]] <<- pmax(max_lm[idx[resolved_cand]], cand_lm[resolved_cand])
+          }
+          better <- fin_cand & !mass_drop &
+            ((!is.finite(err_r[idx]) & is.finite(eff_err)) | (eff_err < err_r[idx]))
+          if (any(better)) {
+            lm_r[idx[better]] <<- cand_lm[better]
+            err_r[idx[better]] <<- eff_err[better]
+          }
+          # If a newly resolved chart uncovers strictly more mass than the current
+          # estimate, reflect that discrepancy in its error bound.
+          mass_gain <- resolved_cand & is.finite(lm_r[idx]) & (cand_lm > lm_r[idx] + 1e-3) & !better
+          if (any(mass_gain)) {
+            disc <- abs(expm1(cand_lm[mass_gain] - lm_r[idx[mass_gain]]))
+            err_r[idx[mass_gain]] <<- pmax(err_r[idx[mass_gain]], disc)
+          }
+          invisible(NULL)
+        }
         retry_one <- function(idx, center_vec, scale_vec, ctrl) {
           res <- tryCatch(
             .ordinate_integrate(kernel, r[idx], center_vec, scale_vec,
@@ -176,31 +209,35 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             error = function(e) NULL
           )
           if (is.null(res)) return(invisible(NULL))
-          better <- is.finite(res$log_mass) &
-            ((!is.finite(err_r[idx]) & is.finite(res$error)) | (res$error < err_r[idx]))
-          if (any(better)) {
-            lm_r[idx[better]] <<- res$log_mass[better]
-            err_r[idx[better]] <<- res$error[better]
-          }
-          invisible(NULL)
+          update_best(idx, res$log_mass, res$error)
         }
         wide_sc <- pmax(scale, abs(x[r[bad]] - med))
         if (any(wide_sc > scale)) retry_one(bad, x[r[bad]], wide_sc, control)
         bad <- which(!is.finite(err_r) | err_r >= 0.025)
         if (length(bad)) retry_one(bad, rep(med, length(bad)), rep(scale, length(bad)), control)
-        bad <- which(!is.finite(err_r) | err_r >= 0.025)
-        if (length(bad)) retry_one(bad, x[r[bad]], rep(0.25 * scale, length(bad)), control)
+        # If a material share of draws failed the initial pass, also cross-check
+        # the remaining draws at the stratum median so remote draws cannot
+        # silently step over a narrow spike concentrated near the bulk.
+        if (length(bad) >= max(5L, as.integer(ceiling(0.05 * length(r))))) {
+          other <- setdiff(seq_along(r), bad)
+          if (length(other)) {
+            retry_one(other, rep(med, length(other)), rep(scale, length(other)), control)
+          }
+        }
         bad <- which(!is.finite(err_r) | err_r >= 0.025)
         if (length(bad)) {
           # Estimate local conditional scale from 3-point curvature and distance
-          # to any finite support boundary so sharp near-boundary peaks resolve.
+          # to any finite support boundary, then integrate via an exact 3-piece
+          # domain split [lo, a] U [a, b] U [b, hi] around the local peak so the
+          # local peak resolves cleanly WITHOUT compressing distant modes.
           rb <- r[bad]
           xb <- x[rb]
           lob <- lower[rb]
           hib <- upper[rb]
           d_bound <- pmin(xb - lob, hib - xb)
           h <- pmin(0.05 * scale, ifelse(is.finite(d_bound) & d_bound > 0, 0.25 * d_bound, 0.05 * scale))
-          loc_sc <- ifelse(is.finite(d_bound) & d_bound > 0 & d_bound < scale, 0.25 * d_bound, 0.02 * scale)
+          loc_sc <- ifelse(is.finite(d_bound) & d_bound > 0 & d_bound < 0.1 * scale, 0.25 * d_bound, scale)
+          has_curv <- rep(FALSE, length(bad))
           ok_h <- is.finite(h) & h > 0 & (xb - h > lob) & (xb + h < hib)
           if (any(ok_h)) {
             idx_h <- which(ok_h)
@@ -215,20 +252,123 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               m_h <- length(idx_h)
               curv <- -(f_vals[(2L * m_h + 1L):(3L * m_h)] - 2 * f_vals[(m_h + 1L):(2L * m_h)] + f_vals[seq_len(m_h)]) / (hh * hh)
               use_c <- is.finite(curv) & curv > 0
-              if (any(use_c)) loc_sc[idx_h[use_c]] <- 1 / sqrt(curv[use_c])
+              if (any(use_c)) {
+                loc_sc[idx_h[use_c]] <- 1 / sqrt(curv[use_c])
+                has_curv[idx_h[use_c]] <- TRUE
+              }
             }
           }
           loc_sc <- pmax(1e-8 * scale, pmin(scale, loc_sc))
-          retry_one(bad, xb, loc_sc, control)
-          bad <- which(!is.finite(err_r) | err_r >= 0.025)
-          if (length(bad)) {
+          has_local <- (has_curv & loc_sc < 0.5 * scale) |
+            (is.finite(d_bound) & d_bound > 0 & d_bound < 0.1 * scale)
+          rad <- 12 * loc_sc
+          a_cut <- pmax(lob, xb - rad)
+          b_cut <- pmin(hib, xb + rad)
+          split_integrate <- function(idx_local, ctrl_use) {
+            m_b <- length(idx_local)
+            r_b <- r[idx_local]
+            x_b <- x[r_b]
+            lo_b <- lower[r_b]
+            hi_b <- upper[r_b]
+            sc_b <- loc_sc[match(idx_local, bad)]
+            a_b <- a_cut[match(idx_local, bad)]
+            b_b <- b_cut[match(idx_local, bad)]
+            res_m <- tryCatch(
+              .ordinate_integrate(kernel, r_b, x_b, sc_b, a_b, b_b, ctrl_use,
+                                  normalization_chart, method = method, allow_zero = TRUE),
+              error = function(e) NULL
+            )
+            if (is.null(res_m)) return(invisible(NULL))
+            lm_l <- rep(-Inf, m_b); err_l <- numeric(m_b)
+            lm_u <- rep(-Inf, m_b); err_u <- numeric(m_b)
+            has_l <- which(a_b > lo_b)
+            if (length(has_l)) {
+              c_l <- numeric(length(has_l))
+              s_l <- numeric(length(has_l))
+              for (k in seq_along(has_l)) {
+                ii <- has_l[k]
+                xl <- x_pool[x_pool > lo_b[ii] & x_pool < a_b[ii]]
+                if (length(xl) >= 2L) {
+                  c_l[k] <- stats::median(xl)
+                  sd_l <- stats::sd(xl)
+                  s_l[k] <- if (is.finite(sd_l) && sd_l > 0) max(sc_b[ii], min(scale, sd_l)) else scale
+                } else if (length(xl) == 1L) {
+                  c_l[k] <- xl[1L]
+                  s_l[k] <- max(sc_b[ii], 0.25 * scale)
+                } else {
+                  c_l[k] <- if (is.finite(lo_b[ii])) 0.5 * (lo_b[ii] + a_b[ii]) else min(a_b[ii] - scale, med)
+                  s_l[k] <- scale
+                }
+              }
+              res_l <- tryCatch(
+                .ordinate_integrate(kernel, r_b[has_l], c_l, s_l, lo_b[has_l], a_b[has_l], ctrl_use,
+                                    normalization_chart, method = method, allow_zero = TRUE),
+                error = function(e) NULL
+              )
+              if (is.null(res_l)) return(invisible(NULL))
+              lm_l[has_l] <- res_l$log_mass
+              err_l[has_l] <- res_l$error
+            }
+            has_u <- which(b_b < hi_b)
+            if (length(has_u)) {
+              c_u <- numeric(length(has_u))
+              s_u <- numeric(length(has_u))
+              for (k in seq_along(has_u)) {
+                ii <- has_u[k]
+                xu <- x_pool[x_pool > b_b[ii] & x_pool < hi_b[ii]]
+                if (length(xu) >= 2L) {
+                  c_u[k] <- stats::median(xu)
+                  sd_u <- stats::sd(xu)
+                  s_u[k] <- if (is.finite(sd_u) && sd_u > 0) max(sc_b[ii], min(scale, sd_u)) else scale
+                } else if (length(xu) == 1L) {
+                  c_u[k] <- xu[1L]
+                  s_u[k] <- max(sc_b[ii], 0.25 * scale)
+                } else {
+                  c_u[k] <- if (is.finite(hi_b[ii])) 0.5 * (b_b[ii] + hi_b[ii]) else max(b_b[ii] + scale, med)
+                  s_u[k] <- scale
+                }
+              }
+              res_u <- tryCatch(
+                .ordinate_integrate(kernel, r_b[has_u], c_u, s_u, b_b[has_u], hi_b[has_u], ctrl_use,
+                                    normalization_chart, method = method, allow_zero = TRUE),
+                error = function(e) NULL
+              )
+              if (is.null(res_u)) return(invisible(NULL))
+              lm_u[has_u] <- res_u$log_mass
+              err_u[has_u] <- res_u$error
+            }
+            lm_m <- res_m$log_mass
+            err_m <- res_m$error
+            m_top <- pmax(lm_l, lm_m, lm_u)
+            ok_top <- is.finite(m_top)
+            w_l <- ifelse(ok_top & is.finite(lm_l), exp(lm_l - m_top), 0)
+            w_m <- ifelse(ok_top & is.finite(lm_m), exp(lm_m - m_top), 0)
+            w_u <- ifelse(ok_top & is.finite(lm_u), exp(lm_u - m_top), 0)
+            w_tot <- w_l + w_m + w_u
+            lm_comb <- ifelse(ok_top & w_tot > 0, m_top + log(w_tot), NA_real_)
+            err_comb <- rep(Inf, m_b)
+            ok_c <- is.finite(lm_comb)
+            if (any(ok_c)) {
+              wt_c <- w_tot[ok_c]
+              wl_c <- w_l[ok_c]; wm_c <- w_m[ok_c]; wu_c <- w_u[ok_c]
+              c_l_e <- ifelse(wl_c > 1e-12 * wt_c, wl_c * err_l[ok_c], wl_c)
+              c_m_e <- ifelse(wm_c > 1e-12 * wt_c, wm_c * err_m[ok_c], wm_c)
+              c_u_e <- ifelse(wu_c > 1e-12 * wt_c, wu_c * err_u[ok_c], wu_c)
+              err_comb[ok_c] <- (c_l_e + c_m_e + c_u_e) / wt_c
+            }
+            update_best(idx_local, lm_comb, err_comb)
+          }
+          bad_local <- bad[has_local]
+          if (length(bad_local)) split_integrate(bad_local, control)
+          bad2 <- which(!is.finite(err_r) | err_r >= 0.025)
+          if (length(bad2)) {
             ctrl_fine <- control
             ctrl_fine$normalization_points <- min(2048L, max(512L, 2L * as.integer(points)))
-            rb2 <- r[bad]
-            xb2 <- x[rb2]
-            d2 <- pmin(xb2 - lower[rb2], upper[rb2] - xb2)
-            sc2 <- pmax(1e-8 * scale, ifelse(is.finite(d2) & d2 > 0 & d2 < scale, 0.25 * d2, pmax(scale, abs(xb2 - med))))
-            retry_one(bad, xb2, sc2, ctrl_fine)
+            xb2 <- x[r[bad2]]
+            sc2 <- pmax(scale, abs(xb2 - med))
+            retry_one(bad2, xb2, sc2, ctrl_fine)
+            bad3 <- intersect(bad_local, which(!is.finite(err_r) | err_r >= 0.025))
+            if (length(bad3)) split_integrate(bad3, ctrl_fine)
           }
         }
       }
