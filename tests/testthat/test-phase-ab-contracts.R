@@ -784,6 +784,65 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     expect_equal(unname(ord_ub0$values), ex_ub, tolerance = 1e-3)
     expect_lt(ord_ub0$normalization_relative_error, 0.02)
   }
+
+  # Astra R12 moving-peak cases: low-prevalence minority state (seed 24, q = 0.05,
+  # p = 0.25), screening scale retained in refinement (seed 195), and elevated
+  # adjacent probe without a minority-component draw (seed 3, 0.45 / 0.0005).
+  for (r12_cfg in list(
+    list(seed = 24L,  q = 0.05, p = 0.25, other = -0.75, s = 0.001),
+    list(seed = 195L, q = 0.25, p = 0.05, other = 0.45,  s = 0.002),
+    list(seed = 3L,   q = 0.25, p = 0.05, other = 0.45,  s = 0.0005)
+  )) {
+    set.seed(r12_cfg$seed)
+    n_r <- 200L
+    st_r <- stats::runif(n_r) < r12_cfg$q
+    mu_r <- ifelse(st_r, r12_cfg$other, 0.75)
+    ix_r <- stats::runif(n_r) < r12_cfg$p
+    x_r <- stats::rnorm(n_r, mu_r * ix_r, ifelse(ix_r, r12_cfg$s, 0.3))
+    lk_r <- function(rows, val) {
+      a <- log1p(-r12_cfg$p) + stats::dnorm(val, 0, 0.3, log = TRUE)
+      b <- log(r12_cfg$p) + stats::dnorm(val, mu_r[rows], r12_cfg$s, log = TRUE)
+      pmax(a, b) + log1p(exp(-abs(a - b)))
+    }
+    at_r <- c(0, 0.15)
+    ex_r <- vapply(at_r, function(t) mean((1 - r12_cfg$p) * stats::dnorm(t, 0, 0.3) + r12_cfg$p * stats::dnorm(t, mu_r, r12_cfg$s)), 0)
+    ord_r <- bt_ordinate(
+      x_r, at_r, lk_r,
+      chain = rep(1:2, each = n_r / 2L), ids = seq_len(n_r), method = "qCMDE"
+    )
+    rel_r <- max(abs(unname(ord_r$values) / ex_r - 1))
+    expect_true(rel_r < 1e-4 || !is.finite(ord_r$normalization_relative_error) ||
+                  ord_r$normalization_relative_error >= 0.025)
+  }
+
+  # Astra R12 mixed-singularity Beta mixtures at upper = 1 (seeds 75 & 13) with
+  # reflected zero-boundary controls: Prony/convexity ULP probe must reject at 1
+  # and resolve accurately when reflected to 0.
+  for (tb_cfg in list(
+    list(seed = 75L, w = 0.025, b1 = 0.025, b2 = 0.16),
+    list(seed = 13L, w = 0.025, b1 = 0.020, b2 = 0.20)
+  )) {
+    set.seed(tb_cfg$seed)
+    n_tb <- 200L
+    ix_tb <- stats::runif(n_tb) < tb_cfg$w
+    x_tb <- stats::rbeta(n_tb, 1, ifelse(ix_tb, tb_cfg$b1, tb_cfg$b2))
+    expect_true(all(x_tb > 0 & x_tb < 1))
+    at_tb <- c(0.25, 0.5, 0.75)
+    ord_tb1 <- bt_ordinate(
+      x_tb, at_tb,
+      function(r, z) log((1 - tb_cfg$w) * stats::dbeta(z, 1, tb_cfg$b2) + tb_cfg$w * stats::dbeta(z, 1, tb_cfg$b1)),
+      lower = 0, upper = 1, chain = rep(1:2, each = n_tb / 2L), ids = seq_len(n_tb), method = "qCMDE"
+    )
+    expect_gte(ord_tb1$normalization_relative_error, 0.05)
+    ord_tb0 <- bt_ordinate(
+      1 - x_tb, 1 - at_tb,
+      function(r, z) log((1 - tb_cfg$w) * stats::dbeta(z, tb_cfg$b2, 1) + tb_cfg$w * stats::dbeta(z, tb_cfg$b1, 1)),
+      lower = 0, upper = 1, chain = rep(1:2, each = n_tb / 2L), ids = seq_len(n_tb), method = "qCMDE"
+    )
+    ex_tb <- (1 - tb_cfg$w) * stats::dbeta(at_tb, 1, tb_cfg$b2) + tb_cfg$w * stats::dbeta(at_tb, 1, tb_cfg$b1)
+    expect_equal(unname(ord_tb0$values), ex_tb, tolerance = 1e-3)
+    expect_lt(ord_tb0$normalization_relative_error, 0.02)
+  }
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {

@@ -91,7 +91,11 @@ reference atom; otherwise a classed \code{bt_ordinate_error} is raised.}
 }
 \details{
 Numerical rows use a tangent transformation of the full support and a
-composite Gauss-Legendre rule with a coarser-grid comparison. An exact
+composite Gauss-Legendre rule with a coarser-grid comparison. Concentration
+cuts are located from observed draws and local kernel probes, so an isolated
+narrow mode that is visited by neither draws nor quadrature probes may escape
+the normalization diagnostic; supply \code{stratum} when discrete nuisance
+states have distinct conditional supports or peak locations. An exact
 Gaussian row uses its Normal interval mass. IWMDE fits Gaussian working
 weights, a logit chart for finite intervals and a compact positive-distance
 proposal for a single finite boundary. Its normalization diagnostic is
