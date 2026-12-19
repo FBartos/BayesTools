@@ -1,0 +1,117 @@
+test_that("a scalar law records canonical parameters and physical support", {
+  x <- prior("Normal", list(sd = 2, mean = -1), list(upper = 3), prior_weights = 4)
+  expect_s3_class(x, "bt_law")
+  expect_identical(x$distribution, "normal")
+  expect_equal(x$parameters, list(mean = -1, sd = 2))
+  expect_equal(c(x$lower, x$upper, x$weight), c(-Inf, 3, 4))
+  expect_null(x$contrast)
+  expect_identical(prior("gamma", list(shape = 2, scale = 4)), prior("gamma", list(2, .25)))
+  expect_identical(prior("exp", list(scale = 2)), prior("exponential", list(.5)))
+  expect_identical(prior("uniform", list(a = 0, b = 1)), prior("unif", list(lower = 0, upper = 1)))
+  expect_equal(prior("beta", list(2, 1))$upper, 1)
+  expect_identical(prior_factor("mnormal", list(0, 1))$contrast, "meandif")
+  expect_identical(prior_factor("mpoint", list(0), contrast = "dummy")$contrast, "treatment")
+  mt <- prior_factor("mt", list(0, 1, 4))
+  expect_identical(mt$scale, prior("invchi", list(1, 4)))
+  expect_identical(mt$factor_law, prior("t", list(0, 1, 4)))
+  expect_error(prior_factor("mt", list(0, 1, 4), list(0, Inf)), "truncation", class = "BayesTools_invalid_law")
+  expect_error(prior_factor("mt", list(.1, 1, 4)), "zero location", class = "BayesTools_invalid_law")
+})
+
+test_that("truncated probability laws normalize and invert on their own support", {
+  cases <- list(
+    prior("normal", list(1, 2), list(-1, 3)),
+    prior("student-t", list(-.75, 2.5, 5), list(-1, 1)),
+    prior("cauchy", list(2, .5), list(-2, 4)),
+    prior("gamma", list(3, 2), list(upper = 3)),
+    prior("inverse-gamma", list(3, 2), list(.25, 4)),
+    prior("beta", list(2, 3), list(-1, .6)),
+    prior("uniform", list(-1, 3), list(0, 5)),
+    prior("exponential", list(1.5), list(upper = 2)),
+    prior("lognormal", list(.25, .75), list(.01, 3))
+  )
+  p <- c(0, .01, .25, .5, .99, 1)
+  for (law in cases) {
+    bounds <- c(law$lower, law$upper)
+    area <- stats::integrate(function(x) exp(bt_log_density(law, x)), law$lower, law$upper,
+                             rel.tol = 1e-10)$value
+    expect_equal(area, 1, tolerance = 1e-8, info = law$distribution)
+    expect_equal(bt_quantile(law, c(0, 1)), bounds)
+    expect_equal(bt_cdf(law, bounds), c(0, 1))
+    expect_equal(bt_log_density(law, bounds + c(-1, 1)), c(-Inf, -Inf))
+    expect_equal(bt_cdf(law, bt_quantile(law, p)), p, tolerance = 1e-9, info = law$distribution)
+  }
+  expect_equal(bt_log_density(prior("beta", list(.5, .5)), c(0, 1)), c(Inf, Inf))
+  expect_equal(bt_log_density(prior("gamma", list(1, 3)), 0), log(3))
+  expect_equal(bt_log_density(prior("invgamma", list(1, 3)), 0), -Inf)
+})
+
+test_that("density parameterizations agree with reference expressions", {
+  x <- c(.25, 1, 3)
+  expect_equal(bt_log_density(prior("normal", list(2, .5)), x), stats::dnorm(x, 2, .5, log = TRUE))
+  expect_equal(bt_log_density(prior("t", list(2, .5, 4)), x),
+               stats::dt((x - 2) / .5, 4, log = TRUE) - log(.5))
+  expect_equal(bt_log_density(prior("cauchy", list(2, .5)), x), stats::dcauchy(x, 2, .5, log = TRUE))
+  expect_equal(bt_log_density(prior("gamma", list(2, 3)), x), log(9 * x) - 3 * x)
+  expect_equal(bt_log_density(prior("invgamma", list(2, 3)), x), log(9) - 3 * log(x) - 3 / x)
+  expect_equal(bt_cdf(prior("invgamma", list(2, 3)), x), (1 + 3 / x) * exp(-3 / x))
+  expect_equal(bt_log_density(prior("lognormal", list(1, .5)), x),
+               stats::dnorm(log(x), 1, .5, log = TRUE) - log(x))
+})
+
+test_that("JAGS receives precisions, rates and correctly oriented bounds", {
+  expect_identical(bt_law_jags(prior("normal", list(-1, 2)), "a"), "a ~ dnorm(-1, 0.25)")
+  expect_identical(bt_law_jags(prior("normal", list(0, .5), list(lower = 1)), "b[2]"),
+                   "b[2] ~ dnorm(0, 4) T(1,)")
+  expect_identical(bt_law_jags(prior("t", list(-1, 2, 4)), "a"), "a ~ dt(-1, 0.25, 4)")
+  expect_identical(bt_law_jags(prior("cauchy", list(1, .5)), "a"), "a ~ dt(1, 4, 1)")
+  expect_identical(bt_law_jags(prior("lognormal", list(.5, 2)), "a"), "a ~ dlnorm(0.5, 0.25)")
+  expect_identical(bt_law_jags(prior("gamma", list(2, 3)), "x"), "x ~ dgamma(2, 3)")
+  expect_identical(bt_law_jags(prior("exp", list(.5)), "x"), "x ~ dexp(0.5)")
+  expect_identical(bt_law_jags(prior("beta", list(2, 1), list(upper = .5)), "x"),
+                   "x ~ dbeta(2, 1) T(,0.5)")
+  expect_identical(bt_law_jags(prior("uniform", list(0, 4), list(1, 5)), "u"), "u ~ dunif(1, 4)")
+  expect_identical(bt_law_jags(prior("invgamma", list(2, 3), list(.5, 4)), "v[i]"),
+                   "bt_recip_v[i] ~ dgamma(2, 3) T(0.25,2)\nv[i] <- 1 / bt_recip_v[i]")
+})
+
+test_that("point laws are atomic and deterministic", {
+  x <- prior("spike", list(0))
+  expect_identical(x$distribution, "point")
+  expect_identical(bt_law_jags(x, "x"), "x <- 0")
+  expect_equal(bt_log_density(x, c(-1, 0, 1)), c(-Inf, 0, -Inf))
+  expect_equal(bt_cdf(x, c(-1, 0, 1)), c(0, 1, 1))
+  expect_equal(bt_quantile(x, c(0, .1, 1)), rep(0, 3))
+  expect_equal(bt_rng(x, 4L), rep(0, 4))
+})
+
+test_that("inverse sampling is reproducible and respects upper-tail truncation", {
+  x <- prior("normal", list(0, 1), list(5, 5.5))
+  set.seed(87)
+  y <- bt_rng(x, 2000L)
+  set.seed(87)
+  expect_identical(bt_rng(x, 2000L), y)
+  expect_true(all(y > 5 & y < 5.5))
+  expected <- (stats::pnorm(5, lower.tail = FALSE) - stats::pnorm(5.25, lower.tail = FALSE)) /
+    (stats::pnorm(5, lower.tail = FALSE) - stats::pnorm(5.5, lower.tail = FALSE))
+  expect_equal(bt_cdf(x, 5.25), expected, tolerance = 1e-10)
+  expect_lt(abs(mean(y <= 5.25) - expected), 5 * sqrt(expected * (1 - expected) / length(y)))
+  expect_identical(bt_rng(x, 0), numeric())
+})
+
+test_that("invalid inputs and modified laws fail before evaluation", {
+  expect_error(prior("other", list()), class = "BayesTools_law_error")
+  expect_error(prior("normal", list(sd = 1, sd = 2)), class = "BayesTools_invalid_law")
+  expect_error(prior("normal", list(0, 0)), class = "BayesTools_invalid_law")
+  expect_error(prior("normal", list(0, 1), list(lower = 6)), class = "BayesTools_prior_truncation_mass")
+  expect_error(prior("point", list(0), list(lower = 1)), class = "BayesTools_invalid_law")
+  expect_error(prior("gamma", list(-1, 1)), class = "BayesTools_invalid_law")
+  expect_error(prior("uniform", list(1, 0)), class = "BayesTools_invalid_law")
+  expect_error(prior("beta", list(.5, .5), prior_weights = 0), class = "BayesTools_invalid_law")
+  x <- prior("normal", list(0, 1))
+  expect_error(bt_quantile(x, 1.1), class = "BayesTools_invalid_law")
+  expect_error(bt_rng(x, -1), class = "BayesTools_invalid_law")
+  expect_error(bt_law_jags(x, "x <- 1"), class = "BayesTools_invalid_law")
+  x$parameters$sd <- -2
+  expect_error(bt_log_density(x, 0), class = "BayesTools_invalid_law")
+})

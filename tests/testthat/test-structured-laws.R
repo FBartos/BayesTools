@@ -1,0 +1,136 @@
+test_that("a cumulative term shares the declared allocation and retains zero-total rows", {
+  d <- data.frame(g = ordered(rep(c("low", "mid", "high"), 4L),
+                              levels = c("low", "mid", "high")), x = 1:12)
+  design <- bt_design(~ g * x, d, contrast = "cumulative")
+  expect_equal(unname(design$contrasts$g), rbind(c(0,0), c(1,0), c(1,1)))
+  total <- prior_ordered(prior("normal", list(0, 1)), allocation = list(alpha = c(2, 1)), id = "shared")
+  laws <- list(intercept = prior("point", list(0)), g = total, "g:x" = total,
+               x = prior_regularized("ridge", .5))
+  nulls <- list(g = prior("point", list(0)))
+  set.seed(319)
+  source <- bt_structured_rng(design, laws, 12000L, nulls)
+  draws <- as.matrix(source)
+  share <- draws[, "ordered_share_1[1]"]
+  expect_lt(abs(mean(share) - 2/3), 5 * sqrt(1/18/length(share)))
+  expect_lt(max(abs(share + draws[, "ordered_share_1[2]"] - 1)), 1e-12)
+  expect_equal(length(grep("^ordered_share_", colnames(draws))), 2L)
+  for (term in c("g", "g:x")) {
+    block <- draws[, design$ids[design$terms == term]]
+    expect_lt(max(abs(block[, 1L] - rowSums(block) * share)), 1e-12)
+  }
+  off <- bt_sample_masks(bt_samples(source, "mu_g[1]"))$atom[, 1L]
+  expect_true(any(off) && any(!off))
+  expect_true(all(share[off] > 0 & share[off] < 1))
+  expect_true(all(draws[off, "mu_g[1]"] == 0))
+})
+
+test_that("learned ridge, grouped lasso and regularized horseshoe obey their conditional laws", {
+  data <- data.frame(x = 1:9, g = factor(rep(letters[1:3], 3)))
+  d <- bt_design(~g+x, data)
+  set.seed(419)
+  for (family in c("ridge","lasso","horseshoe")) {
+    group <- prior_regularized(family, prior("normal", list(0,.5), list(0,Inf)),
+                               slab_scale = if (family == "horseshoe") 1)
+    draws <- as.matrix(bt_structured_rng(d, list(shrink = group), 20000L))
+    global <- grep("^regularization_scale", colnames(draws))
+    expect_length(global, 1L)
+    scale <- draws[, global]
+    expect_true(all(scale > 0))
+    local <- grep("^regularization_local", colnames(draws))
+    if (family == "ridge") expect_length(local, 0L)
+    if (family == "lasso") {
+      expect_length(local, 2L)
+      expect_lt(abs(mean(draws[, local[1L]]) - 3), .1)
+      expect_lt(abs(mean(draws[, local[2L]]) - 2), .1)
+      scale <- scale * sqrt(draws[, local[1L]])
+    }
+    if (family == "horseshoe") {
+      slab <- grep("^regularization_slab", colnames(draws))
+      expect_length(slab, 1L)
+      expect_length(local, 2L)
+      product <- scale * draws[, local[1L]]
+      scale <- product / sqrt(1 + product^2 / draws[, slab])
+    }
+    errors <- draws[, c("mu_g[1]", "mu_g[2]")] / scale
+    expect_lt(max(abs(colMeans(errors))), .04)
+    expect_lt(max(abs(stats::cov(errors) - diag(2))), .06)
+  }
+})
+
+test_that("ordered and shrinkage assumptions are explicit", {
+  law <- prior("normal", list(0,1))
+  d <- bt_design(~g, data.frame(g = factor(letters[1:3])), contrast = "cumulative_levels")
+  fixed <- prior_ordered(prior("point", list(-2)), c(.25,0,.75), contrast = "cumulative_levels")
+  x <- bt_structured_rng(d, list(g = fixed), 5L)
+  expect_equal(as.numeric(as.matrix(x)[1, d$ids[-1L]]), c(-.5, 0, -1.5))
+  expect_equal(as.numeric(d$matrix[, -1L] %*% as.matrix(x)[1, d$ids[-1L]]), c(-.5,-.5,-2))
+  expect_error(prior_ordered(law, c(.6,.5)), class = "BayesTools_structured_law_error")
+  expect_error(prior_regularized("ridge", law), class = "BayesTools_structured_law_error")
+  expect_error(prior_regularized("lasso", .1, slab_scale = 1), class = "BayesTools_structured_law_error")
+  expect_error(bt_structured_rng(d, list(g = prior_ordered(law)), 10L), "matching cumulative")
+  expect_error(bt_structured_rng(d, list(g = fixed, z = law), 2L), "design coordinates")
+  expect_error(bt_expand_priors(d, list(g = fixed, z = prior_regularized("ridge", .1, terms = "g"))),
+               "multiple prior owners")
+})
+
+test_that("the fitted ordered total equals the last level and is separate from its allocation", {
+  d <- bt_design(~g, data.frame(g = factor(rep(letters[1:3], 4))), contrast = "cumulative")
+  spec <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }",
+    list(y = rep(c(0, .1, .2), 4)), priors = list(intercept = prior("normal", list(0, 1)),
+      g = prior_ordered(prior("normal", list(0, .25)))), nulls = list(g = prior("point", list(0))))
+  fit <- bt_fit(spec, chains = 2L, sample = 500L, burnin = 150L, adapt = 3000L, seed = 49L)
+  levels <- bt_structured_draws(fit, "g", "levels")
+  totals <- bt_structured_draws(fit, "g", "total")
+  shares <- bt_structured_draws(fit, "g", "allocation")
+  expect_true(all(levels[, 1L] == 0))
+  expect_lt(max(abs(levels[, 3L] - totals[, 1L])), 1e-12)
+  expect_lt(max(abs(levels[, 2L] - totals[, 1L] * shares[, 1L])), 1e-12)
+  expect_lt(max(abs(rowSums(shares) - 1)), 1e-12)
+  expect_equal(nrow(bt_structured_draws(fit, "g", conditional = TRUE)), sum(fit$events[, "g"]))
+  expect_true(all(totals[!fit$events[, "g"], 1L] == 0))
+  mask <- bt_sample_masks(bt_samples(fit$population))$atom
+  expect_identical(mask[, "ordered_total[1]"], !fit$events[, "g"])
+  expect_false(any(mask[, "ordered_share_1[1]"]))
+})
+
+test_that("a nonzero ordered point total stays exactly atomic after random splitting", {
+  d <- bt_design(~g, data.frame(g = factor(rep(letters[1:3], 3))), contrast = "cumulative")
+  spec <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }",
+    list(y = rep(c(0, .1, .2), 3)), priors = list(intercept = prior("point", list(0)),
+      g = prior_ordered(prior("point", list(.3)))))
+  fit <- bt_fit(spec, chains = 2L, sample = 100L, burnin = 100L, adapt = 3000L, seed = 49L)
+  result <- bt_project(fit, d$matrix[1:3, , drop = FALSE])
+  expect_true(all(result$atom[, 1L]))
+  expect_false(any(result$atom[, 2L]))
+  expect_true(all(result$atom[, 3L]))
+  expect_true(all(result$values[, 3L] == .3))
+})
+
+test_that("a complete ordered contrast inherits its total's bounded support", {
+  d <- bt_design(~g, data.frame(g = factor(letters[1:3])), contrast = "cumulative")
+  spec <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }",
+    list(y = c(0, .1, .2)), priors = list(intercept = prior("point", list(0)),
+      g = prior_ordered(prior("normal", list(0, .5), list(.1, .8)))),
+    nulls = list(g = prior("point", list(0))))
+  w <- setNames(c(1, 1), d$ids[-1L])
+  expect_equal(bt_continuous_support(spec, w), c(.1, .8))
+  expect_equal(bt_continuous_support(spec, -w), c(-.8, -.1))
+  expect_equal(bt_continuous_support(spec, w[1L]), c(0, .8))
+})
+
+test_that("a shared allocation is one simplex across terms", {
+  d <- bt_design(~ g * x, data.frame(g = factor(rep(letters[1:3], 3)), x = 1:9),
+                 contrast = "cumulative")
+  fixed <- prior("point", list(0))
+  ordered <- prior_ordered(prior("point", list(.3)), id = "shared")
+  spec <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }",
+    list(y = rep(c(0,.1,.2),3)), priors = list(intercept = fixed, g = ordered,
+      x = fixed, "g:x" = ordered))
+  w <- setNames(c(1,0,0,1), d$ids[d$terms %in% c("g", "g:x")])
+  expect_error(bt_continuous_support(spec, w), "no continuous component")
+  expect_equal(bt_continuous_support(spec, w * c(1,1,1,2)), c(.3, .6))
+  fit <- bt_fit(spec, chains = 2L, sample = 100L, burnin = 100L, adapt = 3000L, seed = 49L)
+  result <- bt_project(fit, rbind(w))
+  expect_true(all(result$atom))
+  expect_true(all(result$values == .3))
+})

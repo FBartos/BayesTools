@@ -1,0 +1,386 @@
+# Stage B2 typed sampler declarations: bind model nodes cleanly at JAGS
+# console initialization without injecting dbtplan markers into the graph.
+.build_working_spec <- function(w) {
+  if (is.null(w)) return(NULL)
+  if (!is.list(w) || !is.matrix(w$X) || !is.numeric(w$y) ||
+      nrow(w$X) != length(w$y) || length(w$weight) != length(w$y)) {
+    .model_stop("Invalid gate chart.")
+  }
+  pred_mode <- if (!is.null(w$fixed_design)) 1L else 0L
+  pred_expr <- NULL
+  if (pred_mode == 0L) {
+    if (!is.character(w$predictor) || length(w$predictor) != 1L ||
+        is.na(w$predictor) || !nzchar(trimws(w$predictor))) {
+      .model_stop("Invalid gate chart predictor.")
+    }
+    raw_pred <- trimws(w$predictor)
+    pred_expr <- if (grepl("\\[", raw_pred)) raw_pred else paste0(raw_pred, "[]")
+  } else {
+    if (!is.list(w$fixed_design) || !is.matrix(w$fixed_design$X) || !is.numeric(w$fixed_design$X) ||
+        !is.list(w$fixed_design$terms) || nrow(w$fixed_design$X) != length(w$y) ||
+        ncol(w$fixed_design$X) != length(w$fixed_design$terms)) {
+      .model_stop("Invalid fixed-design gate chart predictor.")
+    }
+  }
+  if (!is.null(w$blocks) && !is.null(w$prec_blocks)) {
+    .model_stop("Block covariance gate chart cannot also specify prec_blocks.")
+  }
+  if (!is.null(w$blocks) && !is.null(w$loading) &&
+      (!is.null(w$eig2) || is.matrix(w$covariance) || isTRUE(w$cholesky))) {
+    .model_stop("Cluster block covariance gate chart requires dynamic full covariance blocks.")
+  }
+  if ((!is.null(w$loading) || !is.null(w$prec_blocks)) && !is.null(w$se)) {
+    .model_stop("Cluster gate chart cannot also specify scalar SE.")
+  }
+  base <- list(
+    pred_mode = pred_mode,
+    predictor = pred_expr,
+    fixed_design_X = if (pred_mode == 1L) as.numeric(w$fixed_design$X) else NULL,
+    fixed_design_terms = if (pred_mode == 1L) w$fixed_design$terms else NULL,
+    weight = as.numeric(w$weight),
+    rows = integer(0)
+  )
+  if (!is.null(w$blocks)) {
+    rows <- unlist(w$blocks, use.names = FALSE)
+    if (!identical(sort(as.integer(rows)), seq_along(w$y)) || any(w$weight != 1)) {
+      .model_stop("Gaussian blocks must partition the observations without likelihood powers.")
+    }
+    base$y <- as.numeric(w$y[rows])
+    base$X <- as.numeric(w$X[rows, , drop = FALSE])
+    if (pred_mode == 1L) {
+      base$fixed_design_X <- as.numeric(w$fixed_design$X[rows, , drop = FALSE])
+    }
+    base$rows <- as.integer(rows)
+    if (!is.null(w$eig2)) {
+      e2 <- w$eig2
+      base$kind <- 7L
+      base$block_sizes <- as.integer(lengths(w$blocks))
+      base$eig_has_Q <- as.integer(e2$has_Q)
+      base$eig_Q <- as.numeric(e2$Q)
+      base$eig_lam <- as.numeric(e2$lam)
+      base$eig_u <- as.numeric(e2$u)
+      base$eig_a <- as.character(e2$a)
+      base$eig_b <- as.character(e2$b)
+    } else if (is.matrix(w$covariance)) {
+      if (length(w$blocks) != 1L || nrow(w$covariance) != length(rows)) {
+        .model_stop("Invalid fixed covariance.")
+      }
+      base$kind <- 5L
+      base$fixed_chol <- c(-as.numeric(length(rows)), as.numeric(t(chol(w$covariance))))
+    } else if (!is.null(w$loading)) {
+      if (length(w$blocks) != length(w$covariance)) .model_stop("Missing covariance declaration.")
+      if (is.null(w$membership) || length(w$membership) != length(w$y) ||
+          !all(vapply(w$blocks, function(r) length(unique(w$membership[r])) == 1L, logical(1)))) {
+        .model_stop("Cluster block covariance blocks must lie inside a single cluster.")
+      }
+      base$kind <- 9L
+      base$covariance <- as.character(w$covariance)
+      base$block_sizes <- as.integer(lengths(w$blocks))
+      base$loading <- as.character(w$loading)
+      base$membership <- as.numeric(w$membership[rows])
+    } else {
+      if (length(w$blocks) != length(w$covariance)) .model_stop("Missing covariance declaration.")
+      base$kind <- if (isTRUE(w$cholesky)) 8L else 6L
+      base$covariance <- as.character(w$covariance)
+      base$block_sizes <- as.integer(lengths(w$blocks))
+    }
+    return(base)
+  }
+  base$y <- as.numeric(w$y)
+  base$X <- as.numeric(w$X)
+  if (!is.null(w$prec_blocks)) {
+    base$kind <- 4L
+    base$prec_blocks <- as.character(w$prec_blocks)
+    base$loading <- as.character(w$loading)
+    base$membership <- as.numeric(w$membership)
+    return(base)
+  }
+  if (!is.null(w$loading)) {
+    base$kind <- 3L
+    base$prec <- "prec[]"
+    base$loading <- as.character(w$loading)
+    base$membership <- as.numeric(w$membership)
+    return(base)
+  }
+  if (!is.null(w$se)) {
+    base$kind <- 2L
+    base$se <- as.numeric(w$se)
+    if (is.character(w$spread)) {
+      if (length(w$spread) != 1L || is.na(w$spread) || !nzchar(w$spread)) {
+        .model_stop("Invalid gate chart spread node.")
+      }
+      base$spread <- unname(w$spread)
+    } else {
+      base$spread <- if (isTRUE(w$spread)) "spread[]" else FALSE
+    }
+    return(base)
+  }
+  base$kind <- 1L
+  base$prec <- "prec[]"
+  base
+}
+
+bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL,
+                               namespace = NULL, modules = NULL,
+                               inactive_likelihood_invariant = FALSE,
+                               branches = 0L, grid = c(0, 0, 0),
+                               rules = 3L, min_acceptance = 0) {
+  if (!inherits(model, "bt_model") || length(model$sampler_plan)) {
+    .model_stop("Supply an unmarked model.")
+  }
+  claimed <- unlist(lapply(groups, function(x) x$nodes), use.names = FALSE)
+  if (!length(claimed) || anyDuplicated(claimed) || !all(claimed %in% names(sites))) {
+    .model_stop("Every sampler needs distinct declared sites.")
+  }
+  if (!is.null(namespace) && (!is.character(namespace) || length(namespace) != 1L || is.na(namespace) ||
+      !grepl("^[A-Za-z][A-Za-z0-9._]*$", namespace) || nchar(namespace, type = "bytes") > 32L)) {
+    .model_stop("Supply a valid sampler namespace prefix of at most 32 ASCII bytes.")
+  }
+  if (!is.null(modules) && (!is.character(modules) || !is.null(dim(modules)) ||
+      anyNA(modules) || any(!grepl("^[A-Za-z][A-Za-z0-9.]*$", modules)))) {
+    .model_stop("Declare JAGS modules by their package names.")
+  }
+  if (!is.logical(inactive_likelihood_invariant) || length(inactive_likelihood_invariant) != 1L ||
+      is.na(inactive_likelihood_invariant) ||
+      !is.numeric(grid) || length(grid) != 3L || any(!is.finite(grid) | grid < 0) ||
+      !.draw_integer(rules, 3L) || !.law_scalar(min_acceptance) ||
+      min_acceptance < 0 || min_acceptance > 1) {
+    .model_stop("Invalid sampler policy.")
+  }
+  for (group in groups) {
+    if (identical(group$method, "R2Orbit")) {
+      if (!is.list(orbit) || !identical(orbit, bt_r2_orbit(model, orbit$r2, orbit$amounts, orbit$gates)) ||
+          !identical(group$nodes, unname(model$bindings[c(orbit$r2, orbit$amounts)]))) {
+        .model_stop("Rebuild the orbit declaration from this model.")
+      }
+      for (j in seq_along(orbit$gates)) {
+        expected <- if (!is.na(orbit$gates[j])) unname(model$gates[[orbit$gates[j]]])
+        site <- sites[[group$nodes[j + 1L]]]
+        if (!identical(site$gate, expected) || length(site$active)) {
+          .model_stop("Inconsistent orbit gate.")
+        }
+      }
+    }
+    if (identical(group$method, "GaussianJoint")) {
+      if (!is.list(gaussian) || !is.matrix(model$data$X) ||
+          !identical(gaussian$X, model$data$X[, gaussian$index, drop = FALSE]) ||
+          !identical(as.numeric(gaussian$y), as.numeric(model$data$y)) ||
+          !identical(group$nodes[seq_along(gaussian$ids)], gaussian$nodes)) {
+        .model_stop("Invalid Gaussian sampling design.")
+      }
+    }
+  }
+
+  ns_prefix <- if (is.null(namespace)) "" else namespace
+  fields <- as.list.environment(model, all.names = TRUE)
+  methods <- c("GatedSlice", "FactorSlice", "CorrectedSlice", "CorrectedBlock", "GatedCorrectedBlock",
+               "ScreenedFinite", "FiniteReadout", "GaussianJoint", "IndependentBiasJoint",
+               "LocationBlock", "JointCluster", "LocationScale", "R2Orbit", "EllipticalSlice")
+  roles <- c("intercept", "coefficient", "scale", "parameter", "indicator", "branch",
+             "bias_slope", "weight", "innovation")
+
+  entries <- list()
+  plan_groups <- vector("list", length(groups))
+  for (g in seq_along(groups)) {
+    group <- groups[[g]]
+    if (!isTRUE(group$method %in% methods)) .model_stop("Invalid sampler site or method.")
+    if (identical(group$method, "FiniteReadout")) {
+      if (length(group$nodes) != 1L) {
+        .model_stop("FiniteReadout requires exactly one scalar finite target.")
+      }
+      s_ro <- sites[[group$nodes[[1L]]]]
+      if (!isTRUE(s_ro$role %in% c("indicator", "branch"))) {
+        .model_stop("FiniteReadout requires a finite indicator or branch target.")
+      }
+    }
+    gauss <- identical(group$method, "GaussianJoint")
+    n_gauss_coef <- if (gauss) length(gaussian$ids) else 0L
+    n_gauss_gate <- if (gauss && length(gaussian$group)) max(as.integer(gaussian$group)) else 0L
+    gauss_inclusion <- numeric(n_gauss_gate)
+    group_entries <- vector("list", length(group$nodes))
+    group_prior_probs <- numeric(0)
+
+    for (k in seq_along(group$nodes)) {
+      key <- group$nodes[[k]]
+      s <- sites[[key]]
+      if (!identical(unname(s$node), unname(key)) ||
+          !isTRUE(s$role %in% roles) || !.law_scalar(s$scale) || s$scale <= 0) {
+        .model_stop("Invalid sampler site or method.")
+      }
+      index <- length(entries) + 1L
+      entries[[index]] <- s
+      finite <- s$role %in% c("indicator", "branch")
+      if (s$role == "branch") {
+        if (!is.numeric(branches) || length(branches) != 1L || !is.finite(branches) ||
+            branches < 2 || branches != floor(branches)) {
+          .model_stop("Branch sampler requires a whole integer branch count of at least two.")
+        }
+      }
+      levels <- if (!finite) 0L else if (s$role == "branch") as.integer(branches) else 2L
+
+      if (identical(group$method, "FiniteReadout") && k == 1L) {
+        if (s$role == "indicator" && !is.null(s$id) && s$id %in% names(model$inclusion)) {
+          p_on <- model$inclusion[[s$id]]
+          group_prior_probs <- c(1 - p_on, p_on)
+        } else if (s$role == "branch" && !is.null(s$prior_probs)) {
+          group_prior_probs <- as.numeric(s$prior_probs)
+        }
+      }
+
+      if (gauss && k > n_gauss_coef && k <= n_gauss_coef + n_gauss_gate) {
+        if (!finite) .model_stop("Invalid Gaussian indicator declaration.")
+        gauss_inclusion[k - n_gauss_coef] <- model$inclusion[[s$id]]
+      }
+
+      transport_spec <- NULL
+      if (!gauss && !is.null(s$transport)) {
+        if (length(s$transport) != 3L || s$transport[2L] <= 0 || s$transport[3L] <= 0) {
+          .model_stop("Invalid joint gate transport.")
+        }
+        transport_spec <- as.numeric(s$transport)
+      }
+
+      orbit_spec <- NULL
+      if (identical(group$method, "R2Orbit")) {
+        orbit_spec <- if (k == 1L) {
+          list(is_root = TRUE, a = as.numeric(orbit$a), b = as.numeric(orbit$b))
+        } else {
+          list(is_root = FALSE, alpha = as.numeric(orbit$alpha[k - 1L]))
+        }
+      }
+
+      working_spec <- NULL
+      if (!is.null(s$working)) {
+        if (!finite || !group$method %in% c("LocationBlock", "JointCluster", "IndependentBiasJoint")) {
+          .model_stop("Invalid gate chart.")
+        }
+        working_spec <- .build_working_spec(s$working)
+      }
+
+      group_entries[[k]] <- list(
+        node = unname(as.character(key)),
+        gate = if (is.null(s$gate)) NULL else unname(as.character(s$gate)),
+        active = if (is.null(s$active)) integer(0) else as.integer(s$active),
+        site_id = as.integer(index),
+        role_id = as.integer(match(s$role, roles)),
+        levels = as.integer(levels),
+        scale = as.numeric(s$scale),
+        shift = as.numeric(if (is.null(s$shift)) 0 else s$shift),
+        inactive_likelihood_invariant = isTRUE(inactive_likelihood_invariant),
+        transport = transport_spec,
+        orbit = orbit_spec,
+        working = working_spec
+      )
+    }
+
+    gauss_spec <- NULL
+    if (gauss) {
+      clustered <- length(gaussian$innovations) > 0L
+      offset_node <- if (!is.null(gaussian$offset) && !identical(gaussian$offset, "0")) {
+        as.character(gaussian$offset)
+      } else NULL
+      gauss_spec <- list(
+        y = as.numeric(gaussian$y),
+        X = as.numeric(gaussian$X),
+        fixed_offset = as.numeric(gaussian$fixed_offset),
+        mean = as.numeric(gaussian$mean),
+        sd = as.numeric(gaussian$sd),
+        group = as.integer(gaussian$group),
+        inclusion = as.numeric(gauss_inclusion),
+        prec = "prec[]",
+        offset_node = offset_node,
+        clustered = clustered,
+        loading = if (clustered) as.character(gaussian$loading) else NULL,
+        membership = if (clustered) as.numeric(gaussian$membership) else NULL
+      )
+    }
+
+    plan_groups[[g]] <- list(
+      group_id = as.integer(g),
+      method_id = as.integer(match(group$method, methods)),
+      ns_prefix = ns_prefix,
+      coarse = isTRUE(group$coarse),
+      readout = identical(group$method, "FiniteReadout"),
+      auto_split = isTRUE(group$auto_split),
+      min_acceptance = as.numeric(min_acceptance),
+      grid = as.numeric(grid),
+      rules = as.integer(rules),
+      scale_share_mode = as.integer(if (is.null(group$scale_share_mode)) -1L else group$scale_share_mode),
+      prior_probs = as.numeric(group_prior_probs),
+      entries = group_entries,
+      gaussian = gauss_spec
+    )
+  }
+
+  if (length(modules)) fields$modules <- unique(c(fields$modules, modules))
+  fields$sampler_plan <- groups
+  fields$sampler_sites <- entries
+  fields$sampler_plan_spec <- list(
+    version = 2L,
+    binding = .engine_plan_binding(model$program, .engine_arrays(model$data, "data")),
+    groups = plan_groups
+  )
+  bt_record("bt_model", fields)
+}
+
+.bind_samplers <- function(model, control) {
+  if (!is.list(control) || !.valid_ids(names(control)) ||
+      !all(names(control) %in% c("gates", "blocks", "probabilities", "orbit"))) {
+    .model_stop("Specify sampler controls by name.")
+  }
+  for (flag in intersect(names(control), c("gates", "blocks"))) {
+    if (!isTRUE(control[[flag]]) && !isFALSE(control[[flag]])) .model_stop("Use logical sampler switches.")
+  }
+  groups <- sites <- list()
+  for (s in model$sites) {
+    if (is.null(s$law)) {
+      s$role <- "indicator"
+      s$scale <- 1
+      s$term <- s$id
+    } else {
+      s$role <- "coefficient"
+      s$term <- model$groups[[s$id]]
+      s$scale <- bt_sampler_scale(s$law)
+      if (!isTRUE(control$gates)) s$active <- NULL
+    }
+    sites[[s$node]] <- s
+  }
+  add <- function(method, nodes, auto_split = FALSE) {
+    groups[[length(groups) + 1L]] <<- list(method = method, nodes = unname(nodes),
+                                           coarse = FALSE, auto_split = auto_split)
+  }
+  if (!is.null(control$probabilities)) {
+    ids <- control$probabilities
+    if (!is.character(ids) || !.valid_ids(ids) || !all(ids %in% names(model$gates))) {
+      .model_stop("Request conditional probabilities by inclusion group.")
+    }
+    for (gate in model$gates[ids]) {
+      if (!gate %in% names(sites)) .model_stop("This group has no direct Bernoulli site.")
+      add("FiniteReadout", gate)
+    }
+  }
+  budget <- control$orbit
+  if (!is.null(budget)) {
+    if (!is.list(budget) || !length(budget$amounts)) .model_stop("Supply a declared R-squared budget.")
+    nodes <- unname(model$bindings[c(budget$r2, budget$amounts)])
+    for (j in seq_along(budget$gates)) if (!is.na(budget$gates[j])) {
+      sites[[nodes[[j + 1L]]]]$gate <- unname(model$gates[[budget$gates[j]]])
+    }
+    add("R2Orbit", nodes)
+  }
+  claimed <- unlist(lapply(groups, function(g) g$nodes), use.names = FALSE)
+  remaining <- sites[setdiff(names(sites), claimed)]
+  continuous <- Filter(function(s) s$role == "coefficient", remaining)
+  if (isTRUE(control$blocks)) {
+    blocks <- split(names(continuous), vapply(continuous, function(s) s$term, ""))
+    for (nodes in blocks) if (length(nodes) > 1L) {
+      add("FactorSlice", nodes, auto_split = TRUE)
+      continuous[nodes] <- NULL
+    }
+  }
+  if (isTRUE(control$gates)) {
+    for (site in continuous) if (!is.null(site$gate)) add("GatedSlice", site$node)
+  }
+  if (!length(groups)) return(model)
+  bt_sampler_program(model, groups, sites, orbit = budget)
+}

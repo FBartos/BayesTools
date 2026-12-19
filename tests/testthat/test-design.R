@@ -1,0 +1,175 @@
+test_that("a constant design retains row counts without predictor columns", {
+  d <- bt_design(~ 1, data.frame(row.names = 1:5))
+  expect_s3_class(d, "bt_design")
+  expect_true(environmentIsLocked(d))
+  expect_identical(d$terms, "intercept")
+  expect_identical(d$ids, "mu_intercept")
+  expect_identical(unname(d$matrix), matrix(1, 5, 1))
+  expect_identical(unname(bt_design_at(d, data.frame(row.names = 1:2))), matrix(1, 2, 1))
+  expect_identical(dim(bt_grid(d, "intercept")), c(1L, 0L))
+  expect_identical(unname(bt_basis(d)), matrix(1, 1, 1))
+})
+
+test_that("binary coding and the interaction translate both intercept and group", {
+  dat <- data.frame(x = c(1, 3, 5, 7), g1 = factor(c("a", "b", "b", "a")))
+  d <- bt_design(~ x * g1, dat)
+  ids <- c("mu_intercept", "mu_x", "mu_g1", "mu_x__xXx__g1")
+  expect_identical(d$terms, c("intercept", "x", "g1", "x:g1"))
+  expect_identical(d$ids, ids)
+  expect_identical(colnames(d$matrix), ids)
+  expect_identical(d$levels, list(g1 = c("a", "b")))
+  z <- (dat$x - 4) / sqrt(20 / 3)
+  g <- c(-1, 1, 1, -1)
+  expect_identical(unname(d$matrix[, "mu_g1"]), g)
+  expect_equal(unname(d$matrix), unname(cbind(1, z, g, z * g)), tolerance = 1e-14)
+  map <- bt_basis(d)
+  expected <- diag(c(1, 1 / stats::sd(dat$x), 1, 1 / stats::sd(dat$x)))
+  expected[1, 2] <- expected[3, 4] <- -4 / stats::sd(dat$x)
+  expect_equal(unname(map), expected, tolerance = 1e-14)
+  expect_identical(dimnames(map), list(ids, ids))
+  ref <- bt_grid(d, "g1")
+  expect_identical(as.character(ref$g1), c("a", "b"))
+  expect_equal(ref$x, c(4, 4))
+  expect_equal(unname(bt_design_at(d, ref)), cbind(c(1, 1), 0, c(-1, 1), 0))
+})
+
+test_that("factor coding preserves declared levels, scale and orientation", {
+  f <- factor(c("lo", "hi", "hi"), levels = c("hi", "mid", "lo"))
+  d <- bt_design(~ f, data.frame(f), prefix = "tau")
+  expect_identical(d$ids, c("tau_intercept", "tau_f[1]", "tau_f[2]"))
+  expect_identical(d$terms, c("intercept", "f", "f"))
+  reference <- rbind(c(-sqrt(3) / 2, -.5), c(sqrt(3) / 2, -.5), c(0, 1))
+  expect_equal(d$contrasts$f, reference, tolerance = 1e-14)
+  expect_equal(unname(bt_design_at(d, bt_grid(d, "f"))[, -1]), reference)
+  expect_equal(unname(bt_design_at(d, data.frame(f = "mid"))[, -1]), reference[2, ])
+  for (k in 2:8) {
+    group <- factor(seq_len(k))
+    m <- bt_design(~ 0 + group, data.frame(group))$matrix
+    expect_equal(unname(tcrossprod(m)), (diag(k) - 1 / k) * k / (k - 1), tolerance = 1e-14)
+    expect_equal(unname(colSums(m)), numeric(k - 1L), tolerance = 1e-14)
+  }
+  expect_identical(bt_design(~ f, data.frame(f), contrast = "treatment")$contrasts$f,
+                   diag(3)[, -1])
+})
+
+test_that("prediction uses frozen coding and training moments after serialization", {
+  dat <- data.frame(x = c(1, 2, 3), g = c("red", "blue", "blue"))
+  d <- bt_design(~ ., dat)
+  saved <- unserialize(serialize(d, NULL))
+  dat$x <- 100
+  next_rows <- data.frame(g = factor(c("red", "blue"), levels = c("red", "blue")),
+                          x = c(4, 0), unrelated = 10)
+  expect_equal(unname(bt_design_at(saved, next_rows)), cbind(c(1, 1), c(2, -2), c(1, -1)))
+  expect_identical(bt_design_at(saved, next_rows), bt_design_at(d, next_rows))
+  expect_identical(saved$variables, c("x", "g"))
+  expect_error(bt_design_at(d, data.frame(x = 1, g = "green")), class = "BayesTools_design_level")
+  expect_error(bt_design_at(d, data.frame(x = NA_real_, g = "blue")), class = "BayesTools_design_input")
+  expect_error(bt_design_at(d, data.frame(g = "red")), class = "BayesTools_design_input")
+  expect_error(bt_design_at(d, data.frame(g = 1, x = 1)), class = "BayesTools_design_input")
+})
+
+test_that("grids hold other predictors at their declared reference settings", {
+  dat <- data.frame(f = factor(c("b", "a", "b", "a"), levels = c("b", "a")),
+                    h = factor(c("z", "x", "y", "x")), x = 2:5)
+  d <- bt_design(~ x + f * h, dat, scale = FALSE)
+  g <- bt_grid(d, "h")
+  expect_equal(g$x, rep(3.5, 3))
+  expect_identical(as.character(g$f), rep("b", 3))
+  expect_identical(as.character(g$h), levels(dat$h))
+  both <- bt_grid(d, "f:h")
+  expect_equal(nrow(both), 6L)
+  expect_true(all(table(both$f, both$h) == 1L))
+  expect_equal(bt_grid(d, "x")$x, mean(dat$x) + (-1:1) * stats::sd(dat$x))
+  expect_error(bt_grid(d, "z"), class = "BayesTools_design_input")
+})
+
+test_that("basis expansion agrees off the training support for crossed axes", {
+  # The design has more columns than observations and x and y coincide.
+  # Solving on the training rows alone cannot identify the map.
+  dat <- data.frame(x = 2:7, y = 2:7, g = factor(rep(letters[1:3], 2)),
+                    f = factor(rep(c("i", "ii"), each = 3)))
+  held <- expand.grid(x = c(-1, 7), y = c(0, 3), g = levels(dat$g), f = levels(dat$f))
+  codes <- c(f = "orthonormal", g = "meandif")
+  d <- bt_design(~ x * y * g * f, dat, contrast = codes)
+  raw <- bt_design(~ x * y * g * f, dat, scale = FALSE, contrast = codes)
+  ref <- stats::model.matrix(~ x * y * g * f, held, contrasts.arg = list(
+    g = sweep(stats::contr.helmert(3), 2L, sqrt(c(2, 6) * (2 / 3)), "/"),
+    f = matrix(c(-1, 1), 2) / sqrt(2)
+  ))
+  expect_equal(as.vector(bt_design_at(raw, held)), as.vector(ref), tolerance = 1e-13)
+  expect_equal(bt_design_at(raw, held) %*% bt_basis(d), bt_design_at(d, held), tolerance = 1e-12)
+  expect_equal(unname(bt_basis(raw)), diag(ncol(ref)))
+})
+
+test_that("omitting the intercept never silently switches factor coding", {
+  dat <- data.frame(x = 1:4, g = factor(c("a", "b", "a", "b")))
+  factor_only <- bt_design(~ 0 + g, dat)
+  expect_identical(factor_only$ids, "mu_g")
+  expect_equal(unname(factor_only$matrix), matrix(c(-1, 1, -1, 1), 4))
+  slopes <- bt_design(~ 0 + x, dat)
+  basis <- bt_basis(slopes)
+  expect_identical(rownames(basis), c("mu_x", "mu_intercept"))
+  expect_equal(as.vector(basis), c(1, -mean(dat$x)) / sd(dat$x))
+  dat$z <- c(2, 1, 3, 5)
+  crossed <- bt_design(~ 0 + x * z, dat)
+  unscaled <- bt_design(~ 0 + x * z, dat, scale = FALSE)
+  expect_equal(cbind(unscaled$matrix, 1) %*% bt_basis(crossed), crossed$matrix, tolerance = 1e-12)
+  expect_error(bt_basis(bt_design(~ x:g, dat)), class = "BayesTools_design_basis_unavailable")
+  expect_identical(unname(bt_basis(bt_design(~ 0 + x, dat, scale = FALSE))), matrix(1))
+  d <- bt_design(~ 0 + g * x, dat, contrast = "independent")
+  raw <- bt_design(~ 0 + g * x, dat, contrast = "independent", scale = FALSE)
+  expect_equal(raw$matrix %*% bt_basis(d), d$matrix, tolerance = 1e-14)
+  expect_identical(d$ids, c("mu_g[1]", "mu_g[2]", "mu_x", "mu_g__xXx__x[1]", "mu_g__xXx__x[2]"))
+})
+
+test_that("invalid predictor declarations fail before evaluating any expression", {
+  x <- 1:3
+  d <- data.frame(y = 3:1)
+  expect_error(bt_design(~ x, d), class = "BayesTools_design_input")
+  expect_error(bt_design(~ I(y^2), d), class = "BayesTools_design_input")
+  expect_error(bt_design(~ 0, d), class = "BayesTools_design_input")
+  expect_error(bt_design(~ y, d, prefix = "9mu"), class = "BayesTools_design_input")
+  expect_error(bt_design(~ y, d, scale = NA), class = "BayesTools_design_input")
+  expect_error(bt_design(~ y, d, contrast = "unknown"), class = "BayesTools_design_input")
+  expect_error(bt_design(~ y, data.frame(y = c(2, 2))), class = "BayesTools_design_input")
+  expect_error(bt_design(~ y, data.frame(y = c(2, Inf))), class = "BayesTools_design_input")
+  expect_error(bt_design(~ y, data.frame(y = factor("a"))), class = "BayesTools_design_input")
+  expect_error(bt_design(~ y, data.frame(y = c("a", NA))), class = "BayesTools_design_level")
+  expect_error(bt_design_at(list(), d), class = "BayesTools_design_input")
+})
+
+test_that("exported contrast constructors match bt_design bases and validate inputs", {
+  for (k in 2:6) {
+    levels <- letters[seq_len(k)]
+    orth <- contr.orthonormal(levels)
+    md <- contr.meandif(k)
+    expect_equal(crossprod(orth), diag(k - 1L), tolerance = 1e-12)
+    expect_equal(rowSums(md^2), rep(1, k), tolerance = 1e-12)
+    expect_equal(colSums(orth), rep(0, k - 1L), tolerance = 1e-12)
+    expect_equal(colSums(md), rep(0, k - 1L), tolerance = 1e-12)
+    expect_identical(contr.independent(levels), diag(k))
+    expect_identical(contr.orthonormal(k, FALSE), diag(k))
+    expect_identical(contr.meandif(levels, FALSE), diag(k))
+    expect_identical(unname(bt_design(~ g, data.frame(g = factor(levels)), contrast = "orthonormal")$contrasts$g), orth)
+    expect_identical(unname(bt_design(~ g, data.frame(g = factor(levels)), contrast = "meandif")$contrasts$g), md)
+  }
+  expect_identical(contr.independent(1), diag(1L))
+  expect_identical(contr.independent("a"), diag(1L))
+  expect_error(contr.independent(0), class = "BayesTools_design_input")
+  expect_error(contr.orthonormal(1), class = "BayesTools_design_input")
+  expect_error(contr.meandif("a"), class = "BayesTools_design_input")
+  expect_error(contr.independent(3, NA), class = "BayesTools_design_input")
+  expect_error(contr.meandif(matrix(1:4, 2, 2)), class = "BayesTools_design_input")
+})
+
+test_that("plain numeric AsIs predictor columns are accepted as continuous inputs", {
+  df <- data.frame(x = I(c(1, 2, 3, 4)), g = factor(c("a", "b", "a", "b")))
+  d_asis <- bt_design(~ x + g, df)
+  d_plain <- bt_design(~ x + g, data.frame(x = c(1, 2, 3, 4), g = df$g))
+  expect_equal(d_asis$matrix, d_plain$matrix)
+  expect_equal(d_asis$center, d_plain$center)
+  expect_equal(d_asis$scale, d_plain$scale)
+  df_bad <- data.frame(g = factor(c("a", "b")))
+  df_bad$x <- I(list(1, 2))
+  expect_error(bt_design(~ x, df_bad), class = "BayesTools_design_input")
+})

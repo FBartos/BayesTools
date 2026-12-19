@@ -1,0 +1,143 @@
+# One disposable, private console per process. Only this bounded slot holds
+# a native pointer. Neither the fitted run nor the returned function closes
+# over it. A deserialized callback compiles from its numerical recipe.
+.target_slot <- new.env(parent = emptyenv())
+
+.target_error <- function(message) {
+  .model_stop(message, c("bt_jags_target_error", "bt_bridge_error"))
+}
+
+.open_target <- function(recipe) {
+  entry <- .target_slot$entry
+  pid <- Sys.getpid()
+  if (!is.null(entry) && identical(entry$pid, pid) && identical(entry$recipe, recipe)) return(entry$handle)
+  connection <- textConnection(recipe$program)
+  on.exit(close(connection))
+  .load_jags_packages(recipe$modules)
+  initial <- c(list(.RNG.name = "base::Wichmann-Hill", .RNG.seed = 1L), recipe$initial)
+  handle <- tryCatch({
+    console <- withCallingHandlers(
+      rjags::jags.model(connection, data = recipe$data, inits = initial, n.chains = 1L,
+                        n.adapt = 0L, n.threads = 1L, quiet = TRUE),
+      warning = function(w) .target_error(conditionMessage(w)))
+    .Call(C_bt_target_compile, console$ptr(), recipe$nodes)
+  }, error = function(e) .target_error(paste("Cannot bind this JAGS likelihood.", conditionMessage(e))))
+  .target_slot$entry <- list(pid = pid, recipe = recipe, handle = handle)
+  handle
+}
+
+.target_values <- function(recipe, draws) {
+  if (!is.numeric(draws) || !(is.null(dim(draws)) || is.matrix(draws))) {
+    .target_error("Supply a named numeric vector or matrix of physical parameter values.")
+  }
+  if (is.null(dim(draws))) {
+    labels <- names(draws)
+    draws <- matrix(as.double(draws), nrow = 1L, dimnames = list(NULL, labels))
+  }
+  ids <- colnames(draws)
+  if (!nrow(draws) || (ncol(draws) && (!.valid_ids(ids) || !all(ids %in% recipe$allowed))) ||
+      !all(recipe$free %in% ids) || any(!is.finite(draws))) {
+    .target_error("Supply one finite column per free parameter with distinct declared names.")
+  }
+  for (id in intersect(ids, names(recipe$fixed))) {
+    if (any(draws[, id] != recipe$fixed[[id]])) .target_error(paste("Cannot change the fixed value of", id))
+  }
+  for (id in intersect(ids, names(recipe$aliases))) {
+    owner <- recipe$aliases[[id]]
+    value <- if (owner %in% names(recipe$fixed)) recipe$fixed[[owner]] else draws[, owner]
+    if (any(draws[, id] != value)) .target_error(paste("An alias differs from its fitted source:", id))
+  }
+  if (length(recipe$free)) {
+    x <- draws[, recipe$free, drop = FALSE]
+    storage.mode(x) <- "double"
+    if (any(t(x) < recipe$lower | t(x) > recipe$upper)) {
+      .target_error("Parameter values must lie inside the declared support.")
+    }
+  } else {
+    x <- matrix(numeric(), nrow(draws), 0L)
+  }
+  handle <- .open_target(recipe)
+  tryCatch(.Call(C_bt_target_values, handle, x),
+           error = function(e) .target_error(conditionMessage(e)))
+}
+
+.target_function <- function(recipe) {
+  force(recipe)
+  function(theta) .target_values(recipe, theta)
+}
+
+bt_jags_target <- function(fit) {
+  .require_fit(fit)
+  model <- fit$model
+  if (length(model$gates) || length(model$mixtures)) {
+    .target_error("The compiled likelihood requires one ungated model with direct scalar priors.")
+  }
+  execution <- .engine_validate(fit$execution)
+  if (!identical(execution$program, model$program) ||
+      !identical(execution$data, .engine_arrays(model$data, "data"))) {
+    .target_error("The fitted model and the executed graph differ. Refit the model.")
+  }
+  laws <- c(model$priors[setdiff(names(model$priors), names(model$aliases))], model$auxiliary)
+  point <- vapply(laws, function(law) law$distribution == "point", logical(1))
+  fixed <- vapply(laws[point], function(law) law$parameters$location, 0)
+  free <- names(laws)[!point]
+  nodes <- unname(model$bindings[free])
+  if (length(nodes) && !.valid_ids(nodes)) .target_error("Invalid JAGS target coordinates.")
+  source <- if (is.null(model$replay)) execution else model$replay
+  # Starting from a valid fitted row avoids guessing constrained starting
+  # values. These are unrelated to the live state of any sampled chain.
+  initial <- if (length(nodes)) {
+    values <- as.numeric(execution$chains[[1L]][1L, nodes])
+    setNames(as.list(values), nodes)
+  } else list()
+  recipe <- list(program = source$program, data = .engine_arrays(source$data,"data"), modules = execution$modules,
+                 initial = initial, nodes = nodes, free = free, fixed = fixed,
+                 aliases = model$aliases, allowed = c(names(laws), names(model$aliases)),
+                 lower = vapply(laws[free], function(law) law$lower, 0),
+                 upper = vapply(laws[free], function(law) law$upper, 0))
+  .open_target(recipe)
+  score <- .target_function(recipe)
+  attr(score, "bt_batch") <- .target_function(recipe)
+  score
+}
+
+# Physical-coordinate JAGS likelihood target for gated or mixture models.
+# Evaluates observation densities at any physical parameter vector without
+# compiling prior gates or mixture selectors into the target graph.
+.jags_physical_target <- function(fit) {
+  .require_fit(fit)
+  model <- fit$model
+  source <- model$physical_replay
+  if (is.null(source)) {
+    .target_error("No physical likelihood replay graph is available for this product-space model.")
+  }
+  execution <- .engine_validate(fit$execution)
+  if (!identical(execution$program, model$program) ||
+      !identical(execution$data, .engine_arrays(model$data, "data"))) {
+    .target_error("The fitted model and the executed graph differ. Refit the model.")
+  }
+  laws <- c(model$priors[setdiff(names(model$priors), names(model$aliases))], model$auxiliary)
+  same_point <- vapply(names(laws), function(id) {
+    laws[[id]]$distribution == "point" &&
+      (!id %in% names(model$nulls) || (model$nulls[[id]]$distribution == "point" &&
+        identical(laws[[id]]$parameters$location, model$nulls[[id]]$parameters$location)))
+  }, logical(1))
+  fixed <- vapply(laws[same_point], function(law) law$parameters$location, 0)
+  free <- names(laws)[!same_point]
+  nodes <- unname(model$bindings[free])
+  if (length(nodes) && !.valid_ids(nodes)) .target_error("Invalid JAGS target coordinates.")
+  initial <- if (length(nodes)) {
+    values <- as.numeric(execution$chains[[1L]][1L, nodes])
+    setNames(as.list(values), nodes)
+  } else list()
+  recipe <- list(program = source$program, data = .engine_arrays(source$data, "data"),
+                 modules = execution$modules, initial = initial, nodes = nodes,
+                 free = free, fixed = fixed, aliases = model$aliases,
+                 allowed = c(names(laws), names(model$aliases)),
+                 lower = setNames(rep(-Inf, length(free)), free),
+                 upper = setNames(rep(Inf, length(free)), free))
+  .open_target(recipe)
+  score <- .target_function(recipe)
+  attr(score, "bt_batch") <- .target_function(recipe)
+  score
+}
