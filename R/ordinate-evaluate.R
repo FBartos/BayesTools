@@ -251,29 +251,52 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                   sp_sd <- stats::sd(x_sg[core_lo:core_hi])
                   sp_med <- stats::median(x_sg[core_lo:core_hi])
                   if (!is.finite(sp_sd) || sp_sd <= 0 || sp_sd >= 0.05 * sd_sg) next
-                  # Verify genuine local sharpness inside this segment via a 3-point
-                  # kernel check so smooth unimodal clusters and monotone heavy tails
-                  # (clamped at internal cuts) never receive spurious subdivisions.
+                  # Verify genuine local sharpness inside this segment across
+                  # multiple outward scales (5*sp_sd, 15*sp_sd, 45*sp_sd,
+                  # 0.25*sd_sg) so small-sample underestimates of core SD still
+                  # clear genuine narrow spikes while smooth unimodal clusters
+                  # (drop ~0.03 at 0.25*sd_sg) and monotone heavy tails (clamped
+                  # at internal cuts) never receive spurious subdivisions.
                   r_in <- r[x[r] >= x_sg[core_lo] & x[r] <= x_sg[core_hi]]
                   r_pr <- if (length(r_in)) r_in[seq_len(min(5L, length(r_in)))] else r[seq_len(min(5L, length(r)))]
                   np <- length(r_pr)
                   z0 <- rep(sp_med, np)
+                  h0 <- kernel(r_pr, z0)
                   int_l <- is.finite(sg$lo) & sg$lo > lower[r_pr]
                   int_r <- is.finite(sg$hi) & sg$hi < upper[r_pr]
-                  zl_raw <- ifelse(int_l, pmax(sg$lo, sp_med - 5 * sp_sd), sp_med - 5 * sp_sd)
-                  zr_raw <- ifelse(int_r, pmin(sg$hi, sp_med + 5 * sp_sd), sp_med + 5 * sp_sd)
-                  in_l <- ifelse(int_l, zl_raw < sp_med, zl_raw >= lower[r_pr])
-                  in_r <- ifelse(int_r, zr_raw > sp_med, zr_raw <= upper[r_pr])
-                  if (!any(in_l | in_r)) next
-                  h0 <- kernel(r_pr, z0)
-                  hl <- ifelse(in_l, kernel(r_pr, pmax(lower[r_pr], zl_raw)), NA_real_)
-                  hr <- ifelse(in_r, kernel(r_pr, pmin(upper[r_pr], zr_raw)), NA_real_)
-                  drop_l <- ifelse(in_l & is.finite(h0) & is.finite(hl), h0 - hl, NA_real_)
-                  drop_r <- ifelse(in_r & is.finite(h0) & is.finite(hr), h0 - hr, NA_real_)
-                  drop_val <- ifelse(in_l & in_r, pmin(drop_l, drop_r), ifelse(in_l, drop_l, drop_r))
-                  med_drop <- stats::median(drop_val, na.rm = TRUE)
-                  if (!is.finite(med_drop) || med_drop <= 1.5) next
-                  pad <- max(10 * sp_sd, 0.75 * (x_sg[core_hi] - x_sg[core_lo]))
+                  d_cap <- 0.25 * sd_sg
+                  d_probes <- unique(c(
+                    min(5 * sp_sd, d_cap),
+                    min(15 * sp_sd, d_cap),
+                    min(45 * sp_sd, d_cap),
+                    d_cap
+                  ))
+                  d_hit <- NA_real_
+                  for (d_p in d_probes) {
+                    zl_raw <- ifelse(int_l, pmax(sg$lo, sp_med - d_p), sp_med - d_p)
+                    zr_raw <- ifelse(int_r, pmin(sg$hi, sp_med + d_p), sp_med + d_p)
+                    in_l <- ifelse(int_l, zl_raw < sp_med, zl_raw >= lower[r_pr])
+                    in_r <- ifelse(int_r, zr_raw > sp_med, zr_raw <= upper[r_pr])
+                    if (!any(in_l | in_r)) next
+                    hl <- ifelse(in_l, kernel(r_pr, pmax(lower[r_pr], zl_raw)), NA_real_)
+                    hr <- ifelse(in_r, kernel(r_pr, pmin(upper[r_pr], zr_raw)), NA_real_)
+                    drop_l <- ifelse(in_l & is.finite(h0) & is.finite(hl), h0 - hl, NA_real_)
+                    drop_r <- ifelse(in_r & is.finite(h0) & is.finite(hr), h0 - hr, NA_real_)
+                    drop_val <- ifelse(in_l & in_r, pmin(drop_l, drop_r), ifelse(in_l, drop_l, drop_r))
+                    med_drop <- stats::median(drop_val, na.rm = TRUE)
+                    if (is.finite(med_drop) && med_drop > 1.5) {
+                      d_hit <- d_p
+                      break
+                    }
+                  }
+                  if (!is.finite(d_hit)) next
+                  core_span <- x_sg[core_hi] - x_sg[core_lo]
+                  pad_base <- max(10 * sp_sd, 0.75 * core_span)
+                  pad <- if (d_hit < d_cap) {
+                    max(pad_base, min(1.5 * d_hit, d_cap))
+                  } else {
+                    max(pad_base, min(30 * sp_sd, 0.1 * sd_sg))
+                  }
                   c_lo <- sp_med - pad
                   c_hi <- sp_med + pad
                   min_lo <- min(lower[r])

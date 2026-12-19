@@ -480,10 +480,14 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
   for (cfg in list(
     list(seed = 3L, n = 300L, w = c(0.92, 0.08), m = c(0, 0.9), s = c(0.3, 0.001)),
     list(seed = 3L, n = 200L, w = c(0.92, 0.08), m = c(0, 0.9), s = c(0.3, 0.001)),
+    list(seed = 68L, n = 200L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.001)),
+    list(seed = 11L, n = 200L, w = c(0.95, 0.05), m = c(0, 0.75), s = c(0.3, 0.0005)),
+    list(seed = 11L, n = 200L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.002)),
     list(seed = 10L, n = 150L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.001)),
     list(seed = 1L, n = 300L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.001)),
     list(seed = 1L, n = 300L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.003)),
     list(seed = 700L, n = 400L, w = c(0.95, 0.05), m = c(0, 3.0), s = c(1.0, 0.02)),
+    list(seed = 700L, n = 400L, w = c(0.20, 0.80), m = c(0, 3.0), s = c(1.0, 0.001)),
     list(seed = 700L, n = 400L, w = c(0.20, 0.80), m = c(0, 0.5), s = c(1.0, 0.0002)),
     list(seed = 20L, n = 400L, w = c(0.50, 0.50), m = c(-1, 1.0), s = c(0.15, 0.01))
   )) {
