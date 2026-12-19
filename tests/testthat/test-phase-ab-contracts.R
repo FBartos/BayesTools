@@ -484,6 +484,13 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     list(seed = 94L, n = 200L, w = c(0.95, 0.05), m = c(0, 0.75), s = c(0.3, 0.003)),
     list(seed = 32L, n = 200L, w = c(0.96, 0.04), m = c(0, 0.45), s = c(0.3, 0.002)),
     list(seed = 58L, n = 300L, w = c(0.97, 0.03), m = c(0, 0.9), s = c(0.3, 0.002)),
+    list(seed = 14L, n = 300L, w = c(0.97, 0.03), m = c(0, 0.75), s = c(0.3, 0.004)),
+    list(seed = 28L, n = 500L, w = c(0.98, 0.02), m = c(0, 0.75), s = c(0.3, 0.002)),
+    list(seed = 8L, n = 400L, w = c(0.975, 0.025), m = c(0, 0.45), s = c(0.3, 0.002)),
+    list(seed = 31L, n = 400L, w = c(0.975, 0.025), m = c(0, 0.75), s = c(0.3, 0.004)),
+    list(seed = 10L, n = 200L, w = c(0.97, 0.03), m = c(0, 0.6), s = c(0.3, 0.002)),
+    list(seed = 8L, n = 300L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.001)),
+    list(seed = 31L, n = 500L, w = c(0.98, 0.02), m = c(0, 0.75), s = c(0.3, 0.002)),
     list(seed = 11L, n = 200L, w = c(0.95, 0.05), m = c(0, 0.75), s = c(0.3, 0.0005)),
     list(seed = 11L, n = 200L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.002)),
     list(seed = 10L, n = 150L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.001)),
@@ -524,16 +531,49 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
   expect_true(is.finite(ord_c$normalization_relative_error))
   expect_lt(ord_c$normalization_relative_error, 0.01)
 
+  # One-sided embedded half-normal spikes at lower = 0 and upper = 0 boundaries (Astra R8 P1)
+  for (hb in list(
+    list(seed = 11L, n = 200L, w = 0.06, s = 0.0005, upper_side = FALSE),
+    list(seed = 11L, n = 200L, w = 0.06, s = 0.0005, upper_side = TRUE),
+    list(seed = 11L, n = 200L, w = 0.06, s = 0.00055, upper_side = FALSE)
+  )) {
+    set.seed(hb$seed)
+    ix_h <- sample.int(2L, hb$n, replace = TRUE, prob = c(1 - hb$w, hb$w))
+    x_h <- abs(stats::rnorm(hb$n, 0, c(0.3, hb$s)[ix_h]))
+    if (hb$upper_side) x_h <- -x_h
+    lk_h <- function(rows, val) {
+      a <- log(1 - hb$w) + stats::dnorm(val, 0, 0.3, log = TRUE)
+      b <- log(hb$w) + stats::dnorm(val, 0, hb$s, log = TRUE)
+      log(2) + pmax(a, b) + log1p(exp(-abs(a - b)))
+    }
+    at_h <- if (hb$upper_side) c(-0.2, 0) else c(0, 0.2)
+    ord_h <- bt_ordinate(
+      bt_ordinate_plan(
+        x = x_h, log_kernel = lk_h,
+        lower = if (hb$upper_side) -Inf else 0,
+        upper = if (hb$upper_side) 0 else Inf
+      ),
+      at = at_h, chain = rep(1:2, each = hb$n / 2L), ids = seq_len(hb$n), method = "qCMDE"
+    )
+    ex_h <- 2 * ((1 - hb$w) * stats::dnorm(at_h, 0, 0.3) + hb$w * stats::dnorm(at_h, 0, hb$s))
+    expect_equal(unname(ord_h$values), ex_h, tolerance = 1e-4)
+    expect_lt(ord_h$normalization_relative_error, 1e-4)
+  }
+
   # One-sided integrable boundary Gamma(shape < 1) must not suffer over-subdivision regressions
-  for (g_seed in c(2L, 46L)) {
-    set.seed(g_seed)
-    x_g <- stats::rgamma(200L, shape = 0.25)
+  for (g_cfg in list(
+    list(seed = 2L, shape = 0.25, tol = 0.01),
+    list(seed = 46L, shape = 0.25, tol = 0.01),
+    list(seed = 67L, shape = 0.20, tol = 0.025)
+  )) {
+    set.seed(g_cfg$seed)
+    x_g <- stats::rgamma(200L, shape = g_cfg$shape)
     at_g <- c(0.05, 0.2)
     ord_g <- bt_ordinate(
-      bt_ordinate_plan(x = x_g, log_kernel = function(r, z) stats::dgamma(z, shape = 0.25, log = TRUE), lower = 0),
+      bt_ordinate_plan(x = x_g, log_kernel = function(r, z) stats::dgamma(z, shape = g_cfg$shape, log = TRUE), lower = 0),
       at = at_g, chain = rep(1:2, each = 100L), ids = seq_len(200L), method = "qCMDE"
     )
-    expect_equal(unname(ord_g$values), stats::dgamma(at_g, shape = 0.25), tolerance = 0.015)
+    expect_equal(unname(ord_g$values), stats::dgamma(at_g, shape = g_cfg$shape), tolerance = g_cfg$tol)
     expect_lt(ord_g$normalization_relative_error, 0.02)
   }
 })

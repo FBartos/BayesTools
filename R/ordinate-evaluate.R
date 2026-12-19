@@ -159,24 +159,65 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       scale <- stats::sd(x_pool)
       if (!is.finite(scale) || scale <= 0) .ordinate_error("Continuous target has no usable spread.")
       # Detect separated concentrations (recursive local-scale gaps > 0.5 * local SD)
-      # and sharp embedded spikes (dense >= 2% or >= 5% window far narrower than local SD)
-      # so multi-scale and narrow-in-wide multimodal densities integrate every mode
-      # on its own local scale.
+      # and sharp embedded modes via a direct vectorized kernel scan across segment
+      # draws on representative stratum rows, so multi-scale and narrow-in-wide
+      # multimodal densities integrate every mode on its own local scale without
+      # order-statistic window budgets or core-expansion artifacts.
       cluster_cuts <- numeric(0)
       if (length(x_pool) >= 6L) {
         xs <- sort(x_pool)
         n_xs <- length(xs)
         min_side <- max(3L, as.integer(floor(0.005 * n_xs)))
+        r_scan <- r[unique(round(seq(1, length(r), length.out = min(5L, length(r)))))]
+        nr_sc <- length(r_scan)
+        lo_sc <- lower[r_scan]
+        hi_sc <- upper[r_scan]
+        min_lo <- min(lower[r])
+        max_hi <- max(upper[r])
+        eval_drops <- function(z_pts, d_val, seg_lo, seg_hi, h0_mat = NULL) {
+          nz <- length(z_pts)
+          rows_rep <- rep(r_scan, times = nz)
+          z_rep <- rep(z_pts, each = nr_sc)
+          lo_rep <- rep(lo_sc, times = nz)
+          hi_rep <- rep(hi_sc, times = nz)
+          if (is.null(h0_mat)) {
+            ok0 <- z_rep >= lo_rep & z_rep <= hi_rep
+            h0_vec <- rep(NA_real_, length(z_rep))
+            if (any(ok0)) h0_vec[ok0] <- kernel(rows_rep[ok0], z_rep[ok0])
+            h0_mat <- matrix(h0_vec, nrow = nr_sc, ncol = nz)
+          }
+          int_l <- is.finite(seg_lo) & seg_lo > lo_rep
+          int_r <- is.finite(seg_hi) & seg_hi < hi_rep
+          zl <- ifelse(int_l, pmax(seg_lo, z_rep - d_val), z_rep - d_val)
+          zr <- ifelse(int_r, pmin(seg_hi, z_rep + d_val), z_rep + d_val)
+          in_l <- ifelse(int_l, zl < z_rep, zl >= lo_rep) & zl <= hi_rep
+          in_r <- ifelse(int_r, zr > z_rep, zr <= hi_rep) & zr >= lo_rep
+          hl <- rep(NA_real_, length(z_rep))
+          hr <- rep(NA_real_, length(z_rep))
+          if (any(in_l)) hl[in_l] <- kernel(rows_rep[in_l], zl[in_l])
+          if (any(in_r)) hr[in_r] <- kernel(rows_rep[in_r], zr[in_r])
+          h0_vec <- as.numeric(h0_mat)
+          dl <- ifelse(in_l & is.finite(h0_vec) & is.finite(hl), h0_vec - hl, NA_real_)
+          dr <- ifelse(in_r & is.finite(h0_vec) & is.finite(hr), h0_vec - hr, NA_real_)
+          two_sided <- (in_l | int_l) & (in_r | int_r)
+          dv <- ifelse(two_sided, pmin(dl, dr), ifelse(in_l, dl, dr))
+          d_mat <- matrix(dv, nrow = nr_sc, ncol = nz)
+          meds <- apply(d_mat, 2L, function(col) {
+            fin <- col[is.finite(col)]
+            if (!length(fin)) NA_real_ else stats::median(fin)
+          })
+          list(med = meds, h0 = h0_mat)
+        }
         segs <- list(list(i1 = 1L, i2 = n_xs, lo = -Inf, hi = Inf))
         cuts_acc <- numeric(0)
-        for (depth in 1:4) {
+        for (depth in 1:6) {
           next_segs <- list()
           split_any <- FALSE
           for (sg in segs) {
             i1 <- sg$i1
             i2 <- sg$i2
             m_sg <- i2 - i1 + 1L
-            if (m_sg < 4L || length(cuts_acc) >= 14L) {
+            if (m_sg < 2L || length(cuts_acc) >= 14L) {
               next_segs[[length(next_segs) + 1L]] <- sg
               next
             }
@@ -189,7 +230,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             kept <- integer(0)
             if (m_sg >= 2L * min_side) {
               gaps <- diff(x_sg)
-              cand_g <- which(gaps > 0.5 * sd_sg)
+              cand_g <- which(gaps > max(0.5, 4.5 / sqrt(m_sg)) * sd_sg)
               prev_end <- 0L
               for (g in cand_g) {
                 if ((g - prev_end) >= min_side && (m_sg - g) >= min_side) {
@@ -215,127 +256,68 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               next
             }
             if (length(cuts_acc) <= 12L) {
-              w_cands <- unique(c(
-                max(8L, as.integer(floor(0.05 * m_sg))),
-                max(5L, as.integer(floor(0.025 * m_sg))),
-                max(4L, as.integer(floor(0.015 * m_sg))),
-                3L
-              ))
-              spike_split <- FALSE
-              for (w_sp in w_cands) {
-                if (m_sg < w_sp + 1L) next
-                spans <- x_sg[w_sp:m_sg] - x_sg[1L:(m_sg - w_sp + 1L)]
-                sp_thresh <- min(0.06, 1.5 * (w_sp / m_sg)) * sd_sg
-                cand_idx <- which(is.finite(spans) & spans > 0 & spans < sp_thresh)
-                if (!length(cand_idx)) next
-                cand_idx <- cand_idx[order(spans[cand_idx])]
-                tested_lo <- integer(0)
-                tested_hi <- integer(0)
-                n_checked <- 0L
-                for (k_min in cand_idx) {
-                  if (n_checked >= 32L) break
-                  if (length(tested_lo) && any(k_min <= tested_hi & (k_min + w_sp - 1L) >= tested_lo)) next
-                  sp_min <- spans[k_min]
-                  core_lo <- k_min
-                  core_hi <- k_min + w_sp - 1L
-                  step_ref <- max(sp_min / max(1L, w_sp - 1L), 1e-12 * sd_sg)
-                  while (core_lo > 1L && (x_sg[core_lo] - x_sg[core_lo - 1L]) <= 12 * step_ref) {
-                    core_lo <- core_lo - 1L
-                  }
-                  while (core_hi < m_sg && (x_sg[core_hi + 1L] - x_sg[core_hi]) <= 12 * step_ref) {
-                    core_hi <- core_hi + 1L
-                  }
-                  sp_sd <- stats::sd(x_sg[core_lo:core_hi])
-                  # If neighbor expansion pulled in broad-component draws and inflated
-                  # core SD past the threshold, keep the unexpanded tight window.
-                  if (!is.finite(sp_sd) || sp_sd >= 0.05 * sd_sg) {
-                    core_lo <- k_min
-                    core_hi <- k_min + w_sp - 1L
-                    sp_sd <- stats::sd(x_sg[core_lo:core_hi])
-                  }
-                  tested_lo <- c(tested_lo, core_lo)
-                  tested_hi <- c(tested_hi, core_hi)
-                  n_checked <- n_checked + 1L
-                  sp_med <- stats::median(x_sg[core_lo:core_hi])
-                  if (!is.finite(sp_sd) || sp_sd <= 0 || sp_sd >= 0.05 * sd_sg) next
-                  # Verify genuine local sharpness inside this segment. Interior
-                  # candidates check outward scales up to 0.25*sd_sg so small-sample
-                  # SD underestimates still clear narrow spikes; one-sided outer-
-                  # boundary candidates check only 5*sp_sd so slow integrable
-                  # boundary power laws (e.g. Gamma(shape < 1)) are not over-split.
-                  r_in <- r[x[r] >= x_sg[core_lo] & x[r] <= x_sg[core_hi]]
-                  r_pr <- if (length(r_in)) r_in[seq_len(min(5L, length(r_in)))] else r[seq_len(min(5L, length(r)))]
-                  np <- length(r_pr)
-                  z0 <- rep(sp_med, np)
-                  h0 <- kernel(r_pr, z0)
-                  int_l <- is.finite(sg$lo) & sg$lo > lower[r_pr]
-                  int_r <- is.finite(sg$hi) & sg$hi < upper[r_pr]
-                  d_cap <- 0.25 * sd_sg
-                  one_sided_outer <- any((!int_l & (sp_med - 5 * sp_sd) < lower[r_pr]) |
-                                         (!int_r & (sp_med + 5 * sp_sd) > upper[r_pr]))
-                  d_probes <- if (one_sided_outer) {
-                    min(5 * sp_sd, d_cap)
-                  } else {
-                    unique(c(
-                      min(5 * sp_sd, d_cap),
-                      min(15 * sp_sd, d_cap),
-                      min(45 * sp_sd, d_cap),
-                      d_cap
-                    ))
-                  }
+              if (m_sg <= 500L) {
+                z_cand <- unique(x_sg)
+              } else {
+                z_base <- x_sg[unique(round(seq(1, m_sg, length.out = 400L)))]
+                x_r_seg <- x[r]
+                x_r_seg <- x_r_seg[x_r_seg >= x_sg[1L] & x_r_seg <= x_sg[m_sg]]
+                if (length(x_r_seg) > 100L) {
+                  x_r_seg <- sort(x_r_seg)[unique(round(seq(1, length(x_r_seg), length.out = 100L)))]
+                }
+                z_cand <- sort(unique(c(z_base, x_r_seg)))
+              }
+              if (length(z_cand) >= 2L) {
+                sc1 <- eval_drops(z_cand, 0.015 * sd_sg, sg$lo, sg$hi)
+                sc2 <- eval_drops(z_cand, 0.12 * sd_sg, sg$lo, sg$hi, h0_mat = sc1$h0)
+                best_med <- ifelse(
+                  is.finite(sc1$med) & is.finite(sc2$med), pmax(sc1$med, sc2$med),
+                  ifelse(is.finite(sc1$med), sc1$med, sc2$med)
+                )
+                hits <- which(is.finite(best_med) & best_med > 1.5)
+                if (length(hits)) {
+                  j_best <- hits[which.max(best_med[hits])]
+                  z_peak <- z_cand[j_best]
+                  h0_peak <- sc1$h0[, j_best, drop = FALSE]
+                  int_l_p <- is.finite(sg$lo) & sg$lo > lo_sc
+                  int_r_p <- is.finite(sg$hi) & sg$hi < hi_sc
+                  near_outer <- any((!int_l_p & (z_peak - 0.001 * sd_sg) < lo_sc) |
+                                    (!int_r_p & (z_peak + 0.001 * sd_sg) > hi_sc))
+                  d_fine <- (if (near_outer) c(0.001, 0.003, 0.01, 0.03, 0.09, 0.15)
+                             else c(0.0003, 0.001, 0.003, 0.01, 0.03, 0.09, 0.15)) * sd_sg
                   d_hit <- NA_real_
-                  for (d_p in d_probes) {
-                    zl_raw <- ifelse(int_l, pmax(sg$lo, sp_med - d_p), sp_med - d_p)
-                    zr_raw <- ifelse(int_r, pmin(sg$hi, sp_med + d_p), sp_med + d_p)
-                    in_l <- ifelse(int_l, zl_raw < sp_med, zl_raw >= lower[r_pr])
-                    in_r <- ifelse(int_r, zr_raw > sp_med, zr_raw <= upper[r_pr])
-                    if (!any(in_l | in_r)) next
-                    hl <- ifelse(in_l, kernel(r_pr, pmax(lower[r_pr], zl_raw)), NA_real_)
-                    hr <- ifelse(in_r, kernel(r_pr, pmin(upper[r_pr], zr_raw)), NA_real_)
-                    drop_l <- ifelse(in_l & is.finite(h0) & is.finite(hl), h0 - hl, NA_real_)
-                    drop_r <- ifelse(in_r & is.finite(h0) & is.finite(hr), h0 - hr, NA_real_)
-                    drop_val <- ifelse(in_l & in_r, pmin(drop_l, drop_r), ifelse(in_l, drop_l, drop_r))
-                    med_drop <- stats::median(drop_val, na.rm = TRUE)
-                    if (is.finite(med_drop) && med_drop > 1.5) {
-                      d_hit <- d_p
+                  for (d_f in d_fine) {
+                    dr_f <- eval_drops(z_peak, d_f, sg$lo, sg$hi, h0_mat = h0_peak)$med
+                    if (is.finite(dr_f) && dr_f > 1.5) {
+                      d_hit <- d_f
                       break
                     }
                   }
-                  if (!is.finite(d_hit)) next
-                  core_span <- x_sg[core_hi] - x_sg[core_lo]
-                  pad_base <- max(10 * sp_sd, 0.75 * core_span)
-                  pad <- if (d_hit < d_cap) {
-                    max(pad_base, min(1.5 * d_hit, d_cap))
-                  } else {
-                    max(pad_base, min(30 * sp_sd, 0.1 * sd_sg))
-                  }
-                  c_lo <- sp_med - pad
-                  c_hi <- sp_med + pad
-                  min_lo <- min(lower[r])
-                  max_hi <- max(upper[r])
-                  local_cuts <- numeric(0)
-                  if (c_lo > min_lo && c_lo > sg$lo) local_cuts <- c(local_cuts, c_lo)
-                  if (c_hi < max_hi && c_hi < sg$hi) local_cuts <- c(local_cuts, c_hi)
-                  if (length(local_cuts)) {
-                    cuts_acc <- c(cuts_acc, local_cuts)
-                    split_any <- TRUE
-                    spike_split <- TRUE
-                    b_edges <- c(sg$lo, local_cuts, sg$hi)
-                    for (k in seq_len(length(b_edges) - 1L)) {
-                      in_k <- which(x_sg >= b_edges[k] & (if (k < length(b_edges) - 1L) x_sg < b_edges[k + 1L] else x_sg <= b_edges[k + 1L]))
-                      if (length(in_k)) {
-                        next_segs[[length(next_segs) + 1L]] <- list(
-                          i1 = i1 + in_k[1L] - 1L, i2 = i1 + in_k[length(in_k)] - 1L,
-                          lo = b_edges[k], hi = b_edges[k + 1L]
-                        )
+                  if (is.finite(d_hit)) {
+                    pad <- 4 * d_hit
+                    c_lo <- z_peak - pad
+                    c_hi <- z_peak + pad
+                    local_cuts <- numeric(0)
+                    if (c_lo > min_lo && c_lo > sg$lo) local_cuts <- c(local_cuts, c_lo)
+                    if (c_hi < max_hi && c_hi < sg$hi) local_cuts <- c(local_cuts, c_hi)
+                    if (length(local_cuts)) {
+                      cuts_acc <- c(cuts_acc, local_cuts)
+                      split_any <- TRUE
+                      b_edges <- c(sg$lo, local_cuts, sg$hi)
+                      for (k in seq_len(length(b_edges) - 1L)) {
+                        in_k <- which(x_sg >= b_edges[k] & (if (k < length(b_edges) - 1L) x_sg < b_edges[k + 1L] else x_sg <= b_edges[k + 1L]))
+                        if (length(in_k)) {
+                          next_segs[[length(next_segs) + 1L]] <- list(
+                            i1 = i1 + in_k[1L] - 1L, i2 = i1 + in_k[length(in_k)] - 1L,
+                            lo = b_edges[k], hi = b_edges[k + 1L]
+                          )
+                        }
                       }
+                      next
                     }
-                    break
                   }
                 }
-                if (spike_split) break
               }
-              if (spike_split) next
             }
             next_segs[[length(next_segs) + 1L]] <- sg
           }
@@ -344,25 +326,6 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         }
         if (length(cuts_acc)) {
           cluster_cuts <- sort(unique(cuts_acc))
-          # Isolate any narrow concentration sitting inside a much wider finite sub-interval
-          # (e.g. a majority sharp spike enclosed by broad-tail gap cuts).
-          edges0 <- c(-Inf, cluster_cuts, Inf)
-          extra_cuts <- numeric(0)
-          for (cl in seq_len(length(edges0) - 1L)) {
-            a_cl <- edges0[cl]
-            b_cl <- edges0[cl + 1L]
-            if (!is.finite(a_cl) || !is.finite(b_cl)) next
-            x_cl <- x_pool[x_pool >= a_cl & x_pool <= b_cl]
-            if (length(x_cl) < 5L) next
-            mad_cl <- stats::mad(x_cl)
-            if (is.finite(mad_cl) && mad_cl > 0 && (b_cl - a_cl) > 25 * mad_cl) {
-              med_cl <- stats::median(x_cl)
-              pad_cl <- 10 * mad_cl
-              if (med_cl - pad_cl > a_cl) extra_cuts <- c(extra_cuts, med_cl - pad_cl)
-              if (med_cl + pad_cl < b_cl) extra_cuts <- c(extra_cuts, med_cl + pad_cl)
-            }
-          }
-          if (length(extra_cuts)) cluster_cuts <- sort(unique(c(cluster_cuts, extra_cuts)))
         }
       }
       if (length(cluster_cuts)) {
@@ -377,10 +340,11 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           ok_cl <- which(hi_cl > lo_cl)
           if (!length(ok_cl)) next
           x_cl <- x_pool[x_pool >= edges[cl] & x_pool <= edges[cl + 1L]]
+          w_cl <- if (is.finite(edges[cl]) && is.finite(edges[cl + 1L])) 0.2 * (edges[cl + 1L] - edges[cl]) else scale
           if (length(x_cl)) {
             c_cl <- stats::median(x_cl)
             sd_cl <- stats::sd(x_cl)
-            s_cl <- if (is.finite(sd_cl) && sd_cl > 0) max(1e-8 * scale, sd_cl) else scale
+            s_cl <- if (is.finite(sd_cl) && sd_cl > 0) max(1e-8 * scale, sd_cl) else max(1e-8 * scale, min(scale, w_cl))
           } else {
             c_cl <- if (is.finite(edges[cl]) && is.finite(edges[cl + 1L])) {
               0.5 * (edges[cl] + edges[cl + 1L])
@@ -391,16 +355,38 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             } else {
               stats::median(x_pool)
             }
-            s_cl <- scale
+            s_cl <- max(1e-8 * scale, min(scale, w_cl))
           }
           res_cl <- .ordinate_integrate(
             kernel, r[ok_cl], rep(c_cl, length(ok_cl)), rep(s_cl, length(ok_cl)),
             lo_cl[ok_cl], hi_cl[ok_cl], control, normalization_chart,
             method = method, allow_zero = TRUE
           )
-          lm_parts[ok_cl, cl] <- res_cl$log_mass
-          err_parts[ok_cl, cl] <- res_cl$error
+          lm_cl <- res_cl$log_mass
+          err_cl <- res_cl$error
           points <- max(points, res_cl$points)
+          # If a narrow empirical scale on a wide or semi-infinite piece fails to stabilize,
+          # retry only the flagged rows on that piece at the wider interval/global scale,
+          # never accepting a lower mass estimate.
+          bad_cl <- which(!is.finite(err_cl) | err_cl >= 0.025)
+          s_wide <- min(scale, w_cl)
+          if (length(bad_cl) && s_cl < 0.25 * s_wide) {
+            rb_idx <- ok_cl[bad_cl]
+            res_w <- .ordinate_integrate(
+              kernel, r[rb_idx], rep(c_cl, length(rb_idx)), rep(s_wide, length(rb_idx)),
+              lo_cl[rb_idx], hi_cl[rb_idx], control, normalization_chart,
+              method = method, allow_zero = TRUE
+            )
+            points <- max(points, res_w$points)
+            take <- is.finite(res_w$error) & res_w$error < err_cl[bad_cl] &
+              (!is.finite(lm_cl[bad_cl]) | !is.finite(err_cl[bad_cl]) | res_w$log_mass >= lm_cl[bad_cl] - 0.05)
+            if (any(take)) {
+              lm_cl[bad_cl[take]] <- res_w$log_mass[take]
+              err_cl[bad_cl[take]] <- res_w$error[take]
+            }
+          }
+          lm_parts[ok_cl, cl] <- lm_cl
+          err_parts[ok_cl, cl] <- err_cl
         }
         m_top <- apply(lm_parts, 1L, max)
         ok_top <- is.finite(m_top)
