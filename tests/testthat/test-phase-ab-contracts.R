@@ -481,6 +481,9 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     list(seed = 3L, n = 300L, w = c(0.92, 0.08), m = c(0, 0.9), s = c(0.3, 0.001)),
     list(seed = 3L, n = 200L, w = c(0.92, 0.08), m = c(0, 0.9), s = c(0.3, 0.001)),
     list(seed = 68L, n = 200L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.001)),
+    list(seed = 94L, n = 200L, w = c(0.95, 0.05), m = c(0, 0.75), s = c(0.3, 0.003)),
+    list(seed = 32L, n = 200L, w = c(0.96, 0.04), m = c(0, 0.45), s = c(0.3, 0.002)),
+    list(seed = 58L, n = 300L, w = c(0.97, 0.03), m = c(0, 0.9), s = c(0.3, 0.002)),
     list(seed = 11L, n = 200L, w = c(0.95, 0.05), m = c(0, 0.75), s = c(0.3, 0.0005)),
     list(seed = 11L, n = 200L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.002)),
     list(seed = 10L, n = 150L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.001)),
@@ -520,6 +523,19 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
   expect_equal(unname(ord_c$values), ex_c, tolerance = 1e-3)
   expect_true(is.finite(ord_c$normalization_relative_error))
   expect_lt(ord_c$normalization_relative_error, 0.01)
+
+  # One-sided integrable boundary Gamma(shape < 1) must not suffer over-subdivision regressions
+  for (g_seed in c(2L, 46L)) {
+    set.seed(g_seed)
+    x_g <- stats::rgamma(200L, shape = 0.25)
+    at_g <- c(0.05, 0.2)
+    ord_g <- bt_ordinate(
+      bt_ordinate_plan(x = x_g, log_kernel = function(r, z) stats::dgamma(z, shape = 0.25, log = TRUE), lower = 0),
+      at = at_g, chain = rep(1:2, each = 100L), ids = seq_len(200L), method = "qCMDE"
+    )
+    expect_equal(unname(ord_g$values), stats::dgamma(at_g, shape = 0.25), tolerance = 0.015)
+    expect_lt(ord_g$normalization_relative_error, 0.02)
+  }
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {

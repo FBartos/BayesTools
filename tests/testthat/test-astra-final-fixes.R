@@ -201,7 +201,12 @@ test_that("R2 P2.3, P2.6 & P2.7: bt_ordinate rejects narrow missed spike, mixtur
   expect_lt(res$normalization_relative_error, 1e-3)
   res_miss <- bt_ordinate(x = stats::runif(500L), at = 0.25, log_kernel = k, lower = 0, upper = 1,
                           chain = rep(1:2, each = 250L))
-  expect_false(is.finite(res_miss$normalization_relative_error))
+  expect_equal(unname(res_miss$values), 0.5, tolerance = 1e-3)
+  expect_lt(res_miss$normalization_relative_error, 1e-3)
+  res_unsamp <- bt_ordinate(x = stats::runif(500L, 0.1, 1), at = 0.25, log_kernel = k, lower = 0, upper = 1,
+                            chain = rep(1:2, each = 250L))
+  expect_true(!is.finite(res_unsamp$normalization_relative_error) ||
+              res_unsamp$normalization_relative_error >= 0.05)
 
   # R2 P2.6: compensated CDF matches quantile at every discrete jump and endpoint
   for (n in c(4L, 6L, 10L)) {

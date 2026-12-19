@@ -233,7 +233,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                 tested_hi <- integer(0)
                 n_checked <- 0L
                 for (k_min in cand_idx) {
-                  if (n_checked >= 6L) break
+                  if (n_checked >= 32L) break
                   if (length(tested_lo) && any(k_min <= tested_hi & (k_min + w_sp - 1L) >= tested_lo)) next
                   sp_min <- spans[k_min]
                   core_lo <- k_min
@@ -245,18 +245,24 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                   while (core_hi < m_sg && (x_sg[core_hi + 1L] - x_sg[core_hi]) <= 12 * step_ref) {
                     core_hi <- core_hi + 1L
                   }
+                  sp_sd <- stats::sd(x_sg[core_lo:core_hi])
+                  # If neighbor expansion pulled in broad-component draws and inflated
+                  # core SD past the threshold, keep the unexpanded tight window.
+                  if (!is.finite(sp_sd) || sp_sd >= 0.05 * sd_sg) {
+                    core_lo <- k_min
+                    core_hi <- k_min + w_sp - 1L
+                    sp_sd <- stats::sd(x_sg[core_lo:core_hi])
+                  }
                   tested_lo <- c(tested_lo, core_lo)
                   tested_hi <- c(tested_hi, core_hi)
                   n_checked <- n_checked + 1L
-                  sp_sd <- stats::sd(x_sg[core_lo:core_hi])
                   sp_med <- stats::median(x_sg[core_lo:core_hi])
                   if (!is.finite(sp_sd) || sp_sd <= 0 || sp_sd >= 0.05 * sd_sg) next
-                  # Verify genuine local sharpness inside this segment across
-                  # multiple outward scales (5*sp_sd, 15*sp_sd, 45*sp_sd,
-                  # 0.25*sd_sg) so small-sample underestimates of core SD still
-                  # clear genuine narrow spikes while smooth unimodal clusters
-                  # (drop ~0.03 at 0.25*sd_sg) and monotone heavy tails (clamped
-                  # at internal cuts) never receive spurious subdivisions.
+                  # Verify genuine local sharpness inside this segment. Interior
+                  # candidates check outward scales up to 0.25*sd_sg so small-sample
+                  # SD underestimates still clear narrow spikes; one-sided outer-
+                  # boundary candidates check only 5*sp_sd so slow integrable
+                  # boundary power laws (e.g. Gamma(shape < 1)) are not over-split.
                   r_in <- r[x[r] >= x_sg[core_lo] & x[r] <= x_sg[core_hi]]
                   r_pr <- if (length(r_in)) r_in[seq_len(min(5L, length(r_in)))] else r[seq_len(min(5L, length(r)))]
                   np <- length(r_pr)
@@ -265,12 +271,18 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                   int_l <- is.finite(sg$lo) & sg$lo > lower[r_pr]
                   int_r <- is.finite(sg$hi) & sg$hi < upper[r_pr]
                   d_cap <- 0.25 * sd_sg
-                  d_probes <- unique(c(
-                    min(5 * sp_sd, d_cap),
-                    min(15 * sp_sd, d_cap),
-                    min(45 * sp_sd, d_cap),
-                    d_cap
-                  ))
+                  one_sided_outer <- any((!int_l & (sp_med - 5 * sp_sd) < lower[r_pr]) |
+                                         (!int_r & (sp_med + 5 * sp_sd) > upper[r_pr]))
+                  d_probes <- if (one_sided_outer) {
+                    min(5 * sp_sd, d_cap)
+                  } else {
+                    unique(c(
+                      min(5 * sp_sd, d_cap),
+                      min(15 * sp_sd, d_cap),
+                      min(45 * sp_sd, d_cap),
+                      d_cap
+                    ))
+                  }
                   d_hit <- NA_real_
                   for (d_p in d_probes) {
                     zl_raw <- ifelse(int_l, pmax(sg$lo, sp_med - d_p), sp_med - d_p)
