@@ -167,16 +167,16 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         xs <- sort(x_pool)
         n_xs <- length(xs)
         min_side <- max(3L, as.integer(floor(0.005 * n_xs)))
-        segs <- list(c(1L, n_xs))
+        segs <- list(list(i1 = 1L, i2 = n_xs, lo = -Inf, hi = Inf))
         cuts_acc <- numeric(0)
         for (depth in 1:4) {
           next_segs <- list()
           split_any <- FALSE
           for (sg in segs) {
-            i1 <- sg[1L]
-            i2 <- sg[2L]
+            i1 <- sg$i1
+            i2 <- sg$i2
             m_sg <- i2 - i1 + 1L
-            if (m_sg < 2L * min_side || length(cuts_acc) >= 14L) {
+            if (m_sg < 4L || length(cuts_acc) >= 14L) {
               next_segs[[length(next_segs) + 1L]] <- sg
               next
             }
@@ -186,40 +186,56 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               next_segs[[length(next_segs) + 1L]] <- sg
               next
             }
-            gaps <- diff(x_sg)
-            cand_g <- which(gaps > 0.5 * sd_sg)
             kept <- integer(0)
-            prev_end <- 0L
-            for (g in cand_g) {
-              if ((g - prev_end) >= min_side && (m_sg - g) >= min_side) {
-                kept <- c(kept, g)
-                prev_end <- g
-                if (length(cuts_acc) + length(kept) >= 14L) break
+            if (m_sg >= 2L * min_side) {
+              gaps <- diff(x_sg)
+              cand_g <- which(gaps > 0.5 * sd_sg)
+              prev_end <- 0L
+              for (g in cand_g) {
+                if ((g - prev_end) >= min_side && (m_sg - g) >= min_side) {
+                  kept <- c(kept, g)
+                  prev_end <- g
+                  if (length(cuts_acc) + length(kept) >= 14L) break
+                }
               }
             }
             if (length(kept)) {
               split_any <- TRUE
-              cuts_acc <- c(cuts_acc, 0.5 * (x_sg[kept] + x_sg[kept + 1L]))
+              cut_pts <- 0.5 * (x_sg[kept] + x_sg[kept + 1L])
+              cuts_acc <- c(cuts_acc, cut_pts)
               starts <- c(1L, kept + 1L)
               ends <- c(kept, m_sg)
+              b_edges <- c(sg$lo, cut_pts, sg$hi)
               for (k in seq_along(starts)) {
-                next_segs[[length(next_segs) + 1L]] <- c(i1 + starts[k] - 1L, i1 + ends[k] - 1L)
+                next_segs[[length(next_segs) + 1L]] <- list(
+                  i1 = i1 + starts[k] - 1L, i2 = i1 + ends[k] - 1L,
+                  lo = b_edges[k], hi = b_edges[k + 1L]
+                )
               }
               next
             }
             if (length(cuts_acc) <= 12L) {
               w_cands <- unique(c(
-                max(5L, as.integer(floor(0.02 * m_sg))),
-                max(8L, as.integer(floor(0.05 * m_sg)))
+                max(8L, as.integer(floor(0.05 * m_sg))),
+                max(5L, as.integer(floor(0.025 * m_sg))),
+                max(4L, as.integer(floor(0.015 * m_sg))),
+                3L
               ))
               spike_split <- FALSE
               for (w_sp in w_cands) {
-                if (m_sg < 2L * w_sp + 2L) next
+                if (m_sg < w_sp + 1L) next
                 spans <- x_sg[w_sp:m_sg] - x_sg[1L:(m_sg - w_sp + 1L)]
-                k_min <- which.min(spans)
-                sp_min <- spans[k_min]
-                sp_thresh <- min(0.02, 0.4 * (w_sp / m_sg)) * sd_sg
-                if (is.finite(sp_min) && sp_min > 0 && sp_min < sp_thresh) {
+                sp_thresh <- min(0.06, 1.5 * (w_sp / m_sg)) * sd_sg
+                cand_idx <- which(is.finite(spans) & spans > 0 & spans < sp_thresh)
+                if (!length(cand_idx)) next
+                cand_idx <- cand_idx[order(spans[cand_idx])]
+                tested_lo <- integer(0)
+                tested_hi <- integer(0)
+                n_checked <- 0L
+                for (k_min in cand_idx) {
+                  if (n_checked >= 6L) break
+                  if (length(tested_lo) && any(k_min <= tested_hi & (k_min + w_sp - 1L) >= tested_lo)) next
+                  sp_min <- spans[k_min]
                   core_lo <- k_min
                   core_hi <- k_min + w_sp - 1L
                   step_ref <- max(sp_min / max(1L, w_sp - 1L), 1e-12 * sd_sg)
@@ -229,43 +245,60 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                   while (core_hi < m_sg && (x_sg[core_hi + 1L] - x_sg[core_hi]) <= 12 * step_ref) {
                     core_hi <- core_hi + 1L
                   }
-                  core_n <- core_hi - core_lo + 1L
+                  tested_lo <- c(tested_lo, core_lo)
+                  tested_hi <- c(tested_hi, core_hi)
+                  n_checked <- n_checked + 1L
                   sp_sd <- stats::sd(x_sg[core_lo:core_hi])
                   sp_med <- stats::median(x_sg[core_lo:core_hi])
-                  if (core_n >= max(7L, as.integer(floor(0.02 * m_sg))) &&
-                      is.finite(sp_sd) && sp_sd > 0 && sp_sd < 0.025 * sd_sg) {
-                    pad <- max(10 * sp_sd, 0.75 * (x_sg[core_hi] - x_sg[core_lo]))
-                    c_lo <- sp_med - pad
-                    c_hi <- sp_med + pad
-                    new_pts <- integer(0)
-                    added_cut <- FALSE
-                    if (core_lo > 1L && c_lo > x_sg[1L]) {
-                      cuts_acc <- c(cuts_acc, c_lo)
-                      added_cut <- TRUE
-                      new_pts <- c(new_pts, max(1L, sum(x_sg < c_lo)))
-                    }
-                    if (core_hi < m_sg && c_hi < x_sg[m_sg]) {
-                      cuts_acc <- c(cuts_acc, c_hi)
-                      added_cut <- TRUE
-                      new_pts <- c(new_pts, min(m_sg - 1L, sum(x_sg <= c_hi)))
-                    }
-                    if (added_cut) {
-                      split_any <- TRUE
-                      spike_split <- TRUE
-                      new_pts <- sort(unique(new_pts[new_pts >= 1L & new_pts < m_sg]))
-                      if (length(new_pts)) {
-                        starts <- c(1L, new_pts + 1L)
-                        ends <- c(new_pts, m_sg)
-                        for (k in seq_along(starts)) {
-                          next_segs[[length(next_segs) + 1L]] <- c(i1 + starts[k] - 1L, i1 + ends[k] - 1L)
-                        }
-                      } else {
-                        next_segs[[length(next_segs) + 1L]] <- sg
+                  if (!is.finite(sp_sd) || sp_sd <= 0 || sp_sd >= 0.05 * sd_sg) next
+                  # Verify genuine local sharpness inside this segment via a 3-point
+                  # kernel check so smooth unimodal clusters and monotone heavy tails
+                  # (clamped at internal cuts) never receive spurious subdivisions.
+                  r_in <- r[x[r] >= x_sg[core_lo] & x[r] <= x_sg[core_hi]]
+                  r_pr <- if (length(r_in)) r_in[seq_len(min(5L, length(r_in)))] else r[seq_len(min(5L, length(r)))]
+                  np <- length(r_pr)
+                  z0 <- rep(sp_med, np)
+                  int_l <- is.finite(sg$lo) & sg$lo > lower[r_pr]
+                  int_r <- is.finite(sg$hi) & sg$hi < upper[r_pr]
+                  zl_raw <- ifelse(int_l, pmax(sg$lo, sp_med - 5 * sp_sd), sp_med - 5 * sp_sd)
+                  zr_raw <- ifelse(int_r, pmin(sg$hi, sp_med + 5 * sp_sd), sp_med + 5 * sp_sd)
+                  in_l <- ifelse(int_l, zl_raw < sp_med, zl_raw >= lower[r_pr])
+                  in_r <- ifelse(int_r, zr_raw > sp_med, zr_raw <= upper[r_pr])
+                  if (!any(in_l | in_r)) next
+                  h0 <- kernel(r_pr, z0)
+                  hl <- ifelse(in_l, kernel(r_pr, pmax(lower[r_pr], zl_raw)), NA_real_)
+                  hr <- ifelse(in_r, kernel(r_pr, pmin(upper[r_pr], zr_raw)), NA_real_)
+                  drop_l <- ifelse(in_l & is.finite(h0) & is.finite(hl), h0 - hl, NA_real_)
+                  drop_r <- ifelse(in_r & is.finite(h0) & is.finite(hr), h0 - hr, NA_real_)
+                  drop_val <- ifelse(in_l & in_r, pmin(drop_l, drop_r), ifelse(in_l, drop_l, drop_r))
+                  med_drop <- stats::median(drop_val, na.rm = TRUE)
+                  if (!is.finite(med_drop) || med_drop <= 1.5) next
+                  pad <- max(10 * sp_sd, 0.75 * (x_sg[core_hi] - x_sg[core_lo]))
+                  c_lo <- sp_med - pad
+                  c_hi <- sp_med + pad
+                  min_lo <- min(lower[r])
+                  max_hi <- max(upper[r])
+                  local_cuts <- numeric(0)
+                  if (c_lo > min_lo && c_lo > sg$lo) local_cuts <- c(local_cuts, c_lo)
+                  if (c_hi < max_hi && c_hi < sg$hi) local_cuts <- c(local_cuts, c_hi)
+                  if (length(local_cuts)) {
+                    cuts_acc <- c(cuts_acc, local_cuts)
+                    split_any <- TRUE
+                    spike_split <- TRUE
+                    b_edges <- c(sg$lo, local_cuts, sg$hi)
+                    for (k in seq_len(length(b_edges) - 1L)) {
+                      in_k <- which(x_sg >= b_edges[k] & (if (k < length(b_edges) - 1L) x_sg < b_edges[k + 1L] else x_sg <= b_edges[k + 1L]))
+                      if (length(in_k)) {
+                        next_segs[[length(next_segs) + 1L]] <- list(
+                          i1 = i1 + in_k[1L] - 1L, i2 = i1 + in_k[length(in_k)] - 1L,
+                          lo = b_edges[k], hi = b_edges[k + 1L]
+                        )
                       }
-                      break
                     }
+                    break
                   }
                 }
+                if (spike_split) break
               }
               if (spike_split) next
             }
@@ -316,6 +349,10 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           } else {
             c_cl <- if (is.finite(edges[cl]) && is.finite(edges[cl + 1L])) {
               0.5 * (edges[cl] + edges[cl + 1L])
+            } else if (is.finite(edges[cl])) {
+              edges[cl]
+            } else if (is.finite(edges[cl + 1L])) {
+              edges[cl + 1L]
             } else {
               stats::median(x_pool)
             }

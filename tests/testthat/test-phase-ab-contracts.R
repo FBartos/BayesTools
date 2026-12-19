@@ -476,10 +476,16 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
   expect_lt(ord2$normalization_relative_error, 1e-3)
 
   # Minority 5-8% and majority 80% embedded sharp spikes (Astra R4 P1 #1 / Fable Group 10)
+  # Embedded narrow spikes (small-n, wider-spike, majority-spike) and smooth/heavy-tailed non-regressions
   for (cfg in list(
     list(seed = 3L, n = 300L, w = c(0.92, 0.08), m = c(0, 0.9), s = c(0.3, 0.001)),
+    list(seed = 3L, n = 200L, w = c(0.92, 0.08), m = c(0, 0.9), s = c(0.3, 0.001)),
+    list(seed = 10L, n = 150L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.001)),
     list(seed = 1L, n = 300L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.001)),
-    list(seed = 700L, n = 400L, w = c(0.20, 0.80), m = c(0, 0.5), s = c(1.0, 0.0002))
+    list(seed = 1L, n = 300L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.003)),
+    list(seed = 700L, n = 400L, w = c(0.95, 0.05), m = c(0, 3.0), s = c(1.0, 0.02)),
+    list(seed = 700L, n = 400L, w = c(0.20, 0.80), m = c(0, 0.5), s = c(1.0, 0.0002)),
+    list(seed = 20L, n = 400L, w = c(0.50, 0.50), m = c(-1, 1.0), s = c(0.15, 0.01))
   )) {
     set.seed(cfg$seed)
     ix_s <- sample.int(2L, cfg$n, replace = TRUE, prob = cfg$w)
@@ -497,6 +503,19 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     expect_true(is.finite(ord_s$normalization_relative_error))
     expect_lt(ord_s$normalization_relative_error, 1e-3)
   }
+
+  # Heavy-tailed unimodal Cauchy posterior must not receive spurious tail subdivisions
+  set.seed(401L)
+  n_c <- 200L
+  sc_c <- exp(stats::rnorm(n_c, 0, 0.5))
+  x_c <- sc_c * stats::rt(n_c, 1)
+  lk_c <- function(rows, val) stats::dt(val / sc_c[rows], 1, log = TRUE) - log(sc_c[rows])
+  ord_c <- bt_ordinate(bt_ordinate_plan(x = x_c, log_kernel = lk_c, lower = -Inf, upper = Inf),
+                       at = c(0, 2), chain = rep(1:2, length.out = n_c), ids = seq_len(n_c), method = "qCMDE")
+  ex_c <- vapply(c(0, 2), function(t) mean(stats::dcauchy(t, scale = sc_c)), numeric(1L))
+  expect_equal(unname(ord_c$values), ex_c, tolerance = 1e-3)
+  expect_true(is.finite(ord_c$normalization_relative_error))
+  expect_lt(ord_c$normalization_relative_error, 0.01)
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {
