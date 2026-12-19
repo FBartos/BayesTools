@@ -219,11 +219,33 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             if (!length(fin)) NA_real_ else max(fin)
           })
           # Retain already-evaluated adjacent probes that jump > 1.5 log-units above
-          # their center so an off-center narrow peak hit by a probe is not discarded.
-          gl <- which(in_l & is.finite(h0_vec) & is.finite(hl) & (hl - h0_vec > 1.5))
-          gr <- which(in_r & is.finite(h0_vec) & is.finite(hr) & (hr - h0_vec > 1.5))
-          elev_z <- c(if (length(gl)) zl[gl], if (length(gr)) zr[gr])
-          elev_g <- c(if (length(gl)) hl[gl] - h0_vec[gl], if (length(gr)) hr[gr] - h0_vec[gr])
+          # linear extrapolation from the opposite side, rejecting monotone tail slopes
+          # while capturing off-center narrow peaks hit by a probe.
+          both_e <- in_l & in_r & is.finite(h0_vec) & is.finite(hl) & is.finite(hr)
+          elev_z <- numeric(0)
+          elev_g <- numeric(0)
+          if (any(both_e)) {
+            be <- which(both_e)
+            step_l <- z_rep[be] - zl[be]
+            step_r <- zr[be] - z_rep[be]
+            ex_l <- (hl[be] - h0_vec[be]) - pmax(0, (h0_vec[be] - hr[be]) * (step_l / step_r))
+            ex_r <- (hr[be] - h0_vec[be]) - pmax(0, (h0_vec[be] - hl[be]) * (step_r / step_l))
+            b_min_e <- 1e-4 * scale
+            gl <- which((hl[be] - h0_vec[be] > 1.5) & (ex_l > 0.8) &
+                          (!is.finite(lo_rep[be]) | (zl[be] - lo_rep[be]) > b_min_e) &
+                          (!is.finite(hi_rep[be]) | (hi_rep[be] - zl[be]) > b_min_e))
+            gr <- which((hr[be] - h0_vec[be] > 1.5) & (ex_r > 0.8) &
+                          (!is.finite(lo_rep[be]) | (zr[be] - lo_rep[be]) > b_min_e) &
+                          (!is.finite(hi_rep[be]) | (hi_rep[be] - zr[be]) > b_min_e))
+            if (length(gl)) {
+              elev_z <- c(elev_z, zl[be[gl]])
+              elev_g <- c(elev_g, ex_l[gl])
+            }
+            if (length(gr)) {
+              elev_z <- c(elev_z, zr[be[gr]])
+              elev_g <- c(elev_g, ex_r[gr])
+            }
+          }
           side_l <- if (nz == 1L && any(in_l & is.finite(hl))) stats::median(hl[in_l & is.finite(hl)]) else NA_real_
           side_r <- if (nz == 1L && any(in_r & is.finite(hr))) stats::median(hr[in_r & is.finite(hr)]) else NA_real_
           list(med = meds, max = maxs, d_mat = d_mat, h0 = h0_mat,
@@ -232,14 +254,16 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         }
         segs <- list(list(i1 = 1L, i2 = n_xs, lo = -Inf, hi = Inf))
         cuts_acc <- numeric(0)
+        drop_z_acc <- numeric(0)
+        drop_g_acc <- numeric(0)
         elev_z_acc <- numeric(0)
         elev_g_acc <- numeric(0)
-        record_elev <- function(ez, eg, min_sep = 0) {
-          if (!length(ez)) return(invisible(NULL))
-          ok <- is.finite(ez) & is.finite(eg)
-          if (!any(ok)) return(invisible(NULL))
-          tz <- c(elev_z_acc, ez[ok])
-          tg <- c(elev_g_acc, eg[ok])
+        merge_acc <- function(cur_z, cur_g, new_z, new_g, min_sep = 0) {
+          if (!length(new_z)) return(list(z = cur_z, g = cur_g))
+          ok <- is.finite(new_z) & is.finite(new_g)
+          if (!any(ok)) return(list(z = cur_z, g = cur_g))
+          tz <- c(cur_z, new_z[ok])
+          tg <- c(cur_g, new_g[ok])
           ord <- order(-tg, tz)
           tz <- tz[ord]
           tg <- tg[ord]
@@ -264,8 +288,18 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               tg <- tg[seq_len(64L)]
             }
           }
-          elev_z_acc <<- tz
-          elev_g_acc <<- tg
+          list(z = tz, g = tg)
+        }
+        record_drop <- function(dz, dg, min_sep = 0) {
+          res <- merge_acc(drop_z_acc, drop_g_acc, dz, dg, min_sep)
+          drop_z_acc <<- res$z
+          drop_g_acc <<- res$g
+          invisible(NULL)
+        }
+        record_elev <- function(ez, eg, min_sep = 0) {
+          res <- merge_acc(elev_z_acc, elev_g_acc, ez, eg, min_sep)
+          elev_z_acc <<- res$z
+          elev_g_acc <<- res$g
           invisible(NULL)
         }
         # Initial own-row geometric screen across all non-direct, non-exact rows
@@ -296,8 +330,10 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               hi0 <- hi0[fin0]
               h0_own <- h0_own[fin0]
               b_min_own <- 1e-4 * scale
-              own_z <- numeric(0)
-              own_g <- numeric(0)
+              own_drop_z <- numeric(0)
+              own_drop_g <- numeric(0)
+              own_elev_z <- numeric(0)
+              own_elev_g <- numeric(0)
               for (d_own in c(0.0015, 0.005, 0.015, 0.04) * scale) {
                 zl <- z0 - d_own
                 zr <- z0 + d_own
@@ -314,27 +350,32 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                   hit <- which(dv > 0.6)
                   if (length(hit)) {
                     ih <- ib[hit]
-                    own_z <- c(own_z, z0[ih])
-                    own_g <- c(own_g, dv[hit])
+                    own_drop_z <- c(own_drop_z, z0[ih])
+                    own_drop_g <- c(own_drop_g, dv[hit])
+                  }
+                  ex_l <- (hl[ib] - h0_own[ib]) - pmax(0, h0_own[ib] - hr[ib])
+                  ex_r <- (hr[ib] - h0_own[ib]) - pmax(0, h0_own[ib] - hl[ib])
+                  gl <- which((hl[ib] - h0_own[ib] > 1.5) & (ex_l > 0.8) &
+                                (!is.finite(lo0[ib]) | (zl[ib] - lo0[ib]) > b_min_own) &
+                                (!is.finite(hi0[ib]) | (hi0[ib] - zl[ib]) > b_min_own))
+                  if (length(gl)) {
+                    own_elev_z <- c(own_elev_z, zl[ib[gl]])
+                    own_elev_g <- c(own_elev_g, ex_l[gl])
+                  }
+                  gr <- which((hr[ib] - h0_own[ib] > 1.5) & (ex_r > 0.8) &
+                                (!is.finite(lo0[ib]) | (zr[ib] - lo0[ib]) > b_min_own) &
+                                (!is.finite(hi0[ib]) | (hi0[ib] - zr[ib]) > b_min_own))
+                  if (length(gr)) {
+                    own_elev_z <- c(own_elev_z, zr[ib[gr]])
+                    own_elev_g <- c(own_elev_g, ex_r[gr])
                   }
                 }
-                gl <- which(in_l & is.finite(hl) & (hl - h0_own > 1.5) &
-                              (!is.finite(lo0) | (zl - lo0) > b_min_own) &
-                              (!is.finite(hi0) | (hi0 - zl) > b_min_own))
-                if (length(gl)) {
-                  own_z <- c(own_z, zl[gl])
-                  own_g <- c(own_g, hl[gl] - h0_own[gl])
-                }
-                gr <- which(in_r & is.finite(hr) & (hr - h0_own > 1.5) &
-                              (!is.finite(lo0) | (zr - lo0) > b_min_own) &
-                              (!is.finite(hi0) | (hi0 - zr) > b_min_own))
-                if (length(gr)) {
-                  own_z <- c(own_z, zr[gr])
-                  own_g <- c(own_g, hr[gr] - h0_own[gr])
-                }
               }
-              if (length(own_z)) {
-                record_elev(own_z, own_g, min_sep = 0.005 * scale)
+              if (length(own_drop_z)) {
+                record_drop(own_drop_z, own_drop_g, min_sep = 0.005 * scale)
+              }
+              if (length(own_elev_z)) {
+                record_elev(own_elev_z, own_elev_g, min_sep = 0.005 * scale)
               }
             }
           }
@@ -415,11 +456,12 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                 )
                 sc_hit <- which(is.finite(sc_drop_max))
                 elev_sep <- min(0.005 * sd_sg, 0.005 * scale)
+                if (length(sc_hit)) {
+                  record_drop(z_cand[sc_hit], sc_drop_max[sc_hit], min_sep = elev_sep)
+                }
                 record_elev(
-                  c(sc0a$elev_z, sc0b$elev_z, sc1$elev_z, sc_mid$elev_z, sc2$elev_z,
-                    if (length(sc_hit)) z_cand[sc_hit]),
-                  c(sc0a$elev_g, sc0b$elev_g, sc1$elev_g, sc_mid$elev_g, sc2$elev_g,
-                    if (length(sc_hit)) sc_drop_max[sc_hit]),
+                  c(sc0a$elev_z, sc0b$elev_z, sc1$elev_z, sc_mid$elev_z, sc2$elev_z),
+                  c(sc0a$elev_g, sc0b$elev_g, sc1$elev_g, sc_mid$elev_g, sc2$elev_g),
                   min_sep = elev_sep
                 )
                 glob_narrow <- pmax(
@@ -452,11 +494,12 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                     ifelse(is.finite(sl2$max), sl2$max, -Inf)
                   )
                   sl_hit <- which(is.finite(sl_narrow_max) & sl_narrow_max > 0.6)
+                  if (length(sl_hit)) {
+                    record_drop(z_cand[sl_hit], sl_narrow_max[sl_hit], min_sep = elev_sep)
+                  }
                   record_elev(
-                    c(sl0a$elev_z, sl0b$elev_z, sl1$elev_z, sl2$elev_z,
-                      if (length(sl_hit)) z_cand[sl_hit]),
-                    c(sl0a$elev_g, sl0b$elev_g, sl1$elev_g, sl2$elev_g,
-                      if (length(sl_hit)) sl_narrow_max[sl_hit]),
+                    c(sl0a$elev_z, sl0b$elev_z, sl1$elev_z, sl2$elev_z),
+                    c(sl0a$elev_g, sl0b$elev_g, sl1$elev_g, sl2$elev_g),
                     min_sep = elev_sep
                   )
                   loc_med <- pmax(
@@ -483,21 +526,36 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                       ifelse(is.finite(sc2$max) & sc2$max > 1.5, sc2$max, -Inf)
                     )
                     cand_min <- which(is.finite(comb_score))
-                    in_sg <- if (length(elev_z_acc)) {
-                      which(is.finite(elev_z_acc) & elev_z_acc > sg$lo & elev_z_acc < sg$hi)
+                    in_sg_d <- if (length(drop_z_acc)) {
+                      which(is.finite(drop_z_acc) & drop_z_acc > sg$lo & drop_z_acc < sg$hi)
                     } else integer(0)
-                    pool_z <- c(if (length(cand_min)) z_cand[cand_min],
-                                if (length(in_sg)) elev_z_acc[in_sg])
-                    pool_g <- c(if (length(cand_min)) comb_score[cand_min],
-                                if (length(in_sg)) elev_g_acc[in_sg])
+                    pool_dz <- c(if (length(cand_min)) z_cand[cand_min],
+                                 if (length(in_sg_d)) drop_z_acc[in_sg_d])
+                    pool_dg <- c(if (length(cand_min)) comb_score[cand_min],
+                                 if (length(in_sg_d)) drop_g_acc[in_sg_d])
                     z_try <- numeric(0)
-                    if (length(pool_z)) {
-                      ord_p <- order(-pool_g, pool_z)
-                      for (jj in ord_p) {
-                        zp <- pool_z[jj]
+                    if (length(pool_dz)) {
+                      ord_d <- order(-pool_dg, pool_dz)
+                      for (jj in ord_d) {
+                        zp <- pool_dz[jj]
                         if (!length(z_try) || all(abs(zp - z_try) > 0.04 * sd_sg)) {
                           z_try <- c(z_try, zp)
-                          if (length(z_try) >= 16L) break
+                          if (length(z_try) >= 12L) break
+                        }
+                      }
+                    }
+                    if (length(elev_z_acc)) {
+                      in_sg_e <- which(is.finite(elev_z_acc) & elev_z_acc > sg$lo & elev_z_acc < sg$hi)
+                      if (length(in_sg_e)) {
+                        ord_e <- in_sg_e[order(-elev_g_acc[in_sg_e], elev_z_acc[in_sg_e])]
+                        n_add <- 0L
+                        for (ee in ord_e) {
+                          ze <- elev_z_acc[ee]
+                          if (!length(z_try) || all(abs(ze - z_try) > 0.04 * sd_sg)) {
+                            z_try <- c(z_try, ze)
+                            n_add <- n_add + 1L
+                            if (n_add >= 8L) break
+                          }
                         }
                       }
                     }
@@ -602,8 +660,15 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                     }
                     if (length(local_cuts)) {
                       cuts_acc <- c(cuts_acc, local_cuts)
+                      cut_lo <- max(sg$lo, c_lo)
+                      cut_hi <- min(sg$hi, c_hi)
+                      if (length(drop_z_acc)) {
+                        keep_dz <- !(drop_z_acc > cut_lo & drop_z_acc < cut_hi)
+                        drop_z_acc <- drop_z_acc[keep_dz]
+                        drop_g_acc <- drop_g_acc[keep_dz]
+                      }
                       if (length(elev_z_acc)) {
-                        keep_ez <- !(elev_z_acc > max(sg$lo, c_lo) & elev_z_acc < min(sg$hi, c_hi))
+                        keep_ez <- !(elev_z_acc > cut_lo & elev_z_acc < cut_hi)
                         elev_z_acc <- elev_z_acc[keep_ez]
                         elev_g_acc <- elev_g_acc[keep_ez]
                       }

@@ -1057,6 +1057,38 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
                            ids = seq_len(n_39582), method = "qCMDE")
   expect_lt(max(abs(unname(ord_39582$values) / ex_39582 - 1)), 1e-4)
   expect_lt(ord_39582$normalization_relative_error, 0.02)
+
+  # Astra R17 heterogeneous broad-spread regressions: monotone steep-tail adjacent
+  # probes must never outrank or spatially exclude genuine two-sided local peaks.
+  for (het_cfg in list(
+    list(seed = 2370L,  n = 500L, wide = 0.50, shift = 0),
+    list(seed = 2370L,  n = 500L, wide = 0.50, shift = -0.065),
+    list(seed = 18195L, n = 800L, wide = 0.25, shift = 0),
+    list(seed = 18195L, n = 800L, wide = 0.25, shift = -0.065)
+  )) {
+    set.seed(het_cfg$seed)
+    n_h <- het_cfg$n
+    u_h <- stats::runif(n_h)
+    min_h <- u_h < 0.25
+    nr_h <- stats::runif(n_h) < 0.05
+    mu_h <- ifelse(min_h, -0.55, 0.75) + het_cfg$shift
+    w_h <- ifelse(u_h < het_cfg$wide, 0.3, 0.03)
+    x_h <- stats::rnorm(n_h, ifelse(nr_h, mu_h, het_cfg$shift), ifelse(nr_h, 0.0005, w_h))
+    lk_h <- function(rows, val) {
+      a <- log(0.95) + stats::dnorm(val, het_cfg$shift, w_h[rows], log = TRUE)
+      b <- log(0.05) + stats::dnorm(val, mu_h[rows], 0.0005, log = TRUE)
+      pmax(a, b) + log1p(exp(-abs(a - b)))
+    }
+    at_h <- c(0.065, 0.07) + het_cfg$shift
+    ord_h <- bt_ordinate(x_h, at_h, lk_h, chain = rep(1:2, each = n_h / 2L),
+                         ids = seq_len(n_h), method = "qCMDE")
+    ex_h <- vapply(at_h, function(t) {
+      mean(0.95 * stats::dnorm(t, het_cfg$shift, w_h[ord_h$ids]) +
+             0.05 * stats::dnorm(t, mu_h[ord_h$ids], 0.0005))
+    }, 0)
+    expect_lt(max(abs(unname(ord_h$values) / ex_h - 1)), 1e-4)
+    expect_lt(ord_h$normalization_relative_error, 0.02)
+  }
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {
