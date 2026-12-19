@@ -234,19 +234,35 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         cuts_acc <- numeric(0)
         elev_z_acc <- numeric(0)
         elev_g_acc <- numeric(0)
-        record_elev <- function(ez, eg) {
+        record_elev <- function(ez, eg, min_sep = 0) {
           if (!length(ez)) return(invisible(NULL))
-          tz <- c(elev_z_acc, ez)
-          tg <- c(elev_g_acc, eg)
-          ord <- order(tg, decreasing = TRUE)
+          ok <- is.finite(ez) & is.finite(eg)
+          if (!any(ok)) return(invisible(NULL))
+          tz <- c(elev_z_acc, ez[ok])
+          tg <- c(elev_g_acc, eg[ok])
+          ord <- order(-tg, tz)
           tz <- tz[ord]
           tg <- tg[ord]
-          keep <- !duplicated(tz)
-          tz <- tz[keep]
-          tg <- tg[keep]
-          if (length(tz) > 64L) {
-            tz <- tz[seq_len(64L)]
-            tg <- tg[seq_len(64L)]
+          if (min_sep > 0) {
+            kept_z <- numeric(0)
+            kept_g <- numeric(0)
+            for (ii in seq_along(tz)) {
+              if (!length(kept_z) || all(abs(tz[ii] - kept_z) > min_sep)) {
+                kept_z <- c(kept_z, tz[ii])
+                kept_g <- c(kept_g, tg[ii])
+                if (length(kept_z) >= 64L) break
+              }
+            }
+            tz <- kept_z
+            tg <- kept_g
+          } else {
+            keep <- !duplicated(tz)
+            tz <- tz[keep]
+            tg <- tg[keep]
+            if (length(tz) > 64L) {
+              tz <- tz[seq_len(64L)]
+              tg <- tg[seq_len(64L)]
+            }
           }
           elev_z_acc <<- tz
           elev_g_acc <<- tg
@@ -302,10 +318,9 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                 z_cand <- unique(x_sg)
               } else {
                 z_base <- x_sg[unique(round(seq(1, m_sg, length.out = 400L)))]
-                x_r_seg <- x[r]
-                x_r_seg <- x_r_seg[x_r_seg >= x_sg[1L] & x_r_seg <= x_sg[m_sg]]
-                if (length(x_r_seg) > 100L) {
-                  x_r_seg <- sort(x_r_seg)[unique(round(seq(1, length(x_r_seg), length.out = 100L)))]
+                x_r_seg <- unique(x_r_ord[x_r_ord >= x_sg[1L] & x_r_ord <= x_sg[m_sg]])
+                if (length(x_r_seg) > 2000L) {
+                  x_r_seg <- x_r_seg[unique(round(seq(1, length(x_r_seg), length.out = 2000L)))]
                 }
                 z_cand <- sort(unique(c(z_base, x_r_seg)))
               }
@@ -317,8 +332,25 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                 sc1 <- eval_drops(z_cand, 0.015 * sd_sg, sg$lo, sg$hi, rm_glob, h0_mat = sc0a$h0)
                 sc_mid <- eval_drops(z_cand, 0.04 * sd_sg, sg$lo, sg$hi, rm_glob, h0_mat = sc0a$h0)
                 sc2 <- eval_drops(z_cand, 0.12 * sd_sg, sg$lo, sg$hi, rm_glob, h0_mat = sc0a$h0)
-                record_elev(c(sc0a$elev_z, sc0b$elev_z, sc1$elev_z, sc_mid$elev_z, sc2$elev_z),
-                            c(sc0a$elev_g, sc0b$elev_g, sc1$elev_g, sc_mid$elev_g, sc2$elev_g))
+                sc_narrow_max <- pmax(
+                  ifelse(is.finite(sc0a$max), sc0a$max, -Inf),
+                  ifelse(is.finite(sc0b$max), sc0b$max, -Inf),
+                  ifelse(is.finite(sc1$max), sc1$max, -Inf),
+                  ifelse(is.finite(sc_mid$max), sc_mid$max, -Inf)
+                )
+                sc_drop_max <- pmax(
+                  ifelse(is.finite(sc_narrow_max) & sc_narrow_max > 0.6, sc_narrow_max, -Inf),
+                  ifelse(is.finite(sc2$max) & sc2$max > 1.5, sc2$max, -Inf)
+                )
+                sc_hit <- which(is.finite(sc_drop_max))
+                elev_sep <- min(0.005 * sd_sg, 0.005 * scale)
+                record_elev(
+                  c(sc0a$elev_z, sc0b$elev_z, sc1$elev_z, sc_mid$elev_z, sc2$elev_z,
+                    if (length(sc_hit)) z_cand[sc_hit]),
+                  c(sc0a$elev_g, sc0b$elev_g, sc1$elev_g, sc_mid$elev_g, sc2$elev_g,
+                    if (length(sc_hit)) sc_drop_max[sc_hit]),
+                  min_sep = elev_sep
+                )
                 glob_narrow <- pmax(
                   ifelse(is.finite(sc0a$med), sc0a$med, -Inf),
                   ifelse(is.finite(sc0b$med), sc0b$med, -Inf),
@@ -342,8 +374,20 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                   sl0b <- eval_drops(z_cand, 0.005 * sd_sg, sg$lo, sg$hi, rm_loc, h0_mat = sl0a$h0)
                   sl1 <- eval_drops(z_cand, 0.015 * sd_sg, sg$lo, sg$hi, rm_loc, h0_mat = sl0a$h0)
                   sl2 <- eval_drops(z_cand, 0.04 * sd_sg, sg$lo, sg$hi, rm_loc, h0_mat = sl0a$h0)
-                  record_elev(c(sl0a$elev_z, sl0b$elev_z, sl1$elev_z, sl2$elev_z),
-                              c(sl0a$elev_g, sl0b$elev_g, sl1$elev_g, sl2$elev_g))
+                  sl_narrow_max <- pmax(
+                    ifelse(is.finite(sl0a$max), sl0a$max, -Inf),
+                    ifelse(is.finite(sl0b$max), sl0b$max, -Inf),
+                    ifelse(is.finite(sl1$max), sl1$max, -Inf),
+                    ifelse(is.finite(sl2$max), sl2$max, -Inf)
+                  )
+                  sl_hit <- which(is.finite(sl_narrow_max) & sl_narrow_max > 0.6)
+                  record_elev(
+                    c(sl0a$elev_z, sl0b$elev_z, sl1$elev_z, sl2$elev_z,
+                      if (length(sl_hit)) z_cand[sl_hit]),
+                    c(sl0a$elev_g, sl0b$elev_g, sl1$elev_g, sl2$elev_g,
+                      if (length(sl_hit)) sl_narrow_max[sl_hit]),
+                    min_sep = elev_sep
+                  )
                   loc_med <- pmax(
                     ifelse(is.finite(sl0a$med), sl0a$med, -Inf),
                     ifelse(is.finite(sl0b$med), sl0b$med, -Inf),
@@ -362,16 +406,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                     # sharp narrow-scale drop or any retained adjacent probe (including
                     # from earlier recursive depths) jumped > 1.5 log-units above its
                     # center, and confirm >= 2 remote rows share a sharp peak there.
-                    comb_narrow <- pmax(
-                      ifelse(is.finite(sc0a$max), sc0a$max, -Inf),
-                      ifelse(is.finite(sc0b$max), sc0b$max, -Inf),
-                      ifelse(is.finite(sc1$max), sc1$max, -Inf),
-                      ifelse(is.finite(sc_mid$max), sc_mid$max, -Inf),
-                      ifelse(is.finite(sl0a$max), sl0a$max, -Inf),
-                      ifelse(is.finite(sl0b$max), sl0b$max, -Inf),
-                      ifelse(is.finite(sl1$max), sl1$max, -Inf),
-                      ifelse(is.finite(sl2$max), sl2$max, -Inf)
-                    )
+                    comb_narrow <- pmax(sc_narrow_max, sl_narrow_max)
                     comb_score <- pmax(
                       ifelse(is.finite(comb_narrow) & comb_narrow > 0.6, comb_narrow, -Inf),
                       ifelse(is.finite(sc2$max) & sc2$max > 1.5, sc2$max, -Inf)
@@ -1155,10 +1190,9 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                   }
                 }
               }
-              # Lazy deduplicated higher-order Prony (K = 3 on k = 0..5 held out at 6;
-              # K = 4 on k = 0..7 held out at 8) only for rows unsettled by lower orders.
-              fit_prony_order <- function(g_mat_ord, K_ord) {
-                n_r <- nrow(g_mat_ord)
+              # Lazy deduplicated higher-order Prony (K = 2, 3, 4) only for rows
+              # unsettled by lower orders.
+              fit_prony_order <- function(g_mat_ord, K_ord, log_step = log_r) {
                 keys <- apply(g_mat_ord, 1L, paste, collapse = ",")
                 u_pos <- which(!duplicated(keys))
                 u_map <- match(keys, keys[u_pos])
@@ -1177,7 +1211,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                   V <- outer(0:(K_ord - 1L), seq_len(K_ord), function(p, j) ll[j]^p)
                   ww <- tryCatch(solve(V, yv[seq_len(K_ord)]), error = function(e) NULL)
                   if (is.null(ww) || any(!is.finite(ww)) || any(ww <= 0)) next
-                  als <- log(ll) / log_r
+                  als <- log(ll) / log_step
                   lm_pk <- gv[1L] + log(sum(ww * 2^(-als) / als))
                   fit_h <- gv[1L] + log(sum(ww * ll^(2L * K_ord)))
                   res_h <- abs(gv[2L * K_ord + 1L] - fit_h)
@@ -1203,7 +1237,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                 fin3 <- apply(is.finite(g_all3), 1L, all)
                 if (any(fin3)) {
                   fi3 <- which(fin3)
-                  pr3 <- fit_prony_order(g_all3[fi3, , drop = FALSE], 3L)
+                  pr3 <- fit_prony_order(g_all3[fi3, , drop = FALSE], 3L, log_step = log_r)
                   r_hit <- rem3[fi3]
                   lm_p_best[r_hit] <- pmax(lm_p_best[r_hit], pr3$lm)
                   if (any(pr3$ok)) {
@@ -1228,7 +1262,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                 fin4 <- apply(is.finite(g_all4), 1L, all)
                 if (any(fin4)) {
                   fi4 <- which(fin4)
-                  pr4 <- fit_prony_order(g_all4[fi4, , drop = FALSE], 4L)
+                  pr4 <- fit_prony_order(g_all4[fi4, , drop = FALSE], 4L, log_step = log_r)
                   r_hit <- rem4[fi4]
                   lm_p_best[r_hit] <- pmax(lm_p_best[r_hit], pr4$lm)
                   if (any(pr4$ok)) {
@@ -1238,7 +1272,100 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                   }
                 }
               }
-              # Conservative floor only when orders 1..4 all fail held-out validation.
+              # Closer-ladder retry (r_step = 4, up to 256x closer to the boundary)
+              # only for unsettled rows where the conservative floor would materially
+              # affect the tail diagnostic, reusing k = 0, 3, 6 (= r_step = 8 k = 0, 2, 4).
+              un0 <- which(!settled)
+              if (length(un0)) {
+                lm_floor0 <- g0v[un0] - 0.01 * log(2) - log(0.01)
+                need_c4 <- un0[which(is.finite(lm_floor0) &
+                                     (lm_floor0 - lm_r[lw[ia[un0]]] >= log(1e-4)))]
+                if (length(need_c4)) {
+                  log_r4 <- log(4)
+                  ia_c4 <- ia[need_c4]
+                  # Evaluate k = 1, 2, 4, 5 at r_step = 4 (k = 0, 3, 6 reuse g0v, g2v, g4v).
+                  mults_c4 <- c(2 * 4^1, 2 * 4^2, 2 * 4^4, 2 * 4^5)
+                  zs_c4 <- ev_w[ia_c4] + sgn * outer(du_w[ia_c4], mults_c4, function(u, k) k * u)
+                  dds_c4 <- abs(zs_c4 - ev_w[ia_c4])
+                  f_c4 <- matrix(kernel(rep(rw[ia_c4], times = 4L), as.numeric(zs_c4)),
+                                 nrow = length(need_c4), ncol = 4L)
+                  gm_c4 <- f_c4 + log(dds_c4)
+                  g_c4 <- cbind(g0v[need_c4], gm_c4[, 1L], gm_c4[, 2L], g2v[need_c4],
+                                gm_c4[, 3L], gm_c4[, 4L], g4v[need_c4])
+                  a01_4 <- (g_c4[, 2L] - g_c4[, 1L]) / log_r4
+                  a12_4 <- (g_c4[, 3L] - g_c4[, 2L]) / log_r4
+                  bad_4 <- !is.finite(a01_4) | a01_4 <= 0.01
+                  if (any(bad_4)) {
+                    ib4 <- need_c4[bad_4]
+                    lm_est[ib4] <- Inf
+                    settled[ib4] <- TRUE
+                  }
+                  ok_4 <- which(!bad_4)
+                  if (length(ok_4)) {
+                    r4_idx <- need_c4[ok_4]
+                    curv_4 <- ifelse(is.finite(a12_4[ok_4]) & a12_4[ok_4] > a01_4[ok_4],
+                                     a12_4[ok_4] - a01_4[ok_4], 0)
+                    res1_4 <- g_c4[ok_4, 5L] - (g_c4[ok_4, 1L] + 4 * a01_4[ok_4] * log_r4)
+                    is_s4 <- (curv_4 <= 1e-4) & !is.na(res1_4) & (res1_4 < tol_p)
+                    if (any(is_s4)) {
+                      is4_r <- r4_idx[is_s4]
+                      lm_est[is4_r] <- g_c4[ok_4[is_s4], 1L] - a01_4[ok_4[is_s4]] * log(2) -
+                        log(a01_4[ok_4[is_s4]])
+                      settled[is4_r] <- TRUE
+                    }
+                    rem_c4_2 <- ok_4[!settled[r4_idx] &
+                                       apply(is.finite(g_c4[ok_4, 1:5, drop = FALSE]), 1L, all)]
+                    if (length(rem_c4_2)) {
+                      pr_c4_2 <- fit_prony_order(g_c4[rem_c4_2, 1:5, drop = FALSE], 2L, log_step = log_r4)
+                      r_hit <- need_c4[rem_c4_2]
+                      lm_p_best[r_hit] <- pmax(lm_p_best[r_hit], pr_c4_2$lm)
+                      if (any(pr_c4_2$ok)) {
+                        iv <- r_hit[pr_c4_2$ok]
+                        lm_est[iv] <- pr_c4_2$lm[pr_c4_2$ok]
+                        settled[iv] <- TRUE
+                      }
+                    }
+                    rem_c4_3 <- ok_4[!settled[r4_idx] &
+                                       apply(is.finite(g_c4[ok_4, 1:7, drop = FALSE]), 1L, all)]
+                    if (length(rem_c4_3)) {
+                      pr_c4_3 <- fit_prony_order(g_c4[rem_c4_3, 1:7, drop = FALSE], 3L, log_step = log_r4)
+                      r_hit <- need_c4[rem_c4_3]
+                      lm_p_best[r_hit] <- pmax(lm_p_best[r_hit], pr_c4_3$lm)
+                      if (any(pr_c4_3$ok)) {
+                        iv <- r_hit[pr_c4_3$ok]
+                        lm_est[iv] <- pr_c4_3$lm[pr_c4_3$ok]
+                        settled[iv] <- TRUE
+                      }
+                    }
+                    rem_c4_4 <- ok_4[!settled[r4_idx] &
+                                       apply(is.finite(g_c4[ok_4, 1:7, drop = FALSE]), 1L, all) &
+                                       (ws_w[ia[r4_idx]] > 4 * 2 * 4^8 * du_w[ia[r4_idx]])]
+                    if (length(rem_c4_4)) {
+                      r_hit <- need_c4[rem_c4_4]
+                      ia_c44 <- ia[r_hit]
+                      mults_c44 <- c(2 * 4^7, 2 * 4^8)
+                      zs_c44 <- ev_w[ia_c44] + sgn * outer(du_w[ia_c44], mults_c44, function(u, k) k * u)
+                      dds_c44 <- abs(zs_c44 - ev_w[ia_c44])
+                      f_c44 <- matrix(kernel(rep(rw[ia_c44], times = 2L), as.numeric(zs_c44)),
+                                      nrow = length(r_hit), ncol = 2L)
+                      g_c44 <- cbind(g_c4[rem_c4_4, 1:7, drop = FALSE], f_c44 + log(dds_c44))
+                      fin_c44 <- apply(is.finite(g_c44), 1L, all)
+                      if (any(fin_c44)) {
+                        fi <- which(fin_c44)
+                        pr_c4_4 <- fit_prony_order(g_c44[fi, , drop = FALSE], 4L, log_step = log_r4)
+                        rh4 <- r_hit[fi]
+                        lm_p_best[rh4] <- pmax(lm_p_best[rh4], pr_c4_4$lm)
+                        if (any(pr_c4_4$ok)) {
+                          iv <- rh4[pr_c4_4$ok]
+                          lm_est[iv] <- pr_c4_4$lm[pr_c4_4$ok]
+                          settled[iv] <- TRUE
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              # Conservative floor only when orders 1..4 fail held-out validation on both ladders.
               un <- which(!settled)
               if (length(un)) {
                 lm_floor <- g0v[un] - 0.01 * log(2) - log(0.01)

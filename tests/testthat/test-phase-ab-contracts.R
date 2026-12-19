@@ -889,14 +889,21 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     expect_lt(ord_tb0$normalization_relative_error, 0.02)
   }
 
-  # Astra R13/R14 benign multi-Beta controls (2-Beta seeds 2 & 4, equal-weight
-  # 4-Beta seed 1, and smooth-factor a = 150 3-Beta seed 32): validated 1..4-term
-  # Prony recovers exact negligible half-ULP tail without false rejection.
+  # Astra R13/R14/R15 benign multi-Beta controls (2-Beta seeds 2 & 4, equal-weight
+  # 4-Beta seed 1, smooth-factor a = 150 3-Beta seed 32, and smooth-factor a = 2000
+  # equal-weight 4-Beta seed 22 with reflected control): validated 1..4-term Prony
+  # with closer-ladder fallback recovers exact negligible half-ULP tail without false rejection.
   for (bn_cfg in list(
-    list(seed = 2L,  w = c(0.010, 0.990), a = c(1, 1), b = c(0.06, 0.30)),
-    list(seed = 4L,  w = c(0.005, 0.995), a = c(1, 1), b = c(0.05, 0.27)),
-    list(seed = 1L,  w = rep(0.25, 4L),   a = rep(1, 4L), b = c(0.18, 0.24, 0.30, 0.50)),
-    list(seed = 32L, w = c(0.30, 0.30, 0.40), a = rep(150, 3L), b = c(0.15, 0.30, 0.50))
+    list(seed = 2L,  w = c(0.010, 0.990), a = c(1, 1), b = c(0.06, 0.30),
+         at = c(0.25, 0.5, 0.75), check_reflected = FALSE),
+    list(seed = 4L,  w = c(0.005, 0.995), a = c(1, 1), b = c(0.05, 0.27),
+         at = c(0.25, 0.5, 0.75), check_reflected = FALSE),
+    list(seed = 1L,  w = rep(0.25, 4L),   a = rep(1, 4L), b = c(0.18, 0.24, 0.30, 0.50),
+         at = c(0.25, 0.5, 0.75), check_reflected = FALSE),
+    list(seed = 32L, w = c(0.30, 0.30, 0.40), a = rep(150, 3L), b = c(0.15, 0.30, 0.50),
+         at = c(0.95, 0.98, 0.99), check_reflected = FALSE),
+    list(seed = 22L, w = rep(0.25, 4L),   a = rep(2000, 4L), b = c(0.20, 0.25, 0.30, 0.50),
+         at = c(0.999, 0.9995, 0.9999), check_reflected = TRUE)
   )) {
     set.seed(bn_cfg$seed)
     n_bn <- 200L
@@ -904,19 +911,71 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     ix_bn <- findInterval(stats::runif(n_bn), cs_bn) + 1L
     x_bn <- stats::rbeta(n_bn, bn_cfg$a[ix_bn], bn_cfg$b[ix_bn])
     expect_true(all(x_bn > 0 & x_bn < 1))
-    at_bn <- if (all(bn_cfg$a == 1)) c(0.25, 0.5, 0.75) else c(0.95, 0.98, 0.99)
-    bn_dens <- function(z) {
+    at_bn <- bn_cfg$at
+    bn_dens <- function(z, flip = FALSE) {
       out <- numeric(length(z))
-      for (k in seq_along(bn_cfg$w)) out <- out + bn_cfg$w[k] * stats::dbeta(z, bn_cfg$a[k], bn_cfg$b[k])
+      for (k in seq_along(bn_cfg$w)) {
+        out <- out + bn_cfg$w[k] * if (flip) {
+          stats::dbeta(z, bn_cfg$b[k], bn_cfg$a[k])
+        } else {
+          stats::dbeta(z, bn_cfg$a[k], bn_cfg$b[k])
+        }
+      }
       out
     }
     ord_bn <- bt_ordinate(
-      x_bn, at_bn, function(r, z) log(bn_dens(z)),
+      x_bn, at_bn, function(r, z) log(bn_dens(z, FALSE)),
       lower = 0, upper = 1, chain = rep(1:2, each = n_bn / 2L), ids = seq_len(n_bn), method = "qCMDE"
     )
-    ex_bn <- bn_dens(at_bn)
+    ex_bn <- bn_dens(at_bn, FALSE)
     expect_equal(unname(ord_bn$values), ex_bn, tolerance = 5e-3)
     expect_lt(ord_bn$normalization_relative_error, 0.02)
+    if (isTRUE(bn_cfg$check_reflected)) {
+      ord_bn0 <- bt_ordinate(
+        1 - x_bn, 1 - at_bn, function(r, z) log(bn_dens(z, TRUE)),
+        lower = 0, upper = 1, chain = rep(1:2, each = n_bn / 2L), ids = seq_len(n_bn), method = "qCMDE"
+      )
+      expect_equal(unname(ord_bn0$values), ex_bn, tolerance = 5e-3)
+      expect_lt(ord_bn0$normalization_relative_error, 0.02)
+    }
+  }
+
+  # Astra R15 larger-sample (n > 500) observed minority-peak regressions: recursive
+  # screening must preserve selected estimator draws and corroborated strong-drop
+  # candidates across splits under both default (samples = 500) and all-row budgets.
+  for (lg_cfg in list(
+    list(seed = 855L,   n = 600L, s = 0.0005),
+    list(seed = 8869L,  n = 600L, s = 0.001),
+    list(seed = 81223L, n = 800L, s = 0.001)
+  )) {
+    set.seed(lg_cfg$seed)
+    n_lg <- lg_cfg$n
+    st_lg <- stats::runif(n_lg) < 0.25
+    mu_lg <- ifelse(st_lg, -0.75, 0.75)
+    nr_lg <- stats::runif(n_lg) < 0.05
+    x_lg <- stats::rnorm(n_lg, mu_lg * nr_lg, ifelse(nr_lg, lg_cfg$s, 0.3))
+    lk_lg <- function(rows, val) {
+      a <- log(0.95) + stats::dnorm(val, 0, 0.3, log = TRUE)
+      b <- log(0.05) + stats::dnorm(val, mu_lg[rows], lg_cfg$s, log = TRUE)
+      pmax(a, b) + log1p(exp(-abs(a - b)))
+    }
+    at_lg <- c(0, 0.15)
+    for (samp_lg in list(500L, Inf)) {
+      sel_lg <- if (is.infinite(samp_lg)) seq_len(n_lg) else BayesTools:::.ordinate_subset(seq_len(n_lg), samp_lg)
+      ex_lg <- vapply(at_lg, function(t) {
+        mean(0.95 * stats::dnorm(t, 0, 0.3) + 0.05 * stats::dnorm(t, mu_lg[sel_lg], lg_cfg$s))
+      }, 0)
+      ord_lg <- bt_ordinate(
+        x_lg, at_lg, lk_lg,
+        chain = rep(1:2, each = n_lg / 2L), ids = seq_len(n_lg),
+        method = "qCMDE", control = list(samples = samp_lg)
+      )
+      rel_lg <- max(abs(unname(ord_lg$values) / ex_lg - 1))
+      expect_true(rel_lg < 1e-4 || !is.finite(ord_lg$normalization_relative_error) ||
+                    ord_lg$normalization_relative_error >= 0.025)
+      expect_lt(rel_lg, 1e-4)
+      expect_lt(ord_lg$normalization_relative_error, 0.02)
+    }
   }
 })
 
