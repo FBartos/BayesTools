@@ -214,7 +214,11 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             fin <- col[is.finite(col)]
             if (!length(fin)) NA_real_ else stats::median(fin)
           })
-          list(med = meds, h0 = h0_mat)
+          maxs <- apply(d_mat, 2L, function(col) {
+            fin <- col[is.finite(col)]
+            if (!length(fin)) NA_real_ else max(fin)
+          })
+          list(med = meds, max = maxs, d_mat = d_mat, h0 = h0_mat)
         }
         segs <- list(list(i1 = 1L, i2 = n_xs, lo = -Inf, hi = Inf))
         cuts_acc <- numeric(0)
@@ -305,6 +309,52 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                     z_peak <- z_cand[j_best]
                     r_peak <- rm_loc[, j_best]
                     h0_peak <- sl1$h0[, j_best, drop = FALSE]
+                  } else {
+                    # Minority-state fallback: when neither global nor local medians
+                    # fire, check distinct candidates where any screened row shows a
+                    # sharp drop and verify across the stratum that >= 5% (>= 2) of
+                    # remote rows share the peak (separating minority mixture states
+                    # from row-unique unimodal conditionals).
+                    comb_max <- pmax(
+                      ifelse(is.finite(sc1$max), sc1$max, -Inf),
+                      ifelse(is.finite(sc2$max), sc2$max, -Inf),
+                      ifelse(is.finite(sl1$max), sl1$max, -Inf),
+                      ifelse(is.finite(sl2$max), sl2$max, -Inf)
+                    )
+                    cand_min <- which(is.finite(comb_max) & comb_max > 1.5)
+                    if (length(cand_min)) {
+                      ord_m <- cand_min[order(comb_max[cand_min], decreasing = TRUE)]
+                      z_try <- numeric(0)
+                      for (jj in ord_m) {
+                        if (!length(z_try) || all(abs(z_cand[jj] - z_try) > 0.04 * sd_sg)) {
+                          z_try <- c(z_try, z_cand[jj])
+                          if (length(z_try) >= 12L) break
+                        }
+                      }
+                      nr_chk <- if (length(z_try) <= 4L) min(200L, nr_ord) else min(40L, nr_ord)
+                      r_chk <- r_ord[unique(round(seq(1, nr_ord, length.out = nr_chk)))]
+                      nr_chk <- length(r_chk)
+                      rm_chk <- matrix(r_chk, nrow = nr_chk, ncol = length(z_try))
+                      ck1 <- eval_drops(z_try, 0.015 * sd_sg, sg$lo, sg$hi, rm_chk)
+                      ck2 <- eval_drops(z_try, 0.04 * sd_sg, sg$lo, sg$hi, rm_chk, h0_mat = ck1$h0)
+                      dm_chk <- pmax(
+                        ifelse(is.finite(ck1$d_mat), ck1$d_mat, -Inf),
+                        ifelse(is.finite(ck2$d_mat), ck2$d_mat, -Inf)
+                      )
+                      is_remote <- abs(outer(x[r_chk], z_try, "-")) > 0.08 * sd_sg
+                      hit_mat <- is_remote & is.finite(dm_chk) & (dm_chk > 1.5)
+                      n_hits <- colSums(hit_mat)
+                      min_hits <- max(2L, as.integer(ceiling(0.05 * nr_chk)))
+                      ok_min <- which(n_hits >= min_hits)
+                      if (length(ok_min)) {
+                        k_best <- ok_min[which.max(n_hits[ok_min])]
+                        z_peak <- z_try[k_best]
+                        h_rows <- r_chk[which(is.finite(dm_chk[, k_best]) & dm_chk[, k_best] > 1.5)]
+                        r_peak <- h_rows[unique(round(seq(1, length(h_rows), length.out = min(5L, length(h_rows)))))]
+                        h0_peak <- ck1$h0[match(r_peak, r_chk), k_best, drop = FALSE]
+                        j_best <- 1L
+                      }
+                    }
                   }
                 }
                 if (!is.na(j_best)) {
@@ -362,8 +412,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       }
       # Log-boundary substitution x = a + (b - a) * exp(-t) (or b - (b - a) * exp(-t))
       # turns integrable algebraic endpoint singularities (e.g. Gamma(shape < 1), Beta)
-      # into smooth exponentially decaying integrands on t in (0, Inf), while estimating
-      # any unrepresentable IEEE-754 half-ULP tail mass at nonzero support endpoints.
+      # into smooth exponentially decaying integrands on t in (0, Inf).
       integrate_log_boundary <- function(r_idx, lo_v, hi_v, side_left) {
         w_v <- hi_v - lo_v
         lw_v <- log(w_v)
@@ -385,63 +434,18 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           }
         }
         m_sub <- length(r_idx)
-        res_lb <- .ordinate_integrate(
+        .ordinate_integrate(
           lk_t, seq_len(m_sub), rep(0, m_sub), rep(4, m_sub),
           rep(0, m_sub), rep(Inf, m_sub), control, "tangent",
           method = method, allow_zero = TRUE
         )
-        endpt <- if (side_left) lo_v else hi_v
-        e_abs <- abs(endpt)
-        ulp_rel <- numeric(m_sub)
-        nz <- is.finite(e_abs) & e_abs > 0 & is.finite(res_lb$log_mass) & w_v > 0
-        if (any(nz)) {
-          toward_zero <- if (side_left) endpt[nz] < 0 else endpt[nz] > 0
-          pow2 <- 2^floor(log2(e_abs[nz]))
-          step <- ifelse(toward_zero & (e_abs[nz] == pow2), 0.5 * pow2, pow2) * .Machine$double.eps
-          delta_ulp <- 0.5 * step
-          t_cut <- log(w_v[nz] / delta_ulp)
-          loc_nz <- which(nz)
-          chk <- which(is.finite(t_cut) & t_cut < 600)
-          if (length(chk)) {
-            tc <- t_cut[chk]
-            lc <- loc_nz[chk]
-            tiny <- tc <= 4
-            if (any(tiny)) ulp_rel[lc[tiny]] <- Inf
-            ok_tc <- which(!tiny)
-            if (length(ok_tc)) {
-              tc_o <- tc[ok_tc]
-              lc_o <- lc[ok_tc]
-              t1 <- pmax(0.5 * tc_o, tc_o - 6)
-              t2 <- pmax(0.2 * tc_o, t1 - 4)
-              g1 <- lk_t(lc_o, t1)
-              g2 <- lk_t(lc_o, t2)
-              has_g1 <- is.finite(g1)
-              if (any(has_g1)) {
-                idx_g <- which(has_g1)
-                slope <- (g2[idx_g] - g1[idx_g]) / (t1[idx_g] - t2[idx_g])
-                bad_s <- !is.finite(slope) | slope <= 0.01
-                if (any(bad_s)) ulp_rel[lc_o[idx_g[bad_s]]] <- Inf
-                ok_s <- which(!bad_s)
-                if (length(ok_s)) {
-                  ig <- idx_g[ok_s]
-                  s_val <- slope[ok_s]
-                  log_tail <- g1[ig] - s_val * (tc_o[ig] - t1[ig]) - log(s_val)
-                  ulp_rel[lc_o[ig]] <- exp(log_tail - res_lb$log_mass[lc_o[ig]])
-                }
-              }
-            }
-          }
-        }
-        list(log_mass = res_lb$log_mass, error = res_lb$error, ulp_error = ulp_rel, points = res_lb$points)
       }
-      ulp_row <- numeric(length(r))
       if (length(cluster_cuts)) {
         m_r <- length(r)
         edges <- c(-Inf, cluster_cuts, Inf)
         n_cl <- length(edges) - 1L
         lm_parts <- matrix(-Inf, m_r, n_cl)
         err_parts <- matrix(0, m_r, n_cl)
-        ulp_parts <- matrix(0, m_r, n_cl)
         for (cl in seq_len(n_cl)) {
           lo_cl <- pmax(lower[r], edges[cl])
           hi_cl <- pmin(upper[r], edges[cl + 1L])
@@ -472,7 +476,6 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           )
           lm_cl <- res_cl$log_mass
           err_cl <- res_cl$error
-          ulp_cl <- numeric(length(ok_cl))
           points <- max(points, res_cl$points)
           # Retry finite boundary and near-boundary pieces showing > 0.5% error with
           # a log-boundary change of variables to resolve integrable endpoint singularities.
@@ -492,7 +495,6 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               if (any(take)) {
                 lm_cl[loc_sub[take]] <<- res_lb$log_mass[take]
                 err_cl[loc_sub[take]] <<- res_lb$error[take]
-                ulp_cl[loc_sub[take]] <<- res_lb$ulp_error[take]
               }
             }
             if (length(lb_left)) {
@@ -515,8 +517,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               wt_b <- w1 + w2
               lm_b <- ifelse(ok_b & wt_b > 0, top_b + log(wt_b), -Inf)
               err_b <- ifelse(ok_b & wt_b > 0, (w1 * r1$error + w2 * r2$error) / wt_b, Inf)
-              ulp_b <- ifelse(ok_b & wt_b > 0, (w1 * r1$ulp_error + w2 * r2$ulp_error) / wt_b, 0)
-              apply_lb(lb_both, list(log_mass = lm_b, error = err_b, ulp_error = ulp_b, points = max(r1$points, r2$points)))
+              apply_lb(lb_both, list(log_mass = lm_b, error = err_b, points = max(r1$points, r2$points)))
             }
           }
           # If a narrow empirical scale on a wide or semi-infinite piece still fails to
@@ -537,7 +538,6 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             if (any(take)) {
               lm_cl[bad_cl[take]] <- res_w$log_mass[take]
               err_cl[bad_cl[take]] <- res_w$error[take]
-              ulp_cl[bad_cl[take]] <- 0
             }
           }
           # Symmetric retry when heavy-tailed outliers inflate sd(x_cl) far above mad(x_cl).
@@ -556,7 +556,6 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             if (any(take)) {
               lm_cl[bad_cl[take]] <- res_m$log_mass[take]
               err_cl[bad_cl[take]] <- res_m$error[take]
-              ulp_cl[bad_cl[take]] <- 0
             }
           }
           # On semi-infinite outer pieces, rows with conditional spread far wider
@@ -577,12 +576,10 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             if (any(take)) {
               lm_cl[bad_cl[take]] <- res_tw$log_mass[take]
               err_cl[bad_cl[take]] <- res_tw$error[take]
-              ulp_cl[bad_cl[take]] <- 0
             }
           }
           lm_parts[ok_cl, cl] <- lm_cl
           err_parts[ok_cl, cl] <- err_cl
-          ulp_parts[ok_cl, cl] <- ulp_cl
         }
         m_top <- apply(lm_parts, 1L, max)
         ok_top <- is.finite(m_top)
@@ -599,15 +596,12 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           wt_c <- w_tot[ok_c]
           wm_c <- w_mat[ok_c, , drop = FALSE]
           em_c <- err_parts[ok_c, , drop = FALSE]
-          um_c <- ulp_parts[ok_c, , drop = FALSE]
           # Only propagate Inf from pieces carrying > 1e-12 share of total mass,
           # and never let a >= 1% mass piece with >= 5% unresolved error hide below 0.025.
           err_c <- ifelse(wm_c > 1e-12 * wt_c, wm_c * em_c, wm_c)
           w_err <- rowSums(err_c) / wt_c
           big_bad <- ifelse(wm_c >= 0.01 * wt_c & (!is.finite(em_c) | em_c >= 0.05), em_c, 0)
           err_r[ok_c] <- pmax(w_err, apply(big_bad, 1L, max))
-          ulp_c <- ifelse(wm_c > 1e-12 * wt_c, wm_c * um_c, 0)
-          ulp_row[ok_c] <- rowSums(ulp_c) / wt_c
         }
         if (any(!is.finite(lm_r))) {
           # Fall back to standard global pass for any row that saw zero mass across clusters.
@@ -905,14 +899,84 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           }
         }
       }
-      if (any(!is.finite(ulp_row) | ulp_row > 0)) {
-        u_adj <- ifelse(is.finite(ulp_row) & is.finite(init_lm_raw) & is.finite(lm_r),
-                        ulp_row * exp(pmin(0, init_lm_raw - lm_r)), ulp_row)
-        err_r <- err_r + u_adj
-        ulp_fail <- !is.finite(u_adj) | u_adj >= 0.005
+      # Unconditionally quantify unrepresentable IEEE-754 half-ULP tail mass at
+      # every nonzero finite support boundary against the finalized total mass lm_r,
+      # independent of whether cuts or log-boundary retries ran or were accepted.
+      probe_ulp_side <- function(r_vec, endpt_vec, opp_vec, is_lower) {
+        m_u <- length(r_vec)
+        out_lm <- rep(-Inf, m_u)
+        e_abs <- abs(endpt_vec)
+        w_sup <- abs(opp_vec - endpt_vec)
+        nz <- is.finite(endpt_vec) & e_abs > 0 & is.finite(lm_r) & w_sup > 0
+        if (!any(nz)) return(out_lm)
+        loc <- which(nz)
+        ev <- endpt_vec[loc]
+        ea <- e_abs[loc]
+        ws <- w_sup[loc]
+        toward_zero <- if (is_lower) ev < 0 else ev > 0
+        pow2 <- 2^floor(log2(ea))
+        step <- ifelse(toward_zero & (ea == pow2), 0.5 * pow2, pow2) * .Machine$double.eps
+        delta_ulp <- 0.5 * step
+        tiny <- ws <= 100 * delta_ulp
+        if (any(tiny)) out_lm[loc[tiny]] <- Inf
+        ok <- which(!tiny)
+        if (!length(ok)) return(out_lm)
+        lo_ok <- loc[ok]; ev_o <- ev[ok]; ws_o <- ws[ok]; du_o <- delta_ulp[ok]
+        sgn <- if (is_lower) 1 else -1
+        d2 <- pmin(20000 * du_o, 0.25 * ws_o)
+        d1 <- pmax(10 * du_o, pmin(400 * du_o, 0.05 * ws_o, 0.25 * d2))
+        z1 <- ev_o + sgn * d1
+        z2 <- ev_o + sgn * d2
+        dd1 <- abs(z1 - ev_o)
+        dd2 <- abs(z2 - ev_o)
+        valid <- is.finite(z1) & is.finite(z2) & (dd1 > 0) & (dd2 > dd1) &
+          (if (is_lower) z1 > ev_o & z2 < opp_vec[lo_ok] else z1 < ev_o & z2 > opp_vec[lo_ok])
+        if (!any(valid)) return(out_lm)
+        iv <- which(valid)
+        lv <- lo_ok[iv]; rv <- r_vec[lv]
+        f1 <- kernel(rv, z1[iv])
+        f2 <- kernel(rv, z2[iv])
+        g1 <- f1 + log(dd1[iv])
+        g2 <- f2 + log(dd2[iv])
+        has_g1 <- is.finite(g1)
+        if (any(has_g1)) {
+          ig <- which(has_g1)
+          alpha <- (g2[ig] - g1[ig]) / log(dd2[iv[ig]] / dd1[iv[ig]])
+          bad_a <- !is.finite(alpha) | alpha <= 0.01
+          if (any(bad_a)) {
+            sig_bad <- bad_a & (g1[ig] - lm_r[lv[ig]] > -20)
+            if (any(sig_bad)) out_lm[lv[ig[sig_bad]]] <- Inf
+          }
+          ok_a <- which(!bad_a)
+          if (length(ok_a)) {
+            ia <- ig[ok_a]
+            a_v <- alpha[ok_a]
+            out_lm[lv[ia]] <- g1[ia] - a_v * log(dd1[iv[ia]] / du_o[iv[ia]]) - log(a_v)
+          }
+        }
+        out_lm
+      }
+      ulp_lo <- probe_ulp_side(r, lower[r], upper[r], TRUE)
+      ulp_hi <- probe_ulp_side(r, upper[r], lower[r], FALSE)
+      u_top <- pmax(ulp_lo, ulp_hi)
+      has_ulp <- (u_top > -Inf) & is.finite(lm_r)
+      if (any(has_ulp)) {
+        ulp_tot_lm <- rep(-Inf, length(r))
+        inf_u <- has_ulp & !is.finite(u_top)
+        if (any(inf_u)) ulp_tot_lm[inf_u] <- Inf
+        fin_u <- has_ulp & is.finite(u_top)
+        if (any(fin_u)) {
+          ulp_tot_lm[fin_u] <- u_top[fin_u] + log(
+            ifelse(is.finite(ulp_lo[fin_u]), exp(ulp_lo[fin_u] - u_top[fin_u]), 0) +
+            ifelse(is.finite(ulp_hi[fin_u]), exp(ulp_hi[fin_u] - u_top[fin_u]), 0)
+          )
+        }
+        u_rel <- ifelse(is.finite(ulp_tot_lm), exp(ulp_tot_lm - lm_r), ifelse(ulp_tot_lm > 0, Inf, 0))
+        err_r <- err_r + u_rel
+        ulp_fail <- !is.finite(u_rel) | u_rel >= 0.005
         if (any(ulp_fail)) {
           err_r[ulp_fail] <- pmax(err_r[ulp_fail],
-                                  0.05 + ifelse(is.finite(u_adj[ulp_fail]), u_adj[ulp_fail], 0))
+                                  0.05 + ifelse(is.finite(u_rel[ulp_fail]), u_rel[ulp_fail], 0))
         }
       }
       lm_all[loc_idx] <- lm_r

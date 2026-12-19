@@ -733,6 +733,57 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     expect_true(rel_mv < 0.01 || !is.finite(ord_mv$normalization_relative_error) ||
                   ord_mv$normalization_relative_error >= 0.025)
   }
+
+  # Binary-state moving peaks with a single sampled draw in the minority state
+  # (Astra R11 P1 #1: seed 19 at 0.45/0.75 and seed 7 at -0.75/0.75).
+  for (b_cfg in list(
+    list(seed = 19L, other = 0.45),
+    list(seed = 7L,  other = -0.75)
+  )) {
+    set.seed(b_cfg$seed)
+    n_bin <- 200L
+    st_bin <- stats::runif(n_bin) < 0.25
+    mu_bin <- ifelse(st_bin, b_cfg$other, 0.75)
+    ix_bin <- stats::runif(n_bin) < 0.05
+    x_bin <- stats::rnorm(n_bin, mu_bin * ix_bin, ifelse(ix_bin, 0.001, 0.3))
+    lk_bin <- function(rows, val) {
+      a <- log(0.95) + stats::dnorm(val, 0, 0.3, log = TRUE)
+      b <- log(0.05) + stats::dnorm(val, mu_bin[rows], 0.001, log = TRUE)
+      pmax(a, b) + log1p(exp(-abs(a - b)))
+    }
+    at_bin <- c(0, 0.15)
+    ex_bin <- vapply(at_bin, function(t) mean(0.95 * stats::dnorm(t, 0, 0.3) + 0.05 * stats::dnorm(t, mu_bin, 0.001)), 0)
+    ord_bin <- bt_ordinate(
+      x_bin, at_bin, lk_bin,
+      chain = rep(1:2, each = n_bin / 2L), ids = seq_len(n_bin), method = "qCMDE"
+    )
+    expect_equal(unname(ord_bin$values), ex_bin, tolerance = 1e-5)
+    expect_lt(ord_bin$normalization_relative_error, 1e-4)
+  }
+
+  # Uniform + singular Beta mixtures at upper = 1 (Astra R11 P1 #2: seeds 577 & 794):
+  # half-ULP truncation diagnostic must be preserved even if log-boundary retry is rejected.
+  for (ub_seed in c(577L, 794L)) {
+    set.seed(ub_seed)
+    n_ub <- 200L
+    ix_ub <- stats::runif(n_ub) < 0.1
+    x_ub <- stats::rbeta(n_ub, 1, ifelse(ix_ub, 0.05, 1))
+    expect_true(all(x_ub > 0 & x_ub < 1))
+    at_ub <- c(0.25, 0.5, 0.75)
+    ord_ub <- bt_ordinate(
+      x_ub, at_ub, function(r, z) log(0.9 + 0.1 * stats::dbeta(z, 1, 0.05)),
+      lower = 0, upper = 1, chain = rep(1:2, each = n_ub / 2L), ids = seq_len(n_ub), method = "qCMDE"
+    )
+    expect_gte(ord_ub$normalization_relative_error, 0.05)
+    # Reflected to zero boundary: exact double precision resolves cleanly.
+    ord_ub0 <- bt_ordinate(
+      1 - x_ub, 1 - at_ub, function(r, z) log(0.9 + 0.1 * stats::dbeta(z, 0.05, 1)),
+      lower = 0, upper = 1, chain = rep(1:2, each = n_ub / 2L), ids = seq_len(n_ub), method = "qCMDE"
+    )
+    ex_ub <- 0.9 + 0.005 * (1 - at_ub)^(-0.95)
+    expect_equal(unname(ord_ub0$values), ex_ub, tolerance = 1e-3)
+    expect_lt(ord_ub0$normalization_relative_error, 0.02)
+  }
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {
