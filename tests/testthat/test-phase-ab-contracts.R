@@ -664,6 +664,75 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
   )
   expect_equal(unname(ord_beta$values), stats::dbeta(at_beta, 0.15, 0.15), tolerance = 5e-3)
   expect_lt(ord_beta$normalization_relative_error, 0.02)
+
+  # Strictly interior Beta(0.15, 0.15) seed 2: initial quadrature must not evaluate
+  # exact singular endpoints before log-boundary integration runs (Astra R10 Sec 3.6).
+  set.seed(2L)
+  x_b2 <- stats::rbeta(200L, 0.15, 0.15)
+  expect_true(all(x_b2 > 0 & x_b2 < 1))
+  ord_b2 <- bt_ordinate(
+    x_b2, at_beta, function(r, z) stats::dbeta(z, 0.15, 0.15, log = TRUE),
+    lower = 0, upper = 1, chain = rep(1:2, each = 100L), ids = seq_len(200L), method = "qCMDE"
+  )
+  expect_equal(unname(ord_b2$values), stats::dbeta(at_beta, 0.15, 0.15), tolerance = 5e-3)
+  expect_lt(ord_b2$normalization_relative_error, 0.02)
+
+  # Nonzero singular boundaries with material unrepresentable half-ULP mass must
+  # withhold BF-grade approval instead of silently passing (Astra R10 P1 #2).
+  set.seed(6L)
+  x_b6 <- stats::rbeta(200L, 0.15, 0.10)
+  expect_true(all(x_b6 > 0 & x_b6 < 1))
+  ord_b6 <- bt_ordinate(
+    x_b6, at_beta, function(r, z) stats::dbeta(z, 0.15, 0.10, log = TRUE),
+    lower = 0, upper = 1, chain = rep(1:2, each = 100L), ids = seq_len(200L), method = "qCMDE"
+  )
+  expect_gte(ord_b6$normalization_relative_error, 0.05)
+
+  set.seed(769L)
+  x_g769 <- stats::rgamma(200L, shape = 0.10)
+  expect_true(all(1 + x_g769 > 1))
+  at_g769 <- c(0.05, 0.2)
+  ord_g0 <- bt_ordinate(
+    x_g769, at_g769, function(r, z) stats::dgamma(z, shape = 0.10, log = TRUE),
+    lower = 0, chain = rep(1:2, each = 100L), ids = seq_len(200L), method = "qCMDE"
+  )
+  expect_equal(unname(ord_g0$values), stats::dgamma(at_g769, shape = 0.10), tolerance = 1e-5)
+  expect_lt(ord_g0$normalization_relative_error, 1e-4)
+  ord_g1 <- bt_ordinate(
+    1 + x_g769, 1 + at_g769, function(r, z) stats::dgamma(z - 1, shape = 0.10, log = TRUE),
+    lower = 1, chain = rep(1:2, each = 100L), ids = seq_len(200L), method = "qCMDE"
+  )
+  expect_gte(ord_g1$normalization_relative_error, 0.05)
+
+  # Moving-location narrow conditional mixtures must never silently drop mass
+  # in whole-support retries and pass BF-grade with > 1% error (Astra R10 P1 #1).
+  for (m_cfg in list(
+    list(seed = 11L, p = 0.04, m = 0.75, s = 0.002),
+    list(seed = 11L, p = 0.04, m = 0.45, s = 0.001),
+    list(seed = 20L, p = 0.04, m = 0.75, s = 0.001),
+    list(seed = 4L,  p = 0.10, m = 0.45, s = 0.0005),
+    list(seed = 15L, p = 0.10, m = 0.45, s = 0.001)
+  )) {
+    set.seed(m_cfg$seed)
+    n_mv <- 300L
+    mu_mv <- stats::rnorm(n_mv, m_cfg$m, 0.03)
+    ix_mv <- stats::runif(n_mv) < m_cfg$p
+    x_mv <- stats::rnorm(n_mv, mu_mv * ix_mv, ifelse(ix_mv, m_cfg$s, 0.3))
+    lk_mv <- function(rows, val) {
+      a <- log1p(-m_cfg$p) + stats::dnorm(val, 0, 0.3, log = TRUE)
+      b <- log(m_cfg$p) + stats::dnorm(val, mu_mv[rows], m_cfg$s, log = TRUE)
+      pmax(a, b) + log1p(exp(-abs(a - b)))
+    }
+    at_mv <- c(0, 0.15)
+    ex_mv <- vapply(at_mv, function(t) mean((1 - m_cfg$p) * stats::dnorm(t, 0, 0.3) + m_cfg$p * stats::dnorm(t, mu_mv, m_cfg$s)), 0)
+    ord_mv <- bt_ordinate(
+      x_mv, at_mv, lk_mv,
+      chain = rep(1:2, each = n_mv / 2L), ids = seq_len(n_mv), method = "qCMDE"
+    )
+    rel_mv <- max(abs(unname(ord_mv$values) / ex_mv - 1))
+    expect_true(rel_mv < 0.01 || !is.finite(ord_mv$normalization_relative_error) ||
+                  ord_mv$normalization_relative_error >= 0.025)
+  }
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {

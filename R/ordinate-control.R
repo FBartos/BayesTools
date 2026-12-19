@@ -190,6 +190,9 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       lo_sub <- lower_all[c_idx]
       wd_sub <- width_all[c_idx]
       lws_sub <- log_ws_all[c_idx]
+      lo_raw <- lo[c_idx]
+      hi_raw <- hi[c_idx]
+      clipped_fin <- rep(FALSE, m)
       top_f <- rep(-Inf, m)
       total_f <- numeric(m)
       top_c <- rep(-Inf, m)
@@ -206,8 +209,19 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
           point <- x_sub + sc_sub * tan(u)
           jacobian <- -2 * log(cos(u))
         }
-        log_density <- log_q(rep(r_sub, times = length(cells)), as.numeric(point))
-        dim(log_density) <- dim(point)
+        in_open <- is.finite(point) & (point > lo_raw) & (point < hi_raw)
+        if (all(in_open)) {
+          log_density <- log_q(rep(r_sub, times = length(cells)), as.numeric(point))
+          dim(log_density) <- dim(point)
+        } else {
+          hit_fin <- (is.finite(lo_raw) & point <= lo_raw) | (is.finite(hi_raw) & point >= hi_raw)
+          if (any(hit_fin)) clipped_fin <- clipped_fin | (rowSums(hit_fin) > 0L)
+          log_density <- matrix(-Inf, nrow = m, ncol = length(cells))
+          if (any(in_open)) {
+            row_ids <- rep(r_sub, times = length(cells))
+            log_density[in_open] <- log_q(row_ids[in_open], point[in_open])
+          }
+        }
         base <- log_density + lws_sub + jacobian
         terms_f <- sweep(base, 2L, log_wk[cells], "+")
         prev_f <- top_f
@@ -246,6 +260,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       } else {
         err_sub[!valid_f | (1 / total_f) > .25] <- Inf
       }
+      if (any(clipped_fin)) err_sub[clipped_fin] <- Inf
       lm_f[c_pos] <- lm_c_sub
       err_out[c_pos] <- err_sub
     }
