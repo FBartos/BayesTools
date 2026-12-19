@@ -799,7 +799,11 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     list(seed = 2004L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = FALSE),
     list(seed = 1522L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = FALSE),
     list(seed = 1522L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = TRUE),
-    list(seed = 2962L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = TRUE)
+    list(seed = 2962L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = TRUE),
+    list(seed = 1807L, q = 0.25, p = 0.05, other = 0.30,  s = 0.0005, grouped = FALSE),
+    list(seed = 5114L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = TRUE),
+    list(seed = 6435L, q = 0.25, p = 0.05, other = 0.10,  s = 0.001,  grouped = TRUE),
+    list(seed = 6484L, q = 0.25, p = 0.05, other = 0.10,  s = 0.001,  grouped = TRUE)
   )) {
     set.seed(r12_cfg$seed)
     n_r <- 200L
@@ -848,13 +852,14 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
   expect_true(rel_w22 < 1e-4 || !is.finite(ord_w22$normalization_relative_error) ||
                 ord_w22$normalization_relative_error >= 0.025)
 
-  # Astra R12/R13 mixed-singularity Beta mixtures at upper = 1 (2-Beta seeds
-  # 75 & 13 and 3-Beta seed 10) with reflected zero-boundary controls: validated
-  # Prony ULP probe must reject at 1 and resolve accurately when reflected to 0.
+  # Astra R12/R13/R14 mixed-singularity Beta mixtures at upper = 1 (2-Beta seeds
+  # 75 & 13, 3-Beta seed 10, and 4-Beta seed 10) with reflected zero-boundary
+  # controls: validated Prony ULP probe must reject at 1 and resolve at 0.
   for (tb_cfg in list(
     list(seed = 75L, w = c(0.025, 0.975), b = c(0.025, 0.16)),
     list(seed = 13L, w = c(0.025, 0.975), b = c(0.020, 0.20)),
-    list(seed = 10L, w = c(0.015, 0.300, 0.685), b = c(0.01, 0.15, 0.30))
+    list(seed = 10L, w = c(0.015, 0.300, 0.685), b = c(0.01, 0.15, 0.30)),
+    list(seed = 10L, w = c(0.012, 0.150, 0.300, 0.538), b = c(0.008, 0.12, 0.25, 0.50))
   )) {
     set.seed(tb_cfg$seed)
     n_tb <- 200L
@@ -884,24 +889,32 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     expect_lt(ord_tb0$normalization_relative_error, 0.02)
   }
 
-  # Astra R13 benign two-Beta controls (seeds 2 & 4): validated 2-term Prony
-  # recovers exact negligible half-ULP tail (< 0.2%) without false rejection.
+  # Astra R13/R14 benign multi-Beta controls (2-Beta seeds 2 & 4, equal-weight
+  # 4-Beta seed 1, and smooth-factor a = 150 3-Beta seed 32): validated 1..4-term
+  # Prony recovers exact negligible half-ULP tail without false rejection.
   for (bn_cfg in list(
-    list(seed = 2L, w = 0.010, b1 = 0.06, b2 = 0.30),
-    list(seed = 4L, w = 0.005, b1 = 0.05, b2 = 0.27)
+    list(seed = 2L,  w = c(0.010, 0.990), a = c(1, 1), b = c(0.06, 0.30)),
+    list(seed = 4L,  w = c(0.005, 0.995), a = c(1, 1), b = c(0.05, 0.27)),
+    list(seed = 1L,  w = rep(0.25, 4L),   a = rep(1, 4L), b = c(0.18, 0.24, 0.30, 0.50)),
+    list(seed = 32L, w = c(0.30, 0.30, 0.40), a = rep(150, 3L), b = c(0.15, 0.30, 0.50))
   )) {
     set.seed(bn_cfg$seed)
     n_bn <- 200L
-    ix_bn <- stats::runif(n_bn) < bn_cfg$w
-    x_bn <- stats::rbeta(n_bn, 1, ifelse(ix_bn, bn_cfg$b1, bn_cfg$b2))
+    cs_bn <- cumsum(bn_cfg$w)[-length(bn_cfg$w)]
+    ix_bn <- findInterval(stats::runif(n_bn), cs_bn) + 1L
+    x_bn <- stats::rbeta(n_bn, bn_cfg$a[ix_bn], bn_cfg$b[ix_bn])
     expect_true(all(x_bn > 0 & x_bn < 1))
-    at_bn <- c(0.25, 0.5, 0.75)
+    at_bn <- if (all(bn_cfg$a == 1)) c(0.25, 0.5, 0.75) else c(0.95, 0.98, 0.99)
+    bn_dens <- function(z) {
+      out <- numeric(length(z))
+      for (k in seq_along(bn_cfg$w)) out <- out + bn_cfg$w[k] * stats::dbeta(z, bn_cfg$a[k], bn_cfg$b[k])
+      out
+    }
     ord_bn <- bt_ordinate(
-      x_bn, at_bn,
-      function(r, z) log((1 - bn_cfg$w) * stats::dbeta(z, 1, bn_cfg$b2) + bn_cfg$w * stats::dbeta(z, 1, bn_cfg$b1)),
+      x_bn, at_bn, function(r, z) log(bn_dens(z)),
       lower = 0, upper = 1, chain = rep(1:2, each = n_bn / 2L), ids = seq_len(n_bn), method = "qCMDE"
     )
-    ex_bn <- (1 - bn_cfg$w) * stats::dbeta(at_bn, 1, bn_cfg$b2) + bn_cfg$w * stats::dbeta(at_bn, 1, bn_cfg$b1)
+    ex_bn <- bn_dens(at_bn)
     expect_equal(unname(ord_bn$values), ex_bn, tolerance = 5e-3)
     expect_lt(ord_bn$normalization_relative_error, 0.02)
   }

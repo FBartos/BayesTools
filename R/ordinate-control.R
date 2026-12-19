@@ -343,6 +343,16 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       max_ld[refine2] <- fine$max_ld
       row_panels[refine2] <- panels_fine
       points <- max(points, fine$points)
+      fine_sp <- which((!is.finite(fine$error) | fine$error >= 0.025) &
+                         is.finite(fine$log_mass) & is.finite(fine$peak_x))
+      if (length(fine_sp)) {
+        r_sp <- refine2[fine_sp]
+        upd_sp <- fine$log_mass[fine_sp] > best_spike_lm[r_sp]
+        if (any(upd_sp)) {
+          best_spike_lm[r_sp[upd_sp]] <- fine$log_mass[fine_sp[upd_sp]]
+          best_spike_x[r_sp[upd_sp]] <- fine$peak_x[fine_sp[upd_sp]]
+        }
+      }
       # If refinement uncovered materially different mass than the coarser grid,
       # confirm with a doubled panel count so a newly discovered mode is resolved.
       jump_fine <- ifelse(is.finite(prev_lm2) & is.finite(fine$log_mass),
@@ -359,16 +369,27 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
         max_ld[v_idx] <- finer$max_ld
         row_panels[v_idx] <- panels_finer
         points <- max(points, finer$points)
+        finer_sp <- which((!is.finite(err[v_idx]) | err[v_idx] >= 0.025) &
+                            is.finite(finer$log_mass) & is.finite(finer$peak_x))
+        if (length(finer_sp)) {
+          r_sp <- v_idx[finer_sp]
+          upd_sp <- finer$log_mass[finer_sp] > best_spike_lm[r_sp]
+          if (any(upd_sp)) {
+            best_spike_lm[r_sp[upd_sp]] <- finer$log_mass[finer_sp[upd_sp]]
+            best_spike_x[r_sp[upd_sp]] <- finer$peak_x[finer_sp[upd_sp]]
+          }
+        }
       }
     }
-    # If an earlier coarse grid hit a much higher mass with unreliable error,
-    # test whether its dominant coordinate is a genuine sharp interior spike
-    # narrower than the final grid spacing; if so, resolve via a 3-piece zoom
-    # around that spike or flag the row as unresolved.
+    # If an earlier or final pass hit an unreliable error at a dominant coordinate
+    # (either still unreliable, or superseded by a lower-mass fine grid), test
+    # whether that coordinate is a genuine sharp interior spike narrower than the
+    # final grid spacing; if so, resolve via a 3-piece zoom or flag spike = TRUE
+    # so subsequent retries cannot silently erase the discovery.
     if (check_spikes) {
       chk_sp <- which(is.finite(best_spike_lm) & is.finite(best_spike_x) &
-                        is.finite(lm) & (best_spike_lm > lm + 0.01) &
-                        is.finite(err) & err < 0.025)
+                        ((!is.finite(err) | err >= 0.025) |
+                           (is.finite(lm) & best_spike_lm > lm + 0.01)))
       if (length(chk_sp)) {
         z_sp <- best_spike_x[chk_sp]
         lo_s <- lo[chk_sp]
@@ -400,7 +421,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
             z_h <- z0[is_sp]
             h_h <- h_sp[ok_sp][is_sp]
             dx_h <- abs(z_h - x[hit_i])
-            rad_h <- ifelse(is.finite(dx_h) & dx_h > 0, pmin(2 * h_h, 0.5 * dx_h), 2 * h_h)
+            rad_h <- ifelse(is.finite(dx_h) & dx_h > 2 * scale[hit_i], pmin(2 * h_h, 0.5 * dx_h), 2 * h_h)
             lo_h <- lo[hit_i]
             hi_h <- hi[hit_i]
             a_h <- pmax(lo_h, z_h - rad_h)
@@ -462,9 +483,9 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
               bb_u <- ifelse(wu_c >= 0.01 * wt_c & (!is.finite(err_u[ok_c]) | err_u[ok_c] >= 0.05), err_u[ok_c], 0)
               err_3[ok_c] <- pmax((c_l_e + c_m_e + c_u_e) / wt_c, bb_l, bb_m, bb_u)
             }
+            ok_lm3 <- (!is.finite(err[hit_i]) | err[hit_i] >= 0.025) | (lm_3 >= lm[hit_i] - 1e-4)
             resolved_3 <- is.finite(lm_3) & is.finite(err_3) & err_3 < 0.025 &
-              (lm_3 >= lm[hit_i] - 1e-4) &
-              is.finite(rm_3$max_ld) & (rm_3$max_ld >= f0[is_sp] - 1.5)
+              ok_lm3 & is.finite(rm_3$max_ld) & (rm_3$max_ld >= f0[is_sp] - 1.5)
             if (any(resolved_3)) {
               lm[hit_i[resolved_3]] <- lm_3[resolved_3]
               err[hit_i[resolved_3]] <- err_3[resolved_3]
