@@ -474,6 +474,29 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
   ex2 <- vapply(m2, function(z) sum(w2 * stats::dnorm(z, m2, s2)), numeric(1L))
   expect_equal(unname(ord2$values), ex2, tolerance = 1e-3)
   expect_lt(ord2$normalization_relative_error, 1e-3)
+
+  # Minority 5-8% and majority 80% embedded sharp spikes (Astra R4 P1 #1 / Fable Group 10)
+  for (cfg in list(
+    list(seed = 3L, n = 300L, w = c(0.92, 0.08), m = c(0, 0.9), s = c(0.3, 0.001)),
+    list(seed = 1L, n = 300L, w = c(0.95, 0.05), m = c(0, 0.9), s = c(0.3, 0.001)),
+    list(seed = 700L, n = 400L, w = c(0.20, 0.80), m = c(0, 0.5), s = c(1.0, 0.0002))
+  )) {
+    set.seed(cfg$seed)
+    ix_s <- sample.int(2L, cfg$n, replace = TRUE, prob = cfg$w)
+    x_s <- stats::rnorm(cfg$n, cfg$m[ix_s], cfg$s[ix_s])
+    lk_s <- function(rows, val) {
+      a1 <- stats::dnorm(val, cfg$m[1L], cfg$s[1L], log = TRUE) + log(cfg$w[1L])
+      a2 <- stats::dnorm(val, cfg$m[2L], cfg$s[2L], log = TRUE) + log(cfg$w[2L])
+      mx <- pmax(a1, a2)
+      mx + log(exp(a1 - mx) + exp(a2 - mx))
+    }
+    ord_s <- bt_ordinate(bt_ordinate_plan(x = x_s, log_kernel = lk_s, lower = -Inf, upper = Inf),
+                         at = cfg$m, chain = rep(1:2, each = cfg$n / 2L), ids = seq_len(cfg$n), method = "qCMDE")
+    ex_s <- vapply(cfg$m, function(z) sum(cfg$w * stats::dnorm(z, cfg$m, cfg$s)), numeric(1L))
+    expect_equal(unname(ord_s$values), ex_s, tolerance = 1e-3)
+    expect_true(is.finite(ord_s$normalization_relative_error))
+    expect_lt(ord_s$normalization_relative_error, 1e-3)
+  }
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {
