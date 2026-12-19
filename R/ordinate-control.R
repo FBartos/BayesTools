@@ -163,7 +163,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 })
 
 .ordinate_integrate <- function(log_q, rows, x, scale, lo, hi, control, chart, method = "qCMDE",
-                                allow_zero = FALSE, check_spikes = TRUE) {
+                                allow_zero = FALSE) {
   forward <- if (chart == "logistic") stats::plogis else atan
   lower_all <- forward((lo - x) / scale)
   width_all <- forward((hi - x) / scale) - lower_all
@@ -178,8 +178,6 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
     n_pts <- length(grid)
     lm_f <- rep(NA_real_, m_all)
     err_out <- rep(Inf, m_all)
-    peak_x <- rep(NA_real_, m_all)
-    max_ld <- rep(-Inf, m_all)
     chunk_size <- 2048L
     for (c_start in seq.int(1L, m_all, by = chunk_size)) {
       c_end <- min(m_all, c_start + chunk_size - 1L)
@@ -199,8 +197,6 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       total_f <- numeric(m)
       top_c <- rep(-Inf, m)
       total_c <- numeric(m)
-      pk_sub <- rep(NA_real_, m)
-      mld_sub <- rep(-Inf, m)
       row_seq <- seq_len(m)
       block <- max(1L, min(n_pts, as.integer(floor(32768 / m))))
       for (first in seq.int(1L, n_pts, by = block)) {
@@ -227,16 +223,9 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
           }
         }
         base <- log_density + lws_sub + jacobian
-        mld_sub <- pmax(mld_sub, log_density[cbind(row_seq, max.col(log_density, ties.method = "first"))])
         terms_f <- sweep(base, 2L, log_wk[cells], "+")
         prev_f <- top_f
-        mc_f <- max.col(terms_f, ties.method = "first")
-        cand_top <- terms_f[cbind(row_seq, mc_f)]
-        upd_pk <- is.finite(cand_top) & cand_top > top_f
-        if (any(upd_pk)) {
-          pk_sub[upd_pk] <- point[cbind(which(upd_pk), mc_f[upd_pk])]
-        }
-        top_f <- pmax(top_f, cand_top)
+        top_f <- pmax(top_f, terms_f[cbind(row_seq, max.col(terms_f, ties.method = "first"))])
         ok_f <- is.finite(top_f)
         if (any(ok_f)) {
           total_f[ok_f] <- total_f[ok_f] * exp(prev_f[ok_f] - top_f[ok_f]) +
@@ -274,10 +263,8 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       if (any(clipped_fin)) err_sub[clipped_fin] <- Inf
       lm_f[c_pos] <- lm_c_sub
       err_out[c_pos] <- err_sub
-      peak_x[c_pos] <- pk_sub
-      max_ld[c_pos] <- mld_sub
     }
-    list(log_mass = lm_f, error = err_out, points = n_pts, peak_x = peak_x, max_ld = max_ld)
+    list(log_mass = lm_f, error = err_out, points = n_pts)
   }
 
   target <- 1 - control$normalization_prob
@@ -289,8 +276,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
     if (!allow_zero && any(!is.finite(res$log_mass))) {
       .ordinate_error("Conditional density cannot be normalized on its support.")
     }
-    return(list(log_mass = res$log_mass, error = res$error, points = res$points,
-                spike = rep(FALSE, length(rows)), max_ld = res$max_ld))
+    return(res)
   }
 
   is_iwmde <- identical(method, "IWMDE")
@@ -300,33 +286,13 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   lm <- res$log_mass
   err <- res$error
   points <- res$points
-  max_ld <- res$max_ld
-  row_panels <- rep(start_panels, length(rows))
-  spike <- rep(FALSE, length(rows))
-  # Track coarse-grid quadrature discoveries (unreliable error with large mass)
-  # so a finer grid that steps over a narrow interior spike cannot silently erase it.
-  bad_c0 <- (!is.finite(res$error) | res$error >= 0.025) & is.finite(res$log_mass) & is.finite(res$peak_x)
-  best_spike_lm <- ifelse(bad_c0, res$log_mass, -Inf)
-  best_spike_x <- ifelse(bad_c0, res$peak_x, NA_real_)
   refine <- which((!allow_zero & !is.finite(lm)) | !is.finite(err) | err >= tol_refine)
   if (length(refine)) {
     prev_lm <- lm[refine]
     mid <- eval_panels(refine, 8L)
     lm[refine] <- mid$log_mass
     err[refine] <- mid$error
-    max_ld[refine] <- mid$max_ld
-    row_panels[refine] <- 8L
     points <- max(points, mid$points)
-    mid_sp <- which((!is.finite(mid$error) | mid$error >= 0.025) &
-                      is.finite(mid$log_mass) & is.finite(mid$peak_x))
-    if (length(mid_sp)) {
-      r_sp <- refine[mid_sp]
-      upd_sp <- mid$log_mass[mid_sp] > best_spike_lm[r_sp]
-      if (any(upd_sp)) {
-        best_spike_lm[r_sp[upd_sp]] <- mid$log_mass[mid_sp[upd_sp]]
-        best_spike_x[r_sp[upd_sp]] <- mid$peak_x[mid_sp[upd_sp]]
-      }
-    }
     jump_mid <- ifelse(is.finite(prev_lm) & is.finite(mid$log_mass),
                        abs(expm1(mid$log_mass - prev_lm)), 0)
     keep2 <- (!allow_zero & !is.finite(mid$log_mass)) | !is.finite(mid$error) |
@@ -340,19 +306,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       fine <- eval_panels(refine2, panels_fine)
       lm[refine2] <- fine$log_mass
       err[refine2] <- fine$error
-      max_ld[refine2] <- fine$max_ld
-      row_panels[refine2] <- panels_fine
       points <- max(points, fine$points)
-      fine_sp <- which((!is.finite(fine$error) | fine$error >= 0.025) &
-                         is.finite(fine$log_mass) & is.finite(fine$peak_x))
-      if (length(fine_sp)) {
-        r_sp <- refine2[fine_sp]
-        upd_sp <- fine$log_mass[fine_sp] > best_spike_lm[r_sp]
-        if (any(upd_sp)) {
-          best_spike_lm[r_sp[upd_sp]] <- fine$log_mass[fine_sp[upd_sp]]
-          best_spike_x[r_sp[upd_sp]] <- fine$peak_x[fine_sp[upd_sp]]
-        }
-      }
       # If refinement uncovered materially different mass than the coarser grid,
       # confirm with a doubled panel count so a newly discovered mode is resolved.
       jump_fine <- ifelse(is.finite(prev_lm2) & is.finite(fine$log_mass),
@@ -360,149 +314,19 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
       verify <- which(is.finite(fine$error) & fine$error < 0.025 & jump_fine >= 0.01)
       if (length(verify)) {
         v_idx <- refine2[verify]
-        panels_finer <- min(256L, 2L * panels_fine)
-        finer <- eval_panels(v_idx, panels_finer)
+        finer <- eval_panels(v_idx, min(256L, 2L * panels_fine))
         disagree <- ifelse(is.finite(finer$log_mass) & is.finite(fine$log_mass[verify]),
                            abs(expm1(finer$log_mass - fine$log_mass[verify])), Inf)
         lm[v_idx] <- finer$log_mass
         err[v_idx] <- pmax(finer$error, disagree)
-        max_ld[v_idx] <- finer$max_ld
-        row_panels[v_idx] <- panels_finer
         points <- max(points, finer$points)
-        finer_sp <- which((!is.finite(err[v_idx]) | err[v_idx] >= 0.025) &
-                            is.finite(finer$log_mass) & is.finite(finer$peak_x))
-        if (length(finer_sp)) {
-          r_sp <- v_idx[finer_sp]
-          upd_sp <- finer$log_mass[finer_sp] > best_spike_lm[r_sp]
-          if (any(upd_sp)) {
-            best_spike_lm[r_sp[upd_sp]] <- finer$log_mass[finer_sp[upd_sp]]
-            best_spike_x[r_sp[upd_sp]] <- finer$peak_x[finer_sp[upd_sp]]
-          }
-        }
-      }
-    }
-    # If an earlier or final pass hit an unreliable error at a dominant coordinate
-    # (either still unreliable, or superseded by a lower-mass fine grid), test
-    # whether that coordinate is a genuine sharp interior spike narrower than the
-    # final grid spacing; if so, resolve via a 3-piece zoom or flag spike = TRUE
-    # so subsequent retries cannot silently erase the discovery.
-    if (check_spikes) {
-      chk_sp <- which(is.finite(best_spike_lm) & is.finite(best_spike_x) &
-                        ((!is.finite(err) | err >= 0.025) |
-                           (is.finite(lm) & best_spike_lm > lm + 0.01)))
-      if (length(chk_sp)) {
-        z_sp <- best_spike_x[chk_sp]
-        lo_s <- lo[chk_sp]
-        hi_s <- hi[chk_sp]
-        if (chart == "logistic") {
-          u_sp <- stats::plogis((z_sp - x[chk_sp]) / scale[chk_sp])
-          h_sp <- scale[chk_sp] * width_all[chk_sp] /
-            (15 * row_panels[chk_sp] * pmax(1e-12, u_sp * (1 - u_sp)))
-        } else {
-          t_sp <- (z_sp - x[chk_sp]) / scale[chk_sp]
-          h_sp <- scale[chk_sp] * (1 + t_sp * t_sp) * width_all[chk_sp] /
-            (15 * row_panels[chk_sp])
-        }
-        h_left <- ifelse(is.finite(lo_s), pmin(h_sp, 0.5 * (z_sp - lo_s)), h_sp)
-        h_right <- ifelse(is.finite(hi_s), pmin(h_sp, 0.5 * (hi_s - z_sp)), h_sp)
-        zl <- z_sp - h_left
-        zr <- z_sp + h_right
-        ok_sp <- is.finite(h_left) & is.finite(h_right) &
-          zl > lo_s & zl < z_sp & zr > z_sp & zr < hi_s
-        if (any(ok_sp)) {
-          i_sp <- chk_sp[ok_sp]
-          z0 <- z_sp[ok_sp]
-          f0 <- log_q(rows[i_sp], z0)
-          fl <- log_q(rows[i_sp], zl[ok_sp])
-          fr <- log_q(rows[i_sp], zr[ok_sp])
-          is_sp <- is.finite(f0) & !is.na(fl) & !is.na(fr) & ((f0 - pmax(fl, fr)) > 1.5)
-          if (any(is_sp)) {
-            hit_i <- i_sp[is_sp]
-            z_h <- z0[is_sp]
-            h_h <- h_sp[ok_sp][is_sp]
-            dx_h <- abs(z_h - x[hit_i])
-            rad_h <- ifelse(is.finite(dx_h) & dx_h > 2 * scale[hit_i], pmin(2 * h_h, 0.5 * dx_h), 2 * h_h)
-            lo_h <- lo[hit_i]
-            hi_h <- hi[hit_i]
-            a_h <- pmax(lo_h, z_h - rad_h)
-            b_h <- pmin(hi_h, z_h + rad_h)
-            sc_m <- pmax(1e-12 * scale[hit_i], 0.125 * (b_h - a_h))
-            rm_3 <- .ordinate_integrate(
-              log_q, rows[hit_i], z_h, sc_m, a_h, b_h, control, chart,
-              method = method, allow_zero = TRUE, check_spikes = FALSE
-            )
-            points <- max(points, rm_3$points)
-            m_h <- length(hit_i)
-            lm_l <- rep(-Inf, m_h); err_l <- numeric(m_h)
-            lm_u <- rep(-Inf, m_h); err_u <- numeric(m_h)
-            has_l <- which(a_h > lo_h)
-            if (length(has_l)) {
-              c_l <- ifelse(is.finite(lo_h[has_l]), 0.5 * (lo_h[has_l] + a_h[has_l]),
-                            pmin(x[hit_i[has_l]], a_h[has_l] - scale[hit_i[has_l]]))
-              rl_3 <- .ordinate_integrate(
-                log_q, rows[hit_i[has_l]], c_l, scale[hit_i[has_l]],
-                lo_h[has_l], a_h[has_l], control, chart,
-                method = method, allow_zero = TRUE, check_spikes = FALSE
-              )
-              points <- max(points, rl_3$points)
-              lm_l[has_l] <- rl_3$log_mass
-              err_l[has_l] <- rl_3$error
-            }
-            has_u <- which(b_h < hi_h)
-            if (length(has_u)) {
-              c_u <- ifelse(is.finite(hi_h[has_u]), 0.5 * (b_h[has_u] + hi_h[has_u]),
-                            pmax(x[hit_i[has_u]], b_h[has_u] + scale[hit_i[has_u]]))
-              ru_3 <- .ordinate_integrate(
-                log_q, rows[hit_i[has_u]], c_u, scale[hit_i[has_u]],
-                b_h[has_u], hi_h[has_u], control, chart,
-                method = method, allow_zero = TRUE, check_spikes = FALSE
-              )
-              points <- max(points, ru_3$points)
-              lm_u[has_u] <- ru_3$log_mass
-              err_u[has_u] <- ru_3$error
-            }
-            lm_m <- rm_3$log_mass
-            err_m <- rm_3$error
-            m_top <- pmax(lm_l, lm_m, lm_u)
-            ok_top <- is.finite(m_top)
-            w_l <- ifelse(ok_top & is.finite(lm_l), exp(lm_l - m_top), 0)
-            w_m <- ifelse(ok_top & is.finite(lm_m), exp(lm_m - m_top), 0)
-            w_u <- ifelse(ok_top & is.finite(lm_u), exp(lm_u - m_top), 0)
-            w_tot <- w_l + w_m + w_u
-            lm_3 <- ifelse(ok_top & w_tot > 0, m_top + log(w_tot), NA_real_)
-            err_3 <- rep(Inf, m_h)
-            ok_c <- is.finite(lm_3)
-            if (any(ok_c)) {
-              wt_c <- w_tot[ok_c]
-              wl_c <- w_l[ok_c]; wm_c <- w_m[ok_c]; wu_c <- w_u[ok_c]
-              c_l_e <- ifelse(wl_c > 1e-12 * wt_c, wl_c * err_l[ok_c], wl_c)
-              c_m_e <- ifelse(wm_c > 1e-12 * wt_c, wm_c * err_m[ok_c], wm_c)
-              c_u_e <- ifelse(wu_c > 1e-12 * wt_c, wu_c * err_u[ok_c], wu_c)
-              bb_l <- ifelse(wl_c >= 0.01 * wt_c & (!is.finite(err_l[ok_c]) | err_l[ok_c] >= 0.05), err_l[ok_c], 0)
-              bb_m <- ifelse(wm_c >= 0.01 * wt_c & (!is.finite(err_m[ok_c]) | err_m[ok_c] >= 0.05), err_m[ok_c], 0)
-              bb_u <- ifelse(wu_c >= 0.01 * wt_c & (!is.finite(err_u[ok_c]) | err_u[ok_c] >= 0.05), err_u[ok_c], 0)
-              err_3[ok_c] <- pmax((c_l_e + c_m_e + c_u_e) / wt_c, bb_l, bb_m, bb_u)
-            }
-            ok_lm3 <- (!is.finite(err[hit_i]) | err[hit_i] >= 0.025) | (lm_3 >= lm[hit_i] - 1e-4)
-            resolved_3 <- is.finite(lm_3) & is.finite(err_3) & err_3 < 0.025 &
-              ok_lm3 & is.finite(rm_3$max_ld) & (rm_3$max_ld >= f0[is_sp] - 1.5)
-            if (any(resolved_3)) {
-              lm[hit_i[resolved_3]] <- lm_3[resolved_3]
-              err[hit_i[resolved_3]] <- err_3[resolved_3]
-            }
-            if (any(!resolved_3)) {
-              err[hit_i[!resolved_3]] <- Inf
-              spike[hit_i[!resolved_3]] <- TRUE
-            }
-          }
-        }
       }
     }
   }
   if (!allow_zero && any(!is.finite(lm))) {
     .ordinate_error("Conditional density cannot be normalized on its support.")
   }
-  list(log_mass = lm, error = err, points = points, spike = spike, max_ld = max_ld)
+  list(log_mass = lm, error = err, points = points)
 }
 
 .ordinate_precision <- function(x, chain, expected) {

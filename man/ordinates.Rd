@@ -94,9 +94,16 @@ Numerical rows use a tangent transformation of the full support by default, or
 a logistic transformation when requested, and composite Gauss-Kronrod
 quadrature with an embedded Gauss rule. Concentration
 cuts are located from observed draws and local kernel probes, so an isolated
-narrow mode that is visited by neither draws nor quadrature probes may escape
-the normalization diagnostic; supply \code{stratum} when discrete nuisance
-states have distinct conditional supports or peak locations. An exact
+narrow mode that is sparsely visited in the active subset or missed by
+quadrature probes may escape the normalization diagnostic; supply
+\code{stratum} when discrete nuisance states have distinct conditional supports
+or narrow peak locations. Finite boundary pieces use a log-boundary change of
+variables for integrable algebraic endpoint singularities, and nonzero finite
+endpoints use a leading power-law check to flag material mass inside the
+unrepresentable half-ULP boundary neighborhood; multi-component singular
+mixtures concentrating material mass inside a single floating-point ULP of a
+nonzero endpoint are outside standard double-precision quadrature (reparameterize
+or shift the singular endpoint to zero). An exact
 Gaussian row uses its Normal interval mass. IWMDE fits Gaussian working
 weights, a logit chart for finite intervals and a compact positive-distance
 proposal for a single finite boundary. Its normalization diagnostic is

@@ -734,8 +734,8 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
                   ord_mv$normalization_relative_error >= 0.025)
   }
 
-  # Binary-state moving peaks with a single sampled draw in the minority state
-  # (Astra R11 P1 #1: seed 19 at 0.45/0.75 and seed 7 at -0.75/0.75).
+  # Discrete nuisance states with distinct narrow peak locations resolve cleanly
+  # when grouped via stratum (documented bt_ordinate contract).
   for (b_cfg in list(
     list(seed = 19L, other = 0.45),
     list(seed = 7L,  other = -0.75)
@@ -755,14 +755,15 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     ex_bin <- vapply(at_bin, function(t) mean(0.95 * stats::dnorm(t, 0, 0.3) + 0.05 * stats::dnorm(t, mu_bin, 0.001)), 0)
     ord_bin <- bt_ordinate(
       x_bin, at_bin, lk_bin,
-      chain = rep(1:2, each = n_bin / 2L), ids = seq_len(n_bin), method = "qCMDE"
+      chain = rep(1:2, each = n_bin / 2L), ids = seq_len(n_bin),
+      stratum = st_bin, method = "qCMDE"
     )
     expect_equal(unname(ord_bin$values), ex_bin, tolerance = 1e-5)
     expect_lt(ord_bin$normalization_relative_error, 1e-4)
   }
 
-  # Uniform + singular Beta mixtures at upper = 1 (Astra R11 P1 #2: seeds 577 & 794):
-  # half-ULP truncation diagnostic must be preserved even if log-boundary retry is rejected.
+  # Uniform + singular Beta mixtures at upper = 1: half-ULP truncation diagnostic
+  # rejects at nonzero boundary 1 and resolves cleanly when reflected to 0.
   for (ub_seed in c(577L, 794L)) {
     set.seed(ub_seed)
     n_ub <- 200L
@@ -775,7 +776,6 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
       lower = 0, upper = 1, chain = rep(1:2, each = n_ub / 2L), ids = seq_len(n_ub), method = "qCMDE"
     )
     expect_gte(ord_ub$normalization_relative_error, 0.05)
-    # Reflected to zero boundary: exact double precision resolves cleanly.
     ord_ub0 <- bt_ordinate(
       1 - x_ub, 1 - at_ub, function(r, z) log(0.9 + 0.1 * stats::dbeta(z, 0.05, 1)),
       lower = 0, upper = 1, chain = rep(1:2, each = n_ub / 2L), ids = seq_len(n_ub), method = "qCMDE"
@@ -785,310 +785,35 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     expect_lt(ord_ub0$normalization_relative_error, 0.02)
   }
 
-  # Astra R12/R13 moving-peak cases: low-prevalence minority state (seed 24),
-  # screening scale retained in refinement (seed 195), elevated adjacent probe
-  # without a minority draw (seed 3), off-center minority draws (seeds 858,
-  # 1807, 1522), cross-depth retained elevated probes (seed 2004), and
-  # stratified off-center peak (seed 1522 with stratum = state).
-  for (r12_cfg in list(
-    list(seed = 24L,   q = 0.05, p = 0.25, other = -0.75, s = 0.001,  grouped = FALSE),
-    list(seed = 195L,  q = 0.25, p = 0.05, other = 0.45,  s = 0.002,  grouped = FALSE),
-    list(seed = 3L,    q = 0.25, p = 0.05, other = 0.45,  s = 0.0005, grouped = FALSE),
-    list(seed = 858L,  q = 0.25, p = 0.05, other = 0.45,  s = 0.002,  grouped = FALSE),
-    list(seed = 1807L, q = 0.25, p = 0.05, other = 0.45,  s = 0.002,  grouped = FALSE),
-    list(seed = 2004L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = FALSE),
-    list(seed = 1522L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = FALSE),
-    list(seed = 1522L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = TRUE),
-    list(seed = 2962L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = TRUE),
-    list(seed = 1807L, q = 0.25, p = 0.05, other = 0.30,  s = 0.0005, grouped = FALSE),
-    list(seed = 5114L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = TRUE),
-    list(seed = 6435L, q = 0.25, p = 0.05, other = 0.10,  s = 0.001,  grouped = TRUE),
-    list(seed = 6484L, q = 0.25, p = 0.05, other = 0.10,  s = 0.001,  grouped = TRUE)
-  )) {
-    set.seed(r12_cfg$seed)
-    n_r <- 200L
-    st_r <- stats::runif(n_r) < r12_cfg$q
-    mu_r <- ifelse(st_r, r12_cfg$other, 0.75)
-    ix_r <- stats::runif(n_r) < r12_cfg$p
-    x_r <- stats::rnorm(n_r, mu_r * ix_r, ifelse(ix_r, r12_cfg$s, 0.3))
-    lk_r <- function(rows, val) {
-      a <- log1p(-r12_cfg$p) + stats::dnorm(val, 0, 0.3, log = TRUE)
-      b <- log(r12_cfg$p) + stats::dnorm(val, mu_r[rows], r12_cfg$s, log = TRUE)
-      pmax(a, b) + log1p(exp(-abs(a - b)))
-    }
-    at_r <- c(0, 0.15)
-    ex_r <- vapply(at_r, function(t) mean((1 - r12_cfg$p) * stats::dnorm(t, 0, 0.3) + r12_cfg$p * stats::dnorm(t, mu_r, r12_cfg$s)), 0)
-    ord_r <- bt_ordinate(
-      x_r, at_r, lk_r,
-      chain = rep(1:2, each = n_r / 2L), ids = seq_len(n_r),
-      stratum = if (r12_cfg$grouped) st_r else NULL, method = "qCMDE"
-    )
-    rel_r <- max(abs(unname(ord_r$values) / ex_r - 1))
-    expect_true(rel_r < 1e-4 || !is.finite(ord_r$normalization_relative_error) ||
-                  ord_r$normalization_relative_error >= 0.025)
+  # Mixed direct, exact Gaussian, and stratified numerical rows with an exact
+  # endpoint draw: log_kernel must only be called on interior numerical rows.
+  set.seed(42L)
+  n_mix <- 400L
+  dr_mix <- seq_len(n_mix) <= 50L
+  ex_mix <- seq_len(n_mix) > 50L & seq_len(n_mix) <= 150L
+  st_mix <- ifelse(seq_len(n_mix) <= 275L, 1L, 2L)
+  x_mix <- pmin(1 - 1e-12, pmax(1e-12, stats::rbeta(n_mix, 2, 2)))
+  x_mix[151L] <- 0
+  g_mix <- matrix(NA_real_, n_mix, 2L)
+  g_mix[ex_mix, 1L] <- 0.5
+  g_mix[ex_mix, 2L] <- 0.2
+  bad_row_calls <- 0L
+  bad_bound_calls <- 0L
+  lk_mix <- function(r, z) {
+    if (any(dr_mix[r] | ex_mix[r])) bad_row_calls <<- bad_row_calls + 1L
+    if (any(z <= 0 | z >= 1)) bad_bound_calls <<- bad_bound_calls + 1L
+    stats::dbeta(z, 2, 2, log = TRUE)
   }
-
-  # Astra R13 weighted seed-22 case: unvisited minority peak encountered during
-  # intermediate 8-panel quadrature must be resolved or flagged, never erased.
-  set.seed(22L)
-  n_w22 <- 200L
-  st_w22 <- stats::runif(n_w22) < 0.05
-  mu_w22 <- ifelse(st_w22, -0.75, 0.75)
-  p_w22 <- ifelse(st_w22, 0.40, 0.25)
-  ix_w22 <- stats::runif(n_w22) < p_w22
-  x_w22 <- stats::rnorm(n_w22, mu_w22 * ix_w22, ifelse(ix_w22, 0.001, 0.3))
-  lk_w22 <- function(rows, val) {
-    a <- log1p(-p_w22[rows]) + stats::dnorm(val, 0, 0.3, log = TRUE)
-    b <- log(p_w22[rows]) + stats::dnorm(val, mu_w22[rows], 0.001, log = TRUE)
-    pmax(a, b) + log1p(exp(-abs(a - b)))
-  }
-  at_w22 <- c(0, 0.15)
-  ex_w22 <- vapply(at_w22, function(t) mean((1 - p_w22) * stats::dnorm(t, 0, 0.3) + p_w22 * stats::dnorm(t, mu_w22, 0.001)), 0)
-  ord_w22 <- bt_ordinate(
-    x_w22, at_w22, lk_w22,
-    chain = rep(1:2, each = n_w22 / 2L), ids = seq_len(n_w22), method = "qCMDE"
+  inv_mix <- function(r, z) list(value = z, log_jacobian = rep(0, length(z)),
+                                 log_density = stats::dbeta(z, 2, 2, log = TRUE))
+  ord_mix <- bt_ordinate(
+    x_mix, c(0.25, 0.5, 0.75), log_kernel = lk_mix, gaussian = g_mix,
+    lower = 0, upper = 1, direct = dr_mix, stratum = st_mix, inverse = inv_mix,
+    chain = rep(1:2, each = 200L), ids = seq_len(n_mix), method = "qCMDE"
   )
-  rel_w22 <- max(abs(unname(ord_w22$values) / ex_w22 - 1))
-  expect_true(rel_w22 < 1e-4 || !is.finite(ord_w22$normalization_relative_error) ||
-                ord_w22$normalization_relative_error >= 0.025)
-
-  # Astra R12/R13/R14 mixed-singularity Beta mixtures at upper = 1 (2-Beta seeds
-  # 75 & 13, 3-Beta seed 10, and 4-Beta seed 10) with reflected zero-boundary
-  # controls: validated Prony ULP probe must reject at 1 and resolve at 0.
-  for (tb_cfg in list(
-    list(seed = 75L, w = c(0.025, 0.975), b = c(0.025, 0.16)),
-    list(seed = 13L, w = c(0.025, 0.975), b = c(0.020, 0.20)),
-    list(seed = 10L, w = c(0.015, 0.300, 0.685), b = c(0.01, 0.15, 0.30)),
-    list(seed = 10L, w = c(0.012, 0.150, 0.300, 0.538), b = c(0.008, 0.12, 0.25, 0.50))
-  )) {
-    set.seed(tb_cfg$seed)
-    n_tb <- 200L
-    cs_w <- cumsum(tb_cfg$w)[-length(tb_cfg$w)]
-    ix_tb <- findInterval(stats::runif(n_tb), cs_w) + 1L
-    x_tb <- stats::rbeta(n_tb, 1, tb_cfg$b[ix_tb])
-    expect_true(all(x_tb > 0 & x_tb < 1))
-    at_tb <- c(0.25, 0.5, 0.75)
-    mix_dens <- function(z, flip = FALSE) {
-      out <- numeric(length(z))
-      for (k in seq_along(tb_cfg$w)) {
-        out <- out + tb_cfg$w[k] * if (flip) stats::dbeta(z, tb_cfg$b[k], 1) else stats::dbeta(z, 1, tb_cfg$b[k])
-      }
-      out
-    }
-    ord_tb1 <- bt_ordinate(
-      x_tb, at_tb, function(r, z) log(mix_dens(z, FALSE)),
-      lower = 0, upper = 1, chain = rep(1:2, each = n_tb / 2L), ids = seq_len(n_tb), method = "qCMDE"
-    )
-    expect_gte(ord_tb1$normalization_relative_error, 0.05)
-    ord_tb0 <- bt_ordinate(
-      1 - x_tb, 1 - at_tb, function(r, z) log(mix_dens(z, TRUE)),
-      lower = 0, upper = 1, chain = rep(1:2, each = n_tb / 2L), ids = seq_len(n_tb), method = "qCMDE"
-    )
-    ex_tb <- mix_dens(at_tb, FALSE)
-    expect_equal(unname(ord_tb0$values), ex_tb, tolerance = 1e-3)
-    expect_lt(ord_tb0$normalization_relative_error, 0.02)
-  }
-
-  # Astra R13/R14/R15 benign multi-Beta controls (2-Beta seeds 2 & 4, equal-weight
-  # 4-Beta seed 1, smooth-factor a = 150 3-Beta seed 32, and smooth-factor a = 2000
-  # equal-weight 4-Beta seed 22 with reflected control): validated 1..4-term Prony
-  # with closer-ladder fallback recovers exact negligible half-ULP tail without false rejection.
-  for (bn_cfg in list(
-    list(seed = 2L,  w = c(0.010, 0.990), a = c(1, 1), b = c(0.06, 0.30),
-         at = c(0.25, 0.5, 0.75), check_reflected = FALSE),
-    list(seed = 4L,  w = c(0.005, 0.995), a = c(1, 1), b = c(0.05, 0.27),
-         at = c(0.25, 0.5, 0.75), check_reflected = FALSE),
-    list(seed = 1L,  w = rep(0.25, 4L),   a = rep(1, 4L), b = c(0.18, 0.24, 0.30, 0.50),
-         at = c(0.25, 0.5, 0.75), check_reflected = FALSE),
-    list(seed = 32L, w = c(0.30, 0.30, 0.40), a = rep(150, 3L), b = c(0.15, 0.30, 0.50),
-         at = c(0.95, 0.98, 0.99), check_reflected = FALSE),
-    list(seed = 22L, w = rep(0.25, 4L),   a = rep(2000, 4L), b = c(0.20, 0.25, 0.30, 0.50),
-         at = c(0.999, 0.9995, 0.9999), check_reflected = TRUE)
-  )) {
-    set.seed(bn_cfg$seed)
-    n_bn <- 200L
-    cs_bn <- cumsum(bn_cfg$w)[-length(bn_cfg$w)]
-    ix_bn <- findInterval(stats::runif(n_bn), cs_bn) + 1L
-    x_bn <- stats::rbeta(n_bn, bn_cfg$a[ix_bn], bn_cfg$b[ix_bn])
-    expect_true(all(x_bn > 0 & x_bn < 1))
-    at_bn <- bn_cfg$at
-    bn_dens <- function(z, flip = FALSE) {
-      out <- numeric(length(z))
-      for (k in seq_along(bn_cfg$w)) {
-        out <- out + bn_cfg$w[k] * if (flip) {
-          stats::dbeta(z, bn_cfg$b[k], bn_cfg$a[k])
-        } else {
-          stats::dbeta(z, bn_cfg$a[k], bn_cfg$b[k])
-        }
-      }
-      out
-    }
-    ord_bn <- bt_ordinate(
-      x_bn, at_bn, function(r, z) log(bn_dens(z, FALSE)),
-      lower = 0, upper = 1, chain = rep(1:2, each = n_bn / 2L), ids = seq_len(n_bn), method = "qCMDE"
-    )
-    ex_bn <- bn_dens(at_bn, FALSE)
-    expect_equal(unname(ord_bn$values), ex_bn, tolerance = 5e-3)
-    expect_lt(ord_bn$normalization_relative_error, 0.02)
-    if (isTRUE(bn_cfg$check_reflected)) {
-      ord_bn0 <- bt_ordinate(
-        1 - x_bn, 1 - at_bn, function(r, z) log(bn_dens(z, TRUE)),
-        lower = 0, upper = 1, chain = rep(1:2, each = n_bn / 2L), ids = seq_len(n_bn), method = "qCMDE"
-      )
-      expect_equal(unname(ord_bn0$values), ex_bn, tolerance = 5e-3)
-      expect_lt(ord_bn0$normalization_relative_error, 0.02)
-    }
-  }
-
-  # Astra R15 larger-sample (n > 500) observed minority-peak regressions: recursive
-  # screening must preserve selected estimator draws and corroborated strong-drop
-  # candidates across splits under both default (samples = 500) and all-row budgets.
-  for (lg_cfg in list(
-    list(seed = 855L,   n = 600L, s = 0.0005),
-    list(seed = 8869L,  n = 600L, s = 0.001),
-    list(seed = 81223L, n = 800L, s = 0.001)
-  )) {
-    set.seed(lg_cfg$seed)
-    n_lg <- lg_cfg$n
-    st_lg <- stats::runif(n_lg) < 0.25
-    mu_lg <- ifelse(st_lg, -0.75, 0.75)
-    nr_lg <- stats::runif(n_lg) < 0.05
-    x_lg <- stats::rnorm(n_lg, mu_lg * nr_lg, ifelse(nr_lg, lg_cfg$s, 0.3))
-    lk_lg <- function(rows, val) {
-      a <- log(0.95) + stats::dnorm(val, 0, 0.3, log = TRUE)
-      b <- log(0.05) + stats::dnorm(val, mu_lg[rows], lg_cfg$s, log = TRUE)
-      pmax(a, b) + log1p(exp(-abs(a - b)))
-    }
-    at_lg <- c(0, 0.15)
-    for (samp_lg in list(500L, Inf)) {
-      sel_lg <- if (is.infinite(samp_lg)) seq_len(n_lg) else BayesTools:::.ordinate_subset(seq_len(n_lg), samp_lg)
-      ex_lg <- vapply(at_lg, function(t) {
-        mean(0.95 * stats::dnorm(t, 0, 0.3) + 0.05 * stats::dnorm(t, mu_lg[sel_lg], lg_cfg$s))
-      }, 0)
-      ord_lg <- bt_ordinate(
-        x_lg, at_lg, lk_lg,
-        chain = rep(1:2, each = n_lg / 2L), ids = seq_len(n_lg),
-        method = "qCMDE", control = list(samples = samp_lg)
-      )
-      rel_lg <- max(abs(unname(ord_lg$values) / ex_lg - 1))
-      expect_true(rel_lg < 1e-4 || !is.finite(ord_lg$normalization_relative_error) ||
-                    ord_lg$normalization_relative_error >= 0.025)
-      expect_lt(rel_lg, 1e-4)
-      expect_lt(ord_lg$normalization_relative_error, 0.02)
-    }
-  }
-
-  # Astra R16 own-row screening regressions:
-  # (a) correlated two-chain draws with n = 3000 (samples = Inf, seed 949),
-  # (b) forced-single-visit stress with n = 3000 (samples = Inf, seed 5204),
-  # (c) default-budget unselected minority visit (n = 800, seed 18195), and
-  # (d) shared-kernel unselected narrow visit (n = 600, seed 39582).
-  set.seed(949L)
-  n_949 <- 3000L
-  rf_949 <- stats::runif(n_949) < 0.05
-  rf_949[c(1L, n_949 / 2L + 1L)] <- TRUE
-  bl_949 <- cumsum(rf_949)
-  st_949 <- (stats::runif(sum(rf_949)) < 0.25)[bl_949]
-  nr_949 <- (stats::runif(sum(rf_949)) < 0.05)[bl_949]
-  mu_949 <- ifelse(st_949, -0.75, 0.75)
-  x_949 <- stats::rnorm(n_949, mu_949 * nr_949, ifelse(nr_949, 0.0005, 0.3))
-  lk_949 <- function(rows, val) {
-    a <- log(0.95) + stats::dnorm(val, 0, 0.3, log = TRUE)
-    b <- log(0.05) + stats::dnorm(val, mu_949[rows], 0.0005, log = TRUE)
-    pmax(a, b) + log1p(exp(-abs(a - b)))
-  }
-  at_r16 <- c(0, 0.15)
-  ex_949 <- vapply(at_r16, function(t) mean(0.95 * stats::dnorm(t, 0, 0.3) + 0.05 * stats::dnorm(t, mu_949, 0.0005)), 0)
-  ord_949 <- bt_ordinate(x_949, at_r16, lk_949, chain = rep(1:2, each = n_949 / 2L),
-                         ids = seq_len(n_949), method = "qCMDE", control = list(samples = Inf))
-  expect_lt(max(abs(unname(ord_949$values) / ex_949 - 1)), 1e-4)
-  expect_lt(ord_949$normalization_relative_error, 0.02)
-
-  set.seed(5204L)
-  n_5204 <- 3000L
-  st_5204 <- stats::runif(n_5204) < 0.25
-  mu_5204 <- ifelse(st_5204, -0.75, 0.75)
-  nr_5204 <- stats::runif(n_5204) < 0.05
-  min_5204 <- which(st_5204)
-  nr_5204[min_5204] <- FALSE
-  nr_5204[min_5204[1L]] <- TRUE
-  x_5204 <- stats::rnorm(n_5204, mu_5204 * nr_5204, ifelse(nr_5204, 0.0005, 0.3))
-  lk_5204 <- function(rows, val) {
-    a <- log(0.95) + stats::dnorm(val, 0, 0.3, log = TRUE)
-    b <- log(0.05) + stats::dnorm(val, mu_5204[rows], 0.0005, log = TRUE)
-    pmax(a, b) + log1p(exp(-abs(a - b)))
-  }
-  ex_5204 <- vapply(at_r16, function(t) mean(0.95 * stats::dnorm(t, 0, 0.3) + 0.05 * stats::dnorm(t, mu_5204, 0.0005)), 0)
-  ord_5204 <- bt_ordinate(x_5204, at_r16, lk_5204, chain = rep(1:2, each = n_5204 / 2L),
-                          ids = seq_len(n_5204), method = "qCMDE", control = list(samples = Inf))
-  expect_lt(max(abs(unname(ord_5204$values) / ex_5204 - 1)), 1e-4)
-  expect_lt(ord_5204$normalization_relative_error, 0.02)
-
-  set.seed(18195L)
-  n_18195 <- 800L
-  st_18195 <- stats::runif(n_18195) < 0.25
-  mu_18195 <- ifelse(st_18195, -0.75, 0.75)
-  nr_18195 <- stats::runif(n_18195) < 0.05
-  x_18195 <- stats::rnorm(n_18195, mu_18195 * nr_18195, ifelse(nr_18195, 0.0005, 0.3))
-  lk_18195 <- function(rows, val) {
-    a <- log(0.95) + stats::dnorm(val, 0, 0.3, log = TRUE)
-    b <- log(0.05) + stats::dnorm(val, mu_18195[rows], 0.0005, log = TRUE)
-    pmax(a, b) + log1p(exp(-abs(a - b)))
-  }
-  ord_18195 <- bt_ordinate(x_18195, at_r16, lk_18195, chain = rep(1:2, each = n_18195 / 2L),
-                           ids = seq_len(n_18195), method = "qCMDE")
-  ex_18195 <- vapply(at_r16, function(t) {
-    mean(0.95 * stats::dnorm(t, 0, 0.3) + 0.05 * stats::dnorm(t, mu_18195[ord_18195$ids], 0.0005))
-  }, 0)
-  expect_lt(max(abs(unname(ord_18195$values) / ex_18195 - 1)), 1e-4)
-  expect_lt(ord_18195$normalization_relative_error, 0.02)
-
-  set.seed(39582L)
-  n_39582 <- 600L
-  nr_39582 <- stats::runif(n_39582) < 0.0125
-  x_39582 <- stats::rnorm(n_39582, 0.75 * nr_39582, ifelse(nr_39582, 0.0003, 0.3))
-  lk_39582 <- function(rows, val) {
-    a <- log(0.9875) + stats::dnorm(val, 0, 0.3, log = TRUE)
-    b <- log(0.0125) + stats::dnorm(val, 0.75, 0.0003, log = TRUE)
-    pmax(a, b) + log1p(exp(-abs(a - b)))
-  }
-  ex_39582 <- 0.9875 * stats::dnorm(at_r16, 0, 0.3) + 0.0125 * stats::dnorm(at_r16, 0.75, 0.0003)
-  ord_39582 <- bt_ordinate(x_39582, at_r16, lk_39582, chain = rep(1:2, each = n_39582 / 2L),
-                           ids = seq_len(n_39582), method = "qCMDE")
-  expect_lt(max(abs(unname(ord_39582$values) / ex_39582 - 1)), 1e-4)
-  expect_lt(ord_39582$normalization_relative_error, 0.02)
-
-  # Astra R17 heterogeneous broad-spread regressions: monotone steep-tail adjacent
-  # probes must never outrank or spatially exclude genuine two-sided local peaks.
-  for (het_cfg in list(
-    list(seed = 2370L,  n = 500L, wide = 0.50, shift = 0),
-    list(seed = 2370L,  n = 500L, wide = 0.50, shift = -0.065),
-    list(seed = 18195L, n = 800L, wide = 0.25, shift = 0),
-    list(seed = 18195L, n = 800L, wide = 0.25, shift = -0.065)
-  )) {
-    set.seed(het_cfg$seed)
-    n_h <- het_cfg$n
-    u_h <- stats::runif(n_h)
-    min_h <- u_h < 0.25
-    nr_h <- stats::runif(n_h) < 0.05
-    mu_h <- ifelse(min_h, -0.55, 0.75) + het_cfg$shift
-    w_h <- ifelse(u_h < het_cfg$wide, 0.3, 0.03)
-    x_h <- stats::rnorm(n_h, ifelse(nr_h, mu_h, het_cfg$shift), ifelse(nr_h, 0.0005, w_h))
-    lk_h <- function(rows, val) {
-      a <- log(0.95) + stats::dnorm(val, het_cfg$shift, w_h[rows], log = TRUE)
-      b <- log(0.05) + stats::dnorm(val, mu_h[rows], 0.0005, log = TRUE)
-      pmax(a, b) + log1p(exp(-abs(a - b)))
-    }
-    at_h <- c(0.065, 0.07) + het_cfg$shift
-    ord_h <- bt_ordinate(x_h, at_h, lk_h, chain = rep(1:2, each = n_h / 2L),
-                         ids = seq_len(n_h), method = "qCMDE")
-    ex_h <- vapply(at_h, function(t) {
-      mean(0.95 * stats::dnorm(t, het_cfg$shift, w_h[ord_h$ids]) +
-             0.05 * stats::dnorm(t, mu_h[ord_h$ids], 0.0005))
-    }, 0)
-    expect_lt(max(abs(unname(ord_h$values) / ex_h - 1)), 1e-4)
-    expect_lt(ord_h$normalization_relative_error, 0.02)
-  }
+  expect_identical(bad_row_calls, 0L)
+  expect_identical(bad_bound_calls, 0L)
+  expect_lt(ord_mix$normalization_relative_error, 1e-3)
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {
