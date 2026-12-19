@@ -560,22 +560,110 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     expect_lt(ord_h$normalization_relative_error, 1e-4)
   }
 
-  # One-sided integrable boundary Gamma(shape < 1) must not suffer over-subdivision regressions
+  # Row-dependent conditional mixtures: continuous Beta weights (seed 13 + aligned
+  # row-order rotation check), two-state weights (seed 2), and reflected half-normal
+  # boundary spikes (seed 18, lower = 0 and upper = 0) (Astra R9 P1 #1)
+  set.seed(13L)
+  n_b <- 300L
+  w_b <- stats::rbeta(n_b, 0.2, 4.8)
+  ix_b <- stats::runif(n_b) < w_b
+  x_b <- stats::rnorm(n_b, 0.75 * ix_b, ifelse(ix_b, 0.001, 0.3))
+  lk_b <- function(rows, val) {
+    a <- log1p(-w_b[rows]) + stats::dnorm(val, 0, 0.3, log = TRUE)
+    b <- log(w_b[rows]) + stats::dnorm(val, 0.75, 0.001, log = TRUE)
+    pmax(a, b) + log1p(exp(-abs(a - b)))
+  }
+  at_b <- c(0, 0.15)
+  ex_b <- (1 - mean(w_b)) * stats::dnorm(at_b, 0, 0.3) + mean(w_b) * stats::dnorm(at_b, 0.75, 0.001)
+  ch_b <- rep(1:2, each = n_b / 2L)
+  ord_b <- bt_ordinate(x_b, at_b, lk_b, chain = ch_b, ids = seq_len(n_b), method = "qCMDE")
+  expect_equal(unname(ord_b$values), ex_b, tolerance = 1e-6)
+  expect_lt(ord_b$normalization_relative_error, 1e-4)
+  perm_b <- c(2:n_b, 1L)
+  w_bp <- w_b[perm_b]
+  lk_bp <- function(rows, val) {
+    a <- log1p(-w_bp[rows]) + stats::dnorm(val, 0, 0.3, log = TRUE)
+    b <- log(w_bp[rows]) + stats::dnorm(val, 0.75, 0.001, log = TRUE)
+    pmax(a, b) + log1p(exp(-abs(a - b)))
+  }
+  ord_bp <- bt_ordinate(x_b[perm_b], at_b, lk_bp, chain = ch_b[perm_b], ids = seq_len(n_b)[perm_b], method = "qCMDE")
+  expect_equal(unname(ord_bp$values), unname(ord_b$values), tolerance = 1e-12)
+
+  set.seed(2L)
+  w_j <- ifelse(stats::runif(n_b) < 0.4, 0.1, 0.0001)
+  ix_j <- stats::runif(n_b) < w_j
+  x_j <- stats::rnorm(n_b, 0.75 * ix_j, ifelse(ix_j, 0.001, 0.3))
+  lk_j <- function(rows, val) {
+    a <- log1p(-w_j[rows]) + stats::dnorm(val, 0, 0.3, log = TRUE)
+    b <- log(w_j[rows]) + stats::dnorm(val, 0.75, 0.001, log = TRUE)
+    pmax(a, b) + log1p(exp(-abs(a - b)))
+  }
+  ex_j <- (1 - mean(w_j)) * stats::dnorm(at_b, 0, 0.3) + mean(w_j) * stats::dnorm(at_b, 0.75, 0.001)
+  ord_j <- bt_ordinate(x_j, at_b, lk_j, chain = ch_b, ids = seq_len(n_b), method = "qCMDE")
+  expect_equal(unname(ord_j$values), ex_j, tolerance = 1e-6)
+  expect_lt(ord_j$normalization_relative_error, 1e-4)
+
+  for (side_h in c(1, -1)) {
+    set.seed(18L)
+    n_vh <- 200L
+    w_vh <- stats::rbeta(n_vh, 0.2, 4.8)
+    ix_vh <- stats::runif(n_vh) < w_vh
+    x_vh <- side_h * abs(stats::rnorm(n_vh, 0, ifelse(ix_vh, 0.0003, 0.3)))
+    lk_vh <- function(rows, val) {
+      a <- log1p(-w_vh[rows]) + stats::dnorm(val, 0, 0.3, log = TRUE)
+      b <- log(w_vh[rows]) + stats::dnorm(val, 0, 0.0003, log = TRUE)
+      log(2) + pmax(a, b) + log1p(exp(-abs(a - b)))
+    }
+    at_vh <- side_h * c(0.1, 0.2)
+    ex_vh <- 2 * ((1 - mean(w_vh)) * stats::dnorm(at_vh, 0, 0.3) + mean(w_vh) * stats::dnorm(at_vh, 0, 0.0003))
+    ord_vh <- bt_ordinate(
+      x_vh, at_vh, lk_vh,
+      lower = if (side_h > 0) 0 else -Inf, upper = if (side_h < 0) 0 else Inf,
+      chain = rep(1:2, each = 100L), ids = seq_len(n_vh), method = "qCMDE"
+    )
+    expect_equal(unname(ord_vh$values), ex_vh, tolerance = 1e-4)
+    expect_lt(ord_vh$normalization_relative_error, 1e-3)
+  }
+
+  # Integrable boundary singularities Gamma(shape < 1) (both orientations) and Beta(0.15, 0.15) (Astra R9 P1 #2)
   for (g_cfg in list(
-    list(seed = 2L, shape = 0.25, tol = 0.01),
-    list(seed = 46L, shape = 0.25, tol = 0.01),
-    list(seed = 67L, shape = 0.20, tol = 0.025)
+    list(seed = 2L, shape = 0.25, upper_side = FALSE),
+    list(seed = 46L, shape = 0.25, upper_side = FALSE),
+    list(seed = 4L, shape = 0.20, upper_side = FALSE),
+    list(seed = 67L, shape = 0.20, upper_side = FALSE),
+    list(seed = 8L, shape = 0.15, upper_side = FALSE),
+    list(seed = 8L, shape = 0.15, upper_side = TRUE)
   )) {
     set.seed(g_cfg$seed)
     x_g <- stats::rgamma(200L, shape = g_cfg$shape)
-    at_g <- c(0.05, 0.2)
+    if (g_cfg$upper_side) x_g <- -x_g
+    at_g <- if (g_cfg$upper_side) c(-0.2, -0.05) else c(0.05, 0.2)
+    lk_g <- if (g_cfg$upper_side) {
+      function(r, z) stats::dgamma(-z, shape = g_cfg$shape, log = TRUE)
+    } else {
+      function(r, z) stats::dgamma(z, shape = g_cfg$shape, log = TRUE)
+    }
     ord_g <- bt_ordinate(
-      bt_ordinate_plan(x = x_g, log_kernel = function(r, z) stats::dgamma(z, shape = g_cfg$shape, log = TRUE), lower = 0),
+      bt_ordinate_plan(
+        x = x_g, log_kernel = lk_g,
+        lower = if (g_cfg$upper_side) -Inf else 0,
+        upper = if (g_cfg$upper_side) 0 else Inf
+      ),
       at = at_g, chain = rep(1:2, each = 100L), ids = seq_len(200L), method = "qCMDE"
     )
-    expect_equal(unname(ord_g$values), stats::dgamma(at_g, shape = g_cfg$shape), tolerance = g_cfg$tol)
-    expect_lt(ord_g$normalization_relative_error, 0.02)
+    ex_g <- stats::dgamma(abs(at_g), shape = g_cfg$shape)
+    expect_equal(unname(ord_g$values), ex_g, tolerance = 1e-4)
+    expect_lt(ord_g$normalization_relative_error, 5e-3)
   }
+  set.seed(7L)
+  x_beta <- stats::rbeta(200L, 0.15, 0.15)
+  at_beta <- c(0.2, 0.5, 0.8)
+  ord_beta <- bt_ordinate(
+    x_beta, at_beta, function(r, z) stats::dbeta(z, 0.15, 0.15, log = TRUE),
+    lower = 0, upper = 1, chain = rep(1:2, each = 100L), ids = seq_len(200L), method = "qCMDE"
+  )
+  expect_equal(unname(ord_beta$values), stats::dbeta(at_beta, 0.15, 0.15), tolerance = 5e-3)
+  expect_lt(ord_beta$normalization_relative_error, 0.02)
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {
