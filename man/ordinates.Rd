@@ -90,8 +90,9 @@ separated discrete atom using the same compensated projection arithmetic as
 reference atom; otherwise a classed \code{bt_ordinate_error} is raised.}
 }
 \details{
-Numerical rows use a tangent transformation of the full support and a
-composite Gauss-Legendre rule with a coarser-grid comparison. Concentration
+Numerical rows use a tangent transformation of the full support by default, or
+a logistic transformation when requested, and composite Gauss-Kronrod
+quadrature with an embedded Gauss rule. Concentration
 cuts are located from observed draws and local kernel probes, so an isolated
 narrow mode that is visited by neither draws nor quadrature probes may escape
 the normalization diagnostic; supply \code{stratum} when discrete nuisance

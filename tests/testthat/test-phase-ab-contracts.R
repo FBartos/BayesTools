@@ -785,13 +785,21 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     expect_lt(ord_ub0$normalization_relative_error, 0.02)
   }
 
-  # Astra R12 moving-peak cases: low-prevalence minority state (seed 24, q = 0.05,
-  # p = 0.25), screening scale retained in refinement (seed 195), and elevated
-  # adjacent probe without a minority-component draw (seed 3, 0.45 / 0.0005).
+  # Astra R12/R13 moving-peak cases: low-prevalence minority state (seed 24),
+  # screening scale retained in refinement (seed 195), elevated adjacent probe
+  # without a minority draw (seed 3), off-center minority draws (seeds 858,
+  # 1807, 1522), cross-depth retained elevated probes (seed 2004), and
+  # stratified off-center peak (seed 1522 with stratum = state).
   for (r12_cfg in list(
-    list(seed = 24L,  q = 0.05, p = 0.25, other = -0.75, s = 0.001),
-    list(seed = 195L, q = 0.25, p = 0.05, other = 0.45,  s = 0.002),
-    list(seed = 3L,   q = 0.25, p = 0.05, other = 0.45,  s = 0.0005)
+    list(seed = 24L,   q = 0.05, p = 0.25, other = -0.75, s = 0.001,  grouped = FALSE),
+    list(seed = 195L,  q = 0.25, p = 0.05, other = 0.45,  s = 0.002,  grouped = FALSE),
+    list(seed = 3L,    q = 0.25, p = 0.05, other = 0.45,  s = 0.0005, grouped = FALSE),
+    list(seed = 858L,  q = 0.25, p = 0.05, other = 0.45,  s = 0.002,  grouped = FALSE),
+    list(seed = 1807L, q = 0.25, p = 0.05, other = 0.45,  s = 0.002,  grouped = FALSE),
+    list(seed = 2004L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = FALSE),
+    list(seed = 1522L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = FALSE),
+    list(seed = 1522L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = TRUE),
+    list(seed = 2962L, q = 0.25, p = 0.05, other = 0.30,  s = 0.001,  grouped = TRUE)
   )) {
     set.seed(r12_cfg$seed)
     n_r <- 200L
@@ -808,40 +816,94 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
     ex_r <- vapply(at_r, function(t) mean((1 - r12_cfg$p) * stats::dnorm(t, 0, 0.3) + r12_cfg$p * stats::dnorm(t, mu_r, r12_cfg$s)), 0)
     ord_r <- bt_ordinate(
       x_r, at_r, lk_r,
-      chain = rep(1:2, each = n_r / 2L), ids = seq_len(n_r), method = "qCMDE"
+      chain = rep(1:2, each = n_r / 2L), ids = seq_len(n_r),
+      stratum = if (r12_cfg$grouped) st_r else NULL, method = "qCMDE"
     )
     rel_r <- max(abs(unname(ord_r$values) / ex_r - 1))
     expect_true(rel_r < 1e-4 || !is.finite(ord_r$normalization_relative_error) ||
                   ord_r$normalization_relative_error >= 0.025)
   }
 
-  # Astra R12 mixed-singularity Beta mixtures at upper = 1 (seeds 75 & 13) with
-  # reflected zero-boundary controls: Prony/convexity ULP probe must reject at 1
-  # and resolve accurately when reflected to 0.
+  # Astra R13 weighted seed-22 case: unvisited minority peak encountered during
+  # intermediate 8-panel quadrature must be resolved or flagged, never erased.
+  set.seed(22L)
+  n_w22 <- 200L
+  st_w22 <- stats::runif(n_w22) < 0.05
+  mu_w22 <- ifelse(st_w22, -0.75, 0.75)
+  p_w22 <- ifelse(st_w22, 0.40, 0.25)
+  ix_w22 <- stats::runif(n_w22) < p_w22
+  x_w22 <- stats::rnorm(n_w22, mu_w22 * ix_w22, ifelse(ix_w22, 0.001, 0.3))
+  lk_w22 <- function(rows, val) {
+    a <- log1p(-p_w22[rows]) + stats::dnorm(val, 0, 0.3, log = TRUE)
+    b <- log(p_w22[rows]) + stats::dnorm(val, mu_w22[rows], 0.001, log = TRUE)
+    pmax(a, b) + log1p(exp(-abs(a - b)))
+  }
+  at_w22 <- c(0, 0.15)
+  ex_w22 <- vapply(at_w22, function(t) mean((1 - p_w22) * stats::dnorm(t, 0, 0.3) + p_w22 * stats::dnorm(t, mu_w22, 0.001)), 0)
+  ord_w22 <- bt_ordinate(
+    x_w22, at_w22, lk_w22,
+    chain = rep(1:2, each = n_w22 / 2L), ids = seq_len(n_w22), method = "qCMDE"
+  )
+  rel_w22 <- max(abs(unname(ord_w22$values) / ex_w22 - 1))
+  expect_true(rel_w22 < 1e-4 || !is.finite(ord_w22$normalization_relative_error) ||
+                ord_w22$normalization_relative_error >= 0.025)
+
+  # Astra R12/R13 mixed-singularity Beta mixtures at upper = 1 (2-Beta seeds
+  # 75 & 13 and 3-Beta seed 10) with reflected zero-boundary controls: validated
+  # Prony ULP probe must reject at 1 and resolve accurately when reflected to 0.
   for (tb_cfg in list(
-    list(seed = 75L, w = 0.025, b1 = 0.025, b2 = 0.16),
-    list(seed = 13L, w = 0.025, b1 = 0.020, b2 = 0.20)
+    list(seed = 75L, w = c(0.025, 0.975), b = c(0.025, 0.16)),
+    list(seed = 13L, w = c(0.025, 0.975), b = c(0.020, 0.20)),
+    list(seed = 10L, w = c(0.015, 0.300, 0.685), b = c(0.01, 0.15, 0.30))
   )) {
     set.seed(tb_cfg$seed)
     n_tb <- 200L
-    ix_tb <- stats::runif(n_tb) < tb_cfg$w
-    x_tb <- stats::rbeta(n_tb, 1, ifelse(ix_tb, tb_cfg$b1, tb_cfg$b2))
+    cs_w <- cumsum(tb_cfg$w)[-length(tb_cfg$w)]
+    ix_tb <- findInterval(stats::runif(n_tb), cs_w) + 1L
+    x_tb <- stats::rbeta(n_tb, 1, tb_cfg$b[ix_tb])
     expect_true(all(x_tb > 0 & x_tb < 1))
     at_tb <- c(0.25, 0.5, 0.75)
+    mix_dens <- function(z, flip = FALSE) {
+      out <- numeric(length(z))
+      for (k in seq_along(tb_cfg$w)) {
+        out <- out + tb_cfg$w[k] * if (flip) stats::dbeta(z, tb_cfg$b[k], 1) else stats::dbeta(z, 1, tb_cfg$b[k])
+      }
+      out
+    }
     ord_tb1 <- bt_ordinate(
-      x_tb, at_tb,
-      function(r, z) log((1 - tb_cfg$w) * stats::dbeta(z, 1, tb_cfg$b2) + tb_cfg$w * stats::dbeta(z, 1, tb_cfg$b1)),
+      x_tb, at_tb, function(r, z) log(mix_dens(z, FALSE)),
       lower = 0, upper = 1, chain = rep(1:2, each = n_tb / 2L), ids = seq_len(n_tb), method = "qCMDE"
     )
     expect_gte(ord_tb1$normalization_relative_error, 0.05)
     ord_tb0 <- bt_ordinate(
-      1 - x_tb, 1 - at_tb,
-      function(r, z) log((1 - tb_cfg$w) * stats::dbeta(z, tb_cfg$b2, 1) + tb_cfg$w * stats::dbeta(z, tb_cfg$b1, 1)),
+      1 - x_tb, 1 - at_tb, function(r, z) log(mix_dens(z, TRUE)),
       lower = 0, upper = 1, chain = rep(1:2, each = n_tb / 2L), ids = seq_len(n_tb), method = "qCMDE"
     )
-    ex_tb <- (1 - tb_cfg$w) * stats::dbeta(at_tb, 1, tb_cfg$b2) + tb_cfg$w * stats::dbeta(at_tb, 1, tb_cfg$b1)
+    ex_tb <- mix_dens(at_tb, FALSE)
     expect_equal(unname(ord_tb0$values), ex_tb, tolerance = 1e-3)
     expect_lt(ord_tb0$normalization_relative_error, 0.02)
+  }
+
+  # Astra R13 benign two-Beta controls (seeds 2 & 4): validated 2-term Prony
+  # recovers exact negligible half-ULP tail (< 0.2%) without false rejection.
+  for (bn_cfg in list(
+    list(seed = 2L, w = 0.010, b1 = 0.06, b2 = 0.30),
+    list(seed = 4L, w = 0.005, b1 = 0.05, b2 = 0.27)
+  )) {
+    set.seed(bn_cfg$seed)
+    n_bn <- 200L
+    ix_bn <- stats::runif(n_bn) < bn_cfg$w
+    x_bn <- stats::rbeta(n_bn, 1, ifelse(ix_bn, bn_cfg$b1, bn_cfg$b2))
+    expect_true(all(x_bn > 0 & x_bn < 1))
+    at_bn <- c(0.25, 0.5, 0.75)
+    ord_bn <- bt_ordinate(
+      x_bn, at_bn,
+      function(r, z) log((1 - bn_cfg$w) * stats::dbeta(z, 1, bn_cfg$b2) + bn_cfg$w * stats::dbeta(z, 1, bn_cfg$b1)),
+      lower = 0, upper = 1, chain = rep(1:2, each = n_bn / 2L), ids = seq_len(n_bn), method = "qCMDE"
+    )
+    ex_bn <- (1 - bn_cfg$w) * stats::dbeta(at_bn, 1, bn_cfg$b2) + bn_cfg$w * stats::dbeta(at_bn, 1, bn_cfg$b1)
+    expect_equal(unname(ord_bn$values), ex_bn, tolerance = 5e-3)
+    expect_lt(ord_bn$normalization_relative_error, 0.02)
   }
 })
 
