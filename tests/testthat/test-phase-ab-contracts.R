@@ -977,6 +977,86 @@ test_that("composite G7-K15 ordinate integration handles row chunking and narrow
       expect_lt(ord_lg$normalization_relative_error, 0.02)
     }
   }
+
+  # Astra R16 own-row screening regressions:
+  # (a) correlated two-chain draws with n = 3000 (samples = Inf, seed 949),
+  # (b) forced-single-visit stress with n = 3000 (samples = Inf, seed 5204),
+  # (c) default-budget unselected minority visit (n = 800, seed 18195), and
+  # (d) shared-kernel unselected narrow visit (n = 600, seed 39582).
+  set.seed(949L)
+  n_949 <- 3000L
+  rf_949 <- stats::runif(n_949) < 0.05
+  rf_949[c(1L, n_949 / 2L + 1L)] <- TRUE
+  bl_949 <- cumsum(rf_949)
+  st_949 <- (stats::runif(sum(rf_949)) < 0.25)[bl_949]
+  nr_949 <- (stats::runif(sum(rf_949)) < 0.05)[bl_949]
+  mu_949 <- ifelse(st_949, -0.75, 0.75)
+  x_949 <- stats::rnorm(n_949, mu_949 * nr_949, ifelse(nr_949, 0.0005, 0.3))
+  lk_949 <- function(rows, val) {
+    a <- log(0.95) + stats::dnorm(val, 0, 0.3, log = TRUE)
+    b <- log(0.05) + stats::dnorm(val, mu_949[rows], 0.0005, log = TRUE)
+    pmax(a, b) + log1p(exp(-abs(a - b)))
+  }
+  at_r16 <- c(0, 0.15)
+  ex_949 <- vapply(at_r16, function(t) mean(0.95 * stats::dnorm(t, 0, 0.3) + 0.05 * stats::dnorm(t, mu_949, 0.0005)), 0)
+  ord_949 <- bt_ordinate(x_949, at_r16, lk_949, chain = rep(1:2, each = n_949 / 2L),
+                         ids = seq_len(n_949), method = "qCMDE", control = list(samples = Inf))
+  expect_lt(max(abs(unname(ord_949$values) / ex_949 - 1)), 1e-4)
+  expect_lt(ord_949$normalization_relative_error, 0.02)
+
+  set.seed(5204L)
+  n_5204 <- 3000L
+  st_5204 <- stats::runif(n_5204) < 0.25
+  mu_5204 <- ifelse(st_5204, -0.75, 0.75)
+  nr_5204 <- stats::runif(n_5204) < 0.05
+  min_5204 <- which(st_5204)
+  nr_5204[min_5204] <- FALSE
+  nr_5204[min_5204[1L]] <- TRUE
+  x_5204 <- stats::rnorm(n_5204, mu_5204 * nr_5204, ifelse(nr_5204, 0.0005, 0.3))
+  lk_5204 <- function(rows, val) {
+    a <- log(0.95) + stats::dnorm(val, 0, 0.3, log = TRUE)
+    b <- log(0.05) + stats::dnorm(val, mu_5204[rows], 0.0005, log = TRUE)
+    pmax(a, b) + log1p(exp(-abs(a - b)))
+  }
+  ex_5204 <- vapply(at_r16, function(t) mean(0.95 * stats::dnorm(t, 0, 0.3) + 0.05 * stats::dnorm(t, mu_5204, 0.0005)), 0)
+  ord_5204 <- bt_ordinate(x_5204, at_r16, lk_5204, chain = rep(1:2, each = n_5204 / 2L),
+                          ids = seq_len(n_5204), method = "qCMDE", control = list(samples = Inf))
+  expect_lt(max(abs(unname(ord_5204$values) / ex_5204 - 1)), 1e-4)
+  expect_lt(ord_5204$normalization_relative_error, 0.02)
+
+  set.seed(18195L)
+  n_18195 <- 800L
+  st_18195 <- stats::runif(n_18195) < 0.25
+  mu_18195 <- ifelse(st_18195, -0.75, 0.75)
+  nr_18195 <- stats::runif(n_18195) < 0.05
+  x_18195 <- stats::rnorm(n_18195, mu_18195 * nr_18195, ifelse(nr_18195, 0.0005, 0.3))
+  lk_18195 <- function(rows, val) {
+    a <- log(0.95) + stats::dnorm(val, 0, 0.3, log = TRUE)
+    b <- log(0.05) + stats::dnorm(val, mu_18195[rows], 0.0005, log = TRUE)
+    pmax(a, b) + log1p(exp(-abs(a - b)))
+  }
+  ord_18195 <- bt_ordinate(x_18195, at_r16, lk_18195, chain = rep(1:2, each = n_18195 / 2L),
+                           ids = seq_len(n_18195), method = "qCMDE")
+  ex_18195 <- vapply(at_r16, function(t) {
+    mean(0.95 * stats::dnorm(t, 0, 0.3) + 0.05 * stats::dnorm(t, mu_18195[ord_18195$ids], 0.0005))
+  }, 0)
+  expect_lt(max(abs(unname(ord_18195$values) / ex_18195 - 1)), 1e-4)
+  expect_lt(ord_18195$normalization_relative_error, 0.02)
+
+  set.seed(39582L)
+  n_39582 <- 600L
+  nr_39582 <- stats::runif(n_39582) < 0.0125
+  x_39582 <- stats::rnorm(n_39582, 0.75 * nr_39582, ifelse(nr_39582, 0.0003, 0.3))
+  lk_39582 <- function(rows, val) {
+    a <- log(0.9875) + stats::dnorm(val, 0, 0.3, log = TRUE)
+    b <- log(0.0125) + stats::dnorm(val, 0.75, 0.0003, log = TRUE)
+    pmax(a, b) + log1p(exp(-abs(a - b)))
+  }
+  ex_39582 <- 0.9875 * stats::dnorm(at_r16, 0, 0.3) + 0.0125 * stats::dnorm(at_r16, 0.75, 0.0003)
+  ord_39582 <- bt_ordinate(x_39582, at_r16, lk_39582, chain = rep(1:2, each = n_39582 / 2L),
+                           ids = seq_len(n_39582), method = "qCMDE")
+  expect_lt(max(abs(unname(ord_39582$values) / ex_39582 - 1)), 1e-4)
+  expect_lt(ord_39582$normalization_relative_error, 0.02)
 })
 
 test_that("covariance-adapted PCA block sampler mixes accurately on correlated targets", {

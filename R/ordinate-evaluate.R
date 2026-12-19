@@ -268,6 +268,77 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           elev_g_acc <<- tg
           invisible(NULL)
         }
+        # Initial own-row geometric screen across all non-direct, non-exact rows
+        # in the current stratum so an observed draw from a minority or shared
+        # narrow peak registers its own-kernel drop before recursive splits or
+        # candidate subsampling can discard it.
+        pool_idx <- if (is.null(stratum)) {
+          which(!direct_mask & !exact)
+        } else {
+          which(!direct_mask & !exact & stratum == st_val)
+        }
+        if (length(pool_idx) >= 2L) {
+          z_own <- x[pool_idx]
+          lo_own <- lower[pool_idx]
+          hi_own <- upper[pool_idx]
+          ok0_own <- z_own > lo_own & z_own < hi_own
+          if (any(ok0_own)) {
+            p_ok <- pool_idx[ok0_own]
+            z0 <- z_own[ok0_own]
+            lo0 <- lo_own[ok0_own]
+            hi0 <- hi_own[ok0_own]
+            h0_own <- kernel(p_ok, z0)
+            fin0 <- is.finite(h0_own)
+            if (any(fin0)) {
+              p_ok <- p_ok[fin0]
+              z0 <- z0[fin0]
+              lo0 <- lo0[fin0]
+              hi0 <- hi0[fin0]
+              h0_own <- h0_own[fin0]
+              b_min_own <- 1e-4 * scale
+              own_z <- numeric(0)
+              own_g <- numeric(0)
+              for (d_own in c(0.0015, 0.005, 0.015, 0.04) * scale) {
+                zl <- z0 - d_own
+                zr <- z0 + d_own
+                in_l <- zl > lo0 & zl < hi0
+                in_r <- zr > lo0 & zr < hi0
+                hl <- rep(NA_real_, length(p_ok))
+                hr <- rep(NA_real_, length(p_ok))
+                if (any(in_l)) hl[in_l] <- kernel(p_ok[in_l], zl[in_l])
+                if (any(in_r)) hr[in_r] <- kernel(p_ok[in_r], zr[in_r])
+                both_ok <- in_l & in_r & is.finite(hl) & is.finite(hr)
+                if (any(both_ok)) {
+                  ib <- which(both_ok)
+                  dv <- pmin(h0_own[ib] - hl[ib], h0_own[ib] - hr[ib])
+                  hit <- which(dv > 0.6)
+                  if (length(hit)) {
+                    ih <- ib[hit]
+                    own_z <- c(own_z, z0[ih])
+                    own_g <- c(own_g, dv[hit])
+                  }
+                }
+                gl <- which(in_l & is.finite(hl) & (hl - h0_own > 1.5) &
+                              (!is.finite(lo0) | (zl - lo0) > b_min_own) &
+                              (!is.finite(hi0) | (hi0 - zl) > b_min_own))
+                if (length(gl)) {
+                  own_z <- c(own_z, zl[gl])
+                  own_g <- c(own_g, hl[gl] - h0_own[gl])
+                }
+                gr <- which(in_r & is.finite(hr) & (hr - h0_own > 1.5) &
+                              (!is.finite(lo0) | (zr - lo0) > b_min_own) &
+                              (!is.finite(hi0) | (hi0 - zr) > b_min_own))
+                if (length(gr)) {
+                  own_z <- c(own_z, zr[gr])
+                  own_g <- c(own_g, hr[gr] - h0_own[gr])
+                }
+              }
+              if (length(own_z)) {
+                record_elev(own_z, own_g, min_sep = 0.005 * scale)
+              }
+            }
+          }
+        }
         for (depth in 1:6) {
           next_segs <- list()
           split_any <- FALSE
@@ -412,28 +483,21 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                       ifelse(is.finite(sc2$max) & sc2$max > 1.5, sc2$max, -Inf)
                     )
                     cand_min <- which(is.finite(comb_score))
+                    in_sg <- if (length(elev_z_acc)) {
+                      which(is.finite(elev_z_acc) & elev_z_acc > sg$lo & elev_z_acc < sg$hi)
+                    } else integer(0)
+                    pool_z <- c(if (length(cand_min)) z_cand[cand_min],
+                                if (length(in_sg)) elev_z_acc[in_sg])
+                    pool_g <- c(if (length(cand_min)) comb_score[cand_min],
+                                if (length(in_sg)) elev_g_acc[in_sg])
                     z_try <- numeric(0)
-                    if (length(cand_min)) {
-                      ord_m <- cand_min[order(comb_score[cand_min], decreasing = TRUE)]
-                      for (jj in ord_m) {
-                        if (!length(z_try) || all(abs(z_cand[jj] - z_try) > 0.04 * sd_sg)) {
-                          z_try <- c(z_try, z_cand[jj])
-                          if (length(z_try) >= 12L) break
-                        }
-                      }
-                    }
-                    if (length(elev_z_acc)) {
-                      in_sg <- which(is.finite(elev_z_acc) & elev_z_acc > sg$lo & elev_z_acc < sg$hi)
-                      if (length(in_sg)) {
-                        ord_e <- in_sg[order(elev_g_acc[in_sg], decreasing = TRUE)]
-                        n_add <- 0L
-                        for (ee in ord_e) {
-                          ze <- elev_z_acc[ee]
-                          if (!length(z_try) || all(abs(ze - z_try) > 0.04 * sd_sg)) {
-                            z_try <- c(z_try, ze)
-                            n_add <- n_add + 1L
-                            if (n_add >= 8L) break
-                          }
+                    if (length(pool_z)) {
+                      ord_p <- order(-pool_g, pool_z)
+                      for (jj in ord_p) {
+                        zp <- pool_z[jj]
+                        if (!length(z_try) || all(abs(zp - z_try) > 0.04 * sd_sg)) {
+                          z_try <- c(z_try, zp)
+                          if (length(z_try) >= 16L) break
                         }
                       }
                     }
