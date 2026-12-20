@@ -6,6 +6,10 @@
 \alias{logml}
 \alias{error_measures}
 \alias{bt_bridge_error_measures}
+\alias{bt_format_bf}
+\alias{print.bt_bridge_result}
+\alias{print.bt_bf}
+\alias{print.bt_bf_repetitions}
 \title{Report bridge estimates and compare log marginal likelihoods}
 \description{Use fitted models, completed bridge results or natural log marginal likelihoods. Compare models on the same response and reference measure.}
 \usage{
@@ -16,6 +20,11 @@ bayes_factor(x1, x2, log = FALSE, ...)
 post_prob(x, ..., prior_prob = NULL, model_names = NULL)
 error_measures(bridge_object, ...)
 bt_bridge_error_measures(x)
+bt_format_bf(values, digits = 3L, scientific = TRUE, log = FALSE,
+  bound = NULL, na = "-", big.mark = "", decimal.mark = getOption("OutDec"))
+\method{print}{bt_bridge_result}(x, digits = NULL, ...)
+\method{print}{bt_bf}(x, digits = 3L, scientific = TRUE, ...)
+\method{print}{bt_bf_repetitions}(x, digits = 3L, scientific = TRUE, ...)
 }
 \arguments{
 \item{samples}{A BayesTools fit with a joint likelihood supplied through the remaining arguments, a domain analysis or a completed bridge.}
@@ -23,7 +32,14 @@ bt_bridge_error_measures(x)
 \item{x, x1, x2}{Completed bridge, finite numeric log evidence or a supported domain analysis.
 For \code{post_prob()}, each element of a numeric vector represents a distinct
 model. A completed bridge record represents one model across repetitions. For uncertainty measures use a sampled bridge.}
-\item{log}{Report the natural log Bayes factor.}
+\item{values}{Numeric vector of Bayes factor or log Bayes factor values to format.}
+\item{digits}{Number of decimal places for printed values.}
+\item{scientific}{Use \code{1.234 x 10^6} notation for magnitudes at least \code{1e5} (and nonzero linear Bayes factors below \code{1e-3}).}
+\item{log}{Report or format on the natural log Bayes factor scale.}
+\item{bound}{Optional character vector of bound operators such as \code{">"} or \code{"<"}.}
+\item{na}{Replacement string for missing values.}
+\item{big.mark}{Optional thousands separator for fixed-decimal formatting.}
+\item{decimal.mark}{Decimal separator character (defaults to \code{getOption("OutDec")}).}
 \item{prior_prob}{One nonnegative weight per model. The default assigns equal mass.}
 \item{model_names}{Optional names in comparison order.}
 \item{...}{Arguments to \code{\link{bt_bridge}} for a BayesTools fit, additional models for posterior probabilities, or arguments of a domain method.}

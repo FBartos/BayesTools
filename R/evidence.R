@@ -58,8 +58,29 @@ error_measures.bt_bridge_result <- function(bridge_object, ...) {
   bt_bridge_error_measures(bridge_object)
 }
 
-print.bt_bridge_result <- function(x, ...) {
-  print(x$diagnostics, row.names=FALSE, ...)
+print.bt_bridge_result <- function(x, digits = NULL, ...) {
+  dots <- list(...)
+  if (is.null(dots$row.names)) dots$row.names <- FALSE
+  tab <- x$diagnostics
+  if (!is.null(digits)) {
+    if (!is.numeric(digits) || length(digits) != 1L || !is.finite(digits) ||
+        digits != floor(digits) || digits < 0 || digits > 50) {
+      .bridge_error("Supply an integer digits count between 0 and 50.")
+    }
+    digits <- as.integer(digits)
+    na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
+    for (j in seq_along(tab)) {
+      v <- tab[[j]]
+      if (is.numeric(v) && !is.integer(v)) {
+        vr <- ifelse(is.na(v) | !is.finite(v) | abs(v) >= 1e15, v, round(v, digits))
+        vr[!is.na(vr) & vr == 0] <- 0
+        tab[[j]] <- ifelse(is.na(v), na_str, formatC(vr, format = "f", digits = digits))
+      }
+    }
+    if (is.null(dots$quote)) dots$quote <- FALSE
+    if (is.null(dots$right)) dots$right <- TRUE
+  }
+  do.call(print, c(list(tab), dots))
   invisible(x)
 }
 
@@ -82,14 +103,110 @@ bf.numeric <- bf.bt_bridge_result
 bayes_factor.bt_bridge_result <- bf.bt_bridge_result
 bayes_factor.numeric <- bf.bt_bridge_result
 
-print.bt_bf <- function(x, ...) {
-  cat(if (x$log) "Log Bayes factor" else "Bayes factor",format(x$bf,...),"\n")
+.bt_bf_print_dots <- function(dots) {
+  if (!length(dots)) return(list())
+  keys <- names(dots)
+  if (is.null(keys) || any(!nzchar(keys))) .bridge_error("Supply print options by name.")
+  if (anyDuplicated(keys)) .bridge_error("Specify each print option once.")
+  allowed <- c("quote", "right", "row.names", "max", "na.print",
+               "width", "print.gap", "zero.print", "big.mark", "decimal.mark")
+  out <- list()
+  for (i in seq_along(keys)) {
+    m <- pmatch(keys[i], allowed)
+    if (is.na(m)) .bridge_error(paste0("Unsupported print argument '", keys[i], "'."))
+    canon <- allowed[m]
+    if (canon %in% names(out)) .bridge_error(paste0("Specify '", canon, "' once."))
+    out[[canon]] <- dots[[i]]
+  }
+  out
+}
+
+bt_format_bf <- function(values, digits = 3L, scientific = TRUE, log = FALSE,
+                         bound = NULL, na = "-", big.mark = "",
+                         decimal.mark = getOption("OutDec")) {
+  if (!is.numeric(values)) .bridge_error("Supply numeric Bayes factor values.")
+  if (!is.numeric(digits) || length(digits) != 1L || !is.finite(digits) ||
+      digits != floor(digits) || digits < 0 || digits > 50) {
+    .bridge_error("Supply an integer digits count between 0 and 50.")
+  }
+  digits <- as.integer(digits)
+  if (!(isTRUE(scientific) || isFALSE(scientific))) .bridge_error("Supply TRUE or FALSE for scientific.")
+  if (!(isTRUE(log) || isFALSE(log))) .bridge_error("Supply TRUE or FALSE for log.")
+  if (!is.character(na) || length(na) != 1L || is.na(na)) .bridge_error("Supply one character string for na.")
+  if (!is.character(big.mark) || length(big.mark) != 1L || is.na(big.mark)) {
+    .bridge_error("Supply one character string for big.mark.")
+  }
+  if (!is.character(decimal.mark) || length(decimal.mark) != 1L || is.na(decimal.mark) || !nzchar(decimal.mark)) {
+    .bridge_error("Supply one nonempty character string for decimal.mark.")
+  }
+  if (!is.null(bound) && (!is.character(bound) || length(bound) != length(values))) {
+    .bridge_error("Supply one bound operator per value.")
+  }
+  if (!length(values)) return(character())
+  vapply(seq_along(values), function(i) {
+    v <- values[[i]]
+    if (is.na(v)) return(na)
+    op <- if (!is.null(bound) && !is.na(bound[[i]])) unname(bound[[i]]) else ""
+    if (!is.finite(v)) return(paste0(op, as.character(v)))
+    av <- abs(v)
+    av_r <- if (av < 1e15) round(av, digits) else av
+    use_sci <- scientific && ((av >= 1e5 || av_r >= 1e5) || (!log && av > 0 && av < 1e-3))
+    if (use_sci) {
+      parts <- strsplit(sprintf("%.*e", digits, av), "e", fixed = TRUE)[[1L]]
+      mant <- if (!identical(decimal.mark, ".")) sub(".", decimal.mark, parts[1L], fixed = TRUE) else parts[1L]
+      sign_str <- if (v < 0) "-" else ""
+      return(paste0(op, sign_str, mant, " x 10^", as.integer(parts[2L])))
+    }
+    vr <- if (av < 1e15) round(v, digits) else v
+    if (!log && v > 0 && identical(op, "<") && vr == 0) {
+      step <- 10^(-digits)
+      vr <- ceiling(v / step) * step
+    }
+    if (vr == 0) vr <- 0
+    paste0(op, formatC(vr, format = "f", digits = digits,
+                       big.mark = big.mark, decimal.mark = decimal.mark))
+  }, "")
+}
+
+print.bt_bf <- function(x, digits = 3L, scientific = TRUE, ...) {
+  dots <- .bt_bf_print_dots(list(...))
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
+  big_mark <- if (is.null(dots$big.mark)) "" else dots$big.mark
+  dec_mark <- if (is.null(dots$decimal.mark)) getOption("OutDec") else dots$decimal.mark
+  lbl <- if (isTRUE(x$log)) "log(BF10)" else "BF10"
+  models <- attr(x, "model_names", exact = TRUE)
+  ctx <- if (is.character(models) && length(models) == 2L && !anyNA(models)) {
+    paste0(" (", models[1L], " vs ", models[2L], ")")
+  } else ""
+  val <- bt_format_bf(x$bf, digits = digits, scientific = scientific,
+                      log = isTRUE(x$log), na = na_str,
+                      big.mark = big_mark, decimal.mark = dec_mark)
+  cat(lbl, ctx, " = ", val, "\n", sep = "")
   invisible(x)
 }
-print.bt_bf_repetitions <- function(x, ...) {
-  cat(if (x$log) "Log Bayes factors" else "Bayes factors","\n")
-  print(x$bf,...)
-  cat("From median log evidence",format(x$bf_median_based,...),"\n")
+print.bt_bf_repetitions <- function(x, digits = 3L, scientific = TRUE, ...) {
+  dots <- .bt_bf_print_dots(list(...))
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
+  big_mark <- if (is.null(dots$big.mark)) "" else dots$big.mark
+  dec_mark <- if (is.null(dots$decimal.mark)) getOption("OutDec") else dots$decimal.mark
+  dots$big.mark <- NULL
+  dots$decimal.mark <- NULL
+  if (is.null(dots$quote)) dots$quote <- FALSE
+  lbl <- if (isTRUE(x$log)) "log(BF10)" else "BF10"
+  models <- attr(x, "model_names", exact = TRUE)
+  ctx <- if (is.character(models) && length(models) == 2L && !anyNA(models)) {
+    paste0(" (", models[1L], " vs ", models[2L], ")")
+  } else ""
+  cat(lbl, ctx, " (", length(x$bf), " repetitions)\n", sep = "")
+  formatted <- bt_format_bf(x$bf, digits = digits, scientific = scientific,
+                            log = isTRUE(x$log), na = na_str,
+                            big.mark = big_mark, decimal.mark = dec_mark)
+  do.call(print, c(list(formatted), dots))
+  cat("Median-based ", lbl, " = ",
+      bt_format_bf(x$bf_median_based, digits = digits, scientific = scientific,
+                   log = isTRUE(x$log), na = na_str,
+                   big.mark = big_mark, decimal.mark = dec_mark),
+      "\n", sep = "")
   invisible(x)
 }
 
