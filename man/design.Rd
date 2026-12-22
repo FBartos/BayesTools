@@ -3,6 +3,8 @@
 \alias{bt_design_at}
 \alias{bt_grid}
 \alias{bt_basis}
+\alias{bt_term_id}
+\alias{bt_term_label}
 \alias{contr.orthonormal}
 \alias{contr.meandif}
 \alias{contr.independent}
@@ -21,6 +23,10 @@ bt_design_at(design, newdata, average = character())
 bt_grid(design, term)
 
 bt_basis(design)
+
+bt_term_id(term, prefix = NULL)
+
+bt_term_label(id)
 
 contr.orthonormal(n, contrasts = TRUE)
 
@@ -64,6 +70,7 @@ columns are ignored. Categorical labels must belong to the recorded levels.
 A predictor-free design needs only the requested number of rows.}
 \item{term}{A term label from \code{design$terms}, such as \code{"g"},
 \code{"x:g"} or \code{"intercept"}.}
+\item{id}{Character vector of encoded term or coefficient identifiers.}
 \item{n}{A level count (at least one for \code{contr.independent}, at least
 two for \code{contr.orthonormal} and \code{contr.meandif}), or a vector of
 factor levels.}

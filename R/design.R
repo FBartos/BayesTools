@@ -115,6 +115,25 @@ contr.meandif <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "m
 contr.orthonormal <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "orthonormal")
 contr.independent <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "independent")
 
+bt_term_id <- function(term, prefix = NULL) {
+  if (!is.character(term) || anyNA(term)) {
+    .design_stop("Supply character term names.")
+  }
+  encoded <- gsub(":", "__xXx__", term, fixed = TRUE)
+  if (is.null(prefix)) return(encoded)
+  if (!is.character(prefix) || length(prefix) != 1L || is.na(prefix) || !.design_names(prefix)) {
+    .design_stop("Supply a valid single prefix.")
+  }
+  paste0(prefix, "_", encoded)
+}
+
+bt_term_label <- function(id) {
+  if (!is.character(id) || anyNA(id)) {
+    .design_stop("Supply character term identifiers.")
+  }
+  gsub("__xXx__", ":", id, fixed = TRUE)
+}
+
 .design_layout <- function(spec, codes, prefix, positions = NULL) {
 
   blocks <- lapply(seq_along(spec$parts), function(j) {
@@ -132,7 +151,7 @@ contr.independent <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts
   })
   widths <- vapply(blocks, nrow, integer(1))
   terms <- rep(spec$labels, widths)
-  ids <- paste0(prefix, "_", gsub(":", "__xXx__", terms, fixed = TRUE))
+  ids <- bt_term_id(terms, prefix)
   multi <- rep(widths > 1L, widths)
   ids[multi] <- paste0(ids[multi], "[", sequence(widths)[multi], "]")
   if (anyDuplicated(ids)) .design_stop("Several terms resolve to the same coefficient ID.")

@@ -60,19 +60,50 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
 
 # Expand explicit term assignments before resolving one optional catch-all
 # shrinkage group. Unrelated scalar model parameters retain their own names.
-bt_expand_priors <- function(design, priors) .expand_priors(design, priors)
+# When expanded = TRUE, keys are already resolved coefficient/parameter IDs.
+bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expanded = FALSE)
 
-.expand_priors <- function(design, priors, extra = character()) {
+.expand_priors <- function(design, priors, extra = character(), expanded = FALSE, context_keys = NULL) {
   .design_check(design)
   if (!is.list(priors) || !.valid_ids(names(priors))) .structured_stop("Name each prior or group once.")
+  if (isTRUE(expanded)) {
+    for (key in names(priors)) {
+      if (!inherits(priors[[key]], "bt_law")) .structured_stop(paste("Invalid prior for", key))
+    }
+    return(priors)
+  }
   wanted <- unique(design$terms)
+  keys <- names(priors)
+  ref_keys <- if (is.null(context_keys)) keys else union(keys, context_keys)
   out <- list()
   default <- NULL
-  for (key in names(priors)) {
+  for (key in keys) {
     law <- priors[[key]]
     if (!inherits(law, "bt_law")) .structured_stop(paste("Invalid prior for", key))
     ids <- key
-    if (key %in% wanted) {
+    is_term <- key %in% wanted
+    # Resolve naming convention jointly across priors, nulls, and extra/scale IDs
+    # when a key is both a declared term name (e.g., predictor "mu_x" or "log_tau_x")
+    # and an expanded coefficient or scale ID.
+    if (is_term && (key %in% design$ids || key %in% extra)) {
+      own_ids <- design$ids[design$terms == key]
+      has_own <- all(own_ids %in% ref_keys)
+      if (key %in% extra && !(key %in% design$ids)) {
+        if (has_own) is_term <- FALSE
+      } else {
+        owner_term <- design$terms[match(key, design$ids)]
+        has_owner <- owner_term %in% ref_keys
+        if (has_own && !has_owner) {
+          is_term <- FALSE
+        } else if (!has_own && !has_owner) {
+          .structured_stop(paste0(
+            "Ambiguous prior key '", key,
+            "' matches both a term and an expanded coefficient ID. Supply expanded = TRUE or explicit per-term keys."
+          ))
+        }
+      }
+    }
+    if (is_term) {
       ids <- design$ids[design$terms == key]
     } else if (!key %in% c(design$ids, extra) && identical(law$distribution, "regularized") &&
                is.null(law$factor_law)) {

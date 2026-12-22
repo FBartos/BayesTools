@@ -70,13 +70,16 @@ bt_basis_inputs <- function(model, draws) {
 # A design has one owner. The compiler and prediction both use its exact
 # columns, even when JAGS needs different internal identifiers.
 bt_regression <- function(design, likelihood, data, priors, nulls = list(), derived = character(),
-                          scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL, aliases = NULL) {
+                          scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
+                          aliases = NULL, expanded = FALSE) {
   .design_check(design)
+  if (!isTRUE(expanded) && !isFALSE(expanded)) .model_stop("Supply TRUE or FALSE for 'expanded'.")
   if (!is.null(scale) && !is.null(component_scales)) .model_stop("Choose a common or component-specific SD.")
   .check_component_scales(component_scales, nrow(design$matrix), priors)
   extra <- c(scale$ids, unlist(lapply(component_scales, function(root) root$ids), use.names = FALSE))
-  priors <- .expand_priors(design, priors, extra)
-  if (length(nulls)) nulls <- .expand_priors(design, nulls, extra)
+  all_keys <- union(names(priors), names(nulls))
+  priors <- .expand_priors(design, priors, extra, expanded = expanded, context_keys = all_keys)
+  if (length(nulls)) nulls <- .expand_priors(design, nulls, extra, expanded = expanded, context_keys = all_keys)
   # A second use of an existing coordinate has one law and one stochastic
   # node. Only a fixed-effect source can own an additional scalar alias.
   if (!is.null(aliases)) {

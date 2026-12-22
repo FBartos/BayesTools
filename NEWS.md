@@ -14,4 +14,4 @@
 - Evaluate bridge evidence directly from continuous posterior draws with a full log density.
 - Declare scalar mixtures, inclusion probabilities and explained-variance budgets.
 - Use frequency-weighted design moments and summarize weighted sample populations.
-- Prepare and render domain plots through common generics.
+- Prepare and render domain plots through a shared declarative plotting core (`bt_plot_spec()`, `bt_pretty_axes()`, `combine_plots()`, `bt_plot_collection()`, `theme_bayestools()`, and `bt_law_info()`).

@@ -1,5 +1,5 @@
 # Shared native density utilities exposed across BayesTools and domain packages.
-bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = stats::bw.nrd0(x)) {
+bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = NULL) {
   if (!is.numeric(x) || !length(x) || any(!is.finite(x))) {
     .model_stop("Supply finite numeric draws for KDE evaluation.")
   }
@@ -8,6 +8,12 @@ bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = stats::bw.nrd0
   }
   if (!is.numeric(bounds) || length(bounds) != 2L || anyNA(bounds) || bounds[1L] >= bounds[2L]) {
     .model_stop("Supply ordered lower and upper support bounds.")
+  }
+  if (is.null(bw)) {
+    if (length(x) < 2L) {
+      .model_stop("Automatic KDE bandwidth requires at least two finite draws.")
+    }
+    bw <- stats::bw.nrd0(x)
   }
   if (!is.numeric(bw) || length(bw) != 1L || !is.finite(bw) || bw <= 0) {
     .model_stop("Supply a positive finite KDE bandwidth.")

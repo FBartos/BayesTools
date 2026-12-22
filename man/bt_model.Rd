@@ -20,7 +20,8 @@ bt_model(syntax, data, priors, nodes = names(priors), groups = names(priors), nu
     derived = character())
 
 bt_regression(design, likelihood, data, priors, nulls = list(), derived = character(),
-    scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL, aliases = NULL)
+    scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
+    aliases = NULL, expanded = FALSE)
 
 bt_fit(model, ..., samplers = NULL)
 
@@ -73,6 +74,7 @@ its slope coordinates, and a distinct group \code{prefix}. Supply
 order, or \code{character()} for a constant scale.}
 \item{scale}{Optional aligned design for a natural SD times an exponential predictor.}
 \item{aliases}{Optional named character vector mapping additional scalar nodes to ungated regression coefficients. Each alias shares its source's law, sampled value and bridge coordinate.}
+\item{expanded}{Logical; if \code{TRUE}, \code{priors} and \code{nulls} are already keyed by resolved coefficient and parameter IDs rather than formula term names.}
 \item{auxiliary_charts}{Optional named list for sampling a standard
 normal auxiliary in centered coordinates. Each entry gives the scalar
 JAGS names \code{node} for the sampled value, \code{mean} for its center

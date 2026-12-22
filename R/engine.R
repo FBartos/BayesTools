@@ -2,7 +2,49 @@
 # terminal RNG states together identify the input to the next transaction.
 .engine_error <- function(message, kind = "request") {
   stop(errorCondition(message, class = c(paste0("bt_engine_", kind, "_error"),
-                                         "bt_engine_error"), call = NULL))
+                                         "bt_engine_error", "bt_error"), call = NULL))
+}
+
+.engine_worker_init <- function(paths) {
+  .libPaths(paths)
+  loadNamespace("BayesTools")
+  loadNamespace("rjags")
+  list(
+    BayesTools = as.character(getNamespaceVersion("BayesTools")),
+    rjags = as.character(getNamespaceVersion("rjags")),
+    jags = as.character(rjags::jags.version())
+  )
+}
+environment(.engine_worker_init) <- baseenv()
+
+.engine_adaptive_stepper <- function(initial = 25L) {
+  next_raw_step <- as.integer(initial)
+  list(
+    update = function(actual_raw, dt, unit = 1L, target_sec = 2.0) {
+      if (actual_raw <= 0L) return(next_raw_step)
+      cap <- as.integer(min(as.double(.Machine$integer.max),
+                            as.double(max(1L, next_raw_step)) * 4))
+      full_raw <- max(as.double(unit), floor(as.double(next_raw_step) / unit) * unit)
+      is_full <- as.double(actual_raw) >= full_raw
+      if (is.finite(dt) && dt >= 0.02) {
+        est <- max(1L, as.integer(round(actual_raw * target_sec / dt)))
+        if (dt > target_sec) {
+          next_raw_step <<- min(est, actual_raw)
+        } else if (is_full) {
+          next_raw_step <<- min(est, cap)
+        } else {
+          tail_cap <- as.integer(min(as.double(cap), as.double(actual_raw) * 4))
+          next_raw_step <<- min(est, max(next_raw_step, tail_cap))
+        }
+      } else if (is_full) {
+        next_raw_step <<- cap
+      }
+      next_raw_step
+    },
+    init = function(total_raw) {
+      max(1, min(total_raw, as.double(max(1L, next_raw_step))))
+    }
+  )
 }
 
 .engine_count <- function(x, name, minimum = 0L) {
@@ -238,31 +280,9 @@
     cat(sess$output)
   }
 
-  next_raw_step <- 25L
-  update_adaptive_state <- function(actual_raw, dt, unit = 1L, target_sec = 2.0) {
-    if (actual_raw <= 0L) return(next_raw_step)
-    cap <- as.integer(min(as.double(.Machine$integer.max),
-                          as.double(max(1L, next_raw_step)) * 4))
-    full_raw <- max(as.double(unit), floor(as.double(next_raw_step) / unit) * unit)
-    is_full <- as.double(actual_raw) >= full_raw
-    if (is.finite(dt) && dt >= 0.02) {
-      est <- max(1L, as.integer(round(actual_raw * target_sec / dt)))
-      if (dt > target_sec) {
-        next_raw_step <<- min(est, actual_raw)
-      } else if (is_full) {
-        next_raw_step <<- min(est, cap)
-      } else {
-        tail_cap <- as.integer(min(as.double(cap), as.double(actual_raw) * 4))
-        next_raw_step <<- min(est, max(next_raw_step, tail_cap))
-      }
-    } else if (is_full) {
-      next_raw_step <<- cap
-    }
-    next_raw_step
-  }
-  init_adaptive_raw <- function(total_raw) {
-    max(1, min(total_raw, as.double(max(1L, next_raw_step))))
-  }
+  stepper <- .engine_adaptive_stepper(25L)
+  update_adaptive_state <- stepper$update
+  init_adaptive_raw <- stepper$init
 
   run_chunks <- function(total_iter, label) {
     if (total_iter <= 0L) return(invisible(NULL))
@@ -391,31 +411,9 @@
         warning = function(w) .engine_error(conditionMessage(w), "monitor")
       )
     } else {
-      next_raw_step <- 25L
-      update_state <- function(actual_raw, dt, unit = 1L, target_sec = 2.0) {
-        if (actual_raw <= 0L) return(next_raw_step)
-        cap <- as.integer(min(as.double(.Machine$integer.max),
-                              as.double(max(1L, next_raw_step)) * 4))
-        full_raw <- max(as.double(unit), floor(as.double(next_raw_step) / unit) * unit)
-        is_full <- as.double(actual_raw) >= full_raw
-        if (is.finite(dt) && dt >= 0.02) {
-          est <- max(1L, as.integer(round(actual_raw * target_sec / dt)))
-          if (dt > target_sec) {
-            next_raw_step <<- min(est, actual_raw)
-          } else if (is_full) {
-            next_raw_step <<- min(est, cap)
-          } else {
-            tail_cap <- as.integer(min(as.double(cap), as.double(actual_raw) * 4))
-            next_raw_step <<- min(est, max(next_raw_step, tail_cap))
-          }
-        } else if (is_full) {
-          next_raw_step <<- cap
-        }
-        next_raw_step
-      }
-      init_raw <- function(total_raw) {
-        max(1, min(total_raw, as.double(max(1L, next_raw_step))))
-      }
+      stepper <- .engine_adaptive_stepper(25L)
+      update_state <- stepper$update
+      init_raw <- stepper$init
       adapt_total <- as.integer(adapt * thin)
       if (adapt_total > 0L) {
         chunk <- as.integer(init_raw(as.double(adapt_total)))
@@ -561,7 +559,20 @@
   on.exit(parallel::stopCluster(workers), add = TRUE)
   abort_file <- tempfile("bt_abort_")
   on.exit(unlink(abort_file), add = TRUE)
-  parallel::clusterCall(workers, function(paths) { .libPaths(paths); NULL }, .libPaths())
+  worker_versions <- parallel::clusterCall(workers, .engine_worker_init, .libPaths())
+  expected_bt <- as.character(getNamespaceVersion("BayesTools"))
+  expected_rjags <- as.character(getNamespaceVersion("rjags"))
+  expected_jags <- as.character(rjags::jags.version())
+  for (wv in worker_versions) {
+    if (!identical(wv$BayesTools, expected_bt) ||
+        !identical(wv$rjags, expected_rjags) ||
+        !identical(wv$jags, expected_jags)) {
+      .engine_error(sprintf(
+        "PSOCK worker loaded mismatched backend versions (BayesTools %s vs %s, rjags %s vs %s, JAGS %s vs %s).",
+        wv$BayesTools, expected_bt, wv$rjags, expected_rjags, wv$jags, expected_jags
+      ), "backend")
+    }
+  }
   if (length(modules)) parallel::clusterCall(workers, .load_jags_packages, modules)
   if (!is.null(module_control)) {
     parallel::clusterApply(workers, states, module_control$begin, module_control$config, count)

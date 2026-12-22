@@ -5,6 +5,7 @@ marginal_means <- function(object, ...) UseMethod("marginal_means")
 summary_models <- function(object, ...) UseMethod("summary_models")
 log_lik <- function(object, ...) UseMethod("log_lik")
 dffits <- function(model, ...) UseMethod("dffits")
+covratio <- function(model, ...) UseMethod("covratio")
 plot_models <- function(x, ...) UseMethod("plot_models")
 plot_diagnostic <- function(x, ...) UseMethod("plot_diagnostic")
 plot_diagnostic_density <- function(x, ...) UseMethod("plot_diagnostic_density")
@@ -17,3 +18,4 @@ diagnostics_autocorrelation <- function(fit, ...) UseMethod("diagnostics_autocor
 
 # Keep ordinary regression diagnostics available when this package is attached.
 dffits.default <- function(model, ...) stats::dffits(model, ...)
+covratio.default <- function(model, ...) stats::covratio(model, ...)

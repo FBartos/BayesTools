@@ -3,7 +3,7 @@
 
 .law_error <- function(message, class = "BayesTools_invalid_law") {
   stop(errorCondition(message, class = unique(c(class, "BayesTools_invalid_law",
-    "BayesTools_law_error", "BayesTools_prior_input")), call = NULL))
+    "BayesTools_law_error", "BayesTools_prior_input", "bt_error")), call = NULL))
 }
 
 .law_number <- function(x) {

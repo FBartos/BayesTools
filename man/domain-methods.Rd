@@ -4,6 +4,7 @@
 \alias{summary_models}
 \alias{log_lik}
 \alias{dffits}
+\alias{covratio}
 \alias{plot_models}
 \alias{plot_diagnostic}
 \alias{plot_diagnostic_density}
@@ -23,6 +24,7 @@ marginal_means(object, ...)
 summary_models(object, ...)
 log_lik(object, ...)
 dffits(model, ...)
+covratio(model, ...)
 plot_models(x, ...)
 plot_diagnostic(x, ...)
 plot_diagnostic_density(x, ...)
