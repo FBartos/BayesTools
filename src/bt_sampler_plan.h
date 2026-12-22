@@ -309,6 +309,7 @@ struct GaussianPlanData {
 // half scales.
 struct BudgetUnitRefs {
   int cell = -1;                   // the scale of a normal coefficient whose variance is the fixed half
+  int term = -1;                   // the unit of normal coefficients with this coefficient
   int share = -1;
   int gate = -1;
   int table_bit = -1;

@@ -697,6 +697,11 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
         throw std::runtime_error("Invalid scale of a coefficient");
       }
       out->units[scale.unit].cell = static_cast<int>(k);
+      for (std::size_t i = 0; i < out->normal.units.size(); ++i) {
+        const std::vector<std::size_t>& unit = out->normal.units[i].columns;
+        if (std::find(unit.begin(), unit.end(), own.columns[0]) != unit.end()) out->units[scale.unit].term = static_cast<int>(i);
+      }
+      if (out->units[scale.unit].term < 0) throw std::runtime_error("Invalid scale of a coefficient");
       out->prior.units[scale.unit].columns.assign(1, out->normal.columns[own.columns[0]].at);
       varied.push_back(own.columns[0]);
     }

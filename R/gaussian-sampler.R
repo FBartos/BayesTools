@@ -30,7 +30,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   group$shared <- function(node) if (node %in% group$nodes) match(node, group$nodes) else group$add(node)
   # The position of a coordinate with a direct prior, and this prior
   group$claim <- function(id, gate = NULL) {
-    node <- if (is.null(gate)) model$bindings[id] else names(Filter(function(s) identical(s$id, id) && !is.null(s$law), model$sites))
+    transformed <- inherits(model$priors[[id]], "bt_correlation")
+    node <- if (is.null(gate)) paste0(model$bindings[id], if (transformed) "Primitive") else names(Filter(function(s) identical(s$id, id) && !is.null(s$law), model$sites))
     site <- if (length(node) == 1L && !is.na(node)) model$sites[[node]]
     if (is.null(site) || !identical(site$id, id) || !identical(site$gate, gate) || site$node %in% group$nodes) {
       fail(paste("Coordinate", id, "must have one direct prior."))
@@ -160,10 +161,12 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   out <- lapply(stats::setNames(nm = names(correlations)), function(id) {
     entries <- correlations[[id]]
     law <- model$priors[[id]]
+    if (inherits(law, "bt_correlation")) law <- law$parameters$base
     unit <- which(vapply(units, function(u) all(entries %in% u$loadings), NA))
     own <- which(vapply(spreads, function(s) any(entries %in% s$loadings), NA))
     covered <- all(entries %in% unlist(lapply(spreads[own], `[[`, "loadings"))) && all(unlist(lapply(spreads[own], `[[`, "loadings")) %in% entries)
-    if (!sd || inherits(law, "structured_law") || !.direct_site(law) || id %in% names(model$nulls) || !(length(unit) || covered)) return(NULL)
+    if (!sd || inherits(law, "structured_law") || !.direct_site(law) || id %in% c(names(model$nulls), names(model$logit_nodes)) ||
+        !(length(unit) || covered)) return(NULL)
     list(at = group$claim(id)$at, size = as.integer(size(entries)), loadings = as.integer(entries),
          unit = if (length(unit)) unit else 0L, spreads = if (length(unit)) integer() else unname(own))
   })
@@ -300,6 +303,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     gram <- full
   }
   columns <- c(.sampler_columns(model, own, at), list(sd = as.numeric(sd), mean = as.numeric(mean), innovation = innovation))
+  # The budget states the design columns of its coordinates.
+  columns$column[match(vapply(cells, `[[`, "", "id"), ids)] <- vapply(cells, `[[`, 0L, "column")
   list(ids = ids, plan = list(columns = columns, units = units, scales = scales,
                                gram = if (any(gram[upper.tri(gram)] != 0) || any(diag(gram) != 1)) as.numeric(gram) else numeric()))
 }

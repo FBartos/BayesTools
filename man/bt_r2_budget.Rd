@@ -21,7 +21,7 @@ bt_r2_sampler(model, budget,
 bt_r2_states(budget, events)
 
 bt_r2_atoms(model, budget, events, leaves = seq_len(nrow(budget$leaves)),
-  quantity = "r2", weights = NULL)
+  quantity = "r2", weights = NULL, shares = list())
 
 bt_r2_law(model, budget, leaves = seq_len(nrow(budget$leaves)),
   quantity = "r2", conditional = FALSE, weights = NULL, scale = 1,

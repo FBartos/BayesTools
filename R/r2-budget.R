@@ -90,8 +90,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     }
   }
   for (i in which(is.na(leaves$block) & leaves$probability < 1)) {
-    square <- paste0("coefficient", columns[[leaves$unit[i]]], "^2", collapse = " + ")
-    leaves$open[i] <- if (gated[i]) program$define(paste0("1 - equals(", square, ", 0)")) else "0"
+    leaves$open[i] <- if (gated[i]) program$define(paste("1 -", .r2_zero(columns[[leaves$unit[i]]]))) else "0"
   }
 
   # The variance of an open leaf is its share of the total, or of the total
@@ -109,7 +108,8 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
       included[i] <- c(paste(leaves$part[i[1L]], "*", use[[unit]]), rep(NA, length(i) - 1L))
     }
     retained <- program$define(paste(included[!is.na(included)], collapse = " + "))
-    variance <- program$define(sprintf("%s / (%s + equals(%s, 0))", variance, retained, retained))
+    # The sum can be tiny. Count the open leaves to find an empty model.
+    variance <- program$define(sprintf("%s / (%s + equals(%s, 0))", variance, retained, paste(leaves$open, collapse = " + ")))
   }
   for (i in seq_len(nrow(leaves))) {
     leaves$amount[i] <- leaves$variance[i] <- program$define(paste(variance, "*", leaves$share[i]))
@@ -164,6 +164,11 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   })
 }
 
+# Whether all coordinates of a term are zero, as an expression. JAGS compares
+# numbers with an absolute tolerance of about 4e-15, which ordinary draws of a
+# coordinate and small shares of a total can reach.
+.r2_zero <- function(columns) sprintf("equals(1e150 * (%s), 0)", paste0("abs(coefficient", columns, ")", collapse = " + "))
+
 # The coordinates of one term of a budget. Returns the coefficients of its
 # design columns, in units of 'scale', a number or the name of a node.
 bt_r2_coefficients <- function(program, budget, term, scale = 1) {
@@ -182,7 +187,7 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
     # A closed term has a zero vector. Define its contribution as zero,
     # without dividing by zero or changing any nonzero direction.
     square <- program$define(paste0(z, "^2", collapse = "+"))
-    norm <- program$define(sprintf("sqrt(%s + equals(%s,0))", square, square))
+    norm <- program$define(sprintf("sqrt(%s + %s)", square, .r2_zero(j)))
     return(vapply(seq_along(j), function(i) {
       raw <- paste(sprintf("(%.17g)*%s", basis$map[i, ], z), collapse = "+")
       program$define(sprintf("%s * sqrt(%s) * (%s) / %s", scale, amount, raw, norm))
@@ -449,8 +454,10 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
 # Whether each configuration of the gates fixes a quantity of the budget. A
 # closed quantity is zero. A fixed total also fixes the quantity when the
 # included leaves have fixed shares of it, for example when the only included
-# term has the whole total.
-bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leaves)), quantity = "r2", weights = NULL) {
+# term has the whole total. 'shares' are further shares within a leaf, as in
+# bt_r2_law().
+bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leaves)), quantity = "r2", weights = NULL,
+                        shares = list()) {
   dimension <- 1L
   if (quantity == "coefficient") {
     contrast <- .r2_contrast(budget, weights)
@@ -460,7 +467,8 @@ bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leav
   states <- bt_r2_states(budget, events)
   closed <- rowSums(states[, leaves, drop = FALSE]) == 0
   law <- model$priors[[budget$total]]
-  if (law$distribution != "point" || (quantity == "coefficient" && (dimension > 1L || budget$kernel != "exact"))) return(closed)
+  varies <- any(vapply(shares, function(share) share$distribution != "point", NA))
+  if (law$distribution != "point" || varies || (quantity == "coefficient" && (dimension > 1L || budget$kernel != "exact"))) return(closed)
   table <- budget$leaves
   split <- budget$declaration$share
   # The fraction of a unit's variance in some of its leaves, NA when it varies

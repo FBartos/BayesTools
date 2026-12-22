@@ -195,25 +195,8 @@ test_that("budget updates sample wide and concentrated priors without data", {
   }
 })
 
-sampler_model <- function() {
-  set.seed(3)
-  d <- data.frame(x1 = stats::rnorm(40), x4 = stats::rnorm(40), f = factor(rep_len(c("a", "b", "c"), 40)))
-  d$x2 <- .8 * d$x1 + .6 * stats::rnorm(40)
-  d$x3 <- stats::rnorm(40)
-  y <- .4 * d$x1 + .3 * (d$f == "b") + 1.3 * stats::rnorm(40) + .5
-  design <- bt_design(~ x1 + x2 + x3 + x4 + f, d, contrast = c(f = "orthonormal"))
-  unit <- function(law) { attr(law, "multiply_by") <- "sigma"; law }
-  zero <- function(weight) prior("point", list(0), prior_weights = weight)
-  shrink <- unit(prior_regularized("lasso", prior("cauchy", list(0, .5), list(0, Inf)), terms = c("x1", "x2")))
-  factor <- unit(prior_factor("mcauchy", list(0, .5), contrast = "orthonormal"))
-  priors <- list(prior("t", list(0, 2, 3)), shrink, shrink, unit(prior("normal", list(0, .5), list(-.3, 2))), prior("laplace", list(.3, .3)), factor, factor)
-  nulls <- stats::setNames(list(zero(1), zero(2), zero(1), zero(1)), design$ids[c(2, 5, 6, 7)])
-  bt_regression(design, character(), list(), c(stats::setNames(priors, design$ids), list(sigma = prior("invgamma", list(3, 3)))),
-                nulls, gaussian = list(likelihood = bt_gaussian(design, y), sd = "sigma"))
-}
-
 test_that("coefficients with their own priors join the sampler", {
-  model <- sampler_model()
+  model <- sampler_case()$model
   joint <- bt_gaussian_sampler(model, sd = "sigma")
   expect_setequal(joint$nodes, c("coefficient1", "bton5", "bsZ1C1", "bsZ2C1", "bsZ3C1", "bsZ3C2", "bsLocal1", "bsLocal2", "bsGlobal1",
                                  "bt_precision_bsGlobal3", unname(model$gates), "coefficient4", "bt_recip_sigma"))
@@ -270,11 +253,11 @@ test_that("a correlation joins the residual SD and the SDs of its block", {
   design <- bt_design(~ x, d, scale = FALSE)
   slope <- prior("normal", list(0, .5))
   attr(slope, "multiply_by") <- "sigma"
-  build <- function(nulls) bt_regression(design, character(), list(),
+  build <- function(nulls, correlation = prior("uniform", list(-1, 1))) bt_regression(design, character(), list(),
     c(stats::setNames(list(prior("point", list(0)), slope), design$ids),
-      list(tau = prior("normal", list(0, 1), list(0, Inf)), rho = prior("uniform", list(-1, 1)), sigma = prior("lognormal", list(0, .5)))),
+      list(tau = prior("normal", list(0, 1), list(0, Inf)), rho = correlation, sigma = prior("lognormal", list(0, .5)))),
     nulls, gaussian = list(likelihood = bt_gaussian(design, y, random = list(g = list(Z = diag(2)[rep(1:2, 14), ], group = group))),
-                           sd = "sigma", loadings = list(g = matrix(c("tau/sigma", "tau/sigma*rho", "0", "tau/sigma*sqrt(1-rho*rho)"), 2))))
+                           sd = "sigma", loadings = list(g = matrix(c("tau/sigma", "rho*tau/sigma", "0", "tau/sigma*sqrt(1-rho*rho)"), 2))))
   model <- build(list(tau = prior("point", list(0))))
   loadings <- list(tau = list(entries = 1:3))
   declare <- function(..., of = model) bt_gaussian_sampler(of, loadings = loadings, ...)
@@ -284,6 +267,7 @@ test_that("a correlation joins the residual SD and the SDs of its block", {
   # It stays separate without the residual SD or an SD of its block.
   expect_length(declare(correlations = list(rho = 1:3))$correlations, 0)
   expect_length(bt_gaussian_sampler(model, sd = "sigma", correlations = list(rho = 1:3))$correlations, 0)
+  expect_length(declare(sd = "sigma", correlations = list(rho = 1:3), of = build(list(), prior("beta", list(.4, 2))))$correlations, 0)
   bad <- "BayesTools_sampler_declaration_error"
   expect_error(declare(sd = "sigma", correlations = list(rho = 1:2)), class = bad)
   expect_error(declare(sd = "sigma", correlations = list(other = 1:3)), class = bad)
@@ -305,14 +289,15 @@ test_that("a correlation joins the residual SD and the SDs of its block", {
   for (gated in c(TRUE, FALSE)) {
     fit <- if (gated) bt_fit(model, chains = 2, sample = 20000, burnin = 500, adapt = 500, seed = 4, silent = TRUE,
                              samplers = list(gates = TRUE, blocks = TRUE, gaussian = joint)) else {
-      always <- build(list())
+      # The coordinate of this correlation is its Fisher transformation.
+      always <- build(list(), .correlation_law(prior("normal", list(0, .7)), "fisher_z", -1))
       bt_fit(always, chains = 2, sample = 20000, burnin = 500, adapt = 500, seed = 4, silent = TRUE,
              samplers = list(blocks = TRUE, gaussian = declare(sd = "sigma", correlations = list(rho = 1:3), of = always)))
     }
     draws <- as.matrix(fit$population)
     values <- function(s, t, r) cbind(log(s), log(s)^2, t, t^2, r, r^2, r * t, r * log(s), t == 0)
     x <- cbind(values(draws[, "sigma"], draws[, "tau"], draws[, "rho"]), draws[, design$ids[2]] * draws[, "sigma"])
-    keep <- weight * (gated | at$t > 0)
+    keep <- weight * (if (gated) 1 else (at$t > 0) * stats::dnorm(atanh(at$r), 0, .7) / (1 - at$r^2))
     exact <- colSums(keep * cbind(values(at$s, at$t, at$r), center)) / sum(keep)
     batch <- rowsum(unname(x), rep(1:40, each = 1000)) / 1000
     expect_lt(max(abs(colMeans(x) - exact) / (apply(batch, 2, stats::sd) / sqrt(40) + 1e-4)), 4.5)

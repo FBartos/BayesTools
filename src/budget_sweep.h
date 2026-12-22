@@ -708,6 +708,9 @@ double independent(Density&& density, double x, double start, double curvature, 
 template<class RNG>
 void rescale(const Prior& prior, State& s, Quadratic& lik, RNG& rng) {
   const std::size_t p = lik.p, k = prior.units.size();
+  bool any = false;
+  for (std::size_t j = 0; j < k; ++j) any = any || prior.units[j].fixed || !s.random_open[j];
+  if (!any) return;
   std::vector<char> own(p, 0);
   for (std::size_t j = 0; j < k; ++j) if (s.open[j]) for (std::size_t c : prior.units[j].columns) own[c] = 1;
   double linear = 0., curvature = 0.;

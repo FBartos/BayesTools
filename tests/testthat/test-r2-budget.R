@@ -136,6 +136,9 @@ test_that("a fixed total fixes the quantities of some configurations", {
       expect_identical(unname(atoms(i)), fixed(function(d) rowSums(d$variance[, i, drop = FALSE]) / (1 + rowSums(d$variance))))
     }
     expect_identical(unname(atoms(4L, "sd")), fixed(function(d) d$variance[, 4]))
+    # A level that has a varying part of the leaf is fixed only at zero.
+    expect_identical(unname(atoms(4L, "sd", shares = list(point(.5)))), unname(atoms(4L, "sd")))
+    expect_identical(unname(atoms(4L, "sd", shares = list(prior("beta", list(1, 2))))), unname(!states[, 4]))
     weights <- stats::setNames(1, case$design$ids[2])
     expect_identical(unname(atoms(quantity = "coefficient", weights = weights)), fixed(function(d) d$b))
     weights <- stats::setNames(1, case$design$ids[3])
@@ -206,10 +209,25 @@ test_that("a coordinate that never moves is found on its sampling scale", {
   expect_identical(frozen(model$logit_nodes[["share"]]), "share")
 })
 
+test_that("tiny coordinates and shares are not zeros", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 1, -1, 1), z = c(-1, -1, 1, 1)), scale = FALSE)
+  p <- bt_program()
+  budget <- bt_r2_budget(p, bt_r2(concentration = .25, inclusion = .5, gate_action = "redistribute"), design, c(x = .5, z = .5))
+  coefficients <- c(bt_r2_coefficients(p, budget, "x"), bt_r2_coefficients(p, budget, "z"))
+  env <- list2env(list(coefficient2 = c(1e-9, 1, 0, 0), coefficient3 = c(1, 0, 1, 0), budgetTotal = .5, amount1 = c(1, 1e-20, 1, 1), amount2 = 1),
+                  parent = baseenv())
+  # The comparison of JAGS has this tolerance.
+  env$equals <- function(x, y) as.numeric(abs(x - y) <= 16 * .Machine$double.eps)
+  for (id in names(p$expressions)) env[[id]] <- eval(p$expressions[[id]], env)
+  expect_equal(unname(vapply(coefficients, function(id) env[[id]], numeric(4))), cbind(c(sqrt(.5), 1, 0, 0), c(sqrt(.5), 0, 1, 0)))
+})
+
 test_that("the compiled budget joins the sampler", {
   skip_if_not_installed("rjags")
+  # With small concentrations the open leaves can have a tiny share.
   for (action in c("remove", "redistribute")) {
-    case <- budget_model(bt_r2(inclusion = list(x = .5, "x | g" = .5, "1 | h" = .5), gate_action = action), terms = c(x = .5, f = 1))
+    case <- budget_model(bt_r2(concentration = if (action == "remove") 1 else .25, inclusion = list(x = .5, "x | g" = .5, "1 | h" = .5),
+                               gate_action = action), terms = c(x = .5, f = 1))
     parts <- bt_r2_sampler(case$model, case$budget, list(NULL, NULL, 1L, 3L, 4L))
     expect_same_posterior(case$model, bt_gaussian_sampler(case$model, budget = parts, sd = "sigma",
                                                           coefficients = stats::setNames(list(1), case$design$ids[1])))
@@ -277,22 +295,33 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
   # A factor and a sparse allocation against separate updates
   for (kernel in c("normal", "laplace")) {
     case <- budget_model(bt_r2(kernel = kernel, concentration = .4, inclusion = list(f = .5)), FALSE, c(x = 1, f = .5))
-    expect_same_posterior(case$model, bt_gaussian_sampler(case$model, budget = bt_r2_sampler(case$model, case$budget), sd = "sigma",
-                                                          coefficients = stats::setNames(list(1), case$design$ids[1])))
+    parts <- bt_r2_sampler(case$model, case$budget)
+    declare <- function(parts) bt_gaussian_sampler(case$model, budget = parts, sd = "sigma", coefficients = stats::setNames(list(1), case$design$ids[1]))
+    expect_same_posterior(case$model, declare(parts))
+    # The declaration, not the name of a coordinate, states its design column.
+    parts$units[[1L]]$columns <- 3L
+    parts$units[[2L]]$columns <- 2L
+    expect_identical(declare(parts)$plan$normal$columns$column, c(1L, 3L, 2L, 4L))
   }
-  # Binomial data, for which half of the updates start from an approximation
+  # Binomial data, for which half of the updates start from an approximation.
+  # The gates exclude the model with both terms, one of which has two parts.
+  d$f <- factor(rep(c("a", "b", "c"), each = 8))
+  design <- bt_design(~ x + f, d, scale = FALSE)
   trials <- rep(c(2, 5, 9), 8)
   successes <- stats::rbinom(24, trials, stats::plogis(-1 + .6 * d$x))
-  p <- bt_program()
-  budget <- bt_r2_budget(p, bt_r2(kernel = "laplace", inclusion = .5, gate_action = "redistribute"), design, c(x = .5, z = .5))
-  p$primitive("intercept", prior("normal", list(0, 2)))
-  coefficients <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x"), bt_r2_coefficients(p, budget, "z"))
-  model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls,
-    gaussian = list(likelihood = bt_binomial(design, successes, trials), coefficients = coefficients, effects = character(),
-      replay = sprintf("for (i in 1:N) { y[i] ~ dbin(ilogit(%s * X[i,1] + %s * X[i,2] + %s * X[i,3]), trials[i]) }",
-                       coefficients[1], coefficients[2], coefficients[3]), replay_data = list(y = successes, trials = trials)))
-  expect_same_posterior(model, bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budget),
-                                                   coefficients = stats::setNames(list(1), design$ids[1])))
+  for (kernel in c("exact", "laplace")) {
+    p <- bt_program()
+    budget <- bt_r2_budget(p, bt_r2(kernel = kernel, inclusion = .5, gate_action = "redistribute"), design, c(x = .5, f = .5))
+    p$primitive("intercept", prior("normal", list(0, 2)))
+    coefficients <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x"), bt_r2_coefficients(p, budget, "f"))
+    gates <- bt_gate_prior(c(x = .5, f = .5), weight = function(open) log(c(.2, .3, .5, 0)[1 + open %*% 1:2]))
+    model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gate_prior = gates,
+      gaussian = list(likelihood = bt_binomial(design, successes, trials), coefficients = coefficients, effects = character(),
+        replay = sprintf("for (i in 1:N) { y[i] ~ dbin(ilogit(%s * X[i,1] + %s * X[i,2] + %s * X[i,3] + %s * X[i,4]), trials[i]) }",
+                         coefficients[1], coefficients[2], coefficients[3], coefficients[4]), replay_data = list(y = successes, trials = trials)))
+    expect_same_posterior(model, bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budget),
+                                                     coefficients = stats::setNames(list(1), design$ids[1])))
+  }
 })
 
 test_that("a budget refuses what it cannot represent", {
