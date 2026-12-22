@@ -68,7 +68,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   list(nodes = group$nodes,
        coefficients = c(normal$ids, model$design$ids[direct$column]), loadings = names(spreads),
        call = list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, gate_table = gate_table, sweeps = sweeps),
-       plan = list(total = variance$total, sticks = isTRUE(variance$sticks), units = variance$units, normal = normal$plan,
+       plan = list(total = variance$total, sticks = isTRUE(variance$sticks), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
                    direct = direct, spreads = unname(spreads), sd = sd_at, sd_power = sd_power, weight = weight, sweeps = as.integer(sweeps),
                    table = as.numeric(gate_table$probability),
                    table_gates = if (is.null(gate_table)) character() else unname(model$gates[gate_table$gates])))
@@ -264,8 +264,12 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 #   random        gates of the random half, TRUE when it is always and FALSE
 #                 when it is never present
 #   loadings      the covariance factors that its square root scales
+#   use           a node with the open fraction of a random half that several
+#                 gates divide, needed when closed shares are redistributed
+# The open halves share the whole total when 'redistribute' is TRUE.
 .sampler_budget <- function(model, budget, group, fail) {
-  if (!is.list(budget) || !setequal(names(budget), c("r2", "parts", "units"))) {
+  redistribute <- isTRUE(budget$redistribute)
+  if (!is.list(budget) || !setequal(setdiff(names(budget), "redistribute"), c("r2", "parts", "units"))) {
     fail("Describe the budget by its 'r2', 'parts' and 'units'.")
   }
   r2 <- budget$r2
@@ -303,7 +307,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   columns <- ncol(model$design$matrix)
   plans <- lapply(seq_len(k), function(j) {
     unit <- units[[j]]
-    known <- c("share", "coefficients", "columns", "map", "gate", "fixed", "random", "loadings")
+    known <- c("share", "coefficients", "columns", "map", "gate", "fixed", "random", "loadings", "use")
     if (is.null(names(unit)) || !all(names(unit) %in% known)) fail("Unknown field of a budget unit.")
     ids <- as.character(unit$coefficients)
     q <- length(ids)
@@ -331,14 +335,18 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     if (random && !isTRUE(unit$random) && !isFALSE(unit$random) && !(length(gates) && all(gates %in% names(model$gates)))) {
       fail("Unknown gate of a random half.")
     }
+    use <- as.character(unit$use)
+    if (length(use) > 1L || (length(use) && !redistribute)) fail("Name one node with the open fraction of a random half.")
+    if (redistribute && length(gates) > 1L && !length(use)) fail("A random half with several gates needs its open fraction.")
     list(alpha = alpha[j], fixed = fixed, random = random, share = as.numeric(share),
          share_at = if (is.null(unit$share)) 0L else at, gate_at = gate_at,
          table_bit = if (is.null(gate)) 0L else group$bit(gate),
          log_odds = if (is.null(gate)) 0 else stats::qlogis(model$inclusion[[gate]]),
          coordinates_at = as.integer(where), columns = if (q) index else integer(),
          map = if (q) as.numeric(unit$map) else numeric(), loadings = as.integer(unit$loadings),
-         random_always = isTRUE(unit$random), random_gates = unname(as.character(model$gates[gates])))
+         random_always = isTRUE(unit$random), random_gates = unname(as.character(model$gates[gates])),
+         random_use = use)
   })
   if (anyDuplicated(unlist(lapply(plans, `[[`, "columns")))) fail("A design column belongs to one unit.")
-  list(total = as.numeric(total), sticks = sticks, units = plans)
+  list(total = as.numeric(total), sticks = sticks, redistribute = redistribute, units = plans)
 }

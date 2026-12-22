@@ -22,8 +22,9 @@ bt_gate <- function(law, probability = .5) {
 
 bt_r2 <- function(total = prior("beta", list(1,1)), concentration = 1,
                   share = prior("beta", list(1,1)), inclusion = NULL,
-                  total_inclusion = NULL, kernel = "exact", dilution = 0) {
+                  gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0) {
   if (!.law_scalar(dilution) || dilution < 0) .law_error("Use finite nonnegative dilution.")
+  gate_action <- match.arg(gate_action)
   .probability_law(total, "total", scalar = FALSE, open = TRUE)
   .probability_law(share, "share", scalar = FALSE)
   if (!is.numeric(concentration) || !is.null(dim(concentration)) || !length(concentration) ||
@@ -43,6 +44,6 @@ bt_r2 <- function(total = prior("beta", list(1,1)), concentration = 1,
     .law_error("Choose 'exact', 'normal' or 'laplace' for the variance kernel.")
   }
   structure(list(total = total, concentration = concentration, share = share,
-                 inclusion = inclusion, total_inclusion = total_inclusion, kernel = kernel, dilution = dilution),
+                 inclusion = inclusion, gate_action = gate_action, total_inclusion = total_inclusion, kernel = kernel, dilution = dilution),
             class = "bt_r2")
 }

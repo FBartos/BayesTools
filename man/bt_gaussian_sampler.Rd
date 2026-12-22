@@ -76,7 +76,12 @@ proportional to the square root of the random variance.}
 }
 
 A closed gate removes a part of the budget from the likelihood and leaves
-the prior of all variances unchanged. Given the other parts, each fixed part
+the prior of all variances unchanged. When the budget also has
+\code{redistribute = TRUE}, the included parts divide the whole \eqn{W}
+instead: each variance is \eqn{W} times its share over the sum of the included
+shares, or zero when none is included. A random part with several gates then
+needs \code{use}, the name of a node with its included fraction, which the
+coefficients or loadings must depend on. Given the other parts, each fixed part
 is drawn together with its gate and the direction of its coefficients from
 fresh candidates weighted by the exact conditional density. The random parts
 and the residual standard deviation have slice updates. A declaration that

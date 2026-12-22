@@ -10,7 +10,7 @@ the design metric and observation units before fitting.
 \usage{
 bt_r2(total = prior("beta", list(1, 1)), concentration = 1,
   share = prior("beta", list(1, 1)), inclusion = NULL,
-  total_inclusion = NULL, kernel = "exact", dilution = 0)
+  gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0)
 
 bt_gate(law, probability = .5)
 }
@@ -21,6 +21,10 @@ is inadmissible.}
 \item{share}{Prior for a share of the total budget.}
 \item{inclusion}{A probability or probability law, or a named list giving
 one per term. Use \code{NULL} to omit term inclusion settings.}
+\item{gate_action}{What happens to the share of an excluded term. With
+\code{"remove"} its variance leaves the model and the included terms keep
+their priors. With \code{"redistribute"} the included terms divide the whole
+total, as in a model that lists only them.}
 \item{total_inclusion}{Optional inclusion probability or probability law
 for the entire budget.}
 \item{kernel}{Coefficient kernel selected from \code{"exact"},

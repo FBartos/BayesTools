@@ -13,6 +13,7 @@
 - Sample coefficients, their inclusion, prior scales and R-squared budgets of Gaussian and binomial models jointly with `bt_gaussian_sampler()`.
 - Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors with `prior_g()`.
 - Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `bt_r2()` budget with `bt_r2_probability()`.
+- Let the included terms of a `bt_r2()` budget share the whole R-squared with `gate_action = "redistribute"`.
 - Average priors over a Normal window with `bt_smoothed_density()` and compare posterior and prior densities at a null value with `bt_density_ratio()`.
 - Add the `betaprime` prior distribution.
 - Select gated, factor, indicator and R-squared budget samplers when fitting a declared model.

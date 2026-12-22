@@ -131,8 +131,8 @@ struct ReducedSampler final : jags::Sampler {
   }
   bool checkAdaptation() const override { return true; }
 
-  // Parts of the budget from the primitive coordinates. False when a part
-  // is not a positive double.
+  // Parts of the budget from the primitive coordinates, given the open
+  // ones. False when a part is not a positive double.
   bool decode(const Vec& x, budget::State& s) const {
     const std::size_t k = budget.units.size();
     if (!k) return true;
@@ -149,7 +149,17 @@ struct ReducedSampler final : jags::Sampler {
       for (std::size_t j = 0; j < k; ++j) total += x[1 + j];
       for (std::size_t j = 0; j < k; ++j) part[j] = x[1 + j]/total;
     }
-    const double W = x[0]/(1. - x[0]);
+    double W = x[0]/(1. - x[0]);
+    if (budget.prior.redistribute) {
+      double open = 0.;
+      for (std::size_t j = 0; j < k; ++j) {
+        const budget::Unit& unit = budget.prior.units[j];
+        const double share = unit.split() ? x[budget.units[j].share] : (unit.fixed ? 1. : 0.);
+        if (s.open[j]) open += part[j]*share;
+        if (s.random_open[j]) open += part[j]*(1. - share)*s.random_use[j];
+      }
+      if (open > 0.) W /= open;
+    }
     s.f.assign(k, 0.);
     s.h.assign(k, 0.);
     for (std::size_t j = 0; j < k; ++j) {
@@ -167,7 +177,8 @@ struct ReducedSampler final : jags::Sampler {
     if (!k) return;
     double W = 0.;
     for (std::size_t j = 0; j < k; ++j) W += s.f[j] + s.h[j];
-    x[0] = W/(1. + W);
+    const double open = budget.prior.redistribute ? budget::open_total(budget.prior, s) : 0.;
+    x[0] = open > 0. ? open/(1. + open) : W/(1. + W);
     if (k > 1 && budget.sticks) {
       double rest = 0.;
       for (std::size_t j = k; j-- > 0;) {
@@ -333,10 +344,18 @@ struct ReducedSampler final : jags::Sampler {
 
     Position now;
     budget::State& s = now.s;
-    if (!decode(x, s)) throw std::runtime_error("A variance component of the budget is not representable");
     s.open.assign(k, 0);
     s.random_open.assign(k, 0);
+    s.random_use.assign(k, 0.);
     s.delta.assign(k, Vec());
+    for (std::size_t j = 0; j < k; ++j) {
+      const BudgetUnitRefs& refs = budget.units[j];
+      s.open[j] = !refs.coordinates.empty() && (refs.gate < 0 || x[refs.gate] != 0.);
+      s.random_open[j] = refs.random_always;
+      for (const NodeRef& gate : refs.random_gates) if (gate.read_scalar(chain) != 0.) s.random_open[j] = 1;
+      s.random_use[j] = refs.random_use.empty() ? s.random_open[j] : refs.random_use.front().read_scalar(chain);
+    }
+    if (!decode(x, s)) throw std::runtime_error("A variance component of the budget is not representable");
     Likelihood& lik = now.lik;
     now.sd = sd;
     bind(plan, state, lik);
@@ -346,10 +365,7 @@ struct ReducedSampler final : jags::Sampler {
     for (std::size_t j = 0; j < k; ++j) {
       const budget::Unit& unit = budget.prior.units[j];
       const BudgetUnitRefs& refs = budget.units[j];
-      s.random_open[j] = refs.random_always;
-      for (const NodeRef& gate : refs.random_gates) if (gate.read_scalar(chain) != 0.) s.random_open[j] = 1;
       const std::size_t q = refs.coordinates.size(), m = unit.columns.size();
-      s.open[j] = q > 0 && (refs.gate < 0 || x[refs.gate] != 0.);
       s.delta[j].assign(q, 0.);
       double norm = 0.;
       for (int z : refs.coordinates) norm += x[z]*x[z];
@@ -399,7 +415,7 @@ struct ReducedSampler final : jags::Sampler {
       proposal[own.position] = std::exp(own_log(own, now.spread[j], sd)/own.power);
     }
     if (budget.sd >= 0) proposal[budget.sd] = coordinate(std::log(sd));
-    budget::State check;
+    budget::State check = s;
     // A state outside the range of doubles is not a state of the graph.
     if ((k && !(proposal[0] < 1.)) || !decode(proposal, check)) {
       view->setValue(x, chain);
@@ -713,7 +729,7 @@ struct ReducedSampler final : jags::Sampler {
       const std::size_t j = backward ? count - 1 - i : i;
       if (j < k) {
         if (!budget.prior.units[j].random || !s.random_open[j]) continue;
-        const budget::Radial prior = budget::conditional(budget.prior, s, j, false);
+        const budget::Radial prior = budget::conditional(budget.prior, s, j, false, s.random_use[j]);
         s.h[j] = std::exp(2.*update(j, .5*std::log(s.h[j]), budget.units[j].loadings, prior));
         continue;
       }

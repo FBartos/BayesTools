@@ -9,13 +9,14 @@
 #include "budget_sweep.h"
 #include "r_native_rng.h"
 
-// units: list(alpha, fixed, random, c, d, columns, map); prior: c(a, b);
+// units: list(alpha, fixed, random, c, d, columns, map, open); prior: c(a, b,
+// redistribute); 'open' is the constant open fraction of a random half and
 // 'odds' are the prior log odds of the fixed gates.
 extern "C" SEXP bt_budget_chain(SEXP units, SEXP prior_, SEXP P, SEXP g, SEXP odds, SEXP n_) {
   using namespace bt::budget;
   using bt::r::field;
   const int n = Rf_asInteger(n_), k = Rf_length(units), p = Rf_length(g);
-  if (n < 1 || k < 1 || TYPEOF(P) != REALSXP || Rf_length(P) != p*p || Rf_length(odds) != k || Rf_length(prior_) != 2) {
+  if (n < 1 || k < 1 || TYPEOF(P) != REALSXP || Rf_length(P) != p*p || Rf_length(odds) != k || Rf_length(prior_) != 3) {
     Rf_error("Invalid budget chain.");
   }
   const int width = 3*k + p + 1;
@@ -26,6 +27,7 @@ extern "C" SEXP bt_budget_chain(SEXP units, SEXP prior_, SEXP P, SEXP g, SEXP od
     Prior prior;
     prior.a = REAL(prior_)[0];
     prior.b = REAL(prior_)[1];
+    prior.redistribute = REAL(prior_)[2] != 0.;
     State s;
     for (int j = 0; j < k; ++j) {
       SEXP u = VECTOR_ELT(units, j);
@@ -42,7 +44,8 @@ extern "C" SEXP bt_budget_chain(SEXP units, SEXP prior_, SEXP P, SEXP g, SEXP od
       s.f.push_back(unit.fixed ? .1 : 0.);
       s.h.push_back(unit.random ? .1 : 0.);
       s.open.push_back(0);
-      s.random_open.push_back(0);
+      s.random_use.push_back(Rf_asReal(field(u, "open")));
+      s.random_open.push_back(s.random_use.back() > 0.);
       s.delta.emplace_back(unit.fixed ? unit.map.size()/unit.columns.size() : 0, 0.);
       if (unit.fixed && REAL(odds)[j] == kInf) {
         s.open.back() = 1;
@@ -66,7 +69,13 @@ extern "C" SEXP bt_budget_chain(SEXP units, SEXP prior_, SEXP P, SEXP g, SEXP od
       for (int j = 0; j < k; ++j) if (prior.units[j].fixed) {
         update_fixed(prior, s, j, REAL(odds)[j], lik, rng, w, counts);
       }
-      for (int j = 0; j < k; ++j) if (prior.units[j].random) refresh_half(prior, s, j, false, rng, w);
+      for (int j = 0; j < k; ++j) if (prior.units[j].random) {
+        if (!s.random_open[j]) refresh_half(prior, s, j, false, rng, w);
+        else {
+          const Radial target = conditional(prior, s, j, false, s.random_use[j]);
+          s.h[j] = std::exp(2.*slice(target, .5*std::log(s.h[j]), 2., rng));
+        }
+      }
       refresh_closed(prior, s, rng, w);
       double* row = REAL(out) + static_cast<std::size_t>(width)*iteration;
       for (int j = 0; j < k; ++j) {

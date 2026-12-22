@@ -1,6 +1,6 @@
 # Two terms, one of them with a random slope, and random intercepts share
 # one R-squared budget. 'form' chooses the coordinates of the partition.
-budget_case <- function(form = "ratios", table = NULL, sigma = "lognormal") {
+budget_case <- function(form = "ratios", table = NULL, sigma = "lognormal", redistribute = FALSE) {
   set.seed(21)
   g <- rep(1:6, each = 5)
   data <- data.frame(x = stats::rnorm(30), f = factor(rep(c("a", "b", "c"), 10)))
@@ -34,7 +34,10 @@ budget_case <- function(form = "ratios", table = NULL, sigma = "lognormal") {
   coefficient <- c("coefficient1", sprintf("sigma * sqrt(W * phi1 * share) * %.17g * %s", map$x[1], sprintf(direction(2), "coefficient2")),
     vapply(1:2, function(i) sprintf("sigma * sqrt(W * phi2) * %s",
       sprintf(direction(f), paste(sprintf("(%.17g) * coefficient%d", map$f[i, ], f), collapse = " + "))), ""))
-  code <- c("W <- r / (1 - r)", code)
+  # Excluded parts keep their share of W, or the included ones divide it.
+  code <- c("W <- r / (1 - r) / retained", code, paste("retained <-", if (!redistribute) "1" else
+    paste("phi3 + phi1 * (1 - share) * slope + phi1 * share * (1 - equals(coefficient2, 0)) +",
+          "phi2 * (1 - equals(pow(coefficient3,2) + pow(coefficient4,2), 0))")))
   data_list <- list()
   if (!is.null(table)) data_list <- list(accepted = 1, ratio = table)
   bind <- function(extra) bt_regression(design, c(code, extra), data_list, laws,
@@ -50,7 +53,7 @@ budget_case <- function(form = "ratios", table = NULL, sigma = "lognormal") {
     list(share = "share", coefficients = design$ids[2L], columns = 2L, map = map$x, gate = "x", random = "slope", loadings = 3L),
     list(coefficients = design$ids[f], columns = f, map = map$f, gate = "f"),
     list(random = TRUE, loadings = 1L))
-  list(model = model, units = units, parts = if (form == "ratios") c("part1", "part2") else paste0("part", 1:3),
+  list(model = model, units = units, redistribute = redistribute, parts = if (form == "ratios") c("part1", "part2") else paste0("part", 1:3),
        gaussian = gaussian, map = map, alpha = alpha, ids = design$ids)
 }
 
@@ -59,8 +62,9 @@ budget_reference <- function(case, draws, table = NULL, sigma = "lognormal") {
   gate <- matrix(stats::runif(3 * draws) < .5, draws)
   amount <- vapply(case$alpha, function(a) stats::rgamma(draws, a), numeric(draws))
   r <- stats::rbeta(draws, 1, 2)
-  v <- r / (1 - r) * amount / rowSums(amount)
   share <- stats::rbeta(draws, 1, 1.5)
+  phi <- amount / rowSums(amount)
+  v <- r / (1 - r) * phi / budget_retained(case, phi, share, gate)
   sigma <- if (sigma == "lognormal") stats::rlnorm(draws, 0, .5) else 1 / stats::rgamma(draws, 4, rate = 3)
   u <- matrix(stats::rnorm(2 * draws), draws)
   beta <- cbind(stats::rnorm(draws),
@@ -73,23 +77,28 @@ budget_reference <- function(case, draws, table = NULL, sigma = "lognormal") {
   list(x = budget_values(gate, r, share, sigma, beta), weight = weight)
 }
 
+budget_retained <- function(case, phi, share, gate) {
+  if (!case$redistribute) return(1)
+  phi[, 1] * (share * gate[, 1] + (1 - share) * gate[, 3]) + phi[, 2] * gate[, 2] + 1 - phi[, 1] - phi[, 2]
+}
+
 budget_values <- function(gate, r, share, sigma, beta) {
   cbind(gate, r = r, log(r / (1 - r)), share, log(sigma), beta, abs(beta[, -1L]), gate[, 1] * gate[, 2], gate[, 1] * gate[, 3])
 }
 
-budget_compare <- function(form, sd, table = NULL, sigma = "lognormal") {
-  case <- budget_case(form, table, sigma)
+budget_compare <- function(form, sd, table = NULL, sigma = "lognormal", redistribute = FALSE) {
+  case <- budget_case(form, table, sigma, redistribute)
   joint <- if (!is.null(table)) list(gates = c("x", "f", "slope"), probability = table / sum(table))
-  joint <- bt_gaussian_sampler(case$model, budget = list(r2 = "r", parts = case$parts, units = case$units), sd = sd,
+  joint <- bt_gaussian_sampler(case$model, budget = list(r2 = "r", parts = case$parts, units = case$units, redistribute = redistribute), sd = sd,
                                gate_table = joint, coefficients = if (is.null(sd)) list())
   fit <- bt_fit(case$model, chains = 2, sample = 10000, burnin = 500, adapt = 500, seed = 5, silent = TRUE,
                 samplers = list(gates = TRUE, blocks = TRUE, gaussian = joint))
   expect_true("BayesTools::GaussianReduced" %in% names(fit$execution$samplers))
   draws <- as.matrix(fit$population)
-  W <- draws[, "r"] / (1 - draws[, "r"])
   phi <- if (form == "ratios") cbind(draws[, "part1"], (1 - draws[, "part1"]) * draws[, "part2"]) else
     draws[, c("part1", "part2")] / rowSums(draws[, paste0("part", 1:3)])
   gate <- fit$events[, c("x", "f", "slope")] == 1
+  W <- draws[, "r"] / (1 - draws[, "r"]) / budget_retained(case, phi, draws[, "share"], gate)
   z <- draws[, case$ids]
   norm <- sqrt(rowSums(z[, 3:4]^2)) + !gate[, 2]
   beta <- cbind(z[, 1], gate[, 1] * draws[, "sigma"] * sqrt(W * phi[, 1] * draws[, "share"]) * case$map$x[1] * sign(z[, 2]),
@@ -110,6 +119,8 @@ test_that("joint budget updates reproduce the posterior", {
   budget_compare("ratios", "sigma")
   budget_compare("amounts", NULL)
   budget_compare("ratios", "sigma", table = c(1, .2, .5, .3, .9, 0, .4, .8), sigma = "invgamma")
+  budget_compare("amounts", "sigma", redistribute = TRUE)
+  budget_compare("ratios", NULL, table = c(1, .2, .5, .3, .9, 0, .4, .8), redistribute = TRUE)
 })
 
 test_that("a budget declaration must match the model", {
@@ -144,19 +155,26 @@ test_that("a budget declaration must match the model", {
 })
 
 test_that("budget updates sample wide and concentrated priors without data", {
-  chain <- function(a, b, alpha, share, n = 40000L) {
-    units <- list(list(alpha = alpha[1], fixed = TRUE, random = TRUE, c = share[1], d = share[2], columns = 1L, map = matrix(1)),
-                  list(alpha = alpha[2], fixed = TRUE, random = FALSE, c = 1, d = 1, columns = 2:4, map = diag(3)),
-                  list(alpha = alpha[3], fixed = FALSE, random = TRUE, c = 1, d = 1, columns = integer(), map = matrix(0, 0, 0)))
-    t(.Call(BayesTools:::C_bt_budget_chain, units, c(a, b), diag(1e-12, 4), numeric(4), stats::qlogis(c(.3, .6, .5)), n))
+  chain <- function(a, b, alpha, share, redistribute = FALSE, open = c(0, 0), n = 40000L) {
+    units <- list(list(alpha = alpha[1], fixed = TRUE, random = TRUE, c = share[1], d = share[2], open = open[1], columns = 1L, map = matrix(1)),
+                  list(alpha = alpha[2], fixed = TRUE, random = FALSE, c = 1, d = 1, open = 0, columns = 2:4, map = diag(3)),
+                  list(alpha = alpha[3], fixed = FALSE, random = TRUE, c = 1, d = 1, open = open[2], columns = integer(), map = matrix(0, 0, 0)))
+    t(.Call(BayesTools:::C_bt_budget_chain, units, c(a, b, redistribute), diag(1e-12, 4), numeric(4), stats::qlogis(c(.3, .6, .5)), n))
   }
   set.seed(8)
-  for (case in list(list(1, 1, c(1, 1, 1), c(1, 1)), list(6, 3, c(.5, 2, 4), c(3, .7)), list(.6, 8, c(5, .6, 1), c(.8, 2)))) {
+  cases <- list(list(1, 1, c(1, 1, 1), c(1, 1)), list(6, 3, c(.5, 2, 4), c(3, .7)), list(.6, 8, c(5, .6, 1), c(.8, 2)))
+  # The open parts divide the total, also when only a fraction of a random
+  # half is open.
+  cases <- c(cases, list(c(cases[[1L]], TRUE), c(cases[[2L]], list(TRUE, c(.4, 0))), c(cases[[3L]], list(TRUE, c(0, .7)))))
+  for (case in cases) {
     x <- do.call(chain, case)
     part <- cbind(x[, 4] + x[, 7], x[, 5], x[, 9])
-    W <- rowSums(part)
+    all <- rowSums(part)
+    use <- if (length(case) > 5L) case[[6L]] else c(0, 0)
+    W <- x[, 1] * x[, 4] + x[, 2] * x[, 5] + use[1] * x[, 7] + use[2] * x[, 9]
+    if (length(case) == 4L) W <- all else W[W == 0] <- all[W == 0]
     alpha <- case[[3]]
-    values <- cbind(x[, 1], x[, 2], W / (1 + W), (W / (1 + W))^2, part / W, x[, 4] / part[, 1], sign(x[, 11]))
+    values <- cbind(x[, 1], x[, 2], W / (1 + W), (W / (1 + W))^2, part / all, x[, 4] / part[, 1], sign(x[, 11]))
     expected <- c(.3, .6, case[[1]] / (case[[1]] + case[[2]]),
                   prod(case[[1]] + 0:1) / prod(case[[1]] + case[[2]] + 0:1), alpha / sum(alpha), case[[4]][1] / sum(case[[4]]), 0)
     batch <- rowsum(values, rep(1:40, each = 1000)) / 1000

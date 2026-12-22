@@ -19,7 +19,19 @@
 // Given all other parts, one part x therefore has the density
 //   x^(s-1) (other half + x)^(alpha-c-d) (S + x)^(a-A) (1 + S + x)^-(a+b),
 // with s = c, d or alpha, and S the sum of the other units and, for a split
-// unit, of its other half. A fixed part is the squared length of
+// unit, of its other half.
+//
+// By default a closed part keeps its share of W. When closed shares are
+// redistributed, the open parts divide W among themselves: they are W G_i / T
+// for independent amounts G_i with sum T over the open parts. Hold a closed
+// part in the same units, as W G_i / T. The amounts then integrate to
+//   prod v_j^(alpha_j - 1) V^-A U^a (1 + U)^-(a + b),
+// with V the sum of all parts and U of the open ones (all if none is open).
+// A gate therefore leaves every other part, and so the rest of the linear
+// predictor, unchanged. Only part of a random half is open when it has
+// several blocks: U counts it with the weight of the open ones.
+//
+// A fixed part is the squared length of
 // the standardized coefficients of its term, whose direction is uniform. The
 // Gaussian conditional likelihood of these coefficients leaves a
 // one-dimensional density of log length for every direction.
@@ -38,12 +50,13 @@ constexpr double kLogTwoPi = 1.837877066409345483560659472811;
 // length R along a direction u is exp(linear R - curvature R^2 / 2).
 struct Radial {
   double shape = 1., half = 0., half_power = 0., rest = 0., rest_power = 0., tail = 0.;
-  double linear = 0., curvature = 0.;
+  double used = 0., used_power = 0., tail_at = 1.;   // open parts under redistribution
+  double level = 0., linear = 0., curvature = 0.;
 
   // value, first and second derivative
   void eval(double y, double& g, double& d1, double& d2) const {
     const double f = std::exp(2.*y);
-    g = 2.*shape*y;
+    g = level + 2.*shape*y;
     d1 = 2.*shape;
     d2 = 0.;
     const auto add = [&](double power, double at) {
@@ -60,7 +73,8 @@ struct Radial {
     };
     add(half_power, half);
     add(rest_power, rest);
-    add(tail, 1. + rest);
+    add(used_power, used);
+    add(tail, tail_at);
     if (curvature > 0. || linear != 0.) {
       const double R = std::exp(y);
       g += linear*R - .5*curvature*f;
@@ -76,9 +90,9 @@ struct Radial {
   // Slopes of the log density towards zero and infinity. The Gaussian
   // factor makes the upper tail lighter than any slope.
   double lower_slope() const {
-    return 2.*(shape + (half > 0. ? 0. : half_power) + (rest > 0. ? 0. : rest_power));
+    return 2.*(shape + (half > 0. ? 0. : half_power) + (rest > 0. ? 0. : rest_power) + (used > 0. ? 0. : used_power));
   }
-  double upper_slope() const { return 2.*(shape + half_power + rest_power + tail); }
+  double upper_slope() const { return 2.*(shape + half_power + rest_power + used_power + tail); }
 };
 
 // Squared knot distance times curvature. The approximation is within an
@@ -98,7 +112,8 @@ struct Envelope {
   void build(const Radial& target) {
     y.clear();
     g.clear();
-    const double lengths[3] = {target.half_power != 0. ? target.half : 0., target.rest, 1.};
+    const double lengths[4] = {target.half_power != 0. ? target.half : 0., target.rest, 1.,
+                               target.used_power != 0. ? target.used : 0.};
     double lo = 0., hi = 0.;
     for (double at : lengths) if (at > 0.) {
       const double mid = .5*std::log(at);
@@ -228,6 +243,7 @@ struct Unit {
 
 struct Prior {
   double a = 1., b = 1., total_shape = 0.;
+  bool redistribute = false;      // closed parts leave their shares to the open ones
   std::vector<Unit> units;
 };
 
@@ -238,7 +254,18 @@ struct State {
   std::vector<std::vector<double>> delta;
   std::vector<int> open;          // fixed half in the linear predictor
   std::vector<int> random_open;   // random half in the likelihood
+  std::vector<double> random_use; // its open fraction, used under redistribution
 };
+
+// The sum of the open parts, without the fixed or random half of unit 'skip'
+inline double open_total(const Prior& prior, const State& s, std::size_t skip = static_cast<std::size_t>(-1), bool fixed = true) {
+  double answer = 0.;
+  for (std::size_t j = 0; j < prior.units.size(); ++j) {
+    if (s.open[j] && !(j == skip && fixed)) answer += s.f[j];
+    if (s.random_open[j] && !(j == skip && !fixed)) answer += s.random_use[j]*s.h[j];
+  }
+  return answer;
+}
 
 // The Gaussian likelihood of e = beta/sd: exp(e'g - e'P e / 2).
 struct Quadratic {
@@ -260,7 +287,8 @@ struct Workspace {
   double y[kCandidates + 1], weight[kCandidates + 1];
 };
 
-inline Radial conditional(const Prior& prior, const State& s, std::size_t j, bool fixed) {
+// The density of one part, which is open with weight 'use'
+inline Radial conditional(const Prior& prior, const State& s, std::size_t j, bool fixed, double use) {
   const Unit& unit = prior.units[j];
   Radial r;
   double rest = 0.;
@@ -276,6 +304,20 @@ inline Radial conditional(const Prior& prior, const State& s, std::size_t j, boo
   r.rest = rest;
   r.rest_power = prior.a - prior.total_shape;
   r.tail = -(prior.a + prior.b);
+  r.tail_at = 1. + rest;
+  if (!prior.redistribute) return r;
+  const double used = open_total(prior, s, j, fixed);
+  if (use > 0.) {
+    r.rest_power = -prior.total_shape;
+    r.used = used/use;
+    r.used_power = prior.a;
+    r.tail_at = (1. + used)/use;
+    r.level = -prior.b*std::log(use);
+  } else if (used > 0.) {
+    r.rest_power = -prior.total_shape;
+    r.level = prior.a*std::log(used) + r.tail*std::log1p(used);
+    r.tail = 0.;
+  }
   return r;
 }
 
@@ -332,7 +374,8 @@ struct Directions {
           square += v[d]*v[d];
         }
       }
-      double slope = (base.shape - .5*q)/square + base.tail/(1. + base.rest + square);
+      double slope = (base.shape - .5*q)/square + base.tail/(base.tail_at + square);
+      if (base.used_power != 0.) slope += base.used_power/(base.used + square);
       if (base.half_power != 0.) slope += base.half_power/(base.half + square);
       if (base.rest_power != 0.) slope += base.rest_power/(base.rest + square);
       ridge = std::max(0., -2.*slope);
@@ -408,7 +451,8 @@ void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, 
       w.Pt[c + q*d] = w.Pt[d + q*c] = sum;
     }
   }
-  const Radial base = conditional(prior, s, j, true);
+  const Radial base = conditional(prior, s, j, true, 1.);
+  const Radial shut = prior.redistribute ? conditional(prior, s, j, true, 0.) : base;
   const auto along = [&](const std::vector<double>& u) {
     Radial r = base;
     for (std::size_t c = 0; c < q; ++c) {
@@ -425,14 +469,14 @@ void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, 
   double now = .5*std::log(s.f[j]);
   const bool gated = log_odds < kInf, opened = s.open[j];
   const std::size_t last = q == 1 ? 2 : kCandidates;   // index of the closed candidate
-  if (gated || !opened) w.closed.build(base);
+  if (gated || !opened) w.closed.build(shut);
   if (backward && !opened) {
-    const double y = refresh(base, w.closed, now, rng, counts);
+    const double y = refresh(shut, w.closed, now, rng, counts);
     if (usable(y)) now = y;
   }
   if (gated) {
     w.y[last] = opened ? w.closed.draw(rng) : now;
-    w.weight[last] = usable(w.y[last]) ? base(w.y[last]) - w.closed(w.y[last]) + w.closed.log_mass : -kInf;
+    w.weight[last] = usable(w.y[last]) ? shut(w.y[last]) - w.closed(w.y[last]) + w.closed.log_mass : -kInf;
   } else {
     w.weight[last] = -kInf;
   }
@@ -479,7 +523,7 @@ void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, 
   double y = w.y[choice];
   if (!backward) {
     const double proposal = open ? refresh(w.radial[choice], w.open[choice], y, rng, counts) :
-                                   refresh(base, w.closed, y, rng, counts);
+                                   refresh(shut, w.closed, y, rng, counts);
     if (usable(proposal)) y = proposal;
   }
   const double length = std::exp(y);
@@ -498,7 +542,7 @@ void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, 
 template<class RNG>
 void refresh_half(const Prior& prior, State& s, std::size_t j, bool fixed, RNG& rng, Workspace& w) {
   double& part = fixed ? s.f[j] : s.h[j];
-  const Radial r = conditional(prior, s, j, fixed);
+  const Radial r = conditional(prior, s, j, fixed, 0.);
   w.closed.build(r);
   const double before = .5*std::log(part), y = w.closed.draw(rng);
   const double value = std::exp(2.*y);
@@ -539,6 +583,11 @@ void refresh_closed(const Prior& prior, State& s, RNG& rng, Workspace& w) {
     total += v;
   }
   if (closed.empty()) return;
+  r.tail_at = 1. + r.rest;
+  if (prior.redistribute && r.rest > 0.) {
+    r.rest_power = -prior.total_shape;
+    r.tail = 0.;
+  }
   w.closed.build(r);
   const double before = .5*std::log(total), y = w.closed.draw(rng);
   if (std::log(rng.uniform()) < r(y) - w.closed(y) - r(before) + w.closed(before)) total = std::exp(2.*y);
@@ -579,6 +628,10 @@ inline double log_parts(const Prior& prior, const State& s) {
     } else {
       answer += unit.alpha*std::log(v);
     }
+  }
+  const double used = prior.redistribute ? open_total(prior, s) : 0.;
+  if (used > 0.) {
+    return answer - prior.total_shape*std::log(total) + prior.a*std::log(used) - (prior.a + prior.b)*std::log1p(used);
   }
   return answer + (prior.a - prior.total_shape)*std::log(total) - (prior.a + prior.b)*std::log1p(total);
 }
