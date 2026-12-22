@@ -12,10 +12,8 @@ dense_loglik <- function(X, y, beta, sd, weights, offset, terms, loadings) {
   -0.5 * (length(y) * log(2 * pi) + sum(z^2)) - sum(log(diag(R)))
 }
 
-random_term <- function(Z, group, stem) {
-  q <- ncol(Z)
-  list(Z = Z, group = as.integer(group), loadings = outer(seq_len(q), seq_len(q), function(i, j) paste0(stem, "L", i, "x", j)),
-       ids = outer(seq_len(max(group)), seq_len(q), function(g, k) paste0(stem, "g", g, "axis", k)))
+random_term <- function(Z, group) {
+  list(Z = Z, group = as.integer(group))
 }
 
 random_loading <- function(q) {
@@ -57,11 +55,11 @@ test_that("the reduced likelihood equals the dense Gaussian density", {
 
   compare_density(design, list())
   compare_density(design, list(), w, o)
-  compare_density(design, list(a = random_term(Z[, 1, drop = FALSE], a, "a")))
-  compare_density(design, list(a = random_term(Z, a, "a")), w, o)
-  compare_density(design, list(a = random_term(Z, a, "a"), b = random_term(Z[, 1, drop = FALSE], b, "b")), w)
-  compare_density(design, list(a = random_term(Z, a, "a"), b = random_term(cbind(Z, data$x^2), b, "b"),
-                               c = random_term(Z[, 2, drop = FALSE], nested, "c")), w, o)
+  compare_density(design, list(a = random_term(Z[, 1, drop = FALSE], a)))
+  compare_density(design, list(a = random_term(Z, a)), w, o)
+  compare_density(design, list(a = random_term(Z, a), b = random_term(Z[, 1, drop = FALSE], b)), w)
+  compare_density(design, list(a = random_term(Z, a), b = random_term(cbind(Z, data$x^2), b),
+                               c = random_term(Z[, 2, drop = FALSE], nested)), w, o)
 })
 
 test_that("the reduction needs no full-rank predictor matrix", {
@@ -71,7 +69,7 @@ test_that("the reduction needs no full-rank predictor matrix", {
   data$near <- data$x + 1e-9 * stats::rnorm(8)
   for (j in 1:9) data[[paste0("v", j)]] <- stats::rnorm(8)
   g <- c(1, 1, 2, 2, 3, 3, 4, 4)
-  terms <- list(g = random_term(matrix(1, 8, 1), g, "g"))
+  terms <- list(g = random_term(matrix(1, 8, 1), g))
   compare_density(bt_design(~ x + copy + near, data), terms)
   compare_density(bt_design(stats::reformulate(names(data)), data), terms)
 })
@@ -84,7 +82,7 @@ test_that("closed and dominant covariance components keep their exact likelihood
   set.seed(3)
   y <- stats::rnorm(groups * size)
   design <- bt_design(~ 1, data.frame(y = y))
-  model <- bt_gaussian(design, y, random = list(g = random_term(matrix(1, length(y), 1), g, "g")))
+  model <- bt_gaussian(design, y, random = list(g = random_term(matrix(1, length(y), 1), g)))
   oracle <- function(beta, sd, tau) {
     means <- tapply(y, g, mean)
     total <- sd^2 + size * tau^2
@@ -95,7 +93,7 @@ test_that("closed and dominant covariance components keep their exact likelihood
     value <- bt_gaussian_loglik(model, matrix(.3), sd, matrix(tau / sd))
     expect_lt(abs(value - oracle(.3, sd, tau)), 1e-5 * max(1, abs(value) * 1e-3))
   }
-  crossed <- list(a = random_term(cbind(1, y), g, "a"), b = random_term(matrix(1, length(y), 1), rep(1:size, groups), "b"))
+  crossed <- list(a = random_term(cbind(1, y), g), b = random_term(matrix(1, length(y), 1), rep(1:size, groups)))
   model <- bt_gaussian(design, y, random = crossed)
   L <- list(rbind(c(0, 0), c(0, .7)), matrix(0))
   expect_equal(bt_gaussian_loglik(model, matrix(.3), 1.2, matrix(lower_values(L), 1)),
@@ -104,7 +102,7 @@ test_that("closed and dominant covariance components keep their exact likelihood
 
 test_that("a model above the work limit is refused before its factor is formed", {
   data <- expand.grid(a = 1:40, b = 1:40)
-  terms <- lapply(c(a = "a", b = "b"), function(id) random_term(matrix(1, 1600, 1), data[[id]], id))
+  terms <- lapply(c(a = "a", b = "b"), function(id) random_term(matrix(1, 1600, 1), data[[id]]))
   design <- bt_design(~ 1, data)
   expect_error(bt_gaussian(design, stats::rnorm(1600), random = terms, max_work = 1e3), class = "bt_gaussian_work_error")
   expect_s3_class(bt_gaussian(design, stats::rnorm(1600), random = terms), "bt_gaussian")
@@ -117,12 +115,12 @@ test_that("sampling and evidence use the integrated likelihood", {
   data <- data.frame(x = stats::rnorm(60))
   y <- .5 + .4 * data$x + stats::rnorm(15)[g] + stats::rnorm(60, sd = .8)
   design <- bt_design(~ x, data)
-  term <- random_term(matrix(1, 60, 1), g, "g")
-  term$loadings[] <- "tau/sigma"
+  term <- random_term(matrix(1, 60, 1), g)
   gaussian <- bt_gaussian(design, y, random = list(g = term))
   laws <- c(setNames(list(prior("normal", list(0, 2)), prior("normal", list(0, 1))), design$ids),
             list(sigma = prior("normal", list(0, 1), list(0, Inf)), tau = prior("normal", list(0, 1), list(0, Inf))))
-  model <- bt_regression(design, character(), list(), laws, gaussian = gaussian)
+  model <- bt_regression(design, character(), list(), laws,
+                         gaussian = list(likelihood = gaussian, loadings = list(g = matrix("tau/sigma"))))
   fit <- bt_fit(model, chains = 2, sample = 4000, burnin = 1000, adapt = 500, seed = 1, silent = TRUE)
   draws <- as.matrix(fit$population)
 
@@ -152,7 +150,7 @@ test_that("sampling and evidence use the integrated likelihood", {
 
   # E(z | y) and its precision from the direct normal equation.
   effects <- bt_gaussian_effects(gaussian, draws[, design$ids], draws[, "sigma"], draws[, "tau", drop = FALSE] / draws[, "sigma"])
-  expect_identical(colnames(effects), c(term$ids))
+  expect_identical(colnames(effects), sprintf("g[%d,1]", 1:15))
   ratio <- draws[, "tau"] / draws[, "sigma"]^2
   precision <- 1 + 4 * ratio * draws[, "tau"]
   residual <- y - X %*% t(draws[, design$ids])
@@ -168,7 +166,7 @@ test_that("group effects follow their joint conditional law under crossed terms"
   x <- stats::rnorm(n)
   a <- rep(1:5, 8)
   b <- rep(1:4, each = 10)
-  terms <- list(a = random_term(cbind(1, x), a, "a"), b = random_term(matrix(1, n, 1), b, "b"))
+  terms <- list(a = random_term(cbind(1, x), a), b = random_term(matrix(1, n, 1), b))
   design <- bt_design(~ x, data.frame(x = x))
   y <- stats::rnorm(n)
   w <- stats::runif(n, .5, 2)

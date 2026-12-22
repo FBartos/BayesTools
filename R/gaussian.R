@@ -18,9 +18,7 @@
     .model_stop("Supply a named list of random terms.")
   }
   lapply(random, function(term) {
-    if (!is.list(term) || !setequal(names(term), c("Z", "group", "loadings", "ids"))) {
-      .model_stop("A random term needs 'Z', 'group', 'loadings' and 'ids'.")
-    }
+    if (!is.list(term) || !setequal(names(term), c("Z", "group"))) .model_stop("A random term needs 'Z' and 'group'.")
     Z <- term$Z
     group <- term$group
     if (!is.matrix(Z) || !is.numeric(Z) || nrow(Z) != n || !ncol(Z) || any(!is.finite(Z))) {
@@ -30,29 +28,18 @@
         !setequal(group, seq_len(max(group)))) {
       .model_stop("Number the groups of a random term consecutively from one.")
     }
-    size <- ncol(Z)
-    if (!is.matrix(term$loadings) || !is.character(term$loadings) || !identical(dim(term$loadings), c(size, size)) ||
-        anyNA(term$loadings)) .model_stop("Supply a square matrix of JAGS expressions for the loadings.")
-    if (!is.matrix(term$ids) || !is.character(term$ids) || !identical(dim(term$ids), c(as.integer(max(group)), size))) {
-      .model_stop("Name one innovation per group and random coefficient.")
-    }
     Z <- unname(Z)
     storage.mode(Z) <- "double"
-    list(Z = Z, group = as.integer(group), loadings = unname(term$loadings), ids = unname(term$ids))
+    list(Z = Z, group = as.integer(group))
   })
 }
 
-bt_gaussian <- function(design, y, sd = "sigma", weights = NULL, offset = NULL, random = list(),
-                        coefficients = NULL, max_work = Inf) {
+bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(), max_work = Inf) {
   .design_check(design)
   X <- design$matrix
   n <- nrow(X)
   if (!is.numeric(y) || length(y) != n || any(!is.finite(y))) .model_stop("Supply one finite response per observation.")
-  if (!is.character(sd) || length(sd) != 1L || is.na(sd) || !nzchar(sd)) .model_stop("Name the residual SD.")
   if (!.law_scalar(max_work) && !identical(max_work, Inf)) .model_stop("Supply one bound for 'max_work'.")
-  if (!is.null(coefficients) && (!is.character(coefficients) || length(coefficients) != ncol(X) || anyNA(coefficients))) {
-    .model_stop("Supply one JAGS expression per design column.")
-  }
   weights <- .gaussian_vector(weights, n, "weight", positive = TRUE)
   random <- .gaussian_random(random, n)
   row_scale <- sqrt(weights)
@@ -76,21 +63,38 @@ bt_gaussian <- function(design, y, sd = "sigma", weights = NULL, offset = NULL, 
     .model_stop(sprintf("The grouping factors need %.2g operations per evaluation of the likelihood.", built[[2L]]),
                 "bt_gaussian_work_error")
   }
-  bt_record("bt_gaussian", list(plan = built[[1L]], work = built[[2L]], sd = sd, coefficients = coefficients,
-    loadings = unlist(lapply(random, function(term) term$loadings[lower.tri(term$loadings, diag = TRUE)]), use.names = FALSE),
-    ids = unlist(lapply(random, `[[`, "ids"), use.names = FALSE), n = n, columns = ncol(X)))
+  bt_record("bt_gaussian", list(plan = built[[1L]], work = built[[2L]], n = n, columns = ncol(X),
+    size = vapply(random, function(term) ncol(term$Z), 0L), groups = vapply(random, function(term) max(term$group), 0L)))
 }
 
-# The likelihood statements and their data.
-.gaussian_code <- function(gaussian, contributions) {
+# The likelihood statements and their data. 'binding' names the JAGS
+# expressions of the residual SD, coefficients and loadings.
+.gaussian_code <- function(binding, contributions) {
+  if (!is.list(binding) || !"likelihood" %in% names(binding) ||
+      !all(names(binding) %in% c("likelihood", "sd", "coefficients", "loadings"))) {
+    .model_stop("Bind a Gaussian 'likelihood' by its 'sd', 'coefficients' and 'loadings'.")
+  }
+  gaussian <- binding$likelihood
   .gaussian_check(gaussian)
+  expressions <- function(x, count, label) {
+    if (!is.character(x) || length(x) != count || anyNA(x) || any(!nzchar(x))) .model_stop(paste("Supply", label))
+    unname(x)
+  }
   if (gaussian$columns != length(contributions)) .model_stop("Build the Gaussian likelihood from the same design.")
-  if (!is.null(gaussian$coefficients)) contributions <- gaussian$coefficients
-  loadings <- gaussian$loadings
-  if (!length(loadings)) loadings <- "0"
+  if (!is.null(binding$coefficients)) contributions <- binding$coefficients
+  contributions <- expressions(contributions, gaussian$columns, "one coefficient per design column.")
+  sd <- expressions(if (is.null(binding$sd)) "sigma" else binding$sd, 1L, "the name of the residual SD.")
+  loadings <- binding$loadings
+  if (length(loadings) != length(gaussian$size) || !setequal(names(loadings), names(gaussian$size)) ||
+      !all(vapply(names(gaussian$size), function(id) {
+        is.matrix(loadings[[id]]) && identical(unname(dim(loadings[[id]])), rep(gaussian$size[[id]], 2L))
+      }, NA))) .model_stop("Supply one square matrix of loadings per random term.")
+  loadings <- unlist(lapply(loadings[names(gaussian$size)], function(L) L[lower.tri(L, diag = TRUE)]), use.names = FALSE)
+  loadings <- if (!length(loadings)) "0" else
+    expressions(loadings, sum(gaussian$size * (gaussian$size + 1L) / 2L), "one expression per loading.")
   list(code = c(sprintf("btBeta[%d] <- %s", seq_along(contributions), contributions),
                 sprintf("btLoading[%d] <- %s", seq_along(loadings), loadings),
-                sprintf("btScale <- %s", gaussian$sd),
+                sprintf("btScale <- %s", sd),
                 "btState <- btreduce(btLoading,btPlan)",
                 "btZero ~ dbtreduced(btBeta,btScale,btState,btPlan)"),
        data = list(btPlan = gaussian$plan, btZero = 0))
@@ -111,7 +115,7 @@ bt_gaussian <- function(design, y, sd = "sigma", weights = NULL, offset = NULL, 
   }
   if (is.null(loadings)) loadings <- matrix(0, nrow(coefficients), 0L)
   if (!is.matrix(loadings) || !is.numeric(loadings) || nrow(loadings) != length(sd) ||
-      ncol(loadings) != length(gaussian$loadings) || any(!is.finite(loadings))) {
+      ncol(loadings) != sum(gaussian$size * (gaussian$size + 1L) / 2L) || any(!is.finite(loadings))) {
     .model_stop("Supply one row of covariance loadings per draw.")
   }
   coefficients <- t(unname(coefficients))
@@ -135,8 +139,11 @@ bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NUL
     on.exit(.bridge_restore_rng(before, kinds))
     set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion")
   }
-  if (!length(gaussian$ids)) .model_stop("This Gaussian likelihood has no random terms.")
+  if (!length(gaussian$size)) .model_stop("This Gaussian likelihood has no random terms.")
   values <- t(.gaussian_values(gaussian, coefficients, sd, loadings, TRUE))
-  colnames(values) <- gaussian$ids
+  colnames(values) <- unlist(lapply(names(gaussian$size), function(id) {
+    sprintf("%s[%d,%d]", id, rep(seq_len(gaussian$groups[[id]]), gaussian$size[[id]]),
+            rep(seq_len(gaussian$size[[id]]), each = gaussian$groups[[id]]))
+  }))
   values
 }
