@@ -1,0 +1,36 @@
+\name{bt_smoothed_density}
+\alias{bt_smoothed_density}
+\alias{bt_density_ratio}
+\title{Densities averaged over a Normal window}
+\description{\code{bt_smoothed_density()} averages a prior density over a Normal
+window, which is the density of the prior plus independent Normal noise.
+\code{bt_density_ratio()} estimates the posterior density divided by the prior
+density at a null value, the Savage-Dickey Bayes factor in favor of the null.}
+\usage{
+bt_smoothed_density(prior, at, sd, nodes = 80L, breaks = NULL)
+bt_density_ratio(x, at, prior, method = "KDE", breaks = NULL)
+}
+\arguments{
+\item{prior}{A prior from \code{\link{prior}}, or a vectorized function that
+returns the prior density.}
+\item{at}{Centers of the window, or the null value.}
+\item{sd}{Standard deviation of the window, one value or one for each center.}
+\item{nodes}{Order of the Gauss-Legendre rule.}
+\item{breaks}{Points where the prior density has a cusp or a jump. The bounds
+of a declared prior are included.}
+\item{x}{Posterior draws of the tested quantity.}
+\item{method}{\code{"KDE"} divides a kernel density estimate by the prior
+averaged over the same kernel. \code{"normal"} uses a Normal approximation of
+the posterior.}
+}
+\details{A prior with a cusp at the null, such as that of a coefficient under
+a \code{\link{bt_r2}} budget, gives a posterior with the same cusp. A kernel
+density estimate smooths it. Averaging the prior over the same kernel keeps the
+ratio comparable.}
+\value{Averaged densities, or one density ratio.}
+\examples{
+normal <- prior("normal", list(0, 1))
+bt_smoothed_density(normal, c(0, 1), 0.5)
+dnorm(c(0, 1), 0, sqrt(1.25))
+}
+\seealso{\code{\link{bt_r2_probability}}, \code{\link{bt_reflect_kde}}}

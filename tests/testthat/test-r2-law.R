@@ -1,0 +1,97 @@
+beta_law <- function(a, b, ...) prior("beta", list(a, b), ...)
+
+test_that("one share of a budget has closed-form laws", {
+
+  at <- c(0.05, 0.4, 2, 30)
+  # r / (1 - r) for a uniform r, and a Beta(1, 2) share of it by integration
+  value <- bt_r2_probability(beta_law(1, 1), at, scale = 2)
+  odds  <- (at / 2)^2
+  expect_equal(value$below, odds / (1 + odds))
+  expect_equal(value$density, at / 2 / (1 + odds)^2)
+  expect_equal(value$below + value$above, rep(1, 4))
+
+  share <- function(at) vapply(at, function(x) {
+    stats::integrate(function(b) stats::dbeta(b, 1, 2) * x^2 / (x^2 + b), 0, 1, rel.tol = 1e-10)$value
+  }, 0)
+  expect_equal(bt_r2_probability(beta_law(1, 1), at, list(beta_law(1, 2)))$below, share(at), tolerance = 1e-6)
+
+  # numbers are fixed shares, and chained Beta shares are one Beta share
+  expect_equal(bt_r2_probability(beta_law(1, 1), at, list(0.25)), bt_r2_probability(beta_law(1, 1), at, scale = 0.5))
+  expect_equal(bt_r2_probability(beta_law(2, 1), at, list(beta_law(1, 2), beta_law(3, 1))),
+               bt_r2_probability(beta_law(2, 1), at, list(beta_law(1, 3))))
+
+  # the R-squared itself, and the realized one of a retained share
+  inner <- c(0.1, 0.6, 0.9)
+  expect_equal(bt_r2_probability(beta_law(2, 3), inner, quantity = "r2")$below, stats::pbeta(inner, 2, 3))
+  realized <- vapply(inner, function(x) {
+    stats::integrate(function(s) stats::dbeta(s, 2, 1) * stats::pbeta(x / (x + (1 - x) * s), 2, 3), 0, 1, rel.tol = 1e-10)$value
+  }, 0)
+  expect_equal(bt_r2_probability(beta_law(2, 3), inner, quantity = "r2", retained = beta_law(2, 1))$below, realized, tolerance = 1e-6)
+})
+
+test_that("laws of budget quantities agree with prior draws", {
+
+  set.seed(1)
+  n <- 4e5
+  draw <- function(law) if (is.numeric(law)) rep(law, n) else bt_rng(law, n)
+  cases <- list(
+    list(total = beta_law(1, 1), shares = list(beta_law(1, 3), beta_law(1, 1), beta_law(1, 2))),
+    list(total = beta_law(0.4, 0.7), shares = list(beta_law(0.3, 1.2), beta_law(0.6, 0.6))),
+    list(total = beta_law(2, 2, list(0.2, 0.7)), shares = list(beta_law(1, 2), beta_law(2, 3, list(0.1, 0.9)))),
+    list(total = prior("point", list(0.4)), shares = list(beta_law(1, 2), beta_law(2, 2)))
+  )
+  kernels <- list(
+    sd      = list(function() 1, list(quantity = "sd")),
+    single  = list(function() sample(c(-1, 1), n, TRUE), list(quantity = "coefficient")),
+    exact   = list(function() { z <- matrix(stats::rnorm(3 * n), n); z[, 1L] / sqrt(rowSums(z^2)) },
+                   list(quantity = "coefficient", dimension = 3)),
+    normal  = list(function() stats::rnorm(n), list(quantity = "coefficient", kernel = "normal")),
+    laplace = list(function() stats::rexp(n, sqrt(2)) * sample(c(-1, 1), n, TRUE),
+                   list(quantity = "coefficient", kernel = "laplace"))
+  )
+  for (case in cases) {
+    r <- draw(case$total)
+    part <- Reduce(`*`, lapply(case$shares, draw))
+    for (kernel in kernels) {
+      x <- 1.3 * sqrt(part * r / (1 - r)) * kernel[[1L]]()
+      at <- unname(stats::quantile(x, c(0.1, 0.4, 0.7, 0.95)))
+      law <- do.call(bt_r2_probability, c(list(case$total, at, case$shares, scale = 1.3), kernel[[2L]]))
+      below <- vapply(at, function(q) mean(x < q), 0)
+      expect_lt(max(abs(law$below - below) / sqrt(below * (1 - below) / n)), 4.5)
+      # the density is the slope of the probability
+      h <- 0.01 * at
+      ends <- do.call(bt_r2_probability, c(list(case$total, c(at - h, at + h), case$shares, scale = 1.3), kernel[[2L]]))$below
+      expect_equal(law$density, (ends[5:8] - ends[1:4]) / (2 * h), tolerance = 0.01)
+    }
+  }
+})
+
+test_that("the density of a coefficient at zero has its limit", {
+
+  shares <- list(beta_law(1, 2))
+  density <- function(at, ...) bt_r2_probability(beta_law(1, 1), at, shares, quantity = "coefficient", ...)$density
+  expect_identical(density(0), 0)
+  expect_equal(density(0, dimension = 3), density(1e-5, dimension = 3), tolerance = 1e-3)
+  expect_equal(density(0, kernel = "normal"), density(1e-5, kernel = "normal"), tolerance = 1e-3)
+  expect_equal(density(0, kernel = "laplace"), density(1e-7, kernel = "laplace"), tolerance = 1e-3)
+  half <- function(at) bt_r2_probability(beta_law(0.5, 2), at, shares, quantity = "coefficient")$density
+  expect_equal(half(0), half(1e-5), tolerance = 1e-3)
+  small <- bt_r2_probability(beta_law(1, 1), 0, list(beta_law(0.4, 2)), quantity = "coefficient", dimension = 2)
+  expect_identical(small$density, Inf)
+  expect_identical(small$below, 0.5)
+
+  closed <- bt_r2_probability(beta_law(1, 1), c(-1, 0, 1), list(0), quantity = "coefficient")
+  expect_identical(closed$atom, c(0, 1, 0))
+  expect_error(bt_r2_probability(beta_law(1, 1), 0.5, quantity = "tau"), class = "bt_ordinate_error")
+})
+
+test_that("one threshold has the law of several thresholds", {
+
+  shares <- list(beta_law(1, 2), beta_law(2, 3, list(0.1, 0.9)))
+  total  <- beta_law(2, 2, list(0.2, 0.7))
+  at     <- c(-0.2, 0.05, 0.4)
+  for (dimension in c(1, 3)) {
+    law <- function(at) unlist(bt_r2_probability(total, at, shares, quantity = "coefficient", dimension = dimension)[1:3])
+    expect_equal(unname(vapply(at, law, numeric(3))), unname(matrix(law(at), 3, byrow = TRUE)))
+  }
+})

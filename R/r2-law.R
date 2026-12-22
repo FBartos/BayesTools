@@ -1,0 +1,338 @@
+# Laws of quantities that an R-squared budget determines. With the total r,
+# the variance of a part in units of the residual variance is
+#   v = r / (1 - r) * B_1 * ... * B_k
+# with independent shares B_i on (0, 1). An SD is scale * sqrt(v), a
+# coefficient scale * sqrt(v) * u, where u is one coordinate of a uniform
+# direction (kernel "exact"), a standard Normal or a Laplace variable with
+# unit variance. All but the innermost factor are integrated on nested
+# double-exponential rules.
+.de_rule <- function(step, reach) {
+  t <- step * seq(-ceiling(reach[1L] / step), ceiling(reach[2L] / step))
+  g <- pi * sinh(t)
+  low <- -log1p(exp(-g))
+  high <- -log1p(exp(g))
+  list(log_low = low, log_high = high, log_weight = log(step * pi * cosh(t)) + low + high)
+}
+
+# A factor on (0, 1)
+.share_factor <- function(law) {
+  if (.law_scalar(law)) law <- prior("point", list(law))
+  .probability_law(law, "shares", scalar = FALSE)
+  context <- .law_context(law)
+  beta <- identical(law$distribution, "beta") && law$lower == 0 && law$upper == 1
+  # Both ends of the rule reach a negligible mass, density ~ x^(order - 1).
+  order <- if (context$point) c(1, 1) else c(.conv_end_order(law, "lower"), .conv_end_order(law, "upper"))
+  list(law = law, point = context$point, value = if (context$point) law$lower, reach = asinh(40 / (pi * pmin(order, 1))),
+       shapes = if (beta) unlist(law$parameters[c("alpha", "beta")], use.names = FALSE), context = context,
+       order = if (context$point || law$lower > 0) Inf else order[1L])
+}
+
+# Beta(a, b) * Beta(a + b, c) = Beta(a, b + c)
+.absorb_shares <- function(factors) {
+  repeat {
+    shapes <- lapply(factors, `[[`, "shapes")
+    pair <- NULL
+    for (i in seq_along(factors)) for (j in seq_along(factors)) {
+      if (i != j && is.null(pair) && !is.null(shapes[[i]]) && !is.null(shapes[[j]]) &&
+          abs(sum(shapes[[i]]) - shapes[[j]][1L]) < 1e-12 * shapes[[j]][1L]) pair <- c(i, j)
+    }
+    if (is.null(pair)) return(factors)
+    law <- prior("beta", list(shapes[[pair[1L]]][1L], shapes[[pair[1L]]][2L] + shapes[[pair[2L]]][2L]))
+    factors <- c(factors[-pair], list(.share_factor(law)))
+  }
+}
+
+# Nodes of a factor on (from, to): their logs, or log odds, and weights
+.share_nodes <- function(factor, step, from = factor$law$lower, to = factor$law$upper, width = to - from, odds = FALSE) {
+  n <- length(from)
+  if (!is.null(factor$nodes)) return(lapply(factor$nodes, function(v) matrix(v, n, length(v), byrow = TRUE)))
+  rule <- .de_rule(step, factor$reach)
+  low <- rep(rule$log_low, each = n)
+  high <- rep(rule$log_high, each = n)
+  k <- length(rule$log_low)
+  # The distances to 0 and 1 are exact at the ends of the support.
+  x <- from + width * exp(low)
+  log_x <- ifelse(rep(from == 0, k), log(width) + low, log(x))
+  log_y <- ifelse(rep(to == 1, k), log(width) + high, log1p(-x))
+  law <- factor$law
+  density <- if (!is.null(factor$shapes)) {
+    (factor$shapes[1L] - 1) * log_x + (factor$shapes[2L] - 1) * log_y - lbeta(factor$shapes[1L], factor$shapes[2L])
+  } else .conv_log_density(law, factor$context, x, x - law$lower, law$upper - x)
+  weight <- ifelse(rep(width > 0, k), exp(density + log(width) + rep(rule$log_weight, each = n)), 0)
+  shape <- function(v) matrix(v, n, k)
+  list(log_x = shape(if (odds) log_x - log_y else log_x), weight = shape(weight))
+}
+
+# One rule for the product of two shares: its density at y is the integral of
+# f_1(b) f_2(y / b) / b over b in (y, 1). Both are untruncated Beta laws.
+.pair_factor <- function(one, two, step) {
+  order <- c(min(one$order, two$order), 1)
+  reach <- asinh(40 / (pi * pmin(order, 1)))
+  rule <- .de_rule(step, reach)
+  y <- exp(rule$log_low)
+  nodes <- .share_nodes(one, step, y, rep(1, length(y)), exp(rule$log_high))
+  log_ratio <- rule$log_low - nodes$log_x
+  inner <- .de_rule(step, one$reach)
+  log_rest <- rule$log_high + rep(inner$log_low, each = length(y)) - nodes$log_x
+  log_density <- (two$shapes[1L] - 1) * log_ratio + (two$shapes[2L] - 1) * log_rest - lbeta(two$shapes[1L], two$shapes[2L])
+  density <- rowSums(nodes$weight * exp(as.vector(log_density) - nodes$log_x))
+  list(point = FALSE, order = order[1L], reach = reach, law = list(lower = 0, upper = 1),
+       nodes = list(log_x = rule$log_low, weight = density * exp(rule$log_weight)))
+}
+
+.share_below <- function(factor, at) {
+  if (!is.null(factor$shapes)) return(stats::pbeta(pmin(at, 1), factor$shapes[1L], factor$shapes[2L]))
+  out <- as.numeric(at >= 1)
+  inside <- at < 1
+  if (any(inside)) out[inside] <- bt_law_probability(factor$law, at[inside])$below
+  out
+}
+
+# P(r / (1 - r) < exp(log_y)) and the density at this value
+.odds_law <- function(factor, log_y) {
+  if (!is.null(factor$shapes)) {
+    a <- factor$shapes[1L]
+    b <- factor$shapes[2L]
+    low <- log_y < 0
+    below <- above <- numeric(length(log_y))
+    r <- stats::plogis(log_y[low])
+    below[low] <- stats::pbeta(r, a, b)
+    above[low] <- stats::pbeta(r, a, b, lower.tail = FALSE)
+    s <- stats::plogis(-log_y[!low])
+    below[!low] <- stats::pbeta(s, b, a, lower.tail = FALSE)
+    above[!low] <- stats::pbeta(s, b, a)
+    log_density <- a * stats::plogis(log_y, log.p = TRUE) + b * stats::plogis(-log_y, log.p = TRUE) - lbeta(a, b) - log_y
+  } else {
+    r <- stats::plogis(log_y)
+    value <- bt_law_probability(factor$law, r)
+    below <- value$below
+    above <- value$above
+    log_density <- log(value$density) + 2 * stats::plogis(-log_y, log.p = TRUE)
+  }
+  list(log_density = log_density, below = below, above = above)
+}
+
+# The law of v, or with 'realized' of
+#   r S / (1 - r + r S) * B_1 * ... * B_k, S the 'retained' share,
+# at positive thresholds. A kernel multiplies v by the square of a Normal or
+# Laplace variable. Each step integrates one factor and replaces a threshold
+# by those of the remaining ones: 'x' holds their logs, 'jacobian' the logs
+# of their derivatives.
+.variance_law <- function(total, shares, at, step, retained = NULL, realized = FALSE, kernel = "exact") {
+  n <- length(at)
+  x <- log(at)
+  points <- vapply(shares, `[[`, NA, "point")
+  constant <- sum(log(vapply(shares[points], `[[`, 0, "value")))
+  shares <- shares[!points]
+  if (total$point) {
+    r <- total$value
+    constant <- constant + if (realized) log(r) else stats::qlogis(r)
+  }
+  x <- x - constant
+  jacobian <- rep(-constant, n)
+  weight <- rep(1, n)
+  owner <- seq_len(n)
+  below <- numeric(n)
+  add <- function(value) as.vector(tapply(value, factor(owner, seq_len(n)), sum, default = 0))
+  # 'rest' are the factors that remain. Their product has a law with a kink
+  # at every product of their finite positive ends, and none above the
+  # largest one: the integral is split there.
+  expand <- function(factor, rest, odds = FALSE) {
+    kinks <- if (kernel == "exact") Reduce(function(a, b) as.vector(outer(a, b, `+`)), rest, 0)
+    kinks <- sort(unique(kinks), decreasing = TRUE)
+    lower <- factor$law$lower
+    upper <- factor$law$upper
+    ends <- vapply(kinks, function(k) pmin(pmax(exp(x - k), lower), upper), numeric(length(x)))
+    dim(ends) <- c(length(x), length(kinks))
+    if (length(kinks)) below <<- below + add(weight * .share_below(factor, ends[, 1L]))
+    from <- cbind(if (!length(kinks)) lower, ends)
+    to <- cbind(ends[, -1L, drop = FALSE], upper)
+    pieces <- lapply(seq_len(ncol(from)), function(j) {
+      nodes <- .share_nodes(factor, step, rep_len(from[, j], length(x)), rep_len(to[, j], length(x)), odds = odds)
+      k <- ncol(nodes$weight)
+      keep <- as.vector(nodes$weight) > 0
+      value <- as.vector(nodes$log_x)[keep]
+      list(weight = (rep(weight, k) * as.vector(nodes$weight))[keep], jacobian = rep(jacobian, k)[keep] - value,
+           x = rep(x, k)[keep] - value, owner = rep(owner, k)[keep])
+    })
+    bind <- function(field) unlist(lapply(pieces, `[[`, field), use.names = FALSE)
+    weight <<- bind("weight")
+    jacobian <<- bind("jacobian")
+    x <<- bind("x")
+    owner <<- bind("owner")
+  }
+  ends <- function(factor, odds = FALSE) {
+    value <- c(factor$law$lower, factor$law$upper)
+    if (odds) stats::qlogis(value[value > 0 & value < 1]) else log(value[value > 0])
+  }
+  expand_shares <- function(shares, rest) {
+    for (j in seq_along(shares)) expand(shares[[j]], c(lapply(shares[-seq_len(j)], ends), rest))
+  }
+  if (!realized && (kernel != "exact" || !length(ends(total, TRUE)))) repeat {
+    full <- which(vapply(shares, function(s) !is.null(s$shapes), NA))
+    if (length(shares) < 3L || length(full) < 2L) break
+    shares <- c(shares[-full[1:2]], list(.pair_factor(shares[[full[1L]]], shares[[full[2L]]], step)))
+  }
+  if (kernel != "exact") {
+    if (!total$point) expand(total, list(), TRUE)
+    expand_shares(shares, list())
+    last <- .square_law(kernel, x)
+  } else if (total$point && is.null(retained)) {
+    if (!length(shares)) return(list(density = numeric(n), below = as.numeric(x > 0)))
+    expand_shares(shares[-1L], list(ends(shares[[1L]])))
+    last <- bt_law_probability(shares[[1L]]$law, pmin(exp(x), 1))
+    last$log_density <- log(last$density)
+  } else {
+    expand_shares(shares, list(if (realized) { if (total$point) 0 else ends(total) } else ends(total, TRUE)))
+    if (realized) {
+      # The realized value is below y when r / (1 - r) < y / (1 - y) / S.
+      open <- x < 0
+      below <- below + add(weight * !open)
+      top <- if (total$point) total$value else 1
+      rest <- log1p(-top * exp(x[open]))
+      x <- x[open] - rest
+      jacobian <- jacobian[open] - 2 * rest
+      weight <- weight[open]
+      owner <- owner[open]
+      if (!is.null(retained) && !total$point) expand(retained, list(ends(total, TRUE)))
+    }
+    last <- if (total$point) {
+      # The odds of r cancel up to 1 - r.
+      x <- x + log1p(-total$value)
+      jacobian <- jacobian + log1p(-total$value)
+      value <- bt_law_probability(retained$law, pmin(exp(x), 1))
+      list(below = value$below, log_density = log(value$density))
+    } else .odds_law(total, x)
+  }
+  below <- below + add(weight * last$below)
+  log_density <- jacobian + last$log_density
+  log_density[is.na(log_density)] <- -Inf
+  list(density = add(weight * exp(log_density)), below = below)
+}
+
+# Halve the step until two rules agree. Halving about squares the error.
+.resolve_variance_law <- function(total, shares, at, retained, realized, kernel) {
+  # The factors that are integrated numerically
+  shares_open <- Filter(function(s) !s$point, shares)
+  outer <- if (kernel != "exact") c(shares_open, if (!total$point) list(total)) else
+    if (!total$point) c(shares_open, if (!is.null(retained)) list(retained)) else
+    if (is.null(retained)) shares_open[-1L] else shares_open
+  if (!realized && !total$point && length(outer) > 3L) outer <- utils::tail(outer, 3L)
+  reach <- vapply(outer, function(s) sum(s$reach), 0)
+  below <- density <- numeric(length(at))
+  open <- seq_along(at)
+  previous <- NULL
+  for (step in .4 / 2^(0:5)) {
+    # A rule for many thresholds is evaluated in parts of bounded size.
+    size <- prod(reach / step)
+    if (size > 2e6) break
+    parts <- split(open, ceiling(seq_along(open) * size / 2e6))
+    value <- lapply(parts, function(i) .variance_law(total, shares, at[i], step, retained, realized, kernel))
+    value <- list(density = unlist(lapply(value, `[[`, "density"), use.names = FALSE),
+                  below = unlist(lapply(value, `[[`, "below"), use.names = FALSE))
+    if (!is.null(previous)) {
+      done <- is.finite(value$density) & abs(value$below - previous$below) < 5e-4 &
+        abs(value$density - previous$density) <= 5e-3 * value$density
+      done[is.na(done)] <- FALSE
+      below[open[done]] <- value$below[done]
+      density[open[done]] <- value$density[done]
+      open <- open[!done]
+      value <- lapply(value, `[`, !done)
+      if (!length(open)) return(list(density = density, below = below))
+    }
+    previous <- value
+  }
+  .ordinate_error("The prior law of the variance allocation cannot be resolved.")
+}
+
+# The square of a kernel with unit variance at log thresholds
+.square_law <- function(kernel, x) {
+  z <- exp(x / 2)
+  if (kernel == "normal") return(list(log_density = stats::dnorm(z, log = TRUE) - x / 2, below = 1 - 2 * stats::pnorm(-z)))
+  list(log_density = -sqrt(2) * z - log(2) / 2 - x / 2, below = -expm1(-sqrt(2) * z))
+}
+
+# The density of a coefficient at zero. Near zero the factor with the
+# smallest order p < 1/2 dominates and the density is infinite. It is zero
+# when every order exceeds 1/2, because sqrt(v) is then nonlocal.
+.coefficient_at_zero <- function(total, shares, dimension, kernel) {
+  # E(W^(-1/2)) of each factor
+  root <- function(factor, odds) {
+    if (factor$point) return(if (odds) exp(-stats::qlogis(factor$value) / 2) else factor$value^-0.5)
+    if (!is.null(factor$shapes)) {
+      a <- factor$shapes[1L]
+      b <- factor$shapes[2L]
+      return(exp(lbeta(a - .5, b + if (odds) .5 else 0) - lbeta(a, b)))
+    }
+    nodes <- .share_nodes(factor, .05, odds = odds)
+    sum(nodes$weight * exp(-nodes$log_x / 2))
+  }
+  factors <- c(list(total), shares)
+  odds <- c(TRUE, logical(length(shares)))
+  order <- vapply(factors, `[[`, 0, "order")
+  if (kernel != "exact" || dimension > 1L) {
+    if (any(order <= .5)) return(Inf)
+    height <- switch(kernel, normal = stats::dnorm(0), laplace = 1 / sqrt(2),
+                     exact = exp(-lbeta(.5, (dimension - 1) / 2)))
+    return(height * prod(mapply(root, factors, odds)))
+  }
+  if (all(order > .5)) return(0)
+  if (any(order < .5) || sum(order == .5) > 1L) return(Inf)
+  own <- factors[[which(order == .5)]]
+  if (is.null(own$shapes)) .ordinate_error("The prior density at zero cannot be resolved.")
+  exp(-lbeta(.5, own$shapes[2L])) * prod(mapply(root, factors[order > .5], odds[order > .5]))
+}
+
+bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale = 1, dimension = 1L,
+                              kernel = "exact", retained = NULL) {
+  if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "coefficient", "r2")) {
+    .ordinate_error("Choose 'sd', 'coefficient' or 'r2' for the quantity.")
+  }
+  if (!is.character(kernel) || length(kernel) != 1L || !kernel %in% c("exact", "normal", "laplace")) {
+    .law_error("Choose 'exact', 'normal' or 'laplace' for the variance kernel.")
+  }
+  if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale) || scale <= 0 ||
+      !.law_scalar(dimension) || dimension < 1 || dimension != round(dimension)) {
+    .ordinate_error("Provide numeric thresholds, a positive multiplier and a positive number of dimensions.")
+  }
+  shares <- if (inherits(shares, "bt_law")) list(shares) else as.list(shares)
+  .probability_law(total, "total", scalar = FALSE, open = TRUE)
+  total <- .share_factor(total)
+  shares <- lapply(shares, .share_factor)
+  zero <- (total$point && total$value == 0) || any(vapply(shares, function(s) s$point && s$value == 0, NA))
+  if (zero) {
+    return(list(density = numeric(length(at)), below = as.numeric(at > 0), above = as.numeric(at < 0),
+                atom = as.numeric(at == 0)))
+  }
+  if (quantity != "coefficient") kernel <- "exact"
+  signed <- quantity == "coefficient"
+  direction <- signed && kernel == "exact" && dimension > 1L
+  if (!is.null(retained)) {
+    if (quantity != "r2") .ordinate_error("Only the realized R-squared depends on the retained share.")
+    retained <- .share_factor(retained)
+    if (retained$point && retained$value == 1) retained <- NULL
+  }
+  part <- shares
+  if (direction) shares <- c(shares, list(.share_factor(prior("beta", list(1/2, (dimension - 1) / 2)))))
+  shares <- .absorb_shares(shares)
+  x <- if (quantity == "r2") at else (at / scale)^2
+  inside <- if (quantity == "r2") at > 0 & at < 1 else if (signed) at != 0 & is.finite(at) else at > 0 & is.finite(at)
+  below <- if (signed) as.numeric(at != 0) else as.numeric(at > 0)
+  density <- numeric(length(at))
+  if (any(inside)) {
+    fine <- .resolve_variance_law(total, shares, x[inside], retained, quantity == "r2", kernel)
+    below[inside] <- fine$below
+    density[inside] <- fine$density
+  }
+  if (quantity == "sd") density <- density * 2 * at / scale^2
+  if (signed) {
+    density <- density * abs(at) / scale^2
+    below <- ifelse(at > 0, .5 + below / 2, .5 - below / 2)
+    if (any(at == 0)) {
+      below[at == 0] <- .5
+      density[at == 0] <- .coefficient_at_zero(total, part, dimension, kernel) / scale
+    }
+  }
+  density[!is.finite(at)] <- 0
+  list(density = density, below = below, above = 1 - below, atom = numeric(length(at)))
+}
