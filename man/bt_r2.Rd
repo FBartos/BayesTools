@@ -1,6 +1,7 @@
 \name{bt_r2}
 \alias{bt_r2}
 \alias{bt_gate}
+\alias{bt_gate_mean}
 \title{Declare a variance budget and inclusion laws}
 \description{
 Keep inclusion probabilities and variance allocations separate from
@@ -13,6 +14,8 @@ bt_r2(total = prior("beta", list(1, 1)), concentration = 1,
   gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0)
 
 bt_gate(law, probability = .5)
+
+bt_gate_mean(probability)
 }
 \arguments{
 \item{total}{Prior for total explained variance fraction. A point at one
@@ -35,7 +38,9 @@ model prior. Zero leaves inclusion probabilities unmodified.}
 \item{probability}{A fixed probability or a scalar prior supported on
 the unit interval.}
 }
-\value{A \code{bt_r2} or \code{bt_gate} declaration for a model compiler.}
+\value{A \code{bt_r2} or \code{bt_gate} declaration for a model compiler.
+\code{bt_gate_mean()} returns the prior inclusion probability of one gate.}
+\seealso{\code{\link{bt_r2_budget}()} compiles a budget.}
 \examples{
 bt_r2(inclusion = list(x = .5, z = 1))
 bt_gate(prior("normal", list(0, .5)), .3)

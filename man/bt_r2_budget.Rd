@@ -1,0 +1,110 @@
+\name{bt_r2_budget}
+\alias{bt_r2_budget}
+\alias{bt_r2_coefficients}
+\alias{bt_r2_gate_prior}
+\alias{bt_r2_sampler}
+\alias{bt_r2_states}
+\alias{bt_r2_law}
+\title{Compile an R-squared budget}
+\usage{
+bt_r2_budget(program, r2, design, terms = numeric(), blocks = list(),
+  weights = NULL)
+
+bt_r2_coefficients(program, budget, term, scale = 1)
+
+bt_r2_gate_prior(model, budget, weights = NULL)
+
+bt_r2_sampler(model, budget,
+  loadings = vector("list", nrow(budget$leaves)), scale = 1)
+
+bt_r2_states(budget, events)
+
+bt_r2_law(model, budget, leaves = seq_len(nrow(budget$leaves)),
+  quantity = "r2", conditional = FALSE, weights = NULL, scale = 1,
+  shares = list(), draws = 50000L)
+}
+\arguments{
+\item{program}{a \code{\link{bt_program}()} that receives the coordinates.}
+\item{r2}{a \code{\link{bt_r2}()} declaration.}
+\item{design}{the \code{\link{bt_design}()} of the regression.}
+\item{terms}{inclusion probabilities of the terms with a fixed effect, named
+by the terms of the design. A term with probability zero keeps its share.}
+\item{blocks}{named list with the terms that have random slopes in each
+random-effect block. \code{"random_intercept"} denotes random intercepts.}
+\item{weights}{optional observation weights of the predictors' variances. For
+\code{bt_r2_law()}, the weights of a contrast of the coefficients of one term,
+named by the design.}
+\item{budget}{the result of \code{bt_r2_budget()}.}
+\item{term}{name of a term with a fixed effect.}
+\item{scale}{the residual SD as a number or the name of a node. For
+\code{bt_r2_law()}, a multiplier of the quantity.}
+\item{model}{the \code{\link{bt_regression}()} model with the coordinates of the
+budget.}
+\item{loadings}{for every leaf, the entries of the covariance factors that its
+SD scales, as in \code{\link{bt_gaussian_sampler}()}.}
+\item{events}{logical matrix with the draws of the gates.}
+\item{leaves}{rows of \code{budget$leaves}: one leaf, all leaves or the random
+leaves of one term, or the whole budget.}
+\item{quantity}{\code{"r2"} for the realized R-squared of the leaves,
+\code{"sd"} for the SD of one leaf, or \code{"coefficient"} for the contrast in
+\code{weights}.}
+\item{conditional}{whether the law is conditional on the inclusion of the
+leaves.}
+\item{shares}{further independent laws of shares within a leaf.}
+\item{draws}{number of prior draws of the shares where they have no joint law in
+closed form. This is the case when the leaves of one term have separate gates.}
+}
+\description{
+A \code{\link{bt_r2}()} declaration divides the explained variance among the
+terms of a model. \code{bt_r2_budget()} binds it to a design. The parts of the
+budget are its leaves: the fixed effect of each term, and its random slopes in
+each random-effect block. The other functions use the compiled budget to declare
+the coefficients, the joint prior of the gates and the joint sampler, and to
+calculate prior laws.
+}
+\details{
+\code{budget$leaves} is a data frame with one row per leaf. \code{label},
+\code{unit} and \code{block} identify it, and \code{id} names its gate. The
+derived quantity \code{amount} is the variance of the leaf when it is included,
+and \code{variance} is zero when it is excluded, both in units of the residual
+variance. The variance of a random slope divided by the mean square of its
+predictor is the squared SD of the slope.
+
+A declaration with \code{gate_action = "redistribute"} divides the whole budget
+among the included leaves in proportion to their shares.
+
+To fit a model, call \code{bt_r2_budget()} and \code{bt_r2_coefficients()} for
+every term, bind the program with \code{\link{bt_regression}()}, and bind it again
+with the \code{gate_prior} from \code{bt_r2_gate_prior()} unless this is
+\code{NULL}. \code{bt_r2_sampler()} returns the \code{budget} argument of
+\code{\link{bt_gaussian_sampler}()}.
+}
+\value{
+\code{bt_r2_budget()} returns the compiled budget, \code{bt_r2_coefficients()} the
+names of the coefficients, \code{bt_r2_gate_prior()} a
+\code{\link{bt_gate_prior}()} or \code{NULL} without gates,
+\code{bt_r2_sampler()} a sampler declaration or \code{NULL} for a budget that the
+joint sampler does not cover, and \code{bt_r2_states()} a logical matrix that
+states which leaves each draw includes.
+
+\code{bt_r2_law()} returns a function of thresholds with the value of
+\code{\link{bt_r2_probability}()}. Coefficients and SDs are in units of the
+residual SD.
+
+Invalid declarations raise a \code{BayesTools_r2_error}, and valid ones without
+an implementation a \code{BayesTools_r2_unavailable}.
+}
+\seealso{\code{\link{bt_r2_probability}()}, \code{\link{bt_gate_prior}()}.}
+\examples{
+design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, -1, 1, 0)))
+p <- bt_program()
+budget <- bt_r2_budget(p, bt_r2(), design, terms = c(x = 1, z = 1))
+p$primitive("intercept", prior("normal", list(0, 1)))
+beta <- c("coefficient1", bt_r2_coefficients(p, budget, "x"),
+          bt_r2_coefficients(p, budget, "z"))
+model <- bt_regression(design, bt_program_code(p), list(), p$priors,
+  gaussian = list(likelihood = bt_gaussian(design, c(0, 1, 1, 2)), sd = "1",
+                  coefficients = beta))
+# The probability that x explains less than a tenth of the variance
+bt_r2_law(model, budget, leaves = 1)(.1)$below
+}

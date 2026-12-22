@@ -12,6 +12,15 @@
   invisible(x)
 }
 
+# The prior inclusion probability of a gate. Each gate draws its own
+# probability from a law, so that only the mean of the law matters.
+bt_gate_mean <- function(probability) {
+  .probability_law(probability, "probability")
+  if (!inherits(probability, "bt_law")) return(probability)
+  if (probability$distribution == "point") return(probability$lower)
+  stats::integrate(function(p) bt_quantile(probability, p), 0, 1, rel.tol = 1e-8)$value
+}
+
 bt_gate <- function(law, probability = .5) {
   if (!inherits(law, c("bt_law", "bt_factor", "structured_law"))) {
     .law_error("Supply a scalar or structured prior for the active term.")
