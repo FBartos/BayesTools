@@ -369,7 +369,8 @@ struct ReducedPlanData {
   int sd = -1;
   double sd_power = 1.0;           // residual SD as a power of its coordinate
   int sweeps = 1;
-  std::vector<double> table;       // probability of each state of the table gates
+  std::vector<double> table;       // probability of a state, by its cell
+  std::vector<std::size_t> stride; // of every table gate in the cell index
   std::vector<NodeRef> table_gates;
   int weight = -1;                 // Polya-Gamma weights of a binomial likelihood
   NodeRef plan, beta, state, scale, loading, rows;

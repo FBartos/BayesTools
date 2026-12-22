@@ -267,12 +267,11 @@ struct ReducedSampler final : jags::Sampler {
   template<class Refs>
   double log_odds(const Refs& refs, const Vec& table_state) const {
     if (refs.gate < 0 || refs.table_bit < 0) return refs.log_odds;
-    std::size_t index = 0, bit = 0;
+    std::size_t index = 0;
     for (std::size_t t = 0; t < table_state.size(); ++t) {
-      if (static_cast<int>(t) == refs.table_bit) bit = std::size_t{1} << t;
-      else if (table_state[t] != 0.) index += std::size_t{1} << t;
+      if (static_cast<int>(t) != refs.table_bit && table_state[t] != 0.) index += budget.stride[t];
     }
-    const double on = budget.table[index + bit], off = budget.table[index];
+    const double on = budget.table[index + budget.stride[refs.table_bit]], off = budget.table[index];
     if (!(on > 0.)) return -budget::kInf;
     return off > 0. ? std::log(on) - std::log(off) : budget::kInf;
   }

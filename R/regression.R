@@ -71,7 +71,7 @@ bt_basis_inputs <- function(model, draws) {
 # columns, even when JAGS needs different internal identifiers.
 bt_regression <- function(design, likelihood, data, priors, nulls = list(), derived = character(),
                           scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
-                          aliases = NULL, expanded = FALSE, gaussian = NULL) {
+                          aliases = NULL, expanded = FALSE, gaussian = NULL, gate_prior = NULL) {
   .design_check(design)
   if (!is.null(gaussian) && (!is.null(scale) || length(component_scales))) {
     .model_stop("The reduced Gaussian likelihood has one residual SD.")
@@ -209,7 +209,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   model <- .compile_model(syntax, c(inputs, data), priors[ids], nodes, groups, nulls,
                  derived, design, scale, auxiliary, modifiers, component_scales, aliases,
                  likelihood_body=if (is.null(replay)) c(predictor,likelihood) else replay$body,
-                 auxiliary_charts=auxiliary_charts, replay_data=replay$data, residual_sd=reduced$sd)
+                 auxiliary_charts=auxiliary_charts, replay_data=replay$data, residual_sd=reduced$sd, gate_prior=gate_prior)
   if (is.null(gaussian) && !length(model$structured$grams)) model else bt_model_modules(model, "BayesTools")
 }
 

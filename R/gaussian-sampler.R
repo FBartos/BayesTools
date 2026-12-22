@@ -9,8 +9,7 @@
 # remaining ones keep their separate samplers. 'coefficients' states the
 # multiplier of each coefficient, a number or the name of the residual SD.
 # 'loadings' describes the SDs of random effects with priors of their own.
-bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, budget = NULL, sd = NULL, gate_table = NULL,
-                                sweeps = 1L) {
+bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, budget = NULL, sd = NULL, sweeps = 1L) {
   fail <- function(message) .model_stop(message, "BayesTools_sampler_declaration_error")
   if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model) ||
       !"btZero" %in% names(model$data)) {
@@ -19,12 +18,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   if (!.draw_integer(sweeps, 1L)) fail("Use a positive number of sweeps.")
   binomial <- "btRows" %in% names(model$data)
   if (!is.null(sd) && binomial) fail("A binomial likelihood has no residual SD.")
-  if (!is.null(gate_table)) {
-    keys <- gate_table$gates
-    if (!is.character(keys) || !.valid_ids(keys) || !all(keys %in% names(model$gates)) || length(keys) > 20L ||
-        !is.numeric(gate_table$probability) || length(gate_table$probability) != 2^length(keys) ||
-        any(!is.finite(gate_table$probability) | gate_table$probability < 0)) fail("Invalid joint probabilities of the gates.")
-  }
+  joint <- if (!is.null(model$gate_prior$stride)) model$gate_prior
   # Positions of the coordinates in the sampler group
   group <- new.env()
   group$nodes <- character()
@@ -42,7 +36,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     }
     list(at = group$add(site$node), law = site$law)
   }
-  group$bit <- function(gate) if (is.null(gate_table)) 0L else match(gate, gate_table$gates, 0L)
+  group$bit <- function(gate) if (is.null(joint)) 0L else match(gate, joint$gates, 0L)
 
   variance <- if (!is.null(budget)) .sampler_budget(model, budget, group, fail)
   owned <- unlist(lapply(variance$units, `[[`, "columns"))
@@ -67,11 +61,11 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   }
   list(nodes = group$nodes,
        coefficients = c(normal$ids, model$design$ids[direct$column]), loadings = names(spreads),
-       call = list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, gate_table = gate_table, sweeps = sweeps),
+       call = list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps),
        plan = list(total = variance$total, sticks = isTRUE(variance$sticks), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
                    direct = direct, spreads = unname(spreads), sd = sd_at, sd_power = sd_power, weight = weight, sweeps = as.integer(sweeps),
-                   table = as.numeric(gate_table$probability),
-                   table_gates = if (is.null(gate_table)) character() else unname(model$gates[gate_table$gates])))
+                   table = as.numeric(joint$probability),
+                   table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates]))))
 }
 
 # A variable as a multiple of a power of its node

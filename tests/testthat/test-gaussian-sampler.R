@@ -38,17 +38,12 @@ budget_case <- function(form = "ratios", table = NULL, sigma = "lognormal", redi
   code <- c("W <- r / (1 - r) / retained", code, paste("retained <-", if (!redistribute) "1" else
     paste("phi3 + phi1 * (1 - share) * slope + phi1 * share * (1 - equals(coefficient2, 0)) +",
           "phi2 * (1 - equals(pow(coefficient3,2) + pow(coefficient4,2), 0))")))
-  data_list <- list()
-  if (!is.null(table)) data_list <- list(accepted = 1, ratio = table)
-  bind <- function(extra) bt_regression(design, c(code, extra), data_list, laws,
+  joint <- if (!is.null(table)) bt_gate_prior(c(x = .5, f = .5, slope = .5), weight = function(states) log(table))
+  model <- bt_regression(design, code, list(), laws, gate_prior = joint,
     nulls = c(stats::setNames(rep(list(prior("point", list(0), prior_weights = .5)), 3), design$ids[-1L]),
               list(slope = prior("point", list(0), prior_weights = .5))),
     gaussian = list(likelihood = gaussian, coefficients = coefficient,
                     loadings = list(g = matrix(c("sqrt(W * phi3)", "0", "0", "sqrt(W * phi1 * (1 - share)) * slope"), 2))))
-  model <- if (is.null(table)) bind(NULL) else {
-    nodes <- bind("accepted ~ dbern(ratio[1])")$gates[c("x", "f", "slope")]
-    bind(sprintf("accepted ~ dbern(ratio[1 + %s + 2*%s + 4*%s])", nodes[[1L]], nodes[[2L]], nodes[[3L]]))
-  }
   units <- list(
     list(share = "share", coefficients = design$ids[2L], columns = 2L, map = map$x, gate = "x", random = "slope", loadings = 3L),
     list(coefficients = design$ids[f], columns = f, map = map$f, gate = "f"),
@@ -88,9 +83,8 @@ budget_values <- function(gate, r, share, sigma, beta) {
 
 budget_compare <- function(form, sd, table = NULL, sigma = "lognormal", redistribute = FALSE) {
   case <- budget_case(form, table, sigma, redistribute)
-  joint <- if (!is.null(table)) list(gates = c("x", "f", "slope"), probability = table / sum(table))
   joint <- bt_gaussian_sampler(case$model, budget = list(r2 = "r", parts = case$parts, units = case$units, redistribute = redistribute), sd = sd,
-                               gate_table = joint, coefficients = if (is.null(sd)) list())
+                               coefficients = if (is.null(sd)) list())
   fit <- bt_fit(case$model, chains = 2, sample = 10000, burnin = 500, adapt = 500, seed = 5, silent = TRUE,
                 samplers = list(gates = TRUE, blocks = TRUE, gaussian = joint))
   expect_true("BayesTools::GaussianReduced" %in% names(fit$execution$samplers))
@@ -144,7 +138,6 @@ test_that("a budget declaration must match the model", {
   expect_error(declare(coefficients = stats::setNames(list(1), case$ids[2L])), class = bad)
   expect_error(declare(coefficients = stats::setNames(list("other"), case$ids[1L])), class = bad)
   expect_error(bt_gaussian_sampler(case$model, budget = list(r2 = "r")), class = bad)
-  expect_error(declare(gate_table = list(gates = "x", probability = 1)), class = bad)
 
   # A wrong scale or design column is found at the first update.
   skip_if_not_installed("rjags")

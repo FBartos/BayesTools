@@ -40,12 +40,9 @@
   mix_ids <- names(model$mixtures)
 
   gate_mat <- if (length(gate_names)) fit$events[, gate_names, drop = FALSE] else matrix(logical(0), n, 0L)
-  inc <- if (length(gate_names)) model$inclusion[gate_names] else numeric(0)
-  log_prior_gate <- numeric(n)
-  for (j in seq_along(gate_names)) {
-    on <- gate_mat[, j]
-    log_prior_gate <- log_prior_gate + ifelse(on, log(inc[j]), log1p(-inc[j]))
-  }
+  visited <- unique(gate_mat)
+  code <- function(x) apply(x, 1L, function(r) paste(as.integer(r), collapse = ""))
+  log_prior_gate <- if (length(gate_names)) .gate_log_mass(model, visited)[match(code(gate_mat), code(visited))] else numeric(n)
 
   mix_mat <- matrix(0L, n, length(mix_ids), dimnames = list(NULL, mix_ids))
   log_prior_mix <- numeric(n)
@@ -170,6 +167,10 @@
     }
     states <- next_states
   }
+  if (!is.null(model$gate_prior$stride)) {
+    mass <- .gate_log_mass(model, do.call(rbind, lapply(states, `[[`, "gate_on")))
+    states <- Map(function(st, value) { st$log_prior <- value; st }, states, mass)[is.finite(mass)]
+  }
 
   # Expand active scalar mixtures conditional on each gate pattern.
   for (id in mix_ids) {
@@ -218,7 +219,7 @@
   }, character(1))
   for (i in seq_along(states)) states[[i]]$key <- keys[i]
   names(states) <- keys
-  list(total = exact_total, descriptors = states)
+  list(total = length(states), descriptors = states)
 }
 
 # O(P) structural check whether every declared state in the model is 0-D (pure

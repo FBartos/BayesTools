@@ -529,7 +529,13 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   for (R_xlen_t i = 0; i < Rf_xlength(gates); ++i) {
     out->table_gates.push_back(bt::resolve_node_ref(bm, CHAR(STRING_ELT(gates, i))));
   }
-  if (!out->table.empty() && out->table.size() != std::size_t{1} << out->table_gates.size()) {
+  std::size_t cells = 1;
+  for (int stride : read_int_vec(list_field(x, "table_stride"), "budget.table_stride")) {
+    if (stride < 1) throw std::runtime_error("Invalid gate table");
+    out->stride.push_back(static_cast<std::size_t>(stride));
+    cells += out->stride.back();
+  }
+  if (out->stride.size() != out->table_gates.size() || (!out->table.empty() && out->table.size() != cells)) {
     throw std::runtime_error("Invalid variance budget gate table");
   }
   for (R_xlen_t j = 0; j < Rf_xlength(units); ++j) {

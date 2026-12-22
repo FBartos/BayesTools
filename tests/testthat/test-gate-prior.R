@@ -1,0 +1,140 @@
+test_that("the joint prior of gates agrees with direct sums over configurations", {
+  p <- c(a = .4, b = .4, c = .4, d = .4)
+  states <- as.matrix(expand.grid(a = 0:1, b = 0:1, c = 0:1, d = 0:1))
+  values <- c(a = 1, b = .5, c = 2, d = 1)
+  flat <- function(open) numeric(nrow(open))
+  set.seed(1)
+  for (total in list(NULL, "t")) for (rate in list(NULL, prior("beta", list(2, 3)))) for (required in c(FALSE, TRUE)) {
+    q <- c(p, if (!is.null(total)) c(t = .7))
+    open <- if (is.null(total)) states else rbind(cbind(states, t = 0), cbind(states, t = 1))
+    # The same prior by counts, or as a product, and as a table
+    for (prior in list(bt_gate_prior(q, rate, total, required), bt_gate_prior(q, rate, total, required, weight = flat))) {
+      mass <- bt_gate_probability(prior, open)
+      k <- rowSums(states)
+      direct <- if (is.null(rate)) .4^k * .6^(4 - k) else exp(lbeta(2 + k, 7 - k) - lbeta(2, 3))
+      if (required) direct[k == 0] <- 0
+      direct <- direct / sum(direct)
+      if (!is.null(total)) direct <- c(.3 * (k == 0), .7 * direct)
+      expect_equal(mass, direct)
+      expect_equal(prior$configurations, sum(mass > 0))
+      expect_equal(bt_gate_inclusion(prior), drop(crossprod(open, mass))[names(q)])
+      for (given in c(list(character(), "b"), if (!is.null(total)) list("t", c("a", "t")))) {
+        part <- mass * (rowSums(open[, given, drop = FALSE]) == length(given))
+        on <- if (is.null(total)) 1 else open[, "t"]
+        sums <- tapply(part, drop(open[, names(values)] %*% values) + 3 * on, sum)
+        sums <- sums[sums > 0]
+        expect_equal(bt_gate_sum(prior, values, given, offset = 3),
+                     data.frame(value = as.numeric(names(sums)), probability = as.vector(sums) / sum(sums)))
+      }
+      draws <- bt_gate_draws(prior, 2e4)
+      seen <- as.vector(table(factor(drop(draws %*% 2^(seq_along(q) - 1)), drop(open %*% 2^(seq_along(q) - 1)))))
+      expect_true(all(seen[mass == 0] == 0))
+      expect_lt(max(abs(seen / 2e4 - mass)[mass > 0] / sqrt(mass * (1 - mass) / 2e4)[mass > 0]), 4.5)
+    }
+  }
+})
+
+test_that("gate priors are checked against their request and model", {
+  bad <- "BayesTools_gate_prior_error"
+  beta <- prior("beta", list(1, 1))
+  expect_error(bt_gate_prior(c(.5, .5)), class = bad)
+  expect_error(bt_gate_prior(c(a = .5, b = 1)), class = bad)
+  expect_error(bt_gate_prior(c(a = .5, b = .4), rate = beta), class = bad)
+  expect_error(bt_gate_prior(c(a = .5, b = .5), rate = prior("beta", list(1, 1), list(0, .5))), class = bad)
+  expect_error(bt_gate_prior(c(a = .5), total = "b"), class = bad)
+  expect_error(bt_gate_prior(c(a = .5, b = .5), weight = function(open) 1), class = bad)
+  many <- stats::setNames(rep(.5, 13), letters[1:13])
+  expect_error(bt_gate_prior(many, weight = function(open) numeric(nrow(open))), class = "BayesTools_gate_prior_unavailable")
+  expect_equal(bt_gate_prior(many, rate = beta)$configurations, 2^13)
+
+  d <- data.frame(x = 1:4)
+  design <- bt_design(~ x, d)
+  compile <- function(p) bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = c(1, 3, 2, 4)),
+    stats::setNames(rep(list(prior("normal", list(0, 1))), 2), design$ids),
+    stats::setNames(list(prior("point", list(0))), design$ids[2]), gate_prior = bt_gate_prior(p, required = TRUE))
+  expect_error(compile(c(z = .5)), "gates of this model")
+  expect_error(compile(c(x = .3)), "gates of this model")
+})
+
+test_that("dilution is the determinant of the correlations of the included terms", {
+  set.seed(2)
+  X <- cbind(1, a = stats::rnorm(40), b = 0, c = stats::rnorm(40))
+  X[, 3] <- X[, 2] + .5 * stats::rnorm(40)
+  weight <- bt_gate_dilution(X, c("1", "a", "b", "c"), c("a", "b", "c"), power = .5, base = "1")
+  states <- as.matrix(expand.grid(a = 0:1, b = 0:1, c = 0:1)) == 1
+  expected <- apply(states, 1, function(open) .5 * log(det(stats::cor(X[, -1])[open, open, drop = FALSE])))
+  expected[rowSums(states) < 1] <- 0
+  expect_equal(weight(states), expected)
+  X[, 3] <- 2 * X[, 2]
+  weight <- bt_gate_dilution(X, c("1", "a", "b", "c"), c("a", "b", "c"), power = 1, base = "1")
+  expect_equal(weight(states) == -Inf, unname(states[, "a"] & states[, "b"]))
+})
+
+test_that("models with a shared inclusion rate agree with enumeration", {
+  skip_if_not_installed("rjags")
+  set.seed(4)
+  n <- 50
+  k <- 13
+  data <- as.data.frame(matrix(stats::rnorm(n * k), n, dimnames = list(NULL, paste0("x", seq_len(k)))))
+  y <- .5 * data$x1 + .35 * data$x2 + .25 * data$x3 + stats::rnorm(n)
+  design <- bt_design(~ ., data, scale = FALSE)
+  X <- design$matrix
+  rate <- prior("beta", list(1, 4))
+  gates <- stats::setNames(rep(.2, k), design$terms[-1])
+  joint <- bt_gate_prior(gates, rate = rate)
+  compile <- function(...) bt_regression(design, ..., priors = stats::setNames(
+      c(list(prior("normal", list(0, 1))), rep(list(prior("normal", list(0, .5), prior_weights = 1)), k)), design$ids),
+    nulls = stats::setNames(rep(list(prior("point", list(0), prior_weights = 4)), k), design$ids[-1]), gate_prior = joint)
+
+  # The coefficients integrate out of the Gaussian model of every state.
+  A <- crossprod(X)
+  b <- drop(crossprod(X, y))
+  states <- as.matrix(expand.grid(rep(list(0:1), k)))
+  open <- rowSums(states)
+  fitted <- apply(states == 1, 1, function(on) {
+    use <- c(TRUE, on)
+    R <- chol(A[use, use] + diag(c(1, rep(4, sum(on))), sum(use)))
+    sum(on) * log(2) - sum(log(diag(R))) + sum(backsolve(R, b[use], transpose = TRUE)^2) / 2
+  })
+  log_joint <- fitted + lbeta(1 + open, 4 + k - open) - lbeta(1, 4)
+  mass <- exp(log_joint - max(log_joint))
+  inclusion <- drop(crossprod(states, mass)) / sum(mass)
+
+  model <- compile(character(), list(), gaussian = list(likelihood = bt_gaussian(design, y), sd = "1"))
+  sampler <- bt_gaussian_sampler(model)
+  fit <- bt_fit(model, chains = 2, sample = 10000, burnin = 500, adapt = 500, seed = 1, silent = TRUE,
+                samplers = list(gates = TRUE, blocks = TRUE, gaussian = sampler))
+  expect_lt(max(abs(colMeans(fit$events[, names(gates)]) - inclusion)), .025)
+
+  # Ordinary updates of a model with a separate likelihood
+  model <- compile("for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = y))
+  fit <- bt_fit(model, chains = 2, sample = 10000, burnin = 500, adapt = 500, seed = 1, silent = TRUE, samplers = list(gates = TRUE))
+  expect_lt(max(abs(colMeans(fit$events[, names(gates)]) - inclusion)), .03)
+})
+
+test_that("evidence and contrast laws use the joint prior of the gates", {
+  skip_if_not_installed("rjags")
+  data <- data.frame(x = c(-1, 1, -1, 1, 0, 2), z = c(1, 1, -1, -1, 1, 0))
+  y <- c(.2, 1.1, -.4, .9, .3, 1.5)
+  design <- bt_design(~ x + z, data, scale = FALSE)
+  joint <- bt_gate_prior(c(x = .5, z = .5), weight = function(open) log(c(1, 2, 3, 0)))
+  law <- prior("normal", list(0, .5))
+  zero <- prior("point", list(0))
+  model <- bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = y),
+    stats::setNames(list(law, law, law), design$ids), stats::setNames(list(zero, zero), design$ids[2:3]), gate_prior = joint)
+  fit <- bt_fit(model, chains = 2, sample = 3000, burnin = 500, adapt = 500, seed = 1, silent = TRUE)
+  expect_false(any(fit$events[, "x"] & fit$events[, "z"]))
+  marginal <- function(columns) {
+    X <- design$matrix[, columns, drop = FALSE]
+    V <- diag(6) + tcrossprod(X) / 4
+    -(6 * log(2 * pi) + as.numeric(determinant(V)$modulus) + sum(y * solve(V, y))) / 2
+  }
+  exact <- log(sum(exp(c(marginal(1), marginal(1:2), marginal(c(1, 3)))) * c(1, 2, 3) / 6))
+  bridge <- bt_bridge(fit, seed = 1)
+  expect_equal(bridge$n_states_covered, 3)
+  expect_lt(abs(bridge$logml - exact), max(.03, 4 * bridge$bridge$mcse_logml))
+  # x is open with probability 1/3, z with probability 1/2 and never both.
+  difference <- stats::setNames(c(1, -1), design$ids[2:3])
+  expect_equal(bt_linear_probability(model, difference, 0, conditional = FALSE)$atom, 1 / 6)
+  expect_equal(bt_linear_probability(model, difference, .5, conditional = TRUE)$below, stats::pnorm(1))
+})

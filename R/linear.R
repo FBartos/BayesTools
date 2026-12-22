@@ -27,13 +27,8 @@
   if (length(gated) > 14L) .model_stop("This request requires more than 16384 component laws.")
   components <- seq_len(2^length(gated))
   open <- matrix(TRUE, length(components), length(active), dimnames = list(NULL, active))
-  probability <- rep(1, nrow(open))
-  for (i in seq_along(gated)) {
-    key <- gated[i]
-    open[, key] <- bitwAnd(components - 1L, bitwShiftL(1L, i - 1L)) != 0L
-    p <- model$inclusion[[key]]
-    probability <- probability * ifelse(open[, key], p, 1 - p)
-  }
+  for (i in seq_along(gated)) open[, gated[i]] <- bitwAnd(components - 1L, bitwShiftL(1L, i - 1L)) != 0L
+  probability <- exp(.gate_log_mass(model, open[, gated, drop = FALSE]))
   if (!is.null(event) && (length(event) != 1L || !event %in% active)) {
     .model_stop("The requested gate must be a contributing group.")
   }

@@ -26,7 +26,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
                            scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL,
                            likelihood_body = NULL, auxiliary_charts = NULL, replay_data = NULL,
-                           residual_sd = NULL) {
+                           residual_sd = NULL, gate_prior = NULL) {
   if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
       !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
     .model_stop("Supply one complete JAGS model block.")
@@ -156,6 +156,20 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       }
     }
   }
+  if (!is.null(gate_prior)) {
+    .gate_check(gate_prior)
+    joint <- gate_prior$gates
+    if (!all(joint %in% names(gates)) || !isTRUE(all.equal(gate_prior$reference, mass[joint]))) {
+      .model_stop("The joint prior needs the gates of this model with their inclusion probabilities.")
+    }
+    if (!is.null(gate_prior$stride)) {
+      # An observation whose probability is the ratio of the joint prior to
+      # the independent one. It is not part of the likelihood.
+      data <- c(data, list(btGateRatio = gate_prior$ratio, btGateAccepted = 1))
+      index <- paste(sprintf("%.0f * %s", gate_prior$stride, gates[joint]), collapse = " + ")
+      code <- c(code, sprintf("btGateAccepted ~ dbern(btGateRatio[1 + %s])", index))
+    }
+  }
   bindings <- c(setNames(nodes, ids), derived)
   monitor <- c(unname(bindings), unname(gates), unname(logit_nodes),
                unlist(branch_logits, use.names = FALSE), unlist(mixtures, use.names = FALSE))
@@ -207,7 +221,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
-    component_scales = component_scales, aliases = aliases, residual_sd = residual_sd, sites = sites))
+    component_scales = component_scales, aliases = aliases, residual_sd = residual_sd, sites = sites, gate_prior = gate_prior))
 }
 
 bt_fit <- function(model, ..., samplers = NULL) {

@@ -8,7 +8,7 @@ likelihood of \code{\link{bt_gaussian}} or \code{\link{bt_binomial}}.
 }
 \usage{
 bt_gaussian_sampler(model, coefficients = NULL, loadings = NULL,
-                    budget = NULL, sd = NULL, gate_table = NULL, sweeps = 1L)
+                    budget = NULL, sd = NULL, sweeps = 1L)
 }
 \arguments{
 \item{model}{A model compiled by \code{\link{bt_regression}} with a
@@ -27,9 +27,6 @@ triangles of the matrices by column, and of its \code{multiplier}, a number
 \item{sd}{Prior ID of the residual standard deviation. It may be supplied
 when it scales only the coefficients and loadings of the sampler. A
 binomial model has none.}
-\item{gate_table}{Joint prior probabilities of dependent gates: a list of
-the inclusion keys \code{gates} and of the \code{probability} of each of
-their states, with the first gate varying fastest.}
 \item{sweeps}{Number of joint updates per iteration.}
 }
 \value{
