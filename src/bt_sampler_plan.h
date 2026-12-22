@@ -345,6 +345,17 @@ struct NormalRefs {
   std::vector<Scale> scales;
 };
 
+// SD of random effects with a prior of its own. The loadings it scales are
+// proportional to factor*x^power, divided by the residual SD when 'raw'.
+struct SpreadRef {
+  int position = 0;
+  double power = 1.0;
+  double factor = 1.0;
+  bool raw = true;
+  std::vector<std::size_t> loadings;
+  std::vector<NodeRef> gate;       // empty when it is always present
+};
+
 // Joint sampler of a reduced Gaussian likelihood
 struct ReducedPlanData {
   budget::Prior prior;
@@ -352,6 +363,7 @@ struct ReducedPlanData {
   normal::Prior normal;
   NormalRefs normal_refs;
   std::vector<CoefficientRef> direct;      // any other prior
+  std::vector<SpreadRef> spreads;
   bool sticks = false;
   int sd = -1;
   double sd_power = 1.0;           // residual SD as a power of its coordinate

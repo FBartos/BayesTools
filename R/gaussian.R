@@ -130,7 +130,7 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
             "btZero ~ dbtreduced(btBeta,btScale,btState,btPlan)")
   if (!binomial) {
     if (length(auxiliary)) .model_stop("A Gaussian likelihood integrates every group effect.")
-    return(list(code = code, data = list(btPlan = gaussian$plan, btSize = gaussian$output, btZero = 0)))
+    return(list(code = code, sd = sd, data = list(btPlan = gaussian$plan, btSize = gaussian$output, btZero = 0)))
   }
   count <- sum(gaussian$size * gaussian$groups)
   if (length(binding$effects) != count || !setequal(binding$effects, auxiliary) || anyDuplicated(binding$effects) ||
@@ -139,7 +139,7 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
   }
   code <- c(code, "btWeight ~ dbtweights(btTrials)", "btPlan <- btweigh(btWeight,btRows)",
             if (count) "btEffect ~ dbteffects(btBeta,btLoading,btPlan,btIndex)")
-  list(code = code, data = c(list(btRows = gaussian$rows, btTrials = gaussian$trials, btSize = gaussian$output, btZero = 0),
+  list(code = code, sd = sd, data = c(list(btRows = gaussian$rows, btTrials = gaussian$trials, btSize = gaussian$output, btZero = 0),
                              if (count) list(btIndex = seq_len(count))),
        auxiliary = sprintf("btEffect[%d]", match(auxiliary, binding$effects)),
        replay = binding$replay, replay_data = binding$replay_data)

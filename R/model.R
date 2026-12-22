@@ -25,7 +25,8 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
 
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
                            scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL,
-                           likelihood_body = NULL, auxiliary_charts = NULL, replay_data = NULL) {
+                           likelihood_body = NULL, auxiliary_charts = NULL, replay_data = NULL,
+                           residual_sd = NULL) {
   if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
       !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
     .model_stop("Supply one complete JAGS model block.")
@@ -206,7 +207,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
-    component_scales = component_scales, aliases = aliases, sites = sites))
+    component_scales = component_scales, aliases = aliases, residual_sd = residual_sd, sites = sites))
 }
 
 bt_fit <- function(model, ..., samplers = NULL) {

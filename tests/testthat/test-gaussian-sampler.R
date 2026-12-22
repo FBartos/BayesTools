@@ -118,7 +118,7 @@ test_that("a budget declaration must match the model", {
     bt_gaussian_sampler(case$model, budget = list(r2 = "r", parts = parts, units = units), ...)
   }
   bad <- "BayesTools_sampler_declaration_error"
-  expect_named(declare(sd = "sigma"), c("nodes", "call", "plan"))
+  expect_named(declare(sd = "sigma"), c("nodes", "coefficients", "loadings", "call", "plan"))
   change <- function(j, ...) { units <- case$units; units[[j]] <- utils::modifyList(units[[j]], list(...)); units }
   expect_error(bt_gaussian_sampler(NULL), class = bad)
   expect_error(declare(parts = rev(case$parts)), "partition", class = bad)
@@ -164,6 +164,24 @@ test_that("budget updates sample wide and concentrated priors without data", {
   }
 })
 
+# The joint sampler and the separate samplers have the same posterior.
+expect_same_posterior <- function(model, joint) {
+  run <- function(gaussian, sample) {
+    fit <- bt_fit(model, chains = 2, sample = sample, burnin = 1000, adapt = 1000, seed = 2, silent = TRUE,
+                  samplers = c(list(gates = TRUE, blocks = TRUE), gaussian))
+    x <- as.matrix(fit$population)
+    scales <- grep("sigma|scale|local", colnames(x))
+    x[, scales] <- log(x[, scales])
+    x[, -scales] <- tanh(x[, -scales])
+    x <- cbind(x, fit$events[, names(model$gates)], x[, 2L] * x[, 3L])
+    batch <- rowsum(unname(x), rep(seq_len(40), each = nrow(x) / 40)) / (nrow(x) / 40)
+    list(mean = colMeans(x), error = apply(batch, 2, stats::var) / 40)
+  }
+  new <- run(list(gaussian = joint), 10000)
+  old <- run(NULL, 40000)
+  expect_lt(max(abs(new$mean - old$mean) / sqrt(new$error + old$error)), 4.5)
+}
+
 sampler_model <- function() {
   set.seed(3)
   d <- data.frame(x1 = stats::rnorm(40), x4 = stats::rnorm(40), f = factor(rep_len(c("a", "b", "c"), 40)))
@@ -189,19 +207,42 @@ test_that("coefficients with their own priors join the sampler", {
   some <- bt_gaussian_sampler(model, coefficients = list(mu_intercept = 1, mu_x1 = "sigma"))
   expect_equal(some$nodes, "coefficient1")   # x2 shares the scale of x1
 
+  expect_setequal(joint$coefficients, model$design$ids)
   skip_if_not_installed("rjags")
-  run <- function(gaussian, sample) {
-    fit <- bt_fit(model, chains = 2, sample = sample, burnin = 1000, adapt = 1000, seed = 2, silent = TRUE,
-                  samplers = c(list(gates = TRUE, blocks = TRUE), gaussian))
-    x <- as.matrix(fit$population)
-    scales <- grep("sigma|scale|local", colnames(x))
-    x[, scales] <- log(x[, scales])
-    x[, -scales] <- tanh(x[, -scales])
-    x <- cbind(x, fit$events[, names(model$gates)], x[, "mu_x1"] * x[, "mu_x2"])
-    batch <- rowsum(unname(x), rep(seq_len(40), each = nrow(x) / 40)) / (nrow(x) / 40)
-    list(mean = colMeans(x), error = apply(batch, 2, stats::var) / 40)
-  }
-  new <- run(list(gaussian = joint), 10000)
-  old <- run(NULL, 40000)
-  expect_lt(max(abs(new$mean - old$mean) / sqrt(new$error + old$error)), 4.5)
+  expect_same_posterior(model, joint)
+})
+
+test_that("SDs of random effects with their own priors join the sampler", {
+  set.seed(8)
+  group <- rep(1:10, each = 6)
+  block <- rep_len(1:5, 60)
+  d <- data.frame(x = stats::rnorm(60))
+  y <- .4 * d$x + stats::rnorm(10, 0, .7)[group] + stats::rnorm(60, 0, 1.4)
+  design <- bt_design(~ x, d, scale = FALSE)
+  unit <- function(law) { attr(law, "multiply_by") <- "sigma"; law }
+  zero <- prior("point", list(0))
+  # Two SDs in units of the outcome, one in units of the residual SD
+  model <- bt_regression(design, character(), list(),
+    c(stats::setNames(list(prior("normal", list(0, 2)), unit(prior("cauchy", list(0, .5)))), design$ids),
+      list(s1 = prior("invgamma", list(2, 1)), s2 = prior("normal", list(0, .5), list(0, Inf)), s3 = prior("invchi", list(.5, 3)),
+           z = prior("uniform", list(-1, 1)), sigma = prior("lognormal", list(0, .5)))),
+    c(stats::setNames(list(zero), design$ids[2]), list(s1 = zero, s3 = zero)),
+    gaussian = list(likelihood = bt_gaussian(design, y, random = list(g = list(Z = cbind(1, d$x), group = group),
+                                                                     h = list(Z = matrix(1, 60), group = block))),
+                    sd = "sigma", loadings = list(g = matrix(c("s1/sigma", "s2/sigma*z", "0", "s2/sigma*sqrt(1-z*z)"), 2), h = matrix("s3"))))
+  loadings <- list(s1 = list(entries = 1), s2 = list(entries = 2:3), s3 = list(entries = 4, multiplier = "sigma"))
+  joint <- bt_gaussian_sampler(model, loadings = loadings, sd = "sigma")
+  expect_equal(joint$loadings, c("s1", "s2", "s3"))
+  expect_equal(joint$nodes[4:7], c("bt_recip_bton3", "s2", "bt_precision_bton5", "sigma"))
+  expect_equal(bt_gaussian_sampler(model, loadings = loadings)$coefficients, design$ids)
+  bad <- "BayesTools_sampler_declaration_error"
+  expect_error(bt_gaussian_sampler(model, loadings = list(tau = list(entries = 1))), class = bad)
+  expect_error(bt_gaussian_sampler(model, loadings = list(s1 = list(entries = 1), s2 = list(entries = 1:2))), class = bad)
+  expect_error(bt_gaussian_sampler(model, loadings = list(s1 = list(entries = 1, multiplier = "z"))), class = bad)
+  skip_if_not_installed("rjags")
+  expect_same_posterior(model, joint)
+  # A wrong description of the loadings stops the fit.
+  loadings$s3$multiplier <- 1
+  expect_error(bt_fit(model, chains = 1, sample = 10, burnin = 0, adapt = 0, seed = 1, silent = TRUE,
+                      samplers = list(gaussian = bt_gaussian_sampler(model, loadings = loadings, sd = "sigma"))), "joint sampler")
 })

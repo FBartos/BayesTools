@@ -47,7 +47,7 @@ struct ReducedSampler final : jags::Sampler {
   const ReducedPlanData& budget;
   bool adapt = true;
   std::vector<RecordPtr> reports;
-  std::vector<Vec> widths;    // per chain and unit, log scale of the random half
+  std::vector<Vec> widths;    // per chain, log scale of each random half and SD
   std::vector<int> steps;
 
   struct Logit {
@@ -72,6 +72,8 @@ struct ReducedSampler final : jags::Sampler {
     normal::State normal;
     Likelihood lik;
     Vec loading, table_state;
+    Vec spread;                 // log SDs of random effects in residual SDs
+    std::vector<char> spread_open;
     double sd = 1.;
   };
 
@@ -89,6 +91,9 @@ struct ReducedSampler final : jags::Sampler {
     for (std::size_t j = 0; j < budget.units.size(); ++j) {
       for (std::size_t c : budget.prior.units[j].columns) if (c >= plan.p) throw std::runtime_error("Invalid budget column");
       for (std::size_t c : budget.units[j].loadings) if (c >= plan.loads) throw std::runtime_error("Invalid budget loading");
+    }
+    for (const SpreadRef& own : budget.spreads) for (std::size_t c : own.loadings) {
+      if (c >= plan.loads) throw std::runtime_error("Invalid loading of a random effect");
     }
     for (const jags::StochasticNode* child : view->stochasticChildren()) {
       const std::string& law = child->distribution()->name();
@@ -110,7 +115,7 @@ struct ReducedSampler final : jags::Sampler {
       reports.push_back(std::make_shared<Record>(group.entries.front().id(), group.method, static_cast<int>(c),
                                                  static_cast<int>(group.entries.size())));
       if (collector) collector->push_back(reports.back());
-      widths.emplace_back(budget.units.size(), 1.);
+      widths.emplace_back(budget.units.size() + budget.spreads.size(), 1.);
       steps.push_back(0);
     }
   }
@@ -369,6 +374,10 @@ struct ReducedSampler final : jags::Sampler {
     if (!consistent(s, lik.scaled.e, sd, beta, loading, loading))
       throw std::runtime_error("The joint sampler does not match its coefficients");
     now.loading = loading;
+    for (const SpreadRef& own : budget.spreads) {
+      now.spread.push_back(std::log(own.factor) + own.power*std::log(x[own.position]) - (own.raw ? std::log(sd) : 0.));
+      now.spread_open.push_back(own.gate.empty() || own.gate.front().read_scalar(chain) != 0.);
+    }
     for (const NodeRef& gate : budget.table_gates) now.table_state.push_back(gate.read_scalar(chain));
 
     budget::Counts counts;
@@ -385,6 +394,10 @@ struct ReducedSampler final : jags::Sampler {
     if (budget.weight >= 0) std::copy(weight.begin(), weight.end(), proposal.begin() + budget.weight);
     encode(now.normal, lik.scaled.e, sd, proposal, *rng);
     for (const CoefficientRef& own : budget.direct) proposal[own.position] = lik.scaled.e[own.column]*(own.raw ? sd : 1.)/own.factor;
+    for (std::size_t j = 0; j < budget.spreads.size(); ++j) {
+      const SpreadRef& own = budget.spreads[j];
+      proposal[own.position] = std::exp(own_log(own, now.spread[j], sd)/own.power);
+    }
     if (budget.sd >= 0) proposal[budget.sd] = coordinate(std::log(sd));
     budget::State check;
     // A state outside the range of doubles is not a state of the graph.
@@ -435,7 +448,7 @@ struct ReducedSampler final : jags::Sampler {
     };
     const bool random = index == 0 || k > 1;
     if (backward) {
-      if (random) random_parts(chain, rng, plan, s, now.lik, now.loading, now.sd, true);
+      if (random) random_parts(chain, rng, plan, now, true);
       direct_steps();
       normal_steps();
       if (k) budget::refresh_closed(budget.prior, s, rng, work);
@@ -447,7 +460,7 @@ struct ReducedSampler final : jags::Sampler {
     normal_steps();
     direct_steps();
     if (budget.sd >= 0) scale(chain, rng, now, owned, static_cast<double>(plan.n));
-    if (random) random_parts(chain, rng, plan, s, now.lik, now.loading, now.sd, false);
+    if (random) random_parts(chain, rng, plan, now, false);
   }
 
   void logit_update(unsigned int chain, jags::RNG& rng, reduced::Plan& plan, Vec& plan_values, Position& now,
@@ -513,6 +526,18 @@ struct ReducedSampler final : jags::Sampler {
     return node->logDensity(chain, jags::PDF_PRIOR) + at/power;
   }
 
+  // log(x^power) of an SD of random effects from its logarithm 'at' in
+  // residual SDs
+  static double own_log(const SpreadRef& own, double at, double sd) {
+    return at - std::log(own.factor) + (own.raw ? std::log(sd) : 0.);
+  }
+
+  double prior_draw(int position, double power, unsigned int chain, jags::RNG& rng) const {
+    jags::StochasticNode* node = group.entries[position].node;
+    node->randomSample(&rng, chain);
+    return power*std::log(*node->value(chain));
+  }
+
   // Gates, scales and values of all coefficients with normal priors
   void coefficients(unsigned int chain, jags::RNG& rng, Position& now, bool backward) {
     struct Laws {
@@ -531,9 +556,7 @@ struct ReducedSampler final : jags::Sampler {
       }
       double draw(std::size_t k) const {
         const NormalRefs::Scale& refs = own.budget.normal_refs.scales[k];
-        jags::StochasticNode* node = own.group.entries[refs.position].node;
-        node->randomSample(&rng, chain);
-        return refs.power*std::log(*node->value(chain));
+        return own.prior_draw(refs.position, refs.power, chain, rng);
       }
     } laws{*this, now, chain, rng};
     normal::Sweep<Laws, jags::RNG>(budget.normal, now.normal, now.lik.scaled, now.sd, laws, rng).run(backward);
@@ -563,13 +586,22 @@ struct ReducedSampler final : jags::Sampler {
 
   // The residual SD, once with the standardized and once with the physical
   // values held fixed of the coefficients whose priors are in its units.
+  // The SDs of random effects keep their ratio to it.
   void scale(unsigned int chain, jags::RNG& rng, Position& now, const std::vector<char>& owned, double n) {
     budget::State& s = now.s;
     Likelihood& lik = now.lik;
     double& sd = now.sd;
     const std::size_t p = owned.size(), k = budget.units.size();
     jags::StochasticNode* node = group.entries[budget.sd].node;
-    const auto log_prior = [&](double at) { return log_density(budget.sd, budget.sd_power, chain, at); };
+    const auto log_prior = [&](double at) {
+      double answer = log_density(budget.sd, budget.sd_power, chain, at);
+      for (std::size_t j = 0; j < budget.spreads.size(); ++j) if (budget.spreads[j].raw && now.spread_open[j]) {
+        const SpreadRef& own = budget.spreads[j];
+        answer += log_density(own.position, own.power, chain, now.spread[j] - std::log(own.factor) + at);
+      }
+      return answer;
+    };
+    const double start = std::log(sd);
     const auto forms = [&](double& same, double& cross, double& other) {
       same = cross = other = 0.;   // e_B'P e_B, 2 e_B'(P b - h), b'P b - 2 b'h
       for (std::size_t i = 0; i < p; ++i) {
@@ -637,6 +669,9 @@ struct ReducedSampler final : jags::Sampler {
       }
     }
     sd = next;
+    for (std::size_t j = 0; j < budget.spreads.size(); ++j) {
+      if (budget.spreads[j].raw && !now.spread_open[j]) now.spread[j] += start - std::log(sd);
+    }
     const double value = coordinate(std::log(sd));
     node->setValue(&value, 1, chain);
     rescale(lik, sd);
@@ -644,20 +679,20 @@ struct ReducedSampler final : jags::Sampler {
 
   // The variance of each random half in the likelihood. It scales rows of
   // the covariance factors, so a step costs one factorization.
-  void random_parts(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, budget::State& s, Likelihood& lik,
-                    Vec& loading, double sd, bool backward) {
-    const std::size_t k = budget.units.size();
+  void random_parts(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, bool backward) {
+    const std::size_t k = budget.units.size(), count = k + budget.spreads.size();
+    budget::State& s = now.s;
+    Likelihood& lik = now.lik;
+    Vec& loading = now.loading;
+    const double sd = now.sd;
     Vec beta(plan.p), state(plan.output()), trial;
     for (std::size_t c = 0; c < plan.p; ++c) beta[c] = lik.scaled.e[c]*sd;
     bool moved = false;
-    for (std::size_t i = 0; i < k; ++i) {
-      const std::size_t j = backward ? k - 1 - i : i;
-      if (!budget.prior.units[j].random || !s.random_open[j]) continue;
-      const budget::Radial prior = budget::conditional(budget.prior, s, j, false);
-      const double y = .5*std::log(s.h[j]);
+    // Slice update of a log SD 'y' that scales the given loadings
+    const auto update = [&](std::size_t j, double y, const std::vector<std::size_t>& scaled, const auto& prior) {
       const auto rescaled = [&](double at) {
         trial = loading;
-        for (std::size_t c : budget.units[j].loadings) trial[c] *= std::exp(at - y);
+        for (std::size_t c : scaled) trial[c] *= std::exp(at - y);
       };
       double& width = widths[chain][j];
       const double next = budget::slice([&](double at) {
@@ -671,8 +706,25 @@ struct ReducedSampler final : jags::Sampler {
       if (adapt && steps[chain] < 5000) width += (3.*std::abs(next - y) - width)/std::min(100, steps[chain] + 5);
       rescaled(next);
       loading = trial;
-      s.h[j] = std::exp(2.*next);
       moved = true;
+      return next;
+    };
+    for (std::size_t i = 0; i < count; ++i) {
+      const std::size_t j = backward ? count - 1 - i : i;
+      if (j < k) {
+        if (!budget.prior.units[j].random || !s.random_open[j]) continue;
+        const budget::Radial prior = budget::conditional(budget.prior, s, j, false);
+        s.h[j] = std::exp(2.*update(j, .5*std::log(s.h[j]), budget.units[j].loadings, prior));
+        continue;
+      }
+      const SpreadRef& own = budget.spreads[j-k];
+      double& y = now.spread[j-k];
+      if (now.spread_open[j-k]) {
+        y = update(j, y, own.loadings, [&](double at) { return log_density(own.position, own.power, chain, own_log(own, at, sd)); });
+      } else {
+        // Without random effects the SD follows its prior.
+        y = prior_draw(own.position, own.power, chain, rng) - own_log(own, 0., sd);
+      }
     }
     if (!moved) return;
     reduced::reduce(plan, loading.data(), state.data());

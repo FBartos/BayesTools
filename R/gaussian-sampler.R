@@ -8,7 +8,9 @@
 # coefficients with a direct prior have a step of their own, and all
 # remaining ones keep their separate samplers. 'coefficients' states the
 # multiplier of each coefficient, a number or the name of the residual SD.
-bt_gaussian_sampler <- function(model, coefficients = NULL, budget = NULL, sd = NULL, gate_table = NULL, sweeps = 1L) {
+# 'loadings' describes the SDs of random effects with priors of their own.
+bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, budget = NULL, sd = NULL, gate_table = NULL,
+                                sweeps = 1L) {
   fail <- function(message) .model_stop(message, "BayesTools_sampler_declaration_error")
   if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model) ||
       !"btZero" %in% names(model$data)) {
@@ -33,7 +35,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, budget = NULL, sd = 
   }
   # The position of a coordinate with a direct prior, and this prior
   group$claim <- function(id, gate = NULL) {
-    node <- if (is.null(gate)) model$bindings[id] else names(Filter(function(s) identical(s$id, id), model$sites))
+    node <- if (is.null(gate)) model$bindings[id] else names(Filter(function(s) identical(s$id, id) && !is.null(s$law), model$sites))
     site <- if (length(node) == 1L && !is.na(node)) model$sites[[node]]
     if (is.null(site) || !identical(site$id, id) || !identical(site$gate, gate) || site$node %in% group$nodes) {
       fail(paste("Coordinate", id, "must have one direct prior."))
@@ -44,9 +46,10 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, budget = NULL, sd = 
 
   variance <- if (!is.null(budget)) .sampler_budget(model, budget, group, fail)
   owned <- unlist(lapply(variance$units, `[[`, "columns"))
-  multipliers <- .sampler_multipliers(model, coefficients, setdiff(seq_along(model$design$ids), owned), sd, fail)
+  multipliers <- .sampler_multipliers(model, coefficients, setdiff(seq_along(model$design$ids), owned), fail)
   normal <- .sampler_normal(model, multipliers, group)
   direct <- .sampler_direct(model, multipliers[!names(multipliers) %in% normal$ids], group)
+  spreads <- .sampler_spreads(model, loadings, group, fail)
   sd_at <- 0L
   sd_power <- 1
   if (!is.null(sd)) {
@@ -59,11 +62,14 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, budget = NULL, sd = 
   }
   # The weights of a binomial likelihood come last.
   weight <- if (binomial) group$add("btWeight") else 0L
-  if (!length(group$nodes)) fail("No parameter of this model has a joint sampler.")
+  if (!length(group$nodes)) {
+    .model_stop("No parameter of this model has a joint sampler.", c("BayesTools_sampler_unavailable", "BayesTools_sampler_declaration_error"))
+  }
   list(nodes = group$nodes,
-       call = list(coefficients = coefficients, budget = budget, sd = sd, gate_table = gate_table, sweeps = sweeps),
+       coefficients = c(normal$ids, model$design$ids[direct$column]), loadings = names(spreads),
+       call = list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, gate_table = gate_table, sweeps = sweeps),
        plan = list(total = variance$total, sticks = isTRUE(variance$sticks), units = variance$units, normal = normal$plan,
-                   direct = direct, sd = sd_at, sd_power = sd_power, weight = weight, sweeps = as.integer(sweeps),
+                   direct = direct, spreads = unname(spreads), sd = sd_at, sd_power = sd_power, weight = weight, sweeps = as.integer(sweeps),
                    table = as.numeric(gate_table$probability),
                    table_gates = if (is.null(gate_table)) character() else unname(model$gates[gate_table$gates])))
 }
@@ -79,7 +85,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, budget = NULL, sd = 
 }
 
 # Columns outside the budget with their multipliers
-.sampler_multipliers <- function(model, coefficients, free, sd, fail) {
+.sampler_multipliers <- function(model, coefficients, free, fail) {
   ids <- model$design$ids[free]
   if (is.null(coefficients)) {
     coefficients <- lapply(stats::setNames(ids, ids), function(id) {
@@ -92,7 +98,40 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, budget = NULL, sd = 
   if (length(coefficients) && (!.valid_ids(names(coefficients)) || !all(names(coefficients) %in% ids) || !all(number | name))) {
     fail("Name each coefficient outside the budget with its multiplier, a number or a parameter.")
   }
-  coefficients[number | vapply(coefficients, identical, NA, sd)]
+  coefficients[number | vapply(coefficients, identical, NA, model$residual_sd)]
+}
+
+# SDs of random effects: a list by prior ID with their 'entries' in the
+# vector of loadings and a 'multiplier', a number or the residual SD. An
+# SD with another kind of prior keeps its own sampler.
+.sampler_spreads <- function(model, loadings, group, fail) {
+  if (!length(loadings)) return(list())
+  if (!is.list(loadings) || !.valid_ids(names(loadings)) || !all(names(loadings) %in% names(model$priors))) {
+    fail("Name each SD of random effects by its prior.")
+  }
+  binomial <- "btRows" %in% names(model$data)
+  entries <- unlist(lapply(loadings, `[[`, "entries"))
+  if (!is.numeric(entries) || any(!is.finite(entries) | entries < 1 | entries != floor(entries)) || anyDuplicated(entries) ||
+      !all(vapply(loadings, function(x) length(x$entries) > 0L, NA))) fail("Give each SD of random effects its own loadings.")
+  own <- Filter(function(id) {
+    law <- model$priors[[id]]
+    null <- model$nulls[[id]]
+    !inherits(law, "structured_law") && law$distribution != "point" && .sampler_scale(law) &&
+      (is.null(null) || (null$distribution == "point" && null$lower == 0))
+  }, names(loadings))
+  lapply(stats::setNames(own, own), function(id) {
+    law <- model$priors[[id]]
+    multiplier <- if (is.null(loadings[[id]]$multiplier)) 1 else loadings[[id]]$multiplier
+    raw <- !identical(multiplier, model$residual_sd) || binomial
+    if (raw && !(.law_scalar(multiplier) && multiplier > 0)) fail("Use a positive multiplier or the residual SD.")
+    gate <- if (id %in% names(model$nulls)) unname(model$gates[[model$groups[[id]]]])
+    # The alternative of a gated coordinate has a node of its own.
+    node <- if (is.null(gate)) model$bindings[[id]] else paste0("bton", match(id, names(model$priors)))
+    at <- if (.direct_site(law)) group$claim(id, gate)$at else group$add(.law_node(node, law$distribution))
+    power <- .sampler_power(law)
+    list(at = at, power = power, factor = (if (raw) multiplier else 1)*.sampler_unit(law), raw = raw,
+         loadings = as.integer(loadings[[id]]$entries), gate = as.character(gate))
+  })
 }
 
 .sampler_columns <- function(model, multipliers, at) {

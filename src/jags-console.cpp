@@ -588,6 +588,25 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     return refs;
   };
   out->direct = coefficients(list_field(x, "direct"));
+  SEXP spreads = list_field(x, "spreads");
+  for (R_xlen_t j = 0; j < Rf_xlength(spreads); ++j) {
+    SEXP u = VECTOR_ELT(spreads, j);
+    bt::SpreadRef spread;
+    spread.position = position(list_field(u, "at"), "spread.at");
+    spread.power = require_double(list_field(u, "power"), "spread.power");
+    spread.factor = require_double(list_field(u, "factor"), "spread.factor");
+    spread.raw = require_bool(list_field(u, "raw"), "spread.raw");
+    for (int c : read_int_vec(list_field(u, "loadings"), "spread.loadings")) {
+      if (c < 1) throw std::runtime_error("Invalid loading of a random effect");
+      spread.loadings.push_back(static_cast<std::size_t>(c - 1));
+    }
+    SEXP gate = list_field(u, "gate");
+    if (Rf_xlength(gate)) spread.gate.push_back(bt::resolve_node_ref(bm, CHAR(STRING_ELT(gate, 0))));
+    if (spread.position < 0 || spread.power == 0.0 || !(spread.factor > 0.0) || spread.loadings.empty()) {
+      throw std::runtime_error("Invalid SD of a random effect");
+    }
+    out->spreads.push_back(std::move(spread));
+  }
   SEXP normal = list_field(x, "normal"), columns = list_field(normal, "columns");
   bt::NormalRefs& refs = out->normal_refs;
   refs.columns = coefficients(columns);
@@ -634,7 +653,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   }
   out->normal.gram = read_double_vec(list_field(normal, "gram"), "normal.gram");
   if (!out->normal.gram.empty() && out->normal.gram.size() != p*p) throw std::runtime_error("Invalid Gram matrix");
-  if (out->units.empty() && !p && out->direct.empty() && out->sd < 0) throw std::runtime_error("Empty joint sampler");
+  if (out->units.empty() && !p && out->direct.empty() && out->spreads.empty() && out->sd < 0) throw std::runtime_error("Empty joint sampler");
   out->plan = bt::resolve_node_ref(bm, "btPlan[]");
   out->weight = position(list_field(x, "weight"), "budget.weight");
   if (out->weight >= 0) out->rows = bt::resolve_node_ref(bm, "btRows[]");

@@ -7,8 +7,8 @@ scales and the residual standard deviation of a regression with the
 likelihood of \code{\link{bt_gaussian}} or \code{\link{bt_binomial}}.
 }
 \usage{
-bt_gaussian_sampler(model, coefficients = NULL, budget = NULL, sd = NULL,
-                    gate_table = NULL, sweeps = 1L)
+bt_gaussian_sampler(model, coefficients = NULL, loadings = NULL,
+                    budget = NULL, sd = NULL, gate_table = NULL, sweeps = 1L)
 }
 \arguments{
 \item{model}{A model compiled by \code{\link{bt_regression}} with a
@@ -17,6 +17,11 @@ bt_gaussian_sampler(model, coefficients = NULL, budget = NULL, sd = NULL,
 outside the budget, a number or the name of the residual standard
 deviation. Coordinates that are not listed keep their own samplers. By
 default the multipliers declared with the priors.}
+\item{loadings}{Standard deviations of random effects outside the budget, as
+a list named by their prior IDs. Each is a list of the \code{entries} in the
+vector of loadings that are proportional to it, which stacks the lower
+triangles of the matrices by column, and of its \code{multiplier}, a number
+(1 by default) or the name of the residual standard deviation.}
 \item{budget}{An R-squared budget as a list of \code{r2}, \code{parts} and
 \code{units}; see Details.}
 \item{sd}{Prior ID of the residual standard deviation. It may be supplied
@@ -30,7 +35,9 @@ their states, with the first gate varying fastest.}
 \value{
 A declaration for \code{\link{bt_fit}}, supplied as
 \code{samplers = list(gaussian = declaration)}. Its element \code{nodes}
-names the JAGS nodes that the sampler updates.
+names the JAGS nodes that the sampler updates, and \code{coefficients} and
+\code{loadings} the prior IDs that it accepted. A model in which it accepts
+none signals an error of class \code{BayesTools_sampler_unavailable}.
 }
 \details{
 Coefficients with an untruncated normal, t or Cauchy prior, the shrinkage
@@ -40,7 +47,8 @@ likelihood while their gates and prior scales are drawn. The coefficients
 then follow from their joint normal conditional distribution. A gated
 coefficient needs a point null at zero. Other coefficients that are always
 included and have a direct prior are updated one at a time. All remaining
-coefficients keep their own samplers.
+coefficients keep their own samplers. A gated standard deviation of random
+effects is updated here and its gate separately.
 
 A budget has the prior ID \code{r2} of the full R-squared with an
 untruncated beta prior, the prior IDs \code{parts} of its partition (one
