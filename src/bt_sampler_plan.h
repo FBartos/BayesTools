@@ -308,6 +308,7 @@ struct GaussianPlanData {
 // sampler group, and the entries of the covariance factors that its random
 // half scales.
 struct BudgetUnitRefs {
+  int cell = -1;                   // the scale of a normal coefficient whose variance is the fixed half
   int share = -1;
   int gate = -1;
   int table_bit = -1;
@@ -337,8 +338,10 @@ struct NormalRefs {
     double log_odds = 0.0;
   };
   struct Scale {
-    int position = -1;             // -1: latent scale of a t prior
+    int position = -1;             // -1: a latent scale, or one of the budget
     double power = 1.0;            // the scale as a power of its coordinate
+    int unit = -1;                 // the square root of the fixed half of this budget unit
+    bool common = false;           // one multiplier of all scales of the budget
   };
   std::vector<CoefficientRef> columns;
   std::vector<char> innovation;

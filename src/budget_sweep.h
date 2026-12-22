@@ -625,6 +625,14 @@ void refresh_closed(const Prior& prior, State& s, RNG& rng, Workspace& w) {
   }
 }
 
+// The factor of the density log_parts() that depends on the open parts under
+// redistribution, and otherwise on the sum of all parts.
+inline double log_total(const Prior& prior, const State& s) {
+  double total = prior.redistribute ? open_total(prior, s) : 0.;
+  if (!(total > 0.)) for (std::size_t j = 0; j < prior.units.size(); ++j) total += s.f[j] + s.h[j];
+  return prior.a*std::log(total) - (prior.a + prior.b)*std::log1p(total);
+}
+
 // Joint log density of the logarithms of all parts, up to a constant.
 inline double log_parts(const Prior& prior, const State& s) {
   double answer = 0., total = 0.;
@@ -638,11 +646,7 @@ inline double log_parts(const Prior& prior, const State& s) {
       answer += unit.alpha*std::log(v);
     }
   }
-  const double used = prior.redistribute ? open_total(prior, s) : 0.;
-  if (used > 0.) {
-    return answer - prior.total_shape*std::log(total) + prior.a*std::log(used) - (prior.a + prior.b)*std::log1p(used);
-  }
-  return answer + (prior.a - prior.total_shape)*std::log(total) - (prior.a + prior.b)*std::log1p(total);
+  return answer - prior.total_shape*std::log(total) + log_total(prior, s);
 }
 
 // Slice step with stepping out for a density of one real coordinate. The
@@ -698,6 +702,40 @@ double independent(Density&& density, double x, double start, double curvature, 
   };
   const double change = density(proposal) - density(x) - log_t(proposal) + log_t(x);
   return std::log(rng.uniform()) < change ? proposal : x;
+}
+
+// All parts by a common factor, except for random halves in the likelihood
+template<class RNG>
+void rescale(const Prior& prior, State& s, Quadratic& lik, RNG& rng) {
+  const std::size_t p = lik.p, k = prior.units.size();
+  std::vector<char> own(p, 0);
+  for (std::size_t j = 0; j < k; ++j) if (s.open[j]) for (std::size_t c : prior.units[j].columns) own[c] = 1;
+  double linear = 0., curvature = 0.;
+  for (std::size_t i = 0; i < p; ++i) if (own[i]) {
+    double pull = lik.g[i];
+    for (std::size_t c = 0; c < p; ++c) {
+      const double value = lik.P[i + p*c]*lik.e[c];
+      if (own[c]) curvature += lik.e[i]*value; else pull -= value;
+    }
+    linear += lik.e[i]*pull;
+  }
+  State moved = s;
+  const auto move = [&](double at) {
+    const double ratio = std::exp(2.*at);
+    for (std::size_t j = 0; j < k; ++j) {
+      moved.f[j] = s.f[j]*ratio;
+      if (!s.random_open[j]) moved.h[j] = s.h[j]*ratio;
+    }
+    return ratio;
+  };
+  const double at = slice([&](double value) {
+    const double ratio = move(value), answer = log_parts(prior, moved) + linear*std::sqrt(ratio) - .5*curvature*ratio;
+    return std::isnan(answer) ? -kInf : answer;
+  }, 0., 1., rng);
+  const double factor = std::sqrt(move(at));
+  for (std::size_t j = 0; j < k; ++j) if (s.open[j]) for (double& d : moved.delta[j]) d *= factor;
+  for (std::size_t i = 0; i < p; ++i) if (own[i]) lik.e[i] *= factor;
+  s = std::move(moved);
 }
 
 } // namespace budget

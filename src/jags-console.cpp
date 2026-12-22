@@ -676,15 +676,39 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     out->normal.units.push_back({members(list_field(u, "columns")), unit.gate >= 0});
     refs.units.push_back(unit);
   }
+  std::vector<std::size_t> varied;   // coefficients whose variances are parts of the budget
   for (R_xlen_t k = 0; k < Rf_xlength(scales); ++k) {
     SEXP u = VECTOR_ELT(scales, k);
     bt::NormalRefs::Scale scale;
     scale.position = position(list_field(u, "at"), "normal.scale");
     scale.power = require_double(list_field(u, "power"), "normal.power");
-    const double df = require_double(list_field(u, "df"), "normal.df");
-    if (scale.power == 0.0 || (df > 0.0) == (scale.position >= 0)) throw std::runtime_error("Invalid scale of a coefficient");
-    out->normal.scales.push_back({members(list_field(u, "columns")), df});
+    scale.unit = require_int(list_field(u, "unit"), "normal.unit") - 1;
+    bt::normal::Scale own;
+    own.columns = members(list_field(u, "columns"));
+    own.df = require_double(list_field(u, "df"), "normal.df");
+    own.laplace = require_bool(list_field(u, "laplace"), "normal.laplace");
+    if (scale.power == 0.0 || (own.df > 0.0) + own.laplace + (scale.position >= 0) + (scale.unit >= 0) != 1 ||
+        (own.latent() && own.columns.size() != 1)) {
+      throw std::runtime_error("Invalid scale of a coefficient");
+    }
+    if (scale.unit >= 0) {
+      if (static_cast<std::size_t>(scale.unit) >= out->units.size() || own.columns.size() != 1 ||
+          out->units[scale.unit].cell >= 0 || !out->units[scale.unit].coordinates.empty() || !out->prior.units[scale.unit].fixed) {
+        throw std::runtime_error("Invalid scale of a coefficient");
+      }
+      out->units[scale.unit].cell = static_cast<int>(k);
+      out->prior.units[scale.unit].columns.assign(1, out->normal.columns[own.columns[0]].at);
+      varied.push_back(own.columns[0]);
+    }
+    out->normal.scales.push_back(std::move(own));
     refs.scales.push_back(scale);
+  }
+  if (!varied.empty()) {
+    bt::normal::Scale own;
+    own.columns = varied;
+    out->normal.scales.push_back(std::move(own));
+    refs.scales.emplace_back();
+    refs.scales.back().common = true;
   }
   out->normal.gram = read_double_vec(list_field(normal, "gram"), "normal.gram");
   if (!out->normal.gram.empty() && out->normal.gram.size() != p*p) throw std::runtime_error("Invalid Gram matrix");

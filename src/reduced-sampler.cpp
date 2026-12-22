@@ -4,9 +4,10 @@
 //
 // Coefficients with normal priors given their scales are integrated out for
 // the updates of their gates and scales (normal_sweep.h). In a budget
-// (budget_sweep.h) the squared lengths of the standardized coefficients are
-// the fixed variances, so the amounts, shares and directions of the graph
-// follow from the state after each sweep. Coordinates that carry no
+// (budget_sweep.h) a fixed variance is either such a squared scale of one
+// coefficient, or the squared length of the standardized coefficients, so
+// the amounts, shares and directions of the graph follow from the state
+// after each sweep. Coordinates that carry no
 // information (the total of the Gamma amounts and the lengths of the normal
 // vectors) are independent draws from their priors. Any other coefficient
 // has a step of its own.
@@ -322,16 +323,29 @@ struct ReducedSampler final : jags::Sampler {
     return off > 0. ? std::log(on) - std::log(off) : budget::kInf;
   }
 
+  bool cells() const { return !budget.normal_refs.scales.empty() && budget.normal_refs.scales.back().common; }
+
+  // The scales that are square roots of parts of the budget
+  void read_cells(Position& now) const {
+    for (std::size_t j = 0; j < budget.units.size(); ++j) {
+      if (budget.units[j].cell >= 0) now.normal.log_scale[budget.units[j].cell] = .5*std::log(now.s.f[j]);
+    }
+    if (cells()) now.normal.log_scale.back() = 0.;
+  }
+
   // The coefficients with normal priors from their coordinates.
-  void decode(const Vec& x, double sd, normal::State& s, Vec& e) const {
+  void decode(const Vec& x, double sd, Position& now) const {
+    normal::State& s = now.normal;
+    Vec& e = now.lik.scaled.e;
     const NormalRefs& refs = budget.normal_refs;
     const normal::Prior& prior = budget.normal;
     const std::size_t p = refs.columns.size();
     Vec D(p), z(p, 0.);
     for (std::size_t c = 0; c < p; ++c) D[c] = prior.columns[c].base*(refs.columns[c].raw ? 1./sd : 1.);
     s.log_scale.assign(refs.scales.size(), 0.);
-    for (std::size_t k = 0; k < refs.scales.size(); ++k) if (refs.scales[k].position >= 0) {
-      s.log_scale[k] = refs.scales[k].power*std::log(x[refs.scales[k].position]);
+    read_cells(now);
+    for (std::size_t k = 0; k < refs.scales.size(); ++k) if (!prior.scales[k].latent()) {
+      if (refs.scales[k].position >= 0) s.log_scale[k] = refs.scales[k].power*std::log(x[refs.scales[k].position]);
       for (std::size_t c : prior.scales[k].columns) D[c] *= std::exp(s.log_scale[k]);
     }
     s.latent.assign(p, 0.);
@@ -344,19 +358,19 @@ struct ReducedSampler final : jags::Sampler {
     for (std::size_t c = 0; c < p; ++c) {
       const CoefficientRef& own = refs.columns[c];
       const normal::Column& column = prior.columns[c];
-      s.latent[c] = (own.factor*x[own.position] - column.mean)/column.base;
+      s.latent[c] = refs.innovation[c] ? x[own.position] : (own.factor*x[own.position] - column.mean)/column.base;
       e[own.column] = refs.innovation[c] ? std::copysign(D[c], own.factor)*z[c] : own.factor*z[c]*(own.raw ? 1./sd : 1.);
     }
   }
 
-  void encode(const normal::State& s, const Vec& e, double sd, Vec& x, jags::RNG& rng) const {
+  void encode(const normal::State& s, const Vec& e, double sd, Vec& x) const {
     const NormalRefs& refs = budget.normal_refs;
     const normal::Prior& prior = budget.normal;
     const std::size_t p = refs.columns.size();
     Vec D(p), z(p, 0.);
     for (std::size_t c = 0; c < p; ++c) D[c] = prior.columns[c].base*(refs.columns[c].raw ? 1./sd : 1.);
-    for (std::size_t k = 0; k < refs.scales.size(); ++k) if (refs.scales[k].position >= 0) {
-      x[refs.scales[k].position] = std::exp(s.log_scale[k]/refs.scales[k].power);
+    for (std::size_t k = 0; k < refs.scales.size(); ++k) if (!prior.scales[k].latent()) {
+      if (refs.scales[k].position >= 0) x[refs.scales[k].position] = std::exp(s.log_scale[k]/refs.scales[k].power);
       for (std::size_t c : prior.scales[k].columns) D[c] *= std::exp(s.log_scale[k]);
     }
     std::vector<char> open(p, 0);
@@ -369,7 +383,7 @@ struct ReducedSampler final : jags::Sampler {
     for (std::size_t c = 0; c < p; ++c) {
       const CoefficientRef& own = refs.columns[c];
       const normal::Column& column = prior.columns[c];
-      if (refs.innovation[c]) x[own.position] = open[c] ? z[c] : rng.normal();
+      if (refs.innovation[c]) x[own.position] = open[c] ? z[c] : s.latent[c];
       else x[own.position] = open[c] ? e[own.column]*(own.raw ? sd : 1.)/own.factor : (column.mean + column.base*s.latent[c])/own.factor;
     }
   }
@@ -395,7 +409,7 @@ struct ReducedSampler final : jags::Sampler {
     s.delta.assign(k, Vec());
     for (std::size_t j = 0; j < k; ++j) {
       const BudgetUnitRefs& refs = budget.units[j];
-      s.open[j] = !refs.coordinates.empty() && (refs.gate < 0 || x[refs.gate] != 0.);
+      s.open[j] = (refs.cell >= 0 || !refs.coordinates.empty()) && (refs.gate < 0 || x[refs.gate] != 0.);
       s.random_open[j] = refs.random_always;
       for (const NodeRef& gate : refs.random_gates) if (gate.read_scalar(chain) != 0.) s.random_open[j] = 1;
       s.random_use[j] = refs.random_use.empty() ? s.random_open[j] : refs.random_use.front().read_scalar(chain);
@@ -412,6 +426,7 @@ struct ReducedSampler final : jags::Sampler {
       const BudgetUnitRefs& refs = budget.units[j];
       const std::size_t q = refs.coordinates.size(), m = unit.columns.size();
       s.delta[j].assign(q, 0.);
+      if (refs.cell >= 0) continue;
       double norm = 0.;
       for (int z : refs.coordinates) norm += x[z]*x[z];
       if (s.open[j] && !(norm > 0.)) throw std::runtime_error("Undefined direction of a budget term");
@@ -423,7 +438,7 @@ struct ReducedSampler final : jags::Sampler {
         lik.scaled.e[unit.columns[i]] = value;
       }
     }
-    decode(x, sd, now.normal, lik.scaled.e);
+    decode(x, sd, now);
     std::vector<char> known = owned;
     for (const std::vector<CoefficientRef>* group : {&budget.normal_refs.columns, &budget.direct}) for (const CoefficientRef& own : *group) {
       known[own.column] = 1;
@@ -455,7 +470,8 @@ struct ReducedSampler final : jags::Sampler {
     Vec proposal = x;
     encode(s, proposal, *rng);
     if (budget.weight >= 0) std::copy(weight.begin(), weight.end(), proposal.begin() + budget.weight);
-    encode(now.normal, lik.scaled.e, sd, proposal, *rng);
+    read_cells(now);
+    encode(now.normal, lik.scaled.e, sd, proposal);
     for (const CoefficientRef& own : budget.direct) proposal[own.position] = lik.scaled.e[own.column]*(own.raw ? sd : 1.)/own.factor;
     for (std::size_t j = 0; j < budget.spreads.size(); ++j) {
       const SpreadRef& own = budget.spreads[j];
@@ -495,7 +511,7 @@ struct ReducedSampler final : jags::Sampler {
         if (!refs.coordinates.empty()) {
           budget::update_fixed(budget.prior, s, j, log_odds(refs, now.table_state), now.lik.scaled, rng, work, counts, backward);
           if (refs.table_bit >= 0) now.table_state[refs.table_bit] = s.open[j];
-        } else if (unit.fixed) {
+        } else if (unit.fixed && refs.cell < 0) {
           budget::refresh_half(budget.prior, s, j, true, rng, work);
         }
       };
@@ -516,12 +532,14 @@ struct ReducedSampler final : jags::Sampler {
       if (random) random_parts(chain, rng, plan, now, true);
       direct_steps();
       normal_steps();
+      if (k > 1 && !cells()) budget::rescale(budget.prior, s, now.lik.scaled, rng);
       if (k) budget::refresh_closed(budget.prior, s, rng, work);
       for (std::size_t j = k; j-- > 0;) unit_steps(j);
       return;
     }
     for (std::size_t j = 0; j < k; ++j) unit_steps(j);
     if (k) budget::refresh_closed(budget.prior, s, rng, work);
+    if (k > 1 && !cells()) budget::rescale(budget.prior, s, now.lik.scaled, rng);
     normal_steps();
     direct_steps();
     if (budget.sd >= 0) scale(chain, rng, now, owned, static_cast<double>(plan.n));
@@ -659,10 +677,27 @@ struct ReducedSampler final : jags::Sampler {
       Position& now;
       unsigned int chain;
       jags::RNG& rng;
+      std::vector<int> term;   // the term of the coefficient of every budget unit
+      budget::Workspace work;
+
+      void open_cells(const std::vector<char>& open) {
+        for (std::size_t j = 0; j < term.size(); ++j) if (term[j] >= 0) now.s.open[j] = open[term[j]];
+      }
+      // A gate changes the total that open parts of the budget divide.
+      double divided(std::size_t j, const std::vector<char>& open) {
+        if (!own.budget.prior.redistribute || std::find(term.begin(), term.end(), static_cast<int>(j)) == term.end()) return 0.;
+        std::vector<char> state = open;
+        state[j] = 0;
+        open_cells(state);
+        const double off = budget::log_total(own.budget.prior, now.s);
+        state[j] = 1;
+        open_cells(state);
+        return budget::log_total(own.budget.prior, now.s) - off;
+      }
       double odds(std::size_t j, const std::vector<char>& open) {
         const auto& units = own.budget.normal_refs.units;
         for (std::size_t i = 0; i < units.size(); ++i) if (units[i].table_bit >= 0) now.table_state[units[i].table_bit] = open[i];
-        return own.log_odds(units[j], now.table_state);
+        return own.log_odds(units[j], now.table_state) + divided(j, open);
       }
       double exchange(std::size_t a, std::size_t b, const std::vector<char>& open) {
         std::vector<char> rest = open;
@@ -672,19 +707,61 @@ struct ReducedSampler final : jags::Sampler {
         if (first < 0 || second < 0) return to - from;
         std::size_t index = 0;
         for (std::size_t t = 0; t < now.table_state.size(); ++t) if (now.table_state[t] != 0.) index += own.budget.stride[t];
-        return std::log(own.budget.table[index + own.budget.stride[second]]) - std::log(own.budget.table[index + own.budget.stride[first]]);
+        return std::log(own.budget.table[index + own.budget.stride[second]]) - std::log(own.budget.table[index + own.budget.stride[first]]) +
+               divided(b, rest) - divided(a, rest);
       }
-      double density(std::size_t k, double at) const {
+      std::function<double(double)> prior(std::size_t k, const std::vector<char>& open) {
         const NormalRefs::Scale& refs = own.budget.normal_refs.scales[k];
-        return own.log_density(refs.position, refs.power, chain, at);
+        if (refs.position >= 0) return [this, &refs](double at) { return own.log_density(refs.position, refs.power, chain, at); };
+        open_cells(open);
+        if (refs.common) {
+          const double start = now.normal.log_scale[k];
+          budget::State moved = now.s;
+          return [this, start, moved](double at) mutable {
+            const double ratio = std::exp(2.*(at - start));
+            for (std::size_t j = 0; j < term.size(); ++j) if (term[j] >= 0) moved.f[j] = now.s.f[j]*ratio;
+            const double answer = budget::log_parts(own.budget.prior, moved);
+            return std::isfinite(answer) ? answer : -budget::kInf;
+          };
+        }
+        const budget::Radial part = budget::conditional(own.budget.prior, now.s, refs.unit, true, now.s.open[refs.unit]);
+        const double shift = now.normal.log_scale.back();
+        return [part, shift](double at) {
+          const double f = std::exp(2.*(at + shift));
+          return f > 0. && std::isfinite(f) ? part(at + shift) : -budget::kInf;
+        };
       }
-      double draw(std::size_t k) const {
+      double draw(std::size_t k, const std::vector<char>& open) {
         const NormalRefs::Scale& refs = own.budget.normal_refs.scales[k];
-        return own.prior_draw(refs.position, refs.power, chain, rng);
+        if (refs.position >= 0) return own.prior_draw(refs.position, refs.power, chain, rng);
+        if (refs.common) return now.normal.log_scale[k];
+        open_cells(open);
+        double& part = now.s.f[refs.unit];
+        const double before = part;
+        budget::refresh_half(own.budget.prior, now.s, refs.unit, true, rng, work);
+        const double after = part;
+        part = before;
+        return now.normal.log_scale[k] + .5*std::log(after/before);
       }
-    } laws{*this, now, chain, rng};
+      void moved(std::size_t k, double change) {
+        const NormalRefs::Scale& refs = own.budget.normal_refs.scales[k];
+        for (std::size_t j = 0; j < term.size(); ++j) {
+          if (static_cast<int>(j) == refs.unit || (refs.common && term[j] >= 0)) now.s.f[j] *= std::exp(2.*change);
+        }
+      }
+    } laws{*this, now, chain, rng, std::vector<int>(budget.units.size(), -1), {}};
+    for (std::size_t j = 0; j < budget.units.size(); ++j) if (budget.units[j].cell >= 0) {
+      const std::size_t c = budget.normal.scales[budget.units[j].cell].columns[0];
+      for (std::size_t i = 0; i < budget.normal.units.size(); ++i) {
+        const std::vector<std::size_t>& own = budget.normal.units[i].columns;
+        if (std::find(own.begin(), own.end(), c) != own.end()) laws.term[j] = static_cast<int>(i);
+      }
+    }
+    read_cells(now);
     normal::Sweep<Laws, jags::RNG>(budget.normal, now.normal, now.lik.scaled, now.sd, laws, rng).run(backward);
     if (!now.table_state.empty()) laws.odds(0, now.normal.open);
+    laws.open_cells(now.normal.open);
+    read_cells(now);
   }
 
   // A coefficient with any other prior
@@ -715,7 +792,7 @@ struct ReducedSampler final : jags::Sampler {
     const double log_ratio = std::log(now.sd) - at, ratio = std::exp(log_ratio);
     double answer = rescaled(log_ratio);
     if (answer == -budget::kInf) return answer;
-    for (std::size_t j = 0; j < budget.units.size(); ++j) if (now.s.open[j]) moved.f[j] = now.s.f[j]*ratio*ratio;
+    for (std::size_t j = 0; j < budget.units.size(); ++j) if (now.s.open[j] && budget.units[j].cell < 0) moved.f[j] = now.s.f[j]*ratio*ratio;
     if (!budget.units.empty()) answer += budget::log_parts(budget.prior, moved);
     for (const CoefficientRef& own : budget.direct) if (!own.raw) {
       jags::StochasticNode* node = group.entries[own.position].node;
@@ -732,7 +809,7 @@ struct ReducedSampler final : jags::Sampler {
   // Set the residual SD and keep the physical values of the coefficients.
   void keep_coefficients(Position& now, double sd) const {
     const double ratio = now.sd/sd;
-    for (std::size_t j = 0; j < budget.units.size(); ++j) if (now.s.open[j]) {
+    for (std::size_t j = 0; j < budget.units.size(); ++j) if (now.s.open[j] && budget.units[j].cell < 0) {
       now.s.f[j] *= ratio*ratio;
       for (double& d : now.s.delta[j]) d *= ratio;
     }
@@ -740,7 +817,10 @@ struct ReducedSampler final : jags::Sampler {
     for (std::size_t j = 0; j < budget.normal.units.size(); ++j) if (now.normal.open[j]) {
       for (std::size_t c : budget.normal.units[j].columns) {
         const normal::Column& column = budget.normal.columns[c];
-        if (!column.raw) now.normal.latent[c] = (now.lik.scaled.e[column.at] - column.mean)/column.base;
+        if (!column.raw) {
+          now.normal.latent[c] = budget.normal_refs.innovation[c] ? now.normal.latent[c]*ratio :
+                                                                    (now.lik.scaled.e[column.at] - column.mean)/column.base;
+        }
       }
     }
     now.sd = sd;

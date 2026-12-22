@@ -27,6 +27,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     group$nodes <- c(group$nodes, unname(node))
     length(group$nodes)
   }
+  group$shared <- function(node) if (node %in% group$nodes) match(node, group$nodes) else group$add(node)
   # The position of a coordinate with a direct prior, and this prior
   group$claim <- function(id, gate = NULL) {
     node <- if (is.null(gate)) model$bindings[id] else names(Filter(function(s) identical(s$id, id) && !is.null(s$law), model$sites))
@@ -51,9 +52,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   group$bit <- function(gate) if (is.null(joint)) 0L else match(gate, joint$gates, 0L)
 
   variance <- if (!is.null(budget)) .sampler_budget(model, budget, group, fail)
-  owned <- unlist(lapply(variance$units, `[[`, "columns"))
+  owned <- variance$columns
   multipliers <- .sampler_multipliers(model, coefficients, setdiff(seq_along(model$design$ids), owned), fail)
-  normal <- .sampler_normal(model, multipliers, group)
+  normal <- .sampler_normal(model, multipliers, group, variance$cells)
   direct <- .sampler_direct(model, multipliers[!names(multipliers) %in% normal$ids], group)
   spreads <- .sampler_spreads(model, loadings, group, fail)
   sd_at <- 0L
@@ -73,7 +74,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   }
   weight <- if (binomial) group$add("btWeight") else 0L
   list(nodes = group$nodes,
-       coefficients = c(normal$ids, model$design$ids[direct$column]), loadings = names(spreads), correlations = names(blocks),
+       coefficients = c(setdiff(normal$ids, model$design$ids[owned]), model$design$ids[direct$column]), loadings = names(spreads), correlations = names(blocks),
        call = list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps,
                    correlations = correlations),
        plan = list(total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
@@ -177,8 +178,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 }
 
 # Coefficients that are normal given their scales. A term is one unit, and
-# all terms that share a scale join together or not at all.
-.sampler_normal <- function(model, multipliers, group) {
+# all terms that share a scale join together or not at all. The 'cells' are
+# the coefficients whose prior variances are parts of the budget.
+.sampler_normal <- function(model, multipliers, group, cells = list()) {
   structured <- model$structured
   members <- lapply(structured$units, `[[`, "ids")
   shared <- unlist(model$aliases, use.names = FALSE)
@@ -188,7 +190,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   scalar <- function(id) {
     law <- model$priors[[id]]
     p <- law$parameters
-    !inherits(law, "structured_law") && !id %in% structured$ids && isTRUE(law$distribution %in% c("normal", "t", "cauchy")) &&
+    !inherits(law, "structured_law") && !id %in% structured$ids && isTRUE(law$distribution %in% c("normal", "t", "cauchy", "laplace")) &&
       law$lower == -Inf && law$upper == Inf && abs(p[[1L]]) <= 1e5*p[[2L]]
   }
   regularized <- function(unit) {
@@ -220,9 +222,12 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   innovation <- integer(count)
   gram <- diag(count)
   scales <- list()
+  record <- function(columns, at = 0L, power = 1, df = 0, laplace = FALSE, unit = 0L) {
+    list(columns = as.integer(columns), at = at, power = power, df = df, laplace = laplace, unit = as.integer(unit))
+  }
+  # The scale is the given power of the variable with this law.
   scale <- function(law, node, power, columns) {
-    # The scale is the given power of the variable with this law.
-    list(at = group$add(.law_node(node, law$distribution)), power = power*.sampler_power(law), df = 0, columns = as.integer(columns))
+    record(columns, group$add(.law_node(node, law$distribution)), power*.sampler_power(law))
   }
   for (j in seq_len(count)) {
     id <- ids[j]
@@ -231,9 +236,10 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     own <- group$claim(id, gate)
     at[j] <- own$at
     mean[j] <- own$law$parameters[[1L]]
-    sd[j] <- own$law$parameters[[2L]]
-    df <- switch(own$law$distribution, normal = 0, cauchy = 1, t = own$law$parameters$df)
-    if (df > 0) scales <- c(scales, list(list(at = 0L, power = 1, df = df, columns = j)))
+    laplace <- own$law$distribution == "laplace"
+    sd[j] <- own$law$parameters[[2L]] * if (laplace) sqrt(2) else 1
+    df <- switch(own$law$distribution, cauchy = 1, t = own$law$parameters$df, 0)
+    if (df > 0 || laplace) scales <- c(scales, list(record(j, df = df, laplace = laplace)))
   }
   used <- which(vapply(structured$units, function(u) u$term %in% terms, NA))
   for (i in used) {
@@ -270,7 +276,30 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
          log_odds = if (is.null(gate)) 0 else stats::qlogis(model$inclusion[[gate]]),
          columns = match(intersect(ids, names(model$groups)[model$groups == term]), ids))
   })
-  columns <- c(.sampler_columns(model, multipliers[ids], at), list(sd = as.numeric(sd), mean = as.numeric(mean), innovation = innovation))
+  own <- multipliers[ids]
+  for (term in unique(model$groups[vapply(cells, `[[`, "", "id")])) {
+    members <- Filter(function(cell) model$groups[[cell$id]] == term, cells)
+    j <- length(ids) + seq_along(members)
+    for (i in seq_along(members)) {
+      scales <- c(scales, list(record(j[i], unit = members[[i]]$unit)), if (members[[i]]$laplace) list(record(j[i], laplace = TRUE)))
+    }
+    gate <- members[[1L]]$gate
+    units <- c(units, list(list(gate_at = if (is.null(gate)) 0L else group$shared(model$gates[[gate]]),
+                                table_bit = if (is.null(gate)) 0L else group$bit(gate),
+                                log_odds = if (is.null(gate)) 0 else stats::qlogis(model$inclusion[[gate]]), columns = j)))
+    ids <- c(ids, vapply(members, `[[`, "", "id"))
+    own[ids[j]] <- list(model$residual_sd)
+    at <- c(at, vapply(members, `[[`, 0L, "at"))
+    sd <- c(sd, vapply(members, `[[`, 0, "sd"))
+    mean <- c(mean, numeric(length(j)))
+    innovation <- c(innovation, rep(1L, length(j)))
+  }
+  if (length(cells)) {
+    full <- diag(length(ids))
+    full[seq_len(count), seq_len(count)] <- gram
+    gram <- full
+  }
+  columns <- c(.sampler_columns(model, own, at), list(sd = as.numeric(sd), mean = as.numeric(mean), innovation = innovation))
   list(ids = ids, plan = list(columns = columns, units = units, scales = scales,
                                gram = if (any(gram[upper.tri(gram)] != 0) || any(diag(gram) != 1)) as.numeric(gram) else numeric()))
 }
@@ -294,6 +323,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 #   coefficients  the standard normal coordinates of its fixed half
 #   columns, map  design columns, and their coefficients in units of the
 #                 residual SD per unit-length vector of the coordinates
+#   kernel        TRUE for a fixed half that is the prior variance of its
+#                 only coordinate, a standard normal or a Laplace variable
+#                 with variance one, instead of its squared length
 #   gate          the gate of these coordinates
 #   fixed         TRUE for a fixed half without coordinates (an excluded term)
 #   random        gates of the random half, TRUE when it is always and FALSE
@@ -335,7 +367,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   columns <- ncol(model$design$matrix)
   plans <- lapply(seq_len(k), function(j) {
     unit <- units[[j]]
-    known <- c("share", "coefficients", "columns", "map", "gate", "fixed", "random", "loadings", "use")
+    known <- c("share", "coefficients", "columns", "map", "kernel", "gate", "fixed", "random", "loadings", "use")
     if (is.null(names(unit)) || !all(names(unit) %in% known)) fail("Unknown field of a budget unit.")
     ids <- as.character(unit$coefficients)
     q <- length(ids)
@@ -347,18 +379,34 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     share <- if (is.null(unit$share)) c(1, 1) else group$beta(unit$share)
     gate <- unit$gate
     if (!is.null(gate) && !(q && gate %in% names(model$gates))) fail("Unknown gate of a budget unit.")
+    index <- as.integer(unit$columns)
+    if (q && (!is.matrix(unit$map) || !identical(dim(unit$map), c(length(index), q)) || any(!is.finite(unit$map)) ||
+              anyDuplicated(index) || anyNA(index) || any(index < 1L | index > columns))) {
+      fail("Map the coordinates of a unit to its design columns.")
+    }
+    cell <- NULL
+    if (isTRUE(unit$kernel)) {
+      if (q != 1L || length(index) != 1L || unit$map <= 0) fail("A coefficient with a prior variance from the budget needs a unit of its own.")
+      own <- group$claim(ids, if (is.null(gate)) NULL else unname(model$gates[[gate]]))
+      cell <- list(id = ids, at = own$at, column = index, sd = unit$map[1L], unit = j, gate = gate, laplace = own$law$distribution == "laplace")
+      unit_variance <- if (cell$laplace) list(0, 1 / sqrt(2)) else list(0, 1)
+      if (!own$law$distribution %in% c("normal", "laplace") || !isTRUE(all.equal(unname(own$law$parameters), unit_variance)) ||
+          is.finite(own$law$lower) || is.finite(own$law$upper)) {
+        fail(paste("Coordinate", ids, "needs a normal or Laplace prior with mean zero and variance one."))
+      }
+      ids <- character()
+      index <- integer()
+      unit$map <- NULL
+      q <- 0L
+    }
     where <- vapply(ids, function(id) {
       x <- group$claim(id, if (is.null(gate)) NULL else unname(model$gates[[gate]]))
       if (!identical(x$law$distribution, "normal") || any(unlist(x$law$parameters[c("mean", "sd")]) != 0:1) ||
           is.finite(x$law$lower) || is.finite(x$law$upper)) fail(paste("Coordinate", id, "needs a standard normal prior."))
       x$at
     }, 0L, USE.NAMES = FALSE)
-    gate_at <- if (is.null(gate)) 0L else group$add(model$gates[[gate]])
-    index <- as.integer(unit$columns)
-    if (q && (!is.matrix(unit$map) || !identical(dim(unit$map), c(length(index), q)) || any(!is.finite(unit$map)) ||
-              anyDuplicated(index) || anyNA(index) || any(index < 1L | index > columns))) {
-      fail("Map the coordinates of a unit to its design columns.")
-    }
+    # The coefficients of one term have separate variances and one gate.
+    gate_at <- if (is.null(gate)) 0L else if (is.null(cell)) group$add(model$gates[[gate]]) else group$shared(model$gates[[gate]])
     gates <- if (is.character(unit$random)) unit$random else character()
     if (random && !isTRUE(unit$random) && !isFALSE(unit$random) && !(length(gates) && all(gates %in% names(model$gates)))) {
       fail("Unknown gate of a random half.")
@@ -373,8 +421,10 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
          coordinates_at = as.integer(where), columns = if (q) index else integer(),
          map = if (q) as.numeric(unit$map) else numeric(), loadings = as.integer(unit$loadings),
          random_always = isTRUE(unit$random), random_gates = unname(as.character(model$gates[gates])),
-         random_use = use)
+         random_use = use, cell = cell)
   })
-  if (anyDuplicated(unlist(lapply(plans, `[[`, "columns")))) fail("A design column belongs to one unit.")
-  list(total = as.numeric(total), sticks = sticks, redistribute = redistribute, units = plans)
+  cells <- Filter(Negate(is.null), lapply(plans, `[[`, "cell"))
+  owned <- c(unlist(lapply(plans, `[[`, "columns")), vapply(cells, `[[`, 0L, "column"))
+  if (anyDuplicated(owned)) fail("A design column belongs to one unit.")
+  list(total = as.numeric(total), sticks = sticks, redistribute = redistribute, units = plans, cells = cells, columns = owned)
 }

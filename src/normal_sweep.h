@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <stdexcept>
 #include <vector>
 
@@ -37,11 +38,33 @@ struct Unit {
   bool gated = false;
 };
 
-// A multiplier of the prior SD of its columns. With df > 0 it is the latent
-// scale of a t prior, which exists during an update only.
+// A multiplier of the prior SD of its columns. A latent scale of one column
+// exists during an update only. Its square is inverse gamma (df/2, df/2) for
+// a t prior, and exponential with mean one for a Laplace prior.
 struct Scale {
   std::vector<std::size_t> columns;
   double df = 0.;
+  bool laplace = false;
+  bool latent() const { return laplace || df > 0.; }
+  // log density of the logarithm of a latent scale
+  double log_density(double at) const {
+    return laplace ? 2.*at - std::exp(2.*at) : -df*at - .5*df*std::exp(-2.*at);
+  }
+  template<class RNG>
+  double draw(RNG& rng) const {
+    return laplace ? .5*std::log(rng.exponential()) : -.5*(budget::log_gamma_draw(.5*df, rng) - std::log(.5*df));
+  }
+  // Given the coefficient 'z' in units of its other scales. For a Laplace
+  // prior the inverse square is inverse Gaussian with mean sqrt(2)/|z| and
+  // shape 2, and its two roots (Michael, Schucany and Haas, 1976) stay
+  // finite at zero.
+  template<class RNG>
+  double draw(double z, RNG& rng) const {
+    if (!laplace) return -.5*(budget::log_gamma_draw(.5*(df + 1.), rng) - std::log(.5*(df + z*z)));
+    const double t = std::abs(z)/std::sqrt(2.), normal = rng.normal(), y = .25*normal*normal;
+    const double root = t + y + std::sqrt(y*(2.*t + y));
+    return .5*std::log(rng.uniform()*(root + t) < root ? root : t*t/root);
+  }
 };
 
 struct Prior {
@@ -57,8 +80,9 @@ struct Prior {
 struct State {
   std::vector<char> open;          // by unit
   std::vector<double> log_scale;   // by scale
-  // Coordinate (value - mean)/base of the columns whose prior involves no
-  // scale or a latent one, which it determines. Closed ones follow the prior.
+  // Coordinate of the columns, (value - mean)/base without other scales than
+  // a latent one, and else in units of these scales. It determines a latent
+  // scale. Closed ones follow the prior.
   std::vector<double> latent;
 };
 
@@ -178,17 +202,17 @@ public:
 // columns when all are multiplied by exp(at), given the scales that are
 // nodes and with the latent ones integrated out. Up to a constant.
 class Rescaled {
-  struct Student { double e, mean, scale, df; };
+  struct Heavy { double e, mean, scale, df; };   // df = 0 for a Laplace prior
   double square_ = 0., linear_ = 0., count_ = 0.;
-  std::vector<Student> t_;
+  std::vector<Heavy> heavy_;
 
 public:
   Rescaled(const Prior& prior, const State& s, const Quadratic& lik) {
     const std::size_t p = prior.columns.size();
-    std::vector<double> D(p), df(p, 0.);
+    std::vector<double> D(p), df(p, -1.);
     for (std::size_t c = 0; c < p; ++c) D[c] = prior.columns[c].base;
     for (std::size_t k = 0; k < prior.scales.size(); ++k) for (std::size_t c : prior.scales[k].columns) {
-      if (prior.scales[k].df > 0.) df[c] = prior.scales[k].df; else D[c] *= std::exp(s.log_scale[k]);
+      if (prior.scales[k].latent()) df[c] = prior.scales[k].df; else D[c] *= std::exp(s.log_scale[k]);
     }
     std::vector<std::size_t> open;
     for (std::size_t j = 0; j < prior.units.size(); ++j) if (s.open[j]) {
@@ -197,7 +221,7 @@ public:
     for (std::size_t c : open) {
       const double e = lik.e[prior.columns[c].at], mean = prior.columns[c].mean;
       count_ += 1.;
-      if (df[c] > 0.) { t_.push_back({e, mean, D[c], df[c]}); continue; }
+      if (df[c] >= 0.) { heavy_.push_back({e, mean, D[c], df[c]}); continue; }
       linear_ += e*mean/(D[c]*D[c]);
       if (prior.gram.empty()) { square_ += e*e/(D[c]*D[c]); continue; }
       for (std::size_t d : open) square_ += e*lik.e[prior.columns[d].at]*prior.gram[c + p*d]/(D[c]*D[d]);
@@ -206,9 +230,9 @@ public:
   double operator()(double at) const {
     const double ratio = std::exp(at);
     double answer = count_*at + ratio*(linear_ - .5*ratio*square_);
-    for (const Student& x : t_) {
+    for (const Heavy& x : heavy_) {
       const double z = (ratio*x.e - x.mean)/x.scale;
-      answer -= .5*(x.df + 1.)*std::log1p(z*z/x.df);
+      answer -= x.df > 0. ? .5*(x.df + 1.)*std::log1p(z*z/x.df) : std::sqrt(2.)*std::abs(z);
     }
     return answer;
   }
@@ -217,8 +241,9 @@ public:
 // 'Laws' supplies
 //   odds(j, open)    prior log odds of the gate of unit j given the others
 //   exchange(a, b, open)  log prior ratio of opening b in place of a
-//   density(k, at)   log prior density of the logarithm of scale k
-//   draw(k)          a logarithm of scale k from its prior
+//   prior(k, open)   log prior density of the logarithm of scale k, as a function
+//   draw(k, open)    a logarithm of scale k from its prior
+//   moved(k, change) a notice that this logarithm has changed
 template<class Laws, class RNG>
 class Sweep {
   const Prior& prior_;
@@ -345,10 +370,11 @@ class Sweep {
     // matrix, which would lose the likelihood.
     bool rebuild = false;
     for (std::size_t c : own.columns) if (precision(c, c) > 1e6*P_[c + p_*c]) rebuild = true;
-    const auto prior = [&](double value) { return own.df > 0. ? log_latent(own.df, value) : laws_.density(k, value); };
     if (!q) {
-      next = own.df > 0. ? draw_latent(own.df, 0., 0.) : laws_.draw(k);
+      next = own.latent() ? own.draw(rng_) : laws_.draw(k, s_.open);
     } else {
+      std::function<double(double)> prior;
+      if (own.latent()) prior = [&own](double value) { return own.log_density(value); }; else prior = laws_.prior(k, s_.open);
       // The likelihood of these columns with the others integrated out
       if (rebuild) assemble(&own); else for (std::size_t c : open) toggle(c);
       std::vector<double> K(q*q), L(q*q), w(q);
@@ -378,6 +404,7 @@ class Sweep {
       for (int i = 0; i < 3; ++i) next = budget::slice(density, next, 1.5, rng_);
     }
     s_.log_scale[k] = next;
+    if (!own.latent()) laws_.moved(k, next - before);
     const std::vector<std::size_t>& all = own.columns;
     if (rebuild) {
       for (std::size_t c : all) D_[c] *= std::exp(next - before);
@@ -403,12 +430,6 @@ class Sweep {
     }
   }
 
-  // A t variable is normal with the SD exp(at), exp(-2 at) ~ Gamma(df/2, df/2).
-  static double log_latent(double df, double at) { return -df*at - .5*df*std::exp(-2.*at); }
-  double draw_latent(double df, double count, double square) {
-    return -.5*(budget::log_gamma_draw(.5*(df + count), rng_) - std::log(.5*(df + square)));
-  }
-
   void draw() {
     std::vector<std::size_t> open;
     for (std::size_t j = 0; j < prior_.units.size(); ++j) if (s_.open[j]) {
@@ -431,7 +452,7 @@ class Sweep {
     for (const Column& column : prior_.columns) lik_.e[column.at] = 0.;
     for (std::size_t a = 0; a < q; ++a) lik_.e[prior_.columns[open[a]].at] = x[a];
     std::vector<double> unit(p_, 1.);
-    for (std::size_t k = 0; k < prior_.scales.size(); ++k) if (prior_.scales[k].df > 0.) {
+    for (std::size_t k = 0; k < prior_.scales.size(); ++k) if (prior_.scales[k].latent()) {
       unit[prior_.scales[k].columns[0]] = std::exp(s_.log_scale[k]);
     }
     for (std::size_t c = 0; c < p_; ++c) s_.latent[c] = unit[c]*rng_.normal();
@@ -456,10 +477,7 @@ public:
     // The latent scales given the current coefficients
     for (std::size_t k = 0; k < prior.scales.size(); ++k) {
       const Scale& own_scale = prior.scales[k];
-      if (own_scale.df > 0.) {
-        const double value = s.latent[own_scale.columns[0]];
-        s.log_scale[k] = draw_latent(own_scale.df, 1., value*value);
-      }
+      if (own_scale.latent()) s.log_scale[k] = own_scale.draw(s.latent[own_scale.columns[0]], rng);
       for (std::size_t c : own_scale.columns) D_[c] *= std::exp(s.log_scale[k]);
     }
     if (!prior.gram.empty()) {

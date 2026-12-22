@@ -206,7 +206,7 @@ sampler_model <- function() {
   zero <- function(weight) prior("point", list(0), prior_weights = weight)
   shrink <- unit(prior_regularized("lasso", prior("cauchy", list(0, .5), list(0, Inf)), terms = c("x1", "x2")))
   factor <- unit(prior_factor("mcauchy", list(0, .5), contrast = "orthonormal"))
-  priors <- list(prior("t", list(0, 2, 3)), shrink, shrink, unit(prior("normal", list(0, .5), list(-.3, 2))), prior("normal", list(.3, .4)), factor, factor)
+  priors <- list(prior("t", list(0, 2, 3)), shrink, shrink, unit(prior("normal", list(0, .5), list(-.3, 2))), prior("laplace", list(.3, .3)), factor, factor)
   nulls <- stats::setNames(list(zero(1), zero(2), zero(1), zero(1)), design$ids[c(2, 5, 6, 7)])
   bt_regression(design, character(), list(), c(stats::setNames(priors, design$ids), list(sigma = prior("invgamma", list(3, 3)))),
                 nulls, gaussian = list(likelihood = bt_gaussian(design, y), sd = "sigma"))

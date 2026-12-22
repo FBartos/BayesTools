@@ -31,7 +31,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   absent <- setdiff(names(r2$concentration), units)
   named <- !is.null(names(r2$concentration))
   if (named && !all(units %in% names(r2$concentration))) .r2_stop("Name concentrations by every variance unit.")
-  if (length(absent) && r2$kernel != "exact") .r2_unavailable("Terms absent from the formula require the exact term kernel.")
+  if (r2$kernel != "exact" && !all(c(units, absent) %in% design$terms)) .r2_unavailable("Terms absent from the formula require the exact term kernel.")
   units <- c(units, absent)
   if (!length(units)) .r2_stop("No terms remain for the variance budget.")
   terms <- c(terms, stats::setNames(numeric(length(absent)), absent))
@@ -49,11 +49,15 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   # Normal and Laplace kernels allocate one Dirichlet cell per coefficient.
   # Their sum over a term has the concentration of all its cells.
   by_term <- stats::setNames(if (named) r2$concentration[units] else rep(r2$concentration, length(units)), units)
-  alpha <- if (r2$kernel == "exact") by_term else by_term * lengths(columns)[units]
+  cells <- if (r2$kernel == "exact") rep(1L, length(units)) else lengths(columns)[units]
+  alpha <- by_term * cells
+  owner <- rep(units, cells)
   total <- program$primitive("budgetTotal", r2$total, if (is.null(r2$total_inclusion)) 1 else bt_gate_mean(r2$total_inclusion),
                              if ("R2" %in% units) "R2{total}" else "R2")
-  amounts <- any(gated) || .sparse_partition(alpha)
-  parts <- program$partition(units, unname(alpha), "amount", amounts)
+  concentration <- unname(rep(alpha / cells, cells))
+  amounts <- any(gated) || .sparse_partition(concentration)
+  fractions <- split(unname(program$partition(seq_along(owner), concentration, "amount", amounts)), factor(owner, units))
+  parts <- vapply(fractions, function(x) if (length(x) == 1L) x else program$define(paste(x, collapse = " + ")), "")
   # The independent shares of every leaf within its unit, for its prior law
   shares <- vector("list", nrow(leaves))
   splits <- character()
@@ -71,13 +75,13 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     }
     if (!length(keys)) next
     if (any(leaves$empty & leaves$unit == unit & !is.na(leaves$block))) lambda <- "1"
-    fractions <- program$partition(keys, rep(1, length(keys)), paste0("weight", j, "x"))
+    within <- program$partition(keys, rep(1, length(keys)), paste0("weight", j, "x"))
     for (key in keys) {
       i <- which(leaves$unit == unit & leaves$block %in% key)
       shares[i] <- list(c(if (split) list(.complement_law(r2$share)), .share_law(1, length(keys) - 1L)))
       leaves$part[i] <- program$define(sprintf("%s * (1-%s)", parts[j], lambda))
-      leaves$fraction[i] <- fractions[[key]]
-      leaves$share[i] <- program$define(paste(leaves$part[i], "*", fractions[[key]]))
+      leaves$fraction[i] <- within[[key]]
+      leaves$share[i] <- program$define(paste(leaves$part[i], "*", within[[key]]))
       # A random leaf has a separate switch. A fixed one is switched through
       # its coefficients, which are zero when it is closed.
       if (leaves$probability[i] < 1) {
@@ -117,9 +121,10 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     .r2_basis(term, design$matrix[, columns[[term]], drop = FALSE], weights, r2$kernel)
   })
   structure(list(declaration = r2, total = total, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
-                 leaves = leaves, shares = shares, splits = splits, use = use, amounts = if (amounts) paste0("amount", seq_along(units)),
-                 parts = if (length(units) > 1L) paste0("amount", seq_len(length(units) - !amounts)) else character(),
-                 redistribute = redistribute, kernel = r2$kernel, columns = columns, ids = design$ids, basis = basis),
+                 leaves = leaves, shares = shares, splits = splits, use = use, amounts = if (amounts) paste0("amount", seq_along(owner)), owner = owner,
+                 parts = if (length(owner) > 1L) paste0("amount", seq_len(length(owner) - !amounts)) else character(),
+                 variance = variance, fractions = fractions, redistribute = redistribute, kernel = r2$kernel, columns = columns,
+                 ids = design$ids, basis = basis),
             class = "bt_r2_budget")
 }
 
@@ -183,9 +188,8 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
       program$define(sprintf("%s * sqrt(%s) * (%s) / %s", scale, amount, raw, norm))
     }, ""))
   }
-  fractions <- program$partition(z, rep(budget$by_term[[term]], length(z)), paste0("column", j[1L], "x"))
   vapply(seq_along(j), function(i) {
-    program$define(sprintf("%s * %s * sqrt(%s * %s / %.17g)", scale, z[i], amount, fractions[i], basis$moment[i, i]))
+    program$define(sprintf("%s * %s * sqrt(%s * %s / %.17g)", scale, z[i], budget$variance, budget$fractions[[term]][i], basis$moment[i, i]))
   }, "")
 }
 
@@ -226,9 +230,10 @@ bt_r2_sampler <- function(model, budget, loadings = vector("list", nrow(budget$l
     identical(law$distribution, "beta") && law$lower == 0 && law$upper == 1 && is.null(model$nulls[[id]]) &&
       (id %in% names(model$logit_nodes) || any(vapply(model$sites, function(s) identical(s$id, id), NA)))
   }
-  if (budget$kernel != "exact" || !all(vapply(c(budget$total, unname(budget$splits)), direct, NA))) return(NULL)
+  if (!all(vapply(c(budget$total, unname(budget$splits)), direct, NA))) return(NULL)
   leaves <- budget$leaves
-  units <- lapply(budget$units, function(unit) {
+  units <- lapply(seq_along(budget$owner), function(part) {
+    unit <- budget$owner[part]
     fixed <- which(leaves$unit == unit & is.na(leaves$block) & !leaves$empty)
     random <- which(leaves$unit == unit & !is.na(leaves$block) & !leaves$empty)
     out <- list()
@@ -236,8 +241,15 @@ bt_r2_sampler <- function(model, budget, loadings = vector("list", nrow(budget$l
     if (length(fixed)) {
       if (leaves$probability[fixed] == 0) out$fixed <- TRUE else {
         out$columns <- budget$columns[[unit]]
-        out$coefficients <- budget$ids[out$columns]
         out$map <- scale * budget$basis[[unit]]$map
+        if (budget$kernel != "exact") {
+          # Every coefficient has a part of its own.
+          i <- part - match(unit, budget$owner) + 1L
+          out$columns <- out$columns[i]
+          out$map <- matrix(scale / sqrt(budget$basis[[unit]]$moment[i, i]))
+          out$kernel <- TRUE
+        }
+        out$coefficients <- budget$ids[out$columns]
         if (leaves$probability[fixed] < 1) out$gate <- leaves$id[fixed]
       }
     }

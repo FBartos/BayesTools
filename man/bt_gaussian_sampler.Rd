@@ -43,8 +43,8 @@ names the JAGS nodes that the sampler updates, and \code{coefficients},
 none signals an error of class \code{BayesTools_sampler_unavailable}.
 }
 \details{
-Coefficients with an untruncated normal, t or Cauchy prior, the shrinkage
-priors of \code{\link{prior_regularized}()} without a slab,
+Coefficients with an untruncated normal, t, Cauchy or Laplace prior, the
+shrinkage priors of \code{\link{prior_regularized}()} without a slab,
 \code{\link{prior_g}()} and centered factor priors are integrated out of the
 likelihood while their gates and prior scales are drawn. The coefficients
 then follow from their joint normal conditional distribution. A gated
@@ -69,6 +69,10 @@ unit with both parts.}
 \item{\code{columns}, \code{map}}{the design columns of the term and a
 matrix \eqn{T} with one row per column, such that their coefficients are
 \eqn{\sigma\sqrt{f}\,Tz/|z|} for the fixed variance \eqn{f}.}
+\item{\code{kernel}}{\code{TRUE} when \eqn{f} is instead the prior variance of
+a single coefficient \eqn{\sigma\sqrt{f}\,Tz}, whose coordinate \eqn{z} has a
+normal or Laplace prior with mean zero and variance one. Several units may
+then have the same gate.}
 \item{\code{gate}}{inclusion key of the coordinates.}
 \item{\code{fixed}}{\code{TRUE} for the fixed part of an excluded term,
 which has no coordinates.}
@@ -82,10 +86,11 @@ A closed gate removes a part of the budget from the likelihood and leaves
 the prior of all variances unchanged. When the budget also has
 \code{redistribute = TRUE}, the included parts divide the whole \eqn{W}
 instead: each variance is \eqn{W} times its share over the sum of the included
-shares, or zero when none is included. A random part with several gates then
+shares, or zero when none is included. Coefficients whose prior variance is a
+part of the budget are integrated out like those with their own priors. A random part with several gates then
 needs \code{use}, the name of a node with its included fraction, which the
-coefficients or loadings must depend on. Given the other parts, each fixed part
-is drawn together with its gate and the direction of its coefficients from
+coefficients or loadings must depend on. Given the other parts, any other fixed
+part is drawn together with its gate and the direction of its coefficients from
 fresh candidates weighted by the exact conditional density. The random parts
 and the residual standard deviation have slice updates.
 

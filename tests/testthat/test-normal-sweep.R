@@ -51,35 +51,37 @@ test_that("collapsed gates and a shared scale reproduce enumeration", {
   }
 })
 
-test_that("t priors, prior means and raw units reproduce numerical integration", {
+test_that("t and Laplace priors, prior means and raw units reproduce numerical integration", {
   P <- matrix(c(9, 4, -2, 4, 7, 1, -2, 1, 5), 3)
   g <- c(6, 3, -2)
   sd <- 2
   mean <- c(0, .5, 1) * c(1/2, 1/2, 1)
   base <- c(1, .7, 1.5) * c(1/2, 1/2, 1)
   odds <- c(.3, -.2)
-  grid <- seq(-6, 14, length.out = 401)
-  latent <- -1.5 * grid - .75 * exp(-2 * grid)   # df = 1.5
-  latent <- exp(latent - max(latent)) / sum(exp(latent - max(latent)))
-  total <- 0
-  sum <- numeric(5)
-  for (i in 1:4) {
-    open <- c(i %in% c(2, 4), i > 2)
-    S <- which(c(open, TRUE))
-    for (u in if (open[1]) seq_along(grid) else 1L) {
-      scale <- base * c(exp(grid[u]), 1, 1)
-      x <- normal_cell(P[S, S, drop = FALSE], g[S], mean[S], diag(scale[S]^2, length(S)))
-      w <- exp(x$log + sum(odds[open])) * if (open[1]) latent[u] else 1
-      total <- total + w
-      sum <- sum + w * c(open, replace(numeric(3), S, x$mean))
+  grid <- seq(-14, 14, length.out = 561)
+  for (df in c(1.5, -1)) {   # -1 denotes the Laplace prior
+    latent <- if (df > 0) -df * grid - df / 2 * exp(-2 * grid) else 2 * grid - exp(2 * grid)
+    latent <- exp(latent - max(latent)) / sum(exp(latent - max(latent)))
+    total <- 0
+    sum <- numeric(5)
+    for (i in 1:4) {
+      open <- c(i %in% c(2, 4), i > 2)
+      S <- which(c(open, TRUE))
+      for (u in if (open[1]) which(latent > 1e-12) else 1L) {
+        scale <- base * c(exp(grid[u]), 1, 1)
+        x <- normal_cell(P[S, S, drop = FALSE], g[S], mean[S], diag(scale[S]^2, length(S)))
+        w <- exp(x$log + sum(odds[open])) * if (open[1]) latent[u] else 1
+        total <- total + w
+        sum <- sum + w * c(open, replace(numeric(3), S, x$mean))
+      }
     }
+    set.seed(12)
+    draws <- normal_chain(list(at = 0:2, base = c(1, .7, 1.5), mean = c(0, .5, 1), raw = c(TRUE, TRUE, FALSE)), as.list(0:2),
+                          c(odds, Inf), list(list(columns = 0L, df = df, a = 0, b = 0)), numeric(), P, g, sd, 40000)
+    x <- draws[, c(1, 2, 5:7)]
+    expect_true(all(draws[, 3] == 1))
+    expect_lt(max(abs(colMeans(x) - sum / total) / batch_error(x)), 4)
   }
-  set.seed(12)
-  draws <- normal_chain(list(at = 0:2, base = c(1, .7, 1.5), mean = c(0, .5, 1), raw = c(TRUE, TRUE, FALSE)), as.list(0:2),
-                        c(odds, Inf), list(list(columns = 0L, df = 1.5, a = 0, b = 0)), numeric(), P, g, sd, 40000)
-  x <- draws[, c(1, 2, 5:7)]
-  expect_true(all(draws[, 3] == 1))
-  expect_lt(max(abs(colMeans(x) - sum / total) / batch_error(x)), 4)
 })
 
 test_that("scales without information follow their prior", {

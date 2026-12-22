@@ -18,14 +18,17 @@ struct TestLaws {
   bt::r::RNative& rng;
   double odds(std::size_t j, const std::vector<char>&) const { return log_odds[j]; }
   double exchange(std::size_t from, std::size_t to, const std::vector<char>&) const { return log_odds[to] - log_odds[from]; }
-  double density(std::size_t k, double at) const { return -2.*a[k]*at - b[k]*std::exp(-2.*at); }
-  double draw(std::size_t k) const { return -.5*(bt::budget::log_gamma_draw(a[k], rng) - std::log(b[k])); }
+  std::function<double(double)> prior(std::size_t k, const std::vector<char>&) const {
+    return [this, k](double at) { return -2.*a[k]*at - b[k]*std::exp(-2.*at); };
+  }
+  void moved(std::size_t, double) const {}
+  double draw(std::size_t k, const std::vector<char>&) const { return -.5*(bt::budget::log_gamma_draw(a[k], rng) - std::log(b[k])); }
 };
 
 }  // namespace
 
 // columns: list(at, base, mean, raw); units: list of 0-based columns;
-// scales: list of list(columns, df, a, b); 'gram' has zero length for
+// scales: list of list(columns, df, a, b), with df = -1 for a Laplace prior; 'gram' has zero length for
 // independent coefficients.
 extern "C" SEXP bt_normal_chain(SEXP columns, SEXP units, SEXP odds, SEXP scales, SEXP gram, SEXP P, SEXP g, SEXP sd, SEXP n_) {
   using namespace bt::normal;
@@ -64,6 +67,7 @@ extern "C" SEXP bt_normal_chain(SEXP columns, SEXP units, SEXP odds, SEXP scales
       Scale scale;
       scale.columns.assign(INTEGER(at), INTEGER(at) + Rf_length(at));
       scale.df = Rf_asReal(field(u, "df"));
+      scale.laplace = scale.df < 0.;
       laws.a.push_back(Rf_asReal(field(u, "a")));
       laws.b.push_back(Rf_asReal(field(u, "b")));
       prior.scales.push_back(scale);
