@@ -10,6 +10,7 @@
 #include <sarray/Range.h>
 
 #include "budget_sweep.h"
+#include "normal_sweep.h"
 
 #include <algorithm>
 #include <cctype>
@@ -38,7 +39,7 @@ enum class SamplerMethod : int {
   kScale = 12,
   kOrbit = 13,
   kElliptical = 14,
-  kBudget = 15
+  kReduced = 15
 };
 
 enum class SamplerRole : int {
@@ -87,7 +88,7 @@ inline constexpr const char* kMethodNames[] = {
     "LocationScale",
     "R2Orbit",
     "EllipticalSlice",
-    "R2Gaussian"};
+    "GaussianReduced"};
 
 inline std::string qualified_method_name(const std::string& ns_prefix, SamplerMethod method) {
   const int idx = static_cast<int>(method);
@@ -317,15 +318,40 @@ struct BudgetUnitRefs {
   std::vector<NodeRef> random_gates;
 };
 
-struct BudgetCoefficient {
+// Coordinate of a coefficient: beta = factor*x, times the residual SD
+// unless 'raw'.
+struct CoefficientRef {
   int position = 0;
   std::size_t column = 0;
+  double factor = 1.0;
+  bool raw = true;
 };
 
-struct BudgetPlanData {
+// Coefficients with normal priors given their scales. An innovation has the
+// coordinate beta/(prior SD), up to its sign.
+struct NormalRefs {
+  struct Unit {
+    int gate = -1;
+    int table_bit = -1;
+    double log_odds = 0.0;
+  };
+  struct Scale {
+    int position = -1;             // -1: latent scale of a t prior
+    double power = 1.0;            // the scale as a power of its coordinate
+  };
+  std::vector<CoefficientRef> columns;
+  std::vector<char> innovation;
+  std::vector<Unit> units;
+  std::vector<Scale> scales;
+};
+
+// Joint sampler of a reduced Gaussian likelihood
+struct ReducedPlanData {
   budget::Prior prior;
   std::vector<BudgetUnitRefs> units;
-  std::vector<BudgetCoefficient> direct;   // coefficients outside the budget
+  normal::Prior normal;
+  NormalRefs normal_refs;
+  std::vector<CoefficientRef> direct;      // any other prior
   bool sticks = false;
   int sd = -1;
   double sd_power = 1.0;           // residual SD as a power of its coordinate
@@ -425,7 +451,7 @@ struct ResolvedGroup {
   int scale_share_mode = -1;
   std::vector<ResolvedEntry> entries;
   std::shared_ptr<GaussianPlanData> gaussian;
-  std::shared_ptr<BudgetPlanData> budget;
+  std::shared_ptr<ReducedPlanData> reduced;
   std::vector<double> prior_probs;
   bool prior_only = false;
 };

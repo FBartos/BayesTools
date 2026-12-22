@@ -13,13 +13,28 @@
   keep <- setdiff(ids, active_struct_ids)
   free <- laws[keep]
   values <- setNames(lapply(keep, function(id) block[, id]), keep)
-  mapping <- list(output = ids, ordered = list(), regularized = list())
+  mapping <- list(output = ids, ordered = list(), regularized = list(), shared = list())
   active_owners <- unique(unlist(lapply(plan$units[active_units], function(u) {
     if (u$law$distribution != "ordered") as.character(u$owner) else character()
   }), use.names = FALSE))
   for (k in intersect(names(plan$globals), active_owners)) {
     owner <- plan$globals[[k]]
     global <- paste0("regularization_scale[", k, "]")
+    if (owner$family == "g") {
+      # Independent coordinates of the coefficients that are present
+      shared <- paste0("shared_g[", k, "]")
+      free[[shared]] <- if (is.numeric(owner$g)) prior("point", list(owner$g)) else owner$g
+      values[[shared]] <- if (is.numeric(owner$g)) rep(owner$g, nrow(physical)) else physical[, global]^2
+      open <- intersect(rownames(plan$grams[[k]]), active_struct_ids)
+      G <- plan$grams[[k]][open, open, drop = FALSE]
+      scale <- physical[, global] * owner$multiplier
+      if (any(!is.finite(scale) | scale <= 0)) .bridge_error("A shrinkage scale is not representable.")
+      z <- .gram_color(physical[, open, drop = FALSE] / scale, G)
+      free[open] <- rep(list(prior("normal", list(0, 1))), length(open))
+      for (j in seq_along(open)) values[[open[j]]] <- z[, j]
+      mapping$shared[[shared]] <- list(ids = open, g = shared, multiplier = owner$multiplier, gram = G)
+      next
+    }
     free[[global]] <- if (is.numeric(owner$scale)) prior("point", list(owner$scale)) else owner$scale
     values[[global]] <- physical[, global]
     if (!is.null(owner$slab_scale)) {
@@ -31,6 +46,7 @@
   for (i in active_units) {
     u <- plan$units[[i]]
     law <- u$law
+    if (identical(law$family, "g")) next
     if (law$distribution == "ordered") {
       free[[u$total]] <- law$total
       values[[u$total]] <- physical[, u$total]
@@ -112,6 +128,9 @@
       if (!is.null(unit$slab)) scale <- 1 / sqrt(1 / x[[unit$slab]] + scale^-2)
     }
     x[unit$ids] <- x[unit$ids] * (scale * unit$multiplier)
+  }
+  for (unit in mapping$shared) {
+    x[unit$ids] <- .gram_whiten(t(x[unit$ids]), unit$gram) * (sqrt(x[[unit$g]]) * unit$multiplier)
   }
   x[mapping$output]
 }

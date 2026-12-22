@@ -10,7 +10,9 @@
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
 - Sample binomial mixed models with integrated group effects using `bt_binomial()`.
-- Sample R-squared budgets of Gaussian and binomial models jointly with `bt_r2_gaussian()`.
+- Sample coefficients, their inclusion, prior scales and R-squared budgets of Gaussian and binomial models jointly with `bt_gaussian_sampler()`.
+- Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors with `prior_g()`.
+- Add the `betaprime` prior distribution.
 - Select gated, factor, indicator and R-squared budget samplers when fitting a declared model.
 - Add `bt_model_add_monitors()`, `bt_reflect_kde()`, `bt_beta_product_log_pdf()`, `bt_ordinate_plan()`, and shared quadrature/boundary helpers, and expose a versioned C++20 native API (`BayesTools_api.h`) for downstream packages.
 

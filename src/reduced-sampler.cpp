@@ -1,10 +1,15 @@
-// Joint updates of an R-squared variance budget, its coefficients and the
-// residual SD in the reduced Gaussian likelihood. The updates act on the
-// standardized coefficients beta/sd, whose squared lengths are the fixed
-// variances, so the amounts, shares and directions of the graph follow
-// from the state after each sweep. Coordinates that carry no information
-// (the total of the Gamma amounts and the lengths of the normal vectors)
-// are independent draws from their priors.
+// Joint updates of the coefficients, their gates and prior scales, an
+// R-squared variance budget and the residual SD in the reduced Gaussian
+// likelihood. The updates act on the standardized coefficients beta/sd.
+//
+// Coefficients with normal priors given their scales are integrated out for
+// the updates of their gates and scales (normal_sweep.h). In a budget
+// (budget_sweep.h) the squared lengths of the standardized coefficients are
+// the fixed variances, so the amounts, shares and directions of the graph
+// follow from the state after each sweep. Coordinates that carry no
+// information (the total of the Gamma amounts and the lengths of the normal
+// vectors) are independent draws from their priors. Any other coefficient
+// has a step of its own.
 //
 // A binomial likelihood has this form given its Polya-Gamma weights, which
 // this sampler then also draws. For rare events and other extreme
@@ -14,6 +19,7 @@
 // the result, group effects included, by the ratio of the likelihood to the
 // approximation. A sweep runs forwards or backwards with equal probability,
 // which makes this proposal reversible. Adaptation fits the approximation.
+#include <distribution/Distribution.h>
 #include <graph/StochasticNode.h>
 #include <rng/RNG.h>
 #include <sampler/GraphView.h>
@@ -35,10 +41,10 @@ namespace {
 
 using Vec = std::vector<double>;
 
-struct BudgetSampler final : jags::Sampler {
+struct ReducedSampler final : jags::Sampler {
   jags::GraphView* view;
   ResolvedGroup group;
-  const BudgetPlanData& budget;
+  const ReducedPlanData& budget;
   bool adapt = true;
   std::vector<RecordPtr> reports;
   std::vector<Vec> widths;    // per chain and unit, log scale of the random half
@@ -63,31 +69,39 @@ struct BudgetSampler final : jags::Sampler {
   // The state of the updates.
   struct Position {
     budget::State s;
+    normal::State normal;
     Likelihood lik;
     Vec loading, table_state;
     double sd = 1.;
   };
 
-  BudgetSampler(jags::GraphView* graph, ResolvedGroup g, const std::shared_ptr<std::vector<RecordPtr>>& collector)
-      : Sampler(graph), view(graph), group(std::move(g)), budget(*group.budget) {
+  ReducedSampler(jags::GraphView* graph, ResolvedGroup g, const std::shared_ptr<std::vector<RecordPtr>>& collector)
+      : Sampler(graph), view(graph), group(std::move(g)), budget(*group.reduced) {
     Vec plan_values;
     budget.plan.read(0, plan_values);
     const reduced::Plan plan(plan_values.data(), plan_values.size());
     if (plan.p != budget.beta.len || budget.state.len != plan.output() || budget.scale.len != 1 ||
         budget.loading.len != std::max<std::size_t>(plan.loads, 1)) {
-      throw std::runtime_error("The variance budget does not match its Gaussian likelihood");
+      throw std::runtime_error("The joint sampler does not match its Gaussian likelihood");
     }
-    for (const BudgetCoefficient& direct : budget.direct) if (direct.column >= plan.p) throw std::runtime_error("Invalid budget column");
+    for (const CoefficientRef& own : budget.direct) if (own.column >= plan.p) throw std::runtime_error("Invalid design column");
+    for (const CoefficientRef& own : budget.normal_refs.columns) if (own.column >= plan.p) throw std::runtime_error("Invalid design column");
     for (std::size_t j = 0; j < budget.units.size(); ++j) {
       for (std::size_t c : budget.prior.units[j].columns) if (c >= plan.p) throw std::runtime_error("Invalid budget column");
       for (std::size_t c : budget.units[j].loadings) if (c >= plan.loads) throw std::runtime_error("Invalid budget loading");
+    }
+    for (const jags::StochasticNode* child : view->stochasticChildren()) {
+      const std::string& law = child->distribution()->name();
+      if (law != "dbtreduced" && law != "dbteffects" && !(law == "dbern" && !budget.table.empty())) {
+        throw std::runtime_error("The prior of another parameter depends on a coordinate of the joint sampler");
+      }
     }
     if (budget.weight >= 0) {
       budget.rows.read(0, row_values);
       const reduced::Rows rows(row_values.data(), row_values.size());
       if (rows.p != plan.p || rows.K != plan.K || rows.n != group.entries[budget.weight].node->length() ||
           static_cast<std::size_t>(budget.weight) + 1 != group.entries.size()) {
-        throw std::runtime_error("The variance budget does not match its binomial likelihood");
+        throw std::runtime_error("The joint sampler does not match its binomial likelihood");
       }
       weight_law = std::make_unique<reduced::WeightLaw>(rows.trials, rows.n);
       logit.resize(jags::nchain(view));
@@ -116,6 +130,7 @@ struct BudgetSampler final : jags::Sampler {
   // is not a positive double.
   bool decode(const Vec& x, budget::State& s) const {
     const std::size_t k = budget.units.size();
+    if (!k) return true;
     Vec part(k, 1.);
     if (k > 1 && budget.sticks) {
       double rest = 1.;
@@ -144,6 +159,7 @@ struct BudgetSampler final : jags::Sampler {
 
   void encode(const budget::State& s, Vec& x, jags::RNG& rng) const {
     const std::size_t k = budget.units.size();
+    if (!k) return;
     double W = 0.;
     for (std::size_t j = 0; j < k; ++j) W += s.f[j] + s.h[j];
     x[0] = W/(1. + W);
@@ -232,9 +248,9 @@ struct BudgetSampler final : jags::Sampler {
     for (double& g : lik.scaled.g) g /= sd;
   }
 
-  double log_odds(std::size_t j, const Vec& table_state) const {
-    const BudgetUnitRefs& refs = budget.units[j];
-    if (refs.gate < 0 || budget.table.empty()) return refs.log_odds;
+  template<class Refs>
+  double log_odds(const Refs& refs, const Vec& table_state) const {
+    if (refs.gate < 0 || refs.table_bit < 0) return refs.log_odds;
     std::size_t index = 0, bit = 0;
     for (std::size_t t = 0; t < table_state.size(); ++t) {
       if (static_cast<int>(t) == refs.table_bit) bit = std::size_t{1} << t;
@@ -243,6 +259,58 @@ struct BudgetSampler final : jags::Sampler {
     const double on = budget.table[index + bit], off = budget.table[index];
     if (!(on > 0.)) return -budget::kInf;
     return off > 0. ? std::log(on) - std::log(off) : budget::kInf;
+  }
+
+  // The coefficients with normal priors from their coordinates.
+  void decode(const Vec& x, double sd, normal::State& s, Vec& e) const {
+    const NormalRefs& refs = budget.normal_refs;
+    const normal::Prior& prior = budget.normal;
+    const std::size_t p = refs.columns.size();
+    Vec D(p), z(p, 0.);
+    for (std::size_t c = 0; c < p; ++c) D[c] = prior.columns[c].base*(refs.columns[c].raw ? 1./sd : 1.);
+    s.log_scale.assign(refs.scales.size(), 0.);
+    for (std::size_t k = 0; k < refs.scales.size(); ++k) if (refs.scales[k].position >= 0) {
+      s.log_scale[k] = refs.scales[k].power*std::log(x[refs.scales[k].position]);
+      for (std::size_t c : prior.scales[k].columns) D[c] *= std::exp(s.log_scale[k]);
+    }
+    s.latent.assign(p, 0.);
+    s.open.assign(refs.units.size(), 0);
+    for (std::size_t j = 0; j < refs.units.size(); ++j) {
+      s.open[j] = refs.units[j].gate < 0 || x[refs.units[j].gate] != 0.;
+      if (s.open[j]) for (std::size_t c : prior.units[j].columns) z[c] = x[refs.columns[c].position];
+    }
+    if (!prior.gram.empty()) normal::whiten(prior.gram.data(), p, Vec(z).data(), z.data());
+    for (std::size_t c = 0; c < p; ++c) {
+      const CoefficientRef& own = refs.columns[c];
+      const normal::Column& column = prior.columns[c];
+      s.latent[c] = (own.factor*x[own.position] - column.mean)/column.base;
+      e[own.column] = refs.innovation[c] ? std::copysign(D[c], own.factor)*z[c] : own.factor*z[c]*(own.raw ? 1./sd : 1.);
+    }
+  }
+
+  void encode(const normal::State& s, const Vec& e, double sd, Vec& x, jags::RNG& rng) const {
+    const NormalRefs& refs = budget.normal_refs;
+    const normal::Prior& prior = budget.normal;
+    const std::size_t p = refs.columns.size();
+    Vec D(p), z(p, 0.);
+    for (std::size_t c = 0; c < p; ++c) D[c] = prior.columns[c].base*(refs.columns[c].raw ? 1./sd : 1.);
+    for (std::size_t k = 0; k < refs.scales.size(); ++k) if (refs.scales[k].position >= 0) {
+      x[refs.scales[k].position] = std::exp(s.log_scale[k]/refs.scales[k].power);
+      for (std::size_t c : prior.scales[k].columns) D[c] *= std::exp(s.log_scale[k]);
+    }
+    std::vector<char> open(p, 0);
+    for (std::size_t j = 0; j < refs.units.size(); ++j) {
+      if (refs.units[j].gate >= 0) x[refs.units[j].gate] = s.open[j];
+      if (s.open[j]) for (std::size_t c : prior.units[j].columns) open[c] = 1;
+    }
+    for (std::size_t c = 0; c < p; ++c) if (open[c]) z[c] = e[refs.columns[c].column]/std::copysign(D[c], refs.columns[c].factor);
+    if (!prior.gram.empty()) normal::color(prior.gram.data(), p, Vec(z).data(), z.data());
+    for (std::size_t c = 0; c < p; ++c) {
+      const CoefficientRef& own = refs.columns[c];
+      const normal::Column& column = prior.columns[c];
+      if (refs.innovation[c]) x[own.position] = open[c] ? z[c] : rng.normal();
+      else x[own.position] = open[c] ? e[own.column]*(own.raw ? sd : 1.)/own.factor : (column.mean + column.base*s.latent[c])/own.factor;
+    }
   }
 
   void update(unsigned int chain, jags::RNG* rng) override {
@@ -289,10 +357,17 @@ struct BudgetSampler final : jags::Sampler {
         lik.scaled.e[unit.columns[i]] = value;
       }
     }
+    decode(x, sd, now.normal, lik.scaled.e);
+    std::vector<char> known = owned;
+    for (const std::vector<CoefficientRef>* group : {&budget.normal_refs.columns, &budget.direct}) for (const CoefficientRef& own : *group) {
+      known[own.column] = 1;
+      if (!own.raw) owned[own.column] = 1;
+      if (group == &budget.direct) lik.scaled.e[own.column] = own.factor*x[own.position]*(own.raw ? 1./sd : 1.);
+    }
     // The declaration must reproduce the coefficients of the graph.
-    for (std::size_t c = 0; c < p; ++c) if (!owned[c]) lik.scaled.e[c] = beta[c]/sd;
+    for (std::size_t c = 0; c < p; ++c) if (!known[c]) lik.scaled.e[c] = beta[c]/sd;
     if (!consistent(s, lik.scaled.e, sd, beta, loading, loading))
-      throw std::runtime_error("The variance budget does not match its coefficients");
+      throw std::runtime_error("The joint sampler does not match its coefficients");
     now.loading = loading;
     for (const NodeRef& gate : budget.table_gates) now.table_state.push_back(gate.read_scalar(chain));
 
@@ -308,11 +383,12 @@ struct BudgetSampler final : jags::Sampler {
     Vec proposal = x;
     encode(s, proposal, *rng);
     if (budget.weight >= 0) std::copy(weight.begin(), weight.end(), proposal.begin() + budget.weight);
-    for (const BudgetCoefficient& direct : budget.direct) proposal[direct.position] = lik.scaled.e[direct.column]*sd;
+    encode(now.normal, lik.scaled.e, sd, proposal, *rng);
+    for (const CoefficientRef& own : budget.direct) proposal[own.position] = lik.scaled.e[own.column]*(own.raw ? sd : 1.)/own.factor;
     if (budget.sd >= 0) proposal[budget.sd] = coordinate(std::log(sd));
     budget::State check;
     // A state outside the range of doubles is not a state of the graph.
-    if (!(proposal[0] < 1.) || !decode(proposal, check)) {
+    if ((k && !(proposal[0] < 1.)) || !decode(proposal, check)) {
       view->setValue(x, chain);
       return;
     }
@@ -325,7 +401,7 @@ struct BudgetSampler final : jags::Sampler {
     budget.beta.read(chain, beta);
     budget.loading.read(chain, moved);
     if (!consistent(s, lik.scaled.e, sd, beta, now.loading, moved))
-      throw std::runtime_error("The variance budget does not own its coefficients and random effects");
+      throw std::runtime_error("The joint sampler does not own its coefficients and random effects");
   }
 
   // All updates of the budget in the likelihood that 'plan' reduces.
@@ -340,7 +416,7 @@ struct BudgetSampler final : jags::Sampler {
       const BudgetUnitRefs& refs = budget.units[j];
       const auto fixed = [&] {
         if (!refs.coordinates.empty()) {
-          budget::update_fixed(budget.prior, s, j, log_odds(j, now.table_state), now.lik.scaled, rng, work, counts, backward);
+          budget::update_fixed(budget.prior, s, j, log_odds(refs, now.table_state), now.lik.scaled, rng, work, counts, backward);
           if (refs.table_bit >= 0) now.table_state[refs.table_bit] = s.open[j];
         } else if (unit.fixed) {
           budget::refresh_half(budget.prior, s, j, true, rng, work);
@@ -350,6 +426,9 @@ struct BudgetSampler final : jags::Sampler {
       if (unit.random && !s.random_open[j]) budget::refresh_half(budget.prior, s, j, false, rng, work);
       if (backward) fixed();
     };
+    const auto normal_steps = [&] {
+      if (!budget.normal.columns.empty()) coefficients(chain, rng, now, backward);
+    };
     const auto direct_steps = [&] {
       const std::size_t count = budget.direct.size();
       for (std::size_t i = 0; i < count; ++i) coefficient(chain, rng, budget.direct[backward ? count - 1 - i : i], now.lik, now.sd);
@@ -358,14 +437,16 @@ struct BudgetSampler final : jags::Sampler {
     if (backward) {
       if (random) random_parts(chain, rng, plan, s, now.lik, now.loading, now.sd, true);
       direct_steps();
-      budget::refresh_closed(budget.prior, s, rng, work);
+      normal_steps();
+      if (k) budget::refresh_closed(budget.prior, s, rng, work);
       for (std::size_t j = k; j-- > 0;) unit_steps(j);
       return;
     }
     for (std::size_t j = 0; j < k; ++j) unit_steps(j);
-    budget::refresh_closed(budget.prior, s, rng, work);
+    if (k) budget::refresh_closed(budget.prior, s, rng, work);
+    normal_steps();
     direct_steps();
-    if (budget.sd >= 0) scale(chain, rng, s, now.lik, owned, static_cast<double>(plan.n), now.sd);
+    if (budget.sd >= 0) scale(chain, rng, now, owned, static_cast<double>(plan.n));
     if (random) random_parts(chain, rng, plan, s, now.lik, now.loading, now.sd, false);
   }
 
@@ -421,41 +502,74 @@ struct BudgetSampler final : jags::Sampler {
     own.accepted = 0.;
   }
 
-  // A coefficient outside the budget with a prior of its own.
-  void coefficient(unsigned int chain, jags::RNG& rng, const BudgetCoefficient& direct, Likelihood& lik, double sd) {
-    const std::size_t p = lik.h.size(), c = direct.column;
-    jags::StochasticNode* node = group.entries[direct.position].node;
+  // Prior density of the logarithm 'at' of coordinate^power.
+  double log_density(int position, double power, unsigned int chain, double at) const {
+    jags::StochasticNode* node = group.entries[position].node;
+    double lower, upper;
+    node->support(&lower, &upper, 1, chain);
+    const double value = std::exp(at/power);
+    if (!(value > lower && value < upper && value > 0. && std::isfinite(value))) return -budget::kInf;
+    node->setValue(&value, 1, chain);
+    return node->logDensity(chain, jags::PDF_PRIOR) + at/power;
+  }
+
+  // Gates, scales and values of all coefficients with normal priors
+  void coefficients(unsigned int chain, jags::RNG& rng, Position& now, bool backward) {
+    struct Laws {
+      const ReducedSampler& own;
+      Position& now;
+      unsigned int chain;
+      jags::RNG& rng;
+      double odds(std::size_t j, const std::vector<char>& open) {
+        const auto& units = own.budget.normal_refs.units;
+        for (std::size_t i = 0; i < units.size(); ++i) if (units[i].table_bit >= 0) now.table_state[units[i].table_bit] = open[i];
+        return own.log_odds(units[j], now.table_state);
+      }
+      double density(std::size_t k, double at) const {
+        const NormalRefs::Scale& refs = own.budget.normal_refs.scales[k];
+        return own.log_density(refs.position, refs.power, chain, at);
+      }
+      double draw(std::size_t k) const {
+        const NormalRefs::Scale& refs = own.budget.normal_refs.scales[k];
+        jags::StochasticNode* node = own.group.entries[refs.position].node;
+        node->randomSample(&rng, chain);
+        return refs.power*std::log(*node->value(chain));
+      }
+    } laws{*this, now, chain, rng};
+    normal::Sweep<Laws, jags::RNG>(budget.normal, now.normal, now.lik.scaled, now.sd, laws, rng).run(backward);
+    if (!now.table_state.empty()) laws.odds(0, now.normal.open);
+  }
+
+  // A coefficient with any other prior
+  void coefficient(unsigned int chain, jags::RNG& rng, const CoefficientRef& own, Likelihood& lik, double sd) {
+    const std::size_t p = lik.h.size(), c = own.column;
+    jags::StochasticNode* node = group.entries[own.position].node;
+    const double unit = own.factor*(own.raw ? 1./sd : 1.);
     double lower, upper, pull = lik.scaled.g[c];
     node->support(&lower, &upper, 1, chain);
     for (std::size_t j = 0; j < p; ++j) if (j != c) pull -= lik.scaled.P[c + p*j]*lik.scaled.e[j];
-    const double curvature = lik.scaled.P[c + p*c]/(sd*sd), mean = pull/lik.scaled.P[c + p*c]*sd;
+    const double curvature = lik.scaled.P[c + p*c]*unit*unit, mean = pull/lik.scaled.P[c + p*c]/unit;
     if (!(curvature > 0. && std::isfinite(mean))) throw std::runtime_error("Unresolved precision of a coefficient");
     const double value = budget::independent([&](double at) {
       if (!(at > lower && at < upper)) return -budget::kInf;
       node->setValue(&at, 1, chain);
       return node->logDensity(chain, jags::PDF_PRIOR) - .5*curvature*(at - mean)*(at - mean);
-    }, lik.scaled.e[c]*sd, mean, curvature, rng);
+    }, lik.scaled.e[c]/unit, mean, curvature, rng);
     node->setValue(&value, 1, chain);
-    lik.scaled.e[c] = value/sd;
+    lik.scaled.e[c] = value*unit;
   }
 
   double coordinate(double log_sd) const { return std::exp(log_sd/budget.sd_power); }
 
   // The residual SD, once with the standardized and once with the physical
-  // coefficients of the budget held fixed.
-  void scale(unsigned int chain, jags::RNG& rng, budget::State& s, Likelihood& lik, const std::vector<char>& owned, double n,
-             double& sd) {
+  // values held fixed of the coefficients whose priors are in its units.
+  void scale(unsigned int chain, jags::RNG& rng, Position& now, const std::vector<char>& owned, double n) {
+    budget::State& s = now.s;
+    Likelihood& lik = now.lik;
+    double& sd = now.sd;
     const std::size_t p = owned.size(), k = budget.units.size();
     jags::StochasticNode* node = group.entries[budget.sd].node;
-    double lower, upper;
-    node->support(&lower, &upper, 1, chain);
-    // Density of the log SD
-    const auto log_prior = [&](double at) {
-      const double value = coordinate(at);
-      if (!(value > lower && value < upper && value > 0. && std::isfinite(value))) return -budget::kInf;
-      node->setValue(&value, 1, chain);
-      return node->logDensity(chain, jags::PDF_PRIOR) + at/budget.sd_power;
-    };
+    const auto log_prior = [&](double at) { return log_density(budget.sd, budget.sd_power, chain, at); };
     const auto forms = [&](double& same, double& cross, double& other) {
       same = cross = other = 0.;   // e_B'P e_B, 2 e_B'(P b - h), b'P b - 2 b'h
       for (std::size_t i = 0; i < p; ++i) {
@@ -489,10 +603,23 @@ struct BudgetSampler final : jags::Sampler {
     sd = next;
     const double fit = same*sd*sd + cross*sd + other;
     budget::State moved = s;
+    const normal::Rescaled rescaled(budget.normal, now.normal, lik.scaled);
     const auto physical = [&](double at) {
       const double value = std::exp(at), ratio = sd/value;
+      double answer = log_prior(at) - n*at - .5*fit/(value*value) + rescaled(std::log(sd) - at);
+      if (answer == -budget::kInf) return answer;
       for (std::size_t j = 0; j < k; ++j) if (s.open[j]) moved.f[j] = s.f[j]*ratio*ratio;
-      return log_prior(at) - n*at - .5*fit/(value*value) + budget::log_parts(budget.prior, moved);
+      if (k) answer += budget::log_parts(budget.prior, moved);
+      for (const CoefficientRef& own : budget.direct) if (!own.raw) {
+        jags::StochasticNode* other_node = group.entries[own.position].node;
+        const double x = lik.scaled.e[own.column]*ratio/own.factor;
+        double lower, upper;
+        other_node->support(&lower, &upper, 1, chain);
+        if (!(x > lower && x < upper)) return -budget::kInf;
+        other_node->setValue(&x, 1, chain);
+        answer += other_node->logDensity(chain, jags::PDF_PRIOR) - at;
+      }
+      return answer;
     };
     t = regular && fit > 0. ? budget::independent(physical, std::log(sd), .5*std::log(fit/m), 2.*m, rng) :
                               budget::slice(physical, std::log(sd), width, rng);
@@ -503,6 +630,12 @@ struct BudgetSampler final : jags::Sampler {
       for (double& d : s.delta[j]) d *= ratio;
     }
     for (double& e : lik.scaled.e) e *= ratio;
+    for (std::size_t j = 0; j < budget.normal.units.size(); ++j) if (now.normal.open[j]) {
+      for (std::size_t c : budget.normal.units[j].columns) {
+        const normal::Column& column = budget.normal.columns[c];
+        if (!column.raw) now.normal.latent[c] = (lik.scaled.e[column.at] - column.mean)/column.base;
+      }
+    }
     sd = next;
     const double value = coordinate(std::log(sd));
     node->setValue(&value, 1, chain);
@@ -550,10 +683,10 @@ struct BudgetSampler final : jags::Sampler {
 
 }  // namespace
 
-jags::Sampler* make_budget_sampler(jags::GraphView* view, ResolvedGroup group,
+jags::Sampler* make_reduced_sampler(jags::GraphView* view, ResolvedGroup group,
                                    const std::shared_ptr<std::vector<RecordPtr>>& collector) {
-  if (!group.budget) throw std::runtime_error("Missing variance budget plan");
-  return new BudgetSampler(view, std::move(group), collector);
+  if (!group.reduced) throw std::runtime_error("Missing plan of the joint sampler");
+  return new ReducedSampler(view, std::move(group), collector);
 }
 
 }  // namespace bt

@@ -62,6 +62,8 @@ named \code{order} and \code{location}. Also \code{"pimom"} and
 \item{\code{invgamma}}{\code{shape}, \code{scale}. The reciprocal is gamma
 with the same shape and rate equal to this scale. Also \code{"inverse-gamma"}.}
 \item{\code{beta}}{\code{alpha}, \code{beta}.}
+\item{\code{betaprime}}{\code{alpha}, \code{beta}, \code{scale}. The scale
+times the odds of a beta variable.}
 \item{\code{uniform}}{\code{lower}, \code{upper}. Also accepts \code{a}, \code{b}.}
 \item{\code{exponential}}{\code{rate} or a named \code{scale}. Also \code{"exp"}.}
 \item{\code{lognormal}}{\code{meanlog}, \code{sdlog}.}

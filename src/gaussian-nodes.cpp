@@ -13,6 +13,7 @@
 // observed descendant, so that JAGS draws them after each iteration.
 #define R_NO_REMAP
 #include "binomial_reduced.h"
+#include "normal_sweep.h"
 
 #include <distribution/VectorDist.h>
 #include <function/VectorFunction.h>
@@ -58,6 +59,19 @@ public:
     if (len[0] < plan.loads || arg[2][0] != static_cast<double>(plan.output()))
       throw std::domain_error("Missing covariance loadings.");
     bt::reduced::reduce(plan, arg[0], value);
+  }
+};
+
+// Coefficients with a given precision among the open ones, those whose
+// coordinate is not zero, from independent standard normal coordinates
+class Gram final : public jags::VectorFunction {
+public:
+  Gram() : VectorFunction("btgram", 2) {}
+  bool checkParameterFixed(std::vector<bool> const& mask) const override { return mask[1]; }
+  bool checkParameterLength(const Lengths& len) const override { return len[0] > 0 && len[1] == len[0]*len[0]; }
+  unsigned long length(const Lengths& len, const Args&) const override { return len[0]; }
+  void evaluate(double* value, const Args& arg, const Lengths& len) const override {
+    bt::normal::whiten(arg[1], len[0], arg[0], value);
   }
 };
 
@@ -201,6 +215,7 @@ public:
   BayesToolsModule() : jags::Module("BayesTools") {
     insert(new Reduce);
     insert(new Reduced);
+    insert(new Gram);
     insert(new Weigh);
     insert(new Weights);
     insert(new Effects);

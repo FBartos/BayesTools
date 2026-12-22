@@ -150,38 +150,27 @@ test_that("joint budget updates reproduce the posterior of rare events", {
       replay = c(sprintf("u[%d] <- loading * %s", 1:6, effects),
                  "for (i in 1:N) { y[i] ~ dbin(ilogit(coefficient1 * X[i,1] + slope * X[i,2] + u[g[i]]), trials[i]) }"),
       replay_data = list(y = y, trials = trials, g = group)))
-  budget <- bt_r2_gaussian(model, "r", "part", direct = stats::setNames(1L, design$ids[1]), units = list(
-    list(coefficients = design$ids[2], columns = 2L, map = matrix(1), gate = "x"), list(random = "random", loadings = 1L)))
+  joint <- bt_gaussian_sampler(model, budget = list(r2 = "r", parts = "part", units = list(
+    list(coefficients = design$ids[2], columns = 2L, map = matrix(1), gate = "x"), list(random = "random", loadings = 1L))))
   fit <- bt_fit(model, chains = 2, sample = 15000, burnin = 500, adapt = 1000, seed = 6, silent = TRUE,
-                samplers = list(gates = TRUE, blocks = TRUE, budget = budget))
+                samplers = list(gates = TRUE, blocks = TRUE, gaussian = joint))
   used <- names(fit$execution$samplers)
-  expect_true("BayesTools::R2Gaussian" %in% used)
+  expect_true("BayesTools::GaussianReduced" %in% used)
   expect_false("BayesTools::LogitWeights" %in% used)
   values <- function(b0, gate, r, part, sign, z) {
     W <- r / (1 - r)
     slope <- gate[, 1] * sqrt(W * part) * sign
     u <- gate[, 2] * sqrt(W * (1 - part)) * z
-    list(slope = slope, u = u, x = cbind(b0, b0^2, gate, gate[, 1] * gate[, 2], r, log(W), part, slope, u[, 1:3], z[, 4], z[, 5]^2))
+    cbind(b0, b0^2, gate, gate[, 1] * gate[, 2], r, log(W), part, slope, u[, 1:3], z[, 4], z[, 5]^2)
   }
   draws <- as.matrix(fit$population)
   x <- values(draws[, design$ids[1]], fit$events[, c("x", "random")] == 1, draws[, "r"], draws[, "part"],
-              sign(draws[, design$ids[2]]), draws[, effects])$x
+              sign(draws[, design$ids[2]]), draws[, effects])
 
-  # Independent draws from the prior, weighted by the likelihood
-  n <- 4e5
-  b0 <- stats::rnorm(n, -3, 1)
-  reference <- values(b0, matrix(stats::runif(2 * n) < .5, n), stats::rbeta(n, 1, 3), stats::rbeta(n, 1, 1.5),
-                      sample(c(-1, 1), n, TRUE), matrix(stats::rnorm(6 * n), n))
-  w <- numeric(n)
-  for (i in 1:24) {
-    eta <- b0 * X[i, 1] + reference$slope * X[i, 2] + reference$u[, group[i]]
-    w <- w + y[i] * eta - trials[i] * log1p(exp(eta))
-  }
-  w <- exp(w - max(w))
-  w <- w / sum(w)
-  expect_gt(1 / sum(w^2), 5000)
-  expected <- colSums(w * reference$x)
-  error <- colSums(w^2 * sweep(reference$x, 2, expected)^2)
+  # Means and errors of 1.6e7 independent draws from the prior, weighted by
+  # the likelihood (effective sample size 205,000)
+  expected <- c(-3.48604, 12.23652, .84285, .52734, .44014, .32770, -.91998, .49453, .43060, -.12052, .11340, .18027, -.25879, .95562)
+  error <- c(.00086, .00670, .00040, .00105, .00121, .00054, .00268, .00046, .00109, .00129, .00142, .00139, .00213, .00315)
   batch <- rowsum(unname(x), rep(1:60, each = 500)) / 500
-  expect_lt(max(abs(colMeans(x) - expected) / sqrt(error + apply(batch, 2, stats::var) / 60)), 4.5)
+  expect_lt(max(abs(colMeans(x) - expected) / sqrt(error^2 + apply(batch, 2, stats::var) / 60)), 4.5)
 })

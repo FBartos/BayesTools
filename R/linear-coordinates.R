@@ -20,6 +20,28 @@ bt_linear_coordinates <- function(model, weights) {
     if (!length(use)) next
     law <- unit$law
     null <- isTRUE(unit$null)
+    if (identical(law$family, "g")) {
+      # The marginal prior of one coefficient given the included ones
+      G <- model$structured$grams[[as.character(unit$owner)]]
+      others <- setdiff(unname(model$groups[rownames(G)]), unit$term)
+      if (length(intersect(rownames(G), names(w))) > 1L || any(others %in% names(model$gates))) {
+        .model_stop("The prior of this contrast depends on the inclusion of correlated terms.",
+                    "BayesTools_linear_target_unavailable")
+      }
+      scale <- law$multiplier * sqrt(chol2inv(chol(G))[match(unit$ids, rownames(G)), match(unit$ids, rownames(G))])
+      if (is.numeric(law$g)) {
+        priors[[unit$ids]] <- prior("normal", list(0, sqrt(law$g) * scale))
+      } else if (law$g$distribution == "invgamma" && law$g$lower == 0 && law$g$upper == Inf) {
+        p <- law$g$parameters
+        priors[[unit$ids]] <- prior("t", list(0, sqrt(p$scale / p$shape) * scale, 2 * p$shape))
+        scale_ids[unit$ids] <- sprintf("regularization_scale[%d]", unit$owner)
+        multipliers[unit$ids] <- scale
+      } else {
+        .model_stop("The marginal prior of a coefficient needs a fixed g or an untruncated inverse gamma prior.",
+                    "BayesTools_linear_target_unavailable")
+      }
+      next
+    }
     if (law$distribution == "regularized" && law$family == "ridge") {
       multiplier <- if (is.null(law$multiplier)) 1 else law$multiplier
       if (is.numeric(law$scale)) {

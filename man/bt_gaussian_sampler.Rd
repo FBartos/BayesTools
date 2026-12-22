@@ -1,0 +1,87 @@
+\name{bt_gaussian_sampler}
+\alias{bt_gaussian_sampler}
+\title{Sample the coefficients of a reduced Gaussian or binomial model jointly}
+\description{
+Declare a joint sampler of the coefficients, their inclusion, their prior
+scales and the residual standard deviation of a regression with the
+likelihood of \code{\link{bt_gaussian}} or \code{\link{bt_binomial}}.
+}
+\usage{
+bt_gaussian_sampler(model, coefficients = NULL, budget = NULL, sd = NULL,
+                    gate_table = NULL, sweeps = 1L)
+}
+\arguments{
+\item{model}{A model compiled by \code{\link{bt_regression}} with a
+\code{gaussian} argument.}
+\item{coefficients}{Named list with the multiplier of each prior coordinate
+outside the budget, a number or the name of the residual standard
+deviation. Coordinates that are not listed keep their own samplers. By
+default the multipliers declared with the priors.}
+\item{budget}{An R-squared budget as a list of \code{r2}, \code{parts} and
+\code{units}; see Details.}
+\item{sd}{Prior ID of the residual standard deviation. It may be supplied
+when it scales only the coefficients and loadings of the sampler. A
+binomial model has none.}
+\item{gate_table}{Joint prior probabilities of dependent gates: a list of
+the inclusion keys \code{gates} and of the \code{probability} of each of
+their states, with the first gate varying fastest.}
+\item{sweeps}{Number of joint updates per iteration.}
+}
+\value{
+A declaration for \code{\link{bt_fit}}, supplied as
+\code{samplers = list(gaussian = declaration)}. Its element \code{nodes}
+names the JAGS nodes that the sampler updates.
+}
+\details{
+Coefficients with an untruncated normal, t or Cauchy prior, the shrinkage
+priors of \code{\link{prior_regularized}()} without a slab,
+\code{\link{prior_g}()} and centered factor priors are integrated out of the
+likelihood while their gates and prior scales are drawn. The coefficients
+then follow from their joint normal conditional distribution. A gated
+coefficient needs a point null at zero. Other coefficients that are always
+included and have a direct prior are updated one at a time. All remaining
+coefficients keep their own samplers.
+
+A budget has the prior ID \code{r2} of the full R-squared with an
+untruncated beta prior, the prior IDs \code{parts} of its partition (one
+gamma amount of rate one per unit, or the beta ratios of a stick-breaking
+partition, one fewer than the units), and one list per unit in
+\code{units}. Let \eqn{W = r/(1-r)} for the full R-squared \eqn{r}, and let
+unit \eqn{j} receive the variance \eqn{v_j = W\phi_j} in units of the
+residual variance \eqn{\sigma^2}, which is one for a binomial model. A unit
+has a fixed part, a random part, or both. Its list has the fields
+\describe{
+\item{\code{share}}{prior ID of the beta fraction of the fixed part, for a
+unit with both parts.}
+\item{\code{coefficients}}{prior IDs of the standard normal coordinates
+\eqn{z} of the fixed part.}
+\item{\code{columns}, \code{map}}{the design columns of the term and a
+matrix \eqn{T} with one row per column, such that their coefficients are
+\eqn{\sigma\sqrt{f}\,Tz/|z|} for the fixed variance \eqn{f}.}
+\item{\code{gate}}{inclusion key of the coordinates.}
+\item{\code{fixed}}{\code{TRUE} for the fixed part of an excluded term,
+which has no coordinates.}
+\item{\code{random}}{inclusion keys of the random part, \code{TRUE} when it
+is always present, or \code{FALSE} when it never is.}
+\item{\code{loadings}}{positions in the vector of loadings that are
+proportional to the square root of the random variance.}
+}
+
+A closed gate removes a part of the budget from the likelihood and leaves
+the prior of all variances unchanged. Given the other parts, each fixed part
+is drawn together with its gate and the direction of its coefficients from
+fresh candidates weighted by the exact conditional density. The random parts
+and the residual standard deviation have slice updates. A declaration that
+does not reproduce the coefficients and loadings of the model stops the fit.
+}
+\seealso{\code{\link{bt_r2_orbit}} for budgets with other likelihoods.}
+\examples{
+d <- data.frame(x = rnorm(30), z = rnorm(30))
+design <- bt_design(~ x + z, d)
+model <- bt_regression(design, character(), list(),
+  list(intercept = prior("normal", list(0, 2)), slopes = prior_g()),
+  nulls = list(x = prior("point", list(0)), z = prior("point", list(0))),
+  gaussian = list(likelihood = bt_gaussian(design, d$x + rnorm(30)), sd = "1"))
+joint <- bt_gaussian_sampler(model)
+joint$nodes
+}

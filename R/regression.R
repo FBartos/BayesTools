@@ -210,7 +210,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
                  derived, design, scale, auxiliary, modifiers, component_scales, aliases,
                  likelihood_body=if (is.null(replay)) c(predictor,likelihood) else replay$body,
                  auxiliary_charts=auxiliary_charts, replay_data=replay$data)
-  if (is.null(gaussian)) model else bt_model_modules(model, "BayesTools")
+  if (is.null(gaussian) && !length(model$structured$grams)) model else bt_model_modules(model, "BayesTools")
 }
 
 bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {

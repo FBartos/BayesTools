@@ -73,6 +73,7 @@
     }
   }
   # Additional families with analytical poles at 0
+  if (identical(dist, "betaprime") && lo == 0 && p$alpha < 1) add_pole(0, "right")
   if (identical(dist, "weibull") && is.finite(lo) && lo == 0 && !is.null(p$shape) && p$shape < 1) {
     add_pole(0, "right")
   }
@@ -169,6 +170,10 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
       scalar$parameters$scale <- scalar$parameters$scale * law$multiplier
       lbl <- paste(law$contrast, "multivariate", bt_law_info(scalar, digits = digits, show_contrast = FALSE)$label)
       short <- law$family
+    } else if (law$family == "g") {
+      lbl <- paste("shared g", if (is.numeric(law$g)) num(law$g) else bt_law_info(law$g, digits = digits, show_contrast = FALSE)$label)
+      if (law$multiplier != 1) lbl <- paste(lbl, "coefficient multiplier", num(law$multiplier))
+      short <- "g"
     } else {
       sc <- if (is.numeric(law$scale)) num(law$scale) else bt_law_info(law$scale, digits = digits, show_contrast = FALSE)$label
       if (!is.null(law$multiplier) && law$multiplier != 1) {
@@ -207,7 +212,7 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
     cauchy = "Cauchy", laplace = "Laplace", lognormal = "Lognormal",
     gamma = "Gamma", invgamma = "InvGamma", exponential = , exp = "Exp",
     beta = "Beta", uniform = "Uniform", moment = "MOM",
-    invmoment = "iMOM", invchi = "InvChi", weibull = "Weibull", f = "F", dist
+    invmoment = "iMOM", invchi = "InvChi", betaprime = "BetaPrime", weibull = "Weibull", f = "F", dist
   )
   nat <- .bt_law_natural_support(law)
   sup <- c(as.numeric(law$lower), as.numeric(law$upper))

@@ -237,6 +237,28 @@
                "\n", node, " <- 1 / ", aux)
       },
       positive, aliases = "inversegamma", direct=FALSE),
+    # X/scale is the odds of a Beta variable and alpha/beta times an F one.
+    betaprime = family(c("alpha", "beta", "scale"), c("alpha", "beta", "scale"),
+      function(x, alpha, beta, scale, log) {
+        x <- x / scale
+        ifelse(x > 0 | alpha <= 1, (alpha - 1) * log(x), -Inf) - (alpha + beta) * log1p(x) - lbeta(alpha, beta) - log(scale)
+      },
+      function(x, alpha, beta, scale, lower.tail, log.p) {
+        ifelse(x < scale, stats::pbeta(x / (scale + x), alpha, beta, lower.tail = lower.tail, log.p = TRUE),
+               stats::pbeta(scale / (scale + x), beta, alpha, lower.tail = !lower.tail, log.p = TRUE))
+      },
+      function(p, alpha, beta, scale, lower.tail, log.p) {
+        near <- stats::qbeta(p, alpha, beta, lower.tail = lower.tail, log.p = TRUE)
+        far <- stats::qbeta(p, beta, alpha, lower.tail = !lower.tail, log.p = TRUE)
+        scale * ifelse(near < .5, near / (1 - near), (1 - far) / far)
+      },
+      function(node, p, lo, hi) {
+        ratio <- .law_node(node, "betaprime")
+        unit <- p$scale * p$alpha / p$beta
+        paste0(.law_statement(ratio, "df", c(2 * p$alpha, 2 * p$beta), lo / unit, hi / unit),
+               "\n", node, " <- ", .law_number(unit), " * ", ratio)
+      },
+      positive, direct=FALSE),
     beta = family(c("alpha", "beta"), c("alpha", "beta"), stats::dbeta, stats::pbeta, stats::qbeta,
       function(node, p, lo, hi) .law_statement(node, "dbeta", c(p$alpha, p$beta), lo, hi),
       function(p) c(0, 1)),
@@ -745,7 +767,8 @@ bt_sampler_scale <- function(law) {
 # Resolve backend names in the same place as the density declarations.
 .law_node <- function(node, distribution) {
   switch(distribution, invgamma = paste0("bt_recip_", node),
-         invchi = paste0("bt_precision_", node), node)
+         invchi = paste0("bt_precision_", node),
+         betaprime = paste0("bt_ratio_", node), node)
 }
 
 bt_initial <- function(model, values, branch = NULL) {
@@ -805,11 +828,12 @@ bt_initial <- function(model, values, branch = NULL) {
       next
     }
     key <- law$distribution
-    value <- switch(key, invgamma = 1/x, invchi = 1/x^2, {
+    p <- law$parameters
+    value <- switch(key, invgamma = 1/x, invchi = 1/x^2, betaprime = x*p$beta/(p$scale*p$alpha), {
       if (!.direct_site(law)) .model_stop(paste("No independent initial coordinate for", id))
       x
     })
-    if (!is.finite(value) || (key %in% c("invgamma","invchi") && value == 0)) {
+    if (!is.finite(value) || (key %in% c("invgamma","invchi","betaprime") && value == 0)) {
       .model_stop(paste("Cannot represent the initial coordinate of", id))
     }
     result[[.law_node(node,key)]] <- value

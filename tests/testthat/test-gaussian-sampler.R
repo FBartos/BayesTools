@@ -80,11 +80,11 @@ budget_values <- function(gate, r, share, sigma, beta) {
 budget_compare <- function(form, sd, table = NULL, sigma = "lognormal") {
   case <- budget_case(form, table, sigma)
   joint <- if (!is.null(table)) list(gates = c("x", "f", "slope"), probability = table / sum(table))
-  budget <- bt_r2_gaussian(case$model, "r", case$parts, case$units, sd = sd, gate_table = joint,
-                           direct = if (!is.null(sd)) stats::setNames(1L, case$ids[1L]))
+  joint <- bt_gaussian_sampler(case$model, budget = list(r2 = "r", parts = case$parts, units = case$units), sd = sd,
+                               gate_table = joint, coefficients = if (is.null(sd)) list())
   fit <- bt_fit(case$model, chains = 2, sample = 10000, burnin = 500, adapt = 500, seed = 5, silent = TRUE,
-                samplers = list(gates = TRUE, blocks = TRUE, budget = budget))
-  expect_true("BayesTools::R2Gaussian" %in% names(fit$execution$samplers))
+                samplers = list(gates = TRUE, blocks = TRUE, gaussian = joint))
+  expect_true("BayesTools::GaussianReduced" %in% names(fit$execution$samplers))
   draws <- as.matrix(fit$population)
   W <- draws[, "r"] / (1 - draws[, "r"])
   phi <- if (form == "ratios") cbind(draws[, "part1"], (1 - draws[, "part1"]) * draws[, "part2"]) else
@@ -114,11 +114,13 @@ test_that("joint budget updates reproduce the posterior", {
 
 test_that("a budget declaration must match the model", {
   case <- budget_case()
-  declare <- function(units = case$units, parts = case$parts, ...) bt_r2_gaussian(case$model, "r", parts, units, ...)
+  declare <- function(units = case$units, parts = case$parts, ...) {
+    bt_gaussian_sampler(case$model, budget = list(r2 = "r", parts = parts, units = units), ...)
+  }
   bad <- "BayesTools_sampler_declaration_error"
   expect_named(declare(sd = "sigma"), c("nodes", "call", "plan"))
   change <- function(j, ...) { units <- case$units; units[[j]] <- utils::modifyList(units[[j]], list(...)); units }
-  expect_error(bt_r2_gaussian(NULL, "r", case$parts, case$units), class = bad)
+  expect_error(bt_gaussian_sampler(NULL), class = bad)
   expect_error(declare(parts = rev(case$parts)), "partition", class = bad)
   expect_error(declare(parts = "part1"), class = bad)
   expect_error(declare(units = case$units[1:2]), class = bad)
@@ -128,13 +130,15 @@ test_that("a budget declaration must match the model", {
   expect_error(declare(units = change(2, map = diag(3))), "Map", class = bad)
   expect_error(declare(units = change(1, random = "other")), class = bad)
   expect_error(declare(sd = "tau"), class = bad)
-  expect_error(declare(direct = c(x = 2L)), class = bad)
+  expect_error(declare(coefficients = stats::setNames(list(1), case$ids[2L])), class = bad)
+  expect_error(declare(coefficients = stats::setNames(list("other"), case$ids[1L])), class = bad)
+  expect_error(bt_gaussian_sampler(case$model, budget = list(r2 = "r")), class = bad)
   expect_error(declare(gate_table = list(gates = "x", probability = 1)), class = bad)
 
   # A wrong scale or design column is found at the first update.
   skip_if_not_installed("rjags")
   run <- function(units) bt_fit(case$model, chains = 1, sample = 10, burnin = 0, adapt = 0, seed = 1, silent = TRUE,
-                                samplers = list(budget = declare(units)))
+                                samplers = list(gaussian = declare(units)))
   expect_error(run(change(1, map = 2 * case$map$x)), "does not match its coefficients")
   expect_error(run(change(3, loadings = 3L)), "does not own")
 })
@@ -158,4 +162,46 @@ test_that("budget updates sample wide and concentrated priors without data", {
     batch <- rowsum(values, rep(1:40, each = 1000)) / 1000
     expect_lt(max(abs(colMeans(values) - expected) / (apply(batch, 2, stats::sd) / sqrt(40))), 4)
   }
+})
+
+sampler_model <- function() {
+  set.seed(3)
+  d <- data.frame(x1 = stats::rnorm(40), x4 = stats::rnorm(40), f = factor(rep_len(c("a", "b", "c"), 40)))
+  d$x2 <- .8 * d$x1 + .6 * stats::rnorm(40)
+  d$x3 <- stats::rnorm(40)
+  y <- .4 * d$x1 + .3 * (d$f == "b") + 1.3 * stats::rnorm(40) + .5
+  design <- bt_design(~ x1 + x2 + x3 + x4 + f, d, contrast = c(f = "orthonormal"))
+  unit <- function(law) { attr(law, "multiply_by") <- "sigma"; law }
+  zero <- function(weight) prior("point", list(0), prior_weights = weight)
+  shrink <- unit(prior_regularized("lasso", prior("cauchy", list(0, .5), list(0, Inf)), terms = c("x1", "x2")))
+  factor <- unit(prior_factor("mcauchy", list(0, .5), contrast = "orthonormal"))
+  priors <- list(prior("t", list(0, 2, 3)), shrink, shrink, unit(prior("normal", list(0, .5), list(-.3, 2))), prior("normal", list(.3, .4)), factor, factor)
+  nulls <- stats::setNames(list(zero(1), zero(2), zero(1), zero(1)), design$ids[c(2, 5, 6, 7)])
+  bt_regression(design, character(), list(), c(stats::setNames(priors, design$ids), list(sigma = prior("invgamma", list(3, 3)))),
+                nulls, gaussian = list(likelihood = bt_gaussian(design, y), sd = "sigma"))
+}
+
+test_that("coefficients with their own priors join the sampler", {
+  model <- sampler_model()
+  joint <- bt_gaussian_sampler(model, sd = "sigma")
+  expect_setequal(joint$nodes, c("coefficient1", "bton5", "bsZ1C1", "bsZ2C1", "bsZ3C1", "bsZ3C2", "bsLocal1", "bsLocal2", "bsGlobal1",
+                                 "bt_precision_bsGlobal3", unname(model$gates), "coefficient4", "bt_recip_sigma"))
+  some <- bt_gaussian_sampler(model, coefficients = list(mu_intercept = 1, mu_x1 = "sigma"))
+  expect_equal(some$nodes, "coefficient1")   # x2 shares the scale of x1
+
+  skip_if_not_installed("rjags")
+  run <- function(gaussian, sample) {
+    fit <- bt_fit(model, chains = 2, sample = sample, burnin = 1000, adapt = 1000, seed = 2, silent = TRUE,
+                  samplers = c(list(gates = TRUE, blocks = TRUE), gaussian))
+    x <- as.matrix(fit$population)
+    scales <- grep("sigma|scale|local", colnames(x))
+    x[, scales] <- log(x[, scales])
+    x[, -scales] <- tanh(x[, -scales])
+    x <- cbind(x, fit$events[, names(model$gates)], x[, "mu_x1"] * x[, "mu_x2"])
+    batch <- rowsum(unname(x), rep(seq_len(40), each = nrow(x) / 40)) / (nrow(x) / 40)
+    list(mean = colMeans(x), error = apply(batch, 2, stats::var) / 40)
+  }
+  new <- run(list(gaussian = joint), 10000)
+  old <- run(NULL, 40000)
+  expect_lt(max(abs(new$mean - old$mean) / sqrt(new$error + old$error)), 4.5)
 })

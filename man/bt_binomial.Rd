@@ -45,7 +45,7 @@ group effects. The fit contains one draw of the group effects per iteration.
 Calculations after the fit, such as marginal likelihoods, use the statements
 in \code{replay}.
 
-A budget declared by \code{\link{bt_r2_gaussian}()} also draws the
+The sampler of \code{\link{bt_gaussian_sampler}()} also draws the
 Polya-Gamma variables. For rare events, these variables carry much more
 information than the data and slow the chain down. The sampler therefore fits a
 Gaussian approximation of the likelihood during adaptation and alternates

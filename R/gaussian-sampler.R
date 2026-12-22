@@ -1,0 +1,305 @@
+# Declare the joint sampler of a regression with a reduced Gaussian or
+# binomial likelihood. It draws the design coefficients, their gates and
+# prior scales, an optional R-squared budget and the residual SD from their
+# conditional posterior given all other parameters.
+#
+# Coefficients with a normal, t or shrinkage prior, gated or not, are
+# integrated out while their gates and scales are drawn. Other ungated
+# coefficients with a direct prior have a step of their own, and all
+# remaining ones keep their separate samplers. 'coefficients' states the
+# multiplier of each coefficient, a number or the name of the residual SD.
+bt_gaussian_sampler <- function(model, coefficients = NULL, budget = NULL, sd = NULL, gate_table = NULL, sweeps = 1L) {
+  fail <- function(message) .model_stop(message, "BayesTools_sampler_declaration_error")
+  if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model) ||
+      !"btZero" %in% names(model$data)) {
+    fail("Supply a compiled regression with an integrated Gaussian likelihood.")
+  }
+  if (!.draw_integer(sweeps, 1L)) fail("Use a positive number of sweeps.")
+  binomial <- "btRows" %in% names(model$data)
+  if (!is.null(sd) && binomial) fail("A binomial likelihood has no residual SD.")
+  if (!is.null(gate_table)) {
+    keys <- gate_table$gates
+    if (!is.character(keys) || !.valid_ids(keys) || !all(keys %in% names(model$gates)) || length(keys) > 20L ||
+        !is.numeric(gate_table$probability) || length(gate_table$probability) != 2^length(keys) ||
+        any(!is.finite(gate_table$probability) | gate_table$probability < 0)) fail("Invalid joint probabilities of the gates.")
+  }
+  # Positions of the coordinates in the sampler group
+  group <- new.env()
+  group$nodes <- character()
+  group$add <- function(node) {
+    if (node %in% group$nodes) fail("A coordinate has two declarations.")
+    group$nodes <- c(group$nodes, unname(node))
+    length(group$nodes)
+  }
+  # The position of a coordinate with a direct prior, and this prior
+  group$claim <- function(id, gate = NULL) {
+    node <- if (is.null(gate)) model$bindings[id] else names(Filter(function(s) identical(s$id, id), model$sites))
+    site <- if (length(node) == 1L && !is.na(node)) model$sites[[node]]
+    if (is.null(site) || !identical(site$id, id) || !identical(site$gate, gate) || site$node %in% group$nodes) {
+      fail(paste("Coordinate", id, "must have one direct prior."))
+    }
+    list(at = group$add(site$node), law = site$law)
+  }
+  group$bit <- function(gate) if (is.null(gate_table)) 0L else match(gate, gate_table$gates, 0L)
+
+  variance <- if (!is.null(budget)) .sampler_budget(model, budget, group, fail)
+  owned <- unlist(lapply(variance$units, `[[`, "columns"))
+  multipliers <- .sampler_multipliers(model, coefficients, setdiff(seq_along(model$design$ids), owned), sd, fail)
+  normal <- .sampler_normal(model, multipliers, group)
+  direct <- .sampler_direct(model, multipliers[!names(multipliers) %in% normal$ids], group)
+  sd_at <- 0L
+  sd_power <- 1
+  if (!is.null(sd)) {
+    # An inverse gamma or inverse chi SD is a function of its precision.
+    law <- if (is.character(sd) && length(sd) == 1L) model$priors[[sd]]
+    if (isTRUE(law$distribution %in% c("invgamma", "invchi")) && !sd %in% names(model$nulls)) {
+      sd_at <- group$add(.law_node(model$bindings[[sd]], law$distribution))
+      sd_power <- .sampler_power(law)
+    } else sd_at <- group$claim(sd)$at
+  }
+  # The weights of a binomial likelihood come last.
+  weight <- if (binomial) group$add("btWeight") else 0L
+  if (!length(group$nodes)) fail("No parameter of this model has a joint sampler.")
+  list(nodes = group$nodes,
+       call = list(coefficients = coefficients, budget = budget, sd = sd, gate_table = gate_table, sweeps = sweeps),
+       plan = list(total = variance$total, sticks = isTRUE(variance$sticks), units = variance$units, normal = normal$plan,
+                   direct = direct, sd = sd_at, sd_power = sd_power, weight = weight, sweeps = as.integer(sweeps),
+                   table = as.numeric(gate_table$probability),
+                   table_gates = if (is.null(gate_table)) character() else unname(model$gates[gate_table$gates])))
+}
+
+# A variable as a multiple of a power of its node
+.sampler_power <- function(law) switch(law$distribution, invgamma = -1, invchi = -.5, 1)
+.sampler_unit <- function(law) {
+  p <- law$parameters
+  if (law$distribution == "betaprime") p$scale * p$alpha / p$beta else 1
+}
+.sampler_scale <- function(law) {
+  is.numeric(law) || law$distribution %in% c("invgamma", "invchi", "betaprime") || (.direct_site(law) && law$lower >= 0)
+}
+
+# Columns outside the budget with their multipliers
+.sampler_multipliers <- function(model, coefficients, free, sd, fail) {
+  ids <- model$design$ids[free]
+  if (is.null(coefficients)) {
+    coefficients <- lapply(stats::setNames(ids, ids), function(id) {
+      if (is.null(model$modifiers[[id]])) 1 else model$modifiers[[id]]
+    })
+  }
+  coefficients <- as.list(coefficients)
+  number <- vapply(coefficients, function(x) .law_scalar(x) && x != 0, NA)
+  name <- vapply(coefficients, function(x) is.character(x) && length(x) == 1L && x %in% names(model$priors), NA)
+  if (length(coefficients) && (!.valid_ids(names(coefficients)) || !all(names(coefficients) %in% ids) || !all(number | name))) {
+    fail("Name each coefficient outside the budget with its multiplier, a number or a parameter.")
+  }
+  coefficients[number | vapply(coefficients, identical, NA, sd)]
+}
+
+.sampler_columns <- function(model, multipliers, at) {
+  number <- vapply(multipliers, is.numeric, NA)
+  factor <- rep(1, length(multipliers))
+  factor[number] <- as.numeric(unlist(multipliers[number]))
+  list(at = as.integer(at), column = match(names(multipliers), model$design$ids), factor = factor, raw = as.integer(number))
+}
+
+# Coefficients that are normal given their scales. A term is one unit, and
+# all terms that share a scale join together or not at all.
+.sampler_normal <- function(model, multipliers, group) {
+  structured <- model$structured
+  members <- lapply(structured$units, `[[`, "ids")
+  shared <- unlist(model$aliases, use.names = FALSE)
+  shared <- c(shared, names(model$aliases))
+  free <- setdiff(names(multipliers), shared)
+  zero <- function(law) is.null(law) || (identical(law$distribution, "point") && law$lower == 0)
+  scalar <- function(id) {
+    law <- model$priors[[id]]
+    p <- law$parameters
+    !inherits(law, "structured_law") && !id %in% structured$ids && isTRUE(law$distribution %in% c("normal", "t", "cauchy")) &&
+      law$lower == -Inf && law$upper == Inf && abs(p[[1L]]) <= 1e5*p[[2L]]
+  }
+  regularized <- function(unit) {
+    law <- unit$law
+    law$distribution == "regularized" && is.null(law$slab_scale) && !isTRUE(unit$scale_component) && !length(unit$component) &&
+      !isTRUE(unit$null) && !any(unit$ids %in% structured$dual) &&
+      .sampler_scale(if (law$family == "g") law$g else law$scale)
+  }
+  terms <- unique(unname(model$groups[free]))
+  eligible <- vapply(terms, function(term) {
+    ids <- names(model$groups)[model$groups == term]
+    all(ids %in% free) && all(vapply(model$nulls[intersect(ids, names(model$nulls))], zero, NA)) &&
+      all(vapply(ids, function(id) scalar(id) ||
+        any(vapply(structured$units, function(u) id %in% u$ids && regularized(u), NA)), NA))
+  }, NA)
+  terms <- terms[eligible]
+  repeat {
+    out <- unique(unlist(lapply(structured$units, function(u) if (!u$term %in% terms) u$owner)))
+    drop <- unique(unlist(lapply(structured$units, function(u) {
+      if (u$term %in% terms && u$law$distribution == "regularized" && u$owner %in% out) u$term
+    })))
+    if (!length(drop)) break
+    terms <- setdiff(terms, drop)
+  }
+  ids <- names(model$groups)[model$groups %in% terms]
+  ids <- intersect(model$design$ids, ids)
+  count <- length(ids)
+  at <- sd <- mean <- numeric(count)
+  innovation <- integer(count)
+  gram <- diag(count)
+  scales <- list()
+  scale <- function(law, node, power, columns) {
+    # The scale is the given power of the variable with this law.
+    list(at = group$add(.law_node(node, law$distribution)), power = power*.sampler_power(law), df = 0, columns = as.integer(columns))
+  }
+  for (j in seq_len(count)) {
+    id <- ids[j]
+    if (!scalar(id)) next
+    gate <- if (id %in% names(model$nulls)) unname(model$gates[[model$groups[[id]]]])
+    own <- group$claim(id, gate)
+    at[j] <- own$at
+    mean[j] <- own$law$parameters[[1L]]
+    sd[j] <- own$law$parameters[[2L]]
+    df <- switch(own$law$distribution, normal = 0, cauchy = 1, t = own$law$parameters$df)
+    if (df > 0) scales <- c(scales, list(list(at = 0L, power = 1, df = df, columns = j)))
+  }
+  used <- which(vapply(structured$units, function(u) u$term %in% terms, NA))
+  for (i in used) {
+    unit <- structured$units[[i]]
+    law <- unit$law
+    j <- match(unit$ids, ids)
+    innovation[j] <- 1L
+    at[j] <- vapply(seq_along(j), function(k) group$add(sprintf("bsZ%dC%d", i, k)), 0L)
+    sd[j] <- law$multiplier
+    if (law$family %in% c("lasso", "horseshoe")) {
+      local <- prior("gamma", list(1, 1))
+      scales <- c(scales, list(scale(local, paste0("bsLocal", i), if (law$family == "lasso") .5 else 1, j)))
+    }
+  }
+  for (owner in unique(unlist(lapply(structured$units[used], `[[`, "owner")))) {
+    units <- Filter(function(u) u$owner == owner, structured$units[used])
+    law <- units[[1L]]$law
+    j <- match(unlist(lapply(units, `[[`, "ids")), ids)
+    joint <- law$family == "g"
+    if (joint) gram[j, j] <- structured$grams[[as.character(owner)]][ids[j], ids[j]]
+    power <- if (joint) .5 else 1
+    global <- if (joint) law$g else law$scale
+    if (is.numeric(global)) {
+      sd[j] <- sd[j] * global^power
+    } else {
+      sd[j] <- sd[j] * .sampler_unit(global)^power
+      scales <- c(scales, list(scale(global, paste0(if (joint) "bsG" else "bsGlobal", owner), power, j)))
+    }
+  }
+  units <- lapply(terms, function(term) {
+    gate <- if (term %in% names(model$gates)) term
+    list(gate_at = if (is.null(gate)) 0L else group$add(model$gates[[gate]]),
+         table_bit = if (is.null(gate)) 0L else group$bit(gate),
+         log_odds = if (is.null(gate)) 0 else stats::qlogis(model$inclusion[[gate]]),
+         columns = match(intersect(ids, names(model$groups)[model$groups == term]), ids))
+  })
+  columns <- c(.sampler_columns(model, multipliers[ids], at), list(sd = as.numeric(sd), mean = as.numeric(mean), innovation = innovation))
+  list(ids = ids, plan = list(columns = columns, units = units, scales = scales,
+                               gram = if (any(gram[upper.tri(gram)] != 0) || any(diag(gram) != 1)) as.numeric(gram) else numeric()))
+}
+
+# Ungated coefficients with any other prior of one coordinate
+.sampler_direct <- function(model, multipliers, group) {
+  shared <- c(unlist(model$aliases, use.names = FALSE), names(model$aliases))
+  own <- vapply(names(multipliers), function(id) {
+    site <- model$sites[[model$bindings[[id]]]]
+    !id %in% shared && !is.null(site) && identical(site$id, id) && is.null(site$gate)
+  }, NA)
+  multipliers <- multipliers[own]
+  .sampler_columns(model, multipliers, vapply(names(multipliers), function(id) group$claim(id)$at, 0L))
+}
+
+# An R-squared budget is a list with the coordinate 'r2' of its total, its
+# 'parts' and 'units'. The parts are unit-rate Gamma amounts, one per unit,
+# or the Beta ratios of a stick-breaking Dirichlet partition, one fewer.
+# A unit is a list with
+#   share         the Beta fraction of its fixed half when it has two halves
+#   coefficients  the standard normal coordinates of its fixed half
+#   columns, map  design columns, and their coefficients in units of the
+#                 residual SD per unit-length vector of the coordinates
+#   gate          the gate of these coordinates
+#   fixed         TRUE for a fixed half without coordinates (an excluded term)
+#   random        gates of the random half, TRUE when it is always and FALSE
+#                 when it is never present
+#   loadings      the covariance factors that its square root scales
+.sampler_budget <- function(model, budget, group, fail) {
+  if (!is.list(budget) || !setequal(names(budget), c("r2", "parts", "units"))) {
+    fail("Describe the budget by its 'r2', 'parts' and 'units'.")
+  }
+  r2 <- budget$r2
+  parts <- as.character(budget$parts)
+  units <- budget$units
+  if (!is.list(units) || !length(units) || !all(vapply(units, is.list, NA))) fail("Describe each unit of the budget.")
+  if (!is.character(r2) || length(r2) != 1L || !.valid_ids(c(r2, parts))) {
+    fail("Name the R-squared coordinate and the coordinates of its partition.")
+  }
+  k <- length(units)
+  beta <- function(id) {
+    x <- group$claim(id)
+    if (!identical(x$law$distribution, "beta") || x$law$lower != 0 || x$law$upper != 1) {
+      fail(paste("Coordinate", id, "needs an untruncated Beta prior."))
+    }
+    c(x$law$parameters$alpha, x$law$parameters$beta)
+  }
+  total <- beta(r2)
+  sticks <- length(parts) == k - 1L
+  if (!sticks && length(parts) != k) fail("Supply one amount per unit, or one ratio fewer.")
+  if (sticks) {
+    shapes <- vapply(parts, beta, numeric(2))
+    alpha <- if (k == 1L) 1 else unname(c(shapes[1L, ], shapes[2L, k - 1L]))
+    rest <- rev(cumsum(rev(alpha)))[-1L]
+    if (k > 1L && any(abs(shapes[2L, ] - rest) > 1e-10 * rest)) fail("The ratios do not form a Dirichlet partition.")
+  } else {
+    alpha <- vapply(parts, function(id) {
+      law <- group$claim(id)$law
+      if (!identical(law$distribution, "gamma") || law$lower != 0 || law$upper != Inf || law$parameters$rate != 1) {
+        fail(paste("Allocation coordinate", id, "needs a unit-rate Gamma prior."))
+      }
+      law$parameters$shape
+    }, 0, USE.NAMES = FALSE)
+  }
+  columns <- ncol(model$design$matrix)
+  plans <- lapply(seq_len(k), function(j) {
+    unit <- units[[j]]
+    known <- c("share", "coefficients", "columns", "map", "gate", "fixed", "random", "loadings")
+    if (is.null(names(unit)) || !all(names(unit) %in% known)) fail("Unknown field of a budget unit.")
+    ids <- as.character(unit$coefficients)
+    q <- length(ids)
+    random <- !is.null(unit$random)
+    fixed <- q > 0L || isTRUE(unit$fixed)
+    if (!fixed && !random) fail("A unit needs a fixed or a random half.")
+    if ((fixed && random) != !is.null(unit$share)) fail("A unit with two halves needs one share.")
+    at <- length(group$nodes) + 1L
+    share <- if (is.null(unit$share)) c(1, 1) else beta(unit$share)
+    gate <- unit$gate
+    if (!is.null(gate) && !(q && gate %in% names(model$gates))) fail("Unknown gate of a budget unit.")
+    where <- vapply(ids, function(id) {
+      x <- group$claim(id, if (is.null(gate)) NULL else unname(model$gates[[gate]]))
+      if (!identical(x$law$distribution, "normal") || any(unlist(x$law$parameters[c("mean", "sd")]) != 0:1) ||
+          is.finite(x$law$lower) || is.finite(x$law$upper)) fail(paste("Coordinate", id, "needs a standard normal prior."))
+      x$at
+    }, 0L, USE.NAMES = FALSE)
+    gate_at <- if (is.null(gate)) 0L else group$add(model$gates[[gate]])
+    index <- as.integer(unit$columns)
+    if (q && (!is.matrix(unit$map) || !identical(dim(unit$map), c(length(index), q)) || any(!is.finite(unit$map)) ||
+              anyDuplicated(index) || anyNA(index) || any(index < 1L | index > columns))) {
+      fail("Map the coordinates of a unit to its design columns.")
+    }
+    gates <- if (is.character(unit$random)) unit$random else character()
+    if (random && !isTRUE(unit$random) && !isFALSE(unit$random) && !(length(gates) && all(gates %in% names(model$gates)))) {
+      fail("Unknown gate of a random half.")
+    }
+    list(alpha = alpha[j], fixed = fixed, random = random, share = as.numeric(share),
+         share_at = if (is.null(unit$share)) 0L else at, gate_at = gate_at,
+         table_bit = if (is.null(gate)) 0L else group$bit(gate),
+         log_odds = if (is.null(gate)) 0 else stats::qlogis(model$inclusion[[gate]]),
+         coordinates_at = as.integer(where), columns = if (q) index else integer(),
+         map = if (q) as.numeric(unit$map) else numeric(), loadings = as.integer(unit$loadings),
+         random_always = isTRUE(unit$random), random_gates = unname(as.character(model$gates[gates])))
+  })
+  if (anyDuplicated(unlist(lapply(plans, `[[`, "columns")))) fail("A design column belongs to one unit.")
+  list(total = as.numeric(total), sticks = sticks, units = plans)
+}

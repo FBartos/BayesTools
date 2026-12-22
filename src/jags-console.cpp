@@ -502,18 +502,21 @@ std::shared_ptr<bt::WorkingChartData> parse_working_chart(SEXP s_wc, jags::BUGSM
   return wc;
 }
 
-std::shared_ptr<bt::BudgetPlanData> parse_budget(SEXP x, jags::BUGSModel& bm, int entries) {
-  if (TYPEOF(x) != VECSXP) throw std::runtime_error("Missing variance budget declaration");
+std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, int entries) {
+  if (TYPEOF(x) != VECSXP) throw std::runtime_error("Missing declaration of the joint sampler");
   auto position = [&](SEXP value, const char* what) {
     const int at = require_int(value, what);
     if (at < 0 || at > entries) throw std::runtime_error("Invalid variance budget coordinate");
     return at - 1;
   };
-  auto out = std::make_shared<bt::BudgetPlanData>();
-  const auto total = read_double_vec(list_field(x, "total"), "budget.total");
-  if (total.size() != 2) throw std::runtime_error("Invalid variance budget total");
-  out->prior.a = total[0];
-  out->prior.b = total[1];
+  auto out = std::make_shared<bt::ReducedPlanData>();
+  SEXP units = list_field(x, "units");
+  if (Rf_xlength(units)) {
+    const auto total = read_double_vec(list_field(x, "total"), "budget.total");
+    if (total.size() != 2) throw std::runtime_error("Invalid variance budget total");
+    out->prior.a = total[0];
+    out->prior.b = total[1];
+  }
   out->sticks = require_bool(list_field(x, "sticks"), "budget.sticks");
   out->sd = position(list_field(x, "sd"), "budget.sd");
   out->sd_power = require_double(list_field(x, "sd_power"), "budget.sd_power");
@@ -528,7 +531,6 @@ std::shared_ptr<bt::BudgetPlanData> parse_budget(SEXP x, jags::BUGSModel& bm, in
   if (!out->table.empty() && out->table.size() != std::size_t{1} << out->table_gates.size()) {
     throw std::runtime_error("Invalid variance budget gate table");
   }
-  SEXP units = list_field(x, "units");
   for (R_xlen_t j = 0; j < Rf_xlength(units); ++j) {
     SEXP u = VECTOR_ELT(units, j);
     bt::budget::Unit unit;
@@ -572,12 +574,67 @@ std::shared_ptr<bt::BudgetPlanData> parse_budget(SEXP x, jags::BUGSModel& bm, in
     out->prior.units.push_back(std::move(unit));
     out->units.push_back(std::move(refs));
   }
-  const auto direct = read_int_vec(list_field(x, "direct"), "budget.direct");
-  for (std::size_t i = 0; i + 1 < direct.size(); i += 2) {
-    if (direct[i] < 1 || direct[i] > entries || direct[i + 1] < 1) throw std::runtime_error("Invalid budget coefficient");
-    out->direct.push_back({direct[i] - 1, static_cast<std::size_t>(direct[i + 1] - 1)});
+  const auto coefficients = [&](SEXP value) {
+    const auto at = read_int_vec(list_field(value, "at"), "coefficient.at");
+    const auto column = read_int_vec(list_field(value, "column"), "coefficient.column");
+    const auto factor = read_double_vec(list_field(value, "factor"), "coefficient.factor");
+    const auto raw = read_int_vec(list_field(value, "raw"), "coefficient.raw");
+    if (column.size() != at.size() || factor.size() != at.size() || raw.size() != at.size()) throw std::runtime_error("Invalid coefficients");
+    std::vector<bt::CoefficientRef> refs;
+    for (std::size_t i = 0; i < at.size(); ++i) {
+      if (at[i] < 1 || at[i] > entries || column[i] < 1 || factor[i] == 0.0) throw std::runtime_error("Invalid coefficient");
+      refs.push_back({at[i] - 1, static_cast<std::size_t>(column[i] - 1), factor[i], raw[i] != 0});
+    }
+    return refs;
+  };
+  out->direct = coefficients(list_field(x, "direct"));
+  SEXP normal = list_field(x, "normal"), columns = list_field(normal, "columns");
+  bt::NormalRefs& refs = out->normal_refs;
+  refs.columns = coefficients(columns);
+  const std::size_t p = refs.columns.size();
+  const auto sd = read_double_vec(list_field(columns, "sd"), "normal.sd");
+  const auto mean = read_double_vec(list_field(columns, "mean"), "normal.mean");
+  const auto innovation = read_int_vec(list_field(columns, "innovation"), "normal.innovation");
+  if (sd.size() != p || mean.size() != p || innovation.size() != p) throw std::runtime_error("Invalid normal coefficients");
+  for (std::size_t i = 0; i < p; ++i) {
+    if (!(sd[i] > 0.0)) throw std::runtime_error("Invalid prior SD of a coefficient");
+    out->normal.columns.push_back({refs.columns[i].column, sd[i]*std::abs(refs.columns[i].factor), mean[i]*refs.columns[i].factor,
+                                   refs.columns[i].raw});
+    refs.innovation.push_back(innovation[i] != 0);
   }
-  if (out->units.empty()) throw std::runtime_error("Empty variance budget");
+  const auto members = [&](SEXP value) {
+    std::vector<std::size_t> out;
+    for (int c : read_int_vec(value, "normal.members")) {
+      if (c < 1 || static_cast<std::size_t>(c) > p) throw std::runtime_error("Invalid normal coefficient");
+      out.push_back(static_cast<std::size_t>(c - 1));
+    }
+    if (out.empty()) throw std::runtime_error("Missing normal coefficients");
+    return out;
+  };
+  SEXP groups = list_field(normal, "units"), scales = list_field(normal, "scales");
+  for (R_xlen_t j = 0; j < Rf_xlength(groups); ++j) {
+    SEXP u = VECTOR_ELT(groups, j);
+    bt::NormalRefs::Unit unit;
+    unit.gate = position(list_field(u, "gate_at"), "normal.gate_at");
+    unit.table_bit = require_int(list_field(u, "table_bit"), "normal.table_bit") - 1;
+    unit.log_odds = unit.gate < 0 ? bt::budget::kInf : require_double(list_field(u, "log_odds"), "normal.log_odds");
+    if (unit.table_bit >= static_cast<int>(out->table_gates.size())) throw std::runtime_error("Invalid gate of a coefficient");
+    out->normal.units.push_back({members(list_field(u, "columns")), unit.gate >= 0});
+    refs.units.push_back(unit);
+  }
+  for (R_xlen_t k = 0; k < Rf_xlength(scales); ++k) {
+    SEXP u = VECTOR_ELT(scales, k);
+    bt::NormalRefs::Scale scale;
+    scale.position = position(list_field(u, "at"), "normal.scale");
+    scale.power = require_double(list_field(u, "power"), "normal.power");
+    const double df = require_double(list_field(u, "df"), "normal.df");
+    if (scale.power == 0.0 || (df > 0.0) == (scale.position >= 0)) throw std::runtime_error("Invalid scale of a coefficient");
+    out->normal.scales.push_back({members(list_field(u, "columns")), df});
+    refs.scales.push_back(scale);
+  }
+  out->normal.gram = read_double_vec(list_field(normal, "gram"), "normal.gram");
+  if (!out->normal.gram.empty() && out->normal.gram.size() != p*p) throw std::runtime_error("Invalid Gram matrix");
+  if (out->units.empty() && !p && out->direct.empty() && out->sd < 0) throw std::runtime_error("Empty joint sampler");
   out->plan = bt::resolve_node_ref(bm, "btPlan[]");
   out->weight = position(list_field(x, "weight"), "budget.weight");
   if (out->weight >= 0) out->rows = bt::resolve_node_ref(bm, "btRows[]");
@@ -768,8 +825,8 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
       grp.gaussian = std::move(gp);
     }
 
-    if (grp.method == bt::SamplerMethod::kBudget && !grp.prior_only) {
-      grp.budget = parse_budget(list_field(sg, "budget"), bm, static_cast<int>(grp.entries.size()));
+    if (grp.method == bt::SamplerMethod::kReduced && !grp.prior_only) {
+      grp.reduced = parse_reduced(list_field(sg, "reduced"), bm, static_cast<int>(grp.entries.size()));
     }
 
     plan.groups.push_back(std::move(grp));

@@ -792,7 +792,7 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
 # exactly once regardless of how chains were split across processes.
 .record_corrections <- function(reports) {
   for (worker in reports) for (entry in worker) {
-    if (entry[[2L]] %in% c("R2Orbit", "R2Gaussian")) next
+    if (entry[[2L]] %in% c("R2Orbit", "GaussianReduced")) next
     counters <- entry[[1L]]
     old <- bt_sampler_counts()
     .sampler_session$corrections <- old + counters[c(4L, 5L)] + counters[c(6L, 7L)]

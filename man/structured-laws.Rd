@@ -1,6 +1,7 @@
 \name{prior_ordered}
 \alias{prior_ordered}
 \alias{prior_regularized}
+\alias{prior_g}
 \alias{bt_expand_priors}
 \alias{bt_structured_rng}
 \alias{bt_structured_draws}
@@ -15,6 +16,7 @@ prior_ordered(total, allocation = NULL, contrast = "cumulative",
   id = NULL, prior_weights = 1)
 prior_regularized(family, scale, terms = NULL, slab_scale = NULL,
   slab_df = 4, contrast = NULL)
+prior_g(g = prior("invgamma", list(1/2, 1/16)), terms = NULL)
 bt_expand_priors(design, priors)
 bt_structured_rng(design, priors, n, nulls = list())
 bt_structured_draws(fit, term,
@@ -34,7 +36,8 @@ on the same ordered axis.}
 \item{prior_weights}{Positive model weight for the ordered alternative.}
 \item{family}{One of \code{"ridge"}, \code{"lasso"} and \code{"horseshoe"}.}
 \item{scale}{A positive numeric global scale or a continuous law on positive values.}
-\item{terms}{Names of non-intercept terms sharing a global scale. A named
+\item{g}{A positive number or a continuous law on positive values.}
+\item{terms}{Names of non-intercept terms sharing a global scale or \eqn{g}. A named
 group without an explicit term list selects unassigned slopes.}
 \item{slab_scale, slab_df}{For the regularized horseshoe, positive slab
 scale and degrees of freedom. Leave the scale unset for a classical horseshoe.}
@@ -69,6 +72,20 @@ scale by the square root of a Gamma variable with shape \eqn{(d+1)/2} for
 unit dimension \eqn{d} and rate one half. A horseshoe uses a half-Cauchy
 local multiplier. A finite slab combines the product and slab scales by
 adding their inverse variances.
+
+\code{prior_g()} gives the coefficients \eqn{\beta_S} of the terms that are
+included the joint prior
+\eqn{\beta_S \sim N(0, g\,(X_S'X_S/n)^{-1})}{beta_S ~ N(0, g (X_S'X_S/n)^-1)}
+with centered columns \eqn{X_S}, times the square of a coefficient
+multiplier such as the residual standard deviation. Every combination of
+included terms therefore has the prior of its own model, and neither the
+units nor the location of a predictor matter. The default law of \eqn{g} is
+the Zellner-Siow prior with scale \eqn{\sqrt{2}/4}. Because \eqn{g}
+multiplies the inverse of \eqn{X_S'X_S/n}, the hyper-g prior with parameter
+\eqn{a} is \code{prior("betaprime", list(1, a/2 - 1, 1/n))}, and its
+hyper-g/n version has the scale 1 instead. Each term needs a single
+continuous column, and the columns must be linearly independent. Gated terms
+need a point null at zero.
 }
 \value{
 The constructors return structured declarations. \code{bt_expand_priors()}

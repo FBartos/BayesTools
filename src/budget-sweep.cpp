@@ -7,29 +7,13 @@
 #include <cstring>
 
 #include "budget_sweep.h"
-
-namespace {
-
-struct RNative {
-  double uniform() { return unif_rand(); }
-  double normal() { return norm_rand(); }
-  double exponential() { return exp_rand(); }
-};
-
-SEXP field(SEXP list, const char* name) {
-  SEXP names = Rf_getAttrib(list, R_NamesSymbol);
-  for (int i = 0; i < Rf_length(list); ++i) {
-    if (std::strcmp(CHAR(STRING_ELT(names, i)), name) == 0) return VECTOR_ELT(list, i);
-  }
-  return R_NilValue;
-}
-
-}  // namespace
+#include "r_native_rng.h"
 
 // units: list(alpha, fixed, random, c, d, columns, map); prior: c(a, b);
 // 'odds' are the prior log odds of the fixed gates.
 extern "C" SEXP bt_budget_chain(SEXP units, SEXP prior_, SEXP P, SEXP g, SEXP odds, SEXP n_) {
   using namespace bt::budget;
+  using bt::r::field;
   const int n = Rf_asInteger(n_), k = Rf_length(units), p = Rf_length(g);
   if (n < 1 || k < 1 || TYPEOF(P) != REALSXP || Rf_length(P) != p*p || Rf_length(odds) != k || Rf_length(prior_) != 2) {
     Rf_error("Invalid budget chain.");
@@ -77,7 +61,7 @@ extern "C" SEXP bt_budget_chain(SEXP units, SEXP prior_, SEXP P, SEXP g, SEXP od
     }
     Workspace w;
     Counts counts;
-    RNative rng;
+    bt::r::RNative rng;
     for (int iteration = 0; iteration < n; ++iteration) {
       for (int j = 0; j < k; ++j) if (prior.units[j].fixed) {
         update_fixed(prior, s, j, REAL(odds)[j], lik, rng, w, counts);

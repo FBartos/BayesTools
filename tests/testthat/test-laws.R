@@ -26,6 +26,7 @@ test_that("truncated probability laws normalize and invert on their own support"
     prior("gamma", list(3, 2), list(upper = 3)),
     prior("inverse-gamma", list(3, 2), list(.25, 4)),
     prior("beta", list(2, 3), list(-1, .6)),
+    prior("betaprime", list(2, 1.5, .5), list(.1, 4)),
     prior("uniform", list(-1, 3), list(0, 5)),
     prior("exponential", list(1.5), list(upper = 2)),
     prior("lognormal", list(.25, .75), list(.01, 3))

@@ -120,7 +120,7 @@
   base
 }
 
-bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, budget = NULL,
+bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
                                namespace = NULL, modules = NULL,
                                inactive_likelihood_invariant = FALSE,
                                branches = 0L, grid = c(0, 0, 0),
@@ -161,9 +161,9 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
         }
       }
     }
-    if (identical(group$method, "R2Gaussian")) {
-      if (!is.list(budget) || !identical(budget, do.call(bt_r2_gaussian, c(list(model), budget$call))) ||
-          !identical(group$nodes, budget$nodes)) .model_stop("Rebuild the variance budget declaration from this model.")
+    if (identical(group$method, "GaussianReduced")) {
+      if (!is.list(reduced) || !identical(reduced, do.call(bt_gaussian_sampler, c(list(model), reduced$call))) ||
+          !identical(group$nodes, reduced$nodes)) .model_stop("Rebuild the declaration of the joint sampler from this model.")
     }
     if (identical(group$method, "GaussianJoint")) {
       if (!is.list(gaussian) || !is.matrix(model$data$X) ||
@@ -179,7 +179,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   fields <- as.list.environment(model, all.names = TRUE)
   methods <- c("GatedSlice", "FactorSlice", "CorrectedSlice", "CorrectedBlock", "GatedCorrectedBlock",
                "ScreenedFinite", "FiniteReadout", "GaussianJoint", "IndependentBiasJoint",
-               "LocationBlock", "JointCluster", "LocationScale", "R2Orbit", "EllipticalSlice", "R2Gaussian")
+               "LocationBlock", "JointCluster", "LocationScale", "R2Orbit", "EllipticalSlice", "GaussianReduced")
   roles <- c("intercept", "coefficient", "scale", "parameter", "indicator", "branch",
              "bias_slope", "weight", "innovation")
 
@@ -313,7 +313,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       prior_probs = as.numeric(group_prior_probs),
       entries = group_entries,
       gaussian = gauss_spec,
-      budget = if (identical(group$method, "R2Gaussian")) budget$plan
+      reduced = if (identical(group$method, "GaussianReduced")) reduced$plan
     )
   }
 
@@ -330,7 +330,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
 
 .bind_samplers <- function(model, control) {
   if (!is.list(control) || !.valid_ids(names(control)) ||
-      !all(names(control) %in% c("gates", "blocks", "probabilities", "orbit", "budget"))) {
+      !all(names(control) %in% c("gates", "blocks", "probabilities", "orbit", "gaussian"))) {
     .model_stop("Specify sampler controls by name.")
   }
   for (flag in intersect(names(control), c("gates", "blocks"))) {
@@ -365,8 +365,8 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     }
   }
   orbit <- control$orbit
-  budget <- control$budget
-  if (!is.null(orbit) && !is.null(budget)) .model_stop("Supply one sampler of the R-squared budget.")
+  reduced <- control$gaussian
+  if (!is.null(orbit) && !is.null(reduced$call$budget)) .model_stop("Supply one sampler of the R-squared budget.")
   if (!is.null(orbit)) {
     if (!is.list(orbit) || !length(orbit$amounts)) .model_stop("Supply a declared R-squared budget.")
     nodes <- unname(model$bindings[c(orbit$r2, orbit$amounts)])
@@ -375,13 +375,12 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     }
     add("R2Orbit", nodes)
   }
-  if (!is.null(budget)) {
-    if (!is.list(budget) || !is.character(budget$nodes)) .model_stop("Supply a declared Gaussian variance budget.")
-    for (node in setdiff(budget$nodes, names(sites))) {
-      id <- if (node == "btWeight") node else budget$call$sd
-      sites[[node]] <- list(id = id, node = node, role = "parameter", scale = 1, term = id)
+  if (!is.null(reduced)) {
+    if (!is.list(reduced) || !is.character(reduced$nodes)) .model_stop("Supply a declared joint sampler.")
+    for (node in setdiff(reduced$nodes, names(sites))) {
+      sites[[node]] <- list(id = node, node = node, role = "parameter", scale = 1, term = node)
     }
-    add("R2Gaussian", budget$nodes)
+    add("GaussianReduced", reduced$nodes)
   }
   claimed <- unlist(lapply(groups, function(g) g$nodes), use.names = FALSE)
   remaining <- sites[setdiff(names(sites), claimed)]
@@ -397,5 +396,5 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     for (site in continuous) if (!is.null(site$gate)) add("GatedSlice", site$node)
   }
   if (!length(groups)) return(model)
-  bt_sampler_program(model, groups, sites, orbit = orbit, budget = budget)
+  bt_sampler_program(model, groups, sites, orbit = orbit, reduced = reduced)
 }

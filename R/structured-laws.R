@@ -58,6 +58,41 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
                  lower = -Inf, upper = Inf, weight = 1), class = c("structured_law", "bt_law"))
 }
 
+# Coefficients of centered columns X with the prior covariance
+# g (X_S'X_S/n)^-1 of the included columns S. The default gives them the
+# Zellner-Siow law, a multivariate Cauchy.
+prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL) {
+  if (!.structured_positive(g)) {
+    if (!.structured_scalar(g) || inherits(g, "bt_mixture")) .structured_stop("Use a positive number or a scalar prior for g.")
+    .law_context(g)
+    if (g$lower < 0 || g$distribution == "point" ||
+        !(.direct_site(g) || g$distribution %in% c("invgamma", "invchi", "betaprime"))) {
+      .structured_stop("The prior of g needs a positive continuous law.")
+    }
+  }
+  if (!is.null(terms) && (!.valid_ids(terms) || !length(terms) || "intercept" %in% terms)) {
+    .structured_stop("Supply distinct non-intercept terms that share g.")
+  }
+  structure(list(distribution = "regularized", family = "g", g = g, terms = terms, multiplier = 1,
+                 lower = -Inf, upper = Inf, weight = 1), class = c("structured_law", "bt_law"))
+}
+
+# The Gram matrix of terms that share g, with divisor n
+.shared_gram <- function(design, ids) {
+  X <- design$matrix[, ids, drop = FALSE]
+  X <- sweep(X, 2L, colMeans(X))
+  G <- crossprod(X) / nrow(X)
+  size <- sqrt(diag(G))
+  if (any(!is.finite(size) | size <= 0) || min(eigen(G / outer(size, size), symmetric = TRUE, only.values = TRUE)$values) < 1e-10) {
+    .structured_stop("A shared g prior needs varying and linearly independent predictors.")
+  }
+  G
+}
+
+# Rows of independent coordinates as coefficients with the precision G, and back
+.gram_whiten <- function(z, G) t(backsolve(chol(G), t(z)))
+.gram_color <- function(x, G) x %*% t(chol(G))
+
 # Expand explicit term assignments before resolving one optional catch-all
 # shrinkage group. Unrelated scalar model parameters retain their own names.
 # When expanded = TRUE, keys are already resolved coefficient/parameter IDs.
@@ -184,6 +219,9 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
           !(law$contrast == "treatment" && length(design$promoted[[term]]))) {
         .structured_stop("The shrinkage contrast must match the fitted factor coding.")
       }
+      if (law$family == "g" && (length(keys) != 1L || length(factors) || is_scale)) {
+        .structured_stop("A shared g prior needs location terms with one continuous column.")
+      }
       owner <- match(members[1L], selected)
       global[[as.character(owner)]] <- law
       separate <- factors[coding[factors] %in% c("independent", "treatment")]
@@ -226,7 +264,12 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
       units[[i]] <- unit
     }
   }
-  list(units = units, globals = global, allocations = allocation,
+  grams <- list()
+  for (k in names(global)) if (global[[k]]$family == "g") {
+    own <- vapply(units, function(u) u$law$distribution == "regularized" && u$owner == as.integer(k), NA)
+    grams[[k]] <- .shared_gram(location, vapply(units[own], `[[`, "", "ids"))
+  }
+  list(units = units, globals = global, grams = grams, allocations = allocation,
        ids = names(atom), atom = atom, bounds = limits)
 }
 
@@ -239,6 +282,9 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
   is_joint <- vapply(nulls, inherits, logical(1), "structured_law")
   if (any(vapply(nulls[is_joint], function(law) law$distribution == "ordered", logical(1)))) {
     .structured_stop("Ordered predictors require a zero point null on the total.")
+  }
+  if (any(vapply(nulls[is_joint], function(law) identical(law$family, "g"), logical(1)))) {
+    .structured_stop("Terms that share g require a zero point null.")
   }
   right <- if (any(is_joint)) .structured_side(design, setNames(nulls[ids], ids), group, scale, components)
   if (is.null(left) && is.null(right)) return(NULL)
@@ -266,6 +312,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
     mass[term] <- odds
     zero <- function(law) law$distribution == "point" && law$lower == 0
     if (!all(vapply(nulls[block], zero, logical(1)))) {
+      if (identical(priors[[block[1L]]]$family, "g")) .structured_stop("Terms that share g require a zero point null.")
       if (priors[[block[1L]]]$distribution == "ordered") {
         .structured_stop("Ordered predictors require a zero point null on the total.")
       }
@@ -285,7 +332,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
     }
   }
   sides <- list(alternative = priors[setdiff(dual, left$ids)], null = nulls[setdiff(dual, right$ids)])
-  list(units = units, globals = globals, allocations = left$allocations, inclusion = mass,
+  list(units = units, globals = globals, grams = left$grams, allocations = left$allocations, inclusion = mass,
        ids = keys, atom = atom, bounds = bounds, dual = dual, scalar = sides)
 }
 
@@ -321,6 +368,16 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
   for (k in names(recipe$globals)) {
     law <- recipe$globals[[k]]
     global <- paste0("bsGlobal", k)
+    if (law$family == "g") {
+      node <- paste0("bsG", k)
+      members <- rownames(recipe$grams[[k]])
+      data[[paste0("bsGram", k)]] <- as.numeric(recipe$grams[[k]])
+      code <- c(code, if (is.numeric(law$g)) paste(node, "<-", .law_number(law$g)) else bt_law_jags(law$g, node),
+                sprintf("%s <- sqrt(%s)", global, node),
+                sprintf("bsJoint%s <- btgram(bsOpen%s[1:%d],bsGram%s)", k, k, length(members), k))
+      monitor[paste0("regularization_scale[", k, "]")] <- global
+      next
+    }
     value <- if (is.numeric(law$scale)) {
       paste(global, "<-", .law_number(law$scale))
     } else bt_law_jags(law$scale, global)
@@ -400,6 +457,14 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
       code <- c(code, sprintf("%s <- %s * %s", nodes[unit$ids], total, split))
     } else {
       global <- paste0("bsGlobal", unit$owner)
+      if (law$family == "g") {
+        j <- match(unit$ids, rownames(recipe$grams[[as.character(unit$owner)]]))
+        z <- sprintf("bsZ%dC1", i)
+        code <- c(code, sprintf("%s ~ dnorm(0,1)", z), sprintf("bsOpen%d[%d] <- %s * %s", unit$owner, j, gate, z),
+                  sprintf("%s <- %s * bsJoint%d[%d]", nodes[[unit$ids]],
+                          if (law$multiplier != 1) paste(global, "*", .law_number(law$multiplier)) else global, unit$owner, j))
+        next
+      }
       scale <- paste0("bsScale", i)
       if (law$family == "ridge") {
         scale <- global
@@ -435,7 +500,8 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
   mask <- matrix(FALSE, nrow(events), length(plan$monitor),
                  dimnames = list(NULL, names(plan$monitor)))
   for (k in names(plan$globals)) {
-    mask[, paste0("regularization_scale[", k, "]")] <- is.numeric(plan$globals[[k]]$scale)
+    law <- plan$globals[[k]]
+    mask[, paste0("regularization_scale[", k, "]")] <- is.numeric(if (law$family == "g") law$g else law$scale)
   }
   for (unit in plan$units) {
     if (unit$law$distribution == "ordered") {
@@ -469,7 +535,8 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   for (k in names(plan$globals)) {
     law <- plan$globals[[k]]
     id <- paste0("regularization_scale[", k, "]")
-    x[, id] <- if (is.numeric(law$scale)) law$scale else bt_rng(law$scale, n)
+    x[, id] <- if (law$family == "g") sqrt(if (is.numeric(law$g)) law$g else bt_rng(law$g, n)) else
+      if (is.numeric(law$scale)) law$scale else bt_rng(law$scale, n)
     if (!is.null(law$slab_scale)) {
       id <- paste0("regularization_slab[", k, "]")
       x[, id] <- bt_rng(prior("invgamma", list(law$slab_df / 2, law$slab_scale^2 * law$slab_df / 2)), n)
@@ -523,9 +590,25 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
       atom[keep, id] <- law$distribution == "point"
     }
   }
+  for (k in names(plan$grams)) {
+    G <- plan$grams[[k]]
+    ids <- rownames(G)
+    open <- events[, design$terms[match(ids, design$ids)], drop = FALSE]
+    scale <- x[, paste0("regularization_scale[", k, "]")] * plan$globals[[k]]$multiplier
+    if (any(!is.finite(scale) | scale <= 0)) .structured_stop("Unrepresentable shrinkage scale.")
+    x[, ids] <- 0
+    for (rows in split(seq_len(n), apply(open + 0, 1L, paste, collapse = ""))) {
+      use <- which(open[rows[1L], ])
+      if (!length(use)) next
+      z <- matrix(stats::rnorm(length(rows) * length(use)), length(rows))
+      x[rows, ids[use]] <- .gram_whiten(z, G[use, use, drop = FALSE]) * scale[rows]
+    }
+    atom[, ids] <- !open
+  }
   for (i in seq_along(plan$units)) {
     unit <- plan$units[[i]]
     law <- unit$law
+    if (identical(law$family, "g")) next
     on <- events[, unit$term]
     ids <- unit$ids
     size <- length(ids)
