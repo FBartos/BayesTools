@@ -109,6 +109,7 @@ S3method(as.data.frame,bt_bf)
 S3method(as.data.frame,bt_bf_repetitions)
 
 export(bt_sampler_counts)
+export(bt_r2_gaussian)
 export(bt_r2_orbit)
 
 export(bt_sampler_program)

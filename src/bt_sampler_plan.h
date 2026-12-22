@@ -9,6 +9,8 @@
 #include <model/NodeArraySubset.h>
 #include <sarray/Range.h>
 
+#include "budget_sweep.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -35,7 +37,8 @@ enum class SamplerMethod : int {
   kCluster = 11,
   kScale = 12,
   kOrbit = 13,
-  kElliptical = 14
+  kElliptical = 14,
+  kBudget = 15
 };
 
 enum class SamplerRole : int {
@@ -83,11 +86,12 @@ inline constexpr const char* kMethodNames[] = {
     "JointCluster",
     "LocationScale",
     "R2Orbit",
-    "EllipticalSlice"};
+    "EllipticalSlice",
+    "R2Gaussian"};
 
 inline std::string qualified_method_name(const std::string& ns_prefix, SamplerMethod method) {
   const int idx = static_cast<int>(method);
-  const char* mname = (idx >= 1 && idx <= 14) ? kMethodNames[idx] : "Unknown";
+  const char* mname = (idx >= 1 && idx <= 15) ? kMethodNames[idx] : "Unknown";
   return (ns_prefix.empty() ? std::string("BayesTools") : ns_prefix) + "::" + mname;
 }
 
@@ -299,6 +303,38 @@ struct GaussianPlanData {
   bool clustered = false;
 };
 
+// One unit of a variance budget: positions of its coordinates in the
+// sampler group, and the entries of the covariance factors that its random
+// half scales.
+struct BudgetUnitRefs {
+  int share = -1;
+  int gate = -1;
+  int table_bit = -1;
+  double log_odds = 0.0;
+  std::vector<int> coordinates;
+  std::vector<std::size_t> loadings;
+  bool random_always = false;
+  std::vector<NodeRef> random_gates;
+};
+
+struct BudgetCoefficient {
+  int position = 0;
+  std::size_t column = 0;
+};
+
+struct BudgetPlanData {
+  budget::Prior prior;
+  std::vector<BudgetUnitRefs> units;
+  std::vector<BudgetCoefficient> direct;   // coefficients outside the budget
+  bool sticks = false;
+  int sd = -1;
+  double sd_power = 1.0;           // residual SD as a power of its coordinate
+  int sweeps = 1;
+  std::vector<double> table;       // probability of each state of the table gates
+  std::vector<NodeRef> table_gates;
+  NodeRef plan, beta, state, scale, loading;
+};
+
 struct WorkingChartData {
   WorkingChartKind kind = WorkingChartKind::kNone;
   PredictorMode pred_mode = PredictorMode::kNode;
@@ -388,6 +424,7 @@ struct ResolvedGroup {
   int scale_share_mode = -1;
   std::vector<ResolvedEntry> entries;
   std::shared_ptr<GaussianPlanData> gaussian;
+  std::shared_ptr<BudgetPlanData> budget;
   std::vector<double> prior_probs;
   bool prior_only = false;
 };

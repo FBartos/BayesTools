@@ -1705,7 +1705,7 @@ void validate_entry_support(const ResolvedEntry& e, SamplerMethod method) {
     }
     return;
   }
-  if (method == SamplerMethod::kOrbit && e.node->length() != 1) {
+  if ((method == SamplerMethod::kOrbit || method == SamplerMethod::kBudget) && e.node->length() != 1) {
     throw std::runtime_error("A variance budget requires scalar coordinates");
   }
   if ((e.levels > 0) != e.node->isDiscreteValued() ||
@@ -1818,6 +1818,10 @@ std::vector<jags::Sampler*> ScopedPlanFactory::makeSamplers(
     std::vector<StochasticNode*> block;
     block.reserve(grp.entries.size());
     for (const auto& e : grp.entries) block.push_back(e.node);
+    if (grp.method == SamplerMethod::kBudget) {
+      built.emplace_back(make_budget_sampler(new GraphView(block, graph), std::move(grp), collector_));
+      continue;
+    }
     built.emplace_back(new Kernel(new GraphView(block, graph), std::move(grp), graph, collector_));
   }
   self->consumed_ = true;

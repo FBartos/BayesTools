@@ -502,6 +502,90 @@ std::shared_ptr<bt::WorkingChartData> parse_working_chart(SEXP s_wc, jags::BUGSM
   return wc;
 }
 
+std::shared_ptr<bt::BudgetPlanData> parse_budget(SEXP x, jags::BUGSModel& bm, int entries) {
+  if (TYPEOF(x) != VECSXP) throw std::runtime_error("Missing variance budget declaration");
+  auto position = [&](SEXP value, const char* what) {
+    const int at = require_int(value, what);
+    if (at < 0 || at > entries) throw std::runtime_error("Invalid variance budget coordinate");
+    return at - 1;
+  };
+  auto out = std::make_shared<bt::BudgetPlanData>();
+  const auto total = read_double_vec(list_field(x, "total"), "budget.total");
+  if (total.size() != 2) throw std::runtime_error("Invalid variance budget total");
+  out->prior.a = total[0];
+  out->prior.b = total[1];
+  out->sticks = require_bool(list_field(x, "sticks"), "budget.sticks");
+  out->sd = position(list_field(x, "sd"), "budget.sd");
+  out->sd_power = require_double(list_field(x, "sd_power"), "budget.sd_power");
+  if (out->sd_power == 0.0) throw std::runtime_error("Invalid residual SD coordinate");
+  out->sweeps = require_int(list_field(x, "sweeps"), "budget.sweeps");
+  if (out->sweeps < 1) throw std::runtime_error("Invalid number of variance budget sweeps");
+  out->table = read_double_vec(list_field(x, "table"), "budget.table");
+  SEXP gates = list_field(x, "table_gates");
+  for (R_xlen_t i = 0; i < Rf_xlength(gates); ++i) {
+    out->table_gates.push_back(bt::resolve_node_ref(bm, CHAR(STRING_ELT(gates, i))));
+  }
+  if (!out->table.empty() && out->table.size() != std::size_t{1} << out->table_gates.size()) {
+    throw std::runtime_error("Invalid variance budget gate table");
+  }
+  SEXP units = list_field(x, "units");
+  for (R_xlen_t j = 0; j < Rf_xlength(units); ++j) {
+    SEXP u = VECTOR_ELT(units, j);
+    bt::budget::Unit unit;
+    bt::BudgetUnitRefs refs;
+    unit.alpha = require_double(list_field(u, "alpha"), "budget.alpha");
+    unit.fixed = require_bool(list_field(u, "fixed"), "budget.fixed");
+    unit.random = require_bool(list_field(u, "random"), "budget.random");
+    const auto share = read_double_vec(list_field(u, "share"), "budget.share");
+    if (share.size() != 2) throw std::runtime_error("Invalid variance budget share");
+    unit.c = share[0];
+    unit.d = share[1];
+    for (int c : read_int_vec(list_field(u, "columns"), "budget.columns")) {
+      if (c < 1) throw std::runtime_error("Invalid variance budget column");
+      unit.columns.push_back(static_cast<std::size_t>(c - 1));
+    }
+    unit.map = read_double_vec(list_field(u, "map"), "budget.map");
+    refs.share = position(list_field(u, "share_at"), "budget.share_at");
+    refs.gate = position(list_field(u, "gate_at"), "budget.gate_at");
+    refs.table_bit = require_int(list_field(u, "table_bit"), "budget.table_bit") - 1;
+    refs.log_odds = require_double(list_field(u, "log_odds"), "budget.log_odds");
+    for (int c : read_int_vec(list_field(u, "coordinates_at"), "budget.coordinates_at")) {
+      if (c < 1 || c > entries) throw std::runtime_error("Invalid variance budget coordinate");
+      refs.coordinates.push_back(c - 1);
+    }
+    for (int c : read_int_vec(list_field(u, "loadings"), "budget.loadings")) {
+      if (c < 1) throw std::runtime_error("Invalid variance budget loading");
+      refs.loadings.push_back(static_cast<std::size_t>(c - 1));
+    }
+    refs.random_always = require_bool(list_field(u, "random_always"), "budget.random_always");
+    SEXP random = list_field(u, "random_gates");
+    for (R_xlen_t i = 0; i < Rf_xlength(random); ++i) {
+      refs.random_gates.push_back(bt::resolve_node_ref(bm, CHAR(STRING_ELT(random, i))));
+    }
+    if (!(unit.alpha > 0.0) || !(unit.fixed || unit.random) || (unit.split() != (refs.share >= 0)) ||
+        unit.map.size() != unit.columns.size()*refs.coordinates.size() ||
+        refs.table_bit >= static_cast<int>(out->table_gates.size())) {
+      throw std::runtime_error("Invalid variance budget unit");
+    }
+    if (refs.gate < 0 && !refs.coordinates.empty()) refs.log_odds = bt::budget::kInf;
+    out->prior.total_shape += unit.alpha;
+    out->prior.units.push_back(std::move(unit));
+    out->units.push_back(std::move(refs));
+  }
+  const auto direct = read_int_vec(list_field(x, "direct"), "budget.direct");
+  for (std::size_t i = 0; i + 1 < direct.size(); i += 2) {
+    if (direct[i] < 1 || direct[i] > entries || direct[i + 1] < 1) throw std::runtime_error("Invalid budget coefficient");
+    out->direct.push_back({direct[i] - 1, static_cast<std::size_t>(direct[i + 1] - 1)});
+  }
+  if (out->units.empty()) throw std::runtime_error("Empty variance budget");
+  out->plan = bt::resolve_node_ref(bm, "btPlan[]");
+  out->beta = bt::resolve_node_ref(bm, "btBeta[]");
+  out->state = bt::resolve_node_ref(bm, "btState[]");
+  out->scale = bt::resolve_node_ref(bm, "btScale");
+  out->loading = bt::resolve_node_ref(bm, "btLoading[]");
+  return out;
+}
+
 bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
   if (TYPEOF(s_plan) != VECSXP) throw std::runtime_error("Invalid sampler plan specification");
   const int version = require_int(list_field(s_plan, "version"), "plan.version");
@@ -520,7 +604,7 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
     bt::ResolvedGroup grp;
     grp.group_id = require_int(list_field(sg, "group_id"), "group.group_id");
     const int mid = require_int(list_field(sg, "method_id"), "group.method_id");
-    if (mid < 1 || mid > 14) throw std::runtime_error("Invalid sampler method_id");
+    if (mid < 1 || mid > 15) throw std::runtime_error("Invalid sampler method_id");
     grp.method = static_cast<bt::SamplerMethod>(mid);
     grp.ns_prefix = require_string(list_field(sg, "ns_prefix"), "group.ns_prefix");
     grp.coarse = require_bool(list_field(sg, "coarse"), "group.coarse");
@@ -680,6 +764,10 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
         }
       }
       grp.gaussian = std::move(gp);
+    }
+
+    if (grp.method == bt::SamplerMethod::kBudget && !grp.prior_only) {
+      grp.budget = parse_budget(list_field(sg, "budget"), bm, static_cast<int>(grp.entries.size()));
     }
 
     plan.groups.push_back(std::move(grp));

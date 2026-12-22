@@ -36,6 +36,9 @@ struct Record {
 
 using RecordPtr = std::shared_ptr<Record>;
 
+jags::Sampler* make_budget_sampler(jags::GraphView* view, ResolvedGroup group,
+                                   const std::shared_ptr<std::vector<RecordPtr>>& collector);
+
 // Lifecycle-scoped sampler factory installed strictly around console.initialize().
 // Consumes the bound ResolvedPlan once and removes itself unconditionally on exit.
 class ScopedPlanFactory final : public jags::SamplerFactory {
