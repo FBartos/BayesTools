@@ -1,11 +1,17 @@
 \name{bt_mean_mcse}
 \alias{bt_mean_mcse}
+\alias{bt_chain_stats}
 \title{Monte Carlo error of a posterior mean}
-\usage{bt_mean_mcse(x, chain = NULL)}
+\usage{
+bt_mean_mcse(x, chain = NULL)
+
+bt_chain_stats(draws, chain = NULL)
+}
 \arguments{
 \item{x}{Finite numeric scores, in draw order within each chain.}
 \item{chain}{One numeric, character or factor identifier per score. With
 \code{NULL}, the scores form a single chain.}
+\item{draws}{Matrix of draws with one column per quantity.}
 }
 \description{
 Estimate the standard error of the pooled mean across independent stationary
@@ -20,7 +26,11 @@ divided by the observed event frequency inside the event and zero elsewhere.
 Constant draws have zero empirical variation. This cannot establish that
 all states have been visited or that the chains have converged.
 }
-\value{An estimated standard error, or \code{NA} if a chain has fewer than two draws.}
+\value{\code{bt_mean_mcse} returns an estimated standard error, or \code{NA} if a
+chain has fewer than two draws. \code{bt_chain_stats} returns a data frame with the
+Monte Carlo error of the mean, also relative to the standard deviation, the
+effective sample size of \code{\link[coda]{effectiveSize}}, and R-hat for chains of
+equal length. They are \code{NA} for a quantity with missing or constant values.}
 \examples{
 bt_mean_mcse(c(1, 0, 0, 1, 1, 1), rep(1:2, each = 3))
 }

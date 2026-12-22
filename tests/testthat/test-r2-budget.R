@@ -164,7 +164,7 @@ test_that("sparse budgets reach every part of their range", {
       list(g = list(Z = matrix(d$x), group = d$g)) else list()))
     if (length(blocks)) gaussian$loadings <- list(g = matrix(p$define(paste0("sqrt(", budget$leaves$variance[2], ")"))))
     model <- bt_regression(design, bt_program_code(p), list(), p$priors, gaussian = gaussian)
-    sampler <- bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budget, if (length(blocks)) list(NULL, 1L) else list(NULL, NULL)[seq_along(terms)]))
+    sampler <- bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budget))
     out <- bt_fit(model, chains = 2, sample = 10000, burnin = 1000, adapt = 1000, seed = 1, silent = TRUE, samplers = list(gaussian = sampler))
     values <- bt_program_values(p, as.matrix(out$population), design)
     list(total = as.matrix(out$population)[, "budgetTotal"], shares = vapply(budget$leaves$share, function(id) values[[id]], numeric(20000)))
@@ -228,7 +228,7 @@ test_that("the compiled budget joins the sampler", {
   for (action in c("remove", "redistribute")) {
     case <- budget_model(bt_r2(concentration = if (action == "remove") 1 else .25, inclusion = list(x = .5, "x | g" = .5, "1 | h" = .5),
                                gate_action = action), terms = c(x = .5, f = 1))
-    parts <- bt_r2_sampler(case$model, case$budget, list(NULL, NULL, 1L, 3L, 4L))
+    parts <- bt_r2_sampler(case$model, case$budget, list(NULL, NULL, 1L, 2L, 1L))
     expect_same_posterior(case$model, bt_gaussian_sampler(case$model, budget = parts, sd = "sigma",
                                                           coefficients = stats::setNames(list(1), case$design$ids[1])))
   }

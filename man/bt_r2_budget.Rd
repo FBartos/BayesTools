@@ -4,6 +4,7 @@
 \alias{bt_r2_gate_prior}
 \alias{bt_r2_sampler}
 \alias{bt_r2_states}
+\alias{bt_r2_draws}
 \alias{bt_r2_atoms}
 \alias{bt_r2_law}
 \title{Compile an R-squared budget}
@@ -15,8 +16,9 @@ bt_r2_coefficients(program, budget, term, scale = 1)
 
 bt_r2_gate_prior(model, budget, weights = NULL)
 
-bt_r2_sampler(model, budget,
-  loadings = vector("list", nrow(budget$leaves)), scale = 1)
+bt_r2_sampler(model, budget, rows = NULL, scale = 1)
+
+bt_r2_draws(budget, values, events)
 
 bt_r2_states(budget, events)
 
@@ -44,8 +46,10 @@ coefficients of one term, named by the design.}
 \code{bt_r2_law()}, a multiplier of the quantity.}
 \item{model}{the \code{\link{bt_regression}()} model with the coordinates of the
 budget.}
-\item{loadings}{for every leaf, the entries of the covariance factors that its
-SD scales, as in \code{\link{bt_gaussian_sampler}()}.}
+\item{rows}{for every leaf, the rows of the matrix of loadings of its block
+that its SD scales. By default, all rows.}
+\item{values}{the quantities of the program in every draw, from
+\code{\link{bt_program_values}()}.}
 \item{events}{logical matrix with the draws of the gates.}
 \item{leaves}{rows of \code{budget$leaves}: one leaf, all leaves or the random
 leaves of one term, or the whole budget.}
@@ -95,6 +99,13 @@ joint sampler does not cover, and \code{bt_r2_states()} a logical matrix that
 states which leaves each draw includes. \code{bt_r2_atoms()} states for each draw
 whether its gates fix the quantity, at zero or, with a fixed total, at another
 value.
+
+\code{bt_r2_draws()} returns the realized R-squared of every draw as a list:
+the \code{total}, the part of the \code{fixed} effects, the \code{variance} of
+every leaf in units of the residual variance, the \code{shares} of the terms in
+the explained variance and whether the draw has \code{included} them, the
+\code{fixed_share} of terms with both parts, and the \code{weights} of the
+blocks in the random variance of a term.
 
 \code{bt_r2_law()} returns a function of thresholds with the value of
 \code{\link{bt_r2_probability}()}. Its attribute \code{breaks} contains the points

@@ -49,3 +49,33 @@ test_that("the Fisher prior has the correct limiting CS density", {
   expect_error(bt_covariance(Z, matrix(1,3,3), "cs", invalid, cor_scale = "fisher_z"),
                class = "BayesTools_invalid_law")
 })
+
+test_that("the correlation factor of a program reproduces the correlations", {
+  Z <- diag(4)
+  colnames(Z) <- letters[1:4]
+  groups <- matrix(1, 4, 4)
+  unit <- list(list(columns = c(2L, 4L), label = "f", cells = c("b", "d"), weights = diag(2)))
+  plans <- list(us = bt_covariance(Z, groups, "us", prior_lkj(2)), unit = bt_covariance(Z, groups, "us", units = unit),
+                cs = bt_covariance(Z, groups, "cs"), ar = bt_covariance(Z, groups, "ar"),
+                car = bt_covariance(Z, groups, "car", index = c(1, 2, 4, 7)), diag = bt_covariance(Z, groups, "diag"))
+  for (type in names(plans)) {
+    plan <- plans[[type]]
+    p <- bt_program()
+    factor <- bt_correlation_factor(p, plan, "ran1")
+    ids <- names(p$priors)
+    expect_identical(unname(p$priors), unname(plan$laws[sub("^ran1", "", ids)]))
+    expect_false(any(grepl("share", ids)))
+    expect_true(all(factor[upper.tri(factor)] == "0"))
+    set.seed(3)
+    draws <- matrix(vapply(p$priors, bt_rng, 0, n = 1), 1, dimnames = list(NULL, ids))
+    values <- bt_program_values(p, draws)
+    L <- matrix(vapply(factor, function(id) if (id == "0") 0 else values[[id]], 0), 4)
+    # All coordinates of the plan, with arbitrary variance shares
+    all <- vapply(names(plan$laws), function(id) if (paste0("ran1", id) %in% ids) draws[, paste0("ran1", id)] else .5, 0)
+    cor <- diag(4)
+    cor[plan$pairs] <- cor[plan$pairs[, 2:1]] <- bt_covariance_at(plan, matrix(all, 1, dimnames = list(NULL, names(all))))$cor
+    expect_equal(tcrossprod(L), cor, tolerance = 1e-10, info = type)
+    expect_true(all(diag(L) > 0))
+  }
+  expect_error(bt_correlation_factor(list(), plans$us, "a"), "Supply a program")
+})

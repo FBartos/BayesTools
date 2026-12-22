@@ -136,7 +136,7 @@ test_that("joint budget updates reproduce the posterior of rare events", {
                  "for (i in 1:N) { y[i] ~ dbin(ilogit(coefficient1 * X[i,1] + slope * X[i,2] + u[g[i]]), trials[i]) }"),
       replay_data = list(y = y, trials = trials, g = group)))
   joint <- bt_gaussian_sampler(model, budget = list(r2 = "r", parts = "part", units = list(
-    list(coefficients = design$ids[2], columns = 2L, map = matrix(1), gate = "x"), list(random = "random", loadings = 1L))))
+    list(coefficients = design$ids[2], columns = 2L, map = matrix(1), gate = "x"), list(random = "random", rows = list(g = 1)))))
   fit <- bt_fit(model, chains = 2, sample = 15000, burnin = 500, adapt = 1000, seed = 6, silent = TRUE,
                 samplers = list(gates = TRUE, blocks = TRUE, gaussian = joint))
   used <- names(fit$execution$samplers)

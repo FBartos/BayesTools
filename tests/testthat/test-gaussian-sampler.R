@@ -45,9 +45,9 @@ budget_case <- function(form = "ratios", table = NULL, sigma = "lognormal", redi
     gaussian = list(likelihood = gaussian, coefficients = coefficient,
                     loadings = list(g = matrix(c("sqrt(W * phi3)", "0", "0", "sqrt(W * phi1 * (1 - share)) * slope"), 2))))
   units <- list(
-    list(share = "share", coefficients = design$ids[2L], columns = 2L, map = map$x, gate = "x", random = "slope", loadings = 3L),
+    list(share = "share", coefficients = design$ids[2L], columns = 2L, map = map$x, gate = "x", random = "slope", rows = list(g = 2)),
     list(coefficients = design$ids[f], columns = f, map = map$f, gate = "f"),
-    list(random = TRUE, loadings = 1L))
+    list(random = TRUE, rows = list(g = 1)))
   list(model = model, units = units, redistribute = redistribute, parts = if (form == "ratios") c("part1", "part2") else paste0("part", 1:3),
        gaussian = gaussian, map = map, alpha = alpha, ids = design$ids)
 }
@@ -164,7 +164,7 @@ test_that("a budget declaration must match the model", {
   run <- function(units) bt_fit(case$model, chains = 1, sample = 10, burnin = 0, adapt = 0, seed = 1, silent = TRUE,
                                 samplers = list(gaussian = declare(units)))
   expect_error(run(change(1, map = 2 * case$map$x)), "does not match its coefficients")
-  expect_error(run(change(3, loadings = 3L)), "does not own")
+  expect_error(run(change(3, rows = list(g = 2))), "does not own")
 })
 
 test_that("budget updates sample wide and concentrated priors without data", {
@@ -226,15 +226,25 @@ test_that("SDs of random effects with their own priors join the sampler", {
     gaussian = list(likelihood = bt_gaussian(design, y, random = list(g = list(Z = cbind(1, d$x), group = group),
                                                                      h = list(Z = matrix(1, 60), group = block))),
                     sd = "sigma", loadings = list(g = matrix(c("s1/sigma", "s2/sigma*z", "0", "s2/sigma*sqrt(1-z*z)"), 2), h = matrix("s3"))))
-  loadings <- list(s1 = list(entries = 1), s2 = list(entries = 2:3), s3 = list(entries = 4, multiplier = "sigma"))
+  loadings <- list(s1 = list(rows = list(g = 1)), s2 = list(rows = list(g = 2)), s3 = list(rows = list(h = 1), multiplier = "sigma"))
   joint <- bt_gaussian_sampler(model, loadings = loadings, sd = "sigma")
   expect_equal(joint$loadings, c("s1", "s2", "s3"))
   expect_equal(joint$nodes[4:7], c("bt_recip_bton3", "s2", "bt_precision_bton5", "sigma"))
   expect_equal(bt_gaussian_sampler(model, loadings = loadings)$coefficients, design$ids)
   bad <- "BayesTools_sampler_declaration_error"
-  expect_error(bt_gaussian_sampler(model, loadings = list(tau = list(entries = 1))), class = bad)
-  expect_error(bt_gaussian_sampler(model, loadings = list(s1 = list(entries = 1), s2 = list(entries = 1:2))), class = bad)
-  expect_error(bt_gaussian_sampler(model, loadings = list(s1 = list(entries = 1, multiplier = "z"))), class = bad)
+  expect_error(bt_gaussian_sampler(model, loadings = list(tau = list(rows = list(g = 1)))), class = bad)
+  expect_error(bt_gaussian_sampler(model, loadings = list(s1 = list(rows = list(g = 1)), s2 = list(rows = list(g = 1:2)))), class = bad)
+  expect_error(bt_gaussian_sampler(model, loadings = list(s1 = list(rows = list(g = 1), multiplier = "z"))), class = bad)
+  for (rows in list(NULL, list(1), list(k = 1), list(g = 3), list(g = c(1, 1)))) {
+    expect_error(bt_gaussian_sampler(model, loadings = list(s1 = list(rows = rows))), "rows", class = bad)
+  }
+  # The residual SD stays separate when the program uses it elsewhere.
+  program <- bt_program()
+  expect_true("sigma" %in% bt_gaussian_sampler(model, loadings = loadings, sd = "sigma", program = program)$nodes)
+  expect_false("sigma" %in% bt_gaussian_sampler(model, loadings = loadings[-2], sd = "sigma", program = program)$nodes)
+  expect_identical(program$define("2 * sigma"), "value1")
+  expect_true(.program_depends(program, c("s1", "s2 * value1"), "sigma"))
+  expect_false(.program_depends(program, "s1", "sigma"))
   skip_if_not_installed("rjags")
   expect_same_posterior(model, joint)
   # A wrong description of the loadings stops the fit.
@@ -259,18 +269,18 @@ test_that("a correlation joins the residual SD and the SDs of its block", {
     nulls, gaussian = list(likelihood = bt_gaussian(design, y, random = list(g = list(Z = diag(2)[rep(1:2, 14), ], group = group))),
                            sd = "sigma", loadings = list(g = matrix(c("tau/sigma", "rho*tau/sigma", "0", "tau/sigma*sqrt(1-rho*rho)"), 2))))
   model <- build(list(tau = prior("point", list(0))))
-  loadings <- list(tau = list(entries = 1:3))
+  loadings <- list(tau = list(rows = list(g = 1:2)))
   declare <- function(..., of = model) bt_gaussian_sampler(of, loadings = loadings, ...)
-  joint <- declare(sd = "sigma", correlations = list(rho = 1:3))
+  joint <- declare(sd = "sigma", correlations = c(rho = "g"))
   expect_equal(joint$correlations, "rho")
   expect_true("rho" %in% joint$nodes)
   # It stays separate without the residual SD or an SD of its block.
-  expect_length(declare(correlations = list(rho = 1:3))$correlations, 0)
-  expect_length(bt_gaussian_sampler(model, sd = "sigma", correlations = list(rho = 1:3))$correlations, 0)
-  expect_length(declare(sd = "sigma", correlations = list(rho = 1:3), of = build(list(), prior("beta", list(.4, 2))))$correlations, 0)
+  expect_length(declare(correlations = c(rho = "g"))$correlations, 0)
+  expect_length(bt_gaussian_sampler(model, sd = "sigma", correlations = c(rho = "g"))$correlations, 0)
+  expect_length(declare(sd = "sigma", correlations = c(rho = "g"), of = build(list(), prior("beta", list(.4, 2))))$correlations, 0)
   bad <- "BayesTools_sampler_declaration_error"
-  expect_error(declare(sd = "sigma", correlations = list(rho = 1:2)), class = bad)
-  expect_error(declare(sd = "sigma", correlations = list(other = 1:3)), class = bad)
+  expect_error(declare(sd = "sigma", correlations = c(rho = "h")), class = bad)
+  expect_error(declare(sd = "sigma", correlations = c(other = "g")), class = bad)
 
   skip_if_not_installed("rjags")
   sum2 <- function(x, z = x) c(sum((x[c(TRUE, FALSE)] + x[c(FALSE, TRUE)]) * (z[c(TRUE, FALSE)] + z[c(FALSE, TRUE)])),
@@ -292,7 +302,7 @@ test_that("a correlation joins the residual SD and the SDs of its block", {
       # The coordinate of this correlation is its Fisher transformation.
       always <- build(list(), .correlation_law(prior("normal", list(0, .7)), "fisher_z", -1))
       bt_fit(always, chains = 2, sample = 20000, burnin = 500, adapt = 500, seed = 4, silent = TRUE,
-             samplers = list(blocks = TRUE, gaussian = declare(sd = "sigma", correlations = list(rho = 1:3), of = always)))
+             samplers = list(blocks = TRUE, gaussian = declare(sd = "sigma", correlations = c(rho = "g"), of = always)))
     }
     draws <- as.matrix(fit$population)
     values <- function(s, t, r) cbind(log(s), log(s)^2, t, t^2, r, r^2, r * t, r * log(s), t == 0)
@@ -379,7 +389,7 @@ test_that("binomial coefficients with t priors join the sampler", {
         "for (i in 1:N) { y[i] ~ dbin(ilogit(%s * X[i,1] + %s * X[i,2] + %s * X[i,3] + u[g[i]]), trials[i]) }",
         design$ids[1], design$ids[2], design$ids[3])),
       replay_data = list(y = y, trials = trials, g = group)))
-  joint <- bt_gaussian_sampler(model, loadings = list(tau = list(entries = 1)))
+  joint <- bt_gaussian_sampler(model, loadings = list(tau = list(rows = list(g = 1))))
   expect_setequal(joint$coefficients, design$ids)
   skip_if_not_installed("rjags")
   expect_same_posterior(model, joint)

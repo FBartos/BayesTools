@@ -163,6 +163,7 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
   for (j in seq_len(p)) corr[[j,j]] <- 1
   scalar <- NULL
   eta <- NULL
+  L <- NULL
   if (q>1L && !structure %in% c("diag","id")) {
     unit_vine <- length(units)>0L && (is.null(correlation) || inherits(correlation,"bt_lkj"))
     if (structure == "us" && (p>2L || unit_vine || inherits(correlation,"bt_lkj") && correlation$eta!=1)) {
@@ -259,8 +260,38 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
   bt_record("bt_covariance",list(laws=laws,kernels=kernels,expressions=expressions,Z=Z,pairs=pairs,design=design,
     multipliers=multipliers, variance_multiplier=variance_multiplier, allocation_name=allocation$name,
     sd_labels=sd_labels, sd_index=sd_index, units=units, vine_order=vine_order, lkj_eta=eta,
-    correlation=corr, labels=labels, type=structure, cor_id=scalar, native_plan=native_plan,
+    correlation=corr, factor=L, labels=labels, type=structure, cor_id=scalar, native_plan=native_plan,
     cor_label=if (!is.null(scalar) && structure=="us") paste0("rho(",labels[1L],",",labels[2L],")") else "rho"))
+}
+
+# The Cholesky factor of a plan's correlation matrix as quantities of a
+# program, in the order of the plan's labels. The coordinates of the
+# correlations get names that start with 'prefix'. The factor does not
+# involve SDs, so that a zero SD removes a row and keeps the correlations of
+# the others.
+bt_correlation_factor <- function(program, plan, prefix) {
+  if (!inherits(program,"bt_program") || !inherits(plan,"bt_covariance") || !.valid_ids(prefix) || length(prefix) != 1L) {
+    .model_stop("Supply a program, a covariance plan and a prefix of the coordinates.")
+  }
+  ids <- setdiff(names(plan$laws),plan$native_plan$share_names)
+  names <- lapply(stats::setNames(nm=ids),function(id) as.name(program$primitive(paste0(prefix,id),plan$laws[[id]])))
+  write <- function(x) paste(deparse(do.call(substitute,list(x,names)),width.cutoff=500L,control="keepNA"),collapse=" ")
+  p <- length(plan$labels)
+  out <- matrix("0",p,p)
+  # The partial correlations give the factor in their own order.
+  ordered <- !is.null(plan$factor) && identical(as.integer(plan$vine_order),seq_len(p))
+  for (i in seq_len(p)) for (j in seq_len(i)) {
+    entry <- if (ordered) plan$factor[[i,j]] else plan$correlation[[i,j]]
+    value <- if (is.null(entry)) "0" else write(entry)
+    if (!ordered && j>1L) {
+      both <- which(out[i,seq_len(j-1L)]!="0" & out[j,seq_len(j-1L)]!="0")
+      if (length(both)) value <- sprintf("(%s) - (%s)",value,paste(out[i,both],"*",out[j,both],collapse=" + "))
+    }
+    if (value=="0") next
+    if (!ordered) value <- if (i==j) sprintf("sqrt(%s)",value) else sprintf("(%s) / %s",value,out[j,j])
+    out[i,j] <- program$define(value)
+  }
+  out
 }
 
 bt_covariance_at <- function(plan, draws) {

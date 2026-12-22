@@ -226,10 +226,10 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
 }
 
 # The 'budget' argument of bt_gaussian_sampler(), or NULL when the joint
-# sampler does not cover this budget. 'loadings' lists for every leaf the
-# entries of the covariance factors that its SD scales, and 'scale' is the
-# numerical scale of the coefficients.
-bt_r2_sampler <- function(model, budget, loadings = vector("list", nrow(budget$leaves)), scale = 1) {
+# sampler does not cover this budget. 'rows' lists for every random leaf the
+# rows of its block's covariance factor that its SD scales, all rows by
+# default, and 'scale' is the numerical scale of the coefficients.
+bt_r2_sampler <- function(model, budget, rows = NULL, scale = 1) {
   direct <- function(id) {
     law <- model$priors[[id]]
     identical(law$distribution, "beta") && law$lower == 0 && law$upper == 1 && is.null(model$nulls[[id]]) &&
@@ -263,7 +263,8 @@ bt_r2_sampler <- function(model, budget, loadings = vector("list", nrow(budget$l
       gates <- leaves$id[random][p > 0 & p < 1]
       out$random <- if (any(p == 1)) TRUE else if (length(gates)) gates else FALSE
       if (unit %in% names(budget$use)) out$use <- budget$use[[unit]]
-      out$loadings <- unlist(loadings[random])
+      blocks <- leaves$block[random]
+      out$rows <- stats::setNames(if (is.null(rows)) lapply(model$reduced$size[blocks], seq_len) else rows[random], blocks)
     }
     out
   })
@@ -278,6 +279,39 @@ bt_r2_states <- function(budget, events) {
   if (any(gated)) out[, gated] <- events[, leaves$id[gated]]
   if (budget$total %in% colnames(events)) out[!events[, budget$total], ] <- FALSE
   out
+}
+
+# The realized R-squared of every draw and the parts of it. 'values' are the
+# quantities of the program and 'events' the gates in every draw. The leaves
+# that a draw includes explain their variances, in units of the residual one.
+bt_r2_draws <- function(budget, values, events) {
+  leaves <- budget$leaves
+  states <- bt_r2_states(budget, events)
+  variance <- states * do.call(cbind, mget(leaves$amount, envir = values, inherits = FALSE))
+  explained <- rowSums(variance)
+  fixed <- is.na(leaves$block)
+  ratio <- function(part, whole) {
+    out <- part / whole
+    out[whole == 0] <- NA
+    out
+  }
+  sums <- function(units, index = TRUE) {
+    vapply(units, function(unit) rowSums(variance[, index & leaves$unit == unit, drop = FALSE]), explained)
+  }
+  units <- budget$units[budget$units %in% leaves$unit[leaves$probability > 0]]
+  by_unit <- sums(units)
+  # Units with a fixed and a random part, and leaves that share a random part
+  split <- intersect(names(budget$splits), units)
+  several <- !fixed & leaves$unit %in% leaves$unit[!fixed][duplicated(leaves$unit[!fixed])]
+  weights <- if (any(several)) ratio(variance[, several, drop = FALSE], sums(leaves$unit[several], !fixed))
+  if (any(several)) colnames(weights) <- paste0(leaves$unit, ": ", leaves$block)[several]
+  list(total = explained / (1 + explained),
+       fixed = if (any(fixed)) rowSums(variance[, fixed, drop = FALSE]) / (1 + explained),
+       variance = variance,
+       shares = by_unit / ifelse(explained > 0, explained, 1),
+       included = vapply(units, function(unit) rowSums(states[, leaves$unit == unit, drop = FALSE]) > 0, logical(nrow(states))),
+       fixed_share = if (length(split)) ratio(sums(split, fixed), by_unit[, split, drop = FALSE]),
+       weights = weights)
 }
 
 # The share of one part of a Dirichlet allocation, unless it is the only one

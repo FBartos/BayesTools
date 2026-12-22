@@ -35,3 +35,23 @@ test_that("a mean ESS cap keeps the contribution variance in its original units"
   expect_equal(p12[c("relative", "ess")], p[c("relative", "ess")])
   expect_equal(p12[c("batch_var", "between_var")], p[c("batch_var", "between_var")] * 12^2)
 })
+
+test_that("chain statistics agree with their definitions", {
+  set.seed(2)
+  x <- cbind(a = c(stats::arima.sim(list(ar = .8), 2000)), b = 1, c = stats::rnorm(2000), d = c(NA, stats::rnorm(1999)))
+  chain <- rep(1:2, each = 1000)
+  result <- bt_chain_stats(x, chain)
+  expect_identical(result$parameter, colnames(x))
+  expect_true(all(is.na(result[c(2, 4), -1])))
+  # The effective size of a first-order autoregression is n (1 - r) / (1 + r).
+  expect_equal(result$ESS[c(1, 3)], c(2000 / 9, 2000), tolerance = .25)
+  expect_equal(result$MCMC_error, unname(apply(x, 2, stats::sd)) * result$MCMC_SD_error)
+  expect_equal(result$R_hat[3], 1, tolerance = .01)
+  shifted <- bt_chain_stats(x[, "c", drop = FALSE] + 3 * (chain == 2), chain)
+  within <- mean(tapply(x[, "c"], chain, stats::var))
+  means <- tapply(x[, "c"], chain, mean) + c(0, 3)
+  expect_equal(shifted$R_hat, sqrt(1 - 1 / 1000 + stats::var(means) / within))
+  expect_true(is.na(bt_chain_stats(x[, "c", drop = FALSE])$R_hat))
+  expect_error(bt_chain_stats(x, chain[-1]), class = "bt_samples_error")
+  expect_error(bt_chain_stats(x, rep(1:2, c(500, 1500))), "same length")
+})

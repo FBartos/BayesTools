@@ -8,7 +8,8 @@ likelihood of \code{\link{bt_gaussian}} or \code{\link{bt_binomial}}.
 }
 \usage{
 bt_gaussian_sampler(model, coefficients = NULL, loadings = NULL,
-                    budget = NULL, sd = NULL, sweeps = 1L, correlations = NULL)
+                    budget = NULL, sd = NULL, sweeps = 1L, correlations = NULL,
+                    program = NULL)
 }
 \arguments{
 \item{model}{A model compiled by \code{\link{bt_regression}} with a
@@ -18,22 +19,23 @@ outside the budget, a number or the name of the residual standard
 deviation. Coordinates that are not listed keep their own samplers. By
 default the multipliers declared with the priors.}
 \item{loadings}{Standard deviations of random effects outside the budget, as
-a list named by their prior IDs. Each is a list of the \code{entries} in the
-vector of loadings that are proportional to it, which stacks the lower
-triangles of the matrices by column, and of its \code{multiplier}, a number
-(1 by default) or the name of the residual standard deviation.}
+a list named by their prior IDs. Each is a list of the \code{rows} of the
+matrices of loadings that are proportional to it, as in \code{list(g = 1:2)}
+for a random term \code{g}, and of its \code{multiplier}, a number (1 by
+default) or the name of the residual standard deviation.}
 \item{budget}{An R-squared budget as a list of \code{r2}, \code{parts} and
 \code{units}; see Details.}
 \item{sd}{Prior ID of the residual standard deviation. It may be supplied
 when it scales only the coefficients and loadings of the sampler. A
 binomial model has none.}
 \item{sweeps}{Number of joint updates per iteration.}
-\item{correlations}{Correlations of random effects, as a list named by their
-prior IDs, for blocks with a single correlation parameter such as
-\code{cs} and \code{ar} structures. Each is the vector of positions in the
-vector of loadings of the lower triangle, by column, of the covariance factor
-of its block. A correlation is accepted together with \code{sd} and all
-standard deviations of its block.}
+\item{correlations}{Random terms with a single correlation parameter, such as
+\code{cs} and \code{ar} structures, named by the prior IDs of these
+correlations. A correlation is accepted together with \code{sd} and all
+standard deviations of its term.}
+\item{program}{Optional \code{\link{bt_program}} of the model. It then keeps
+\code{sd} out of the sampler when this scales anything else or has another
+kind of prior.}
 }
 \value{
 A declaration for \code{\link{bt_fit}}, supplied as
@@ -78,8 +80,8 @@ then have the same gate.}
 which has no coordinates.}
 \item{\code{random}}{inclusion keys of the random part, \code{TRUE} when it
 is always present, or \code{FALSE} when it never is.}
-\item{\code{loadings}}{positions in the vector of loadings that are
-proportional to the square root of the random variance.}
+\item{\code{rows}}{rows of the matrices of loadings, a list by random term,
+that are proportional to the square root of the random variance.}
 }
 
 A closed gate removes a part of the budget from the likelihood and leaves

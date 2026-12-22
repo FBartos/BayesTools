@@ -215,7 +215,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   model <- .compile_model(syntax, c(inputs, data), priors[ids], nodes, groups, nulls,
                  derived, design, scale, auxiliary, modifiers, component_scales, aliases,
                  likelihood_body=if (is.null(replay)) c(predictor,likelihood) else replay$body,
-                 auxiliary_charts=auxiliary_charts, replay_data=replay$data, residual_sd=reduced$sd, gate_prior=gate_prior)
+                 auxiliary_charts=auxiliary_charts, replay_data=replay$data, reduced=reduced$terms, gate_prior=gate_prior)
   if (is.null(gaussian) && !length(model$structured$grams)) model else bt_model_modules(model, "BayesTools")
 }
 

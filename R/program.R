@@ -56,6 +56,18 @@ bt_program <- function(priors = list()) {
   p
 }
 
+# Whether any of the expressions 'x' involves the coordinate 'id'
+.program_depends <- function(program, x, id) {
+  names <- unique(unlist(lapply(x, function(value) all.vars(str2lang(value)))))
+  seen <- character()
+  while (length(names)) {
+    if (id %in% names) return(TRUE)
+    seen <- c(seen, names)
+    names <- setdiff(unique(unlist(lapply(program$expressions[intersect(names, names(program$expressions))], all.vars))), seen)
+  }
+  FALSE
+}
+
 .sparse_partition <- function(alpha) length(alpha) > 1L && min(alpha) < .5
 
 .program_stop <- function(...) .model_stop(paste0(...), "BayesTools_program_error")

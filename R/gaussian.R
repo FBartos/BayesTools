@@ -128,6 +128,7 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
   loadings <- unlist(lapply(loadings[names(gaussian$size)], function(L) L[lower.tri(L, diag = TRUE)]), use.names = FALSE)
   loadings <- if (!length(loadings)) "0" else
     expressions(loadings, sum(gaussian$size * (gaussian$size + 1L) / 2L), "one expression per loading.")
+  terms <- list(sd = sd, coefficients = contributions, size = gaussian$size, loadings = loadings)
   code <- c(sprintf("btBeta[%d] <- %s", seq_along(contributions), contributions),
             sprintf("btLoading[%d] <- %s", seq_along(loadings), loadings),
             sprintf("btScale <- %s", sd),
@@ -135,7 +136,7 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
             "btZero ~ dbtreduced(btBeta,btScale,btState,btPlan)")
   if (!binomial) {
     if (length(auxiliary)) .model_stop("A Gaussian likelihood integrates every group effect.")
-    return(list(code = code, sd = sd, data = list(btPlan = gaussian$plan, btSize = gaussian$output, btZero = 0)))
+    return(list(code = code, terms = terms, data = list(btPlan = gaussian$plan, btSize = gaussian$output, btZero = 0)))
   }
   if (!all(vapply(auxiliary, function(law) {
     isTRUE(law$distribution == "normal" && law$parameters$mean == 0 && law$parameters$sd == 1 && law$lower == -Inf && law$upper == Inf)
@@ -148,7 +149,7 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
   }
   code <- c(code, "btWeight ~ dbtweights(btTrials)", "btPlan <- btweigh(btWeight,btRows)",
             if (count) "btEffect ~ dbteffects(btBeta,btLoading,btPlan,btIndex)")
-  list(code = code, sd = sd, data = c(list(btRows = gaussian$rows, btTrials = gaussian$trials, btSize = gaussian$output, btZero = 0),
+  list(code = code, terms = terms, data = c(list(btRows = gaussian$rows, btTrials = gaussian$trials, btSize = gaussian$output, btZero = 0),
                              if (count) list(btIndex = seq_len(count))),
        auxiliary = sprintf("btEffect[%d]", match(auxiliary, binding$effects)),
        replay = binding$replay, replay_data = binding$replay_data)

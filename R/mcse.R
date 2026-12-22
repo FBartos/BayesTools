@@ -43,3 +43,26 @@ bt_mean_mcse <- function(x, chain = NULL) {
   within <- sum(lengths(traces) * vapply(traces, .long_run_variance, 0)) / length(x)^2
   scale * sqrt(max(within, .between_mean_variance(traces, mean(x))))
 }
+
+# Monte Carlo diagnostics of every column of a matrix of draws. A column with
+# missing or constant values, or with few draws per chain, has none.
+bt_chain_stats <- function(draws, chain = NULL) {
+  if (!is.matrix(draws) || !is.numeric(draws) && !is.logical(draws)) .draw_error("Supply a numeric matrix of draws.")
+  if (is.null(chain)) chain <- rep.int(1L, nrow(draws))
+  if (length(chain) != nrow(draws) || anyNA(chain)) .draw_error("Supply one chain identifier for each draw.")
+  rows <- split(seq_len(nrow(draws)), match(chain, unique(chain)))
+  if (length(unique(lengths(rows))) > 1L) .draw_error("Supply chains of the same length.")
+  n <- if (length(rows)) length(rows[[1L]]) else 0L
+  out <- vapply(seq_len(ncol(draws)), function(j) {
+    x <- as.numeric(draws[, j])
+    s <- if (length(x) > 1L) stats::sd(x) else NA_real_
+    if (n < 4L || !isTRUE(s > 0) || !is.finite(s)) return(rep(NA_real_, 4L))
+    parts <- lapply(rows, function(i) x[i])
+    size <- unname(coda::effectiveSize(coda::mcmc.list(lapply(parts, coda::mcmc))))
+    between <- if (length(rows) > 1L) stats::var(vapply(parts, mean, 0)) else NA_real_
+    c(s / sqrt(size), 1 / sqrt(size), size, sqrt(1 - 1 / n + between / mean(vapply(parts, stats::var, 0))))
+  }, numeric(4))
+  out <- data.frame(t(out))
+  names(out) <- c("MCMC_error", "MCMC_SD_error", "ESS", "R_hat")
+  cbind(data.frame(parameter = if (is.null(colnames(draws))) as.character(seq_len(ncol(draws))) else colnames(draws)), out)
+}
