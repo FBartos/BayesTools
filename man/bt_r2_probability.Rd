@@ -28,7 +28,9 @@ With \code{retained}, the part is contained in the open parts.}
 }
 \value{A list with \code{density}, \code{below} and \code{above}, the
 probabilities on both sides, and \code{atom} at each threshold.
-\code{bt_r2_average()} adds \code{error}, the standard error of the density.}
+\code{bt_r2_average()} adds \code{error}, the standard error of the density. With
+a fixed total the draws give only probabilities, and both \code{density} and
+\code{error} are missing.}
 \description{
 Computes the prior density and probabilities of the quantities that a budget
 declared with \code{\link{bt_r2}} determines.

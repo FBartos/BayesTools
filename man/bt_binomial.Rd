@@ -29,8 +29,9 @@ logit link is Gaussian in the linear predictor (Polson, Scott and Windle,
 \code{\link{bt_gaussian}()} does, updates the parameters, draws the group
 effects given the parameters, and then draws new Polya-Gamma variables given
 the linear predictor. Observations with up to four trials use exact
-Polya-Gamma draws. More trials use a sum of Gamma variables with the exact
-mean and variance at the current linear predictor and a skewness within
+Polya-Gamma draws. More trials use a sum of Gamma variables with the mean and
+variance of the exact distribution, up to a relative error below
+\eqn{10^{-7}}{1e-7}, and a skewness within
 \eqn{2 \times 10^{-4}}{2e-4} of the exact one, or an inverse Gaussian variable
 for large linear predictors.
 

@@ -133,8 +133,22 @@
     }
     if (!is.finite(exact_total) || exact_total > 2^53) exact_total <- Inf
   }
+  # A joint prior can exclude configurations of its gates.
+  joint <- model$gate_prior
+  table <- if (!is.null(joint$stride) && all(joint$gates %in% gate_names)) joint$gates
+  if (length(table) && is.finite(exact_total)) {
+    multiple <- any(gate_on_mult[table] != 1 | gate_off_mult[table] != 1)
+    if (multiple && joint$exchangeable) table <- NULL else {
+      cells <- nrow(joint$states)
+      count <- if (!multiple) joint$size else {
+        apply(joint$states, 1L, function(on) prod(ifelse(on == 1, gate_on_mult[joint$terms], gate_off_mult[joint$terms])))
+      }
+      if (!is.null(joint$total)) count <- c(gate_off_mult[[joint$total]] * count, gate_on_mult[[joint$total]] * count)
+      exact_total <- exact_total * sum(count[joint$probability > 0])
+    }
+  }
   if (is.finite(exact_total)) {
-    for (g in gate_names) {
+    for (g in setdiff(gate_names, table)) {
       p_on <- inc[[g]]
       g_mult <- (if (p_on > 0) gate_on_mult[[g]] else 0) +
         (if (p_on < 1) gate_off_mult[[g]] else 0)

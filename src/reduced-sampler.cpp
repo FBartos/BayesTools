@@ -72,6 +72,7 @@ struct ReducedSampler final : jags::Sampler {
     normal::State normal;
     Likelihood lik;
     Vec loading, table_state;
+    Vec rounding;               // relative rounding of the loadings in the graph
     Vec spread;                 // log SDs of random effects in residual SDs
     std::vector<char> spread_open;
     double sd = 1.;
@@ -148,10 +149,15 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // Parts of the budget from the primitive coordinates, given the open
-  // ones. False when a part is not a positive double.
+  // ones. False when a part is not a positive double, or when the graph
+  // rounds the total or a share to one.
   bool decode(const Vec& x, budget::State& s) const {
     const std::size_t k = budget.units.size();
     if (!k) return true;
+    if (!(fraction(x, 0).first < 1.)) return false;
+    for (std::size_t j = 0; j < k; ++j) {
+      if (budget.prior.units[j].split() && !(halves(x, j).first < 1.)) return false;
+    }
     Vec part(k, 1.);
     if (k > 1 && budget.sticks) {
       double rest = 1.;
@@ -225,15 +231,18 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // Compare the state with the graph. A part far below the others loses
-  // digits in the shares that represent it, in proportion to its size.
-  bool consistent(const budget::State& s, const Vec& e, double sd, const Vec& beta, const Vec& loading, const Vec& graph) const {
+  // digits in the shares that represent it, in proportion to its size. The
+  // loadings of a new state are multiples of those that the graph had, so
+  // that 'random' adds up the rounding of both states.
+  bool consistent(const budget::State& s, const Vec& e, double sd, const Vec& beta, const Vec& loading, const Vec& graph, Vec& random) const {
     double W = 0.;
     for (std::size_t j = 0; j < budget.units.size(); ++j) W += s.f[j] + s.h[j];
-    Vec fixed(e.size(), 1e-6), random(loading.size(), 1e-6);
+    Vec fixed(e.size(), 1e-6);
+    random.resize(loading.size(), 1e-6);
     for (std::size_t j = 0; j < budget.units.size(); ++j) {
       const double v = s.f[j] + s.h[j], lost = 1e-6 + 1e-14*(1. + W + W/v);
       for (std::size_t c : budget.prior.units[j].columns) fixed[c] = lost;
-      for (std::size_t c : budget.units[j].loadings) random[c] = lost + 1e-14*v/s.h[j];
+      for (std::size_t c : budget.units[j].loadings) random[c] += lost + 1e-14*v/s.h[j];
     }
     double largest = 0.;
     for (double x : e) largest = std::max(largest, std::abs(x)*sd);
@@ -404,7 +413,8 @@ struct ReducedSampler final : jags::Sampler {
     }
     // The declaration must reproduce the coefficients of the graph.
     for (std::size_t c = 0; c < p; ++c) if (!known[c]) lik.scaled.e[c] = beta[c]/sd;
-    if (!consistent(s, lik.scaled.e, sd, beta, loading, loading))
+    now.rounding.clear();
+    if (!consistent(s, lik.scaled.e, sd, beta, loading, loading, now.rounding))
       throw std::runtime_error("The joint sampler does not match its coefficients");
     now.loading = loading;
     for (const SpreadRef& own : budget.spreads) {
@@ -434,7 +444,7 @@ struct ReducedSampler final : jags::Sampler {
     if (budget.sd >= 0) proposal[budget.sd] = coordinate(std::log(sd));
     budget::State check = s;
     // A state outside the range of doubles is not a state of the graph.
-    if ((k && !(proposal[0] < 1.)) || !decode(proposal, check)) {
+    if (!decode(proposal, check)) {
       view->setValue(x, chain);
       return;
     }
@@ -446,7 +456,7 @@ struct ReducedSampler final : jags::Sampler {
     Vec moved;
     budget.beta.read(chain, beta);
     budget.loading.read(chain, moved);
-    if (!consistent(s, lik.scaled.e, sd, beta, now.loading, moved))
+    if (!consistent(s, lik.scaled.e, sd, beta, now.loading, moved, now.rounding))
       throw std::runtime_error("The joint sampler does not own its coefficients and random effects");
   }
 
@@ -481,6 +491,7 @@ struct ReducedSampler final : jags::Sampler {
     };
     const bool random = index == 0 || k > 1;
     if (backward) {
+      if (budget.sd >= 0) throw std::logic_error("A reversed sweep has no update of the residual SD");
       if (random) random_parts(chain, rng, plan, now, true);
       direct_steps();
       normal_steps();

@@ -106,6 +106,12 @@ test_that("gated models with a shared g reproduce enumeration", {
   expect_error(bt_regression(design, character(), list(), stats::setNames(c(list(prior("normal", list(0, 3))), laws), design$ids),
                              gaussian = list(likelihood = bt_gaussian(design, d$y, weights = 1:25), sd = "1")),
                "equal observation weights", class = "BayesTools_structured_law_error")
+  binomial <- function(trials) bt_regression(design, character(), list(),
+    stats::setNames(c(list(prior("normal", list(0, 3))), laws), design$ids),
+    gaussian = list(likelihood = bt_binomial(design, rep(0:1, length.out = 25), trials), replay_data = list(y = rep(0:1, length.out = 25), trials = trials),
+      replay = sprintf("for (i in 1:N) { y[i] ~ dbin(ilogit(%s), trials[i]) }", paste0(design$ids, " * X[i,", seq_along(design$ids), "]", collapse = " + "))))
+  expect_error(binomial(rep(1:5, 5)), "numbers of trials", class = "BayesTools_structured_law_error")
+  expect_s3_class(binomial(rep(2, 25)), "bt_model")
 })
 
 test_that("the marginal prior of a coefficient follows from its share of the Gram matrix", {

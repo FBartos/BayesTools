@@ -143,6 +143,37 @@ test_that("fixed totals and shares give atoms and exact transformations", {
   expect_equal(law$below, at / (at + (1 - at) * 0.5), tolerance = 1e-6)
   expect_equal(law$density, 0.5 / (at + (1 - at) * 0.5)^2, tolerance = 1e-3)
 
+  # Two fixed values fix the realized total at 1/3, of which the share is uniform.
+  law <- bt_r2_probability(point(0.5), c(0.1, 0.25, 0.5), uniform, "r2", retained = point(0.5))
+  expect_equal(law$below, c(0.3, 0.75, 1), tolerance = 1e-5)
+  expect_equal(law$density, c(3, 3, 0), tolerance = 1e-3)
+  expect_equal(bt_r2_probability(point(0.6), 0.6, quantity = "r2")$atom, 1)
+  for (zero in list(bt_r2_probability(uniform, 0:1, quantity = "r2", retained = point(0)),
+                    bt_r2_average(point(0), 0:1, c(0.2, 0.7), quantity = "r2"))) {
+    expect_equal(zero$atom, c(1, 0))
+    expect_equal(zero$below, c(0, 1))
+  }
+
+  # a fixed total with a truncated retained share: y = r s b / (1 - r + r s)
+  at <- c(0.05, 0.15, 0.3)
+  law <- bt_r2_probability(point(0.5), at, uniform, "r2", retained = beta_law(2, 1, list(0.3, 0.9)))
+  below <- vapply(at, function(y) stats::integrate(function(s) pmin(1, y * (1 + s) / s) * 2 * s / (0.81 - 0.09), 0.3, 0.9, rel.tol = 1e-10)$value, 0)
+  expect_equal(law$below, below, tolerance = 1e-5)
+
+  # Thresholds that no value can reach, alone
+  for (law in list(bt_r2_probability(point(0.5), 0.6, quantity = "r2", retained = uniform),
+                   bt_r2_probability(beta_law(2, 2, list(0.1, 0.9)), 0.6, point(0.5), quantity = "r2"))) {
+    expect_equal(law$below, 1)
+    expect_equal(law$density, 0)
+  }
+
+  # draws of the shares give the probabilities of a fixed total, without a density
+  law <- bt_r2_average(point(0.5), c(0.25, 0.5), c(0.2, 0.5, 1, 1), quantity = "r2")
+  expect_equal(law$atom, c(0.25, 0.5))
+  expect_equal(law$below, c(0.25, 0.5))
+  expect_equal(law$above, c(0.5, 0))
+  expect_true(all(is.na(law$density)))
+
   # a truncated total with a uniform share
   at <- c(0.2, 0.5, 1, 3)
   law <- bt_r2_probability(beta_law(1, 1, list(0.2, 1)), at, uniform)

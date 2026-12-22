@@ -90,7 +90,7 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
                  unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), as.double(max_work))
   if (is.null(built[[1L]])) .gaussian_work_stop(built[[2L]])
   bt_record("bt_binomial", list(rows = built[[1L]], output = built[[3L]], trials = as.double(trials), work = built[[2L]],
-    n = n, columns = ncol(X), design = .design_identity(design), weighted = FALSE, size = vapply(random, function(term) ncol(term$Z), 0L),
+    n = n, columns = ncol(X), design = .design_identity(design), weighted = any(trials != trials[1L]), size = vapply(random, function(term) ncol(term$Z), 0L),
     groups = vapply(random, function(term) max(term$group), 0L)))
 }
 

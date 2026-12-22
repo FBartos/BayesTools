@@ -1,7 +1,7 @@
 # Densities averaged over a Normal window, and the density ratio of a point
 # hypothesis from posterior draws.
 
-bt_smoothed_density <- function(prior, at, sd, nodes = 80L, breaks = NULL) {
+bt_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
   declared <- inherits(prior, "bt_law")
   if (!declared && !is.function(prior)) .ordinate_error("Supply a prior or a function that returns its density.")
   if (!is.numeric(at) || !length(at) || any(!is.finite(at)) || !is.numeric(sd) || !length(sd) %in% c(1L, length(at)) ||
@@ -38,6 +38,7 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 80L, breaks = NULL) {
         t <- outer(power, rule$x, function(p, x) x^p)
         points <- end + side * half * t
         height <- matrix(density(as.vector(points)), nrow(points)) * stats::dnorm((points - center[open]) / width[open])
+        height[points == end] <- 0   # points that round to a pole
         height <- height * power * outer(power - 1, rule$x, function(p, x) x^p)
         total[open] <- total[open] + half / width[open] * drop(height %*% rule$w)
       }
@@ -63,7 +64,8 @@ bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL, contin
     .ordinate_error("Choose 'KDE' or 'normal' for the density method.")
   }
   if (!is.numeric(at) || length(at) != 1L || !is.finite(at)) .ordinate_error("Supply one finite null value.")
-  if (inherits(prior, "bt_law") && (at < prior$lower || at > prior$upper)) .ordinate_error("The null value is outside the prior support.")
+  outside <- if (inherits(prior, "bt_law")) at < prior$lower || at > prior$upper else !at %in% breaks && !isTRUE(prior(at) > 0)
+  if (outside) .ordinate_error("The null value is outside the prior support.")
   if (method == "KDE") {
     window <- stats::bw.nrd0(x)
     ratio <- bt_reflect_kde(x, at, bw = window) / bt_smoothed_density(prior, at, window, breaks = breaks)

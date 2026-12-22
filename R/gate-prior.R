@@ -121,21 +121,38 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
 }
 
 # The prior probability that exactly the given gates have an effect. 'open'
-# has one row per configuration and one column per gate.
+# has one row per configuration and one column per gate. Missing states are
+# summed out.
 bt_gate_probability <- function(prior, open) {
   .gate_check(prior)
   if (is.null(dim(open)) || !all(prior$gates %in% colnames(open))) {
     .model_stop("Supply one column for every gate.", "BayesTools_gate_prior_error")
   }
-  open <- open[, prior$gates, drop = FALSE] == 1
+  open <- as.matrix(open[, prior$gates, drop = FALSE])
+  if (!all(open %in% c(0, 1, NA))) .model_stop("Use the states zero, one and NA.", "BayesTools_gate_prior_error")
   terms <- open[, prior$terms, drop = FALSE]
-  on <- if (is.null(prior$total)) rep(TRUE, nrow(open)) else open[, prior$total]
   p <- if (is.null(prior$stride)) {
-    p <- prior$reference[prior$terms]
-    exp(drop(terms %*% stats::qlogis(p)) + sum(log1p(-p)))*(if (is.null(prior$total)) 1 else prior$reference[[prior$total]])
-  } else .gate_open_cells(prior)[1 + drop(terms %*% prior$stride[prior$terms])]
-  closed <- if (is.null(prior$total)) 0 else 1 - prior$reference[[prior$total]]
-  unname(ifelse(on, p, ifelse(rowSums(terms) == 0, closed, 0)))
+    reference <- prior$reference[prior$terms]
+    factor <- ifelse(is.na(terms), 1, sweep(terms, 2L, reference, "*") + sweep(1 - terms, 2L, 1 - reference, "*"))
+    apply(factor, 1L, prod) * (if (is.null(prior$total)) 1 else prior$reference[[prior$total]])
+  } else {
+    mass <- .gate_open_cells(prior)
+    vapply(seq_len(nrow(terms)), function(i) .gate_pattern_mass(prior, terms[i, ], mass), 0)
+  }
+  if (is.null(prior$total)) return(unname(p))
+  on <- open[, prior$total]
+  closed <- (1 - prior$reference[[prior$total]]) * (rowSums(terms, na.rm = TRUE) == 0)
+  unname(ifelse(is.na(on), p + closed, ifelse(on == 1, p, closed)))
+}
+
+# The sum of the masses of all cells that agree with the states of the terms
+.gate_pattern_mass <- function(prior, state, mass) {
+  known <- !is.na(state)
+  if (prior$exchangeable) {
+    free <- 0:sum(!known)
+    return(sum(choose(length(free) - 1, free) * mass[1 + sum(state[known]) + free]))
+  }
+  sum(mass[colSums(t(prior$states[, known, drop = FALSE]) != state[known]) == 0])
 }
 
 # Prior log probabilities of gate states in a model. 'open' may name some of
@@ -157,25 +174,24 @@ bt_gate_probability <- function(prior, open) {
     if (prior$total %in% joint) mass <- mass[, 1 + (open[, prior$total] == 1), drop = FALSE] else mass <- matrix(rowSums(mass), cells)
   }
   if (ncol(mass) == 1L) mass <- mass[, rep(1L, nrow(open)), drop = FALSE]
-  free <- length(prior$terms) - length(terms)
-  out + log(vapply(seq_len(nrow(open)), function(i) {
-    on <- open[i, terms] == 1
-    if (prior$exchangeable) return(sum(choose(free, 0:free)*mass[1 + sum(on) + 0:free, i]))
-    sum(mass[colSums(t(prior$states[, terms, drop = FALSE]) != on) == 0, i])
-  }, 0))
+  state <- matrix(NA_real_, nrow(open), length(prior$terms), dimnames = list(NULL, prior$terms))
+  state[, terms] <- open[, terms]
+  out + log(vapply(seq_len(nrow(open)), function(i) .gate_pattern_mass(prior, state[i, ], mass[, i]), 0))
 }
 
 # The prior of the sum of values over the open gates, given that the gates
 # 'given' are open. The offset is part of the sum unless the total is closed.
-# With more than 'cells' different sums, similar ones are averaged.
-bt_gate_sum <- function(prior, values, given = character(), offset = 0, cells = Inf) {
+# With more than 'nodes' sums between the smallest and the largest one, a
+# Gauss rule replaces them. It has the same expectation of polynomials of
+# degree 2*nodes - 1 in the logarithm of the sum.
+bt_gate_sum <- function(prior, values, given = character(), offset = 0, nodes = Inf) {
   .gate_check(prior)
   if (!is.numeric(values) || !all(prior$terms %in% names(values)) || any(!is.finite(values[prior$terms])) ||
       !is.character(given) || !all(given %in% prior$gates)) {
     .model_stop("Supply one finite value for every gate besides the total.", "BayesTools_gate_prior_error")
   }
   if (!.law_scalar(offset)) .model_stop("Supply one finite offset.", "BayesTools_gate_prior_error")
-  if (!identical(cells, Inf) && !.draw_integer(cells, 2L)) .model_stop("Use at least two cells.", "BayesTools_gate_prior_error")
+  if (!identical(nodes, Inf) && !.draw_integer(nodes, 2L)) .model_stop("Use at least two nodes.", "BayesTools_gate_prior_error")
   values <- values[prior$terms]
   condition <- setdiff(given, prior$total)
   counts <- isTRUE(prior$exchangeable)
@@ -213,15 +229,41 @@ bt_gate_sum <- function(prior, values, given = character(), offset = 0, cells = 
   order <- order(out$value)
   value <- out$value[order]
   probability <- out$mass[order]/sum(out$mass)
-  if (length(value) > cells) {
-    # Average within bins, but keep the state without any contribution.
-    from <- min(value[value != 0])
-    group <- ifelse(value == 0, 0, 1 + pmin(floor((cells - 1)*(value - from)/(max(value) - from)), cells - 2))
-    mass <- as.vector(rowsum(probability, group))
-    value <- as.vector(rowsum(value*probability, group))/mass
-    probability <- mass
+  inside <- value != 0 & value > min(value[value != 0], Inf) & value < max(value)
+  if (sum(inside) > nodes) {
+    positive <- all(value >= 0)
+    rule <- .gauss_rule(if (positive) log(value[inside]) else value[inside], probability[inside], nodes)
+    value <- c(value[!inside], if (positive) exp(rule$x) else rule$x)
+    probability <- c(probability[!inside], rule$w)
+    order <- order(value)
+    value <- value[order]
+    probability <- probability[order]
   }
   data.frame(value = value, probability = probability)
+}
+
+# The Gauss rule with n points of a discrete distribution (Lanczos)
+.gauss_rule <- function(x, w, n) {
+  center <- mean(range(x))
+  half <- diff(range(x))/2
+  z <- (x - center)/half
+  Q <- matrix(0, length(x), n)
+  a <- numeric(n)
+  b <- numeric(n - 1L)
+  q <- sqrt(w/sum(w))
+  for (j in seq_len(n)) {
+    Q[, j] <- q
+    r <- z*q
+    a[j] <- sum(q*r)
+    if (j == n) break
+    for (pass in 1:2) r <- r - Q[, seq_len(j)] %*% crossprod(Q[, seq_len(j), drop = FALSE], r)
+    b[j] <- sqrt(sum(r^2))
+    q <- drop(r)/b[j]
+  }
+  J <- diag(a, n)
+  J[cbind(seq_len(n - 1L), 2:n)] <- J[cbind(2:n, seq_len(n - 1L))] <- b
+  e <- eigen(J, symmetric = TRUE)
+  list(x = center + half*e$values, w = sum(w)*e$vectors[1L, ]^2)
 }
 
 # The prior probability that each gate has an effect
@@ -277,11 +319,11 @@ bt_gate_dilution <- function(X, groups, terms, power, always = character(), base
   project <- qr(X[, groups %in% base, drop = FALSE])
   basis <- lapply(c(terms, always), function(term) {
     part <- X[, groups == term, drop = FALSE]
-    projected <- qr(qr.resid(project, part), tol = 1e-10)
-    if (projected$rank < ncol(part)) {
+    # The rank relative to the original columns, not to their residuals
+    if (qr(cbind(X[, groups %in% base, drop = FALSE], part))$rank < project$rank + ncol(part)) {
       fail(paste0("The terms of every model span the columns of ", term, "."), "BayesTools_gate_prior_unavailable")
     }
-    qr.Q(projected)
+    qr.Q(qr(qr.resid(project, part), tol = 1e-10))
   })
   function(states) apply(states, 1L, function(open) {
     active <- c(open == 1, rep(TRUE, length(always)))

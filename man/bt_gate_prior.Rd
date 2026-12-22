@@ -14,7 +14,7 @@ bt_gate_probability(prior, open)
 
 bt_gate_inclusion(prior)
 
-bt_gate_sum(prior, values, given = character(), offset = 0, cells = Inf)
+bt_gate_sum(prior, values, given = character(), offset = 0, nodes = Inf)
 
 bt_gate_draws(prior, n)
 
@@ -27,20 +27,23 @@ inclusion keys of the model. They must equal the \code{inclusion} of the
 model that uses the prior.}
 \item{rate}{an untruncated Beta prior of one inclusion rate that all gates
 except the total share. It replaces their probabilities, which must be equal.}
-\item{total}{name of a gate that closes all others.}
+\item{total}{name of a gate that closes all others. The model must multiply the
+effects of the other gates by the coordinate of the total, as
+\code{\link{bt_r2_budget}()} does. The total cannot be a regression term.}
 \item{required}{\code{TRUE} to exclude the configuration in which all gates
 besides the total are closed.}
 \item{weight}{function of a logical matrix with one row per configuration of
 the gates besides the total. It returns the log weights that multiply their
 prior probabilities, such as \code{bt_gate_dilution()}.}
 \item{prior}{a joint prior from \code{bt_gate_prior()}.}
-\item{open}{matrix with one row per configuration and a column named by each
-gate.}
+\item{open}{matrix with one row per configuration and a column of zeros and
+ones named by each gate. Gates with a missing state are summed out.}
 \item{values}{numbers named by the gates.}
 \item{given}{names of gates that are open.}
 \item{offset}{number added to the sum when the total is open.}
-\item{cells}{the largest number of different sums other than zero and closed
-totals. Neighbouring sums are averaged to stay below it.}
+\item{nodes}{the largest number of different sums besides zero, the smallest
+and the largest one. A Gauss rule for the logarithm of the sum replaces a larger
+number, which keeps the expectation of smooth functions.}
 \item{n}{number of draws.}
 \item{X}{matrix of predictors, multiplied by the square roots of any
 observation weights.}
@@ -52,8 +55,10 @@ observation weights.}
 }
 \value{
 \code{bt_gate_prior()} returns the prior for \code{\link{bt_regression}}. Its
-elements \code{mode} and \code{configurations} are a configuration with the
-highest probability and the number of configurations with a positive one.
+elements \code{mode} and \code{configurations} are the states of the gates with
+the highest probability, from which a sampler can start, and the number of
+configurations with a positive probability. The gates that a closed total
+closes have states of their own in \code{mode}.
 
 \code{bt_gate_probability()} returns the probability of each row of
 \code{open}, \code{bt_gate_inclusion()} the probability that each gate has an

@@ -385,7 +385,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   claimed <- unlist(lapply(groups, function(g) g$nodes), use.names = FALSE)
   remaining <- sites[setdiff(names(sites), claimed)]
   continuous <- Filter(function(s) s$role == "coefficient", remaining)
-  if (isTRUE(control$blocks)) {
+  if (isTRUE(control$blocks) && length(continuous)) {
     blocks <- split(names(continuous), vapply(continuous, function(s) s$term, ""))
     for (nodes in blocks) if (length(nodes) > 1L) {
       add("FactorSlice", nodes, auto_split = TRUE)

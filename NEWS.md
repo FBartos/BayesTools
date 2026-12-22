@@ -15,6 +15,7 @@
 - Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `bt_r2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
 - Let the included terms of a `bt_r2()` budget divide the whole R-squared in proportion to their shares with `gate_action = "redistribute"`.
 - Compile `bt_r2()` budgets of fixed and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
+- Find coordinates that never moved during sampling with `bt_frozen()`.
 - Declare a shared inclusion rate, a gate that closes others or model weights for the gates of `bt_regression()` with `bt_gate_prior()`.
 - Average priors over a Normal window with `bt_smoothed_density()` and compare posterior and prior densities at a null value with `bt_density_ratio()`.
 - Add the `betaprime` prior distribution.

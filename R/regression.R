@@ -121,6 +121,9 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
       }
     }
   }
+  if (length(gate_prior$total) && gate_prior$total %in% design$terms) {
+    .model_stop("The total gate must own a coordinate that multiplies the effects of the other gates, not a coefficient.")
+  }
   # Scale predictors multiply a positive standard deviation. The intercept
   # has its own law on the natural scale, including its normalization.
   ids <- design$ids
@@ -143,7 +146,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   if (!is.null(gaussian)) {
     reduced <- .gaussian_code(gaussian, contribution, auxiliary, design)
     if (isTRUE(gaussian$likelihood$weighted) && any(vapply(priors, function(law) identical(law$family, "g"), NA))) {
-      .structured_stop("A shared g prior needs equal observation weights.")
+      .structured_stop("A shared g prior needs equal observation weights and numbers of trials.")
     }
     code <- character()
     if (!is.null(reduced$replay)) {

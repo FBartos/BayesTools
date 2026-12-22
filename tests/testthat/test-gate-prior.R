@@ -34,19 +34,45 @@ test_that("the joint prior of gates agrees with direct sums over configurations"
   }
 })
 
-test_that("many different sums are averaged", {
+test_that("a Gauss rule replaces many different sums", {
   p <- stats::setNames(seq(.2, .8, length.out = 10), letters[1:10])
   prior <- bt_gate_prior(p)
   values <- stats::setNames(sqrt(1:10 + .3), names(p))
   all <- bt_gate_sum(prior, values)
-  few <- bt_gate_sum(prior, values, cells = 40L)
+  few <- bt_gate_sum(prior, values, nodes = 10L)
   expect_gt(nrow(all), 1000)
-  expect_lte(nrow(few), 40)
-  expect_equal(few[1, ], all[1, ])   # the empty state
+  expect_identical(nrow(few), 13L)
+  expect_equal(few[c(1, 2, 13), ], all[c(1, 2, nrow(all)), ], ignore_attr = TRUE)   # the empty state and the extremes
+  expect_true(all(few$probability > 0))
   expect_equal(sum(few$probability), 1)
-  expect_equal(sum(few$value * few$probability), sum(all$value * all$probability))
   smooth <- function(x) sum(x$probability * stats::pbeta(.4, 1 + x$value, 5))
-  expect_equal(smooth(few), smooth(all), tolerance = .01)
+  expect_equal(smooth(few), smooth(all), tolerance = 1e-6)
+  signed <- bt_gate_sum(prior, values - 2, nodes = 10L)
+  expect_false(is.unsorted(signed$value))
+  expect_equal(sum(signed$value * signed$probability), sum((values - 2) * p))
+
+  # Concentrations that differ by two orders of magnitude
+  alpha <- stats::setNames(c(.1, .15, .23, .31, .52, .81, 40), letters[1:7])
+  prior <- bt_gate_prior(stats::setNames(rep(.25, 7), names(alpha)))
+  for (q in c(.001, .01, .3)) {
+    law <- function(x) sum(x$probability * ifelse(x$value == 0, 1, stats::pbeta(q, x$value, 30)))
+    expect_equal(law(bt_gate_sum(prior, alpha, nodes = 20L)), law(bt_gate_sum(prior, alpha)), tolerance = 1e-4)
+  }
+})
+
+test_that("missing states of the gates are summed out", {
+  p <- c(a = .3, b = .5, c = .8, t = .4)
+  states <- as.matrix(expand.grid(a = 0:1, b = 0:1, c = 0:1, t = 0:1))
+  pattern <- as.matrix(expand.grid(a = c(0, 1, NA), b = c(0, NA), c = c(1, NA), t = c(0, 1, NA)))
+  weighted <- bt_gate_prior(p, total = "t", weight = function(open) rowSums(open))
+  shared <- bt_gate_prior(replace(p, 1:3, .5), rate = prior("beta", list(1, 1)), total = "t", required = TRUE)
+  for (prior in list(bt_gate_prior(p, total = "t"), weighted, shared)) {
+    all <- bt_gate_probability(prior, states)
+    expect_equal(sum(all), 1)
+    expected <- apply(pattern, 1, function(on) sum(all[colSums(t(states) != on, na.rm = TRUE) == 0]))
+    expect_equal(bt_gate_probability(prior, pattern), unname(expected))
+  }
+  expect_error(bt_gate_probability(shared, replace(states, 1, 2)), "zero, one and NA", class = "BayesTools_gate_prior_error")
 })
 
 test_that("gate priors are checked against their request and model", {
@@ -87,6 +113,8 @@ test_that("dilution is the determinant of the correlations of the included terms
   X[, 3] <- 2 * X[, 2]
   weight <- bt_gate_dilution(X, c("1", "a", "b", "c"), c("a", "b", "c"), power = 1, base = "1")
   expect_equal(weight(states) == -Inf, unname(states[, "a"] & states[, "b"]))
+  expect_error(bt_gate_dilution(X, c("1", "a", "b", "c"), c("b", "c"), power = 1, base = c("1", "a")), "span the columns of b",
+               class = "BayesTools_gate_prior_unavailable")
 })
 
 test_that("models with a shared inclusion rate agree with enumeration", {
@@ -156,4 +184,27 @@ test_that("evidence and contrast laws use the joint prior of the gates", {
   difference <- stats::setNames(c(1, -1), design$ids[2:3])
   expect_equal(bt_linear_probability(model, difference, 0, conditional = FALSE)$atom, 1 / 6)
   expect_equal(bt_linear_probability(model, difference, .5, conditional = TRUE)$below, stats::pnorm(1))
+})
+
+test_that("evidence covers the configurations that a joint prior admits", {
+  skip_if_not_installed("rjags")
+  data <- as.data.frame(sapply(1:9, function(j) stats::qnorm(((j * 1:40 * .618) %% 1) * .98 + .01)))
+  y <- .4 * data$V1 + sin(1:40)
+  design <- bt_design(~ ., data, scale = FALSE)
+  joint <- bt_gate_prior(stats::setNames(rep(.5, 9), design$terms[-1]), weight = function(open) ifelse(rowSums(open) < 2, 0, -Inf))
+  model <- function(total = NULL) bt_regression(design, character(), list(),
+    stats::setNames(c(list(prior("point", list(0))), rep(list(prior("normal", list(0, .5))), 9)), design$ids),
+    stats::setNames(rep(list(prior("point", list(0))), 9), design$ids[-1]), gate_prior = if (is.null(total)) joint else total,
+    gaussian = list(likelihood = bt_gaussian(design, y), sd = "1"))
+  bridge <- bt_bridge(bt_fit(model(), chains = 2, sample = 5000, burnin = 500, adapt = 500, seed = 2, silent = TRUE,
+                             samplers = list(gaussian = bt_gaussian_sampler(model()))), seed = 1)
+  gain <- vapply(1:9, function(j) -log1p(sum(data[[j]]^2) / 4) / 2 + sum(data[[j]] * y)^2 / (4 + sum(data[[j]]^2)) / 2, 0)
+  exact <- log(mean(exp(c(0, gain)))) - 20 * log(2 * pi) - sum(y^2) / 2
+  expect_equal(bridge$n_states_declared, 10)
+  expect_true(bridge$usable_evidence)
+  expect_lt(abs(bridge$logml - exact), .05)
+
+  # A regression does not close its terms with a total gate.
+  closing <- bt_gate_prior(stats::setNames(rep(.5, 9), design$terms[-1]), total = "V9")
+  expect_error(model(closing), "must own a coordinate that multiplies", class = "bt_error")
 })

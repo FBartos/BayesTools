@@ -645,15 +645,18 @@ inline double log_parts(const Prior& prior, const State& s) {
   return answer + (prior.a - prior.total_shape)*std::log(total) - (prior.a + prior.b)*std::log1p(total);
 }
 
-// Slice step with stepping out for a density of one real coordinate.
+// Slice step with stepping out for a density of one real coordinate. The
+// steps are divided between the two sides at random before the expansion,
+// which keeps the step reversible when they run out (Neal, 2003).
 template<class Density, class RNG>
 double slice(Density&& density, double x, double width, RNG& rng) {
   const double start = density(x);
   if (!std::isfinite(start)) throw std::domain_error("Undefined density of a scale.");
   const double level = start - rng.exponential();
   double lo = x - width*rng.uniform(), hi = lo + width;
-  for (int i = 0; i < 100 && density(lo) > level; ++i) lo -= width;
-  for (int i = 0; i < 100 && density(hi) > level; ++i) hi += width;
+  const int left = static_cast<int>(200.*rng.uniform()), right = 199 - left;
+  for (int i = 0; i < left && density(lo) > level; ++i) lo -= width;
+  for (int i = 0; i < right && density(hi) > level; ++i) hi += width;
   for (int i = 0; i < 1000; ++i) {
     const double proposal = lo + (hi - lo)*rng.uniform();
     if (density(proposal) >= level) return proposal;

@@ -285,20 +285,35 @@ test_that("mutually exclusive terms exchange their places", {
   design <- bt_design(~ x + z, d, scale = FALSE)
   zero <- prior("point", list(0))
   normal <- prior("normal", list(0, 1))
-  mass <- c(.01, .5, .49, 0)
-  weight <- function(open) log(mass[1 + open %*% 1:2])
-  model <- bt_regression(design, character(), list(), stats::setNames(list(normal, normal, normal), design$ids),
-    nulls = stats::setNames(list(zero, zero), design$ids[-1]), gate_prior = bt_gate_prior(c(x = .5, z = .5), weight = weight),
-    gaussian = list(likelihood = bt_gaussian(design, y), sd = "1"))
-  fit <- bt_fit(model, chains = 1, sample = 10000, burnin = 500, adapt = 500, seed = 5, silent = TRUE,
-                samplers = list(gaussian = bt_gaussian_sampler(model)))
-  open <- fit$events[, c("x", "z")]
-  exact <- mass * c(1, exp(c(sum(y * d$x), sum(y * d$z))^2 / 42) / sqrt(21), 0)
-  state <- outer(drop(open %*% 1:2), 0:2, "==")
-  batch <- rowsum(1 * state, rep(1:40, each = 250)) / 250
-  expect_lt(max(abs(colMeans(state) - (exact / sum(exact))[1:3]) / (apply(batch, 2, stats::sd) / sqrt(40) + 1e-4)), 4.5)
-  # Without the empty model the terms alternate directly.
-  expect_gt(mean(state[-1, 2] & state[-10000, 3]), .01)
+  # The models without, with either and with both terms. In the second prior
+  # the empty model, through which single changes would lead, is impossible.
+  for (mass in list(c(.01, .5, .49, 0), c(0, .35, .6, .05))) {
+    weight <- function(open) log(mass[1 + open %*% 1:2])
+    model <- bt_regression(design, character(), list(), stats::setNames(list(normal, normal, normal), design$ids),
+      nulls = stats::setNames(list(zero, zero), design$ids[-1]), gate_prior = bt_gate_prior(c(x = .5, z = .5), weight = weight),
+      gaussian = list(likelihood = bt_gaussian(design, y), sd = "1"))
+    fit <- bt_fit(model, chains = 1, sample = 10000, burnin = 500, adapt = 500, seed = 5, silent = TRUE,
+                  samplers = list(gaussian = bt_gaussian_sampler(model)))
+    open <- fit$events[, c("x", "z")]
+    gain <- exp(c(sum(y * d$x), sum(y * d$z))^2 / 42) / sqrt(21)
+    exact <- mass * c(1, gain, prod(gain))
+    state <- outer(drop(open %*% 1:2), 0:3, "==")
+    batch <- rowsum(1 * state, rep(1:40, each = 250)) / 250
+    expect_lt(max(abs(colMeans(state) - exact / sum(exact)) / (apply(batch, 2, stats::sd) / sqrt(40) + 1e-4)), 4.5)
+    expect_gt(mean(state[-1, 2] & state[-10000, 3]), .01)
+  }
+})
+
+test_that("a mixture as the only unknown quantity can be sampled", {
+  skip_if_not_installed("rjags")
+  d <- data.frame(x = rep(c(-1, 1), 10))
+  design <- bt_design(~ x, d, scale = FALSE)
+  model <- bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = .2 * d$x),
+    stats::setNames(list(prior("point", list(0)), bt_mixture(list(prior("point", list(0)), prior("normal", list(0, 1))))), design$ids))
+  fit <- bt_fit(model, chains = 2, sample = 4000, burnin = 500, adapt = 500, seed = 1, silent = TRUE, samplers = list(blocks = TRUE))
+  # The Bayes factor of the Normal component is exp(4^2 / 42) / sqrt(21).
+  slab <- exp(16 / 42) / sqrt(21)
+  expect_lt(abs(mean(as.matrix(fit$population)[, design$ids[2]] != 0) - slab / (1 + slab)), .03)
 })
 
 test_that("binomial coefficients with t priors join the sampler", {

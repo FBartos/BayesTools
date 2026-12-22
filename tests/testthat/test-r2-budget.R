@@ -81,7 +81,9 @@ test_that("the prior laws of a budget describe its compiled quantities", {
     remove = list(bt_r2(inclusion = half, concentration = concentration)),
     total = list(bt_r2(inclusion = .5, total_inclusion = .8)),
     redistribute = list(bt_r2(inclusion = half, concentration = concentration, gate_action = "redistribute")),
-    absent = list(bt_r2(concentration = c(concentration, w = 1)), c(x = 1, f = 0)))
+    absent = list(bt_r2(concentration = c(concentration, w = 1)), c(x = 1, f = 0)),
+    many = list(bt_r2(inclusion = .3, concentration = c(concentration, a = 9, b = 30))),
+    slopes = list(bt_r2(inclusion = half, share = prior("point", list(0)))))
   for (case in cases) {
     case <- do.call(budget_model, if (length(case) > 1) list(case[[1]], terms = case[[2]]) else case)
     set.seed(2)
@@ -92,6 +94,7 @@ test_that("the prior laws of a budget describe its compiled quantities", {
     explained <- rowSums(variance)
     row <- function(...) match(c(...), leaves$label)
     for (i in list(row("x"), row("1 | g"), row("x | g"), row("x", "x | g"), row("1 | g", "1 | h"), seq_len(nrow(leaves)))) {
+      if (all(leaves$probability[i] == 0)) next
       close(rowSums(variance[, i, drop = FALSE]) / (1 + explained), law(i))
     }
     # The gates act on the SDs and the coefficients of the model.
@@ -107,6 +110,100 @@ test_that("the prior laws of a budget describe its compiled quantities", {
       expect_equal(law(quantity = "coefficient", weights = contrast, conditional = TRUE)(at)$below, c(.2, .8), tolerance = .03)
     }
   }
+})
+
+test_that("a fixed total fixes the quantities of some configurations", {
+  point <- function(x) prior("point", list(x))
+  for (action in c("remove", "redistribute")) for (share in list(point(.3), prior("beta", list(1, 1)))) {
+    r2 <- bt_r2(total = point(.4), share = share, gate_action = action, inclusion = .5)
+    case <- budget_model(r2, terms = c(x = .5, f = .5))
+    leaves <- case$budget$leaves
+    states <- as.matrix(expand.grid(rep(list(c(TRUE, FALSE)), 5)))
+    colnames(states) <- leaves$id
+    set.seed(3)
+    # The values of every quantity under the prior in every configuration
+    prior <- case$model
+    draws <- lapply(seq_len(nrow(states)), function(i) {
+      x <- vapply(names(prior$priors), function(id) if (id == "sigma") rep(1, 5) else bt_rng(prior$priors[[id]], 5), numeric(5))
+      for (id in colnames(states)[!states[i, ]]) x[, prior$groups[colnames(x)] %in% id | colnames(x) == id] <- 0
+      values <- bt_program_values(case$program, x, case$design)
+      variance <- vapply(leaves$amount, function(id) values[[id]], numeric(5)) * rep(states[i, ], each = 5)
+      list(variance = variance, b = values[[case$coefficients[2]]], b2 = values[[case$coefficients[3]]])
+    })
+    fixed <- function(f) vapply(draws, function(d) { v <- abs(f(d)); diff(range(v)) < 1e-10 }, NA)
+    atoms <- function(...) bt_r2_atoms(case$model, case$budget, states, ...)
+    for (i in list(1L, 3L, 4L, c(1L, 4L), 1:5)) {
+      expect_identical(unname(atoms(i)), fixed(function(d) rowSums(d$variance[, i, drop = FALSE]) / (1 + rowSums(d$variance))))
+    }
+    expect_identical(unname(atoms(4L, "sd")), fixed(function(d) d$variance[, 4]))
+    weights <- stats::setNames(1, case$design$ids[2])
+    expect_identical(unname(atoms(quantity = "coefficient", weights = weights)), fixed(function(d) d$b))
+    weights <- stats::setNames(1, case$design$ids[3])
+    expect_identical(unname(atoms(quantity = "coefficient", weights = weights)), fixed(function(d) d$b2))
+  }
+  case <- budget_model(bt_r2(inclusion = .5), terms = c(x = .5, f = .5))
+  states <- rbind(TRUE, c(FALSE, rep(TRUE, 4)))
+  colnames(states) <- case$budget$leaves$id
+  expect_identical(unname(bt_r2_atoms(case$model, case$budget, states, 1L)), c(FALSE, TRUE))
+})
+
+test_that("sparse budgets reach every part of their range", {
+  skip_if_not_installed("rjags")
+  d <- data.frame(x = rep(c(-1, 1), 10), z = rep(c(-1, -1, 1, 1), 5), g = rep(1:5, each = 4))
+  fit <- function(formula, y, r2, blocks = list()) {
+    design <- bt_design(formula, d, scale = FALSE)
+    p <- bt_program(list(sd = prior("point", list(1))))
+    terms <- setdiff(design$terms, "intercept")
+    budget <- bt_r2_budget(p, r2, design, stats::setNames(rep(1, length(terms)), terms), blocks)
+    beta <- c(p$define("0"), vapply(terms, function(term) bt_r2_coefficients(p, budget, term), ""))
+    p$primitive("intercept", prior("point", list(0)))
+    gaussian <- list(coefficients = beta, sd = "1", likelihood = bt_gaussian(design, y, random = if (length(blocks))
+      list(g = list(Z = matrix(d$x), group = d$g)) else list()))
+    if (length(blocks)) gaussian$loadings <- list(g = matrix(p$define(paste0("sqrt(", budget$leaves$variance[2], ")"))))
+    model <- bt_regression(design, bt_program_code(p), list(), p$priors, gaussian = gaussian)
+    sampler <- bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budget, if (length(blocks)) list(NULL, 1L) else list(NULL, NULL)[seq_along(terms)]))
+    out <- bt_fit(model, chains = 2, sample = 10000, burnin = 1000, adapt = 1000, seed = 1, silent = TRUE, samplers = list(gaussian = sampler))
+    values <- bt_program_values(p, as.matrix(out$population), design)
+    list(total = as.matrix(out$population)[, "budgetTotal"], shares = vapply(budget$leaves$share, function(id) values[[id]], numeric(20000)))
+  }
+  error <- function(x) apply(rowsum(as.matrix(x), rep(1:40, each = 500)) / 500, 2, stats::sd) / sqrt(40)
+
+  # A strong signal needs totals near one.
+  sparse <- prior("beta", list(.4, .4))
+  r <- fit(~ x, 2 * d$x, bt_r2(total = sparse))$total
+  logit <- seq(-20, 20, .001)
+  b <- exp(logit / 2)
+  height <- exp(.4 * logit - .8 * log1p(exp(logit))) * (exp(-10 * (b - 2)^2) + exp(-10 * (b + 2)^2))
+  exact <- c(sum(stats::plogis(logit) * height), sum(height[logit > 1])) / sum(height)
+  values <- cbind(r, r > stats::plogis(1))
+  expect_lt(max(abs(colMeans(values) - exact) / error(values)), 4.5)
+
+  # Without a signal the shares keep their prior.
+  for (case in list(fit(~ x + z, 0 * d$x, bt_r2(concentration = .1)),
+                    fit(~ x, 0 * d$x, bt_r2(share = prior("beta", list(.3, .3))), list(g = "x")))) {
+    expect_equal(rowSums(case$shares), rep(1, 20000))
+    expect_gt(min(case$shares), 0)
+  }
+  shares <- fit(~ x + z, 0 * d$x, bt_r2(concentration = .1))$shares[, 1]
+  values <- cbind(shares, (shares - .5)^2, shares < .01)
+  exact <- c(.5, .25 / 1.2, stats::pbeta(.01, .1, .1))
+  expect_lt(max(abs(colMeans(values) - exact) / error(values)), 4.5)
+})
+
+test_that("a coordinate that never moves is found on its sampling scale", {
+  skip_if_not_installed("rjags")
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1)))
+  model <- bt_model("model { y ~ dnorm(mu, 1) }", list(y = 1), list(mu = prior("normal", list(0, 1)), share = prior("beta", list(.3, .3))))
+  fit <- bt_fit(model, chains = 2, sample = 200, burnin = 100, adapt = 100, seed = 1, silent = TRUE)
+  frozen <- function(nodes) {
+    execution <- fit$execution
+    execution$chains <- lapply(execution$chains, function(chain) { chain[, nodes] <- .4; chain })
+    bt_frozen(.bind_fit(fit$model, execution, 1L))
+  }
+  expect_length(bt_frozen(fit), 0)
+  expect_identical(frozen(model$bindings[["mu"]]), "mu")
+  expect_length(frozen(model$bindings[["share"]]), 0)
+  expect_identical(frozen(model$logit_nodes[["share"]]), "share")
 })
 
 test_that("the compiled budget joins the sampler", {

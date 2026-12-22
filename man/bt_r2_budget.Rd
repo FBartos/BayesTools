@@ -4,6 +4,7 @@
 \alias{bt_r2_gate_prior}
 \alias{bt_r2_sampler}
 \alias{bt_r2_states}
+\alias{bt_r2_atoms}
 \alias{bt_r2_law}
 \title{Compile an R-squared budget}
 \usage{
@@ -19,6 +20,9 @@ bt_r2_sampler(model, budget,
 
 bt_r2_states(budget, events)
 
+bt_r2_atoms(model, budget, events, leaves = seq_len(nrow(budget$leaves)),
+  quantity = "r2", weights = NULL)
+
 bt_r2_law(model, budget, leaves = seq_len(nrow(budget$leaves)),
   quantity = "r2", conditional = FALSE, weights = NULL, scale = 1,
   shares = list(), draws = 50000L)
@@ -32,8 +36,8 @@ by the terms of the design. A term with probability zero keeps its share.}
 \item{blocks}{named list with the terms that have random slopes in each
 random-effect block. \code{"random_intercept"} denotes random intercepts.}
 \item{weights}{optional observation weights of the predictors' variances. For
-\code{bt_r2_law()}, the weights of a contrast of the coefficients of one term,
-named by the design.}
+\code{bt_r2_law()} and \code{bt_r2_atoms()}, the weights of a contrast of the
+coefficients of one term, named by the design.}
 \item{budget}{the result of \code{bt_r2_budget()}.}
 \item{term}{name of a term with a fixed effect.}
 \item{scale}{the residual SD as a number or the name of a node. For
@@ -70,6 +74,9 @@ and \code{variance} is zero when it is excluded, both in units of the residual
 variance. The variance of a random slope divided by the mean square of its
 predictor is the squared SD of the slope.
 
+A \code{share} fixed at zero or one leaves one part of a term without variance.
+This part is excluded from the model.
+
 A declaration with \code{gate_action = "redistribute"} divides the whole budget
 among the included leaves in proportion to their shares.
 
@@ -85,11 +92,14 @@ names of the coefficients, \code{bt_r2_gate_prior()} a
 \code{\link{bt_gate_prior}()} or \code{NULL} without gates,
 \code{bt_r2_sampler()} a sampler declaration or \code{NULL} for a budget that the
 joint sampler does not cover, and \code{bt_r2_states()} a logical matrix that
-states which leaves each draw includes.
+states which leaves each draw includes. \code{bt_r2_atoms()} states for each draw
+whether its gates fix the quantity, at zero or, with a fixed total, at another
+value.
 
 \code{bt_r2_law()} returns a function of thresholds with the value of
-\code{\link{bt_r2_probability}()}. Coefficients and SDs are in units of the
-residual SD.
+\code{\link{bt_r2_probability}()}. Its attribute \code{breaks} contains the points
+where the density can have a jump or a pole. Coefficients and SDs are in units of
+the residual SD.
 
 Invalid declarations raise a \code{BayesTools_r2_error}, and valid ones without
 an implementation a \code{BayesTools_r2_unavailable}.

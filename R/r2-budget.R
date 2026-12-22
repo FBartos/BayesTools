@@ -36,6 +36,12 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   if (!length(units)) .r2_stop("No terms remain for the variance budget.")
   terms <- c(terms, stats::setNames(numeric(length(absent)), absent))
   leaves <- .r2_leaves(r2, terms, blocks)
+  # A share fixed at zero or one leaves one part of a term without variance.
+  # This part is excluded and the other one has no split.
+  split <- intersect(leaves$unit[is.na(leaves$block)], leaves$unit[!is.na(leaves$block)])
+  leaves$empty <- leaves$unit %in% split & r2$share$distribution == "point" & ifelse(is.na(leaves$block), r2$share$lower == 0, r2$share$lower == 1)
+  leaves$probability[leaves$empty] <- 0
+  terms <- stats::setNames(leaves$probability[is.na(leaves$block)], names(terms))
   gated <- leaves$probability > 0 & leaves$probability < 1
   redistribute <- identical(r2$gate_action, "redistribute") && any(leaves$probability < 1)
   columns <- lapply(stats::setNames(nm = names(terms)), function(unit) which(design$terms == unit))
@@ -46,7 +52,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   alpha <- if (r2$kernel == "exact") by_term else by_term * lengths(columns)[units]
   total <- program$primitive("budgetTotal", r2$total, if (is.null(r2$total_inclusion)) 1 else bt_gate_mean(r2$total_inclusion),
                              if ("R2" %in% units) "R2{total}" else "R2")
-  amounts <- any(gated)
+  amounts <- any(gated) || .sparse_partition(alpha)
   parts <- program$partition(units, unname(alpha), "amount", amounts)
   # The independent shares of every leaf within its unit, for its prior law
   shares <- vector("list", nrow(leaves))
@@ -55,8 +61,8 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     unit <- units[j]
     keys <- names(blocks)[vapply(blocks, function(x) unit %in% x, NA)]
     fixed <- unit %in% names(terms)
-    lambda <- if (fixed) "1" else "0"
-    split <- fixed && length(keys) > 0L
+    lambda <- if (!fixed || any(leaves$empty & leaves$unit == unit & is.na(leaves$block))) "0" else "1"
+    split <- fixed && length(keys) && !any(leaves$empty & leaves$unit == unit)
     if (split) lambda <- splits[[unit]] <- program$primitive(paste0("fixedShare", j), r2$share)
     if (fixed) {
       i <- which(leaves$unit == unit & is.na(leaves$block))
@@ -64,6 +70,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
       leaves$share[i] <- program$define(paste(parts[j], "*", lambda))
     }
     if (!length(keys)) next
+    if (any(leaves$empty & leaves$unit == unit & !is.na(leaves$block))) lambda <- "1"
     fractions <- program$partition(keys, rep(1, length(keys)), paste0("weight", j, "x"))
     for (key in keys) {
       i <- which(leaves$unit == unit & leaves$block %in% key)
@@ -222,8 +229,8 @@ bt_r2_sampler <- function(model, budget, loadings = vector("list", nrow(budget$l
   if (budget$kernel != "exact" || !all(vapply(c(budget$total, unname(budget$splits)), direct, NA))) return(NULL)
   leaves <- budget$leaves
   units <- lapply(budget$units, function(unit) {
-    fixed <- which(leaves$unit == unit & is.na(leaves$block))
-    random <- which(leaves$unit == unit & !is.na(leaves$block))
+    fixed <- which(leaves$unit == unit & is.na(leaves$block) & !leaves$empty)
+    random <- which(leaves$unit == unit & !is.na(leaves$block) & !leaves$empty)
     out <- list()
     if (unit %in% names(budget$splits)) out$share <- budget$splits[[unit]]
     if (length(fixed)) {
@@ -295,7 +302,13 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   table <- budget$leaves
   if (!length(leaves) || !all(leaves %in% seq_len(nrow(table)))) .r2_stop("Select leaves of the budget.")
   if (all(table$probability[leaves] == 0)) .r2_unavailable(paste(table$label[leaves], collapse = ", "), " is excluded from the model.")
+  leaves <- leaves[!table$empty[leaves]]
   law <- model$priors[[budget$total]]
+  # A bound of the total is one of the quantity.
+  breaks <- unique(c(0, law$lower, law$upper))
+  if (quantity != "r2") breaks <- scale * sqrt(breaks[breaks < 1] / (1 - breaks[breaks < 1]))
+  if (quantity == "coefficient") breaks <- unique(c(-breaks, breaks))
+  marked <- function(law) structure(law, breaks = breaks)
   joint <- model$gate_prior
   ids <- intersect(c(table$id, budget$total), names(model$gates))
   if (is.null(joint) && length(ids)) joint <- bt_gate_prior(model$inclusion[ids], total = if (budget$total %in% ids) budget$total)
@@ -305,39 +318,41 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (length(unit) > 1L && !whole) .r2_unavailable("Select one term or the whole budget.")
   if (whole && quantity == "r2" && budget$redistribute) {
     # The included leaves divide the whole, whatever their shares are.
-    closed <- if (conditional || is.null(joint)) 0 else if (budget$total %in% joint$gates) 1 - joint$reference[[budget$total]] else
-      if (any(table$probability == 1)) 0 else
-        bt_gate_probability(joint, matrix(0, 1L, length(joint$gates), dimnames = list(NULL, joint$gates)))
-    return(.atom_mixture(function(at) bt_law_probability(law, at), 1 - closed))
+    return(marked(.atom_mixture(function(at) bt_law_probability(law, at), if (conditional) 1 else .r2_included(budget, joint, leaves))))
   }
   whole <- whole && length(unit) > 1L
   varies <- realized || budget$redistribute
   # Leaves of one unit that are not all included together have separate gates.
-  partial <- varies && any(vapply(split(table$probability, table$unit), function(q) length(q) > 1L && !(all(q == 1) || all(q == 0)), NA))
+  own <- split(table$probability[!table$empty], table$unit[!table$empty])
+  partial <- varies && any(vapply(own, function(q) length(q) > 1L && !(all(q == 1) || all(q == 0)), NA))
   if (partial) {
     share <- .r2_share_draws(budget, joint, draws)
     retained <- rowSums(share)
     within <- c(shares, if (dimension > 1L && budget$kernel == "exact") .share_law(1/2, (dimension - 1)/2))
     share <- rowSums(share[, leaves, drop = FALSE]) * Reduce(`*`, lapply(within, bt_rng, n = draws), 1)
     if (!realized) share <- share / ifelse(retained > 0, retained, 1)
-    keep <- if (conditional) share > 0 else rep(TRUE, draws)
+    keep <- share > 0
     if (sum(keep) < 2L) .r2_unavailable("No prior draws satisfy the conditioning event.")
+    mass <- if (conditional) 1 else .r2_included(budget, joint, leaves)
     if (quantity != "coefficient") {
-      return(function(at) bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale))
+      return(marked(.atom_mixture(function(at) {
+        bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale)
+      }, mass)))
     }
-    return(function(at) {
+    return(marked(.atom_mixture(function(at) {
       out <- bt_r2_average(law, abs(at), share[keep], quantity = "sd", scale = scale)
       tail <- out$above / 2
+      atom <- ifelse(at == 0, out$atom, out$atom / 2)
       density <- ifelse(at == 0 & dimension > 1L, NA, out$density / 2)
-      list(density = density, below = ifelse(at > 0, 1 - tail, tail), above = ifelse(at < 0, 1 - tail, tail),
-           atom = out$atom, error = out$error / 2)
-    })
+      list(density = density, below = ifelse(at > 0, 1 - tail - atom, tail), above = ifelse(at < 0, 1 - tail - atom, tail),
+           atom = atom, error = out$error / 2)
+    }, mass)))
   }
   alpha <- if (whole) 0 else budget$alpha[[unit]]
   total <- signif(sum(budget$alpha), 12)
   open <- if (varies) .r2_open_shapes(budget, joint, if (!whole) leaves[1L]) else data.frame(value = total - alpha, probability = 1)
   # Several leaves of a unit are all of them, or its random part.
-  if (!whole && length(leaves) < sum(table$unit == unit)) {
+  if (!whole && length(leaves) < sum(table$unit == unit & !table$empty)) {
     own <- budget$shares[[leaves[1L]]]
     shares <- c(if (length(leaves) == 1L) own else own[seq_len(unit %in% names(budget$splits))], shares)
   }
@@ -347,7 +362,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   mass <- if (whole) sum(open$probability[open$value > 0]) else if (length(gates)) bt_gate_inclusion(joint)[[gates[1L]]] else 1
   if (whole) open <- open[open$value > 0, ]
   if (!nrow(open)) .r2_unavailable("No prior component includes the budget.")
-  .atom_mixture(function(at) {
+  marked(.atom_mixture(function(at) {
     parts <- lapply(open$value, function(rest) {
       sum <- signif(alpha + rest, 12)
       bt_r2_probability(law, at, c(if (!whole) .share_law(alpha, signif(rest, 12)), shares), quantity = quantity, scale = scale,
@@ -357,7 +372,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     lapply(stats::setNames(nm = names(parts[[1L]])), function(field) {
       Reduce(`+`, Map(function(part, p) p * part[[field]], parts, open$probability)) / sum(open$probability)
     })
-  }, if (conditional) 1 else mass)
+  }, if (conditional) 1 else mass))
 }
 
 # A contrast of the coefficients of one term: its leaf, its scale given the
@@ -384,16 +399,18 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
 
 # The prior of the summed concentration of the included units. With 'leaf'
 # this is the sum over the other units given the inclusion of this one.
-.r2_open_shapes <- function(budget, joint, leaf = NULL, cells = 40L) {
-  leaves <- budget$leaves
+.r2_open_shapes <- function(budget, joint, leaf = NULL) {
+  if (!is.null(leaf)) leaf <- budget$leaves$id[leaf]
+  leaves <- budget$leaves[!budget$leaves$empty, ]
+  if (!is.null(leaf)) leaf <- match(leaf, leaves$id)
   alpha <- stats::setNames(budget$alpha[leaves$unit], leaves$id)
   alpha[duplicated(leaves$unit)] <- 0
   if (!is.null(leaf)) alpha[leaves$unit == leaves$unit[leaf]] <- 0
   always <- sum(alpha[leaves$probability == 1])
   if (is.null(joint)) return(data.frame(value = always, probability = 1))
   given <- if (!is.null(leaf)) intersect(c(leaves$id[leaf], budget$total), joint$gates)
-  # The laws are smooth in the sum, so that similar sums can be averaged.
-  bt_gate_sum(joint, alpha, as.character(given), offset = always, cells = cells)
+  # The laws are smooth in the sum, so that few of its values suffice.
+  bt_gate_sum(joint, alpha, as.character(given), offset = always, nodes = 20L)
 }
 
 # Prior draws of the shares of the leaves, zero where a leaf is closed
@@ -417,9 +434,71 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (is.null(joint)) unit * rep(leaves$probability > 0, each = n) else unit * bt_r2_states(budget, bt_gate_draws(joint, n))
 }
 
+# Whether each configuration of the gates fixes a quantity of the budget. A
+# closed quantity is zero. A fixed total also fixes the quantity when the
+# included leaves have fixed shares of it, for example when the only included
+# term has the whole total.
+bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leaves)), quantity = "r2", weights = NULL) {
+  dimension <- 1L
+  if (quantity == "coefficient") {
+    contrast <- .r2_contrast(budget, weights)
+    leaves <- contrast$leaf
+    dimension <- contrast$dimension
+  }
+  states <- bt_r2_states(budget, events)
+  closed <- rowSums(states[, leaves, drop = FALSE]) == 0
+  law <- model$priors[[budget$total]]
+  if (law$distribution != "point" || (quantity == "coefficient" && (dimension > 1L || budget$kernel != "exact"))) return(closed)
+  table <- budget$leaves
+  split <- budget$declaration$share
+  # The fraction of a unit's variance in some of its leaves, NA when it varies
+  fraction <- function(on, own) {
+    if (!any(on)) return(0)
+    if (all(on)) return(1)
+    fixed <- is.na(table$block[own])
+    if (!any(fixed)) return(NA)
+    random <- on[!fixed]
+    if (split$distribution != "point" || (any(random) && !all(random))) return(NA)
+    (if (on[fixed]) split$lower else 0) + (if (all(random)) 1 - split$lower else 0)
+  }
+  fractions <- function(on) vapply(budget$units, function(unit) {
+    own <- which(table$unit == unit & !table$empty)
+    if (length(own)) fraction(on[own], own) else 0
+  }, 0)
+  constant <- function(x) !anyNA(x) && diff(range(x)) <= 1e-12
+  key <- apply(states, 1L, function(on) paste(which(on), collapse = " "))
+  first <- which(!duplicated(key))
+  fixed <- vapply(first, function(i) {
+    open <- states[i, ]
+    selected <- open & seq_along(open) %in% leaves
+    if (budget$redistribute) {
+      if (all(selected == open)) return(TRUE)
+      whole <- fractions(open)
+      part <- fractions(selected)
+      if (anyNA(whole) || anyNA(part)) return(FALSE)
+      return(constant((part/whole)[whole > 0]))
+    }
+    constant(fractions(selected)) && (quantity != "r2" || constant(fractions(open)))
+  }, NA)
+  closed | fixed[match(key, key[first])]
+}
+
+# The prior probability that a model includes any of the leaves
+.r2_included <- function(budget, joint, leaves) {
+  table <- budget$leaves[leaves, ]
+  if (is.null(joint)) return(1)
+  if (any(table$probability == 1)) return(if (budget$total %in% joint$gates) joint$reference[[budget$total]] else 1)
+  closed <- matrix(NA_real_, 1L, length(joint$gates), dimnames = list(NULL, joint$gates))
+  closed[, table$id[table$probability > 0]] <- 0
+  1 - bt_gate_probability(joint, closed)
+}
+
 # The mixture of a law with the given probability and an atom at zero
 .atom_mixture <- function(law, mass) {
   if (mass == 1) return(law)
-  zero <- prior("point", list(0))
-  function(at) Map(function(a, b) mass * a + (1 - mass) * b, law(at), bt_law_probability(zero, at))
+  function(at) {
+    out <- law(at)
+    zero <- c(bt_law_probability(prior("point", list(0)), at), list(error = 0))
+    Map(function(a, b) mass * a + (1 - mass) * b, out, zero[names(out)])
+  }
 }

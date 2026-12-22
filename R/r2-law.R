@@ -188,11 +188,18 @@
     last <- bt_law_probability(shares[[1L]]$law, pmin(exp(x), 1))
     last$log_density <- ifelse(x < 0, log(last$density), -Inf)
   } else {
-    expand_shares(shares, list(if (realized) { if (total$point) 0 else ends(total) } else ends(total, TRUE)))
+    largest <- if (!realized) ends(total, TRUE) else if (!total$point) ends(total) else {
+      # The ends of the realized total relative to r
+      s <- c(retained$law$lower, retained$law$upper)
+      s <- s[s > 0]
+      log(s) - log1p(-total$value * (1 - s))
+    }
+    expand_shares(shares, list(largest))
     if (realized) {
       # The realized value is below y when r / (1 - r) < y / (1 - y) / S.
       open <- x < 0
       below <- below + add(weight * !open)
+      if (!any(open)) return(list(density = numeric(n), below = below))
       top <- if (total$point) total$value else 1
       rest <- log1p(-top * exp(x[open]))
       x <- x[open] - rest
@@ -309,7 +316,16 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
   span <- max(0, -log(x[x > 0]))
   total <- .share_factor(total, span)
   shares <- lapply(shares, .share_factor, span)
-  zero <- (total$point && total$value == 0) || any(vapply(shares, function(s) s$point && s$value == 0, NA))
+  if (!is.null(retained)) {
+    if (quantity != "r2") .ordinate_error("Only the realized R-squared depends on the retained share.")
+    retained <- .share_factor(retained, span)
+    # Two fixed values fix the realized total.
+    if (retained$point && total$point) {
+      total <- .share_factor(prior("point", list(total$value*retained$value/(1 - total$value*(1 - retained$value)))), span)
+      retained <- NULL
+    } else if (retained$point && retained$value == 1) retained <- NULL
+  }
+  zero <- any(vapply(c(list(total), shares, if (!is.null(retained)) list(retained)), function(s) s$point && s$value == 0, NA))
   if (zero) {
     return(list(density = numeric(length(at)), below = as.numeric(at > 0), above = as.numeric(at < 0),
                 atom = as.numeric(at == 0)))
@@ -317,21 +333,12 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
   if (quantity != "coefficient") kernel <- "exact"
   signed <- quantity == "coefficient"
   direction <- signed && kernel == "exact" && dimension > 1L
-  if (!is.null(retained)) {
-    if (quantity != "r2") .ordinate_error("Only the realized R-squared depends on the retained share.")
-    retained <- .share_factor(retained, span)
-    if (retained$point && retained$value == 1) retained <- NULL
-  }
   # A fixed total with fixed shares fixes an SD, an R-squared and, up to its
   # sign, the only coefficient of a term.
   fixed <- vapply(c(list(total), shares, if (!is.null(retained)) list(retained)), `[[`, NA, "point")
   if (all(fixed) && kernel == "exact" && !direction) {
     share <- prod(vapply(shares, `[[`, 0, "value"))
-    odds <- total$value / (1 - total$value)
-    if (quantity == "r2") {
-      odds <- odds * if (is.null(retained)) 1 else retained$value
-      value <- odds / (1 + odds) * share
-    } else value <- scale * sqrt(odds * share)
+    value <- if (quantity == "r2") total$value * share else scale * sqrt(total$value / (1 - total$value) * share)
     laws <- lapply(if (signed) c(-value, value) else value, function(v) bt_law_probability(prior("point", list(v)), at))
     return(lapply(stats::setNames(nm = names(laws[[1L]])), function(field) rowMeans(do.call(cbind, lapply(laws, `[[`, field)))))
   }
@@ -361,7 +368,8 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
 
 # The same laws given draws of the shares. The law given one draw is exact,
 # so an average over draws has a small error and needs no smoothing. It
-# applies where the shares have no joint law in closed form.
+# applies where the shares have no joint law in closed form. A fixed total
+# leaves the draws themselves, which give probabilities but no density.
 bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", scale = 1) {
   if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "r2")) {
     .ordinate_error("Choose 'sd' or 'r2' for the quantity.")
@@ -380,6 +388,16 @@ bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", sc
   open <- share > 0
   share <- share[open]
   closed <- if (length(retained)) 1 - retained[open] else 0
+  if (total$distribution == "point") {
+    r <- total$lower
+    value <- numeric(n)
+    value[open] <- if (quantity == "r2") r * share / (1 - r * closed) else scale * sqrt(r / (1 - r) * share)
+    # Equal up to rounding, such as the total itself with a share of one
+    side <- function(q) { d <- value - q; d[abs(d) <= 1e-12 * abs(q)] <- 0; sign(d) }
+    count <- vapply(at, function(q) if (is.finite(q)) tabulate(side(q) + 2, 3L) / n else c(q > 0, 0, q < 0), numeric(3))
+    return(list(density = rep(NA_real_, length(at)), below = count[1L, ], above = count[3L, ], atom = count[2L, ],
+                error = rep(NA_real_, length(at))))
+  }
   value <- vapply(at, function(q) {
     if (q <= 0) return(c(0, 0, mean(open) + (q < 0) * mean(!open), (q == 0) * mean(!open), 0))
     if (!any(open) || q == Inf || (quantity == "r2" && q >= 1)) return(c(0, 1, 0, 0, 0))

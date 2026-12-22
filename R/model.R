@@ -365,6 +365,23 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
        contributors = contributors)
 }
 
+# Coordinates with a continuous prior that never move. Their chains look
+# converged to every statistic of the draws. A transformed coordinate is
+# checked on the scale that is sampled, since its value can round to a bound.
+bt_frozen <- function(fit, minimum = 100L) {
+  .require_fit(fit)
+  model <- fit$model
+  draws <- function(node) unlist(lapply(fit$execution$chains, function(chain) chain[, node]), use.names = FALSE)
+  Filter(function(id) {
+    law <- model$priors[[id]]
+    if (identical(law$distribution, "point") || inherits(law, "bt_mixture") || isTRUE(unname(model$structured$atom[id]))) return(FALSE)
+    x <- draws(if (id %in% names(model$logit_nodes)) model$logit_nodes[[id]] else model$bindings[[id]])
+    group <- model$groups[[id]]
+    if (group %in% names(model$gates)) x <- x[fit$events[, group]]
+    length(x) >= minimum && all(x == x[1L])
+  }, intersect(names(model$priors), names(model$bindings)))
+}
+
 bt_drop_module_cache <- function(fit) {
   .require_fit(fit)
   if (is.null(fit$execution$module_state)) return(fit)

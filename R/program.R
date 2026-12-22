@@ -8,7 +8,7 @@
 # zero and one adds a gate, reported under 'label', that sets it to zero.
 # define() names a derived quantity. partition() divides one by a Dirichlet
 # distribution, with one Beta ratio fewer than parts, or with one Gamma
-# amount per part.
+# amount per part. Sparse distributions always use amounts.
 bt_program <- function(priors = list()) {
   p <- new.env(parent = emptyenv())
   p$priors <- priors
@@ -36,7 +36,8 @@ bt_program <- function(priors = list()) {
       .program_stop("Use one positive concentration per variance component.")
     }
     if (k == 1L) return(stats::setNames(p$define("1"), ids))
-    if (amounts) {
+    # A sparse ratio can round to one, which leaves nothing for the others.
+    if (amounts || .sparse_partition(alpha)) {
       parts <- vapply(seq_len(k), function(j) p$primitive(paste0(stem, j), prior("gamma", list(alpha[j], 1))), "")
       total <- p$define(paste(parts, collapse = "+"))
       return(stats::setNames(vapply(parts, function(a) p$define(paste(a, "/", total)), ""), ids))
@@ -54,6 +55,8 @@ bt_program <- function(priors = list()) {
   class(p) <- "bt_program"
   p
 }
+
+.sparse_partition <- function(alpha) length(alpha) > 1L && min(alpha) < .5
 
 .program_stop <- function(...) .model_stop(paste0(...), "BayesTools_program_error")
 

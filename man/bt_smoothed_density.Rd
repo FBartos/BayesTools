@@ -7,7 +7,7 @@ window, which is the density of the prior plus independent Normal noise.
 \code{bt_density_ratio()} estimates the posterior density divided by the prior
 density at a null value, the Savage-Dickey Bayes factor in favor of the null.}
 \usage{
-bt_smoothed_density(prior, at, sd, nodes = 80L, breaks = NULL)
+bt_smoothed_density(prior, at, sd, nodes = 40L, breaks = NULL)
 bt_density_ratio(x, at, prior, method = "KDE", breaks = NULL, continuous = NULL)
 }
 \arguments{

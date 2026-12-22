@@ -51,8 +51,11 @@ test_that("densities with a pole at a break are integrated", {
     for (at in c(0, 0.05)) {
       exact <- stats::integrate(function(v) stats::dnorm(at, v^(1 / a), 0.1), 0, 1, rel.tol = 1e-10)$value
       expect_equal(bt_smoothed_density(pole, at, 0.1, breaks = 0:1), exact, tolerance = 0.01)
+      # The mirrored pole at one, where points round to the pole
+      expect_equal(bt_smoothed_density(function(x) ifelse(x == 1, Inf, pole(1 - x)), 1 - at, 0.1, breaks = 0:1), exact, tolerance = 0.01)
     }
   }
+  expect_error(bt_density_ratio(stats::qexp(stats::ppoints(50)), -0.1, stats::dexp, breaks = 0), "outside", class = "bt_ordinate_error")
 })
 
 test_that("a density ratio at a bound of the prior compares both sides of it", {
