@@ -95,3 +95,28 @@ test_that("one threshold has the law of several thresholds", {
     expect_equal(unname(vapply(at, law, numeric(3))), unname(matrix(law(at), 3, byrow = TRUE)))
   }
 })
+
+test_that("averages over drawn shares agree with the integrated laws", {
+
+  set.seed(2)
+  n      <- 1e5
+  total  <- beta_law(1, 2)
+  whole  <- stats::rbeta(n, 2, 1)
+  part   <- stats::rbeta(n, 1, 1)
+  at     <- c(0.05, 0.3, 0.8)
+  close  <- function(average, law) {
+    expect_lt(max(abs(average$density - law$density) / average$error), 4)
+    expect_lt(max(abs(average$below - law$below)), 0.005)
+    expect_equal(average$below + average$above + average$atom, rep(1, length(at)))
+  }
+  close(bt_r2_average(total, at, whole * part, whole, quantity = "r2"),
+        bt_r2_probability(total, at, list(beta_law(1, 1)), quantity = "r2", retained = beta_law(2, 1)))
+  close(bt_r2_average(total, at, whole, scale = 2), bt_r2_probability(total, at, list(beta_law(2, 1)), scale = 2))
+
+  # a closed part has the value zero
+  half <- bt_r2_average(total, c(-1, 0, 0.3, 1), whole * rep(0:1, n / 2), quantity = "r2")
+  expect_equal(half$atom, c(0, 0.5, 0, 0))
+  expect_equal(half$above[1:2], c(1, 0.5))
+  expect_equal(half$below[4], 1)
+  expect_error(bt_r2_average(total, 0.5, c(0.5, 0.6), c(0.4, 0.7), quantity = "r2"), class = "bt_ordinate_error")
+})

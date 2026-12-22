@@ -8,7 +8,7 @@ window, which is the density of the prior plus independent Normal noise.
 density at a null value, the Savage-Dickey Bayes factor in favor of the null.}
 \usage{
 bt_smoothed_density(prior, at, sd, nodes = 80L, breaks = NULL)
-bt_density_ratio(x, at, prior, method = "KDE", breaks = NULL)
+bt_density_ratio(x, at, prior, method = "KDE", breaks = NULL, atom = NULL)
 }
 \arguments{
 \item{prior}{A prior from \code{\link{prior}}, or a vectorized function that
@@ -22,6 +22,10 @@ of a declared prior are included.}
 \item{method}{\code{"KDE"} divides a kernel density estimate by the prior
 averaged over the same kernel. \code{"normal"} uses a Normal approximation of
 the posterior.}
+\item{atom}{A value other than \code{at} with positive probability, such as 0
+for the draws that exclude a coefficient. Only the other draws are smoothed.
+\code{prior} is then the density of the continuous part, which integrates to
+its probability.}
 }
 \details{A prior with a cusp at the null, such as that of a coefficient under
 a \code{\link{bt_r2}} budget, gives a posterior with the same cusp. A kernel

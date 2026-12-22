@@ -40,7 +40,13 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 80L, breaks = NULL) {
 
 # The posterior draws inherit every cusp of the prior at the null. The KDE
 # smooths it, so that the prior is averaged over the same window.
-bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL) {
+bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL, atom = NULL) {
+  if (length(atom)) {
+    # Smooth only the draws of the continuous part.
+    if (!is.numeric(atom) || length(atom) != 1L || !is.finite(atom) || atom == at) .ordinate_error("Supply one atom away from the null.")
+    open <- x != atom
+    return(mean(open) * bt_density_ratio(x[open], at, prior, method, breaks))
+  }
   if (!is.numeric(x) || length(x) < 2L || any(!is.finite(x)) || !isTRUE(stats::sd(x) > 0)) {
     .ordinate_error("Supply finite draws that vary.")
   }

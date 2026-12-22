@@ -336,3 +336,45 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
   density[!is.finite(at)] <- 0
   list(density = density, below = below, above = 1 - below, atom = numeric(length(at)))
 }
+
+# The same laws given draws of the shares. The law given one draw is exact,
+# so an average over draws has a small error and needs no smoothing. It
+# applies where the shares have no joint law in closed form.
+bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", scale = 1) {
+  if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "r2")) {
+    .ordinate_error("Choose 'sd' or 'r2' for the quantity.")
+  }
+  .probability_law(total, "total", scalar = FALSE, open = TRUE)
+  valid <- function(x) is.numeric(x) && length(x) > 1L && all(is.finite(x) & x >= 0 & x <= 1 + 1e-12)
+  if (!valid(share) || (length(retained) && (!valid(retained) || length(retained) != length(share) ||
+                                               any(share > retained + 1e-12)))) {
+    .ordinate_error("Supply draws of the share on [0, 1], and of the retained share that contains it.")
+  }
+  if (length(retained) && quantity != "r2") .ordinate_error("Only the realized R-squared depends on the retained share.")
+  if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale) || scale <= 0) {
+    .ordinate_error("Provide numeric thresholds and a positive multiplier.")
+  }
+  n <- length(share)
+  open <- share > 0
+  share <- share[open]
+  closed <- if (length(retained)) 1 - retained[open] else 0
+  value <- vapply(at, function(q) {
+    if (q <= 0) return(c(0, 0, mean(open) + (q < 0) * mean(!open), (q == 0) * mean(!open), 0))
+    if (!any(open) || q == Inf || (quantity == "r2" && q >= 1)) return(c(0, 1, 0, 0, 0))
+    # The total r at which the quantity equals the threshold
+    if (quantity == "r2") {
+      r <- q / (share + q * closed)
+      slope <- r / q * share / (share + q * closed)
+    } else {
+      v <- (q / scale)^2
+      r <- v / (v + share)
+      slope <- 2 * r * share / (v + share) / q
+    }
+    law <- bt_law_probability(total, pmin(r, 1))
+    density <- ifelse(r < 1, law$density * slope, 0)
+    mass <- c(sum(density), sum(law$below) + n - length(share), sum(law$above)) / n
+    spread <- sum((density - mass[1L])^2) + (n - length(share)) * mass[1L]^2
+    c(mass, 0, sqrt(spread / (n - 1) / n))
+  }, numeric(5))
+  list(density = value[1L, ], below = value[2L, ], above = value[3L, ], atom = value[4L, ], error = value[5L, ])
+}

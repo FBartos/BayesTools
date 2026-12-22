@@ -1,11 +1,13 @@
 \name{bt_r2_probability}
 \alias{bt_r2_probability}
+\alias{bt_r2_average}
 \title{Prior law of quantities of an R-squared budget}
 \usage{
 bt_r2_probability(
   total, at, shares = list(), quantity = "sd", scale = 1, dimension = 1L,
   kernel = "exact", retained = NULL
 )
+bt_r2_average(total, at, share, retained = NULL, quantity = "sd", scale = 1)
 }
 \arguments{
 \item{total}{prior of the total R-squared \eqn{r}, a law on (0, 1).}
@@ -19,10 +21,14 @@ for a coefficient, or \code{"r2"} for the part's share of R-squared.}
 exact kernel.}
 \item{kernel}{variance kernel of a coefficient, as in \code{\link{bt_r2}}.}
 \item{retained}{law of the open parts' share \eqn{S} for the realized
-R-squared \eqn{r S / (1 - r + r S)}, independent of \code{shares}.}
+R-squared \eqn{r S / (1 - r + r S)}, independent of \code{shares}. In
+\code{bt_r2_average()} the draws of \eqn{S} that belong to \code{share}.}
+\item{share}{draws of the part's share of the variance the budget allocates.
+With \code{retained}, the part is contained in the open parts.}
 }
 \value{A list with \code{density}, \code{below} and \code{above}, the
-probabilities on both sides, and \code{atom} at each threshold.}
+probabilities on both sides, and \code{atom} at each threshold.
+\code{bt_r2_average()} adds \code{error}, the standard error of the density.}
 \description{
 Computes the prior density and probabilities of the quantities that a budget
 declared with \code{\link{bt_r2}} determines.
@@ -41,6 +47,11 @@ the only column of a term under the exact kernel when all shapes exceed 1/2.
 
 The integrals use nested double-exponential rules, refined until two rules
 agree. A classed error is raised when they do not.
+
+\code{bt_r2_average()} averages the exact law given the shares over draws of
+them. Use it when the shares are dependent, for example when parts of one
+term have separate gates. With \code{retained}, its R-squared is
+\eqn{r B / (1 - r + r S)} for a draw \eqn{B} of \code{share}.
 }
 \examples{
 # The coefficient of one of three terms with one column

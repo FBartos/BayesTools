@@ -12,7 +12,7 @@
 - Sample binomial mixed models with integrated group effects using `bt_binomial()`.
 - Sample coefficients, their inclusion, prior scales and R-squared budgets of Gaussian and binomial models jointly with `bt_gaussian_sampler()`.
 - Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors with `prior_g()`.
-- Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `bt_r2()` budget with `bt_r2_probability()`.
+- Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `bt_r2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
 - Let the included terms of a `bt_r2()` budget share the whole R-squared with `gate_action = "redistribute"`.
 - Declare a shared inclusion rate, a gate that closes others or model weights for the gates of `bt_regression()` with `bt_gate_prior()`.
 - Average priors over a Normal window with `bt_smoothed_density()` and compare posterior and prior densities at a null value with `bt_density_ratio()`.

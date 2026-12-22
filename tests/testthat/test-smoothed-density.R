@@ -30,3 +30,15 @@ test_that("a density ratio is not biased by a cusp of the prior", {
   expect_error(bt_density_ratio(rep(1, 10), 0, wide), class = "bt_ordinate_error")
   expect_error(bt_density_ratio(draws, -5, prior("normal", list(0, 1), list(0, Inf)), "normal"), class = "bt_ordinate_error")
 })
+
+test_that("an atom away from the null is not smoothed", {
+
+  set.seed(4)
+  slab  <- stats::rnorm(4e4, 1, 0.5)
+  draws <- c(slab, numeric(1e4))
+  prior <- function(x) 0.5 * stats::dnorm(x)
+  ratio <- bt_density_ratio(draws, 0.5, prior, atom = 0)
+  expect_equal(ratio, 0.8 * bt_density_ratio(slab, 0.5, prior))
+  expect_lt(abs(ratio / (0.8 * stats::dnorm(0.5, 1, 0.5) / prior(0.5)) - 1), 0.05)
+  expect_error(bt_density_ratio(draws, 0, prior, atom = 0), class = "bt_ordinate_error")
+})

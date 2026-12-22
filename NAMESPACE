@@ -120,6 +120,7 @@ export(bt_sampler_scale)
 
 export(bt_bridge_draws)
 export(bt_r2)
+export(bt_r2_average)
 export(bt_r2_probability)
 export(bt_gate_prior)
 export(bt_gate_probability)
