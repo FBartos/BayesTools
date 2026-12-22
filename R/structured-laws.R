@@ -499,6 +499,18 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
   c(list(code = code, data = data, monitor = monitor, gates = gates), recipe)
 }
 
+# SD of the coefficients of the regularized unit i given its recorded scales
+.structured_sd <- function(unit, i, x) {
+  law <- unit$law
+  sd <- x[, sprintf("regularization_scale[%d]", unit$owner)]
+  if (law$family != "ridge") {
+    local <- x[, sprintf("regularization_local[%d]", i)]
+    sd <- sd * if (law$family == "lasso") sqrt(local) else local
+    if (!is.null(law$slab_scale)) sd <- 1 / sqrt(1 / x[, sprintf("regularization_slab[%d]", unit$owner)] + sd^-2)
+  }
+  sd * law$multiplier
+}
+
 # A monitor's structural status does not depend on observed values.
 # This is shared by direct prior and posterior populations.
 .structured_masks <- function(plan, events) {
@@ -624,22 +636,11 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
         matrix(unit$fixed, n, size, byrow = TRUE)
       x[, ids] <- total * share
     } else {
-      sd <- x[, sprintf("regularization_scale[%d]", unit$owner)]
       if (law$family != "ridge") {
-        id <- sprintf("regularization_local[%d]", i)
-        if (law$family == "lasso") {
-          x[, id] <- stats::rgamma(n, (size + 1) / 2, rate = .5)
-          sd <- sd * sqrt(x[, id])
-        } else {
-          x[, id] <- abs(stats::rcauchy(n))
-          sd <- sd * x[, id]
-          if (!is.null(law$slab_scale)) {
-            slab <- x[, sprintf("regularization_slab[%d]", unit$owner)]
-            sd <- 1 / sqrt(1 / slab + sd^-2)
-          }
-        }
+        x[, sprintf("regularization_local[%d]", i)] <- if (law$family == "lasso") stats::rgamma(n, (size + 1) / 2, rate = .5) else
+          abs(stats::rcauchy(n))
       }
-      sd <- sd * law$multiplier
+      sd <- .structured_sd(unit, i, x)
       if (any(!is.finite(sd) | sd <= 0)) .structured_stop("Unrepresentable shrinkage scale.")
       sample <- matrix(stats::rnorm(n * size), n, size) * sd
       if (ids[1L] %in% plan$dual) {

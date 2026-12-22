@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <list>
+#include <memory>
 #include <string>
 
 namespace {
@@ -343,6 +344,137 @@ extern "C" SEXP bt_gaussian_values(SEXP plan_, SEXP beta, SEXP sd, SEXP loadings
     return out;
   });
   if (draw) PutRNGstate();
+  UNPROTECT(1);
+  return out;
+}
+
+// Normal law of linear combinations of the coefficients theta, with
+// beta = multiplier*theta, given everything but the coefficients with a
+// Normal prior. One column per draw of theta, of the multiplier, of the
+// loadings, and of the precision and linear term of each prior. A
+// coefficient with a missing precision stays at its value. 'joint' lists
+// groups of columns with the prior precision scale*gram. For a binomial
+// likelihood 'effects' holds the innovations of the group effects, and each
+// draw is completed by Polya-Gamma weights from their conditional law.
+// 'shift' is X'W times an offset of each draw of a Gaussian likelihood.
+extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multiplier, SEXP sd, SEXP loadings, SEXP precision,
+                                        SEXP linear, SEXP joint, SEXP weights, SEXP effects, SEXP shift) {
+  const int p = Rf_nrows(theta), draws = Rf_ncols(theta), count = Rf_ncols(weights), width = Rf_nrows(loadings);
+  SEXP out = PROTECT(Rf_allocMatrix(REALSXP, 2*count, draws));
+  const bool binomial = !Rf_isNull(effects);
+  if (binomial) GetRNGstate();
+  guarded([&]() -> SEXP {
+    struct Joint { const int* columns; std::size_t size; const double *gram, *scale; };
+    std::vector<Joint> groups;
+    for (int g = 0; g < Rf_length(joint); ++g) {
+      SEXP own = VECTOR_ELT(joint, g), columns = bt::r::field(own, "columns");
+      groups.push_back({INTEGER(columns), static_cast<std::size_t>(Rf_length(columns)), REAL(bt::r::field(own, "gram")),
+                        REAL(bt::r::field(own, "scale"))});
+    }
+    std::unique_ptr<Rows> rows;
+    std::unique_ptr<bt::reduced::WeightLaw> law;
+    std::vector<double> eta, omega, own_plan, beta(p);
+    if (binomial) {
+      rows.reset(new Rows(REAL(likelihood), Rf_xlength(likelihood)));
+      law.reset(new bt::reduced::WeightLaw(rows->trials, rows->n));
+      omega.resize(rows->n);
+      own_plan.assign(rows->plan, rows->plan + rows->length);
+    }
+    const Plan plan = binomial ? Plan(own_plan.data(), own_plan.size()) : Plan(REAL(likelihood), Rf_xlength(likelihood));
+    if (plan.p != static_cast<std::size_t>(p) || plan.loads > static_cast<std::size_t>(width) ||
+        (binomial && plan.K != static_cast<std::size_t>(Rf_nrows(effects)))) {
+      throw std::domain_error("The draws do not match the Gaussian reduction.");
+    }
+    bt::r::RNative rng;
+    std::vector<double> state(plan.output()), P, h, a(p), A, b, L;
+    std::vector<int> moving, place(p);
+    const double* before = nullptr;
+    for (int i = 0; i < draws; ++i) {
+      const std::size_t row = static_cast<std::size_t>(i);
+      const double *t = REAL(theta) + row*p, *m = REAL(multiplier) + row*p, *load = REAL(loadings) + row*width;
+      const double *own = REAL(precision) + row*p, *center = REAL(linear) + row*p;
+      if (binomial) {
+        for (int j = 0; j < p; ++j) beta[j] = m[j]*t[j];
+        bt::reduced::linear_predictor(*rows, beta.data(), load, REAL(effects) + row*plan.K, eta);
+        law->draw(rows->trials, eta.data(), omega.data(), rng);
+        bt::reduced::weigh(*rows, rows->k, omega.data(), own_plan.data());
+      }
+      if (binomial || !before || !std::equal(load, load + plan.loads, before)) {
+        bt::reduced::reduce(plan, load, state.data());
+        if (!std::isfinite(state[state.size() - 2])) throw std::domain_error("The covariance of the group effects is not representable.");
+        bt::reduced::quadratic(plan, state.data(), P, h);
+        before = load;
+      }
+      moving.clear();
+      for (int j = 0; j < p; ++j) {
+        a[j] = m[j]/REAL(sd)[i];
+        place[j] = -1;
+        if (!std::isnan(own[j])) {
+          place[j] = static_cast<int>(moving.size());
+          moving.push_back(j);
+        }
+      }
+      const std::size_t q = moving.size();
+      A.assign(q*q, 0.);
+      b.assign(q, 0.);
+      for (std::size_t k = 0; k < q; ++k) {
+        const int j = moving[k];
+        double held = 0.;
+        for (int e = 0; e < p; ++e) {
+          if (place[e] < 0) held += P[j + p*e]*a[e]*t[e];
+          else A[k + q*place[e]] = P[j + p*e]*a[j]*a[e];
+        }
+        A[k + q*k] += own[j];
+        const double score = Rf_isNull(shift) ? h[j] : h[j] - REAL(shift)[row*p + j];
+        b[k] = a[j]*(score/REAL(sd)[i] - held) + center[j];
+      }
+      for (const Joint& g : groups) {
+        for (std::size_t k = 0; k < g.size; ++k) for (std::size_t l = 0; l < g.size; ++l) {
+          const int from = place[g.columns[k]], to = place[g.columns[l]];
+          if (from >= 0 && to >= 0) A[from + q*to] += g.scale[i]*g.gram[k + g.size*l];
+        }
+      }
+      // A = L L'. A combination without information has a missing law.
+      L = A;
+      bool proper = true;
+      for (std::size_t k = 0; k < q && proper; ++k) {
+        double pivot = L[k + q*k];
+        for (std::size_t l = 0; l < k; ++l) pivot -= L[k + q*l]*L[k + q*l];
+        proper = pivot > 1e-13*A[k + q*k];
+        if (!proper) break;
+        L[k + q*k] = std::sqrt(pivot);
+        for (std::size_t r = k + 1; r < q; ++r) {
+          double sum = L[r + q*k];
+          for (std::size_t l = 0; l < k; ++l) sum -= L[r + q*l]*L[k + q*l];
+          L[r + q*k] = sum/L[k + q*k];
+        }
+      }
+      auto forward = [&](std::vector<double>& x) {
+        for (std::size_t k = 0; k < q; ++k) {
+          for (std::size_t l = 0; l < k; ++l) x[k] -= L[k + q*l]*x[l];
+          x[k] /= L[k + q*k];
+        }
+      };
+      if (proper) forward(b);
+      std::vector<double> x(q);
+      for (int c = 0; c < count; ++c) {
+        const double* w = REAL(weights) + static_cast<std::size_t>(c)*p;
+        double mean = 0., square = 0.;
+        for (int j = 0; j < p; ++j) if (place[j] < 0) mean += w[j]*t[j];
+        for (std::size_t k = 0; k < q; ++k) x[k] = w[moving[k]];
+        if (proper) forward(x);
+        for (std::size_t k = 0; k < q; ++k) {
+          mean += x[k]*b[k];
+          square += x[k]*x[k];
+        }
+        double* result = REAL(out) + row*2*count + 2*c;
+        result[0] = proper ? mean : NA_REAL;
+        result[1] = proper ? std::sqrt(square) : NA_REAL;
+      }
+    }
+    return out;
+  });
+  if (binomial) PutRNGstate();
   UNPROTECT(1);
   return out;
 }

@@ -68,7 +68,7 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
     .gaussian_work_stop(built[[2L]])
   }
   bt_record("bt_gaussian", list(plan = built[[1L]], output = nrow(R) * (nrow(R) + 1) / 2 + nrow(R) + 2, work = built[[2L]],
-    n = n, columns = ncol(X), design = .design_identity(design), weighted = any(weights != weights[1L]),
+    n = n, columns = ncol(X), design = .design_identity(design), weights = weights, weighted = any(weights != weights[1L]),
     size = vapply(random, function(term) ncol(term$Z), 0L), groups = vapply(random, function(term) max(term$group), 0L)))
 }
 
@@ -186,15 +186,8 @@ bt_gaussian_loglik <- function(gaussian, coefficients, sd, loadings = NULL) {
 # that one draw per retained row completes the joint posterior sample.
 bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NULL) {
   .gaussian_check(gaussian)
-  if (!is.null(seed)) {
-    if (!.draw_integer(seed)) .model_stop("Supply one integer seed.")
-    kinds <- RNGkind()
-    before <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
-    on.exit(.bridge_restore_rng(before, kinds))
-    set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion")
-  }
   if (!length(gaussian$size)) .model_stop("This Gaussian likelihood has no random terms.")
-  values <- t(.gaussian_values(gaussian, coefficients, sd, loadings, TRUE))
+  values <- t(.with_seed(seed, function() .gaussian_values(gaussian, coefficients, sd, loadings, TRUE)))
   colnames(values) <- unlist(lapply(names(gaussian$size), function(id) {
     sprintf("%s[%d,%d]", id, rep(seq_len(gaussian$groups[[id]]), gaussian$size[[id]]),
             rep(seq_len(gaussian$size[[id]]), each = gaussian$groups[[id]]))

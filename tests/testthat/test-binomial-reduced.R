@@ -46,30 +46,6 @@ test_that("the weighted reduction equals the dense Gaussian density", {
   }
 })
 
-# Random intercepts and one coefficient. The effects of a group enter its
-# two rows only, so that a product grid evaluates the posterior.
-binomial_case <- function() {
-  set.seed(33)
-  group <- rep(1:10, each = 2)
-  data <- data.frame(x = rep(c(-.5, .5), 10))
-  offset <- rep(c(.2, -.1, 0, .3), 5)
-  trials <- rep(c(1, 3, 12, 40), 5)
-  y <- stats::rbinom(20, trials, stats::plogis(-1 + .8 * data$x + offset + stats::rnorm(10, 0, .7)[group]))
-  design <- bt_design(~ x, data, scale = FALSE)
-  half <- prior("normal", list(0, 1), list(0, Inf))
-  laws <- c(stats::setNames(list(prior("normal", list(0, 1.5)), prior("normal", list(0, 1))), design$ids), list(tau = half))
-  effects <- sprintf("z%d", 1:10)
-  auxiliary <- stats::setNames(rep(list(prior("normal", list(0, 1))), 10), effects)
-  binding <- list(likelihood = bt_binomial(design, y, trials, offset, list(g = list(Z = matrix(1, 20, 1), group = group))),
-    loadings = list(g = matrix("tau")), effects = effects,
-    replay = c(sprintf("u[%d] <- tau * %s", 1:10, effects),
-               sprintf("for (i in 1:N) { y[i] ~ dbin(ilogit(%s * X[i,1] + %s * X[i,2] + u[g[i]] + o[i]), trials[i]) }",
-                       design$ids[1], design$ids[2])),
-    replay_data = list(y = y, trials = trials, o = offset, g = group))
-  list(data = data, offset = offset, trials = trials, y = y, group = group, design = design, laws = laws,
-       auxiliary = auxiliary, binding = binding)
-}
-
 test_that("binomial mixed models reproduce the posterior", {
   skip_if_not_installed("rjags")
   case <- binomial_case()

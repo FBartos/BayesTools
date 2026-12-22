@@ -16,14 +16,6 @@ random_term <- function(Z, group) {
   list(Z = Z, group = as.integer(group))
 }
 
-random_loading <- function(q) {
-  L <- matrix(stats::rnorm(q^2), q)
-  L[upper.tri(L)] <- 0
-  L
-}
-
-lower_values <- function(loadings) unlist(lapply(loadings, function(L) L[lower.tri(L, diag = TRUE)]))
-
 compare_density <- function(design, terms, weights = NULL, offset = NULL, draws = 5L) {
   X <- design$matrix
   n <- nrow(X)

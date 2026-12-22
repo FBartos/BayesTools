@@ -288,6 +288,38 @@ inline void reduce(const Plan& d, const double* loadings, double* out) {
   constant[1] = w.logdet;
 }
 
+// The likelihood of a state in the coefficients themselves,
+//   -(beta'P beta - 2 beta'h + C) / (2 sd^2).  Returns C.
+inline double quadratic(const Plan& d, const double* state, std::vector<double>& P, std::vector<double>& h) {
+  const std::size_t r = d.r, p = d.p;
+  const double* linear = state + r*(r + 1)/2;
+  // V = Q R and u = Q qy - l for the packed symmetric Q
+  std::vector<double> Q(r*r), V(r*p, 0.), u(r);
+  for (std::size_t i = 0, k = 0; i < r; ++i) for (std::size_t j = 0; j <= i; ++j, ++k) Q[i + r*j] = Q[j + r*i] = state[k];
+  double C = linear[r];
+  for (std::size_t i = 0; i < r; ++i) {
+    double sum = 0.;
+    for (std::size_t j = 0; j < r; ++j) sum += Q[j + r*i]*d.qy[j];
+    u[i] = sum - linear[i];
+    C += d.qy[i]*(sum - 2.*linear[i]);
+  }
+  for (std::size_t c = 0; c < p; ++c) for (std::size_t j = 0; j < r; ++j) {
+    const double a = d.R[j + r*c];
+    if (a != 0.) for (std::size_t i = 0; i < r; ++i) V[i + r*c] += Q[i + r*j]*a;
+  }
+  P.assign(p*p, 0.);
+  h.assign(p, 0.);
+  for (std::size_t c = 0; c < p; ++c) {
+    for (std::size_t i = 0; i < r; ++i) h[c] += d.R[i + r*c]*u[i];
+    for (std::size_t e = 0; e <= c; ++e) {
+      double sum = 0.;
+      for (std::size_t i = 0; i < r; ++i) sum += d.R[i + r*e]*V[i + r*c];
+      P[c + p*e] = P[e + p*c] = sum;
+    }
+  }
+  return C;
+}
+
 inline void residual_coordinates(const Plan& d, const double* beta, std::vector<double>& gamma) {
   gamma.resize(d.r);
   for (std::size_t i = 0; i < d.r; ++i) gamma[i] = -d.qy[i];
