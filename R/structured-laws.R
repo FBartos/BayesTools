@@ -206,10 +206,15 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
       separate <- setdiff(factors, axis)
     } else {
       if (!.structured_positive(law$multiplier)) .structured_stop("Use a positive shrinkage multiplier.")
+      # Members can have different inclusion probabilities.
+      plain <- function(law) {
+        if (inherits(law, "bt_law")) law$weight <- NULL
+        law
+      }
       members <- if (is.null(law$terms)) term else law$terms
       if (is_scale) members <- paste0(prefix, members)
       if (!key %in% members || !all(members %in% selected) ||
-          !all(vapply(priors[ids[group %in% members]], identical, logical(1), law))) {
+          !all(vapply(priors[ids[group %in% members]], function(x) identical(plain(x), plain(law)), NA))) {
         .structured_stop("All declared group members must share their regularization law.")
       }
       if (any(coding[factors] %in% c("cumulative", "cumulative_levels"))) {
@@ -396,7 +401,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
     size <- length(shares$alpha)
     if (min(shares$alpha) < .5) {
       # Sparse Dirichlet shares can round to zero/one on the physical scale.
-      # Sample independent stick-breaking Beta logits via shape augmentation.
+      # Sample the logits of independent stick-breaking Beta ratios.
       for (j in seq_len(size - 1L)) {
         logit_node <- sprintf("bsStickLogit%dC%d", k, j)
         stick_law <- prior("beta", list(shares$alpha[j], sum(shares$alpha[(j + 1L):size])))

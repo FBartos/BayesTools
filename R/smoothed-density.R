@@ -26,12 +26,21 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 80L, breaks = NULL) {
     total <- numeric(length(center))
     for (j in seq_len(length(ends) - 1L)) {
       from <- pmax(center - 8 * width, ends[j])
-      size <- pmin(center + 8 * width, ends[j + 1L]) - from
-      open <- size > 0
+      to <- pmin(center + 8 * width, ends[j + 1L])
+      open <- to > from
       if (!any(open)) next
-      points <- from[open] + outer(size[open], rule$x)
-      height <- matrix(density(as.vector(points)), nrow(points)) * stats::dnorm((points - center[open]) / width[open])
-      total[open] <- total[open] + size[open] / width[open] * drop(height %*% rule$w)
+      half <- (to - from)[open] / 2
+      # A prior density can have an integrable pole at a break. The fourth
+      # power removes it and leaves the smooth part easy to integrate.
+      for (side in c(1, -1)) {
+        end <- (if (side > 0) from else to)[open]
+        power <- ifelse(end == ends[if (side > 0) j else j + 1L], 4, 1)
+        t <- outer(power, rule$x, function(p, x) x^p)
+        points <- end + side * half * t
+        height <- matrix(density(as.vector(points)), nrow(points)) * stats::dnorm((points - center[open]) / width[open])
+        height <- height * power * outer(power - 1, rule$x, function(p, x) x^p)
+        total[open] <- total[open] + half / width[open] * drop(height %*% rule$w)
+      }
     }
     value[narrow] <- total
   }
@@ -40,12 +49,12 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 80L, breaks = NULL) {
 
 # The posterior draws inherit every cusp of the prior at the null. The KDE
 # smooths it, so that the prior is averaged over the same window.
-bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL, atom = NULL) {
-  if (length(atom)) {
-    # Smooth only the draws of the continuous part.
-    if (!is.numeric(atom) || length(atom) != 1L || !is.finite(atom) || atom == at) .ordinate_error("Supply one atom away from the null.")
-    open <- x != atom
-    return(mean(open) * bt_density_ratio(x[open], at, prior, method, breaks))
+bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL, continuous = NULL) {
+  if (!is.null(continuous)) {
+    if (!is.logical(continuous) || length(continuous) != length(x) || anyNA(continuous)) {
+      .ordinate_error("State for every draw whether it has a continuous law.")
+    }
+    return(mean(continuous) * bt_density_ratio(x[continuous], at, prior, method, breaks))
   }
   if (!is.numeric(x) || length(x) < 2L || any(!is.finite(x)) || !isTRUE(stats::sd(x) > 0)) {
     .ordinate_error("Supply finite draws that vary.")
@@ -54,13 +63,24 @@ bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL, atom =
     .ordinate_error("Choose 'KDE' or 'normal' for the density method.")
   }
   if (!is.numeric(at) || length(at) != 1L || !is.finite(at)) .ordinate_error("Supply one finite null value.")
+  if (inherits(prior, "bt_law") && (at < prior$lower || at > prior$upper)) .ordinate_error("The null value is outside the prior support.")
   if (method == "KDE") {
     window <- stats::bw.nrd0(x)
     ratio <- bt_reflect_kde(x, at, bw = window) / bt_smoothed_density(prior, at, window, breaks = breaks)
   } else {
+    if (inherits(prior, "bt_law") && at %in% c(prior$lower, prior$upper)) {
+      .ordinate_error("The normal approximation does not hold at a bound of the prior.")
+    }
     height <- if (inherits(prior, "bt_law")) exp(bt_log_density(prior, at)) else prior(at)
     ratio <- stats::dnorm(at, mean(x), stats::sd(x)) / height
   }
   if (!is.finite(ratio) || ratio <= 0) .ordinate_error("The prior and the posterior need a positive finite density at the null.")
+  if (method == "KDE") {
+    height <- exp(-((x - at) / window)^2 / 2)
+    if (sum(height)^2 < 10 * sum(height^2)) {
+      warning(warningCondition("Few posterior draws lie near the null value, so that the density ratio is imprecise.",
+                               class = "bt_ordinate_warning"))
+    }
+  }
   ratio
 }

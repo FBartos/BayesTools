@@ -116,3 +116,20 @@ test_that("invalid inputs and modified laws fail before evaluation", {
   x$parameters$sd <- -2
   expect_error(bt_log_density(x, 0), class = "BayesTools_invalid_law")
 })
+
+test_that("sparse Beta variables are sampled on the logit scale", {
+  expect_equal(exp(bt_log_density(prior("betaprime", list(1, .5, 1/25)), 0)), 12.5)
+  skip_if_not_installed("rjags")
+  d <- data.frame(x = c(-1, 1))
+  design <- bt_design(~ x, d)
+  model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(0, 1) }", list(y = c(0, 0)),
+    c(stats::setNames(rep(list(prior("normal", list(0, 1))), 2), design$ids),
+      list(one = prior("beta", list(.1, .3)), two = prior("beta", list(2, .05)))))
+  expect_match(model$program, "dbtbetalogit", fixed = TRUE)
+  fit <- bt_fit(model, chains = 2, sample = 20000, burnin = 500, adapt = 500, seed = 2, silent = TRUE)
+  x <- as.matrix(fit$population)[, c("one", "two")]
+  values <- cbind(x, x^2, x[, 1] < 1e-6)
+  exact <- c(.25, 2 / 2.05, .1 * 1.1 / (.4 * 1.4), 2 * 3 / (2.05 * 3.05), stats::pbeta(1e-6, .1, .3))
+  batch <- rowsum(unname(values), rep(1:40, each = 1000)) / 1000
+  expect_lt(max(abs(colMeans(values) - exact) / (apply(batch, 2, stats::sd) / sqrt(40))), 4.5)
+})

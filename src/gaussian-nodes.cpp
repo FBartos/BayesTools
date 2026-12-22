@@ -11,10 +11,16 @@
 //   effect ~ dbteffects(beta[], loadings[], plan[], index[])
 // The weights have a sampler of their own. The group effects have no
 // observed descendant, so that JAGS draws them after each iteration.
+//
+//   z ~ dbtbetalogit(a, b)
+// is the logit of a Beta(a, b) variable. Its density is log-concave for any
+// shapes, and no value rounds to zero or one.
 #define R_NO_REMAP
+#include "r_native_rng.h"
 #include "binomial_reduced.h"
 #include "normal_sweep.h"
 
+#include <distribution/ScalarDist.h>
 #include <distribution/VectorDist.h>
 #include <function/VectorFunction.h>
 #include <graph/StochasticNode.h>
@@ -210,6 +216,24 @@ public:
   }
 };
 
+class BetaLogit final : public jags::ScalarDist {
+public:
+  BetaLogit() : ScalarDist("dbtbetalogit", 2, jags::DIST_UNBOUNDED) {}
+  bool checkParameterValue(Args const& par) const override {
+    return par[0][0] > 0. && par[1][0] > 0. && std::isfinite(par[0][0]) && std::isfinite(par[1][0]);
+  }
+  double logDensity(double z, jags::PDFType, Args const& par, const double*, const double*) const override {
+    if (!std::isfinite(z)) return JAGS_NEGINF;
+    const double a = par[0][0], b = par[1][0];
+    const double kernel = z > 0. ? -b*z - (a + b)*std::log1p(std::exp(-z)) : a*z - (a + b)*std::log1p(std::exp(z));
+    return kernel + std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b);
+  }
+  double randomSample(Args const& par, const double*, const double*, jags::RNG* rng) const override {
+    const double x = bt::budget::log_gamma_draw(par[0][0], *rng);
+    return x - bt::budget::log_gamma_draw(par[1][0], *rng);
+  }
+};
+
 class BayesToolsModule final : public jags::Module {
 public:
   BayesToolsModule() : jags::Module("BayesTools") {
@@ -219,6 +243,7 @@ public:
     insert(new Weigh);
     insert(new Weights);
     insert(new Effects);
+    insert(new BetaLogit);
     insert(new WeightFactory);
   }
   ~BayesToolsModule() override {
@@ -372,24 +397,15 @@ extern "C" SEXP bt_binomial_plan(SEXP rows_, SEXP weights) {
   return out;
 }
 
-namespace {
-struct SessionRNG {
-  double uniform() { return unif_rand(); }
-  double normal() { return norm_rand(); }
-  double exponential() { return exp_rand(); }
-};
-}  // namespace
-
 extern "C" SEXP bt_polya_gamma(SEXP n, SEXP trials, SEXP c) {
   const int count = Rf_asInteger(n);
   const double b = Rf_asReal(trials), x = Rf_asReal(c);
   SEXP out = PROTECT(Rf_allocVector(REALSXP, count));
   GetRNGstate();
   guarded([&]() -> SEXP {
-    SessionRNG rng;
+    bt::r::RNative rng;
     const int terms = bt::polya::terms(b);
-    const auto rest = bt::polya::tail(b, terms);
-    for (int i = 0; i < count; ++i) REAL(out)[i] = bt::polya::draw(b, x, terms, rest, rng);
+    for (int i = 0; i < count; ++i) REAL(out)[i] = bt::polya::draw(b, x, terms, rng);
     return out;
   });
   PutRNGstate();

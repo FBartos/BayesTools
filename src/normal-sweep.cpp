@@ -17,6 +17,7 @@ struct TestLaws {
   std::vector<double> log_odds, a, b;
   bt::r::RNative& rng;
   double odds(std::size_t j, const std::vector<char>&) const { return log_odds[j]; }
+  double exchange(std::size_t from, std::size_t to, const std::vector<char>&) const { return log_odds[to] - log_odds[from]; }
   double density(std::size_t k, double at) const { return -2.*a[k]*at - b[k]*std::exp(-2.*at); }
   double draw(std::size_t k) const { return -.5*(bt::budget::log_gamma_draw(a[k], rng) - std::log(b[k])); }
 };

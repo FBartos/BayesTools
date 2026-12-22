@@ -14,7 +14,7 @@ bt_gate_probability(prior, open)
 
 bt_gate_inclusion(prior)
 
-bt_gate_sum(prior, values, given = character(), offset = 0)
+bt_gate_sum(prior, values, given = character(), offset = 0, cells = Inf)
 
 bt_gate_draws(prior, n)
 
@@ -39,6 +39,8 @@ gate.}
 \item{values}{numbers named by the gates.}
 \item{given}{names of gates that are open.}
 \item{offset}{number added to the sum when the total is open.}
+\item{cells}{the largest number of different sums other than zero and closed
+totals. Neighbouring sums are averaged to stay below it.}
 \item{n}{number of draws.}
 \item{X}{matrix of predictors, multiplied by the square roots of any
 observation weights.}

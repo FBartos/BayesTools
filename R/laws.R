@@ -241,7 +241,7 @@
     betaprime = family(c("alpha", "beta", "scale"), c("alpha", "beta", "scale"),
       function(x, alpha, beta, scale, log) {
         x <- x / scale
-        ifelse(x > 0 | alpha <= 1, (alpha - 1) * log(x), -Inf) - (alpha + beta) * log1p(x) - lbeta(alpha, beta) - log(scale)
+        ifelse(x > 0 | alpha < 1, (alpha - 1) * log(x), ifelse(alpha == 1, 0, -Inf)) - (alpha + beta) * log1p(x) - lbeta(alpha, beta) - log(scale)
       },
       function(x, alpha, beta, scale, lower.tail, log.p) {
         ifelse(x < scale, stats::pbeta(x / (scale + x), alpha, beta, lower.tail = lower.tail, log.p = TRUE),
@@ -816,15 +816,7 @@ bt_initial <- function(model, values, branch = NULL) {
       law <- law$parameters$base
     }
     if (!is.null(logit_base)) {
-      base <- logit_base
-      parts <- c(x, 1-x)
-      shape <- c(law$parameters$alpha, law$parameters$beta)
-      # Fix each gamma at one and solve the augmentation for U so
-      # G(a+1)*U^(1/a) equals the desired positive part.
-      u <- parts^shape
-      if (any(u <= 0 | u >= 1)) .model_stop("Cannot represent this beta start.")
-      result[paste0(base,c("AG","BG"))] <- list(1,1)
-      result[paste0(base,c("AU","BU"))] <- as.list(u)
+      result[[logit_base]] <- stats::qlogis(x)
       next
     }
     key <- law$distribution
@@ -846,16 +838,9 @@ bt_initial <- function(model, values, branch = NULL) {
     min(law$parameters$alpha,law$parameters$beta) < .5
 }
 
-# Shape augmentation G(a) = G(a+1) U^(1/a) avoids sampling an unbounded
-# density at zero. The log ratio is evaluated before exponentiation.
+# The density of a Beta variable with a small shape is unbounded, that of its
+# logit is log-concave. The distribution is in the BayesTools JAGS module.
 .beta_logit_code <- function(node, law) {
   .law_context(law)
-  shape <- c(law$parameters$alpha,law$parameters$beta)
-  parts <- paste0(node,c("A","B"))
-  c(vapply(seq_len(2L),function(i) {
-    id <- parts[i]
-    paste(.law_statement(paste0(id,"G"),"dgamma",c(shape[i]+1,1)),
-          sprintf("%sU ~ dunif(0,1)",id),
-          sprintf("%s <- log(%sG) + log(%sU) / %s",id,id,id,.law_number(shape[i])),sep="\n")
-  },""),sprintf("%s <- %sA - %sB",node,node,node))
+  .law_statement(node,"dbtbetalogit",c(law$parameters$alpha,law$parameters$beta))
 }

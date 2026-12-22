@@ -77,7 +77,7 @@ test_that("a rounded reported probability retains the original logit for evidenc
   }
   expect_error(bt_initial(m,c(p=1)),class="bt_error")
   initial <- bt_initial(m,c(p=.3))
-  expect_equal(initial$btOdds1AU^(1/.2),.3)
+  expect_equal(initial,list(btOdds1=qlogis(.3)))
 })
 
 test_that("a hypothesis can use selectors but cannot execute arbitrary calls", {

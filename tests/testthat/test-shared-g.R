@@ -55,7 +55,9 @@ test_that("gated models with a shared g reproduce enumeration", {
   d <- shared_data()
   design <- bt_design(~ a + b + ab, d, scale = FALSE)
   law <- prior_g(prior("betaprime", list(1, .5, 1/25)), terms = c("a", "b", "ab"))   # hyper-g with a = 3
-  odds <- -log(c(1, 2, .5))
+  # Terms with one g can have different inclusion probabilities.
+  laws <- lapply(c(1, 3, 1), function(w) { law$weight <- w; law })
+  odds <- log(c(1, 3, 1) / c(1, 2, .5))
   X <- design$matrix
   P <- crossprod(X)
   g <- drop(crossprod(X, d$y))
@@ -76,7 +78,7 @@ test_that("gated models with a shared g reproduce enumeration", {
     }, numeric(8)))
   }))
   model <- function(gated) {
-    priors <- c(list(prior("normal", list(0, 3))), rep(list(law), 3))
+    priors <- c(list(prior("normal", list(0, 3))), laws)
     nulls <- lapply(c(1, 2, .5), function(w) prior("point", list(0), prior_weights = w))
     bt_regression(design, character(), list(), stats::setNames(priors, design$ids),
                   if (gated) stats::setNames(nulls, design$ids[-1]) else list(),
@@ -99,6 +101,11 @@ test_that("gated models with a shared g reproduce enumeration", {
   rows <- rowSums(cells[, 2:4]) == 3
   constant <- -25 / 2 * log(2 * pi) - sum(d$y^2) / 2
   expect_lt(abs(bt_bridge(fit)$logml - constant - log(sum(exp(cells[rows, 1])))), .02)
+
+  # The scale of g is relative to one information per observation.
+  expect_error(bt_regression(design, character(), list(), stats::setNames(c(list(prior("normal", list(0, 3))), laws), design$ids),
+                             gaussian = list(likelihood = bt_gaussian(design, d$y, weights = 1:25), sd = "1")),
+               "equal observation weights", class = "BayesTools_structured_law_error")
 })
 
 test_that("the marginal prior of a coefficient follows from its share of the Gram matrix", {

@@ -216,6 +216,7 @@ public:
 
 // 'Laws' supplies
 //   odds(j, open)    prior log odds of the gate of unit j given the others
+//   exchange(a, b, open)  log prior ratio of opening b in place of a
 //   density(k, at)   log prior density of the logarithm of scale k
 //   draw(k)          a logarithm of scale k from its prior
 template<class Laws, class RNG>
@@ -270,7 +271,7 @@ class Sweep {
     for (std::size_t i = 0; i < p_; ++i) {
       double linear = r_[i];
       for (std::size_t j = 0; j < p_; ++j) {
-        const double extra = skip[i] ? 0. : precision(i, j);
+        const double extra = skip[i] || skip[j] ? 0. : precision(i, j);
         at(i, j) = P_[i + p_*j] + extra;
         linear += extra*mean_[j];
       }
@@ -319,9 +320,12 @@ class Sweep {
       return x[std::min(x.size() - 1, static_cast<std::size_t>(rng_.uniform()*x.size()))];
     };
     const std::size_t a = pick(open), b = pick(closed);
-    double change = -laws_.odds(a, s_.open) - gain(a);
+    // The state between the two may have probability zero.
+    double change = laws_.exchange(a, b, s_.open);
+    if (change == -kInf) return;
+    change -= gain(a);
     toggle_unit(a);
-    change += laws_.odds(b, s_.open) + gain(b);
+    change += gain(b);
     toggle_unit(std::log(rng_.uniform()) < change ? b : a);
   }
 

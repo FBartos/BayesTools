@@ -29,9 +29,10 @@ logit link is Gaussian in the linear predictor (Polson, Scott and Windle,
 \code{\link{bt_gaussian}()} does, updates the parameters, draws the group
 effects given the parameters, and then draws new Polya-Gamma variables given
 the linear predictor. Observations with up to four trials use exact
-Polya-Gamma draws. More trials use a sum of Gamma variables whose log
-likelihood differs from the binomial one by less than \eqn{10^{-5}}{1e-5} per
-observation for linear predictors between -6 and 6.
+Polya-Gamma draws. More trials use a sum of Gamma variables with the exact
+mean and variance at the current linear predictor and a skewness within
+\eqn{2 \times 10^{-4}}{2e-4} of the exact one, or an inverse Gaussian variable
+for large linear predictors.
 
 To sample a model, pass a list to the \code{gaussian} argument of
 \code{\link{bt_regression}()}: \code{likelihood}, the record;
@@ -50,7 +51,9 @@ Polya-Gamma variables. For rare events, these variables carry much more
 information than the data and slow the chain down. The sampler therefore fits a
 Gaussian approximation of the likelihood during adaptation and alternates
 these updates with joint updates under the approximation, which are accepted
-by their exact Metropolis-Hastings ratio.
+by their exact Metropolis-Hastings ratio. The total of an R-squared budget is
+also updated without Polya-Gamma variables, which helps when predictors
+separate the outcomes.
 }
 \value{
 A record with the number of operations of one evaluation in \code{work}. A

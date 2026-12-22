@@ -81,10 +81,10 @@ budget_values <- function(gate, r, share, sigma, beta) {
   cbind(gate, r = r, log(r / (1 - r)), share, log(sigma), beta, abs(beta[, -1L]), gate[, 1] * gate[, 2], gate[, 1] * gate[, 3])
 }
 
-budget_compare <- function(form, sd, table = NULL, sigma = "lognormal", redistribute = FALSE) {
+budget_compare <- function(form, sd, table = NULL, sigma = "lognormal", redistribute = FALSE, sweeps = 1L) {
   case <- budget_case(form, table, sigma, redistribute)
   joint <- bt_gaussian_sampler(case$model, budget = list(r2 = "r", parts = case$parts, units = case$units, redistribute = redistribute), sd = sd,
-                               coefficients = if (is.null(sd)) list())
+                               sweeps = sweeps, coefficients = if (is.null(sd)) list())
   fit <- bt_fit(case$model, chains = 2, sample = 10000, burnin = 500, adapt = 500, seed = 5, silent = TRUE,
                 samplers = list(gates = TRUE, blocks = TRUE, gaussian = joint))
   expect_true("BayesTools::GaussianReduced" %in% names(fit$execution$samplers))
@@ -111,10 +111,30 @@ budget_compare <- function(form, sd, table = NULL, sigma = "lognormal", redistri
 test_that("joint budget updates reproduce the posterior", {
   skip_if_not_installed("rjags")
   budget_compare("ratios", "sigma")
-  budget_compare("amounts", NULL)
+  budget_compare("amounts", NULL, sweeps = 3L)
   budget_compare("ratios", "sigma", table = c(1, .2, .5, .3, .9, 0, .4, .8), sigma = "invgamma")
   budget_compare("amounts", "sigma", redistribute = TRUE)
   budget_compare("ratios", NULL, table = c(1, .2, .5, .3, .9, 0, .4, .8), redistribute = TRUE)
+})
+
+test_that("concentrated budgets with data reproduce numerical integration", {
+  # One unit with one coefficient: b^2 = r / (1 - r)
+  units <- function(a) list(list(alpha = a, fixed = TRUE, random = FALSE, c = 1, d = 1, open = 0, columns = 1L, map = matrix(1)))
+  set.seed(9)
+  for (a in c(1, 15, 40)) for (P in c(20, 400)) {
+    g <- .4 * P
+    x <- t(.Call(BayesTools:::C_bt_budget_chain, units(a), c(a, 4 * a, FALSE), matrix(P), g, Inf, 20000L))
+    b <- x[, 4]
+    r <- function(b) b^2 / (1 + b^2)
+    density <- function(b) stats::dbeta(r(b), a, 4 * a) * 2 * abs(b) / (1 + b^2)^2 * exp(g * b - P * b^2 / 2 - g^2 / P / 2)
+    moment <- function(f) sum(vapply(list(c(-4, 0), c(0, 4)), function(ends) {
+      stats::integrate(function(b) f(b) * density(b), ends[1], ends[2], rel.tol = 1e-8, subdivisions = 1000L)$value
+    }, 0))
+    values <- cbind(b, b^2, r(b))
+    exact <- c(moment(identity), moment(function(b) b^2), moment(r)) / moment(function(b) 1 + 0 * b)
+    batch <- rowsum(values, rep(1:40, each = 500)) / 500
+    expect_lt(max(abs(colMeans(values) - exact) / (apply(batch, 2, stats::sd) / sqrt(40))), 4.5, label = paste("deviation for", a, P))
+  }
 })
 
 test_that("a budget declaration must match the model", {
@@ -256,4 +276,70 @@ test_that("SDs of random effects with their own priors join the sampler", {
   loadings$s3$multiplier <- 1
   expect_error(bt_fit(model, chains = 1, sample = 10, burnin = 0, adapt = 0, seed = 1, silent = TRUE,
                       samplers = list(gaussian = bt_gaussian_sampler(model, loadings = loadings, sd = "sigma"))), "joint sampler")
+})
+
+test_that("a coefficient at the bound of its prior moves", {
+  skip_if_not_installed("rjags")
+  d <- data.frame(x = rep(c(-1, 1), 50))
+  y <- -d$x + rep(c(1, 1, -1, -1), 25)
+  design <- bt_design(~ x, d, scale = FALSE)
+  model <- bt_regression(design, character(), list(),
+    stats::setNames(list(prior("point", list(0)), prior("normal", list(0, 1), list(0, Inf))), design$ids),
+    gaussian = list(likelihood = bt_gaussian(design, y), sd = "1"))
+  fit <- bt_fit(model, chains = 2, sample = 10000, burnin = 500, adapt = 500, seed = 3, silent = TRUE,
+                samplers = list(gaussian = bt_gaussian_sampler(model)))
+  b <- as.matrix(fit$population)[, design$ids[2]]
+  # A normal density with mean -100/101 above zero
+  u <- stats::pnorm(b, -100 / 101, 1 / sqrt(101), lower.tail = FALSE) / stats::pnorm(-100 / sqrt(101))
+  values <- cbind(u, u^2)
+  batch <- rowsum(values, rep(1:40, each = 500)) / 500
+  expect_lt(max(abs(colMeans(values) - c(1/2, 1/3)) / (apply(batch, 2, stats::sd) / sqrt(40))), 4.5)
+})
+
+test_that("mutually exclusive terms exchange their places", {
+  skip_if_not_installed("rjags")
+  d <- data.frame(x = rep(c(-1, 1), 10), z = rep(c(-1, -1, 1, 1), 5))
+  y <- .3 * d$x + .1 * d$z + rep(c(1, -1, -1, 1), 5)
+  design <- bt_design(~ x + z, d, scale = FALSE)
+  zero <- prior("point", list(0))
+  normal <- prior("normal", list(0, 1))
+  mass <- c(.01, .5, .49, 0)
+  weight <- function(open) log(mass[1 + open %*% 1:2])
+  model <- bt_regression(design, character(), list(), stats::setNames(list(normal, normal, normal), design$ids),
+    nulls = stats::setNames(list(zero, zero), design$ids[-1]), gate_prior = bt_gate_prior(c(x = .5, z = .5), weight = weight),
+    gaussian = list(likelihood = bt_gaussian(design, y), sd = "1"))
+  fit <- bt_fit(model, chains = 1, sample = 10000, burnin = 500, adapt = 500, seed = 5, silent = TRUE,
+                samplers = list(gaussian = bt_gaussian_sampler(model)))
+  open <- fit$events[, c("x", "z")]
+  exact <- mass * c(1, exp(c(sum(y * d$x), sum(y * d$z))^2 / 42) / sqrt(21), 0)
+  state <- outer(drop(open %*% 1:2), 0:2, "==")
+  batch <- rowsum(1 * state, rep(1:40, each = 250)) / 250
+  expect_lt(max(abs(colMeans(state) - (exact / sum(exact))[1:3]) / (apply(batch, 2, stats::sd) / sqrt(40) + 1e-4)), 4.5)
+  # Without the empty model the terms alternate directly.
+  expect_gt(mean(state[-1, 2] & state[-10000, 3]), .01)
+})
+
+test_that("binomial coefficients with t priors join the sampler", {
+  set.seed(18)
+  group <- rep(1:8, each = 5)
+  d <- data.frame(x1 = stats::rnorm(40), x2 = stats::rnorm(40))
+  trials <- rep(c(1, 3, 12, 30, 2), 8)
+  y <- stats::rbinom(40, trials, stats::plogis(-2 + .5 * d$x1 + stats::rnorm(8, 0, .6)[group]))
+  design <- bt_design(~ x1 + x2, d)
+  effects <- sprintf("z%d", 1:8)
+  model <- bt_regression(design, character(), list(),
+    c(stats::setNames(list(prior("normal", list(0, 2)), prior("t", list(0, .7, 3)), prior("cauchy", list(0, .5))), design$ids),
+      list(tau = prior("t", list(0, 1, 4), list(0, Inf)))),
+    stats::setNames(rep(list(prior("point", list(0))), 2), design$ids[-1]),
+    auxiliary = stats::setNames(rep(list(prior("normal", list(0, 1))), 8), effects),
+    gaussian = list(likelihood = bt_binomial(design, y, trials, random = list(g = list(Z = matrix(1, 40, 1), group = group))),
+      loadings = list(g = matrix("tau")), effects = effects,
+      replay = c(sprintf("u[%d] <- tau * %s", 1:8, effects), sprintf(
+        "for (i in 1:N) { y[i] ~ dbin(ilogit(%s * X[i,1] + %s * X[i,2] + %s * X[i,3] + u[g[i]]), trials[i]) }",
+        design$ids[1], design$ids[2], design$ids[3])),
+      replay_data = list(y = y, trials = trials, g = group)))
+  joint <- bt_gaussian_sampler(model, loadings = list(tau = list(entries = 1)))
+  expect_setequal(joint$coefficients, design$ids)
+  skip_if_not_installed("rjags")
+  expect_same_posterior(model, joint)
 })

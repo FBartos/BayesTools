@@ -34,6 +34,11 @@
   })
 }
 
+# The columns of a design and their order
+.design_identity <- function(design) {
+  digest::digest(list(design$ids, unname(design$matrix)), algo = "xxhash64", serializeVersion = 2L)
+}
+
 bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(), max_work = Inf) {
   .design_check(design)
   X <- design$matrix
@@ -63,7 +68,7 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
     .gaussian_work_stop(built[[2L]])
   }
   bt_record("bt_gaussian", list(plan = built[[1L]], output = nrow(R) * (nrow(R) + 1) / 2 + nrow(R) + 2, work = built[[2L]],
-    n = n, columns = ncol(X),
+    n = n, columns = ncol(X), design = .design_identity(design), weighted = any(weights != weights[1L]),
     size = vapply(random, function(term) ncol(term$Z), 0L), groups = vapply(random, function(term) max(term$group), 0L)))
 }
 
@@ -85,7 +90,7 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
                  unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), as.double(max_work))
   if (is.null(built[[1L]])) .gaussian_work_stop(built[[2L]])
   bt_record("bt_binomial", list(rows = built[[1L]], output = built[[3L]], trials = as.double(trials), work = built[[2L]],
-    n = n, columns = ncol(X), size = vapply(random, function(term) ncol(term$Z), 0L),
+    n = n, columns = ncol(X), design = .design_identity(design), weighted = FALSE, size = vapply(random, function(term) ncol(term$Z), 0L),
     groups = vapply(random, function(term) max(term$group), 0L)))
 }
 
@@ -99,7 +104,7 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
 # likelihood also names the auxiliary law of each group effect
 # ('effects') and brings the statements and data of its observations given
 # these effects ('replay', 'replay_data') for the calculations after a fit.
-.gaussian_code <- function(binding, contributions, auxiliary = character()) {
+.gaussian_code <- function(binding, contributions, auxiliary = NULL, design = NULL) {
   gaussian <- if (is.list(binding)) binding$likelihood
   binomial <- inherits(gaussian, "bt_binomial") && is.environment(gaussian) && environmentIsLocked(gaussian)
   fields <- if (binomial) c("effects", "replay", "replay_data") else "sd"
@@ -111,7 +116,7 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
     if (!is.character(x) || length(x) != count || anyNA(x) || any(!nzchar(x))) .model_stop(paste("Supply", label))
     unname(x)
   }
-  if (gaussian$columns != length(contributions)) .model_stop("Build the Gaussian likelihood from the same design.")
+  if (!identical(gaussian$design, .design_identity(design))) .model_stop("Build the likelihood and the regression from the same design.")
   if (!is.null(binding$coefficients)) contributions <- binding$coefficients
   contributions <- expressions(contributions, gaussian$columns, "one coefficient per design column.")
   sd <- expressions(if (binomial) "1" else if (is.null(binding$sd)) "sigma" else binding$sd, 1L, "the name of the residual SD.")
@@ -132,6 +137,10 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
     if (length(auxiliary)) .model_stop("A Gaussian likelihood integrates every group effect.")
     return(list(code = code, sd = sd, data = list(btPlan = gaussian$plan, btSize = gaussian$output, btZero = 0)))
   }
+  if (!all(vapply(auxiliary, function(law) {
+    isTRUE(law$distribution == "normal" && law$parameters$mean == 0 && law$parameters$sd == 1 && law$lower == -Inf && law$upper == Inf)
+  }, NA))) .model_stop("Integrated group effects need standard normal auxiliary laws. Put scales and correlations into the loadings.")
+  auxiliary <- names(auxiliary)
   count <- sum(gaussian$size * gaussian$groups)
   if (length(binding$effects) != count || !setequal(binding$effects, auxiliary) || anyDuplicated(binding$effects) ||
       !is.character(binding$replay) || !length(binding$replay) || !is.list(binding$replay_data)) {

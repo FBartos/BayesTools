@@ -47,7 +47,7 @@ struct ReducedSampler final : jags::Sampler {
   const ReducedPlanData& budget;
   bool adapt = true;
   std::vector<RecordPtr> reports;
-  std::vector<Vec> widths;    // per chain, log scale of each random half and SD
+  std::vector<Vec> widths;    // per chain, log scale of each random half, SD and the total
   std::vector<int> steps;
 
   struct Logit {
@@ -115,7 +115,7 @@ struct ReducedSampler final : jags::Sampler {
       reports.push_back(std::make_shared<Record>(group.entries.front().id(), group.method, static_cast<int>(c),
                                                  static_cast<int>(group.entries.size())));
       if (collector) collector->push_back(reports.back());
-      widths.emplace_back(budget.units.size() + budget.spreads.size(), 1.);
+      widths.emplace_back(budget.units.size() + budget.spreads.size() + 1, 1.);
       steps.push_back(0);
     }
   }
@@ -131,6 +131,22 @@ struct ReducedSampler final : jags::Sampler {
   }
   bool checkAdaptation() const override { return true; }
 
+  // A fraction and its complement from a coordinate, and back
+  std::pair<double, double> fraction(const Vec& x, std::size_t at) const {
+    if (budget.logit[at]) return {1./(1. + std::exp(-x[at])), 1./(1. + std::exp(x[at]))};
+    return {x[at], 1. - x[at]};
+  }
+  double coordinate(double part, double rest, std::size_t at) const {
+    return budget.logit[at] ? std::log(part) - std::log(rest) : part/(part + rest);
+  }
+
+  // The fractions of the fixed and the random half of a unit
+  std::pair<double, double> halves(const Vec& x, std::size_t j) const {
+    const budget::Unit& unit = budget.prior.units[j];
+    if (unit.split()) return fraction(x, budget.units[j].share);
+    return unit.fixed ? std::make_pair(1., 0.) : std::make_pair(0., 1.);
+  }
+
   // Parts of the budget from the primitive coordinates, given the open
   // ones. False when a part is not a positive double.
   bool decode(const Vec& x, budget::State& s) const {
@@ -140,8 +156,9 @@ struct ReducedSampler final : jags::Sampler {
     if (k > 1 && budget.sticks) {
       double rest = 1.;
       for (std::size_t j = 0; j + 1 < k; ++j) {
-        part[j] = rest*x[1 + j];
-        rest *= 1. - x[1 + j];
+        const auto stick = fraction(x, 1 + j);
+        part[j] = rest*stick.first;
+        rest *= stick.second;
       }
       part[k-1] = rest;
     } else if (k > 1) {
@@ -149,14 +166,14 @@ struct ReducedSampler final : jags::Sampler {
       for (std::size_t j = 0; j < k; ++j) total += x[1 + j];
       for (std::size_t j = 0; j < k; ++j) part[j] = x[1 + j]/total;
     }
-    double W = x[0]/(1. - x[0]);
+    const auto explained = fraction(x, 0);
+    double W = explained.first/explained.second;
     if (budget.prior.redistribute) {
       double open = 0.;
       for (std::size_t j = 0; j < k; ++j) {
-        const budget::Unit& unit = budget.prior.units[j];
-        const double share = unit.split() ? x[budget.units[j].share] : (unit.fixed ? 1. : 0.);
-        if (s.open[j]) open += part[j]*share;
-        if (s.random_open[j]) open += part[j]*(1. - share)*s.random_use[j];
+        const auto half = halves(x, j);
+        if (s.open[j]) open += part[j]*half.first;
+        if (s.random_open[j]) open += part[j]*half.second*s.random_use[j];
       }
       if (open > 0.) W /= open;
     }
@@ -164,9 +181,10 @@ struct ReducedSampler final : jags::Sampler {
     s.h.assign(k, 0.);
     for (std::size_t j = 0; j < k; ++j) {
       const budget::Unit& unit = budget.prior.units[j];
-      const double v = W*part[j], share = unit.split() ? x[budget.units[j].share] : (unit.fixed ? 1. : 0.);
-      s.f[j] = v*share;
-      s.h[j] = v*(1. - share);
+      const double v = W*part[j];
+      const auto half = halves(x, j);
+      s.f[j] = v*half.first;
+      s.h[j] = v*half.second;
       if ((unit.fixed && !(s.f[j] > 0.)) || (unit.random && !(s.h[j] > 0.)) || !std::isfinite(v)) return false;
     }
     return true;
@@ -178,13 +196,13 @@ struct ReducedSampler final : jags::Sampler {
     double W = 0.;
     for (std::size_t j = 0; j < k; ++j) W += s.f[j] + s.h[j];
     const double open = budget.prior.redistribute ? budget::open_total(budget.prior, s) : 0.;
-    x[0] = open > 0. ? open/(1. + open) : W/(1. + W);
+    x[0] = coordinate(open > 0. ? open : W, 1., 0);
     if (k > 1 && budget.sticks) {
       double rest = 0.;
       for (std::size_t j = k; j-- > 0;) {
         const double v = s.f[j] + s.h[j];
+        if (j + 1 < k) x[1 + j] = coordinate(v, rest, 1 + j);
         rest += v;
-        if (j + 1 < k) x[1 + j] = v/rest;
       }
     } else if (k > 1) {
       const double total = std::exp(budget::log_gamma_draw(budget.prior.total_shape, rng));
@@ -192,7 +210,7 @@ struct ReducedSampler final : jags::Sampler {
     }
     for (std::size_t j = 0; j < k; ++j) {
       const BudgetUnitRefs& refs = budget.units[j];
-      if (refs.share >= 0) x[refs.share] = s.f[j]/(s.f[j] + s.h[j]);
+      if (refs.share >= 0) x[refs.share] = coordinate(s.f[j], s.h[j], refs.share);
       if (refs.gate >= 0) x[refs.gate] = s.open[j];
       const std::size_t q = refs.coordinates.size();
       if (!q) continue;
@@ -483,20 +501,21 @@ struct ReducedSampler final : jags::Sampler {
     const reduced::Rows rows(row_values.data(), row_values.size());
     Logit& own = logit[chain];
     Vec effects(rows.K), eta, state(plan.output());
-    const auto predictor = [&](const reduced::Plan& at, const Position& x, Vec& out) {
-      if (rows.K) reduced::draw_effects(at, x.lik.scaled.e.data(), 1., x.loading.data(), [&rng] { return rng.normal(); }, effects.data());
-      reduced::linear_predictor(rows, x.lik.scaled.e.data(), x.loading.data(), effects.data(), out);
+    const auto predictor = [&](const reduced::Plan& at, const Position& x, Vec& z, Vec& out) {
+      if (rows.K) reduced::draw_effects(at, x.lik.scaled.e.data(), 1., x.loading.data(), [&rng] { return rng.normal(); }, z.data());
+      reduced::linear_predictor(rows, x.lik.scaled.e.data(), x.loading.data(), z.data(), out);
     };
     if (index > 0) {
       reduced::weigh(rows, rows.k, weight.data(), plan_values.data());
+      plan = reduced::Plan(plan_values.data(), plan_values.size());
       reduced::reduce(plan, now.loading.data(), state.data());
       bind(plan, state, now.lik);
       rescale(now.lik, 1.);
     }
     const double probability = !own.surrogate.ready() ? 0. : adapt ? .5 : own.probability;
     if (probability > 0. && rng.uniform() < probability) {
-      predictor(plan, now, eta);
-      Vec values(rows.length), next;
+      predictor(plan, now, effects, eta);
+      Vec values(rows.length), next, next_effects(rows.K);
       reduced::weigh(rows, own.surrogate.k.data(), own.surrogate.w.data(), values.data());
       const reduced::Plan approximation(values.data(), values.size());
       Position moved = now;
@@ -504,18 +523,22 @@ struct ReducedSampler final : jags::Sampler {
       bind(approximation, state, moved.lik);
       rescale(moved.lik, 1.);
       sweep(chain, rng, approximation, moved, owned, index, rng.uniform() < .5, counts);
-      predictor(approximation, moved, next);
+      predictor(approximation, moved, next_effects, next);
       const double change = own.surrogate.excess(rows, next) - own.surrogate.excess(rows, eta);
       ++own.tried;
       own.accepted += std::min(1., std::exp(change));
       if (std::log(rng.uniform()) < change) {
         now = std::move(moved);
         eta.swap(next);
+        effects.swap(next_effects);
       }
     } else {
       sweep(chain, rng, plan, now, owned, index, false, counts);
-      predictor(plan, now, eta);
+      predictor(plan, now, effects, eta);
     }
+    // Each evaluation passes over all rows, and the other updates suffice for
+    // moderate predictors.
+    if (!budget.units.empty() && rng.uniform() < .25) stretch(chain, rng, rows, now, effects, eta);
     weight.resize(rows.n);
     weight_law->draw(rows.trials, eta.data(), weight.data(), rng);
     if (!adapt) return;
@@ -528,6 +551,49 @@ struct ReducedSampler final : jags::Sampler {
     own.next *= 2;
     own.tried = 0;
     own.accepted = 0.;
+  }
+
+  // The total of the budget given the group effects: one factor scales all
+  // parts, and with them the open coefficients and loadings. The likelihood
+  // is that of the counts. The weights of large predictors would tie the
+  // total to its current value, for example with separated data.
+  void stretch(unsigned int chain, jags::RNG& rng, const reduced::Rows& rows, Position& now, const Vec& effects, Vec& eta) {
+    Vec own(rows.p, 0.), loading(now.loading.size(), 0.), part;
+    for (std::size_t j = 0; j < budget.units.size(); ++j) {
+      for (std::size_t c : budget.prior.units[j].columns) own[c] = now.lik.scaled.e[c];
+      for (std::size_t c : budget.units[j].loadings) loading[c] = now.loading[c];
+    }
+    reduced::linear_predictor(rows, own.data(), loading.data(), effects.data(), part);
+    bool any = false;
+    for (std::size_t i = 0; i < rows.n; ++i) {
+      part[i] -= rows.offset[i];
+      eta[i] -= part[i];
+      any = any || part[i] != 0.;
+    }
+    if (any) {
+      budget::State moved = now.s;
+      double& width = widths[chain].back();
+      const double y = budget::slice([&](double at) {
+        const double ratio = std::exp(2.*at);
+        for (std::size_t j = 0; j < budget.units.size(); ++j) {
+          moved.f[j] = ratio*now.s.f[j];
+          moved.h[j] = ratio*now.s.h[j];
+        }
+        const double answer = budget::log_parts(budget.prior, moved) + reduced::log_likelihood(rows, eta, part, std::exp(at));
+        return std::isfinite(answer) ? answer : -budget::kInf;
+      }, 0., width, rng);
+      if (adapt && steps[chain] < 5000) width += (3.*std::abs(y) - width)/std::min(100, steps[chain] + 5);
+      const double factor = std::exp(y);
+      for (std::size_t j = 0; j < budget.units.size(); ++j) {
+        now.s.f[j] *= factor*factor;
+        now.s.h[j] *= factor*factor;
+        for (double& d : now.s.delta[j]) d *= factor;
+        for (std::size_t c : budget.prior.units[j].columns) now.lik.scaled.e[c] *= factor;
+        for (std::size_t c : budget.units[j].loadings) now.loading[c] *= factor;
+      }
+      for (double& x : part) x *= factor;
+    }
+    for (std::size_t i = 0; i < rows.n; ++i) eta[i] += part[i];
   }
 
   // Prior density of the logarithm 'at' of coordinate^power.
@@ -564,6 +630,16 @@ struct ReducedSampler final : jags::Sampler {
         const auto& units = own.budget.normal_refs.units;
         for (std::size_t i = 0; i < units.size(); ++i) if (units[i].table_bit >= 0) now.table_state[units[i].table_bit] = open[i];
         return own.log_odds(units[j], now.table_state);
+      }
+      double exchange(std::size_t a, std::size_t b, const std::vector<char>& open) {
+        std::vector<char> rest = open;
+        rest[a] = rest[b] = 0;
+        const int first = own.budget.normal_refs.units[a].table_bit, second = own.budget.normal_refs.units[b].table_bit;
+        const double from = odds(a, rest), to = odds(b, rest);
+        if (first < 0 || second < 0) return to - from;
+        std::size_t index = 0;
+        for (std::size_t t = 0; t < now.table_state.size(); ++t) if (now.table_state[t] != 0.) index += own.budget.stride[t];
+        return std::log(own.budget.table[index + own.budget.stride[second]]) - std::log(own.budget.table[index + own.budget.stride[first]]);
       }
       double density(std::size_t k, double at) const {
         const NormalRefs::Scale& refs = own.budget.normal_refs.scales[k];

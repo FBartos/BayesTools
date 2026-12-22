@@ -141,7 +141,10 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   inputs <- list(N = nrow(design$matrix), X = unname(design$matrix))
   reduced <- replay <- NULL
   if (!is.null(gaussian)) {
-    reduced <- .gaussian_code(gaussian, contribution, names(auxiliary))
+    reduced <- .gaussian_code(gaussian, contribution, auxiliary, design)
+    if (isTRUE(gaussian$likelihood$weighted) && any(vapply(priors, function(law) identical(law$family, "g"), NA))) {
+      .structured_stop("A shared g prior needs equal observation weights.")
+    }
     code <- character()
     if (!is.null(reduced$replay)) {
       if (length(auxiliary_charts)) .model_stop("Integrated group effects have no centered coordinates.")

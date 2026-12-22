@@ -120,9 +120,8 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       } else if (!all(gated)) {
         law <- priors[[id]]
         if (.sparse_beta(law)) {
-          # The gamma sum integrates to one independently of the ratio.
-          # Save the logit directly, even when the reported probability
-          # rounds to one. Its complement cannot be recovered afterwards.
+          # Save the logit. The reported probability can round to one, and
+          # its complement cannot be recovered afterwards.
           base <- paste0("btOdds",j)
           logit_nodes[id] <- base
           code <- c(code, .beta_logit_code(base, law),
@@ -215,7 +214,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     }
     physical_replay <- list(program = paste(c("model {", input, equations, "}"), collapse = "\n"), data = observed_data)
   }
-  bt_record("bt_model", list(program = program, data = data, priors = priors, replay = replay,
+  bt_record("bt_model", list(program = program, modules = if (grepl("dbtbetalogit", program, fixed = TRUE)) "BayesTools", data = data, priors = priors, replay = replay,
     physical_replay = physical_replay,
     logit_nodes = logit_nodes, branch_logits = branch_logits, mixtures = mixtures,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,

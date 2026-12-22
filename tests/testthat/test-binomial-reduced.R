@@ -1,7 +1,7 @@
 test_that("Polya-Gamma draws have the exact Laplace transform and moments", {
   set.seed(31)
   n <- 40000L
-  for (trials in c(1, 3, 4, 5, 30, 1000)) for (x in c(0, .7, -4, 25)) {
+  for (trials in c(1, 3, 4, 5, 30, 1000)) for (x in c(0, .7, -4, 9, 14, 25)) {
     w <- .Call(BayesTools:::C_bt_polya_gamma, n, trials, x)
     half <- abs(x) / 2
     mean <- trials * if (x == 0) .25 else tanh(half) / (4 * half)
@@ -124,6 +124,15 @@ test_that("binomial likelihoods are checked", {
   expect_error(bind(sd = "tau"), class = bad)
   expect_error(bind(effects = case$binding$effects[-1]), "auxiliary law per group effect", class = bad)
   expect_error(bind(replay = character()), class = bad)
+
+  # The reduction assumes standard normal innovations and the same design.
+  wide <- case$auxiliary
+  wide[[3]] <- prior("normal", list(0, 2))
+  expect_error(bt_regression(case$design, character(), list(), case$laws, auxiliary = wide, gaussian = case$binding),
+               "standard normal", class = bad)
+  other <- bt_design(~ x, transform(case$data, x = 2 * x), scale = FALSE)
+  expect_error(bt_regression(other, character(), list(), stats::setNames(case$laws, c(other$ids, "tau")),
+                             auxiliary = case$auxiliary, gaussian = case$binding), "same design", class = bad)
 })
 
 test_that("joint budget updates reproduce the posterior of rare events", {
@@ -173,4 +182,31 @@ test_that("joint budget updates reproduce the posterior of rare events", {
   error <- c(.00086, .00670, .00040, .00105, .00121, .00054, .00268, .00046, .00109, .00129, .00142, .00139, .00213, .00315)
   batch <- rowsum(unname(x), rep(1:60, each = 500)) / 500
   expect_lt(max(abs(colMeans(x) - expected) / sqrt(error^2 + apply(batch, 2, stats::var) / 60)), 4.5)
+})
+
+test_that("a total is sampled over the flat likelihood of separated data", {
+  skip_if_not_installed("rjags")
+  # The coefficient sqrt(r / (1 - r)) has a uniform r and 100 trials on each
+  # side of zero that the sign of x separates.
+  data <- data.frame(x = rep(c(-1, 1), 20))
+  design <- bt_design(~ x, data, scale = FALSE)
+  X <- design$matrix
+  model <- bt_regression(design, "slope <- sqrt(r / (1 - r)) * coefficient2 / abs(coefficient2)", list(),
+    c(stats::setNames(list(prior("point", list(0)), prior("normal", list(0, 1))), design$ids), list(r = prior("beta", list(1, 1)))),
+    gaussian = list(likelihood = bt_binomial(design, 5 * (data$x > 0), rep(5, 40)), coefficients = c("coefficient1", "slope"),
+      effects = character(), replay = "for (i in 1:N) { y[i] ~ dbin(ilogit(slope * X[i,2]), 5) }", replay_data = list(y = 5 * (data$x > 0))))
+  joint <- bt_gaussian_sampler(model, budget = list(r2 = "r", parts = character(), units = list(
+    list(coefficients = design$ids[2], columns = 2L, map = matrix(1)))))
+  fit <- bt_fit(model, chains = 2, sample = 10000, burnin = 500, adapt = 500, seed = 6, silent = TRUE,
+                samplers = list(gaussian = joint))
+  draws <- as.matrix(fit$population)
+  slope <- sqrt(draws[, "r"] / (1 - draws[, "r"])) * sign(draws[, design$ids[2]])
+  density <- function(b) stats::plogis(b)^200 * b / (1 + b^2)^2
+  above <- function(at) stats::integrate(density, at, Inf, rel.tol = 1e-10)$value
+  at <- c(5, 8, 12, 20)
+  x <- outer(slope, at, ">")
+  batch <- rowsum(1 * x, rep(1:40, each = 500)) / 500
+  error <- apply(batch, 2, stats::sd) / sqrt(40)
+  expect_lt(max(abs(colMeans(x) - vapply(at, above, 0) / above(0)) / error), 4.5)
+  expect_lt(max(error), .012)
 })

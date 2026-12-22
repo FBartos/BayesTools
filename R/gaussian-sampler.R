@@ -36,6 +36,18 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     }
     list(at = group$add(site$node), law = site$law)
   }
+  # A Beta variable, on the logit scale when a shape is small
+  group$logit <- integer()
+  group$beta <- function(id) {
+    if (id %in% names(model$logit_nodes)) {
+      law <- model$priors[[id]]
+      group$logit <- c(group$logit, group$add(model$logit_nodes[[id]]))
+    } else law <- group$claim(id)$law
+    if (!identical(law$distribution, "beta") || law$lower != 0 || law$upper != 1) {
+      fail(paste("Coordinate", id, "needs an untruncated Beta prior."))
+    }
+    c(law$parameters$alpha, law$parameters$beta)
+  }
   group$bit <- function(gate) if (is.null(joint)) 0L else match(gate, joint$gates, 0L)
 
   variance <- if (!is.null(budget)) .sampler_budget(model, budget, group, fail)
@@ -55,14 +67,14 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     } else sd_at <- group$claim(sd)$at
   }
   # The weights of a binomial likelihood come last.
-  weight <- if (binomial) group$add("btWeight") else 0L
   if (!length(group$nodes)) {
     .model_stop("No parameter of this model has a joint sampler.", c("BayesTools_sampler_unavailable", "BayesTools_sampler_declaration_error"))
   }
+  weight <- if (binomial) group$add("btWeight") else 0L
   list(nodes = group$nodes,
        coefficients = c(normal$ids, model$design$ids[direct$column]), loadings = names(spreads),
        call = list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps),
-       plan = list(total = variance$total, sticks = isTRUE(variance$sticks), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
+       plan = list(total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
                    direct = direct, spreads = unname(spreads), sd = sd_at, sd_power = sd_power, weight = weight, sweeps = as.integer(sweeps),
                    table = as.numeric(joint$probability),
                    table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates]))))
@@ -110,7 +122,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   own <- Filter(function(id) {
     law <- model$priors[[id]]
     null <- model$nulls[[id]]
-    !inherits(law, "structured_law") && law$distribution != "point" && .sampler_scale(law) &&
+    !inherits(law, "structured_law") && law$distribution != "point" && .sampler_scale(law) && !.sparse_beta(law) &&
       (is.null(null) || (null$distribution == "point" && null$lower == 0))
   }, names(loadings))
   lapply(stats::setNames(own, own), function(id) {
@@ -274,18 +286,11 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     fail("Name the R-squared coordinate and the coordinates of its partition.")
   }
   k <- length(units)
-  beta <- function(id) {
-    x <- group$claim(id)
-    if (!identical(x$law$distribution, "beta") || x$law$lower != 0 || x$law$upper != 1) {
-      fail(paste("Coordinate", id, "needs an untruncated Beta prior."))
-    }
-    c(x$law$parameters$alpha, x$law$parameters$beta)
-  }
-  total <- beta(r2)
+  total <- group$beta(r2)
   sticks <- length(parts) == k - 1L
   if (!sticks && length(parts) != k) fail("Supply one amount per unit, or one ratio fewer.")
   if (sticks) {
-    shapes <- vapply(parts, beta, numeric(2))
+    shapes <- vapply(parts, group$beta, numeric(2))
     alpha <- if (k == 1L) 1 else unname(c(shapes[1L, ], shapes[2L, k - 1L]))
     rest <- rev(cumsum(rev(alpha)))[-1L]
     if (k > 1L && any(abs(shapes[2L, ] - rest) > 1e-10 * rest)) fail("The ratios do not form a Dirichlet partition.")
@@ -310,7 +315,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     if (!fixed && !random) fail("A unit needs a fixed or a random half.")
     if ((fixed && random) != !is.null(unit$share)) fail("A unit with two halves needs one share.")
     at <- length(group$nodes) + 1L
-    share <- if (is.null(unit$share)) c(1, 1) else beta(unit$share)
+    share <- if (is.null(unit$share)) c(1, 1) else group$beta(unit$share)
     gate <- unit$gate
     if (!is.null(gate) && !(q && gate %in% names(model$gates))) fail("Unknown gate of a budget unit.")
     where <- vapply(ids, function(id) {

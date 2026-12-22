@@ -34,8 +34,27 @@ test_that("the joint prior of gates agrees with direct sums over configurations"
   }
 })
 
+test_that("many different sums are averaged", {
+  p <- stats::setNames(seq(.2, .8, length.out = 10), letters[1:10])
+  prior <- bt_gate_prior(p)
+  values <- stats::setNames(sqrt(1:10 + .3), names(p))
+  all <- bt_gate_sum(prior, values)
+  few <- bt_gate_sum(prior, values, cells = 40L)
+  expect_gt(nrow(all), 1000)
+  expect_lte(nrow(few), 40)
+  expect_equal(few[1, ], all[1, ])   # the empty state
+  expect_equal(sum(few$probability), 1)
+  expect_equal(sum(few$value * few$probability), sum(all$value * all$probability))
+  smooth <- function(x) sum(x$probability * stats::pbeta(.4, 1 + x$value, 5))
+  expect_equal(smooth(few), smooth(all), tolerance = .01)
+})
+
 test_that("gate priors are checked against their request and model", {
   bad <- "BayesTools_gate_prior_error"
+  # Samplers change one gate at a time.
+  one <- function(open) ifelse(rowSums(open) == 1, 0, -Inf)
+  expect_error(bt_gate_prior(c(a = .5, b = .5), weight = one), "changes of one gate", class = "BayesTools_gate_prior_unavailable")
+  expect_equal(bt_gate_prior(c(a = .5, b = .5, t = .5), total = "t", weight = one)$configurations, 3)
   beta <- prior("beta", list(1, 1))
   expect_error(bt_gate_prior(c(.5, .5)), class = bad)
   expect_error(bt_gate_prior(c(a = .5, b = 1)), class = bad)

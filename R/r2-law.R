@@ -14,15 +14,18 @@
   list(log_low = low, log_high = high, log_weight = log(step * pi * cosh(t)) + low + high)
 }
 
+# How far a rule extends: to a negligible mass of a density ~ x^(order - 1)
+# at both ends, and at the lower one to the smallest threshold, exp(-span).
+.de_reach <- function(order, span) asinh(pmax(40 / pmin(order, 1), c(span + 5, 0)) / pi)
+
 # A factor on (0, 1)
-.share_factor <- function(law) {
+.share_factor <- function(law, span = 0) {
   if (.law_scalar(law)) law <- prior("point", list(law))
   .probability_law(law, "shares", scalar = FALSE)
   context <- .law_context(law)
   beta <- identical(law$distribution, "beta") && law$lower == 0 && law$upper == 1
-  # Both ends of the rule reach a negligible mass, density ~ x^(order - 1).
   order <- if (context$point) c(1, 1) else c(.conv_end_order(law, "lower"), .conv_end_order(law, "upper"))
-  list(law = law, point = context$point, value = if (context$point) law$lower, reach = asinh(40 / (pi * pmin(order, 1))),
+  list(law = law, point = context$point, value = if (context$point) law$lower, reach = .de_reach(order, span), span = span,
        shapes = if (beta) unlist(law$parameters[c("alpha", "beta")], use.names = FALSE), context = context,
        order = if (context$point || law$lower > 0) Inf else order[1L])
 }
@@ -38,7 +41,7 @@
     }
     if (is.null(pair)) return(factors)
     law <- prior("beta", list(shapes[[pair[1L]]][1L], shapes[[pair[1L]]][2L] + shapes[[pair[2L]]][2L]))
-    factors <- c(factors[-pair], list(.share_factor(law)))
+    factors <- c(factors[-pair], list(.share_factor(law, factors[[pair[1L]]]$span)))
   }
 }
 
@@ -67,7 +70,7 @@
 # f_1(b) f_2(y / b) / b over b in (y, 1). Both are untruncated Beta laws.
 .pair_factor <- function(one, two, step) {
   order <- c(min(one$order, two$order), 1)
-  reach <- asinh(40 / (pi * pmin(order, 1)))
+  reach <- .de_reach(order, one$span)
   rule <- .de_rule(step, reach)
   y <- exp(rule$log_low)
   nodes <- .share_nodes(one, step, y, rep(1, length(y)), exp(rule$log_high))
@@ -163,7 +166,9 @@
   }
   ends <- function(factor, odds = FALSE) {
     value <- c(factor$law$lower, factor$law$upper)
-    if (odds) stats::qlogis(value[value > 0 & value < 1]) else log(value[value > 0])
+    if (!odds) return(log(value[value > 0]))
+    # An unbounded product has no largest end, unless it has no other either.
+    if (all(value %in% 0:1)) numeric() else stats::qlogis(value[value > 0])
   }
   expand_shares <- function(shares, rest) {
     for (j in seq_along(shares)) expand(shares[[j]], c(lapply(shares[-seq_len(j)], ends), rest))
@@ -181,7 +186,7 @@
     if (!length(shares)) return(list(density = numeric(n), below = as.numeric(x > 0)))
     expand_shares(shares[-1L], list(ends(shares[[1L]])))
     last <- bt_law_probability(shares[[1L]]$law, pmin(exp(x), 1))
-    last$log_density <- log(last$density)
+    last$log_density <- ifelse(x < 0, log(last$density), -Inf)
   } else {
     expand_shares(shares, list(if (realized) { if (total$point) 0 else ends(total) } else ends(total, TRUE)))
     if (realized) {
@@ -194,14 +199,17 @@
       jacobian <- jacobian[open] - 2 * rest
       weight <- weight[open]
       owner <- owner[open]
-      if (!is.null(retained) && !total$point) expand(retained, list(ends(total, TRUE)))
+      if (!is.null(retained) && retained$point) {
+        x <- x - log(retained$value)
+        jacobian <- jacobian - log(retained$value)
+      } else if (!is.null(retained) && !total$point) expand(retained, list(ends(total, TRUE)))
     }
     last <- if (total$point) {
       # The odds of r cancel up to 1 - r.
       x <- x + log1p(-total$value)
       jacobian <- jacobian + log1p(-total$value)
       value <- bt_law_probability(retained$law, pmin(exp(x), 1))
-      list(below = value$below, log_density = log(value$density))
+      list(below = value$below, log_density = ifelse(x < 0, log(value$density), -Inf))
     } else .odds_law(total, x)
   }
   below <- below + add(weight * last$below)
@@ -215,7 +223,7 @@
   # The factors that are integrated numerically
   shares_open <- Filter(function(s) !s$point, shares)
   outer <- if (kernel != "exact") c(shares_open, if (!total$point) list(total)) else
-    if (!total$point) c(shares_open, if (!is.null(retained)) list(retained)) else
+    if (!total$point) c(shares_open, if (!is.null(retained) && !retained$point) list(retained)) else
     if (is.null(retained)) shares_open[-1L] else shares_open
   if (!realized && !total$point && length(outer) > 3L) outer <- utils::tail(outer, 3L)
   reach <- vapply(outer, function(s) sum(s$reach), 0)
@@ -297,8 +305,10 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
   }
   shares <- if (inherits(shares, "bt_law")) list(shares) else as.list(shares)
   .probability_law(total, "total", scalar = FALSE, open = TRUE)
-  total <- .share_factor(total)
-  shares <- lapply(shares, .share_factor)
+  x <- if (quantity == "r2") at else (at / scale)^2
+  span <- max(0, -log(x[x > 0]))
+  total <- .share_factor(total, span)
+  shares <- lapply(shares, .share_factor, span)
   zero <- (total$point && total$value == 0) || any(vapply(shares, function(s) s$point && s$value == 0, NA))
   if (zero) {
     return(list(density = numeric(length(at)), below = as.numeric(at > 0), above = as.numeric(at < 0),
@@ -309,13 +319,25 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
   direction <- signed && kernel == "exact" && dimension > 1L
   if (!is.null(retained)) {
     if (quantity != "r2") .ordinate_error("Only the realized R-squared depends on the retained share.")
-    retained <- .share_factor(retained)
+    retained <- .share_factor(retained, span)
     if (retained$point && retained$value == 1) retained <- NULL
   }
+  # A fixed total with fixed shares fixes an SD, an R-squared and, up to its
+  # sign, the only coefficient of a term.
+  fixed <- vapply(c(list(total), shares, if (!is.null(retained)) list(retained)), `[[`, NA, "point")
+  if (all(fixed) && kernel == "exact" && !direction) {
+    share <- prod(vapply(shares, `[[`, 0, "value"))
+    odds <- total$value / (1 - total$value)
+    if (quantity == "r2") {
+      odds <- odds * if (is.null(retained)) 1 else retained$value
+      value <- odds / (1 + odds) * share
+    } else value <- scale * sqrt(odds * share)
+    laws <- lapply(if (signed) c(-value, value) else value, function(v) bt_law_probability(prior("point", list(v)), at))
+    return(lapply(stats::setNames(nm = names(laws[[1L]])), function(field) rowMeans(do.call(cbind, lapply(laws, `[[`, field)))))
+  }
   part <- shares
-  if (direction) shares <- c(shares, list(.share_factor(prior("beta", list(1/2, (dimension - 1) / 2)))))
+  if (direction) shares <- c(shares, list(.share_factor(prior("beta", list(1/2, (dimension - 1) / 2)), span)))
   shares <- .absorb_shares(shares)
-  x <- if (quantity == "r2") at else (at / scale)^2
   inside <- if (quantity == "r2") at > 0 & at < 1 else if (signed) at != 0 & is.finite(at) else at > 0 & is.finite(at)
   below <- if (signed) as.numeric(at != 0) else as.numeric(at > 0)
   density <- numeric(length(at))

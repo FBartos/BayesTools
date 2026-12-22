@@ -131,9 +131,18 @@ struct Envelope {
     }
     lo -= 4.;
     if (!(peak_hi < kInf)) hi += 4.;
+    double g0, d1, d2;
+    // A concentrated prior can have its mode outside this range.
+    for (int i = 0; i < 100; ++i, lo -= 1.) {
+      target.eval(lo, g0, d1, d2);
+      if (d1 > 0.) break;
+    }
+    for (int i = 0; i < 100; ++i, hi += .5) {
+      target.eval(hi, g0, d1, d2);
+      if (d1 < 0.) break;
+    }
     if (!(std::isfinite(lo) && std::isfinite(hi) && hi > lo)) throw std::domain_error("Invalid variance scale.");
     // Reference height for the resolution: spend knots where the mass is.
-    double g0, d1, d2;
     double reference = -kInf;
     const double mean = target.curvature > 0. ? target.linear/target.curvature : 0.;
     if (mean > 0.) reference = std::max(reference, target(std::log(mean)));
@@ -654,11 +663,13 @@ double slice(Density&& density, double x, double width, RNG& rng) {
   return x;
 }
 
-// Independence step for a density close to a normal one. 'start' and
-// 'curvature' must not depend on the current value x.
+// Independence step for a density close to a normal one, and a slice step for
+// one that a bound cuts near its mode. 'start' and 'curvature' must not
+// depend on the current value x.
 template<class Density, class RNG>
 double independent(Density&& density, double x, double start, double curvature, RNG& rng) {
   double mode = start;
+  const double width = 4./std::sqrt(curvature);
   for (int i = 0; i < 4; ++i) {
     const double h = .2/std::sqrt(curvature);
     const double here = density(mode), up = density(mode + h), down = density(mode - h);
@@ -669,6 +680,8 @@ double independent(Density&& density, double x, double start, double curvature, 
     mode += step;
     if (std::abs(step) < .01*limit) break;
   }
+  const double reach = 5./std::sqrt(curvature);
+  if (!(density(mode) > -kInf && density(mode - reach) > -kInf && density(mode + reach) > -kInf)) return slice(density, x, width, rng);
   // Student t proposal with five degrees of freedom
   double square = 0.;
   for (int i = 0; i < 5; ++i) {

@@ -366,6 +366,7 @@ struct ReducedPlanData {
   std::vector<CoefficientRef> direct;      // any other prior
   std::vector<SpreadRef> spreads;
   bool sticks = false;
+  std::vector<char> logit;         // coordinates that hold the logit of a fraction
   int sd = -1;
   double sd_power = 1.0;           // residual SD as a power of its coordinate
   int sweeps = 1;

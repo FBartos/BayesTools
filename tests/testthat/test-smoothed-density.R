@@ -31,14 +31,45 @@ test_that("a density ratio is not biased by a cusp of the prior", {
   expect_error(bt_density_ratio(draws, -5, prior("normal", list(0, 1), list(0, Inf)), "normal"), class = "bt_ordinate_error")
 })
 
-test_that("an atom away from the null is not smoothed", {
+test_that("draws of an atom are not smoothed", {
 
   set.seed(4)
   slab  <- stats::rnorm(4e4, 1, 0.5)
   draws <- c(slab, numeric(1e4))
   prior <- function(x) 0.5 * stats::dnorm(x)
-  ratio <- bt_density_ratio(draws, 0.5, prior, atom = 0)
+  ratio <- bt_density_ratio(draws, 0.5, prior, continuous = draws != 0)
   expect_equal(ratio, 0.8 * bt_density_ratio(slab, 0.5, prior))
   expect_lt(abs(ratio / (0.8 * stats::dnorm(0.5, 1, 0.5) / prior(0.5)) - 1), 0.05)
-  expect_error(bt_density_ratio(draws, 0, prior, atom = 0), class = "bt_ordinate_error")
+  expect_error(bt_density_ratio(draws, 0.5, prior, continuous = TRUE), class = "bt_ordinate_error")
+})
+
+test_that("densities with a pole at a break are integrated", {
+
+  # u^(a - 1) on (0, 1) averaged over a Normal window
+  for (a in c(0.15, 0.3, 0.6)) {
+    pole  <- function(x) ifelse(x > 0 & x < 1, a * abs(x)^(a - 1), 0)
+    for (at in c(0, 0.05)) {
+      exact <- stats::integrate(function(v) stats::dnorm(at, v^(1 / a), 0.1), 0, 1, rel.tol = 1e-10)$value
+      expect_equal(bt_smoothed_density(pole, at, 0.1, breaks = 0:1), exact, tolerance = 0.01)
+    }
+  }
+})
+
+test_that("a density ratio at a bound of the prior compares both sides of it", {
+
+  # half-normal prior and posterior: the kernel loses the same half of both
+  set.seed(5)
+  draws <- abs(stats::rnorm(1e5, 0, 0.4))
+  half  <- prior("normal", list(0, 1), list(0, Inf))
+  expect_equal(bt_density_ratio(draws, 0, half), 2.5, tolerance = 0.03)
+  expect_error(bt_density_ratio(draws, 0, half, "normal"), "bound", class = "bt_ordinate_error")
+  expect_error(bt_density_ratio(draws, -0.1, half), "support", class = "bt_ordinate_error")
+})
+
+test_that("a null value far from the draws is reported", {
+
+  set.seed(6)
+  draws <- stats::rnorm(2000, 5)
+  expect_warning(bt_density_ratio(draws, 0, prior("normal", list(0, 5))), "Few posterior draws", class = "bt_ordinate_warning")
+  expect_silent(bt_density_ratio(draws, 4, prior("normal", list(0, 5))))
 })

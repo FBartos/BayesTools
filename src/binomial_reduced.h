@@ -162,21 +162,30 @@ inline void linear_predictor(const Rows& d, const double* beta, const double* lo
   }
 }
 
+// Minus the log likelihood of a row for one trial, but k x
+inline double log_cosh(double x) { return .5*std::abs(x) + std::log1p(std::exp(-std::abs(x))); }
+
+// Log likelihood of the counts at the predictor base + scale part
+inline double log_likelihood(const Rows& d, const std::vector<double>& base, const std::vector<double>& part, double scale) {
+  double sum = 0.;
+  for (std::size_t i = 0; i < d.n; ++i) {
+    const double x = base[i] + scale*part[i];
+    sum += d.k[i]*x - d.trials[i]*log_cosh(x);
+  }
+  return sum;
+}
+
 // Independent draws of the Polya-Gamma weights of all rows.
 class WeightLaw {
   std::vector<int> terms_;
-  std::vector<polya::Tail> tail_;
 
 public:
   WeightLaw(const double* trials, std::size_t n) {
-    for (std::size_t i = 0; i < n; ++i) {
-      terms_.push_back(polya::terms(trials[i]));
-      tail_.push_back(polya::tail(trials[i], terms_.back()));
-    }
+    for (std::size_t i = 0; i < n; ++i) terms_.push_back(polya::terms(trials[i]));
   }
   template<class RNG>
   void draw(const double* trials, const double* eta, double* weight, RNG& rng) const {
-    for (std::size_t i = 0; i < terms_.size(); ++i) weight[i] = polya::draw(trials[i], eta[i], terms_[i], tail_[i], rng);
+    for (std::size_t i = 0; i < terms_.size(); ++i) weight[i] = polya::draw(trials[i], eta[i], terms_[i], rng);
   }
 };
 
@@ -223,7 +232,7 @@ public:
     double sum = 0.;
     for (std::size_t i = 0; i < d.n; ++i) {
       const double x = eta[i];
-      sum += (d.k[i] - k[i])*x + .5*w[i]*x*x - d.trials[i]*(.5*std::abs(x) + std::log1p(std::exp(-std::abs(x))));
+      sum += (d.k[i] - k[i])*x + .5*w[i]*x*x - d.trials[i]*log_cosh(x);
     }
     return sum;
   }

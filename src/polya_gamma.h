@@ -77,39 +77,50 @@ double gamma(double shape, RNG& rng) {
   }
 }
 
-// Number of terms that are drawn one by one for b trials. One Gamma
-// variable has the mean and variance of the rest. The log likelihood that
-// this mixture represents differs from the binomial one by less than
-// 4.8e-7 b x^6 / terms^5, which is 1e-5 at |x| = 6.
+// Number of terms that are drawn one by one for b trials
 inline int terms(double b) { return static_cast<int>(std::ceil(std::pow(2240.*b, .2))); }
 
 struct Tail { double shape, rate; };
 
-inline Tail tail(double b, int terms) {
-  double first = .5*kPi*kPi, second = kPi*kPi*kPi*kPi/6.;
+// One Gamma variable with the mean and variance of all further terms, which
+// are the mean tanh(c/2) / (2c) and variance (sinh(c) - c) / (4 c^3 cosh(c/2)^2)
+// of PG(1, c) without the first terms. The skewness of the sum is then
+// within 2e-4 of the exact one for every b and c that use it. Below one, the
+// moments at zero avoid the cancellation and are as accurate.
+inline Tail tail(double b, int terms, double c) {
+  const double at = c < 1. ? 0. : c, e = std::exp(-at);
+  double first = at > 0. ? (1. - e)/((1. + e)*2.*at) : .25;
+  double second = at > 0. ? (1. - e*e - 2.*at*e)/(2.*at*at*at*(1. + e)*(1. + e)) : 1./24.;
   for (int k = 1; k <= terms; ++k) {
-    const double h = 1./((k - .5)*(k - .5));
+    const double h = 1./(2.*kPi*kPi*(k - .5)*(k - .5) + .5*at*at);
     first -= h;
     second -= h*h;
   }
-  const double scale = 1./(2.*kPi*kPi), rate = first/(scale*second);
-  return {b*scale*first*rate, rate};
+  const double rate = first/second;
+  return {b*first*rate, rate + .5*(c*c - at*at)};
 }
 
 constexpr double kExact = 4.;   // trials up to which the exact sampler is faster
 
-// 'rest' is tail(b, terms(b)) when b > kExact.
 template<class RNG>
-double draw(double b, double c, int terms, const Tail& rest, RNG& rng) {
+double draw(double b, double c, int terms, RNG& rng) {
   if (!std::isfinite(c)) throw std::domain_error("The linear predictor is not representable.");
+  c = std::abs(c);
   double sum = 0.;
   if (b <= kExact) {
     for (int i = 0; i < static_cast<int>(b); ++i) sum += unit(c, rng);
     return sum;
   }
-  const double tilt = .5*c*c;
-  for (int k = 1; k <= terms; ++k) sum += gamma(b, rng)/(2.*kPi*kPi*(k - .5)*(k - .5) + tilt);
-  return sum + gamma(rest.shape, rng)/(rest.rate + tilt);
+  // The transform (cosh(c/2) / cosh(s/2))^b, s^2 = c^2 + 2t, is that of an
+  // inverse Gaussian variable up to a factor within b exp(-c) of one.
+  if (b*std::exp(-c) < 1e-5) {
+    const double mean = .5*b/c, normal = rng.normal(), y = 2.*normal*normal/(b*c);
+    const double x = 2.*mean/(2. + y + std::sqrt(y*(4. + y)));
+    return rng.uniform() > mean/(mean + x) ? mean*(mean/x) : x;
+  }
+  for (int k = 1; k <= terms; ++k) sum += gamma(b, rng)/(2.*kPi*kPi*(k - .5)*(k - .5) + .5*c*c);
+  const Tail rest = tail(b, terms, c);
+  return sum + gamma(rest.shape, rng)/rest.rate;
 }
 
 } // namespace polya

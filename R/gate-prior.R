@@ -72,6 +72,23 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
   p <- normalize(weighted)
   stride <- if (counts) rep(1, n) else 2^(seq_len(n) - 1)
   cells <- length(p)
+  # Samplers change one gate at a time. A gated total connects all states.
+  if (!counts && is.null(total)) {
+    reached <- seq_along(p) == which.max(p)
+    repeat {
+      more <- reached
+      for (step in stride) {
+        at <- which(reached) - 1
+        more[1 + ifelse(at %/% step %% 2 == 1, at - step, at + step)] <- TRUE
+      }
+      more <- more & p > 0
+      if (all(more == reached)) break
+      reached <- more
+    }
+    if (any(p > 0 & !reached)) {
+      fail("Admissible configurations of a joint prior must be connected by changes of one gate.", "BayesTools_gate_prior_unavailable")
+    }
+  }
   if (!is.null(total)) {
     p <- c((1 - probability[[total]])*normalize(mass), probability[[total]]*p)
     reference <- c(reference + log1p(-probability[[total]]), reference + log(probability[[total]]))
@@ -150,13 +167,15 @@ bt_gate_probability <- function(prior, open) {
 
 # The prior of the sum of values over the open gates, given that the gates
 # 'given' are open. The offset is part of the sum unless the total is closed.
-bt_gate_sum <- function(prior, values, given = character(), offset = 0) {
+# With more than 'cells' different sums, similar ones are averaged.
+bt_gate_sum <- function(prior, values, given = character(), offset = 0, cells = Inf) {
   .gate_check(prior)
   if (!is.numeric(values) || !all(prior$terms %in% names(values)) || any(!is.finite(values[prior$terms])) ||
       !is.character(given) || !all(given %in% prior$gates)) {
     .model_stop("Supply one finite value for every gate besides the total.", "BayesTools_gate_prior_error")
   }
   if (!.law_scalar(offset)) .model_stop("Supply one finite offset.", "BayesTools_gate_prior_error")
+  if (!identical(cells, Inf) && !.draw_integer(cells, 2L)) .model_stop("Use at least two cells.", "BayesTools_gate_prior_error")
   values <- values[prior$terms]
   condition <- setdiff(given, prior$total)
   counts <- isTRUE(prior$exchangeable)
@@ -176,6 +195,7 @@ bt_gate_sum <- function(prior, values, given = character(), offset = 0) {
       p <- if (counts) c(1, 1) else c(1 - prior$reference[[id]], prior$reference[[id]])
       if (id %in% condition) p[1L] <- 0
       out <- merge(c(out$value, out$value + values[[id]]), c(out$open, out$open + counts), c(p[1L]*out$mass, p[2L]*out$mass))
+      if (length(out$mass) > 65536L) .model_stop("The gates have too many different values.", "BayesTools_gate_prior_unavailable")
     }
     if (counts) out$mass <- out$mass*.gate_open_cells(prior)[1 + out$open]
     else if (!is.null(prior$total)) out$mass <- out$mass*prior$reference[[prior$total]]
@@ -191,7 +211,17 @@ bt_gate_sum <- function(prior, values, given = character(), offset = 0) {
   out <- merge(out$value, 0*out$value, out$mass)
   if (!length(out$mass)) .model_stop("No configuration opens these gates.", "BayesTools_gate_prior_error")
   order <- order(out$value)
-  data.frame(value = out$value[order], probability = out$mass[order]/sum(out$mass))
+  value <- out$value[order]
+  probability <- out$mass[order]/sum(out$mass)
+  if (length(value) > cells) {
+    # Average within bins, but keep the state without any contribution.
+    from <- min(value[value != 0])
+    group <- ifelse(value == 0, 0, 1 + pmin(floor((cells - 1)*(value - from)/(max(value) - from)), cells - 2))
+    mass <- as.vector(rowsum(probability, group))
+    value <- as.vector(rowsum(value*probability, group))/mass
+    probability <- mass
+  }
+  data.frame(value = value, probability = probability)
 }
 
 # The prior probability that each gate has an effect

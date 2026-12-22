@@ -120,3 +120,36 @@ test_that("averages over drawn shares agree with the integrated laws", {
   expect_equal(half$below[4], 1)
   expect_error(bt_r2_average(total, 0.5, c(0.5, 0.6), c(0.4, 0.7), quantity = "r2"), class = "bt_ordinate_error")
 })
+
+test_that("fixed totals and shares give atoms and exact transformations", {
+
+  point <- function(x) prior("point", list(x))
+  uniform <- beta_law(1, 1)
+  # r = 1/2 fixes the variance ratio at one
+  for (quantity in c("sd", "r2")) {
+    at <- if (quantity == "sd") c(0.5, 1, 1.5) else c(0.2, 0.5, 0.8)
+    law <- bt_r2_probability(point(0.5), at, quantity = quantity)
+    expect_equal(law$atom, c(0, 1, 0))
+    expect_equal(law$below, c(0, 0, 1))
+    expect_equal(law$above, c(1, 0, 0))
+  }
+  law <- bt_r2_probability(point(0.5), c(-1, 0, 1), quantity = "coefficient", scale = 1)
+  expect_equal(law$atom, c(0.5, 0, 0.5))
+  expect_equal(law$below, c(0, 0.5, 0.5))
+
+  # a fixed retained share maps r to r s / (1 - r + r s)
+  at <- c(0.1, 0.5, 0.9)
+  law <- bt_r2_probability(uniform, at, quantity = "r2", retained = point(0.5))
+  expect_equal(law$below, at / (at + (1 - at) * 0.5), tolerance = 1e-6)
+  expect_equal(law$density, 0.5 / (at + (1 - at) * 0.5)^2, tolerance = 1e-3)
+
+  # a truncated total with a uniform share
+  at <- c(0.2, 0.5, 1, 3)
+  law <- bt_r2_probability(beta_law(1, 1, list(0.2, 1)), at, uniform)
+  below <- vapply(at, function(x) stats::integrate(function(r) pmin(1, x^2 * (1 - r) / r) / 0.8, 0.2, 1, rel.tol = 1e-10)$value, 0)
+  expect_equal(law$below, below, tolerance = 1e-5)
+
+  # the density of a share is a power of small thresholds
+  at <- 10^-c(16, 12, 8, 4)
+  expect_equal(bt_r2_probability(uniform, at, beta_law(0.15, 0.85))$density * at^0.7, rep(0.3, 4), tolerance = 0.01)
+})

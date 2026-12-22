@@ -519,6 +519,11 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     out->prior.redistribute = require_bool(list_field(x, "redistribute"), "budget.redistribute");
   }
   out->sticks = require_bool(list_field(x, "sticks"), "budget.sticks");
+  out->logit.assign(static_cast<std::size_t>(entries), 0);
+  for (int at : read_int_vec(list_field(x, "logit"), "budget.logit")) {
+    if (at < 1 || at > entries) throw std::runtime_error("Invalid variance budget coordinate");
+    out->logit[static_cast<std::size_t>(at - 1)] = 1;
+  }
   out->sd = position(list_field(x, "sd"), "budget.sd");
   out->sd_power = require_double(list_field(x, "sd_power"), "budget.sd_power");
   if (out->sd_power == 0.0) throw std::runtime_error("Invalid residual SD coordinate");
