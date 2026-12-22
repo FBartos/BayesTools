@@ -18,6 +18,11 @@ and class names in the pre-migration notes describe the historical packages.
   src/samplers.cpp bind declared samplers directly to compiled JAGS nodes via
   a lifecycle-scoped factory and explicit v2 domain proposal hooks. Keep the
   JAGS model graph free of sampler-only marker nodes.
+- R/gaussian.R and src/gaussian_reduced.h own the reduced likelihood of Gaussian
+  mixed models: the data reduction, the integration of every group effect
+  and their conditional draws. src/gaussian-nodes.cpp holds the JAGS nodes.
+  Loadings are in units of the residual SD, which must not enter a
+  factorization.
 - R/samples.R owns row identity, including conditioning, weights, atoms and
   repeated draws. Keep one allocation across columns. A report, plot or
   backend matrix cannot define inclusion or an atom by inspecting its values.

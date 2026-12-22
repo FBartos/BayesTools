@@ -71,8 +71,11 @@ bt_basis_inputs <- function(model, draws) {
 # columns, even when JAGS needs different internal identifiers.
 bt_regression <- function(design, likelihood, data, priors, nulls = list(), derived = character(),
                           scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
-                          aliases = NULL, expanded = FALSE) {
+                          aliases = NULL, expanded = FALSE, gaussian = NULL) {
   .design_check(design)
+  if (!is.null(gaussian) && (!is.null(scale) || length(component_scales))) {
+    .model_stop("The reduced Gaussian likelihood has one residual SD.")
+  }
   if (!isTRUE(expanded) && !isFALSE(expanded)) .model_stop("Supply TRUE or FALSE for 'expanded'.")
   if (!is.null(scale) && !is.null(component_scales)) .model_stop("Choose a common or component-specific SD.")
   .check_component_scales(component_scales, nrow(design$matrix), priors)
@@ -98,7 +101,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
       priors[[key]] <- owner
     }
   }
-  if (!is.character(likelihood) || !length(likelihood) || anyNA(likelihood)) {
+  if (!is.character(likelihood) || (!length(likelihood) && is.null(gaussian)) || anyNA(likelihood)) {
     .model_stop("Supply JAGS statements for the likelihood.")
   }
   if (!all(design$ids %in% names(priors)) || any(c("X", "N") %in% names(data))) {
@@ -136,6 +139,13 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   terms <- paste(sprintf("%s * X[i,%d]", contribution, seq_along(nodes)), collapse = " + ")
   code <- sprintf("for(i in 1:N){ eta[i] <- %s }", terms)
   inputs <- list(N = nrow(design$matrix), X = unname(design$matrix))
+  reduced <- NULL
+  if (!is.null(gaussian)) {
+    reduced <- .gaussian_code(gaussian, contribution)
+    code <- character()
+    likelihood <- c(likelihood, reduced$code)
+    inputs <- reduced$data
+  }
   if (!is.null(scale)) {
     .design_check(scale)
     slopes <- which(scale$terms != "intercept")
@@ -191,9 +201,10 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
     derived <- c(derived, setNames(aux_nodes, names(auxiliary)))
   }
   syntax <- paste(c("model {", code, likelihood, "}"), collapse = "\n")
-  .compile_model(syntax, c(inputs, data), priors[ids], nodes, groups, nulls,
+  model <- .compile_model(syntax, c(inputs, data), priors[ids], nodes, groups, nulls,
                  derived, design, scale, auxiliary, modifiers, component_scales, aliases,
                  likelihood_body=c(predictor,likelihood), auxiliary_charts=auxiliary_charts)
+  if (is.null(gaussian)) model else bt_model_modules(model, "BayesTools")
 }
 
 bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {

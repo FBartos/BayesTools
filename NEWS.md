@@ -8,6 +8,7 @@
 - Estimate marginal likelihoods with built-in normal and Warp-III bridges, including product-space bridges for gated and mixture models, and a direct JAGS likelihood for eligible models.
 - Export `contr.orthonormal()`, `contr.meandif()`, `contr.independent()`, `contr.cumulative()`, and `contr.monotonic()` contrast helpers.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
+- Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
 - Select gated, factor, indicator and R-squared budget samplers when fitting a declared model.
 - Add `bt_model_add_monitors()`, `bt_reflect_kde()`, `bt_beta_product_log_pdf()`, `bt_ordinate_plan()`, and shared quadrature/boundary helpers, and expose a versioned C++20 native API (`BayesTools_api.h`) for downstream packages.
 

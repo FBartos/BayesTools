@@ -31,6 +31,8 @@ extern "C" SEXP bt_bridge_solve_cpp(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_weighted_summary_cpp(SEXP, SEXP, SEXP);
 extern "C" SEXP bt_reflect_kde_cpp(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_beta_product_log_pdf_cpp(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_gaussian_plan(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_gaussian_values(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" const struct bt_api_v2* bt_get_api_v2(void);
 
 namespace {
@@ -203,6 +205,8 @@ const R_CallMethodDef methods[] = {
     {"bt_weighted_summary_cpp", reinterpret_cast<DL_FUNC>(&bt_weighted_summary_cpp), 3},
     {"bt_reflect_kde_cpp", reinterpret_cast<DL_FUNC>(&bt_reflect_kde_cpp), 5},
     {"bt_beta_product_log_pdf_cpp", reinterpret_cast<DL_FUNC>(&bt_beta_product_log_pdf_cpp), 6},
+    {"bt_gaussian_plan", reinterpret_cast<DL_FUNC>(&bt_gaussian_plan), 8},
+    {"bt_gaussian_values", reinterpret_cast<DL_FUNC>(&bt_gaussian_values), 5},
     {nullptr, nullptr, 0}
 };
 

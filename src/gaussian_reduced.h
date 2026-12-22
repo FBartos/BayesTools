@@ -1,0 +1,469 @@
+#ifndef BAYESTOOLS_GAUSSIAN_REDUCED_H
+#define BAYESTOOLS_GAUSSIAN_REDUCED_H
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <map>
+#include <set>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+// Exact reduction of a Gaussian linear mixed model. With whitened rows
+//   y = X beta + sd * (sum_b Z_b u_b + e),  e ~ N(0, I),
+//   u_b[group,] = A_b z_b[group,],          z ~ N(0, I),
+// write X = Q R and y0 = y - Q Q'y. The observations enter only through
+//   gamma = R beta - Q'y,  |y0|^2,  T = Z'(y0, Q)  and  S = Z'Z.
+// With M = I + A'SA = L L' and (h0, H) = L^-1 A'T, integration of every z
+// leaves the quadratic
+//   { |y0|^2 - |h0|^2 + 2 gamma'H'h0 + gamma'(I - H'H) gamma } / sd^2
+// and the determinant 2 n log(sd) + log|M|. The loadings A are in units of
+// the residual SD, which therefore never enters a factorization. S is
+// sparse in blocks of one group of one term. The elimination order is
+// fixed when the data are read.
+namespace bt {
+namespace reduced {
+
+constexpr double kVersion = 1.0;
+constexpr std::size_t kHeader = 12;
+
+// A read-only view of the numeric plan. It travels as one JAGS constant.
+struct Plan {
+  std::size_t n, r, p, K, nodes, terms, loads, blocks, cells;
+  double rss, log_weight;
+  const double *R, *qy, *T, *size, *term, *start, *axes, *load, *Lp, *Li, *Lx, *S, *origin;
+
+  static std::size_t length(const double* v) {
+    const std::size_t r = at(v, 2), p = at(v, 3), K = at(v, 4), N = at(v, 5), B = at(v, 6),
+                      E = at(v, 8);
+    return kHeader + r*p + r + K*(r + 1) + 2*N + (N + 1) + B + (B + 1) + (N + 1) + E + (E + 1) +
+           at(v, 9) + K;
+  }
+
+  static std::size_t at(const double* v, std::size_t i) {
+    if (!(v[i] >= 0.0 && v[i] <= 1e15 && v[i] == std::floor(v[i])))
+      throw std::domain_error("Invalid Gaussian reduction.");
+    return static_cast<std::size_t>(v[i]);
+  }
+
+  Plan(const double* v, std::size_t available) {
+    if (available < kHeader || v[0] != kVersion || length(v) != available)
+      throw std::domain_error("Invalid Gaussian reduction.");
+    n = at(v, 1); r = at(v, 2); p = at(v, 3); K = at(v, 4); nodes = at(v, 5); terms = at(v, 6);
+    loads = at(v, 7); blocks = at(v, 8); cells = at(v, 9);
+    rss = v[10]; log_weight = v[11];
+    const double* x = v + kHeader;
+    auto take = [&](std::size_t count) { const double* y = x; x += count; return y; };
+    R = take(r*p); qy = take(r); T = take(K*(r + 1)); size = take(nodes); term = take(nodes);
+    start = take(nodes + 1); axes = take(terms); load = take(terms + 1); Lp = take(nodes + 1);
+    Li = take(blocks); Lx = take(blocks + 1); S = take(cells); origin = take(K);
+  }
+
+  std::size_t output() const { return r*(r + 1)/2 + r + 2; }
+};
+
+inline std::size_t idx(const double* x, std::size_t i) { return static_cast<std::size_t>(x[i]); }
+
+struct Work {
+  std::vector<double> A, L, rhs;
+  std::vector<std::size_t> head, next, at, position;
+  double logdet = 0.0;
+};
+
+// Lower-triangular loadings of each term.
+inline void unpack_loadings(const Plan& d, const double* loadings, Work& w) {
+  std::size_t total = 0;
+  for (std::size_t b = 0; b < d.terms; ++b) total += idx(d.axes, b)*idx(d.axes, b);
+  w.A.assign(total, 0.0);
+  double* A = w.A.data();
+  for (std::size_t b = 0; b < d.terms; ++b) {
+    const std::size_t q = idx(d.axes, b);
+    const double* f = loadings + idx(d.load, b);
+    for (std::size_t j = 0; j < q; ++j) for (std::size_t i = j; i < q; ++i) A[i + q*j] = *f++;
+    A += q*q;
+  }
+}
+
+// Left-looking block Cholesky of I + A'SA in the fixed order.
+inline bool factorize(const Plan& d, Work& w) {
+  constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+  std::vector<const double*> A(d.terms);
+  std::size_t shift = 0;
+  for (std::size_t b = 0; b < d.terms; ++b) {
+    A[b] = w.A.data() + shift;
+    shift += idx(d.axes, b)*idx(d.axes, b);
+  }
+  w.L.resize(d.cells);
+  w.head.assign(d.nodes, none);
+  w.next.assign(d.nodes, none);
+  w.at.assign(d.nodes, 0);
+  w.position.assign(d.nodes, 0);
+  w.logdet = 0.0;
+  std::vector<double> tmp;
+  for (std::size_t J = 0; J < d.nodes; ++J) {
+    const std::size_t qj = idx(d.size, J), first = idx(d.Lp, J), last = idx(d.Lp, J + 1);
+    const double* Aj = A[idx(d.term, J)];
+    for (std::size_t e = first; e < last; ++e) {
+      const std::size_t I = idx(d.Li, e), qi = idx(d.size, I), x = idx(d.Lx, e);
+      const double *Ai = A[idx(d.term, I)], *S = d.S + x;
+      double* V = w.L.data() + x;
+      w.position[I] = x;
+      if (qi == 1 && qj == 1) {
+        V[0] = Ai[0]*S[0]*Aj[0];
+      } else {
+        // V = Ai' (S Aj), both loadings lower triangular
+        tmp.assign(qi*qj, 0.0);
+        for (std::size_t j = 0; j < qj; ++j) for (std::size_t k = j; k < qj; ++k) {
+          const double a = Aj[k + qj*j];
+          if (a != 0.0) for (std::size_t i = 0; i < qi; ++i) tmp[i + qi*j] += S[i + qi*k]*a;
+        }
+        for (std::size_t j = 0; j < qj; ++j) for (std::size_t i = 0; i < qi; ++i) {
+          double sum = 0.0;
+          for (std::size_t k = i; k < qi; ++k) sum += Ai[k + qi*i]*tmp[k + qi*j];
+          V[i + qi*j] = sum;
+        }
+      }
+      if (I == J) for (std::size_t i = 0; i < qj; ++i) V[i*(qj + 1)] += 1.0;
+    }
+    for (std::size_t k = w.head[J]; k != none;) {
+      const std::size_t following = w.next[k], own = w.at[k], stop = idx(d.Lp, k + 1), qk = idx(d.size, k);
+      const double* Lj = w.L.data() + idx(d.Lx, own);
+      for (std::size_t f = own; f < stop; ++f) {
+        const std::size_t I = idx(d.Li, f), qi = idx(d.size, I);
+        const double* Li = w.L.data() + idx(d.Lx, f);
+        double* V = w.L.data() + w.position[I];
+        if (qi == 1 && qj == 1 && qk == 1) { V[0] -= Li[0]*Lj[0]; continue; }
+        for (std::size_t j = 0; j < qj; ++j) for (std::size_t h = 0; h < qk; ++h) {
+          const double a = Lj[j + qj*h];
+          if (a != 0.0) for (std::size_t i = 0; i < qi; ++i) V[i + qi*j] -= Li[i + qi*h]*a;
+        }
+      }
+      if (own + 1 < stop) {
+        const std::size_t row = idx(d.Li, own + 1);
+        w.at[k] = own + 1;
+        w.next[k] = w.head[row];
+        w.head[row] = k;
+      }
+      k = following;
+    }
+    double* D = w.L.data() + idx(d.Lx, first);
+    for (std::size_t j = 0; j < qj; ++j) {
+      for (std::size_t k = 0; k < j; ++k) {
+        const double a = D[j + qj*k];
+        for (std::size_t i = j; i < qj; ++i) D[i + qj*j] -= D[i + qj*k]*a;
+      }
+      const double pivot = D[j + qj*j];
+      if (!(pivot > 0.0) || !std::isfinite(pivot)) return false;
+      const double root = std::sqrt(pivot);
+      w.logdet += std::log(pivot);
+      for (std::size_t i = j; i < qj; ++i) D[i + qj*j] /= root;
+    }
+    for (std::size_t e = first + 1; e < last; ++e) {
+      const std::size_t qi = idx(d.size, idx(d.Li, e));
+      double* V = w.L.data() + idx(d.Lx, e);
+      for (std::size_t j = 0; j < qj; ++j) {
+        for (std::size_t k = 0; k < j; ++k) {
+          const double a = D[j + qj*k];
+          for (std::size_t i = 0; i < qi; ++i) V[i + qi*j] -= V[i + qi*k]*a;
+        }
+        for (std::size_t i = 0; i < qi; ++i) V[i + qi*j] /= D[j + qj*j];
+      }
+    }
+    if (first + 1 < last) {
+      const std::size_t row = idx(d.Li, first + 1);
+      w.at[J] = first + 1;
+      w.next[J] = w.head[row];
+      w.head[row] = J;
+    }
+  }
+  return std::isfinite(w.logdet);
+}
+
+// rhs = A' M for 'columns' right-hand sides stored by rows.
+inline void project_loadings(const Plan& d, const double* M, std::size_t columns, Work& w) {
+  w.rhs.assign(d.K*columns, 0.0);
+  std::vector<const double*> A(d.terms);
+  std::size_t shift = 0;
+  for (std::size_t b = 0; b < d.terms; ++b) {
+    A[b] = w.A.data() + shift;
+    shift += idx(d.axes, b)*idx(d.axes, b);
+  }
+  for (std::size_t J = 0; J < d.nodes; ++J) {
+    const std::size_t q = idx(d.size, J), s = idx(d.start, J);
+    const double* a = A[idx(d.term, J)];
+    for (std::size_t j = 0; j < q; ++j) for (std::size_t i = j; i < q; ++i) {
+      const double f = a[i + q*j];
+      if (f == 0.0) continue;
+      double* out = w.rhs.data() + (s + j)*columns;
+      const double* in = M + (s + i)*columns;
+      for (std::size_t c = 0; c < columns; ++c) out[c] += f*in[c];
+    }
+  }
+}
+
+inline void solve_forward(const Plan& d, std::size_t columns, Work& w) {
+  for (std::size_t J = 0; J < d.nodes; ++J) {
+    const std::size_t q = idx(d.size, J), first = idx(d.Lp, J), last = idx(d.Lp, J + 1);
+    double* own = w.rhs.data() + idx(d.start, J)*columns;
+    const double* D = w.L.data() + idx(d.Lx, first);
+    for (std::size_t j = 0; j < q; ++j) {
+      for (std::size_t k = 0; k < j; ++k) {
+        const double a = D[j + q*k];
+        for (std::size_t c = 0; c < columns; ++c) own[j*columns + c] -= a*own[k*columns + c];
+      }
+      const double inverse = 1.0/D[j + q*j];
+      for (std::size_t c = 0; c < columns; ++c) own[j*columns + c] *= inverse;
+    }
+    for (std::size_t e = first + 1; e < last; ++e) {
+      const std::size_t I = idx(d.Li, e), qi = idx(d.size, I);
+      const double* V = w.L.data() + idx(d.Lx, e);
+      double* out = w.rhs.data() + idx(d.start, I)*columns;
+      for (std::size_t k = 0; k < q; ++k) for (std::size_t i = 0; i < qi; ++i) {
+        const double a = V[i + qi*k];
+        if (a != 0.0) for (std::size_t c = 0; c < columns; ++c) out[i*columns + c] -= a*own[k*columns + c];
+      }
+    }
+  }
+}
+
+// One right-hand side, in place.
+inline void solve_backward(const Plan& d, Work& w) {
+  for (std::size_t J = d.nodes; J-- > 0;) {
+    const std::size_t q = idx(d.size, J), first = idx(d.Lp, J), last = idx(d.Lp, J + 1);
+    double* own = w.rhs.data() + idx(d.start, J);
+    for (std::size_t e = first + 1; e < last; ++e) {
+      const std::size_t I = idx(d.Li, e), qi = idx(d.size, I);
+      const double *V = w.L.data() + idx(d.Lx, e), *in = w.rhs.data() + idx(d.start, I);
+      for (std::size_t k = 0; k < q; ++k) for (std::size_t i = 0; i < qi; ++i) own[k] -= V[i + qi*k]*in[i];
+    }
+    const double* D = w.L.data() + idx(d.Lx, first);
+    for (std::size_t j = q; j-- > 0;) {
+      for (std::size_t i = j + 1; i < q; ++i) own[j] -= D[i + q*j]*own[i];
+      own[j] /= D[j + q*j];
+    }
+  }
+}
+
+// Packed precision of gamma (lower triangle by rows), linear term, constant
+// and log determinant, for a unit residual SD. Loadings that no longer
+// have a representable factorization give an infinite constant.
+inline void reduce(const Plan& d, const double* loadings, double* out) {
+  const std::size_t r = d.r, columns = r + 1, packed = r*(r + 1)/2;
+  std::fill(out, out + d.output(), 0.0);
+  double *linear = out + packed, *constant = linear + r;
+  Work w;
+  std::vector<double> gram(columns*columns, 0.0);
+  if (d.K) {
+    unpack_loadings(d, loadings, w);
+    if (!factorize(d, w)) {
+      constant[0] = std::numeric_limits<double>::infinity();
+      return;
+    }
+    project_loadings(d, d.T, columns, w);
+    solve_forward(d, columns, w);
+    for (std::size_t k = 0; k < d.K; ++k) {
+      const double* h = w.rhs.data() + k*columns;
+      for (std::size_t i = 0; i < columns; ++i) {
+        const double a = h[i];
+        if (a != 0.0) for (std::size_t j = 0; j <= i; ++j) gram[i*columns + j] += a*h[j];
+      }
+    }
+  }
+  for (std::size_t i = 0, k = 0; i < r; ++i) {
+    for (std::size_t j = 0; j <= i; ++j, ++k) out[k] = (i == j ? 1.0 : 0.0) - gram[(i + 1)*columns + j + 1];
+    linear[i] = gram[(i + 1)*columns];
+  }
+  constant[0] = d.rss - gram[0];
+  constant[1] = w.logdet;
+}
+
+inline void residual_coordinates(const Plan& d, const double* beta, std::vector<double>& gamma) {
+  gamma.resize(d.r);
+  for (std::size_t i = 0; i < d.r; ++i) gamma[i] = -d.qy[i];
+  for (std::size_t j = 0; j < d.p; ++j) if (beta[j] != 0.0) {
+    for (std::size_t i = 0; i < d.r; ++i) gamma[i] += d.R[i + d.r*j]*beta[j];
+  }
+}
+
+inline double log_density(const Plan& d, const double* beta, double sd, const double* state) {
+  constexpr double log_2pi = 1.837877066409345483560659472811235279;
+  std::vector<double> gamma;
+  residual_coordinates(d, beta, gamma);
+  const double* linear = state + d.r*(d.r + 1)/2;
+  double quadratic = linear[d.r];
+  for (std::size_t i = 0, k = 0; i < d.r; ++i) {
+    double row = 0.0;
+    for (std::size_t j = 0; j < i; ++j, ++k) row += state[k]*gamma[j];
+    quadratic += gamma[i]*(2.0*(row + linear[i]) + state[k++]*gamma[i]);
+  }
+  return -0.5*(quadratic/(sd*sd) + linear[d.r + 1] + static_cast<double>(d.n)*(log_2pi + 2.0*std::log(sd)) -
+               d.log_weight);
+}
+
+// Independent draw of every standard-normal innovation given the
+// coefficients and scales, in the original order of terms and groups.
+template <class Normal>
+void draw_effects(const Plan& d, const double* beta, double sd, const double* loadings, Normal&& normal, double* out) {
+  Work w;
+  unpack_loadings(d, loadings, w);
+  if (!factorize(d, w)) throw std::domain_error("The covariance of the group effects is not representable.");
+  std::vector<double> gamma, score(d.K);
+  residual_coordinates(d, beta, gamma);
+  for (std::size_t k = 0; k < d.K; ++k) {
+    const double* t = d.T + k*(d.r + 1);
+    double sum = t[0];
+    for (std::size_t j = 0; j < d.r; ++j) sum -= t[j + 1]*gamma[j];
+    score[k] = sum/sd;
+  }
+  project_loadings(d, score.data(), 1, w);
+  solve_forward(d, 1, w);
+  for (double& x : w.rhs) x += normal();
+  solve_backward(d, w);
+  for (std::size_t k = 0; k < d.K; ++k) out[idx(d.origin, k)] = w.rhs[k];
+}
+
+struct Term {
+  const double* Z;
+  const int* group;
+  std::size_t axes, groups;
+};
+
+struct Built {
+  std::vector<double> plan;
+  double work = 0.0;
+  bool complete = false;
+};
+
+// Greedy minimum-degree elimination at the level of whole groups. The work
+// counts the multiplications of one evaluation. A model above 'limit' is
+// reported as incomplete without forming the fill.
+inline Built build(std::size_t n, std::size_t r, std::size_t p, const double* R, const double* qy, double rss,
+                   double log_weight, const double* tail, const std::vector<Term>& terms, double limit) {
+  Built result;
+  const std::size_t B = terms.size(), columns = r + 1;
+  std::vector<std::size_t> first(B + 1, 0), offset(B + 1, 0), size, term;
+  for (std::size_t b = 0; b < B; ++b) {
+    first[b + 1] = first[b] + terms[b].groups;
+    offset[b + 1] = offset[b] + terms[b].groups*terms[b].axes;
+    size.insert(size.end(), terms[b].groups, terms[b].axes);
+    term.insert(term.end(), terms[b].groups, b);
+  }
+  const std::size_t N = first[B], K = offset[B];
+  std::vector<std::set<std::size_t>> neighbors(N);
+  for (std::size_t b = 0; b < B; ++b) for (std::size_t i = 0; i < n; ++i) {
+    if (terms[b].group[i] < 1 || static_cast<std::size_t>(terms[b].group[i]) > terms[b].groups)
+      throw std::domain_error("Invalid group index.");
+    const std::size_t I = first[b] + terms[b].group[i] - 1;
+    for (std::size_t a = 0; a < b; ++a) {
+      const std::size_t J = first[a] + terms[a].group[i] - 1;
+      neighbors[I].insert(J);
+      neighbors[J].insert(I);
+    }
+  }
+  std::vector<std::size_t> order, rank(N);
+  std::vector<std::vector<std::size_t>> below(N);
+  std::set<std::pair<std::size_t, std::size_t>> queue;
+  auto degree = [&](std::size_t I) {
+    std::size_t sum = 0;
+    for (std::size_t J : neighbors[I]) sum += size[J];
+    return sum;
+  };
+  std::vector<std::size_t> deg(N);
+  std::size_t left = K;
+  for (std::size_t I = 0; I < N; ++I) queue.insert({deg[I] = degree(I), I});
+  while (!queue.empty()) {
+    const auto [dI, I] = *queue.begin();
+    if (dI + size[I] == left) {
+      // The rest is one dense block. Any order gives the same fill.
+      const double m = static_cast<double>(left);
+      result.work += m*m*m/3.0 + m*m*columns;
+      if (result.work > limit) return result;
+      std::vector<std::size_t> rest;
+      for (auto const& entry : queue) rest.push_back(entry.second);
+      for (std::size_t j = 0; j < rest.size(); ++j) {
+        rank[rest[j]] = order.size();
+        order.push_back(rest[j]);
+        below[rest[j]].assign(rest.begin() + static_cast<std::ptrdiff_t>(j) + 1, rest.end());
+      }
+      break;
+    }
+    queue.erase(queue.begin());
+    const double q = static_cast<double>(size[I]), m = static_cast<double>(dI);
+    result.work += q*(q*q/3.0 + q*m + m*m/2.0 + (q + m)*columns + columns*columns/2.0);
+    if (result.work > limit) return result;
+    rank[I] = order.size();
+    order.push_back(I);
+    left -= size[I];
+    const std::vector<std::size_t> around(neighbors[I].begin(), neighbors[I].end());
+    below[I] = around;
+    for (std::size_t J : around) {
+      queue.erase({deg[J], J});
+      neighbors[J].erase(I);
+      for (std::size_t L : around) if (L != J) neighbors[J].insert(L);
+      queue.insert({deg[J] = degree(J), J});
+    }
+  }
+  // Symbolic factor in elimination order, diagonal block first.
+  std::vector<std::size_t> start(N + 1, 0), Lp(N + 1, 0), Li, Lx(1, 0);
+  std::map<std::pair<std::size_t, std::size_t>, std::size_t> cell;
+  for (std::size_t j = 0; j < N; ++j) {
+    const std::size_t J = order[j];
+    start[j + 1] = start[j] + size[J];
+    std::vector<std::size_t> rows{j};
+    for (std::size_t I : below[J]) rows.push_back(rank[I]);
+    std::sort(rows.begin(), rows.end());
+    for (std::size_t row : rows) {
+      cell[{row, j}] = Lx.back();
+      Li.push_back(row);
+      Lx.push_back(Lx.back() + size[order[row]]*size[J]);
+    }
+    Lp[j + 1] = Li.size();
+  }
+  std::vector<double> S(Lx.back(), 0.0), T(K*columns, 0.0), origin(K, 0.0);
+  for (std::size_t b = 0; b < B; ++b) for (std::size_t i = 0; i < n; ++i) {
+    const std::size_t qb = terms[b].axes, I = rank[first[b] + terms[b].group[i] - 1];
+    for (std::size_t k = 0; k < qb; ++k) {
+      const double z = terms[b].Z[i + n*k];
+      if (z == 0.0) continue;
+      double* row = T.data() + (start[I] + k)*columns;
+      for (std::size_t c = 0; c < columns; ++c) row[c] += z*tail[i + n*c];
+    }
+    for (std::size_t a = 0; a <= b; ++a) {
+      const std::size_t qa = terms[a].axes, J = rank[first[a] + terms[a].group[i] - 1];
+      const bool swap = I < J;
+      double* s = S.data() + cell.at(swap ? std::make_pair(J, I) : std::make_pair(I, J));
+      for (std::size_t k = 0; k < qb; ++k) for (std::size_t l = 0; l < qa; ++l) {
+        const double value = terms[b].Z[i + n*k]*terms[a].Z[i + n*l];
+        s[swap ? l + qa*k : k + qb*l] += value;
+      }
+    }
+  }
+  for (std::size_t b = 0; b < B; ++b) for (std::size_t g = 0; g < terms[b].groups; ++g) {
+    for (std::size_t k = 0; k < terms[b].axes; ++k)
+      origin[start[rank[first[b] + g]] + k] = static_cast<double>(offset[b] + g + terms[b].groups*k);
+  }
+  std::vector<double> axes(B), load(B + 1, 0.0);
+  for (std::size_t b = 0; b < B; ++b) {
+    axes[b] = static_cast<double>(terms[b].axes);
+    load[b + 1] = load[b] + axes[b]*(axes[b] + 1.0)/2.0;
+  }
+  auto& v = result.plan;
+  auto count = [](std::size_t x) { return static_cast<double>(x); };
+  v = {kVersion, count(n), count(r), count(p), count(K), count(N), count(B), load[B], count(Li.size()),
+       count(S.size()), rss, log_weight};
+  auto put = [&](auto const& x) { for (auto y : x) v.push_back(static_cast<double>(y)); };
+  v.insert(v.end(), R, R + r*p);
+  v.insert(v.end(), qy, qy + r);
+  put(T);
+  for (std::size_t J : order) v.push_back(count(size[J]));
+  for (std::size_t J : order) v.push_back(count(term[J]));
+  put(start); put(axes); put(load); put(Lp); put(Li); put(Lx); put(S); put(origin);
+  result.complete = true;
+  return result;
+}
+
+} // namespace reduced
+} // namespace bt
+#endif

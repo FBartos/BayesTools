@@ -5,7 +5,6 @@
 #include <graph/Graph.h>
 #include <graph/StochasticNode.h>
 #include <model/Model.h>
-#include <module/Module.h>
 #include <rng/RNG.h>
 #include <sampler/GraphView.h>
 #include <sampler/Sampler.h>
@@ -1772,15 +1771,6 @@ void validate_group_in_graph(const ResolvedGroup& grp, const jags::Graph& graph)
     }
   }
 }
-
-// Empty JAGS module preserved so rjags::load.module("BayesTools", ...) remains
-// a clean no-op for any downstream caller. Exposes zero distributions/factories.
-class BayesToolsModule final : public jags::Module {
-public:
-  BayesToolsModule() : jags::Module("BayesTools") {}
-  ~BayesToolsModule() override { unload(); }
-};
-static BayesToolsModule bt_jags_module;
 
 }  // namespace
 
