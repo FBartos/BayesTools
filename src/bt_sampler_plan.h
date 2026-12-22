@@ -357,6 +357,17 @@ struct SpreadRef {
   std::vector<NodeRef> gate;       // empty when it is always present
 };
 
+// The only correlation parameter of a block of random effects. 'loadings'
+// is the lower triangle of its covariance factor by column. The SDs of the
+// block are the random half of a budget unit, or have priors of their own.
+struct CorrelationRef {
+  int position = 0;
+  std::size_t size = 0;
+  std::vector<std::size_t> loadings;
+  int unit = -1;
+  std::vector<std::size_t> spreads;
+};
+
 // Joint sampler of a reduced Gaussian likelihood
 struct ReducedPlanData {
   budget::Prior prior;
@@ -365,6 +376,7 @@ struct ReducedPlanData {
   NormalRefs normal_refs;
   std::vector<CoefficientRef> direct;      // any other prior
   std::vector<SpreadRef> spreads;
+  std::vector<CorrelationRef> correlations;
   bool sticks = false;
   std::vector<char> logit;         // coordinates that hold the logit of a fraction
   int sd = -1;

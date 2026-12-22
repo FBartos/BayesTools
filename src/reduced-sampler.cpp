@@ -20,6 +20,7 @@
 // approximation. A sweep runs forwards or backwards with equal probability,
 // which makes this proposal reversible. Adaptation fits the approximation.
 #include <distribution/Distribution.h>
+#include <graph/DeterministicNode.h>
 #include <graph/StochasticNode.h>
 #include <rng/RNG.h>
 #include <sampler/GraphView.h>
@@ -31,6 +32,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -47,7 +49,7 @@ struct ReducedSampler final : jags::Sampler {
   const ReducedPlanData& budget;
   bool adapt = true;
   std::vector<RecordPtr> reports;
-  std::vector<Vec> widths;    // per chain, log scale of each random half, SD and the total
+  std::vector<Vec> widths;    // per chain, of each random half, SD, the two steps of each correlation, and the total
   std::vector<int> steps;
 
   struct Logit {
@@ -58,6 +60,8 @@ struct ReducedSampler final : jags::Sampler {
   Vec row_values;
   std::unique_ptr<reduced::WeightLaw> weight_law;
   std::vector<Logit> logit;   // per chain
+  // Nodes between each correlation and the loadings, in order of evaluation
+  std::vector<std::vector<jags::DeterministicNode*>> paths;
 
   // The likelihood exp(-(b'P b - 2 b'h + C) / (2 sd^2)) / sd^n / |M|^(1/2)
   struct Likelihood {
@@ -75,11 +79,13 @@ struct ReducedSampler final : jags::Sampler {
     Vec rounding;               // relative rounding of the loadings in the graph
     Vec spread;                 // log SDs of random effects in residual SDs
     std::vector<char> spread_open;
+    Vec correlation;            // coordinates of the correlations
     double sd = 1.;
   };
 
-  ReducedSampler(jags::GraphView* graph, ResolvedGroup g, const std::shared_ptr<std::vector<RecordPtr>>& collector)
-      : Sampler(graph), view(graph), group(std::move(g)), budget(*group.reduced) {
+  ReducedSampler(jags::GraphView* own, ResolvedGroup g, const jags::Graph& graph,
+                 const std::shared_ptr<std::vector<RecordPtr>>& collector)
+      : Sampler(own), view(own), group(std::move(g)), budget(*group.reduced) {
     Vec plan_values;
     budget.plan.read(0, plan_values);
     const reduced::Plan plan(plan_values.data(), plan_values.size());
@@ -95,6 +101,19 @@ struct ReducedSampler final : jags::Sampler {
     }
     for (const SpreadRef& own : budget.spreads) for (std::size_t c : own.loadings) {
       if (c >= plan.loads) throw std::runtime_error("Invalid loading of a random effect");
+    }
+    for (const CorrelationRef& own : budget.correlations) {
+      for (std::size_t c : own.loadings) if (c >= plan.loads) throw std::runtime_error("Invalid loading of a correlation");
+      const std::vector<jags::StochasticNode*> node(1, group.entries[own.position].node);
+      const jags::GraphView below(node, graph);
+      const std::vector<jags::Node const*> loadings = budget.loading.subset->nodes();
+      std::set<jags::Node const*> used(loadings.begin(), loadings.end());
+      paths.emplace_back();
+      for (auto child = below.deterministicChildren().rbegin(); child != below.deterministicChildren().rend(); ++child) {
+        if (!used.count(*child)) continue;
+        paths.back().insert(paths.back().begin(), *child);
+        used.insert((*child)->parents().begin(), (*child)->parents().end());
+      }
     }
     for (const jags::StochasticNode* child : view->stochasticChildren()) {
       const std::string& law = child->distribution()->name();
@@ -116,7 +135,7 @@ struct ReducedSampler final : jags::Sampler {
       reports.push_back(std::make_shared<Record>(group.entries.front().id(), group.method, static_cast<int>(c),
                                                  static_cast<int>(group.entries.size())));
       if (collector) collector->push_back(reports.back());
-      widths.emplace_back(budget.units.size() + budget.spreads.size() + 1, 1.);
+      widths.emplace_back(budget.units.size() + budget.spreads.size() + 2*budget.correlations.size() + 1, 1.);
       steps.push_back(0);
     }
   }
@@ -421,6 +440,7 @@ struct ReducedSampler final : jags::Sampler {
       now.spread.push_back(std::log(own.factor) + own.power*std::log(x[own.position]) - (own.raw ? std::log(sd) : 0.));
       now.spread_open.push_back(own.gate.empty() || own.gate.front().read_scalar(chain) != 0.);
     }
+    for (const CorrelationRef& own : budget.correlations) now.correlation.push_back(x[own.position]);
     for (const NodeRef& gate : budget.table_gates) now.table_state.push_back(gate.read_scalar(chain));
 
     budget::Counts counts;
@@ -441,6 +461,7 @@ struct ReducedSampler final : jags::Sampler {
       const SpreadRef& own = budget.spreads[j];
       proposal[own.position] = std::exp(own_log(own, now.spread[j], sd)/own.power);
     }
+    for (std::size_t j = 0; j < budget.correlations.size(); ++j) proposal[budget.correlations[j].position] = now.correlation[j];
     if (budget.sd >= 0) proposal[budget.sd] = coordinate(std::log(sd));
     budget::State check = s;
     // A state outside the range of doubles is not a state of the graph.
@@ -504,6 +525,7 @@ struct ReducedSampler final : jags::Sampler {
     normal_steps();
     direct_steps();
     if (budget.sd >= 0) scale(chain, rng, now, owned, static_cast<double>(plan.n));
+    for (std::size_t j = 0; j < budget.correlations.size(); ++j) correlation(chain, rng, plan, now, j);
     if (random) random_parts(chain, rng, plan, now, false);
   }
 
@@ -686,6 +708,176 @@ struct ReducedSampler final : jags::Sampler {
 
   double coordinate(double log_sd) const { return std::exp(log_sd/budget.sd_power); }
 
+  // Prior density of the coefficients at the residual SD exp(at), which
+  // leaves their physical values unchanged. 'moved' has the other parts of
+  // the budget and receives the fixed ones.
+  double coefficient_prior(unsigned int chain, const Position& now, const normal::Rescaled& rescaled, double at, budget::State& moved) const {
+    const double log_ratio = std::log(now.sd) - at, ratio = std::exp(log_ratio);
+    double answer = rescaled(log_ratio);
+    if (answer == -budget::kInf) return answer;
+    for (std::size_t j = 0; j < budget.units.size(); ++j) if (now.s.open[j]) moved.f[j] = now.s.f[j]*ratio*ratio;
+    if (!budget.units.empty()) answer += budget::log_parts(budget.prior, moved);
+    for (const CoefficientRef& own : budget.direct) if (!own.raw) {
+      jags::StochasticNode* node = group.entries[own.position].node;
+      const double x = now.lik.scaled.e[own.column]*ratio/own.factor;
+      double lower, upper;
+      node->support(&lower, &upper, 1, chain);
+      if (!(x > lower && x < upper)) return -budget::kInf;
+      node->setValue(&x, 1, chain);
+      answer += node->logDensity(chain, jags::PDF_PRIOR) - at;
+    }
+    return answer;
+  }
+
+  // Set the residual SD and keep the physical values of the coefficients.
+  void keep_coefficients(Position& now, double sd) const {
+    const double ratio = now.sd/sd;
+    for (std::size_t j = 0; j < budget.units.size(); ++j) if (now.s.open[j]) {
+      now.s.f[j] *= ratio*ratio;
+      for (double& d : now.s.delta[j]) d *= ratio;
+    }
+    for (double& e : now.lik.scaled.e) e *= ratio;
+    for (std::size_t j = 0; j < budget.normal.units.size(); ++j) if (now.normal.open[j]) {
+      for (std::size_t c : budget.normal.units[j].columns) {
+        const normal::Column& column = budget.normal.columns[c];
+        if (!column.raw) now.normal.latent[c] = (now.lik.scaled.e[column.at] - column.mean)/column.base;
+      }
+    }
+    now.sd = sd;
+  }
+
+  // The correlation of a block of random effects and its SDs. With one
+  // observation per effect, an exchangeable block with the SD t and the
+  // correlation c has a likelihood that depends on them and on the residual
+  // SD s only through s^2 + t^2 and t^2 c. Other structures are close to
+  // this. The first step moves along the curve with these two values and
+  // keeps all others of the data model. In coordinates (s^2 + t^2, t^2 c, z)
+  // with the coordinate z of the correlation, the density of
+  // (log s, log t, z) has the additional factor 1/s^2 along the curve. The
+  // second step changes the correlation alone.
+  void correlation(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, std::size_t at) {
+    const CorrelationRef& own = budget.correlations[at];
+    jags::StochasticNode* node = group.entries[own.position].node;
+    const std::size_t K = own.size, k = budget.units.size(), count = budget.spreads.size();
+    double& z = now.correlation[at];
+    // Rows of a covariance factor by its lower triangle, with their norms
+    const auto each = [&](auto&& f) {
+      for (std::size_t j = 0, c = 0; j < K; ++j) for (std::size_t i = j; i < K; ++i, ++c) f(i, own.loadings[c], c);
+    };
+    const auto norms = [&](const Vec& x) {
+      Vec out(K, 0.);
+      each([&](std::size_t i, std::size_t c, std::size_t) { out[i] += x[c]*x[c]; });
+      for (double& v : out) v = std::sqrt(v);
+      return out;
+    };
+    const Vec size = norms(now.loading);
+    double relative = 0.;               // t^2 in units of the current s^2
+    for (double v : size) relative += v*v/static_cast<double>(K);
+    if (!(relative > 0.)) {
+      // Without random effects the correlation follows its prior.
+      node->randomSample(&rng, chain);
+      z = *node->value(chain);
+      return;
+    }
+    const bool open = std::all_of(size.begin(), size.end(), [](double v) { return v > 0.; });
+    // The correlation factor of the graph at a value of the coordinate
+    Vec graph, factor(own.loadings.size());
+    const auto evaluate = [&](double value) {
+      double lower, upper;
+      node->support(&lower, &upper, 1, chain);
+      if (!(value > lower && value < upper)) return -budget::kInf;
+      node->setValue(&value, 1, chain);
+      for (jags::DeterministicNode* child : paths[at]) child->deterministicSample(chain);
+      budget.loading.read(chain, graph);
+      const Vec norm = norms(graph);
+      each([&](std::size_t i, std::size_t c, std::size_t j) { factor[j] = norm[i] > 0. ? graph[c]/norm[i] : 0.; });
+      return node->logDensity(chain, jags::PDF_PRIOR);
+    };
+    Likelihood& lik = now.lik;
+    const std::size_t p = plan.p;
+    Vec beta(p), state(plan.output()), trial;
+    for (std::size_t c = 0; c < p; ++c) beta[c] = lik.scaled.e[c]*now.sd;
+    double lower, upper;
+    node->support(&lower, &upper, 1, chain);
+    const auto step = [&](auto&& density, double& width) {
+      const double most = upper - lower, next = budget::slice(density, z, std::min(width, most), rng);
+      if (adapt && steps[chain] < 5000) width += (3.*std::abs(next - z) - width)/std::min(100, steps[chain] + 5);
+      return next;
+    };
+    const std::size_t first = k + count + 2*at;
+    if (open) {
+      if (evaluate(z) == -budget::kInf) throw std::runtime_error("Invalid correlation of random effects");
+      const double start = factor[1];   // correlation of the first two effects
+      std::vector<char> scaled(now.loading.size(), 0);
+      for (const BudgetUnitRefs& unit : budget.units) for (std::size_t c : unit.loadings) scaled[c] = 1;
+      for (const SpreadRef& spread : budget.spreads) for (std::size_t c : spread.loadings) scaled[c] = 1;
+      std::vector<char> member(now.loading.size(), 0);
+      if (own.unit >= 0) for (std::size_t c : budget.units[own.unit].loadings) member[c] = 1;
+      for (std::size_t c : own.loadings) member[c] = 1;
+      const normal::Rescaled rescaled(budget.normal, now.normal, lik.scaled);
+      budget::State moved = now.s;
+      Vec spread;
+      double variance = 1., gain = 1.;  // s^2 and t^2 relative to their current values
+      const auto density = [&](double value) {
+        const double prior = evaluate(value);
+        if (prior == -budget::kInf) return prior;
+        gain = value == z ? 1. : start/factor[1];
+        variance = 1. + relative*(1. - gain);
+        if (!(gain > 0. && variance > 0. && std::isfinite(gain))) return -budget::kInf;
+        const double log_sd = std::log(now.sd) + .5*std::log(variance), other = 1./std::sqrt(variance), inner = std::sqrt(gain/variance);
+        double answer = prior - 2.*log_sd + log_density(budget.sd, budget.sd_power, chain, log_sd);
+        if (answer == -budget::kInf) return answer;
+        for (std::size_t j = 0; j < k; ++j) if (now.s.random_open[j]) {
+          moved.h[j] = now.s.h[j]*(static_cast<int>(j) == own.unit ? gain : 1.)/variance;
+        }
+        answer += coefficient_prior(chain, now, rescaled, log_sd, moved);
+        spread = now.spread;
+        for (std::size_t j = 0; j < count; ++j) {
+          const SpreadRef& law = budget.spreads[j];
+          if (now.spread_open[j]) {
+            const bool inside = std::find(own.spreads.begin(), own.spreads.end(), j) != own.spreads.end();
+            spread[j] += std::log(inside ? inner : other);
+            answer += log_density(law.position, law.power, chain, own_log(law, spread[j], std::exp(log_sd)));
+          } else if (law.raw) {
+            spread[j] -= .5*std::log(variance);
+          }
+        }
+        if (answer == -budget::kInf) return answer;
+        trial = now.loading;
+        for (std::size_t c = 0; c < trial.size(); ++c) if (scaled[c]) trial[c] *= member[c] ? inner : other;
+        each([&](std::size_t i, std::size_t c, std::size_t j) { trial[c] = size[i]*inner*factor[j]; });
+        reduced::reduce(plan, trial.data(), state.data());
+        answer += reduced::log_density(plan, beta.data(), std::exp(log_sd), state.data());
+        return std::isnan(answer) ? -budget::kInf : answer;
+      };
+      const double next = step(density, widths[chain][first]);
+      if (next != z) {
+        density(next);
+        z = next;
+        now.loading = trial;
+        now.spread = spread;
+        now.s.h = moved.h;
+        keep_coefficients(now, now.sd*std::sqrt(variance));
+      }
+    }
+    const Vec fixed = norms(now.loading);
+    const double sd = now.sd;
+    z = step([&](double value) {
+      const double prior = evaluate(value);
+      if (prior == -budget::kInf) return prior;
+      trial = now.loading;
+      each([&](std::size_t i, std::size_t c, std::size_t j) { trial[c] = fixed[i]*factor[j]; });
+      reduced::reduce(plan, trial.data(), state.data());
+      const double answer = prior + reduced::log_density(plan, beta.data(), sd, state.data());
+      return std::isnan(answer) ? -budget::kInf : answer;
+    }, widths[chain][first + 1]);
+    evaluate(z);
+    each([&](std::size_t i, std::size_t c, std::size_t j) { now.loading[c] = fixed[i]*factor[j]; });
+    reduced::reduce(plan, now.loading.data(), state.data());
+    bind(plan, state, lik);
+    rescale(lik, sd);
+  }
+
   // The residual SD, once with the standardized and once with the physical
   // values held fixed of the coefficients whose priors are in its units.
   // The SDs of random effects keep their ratio to it.
@@ -693,7 +885,7 @@ struct ReducedSampler final : jags::Sampler {
     budget::State& s = now.s;
     Likelihood& lik = now.lik;
     double& sd = now.sd;
-    const std::size_t p = owned.size(), k = budget.units.size();
+    const std::size_t p = owned.size();
     jags::StochasticNode* node = group.entries[budget.sd].node;
     const auto log_prior = [&](double at) {
       double answer = log_density(budget.sd, budget.sd_power, chain, at);
@@ -739,38 +931,12 @@ struct ReducedSampler final : jags::Sampler {
     budget::State moved = s;
     const normal::Rescaled rescaled(budget.normal, now.normal, lik.scaled);
     const auto physical = [&](double at) {
-      const double value = std::exp(at), ratio = sd/value;
-      double answer = log_prior(at) - n*at - .5*fit/(value*value) + rescaled(std::log(sd) - at);
-      if (answer == -budget::kInf) return answer;
-      for (std::size_t j = 0; j < k; ++j) if (s.open[j]) moved.f[j] = s.f[j]*ratio*ratio;
-      if (k) answer += budget::log_parts(budget.prior, moved);
-      for (const CoefficientRef& own : budget.direct) if (!own.raw) {
-        jags::StochasticNode* other_node = group.entries[own.position].node;
-        const double x = lik.scaled.e[own.column]*ratio/own.factor;
-        double lower, upper;
-        other_node->support(&lower, &upper, 1, chain);
-        if (!(x > lower && x < upper)) return -budget::kInf;
-        other_node->setValue(&x, 1, chain);
-        answer += other_node->logDensity(chain, jags::PDF_PRIOR) - at;
-      }
-      return answer;
+      const double value = std::exp(at);
+      return log_prior(at) - n*at - .5*fit/(value*value) + coefficient_prior(chain, now, rescaled, at, moved);
     };
     t = regular && fit > 0. ? budget::independent(physical, std::log(sd), .5*std::log(fit/m), 2.*m, rng) :
                               budget::slice(physical, std::log(sd), width, rng);
-    next = std::exp(t);
-    const double ratio = sd/next;
-    for (std::size_t j = 0; j < k; ++j) if (s.open[j]) {
-      s.f[j] *= ratio*ratio;
-      for (double& d : s.delta[j]) d *= ratio;
-    }
-    for (double& e : lik.scaled.e) e *= ratio;
-    for (std::size_t j = 0; j < budget.normal.units.size(); ++j) if (now.normal.open[j]) {
-      for (std::size_t c : budget.normal.units[j].columns) {
-        const normal::Column& column = budget.normal.columns[c];
-        if (!column.raw) now.normal.latent[c] = (lik.scaled.e[column.at] - column.mean)/column.base;
-      }
-    }
-    sd = next;
+    keep_coefficients(now, std::exp(t));
     for (std::size_t j = 0; j < budget.spreads.size(); ++j) {
       if (budget.spreads[j].raw && !now.spread_open[j]) now.spread[j] += start - std::log(sd);
     }
@@ -837,10 +1003,10 @@ struct ReducedSampler final : jags::Sampler {
 
 }  // namespace
 
-jags::Sampler* make_reduced_sampler(jags::GraphView* view, ResolvedGroup group,
+jags::Sampler* make_reduced_sampler(jags::GraphView* view, ResolvedGroup group, const jags::Graph& graph,
                                    const std::shared_ptr<std::vector<RecordPtr>>& collector) {
   if (!group.reduced) throw std::runtime_error("Missing plan of the joint sampler");
-  return new ReducedSampler(view, std::move(group), collector);
+  return new ReducedSampler(view, std::move(group), graph, collector);
 }
 
 }  // namespace bt

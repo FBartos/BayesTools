@@ -143,7 +143,7 @@ test_that("a budget declaration must match the model", {
     bt_gaussian_sampler(case$model, budget = list(r2 = "r", parts = parts, units = units), ...)
   }
   bad <- "BayesTools_sampler_declaration_error"
-  expect_named(declare(sd = "sigma"), c("nodes", "coefficients", "loadings", "call", "plan"))
+  expect_named(declare(sd = "sigma"), c("nodes", "coefficients", "loadings", "correlations", "call", "plan"))
   change <- function(j, ...) { units <- case$units; units[[j]] <- utils::modifyList(units[[j]], list(...)); units }
   expect_error(bt_gaussian_sampler(NULL), class = bad)
   expect_error(declare(parts = rev(case$parts)), "partition", class = bad)
@@ -258,6 +258,65 @@ test_that("SDs of random effects with their own priors join the sampler", {
   loadings$s3$multiplier <- 1
   expect_error(bt_fit(model, chains = 1, sample = 10, burnin = 0, adapt = 0, seed = 1, silent = TRUE,
                       samplers = list(gaussian = bt_gaussian_sampler(model, loadings = loadings, sd = "sigma"))), "joint sampler")
+})
+
+test_that("a correlation joins the residual SD and the SDs of its block", {
+  # Two observations per group with exchangeable effects. Their normalized
+  # sum and difference are independent with variances a and b.
+  set.seed(12)
+  group <- rep(1:14, each = 2)
+  d <- data.frame(x = stats::rnorm(28))
+  y <- .5 * d$x + .7 * stats::rnorm(14)[group] + stats::rnorm(28, 0, .8)
+  design <- bt_design(~ x, d, scale = FALSE)
+  slope <- prior("normal", list(0, .5))
+  attr(slope, "multiply_by") <- "sigma"
+  build <- function(nulls) bt_regression(design, character(), list(),
+    c(stats::setNames(list(prior("point", list(0)), slope), design$ids),
+      list(tau = prior("normal", list(0, 1), list(0, Inf)), rho = prior("uniform", list(-1, 1)), sigma = prior("lognormal", list(0, .5)))),
+    nulls, gaussian = list(likelihood = bt_gaussian(design, y, random = list(g = list(Z = diag(2)[rep(1:2, 14), ], group = group))),
+                           sd = "sigma", loadings = list(g = matrix(c("tau/sigma", "tau/sigma*rho", "0", "tau/sigma*sqrt(1-rho*rho)"), 2))))
+  model <- build(list(tau = prior("point", list(0))))
+  loadings <- list(tau = list(entries = 1:3))
+  declare <- function(..., of = model) bt_gaussian_sampler(of, loadings = loadings, ...)
+  joint <- declare(sd = "sigma", correlations = list(rho = 1:3))
+  expect_equal(joint$correlations, "rho")
+  expect_true("rho" %in% joint$nodes)
+  # It stays separate without the residual SD or an SD of its block.
+  expect_length(declare(correlations = list(rho = 1:3))$correlations, 0)
+  expect_length(bt_gaussian_sampler(model, sd = "sigma", correlations = list(rho = 1:3))$correlations, 0)
+  bad <- "BayesTools_sampler_declaration_error"
+  expect_error(declare(sd = "sigma", correlations = list(rho = 1:2)), class = bad)
+  expect_error(declare(sd = "sigma", correlations = list(other = 1:3)), class = bad)
+
+  skip_if_not_installed("rjags")
+  sum2 <- function(x, z = x) c(sum((x[c(TRUE, FALSE)] + x[c(FALSE, TRUE)]) * (z[c(TRUE, FALSE)] + z[c(FALSE, TRUE)])),
+                               sum((x[c(TRUE, FALSE)] - x[c(FALSE, TRUE)]) * (z[c(TRUE, FALSE)] - z[c(FALSE, TRUE)]))) / 2
+  middle <- function(from, to, n) from + (seq_len(n) - .5) * (to - from) / n
+  at <- rbind(expand.grid(s = exp(middle(-2, 1.5, 90)), t = middle(0, 5, 120), r = middle(-1, 1, 80)),
+              expand.grid(s = exp(middle(-2, 1.5, 90)), t = 0, r = middle(-1, 1, 80)))
+  a <- at$s^2 + at$t^2 * (1 + at$r)
+  b <- at$s^2 + at$t^2 * (1 - at$r)
+  xx <- sum2(d$x)[1] / a + sum2(d$x)[2] / b
+  xy <- sum2(d$x, y)[1] / a + sum2(d$x, y)[2] / b
+  center <- xy / (xx + 4 / at$s^2)
+  height <- -7 * log(a * b) - log1p(xx * at$s^2 / 4) / 2 - (sum2(y)[1] / a + sum2(y)[2] / b - xy * center) / 2 +
+    stats::dnorm(log(at$s), 0, .5, log = TRUE) + ifelse(at$t > 0, stats::dnorm(at$t, log = TRUE) + log(2 * 5 / 120), 0)
+  weight <- exp(height - max(height))
+  for (gated in c(TRUE, FALSE)) {
+    fit <- if (gated) bt_fit(model, chains = 2, sample = 20000, burnin = 500, adapt = 500, seed = 4, silent = TRUE,
+                             samplers = list(gates = TRUE, blocks = TRUE, gaussian = joint)) else {
+      always <- build(list())
+      bt_fit(always, chains = 2, sample = 20000, burnin = 500, adapt = 500, seed = 4, silent = TRUE,
+             samplers = list(blocks = TRUE, gaussian = declare(sd = "sigma", correlations = list(rho = 1:3), of = always)))
+    }
+    draws <- as.matrix(fit$population)
+    values <- function(s, t, r) cbind(log(s), log(s)^2, t, t^2, r, r^2, r * t, r * log(s), t == 0)
+    x <- cbind(values(draws[, "sigma"], draws[, "tau"], draws[, "rho"]), draws[, design$ids[2]] * draws[, "sigma"])
+    keep <- weight * (gated | at$t > 0)
+    exact <- colSums(keep * cbind(values(at$s, at$t, at$r), center)) / sum(keep)
+    batch <- rowsum(unname(x), rep(1:40, each = 1000)) / 1000
+    expect_lt(max(abs(colMeans(x) - exact) / (apply(batch, 2, stats::sd) / sqrt(40) + 1e-4)), 4.5)
+  }
 })
 
 test_that("a coefficient at the bound of its prior moves", {

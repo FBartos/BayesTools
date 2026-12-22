@@ -621,6 +621,27 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     }
     out->spreads.push_back(std::move(spread));
   }
+  SEXP correlations = list_field(x, "correlations");
+  for (R_xlen_t j = 0; j < Rf_xlength(correlations); ++j) {
+    SEXP u = VECTOR_ELT(correlations, j);
+    bt::CorrelationRef own;
+    own.position = position(list_field(u, "at"), "correlation.at");
+    own.size = static_cast<std::size_t>(require_int(list_field(u, "size"), "correlation.size"));
+    own.unit = require_int(list_field(u, "unit"), "correlation.unit") - 1;
+    for (int c : read_int_vec(list_field(u, "loadings"), "correlation.loadings")) {
+      if (c < 1) throw std::runtime_error("Invalid loading of a correlation");
+      own.loadings.push_back(static_cast<std::size_t>(c - 1));
+    }
+    for (int c : read_int_vec(list_field(u, "spreads"), "correlation.spreads")) {
+      if (c < 1 || static_cast<std::size_t>(c) > out->spreads.size()) throw std::runtime_error("Invalid SD of a correlation");
+      own.spreads.push_back(static_cast<std::size_t>(c - 1));
+    }
+    if (own.position < 0 || own.size < 2 || own.loadings.size() != own.size*(own.size + 1)/2 || out->sd < 0 ||
+        own.unit >= static_cast<int>(out->units.size()) || (own.unit < 0) == own.spreads.empty()) {
+      throw std::runtime_error("Invalid correlation of random effects");
+    }
+    out->correlations.push_back(std::move(own));
+  }
   SEXP normal = list_field(x, "normal"), columns = list_field(normal, "columns");
   bt::NormalRefs& refs = out->normal_refs;
   refs.columns = coefficients(columns);

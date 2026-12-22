@@ -1820,7 +1820,7 @@ std::vector<jags::Sampler*> ScopedPlanFactory::makeSamplers(
     block.reserve(grp.entries.size());
     for (const auto& e : grp.entries) block.push_back(e.node);
     if (grp.method == SamplerMethod::kReduced) {
-      built.emplace_back(make_reduced_sampler(new GraphView(block, graph), std::move(grp), collector_));
+      built.emplace_back(make_reduced_sampler(new GraphView(block, graph), std::move(grp), graph, collector_));
       continue;
     }
     built.emplace_back(new Kernel(new GraphView(block, graph), std::move(grp), graph, collector_));

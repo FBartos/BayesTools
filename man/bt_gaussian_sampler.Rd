@@ -8,7 +8,7 @@ likelihood of \code{\link{bt_gaussian}} or \code{\link{bt_binomial}}.
 }
 \usage{
 bt_gaussian_sampler(model, coefficients = NULL, loadings = NULL,
-                    budget = NULL, sd = NULL, sweeps = 1L)
+                    budget = NULL, sd = NULL, sweeps = 1L, correlations = NULL)
 }
 \arguments{
 \item{model}{A model compiled by \code{\link{bt_regression}} with a
@@ -28,12 +28,18 @@ triangles of the matrices by column, and of its \code{multiplier}, a number
 when it scales only the coefficients and loadings of the sampler. A
 binomial model has none.}
 \item{sweeps}{Number of joint updates per iteration.}
+\item{correlations}{Correlations of random effects, as a list named by their
+prior IDs, for blocks with a single correlation parameter such as
+\code{cs} and \code{ar} structures. Each is the vector of positions in the
+vector of loadings of the lower triangle, by column, of the covariance factor
+of its block. A correlation is accepted together with \code{sd} and all
+standard deviations of its block.}
 }
 \value{
 A declaration for \code{\link{bt_fit}}, supplied as
 \code{samplers = list(gaussian = declaration)}. Its element \code{nodes}
-names the JAGS nodes that the sampler updates, and \code{coefficients} and
-\code{loadings} the prior IDs that it accepted. A model in which it accepts
+names the JAGS nodes that the sampler updates, and \code{coefficients},
+\code{loadings} and \code{correlations} the prior IDs that it accepted. A model in which it accepts
 none signals an error of class \code{BayesTools_sampler_unavailable}.
 }
 \details{
@@ -81,7 +87,13 @@ needs \code{use}, the name of a node with its included fraction, which the
 coefficients or loadings must depend on. Given the other parts, each fixed part
 is drawn together with its gate and the direction of its coefficients from
 fresh candidates weighted by the exact conditional density. The random parts
-and the residual standard deviation have slice updates. A declaration that
+and the residual standard deviation have slice updates.
+
+With one observation per random effect, data determine the residual variance
+\eqn{\sigma^2}, the variance \eqn{\tau^2} of an exchangeable block and its
+correlation \eqn{\rho} only through \eqn{\sigma^2 + \tau^2} and
+\eqn{\tau^2\rho}. Each correlation therefore has a slice update along the curve
+on which these two values and the coefficients are constant. A declaration that
 does not reproduce the coefficients and loadings of the model stops the fit.
 }
 \seealso{\code{\link{bt_r2_orbit}} for budgets with other likelihoods.}
