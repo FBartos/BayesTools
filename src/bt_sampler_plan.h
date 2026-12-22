@@ -1,0 +1,401 @@
+#ifndef BAYESTOOLS_SAMPLER_PLAN_H
+#define BAYESTOOLS_SAMPLER_PLAN_H
+
+#include <graph/Graph.h>
+#include <graph/Node.h>
+#include <graph/StochasticNode.h>
+#include <model/BUGSModel.h>
+#include <model/NodeArray.h>
+#include <model/NodeArraySubset.h>
+#include <sarray/Range.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+namespace bt {
+
+enum class SamplerMethod : int {
+  kGated = 1,
+  kFactor = 2,
+  kCorrected = 3,
+  kBlock = 4,
+  kGatedBlock = 5,
+  kScreen = 6,
+  kReadout = 7,
+  kGaussian = 8,
+  kBias = 9,
+  kLocation = 10,
+  kCluster = 11,
+  kScale = 12,
+  kOrbit = 13,
+  kElliptical = 14
+};
+
+enum class SamplerRole : int {
+  kIntercept = 1,
+  kCoefficient = 2,
+  kSpread = 3,
+  kParameter = 4,
+  kIndicator = 5,
+  kBranch = 6,
+  kSlope = 7,
+  kWeight = 8,
+  kInnovation = 9
+};
+
+enum class WorkingChartKind : int {
+  kNone = 0,
+  kScalarPrec = 1,
+  kScalarSeSpread = 2,
+  kClusterPrec = 3,
+  kClusterBlock1x1 = 4,
+  kBlockFixedChol = 5,
+  kBlockDynamicCov = 6,
+  kBlockEig2 = 7,
+  kBlockDynamicChol = 8,
+  kClusterBlockCov = 9
+};
+
+enum class PredictorMode : int {
+  kNode = 0,
+  kFixedDesign = 1
+};
+
+inline constexpr const char* kMethodNames[] = {
+    "",
+    "GatedSlice",
+    "FactorSlice",
+    "CorrectedSlice",
+    "CorrectedBlock",
+    "GatedCorrectedBlock",
+    "ScreenedFinite",
+    "FiniteReadout",
+    "GaussianJoint",
+    "IndependentBiasJoint",
+    "LocationBlock",
+    "JointCluster",
+    "LocationScale",
+    "R2Orbit",
+    "EllipticalSlice"};
+
+inline std::string qualified_method_name(const std::string& ns_prefix, SamplerMethod method) {
+  const int idx = static_cast<int>(method);
+  const char* mname = (idx >= 1 && idx <= 14) ? kMethodNames[idx] : "Unknown";
+  return (ns_prefix.empty() ? std::string("BayesTools") : ns_prefix) + "::" + mname;
+}
+
+// Parse a JAGS node/subset expression such as:
+//   "mu", "prec[]", "M1[,]", "whiteVar[3]", "part1[1:3]", "M1[1,1]"
+// into its base variable name and jags::Range. Never modifies the model.
+struct ParsedVarExpr {
+  std::string name;
+  jags::Range range;
+  bool has_brackets = false;
+  std::vector<std::pair<unsigned long, unsigned long>> slices;  // (0,0) = whole dim
+};
+
+inline ParsedVarExpr parse_var_expr(const std::string& expr) {
+  auto trim = [](const std::string& s) {
+    std::size_t a = 0, b = s.size();
+    while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+    return s.substr(a, b - a);
+  };
+  const std::string s = trim(expr);
+  if (s.empty()) throw std::runtime_error("Empty JAGS node reference");
+  ParsedVarExpr out;
+  const std::size_t lb = s.find('[');
+  if (lb == std::string::npos) {
+    out.name = s;
+    return out;
+  }
+  if (s.back() != ']') throw std::runtime_error("Malformed JAGS node index: " + expr);
+  out.name = trim(s.substr(0, lb));
+  if (out.name.empty()) throw std::runtime_error("Missing variable name in JAGS reference: " + expr);
+  out.has_brackets = true;
+  const std::string inside = s.substr(lb + 1, s.size() - lb - 2);
+  // Split inside by ','
+  std::size_t pos = 0;
+  while (true) {
+    const std::size_t comma = inside.find(',', pos);
+    const std::string tok = trim(comma == std::string::npos ? inside.substr(pos)
+                                                            : inside.substr(pos, comma - pos));
+    if (tok.empty()) {
+      out.slices.emplace_back(0UL, 0UL);
+    } else {
+      const std::size_t colon = tok.find(':');
+      auto parse_idx = [&](const std::string& num) -> unsigned long {
+        const std::string t = trim(num);
+        if (t.empty()) throw std::runtime_error("Empty index in JAGS reference: " + expr);
+        for (char c : t) {
+          if (!std::isdigit(static_cast<unsigned char>(c))) {
+            throw std::runtime_error("Non-numeric index in JAGS reference: " + expr);
+          }
+        }
+        const unsigned long v = std::stoul(t);
+        if (v == 0UL) throw std::runtime_error("Zero index in JAGS reference: " + expr);
+        return v;
+      };
+      if (colon == std::string::npos) {
+        const unsigned long idx = parse_idx(tok);
+        out.slices.emplace_back(idx, idx);
+      } else {
+        const unsigned long lo = parse_idx(tok.substr(0, colon));
+        const unsigned long hi = parse_idx(tok.substr(colon + 1));
+        if (hi < lo) throw std::runtime_error("Descending range in JAGS reference: " + expr);
+        out.slices.emplace_back(lo, hi);
+      }
+    }
+    if (comma == std::string::npos) break;
+    pos = comma + 1;
+  }
+  return out;
+}
+
+// Read-only reference to a resolved JAGS NodeArraySubset (no graph mutation).
+struct NodeRef {
+  std::string expr;
+  std::shared_ptr<jags::NodeArraySubset> subset;
+  std::size_t len = 0;
+
+  bool empty() const noexcept { return !subset; }
+
+  void read(unsigned int chain, std::vector<double>& out) const {
+    if (!subset) throw std::runtime_error("Attempted to read unbound JAGS node reference");
+    std::vector<double> vals = subset->value(chain);
+    out.assign(vals.begin(), vals.end());
+  }
+
+  double read_scalar(unsigned int chain) const {
+    if (!subset || len != 1) {
+      throw std::runtime_error("Expected scalar JAGS node reference: " + expr);
+    }
+    const std::vector<double> vals = subset->value(chain);
+    return vals[0];
+  }
+
+  void validate_informative(const jags::Graph& graph) const {
+    if (!subset) return;
+    for (const jags::Node* nd : subset->nodes()) {
+      if (!nd) throw std::runtime_error("Missing element node in JAGS reference: " + expr);
+      if (!nd->isFixed() && !graph.contains(const_cast<jags::Node*>(nd))) {
+        throw std::runtime_error("Sampler node reference is not in the informative JAGS graph: " + expr);
+      }
+    }
+  }
+};
+
+inline NodeRef resolve_node_ref(jags::BUGSModel& bm, const std::string& expr) {
+  const ParsedVarExpr parsed = parse_var_expr(expr);
+  jags::NodeArray* arr = bm.symtab().getVariable(parsed.name);
+  if (!arr) throw std::runtime_error("Unknown JAGS variable in sampler plan: " + expr);
+  jags::Range range;
+  if (parsed.has_brackets) {
+    const auto& arr_dim = arr->range().dim(false);
+    if (parsed.slices.size() != arr_dim.size()) {
+      // Allow "x[]" on a scalar or multidimensional array only when single empty slice.
+      if (!(parsed.slices.size() == 1 && parsed.slices[0].first == 0UL && parsed.slices[0].second == 0UL)) {
+        throw std::runtime_error("Dimension mismatch in JAGS node reference: " + expr);
+      }
+    } else {
+      bool all_empty = true;
+      for (const auto& sl : parsed.slices) {
+        if (sl.first != 0UL) { all_empty = false; break; }
+      }
+      if (!all_empty) {
+        std::vector<std::vector<unsigned long>> scope(arr_dim.size());
+        for (std::size_t d = 0; d < arr_dim.size(); ++d) {
+          const unsigned long lo = parsed.slices[d].first == 0UL ? 1UL : parsed.slices[d].first;
+          const unsigned long hi = parsed.slices[d].second == 0UL ? arr_dim[d] : parsed.slices[d].second;
+          if (hi > arr_dim[d]) {
+            throw std::runtime_error("Index out of bounds in JAGS node reference: " + expr);
+          }
+          scope[d].reserve(hi - lo + 1UL);
+          for (unsigned long k = lo; k <= hi; ++k) scope[d].push_back(k);
+        }
+        range = jags::Range(scope);
+      }
+    }
+  }
+  auto subset = std::make_shared<jags::NodeArraySubset>(arr, range);
+  const auto miss = subset->missing();
+  if (std::any_of(miss.begin(), miss.end(), [](bool m) { return m; })) {
+    throw std::runtime_error("JAGS node reference contains missing cells: " + expr);
+  }
+  const std::size_t len = static_cast<std::size_t>(subset->length());
+  if (len == 0) throw std::runtime_error("Empty JAGS node reference: " + expr);
+  return NodeRef{expr, std::move(subset), len};
+}
+
+inline jags::StochasticNode* resolve_stochastic_target(jags::BUGSModel& bm, const std::string& expr) {
+  const NodeRef ref = resolve_node_ref(bm, expr);
+  const auto unique_nodes = ref.subset->nodes();
+  const auto all_nodes = ref.subset->allnodes();
+  if (unique_nodes.size() != 1 || !unique_nodes[0] || !unique_nodes[0]->isStochastic() ||
+      unique_nodes[0]->isFixed() || all_nodes.size() != unique_nodes[0]->length()) {
+    throw std::runtime_error("Expected one complete unobserved stochastic node: " + expr);
+  }
+  auto* snode = dynamic_cast<jags::StochasticNode*>(const_cast<jags::Node*>(unique_nodes[0]));
+  if (!snode) throw std::runtime_error("Target node is not a StochasticNode: " + expr);
+  return snode;
+}
+
+inline const jags::Node* resolve_scalar_node(jags::BUGSModel& bm, const std::string& expr) {
+  const NodeRef ref = resolve_node_ref(bm, expr);
+  const auto unique_nodes = ref.subset->nodes();
+  if (unique_nodes.size() != 1 || !unique_nodes[0] || unique_nodes[0]->length() != 1 || ref.len != 1) {
+    throw std::runtime_error("Expected one scalar JAGS node: " + expr);
+  }
+  return unique_nodes[0];
+}
+
+// Compute the exact set of informative nodes in a compiled BUGSModel
+// (ancestors of all observed stochastic nodes, matching JAGS Model.cc).
+inline std::unordered_set<const jags::Node*> compute_informative_nodes(jags::BUGSModel& bm) {
+  std::unordered_set<const jags::Node*> seen;
+  std::vector<const jags::Node*> stack;
+  for (jags::StochasticNode* sn : bm.stochasticNodes()) {
+    if (!jags::isObserved(sn)) continue;
+    if (seen.insert(sn).second) stack.push_back(sn);
+  }
+  while (!stack.empty()) {
+    const jags::Node* cur = stack.back();
+    stack.pop_back();
+    for (const jags::Node* p : cur->parents()) {
+      if (p && seen.insert(p).second) stack.push_back(p);
+    }
+  }
+  return seen;
+}
+
+struct FixedDesignTerm {
+  bool is_fixed = false;
+  double fixed_value = 0.0;
+  NodeRef node;
+};
+
+struct GaussianPlanData {
+  std::size_t n = 0;
+  std::size_t p = 0;
+  std::size_t m = 0;
+  std::vector<double> y;
+  std::vector<double> X;
+  std::vector<double> fixed_offset;
+  std::vector<double> mean;
+  std::vector<double> sd;
+  std::vector<int> group;
+  std::vector<double> inclusion;
+  std::vector<double> membership;  // 1-based cluster IDs as double for GaussianClusters
+  NodeRef prec_ref;
+  NodeRef loading_ref;
+  NodeRef offset_ref;
+  bool clustered = false;
+};
+
+struct WorkingChartData {
+  WorkingChartKind kind = WorkingChartKind::kNone;
+  PredictorMode pred_mode = PredictorMode::kNode;
+  std::size_t n = 0;
+  std::size_t p = 0;
+  std::vector<double> y;
+  std::vector<double> X;
+  std::vector<double> weight;
+  std::vector<double> se;
+  bool use_spread = false;
+  std::vector<int> rows;           // 1-based permutation of predictor/blocks (empty = identity)
+  std::vector<double> fixed_chol;  // [-n, L_colmajor...] for kBlockFixedChol
+  std::vector<int> block_sizes;    // for kBlockDynamicCov
+  std::vector<double> membership;  // 1-based cluster IDs as double for cluster charts
+
+  NodeRef predictor_ref;
+  std::vector<double> fixed_design_X;
+  std::vector<FixedDesignTerm> fixed_design_terms;
+  NodeRef prec_ref;
+  NodeRef spread_ref;
+  NodeRef loading_ref;
+  std::vector<NodeRef> cov_blocks;
+  // For kBlockEig2: rotated two-component covariance V_h + a_h I + b_h 1 1^T.
+  std::vector<int> eig_has_Q;
+  std::vector<double> eig_Q;
+  std::vector<double> eig_lam;
+  std::vector<double> eig_u;
+  std::vector<NodeRef> eig_a_refs;
+  std::vector<NodeRef> eig_b_refs;
+};
+
+struct TransportCoefData {
+  bool active = false;
+  double mean = 0.0;
+  double sd = 0.0;
+  int col = 0;  // 1-based column in working chart
+};
+
+struct OrbitData {
+  bool is_root = false;
+  double a = 0.0;
+  double b = 0.0;
+  double alpha = 0.0;
+};
+
+struct ResolvedEntry {
+  jags::StochasticNode* node = nullptr;
+  const jags::Node* gate = nullptr;
+  std::vector<int> active_levels;  // empty => always active
+  int site_id = 0;
+  SamplerRole role = SamplerRole::kIntercept;
+  int levels = 0;
+  double scale = 1.0;
+  double shift = 0.0;
+  bool inactive_likelihood_invariant = false;
+  TransportCoefData transport;
+  std::shared_ptr<WorkingChartData> working;
+  OrbitData orbit;
+  int start = 0;
+
+  int id() const noexcept { return site_id; }
+
+  bool active(double value) const {
+    if (active_levels.empty()) return true;
+    const int iv = static_cast<int>(value);
+    if (static_cast<double>(iv) != value) return false;
+    return std::find(active_levels.begin(), active_levels.end(), iv) != active_levels.end();
+  }
+
+  bool active(unsigned int chain) const {
+    if (active_levels.empty() || !gate) return true;
+    return active(*gate->value(chain));
+  }
+};
+
+struct ResolvedGroup {
+  int group_id = 0;
+  SamplerMethod method = SamplerMethod::kGated;
+  std::string ns_prefix;
+  bool coarse = false;
+  bool readout = false;
+  double min_acceptance = 0.0;
+  double grid_mean = 0.0;
+  double grid_var = 0.0;
+  double grid_log_weight = 0.0;
+  int max_rules = 3;
+  int scale_share_mode = -1;
+  std::vector<ResolvedEntry> entries;
+  std::shared_ptr<GaussianPlanData> gaussian;
+  std::vector<double> prior_probs;
+  bool prior_only = false;
+};
+
+struct ResolvedPlan {
+  std::vector<ResolvedGroup> groups;
+};
+
+}  // namespace bt
+
+#endif  // BAYESTOOLS_SAMPLER_PLAN_H

@@ -1,0 +1,128 @@
+\name{bt_model}
+\alias{bt_model}
+\alias{bt_regression}
+\alias{bt_fit}
+\alias{bt_sampler_counts}
+\alias{bt_sampler_program}
+\alias{bt_model_add_monitors}
+\alias{bt_sampler_scale}
+\alias{bt_refit}
+\alias{bt_drop_module_cache}
+\alias{bt_formula_at}
+\alias{bt_contributions}
+\alias{bt_basis_inputs}
+\alias{bt_component_scales}
+\alias{bt_record}
+\title{Compile and fit a model with explicit inclusion groups}
+\description{A declaration gives each parameter a prior, JAGS binding and group. A group with a null law shares a single indicator across all its coordinates. Fit a new source or extend one from its stored terminal states. A regression uses the same fitted design for sampling and prediction.}
+\usage{
+bt_model(syntax, data, priors, nodes = names(priors), groups = names(priors), nulls = list(),
+    derived = character())
+
+bt_regression(design, likelihood, data, priors, nulls = list(), derived = character(),
+    scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
+    aliases = NULL, expanded = FALSE)
+
+bt_fit(model, ..., samplers = NULL)
+
+bt_sampler_counts(clear = FALSE)
+
+bt_sampler_scale(law)
+
+bt_sampler_program(model, groups, sites, gaussian = NULL, orbit = NULL,
+  namespace = NULL, modules = NULL, inactive_likelihood_invariant = FALSE,
+  branches = 0L, grid = c(0, 0, 0), rules = 3L, min_acceptance = 0)
+
+bt_model_add_monitors(model, monitors)
+
+bt_drop_module_cache(fit)
+
+bt_refit(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL,
+    worker_output = "", module_control = NULL)
+
+bt_formula_at(fit, newdata = NULL, coefficients = NULL)
+
+bt_contributions(model, draws)
+
+bt_basis_inputs(model, draws)
+
+bt_component_scales(model, draws, newdata = NULL)
+
+bt_record(type, fields)
+}
+\arguments{
+\item{silent}{Suppress compilation messages. A null value retains the previous setting.}
+\item{worker_output}{Optional log file in an existing directory for parallel worker output. The empty string disables capture.}
+\item{module_control}{Optional list with functions \code{begin(previous, config, workers)} and \code{end(config)} and a configuration named \code{config}. The first function installs process-local acceleration data before model compilation. The second may return serializable cache data for the next run. Supply the hooks again when extending. They must leave the target distribution unchanged.}
+\item{samplers}{Optional named list. Use \code{gates = TRUE} to refresh inactive priors and \code{blocks = TRUE} for directional slice sampling of grouped normal coefficients. A character vector \code{probabilities} requests exact Bernoulli transition probabilities by group. Supply \code{orbit} from \code{\link{bt_r2_orbit}} for a declared variance budget. Orders and groups are fixed at compilation.}
+\item{law}{Scalar prior law. The proposal scale is its interquartile range divided by that of a standard normal, or \code{NULL} for a fixed or indirect binding.}
+\item{sites}{Domain compiler records for the stochastic nodes claimed by each sampler group. Prefer the \code{samplers} argument of \code{bt_fit()} for ordinary use.}
+\item{gaussian, orbit}{Optional Gaussian design or R-squared budget declaration.}
+\item{namespace, modules, inactive_likelihood_invariant, branches}{Optional sampler namespace prefix (at most 32 ASCII bytes), required JAGS modules, whether inactive parameter redraws leave the likelihood invariant, and how many branch labels are declared.}
+\item{monitors}{Distinct valid JAGS node names to append to the model monitor list.}
+\item{grid, rules, min_acceptance}{Three proposal grid steps, the surrogate rule limit and the minimum per-direction adaptation acceptance.}
+\item{clear}{Reset the process counters for proposal corrections. The count pair gives proposed and accepted transitions.}
+\item{discard_previous}{If true, treat all earlier draws as warm-up. Continue from their terminal states and keep only the new draws.}
+\item{cores}{Number of worker processes for independent chains. One runs sequentially.}
+\item{component_scales}{Alternative to a common \code{scale}. Named list
+of descriptions for separate standard deviation predictors. Each description
+supplies \code{id} for the nonnegative baseline prior coordinate,
+\code{node} for the JAGS vector used in the likelihood, \code{design} for
+the fitted log-linear predictor including an intercept, \code{ids} for
+its slope coordinates, and a distinct group \code{prefix}. Supply
+\code{groups} as the prefixed design terms for those slopes in column
+order, or \code{character()} for a constant scale.}
+\item{scale}{Optional aligned design for a natural SD times an exponential predictor.}
+\item{aliases}{Optional named character vector mapping additional scalar nodes to ungated regression coefficients. Each alias shares its source's law, sampled value and bridge coordinate.}
+\item{expanded}{Logical; if \code{TRUE}, \code{priors} and \code{nulls} are already keyed by resolved coefficient and parameter IDs rather than formula term names.}
+\item{auxiliary_charts}{Optional named list for sampling a standard
+normal auxiliary in centered coordinates. Each entry gives the scalar
+JAGS names \code{node} for the sampled value, \code{mean} for its center
+(or \code{"0"}), and \code{sd} for a strictly positive scale. The mean
+and scale may depend on model parameters but must be independent of
+the auxiliary innovation. The stored auxiliary remains the standardized
+innovation, so evidence calculations integrate its standard normal law.}
+\item{auxiliary}{Named scalar laws for latent coordinates, in compiler order.}
+\item{syntax}{A JAGS model block without declarations for the priors supplied here.}
+\item{data}{Named list of numeric arrays. In a regression the predictor supplies X and N.}
+\item{priors}{Named list of prior laws, one per coordinate.}
+\item{nodes}{Distinct scalar JAGS names in prior order.}
+\item{groups}{One inclusion group per coordinate.}
+\item{nulls}{Named list of null laws. A gate applies to every coordinate in its group.}
+\item{derived}{Additional scalar monitors named by their public coordinate IDs.}
+\item{design}{Training design from \code{bt_design()}.}
+\item{likelihood}{JAGS statements using the linear predictor eta and the number of rows N.}
+\item{model}{A compiled declaration.}
+\item{...}{Sampling settings passed to \code{bt_run()}.}
+\item{fit}{A current fitted source.}
+\item{sample}{Number of additional retained draws per chain.}
+\item{adapt}{Adaptation draws when rebuilding the sampler.}
+\item{newdata}{Optional data frame of new settings.}
+\item{coefficients}{Optional numeric matrix with one column for each design ID
+and any scalar multiplier sources.}
+\item{draws}{A numeric matrix of raw coefficient draws and named multiplier
+sources. Additional columns are ignored.}
+\item{type}{Record class name.}
+\item{fields}{Named fields for a locked record.}
+}
+\details{
+A location slope can carry a \code{multiply_by} attribute, containing a
+finite scalar or a scalar prior coordinate outside both regression designs.
+\code{bt_contributions()} applies it once on the fitted scale. A slope
+coefficient remains in its own units in \code{bt_basis_inputs()}. Its
+centering shift enters lower-order coefficients on the contribution scale.
+A lower-order term with a different nontrivial multiplier requires a
+separate interpretation. In this case request standardized coefficients.
+}
+\value{\code{bt_component_scales()} returns one matrix per component,
+with a row per posterior draw and a column per predictor setting.
+The two coefficient helpers return matrices with one row per draw.
+The model and fit are locked records. Prediction returns one row per draw and one column per setting. The record constructor is for package developers.}
+\examples{
+d <- bt_design(~x, data.frame(x = c(1,2,3)))
+p <- prior("normal", list(0,1))
+m <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }",
+                   list(y = c(0,1,1)), list(mu_intercept=p, mu_x=p))
+fit <- bt_fit(m, chains=2L, sample=250L, adapt=500L, burnin=100L, seed=21L)
+colMeans(bt_formula_at(fit))
+}

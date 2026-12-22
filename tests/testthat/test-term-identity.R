@@ -1,0 +1,38 @@
+test_that("group coding and gate identity are structural properties", {
+  d <- bt_design(~ g, data.frame(g = factor(c("a", "b", "b"))))
+  priors <- list(mu_intercept = prior("point", list(0)),
+                 mu_g = prior_factor("point", list(.2), contrast = "treatment"))
+  expect_error(bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }",
+                             list(y = rep(.1, 3)), priors), class = "bt_invalid_model")
+  slab <- prior("normal", list(0, 1))
+  zero <- prior("point", list(0))
+  model <- bt_model("model{ y ~ dnorm(a + b, 4) }", list(y = 0), list(a = slab, b = slab),
+                    nulls = list(a = zero, b = zero))
+  law <- bt_linear_law(model, c(a = 1, b = 2), event = "a")
+  expect_equal(sort(law$sd), c(1, sqrt(5)))
+  expect_equal(law$probability, c(.5, .5))
+})
+
+
+test_that("the design averages nuisance contrasts before resolving gate dependencies", {
+  d <- data.frame(g = factor(letters[1:5]), x = 1:5)
+  for (coding in c("meandif", "orthonormal")) {
+    plan <- bt_design(~x*g, d, contrast = coding)
+    X <- bt_design_at(plan, d, average = "g")
+    columns <- plan$columns[, "g"] != 0
+    expect_true(all(X[, columns] == 0))
+    expect_equal(unname(X[, !columns]), unname(plan$matrix[, !columns]))
+    expect_error(bt_design_at(plan, d, average = "x"), class = "BayesTools_design_error")
+  }
+})
+
+test_that("linear support respects negative scales, atoms and separated slabs", {
+  interval <- function(a,b) prior("normal", list(0, 1), list(a, b))
+  model <- function(null) bt_model("model{ y ~ dnorm(x,1) }", list(y = 0),
+                                   list(x = interval(.1,.4)), nulls = list(x = null))
+  m <- model(prior("point", list(0)))
+  expect_equal(bt_continuous_support(m, c(x = -2)), c(-.8,-.2))
+  d <- model(interval(-.5, -.1))
+  expect_error(bt_continuous_support(d, c(x = 1)), "disconnected")
+  expect_equal(bt_continuous_support(d, c(x = 1), conditional = TRUE), c(.1,.4))
+})

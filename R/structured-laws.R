@@ -1,0 +1,700 @@
+# Structured priors bind to a fitted design. Every increment or coefficient
+# in one unit shares the same total, allocation or local scale.
+.structured_stop <- function(message) .model_stop(message, "BayesTools_structured_law_error")
+
+.structured_scalar <- function(x) {
+  inherits(x, "bt_law") && !inherits(x, "structured_law") && is.null(x$contrast)
+}
+
+.structured_positive <- function(x) .law_scalar(x) && x > 0
+
+prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id = NULL, prior_weights = 1) {
+  if (!.structured_scalar(total)) .structured_stop("Supply a scalar ordered total prior.")
+  .law_context(total)
+  if (length(contrast) != 1L || !contrast %in% c("cumulative", "cumulative_levels")) {
+    .structured_stop("Use cumulative or cumulative_levels coding for an ordered term.")
+  }
+  if (!is.null(id) && (!.valid_ids(id) || length(id) != 1L)) .structured_stop("Use one allocation ID.")
+  if (!.structured_positive(prior_weights)) .structured_stop("Ordered model weights must be positive.")
+  if (inherits(allocation, "bt_dirichlet")) allocation <- allocation$parameters
+  if (is.numeric(allocation)) {
+    if (!is.null(dim(allocation)) || !length(allocation) || any(!is.finite(allocation) | allocation < 0) ||
+        abs(sum(allocation) - 1) > 8 * length(allocation) * .Machine$double.eps) {
+      .structured_stop("Fixed allocation shares must be nonnegative and sum to one.")
+    }
+  } else if (!is.null(allocation)) {
+    if (!is.list(allocation) || !identical(names(allocation), "alpha") ||
+        !is.numeric(allocation$alpha) || !length(allocation$alpha) ||
+        !is.null(dim(allocation$alpha)) || any(!is.finite(allocation$alpha) | allocation$alpha <= 0)) {
+      .structured_stop("Use list(alpha = ...) for a Dirichlet allocation.")
+    }
+  }
+  structure(list(distribution = "ordered", total = total, allocation = allocation, contrast = contrast,
+                 id = id, weight = prior_weights, lower = min(0, total$lower), upper = max(0, total$upper)),
+            class = c("structured_law", "bt_law"))
+}
+
+prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, slab_df = 4, contrast = NULL) {
+  if (!is.character(family) || length(family) != 1L || !family %in% c("ridge", "lasso", "horseshoe")) {
+    .structured_stop("Choose ridge, lasso or horseshoe regularization.")
+  }
+  if (!.structured_positive(scale)) {
+    if (!.structured_scalar(scale)) .structured_stop("Use a positive scale or scalar scale law.")
+    .law_context(scale)
+    if (scale$lower < 0 || scale$distribution == "point") {
+      .structured_stop("A learned global scale needs a positive continuous law.")
+    }
+  }
+  if (!is.null(terms) && (!.valid_ids(terms) || !length(terms) || "intercept" %in% terms)) {
+    .structured_stop("Supply distinct non-intercept terms in one shrinkage group.")
+  }
+  if (!is.null(slab_scale) && (family != "horseshoe" || !.structured_positive(slab_scale))) {
+    .structured_stop("Only horseshoe shrinkage accepts a positive slab scale.")
+  }
+  if (!.structured_positive(slab_df)) .structured_stop("Use positive slab degrees of freedom.")
+  if (!is.null(contrast)) contrast <- .law_contrast(contrast)
+  structure(list(distribution = "regularized", family = family, scale = scale, terms = terms, multiplier = 1,
+                 slab_scale = slab_scale, slab_df = slab_df, contrast = contrast,
+                 lower = -Inf, upper = Inf, weight = 1), class = c("structured_law", "bt_law"))
+}
+
+# Expand explicit term assignments before resolving one optional catch-all
+# shrinkage group. Unrelated scalar model parameters retain their own names.
+# When expanded = TRUE, keys are already resolved coefficient/parameter IDs.
+bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expanded = FALSE)
+
+.expand_priors <- function(design, priors, extra = character(), expanded = FALSE, context_keys = NULL) {
+  .design_check(design)
+  if (!is.list(priors) || !.valid_ids(names(priors))) .structured_stop("Name each prior or group once.")
+  if (isTRUE(expanded)) {
+    for (key in names(priors)) {
+      if (!inherits(priors[[key]], "bt_law")) .structured_stop(paste("Invalid prior for", key))
+    }
+    return(priors)
+  }
+  wanted <- unique(design$terms)
+  keys <- names(priors)
+  ref_keys <- if (is.null(context_keys)) keys else union(keys, context_keys)
+  out <- list()
+  default <- NULL
+  for (key in keys) {
+    law <- priors[[key]]
+    if (!inherits(law, "bt_law")) .structured_stop(paste("Invalid prior for", key))
+    ids <- key
+    is_term <- key %in% wanted
+    # Resolve naming convention jointly across priors, nulls, and extra/scale IDs
+    # when a key is both a declared term name (e.g., predictor "mu_x" or "log_tau_x")
+    # and an expanded coefficient or scale ID.
+    if (is_term && (key %in% design$ids || key %in% extra)) {
+      own_ids <- design$ids[design$terms == key]
+      has_own <- all(own_ids %in% ref_keys)
+      if (key %in% extra && !(key %in% design$ids)) {
+        if (has_own) is_term <- FALSE
+      } else {
+        owner_term <- design$terms[match(key, design$ids)]
+        has_owner <- owner_term %in% ref_keys
+        if (has_own && !has_owner) {
+          is_term <- FALSE
+        } else if (!has_own && !has_owner) {
+          .structured_stop(paste0(
+            "Ambiguous prior key '", key,
+            "' matches both a term and an expanded coefficient ID. Supply expanded = TRUE or explicit per-term keys."
+          ))
+        }
+      }
+    }
+    if (is_term) {
+      ids <- design$ids[design$terms == key]
+    } else if (!key %in% c(design$ids, extra) && identical(law$distribution, "regularized") &&
+               is.null(law$factor_law)) {
+      if (is.null(law$terms)) {
+        if (!is.null(default)) .structured_stop("Only one default shrinkage group is allowed.")
+        default <- law
+        next
+      }
+      if (!all(law$terms %in% wanted)) .structured_stop("Unknown shrinkage term.")
+      ids <- design$ids[design$terms %in% law$terms]
+    }
+    if (any(ids %in% names(out))) .structured_stop("A term has multiple prior owners.")
+    out[ids] <- rep(list(law), length(ids))
+  }
+  if (!is.null(default)) {
+    ids <- setdiff(design$ids[design$terms != "intercept"], names(out))
+    if (!length(ids)) .structured_stop("The default group has no free terms.")
+    default$terms <- unique(design$terms[design$ids %in% ids])
+    out[ids] <- rep(list(default), length(ids))
+  }
+  out
+}
+
+.structured_side <- function(design, priors, group, scale, components) {
+  ids <- names(priors)
+  is_group <- vapply(priors, inherits, logical(1), "structured_law")
+  selected <- unique(group[is_group])
+  units <- global <- allocation <- list()
+  atom <- setNames(rep(FALSE, sum(is_group)), ids[is_group])
+  limits <- matrix(rep(c(-Inf, Inf), each = length(atom)), ncol = 2L,
+                   dimnames = list(names(atom), c("lower", "upper")))
+  if (!length(selected)) return(NULL)
+  .design_check(design)
+  location <- design
+  for (key in selected) {
+    which_term <- which(group == key)
+    keys <- ids[which_term]
+    component <- which(vapply(components, function(root) all(keys %in% root$ids), logical(1)))
+    is_scale <- length(component) > 0L || all(keys %in% scale$ids)
+    if (length(component)) {
+      design <- components[[component]]$design
+      prefix <- components[[component]]$prefix
+    } else {
+      design <- if (is_scale) scale else location
+      prefix <- if (is_scale) "scale:" else ""
+    }
+    term <- substring(key, nchar(prefix) + 1L)
+    if (!term %in% setdiff(design$terms, "intercept")) {
+      .structured_stop("Bind structured priors to non-intercept location or scale terms.")
+    }
+    law <- priors[[keys[1L]]]
+    if (!setequal(keys, design$ids[design$terms == term]) ||
+        !all(vapply(priors[keys], identical, logical(1), law))) {
+      .structured_stop("A structured law must cover the entire fitted term.")
+    }
+    block <- design$columns[keys, , drop = FALSE]
+    factors <- intersect(names(design$levels), colnames(block)[block[1L, ] > 0])
+    coding <- design$term_contrast[[term]]
+    ordered <- law$distribution == "ordered"
+    if (ordered) {
+      axis <- factors[coding[factors] %in% c("cumulative", "cumulative_levels")]
+      if (length(axis) != 1L || coding[[axis]] != law$contrast) {
+        .structured_stop("Each ordered term needs one axis with the matching cumulative contrast.")
+      }
+      separate <- setdiff(factors, axis)
+    } else {
+      if (!.structured_positive(law$multiplier)) .structured_stop("Use a positive shrinkage multiplier.")
+      members <- if (is.null(law$terms)) term else law$terms
+      if (is_scale) members <- paste0(prefix, members)
+      if (!key %in% members || !all(members %in% selected) ||
+          !all(vapply(priors[ids[group %in% members]], identical, logical(1), law))) {
+        .structured_stop("All declared group members must share their regularization law.")
+      }
+      if (any(coding[factors] %in% c("cumulative", "cumulative_levels"))) {
+        .structured_stop("Use an ordered prior for a cumulative contrast.")
+      }
+      if (!is.null(law$contrast) && length(factors) && !law$contrast %in% coding[factors] &&
+          !(law$contrast == "treatment" && length(design$promoted[[term]]))) {
+        .structured_stop("The shrinkage contrast must match the fitted factor coding.")
+      }
+      owner <- match(members[1L], selected)
+      global[[as.character(owner)]] <- law
+      separate <- factors[coding[factors] %in% c("independent", "treatment")]
+    }
+    label <- if (length(separate)) apply(block[, separate, drop = FALSE], 1L, paste, collapse = ":") else rep("all", length(keys))
+    for (slice in unique(label)) {
+      at <- which(label == slice)
+      i <- length(units) + 1L
+      unit <- list(term = key, ids = keys[at], law = law, scale_component = is_scale,
+                   component = unname(component), label = term)
+      if (ordered) {
+        unit$ids <- keys[at[order(block[at, axis])]]
+        unit$axis <- axis
+        shares <- law$allocation
+        if (is.null(shares)) shares <- list(alpha = rep(1, length(at)))
+        if (length(if (is.numeric(shares)) shares else shares$alpha) != length(at)) {
+          .structured_stop(paste("Allocation length does not match the ordered increments of", key))
+        }
+        if (length(at) == 1L) shares <- 1
+        token <- if (is.null(law$id)) paste0("local:", i) else paste0(axis, "/", law$id)
+        if (is_scale) token <- paste0(prefix, token)
+        if (!is.null(allocation[[token]]) && !identical(allocation[[token]], shares)) {
+          .structured_stop("A shared allocation must have a single declaration.")
+        }
+        allocation[[token]] <- shares
+        unit$split <- token
+        unit$owner <- match(token, names(allocation))
+        fixed <- is.numeric(shares)
+        bounds <- c(law$total$lower, law$total$upper)
+        for (j in seq_along(unit$ids)) {
+          id <- unit$ids[j]
+          if (fixed) {
+            limits[id, ] <- if (shares[j] == 0) 0 else bounds * shares[j]
+          } else limits[id, ] <- c(min(0, bounds[1L]), max(0, bounds[2L]))
+          atom[id] <- limits[id, 1L] == limits[id, 2L]
+        }
+      } else {
+        unit$owner <- owner
+      }
+      units[[i]] <- unit
+    }
+  }
+  list(units = units, globals = global, allocations = allocation,
+       ids = names(atom), atom = atom, bounds = limits)
+}
+
+# Alternative and null shrinkage pools are independent, even when the
+# declarations have identical hyperparameters and group names. Compile
+# each pool once, then switch the physical coefficient at its term gate.
+.structured_recipe <- function(design, priors, nulls, group, scale = NULL, components = NULL) {
+  ids <- names(priors)
+  left <- .structured_side(design, priors, group, scale, components)
+  is_joint <- vapply(nulls, inherits, logical(1), "structured_law")
+  if (any(vapply(nulls[is_joint], function(law) law$distribution == "ordered", logical(1)))) {
+    .structured_stop("Ordered predictors require a zero point null on the total.")
+  }
+  right <- if (any(is_joint)) .structured_side(design, setNames(nulls[ids], ids), group, scale, components)
+  if (is.null(left) && is.null(right)) return(NULL)
+  selected <- unique(group[ids %in% c(left$ids, right$ids)])
+  keys <- ids[group %in% selected]
+  mass <- setNames(rep(1, length(selected)), selected)
+  atom <- vapply(priors[keys], function(law) law$distribution == "point", logical(1))
+  bounds <- matrix(rep(c(-Inf, Inf), each = length(keys)), ncol = 2L,
+                   dimnames = list(keys, c("lower", "upper")))
+  if (!is.null(left)) {
+    atom[left$ids] <- left$atom
+    bounds[left$ids, ] <- left$bounds
+  }
+  dual <- character()
+  for (term in selected) {
+    block <- ids[group == term]
+    if (!any(block %in% names(nulls))) next
+    if (!all(block %in% names(nulls))) .structured_stop("A gate must cover the complete term.")
+    odds <- unique(vapply(block, function(id) {
+      stats::plogis(log(priors[[id]]$weight) - log(nulls[[id]]$weight))
+    }, 0))
+    if (length(odds) != 1L || !is.finite(odds) || odds <= 0 || odds >= 1) {
+      .structured_stop("Use a single representable gate probability for the whole term.")
+    }
+    mass[term] <- odds
+    zero <- function(law) law$distribution == "point" && law$lower == 0
+    if (!all(vapply(nulls[block], zero, logical(1)))) {
+      if (priors[[block[1L]]]$distribution == "ordered") {
+        .structured_stop("Ordered predictors require a zero point null on the total.")
+      }
+      dual <- c(dual, block)
+    }
+  }
+  globals <- left$globals
+  units <- left$units
+  if (!is.null(right)) {
+    offset <- length(selected)
+    names(right$globals) <- as.character(as.integer(names(right$globals)) + offset)
+    globals <- c(globals, right$globals)
+    for (unit in right$units) {
+      unit$null <- TRUE
+      unit$owner <- unit$owner + offset
+      units[[length(units) + 1L]] <- unit
+    }
+  }
+  sides <- list(alternative = priors[setdiff(dual, left$ids)], null = nulls[setdiff(dual, right$ids)])
+  list(units = units, globals = globals, allocations = left$allocations, inclusion = mass,
+       ids = keys, atom = atom, bounds = bounds, dual = dual, scalar = sides)
+}
+
+.structured_plan <- function(design, priors, nulls, nodes, group, scale = NULL, components = NULL) {
+  recipe <- .structured_recipe(design, priors, nulls, group, scale, components)
+  if (is.null(recipe)) {
+    return(list(code = character(), data = list(), monitor = character(), ids = character(),
+                gates = character(), inclusion = numeric(), atom = logical(), bounds = NULL, units = list()))
+  }
+  if (length(nodes) != length(priors)) .structured_stop("Supply one scalar node per prior.")
+  names(nodes) <- names(priors)
+  code <- character()
+  monitor <- character()
+  data <- list()
+  gated <- names(recipe$inclusion)[recipe$inclusion < 1]
+  gates <- if (length(gated)) setNames(paste0("bsGate", seq_along(gated)), gated) else character()
+  for (key in gated) {
+    code <- c(code, sprintf("%s ~ dbern(%s)", gates[[key]], .law_number(recipe$inclusion[[key]])))
+  }
+  sides <- list(alternative = nodes, null = nodes)
+  if (length(recipe$dual)) {
+    ids <- recipe$dual
+    for (side in names(sides)) {
+      sides[[side]][ids] <- paste0("bs", side, seq_along(ids))
+      for (id in names(recipe$scalar[[side]])) {
+        code <- c(code, bt_law_jags(recipe$scalar[[side]][[id]], sides[[side]][[id]]))
+      }
+    }
+    selector <- gates[group[match(ids, names(nodes))]]
+    code <- c(code, sprintf("%s <- %s * %s + (1 - %s) * %s", nodes[ids], selector,
+                            sides$alternative[ids], selector, sides$null[ids]))
+  }
+  for (k in names(recipe$globals)) {
+    law <- recipe$globals[[k]]
+    global <- paste0("bsGlobal", k)
+    value <- if (is.numeric(law$scale)) {
+      paste(global, "<-", .law_number(law$scale))
+    } else bt_law_jags(law$scale, global)
+    code <- c(code, value)
+    monitor[paste0("regularization_scale[", k, "]")] <- global
+    if (!is.null(law$slab_scale)) {
+      slab <- paste0("bsSlab", k)
+      slab_law <- prior("invgamma", list(law$slab_df / 2, law$slab_scale^2 * law$slab_df / 2))
+      code <- c(code, bt_law_jags(slab_law, slab))
+      monitor[paste0("regularization_slab[", k, "]")] <- slab
+    }
+  }
+  for (k in seq_along(recipe$allocations)) {
+    shares <- recipe$allocations[[k]]
+    if (is.numeric(shares)) next
+    size <- length(shares$alpha)
+    if (min(shares$alpha) < .5) {
+      # Sparse Dirichlet shares can round to zero/one on the physical scale.
+      # Sample independent stick-breaking Beta logits via shape augmentation.
+      for (j in seq_len(size - 1L)) {
+        logit_node <- sprintf("bsStickLogit%dC%d", k, j)
+        stick_law <- prior("beta", list(shares$alpha[j], sum(shares$alpha[(j + 1L):size])))
+        code <- c(code, .beta_logit_code(logit_node, stick_law))
+        monitor[sprintf("ordered_logit_%d[%d]", k, j)] <- logit_node
+        share_node <- sprintf("bsShare%dC%d", k, j)
+        rem_node <- sprintf("bsRem%dC%d", k, j)
+        if (j == 1L) {
+          code <- c(code,
+                    sprintf("%s <- ilogit(%s)", share_node, logit_node),
+                    sprintf("%s <- ilogit(-(%s))", rem_node, logit_node))
+        } else {
+          prev_rem <- sprintf("bsRem%dC%d", k, j - 1L)
+          code <- c(code,
+                    sprintf("%s <- %s * ilogit(%s)", share_node, prev_rem, logit_node),
+                    sprintf("%s <- %s * ilogit(-(%s))", rem_node, prev_rem, logit_node))
+        }
+        monitor[sprintf("ordered_share_%d[%d]", k, j)] <- share_node
+      }
+      last_share <- sprintf("bsShare%dC%d", k, size)
+      code <- c(code, sprintf("%s <- bsRem%dC%d", last_share, k, size - 1L))
+      monitor[sprintf("ordered_share_%d[%d]", k, size)] <- last_share
+    } else {
+      data[[paste0("bsAlpha", k)]] <- shares$alpha
+      code <- c(code, sprintf("bsSplit%d[1:%d] ~ ddirch(bsAlpha%d[])", k, size, k))
+      for (j in seq_len(size)) {
+        node <- sprintf("bsShare%dC%d", k, j)
+        code <- c(code, sprintf("%s <- bsSplit%d[%d]", node, k, j))
+        monitor[sprintf("ordered_share_%d[%d]", k, j)] <- node
+      }
+    }
+  }
+  for (i in seq_along(recipe$units)) {
+    unit <- recipe$units[[i]]
+    law <- unit$law
+    size <- length(unit$ids)
+    target <- if (isTRUE(unit$null)) sides$null else sides$alternative
+    gated_here <- unit$term %in% gated && !unit$ids[1L] %in% recipe$dual
+    gate <- if (gated_here) gates[[unit$term]] else "1"
+    if (law$distribution == "ordered") {
+      raw <- paste0("bsRawTotal", i)
+      total <- paste0("bsTotal", i)
+      code <- c(code, bt_law_jags(law$total, raw), sprintf("%s <- %s * %s", total, gate, raw))
+      label <- sprintf("ordered_total[%d]", i)
+      monitor[label] <- total
+      unit$total <- label
+      shares <- recipe$allocations[[unit$split]]
+      if (is.numeric(shares)) {
+        unit$fixed <- shares
+        split <- vapply(shares, .law_number, "")
+      } else {
+        unit$shares <- sprintf("ordered_share_%d[%d]", unit$owner, seq_len(size))
+        if (min(shares$alpha) < .5) {
+          unit$logits <- sprintf("ordered_logit_%d[%d]", unit$owner, seq_len(size - 1L))
+        }
+        split <- monitor[unit$shares]
+      }
+      code <- c(code, sprintf("%s <- %s * %s", nodes[unit$ids], total, split))
+    } else {
+      global <- paste0("bsGlobal", unit$owner)
+      scale <- paste0("bsScale", i)
+      if (law$family == "ridge") {
+        scale <- global
+      } else {
+        local <- paste0("bsLocal", i)
+        if (law$family == "lasso") {
+          code <- c(code, sprintf("%s ~ dgamma(%s, 0.5)", local, .law_number((size + 1) / 2)),
+                    sprintf("%s <- %s * sqrt(%s)", scale, global, local))
+        } else {
+          code <- c(code, sprintf("%s ~ dt(0, 1, 1) T(0,)", local))
+          product <- sprintf("(%s * %s)", global, local)
+          sd <- if (is.null(law$slab_scale)) product else
+            sprintf("1 / sqrt(1 / bsSlab%d + pow(%s, -2))", unit$owner, product)
+          code <- c(code, sprintf("%s <- %s", scale, sd))
+        }
+        monitor[sprintf("regularization_local[%d]", i)] <- local
+      }
+      if (law$multiplier != 1) scale <- paste(scale, "*", .law_number(law$multiplier))
+      for (j in seq_len(size)) {
+        z <- sprintf("bsZ%dC%d", i, j)
+        code <- c(code, sprintf("%s ~ dnorm(0,1)", z),
+                  sprintf("%s <- %s * %s * %s", target[[unit$ids[j]]], gate, scale, z))
+      }
+    }
+    recipe$units[[i]] <- unit
+  }
+  c(list(code = code, data = data, monitor = monitor, gates = gates), recipe)
+}
+
+# A monitor's structural status does not depend on observed values.
+# This is shared by direct prior and posterior populations.
+.structured_masks <- function(plan, events) {
+  mask <- matrix(FALSE, nrow(events), length(plan$monitor),
+                 dimnames = list(NULL, names(plan$monitor)))
+  for (k in names(plan$globals)) {
+    mask[, paste0("regularization_scale[", k, "]")] <- is.numeric(plan$globals[[k]]$scale)
+  }
+  for (unit in plan$units) {
+    if (unit$law$distribution == "ordered") {
+      mask[, unit$total] <- !events[, unit$term] | unit$law$total$distribution == "point"
+    }
+  }
+  mask
+}
+
+# Prior simulation traverses the bound units, drawing each owner once.
+# Shares are recorded even when the total happens to be zero.
+bt_structured_rng <- function(design, priors, n, nulls = list()) {
+  if (!.draw_integer(n, 1L)) .structured_stop("Use a positive integer number of draws.")
+  expanded <- bt_expand_priors(design, priors)
+  if (length(nulls)) nulls <- bt_expand_priors(design, nulls)
+  rows <- intersect(design$ids, names(expanded))
+  if (!all(names(expanded) %in% rows) || !all(names(nulls) %in% rows)) {
+    .structured_stop("Prior simulations must refer to declared design coordinates.")
+  }
+  plan <- .structured_plan(design, expanded[rows], nulls, paste0("p", seq_along(rows)),
+                           design$terms[match(rows, design$ids)])
+  if (!length(plan$ids)) .structured_stop("Specify at least one structured prior.")
+  labels <- c(plan$ids, names(plan$monitor))
+  x <- matrix(NA_real_, n, length(labels), dimnames = list(NULL, labels))
+  atom <- matrix(NA, n, length(labels), dimnames = list(NULL, labels))
+  events <- matrix(TRUE, n, length(plan$inclusion), dimnames = list(NULL, names(plan$inclusion)))
+  for (key in names(plan$gates)) {
+    events[, key] <- stats::rbinom(n, 1, plan$inclusion[[key]]) == 1
+  }
+  if (length(plan$monitor)) atom[, names(plan$monitor)] <- .structured_masks(plan, events)
+  for (k in names(plan$globals)) {
+    law <- plan$globals[[k]]
+    id <- paste0("regularization_scale[", k, "]")
+    x[, id] <- if (is.numeric(law$scale)) law$scale else bt_rng(law$scale, n)
+    if (!is.null(law$slab_scale)) {
+      id <- paste0("regularization_slab[", k, "]")
+      x[, id] <- bt_rng(prior("invgamma", list(law$slab_df / 2, law$slab_scale^2 * law$slab_df / 2)), n)
+    }
+  }
+  for (k in seq_along(plan$allocations)) {
+    shares <- plan$allocations[[k]]
+    if (is.numeric(shares)) next
+    alpha <- shares$alpha
+    size <- length(alpha)
+    cols <- sprintf("ordered_share_%d[%d]", k, seq_len(size))
+    if (min(alpha) < .5) {
+      # Simulate independent stick-breaking Beta logits in log space via
+      # G(a + 1) * U^(1/a) so tiny shapes never underflow to zero.
+      draw_log_gamma <- function(shape) {
+        if (shape < .5) {
+          log(stats::rgamma(n, shape = shape + 1)) + log(stats::runif(n)) / shape
+        } else {
+          g <- stats::rgamma(n, shape = shape)
+          if (any(g <= 0) || any(!is.finite(g))) {
+            .structured_stop("The Dirichlet shares cannot be represented. Check the concentrations.")
+          }
+          log(g)
+        }
+      }
+      rem <- rep(1, n)
+      for (j in seq_len(size - 1L)) {
+        logit_val <- draw_log_gamma(alpha[j]) - draw_log_gamma(sum(alpha[(j + 1L):size]))
+        if (any(!is.finite(logit_val))) {
+          .structured_stop("The Dirichlet shares cannot be represented. Check the concentrations.")
+        }
+        x[, sprintf("ordered_logit_%d[%d]", k, j)] <- logit_val
+        x[, cols[j]] <- rem * stats::plogis(logit_val)
+        rem <- rem * stats::plogis(-logit_val)
+      }
+      x[, cols[size]] <- rem
+    } else {
+      raw <- matrix(stats::rgamma(n * size, shape = rep(alpha, each = n)), nrow = n)
+      if (any(raw <= 0) || any(!is.finite(rowSums(raw)))) {
+        .structured_stop("The Dirichlet shares cannot be represented. Check the concentrations.")
+      }
+      x[, cols] <- raw / rowSums(raw)
+    }
+  }
+  for (side in names(plan$scalar)) {
+    for (id in names(plan$scalar[[side]])) {
+      term <- design$terms[match(id, design$ids)]
+      keep <- events[, term] == (side == "alternative")
+      law <- plan$scalar[[side]][[id]]
+      x[keep, id] <- bt_rng(law, n)[keep]
+      atom[keep, id] <- law$distribution == "point"
+    }
+  }
+  for (i in seq_along(plan$units)) {
+    unit <- plan$units[[i]]
+    law <- unit$law
+    on <- events[, unit$term]
+    ids <- unit$ids
+    size <- length(ids)
+    if (law$distribution == "ordered") {
+      total <- bt_rng(law$total, n) * on
+      x[, unit$total] <- total
+      share <- if (is.null(unit$fixed)) x[, unit$shares, drop = FALSE] else
+        matrix(unit$fixed, n, size, byrow = TRUE)
+      x[, ids] <- total * share
+    } else {
+      sd <- x[, sprintf("regularization_scale[%d]", unit$owner)]
+      if (law$family != "ridge") {
+        id <- sprintf("regularization_local[%d]", i)
+        if (law$family == "lasso") {
+          x[, id] <- stats::rgamma(n, (size + 1) / 2, rate = .5)
+          sd <- sd * sqrt(x[, id])
+        } else {
+          x[, id] <- abs(stats::rcauchy(n))
+          sd <- sd * x[, id]
+          if (!is.null(law$slab_scale)) {
+            slab <- x[, sprintf("regularization_slab[%d]", unit$owner)]
+            sd <- 1 / sqrt(1 / slab + sd^-2)
+          }
+        }
+      }
+      sd <- sd * law$multiplier
+      if (any(!is.finite(sd) | sd <= 0)) .structured_stop("Unrepresentable shrinkage scale.")
+      sample <- matrix(stats::rnorm(n * size), n, size) * sd
+      if (ids[1L] %in% plan$dual) {
+        keep <- if (isTRUE(unit$null)) !on else on
+        x[keep, ids] <- sample[keep, , drop = FALSE]
+        atom[keep, ids] <- FALSE
+        next
+      }
+      x[, ids] <- sample * on
+    }
+    atom[, ids] <- !on | matrix(plan$atom[ids], n, size, byrow = TRUE)
+  }
+  bt_draws(x, events = events, atoms = atom)
+}
+
+bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels", "total", "allocation"),
+                                conditional = FALSE) {
+  .require_fit(fit)
+  quantity <- match.arg(quantity)
+  if (!is.character(term) || length(term) != 1L || is.na(term) || !is.logical(conditional) ||
+      length(conditional) != 1L || is.na(conditional)) .structured_stop("Select one fitted term and event.")
+  plan <- fit$model$structured
+  units <- Filter(function(unit) unit$term == term, plan$units)
+  if (!length(units)) .structured_stop("No structured term with this name.")
+  source <- bt_samples(fit$population, event = if (conditional) term)
+  read <- function(ids) as.matrix(bt_samples(source, ids))
+  is_scale <- units[[1L]]$scale_component
+  design <- if (is_scale) fit$model$scale else fit$model$design
+  if (length(units[[1L]]$component)) design <- fit$model$component_scales[[units[[1L]]$component]]$design
+  label <- units[[1L]]$label
+  ids <- design$ids[design$terms == label]
+  if (quantity == "coefficients") return(read(ids))
+  if (quantity == "levels") {
+    axes <- names(design$levels)[names(design$levels) %in% strsplit(label, ":", fixed = TRUE)[[1L]]]
+    if (!length(axes)) return(read(ids))
+    cells <- expand.grid(design$levels[axes], stringsAsFactors = FALSE, KEEP.OUT.ATTRS = FALSE)
+    W <- matrix(1, nrow(cells), length(ids))
+    for (axis in axes) {
+      level <- match(cells[[axis]], design$levels[[axis]])
+      W <- W * design$contrasts[[axis]][level, design$columns[ids, axis], drop = FALSE]
+    }
+    colnames(W) <- ids
+    result <- bt_project(fit, W, conditional = conditional, event = term)$values
+    colnames(result) <- paste0(term, "[", do.call(paste, c(as.list(cells), sep = ",")), "]")
+    return(result)
+  }
+  if (units[[1L]]$law$distribution != "ordered") .structured_stop("Only ordered terms have totals and shares.")
+  if (quantity == "total") return(read(vapply(units, function(x) x$total, "")))
+  shares <- lapply(units, function(u) {
+    if (!is.null(u$shares)) return(read(u$shares))
+    matrix(u$fixed, nrow(bt_sample_info(source)), length(u$fixed), byrow = TRUE,
+           dimnames = list(NULL, u$ids))
+  })
+  do.call(cbind, shares)
+}
+
+# A complete ordered level is the stored total. Adding its constituent
+# increments in floating point can manufacture many nearby pseudo-atoms.
+# Collapse any share-independent unit before evaluating the linear map.
+.structured_projection <- function(fit, weights, keep, values, atoms) {
+  ordered <- Filter(function(unit) unit$law$distribution == "ordered", fit$model$structured$units)
+  if (!length(ordered)) return(list(values = values, atom = atoms))
+  total_ids <- vapply(ordered, function(u) u$total, "")
+  ids <- c(colnames(weights), total_ids)
+  block <- bt_samples(fit$population, ids, event = keep)
+  raw <- as.matrix(block)
+  mask <- bt_sample_masks(block)$atom
+  for (j in seq_len(nrow(weights))) {
+    multiplier <- setNames(numeric(length(ids)), ids)
+    multiplier[colnames(weights)] <- weights[j, ]
+    constants <- list()
+    for (unit in ordered) {
+      use <- intersect(unit$ids, colnames(weights))
+      if (!length(use)) next
+      w <- .ordered_weights(unit, multiplier)
+      if (length(w) == 1L) {
+        multiplier[unit$total] <- w
+      } else if (unit$law$total$distribution == "point") {
+        # Fixed totals sharing the same random allocation can cancel.
+        key <- unit$split
+        add <- outer(raw[, unit$total], w)
+        constants[[key]] <- if (is.null(constants[[key]])) add else constants[[key]] + add
+      } else next
+      multiplier[use] <- 0
+    }
+    active <- which(multiplier != 0)
+    values[, j] <- raw[, active, drop = FALSE] %*% multiplier[active]
+    atoms[, j] <- rowSums(!mask[, active, drop = FALSE]) == 0L
+    if (any(atoms[, j])) {
+      ar <- which(atoms[, j])
+      values[ar, j] <- .exact_dot_matrix(raw[ar, active, drop = FALSE], multiplier[active])
+    }
+    for (key in names(constants)) {
+      contribution <- constants[[key]]
+      fixed <- rowSums(contribution != contribution[, 1L]) == 0L
+      values[fixed, j] <- values[fixed, j] + contribution[fixed, 1L]
+      if (any(!fixed)) {
+        unit <- ordered[[which(vapply(ordered, function(u) u$split == key, logical(1)))[1L]]]
+        share <- as.matrix(bt_samples(fit$population, unit$shares, event = keep))
+        values[!fixed, j] <- values[!fixed, j] + rowSums(contribution * share)[!fixed]
+        atoms[!fixed, j] <- FALSE
+      }
+    }
+  }
+  list(values = values, atom = atoms)
+}
+
+# A fixed allocation or a constant weight on every increment reduces
+# to a single multiple of the total, including at a structural zero.
+.ordered_weights <- function(unit, weights) {
+  w <- numeric(length(unit$ids))
+  use <- intersect(unit$ids, names(weights))
+  w[match(use, unit$ids)] <- weights[use]
+  if (all(w == w[1L])) return(w[1L])
+  if (!is.null(unit$fixed)) return(.exact_sum_prods(w, unit$fixed))
+  w
+}
+
+# For any fixed totals the contrast is linear in each simplex. Its extrema
+# lie at vertices. Terms sharing a simplex must use the SAME vertex.
+.structured_limits <- function(model, parts) {
+  units <- Filter(function(unit) {
+    unit$law$distribution == "ordered" && any(unit$ids %in% names(parts$weights))
+  }, model$structured$units)
+  lower <- upper <- numeric(nrow(parts$open))
+  ids <- character()
+  for (shared in split(units, vapply(units, function(u) u$split, ""))) {
+    w <- lapply(shared, .ordered_weights, weights = parts$weights)
+    vertices <- max(lengths(w))
+    lo <- hi <- matrix(0, length(lower), vertices)
+    for (i in seq_along(shared)) {
+      u <- shared[[i]]
+      ids <- c(ids, u$ids)
+      interval <- c(u$law$total$lower, u$law$total$upper)
+      extrema <- vapply(rep_len(w[[i]], vertices), function(x) {
+        if (x == 0) c(0, 0) else range(x * interval)
+      }, numeric(2))
+      on <- parts$open[, u$term]
+      lo[on, ] <- sweep(lo[on, , drop = FALSE], 2L, extrema[1L, ], "+")
+      hi[on, ] <- sweep(hi[on, , drop = FALSE], 2L, extrema[2L, ], "+")
+    }
+    lower <- lower + apply(lo, 1L, min)
+    upper <- upper + apply(hi, 1L, max)
+  }
+  list(lower = lower, upper = upper, ids = ids)
+}
