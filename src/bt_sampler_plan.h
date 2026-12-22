@@ -332,7 +332,8 @@ struct BudgetPlanData {
   int sweeps = 1;
   std::vector<double> table;       // probability of each state of the table gates
   std::vector<NodeRef> table_gates;
-  NodeRef plan, beta, state, scale, loading;
+  int weight = -1;                 // Polya-Gamma weights of a binomial likelihood
+  NodeRef plan, beta, state, scale, loading, rows;
 };
 
 struct WorkingChartData {

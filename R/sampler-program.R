@@ -377,8 +377,10 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   }
   if (!is.null(budget)) {
     if (!is.list(budget) || !is.character(budget$nodes)) .model_stop("Supply a declared Gaussian variance budget.")
-    node <- setdiff(budget$nodes, names(sites))
-    if (length(node)) sites[[node]] <- list(id = budget$call$sd, node = node, role = "parameter", scale = 1, term = budget$call$sd)
+    for (node in setdiff(budget$nodes, names(sites))) {
+      id <- if (node == "btWeight") node else budget$call$sd
+      sites[[node]] <- list(id = id, node = node, role = "parameter", scale = 1, term = id)
+    }
     add("R2Gaussian", budget$nodes)
   }
   claimed <- unlist(lapply(groups, function(g) g$nodes), use.names = FALSE)

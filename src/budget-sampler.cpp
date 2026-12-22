@@ -5,16 +5,26 @@
 // from the state after each sweep. Coordinates that carry no information
 // (the total of the Gamma amounts and the lengths of the normal vectors)
 // are independent draws from their priors.
+//
+// A binomial likelihood has this form given its Polya-Gamma weights, which
+// this sampler then also draws. For rare events and other extreme
+// probabilities the weights carry much more information than the data, and
+// the chain moves slowly. A second kind of update therefore runs the same
+// sweep on a fixed quadratic approximation of the likelihood and accepts
+// the result, group effects included, by the ratio of the likelihood to the
+// approximation. A sweep runs forwards or backwards with equal probability,
+// which makes this proposal reversible. Adaptation fits the approximation.
 #include <graph/StochasticNode.h>
 #include <rng/RNG.h>
 #include <sampler/GraphView.h>
 #include <sampler/Sampler.h>
 
 #include "bt_sampler_runtime.h"
-#include "gaussian_reduced.h"
+#include "binomial_reduced.h"
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -29,11 +39,19 @@ struct BudgetSampler final : jags::Sampler {
   jags::GraphView* view;
   ResolvedGroup group;
   const BudgetPlanData& budget;
-  Vec plan_values;
   bool adapt = true;
   std::vector<RecordPtr> reports;
   std::vector<Vec> widths;    // per chain and unit, log scale of the random half
   std::vector<int> steps;
+
+  struct Logit {
+    reduced::Surrogate surrogate;
+    long next = 50, tried = 0;
+    double accepted = 0., probability = 0.;
+  };
+  Vec row_values;
+  std::unique_ptr<reduced::WeightLaw> weight_law;
+  std::vector<Logit> logit;   // per chain
 
   // The likelihood exp(-(b'P b - 2 b'h + C) / (2 sd^2)) / sd^n / |M|^(1/2)
   struct Likelihood {
@@ -42,8 +60,17 @@ struct BudgetSampler final : jags::Sampler {
     double C = 0., log_det = 0.;
   };
 
+  // The state of the updates.
+  struct Position {
+    budget::State s;
+    Likelihood lik;
+    Vec loading, table_state;
+    double sd = 1.;
+  };
+
   BudgetSampler(jags::GraphView* graph, ResolvedGroup g, const std::shared_ptr<std::vector<RecordPtr>>& collector)
       : Sampler(graph), view(graph), group(std::move(g)), budget(*group.budget) {
+    Vec plan_values;
     budget.plan.read(0, plan_values);
     const reduced::Plan plan(plan_values.data(), plan_values.size());
     if (plan.p != budget.beta.len || budget.state.len != plan.output() || budget.scale.len != 1 ||
@@ -54,6 +81,16 @@ struct BudgetSampler final : jags::Sampler {
     for (std::size_t j = 0; j < budget.units.size(); ++j) {
       for (std::size_t c : budget.prior.units[j].columns) if (c >= plan.p) throw std::runtime_error("Invalid budget column");
       for (std::size_t c : budget.units[j].loadings) if (c >= plan.loads) throw std::runtime_error("Invalid budget loading");
+    }
+    if (budget.weight >= 0) {
+      budget.rows.read(0, row_values);
+      const reduced::Rows rows(row_values.data(), row_values.size());
+      if (rows.p != plan.p || rows.K != plan.K || rows.n != group.entries[budget.weight].node->length() ||
+          static_cast<std::size_t>(budget.weight) + 1 != group.entries.size()) {
+        throw std::runtime_error("The variance budget does not match its binomial likelihood");
+      }
+      weight_law = std::make_unique<reduced::WeightLaw>(rows.trials, rows.n);
+      logit.resize(jags::nchain(view));
     }
     for (unsigned int c = 0; c < jags::nchain(view); ++c) {
       reports.push_back(std::make_shared<Record>(group.entries.front().id(), group.method, static_cast<int>(c),
@@ -66,7 +103,13 @@ struct BudgetSampler final : jags::Sampler {
 
   std::string name() const override { return qualified_method_name(group.ns_prefix, group.method); }
   bool isAdaptive() const override { return true; }
-  void adaptOff() override { adapt = false; }
+  void adaptOff() override {
+    adapt = false;
+    for (Logit& own : logit) {
+      const double rate = own.tried < 10 ? 0. : own.accepted/own.tried;
+      own.probability = rate/(rate + own.surrogate.information);
+    }
+  }
   bool checkAdaptation() const override { return true; }
 
   // Parts of the budget from the primitive coordinates. False when a part
@@ -203,7 +246,9 @@ struct BudgetSampler final : jags::Sampler {
   }
 
   void update(unsigned int chain, jags::RNG* rng) override {
-    const reduced::Plan plan(plan_values.data(), plan_values.size());
+    Vec plan_values;
+    budget.plan.read(chain, plan_values);
+    reduced::Plan plan(plan_values.data(), plan_values.size());
     const std::size_t k = budget.units.size(), p = plan.p;
     Vec x(view->length()), beta, state, loading;
     view->getValue(x, chain);
@@ -213,12 +258,14 @@ struct BudgetSampler final : jags::Sampler {
     double sd = budget.scale.read_scalar(chain);
     if (!(sd > 0. && std::isfinite(sd))) throw std::runtime_error("Invalid residual SD");
 
-    budget::State s;
+    Position now;
+    budget::State& s = now.s;
     if (!decode(x, s)) throw std::runtime_error("A variance component of the budget is not representable");
     s.open.assign(k, 0);
     s.random_open.assign(k, 0);
     s.delta.assign(k, Vec());
-    Likelihood lik;
+    Likelihood& lik = now.lik;
+    now.sd = sd;
     bind(plan, state, lik);
     rescale(lik, sd);
     lik.scaled.e.assign(p, 0.);
@@ -246,32 +293,21 @@ struct BudgetSampler final : jags::Sampler {
     for (std::size_t c = 0; c < p; ++c) if (!owned[c]) lik.scaled.e[c] = beta[c]/sd;
     if (!consistent(s, lik.scaled.e, sd, beta, loading, loading))
       throw std::runtime_error("The variance budget does not match its coefficients");
-    Vec table_state;
-    for (const NodeRef& gate : budget.table_gates) table_state.push_back(gate.read_scalar(chain));
+    now.loading = loading;
+    for (const NodeRef& gate : budget.table_gates) now.table_state.push_back(gate.read_scalar(chain));
 
-    budget::Workspace work;
     budget::Counts counts;
     Record& report = *reports[chain];
-    for (int sweep = 0; sweep < budget.sweeps; ++sweep) {
-      for (std::size_t j = 0; j < k; ++j) {
-        const budget::Unit& unit = budget.prior.units[j];
-        const BudgetUnitRefs& refs = budget.units[j];
-        if (!refs.coordinates.empty()) {
-          budget::update_fixed(budget.prior, s, j, log_odds(j, table_state), lik.scaled, *rng, work, counts);
-          if (refs.table_bit >= 0) table_state[refs.table_bit] = s.open[j];
-        } else if (unit.fixed) {
-          budget::refresh_half(budget.prior, s, j, true, *rng, work);
-        }
-        if (unit.random && !s.random_open[j]) budget::refresh_half(budget.prior, s, j, false, *rng, work);
-      }
-      budget::refresh_closed(budget.prior, s, *rng, work);
-      for (const BudgetCoefficient& direct : budget.direct) coefficient(chain, *rng, direct, lik, sd);
-      if (budget.sd >= 0) scale(chain, *rng, s, lik, owned, sd);
-      if (sweep == 0 || k > 1) random_parts(chain, *rng, plan, s, lik, loading, sd);
+    Vec weight;
+    for (int i = 0; i < budget.sweeps; ++i) {
+      if (budget.weight < 0) sweep(chain, *rng, plan, now, owned, i, false, counts);
+      else logit_update(chain, *rng, plan, plan_values, now, owned, i, weight, counts);
     }
 
+    sd = now.sd;
     Vec proposal = x;
     encode(s, proposal, *rng);
+    if (budget.weight >= 0) std::copy(weight.begin(), weight.end(), proposal.begin() + budget.weight);
     for (const BudgetCoefficient& direct : budget.direct) proposal[direct.position] = lik.scaled.e[direct.column]*sd;
     if (budget.sd >= 0) proposal[budget.sd] = coordinate(std::log(sd));
     budget::State check;
@@ -288,8 +324,101 @@ struct BudgetSampler final : jags::Sampler {
     Vec moved;
     budget.beta.read(chain, beta);
     budget.loading.read(chain, moved);
-    if (!consistent(s, lik.scaled.e, sd, beta, loading, moved))
+    if (!consistent(s, lik.scaled.e, sd, beta, now.loading, moved))
       throw std::runtime_error("The variance budget does not own its coefficients and random effects");
+  }
+
+  // All updates of the budget in the likelihood that 'plan' reduces.
+  // 'backward' runs the time reversal of the same steps.
+  void sweep(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, const std::vector<char>& owned,
+             int index, bool backward, budget::Counts& counts) {
+    const std::size_t k = budget.units.size();
+    budget::State& s = now.s;
+    budget::Workspace work;
+    const auto unit_steps = [&](std::size_t j) {
+      const budget::Unit& unit = budget.prior.units[j];
+      const BudgetUnitRefs& refs = budget.units[j];
+      const auto fixed = [&] {
+        if (!refs.coordinates.empty()) {
+          budget::update_fixed(budget.prior, s, j, log_odds(j, now.table_state), now.lik.scaled, rng, work, counts, backward);
+          if (refs.table_bit >= 0) now.table_state[refs.table_bit] = s.open[j];
+        } else if (unit.fixed) {
+          budget::refresh_half(budget.prior, s, j, true, rng, work);
+        }
+      };
+      if (!backward) fixed();
+      if (unit.random && !s.random_open[j]) budget::refresh_half(budget.prior, s, j, false, rng, work);
+      if (backward) fixed();
+    };
+    const auto direct_steps = [&] {
+      const std::size_t count = budget.direct.size();
+      for (std::size_t i = 0; i < count; ++i) coefficient(chain, rng, budget.direct[backward ? count - 1 - i : i], now.lik, now.sd);
+    };
+    const bool random = index == 0 || k > 1;
+    if (backward) {
+      if (random) random_parts(chain, rng, plan, s, now.lik, now.loading, now.sd, true);
+      direct_steps();
+      budget::refresh_closed(budget.prior, s, rng, work);
+      for (std::size_t j = k; j-- > 0;) unit_steps(j);
+      return;
+    }
+    for (std::size_t j = 0; j < k; ++j) unit_steps(j);
+    budget::refresh_closed(budget.prior, s, rng, work);
+    direct_steps();
+    if (budget.sd >= 0) scale(chain, rng, s, now.lik, owned, static_cast<double>(plan.n), now.sd);
+    if (random) random_parts(chain, rng, plan, s, now.lik, now.loading, now.sd, false);
+  }
+
+  void logit_update(unsigned int chain, jags::RNG& rng, reduced::Plan& plan, Vec& plan_values, Position& now,
+                    const std::vector<char>& owned, int index, Vec& weight, budget::Counts& counts) {
+    const reduced::Rows rows(row_values.data(), row_values.size());
+    Logit& own = logit[chain];
+    Vec effects(rows.K), eta, state(plan.output());
+    const auto predictor = [&](const reduced::Plan& at, const Position& x, Vec& out) {
+      if (rows.K) reduced::draw_effects(at, x.lik.scaled.e.data(), 1., x.loading.data(), [&rng] { return rng.normal(); }, effects.data());
+      reduced::linear_predictor(rows, x.lik.scaled.e.data(), x.loading.data(), effects.data(), out);
+    };
+    if (index > 0) {
+      reduced::weigh(rows, rows.k, weight.data(), plan_values.data());
+      reduced::reduce(plan, now.loading.data(), state.data());
+      bind(plan, state, now.lik);
+      rescale(now.lik, 1.);
+    }
+    const double probability = !own.surrogate.ready() ? 0. : adapt ? .5 : own.probability;
+    if (probability > 0. && rng.uniform() < probability) {
+      predictor(plan, now, eta);
+      Vec values(rows.length), next;
+      reduced::weigh(rows, own.surrogate.k.data(), own.surrogate.w.data(), values.data());
+      const reduced::Plan approximation(values.data(), values.size());
+      Position moved = now;
+      reduced::reduce(approximation, moved.loading.data(), state.data());
+      bind(approximation, state, moved.lik);
+      rescale(moved.lik, 1.);
+      sweep(chain, rng, approximation, moved, owned, index, rng.uniform() < .5, counts);
+      predictor(approximation, moved, next);
+      const double change = own.surrogate.excess(rows, next) - own.surrogate.excess(rows, eta);
+      ++own.tried;
+      own.accepted += std::min(1., std::exp(change));
+      if (std::log(rng.uniform()) < change) {
+        now = std::move(moved);
+        eta.swap(next);
+      }
+    } else {
+      sweep(chain, rng, plan, now, owned, index, false, counts);
+      predictor(plan, now, eta);
+    }
+    weight.resize(rows.n);
+    weight_law->draw(rows.trials, eta.data(), weight.data(), rng);
+    if (!adapt) return;
+    own.surrogate.add(rows, eta);
+    if (own.surrogate.count() < own.next) return;
+    // Each window fits the approximation of the next, twice as long one.
+    // The kinds of updates share the iterations in proportion to their
+    // expected rates: acceptance and relative information.
+    own.surrogate.fit(rows);
+    own.next *= 2;
+    own.tried = 0;
+    own.accepted = 0.;
   }
 
   // A coefficient outside the budget with a prior of its own.
@@ -314,7 +443,8 @@ struct BudgetSampler final : jags::Sampler {
 
   // The residual SD, once with the standardized and once with the physical
   // coefficients of the budget held fixed.
-  void scale(unsigned int chain, jags::RNG& rng, budget::State& s, Likelihood& lik, const std::vector<char>& owned, double& sd) {
+  void scale(unsigned int chain, jags::RNG& rng, budget::State& s, Likelihood& lik, const std::vector<char>& owned, double n,
+             double& sd) {
     const std::size_t p = owned.size(), k = budget.units.size();
     jags::StochasticNode* node = group.entries[budget.sd].node;
     double lower, upper;
@@ -326,7 +456,6 @@ struct BudgetSampler final : jags::Sampler {
       node->setValue(&value, 1, chain);
       return node->logDensity(chain, jags::PDF_PRIOR) + at/budget.sd_power;
     };
-    const double n = plan_values[1];
     const auto forms = [&](double& same, double& cross, double& other) {
       same = cross = other = 0.;   // e_B'P e_B, 2 e_B'(P b - h), b'P b - 2 b'h
       for (std::size_t i = 0; i < p; ++i) {
@@ -383,12 +512,14 @@ struct BudgetSampler final : jags::Sampler {
   // The variance of each random half in the likelihood. It scales rows of
   // the covariance factors, so a step costs one factorization.
   void random_parts(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, budget::State& s, Likelihood& lik,
-                    Vec& loading, double sd) {
+                    Vec& loading, double sd, bool backward) {
     const std::size_t k = budget.units.size();
     Vec beta(plan.p), state(plan.output()), trial;
     for (std::size_t c = 0; c < plan.p; ++c) beta[c] = lik.scaled.e[c]*sd;
     bool moved = false;
-    for (std::size_t j = 0; j < k; ++j) if (budget.prior.units[j].random && s.random_open[j]) {
+    for (std::size_t i = 0; i < k; ++i) {
+      const std::size_t j = backward ? k - 1 - i : i;
+      if (!budget.prior.units[j].random || !s.random_open[j]) continue;
       const budget::Radial prior = budget::conditional(budget.prior, s, j, false);
       const double y = .5*std::log(s.h[j]);
       const auto rescaled = [&](double at) {

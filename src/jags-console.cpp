@@ -579,6 +579,8 @@ std::shared_ptr<bt::BudgetPlanData> parse_budget(SEXP x, jags::BUGSModel& bm, in
   }
   if (out->units.empty()) throw std::runtime_error("Empty variance budget");
   out->plan = bt::resolve_node_ref(bm, "btPlan[]");
+  out->weight = position(list_field(x, "weight"), "budget.weight");
+  if (out->weight >= 0) out->rows = bt::resolve_node_ref(bm, "btRows[]");
   out->beta = bt::resolve_node_ref(bm, "btBeta[]");
   out->state = bt::resolve_node_ref(bm, "btState[]");
   out->scale = bt::resolve_node_ref(bm, "btScale");

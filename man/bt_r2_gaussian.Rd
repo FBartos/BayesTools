@@ -1,9 +1,10 @@
 \name{bt_r2_gaussian}
 \alias{bt_r2_gaussian}
-\title{Declare an R-squared budget of a Gaussian model for joint sampling}
+\title{Declare an R-squared budget of a regression model for joint sampling}
 \description{
 Describe how an R-squared budget determines the coefficients and random
-effects of a regression with the likelihood of \code{\link{bt_gaussian}}.
+effects of a regression with the likelihood of \code{\link{bt_gaussian}} or
+\code{\link{bt_binomial}}.
 The total, its partition, the coefficients and their inclusion are then
 updated jointly, with the residual standard deviation on request.
 }
@@ -13,14 +14,15 @@ bt_r2_gaussian(model, r2, parts, units, sd = NULL, direct = NULL,
 }
 \arguments{
 \item{model}{A model compiled by \code{\link{bt_regression}} with a
-\code{gaussian} likelihood.}
+\code{gaussian} argument.}
 \item{r2}{Prior ID of the full R-squared with an untruncated beta prior.}
 \item{parts}{Prior IDs of the partition of the budget: one gamma amount of
 rate one per unit, or the beta ratios of a stick-breaking partition, one
 fewer than the units.}
 \item{units}{One list per unit of the budget; see Details.}
 \item{sd}{Prior ID of the residual standard deviation. It may be supplied
-when it scales the coefficients of the budget and no other parameter.}
+when it scales the coefficients of the budget and no other parameter. A
+binomial model has none.}
 \item{direct}{Design columns of further coefficients, named by their prior
 IDs, whose value is the prior coordinate itself.}
 \item{gate_table}{Joint prior probabilities of dependent gates: a list of
@@ -35,7 +37,7 @@ A declaration for \code{\link{bt_fit}}, supplied as
 \details{
 Let \eqn{W = r/(1-r)} for the full R-squared \eqn{r}, and let unit
 \eqn{j} receive the variance \eqn{v_j = W\phi_j} in units of the residual
-variance. A unit has a fixed part, a random part, or both. Its list has
+variance \eqn{\sigma^2}, which is one for a binomial model. A unit has a fixed part, a random part, or both. Its list has
 the fields
 \describe{
 \item{\code{share}}{prior ID of the beta fraction of the fixed part, for a

@@ -1,22 +1,36 @@
 // The BayesTools JAGS module: Gaussian mixed models in reduced form.
-//   state <- btreduce(loadings[], plan[])
+//   state <- btreduce(loadings[], plan[], size)
 //   zero   ~ dbtreduced(beta[], sd, state[], plan[])
 // JAGS keeps 'state' until a loading changes, so that a move of the
 // coefficients or of the residual SD costs one quadratic form. The group
 // effects are drawn afterwards from their exact conditional law.
+//
+// Binomial data with a logit link are Gaussian given Polya-Gamma weights:
+//   weight ~ dbtweights(trials[])
+//   plan  <- btweigh(weight[], rows[])
+//   effect ~ dbteffects(beta[], loadings[], plan[], index[])
+// The weights have a sampler of their own. The group effects have no
+// observed descendant, so that JAGS draws them after each iteration.
 #define R_NO_REMAP
-#include "gaussian_reduced.h"
+#include "binomial_reduced.h"
 
 #include <distribution/VectorDist.h>
 #include <function/VectorFunction.h>
+#include <graph/StochasticNode.h>
 #include <module/Module.h>
+#include <rng/RNG.h>
+#include <sampler/GraphView.h>
+#include <sampler/Sampler.h>
+#include <sampler/SamplerFactory.h>
 #include <util/nainf.h>
 
 #include <R.h>
 #include <Rinternals.h>
 #include <R_ext/Random.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <list>
 #include <string>
 
 namespace {
@@ -31,17 +45,18 @@ bool finite(const double* x, unsigned long n) {
 
 class Reduce final : public jags::VectorFunction {
 public:
-  Reduce() : VectorFunction("btreduce", 2) {}
-  bool checkParameterFixed(std::vector<bool> const& mask) const override { return mask[1]; }
+  Reduce() : VectorFunction("btreduce", 3) {}
+  bool checkParameterFixed(std::vector<bool> const& mask) const override { return mask[2]; }
   bool checkParameterLength(const Lengths& len) const override {
-    return len[0] > 0 && len[1] >= bt::reduced::kHeader;
+    return len[0] > 0 && len[1] >= bt::reduced::kHeader && len[2] == 1;
   }
-  unsigned long length(const Lengths& len, const Args& arg) const override {
-    return Plan(arg[1], len[1]).output();
+  unsigned long length(const Lengths&, const Args& arg) const override {
+    return Plan::at(arg[2], 0);
   }
   void evaluate(double* value, const Args& arg, const Lengths& len) const override {
     const Plan plan(arg[1], len[1]);
-    if (len[0] < plan.loads) throw std::domain_error("Missing covariance loadings.");
+    if (len[0] < plan.loads || arg[2][0] != static_cast<double>(plan.output()))
+      throw std::domain_error("Missing covariance loadings.");
     bt::reduced::reduce(plan, arg[0], value);
   }
 };
@@ -71,16 +86,131 @@ public:
   }
 };
 
+using bt::reduced::Rows;
+
+class Weigh final : public jags::VectorFunction {
+public:
+  Weigh() : VectorFunction("btweigh", 2) {}
+  bool checkParameterFixed(std::vector<bool> const& mask) const override { return mask[1]; }
+  bool checkParameterLength(const Lengths& len) const override { return len[0] > 0 && len[1] >= bt::reduced::kRows; }
+  unsigned long length(const Lengths& len, const Args& arg) const override { return Rows::plan_length(arg[1], len[1]); }
+  void evaluate(double* value, const Args& arg, const Lengths& len) const override {
+    const Rows rows(arg[1], len[1]);
+    if (rows.n != len[0]) throw std::domain_error("Supply one weight per row.");
+    bt::reduced::weigh(rows, rows.k, arg[0], value);
+  }
+};
+
+// Weights PG(trials, 0). Their density is constant with respect to this law.
+class Weights final : public jags::VectorDist {
+public:
+  Weights() : VectorDist("dbtweights", 1) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Lengths& len) const override { return len[0] > 0; }
+  bool checkParameterValue(const Args& par, const Lengths& len) const override {
+    return std::all_of(par[0], par[0] + len[0], [](double b) { return b >= 1. && b == std::floor(b) && b < 1e9; });
+  }
+  unsigned long length(const Lengths& len) const override { return len[0]; }
+  double logDensity(const double* x, jags::PDFType, const Args&, const Lengths& len) const override {
+    return std::all_of(x, x + len[0], [](double w) { return w > 0. && std::isfinite(w); }) ? 0. : JAGS_NEGINF;
+  }
+  void randomSample(double* x, const Args& par, const Lengths& len, jags::RNG* rng) const override {
+    const std::vector<double> eta(len[0], 0.);
+    bt::reduced::WeightLaw(par[0], len[0]).draw(par[0], eta.data(), x, *rng);
+  }
+  void support(double* lower, double* upper, const Args&, const Lengths& len) const override {
+    std::fill(lower, lower + len[0], 0.);
+    std::fill(upper, upper + len[0], JAGS_POSINF);
+  }
+};
+
+// The group effects given everything else. They enter no other density.
+class Effects final : public jags::VectorDist {
+public:
+  Effects() : VectorDist("dbteffects", 4) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Lengths& len) const override {
+    return len[0] > 0 && len[1] > 0 && len[2] >= bt::reduced::kHeader && len[3] > 0;
+  }
+  bool checkParameterValue(const Args& par, const Lengths& len) const override {
+    return finite(par[0], len[0]) && finite(par[1], len[1]);
+  }
+  unsigned long length(const Lengths& len) const override { return len[3]; }
+  double logDensity(const double*, jags::PDFType, const Args&, const Lengths&) const override { return 0.; }
+  void randomSample(double* x, const Args& par, const Lengths& len, jags::RNG* rng) const override {
+    const Plan plan(par[2], len[2]);
+    if (plan.p != len[0] || plan.loads > len[1] || plan.K != len[3]) throw std::domain_error("Inconsistent group effects.");
+    bt::reduced::draw_effects(plan, par[0], 1., par[1], [rng] { return rng->normal(); }, x);
+  }
+  void support(double* lower, double* upper, const Args&, const Lengths& len) const override {
+    std::fill(lower, lower + len[3], JAGS_NEGINF);
+    std::fill(upper, upper + len[3], JAGS_POSINF);
+  }
+};
+
+// Draws the group effects given the weights and then the weights given the
+// linear predictor. The effects are not a part of the state, so that all
+// other samplers use the likelihood with integrated effects.
+class WeightSampler final : public jags::Sampler {
+  jags::GraphView* view_;
+  const jags::Node *beta_, *loading_, *plan_, *rows_;
+  bt::reduced::WeightLaw law_;
+
+public:
+  WeightSampler(jags::GraphView* view, const jags::StochasticNode* zero)
+      : Sampler(view), view_(view), beta_(zero->parents()[0]), loading_(zero->parents()[2]->parents()[0]),
+        plan_(zero->parents()[3]), rows_(plan_->parents()[1]),
+        law_(Rows(rows_->value(0), rows_->length()).trials, Rows(rows_->value(0), rows_->length()).n) {}
+  std::string name() const override { return "BayesTools::LogitWeights"; }
+  bool isAdaptive() const override { return false; }
+  void adaptOff() override {}
+  bool checkAdaptation() const override { return true; }
+  void update(unsigned int chain, jags::RNG* rng) override {
+    const Rows rows(rows_->value(chain), rows_->length());
+    std::vector<double> effects(rows.K), eta, weight(rows.n);
+    if (rows.K) {
+      const Plan plan(plan_->value(chain), plan_->length());
+      bt::reduced::draw_effects(plan, beta_->value(chain), 1., loading_->value(chain), [rng] { return rng->normal(); }, effects.data());
+    }
+    bt::reduced::linear_predictor(rows, beta_->value(chain), loading_->value(chain), effects.data(), eta);
+    law_.draw(rows.trials, eta.data(), weight.data(), *rng);
+    view_->setValue(weight, chain);
+  }
+};
+
+class WeightFactory final : public jags::SamplerFactory {
+public:
+  std::string name() const override { return "BayesTools::LogitWeights"; }
+  std::vector<jags::Sampler*> makeSamplers(std::list<jags::StochasticNode*> const& nodes, jags::Graph const& graph) const override {
+    std::vector<jags::Sampler*> out;
+    for (jags::StochasticNode* node : nodes) if (node->distribution()->name() == "dbtweights") {
+      auto* view = new jags::GraphView(std::vector<jags::StochasticNode*>{node}, graph);
+      const jags::StochasticNode* zero = nullptr;
+      for (const jags::StochasticNode* child : view->stochasticChildren()) {
+        if (child->distribution()->name() == "dbtreduced") zero = child;
+      }
+      if (zero) out.push_back(new WeightSampler(view, zero));
+      else delete view;
+    }
+    return out;
+  }
+};
+
 class BayesToolsModule final : public jags::Module {
 public:
   BayesToolsModule() : jags::Module("BayesTools") {
     insert(new Reduce);
     insert(new Reduced);
+    insert(new Weigh);
+    insert(new Weights);
+    insert(new Effects);
+    insert(new WeightFactory);
   }
   ~BayesToolsModule() override {
     unload();
     for (auto* f : functions()) delete f;
     for (auto* d : distributions()) delete d;
+    for (auto* s : samplerFactories()) delete s;
   }
 };
 BayesToolsModule bt_jags_module;
@@ -98,6 +228,19 @@ SEXP guarded(Body&& body) {
   Rf_error("%s", message);
 }
 
+std::vector<bt::reduced::Term> read_terms(SEXP Zs, SEXP groups, std::size_t n) {
+  std::vector<bt::reduced::Term> terms;
+  for (int b = 0; b < Rf_length(Zs); ++b) {
+    SEXP Z = VECTOR_ELT(Zs, b), g = VECTOR_ELT(groups, b);
+    if (!Rf_isMatrix(Z) || TYPEOF(Z) != REALSXP || TYPEOF(g) != INTSXP ||
+        static_cast<std::size_t>(Rf_nrows(Z)) != n || static_cast<std::size_t>(Rf_length(g)) != n)
+      throw std::domain_error("Every random term needs one design row and group per observation.");
+    const int count = *std::max_element(INTEGER(g), INTEGER(g) + n);
+    terms.push_back({REAL(Z), INTEGER(g), static_cast<std::size_t>(Rf_ncols(Z)), static_cast<std::size_t>(count)});
+  }
+  return terms;
+}
+
 }  // namespace
 
 // Zs: weighted designs, groups: integer rows, sizes: groups per term. 'tail'
@@ -110,15 +253,7 @@ extern "C" SEXP bt_gaussian_plan(SEXP R_x, SEXP qy, SEXP rss, SEXP log_weight, S
   double work = 0.0;
   guarded([&]() -> SEXP {
     const std::size_t n = Rf_nrows(tail);
-    std::vector<bt::reduced::Term> terms;
-    for (int b = 0; b < Rf_length(Zs); ++b) {
-      SEXP Z = VECTOR_ELT(Zs, b), g = VECTOR_ELT(groups, b);
-      if (!Rf_isMatrix(Z) || TYPEOF(Z) != REALSXP || TYPEOF(g) != INTSXP ||
-          static_cast<std::size_t>(Rf_nrows(Z)) != n || static_cast<std::size_t>(Rf_length(g)) != n)
-        throw std::domain_error("Every random term needs one design row and group per observation.");
-      const int count = *std::max_element(INTEGER(g), INTEGER(g) + n);
-      terms.push_back({REAL(Z), INTEGER(g), static_cast<std::size_t>(Rf_ncols(Z)), static_cast<std::size_t>(count)});
-    }
+    const auto terms = read_terms(Zs, groups, n);
     auto built = bt::reduced::build(n, Rf_nrows(R_x), Rf_ncols(R_x), REAL(R_x), REAL(qy), Rf_asReal(rss),
                                     Rf_asReal(log_weight), REAL(tail), terms, Rf_asReal(limit));
     work = built.work;
@@ -168,6 +303,81 @@ extern "C" SEXP bt_gaussian_values(SEXP plan_, SEXP beta, SEXP sd, SEXP loadings
     return out;
   });
   if (draw) PutRNGstate();
+  UNPROTECT(1);
+  return out;
+}
+
+// Rows of a binomial likelihood with a logit link and the initial plan.
+extern "C" SEXP bt_binomial_rows(SEXP X, SEXP k, SEXP offset, SEXP trials, SEXP Zs, SEXP groups, SEXP limit) {
+  if (!Rf_isMatrix(X) || TYPEOF(X) != REALSXP || TYPEOF(k) != REALSXP || TYPEOF(offset) != REALSXP ||
+      TYPEOF(trials) != REALSXP || TYPEOF(Zs) != VECSXP || TYPEOF(groups) != VECSXP || Rf_length(Zs) != Rf_length(groups) ||
+      Rf_length(k) != Rf_nrows(X) || Rf_length(offset) != Rf_nrows(X) || Rf_length(trials) != Rf_nrows(X))
+    Rf_error("Invalid binomial likelihood input.");
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  double work = 0.0;
+  guarded([&]() -> SEXP {
+    const std::size_t n = Rf_nrows(X), p = Rf_ncols(X);
+    const auto terms = read_terms(Zs, groups, n);
+    std::vector<double> R(p*p, 0.0), qy(p, 0.0), tail(n*(p + 1), 0.0);
+    for (std::size_t j = 0; j < p; ++j) R[j*(p + 1)] = 1.0;
+    auto built = bt::reduced::build(n, p, p, R.data(), qy.data(), 0.0, 0.0, tail.data(), terms, Rf_asReal(limit));
+    work = built.work;
+    if (built.complete) {
+      const auto rows = bt::reduced::weighted_rows(built, n, p, REAL(X), REAL(k), REAL(offset), REAL(trials), terms);
+      SEXP value = Rf_allocVector(REALSXP, static_cast<R_xlen_t>(rows.size()));
+      SET_VECTOR_ELT(out, 0, value);
+      std::copy(rows.begin(), rows.end(), REAL(value));
+      const Plan plan(built.plan.data(), built.plan.size());
+      SET_VECTOR_ELT(out, 2, Rf_ScalarReal(static_cast<double>(plan.output())));
+    }
+    return out;
+  });
+  SET_VECTOR_ELT(out, 1, Rf_ScalarReal(work));
+  UNPROTECT(1);
+  return out;
+}
+
+// The integrated likelihood at given weights, for tests.
+extern "C" SEXP bt_binomial_plan(SEXP rows_, SEXP weights) {
+  if (TYPEOF(rows_) != REALSXP || TYPEOF(weights) != REALSXP) Rf_error("Invalid binomial likelihood input.");
+  std::size_t length = 0;
+  guarded([&]() -> SEXP {
+    const Rows rows(REAL(rows_), Rf_xlength(rows_));
+    if (rows.n != static_cast<std::size_t>(Rf_length(weights))) throw std::domain_error("Supply one weight per row.");
+    length = rows.length;
+    return R_NilValue;
+  });
+  SEXP out = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(length)));
+  guarded([&]() -> SEXP {
+    const Rows rows(REAL(rows_), Rf_xlength(rows_));
+    bt::reduced::weigh(rows, rows.k, REAL(weights), REAL(out));
+    return out;
+  });
+  UNPROTECT(1);
+  return out;
+}
+
+namespace {
+struct SessionRNG {
+  double uniform() { return unif_rand(); }
+  double normal() { return norm_rand(); }
+  double exponential() { return exp_rand(); }
+};
+}  // namespace
+
+extern "C" SEXP bt_polya_gamma(SEXP n, SEXP trials, SEXP c) {
+  const int count = Rf_asInteger(n);
+  const double b = Rf_asReal(trials), x = Rf_asReal(c);
+  SEXP out = PROTECT(Rf_allocVector(REALSXP, count));
+  GetRNGstate();
+  guarded([&]() -> SEXP {
+    SessionRNG rng;
+    const int terms = bt::polya::terms(b);
+    const auto rest = bt::polya::tail(b, terms);
+    for (int i = 0; i < count; ++i) REAL(out)[i] = bt::polya::draw(b, x, terms, rest, rng);
+    return out;
+  });
+  PutRNGstate();
   UNPROTECT(1);
   return out;
 }

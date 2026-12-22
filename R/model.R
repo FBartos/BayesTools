@@ -25,7 +25,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
 
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
                            scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL,
-                           likelihood_body = NULL, auxiliary_charts = NULL) {
+                           likelihood_body = NULL, auxiliary_charts = NULL, replay_data = NULL) {
   if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
       !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
     .model_stop("Supply one complete JAGS model block.")
@@ -57,7 +57,9 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   if (is.null(design) && any(vapply(c(priors, nulls), function(law) {
     !is.null(attr(law, "multiply_by", exact = TRUE))
   }, logical(1)))) .model_stop("A formula multiplier requires bt_regression().")
-  observed_data <- data
+  # 'replay_data' accompanies a likelihood whose sampling program differs
+  # from the observations given all parameters.
+  observed_data <- if (is.null(replay_data)) data else replay_data
   structured <- .structured_plan(design, priors, nulls, nodes, groups, scale, component_scales)
   gates <- structured$gates
   mass <- setNames(rep(1, length(keys)), keys)
@@ -166,7 +168,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   physical_replay <- NULL
   laws <- c(priors, auxiliary)
   direct <- vapply(laws, function(law) law$distribution == "point" || .direct_site(law), logical(1))
-  if (!length(gates) && !length(mixtures) && (!all(direct) || length(auxiliary_charts) || length(logit_nodes))) {
+  if (!length(gates) && !length(mixtures) && (!is.null(replay_data) || !all(direct) || length(auxiliary_charts) || length(logit_nodes))) {
     equations <- if (is.null(likelihood_body)) sub("\\}\\s*$", "", body) else likelihood_body
     input <- vapply(names(laws), function(id) {
       node <- bindings[[id]]

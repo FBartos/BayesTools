@@ -60,22 +60,53 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
                  unname(lapply(random, function(term) row_scale * term$Z)),
                  unname(lapply(random, `[[`, "group")), as.double(max_work))
   if (is.null(built[[1L]])) {
-    .model_stop(sprintf("The grouping factors need %.2g operations per evaluation of the likelihood.", built[[2L]]),
-                "bt_gaussian_work_error")
+    .gaussian_work_stop(built[[2L]])
   }
-  bt_record("bt_gaussian", list(plan = built[[1L]], work = built[[2L]], n = n, columns = ncol(X),
+  bt_record("bt_gaussian", list(plan = built[[1L]], output = nrow(R) * (nrow(R) + 1) / 2 + nrow(R) + 2, work = built[[2L]],
+    n = n, columns = ncol(X),
     size = vapply(random, function(term) ncol(term$Z), 0L), groups = vapply(random, function(term) max(term$group), 0L)))
 }
 
+# Binomial data with a logit link have the same reduced form given one
+# Polya-Gamma weight per row, which the sampler draws anew in each iteration.
+# The rows keep the data that determine the reduction at any weights.
+bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list(), max_work = Inf) {
+  .design_check(design)
+  X <- unname(design$matrix)
+  storage.mode(X) <- "double"
+  n <- nrow(X)
+  if (is.null(trials)) trials <- rep(1, n)
+  whole <- function(x) is.numeric(x) && length(x) == n && all(is.finite(x)) && all(x == floor(x)) && all(x < 1e9)
+  if (!whole(trials) || any(trials < 1)) .model_stop("Supply one positive whole number of trials per observation.")
+  if (!whole(y) || any(y < 0 | y > trials)) .model_stop("Supply one whole number of successes out of the trials per observation.")
+  if (!.law_scalar(max_work) && !identical(max_work, Inf)) .model_stop("Supply one bound for 'max_work'.")
+  random <- .gaussian_random(random, n)
+  built <- .Call(C_bt_binomial_rows, X, as.double(y) - trials / 2, .gaussian_vector(offset, n, "offset"), as.double(trials),
+                 unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), as.double(max_work))
+  if (is.null(built[[1L]])) .gaussian_work_stop(built[[2L]])
+  bt_record("bt_binomial", list(rows = built[[1L]], output = built[[3L]], trials = as.double(trials), work = built[[2L]],
+    n = n, columns = ncol(X), size = vapply(random, function(term) ncol(term$Z), 0L),
+    groups = vapply(random, function(term) max(term$group), 0L)))
+}
+
+.gaussian_work_stop <- function(work) {
+  .model_stop(sprintf("The grouping factors need %.2g operations per evaluation of the likelihood.", work),
+              "bt_gaussian_work_error")
+}
+
 # The likelihood statements and their data. 'binding' names the JAGS
-# expressions of the residual SD, coefficients and loadings.
-.gaussian_code <- function(binding, contributions) {
-  if (!is.list(binding) || !"likelihood" %in% names(binding) ||
-      !all(names(binding) %in% c("likelihood", "sd", "coefficients", "loadings"))) {
+# expressions of the residual SD, coefficients and loadings. A binomial
+# likelihood also names the auxiliary law of each group effect
+# ('effects') and brings the statements and data of its observations given
+# these effects ('replay', 'replay_data') for the calculations after a fit.
+.gaussian_code <- function(binding, contributions, auxiliary = character()) {
+  gaussian <- if (is.list(binding)) binding$likelihood
+  binomial <- inherits(gaussian, "bt_binomial") && is.environment(gaussian) && environmentIsLocked(gaussian)
+  fields <- if (binomial) c("effects", "replay", "replay_data") else "sd"
+  if (!is.list(binding) || !all(names(binding) %in% c("likelihood", "coefficients", "loadings", fields))) {
     .model_stop("Bind a Gaussian 'likelihood' by its 'sd', 'coefficients' and 'loadings'.")
   }
-  gaussian <- binding$likelihood
-  .gaussian_check(gaussian)
+  if (!binomial) .gaussian_check(gaussian)
   expressions <- function(x, count, label) {
     if (!is.character(x) || length(x) != count || anyNA(x) || any(!nzchar(x))) .model_stop(paste("Supply", label))
     unname(x)
@@ -83,7 +114,7 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
   if (gaussian$columns != length(contributions)) .model_stop("Build the Gaussian likelihood from the same design.")
   if (!is.null(binding$coefficients)) contributions <- binding$coefficients
   contributions <- expressions(contributions, gaussian$columns, "one coefficient per design column.")
-  sd <- expressions(if (is.null(binding$sd)) "sigma" else binding$sd, 1L, "the name of the residual SD.")
+  sd <- expressions(if (binomial) "1" else if (is.null(binding$sd)) "sigma" else binding$sd, 1L, "the name of the residual SD.")
   loadings <- binding$loadings
   if (length(loadings) != length(gaussian$size) || !setequal(names(loadings), names(gaussian$size)) ||
       !all(vapply(names(gaussian$size), function(id) {
@@ -92,12 +123,26 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
   loadings <- unlist(lapply(loadings[names(gaussian$size)], function(L) L[lower.tri(L, diag = TRUE)]), use.names = FALSE)
   loadings <- if (!length(loadings)) "0" else
     expressions(loadings, sum(gaussian$size * (gaussian$size + 1L) / 2L), "one expression per loading.")
-  list(code = c(sprintf("btBeta[%d] <- %s", seq_along(contributions), contributions),
-                sprintf("btLoading[%d] <- %s", seq_along(loadings), loadings),
-                sprintf("btScale <- %s", sd),
-                "btState <- btreduce(btLoading,btPlan)",
-                "btZero ~ dbtreduced(btBeta,btScale,btState,btPlan)"),
-       data = list(btPlan = gaussian$plan, btZero = 0))
+  code <- c(sprintf("btBeta[%d] <- %s", seq_along(contributions), contributions),
+            sprintf("btLoading[%d] <- %s", seq_along(loadings), loadings),
+            sprintf("btScale <- %s", sd),
+            "btState <- btreduce(btLoading,btPlan,btSize)",
+            "btZero ~ dbtreduced(btBeta,btScale,btState,btPlan)")
+  if (!binomial) {
+    if (length(auxiliary)) .model_stop("A Gaussian likelihood integrates every group effect.")
+    return(list(code = code, data = list(btPlan = gaussian$plan, btSize = gaussian$output, btZero = 0)))
+  }
+  count <- sum(gaussian$size * gaussian$groups)
+  if (length(binding$effects) != count || !setequal(binding$effects, auxiliary) || anyDuplicated(binding$effects) ||
+      !is.character(binding$replay) || !length(binding$replay) || !is.list(binding$replay_data)) {
+    .model_stop("Name one auxiliary law per group effect and supply the observations given the effects.")
+  }
+  code <- c(code, "btWeight ~ dbtweights(btTrials)", "btPlan <- btweigh(btWeight,btRows)",
+            if (count) "btEffect ~ dbteffects(btBeta,btLoading,btPlan,btIndex)")
+  list(code = code, data = c(list(btRows = gaussian$rows, btTrials = gaussian$trials, btSize = gaussian$output, btZero = 0),
+                             if (count) list(btIndex = seq_len(count))),
+       auxiliary = sprintf("btEffect[%d]", match(auxiliary, binding$effects)),
+       replay = binding$replay, replay_data = binding$replay_data)
 }
 
 .gaussian_check <- function(gaussian) {

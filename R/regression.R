@@ -139,10 +139,14 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   terms <- paste(sprintf("%s * X[i,%d]", contribution, seq_along(nodes)), collapse = " + ")
   code <- sprintf("for(i in 1:N){ eta[i] <- %s }", terms)
   inputs <- list(N = nrow(design$matrix), X = unname(design$matrix))
-  reduced <- NULL
+  reduced <- replay <- NULL
   if (!is.null(gaussian)) {
-    reduced <- .gaussian_code(gaussian, contribution)
+    reduced <- .gaussian_code(gaussian, contribution, names(auxiliary))
     code <- character()
+    if (!is.null(reduced$replay)) {
+      if (length(auxiliary_charts)) .model_stop("Integrated group effects have no centered coordinates.")
+      replay <- list(body = c(likelihood, reduced$replay), data = c(inputs, reduced$replay_data, data))
+    }
     likelihood <- c(likelihood, reduced$code)
     inputs <- reduced$data
   }
@@ -197,13 +201,15 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   if (length(auxiliary)) {
     if (!.valid_ids(names(auxiliary)) || any(names(auxiliary) %in% ids)) .model_stop("Invalid auxiliary IDs.")
     aux_nodes <- paste0("auxiliary", seq_along(auxiliary))
-    code <- c(code, .auxiliary_statements(auxiliary, aux_nodes, auxiliary_charts))
+    code <- c(code, if (is.null(replay)) .auxiliary_statements(auxiliary, aux_nodes, auxiliary_charts) else
+      sprintf("%s <- %s", aux_nodes, reduced$auxiliary))
     derived <- c(derived, setNames(aux_nodes, names(auxiliary)))
   }
   syntax <- paste(c("model {", code, likelihood, "}"), collapse = "\n")
   model <- .compile_model(syntax, c(inputs, data), priors[ids], nodes, groups, nulls,
                  derived, design, scale, auxiliary, modifiers, component_scales, aliases,
-                 likelihood_body=c(predictor,likelihood), auxiliary_charts=auxiliary_charts)
+                 likelihood_body=if (is.null(replay)) c(predictor,likelihood) else replay$body,
+                 auxiliary_charts=auxiliary_charts, replay_data=replay$data)
   if (is.null(gaussian)) model else bt_model_modules(model, "BayesTools")
 }
 

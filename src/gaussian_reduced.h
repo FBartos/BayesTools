@@ -23,10 +23,16 @@
 // the residual SD, which therefore never enters a factorization. S is
 // sparse in blocks of one group of one term. The elimination order is
 // fixed when the data are read.
+//
+// A plan with row weights has the same form for the likelihood
+//   exp(sum_i k_i x_i - w_i x_i^2 / 2),  x = offset + X beta + sum_b Z_b u_b,
+// with gamma = beta, G = X'WX in the place of the identity and the linear
+// term c = X'(k - W offset). The weights change during sampling.
 namespace bt {
 namespace reduced {
 
 constexpr double kVersion = 1.0;
+constexpr double kWeighted = 2.0;
 constexpr std::size_t kHeader = 12;
 
 // A read-only view of the numeric plan. It travels as one JAGS constant.
@@ -34,12 +40,13 @@ struct Plan {
   std::size_t n, r, p, K, nodes, terms, loads, blocks, cells;
   double rss, log_weight;
   const double *R, *qy, *T, *size, *term, *start, *axes, *load, *Lp, *Li, *Lx, *S, *origin;
+  const double *G = nullptr, *c = nullptr;   // packed, for a weighted plan
 
   static std::size_t length(const double* v) {
     const std::size_t r = at(v, 2), p = at(v, 3), K = at(v, 4), N = at(v, 5), B = at(v, 6),
                       E = at(v, 8);
     return kHeader + r*p + r + K*(r + 1) + 2*N + (N + 1) + B + (B + 1) + (N + 1) + E + (E + 1) +
-           at(v, 9) + K;
+           at(v, 9) + K + (v[0] == kWeighted ? r*(r + 1)/2 + r : 0);
   }
 
   static std::size_t at(const double* v, std::size_t i) {
@@ -49,7 +56,7 @@ struct Plan {
   }
 
   Plan(const double* v, std::size_t available) {
-    if (available < kHeader || v[0] != kVersion || length(v) != available)
+    if (available < kHeader || !(v[0] == kVersion || v[0] == kWeighted) || length(v) != available)
       throw std::domain_error("Invalid Gaussian reduction.");
     n = at(v, 1); r = at(v, 2); p = at(v, 3); K = at(v, 4); nodes = at(v, 5); terms = at(v, 6);
     loads = at(v, 7); blocks = at(v, 8); cells = at(v, 9);
@@ -59,6 +66,7 @@ struct Plan {
     R = take(r*p); qy = take(r); T = take(K*(r + 1)); size = take(nodes); term = take(nodes);
     start = take(nodes + 1); axes = take(terms); load = take(terms + 1); Lp = take(nodes + 1);
     Li = take(blocks); Lx = take(blocks + 1); S = take(cells); origin = take(K);
+    if (v[0] == kWeighted) { G = take(r*(r + 1)/2); c = take(r); }
   }
 
   std::size_t output() const { return r*(r + 1)/2 + r + 2; }
@@ -272,8 +280,9 @@ inline void reduce(const Plan& d, const double* loadings, double* out) {
     }
   }
   for (std::size_t i = 0, k = 0; i < r; ++i) {
-    for (std::size_t j = 0; j <= i; ++j, ++k) out[k] = (i == j ? 1.0 : 0.0) - gram[(i + 1)*columns + j + 1];
-    linear[i] = gram[(i + 1)*columns];
+    for (std::size_t j = 0; j <= i; ++j, ++k)
+      out[k] = (d.G ? d.G[k] : i == j ? 1.0 : 0.0) - gram[(i + 1)*columns + j + 1];
+    linear[i] = gram[(i + 1)*columns] - (d.c ? d.c[i] : 0.0);
   }
   constant[0] = d.rss - gram[0];
   constant[1] = w.logdet;
@@ -332,6 +341,8 @@ struct Term {
 
 struct Built {
   std::vector<double> plan;
+  std::vector<std::size_t> rank, start;                                   // of a group in the elimination order
+  std::map<std::pair<std::size_t, std::size_t>, std::size_t> cell;        // of a block of S
   double work = 0.0;
   bool complete = false;
 };
@@ -362,7 +373,8 @@ inline Built build(std::size_t n, std::size_t r, std::size_t p, const double* R,
       neighbors[J].insert(I);
     }
   }
-  std::vector<std::size_t> order, rank(N);
+  std::vector<std::size_t> order, &rank = result.rank;
+  rank.resize(N);
   std::vector<std::vector<std::size_t>> below(N);
   std::set<std::pair<std::size_t, std::size_t>> queue;
   auto degree = [&](std::size_t I) {
@@ -406,8 +418,9 @@ inline Built build(std::size_t n, std::size_t r, std::size_t p, const double* R,
     }
   }
   // Symbolic factor in elimination order, diagonal block first.
-  std::vector<std::size_t> start(N + 1, 0), Lp(N + 1, 0), Li, Lx(1, 0);
-  std::map<std::pair<std::size_t, std::size_t>, std::size_t> cell;
+  std::vector<std::size_t> &start = result.start, Lp(N + 1, 0), Li, Lx(1, 0);
+  start.assign(N + 1, 0);
+  auto& cell = result.cell;
   for (std::size_t j = 0; j < N; ++j) {
     const std::size_t J = order[j];
     start[j + 1] = start[j] + size[J];

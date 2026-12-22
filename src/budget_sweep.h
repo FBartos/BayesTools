@@ -378,11 +378,12 @@ struct Directions {
 // the current state and fresh draws of every other alternative compete by
 // their importance weights, which leaves the conditional posterior invariant
 // (one closed candidate, and one per sign or several directions when open).
-// The length is then refreshed within the selected alternative. 'log_odds'
-// is the prior log odds of the open gate.
+// The length is then refreshed within the selected alternative, or before
+// the selection when 'backward' asks for the time reversal of the update.
+// 'log_odds' is the prior log odds of the open gate.
 template<class RNG>
 void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, Quadratic& lik, RNG& rng,
-                  Workspace& w, Counts& counts) {
+                  Workspace& w, Counts& counts, bool backward = false) {
   const Unit& unit = prior.units[j];
   const std::size_t m = unit.columns.size(), q = unit.map.size()/m, p = lik.p;
   std::vector<double>& delta = s.delta[j];
@@ -421,11 +422,15 @@ void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, 
     const double f = std::exp(2.*y);
     return f > 0. && std::isfinite(f);
   };
-  const double now = .5*std::log(s.f[j]);
+  double now = .5*std::log(s.f[j]);
   const bool gated = log_odds < kInf, opened = s.open[j];
   const std::size_t last = q == 1 ? 2 : kCandidates;   // index of the closed candidate
+  if (gated || !opened) w.closed.build(base);
+  if (backward && !opened) {
+    const double y = refresh(base, w.closed, now, rng, counts);
+    if (usable(y)) now = y;
+  }
   if (gated) {
-    w.closed.build(base);
     w.y[last] = opened ? w.closed.draw(rng) : now;
     w.weight[last] = usable(w.y[last]) ? base(w.y[last]) - w.closed(w.y[last]) + w.closed.log_mass : -kInf;
   } else {
@@ -451,6 +456,10 @@ void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, 
     if (keep) current = k;
     w.radial[k] = along(u);
     w.open[k].build(w.radial[k]);
+    if (backward && keep) {
+      const double next = refresh(w.radial[k], w.open[k], now, rng, counts);
+      if (usable(next)) now = next;
+    }
     const double y = w.y[k] = keep ? now : w.open[k].draw(rng);
     w.weight[k] = !usable(y) ? -kInf : (gated ? log_odds : 0.) - std::log(static_cast<double>(last)) +
       w.radial[k](y) - w.open[k](y) + w.open[k].log_mass - (q == 1 ? 0. : directions(w.radial[k], w));
@@ -468,9 +477,11 @@ void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, 
   }
   const bool open = choice < last;
   double y = w.y[choice];
-  const double proposal = open ? refresh(w.radial[choice], w.open[choice], y, rng, counts) :
-                                 refresh(base, w.closed, y, rng, counts);
-  if (usable(proposal)) y = proposal;
+  if (!backward) {
+    const double proposal = open ? refresh(w.radial[choice], w.open[choice], y, rng, counts) :
+                                   refresh(base, w.closed, y, rng, counts);
+    if (usable(proposal)) y = proposal;
+  }
   const double length = std::exp(y);
   s.f[j] = length*length;
   s.open[j] = open;

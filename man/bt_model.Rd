@@ -29,7 +29,7 @@ bt_sampler_counts(clear = FALSE)
 
 bt_sampler_scale(law)
 
-bt_sampler_program(model, groups, sites, gaussian = NULL, orbit = NULL,
+bt_sampler_program(model, groups, sites, gaussian = NULL, orbit = NULL, budget = NULL,
   namespace = NULL, modules = NULL, inactive_likelihood_invariant = FALSE,
   branches = 0L, grid = c(0, 0, 0), rules = 3L, min_acceptance = 0)
 
@@ -54,10 +54,10 @@ bt_record(type, fields)
 \item{silent}{Suppress compilation messages. A null value retains the previous setting.}
 \item{worker_output}{Optional log file in an existing directory for parallel worker output. The empty string disables capture.}
 \item{module_control}{Optional list with functions \code{begin(previous, config, workers)} and \code{end(config)} and a configuration named \code{config}. The first function installs process-local acceleration data before model compilation. The second may return serializable cache data for the next run. Supply the hooks again when extending. They must leave the target distribution unchanged.}
-\item{samplers}{Optional named list. Use \code{gates = TRUE} to refresh inactive priors and \code{blocks = TRUE} for directional slice sampling of grouped normal coefficients. A character vector \code{probabilities} requests exact Bernoulli transition probabilities by group. Supply \code{orbit} from \code{\link{bt_r2_orbit}} for a declared variance budget. Orders and groups are fixed at compilation.}
+\item{samplers}{Optional named list. Use \code{gates = TRUE} to refresh inactive priors and \code{blocks = TRUE} for directional slice sampling of grouped normal coefficients. A character vector \code{probabilities} requests exact Bernoulli transition probabilities by group. Supply \code{orbit} from \code{\link{bt_r2_orbit}} or \code{budget} from \code{\link{bt_r2_gaussian}} for a declared variance budget. Orders and groups are fixed at compilation.}
 \item{law}{Scalar prior law. The proposal scale is its interquartile range divided by that of a standard normal, or \code{NULL} for a fixed or indirect binding.}
 \item{sites}{Domain compiler records for the stochastic nodes claimed by each sampler group. Prefer the \code{samplers} argument of \code{bt_fit()} for ordinary use.}
-\item{gaussian, orbit}{Optional Gaussian design or R-squared budget declaration.}
+\item{gaussian, orbit, budget}{Optional Gaussian design or R-squared budget declaration.}
 \item{namespace, modules, inactive_likelihood_invariant, branches}{Optional sampler namespace prefix (at most 32 ASCII bytes), required JAGS modules, whether inactive parameter redraws leave the likelihood invariant, and how many branch labels are declared.}
 \item{monitors}{Distinct valid JAGS node names to append to the model monitor list.}
 \item{grid, rules, min_acceptance}{Three proposal grid steps, the surrogate rule limit and the minimum per-direction adaptation acceptance.}

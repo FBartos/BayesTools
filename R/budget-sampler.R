@@ -15,12 +15,12 @@
 #                 when it is never present
 #   loadings      the covariance factors that its square root scales
 # 'direct' names further coefficients with their design columns, when the
-# prior coordinate itself is the coefficient. 'gate_table' gives the joint prior probability of dependent gates in the
-# order of expand.grid().
+# prior coordinate itself is the coefficient. 'gate_table' gives the joint
+# prior probability of dependent gates in the order of expand.grid().
 bt_r2_gaussian <- function(model, r2, parts, units, sd = NULL, direct = NULL, gate_table = NULL, sweeps = 1L) {
   fail <- function(message) .model_stop(message, "BayesTools_sampler_declaration_error")
   if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model) ||
-      !"btPlan" %in% names(model$data)) {
+      !"btZero" %in% names(model$data)) {
     fail("Supply a compiled regression with an integrated Gaussian likelihood.")
   }
   if (!is.list(units) || !length(units) || !all(vapply(units, is.list, NA))) fail("Describe each unit of the budget.")
@@ -122,6 +122,7 @@ bt_r2_gaussian <- function(model, r2, parts, units, sd = NULL, direct = NULL, ga
     fail("Name each further coefficient with its design column.")
   }
   direct_at <- unlist(lapply(names(direct), function(id) c(claim(id)$at, as.integer(direct[[id]]))))
+  if (!is.null(sd) && "btRows" %in% names(model$data)) fail("A binomial likelihood has no residual SD.")
   sd_at <- 0L
   sd_power <- 1
   if (!is.null(sd)) {
@@ -133,8 +134,11 @@ bt_r2_gaussian <- function(model, r2, parts, units, sd = NULL, direct = NULL, ga
       sd_power <- if (law$distribution == "invgamma") -1 else -.5
     } else sd_at <- claim(sd)$at
   }
+  # The weights of a binomial likelihood come last.
+  binomial <- "btRows" %in% names(model$data)
+  if (binomial) nodes <- c(nodes, "btWeight")
   list(nodes = nodes, call = list(r2 = r2, parts = parts, units = units, sd = sd, direct = direct, gate_table = gate_table, sweeps = sweeps),
-       plan = list(total = as.numeric(total), sticks = sticks, sd = sd_at, sd_power = sd_power, sweeps = as.integer(sweeps),
+       plan = list(total = as.numeric(total), sticks = sticks, sd = sd_at, sd_power = sd_power, weight = if (binomial) length(nodes) else 0L, sweeps = as.integer(sweeps),
                    direct = as.integer(direct_at), table = if (is.null(gate_table)) numeric() else as.numeric(gate_table$probability),
                    table_gates = table_nodes, units = plans))
 }

@@ -1705,6 +1705,7 @@ void validate_entry_support(const ResolvedEntry& e, SamplerMethod method) {
     }
     return;
   }
+  if (method == SamplerMethod::kBudget && e.node->distribution()->name() == "dbtweights") return;
   if ((method == SamplerMethod::kOrbit || method == SamplerMethod::kBudget) && e.node->length() != 1) {
     throw std::runtime_error("A variance budget requires scalar coordinates");
   }
