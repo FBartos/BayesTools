@@ -45,6 +45,11 @@ test_that("prior draws keep aliases and the gates of a closed total", {
   effective <- bt_with_seed(1, bt_gate_draws(gate, 30000))
   expect_false(any(effective[!effective[, "A"], c("x", "z")]))
   expect_error(bt_gate_draws(gate, 10, NA), "effective", class = "BayesTools_gate_prior_error")
+  # A sampler visits gates under a closed total without the weights of an open one.
+  gate <- bt_gate_prior(c(x = .5, z = .5, A = .5), total = "A", required = TRUE, weight = function(open) ifelse(open[, "x"], 0, -Inf))
+  raw <- bt_with_seed(1, bt_gate_draws(gate, 30000, FALSE))
+  expect_lt(abs(mean(raw[, "x"]) - 5 / 6), 4.5 * sqrt(5 / 36 / 30000))
+  expect_lt(abs(mean(raw[!raw[, "A"], "x"]) - 2 / 3), 4.5 * sqrt(2 / 9 / 15000))
 })
 
 test_that("a constant in units of a parameter is no atom of a contrast of effects", {
@@ -60,18 +65,31 @@ test_that("a constant in units of a parameter is no atom of a contrast of effect
   population <- as.matrix(fit$population)
   for (conditional in c(TRUE, FALSE)) {
     out <- bt_effect_draws(fit, c(mu_x = 1, mu_z = -2), conditional)
-    expect_equal(out$values, unname((population[, "mu_x"] - 2 * population[, "mu_z"]) * population[, "s"]))
+    expect_equal(out$values, unname((population[, "mu_x"] - 2 * population[, "mu_z"]) * population[, "s"])[out$event])
     expect_false(any(out$atom))
-    expect_identical(out$event, if (conditional) unname(open) else rep(TRUE, 500))
+    expect_identical(unname(out$event), if (conditional) unname(open) else rep(TRUE, 500))
+    expect_length(out$atom, length(out$values))
   }
-  expect_identical(bt_effect_draws(fit, c(mu_z = 1))$atom, unname(!open))
-  # The averaged density over a window in prior draws
-  out <- bt_with_seed(1, bt_effect_draws(model, c(mu_x = 1, mu_z = 1), FALSE))
-  height <- stats::dnorm(2, out$values, .1)
-  exact <- stats::integrate(function(s) (stats::dnorm(2, s, sqrt(s^2 + .01)) + stats::dnorm(2, s, .1)) / 4, 1, 3, rel.tol = 1e-10)$value
-  expect_lt(abs(mean(height) - exact), 4.5 * stats::sd(height) / sqrt(length(height)))
-  expect_error(bt_effect_draws(model, c(mu_x = 1, other = 1)), "declared coefficient", class = "bt_error")
-  expect_error(bt_effect_draws(model, c(mu_x = 0)), "constant", class = "BayesTools_linear_target_unavailable")
+  expect_false(any(bt_effect_draws(fit, c(mu_z = 1))$atom))
+  expect_identical(bt_effect_draws(fit, c(mu_z = 1), FALSE)$atom, unname(!open))
+  expect_error(bt_effect_draws(fit, c(mu_x = 1, other = 1)), class = "bt_error")
+  # The multiplier cancels its own multiple.
+  out <- bt_effect_draws(fit, c(mu_x = 1, mu_z = 1, s = -1), FALSE)
+  expect_identical(out$atom, unname(!open))
+  expect_true(all(out$values[!open] == 0))
+  # Constants with the same multiplier cancel up to rounding.
+  model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 1) }", list(y = c(-2, 1, -1, 2)),
+                         list(mu_x = by_s(point(.3)), mu_z = by_s(point(.1)), s = prior("uniform", list(1, 3)), w = prior("normal", list(0, 1))),
+                         list(w = point(0)))
+  fit <- bt_fit(model, chains = 1, sample = 500, burnin = 100, adapt = 100, seed = 1, silent = TRUE)
+  out <- bt_effect_draws(fit, c(mu_x = 1, mu_z = -3, w = 1), FALSE)
+  expect_identical(out$atom, unname(!fit$events[, "w"]))
+  expect_true(all(out$values[out$atom] == 0))
+  # A multiplier that is zero
+  model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 1) }", list(y = c(-2, 1, -1, 2)),
+                         list(mu_x = by_s(prior("normal", list(0, 1))), mu_z = point(1), s = point(1)), list(s = point(0)))
+  fit <- bt_fit(model, chains = 1, sample = 500, burnin = 100, adapt = 100, seed = 1, silent = TRUE)
+  expect_identical(bt_effect_draws(fit, c(mu_x = 1), FALSE)$atom, unname(!fit$events[, "s"]))
 })
 
 test_that("a share of an SD in a model without gates has the prior of its product", {
@@ -138,6 +156,41 @@ test_that("the prior of a share knows its limit at zero and its atoms", {
   expect_identical(out$atom, c(0, 0))
   expect_identical(is.na(out$density), c(TRUE, FALSE))
   expect_equal(out$below + out$above, c(1, 1))
+  # The mean of the inverse root of a share is infinite.
+  expect_identical(law(half, c(.5, 1))(0)$density, NA_real_)
+  expect_equal(law(half, c(2, 1))(0)$density, 4 / 3 * stats::dnorm(0) * 2, tolerance = .01)
+  # Shares that round to one are no constant multiples.
+  expect_identical(attr(law(prior("uniform", list(.5, 2)), c(.05, .05)), "breaks"), 0)
   expect_equal(law(half, c(1, 1), list(tau = prior("point", list(0), prior_weights = .5)))(0)$atom, .5, tolerance = .01)
   expect_error(law(half, c(1, 1), list(tau = prior("point", list(.5), prior_weights = .5))), "null of zero", class = "BayesTools_linear_target_unavailable")
+  # A multiple can be zero without a gate, and its constant values move the bounds.
+  program <- bt_program()
+  program$primitive("tau", prior("uniform", list(1, 2)))
+  program$primitive("a", bt_mixture(list(prior("point", list(0)), prior("point", list(3)))))
+  node <- program$define("tau * a")
+  model <- bt_model(paste(c("model {", bt_program_code(program), paste0("y ~ dnorm(0, 1 / (1 + ", node, "^2)) }")), collapse = "\n"),
+                    list(y = 1), program$priors)
+  product <- bt_with_seed(1, bt_program_law(model, program, node, "tau"))
+  expect_equal(unlist(product(0)[1:4]), c(density = 0, below = 0, above = .5, atom = .5), tolerance = .02)
+  expect_identical(attr(product, "breaks"), c(0, 3, 6))
+  # Shares of open terms that all round to zero
+  program <- bt_program()
+  program$primitive("tau", half)
+  split <- random_variance_allocation("root", c("a", "b"), sd_source = random_sd_source("tau"), weights = c(.01, .01), inclusion = list(a = .5, b = .5),
+                                      gate_action = "redistribute")
+  node <- bt_variance_allocation(program, split, list(a = "sd", b = "sd"), function(node, id) list(node = "tau"))$a$sources[[1]]$node
+  model <- bt_model(paste(c("model {", bt_program_code(program), paste0("y ~ dnorm(0, 1 / (1 + ", node, "^2)) }")), collapse = "\n"),
+                    list(y = 1), program$priors, nulls = program$nulls)
+  expect_error(bt_with_seed(1, bt_program_law(model, program, node, "tau")), "double precision", class = "BayesTools_linear_target_unavailable")
+})
+
+test_that("an alias of the coordinate is a part of the quantity", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1)), scale = FALSE)
+  slope <- prior("normal", list(0, 1))
+  attr(slope, "multiply_by") <- "k"
+  model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0), list(mu_intercept = prior("uniform", list(1, 3)), mu_x = slope),
+                         aliases = c(k = "mu_intercept"))
+  program <- bt_program(model$priors)
+  square <- program$define("mu_intercept * k")
+  expect_error(bt_program_law(model, program, square, "mu_intercept"), "not a multiple", class = "BayesTools_linear_target_unavailable")
 })

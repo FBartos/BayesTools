@@ -4,14 +4,14 @@
 \alias{bt_program_law}
 \title{Prior draws of a model and the prior of a derived quantity}
 \description{
-Draw the coordinates and gates of a compiled model from their priors, compute a contrast of
-effects in prior or posterior draws, and compute the prior of a quantity that is a positive
+Draw the coordinates and gates of a compiled model from their priors, compute the posterior
+draws of a contrast of effects, and compute the prior of a quantity that is a positive
 multiple of one coordinate, such as a random-effect SD that is a share of a common SD.
 }
 \usage{
 bt_prior_draws(model, draws, ids = names(model$priors))
 
-bt_effect_draws(object, weights, conditional = TRUE, draws = 50000L)
+bt_effect_draws(fit, weights, conditional = TRUE)
 
 bt_program_law(model, program, node, source, open = character(), scale = 1, draws = 50000L)
 }
@@ -20,13 +20,14 @@ bt_program_law(model, program, node, source, open = character(), scale = 1, draw
 \item{draws}{the number of draws. \code{bt_program_law()} draws the coordinates that
 determine the multiple.}
 \item{ids}{names of coordinates.}
-\item{object}{a compiled model, or a fit for its posterior draws.}
+\item{fit}{a fit of a compiled model.}
 \item{weights}{weights of the contrast, named by coefficients. Every coefficient is
 multiplied by its multiplier, such as the residual SD.}
-\item{conditional}{\code{TRUE} to mark the draws that include a term of the contrast.}
+\item{conditional}{\code{TRUE} for the draws that include a term of the contrast.}
 \item{program}{the \code{\link{bt_program}()} of the model, or a list with its
 \code{expressions}.}
-\item{node}{name of the derived quantity.}
+\item{node}{name of the derived quantity. It has to be a multiple of \code{source}, which
+is checked at several values of \code{source}.}
 \item{source}{name of the coordinate, which needs a continuous prior on positive values.}
 \item{open}{gates that condition the prior on being open.}
 \item{scale}{a positive constant that multiplies the quantity.}
@@ -47,15 +48,16 @@ of \code{source}.
 the logical matrix \code{gates}, and the logical matrix \code{points}, which marks values of a
 point prior.
 
-\code{bt_effect_draws()} returns a list with the \code{values} of the contrast, whether each
-one belongs to an \code{atom} of its law, and whether the draw includes a term of the contrast,
+\code{bt_effect_draws()} returns a list with the \code{values} of the contrast in the selected
+draws, whether each one belongs to an \code{atom} of its law, and the selected draws of the fit,
 \code{event}. A constant in units of a parameter varies with it and is not an atom.
 
 \code{bt_program_law()} returns a function of thresholds. Its result is a list with the
 \code{density} of the continuous part, the probability \code{below} and \code{above}, the
 discrete probability \code{atom} at the threshold, and the Monte Carlo \code{error} of the
-density. The density at zero is missing when the prior of \code{source} has a zero or infinite
-density there, because it then depends on the smallest shares. The attribute \code{breaks} has
+density. The density at zero is an average of inverse multiples. It is missing when this average
+has no finite variance, as for shares with a concentration below one, or when the prior of
+\code{source} has a zero or infinite density there. The attribute \code{breaks} has
 the points where the density can have a cusp.
 }
 \seealso{\code{\link{bt_r2_law}()} for parts of a variance budget.}

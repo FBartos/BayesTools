@@ -102,9 +102,12 @@ test_that("a density ratio at a bound of the prior compares both sides of it", {
   expect_equal(bt_density_ratio(draws, 0, half), 2.5, tolerance = 0.03)
   expect_error(bt_density_ratio(draws, 0, half, "normal"), "bound", class = "bt_ordinate_error")
   expect_error(bt_density_ratio(draws, -0.1, half), "support", class = "bt_ordinate_error")
-  # A function can average itself over the window.
-  own <- function(at, window = 0) stats::dnorm(at, 0, sqrt(1 + window^2))
-  expect_equal(bt_density_ratio(draws, .5, own), bt_density_ratio(draws, .5, prior("normal", list(0, 1))))
+  # A function that is smooth in the window needs few evaluations.
+  calls <- 0
+  own <- function(at) { calls <<- calls + length(at); stats::dnorm(at) }
+  expect_equal(bt_density_ratio(draws, .5, own), bt_density_ratio(draws, .5, prior("normal", list(0, 1))), tolerance = 1e-5)
+  expect_lt(calls, 10)
+  expect_equal(bt_density_ratio(draws, .05, function(x) 2 * stats::dnorm(x) * (x > 0), breaks = 0), bt_density_ratio(draws, .05, half), tolerance = 1e-3)
 })
 
 test_that("a null value far from the draws is reported", {

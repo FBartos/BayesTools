@@ -233,6 +233,23 @@ test_that("a density has the event, the configurations and the points of its pri
                class = "BayesTools_ordinate_unavailable")
   expect_true(is.finite(ordinate(case, c(0, 1, 1), 1, multiplied = TRUE)$values))
   expect_true(is.finite(ordinate(case, c(0, 1, 1), 1.1, conditional = FALSE)$values))
+  # Such constants can cancel up to rounding.
+  wide <- bt_design(~ x + z + w, transform(data, w = x * z), scale = FALSE)
+  own <- bt_gaussian(wide, drop(X %*% c(0, .2, .1)) + noise)
+  model <- bt_regression(wide, character(), list(), list(intercept = point(0), x = horseshoe, z = relative(point(.1)), w = relative(point(.3)),
+                                                         sigma = prior("uniform", list(.5, 2))), gaussian = list(likelihood = own))
+  held <- bt_fit(model, chains = 1, sample = 300, burnin = 100, adapt = 100, seed = 1, silent = TRUE)
+  expect_error(bt_gaussian_ordinate(held, own, stats::setNames(c(1, 3, -1), wide$ids[2:4]), 0, multiplied = TRUE), "infinite", class = "bt_ordinate_error")
+  # A discrete multiplier keeps a constant at one of its places.
+  switched <- function(law) { attr(law, "multiply_by") <- "A"; law }
+  either <- list(A = bt_mixture(list(point(0), point(1))))
+  case <- fit(c(.5, .1), x = switched(point(1)), nulls = spikes["z"], draws = 3000, more = either)
+  out <- ordinate(case, c(0, 1, 1), 1, conditional = FALSE, multiplied = TRUE)
+  exact <- factor(.1) / (1 + factor(.1)) * stats::dnorm(0, 10 / 101, s) / 2
+  expect_lt(abs(out$values / exact - 1) / (out$relative_mcse + 1e-3), 4.5)
+  # The other term is zero in some of the draws.
+  case <- fit(c(.5, .1), x = relative(point(1)), z = switched(slab), nulls = list(), more = either, sigma = prior("uniform", list(.5, 2)))
+  expect_error(ordinate(case, c(0, 1, 1), 1, multiplied = TRUE), "constant times a parameter", class = "BayesTools_ordinate_unavailable")
   # The global scale of a ridge prior has mass near zero as well.
   ridge <- function(scale) fit(c(.2, .2), x = NULL, z = NULL, nulls = list(), more = list(slopes = prior_regularized("ridge", scale = scale)))
   expect_error(ordinate(ridge(prior("cauchy", list(0, 1), list(0, Inf))), c(0, 1, -1), 0), "infinite", class = "bt_ordinate_error")

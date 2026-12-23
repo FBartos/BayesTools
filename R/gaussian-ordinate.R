@@ -272,26 +272,36 @@
     list(law = own, weight = weights[id, i] * (if (multiplied) ifelse(idle, 1, multiplier[, id]) else rep(1, n)), idle = idle)
   })
   singular <- .singular_scales(model)
-  pole <- vapply(seq_len(count), function(i) {
+  # Parameters with only discrete values keep a constant at one of a few places.
+  discrete <- function(m) all(vapply(list(model$priors[[m]], model$nulls[[m]]), function(law) {
+    is.null(law) || all(vapply(if (inherits(law, "bt_mixture")) law$laws else list(law), function(x) identical(x$distribution, "point"), NA))
+  }, NA))
+  drifts <- multiplied & vapply(ids, function(id) is.character(coefficients[[id]]) && !discrete(coefficients[[id]]), NA)
+  places <- lapply(seq_len(count), function(i) {
     target <- which(weights[, i] != 0 & states[, i] >= 0L)
     side <- states[target, i] + 2L
     constant <- is.na(prior$precision[cbind(1L, target, side)])
-    scales <- Map(function(id, s) singular[[s - 1L]][[id]], ids[target[!constant]], side[!constant])
-    if (!length(scales) || !length(Reduce(intersect, scales))) return(NA_real_)
-    # A constant times a parameter has another place in every draw.
     held <- weights[target[constant], i] * prior$value[cbind(1L, target[constant], side[constant])]
-    by <- if (multiplied) multiplier[, target[constant], drop = FALSE] else matrix(1, 1L, sum(constant))
-    place <- drop(by %*% held)
-    # Constants that cancel can leave a rounding error.
-    if (min(place) < max(place)) NA_real_ else if (abs(place[1L]) > 1e-12 * sum(abs(by[1L, ] * held))) place[1L] else 0
-  }, 0)
+    place <- function(own) {
+      by <- if (multiplied) multiplier[, target[constant][own], drop = FALSE] else matrix(1, n, sum(own))
+      out <- drop(by %*% held[own])
+      # Constants that cancel can leave a rounding error.
+      ifelse(abs(out) > 1e-12 * drop(abs(by) %*% abs(held[own])), out, 0)
+    }
+    scales <- Map(function(id, s) singular[[s - 1L]][[id]], ids[target[!constant]], side[!constant])
+    all <- if (length(scales) && length(Reduce(intersect, scales))) place(rep(TRUE, sum(constant)))
+    # A constant times a parameter has another place in every draw.
+    list(pole = if (length(all) && max(all) - min(all) <= 1e-12 * abs(all[1L])) all[1L] else NA_real_,
+         moving = any(width[, i] == 0 & place(drifts[target[constant]]) != 0))
+  })
   mass <- function(nodes) lapply(seq_len(count), function(i) {
     own <- flat[[i]]
     if (is.null(own)) return(NULL)
     out <- .log_smoothed_density(own$law, mean[, i] / own$weight, ifelse(own$idle, 1, width[, i] / abs(own$weight)), nodes)
     ifelse(own$idle, -.5 * log(2 * pi), out)
   })
-  list(covered = covered, mean = mean, sd = width, flat = flat, pole = pole, evaluate = function(nodes) {
+  list(covered = covered, mean = mean, sd = width, flat = flat, pole = vapply(places, `[[`, 0, "pole"),
+       moving = vapply(places, `[[`, NA, "moving"), evaluate = function(nodes) {
     own <- mass(nodes)
     for (i in which(lengths(own) > 0L)) marginal[, i] <- marginal[, i] + .5 * log(2 * pi) + own[[i]]
     list(mass = own, log_probability = marginal)
@@ -361,7 +371,7 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
     if (!any(laws$sd[, event] > 0)) .gaussian_unavailable("The contrast is constant.")
     # The other gates can open in draws that the chain did not visit.
     possible <- event & is.finite(.gate_log_mass(model, open))
-    if (any(vapply(which(possible), function(i) all(laws$sd[, i] == 0) && min(laws$mean[, i]) < max(laws$mean[, i]), NA))) {
+    if (any(laws$moving[possible])) {
       .gaussian_unavailable("A constant times a parameter has no density given this parameter.")
     }
     density <- function(i, value, mass) {

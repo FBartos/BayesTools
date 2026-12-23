@@ -295,23 +295,33 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 
 # The same for the effects of the coefficients, which are multiples of their
 # coordinates. One parameter, such as a residual SD, may multiply some of them
-# and be a part of the contrast itself.
+# and be a part of the contrast itself. A density that does not resolve, because
+# it can be infinite, is missing. 'breaks' has the points where it can jump.
 bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 10L) {
   if (!inherits(model, "bt_model")) .model_stop("Expected a compiled model.")
   if (!is.numeric(weights) || !.valid_ids(names(weights))) .ordinate_error("Supply weights named by coefficients.")
+  if (!is.numeric(at) || !length(at) || any(!is.finite(at))) .ordinate_error("Expected finite thresholds.")
   if (!.draw_integer(nodes, 4L)) .ordinate_error("Use at least four quadrature nodes per panel.")
+  constant <- function(gap) list(density = 0 * gap, below = as.numeric(gap > 0), above = as.numeric(gap < 0), atom = as.numeric(gap == 0))
   weights <- weights[weights != 0]
   modifiers <- model$modifiers[intersect(names(weights), names(model$modifiers))]
   scaled <- vapply(modifiers, is.character, NA)
   fixed <- names(modifiers)[!scaled]
   weights[fixed] <- weights[fixed] * unlist(modifiers[fixed])
   scaled <- names(modifiers)[scaled]
-  if (!length(scaled)) return(bt_linear_probability(model, weights, at, conditional))
-  source <- unique(vapply(modifiers[scaled], function(id) if (id %in% names(model$aliases)) model$aliases[[id]] else id, ""))
-  law <- if (length(source) == 1L && !source %in% names(model$gates)) model$priors[[source]]
-  if (!inherits(law, "bt_law") || inherits(law, "bt_mixture")) {
-    .model_stop("The effects need one multiplier with a prior of its own.", "BayesTools_linear_target_unavailable")
+  if (length(scaled)) {
+    source <- unique(vapply(modifiers[scaled], function(id) if (id %in% names(model$aliases)) model$aliases[[id]] else id, ""))
+    law <- if (length(source) == 1L && !source %in% names(model$gates)) model$priors[[source]]
+    if (!inherits(law, "bt_law") || inherits(law, "bt_mixture")) {
+      .model_stop("The effects need one multiplier with a prior of its own.", "BayesTools_linear_target_unavailable")
+    }
+    if (law$distribution == "point") {
+      weights[scaled] <- weights[scaled] * law$lower
+      scaled <- character()
+      if (all(weights == 0)) return(constant(at))
+    }
   }
+  if (!length(scaled)) return(bt_linear_density(model, weights, at, conditional))
   # The contrast is a sum of a part without and a part with the multiplier.
   own <- names(weights) %in% scaled
   parts <- rbind(ifelse(own, 0, weights), ifelse(own, weights, 0))
@@ -320,79 +330,109 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
   direct <- if (source %in% colnames(parts)) parts[1L, source] else 0
   parts <- parts[, colnames(parts) != source & colSums(parts != 0) > 0, drop = FALSE]
   if (direct != 0) conditional <- FALSE   # The multiplier is in every model.
-  constant <- function(gap) c(density = 0, below = gap > 0, above = gap < 0, atom = gap == 0)
-  given <- function(scale) {
-    now <- parts[1L, ] + scale * parts[2L, ]
-    unit <- max(abs(now))
-    if (unit == 0) return(constant(at - direct * scale))
-    far <- (at - direct * scale) / unit
-    # Convolutions do not resolve millions of units away, where nothing is left.
-    tryCatch(unlist(bt_linear_probability(model, now / unit, far, conditional)) * c(1 / unit, 1, 1, 1),
-             bt_ordinate_error = function(e) if (abs(far) < 1e6) stop(e) else constant(far))
-  }
-  if (law$distribution == "point") return(as.list(given(law$lower)))
   # A value of the multiplier at which no coefficient cancels shows which
-  # components are constant.
+  # components are constant. They move with it and have its density.
   probe <- Find(function(scale) all(parts[1L, ] + scale * parts[2L, ] != 0), seq_len(ncol(parts) + 1L))
   whole <- parts[1L, ] + probe * parts[2L, ]
-  # Constants move with the multiplier and have its density.
-  atoms <- bt_linear_partition(model, whole, numeric(0), conditional, separate_atoms = TRUE)$atoms
+  used <- rowSums(parts != 0) > 0
+  rows <- lapply(which(used), function(row) parts[row, parts[row, ] != 0])
+  atoms <- if (!length(whole)) list(list(probability = 1, values = numeric())) else
+    bt_linear_partition(model, whole, numeric(0), conditional, separate_atoms = TRUE, eval_weights = rows)$atoms
   chance <- vapply(atoms, `[[`, 0, "probability")
-  place <- vapply(atoms, function(atom) drop(parts[, names(atom$locations), drop = FALSE] %*% atom$locations), numeric(2))
-  place <- matrix(place, 2L) + c(0, direct)
-  out <- c(density = 0, below = 0, above = 0, atom = 0)
-  for (k in seq_along(chance)) out <- out + chance[k] * unlist(bt_law_probability(law, at, place[2L, k], place[1L, k]))
-  if (sum(chance) > 1 - 1e-12) return(as.list(out))
-  tail <- c(0, 1e-10, 1e-8, 1e-6, 1e-4, 1e-3, .01, .05, .2)
-  spread <- diff(bt_quantile(law, c(.16, .84))) / 2
-  crossings <- .effect_crossings(model, parts, direct, at, conditional, whole, spread)
-  # The densities of the effects change quickly where the multiplier is near zero.
-  if (law$lower < 0 && law$upper > 0) crossings <- c(crossings, 0, outer(c(-1, 1), spread * c(.01, .05, .2, .5)))
-  edges <- sort(unique(c(tail, .5, 1 - tail, if (length(crossings)) bt_law_probability(law, crossings)$below)))
-  average <- function(nodes) {
-    rule <- bt_gl_rule(nodes)
-    u <- as.vector(edges[-length(edges)] + outer(diff(edges), rule$x))
-    values <- vapply(bt_quantile(law, u), function(scale) {
-      points <- place[1L, ] + scale * place[2L, ]
-      given(scale) - c(0, sum(chance[points < at]), sum(chance[points > at]), sum(chance[points == at]))
-    }, numeric(4))
-    drop(values %*% as.vector(outer(diff(edges), rule$w)))
+  place <- matrix(0, 2L, length(atoms))
+  place[used, ] <- vapply(atoms, function(atom) unname(atom$values), numeric(sum(used)))
+  place[2L, ] <- place[2L, ] + direct
+  # Constants that cancel can leave a rounding error.
+  size <- outer(rowSums(abs(parts)), vapply(atoms, function(atom) max(0, abs(unlist(atom$locations))), 0)) + c(0, abs(direct))
+  place[abs(place) <= 1e-12 * size] <- 0
+  # The density and both tails of the other components given the multiplier
+  given <- function(scale, at) {
+    now <- parts[1L, ] + scale * parts[2L, ]
+    unit <- max(abs(now))
+    far <- at - direct * scale
+    outside <- (1 - sum(chance)) * c(0, (far >= 0) - (far == 0) / 2, (far <= 0) - (far == 0) / 2)
+    if (unit == 0) return(outside)
+    far <- far / unit
+    # Convolutions do not resolve millions of units away, where nothing is left.
+    tryCatch({
+      out <- unlist(bt_linear_probability(model, now / unit, far, conditional), use.names = FALSE)[1:3]
+      if (length(chance)) out[2:3] <- bt_linear_partition(model, now / unit, far, conditional, separate_atoms = TRUE)$continuous[c(1L, 3L)]
+      out * c(1 / unit, 1, 1)
+    }, bt_ordinate_error = function(e) if (abs(far) < 1e6) stop(e) else outside)
   }
-  fine <- average(nodes)
-  # The error is relative, so that it does not depend on the units.
-  if (any(!is.finite(fine)) || any(abs(fine - average(nodes %/% 2L)) > 1e-3 * abs(out + fine))) {
-    .model_stop("The average over the prior of the multiplier did not resolve. The density can be infinite at this point.",
-                "BayesTools_linear_target_unavailable")
-  }
-  as.list(out + fine)
+  # If the multiplier has a positive density at zero, that of its product with
+  # a continuous part is infinite at zero. The density given a small multiplier
+  # is then inversely proportional to it.
+  small <- if (bt_log_density(law, 0) > -Inf) c(1e-6, 1e-8) * max(abs(bt_quantile(law, c(.25, .75))))
+  out <- vapply(at, function(x) {
+    total <- numeric(4L)
+    for (k in seq_along(chance)) total <- total + chance[k] * unlist(bt_law_probability(law, x, place[2L, k], place[1L, k]), use.names = FALSE)
+    if (sum(chance) > 1 - 1e-12) return(total)
+    height <- small * vapply(small, function(scale) given(scale, x)[1L], 0)
+    pole <- length(small) && !isTRUE(height[2L] <= height[1L] / 2)
+    # The probabilities do not need the density.
+    total[1:3] <- .multiplier_average(law, function(scale) if (pole) replace(given(scale, x), 1L, 0) else given(scale, x), total[1:3], nodes)
+    if (pole) total[1L] <- NA_real_
+    total
+  }, numeric(4L))
+  out <- list(density = out[1L, ], below = out[2L, ], above = out[3L, ], atom = out[4L, ])
+  # The bounds of every component at the bounds of the multiplier
+  states <- if (length(whole)) .linear_states(model, whole, conditional)
+  bounds <- lapply(1:2, function(row) if (length(whole)) .linear_limits(model, states, parts[row, names(states$weights)]) else matrix(0, 1L, 2L))
+  varies <- bounds[[1L]][, 1L] < bounds[[1L]][, 2L] | rowSums(abs(bounds[[2L]] + direct)) > 0
+  breaks <- lapply(Filter(is.finite, c(law$lower, law$upper)), function(scale) {
+    ends <- scale * (bounds[[2L]][varies, , drop = FALSE] + direct)
+    bounds[[1L]][varies, , drop = FALSE] + cbind(pmin(ends[, 1L], ends[, 2L]), pmax(ends[, 1L], ends[, 2L]))
+  })
+  breaks <- unique(as.numeric(unlist(breaks)))
+  structure(out, breaks = breaks[is.finite(breaks)])
 }
 
-# The values of the multiplier at which a component of the contrast has a bound
-# at the threshold, or its middle when it is much narrower than the prior of
-# the multiplier. The rows of 'parts' are the weights without and with it.
-.effect_crossings <- function(model, parts, direct, at, conditional, whole, spread) {
-  states <- .linear_states(model, whole, conditional)
-  ids <- names(states$weights)
-  times <- function(row, x) ifelse(parts[row, ids] == 0, 0, parts[row, ids] * x)
-  out <- lapply(seq_len(nrow(states$open)), function(j) {
-    laws <- lapply(ids, function(id) if (states$open[j, states$groups[[id]]]) model$priors[[id]] else model$nulls[[id]])
-    lapply(bt_components(laws), function(case) {
-      shape <- vapply(case$laws, function(law) {
-        if (inherits(law, "structured_law")) return(c(-Inf, Inf, 0, Inf))
-        if (law$distribution == "point") return(c(law$lower, law$lower, law$lower, 0))
-        q <- bt_quantile(law, c(.16, .5, .84))
-        c(law$lower, law$upper, q[2L], (q[3L] - q[1L]) / 2)
-      }, numeric(4))
-      ends <- lapply(1:2, function(row) {
-        c(sum(pmin(times(row, shape[1L, ]), times(row, shape[2L, ]))), sum(pmax(times(row, shape[1L, ]), times(row, shape[2L, ]))))
-      })
-      slope <- sum(times(2L, shape[3L, ])) + direct
-      middle <- (at - sum(times(1L, shape[3L, ]))) / slope
-      width <- sqrt(sum(times(1L, shape[4L, ])^2) + middle^2 * sum(times(2L, shape[4L, ])^2)) / abs(slope)
-      c(outer(at - ends[[1L]], ends[[2L]] + direct, "/"),
-        if (isTRUE(width < .2 * spread)) middle + c(-8, -3, -1, 0, 1, 3, 8) * width)
-    })
-  })
-  out <- unique(unlist(out))
-  out[is.finite(out)]
+# The average of a density and both tail probabilities over the prior of a
+# multiplier, added to 'total'. Panels of prior probability are halved until
+# rules with all and half the nodes agree. A narrow component passes the
+# threshold in a step of the tails, which its nodes have to resolve.
+.multiplier_average <- function(law, integrand, total, nodes) {
+  tail <- c(0, 1e-10, 1e-8, 1e-6, 1e-4, 1e-3, .01, .05, .2)
+  edges <- sort(unique(c(tail, .5, 1 - tail, if (law$lower < 0 && law$upper > 0) bt_law_probability(law, 0)$below)))
+  rules <- lapply(c(nodes, nodes %/% 2L), bt_gl_rule)
+  points <- c(rules[[1L]]$x, rules[[2L]]$x, 0, 1)
+  steps <- order(points)
+  panels <- function(from, size) {
+    vapply(seq_along(from), function(j) {
+      p <- pmin(pmax(from[j] + size[j] * points, 1e-15), 1 - 1e-15)
+      x <- vapply(bt_quantile(law, p), integrand, numeric(3L))
+      own <- seq_len(nodes)
+      c(size[j] * c(x[, own] %*% rules[[1L]]$w, x[, nodes + seq_len(nodes %/% 2L)] %*% rules[[2L]]$w), max(abs(diff(x[2L, steps]))))
+    }, numeric(7L))
+  }
+  from <- edges[-length(edges)]
+  size <- diff(edges)
+  now <- panels(from, size)
+  finite <- TRUE
+  for (round in 0:40) {
+    # An infinite density does not affect the probabilities.
+    if (any(!is.finite(now[c(1L, 4L), ]))) {
+      finite <- FALSE
+      now[c(1L, 4L), ] <- 0
+    }
+    gap <- abs(now[1:3, , drop = FALSE] - now[4:6, , drop = FALSE])
+    # The error is relative, so that it does not depend on the units.
+    limit <- 1e-4 * abs(total + rowSums(now[1:3, , drop = FALSE])) + c(0, 1e-15, 1e-15)
+    open <- !(rowSums(gap) <= limit)
+    step <- now[7L, ] > .03
+    if (!any(open, step) || round == 40L) break
+    split <- which(step | colSums(gap[open, , drop = FALSE] > limit[open] / (2 * length(from))) > 0)
+    size[split] <- size[split] / 2
+    added <- from[split] + size[split]
+    now <- cbind(now[, -split, drop = FALSE], panels(c(from[split], added), rep(size[split], 2L)))
+    from <- c(from[-split], from[split], added)
+    size <- c(size[-split], size[split], size[split])
+  }
+  if (any(open[-1L])) {
+    .model_stop("The average over the prior of the multiplier did not resolve.", "BayesTools_linear_target_unavailable")
+  }
+  out <- total + rowSums(now[1:3, , drop = FALSE])
+  if (!finite || open[1L] || any(step)) out[1L] <- NA_real_
+  out
 }

@@ -41,6 +41,16 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
     if (prior$distribution == "laplace") breaks <- c(breaks, prior$parameters[[1L]])
     breaks <- breaks[breaks > prior$lower & breaks < prior$upper]
   }
+  # A function without a break in the window is smooth there, and rules with
+  # three and five points usually agree.
+  if (!declared && !any(abs(outer(at, breaks, "-")) < 8 * sd)) {
+    points <- c(0, 1.3556261799742659, 2.8569700138728056, sqrt(3))
+    points <- c(points, -points[-1L])
+    height <- matrix(prior(as.vector(at + outer(sd, points))), length(at))
+    five <- drop(height %*% c(8 / 15, rep(c(.22207592200561264, .011257411327720689, 0), 2L)))
+    three <- drop(height %*% c(2 / 3, rep(c(0, 0, 1 / 6), 2L)))
+    if (all(is.finite(five) & five > 0 & abs(three - five) <= 1e-3 * five)) return(log(five))
+  }
   # Panels at a break have all nodes, the others a fifth of them. The rules
   # differ from those with half the nodes, which measure the error.
   rules <- lapply(c(max(2L, as.integer(nodes) %/% 5L), nodes), bt_gl_rule)
@@ -101,8 +111,7 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
 }
 
 # The posterior draws inherit every cusp of the prior at the null. The KDE
-# smooths it, so that the prior is averaged over the same window. A function
-# with an argument 'window' does so itself.
+# smooths it, so that the prior is averaged over the same window.
 bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL, continuous = NULL) {
   if (!is.null(continuous)) {
     if (!is.logical(continuous) || length(continuous) != length(x) || anyNA(continuous)) {
@@ -121,9 +130,7 @@ bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL, contin
   if (outside) .ordinate_error("The null value is outside the prior support.")
   if (method == "KDE") {
     window <- stats::bw.nrd0(x)
-    height <- if (is.function(prior) && "window" %in% names(formals(prior))) prior(at, window = window) else
-      bt_smoothed_density(prior, at, window, breaks = breaks)
-    ratio <- bt_reflect_kde(x, at, bw = window) / height
+    ratio <- bt_reflect_kde(x, at, bw = window) / bt_smoothed_density(prior, at, window, breaks = breaks)
   } else {
     if (inherits(prior, "bt_law") && at %in% c(prior$lower, prior$upper)) {
       .ordinate_error("The normal approximation does not hold at a bound of the prior.")

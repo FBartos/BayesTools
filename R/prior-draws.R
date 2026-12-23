@@ -51,44 +51,56 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
   list(values = take(values), gates = gates, points = take(points))
 }
 
-# A contrast of effects, the coefficients times their multipliers, in the draws
-# of a fit or in draws from the prior of a model. A constant in units of a
-# parameter varies with it, so that it does not belong to an atom.
-bt_effect_draws <- function(object, weights, conditional = TRUE, draws = 50000L) {
-  prior <- inherits(object, "bt_model")
-  if (!prior) .require_fit(object)
-  model <- if (prior) object else object$model
-  if (!is.numeric(weights) || !.valid_ids(names(weights)) || !all(names(weights) %in% names(model$priors)) ||
-      any(!is.finite(weights))) .model_stop("Use one weight per declared coefficient.")
-  if (!isTRUE(conditional) && !isFALSE(conditional)) .model_stop("Set 'conditional' to TRUE or FALSE.")
+# The posterior draws of a contrast of effects, which are the coefficients times
+# their multipliers. Coefficients with the same multiplier are added first,
+# because constants can cancel. The others move with a random multiplier and do
+# not belong to an atom.
+bt_effect_draws <- function(fit, weights, conditional = TRUE) {
+  .require_fit(fit)
+  model <- fit$model
+  if (!is.numeric(weights) || !.valid_ids(names(weights))) .model_stop("Use one weight per declared coefficient.")
+  row <- function(w) matrix(w, 1L, dimnames = list(NULL, names(weights)))
+  event <- bt_project(fit, row(weights), conditional)$event
   weights <- .fold_aliases(model, weights)
-  weights <- weights[weights != 0]
-  if (!length(weights)) .model_stop("The contrast is constant.", "BayesTools_linear_target_unavailable")
-  ids <- names(weights)
-  by <- lapply(ids, function(id) if (is.null(model$modifiers[[id]])) 1 else model$modifiers[[id]])
-  named <- vapply(by, is.character, NA)
-  used <- unique(c(ids, unlist(by[named])))
-  if (prior) {
-    sample <- bt_prior_draws(model, draws, used)
-    values <- sample$values
-    points <- sample$points
-    events <- sample$gates
-  } else {
-    block <- bt_samples(object$population, used)
-    values <- as.matrix(block)
-    points <- bt_sample_masks(block)$atom
-    events <- object$events
+  modifiers <- unname(model$modifiers[names(weights)])
+  numbers <- vapply(modifiers, is.numeric, NA)
+  weights[numbers] <- weights[numbers] * unlist(modifiers[numbers])
+  by <- vapply(modifiers, function(x) if (is.character(x)) if (x %in% names(model$aliases)) model$aliases[[x]] else x else "", "")
+  by[weights == 0] <- ""
+  keys <- setdiff(unique(by), "")
+  direct <- weights[intersect(keys, names(weights)[by == ""])]
+  weights[names(direct)] <- 0
+  n <- nrow(fit$events)
+  size <- abs(as.matrix(bt_samples(fit$population, names(weights))))
+  value <- numeric(n)
+  atom <- rep(TRUE, n)
+  for (key in c("", keys)) {
+    part <- ifelse(by == key, weights, 0)
+    own <- if (key %in% names(direct)) direct[[key]] else 0
+    used <- bt_project(fit, row(part))
+    x <- used$values[, 1L] + own
+    point <- used$atom[, 1L]
+    # Constants that cancel can leave a rounding error.
+    x[point & abs(x) <= 1e-12 * (drop(size %*% abs(part)) + abs(own))] <- 0
+    if (key != "") {
+      block <- bt_samples(fit$population, key)
+      times <- as.matrix(block)[, 1L]
+      x <- x * times
+      point <- ifelse(bt_sample_masks(block)$atom[, 1L], point | times == 0, point & x == 0)
+    }
+    value <- value + x
+    atom <- atom & point
   }
-  n <- nrow(values)
-  terms <- vapply(seq_along(ids), function(j) weights[[j]] * values[, ids[j]] * (if (named[j]) values[, by[[j]]] else by[[j]]), numeric(n))
-  terms <- matrix(terms, n)
-  moving <- terms * vapply(seq_along(ids), function(j) if (named[j]) !points[, by[[j]]] else logical(n), logical(n))
-  atom <- rowSums(!points[, ids, drop = FALSE]) == 0 & abs(rowSums(moving)) <= 1e-12 * rowSums(abs(moving))
-  contributors <- .linear_contributors(model, weights)
-  event <- if (conditional && length(contributors) && all(contributors %in% names(model$gates))) {
-    rowSums(events[, contributors, drop = FALSE]) > 0
-  } else rep(TRUE, n)
-  list(values = rowSums(terms), atom = atom, event = event)
+  list(values = value[event], atom = atom[event], event = event)
+}
+
+# Draws with every continuous coordinate at one quantile of its prior
+.hold_draws <- function(prior, model, p) {
+  for (j in seq_len(ncol(prior$values))) {
+    free <- !prior$points[, j]
+    if (any(free)) prior$values[free, j] <- bt_quantile(model$priors[[colnames(prior$values)[j]]], p[j])
+  }
+  prior$values
 }
 
 bt_program_law <- function(model, program, node, source, open = character(), scale = 1, draws = 50000L) {
@@ -121,27 +133,52 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   if (!all(open %in% colnames(prior$gates))) .model_stop("The quantity does not depend on all of these gates.")
   rows <- rowSums(!prior$gates[, open, drop = FALSE]) == 0
   if (sum(rows) < 2L) .model_stop("The gates are open together in fewer than two draws.")
-  at_source <- function(x) {
-    prior$values[, source] <- x
-    if (node == source) prior$values[, source] else bt_program_values(program, prior$values)[[node]]
+  owner <- function(ids) ifelse(ids %in% names(model$aliases), unname(model$aliases[ids]), ids)
+  same <- owner(colnames(prior$values)) == owner(source)
+  at_source <- function(x, values = prior$values) {
+    values[, same] <- x
+    if (node == source) return(values[, source])
+    tryCatch(bt_program_values(program, values)[[node]],
+             BayesTools_program_error = function(e) unavailable("The shares of '", source, "' are too small for double precision."))
   }
   multiple <- at_source(1)
   if (any(multiple < 0) || !all(vapply(c(1e-3, 2, 1e3), function(x) {
     isTRUE(all.equal(at_source(x) / x, multiple, tolerance = 1e-10))
   }, NA))) unavailable("The quantity is not a multiple of '", source, "'.")
-  if (length(gate)) multiple <- multiple * prior$gates[, gate]
+  # The multiples when every continuous coordinate has one value show which
+  # ones depend only on gates and points. The coordinates are at different
+  # quantiles, because equal ones could give equal shares.
+  spread <- .2 + .6 * (seq_along(prior$values[1L, ]) * .618) %% 1
+  typical <- vapply(list(spread, rev(1 - spread)), function(p) at_source(1, .hold_draws(prior, model, p)), multiple)
+  # If it is proportional to a power of the probability of a coordinate that is
+  # close to a bound, its inverse has a finite variance for powers up to 1 / 2.
+  power <- vapply(setdiff(others, names(Filter(function(x) identical(x$distribution, "point"), model$priors))), function(id) {
+    max(vapply(c(1, -1), function(side) {
+      near <- vapply(c(1e-4, 1e-6), function(p) {
+        at <- replace(spread, colnames(prior$values) == id, if (side == 1) p else 1 - p)
+        at_source(1, .hold_draws(prior, model, at))
+      }, multiple)
+      slope <- log(near[, 1L] / near[, 2L]) / log(100)
+      max(0, slope, na.rm = TRUE)
+    }, 0))
+  }, 0)
+  if (length(gate)) {
+    multiple <- multiple * prior$gates[, gate]
+    typical <- typical * prior$gates[, gate]
+  }
   multiple <- scale * multiple[rows]
-  # A closed gate makes the quantity zero. An open share can round to it.
-  closed <- multiple == 0 & rowSums(!prior$gates[rows, gates, drop = FALSE]) > 0
-  zero <- mean(closed)
-  tiny <- mean(multiple == 0 & !closed)
+  typical <- typical[rows, , drop = FALSE]
+  still <- abs(typical[, 1L] - typical[, 2L]) <= 1e-12 * typical[, 1L]
+  # Without the coordinate, the quantity is zero. A share can round to it.
+  zero <- mean(typical[, 1L] == 0)
+  tiny <- mean(multiple == 0 & typical[, 1L] > 0)
+  constant <- all(still)
+  still <- unique(scale * typical[still & typical[, 1L] > 0, 1L])
   multiple <- multiple[multiple > 0]
   n <- sum(rows)
-  # Multiples that do not vary among the draws of some gates
-  still <- unique(multiple[duplicated(multiple)])
-  # Where the density of the coordinate is zero or infinite at zero, that of its
-  # products depends on how close to zero the shares get.
-  resolved <- tiny == 0 && (is.finite(bt_log_density(law, 0)) || all(multiple %in% still))
+  # The density at zero is an average of inverse multiples. Where that of the
+  # coordinate is zero or infinite, it depends on the smallest shares.
+  resolved <- constant || (tiny == 0 && is.finite(bt_log_density(law, 0)) && all(power <= .51))
   structure(function(at) {
     parts <- vapply(at, function(x) {
       out <- if (length(multiple)) bt_law_probability(law, x / multiple) else list(density = 0, below = 0, above = 0)

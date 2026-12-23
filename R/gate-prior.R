@@ -270,12 +270,13 @@ bt_gate_sum <- function(prior, values, given = character(), offset = 0, nodes = 
 bt_gate_inclusion <- function(prior) {
   .gate_check(prior)
   total <- if (is.null(prior$total)) 1 else prior$reference[[prior$total]]
+  k <- length(prior$terms)
   p <- if (is.null(prior$stride)) prior$reference[prior$terms]*total else {
     mass <- .gate_open_cells(prior)*prior$size
     # The share of the open terms, or the state of every term
-    open <- if (prior$exchangeable) prior$states[, rep(1L, length(prior$terms)), drop = FALSE]/length(prior$terms) else prior$states
+    open <- if (prior$exchangeable) prior$states[, 1L, drop = FALSE]/k else prior$states
     # A gate that every configuration requires has probability one without rounding.
-    ifelse(colSums(open < 1 & mass > 0) == 0, total, colSums(open*mass))
+    rep_len(ifelse(colSums(open < 1 & mass > 0) == 0, total, colSums(open*mass)), k)
   }
   c(stats::setNames(p, prior$terms), if (!is.null(prior$total)) prior$reference[prior$total])
 }

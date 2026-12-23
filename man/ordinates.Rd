@@ -133,9 +133,9 @@ totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge gro
 and above the threshold, and the discrete probability at the threshold.
 \code{bt_effect_probability()} returns the same for the effects of coefficients whose
 priors have a \code{multiply_by} attribute, averaged over the prior of the multiplying
-parameter, which can be a part of the contrast as well. An infinite density, such as the density at zero of
-an effect in units of an SD with a half-Normal prior, raises a
-\code{BayesTools_linear_target_unavailable} error. The other functions describe the coefficients before the multiplication.
+parameter, which can be a part of the contrast as well. The density is missing where it can be infinite, such as
+that at zero of an effect in units of an SD with a half-Normal prior. The attribute \code{breaks} has the points
+where the density can have a jump or a cusp. The other functions describe the coefficients before the multiplication.
 \code{bt_linear_partition()} returns the \code{2 * length(thresholds) + 1} disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights, or a list with \code{continuous} and \code{atoms} when \code{separate_atoms = TRUE}.
 \code{bt_ordinate()} returns estimated ordinates, their logs, source IDs,
 mass, estimated precision and integration diagnostics. Clients must inspect

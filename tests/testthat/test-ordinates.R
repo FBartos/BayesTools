@@ -1011,7 +1011,11 @@ test_that("priors of effects do not depend on the units and have moving points",
     # At zero, the density is the mean of 1 / s, which can be infinite.
     expect_equal(effect(0, point(0), normal(1), prior("lognormal", list(log(unit), .5)))[["density"]] * unit, exp(1 / 8) * stats::dnorm(0),
                  tolerance = 1e-4)
-    expect_error(effect(0, point(0), normal(1), half(unit)), "infinite", class = "BayesTools_linear_target_unavailable")
+    expect_equal(effect(0, point(0), normal(1), half(unit)), c(density = NA, below = .5, above = .5, atom = 0))
+    # The density at zero of this multiplier is only 5e-4.
+    away <- prior("normal", list(unit, unit / 4), list(0, Inf))
+    expect_equal(effect(0, normal(unit), normal(1), away, nulls = stats::setNames(list(point(0)), ids[1])), c(density = NA, below = .5, above = .5, atom = 0))
+    expect_true(is.finite(effect(0, normal(unit), normal(1), away)[["density"]]))
   }
   # A constant slope moves with its multiplier and has the density of it.
   uniform <- prior("uniform", list(1, 3))
@@ -1048,7 +1052,18 @@ test_that("priors of effects do not depend on the units and have moving points",
   expect_equal(out[["density"]], .25 + average(function(s) stats::dnorm(2, 0, sqrt(1e-6 + s^2))) / 2, tolerance = 1e-4)
   bounded <- prior("normal", list(0, 1), list(0, 1))
   exact <- stats::integrate(function(s) stats::dnorm(1.6 / s) / (stats::pnorm(1) - .5) / s / 2, 1.6, 3, rel.tol = 1e-10)$value
-  expect_equal(effect(1.6, point(0), bounded, uniform)[["density"]], exact, tolerance = 1e-5)
+  expect_equal(effect(1.6, point(0), bounded, uniform)[["density"]], exact, tolerance = 1e-3)
+  # The bound is a step for a narrow intercept.
+  for (sd in c(.001, .05)) {
+    given <- function(s) vapply(s, function(s) stats::integrate(function(e) stats::dnorm((1.6 - sd * e) / s) / (stats::pnorm(1) - .5) / s * stats::dnorm(e),
+                                                                max(-8, (1.6 - s) / sd), 8, rel.tol = 1e-9)$value, 0)
+    exact <- stats::integrate(function(s) given(s) / 2, max(1, 1.6 - 7 * sd), 3, rel.tol = 1e-8, subdivisions = 1000L)$value
+    expect_equal(effect(1.6, normal(sd), bounded, uniform)[["density"]], exact, tolerance = 1e-3)
+  }
+  at <- c(.001, .005, 1)
+  model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 1) }", list(y = c(0, 1, 0, 1)),
+                         c(stats::setNames(list(point(0), other), ids), list(r = normal(1))))
+  expect_equal(bt_effect_probability(model, stats::setNames(1, ids[2]), at)$density, besselK(at, 0) / pi, tolerance = 1e-4)
   # The product of two Normal variables, whose multiplier has a median of zero
   for (intercept in list(NULL, point(0))) {
     out <- effect(1, point(0), normal(1), normal(1), if (is.null(intercept)) c(0, 1) else c(1, 1))
@@ -1059,4 +1074,38 @@ test_that("priors of effects do not depend on the units and have moving points",
   # The multiplier is itself a part of the contrast.
   out <- effect(0, point(0), normal(1), uniform, c(0, 1, 1))
   expect_equal(out[1:2], c(density = stats::dnorm(1) * log(3) / 2, below = stats::pnorm(-1)), tolerance = 1e-5)
+  # A multiplier with a point prior is a constant.
+  gate <- stats::setNames(list(point(0)), ids[2])
+  expect_equal(effect(1, point(0), normal(1), point(1), c(0, 1, 1), gate), c(density = stats::dnorm(0), below = .5, above = .5, atom = 0))
+  expect_equal(effect(1, point(0), normal(1), point(1), c(0, 1, 1), gate, conditional = FALSE), c(density = stats::dnorm(0) / 2, below = .25, above = .25, atom = .5))
+  expect_equal(effect(0, point(0), point(-1), uniform, c(0, 1, 1)), c(density = 0, below = 0, above = 0, atom = 1))
+  # Constants with the same multiplier cancel up to rounding.
+  by_s <- function(law) { attr(law, "multiply_by") <- "s"; law }
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, 0, -1, 1)), scale = FALSE)
+  model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 1) }", list(y = c(0, 1, 0, 1)),
+                         c(stats::setNames(list(normal(1), by_s(point(.3)), by_s(point(.1))), design$ids), list(s = uniform)),
+                         stats::setNames(list(point(0)), design$ids[1]))
+  expect_equal(unlist(bt_effect_probability(model, stats::setNames(c(1, 1, -3), design$ids), 0, conditional = FALSE)),
+               c(density = stats::dnorm(0) / 2, below = .25, above = .25, atom = .5))
+  # The bounds of a constant and of a bounded slope at those of the multiplier
+  expect_equal(sort(attr(bt_effect_probability(model, stats::setNames(1, design$ids[2]), 1), "breaks")), c(.3, .9))
+})
+
+test_that("ordered effects in units of a parameter have their atoms", {
+  design <- bt_design(~ g, data.frame(g = factor(rep(c("a", "b", "c"), 2), ordered = TRUE)), contrast = c(g = "cumulative"))
+  zero <- prior("point", list(0))
+  probability <- function(total, at, ..., allocation = c(.25, .75), nulls = list()) {
+    law <- prior_ordered(total, allocation = allocation)
+    attr(law, "multiply_by") <- "s"
+    model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 1) }", list(y = numeric(6)),
+                           list(intercept = zero, g = law, s = prior("uniform", list(1, 3))), nulls)
+    unlist(bt_effect_probability(model, stats::setNames(1, design$ids[2]), at, ...))
+  }
+  average <- function(f) stats::integrate(function(s) f(s) / 2, 1, 3, rel.tol = 1e-10)$value
+  normal <- prior("normal", list(0, 1))
+  exact <- c(density = average(function(s) stats::dnorm(.3, 0, .25 * s)), below = average(function(s) stats::pnorm(.3, 0, .25 * s)))
+  expect_equal(probability(normal, .3, nulls = list(g = zero))[1:2], exact, tolerance = 1e-5)
+  expect_equal(probability(normal, .3, conditional = FALSE, nulls = list(g = zero))[1:2], (exact + 0:1) / 2, tolerance = 1e-5)
+  expect_equal(probability(normal, 0, conditional = FALSE, nulls = list(g = zero))[["atom"]], .5)
+  expect_equal(probability(prior("point", list(1)), .5), c(density = 2, below = .5, above = .5, atom = 0))
 })

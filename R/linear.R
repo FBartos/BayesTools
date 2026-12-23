@@ -45,8 +45,22 @@
 }
 
 bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL) {
-  parts <- .linear_states(model, weights, conditional, event)
-  ordered <- .structured_limits(model, parts)
+  limits <- .linear_limits(model, .linear_states(model, weights, conditional, event))
+  lower <- limits[,1L]
+  upper <- limits[,2L]
+  i <- which(lower < upper)
+  i <- i[order(lower[i])]
+  if (!length(i)) .model_stop("There is no continuous component.")
+  if (length(i) > 1L && any(lower[i][-1L] > cummax(upper[i])[-length(i)])) {
+    .model_stop("A single kernel cannot represent this disconnected continuous support.")
+  }
+  c(min(lower[i]), max(upper[i]))
+}
+
+# The ends of every component of a contrast. Other weights of the same
+# coefficients give the ends of a part of it.
+.linear_limits <- function(model, parts, weights = parts$weights) {
+  ordered <- .structured_limits(model, replace(parts, "weights", list(weights[weights != 0])))
   # A point separated from a continuous component cannot extend its
   # support. Expand only active laws after applying the inclusion event.
   ids <- setdiff(names(parts$weights), ordered$ids)
@@ -60,23 +74,15 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
       bounds <- origin
       for (j in seq_along(ids)) {
         id <- ids[j]
+        if (weights[id] == 0) next
         law <- case$laws[[j]]
         support <- if (inherits(law,"structured_law")) model$structured$bounds[id,] else c(law$lower,law$upper)
-        bounds <- bounds + range(parts$weights[id] * support)
+        bounds <- bounds + range(weights[id] * support)
       }
       bounds
     }))
   })
-  limits <- do.call(rbind,intervals)
-  lower <- limits[,1L]
-  upper <- limits[,2L]
-  i <- which(lower < upper)
-  i <- i[order(lower[i])]
-  if (!length(i)) .model_stop("There is no continuous component.")
-  if (length(i) > 1L && any(lower[i][-1L] > cummax(upper[i])[-length(i)])) {
-    .model_stop("A single kernel cannot represent this disconnected continuous support.")
-  }
-  c(min(lower[i]), max(upper[i]))
+  do.call(rbind,intervals)
 }
 
 bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
