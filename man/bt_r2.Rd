@@ -21,7 +21,9 @@ bt_gate_mean(probability)
 \item{total}{Prior for total explained variance fraction. A point at one
 is inadmissible.}
 \item{concentration}{A positive scalar or positive vector named by term.}
-\item{share}{Prior for a share of the total budget.}
+\item{share}{Prior for the share of a term's part of the budget that its fixed
+effect has. The remainder belongs to its random effects. The normal and Laplace
+kernels allocate a part to each of them and do not use it.}
 \item{inclusion}{A probability or probability law, or a named list giving
 one per term. Use \code{NULL} to omit term inclusion settings.}
 \item{gate_action}{What happens to the share of an excluded term. With
@@ -31,9 +33,12 @@ total in proportion to their shares.}
 \item{total_inclusion}{Optional inclusion probability or probability law
 for the entire budget.}
 \item{kernel}{Coefficient kernel selected from \code{"exact"},
-\code{"normal"} and \code{"laplace"}.}
+\code{"normal"} and \code{"laplace"}. The coefficients of a term explain exactly
+its part of the variance, or each coefficient has a normal or Laplace prior with
+its own part as the prior variance (R2D2).}
 \item{dilution}{Nonnegative exponent for determinant dilution of the
-model prior. Zero leaves inclusion probabilities unmodified.}
+model prior. Zero leaves inclusion probabilities unmodified. The weight of a
+model is the determinant of the correlations of the predictors of its terms.}
 \item{law}{Active scalar, factor or structured law.}
 \item{probability}{A fixed probability or a scalar prior supported on
 the unit interval.}
@@ -43,5 +48,7 @@ the unit interval.}
 \seealso{\code{\link{bt_r2_budget}()} compiles a budget.}
 \examples{
 bt_r2(inclusion = list(x = .5, z = 1))
+# The defaults of R2D2() in brms
+bt_r2(concentration = .5, kernel = "normal")
 bt_gate(prior("normal", list(0, .5)), .3)
 }

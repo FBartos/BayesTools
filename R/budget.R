@@ -52,6 +52,9 @@ bt_r2 <- function(total = prior("beta", list(1,1)), concentration = 1,
   if (!is.character(kernel) || length(kernel) != 1L || !kernel %in% c("exact", "normal", "laplace")) {
     .law_error("Choose 'exact', 'normal' or 'laplace' for the variance kernel.")
   }
+  if (kernel != "exact" && !missing(share)) {
+    .law_error("The 'normal' and 'laplace' kernels allocate a part to every SD of random effects. Set their 'concentration' instead of 'share'.")
+  }
   structure(list(total = total, concentration = concentration, share = share,
                  inclusion = inclusion, gate_action = gate_action, total_inclusion = total_inclusion, kernel = kernel, dilution = dilution),
             class = "bt_r2")

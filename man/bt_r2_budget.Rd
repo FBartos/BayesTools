@@ -36,7 +36,9 @@ bt_r2_law(model, budget, leaves = seq_len(nrow(budget$leaves)),
 \item{terms}{inclusion probabilities of the terms with a fixed effect, named
 by the terms of the design. A term with probability zero keeps its share.}
 \item{blocks}{named list with the terms that have random slopes in each
-random-effect block. \code{"random_intercept"} denotes random intercepts.}
+random-effect block. \code{"random_intercept"} denotes random intercepts. A
+vector named by the terms gives the number of their SDs, which matters for the
+normal and Laplace kernels.}
 \item{weights}{optional observation weights of the predictors' variances. For
 \code{bt_r2_law()} and \code{bt_r2_atoms()}, the weights of a contrast of the
 coefficients of one term, named by the design.}
@@ -73,17 +75,28 @@ calculate prior laws.
 }
 \details{
 \code{budget$leaves} is a data frame with one row per leaf. \code{label},
-\code{unit} and \code{block} identify it, and \code{id} names its gate. The
+\code{term} and \code{block} identify it, and \code{id} names its gate. The
 derived quantity \code{amount} is the variance of the leaf when it is included,
 and \code{variance} is zero when it is excluded, both in units of the residual
 variance. The variance of a random slope divided by the mean square of its
 predictor is the squared SD of the slope.
+
+With the exact kernel, a Dirichlet law divides the budget among the terms, and
+\code{share} divides the part of a term between its fixed and random effects. With
+the normal and Laplace kernels, the Dirichlet law has one cell for each
+coefficient and for each SD of random effects, as in the R2D2M2 prior (Aguilar
+and \enc{Bürkner}{Buerkner}, 2023). The concentrations of random effects are then
+named by the labels of their leaves, for example \code{"x | g"}.
 
 A \code{share} fixed at zero or one leaves one part of a term without variance.
 This part is excluded from the model.
 
 A declaration with \code{gate_action = "redistribute"} divides the whole budget
 among the included leaves in proportion to their shares.
+
+\code{dilution} uses the columns of the regression. A model includes a term with
+its fixed effect, its random effects, or both. Random effects of terms outside of
+the regression do not change the weight of a model.
 
 To fit a model, call \code{bt_r2_budget()} and \code{bt_r2_coefficients()} for
 every term, bind the program with \code{\link{bt_regression}()}, and bind it again
@@ -115,6 +128,11 @@ the residual SD.
 
 Invalid declarations raise a \code{BayesTools_r2_error}, and valid ones without
 an implementation a \code{BayesTools_r2_unavailable}.
+}
+\references{
+Aguilar, J. E., & \enc{Bürkner}{Buerkner}, P.-C. (2023). Intuitive joint priors
+for Bayesian linear multilevel models: The R2D2M2 prior. \emph{Electronic Journal
+of Statistics, 17}(1), 1711--1767.
 }
 \seealso{\code{\link{bt_r2_probability}()}, \code{\link{bt_gate_prior}()}.}
 \examples{
