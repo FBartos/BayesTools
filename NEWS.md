@@ -19,6 +19,7 @@
 - Compute the realized R-squared of posterior draws under a `bt_r2()` budget with `bt_r2_draws()`.
 - Declare the correlation factor of random effects in a program with `bt_correlation_factor()`.
 - Compute Monte Carlo errors, effective sample sizes and R-hat of posterior draws with `bt_chain_stats()`.
+- Compute prior densities and probabilities of coefficients in units of another parameter with `bt_effect_probability()`.
 - Summarize the inclusion of gates and the models that a model-averaged fit visited with `bt_model_space()`.
 - Find coordinates that never moved during sampling with `bt_frozen()`.
 - Declare a shared inclusion rate, a gate that closes others or model weights for the gates of `bt_regression()` with `bt_gate_prior()`.

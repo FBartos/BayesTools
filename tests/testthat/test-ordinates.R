@@ -954,3 +954,32 @@ test_that("ordered-level prior ordinates refuse sub-ULP boundary/knot proximity 
     expect_equal(p_neg$below / ref_p, 1, tolerance = 1e-8)
   }
 })
+
+test_that("priors of effects average over the parameter that multiplies them", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, 0, -1, 1)), scale = FALSE)
+  unit <- function(law, by) { attr(law, "multiply_by") <- by; law }
+  normal <- function(sd) prior("normal", list(0, sd))
+  laws <- c(stats::setNames(list(normal(1), unit(normal(.5), "sigma"), unit(normal(.7), 2)), design$ids),
+            list(sigma = prior("lognormal", list(0, .5))))
+  model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws,
+                         stats::setNames(list(prior("point", list(0))), design$ids[2]))
+  sd <- function(s, open) sqrt(1 + open * (2 * .5 * s)^2 + (3 * 2 * .7)^2)
+  average <- function(f) stats::integrate(function(u) f(stats::qlnorm(u, 0, .5)), 0, 1, rel.tol = 1e-9)$value
+  weights <- stats::setNames(c(1, 2, 3), design$ids)
+  # Every model includes z, so that conditioning on a term changes nothing.
+  mix <- function(f) (average(function(s) f(sd(s, 1))) + f(sd(0, 0))) / 2
+  for (conditional in c(TRUE, FALSE)) {
+    out <- bt_effect_probability(model, weights, .6, conditional = conditional)
+    expect_equal(c(out$density, out$below), c(mix(function(v) stats::dnorm(.6, 0, v)), mix(function(v) stats::pnorm(.6, 0, v))),
+                 tolerance = 1e-5)
+    expect_equal(out$below + out$above, 1)
+  }
+  slope <- stats::setNames(1, design$ids[2])
+  out <- bt_effect_probability(model, slope, .3)
+  expect_equal(out$above, average(function(s) stats::pnorm(.3, 0, .5 * s, lower.tail = FALSE)), tolerance = 1e-5)
+  expect_equal(bt_effect_probability(model, slope, .3, conditional = FALSE)$above, out$above / 2)
+  # A numerical multiplier needs no average.
+  last <- stats::setNames(1, design$ids[3])
+  expect_equal(bt_effect_probability(model, last, 1)$below, stats::pnorm(1, 0, 1.4))
+  expect_error(bt_effect_probability(model, 1, 0), class = "bt_ordinate_error")
+})

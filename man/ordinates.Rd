@@ -4,6 +4,7 @@
 \alias{bt_density_control}
 \alias{bt_linear_probability}
 \alias{bt_linear_density}
+\alias{bt_effect_probability}
 \alias{bt_linear_partition}
 \alias{bt_law_probability}
 \alias{bt_linear_coordinates}
@@ -34,6 +35,8 @@ bt_linear_coordinates(model, weights)
 bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
 
 bt_linear_density(model, weights, at, conditional = TRUE, event = NULL)
+
+bt_effect_probability(model, weights, at, conditional = TRUE, nodes = 80L)
 
 bt_linear_partition(model, weights, thresholds, conditional = TRUE,
   event = NULL, separate_atoms = FALSE, eval_weights = NULL)
@@ -82,6 +85,7 @@ must correspond to \code{x} in order.}
 \item{conditional}{Restrict the prior to the inclusion event.}
 \item{event}{Name of the requested gate. By default resolve the union of
 the remaining nonzero groups.}
+\item{nodes}{Number of quadrature nodes for the prior of a multiplier.}
 \item{separate_atoms}{Logical flag. When \code{TRUE}, return continuous cell
 probabilities and discrete point-mass states separately.}
 \item{eval_weights}{Optional list of named weight vectors evaluated at each
@@ -127,6 +131,9 @@ their prior and null laws, groups and ordered unit declarations. Ordered
 totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
 \code{bt_law_probability()} accepts one or several thresholds for a single law. It, \code{bt_linear_probability()}, and vectorized \code{bt_linear_density()} return continuous density, probability below
 and above the threshold, and the discrete probability at the threshold.
+\code{bt_effect_probability()} returns the same for the effects of coefficients whose
+priors have a \code{multiply_by} attribute, averaged over the prior of the multiplying
+parameter. The other functions describe the coefficients before the multiplication.
 \code{bt_linear_partition()} returns the \code{2 * length(thresholds) + 1} disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights, or a list with \code{continuous} and \code{atoms} when \code{separate_atoms = TRUE}.
 \code{bt_ordinate()} returns estimated ordinates, their logs, source IDs,
 mass, estimated precision and integration diagnostics. Clients must inspect

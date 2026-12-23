@@ -292,3 +292,34 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
   if (separate_atoms) return(list(continuous = mass, atoms = atoms))
   mass
 }
+
+# The same for the effects of the coefficients, which are multiples of their
+# coordinates. One parameter, such as a residual SD, may multiply some of them.
+bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 80L) {
+  if (!is.numeric(weights) || !.valid_ids(names(weights))) .ordinate_error("Supply weights named by coefficients.")
+  if (!.draw_integer(nodes, 20L)) .ordinate_error("Use at least 20 quadrature nodes.")
+  modifiers <- model$modifiers[intersect(names(weights), names(model$modifiers))]
+  scaled <- vapply(modifiers, is.character, NA)
+  fixed <- names(modifiers)[!scaled]
+  weights[fixed] <- weights[fixed] * unlist(modifiers[fixed])
+  scaled <- names(modifiers)[scaled]
+  if (!length(scaled)) return(bt_linear_probability(model, weights, at, conditional))
+  source <- unique(unlist(modifiers[scaled]))
+  law <- if (length(source) == 1L && !source %in% names(model$gates)) model$priors[[source]]
+  if (!inherits(law, "bt_law") || inherits(law, "bt_mixture")) {
+    .model_stop("The effects need one multiplier with a prior of its own.", "BayesTools_linear_target_unavailable")
+  }
+  average <- function(nodes) {
+    rule <- bt_gl_rule(nodes)
+    values <- vapply(bt_quantile(law, rule$x), function(scale) {
+      weights[scaled] <- weights[scaled] * scale
+      unlist(bt_linear_probability(model, weights, at, conditional))
+    }, numeric(4))
+    drop(values %*% rule$w)
+  }
+  out <- average(nodes)
+  if (any(!is.finite(out)) || max(abs(out - average(nodes %/% 2L))) > 1e-5) {
+    .model_stop("The average over the prior of the multiplier did not resolve.", "BayesTools_linear_target_unavailable")
+  }
+  as.list(out)
+}
