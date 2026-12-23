@@ -58,7 +58,7 @@ bt_record(type, fields)
 \item{samplers}{Optional named list. Use \code{gates = TRUE} to refresh inactive priors and \code{blocks = TRUE} for directional slice sampling of grouped normal coefficients. A character vector \code{probabilities} requests exact Bernoulli transition probabilities by group. Supply \code{orbit} from \code{\link{bt_r2_orbit}} for a declared variance budget, or \code{gaussian} from \code{\link{bt_gaussian_sampler}} for a reduced Gaussian or binomial likelihood. Orders and groups are fixed at compilation.}
 \item{law}{Scalar prior law. The proposal scale is its interquartile range divided by that of a standard normal, or \code{NULL} for a fixed or indirect binding.}
 \item{sites}{Domain compiler records for the stochastic nodes claimed by each sampler group. Prefer the \code{samplers} argument of \code{bt_fit()} for ordinary use.}
-\item{gaussian, orbit, reduced}{Optional Gaussian design, R-squared budget or joint sampler declaration.}
+\item{orbit, reduced}{Optional R-squared budget or joint sampler declaration.}
 \item{namespace, modules, inactive_likelihood_invariant, branches}{Optional sampler namespace prefix (at most 32 ASCII bytes), required JAGS modules, whether inactive parameter redraws leave the likelihood invariant, and how many branch labels are declared.}
 \item{monitors}{Distinct valid JAGS node names to append to the model monitor list.}
 \item{grid, rules, min_acceptance}{Three proposal grid steps, the surrogate rule limit and the minimum per-direction adaptation acceptance.}
