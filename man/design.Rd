@@ -149,7 +149,7 @@ column vector \code{b}, the original-unit vector is
 \code{basis} to its coefficients. It adds the intercept and the lower-order terms
 that a formula such as \code{~ x:z} omits but the centering of its predictors
 induces, where \code{bt_basis()} has no result or an additional row. The fitted
-model keeps its coefficients.
+model keeps its coefficients. Data that do not reproduce the design are refused.
 }
 \examples{
 d <- data.frame(x = c(1, 3, 5, 7), g = factor(c("a", "b", "b", "a")))

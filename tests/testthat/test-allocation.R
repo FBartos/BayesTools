@@ -35,6 +35,20 @@ test_that("a mean-variance split keeps the average of the variances", {
   out <- allocated(random_variance_allocation("axes", "a", sd = half_normal, target = "sd_component", scale = "mean_variance"),
                    blocks = list(a = c("x", "y", "z")))
   expect_equal(rowMeans(out$variance("a")), out$draws[, "alloc1sd"]^2)
+  out <- allocated(random_variance_allocation("blocks", c("a", "b"), sd = half_normal, scale = "mean_variance"), blocks = list(a = "sd", b = "sd"))
+  expect_equal(drop(out$variance("a") + out$variance("b")) / 2, out$draws[, "alloc1sd"]^2)
+})
+
+test_that("the function of the root SDs is checked", {
+  split <- random_variance_allocation("root", c("a", "b"), sd = half_normal)
+  for (root in list(NULL, list(), list(node = c("s", "t")), list(node = "s + t"))) {
+    expect_error(bt_variance_allocation(bt_program(), split, list(a = "sd", b = "sd"), function(node, id) root), "name of its node",
+                 class = "BayesTools_allocation_error")
+  }
+  # The SD can come from elsewhere.
+  parts <- bt_variance_allocation(bt_program(), random_variance_allocation("root", c("a", "b")), list(a = "sd", b = "sd"),
+                                  function(node, id) list(node = "tau[1]"))
+  expect_setequal(names(parts), c("a", "b"))
 })
 
 test_that("gates remove or redistribute the variance of their components", {
@@ -58,7 +72,6 @@ test_that("allocations that do not form a tree are refused", {
     expect_error(allocated(..., blocks = blocks), message, class = "BayesTools_allocation_error")
   }
   root <- function(...) random_variance_allocation("root", ..., sd = half_normal)
-  refuse(random_variance_allocation("root", c("a", "b")), message = "Supply an SD")
   refuse(root(c("a", "c")), message = "Unknown allocation block")
   refuse(root(c("a", "b")), random_variance_allocation("other", c("a", "b"), sd = half_normal), message = "multiple owners")
   refuse(root(c("a", "b")), random_variance_allocation("sub", "a", parent = allocation_ref("root", "z"), inclusion = list(a = .5)),
@@ -67,7 +80,6 @@ test_that("allocations that do not form a tree are refused", {
   refuse(root(c("a", "b"), inclusion = list(z = .5)), message = "component labels")
   refuse(root("a"), message = "one-component")
   refuse(root(c("a", "b")), blocks = list(a = c("x", "y"), b = "sd"), message = "sd_component")
-  refuse(root(c("a", "b"), scale = "mean_variance"), message = "total_variance")
 })
 
 test_that("a seed applies to one expression", {

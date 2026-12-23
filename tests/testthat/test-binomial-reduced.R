@@ -100,6 +100,12 @@ test_that("the weights and effects of a binomial likelihood have starts", {
   # Other models may use the names of the data.
   plain <- bt_model("model { y ~ dbin(p, btTrials) }", list(y = 2, btTrials = 4), list(p = prior("beta", list(1, 1))))
   expect_null(.auxiliary_starts(plain, NULL))
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)), scale = FALSE)
+  normal <- prior("normal", list(0, 1))
+  reduced <- bt_regression(design, "z ~ dbin(p, btTrials)", list(z = 2, btTrials = 4),
+                           c(stats::setNames(list(normal, normal), design$ids), list(sigma = prior("lognormal", list(0, 1)), p = prior("beta", list(1, 1)))),
+                           gaussian = list(likelihood = bt_gaussian(design, c(.1, .4, -.3, .8))))
+  expect_null(.auxiliary_starts(reduced, NULL))
 })
 
 test_that("binomial likelihoods are checked", {

@@ -16,8 +16,11 @@ bt_model_space <- function(fit) {
   prior <- model$inclusion[gates]
   if (!is.null(joint)) prior[joint$gates] <- bt_gate_inclusion(joint)[joint$gates]
   n <- nrow(states)
-  # Draws that all agree bound the odds by their number.
-  against <- function(post, prior) pmin(pmax(post / (1 - post), 1 / (n - 1)), n - 1) / (prior / (1 - prior))
+  # Draws that all agree bound the odds by their number. There is nothing to
+  # compare when the prior excludes or requires a gate.
+  against <- function(post, prior) {
+    ifelse(prior > 0 & prior < 1 & n > 1L, pmin(pmax(post / (1 - post), 1 / (n - 1)), n - 1) / (prior / (1 - prior)), NA_real_)
+  }
   post <- colMeans(states)
 
   key <- do.call(paste0, lapply(seq_along(gates), function(j) states[, j] + 0L))

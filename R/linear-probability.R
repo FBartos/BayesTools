@@ -294,32 +294,65 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 }
 
 # The same for the effects of the coefficients, which are multiples of their
-# coordinates. One parameter, such as a residual SD, may multiply some of them.
-bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 80L) {
+# coordinates. One parameter, such as a residual SD, may multiply some of them
+# and be a part of the contrast itself.
+bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 10L) {
+  if (!inherits(model, "bt_model")) .model_stop("Expected a compiled model.")
   if (!is.numeric(weights) || !.valid_ids(names(weights))) .ordinate_error("Supply weights named by coefficients.")
-  if (!.draw_integer(nodes, 20L)) .ordinate_error("Use at least 20 quadrature nodes.")
+  if (!.draw_integer(nodes, 4L)) .ordinate_error("Use at least four quadrature nodes per panel.")
+  weights <- weights[weights != 0]
   modifiers <- model$modifiers[intersect(names(weights), names(model$modifiers))]
   scaled <- vapply(modifiers, is.character, NA)
   fixed <- names(modifiers)[!scaled]
   weights[fixed] <- weights[fixed] * unlist(modifiers[fixed])
   scaled <- names(modifiers)[scaled]
   if (!length(scaled)) return(bt_linear_probability(model, weights, at, conditional))
-  source <- unique(unlist(modifiers[scaled]))
+  source <- unique(vapply(modifiers[scaled], function(id) if (id %in% names(model$aliases)) model$aliases[[id]] else id, ""))
   law <- if (length(source) == 1L && !source %in% names(model$gates)) model$priors[[source]]
   if (!inherits(law, "bt_law") || inherits(law, "bt_mixture")) {
     .model_stop("The effects need one multiplier with a prior of its own.", "BayesTools_linear_target_unavailable")
   }
+  # The contrast is a sum of a part without and a part with the multiplier.
+  own <- names(weights) %in% scaled
+  parts <- rbind(ifelse(own, 0, weights), ifelse(own, weights, 0))
+  dimnames(parts) <- list(NULL, names(weights))
+  parts <- .fold_aliases(model, parts)
+  direct <- if (source %in% colnames(parts)) parts[1L, source] else 0
+  parts <- parts[, colnames(parts) != source, drop = FALSE]
+  if (direct != 0) conditional <- FALSE   # The multiplier is in every model.
+  given <- function(scale) {
+    now <- parts[1L, ] + scale * parts[2L, ]
+    unit <- max(abs(now))
+    far <- (at - direct * scale) / unit
+    # Convolutions do not resolve millions of units away, where nothing is left.
+    tryCatch(unlist(bt_linear_probability(model, now / unit, far, conditional)) * c(1 / unit, 1, 1, 1),
+             bt_ordinate_error = function(e) if (abs(far) < 1e6) stop(e) else c(0, far > 0, far < 0, 0))
+  }
+  if (law$distribution == "point") return(as.list(given(law$lower)))
+  # Constants move with the multiplier and have its density.
+  atoms <- bt_linear_partition(model, parts[1L, ] + bt_quantile(law, .5) * parts[2L, ], numeric(0), conditional, separate_atoms = TRUE)$atoms
+  chance <- vapply(atoms, `[[`, 0, "probability")
+  place <- vapply(atoms, function(atom) drop(parts[, names(atom$locations), drop = FALSE] %*% atom$locations), numeric(2))
+  place <- matrix(place, 2L) + c(0, direct)
+  out <- c(density = 0, below = 0, above = 0, atom = 0)
+  for (k in seq_along(chance)) out <- out + chance[k] * unlist(bt_law_probability(law, at, place[2L, k], place[1L, k]))
+  if (sum(chance) > 1 - 1e-12) return(as.list(out))
   average <- function(nodes) {
     rule <- bt_gl_rule(nodes)
-    values <- vapply(bt_quantile(law, rule$x), function(scale) {
-      weights[scaled] <- weights[scaled] * scale
-      unlist(bt_linear_probability(model, weights, at, conditional))
+    tail <- c(0, 1e-10, 1e-8, 1e-6, 1e-4, 1e-3, .01, .05, .2)
+    edges <- c(tail, .5, rev(1 - tail))
+    u <- as.vector(edges[-length(edges)] + outer(diff(edges), rule$x))
+    values <- vapply(bt_quantile(law, u), function(scale) {
+      points <- place[1L, ] + scale * place[2L, ]
+      given(scale) - c(0, sum(chance[points < at]), sum(chance[points > at]), sum(chance[points == at]))
     }, numeric(4))
-    drop(values %*% rule$w)
+    drop(values %*% as.vector(outer(diff(edges), rule$w)))
   }
-  out <- average(nodes)
-  if (any(!is.finite(out)) || max(abs(out - average(nodes %/% 2L))) > 1e-5) {
-    .model_stop("The average over the prior of the multiplier did not resolve.", "BayesTools_linear_target_unavailable")
+  fine <- average(nodes)
+  # The error is relative, so that it does not depend on the units.
+  if (any(!is.finite(fine)) || any(abs(fine - average(nodes %/% 2L)) > 1e-3 * abs(out + fine))) {
+    .model_stop("The average over the prior of the multiplier did not resolve. The density can be infinite at this point.",
+                "BayesTools_linear_target_unavailable")
   }
-  as.list(out)
+  as.list(out + fine)
 }

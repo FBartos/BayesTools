@@ -106,8 +106,8 @@
 
 # The scales of every coefficient of a shrinkage group that have mass near
 # zero. The density of a contrast is infinite at its origin when all of its
-# terms share one of them. For a g prior, whose scale is the root of g, the
-# average of the conditional densities has no finite variance there.
+# terms share one of them. For a g prior, whose scale is the root of g, it is
+# infinite only when the prior density of g is.
 .singular_scales <- function(model) {
   plan <- model$structured
   out <- list(closed = list(), open = list())
@@ -224,6 +224,10 @@
     multiplier[, id] <- if (is.character(m)) draws[, m] else m
   }
   prior <- .conditional_priors(model, draws, fit$events, single)
+  # The likelihood does not depend on a coefficient that is multiplied by zero.
+  for (side in names(prior$laws)) for (id in names(prior$laws[[side]])) {
+    prior$precision[multiplier[, id] == 0, id, side] <- 1
+  }
   theta <- draws[, ids, drop = FALSE]
   if (!is.null(fixed)) {
     theta[, colnames(fixed)] <- fixed
@@ -261,7 +265,7 @@
   flat <- lapply(seq_len(count), function(i) {
     id <- ids[weights[, i] != 0]
     own <- if (length(id) == 1L && states[id, i] >= 0L) prior$laws[[states[id, i] + 1L]][[id]]
-    if (!is.null(own)) list(law = own, weight = weights[id, i])
+    if (!is.null(own)) list(law = own, weight = weights[id, i], idle = multiplier[, id] == 0)
   })
   singular <- .singular_scales(model)
   pole <- vapply(seq_len(count), function(i) {
@@ -275,7 +279,8 @@
   mass <- function(nodes) lapply(seq_len(count), function(i) {
     own <- flat[[i]]
     if (is.null(own)) return(NULL)
-    .log_smoothed_density(own$law, mean[, i] / own$weight, width[, i] / abs(own$weight), nodes)
+    out <- .log_smoothed_density(own$law, mean[, i] / own$weight, width[, i] / abs(own$weight), nodes)
+    ifelse(own$idle, -.5 * log(2 * pi), out)
   })
   list(covered = covered, mean = mean, sd = width, flat = flat, pole = pole, evaluate = function(nodes) {
     own <- mass(nodes)
@@ -343,13 +348,12 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
       .gaussian_unavailable("The conditional density needs normal, t or Laplace priors, or a single coefficient.")
     }
     if (!any(laws$sd[, event] > 0)) .gaussian_unavailable("The contrast is constant.")
-    if (any(at %in% laws$pole[event])) .ordinate_error("The posterior density can be infinite at this point.")
     density <- function(i, value, mass) {
       if (is.null(mass)) return(ifelse(laws$sd[, i] > 0, stats::dnorm(value, laws$mean[, i], laws$sd[, i]), 0))
       own <- laws$flat[[i]]
       z <- value / own$weight
-      exp(bt_log_density(own$law, z) + stats::dnorm(z, laws$mean[, i] / own$weight, laws$sd[, i] / abs(own$weight), log = TRUE) -
-            mass) / abs(own$weight)
+      update <- stats::dnorm(z, laws$mean[, i] / own$weight, laws$sd[, i] / abs(own$weight), log = TRUE) - mass
+      exp(bt_log_density(own$law, z) + ifelse(own$idle, 0, update)) / abs(own$weight)
     }
     estimate <- function(nodes) {
       now <- laws$evaluate(nodes)
@@ -361,6 +365,10 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
       # The probability of the event can be tiny and cancels from the density.
       scale <- max(log_p[, event])
       if (scale == -Inf) .ordinate_error("The terms of this contrast have no posterior probability.")
+      poles <- laws$pole[event & apply(log_p > -Inf, 2L, any)]
+      if (any(abs(outer(at, poles, "-")) <= 1e-12 * abs(at), na.rm = TRUE)) {
+        .ordinate_error("The posterior density can be infinite at this point.")
+      }
       p <- exp(log_p - scale)
       height <- vapply(at, function(value) {
         rowSums(do.call(cbind, lapply(which(event), function(i) p[, i] * ifelse(p[, i] > 0, density(i, value, now$mass[[i]]), 0))))

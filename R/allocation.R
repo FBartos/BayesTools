@@ -40,8 +40,11 @@ bt_variance_allocation <- function(program, allocations, blocks, root) {
     visited <<- c(visited, node$name)
     prefix <- paste0("alloc", length(visited))
     if (is.null(parent)) {
-      if (is.null(node$sd) && is.null(node$sd_source)) .allocation_stop("Supply an SD for ", node$name, ".")
       parent <- root(node, paste0(prefix, "sd"))
+      if (!is.list(parent) || !is.character(parent$node) || length(parent$node) != 1L ||
+          !grepl("^[[:alpha:]][[:alnum:]_.]*(\\[[0-9, ]+\\])?$", parent$node)) {
+        .allocation_stop("Supply an SD for ", node$name, ". The function of the root SDs returns a list with the name of its node.")
+      }
       path <- as.character(parent$path)
       parent$path <- NULL
     }
@@ -58,7 +61,7 @@ bt_variance_allocation <- function(program, allocations, blocks, root) {
       axes <- blocks[[terms[[1L]]]]
       children <- unique(axes)
       if (length(children) < 2L) .allocation_stop("An SD-component split needs at least two SDs.")
-    } else if (node$scale != "total_variance") .allocation_stop("Use total_variance for an allocation across blocks.")
+    }
     if (anyNA(children) || any(!nzchar(children)) || anyDuplicated(children)) .allocation_stop("Name each allocation child once.")
     inclusion <- node$inclusion
     if (!is.null(inclusion) && (!is.list(inclusion) || !length(inclusion) || is.null(names(inclusion)) ||

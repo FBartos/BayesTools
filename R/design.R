@@ -430,7 +430,7 @@ bt_original_design <- function(design, data) {
   }
   original <- build(source$formula, FALSE)
   if (nrow(original$matrix) != nrow(design$matrix) ||
-      !isTRUE(all.equal(original$means[names(design$means)], design$means, tolerance = 1e-10))) {
+      !isTRUE(all.equal(unname(original$matrix %*% basis), unname(design$matrix), tolerance = 1e-8))) {
     .design_stop("Supply the training data of the design.")
   }
   list(design = original, basis = basis)

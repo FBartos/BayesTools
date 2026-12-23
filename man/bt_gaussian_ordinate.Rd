@@ -75,7 +75,8 @@ infinite, such as the zero of a single coefficient with a horseshoe prior.
 \code{bt_gaussian_inclusion()} returns a data frame with the \code{gate} of every term
 that it covers, its posterior \code{log_odds}, the relative Monte Carlo error of the
 odds \code{relative_mcse}, the error of the quadrature \code{quadrature_change} of the
-log odds, and \code{max_weight_share}. The odds are missing when no draw could change the
+log odds, and \code{max_weight_share}. They compare the own gate of the term, also in draws
+where the total of a \code{\link{bt_gate_prior}()} is closed. The odds are missing when no draw could change the
 state of the term, such as the only term of a prior that requires one.
 }
 \seealso{\code{\link{bt_ordinate}()} for other conditional densities.}

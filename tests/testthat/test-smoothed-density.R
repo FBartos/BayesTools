@@ -35,9 +35,13 @@ test_that("the components of a mixture are smoothed separately", {
   exact <- .9 * stats::dnorm(at, .5, sqrt(1.0625)) + .1 * stats::dnorm(at, 0, sqrt(.0626))
   expect_equal(bt_smoothed_density(bt_mixture(parts), at, .25), exact, tolerance = 1e-10)
   expect_error(bt_smoothed_density(bt_mixture(list(parts[[1]], prior("point", list(0)))), 0, .25), "point mass", class = "bt_ordinate_error")
+  expect_error(bt_smoothed_density(prior("point", list(0)), 0, .25), "point mass", class = "bt_ordinate_error")
   # The cusp of a Laplace prior is known, and half of the nodes give another result.
   laplace <- prior("laplace", list(0, 1))
   expect_equal(bt_smoothed_density(laplace, 0, .4), exp(.08) * stats::pnorm(-.4), tolerance = 1e-7)
+  cut <- prior("laplace", list(0, 1), list(-.01, Inf))
+  part <- function(from, to) stats::integrate(function(x) exp(bt_log_density(cut, x)) * stats::dnorm(x, 0, .2), from, to, rel.tol = 1e-12)$value
+  expect_lt(abs(bt_smoothed_density(cut, 0, .2) / (part(-.01, 0) + part(0, 1) + part(1, 3)) - 1), 1e-8)
   # A break outside of the support changes nothing.
   above <- prior("normal", list(0, 1), list(1, Inf))
   expect_identical(.log_smoothed_density(above, -5, .1, breaks = c(-10, 0)), .log_smoothed_density(above, -5, .1))
@@ -111,11 +115,13 @@ test_that("a null value far from the draws is reported", {
 test_that("declared priors with a pole at a bound are integrated", {
   # In v = x^a the prior x^(a - 1) has no pole.
   average <- function(f, a, to) stats::integrate(function(v) f(v^(1 / a)) / a, 0, to^a, rel.tol = 1e-10, subdivisions = 2000L)$value
-  for (a in c(.2, .3, .5, .9)) for (at in c(.05, .1, .5)) for (sd in c(.05, .1)) {
+  for (a in c(.1, .2, .3, .5, .9)) for (at in c(.05, .1, .5)) for (sd in c(.05, .1)) {
     exact <- average(function(x) exp(-x) * stats::dnorm(x, at, sd), a, 8) / gamma(a)
-    expect_lt(abs(bt_smoothed_density(prior("gamma", list(a, 1)), at, sd) / exact - 1), 1e-5)
-    # A small shape has mass within the rounding of the upper bound.
+    expect_lt(abs(bt_smoothed_density(prior("gamma", list(a, 1)), at, sd) / exact - 1), if (a < .5) 2e-4 else 1e-5)
     exact <- average(function(x) (1 - x)^(a - 1) * (stats::dnorm(x, at, sd) + stats::dnorm(x, 1 - at, sd)), a, .5) / beta(a, a)
-    expect_lt(abs(bt_smoothed_density(prior("beta", list(a, a)), at, sd) / exact - 1), if (a < .5) 1e-3 else 1e-5)
+    expect_lt(abs(bt_smoothed_density(prior("beta", list(a, a)), at, sd) / exact - 1), if (a < .5) 2e-4 else 1e-5)
+    # The two poles have equal accuracy.
+    expect_equal(bt_smoothed_density(prior("beta", list(a, 2)), at, sd), bt_smoothed_density(prior("beta", list(2, a)), 1 - at, sd),
+                 tolerance = 1e-5)
   }
 })

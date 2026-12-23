@@ -13,7 +13,7 @@ bt_variance_allocation(program, allocations, blocks, root)
 labels of the SDs of its coefficients. Coefficients with one label share their SD.}
 \item{root}{function of a declaration without a parent and of a free coordinate name.
 It adds the SD that the declaration divides to the program and returns a list with its
-\code{node}, optionally \code{relative}, the SD in units of another parameter, and
+\code{node}, the name of a node, optionally \code{relative}, the SD in units of another parameter, and
 \code{path}, the labels of the gates that it depends on. All parts of this SD keep any
 other elements of the list.}
 }

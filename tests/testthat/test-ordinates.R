@@ -982,4 +982,59 @@ test_that("priors of effects average over the parameter that multiplies them", {
   last <- stats::setNames(1, design$ids[3])
   expect_equal(bt_effect_probability(model, last, 1)$below, stats::pnorm(1, 0, 1.4))
   expect_error(bt_effect_probability(model, 1, 0), class = "bt_ordinate_error")
+  expect_error(bt_effect_probability(1, slope, 0), "compiled model", class = "bt_error")
+  # An unused coefficient has no influence.
+  expect_equal(bt_effect_probability(model, c(slope, stats::setNames(0, design$ids[1])), .3), out)
+})
+
+test_that("priors of effects do not depend on the units and have moving points", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)), scale = FALSE)
+  ids <- design$ids
+  effect <- function(at, intercept, slope, scale, weights = c(1, 1), nulls = list(), ...) {
+    attr(slope, "multiply_by") <- "s"
+    model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 1) }", list(y = c(0, 1, 0, 1)),
+                           c(stats::setNames(list(intercept, slope), ids), list(s = scale)), nulls)
+    names(weights) <- c(ids, "s")[seq_along(weights)]
+    unlist(bt_effect_probability(model, weights, at, ...))
+  }
+  normal <- function(sd) prior("normal", list(0, sd))
+  point <- function(x) prior("point", list(x))
+  half <- function(sd) prior("normal", list(0, sd), list(0, Inf))
+  for (unit in c(1e-3, 1, 1e4)) {
+    # The far tail, by integration over the residual SD
+    exact <- vapply(list(stats::dnorm, function(x, m, s) stats::pnorm(x, m, s, lower.tail = FALSE)), function(f) {
+      stats::integrate(function(s) f(10, 0, sqrt(1 + s^2)) * 2 * stats::dnorm(s), 0, 12, rel.tol = 1e-10)$value
+    }, 0)
+    out <- effect(10 * unit, normal(unit), normal(1), half(unit))
+    expect_equal(out[["density"]] * unit / exact[1], 1, tolerance = 1e-4)
+    expect_equal(out[["above"]] / exact[2], 1, tolerance = 1e-4)
+    # At zero, the density is the mean of 1 / s, which can be infinite.
+    expect_equal(effect(0, point(0), normal(1), prior("lognormal", list(log(unit), .5)))[["density"]] * unit, exp(1 / 8) * stats::dnorm(0),
+                 tolerance = 1e-4)
+    expect_error(effect(0, point(0), normal(1), half(unit)), "infinite", class = "BayesTools_linear_target_unavailable")
+  }
+  # A constant slope moves with its multiplier and has the density of it.
+  uniform <- prior("uniform", list(1, 3))
+  expect_equal(effect(2, point(0), point(1), uniform), c(density = .5, below = .5, above = .5, atom = 0))
+  both <- bt_mixture(list(prior("normal", list(0, 1), prior_weights = .5), prior("point", list(1), prior_weights = .5)))
+  average <- function(f) stats::integrate(function(s) f(s) / 2, 1, 3, rel.tol = 1e-10)$value
+  expect_equal(effect(2.5, point(0), both, uniform)[1:3],
+               c(density = .25 + average(function(s) stats::dnorm(2.5, 0, s)) / 2, below = .375 + average(function(s) stats::pnorm(2.5, 0, s)) / 2,
+                 above = .125 + average(function(s) stats::pnorm(-2.5, 0, s)) / 2), tolerance = 1e-5)
+  gated <- effect(2, point(0), point(1), uniform, nulls = stats::setNames(list(point(0)), ids[2]), conditional = FALSE)
+  expect_equal(gated, c(density = .25, below = .75, above = .25, atom = 0))
+  # Two t priors with the same multiplier
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, 0, -1, 1)), scale = FALSE)
+  t3 <- prior("t", list(0, 1, 3))
+  attr(t3, "multiply_by") <- "s"
+  model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 1) }", list(y = c(0, 1, 0, 1)),
+                         c(stats::setNames(list(point(0), t3, t3), design$ids), list(s = half(1))))
+  out <- unlist(bt_effect_probability(model, stats::setNames(c(1, 1), design$ids[2:3]), 1.5))
+  set.seed(1)
+  draws <- abs(stats::rnorm(4e5)) * (stats::rt(4e5, 3) + stats::rt(4e5, 3))
+  expect_lt(abs(mean(draws > 1.5) - out[["above"]]), 4.5 * sqrt(out[["above"]] / 4e5))
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)), scale = FALSE)
+  # The multiplier is itself a part of the contrast.
+  out <- effect(0, point(0), normal(1), uniform, c(0, 1, 1))
+  expect_equal(out[1:2], c(density = stats::dnorm(1) * log(3) / 2, below = stats::pnorm(-1)), tolerance = 1e-5)
 })

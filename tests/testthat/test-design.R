@@ -138,7 +138,12 @@ test_that("the original design completes the lower-order terms of shifted intera
                    c("mu_intercept", "mu_z", "mu_x", "mu_z__xXx__x"))
   d <- bt_design(~ x * z, dat)
   expect_identical(bt_original_design(d, dat)$basis, bt_basis(d))
-  expect_error(bt_original_design(d, dat[-1, ]), "training data", class = "BayesTools_design_input")
+  other <- function(f) { dat$g <- f; dat }
+  factors <- bt_design(~ x:g, dat)
+  for (wrong in list(dat[-1, ], dat[20:1, ], transform(dat, x = 2 * x - mean(x)))) {
+    expect_error(bt_original_design(d, wrong), "training data", class = "BayesTools_design_input")
+  }
+  expect_error(bt_original_design(factors, other(factor(dat$g, letters[4:1]))), "training data", class = "BayesTools_design_input")
   expect_error(bt_original_design(bt_design(~ x, dat, formula_parsing = "R"), dat), class = "BayesTools_design_basis_unavailable")
 })
 

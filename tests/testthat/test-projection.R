@@ -10,6 +10,8 @@ test_that("a level comparison resolves its own population before evaluating the 
   fit <- bt_fit(m, chains = 2L, sample = 500L, adapt = 500L, burnin = 250L, seed = 41L)
   result <- bt_test(fit, diff, "=")
   expect_identical(result$event, unname(fit$events[, "b"]))
+  draws <- -2 * as.matrix(fit$population)[result$event, "b"]
+  expect_equal(result$log_bf, -log(bt_density_ratio(draws, 0, prior("normal", list(0, .5)))))
   expect_error(bt_test(fit, diff, "=", conditional = FALSE), class = "BayesTools_linear_target_unavailable")
   expect_error(bt_project(fit, rbind(c(a=1,b=0),c(a=0,b=1)), conditional=TRUE), class="bt_invalid_model")
   expect_error(fit$source <- "changed")

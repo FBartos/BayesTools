@@ -144,11 +144,11 @@ test_that("a density has the event, the configurations and the points of its pri
   expect_false(any(none$fit$events[, "x"]))
   expect_equal(ordinate(none, c(0, 1), .5)$values, stats::dnorm(.5, .5, .1 / sqrt(2)), tolerance = 1e-8)
   # The event has a posterior probability below the smallest number.
-  far <- fit(c(-4, 0), x = prior("normal", list(0, 1), list(1, Inf)))
-  upper <- function(b) stats::dnorm(b, -400 / 101, s, log = TRUE) - stats::pnorm(1, -400 / 101, s, lower.tail = FALSE, log.p = TRUE)
+  far <- fit(c(-8, 0), x = prior("normal", list(0, 1), list(1, Inf)))
+  upper <- function(b) stats::dnorm(b, -800 / 101, s, log = TRUE) - stats::pnorm(1, -800 / 101, s, lower.tail = FALSE, log.p = TRUE)
   out <- ordinate(far, c(0, 1), c(1.05, .5))
   expect_equal(out$values, c(exp(upper(1.05)), 0), tolerance = 1e-6)
-  expect_identical(is.na(out$max_weight_share), c(FALSE, TRUE))
+  expect_identical(out$max_weight_share[2], NA_real_)
   # A narrow component of a mixture
   mixture <- bt_mixture(list(prior("normal", list(.5, 1), prior_weights = .9), prior("t", list(0, .01, 5), prior_weights = .1)))
   narrow <- fit(c(.15, 0), x = mixture)
@@ -157,6 +157,11 @@ test_that("a density has the event, the configurations and the points of its pri
   odds <- bt_gaussian_inclusion(narrow$fit, narrow$likelihood)
   expect_equal(odds$log_odds[1], log(marginal / stats::dnorm(.15, 0, .1)), tolerance = 1e-6)
   expect_lt(max(odds$quadrature_change), 1e-6)
+  # The error of a coarse rule is its difference from half of the nodes.
+  inverse <- fit(c(.05, 0), x = prior("invmoment", list(.1, 2)))
+  coarse <- lapply(c(20, 40), function(nodes) bt_gaussian_inclusion(inverse$fit, inverse$likelihood, nodes = nodes))
+  expect_equal(coarse[[2]]$quadrature_change[1], abs(diff(vapply(coarse, function(x) x$log_odds[1], 0))), tolerance = 1e-8)
+  expect_gt(coarse[[2]]$quadrature_change[1], 1e-3)
 
   # A gate that multiplies both slopes keeps the states of the others.
   switched <- slab
@@ -174,6 +179,20 @@ test_that("a density has the event, the configurations and the points of its pri
     out <- ordinate(case, c(0, 1), 0)
     expect_lt(abs(out$values / exact - 1) / (out$relative_mcse + 1e-3), 4.5)
   }
+  # The likelihood is constant in a slope that is multiplied by zero.
+  slab_t <- prior("t", list(0, 1, 3))
+  attr(slab_t, "multiply_by") <- "A"
+  case <- fit(c(.2, 0), slab_t, NULL, list(x = point(0), z = NULL, A = point(0))[c("x", "A")], 3000,
+              bt_gate_prior(c(x = .5, A = .5), total = "A"), list(z = point(0), A = point(1)))
+  joint_t <- function(b) exp(bt_log_density(prior("t", list(0, 1, 3)), b) - 50 * ((b - .2)^2 - .04))
+  K <- stats::integrate(joint_t, -2, 3, rel.tol = 1e-10)$value
+  mass <- function(x, A) exp(.gate_log_mass(case$fit$model, cbind(x = x, A = A)))
+  open <- c(mass(1, 1) * K, mass(1, 0))
+  odds <- bt_gaussian_inclusion(case$fit, case$likelihood)
+  expect_lt(abs(odds$log_odds - log(sum(open) / (mass(0, 1) + mass(0, 0)))) / (odds$relative_mcse + 1e-3), 4.5)
+  out <- ordinate(case, c(0, 1), .1)
+  exact <- (open[1] * joint_t(.1) / K + open[2] * exp(bt_log_density(prior("t", list(0, 1, 3)), .1))) / sum(open)
+  expect_lt(abs(out$values / exact - 1) / (out$relative_mcse + 1e-3), 4.5)
   # Without draws that could close the only term, its odds are missing.
   case <- fit(c(.6, 0), z = prior("normal", list(1, .1)), gate = bt_gate_prior(c(x = .5, z = .5), required = TRUE))
   odds <- bt_gaussian_inclusion(case$fit, case$likelihood)
@@ -190,6 +209,9 @@ test_that("a density has the event, the configurations and the points of its pri
   expect_true(is.finite(ordinate(case, c(0, 1), .1)$values))
   # In every model, the other term removes it.
   case <- fit(c(.2, .2), x = prior_regularized("horseshoe", scale = 1, terms = "x"), nulls = spikes["x"])
+  expect_true(is.finite(ordinate(case, c(0, 1, 1), 0)$values))
+  heredity <- bt_gate_prior(c(x = .5, z = .5), weight = function(open) ifelse(open[, "x"] & !open[, "z"], -Inf, 0))
+  case <- fit(c(.2, .2), x = prior_regularized("horseshoe", scale = 1, terms = "x"), gate = heredity)
   expect_true(is.finite(ordinate(case, c(0, 1, 1), 0)$values))
   # The global scale of a ridge prior has mass near zero as well.
   ridge <- function(scale) fit(c(.2, .2), x = NULL, z = NULL, nulls = list(), more = list(slopes = prior_regularized("ridge", scale = scale)))

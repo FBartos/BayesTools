@@ -38,7 +38,7 @@
   } else if (is.null(event)) {
     rowSums(open[, contributors, drop = FALSE]) > 0
   } else open[, event]
-  if (!any(keep)) .model_stop("The contrast has no eligible prior population.")
+  if (!any(probability[keep] > 0)) .model_stop("The contrast has no eligible prior population.")
   open <- open[keep, , drop = FALSE]
   probability <- probability[keep] / sum(probability[keep])
   list(weights = weights, groups = groups, open = open, probability = probability)
@@ -129,7 +129,8 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
     if (!is.finite(bandwidth) || bandwidth <= 0 || !is.finite(stats::sd(x)) || stats::sd(x) == 0) {
       .model_stop("Constant draws cannot estimate a continuous density.")
     }
-    prior <- sum(law$probability * stats::dnorm(threshold, law$mean, law$sd))
+    # Both densities are averages over the same window, see bt_density_ratio().
+    prior <- sum(law$probability * stats::dnorm(threshold, law$mean, sqrt(law$sd^2 + bandwidth^2)))
     posterior <- bt_reflect_kde(x, threshold, bw = bandwidth)
     if (min(prior, posterior) <= 0) .model_stop("Insufficient density at the requested null.")
     log_bf <- log(prior) - log(posterior)

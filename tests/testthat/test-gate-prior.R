@@ -140,6 +140,31 @@ test_that("a model space counts the models of the draws", {
   expect_equal(space$models$prior_prob, .75)
   expect_equal(space$n_models, 2)
   expect_error(bt_model_space(1), class = "bt_error")
+  # The prior excludes z and requires x.
+  joint <- bt_gate_prior(c(x = .5, z = .5), weight = function(open) ifelse(open[, "x"] & !open[, "z"], 0, -Inf))
+  space <- .model_space(list(inclusion = c(x = .5, z = .5), gate_prior = joint), cbind(x = rep(TRUE, 3), z = FALSE))
+  expect_equal(space$gates$prior_prob, c(1, 0))
+  expect_identical(c(space$gates$inclusion_BF, space$models$inclusion_BF), rep(NA_real_, 3))
+})
+
+test_that("the model space of a fit has the probabilities of its gates", {
+  skip_if_not_installed("rjags")
+  normal <- prior("normal", list(0, 1))
+  zero <- prior("point", list(0))
+  design <- bt_design(~ 0 + x + z, data.frame(x = c(1, 0), z = c(1, 0)), scale = FALSE)
+  ids <- design$ids
+  joint <- bt_gate_prior(c(x = .5, z = .5), weight = function(open) ifelse(open[, "z"], -Inf, 0))
+  model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 1) }", list(y = c(1, 0)), stats::setNames(list(normal, normal), ids),
+                         stats::setNames(list(zero, zero), ids), gate_prior = joint)
+  space <- bt_model_space(bt_fit(model, chains = 2, sample = 4000, burnin = 200, adapt = 200, seed = 1))
+  odds <- stats::dnorm(1, 0, sqrt(2)) / stats::dnorm(1)
+  expect_equal(space$gates$post_prob, c(odds / (1 + odds), 0), tolerance = .03)
+  expect_equal(space$gates$inclusion_BF, c(odds, NA), tolerance = .06)
+  expect_equal(space$n_models, 2)
+  # No model has the only term of this contrast.
+  expect_error(bt_linear_probability(model, stats::setNames(1, ids[2]), 0), "no eligible prior population", class = "bt_error")
+  expect_error(bt_model_space(bt_fit(bt_model("model { y ~ dnorm(x, 1) }", list(y = 1), list(x = normal)), chains = 1, sample = 50,
+                                     burnin = 50, adapt = 50, seed = 1)), "no gates", class = "bt_error")
 })
 
 test_that("models with a shared inclusion rate agree with enumeration", {

@@ -18,14 +18,23 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
   }
   if (!.draw_integer(nodes, 1L)) .ordinate_error("Supply a positive number of quadrature nodes.")
   sd <- rep_len(sd, length(at))
+  if (declared && (prior$distribution == "point" || .has_atom(prior))) .ordinate_error("A prior with a point mass has no density.")
   if (inherits(prior, "bt_mixture")) {
-    if (.has_atom(prior)) .ordinate_error("A prior with a point mass has no density.")
     return(Reduce(.law_logadd, Map(function(law, p) log(p) + .log_smoothed_density(law, at, sd, nodes, breaks),
                                    prior$laws, prior$probability)))
   }
   if (declared) {
     if (prior$distribution == "normal" && prior$lower == -Inf && prior$upper == Inf) {
       return(stats::dnorm(at, prior$parameters[[1L]], sqrt(prior$parameters[[2L]]^2 + sd^2), log = TRUE))
+    }
+    # Double precision has no small distances from one. The upper half of a Beta
+    # prior with a pole there is the lower half of its reflection.
+    if (prior$distribution == "beta" && prior$parameters[[2L]] < 1 && prior$upper == 1 && prior$lower < .5) {
+      shapes <- unname(prior$parameters)
+      halves <- list(prior("beta", shapes, list(prior$lower, .5)), prior("beta", rev(shapes), list(0, .5)))
+      inside <- bt_law_probability(prior, .5)
+      return(.law_logadd(log(inside$below) + .log_smoothed_density(halves[[1L]], at, sd, nodes, breaks),
+                         log(inside$above) + .log_smoothed_density(halves[[2L]], 1 - at, sd, nodes, 1 - breaks)))
     }
     if (prior$distribution == "laplace") breaks <- c(breaks, prior$parameters[[1L]])
     breaks <- breaks[breaks > prior$lower & breaks < prior$upper]
