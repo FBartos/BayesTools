@@ -261,15 +261,19 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
   storage.mode(linear) <- "double"
   x <- log(shape)
   breaks <- unique(stats::quantile(x, c(0, .005, .03, .1, .25, .5, .75, .9, .97, .995, 1), names = FALSE))
-  # Wider and wider panels reach the tails of the prior, as far as its
-  # quantiles are representable.
+  # Wider and wider panels reach the tails of the prior, or the limits of
+  # doubles when its quantiles are beyond them.
   steps <- max(diff(breaks)) * 3^(0:7)
-  far <- unlist(lapply(c(1e-4, .01, .99, 1 - 1e-4), function(p) tryCatch(log(bt_quantile(prior, p)), bt_error = function(e) NULL)))
-  far <- far[is.finite(far)]
+  tail <- function(p, limit) {
+    q <- vapply(p, function(p) tryCatch(log(bt_quantile(prior, p)), bt_error = function(e) limit), 0)
+    pmin(pmax(q, -700), 700)
+  }
+  low <- tail(c(1e-4, .01), -700)
+  high <- tail(c(.99, 1 - 1e-4), 700)
   below <- breaks[1L] - steps
   above <- breaks[length(breaks)] + steps
-  breaks <- c(breaks, below[1L], above[1L], below[below > min(far, Inf)], above[above < max(far, -Inf)], far)
-  breaks <- sort(unique(pmin(pmax(breaks, log(prior$lower)), log(prior$upper))))
+  breaks <- c(breaks, below[1L], above[1L], below[below > min(low)], above[above < max(high)], low, high)
+  breaks <- sort(unique(pmin(pmax(breaks, log(prior$lower), -700), log(prior$upper), 700)))
   heights <- function(nodes) {
     rule <- bt_gl_rule(nodes)
     node <- as.vector(outer(rule$x, diff(breaks)) + rep(breaks[-length(breaks)], each = nodes))

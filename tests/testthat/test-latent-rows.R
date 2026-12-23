@@ -51,6 +51,10 @@ test_that("latent arrivals have the expected score of a Poisson count", {
     out[, !is.na(out[1L, ])]
   }
   following <- law(0)
+  # No component is too narrow for the sums over the values of v.
+  for (count in c(0:19, 20, 1e5)) {
+    expect_gt(min(1 / sqrt(law(count)[3L, ] * trigamma(max(count, 1)))), .1, label = paste("smallest SD for the count", count))
+  }
   error <- function(count, x) {
     if (count == 0) return(sum(p * score(following, -log(1 + time / exp(x)) - x)) + exp(x))
     use <- which(p > 1e-10)

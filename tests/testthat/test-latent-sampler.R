@@ -152,12 +152,15 @@ test_that("counts of rare events are reached from a distant start", {
   model <- bt_regression(design, character(), list(), laws,
     gaussian = list(likelihood = bt_latent_gaussian(design, y, "poisson"), effects = character(),
       replay = sprintf("for (i in 1:N) { y[i] ~ dpois(exp(%s*X[i,1] + %s*X[i,2])) }", design$ids[1], design$ids[2]), replay_data = list(y = y)))
-  fit <- bt_fit(model, chains = 1, sample = 800, burnin = 200, adapt = 500, seed = 3, silent = TRUE,
-                samplers = list(gaussian = bt_gaussian_sampler(model, stats::setNames(list(1, 1), design$ids))))
-  draws <- as.matrix(fit$population)[, design$ids]
-  # The effective sample size is about 350.
-  expect_lt(max(abs(colMeans(draws) - center) / sd), .3)
-  expect_lt(max(abs(log(apply(draws, 2, stats::sd) / sd))), .25)
+  # The second adaptation ends right after a new approximation.
+  for (adapt in c(500, 130)) {
+    fit <- bt_fit(model, chains = 1, sample = 800, burnin = 200, adapt = adapt, seed = 3, silent = TRUE,
+                  samplers = list(gaussian = bt_gaussian_sampler(model, stats::setNames(list(1, 1), design$ids))))
+    draws <- as.matrix(fit$population)[, design$ids]
+    # The effective sample size is about 350.
+    expect_lt(max(abs(colMeans(draws) - center) / sd), .3)
+    expect_lt(max(abs(log(apply(draws, 2, stats::sd) / sd))), .25)
+  }
 })
 
 test_that("a shape with a gate is refused", {

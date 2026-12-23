@@ -86,6 +86,9 @@ test_that("the density of a coefficient at zero has its limit", {
   expect_equal(bt_r2_probability(beta_law(2, 1), 1e-5, list(beta_law(0.5, 0.5)), scale = 2)$density, 0.25, tolerance = 1e-3)
   expect_identical(bt_r2_probability(beta_law(2, 1), 0, shares)$density, 0)
   expect_identical(bt_r2_probability(beta_law(1, 1), 0, list(beta_law(0.4, 2)))$density, Inf)
+  # The whole of a budget with the order 1/2, without any share
+  expect_equal(bt_r2_probability(beta_law(0.5, 0.5), 0)$density, 2 / pi)
+  expect_equal(bt_r2_probability(beta_law(0.5, 0.5), 0, quantity = "coefficient")$density, 1 / pi)
 
   closed <- bt_r2_probability(beta_law(1, 1), c(-1, 0, 1), list(0), quantity = "coefficient")
   expect_identical(closed$atom, c(0, 1, 0))
@@ -126,6 +129,8 @@ test_that("averages over drawn shares agree with the integrated laws", {
   expect_equal(half$above[1:2], c(1, 0.5))
   expect_equal(half$below[4], 1)
   expect_error(bt_r2_average(total, 0.5, c(0.5, 0.6), c(0.4, 0.7), quantity = "r2"), class = "bt_ordinate_error")
+  # The limit of the density of an SD at zero is not computed.
+  expect_identical(bt_r2_average(total, 0, whole)$density, NA_real_)
 })
 
 test_that("fixed totals and shares give atoms and exact transformations", {

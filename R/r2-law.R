@@ -289,13 +289,13 @@
     if (any(order <= .5)) return(Inf)
     height <- switch(kernel, normal = stats::dnorm(0), laplace = 1 / sqrt(2),
                      exact = exp(-lbeta(.5, (dimension - 1) / 2)))
-    return(height * prod(mapply(root, factors, odds)))
+    return(height * prod(as.numeric(mapply(root, factors, odds))))
   }
   if (all(order > .5)) return(0)
   if (any(order < .5) || sum(order == .5) > 1L) return(Inf)
   own <- factors[[which(order == .5)]]
   if (is.null(own$shapes)) .ordinate_error("The prior density at zero cannot be resolved.")
-  exp(-lbeta(.5, own$shapes[2L])) * prod(mapply(root, factors[order > .5], odds[order > .5]))
+  exp(-lbeta(.5, own$shapes[2L])) * prod(as.numeric(mapply(root, factors[order > .5], odds[order > .5])))
 }
 
 bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale = 1, dimension = 1L,
@@ -403,7 +403,9 @@ bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", sc
                 error = rep(NA_real_, length(at))))
   }
   value <- vapply(at, function(q) {
-    if (q <= 0) return(c(0, 0, mean(open) + (q < 0) * mean(!open), (q == 0) * mean(!open), 0))
+    # The density of an SD can have a positive or infinite limit at zero.
+    limit <- q == 0 && quantity == "sd" && any(open)
+    if (q <= 0) return(c(if (limit) NA else 0, 0, mean(open) + (q < 0) * mean(!open), (q == 0) * mean(!open), 0))
     if (!any(open) || q == Inf || (quantity == "r2" && q >= 1)) return(c(0, 1, 0, 0, 0))
     # The total r at which the quantity equals the threshold
     if (quantity == "r2") {

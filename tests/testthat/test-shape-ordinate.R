@@ -39,7 +39,9 @@ test_that("the density of a shape covers priors with extreme quantiles", {
   draws <- exp(stats::rnorm(400, .5, 1))
   likelihood <- function(shape) vapply(shape, function(a) exp(sum(stats::dnbinom(y, size = a, mu = 2.5, log = TRUE)) + 15), 0)
   rows <- bt_latent_gaussian(bt_design(~ 1, data.frame(y)), y, "negbinomial")
-  for (law in list(prior("gamma", list(.01, .01)), prior("invgamma", list(.01, .01)))) {
+  # The last two priors have quantiles beyond the range of doubles.
+  for (law in list(prior("gamma", list(.01, .01)), prior("invgamma", list(.01, .01)),
+                   prior("gamma", list(.001, .001)), prior("invgamma", list(.003, .003)))) {
     out <- bt_shape_ordinate(rows, matrix(log(2.5), 8, 400), draws, law, c(1, 5))
     height <- function(h) exp(bt_log_density(law, exp(h)) + h) * likelihood(exp(h))
     breaks <- c(-30, -10, -3, 0, 2, 5, 10, 20)
@@ -48,6 +50,14 @@ test_that("the density of a shape covers priors with extreme quantiles", {
     expect_equal(out$ratio, likelihood(c(1, 5)) / total, tolerance = 1e-3)
     expect_lt(max(out$quadrature_relative_change), .02)
   }
+  # One event in five counts, whose likelihood vanishes slowly for small shapes
+  y <- c(1, 0, 0, 0, 0)
+  law <- prior("gamma", list(.001, .001))
+  height <- function(h) exp(.001 * h - .001 * exp(h) - (5 * exp(h) + 1) * log1p(.2 * exp(-h)))
+  total <- sum(vapply(-40:19, function(h) stats::integrate(height, h, h + 1, rel.tol = 1e-10)$value, 0))
+  out <- bt_shape_ordinate(bt_latent_gaussian(bt_design(~ 1, data.frame(y)), y, "negbinomial"),
+                           matrix(log(.2), 5, 400), draws, law, 1)
+  expect_equal(out$values, height(0) / total, tolerance = 1e-3)
 })
 
 test_that("the density of a shape needs one scale, or one per draw", {

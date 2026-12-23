@@ -426,7 +426,7 @@ struct CountMemory {
     return count > 0. ? &laws.emplace(count, log_gamma::Mixture(count)).first->second : nullptr;
   }
   const Counts& at(std::size_t i, double x, bool adapt) {
-    if (!(x < 36.)) throw std::domain_error("The mean of a count is not representable.");
+    if (!(x < 36.)) throw std::runtime_error("The mean of a count is not representable.");
     Counts& own = rows[i];
     own.seen_low = std::min(own.seen_low, x);
     own.seen_high = std::max(own.seen_high, x);
@@ -485,7 +485,7 @@ class RowLaw {
   template<class RNG>
   void arrivals(const Counts& own, double y, double x, double rate, double& w, double& k, RNG& rng) const {
     const double mean = std::exp(x + rate)/own.parts;
-    if (!(mean > 0. && std::isfinite(mean))) throw std::domain_error("The mean of a count is not representable.");
+    if (!(mean > 0. && std::isfinite(mean))) throw std::runtime_error("The mean of a count is not representable.");
     const double shift = rate - std::log(own.parts);
     w = 0.;
     k = y - own.parts*own.count;
@@ -518,7 +518,7 @@ public:
     memory.rows.resize(d.n);
     for (std::size_t i = 0; i < d.n; ++i) {
       const double x = eta[i], y = d.y[i];
-      if (!std::isfinite(x)) throw std::domain_error("The linear predictor is not representable.");
+      if (!std::isfinite(x)) throw std::runtime_error("The linear predictor is not representable.");
       if (d.family == Family::kPoisson) memory.at(i, x, false);
       else if (by_rate(y, shape)) memory.at(i, x + std::log((y + shape.value)/(shape.value + std::exp(x))), false);
     }
@@ -530,7 +530,7 @@ public:
     memory.rows.resize(d.n);
     for (std::size_t i = 0; i < d.n; ++i) {
       const double x = eta[i], y = d.y[i], trials = d.trials[i];
-      if (!std::isfinite(x)) throw std::domain_error("The linear predictor is not representable.");
+      if (!std::isfinite(x)) throw std::runtime_error("The linear predictor is not representable.");
       switch (d.family) {
       case Family::kLogit:
         w[i] = polya::draw(trials, x, terms_[i], rng);

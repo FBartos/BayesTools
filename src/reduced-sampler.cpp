@@ -58,8 +58,20 @@ struct ReducedSampler final : jags::Sampler {
   // The updates by an approximation of the likelihood
   struct Approximation {
     reduced::Surrogate surrogate;
-    long next = 5, fits = 0, tried = 0;
-    double accepted = 0., probability = 0.;
+    long next = 5, last = 0, fits = 0, tried = 0;
+    double accepted = 0., rate = 0., probability = 0.;
+
+    // Fit the next approximation to the current window. Short windows keep
+    // the attempts of the earlier ones for the rate of acceptance.
+    void fit(const reduced::Rows& rows) {
+      last = surrogate.count();
+      surrogate.fit(rows);
+      ++fits;
+      if (tried < 10) return;
+      rate = accepted/tried;
+      tried = 0;
+      accepted = 0.;
+    }
   };
   Vec row_values;
   std::unique_ptr<reduced::RowLaw> row_law;
@@ -159,8 +171,10 @@ struct ReducedSampler final : jags::Sampler {
     adapt = false;
     for (auto& own : memories) own.finish();
     for (Approximation& own : approximations) {
-      const double rate = own.tried < 10 ? 0. : own.accepted/own.tried;
-      own.probability = rate/(rate + own.surrogate.information);
+      if (own.tried >= 10) own.rate = own.accepted/own.tried;
+      // The last window replaces the one before unless it is much shorter.
+      if (own.surrogate.count() >= std::max(20L, own.last)) own.fit(reduced::Rows(row_values.data(), row_values.size()));
+      own.probability = own.rate/(own.rate + own.surrogate.information);
     }
   }
   bool checkAdaptation() const override { return true; }
@@ -604,11 +618,8 @@ struct ReducedSampler final : jags::Sampler {
     // short windows come first. Later windows double their length.
     // The kinds of updates share the iterations in proportion to their
     // expected rates: acceptance and relative information.
-    own.surrogate.fit(rows);
-    ++own.fits;
-    own.next = own.fits < 10 ? 5 : own.fits == 10 ? 100 : 2*own.next;
-    own.tried = 0;
-    own.accepted = 0.;
+    own.fit(rows);
+    own.next = own.fits < 10 ? 5 : own.fits == 10 ? 25 : 2*own.next;
   }
 
   // The total of the budget given the group effects: one factor scales all
