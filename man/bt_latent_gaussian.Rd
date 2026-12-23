@@ -33,20 +33,26 @@ formed.}
 Each likelihood is Gaussian in the linear predictor given latent variables of
 its observations:
 \itemize{
-\item logit and negative binomial: one Polya-Gamma variable (Polson, Scott and
+\item logit and negative binomial with a small shape: one Polya-Gamma variable (Polson, Scott and
 Windle, 2013). Shapes up to four use exact draws for every whole unit. Larger
 shapes use a sum of Gamma variables with the mean and variance of the exact
-distribution, up to a relative error below \eqn{10^{-7}}{1e-7}, or an inverse
-Gaussian variable for large linear predictors. Their skewness, and that of a
-fraction of a unit, is within \eqn{3 \times 10^{-4}}{3e-4} of the exact one.
+distribution, or an inverse Gaussian variable for large linear predictors.
+Their skewness, and that of a fraction of a unit, is within
+\eqn{3 \times 10^{-4}}{3e-4} of the exact one.
 \item probit: the sum of the latent Normal responses of the trials (Albert and
 Chib, 1993), or a Gamma variable with its first three moments for more than
 100 trials with the same outcome.
 \item Poisson: the times of two arrivals of a Poisson process, whose logarithms
 have a normal mixture as their error (Fruehwirth-Schnatter et al., 2009). The
-mixture is the only approximation. The standard deviation of its log ratio to
-the exact density is below .0013, and it moves a posterior by less than
-\eqn{3 \times 10^{-5}}{3e-5} on the log scale of the mean.
+mixture is the only approximation. It is accurate for a process whose number
+of arrivals is close to its mean. The sampler therefore uses that
+\eqn{\exp(y\eta - e^\eta)}{exp(y eta - exp(eta))} is the likelihood of any other
+count \eqn{c} times \eqn{\exp((y - c)\eta)}{exp((y - c) eta)}, and chooses
+\eqn{c} close to the mean of the observation, also when the model fits the
+count \eqn{y} badly. The choice follows the chain during adaptation and
+only extends to new values later.
+\item negative binomial with a shape above four times the count: a Poisson count
+given its Gamma distributed rate.
 \item Student-t: the precision of the observation.
 }
 A negative binomial count with the mean \eqn{\mu}{mu} and the shape

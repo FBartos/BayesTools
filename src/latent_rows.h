@@ -265,6 +265,13 @@ inline double log_shape(const Rows& d, const std::vector<double>& eta, double sd
   return sum;
 }
 
+// The largest value of that log likelihood
+inline double row_maximum(Family family, double y, double trials, const Shape& shape) {
+  if (family == Family::kPoisson) return y > 0. ? y*std::log(y) - y : 0.;
+  const double rest = family == Family::kNegBinomial ? shape.value : trials - y;
+  return (y > 0. ? -y*std::log1p(rest/y) : 0.) - (rest > 0. ? rest*std::log1p(y/rest) : 0.);
+}
+
 // First derivative and minus the second derivative of a log likelihood in x
 inline std::pair<double, double> row_slopes(Family family, double y, double trials, double x, const Shape& shape) {
   switch (family) {
@@ -287,38 +294,149 @@ inline std::pair<double, double> row_slopes(Family family, double y, double tria
   }
 }
 
+// The likelihood exp(y x - exp(x)) of a Poisson count is exp((y - m c) x) times
+// that of m counts c with the log means x - log(m), for any c and m. The normal
+// mixtures are accurate for a count near its mean, so that c follows the mean
+// of a row and not its count, which the model may fit badly. With these limits
+// of the log mean, the expected score of a row has an error below .01 SDs.
+struct Counts {
+  double from = 0., to = 0.;             // the values of x to cover
+  double low = HUGE_VAL, high = -HUGE_VAL;   // the values covered
+  double seen_low = HUGE_VAL, seen_high = -HUGE_VAL;
+  double count = 0., parts = 1.;
+  const log_gamma::Mixture* law = nullptr;
+
+  static double lower(double c) { return c > 0. ? std::log(c) - (c < 6. ? 4. : 3.1)/std::sqrt(c + 1.) : -HUGE_VAL; }
+  static double upper(double c) { return c > 0. ? std::log(c) + 2.75/std::sqrt(c + 1.) : std::log(7.); }
+  static double margin(double x) { return 1./std::sqrt(std::exp(x) + 1.); }
+
+  // The smallest count that covers x: it has the least informative latent
+  // variables.
+  static double smallest(double x) {
+    if (x <= upper(0.)) return 0.;
+    double below = 0., c = std::ceil(std::exp(x));
+    while (c - below > 1.) {
+      const double middle = std::floor(.5*(below + c));
+      (upper(middle) >= x ? c : below) = middle;
+    }
+    return c;
+  }
+  // False if this needs more than 'most' parts
+  bool cover(double first, double last, double most) {
+    double c, m = 1.;
+    for (;; ++m) {
+      if (m > most) return false;
+      c = smallest(last - std::log(m));
+      if (first - std::log(m) >= lower(c)) break;
+    }
+    from = first; to = last; count = c; parts = m;
+    low = lower(c) + std::log(m);
+    high = upper(c) + std::log(m);
+    return true;
+  }
+};
+
+// The counts of all rows in one chain. Windows of the adaptation set them to
+// the values of x in the last window. Later they only extend to new values,
+// so that they settle.
+struct CountMemory {
+  std::vector<Counts> rows;
+  std::map<double, log_gamma::Mixture> laws;
+  long draws = 0, next = 50;
+
+  const log_gamma::Mixture* law(double count) {
+    return count > 0. ? &laws.emplace(count, log_gamma::Mixture(count)).first->second : nullptr;
+  }
+  const Counts& at(std::size_t i, double x, bool adapt) {
+    Counts& own = rows[i];
+    own.seen_low = std::min(own.seen_low, x);
+    own.seen_high = std::max(own.seen_high, x);
+    if (x < own.low || x > own.high) {
+      const double space = Counts::margin(x);
+      const bool first = adapt || own.low > own.high;
+      own.cover(first ? x - space : std::min(own.from, x - space), first ? x + space : std::max(own.to, x + space), HUGE_VAL);
+      own.law = law(own.count);
+    }
+    return own;
+  }
+  // The end of an iteration
+  void close(bool adapt) {
+    if (!adapt || ++draws < next) return;
+    next *= 2;
+    for (Counts& own : rows) if (own.seen_low <= own.seen_high) {
+      const double space = .5*Counts::margin(own.seen_high);
+      if (own.cover(own.seen_low - space, own.seen_high + space, 100.)) own.law = law(own.count);
+      own.seen_low = HUGE_VAL;
+      own.seen_high = -HUGE_VAL;
+    }
+  }
+};
+
 // Independent draws of the latent variables of all rows given the linear
 // predictor. They enter the Gaussian form of the likelihood by the weight w
 // and the linear term k of each row.
 //   Logit link: Polya-Gamma weights (Polson, Scott and Windle 2013).
 //   Probit link: a sum of latent normal variables (Albert and Chib 1993).
 //   Negative binomial counts: Polya-Gamma weights with the shape y + shape,
-//     for the logit x - log(shape).
+//     for the logit x - log(shape). They hold far more information than the
+//     count when the shape is large. The count is then a Poisson count given
+//     its Gamma distributed rate. The choice does not depend on x.
 //   Poisson counts: the last arrival before time one and the first one after
 //     it in a Poisson process, whose logarithms are linear in x with
-//     log-gamma errors, and their components in normal mixtures.
+//     log-gamma errors, and their components in normal mixtures. The process
+//     has the counts above.
 //   t law: the precision of each row.
 class RowLaw {
   std::vector<int> terms_;
-  std::vector<log_gamma::Mixture> mixtures_;
-  std::vector<std::size_t> which_;
+  log_gamma::Mixture gap_{1.};
+
+  // Poisson count with the log mean x + rate
+  template<class RNG>
+  void arrivals(const Counts& own, double y, double x, double rate, double& w, double& k, RNG& rng) const {
+    const double mean = std::exp(x + rate)/own.parts;
+    if (!(mean > 0. && std::isfinite(mean))) throw std::domain_error("The mean of a count is not representable.");
+    const double shift = rate - std::log(own.parts);
+    w = 0.;
+    k = y - own.parts*own.count;
+    const auto add = [&](const log_gamma::Mixture& law, double value) {
+      const int j = law.draw(value - x - shift, rng);
+      w += law.precision[j];
+      k += law.precision[j]*(value - shift - law.mean[j]);
+    };
+    for (double part = 0.; part < own.parts; ++part) {
+      double rest = 1.;
+      if (own.law) {
+        const double last = std::log(rng.uniform())/own.count;
+        rest = -std::expm1(last);
+        add(*own.law, -last);
+      }
+      add(gap_, -std::log(rest + rng.exponential()/mean));
+    }
+  }
+  static bool by_rate(double y, const Shape& shape) { return shape.value > 4.*std::max(y, 1.); }
 
 public:
   explicit RowLaw(const Rows& d) {
     if (d.family == Family::kLogit) for (std::size_t i = 0; i < d.n; ++i) terms_.push_back(polya::terms(d.trials[i]));
-    if (d.family != Family::kPoisson) return;
-    std::map<double, std::size_t> known = {{1., 0}};
-    mixtures_.emplace_back(1.);
+  }
+
+  // Covers the predictors 'eta' before any draw, so that one choice of the
+  // counts serves draws of different predictors.
+  void prepare(const Rows& d, const double* eta, const Shape& shape, CountMemory& memory) const {
+    if (d.family != Family::kPoisson && d.family != Family::kNegBinomial) return;
+    memory.rows.resize(d.n);
     for (std::size_t i = 0; i < d.n; ++i) {
-      const double count = std::max(d.y[i], 1.);
-      const auto at = known.emplace(count, mixtures_.size());
-      if (at.second) mixtures_.emplace_back(count);
-      which_.push_back(at.first->second);
+      const double x = eta[i], y = d.y[i];
+      if (!std::isfinite(x)) throw std::domain_error("The linear predictor is not representable.");
+      if (d.family == Family::kPoisson) memory.at(i, x, false);
+      else if (by_rate(y, shape)) memory.at(i, x + std::log((y + shape.value)/(shape.value + std::exp(x))), false);
     }
   }
 
   template<class RNG>
-  void draw(const Rows& d, const double* eta, double sd, const Shape& shape, double* w, double* k, RNG& rng) const {
+  void draw(const Rows& d, const double* eta, double sd, const Shape& shape, double* w, double* k, RNG& rng,
+            CountMemory& memory, bool adapt) const {
+    memory.rows.resize(d.n);
     for (std::size_t i = 0; i < d.n; ++i) {
       const double x = eta[i], y = d.y[i], trials = d.trials[i];
       if (!std::isfinite(x)) throw std::domain_error("The linear predictor is not representable.");
@@ -333,28 +451,18 @@ public:
         break;
       case Family::kNegBinomial: {
         const double size = y + shape.value;
+        if (by_rate(y, shape)) {
+          const double rate = std::log(polya::gamma(size, rng)/(shape.value + std::exp(x)));
+          arrivals(memory.at(i, x + rate, adapt), y, x, rate, w[i], k[i], rng);
+          break;
+        }
         w[i] = polya::draw(size, x - shape.log, polya::terms(size), rng);
         k[i] = .5*(y - shape.value) + w[i]*shape.log;
         break;
       }
-      case Family::kPoisson: {
-        const double mean = std::exp(x);
-        if (!(mean > 0. && std::isfinite(mean))) throw std::domain_error("The mean of a count is not representable.");
-        w[i] = k[i] = 0.;
-        const auto add = [&](const log_gamma::Mixture& law, double value) {
-          const int j = law.draw(value - x, rng);
-          w[i] += law.precision[j];
-          k[i] += law.precision[j]*(value - law.mean[j]);
-        };
-        double rest = 1.;
-        if (y > 0.) {
-          const double last = std::log(rng.uniform())/y;
-          rest = -std::expm1(last);
-          add(mixtures_[which_[i]], -last);
-        }
-        add(mixtures_[0], -std::log(rest + rng.exponential()/mean));
+      case Family::kPoisson:
+        arrivals(memory.at(i, x, adapt), y, x, 0., w[i], k[i], rng);
         break;
-      }
       case Family::kStudent: {
         const double z = (y - x)/sd;
         w[i] = 2.*polya::gamma(.5*(shape.value + 1.), rng)/(shape.value + z*z);
@@ -363,14 +471,18 @@ public:
       }
       }
     }
+    memory.close(adapt);
   }
 };
 
 // The quadratic approximation k x - w x^2/2 of every row. For a normal
 // posterior of x with E(x) = m, its least-squares fit has the curvature
-// w = -E(l''(x)) and the slope k - w m = E(l'(x)).
+// w = -E(l''(x)) and the slope g = k - w m = E(l'(x)). Its maximum exceeds the
+// value at m by g^2/(2w), which is at most the mean distance of l(x) to its
+// maximum if l is quadratic. The curvature is raised to that bound otherwise:
+// a row without events far below zero would attract x without limit.
 class Surrogate {
-  std::vector<double> x_, first_, second_;
+  std::vector<double> x_, first_, second_, gap_;
   double complete_ = 0.;
   long count_ = 0;
 
@@ -382,13 +494,14 @@ public:
   long count() const { return count_; }
 
   void add(const Rows& d, const std::vector<double>& eta, const Shape& shape, const double* weight) {
-    if (!count_) { x_.assign(d.n, 0.); first_ = second_ = x_; complete_ = 0.; }
+    if (!count_) { x_.assign(d.n, 0.); first_ = second_ = gap_ = x_; complete_ = 0.; }
     ++count_;
     for (std::size_t i = 0; i < d.n; ++i) {
       const auto slope = row_slopes(d.family, d.y[i], d.trials[i], eta[i], shape);
       x_[i] += eta[i];
       first_[i] += slope.first;
       second_[i] += slope.second;
+      gap_[i] += row_maximum(d.family, d.y[i], d.trials[i], shape) - row_log_likelihood(d.family, d.y[i], d.trials[i], eta[i], 1., shape);
       complete_ += weight[i];
     }
   }
@@ -398,6 +511,7 @@ public:
     double total = 0.;
     for (std::size_t i = 0; i < d.n; ++i) {
       w[i] = second_[i]/count_;
+      if (gap_[i] > 0.) w[i] = std::max(w[i], .5*first_[i]*(first_[i]/gap_[i])/count_);
       k[i] = (first_[i] + w[i]*x_[i])/count_;
       total += second_[i];
     }

@@ -115,8 +115,9 @@ double draw(double b, double c, int terms, RNG& rng) {
     if (!(b > 0.)) return sum;
   }
   // The transform (cosh(c/2) / cosh(s/2))^b, s^2 = c^2 + 2t, is that of an
-  // inverse Gaussian variable up to a factor within b exp(-c) of one.
-  if (b*std::exp(-c) < 1e-5) {
+  // inverse Gaussian variable up to a factor within b exp(-c) of one, and its
+  // moments up to factors within 2 exp(-c) of one.
+  if (std::max(b, 1.)*std::exp(-c) < 1e-5) {
     const double mean = .5*b/c, normal = rng.normal(), y = 2.*normal*normal/(b*c);
     const double x = 2.*mean/(2. + y + std::sqrt(y*(4. + y)));
     return sum + (rng.uniform() > mean/(mean + x) ? mean*(mean/x) : x);

@@ -31,8 +31,60 @@ test_that("Poisson mixed models reproduce the posterior", {
   expect_latent_posterior("poisson", 30)
 })
 
+test_that("counts that a Poisson model fits badly keep the exact posterior", {
+  skip_if_not_installed("rjags")
+  set.seed(36)
+  data <- data.frame(x = stats::rnorm(30))
+  y <- c(150, 0, 25, stats::rpois(27, exp(.7 + .3 * data$x[-(1:3)])))
+  design <- bt_design(~ x, data, scale = FALSE)
+  laws <- stats::setNames(list(prior("normal", list(0, 2)), prior("normal", list(0, 1))), design$ids)
+  grid <- expand.grid(b0 = seq(1, 2.6, length.out = 201), b1 = seq(-1.2, 1.2, length.out = 201))
+  value <- stats::dnorm(grid$b0, 0, 2, log = TRUE) + stats::dnorm(grid$b1, log = TRUE)
+  for (i in 1:30) value <- value + stats::dpois(y[i], exp(grid$b0 + grid$b1 * data$x[i]), log = TRUE)
+  mass <- exp(value - max(value))
+  mass <- mass / sum(mass)
+  expect_lt(max(mass[grid$b0 %in% range(grid$b0) | grid$b1 %in% range(grid$b1)]), 1e-9)
+  moments <- function(b) cbind(b, b^2)
+  expected <- colSums(mass * moments(as.matrix(grid)))
+  model <- bt_regression(design, character(), list(), laws,
+    gaussian = list(likelihood = bt_latent_gaussian(design, y, "poisson"), effects = character(),
+      replay = sprintf("for (i in 1:N) { y[i] ~ dpois(exp(%s*X[i,1] + %s*X[i,2])) }", design$ids[1], design$ids[2]), replay_data = list(y = y)))
+  joint <- bt_gaussian_sampler(model, stats::setNames(list(1, 1), design$ids))
+  for (control in list(NULL, list(gaussian = joint))) {
+    fit <- bt_fit(model, chains = 2, sample = 12000, burnin = 1000, adapt = 1000, seed = 4, silent = TRUE, samplers = control)
+    x <- moments(as.matrix(fit$population)[, design$ids])
+    batch <- rowsum(unname(x), rep(1:48, each = 500)) / 500
+    expect_lt(max(abs(colMeans(x) - expected) / (apply(batch, 2, stats::sd) / sqrt(48))), 4.5)
+  }
+})
+
 test_that("negative binomial mixed models reproduce the posterior", {
   expect_latent_posterior("negbinomial", 17)
+})
+
+test_that("negative binomial fits run for extreme shapes and counts", {
+  skip_if_not_installed("rjags")
+  case <- latent_case("negbinomial")
+  unit <- stats::setNames(list(1, 1), case$design$ids)
+  run <- function(case) {
+    model <- latent_model(case)
+    joint <- bt_gaussian_sampler(model, unit, list(tau = list(rows = list(g = 1))))
+    draws <- as.matrix(bt_fit(model, chains = 1, sample = 500, burnin = 200, adapt = 500, seed = 5, silent = TRUE,
+                              samplers = list(gaussian = joint))$population)
+    expect_true(all(is.finite(draws)))
+    draws
+  }
+  # A flat prior on the log scale, under which the law is Poisson for most
+  # shapes
+  flat <- case
+  flat$laws$shape <- prior("lognormal", list(20, 20))
+  expect_gt(max(run(flat)[, "shape"]), 1e12)
+  # Groups without events next to large counts
+  y <- c(rep(0, 8), 5, 0, 40, 3, 1e3, 200, 1e5, 2e4, 1, 0, 9, 30)
+  case$binding$likelihood <- bt_latent_gaussian(case$design, y, "negbinomial", offset = case$offset, random = list(g = list(Z = matrix(1, 20, 1), group = case$group)))
+  case$binding$replay_data$y <- y
+  case$laws$tau <- prior("normal", list(0, 10), list(0, Inf))
+  run(case)
 })
 
 test_that("mixed models with t errors reproduce the posterior", {

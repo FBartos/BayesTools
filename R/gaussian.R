@@ -92,7 +92,7 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
   if (is.null(trials)) trials <- rep(1, n)
   if (!whole(trials) || any(trials < 1)) .model_stop("Supply one positive whole number of trials per observation.")
   if (binomial && (!whole(y) || any(y < 0 | y > trials))) .model_stop("Supply one whole number of successes out of the trials per observation.")
-  if (family %in% c("negbinomial", "poisson") && (!whole(y) || any(y < 0))) .model_stop("Supply one count per observation.")
+  if (family %in% c("negbinomial", "poisson") && (!whole(y) || any(y < 0))) .model_stop("Supply one whole-number count below 1e9 per observation.")
   if (!is.numeric(y) || length(y) != n || any(!is.finite(y))) .model_stop("Supply one finite response per observation.")
   if (!.law_scalar(max_work) && !identical(max_work, Inf)) .model_stop("Supply one bound for 'max_work'.")
   y <- as.double(y)

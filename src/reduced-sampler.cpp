@@ -63,6 +63,7 @@ struct ReducedSampler final : jags::Sampler {
   };
   Vec row_values;
   std::unique_ptr<reduced::RowLaw> row_law;
+  std::vector<reduced::CountMemory> memories;   // per chain
   std::unique_ptr<ShapeStep> shape_step;
   std::vector<Approximation> approximations;   // per chain, none for a t law
   // Nodes between each correlation and the loadings, in order of evaluation
@@ -134,6 +135,7 @@ struct ReducedSampler final : jags::Sampler {
         throw std::runtime_error("The joint sampler does not match its latent variables");
       }
       row_law = std::make_unique<reduced::RowLaw>(rows);
+      memories.resize(jags::nchain(view));
       if (rows.family != reduced::Family::kStudent) approximations.resize(jags::nchain(view));
       const jags::Node* shape = budget.shape_value.subset->nodes().front();
       if (budget.shape >= 0) {
@@ -593,7 +595,7 @@ struct ReducedSampler final : jags::Sampler {
       shape = reduced::Shape(latent.shape.shape);
     }
     latent.rows.resize(2*rows.n);
-    row_law->draw(rows, eta.data(), now.sd, shape, latent.rows.data(), latent.rows.data() + rows.n, rng);
+    row_law->draw(rows, eta.data(), now.sd, shape, latent.rows.data(), latent.rows.data() + rows.n, rng, memories[chain], adapt);
     if (!adapt || !approximate) return;
     Approximation& own = approximations[chain];
     own.surrogate.add(rows, eta, shape, latent.rows.data());

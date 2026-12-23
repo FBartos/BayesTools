@@ -20,6 +20,19 @@ test_that("Polya-Gamma draws have the exact Laplace transform and moments", {
   }
 })
 
+test_that("a small fraction of a Polya-Gamma shape keeps the law of the rest", {
+  for (x in c(0, .01, 1)) {
+    set.seed(35)
+    whole <- .Call(BayesTools:::C_bt_polya_gamma, 2000L, 1, x)
+    more <- .Call(BayesTools:::C_bt_polya_gamma, 20000L, 1 + 1e-6, x)
+    expect_true(all(is.finite(more) & more > 0))
+    expect_lt(abs(mean(more) - mean(whole)), 4.5 * stats::sd(whole) / sqrt(1800))
+    # The fraction alone has the mean 1e-6 tanh(x/2) / (2x).
+    small <- .Call(BayesTools:::C_bt_polya_gamma, 10L, 1e-6, x)
+    expect_true(all(is.finite(small) & small >= 0))
+  }
+})
+
 test_that("normal mixtures have the density of log-gamma variables", {
   for (nu in c(1:29, 30, 31, 45, 77, 300, 2500, 1e5, 1e6, 1e8)) {
     law <- .Call(BayesTools:::C_bt_log_gamma_mixture, nu)
@@ -76,7 +89,10 @@ test_that("latent variables reproduce the likelihood of every family", {
   check("probit", y, trials, x, log_density = binomial(stats::pnorm))
   counts <- c(0, 0, 1, 2, 8, 31, 400)
   x <- c(-3, 1, .2, 1.1, 1.6, 3.6, 5.9)
-  check("poisson", counts, NULL, x, log_density = function(y, trials, x, sd, shape) stats::dpois(y, exp(x), log = TRUE))
+  poisson <- function(y, trials, x, sd, shape) stats::dpois(y, exp(x), log = TRUE)
+  check("poisson", counts, NULL, x, log_density = poisson)
+  # Counts far from their mean
+  check("poisson", c(0, 150, 40, 900, 100, 3), NULL, log(c(25, 6, 2, 400, 2500, 90)), log_density = poisson)
   negative <- function(y, trials, x, sd, shape) stats::dnbinom(y, size = shape, mu = exp(x), log = TRUE)
   student <- function(y, trials, x, sd, shape) stats::dt((y - x) / sd, shape, log = TRUE) - log(sd)
   # The shape enters the sum over all rows.
@@ -86,6 +102,32 @@ test_that("latent variables reproduce the likelihood of every family", {
       value[1L, 4L] - sum(law[[2L]](law[[4L]], NULL, x, law[[5L]], shape))
     }, 0)
     expect_lt(diff(range(total)), 1e-9)
+  }
+  # Counts with a large shape are Poisson counts given a Gamma rate.
+  check("negbinomial", c(0, 0, 2, 31, 400, 150), NULL, log(c(.1, 12, 1.5, 36, 380, 60)), shape = 1e4, log_density = negative)
+  check("negbinomial", counts, NULL, c(-3, 1, .2, 1.1, 1.6, 3.6, 5.9), shape = 1e14, log_density = poisson)
+})
+
+test_that("one choice of latent variables serves a wide range of predictors", {
+  # The point tests and the sampler keep the latent counts of a row for all
+  # draws. The Gaussian forms must then reproduce the likelihood from both
+  # ends of the range.
+  set.seed(34)
+  y <- c(3, 60, 500)
+  design <- bt_design(~ 1, data.frame(x = 1:3))
+  rows <- bt_latent_gaussian(design, y, "poisson")$rows
+  n <- 40000L
+  x <- log(c(.5, 40, 900))
+  far <- log(c(20, 150, 300))
+  draws <- .Call(BayesTools:::C_bt_latent_draws, rows, cbind(x, far), 1, 1, n)
+  for (i in 1:2) {
+    own <- cbind(x, far)[, i]
+    w <- draws[1:3, seq(i, 2L * n, 2L)]
+    k <- draws[4:6, seq(i, 2L * n, 2L)]
+    to <- own + .7 / sqrt(1 + rowMeans(w))
+    ratio <- exp(k * (to - own) - w * (to^2 - own^2) / 2 - stats::dpois(y, exp(to), log = TRUE) + stats::dpois(y, exp(own), log = TRUE))
+    # Many latent counts add their errors, up to .01 for this step.
+    expect_lt(max((abs(rowMeans(ratio) - 1) - .01) / apply(ratio, 1L, stats::sd)) * sqrt(n), 4.5)
   }
 })
 

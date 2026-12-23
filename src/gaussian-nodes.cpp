@@ -182,6 +182,7 @@ class LatentSampler final : public jags::Sampler {
   jags::GraphView* view_;
   const jags::Node *beta_, *sd_, *loading_, *plan_, *rows_, *shape_;
   bt::reduced::RowLaw law_;
+  std::vector<bt::reduced::CountMemory> memories_;
   std::unique_ptr<bt::ShapeStep> step_;
   bool adapt_ = true;
 
@@ -189,11 +190,12 @@ public:
   LatentSampler(jags::GraphView* view, const jags::StochasticNode* zero, const jags::Graph& graph)
       : Sampler(view), view_(view), beta_(zero->parents()[0]), sd_(zero->parents()[1]),
         loading_(zero->parents()[2]->parents()[0]), plan_(zero->parents()[3]), rows_(plan_->parents()[1]),
-        shape_(view->nodes()[0]->parents()[1]), law_(Rows(rows_->value(0), rows_->length())) {
+        shape_(view->nodes()[0]->parents()[1]), law_(Rows(rows_->value(0), rows_->length())),
+        memories_(jags::nchain(view)) {
     if (view->nodes().size() > 1) step_.reset(new bt::ShapeStep(view->nodes()[1], shape_, graph, jags::nchain(view)));
   }
   std::string name() const override { return "BayesTools::LatentRows"; }
-  bool isAdaptive() const override { return static_cast<bool>(step_); }
+  bool isAdaptive() const override { return true; }
   void adaptOff() override { adapt_ = false; }
   bool checkAdaptation() const override { return true; }
   void update(unsigned int chain, jags::RNG* rng) override {
@@ -211,7 +213,7 @@ public:
       shape = next.shape;
       value.push_back(next.coordinate);
     }
-    law_.draw(rows, eta.data(), sd, bt::reduced::Shape(shape), value.data(), value.data() + rows.n, *rng);
+    law_.draw(rows, eta.data(), sd, bt::reduced::Shape(shape), value.data(), value.data() + rows.n, *rng, memories_[chain], adapt_);
     view_->setValue(value, chain);
   }
 };
@@ -418,6 +420,7 @@ extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multip
       omega.resize(2*rows->n);
       own_plan.assign(rows->plan, rows->plan + rows->length);
     }
+    bt::reduced::CountMemory memory;
     const Plan plan = latent ? Plan(own_plan.data(), own_plan.size()) : Plan(REAL(likelihood), Rf_xlength(likelihood));
     if (plan.p != static_cast<std::size_t>(p) || plan.loads > static_cast<std::size_t>(width) ||
         (latent && plan.K != static_cast<std::size_t>(Rf_nrows(effects)))) {
@@ -454,14 +457,22 @@ extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multip
       }
     };
     const std::size_t block = static_cast<std::size_t>(p)*draws;
+    const auto predictor = [&](std::size_t row) {
+      const double *t = REAL(theta) + row*p, *m = REAL(multiplier) + row*p;
+      for (int j = 0; j < p; ++j) beta[j] = m[j]*t[j];
+      bt::reduced::linear_predictor(*rows, beta.data(), REAL(sd)[row], REAL(loadings) + row*width, REAL(effects) + row*plan.K, eta);
+    };
+    if (latent) for (int i = 0; i < draws; ++i) {
+      predictor(i);
+      law->prepare(*rows, eta.data(), bt::reduced::Shape(REAL(shape)[i]), memory);
+    }
     for (int i = 0; i < draws; ++i) {
       const std::size_t row = static_cast<std::size_t>(i);
-      const double *t = REAL(theta) + row*p, *m = REAL(multiplier) + row*p, *load = REAL(loadings) + row*width;
+      const double *m = REAL(multiplier) + row*p, *load = REAL(loadings) + row*width;
       const double s = REAL(sd)[i];
       if (latent) {
-        for (int j = 0; j < p; ++j) beta[j] = m[j]*t[j];
-        bt::reduced::linear_predictor(*rows, beta.data(), s, load, REAL(effects) + row*plan.K, eta);
-        law->draw(*rows, eta.data(), s, bt::reduced::Shape(REAL(shape)[i]), omega.data(), omega.data() + rows->n, rng);
+        predictor(row);
+        law->draw(*rows, eta.data(), s, bt::reduced::Shape(REAL(shape)[i]), omega.data(), omega.data() + rows->n, rng, memory, false);
         bt::reduced::weigh(*rows, omega.data() + rows->n, omega.data(), own_plan.data());
       }
       if (latent || !before || !std::equal(load, load + plan.loads, before)) {
@@ -610,7 +621,7 @@ extern "C" SEXP bt_latent_plan(SEXP rows_, SEXP latent) {
 // draw, for tests.
 extern "C" SEXP bt_latent_draws(SEXP rows_, SEXP eta, SEXP sd, SEXP shape, SEXP count) {
   if (TYPEOF(rows_) != REALSXP || TYPEOF(eta) != REALSXP) Rf_error("Invalid linear predictor.");
-  const int draws = Rf_asInteger(count), n = Rf_length(eta);
+  const int states = Rf_isMatrix(eta) ? Rf_ncols(eta) : 1, draws = Rf_asInteger(count)*states, n = Rf_length(eta)/states;
   SEXP out = PROTECT(Rf_allocMatrix(REALSXP, 2*n, draws));
   GetRNGstate();
   guarded([&]() -> SEXP {
@@ -619,9 +630,11 @@ extern "C" SEXP bt_latent_draws(SEXP rows_, SEXP eta, SEXP sd, SEXP shape, SEXP 
     const bt::reduced::RowLaw law(rows);
     const bt::reduced::Shape own(Rf_asReal(shape));
     bt::r::RNative rng;
+    bt::reduced::CountMemory memory;
+    for (int j = 0; j < states; ++j) law.prepare(rows, REAL(eta) + static_cast<std::size_t>(j)*n, own, memory);
     for (int i = 0; i < draws; ++i) {
       double* x = REAL(out) + static_cast<std::size_t>(i)*2*n;
-      law.draw(rows, REAL(eta), Rf_asReal(sd), own, x, x + n, rng);
+      law.draw(rows, REAL(eta) + static_cast<std::size_t>(i % states)*n, Rf_asReal(sd), own, x, x + n, rng, memory, false);
     }
     return out;
   });
