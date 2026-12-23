@@ -9,17 +9,6 @@
 
 .gaussian_unavailable <- function(message) .model_stop(message, "BayesTools_ordinate_unavailable")
 
-# Evaluate with a seed and restore the random numbers of the session.
-.with_seed <- function(seed, run) {
-  if (is.null(seed)) return(run())
-  if (!.draw_integer(seed)) .model_stop("Supply one integer seed.")
-  kinds <- RNGkind()
-  before <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
-  on.exit(.bridge_restore_rng(before, kinds))
-  set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion")
-  run()
-}
-
 # Precision of the Normal law of x with this SD, given x itself.
 .mixture_precision <- function(law, x) {
   sd <- law$parameters[[2L]]
@@ -347,7 +336,7 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
   contrast <- matrix(0, length(ids), nrow(open), dimnames = list(ids, NULL))
   contrast[target, ] <- weights[target]
   chain <- bt_sample_info(fit$population)$chain
-  .with_seed(seed, function() {
+  bt_with_seed(seed, {
     laws <- .configuration_laws(fit, likelihood, open, contrast, if (length(target) == 1L) target, sd, loadings, effects, offset,
                                 fixed, coefficients)
     if (!all(laws$covered)) {
@@ -416,7 +405,7 @@ bt_gaussian_inclusion <- function(fit, likelihood, sd = NULL, loadings = NULL, e
     if (length(members[[j]]) == 1L) contrast[members[[j]], 2L * j - 1:0] <- 1
   }
   chain <- bt_sample_info(fit$population)$chain
-  .with_seed(seed, function() {
+  bt_with_seed(seed, {
     laws <- .configuration_laws(fit, likelihood, open, contrast, single, sd, loadings, effects, offset, fixed, coefficients)
     if (!any(laws$covered)) return(out)
     position <- cumsum(laws$covered)

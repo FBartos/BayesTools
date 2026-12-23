@@ -189,7 +189,7 @@ bt_gaussian_loglik <- function(gaussian, coefficients, sd, loadings = NULL) {
 bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NULL) {
   .gaussian_check(gaussian)
   if (!length(gaussian$size)) .model_stop("This Gaussian likelihood has no random terms.")
-  values <- t(.with_seed(seed, function() .gaussian_values(gaussian, coefficients, sd, loadings, TRUE)))
+  values <- t(bt_with_seed(seed, .gaussian_values(gaussian, coefficients, sd, loadings, TRUE)))
   colnames(values) <- unlist(lapply(names(gaussian$size), function(id) {
     sprintf("%s[%d,%d]", id, rep(seq_len(gaussian$groups[[id]]), gaussian$size[[id]]),
             rep(seq_len(gaussian$size[[id]]), each = gaussian$groups[[id]]))

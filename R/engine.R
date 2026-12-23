@@ -91,23 +91,7 @@ environment(.engine_worker_init) <- baseenv()
   stats::setNames(out, as.character(ids))
 }
 
-.engine_seeds <- function(chains, seed) {
-  if (!is.null(seed)) {
-    saved <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-    if (saved) previous <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-    kinds <- RNGkind()
-    on.exit({
-      do.call(RNGkind, as.list(kinds))
-      if (saved) {
-        assign(".Random.seed", previous, envir = .GlobalEnv)
-      } else {
-        rm(".Random.seed", envir = .GlobalEnv)
-      }
-    })
-    set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
-  }
-  sample.int(.Machine$integer.max, chains)
-}
+.engine_seeds <- function(chains, seed) bt_with_seed(seed, sample.int(.Machine$integer.max, chains))
 
 .engine_initial_values <- function(inits, chains, seed) {
   if (is.null(inits)) inits <- list()

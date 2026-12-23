@@ -43,20 +43,8 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 # ordinates. Repeated requests for more rows include earlier selections.
 .ordinate_subset <- function(ids, budget) {
   if (budget >= length(ids)) return(seq_along(ids))
-  previous <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
-  kinds <- RNGkind()
-  on.exit({
-    do.call(RNGkind, as.list(kinds))
-    if (is.null(previous)) {
-      if (exists(".Random.seed", globalenv(), inherits = FALSE)) {
-        rm(".Random.seed", envir = globalenv())
-      }
-    } else assign(".Random.seed", previous, envir = globalenv())
-  })
   key <- sum((as.double(ids) %% 104729) * (1 + seq_along(ids) %% 997))
-  set.seed(as.integer(key %% (.Machine$integer.max - 1)) + 1L, kind = "Mersenne-Twister",
-           normal.kind = "Inversion", sample.kind = "Rejection")
-  sort(sample.int(length(ids))[seq_len(budget)])
+  bt_with_seed(as.integer(key %% (.Machine$integer.max - 1)) + 1L, sort(sample.int(length(ids))[seq_len(budget)]))
 }
 
 .log_normal_interval <- function(lo, hi, mu, sd) {

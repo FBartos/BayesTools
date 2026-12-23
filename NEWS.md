@@ -18,6 +18,8 @@
 - Compile `bt_r2()` budgets of fixed and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
 - Compute the realized R-squared of posterior draws under a `bt_r2()` budget with `bt_r2_draws()`.
 - Declare the correlation factor of random effects in a program with `bt_correlation_factor()`.
+- Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`.
+- Evaluate an expression with a seed and keep the random numbers of the session with `bt_with_seed()`.
 - Compute Monte Carlo errors, effective sample sizes and R-hat of posterior draws with `bt_chain_stats()`.
 - Compute prior densities and probabilities of coefficients in units of another parameter with `bt_effect_probability()`.
 - Summarize the inclusion of gates and the models that a model-averaged fit visited with `bt_model_space()`.
