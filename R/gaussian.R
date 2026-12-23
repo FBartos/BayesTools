@@ -228,3 +228,75 @@ bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NUL
   }))
   values
 }
+
+# Log likelihood of the observations of every group with its normal effects
+# integrated out, for likelihoods without a closed form. The mode of each
+# integrand centers a product of Gauss-Hermite rules. A finer rule at some of
+# the draws measures the error.
+.group_nodes <- c(15L, 11L, 7L, 5L)
+
+.hermite_rule <- function(n) {
+  J <- matrix(0, n, n)
+  J[cbind(seq_len(n - 1L), 2:n)] <- J[cbind(2:n, seq_len(n - 1L))] <- sqrt(seq_len(n - 1L))
+  x <- eigen(J, symmetric = TRUE, only.values = TRUE)$values
+  # The weight is 1 / sum(h_j(x)^2) for the orthonormal polynomials h_0, h_1, ...
+  before <- 0
+  h <- rep(1, n)
+  total <- h
+  for (j in seq_len(n - 1L)) {
+    now <- (x * h - sqrt(j - 1) * before) / sqrt(j)
+    before <- h
+    h <- now
+    total <- total + h^2
+  }
+  cbind(x, -log(total), deparse.level = 0L)
+}
+
+bt_group_loglik <- function(likelihood, linear, group, random, sd = NULL, shape = NULL) {
+  if (!.latent_check(likelihood)) .model_stop("Supply a bt_latent_gaussian() record.")
+  n <- likelihood$n
+  if (!is.matrix(linear) || !is.numeric(linear) || nrow(linear) != n || !ncol(linear) || any(!is.finite(linear))) {
+    .model_stop("Supply the linear predictor as one row per observation and one column per draw.")
+  }
+  draws <- ncol(linear)
+  storage.mode(linear) <- "double"
+  if (!is.numeric(group) || length(group) != n || anyNA(group) || !setequal(group, seq_len(max(group)))) {
+    .model_stop("Number the groups of the observations consecutively.")
+  }
+  group <- as.integer(group)
+  if (!is.list(random) || !length(random)) .model_stop("Supply the design and loadings of one or more random terms.")
+  random <- lapply(random, function(term) {
+    if (!is.list(term) || !is.matrix(term$Z) || !is.numeric(term$Z) || nrow(term$Z) != n || any(!is.finite(term$Z)) ||
+        !is.numeric(term$loadings) || !identical(as.integer(dim(term$loadings)), c(draws, rep(ncol(term$Z), 2L))) ||
+        any(!is.finite(term$loadings))) {
+      .model_stop("Supply the design 'Z' of each random term and its 'loadings' as an array of draws by effects by effects.")
+    }
+    storage.mode(term$Z) <- storage.mode(term$loadings) <- "double"
+    term
+  })
+  positive <- function(x, needed, label) {
+    if (!needed) return(rep(1, draws))
+    if (!is.numeric(x) || !length(x) %in% c(1L, draws) || any(!is.finite(x) | x <= 0)) .model_stop(paste("Supply one positive", label, "per draw."))
+    rep_len(as.double(x), draws)
+  }
+  sd <- positive(sd, likelihood$family == "student", "'sd'")
+  shape <- positive(shape, likelihood$family %in% c("negbinomial", "student"), "'shape'")
+  dimensions <- min(sum(vapply(random, function(term) ncol(term$Z), 0L)), max(tabulate(group)))
+  if (dimensions > length(.group_nodes)) {
+    .model_stop(sprintf("The integral over %d effects per group is unavailable. The limit is %d.", dimensions, length(.group_nodes)),
+                "bt_quadrature_unavailable")
+  }
+  Z <- unname(lapply(random, `[[`, "Z"))
+  evaluate <- function(at, nodes) {
+    # Parts of a few draws leave the calculation interruptible.
+    parts <- split(at, (seq_along(at) - 1L) %/% 100L)
+    do.call(cbind, lapply(unname(parts), function(s) .Call(C_bt_group_loglik, likelihood$rows, linear[, s, drop = FALSE], Z,
+      unname(lapply(random, function(term) term$loadings[s, , , drop = FALSE])), group, sd[s], shape[s], lapply(nodes, .hermite_rule))))
+  }
+  nodes <- .group_nodes[seq_len(dimensions)]
+  out <- evaluate(seq_len(draws), nodes)
+  some <- unique(round(seq(1, draws, length.out = min(draws, 50L))))
+  change <- max(abs(evaluate(some, 2L * nodes + 1L) - out[, some, drop = FALSE]))
+  if (!all(is.finite(out)) || !is.finite(change)) .model_stop("The likelihood of a group is not representable.")
+  list(values = out, quadrature_change = change)
+}

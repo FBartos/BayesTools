@@ -19,6 +19,7 @@
 // shapes, and no value rounds to zero or one.
 #define R_NO_REMAP
 #include "r_native_rng.h"
+#include "group_quadrature.h"
 #include "latent_shape.h"
 #include "normal_sweep.h"
 
@@ -649,6 +650,68 @@ extern "C" SEXP bt_latent_values(SEXP rows_, SEXP eta, SEXP sd, SEXP shape) {
       REAL(out)[i + n] = slope.first;
       REAL(out)[i + 2*n] = slope.second;
       REAL(out)[i + 3*n] = log_shape(rows, x, Rf_asReal(sd), own);
+    }
+    return out;
+  });
+  UNPROTECT(1);
+  return out;
+}
+
+// Groups by draws: log likelihood of the rows of each group with its effects
+// integrated out. 'linear' has the rows in rows and the draws in columns, each
+// term of 'loadings' the draws by axes by axes, and 'rules' the nodes and log
+// weights for one, two, ... dimensions.
+extern "C" SEXP bt_group_loglik(SEXP rows_, SEXP linear, SEXP Zs, SEXP loadings, SEXP group, SEXP sd, SEXP shape, SEXP rules) {
+  if (TYPEOF(rows_) != REALSXP || TYPEOF(linear) != REALSXP || TYPEOF(group) != INTSXP || TYPEOF(sd) != REALSXP || TYPEOF(shape) != REALSXP) {
+    Rf_error("Invalid group effects.");
+  }
+  const std::size_t n = Rf_nrows(linear), draws = Rf_ncols(linear);
+  int count = 0;
+  for (int i = 0; i < Rf_length(group); ++i) count = std::max(count, INTEGER(group)[i]);
+  SEXP out = PROTECT(Rf_allocMatrix(REALSXP, count, draws));
+  guarded([&]() -> SEXP {
+    using namespace bt::reduced;
+    const Rows rows(REAL(rows_), Rf_xlength(rows_));
+    if (rows.n != n || static_cast<std::size_t>(Rf_length(group)) != n) throw std::domain_error("Supply one linear predictor per row.");
+    std::vector<std::vector<std::size_t>> members(count);
+    for (std::size_t i = 0; i < n; ++i) members.at(INTEGER(group)[i] - 1).push_back(i);
+    std::vector<std::vector<double>> node, weight;
+    for (int r = 0; r < Rf_length(rules); ++r) {
+      SEXP rule = VECTOR_ELT(rules, r);
+      const int m = Rf_nrows(rule);
+      node.emplace_back(REAL(rule), REAL(rule) + m);
+      weight.emplace_back(REAL(rule) + m, REAL(rule) + 2*m);
+    }
+    std::size_t q = 0;
+    for (int t = 0; t < Rf_length(Zs); ++t) q += Rf_ncols(VECTOR_ELT(Zs, t));
+    GroupQuadrature work;
+    for (std::size_t s = 0; s < draws; ++s) {
+      const Shape own(REAL(shape)[s]);
+      for (int g = 0; g < count; ++g) {
+        const auto& at = members[g];
+        const std::size_t size = at.size();
+        std::vector<double> F(size*q, 0.), eta(size);
+        for (std::size_t i = 0; i < size; ++i) {
+          eta[i] = REAL(linear)[at[i] + n*s];
+          if (!std::isfinite(eta[i])) throw std::domain_error("The linear predictor is not representable.");
+        }
+        std::size_t first = 0;
+        for (int t = 0; t < Rf_length(Zs); ++t) {
+          const double *Z = REAL(VECTOR_ELT(Zs, t)), *L = REAL(VECTOR_ELT(loadings, t)) + s;
+          const std::size_t k = Rf_ncols(VECTOR_ELT(Zs, t));
+          for (std::size_t c = 0; c < k; ++c) for (std::size_t j = 0; j < k; ++j) {
+            const double l = L[draws*(j + k*c)];
+            if (l != 0.) for (std::size_t i = 0; i < size; ++i) F[i + size*(first + c)] += Z[at[i] + n*j]*l;
+          }
+          first += k;
+        }
+        work.load(std::move(F), std::move(eta), q);
+        const std::size_t r = work.dimensions();
+        if (r > node.size()) throw std::domain_error("The rows of a group have too many effects.");
+        static const std::vector<double> none;
+        REAL(out)[g + static_cast<std::size_t>(count)*s] =
+          work.integrate(rows, at.data(), REAL(sd)[s], own, r ? node[r - 1] : none, r ? weight[r - 1] : none);
+      }
     }
     return out;
   });
