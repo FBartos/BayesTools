@@ -3,6 +3,7 @@
 \alias{bt_design_at}
 \alias{bt_grid}
 \alias{bt_basis}
+\alias{bt_original_design}
 \alias{bt_term_id}
 \alias{bt_term_label}
 \alias{contr.orthonormal}
@@ -23,6 +24,8 @@ bt_design_at(design, newdata, average = character())
 bt_grid(design, term)
 
 bt_basis(design)
+
+bt_original_design(design, data)
 
 bt_term_id(term, prefix = NULL)
 
@@ -140,6 +143,13 @@ finite settings.
 IDs on the rows and fitted IDs on the columns. For a fitted coefficient
 column vector \code{b}, the original-unit vector is
 \code{bt_basis(design) \%*\% b}.
+
+\code{bt_original_design()} takes a design with declared coding and its training
+\code{data} and returns a list with the unscaled \code{design} and the
+\code{basis} to its coefficients. It adds the intercept and the lower-order terms
+that a formula such as \code{~ x:z} omits but the centering of its predictors
+induces, where \code{bt_basis()} has no result or an additional row. The fitted
+model keeps its coefficients.
 }
 \examples{
 d <- data.frame(x = c(1, 3, 5, 7), g = factor(c("a", "b", "b", "a")))

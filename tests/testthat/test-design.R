@@ -122,6 +122,26 @@ test_that("omitting the intercept never silently switches factor coding", {
   expect_identical(d$ids, c("mu_g[1]", "mu_g[2]", "mu_x", "mu_g__xXx__x[1]", "mu_g__xXx__x[2]"))
 })
 
+test_that("the original design completes the lower-order terms of shifted interactions", {
+  set.seed(1)
+  dat <- data.frame(x = rnorm(20, 2), z = rnorm(20, -1, 3), g = gl(4, 5, labels = letters[1:4]), h = gl(2, 1, 20))
+  for (formula in list(~ x:z, ~ z + x:z:g, ~ x + g:x, ~ 0 + x, ~ 0 + x:z, ~ x * z * g, ~ g, ~ 1, ~ h:x)) {
+    for (contrast in c("meandif", "treatment", "independent")) {
+      d <- bt_design(formula, dat, contrast = contrast, weights = rep(1:2, 10))
+      out <- bt_original_design(d, dat)
+      expect_equal(unname(out$design$matrix %*% out$basis), unname(d$matrix), tolerance = 1e-12)
+      expect_identical(dimnames(out$basis), list(out$design$ids, d$ids))
+      expect_true(all(out$design$center == 0))
+    }
+  }
+  expect_identical(bt_original_design(bt_design(~ z + z:x, dat), dat)$design$ids,
+                   c("mu_intercept", "mu_z", "mu_x", "mu_z__xXx__x"))
+  d <- bt_design(~ x * z, dat)
+  expect_identical(bt_original_design(d, dat)$basis, bt_basis(d))
+  expect_error(bt_original_design(d, dat[-1, ]), "training data", class = "BayesTools_design_input")
+  expect_error(bt_original_design(bt_design(~ x, dat, formula_parsing = "R"), dat), class = "BayesTools_design_basis_unavailable")
+})
+
 test_that("invalid predictor declarations fail before evaluating any expression", {
   x <- 1:3
   d <- data.frame(y = 3:1)

@@ -400,3 +400,38 @@ bt_basis <- function(design) {
   }
   map
 }
+
+# Centering an interaction shifts the coefficients of its lower-order terms.
+# The design in original units has columns for those that the formula omits, so
+# that the map keeps the linear predictor. The fitted model is unchanged.
+bt_original_design <- function(design, data) {
+
+  .design_check(design)
+  if (design$coding != "declared") .design_stop("Designs with R coding have no completed basis.", "BayesTools_design_basis_unavailable")
+  contrast <- if (length(design$contrast)) design$contrast else "meandif"
+  build <- function(formula, scale) {
+    bt_design(formula, data, design$prefix, scale = scale, contrast = contrast, weights = design$weights)
+  }
+  source <- design
+  basis <- tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) NULL)
+  if (is.null(basis) || nrow(basis) > ncol(basis)) {
+    columns <- design$columns[, design$variables, drop = FALSE]
+    parts <- unique(lapply(seq_len(nrow(columns)), function(j) design$variables[columns[j, ] != 0L]))
+    for (v in names(design$center)[design$center != 0]) {
+      parts <- unique(c(parts, lapply(Filter(function(part) v %in% part, parts), setdiff, v)))
+    }
+    terms <- lapply(parts[lengths(parts) > 0L], function(part) Reduce(function(a, b) call(":", a, b), lapply(part, as.name)))
+    formula <- Reduce(function(a, b) call("+", a, b), terms, as.numeric(any(lengths(parts) == 0L)))
+    source <- build(stats::as.formula(call("~", formula)), TRUE)
+    # The formula can order the variables of an interaction in another way.
+    keys <- function(x) apply(x[, design$variables, drop = FALSE], 1L, paste, collapse = ",")
+    basis <- bt_basis(source)[, match(keys(columns), keys(source$columns)), drop = FALSE]
+    colnames(basis) <- design$ids
+  }
+  original <- build(source$formula, FALSE)
+  if (nrow(original$matrix) != nrow(design$matrix) ||
+      !isTRUE(all.equal(original$means[names(design$means)], design$means, tolerance = 1e-10))) {
+    .design_stop("Supply the training data of the design.")
+  }
+  list(design = original, basis = basis)
+}
