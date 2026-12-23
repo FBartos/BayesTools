@@ -3,10 +3,12 @@
 # The leaves of a budget are the fixed part of each term, and its random
 # slopes (or the random intercepts) in each random-effect block. A closed
 # gate removes the variance of its leaf and leaves every other leaf at the
-# prior of the full model, or the open leaves divide the whole budget in
-# proportion to their shares when the declaration redistributes. In the
-# table of leaves, 'amount' is the variance of an open leaf in units of the
-# residual variance, and 'variance' is zero when the leaf is closed.
+# prior of the full model. When the declaration redistributes, every
+# configuration of the gates has the prior of the model with its open leaves
+# only: the units with an open leaf divide the whole budget, and the open
+# leaves of a unit divide its share. In the table of leaves, 'amount' is the
+# variance of an open leaf in units of the residual variance, and 'variance'
+# is zero when the leaf is closed.
 #
 # One Dirichlet law allocates the budget to units. With the exact kernel, a
 # unit is a term with all its leaves, which divide its share. With the normal
@@ -109,25 +111,34 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   }
 
   # The variance of an open leaf is its share of the total, or of the total
-  # that the open leaves divide.
+  # that the units with open leaves divide.
   variance <- program$define("budgetTotal / (1 - budgetTotal)")
-  use <- character()
+  share <- leaves$share
   if (redistribute) {
-    included <- paste(leaves$share, "*", leaves$open)
-    # The sampler reads the included fraction of a unit's random effects in
-    # several blocks. JAGS keeps it current because the total depends on it.
-    for (unit in unique(leaves$unit[!is.na(leaves$block)])) {
-      i <- which(leaves$unit == unit & !is.na(leaves$block))
-      if (length(i) == 1L) next
-      use[[unit]] <- program$define(paste(leaves$fraction[i], "*", leaves$open[i], collapse = " + "))
-      included[i] <- c(paste(leaves$part[i[1L]], "*", use[[unit]]), rep(NA, length(i) - 1L))
+    # Whether all of these leaves are closed
+    closed <- function(i) if (any(leaves$open[i] == "1")) "0" else sprintf("equals(%s, 0)", paste(leaves$open[i], collapse = " + "))
+    retained <- character()
+    for (unit in unique(leaves$unit)) {
+      own <- which(leaves$unit == unit)
+      retained[[unit]] <- sprintf("%s * (1 - %s)", parts[[match(unit, units)]], closed(own))
+      fixed <- own[is.na(leaves$block[own])]
+      random <- own[!is.na(leaves$block[own])]
+      if (unit %in% names(splits)) {
+        lambda <- splits[[unit]]
+        share[fixed] <- program$define(sprintf("%s * (%s + (1 - %s) * %s)", parts[[match(unit, units)]], lambda, lambda, closed(random)))
+        share[random] <- program$define(sprintf("%s * (1 - %s + %s * %s)", parts[[match(unit, units)]], lambda, lambda, closed(fixed)))
+      } else share[random] <- leaves$part[random]
+      if (length(random) > 1L) {
+        use <- program$define(sprintf("%s + %s", paste(leaves$fraction[random], "*", leaves$open[random], collapse = " + "), closed(random)))
+        share[random] <- paste(share[random], "*", leaves$fraction[random], "/", use)
+      }
     }
-    retained <- program$define(paste(included[!is.na(included)], collapse = " + "))
+    retained <- program$define(paste(retained, collapse = " + "))
     # The sum can be tiny. Count the open leaves to find an empty model.
     variance <- program$define(sprintf("%s / (%s + equals(%s, 0))", variance, retained, paste(leaves$open, collapse = " + ")))
   }
   for (i in seq_len(nrow(leaves))) {
-    leaves$amount[i] <- leaves$variance[i] <- program$define(paste(variance, "*", leaves$share[i]))
+    leaves$amount[i] <- leaves$variance[i] <- program$define(paste(variance, "*", share[i]))
     if (!is.na(leaves$block[i]) && leaves$open[i] != "1") {
       leaves$variance[i] <- program$define(paste(leaves$amount[i], "*", leaves$open[i]))
     }
@@ -136,7 +147,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     .r2_basis(term, design$matrix[, columns[[term]], drop = FALSE], weights, r2$kernel)
   })
   structure(list(declaration = r2, total = total, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
-                 leaves = leaves, shares = shares, splits = splits, use = use, amounts = if (amounts) paste0("amount", seq_along(owner)), owner = owner,
+                 leaves = leaves, shares = shares, splits = splits, amounts = if (amounts) paste0("amount", seq_along(owner)), owner = owner,
                  parts = if (length(owner) > 1L) paste0("amount", seq_len(length(owner) - !amounts)) else character(),
                  variance = variance, fractions = fractions, redistribute = redistribute, kernel = r2$kernel, columns = columns,
                  ids = design$ids, basis = basis),
@@ -322,7 +333,6 @@ bt_r2_sampler <- function(model, budget, rows = NULL, scale = 1) {
       p <- leaves$probability[random]
       gates <- leaves$id[random][p > 0 & p < 1]
       out$random <- if (any(p == 1)) TRUE else if (length(gates)) gates else FALSE
-      if (unit %in% names(budget$use)) out$use <- budget$use[[unit]]
       blocks <- leaves$block[random]
       out$rows <- stats::setNames(if (is.null(rows)) lapply(model$reduced$size[blocks], seq_len) else rows[random], blocks)
     }
@@ -391,12 +401,13 @@ bt_r2_draws <- function(budget, values, events) {
 
 # The prior law of a quantity that some leaves determine, as a function of
 # thresholds: an SD or a coefficient of one leaf, or the realized R-squared
-# of one leaf, of a part of a unit, or of all leaves. With total r, the open
+# of one leaf, of a part of a unit, or of all leaves. With total r, the
 # leaves divide r/(1-r) by their shares. Closed leaves either remove their
 # variance, so that the open ones retain the share S of it and their
-# R-squared is r*S/(1-r+r*S), or the open leaves divide the whole. The
-# concentrations of the open units add up, so S and the share of a unit
-# within S are independent Betas given their sum.
+# R-squared is r*S/(1-r+r*S), or the open units divide the whole and the open
+# leaves of a unit divide its share. The concentrations of the open units add
+# up, so S and the share of a unit within S are independent Betas given their
+# sum.
 #
 # 'weights' of the coefficients of one term, named by the design, select a
 # contrast in units of the residual SD. 'shares' are further independent
@@ -530,11 +541,15 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   bt_gate_sum(joint, alpha, as.character(given), offset = always, nodes = 20L)
 }
 
-# Prior draws of the shares of the leaves, zero where a leaf is closed
+# Prior draws of the shares of the leaves, zero where a leaf is closed. Under
+# redistribution they are relative to the sum of the shares of the draw, and
+# the open leaves of a unit divide its whole share.
 .r2_share_draws <- function(budget, joint, n) {
   leaves <- budget$leaves
+  states <- if (is.null(joint)) matrix(rep(leaves$probability > 0, each = n), n) else bt_r2_states(budget, bt_gate_draws(joint, n))
   amount <- matrix(stats::rgamma(n * length(budget$alpha), rep(budget$alpha, each = n)), n)
   unit <- (amount / rowSums(amount))[, match(leaves$unit, budget$units), drop = FALSE]
+  whole <- unit * states
   for (name in unique(leaves$unit)) {
     fixed <- which(leaves$unit == name & is.na(leaves$block))
     random <- which(leaves$unit == name & !is.na(leaves$block))
@@ -548,7 +563,13 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
       unit[, random] <- unit[, random] * part / rowSums(part)
     }
   }
-  if (is.null(joint)) unit * rep(leaves$probability > 0, each = n) else unit * bt_r2_states(budget, bt_gate_draws(joint, n))
+  share <- unit * states
+  if (budget$redistribute) for (name in unique(leaves$unit)) {
+    own <- which(leaves$unit == name)
+    open <- rowSums(share[, own, drop = FALSE])
+    share[, own] <- share[, own] / ifelse(open > 0, open, 1) * do.call(pmax, lapply(own, function(i) whole[, i]))
+  }
+  share
 }
 
 # Whether each configuration of the gates fixes a quantity of the budget. A
@@ -571,9 +592,15 @@ bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leav
   if (law$distribution != "point" || varies || (quantity == "coefficient" && (dimension > 1L || budget$kernel != "exact"))) return(closed)
   table <- budget$leaves
   split <- budget$declaration$share
-  # The fraction of a unit's variance in some of its leaves, NA when it varies
-  fraction <- function(on, own) {
+  # The fraction of a unit's variance in some of its leaves, NA when it varies.
+  # Under redistribution this is the fraction of the variance in the open ones.
+  fraction <- function(on, own, open) {
     if (!any(on)) return(0)
+    if (budget$redistribute) {
+      if (all(on == open)) return(1)
+      own <- own[open]
+      on <- on[open]
+    }
     if (all(on)) return(1)
     fixed <- is.na(table$block[own])
     if (!any(fixed)) return(NA)
@@ -581,9 +608,9 @@ bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leav
     if (split$distribution != "point" || (any(random) && !all(random))) return(NA)
     (if (on[fixed]) split$lower else 0) + (if (all(random)) 1 - split$lower else 0)
   }
-  fractions <- function(on) vapply(budget$units, function(unit) {
+  fractions <- function(on, open = on) vapply(budget$units, function(unit) {
     own <- which(table$unit == unit & !table$empty)
-    if (length(own)) fraction(on[own], own) else 0
+    if (length(own)) fraction(on[own], own, open[own]) else 0
   }, 0)
   constant <- function(x) !anyNA(x) && diff(range(x)) <= 1e-12
   key <- apply(states, 1L, function(on) paste(which(on), collapse = " "))
@@ -593,10 +620,7 @@ bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leav
     selected <- open & seq_along(open) %in% leaves
     if (budget$redistribute) {
       if (all(selected == open)) return(TRUE)
-      whole <- fractions(open)
-      part <- fractions(selected)
-      if (anyNA(whole) || anyNA(part)) return(FALSE)
-      return(constant((part/whole)[whole > 0]))
+      return(constant(fractions(selected, open)[fractions(open) > 0]))
     }
     constant(fractions(selected)) && (quantity != "r2" || constant(fractions(open)))
   }, NA)

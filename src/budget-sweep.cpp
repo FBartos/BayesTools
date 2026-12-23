@@ -10,8 +10,8 @@
 #include "r_native_rng.h"
 
 // units: list(alpha, fixed, random, c, d, columns, map, open); prior: c(a, b,
-// redistribute); 'open' is the constant open fraction of a random half and
-// 'odds' are the prior log odds of the fixed gates.
+// redistribute); 'open' states whether a random half is open and 'odds' are
+// the prior log odds of the fixed gates.
 extern "C" SEXP bt_budget_chain(SEXP units, SEXP prior_, SEXP P, SEXP g, SEXP odds, SEXP n_) {
   using namespace bt::budget;
   using bt::r::field;
@@ -44,8 +44,7 @@ extern "C" SEXP bt_budget_chain(SEXP units, SEXP prior_, SEXP P, SEXP g, SEXP od
       s.f.push_back(unit.fixed ? .1 : 0.);
       s.h.push_back(unit.random ? .1 : 0.);
       s.open.push_back(0);
-      s.random_use.push_back(Rf_asReal(field(u, "open")));
-      s.random_open.push_back(s.random_use.back() > 0.);
+      s.random_open.push_back(Rf_asLogical(field(u, "open")) == TRUE);
       s.delta.emplace_back(unit.fixed ? unit.map.size()/unit.columns.size() : 0, 0.);
       if (unit.fixed && REAL(odds)[j] == kInf) {
         s.open.back() = 1;
@@ -72,7 +71,7 @@ extern "C" SEXP bt_budget_chain(SEXP units, SEXP prior_, SEXP P, SEXP g, SEXP od
       for (int j = 0; j < k; ++j) if (prior.units[j].random) {
         if (!s.random_open[j]) refresh_half(prior, s, j, false, rng, w);
         else {
-          const Radial target = conditional(prior, s, j, false, s.random_use[j]);
+          const Radial target = conditional(prior, s, j, false, true);
           s.h[j] = std::exp(2.*slice(target, .5*std::log(s.h[j]), 2., rng));
         }
       }

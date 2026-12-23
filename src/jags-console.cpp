@@ -576,8 +576,6 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     for (R_xlen_t i = 0; i < Rf_xlength(random); ++i) {
       refs.random_gates.push_back(bt::resolve_node_ref(bm, CHAR(STRING_ELT(random, i))));
     }
-    SEXP use = list_field(u, "random_use");
-    if (Rf_xlength(use)) refs.random_use.push_back(bt::resolve_node_ref(bm, CHAR(STRING_ELT(use, 0))));
     if (!(unit.alpha > 0.0) || !(unit.fixed || unit.random) || (unit.split() != (refs.share >= 0)) ||
         unit.map.size() != unit.columns.size()*refs.coordinates.size() ||
         refs.table_bit >= static_cast<int>(out->table_gates.size())) {

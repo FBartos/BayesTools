@@ -101,7 +101,8 @@ A \code{share} fixed at zero or one leaves one part of a term without variance.
 This part is excluded from the model.
 
 A declaration with \code{gate_action = "redistribute"} divides the whole budget
-among the included leaves in proportion to their shares.
+among the terms with an included leaf in proportion to their shares. The included leaves of a term
+divide its share, so that each configuration of the gates has the prior of the model with its included leaves only.
 
 \code{dilution} uses the columns of the regression. A model includes a term with
 its fixed effect, its random effects, or both. Random effects of terms outside of

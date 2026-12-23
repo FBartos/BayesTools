@@ -111,6 +111,31 @@ test_that("a fixed total fixes the quantities of some configurations", {
   expect_identical(unname(bt_r2_atoms(case$model, case$budget, states, 1L)), c(FALSE, TRUE))
 })
 
+test_that("under redistribution every configuration has the prior of its own model", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 1, -1, 1), z = c(-1, -1, 1, 1)), scale = FALSE)
+  blocks <- list(g = c("random_intercept", "x"), h = "x")
+  p <- bt_program()
+  budget <- bt_r2_budget(p, bt_r2(inclusion = .5, gate_action = "redistribute", share = prior("beta", list(2, 3)),
+                                  concentration = c(x = 1, z = 2, random_intercept = .7)), design, c(x = .5, z = .5), blocks)
+  leaves <- budget$leaves
+  states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 5), leaves$label)))
+  value <- c(budgetTotal = .6, amount1 = .5, amount2 = 1.1, amount3 = .8, fixedShare1 = .3, weight1x1 = .35)
+  for (i in seq_len(nrow(states))) {
+    on <- states[i, ]
+    draws <- t(c(value, stats::setNames(c(1, on[c("x", "z")]), design$ids), stats::setNames(on[3:5], leaves$id[3:5])))
+    values <- bt_program_values(p, draws, design)
+    amount <- stats::setNames(vapply(leaves$amount, function(id) values[[id]], 0) * on, leaves$label)
+    # The Dirichlet law of the included units, the split of x when it has two
+    # parts, and the weights of its random slopes when both blocks have them
+    x <- on[["x"]] + on[["x | g"]] + on[["x | h"]] > 0
+    unit <- c(.5 * x, 1.1 * on[["z"]], .8 * on[["1 | g"]])
+    slopes <- c(.35, .65) * on[c("x | g", "x | h")]
+    fixed <- if (!on[["x"]]) 0 else if (sum(slopes) > 0) .3 else 1
+    expected <- c(unit[1] * fixed, unit[2:3], unit[1] * (1 - fixed) * unname(slopes) / max(sum(slopes), 1e-9))
+    expect_equal(unname(amount[c("x", "z", "1 | g", "x | g", "x | h")]), if (any(on > 0)) 1.5 * expected / sum(unit) else numeric(5))
+  }
+})
+
 test_that("a coordinate that never moves is found on its sampling scale", {
   skip_if_not_installed("rjags")
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1)))

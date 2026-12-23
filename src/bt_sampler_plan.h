@@ -318,7 +318,6 @@ struct BudgetUnitRefs {
   std::vector<std::size_t> loadings;
   bool random_always = false;
   std::vector<NodeRef> random_gates;
-  std::vector<NodeRef> random_use;  // open fraction of the random half, empty for 0 or 1
 };
 
 // Coordinate of a coefficient: beta = factor*x, times the residual SD

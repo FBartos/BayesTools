@@ -22,14 +22,19 @@
 // unit, of its other half.
 //
 // By default a closed part keeps its share of W. When closed shares are
-// redistributed, the open parts divide W among themselves: they are W G_i / T
-// for independent amounts G_i with sum T over the open parts. Hold a closed
-// part in the same units, as W G_i / T. The amounts then integrate to
-//   prod v_j^(alpha_j - 1) V^-A U^a (1 + U)^-(a + b),
-// with V the sum of all parts and U of the open ones (all if none is open).
-// A gate therefore leaves every other part, and so the rest of the linear
-// predictor, unchanged. Only part of a random half is open when it has
-// several blocks: U counts it with the weight of the open ones.
+// redistributed, every configuration of the gates has the prior that its open
+// parts have without the others: the units with an open half divide W by the
+// Dirichlet law of their concentrations, and a unit gives its amount to its
+// only open half. With independent Gamma amounts G_i, unit j has the amount
+// v_j = W G_j / T, with T the sum over the units with an open half. Closed
+// units are held in the same scale, and a closed half as the multiple of the
+// open one that lambda = f / (f + h) states, so that v is f or h when only
+// this half is open and f + h otherwise. The halves then have the density
+//   prod v_j^alpha_j f_j^(c-1) h_j^(d-1) (f_j + h_j)^-(c+d)
+//     V^-A U^a (1 + U)^-(a + b),
+// with V the sum of all v_j and U of those with an open half (all if there is
+// none). The blocks of a random half divide h by weights of the open ones, so
+// that a gate leaves the parts of all other halves unchanged.
 //
 // A fixed part is the squared length of
 // the standardized coefficients of its term, whose direction is uniform. The
@@ -50,7 +55,7 @@ constexpr double kLogTwoPi = 1.837877066409345483560659472811;
 // length R along a direction u is exp(linear R - curvature R^2 / 2).
 struct Radial {
   double shape = 1., half = 0., half_power = 0., rest = 0., rest_power = 0., tail = 0.;
-  double used = 0., used_power = 0., tail_at = 1.;   // open parts under redistribution
+  double used = 0., used_power = 0., tail_at = 1.;   // open units under redistribution
   double level = 0., linear = 0., curvature = 0.;
 
   // value, first and second derivative
@@ -263,16 +268,20 @@ struct State {
   std::vector<std::vector<double>> delta;
   std::vector<int> open;          // fixed half in the linear predictor
   std::vector<int> random_open;   // random half in the likelihood
-  std::vector<double> random_use; // its open fraction, used under redistribution
 };
 
-// The sum of the open parts, without the fixed or random half of unit 'skip'
-inline double open_total(const Prior& prior, const State& s, std::size_t skip = static_cast<std::size_t>(-1), bool fixed = true) {
+inline bool in_use(const State& s, std::size_t j) { return s.open[j] || s.random_open[j]; }
+
+// The amount of a unit: that of its only open half under redistribution
+inline double amount(const Prior& prior, const State& s, std::size_t j) {
+  if (prior.redistribute && prior.units[j].split() && !s.open[j] != !s.random_open[j]) return s.open[j] ? s.f[j] : s.h[j];
+  return s.f[j] + s.h[j];
+}
+
+// The sum over the units with an open half
+inline double open_total(const Prior& prior, const State& s) {
   double answer = 0.;
-  for (std::size_t j = 0; j < prior.units.size(); ++j) {
-    if (s.open[j] && !(j == skip && fixed)) answer += s.f[j];
-    if (s.random_open[j] && !(j == skip && !fixed)) answer += s.random_use[j]*s.h[j];
-  }
+  for (std::size_t j = 0; j < prior.units.size(); ++j) if (in_use(s, j)) answer += amount(prior, s, j);
   return answer;
 }
 
@@ -296,32 +305,49 @@ struct Workspace {
   double y[kCandidates + 1], weight[kCandidates + 1];
 };
 
-// The density of one part, which is open with weight 'use'
-inline Radial conditional(const Prior& prior, const State& s, std::size_t j, bool fixed, double use) {
+// The density of the fixed or the random half of a unit when it is 'open'
+inline Radial conditional(const Prior& prior, const State& s, std::size_t j, bool fixed, bool open) {
   const Unit& unit = prior.units[j];
+  const bool other = unit.split() && (fixed ? s.random_open[j] : s.open[j]);
   Radial r;
-  double rest = 0.;
-  for (std::size_t i = 0; i < prior.units.size(); ++i) if (i != j) rest += s.f[i] + s.h[i];
-  if (unit.split()) {
+  double rest = 0., used = 0.;
+  for (std::size_t i = 0; i < prior.units.size(); ++i) if (i != j) {
+    const double v = amount(prior, s, i);
+    rest += v;
+    if (in_use(s, i)) used += v;
+  }
+  r.tail = -(prior.a + prior.b);
+  if (!unit.split()) {
+    r.shape = unit.alpha;
+  } else {
     r.shape = fixed ? unit.c : unit.d;
     r.half = fixed ? s.h[j] : s.f[j];
-    r.half_power = unit.alpha - unit.c - unit.d;
-    rest += r.half;
-  } else {
-    r.shape = unit.alpha;
+    if (prior.redistribute && open != other) {
+      r.half_power = -(unit.c + unit.d);
+      if (open) {
+        r.shape += unit.alpha;
+      } else {
+        // The other half has the amount of the unit.
+        const double total = used + r.half;
+        r.level = unit.alpha*std::log(r.half) - prior.total_shape*std::log(rest + r.half) + prior.a*std::log(total) + r.tail*std::log1p(total);
+        r.tail = 0.;
+        return r;
+      }
+    } else {
+      r.half_power = unit.alpha - unit.c - unit.d;
+      rest += r.half;
+      if (open) used += r.half;
+    }
   }
   r.rest = rest;
   r.rest_power = prior.a - prior.total_shape;
-  r.tail = -(prior.a + prior.b);
   r.tail_at = 1. + rest;
   if (!prior.redistribute) return r;
-  const double used = open_total(prior, s, j, fixed);
-  if (use > 0.) {
+  if (open) {
     r.rest_power = -prior.total_shape;
-    r.used = used/use;
+    r.used = used;
     r.used_power = prior.a;
-    r.tail_at = (1. + used)/use;
-    r.level = -prior.b*std::log(use);
+    r.tail_at = 1. + used;
   } else if (used > 0.) {
     r.rest_power = -prior.total_shape;
     r.level = prior.a*std::log(used) + r.tail*std::log1p(used);
@@ -460,8 +486,8 @@ void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, 
       w.Pt[c + q*d] = w.Pt[d + q*c] = sum;
     }
   }
-  const Radial base = conditional(prior, s, j, true, 1.);
-  const Radial shut = prior.redistribute ? conditional(prior, s, j, true, 0.) : base;
+  const Radial base = conditional(prior, s, j, true, true);
+  const Radial shut = prior.redistribute ? conditional(prior, s, j, true, false) : base;
   const auto along = [&](const std::vector<double>& u) {
     Radial r = base;
     for (std::size_t c = 0; c < q; ++c) {
@@ -551,7 +577,7 @@ void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, 
 template<class RNG>
 void refresh_half(const Prior& prior, State& s, std::size_t j, bool fixed, RNG& rng, Workspace& w) {
   double& part = fixed ? s.f[j] : s.h[j];
-  const Radial r = conditional(prior, s, j, fixed, 0.);
+  const Radial r = conditional(prior, s, j, fixed, false);
   w.closed.build(r);
   const double before = .5*std::log(part), y = w.closed.draw(rng);
   const double value = std::exp(2.*y);
@@ -584,9 +610,8 @@ void refresh_closed(const Prior& prior, State& s, RNG& rng, Workspace& w) {
   double total = 0.;
   std::vector<std::size_t> closed;
   for (std::size_t j = 0; j < prior.units.size(); ++j) {
-    const double v = s.f[j] + s.h[j];
-    const bool in_use = (prior.units[j].fixed && s.open[j]) || (prior.units[j].random && s.random_open[j]);
-    if (in_use) { r.rest += v; continue; }
+    const double v = amount(prior, s, j);
+    if (in_use(s, j)) { r.rest += v; continue; }
     closed.push_back(j);
     r.shape += prior.units[j].alpha;
     total += v;
@@ -625,11 +650,11 @@ void refresh_closed(const Prior& prior, State& s, RNG& rng, Workspace& w) {
   }
 }
 
-// The factor of the density log_parts() that depends on the open parts under
-// redistribution, and otherwise on the sum of all parts.
+// The factor of the density log_parts() that depends on the open units under
+// redistribution, and otherwise on the sum of all units.
 inline double log_total(const Prior& prior, const State& s) {
   double total = prior.redistribute ? open_total(prior, s) : 0.;
-  if (!(total > 0.)) for (std::size_t j = 0; j < prior.units.size(); ++j) total += s.f[j] + s.h[j];
+  if (!(total > 0.)) for (std::size_t j = 0; j < prior.units.size(); ++j) total += amount(prior, s, j);
   return prior.a*std::log(total) - (prior.a + prior.b)*std::log1p(total);
 }
 
@@ -638,13 +663,10 @@ inline double log_parts(const Prior& prior, const State& s) {
   double answer = 0., total = 0.;
   for (std::size_t j = 0; j < prior.units.size(); ++j) {
     const Unit& unit = prior.units[j];
-    const double v = s.f[j] + s.h[j];
+    const double v = amount(prior, s, j);
     total += v;
-    if (unit.split()) {
-      answer += unit.c*std::log(s.f[j]) + unit.d*std::log(s.h[j]) + (unit.alpha - unit.c - unit.d)*std::log(v);
-    } else {
-      answer += unit.alpha*std::log(v);
-    }
+    answer += unit.alpha*std::log(v);
+    if (unit.split()) answer += unit.c*std::log(s.f[j]) + unit.d*std::log(s.h[j]) - (unit.c + unit.d)*std::log(s.f[j] + s.h[j]);
   }
   return answer - prior.total_shape*std::log(total) + log_total(prior, s);
 }

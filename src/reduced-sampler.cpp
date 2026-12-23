@@ -210,9 +210,7 @@ struct ReducedSampler final : jags::Sampler {
     if (budget.prior.redistribute) {
       double open = 0.;
       for (std::size_t j = 0; j < k; ++j) {
-        const auto half = halves(x, j);
-        if (s.open[j]) open += part[j]*half.first;
-        if (s.random_open[j]) open += part[j]*half.second*s.random_use[j];
+        if (budget::in_use(s, j)) open += part[j];
       }
       if (open > 0.) W /= open;
     }
@@ -220,8 +218,10 @@ struct ReducedSampler final : jags::Sampler {
     s.h.assign(k, 0.);
     for (std::size_t j = 0; j < k; ++j) {
       const budget::Unit& unit = budget.prior.units[j];
-      const double v = W*part[j];
+      double v = W*part[j];
       const auto half = halves(x, j);
+      // The only open half has the amount of the unit.
+      if (budget.prior.redistribute && unit.split() && !s.open[j] != !s.random_open[j]) v /= s.open[j] ? half.first : half.second;
       s.f[j] = v*half.first;
       s.h[j] = v*half.second;
       if ((unit.fixed && !(s.f[j] > 0.)) || (unit.random && !(s.h[j] > 0.)) || !std::isfinite(v)) return false;
@@ -232,20 +232,20 @@ struct ReducedSampler final : jags::Sampler {
   void encode(const budget::State& s, Vec& x, jags::RNG& rng) const {
     const std::size_t k = budget.units.size();
     if (!k) return;
+    Vec part(k);
     double W = 0.;
-    for (std::size_t j = 0; j < k; ++j) W += s.f[j] + s.h[j];
+    for (std::size_t j = 0; j < k; ++j) W += part[j] = budget::amount(budget.prior, s, j);
     const double open = budget.prior.redistribute ? budget::open_total(budget.prior, s) : 0.;
     x[0] = coordinate(open > 0. ? open : W, 1., 0);
     if (k > 1 && budget.sticks) {
       double rest = 0.;
       for (std::size_t j = k; j-- > 0;) {
-        const double v = s.f[j] + s.h[j];
-        if (j + 1 < k) x[1 + j] = coordinate(v, rest, 1 + j);
-        rest += v;
+        if (j + 1 < k) x[1 + j] = coordinate(part[j], rest, 1 + j);
+        rest += part[j];
       }
     } else if (k > 1) {
       const double total = std::exp(budget::log_gamma_draw(budget.prior.total_shape, rng));
-      for (std::size_t j = 0; j < k; ++j) x[1 + j] = total*(s.f[j] + s.h[j])/W;
+      for (std::size_t j = 0; j < k; ++j) x[1 + j] = total*part[j]/W;
     }
     for (std::size_t j = 0; j < k; ++j) {
       const BudgetUnitRefs& refs = budget.units[j];
@@ -393,14 +393,12 @@ struct ReducedSampler final : jags::Sampler {
     budget::State& s = now.s;
     s.open.assign(k, 0);
     s.random_open.assign(k, 0);
-    s.random_use.assign(k, 0.);
     s.delta.assign(k, Vec());
     for (std::size_t j = 0; j < k; ++j) {
       const BudgetUnitRefs& refs = budget.units[j];
       s.open[j] = (refs.cell >= 0 || !refs.coordinates.empty()) && (refs.gate < 0 || x[refs.gate] != 0.);
       s.random_open[j] = refs.random_always;
       for (const NodeRef& gate : refs.random_gates) if (gate.read_scalar(chain) != 0.) s.random_open[j] = 1;
-      s.random_use[j] = refs.random_use.empty() ? s.random_open[j] : refs.random_use.front().read_scalar(chain);
     }
     if (!decode(x, s)) throw std::runtime_error("A variance component of the budget is not representable");
     Likelihood& lik = now.lik;
@@ -1069,7 +1067,7 @@ struct ReducedSampler final : jags::Sampler {
       const std::size_t j = backward ? count - 1 - i : i;
       if (j < k) {
         if (!budget.prior.units[j].random || !s.random_open[j]) continue;
-        const budget::Radial prior = budget::conditional(budget.prior, s, j, false, s.random_use[j]);
+        const budget::Radial prior = budget::conditional(budget.prior, s, j, false, true);
         s.h[j] = std::exp(2.*update(j, .5*std::log(s.h[j]), budget.units[j].loadings, prior));
         continue;
       }

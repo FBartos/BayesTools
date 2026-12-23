@@ -29,7 +29,9 @@ one per term. Use \code{NULL} to omit term inclusion settings.}
 \item{gate_action}{What happens to the share of an excluded term. With
 \code{"remove"} its variance leaves the model and the included terms keep
 their priors. With \code{"redistribute"} the included terms divide the whole
-total in proportion to their shares.}
+total in proportion to their shares, and the only included part of a term
+with a fixed and a random part has its whole share. The variances of every
+model then have the prior that they have without the excluded terms.}
 \item{total_inclusion}{Optional inclusion probability or probability law
 for the entire budget.}
 \item{kernel}{Coefficient kernel selected from \code{"exact"},

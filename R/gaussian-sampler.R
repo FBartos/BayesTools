@@ -385,9 +385,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 #   random        gates of the random half, TRUE when it is always and FALSE
 #                 when it is never present
 #   loadings      the covariance factors that its square root scales
-#   use           a node with the open fraction of a random half that several
-#                 gates divide, needed when closed shares are redistributed
-# The open halves share the whole total when 'redistribute' is TRUE.
+# When 'redistribute' is TRUE, the units with an open half share the whole
+# total, and a unit gives its amount to its only open half.
 .sampler_budget <- function(model, budget, group, fail) {
   redistribute <- isTRUE(budget$redistribute)
   if (!is.list(budget) || !setequal(setdiff(names(budget), "redistribute"), c("r2", "parts", "units"))) {
@@ -421,7 +420,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   columns <- ncol(model$design$matrix)
   plans <- lapply(seq_len(k), function(j) {
     unit <- units[[j]]
-    known <- c("share", "coefficients", "columns", "map", "kernel", "gate", "fixed", "random", "rows", "use")
+    known <- c("share", "coefficients", "columns", "map", "kernel", "gate", "fixed", "random", "rows")
     if (is.null(names(unit)) || !all(names(unit) %in% known)) fail("Unknown field of a budget unit.")
     ids <- as.character(unit$coefficients)
     q <- length(ids)
@@ -465,9 +464,6 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     if (random && !isTRUE(unit$random) && !isFALSE(unit$random) && !(length(gates) && all(gates %in% names(model$gates)))) {
       fail("Unknown gate of a random half.")
     }
-    use <- as.character(unit$use)
-    if (length(use) > 1L || (length(use) && !redistribute)) fail("Name one node with the open fraction of a random half.")
-    if (redistribute && length(gates) > 1L && !length(use)) fail("A random half with several gates needs its open fraction.")
     list(alpha = alpha[j], fixed = fixed, random = random, share = as.numeric(share),
          share_at = if (is.null(unit$share)) 0L else at, gate_at = gate_at,
          table_bit = if (is.null(gate)) 0L else group$bit(gate),
@@ -475,7 +471,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
          coordinates_at = as.integer(where), columns = if (q) index else integer(),
          map = if (q) as.numeric(unit$map) else numeric(), loadings = .sampler_rows(model, unit$rows, fail),
          random_always = isTRUE(unit$random), random_gates = unname(as.character(model$gates[gates])),
-         random_use = use, cell = cell)
+         cell = cell)
   })
   cells <- Filter(Negate(is.null), lapply(plans, `[[`, "cell"))
   owned <- c(unlist(lapply(plans, `[[`, "columns")), vapply(cells, `[[`, 0L, "column"))
