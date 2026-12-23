@@ -247,14 +247,20 @@ inline double log_likelihood(const Rows& d, const std::vector<double>& base, con
   return sum;
 }
 
+// log Gamma(a + y) - log Gamma(a) without the rounding error of two large terms
+inline double log_rising(double a, double y) {
+  if (a < 1000.) return std::lgamma(a + y) - std::lgamma(a);
+  return (a + y - .5)*std::log1p(y/a) + y*(std::log(a) - 1.) + (1./(a + y) - 1./a)/12.;
+}
+
 // Log likelihood of the shape parameter given the linear predictor
 inline double log_shape(const Rows& d, const std::vector<double>& eta, double sd, const Shape& shape) {
   double sum = log_likelihood(d, eta, std::vector<double>(), 0., sd, shape);
   const double n = static_cast<double>(d.n);
   if (d.family == Family::kNegBinomial) {
-    for (std::size_t i = 0; i < d.n; ++i) if (d.y[i] > 0.) sum += std::lgamma(d.y[i] + shape.value) - std::lgamma(shape.value);
+    for (std::size_t i = 0; i < d.n; ++i) if (d.y[i] > 0.) sum += log_rising(shape.value, d.y[i]);
   } else {
-    sum += n*(std::lgamma(.5*(shape.value + 1.)) - std::lgamma(.5*shape.value) - .5*shape.log);
+    sum += n*(log_rising(.5*shape.value, .5) - .5*shape.log);
   }
   return sum;
 }

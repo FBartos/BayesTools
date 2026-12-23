@@ -27,16 +27,40 @@ inline double row_constant(Family family, double y, double trials) {
 
 // The remaining terms of a row besides row_log_likelihood()
 inline double row_shape(Family family, double y, double sd, const Shape& shape) {
-  if (family == Family::kNegBinomial) return y > 0. ? std::lgamma(y + shape.value) - std::lgamma(shape.value) : 0.;
+  if (family == Family::kNegBinomial) return y > 0. ? log_rising(shape.value, y) : 0.;
   if (family == Family::kStudent) {
-    return std::lgamma(.5*(shape.value + 1.)) - std::lgamma(.5*shape.value) - .5*shape.log - std::log(sd);
+    return log_rising(.5*shape.value, .5) - .5*shape.log - std::log(sd);
   }
   return 0.;
 }
 
+// The likelihood of a group is a product of powers, apart from a term linear
+// in the predictor and the exponential term of Poisson counts. Rows with the
+// same power share one logarithm.
+struct Factor {
+  std::size_t row;   // within the group
+  double power;      // without the shape parameter
+  bool failure;      // of a probit model
+};
+
+inline std::vector<Factor> factors(const Rows& d, const std::vector<std::size_t>& rows) {
+  std::vector<Factor> out;
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    const double y = d.y[rows[i]], trials = d.trials[rows[i]];
+    if (d.family == Family::kProbit) {
+      if (y > 0.) out.push_back({i, y, false});
+      if (trials > y) out.push_back({i, trials - y, true});
+    } else {
+      out.push_back({i, d.family == Family::kLogit ? trials : d.family == Family::kNegBinomial ? y : 0., false});
+    }
+  }
+  std::sort(out.begin(), out.end(), [](const Factor& a, const Factor& b) { return a.power < b.power; });
+  return out;
+}
+
 class GroupQuadrature {
   std::size_t n_ = 0, r_ = 0;
-  std::vector<double> F_, eta_, z_, H_, g_, step_, trial_, C_, at_;
+  std::vector<double> F_, eta_, z_, H_, g_, step_, trial_, C_, G_, E_, level_, bound_, product_, sum_;
 
   // F becomes lower triangular with r columns and the same F F'. The number of
   // dimensions is then at most the number of rows.
@@ -146,6 +170,105 @@ class GroupQuadrature {
     slopes(d, rows, sd, shape);
   }
 
+  // Log of the sum over the rule of the integrand, relative to the constants.
+  // The exponential of the predictor is a product over the axes of the rule,
+  // so that no node needs one. NaN for a predictor that is too large, and for
+  // a large shape parameter, whose factors are too close to one.
+  double sum_rule(const Rows& d, const std::size_t* rows, const std::vector<Factor>& factor, double sd, const Shape& shape,
+                  const std::vector<double>& node, const std::vector<double>& log_weight) {
+    const std::size_t m = node.size(), n = n_, r = r_;
+    const bool normal = d.family == Family::kProbit || d.family == Family::kStudent;
+    if (shape.value > 1e6) return std::numeric_limits<double>::quiet_NaN();
+    const double shift = d.family == Family::kNegBinomial ? shape.log : 0., far = node[0] > 0. ? node[0] : -node[0];
+    // The predictor at the nodes is level[r] + G t.
+    G_.assign(n*r, 0.);
+    level_.assign(n*(r + 1), 0.);
+    bound_.assign(n, 0.);
+    std::vector<double> slope(r, 0.);
+    double linear = 0.;
+    for (std::size_t i = 0; i < n; ++i) {
+      double x = eta_[i] - shift, reach = 0.;
+      for (std::size_t j = 0; j < r; ++j) x += F_[i + n*j]*z_[j];
+      for (std::size_t c = 0; c < r; ++c) {
+        double s = 0.;
+        for (std::size_t j = 0; j <= c; ++j) s += F_[i + n*j]*C_[j + r*c];
+        if (d.family == Family::kStudent) s /= sd;
+        if (!normal) slope[c] += d.y[rows[i]]*s;
+        G_[i + n*c] = s;
+        reach += std::abs(s)*far;
+      }
+      if (!normal) linear += d.y[rows[i]]*x;
+      if (d.family == Family::kStudent) x = (x - d.y[rows[i]])/sd;
+      reach += std::abs(x);
+      bound_[i] = d.family == Family::kStudent ? std::log1p(reach*reach/shape.value) : d.family == Family::kProbit ? -log_cdf(-reach) : reach + 1.;
+      if (!(bound_[i] < 600.)) return std::numeric_limits<double>::quiet_NaN();
+      level_[i + n*r] = normal ? x : std::exp(x);
+    }
+    E_.resize(n*m*r);
+    for (std::size_t c = 0; c < r; ++c) for (std::size_t i = 0; i < n; ++i) for (std::size_t k = 0; k < m; ++k) {
+      const double s = G_[i + n*c]*node[k];
+      E_[k + m*(i + n*c)] = normal ? s : std::exp(s);
+    }
+    const double *y = E_.data(), *x = level_.data() + n;
+    product_.resize(m);
+    sum_.resize(m);
+    std::vector<std::size_t> at(r, 0);
+    double top = -std::numeric_limits<double>::infinity(), total = 0.;
+    for (std::size_t changed = r - 1;;) {
+      for (std::size_t c = changed; c >= 1; --c) {
+        const double *above = level_.data() + n*(c + 1), *e = E_.data() + n*m*c + at[c];
+        double* own = level_.data() + n*c;
+        for (std::size_t i = 0; i < n; ++i) own[i] = normal ? above[i] + e[m*i] : above[i]*e[m*i];
+      }
+      // Axis 0 moves only the first innovation.
+      double outer = linear, first = z_[0];
+      for (std::size_t j = 0; j < r; ++j) {
+        double z = z_[j];
+        for (std::size_t c = std::max<std::size_t>(j, 1); c < r; ++c) z += C_[j + r*c]*node[at[c]];
+        if (j) outer -= .5*z*z; else first = z;
+      }
+      for (std::size_t c = 1; c < r; ++c) outer += log_weight[at[c]] + .5*node[at[c]]*node[at[c]] + slope[c]*node[at[c]];
+      std::fill(sum_.begin(), sum_.end(), 0.);
+      std::fill(product_.begin(), product_.end(), 1.);
+      if (d.family == Family::kPoisson) {
+        for (std::size_t i = 0; i < n; ++i) for (std::size_t k = 0; k < m; ++k) sum_[k] -= x[i]*y[k + m*i];
+      } else {
+        double used = 0.;
+        for (std::size_t f = 0; f < factor.size(); ++f) {
+          const std::size_t i = factor[f].row;
+          const double *e = y + m*i, own = x[i];
+          if (d.family == Family::kProbit) {
+            const double sign = (factor[f].failure ? 1. : -1.)/std::sqrt(2.);
+            for (std::size_t k = 0; k < m; ++k) product_[k] *= .5*std::erfc(sign*(own + e[k]));
+          } else if (d.family == Family::kStudent) {
+            const double a = 1./shape.value;
+            for (std::size_t k = 0; k < m; ++k) product_[k] *= 1. + a*(own + e[k])*(own + e[k]);
+          } else {
+            for (std::size_t k = 0; k < m; ++k) product_[k] *= 1. + own*e[k];
+          }
+          used += bound_[i];
+          const bool last = f + 1 == factor.size();
+          if (last || factor[f + 1].power != factor[f].power || used + bound_[factor[f + 1].row] > 600.) {
+            const double power = d.family == Family::kProbit ? factor[f].power : d.family == Family::kLogit ? -factor[f].power :
+                                 d.family == Family::kNegBinomial ? -(factor[f].power + shape.value) : -.5*(shape.value + 1.);
+            for (std::size_t k = 0; k < m; ++k) { sum_[k] += power*std::log(product_[k]); product_[k] = 1.; }
+            used = 0.;
+          }
+        }
+      }
+      for (std::size_t k = 0; k < m; ++k) {
+        const double t = node[k], z = first + C_[0]*t;
+        const double value = outer + sum_[k] + log_weight[k] + .5*t*t + slope[0]*t - .5*z*z;
+        if (value > top) { total = total*std::exp(top - value) + 1.; top = value; } else total += std::exp(value - top);
+      }
+      std::size_t c = 1;
+      while (c < r && ++at[c] == m) at[c++] = 0;
+      if (c >= r) break;
+      changed = c;
+    }
+    return top + std::log(total);
+  }
+
 public:
   // F: rows by q loadings of the group's effects, eta: the predictor without them
   void load(std::vector<double> F, std::vector<double> eta, std::size_t q) {
@@ -157,8 +280,8 @@ public:
   std::size_t dimensions() const { return r_; }
 
   // Nodes and log weights of the rule for the standard normal law
-  double integrate(const Rows& d, const std::size_t* rows, double sd, const Shape& shape, const std::vector<double>& node,
-                   const std::vector<double>& log_weight) {
+  double integrate(const Rows& d, const std::size_t* rows, const std::vector<Factor>& factor, double sd, const Shape& shape,
+                   const std::vector<double>& node, const std::vector<double>& log_weight) {
     double constant = 0.;
     for (std::size_t i = 0; i < n_; ++i) {
       constant += row_constant(d.family, d.y[rows[i]], d.trials[rows[i]]) + row_shape(d.family, d.y[rows[i]], sd, shape);
@@ -176,6 +299,8 @@ public:
         C_[j + r_*c] = -s/H_[j + r_*j];
       }
     }
+    const double fast = sum_rule(d, rows, factor, sd, shape, node, log_weight);
+    if (!std::isnan(fast)) return constant + fast;
     std::vector<std::size_t> at(r_, 0);
     std::vector<double> z(r_);
     double top = -std::numeric_limits<double>::infinity(), sum = 0.;

@@ -675,6 +675,8 @@ extern "C" SEXP bt_group_loglik(SEXP rows_, SEXP linear, SEXP Zs, SEXP loadings,
     if (rows.n != n || static_cast<std::size_t>(Rf_length(group)) != n) throw std::domain_error("Supply one linear predictor per row.");
     std::vector<std::vector<std::size_t>> members(count);
     for (std::size_t i = 0; i < n; ++i) members.at(INTEGER(group)[i] - 1).push_back(i);
+    std::vector<std::vector<Factor>> factor;
+    for (const auto& at : members) factor.push_back(factors(rows, at));
     std::vector<std::vector<double>> node, weight;
     for (int r = 0; r < Rf_length(rules); ++r) {
       SEXP rule = VECTOR_ELT(rules, r);
@@ -710,7 +712,7 @@ extern "C" SEXP bt_group_loglik(SEXP rows_, SEXP linear, SEXP Zs, SEXP loadings,
         if (r > node.size()) throw std::domain_error("The rows of a group have too many effects.");
         static const std::vector<double> none;
         REAL(out)[g + static_cast<std::size_t>(count)*s] =
-          work.integrate(rows, at.data(), REAL(sd)[s], own, r ? node[r - 1] : none, r ? weight[r - 1] : none);
+          work.integrate(rows, at.data(), factor[g], REAL(sd)[s], own, r ? node[r - 1] : none, r ? weight[r - 1] : none);
       }
     }
     return out;

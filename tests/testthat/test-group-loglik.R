@@ -86,6 +86,31 @@ test_that("up to four effects per group reproduce the normal law", {
   expect_identical(closed$quadrature_change, 0)
 })
 
+test_that("large predictors and effects keep the integral finite", {
+  linear <- matrix(c(-650, 700, 3), 6, 3, byrow = TRUE)
+  term <- list(list(Z = matrix(1, 6, 1), loadings = array(c(1, 2, 30), c(3, 1, 1))))
+  group <- rep(1:2, each = 3)
+  record <- group_record("logit", c(1, 1, 1, 0, 0, 1))
+  out <- bt_group_loglik(record, linear, group, term)
+  # Three successes far in the tail: exp(3 eta) with the normal effect integrated
+  expect_equal(out$values[1, 1], -1950 + 9 / 2, tolerance = 1e-8)
+  expect_equal(out$values[2, 2], -1400 + 4 * 4 / 2, tolerance = 1e-8)
+  exact <- stats::integrate(function(z) stats::plogis(3 + 30 * z)^3 * stats::dnorm(z), -10, 10, rel.tol = 1e-10, subdivisions = 2000L)$value
+  expect_lt(abs(out$values[1, 3] - log(exact)), .1)
+  expect_gt(out$quadrature_change, .001)
+
+  # A negative binomial law with a huge shape is a Poisson law, and a t law with
+  # as many degrees of freedom a normal one.
+  counts <- c(0, 3, 1, 150, 2, 0)
+  linear <- matrix(.3, 6, 4)
+  term <- list(list(Z = matrix(1, 6, 1), loadings = array(.5, c(4, 1, 1))))
+  limit <- bt_group_loglik(group_record("poisson", counts), linear, group, term)$values
+  own <- bt_group_loglik(group_record("negbinomial", counts), linear, group, term, shape = c(1e9, 1e12, 1e15, 1e18))$values
+  expect_lt(max(abs(own - limit)), 1e-4)
+  own <- bt_group_loglik(group_record("student", counts / 100), linear, group, term, 1, c(1e9, 1e12, 1e15, 1e18))$values
+  expect_lt(max(abs(own - own[, 4])), 1e-7)
+})
+
 test_that("group effects of a likelihood are checked", {
   record <- group_record("negbinomial", c(1, 0, 4, 2, 2, 1))
   linear <- matrix(0, 6, 2)
