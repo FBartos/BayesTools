@@ -1705,7 +1705,7 @@ void validate_entry_support(const ResolvedEntry& e, SamplerMethod method) {
     }
     return;
   }
-  if (method == SamplerMethod::kReduced && e.node->distribution()->name() == "dbtweights") return;
+  if (method == SamplerMethod::kReduced && e.node->distribution()->name() == "dbtlatent") return;
   if ((method == SamplerMethod::kOrbit || method == SamplerMethod::kReduced) && e.node->length() != 1) {
     throw std::runtime_error("A variance budget requires scalar coordinates");
   }
@@ -1820,7 +1820,9 @@ std::vector<jags::Sampler*> ScopedPlanFactory::makeSamplers(
     block.reserve(grp.entries.size());
     for (const auto& e : grp.entries) block.push_back(e.node);
     if (grp.method == SamplerMethod::kReduced) {
-      built.emplace_back(make_reduced_sampler(new GraphView(block, graph), std::move(grp), graph, collector_));
+      // The latent variables of a likelihood depend on its shape.
+      const bool multilevel = grp.reduced->shape >= 0;
+      built.emplace_back(make_reduced_sampler(new GraphView(block, graph, multilevel), std::move(grp), graph, collector_));
       continue;
     }
     built.emplace_back(new Kernel(new GraphView(block, graph), std::move(grp), graph, collector_));

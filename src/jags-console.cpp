@@ -719,8 +719,14 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   if (!out->normal.gram.empty() && out->normal.gram.size() != p*p) throw std::runtime_error("Invalid Gram matrix");
   if (out->units.empty() && !p && out->direct.empty() && out->spreads.empty() && out->sd < 0) throw std::runtime_error("Empty joint sampler");
   out->plan = bt::resolve_node_ref(bm, "btPlan[]");
-  out->weight = position(list_field(x, "weight"), "budget.weight");
-  if (out->weight >= 0) out->rows = bt::resolve_node_ref(bm, "btRows[]");
+  out->latent = position(list_field(x, "latent"), "budget.latent");
+  out->shape = position(list_field(x, "shape"), "budget.shape");
+  if (out->latent >= 0) {
+    out->rows = bt::resolve_node_ref(bm, "btRows[]");
+    out->shape_value = bt::resolve_node_ref(bm, "btShape");
+  } else if (out->shape >= 0) {
+    throw std::runtime_error("Only a likelihood with latent variables has a shape");
+  }
   out->beta = bt::resolve_node_ref(bm, "btBeta[]");
   out->state = bt::resolve_node_ref(bm, "btState[]");
   out->scale = bt::resolve_node_ref(bm, "btScale");

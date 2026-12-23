@@ -16,7 +16,7 @@ bt_model_space(fit)
 Posterior probabilities are shares of the draws. A Bayes factor compares the posterior
 with the prior odds. Draws that all agree on a gate or a model bound its posterior odds
 by their number; \code{\link{bt_gaussian_inclusion}()} estimates the odds of the terms of
-a Gaussian or binomial regression without this bound. The Bayes factor is missing when the
+a Gaussian or generalized linear regression without this bound. The Bayes factor is missing when the
 prior excludes or requires a gate or a model.
 
 A closed total of \code{\link{bt_gate_prior}()} closes the other gates of this prior here:

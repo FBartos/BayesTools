@@ -1,0 +1,414 @@
+#ifndef BAYESTOOLS_LATENT_ROWS_H
+#define BAYESTOOLS_LATENT_ROWS_H
+
+#include "gaussian_reduced.h"
+#include "log_gamma_mixture.h"
+#include "polya_gamma.h"
+
+// Regressions whose rows are Gaussian given latent variables, and group
+// effects. Two Gaussian forms of a row are in use:
+//   the form given its latent variables, which are drawn anew, and
+//   the quadratic function closest to its log likelihood over the posterior,
+//   which only proposes: the ratio to the likelihood is corrected exactly.
+namespace bt {
+namespace reduced {
+
+// The rows of a weighted likelihood, stored with the plan whose numbers
+// they determine. Read-only view of one JAGS constant:
+//   header, plan, X by rows, y, offset, trials, and for each term its axes,
+//   number of groups, first innovation, rows of Z, group and first position
+//   of each row, and for each earlier or equal term the block of S.
+constexpr std::size_t kRows = 7;
+
+enum class Family { kLogit = 1, kProbit, kNegBinomial, kPoisson, kStudent };
+
+struct RowTerm {
+  std::size_t axes, groups, first;
+  const double *Z, *group, *start;
+  std::vector<const double*> cell;   // -(x + 1) for a transposed block
+};
+
+struct Rows {
+  std::size_t n, p, K, length;
+  Family family;
+  const double *plan, *X, *y, *offset, *trials;
+  std::vector<RowTerm> terms;
+
+  static std::size_t plan_length(const double* v, std::size_t available) {
+    if (available < kRows || v[0] != kWeighted) throw std::domain_error("Invalid weighted likelihood.");
+    return Plan::at(v, 5);
+  }
+
+  Rows(const double* v, std::size_t available) {
+    length = plan_length(v, available);
+    n = Plan::at(v, 1); p = Plan::at(v, 2); K = Plan::at(v, 3);
+    if (Plan::at(v, 6) < 1 || Plan::at(v, 6) > 5) throw std::domain_error("Invalid likelihood.");
+    family = static_cast<Family>(Plan::at(v, 6));
+    const double *x = v + kRows, *end = v + available;
+    auto take = [&](std::size_t count) {
+      if (count > static_cast<std::size_t>(end - x)) throw std::domain_error("Invalid weighted likelihood.");
+      const double* y = x;
+      x += count;
+      return y;
+    };
+    plan = take(length); X = take(n*p); y = take(n); offset = take(n); trials = take(n);
+    for (std::size_t b = 0; b < Plan::at(v, 4); ++b) {
+      RowTerm t;
+      const double* h = take(3);
+      t.axes = Plan::at(h, 0); t.groups = Plan::at(h, 1); t.first = Plan::at(h, 2);
+      t.Z = take(n*t.axes); t.group = take(n); t.start = take(n);
+      for (std::size_t a = 0; a <= b; ++a) t.cell.push_back(take(n));
+      terms.push_back(std::move(t));
+    }
+    if (x != end) throw std::domain_error("Invalid weighted likelihood.");
+  }
+};
+
+inline std::vector<double> weighted_rows(Built& built, std::size_t n, std::size_t p, Family family, const double* X, const double* y,
+                                         const double* offset, const double* trials, const std::vector<Term>& terms) {
+  auto count = [](std::size_t x) { return static_cast<double>(x); };
+  auto& plan = built.plan;
+  plan[0] = kWeighted;
+  // Only the density of a t law has a factor 1/sd for each row.
+  plan[1] = family == Family::kStudent ? count(n) : 0.0;
+  plan.resize(plan.size() + p*(p + 1)/2 + p, 0.0);
+  std::size_t K = 0, node = 0;
+  for (const Term& t : terms) K += t.axes*t.groups;
+  std::vector<double> v = {kWeighted, count(n), count(p), count(K), count(terms.size()), count(plan.size()),
+                           static_cast<double>(static_cast<int>(family))};
+  v.insert(v.end(), plan.begin(), plan.end());
+  for (std::size_t i = 0; i < n; ++i) for (std::size_t j = 0; j < p; ++j) v.push_back(X[i + n*j]);
+  for (const double* x : {y, offset, trials}) v.insert(v.end(), x, x + n);
+  std::vector<std::size_t> first;
+  std::size_t innovation = 0;
+  for (std::size_t b = 0; b < terms.size(); ++b) {
+    const Term& t = terms[b];
+    first.push_back(node);
+    v.insert(v.end(), {count(t.axes), count(t.groups), count(innovation)});
+    for (std::size_t i = 0; i < n; ++i) for (std::size_t j = 0; j < t.axes; ++j) v.push_back(t.Z[i + n*j]);
+    for (std::size_t i = 0; i < n; ++i) v.push_back(t.group[i] - 1.0);
+    for (std::size_t i = 0; i < n; ++i) v.push_back(count(built.start[built.rank[node + t.group[i] - 1]]));
+    for (std::size_t a = 0; a <= b; ++a) for (std::size_t i = 0; i < n; ++i) {
+      const std::size_t I = built.rank[node + t.group[i] - 1], J = built.rank[first[a] + terms[a].group[i] - 1];
+      v.push_back(I < J ? -count(built.cell.at({J, I}) + 1) : count(built.cell.at({I, J})));
+    }
+    node += t.groups;
+    innovation += t.axes*t.groups;
+  }
+  return v;
+}
+
+// The plan of exp(sum_i k_i x_i - w_i x_i^2/2) for the linear terms k. A t law
+// has k = w y and the density exp(-sum_i w_i (y_i - x_i)^2/2).
+inline void weigh(const Rows& d, const double* linear, const double* w, double* out) {
+  std::copy(d.plan, d.plan + d.length, out);
+  const Plan plan(out, d.length);
+  const std::size_t p = d.p, columns = p + 1;
+  double *T = out + (plan.T - out), *S = out + (plan.S - out), *G = out + (plan.G - out), *c = out + (plan.c - out);
+  std::fill(T, T + d.K*columns, 0.0);
+  std::fill(S, S + plan.cells, 0.0);
+  std::fill(G, G + p*(p + 1)/2, 0.0);
+  std::fill(c, c + p, 0.0);
+  double constant = 0.0;
+  std::vector<double> t(columns);
+  for (std::size_t i = 0; i < d.n; ++i) {
+    const double *x = d.X + i*p, o = d.offset[i], k = linear[i] - w[i]*o;
+    constant -= (linear[i] + k)*o;
+    if (d.family == Family::kStudent) constant += linear[i]*d.y[i];
+    t[0] = k;
+    for (std::size_t j = 0; j < p; ++j) t[j + 1] = w[i]*x[j];
+    double* g = G;
+    for (std::size_t j = 0; j < p; ++j) {
+      const double a = t[j + 1];
+      c[j] += k*x[j];
+      if (a != 0.0) for (std::size_t h = 0; h <= j; ++h) g[h] += a*x[h];
+      g += j + 1;
+    }
+    for (std::size_t b = 0; b < d.terms.size(); ++b) {
+      const RowTerm& own = d.terms[b];
+      const double* z = own.Z + i*own.axes;
+      double* row = T + idx(own.start, i)*columns;
+      for (std::size_t h = 0; h < own.axes; ++h, row += columns) {
+        if (z[h] != 0.0) for (std::size_t j = 0; j < columns; ++j) row[j] += z[h]*t[j];
+      }
+      for (std::size_t a = 0; a <= b; ++a) {
+        const RowTerm& other = d.terms[a];
+        const double *y = other.Z + i*other.axes, at = own.cell[a][i];
+        if (at >= 0.0) {
+          double* s = S + static_cast<std::size_t>(at);
+          for (std::size_t l = 0; l < other.axes; ++l) for (std::size_t h = 0; h < own.axes; ++h)
+            s[h + own.axes*l] += w[i]*z[h]*y[l];
+        } else {
+          double* s = S + static_cast<std::size_t>(-at - 1.0);
+          for (std::size_t h = 0; h < own.axes; ++h) for (std::size_t l = 0; l < other.axes; ++l)
+            s[l + other.axes*h] += w[i]*z[h]*y[l];
+        }
+      }
+    }
+  }
+  out[10] = constant;
+}
+
+// Linear predictor of every row given the innovations z, for loadings in
+// units of sd.
+inline void linear_predictor(const Rows& d, const double* beta, double sd, const double* loadings, const double* z,
+                             std::vector<double>& eta) {
+  Work w;
+  unpack_loadings(Plan(d.plan, d.length), loadings, w);
+  eta.assign(d.offset, d.offset + d.n);
+  for (std::size_t i = 0; i < d.n; ++i) for (std::size_t j = 0; j < d.p; ++j) eta[i] += d.X[i*d.p + j]*beta[j];
+  const double* A = w.A.data();
+  std::vector<double> u;
+  for (const RowTerm& t : d.terms) {
+    const std::size_t q = t.axes, m = t.groups;
+    u.assign(q*m, 0.0);
+    for (std::size_t j = 0; j < q; ++j) for (std::size_t i = j; i < q; ++i) {
+      const double a = sd*A[i + q*j];
+      if (a != 0.0) for (std::size_t g = 0; g < m; ++g) u[i + q*g] += a*z[t.first + g + m*j];
+    }
+    for (std::size_t i = 0; i < d.n; ++i) {
+      const double* own = u.data() + q*idx(t.group, i);
+      for (std::size_t h = 0; h < q; ++h) eta[i] += t.Z[i*q + h]*own[h];
+    }
+    A += q*q;
+  }
+}
+
+// Standard normal distribution function on the log scale, and its hazard
+inline double log_cdf(double x) {
+  if (x > -30.) return std::log(.5*std::erfc(-x/std::sqrt(2.)));
+  const double r = 1./(x*x);
+  return -.5*x*x - std::log(-x) - .5*std::log(2.*polya::kPi) + std::log1p(-r*(1. - r*(3. - 15.*r)));
+}
+inline double hazard(double above) { return std::exp(-.5*above*above - .5*std::log(2.*polya::kPi) - log_cdf(-above)); }
+
+// Sum of independent standard normal variables above a bound. Beyond 100
+// variables one Gamma variable has the first three moments of their sum,
+// which is exact in both limits of the bound.
+template<class RNG>
+double truncated_sum(double count, double bound, RNG& rng) {
+  if (count > 100.) {
+    const double h = hazard(bound), variance = 1. + bound*h - h*h;
+    const double skewness = h*(2.*h*h - 3.*bound*h + bound*bound - 1.)/std::sqrt(count*variance*variance*variance);
+    const double shape = 4./(skewness*skewness);
+    const double z = shape < 1e8 ? (polya::gamma(shape, rng) - shape)/std::sqrt(shape) : rng.normal();
+    return count*h + std::sqrt(count*variance)*z;
+  }
+  double sum = 0.;
+  const double rate = .5*(bound + std::sqrt(bound*bound + 4.));
+  for (int i = 0; i < static_cast<int>(count); ++i) {
+    double z;
+    if (bound < .3) {
+      do { z = rng.normal(); } while (z < bound);
+    } else {
+      do { z = bound + rng.exponential()/rate; } while (2.*rng.exponential() < (z - rate)*(z - rate));
+    }
+    sum += z;
+  }
+  return sum;
+}
+
+// The family of all rows given its shape parameter: the dispersion of
+// negative binomial counts or the degrees of freedom of the t law
+struct Shape {
+  double value, log;
+  explicit Shape(double x) : value(x), log(std::log(x)) {}
+};
+
+// Log likelihood of a row at the linear predictor x, for a t law with the
+// scale sd. The terms without x are left out.
+inline double row_log_likelihood(Family family, double y, double trials, double x, double sd, const Shape& shape) {
+  switch (family) {
+  case Family::kLogit:
+    return (y - .5*trials)*x - trials*(.5*std::abs(x) + std::log1p(std::exp(-std::abs(x))));
+  case Family::kProbit:
+    return (y > 0. ? y*log_cdf(x) : 0.) + (trials > y ? (trials - y)*log_cdf(-x) : 0.);
+  case Family::kNegBinomial: {
+    const double z = x - shape.log, size = y + shape.value;
+    return y*z - size*(std::max(z, 0.) + std::log1p(std::exp(-std::abs(z))));
+  }
+  case Family::kPoisson:
+    return y*x - std::exp(x);
+  case Family::kStudent: {
+    const double z = (y - x)/sd;
+    return -.5*(shape.value + 1.)*std::log1p(z*z/shape.value);
+  }
+  }
+  throw std::domain_error("Invalid likelihood.");
+}
+
+// Log likelihood of all rows at the predictor base + scale part
+inline double log_likelihood(const Rows& d, const std::vector<double>& base, const std::vector<double>& part, double scale,
+                             double sd, const Shape& shape) {
+  double sum = 0.;
+  for (std::size_t i = 0; i < d.n; ++i) {
+    sum += row_log_likelihood(d.family, d.y[i], d.trials[i], part.empty() ? base[i] : base[i] + scale*part[i], sd, shape);
+  }
+  return sum;
+}
+
+// Log likelihood of the shape parameter given the linear predictor
+inline double log_shape(const Rows& d, const std::vector<double>& eta, double sd, const Shape& shape) {
+  double sum = log_likelihood(d, eta, std::vector<double>(), 0., sd, shape);
+  const double n = static_cast<double>(d.n);
+  if (d.family == Family::kNegBinomial) {
+    for (std::size_t i = 0; i < d.n; ++i) if (d.y[i] > 0.) sum += std::lgamma(d.y[i] + shape.value) - std::lgamma(shape.value);
+  } else {
+    sum += n*(std::lgamma(.5*(shape.value + 1.)) - std::lgamma(.5*shape.value) - .5*shape.log);
+  }
+  return sum;
+}
+
+// First derivative and minus the second derivative of a log likelihood in x
+inline std::pair<double, double> row_slopes(Family family, double y, double trials, double x, const Shape& shape) {
+  switch (family) {
+  case Family::kLogit: {
+    const double a = std::exp(-std::abs(x));
+    return {y - .5*trials - .5*trials*std::tanh(.5*x), trials*a/((1. + a)*(1. + a))};
+  }
+  case Family::kProbit: {
+    const double up = hazard(-x), down = hazard(x);
+    return {y*up - (trials - y)*down, y*up*(up + x) + (trials - y)*down*(down - x)};
+  }
+  case Family::kNegBinomial: {
+    const double z = x - shape.log, a = std::exp(-std::abs(z)), size = y + shape.value;
+    return {y - size*(z > 0. ? 1./(1. + a) : a/(1. + a)), size*a/((1. + a)*(1. + a))};
+  }
+  case Family::kPoisson:
+    return {y - std::exp(x), std::exp(x)};
+  default:
+    throw std::logic_error("This likelihood has no quadratic approximation.");
+  }
+}
+
+// Independent draws of the latent variables of all rows given the linear
+// predictor. They enter the Gaussian form of the likelihood by the weight w
+// and the linear term k of each row.
+//   Logit link: Polya-Gamma weights (Polson, Scott and Windle 2013).
+//   Probit link: a sum of latent normal variables (Albert and Chib 1993).
+//   Negative binomial counts: Polya-Gamma weights with the shape y + shape,
+//     for the logit x - log(shape).
+//   Poisson counts: the last arrival before time one and the first one after
+//     it in a Poisson process, whose logarithms are linear in x with
+//     log-gamma errors, and their components in normal mixtures.
+//   t law: the precision of each row.
+class RowLaw {
+  std::vector<int> terms_;
+  std::vector<log_gamma::Mixture> mixtures_;
+  std::vector<std::size_t> which_;
+
+public:
+  explicit RowLaw(const Rows& d) {
+    if (d.family == Family::kLogit) for (std::size_t i = 0; i < d.n; ++i) terms_.push_back(polya::terms(d.trials[i]));
+    if (d.family != Family::kPoisson) return;
+    std::map<double, std::size_t> known = {{1., 0}};
+    mixtures_.emplace_back(1.);
+    for (std::size_t i = 0; i < d.n; ++i) {
+      const double count = std::max(d.y[i], 1.);
+      const auto at = known.emplace(count, mixtures_.size());
+      if (at.second) mixtures_.emplace_back(count);
+      which_.push_back(at.first->second);
+    }
+  }
+
+  template<class RNG>
+  void draw(const Rows& d, const double* eta, double sd, const Shape& shape, double* w, double* k, RNG& rng) const {
+    for (std::size_t i = 0; i < d.n; ++i) {
+      const double x = eta[i], y = d.y[i], trials = d.trials[i];
+      if (!std::isfinite(x)) throw std::domain_error("The linear predictor is not representable.");
+      switch (d.family) {
+      case Family::kLogit:
+        w[i] = polya::draw(trials, x, terms_[i], rng);
+        k[i] = y - .5*trials;
+        break;
+      case Family::kProbit:
+        w[i] = trials;
+        k[i] = trials*x + truncated_sum(y, -x, rng) - truncated_sum(trials - y, x, rng);
+        break;
+      case Family::kNegBinomial: {
+        const double size = y + shape.value;
+        w[i] = polya::draw(size, x - shape.log, polya::terms(size), rng);
+        k[i] = .5*(y - shape.value) + w[i]*shape.log;
+        break;
+      }
+      case Family::kPoisson: {
+        const double mean = std::exp(x);
+        if (!(mean > 0. && std::isfinite(mean))) throw std::domain_error("The mean of a count is not representable.");
+        w[i] = k[i] = 0.;
+        const auto add = [&](const log_gamma::Mixture& law, double value) {
+          const int j = law.draw(value - x, rng);
+          w[i] += law.precision[j];
+          k[i] += law.precision[j]*(value - law.mean[j]);
+        };
+        double rest = 1.;
+        if (y > 0.) {
+          const double last = std::log(rng.uniform())/y;
+          rest = -std::expm1(last);
+          add(mixtures_[which_[i]], -last);
+        }
+        add(mixtures_[0], -std::log(rest + rng.exponential()/mean));
+        break;
+      }
+      case Family::kStudent: {
+        const double z = (y - x)/sd;
+        w[i] = 2.*polya::gamma(.5*(shape.value + 1.), rng)/(shape.value + z*z);
+        k[i] = w[i]*y;
+        break;
+      }
+      }
+    }
+  }
+};
+
+// The quadratic approximation k x - w x^2/2 of every row. For a normal
+// posterior of x with E(x) = m, its least-squares fit has the curvature
+// w = -E(l''(x)) and the slope k - w m = E(l'(x)).
+class Surrogate {
+  std::vector<double> x_, first_, second_;
+  double complete_ = 0.;
+  long count_ = 0;
+
+public:
+  std::vector<double> k, w;
+  double information = 1.;   // observed information relative to that given the latent variables
+
+  bool ready() const { return !w.empty(); }
+  long count() const { return count_; }
+
+  void add(const Rows& d, const std::vector<double>& eta, const Shape& shape, const double* weight) {
+    if (!count_) { x_.assign(d.n, 0.); first_ = second_ = x_; complete_ = 0.; }
+    ++count_;
+    for (std::size_t i = 0; i < d.n; ++i) {
+      const auto slope = row_slopes(d.family, d.y[i], d.trials[i], eta[i], shape);
+      x_[i] += eta[i];
+      first_[i] += slope.first;
+      second_[i] += slope.second;
+      complete_ += weight[i];
+    }
+  }
+  void fit(const Rows& d) {
+    k.resize(d.n);
+    w.resize(d.n);
+    double total = 0.;
+    for (std::size_t i = 0; i < d.n; ++i) {
+      w[i] = second_[i]/count_;
+      k[i] = (first_[i] + w[i]*x_[i])/count_;
+      total += second_[i];
+    }
+    information = std::min(1., total/complete_);
+    count_ = 0;
+  }
+  // Log ratio of the likelihood to the approximation.
+  double excess(const Rows& d, const std::vector<double>& eta, const Shape& shape) const {
+    double sum = 0.;
+    for (std::size_t i = 0; i < d.n; ++i) {
+      const double x = eta[i];
+      sum += row_log_likelihood(d.family, d.y[i], d.trials[i], x, 1., shape) - k[i]*x + .5*w[i]*x*x;
+    }
+    return sum;
+  }
+};
+
+} // namespace reduced
+} // namespace bt
+#endif

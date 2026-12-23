@@ -9,7 +9,7 @@
 // Polya-Gamma variables (Polson, Scott and Windle 2013). For w ~ PG(b, 0),
 //   exp(x)^y / (1 + exp(x))^b = 2^-b exp((y - b/2) x) E[exp(-w x^2 / 2)],
 // so that a binomial likelihood with a logit link is Gaussian in x given w,
-// and w given x is PG(b, x). An infinite sum defines PG(b, x):
+// and w given x is PG(b, x). An infinite sum defines PG(b, x) for any b > 0:
 //   sum_k G_k,  G_k ~ Gamma(b, rate = 2 pi^2 (k - 1/2)^2 + x^2/2).
 namespace bt {
 namespace polya {
@@ -66,8 +66,10 @@ double unit(double c, RNG& rng) {
   }
 }
 
+// Gamma(shape, 1) by Marsaglia and Tsang (2000)
 template<class RNG>
 double gamma(double shape, RNG& rng) {
+  if (shape < .5) return gamma(shape + 1., rng)*std::exp(-rng.exponential()/shape);
   const double d = shape - 1./3., c = 1./std::sqrt(9.*d);
   for (;;) {
     const double x = rng.normal(), s = 1. + c*x;
@@ -77,15 +79,15 @@ double gamma(double shape, RNG& rng) {
   }
 }
 
-// Number of terms that are drawn one by one for b trials
-inline int terms(double b) { return static_cast<int>(std::ceil(std::pow(2240.*b, .2))); }
+// Number of terms that are drawn one by one for the shape b
+inline int terms(double b) { return b < 4. ? 7 : static_cast<int>(std::ceil(std::pow(2240.*b, .2))); }
 
 struct Tail { double shape, rate; };
 
 // One Gamma variable with the mean and variance of all further terms, which
 // are the mean tanh(c/2) / (2c) and variance (sinh(c) - c) / (4 c^3 cosh(c/2)^2)
 // of PG(1, c) without the first terms. The skewness of the sum is then
-// within 2e-4 of the exact one for every b and c that use it. Below one, the
+// within 3e-4 of the exact one for every b and c that use it. Below one, the
 // moments at zero avoid the cancellation and are as accurate.
 inline Tail tail(double b, int terms, double c) {
   const double at = c < 1. ? 0. : c, e = std::exp(-at);
@@ -100,7 +102,7 @@ inline Tail tail(double b, int terms, double c) {
   return {b*first*rate, rate + .5*(c*c - at*at)};
 }
 
-constexpr double kExact = 4.;   // trials up to which the exact sampler is faster
+constexpr double kExact = 4.;   // shape up to which the exact sampler of whole units is faster
 
 template<class RNG>
 double draw(double b, double c, int terms, RNG& rng) {
@@ -109,14 +111,15 @@ double draw(double b, double c, int terms, RNG& rng) {
   double sum = 0.;
   if (b <= kExact) {
     for (int i = 0; i < static_cast<int>(b); ++i) sum += unit(c, rng);
-    return sum;
+    b -= std::floor(b);
+    if (!(b > 0.)) return sum;
   }
   // The transform (cosh(c/2) / cosh(s/2))^b, s^2 = c^2 + 2t, is that of an
   // inverse Gaussian variable up to a factor within b exp(-c) of one.
   if (b*std::exp(-c) < 1e-5) {
     const double mean = .5*b/c, normal = rng.normal(), y = 2.*normal*normal/(b*c);
     const double x = 2.*mean/(2. + y + std::sqrt(y*(4. + y)));
-    return rng.uniform() > mean/(mean + x) ? mean*(mean/x) : x;
+    return sum + (rng.uniform() > mean/(mean + x) ? mean*(mean/x) : x);
   }
   for (int k = 1; k <= terms; ++k) sum += gamma(b, rng)/(2.*kPi*kPi*(k - .5)*(k - .5) + .5*c*c);
   const Tail rest = tail(b, terms, c);

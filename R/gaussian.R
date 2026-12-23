@@ -72,24 +72,41 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
     size = vapply(random, function(term) ncol(term$Z), 0L), groups = vapply(random, function(term) max(term$group), 0L)))
 }
 
-# Binomial data with a logit link have the same reduced form given one
-# Polya-Gamma weight per row, which the sampler draws anew in each iteration.
-# The rows keep the data that determine the reduction at any weights.
-bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list(), max_work = Inf) {
+# Other likelihoods have the same reduced form given latent variables, a weight
+# and a linear term per row, which the sampler draws anew in each iteration.
+# The rows keep the data that determine the reduction at any latent variables.
+# The order of the families is that of src/latent_rows.h.
+.latent_families <- c("logit", "probit", "negbinomial", "poisson", "student")
+
+bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, random = list(), max_work = Inf) {
   .design_check(design)
   X <- unname(design$matrix)
   storage.mode(X) <- "double"
   n <- nrow(X)
-  if (is.null(trials)) trials <- rep(1, n)
+  if (!is.character(family) || length(family) != 1L || !family %in% .latent_families) {
+    .model_stop(paste0("Use one 'family' out of ", paste0("'", .latent_families, "'", collapse = ", "), "."))
+  }
   whole <- function(x) is.numeric(x) && length(x) == n && all(is.finite(x)) && all(x == floor(x)) && all(x < 1e9)
+  binomial <- family %in% c("logit", "probit")
+  if (!binomial && !is.null(trials)) .model_stop("Only binomial data have trials.")
+  if (is.null(trials)) trials <- rep(1, n)
   if (!whole(trials) || any(trials < 1)) .model_stop("Supply one positive whole number of trials per observation.")
-  if (!whole(y) || any(y < 0 | y > trials)) .model_stop("Supply one whole number of successes out of the trials per observation.")
+  if (binomial && (!whole(y) || any(y < 0 | y > trials))) .model_stop("Supply one whole number of successes out of the trials per observation.")
+  if (family %in% c("negbinomial", "poisson") && (!whole(y) || any(y < 0))) .model_stop("Supply one count per observation.")
+  if (!is.numeric(y) || length(y) != n || any(!is.finite(y))) .model_stop("Supply one finite response per observation.")
   if (!.law_scalar(max_work) && !identical(max_work, Inf)) .model_stop("Supply one bound for 'max_work'.")
+  y <- as.double(y)
+  trials <- as.double(trials)
   random <- .gaussian_random(random, n)
-  built <- .Call(C_bt_binomial_rows, X, as.double(y) - trials / 2, .gaussian_vector(offset, n, "offset"), as.double(trials),
+  built <- .Call(C_bt_latent_rows, X, match(family, .latent_families), y, .gaussian_vector(offset, n, "offset"), trials,
                  unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), as.double(max_work))
   if (is.null(built[[1L]])) .gaussian_work_stop(built[[2L]])
-  bt_record("bt_binomial", list(rows = built[[1L]], output = built[[3L]], trials = as.double(trials), work = built[[2L]],
+  # Rough latent variables, which the first update replaces
+  mean <- y + .5
+  start <- switch(family, logit = c(trials / 4, y - trials / 2), probit = c(trials, sqrt(2 / pi) * (2 * y - trials)),
+                  negbinomial = c(mean, mean * log(mean)) / (1 + mean), poisson = c(mean, mean * log(mean) - .5),
+                  student = c(rep(1, n), y))
+  bt_record("bt_latent_gaussian", list(rows = built[[1L]], output = built[[3L]], family = family, start = start, work = built[[2L]],
     n = n, columns = ncol(X), design = .design_identity(design), weighted = any(trials != trials[1L]), size = vapply(random, function(term) ncol(term$Z), 0L),
     groups = vapply(random, function(term) max(term$group), 0L)))
 }
@@ -100,18 +117,21 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
 }
 
 # The likelihood statements and their data. 'binding' names the JAGS
-# expressions of the residual SD, coefficients and loadings. A binomial
-# likelihood also names the auxiliary law of each group effect
+# expressions of the residual SD, coefficients and loadings. A likelihood
+# with latent variables also names the auxiliary law of each group effect
 # ('effects') and brings the statements and data of its observations given
 # these effects ('replay', 'replay_data') for the calculations after a fit.
+# Two families have a 'shape', a positive parameter or number.
 .gaussian_code <- function(binding, contributions, auxiliary = NULL, design = NULL) {
   gaussian <- if (is.list(binding)) binding$likelihood
-  binomial <- inherits(gaussian, "bt_binomial") && is.environment(gaussian) && environmentIsLocked(gaussian)
-  fields <- if (binomial) c("effects", "replay", "replay_data") else "sd"
+  latent <- .latent_check(gaussian)
+  family <- if (latent) gaussian$family else "gaussian"
+  shaped <- family %in% c("negbinomial", "student")
+  fields <- c(if (family %in% c("gaussian", "student")) "sd", if (shaped) "shape", if (latent) c("effects", "replay", "replay_data"))
   if (!is.list(binding) || !all(names(binding) %in% c("likelihood", "coefficients", "loadings", fields))) {
-    .model_stop("Bind a Gaussian 'likelihood' by its 'sd', 'coefficients' and 'loadings'.")
+    .model_stop(paste0("Bind this likelihood by ", paste0("'", c("likelihood", "coefficients", "loadings", fields), "'", collapse = ", "), "."))
   }
-  if (!binomial) .gaussian_check(gaussian)
+  if (!latent) .gaussian_check(gaussian)
   expressions <- function(x, count, label) {
     if (!is.character(x) || length(x) != count || anyNA(x) || any(!nzchar(x))) .model_stop(paste("Supply", label))
     unname(x)
@@ -119,7 +139,7 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
   if (!identical(gaussian$design, .design_identity(design))) .model_stop("Build the likelihood and the regression from the same design.")
   if (!is.null(binding$coefficients)) contributions <- binding$coefficients
   contributions <- expressions(contributions, gaussian$columns, "one coefficient per design column.")
-  sd <- expressions(if (binomial) "1" else if (is.null(binding$sd)) "sigma" else binding$sd, 1L, "the name of the residual SD.")
+  sd <- expressions(if (!"sd" %in% fields) "1" else if (is.null(binding$sd)) "sigma" else binding$sd, 1L, "the name of the residual SD.")
   loadings <- binding$loadings
   if (length(loadings) != length(gaussian$size) || !setequal(names(loadings), names(gaussian$size)) ||
       !all(vapply(names(gaussian$size), function(id) {
@@ -129,13 +149,13 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
   loadings <- if (!length(loadings)) "0" else
     expressions(loadings, sum(gaussian$size * (gaussian$size + 1L) / 2L), "one expression per loading.")
   terms <- list(sd = sd, coefficients = contributions, size = gaussian$size, loadings = loadings,
-                replaced = !is.null(binding$coefficients), binomial = binomial)
+                replaced = !is.null(binding$coefficients), family = family)
   code <- c(sprintf("btBeta[%d] <- %s", seq_along(contributions), contributions),
             sprintf("btLoading[%d] <- %s", seq_along(loadings), loadings),
             sprintf("btScale <- %s", sd),
             "btState <- btreduce(btLoading,btPlan,btSize)",
             "btZero ~ dbtreduced(btBeta,btScale,btState,btPlan)")
-  if (!binomial) {
+  if (!latent) {
     if (length(auxiliary)) .model_stop("A Gaussian likelihood integrates every group effect.")
     return(list(code = code, terms = terms, data = list(btPlan = gaussian$plan, btSize = gaussian$output, btZero = 0)))
   }
@@ -148,12 +168,24 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
       !is.character(binding$replay) || !length(binding$replay) || !is.list(binding$replay_data)) {
     .model_stop("Name one auxiliary law per group effect and supply the observations given the effects.")
   }
-  code <- c(code, "btWeight ~ dbtweights(btTrials)", "btPlan <- btweigh(btWeight,btRows)",
-            if (count) "btEffect ~ dbteffects(btBeta,btLoading,btPlan,btIndex)")
-  list(code = code, terms = terms, data = c(list(btRows = gaussian$rows, btTrials = gaussian$trials, btSize = gaussian$output, btZero = 0),
-                             if (count) list(btIndex = seq_len(count))),
+  shape <- if (shaped) binding$shape else 1
+  if (length(shape) != 1L || !(.law_scalar(shape) && shape > 0 || is.character(shape) && .valid_ids(shape))) {
+    .model_stop("Supply the 'shape' of this likelihood, a parameter or a positive number.")
+  }
+  if (is.character(shape)) {
+    code <- c(code, sprintf("btShape <- %s", shape))
+    terms$shape <- shape
+  }
+  code <- c(code, "btLatent ~ dbtlatent(btStart,btShape)", "btPlan <- btweigh(btLatent,btRows)",
+            if (count) "btEffect ~ dbteffects(btBeta,btScale,btLoading,btPlan,btIndex)")
+  list(code = code, terms = terms, data = c(list(btRows = gaussian$rows, btStart = gaussian$start, btSize = gaussian$output, btZero = 0),
+                             if (is.numeric(shape)) list(btShape = shape), if (count) list(btIndex = seq_len(count))),
        auxiliary = sprintf("btEffect[%d]", match(auxiliary, binding$effects)),
        replay = binding$replay, replay_data = binding$replay_data)
+}
+
+.latent_check <- function(likelihood) {
+  inherits(likelihood, "bt_latent_gaussian") && is.environment(likelihood) && environmentIsLocked(likelihood)
 }
 
 .gaussian_check <- function(gaussian) {

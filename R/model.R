@@ -244,11 +244,11 @@ bt_fit <- function(model, ..., samplers = NULL) {
   .bind_fit(model, execution, 1L)
 }
 
-# The first update replaces the auxiliary variables of a binomial likelihood.
+# The first update replaces the latent variables of a likelihood.
 # Without a start, JAGS averages 10,000 prior draws of every one of them.
 .auxiliary_starts <- function(model, inits) {
-  if (!isTRUE(model$reduced$binomial) || !(is.null(inits) || is.list(inits))) return(inits)
-  starts <- c(list(btWeight = model$data$btTrials / 4),
+  if (is.null(model$data$btStart) || !(is.null(inits) || is.list(inits))) return(inits)
+  starts <- c(list(btLatent = model$data$btStart),
               if (!is.null(model$data$btIndex)) list(btEffect = numeric(length(model$data$btIndex))))
   add <- function(x) c(x, starts[setdiff(names(starts), names(x))])
   if (length(inits) && all(vapply(inits, is.list, NA))) lapply(inits, add) else add(inits)

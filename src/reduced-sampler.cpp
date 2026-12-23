@@ -12,14 +12,16 @@
 // vectors) are independent draws from their priors. Any other coefficient
 // has a step of its own.
 //
-// A binomial likelihood has this form given its Polya-Gamma weights, which
-// this sampler then also draws. For rare events and other extreme
-// probabilities the weights carry much more information than the data, and
-// the chain moves slowly. A second kind of update therefore runs the same
+// Other likelihoods have this form given latent variables (latent_rows.h),
+// which this sampler then also draws, with the shape parameter of the
+// likelihood. For rare events and other extreme probabilities the latent
+// variables carry much more information than the data, and the chain moves
+// slowly. A second kind of update therefore runs the same
 // sweep on a fixed quadratic approximation of the likelihood and accepts
 // the result, group effects included, by the ratio of the likelihood to the
 // approximation. A sweep runs forwards or backwards with equal probability,
 // which makes this proposal reversible. Adaptation fits the approximation.
+// The t law needs no such update.
 #include <distribution/Distribution.h>
 #include <graph/DeterministicNode.h>
 #include <graph/StochasticNode.h>
@@ -28,7 +30,7 @@
 #include <sampler/Sampler.h>
 
 #include "bt_sampler_runtime.h"
-#include "binomial_reduced.h"
+#include "latent_shape.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,14 +55,16 @@ struct ReducedSampler final : jags::Sampler {
   std::vector<Vec> widths;    // per chain, of each random half, SD, the two steps of each correlation, and the total
   std::vector<int> steps;
 
-  struct Logit {
+  // The updates by an approximation of the likelihood
+  struct Approximation {
     reduced::Surrogate surrogate;
     long next = 50, tried = 0;
     double accepted = 0., probability = 0.;
   };
   Vec row_values;
-  std::unique_ptr<reduced::WeightLaw> weight_law;
-  std::vector<Logit> logit;   // per chain
+  std::unique_ptr<reduced::RowLaw> row_law;
+  std::unique_ptr<ShapeStep> shape_step;
+  std::vector<Approximation> approximations;   // per chain, none for a t law
   // Nodes between each correlation and the loadings, in order of evaluation
   std::vector<std::vector<jags::DeterministicNode*>> paths;
 
@@ -122,15 +126,21 @@ struct ReducedSampler final : jags::Sampler {
         throw std::runtime_error("The prior of another parameter depends on a coordinate of the joint sampler");
       }
     }
-    if (budget.weight >= 0) {
+    if (budget.latent >= 0) {
       budget.rows.read(0, row_values);
       const reduced::Rows rows(row_values.data(), row_values.size());
-      if (rows.p != plan.p || rows.K != plan.K || rows.n != group.entries[budget.weight].node->length() ||
-          static_cast<std::size_t>(budget.weight) + 1 != group.entries.size()) {
-        throw std::runtime_error("The joint sampler does not match its binomial likelihood");
+      if (rows.p != plan.p || rows.K != plan.K || 2*rows.n != group.entries[budget.latent].node->length() ||
+          static_cast<std::size_t>(budget.latent) + 1 != group.entries.size()) {
+        throw std::runtime_error("The joint sampler does not match its latent variables");
       }
-      weight_law = std::make_unique<reduced::WeightLaw>(rows.trials, rows.n);
-      logit.resize(jags::nchain(view));
+      row_law = std::make_unique<reduced::RowLaw>(rows);
+      if (rows.family != reduced::Family::kStudent) approximations.resize(jags::nchain(view));
+      const jags::Node* shape = budget.shape_value.subset->nodes().front();
+      if (budget.shape >= 0) {
+        shape_step = std::make_unique<ShapeStep>(group.entries[budget.shape].node, shape, graph, jags::nchain(view));
+      } else if (!shape->isFixed()) {
+        throw std::runtime_error("The joint sampler needs the shape of the likelihood");
+      }
     }
     for (unsigned int c = 0; c < jags::nchain(view); ++c) {
       reports.push_back(std::make_shared<Record>(group.entries.front().id(), group.method, static_cast<int>(c),
@@ -145,7 +155,7 @@ struct ReducedSampler final : jags::Sampler {
   bool isAdaptive() const override { return true; }
   void adaptOff() override {
     adapt = false;
-    for (Logit& own : logit) {
+    for (Approximation& own : approximations) {
       const double rate = own.tried < 10 ? 0. : own.accepted/own.tried;
       own.probability = rate/(rate + own.surrogate.information);
     }
@@ -435,16 +445,19 @@ struct ReducedSampler final : jags::Sampler {
 
     budget::Counts counts;
     Record& report = *reports[chain];
-    Vec weight;
+    Latent latent;
+    if (budget.latent >= 0) latent.shape.shape = budget.shape_value.read_scalar(chain);
+    if (budget.shape >= 0) latent.shape.coordinate = x[budget.shape];
     for (int i = 0; i < budget.sweeps; ++i) {
-      if (budget.weight < 0) sweep(chain, *rng, plan, now, owned, i, false, counts);
-      else logit_update(chain, *rng, plan, plan_values, now, owned, i, weight, counts);
+      if (budget.latent < 0) sweep(chain, *rng, plan, now, owned, i, false, counts);
+      else latent_update(chain, *rng, plan, plan_values, now, owned, i, latent, counts);
     }
 
     sd = now.sd;
     Vec proposal = x;
     encode(s, proposal, *rng);
-    if (budget.weight >= 0) std::copy(weight.begin(), weight.end(), proposal.begin() + budget.weight);
+    if (budget.latent >= 0) std::copy(latent.rows.begin(), latent.rows.end(), proposal.begin() + budget.latent);
+    if (budget.shape >= 0) proposal[budget.shape] = latent.shape.coordinate;
     read_cells(now);
     encode(now.normal, lik.scaled.e, sd, proposal);
     for (const CoefficientRef& own : budget.direct) proposal[own.position] = lik.scaled.e[own.column]*(own.raw ? sd : 1.)/own.factor;
@@ -522,24 +535,34 @@ struct ReducedSampler final : jags::Sampler {
     if (random) random_parts(chain, rng, plan, now, false);
   }
 
-  void logit_update(unsigned int chain, jags::RNG& rng, reduced::Plan& plan, Vec& plan_values, Position& now,
-                    const std::vector<char>& owned, int index, Vec& weight, budget::Counts& counts) {
+  // The weights of all rows followed by their linear terms, and the shape
+  struct Latent {
+    Vec rows;
+    ShapeStep::Value shape = {1., 1.};
+  };
+
+  void latent_update(unsigned int chain, jags::RNG& rng, reduced::Plan& plan, Vec& plan_values, Position& now,
+                     const std::vector<char>& owned, int index, Latent& latent, budget::Counts& counts) {
     const reduced::Rows rows(row_values.data(), row_values.size());
-    Logit& own = logit[chain];
-    Vec effects(rows.K), eta, state(plan.output());
+    const bool approximate = !approximations.empty();
+    reduced::Shape shape(latent.shape.shape);
+    Vec effects(rows.K), eta, state(plan.output()), beta(rows.p);
     const auto predictor = [&](const reduced::Plan& at, const Position& x, Vec& z, Vec& out) {
-      if (rows.K) reduced::draw_effects(at, x.lik.scaled.e.data(), 1., x.loading.data(), [&rng] { return rng.normal(); }, z.data());
-      reduced::linear_predictor(rows, x.lik.scaled.e.data(), x.loading.data(), z.data(), out);
+      for (std::size_t c = 0; c < rows.p; ++c) beta[c] = x.sd*x.lik.scaled.e[c];
+      if (rows.K) reduced::draw_effects(at, beta.data(), x.sd, x.loading.data(), [&rng] { return rng.normal(); }, z.data());
+      reduced::linear_predictor(rows, beta.data(), x.sd, x.loading.data(), z.data(), out);
     };
     if (index > 0) {
-      reduced::weigh(rows, rows.k, weight.data(), plan_values.data());
+      reduced::weigh(rows, latent.rows.data() + rows.n, latent.rows.data(), plan_values.data());
       plan = reduced::Plan(plan_values.data(), plan_values.size());
       reduced::reduce(plan, now.loading.data(), state.data());
       bind(plan, state, now.lik);
-      rescale(now.lik, 1.);
+      rescale(now.lik, now.sd);
     }
-    const double probability = !own.surrogate.ready() ? 0. : adapt ? .5 : own.probability;
+    const double probability = !approximate || !approximations[chain].surrogate.ready() ? 0. :
+                               adapt ? .5 : approximations[chain].probability;
     if (probability > 0. && rng.uniform() < probability) {
+      Approximation& own = approximations[chain];
       predictor(plan, now, effects, eta);
       Vec values(rows.length), next, next_effects(rows.K);
       reduced::weigh(rows, own.surrogate.k.data(), own.surrogate.w.data(), values.data());
@@ -550,7 +573,7 @@ struct ReducedSampler final : jags::Sampler {
       rescale(moved.lik, 1.);
       sweep(chain, rng, approximation, moved, owned, index, rng.uniform() < .5, counts);
       predictor(approximation, moved, next_effects, next);
-      const double change = own.surrogate.excess(rows, next) - own.surrogate.excess(rows, eta);
+      const double change = own.surrogate.excess(rows, next, shape) - own.surrogate.excess(rows, eta, shape);
       ++own.tried;
       own.accepted += std::min(1., std::exp(change));
       if (std::log(rng.uniform()) < change) {
@@ -564,11 +587,16 @@ struct ReducedSampler final : jags::Sampler {
     }
     // Each evaluation passes over all rows, and the other updates suffice for
     // moderate predictors.
-    if (!budget.units.empty() && rng.uniform() < .25) stretch(chain, rng, rows, now, effects, eta);
-    weight.resize(rows.n);
-    weight_law->draw(rows.trials, eta.data(), weight.data(), rng);
-    if (!adapt) return;
-    own.surrogate.add(rows, eta);
+    if (approximate && !budget.units.empty() && rng.uniform() < .25) stretch(chain, rng, rows, shape, now, effects, eta);
+    if (shape_step) {
+      latent.shape = shape_step->draw(chain, rows, eta, now.sd, adapt, rng);
+      shape = reduced::Shape(latent.shape.shape);
+    }
+    latent.rows.resize(2*rows.n);
+    row_law->draw(rows, eta.data(), now.sd, shape, latent.rows.data(), latent.rows.data() + rows.n, rng);
+    if (!adapt || !approximate) return;
+    Approximation& own = approximations[chain];
+    own.surrogate.add(rows, eta, shape, latent.rows.data());
     if (own.surrogate.count() < own.next) return;
     // Each window fits the approximation of the next, twice as long one.
     // The kinds of updates share the iterations in proportion to their
@@ -581,15 +609,16 @@ struct ReducedSampler final : jags::Sampler {
 
   // The total of the budget given the group effects: one factor scales all
   // parts, and with them the open coefficients and loadings. The likelihood
-  // is that of the counts. The weights of large predictors would tie the
-  // total to its current value, for example with separated data.
-  void stretch(unsigned int chain, jags::RNG& rng, const reduced::Rows& rows, Position& now, const Vec& effects, Vec& eta) {
+  // is that of the counts. The latent variables of large predictors would tie
+  // the total to its current value, for example with separated data.
+  void stretch(unsigned int chain, jags::RNG& rng, const reduced::Rows& rows, const reduced::Shape& shape, Position& now,
+               const Vec& effects, Vec& eta) {
     Vec own(rows.p, 0.), loading(now.loading.size(), 0.), part;
     for (std::size_t j = 0; j < budget.units.size(); ++j) {
       for (std::size_t c : budget.prior.units[j].columns) own[c] = now.lik.scaled.e[c];
       for (std::size_t c : budget.units[j].loadings) loading[c] = now.loading[c];
     }
-    reduced::linear_predictor(rows, own.data(), loading.data(), effects.data(), part);
+    reduced::linear_predictor(rows, own.data(), 1., loading.data(), effects.data(), part);
     bool any = false;
     for (std::size_t i = 0; i < rows.n; ++i) {
       part[i] -= rows.offset[i];
@@ -605,7 +634,7 @@ struct ReducedSampler final : jags::Sampler {
           moved.f[j] = ratio*now.s.f[j];
           moved.h[j] = ratio*now.s.h[j];
         }
-        const double answer = budget::log_parts(budget.prior, moved) + reduced::log_likelihood(rows, eta, part, std::exp(at));
+        const double answer = budget::log_parts(budget.prior, moved) + reduced::log_likelihood(rows, eta, part, std::exp(at), 1., shape);
         return std::isfinite(answer) ? answer : -budget::kInf;
       }, 0., width, rng);
       if (adapt && steps[chain] < 5000) width += (3.*std::abs(y) - width)/std::min(100, steps[chain] + 5);

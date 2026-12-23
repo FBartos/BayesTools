@@ -10,8 +10,8 @@
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
 - Estimate posterior densities of regression coefficients with the other coefficients and group effects integrated using `bt_gaussian_ordinate()`, and posterior inclusion odds using `bt_gaussian_inclusion()`.
-- Sample binomial mixed models with integrated group effects using `bt_binomial()`.
-- Sample coefficients, their inclusion, prior scales and R-squared budgets of Gaussian and binomial models jointly with `bt_gaussian_sampler()`.
+- Sample logistic, probit, Poisson, negative binomial and Student-t mixed models with integrated group effects using `bt_latent_gaussian()`.
+- Sample coefficients, their inclusion, prior scales and R-squared budgets of these models jointly with `bt_gaussian_sampler()`.
 - Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors with `prior_g()`.
 - Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `bt_r2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
 - Let the included terms of a `bt_r2()` budget divide the whole R-squared in proportion to their shares with `gate_action = "redistribute"`.

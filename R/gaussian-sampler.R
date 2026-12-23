@@ -1,5 +1,5 @@
-# Declare the joint sampler of a regression with a reduced Gaussian or
-# binomial likelihood. It draws the design coefficients, their gates and
+# Declare the joint sampler of a regression with a reduced likelihood, which is
+# Gaussian, possibly given latent variables. It draws the design coefficients, their gates and
 # prior scales, an optional R-squared budget and the residual SD from their
 # conditional posterior given all other parameters.
 #
@@ -19,8 +19,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     fail("Supply a compiled regression with an integrated Gaussian likelihood.")
   }
   if (!.draw_integer(sweeps, 1L)) fail("Use a positive number of sweeps.")
-  binomial <- model$reduced$binomial
-  if (!is.null(sd) && binomial) fail("A binomial likelihood has no residual SD.")
+  latent <- model$reduced$family != "gaussian"
+  if (!is.null(sd) && identical(model$reduced$sd, "1")) fail("This likelihood has no residual SD.")
   if (!is.null(program) && !inherits(program, "bt_program")) fail("Supply the program of the model.")
   joint <- if (!is.null(model$gate_prior$stride)) model$gate_prior
   # Positions of the coordinates in the sampler group
@@ -87,19 +87,30 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     known <- c(names(model$priors), unlist(model$bindings[names(model$priors)], use.names = FALSE))
     if (.program_depends(program, other, sd, known)) return(bt_gaussian_sampler(model, coefficients, loadings, budget, NULL, sweeps, correlations))
   }
-  # The weights of a binomial likelihood come last.
   if (!length(group$nodes)) {
     .model_stop("No parameter of this model has a joint sampler.", c("BayesTools_sampler_unavailable", "BayesTools_sampler_declaration_error"))
   }
-  weight <- if (binomial) group$add("btWeight") else 0L
+  shape <- model$reduced$shape
+  shape_at <- if (is.null(shape)) 0L else .sampler_shape(model, shape, group)
+  # The latent variables come last.
+  latent <- if (latent) group$add("btLatent") else 0L
   list(nodes = group$nodes,
        coefficients = accepted, loadings = names(spreads), correlations = names(blocks),
        call = list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps,
                    correlations = correlations),
        plan = list(total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
-                   direct = direct, spreads = unname(spreads), correlations = unname(blocks), sd = sd_at, sd_power = sd_power, weight = weight, sweeps = as.integer(sweeps),
+                   direct = direct, spreads = unname(spreads), correlations = unname(blocks), sd = sd_at, sd_power = sd_power, shape = shape_at, latent = latent, sweeps = as.integer(sweeps),
                    table = as.numeric(joint$probability),
                    table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates]))))
+}
+
+# The shape of a likelihood is updated with its latent variables only.
+.sampler_shape <- function(model, shape, group) {
+  law <- model$priors[[shape]]
+  if (isTRUE(law$distribution %in% c("invgamma", "invchi")) && !shape %in% names(model$nulls)) {
+    return(group$add(.law_node(model$bindings[[shape]], law$distribution)))
+  }
+  group$claim(shape)$at
 }
 
 # Whether a residual SD has a prior that the joint sampler covers
@@ -159,7 +170,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   if (!is.list(loadings) || !.valid_ids(names(loadings)) || !all(names(loadings) %in% names(model$priors))) {
     fail("Name each SD of random effects by its prior.")
   }
-  binomial <- model$reduced$binomial
+  unscaled <- identical(model$reduced$sd, "1")
   entries <- lapply(loadings, function(x) .sampler_rows(model, x$rows, fail))
   if (anyDuplicated(unlist(entries)) || !all(lengths(entries))) fail("Give each SD of random effects its own rows.")
   own <- Filter(function(id) {
@@ -171,7 +182,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   lapply(stats::setNames(own, own), function(id) {
     law <- model$priors[[id]]
     multiplier <- if (is.null(loadings[[id]]$multiplier)) 1 else loadings[[id]]$multiplier
-    raw <- !identical(multiplier, model$reduced$sd) || binomial
+    raw <- !identical(multiplier, model$reduced$sd) || unscaled
     if (raw && !(.law_scalar(multiplier) && multiplier > 0)) fail("Use a positive multiplier or the residual SD.")
     gate <- if (id %in% names(model$nulls)) unname(model$gates[[model$groups[[id]]]])
     # The alternative of a gated coordinate has a node of its own.

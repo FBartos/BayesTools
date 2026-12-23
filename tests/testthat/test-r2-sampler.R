@@ -147,7 +147,7 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
     coefficients <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x"), bt_r2_coefficients(p, budget, "f"))
     gates <- bt_gate_prior(c(x = .5, f = .5), weight = function(open) log(c(.2, .3, .5, 0)[1 + open %*% 1:2]))
     model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gate_prior = gates,
-      gaussian = list(likelihood = bt_binomial(design, successes, trials), coefficients = coefficients, effects = character(),
+      gaussian = list(likelihood = bt_latent_gaussian(design, successes, "logit", trials), coefficients = coefficients, effects = character(),
         replay = sprintf("for (i in 1:N) { y[i] ~ dbin(ilogit(%s * X[i,1] + %s * X[i,2] + %s * X[i,3] + %s * X[i,4]), trials[i]) }",
                          coefficients[1], coefficients[2], coefficients[3], coefficients[4]), replay_data = list(y = successes, trials = trials)))
     expect_same_posterior(model, bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budget),

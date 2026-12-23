@@ -421,7 +421,7 @@ test_that("binomial coefficients with t priors join the sampler", {
       list(tau = prior("t", list(0, 1, 4), list(0, Inf)))),
     stats::setNames(rep(list(prior("point", list(0))), 2), design$ids[-1]),
     auxiliary = stats::setNames(rep(list(prior("normal", list(0, 1))), 8), effects),
-    gaussian = list(likelihood = bt_binomial(design, y, trials, random = list(g = list(Z = matrix(1, 40, 1), group = group))),
+    gaussian = list(likelihood = bt_latent_gaussian(design, y, "logit", trials, random = list(g = list(Z = matrix(1, 40, 1), group = group))),
       loadings = list(g = matrix("tau")), effects = effects,
       replay = c(sprintf("u[%d] <- tau * %s", 1:8, effects), sprintf(
         "for (i in 1:N) { y[i] ~ dbin(ilogit(%s * X[i,1] + %s * X[i,2] + %s * X[i,3] + u[g[i]]), trials[i]) }",

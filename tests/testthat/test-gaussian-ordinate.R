@@ -33,7 +33,7 @@ test_that("the conditional law of coefficients equals the dense calculation", {
     shift <- matrix(if (length(random)) 0 else stats::rnorm(n * draws), n, draws)
     law <- .Call(BayesTools:::C_bt_gaussian_conditional, gaussian$plan, theta, multiplier, sd, loadings, precision, linear, value,
                  states, weights, list(list(columns = 4:6, gram = as.numeric(gram), scale = scale)), NULL,
-                 if (!length(random)) crossprod(X * w, shift), multiplied)
+                 if (!length(random)) crossprod(X * w, shift), multiplied, NULL)
     for (i in seq_len(draws)) {
       V <- diag(sd[i]^2 / w)
       for (id in names(random)) {
@@ -421,7 +421,7 @@ test_that("ordinates of a Gaussian model reproduce the posterior", {
 
 test_that("ordinates of a binomial mixed model reproduce the posterior", {
   skip_if_not_installed("rjags")
-  case <- binomial_case()
+  case <- latent_case("logit")
   case$laws[[2L]] <- prior("t", list(0, 1, 4))
   model <- bt_regression(case$design, character(), list(), case$laws, auxiliary = case$auxiliary, gaussian = case$binding)
   fit <- bt_fit(model, chains = 2, sample = 20000, burnin = 500, adapt = 500, seed = 4, silent = TRUE)
@@ -439,4 +439,21 @@ test_that("ordinates of a binomial mixed model reproduce the posterior", {
                    effects = draws[, names(case$auxiliary)])
   expect_error(bt_gaussian_ordinate(fit, case$binding$likelihood, stats::setNames(1, ids[2]), 0, loadings = draws[, "tau", drop = FALSE]),
                "innovations")
+})
+
+test_that("ordinates of likelihoods with a shape and a scale reproduce the posterior", {
+  skip_if_not_installed("rjags")
+  for (family in c("negbinomial", "student")) {
+    case <- latent_case(family)
+    ids <- case$design$ids
+    model <- latent_model(case)
+    fit <- bt_fit(model, chains = 2, sample = 20000, burnin = 500, adapt = 500, seed = 4, silent = TRUE)
+    draws <- as.matrix(fit$population)
+    # The loadings of a t model are in units of its scale.
+    loadings <- draws[, "tau", drop = FALSE] / if (family == "student") draws[, "sigma"] else 1
+    expect_ordinates(fit, case$binding$likelihood, stats::setNames(1, ids[1]), loadings = loadings, effects = draws[, names(case$auxiliary)])
+  }
+  counts <- bt_latent_gaussian(case$design, rep(0:1, 10), "poisson", random = list(g = list(Z = matrix(1, 20, 1), group = case$group)))
+  expect_error(bt_gaussian_ordinate(fit, counts, stats::setNames(1, ids[1]), 0, loadings = loadings,
+                                    effects = draws[, names(case$auxiliary)]), "likelihood of the fitted model")
 })

@@ -1,10 +1,10 @@
 \name{bt_gaussian_sampler}
 \alias{bt_gaussian_sampler}
-\title{Sample the coefficients of a reduced Gaussian or binomial model jointly}
+\title{Sample the coefficients of a reduced Gaussian model jointly}
 \description{
 Declare a joint sampler of the coefficients, their inclusion, their prior
 scales and the residual standard deviation of a regression with the
-likelihood of \code{\link{bt_gaussian}} or \code{\link{bt_binomial}}.
+likelihood of \code{\link{bt_gaussian}} or \code{\link{bt_latent_gaussian}}.
 }
 \usage{
 bt_gaussian_sampler(model, coefficients = NULL, loadings = NULL,
@@ -26,8 +26,8 @@ default) or the name of the residual standard deviation.}
 \item{budget}{An R-squared budget as a list of \code{r2}, \code{parts} and
 \code{units}; see Details.}
 \item{sd}{Prior ID of the residual standard deviation. It may be supplied
-when it scales only the coefficients and loadings of the sampler. A
-binomial model has none.}
+when it scales only the coefficients and loadings of the sampler. Binomial
+and count models have none.}
 \item{sweeps}{Number of joint updates per iteration.}
 \item{correlations}{Random terms with a single correlation parameter, such as
 \code{cs} and \code{ar} structures, named by the prior IDs of these
@@ -61,7 +61,7 @@ gamma amount of rate one per unit, or the beta ratios of a stick-breaking
 partition, one fewer than the units), and one list per unit in
 \code{units}. Let \eqn{W = r/(1-r)} for the full R-squared \eqn{r}, and let
 unit \eqn{j} receive the variance \eqn{v_j = W\phi_j} in units of the
-residual variance \eqn{\sigma^2}, which is one for a binomial model. A unit
+residual variance \eqn{\sigma^2}, which is one for binomial and count models. A unit
 has a fixed part, a random part, or both. Its list has the fields
 \describe{
 \item{\code{share}}{prior ID of the beta fraction of the fixed part, for a

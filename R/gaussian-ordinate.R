@@ -157,21 +157,24 @@
     storage.mode(x) <- "double"
     x
   }
-  binomial <- inherits(likelihood, "bt_binomial")
-  if (binomial) sd <- rep(1, n) else if (is.null(sd)) {
+  latent <- inherits(likelihood, "bt_latent_gaussian")
+  if (latent && !identical(likelihood$family, model$reduced$family)) .model_stop("Use the likelihood of the fitted model.")
+  if (latent && likelihood$family != "student") sd <- rep(1, n) else if (is.null(sd)) {
     name <- if (is.null(model$reduced)) "sigma" else model$reduced$sd
     if (name %in% colnames(draws)) sd <- draws[, name]
   }
   if (!is.numeric(sd) || length(sd) != n || any(!is.finite(sd) | sd <= 0)) .model_stop("Supply one positive residual SD per draw.")
   entries <- sum(likelihood$size * (likelihood$size + 1L) / 2L)
   count <- sum(likelihood$size * likelihood$groups)
-  out <- list(plan = if (binomial) likelihood$rows else likelihood$plan, sd = as.double(sd))
+  out <- list(plan = if (latent) likelihood$rows else likelihood$plan, sd = as.double(sd))
   out$loadings <- input(if (is.null(loadings) && !entries) matrix(0, n, 0L) else loadings, entries,
                         "Supply one row of covariance loadings per draw.")
-  if (binomial) {
-    if (!is.null(offset)) .model_stop("A binomial likelihood has its offset in bt_binomial().")
+  if (latent) {
+    if (!is.null(offset)) .model_stop("A likelihood with latent variables has its offset in bt_latent_gaussian().")
     out$effects <- input(if (is.null(effects) && !count) matrix(0, n, 0L) else effects, count,
-                         "Supply the innovations of all group effects of a binomial model.")
+                         "Supply the innovations of all group effects.")
+    shape <- model$reduced$shape
+    out$shape <- as.double(if (is.null(shape)) rep(if (is.null(model$data$btShape)) 1 else model$data$btShape, n) else draws[, shape])
   }
   if (!is.null(offset)) {
     if (count) .model_stop("A likelihood that integrates group effects has no offsets of the draws.")
@@ -257,7 +260,7 @@
   }
   law <- .Call(C_bt_gaussian_conditional, given$plan, column(theta), column(multiplier), given$sd, given$loadings,
                column(prior$precision), column(prior$precision * prior$mean), column(prior$value), unname(states), unname(weights),
-               prior$joint, given$effects, given$shift, multiplied)
+               prior$joint, given$effects, given$shift, multiplied, given$shape)
   if (any(!is.finite(law))) .ordinate_error("The data and priors do not determine all coefficients.")
   part <- function(k) matrix(law[seq.int(k, by = 3L, length.out = count), ], n, byrow = TRUE)
   mean <- part(1L)
@@ -311,7 +314,7 @@
 .ordinate_model <- function(fit, likelihood, fixed, nodes) {
   .require_fit(fit)
   model <- fit$model
-  if (!inherits(likelihood, "bt_binomial")) .gaussian_check(likelihood)
+  if (!.latent_check(likelihood)) .gaussian_check(likelihood)
   ids <- model$design$ids
   if (is.null(ids) || !identical(likelihood$design, .design_identity(model$design))) {
     .model_stop("Build the likelihood from the design of the fitted model.")

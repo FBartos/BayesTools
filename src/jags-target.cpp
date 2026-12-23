@@ -33,12 +33,15 @@ extern "C" SEXP bt_reflect_kde_cpp(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_beta_product_log_pdf_cpp(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_gaussian_plan(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_gaussian_values(SEXP, SEXP, SEXP, SEXP, SEXP);
-extern "C" SEXP bt_gaussian_conditional(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_gaussian_conditional(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_budget_chain(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_normal_chain(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
-extern "C" SEXP bt_binomial_rows(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
-extern "C" SEXP bt_binomial_plan(SEXP, SEXP);
+extern "C" SEXP bt_latent_rows(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_latent_plan(SEXP, SEXP);
+extern "C" SEXP bt_latent_draws(SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_latent_values(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_polya_gamma(SEXP, SEXP, SEXP);
+extern "C" SEXP bt_log_gamma_mixture(SEXP);
 extern "C" const struct bt_api_v2* bt_get_api_v2(void);
 
 namespace {
@@ -213,12 +216,15 @@ const R_CallMethodDef methods[] = {
     {"bt_beta_product_log_pdf_cpp", reinterpret_cast<DL_FUNC>(&bt_beta_product_log_pdf_cpp), 6},
     {"bt_gaussian_plan", reinterpret_cast<DL_FUNC>(&bt_gaussian_plan), 8},
     {"bt_gaussian_values", reinterpret_cast<DL_FUNC>(&bt_gaussian_values), 5},
-    {"bt_gaussian_conditional", reinterpret_cast<DL_FUNC>(&bt_gaussian_conditional), 14},
+    {"bt_gaussian_conditional", reinterpret_cast<DL_FUNC>(&bt_gaussian_conditional), 15},
     {"bt_budget_chain", reinterpret_cast<DL_FUNC>(&bt_budget_chain), 6},
     {"bt_normal_chain", reinterpret_cast<DL_FUNC>(&bt_normal_chain), 9},
-    {"bt_binomial_rows", reinterpret_cast<DL_FUNC>(&bt_binomial_rows), 7},
-    {"bt_binomial_plan", reinterpret_cast<DL_FUNC>(&bt_binomial_plan), 2},
+    {"bt_latent_rows", reinterpret_cast<DL_FUNC>(&bt_latent_rows), 8},
+    {"bt_latent_plan", reinterpret_cast<DL_FUNC>(&bt_latent_plan), 2},
+    {"bt_latent_draws", reinterpret_cast<DL_FUNC>(&bt_latent_draws), 5},
+    {"bt_latent_values", reinterpret_cast<DL_FUNC>(&bt_latent_values), 4},
     {"bt_polya_gamma", reinterpret_cast<DL_FUNC>(&bt_polya_gamma), 3},
+    {"bt_log_gamma_mixture", reinterpret_cast<DL_FUNC>(&bt_log_gamma_mixture), 1},
     {nullptr, nullptr, 0}
 };
 

@@ -4,7 +4,7 @@
 \title{Posterior densities and inclusion odds with integrated coefficients}
 \description{
 Estimate the posterior density of a linear combination of the coefficients of a
-Gaussian or binomial regression. The other coefficients and the group effects are
+Gaussian or generalized linear regression. The other coefficients and the group effects are
 integrated analytically in every draw, so that the estimate remains accurate in
 the tails of the posterior, where a kernel density estimate has few draws.
 \code{bt_gaussian_inclusion()} estimates the posterior log odds of the inclusion of
@@ -22,7 +22,7 @@ bt_gaussian_inclusion(fit, likelihood, sd = NULL, loadings = NULL,
 }
 \arguments{
 \item{fit}{a fitted \code{\link{bt_regression}()} model.}
-\item{likelihood}{the \code{\link{bt_gaussian}()} or \code{\link{bt_binomial}()}
+\item{likelihood}{the \code{\link{bt_gaussian}()} or \code{\link{bt_latent_gaussian}()}
 record of its data.}
 \item{weights}{weights of the contrast, named by the coefficients of the design.}
 \item{at}{points at which to evaluate the density.}
@@ -32,7 +32,7 @@ models.}
 \item{sd}{residual SD of every draw, by default the one that the model declares.}
 \item{loadings}{covariance loadings of every draw, as in
 \code{\link{bt_gaussian_loglik}()}.}
-\item{effects}{draws of the innovations of all group effects of a binomial model, in
+\item{effects}{draws of the innovations of all group effects of a \code{\link{bt_latent_gaussian}()} model, in
 the order of the \code{effects} of its likelihood.}
 \item{offset}{optional matrix with a row per draw and a column per observation, for
 example the sampled group effects of a Gaussian likelihood without random terms.}
@@ -54,9 +54,9 @@ priors.}
 A coefficient has a Normal prior given the recorded scales when its own prior is
 Normal, or when it belongs to a ridge, lasso, horseshoe or g prior. A t, Cauchy or
 Laplace prior is a mixture of Normal priors over a scale, which is drawn from its law
-given the coefficient. All these coefficients are integrated together. A binomial
-likelihood is Gaussian given Polya-Gamma weights, which are drawn given the linear
-predictor. Coefficients with other priors, such as truncated ones, stay at their
+given the coefficient. All these coefficients are integrated together. The
+likelihoods of \code{\link{bt_latent_gaussian}()} are Gaussian given their latent
+variables, which are drawn given the linear predictor. Coefficients with other priors, such as truncated ones, stay at their
 values.
 
 A contrast of one coefficient may have any prior density. Its Normal likelihood

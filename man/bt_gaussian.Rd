@@ -67,7 +67,8 @@ log likelihood per draw. \code{bt_gaussian_effects()} returns a matrix with one
 row per draw and the columns \code{term[group,coefficient]}. A model above
 \code{max_work} raises a \code{bt_gaussian_work_error}.
 }
-\seealso{\code{\link{bt_binomial}} for binomial models.}
+\seealso{\code{\link{bt_latent_gaussian}} for binomial, count and Student-t
+models.}
 \examples{
 data <- data.frame(x = c(-1, 0, 1, -1, 0, 1), g = rep(1:2, each = 3))
 y <- c(.1, .4, 1.2, -.6, .3, .2)
