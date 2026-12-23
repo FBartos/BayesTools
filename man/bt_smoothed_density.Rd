@@ -17,7 +17,8 @@ returns the prior density.}
 \item{sd}{Standard deviation of the window, one value or one for each center.}
 \item{nodes}{Number of Gauss-Legendre nodes next to a bound or break of the prior. The
 integration range is divided at quantiles of the prior and around the center of the
-window, and every other part has a fifth of the nodes.}
+window, and every other part has a fifth of the nodes. The components of a mixture are
+integrated separately, and a Normal prior has a closed form.}
 \item{breaks}{Points where the prior density has a cusp or a jump. The bounds
 of a declared prior are included.}
 \item{x}{Posterior draws of the tested quantity.}

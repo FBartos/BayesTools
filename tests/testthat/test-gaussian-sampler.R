@@ -278,6 +278,10 @@ test_that("a residual SD that the sampler cannot draw stays separate or is refus
   # The prior of another node depends on it.
   own <- model(code = paste0("tau ~ dnorm(0,", precision, ") T(0,)"), tau = "tau")
   expect_identical(bt_gaussian_sampler(own, sd = "sigma", program = p)$plan$sd, 0L)
+  # A monitor of that node does not make it independent.
+  own <- bt_regression(design, c(bt_program_code(p), paste0("tau ~ dnorm(0,", precision, ") T(0,)")), list(), p$priors, derived = c(tau = "tau"),
+                       gaussian = list(likelihood = likelihood, loadings = list(g = matrix("tau"))))
+  expect_identical(bt_gaussian_sampler(own, sd = "sigma", program = p)$plan$sd, 0L)
   # A gate chooses between two priors.
   p$priors$sigma$weight <- .5
   gated <- model(nulls = list(sigma = prior("point", list(1), prior_weights = .5)))

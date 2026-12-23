@@ -29,6 +29,22 @@ test_that("a smoothed density covers a window that disagrees with the prior", {
   expect_lt(abs(bt_smoothed_density(narrow, .938, .1) / exact - 1), 1e-6)
 })
 
+test_that("the components of a mixture are smoothed separately", {
+  parts <- list(prior("normal", list(.5, 1), prior_weights = .9), prior("normal", list(0, .01), prior_weights = .1))
+  at <- c(-.4, .15, 2)
+  exact <- .9 * stats::dnorm(at, .5, sqrt(1.0625)) + .1 * stats::dnorm(at, 0, sqrt(.0626))
+  expect_equal(bt_smoothed_density(bt_mixture(parts), at, .25), exact, tolerance = 1e-10)
+  expect_error(bt_smoothed_density(bt_mixture(list(parts[[1]], prior("point", list(0)))), 0, .25), "point mass", class = "bt_ordinate_error")
+  # The cusp of a Laplace prior is known, and half of the nodes give another result.
+  laplace <- prior("laplace", list(0, 1))
+  expect_equal(bt_smoothed_density(laplace, 0, .4), exp(.08) * stats::pnorm(-.4), tolerance = 1e-7)
+  # A break outside of the support changes nothing.
+  above <- prior("normal", list(0, 1), list(1, Inf))
+  expect_identical(.log_smoothed_density(above, -5, .1, breaks = c(-10, 0)), .log_smoothed_density(above, -5, .1))
+  inverse <- prior("invmoment", list(.1, 2))
+  expect_gt(abs(bt_smoothed_density(inverse, 0, .1, 20) / bt_smoothed_density(inverse, 0, .1, 10) - 1), .01)
+})
+
 test_that("a density ratio is not biased by a cusp of the prior", {
 
   set.seed(1)
@@ -90,4 +106,16 @@ test_that("a null value far from the draws is reported", {
   draws <- stats::rnorm(2000, 5)
   expect_warning(bt_density_ratio(draws, 0, prior("normal", list(0, 5))), "Few posterior draws", class = "bt_ordinate_warning")
   expect_silent(bt_density_ratio(draws, 4, prior("normal", list(0, 5))))
+})
+
+test_that("declared priors with a pole at a bound are integrated", {
+  # In v = x^a the prior x^(a - 1) has no pole.
+  average <- function(f, a, to) stats::integrate(function(v) f(v^(1 / a)) / a, 0, to^a, rel.tol = 1e-10, subdivisions = 2000L)$value
+  for (a in c(.2, .3, .5, .9)) for (at in c(.05, .1, .5)) for (sd in c(.05, .1)) {
+    exact <- average(function(x) exp(-x) * stats::dnorm(x, at, sd), a, 8) / gamma(a)
+    expect_lt(abs(bt_smoothed_density(prior("gamma", list(a, 1)), at, sd) / exact - 1), 1e-5)
+    # A small shape has mass within the rounding of the upper bound.
+    exact <- average(function(x) (1 - x)^(a - 1) * (stats::dnorm(x, at, sd) + stats::dnorm(x, 1 - at, sd)), a, .5) / beta(a, a)
+    expect_lt(abs(bt_smoothed_density(prior("beta", list(a, a)), at, sd) / exact - 1), if (a < .5) 1e-3 else 1e-5)
+  }
 })

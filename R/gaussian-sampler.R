@@ -83,7 +83,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     scaled <- unlist(lapply(c(variance$units, spreads), `[[`, "loadings"))
     other <- c(model$reduced$coefficients[!model$design$ids %in% c(accepted, model$design$ids[owned])],
                model$reduced$loadings[!seq_along(model$reduced$loadings) %in% scaled])
-    if (.program_depends(program, other, sd, c(names(model$priors), unlist(model$bindings, use.names = FALSE)))) return(bt_gaussian_sampler(model, coefficients, loadings, budget, NULL, sweeps, correlations))
+    # Other monitored names can depend on the SD.
+    known <- c(names(model$priors), unlist(model$bindings[names(model$priors)], use.names = FALSE))
+    if (.program_depends(program, other, sd, known)) return(bt_gaussian_sampler(model, coefficients, loadings, budget, NULL, sweeps, correlations))
   }
   # The weights of a binomial likelihood come last.
   if (!length(group$nodes)) {

@@ -17,7 +17,7 @@ bt_gaussian_ordinate(fit, likelihood, weights, at, conditional = TRUE,
 
 bt_gaussian_inclusion(fit, likelihood, sd = NULL, loadings = NULL,
   effects = NULL, offset = NULL, fixed = NULL, coefficients = NULL,
-  seed = NULL, nodes = 40L)
+  seed = NULL, nodes = 80L)
 }
 \arguments{
 \item{fit}{a fitted \code{\link{bt_regression}()} model.}
@@ -37,7 +37,7 @@ the order of the \code{effects} of its likelihood.}
 example the sampled group effects of a Gaussian likelihood without random terms.}
 \item{fixed}{optional matrix with a row per draw and a named column for every
 coefficient that is not its coordinate, such as those of an R-squared budget. They
-stay at these values and cannot be part of the contrast.}
+stay at these values and cannot be part of the contrast or of a g prior.}
 \item{coefficients}{optional named list with the multiplier of every coefficient
 that is a multiple of its coordinate, as in \code{\link{bt_gaussian_sampler}()}. A
 model that declares its own coefficients needs it.}
@@ -68,11 +68,15 @@ densities \code{values}, their relative Monte Carlo errors \code{relative_mcse},
 largest share of one draw in an estimate \code{max_weight_share}, the error of the
 quadrature \code{quadrature_relative_change}, the posterior probability of the
 condition \code{event}, and the number of \code{draws}. A contrast without such a
-density raises a \code{BayesTools_ordinate_unavailable} error.
+density raises a \code{BayesTools_ordinate_unavailable} error. A \code{bt_ordinate_error}
+reports a condition without posterior probability and a point where the density can be
+infinite, such as the zero of a single coefficient with a horseshoe prior.
 
 \code{bt_gaussian_inclusion()} returns a data frame with the \code{gate} of every term
 that it covers, its posterior \code{log_odds}, the relative Monte Carlo error of the
-odds \code{relative_mcse}, and \code{max_weight_share}.
+odds \code{relative_mcse}, the error of the quadrature \code{quadrature_change} of the
+log odds, and \code{max_weight_share}. The odds are missing when no draw could change the
+state of the term, such as the only term of a prior that requires one.
 }
 \seealso{\code{\link{bt_ordinate}()} for other conditional densities.}
 \examples{

@@ -87,6 +87,21 @@ test_that("binomial mixed models reproduce the posterior", {
   expect_lt(max(abs(colMeans(x) - expected) / (apply(batch, 2, stats::sd) / sqrt(48))), 4.5)
 })
 
+test_that("the weights and effects of a binomial likelihood have starts", {
+  case <- binomial_case()
+  model <- bt_regression(case$design, character(), list(), case$laws, auxiliary = case$auxiliary, gaussian = case$binding)
+  starts <- list(btWeight = case$trials / 4, btEffect = numeric(10))
+  expect_equal(.auxiliary_starts(model, NULL), starts, ignore_attr = TRUE)
+  own <- list(btEffect = rep(1, 10), tau = 2)
+  expect_equal(.auxiliary_starts(model, own)[c("btWeight", "btEffect", "tau")], c(starts[1], own), ignore_attr = TRUE)
+  chains <- .auxiliary_starts(model, list(list(tau = 1), own))
+  expect_equal(chains[[1]][c("tau", "btWeight", "btEffect")], c(list(tau = 1), starts), ignore_attr = TRUE)
+  expect_equal(chains[[2]]$btEffect, own$btEffect)
+  # Other models may use the names of the data.
+  plain <- bt_model("model { y ~ dbin(p, btTrials) }", list(y = 2, btTrials = 4), list(p = prior("beta", list(1, 1))))
+  expect_null(.auxiliary_starts(plain, NULL))
+})
+
 test_that("binomial likelihoods are checked", {
   case <- binomial_case()
   terms <- list(g = list(Z = matrix(1, 20, 1), group = case$group))

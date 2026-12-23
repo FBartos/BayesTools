@@ -228,6 +228,7 @@ test_that("the compiled budget joins the sampler", {
   for (action in c("remove", "redistribute")) {
     case <- budget_model(bt_r2(concentration = if (action == "remove") 1 else .25, inclusion = list(x = .5, "x | g" = .5, "1 | h" = .5),
                                gate_action = action), terms = c(x = .5, f = 1))
+    expect_error(bt_r2_sampler(case$model, case$budget), "several terms share", class = "BayesTools_sampler_declaration_error")
     parts <- bt_r2_sampler(case$model, case$budget, list(NULL, NULL, 1L, 2L, 1L))
     expect_same_posterior(case$model, bt_gaussian_sampler(case$model, budget = parts, sd = "sigma",
                                                           coefficients = stats::setNames(list(1), case$design$ids[1])))
@@ -303,6 +304,17 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
     parts$units[[2L]]$columns <- 2L
     expect_identical(declare(parts)$plan$normal$columns$column, c(1L, 3L, 2L, 4L))
   }
+  # So that another coefficient keeps the residual SD that it depends on.
+  p <- bt_program(list(sigma = prior("lognormal", list(0, .5)), intercept = prior("normal", list(0, 1)), x = prior("point", list(0)),
+                       z = prior("normal", list(0, 1)), r2 = prior("beta", list(1, 1)), a = prior("normal", list(0, 1))))
+  model <- bt_regression(design, bt_program_code(p), list(), p$priors, gaussian = list(
+    likelihood = bt_gaussian(design, y),
+    coefficients = c("coefficient1", p$define("sigma * sqrt(r2 / (1 - r2)) * coefficient3"), p$define("sigma * a"))))
+  joint <- bt_gaussian_sampler(model, coefficients = stats::setNames(list(1), design$ids[1]), sd = "sigma", program = p, budget = list(
+    r2 = "r2", parts = character(), units = list(list(coefficients = design$ids[3], columns = 2L, map = matrix(1), kernel = TRUE))))
+  expect_identical(joint$coefficients, design$ids[1])
+  expect_identical(joint$plan$sd, 0L)
+  expect_s3_class(bt_fit(model, chains = 1, sample = 50, burnin = 0, adapt = 0, seed = 1, silent = TRUE, samplers = list(gaussian = joint)), "bt_fit")
   # Binomial data, for which half of the updates start from an approximation.
   # The gates exclude the model with both terms, one of which has two parts.
   d$f <- factor(rep(c("a", "b", "c"), each = 8))

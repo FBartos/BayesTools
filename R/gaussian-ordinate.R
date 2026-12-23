@@ -115,6 +115,26 @@
   inherits(law, "bt_mixture") && any(vapply(law$laws, function(x) x$distribution == "point", NA))
 }
 
+# The scales of every coefficient of a shrinkage group that have mass near
+# zero. The density of a contrast is infinite at its origin when all of its
+# terms share one of them. For a g prior, whose scale is the root of g, the
+# average of the conditional densities has no finite variance there.
+.singular_scales <- function(model) {
+  plan <- model$structured
+  out <- list(closed = list(), open = list())
+  for (i in seq_along(plan$units)) {
+    unit <- plan$units[[i]]
+    law <- unit$law
+    if (law$distribution != "regularized") next
+    scale <- if (law$family == "g") law$g else law$scale
+    height <- if (is.numeric(scale)) -Inf else bt_log_density(scale, 0)
+    out[[if (isTRUE(unit$null)) "closed" else "open"]][unit$ids] <- list(c(
+      if (height > (if (law$family == "g") .Machine$double.xmax else -Inf)) paste("global", unit$owner),
+      if (law$family == "horseshoe") paste("local", i)))
+  }
+  out
+}
+
 # The logarithm of the prior probability of every configuration of some gates
 # (rows of a logical matrix, missing for gates that keep their states), given
 # the other gates of each draw
@@ -132,7 +152,7 @@
     states[, known] <- rep(open[i, known] + 0, each = nrow(events))
     key <- do.call(paste0, lapply(seq_len(ncol(states)), function(j) states[, j]))
     first <- !duplicated(key)
-    out[, i] <- out[, i] + log(bt_gate_probability(joint, states[first, , drop = FALSE]))[match(key, key[first])]
+    out[, i] <- out[, i] + .gate_log_mass(model, states[first, , drop = FALSE])[match(key, key[first])]
   }
   out
 }
@@ -174,6 +194,9 @@
 # The multiplier of every coefficient, a number or the name of a parameter
 .ordinate_multipliers <- function(model, coefficients, fixed) {
   ids <- setdiff(model$design$ids, colnames(fixed))
+  if (any(colnames(fixed) %in% unlist(lapply(model$structured$grams, rownames)))) {
+    .gaussian_unavailable("The coefficients of a g prior have a joint law. State their multipliers instead of fixing some of them.")
+  }
   if (is.null(coefficients)) {
     if (isTRUE(model$reduced$replaced)) {
       .gaussian_unavailable("The likelihood has coefficients of its own. State their multipliers in 'coefficients'.")
@@ -185,6 +208,9 @@
       !all(vapply(coefficients, function(x) .law_scalar(x) || (is.character(x) && length(x) == 1L), NA))) {
     .model_stop("Name each coefficient outside 'fixed' with its multiplier, a number or a parameter.")
   }
+  if (any(unlist(Filter(is.character, coefficients)) %in% ids)) {
+    .gaussian_unavailable("The likelihood is not Normal in coefficients that multiply each other.")
+  }
   coefficients
 }
 
@@ -192,9 +218,10 @@
 # configuration opens or closes some gates, a row of the logical matrix
 # 'open' with missing values for the gates that keep their states. The same
 # column of 'weights' is its contrast. Returns the mean and the SD of each
-# contrast, and a function of the number of quadrature nodes with the
-# logarithm of the conditional probability of each configuration up to a
-# constant of the draw. Only 'covered' configurations have a law.
+# contrast, a function of the number of quadrature nodes with the logarithm of
+# the conditional probability of each configuration up to a constant of the
+# draw, and the point 'pole' where its density is infinite. Only 'covered'
+# configurations have a law.
 .configuration_laws <- function(fit, likelihood, open, weights, single, sd, loadings, effects, offset, fixed, coefficients) {
   model <- fit$model
   ids <- model$design$ids
@@ -247,13 +274,21 @@
     own <- if (length(id) == 1L && states[id, i] >= 0L) prior$laws[[states[id, i] + 1L]][[id]]
     if (!is.null(own)) list(law = own, weight = weights[id, i])
   })
+  singular <- .singular_scales(model)
+  pole <- vapply(seq_len(count), function(i) {
+    target <- which(weights[, i] != 0 & states[, i] >= 0L)
+    side <- states[target, i] + 2L
+    constant <- is.na(prior$precision[cbind(1L, target, side)])
+    scales <- Map(function(id, s) singular[[s - 1L]][[id]], ids[target[!constant]], side[!constant])
+    if (!length(scales) || !length(Reduce(intersect, scales))) return(NA_real_)
+    sum(weights[target[constant], i] * prior$value[cbind(1L, target[constant], side[constant])])
+  }, 0)
   mass <- function(nodes) lapply(seq_len(count), function(i) {
     own <- flat[[i]]
     if (is.null(own)) return(NULL)
-    .log_smoothed_density(own$law, mean[, i] / own$weight, width[, i] / abs(own$weight), nodes,
-                          if (identical(own$law$distribution, "laplace")) own$law$parameters[[1L]])
+    .log_smoothed_density(own$law, mean[, i] / own$weight, width[, i] / abs(own$weight), nodes)
   })
-  list(covered = covered, mean = mean, sd = width, flat = flat, evaluate = function(nodes) {
+  list(covered = covered, mean = mean, sd = width, flat = flat, pole = pole, evaluate = function(nodes) {
     own <- mass(nodes)
     for (i in which(lengths(own) > 0L)) marginal[, i] <- marginal[, i] + .5 * log(2 * pi) + own[[i]]
     list(mass = own, log_probability = marginal)
@@ -274,7 +309,7 @@
                           !all(colnames(fixed) %in% ids) || any(!is.finite(fixed)))) {
     .model_stop("Supply one named column per coefficient and one row per draw in 'fixed'.")
   }
-  if (!.draw_integer(nodes, 10L)) .model_stop("Use at least 10 quadrature nodes.")
+  if (!.draw_integer(nodes, 20L)) .model_stop("Use at least 20 quadrature nodes.")
   model
 }
 
@@ -305,7 +340,10 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
   }
   open <- if (length(gates)) as.matrix(expand.grid(rep(list(c(FALSE, TRUE)), length(gates)))) else matrix(NA, 1L, 0L)
   colnames(open) <- gates
-  event <- if (conditional && length(gates) == length(groups)) rowSums(open) > 0 else rep(TRUE, nrow(open))
+  # Constants shift the contrast and do not contribute to its event.
+  contributors <- .linear_contributors(model, weights)
+  if (!length(contributors)) .gaussian_unavailable("The contrast is constant.")
+  event <- if (conditional && all(contributors %in% gates)) rowSums(open[, contributors, drop = FALSE]) > 0 else rep(TRUE, nrow(open))
   contrast <- matrix(0, length(ids), nrow(open), dimnames = list(ids, NULL))
   contrast[target, ] <- weights[target]
   chain <- bt_sample_info(fit$population)$chain
@@ -315,6 +353,8 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
     if (!all(laws$covered)) {
       .gaussian_unavailable("The conditional density needs normal, t or Laplace priors, or a single coefficient.")
     }
+    if (!any(laws$sd[, event] > 0)) .gaussian_unavailable("The contrast is constant.")
+    if (any(at %in% laws$pole[event])) .ordinate_error("The posterior density can be infinite at this point.")
     density <- function(i, value, mass) {
       if (is.null(mass)) return(ifelse(laws$sd[, i] > 0, stats::dnorm(value, laws$mean[, i], laws$sd[, i]), 0))
       own <- laws$flat[[i]]
@@ -327,31 +367,36 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
       log_p <- now$log_probability
       top <- log_p[cbind(seq_len(nrow(log_p)), max.col(replace(log_p, is.nan(log_p), -Inf), ties.method = "first"))]
       if (any(!is.finite(top))) .ordinate_error("The prior of this coefficient excludes the values that the data support.")
-      p <- exp(log_p - top)
-      p <- p / rowSums(p)
+      log_p <- log_p - top
+      log_p <- log_p - log(rowSums(exp(log_p)))
+      # The probability of the event can be tiny and cancels from the density.
+      scale <- max(log_p[, event])
+      if (scale == -Inf) .ordinate_error("The terms of this contrast have no posterior probability.")
+      p <- exp(log_p - scale)
       height <- vapply(at, function(value) {
         rowSums(do.call(cbind, lapply(which(event), function(i) p[, i] * ifelse(p[, i] > 0, density(i, value, now$mass[[i]]), 0))))
       }, numeric(nrow(p)))
-      list(height = matrix(height, nrow(p)), share = rowSums(p[, event, drop = FALSE]))
+      list(height = matrix(height, nrow(p)), share = rowSums(p[, event, drop = FALSE]), scale = scale)
     }
     now <- estimate(nodes)
     value <- colMeans(now$height) / mean(now$share)
+    if (any(!is.finite(value))) .ordinate_error("The posterior density can be infinite at this point.")
     change <- numeric(length(at))
     if (any(lengths(laws$flat) > 0L)) {
-      half <- estimate(max(nodes %/% 2L, 10L))
-      change <- abs(colMeans(half$height) / mean(half$share) / value - 1)
+      half <- estimate(nodes %/% 2L)
+      change <- ifelse(value > 0, abs(colMeans(half$height) / mean(half$share) / value - 1), 0)
     }
     list(at = at, values = value,
          relative_mcse = vapply(seq_along(at), function(j) {
            if (value[j] > 0) bt_mean_mcse(now$height[, j] / mean(now$height[, j]) - now$share / mean(now$share), chain) else NA_real_
          }, 0),
-         max_weight_share = apply(now$height, 2L, max) / colSums(now$height),
-         quadrature_relative_change = change, event = mean(now$share), draws = nrow(now$height))
+         max_weight_share = ifelse(value > 0, apply(now$height, 2L, max) / colSums(now$height), NA_real_),
+         quadrature_relative_change = change, event = mean(now$share) * exp(now$scale), draws = nrow(now$height))
   })
 }
 
 bt_gaussian_inclusion <- function(fit, likelihood, sd = NULL, loadings = NULL, effects = NULL, offset = NULL,
-                                  fixed = NULL, coefficients = NULL, seed = NULL, nodes = 40L) {
+                                  fixed = NULL, coefficients = NULL, seed = NULL, nodes = 80L) {
   model <- .ordinate_model(fit, likelihood, fixed, nodes)
   ids <- model$design$ids
   coefficients <- .ordinate_multipliers(model, coefficients, fixed)
@@ -360,7 +405,8 @@ bt_gaussian_inclusion <- function(fit, likelihood, sd = NULL, loadings = NULL, e
   members <- members[!vapply(members, function(x) any(x %in% colnames(fixed)), NA)]
   members <- members[!vapply(names(members), .gated_multiplier, NA, model = model, coefficients = coefficients)]
   gates <- names(members)
-  out <- data.frame(gate = character(), log_odds = numeric(), relative_mcse = numeric(), max_weight_share = numeric())
+  out <- data.frame(gate = character(), log_odds = numeric(), relative_mcse = numeric(), quadrature_change = numeric(),
+                    max_weight_share = numeric())
   if (!length(gates)) return(out)
   open <- matrix(NA, 2L * length(gates), length(gates), dimnames = list(NULL, gates))
   contrast <- matrix(0, length(ids), nrow(open), dimnames = list(ids, NULL))
@@ -373,19 +419,28 @@ bt_gaussian_inclusion <- function(fit, likelihood, sd = NULL, loadings = NULL, e
   .with_seed(seed, function() {
     laws <- .configuration_laws(fit, likelihood, open, contrast, single, sd, loadings, effects, offset, fixed, coefficients)
     if (!any(laws$covered)) return(out)
-    log_p <- laws$evaluate(nodes)$log_probability
     position <- cumsum(laws$covered)
-    mean_log <- function(x) max(x) + log(mean(exp(x - max(x))))
+    ratios <- function(nodes) {
+      log_p <- laws$evaluate(nodes)$log_probability
+      function(j) log_p[, position[2L * j]] - log_p[, position[2L * j - 1L]]
+    }
+    fine <- ratios(nodes)
+    coarse <- if (any(lengths(laws$flat) > 0L)) ratios(nodes %/% 2L) else fine
+    # The probabilities of an open and a closed gate in every draw
+    sides <- function(ratio) lapply(list(ratio, -ratio), function(x) {
+      x <- stats::plogis(x, log.p = TRUE)
+      list(x = x, mean = max(x) + log(mean(exp(x - max(x)))))
+    })
+    odds <- function(sides) sides[[1L]]$mean - sides[[2L]]$mean
     rows <- lapply(which(laws$covered[2L * seq_along(gates) - 1L] & laws$covered[2L * seq_along(gates)]), function(j) {
-      ratio <- log_p[, position[2L * j]] - log_p[, position[2L * j - 1L]]
-      if (anyNA(ratio)) .ordinate_error("The marginal likelihoods of a term are not representable.")
-      on <- stats::plogis(ratio, log.p = TRUE)
-      off <- stats::plogis(-ratio, log.p = TRUE)
-      on <- list(x = on, mean = mean_log(on))
-      off <- list(x = off, mean = mean_log(off))
-      share <- lapply(list(on, off), function(side) exp(side$x - side$mean))
-      data.frame(gate = gates[j], log_odds = on$mean - off$mean, relative_mcse = bt_mean_mcse(share[[1L]] - share[[2L]], chain),
-                 max_weight_share = max(unlist(share)) / length(ratio))
+      ratio <- fine(j)
+      # No draw can change the state of the gate given the others.
+      if (anyNA(ratio) || all(ratio == Inf) || all(ratio == -Inf)) return(data.frame(
+        gate = gates[j], log_odds = NA_real_, relative_mcse = NA_real_, quadrature_change = NA_real_, max_weight_share = NA_real_))
+      side <- sides(ratio)
+      share <- lapply(side, function(side) exp(side$x - side$mean))
+      data.frame(gate = gates[j], log_odds = odds(side), relative_mcse = bt_mean_mcse(share[[1L]] - share[[2L]], chain),
+                 quadrature_change = abs(odds(sides(coarse(j))) - odds(side)), max_weight_share = max(unlist(share)) / length(ratio))
     })
     do.call(rbind, c(list(out), rows))
   })

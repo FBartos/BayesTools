@@ -108,6 +108,104 @@ test_that("models that the chain does not visit enter in proportion to their pro
   expect_lt(max(abs(odds$log_odds - log(marginal) - 50 * .55^2)), 1e-6)
 })
 
+test_that("a density has the event, the configurations and the points of its prior", {
+  skip_if_not_installed("rjags")
+  data <- expand.grid(x = c(-1, 1), z = c(-1, 1))[rep(1:4, 25), ]
+  design <- bt_design(~ x + z, data, scale = FALSE)
+  X <- design$matrix
+  ids <- design$ids
+  noise <- drop(stats::residuals(stats::lm(sin(1:100) ~ X)))
+  point <- function(x) prior("point", list(x))
+  slab <- prior("normal", list(0, 1))
+  spikes <- list(x = point(0), z = point(0))
+  # The intercept is zero and the residual SD is one.
+  fit <- function(slopes, x = slab, z = slab, nulls = spikes, draws = 300, gate = NULL, more = list(), scale = NULL) {
+    likelihood <- bt_gaussian(design, drop(X %*% c(0, slopes)) + noise)
+    laws <- c(list(intercept = point(0), x = x, z = z, sigma = point(1)), more)
+    model <- bt_regression(design, character(), list(), laws[!vapply(laws, is.null, NA)], nulls, gate_prior = gate,
+                           gaussian = c(list(likelihood = likelihood), if (!is.null(scale)) list(coefficients = scale)))
+    start <- if (!is.null(gate)) stats::setNames(as.list(gate$mode), model$gates[gate$gates])
+    list(fit = bt_fit(model, chains = 2, sample = draws, burnin = 100, adapt = 100, seed = 1, silent = TRUE, inits = start),
+         likelihood = likelihood)
+  }
+  ordinate <- function(case, weights, at, ...) bt_gaussian_ordinate(case$fit, case$likelihood, stats::setNames(weights, ids[seq_along(weights)]), at, ...)
+  s <- 1 / sqrt(101)
+  factor <- function(slope) s * exp((100 * slope)^2 / 202)
+
+  # A constant shifts a contrast and is not part of its event.
+  weak <- fit(c(.2, .2))
+  out <- ordinate(weak, c(1, 1), .1)
+  expect_equal(out$values, stats::dnorm(.1, 20 / 101, s), tolerance = 1e-8)
+  expect_equal(out[c("values", "event")], ordinate(weak, c(0, 1), .1)[c("values", "event")])
+  expect_error(ordinate(weak, 1, 0), "constant", class = "BayesTools_ordinate_unavailable")
+  expect_error(ordinate(weak, c(0, 1), 0, nodes = 10), "quadrature nodes")
+  # No draw includes a term with little evidence against its absence.
+  none <- fit(c(0, 0), x = prior("normal", list(1, .1)))
+  expect_false(any(none$fit$events[, "x"]))
+  expect_equal(ordinate(none, c(0, 1), .5)$values, stats::dnorm(.5, .5, .1 / sqrt(2)), tolerance = 1e-8)
+  # The event has a posterior probability below the smallest number.
+  far <- fit(c(-4, 0), x = prior("normal", list(0, 1), list(1, Inf)))
+  upper <- function(b) stats::dnorm(b, -400 / 101, s, log = TRUE) - stats::pnorm(1, -400 / 101, s, lower.tail = FALSE, log.p = TRUE)
+  out <- ordinate(far, c(0, 1), c(1.05, .5))
+  expect_equal(out$values, c(exp(upper(1.05)), 0), tolerance = 1e-6)
+  expect_identical(is.na(out$max_weight_share), c(FALSE, TRUE))
+  # A narrow component of a mixture
+  mixture <- bt_mixture(list(prior("normal", list(.5, 1), prior_weights = .9), prior("t", list(0, .01, 5), prior_weights = .1)))
+  narrow <- fit(c(.15, 0), x = mixture)
+  marginal <- .9 * stats::dnorm(.15, .5, sqrt(1.01)) +
+    .1 * stats::integrate(function(b) exp(bt_log_density(prior("t", list(0, .01, 5)), b)) * stats::dnorm(.15, b, .1), -.5, .5, rel.tol = 1e-10)$value
+  odds <- bt_gaussian_inclusion(narrow$fit, narrow$likelihood)
+  expect_equal(odds$log_odds[1], log(marginal / stats::dnorm(.15, 0, .1)), tolerance = 1e-6)
+  expect_lt(max(odds$quadrature_change), 1e-6)
+
+  # A gate that multiplies both slopes keeps the states of the others.
+  switched <- slab
+  attr(switched, "multiply_by") <- "A"
+  for (weighted in c(FALSE, TRUE)) {
+    gate <- bt_gate_prior(c(x = .5, z = .5, A = .5), total = "A", weight = if (weighted) function(open) rowSums(open))
+    case <- fit(c(.2, .1), switched, switched, c(spikes, list(A = point(0))), 2000, gate, list(A = point(1)))
+    states <- as.matrix(expand.grid(x = 0:1, z = 0:1, A = 0:1))
+    height <- exp(.gate_log_mass(case$fit$model, states)) * (factor(.2)^states[, 1] * factor(.1)^states[, 2])^states[, 3]
+    exact <- log(c(sum(height[states[, 1] == 1]) / sum(height[states[, 1] == 0]), sum(height[states[, 2] == 1]) / sum(height[states[, 2] == 0])))
+    odds <- bt_gaussian_inclusion(case$fit, case$likelihood)
+    expect_lt(max(abs(odds$log_odds - exact) / (odds$relative_mcse + 1e-3)), 4.5)
+    open <- states[, 1] == 1
+    exact <- sum((height * ifelse(states[, 3] == 1, stats::dnorm(0, 20 / 101, s), stats::dnorm(0)))[open]) / sum(height[open])
+    out <- ordinate(case, c(0, 1), 0)
+    expect_lt(abs(out$values / exact - 1) / (out$relative_mcse + 1e-3), 4.5)
+  }
+  # Without draws that could close the only term, its odds are missing.
+  case <- fit(c(.6, 0), z = prior("normal", list(1, .1)), gate = bt_gate_prior(c(x = .5, z = .5), required = TRUE))
+  odds <- bt_gaussian_inclusion(case$fit, case$likelihood)
+  expect_identical(is.na(odds$log_odds), c(TRUE, FALSE))
+  expect_equal(odds$log_odds[2], log(stats::dnorm(0, 1, sqrt(.02)) / stats::dnorm(0, 0, .1)), tolerance = 1e-8)
+  case <- fit(c(.2, 0), gate = bt_gate_prior(c(x = .5, z = .5), weight = function(open) ifelse(open[, "z"], -Inf, 0)))
+  expect_error(ordinate(case, c(0, 0, 1), 0), "no posterior probability", class = "bt_ordinate_error")
+  expect_identical(is.na(bt_gaussian_inclusion(case$fit, case$likelihood)$log_odds), c(FALSE, TRUE))
+
+  # The density of a coefficient with a horseshoe prior has a pole at zero.
+  case <- fit(c(.2, .2), x = prior_regularized("horseshoe", scale = 1, terms = "x"))
+  expect_error(ordinate(case, c(0, 1), 0), "infinite", class = "bt_ordinate_error")
+  expect_error(ordinate(case, c(1, 1, 1), 0), "infinite", class = "bt_ordinate_error")
+  expect_true(is.finite(ordinate(case, c(0, 1), .1)$values))
+  # In every model, the other term removes it.
+  case <- fit(c(.2, .2), x = prior_regularized("horseshoe", scale = 1, terms = "x"), nulls = spikes["x"])
+  expect_true(is.finite(ordinate(case, c(0, 1, 1), 0)$values))
+  # The global scale of a ridge prior has mass near zero as well.
+  ridge <- function(scale) fit(c(.2, .2), x = NULL, z = NULL, nulls = list(), more = list(slopes = prior_regularized("ridge", scale = scale)))
+  expect_error(ordinate(ridge(prior("cauchy", list(0, 1), list(0, Inf))), c(0, 1, -1), 0), "infinite", class = "bt_ordinate_error")
+  expect_true(is.finite(ordinate(ridge(1), c(0, 1, -1), 0)$values))
+
+  # Coefficients of a joint prior and multipliers cannot stay at their values.
+  case <- fit(c(.2, .1), x = NULL, z = NULL, nulls = list(), more = list(slopes = prior_g(g = .1)))
+  held <- as.matrix(case$fit$population)[, ids[3], drop = FALSE]
+  expect_error(ordinate(case, c(0, 1), 0, fixed = held), "joint law", class = "BayesTools_ordinate_unavailable")
+  expect_error(bt_gaussian_inclusion(case$fit, case$likelihood, fixed = held), "joint law", class = "BayesTools_ordinate_unavailable")
+  case <- fit(c(.2, .1), nulls = list(), scale = c("coefficient1", "coefficient2", "coefficient2 * coefficient3"))
+  expect_error(ordinate(case, c(0, 1), 0, coefficients = stats::setNames(list(1, 1, ids[2]), ids)), "multiply each other",
+               class = "BayesTools_ordinate_unavailable")
+})
+
 test_that("sampled coefficients, offsets and multipliers enter the density", {
   skip_if_not_installed("rjags")
   set.seed(6)

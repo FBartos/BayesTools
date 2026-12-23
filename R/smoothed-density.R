@@ -7,7 +7,8 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
 
 # A Gauss-Legendre rule on panels that resolve the window and a declared
 # prior. The mass can lie between the two, or at a bound of the support, from
-# where the window decays like an exponential function.
+# where the window decays like an exponential function. A component of a
+# mixture can be much narrower than the others and has panels of its own.
 .log_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
   declared <- inherits(prior, "bt_law")
   if (!declared && !is.function(prior)) .ordinate_error("Supply a prior or a function that returns its density.")
@@ -16,9 +17,22 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
     .ordinate_error("Supply finite points and breaks and positive SDs of the window.")
   }
   if (!.draw_integer(nodes, 1L)) .ordinate_error("Supply a positive number of quadrature nodes.")
-  # Panels at a break have all nodes, the others a fifth of them.
-  rules <- lapply(c(max(5L, as.integer(nodes) %/% 5L), nodes), bt_gl_rule)
   sd <- rep_len(sd, length(at))
+  if (inherits(prior, "bt_mixture")) {
+    if (.has_atom(prior)) .ordinate_error("A prior with a point mass has no density.")
+    return(Reduce(.law_logadd, Map(function(law, p) log(p) + .log_smoothed_density(law, at, sd, nodes, breaks),
+                                   prior$laws, prior$probability)))
+  }
+  if (declared) {
+    if (prior$distribution == "normal" && prior$lower == -Inf && prior$upper == Inf) {
+      return(stats::dnorm(at, prior$parameters[[1L]], sqrt(prior$parameters[[2L]]^2 + sd^2), log = TRUE))
+    }
+    if (prior$distribution == "laplace") breaks <- c(breaks, prior$parameters[[1L]])
+    breaks <- breaks[breaks > prior$lower & breaks < prior$upper]
+  }
+  # Panels at a break have all nodes, the others a fifth of them. The rules
+  # differ from those with half the nodes, which measure the error.
+  rules <- lapply(c(max(2L, as.integer(nodes) %/% 5L), nodes), bt_gl_rule)
   density <- if (declared) function(x) exp(bt_log_density(prior, x)) else prior
   ends <- sort(unique(c(if (declared) c(prior$lower, prior$upper) else c(-Inf, Inf), breaks)))
   center <- pmin(pmax(at, ends[1L]), ends[length(ends)])
@@ -45,17 +59,31 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
       rule <- rules[[side]]
       from <- edges[open, j]
       to <- edges[open, j + 1L]
-      # A prior density can have an integrable pole at a break. The fourth
-      # power removes it and leaves the smooth part easy to integrate.
-      power <- if (side == 2L) 4 else 1
-      right <- to %in% ends
-      end <- ifelse(right, to, from)
-      points <- end + ifelse(right, -1, 1) * outer(to - from, rule$x^power)
+      # A prior density can have an integrable pole at a break. In a panel that
+      # touches it, the fourth power of the distance removes the pole. In a
+      # panel that spans a large ratio of distances, a power of the distance is
+      # an exponential function of its logarithm.
+      size <- to - from
+      end <- if (length(ends)) ends[max.col(-abs(outer((from + to) / 2, ends, "-")), ties.method = "first")] else from
+      right <- to <= end
+      near <- ifelse(right, end - to, from - end)
+      if (side == 2L) {
+        distance <- outer(size, rule$x^4)
+        slope <- outer(size, 4 * rule$x^3)
+      } else {
+        distance <- near + outer(size, rule$x)
+        slope <- matrix(size, length(open), length(rule$x))
+        k <- which(near > 0 & size > near)
+        span <- log1p(size[k] / near[k])
+        distance[k, ] <- near[k] * exp(outer(span, rule$x))
+        slope[k, ] <- distance[k, ] * span
+      }
+      points <- end + ifelse(right, -1, 1) * distance
       c0 <- center[open]
       height <- matrix(density(as.vector(points)), nrow(points)) *
-        exp(-(points - c0) * (points + c0 - 2 * at[open]) / (2 * sd[open]^2))
+        exp(-(points - c0) * (points + c0 - 2 * at[open]) / (2 * sd[open]^2)) * slope
       height[points == end] <- 0   # points that round to a pole
-      total[open] <- total[open] + (to - from) * drop(height %*% (rule$w * power * rule$x^(power - 1)))
+      total[open] <- total[open] + drop(height %*% rule$w)
     }
   }
   log(total) + stats::dnorm(center, at, sd, log = TRUE)

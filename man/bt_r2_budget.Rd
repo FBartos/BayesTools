@@ -47,7 +47,8 @@ coefficients of one term, named by the design.}
 \item{model}{the \code{\link{bt_regression}()} model with the coordinates of the
 budget.}
 \item{rows}{for every leaf, the rows of the matrix of loadings of its block
-that its SD scales. By default, all rows.}
+that its SD scales. By default, all rows, which is an error for several terms that
+share a block.}
 \item{values}{the quantities of the program in every draw, from
 \code{\link{bt_program_values}()}.}
 \item{events}{logical matrix with the draws of the gates.}
