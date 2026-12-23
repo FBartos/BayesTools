@@ -206,12 +206,14 @@
 # The conditional laws of a reduced likelihood in all draws of a fit. Every
 # configuration opens or closes some gates, a row of the logical matrix
 # 'open' with missing values for the gates that keep their states. The same
-# column of 'weights' is its contrast. Returns the mean and the SD of each
+# column of 'weights' is its contrast, of the coefficients or, if 'multiplied',
+# of their products with the multipliers. Returns the mean and the SD of each
 # contrast, a function of the number of quadrature nodes with the logarithm of
 # the conditional probability of each configuration up to a constant of the
 # draw, and the point 'pole' where its density is infinite. Only 'covered'
 # configurations have a law.
-.configuration_laws <- function(fit, likelihood, open, weights, single, sd, loadings, effects, offset, fixed, coefficients) {
+.configuration_laws <- function(fit, likelihood, open, weights, single, sd, loadings, effects, offset, fixed, coefficients,
+                                multiplied = FALSE) {
   model <- fit$model
   ids <- model$design$ids
   draws <- as.matrix(fit$population)
@@ -255,7 +257,7 @@
   }
   law <- .Call(C_bt_gaussian_conditional, given$plan, column(theta), column(multiplier), given$sd, given$loadings,
                column(prior$precision), column(prior$precision * prior$mean), column(prior$value), unname(states), unname(weights),
-               prior$joint, given$effects, given$shift)
+               prior$joint, given$effects, given$shift, multiplied)
   if (any(!is.finite(law))) .ordinate_error("The data and priors do not determine all coefficients.")
   part <- function(k) matrix(law[seq.int(k, by = 3L, length.out = count), ], n, byrow = TRUE)
   mean <- part(1L)
@@ -265,7 +267,9 @@
   flat <- lapply(seq_len(count), function(i) {
     id <- ids[weights[, i] != 0]
     own <- if (length(id) == 1L && states[id, i] >= 0L) prior$laws[[states[id, i] + 1L]][[id]]
-    if (!is.null(own)) list(law = own, weight = weights[id, i], idle = multiplier[, id] == 0)
+    if (is.null(own)) return(NULL)
+    idle <- multiplier[, id] == 0
+    list(law = own, weight = weights[id, i] * (if (multiplied) ifelse(idle, 1, multiplier[, id]) else rep(1, n)), idle = idle)
   })
   singular <- .singular_scales(model)
   pole <- vapply(seq_len(count), function(i) {
@@ -274,12 +278,15 @@
     constant <- is.na(prior$precision[cbind(1L, target, side)])
     scales <- Map(function(id, s) singular[[s - 1L]][[id]], ids[target[!constant]], side[!constant])
     if (!length(scales) || !length(Reduce(intersect, scales))) return(NA_real_)
-    sum(weights[target[constant], i] * prior$value[cbind(1L, target[constant], side[constant])])
+    # A constant times a parameter has another place in every draw.
+    held <- weights[target[constant], i] * prior$value[cbind(1L, target[constant], side[constant])]
+    place <- if (multiplied) drop(multiplier[, target[constant], drop = FALSE] %*% held) else sum(held)
+    if (min(place) == max(place)) place[1L] else NA_real_
   }, 0)
   mass <- function(nodes) lapply(seq_len(count), function(i) {
     own <- flat[[i]]
     if (is.null(own)) return(NULL)
-    out <- .log_smoothed_density(own$law, mean[, i] / own$weight, width[, i] / abs(own$weight), nodes)
+    out <- .log_smoothed_density(own$law, mean[, i] / own$weight, ifelse(own$idle, 1, width[, i] / abs(own$weight)), nodes)
     ifelse(own$idle, -.5 * log(2 * pi), out)
   })
   list(covered = covered, mean = mean, sd = width, flat = flat, pole = pole, evaluate = function(nodes) {
@@ -313,13 +320,15 @@
 }
 
 bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRUE, sd = NULL, loadings = NULL,
-                                 effects = NULL, offset = NULL, fixed = NULL, coefficients = NULL, seed = NULL, nodes = 80L) {
+                                 effects = NULL, offset = NULL, fixed = NULL, coefficients = NULL, multiplied = FALSE,
+                                 seed = NULL, nodes = 80L) {
   model <- .ordinate_model(fit, likelihood, fixed, nodes)
   ids <- model$design$ids
   if (!is.numeric(weights) || !.valid_ids(names(weights)) || !all(names(weights) %in% ids) || any(!is.finite(weights)) ||
       !any(weights != 0)) .model_stop("Supply finite weights named by coefficients.")
   if (!is.numeric(at) || !length(at) || any(!is.finite(at))) .model_stop("Supply finite points.")
   if (!isTRUE(conditional) && !isFALSE(conditional)) .model_stop("Set 'conditional' to TRUE or FALSE.")
+  if (!isTRUE(multiplied) && !isFALSE(multiplied)) .model_stop("Set 'multiplied' to TRUE or FALSE.")
   target <- names(weights)[weights != 0]
   if (any(target %in% colnames(fixed))) .gaussian_unavailable("A coefficient that stays at its values has no conditional density.")
   coefficients <- .ordinate_multipliers(model, coefficients, fixed)
@@ -343,7 +352,7 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
   chain <- bt_sample_info(fit$population)$chain
   bt_with_seed(seed, {
     laws <- .configuration_laws(fit, likelihood, open, contrast, if (length(target) == 1L) target, sd, loadings, effects, offset,
-                                fixed, coefficients)
+                                fixed, coefficients, multiplied)
     if (!all(laws$covered)) {
       .gaussian_unavailable("The conditional density needs normal, t or Laplace priors, or a single coefficient.")
     }
@@ -353,7 +362,8 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
       own <- laws$flat[[i]]
       z <- value / own$weight
       update <- stats::dnorm(z, laws$mean[, i] / own$weight, laws$sd[, i] / abs(own$weight), log = TRUE) - mass
-      exp(bt_log_density(own$law, z) + ifelse(own$idle, 0, update)) / abs(own$weight)
+      # The data do not inform an idle coefficient, and its product is zero.
+      ifelse(own$idle & multiplied, 0, exp(bt_log_density(own$law, z) + ifelse(own$idle, 0, update)) / abs(own$weight))
     }
     estimate <- function(nodes) {
       now <- laws$evaluate(nodes)

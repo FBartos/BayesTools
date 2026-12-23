@@ -19,7 +19,8 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
   names <- intersect(names(model$gates), model$groups[ids])
   joint <- model$gate_prior
   if (any(names %in% joint$gates)) names <- union(names, joint$gates)
-  gates <- vapply(names, function(gate) stats::runif(draws) < model$inclusion[[gate]], logical(draws))
+  gates <- matrix(TRUE, draws, length(names), dimnames = list(NULL, names))
+  for (gate in names) gates[, gate] <- stats::runif(draws) < model$inclusion[[gate]]
   if (any(names %in% joint$gates)) gates[, joint$gates] <- bt_gate_draws(joint, draws)[, joint$gates]
   values <- vapply(ids, function(id) {
     x <- .stratified_rng(model$priors[[id]], draws)

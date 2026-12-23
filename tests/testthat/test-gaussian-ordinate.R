@@ -26,20 +26,21 @@ test_that("the conditional law of coefficients equals the dense calculation", {
   states <- cbind(-1L, rep(0:1, length.out = p), 1L)
   weights <- cbind(stats::rnorm(p), c(0, 1, rep(0, p - 2)), 1)
   # Integrated group effects, or an offset of every draw
-  for (random in list(terms, list())) {
+  for (random in list(terms, list())) for (multiplied in c(FALSE, TRUE)) {
     gaussian <- bt_gaussian(design, y, weights = w, offset = offset, random = random)
     L <- lapply(seq_len(draws), function(i) lapply(random, function(term) random_loading(ncol(term$Z))))
     loadings <- if (length(random)) vapply(L, lower_values, numeric(4)) else matrix(0, 0, draws)
     shift <- matrix(if (length(random)) 0 else stats::rnorm(n * draws), n, draws)
     law <- .Call(BayesTools:::C_bt_gaussian_conditional, gaussian$plan, theta, multiplier, sd, loadings, precision, linear, value,
                  states, weights, list(list(columns = 4:6, gram = as.numeric(gram), scale = scale)), NULL,
-                 if (!length(random)) crossprod(X * w, shift))
+                 if (!length(random)) crossprod(X * w, shift), multiplied)
     for (i in seq_len(draws)) {
       V <- diag(sd[i]^2 / w)
       for (id in names(random)) {
         V <- V + sd[i]^2 * tcrossprod(random[[id]]$Z %*% L[[i]][[id]]) * outer(random[[id]]$group, random[[id]]$group, "==")
       }
       M <- X %*% diag(multiplier[, i])
+      contrast <- if (multiplied) weights * multiplier[, i] else weights
       expected <- vapply(1:3, function(k) {
         own <- cbind(seq_len(p), i, states[, k] + 2L)
         free <- !is.na(precision[own])
@@ -53,8 +54,8 @@ test_that("the conditional law of coefficients equals the dense calculation", {
         # The marginal density of the data
         S <- V + M[, free] %*% solve(Q, t(M[, free]))
         r <- rest - M[, free] %*% prior
-        c(sum(weights[free, k] * mean) + sum((weights[, k] * value[own])[!free]),
-          sqrt(sum(weights[free, k] * covariance %*% weights[free, k])),
+        c(sum(contrast[free, k] * mean) + sum((contrast[, k] * value[own])[!free]),
+          sqrt(sum(contrast[free, k] * covariance %*% contrast[free, k])),
           -.5 * c(determinant(S)$modulus) - .5 * sum(r * solve(S, r)))
       }, c(0, 0, 0))
       own <- matrix(law[, i], 3)
@@ -266,6 +267,8 @@ test_that("sampled coefficients, offsets and multipliers enter the density", {
   expect_error(bt_gaussian_ordinate(fit, likelihood, slope, 0), class = unavailable)
   out <- bt_gaussian_ordinate(fit, likelihood, slope, at / 3, coefficients = stats::setNames(list(1, 3, 1), ids))
   expect_equal(out$values, exact(at / 3, 3), tolerance = 1e-8)
+  product <- bt_gaussian_ordinate(fit, likelihood, slope, at, coefficients = stats::setNames(list(1, 3, 1), ids), multiplied = TRUE)
+  expect_equal(product$values, exact(at / 3, 3) / 3, tolerance = 1e-8)
   expect_error(bt_gaussian_ordinate(fit, likelihood, slope, 0, coefficients = stats::setNames(list(1, "tau", 1), ids)), "'tau'")
   fit <- run(normal, "slope <- sigma * coefficient2", coefficients = c("coefficient1", "slope", "coefficient3"))
   out <- bt_gaussian_ordinate(fit, likelihood, slope, at, coefficients = stats::setNames(list(1, "sigma", 1), ids))
@@ -309,6 +312,57 @@ expect_ordinates <- function(fit, likelihood, weights, conditional = TRUE, ...) 
   expect_lt(abs(out$event - mean(event)) / max(bt_mean_mcse(as.numeric(event), rep(1:2, each = length(event) / 2)), 1e-8), 4.5)
   invisible(out)
 }
+
+test_that("contrasts of effects in units of a sampled scale are exact", {
+  skip_if_not_installed("rjags")
+  set.seed(9)
+  data <- data.frame(x = stats::rnorm(25), z = stats::rnorm(25))
+  y <- 1 + .5 * data$x + stats::rnorm(25)
+  design <- bt_design(~ x + z, data, scale = FALSE)
+  X <- design$matrix
+  ids <- design$ids
+  likelihood <- bt_gaussian(design, y)
+  half <- prior("normal", list(0, 1), list(0, Inf))
+  # The slopes are in units of the residual SD and the intercept is not.
+  rule <- bt_gl_rule(200)
+  s <- .3 + 2 * rule$x
+  given <- lapply(s, function(s) {
+    M <- X %*% diag(c(1, s, s))
+    S <- s^2 * diag(25) + tcrossprod(M)
+    V <- solve(crossprod(M) / s^2 + diag(3))
+    list(mean = drop(V %*% crossprod(M, y)) / s^2, V = V,
+         log = -.5 * c(determinant(S)$modulus) - .5 * sum(y * solve(S, y)) - s^2 / 2)
+  })
+  p <- vapply(given, `[[`, 0, "log")
+  p <- rule$w * exp(p - max(p))
+  p <- p / sum(p)
+  exact <- function(w, at) sum(p * vapply(seq_along(s), function(i) {
+    w <- w * c(1, s[i], s[i])
+    stats::dnorm(at, sum(w * given[[i]]$mean), sqrt(drop(w %*% given[[i]]$V %*% w)))
+  }, 0))
+  run <- function(slope) {
+    relative <- function(law) { attr(law, "multiply_by") <- "sigma"; law }
+    normal <- prior("normal", list(0, 1))
+    laws <- stats::setNames(list(normal, relative(slope), relative(normal), half), c(ids, "sigma"))
+    model <- bt_regression(design, character(), list(), laws, gaussian = list(likelihood = likelihood))
+    bt_fit(model, chains = 2, sample = 4000, burnin = 500, adapt = 500, seed = 1, silent = TRUE,
+           samplers = list(gaussian = bt_gaussian_sampler(model, sd = "sigma")))
+  }
+  fit <- run(prior("normal", list(0, 1)))
+  for (case in list(list(w = c(0, 1, 0), at = c(0, .4)), list(w = c(1, -.4, .3), at = c(.8, 1.2)), list(w = c(0, 1, -1), at = c(-.4, .2)))) {
+    out <- bt_gaussian_ordinate(fit, likelihood, stats::setNames(case$w, ids), case$at, multiplied = TRUE)
+    expect_lt(max(abs(out$values / c(exact(case$w, case$at[1]), exact(case$w, case$at[2])) - 1) / out$relative_mcse), 4.5)
+    expect_lt(max(out$relative_mcse), .01)
+  }
+  # A prior of a single slope that is not Normal
+  fit <- run(half)
+  slope <- stats::setNames(1, ids[2])
+  mass <- stats::integrate(function(x) bt_gaussian_ordinate(fit, likelihood, slope, x, multiplied = TRUE, nodes = 40)$values, 0, 3)
+  expect_equal(mass$value, 1, tolerance = 1e-4)
+  effect <- as.matrix(fit$population)[, ids[2]] * as.matrix(fit$population)[, "sigma"]
+  below <- stats::integrate(function(x) bt_gaussian_ordinate(fit, likelihood, slope, x, multiplied = TRUE, nodes = 40)$values, 0, .5)
+  expect_lt(abs(below$value - mean(effect < .5)), 4.5 * bt_mean_mcse(as.numeric(effect < .5), rep(1:2, each = 4000)))
+})
 
 test_that("ordinates of a Gaussian model reproduce the posterior", {
   skip_if_not_installed("rjags")

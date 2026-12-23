@@ -19,6 +19,19 @@ test_that("prior draws have the laws, the gates and the null priors of the model
   expect_error(bt_prior_draws(model, 10, "other"), "coordinates", class = "bt_error")
 })
 
+test_that("a share of an SD in a model without gates has the prior of its product", {
+  program <- bt_program()
+  program$primitive("tau", half)
+  share <- program$partition(c("a", "b"), c(1, 1), "part")
+  node <- program$define(paste("tau * sqrt(", share[["a"]], ")"))
+  model <- bt_model(paste(c("model {", bt_program_code(program), paste0("y ~ dnorm(0, 1 / (1 + ", node, "^2)) }")), collapse = "\n"),
+                    list(y = 1), program$priors)
+  out <- bt_with_seed(1, bt_program_law(model, program, node, "tau"))(.5)
+  exact <- stats::integrate(function(v) 2 * stats::dnorm(.5 / sqrt(v)) / sqrt(v), 0, 1)$value
+  expect_equal(out$density, exact, tolerance = 2e-3)
+  expect_identical(out$atom, 0)
+})
+
 test_that("a share of an SD has the prior of its product", {
   program <- bt_program()
   program$primitive("tau", half, .8, "tau")

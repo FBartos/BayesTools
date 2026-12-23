@@ -356,7 +356,8 @@ extern "C" SEXP bt_gaussian_values(SEXP plan_, SEXP beta, SEXP sd, SEXP loadings
 // and under a closed and an open gate, in three matrices one after another. A
 // coefficient with a missing precision stays at its value. A configuration is
 // a column of 'states', which select one of these priors (-1, 0, 1), with a
-// column of 'weights' for its combination. 'joint' lists groups of columns
+// column of 'weights' for its combination, of theta or, if 'multiplied', of
+// beta. 'joint' lists groups of columns
 // with the prior precision scale*gram. For a binomial likelihood 'effects'
 // holds the innovations of the group effects, and each draw is completed by
 // Polya-Gamma weights from their conditional law. 'shift' is X'W times an
@@ -364,10 +365,11 @@ extern "C" SEXP bt_gaussian_values(SEXP plan_, SEXP beta, SEXP sd, SEXP loadings
 // the logarithm of the marginal likelihood, up to a term that is common to
 // all configurations. A flat prior has a density of one.
 extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multiplier, SEXP sd, SEXP loadings, SEXP precision,
-                                        SEXP linear, SEXP value, SEXP states, SEXP weights, SEXP joint, SEXP effects, SEXP shift) {
+                                        SEXP linear, SEXP value, SEXP states, SEXP weights, SEXP joint, SEXP effects, SEXP shift,
+                                        SEXP multiplied) {
   const int p = Rf_nrows(theta), draws = Rf_ncols(theta), count = Rf_ncols(states), width = Rf_nrows(loadings);
   SEXP out = PROTECT(Rf_allocMatrix(REALSXP, 3*count, draws));
-  const bool binomial = !Rf_isNull(effects);
+  const bool binomial = !Rf_isNull(effects), of_beta = Rf_asLogical(multiplied) == TRUE;
   if (binomial) GetRNGstate();
   guarded([&]() -> SEXP {
     struct Joint { const int* columns; std::size_t size; const double *gram, *scale; };
@@ -447,6 +449,7 @@ extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multip
       for (int c = 0; c < count; ++c) {
         const int* choice = INTEGER(states) + static_cast<std::size_t>(c)*p;
         const double* w = REAL(weights) + static_cast<std::size_t>(c)*p;
+        const auto weight = [&](int j) { return of_beta ? w[j]*m[j] : w[j]; };
         const auto at = [&](SEXP values, int j) { return REAL(values)[block*(choice[j] + 1) + row*p + j]; };
         double mean = 0., square = 0., log_mass = 0., log_det;
         moving.clear();
@@ -456,7 +459,7 @@ extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multip
           place[j] = -1;
           if (std::isnan(own)) {
             held[j] = a[j]*at(value, j);
-            mean += w[j]*at(value, j);
+            mean += weight(j)*at(value, j);
           } else {
             place[j] = static_cast<int>(moving.size());
             moving.push_back(j);
@@ -504,7 +507,7 @@ extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multip
           continue;
         }
         forward(b);
-        for (std::size_t k = 0; k < q; ++k) x[k] = w[moving[k]];
+        for (std::size_t k = 0; k < q; ++k) x[k] = weight(moving[k]);
         forward(x);
         for (std::size_t k = 0; k < q; ++k) {
           mean += x[k]*b[k];
