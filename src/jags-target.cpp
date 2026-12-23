@@ -40,6 +40,7 @@ extern "C" SEXP bt_latent_rows(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_latent_plan(SEXP, SEXP);
 extern "C" SEXP bt_latent_draws(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_latent_values(SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_shape_values(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_polya_gamma(SEXP, SEXP, SEXP);
 extern "C" SEXP bt_log_gamma_mixture(SEXP);
 extern "C" SEXP bt_group_loglik(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -224,6 +225,7 @@ const R_CallMethodDef methods[] = {
     {"bt_latent_plan", reinterpret_cast<DL_FUNC>(&bt_latent_plan), 2},
     {"bt_latent_draws", reinterpret_cast<DL_FUNC>(&bt_latent_draws), 5},
     {"bt_latent_values", reinterpret_cast<DL_FUNC>(&bt_latent_values), 4},
+    {"bt_shape_values", reinterpret_cast<DL_FUNC>(&bt_shape_values), 4},
     {"bt_polya_gamma", reinterpret_cast<DL_FUNC>(&bt_polya_gamma), 3},
     {"bt_log_gamma_mixture", reinterpret_cast<DL_FUNC>(&bt_log_gamma_mixture), 1},
     {"bt_group_loglik", reinterpret_cast<DL_FUNC>(&bt_group_loglik), 8},

@@ -222,3 +222,39 @@ test_that("a budget refuses what it cannot represent", {
   expect_equal(bt_gate_mean(prior("beta", list(2, 6))), .25, tolerance = 1e-6)
   expect_error(bt_gate_mean(2), class = "BayesTools_invalid_law")
 })
+
+test_that("the SDs of a block share the variance of its leaf", {
+  set.seed(1)
+  design <- bt_design(~ x, data.frame(x = stats::rnorm(20)))
+  moments <- c(.4, .3, .5)
+  compile <- function(kernel, size, owner) {
+    p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
+    budget <- bt_r2_budget(p, bt_r2(kernel = kernel, concentration = .5), design, c(x = 1), list(g = c(f = size)))
+    list(program = p, budget = budget, sds = bt_r2_sds(p, budget, "f", "g", moments, owner, scale = "sigma"))
+  }
+  at <- c(.2, .6, 1.5)
+  n <- 1e5
+  for (kernel in c("exact", "normal")) for (owner in list(c("a", "b", "c"), c("a", "a", "b"), c("a", "a", "a"))) {
+    size <- length(unique(owner))
+    case <- compile(kernel, size, owner)
+    out <- case$sds
+    expect_equal(out$scale, 1 / sqrt(as.vector(rowsum(moments, owner)[owner, ])))
+    expect_identical(duplicated(out$sd), duplicated(owner))
+    expect_length(out$shares, as.integer(size > 1))
+    model <- list(priors = case$program$priors)
+    x <- vapply(names(model$priors), function(id) if (id == "sigma") rep(2, n) else bt_rng(model$priors[[id]], n), numeric(n))
+    values <- bt_program_values(case$program, x, design)
+    expect_equal(values[[out$sd[1]]], 2 * values[[out$relative[1]]])
+    # The variances of all SDs, times their mean squares, add up to the leaf.
+    first <- !duplicated(owner)
+    total <- Reduce(`+`, Map(function(node, scale) (values[[node]] / scale)^2, out$relative[first], out$scale[first]))
+    expect_equal(total, values[[case$budget$leaves$variance[out$leaf]]])
+    # One share of the R-squared has the Beta law of its concentrations.
+    if (kernel == "normal") {
+      share <- (values[[out$relative[3]]] / out$scale[3])^2 / (values[[case$budget$leaves$variance[1]]] + total)
+      expect_lt(max(abs(vapply(c(.1, .3, .7), function(q) mean(share < q), 0) - stats::pbeta(c(.1, .3, .7), .5, .5 * size))), 4 * sqrt(.25 / n))
+    }
+  }
+  expect_error(compile("normal", 2, c("a", "b", "c")), "has 2 SDs", class = "BayesTools_r2_error")
+  expect_error(compile("normal", 3, c("a", NA, "c")), "mean square", class = "BayesTools_r2_error")
+})

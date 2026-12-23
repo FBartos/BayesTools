@@ -1,6 +1,7 @@
 \name{bt_r2_budget}
 \alias{bt_r2_budget}
 \alias{bt_r2_coefficients}
+\alias{bt_r2_sds}
 \alias{bt_r2_gate_prior}
 \alias{bt_r2_sampler}
 \alias{bt_r2_states}
@@ -13,6 +14,9 @@ bt_r2_budget(program, r2, design, terms = numeric(), blocks = list(),
   weights = NULL)
 
 bt_r2_coefficients(program, budget, term, scale = 1)
+
+bt_r2_sds(program, budget, term, block, moments,
+  owner = rep("sd", length(moments)), scale = 1, stem = NULL)
 
 bt_r2_gate_prior(model, budget, weights = NULL)
 
@@ -37,13 +41,17 @@ bt_r2_law(model, budget, leaves = seq_len(nrow(budget$leaves)),
 by the terms of the design. A term with probability zero keeps its share.}
 \item{blocks}{named list with the terms that have random slopes in each
 random-effect block. \code{"random_intercept"} denotes random intercepts. A
-vector named by the terms gives the number of their SDs, which matters for the
-normal and Laplace kernels.}
+vector named by the terms gives the number of their SDs, one by default.}
 \item{weights}{optional observation weights of the predictors' variances. For
 \code{bt_r2_law()} and \code{bt_r2_atoms()}, the weights of a contrast of the
 coefficients of one term, named by the design.}
 \item{budget}{the result of \code{bt_r2_budget()}.}
-\item{term}{name of a term with a fixed effect.}
+\item{term}{name of a term with a fixed effect. For \code{bt_r2_sds()}, of a term
+with random effects.}
+\item{block}{name of a random-effect block.}
+\item{moments}{mean square of each column of the term in the design of the block.}
+\item{owner}{the SD that each column has. Columns with equal entries share one.}
+\item{stem}{optional beginning of the names of the shares of several SDs.}
 \item{scale}{the residual SD as a number or the name of a node. For
 \code{bt_r2_law()}, a multiplier of the quantity.}
 \item{model}{the \code{\link{bt_regression}()} model with the coordinates of the
@@ -85,7 +93,8 @@ With the exact kernel, a Dirichlet law divides the budget among the terms, and
 \code{share} divides the part of a term between its fixed and random effects. With
 the normal and Laplace kernels, the Dirichlet law has one cell for each
 coefficient and for each SD of random effects, as in the R2D2M2 prior (Aguilar
-and \enc{Bürkner}{Buerkner}, 2023). The concentrations of random effects are then
+and \enc{Bürkner}{Buerkner}, 2023). With the exact kernel, several SDs of one leaf
+divide its variance uniformly. The concentrations of random effects are then
 named by the labels of their leaves, for example \code{"x | g"}.
 
 A \code{share} fixed at zero or one leaves one part of a term without variance.
@@ -98,15 +107,18 @@ among the included leaves in proportion to their shares.
 its fixed effect, its random effects, or both. Random effects of terms outside of
 the regression do not change the weight of a model.
 
-To fit a model, call \code{bt_r2_budget()} and \code{bt_r2_coefficients()} for
-every term, bind the program with \code{\link{bt_regression}()}, and bind it again
+To fit a model, call \code{bt_r2_budget()}, \code{bt_r2_coefficients()} for
+every term and \code{bt_r2_sds()} for every random leaf, bind the program with \code{\link{bt_regression}()}, and bind it again
 with the \code{gate_prior} from \code{bt_r2_gate_prior()} unless this is
 \code{NULL}. \code{bt_r2_sampler()} returns the \code{budget} argument of
 \code{\link{bt_gaussian_sampler}()}.
 }
 \value{
 \code{bt_r2_budget()} returns the compiled budget, \code{bt_r2_coefficients()} the
-names of the coefficients, \code{bt_r2_gate_prior()} a
+names of the coefficients, \code{bt_r2_sds()} a list with the \code{leaf}, the
+names of the \code{sd} of each column and of its value \code{relative} to
+\code{scale}, and the arguments \code{scale} and \code{shares} of
+\code{bt_r2_law()} for each SD, \code{bt_r2_gate_prior()} a
 \code{\link{bt_gate_prior}()} or \code{NULL} without gates,
 \code{bt_r2_sampler()} a sampler declaration or \code{NULL} for a budget that the
 joint sampler does not cover, and \code{bt_r2_states()} a logical matrix that

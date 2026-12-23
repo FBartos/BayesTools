@@ -648,6 +648,16 @@ bt_cdf <- function(law, x) {
   list(log_lower = log_lo, log_upper = log_hi)
 }
 
+# The order below which the absolute moments of a law are finite
+bt_tail_index <- function(law) {
+  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_tail_index, 0)))
+  .law_context(law)
+  heavy <- law$distribution %in% c("t", "cauchy", "invchi", "invgamma", "betaprime", "invmoment")
+  if (!heavy || (law$upper < Inf && (law$lower > -Inf))) return(Inf)
+  p <- law$parameters
+  switch(law$distribution, cauchy = 1, invgamma = p$shape, betaprime = p$beta, p$df)
+}
+
 bt_quantile <- function(law, p) {
   if (inherits(law,"bt_mixture")) return(.mixture_quantile(law,p))
   ctx <- .law_context(law)

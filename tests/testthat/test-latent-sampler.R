@@ -79,6 +79,10 @@ test_that("negative binomial fits run for extreme shapes and counts", {
   flat <- case
   flat$laws$shape <- prior("lognormal", list(20, 20))
   expect_gt(max(run(flat)[, "shape"]), 1e12)
+  # A fixed shape
+  fixed <- case
+  fixed$laws$shape <- prior("point", list(3))
+  expect_true(all(run(fixed)[, "shape"] == 3))
   # Groups without events next to large counts
   y <- c(rep(0, 8), 5, 0, 40, 3, 1e3, 200, 1e5, 2e4, 1, 0, 9, 30)
   case$binding$likelihood <- bt_latent_gaussian(case$design, y, "negbinomial", offset = case$offset, random = list(g = list(Z = matrix(1, 20, 1), group = case$group)))

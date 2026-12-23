@@ -86,6 +86,26 @@ test_that("up to four effects per group reproduce the normal law", {
   expect_identical(closed$quadrature_change, 0)
 })
 
+test_that("the rank of the effects of a group decides the number of dimensions", {
+  y <- c(1, 0, 2, 3, 1, 1, 0, 2, 4, 1)
+  record <- group_record("poisson", y)
+  linear <- matrix(.2, 10, 60)
+  # A group sees two of five levels, in five rows.
+  day <- c(1, 1, 1, 2, 2, 4, 4, 5, 5, 5)
+  tau <- stats::runif(60, .1, .5)
+  full <- list(Z = diag(5)[day, ], loadings = array(outer(tau, diag(5)), c(60, 5, 5)))
+  own <- bt_group_loglik(record, linear, rep(1:2, each = 5), list(full))
+  apart <- bt_group_loglik(record, linear, rep(1:4, c(3, 2, 2, 3)), list(list(Z = matrix(1, 10, 1), loadings = array(tau, c(60, 1, 1)))))
+  expect_equal(own$values, apart$values[c(1, 3), ] + apart$values[c(2, 4), ], tolerance = 1e-5)
+  expect_error(bt_group_loglik(record, linear, rep(1, 10), list(list(Z = diag(10)[, 1:5] + 1, loadings = full$loadings))), "more than 4 effects",
+               class = "bt_quadrature_unavailable")
+  # A single draw with a large SD decides the change under a finer rule.
+  hard <- list(Z = matrix(1, 10, 1), loadings = array(replace(tau, 38, 40), c(60, 1, 1)))
+  alone <- list(Z = hard$Z, loadings = array(40, c(1, 1, 1)))
+  expect_equal(bt_group_loglik(record, linear, rep(1:2, each = 5), list(hard))$quadrature_change,
+               bt_group_loglik(record, linear[, 1, drop = FALSE], rep(1:2, each = 5), list(alone))$quadrature_change)
+})
+
 test_that("large predictors and effects keep the integral finite", {
   linear <- matrix(c(-650, 700, 3), 6, 3, byrow = TRUE)
   term <- list(list(Z = matrix(1, 6, 1), loadings = array(c(1, 2, 30), c(3, 1, 1))))
@@ -120,6 +140,4 @@ test_that("group effects of a likelihood are checked", {
   expect_error(bt_group_loglik(record, linear, rep(c(1, 3), 3), list(term), shape = 1), "consecutively", class = bad)
   expect_error(bt_group_loglik(record, linear[-1, ], rep(1:2, 3), list(term), shape = 1), "linear predictor", class = bad)
   expect_error(bt_group_loglik(record, linear, rep(1:2, 3), list(list(Z = term$Z, loadings = matrix(1, 2, 1))), shape = 1), "loadings", class = bad)
-  many <- list(Z = matrix(stats::rnorm(30), 6), loadings = array(1, c(2, 5, 5)))
-  expect_error(bt_group_loglik(record, linear, rep(1, 6), list(many), shape = 1), "limit is 4", class = "bt_quadrature_unavailable")
 })

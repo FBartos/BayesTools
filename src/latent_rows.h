@@ -253,17 +253,93 @@ inline double log_rising(double a, double y) {
   return (a + y - .5)*std::log1p(y/a) + y*(std::log(a) - 1.) + (1./(a + y) - 1./a)/12.;
 }
 
-// Log likelihood of the shape parameter given the linear predictor
-inline double log_shape(const Rows& d, const std::vector<double>& eta, double sd, const Shape& shape) {
-  double sum = log_likelihood(d, eta, std::vector<double>(), 0., sd, shape);
-  const double n = static_cast<double>(d.n);
-  if (d.family == Family::kNegBinomial) {
-    for (std::size_t i = 0; i < d.n; ++i) if (d.y[i] > 0.) sum += log_rising(shape.value, d.y[i]);
-  } else {
-    sum += n*(log_rising(.5*shape.value, .5) - .5*shape.log);
+// Log likelihood of the shape parameter given the linear predictor. A row adds
+// a multiple of log(1 + x/shape), where x is its mean or its squared
+// standardized residual. Rows with the same count have the same multiple, so
+// that the logarithm of a product serves several rows.
+class ShapeProfile {
+  struct Count { double y; std::size_t end; };
+  static constexpr std::size_t kBlock = 8;
+  Family family_ = Family::kPoisson;
+  std::vector<Count> counts_;
+  std::vector<std::size_t> order_;
+  std::vector<double> x_;
+  double total_ = 0., constant_ = 0., largest_ = 0., sum_[3], weighted_[3];
+
+  // The sum of log(1 + rate*x) over some rows
+  double logs(std::size_t i, std::size_t end, double rate) const {
+    double sum = 0.;
+    if (largest_*rate > 1e30) {
+      for (; i < end; ++i) sum += std::log1p(x_[i]*rate);
+      return sum;
+    }
+    for (; i + kBlock <= end; i += kBlock) {
+      double a = 1., b = 1.;
+      for (std::size_t j = i; j < i + kBlock; j += 2) { a *= 1. + x_[j]*rate; b *= 1. + x_[j + 1]*rate; }
+      sum += std::log(a*b);
+    }
+    double a = 1.;
+    for (; i < end; ++i) a *= 1. + x_[i]*rate;
+    return sum + std::log(a);
   }
-  return sum;
-}
+
+public:
+  bool empty() const { return order_.empty(); }
+
+  explicit ShapeProfile() = default;
+  explicit ShapeProfile(const Rows& d) : family_(d.family), order_(d.n), x_(d.n) {
+    if (family_ != Family::kNegBinomial && family_ != Family::kStudent) throw std::domain_error("This likelihood has no shape.");
+    for (std::size_t i = 0; i < d.n; ++i) order_[i] = i;
+    if (family_ == Family::kStudent) {
+      counts_.push_back({0., d.n});
+      return;
+    }
+    std::sort(order_.begin(), order_.end(), [&](std::size_t a, std::size_t b) { return d.y[a] < d.y[b]; });
+    for (std::size_t i = 0; i < d.n; ++i) {
+      const double y = d.y[order_[i]];
+      if (counts_.empty() || counts_.back().y != y) counts_.push_back({y, i});
+      counts_.back().end = i + 1;
+      total_ += y;
+    }
+  }
+
+  void load(const Rows& d, const double* eta, double sd) {
+    constant_ = largest_ = 0.;
+    for (int k = 0; k < 3; ++k) sum_[k] = weighted_[k] = 0.;
+    for (std::size_t j = 0; j < order_.size(); ++j) {
+      const std::size_t i = order_[j];
+      const double y = d.y[i], z = family_ == Family::kStudent ? (y - eta[i])/sd : 0., x = family_ == Family::kStudent ? z*z : std::exp(eta[i]);
+      if (family_ == Family::kNegBinomial) constant_ += y*eta[i];
+      x_[j] = x;
+      largest_ = std::max(largest_, x);
+      double power = x;
+      for (int k = 0; k < 3; ++k, power *= x) { sum_[k] += power; weighted_[k] += y*power; }
+    }
+  }
+
+  double operator()(double shape) const {
+    const bool student = family_ == Family::kStudent;
+    const double rate = 1./shape, log_value = std::log(shape);
+    double value = constant_ - total_*log_value;
+    std::size_t begin = 0;
+    for (const Count& c : counts_) {
+      const double rows = static_cast<double>(c.end - begin);
+      if (student) value += rows*(log_rising(.5*shape, .5) - .5*log_value); else if (c.y > 0.) value += rows*log_rising(shape, c.y);
+      begin = c.end;
+    }
+    // A shape far above all x needs the series of the logarithm.
+    if (largest_*rate < 1e-4) {
+      const auto series = [&](const double* s) { return s[0] - rate*(.5*s[1] - rate*s[2]/3.); };
+      return value - (student ? .5*(1. + rate)*series(sum_) : series(sum_) + rate*series(weighted_));
+    }
+    begin = 0;
+    for (const Count& c : counts_) {
+      value -= (student ? .5*(shape + 1.) : c.y + shape)*logs(begin, c.end, rate);
+      begin = c.end;
+    }
+    return value;
+  }
+};
 
 // The largest value of that log likelihood
 inline double row_maximum(Family family, double y, double trials, const Shape& shape) {

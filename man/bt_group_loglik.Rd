@@ -36,7 +36,9 @@ accurate.
 \value{
 A list with \code{values}, a matrix of log-likelihoods with one row per group and one
 column per draw, and \code{quadrature_change}, the largest change of a value when up to
-50 of the draws use a rule with more than twice as many nodes per dimension.
+50 of the draws use a rule with more than twice as many nodes per dimension. Half of
+these draws have the largest effects. The change describes the refinement of the rule
+and is no bound of its error, which is larger for several effects with large SDs.
 }
 \references{
 Pinheiro, J. C., and Bates, D. M. (1995). Approximations to the log-likelihood

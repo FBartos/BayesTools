@@ -229,6 +229,60 @@ bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NUL
   values
 }
 
+# Posterior density of the shape of a likelihood at points: its density given
+# the linear predictor and the scale, averaged over the draws. This density is
+# proportional to the prior times the likelihood of the shape, which panels of
+# Gauss-Legendre rules between quantiles of the draws and of the prior
+# integrate. The likelihood is taken as constant beyond the panels.
+bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, chain = NULL, max_draws = 2000L) {
+  if (!.latent_check(likelihood) || !likelihood$family %in% c("negbinomial", "student")) {
+    .model_stop("Supply a bt_latent_gaussian() record of a likelihood with a shape.")
+  }
+  n <- likelihood$n
+  if (!is.matrix(linear) || !is.numeric(linear) || nrow(linear) != n || ncol(linear) < 2L || any(!is.finite(linear))) {
+    .model_stop("Supply the linear predictor as one row per observation and one column per draw.")
+  }
+  draws <- ncol(linear)
+  if (is.null(sd)) sd <- if (likelihood$family == "student") NA_real_ else 1
+  sd <- rep_len(as.double(sd), draws)
+  if (any(!is.finite(sd) | sd <= 0)) .model_stop("Supply one positive 'sd' per draw.")
+  if (!is.numeric(shape) || length(shape) != draws || any(!is.finite(shape) | shape <= 0) || !isTRUE(stats::sd(shape) > 0)) {
+    .model_stop("Supply one positive draw of the shape per column that vary.")
+  }
+  if (!inherits(prior, "bt_law") || prior$distribution == "point" || prior$lower < 0) .model_stop("Supply the prior law of the shape.")
+  if (!is.numeric(at) || !length(at) || any(!is.finite(at) | at <= 0)) .model_stop("Supply positive points.")
+  if (!.draw_integer(max_draws, 2L)) .model_stop("Use at least two draws.")
+  if (is.null(chain)) chain <- rep(1L, draws)
+  use <- unique(round(seq(1, draws, length.out = min(draws, max_draws))))
+  linear <- linear[, use, drop = FALSE]
+  storage.mode(linear) <- "double"
+  x <- log(shape)
+  breaks <- unique(stats::quantile(x, c(0, .005, .03, .1, .25, .5, .75, .9, .97, .995, 1), names = FALSE))
+  wide <- max(diff(breaks))
+  breaks <- c(breaks[1L] - wide, breaks, breaks[length(breaks)] + wide, log(bt_quantile(prior, c(1e-4, .01, .99, 1 - 1e-4))))
+  breaks <- sort(unique(pmin(pmax(breaks, log(prior$lower)), log(prior$upper))))
+  heights <- function(nodes) {
+    rule <- bt_gl_rule(nodes)
+    node <- as.vector(outer(rule$x, diff(breaks)) + rep(breaks[-length(breaks)], each = nodes))
+    ends <- exp(breaks[c(1L, length(breaks))])
+    outside <- bt_law_probability(prior, ends)
+    mass <- c(bt_log_density(prior, exp(node)) + node + log(as.vector(outer(rule$w, diff(breaks)))),
+              log(outside$below[1L]), log(outside$above[2L]))
+    value <- .Call(C_bt_shape_values, likelihood$rows, linear, sd[use], as.double(c(at, exp(node), ends)))
+    point <- value[seq_along(at), , drop = FALSE]
+    value <- value[-seq_along(at), , drop = FALSE] + mass
+    top <- apply(value, 2L, max)
+    exp(point - rep(top + log(colSums(exp(value - rep(top, each = nrow(value))))), each = length(at)))
+  }
+  height <- heights(12L)
+  ratio <- rowMeans(height)
+  if (any(!is.finite(ratio))) .ordinate_error("The posterior density of the shape is not representable.")
+  list(at = at, values = ratio * exp(bt_log_density(prior, at)), ratio = ratio,
+       relative_mcse = vapply(seq_along(at), function(j) if (ratio[j] > 0) bt_mean_mcse(height[j, ] / ratio[j], chain[use]) else NA_real_, 0),
+       max_weight_share = ifelse(ratio > 0, apply(height, 1L, max) / rowSums(height), NA_real_),
+       quadrature_relative_change = ifelse(ratio > 0, abs(rowMeans(heights(6L)) / ratio - 1), 0), draws = length(use))
+}
+
 # Log likelihood of the observations of every group with its normal effects
 # integrated out, for likelihoods without a closed form. The mode of each
 # integrand centers a product of Gauss-Hermite rules. A finer rule at some of
@@ -281,11 +335,6 @@ bt_group_loglik <- function(likelihood, linear, group, random, sd = NULL, shape 
   }
   sd <- positive(sd, likelihood$family == "student", "'sd'")
   shape <- positive(shape, likelihood$family %in% c("negbinomial", "student"), "'shape'")
-  dimensions <- min(sum(vapply(random, function(term) ncol(term$Z), 0L)), max(tabulate(group)))
-  if (dimensions > length(.group_nodes)) {
-    .model_stop(sprintf("The integral over %d effects per group is unavailable. The limit is %d.", dimensions, length(.group_nodes)),
-                "bt_quadrature_unavailable")
-  }
   Z <- unname(lapply(random, `[[`, "Z"))
   evaluate <- function(at, nodes) {
     # Parts of a few draws leave the calculation interruptible.
@@ -293,10 +342,17 @@ bt_group_loglik <- function(likelihood, linear, group, random, sd = NULL, shape 
     do.call(cbind, lapply(unname(parts), function(s) .Call(C_bt_group_loglik, likelihood$rows, linear[, s, drop = FALSE], Z,
       unname(lapply(random, function(term) term$loadings[s, , , drop = FALSE])), group, sd[s], shape[s], lapply(nodes, .hermite_rule))))
   }
-  nodes <- .group_nodes[seq_len(dimensions)]
-  out <- evaluate(seq_len(draws), nodes)
-  some <- unique(round(seq(1, draws, length.out = min(draws, 50L))))
-  change <- max(abs(evaluate(some, 2L * nodes + 1L) - out[, some, drop = FALSE]))
+  out <- tryCatch(evaluate(seq_len(draws), .group_nodes), error = function(e) {
+    if (!grepl("too many effects", conditionMessage(e), fixed = TRUE)) stop(e)
+    .model_stop(sprintf("The integral over more than %d effects per group is unavailable.", length(.group_nodes)), "bt_quadrature_unavailable")
+  })
+  # The rule is least accurate for large effects.
+  size <- numeric(draws)
+  for (term in random) for (j in seq_len(ncol(term$Z))) {
+    size <- size + rowSums(matrix(term$loadings[, j, ], draws)^2) * mean(term$Z[, j]^2)
+  }
+  some <- unique(c(round(seq(1, draws, length.out = min(draws, 25L))), utils::head(order(-size), 25L)))
+  change <- max(abs(evaluate(some, 2L * .group_nodes + 1L) - out[, some, drop = FALSE]))
   if (!all(is.finite(out)) || !is.finite(change)) .model_stop("The likelihood of a group is not representable.")
   list(values = out, quadrature_change = change)
 }

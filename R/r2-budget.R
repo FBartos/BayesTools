@@ -44,6 +44,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   if (!length(units)) .r2_stop("No terms remain for the variance budget.")
   terms <- c(terms, stats::setNames(numeric(length(absent)), absent))
   leaves <- .r2_leaves(r2, terms, blocks)
+  leaves$sds <- c(rep(0L, length(terms)), as.integer(unlist(sizes, use.names = FALSE)))
   # A share fixed at zero or one leaves one part of a term without variance.
   # This part is excluded and the other one has no split.
   split <- intersect(leaves$unit[is.na(leaves$block)], leaves$unit[!is.na(leaves$block)])
@@ -63,7 +64,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     cells[names(terms)] <- lengths(columns)
     alpha <- alpha * cells
     random <- !is.na(leaves$block)
-    alpha[leaves$unit[random]] <- alpha[leaves$unit[random]] * unlist(sizes, use.names = FALSE)
+    alpha[leaves$unit[random]] <- alpha[leaves$unit[random]] * leaves$sds[random]
   }
   owner <- rep(units, cells)
   total <- program$primitive("budgetTotal", r2$total, if (is.null(r2$total_inclusion)) 1 else bt_gate_mean(r2$total_inclusion),
@@ -216,6 +217,31 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
   vapply(seq_along(j), function(i) {
     program$define(sprintf("%s * %s * sqrt(%s * %s / %.17g)", scale, z[i], budget$variance, budget$fractions[[term]][i], basis$moment[i, i]))
   }, "")
+}
+
+# The SDs of the random slopes of one term in one block, in units of 'scale'.
+# 'moments' are the mean squares of its columns, and 'owner' names the SD of
+# each column. Several SDs divide the variance of the leaf by a Dirichlet law.
+bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", length(moments)), scale = 1, stem = NULL) {
+  leaf <- which(budget$leaves$term == term & budget$leaves$block %in% block)
+  if (length(leaf) != 1L) .r2_stop("The budget has no random effects of ", term, " in ", block, ".")
+  if (!is.numeric(moments) || !length(moments) || !all(is.finite(moments) & moments > 0) || length(owner) != length(moments) || anyNA(owner)) {
+    .r2_stop("Supply the positive mean square and the SD of every column.")
+  }
+  owner <- match(owner, unique(owner))
+  size <- max(owner)
+  if (size != budget$leaves$sds[leaf]) .r2_stop("The budget has ", budget$leaves$sds[leaf], " SDs of ", term, " in ", block, ".")
+  each <- if (budget$kernel == "exact") 1 else budget$by_term[[budget$leaves$unit[leaf]]]
+  if (is.null(stem)) stem <- paste0("leaf", leaf, "x")
+  fraction <- if (size > 1L) program$partition(seq_len(size), rep(each, size), stem)
+  moment <- as.vector(rowsum(moments, owner))
+  variance <- budget$leaves$variance[leaf]
+  relative <- vapply(seq_len(size), function(j) {
+    program$define(sprintf("sqrt(%s / %.17g)", if (size > 1L) paste(variance, "*", fraction[j]) else variance, moment[j]))
+  }, "")
+  sd <- vapply(relative, function(x) program$define(paste(.program_scalar(scale), "*", x)), "")
+  list(leaf = leaf, sd = unname(sd[owner]), relative = relative[owner], scale = 1 / sqrt(moment[owner]),
+       shares = if (size > 1L) list(prior("beta", list(each, each * (size - 1L)))))
 }
 
 # The joint prior of the gates of a budget. A single Beta law denotes an

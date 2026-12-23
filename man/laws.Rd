@@ -6,6 +6,7 @@
 \alias{bt_rng}
 \alias{bt_cdf}
 \alias{bt_quantile}
+\alias{bt_tail_index}
 \title{Declare and evaluate a scalar prior law}
 \description{The invchi law takes scale and degrees of freedom. Its reciprocal square has Gamma shape df/2 and rate df times scale squared divided by two.
 Use the same distribution, parameters and effective support for JAGS code,
@@ -27,6 +28,8 @@ bt_rng(law, n)
 bt_cdf(law, x)
 
 bt_quantile(law, p)
+
+bt_tail_index(law)
 }
 \arguments{
 \item{distribution}{A distribution name from the list below.}
@@ -121,7 +124,9 @@ The constructors return a \code{bt_law} containing \code{distribution},
 \code{parameters}, \code{weight}, \code{lower}, \code{upper} and \code{contrast}.
 \code{bt_law_jags()} returns a character string, including the node name.
 The remaining functions return numeric vectors with one result per input
-value or, for \code{bt_rng()}, one per requested draw.
+value or, for \code{bt_rng()}, one per requested draw. \code{bt_tail_index()}
+returns the order below which the absolute moments of the law are finite, \code{Inf} if
+all are. The mean needs an index above one and the variance an index above two.
 }
 \examples{
 tau <- prior("normal", list(mean = 0, sd = 0.25), truncation = list(lower = 0))

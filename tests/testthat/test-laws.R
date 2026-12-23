@@ -133,3 +133,15 @@ test_that("sparse Beta variables are sampled on the logit scale", {
   batch <- rowsum(unname(values), rep(1:40, each = 1000)) / 1000
   expect_lt(max(abs(colMeans(values) - exact) / (apply(batch, 2, stats::sd) / sqrt(40))), 4.5)
 })
+
+test_that("the tail of a law decides which of its moments are finite", {
+  expect_identical(bt_tail_index(prior("normal", list(0, 1))), Inf)
+  expect_identical(bt_tail_index(prior("lognormal", list(0, 2))), Inf)
+  expect_equal(bt_tail_index(prior("t", list(0, 1, 3))), 3)
+  expect_equal(bt_tail_index(prior("cauchy", list(0, 1), list(0, Inf))), 1)
+  expect_identical(bt_tail_index(prior("cauchy", list(0, 1), list(0, 10))), Inf)
+  # The log density falls by the index plus one per unit of log(x).
+  for (law in list(prior("invgamma", list(.4, .3)), prior("betaprime", list(2, 1.5, 3)), prior("invchi", list(1, 2.5)), prior("invmoment", list(1, 1.7)))) {
+    expect_equal(-diff(bt_log_density(law, c(1e6, 1e7))) / log(10) - 1, bt_tail_index(law), tolerance = 1e-4)
+  }
+})

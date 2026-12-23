@@ -27,6 +27,7 @@ class ShapeStep {
   std::vector<jags::DeterministicNode*> path_;   // between both, in order of evaluation
   std::vector<double> width_;
   std::vector<int> steps_;
+  reduced::ShapeProfile likelihood_;
 
 public:
   struct Value { double coordinate, shape; };
@@ -46,6 +47,8 @@ public:
 
   // The nodes keep their values.
   Value draw(unsigned int chain, const reduced::Rows& rows, const std::vector<double>& eta, double sd, bool adapt, jags::RNG& rng) {
+    if (likelihood_.empty()) likelihood_ = reduced::ShapeProfile(rows);
+    likelihood_.load(rows, eta.data(), sd);
     const double start = *node_->value(chain);
     double lower, upper;
     node_->support(&lower, &upper, 1, chain);
@@ -61,7 +64,7 @@ public:
       const double shape = set(x);
       if (!(shape > 0. && std::isfinite(shape))) return -budget::kInf;
       const double value = node_->logDensity(chain, jags::PDF_PRIOR) + (positive ? at : 0.) +
-                           reduced::log_shape(rows, eta, sd, reduced::Shape(shape));
+                           likelihood_(shape);
       return std::isnan(value) ? -budget::kInf : value;
     };
     const double from = positive ? std::log(start) : start, to = budget::slice(density, from, width_[chain], rng);

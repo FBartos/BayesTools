@@ -655,14 +655,43 @@ extern "C" SEXP bt_latent_values(SEXP rows_, SEXP eta, SEXP sd, SEXP shape) {
     const Rows rows(REAL(rows_), Rf_xlength(rows_));
     if (rows.n != static_cast<std::size_t>(n)) throw std::domain_error("Supply one linear predictor per row.");
     const Shape own(Rf_asReal(shape));
-    const std::vector<double> x(REAL(eta), REAL(eta) + n);
+    const double* x = REAL(eta);
+    double sum = NA_REAL;
+    if (rows.family == Family::kNegBinomial || rows.family == Family::kStudent) {
+      ShapeProfile likelihood(rows);
+      likelihood.load(rows, x, Rf_asReal(sd));
+      sum = likelihood(own.value);
+    }
     for (int i = 0; i < n; ++i) {
       REAL(out)[i] = row_log_likelihood(rows.family, rows.y[i], rows.trials[i], x[i], Rf_asReal(sd), own);
       const auto slope = rows.family == Family::kStudent ? std::make_pair(NA_REAL, NA_REAL) :
                          row_slopes(rows.family, rows.y[i], rows.trials[i], x[i], own);
       REAL(out)[i + n] = slope.first;
       REAL(out)[i + 2*n] = slope.second;
-      REAL(out)[i + 3*n] = log_shape(rows, x, Rf_asReal(sd), own);
+      REAL(out)[i + 3*n] = sum;
+    }
+    return out;
+  });
+  UNPROTECT(1);
+  return out;
+}
+
+// Shapes by draws: log likelihood of the shape parameter given the linear
+// predictors in the columns of 'linear'.
+extern "C" SEXP bt_shape_values(SEXP rows_, SEXP linear, SEXP sd, SEXP shapes) {
+  if (TYPEOF(rows_) != REALSXP || TYPEOF(linear) != REALSXP || TYPEOF(sd) != REALSXP || TYPEOF(shapes) != REALSXP) {
+    Rf_error("Invalid shape parameters.");
+  }
+  const std::size_t n = Rf_nrows(linear), draws = Rf_ncols(linear), count = Rf_length(shapes);
+  SEXP out = PROTECT(Rf_allocMatrix(REALSXP, count, draws));
+  guarded([&]() -> SEXP {
+    using namespace bt::reduced;
+    const Rows rows(REAL(rows_), Rf_xlength(rows_));
+    if (rows.n != n || static_cast<std::size_t>(Rf_length(sd)) != draws) throw std::domain_error("Supply one linear predictor per row.");
+    ShapeProfile likelihood(rows);
+    for (std::size_t s = 0; s < draws; ++s) {
+      likelihood.load(rows, REAL(linear) + n*s, REAL(sd)[s]);
+      for (std::size_t k = 0; k < count; ++k) REAL(out)[k + count*s] = likelihood(REAL(shapes)[k]);
     }
     return out;
   });
