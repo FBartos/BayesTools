@@ -29,12 +29,14 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
     }
     # Double precision has no small distances from one. The upper half of a Beta
     # prior with a pole there is the lower half of its reflection.
-    if (prior$distribution == "beta" && prior$parameters[[2L]] < 1 && prior$upper == 1 && prior$lower < .5) {
+    if (prior$distribution == "beta" && prior$parameters[[2L]] < 1 && prior$upper == 1) {
       shapes <- unname(prior$parameters)
-      halves <- list(prior("beta", shapes, list(prior$lower, .5)), prior("beta", rev(shapes), list(0, .5)))
-      inside <- bt_law_probability(prior, .5)
-      return(.law_logadd(log(inside$below) + .log_smoothed_density(halves[[1L]], at, sd, nodes, breaks),
-                         log(inside$above) + .log_smoothed_density(halves[[2L]], 1 - at, sd, nodes, 1 - breaks)))
+      cut <- max(prior$lower, .5)
+      above <- .log_smoothed_density(prior("beta", rev(shapes), list(0, 1 - cut)), 1 - at, sd, nodes, 1 - breaks)
+      if (cut == prior$lower) return(above)
+      inside <- bt_law_probability(prior, cut)
+      return(.law_logadd(log(inside$below) + .log_smoothed_density(prior("beta", shapes, list(prior$lower, cut)), at, sd, nodes, breaks),
+                         log(inside$above) + above))
     }
     if (prior$distribution == "laplace") breaks <- c(breaks, prior$parameters[[1L]])
     breaks <- breaks[breaks > prior$lower & breaks < prior$upper]
@@ -99,7 +101,8 @@ bt_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
 }
 
 # The posterior draws inherit every cusp of the prior at the null. The KDE
-# smooths it, so that the prior is averaged over the same window.
+# smooths it, so that the prior is averaged over the same window. A function
+# with an argument 'window' does so itself.
 bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL, continuous = NULL) {
   if (!is.null(continuous)) {
     if (!is.logical(continuous) || length(continuous) != length(x) || anyNA(continuous)) {
@@ -118,7 +121,9 @@ bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL, contin
   if (outside) .ordinate_error("The null value is outside the prior support.")
   if (method == "KDE") {
     window <- stats::bw.nrd0(x)
-    ratio <- bt_reflect_kde(x, at, bw = window) / bt_smoothed_density(prior, at, window, breaks = breaks)
+    height <- if (is.function(prior) && "window" %in% names(formals(prior))) prior(at, window = window) else
+      bt_smoothed_density(prior, at, window, breaks = breaks)
+    ratio <- bt_reflect_kde(x, at, bw = window) / height
   } else {
     if (inherits(prior, "bt_law") && at %in% c(prior$lower, prior$upper)) {
       .ordinate_error("The normal approximation does not hold at a bound of the prior.")

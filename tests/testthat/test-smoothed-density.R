@@ -102,6 +102,9 @@ test_that("a density ratio at a bound of the prior compares both sides of it", {
   expect_equal(bt_density_ratio(draws, 0, half), 2.5, tolerance = 0.03)
   expect_error(bt_density_ratio(draws, 0, half, "normal"), "bound", class = "bt_ordinate_error")
   expect_error(bt_density_ratio(draws, -0.1, half), "support", class = "bt_ordinate_error")
+  # A function can average itself over the window.
+  own <- function(at, window = 0) stats::dnorm(at, 0, sqrt(1 + window^2))
+  expect_equal(bt_density_ratio(draws, .5, own), bt_density_ratio(draws, .5, prior("normal", list(0, 1))))
 })
 
 test_that("a null value far from the draws is reported", {
@@ -123,5 +126,9 @@ test_that("declared priors with a pole at a bound are integrated", {
     # The two poles have equal accuracy.
     expect_equal(bt_smoothed_density(prior("beta", list(a, 2)), at, sd), bt_smoothed_density(prior("beta", list(2, a)), 1 - at, sd),
                  tolerance = 1e-5)
+  }
+  for (a in c(.05, .1)) for (lower in c(.5, .75)) {
+    exact <- average(function(x) (1 - x) * stats::dnorm(x, .05, .05), a, 1 - lower) / (beta(a, 2) * stats::pbeta(1 - lower, a, 2))
+    expect_lt(abs(bt_smoothed_density(prior("beta", list(2, a), list(lower, 1)), .95, .05) / exact - 1), 2e-4)
   }
 })

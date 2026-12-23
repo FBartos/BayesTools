@@ -1032,8 +1032,30 @@ test_that("priors of effects do not depend on the units and have moving points",
   out <- unlist(bt_effect_probability(model, stats::setNames(c(1, 1), design$ids[2:3]), 1.5))
   set.seed(1)
   draws <- abs(stats::rnorm(4e5)) * (stats::rt(4e5, 3) + stats::rt(4e5, 3))
+  # The multiplier of an unused coefficient has no influence.
+  other <- normal(1)
+  attr(other, "multiply_by") <- "r"
+  two <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 1) }", list(y = c(0, 1, 0, 1)),
+                       c(stats::setNames(list(point(0), t3, other), design$ids), list(s = half(1), r = half(1))))
+  expect_equal(bt_effect_probability(two, stats::setNames(c(1, 0), design$ids[2:3]), 1),
+               bt_effect_probability(model, stats::setNames(1, design$ids[2]), 1))
+  expect_error(bt_effect_probability(two, stats::setNames(c(1, 1), design$ids[2:3]), 1), "one multiplier",
+               class = "BayesTools_linear_target_unavailable")
   expect_lt(abs(mean(draws > 1.5) - out[["above"]]), 4.5 * sqrt(out[["above"]] / 4e5))
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)), scale = FALSE)
+  # A narrow component that moves with the multiplier, and a bound that does
+  out <- effect(2, normal(1e-3), both, uniform)
+  expect_equal(out[["density"]], .25 + average(function(s) stats::dnorm(2, 0, sqrt(1e-6 + s^2))) / 2, tolerance = 1e-4)
+  bounded <- prior("normal", list(0, 1), list(0, 1))
+  exact <- stats::integrate(function(s) stats::dnorm(1.6 / s) / (stats::pnorm(1) - .5) / s / 2, 1.6, 3, rel.tol = 1e-10)$value
+  expect_equal(effect(1.6, point(0), bounded, uniform)[["density"]], exact, tolerance = 1e-5)
+  # The product of two Normal variables, whose multiplier has a median of zero
+  for (intercept in list(NULL, point(0))) {
+    out <- effect(1, point(0), normal(1), normal(1), if (is.null(intercept)) c(0, 1) else c(1, 1))
+    expect_equal(out[["density"]], besselK(1, 0) / pi, tolerance = 1e-4)
+    expect_equal(out[["above"]], stats::integrate(function(m) 2 * stats::pnorm(-1 / m) * stats::dnorm(m), 0, Inf)$value, tolerance = 1e-4)
+  }
+  expect_equal(effect(0, point(0), normal(1), point(0), c(0, 1)), c(density = 0, below = 0, above = 0, atom = 1))
   # The multiplier is itself a part of the contrast.
   out <- effect(0, point(0), normal(1), uniform, c(0, 1, 1))
   expect_equal(out[1:2], c(density = stats::dnorm(1) * log(3) / 2, below = stats::pnorm(-1)), tolerance = 1e-5)

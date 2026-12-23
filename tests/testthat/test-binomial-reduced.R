@@ -102,10 +102,12 @@ test_that("the weights and effects of a binomial likelihood have starts", {
   expect_null(.auxiliary_starts(plain, NULL))
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)), scale = FALSE)
   normal <- prior("normal", list(0, 1))
-  reduced <- bt_regression(design, "z ~ dbin(p, btTrials)", list(z = 2, btTrials = 4),
-                           c(stats::setNames(list(normal, normal), design$ids), list(sigma = prior("lognormal", list(0, 1)), p = prior("beta", list(1, 1)))),
-                           gaussian = list(likelihood = bt_gaussian(design, c(.1, .4, -.3, .8))))
-  expect_null(.auxiliary_starts(reduced, NULL))
+  for (name in c("btTrials", "btRows", "btRowsExtra")) {
+    reduced <- bt_regression(design, sprintf("z ~ dbin(p, %s)", name), stats::setNames(list(2, 4), c("z", name)),
+                             c(stats::setNames(list(normal, normal), design$ids), list(sigma = prior("lognormal", list(0, 1)), p = prior("beta", list(1, 1)))),
+                             gaussian = list(likelihood = bt_gaussian(design, c(.1, .4, -.3, .8))))
+    expect_null(.auxiliary_starts(reduced, NULL))
+  }
 })
 
 test_that("binomial likelihoods are checked", {

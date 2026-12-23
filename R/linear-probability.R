@@ -318,29 +318,39 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
   dimnames(parts) <- list(NULL, names(weights))
   parts <- .fold_aliases(model, parts)
   direct <- if (source %in% colnames(parts)) parts[1L, source] else 0
-  parts <- parts[, colnames(parts) != source, drop = FALSE]
+  parts <- parts[, colnames(parts) != source & colSums(parts != 0) > 0, drop = FALSE]
   if (direct != 0) conditional <- FALSE   # The multiplier is in every model.
+  constant <- function(gap) c(density = 0, below = gap > 0, above = gap < 0, atom = gap == 0)
   given <- function(scale) {
     now <- parts[1L, ] + scale * parts[2L, ]
     unit <- max(abs(now))
+    if (unit == 0) return(constant(at - direct * scale))
     far <- (at - direct * scale) / unit
     # Convolutions do not resolve millions of units away, where nothing is left.
     tryCatch(unlist(bt_linear_probability(model, now / unit, far, conditional)) * c(1 / unit, 1, 1, 1),
-             bt_ordinate_error = function(e) if (abs(far) < 1e6) stop(e) else c(0, far > 0, far < 0, 0))
+             bt_ordinate_error = function(e) if (abs(far) < 1e6) stop(e) else constant(far))
   }
   if (law$distribution == "point") return(as.list(given(law$lower)))
+  # A value of the multiplier at which no coefficient cancels shows which
+  # components are constant.
+  probe <- Find(function(scale) all(parts[1L, ] + scale * parts[2L, ] != 0), seq_len(ncol(parts) + 1L))
+  whole <- parts[1L, ] + probe * parts[2L, ]
   # Constants move with the multiplier and have its density.
-  atoms <- bt_linear_partition(model, parts[1L, ] + bt_quantile(law, .5) * parts[2L, ], numeric(0), conditional, separate_atoms = TRUE)$atoms
+  atoms <- bt_linear_partition(model, whole, numeric(0), conditional, separate_atoms = TRUE)$atoms
   chance <- vapply(atoms, `[[`, 0, "probability")
   place <- vapply(atoms, function(atom) drop(parts[, names(atom$locations), drop = FALSE] %*% atom$locations), numeric(2))
   place <- matrix(place, 2L) + c(0, direct)
   out <- c(density = 0, below = 0, above = 0, atom = 0)
   for (k in seq_along(chance)) out <- out + chance[k] * unlist(bt_law_probability(law, at, place[2L, k], place[1L, k]))
   if (sum(chance) > 1 - 1e-12) return(as.list(out))
+  tail <- c(0, 1e-10, 1e-8, 1e-6, 1e-4, 1e-3, .01, .05, .2)
+  spread <- diff(bt_quantile(law, c(.16, .84))) / 2
+  crossings <- .effect_crossings(model, parts, direct, at, conditional, whole, spread)
+  # The densities of the effects change quickly where the multiplier is near zero.
+  if (law$lower < 0 && law$upper > 0) crossings <- c(crossings, 0, outer(c(-1, 1), spread * c(.01, .05, .2, .5)))
+  edges <- sort(unique(c(tail, .5, 1 - tail, if (length(crossings)) bt_law_probability(law, crossings)$below)))
   average <- function(nodes) {
     rule <- bt_gl_rule(nodes)
-    tail <- c(0, 1e-10, 1e-8, 1e-6, 1e-4, 1e-3, .01, .05, .2)
-    edges <- c(tail, .5, rev(1 - tail))
     u <- as.vector(edges[-length(edges)] + outer(diff(edges), rule$x))
     values <- vapply(bt_quantile(law, u), function(scale) {
       points <- place[1L, ] + scale * place[2L, ]
@@ -355,4 +365,34 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
                 "BayesTools_linear_target_unavailable")
   }
   as.list(out + fine)
+}
+
+# The values of the multiplier at which a component of the contrast has a bound
+# at the threshold, or its middle when it is much narrower than the prior of
+# the multiplier. The rows of 'parts' are the weights without and with it.
+.effect_crossings <- function(model, parts, direct, at, conditional, whole, spread) {
+  states <- .linear_states(model, whole, conditional)
+  ids <- names(states$weights)
+  times <- function(row, x) ifelse(parts[row, ids] == 0, 0, parts[row, ids] * x)
+  out <- lapply(seq_len(nrow(states$open)), function(j) {
+    laws <- lapply(ids, function(id) if (states$open[j, states$groups[[id]]]) model$priors[[id]] else model$nulls[[id]])
+    lapply(bt_components(laws), function(case) {
+      shape <- vapply(case$laws, function(law) {
+        if (inherits(law, "structured_law")) return(c(-Inf, Inf, 0, Inf))
+        if (law$distribution == "point") return(c(law$lower, law$lower, law$lower, 0))
+        q <- bt_quantile(law, c(.16, .5, .84))
+        c(law$lower, law$upper, q[2L], (q[3L] - q[1L]) / 2)
+      }, numeric(4))
+      ends <- lapply(1:2, function(row) {
+        c(sum(pmin(times(row, shape[1L, ]), times(row, shape[2L, ]))), sum(pmax(times(row, shape[1L, ]), times(row, shape[2L, ]))))
+      })
+      slope <- sum(times(2L, shape[3L, ])) + direct
+      middle <- (at - sum(times(1L, shape[3L, ]))) / slope
+      width <- sqrt(sum(times(1L, shape[4L, ])^2) + middle^2 * sum(times(2L, shape[4L, ])^2)) / abs(slope)
+      c(outer(at - ends[[1L]], ends[[2L]] + direct, "/"),
+        if (isTRUE(width < .2 * spread)) middle + c(-8, -3, -1, 0, 1, 3, 8) * width)
+    })
+  })
+  out <- unique(unlist(out))
+  out[is.finite(out)]
 }

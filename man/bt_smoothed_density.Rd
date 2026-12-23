@@ -12,7 +12,8 @@ bt_density_ratio(x, at, prior, method = "KDE", breaks = NULL, continuous = NULL)
 }
 \arguments{
 \item{prior}{A prior from \code{\link{prior}}, or a vectorized function that
-returns the prior density.}
+returns the prior density. If the function has an argument \code{window},
+\code{bt_density_ratio()} calls it with the SD of the window for the averaged density.}
 \item{at}{Centers of the window, or the null value.}
 \item{sd}{Standard deviation of the window, one value or one for each center.}
 \item{nodes}{Number of Gauss-Legendre nodes next to a bound or break of the prior. The

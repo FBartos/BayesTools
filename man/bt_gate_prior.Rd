@@ -16,7 +16,7 @@ bt_gate_inclusion(prior)
 
 bt_gate_sum(prior, values, given = character(), offset = 0, nodes = Inf)
 
-bt_gate_draws(prior, n)
+bt_gate_draws(prior, n, effective = TRUE)
 
 bt_gate_dilution(X, groups, terms, power, always = character(),
   base = character())
@@ -45,6 +45,8 @@ ones named by each gate. Gates with a missing state are summed out.}
 and the largest one. A Gauss rule for the logarithm of the sum replaces a larger
 number, which keeps the expectation of smooth functions.}
 \item{n}{number of draws.}
+\item{effective}{\code{FALSE} for the states that a sampler visits, in which a closed total
+leaves the other gates as they are.}
 \item{X}{matrix of predictors, multiplied by the square roots of any
 observation weights.}
 \item{groups}{term of each column of \code{X}.}
@@ -64,7 +66,8 @@ closes have states of their own in \code{mode}.
 \code{open}, \code{bt_gate_inclusion()} the probability that each gate has an
 effect, \code{bt_gate_sum()} a data frame with the distribution of the sum of
 \code{values} over the open gates, and \code{bt_gate_draws()} a logical matrix
-of configurations. In all of them a closed total closes the other gates.
+of configurations. In all of them a closed total closes the other gates, unless
+\code{effective} is \code{FALSE}.
 \code{bt_gate_dilution()} returns a function for \code{weight}.
 }
 \description{

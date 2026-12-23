@@ -20,7 +20,7 @@
 - Declare the correlation factor of random effects in a program with `bt_correlation_factor()`.
 - Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`.
 - Express coefficients in original units when the formula omits lower-order terms of an interaction with `bt_original_design()`.
-- Draw the coordinates and gates of a model from their priors with `bt_prior_draws()`, and compute the prior of a share of an SD with `bt_program_law()`.
+- Draw the coordinates and gates of a model from their priors with `bt_prior_draws()`, compute contrasts of effects in prior or posterior draws with `bt_effect_draws()`, and compute the prior of a share of an SD with `bt_program_law()`.
 - Evaluate an expression with a seed and keep the random numbers of the session with `bt_with_seed()`.
 - Compute Monte Carlo errors, effective sample sizes and R-hat of posterior draws with `bt_chain_stats()`.
 - Compute prior densities and probabilities of coefficients in units of another parameter with `bt_effect_probability()`.

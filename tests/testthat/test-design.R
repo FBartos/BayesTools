@@ -143,7 +143,12 @@ test_that("the original design completes the lower-order terms of shifted intera
   for (wrong in list(dat[-1, ], dat[20:1, ], transform(dat, x = 2 * x - mean(x)))) {
     expect_error(bt_original_design(d, wrong), "training data", class = "BayesTools_design_input")
   }
+  # The columns of a completed basis are the same after a change of units.
+  for (formula in list(~ x:z, ~ x:g)) {
+    expect_error(bt_original_design(bt_design(formula, dat), transform(dat, x = 2 * x + 10)), "training data", class = "BayesTools_design_input")
+  }
   expect_error(bt_original_design(factors, other(factor(dat$g, letters[4:1]))), "training data", class = "BayesTools_design_input")
+  expect_error(bt_original_design(bt_design(~ g, dat), other(factor(dat$g, labels = LETTERS[1:4]))), "training data", class = "BayesTools_design_input")
   expect_error(bt_original_design(bt_design(~ x, dat, formula_parsing = "R"), dat), class = "BayesTools_design_basis_unavailable")
 })
 

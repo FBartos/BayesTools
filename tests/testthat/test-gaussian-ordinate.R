@@ -120,9 +120,10 @@ test_that("a density has the event, the configurations and the points of its pri
   slab <- prior("normal", list(0, 1))
   spikes <- list(x = point(0), z = point(0))
   # The intercept is zero and the residual SD is one.
-  fit <- function(slopes, x = slab, z = slab, nulls = spikes, draws = 300, gate = NULL, more = list(), scale = NULL) {
+  fit <- function(slopes, x = slab, z = slab, nulls = spikes, draws = 300, gate = NULL, more = list(), scale = NULL, intercept = point(0),
+                  sigma = point(1)) {
     likelihood <- bt_gaussian(design, drop(X %*% c(0, slopes)) + noise)
-    laws <- c(list(intercept = point(0), x = x, z = z, sigma = point(1)), more)
+    laws <- c(list(intercept = intercept, x = x, z = z, sigma = sigma), more)
     model <- bt_regression(design, character(), list(), laws[!vapply(laws, is.null, NA)], nulls, gate_prior = gate,
                            gaussian = c(list(likelihood = likelihood), if (!is.null(scale)) list(coefficients = scale)))
     start <- if (!is.null(gate)) stats::setNames(as.list(gate$mode), model$gates[gate$gates])
@@ -214,6 +215,24 @@ test_that("a density has the event, the configurations and the points of its pri
   heredity <- bt_gate_prior(c(x = .5, z = .5), weight = function(open) ifelse(open[, "x"] & !open[, "z"], -Inf, 0))
   case <- fit(c(.2, .2), x = prior_regularized("horseshoe", scale = 1, terms = "x"), gate = heredity)
   expect_true(is.finite(ordinate(case, c(0, 1, 1), 0)$values))
+  # The constants give the place of the pole up to rounding.
+  horseshoe <- prior_regularized("horseshoe", scale = 1, terms = "x")
+  case <- fit(c(.2, .2), x = horseshoe, z = point(.1), nulls = list(), intercept = point(.3))
+  expect_error(ordinate(case, c(0, 1, 3), .3), "infinite", class = "bt_ordinate_error")
+  expect_error(ordinate(case, c(1, 1, -3), 0), "infinite", class = "bt_ordinate_error")
+  # The model with this pole includes z, which no draw does.
+  heredity <- bt_gate_prior(c(intercept = .5, x = .5, z = .5), weight = function(open) ifelse(open[, "x"] & !open[, "z"], -Inf, 0))
+  case <- fit(c(0, 0), x = horseshoe, z = prior("normal", list(.8, .1)), nulls = c(spikes, list(intercept = point(0))), gate = heredity,
+              intercept = slab)
+  expect_false(any(case$fit$events[, "z"]))
+  expect_error(ordinate(case, c(1, 1), 0), "infinite", class = "bt_ordinate_error")
+  # A constant in residual SDs has no density given the residual SD.
+  relative <- function(law) { attr(law, "multiply_by") <- "sigma"; law }
+  case <- fit(c(1, 0), x = relative(point(1)), z = relative(slab), nulls = spikes["z"], sigma = prior("uniform", list(.5, 2)))
+  expect_error(ordinate(case, c(0, 1, 1), 1, conditional = FALSE, multiplied = TRUE), "constant times a parameter",
+               class = "BayesTools_ordinate_unavailable")
+  expect_true(is.finite(ordinate(case, c(0, 1, 1), 1, multiplied = TRUE)$values))
+  expect_true(is.finite(ordinate(case, c(0, 1, 1), 1.1, conditional = FALSE)$values))
   # The global scale of a ridge prior has mass near zero as well.
   ridge <- function(scale) fit(c(.2, .2), x = NULL, z = NULL, nulls = list(), more = list(slopes = prior_regularized("ridge", scale = scale)))
   expect_error(ordinate(ridge(prior("cauchy", list(0, 1), list(0, Inf))), c(0, 1, -1), 0), "infinite", class = "bt_ordinate_error")

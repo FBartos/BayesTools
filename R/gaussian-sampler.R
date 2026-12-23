@@ -15,11 +15,11 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
                                 program = NULL) {
   fail <- function(message) .model_stop(message, "BayesTools_sampler_declaration_error")
   if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model) ||
-      !"btZero" %in% names(model$data)) {
+      is.null(model$reduced)) {
     fail("Supply a compiled regression with an integrated Gaussian likelihood.")
   }
   if (!.draw_integer(sweeps, 1L)) fail("Use a positive number of sweeps.")
-  binomial <- "btRows" %in% names(model$data)
+  binomial <- model$reduced$binomial
   if (!is.null(sd) && binomial) fail("A binomial likelihood has no residual SD.")
   if (!is.null(program) && !inherits(program, "bt_program")) fail("Supply the program of the model.")
   joint <- if (!is.null(model$gate_prior$stride)) model$gate_prior
@@ -159,7 +159,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   if (!is.list(loadings) || !.valid_ids(names(loadings)) || !all(names(loadings) %in% names(model$priors))) {
     fail("Name each SD of random effects by its prior.")
   }
-  binomial <- "btRows" %in% names(model$data)
+  binomial <- model$reduced$binomial
   entries <- lapply(loadings, function(x) .sampler_rows(model, x$rows, fail))
   if (anyDuplicated(unlist(entries)) || !all(lengths(entries))) fail("Give each SD of random effects its own rows.")
   own <- Filter(function(id) {

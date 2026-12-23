@@ -280,8 +280,10 @@
     if (!length(scales) || !length(Reduce(intersect, scales))) return(NA_real_)
     # A constant times a parameter has another place in every draw.
     held <- weights[target[constant], i] * prior$value[cbind(1L, target[constant], side[constant])]
-    place <- if (multiplied) drop(multiplier[, target[constant], drop = FALSE] %*% held) else sum(held)
-    if (min(place) == max(place)) place[1L] else NA_real_
+    by <- if (multiplied) multiplier[, target[constant], drop = FALSE] else matrix(1, 1L, sum(constant))
+    place <- drop(by %*% held)
+    # Constants that cancel can leave a rounding error.
+    if (min(place) < max(place)) NA_real_ else if (abs(place[1L]) > 1e-12 * sum(abs(by[1L, ] * held))) place[1L] else 0
   }, 0)
   mass <- function(nodes) lapply(seq_len(count), function(i) {
     own <- flat[[i]]
@@ -357,6 +359,11 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
       .gaussian_unavailable("The conditional density needs normal, t or Laplace priors, or a single coefficient.")
     }
     if (!any(laws$sd[, event] > 0)) .gaussian_unavailable("The contrast is constant.")
+    # The other gates can open in draws that the chain did not visit.
+    possible <- event & is.finite(.gate_log_mass(model, open))
+    if (any(vapply(which(possible), function(i) all(laws$sd[, i] == 0) && min(laws$mean[, i]) < max(laws$mean[, i]), NA))) {
+      .gaussian_unavailable("A constant times a parameter has no density given this parameter.")
+    }
     density <- function(i, value, mass) {
       if (is.null(mass)) return(ifelse(laws$sd[, i] > 0, stats::dnorm(value, laws$mean[, i], laws$sd[, i]), 0))
       own <- laws$flat[[i]]
@@ -375,8 +382,7 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
       # The probability of the event can be tiny and cancels from the density.
       scale <- max(log_p[, event])
       if (scale == -Inf) .ordinate_error("The terms of this contrast have no posterior probability.")
-      poles <- laws$pole[event & apply(log_p > -Inf, 2L, any)]
-      if (any(abs(outer(at, poles, "-")) <= 1e-12 * abs(at), na.rm = TRUE)) {
+      if (any(abs(outer(at, laws$pole[possible], "-")) <= 1e-12 * abs(at), na.rm = TRUE)) {
         .ordinate_error("The posterior density can be infinite at this point.")
       }
       p <- exp(log_p - scale)

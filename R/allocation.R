@@ -41,8 +41,12 @@ bt_variance_allocation <- function(program, allocations, blocks, root) {
     prefix <- paste0("alloc", length(visited))
     if (is.null(parent)) {
       parent <- root(node, paste0(prefix, "sd"))
-      if (!is.list(parent) || !is.character(parent$node) || length(parent$node) != 1L ||
-          !grepl("^[[:alpha:]][[:alnum:]_.]*(\\[[0-9, ]+\\])?$", parent$node)) {
+      name <- "^[[:alpha:]][[:alnum:]_.]*(\\[[0-9, ]+\\])?$"
+      one <- function(x) is.character(x) && length(x) == 1L && !is.na(x)
+      # The relative SD can be a positive number as well.
+      if (!is.list(parent) || !one(parent$node) || !grepl(name, parent$node) ||
+          !(is.null(parent$relative) || (one(parent$relative) && (grepl(name, parent$relative) ||
+              isTRUE(suppressWarnings(as.numeric(parent$relative)) > 0))))) {
         .allocation_stop("Supply an SD for ", node$name, ". The function of the root SDs returns a list with the name of its node.")
       }
       path <- as.character(parent$path)

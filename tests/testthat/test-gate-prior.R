@@ -145,6 +145,13 @@ test_that("a model space counts the models of the draws", {
   space <- .model_space(list(inclusion = c(x = .5, z = .5), gate_prior = joint), cbind(x = rep(TRUE, 3), z = FALSE))
   expect_equal(space$gates$prior_prob, c(1, 0))
   expect_identical(c(space$gates$inclusion_BF, space$models$inclusion_BF), rep(NA_real_, 3))
+  # The sum of the probabilities rounds to less than one.
+  for (p in c(.2, .8)) {
+    joint <- bt_gate_prior(c(a = p, b = p, c = p, d = p), weight = function(open) ifelse(open[, "a"], 0, -Inf))
+    expect_identical(bt_gate_inclusion(joint)[["a"]], 1)
+    expect_equal(bt_gate_inclusion(joint)[-1], c(b = p, c = p, d = p))
+  }
+  expect_identical(bt_gate_inclusion(bt_gate_prior(c(x = .3), required = TRUE)), c(x = 1))
 })
 
 test_that("the model space of a fit has the probabilities of its gates", {

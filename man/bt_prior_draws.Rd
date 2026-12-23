@@ -1,14 +1,17 @@
 \name{bt_prior_draws}
 \alias{bt_prior_draws}
+\alias{bt_effect_draws}
 \alias{bt_program_law}
 \title{Prior draws of a model and the prior of a derived quantity}
 \description{
-Draw the coordinates and gates of a compiled model from their priors, and compute the
-prior of a quantity that is a positive multiple of one coordinate, such as a random-effect
-SD that is a share of a common SD.
+Draw the coordinates and gates of a compiled model from their priors, compute a contrast of
+effects in prior or posterior draws, and compute the prior of a quantity that is a positive
+multiple of one coordinate, such as a random-effect SD that is a share of a common SD.
 }
 \usage{
 bt_prior_draws(model, draws, ids = names(model$priors))
+
+bt_effect_draws(object, weights, conditional = TRUE, draws = 50000L)
 
 bt_program_law(model, program, node, source, open = character(), scale = 1, draws = 50000L)
 }
@@ -17,6 +20,10 @@ bt_program_law(model, program, node, source, open = character(), scale = 1, draw
 \item{draws}{the number of draws. \code{bt_program_law()} draws the coordinates that
 determine the multiple.}
 \item{ids}{names of coordinates.}
+\item{object}{a compiled model, or a fit for its posterior draws.}
+\item{weights}{weights of the contrast, named by coefficients. Every coefficient is
+multiplied by its multiplier, such as the residual SD.}
+\item{conditional}{\code{TRUE} to mark the draws that include a term of the contrast.}
 \item{program}{the \code{\link{bt_program}()} of the model, or a list with its
 \code{expressions}.}
 \item{node}{name of the derived quantity.}
@@ -25,21 +32,31 @@ determine the multiple.}
 \item{scale}{a positive constant that multiplies the quantity.}
 }
 \details{
-The draws of every coordinate are stratified: there is one in each of \code{draws}
-intervals of equal probability, in random order, so that averages have smaller errors than
-those of independent draws. A coordinate with a closed gate comes from its null prior.
-Coefficients with a joint prior, such as \code{\link{prior_g}()}, are refused with a
+The draws of every coordinate are stratified: the draws of its prior, of its null prior, and
+of each component of a mixture have one value in each of their intervals of equal probability,
+in random order, so that averages have smaller errors than those of independent draws. The
+gates and the components are independent draws. A coordinate with a closed gate comes from its
+null prior. Gates have the states that a sampler visits. A closed total of a
+\code{\link{bt_gate_prior}()} leaves the others as they are. Coefficients with a joint prior,
+such as \code{\link{prior_g}()}, are refused with a
 \code{BayesTools_linear_target_unavailable} error, as is a quantity that is not a multiple
 of \code{source}.
 }
 \value{
-\code{bt_prior_draws()} returns a list with the matrix \code{values} of the coordinates
-and the logical matrix \code{gates}.
+\code{bt_prior_draws()} returns a list with the matrix \code{values} of the coordinates,
+the logical matrix \code{gates}, and the logical matrix \code{points}, which marks values of a
+point prior.
+
+\code{bt_effect_draws()} returns a list with the \code{values} of the contrast, whether each
+one belongs to an \code{atom} of its law, and whether the draw includes a term of the contrast,
+\code{event}. A constant in units of a parameter varies with it and is not an atom.
 
 \code{bt_program_law()} returns a function of thresholds. Its result is a list with the
 \code{density} of the continuous part, the probability \code{below} and \code{above}, the
 discrete probability \code{atom} at the threshold, and the Monte Carlo \code{error} of the
-density. The attribute \code{breaks} has the points where the density can have a cusp.
+density. The density at zero is missing when the prior of \code{source} has a zero or infinite
+density there, because it then depends on the smallest shares. The attribute \code{breaks} has
+the points where the density can have a cusp.
 }
 \seealso{\code{\link{bt_r2_law}()} for parts of a variance budget.}
 \examples{

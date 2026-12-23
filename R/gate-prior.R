@@ -271,23 +271,31 @@ bt_gate_inclusion <- function(prior) {
   .gate_check(prior)
   total <- if (is.null(prior$total)) 1 else prior$reference[[prior$total]]
   p <- if (is.null(prior$stride)) prior$reference[prior$terms]*total else {
-    mass <- .gate_open_cells(prior)
-    if (prior$exchangeable) {
-      rep(sum(mass*prior$size*prior$states)/length(prior$terms), length(prior$terms))
-    } else drop(crossprod(prior$states, mass))
+    mass <- .gate_open_cells(prior)*prior$size
+    # The share of the open terms, or the state of every term
+    open <- if (prior$exchangeable) prior$states[, rep(1L, length(prior$terms)), drop = FALSE]/length(prior$terms) else prior$states
+    # A gate that every configuration requires has probability one without rounding.
+    ifelse(colSums(open < 1 & mass > 0) == 0, total, colSums(open*mass))
   }
   c(stats::setNames(p, prior$terms), if (!is.null(prior$total)) prior$reference[prior$total])
 }
 
-# Independent configurations from the joint prior
-bt_gate_draws <- function(prior, n) {
+# Independent configurations from the joint prior. A closed total closes the
+# other gates, or they keep the states that a sampler visits.
+bt_gate_draws <- function(prior, n, effective = TRUE) {
   .gate_check(prior)
   if (!.draw_integer(n, 1L)) .model_stop("Use a positive number of draws.", "BayesTools_gate_prior_error")
+  if (!isTRUE(effective) && !isFALSE(effective)) .model_stop("Set 'effective' to TRUE or FALSE.", "BayesTools_gate_prior_error")
   terms <- prior$terms
   k <- length(terms)
   uniform <- matrix(stats::runif(n*k), n)
+  if (!is.null(prior$total)) on <- stats::runif(n) < prior$reference[[prior$total]]
   open <- if (is.null(prior$stride)) sweep(uniform, 2L, prior$reference[terms], "<") else {
-    cell <- sample.int(length(prior$size), n, replace = TRUE, prob = .gate_open_cells(prior)*prior$size)
+    cells <- length(prior$size)
+    cell <- sample.int(cells, n, replace = TRUE, prob = .gate_open_cells(prior)*prior$size)
+    if (!is.null(prior$total) && !effective) {
+      cell[!on] <- sample.int(cells, sum(!on), replace = TRUE, prob = prior$probability[seq_len(cells)]*prior$size)
+    }
     if (prior$exchangeable) {
       # A uniform subset with the drawn number of open gates
       ranks <- matrix(0, n, k)
@@ -297,8 +305,7 @@ bt_gate_draws <- function(prior, n) {
   }
   colnames(open) <- terms
   if (is.null(prior$total)) return(open)
-  on <- stats::runif(n) < prior$reference[[prior$total]]
-  open <- open & on
+  if (effective) open <- open & on
   out <- cbind(open, on)
   colnames(out) <- prior$gates
   out

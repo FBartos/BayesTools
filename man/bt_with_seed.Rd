@@ -12,6 +12,8 @@ bt_with_seed(seed, expr)
 generators, so that a seed gives the same numbers in every session.}
 }
 \value{The value of \code{expr}.}
+\details{With the Box-Muller generator, a session that has used one Normal number of a pair
+continues with a new pair.}
 \examples{
 identical(bt_with_seed(1, rnorm(3)), bt_with_seed(1, rnorm(3)))
 }

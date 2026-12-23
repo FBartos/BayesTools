@@ -44,7 +44,8 @@ that is a multiple of its coordinate, as in \code{\link{bt_gaussian_sampler}()}.
 model that declares its own coefficients needs it.}
 \item{multiplied}{\code{TRUE} for a contrast of the products of the coefficients with
 their multipliers, such as slopes in units of the response whose coefficients are in units
-of the residual SD. \code{\link{bt_effect_probability}()} computes its prior density.}
+of the residual SD. \code{\link{bt_effect_probability}()} computes its prior density. A contrast
+that can be a constant times a parameter has no such density and is refused.}
 \item{seed}{optional seed that leaves the random numbers of the session unchanged.}
 \item{nodes}{number of quadrature nodes for a prior that is not a mixture of Normal
 priors.}

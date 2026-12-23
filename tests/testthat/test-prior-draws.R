@@ -1,15 +1,21 @@
 half <- prior("normal", list(0, 1), list(0, Inf))
 
 test_that("prior draws have the laws, the gates and the null priors of the model", {
-  joint <- bt_gate_prior(c(a = .5, b = .5), rate = prior("beta", list(1, 3)))
-  model <- bt_regression(bt_design(~ 0 + x + z, data.frame(x = 1:2, z = c(1, 0)), scale = FALSE), "y ~ dnorm(eta[1], 1)", list(y = 0),
-                         list(mu_x = prior("normal", list(1, 2)), mu_z = half, tau = prior("beta", list(2, 1))),
-                         list(mu_x = prior("point", list(0)), mu_z = prior("normal", list(-5, .1))))
+  gated <- function(gate) {
+    bt_regression(bt_design(~ 0 + x + z, data.frame(x = 1:2, z = c(1, 0)), scale = FALSE), "y ~ dnorm(eta[1], 1)", list(y = 0),
+                  list(mu_x = prior("normal", list(1, 2)), mu_z = half, tau = prior("beta", list(2, 1))),
+                  list(mu_x = prior("point", list(0)), mu_z = prior("normal", list(-5, .1))), gate_prior = gate)
+  }
+  model <- gated(bt_gate_prior(c(x = .5, z = .5), rate = prior("beta", list(1, 3))))
   set.seed(1)
   out <- bt_prior_draws(model, 20000)
   expect_identical(colnames(out$values), names(model$priors))
   open <- out$gates[, model$groups[["mu_z"]]]
-  expect_equal(mean(open), .5, tolerance = .03)
+  expect_lt(abs(mean(open) - .25), 4.5 * sqrt(.25 * .75 / 20000))
+  # The shared rate makes the gates dependent.
+  expect_lt(abs(mean(rowSums(out$gates) == 2) - .1), 4.5 * sqrt(.1 * .9 / 20000))
+  expect_identical(out$points[, "mu_x"], !out$gates[, "x"])
+  expect_false(any(out$points[, c("mu_z", "tau")]))
   expect_lt(max(out$values[!open, "mu_z"]), -4)
   expect_true(all(out$values[open, "mu_z"] > 0))
   expect_true(all(out$values[!out$gates[, model$groups[["mu_x"]]], "mu_x"] == 0))
@@ -17,6 +23,55 @@ test_that("prior draws have the laws, the gates and the null priors of the model
   expect_identical(sort(ceiling(out$values[, "tau"]^2 * 20000)), as.numeric(1:20000))
   expect_identical(dim(bt_prior_draws(model, 10, "tau")$gates), c(10L, 0L))
   expect_error(bt_prior_draws(model, 10, "other"), "coordinates", class = "bt_error")
+})
+
+test_that("prior draws keep aliases and the gates of a closed total", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1), z = c(1, 0, 1)), scale = FALSE)
+  uniform <- prior("uniform", list(1, 3))
+  slope <- function(by) { law <- prior("normal", list(0, 1)); attr(law, "multiply_by") <- by; law }
+  zero <- prior("point", list(0))
+  model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0), list(mu_intercept = uniform, mu_x = slope("k"), mu_z = slope(1)),
+                         aliases = c(k = "mu_intercept"))
+  out <- bt_prior_draws(model, 1000)
+  expect_identical(out$values[, "k"], out$values[, "mu_intercept"])
+  expect_identical(colnames(bt_prior_draws(model, 10, "k")$values), "k")
+  gate <- bt_gate_prior(c(x = .5, z = .5, A = .5), total = "A", required = TRUE)
+  model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0), list(mu_intercept = zero, mu_x = slope("A"), mu_z = slope("A"), A = prior("point", list(1))),
+                         nulls = list(mu_x = zero, mu_z = zero, A = zero), gate_prior = gate)
+  out <- bt_with_seed(1, bt_prior_draws(model, 30000))
+  exact <- bt_linear_probability(model, c(mu_x = 1), 0, FALSE)$atom
+  expect_equal(exact, 1 / 3)
+  expect_lt(abs(mean(out$values[, "mu_x"] == 0) - exact), 4.5 * sqrt(exact * (1 - exact) / 30000))
+  effective <- bt_with_seed(1, bt_gate_draws(gate, 30000))
+  expect_false(any(effective[!effective[, "A"], c("x", "z")]))
+  expect_error(bt_gate_draws(gate, 10, NA), "effective", class = "BayesTools_gate_prior_error")
+})
+
+test_that("a constant in units of a parameter is no atom of a contrast of effects", {
+  skip_if_not_installed("rjags")
+  design <- bt_design(~ 0 + x + z, data.frame(x = c(-1, 1, -1, 1), z = c(1, 1, -1, -1)), scale = FALSE)
+  by_s <- function(law) { attr(law, "multiply_by") <- "s"; law }
+  point <- function(x) prior("point", list(x))
+  model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], 1) }", list(y = c(-2, 1, -1, 2)),
+                         list(mu_x = by_s(point(1)), mu_z = by_s(prior("normal", list(0, 1))), s = prior("uniform", list(1, 3))),
+                         list(mu_z = by_s(point(0))))
+  fit <- bt_fit(model, chains = 1, sample = 500, burnin = 100, adapt = 100, seed = 1, silent = TRUE)
+  open <- fit$events[, model$groups[["mu_z"]]]
+  population <- as.matrix(fit$population)
+  for (conditional in c(TRUE, FALSE)) {
+    out <- bt_effect_draws(fit, c(mu_x = 1, mu_z = -2), conditional)
+    expect_equal(out$values, unname((population[, "mu_x"] - 2 * population[, "mu_z"]) * population[, "s"]))
+    expect_false(any(out$atom))
+    expect_identical(out$event, if (conditional) unname(open) else rep(TRUE, 500))
+  }
+  expect_identical(bt_effect_draws(fit, c(mu_z = 1))$atom, unname(!open))
+  # The averaged density over a window in prior draws
+  out <- bt_with_seed(1, bt_effect_draws(model, c(mu_x = 1, mu_z = 1), FALSE))
+  height <- stats::dnorm(2, out$values, .1)
+  exact <- stats::integrate(function(s) (stats::dnorm(2, s, sqrt(s^2 + .01)) + stats::dnorm(2, s, .1)) / 4, 1, 3, rel.tol = 1e-10)$value
+  expect_lt(abs(mean(height) - exact), 4.5 * stats::sd(height) / sqrt(length(height)))
+  expect_error(bt_effect_draws(model, c(mu_x = 1, other = 1)), "declared coefficient", class = "bt_error")
+  expect_error(bt_effect_draws(model, c(mu_x = 0)), "constant", class = "BayesTools_linear_target_unavailable")
 })
 
 test_that("a share of an SD in a model without gates has the prior of its product", {
@@ -56,7 +111,33 @@ test_that("a share of an SD has the prior of its product", {
   }
   expect_equal(law("a")(0)$atom, .2, tolerance = 1e-2)
   expect_equal(law("b")(0)$atom, 1 - .8 * .5, tolerance = 1e-2)
-  square <- program$define("tau^2")
-  expect_error(bt_program_law(model, program, square, "tau"), "not a multiple", class = "BayesTools_linear_target_unavailable")
+  # The second one is a multiple up to a value of two.
+  for (other in c(program$define("tau^2"), program$define("(tau + 2 - abs(tau - 2)) / 2"))) {
+    expect_error(bt_program_law(model, program, other, "tau"), "not a multiple", class = "BayesTools_linear_target_unavailable")
+  }
   expect_error(bt_program_law(model, program, node("a"), "alloc1gate2"), "continuous prior", class = "BayesTools_linear_target_unavailable")
+})
+
+test_that("the prior of a share knows its limit at zero and its atoms", {
+  law <- function(sd, alpha, nulls = NULL, scale = 1) {
+    program <- bt_program()
+    program$primitive("tau", sd, if (is.null(nulls)) 1 else .5, if (!is.null(nulls)) "tau")
+    share <- program$partition(c("a", "b"), alpha, "part")
+    node <- program$define(paste("tau * sqrt(", share[["a"]], ")"))
+    model <- bt_model(paste(c("model {", bt_program_code(program), paste0("y ~ dnorm(0, 1 / (1 + ", node, "^2)) }")), collapse = "\n"),
+                      list(y = 1), program$priors, nulls = if (is.null(nulls)) list() else nulls)
+    bt_with_seed(1, bt_program_law(model, program, node, "tau"))
+  }
+  # The root of a Beta(1/2, 1) share is uniform and the product exponential.
+  out <- law(prior("gamma", list(2, 1)), c(.5, 1))(c(0, .1, 1))
+  expect_equal(out$density, c(NA, stats::dexp(c(.1, 1))), tolerance = 2e-3)
+  expect_identical(is.na(out$error), c(TRUE, FALSE, FALSE))
+  expect_equal(out$below, stats::pexp(c(0, .1, 1)), tolerance = 2e-3)
+  # A share that rounds to zero is not a model without the SD.
+  out <- law(half, c(.01, .01))(c(0, .5))
+  expect_identical(out$atom, c(0, 0))
+  expect_identical(is.na(out$density), c(TRUE, FALSE))
+  expect_equal(out$below + out$above, c(1, 1))
+  expect_equal(law(half, c(1, 1), list(tau = prior("point", list(0), prior_weights = .5)))(0)$atom, .5, tolerance = .01)
+  expect_error(law(half, c(1, 1), list(tau = prior("point", list(.5), prior_weights = .5))), "null of zero", class = "BayesTools_linear_target_unavailable")
 })

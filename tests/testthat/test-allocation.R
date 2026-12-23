@@ -41,7 +41,8 @@ test_that("a mean-variance split keeps the average of the variances", {
 
 test_that("the function of the root SDs is checked", {
   split <- random_variance_allocation("root", c("a", "b"), sd = half_normal)
-  for (root in list(NULL, list(), list(node = c("s", "t")), list(node = "s + t"))) {
+  for (root in list(NULL, list(), list(node = c("s", "t")), list(node = "s + t"), list(node = "s", relative = "s + t"),
+                    list(node = "s", relative = c("s", "t")), list(node = "s", relative = "-1"))) {
     expect_error(bt_variance_allocation(bt_program(), split, list(a = "sd", b = "sd"), function(node, id) root), "name of its node",
                  class = "BayesTools_allocation_error")
   }
@@ -49,6 +50,10 @@ test_that("the function of the root SDs is checked", {
   parts <- bt_variance_allocation(bt_program(), random_variance_allocation("root", c("a", "b")), list(a = "sd", b = "sd"),
                                   function(node, id) list(node = "tau[1]"))
   expect_setequal(names(parts), c("a", "b"))
+  for (relative in c("1", "0.5", "tau[1]")) {
+    parts <- bt_variance_allocation(bt_program(), split, list(a = "sd", b = "sd"), function(node, id) list(node = "s", relative = relative))
+    expect_true(is.character(parts$a$sources[[1]]$relative))
+  }
 })
 
 test_that("gates remove or redistribute the variance of their components", {

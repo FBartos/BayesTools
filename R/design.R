@@ -429,7 +429,10 @@ bt_original_design <- function(design, data) {
     colnames(basis) <- design$ids
   }
   original <- build(source$formula, FALSE)
+  # A completed basis is a new one of these data, with their centers and levels.
+  same <- function(field, built) isTRUE(all.equal(design[[field]], built[[field]][names(design[[field]])], tolerance = 1e-8))
   if (nrow(original$matrix) != nrow(design$matrix) ||
+      !same("levels", original) || !same("center", source) || !same("scale", source) ||
       !isTRUE(all.equal(unname(original$matrix %*% basis), unname(design$matrix), tolerance = 1e-8))) {
     .design_stop("Supply the training data of the design.")
   }
