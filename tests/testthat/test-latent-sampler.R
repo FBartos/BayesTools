@@ -132,6 +132,34 @@ test_that("bindings of likelihoods with latent variables are checked", {
   expect_error(latent_model(other), "same design", class = bad)
 })
 
+test_that("counts of rare events are reached from a distant start", {
+  skip_if_not_installed("rjags")
+  set.seed(5005)
+  n <- 5000
+  data <- data.frame(x = stats::rnorm(n))
+  y <- integer(n)
+  y[sample(n, 5, prob = exp(.5 * data$x))] <- 1L
+  design <- bt_design(~ x, data, scale = FALSE)
+  laws <- stats::setNames(list(prior("normal", list(0, 10)), prior("normal", list(0, 1))), design$ids)
+  b0 <- seq(-12, -5, length.out = 141)
+  b1 <- seq(-1.5, 3.5, length.out = 101)
+  value <- outer(5 * b0 - b0^2 / 200, sum(y * data$x) * b1 - b1^2 / 2, "+") -
+    outer(exp(b0), vapply(b1, function(b) sum(exp(b * data$x)), 0))
+  mass <- exp(value - max(value))
+  mass <- mass / sum(mass)
+  center <- c(sum(mass * b0), sum(t(mass) * b1))
+  sd <- sqrt(c(sum(mass * (b0 - center[1L])^2), sum(t(mass) * (b1 - center[2L])^2)))
+  model <- bt_regression(design, character(), list(), laws,
+    gaussian = list(likelihood = bt_latent_gaussian(design, y, "poisson"), effects = character(),
+      replay = sprintf("for (i in 1:N) { y[i] ~ dpois(exp(%s*X[i,1] + %s*X[i,2])) }", design$ids[1], design$ids[2]), replay_data = list(y = y)))
+  fit <- bt_fit(model, chains = 1, sample = 800, burnin = 200, adapt = 500, seed = 3, silent = TRUE,
+                samplers = list(gaussian = bt_gaussian_sampler(model, stats::setNames(list(1, 1), design$ids))))
+  draws <- as.matrix(fit$population)[, design$ids]
+  # The effective sample size is about 350.
+  expect_lt(max(abs(colMeans(draws) - center) / sd), .3)
+  expect_lt(max(abs(log(apply(draws, 2, stats::sd) / sd))), .25)
+})
+
 test_that("a shape with a gate is refused", {
   y <- c(0, 2, 1, 5)
   design <- bt_design(~ 1, data.frame(y))

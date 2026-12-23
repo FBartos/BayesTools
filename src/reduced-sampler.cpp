@@ -58,7 +58,7 @@ struct ReducedSampler final : jags::Sampler {
   // The updates by an approximation of the likelihood
   struct Approximation {
     reduced::Surrogate surrogate;
-    long next = 50, tried = 0;
+    long next = 5, fits = 0, tried = 0;
     double accepted = 0., probability = 0.;
   };
   Vec row_values;
@@ -601,11 +601,14 @@ struct ReducedSampler final : jags::Sampler {
     Approximation& own = approximations[chain];
     own.surrogate.add(rows, eta, shape, latent.rows.data());
     if (own.surrogate.count() < own.next) return;
-    // Each window fits the approximation of the next, twice as long one.
+    // Each window fits the approximation of the next one. An approximation
+    // moves a distant chain by about one step of Newton's method, so that ten
+    // short windows come first. Later windows double their length.
     // The kinds of updates share the iterations in proportion to their
     // expected rates: acceptance and relative information.
     own.surrogate.fit(rows);
-    own.next *= 2;
+    ++own.fits;
+    own.next = own.fits < 10 ? 5 : own.fits == 10 ? 100 : 2*own.next;
     own.tried = 0;
     own.accepted = 0.;
   }
