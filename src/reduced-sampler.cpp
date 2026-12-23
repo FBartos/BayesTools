@@ -1065,6 +1065,8 @@ struct ReducedSampler final : jags::Sampler {
         if (!(value > 0. && std::isfinite(value))) return -budget::kInf;
         rescaled(at);
         reduced::reduce(plan, trial.data(), state.data());
+        // From a start with a very low likelihood the slice has no upper end.
+        if (at != y && !reduced::resolved(plan, state.data())) return -budget::kInf;
         const double answer = prior(at) + reduced::log_density(plan, beta.data(), sd, state.data());
         return std::isnan(answer) ? -budget::kInf : answer;
       }, y, width, rng);

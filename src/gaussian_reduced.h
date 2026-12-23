@@ -288,6 +288,15 @@ inline void reduce(const Plan& d, const double* loadings, double* out) {
   constant[1] = w.logdet;
 }
 
+// Whether rounding leaves digits of the precisions of the coefficients, of
+// which random effects with large SDs take away almost everything
+inline bool resolved(const Plan& d, const double* state) {
+  for (std::size_t i = 0, k = 0; i < d.r; ++i, k += i + 1) {
+    if (state[k] < 1e-13*(d.G ? d.G[k] : 1.)) return false;
+  }
+  return true;
+}
+
 // The likelihood of a state in the coefficients themselves,
 //   -(beta'P beta - 2 beta'h + C) / (2 sd^2).  Returns C.
 inline double quadratic(const Plan& d, const double* state, std::vector<double>& P, std::vector<double>& h) {
