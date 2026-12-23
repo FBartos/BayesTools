@@ -128,7 +128,8 @@ bt_binomial <- function(design, y, trials = NULL, offset = NULL, random = list()
   loadings <- unlist(lapply(loadings[names(gaussian$size)], function(L) L[lower.tri(L, diag = TRUE)]), use.names = FALSE)
   loadings <- if (!length(loadings)) "0" else
     expressions(loadings, sum(gaussian$size * (gaussian$size + 1L) / 2L), "one expression per loading.")
-  terms <- list(sd = sd, coefficients = contributions, size = gaussian$size, loadings = loadings)
+  terms <- list(sd = sd, coefficients = contributions, size = gaussian$size, loadings = loadings,
+                replaced = !is.null(binding$coefficients))
   code <- c(sprintf("btBeta[%d] <- %s", seq_along(contributions), contributions),
             sprintf("btLoading[%d] <- %s", seq_along(loadings), loadings),
             sprintf("btScale <- %s", sd),

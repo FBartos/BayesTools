@@ -210,6 +210,7 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
         lag <- if (structure=="car") abs(index[i]-index[j]) else if (structure %in% c("ar","har")) i-j else 1
         corr[[i,j]] <- substitute(correlation^h,list(h=lag))
       }
+      L <- .structured_factor(structure,p,index)
     }
   } else if (!is.null(correlation)) .model_stop("This random block has no correlation parameter.")
   kernels <- expressions <- list()
@@ -262,6 +263,29 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
     sd_labels=sd_labels, sd_index=sd_index, units=units, vine_order=vine_order, lkj_eta=eta,
     correlation=corr, factor=L, labels=labels, type=structure, cor_id=scalar, native_plan=native_plan,
     cor_label=if (!is.null(scalar) && structure=="us") paste0("rho(",labels[1L],",",labels[2L],")") else "rho"))
+}
+
+# The Cholesky factor of a matrix with one correlation. It is finite for all
+# correlations of the closed support. A continuous process needs sorted times.
+.structured_factor <- function(structure, p, index) {
+  if (structure=="car" && is.unsorted(index)) return(NULL)
+  time <- if (structure=="car") index else seq_len(p)
+  L <- matrix(vector("list",p*p),p,p)
+  L[[1L,1L]] <- 1
+  for (i in 2:p) for (j in seq_len(i)) {
+    L[[i,j]] <- if (structure %in% c("ar","har","car")) {
+      root <- if (j>1L) substitute(sqrt(1-correlation^h),list(h=2*(time[j]-time[j-1L])))
+      if (i==j) root else {
+        power <- substitute(correlation^h,list(h=time[i]-time[j]))
+        if (is.null(root)) power else substitute(a*b,list(a=power,b=root))
+      }
+    } else if (j==1L) quote(correlation) else {
+      at <- list(j=j-1,k=j-2)
+      if (i==j) substitute(sqrt((1-correlation)*(1+j*correlation)/(1+k*correlation)),at) else
+        substitute(correlation*sqrt((1-correlation)/((1+k*correlation)*(1+j*correlation))),at)
+    }
+  }
+  L
 }
 
 # The Cholesky factor of a plan's correlation matrix as quantities of a

@@ -324,6 +324,40 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
   }
 })
 
+test_that("realized shares describe the parts of a budget that can be present", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)), scale = FALSE)
+  realize <- function(...) {
+    p <- bt_program()
+    budget <- bt_r2_budget(p, bt_r2(...), design, c(x = 1), list(g = "x", h = "x"))
+    set.seed(5)
+    draws <- vapply(p$priors, bt_rng, numeric(8), n = 8)
+    events <- draws[, names(p$events), drop = FALSE] > 0
+    events[] <- stats::runif(length(events)) < .5
+    draws[, colnames(events)] <- draws[, colnames(events)] * events
+    result <- function(i) bt_r2_draws(budget, bt_program_values(p, draws[i, , drop = FALSE]), events[i, , drop = FALSE])
+    all <- result(1:8)
+    # A single draw gives the row of all draws.
+    for (i in 1:8) expect_equal(result(i), lapply(all, function(x) if (is.matrix(x)) x[i, , drop = FALSE] else x[i]))
+    all
+  }
+  for (action in c("remove", "redistribute")) {
+    out <- realize(inclusion = list("x | g" = .5, "x | h" = .5), gate_action = action)
+    expect_identical(colnames(out$weights), c("x: g", "x: h"))
+    expect_equal(rowSums(out$weights), ifelse(rowSums(out$variance[, -1]) > 0, 1, NA))
+    expect_equal(out$fixed_share[, "x"], out$variance[, 1] / rowSums(out$variance))
+  }
+  # Without a second random part, or without either part
+  out <- realize(inclusion = list("x | h" = 0))
+  expect_null(out$weights)
+  expect_true(all(out$fixed_share < 1))
+  out <- realize(inclusion = list("x | g" = 0, "x | h" = 0))
+  expect_null(out$fixed_share)
+  out <- realize(share = prior("point", list(1)))
+  expect_null(out$weights)
+  expect_null(out$fixed_share)
+  expect_identical(unname(out$included[, "x"]), rep(TRUE, 8))
+})
+
 test_that("a budget refuses what it cannot represent", {
   data <- data.frame(x = c(-1, 0, 1, 2), z = c(-2, 0, 2, 4), one = 1)
   design <- bt_design(~ x + z, data, scale = FALSE)

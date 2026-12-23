@@ -15,7 +15,9 @@ bt_density_ratio(x, at, prior, method = "KDE", breaks = NULL, continuous = NULL)
 returns the prior density.}
 \item{at}{Centers of the window, or the null value.}
 \item{sd}{Standard deviation of the window, one value or one for each center.}
-\item{nodes}{Order of the Gauss-Legendre rule.}
+\item{nodes}{Number of Gauss-Legendre nodes next to a bound or break of the prior. The
+integration range is divided at quantiles of the prior and around the center of the
+window, and every other part has a fifth of the nodes.}
 \item{breaks}{Points where the prior density has a cusp or a jump. The bounds
 of a declared prior are included.}
 \item{x}{Posterior draws of the tested quantity.}

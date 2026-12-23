@@ -53,5 +53,7 @@ test_that("chain statistics agree with their definitions", {
   expect_equal(shifted$R_hat, sqrt(1 - 1 / 1000 + stats::var(means) / within))
   expect_true(is.na(bt_chain_stats(x[, "c", drop = FALSE])$R_hat))
   expect_error(bt_chain_stats(x, chain[-1]), class = "bt_samples_error")
+  expect_error(bt_chain_stats(x, as.list(chain)), class = "bt_samples_error")
+  expect_error(bt_chain_stats(x, replace(as.numeric(chain), 1, Inf)), class = "bt_samples_error")
   expect_error(bt_chain_stats(x, rep(1:2, c(500, 1500))), "same length")
 })

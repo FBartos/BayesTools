@@ -9,7 +9,7 @@
 - Export `contr.orthonormal()`, `contr.meandif()`, `contr.independent()`, `contr.cumulative()`, and `contr.monotonic()` contrast helpers.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
-- Estimate posterior densities of regression coefficients with the other coefficients and group effects integrated using `bt_gaussian_ordinate()`.
+- Estimate posterior densities of regression coefficients with the other coefficients and group effects integrated using `bt_gaussian_ordinate()`, and posterior inclusion odds using `bt_gaussian_inclusion()`.
 - Sample binomial mixed models with integrated group effects using `bt_binomial()`.
 - Sample coefficients, their inclusion, prior scales and R-squared budgets of Gaussian and binomial models jointly with `bt_gaussian_sampler()`.
 - Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors with `prior_g()`.

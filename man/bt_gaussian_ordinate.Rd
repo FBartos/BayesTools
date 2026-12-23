@@ -1,16 +1,23 @@
 \name{bt_gaussian_ordinate}
 \alias{bt_gaussian_ordinate}
-\title{Posterior density of a contrast with integrated coefficients}
+\alias{bt_gaussian_inclusion}
+\title{Posterior densities and inclusion odds with integrated coefficients}
 \description{
 Estimate the posterior density of a linear combination of the coefficients of a
 Gaussian or binomial regression. The other coefficients and the group effects are
 integrated analytically in every draw, so that the estimate remains accurate in
 the tails of the posterior, where a kernel density estimate has few draws.
+\code{bt_gaussian_inclusion()} estimates the posterior log odds of the inclusion of
+every gated term in the same way, also when all draws include or exclude the term.
 }
 \usage{
 bt_gaussian_ordinate(fit, likelihood, weights, at, conditional = TRUE,
   sd = NULL, loadings = NULL, effects = NULL, offset = NULL,
-  fixed = NULL, seed = NULL, nodes = 80L)
+  fixed = NULL, coefficients = NULL, seed = NULL, nodes = 80L)
+
+bt_gaussian_inclusion(fit, likelihood, sd = NULL, loadings = NULL,
+  effects = NULL, offset = NULL, fixed = NULL, coefficients = NULL,
+  seed = NULL, nodes = 40L)
 }
 \arguments{
 \item{fit}{a fitted \code{\link{bt_regression}()} model.}
@@ -19,9 +26,9 @@ record of its data.}
 \item{weights}{weights of the contrast, named by the coefficients of the design.}
 \item{at}{points at which to evaluate the density.}
 \item{conditional}{\code{TRUE} for the density given the inclusion of at least one
-term of the contrast, \code{FALSE} for that of the continuous part among all draws,
-or a logical vector that selects draws.}
-\item{sd}{residual SD of every draw, by default the parameter \code{sigma}.}
+term of the contrast, \code{FALSE} for that of the continuous part among all
+models.}
+\item{sd}{residual SD of every draw, by default the one that the model declares.}
 \item{loadings}{covariance loadings of every draw, as in
 \code{\link{bt_gaussian_loglik}()}.}
 \item{effects}{draws of the innovations of all group effects of a binomial model, in
@@ -31,6 +38,9 @@ example the sampled group effects of a Gaussian likelihood without random terms.
 \item{fixed}{optional matrix with a row per draw and a named column for every
 coefficient that is not its coordinate, such as those of an R-squared budget. They
 stay at these values and cannot be part of the contrast.}
+\item{coefficients}{optional named list with the multiplier of every coefficient
+that is a multiple of its coordinate, as in \code{\link{bt_gaussian_sampler}()}. A
+model that declares its own coefficients needs it.}
 \item{seed}{optional seed that leaves the random numbers of the session unchanged.}
 \item{nodes}{number of quadrature nodes for a prior that is not a mixture of Normal
 priors.}
@@ -46,13 +56,23 @@ values.
 
 A contrast of one coefficient may have any prior density. Its Normal likelihood
 given the draw is multiplied by the prior and normalized by quadrature.
+
+The density is averaged over the inclusion of the terms of the contrast, at most six.
+Every draw gives each of their combinations its conditional probability, which
+includes combinations that the chain did not visit. The inclusion of all other terms
+stays at its state in the draw.
 }
 \value{
-The result of \code{\link{bt_ordinate}()}, with estimated densities in \code{values},
-their relative Monte Carlo errors in \code{relative_mcse}, the error of the
-quadrature in \code{quadrature_relative_change}, and the share of the selected draws
-in \code{event}. A contrast without such a density raises a
-\code{BayesTools_ordinate_unavailable} error.
+\code{bt_gaussian_ordinate()} returns a list with the points \code{at}, the estimated
+densities \code{values}, their relative Monte Carlo errors \code{relative_mcse}, the
+largest share of one draw in an estimate \code{max_weight_share}, the error of the
+quadrature \code{quadrature_relative_change}, the posterior probability of the
+condition \code{event}, and the number of \code{draws}. A contrast without such a
+density raises a \code{BayesTools_ordinate_unavailable} error.
+
+\code{bt_gaussian_inclusion()} returns a data frame with the \code{gate} of every term
+that it covers, its posterior \code{log_odds}, the relative Monte Carlo error of the
+odds \code{relative_mcse}, and \code{max_weight_share}.
 }
 \seealso{\code{\link{bt_ordinate}()} for other conditional densities.}
 \examples{

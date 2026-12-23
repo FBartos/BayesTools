@@ -14,6 +14,21 @@ test_that("smoothed densities agree with convolutions", {
   expect_equal(bt_smoothed_density(laplace, 0, 0.4, breaks = 0), exp(0.08) * stats::pnorm(-0.4))
 })
 
+test_that("a smoothed density covers a window that disagrees with the prior", {
+  # A bound far above the center: exact for a truncated Normal prior
+  half <- prior("normal", list(0, 1), list(0, Inf))
+  for (z in c(3, 7.8, 7.95, 15, 40)) {
+    at <- -.1 * z
+    s <- .1 / sqrt(1.01)
+    exact <- log(2) + stats::dnorm(at, 0, sqrt(1.01), log = TRUE) + stats::pnorm(at / 1.01 / s, log.p = TRUE)
+    expect_lt(abs(.log_smoothed_density(half, at, .1) - exact), 1e-6)
+  }
+  # The mass is between the prior and the window.
+  narrow <- prior("t", list(0, .1, 4))
+  exact <- stats::integrate(function(x) exp(bt_log_density(narrow, x)) * stats::dnorm(x, .938, .1), -1, 2, rel.tol = 1e-10)$value
+  expect_lt(abs(bt_smoothed_density(narrow, .938, .1) / exact - 1), 1e-6)
+})
+
 test_that("a density ratio is not biased by a cusp of the prior", {
 
   set.seed(1)

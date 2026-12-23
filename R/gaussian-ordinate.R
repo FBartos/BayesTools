@@ -1,9 +1,11 @@
-# Posterior density of a linear combination of regression coefficients. In
-# every draw the coefficients with a Normal prior given the recorded scales
-# are integrated together with the group effects, so that the density is an
-# average of Normal densities. A t or Laplace prior is a scale mixture. One
-# draw of its scale from the law given the coefficient completes the draw.
-# The prior of a combination of a single coefficient may have any density.
+# Posterior quantities of regression coefficients from a reduced likelihood.
+# In every draw the coefficients with a Normal prior given the recorded scales
+# are integrated together with the group effects. The marginal likelihoods of
+# the models with and without a term follow in closed form, so that the
+# averages do not depend on the models that the chain visited. A t or Laplace
+# prior is a scale mixture. A draw of its scale from the law given the
+# coefficient, or from the prior of an excluded one, completes the draw. The
+# prior of a single coefficient may have any density.
 
 .gaussian_unavailable <- function(message) .model_stop(message, "BayesTools_ordinate_unavailable")
 
@@ -35,55 +37,110 @@
   ifelse(small, 1 / root, root / z^2) / sd^2
 }
 
-# The Normal prior of every coefficient given the scales of each draw. A
-# missing precision marks a coefficient with another prior or a fixed value.
-.conditional_priors <- function(model, draws, events, single) {
-  design <- model$design
-  ids <- design$ids
-  empty <- matrix(NA_real_, nrow(draws), length(ids), dimnames = list(NULL, ids))
-  out <- list(precision = empty, mean = replace(empty, TRUE, 0), joint = list(), other = list())
-  open <- function(id, side) {
+# The Normal prior of every coefficient given the scales of each draw: as it
+# is in the draw, and under a closed and an open gate. A missing precision
+# marks a coefficient that stays at its 'value'. A coefficient in 'single'
+# whose prior is not Normal has a flat one under a set gate, and 'laws' keeps
+# its prior. 'missing' names the coefficients without either form.
+.conditional_priors <- function(model, draws, events, single = character()) {
+  ids <- model$design$ids
+  n <- nrow(draws)
+  sides <- c("current", "closed", "open")
+  precision <- mean <- value <- array(0, c(n, length(ids), 3L), list(NULL, ids, sides))
+  precision[] <- NA_real_
+  value[, , "current"] <- draws[, ids, drop = FALSE]
+  laws <- missing <- list(closed = NULL, open = NULL)
+  now <- function(id, side) {
     group <- model$groups[[id]]
-    on <- if (group %in% colnames(events)) events[, group] else rep(TRUE, nrow(draws))
-    if (side == "null") !on else on
+    on <- if (group %in% colnames(events)) events[, group] else rep(TRUE, n)
+    if (side == "open") on else !on
+  }
+  set <- function(id, side, rows, x, center = 0) {
+    precision[rows, id, side] <<- x[rows]
+    mean[rows, id, side] <<- center
+  }
+  for (side in c("closed", "open")) for (id in ids) {
+    law <- (if (side == "closed") model$nulls else model$priors)[[id]]
+    if (is.null(law) || inherits(law, "structured_law")) next
+    if (law$distribution == "point") {
+      value[, id, side] <- law$parameters[[1L]]
+      next
+    }
+    normal <- !inherits(law, "bt_mixture") && law$distribution %in% c("normal", "t", "cauchy", "laplace") &&
+      law$lower == -Inf && law$upper == Inf
+    if (normal) {
+      rows <- now(id, side)
+      x <- draws[, id]
+      if (law$distribution != "normal" && !all(rows)) x[!rows] <- bt_rng(law, sum(!rows))
+      x <- .mixture_precision(law, x)
+      set(id, "current", rows, x, law$parameters[[1L]])
+    }
+    if (normal && (law$distribution == "normal" || !id %in% single)) {
+      set(id, side, TRUE, x, law$parameters[[1L]])
+    } else if (id %in% single && !.has_atom(law)) {
+      set(id, side, TRUE, numeric(n))
+      laws[[side]][[id]] <- law
+    } else missing[[side]] <- c(missing[[side]], id)
   }
   plan <- model$structured
-  for (side in c("alternative", "null")) {
-    laws <- if (side == "null") model$nulls else model$priors
-    for (id in ids) {
-      law <- laws[[id]]
-      if (is.null(law) || inherits(law, "structured_law") || law$distribution == "point") next
-      rows <- which(open(id, side))
-      if (!length(rows)) next
-      full <- law$lower == -Inf && law$upper == Inf
-      if (full && (law$distribution == "normal" || (law$distribution %in% c("t", "cauchy", "laplace") && !id %in% single))) {
-        out$precision[rows, id] <- .mixture_precision(law, draws[rows, id])
-        out$mean[rows, id] <- law$parameters[[1L]]
-      } else out$other[[length(out$other) + 1L]] <- list(id = id, law = law, rows = rows)
-    }
-  }
   for (i in seq_along(plan$units)) {
     unit <- plan$units[[i]]
     if (!all(unit$ids %in% ids) || isTRUE(unit$scale_component) || length(unit$component)) next
-    rows <- which(open(unit$ids[1L], if (isTRUE(unit$null)) "null" else "alternative"))
-    if (!length(rows)) next
+    side <- if (isTRUE(unit$null)) "closed" else "open"
     if (unit$law$distribution != "regularized") {
-      out$other <- c(out$other, lapply(unit$ids, function(id) list(id = id, rows = rows)))
-    } else out$precision[rows, unit$ids] <- if (identical(unit$law$family, "g")) 0 else
-      .structured_sd(unit, i, draws[rows, , drop = FALSE])^-2
+      missing[[side]] <- c(missing[[side]], unit$ids)
+      next
+    }
+    x <- if (identical(unit$law$family, "g")) numeric(n) else .structured_sd(unit, i, draws)^-2
+    for (id in unit$ids) {
+      set(id, side, TRUE, x)
+      set(id, "current", now(id, side), x)
+    }
   }
+  joint <- list()
   for (k in names(plan$grams)) {
     G <- plan$grams[[k]]
     if (!all(rownames(G) %in% ids)) next
     scale <- draws[, paste0("regularization_scale[", k, "]")] * plan$globals[[k]]$multiplier
-    out$joint[[length(out$joint) + 1L]] <- list(columns = match(rownames(G), ids) - 1L, gram = as.numeric(G), scale = scale^-2)
+    joint[[length(joint) + 1L]] <- list(columns = match(rownames(G), ids) - 1L, gram = as.numeric(G), scale = scale^-2)
+  }
+  # A prior without a representable width is a point.
+  point <- which(precision == Inf)
+  value[point] <- mean[point]
+  precision[point] <- NA_real_
+  list(precision = precision, mean = mean, value = value, laws = laws, missing = missing, joint = joint)
+}
+
+.has_atom <- function(law) {
+  inherits(law, "bt_mixture") && any(vapply(law$laws, function(x) x$distribution == "point", NA))
+}
+
+# The logarithm of the prior probability of every configuration of some gates
+# (rows of a logical matrix, missing for gates that keep their states), given
+# the other gates of each draw
+.gate_log_prior <- function(model, events, open) {
+  joint <- model$gate_prior
+  shared <- intersect(colnames(open), joint$gates)
+  alone <- setdiff(colnames(open), shared)
+  p <- vapply(alone, function(gate) model$inclusion[[gate]], 0)
+  own <- vapply(seq_len(nrow(open)), function(i) sum(log(ifelse(open[i, alone], p, 1 - p)), na.rm = TRUE), 0)
+  out <- matrix(own, nrow(events), nrow(open), byrow = TRUE)
+  for (i in seq_len(nrow(open))) {
+    known <- shared[!is.na(open[i, shared])]
+    if (!length(known)) next
+    states <- events[, joint$gates, drop = FALSE] + 0
+    states[, known] <- rep(open[i, known] + 0, each = nrow(events))
+    key <- do.call(paste0, lapply(seq_len(ncol(states)), function(j) states[, j]))
+    first <- !duplicated(key)
+    out[, i] <- out[, i] + log(bt_gate_probability(joint, states[first, , drop = FALSE]))[match(key, key[first])]
   }
   out
 }
 
 # What the likelihood of each draw depends on besides the coefficients, as
 # matrices with one column per draw
-.likelihood_draws <- function(likelihood, X, draws, sd, loadings, effects, offset) {
+.likelihood_draws <- function(likelihood, model, draws, sd, loadings, effects, offset) {
+  X <- model$design$matrix
   n <- nrow(draws)
   input <- function(x, columns, message) {
     if (!is.matrix(x) || !is.numeric(x) || !identical(dim(x), c(n, as.integer(columns))) || any(!is.finite(x))) .model_stop(message)
@@ -92,7 +149,10 @@
     x
   }
   binomial <- inherits(likelihood, "bt_binomial")
-  if (binomial) sd <- rep(1, n) else if (is.null(sd)) sd <- draws[, "sigma"]
+  if (binomial) sd <- rep(1, n) else if (is.null(sd)) {
+    name <- if (is.null(model$reduced)) "sigma" else model$reduced$sd
+    if (name %in% colnames(draws)) sd <- draws[, name]
+  }
   if (!is.numeric(sd) || length(sd) != n || any(!is.finite(sd) | sd <= 0)) .model_stop("Supply one positive residual SD per draw.")
   entries <- sum(likelihood$size * (likelihood$size + 1L) / 2L)
   count <- sum(likelihood$size * likelihood$groups)
@@ -111,8 +171,96 @@
   out
 }
 
-bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRUE, sd = NULL, loadings = NULL,
-                                 effects = NULL, offset = NULL, fixed = NULL, seed = NULL, nodes = 80L) {
+# The multiplier of every coefficient, a number or the name of a parameter
+.ordinate_multipliers <- function(model, coefficients, fixed) {
+  ids <- setdiff(model$design$ids, colnames(fixed))
+  if (is.null(coefficients)) {
+    if (isTRUE(model$reduced$replaced)) {
+      .gaussian_unavailable("The likelihood has coefficients of its own. State their multipliers in 'coefficients'.")
+    }
+    return(model$modifiers[intersect(names(model$modifiers), ids)])
+  }
+  coefficients <- as.list(coefficients)
+  if (!.valid_ids(names(coefficients)) || !setequal(names(coefficients), ids) ||
+      !all(vapply(coefficients, function(x) .law_scalar(x) || (is.character(x) && length(x) == 1L), NA))) {
+    .model_stop("Name each coefficient outside 'fixed' with its multiplier, a number or a parameter.")
+  }
+  coefficients
+}
+
+# The conditional laws of a reduced likelihood in all draws of a fit. Every
+# configuration opens or closes some gates, a row of the logical matrix
+# 'open' with missing values for the gates that keep their states. The same
+# column of 'weights' is its contrast. Returns the mean and the SD of each
+# contrast, and a function of the number of quadrature nodes with the
+# logarithm of the conditional probability of each configuration up to a
+# constant of the draw. Only 'covered' configurations have a law.
+.configuration_laws <- function(fit, likelihood, open, weights, single, sd, loadings, effects, offset, fixed, coefficients) {
+  model <- fit$model
+  ids <- model$design$ids
+  draws <- as.matrix(fit$population)
+  n <- nrow(draws)
+  given <- .likelihood_draws(likelihood, model, draws, sd, loadings, effects, offset)
+  multiplier <- matrix(1, n, length(ids), dimnames = list(NULL, ids))
+  for (id in names(coefficients)) {
+    m <- coefficients[[id]]
+    if (is.character(m) && !m %in% colnames(draws)) .model_stop(paste0("The fit has no draws of the multiplier '", m, "'."))
+    multiplier[, id] <- if (is.character(m)) draws[, m] else m
+  }
+  prior <- .conditional_priors(model, draws, fit$events, single)
+  theta <- draws[, ids, drop = FALSE]
+  if (!is.null(fixed)) {
+    theta[, colnames(fixed)] <- fixed
+    prior$precision[, colnames(fixed), ] <- NA_real_
+    prior$value[, colnames(fixed), ] <- fixed
+  }
+  states <- vapply(seq_len(nrow(open)), function(i) vapply(ids, function(id) {
+    gate <- model$groups[[id]]
+    state <- if (gate %in% colnames(open)) open[i, gate] else if (weights[id, i] != 0) TRUE else NA
+    if (is.na(state)) -1L else as.integer(state)
+  }, 0L), integer(length(ids)))
+  states <- matrix(states, length(ids), dimnames = list(ids, NULL))
+  covered <- vapply(seq_len(ncol(states)), function(i) {
+    !any(ids[states[, i] == 0L] %in% prior$missing$closed) && !any(ids[states[, i] == 1L] %in% prior$missing$open)
+  }, NA)
+  if (!any(covered)) return(list(covered = covered))
+  open <- open[covered, , drop = FALSE]
+  states <- states[, covered, drop = FALSE]
+  weights <- weights[, covered, drop = FALSE]
+  count <- ncol(states)
+  column <- function(x) {
+    x <- if (length(dim(x)) == 2L) t(unname(x)) else aperm(unname(x), c(2L, 1L, 3L))
+    storage.mode(x) <- "double"
+    x
+  }
+  law <- .Call(C_bt_gaussian_conditional, given$plan, column(theta), column(multiplier), given$sd, given$loadings,
+               column(prior$precision), column(prior$precision * prior$mean), column(prior$value), unname(states), unname(weights),
+               prior$joint, given$effects, given$shift)
+  if (any(!is.finite(law))) .ordinate_error("The data and priors do not determine all coefficients.")
+  part <- function(k) matrix(law[seq.int(k, by = 3L, length.out = count), ], n, byrow = TRUE)
+  mean <- part(1L)
+  width <- part(2L)
+  marginal <- part(3L) + .gate_log_prior(model, fit$events, open)
+  # The Normal law of a coefficient with a flat prior is its likelihood.
+  flat <- lapply(seq_len(count), function(i) {
+    id <- ids[weights[, i] != 0]
+    own <- if (length(id) == 1L && states[id, i] >= 0L) prior$laws[[states[id, i] + 1L]][[id]]
+    if (!is.null(own)) list(law = own, weight = weights[id, i])
+  })
+  mass <- function(nodes) lapply(seq_len(count), function(i) {
+    own <- flat[[i]]
+    if (is.null(own)) return(NULL)
+    .log_smoothed_density(own$law, mean[, i] / own$weight, width[, i] / abs(own$weight), nodes,
+                          if (identical(own$law$distribution, "laplace")) own$law$parameters[[1L]])
+  })
+  list(covered = covered, mean = mean, sd = width, flat = flat, evaluate = function(nodes) {
+    own <- mass(nodes)
+    for (i in which(lengths(own) > 0L)) marginal[, i] <- marginal[, i] + .5 * log(2 * pi) + own[[i]]
+    list(mass = own, log_probability = marginal)
+  })
+}
+
+.ordinate_model <- function(fit, likelihood, fixed, nodes) {
   .require_fit(fit)
   model <- fit$model
   if (!inherits(likelihood, "bt_binomial")) .gaussian_check(likelihood)
@@ -121,91 +269,124 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
     .model_stop("Build the likelihood from the design of the fitted model.")
   }
   if (length(model$aliases)) .gaussian_unavailable("Coefficients that share a value have no conditional density here.")
-  if (!is.numeric(weights) || !.valid_ids(names(weights)) || !all(names(weights) %in% ids) || any(!is.finite(weights)) ||
-      !any(weights != 0)) .model_stop("Supply finite weights named by coefficients.")
-  if (!is.numeric(at) || !length(at) || any(!is.finite(at))) .model_stop("Supply finite points.")
-  draws <- as.matrix(fit$population)
-  n <- nrow(draws)
-  given <- .likelihood_draws(likelihood, model$design$matrix, draws, sd, loadings, effects, offset)
-  weight <- stats::setNames(numeric(length(ids)), ids)
-  weight[names(weights)] <- weights
-  target <- names(weight)[weight != 0]
-  single <- if (length(target) == 1L) target
+  n <- length(bt_sample_info(fit$population)$chain)
   if (!is.null(fixed) && (!is.matrix(fixed) || !is.numeric(fixed) || nrow(fixed) != n || !.valid_ids(colnames(fixed)) ||
                           !all(colnames(fixed) %in% ids) || any(!is.finite(fixed)))) {
     .model_stop("Supply one named column per coefficient and one row per draw in 'fixed'.")
   }
+  if (!.draw_integer(nodes, 10L)) .model_stop("Use at least 10 quadrature nodes.")
+  model
+}
+
+# Whether closing these gates changes the multiplier of a coefficient
+.gated_multiplier <- function(model, gates, coefficients) {
+  any(names(model$groups)[model$groups %in% gates] %in% unlist(Filter(is.character, coefficients)))
+}
+
+bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRUE, sd = NULL, loadings = NULL,
+                                 effects = NULL, offset = NULL, fixed = NULL, coefficients = NULL, seed = NULL, nodes = 80L) {
+  model <- .ordinate_model(fit, likelihood, fixed, nodes)
+  ids <- model$design$ids
+  if (!is.numeric(weights) || !.valid_ids(names(weights)) || !all(names(weights) %in% ids) || any(!is.finite(weights)) ||
+      !any(weights != 0)) .model_stop("Supply finite weights named by coefficients.")
+  if (!is.numeric(at) || !length(at) || any(!is.finite(at))) .model_stop("Supply finite points.")
+  if (!isTRUE(conditional) && !isFALSE(conditional)) .model_stop("Set 'conditional' to TRUE or FALSE.")
+  target <- names(weights)[weights != 0]
   if (any(target %in% colnames(fixed))) .gaussian_unavailable("A coefficient that stays at its values has no conditional density.")
-  event <- conditional
-  if (!is.logical(event) || !length(event) %in% c(1L, n) || anyNA(event)) .model_stop("Set 'conditional' to TRUE, FALSE or one event per draw.")
-  if (length(event) == 1L) {
-    groups <- unique(model$groups[target])
-    event <- if (event && all(groups %in% names(model$gates))) rowSums(fit$events[, groups, drop = FALSE]) > 0 else rep(TRUE, n)
+  coefficients <- .ordinate_multipliers(model, coefficients, fixed)
+  groups <- unique(unname(model$groups[target]))
+  gates <- intersect(groups, names(model$gates))
+  if (length(gates) > 6L) .gaussian_unavailable("The conditional density covers contrasts of at most six gated terms.")
+  if (.gated_multiplier(model, gates, coefficients)) {
+    .gaussian_unavailable("A term of this contrast multiplies other coefficients.")
   }
+  if (any(names(model$groups)[model$groups %in% gates] %in% colnames(fixed))) {
+    .gaussian_unavailable("A term of this contrast has coefficients that stay at their values.")
+  }
+  open <- if (length(gates)) as.matrix(expand.grid(rep(list(c(FALSE, TRUE)), length(gates)))) else matrix(NA, 1L, 0L)
+  colnames(open) <- gates
+  event <- if (conditional && length(gates) == length(groups)) rowSums(open) > 0 else rep(TRUE, nrow(open))
+  contrast <- matrix(0, length(ids), nrow(open), dimnames = list(ids, NULL))
+  contrast[target, ] <- weights[target]
+  chain <- bt_sample_info(fit$population)$chain
   .with_seed(seed, function() {
-    prior <- .conditional_priors(model, draws, fit$events, single)
-    prior$theta <- draws[, ids, drop = FALSE]
-    prior$multiplier <- matrix(1, n, length(ids), dimnames = list(NULL, ids))
-    for (id in names(model$modifiers)) {
-      m <- model$modifiers[[id]]
-      prior$multiplier[, id] <- if (is.character(m)) draws[, m] else m
-    }
-    if (!is.null(fixed)) {
-      prior$theta[, colnames(fixed)] <- fixed
-      prior$multiplier[, colnames(fixed)] <- 1
-      prior$precision[, colnames(fixed)] <- NA_real_
-    }
-    # A prior without a representable width is a point.
-    prior$precision[prior$precision == Inf] <- NA_real_
-    # The kernel of a coefficient with another prior is that of a flat one.
-    other <- Filter(function(x) x$id %in% target && any(event[x$rows]), prior$other)
-    if (length(other) && (!length(single) || any(vapply(other, function(x) is.null(x$law), NA)))) {
+    laws <- .configuration_laws(fit, likelihood, open, contrast, if (length(target) == 1L) target, sd, loadings, effects, offset,
+                                fixed, coefficients)
+    if (!all(laws$covered)) {
       .gaussian_unavailable("The conditional density needs normal, t or Laplace priors, or a single coefficient.")
     }
-    for (x in other) prior$precision[x$rows, x$id] <- 0
-    column <- function(x) t(unname(x))
-    law <- .Call(C_bt_gaussian_conditional, given$plan, column(prior$theta), column(prior$multiplier), given$sd, given$loadings,
-                 column(prior$precision), column(prior$precision * prior$mean), prior$joint, matrix(as.double(weight)),
-                 given$effects, given$shift)
-    if (any(!is.finite(law))) .gaussian_unavailable("The data and priors do not determine all coefficients.")
-    chain <- bt_sample_info(fit$population)$chain
-    rows <- which(event & law[2L, ] > 0)
-    if (!length(rows)) .gaussian_unavailable("No draws include these coefficients.")
-    direct <- seq_len(n) %in% unlist(lapply(other, `[[`, "rows"))
-    out <- bt_ordinate(drop(prior$theta %*% weight)[rows], at, gaussian = t(law)[rows, , drop = FALSE], chain = chain[rows], ids = rows,
-                       control = list(samples = Inf), direct = direct[rows],
-                       inverse = if (length(other)) .single_ordinate(other, weight[[target]], law, rows, nodes),
-                       population = if (length(rows) < sum(event)) list(chain = chain[event], active = law[2L, event] > 0))
-    out$event <- mean(event)
-    out
+    density <- function(i, value, mass) {
+      if (is.null(mass)) return(ifelse(laws$sd[, i] > 0, stats::dnorm(value, laws$mean[, i], laws$sd[, i]), 0))
+      own <- laws$flat[[i]]
+      z <- value / own$weight
+      exp(bt_log_density(own$law, z) + stats::dnorm(z, laws$mean[, i] / own$weight, laws$sd[, i] / abs(own$weight), log = TRUE) -
+            mass) / abs(own$weight)
+    }
+    estimate <- function(nodes) {
+      now <- laws$evaluate(nodes)
+      log_p <- now$log_probability
+      top <- log_p[cbind(seq_len(nrow(log_p)), max.col(replace(log_p, is.nan(log_p), -Inf), ties.method = "first"))]
+      if (any(!is.finite(top))) .ordinate_error("The prior of this coefficient excludes the values that the data support.")
+      p <- exp(log_p - top)
+      p <- p / rowSums(p)
+      height <- vapply(at, function(value) {
+        rowSums(do.call(cbind, lapply(which(event), function(i) p[, i] * ifelse(p[, i] > 0, density(i, value, now$mass[[i]]), 0))))
+      }, numeric(nrow(p)))
+      list(height = matrix(height, nrow(p)), share = rowSums(p[, event, drop = FALSE]))
+    }
+    now <- estimate(nodes)
+    value <- colMeans(now$height) / mean(now$share)
+    change <- numeric(length(at))
+    if (any(lengths(laws$flat) > 0L)) {
+      half <- estimate(max(nodes %/% 2L, 10L))
+      change <- abs(colMeans(half$height) / mean(half$share) / value - 1)
+    }
+    list(at = at, values = value,
+         relative_mcse = vapply(seq_along(at), function(j) {
+           if (value[j] > 0) bt_mean_mcse(now$height[, j] / mean(now$height[, j]) - now$share / mean(now$share), chain) else NA_real_
+         }, 0),
+         max_weight_share = apply(now$height, 2L, max) / colSums(now$height),
+         quadrature_relative_change = change, event = mean(now$share), draws = nrow(now$height))
   })
 }
 
-# Normalized density of w x for draws in which the prior of x multiplies a
-# Normal kernel of w x, on the scale of 'inverse' in bt_ordinate().
-.single_ordinate <- function(other, w, law, rows, nodes) {
-  center <- law[1L, ] / w
-  width <- law[2L, ] / abs(w)
-  log_mass <- error <- numeric(length(center))
-  for (x in other) {
-    use <- intersect(x$rows, rows)
-    if (!length(use)) next
-    breaks <- if (x$law$distribution == "laplace") x$law$parameters[[1L]]
-    rule <- function(nodes) bt_smoothed_density(x$law, center[use], width[use], nodes, breaks)
-    fine <- rule(nodes)
-    if (any(!is.finite(fine) | fine <= 0)) .gaussian_unavailable("The prior of this coefficient excludes the values that the data support.")
-    log_mass[use] <- log(fine)
-    error[use] <- abs(rule(max(nodes %/% 2L, 10L)) / fine - 1)
+bt_gaussian_inclusion <- function(fit, likelihood, sd = NULL, loadings = NULL, effects = NULL, offset = NULL,
+                                  fixed = NULL, coefficients = NULL, seed = NULL, nodes = 40L) {
+  model <- .ordinate_model(fit, likelihood, fixed, nodes)
+  ids <- model$design$ids
+  coefficients <- .ordinate_multipliers(model, coefficients, fixed)
+  members <- split(ids, factor(model$groups[ids], unique(model$groups[ids])))
+  members <- members[names(members) %in% names(model$gates)]
+  members <- members[!vapply(members, function(x) any(x %in% colnames(fixed)), NA)]
+  members <- members[!vapply(names(members), .gated_multiplier, NA, model = model, coefficients = coefficients)]
+  gates <- names(members)
+  out <- data.frame(gate = character(), log_odds = numeric(), relative_mcse = numeric(), max_weight_share = numeric())
+  if (!length(gates)) return(out)
+  open <- matrix(NA, 2L * length(gates), length(gates), dimnames = list(NULL, gates))
+  contrast <- matrix(0, length(ids), nrow(open), dimnames = list(ids, NULL))
+  single <- unlist(members[lengths(members) == 1L], use.names = FALSE)
+  for (j in seq_along(gates)) {
+    open[2L * j - 1:0, j] <- c(FALSE, TRUE)
+    if (length(members[[j]]) == 1L) contrast[members[[j]], 2L * j - 1:0] <- 1
   }
-  function(selected, value) {
-    own <- rows[selected]
-    log_density <- rep(NA_real_, length(own))
-    for (x in other) {
-      j <- which(own %in% x$rows)
-      z <- value[j] / w
-      log_density[j] <- bt_log_density(x$law, z) + stats::dnorm(z, center[own[j]], width[own[j]], log = TRUE) -
-        log_mass[own[j]] - log(abs(w))
-    }
-    list(value = value, log_jacobian = numeric(length(own)), log_density = log_density, quadrature_error = error[own])
-  }
+  chain <- bt_sample_info(fit$population)$chain
+  .with_seed(seed, function() {
+    laws <- .configuration_laws(fit, likelihood, open, contrast, single, sd, loadings, effects, offset, fixed, coefficients)
+    if (!any(laws$covered)) return(out)
+    log_p <- laws$evaluate(nodes)$log_probability
+    position <- cumsum(laws$covered)
+    mean_log <- function(x) max(x) + log(mean(exp(x - max(x))))
+    rows <- lapply(which(laws$covered[2L * seq_along(gates) - 1L] & laws$covered[2L * seq_along(gates)]), function(j) {
+      ratio <- log_p[, position[2L * j]] - log_p[, position[2L * j - 1L]]
+      if (anyNA(ratio)) .ordinate_error("The marginal likelihoods of a term are not representable.")
+      on <- stats::plogis(ratio, log.p = TRUE)
+      off <- stats::plogis(-ratio, log.p = TRUE)
+      on <- list(x = on, mean = mean_log(on))
+      off <- list(x = off, mean = mean_log(off))
+      share <- lapply(list(on, off), function(side) exp(side$x - side$mean))
+      data.frame(gate = gates[j], log_odds = on$mean - off$mean, relative_mcse = bt_mean_mcse(share[[1L]] - share[[2L]], chain),
+                 max_weight_share = max(unlist(share)) / length(ratio))
+    })
+    do.call(rbind, c(list(out), rows))
+  })
 }

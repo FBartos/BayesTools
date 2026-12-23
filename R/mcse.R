@@ -26,16 +26,21 @@
   sum(weights * (vapply(traces, mean, 0) - average)^2) / (k - 1L)
 }
 
+.chain_labels <- function(chain, n) {
+  if (is.null(chain)) return(rep.int(1L, n))
+  if (!is.null(dim(chain)) || length(chain) != n || anyNA(chain) ||
+      !(is.numeric(chain) && all(is.finite(chain)) ||
+        (is.factor(chain) || is.character(chain)) && all(nzchar(as.character(chain))))) {
+    .draw_error("Supply one chain identifier for each draw.")
+  }
+  chain
+}
+
 bt_mean_mcse <- function(x, chain = NULL) {
   if (!is.numeric(x) || !is.null(dim(x)) || !length(x) || any(!is.finite(x))) {
     .draw_error("Supply finite numeric scores in draw order.")
   }
-  if (is.null(chain)) chain <- rep.int(1L, length(x))
-  if (!is.null(dim(chain)) || length(chain) != length(x) || anyNA(chain) ||
-      !(is.numeric(chain) && all(is.finite(chain)) ||
-        (is.factor(chain) || is.character(chain)) && all(nzchar(as.character(chain))))) {
-    .draw_error("Supply one chain identifier for each score.")
-  }
+  chain <- .chain_labels(chain, length(x))
   scale <- max(abs(x))
   if (scale > 0) x <- x / scale
   traces <- split(x, match(chain, unique(chain)))
@@ -48,8 +53,7 @@ bt_mean_mcse <- function(x, chain = NULL) {
 # missing or constant values, or with few draws per chain, has none.
 bt_chain_stats <- function(draws, chain = NULL) {
   if (!is.matrix(draws) || !is.numeric(draws) && !is.logical(draws)) .draw_error("Supply a numeric matrix of draws.")
-  if (is.null(chain)) chain <- rep.int(1L, nrow(draws))
-  if (length(chain) != nrow(draws) || anyNA(chain)) .draw_error("Supply one chain identifier for each draw.")
+  chain <- .chain_labels(chain, nrow(draws))
   rows <- split(seq_len(nrow(draws)), match(chain, unique(chain)))
   if (length(unique(lengths(rows))) > 1L) .draw_error("Supply chains of the same length.")
   n <- if (length(rows)) length(rows[[1L]]) else 0L

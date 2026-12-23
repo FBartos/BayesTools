@@ -155,6 +155,7 @@ test_that("a budget declaration must match the model", {
   expect_error(declare(units = change(2, map = diag(3))), "Map", class = bad)
   expect_error(declare(units = change(1, random = "other")), class = bad)
   expect_error(declare(sd = "tau"), class = bad)
+  expect_error(declare(units = change(3, rows = list(g = 2))), "one SD", class = bad)
   expect_error(declare(coefficients = stats::setNames(list(1), case$ids[2L])), class = bad)
   expect_error(declare(coefficients = stats::setNames(list("other"), case$ids[1L])), class = bad)
   expect_error(bt_gaussian_sampler(case$model, budget = list(r2 = "r")), class = bad)
@@ -164,7 +165,9 @@ test_that("a budget declaration must match the model", {
   run <- function(units) bt_fit(case$model, chains = 1, sample = 10, burnin = 0, adapt = 0, seed = 1, silent = TRUE,
                                 samplers = list(gaussian = declare(units)))
   expect_error(run(change(1, map = 2 * case$map$x)), "does not match its coefficients")
-  expect_error(run(change(3, rows = list(g = 2))), "does not own")
+  units <- change(3, rows = list(g = 2))
+  units[[1L]]$rows <- list(g = 1)
+  expect_error(run(units), "does not own")
 })
 
 test_that("budget updates sample wide and concentrated priors without data", {
@@ -244,13 +247,42 @@ test_that("SDs of random effects with their own priors join the sampler", {
   expect_false("sigma" %in% bt_gaussian_sampler(model, loadings = loadings[-2], sd = "sigma", program = program)$nodes)
   expect_identical(program$define("2 * sigma"), "value1")
   expect_true(.program_depends(program, c("s1", "s2 * value1"), "sigma"))
-  expect_false(.program_depends(program, "s1", "sigma"))
+  expect_false(.program_depends(program, "s1", "sigma", "s1"))
+  # A name without a declaration can depend on anything.
+  expect_true(.program_depends(program, "s1", "sigma"))
   skip_if_not_installed("rjags")
   expect_same_posterior(model, joint)
   # A wrong description of the loadings stops the fit.
   loadings$s3$multiplier <- 1
   expect_error(bt_fit(model, chains = 1, sample = 10, burnin = 0, adapt = 0, seed = 1, silent = TRUE,
                       samplers = list(gaussian = bt_gaussian_sampler(model, loadings = loadings, sd = "sigma"))), "joint sampler")
+})
+
+test_that("a residual SD that the sampler cannot draw stays separate or is refused", {
+  set.seed(4)
+  d <- data.frame(x = stats::rnorm(40), g = rep(1:8, 5))
+  design <- bt_design(~ x, d)
+  likelihood <- bt_gaussian(design, d$x + stats::rnorm(40), random = list(g = list(Z = matrix(1, 40), group = d$g)))
+  normal <- stats::setNames(rep(list(prior("normal", list(0, 1))), 2), design$ids)
+  p <- bt_program(c(normal, list(sigma = prior("lognormal", list(0, .5)))))
+  twice <- p$define("2 * sigma")
+  precision <- p$define("pow(sigma,-2)")
+  model <- function(sd = "sigma", nulls = list(), code = character(), tau = "0.5") {
+    bt_regression(design, c(bt_program_code(p), code), list(), p$priors, nulls,
+                  gaussian = list(likelihood = likelihood, sd = sd, loadings = list(g = matrix(tau))))
+  }
+  bad <- "BayesTools_sampler_declaration_error"
+  # Another function of the parameter is the residual SD.
+  expect_error(bt_gaussian_sampler(model(twice), sd = "sigma"), "another quantity", class = bad)
+  expect_identical(bt_gaussian_sampler(model(twice), sd = "sigma", program = p)$plan$sd, 0L)
+  # The prior of another node depends on it.
+  own <- model(code = paste0("tau ~ dnorm(0,", precision, ") T(0,)"), tau = "tau")
+  expect_identical(bt_gaussian_sampler(own, sd = "sigma", program = p)$plan$sd, 0L)
+  # A gate chooses between two priors.
+  p$priors$sigma$weight <- .5
+  gated <- model(nulls = list(sigma = prior("point", list(1), prior_weights = .5)))
+  expect_error(bt_gaussian_sampler(gated, sd = "sigma"), class = bad)
+  expect_identical(bt_gaussian_sampler(gated, sd = "sigma", program = p)$plan$sd, 0L)
 })
 
 test_that("a correlation joins the residual SD and the SDs of its block", {
@@ -296,11 +328,13 @@ test_that("a correlation joins the residual SD and the SDs of its block", {
   height <- -7 * log(a * b) - log1p(xx * at$s^2 / 4) / 2 - (sum2(y)[1] / a + sum2(y)[2] / b - xy * center) / 2 +
     stats::dnorm(log(at$s), 0, .5, log = TRUE) + ifelse(at$t > 0, stats::dnorm(at$t, log = TRUE) + log(2 * 5 / 120), 0)
   weight <- exp(height - max(height))
-  for (gated in c(TRUE, FALSE)) {
+  for (scale in c("cor", "fisher_z", "logit")) {
+    gated <- scale == "cor"
     fit <- if (gated) bt_fit(model, chains = 2, sample = 20000, burnin = 500, adapt = 500, seed = 4, silent = TRUE,
                              samplers = list(gates = TRUE, blocks = TRUE, gaussian = joint)) else {
-      # The coordinate of this correlation is its Fisher transformation.
-      always <- build(list(), .correlation_law(prior("normal", list(0, .7)), "fisher_z", -1))
+      # The coordinate of this correlation is its Fisher transformation, or
+      # the logit of (1 + r) / 2, which is twice as large.
+      always <- build(list(), .correlation_law(prior("normal", list(0, if (scale == "logit") 1.4 else .7)), scale, -1))
       bt_fit(always, chains = 2, sample = 20000, burnin = 500, adapt = 500, seed = 4, silent = TRUE,
              samplers = list(blocks = TRUE, gaussian = declare(sd = "sigma", correlations = c(rho = "g"), of = always)))
     }

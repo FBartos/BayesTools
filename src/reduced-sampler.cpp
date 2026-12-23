@@ -844,6 +844,7 @@ struct ReducedSampler final : jags::Sampler {
       node->setValue(&value, 1, chain);
       for (jags::DeterministicNode* child : paths[at]) child->deterministicSample(chain);
       budget.loading.read(chain, graph);
+      if (!std::all_of(graph.begin(), graph.end(), [](double v) { return std::isfinite(v); })) return -budget::kInf;
       const Vec norm = norms(graph);
       each([&](std::size_t i, std::size_t c, std::size_t j) { factor[j] = norm[i] > 0. ? graph[c]/norm[i] : 0.; });
       return node->logDensity(chain, jags::PDF_PRIOR);

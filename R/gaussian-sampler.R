@@ -65,6 +65,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   sd_at <- 0L
   sd_power <- 1
   if (!is.null(program) && !is.null(sd) && !.sampler_direct_sd(model, sd)) sd <- NULL
+  if (!is.null(sd) && !identical(sd, model$reduced$sd)) fail("The residual SD of the likelihood is another quantity.")
   if (!is.null(sd)) {
     # An inverse gamma or inverse chi SD is a function of its precision.
     law <- if (is.character(sd) && length(sd) == 1L) model$priors[[sd]]
@@ -73,13 +74,16 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
       sd_power <- .sampler_power(law)
     } else sd_at <- group$claim(sd)$at
   }
+  if (anyDuplicated(unlist(lapply(c(variance$units, spreads), `[[`, "loadings")))) {
+    fail("Give each row of a covariance factor one SD.")
+  }
   blocks <- .sampler_correlations(model, correlations, variance$units, spreads, sd_at > 0L, group, fail)
-  accepted <- c(setdiff(normal$ids, model$design$ids[owned]), model$design$ids[direct$column])
+  accepted <- c(setdiff(normal$ids, vapply(variance$cells, `[[`, "", "id")), model$design$ids[direct$column])
   if (!is.null(program) && sd_at > 0L) {
     scaled <- unlist(lapply(c(variance$units, spreads), `[[`, "loadings"))
     other <- c(model$reduced$coefficients[!model$design$ids %in% c(accepted, model$design$ids[owned])],
                model$reduced$loadings[!seq_along(model$reduced$loadings) %in% scaled])
-    if (.program_depends(program, other, sd)) return(bt_gaussian_sampler(model, coefficients, loadings, budget, NULL, sweeps, correlations))
+    if (.program_depends(program, other, sd, c(names(model$priors), unlist(model$bindings, use.names = FALSE)))) return(bt_gaussian_sampler(model, coefficients, loadings, budget, NULL, sweeps, correlations))
   }
   # The weights of a binomial likelihood come last.
   if (!length(group$nodes)) {
@@ -98,6 +102,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 
 # Whether a residual SD has a prior that the joint sampler covers
 .sampler_direct_sd <- function(model, sd) {
+  if (!identical(sd, model$reduced$sd) || sd %in% names(model$nulls)) return(FALSE)
   isTRUE(model$priors[[sd]]$distribution %in% c("invgamma", "invchi")) || any(vapply(model$sites, function(s) identical(s$id, sd), NA))
 }
 

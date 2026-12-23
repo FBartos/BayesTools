@@ -56,12 +56,13 @@ bt_program <- function(priors = list()) {
   p
 }
 
-# Whether any of the expressions 'x' involves the coordinate 'id'
-.program_depends <- function(program, x, id) {
+# Whether any of the expressions 'x' may involve the coordinate 'id'. A name
+# that is neither in the program nor 'known' can depend on anything.
+.program_depends <- function(program, x, id, known = character()) {
   names <- unique(unlist(lapply(x, function(value) all.vars(str2lang(value)))))
   seen <- character()
   while (length(names)) {
-    if (id %in% names) return(TRUE)
+    if (id %in% names || !all(names %in% c(names(program$priors), names(program$expressions), known))) return(TRUE)
     seen <- c(seen, names)
     names <- setdiff(unique(unlist(lapply(program$expressions[intersect(names, names(program$expressions))], all.vars))), seen)
   }

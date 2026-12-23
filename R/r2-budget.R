@@ -237,6 +237,9 @@ bt_r2_sampler <- function(model, budget, rows = NULL, scale = 1) {
   }
   if (!all(vapply(c(budget$total, unname(budget$splits)), direct, NA))) return(NULL)
   leaves <- budget$leaves
+  if (is.null(rows) && anyDuplicated(leaves$block[!is.na(leaves$block) & !leaves$empty])) {
+    .model_stop("State the rows of a covariance factor that several terms share.", "BayesTools_sampler_declaration_error")
+  }
   units <- lapply(seq_along(budget$owner), function(part) {
     unit <- budget$owner[part]
     fixed <- which(leaves$unit == unit & is.na(leaves$block) & !leaves$empty)
@@ -295,21 +298,26 @@ bt_r2_draws <- function(budget, values, events) {
     out[whole == 0] <- NA
     out
   }
-  sums <- function(units, index = TRUE) {
-    vapply(units, function(unit) rowSums(variance[, index & leaves$unit == unit, drop = FALSE]), explained)
+  by_name <- function(units, value) {
+    matrix(unlist(lapply(units, value)), nrow(states), length(units), dimnames = list(NULL, units))
   }
-  units <- budget$units[budget$units %in% leaves$unit[leaves$probability > 0]]
+  sums <- function(units, index = TRUE) {
+    by_name(units, function(unit) rowSums(variance[, index & leaves$unit == unit, drop = FALSE]))
+  }
+  possible <- leaves$probability > 0
+  units <- budget$units[budget$units %in% leaves$unit[possible]]
   by_unit <- sums(units)
   # Units with a fixed and a random part, and leaves that share a random part
-  split <- intersect(names(budget$splits), units)
-  several <- !fixed & leaves$unit %in% leaves$unit[!fixed][duplicated(leaves$unit[!fixed])]
+  split <- intersect(names(budget$splits), intersect(leaves$unit[possible & fixed], leaves$unit[possible & !fixed]))
+  random <- leaves$unit[possible & !fixed]
+  several <- possible & !fixed & leaves$unit %in% random[duplicated(random)]
   weights <- if (any(several)) ratio(variance[, several, drop = FALSE], sums(leaves$unit[several], !fixed))
   if (any(several)) colnames(weights) <- paste0(leaves$unit, ": ", leaves$block)[several]
   list(total = explained / (1 + explained),
        fixed = if (any(fixed)) rowSums(variance[, fixed, drop = FALSE]) / (1 + explained),
        variance = variance,
        shares = by_unit / ifelse(explained > 0, explained, 1),
-       included = vapply(units, function(unit) rowSums(states[, leaves$unit == unit, drop = FALSE]) > 0, logical(nrow(states))),
+       included = by_name(units, function(unit) rowSums(states[, leaves$unit == unit, drop = FALSE]) > 0),
        fixed_share = if (length(split)) ratio(sums(split, fixed), by_unit[, split, drop = FALSE]),
        weights = weights)
 }

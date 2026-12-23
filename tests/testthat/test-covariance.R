@@ -57,7 +57,9 @@ test_that("the correlation factor of a program reproduces the correlations", {
   unit <- list(list(columns = c(2L, 4L), label = "f", cells = c("b", "d"), weights = diag(2)))
   plans <- list(us = bt_covariance(Z, groups, "us", prior_lkj(2)), unit = bt_covariance(Z, groups, "us", units = unit),
                 cs = bt_covariance(Z, groups, "cs"), ar = bt_covariance(Z, groups, "ar"),
-                car = bt_covariance(Z, groups, "car", index = c(1, 2, 4, 7)), diag = bt_covariance(Z, groups, "diag"))
+                car = bt_covariance(Z, groups, "car", index = c(1, 2, 4, 7)), diag = bt_covariance(Z, groups, "diag"),
+                hcs = bt_covariance(Z, groups, "hcs", prior("normal", list(0, .3)), cor_scale = "logit"),
+                har = bt_covariance(Z, groups, "har", prior("normal", list(0, .5)), cor_scale = "fisher_z"))
   for (type in names(plans)) {
     plan <- plans[[type]]
     p <- bt_program()
@@ -78,4 +80,19 @@ test_that("the correlation factor of a program reproduces the correlations", {
     expect_true(all(diag(L) > 0))
   }
   expect_error(bt_correlation_factor(list(), plans$us, "a"), "Supply a program")
+  # A factor of a structured matrix exists at every correlation that rounds
+  # to a bound, and gives the covariance there.
+  index <- c(0, .5, 2, 3)
+  target <- list(cs = function(r) `diag<-`(matrix(r, 4, 4), 1), ar = function(r) r^abs(outer(1:4, 1:4, "-")),
+                 car = function(r) r^abs(outer(index, index, "-")))
+  for (type in names(target)) {
+    p <- bt_program()
+    plan <- bt_covariance(matrix(1, 1, 4), matrix(1), type, labels = letters[1:4], index = if (type == "car") index)
+    factor <- bt_correlation_factor(p, plan, "a")
+    for (r in c(switch(type, cs = -1 / 3, ar = -1, car = 0), .4, 1 - 1e-15, 1)) {
+      values <- bt_program_values(p, matrix(r, 1, dimnames = list(NULL, "acorrelation")))
+      L <- matrix(vapply(factor, function(id) if (id == "0") 0 else values[[id]], 0), 4)
+      expect_lt(max(abs(tcrossprod(L) - target[[type]](r))), 1e-14, label = paste(type, r))
+    }
+  }
 })

@@ -2,50 +2,63 @@
 # hypothesis from posterior draws.
 
 bt_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
+  exp(.log_smoothed_density(prior, at, sd, nodes, breaks))
+}
+
+# A Gauss-Legendre rule on panels that resolve the window and a declared
+# prior. The mass can lie between the two, or at a bound of the support, from
+# where the window decays like an exponential function.
+.log_smoothed_density <- function(prior, at, sd, nodes = 40L, breaks = NULL) {
   declared <- inherits(prior, "bt_law")
   if (!declared && !is.function(prior)) .ordinate_error("Supply a prior or a function that returns its density.")
   if (!is.numeric(at) || !length(at) || any(!is.finite(at)) || !is.numeric(sd) || !length(sd) %in% c(1L, length(at)) ||
       any(!is.finite(sd) | sd <= 0) || (length(breaks) && (!is.numeric(breaks) || any(!is.finite(breaks))))) {
     .ordinate_error("Supply finite points and breaks and positive SDs of the window.")
   }
-  rule <- bt_gl_rule(nodes)
+  if (!.draw_integer(nodes, 1L)) .ordinate_error("Supply a positive number of quadrature nodes.")
+  # Panels at a break have all nodes, the others a fifth of them.
+  rules <- lapply(c(max(5L, as.integer(nodes) %/% 5L), nodes), bt_gl_rule)
   sd <- rep_len(sd, length(at))
-  value <- numeric(length(at))
-  # Integrate over the narrower factor: the window, or the prior quantiles.
-  narrow <- if (declared) sd <= diff(bt_quantile(prior, c(.25, .75))) / 2 else rep(TRUE, length(at))
-  if (any(!narrow)) {
-    points <- bt_quantile(prior, rule$x)
-    kernel <- stats::dnorm(outer(at[!narrow], points, `-`) / sd[!narrow]) / sd[!narrow]
-    value[!narrow] <- drop(kernel %*% rule$w)
+  density <- if (declared) function(x) exp(bt_log_density(prior, x)) else prior
+  ends <- sort(unique(c(if (declared) c(prior$lower, prior$upper) else c(-Inf, Inf), breaks)))
+  center <- pmin(pmax(at, ends[1L]), ends[length(ends)])
+  width <- sd^2 / (sd + abs(at - center))
+  steps <- if (declared) c(2, 5, 9, 15, 25) else c(2, 5, 8)
+  window <- center + outer(width, c(-rev(steps), steps))
+  ends <- ends[is.finite(ends)]
+  fixed <- c(ends, ends[-1L] - diff(ends) / 2)
+  if (declared) {
+    tail <- c(1e-10, 1e-6, 1e-3, .02, .15)
+    fixed <- c(fixed, bt_quantile(prior, c(tail, .5, 1 - tail)))
   }
-  if (any(narrow)) {
-    density <- if (declared) function(x) exp(bt_log_density(prior, x)) else prior
-    center <- at[narrow]
-    width <- sd[narrow]
-    ends <- sort(unique(c(if (declared) c(prior$lower, prior$upper) else c(-Inf, Inf), breaks)))
-    total <- numeric(length(center))
-    for (j in seq_len(length(ends) - 1L)) {
-      from <- pmax(center - 8 * width, ends[j])
-      to <- pmin(center + 8 * width, ends[j + 1L])
-      open <- to > from
-      if (!any(open)) next
-      half <- (to - from)[open] / 2
+  edges <- cbind(window, matrix(fixed, length(at), length(fixed), byrow = TRUE))
+  edges <- if (declared) pmin(pmax(edges, prior$lower), prior$upper) else
+    pmin(pmax(edges, window[, 1L]), window[, ncol(window)])
+  edges <- matrix(edges[order(row(edges), edges)], length(at), byrow = TRUE)
+  total <- numeric(length(at))
+  for (j in seq_len(ncol(edges) - 1L)) {
+    wide <- edges[, j + 1L] > edges[, j]
+    touches <- edges[, j] %in% ends | edges[, j + 1L] %in% ends
+    for (side in 1:2) {
+      open <- which(wide & touches == (side == 2L))
+      if (!length(open)) next
+      rule <- rules[[side]]
+      from <- edges[open, j]
+      to <- edges[open, j + 1L]
       # A prior density can have an integrable pole at a break. The fourth
       # power removes it and leaves the smooth part easy to integrate.
-      for (side in c(1, -1)) {
-        end <- (if (side > 0) from else to)[open]
-        power <- ifelse(end == ends[if (side > 0) j else j + 1L], 4, 1)
-        t <- outer(power, rule$x, function(p, x) x^p)
-        points <- end + side * half * t
-        height <- matrix(density(as.vector(points)), nrow(points)) * stats::dnorm((points - center[open]) / width[open])
-        height[points == end] <- 0   # points that round to a pole
-        height <- height * power * outer(power - 1, rule$x, function(p, x) x^p)
-        total[open] <- total[open] + half / width[open] * drop(height %*% rule$w)
-      }
+      power <- if (side == 2L) 4 else 1
+      right <- to %in% ends
+      end <- ifelse(right, to, from)
+      points <- end + ifelse(right, -1, 1) * outer(to - from, rule$x^power)
+      c0 <- center[open]
+      height <- matrix(density(as.vector(points)), nrow(points)) *
+        exp(-(points - c0) * (points + c0 - 2 * at[open]) / (2 * sd[open]^2))
+      height[points == end] <- 0   # points that round to a pole
+      total[open] <- total[open] + (to - from) * drop(height %*% (rule$w * power * rule$x^(power - 1)))
     }
-    value[narrow] <- total
   }
-  value
+  log(total) + stats::dnorm(center, at, sd, log = TRUE)
 }
 
 # The posterior draws inherit every cusp of the prior at the null. The KDE
