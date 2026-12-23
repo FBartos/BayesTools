@@ -147,6 +147,7 @@ export(bt_gate_draws)
 export(bt_gate_dilution)
 export(bt_gate)
 export(bt_summary)
+export(bt_model_space)
 export(bt_model_weights)
 
 export(bt_initial)

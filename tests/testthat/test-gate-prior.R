@@ -117,6 +117,31 @@ test_that("dilution is the determinant of the correlations of the included terms
                class = "BayesTools_gate_prior_unavailable")
 })
 
+test_that("a model space counts the models of the draws", {
+  joint <- bt_gate_prior(c(x = .5, z = .4, all = .6), total = "all")
+  model <- list(inclusion = c(x = .5, z = .4, all = .6, w = .25), gate_prior = joint)
+  states <- rbind(c(1, 0, 1, 0), c(1, 0, 1, 0), c(1, 1, 0, 0), c(0, 1, 0, 0), c(1, 1, 1, 0), c(1, 0, 1, 0), c(0, 0, 0, 0), c(0, 1, 1, 0)) == 1
+  colnames(states) <- names(model$inclusion)
+  space <- .model_space(model, states)
+  # A closed total closes x and z.
+  expect_identical(rowSums(space$states), c(2, 2, 0, 0, 3, 2, 0, 2))
+  expect_equal(space$gates$prior_prob, c(.3, .24, .6, .25))
+  expect_equal(space$gates$post_prob, c(.5, .25, .625, 0))
+  # Without a visit, the odds are at most one to the number of other draws.
+  expect_equal(space$gates$inclusion_BF, c(1 * .7 / .3, 1 / 3 * .76 / .24, 5 / 3 * .4 / .6, 1 / 7 * 3))
+  expect_identical(unname(space$included), rbind(rep(FALSE, 4), c(TRUE, FALSE, TRUE, FALSE), c(FALSE, TRUE, TRUE, FALSE), c(TRUE, TRUE, TRUE, FALSE)))
+  prior <- .75 * c(.4, .6 * .5 * .6, .6 * .5 * .4, .6 * .5 * .4)
+  expect_equal(space$models$prior_prob, prior)
+  expect_equal(space$models$post_prob, c(3, 3, 1, 1) / 8)
+  expect_equal(space$models$inclusion_BF, c(3 / 5, 3 / 5, 1 / 7, 1 / 7) * (1 - prior) / prior)
+  # Four sets of x and z with the total, one without it, with and without w
+  expect_equal(space$n_models, 10)
+  space <- .model_space(list(inclusion = c(w = .25)), states[, "w", drop = FALSE])
+  expect_equal(space$models$prior_prob, .75)
+  expect_equal(space$n_models, 2)
+  expect_error(bt_model_space(1), class = "bt_error")
+})
+
 test_that("models with a shared inclusion rate agree with enumeration", {
   skip_if_not_installed("rjags")
   set.seed(4)
