@@ -37,15 +37,17 @@ its observations:
 Windle, 2013). Shapes up to four use exact draws for every whole unit. Larger
 shapes use a sum of Gamma variables with the mean and variance of the exact
 distribution, or an inverse Gaussian variable for large linear predictors.
-Their skewness, and that of a fraction of a unit, is within
-\eqn{3 \times 10^{-4}}{3e-4} of the exact one.
+The skewness of the sum, and of a fraction of a unit, is within
+\eqn{3 \times 10^{-4}}{3e-4} of the exact one, and the variance of the inverse
+Gaussian variable has a relative error below that.
 \item probit: the sum of the latent Normal responses of the trials (Albert and
 Chib, 1993), or a Gamma variable with its first three moments for more than
 100 trials with the same outcome.
 \item Poisson: the times of two arrivals of a Poisson process, whose logarithms
 have a normal mixture as their error (Fruehwirth-Schnatter et al., 2009). The
-mixture is the only approximation. It is accurate for a process whose number
-of arrivals is close to its mean. The sampler therefore uses that
+mixture is the only approximation. It changes the expected score of an
+observation by less than \eqn{3 \times 10^{-4}}{3e-4} of its standard deviation, for a
+process whose number of arrivals is close to its mean. The sampler therefore uses that
 \eqn{\exp(y\eta - e^\eta)}{exp(y eta - exp(eta))} is the likelihood of any other
 count \eqn{c} times \eqn{\exp((y - c)\eta)}{exp((y - c) eta)}, and chooses
 \eqn{c} close to the mean of the observation, also when the model fits the

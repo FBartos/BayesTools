@@ -33,24 +33,44 @@ test_that("a small fraction of a Polya-Gamma shape keeps the law of the rest", {
   }
 })
 
-test_that("normal mixtures have the density of log-gamma variables", {
-  for (nu in c(1:29, 30, 31, 45, 77, 300, 2500, 1e5, 1e6, 1e8)) {
-    law <- .Call(BayesTools:::C_bt_log_gamma_mixture, nu)
-    law <- law[, !is.na(law[1L, ])]
-    sd <- sqrt(trigamma(nu))
-    z <- seq(-9, 22, .01)
-    e <- -digamma(nu) + sd * z
-    log_density <- -nu * e - exp(-e) - lgamma(nu)
-    parts <- vapply(seq_len(ncol(law)), function(j) law[1L, j] - .5 * log(2 * pi) - .5 * law[3L, j] * (e - law[2L, j])^2, e)
-    slope <- rowSums(exp(parts) * -rep(law[3L, ], each = length(e)) * outer(e, law[2L, ], "-")) / rowSums(exp(parts))
-    p <- exp(log_density) * sd * .01
-    use <- p > 1e-13
-    ratio <- log(rowSums(exp(parts))) - log_density
-    expect_lt(sqrt(sum((p * ratio^2)[use])), .0013)
-    # The expected score at the true location, relative to the information nu,
-    # is the first-order shift of the predictor.
-    expect_lt(abs(sum((p * slope)[use])) / nu, 3e-5)
+test_that("latent arrivals have the expected score of a Poisson count", {
+  # A process with the count c and the log mean x has its last arrival at
+  # exp(-A/c) and the next one a time B/exp(x) after one, for exponential A and
+  # B. The normal mixtures replace the scores of both.
+  v <- seq(-34, 4, .08)
+  time <- exp(v)
+  p <- .08 * exp(v - time)
+  score <- function(law, e) {
+    d <- outer(e, law[2L, ], "-")
+    height <- rep(law[1L, ], each = length(e)) - .5 * rep(law[3L, ], each = length(e)) * d^2
+    weight <- exp(height - do.call(pmax, as.data.frame(height)))
+    rowSums(weight * d * rep(law[3L, ], each = length(e))) / rowSums(weight)
   }
+  law <- function(count) {
+    out <- .Call(BayesTools:::C_bt_log_gamma_mixture, count)
+    out[, !is.na(out[1L, ])]
+  }
+  following <- law(0)
+  error <- function(count, x) {
+    if (count == 0) return(sum(p * score(following, -log(1 + time / exp(x)) - x)) + exp(x))
+    use <- which(p > 1e-10)
+    last <- -expm1(-time[use] / count)
+    rest <- -log(outer(last, time[use] / exp(x), "+")) - x
+    sum(p[use] * score(law(count), time[use] / count - x)) + sum(outer(p[use], p[use]) * score(following, as.vector(rest))) - (count - exp(x))
+  }
+  # Rows with a rare event have to be accurate relative to their small mean.
+  x <- log(c(1e-5, 1e-4, 5e-4, .001, .004, .02, .1, .3, .6, 1, 2, 3.5, 5.6, 7))
+  expect_lt(max(abs(vapply(x, error, 0, count = 0)) / exp(x / 2)), 3e-4)
+  for (count in c(1, 2, 5, 6, 19, 20, 45, 300, 1e5)) {
+    limits <- log(count) + c(if (count < 6) -4 else -3.1, 2.5) / sqrt(count + 1)
+    x <- seq(limits[1L], limits[2L], length.out = 6)
+    expect_lt(max(abs(vapply(x, error, 0, count = count)) / exp(x / 2)), 3e-4, label = paste("error for the count", count))
+  }
+})
+
+test_that("a mean that is not representable is an error", {
+  rows <- latent_rows("poisson", 3)$rows
+  for (x in c(36, 800)) expect_error(.Call(BayesTools:::C_bt_latent_draws, rows, x, 1, 1, 1L), "not representable")
 })
 
 test_that("latent variables reproduce the likelihood of every family", {

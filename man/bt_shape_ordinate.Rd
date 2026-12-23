@@ -19,13 +19,13 @@ observation and one column per draw.}
 \item{prior}{The \code{\link{prior}()} law of the shape.}
 \item{at}{Positive points at which to evaluate the density.}
 \item{sd}{The scale of Student-t errors, one value or one per draw.}
-\item{chain}{The chain of each draw, for the Monte Carlo error.}
+\item{chain}{The chain of each draw, for the Monte Carlo error. By default, all draws are from one chain.}
 \item{max_draws}{The largest number of draws to use. More draws are thinned evenly.}
 }
 \details{
 Given the linear predictor and the scale, the density of the shape is proportional to
 its prior times the likelihood. Gauss-Legendre rules on the log scale, between
-quantiles of the draws and of the prior, integrate this product. Beyond them the
+quantiles of the draws and representable quantiles of the prior, integrate this product. Beyond them the
 likelihood is taken as constant, which holds for large shapes, where the likelihood
 approaches its Poisson or normal limit.
 }

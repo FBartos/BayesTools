@@ -353,7 +353,11 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
     below[inside] <- fine$below
     density[inside] <- fine$density
   }
-  if (quantity == "sd") density <- density * 2 * at / scale^2
+  if (quantity == "sd") {
+    density <- density * 2 * at / scale^2
+    # Half of it is the density of an SD with a random sign.
+    if (any(at == 0)) density[at == 0] <- 2 * .coefficient_at_zero(total, part, 1L, "exact") / scale
+  }
   if (signed) {
     density <- density * abs(at) / scale^2
     below <- ifelse(at > 0, .5 + below / 2, .5 - below / 2)

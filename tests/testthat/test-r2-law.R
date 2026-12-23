@@ -80,6 +80,13 @@ test_that("the density of a coefficient at zero has its limit", {
   expect_identical(small$density, Inf)
   expect_identical(small$below, 0.5)
 
+  # An SD with one share of the order 1/2: with X ~ Beta(1/2, 1/2) and the
+  # odds of a Beta(2, 1) total, the density at zero is 1/2.
+  expect_equal(bt_r2_probability(beta_law(2, 1), 0, list(beta_law(0.5, 0.5)), scale = 2)$density, 0.25, tolerance = 1e-10)
+  expect_equal(bt_r2_probability(beta_law(2, 1), 1e-5, list(beta_law(0.5, 0.5)), scale = 2)$density, 0.25, tolerance = 1e-3)
+  expect_identical(bt_r2_probability(beta_law(2, 1), 0, shares)$density, 0)
+  expect_identical(bt_r2_probability(beta_law(1, 1), 0, list(beta_law(0.4, 2)))$density, Inf)
+
   closed <- bt_r2_probability(beta_law(1, 1), c(-1, 0, 1), list(0), quantity = "coefficient")
   expect_identical(closed$atom, c(0, 1, 0))
   expect_error(bt_r2_probability(beta_law(1, 1), 0.5, quantity = "tau"), class = "bt_ordinate_error")

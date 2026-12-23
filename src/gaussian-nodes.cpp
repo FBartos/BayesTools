@@ -196,7 +196,10 @@ public:
   }
   std::string name() const override { return "BayesTools::LatentRows"; }
   bool isAdaptive() const override { return true; }
-  void adaptOff() override { adapt_ = false; }
+  void adaptOff() override {
+    adapt_ = false;
+    for (auto& own : memories_) own.finish();
+  }
   bool checkAdaptation() const override { return true; }
   void update(unsigned int chain, jags::RNG* rng) override {
     const Rows rows(rows_->value(chain), rows_->length());

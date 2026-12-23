@@ -132,6 +132,17 @@ test_that("bindings of likelihoods with latent variables are checked", {
   expect_error(latent_model(other), "same design", class = bad)
 })
 
+test_that("a shape with a gate is refused", {
+  y <- c(0, 2, 1, 5)
+  design <- bt_design(~ 1, data.frame(y))
+  model <- bt_regression(design, character(), list(),
+    c(stats::setNames(list(prior("normal", list(0, 2))), design$ids), list(shape = prior("point", list(2), prior_weights = .5))),
+    nulls = list(shape = prior("gamma", list(2, 1), prior_weights = .5)),
+    gaussian = list(likelihood = bt_latent_gaussian(design, y, "negbinomial"), effects = character(), shape = "shape",
+      replay = sprintf("for (i in 1:N) { y[i] ~ dnegbin(shape / (shape + exp(%s)), shape) }", design$ids), replay_data = list(y = y)))
+  expect_error(bt_gaussian_sampler(model, stats::setNames(list(1), design$ids)), "shape must have one direct prior", class = "bt_error")
+})
+
 test_that("joint budget updates reproduce the posterior of rare events", {
   skip_if_not_installed("rjags")
   set.seed(35)

@@ -33,6 +33,32 @@ test_that("the density of a shape is its conditional density averaged over the d
                                  at, max_draws = 10L)[c("relative_mcse", "draws")], list(relative_mcse = rep(0, 4), draws = 10L))
 })
 
+test_that("the density of a shape covers priors with extreme quantiles", {
+  y <- c(0, 3, 1, 8, 2, 0, 5, 1)
+  set.seed(2)
+  draws <- exp(stats::rnorm(400, .5, 1))
+  likelihood <- function(shape) vapply(shape, function(a) exp(sum(stats::dnbinom(y, size = a, mu = 2.5, log = TRUE)) + 15), 0)
+  rows <- bt_latent_gaussian(bt_design(~ 1, data.frame(y)), y, "negbinomial")
+  for (law in list(prior("gamma", list(.01, .01)), prior("invgamma", list(.01, .01)))) {
+    out <- bt_shape_ordinate(rows, matrix(log(2.5), 8, 400), draws, law, c(1, 5))
+    height <- function(h) exp(bt_log_density(law, exp(h)) + h) * likelihood(exp(h))
+    breaks <- c(-30, -10, -3, 0, 2, 5, 10, 20)
+    total <- sum(vapply(1:7, function(j) stats::integrate(height, breaks[j], breaks[j + 1L], rel.tol = 1e-10)$value, 0)) +
+      bt_law_probability(law, exp(20))$above * likelihood(1e9)
+    expect_equal(out$ratio, likelihood(c(1, 5)) / total, tolerance = 1e-3)
+    expect_lt(max(out$quadrature_relative_change), .02)
+  }
+})
+
+test_that("the density of a shape needs one scale, or one per draw", {
+  y <- c(0, 3, 1, 8)
+  rows <- bt_latent_gaussian(bt_design(~ 1, data.frame(y)), y, "student")
+  value <- function(...) bt_shape_ordinate(rows, matrix(2, 4, 40), 2 + 1:40, prior("gamma", list(2, .1)), 3, ...)
+  expect_equal(value(sd = 2)$ratio, value(sd = rep(2, 40))$ratio)
+  for (sd in list(NULL, c(1, 2), rep(1, 80), factor(rep(1, 40)))) expect_error(value(sd = sd), "positive 'sd'", class = "bt_error")
+  expect_error(value(sd = 1, chain = rep(1:2, each = 40)), "'chain'", class = "bt_error")
+})
+
 test_that("the likelihood of a shape is accurate for counts and shapes of any size", {
   set.seed(3)
   y <- c(rep(0:3, each = 9), 150, 2e4, 0)

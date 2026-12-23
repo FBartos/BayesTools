@@ -374,16 +374,18 @@ inline std::pair<double, double> row_slopes(Family family, double y, double tria
 // that of m counts c with the log means x - log(m), for any c and m. The normal
 // mixtures are accurate for a count near its mean, so that c follows the mean
 // of a row and not its count, which the model may fit badly. With these limits
-// of the log mean, the expected score of a row has an error below .01 SDs.
+// of the log mean, the expected score of a row with one part has an error below
+// 3e-4 SDs. The error grows with sqrt(m).
 struct Counts {
   double from = 0., to = 0.;             // the values of x to cover
   double low = HUGE_VAL, high = -HUGE_VAL;   // the values covered
-  double seen_low = HUGE_VAL, seen_high = -HUGE_VAL;
+  double seen_low = HUGE_VAL, seen_high = -HUGE_VAL;   // in this window of the adaptation
+  double last_low = HUGE_VAL, last_high = -HUGE_VAL;   // and in the last one
   double count = 0., parts = 1.;
   const log_gamma::Mixture* law = nullptr;
 
   static double lower(double c) { return c > 0. ? std::log(c) - (c < 6. ? 4. : 3.1)/std::sqrt(c + 1.) : -HUGE_VAL; }
-  static double upper(double c) { return c > 0. ? std::log(c) + 2.75/std::sqrt(c + 1.) : std::log(7.); }
+  static double upper(double c) { return c > 0. ? std::log(c) + 2.5/std::sqrt(c + 1.) : std::log(7.); }
   static double margin(double x) { return 1./std::sqrt(std::exp(x) + 1.); }
 
   // The smallest count that covers x: it has the least informative latent
@@ -413,8 +415,8 @@ struct Counts {
 };
 
 // The counts of all rows in one chain. Windows of the adaptation set them to
-// the values of x in the last window. Later they only extend to new values,
-// so that they settle.
+// the values of x in the last window. Its end covers the last two windows.
+// Later they only extend to new values, so that they settle.
 struct CountMemory {
   std::vector<Counts> rows;
   std::map<double, log_gamma::Mixture> laws;
@@ -424,6 +426,7 @@ struct CountMemory {
     return count > 0. ? &laws.emplace(count, log_gamma::Mixture(count)).first->second : nullptr;
   }
   const Counts& at(std::size_t i, double x, bool adapt) {
+    if (!(x < 36.)) throw std::domain_error("The mean of a count is not representable.");
     Counts& own = rows[i];
     own.seen_low = std::min(own.seen_low, x);
     own.seen_high = std::max(own.seen_high, x);
@@ -439,12 +442,24 @@ struct CountMemory {
   void close(bool adapt) {
     if (!adapt || ++draws < next) return;
     next *= 2;
-    for (Counts& own : rows) if (own.seen_low <= own.seen_high) {
-      const double space = .5*Counts::margin(own.seen_high);
-      if (own.cover(own.seen_low - space, own.seen_high + space, 100.)) own.law = law(own.count);
+    for (Counts& own : rows) {
+      settle(own, own.seen_low, own.seen_high);
+      own.last_low = own.seen_low;
+      own.last_high = own.seen_high;
       own.seen_low = HUGE_VAL;
       own.seen_high = -HUGE_VAL;
     }
+  }
+  // The end of the adaptation
+  void finish() {
+    for (Counts& own : rows) settle(own, std::min(own.seen_low, own.last_low), std::max(own.seen_high, own.last_high));
+  }
+
+private:
+  void settle(Counts& own, double first, double last) {
+    if (first > last) return;
+    const double space = .5*Counts::margin(last);
+    if (own.cover(first - space, last + space, 100.)) own.law = law(own.count);
   }
 };
 
@@ -464,7 +479,7 @@ struct CountMemory {
 //   t law: the precision of each row.
 class RowLaw {
   std::vector<int> terms_;
-  log_gamma::Mixture gap_{1.};
+  log_gamma::Mixture gap_{0.};
 
   // Poisson count with the log mean x + rate
   template<class RNG>

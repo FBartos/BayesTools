@@ -157,6 +157,7 @@ struct ReducedSampler final : jags::Sampler {
   bool isAdaptive() const override { return true; }
   void adaptOff() override {
     adapt = false;
+    for (auto& own : memories) own.finish();
     for (Approximation& own : approximations) {
       const double rate = own.tried < 10 ? 0. : own.accepted/own.tried;
       own.probability = rate/(rate + own.surrogate.information);

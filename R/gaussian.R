@@ -243,9 +243,11 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
     .model_stop("Supply the linear predictor as one row per observation and one column per draw.")
   }
   draws <- ncol(linear)
-  if (is.null(sd)) sd <- if (likelihood$family == "student") NA_real_ else 1
+  if (is.null(sd) && likelihood$family != "student") sd <- 1
+  if (!is.numeric(sd) || !length(sd) %in% c(1L, draws) || any(!is.finite(sd) | sd <= 0)) {
+    .model_stop("Supply one positive 'sd', or one per draw.")
+  }
   sd <- rep_len(as.double(sd), draws)
-  if (any(!is.finite(sd) | sd <= 0)) .model_stop("Supply one positive 'sd' per draw.")
   if (!is.numeric(shape) || length(shape) != draws || any(!is.finite(shape) | shape <= 0) || !isTRUE(stats::sd(shape) > 0)) {
     .model_stop("Supply one positive draw of the shape per column that vary.")
   }
@@ -253,13 +255,20 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
   if (!is.numeric(at) || !length(at) || any(!is.finite(at) | at <= 0)) .model_stop("Supply positive points.")
   if (!.draw_integer(max_draws, 2L)) .model_stop("Use at least two draws.")
   if (is.null(chain)) chain <- rep(1L, draws)
+  if (length(chain) != draws || anyNA(chain)) .model_stop("Supply one 'chain' per draw.")
   use <- unique(round(seq(1, draws, length.out = min(draws, max_draws))))
   linear <- linear[, use, drop = FALSE]
   storage.mode(linear) <- "double"
   x <- log(shape)
   breaks <- unique(stats::quantile(x, c(0, .005, .03, .1, .25, .5, .75, .9, .97, .995, 1), names = FALSE))
-  wide <- max(diff(breaks))
-  breaks <- c(breaks[1L] - wide, breaks, breaks[length(breaks)] + wide, log(bt_quantile(prior, c(1e-4, .01, .99, 1 - 1e-4))))
+  # Wider and wider panels reach the tails of the prior, as far as its
+  # quantiles are representable.
+  steps <- max(diff(breaks)) * 3^(0:7)
+  far <- unlist(lapply(c(1e-4, .01, .99, 1 - 1e-4), function(p) tryCatch(log(bt_quantile(prior, p)), bt_error = function(e) NULL)))
+  far <- far[is.finite(far)]
+  below <- breaks[1L] - steps
+  above <- breaks[length(breaks)] + steps
+  breaks <- c(breaks, below[1L], above[1L], below[below > min(far, Inf)], above[above < max(far, -Inf)], far)
   breaks <- sort(unique(pmin(pmax(breaks, log(prior$lower)), log(prior$upper))))
   heights <- function(nodes) {
     rule <- bt_gl_rule(nodes)

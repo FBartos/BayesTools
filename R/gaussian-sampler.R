@@ -107,8 +107,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 # The shape of a likelihood is updated with its latent variables only.
 .sampler_shape <- function(model, shape, group) {
   law <- model$priors[[shape]]
-  if (is.null(law) || identical(law$distribution, "point")) return(0L)
-  if (isTRUE(law$distribution %in% c("invgamma", "invchi")) && !shape %in% names(model$nulls)) {
+  gated <- shape %in% names(model$nulls)
+  if (is.null(law) || identical(law$distribution, "point") && !gated) return(0L)
+  if (isTRUE(law$distribution %in% c("invgamma", "invchi")) && !gated) {
     return(group$add(.law_node(model$bindings[[shape]], law$distribution)))
   }
   group$claim(shape)$at
