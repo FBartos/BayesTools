@@ -185,7 +185,7 @@ test_that("invalid predictor declarations fail before evaluating any expression"
   x <- 1:3
   d <- data.frame(y = 3:1)
   expect_error(bt_design(~ x, d), class = "BayesTools_design_input")
-  expect_error(bt_design(~ I(y^2), d), class = "BayesTools_design_input")
+  expect_error(bt_design(~ foo(y), d), class = "BayesTools_design_function")
   expect_error(bt_design(~ 0, d), class = "BayesTools_design_input")
   expect_error(bt_design(~ y, d, prefix = "9mu"), class = "BayesTools_design_input")
   expect_error(bt_design(~ y, d, scale = NA), class = "BayesTools_design_input")

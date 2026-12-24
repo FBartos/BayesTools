@@ -36,6 +36,8 @@ test_that("selectors, units and empirical probability boundaries survive project
   resolve <- function(label) list(weights=setNames(1,label),offset=0)
   expect_equal(bt_affine("2*g[a=1]-g[a=2]",resolve)$weights,c("g[a=1]"=2,"g[a=2]"=-1))
   expect_named(bt_affine("x{1} - x{2}",resolve)$weights,c("x{1}","x{2}"))
+  expect_named(bt_affine("factor(k)[6] - log( x )",resolve,calls=c("factor","log"))$weights,c("factor(k)[6]","log(x)"))
+  expect_error(bt_affine("factor(k)[6]",resolve),class="BayesTools_hypothesis_statement")
   expect_named(bt_affine("g:h[A,B] + g:h[B,A]",resolve)$weights,c("g:h[A,B]","g:h[B,A]"))
   expect_error(bt_affine("1e308 * 10 * x",resolve),class="BayesTools_hypothesis_statement")
   expect_error(bt_design(~x,data.frame(x=rep(.1,3)),weights=rep(1,3)))

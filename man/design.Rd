@@ -4,6 +4,8 @@
 \alias{bt_grid}
 \alias{bt_basis}
 \alias{bt_original_design}
+\alias{bt_formula_axes}
+\alias{bt_match_terms}
 \alias{bt_term_id}
 \alias{bt_term_label}
 \alias{contr.orthonormal}
@@ -18,7 +20,7 @@ express fitted coefficients in the original predictor units.
 \usage{
 bt_design(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",
   formula_parsing = "declared", term_contrasts = NULL, random = FALSE, weights = NULL,
-  center = scale)
+  center = scale, logical_factors = FALSE)
 
 bt_design_at(design, newdata, average = character())
 
@@ -27,6 +29,10 @@ bt_grid(design, term)
 bt_basis(design)
 
 bt_original_design(design, data)
+
+bt_formula_axes(formula, data = NULL, columns = names(data))
+
+bt_match_terms(terms, known)
 
 bt_term_id(term, prefix = NULL)
 
@@ -43,12 +49,14 @@ contr.independent(n, contrasts = TRUE)
 and SDs. The variance divisor is the sum of frequencies minus one.
 These weights do not change the likelihood or drop factor levels.}
 \item{average}{Factor names whose contrast columns are averaged over all levels.}
-\item{formula}{A one-sided formula with an optional intercept, named
-predictors and interactions. For example, \code{~ x * g} includes both
-main effects and their interaction.}
+\item{formula}{A one-sided formula with an optional intercept, predictors
+and interactions. For example, \code{~ x * g} includes both main effects
+and their interaction. A predictor is a data column or a function of data
+columns such as \code{log(x)} or \code{poly(x, 2)}, see Details.}
 \item{data}{A training data frame with at least one row. Continuous
 predictors must be finite numeric or integer vectors. Factors, characters
-and logical vectors are categorical. Supply complete predictor values.}
+and logical vectors are categorical. Supply complete predictor values.
+\code{bt_formula_axes()} reads only the formula without data.}
 \item{prefix}{A coefficient name prefix starting with a letter. Names can
 contain letters, digits, underscores and periods. The predictor name
 \code{intercept} and the interaction separator \code{__xXx__} are reserved.}
@@ -66,17 +74,23 @@ needs a positive finite standard deviation.}
 \item{center}{A single logical. If true, subtract each continuous predictor's
 training mean before forming interactions. The default centers the predictors
 that are scaled.}
+\item{logical_factors}{A single logical. If true, code logical predictors as
+factors in every design. By default, they enter fixed designs with
+\code{formula_parsing = "R"} and scaling as zero and one.}
+\item{columns}{Names of the data columns, if known. A call that reads
+another name is refused.}
 \item{contrast}{A single coding for all categorical predictors or a character
 vector naming one coding per categorical predictor. Choices are
 \code{"meandif"}, \code{"orthonormal"}, \code{"treatment"} and
 \code{"independent"}, or ordered \code{"cumulative"} and
 \code{"cumulative_levels"}. See \code{\link{prior_ordered}}.}
 \item{design}{A design record returned by \code{bt_design()}.}
-\item{newdata}{A data frame with the recorded predictor columns. Extra
+\item{newdata}{A data frame with the data columns in \code{design$inputs}. Extra
 columns are ignored. Categorical labels must belong to the recorded levels.
 A predictor-free design needs only the requested number of rows.}
 \item{term}{A term label from \code{design$terms}, such as \code{"g"},
 \code{"x:g"} or \code{"intercept"}.}
+\item{terms, known}{Term labels as a user wrote them, and the labels to match.}
 \item{id}{Character vector of encoded term or coefficient identifiers.}
 \item{n}{A level count (at least one for \code{contr.independent}, at least
 two for \code{contr.orthonormal} and \code{contr.meandif}), or a vector of
@@ -94,11 +108,38 @@ level. All other codings require at least two levels. The design keeps
 declared factor levels, including unused levels, and uses the order of
 \code{factor()} for character and logical predictors.
 
-Use plain column names and compute transformations in the data before
-building the design. Formula functions, offsets, response terms and
-random effects are unsupported. The formula expression is retained without
-its calling environment. Prediction uses the resolved columns, so changes
-to the original data or global contrast settings cannot affect the result.
+A predictor can be a call to the arithmetic and comparison operators,
+\code{round()}, \code{floor()}, \code{ceiling()}, \code{I()}, \code{log()}, \code{log2()},
+\code{log10()}, \code{log1p()}, \code{exp()}, \code{expm1()},
+\code{sqrt()}, \code{abs()}, \code{sign()}, the trigonometric and
+hyperbolic functions, \code{plogis()}, \code{qlogis()}, \code{pnorm()},
+\code{qnorm()}, \code{pmin()}, \code{pmax()}, \code{ifelse()},
+\code{cut()} with break points, \code{factor()}, \code{as.factor()},
+\code{scale()} and \code{poly()}. The calls read data columns, constants and,
+unless the data have a column of this name, \code{pi}, \code{T} and \code{F}. They do not read
+variables of the calling environment. As in \code{\link[stats]{lm}}, use
+\code{I(x^2)} for a power, because \code{x^2} equals \code{x} in a formula.
+Compute other functions in the data before building the design.
+
+Each distinct call is a predictor of its own. It is evaluated on the
+original values, and its result is then centered and scaled like a data
+column. All quantities that depend on more than one row keep their training
+values for new data: the types and levels of the columns, the coefficients of \code{poly()}, the center and scale
+of \code{scale()}, the levels of \code{factor()} and the values of
+\code{mean()}, \code{median()}, \code{sd()}, \code{min()}, \code{max()} and
+\code{quantile()}. A call without a finite value in any row is refused.
+
+\code{poly(x, k)} is one term with \code{k} coefficients, which share a prior
+declaration and a gate. Each of its columns is centered and scaled.
+\code{poly()} ignores \code{weights}, as in \code{\link[stats]{lm}}. With an
+intercept, the columns of \code{poly(x, 2)} span those of \code{x + I(x^2)}, but do not
+depend on the origin of \code{x}. \code{I((x - mean(x))^2)} is a centered
+square.
+
+Offsets, response terms and random effects are not part of a design. The
+formula expression is retained without its calling environment. Prediction
+uses the resolved columns, so changes to the original data or global
+contrast settings cannot affect the result.
 
 With \code{formula_parsing = "R"}, the first factor in an intercept-free
 formula uses indicators. Omitted lower-order terms can require the same
@@ -131,7 +172,12 @@ its term. Multiple columns of a term receive one-based suffixes such as
 The record also stores the \code{formula}, \code{prefix}, \code{variables},
 \code{levels}, \code{contrast} names, \code{contrasts} matrices, training
 \code{means} and \code{sds}, applied \code{center} and \code{scale}, and
-the integer coordinate layout \code{columns}. The \code{coding} field
+the integer coordinate layout \code{columns}. The columns of each numeric
+predictor in \code{numeric} name the elements of \code{means}, \code{sds},
+\code{center} and \code{scale}. \code{sources} lists the data columns that
+each term comes from, \code{inputs} those of the whole design, and
+\code{transforms} the predictors that are calls. \code{references} has the
+levels, or the mean, SD and range, of the data columns that calls read. The \code{coding} field
 records the parser. The \code{term_contrast} list identifies the effective
 basis for each categorical axis of each term. R-coded designs retain
 \code{raw_column_names} and the promoted indicator axes in \code{promoted}.
@@ -140,8 +186,16 @@ basis for each categorical axis of each term. R-coded designs retain
 \code{bt_grid()} returns a predictor data frame varying the selected
 factors over their levels and selected continuous predictors over their
 training mean and one standard deviation either side. Other predictors
-take their first level or training mean. A numeric grid requires distinct
+take their first level or training mean. It varies the data columns of a
+predictor that is a call, within the range of the training data. A numeric grid requires distinct
 finite settings.
+
+\code{bt_formula_axes()} returns a list with one element per predictor of
+the formula, with its data columns \code{sources}, whether it is
+\code{categorical}, and its number of numeric \code{columns} or levels. The
+latter two are missing without data. \code{bt_match_terms()} returns the
+labels in \code{known} that name the same term up to spaces and the order of
+an interaction, and other labels unchanged.
 
 \code{bt_basis()} returns a numeric matrix with output coefficient
 IDs on the rows and fitted IDs on the columns. For a fitted coefficient
@@ -160,5 +214,7 @@ d <- data.frame(x = c(1, 3, 5, 7), g = factor(c("a", "b", "b", "a")))
 design <- bt_design(~ x * g, d)
 bt_design_at(design, bt_grid(design, "g"))
 raw <- bt_design(~ x * g, d, scale = FALSE)
+curve <- bt_design(~ poly(x, 2) + log(x), d)
+bt_design_at(curve, data.frame(x = 4))
 all.equal(raw$matrix \%*\% bt_basis(design), design$matrix)
 }

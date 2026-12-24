@@ -20,7 +20,8 @@ bt_tokens <- function(statement, pattern, outside = FALSE) {
       masked[i] <- "_"
       if (ch == quote) quote <- ""
     } else if (ch %in% c("'", '"', "\u0060")) {
-      if (depth == 0L) quote <- ch
+      # A selector can quote its level, as in f['a b'].
+      if (depth == 0L || endsWith(trimws(paste(chars[seq_len(i - 1L)], collapse = "")), "[")) quote <- ch
       masked[i] <- "_"
     } else if (ch == "[") {
       depth <- depth + 1L
@@ -77,13 +78,22 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
     if (!is.call(node) || !is.symbol(node[[1L]])) .hypothesis_invalid("Use a parameter or an affine expression.")
     operator <- as.character(node[[1L]])
     if (operator %in% calls) {
-      return(label(gsub(", ", ",", deparse1(node), fixed = TRUE)))
+      # without the spaces that deparse() adds after commas, but as written in quotes
+      return(label(gsub("(?:\"(?:[^\"\\\\]|\\\\.)*\"|\u0060[^\u0060]*\u0060)(*SKIP)(*F)|, ", ",", deparse1(node), perl = TRUE)))
     }
     if (operator == "(" && length(node) == 2L) return(visit(node[[2L]]))
     if (operator == ":" && length(node) == 3L) return(label(deparse1(node)))
-    if (operator == "[" && length(node) == 3L && is.symbol(node[[2L]]) &&
-        (is.symbol(node[[3L]]) || is.character(node[[3L]]) || is.numeric(node[[3L]]))) {
-      return(label(paste0(node[[2L]], "[", node[[3L]], "]")))
+    # (x > 1)[TRUE] is a level of the term x > 1.
+    if (operator == "[" && is.call(node[[2L]]) && identical(node[[2L]][[1L]], quote(`(`))) {
+      node[[2L]] <- node[[2L]][[2L]]
+      calls <- c(calls, "<", "<=", ">", ">=", "==", "!=")
+    }
+    if (operator == "[" && length(node) == 3L && is.call(node[[3L]]) && identical(node[[3L]][[1L]], quote(`-`)) &&
+        length(node[[3L]]) == 2L && is.numeric(node[[3L]][[2L]])) node[[3L]] <- -node[[3L]][[2L]]
+    named <- is.symbol(node[[2L]]) || is.call(node[[2L]]) && deparse1(node[[2L]][[1L]], backtick = FALSE) %in% calls
+    if (operator == "[" && length(node) == 3L && named &&
+        (is.symbol(node[[3L]]) || is.character(node[[3L]]) || is.numeric(node[[3L]]) || is.logical(node[[3L]]))) {
+      return(label(paste0(deparse1(node[[2L]], backtick = FALSE), "[", node[[3L]], "]")))
     }
     if (length(node) == 2L && !operator %in% c("+","-")) .hypothesis_invalid("Invalid unary operator.")
     if (!operator %in% c("+", "-", "*", "/") || !length(node) %in% 2:3) {
@@ -119,14 +129,14 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
 # Protect literal labels before parsing arithmetic. R otherwise treats
 # a named selector such as g[a=1] as an argument and drops the key.
 .affine_labels <- function(text) {
-  pattern <- paste0("(\u0060[^\u0060]*\u0060)|",
-    "([[:alpha:]_.][[:alnum:]_.]*(?:\\[[^][]+\\])?(?::[[:alpha:]_.][[:alnum:]_.]*(?:\\[[^][]+\\])?)*(?:\\{[1-9][0-9]*\\})?)")
+  name <- "[[:alpha:]_.][[:alnum:]_.]*(?:\\[(?:\"[^\"]*\"|'[^']*'|[^][]+)\\])?"
+  pattern <- paste0("(\u0060[^\u0060]*\u0060)|(", name, "(?::", name, ")*(?:\\{[1-9][0-9]*\\})?)")
   at <- gregexpr(pattern, text, perl = TRUE)
   tokens <- regmatches(text, at)[[1L]]
   if (!length(tokens)) return(text)
   wrap <- !startsWith(tokens, "\u0060") & grepl("[\\[\\{]", tokens)
   if (any(grepl("[\u0060\\\\]", tokens[wrap]))) .hypothesis_invalid("Invalid quoted selector.")
-  tokens[wrap] <- gsub("\\[(['\"])([^'\"]+)\\1\\]", "[\\2]", tokens[wrap], perl = TRUE)
+  tokens[wrap] <- gsub("\\[(?:\"([^\"]*)\"|'([^']*)')\\]", "[\\1\\2]", tokens[wrap], perl = TRUE)
   if (any(wrap)) tokens[wrap] <- paste0("\u0060", tokens[wrap], "\u0060")
   regmatches(text, at) <- list(tokens)
   text

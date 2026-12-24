@@ -54,13 +54,24 @@
 # overrides may require different contrast matrices for the same factor.
 # For those terms evaluate R with the corresponding named contrast list.
 .check_r_matrix <- function(fields, data, spec, random) {
-  frame <- data[fields$variables]
-  for (name in names(fields$center)) {
-    frame[[name]] <- (as.numeric(frame[[name]]) - fields$center[[name]]) / fields$scale[[name]]
+  # A model frame has a column for each variable as the formula writes it, such
+  # as poly(x, 2L), also for a variable that no term uses.
+  written <- vapply(as.list(attr(spec$terms, "variables"))[-1L], deparse1, "", width.cutoff = 500L)
+  frame <- as.data.frame(stats::setNames(rep(list(numeric(nrow(data))), length(written)), written),
+                         optional = TRUE, row.names = seq_len(nrow(data)))
+  if (length(written)) names(written) <- rownames(attr(spec$terms, "factors"))
+  inputs <- .design_inputs(fields$variables, fields$transforms, data)
+  for (name in fields$variables) {
+    x <- inputs[[name]]
+    if (is.null(fields$levels[[name]])) {
+      columns <- fields$numeric[[name]]
+      labels <- colnames(x)
+      x <- matrix(as.numeric(x), nrow(data))
+      x <- sweep(sweep(x, 2L, fields$center[columns]), 2L, fields$scale[columns], "/")
+      frame[[written[[name]]]] <- if (is.null(labels)) x[, 1L] else structure(x, dimnames = list(NULL, labels))
+    } else frame[[written[[name]]]] <- factor(x, levels = fields$levels[[name]])
   }
-  for (name in names(fields$levels)) {
-    frame[[name]] <- factor(frame[[name]], levels = fields$levels[[name]])
-  }
+  attr(frame, "terms") <- spec$terms
   raw_names <- character(length(fields$ids))
   cache <- list()
   for (j in seq_along(spec$labels)) {
@@ -79,8 +90,8 @@
         if (code == "independent") return(matrix(diag(length(lev)), length(lev), dimnames = list(lev, lev)))
         .design_codes(lev, code)
       })
-      names(args) <- names(coding)
-      matrix <- tryCatch(stats::model.matrix(fields$formula, frame,
+      names(args) <- written[names(coding)]
+      matrix <- tryCatch(stats::model.matrix(spec$terms, frame,
         contrasts.arg = if (length(args)) args else NULL), error = function(e) {
           .design_stop(paste("R cannot construct this model matrix.", conditionMessage(e)))
         })
@@ -95,7 +106,7 @@
       # FALSE coordinates by their declared Cartesian product positions.
       lengths <- lapply(spec$parts[[j]], function(v) {
         if (v %in% fields$logical_axes && v %in% fields$promoted[[term]]) return(1:2)
-        if (!v %in% names(rule)) return(1L)
+        if (!v %in% names(rule)) return(seq_along(fields$numeric[[v]]))
         seq_len(ncol(.design_codes(fields$levels[[v]], rule[[v]])))
       })
       cells <- expand.grid(lengths, KEEP.OUT.ATTRS = FALSE)
@@ -118,7 +129,7 @@
 # so a Cartesian row grid is unnecessary. 'contrasts' are the codes that the
 # factor coordinates of the target refer to.
 .r_shift <- function(design, target, contrasts = design$contrasts) {
-  numeric <- names(design$center)
+  numeric <- names(design$numeric)
   rows <- seq_along(design$ids)
   for (v in numeric) rows <- rows[design$columns[rows, v] == target[[v]]]
   factors <- names(design$levels)

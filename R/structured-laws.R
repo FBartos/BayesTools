@@ -203,7 +203,8 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
       if (length(axis) != 1L || coding[[axis]] != law$contrast) {
         .structured_stop("Each ordered term needs one axis with the matching cumulative contrast.")
       }
-      separate <- setdiff(factors, axis)
+      # Each column of a polynomial has a total and shares of its own.
+      separate <- c(setdiff(factors, axis), .design_wide(design, term))
     } else {
       if (!.structured_positive(law$multiplier)) .structured_stop("Use a positive shrinkage multiplier.")
       # Members can have different inclusion probabilities.
@@ -224,14 +225,16 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
           !(law$contrast == "treatment" && length(design$promoted[[term]]))) {
         .structured_stop("The shrinkage contrast must match the fitted factor coding.")
       }
-      if (law$family == "g" && (length(keys) != 1L || length(factors) || is_scale)) {
-        .structured_stop("A shared g prior needs location terms with one continuous column.")
+      if (law$family == "g" && (length(factors) || is_scale)) {
+        .structured_stop("A shared g prior needs location terms of continuous predictors.")
       }
       owner <- match(members[1L], selected)
       global[[as.character(owner)]] <- law
       separate <- factors[coding[factors] %in% c("independent", "treatment")]
     }
     label <- if (length(separate)) apply(block[, separate, drop = FALSE], 1L, paste, collapse = ":") else rep("all", length(keys))
+    # The columns of a polynomial are coordinates of one shared g prior.
+    if (identical(law$family, "g")) label <- keys
     for (slice in unique(label)) {
       at <- which(label == slice)
       i <- length(units) + 1L
@@ -676,12 +679,15 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
   if (quantity == "levels") {
     axes <- names(design$levels)[names(design$levels) %in% strsplit(label, ":", fixed = TRUE)[[1L]]]
     if (!length(axes)) return(read(ids))
-    cells <- expand.grid(design$levels[axes], stringsAsFactors = FALSE, KEEP.OUT.ATTRS = FALSE)
+    # The levels have one effect for each column of a polynomial.
+    wide <- .design_wide(design, label)
+    cells <- expand.grid(c(design$levels[axes], design$numeric[wide]), stringsAsFactors = FALSE, KEEP.OUT.ATTRS = FALSE)
     W <- matrix(1, nrow(cells), length(ids))
     for (axis in axes) {
       level <- match(cells[[axis]], design$levels[[axis]])
       W <- W * design$contrasts[[axis]][level, design$columns[ids, axis], drop = FALSE]
     }
+    for (axis in wide) W <- W * outer(match(cells[[axis]], design$numeric[[axis]]), design$columns[ids, axis], "==")
     colnames(W) <- ids
     result <- bt_project(fit, W, conditional = conditional, event = term)$values
     colnames(result) <- paste0(term, "[", do.call(paste, c(as.list(cells), sep = ",")), "]")

@@ -19,7 +19,7 @@ test_that("a shared g prior is declared for single continuous columns", {
   draw <- function(formula, data = d, nulls = list(), law = prior_g()) {
     bt_structured_rng(bt_design(formula, data), list(slopes = law), 10L, nulls)
   }
-  expect_error(draw(~ a + f), "one continuous column", class = bad)
+  expect_error(draw(~ a + f), "continuous predictors", class = bad)
   expect_error(draw(~ a + b, transform(d, b = 2 * a)), "linearly independent", class = bad)
   expect_error(draw(~ a + b, nulls = list(a = prior("normal", list(0, 1)))), "zero point null", class = bad)
 })
@@ -48,6 +48,21 @@ test_that("every configuration has the prior of its own model", {
   set.seed(3)
   two <- as.matrix(fitted(transform(d, b = 1000 * b)))
   expect_equal(one[, "mu_b"], 1000 * two[, "mu_b"])
+})
+
+test_that("a polynomial has one gate and the prior of its columns", {
+  d <- shared_data()
+  design <- bt_design(~ a + poly(b, 2), d, scale = FALSE)
+  zero <- prior("point", list(0))
+  set.seed(2)
+  x <- as.matrix(bt_structured_rng(design, list(slopes = prior_g(.5)), 60000L, list("poly(b, 2)" = zero)))
+  open <- x[, design$ids[-1L]] != 0
+  expect_identical(open[, 2], open[, 3])
+  expect_lt(abs(mean(open[, 2]) - .5), .01)
+  X <- scale(design$matrix[, -1L], scale = FALSE)
+  expected <- .5 * solve(crossprod(X) / nrow(d))
+  size <- sqrt(diag(expected))
+  expect_lt(max(abs(stats::cov(x[open[, 2], design$ids[-1L]]) - expected) / outer(size, size)), .05)
 })
 
 test_that("gated models with a shared g reproduce enumeration", {

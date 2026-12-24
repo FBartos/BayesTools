@@ -1,0 +1,248 @@
+transform_data <- function(n = 40L) {
+  set.seed(1)
+  data.frame(x = stats::rexp(n) + .1, z = stats::rnorm(n, 3), t = seq_len(n), k = rep_len(c(4, 6, 8, 6), n),
+             f = factor(rep_len(c("a", "b", "c"), n)), flag = rep_len(c(TRUE, FALSE, FALSE), n))
+}
+
+transform_formulas <- list(
+  ~ log(x), ~ sqrt(x) + I(x^2), ~ exp(-x), ~ x * I(x^2), ~ I(x * z), ~ I(flag * x), ~ I(x - mean(x)),
+  ~ scale(x) + I(scale(z)^2), ~ poly(x, 2), ~ 0 + poly(x, 2), ~ poly(x, 3) * z, ~ poly(x, 2):f, ~ z + f * log(x),
+  ~ poly(x, z, degree = 2), ~ poly(log(x), 2, raw = TRUE), ~ sin(2 * pi * t / 12) + cos(2 * pi * t / 12),
+  ~ pmax(x - 1, 0) + x, ~ factor(k) * z, ~ factor(k, labels = c("low", "mid", "high")),
+  ~ cut(x, c(0, .5, 1, Inf)), ~ cut(x, quantile(x, c(0, .5, 1)), include.lowest = TRUE), ~ (x > 1) * z,
+  ~ I(f == "a") + z, ~ ifelse(x > 1, "hi", "lo"), ~ . + log(x), ~ poly(degree = 2, x = x), ~ I(x^2L) + poly(z, 2L),
+  ~ cut(x, breaks = c(0L, 1L, 10L)), ~ . - z + log(x), ~ poly(x, 2, raw = T), ~ factor(labels = c("low", "mid", "high"), x = k))
+
+test_that("transformed predictors have the columns of a model matrix", {
+  d <- transform_data()
+  for (formula in transform_formulas) {
+    design <- bt_design(formula, d, scale = FALSE, contrast = "treatment", formula_parsing = "R")
+    reference <- stats::model.matrix(stats::terms(formula, data = d), d)
+    expect_identical(design$raw_column_names, colnames(reference), label = format(formula))
+    expect_equal(unname(design$matrix), matrix(reference, nrow(d)), tolerance = 1e-12, label = format(formula))
+  }
+})
+
+test_that("new rows use the transformation of the training data", {
+  d <- transform_data()
+  new <- d[c(3L, 9L, 7L), ]
+  new$x <- c(.5, .2, 1)
+  for (formula in transform_formulas) for (parsing in c("declared", "R")) for (weights in list(NULL, rep(1:2, 20L))) for (center in c(TRUE, FALSE)) {
+    label <- paste(format(formula), parsing)
+    design <- bt_design(formula, d, contrast = "treatment", formula_parsing = parsing, weights = weights, center = center)
+    expect_equal(unname(bt_design_at(design, d)), unname(design$matrix), tolerance = 1e-10, label = label)
+    each <- do.call(rbind, lapply(1:3, function(i) bt_design_at(design, new[i, ])))
+    expect_equal(unname(bt_design_at(design, new)), unname(each), tolerance = 1e-10, label = label)
+    original <- bt_original_design(design, d)
+    expect_equal(unname(bt_design_at(original$design, new) %*% original$basis), unname(each), tolerance = 1e-9, label = label)
+    for (term in unique(design$terms)) expect_true(all(is.finite(bt_design_at(design, bt_grid(design, term)))), label = label)
+  }
+  # As for predictions of lm()
+  fit <- stats::lm(z ~ poly(x, 2) * f + log(x), d)
+  design <- bt_design(~ poly(x, 2) * f + log(x), d, scale = FALSE, contrast = "treatment", formula_parsing = "R")
+  expect_equal(drop(unname(bt_design_at(design, new) %*% stats::coef(fit))), unname(stats::predict(fit, new)), tolerance = 1e-8)
+})
+
+test_that("each column of a transformed predictor is standardized", {
+  d <- transform_data()
+  design <- bt_design(~ poly(x, 2) + log(x), d)
+  expect_equal(unname(colMeans(design$matrix)), c(1, 0, 0, 0), tolerance = 1e-12)
+  expect_equal(unname(apply(design$matrix[, -1L], 2L, stats::sd)), c(1, 1, 1), tolerance = 1e-12)
+  expect_identical(design$terms, c("intercept", "poly(x, 2)", "poly(x, 2)", "log(x)"))
+  expect_identical(design$numeric, list("poly(x, 2)" = c("poly(x, 2)1", "poly(x, 2)2"), "log(x)" = "log(x)"))
+  expect_equal(design$means[["log(x)"]], mean(log(d$x)))
+  # An orthogonal polynomial does not shift the intercept.
+  expect_identical(unname(bt_basis(design)[1L, 2:3]), c(0, 0))
+  restored <- unserialize(serialize(design, NULL))
+  expect_identical(bt_design_at(restored, d[2:3, ]), bt_design_at(design, d[2:3, ]))
+})
+
+test_that("terms record the data columns that they come from", {
+  d <- transform_data()
+  design <- bt_design(~ poly(x, 2) * log(z) + factor(k) + I(x * z):f, d)
+  expect_identical(design$sources, list(intercept = character(), "poly(x, 2)" = "x", "log(z)" = "z", "factor(k)" = "k",
+    "poly(x, 2):log(z)" = c("x", "z"), "I(x * z):f" = c("x", "z", "f")))
+  expect_identical(design$inputs, c("x", "z", "k", "f"))
+  axes <- bt_formula_axes(~ poly(x, 2) + factor(k) + z + f, d)
+  expect_identical(lapply(axes, `[[`, "sources"), list("poly(x, 2)" = "x", "factor(k)" = "k", z = "z", f = "f"))
+  expect_identical(vapply(axes, `[[`, NA, "categorical", USE.NAMES = FALSE), c(FALSE, TRUE, FALSE, TRUE))
+  expect_identical(vapply(axes, `[[`, 1L, "columns", USE.NAMES = FALSE), c(2L, 3L, 1L, 3L))
+  expect_identical(bt_formula_axes(~ log(x + z))[["log(x + z)"]]$sources, c("x", "z"))
+  expect_identical(bt_match_terms(c("poly(x,2)", "z:I(x^ 2)", "q"), c("I(x^2):z", "poly(x, 2)")), c("poly(x, 2)", "I(x^2):z", "q"))
+})
+
+test_that("reference grids vary the data columns", {
+  d <- transform_data()
+  design <- bt_design(~ log(x) + factor(k) + cut(z, c(-Inf, 3, Inf)), d)
+  grid <- bt_grid(design, "log(x)")
+  expect_identical(names(grid), c("x", "k", "z"))
+  expect_equal(grid$x, c(max(min(d$x), mean(d$x) - stats::sd(d$x)), mean(d$x), mean(d$x) + stats::sd(d$x)))
+  expect_identical(bt_grid(design, "factor(k)")$k, c(4, 6, 8))
+  expect_identical(nrow(bt_grid(design, "cut(z, c(-Inf, 3, Inf))")), 2L)
+  # each term has its own examples, and factor() only the levels of the data
+  two <- bt_design(~ cut(t, c(0, 10, 40)) + cut(t, c(0, 20, 30, 40)), d)
+  expect_identical(vapply(unique(two$terms)[2:3], function(term) nrow(bt_grid(two, term)), 1L, USE.NAMES = FALSE), 2:3)
+  named <- bt_design(~ factor(levels = c(4, 6, 8), x = k), d)
+  expect_identical(bt_grid(named, named$terms[2L])$k, c(4, 6, 8))
+  unused <- bt_design(~ factor(f), subset(d, f != "c"))
+  expect_identical(nrow(bt_design_at(unused, bt_grid(unused, "factor(f)"))), 2L)
+  for (formula in list(~ f + factor(f):x, ~ as.factor(f), ~ factor(f, levels = c("a", "b", "c")))) {
+    unused <- bt_design(formula, subset(d, f != "c"), contrast = "treatment", scale = FALSE)
+    term <- utils::tail(unused$terms, 1L)
+    cells <- nlevels(factor(bt_grid(unused, term)$f))
+    expect_identical(cells, if (grepl(":", term)) 2L else 3L)
+    expect_identical(anyNA(bt_design_at(unused, bt_grid(unused, term))), FALSE)
+  }
+  # a level without data stays when each predictor has a value there
+  unused <- bt_design(~ f + ifelse(f == "a", z, 0), subset(d, f != "c"))
+  expect_identical(levels(bt_grid(unused, "f")$f), c("a", "b", "c"))
+  unused <- bt_design(~ ifelse(f == "a", "A", ifelse(f == "b", "B", "other")), subset(d, f != "c"))
+  expect_identical(levels(bt_grid(unused, unused$terms[2L])$f), c("a", "b"))
+  for (formula in list(~ factor((k)) + z, ~ factor(k - 1) + z)) {
+    own <- bt_design(formula, d)
+    expect_identical(bt_grid(own, own$terms[2L])$k, c(4, 6, 8))
+    expect_no_error(bt_design_at(own, bt_grid(own, "z")))
+  }
+  shared <- bt_design(~ factor(k) + cut(k, c(0, 5, 10)):z, d)
+  expect_identical(nrow(bt_grid(shared, "cut(k, c(0, 5, 10)):z")), 6L)
+  expect_identical(bt_grid(shared, "factor(k)")$k, c(4, 6, 8))
+})
+
+test_that("unsupported calls and values are refused", {
+  d <- transform_data()
+  p <- 2
+  for (formula in list(~ s(x), ~ stats::poly(x, 2), ~ (1 | f), ~ I(system("echo")))) {
+    expect_error(bt_design(formula, d), "not available in a formula", class = "BayesTools_design_function")
+  }
+  for (formula in list(~ log(z - 10), ~ I(x^p), ~ I(c(1, 2) * x), ~ cut(x, 3), ~ cut(x, c(.5, 1)), ~ I(poly(x, 2)^2), ~ offset(x),
+                       ~ I(2), ~ mean(x), ~ poly(x, 50), ~ log(f), ~ poly(x, 2, simple = TRUE), ~ log(x, ))) {
+    expect_error(bt_design(formula, d), class = "BayesTools_design_error", label = format(formula))
+  }
+  expect_error(bt_design(~ log(z - 3), d), "no finite value in [0-9]+ of 40 rows", class = "BayesTools_design_input")
+  design <- bt_design(~ log(x) + factor(k) + I(f == "a"), d)
+  expect_error(bt_design_at(design, transform(d, x = -1)), "log\\(x\\)", class = "BayesTools_design_input")
+  expect_error(bt_design_at(design, transform(d, k = 5)), "factor\\(k\\)", class = "BayesTools_design_level")
+  expect_error(bt_design_at(design, transform(d, f = "q")), class = "BayesTools_design_level")
+  expect_error(bt_design_at(design, d["x"]), "Missing design columns: k, f", class = "BayesTools_design_input")
+})
+
+test_that("new data have the types and levels of the training data", {
+  d <- data.frame(o = factor(rep_len(c("low", "med", "high"), 9), levels = c("low", "med", "high"), ordered = TRUE),
+                  s = rep_len(c("u", "v", "w"), 9), x = 1:9 + 0, flag = rep_len(c(TRUE, FALSE), 9))
+  for (formula in list(~ poly(o, 2), ~ I(o >= "med"), ~ ifelse(s == "u", "v", s), ~ I(flag * x), ~ factor(o))) {
+    design <- bt_design(formula, d, scale = FALSE)
+    rows <- c(2L, 3L, 8L)
+    expected <- design$matrix[rows, , drop = FALSE]
+    new <- transform(d[rows, ], o = droplevels(o), s = factor(s), flag = factor(flag))
+    expect_equal(unname(bt_design_at(design, new)), unname(expected), label = format(formula))
+    new$o <- factor(as.character(new$o), levels = c("high", "med"), ordered = TRUE)
+    expect_equal(unname(bt_design_at(design, new)), unname(expected), label = format(formula))
+    for (term in unique(design$terms)) expect_true(all(is.finite(bt_design_at(design, bt_grid(design, term)))), label = format(formula))
+  }
+  design <- bt_design(~ I(x > 5), d)
+  expect_error(bt_design_at(design, data.frame(x = c("2", "10"))), "numeric values of x", class = "BayesTools_design_input")
+  # one row can select a branch of another type
+  for (formula in list(~ ifelse(x < 3, "low", x), ~ ifelse(flag, x, FALSE), ~ I(ifelse(x < 3, "low", x) > 9),
+                       ~ factor(ifelse(flag, x, FALSE)), ~ cut(ifelse(flag, x, FALSE), c(-1, 4, 12)))) {
+    design <- bt_design(formula, d, scale = FALSE)
+    each <- do.call(rbind, lapply(1:9, function(i) bt_design_at(design, d[i, ])))
+    expect_identical(unname(each), unname(design$matrix))
+  }
+  positive <- bt_design(~ ifelse(x > 0, x, "99"), d)
+  expect_error(bt_design_at(positive, data.frame(x = -1)), class = "BayesTools_design_input")
+  logical <- bt_design(~ I(ifelse(x > 0, flag, "unknown") == 1), d)
+  expect_error(bt_design_at(logical, transform(d, x = -x)), class = "BayesTools_design_input")
+  # these calls would give a row the values of the first row
+  for (formula in list(~ qnorm(x / 10, lower.tail = flag), ~ pnorm(x, 0, 1, flag), ~ plogis(x, log.p = flag),
+                       ~ I(x + ifelse(sd(x) > 0, scale(x), 0)))) {
+    expect_error(bt_design(formula, d), class = "BayesTools_design_input")
+  }
+  tail <- bt_design(~ qnorm(x / 10, lower.tail = FALSE), d, scale = FALSE)
+  expect_equal(unname(tail$matrix[, 2L]), stats::qnorm(d$x / 10, lower.tail = FALSE))
+  # columns with dimensions are refused, also when a call would read one of their columns
+  for (name in c("flag", "s")) {
+    design <- bt_design(if (name == "flag") ~ ifelse(x < 6, flag, FALSE) else ~ ifelse(x < 6, s, "u"), d)
+    new <- d[1:3, ]
+    new[[name]] <- cbind(new[[name]], rev(new[[name]]))
+    expect_error(bt_design_at(design, new), class = "BayesTools_design_input")
+  }
+  scalar <- bt_design(~ x + log(x), d)
+  new <- d[1:3, ]
+  new$x <- cbind(1:3, 4:6)
+  expect_error(bt_design_at(scalar, new), class = "BayesTools_design_input")
+  expect_error(bt_design_at(bt_design(~ x, d), new), class = "BayesTools_design_input")
+  expect_error(bt_design(~ I(s * x), d), class = "BayesTools_design_input")
+  expect_error(bt_design(~ I(o * x), d), "no finite value in 9 of 9", class = "BayesTools_design_input")
+})
+
+test_that("a data column takes precedence over a constant", {
+  d <- data.frame(x = 1:4 + 0, pi = c(.2, .4, .7, .9))
+  design <- bt_design(~ I(pi * x), d, scale = FALSE)
+  expect_identical(design$inputs, c("pi", "x"))
+  expect_equal(unname(design$matrix[, 2L]), d$pi * d$x)
+  expect_equal(unname(bt_design(~ I(pi * x), d["x"], scale = FALSE)$matrix[, 2L]), base::pi * d$x)
+  expect_identical(bt_formula_axes(~ I(pi * x))[[1L]]$sources, "x")
+  expect_identical(bt_formula_axes(~ I(pi * x), columns = names(d))[[1L]]$sources, c("pi", "x"))
+  expect_error(bt_formula_axes(~ I(x^p), columns = names(d)), "Missing design columns: p", class = "BayesTools_design_input")
+  expect_error(bt_formula_axes(~ log(x), list(x = 1:4)), class = "BayesTools_design_error")
+})
+
+test_that("logical predictors can be factors in every design", {
+  d <- transform_data()
+  d$g <- factor(d$x > 1)
+  for (scale in c(TRUE, FALSE)) for (random in c(TRUE, FALSE)) {
+    design <- function(formula) bt_design(formula, d, scale = scale, random = random, formula_parsing = "R", contrast = "treatment",
+                                          logical_factors = TRUE)
+    call <- design(~ 0 + I(x > 1) + z)
+    expect_identical(unname(call$matrix), unname(design(~ 0 + g + z)$matrix))
+    expect_identical(call$raw_column_names, c("I(x > 1)FALSE", "I(x > 1)TRUE", "z"))
+    expect_identical(bt_original_design(call, d)$design$levels[["I(x > 1)"]], c("FALSE", "TRUE"))
+  }
+})
+
+test_that("term names are matched with the suffix of a coefficient", {
+  known <- c("poly(x, 2)1", "poly(x, 2)2", "f:poly(x, 2)1", "factor(k)6")
+  expect_identical(bt_match_terms(c("poly(x,2)2", "poly( x,2 )1:f", "factor( k )6", "poly(x,2)"), known),
+                   c("poly(x, 2)2", "f:poly(x, 2)1", "factor(k)6", "poly(x,2)"))
+  expect_identical(bt_match_terms(character(), known), character())
+  known <- c("poly(x, 2):z", "log(x) > 1", "(x + z) > 4", "cut(z, c(0, 3), right = FALSE)[0,3)", "x > 1")
+  expect_identical(bt_match_terms(c("poly(x,2L) : z", "log(x)>1", "(x+z)>4", "cut(z, c(0,3), right=FALSE)[0,3)", "(x>1)"), known), known)
+})
+
+test_that("ordered effects and level draws keep the columns of a polynomial apart", {
+  d <- transform_data()
+  design <- bt_design(~ f:poly(x, 2), d, scale = FALSE, contrast = "cumulative")
+  term <- "f:poly(x, 2)"
+  set.seed(1)
+  x <- as.matrix(bt_structured_rng(design, stats::setNames(list(prior_ordered(prior("point", list(1)))), term), 20L))
+  ids <- design$ids[design$terms == term]
+  column <- design$columns[ids, "poly(x, 2)"]
+  for (j in 1:2) expect_equal(unname(rowSums(x[, ids[column == j]])), rep(1, 20L))
+  expect_no_error(bt_structured_rng(design, stats::setNames(list(prior_ordered(prior("point", list(1)),
+                                    allocation = c(.3, .7))), term), 2L))
+
+  skip_if_not_installed("rjags")
+  design <- bt_design(~ f:poly(x, 2), d, contrast = "treatment")
+  priors <- list(intercept = prior("normal", list(0, 1)))
+  priors[[term]] <- prior_regularized("ridge", 1, contrast = "treatment")
+  model <- bt_regression(design, character(), list(), stats::setNames(priors[design$terms], design$ids),
+                         gaussian = list(likelihood = bt_gaussian(design, d$z), sd = "1"))
+  fit <- bt_fit(model, chains = 1, sample = 100,
+                burnin = 100, adapt = 100, seed = 1, silent = TRUE)
+  levels <- bt_structured_draws(fit, term, "levels")
+  draws <- bt_structured_draws(fit, term)
+  expect_identical(ncol(levels), 2L * nlevels(d$f))
+  expect_equal(max(abs(levels[, 2:3] - draws[, design$columns[colnames(draws), 2L] == 1L][, 1:2])), 0)
+})
+
+test_that("level selectors can be quoted and follow a comparison", {
+  resolve <- function(label) list(weights = stats::setNames(1, label), offset = 0)
+  expect_identical(bt_tokens("cut(x, c(0,4))['(0,4]'] > f['a>b']", ">", outside = TRUE)$terms, c("cut(x, c(0,4))['(0,4]']", "f['a>b']"))
+  expect_identical(names(bt_affine("cut(x, 1)['(0,4]']", resolve, calls = "cut")$weights), "cut(x, 1)[(0,4]]")
+  expect_identical(names(bt_affine("(x > 1)[TRUE]", resolve)$weights), "x > 1[TRUE]")
+  expect_error(bt_affine("(x + 1)[TRUE]", resolve), class = "bt_error")
+  expect_identical(names(bt_affine("ifelse(s == \"Washington, DC\", x, 0)", resolve, calls = "ifelse")$weights),
+                   "ifelse(s == \"Washington, DC\",x,0)")
+  expect_identical(names(bt_affine("bin['(0,4]'] - s[\"O'Brien\"]", resolve)$weights), c("bin[(0,4]]", "s[O'Brien]"))
+  expect_identical(names(bt_affine("factor(k)[-1]", resolve, calls = "factor")$weights), "factor(k)[-1]")
+})

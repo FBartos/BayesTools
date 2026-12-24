@@ -58,7 +58,8 @@ allocation fractions. Totals and fractions require an ordered term.}
 \details{
 With cumulative coding the first level is zero. With cumulative-levels coding
 each level receives an increment, including the first. Each increment is the
-product of the signed total and a simplex fraction. A term can have one ordered
+product of the signed total and a simplex fraction. In an interaction with a
+polynomial, each of its columns has its own total. A term can have one ordered
 axis crossed with other predictors. Location and log-scale regressions
 have separate scale and allocation owners even when their terms have
 identical names. Allocation draws remain defined when
@@ -66,7 +67,8 @@ the inclusion gate is closed.
 
 Centered factors share a local scale across their exchangeable coordinates.
 Treatment and independent coding give one unit per coordinate, including
-separate slices crossed with centered factors. A ridge unit has Gaussian
+separate slices crossed with centered factors. The columns of a polynomial
+belong to one term and share a unit, within each of these coordinates. A ridge unit has Gaussian
 coefficients with the global standard deviation. Group lasso multiplies that
 scale by the square root of a Gamma variable with shape \eqn{(d+1)/2} for
 unit dimension \eqn{d} and rate one half. A horseshoe uses a half-Cauchy
@@ -83,8 +85,9 @@ units nor the location of a predictor matter. The default law of \eqn{g} is
 the Zellner-Siow prior with scale \eqn{\sqrt{2}/4}. Because \eqn{g}
 multiplies the inverse of \eqn{X_S'X_S/n}, the hyper-g prior with parameter
 \eqn{a} is \code{prior("betaprime", list(1, a/2 - 1, 1/n))}, and its
-hyper-g/n version has the scale 1 instead. Each term needs a single
-continuous column, and the columns must be linearly independent. Gated terms
+hyper-g/n version has the scale 1 instead. The terms need
+continuous predictors and linearly independent columns. A polynomial
+\code{poly(x, k)} contributes \code{k} columns with one gate. Gated terms
 need a point null at zero.
 }
 \value{

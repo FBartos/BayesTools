@@ -9,7 +9,7 @@
 .design_check <- function(design) {
 
   if (!inherits(design, "bt_design") || !is.environment(design) ||
-      !environmentIsLocked(design) || !identical(design$version, 1L) ||
+      !environmentIsLocked(design) || !identical(design$version, 2L) ||
       !is.matrix(design$matrix) || !identical(colnames(design$matrix), design$ids) ||
       !identical(rownames(design$columns), design$ids) ||
       length(design$terms) != length(design$ids)) {
@@ -31,7 +31,7 @@
     !any(grepl("__xXx__", x, fixed = TRUE))
 }
 
-.design_terms <- function(formula, data) {
+.design_terms <- function(formula, data, columns = names(data)) {
 
   if (!inherits(formula, "formula") || length(formula) != 2L) {
     .design_stop("Use a one-sided formula such as ~ x * group.")
@@ -39,17 +39,21 @@
   parsed <- tryCatch(stats::terms(formula, data = data), error = function(e) {
     .design_stop(paste("Cannot resolve the design formula.", conditionMessage(e)))
   })
-  expressions <- as.list(attr(parsed, "variables"))[-1L]
-  if (!all(vapply(expressions, is.symbol, logical(1)))) {
-    .design_stop("Only named columns and their interactions are supported. Compute transformed columns in the data first.")
-  }
+  if (!is.null(attr(parsed, "offset"))) .design_stop("Offsets are not part of a design.")
   labels <- attr(parsed, "term.labels")
+  expressions <- as.list(attr(parsed, "variables"))[-1L]
+  if (length(labels)) names(expressions) <- rownames(attr(parsed, "factors"))
+  # A predictor is a data column or a call such as log(x).
+  calls <- expressions[!vapply(expressions, is.symbol, logical(1))]
+  sources <- Map(.transform_sources, calls, names(calls), MoreArgs = list(columns = columns))
   parts <- strsplit(labels, ":", fixed = TRUE)
   variables <- unique(as.character(unlist(parts, use.names = FALSE)))
-  if (!.design_names(variables) || "intercept" %in% variables) {
+  calls <- calls[names(calls) %in% variables]
+  inputs <- unique(unlist(lapply(variables, function(v) if (is.null(calls[[v]])) v else sources[[v]])))
+  if (!.design_names(c(setdiff(variables, names(calls)), inputs)) || "intercept" %in% variables) {
     .design_stop("Predictors must have simple names. 'intercept' and '__xXx__' are reserved.")
   }
-  missing <- setdiff(variables, names(data))
+  missing <- if (!is.null(columns)) setdiff(inputs, columns)
   if (length(missing)) {
     .design_stop(paste("Missing design columns:", paste(missing, collapse = ", ")))
   }
@@ -58,7 +62,8 @@
     parts <- c(list(character()), parts)
   }
   if (!length(labels)) .design_stop("The formula has no design columns.")
-  list(variables = variables, labels = labels, parts = parts, factors = attr(parsed, "factors"))
+  list(variables = variables, labels = labels, parts = parts, factors = attr(parsed, "factors"),
+       calls = calls, sources = sources[names(calls)], inputs = as.character(inputs), terms = parsed)
 }
 
 .design_contrasts <- function(levels, contrast) {
@@ -134,13 +139,19 @@ bt_term_label <- function(id) {
   gsub("__xXx__", ":", id, fixed = TRUE)
 }
 
-.design_layout <- function(spec, codes, prefix, positions = NULL) {
+# The predictors of a term with several numeric columns
+.design_wide <- function(design, term) {
+  own <- design$columns[match(term, design$terms), names(design$numeric)] > 0L
+  names(design$numeric)[own & lengths(design$numeric) > 1L]
+}
+
+.design_layout <- function(spec, codes, numeric, prefix, positions = NULL) {
 
   blocks <- lapply(seq_along(spec$parts), function(j) {
     part <- spec$parts[[j]]
     axes <- lapply(part, function(v) {
       if (!is.null(positions) && !is.null(positions[[j]][[v]])) return(positions[[j]][[v]])
-      if (is.null(codes[[v]])) 1L else seq_len(ncol(codes[[v]]))
+      if (is.null(codes[[v]])) seq_along(numeric[[v]]) else seq_len(ncol(codes[[v]]))
     })
     # As in a model matrix, the first axis varies fastest within a term.
     indices <- if (length(axes)) expand.grid(axes, KEEP.OUT.ATTRS = FALSE)
@@ -170,15 +181,24 @@ bt_term_label <- function(id) {
   is.numeric(x) && is.null(dim(x)) && (!is.object(x) || identical(class(x), "AsIs")) && all(is.finite(x))
 }
 
+# The values of the predictors, with one matrix for a polynomial
+.design_inputs <- function(variables, transforms, data) {
+
+  lapply(stats::setNames(nm = variables), function(v) {
+    if (is.null(transforms[[v]])) data[[v]] else .transform_values(transforms[[v]], data)
+  })
+}
+
 .design_matrix <- function(design, data, average = character()) {
 
-  missing <- setdiff(design$variables, names(data))
+  missing <- setdiff(design$inputs, names(data))
   if (length(missing)) {
     .design_stop(paste("Missing design columns:", paste(missing, collapse = ", ")))
   }
+  inputs <- .design_inputs(setdiff(design$variables, average), design$transforms, data)
   out <- matrix(1, nrow(data), length(design$ids), dimnames = list(rownames(data), design$ids))
   for (v in design$variables) {
-    x <- data[[v]]
+    x <- inputs[[v]]
     if (v %in% design$logical_numeric && is.logical(x)) x <- as.numeric(x)
     rank <- design$columns[, v]
     active <- which(rank != 0L)
@@ -193,8 +213,10 @@ bt_term_label <- function(id) {
       means[centered] <- 0
       values <- matrix(means, nrow(data), length(active), byrow = TRUE)
     } else if (is.null(design$levels[[v]])) {
-      if (!.design_numeric(x)) .design_stop(paste("Expected finite numeric values for", v))
-      values <- (as.double(x) - design$center[[v]]) / design$scale[[v]]
+      if (is.null(design$transforms[[v]]) && !.design_numeric(x)) .design_stop(paste("Expected finite numeric values for", v))
+      columns <- design$numeric[[v]][rank[active]]
+      values <- matrix(as.double(x), nrow(data))[, rank[active], drop = FALSE]
+      values <- sweep(sweep(values, 2L, design$center[columns]), 2L, design$scale[columns], "/")
     } else {
       if (!.design_categorical(x)) .design_stop(paste("Expected categorical values for", v))
       rows <- match(as.character(x), design$levels[[v]])
@@ -211,9 +233,80 @@ bt_term_label <- function(id) {
   out
 }
 
+# The mean and SD of each column, with optional frequencies of the rows
+.design_moments <- function(x, weights = NULL) {
+
+  columns <- stats::setNames(seq_len(ncol(x)), colnames(x))
+  if (is.null(weights)) {
+    return(list(means = vapply(columns, function(j) mean(x[, j]), numeric(1)),
+                sds = vapply(columns, function(j) stats::sd(x[, j]), numeric(1))))
+  }
+  n <- sum(weights)
+  keep <- weights > 0
+  means <- vapply(columns, function(j) {
+    if (all(x[keep, j] == x[keep, j][1L])) return(as.numeric(x[keep, j][1L]))
+    stats::weighted.mean(x[, j], weights)
+  }, numeric(1))
+  sds <- vapply(columns, function(j) {
+    if (n <= 1) return(NA_real_)
+    sqrt(sum(weights[keep] * (x[keep, j] - means[[j]])^2) / (n - 1))
+  }, numeric(1))
+  list(means = means, sds = sds)
+}
+
+# Reference settings of the data columns that a transformation reads: the
+# levels of a categorical column or of factor(x), and otherwise the moments and
+# the range of the training values. 'examples' has values with every level of
+# each categorical transformation.
+.design_references <- function(input, transforms, data, weights) {
+
+  sources <- unique(unlist(lapply(transforms, `[[`, "sources"), use.names = FALSE))
+  lapply(stats::setNames(nm = sources), function(name) {
+    x <- data[[name]]
+    if (is.logical(x)) return(list(values = c(FALSE, TRUE)))
+    if (.design_categorical(x)) {
+      # Some transformations, such as factor(x), have no value at a level without data.
+      levels <- levels(factor(x))
+      accepted <- function(t, level) {
+        setting <- data[1L, , drop = FALSE]
+        setting[[name]] <- factor(level, levels(x))
+        value <- tryCatch(.transform_values(t, setting), error = function(e) NULL)
+        fitted <- input[[t$label]]
+        !is.null(value) && (!.design_categorical(fitted) || as.character(value) %in% c(levels(fitted), as.character(fitted)))
+      }
+      readers <- Filter(function(t) name %in% t$sources, transforms)
+      for (level in setdiff(levels(x), levels)) {
+        if (all(vapply(readers, accepted, NA, level))) levels <- c(levels, level)
+      }
+      if (is.factor(x)) levels <- intersect(levels(x), levels)
+      return(list(values = factor(levels, levels = levels)))
+    }
+    x <- as.double(x)
+    users <- Filter(function(t) name %in% t$sources && .design_categorical(input[[t$label]]), transforms)
+    examples <- lapply(users, function(t) sort(unique(x[!duplicated(as.character(input[[t$label]]))])))
+    # factor(x) and factor(x - 1) have a level for each value of x.
+    levels <- any(vapply(users, function(t) {
+      identical(t$bound[[1L]], quote(factor)) && identical(t$sources, name) && length(examples[[t$label]]) == length(unique(x))
+    }, NA))
+    moments <- .design_moments(cbind(x), weights)
+    list(values = if (levels) sort(unique(x)), examples = examples, mean = moments$means[[1L]],
+         sd = moments$sds[[1L]], range = range(x))
+  })
+}
+
 bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",
                       formula_parsing = "declared", term_contrasts = NULL, random = FALSE, weights = NULL,
-                      center = scale) {
+                      center = scale, logical_factors = FALSE) {
+
+  if (length(logical_factors) != 1L || !is.logical(logical_factors) || is.na(logical_factors)) {
+    .design_stop("Use TRUE or FALSE for logical_factors.")
+  }
+  .design_build(formula, data, prefix, scale, contrast, formula_parsing, term_contrasts, random, weights, center, logical_factors)
+}
+
+# 'numeric_logicals' are logical predictors that enter as zero and one.
+.design_build <- function(formula, data, prefix, scale, contrast, formula_parsing, term_contrasts, random, weights,
+                          center, logical_factors, numeric_logicals = NULL) {
 
   .design_data(data)
   if (!nrow(data)) .design_stop("Training data must contain at least one row.")
@@ -226,12 +319,18 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   }
   if (!is.null(term_contrasts) && formula_parsing != "R") .design_stop("Term overrides require R parsing.")
   spec <- .design_terms(formula, data)
-  input <- data[spec$variables]
+  transforms <- Map(.transform_design, spec$calls, names(spec$calls), MoreArgs = list(data = data))
+  input <- .design_inputs(spec$variables, transforms, data)
+  if (logical_factors) input <- lapply(input, function(x) if (is.logical(x)) factor(x) else x)
   logical_axes <- names(input)[vapply(input, is.logical, logical(1))]
-  logical_numeric <- if (formula_parsing == "R" && scale && !random) logical_axes else character()
+  logical_numeric <- if (!is.null(numeric_logicals)) numeric_logicals else
+    if (formula_parsing == "R" && scale && !random) logical_axes else character()
   for (v in logical_numeric) input[[v]] <- as.numeric(input[[v]])
   factor_axes <- vapply(input, .design_categorical, logical(1))
-  numeric_axes <- vapply(input, .design_numeric, logical(1))
+  # Only a transformation such as poly(x, 2) can have several columns.
+  numeric_axes <- vapply(names(input), function(v) {
+    if (is.null(transforms[[v]])) .design_numeric(input[[v]]) else is.numeric(input[[v]])
+  }, logical(1))
   invalid <- names(input)[!(factor_axes | numeric_axes)]
   if (length(invalid)) {
     .design_stop(paste("Expected complete numeric or categorical columns:", paste(invalid, collapse = ", ")))
@@ -246,36 +345,34 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     }
   }
   coding <- .design_contrasts(levels, contrast)
+  # The columns of each numeric predictor
+  numeric <- lapply(stats::setNames(nm = names(input)[numeric_axes]), function(v) {
+    if (is.matrix(input[[v]])) paste0(v, colnames(input[[v]])) else v
+  })
   if (formula_parsing == "R") {
     parsed <- .r_coding(spec, levels, coding, term_contrasts, logical_axes, random)
     codes <- parsed$codes
     term_coding <- parsed$terms
-    layout <- .design_layout(spec, codes, prefix, parsed$positions)
+    layout <- .design_layout(spec, codes, numeric, prefix, parsed$positions)
   } else {
     codes <- Map(.design_codes, levels, coding)
     term_coding <- setNames(lapply(spec$parts, function(v) coding[intersect(v, names(coding))]), spec$labels)
-    layout <- .design_layout(spec, codes, prefix)
+    layout <- .design_layout(spec, codes, numeric, prefix)
   }
-  continuous <- lapply(input[numeric_axes], as.double)
-  if (is.null(weights)) {
-    means <- vapply(continuous, mean, numeric(1))
-    sds <- vapply(continuous, stats::sd, numeric(1))
-  } else {
-    if (!is.numeric(weights) || !is.null(dim(weights)) || length(weights) != nrow(data) ||
-        any(!is.finite(weights) | weights < 0) || !is.finite(sum(weights)) || sum(weights) <= 0) {
-      .design_stop("Supply a nonnegative frequency per training row with a finite positive sum.")
-    }
-    n <- sum(weights)
-    keep <- weights > 0
-    means <- vapply(continuous, function(x) {
-      if (all(x[keep]==x[keep][1L])) return(as.numeric(x[keep][1L]))
-      stats::weighted.mean(x, weights)
-    }, numeric(1))
-    sds <- vapply(names(continuous), function(v) {
-      if (n <= 1) return(NA_real_)
-      sqrt(sum(weights[keep] * (continuous[[v]][keep] - means[[v]])^2) / (n - 1))
-    }, numeric(1))
+  if (!is.null(weights) && (!is.numeric(weights) || !is.null(dim(weights)) || length(weights) != nrow(data) ||
+      any(!is.finite(weights) | weights < 0) || !is.finite(sum(weights)) || sum(weights) <= 0)) {
+    .design_stop("Supply a nonnegative frequency per training row with a finite positive sum.")
   }
+  continuous <- do.call(cbind, unname(lapply(input[numeric_axes], function(x) matrix(as.double(x), nrow(data)))))
+  if (is.null(continuous)) continuous <- matrix(0, nrow(data), 0L)
+  colnames(continuous) <- as.character(unlist(numeric, use.names = FALSE))
+  moments <- .design_moments(continuous, weights)
+  means <- moments$means
+  sds <- moments$sds
+  # The columns of these predictors can have a mean of zero by construction,
+  # as those of poly(x, 2). Rounding error is not a shift.
+  own <- colnames(continuous) %in% unlist(numeric[names(transforms)], use.names = FALSE)
+  means[own & abs(means) <= 1e-14 * nrow(data) * apply(abs(continuous), 2L, max)] <- 0
   if (scale && any(!is.finite(sds) | sds <= 0)) {
     invalid <- names(sds)[!is.finite(sds) | sds <= 0]
     .design_stop(paste("Cannot standardize columns without a positive finite SD:", paste(invalid, collapse = ", ")))
@@ -284,12 +381,17 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   # so a prediction never reads a variable from the caller's environment.
   environment(formula) <- baseenv()
   fields <- c(layout, list(formula = formula, prefix = prefix, variables = spec$variables,
-    coding = formula_parsing, term_contrast = term_coding, logical_numeric = logical_numeric,
+    coding = formula_parsing, term_contrast = term_coding, logical_factors = logical_factors, logical_numeric = logical_numeric,
     logical_axes = logical_axes, promoted = if (formula_parsing == "R") parsed$promoted else list(),
+    inputs = spec$inputs, transforms = transforms, numeric = numeric,
+    sources = stats::setNames(lapply(spec$parts, function(part) {
+      as.character(unique(unlist(lapply(part, function(v) if (is.null(spec$sources[[v]])) v else spec$sources[[v]]))))
+    }), spec$labels),
+    references = .design_references(input, transforms, data, weights),
     levels = levels, contrast = coding, contrasts = codes, means = means, sds = sds, weights = weights,
     overrides = term_contrasts, random = random, center = if (center) means else 0 * means,
     scale = if (scale) sds else stats::setNames(rep(1, length(means)), names(means)),
-    version = 1L))
+    version = 2L))
   fields$matrix <- .design_matrix(fields, data)
   if (formula_parsing == "R") fields$raw_column_names <- .check_r_matrix(fields, data, spec, random)
   bt_record("bt_design", fields)
@@ -312,22 +414,30 @@ bt_grid <- function(design, term) {
     .design_stop("Select an exact term from the design.")
   }
   if (!length(design$variables)) return(data.frame(row.names = 1L))
-  vary <- stats::setNames(design$columns[match(term, design$terms), ] > 0L, design$variables)
-  settings <- lapply(design$variables, function(v) {
+  axes <- design$variables[design$columns[match(term, design$terms), ] > 0L]
+  settings <- lapply(design$inputs, function(v) {
+    vary <- v %in% design$sources[[term]]
+    reference <- design$references[[v]]
+    # A categorical predictor such as cut(x, breaks) varies over its levels.
+    examples <- unlist(reference$examples[intersect(axes, names(reference$examples))], use.names = FALSE)
+    if (vary && length(examples)) return(sort(unique(examples)))
+    if (!is.null(reference$values)) return(if (vary) reference$values else reference$values[1L])
     levels <- design$levels[[v]]
     if (!is.null(levels)) {
-      return(factor(if (vary[[v]]) levels else levels[1L], levels = levels))
+      return(factor(if (vary) levels else levels[1L], levels = levels))
     }
-    reference <- design$means[[v]]
-    if (!vary[[v]]) return(reference)
-    values <- reference + c(-1, 0, 1) * design$sds[[v]]
+    center <- if (is.null(reference)) design$means[[v]] else reference$mean
+    if (!vary) return(center)
+    values <- center + c(-1, 0, 1) * if (is.null(reference)) design$sds[[v]] else reference$sd
+    # A function such as log(x) may not exist outside the observed range.
+    if (!is.null(reference)) values <- pmin(pmax(values, reference$range[1L]), reference$range[2L])
     if (any(!is.finite(values)) || anyDuplicated(values)) {
       .design_stop(paste("Cannot construct distinct numeric reference settings for", v),
                    "BayesTools_design_numeric")
     }
     values
   })
-  names(settings) <- design$variables
+  names(settings) <- design$inputs
   expand.grid(settings, KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
 }
 
@@ -370,18 +480,19 @@ bt_basis <- function(design) {
   keys <- apply(design$columns, 1L, paste, collapse = ",")
   # Updating one axis at a time propagates its shifts into every lower
   # product, including the intercept of an interaction of numeric slopes.
-  for (v in names(design$center)) {
+  for (v in names(design$numeric)) {
     active <- which(design$columns[, v] != 0L)
-    map[active, ] <- map[active, , drop = FALSE] / design$scale[[v]]
-    if (design$center[[v]] == 0) next
-    for (j in active) {
+    column <- design$numeric[[v]][design$columns[active, v]]
+    map[active, ] <- map[active, , drop = FALSE] / design$scale[column]
+    center <- stats::setNames(design$center[column], active)
+    for (j in active[center != 0]) {
       target <- stats::setNames(design$columns[j, ], design$variables)
       target[[v]] <- 0L
       if (design$coding == "R") {
         expansion <- .r_shift(design, target)
         rows <- expansion$rows
       } else rows <- .design_shift_rows(design, target, keys, design$ids[j])
-      shift <- design$center[[v]] * map[j, ]
+      shift <- center[[as.character(j)]] * map[j, ]
       if (!length(rows)) {
         induced <- induced - shift
       } else if (design$coding == "R") {
@@ -410,27 +521,27 @@ bt_original_design <- function(design, data) {
 
   .design_check(design)
   contrast <- if (length(design$contrast)) design$contrast else "meandif"
-  data[design$logical_numeric] <- lapply(data[design$logical_numeric], as.numeric)
+  column <- function(v) if (is.null(design$transforms[[v]])) as.name(v) else design$transforms[[v]]$call
   build <- function(formula, scale, center) {
     overrides <- design$overrides
     if (length(overrides)) {
       # The formula can order the variables of an interaction in another way.
-      key <- function(labels) vapply(strsplit(labels, ":", fixed = TRUE), function(x) paste(sort(x), collapse = ":"), "")
       labels <- attr(stats::terms(formula, data = data), "term.labels")
-      names(overrides) <- labels[match(key(names(overrides)), key(labels))]
+      names(overrides) <- bt_match_terms(names(overrides), labels)
     }
-    bt_design(formula, data, design$prefix, scale = scale, contrast = contrast, formula_parsing = design$coding,
-              term_contrasts = overrides, random = design$random, weights = design$weights, center = center)
+    .design_build(formula, data, design$prefix, scale = scale, contrast = contrast, formula_parsing = design$coding,
+                  term_contrasts = overrides, random = design$random, weights = design$weights, center = center,
+                  logical_factors = design$logical_factors, numeric_logicals = design$logical_numeric)
   }
   source <- design
   basis <- tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) NULL)
   if (is.null(basis) || nrow(basis) > ncol(basis)) {
     columns <- design$columns[, design$variables, drop = FALSE]
     parts <- unique(lapply(seq_len(nrow(columns)), function(j) design$variables[columns[j, ] != 0L]))
-    for (v in names(design$center)[design$center != 0]) {
+    for (v in names(Filter(function(own) any(design$center[own] != 0), design$numeric))) {
       parts <- unique(c(parts, lapply(Filter(function(part) v %in% part, parts), setdiff, v)))
     }
-    terms <- lapply(parts[lengths(parts) > 0L], function(part) Reduce(function(a, b) call(":", a, b), lapply(part, as.name)))
+    terms <- lapply(parts[lengths(parts) > 0L], function(part) Reduce(function(a, b) call(":", a, b), lapply(part, column)))
     formula <- Reduce(function(a, b) call("+", a, b), terms, as.numeric(any(lengths(parts) == 0L)))
     source <- build(stats::as.formula(call("~", formula)), any(design$scale != 1), TRUE)
     if (design$coding == "R") {
@@ -453,12 +564,6 @@ bt_original_design <- function(design, data) {
       !same("levels", original) || !same("center", source) || !same("scale", source) ||
       !isTRUE(all.equal(unname(original$matrix %*% basis), unname(design$matrix), tolerance = 1e-8))) {
     .design_stop("Supply the training data of the design.")
-  }
-  if (length(design$logical_numeric)) {
-    # New data can have these predictors as logical values, too.
-    fields <- as.list.environment(original)
-    fields$logical_numeric <- design$logical_numeric
-    original <- bt_record("bt_design", fields)
   }
   list(design = original, basis = basis)
 }
