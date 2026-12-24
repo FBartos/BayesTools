@@ -287,7 +287,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     coding = formula_parsing, term_contrast = term_coding, logical_numeric = logical_numeric,
     logical_axes = logical_axes, promoted = if (formula_parsing == "R") parsed$promoted else list(),
     levels = levels, contrast = coding, contrasts = codes, means = means, sds = sds, weights = weights,
-    overrides = term_contrasts, center = if (center) means else 0 * means,
+    overrides = term_contrasts, random = random, center = if (center) means else 0 * means,
     scale = if (scale) sds else stats::setNames(rep(1, length(means)), names(means)),
     version = 1L))
   fields$matrix <- .design_matrix(fields, data)
@@ -360,10 +360,9 @@ bt_grid <- function(design, term) {
   candidates[[1L]]
 }
 
-bt_basis <- function(design, partial = FALSE) {
+bt_basis <- function(design) {
 
   .design_check(design)
-  if (!isTRUE(partial) && !isFALSE(partial)) .design_stop("'partial' must be TRUE or FALSE.")
   map <- diag(length(design$ids))
   dimnames(map) <- list(design$ids, design$ids)
   if (!length(design$center)) return(map)
@@ -378,12 +377,10 @@ bt_basis <- function(design, partial = FALSE) {
     for (j in active) {
       target <- stats::setNames(design$columns[j, ], design$variables)
       target[[v]] <- 0L
-      expansion <- tryCatch(
-        if (design$coding == "R") .r_shift(design, target) else list(rows = .design_shift_rows(design, target, keys, design$ids[j])),
-        BayesTools_design_basis_unavailable = function(e) if (partial) NULL else stop(e)
-      )
-      if (is.null(expansion)) next
-      rows <- expansion$rows
+      if (design$coding == "R") {
+        expansion <- .r_shift(design, target)
+        rows <- expansion$rows
+      } else rows <- .design_shift_rows(design, target, keys, design$ids[j])
       shift <- design$center[[v]] * map[j, ]
       if (!length(rows)) {
         induced <- induced - shift
@@ -394,7 +391,7 @@ bt_basis <- function(design, partial = FALSE) {
       }
     }
   }
-  if (any(induced != 0) && !partial) {
+  if (any(induced != 0)) {
     id <- paste0(design$prefix, "_intercept")
     if (id %in% design$ids) .design_stop("A moderator name collides with the induced intercept.")
     map <- rbind(map, induced)
@@ -419,11 +416,11 @@ bt_original_design <- function(design, data) {
     if (length(overrides)) {
       # The formula can order the variables of an interaction in another way.
       key <- function(labels) vapply(strsplit(labels, ":", fixed = TRUE), function(x) paste(sort(x), collapse = ":"), "")
-      labels <- attr(stats::terms(formula), "term.labels")
+      labels <- attr(stats::terms(formula, data = data), "term.labels")
       names(overrides) <- labels[match(key(names(overrides)), key(labels))]
     }
     bt_design(formula, data, design$prefix, scale = scale, contrast = contrast, formula_parsing = design$coding,
-              term_contrasts = overrides, weights = design$weights, center = center)
+              term_contrasts = overrides, random = design$random, weights = design$weights, center = center)
   }
   source <- design
   basis <- tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) NULL)
@@ -456,6 +453,12 @@ bt_original_design <- function(design, data) {
       !same("levels", original) || !same("center", source) || !same("scale", source) ||
       !isTRUE(all.equal(unname(original$matrix %*% basis), unname(design$matrix), tolerance = 1e-8))) {
     .design_stop("Supply the training data of the design.")
+  }
+  if (length(design$logical_numeric)) {
+    # New data can have these predictors as logical values, too.
+    fields <- as.list.environment(original)
+    fields$logical_numeric <- design$logical_numeric
+    original <- bt_record("bt_design", fields)
   }
   list(design = original, basis = basis)
 }

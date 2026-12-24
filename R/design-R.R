@@ -135,9 +135,16 @@
     # A column of its own represents the target, also in a singular design.
     same <- which(abs(rhs - metric[n, n]) + abs(diag(gram) - metric[n, n]) <= 1e-12 * metric[n, n])
     if (length(same)) return(list(rows = rows[same[1L]], weights = 1))
-    weights <- tryCatch(solve(gram, rhs), error = function(e) NULL)
-    if (length(weights) && abs(metric[n,n] - sum(rhs * weights)) <= 1e-10 * metric[n,n]) {
-      return(list(rows = rows, weights = weights))
+    # So does the term of the target, or it with its margins, when the columns
+    # of other terms make the design singular.
+    active <- design$columns[rows, factors, drop = FALSE] != 0L
+    inside <- target[factors] != 0L
+    extra <- rowSums(active[, !inside, drop = FALSE])
+    for (use in list(which(extra == 0 & rowSums(active) == sum(inside)), which(extra == 0), seq_along(rows))) {
+      weights <- if (length(use)) tryCatch(solve(gram[use, use, drop = FALSE], rhs[use]), error = function(e) NULL)
+      if (length(weights) && abs(metric[n,n] - sum(rhs[use] * weights)) <= 1e-10 * metric[n,n]) {
+        return(list(rows = rows[use], weights = weights))
+      }
     }
   }
   if (!any(target != 0L)) return(list(rows = integer(), weights = numeric()))

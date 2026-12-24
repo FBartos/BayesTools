@@ -115,13 +115,6 @@ test_that("omitting the intercept never silently switches factor coding", {
   unscaled <- bt_design(~ 0 + x * z, dat, scale = FALSE)
   expect_equal(cbind(unscaled$matrix, 1) %*% bt_basis(crossed), crossed$matrix, tolerance = 1e-12)
   expect_error(bt_basis(bt_design(~ x:g, dat)), class = "BayesTools_design_basis_unavailable")
-  # without the shifts, a slope only changes its unit
-  expect_equal(bt_basis(slopes, partial = TRUE), matrix(1 / sd(dat$x), 1, 1, dimnames = list("mu_x", "mu_x")))
-  only <- bt_design(~ x:g, dat)
-  expect_equal(bt_basis(only, partial = TRUE)[only$ids, only$ids, drop = FALSE], diag(c(1, 1 / sd(dat$x))), ignore_attr = TRUE)
-  levels <- bt_design(~ 0 + g:x, dat, formula_parsing = "R")
-  expect_equal(bt_basis(levels, partial = TRUE), diag(1 / sd(dat$x), 2), ignore_attr = TRUE)
-  expect_error(bt_basis(slopes, partial = NA), "partial", class = "BayesTools_design_error")
   expect_identical(unname(bt_basis(bt_design(~ 0 + x, dat, scale = FALSE))), matrix(1))
   d <- bt_design(~ 0 + g * x, dat, contrast = "independent")
   raw <- bt_design(~ 0 + g * x, dat, contrast = "independent", scale = FALSE)
@@ -238,4 +231,25 @@ test_that("plain numeric AsIs predictor columns are accepted as continuous input
   df_bad <- data.frame(g = factor(c("a", "b")))
   df_bad$x <- I(list(1, 2))
   expect_error(bt_design(~ x, df_bad), class = "BayesTools_design_input")
+})
+
+test_that("a design with redundant or logical columns has original units", {
+
+  set.seed(3)
+  dat <- expand.grid(f = letters[1:3], h = LETTERS[1:2], rep = 1:4)
+  dat$g <- factor(rep_len(1:4, nrow(dat)))
+  dat$x <- stats::rnorm(nrow(dat), 2)
+  dat$flag <- rep(c(TRUE, FALSE, TRUE), length.out = nrow(dat))
+  held <- transform(dat[c(2, 9, 20), ], x = c(0, 1, -3), flag = c(FALSE, TRUE, FALSE))
+  agree <- function(d, new = held, training = dat) {
+    out <- bt_original_design(d, training)
+    expect_equal(bt_design_at(out$design, new) %*% out$basis, bt_design_at(d, new), tolerance = 1e-8, ignore_attr = TRUE)
+  }
+  # the indicators of f:h sum to the intercept
+  for (contrast in c("treatment", "meandif", "orthonormal")) agree(bt_design(~ f:h + g:x, dat, contrast = contrast, formula_parsing = "R"))
+  # the centered interaction moves into the indicators of its factor
+  agree(bt_design(~ f * x, dat, formula_parsing = "R", term_contrasts = c(f = "independent")))
+  agree(bt_design(~ flag:x, dat, formula_parsing = "R"))
+  for (formula in list(~ 0 + flag, ~ 1 + flag, ~ 1 + flag * x)) agree(bt_design(formula, dat, formula_parsing = "R", random = TRUE))
+  agree(bt_design(~ ., dat[c("f", "x")], formula_parsing = "R", term_contrasts = c(f = "orthonormal")), training = dat[c("f", "x")])
 })

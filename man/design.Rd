@@ -24,7 +24,7 @@ bt_design_at(design, newdata, average = character())
 
 bt_grid(design, term)
 
-bt_basis(design, partial = FALSE)
+bt_basis(design)
 
 bt_original_design(design, data)
 
@@ -72,9 +72,6 @@ vector naming one coding per categorical predictor. Choices are
 \code{"independent"}, or ordered \code{"cumulative"} and
 \code{"cumulative_levels"}. See \code{\link{prior_ordered}}.}
 \item{design}{A design record returned by \code{bt_design()}.}
-\item{partial}{Logical. If true, return only the coefficients that the design
-has, without the shifts of terms that the formula omits. For example, the
-group-level slopes of \code{(0 + x | g)} without the shift of the group means.}
 \item{newdata}{A data frame with the recorded predictor columns. Extra
 columns are ignored. Categorical labels must belong to the recorded levels.
 A predictor-free design needs only the requested number of rows.}
