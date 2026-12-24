@@ -191,9 +191,12 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   if (any(!is.finite(moment)) || any(diag(moment) <= 0) || any(apply(X, 2L, function(x) all(x == x[1L])))) {
     .r2_stop("The variance budget needs varying predictors for ", term, ".")
   }
-  list(moment = moment, map = if (kernel == "exact") {
-    tryCatch(solve(chol(moment)), error = function(e) .r2_stop("Dependent columns in ", term, "."))
-  })
+  if (kernel != "exact") return(list(moment = moment))
+  size <- sqrt(diag(moment))
+  if (qr(sweep(moment, 2L, size, "/") / size, tol = 1e-12)$rank < ncol(X)) {
+    .r2_stop("The columns of ", term, " and the intercept are linearly dependent, so that they have no variance of their own.")
+  }
+  list(moment = moment, map = solve(chol(moment)))
 }
 
 # Whether all coordinates of a term are zero, as an expression. JAGS compares

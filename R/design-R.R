@@ -115,8 +115,9 @@
 
 # Change basis on the full declared factor product, independently of
 # which cells happened to be observed. Inner products separate by axis,
-# so a Cartesian row grid is unnecessary.
-.r_shift <- function(design, target) {
+# so a Cartesian row grid is unnecessary. 'contrasts' are the codes that the
+# factor coordinates of the target refer to.
+.r_shift <- function(design, target, contrasts = design$contrasts) {
   numeric <- names(design$center)
   rows <- seq_along(design$ids)
   for (v in numeric) rows <- rows[design$columns[rows, v] == target[[v]]]
@@ -124,13 +125,16 @@
   if (length(rows)) {
     metric <- matrix(1, length(rows) + 1L, length(rows) + 1L)
     for (v in factors) {
-      axis <- cbind(1, design$contrasts[[v]])
-      columns <- 1L + c(design$columns[rows, v], target[[v]])
-      metric <- metric * (crossprod(axis[, columns, drop = FALSE]) / nrow(axis))
+      axis <- cbind(cbind(1, design$contrasts[[v]])[, 1L + design$columns[rows, v], drop = FALSE],
+                    cbind(1, contrasts[[v]])[, 1L + target[[v]]])
+      metric <- metric * (crossprod(axis) / nrow(axis))
     }
     n <- length(rows) + 1L
     gram <- metric[-n, -n, drop = FALSE]
     rhs <- metric[-n, n]
+    # A column of its own represents the target, also in a singular design.
+    same <- which(abs(rhs - metric[n, n]) + abs(diag(gram) - metric[n, n]) <= 1e-12 * metric[n, n])
+    if (length(same)) return(list(rows = rows[same[1L]], weights = 1))
     weights <- tryCatch(solve(gram, rhs), error = function(e) NULL)
     if (length(weights) && abs(metric[n,n] - sum(rhs * weights)) <= 1e-10 * metric[n,n]) {
       return(list(rows = rows, weights = weights))

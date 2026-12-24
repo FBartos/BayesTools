@@ -115,6 +115,13 @@ test_that("omitting the intercept never silently switches factor coding", {
   unscaled <- bt_design(~ 0 + x * z, dat, scale = FALSE)
   expect_equal(cbind(unscaled$matrix, 1) %*% bt_basis(crossed), crossed$matrix, tolerance = 1e-12)
   expect_error(bt_basis(bt_design(~ x:g, dat)), class = "BayesTools_design_basis_unavailable")
+  # without the shifts, a slope only changes its unit
+  expect_equal(bt_basis(slopes, partial = TRUE), matrix(1 / sd(dat$x), 1, 1, dimnames = list("mu_x", "mu_x")))
+  only <- bt_design(~ x:g, dat)
+  expect_equal(bt_basis(only, partial = TRUE)[only$ids, only$ids, drop = FALSE], diag(c(1, 1 / sd(dat$x))), ignore_attr = TRUE)
+  levels <- bt_design(~ 0 + g:x, dat, formula_parsing = "R")
+  expect_equal(bt_basis(levels, partial = TRUE), diag(1 / sd(dat$x), 2), ignore_attr = TRUE)
+  expect_error(bt_basis(slopes, partial = NA), "partial", class = "BayesTools_design_error")
   expect_identical(unname(bt_basis(bt_design(~ 0 + x, dat, scale = FALSE))), matrix(1))
   d <- bt_design(~ 0 + g * x, dat, contrast = "independent")
   raw <- bt_design(~ 0 + g * x, dat, contrast = "independent", scale = FALSE)
@@ -125,15 +132,25 @@ test_that("omitting the intercept never silently switches factor coding", {
 test_that("the original design completes the lower-order terms of shifted interactions", {
   set.seed(1)
   dat <- data.frame(x = rnorm(20, 2), z = rnorm(20, -1, 3), g = gl(4, 5, labels = letters[1:4]), h = gl(2, 1, 20))
-  for (formula in list(~ x:z, ~ z + x:z:g, ~ x + g:x, ~ 0 + x, ~ 0 + x:z, ~ x * z * g, ~ g, ~ 1, ~ h:x)) {
-    for (contrast in c("meandif", "treatment", "independent")) {
-      d <- bt_design(formula, dat, contrast = contrast, weights = rep(1:2, 10))
+  for (formula in list(~ x:z, ~ z + x:z:g, ~ x + g:x, ~ 0 + x, ~ 0 + x:z, ~ x * z * g, ~ g, ~ 1, ~ h:x, ~ g:h:x + g:h, ~ 0 + g:x)) {
+    for (contrast in c("meandif", "treatment", "independent")) for (parsing in c("declared", "R")) {
+      d <- bt_design(formula, dat, contrast = contrast, formula_parsing = parsing, weights = rep(1:2, 10))
       out <- bt_original_design(d, dat)
       expect_equal(unname(out$design$matrix %*% out$basis), unname(d$matrix), tolerance = 1e-12)
       expect_identical(dimnames(out$basis), list(out$design$ids, d$ids))
       expect_true(all(out$design$center == 0))
+      expect_identical(out$design$coding, parsing)
     }
   }
+  # Terms with contrasts of their own keep them, also in a reordered interaction.
+  d <- bt_design(~ g + z:x:g, dat, contrast = "meandif", formula_parsing = "R", term_contrasts = c("g:z:x" = "independent"))
+  out <- bt_original_design(d, dat)
+  expect_equal(unname(out$design$matrix %*% out$basis), unname(d$matrix), tolerance = 1e-12)
+  expect_identical(out$design$ids[1:4], c("mu_intercept", "mu_g[1]", "mu_g[2]", "mu_g[3]"))
+  flag <- transform(dat, flag = x > 2)
+  d <- bt_design(~ flag:z, flag, formula_parsing = "R")
+  out <- bt_original_design(d, flag)
+  expect_equal(unname(out$design$matrix %*% out$basis), unname(d$matrix), tolerance = 1e-12)
   expect_identical(bt_original_design(bt_design(~ z + z:x, dat), dat)$design$ids,
                    c("mu_intercept", "mu_z", "mu_x", "mu_z__xXx__x"))
   d <- bt_design(~ x * z, dat)
@@ -149,7 +166,26 @@ test_that("the original design completes the lower-order terms of shifted intera
   }
   expect_error(bt_original_design(factors, other(factor(dat$g, letters[4:1]))), "training data", class = "BayesTools_design_input")
   expect_error(bt_original_design(bt_design(~ g, dat), other(factor(dat$g, labels = LETTERS[1:4]))), "training data", class = "BayesTools_design_input")
-  expect_error(bt_original_design(bt_design(~ x, dat, formula_parsing = "R"), dat), class = "BayesTools_design_basis_unavailable")
+})
+
+test_that("predictors can be scaled without centering them", {
+  set.seed(1)
+  dat <- data.frame(x = rnorm(20, 2), z = rnorm(20, -1, 3), g = gl(4, 5, labels = letters[1:4]))
+  for (formula in list(~ x:g, ~ 0 + x, ~ x * z * g)) for (parsing in c("declared", "R")) {
+    d <- bt_design(formula, dat, center = FALSE, formula_parsing = parsing)
+    expect_identical(d$center, c(x = 0, z = 0)[names(d$center)])
+    expect_equal(d$scale, vapply(dat[names(d$scale)], stats::sd, 0))
+    # The columns are those of the unscaled design in other units.
+    raw <- bt_design(formula, dat, scale = FALSE, formula_parsing = parsing)
+    expect_equal(bt_basis(d), diag(diag(bt_basis(d)), length(d$ids)), ignore_attr = TRUE)
+    expect_equal(raw$matrix %*% bt_basis(d), d$matrix, tolerance = 1e-12)
+    expect_identical(bt_original_design(d, dat)$design$ids, d$ids)
+  }
+  d <- bt_design(~ x:g, dat, scale = FALSE, center = TRUE)
+  expect_equal(unname(colMeans(bt_design(~ x, dat, scale = FALSE, center = TRUE)$matrix)), c(1, 0), tolerance = 1e-12)
+  out <- bt_original_design(d, dat)
+  expect_equal(unname(out$design$matrix %*% out$basis), unname(d$matrix), tolerance = 1e-12)
+  expect_error(bt_design(~ x, dat, center = NA), class = "BayesTools_design_input")
 })
 
 test_that("invalid predictor declarations fail before evaluating any expression", {

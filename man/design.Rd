@@ -17,13 +17,14 @@ express fitted coefficients in the original predictor units.
 }
 \usage{
 bt_design(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",
-  formula_parsing = "declared", term_contrasts = NULL, random = FALSE, weights = NULL)
+  formula_parsing = "declared", term_contrasts = NULL, random = FALSE, weights = NULL,
+  center = scale)
 
 bt_design_at(design, newdata, average = character())
 
 bt_grid(design, term)
 
-bt_basis(design)
+bt_basis(design, partial = FALSE)
 
 bt_original_design(design, data)
 
@@ -59,15 +60,21 @@ individual R-coded terms. An independent term codes every categorical
 axis with indicators.}
 \item{random}{Logical. For a random-coefficient design retain one TRUE
 column for each logical predictor, including without an intercept.}
-\item{scale}{A single logical. If true, subtract each continuous predictor's
-training mean and divide by its sample standard deviation before forming
-interactions. Each scaled predictor needs a positive finite standard deviation.}
+\item{scale}{A single logical. If true, divide each continuous predictor by its
+sample standard deviation before forming interactions. Each scaled predictor
+needs a positive finite standard deviation.}
+\item{center}{A single logical. If true, subtract each continuous predictor's
+training mean before forming interactions. The default centers the predictors
+that are scaled.}
 \item{contrast}{A single coding for all categorical predictors or a character
 vector naming one coding per categorical predictor. Choices are
 \code{"meandif"}, \code{"orthonormal"}, \code{"treatment"} and
 \code{"independent"}, or ordered \code{"cumulative"} and
 \code{"cumulative_levels"}. See \code{\link{prior_ordered}}.}
 \item{design}{A design record returned by \code{bt_design()}.}
+\item{partial}{Logical. If true, return only the coefficients that the design
+has, without the shifts of terms that the formula omits. For example, the
+group-level slopes of \code{(0 + x | g)} without the shift of the group means.}
 \item{newdata}{A data frame with the recorded predictor columns. Extra
 columns are ignored. Categorical labels must belong to the recorded levels.
 A predictor-free design needs only the requested number of rows.}
@@ -144,7 +151,7 @@ IDs on the rows and fitted IDs on the columns. For a fitted coefficient
 column vector \code{b}, the original-unit vector is
 \code{bt_basis(design) \%*\% b}.
 
-\code{bt_original_design()} takes a design with declared coding and its training
+\code{bt_original_design()} takes a design and its training
 \code{data} and returns a list with the unscaled \code{design} and the
 \code{basis} to its coefficients. It adds the intercept and the lower-order terms
 that a formula such as \code{~ x:z} omits but the centering of its predictors

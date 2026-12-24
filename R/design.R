@@ -212,12 +212,14 @@ bt_term_label <- function(id) {
 }
 
 bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",
-                      formula_parsing = "declared", term_contrasts = NULL, random = FALSE, weights = NULL) {
+                      formula_parsing = "declared", term_contrasts = NULL, random = FALSE, weights = NULL,
+                      center = scale) {
 
   .design_data(data)
   if (!nrow(data)) .design_stop("Training data must contain at least one row.")
   if (length(prefix) != 1L || !.design_names(prefix)) .design_stop("Invalid coefficient prefix.")
   if (!isTRUE(scale) && !isFALSE(scale)) .design_stop("'scale' must be TRUE or FALSE.")
+  if (!isTRUE(center) && !isFALSE(center)) .design_stop("'center' must be TRUE or FALSE.")
   if (!is.character(formula_parsing) || length(formula_parsing) != 1L ||
       !formula_parsing %in% c("declared", "R") || !(isTRUE(random) || isFALSE(random))) {
     .design_stop("Use formula_parsing = 'declared' or 'R' and a logical random flag.")
@@ -285,7 +287,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     coding = formula_parsing, term_contrast = term_coding, logical_numeric = logical_numeric,
     logical_axes = logical_axes, promoted = if (formula_parsing == "R") parsed$promoted else list(),
     levels = levels, contrast = coding, contrasts = codes, means = means, sds = sds, weights = weights,
-    center = if (scale) means else 0 * means,
+    overrides = term_contrasts, center = if (center) means else 0 * means,
     scale = if (scale) sds else stats::setNames(rep(1, length(means)), names(means)),
     version = 1L))
   fields$matrix <- .design_matrix(fields, data)
@@ -352,15 +354,16 @@ bt_grid <- function(design, term) {
   if (!length(candidates) && !any(target != 0L)) return(integer())
   if (length(candidates) != 1L) {
     .design_stop(paste0("No unique lower-order term for the centering shift of '", id,
-                        "'. Include its missing lower-order terms or fit without scaling."),
+                        "'. Include its missing lower-order terms or fit without centering."),
                  "BayesTools_design_basis_unavailable")
   }
   candidates[[1L]]
 }
 
-bt_basis <- function(design) {
+bt_basis <- function(design, partial = FALSE) {
 
   .design_check(design)
+  if (!isTRUE(partial) && !isFALSE(partial)) .design_stop("'partial' must be TRUE or FALSE.")
   map <- diag(length(design$ids))
   dimnames(map) <- list(design$ids, design$ids)
   if (!length(design$center)) return(map)
@@ -375,10 +378,12 @@ bt_basis <- function(design) {
     for (j in active) {
       target <- stats::setNames(design$columns[j, ], design$variables)
       target[[v]] <- 0L
-      if (design$coding == "R") {
-        expansion <- .r_shift(design, target)
-        rows <- expansion$rows
-      } else rows <- .design_shift_rows(design, target, keys, design$ids[j])
+      expansion <- tryCatch(
+        if (design$coding == "R") .r_shift(design, target) else list(rows = .design_shift_rows(design, target, keys, design$ids[j])),
+        BayesTools_design_basis_unavailable = function(e) if (partial) NULL else stop(e)
+      )
+      if (is.null(expansion)) next
+      rows <- expansion$rows
       shift <- design$center[[v]] * map[j, ]
       if (!length(rows)) {
         induced <- induced - shift
@@ -389,7 +394,7 @@ bt_basis <- function(design) {
       }
     }
   }
-  if (any(induced != 0)) {
+  if (any(induced != 0) && !partial) {
     id <- paste0(design$prefix, "_intercept")
     if (id %in% design$ids) .design_stop("A moderator name collides with the induced intercept.")
     map <- rbind(map, induced)
@@ -407,10 +412,18 @@ bt_basis <- function(design) {
 bt_original_design <- function(design, data) {
 
   .design_check(design)
-  if (design$coding != "declared") .design_stop("Designs with R coding have no completed basis.", "BayesTools_design_basis_unavailable")
   contrast <- if (length(design$contrast)) design$contrast else "meandif"
-  build <- function(formula, scale) {
-    bt_design(formula, data, design$prefix, scale = scale, contrast = contrast, weights = design$weights)
+  data[design$logical_numeric] <- lapply(data[design$logical_numeric], as.numeric)
+  build <- function(formula, scale, center) {
+    overrides <- design$overrides
+    if (length(overrides)) {
+      # The formula can order the variables of an interaction in another way.
+      key <- function(labels) vapply(strsplit(labels, ":", fixed = TRUE), function(x) paste(sort(x), collapse = ":"), "")
+      labels <- attr(stats::terms(formula), "term.labels")
+      names(overrides) <- labels[match(key(names(overrides)), key(labels))]
+    }
+    bt_design(formula, data, design$prefix, scale = scale, contrast = contrast, formula_parsing = design$coding,
+              term_contrasts = overrides, weights = design$weights, center = center)
   }
   source <- design
   basis <- tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) NULL)
@@ -422,13 +435,21 @@ bt_original_design <- function(design, data) {
     }
     terms <- lapply(parts[lengths(parts) > 0L], function(part) Reduce(function(a, b) call(":", a, b), lapply(part, as.name)))
     formula <- Reduce(function(a, b) call("+", a, b), terms, as.numeric(any(lengths(parts) == 0L)))
-    source <- build(stats::as.formula(call("~", formula)), TRUE)
-    # The formula can order the variables of an interaction in another way.
-    keys <- function(x) apply(x[, design$variables, drop = FALSE], 1L, paste, collapse = ",")
-    basis <- bt_basis(source)[, match(keys(columns), keys(source$columns)), drop = FALSE]
+    source <- build(stats::as.formula(call("~", formula)), any(design$scale != 1), TRUE)
+    if (design$coding == "R") {
+      # A term can have other contrasts once its lower-order terms are there.
+      express <- vapply(seq_len(nrow(columns)), function(j) {
+        expansion <- .r_shift(source, stats::setNames(columns[j, ], design$variables), design$contrasts)
+        replace(numeric(length(source$ids)), expansion$rows, expansion$weights)
+      }, numeric(length(source$ids)))
+      basis <- bt_basis(source) %*% matrix(express, length(source$ids))
+    } else {
+      keys <- function(x) apply(x[, design$variables, drop = FALSE], 1L, paste, collapse = ",")
+      basis <- bt_basis(source)[, match(keys(columns), keys(source$columns)), drop = FALSE]
+    }
     colnames(basis) <- design$ids
   }
-  original <- build(source$formula, FALSE)
+  original <- build(source$formula, FALSE, FALSE)
   # A completed basis is a new one of these data, with their centers and levels.
   same <- function(field, built) isTRUE(all.equal(design[[field]], built[[field]][names(design[[field]])], tolerance = 1e-8))
   if (nrow(original$matrix) != nrow(design$matrix) ||
