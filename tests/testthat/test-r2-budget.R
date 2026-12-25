@@ -197,7 +197,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   value <- bt_gate_probability(bt_r2_gate_prior(model, budget), states)
   linear <- states[, 1] | states[, 4]
   overlap <- ifelse(linear, stats::cor(data$x, data$z)^2, ifelse(states[, 2] == 1, stats::cor(data$x^2, data$z)^2, 0))
-  # The column of z is a function of x beyond its linear part only when I(x^2) is included.
+  # Both terms of x form one group.
   both <- linear & states[, 2] == 1
   overlap[both] <- summary(stats::lm(z ~ x + I(x^2), data))$r.squared
   expected <- 1 - overlap * states[, 3]
