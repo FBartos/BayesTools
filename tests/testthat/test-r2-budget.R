@@ -184,6 +184,24 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
     expected <- ifelse(leaf("randomGate3"), .3, .7) * ifelse(x & leaf("f"), out$correlated, 1)
     expect_equal(unname(out$p), expected / sum(expected))
   }
+  # The random slope of x opens the group of x like its fixed effect.
+  data <- data.frame(x = 1:8, z = c(2, 1, 4, 3, 6, 5, 8, 7))
+  design <- bt_design(~ x + I(x^2) + z, data)
+  labels <- c("x", "I(x^2)", "z", "x | g")
+  p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
+  budget <- bt_r2_budget(p, bt_r2(inclusion = stats::setNames(rep(list(.5), 4), labels), dilution = 1), design,
+                         stats::setNames(rep(.5, 3), labels[1:3]), list(g = "x"))
+  gates <- budget$leaves$id[match(labels, budget$leaves$label)]
+  model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(rep(.5, 4), gates), design = design)
+  states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 4), gates)))
+  value <- bt_gate_probability(bt_r2_gate_prior(model, budget), states)
+  linear <- states[, 1] | states[, 4]
+  overlap <- ifelse(linear, stats::cor(data$x, data$z)^2, ifelse(states[, 2] == 1, stats::cor(data$x^2, data$z)^2, 0))
+  # The column of z is a function of x beyond its linear part only when I(x^2) is included.
+  both <- linear & states[, 2] == 1
+  overlap[both] <- summary(stats::lm(z ~ x + I(x^2), data))$r.squared
+  expected <- 1 - overlap * states[, 3]
+  expect_equal(value, unname(expected / sum(expected)))
   # A compulsory part makes the term compulsory, so that no weight remains.
   out <- weights(bt_r2(inclusion = list("x | g" = .5), dilution = 1), c(x = 1, f = 1))
   expect_equal(unname(out$p), c(.5, .5))

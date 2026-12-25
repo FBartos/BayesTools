@@ -286,7 +286,7 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
     X <- design$matrix
     if (!is.null(weights)) X <- X * sqrt(weights / sum(weights))
     if (length(own)) {
-      by_term <- bt_gate_dilution(X, design$terms, names(own), r2$dilution, always, base)
+      by_term <- bt_gate_dilution(X, design$terms, design$sources, names(own), r2$dilution, always, base)
       weight <- function(states) by_term(do.call(cbind, lapply(own, function(id) {
         rowSums(states[, colnames(states) %in% id, drop = FALSE]) > 0
       })))

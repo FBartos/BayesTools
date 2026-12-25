@@ -105,16 +105,70 @@ test_that("dilution is the determinant of the correlations of the included terms
   set.seed(2)
   X <- cbind(1, a = stats::rnorm(40), b = 0, c = stats::rnorm(40))
   X[, 3] <- X[, 2] + .5 * stats::rnorm(40)
-  weight <- bt_gate_dilution(X, c("1", "a", "b", "c"), c("a", "b", "c"), power = .5, base = "1")
+  terms <- c("1", "a", "b", "c")
+  sources <- as.list(stats::setNames(nm = terms))
+  weight <- bt_gate_dilution(X, terms, sources, c("a", "b", "c"), power = .5, base = "1")
   states <- as.matrix(expand.grid(a = 0:1, b = 0:1, c = 0:1)) == 1
   expected <- apply(states, 1, function(open) .5 * log(det(stats::cor(X[, -1])[open, open, drop = FALSE])))
   expected[rowSums(states) < 1] <- 0
   expect_equal(weight(states), expected)
   X[, 3] <- 2 * X[, 2]
-  weight <- bt_gate_dilution(X, c("1", "a", "b", "c"), c("a", "b", "c"), power = 1, base = "1")
+  weight <- bt_gate_dilution(X, terms, sources, c("a", "b", "c"), power = 1, base = "1")
   expect_equal(weight(states) == -Inf, unname(states[, "a"] & states[, "b"]))
-  expect_error(bt_gate_dilution(X, c("1", "a", "b", "c"), c("b", "c"), power = 1, base = c("1", "a")), "span the columns of b",
+  expect_error(bt_gate_dilution(X, terms, sources, c("b", "c"), power = 1, base = c("1", "a")), "span the columns of b",
                class = "BayesTools_gate_prior_unavailable")
+  expect_error(bt_gate_dilution(X, terms, sources[-2], c("a", "b", "c"), power = 1, base = "1"), "source predictors",
+               class = "BayesTools_gate_prior_error")
+})
+
+test_that("dilution penalizes the overlap of different predictors only", {
+  dilute <- function(x, z, terms = c("x", "x2", "z", "xz"), power = 1, ...) {
+    X <- cbind(1, x, x^2, z, x * z)
+    bt_gate_dilution(X, c("1", "x", "x2", "z", "xz"), list(x = "x", x2 = "x", z = "z", xz = c("z", "x")), terms, power, base = "1", ...)
+  }
+  configurations <- function(terms) as.matrix(expand.grid(stats::setNames(rep(list(0:1), length(terms)), terms))) == 1
+  x <- 1:8
+  z <- c(2, 1, 4, 3, 6, 5, 8, 7)
+  states <- configurations(c("x", "x2", "z", "xz"))
+  weight <- exp(dilute(x, z)(states))
+  names(weight) <- apply(states, 1, function(open) paste(colnames(states)[open], collapse = ","))
+  # Projections and correlations computed outside of this package
+  expected <- c("x,x2" = 1, "x,z" = .181406, "x2,z" = .219928, "x,x2,z" = .181406, "x,xz" = 1, "x,z,xz" = .181406,
+                "x2,z,xz" = .219928, "x,x2,z,xz" = .181406)
+  expect_lt(max(abs(weight[names(expected)] - expected)), 1e-6)
+  expect_equal(unname(weight[rowSums(states) == 1]), rep(1, 4))
+  # One group {x}, and the interaction loses the included terms of x and of z.
+  expect_equal(weight[["x,z"]], 1 - stats::cor(x, z)^2)
+  expect_equal(weight[["x2,z"]], 1 - stats::cor(x^2, z)^2)
+  expect_equal(dilute(x, z, power = .5)(states), .5 * log(unname(weight)))
+
+  joint <- bt_gate_prior(c(x = .5, x2 = .5, z = .5), weight = dilute(x, z, c("x", "x2", "z")))
+  expect_lt(max(abs(bt_gate_inclusion(joint) - c(.423235, .430135, .283506))), 1e-6)
+
+  # A term that the prior always includes counts as an included one.
+  open <- configurations(c("x", "x2", "xz"))
+  expect_equal(dilute(x, z, c("x", "x2", "xz"), always = "z")(open), dilute(x, z, c("x", "x2", "xz", "z"))(cbind(open, TRUE)))
+
+  # The origin and the unit of a predictor have no effect on models with its lower-order terms.
+  hierarchical <- (states[, "x"] | !states[, "x2"]) & (states[, "x"] & states[, "z"] | !states[, "xz"])
+  expect_equal(exp(dilute(30 - 5 * x, .1 * z + 2)(states))[hierarchical], unname(weight[hierarchical]))
+})
+
+test_that("terms that span the columns of others have no joint model", {
+  data <- data.frame(x = 2001:2012, z = c(2, 1, 4, 3, 6, 5, 8, 7, 1, 2, 9, 3))
+  for (center in c(TRUE, FALSE)) {
+    design <- bt_design(~ x + I(x^2) + poly(x, 2) + z, data, center = center)
+    terms <- c("x", "I(x^2)", "poly(x, 2)", "z")
+    weight <- bt_gate_dilution(design$matrix, design$terms, design$sources, terms, power = 1, base = "intercept")
+    states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 4), terms))) == 1
+    value <- weight(states)
+    expect_equal(value == -Inf, unname(states[, "poly(x, 2)"] & (states[, "x"] | states[, "I(x^2)"])))
+    # Both bases of the quadratic polynomial have the same weight.
+    at <- function(...) value[colSums(t(states) != terms %in% c(...)) == 0]
+    expect_equal(at("poly(x, 2)", "z"), at("x", "I(x^2)", "z"))
+    expect_lt(at("poly(x, 2)", "z"), -.01)
+    expect_equal(c(at("poly(x, 2)"), at("x", "I(x^2)")), c(0, 0))
+  }
 })
 
 test_that("a model space counts the models of the draws", {

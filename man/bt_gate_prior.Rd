@@ -18,7 +18,7 @@ bt_gate_sum(prior, values, given = character(), offset = 0, nodes = Inf)
 
 bt_gate_draws(prior, n, effective = TRUE)
 
-bt_gate_dilution(X, groups, terms, power, always = character(),
+bt_gate_dilution(X, groups, sources, terms, power, always = character(),
   base = character())
 }
 \arguments{
@@ -50,6 +50,8 @@ leaves the other gates as they are.}
 \item{X}{matrix of predictors, multiplied by the square roots of any
 observation weights.}
 \item{groups}{term of each column of \code{X}.}
+\item{sources}{list named by the terms with the names of the predictors that each
+term reads, in any order, such as the \code{sources} of a \code{\link{bt_design}}.}
 \item{terms}{terms of the gates, in their order.}
 \item{power}{nonnegative power of the determinant.}
 \item{always}{terms that are included whenever the total is open.}
@@ -80,9 +82,17 @@ number of open gates, which stays inexpensive for many gates. Unequal
 probabilities and weights need the probabilities of all configurations and
 are limited to twelve gates besides the total.
 
-\code{bt_gate_dilution()} multiplies the prior probability of a model by the
-determinant of the correlation matrix of its orthonormalized terms to the
-given power, which reduces the prior of redundant terms.
+\code{bt_gate_dilution()} multiplies the prior probability of a model by a
+determinant to the given power, which reduces the prior of models with
+redundant predictors. The included terms that read the same predictors form
+one group, such as \code{x}, \code{I(x^2)} and \code{poly(x, 2)}, or
+\code{x:z} and \code{I(x^2):z}. The columns of the base terms are projected out of
+all groups, and those of the included terms that read only some of the
+predictors of a group out of this group, so that \code{x:z} loses \code{x} and
+\code{z}. The weight is the determinant of the correlation matrix of the
+orthonormalized groups. It penalizes the overlap between predictors, but not
+between the terms of one predictor. Models with linearly dependent columns have
+probability zero.
 }
 \examples{
 p <- c(x = .5, z = .5, w = .5)

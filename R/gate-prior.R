@@ -312,34 +312,58 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
   out
 }
 
-# Log weights that dilute the prior of redundant terms: the determinant of
-# the correlation matrix of the included columns to a power. 'groups' assigns
-# the columns of X to terms, 'terms' has the term of every gate, 'always' has
-# terms that the prior always includes, and 'base' has the terms that every
-# model includes, whose columns are projected out.
-bt_gate_dilution <- function(X, groups, terms, power, always = character(), base = character()) {
+# Log weights that dilute the prior of redundant predictors: the determinant
+# of the correlations between the included groups of columns to a power.
+# 'groups' assigns the columns of X to terms, 'sources' names the predictors
+# that each term reads, 'terms' has the term of every gate, 'always' has terms
+# that the prior always includes, and 'base' has the terms that every model
+# includes, whose columns are projected out. The included terms of the same
+# predictors form one group, without the columns of the included terms that
+# read only some of these predictors.
+bt_gate_dilution <- function(X, groups, sources, terms, power, always = character(), base = character()) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
-  if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X)) || length(groups) != ncol(X) ||
+  if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X)) || length(groups) != ncol(X) || !length(terms) ||
       !all(c(terms, always, base) %in% groups) || anyDuplicated(c(terms, always, base))) {
     fail("Assign the columns of a finite matrix to distinct terms.")
   }
   if (!.law_scalar(power) || power < 0) fail("Use a nonnegative power.")
+  gated <- c(terms, always)
+  if (!is.list(sources) || !all(gated %in% names(sources)) || !all(vapply(sources[gated], is.character, NA))) {
+    fail("Name the source predictors of every term.")
+  }
   project <- qr(X[, groups %in% base, drop = FALSE])
-  basis <- lapply(c(terms, always), function(term) {
+  basis <- lapply(gated, function(term) {
     part <- X[, groups == term, drop = FALSE]
     # The rank relative to the original columns, not to their residuals
     if (qr(cbind(X[, groups %in% base, drop = FALSE], part))$rank < project$rank + ncol(part)) {
       fail(paste0("The terms of every model span the columns of ", term, "."), "BayesTools_gate_prior_unavailable")
     }
-    qr.Q(qr(qr.resid(project, part), tol = 1e-10))
+    residual <- qr.resid(project, part %*% diag(1/sqrt(colSums(part^2)), ncol(part)))
+    # The projection magnifies the rounding error of columns close to its span.
+    list(Q = qr.Q(qr(residual, tol = 1e-10)), error = 1/min(svd(residual, nu = 0, nv = 0)$d))
   })
+  error <- .Machine$double.eps*vapply(basis, `[[`, 0, "error")
+  owner <- rep(seq_along(gated), vapply(basis, function(b) ncol(b$Q), 0L))
+  # The triangular factor has the inner products of the columns in few rows.
+  basis <- qr(do.call(cbind, lapply(basis, `[[`, "Q")), LAPACK = TRUE)
+  basis <- qr.R(basis)[, order(basis$pivot), drop = FALSE]
+  # Row i, column j: term j reads all predictors of term i.
+  within <- outer(sources[gated], sources[gated], Vectorize(function(a, b) all(a %in% b)))
+  group <- max.col(within & t(within), "first")
   function(states) apply(states, 1L, function(open) {
     active <- c(open == 1, rep(TRUE, length(always)))
     if (sum(active) < 2L) return(0)
-    Q <- do.call(cbind, basis[active])
-    singular <- svd(Q, nu = 0, nv = 0)$d
+    on <- active[owner]
+    singular <- svd(basis[, on, drop = FALSE], nu = 0, nv = 0)$d
     # Terms with linearly dependent columns have no joint model.
-    if (length(singular) < ncol(Q) || min(singular) <= max(dim(Q))*.Machine$double.eps*max(singular)) return(-Inf)
-    power*2*sum(log(singular))
+    if (length(singular) < sum(on) || min(singular) <= max(nrow(X), sum(on))*max(error[active])*max(singular)) return(-Inf)
+    blocks <- lapply(unique(group[active]), function(g) {
+      own <- which(on & group[owner] == g)
+      lower <- which(on & (within[, g] & !within[g, ])[owner])
+      # A zero tolerance keeps the order of the columns.
+      qr.Q(qr(basis[, c(lower, own), drop = FALSE], tol = 0))[, length(lower) + seq_along(own), drop = FALSE]
+    })
+    if (length(blocks) == 1L) return(0)
+    power*2*sum(log(svd(do.call(cbind, blocks), nu = 0, nv = 0)$d))
   })
 }
