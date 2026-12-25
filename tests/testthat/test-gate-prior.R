@@ -117,8 +117,11 @@ test_that("dilution is the determinant of the correlations of the included terms
   expect_equal(weight(states) == -Inf, unname(states[, "a"] & states[, "b"]))
   expect_error(bt_gate_dilution(X, terms, sources, c("b", "c"), power = 1, base = c("1", "a")), "span the columns of b",
                class = "BayesTools_gate_prior_unavailable")
-  expect_error(bt_gate_dilution(X, terms, sources[-2], c("a", "b", "c"), power = 1, base = "1"), "source predictors",
-               class = "BayesTools_gate_prior_error")
+  for (a in list(NULL, character(), "", NA_character_, 1)) {
+    sources["a"] <- list(a)
+    expect_error(bt_gate_dilution(X, terms, sources, c("a", "b", "c"), power = 1, base = "1"), "source predictors",
+                 class = "BayesTools_gate_prior_error")
+  }
 })
 
 test_that("dilution penalizes the overlap of different predictors only", {
@@ -154,8 +157,48 @@ test_that("dilution penalizes the overlap of different predictors only", {
   expect_equal(exp(dilute(30 - 5 * x, .1 * z + 2)(states))[hierarchical], unname(weight[hierarchical]))
 })
 
+test_that("a group loses the included terms of some of its predictors only", {
+  set.seed(4)
+  x <- stats::rnorm(40)
+  z <- .5 * x^2 + stats::rnorm(40)
+  u <- .5 * x + stats::rnorm(40)
+  v <- x * z + .5 * x * z * u + stats::rnorm(40)
+  X <- cbind(x, x^2, z, u, v, x * z, x^2 * z, x * z * u)
+  sources <- list(x = "x", x2 = "x", z = "z", u = "u", v = "v", xz = c("x", "z"), x2z = c("z", "x"), xzu = c("u", "z", "x"))
+  terms <- names(sources)
+  weight <- bt_gate_dilution(cbind(1, X), c("1", terms), sources, terms, power = 1, base = "1")
+  # The squared volume of the residuals of a group after a regression on other terms
+  volume <- function(terms, on = character()) {
+    residuals <- as.matrix(stats::lm.fit(cbind(1, X[, names(sources) %in% on]), X[, names(sources) %in% terms, drop = FALSE])$residuals)
+    det(crossprod(residuals))
+  }
+  check <- function(...) {
+    parts <- list(...)
+    open <- unlist(lapply(parts, `[[`, 1))
+    exp(weight(matrix(terms %in% open, 1))) * prod(vapply(parts, function(p) volume(p[[1]], unlist(p[-1])), 0)) / volume(open)
+  }
+  # Each group with the terms that it loses
+  expect_equal(check(list(c("x", "x2")), list("z")), 1)
+  expect_equal(check(list(c("xz", "x2z"))), 1)
+  expect_equal(check(list("x"), list("z"), list(c("xz", "x2z"), c("x", "z"))), 1)
+  expect_equal(check(list(c("xz", "x2z")), list("xzu", c("xz", "x2z"))), 1)
+  expect_equal(check(list("v"), list("u"), list(c("xz", "x2z")), list("xzu", c("u", "xz", "x2z"))), 1)
+  expect_equal(weight(matrix(terms %in% c("xz", "x2z", "xzu"), 1)), 0)
+  expect_lt(weight(matrix(terms %in% c("v", "xz"), 1)), -.1)
+})
+
 test_that("terms that span the columns of others have no joint model", {
-  data <- data.frame(x = 2001:2012, z = c(2, 1, 4, 3, 6, 5, 8, 7, 1, 2, 9, 3))
+  # Months in years have rounding errors, and a cubic polynomial has full rank.
+  month <- 2020 + (0:11) / 12
+  for (n in c(12, 12000)) for (center in c(TRUE, FALSE)) {
+    design <- bt_design(~ x + I(x^2) + I(x^3) + poly(x, 2), data.frame(x = rep_len(month, n)), center = center)
+    terms <- unique(design$terms)[-1]
+    weight <- bt_gate_dilution(design$matrix, design$terms, design$sources, terms, power = 1, base = "intercept")
+    states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 4), terms))) == 1
+    alias <- states[, "poly(x, 2)"] & (states[, "x"] | states[, "I(x^2)"])
+    expect_equal(weight(states), ifelse(unname(alias), -Inf, 0))
+  }
+  data <- data.frame(x = 2001:2012 + .1, z = c(2, 1, 4, 3, 6, 5, 8, 7, 1, 2, 9, 3))
   for (center in c(TRUE, FALSE)) {
     design <- bt_design(~ x + I(x^2) + poly(x, 2) + z, data, center = center)
     terms <- c("x", "I(x^2)", "poly(x, 2)", "z")

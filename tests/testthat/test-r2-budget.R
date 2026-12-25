@@ -185,7 +185,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
     expect_equal(unname(out$p), expected / sum(expected))
   }
   # The random slope of x opens the group of x like its fixed effect.
-  data <- data.frame(x = 1:8, z = c(2, 1, 4, 3, 6, 5, 8, 7))
+  data <- data.frame(x = 1:8, z = c(2, 1, 4, 3, 6, 5, 8, 2))
   design <- bt_design(~ x + I(x^2) + z, data)
   labels <- c("x", "I(x^2)", "z", "x | g")
   p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
@@ -202,6 +202,19 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   overlap[both] <- summary(stats::lm(z ~ x + I(x^2), data))$r.squared
   expected <- 1 - overlap * states[, 3]
   expect_equal(value, unname(expected / sum(expected)))
+  # A total gate, a shared rate and frequencies of the rows. The compulsory term z is always included.
+  data$count <- c(1, 3, 2, 1, 2, 4, 1, 2)
+  design <- bt_design(~ x + I(x^2) + z, data, weights = data$count)
+  p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
+  shared <- bt_r2(inclusion = prior("beta", list(2, 1)), total_inclusion = .6, dilution = 1)
+  budget <- bt_r2_budget(p, shared, design, c(x = 2/3, "I(x^2)" = 2/3, z = 1))
+  gates <- c(budget$leaves$id[1:2], budget$total)
+  model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(c(2/3, 2/3, .6), gates), design = design)
+  states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 3), gates)))
+  r2 <- function(formula) summary(stats::lm(formula, data, weights = count))$r.squared
+  weight <- 1 - c(0, r2(z ~ x), r2(z ~ I(x^2)), r2(z ~ x + I(x^2)))
+  mass <- beta(2 + c(0, 1, 1, 2), 1 + c(2, 1, 1, 0)) * weight
+  expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget, data$count), states), c(.4, 0, 0, 0, .6 * mass / sum(mass)))
   # A compulsory part makes the term compulsory, so that no weight remains.
   out <- weights(bt_r2(inclusion = list("x | g" = .5), dilution = 1), c(x = 1, f = 1))
   expect_equal(unname(out$p), c(.5, .5))
