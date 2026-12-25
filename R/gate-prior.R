@@ -327,7 +327,7 @@ bt_gate_dilution <- function(X, groups, sources, terms, power, always = characte
     fail("Assign the columns of a finite matrix to distinct terms.")
   }
   if (!.law_scalar(power) || power < 0) fail("Use a nonnegative power.")
-  gated <- c(terms, always)
+  gated <- as.character(c(terms, always))
   if (!is.list(sources) || !all(gated %in% names(sources)) || anyDuplicated(names(sources)) ||
       !all(vapply(sources[gated], function(s) is.character(s) && length(s) > 0L && !anyNA(s) && all(nzchar(s)), NA))) {
     fail("Name the source predictors of every term.")
@@ -359,9 +359,10 @@ bt_gate_dilution <- function(X, groups, sources, terms, power, always = characte
     if (sum(active) < 2L) return(0)
     on <- active[owner]
     singular <- svd(basis[, on, drop = FALSE], nu = 0, nv = 0)$d
-    # Terms with linearly dependent columns have no joint model. Centering a
-    # square of years leaves rounding errors of about 1e-12.
-    if (length(singular) < sum(on) || min(singular) <= 1e-10) return(-Inf)
+    # Terms with linearly dependent columns have no joint model. Dependent
+    # functions of years differ by rounding errors of about 1e-12, and
+    # x, ..., x^4 in 2000:2007 has a smallest singular value of 5e-11.
+    if (length(singular) < sum(on) || min(singular) <= 1e-11) return(-Inf)
     present <- unique(group[active])
     if (length(present) == 1L) return(0)
     blocks <- lapply(present, function(g) {

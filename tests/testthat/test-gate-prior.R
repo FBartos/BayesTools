@@ -117,11 +117,15 @@ test_that("dilution is the determinant of the correlations of the included terms
   expect_equal(weight(states) == -Inf, unname(states[, "a"] & states[, "b"]))
   expect_error(bt_gate_dilution(X, terms, sources, c("b", "c"), power = 1, base = c("1", "a")), "span the columns of b",
                class = "BayesTools_gate_prior_unavailable")
-  for (a in list(NULL, character(), "", NA_character_, 1)) {
-    sources["a"] <- list(a)
-    expect_error(bt_gate_dilution(X, terms, sources, c("a", "b", "c"), power = 1, base = "1"), "source predictors",
+  invalid <- lapply(list(NULL, character(), "", NA_character_, 1), function(a) utils::modifyList(sources, list(a = a), keep.null = TRUE))
+  for (s in c(invalid, list(sources[-2], c(sources, list(a = "b"))))) {
+    expect_error(bt_gate_dilution(X, terms, s, c("a", "b", "c"), power = 1, base = "1"), "source predictors",
                  class = "BayesTools_gate_prior_error")
   }
+  # Terms numbered as in the 'assign' attribute of a model matrix
+  X[, 3] <- X[, 2]^2
+  weight <- bt_gate_dilution(X, 0:3, list("0" = "1", "1" = "a", "2" = "a", "3" = "c"), 1:2, power = 1, always = 3L, base = 0L)
+  expect_equal(weight(cbind(TRUE, TRUE)), log(1 - summary(stats::lm(X[, 4] ~ X[, 2:3]))$r.squared))
 })
 
 test_that("dilution penalizes the overlap of different predictors only", {
@@ -198,6 +202,9 @@ test_that("terms that span the columns of others have no joint model", {
     alias <- states[, "poly(x, 2)"] & (states[, "x"] | states[, "I(x^2)"])
     expect_equal(weight(states), ifelse(unname(alias), -Inf, 0))
   }
+  design <- bt_design(~ x + I(x^2) + I(x^3) + I(x^4), data.frame(x = 2000:2007))
+  weight <- bt_gate_dilution(design$matrix, design$terms, design$sources, design$terms[-1], power = 1, base = "intercept")
+  expect_equal(weight(matrix(TRUE, 1, 4)), 0)
   data <- data.frame(x = 2001:2012 + .1, z = c(2, 1, 4, 3, 6, 5, 8, 7, 1, 2, 9, 3))
   for (center in c(TRUE, FALSE)) {
     design <- bt_design(~ x + I(x^2) + poly(x, 2) + z, data, center = center)

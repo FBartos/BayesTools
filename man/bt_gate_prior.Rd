@@ -91,7 +91,11 @@ predictors of a group out of this group, so that \code{x:z} loses \code{x} and
 \code{z}. The weight is the determinant of the correlation matrix of the
 orthonormalized groups. It penalizes the overlap between predictors, but not
 between the terms of one predictor. Models with linearly dependent columns, such as
-those of \code{x} and \code{poly(x, 2)}, have probability zero.
+those of \code{x} and \code{poly(x, 2)} next to an intercept, have probability zero. The smallest
+singular value of the orthonormalized terms is then below 1e-11. Rounding errors
+can hide or feign dependence for powers of values that are far from zero
+relative to their SD, such as timestamps in seconds. Subtract an origin first, for
+example with a column of elapsed seconds.
 }
 \examples{
 p <- c(x = .5, z = .5, w = .5)
