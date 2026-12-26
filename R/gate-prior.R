@@ -315,6 +315,30 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
   out
 }
 
+# Log weights that exclude interactions without their lower-order terms. 'lower'
+# lists the gates that a gate, the name of the element, needs. The name is empty
+# for a term of every model, and "" among the needed gates is such a term.
+bt_gate_heredity <- function(lower, type = "strong") {
+  if (!is.list(lower) || !length(lower) || is.null(names(lower)) || !all(vapply(lower, function(x) is.character(x) && length(x) && !anyNA(x), NA))) {
+    .model_stop("List the gates that every gate needs.", "BayesTools_gate_prior_error")
+  }
+  if (!is.character(type) || length(type) != 1L || !type %in% c("strong", "weak")) {
+    .model_stop("Use \"strong\" or \"weak\" heredity.", "BayesTools_gate_prior_error")
+  }
+  function(states) {
+    if (!all(setdiff(c(names(lower), unlist(lower)), "") %in% colnames(states))) {
+      .model_stop("The joint prior needs all gates of the heredity.", "BayesTools_gate_prior_error")
+    }
+    state <- function(gate) if (nzchar(gate)) states[, gate] else rep(TRUE, nrow(states))
+    allowed <- rep(TRUE, nrow(states))
+    for (i in seq_along(lower)) {
+      needed <- Reduce(if (type == "strong") `&` else `|`, lapply(lower[[i]], state))
+      allowed <- allowed & (needed | !state(names(lower)[i]))
+    }
+    ifelse(allowed, 0, -Inf)
+  }
+}
+
 # Log weights that dilute the prior of redundant predictors: the determinant
 # of the cross-product of the orthonormal columns of the included groups to a
 # power.

@@ -18,7 +18,7 @@ bt_r2_coefficients(program, budget, term, scale = 1)
 bt_r2_sds(program, budget, term, block, moments,
   owner = rep("sd", length(moments)), scale = 1, stem = NULL)
 
-bt_r2_gate_prior(model, budget, weights = NULL)
+bt_r2_gate_prior(model, budget, weights = NULL, weight = NULL)
 
 bt_r2_sampler(model, budget, rows = NULL, scale = 1)
 
@@ -45,6 +45,8 @@ vector named by the terms gives the number of their SDs, one by default.}
 \item{weights}{optional observation weights of the predictors' variances. For
 \code{bt_r2_law()} and \code{bt_r2_atoms()}, the weights of a contrast of the
 coefficients of one term, named by the design.}
+\item{weight}{optional function of further log weights of the configurations, as in
+\code{\link{bt_gate_prior}()}, such as \code{bt_gate_heredity()}.}
 \item{budget}{the result of \code{bt_r2_budget()}.}
 \item{term}{name of a term with a fixed effect. For \code{bt_r2_sds()}, of a term
 with random effects.}

@@ -5,6 +5,7 @@
 \alias{bt_gate_sum}
 \alias{bt_gate_draws}
 \alias{bt_gate_dilution}
+\alias{bt_gate_heredity}
 \title{Joint prior of inclusion gates}
 \usage{
 bt_gate_prior(probability, rate = NULL, total = NULL, required = FALSE,
@@ -20,6 +21,8 @@ bt_gate_draws(prior, n, effective = TRUE)
 
 bt_gate_dilution(X, groups, sources, terms, power, always = character(),
   base = character())
+
+bt_gate_heredity(lower, type = "strong")
 }
 \arguments{
 \item{probability}{inclusion probabilities of the gates, named by the
@@ -35,6 +38,11 @@ besides the total are closed.}
 \item{weight}{function of a logical matrix with one row per configuration of
 the gates besides the total. It returns the log weights that multiply their
 prior probabilities, such as \code{bt_gate_dilution()}.}
+\item{lower}{list with the gates of the lower-order terms of an interaction, in
+elements named by the gate of the interaction. An empty name is a term
+that every model includes.}
+\item{type}{\code{"strong"} for interactions that need all of these gates, or
+\code{"weak"} for one of them.}
 \item{prior}{a joint prior from \code{bt_gate_prior()}.}
 \item{open}{matrix with one row per configuration and a column of zeros and
 ones named by each gate. Gates with a missing state are summed out.}
@@ -70,7 +78,7 @@ effect, \code{bt_gate_sum()} a data frame with the distribution of the sum of
 \code{values} over the open gates, and \code{bt_gate_draws()} a logical matrix
 of configurations. In all of them a closed total closes the other gates, unless
 \code{effective} is \code{FALSE}.
-\code{bt_gate_dilution()} returns a function for \code{weight}.
+\code{bt_gate_dilution()} and \code{bt_gate_heredity()} return functions for \code{weight}.
 }
 \description{
 Declares a prior under which inclusion gates depend on each other: a shared
@@ -82,6 +90,9 @@ number of open gates, which stays inexpensive for many gates. Unequal
 probabilities and weights need the probabilities of all configurations and
 are limited to twenty gates besides the total. Models with linearly dependent
 terms can have dilution for up to twelve gates.
+
+\code{bt_gate_heredity()} excludes models with an interaction but without the
+gates in \code{lower}. The other models keep the ratios of their probabilities.
 
 \code{bt_gate_dilution()} multiplies the prior probability of a model by a
 determinant to the given power, which reduces the prior of models with

@@ -507,3 +507,25 @@ test_that("the dilution of many terms agrees with enumeration in R", {
   expect_error(bt_gate_prior(stats::setNames(rep(.5, 13), own), weight = bt_gate_dilution(aliased$matrix, aliased$terms, aliased$sources, own, 1, base = "intercept")),
                "not linearly dependent", class = "BayesTools_gate_prior_unavailable")
 })
+
+test_that("heredity excludes interactions without their lower-order terms", {
+  p <- c(a = .5, b = .3, c = .5, ab = .5, abc = .4)
+  states <- as.matrix(expand.grid(lapply(p, function(x) 0:1)))
+  on <- function(gate) states[, gate] == 1
+  independent <- apply(states, 1L, function(z) prod(ifelse(z == 1, p, 1 - p)))
+  lower <- list(ab = c("a", "b"), abc = c("ab", "c"))
+  allowed <- list(strong = (!on("ab") | on("a") & on("b")) & (!on("abc") | on("ab") & on("c")),
+                  weak = (!on("ab") | on("a") | on("b")) & (!on("abc") | on("ab") | on("c")))
+  for (type in names(allowed)) {
+    prior <- bt_gate_prior(p, weight = bt_gate_heredity(lower, type))
+    expected <- independent * allowed[[type]]
+    expect_equal(bt_gate_probability(prior, states), expected / sum(expected))
+    expect_equal(prior$configurations, sum(allowed[[type]]))
+  }
+  # terms of every model
+  always <- stats::setNames(list(c("", "b"), "a"), c("ab", ""))
+  expect_equal(bt_gate_heredity(always)(states == 1) == 0, unname((!on("ab") | on("b")) & on("a")))
+  expect_error(bt_gate_heredity(list("a")), "List the gates", class = "BayesTools_gate_prior_error")
+  expect_error(bt_gate_heredity(lower, "some"), "heredity", class = "BayesTools_gate_prior_error")
+  expect_error(bt_gate_prior(p[-1], weight = bt_gate_heredity(lower)), "all gates", class = "BayesTools_gate_prior_error")
+})
