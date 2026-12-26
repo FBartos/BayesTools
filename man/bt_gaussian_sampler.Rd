@@ -4,12 +4,13 @@
 \description{
 Declare a joint sampler of the coefficients, their inclusion, their prior
 scales and the residual standard deviation of a regression with the
-likelihood of \code{\link{bt_gaussian}} or \code{\link{bt_latent_gaussian}}.
+likelihood of \code{\link{bt_gaussian}}, \code{\link{bt_latent_gaussian}} or
+\code{\link{bt_rows}}.
 }
 \usage{
 bt_gaussian_sampler(model, coefficients = NULL, loadings = NULL,
                     budget = NULL, sd = NULL, sweeps = 1L, correlations = NULL,
-                    program = NULL)
+                    program = NULL, predictor = NULL, positive = NULL)
 }
 \arguments{
 \item{model}{A model compiled by \code{\link{bt_regression}} with a
@@ -36,6 +37,14 @@ standard deviations of its term.}
 \item{program}{Optional \code{\link{bt_program}} of the model. It then keeps
 \code{sd} out of the sampler when this scales anything else or has another
 kind of prior.}
+\item{predictor}{The parameter of a \code{\link{bt_rows}} likelihood whose linear
+predictor this sampler updates.}
+\item{positive}{Names of positive parameters of a \code{\link{bt_rows}}
+likelihood without a predictor, such as \code{"phi"}, that this sampler draws
+on the log scale. By default all of them with the \code{program} and none
+without it. Those that share their prior coordinate with other parts of the
+model, have a gate or a mixture prior, or a Beta prior with a shape below 0.5,
+keep their own samplers.}
 }
 \value{
 A declaration for \code{\link{bt_fit}}, supplied as

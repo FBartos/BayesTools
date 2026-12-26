@@ -88,9 +88,9 @@ test_that("gate priors are checked against their request and model", {
   expect_error(bt_gate_prior(c(a = .5, b = .5), rate = prior("beta", list(1, 1), list(0, .5))), class = bad)
   expect_error(bt_gate_prior(c(a = .5), total = "b"), class = bad)
   expect_error(bt_gate_prior(c(a = .5, b = .5), weight = function(open) 1), class = bad)
-  many <- stats::setNames(rep(.5, 13), letters[1:13])
+  many <- stats::setNames(rep(.5, 21), letters[1:21])
   expect_error(bt_gate_prior(many, weight = function(open) numeric(nrow(open))), class = "BayesTools_gate_prior_unavailable")
-  expect_equal(bt_gate_prior(many, rate = beta)$configurations, 2^13)
+  expect_equal(bt_gate_prior(many, rate = beta)$configurations, 2^21)
 
   d <- data.frame(x = 1:4)
   design <- bt_design(~ x, d)
@@ -461,4 +461,80 @@ test_that("evidence covers the configurations that a joint prior admits", {
   # A regression does not close its terms with a total gate.
   closing <- bt_gate_prior(stats::setNames(rep(.5, 9), design$terms[-1]), total = "V9")
   expect_error(model(closing), "must own a coordinate that multiplies", class = "bt_error")
+})
+
+test_that("the dilution of many terms agrees with enumeration in R", {
+  set.seed(3)
+  n <- 60
+  common <- stats::rnorm(n)
+  data <- as.data.frame(lapply(stats::setNames(nm = letters[1:12]), function(id) common + stats::rnorm(n)))
+  data$f <- gl(3, 1, n)
+  design <- bt_design(~ a + b + c + d + e + f + g + h + i + j + k + l + I(a^2) + a:b + c:f + a:b:c, data)
+  terms <- setdiff(unique(design$terms), "intercept")
+  weight <- bt_gate_dilution(design$matrix, design$terms, design$sources, terms, power = 1, base = "intercept")
+  # The definition: orthonormal columns of each group without the lower terms
+  direct <- function(open) {
+    own <- design$sources[terms[open]]
+    group <- vapply(own, function(s) paste(sort(s), collapse = ":"), "")
+    columns <- function(terms) design$matrix[, design$terms %in% c("intercept", terms), drop = FALSE]
+    blocks <- lapply(unique(group), function(g) {
+      reads <- own[[match(g, group)]]
+      lower <- names(own)[vapply(own, function(s) all(s %in% reads) && length(s) < length(reads), NA)]
+      base <- columns(lower)
+      qr.Q(qr(stats::lm.fit(base, design$matrix[, design$terms %in% names(own)[group == g], drop = FALSE])$residuals))
+    })
+    as.numeric(determinant(crossprod(do.call(cbind, blocks)))$modulus)
+  }
+  p <- stats::setNames(rep(.5, length(terms)), terms)
+  joint <- bt_gate_prior(p, weight = weight)
+  open <- rbind(bt_gate_draws(joint, 30), matrix(stats::runif(30 * length(terms)) < .5, 30))
+  value <- apply(open, 1L, direct)
+  expect_equal(weight(open), value, tolerance = 1e-8)
+  # The table has the odds of these weights, and its sums those of the table
+  mass <- bt_gate_probability(joint, open)
+  expect_equal(log(mass / mass[1L]), value - value[1L], tolerance = 1e-8)
+  expect_equal(sum(joint$probability), 1)
+  draws <- bt_gate_draws(joint, 2e4)
+  inclusion <- bt_gate_inclusion(joint)
+  expect_lt(max(abs(colMeans(draws) - inclusion) / sqrt(inclusion * (1 - inclusion) / 2e4)), 4.5)
+  pattern <- matrix(NA_real_, 1L, length(terms), dimnames = list(NULL, terms))
+  pattern[, c("a", "a:b")] <- c(1, 0)
+  expect_lt(abs(bt_gate_probability(joint, pattern) - mean(draws[, "a"] & !draws[, "a:b"])), .02)
+  # Dependent terms have a limit of their own
+  data$m <- data$a + data$b
+  aliased <- bt_design(~ a + b + c + d + e + g + h + i + j + k + l + m + f, data)
+  own <- setdiff(unique(aliased$terms), "intercept")
+  expect_error(bt_gate_prior(stats::setNames(rep(.5, 13), own), weight = bt_gate_dilution(aliased$matrix, aliased$terms, aliased$sources, own, 1, base = "intercept")),
+               "not linearly dependent", class = "BayesTools_gate_prior_unavailable")
+})
+
+test_that("heredity excludes interactions without their lower-order terms", {
+  p <- c(a = .5, b = .3, c = .5, ab = .5, abc = .4)
+  states <- as.matrix(expand.grid(lapply(p, function(x) 0:1)))
+  on <- function(gate) states[, gate] == 1
+  independent <- apply(states, 1L, function(z) prod(ifelse(z == 1, p, 1 - p)))
+  lower <- list(ab = c("a", "b"), abc = c("ab", "c"))
+  allowed <- list(strong = (!on("ab") | on("a") & on("b")) & (!on("abc") | on("ab") & on("c")),
+                  weak = (!on("ab") | on("a") | on("b")) & (!on("abc") | on("ab") | on("c")))
+  for (type in names(allowed)) {
+    prior <- bt_gate_prior(p, weight = bt_gate_heredity(lower, type))
+    expected <- independent * allowed[[type]]
+    expect_equal(bt_gate_probability(prior, states), expected / sum(expected))
+    expect_equal(prior$configurations, sum(allowed[[type]]))
+  }
+  # the prior of the states that a chain visits needs no copies of the 2^20 cells
+  p <- stats::setNames(rep(c(.5, .4), 10), letters[1:20])
+  model <- list(gate_prior = bt_gate_prior(p, weight = bt_gate_heredity(list(c = c("a", "b")))), inclusion = p)
+  states <- matrix(stats::runif(5000 * 20) < .5, 5000, dimnames = list(NULL, names(p)))
+  allowed <- !states[, "c"] | states[, "a"] & states[, "b"]
+  expect_equal(.gate_log_mass(model, states),
+               ifelse(allowed, drop(states %*% stats::qlogis(p)) + sum(log1p(-p)) - log(1 - .5 * (1 - .5 * .4)), -Inf))
+  p <- c(a = .5, b = .3, c = .5, ab = .5, abc = .4)
+  states <- as.matrix(expand.grid(lapply(p, function(x) 0:1)))
+  # terms of every model
+  always <- stats::setNames(list(c("", "b"), "a"), c("ab", ""))
+  expect_equal(bt_gate_heredity(always)(states == 1) == 0, unname((!on("ab") | on("b")) & on("a")))
+  expect_error(bt_gate_heredity(list("a")), "List the gates", class = "BayesTools_gate_prior_error")
+  expect_error(bt_gate_heredity(lower, "some"), "heredity", class = "BayesTools_gate_prior_error")
+  expect_error(bt_gate_prior(p[-1], weight = bt_gate_heredity(lower)), "all gates", class = "BayesTools_gate_prior_error")
 })

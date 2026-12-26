@@ -31,6 +31,9 @@ bt_variance_allocation <- function(program, allocations, blocks, root) {
   }
   owned <- list()
   visited <- character()
+  # The coordinates follow those of earlier declarations of the program.
+  taken <- grep("^alloc[0-9]+(sd|part|gate)", names(program$priors), value = TRUE)
+  taken <- max(0L, as.integer(sub("^alloc([0-9]+).*$", "\\1", taken)))
   bind <- function(key, sources, path) {
     if (!is.null(owned[[key]])) .allocation_stop("The SD of ", key, " has multiple owners.")
     owned[[key]] <<- list(sources = sources, path = path)
@@ -38,7 +41,7 @@ bt_variance_allocation <- function(program, allocations, blocks, root) {
   walk <- function(node, parent = NULL, path = character()) {
     if (node$name %in% visited) .allocation_stop("Cycle in variance allocations.")
     visited <<- c(visited, node$name)
-    prefix <- paste0("alloc", length(visited))
+    prefix <- paste0("alloc", taken + length(visited))
     if (is.null(parent)) {
       parent <- root(node, paste0(prefix, "sd"))
       named <- function(x) {

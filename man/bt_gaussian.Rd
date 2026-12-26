@@ -23,7 +23,11 @@ an observation is \code{sd^2 / weights}.}
 \item{offset}{Optional fixed part of the mean.}
 \item{random}{A named list with one entry per random term: the design
 \code{Z} (observations by random coefficients) and the consecutive
-\code{group} number of each observation.}
+\code{group} number of each observation. Instead of \code{group}, a matrix
+\code{members} (observations by groups) has the weight of every group in each
+observation, whose effect is the weighted sum of theirs: the weights of several
+memberships, or, for groups with the covariance matrix \eqn{K}, the rows of the
+Cholesky factor \code{t(chol(K))} of the observations' groups.}
 \item{max_work}{The largest number of operations for one evaluation of the
 likelihood. A larger model is refused before its factorization is formed.}
 \item{gaussian}{A \code{bt_gaussian()} result.}
