@@ -334,8 +334,9 @@ struct ReducedSampler final : jags::Sampler {
     for (std::size_t c = 0; c < e.size(); ++c) {
       if (!(std::abs(e[c]*sd - beta[c]) <= fixed[c]*std::abs(beta[c]) + 1e-12*largest)) return false;
     }
+    // The correlation of distant times can underflow and lose its digits.
     for (std::size_t c = 0; c < loading.size(); ++c) {
-      if (!(std::abs(loading[c] - graph[c]) <= random[c]*std::abs(graph[c]))) return false;
+      if (!(std::abs(loading[c] - graph[c]) <= random[c]*std::abs(graph[c]) + 1e-300)) return false;
     }
     return true;
   }
