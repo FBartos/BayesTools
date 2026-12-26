@@ -194,6 +194,17 @@
 # Coefficients and parameters enter by their identifiers. A gate can switch in
 # a joint move only if the move contains every coefficient that it controls,
 # and if it is not on hold for a probability readout.
+# The first node is the total SD and the others are shares of the total
+# variance. The paths have a row for every variance component.
+.component_paths <- function(group) {
+  paths <- group$paths
+  shares <- length(group$nodes) - 1L
+  if (!is.matrix(paths) || shares < 1L || !identical(dim(paths), c(shares + 1L, shares)) || !all(paths %in% c(-1, 0, 1))) {
+    .model_stop("Invalid shares of the variance components.")
+  }
+  as.integer(paths)
+}
+
 .effect_plan <- function(effects, model) {
   if (!is.matrix(model$design$matrix) || length(model$modifiers) || length(model$aliases) || !is.null(model$gate_prior) ||
       !length(effects$blocks)) {
@@ -302,7 +313,8 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   fields <- as.list.environment(model, all.names = TRUE)
   methods <- c("GatedSlice", "FactorSlice", "CorrectedSlice", "CorrectedBlock", "GatedCorrectedBlock",
                "ScreenedFinite", "FiniteReadout", "GaussianJoint", "IndependentBiasJoint",
-               "LocationBlock", "JointCluster", "LocationScale", "R2Orbit", "EllipticalSlice", "GaussianReduced")
+               "LocationBlock", "JointCluster", "LocationScale", "R2Orbit", "EllipticalSlice", "GaussianReduced",
+               "VarianceComponents")
   roles <- c("intercept", "coefficient", "scale", "parameter", "indicator", "branch",
              "bias_slope", "weight", "innovation")
 
@@ -436,7 +448,8 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       prior_probs = as.numeric(group_prior_probs),
       entries = group_entries,
       gaussian = gauss_spec,
-      reduced = if (identical(group$method, "GaussianReduced")) reduced$plan
+      reduced = if (identical(group$method, "GaussianReduced")) reduced$plan,
+      paths = if (identical(group$method, "VarianceComponents")) .component_paths(group)
     )
   }
 

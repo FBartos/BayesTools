@@ -1820,6 +1820,10 @@ std::vector<jags::Sampler*> ScopedPlanFactory::makeSamplers(
     std::vector<StochasticNode*> block;
     block.reserve(grp.entries.size());
     for (const auto& e : grp.entries) block.push_back(e.node);
+    if (grp.method == SamplerMethod::kComponents) {
+      built.emplace_back(make_component_sampler(grp, graph, nchain_, collector_));
+      continue;
+    }
     if (grp.method == SamplerMethod::kReduced) {
       // The latent variables of a likelihood depend on its shape.
       const bool multilevel = grp.reduced->shape >= 0;

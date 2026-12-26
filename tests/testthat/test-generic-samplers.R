@@ -119,6 +119,43 @@ test_that("EllipticalSlice preserves exact coupled Gaussian targets and rejects 
   }
 })
 
+test_that("VarianceComponents samples the total and the shares of three variances exactly", {
+  squares <- c(4, 0.6, 0.3)
+  n <- c(20, 8, 3)
+  code <- "model {
+    v[1] <- pow(tau, 2) * a
+    v[2] <- pow(tau, 2) * (1 - a) * b
+    v[3] <- pow(tau, 2) * (1 - a) * (1 - b)
+    for (j in 1:3) { squares[j] ~ dgamma(n[j] / 2, 1 / (2 * (v[j] + 0.05))) }
+  }"
+  m <- bt_model(code, list(squares = squares, n = n),
+                priors = list(tau = prior("normal", list(0, 1), list(0, Inf)), a = prior("beta", list(1, 2)), b = prior("beta", list(1, 1))))
+  nodes <- c("tau", "a", "b")
+  sites <- setNames(lapply(nodes, function(node) list(node = node, id = node, role = "parameter", scale = 1)), nodes)
+  paths <- rbind(c(1, 0), c(-1, 1), c(-1, -1))
+  program <- function(paths) bt_sampler_program(m, list(list(method = "VarianceComponents", nodes = nodes, paths = paths)), sites)
+  fit <- bt_fit(program(paths), chains = 2L, sample = 10000L, burnin = 500L, adapt = 500L, seed = 11L)
+  expect_identical(names(fit$execution$samplers), "BayesTools::VarianceComponents")
+
+  # Exact moments from a midpoint rule over all three parameters
+  cells <- (seq_len(100) - 0.5) / 100
+  grid <- expand.grid(tau = 3 * cells, a = cells, b = cells)
+  v <- grid$tau^2 * cbind(grid$a, (1 - grid$a) * grid$b, (1 - grid$a) * (1 - grid$b)) + 0.05
+  density <- dnorm(grid$tau, log = TRUE) + dbeta(grid$a, 1, 2, log = TRUE)
+  for (j in 1:3) density <- density + dgamma(squares[j], n[j] / 2, 1 / (2 * v[, j]), log = TRUE)
+  weight <- exp(density - max(density))
+  weight <- weight / sum(weight)
+
+  draws <- as.matrix(fit$population)[, nodes]
+  chain <- bt_sample_info(fit$population)$chain
+  for (node in nodes) for (power in 1:2) {
+    expect_lt(abs(mean(draws[, node]^power) - sum(weight * grid[[node]]^power)), 4 * bt_mean_mcse(draws[, node]^power, chain) + 1e-3)
+  }
+
+  expect_error(program(paths[1:2, ]), "Invalid shares of the variance components")
+  expect_error(program(2 * paths), "Invalid shares of the variance components")
+})
+
 test_that("cluster block covariance working chart validates single-cluster block alignment", {
   d <- data.frame(x = c(1, 1, 1, 1))
   design <- bt_design(~ 1, d)

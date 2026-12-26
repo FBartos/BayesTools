@@ -63,6 +63,35 @@ double slice(const std::function<double(double)>& density, double x, double widt
   return x;
 }
 
+// The variances of all leaves at the root and the shares x
+void leaf_variances(const VarianceTree& tree, const double* x, Vec& v) {
+  v.assign(tree.leaves, x[0]*x[0]);
+  for (std::size_t m = 0; m < tree.leaves; ++m) for (std::size_t s = 0; s < tree.shares.size(); ++s) {
+    const int side = tree.paths[m + tree.leaves*s];
+    if (side) v[m] *= side > 0 ? x[1 + s] : 1.0 - x[1 + s];
+  }
+}
+
+// The root and the shares x at the variances v. Returns the logarithm of the
+// Jacobian of this map, or -inf if a share is too close to 0 or 1.
+double tree_position(const VarianceTree& tree, const Vec& v, Vec& x) {
+  const double total = std::accumulate(v.begin(), v.end(), 0.0);
+  if (!(total > 0.0) || !std::isfinite(total)) return -inf;
+  x[0] = std::sqrt(total);
+  double out = -0.5*std::log(total);
+  for (std::size_t s = 0; s < tree.shares.size(); ++s) {
+    double first = 0.0, all = 0.0;
+    for (std::size_t m = 0; m < tree.leaves; ++m) if (const int side = tree.paths[m + tree.leaves*s]) {
+      all += v[m];
+      if (side > 0) first += v[m];
+    }
+    x[1 + s] = first/all;
+    if (!(x[1 + s] >= kShareFloor && x[1 + s] <= 1.0 - kShareFloor)) return -inf;
+    out -= std::log(all);
+  }
+  return out;
+}
+
 // A = s*L[o, ] of the coefficients o that occur in the data of a group, and
 // the Cholesky factor C of AA'.
 struct Loading {
@@ -269,19 +298,13 @@ class EffectMoves {
   // Coordinates: the logarithms of all variances v at the ends of the tree
   // of shares. Only the variance of this block changes.
   void rescale(const EffectBlock& block, const Views& own, unsigned int chain, RNG& rng, double& width, bool adapt) const {
-    const std::size_t S = plan_.shares.size(), M = plan_.leaves, K = block.innovations.size(), p = block.size;
+    const std::size_t S = plan_.scale.shares.size(), K = block.innovations.size(), p = block.size;
     std::vector<Loading> A;
     if (!loadings(block, chain, A)) return;
-    Vec x(1 + S + K), v(M), projected(K), work(p);
+    Vec x(1 + S + K), v, projected(K), work(p);
     own.scale->getValue(x, chain);
     const double* z = &x[1 + S];
-    for (std::size_t m = 0; m < M; ++m) {
-      v[m] = x[0]*x[0];
-      for (std::size_t s = 0; s < S; ++s) {
-        const int side = plan_.paths[m + M*s];
-        if (side) v[m] *= side > 0 ? x[1 + s] : 1.0 - x[1 + s];
-      }
-    }
+    leaf_variances(plan_.scale, x.data(), v);
     double length = 0.0;
     std::size_t rank = 0;
     for (std::size_t g = 0; g < block.groups; ++g) {
@@ -294,21 +317,11 @@ class EffectMoves {
     Vec y(1 + S);
     auto density = [&](double step) {
       v[block.leaf] = old*std::exp(step);
-      double total = 0.0;
-      for (double value : v) total += value;
-      if (!std::isfinite(total) || !(v[block.leaf] > 0.0)) return -inf;
-      y[0] = std::sqrt(total);
-      double out = prior_density(plan_.root, y[0], chain) + step - 0.5*std::log(total);
-      for (std::size_t s = 0; s < S; ++s) {
-        double first = 0.0, all = 0.0;
-        for (std::size_t m = 0; m < M; ++m) if (const int side = plan_.paths[m + M*s]) {
-          all += v[m];
-          if (side > 0) first += v[m];
-        }
-        y[1 + s] = first/all;
-        if (!(y[1 + s] >= kShareFloor && y[1 + s] <= 1.0 - kShareFloor)) return -inf;
-        out += prior_density(plan_.shares[s], y[1 + s], chain) - std::log(all);
-      }
+      if (!(v[block.leaf] > 0.0)) return -inf;
+      double out = tree_position(plan_.scale, v, y);
+      if (out == -inf) return -inf;
+      out += step + prior_density(plan_.scale.root, y[0], chain);
+      for (std::size_t s = 0; s < S; ++s) out += prior_density(plan_.scale.shares[s], y[1 + s], chain);
       out -= 0.5*static_cast<double>(rank)*step + 0.5*length*std::exp(-step);
       return std::isnan(out) ? -inf : out;
     };
@@ -374,8 +387,8 @@ public:
     for (const StochasticNode* node : plan_.coefficients) need_normal(node, false);
     // JAGS keeps no copy of a scalar between updates, so another sampler may
     // own the nodes that move here.
-    std::vector<StochasticNode*> parameters = plan_.shares;
-    if (plan_.root) parameters.push_back(plan_.root);
+    std::vector<StochasticNode*> parameters = plan_.scale.shares;
+    if (plan_.scale.root) parameters.push_back(plan_.scale.root);
     for (const EffectBlock& block : plan_.blocks) parameters.insert(parameters.end(), block.covariance.begin(), block.covariance.end());
     for (const StochasticNode* node : parameters) if (node->length() != 1 || node->isDiscreteValued()) {
       throw std::runtime_error("Joint moves need continuous scalar parameters");
@@ -399,9 +412,9 @@ public:
         nodes.insert(nodes.end(), plan_.gates.begin(), plan_.gates.end());
         own.effects = view(nodes);
       }
-      if (plan_.root && block.leaf >= 0) {
-        std::vector<StochasticNode*> nodes{plan_.root};
-        nodes.insert(nodes.end(), plan_.shares.begin(), plan_.shares.end());
+      if (plan_.scale.root && block.leaf >= 0) {
+        std::vector<StochasticNode*> nodes{plan_.scale.root};
+        nodes.insert(nodes.end(), plan_.scale.shares.begin(), plan_.scale.shares.end());
         nodes.insert(nodes.end(), block.innovations.begin(), block.innovations.end());
         own.scale = view(nodes);
       }
@@ -464,7 +477,82 @@ public:
   std::string name() const override { return first_->name(); }
 };
 
+// For variances whose effects are integrated out of the likelihood. The data
+// inform the components, so the total and the shares depend on each other.
+class ComponentSampler final : public jags::Sampler {
+  GraphView* view_;
+  VarianceTree tree_;
+  std::string name_;
+  std::vector<Vec> widths_;  // chain, leaves and then original parameters
+  std::vector<int> steps_;
+  bool adapt_ = true;
+
+public:
+  ComponentSampler(GraphView* view, const ResolvedGroup& group, unsigned int nchain)
+      : Sampler(view), view_(view), tree_(*group.components), name_(qualified_method_name(group.ns_prefix, group.method)),
+        widths_(nchain, Vec(tree_.leaves + 1 + tree_.shares.size(), 0.5)), steps_(nchain, 0) {
+    for (const StochasticNode* node : view->nodes()) if (node->length() != 1 || node->isDiscreteValued()) {
+      throw std::runtime_error("Variance components need continuous scalar parameters");
+    }
+    for (Vec& widths : widths_) widths[tree_.leaves] = 0.1;
+  }
+  void update(unsigned int chain, RNG* rng) override {
+    const std::size_t S = tree_.shares.size();
+    Vec x(1 + S), v, y(1 + S);
+    view_->getValue(x, chain);
+    auto target = [&](const Vec& value) {
+      view_->setValue(value, chain);
+      const double out = view_->logFullConditional(chain);
+      return std::isnan(out) ? -inf : out;
+    };
+    // The graph has to hold the value that a slice returns.
+    auto move = [&](const std::function<double(double)>& density, double at, double& width) {
+      const double value = slice(density, at, width, *rng);
+      if (value == at) density(at);
+      else if (adapt_) width += (std::max(3.0*std::abs(value - at), 1e-3) - width)/std::min(100, steps_[chain] + 5);
+      return value;
+    };
+    ++steps_[chain];
+    leaf_variances(tree_, x.data(), v);
+    for (std::size_t m = 0; m < tree_.leaves; ++m) {
+      const double old = v[m];
+      auto density = [&](double step) {
+        v[m] = old*std::exp(step);
+        const double jacobian = v[m] > 0.0 ? tree_position(tree_, v, y) : -inf;
+        return jacobian == -inf ? -inf : target(y) + jacobian + step;
+      };
+      if (density(0.0) == -inf) continue;
+      move(density, 0.0, widths_[chain][m]);
+      x = y;
+    }
+    const std::size_t k = steps_[chain] % (1 + S);
+    double lower = 0.0, upper = 0.0;
+    view_->nodes()[k]->support(&lower, &upper, 1, chain);
+    auto density = [&](double value) {
+      x[k] = value;
+      return value > lower && value < upper ? target(x) : -inf;
+    };
+    move(density, double(x[k]), widths_[chain][tree_.leaves + k]);
+  }
+  void adaptOff() override { adapt_ = false; }
+  bool checkAdaptation() const override { return true; }
+  bool isAdaptive() const override { return true; }
+  std::string name() const override { return name_; }
+};
+
 }  // namespace
+
+jags::Sampler* make_component_sampler(const ResolvedGroup& group, const jags::Graph& graph, unsigned int nchain,
+                                      const std::shared_ptr<std::vector<RecordPtr>>& collector) {
+  std::vector<StochasticNode*> nodes{group.components->root};
+  nodes.insert(nodes.end(), group.components->shares.begin(), group.components->shares.end());
+  auto sampler = std::make_unique<ComponentSampler>(new GraphView(nodes, graph), group, nchain);
+  if (collector) for (unsigned int c = 0; c < nchain; ++c) {
+    collector->push_back(std::make_shared<Record>(group.entries.front().id(), group.method, static_cast<int>(c),
+                                                  static_cast<int>(nodes.size())));
+  }
+  return sampler.release();
+}
 
 jags::Sampler* follow_with_effect_moves(std::unique_ptr<jags::Sampler> first, const EffectPlanData& plan,
                                         const jags::Graph& graph) {

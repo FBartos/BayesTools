@@ -39,7 +39,8 @@ enum class SamplerMethod : int {
   kScale = 12,
   kOrbit = 13,
   kElliptical = 14,
-  kReduced = 15
+  kReduced = 15,
+  kComponents = 16
 };
 
 enum class SamplerRole : int {
@@ -88,11 +89,12 @@ inline constexpr const char* kMethodNames[] = {
     "LocationScale",
     "R2Orbit",
     "EllipticalSlice",
-    "GaussianReduced"};
+    "GaussianReduced",
+    "VarianceComponents"};
 
 inline std::string qualified_method_name(const std::string& ns_prefix, SamplerMethod method) {
   const int idx = static_cast<int>(method);
-  const char* mname = (idx >= 1 && idx <= 15) ? kMethodNames[idx] : "Unknown";
+  const char* mname = (idx >= 1 && idx <= 16) ? kMethodNames[idx] : "Unknown";
   return (ns_prefix.empty() ? std::string("BayesTools") : ns_prefix) + "::" + mname;
 }
 
@@ -468,6 +470,14 @@ struct ResolvedEntry {
   }
 };
 
+// The variances at the ends of a tree of shares: the total is root^2
+struct VarianceTree {
+  jags::StochasticNode* root = nullptr;           // SD of the sum of all leaves
+  std::vector<jags::StochasticNode*> shares;
+  std::vector<int> paths;                         // leaves x shares: 1 share, -1 remainder, 0 not on the path
+  std::size_t leaves = 0;
+};
+
 struct ResolvedGroup {
   int group_id = 0;
   SamplerMethod method = SamplerMethod::kGated;
@@ -483,6 +493,7 @@ struct ResolvedGroup {
   std::vector<ResolvedEntry> entries;
   std::shared_ptr<GaussianPlanData> gaussian;
   std::shared_ptr<ReducedPlanData> reduced;
+  std::shared_ptr<VarianceTree> components;
   std::vector<double> prior_probs;
   bool prior_only = false;
 };
@@ -515,10 +526,7 @@ struct EffectBlock {
 struct EffectPlanData {
   std::vector<jags::StochasticNode*> coefficients;
   std::vector<jags::StochasticNode*> gates;
-  jags::StochasticNode* root = nullptr;           // SD of the sum of all leaves
-  std::vector<jags::StochasticNode*> shares;
-  std::vector<int> paths;                         // leaves x shares: 1 share, -1 remainder, 0 not on the path
-  std::size_t leaves = 0;
+  VarianceTree scale;
   std::vector<EffectBlock> blocks;
 };
 

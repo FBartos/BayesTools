@@ -2,6 +2,7 @@
 #define BAYESTOOLS_EFFECT_MOVES_H
 
 #include "bt_sampler_plan.h"
+#include "bt_sampler_runtime.h"
 
 #include <graph/Graph.h>
 #include <rng/RNG.h>
@@ -17,6 +18,11 @@ namespace bt {
 // leave the likelihood unchanged.
 jags::Sampler* follow_with_effect_moves(std::unique_ptr<jags::Sampler> first, const EffectPlanData& plan,
                                         const jags::Graph& graph);
+
+// Slices the logarithm of every variance at the ends of a tree of shares, given
+// all other variances, and one of the original parameters per iteration.
+jags::Sampler* make_component_sampler(const ResolvedGroup& group, const jags::Graph& graph, unsigned int nchain,
+                                      const std::shared_ptr<std::vector<RecordPtr>>& collector);
 
 }  // namespace bt
 
