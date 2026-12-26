@@ -267,12 +267,13 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
   gates <- names(model$gates)
   terms <- intersect(leaves$id, gates)
   total <- intersect(budget$total, gates)
+  dilution <- isTRUE(r2$dilution > 0)
+  if (dilution && length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
   if (!length(c(terms, total))) return(NULL)
   shared <- length(terms) && inherits(r2$inclusion, "bt_law") && r2$inclusion$distribution != "point"
   compulsory <- setdiff(leaves$id[leaves$probability > 0], terms)
   weight <- NULL
-  if (isTRUE(r2$dilution > 0)) {
-    if (length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
+  if (dilution) {
     # The columns of the regression describe a term, which a model includes
     # with its fixed effect, its random effects, or both. Random effects of
     # terms outside of the regression have no weight.

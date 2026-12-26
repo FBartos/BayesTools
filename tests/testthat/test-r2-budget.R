@@ -229,6 +229,20 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   }
   expect_error(compulsory(~ x + poly(x, 2), dilution = 1), "No configuration is admissible", class = "BayesTools_gate_prior_error")
   expect_equal(c(compulsory(~ x + poly(x, 2)), compulsory(~ x + I(x^2) + z, dilution = 1)), c(.6, .6))
+  # Dilution does not cover gates outside of the budget.
+  design <- bt_design(~ x + I(x^2) + z, data)
+  outside <- function(r2, terms, gates) {
+    budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), r2, design, terms)
+    if (!is.null(r2$total_inclusion)) gates[[budget$total]] <- .6
+    model <- list(gates = stats::setNames(as.list(names(gates)), names(gates)), inclusion = gates, design = design)
+    bt_r2_gate_prior(model, budget)
+  }
+  included <- c("I(x^2)" = 1, z = 1)
+  for (total in list(NULL, .6)) {
+    expect_error(outside(bt_r2(inclusion = 1, total_inclusion = total, dilution = 1), included, c(x = .5)), "one gate owner",
+                 class = "BayesTools_r2_unavailable")
+    expect_false("x" %in% outside(bt_r2(inclusion = 1, total_inclusion = total), included, c(x = .5))$gates)
+  }
   # A compulsory part makes the term compulsory, so that no weight remains.
   out <- weights(bt_r2(inclusion = list("x | g" = .5), dilution = 1), c(x = 1, f = 1))
   expect_equal(unname(out$p), c(.5, .5))
