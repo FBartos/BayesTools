@@ -178,7 +178,8 @@ test_that("Stage B2 handles prior-only FiniteReadout and rejects mixed informati
   # Pure prior-only FiniteReadout emits exact prior probabilities
   fit_po <- bt_fit(m, samplers = list(gates = TRUE, probabilities = "unused"),
                    chains = 2L, sample = 30L, burnin = 5L, adapt = 10L, seed = 9L)
-  recs <- fit_po$execution$reports[[1L]]$workers[[1L]]
+  # On macOS every chain is a separate run.
+  recs <- do.call(c, fit_po$execution$reports[[1L]]$workers)
   ro_recs <- Filter(function(r) identical(r[[2L]], "FiniteReadout"), recs)
   expect_length(ro_recs, 2L)
   expect_equal(dim(ro_recs[[1L]][[3L]]), c(2L, 30L))
