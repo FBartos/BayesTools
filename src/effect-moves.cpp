@@ -66,6 +66,15 @@ double slice(const std::function<double(double)>& density, double x, double widt
   return slice(density, x, density(x), width, rng);
 }
 
+// The position of the variances holds only the size of the root, not its sign.
+void check_root(const StochasticNode* root, unsigned int nchain) {
+  for (unsigned int chain = 0; chain < nchain; ++chain) {
+    double lower = 0.0, upper = 0.0;
+    root->support(&lower, &upper, 1, chain);
+    if (!(lower >= 0.0)) throw std::runtime_error("The total of the variance components needs a prior on positive values");
+  }
+}
+
 // The variances of all leaves at the root and the shares x
 void leaf_variances(const VarianceTree& tree, const double* x, Vec& v) {
   v.assign(tree.leaves, x[0]*x[0]);
@@ -396,6 +405,7 @@ public:
     for (const StochasticNode* node : parameters) if (node->length() != 1 || node->isDiscreteValued()) {
       throw std::runtime_error("Joint moves need continuous scalar parameters");
     }
+    if (plan_.scale.root) check_root(plan_.scale.root, nchain);
     for (const StochasticNode* node : plan_.gates) {
       if (node->distribution()->name() != "dbern" || !node->parents()[0]->isFixed()) {
         throw std::runtime_error("Joint moves need independent inclusion indicators");
@@ -497,12 +507,8 @@ public:
     for (const StochasticNode* node : view->nodes()) if (node->length() != 1 || node->isDiscreteValued()) {
       throw std::runtime_error("Variance components need continuous scalar parameters");
     }
-    for (unsigned int chain = 0; chain < nchain; ++chain) {
-      double lower = 0.0, upper = 0.0;
-      tree_.root->support(&lower, &upper, 1, chain);
-      if (!(lower >= 0.0)) throw std::runtime_error("The total of the variance components needs a prior on positive values");
-      widths_[chain][tree_.leaves] = 0.1;
-    }
+    check_root(tree_.root, nchain);
+    for (Vec& widths : widths_) widths[tree_.leaves] = 0.1;
   }
   void update(unsigned int chain, RNG* rng) override {
     const std::size_t S = tree_.shares.size(), L = tree_.leaves;

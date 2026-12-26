@@ -202,7 +202,7 @@
     all(vapply(split(rows, paths[rows, k]), splits, TRUE, columns = setdiff(columns, k)))
   }
   if (!is.matrix(paths) || !identical(dim(paths), c(shares + 1L, shares)) || !all(paths %in% c(-1, 0, 1)) ||
-      !splits(seq_len(shares + 1L), seq_len(shares))) {
+      any(colSums(paths != 0) == 0) || !splits(seq_len(shares + 1L), seq_len(shares))) {
     .model_stop("Invalid shares of the variance components.")
   }
   as.integer(paths)
@@ -211,7 +211,6 @@
 # Coefficients and parameters enter by their identifiers. A gate can switch in
 # a joint move only if the move contains every coefficient that it controls,
 # and if it is not on hold for a probability readout.
-
 .effect_plan <- function(effects, model) {
   if (!is.matrix(model$design$matrix) || length(model$modifiers) || length(model$aliases) || !is.null(model$gate_prior) ||
       !length(effects$blocks)) {
