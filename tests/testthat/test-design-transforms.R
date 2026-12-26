@@ -122,7 +122,7 @@ test_that("reference grids vary the data columns", {
 test_that("unsupported calls and values are refused", {
   d <- transform_data()
   p <- 2
-  for (formula in list(~ s(x), ~ splines::ns(x, 2), ~ stats::poly(x, 2), ~ (1 | f), ~ I(system("echo")))) {
+  for (formula in list(~ te(x), ~ splines::ns(x, 2), ~ stats::poly(x, 2), ~ (1 | f), ~ I(system("echo")))) {
     expect_error(bt_design(formula, d), "not available in a formula", class = "BayesTools_design_function")
   }
   for (formula in list(~ log(z - 10), ~ I(x^p), ~ I(c(1, 2) * x), ~ cut(x, 3), ~ cut(x, c(.5, 1)), ~ I(poly(x, 2)^2), ~ offset(x),
@@ -243,6 +243,7 @@ test_that("ordered effects and level draws keep the columns of a polynomial apar
                 burnin = 100, adapt = 100, seed = 1, silent = TRUE)
   levels <- bt_structured_draws(fit, term, "levels")
   draws <- bt_structured_draws(fit, term)
+  expect_true(all(bt_structured_draws(fit, term, "sd") == 1))
   expect_identical(ncol(levels), 2L * nlevels(d$f))
   expect_equal(max(abs(levels[, 2:3] - draws[, design$columns[colnames(draws), 2L] == 1L][, 1:2])), 0)
 })

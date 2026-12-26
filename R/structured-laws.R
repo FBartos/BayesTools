@@ -659,7 +659,7 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   bt_draws(x, events = events, atoms = atom)
 }
 
-bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels", "total", "allocation"),
+bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels", "total", "allocation", "sd"),
                                 conditional = FALSE) {
   .require_fit(fit)
   quantity <- match.arg(quantity)
@@ -676,6 +676,17 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
   label <- units[[1L]]$label
   ids <- design$ids[design$terms == label]
   if (quantity == "coefficients") return(read(ids))
+  if (quantity == "sd") {
+    own <- Filter(function(i) plan$units[[i]]$term == term && !isTRUE(plan$units[[i]]$null), seq_along(plan$units))
+    if (!all(vapply(plan$units[own], function(u) isTRUE(u$law$family %in% c("ridge", "lasso", "horseshoe")), NA))) {
+      .structured_stop("Only the coefficients of prior_regularized() have a standard deviation.")
+    }
+    x <- as.matrix(source)
+    on <- if (term %in% colnames(fit$events)) fit$events[, term] else rep(TRUE, nrow(fit$events))
+    out <- vapply(own, function(i) .structured_sd(plan$units[[i]], i, x), numeric(nrow(x)))
+    out <- matrix(out, nrow(x), dimnames = list(NULL, if (length(own) > 1L) paste0(term, "[", seq_along(own), "]") else term))
+    return(if (conditional) out else out * on)
+  }
   if (quantity == "levels") {
     axes <- names(design$levels)[names(design$levels) %in% strsplit(label, ":", fixed = TRUE)[[1L]]]
     if (!length(axes)) return(read(ids))

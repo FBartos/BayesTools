@@ -21,7 +21,7 @@
   out <- lapply(seq_along(names), function(i) {
     get(names[i], envir = if (names[i] %in% .transform_splines) asNamespace("splines") else if (in_stats[i]) asNamespace("stats") else baseenv())
   })
-  list2env(c(stats::setNames(out, names), typed = .transform_typed), parent = emptyenv())
+  list2env(c(stats::setNames(out, names), typed = .transform_typed, smooth_part = .smooth_part), parent = emptyenv())
 }
 
 # ifelse() has the type of the branches that the rows select. Its values take
@@ -54,7 +54,7 @@
     }
     if (!is.call(node)) return(invisible())
     name <- if (is.symbol(node[[1L]])) as.character(node[[1L]]) else deparse1(node[[1L]])
-    if (!name %in% c(.transform_rows, .transform_summaries, .transform_vectors, .transform_bound)) {
+    if (!name %in% c(.transform_rows, .transform_summaries, .transform_vectors, .transform_bound, .transform_smooths, "s")) {
       .design_stop(paste0("The function '", name, "' in '", label, "' is not available in a formula. Add its values as a column of the data."),
                    "BayesTools_design_function")
     }
@@ -91,6 +91,10 @@
     }
     if (!is.call(node)) return(list(call = node, rows = FALSE))
     name <- as.character(node[[1L]])
+    if (name == "s" || name %in% .transform_smooths) {
+      if (!top || name == "s") .transform_stop(label, "s() is a term of its own.")
+      return(list(call = .smooth_bind(node, label, visit, evaluate), rows = TRUE))
+    }
     if (name == "scale") node <- .transform_arguments(node, base::scale, c("x", "center", "scale"), label)
     if (name %in% c("factor", "as.factor")) {
       node <- .transform_arguments(node, get(name, baseenv()), c("x", "levels", "labels"), label)

@@ -5,6 +5,7 @@
 \alias{bt_basis}
 \alias{bt_original_design}
 \alias{bt_formula_axes}
+\alias{bt_expand_smooths}
 \alias{bt_match_terms}
 \alias{bt_term_id}
 \alias{bt_term_label}
@@ -31,6 +32,7 @@ bt_basis(design)
 bt_original_design(design, data)
 
 bt_formula_axes(formula, data = NULL, columns = names(data))
+bt_expand_smooths(formula)
 
 bt_match_terms(terms, known)
 
@@ -98,6 +100,17 @@ factor levels.}
 \item{contrasts}{Logical. When \code{FALSE}, return the identity indicator matrix.}
 }
 \details{
+A penalized spline \code{s(x)} of the package \pkg{mgcv}, with optional
+constants \code{k}, \code{bs} and \code{m}, stands for two terms.
+\code{linear(s(x))} is the part of the spline without a penalty, by default a
+straight line, and \code{smooth(s(x))} the deviation from it. Its columns are
+scaled so that the penalty is the sum of the squared coefficients. A sample of
+normal coefficients with one standard deviation,
+\code{prior_regularized("ridge", scale)}, is thus the prior of the smooth
+as a mixed model. Its columns are not standardized. A formula can also have one of the parts, as
+\code{x + smooth(s(x))}. \code{bt_expand_smooths()} writes both parts of
+every \code{s()} in a formula.
+
 The design uses declared contrasts throughout. Omitting an intercept or a
 main effect leaves the coding of a factor unchanged. The mean-difference
 coding divides an orthonormal Helmert basis by \eqn{\sqrt{1-1/k}} for
