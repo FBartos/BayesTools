@@ -271,7 +271,7 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
   shared <- length(terms) && inherits(r2$inclusion, "bt_law") && r2$inclusion$distribution != "point"
   compulsory <- setdiff(leaves$id[leaves$probability > 0], terms)
   weight <- NULL
-  if (length(terms) && isTRUE(r2$dilution > 0)) {
+  if (isTRUE(r2$dilution > 0)) {
     if (length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
     # The columns of the regression describe a term, which a model includes
     # with its fixed effect, its random effects, or both. Random effects of
@@ -285,11 +285,15 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
     base <- setdiff(unique(design$terms), c(names(own), always, names(included)[included == 0]))
     X <- design$matrix
     if (!is.null(weights)) X <- X * sqrt(weights / sum(weights))
+    dilute <- function(terms, always) bt_gate_dilution(X, design$terms, design$sources, terms, r2$dilution, always, base)
     if (length(own)) {
-      by_term <- bt_gate_dilution(X, design$terms, design$sources, names(own), r2$dilution, always, base)
+      by_term <- dilute(names(own), always)
       weight <- function(states) by_term(do.call(cbind, lapply(own, function(id) {
         rowSums(states[, colnames(states) %in% id, drop = FALSE]) > 0
       })))
+    } else if (length(always) && dilute(always[1L], always[-1L])(matrix(TRUE)) == -Inf) {
+      # The only configuration with an open total
+      .model_stop("No configuration is admissible under the joint prior.", "BayesTools_gate_prior_error")
     }
   }
   bt_gate_prior(model$inclusion[c(terms, total)], rate = if (shared) r2$inclusion, total = if (length(total)) total,

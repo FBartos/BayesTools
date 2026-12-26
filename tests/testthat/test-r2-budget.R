@@ -218,6 +218,17 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   # Weights with a sum of one have the same model space.
   expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget, data$count / 16), states),
                bt_gate_probability(bt_r2_gate_prior(model, budget, data$count), states))
+  # The only model with an open total cannot have dependent terms.
+  compulsory <- function(formula, ...) {
+    design <- bt_design(formula, data)
+    terms <- setdiff(unique(design$terms), "intercept")
+    budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), bt_r2(inclusion = 1, total_inclusion = .6, ...),
+                           design, stats::setNames(rep(1, length(terms)), terms))
+    model <- list(gates = stats::setNames(list(budget$total), budget$total), inclusion = stats::setNames(.6, budget$total), design = design)
+    unname(bt_gate_inclusion(bt_r2_gate_prior(model, budget)))
+  }
+  expect_error(compulsory(~ x + poly(x, 2), dilution = 1), "No configuration is admissible", class = "BayesTools_gate_prior_error")
+  expect_equal(c(compulsory(~ x + poly(x, 2)), compulsory(~ x + I(x^2) + z, dilution = 1)), c(.6, .6))
   # A compulsory part makes the term compulsory, so that no weight remains.
   out <- weights(bt_r2(inclusion = list("x | g" = .5), dilution = 1), c(x = 1, f = 1))
   expect_equal(unname(out$p), c(.5, .5))
