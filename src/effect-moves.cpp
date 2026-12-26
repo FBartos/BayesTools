@@ -17,6 +17,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 
@@ -31,6 +32,7 @@ constexpr double inf = std::numeric_limits<double>::infinity();
 // Shares closer to 0 or 1 lose the precision of the smaller variance.
 constexpr double kShareFloor = 9.5367431640625e-7;  // 2^-20
 constexpr double kPivotFloor = 1e-10;
+constexpr double kLiftLimit = 1e8;
 
 double prior_density(const StochasticNode* node, double value, unsigned int chain) {
   const auto* law = dynamic_cast<const jags::ScalarDist*>(node->distribution());
@@ -141,23 +143,32 @@ class EffectMoves {
     }
   }
 
-  // Values of all parents of the data
-  static Vec data_parents(const GraphView& view, unsigned int chain) {
-    Vec out;
+  // Values of all varying parents of the data, by position: means together,
+  // precisions together
+  static std::vector<Vec> data_parents(const GraphView& view, unsigned int chain) {
+    std::vector<Vec> out;
     for (const StochasticNode* child : view.stochasticChildren()) {
-      for (const jags::Node* parent : child->parents()) {
-        if (!parent->isFixed()) out.insert(out.end(), parent->value(chain), parent->value(chain) + parent->length());
+      const auto& parents = child->parents();
+      if (out.size() < parents.size()) out.resize(parents.size());
+      for (std::size_t k = 0; k < parents.size(); ++k) if (!parents[k]->isFixed()) {
+        out[k].insert(out[k].end(), parents[k]->value(chain), parents[k]->value(chain) + parents[k]->length());
       }
     }
     return out;
   }
   // A declaration that does not match the graph would change the likelihood.
-  static void check(const Vec& before, const GraphView& view, unsigned int chain) {
-    const Vec after = data_parents(view, chain);
-    double size = 1.0;
-    for (double v : before) if (std::isfinite(v)) size = std::max(size, std::abs(v));
-    for (std::size_t i = 0; i < after.size(); ++i) {
-      if (std::abs(after[i] - before[i]) > 1e-4*size) {
+  static void check(const std::vector<Vec>& before, const GraphView& view, unsigned int chain) {
+    const std::vector<Vec> after = data_parents(view, chain);
+    for (std::size_t k = 0; k < after.size(); ++k) {
+      double size = 0.0, change = 0.0;
+      for (std::size_t i = 0; i < after[k].size(); ++i) {
+        const double a = before[k][i], b = after[k][i];
+        if (a == b) continue;
+        size = std::max(size, std::abs(a));
+        change = std::max(change, std::abs(b - a));
+      }
+      for (double a : before[k]) if (std::isfinite(a)) size = std::max(size, std::abs(a));
+      if (!(change <= 1e-4*size + 1e-12)) {
         throw std::runtime_error("A joint move of random effects changed the likelihood. Its declaration does not match the model");
       }
     }
@@ -178,6 +189,8 @@ class EffectMoves {
   // The predictor is X_S (b + C d) + (the effects of z - H d), so d has a
   // normal distribution given the rest. A gate switches after its fixed
   // effects have moved into the random effects entirely (C is the identity).
+  // The precision of d is H'H + C'PC. Its factor comes from an orthogonal
+  // reduction of the stacked H and P^1/2 C, which can be nearly collinear.
   void translate(const EffectBlock& block, const Views& own, unsigned int chain, RNG& rng) const {
     const std::size_t p = block.size, K = block.innovations.size(), J = plan_.coefficients.size();
     std::vector<Loading> A;
@@ -191,11 +204,15 @@ class EffectMoves {
       const bool was = unit.gate < 0 || gates[unit.gate] == 1.0;
       if (!was && !unit.whole) continue;
       Vec H(K*r), Q(r*r), y(r), beta(n), mean(n), precision(n);
+      double largest = 0.0;
       for (std::size_t j = 0; j < r; ++j) for (std::size_t g = 0; g < block.groups; ++g) {
         const std::vector<int>& seen = block.observed[g];
         for (std::size_t a = 0; a < seen.size(); ++a) v[a] = unit.weights[g + block.groups*(seen[a] + p*j)];
         A[g].lift(v.data(), &H[j*K + g*p]);
       }
+      for (double h : H) largest = std::max(largest, std::abs(h));
+      // The random effects are too small to carry these fixed effects.
+      if (!(largest < kLiftLimit)) continue;
       for (std::size_t i = 0; i < n; ++i) {
         const StochasticNode* node = plan_.coefficients[unit.columns[i]];
         beta[i] = x[unit.columns[i]];
@@ -207,21 +224,28 @@ class EffectMoves {
         std::fill(beta.begin(), beta.end(), 0.0);
       }
       const double* C = unit.combination.data();
+      const std::size_t R = K + n;
+      Vec M(R*r), rhs(z, z + K);
+      for (std::size_t i = 0; i < n; ++i) rhs.push_back(std::sqrt(precision[i])*(mean[i] - beta[i]));
+      for (std::size_t a = 0; a < r; ++a) {
+        std::copy_n(&H[a*K], K, &M[a*R]);
+        for (std::size_t i = 0; i < n; ++i) M[a*R + K + i] = std::sqrt(precision[i])*C[a*n + i];
+      }
       double odds = 0.0;
       for (std::size_t a = 0; a < r; ++a) {
-        for (std::size_t k = 0; k < K; ++k) y[a] += H[a*K + k]*z[k];
-        for (std::size_t i = 0; i < n; ++i) y[a] -= C[a*n + i]*precision[i]*(beta[i] - mean[i]);
-        for (std::size_t b = 0; b <= a; ++b) {
-          double q = 0.0;
-          for (std::size_t k = 0; k < K; ++k) q += H[a*K + k]*H[b*K + k];
-          for (std::size_t i = 0; i < n; ++i) q += C[a*n + i]*precision[i]*C[b*n + i];
-          for (std::size_t k = 0; k < b; ++k) q -= Q[a*r + k]*Q[b*r + k];
-          if (a == b && !(q > 0.0)) throw std::runtime_error("Singular precision in a joint move of fixed effects");
-          Q[a*r + b] = a == b ? std::sqrt(q) : q/Q[b*r + b];
+        double* q = &M[a*R];
+        const double norm = std::sqrt(std::inner_product(q, q + R, q, 0.0));
+        for (std::size_t k = 0; k < R; ++k) q[k] /= norm;
+        Q[a*r + a] = norm;
+        for (std::size_t b = a + 1; b < r; ++b) {
+          double* other = &M[b*R];
+          const double dot = std::inner_product(q, q + R, other, 0.0);
+          for (std::size_t k = 0; k < R; ++k) other[k] -= dot*q[k];
+          Q[b*r + a] = dot;
         }
-        for (std::size_t k = 0; k < a; ++k) y[a] -= Q[a*r + k]*y[k];
-        y[a] /= Q[a*r + a];
-        odds += 0.5*y[a]*y[a] - std::log(Q[a*r + a]);
+        y[a] = std::inner_product(q, q + R, rhs.begin(), 0.0);
+        for (std::size_t k = 0; k < R; ++k) rhs[k] -= y[a]*q[k];
+        odds += 0.5*y[a]*y[a] - std::log(norm);
       }
       if (unit.whole) {
         for (std::size_t i = 0; i < n; ++i) odds += 0.5*std::log(precision[i]) - 0.5*precision[i]*mean[i]*mean[i];
@@ -364,6 +388,11 @@ public:
         throw std::runtime_error("Joint moves need independent inclusion indicators");
       }
     }
+    // Without all its nodes in the graph of the data, a move is left out.
+    auto view = [&](const std::vector<StochasticNode*>& nodes) -> std::unique_ptr<GraphView> {
+      for (StochasticNode* node : nodes) if (!graph.contains(node)) return nullptr;
+      return std::make_unique<GraphView>(nodes, graph);
+    };
     for (const EffectBlock& block : plan_.blocks) {
       for (const StochasticNode* node : block.innovations) need_normal(node, true);
       Views own;
@@ -371,18 +400,18 @@ public:
         std::vector<StochasticNode*> nodes = plan_.coefficients;
         nodes.insert(nodes.end(), block.innovations.begin(), block.innovations.end());
         nodes.insert(nodes.end(), plan_.gates.begin(), plan_.gates.end());
-        own.effects = std::make_unique<GraphView>(nodes, graph);
+        own.effects = view(nodes);
       }
       if (plan_.root && block.leaf >= 0) {
         std::vector<StochasticNode*> nodes{plan_.root};
         nodes.insert(nodes.end(), plan_.shares.begin(), plan_.shares.end());
         nodes.insert(nodes.end(), block.innovations.begin(), block.innovations.end());
-        own.scale = std::make_unique<GraphView>(nodes, graph);
+        own.scale = view(nodes);
       }
       if (!block.covariance.empty()) {
         std::vector<StochasticNode*> nodes = block.covariance;
         nodes.insert(nodes.end(), block.innovations.begin(), block.innovations.end());
-        own.covariance = std::make_unique<GraphView>(nodes, graph);
+        own.covariance = view(nodes);
       }
       views_.push_back(std::move(own));
     }
@@ -399,7 +428,7 @@ public:
       const Views& own = views_[b];
       auto run = [&](const GraphView* view, const std::function<void()>& move) {
         if (!view) return;
-        Vec before;
+        std::vector<Vec> before;
         if (checked) before = data_parents(*view, chain);
         move();
         if (checked) check(before, *view, chain);

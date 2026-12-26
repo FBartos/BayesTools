@@ -146,7 +146,7 @@
   }
   # Groups that share a factor see every coefficient.
   observed <- lapply(seq_along(rows), function(g) {
-    which(if (separate) factor[g] > 0 & colSums(Z[rows[[g]], , drop = FALSE] != 0) > 0 else rep(TRUE, p))
+    which(if (separate) factor[g] != 0 & colSums(Z[rows[[g]], , drop = FALSE] != 0) > 0 else rep(TRUE, p))
   })
   size <- apply(abs(X), 2L, max, 0)
   size[size == 0] <- 1
@@ -192,7 +192,8 @@
 }
 
 # Coefficients and parameters enter by their identifiers. A gate can switch in
-# a joint move only if the move contains everything that the gate controls.
+# a joint move only if the move contains every coefficient that it controls,
+# and if it is not on hold for a probability readout.
 .effect_plan <- function(effects, model) {
   if (!is.matrix(model$design$matrix) || length(model$modifiers) || length(model$aliases) || !is.null(model$gate_prior) ||
       !length(effects$blocks)) {
@@ -210,9 +211,15 @@
   gates <- unique(own[!is.na(own)])
   gate <- match(own, gates)
   gate[is.na(gate)] <- 0L
-  controlled <- vapply(gates, function(g) sum(vapply(laws, function(site) identical(unname(site$gate), g), TRUE)), 1L)
+  controlled <- vapply(gates, function(g) sum(model$groups %in% names(model$gates)[model$gates == g]), 1L)
+  controlled[gates %in% effects$hold] <- 0L
+  # The coefficients and the total can be out of the model, the shares and the
+  # covariance parameters cannot.
+  open <- c(ids, effects$scale$root)
   node <- function(id) {
-    if (is.null(laws[[id]]) || !exact(id)) .model_stop(paste0("A joint move needs ", id, " as a continuous parameter."))
+    if (is.null(laws[[id]]) || !exact(id) || (!id %in% open && !is.null(laws[[id]]$gate))) {
+      .model_stop(paste0("A joint move needs ", id, " as a continuous parameter."))
+    }
     unname(laws[[id]]$node)
   }
   scale <- effects$scale
@@ -232,11 +239,11 @@
   list(coefficients = vapply(ids, node, "", USE.NAMES = FALSE), gates = as.character(gates), scale = scale, blocks = blocks)
 }
 
-bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL, effects = NULL,
+bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
                                namespace = NULL, modules = NULL,
                                inactive_likelihood_invariant = FALSE,
                                branches = 0L, grid = c(0, 0, 0),
-                               rules = 3L, min_acceptance = 0) {
+                               rules = 3L, min_acceptance = 0, effects = NULL) {
   if (!inherits(model, "bt_model") || length(model$sampler_plan)) {
     .model_stop("Supply an unmarked model.")
   }

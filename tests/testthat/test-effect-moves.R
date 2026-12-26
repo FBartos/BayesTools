@@ -155,3 +155,41 @@ test_that("a declaration that does not match the model is refused", {
   wrong$blocks[[2L]]$innovations[1L] <- "tau"
   expect_error(run(wrong), "standard normal innovations")
 })
+
+test_that("a gate switches in the joint moves only with all its coefficients", {
+  m <- .effect_model()
+  units <- function(model, ...) .effect_plan(c(m$effects, list(...)), model)$blocks[[1L]]$units
+  whole <- function(units) vapply(units, `[[`, TRUE, "whole")
+  expect_identical(whole(units(m$model)), c(FALSE, TRUE, TRUE))
+  expect_identical(whole(units(m$model, hold = m$model$gates[["arm"]])), c(FALSE, FALSE, TRUE))
+
+  # The second coefficient of the factor is a constant, but also gated.
+  d <- data.frame(x = factor(rep(1:3, 4)), group = rep(1:4, each = 3L))
+  point <- prior("point", list(0))
+  auxiliary <- setNames(rep(list(prior("normal", list(0, 1))), 12L), sprintf("z%d", 1:12))
+  model <- bt_regression(bt_design(~ x, d, contrast = "treatment"),
+    "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = rep(0, 12L)),
+    priors = list(mu_intercept = prior("normal", list(0, 1)), `mu_x[1]` = prior("normal", list(0, 1)),
+                  `mu_x[2]` = prior("point", list(.3))),
+    nulls = list(`mu_x[1]` = point, `mu_x[2]` = point), auxiliary = auxiliary, expanded = TRUE)
+  block <- list(innovations = matrix(paste0("auxiliary", 1:12), 4L, byrow = TRUE),
+                design = unname(model$design$matrix), group = d$group, loading = "s", factor = "L[]")
+  plan <- .effect_plan(list(blocks = list(block)), model)
+  expect_length(plan$coefficients, 2L)
+  expect_identical(whole(plan$blocks[[1L]]$units), c(FALSE, FALSE))
+})
+
+test_that("known group factors can be negative and shares cannot be gated", {
+  block <- list(innovations = matrix(c("z1", "z2"), 2L), design = matrix(1, 4L, 1L), group = c(1, 1, 2, 2),
+                loading = "s", group_factor = c(-1, 2))
+  X <- matrix(1, 4L, 1L)
+  signed <- .effect_block(block, X)
+  expect_identical(signed$observed, list(0L, 0L))
+  expect_equal(signed$units[[1L]]$weights, c(-1, .5))
+  expect_equal(.effect_block(modifyList(block, list(group_factor = diag(c(-1, 2)))), X)$units[[1L]]$weights, c(-1, .5))
+
+  m <- .effect_model()
+  m$effects$scale$shares <- "arm"
+  m$effects$scale$paths <- matrix(c(1, -1), 2L)
+  expect_error(.effect_plan(m$effects, m$model), "continuous parameter", class = "bt_invalid_model")
+})
