@@ -39,8 +39,10 @@ for the entire budget.}
 its part of the variance, or each coefficient has a normal or Laplace prior with
 its own part as the prior variance (R2D2).}
 \item{dilution}{Nonnegative exponent for determinant dilution of the
-model prior. Zero leaves inclusion probabilities unmodified. The weight of a
-model is the determinant of the correlations of the predictors of its terms.}
+model prior. The default of zero leaves inclusion probabilities unmodified. The
+weight of a model penalizes the overlap between its predictors. The terms of one
+predictor, such as \code{x} and \code{I(x^2)}, count as one, see
+\code{\link{bt_r2_budget}}.}
 \item{law}{Active scalar, factor or structured law.}
 \item{probability}{A fixed probability or a scalar prior supported on
 the unit interval.}

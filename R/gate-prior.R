@@ -312,34 +312,96 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
   out
 }
 
-# Log weights that dilute the prior of redundant terms: the determinant of
-# the correlation matrix of the included columns to a power. 'groups' assigns
-# the columns of X to terms, 'terms' has the term of every gate, 'always' has
-# terms that the prior always includes, and 'base' has the terms that every
-# model includes, whose columns are projected out.
-bt_gate_dilution <- function(X, groups, terms, power, always = character(), base = character()) {
+# Log weights that dilute the prior of redundant predictors: the determinant
+# of the cross-product of the orthonormal columns of the included groups to a
+# power.
+# 'groups' assigns the columns of X to terms, 'sources' names the predictors
+# that each term reads, 'terms' has the term of every gate, 'always' has terms
+# that the prior always includes, and 'base' has the terms that every model
+# includes, whose columns are projected out. The included terms of the same
+# predictors form one group, without the columns of the included terms that
+# read only some of these predictors.
+bt_gate_dilution <- function(X, groups, sources, terms, power, always = character(), base = character()) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
-  if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X)) || length(groups) != ncol(X) ||
+  # Factors and numbers are names of terms.
+  groups <- as.character(groups)
+  terms <- as.character(terms)
+  always <- as.character(always)
+  base <- as.character(base)
+  if (!is.matrix(X) || !is.numeric(X) || !nrow(X) || any(!is.finite(X)) || length(groups) != ncol(X) || anyNA(groups) || !length(terms) ||
       !all(c(terms, always, base) %in% groups) || anyDuplicated(c(terms, always, base))) {
     fail("Assign the columns of a finite matrix to distinct terms.")
   }
   if (!.law_scalar(power) || power < 0) fail("Use a nonnegative power.")
-  project <- qr(X[, groups %in% base, drop = FALSE])
-  basis <- lapply(c(terms, always), function(term) {
-    part <- X[, groups == term, drop = FALSE]
-    # The rank relative to the original columns, not to their residuals
-    if (qr(cbind(X[, groups %in% base, drop = FALSE], part))$rank < project$rank + ncol(part)) {
+  gated <- c(terms, always)
+  if (!is.list(sources) || !all(gated %in% names(sources)) || anyDuplicated(names(sources)) ||
+      !all(vapply(sources[gated], function(s) is.character(s) && length(s) > 0L && !anyNA(s) && all(nzchar(s)), NA))) {
+    fail("Name the source predictors of every term.")
+  }
+  # Project out the first column of every model, usually the intercept, and
+  # scale the others.
+  base <- which(groups %in% base)
+  size <- sqrt(colSums(X^2))
+  if (length(base)) {
+    first <- X[, base[1L]]/max(size[base[1L]], .Machine$double.xmin)
+    for (pass in 1:2) X <- X - tcrossprod(first, crossprod(X, first))
+  }
+  norm <- sqrt(colSums(X^2))
+  spanned <- norm <= 1e-13*size
+  hidden <- !spanned & norm < 1e-9*size
+  X <- sweep(X, 2L, ifelse(spanned, Inf, norm), "/")
+  # A matrix with few rows and the inner products of the columns
+  reduce <- function(X) {
+    decomposition <- svd(X, nu = 0)
+    decomposition$d*t(decomposition$v)
+  }
+  scaled <- reduce(X)
+  # Dependent columns have a singular value of zero besides rounding errors.
+  # Between the limits, they can also be higher powers of, for example, years.
+  dependent <- function(columns) {
+    if (length(columns) > nrow(X)) return(TRUE)
+    singular <- min(svd(scaled[, columns, drop = FALSE], nu = 0, nv = 0)$d)
+    if (any(hidden[columns]) || singular > 1e-13 && singular < 1e-9) {
+      fail(paste("Rounding errors hide whether terms are linearly dependent. Subtract an origin, such as the first year,",
+                 "from predictors with values far from zero, or remove one of the terms."), "BayesTools_gate_prior_unavailable")
+    }
+    singular <= 1e-13
+  }
+  # Columns of the base without those that the preceding ones span
+  common <- integer()
+  for (j in base) if (!dependent(c(common, j))) common <- c(common, j)
+  span <- qr.Q(qr(X[, common, drop = FALSE], tol = 0))
+  basis <- lapply(gated, function(term) {
+    own <- which(groups == term)
+    if (dependent(c(common, own))) {
       fail(paste0("The terms of every model span the columns of ", term, "."), "BayesTools_gate_prior_unavailable")
     }
-    qr.Q(qr(qr.resid(project, part), tol = 1e-10))
+    part <- X[, own, drop = FALSE]
+    # The second pass removes the rounding error of the first.
+    for (pass in 1:2) part <- part - span %*% crossprod(span, part)
+    qr.Q(qr(part, tol = 0))
   })
+  columns <- unlist(lapply(gated, function(term) which(groups == term)))
+  owner <- rep(seq_along(gated), vapply(basis, ncol, 0L))
+  basis <- reduce(do.call(cbind, basis))
+  # Row i, column j: term j reads all predictors of term i.
+  within <- outer(sources[gated], sources[gated], Vectorize(function(a, b) all(a %in% b)))
+  group <- max.col(within & t(within), "first")
+  strict <- within & !t(within)
   function(states) apply(states, 1L, function(open) {
     active <- c(open == 1, rep(TRUE, length(always)))
     if (sum(active) < 2L) return(0)
-    Q <- do.call(cbind, basis[active])
-    singular <- svd(Q, nu = 0, nv = 0)$d
+    on <- active[owner]
     # Terms with linearly dependent columns have no joint model.
-    if (length(singular) < ncol(Q) || min(singular) <= max(dim(Q))*.Machine$double.eps*max(singular)) return(-Inf)
-    power*2*sum(log(singular))
+    if (dependent(c(common, columns[on]))) return(-Inf)
+    present <- unique(group[active])
+    if (length(present) == 1L) return(0)
+    blocks <- lapply(present, function(g) {
+      own <- which(on & group[owner] == g)
+      lower <- which(on & strict[owner, g])
+      # A zero tolerance keeps the order of the columns.
+      qr.Q(qr(basis[, c(lower, own), drop = FALSE], tol = 0))[, length(lower) + seq_along(own), drop = FALSE]
+    })
+    power*2*sum(log(svd(do.call(cbind, blocks), nu = 0, nv = 0)$d))
   })
 }

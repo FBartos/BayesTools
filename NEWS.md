@@ -21,7 +21,7 @@
 - Compile `bt_r2()` budgets of fixed and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
 - Compute the realized R-squared of posterior draws under a `bt_r2()` budget with `bt_r2_draws()`.
 - Divide a `bt_r2()` budget with normal or Laplace coefficients among all coefficients and all SDs of random effects (R2D2M2).
-- Dilute the prior probabilities of mixed models with correlated predictors with `bt_r2(dilution = 1)`.
+- Dilute the prior probabilities of models with correlated predictors with `bt_r2(inclusion = 0.5, dilution = 1)`, counting the terms of one predictor, such as `x`, `I(x^2)` and `(x | g)`, once.
 - Declare the correlation factor of random effects in a program with `bt_correlation_factor()`.
 - Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`.
 - Express coefficients in original units when the formula omits lower-order terms of an interaction with `bt_original_design()`.

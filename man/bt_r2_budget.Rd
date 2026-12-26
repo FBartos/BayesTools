@@ -104,9 +104,19 @@ A declaration with \code{gate_action = "redistribute"} divides the whole budget
 among the terms with an included leaf in proportion to their shares. The included leaves of a term
 divide its share, so that each configuration of the gates has the prior of the model with its included leaves only.
 
-\code{dilution} uses the columns of the regression. A model includes a term with
-its fixed effect, its random effects, or both. Random effects of terms outside of
-the regression do not change the weight of a model.
+\code{dilution} multiplies the prior probability of each model by a weight to this
+power, and its default of zero leaves the probabilities as they are. The weight
+uses the columns of the regression. A model includes a term with its fixed effect,
+its random effects, or both, and the columns of the term count once. Terms of the
+same predictors form a group: \code{x}, \code{I(x^2)} and \code{(x | g)}, or
+\code{x:z} and \code{I(x^2):z}. A group loses the columns of included terms with only
+some of its predictors, as \code{x:z} those of \code{x} and \code{z}. The weight is the
+determinant of the cross-product of the orthonormalized groups
+(\code{\link{bt_gate_dilution}}).
+Every term keeps its own gate, and all gates must belong to the budget. Terms of
+every model with priors of their own are projected out. Only transformations written in the formula are
+recognized: a column \code{x_sq} of the data is another predictor than \code{x}. Random
+effects of terms outside of the regression do not change the weight of a model.
 
 To fit a model, call \code{bt_r2_budget()}, \code{bt_r2_coefficients()} for
 every term and \code{bt_r2_sds()} for every random leaf, bind the program with \code{\link{bt_regression}()}, and bind it again

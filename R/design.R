@@ -233,6 +233,11 @@ bt_term_label <- function(id) {
   out
 }
 
+.valid_weights <- function(weights, n) {
+  is.numeric(weights) && is.null(dim(weights)) && length(weights) == n && all(is.finite(weights) & weights >= 0) &&
+    is.finite(sum(weights)) && sum(weights) > 0
+}
+
 # The mean and SD of each column, with optional frequencies of the rows
 .design_moments <- function(x, weights = NULL) {
 
@@ -359,8 +364,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     term_coding <- setNames(lapply(spec$parts, function(v) coding[intersect(v, names(coding))]), spec$labels)
     layout <- .design_layout(spec, codes, numeric, prefix)
   }
-  if (!is.null(weights) && (!is.numeric(weights) || !is.null(dim(weights)) || length(weights) != nrow(data) ||
-      any(!is.finite(weights) | weights < 0) || !is.finite(sum(weights)) || sum(weights) <= 0)) {
+  if (!is.null(weights) && !.valid_weights(weights, nrow(data))) {
     .design_stop("Supply a nonnegative frequency per training row with a finite positive sum.")
   }
   continuous <- do.call(cbind, unname(lapply(input[numeric_axes], function(x) matrix(as.double(x), nrow(data)))))

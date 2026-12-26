@@ -184,6 +184,98 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
     expected <- ifelse(leaf("randomGate3"), .3, .7) * ifelse(x & leaf("f"), out$correlated, 1)
     expect_equal(unname(out$p), expected / sum(expected))
   }
+  # The random slope of x opens the group of x like its fixed effect.
+  data <- data.frame(x = 1:8, z = c(2, 1, 4, 3, 6, 5, 8, 2))
+  design <- bt_design(~ x + I(x^2) + z, data)
+  labels <- c("x", "I(x^2)", "z", "x | g")
+  p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
+  budget <- bt_r2_budget(p, bt_r2(inclusion = stats::setNames(rep(list(.5), 4), labels), dilution = 1), design,
+                         stats::setNames(rep(.5, 3), labels[1:3]), list(g = "x"))
+  gates <- budget$leaves$id[match(labels, budget$leaves$label)]
+  model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(rep(.5, 4), gates), design = design)
+  states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 4), gates)))
+  value <- bt_gate_probability(bt_r2_gate_prior(model, budget), states)
+  linear <- states[, 1] | states[, 4]
+  overlap <- ifelse(linear, stats::cor(data$x, data$z)^2, ifelse(states[, 2] == 1, stats::cor(data$x^2, data$z)^2, 0))
+  # Both terms of x form one group.
+  both <- linear & states[, 2] == 1
+  overlap[both] <- summary(stats::lm(z ~ x + I(x^2), data))$r.squared
+  expected <- 1 - overlap * states[, 3]
+  expect_equal(value, unname(expected / sum(expected)))
+  # A total gate, a shared rate and frequencies of the rows. The compulsory term z is always included.
+  data$count <- c(1, 3, 2, 1, 2, 4, 1, 2)
+  design <- bt_design(~ x + I(x^2) + z, data, weights = data$count)
+  p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
+  shared <- bt_r2(inclusion = prior("beta", list(2, 1)), total_inclusion = .6, dilution = 1)
+  budget <- bt_r2_budget(p, shared, design, c(x = 2/3, "I(x^2)" = 2/3, z = 1))
+  gates <- c(budget$leaves$id[1:2], budget$total)
+  model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(c(2/3, 2/3, .6), gates), design = design)
+  states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 3), gates)))
+  r2 <- function(formula) summary(stats::lm(formula, data, weights = count))$r.squared
+  weight <- 1 - c(0, r2(z ~ x), r2(z ~ I(x^2)), r2(z ~ x + I(x^2)))
+  mass <- beta(2 + c(0, 1, 1, 2), 1 + c(2, 1, 1, 0)) * weight
+  expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget, data$count), states), c(.4, 0, 0, 0, .6 * mass / sum(mass)))
+  # Weights with a sum of one have the same model space.
+  expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget, data$count / 16), states),
+               bt_gate_probability(bt_r2_gate_prior(model, budget, data$count), states))
+  for (w in list(c(5, 1), rep(-1, 8), numeric(), rep(0, 8), rep(NA_real_, 8))) {
+    expect_error(bt_r2_gate_prior(model, budget, w), "nonnegative weight for every row", class = "BayesTools_r2_error")
+    expect_error(bt_r2_budget(p, shared, design, c(x = 1), weights = w), "nonnegative weight for every row", class = "BayesTools_r2_error")
+  }
+  expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget, stats::ts(data$count)), states),
+               bt_gate_probability(bt_r2_gate_prior(model, budget, data$count), states))
+  # Weights of seconds since 1970
+  seconds <- function(formula) {
+    data <- data.frame(x = 1704067200 + 0:59)
+    design <- bt_design(formula, data, scale = FALSE, center = FALSE)
+    terms <- stats::setNames(c(.5, .5), unique(design$terms)[-1])
+    budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), bt_r2(inclusion = .5, dilution = 1), design, terms)
+    model <- list(gates = stats::setNames(as.list(names(terms)), names(terms)), inclusion = terms, design = design)
+    states <- as.matrix(expand.grid(stats::setNames(list(0:1, 0:1), names(terms))))
+    bt_gate_probability(bt_r2_gate_prior(model, budget, rep(1:3, 20)), states)
+  }
+  expect_equal(seconds(~ x + poly(x, 2)), c(1, 1, 1, 0) / 3)
+  expect_equal(seconds(~ x + I(x - 1704067200)), c(1, 1, 1, 0) / 3)
+  # The only model with an open total cannot have dependent terms.
+  compulsory <- function(formula, ...) {
+    design <- bt_design(formula, data)
+    terms <- setdiff(unique(design$terms), "intercept")
+    budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), bt_r2(inclusion = 1, total_inclusion = .6, ...),
+                           design, stats::setNames(rep(1, length(terms)), terms))
+    model <- list(gates = stats::setNames(list(budget$total), budget$total), inclusion = stats::setNames(.6, budget$total), design = design)
+    unname(bt_gate_inclusion(bt_r2_gate_prior(model, budget)))
+  }
+  expect_error(compulsory(~ x + poly(x, 2), dilution = 1), "No configuration is admissible", class = "BayesTools_gate_prior_error")
+  expect_equal(c(compulsory(~ x + poly(x, 2)), compulsory(~ x + I(x^2) + z, dilution = 1)), c(.6, .6))
+  # Dilution does not cover gates outside of the budget.
+  design <- bt_design(~ x + I(x^2) + z, data)
+  outside <- function(r2, terms, gates) {
+    budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), r2, design, terms)
+    if (!is.null(r2$total_inclusion)) gates[[budget$total]] <- .6
+    model <- list(gates = stats::setNames(as.list(names(gates)), names(gates)), inclusion = gates, design = design)
+    bt_r2_gate_prior(model, budget)
+  }
+  included <- c("I(x^2)" = 1, z = 1)
+  for (total in list(NULL, .6)) {
+    expect_error(outside(bt_r2(inclusion = 1, total_inclusion = total, dilution = 1), included, c(x = .5)), "one gate owner",
+                 class = "BayesTools_r2_unavailable")
+    expect_false("x" %in% outside(bt_r2(inclusion = 1, total_inclusion = total), included, c(x = .5))$gates)
+  }
+  # The same holds when the concentrations name its term.
+  concentration <- c("I(x^2)" = 1, z = 1, x = 1)
+  optional <- c("I(x^2)" = .5, z = .5)
+  expect_error(outside(bt_r2(inclusion = .5, concentration = concentration, dilution = 1), optional, c(x = .5, optional)), "one gate owner",
+               class = "BayesTools_r2_unavailable")
+  # Every model includes x with a prior of its own, also next to its random effects.
+  overlap <- stats::cor(stats::resid(stats::lm(I(x^2) ~ x, data)), stats::resid(stats::lm(z ~ x, data)))^2
+  joint <- outside(bt_r2(inclusion = .5, concentration = concentration, dilution = 1), optional, optional)
+  expect_equal(bt_gate_probability(joint, cbind("I(x^2)" = 1, z = 1)), (1 - overlap) / (4 - overlap))
+  budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), bt_r2(inclusion = .5, dilution = 1), design, optional, list(g = "x"))
+  gates <- budget$leaves$id
+  model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(rep(.5, 3), gates), design = design)
+  states <- cbind(1, 1, 0:1)
+  colnames(states) <- gates
+  expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget), states), rep((1 - overlap) / (4 - overlap) / 2, 2))
   # A compulsory part makes the term compulsory, so that no weight remains.
   out <- weights(bt_r2(inclusion = list("x | g" = .5), dilution = 1), c(x = 1, f = 1))
   expect_equal(unname(out$p), c(.5, .5))

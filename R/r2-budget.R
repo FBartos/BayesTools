@@ -28,6 +28,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
       !all(names(terms)[terms > 0] %in% design$terms)) {
     .r2_stop("State the inclusion probability of each term of the design.")
   }
+  weights <- .r2_weights(weights, nrow(design$matrix))
   sizes <- if (is.list(blocks)) lapply(blocks, function(x) if (is.numeric(x)) x else stats::setNames(rep(1, length(x)), x))
   if (length(blocks) && (!is.list(blocks) || !.valid_ids(names(blocks)) || !all(vapply(sizes, function(x) {
     .valid_ids(names(x)) && all(is.finite(x)) && all(x >= 1 & x == floor(x))
@@ -150,7 +151,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
                  leaves = leaves, shares = shares, splits = splits, amounts = if (amounts) paste0("amount", seq_along(owner)), owner = owner,
                  parts = if (length(owner) > 1L) paste0("amount", seq_len(length(owner) - !amounts)) else character(),
                  variance = variance, fractions = fractions, redistribute = redistribute, kernel = r2$kernel, columns = columns,
-                 ids = design$ids, basis = basis),
+                 ids = design$ids, basis = basis, absent = absent),
             class = "bt_r2_budget")
 }
 
@@ -180,6 +181,12 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   } else if (!is.null(inclusion)) leaves$probability <- bt_gate_mean(inclusion)
   leaves$probability[seq_along(fixed)] <- terms
   leaves
+}
+
+.r2_weights <- function(weights, n) {
+  if (is.null(weights)) return(NULL)
+  if (!.valid_weights(weights, n)) .r2_stop("Supply a nonnegative weight for every row of the design with a finite positive sum.")
+  as.numeric(weights)
 }
 
 # The variance matrix of a term's columns, and for the exact kernel the map
@@ -262,34 +269,49 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 # inclusion rate that all leaves share. A named list declares independent
 # rates.
 bt_r2_gate_prior <- function(model, budget, weights = NULL) {
-  leaves <- budget$leaves
+  # Terms that only the concentrations name can have priors of their own.
+  leaves <- budget$leaves[!budget$leaves$id %in% budget$absent, ]
   r2 <- budget$declaration
   gates <- names(model$gates)
   terms <- intersect(leaves$id, gates)
   total <- intersect(budget$total, gates)
+  dilution <- isTRUE(r2$dilution > 0)
+  if (dilution && length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
   if (!length(c(terms, total))) return(NULL)
   shared <- length(terms) && inherits(r2$inclusion, "bt_law") && r2$inclusion$distribution != "point"
   compulsory <- setdiff(leaves$id[leaves$probability > 0], terms)
   weight <- NULL
-  if (length(terms) && isTRUE(r2$dilution > 0)) {
-    if (length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
+  if (dilution) {
     # The columns of the regression describe a term, which a model includes
     # with its fixed effect, its random effects, or both. Random effects of
     # terms outside of the regression have no weight.
     design <- model$design
     included <- vapply(split(leaves$probability, leaves$term), max, 0)
-    included <- included[names(included) %in% design$terms]
+    # A fixed effect outside of the budget makes its term compulsory.
+    included <- included[names(included) %in% intersect(design$terms, leaves$term[is.na(leaves$block)])]
     fixed <- names(included)[included == 1]
     always <- if (length(total)) fixed else character()
     own <- split(leaves$id, leaves$term)[intersect(unique(design$terms), names(included)[included > 0 & included < 1])]
     base <- setdiff(unique(design$terms), c(names(own), always, names(included)[included == 0]))
     X <- design$matrix
-    if (!is.null(weights)) X <- X * sqrt(weights / sum(weights))
+    weights <- .r2_weights(weights, nrow(X))
+    if (!is.null(weights)) {
+      # Weights round values far from zero differently in every row.
+      if ("intercept" %in% base) {
+        columns <- design$terms != "intercept"
+        X[, columns] <- sweep(X[, columns, drop = FALSE], 2L, X[which(weights > 0)[1L], columns])
+      }
+      X <- X * sqrt(weights / sum(weights))
+    }
+    dilute <- function(terms, always) bt_gate_dilution(X, design$terms, design$sources, terms, r2$dilution, always, base)
     if (length(own)) {
-      by_term <- bt_gate_dilution(X, design$terms, names(own), r2$dilution, always, base)
+      by_term <- dilute(names(own), always)
       weight <- function(states) by_term(do.call(cbind, lapply(own, function(id) {
         rowSums(states[, colnames(states) %in% id, drop = FALSE]) > 0
       })))
+    } else if (length(always) && dilute(always[1L], always[-1L])(matrix(TRUE)) == -Inf) {
+      # The only configuration with an open total
+      .model_stop("No configuration is admissible under the joint prior.", "BayesTools_gate_prior_error")
     }
   }
   bt_gate_prior(model$inclusion[c(terms, total)], rate = if (shared) r2$inclusion, total = if (length(total)) total,
