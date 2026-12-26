@@ -24,6 +24,9 @@ public:
     if (eta_.size() != d.n*d.m || j >= d.m) throw std::domain_error("Supply one predictor per parameter and row.");
   }
   std::size_t rows() const { return d_.n; }
+  // A parameter with one value for all rows
+  void set(std::size_t j, double value) { for (std::size_t i = 0; i < d_.n; ++i) eta_[i*d_.m + j] = value; }
+  double get(std::size_t j) const { return eta_[j]; }
 
   double operator()(std::size_t i, double x) const {
     double* own = eta_.data() + i*d_.m;
@@ -189,7 +192,17 @@ public:
   // term b enter the predictor by s = u + M beta only. Given s, the prior of
   // z = t - W beta is a Gaussian likelihood of beta. An axis without a scale
   // keeps its innovation.
-  struct Centered { std::vector<std::size_t> columns; Vec W, t; };
+  struct Centered {
+    std::vector<std::size_t> columns;
+    Vec W, t;
+    // The precision of the coefficient of the first of these columns
+    double slope() const {
+      double sum = 0.;
+      for (std::size_t g = 0; g < W.size(); g += axes*columns.size()) for (std::size_t a = 0; a < axes; ++a) sum += W[g + a]*W[g + a];
+      return sum;
+    }
+    std::size_t axes = 0;
+  };
   Centered center(std::size_t b, const Vec& A, const Vec& beta, const Vec& z) const {
     const reduced::RowTerm& term = rows_.terms[b];
     const std::size_t q = term.axes, all = spans_[b].columns.size();
@@ -208,6 +221,7 @@ public:
       if (open) { out.columns.push_back(spans_[b].columns[c]); at.push_back(c); }
     }
     const std::size_t p = at.size();
+    out.axes = q;
     out.W.assign(q*p*term.groups, 0.);
     out.t.assign(q*term.groups, 0.);
     for (std::size_t g = 0; g < term.groups; ++g) {

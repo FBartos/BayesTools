@@ -1,7 +1,7 @@
 #ifndef BAYESTOOLS_ROW_FAMILIES_H
 #define BAYESTOOLS_ROW_FAMILIES_H
 
-#include "gaussian_reduced.h"
+#include "latent_rows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,9 +17,9 @@ namespace rows {
 
 enum class Law {
   kGaussian = 1, kStudent, kNegBinomial, kGamma, kInverseGaussian, kBeta, kBetaBinomial,
-  kZeroInflatedPoisson, kZeroInflatedNegBinomial, kHurdlePoisson, kHurdleNegBinomial, kCloglog
+  kZeroInflatedPoisson, kZeroInflatedNegBinomial, kHurdlePoisson, kHurdleNegBinomial, kCloglog, kCumulativeLogit, kCumulativeProbit
 };
-constexpr std::size_t kLaws = 12;
+constexpr std::size_t kLaws = 14;
 enum class Link { kNone = 0, kLog, kLogMinusOne, kLogit };
 
 constexpr double kLogTwoPi = 1.837877066409345483560659472811235279;
@@ -60,6 +60,12 @@ struct Data {
   }
 
   Link link_of(std::size_t j) const { return static_cast<Link>(static_cast<int>(link[j])); }
+  bool cumulative() const { return law == Law::kCumulativeLogit || law == Law::kCumulativeProbit; }
+
+  // The likelihood of K categories is zero unless the K - 1 thresholds
+  // increase. Independent priors of one law give this order the probability
+  // 1/(K - 1)!, so that the prior of ordered thresholds has the inverse factor.
+  double log_orders() const { return cumulative() ? std::lgamma(static_cast<double>(m - 1)) : 0.; }
 
   // The predictors of all parameters by rows, from the stacked linear
   // predictors and the scalars
@@ -86,6 +92,7 @@ inline double constant(Law law, double y, double size) {
   case Law::kGamma: return -size;
   case Law::kInverseGaussian: return -.5*kLogTwoPi - 1.5*size;
   case Law::kBeta: return -y - size;
+  case Law::kCumulativeLogit: case Law::kCumulativeProbit: return 0.;
   case Law::kBetaBinomial: case Law::kCloglog: return std::lgamma(size + 1.) - std::lgamma(y + 1.) - std::lgamma(size - y + 1.);
   }
   throw std::domain_error("Invalid likelihood.");
@@ -132,6 +139,19 @@ inline double inflated(double y, double zero, double own, const Probability& ext
 }
 inline double hurdle(double y, double zero, double own, const Probability& none) {
   return y > 0. ? none.no + own - log_complement(-zero) : none.yes;
+}
+
+// log(F(high) - F(low)) of the logistic or normal distribution function
+inline double log_interval(double low, double high, bool logit) {
+  if (!(high > low)) return -HUGE_VAL;
+  if (logit) return log_complement(high - low) - softplus(-high) - softplus(low);
+  if (low > 0.) {
+    std::swap(low, high);
+    low = -low;
+    high = -high;
+  }
+  const double top = reduced::log_cdf(high);
+  return top + log_complement(top - reduced::log_cdf(low));
 }
 
 // Log density of row i without its constant given the predictors of the row
@@ -183,6 +203,17 @@ inline double log_density(const Data& d, std::size_t i, const double* x) {
   case Law::kCloglog: {
     const double rate = std::exp(x[0]);
     return (y > 0. ? y*log_complement(rate) : 0.) - (d.size[i] - y)*rate;
+  }
+  case Law::kCumulativeLogit: case Law::kCumulativeProbit: {
+    // Category k lies between the thresholds k - 1 and k.
+    const bool logit = d.law == Law::kCumulativeLogit;
+    const std::size_t k = static_cast<std::size_t>(y), last = d.m - 1;
+    for (std::size_t j = 3; j < d.m; ++j) if (!(x[j] > x[j - 1])) return -HUGE_VAL;
+    const double scale = std::exp(x[1]);
+    const double low = k > 1 ? scale*(x[k] - x[0]) : 0., high = k < last ? scale*(x[k + 1] - x[0]) : 0.;
+    if (k == 1) return logit ? -softplus(-high) : reduced::log_cdf(high);
+    if (k == last) return logit ? -softplus(low) : reduced::log_cdf(-low);
+    return log_interval(low, high, logit);
   }
   }
   throw std::domain_error("Invalid likelihood.");

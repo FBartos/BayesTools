@@ -724,7 +724,19 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     const std::string own = std::to_string(predictor);
     out->predictor = static_cast<std::size_t>(predictor);
     out->effects = position(list_field(x, "effects"), "budget.effects");
-    if (empty && out->effects < 0) throw std::runtime_error("Empty joint sampler");
+    for (int at : read_int_vec(list_field(x, "thresholds"), "budget.thresholds")) {
+      if (at < 1 || at > entries) throw std::runtime_error("Invalid threshold");
+      out->thresholds.push_back(at - 1);
+    }
+    SEXP positive = list_field(x, "positive");
+    const auto positive_at = read_int_vec(list_field(positive, "at"), "positive.at"), scalar = read_int_vec(list_field(positive, "scalar"), "positive.scalar");
+    const auto power = read_double_vec(list_field(positive, "power"), "positive.power");
+    if (scalar.size() != positive_at.size() || power.size() != positive_at.size()) throw std::runtime_error("Invalid parameter of the likelihood");
+    for (std::size_t j = 0; j < power.size(); ++j) {
+      if (positive_at[j] < 1 || positive_at[j] > entries || scalar[j] < 1 || power[j] == 0.0) throw std::runtime_error("Invalid parameter of the likelihood");
+      out->positive.push_back({positive_at[j] - 1, static_cast<std::size_t>(scalar[j]), power[j]});
+    }
+    if (empty && out->effects < 0 && out->thresholds.empty() && out->positive.empty()) throw std::runtime_error("Empty joint sampler");
     for (int at : read_int_vec(list_field(x, "gates"), "budget.gates")) {
       if (at < 1 || at > entries) throw std::runtime_error("Invalid gate of a random effect");
       out->gates.push_back(at - 1);

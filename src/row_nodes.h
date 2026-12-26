@@ -56,7 +56,7 @@ public:
     const Data data(par[2], len[2]);
     Vec eta;
     data.gather(par[0], len[0], par[1], len[1], eta);
-    double sum = 0.;
+    double sum = data.log_orders();
     for (std::size_t i = 0; i < data.n; ++i) sum += log_density(data, i, eta.data() + i*data.m) + data.constant[i];
     return std::isnan(sum) ? JAGS_NEGINF : sum;
   }

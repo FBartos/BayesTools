@@ -13,6 +13,7 @@
 - Sample logistic, probit, Poisson, negative binomial and Student-t mixed models with integrated group effects using `bt_latent_gaussian()`.
 - Fit Gaussian, Student-t and negative binomial mixed models with linear predictors for the residual SD, the degrees of freedom and the shape using `bt_rows()`.
 - Fit gamma, inverse Gaussian, beta, beta-binomial, zero-inflated and hurdle count models, and binomial models with a complementary log-log link, using `bt_rows()`.
+- Fit cumulative logit and probit models of ordered categories with a linear predictor for the discrimination using `bt_rows()`.
 - Integrate group effects out of the log-likelihood of these models for leave-one-group-out cross-validation using `bt_group_loglik()`.
 - Estimate the posterior density of the shape of negative binomial and Student-t likelihoods using `bt_shape_ordinate()`.
 - Look up which moments of a prior law are finite using `bt_tail_index()`.

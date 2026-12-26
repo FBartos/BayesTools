@@ -576,7 +576,16 @@ struct ReducedSampler final : jags::Sampler {
     const auto nodes = budget.linear.subset->allnodes();
     bool other = false;
     for (std::size_t i = 0; i < nodes.size(); ++i) other = other || (i/data.n + 1 != budget.predictor && below.count(nodes[i]));
-    for (const jags::Node* node : budget.scalar.subset->nodes()) other = other || below.count(node);
+    const auto scalars = budget.scalar.subset->allnodes();
+    // but for those that this sampler draws
+    const auto owned = [&](std::size_t s) {
+      for (std::size_t k = 0; k < budget.thresholds.size(); ++k) if (data.source[k + 2] == -static_cast<double>(s)) return true;
+      for (const auto& own : budget.positive) if (own.scalar == s) return true;
+      return false;
+    };
+    for (std::size_t s = 0; s < scalars.size(); ++s) other = other || (below.count(scalars[s]) && !owned(s + 1));
+    for (const auto& own : budget.positive) other = other || own.scalar > scalars.size();
+    if (!budget.thresholds.empty() && (!data.cumulative() || budget.thresholds.size() + 2 != data.m)) other = true;
     if (other) throw std::runtime_error("Another parameter of the likelihood depends on a coordinate of the joint sampler");
     fits.resize(jags::nchain(view));
   }
@@ -588,16 +597,109 @@ struct ReducedSampler final : jags::Sampler {
     budget.linear.read(chain, linear);
     budget.scalar.read(chain, scalar);
     data.gather(linear.data(), linear.size(), scalar.data(), scalar.size(), all);
-    const rows::Conditional target(data, parameter, std::move(all));
+    rows::Conditional target(data, parameter, std::move(all));
     const auto first = linear.begin() + static_cast<std::ptrdiff_t>((budget.predictor - 1)*data.n);
     Vec eta(first, first + static_cast<std::ptrdiff_t>(data.n));
     budget::Counts counts;
     for (int i = 0; i < budget.sweeps; ++i) {
       if (target.gaussian()) gaussian_update(chain, rng, target, x, eta, i, counts);
       else approximate_update(chain, rng, target, x, eta, i, counts);
+      if (!budget.thresholds.empty()) threshold_steps(chain, rng, target, x, eta);
+      if (!budget.positive.empty()) positive_steps(chain, rng, data, target, x, eta);
     }
     view->setValue(x, chain);
     record(chain, counts);
+  }
+
+  // Slice steps of the logarithms of the positive parameters without a
+  // predictor. A precision or shape can have its posterior over many orders of
+  // magnitude.
+  void positive_steps(unsigned int chain, jags::RNG& rng, const rows::Data& data, rows::Conditional& target, Vec& x, const Vec& eta) {
+    for (const auto& own : budget.positive) {
+      const double* found = std::find(data.source, data.source + data.m, -static_cast<double>(own.scalar));
+      const std::size_t j = static_cast<std::size_t>(found - data.source);
+      const double at = budget::slice([&](double u) {
+        const double prior = log_density(own.position, own.power, chain, u);
+        if (!(prior > -budget::kInf)) return -budget::kInf;
+        target.set(j, u);
+        return prior + target.sum(eta);
+      }, own.power*std::log(x[own.position]), 2., rng);
+      target.set(j, at);
+      x[own.position] = std::exp(at/own.power);
+      view->setValue(x, chain);
+    }
+  }
+
+  // Slice steps of the thresholds of ordered categories: of each one, of all
+  // together, and of all with the effects of a term that absorb their change
+  void threshold_steps(unsigned int chain, jags::RNG& rng, rows::Conditional& target, Vec& x, Vec& eta) {
+    const std::vector<int>& at = budget.thresholds;
+    const std::size_t count = at.size();
+    view->setValue(x, chain);
+    const auto set = [&](std::size_t k, double value) {
+      x[at[k]] = value;
+      target.set(k + 2, value);
+    };
+    Vec from(count);
+    // A step of the size of the interval that has most of the likelihood
+    const double width = 4./std::sqrt(static_cast<double>(own_rows->n));
+    for (std::size_t k = 0; k < count; ++k) {
+      const double value = budget::slice([&](double value) {
+        const double prior = log_density_at(at[k], chain, value);
+        if (!(prior > -budget::kInf)) return -budget::kInf;
+        target.set(k + 2, value);
+        return prior + target.sum(eta);
+      }, x[at[k]], width, rng);
+      set(k, value);
+      view->setValue(x, chain);
+    }
+    const auto prior = [&](double shift) {
+      double sum = 0.;
+      for (std::size_t k = 0; k < count && sum > -budget::kInf; ++k) sum += log_density_at(at[k], chain, from[k] + shift);
+      return sum;
+    };
+    const auto move = [&](const std::function<double(double)>& rest, double size) {
+      for (std::size_t k = 0; k < count; ++k) from[k] = x[at[k]];
+      const double shift = budget::slice([&](double c) {
+        const double sum = prior(c);
+        return sum > -budget::kInf ? sum + rest(c) : sum;
+      }, 0., size, rng);
+      for (std::size_t k = 0; k < count; ++k) set(k, from[k] + shift);
+      return shift;
+    };
+    move([&](double c) {
+      for (std::size_t k = 0; k < count; ++k) target.set(k + 2, from[k] + c);
+      return target.sum(eta);
+    }, width);
+    view->setValue(x, chain);
+    if (own_rows->K) {
+      std::vector<char> owned;
+      const Position now = read(chain, x, 1., owned);
+      const std::vector<Vec> factors = effects->factors(now.loading);
+      Vec beta = now.lik.scaled.e;
+      for (std::size_t b = 0; b < effects->terms(); ++b) {
+        if (!effects->spans(b)) continue;
+        const Vec z = innovations(x);
+        const rows::Effects::Centered part = effects->center(b, factors[b], beta, z);
+        // The first column of the design is the intercept.
+        if (std::find(part.columns.begin(), part.columns.end(), std::size_t(0)) == part.columns.end()) continue;
+        Vec next = z;
+        const double before = beta[0], slope = part.slope();
+        const double shift = move([&](double c) {
+          beta[0] = before - c;
+          effects->innovations(b, part, beta, next);
+          double sum = 0.;
+          for (double value : next) sum -= .5*value*value;
+          return sum;
+        }, slope > 0. ? 2./std::sqrt(slope) : 1.);
+        beta[0] = before - shift;
+        effects->innovations(b, part, beta, next);
+        beta[0] = before;
+        keep_innovations(next, x);
+        for (double& value : eta) value += shift;
+      }
+    }
+    view->setValue(x, chain);
   }
 
   // The predictor of a state given the innovations 'z'

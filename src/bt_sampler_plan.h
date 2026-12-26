@@ -395,6 +395,9 @@ struct ReducedPlanData {
   std::size_t predictor = 0;       // the number of the own one
   int effects = -1;                // innovations of its group effects
   std::vector<int> gates;          // gates of its group effects
+  std::vector<int> thresholds;     // of ordered categories
+  struct Positive { int position; std::size_t scalar; double power; };
+  std::vector<Positive> positive;  // parameters without a predictor, as powers of their coordinates
   NodeRef data, linear, scalar;
 };
 

@@ -12,14 +12,18 @@
 # With the 'program' of the model, the residual SD keeps its own sampler when
 # it scales anything else.
 # A likelihood with several predictors has one sampler for each 'predictor'.
+# That of the first also draws the thresholds of ordered categories, and the
+# positive parameters without a predictor that 'positive' names, by default
+# all of them with the 'program' and none without it.
 bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, budget = NULL, sd = NULL, sweeps = 1L, correlations = NULL,
-                                program = NULL, predictor = NULL) {
+                                program = NULL, predictor = NULL, positive = NULL) {
   fail <- function(message) .model_stop(message, "BayesTools_sampler_declaration_error")
   if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model) ||
       is.null(model$reduced)) {
     fail("Supply a compiled regression with an integrated Gaussian likelihood.")
   }
   if (!.draw_integer(sweeps, 1L)) fail("Use a positive number of sweeps.")
+  predictors <- model$reduced$predictors
   model <- .predictor_view(model, predictor, fail)
   own <- if (is.null(model$reduced$predictor)) 0L else model$reduced$predictor
   latent <- !own && model$reduced$family != "gaussian"
@@ -96,6 +100,12 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     nodes <- unique(unlist(c(lapply(variance$units, `[[`, "random_gates"), lapply(spreads, `[[`, "gate"))))
     gates <- vapply(nodes, group$shared, 0L, USE.NAMES = FALSE)
   }
+  thresholds <- model$reduced$thresholds
+  thresholds <- if (is.character(thresholds) && all(vapply(thresholds, function(id) {
+    site <- if (id %in% names(model$priors)) model$sites[[model$bindings[[id]]]]
+    !is.null(site) && identical(site$id, id) && is.null(site$gate) && !id %in% unlist(model$aliases)
+  }, NA))) vapply(unname(thresholds), function(id) group$claim(id)$at, 0L) else integer()
+  positive <- .sampler_positive(model, positive, unlist(lapply(predictors, `[`, c("coefficients", "loadings")), use.names = FALSE), program, group)
   if (!length(group$nodes) && !(own && model$reduced$effects)) {
     .model_stop("No parameter of this model has a joint sampler.", c("BayesTools_sampler_unavailable", "BayesTools_sampler_declaration_error"))
   }
@@ -107,11 +117,31 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   list(nodes = group$nodes,
        coefficients = accepted, loadings = names(spreads), correlations = names(blocks),
        call = c(list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps,
-                     correlations = correlations), if (own) list(predictor = predictor)),
+                     correlations = correlations), if (own) list(predictor = predictor), if (length(positive$at)) list(positive = names(positive$at))),
        plan = list(total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
-                   direct = direct, spreads = unname(spreads), correlations = unname(blocks), sd = sd_at, sd_power = sd_power, shape = shape_at, latent = latent, predictor = as.integer(own), effects = effects, gates = as.integer(gates), sweeps = as.integer(sweeps),
+                   direct = direct, spreads = unname(spreads), correlations = unname(blocks), sd = sd_at, sd_power = sd_power, shape = shape_at, latent = latent, predictor = as.integer(own), effects = effects, gates = as.integer(gates), thresholds = as.integer(thresholds), positive = lapply(positive, unname), sweeps = as.integer(sweeps),
                    table = as.numeric(joint$probability),
                    table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates]))))
+}
+
+# The coordinates of positive parameters of a likelihood by rows, the places
+# of these parameters among its scalars, and the powers of the coordinates that
+# they are. With the 'program', those that the 'terms' of a predictor involve
+# keep their own samplers.
+.sampler_positive <- function(model, names, terms, program, group) {
+  out <- list(at = integer(), scalar = integer(), power = numeric())
+  if (is.null(names) && !is.null(program)) names <- model$reduced$positive
+  known <- c(names(model$priors), unlist(model$bindings[names(model$priors)], use.names = FALSE))
+  for (name in intersect(names, model$reduced$positive)) {
+    id <- model$reduced$scalars[[name]]
+    law <- if (is.character(id)) model$priors[[id]]
+    if (is.null(law) || inherits(law, "bt_mixture") || !(.direct_site(law) || law$distribution %in% c("invgamma", "invchi")) || law$lower < 0 ||
+        id %in% c(names(model$nulls), unlist(model$aliases)) || !is.null(program) && .program_depends(program, terms, id, known)) next
+    out$at[name] <- if (.direct_site(law)) group$claim(id)$at else group$add(.law_node(model$bindings[[id]], law$distribution))
+    out$scalar <- c(out$scalar, match(name, names(model$reduced$scalars)))
+    out$power <- c(out$power, .sampler_power(law))
+  }
+  out
 }
 
 # The shape of a likelihood is updated with its latent variables only.

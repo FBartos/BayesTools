@@ -289,6 +289,32 @@ test_that("joint priors and flat likelihoods reproduce the posterior", {
   expect_lt(max(apply(shape, 2, function(x) max(rle(x)$lengths))), 10)
 })
 
+test_that("a precision with its posterior over many orders of magnitude mixes", {
+  skip_if_not_installed("rjags")
+  # Pairs of equal outcomes leave a precision near zero.
+  design <- bt_design(~ 1, data.frame(y = rep(c(0, 2), 5)))
+  rows <- bt_rows(rep(c(0, 2), 5), "beta_binomial", list(mu = list(design = design)), size = rep(2, 10))
+  p <- bt_program(c(stats::setNames(list(prior("normal", list(0, 1))), rows$design$ids), list(precision = prior("gamma", list(.01, .01)))))
+  model <- bt_regression(rows$design, character(), list(), p$priors, gaussian = list(likelihood = rows, scalars = list(phi = "precision")))
+  joint <- bt_gaussian_sampler(model, program = p)
+  expect_true("precision" %in% joint$nodes)
+  expect_identical(joint$plan$positive, list(at = 2L, scalar = 1L, power = 1))
+  expect_false("precision" %in% bt_gaussian_sampler(model)$nodes)
+  fit <- bt_fit(model, chains = 4, sample = 5000, burnin = 500, adapt = 500, seed = 1, silent = TRUE, samplers = list(gaussian = joint))
+  above <- as.matrix(fit$population)[, "precision"] > c(.1)
+  mean <- stats::plogis(seq(-8, 8, .05))
+  weight <- stats::dnorm(stats::qlogis(mean))
+  u <- seq(-40, 8, .02)
+  height <- vapply(exp(u), function(v) sum(weight * (mean * (1 + mean * v) * (1 - mean) * (1 + (1 - mean) * v) / (1 + v)^2)^5), 0) *
+    stats::dgamma(exp(u), .01, .01) * exp(u) * .02
+  # The likelihood is constant below the grid.
+  rest <- sum(weight * (mean * (1 - mean))^5) * stats::pgamma(exp(-40.01), .01, .01)
+  exact <- sum(height[u > log(.1)]) / (sum(height) + rest)
+  batch <- colMeans(matrix(above, 500))
+  expect_lt(abs(mean(batch) - exact), 4.5 * stats::sd(batch) / sqrt(length(batch)))
+  expect_gt(bt_chain_stats(cbind(log(as.matrix(fit$population)[, "precision"])), rep(1:4, each = 5000))$ESS, 2000)
+})
+
 test_that("a design of several predictors has the basis of each", {
   set.seed(1)
   data <- data.frame(x = stats::rnorm(20, 5, 2), z = stats::rnorm(20, -3))
@@ -301,4 +327,90 @@ test_that("a design of several predictors has the basis of each", {
   expect_error(bt_design_at(joint, data), "several predictors", class = bad)
   expect_error(bt_original_design(joint, data), "several predictors", class = bad)
   expect_error(bt_grid(joint, "x"), "several predictors", class = bad)
+})
+
+ordered_case <- function(family, groups = 12L, disc = TRUE) {
+  set.seed(8)
+  n <- groups * 8L
+  g <- rep(seq_len(groups), each = 8L)
+  x <- stats::rnorm(n)
+  noise <- if (family == "cumulative_logit") stats::rlogis(n) else stats::rnorm(n)
+  y <- findInterval(.7 * x + stats::rnorm(groups)[g] + exp(-.3 * x * disc) * noise, c(-1, .2, 1.4)) + 1
+  data <- data.frame(x)
+  predictors <- list(mu = list(design = bt_design(~ x, data, scale = FALSE), random = list(g = list(Z = matrix(1, n, 1), group = g))))
+  if (disc) predictors$disc <- list(design = bt_design(~ x, data, prefix = "disc", scale = FALSE))
+  list(rows = bt_rows(y, family, predictors, size = 4), y = y, x = x, g = g, n = n, groups = groups, disc = disc, family = family)
+}
+ordered_model <- function(case) {
+  normal <- prior("normal", list(0, 1))
+  zero <- prior("point", list(0))
+  thresholds <- paste0("threshold", 1:3)
+  ids <- case$rows$design$ids
+  laws <- c(stats::setNames(list(zero, normal, zero, normal)[seq_along(ids)], ids), list(t = prior("normal", list(0, 1), list(0, Inf))),
+            stats::setNames(rep(list(prior("t", list(0, 2.5, 3))), 3), thresholds))
+  effects <- paste0("z", seq_len(case$groups))
+  bt_regression(case$rows$design, character(), list(), laws, auxiliary = stats::setNames(rep(list(normal), case$groups), effects),
+                gaussian = list(likelihood = case$rows, loadings = list(g = matrix("t")), effects = effects,
+                                scalars = c(if (!case$disc) list(disc = 1), stats::setNames(as.list(thresholds), thresholds))))
+}
+
+test_that("ordered categories have the probabilities between the thresholds", {
+  y <- c(1, 2, 3, 4, 1)
+  design <- function(id) list(design = bt_design(~ 1, data.frame(y), prefix = id))
+  set.seed(4)
+  mu <- matrix(stats::rnorm(10, 0, 3), 5)
+  disc <- matrix(stats::rnorm(10), 5)
+  tau <- list(threshold1 = c(-2, 0), threshold2 = c(-1, .5), threshold3 = c(3, .6))
+  bounds <- rbind(-Inf, do.call(rbind, tau), Inf)
+  for (family in c("logit", "probit")) {
+    F <- if (family == "logit") stats::plogis else stats::pnorm
+    at <- function(k) exp(disc) * (bounds[cbind(c(k), rep(1:2, each = 5))] - mu)
+    rows <- bt_rows(y, paste0("cumulative_", family), list(mu = design("mu"), disc = design("disc")), size = 4)
+    expect_equal(exp(bt_row_loglik(rows, c(list(mu = mu, disc = disc), tau))), F(at(y + 1)) - F(at(y)), tolerance = 1e-10, ignore_attr = TRUE)
+    one <- bt_rows(y, paste0("cumulative_", family), list(mu = design("mu")), size = 4)
+    far <- bt_row_loglik(one, c(list(mu = matrix(c(40, 40, -40, -40, 0), 5), disc = 1), lapply(tau, `[`, 1L)))
+    expect_true(all(is.finite(far)))
+    expect_identical(sum(bt_row_loglik(one, list(mu = matrix(0, 5), disc = 1, threshold1 = 1, threshold2 = 0, threshold3 = 2))), -Inf)
+  }
+  expect_error(bt_rows(y, "cumulative_logit", list(mu = design("mu"))), "number of categories", class = "bt_invalid_model")
+  expect_error(bt_rows(y, "cumulative_logit", list(mu = design("mu")), size = 3), "from 1 to 'size'", class = "bt_invalid_model")
+})
+
+test_that("a cumulative model reproduces the posterior", {
+  skip_if_not_installed("rjags")
+  for (family in c("cumulative_logit", "cumulative_probit")) {
+    case <- ordered_case(family, disc = family == "cumulative_probit")
+    model <- ordered_model(case)
+    ids <- case$rows$design$ids
+    samplers <- list(bt_gaussian_sampler(model, stats::setNames(list(1), ids[2L]), list(t = list(rows = list(g = 1))), predictor = "mu"))
+    if (case$disc) samplers <- c(samplers, list(bt_gaussian_sampler(model, stats::setNames(list(1), ids[4L]), predictor = "disc")))
+    start <- list(threshold1 = -1, threshold2 = 0, threshold3 = 1)
+    fit <- bt_fit(model, chains = 4, sample = 5000, burnin = 1000, adapt = 500, seed = 2, silent = TRUE, inits = start, samplers = list(gaussian = samplers))
+    cdf <- if (family == "cumulative_logit") "ilogit" else "phi"
+    syntax <- sprintf("model { for (k in 1:3) { raw[k] ~ dt(0, 0.16, 3) }
+      tau <- sort(raw)
+      for (j in 1:G) { u[j] ~ dnorm(0, 1) }
+      for (i in 1:n) { m[i] <- b * x[i] + s * u[g[i]]
+        for (k in 1:3) { F[i, k] <- %s(%s * (tau[k] - m[i])) }
+        p[i, 1] <- F[i, 1]
+        p[i, 2] <- F[i, 2] - F[i, 1]
+        p[i, 3] <- F[i, 3] - F[i, 2]
+        p[i, 4] <- 1 - F[i, 3]
+        y[i] ~ dcat(p[i, 1:4]) }
+      b ~ dnorm(0, 1)
+      s ~ dnorm(0, 1) T(0,)
+      %s }", cdf, if (case$disc) "exp(d * x[i])" else "1", if (case$disc) "d ~ dnorm(0, 1)" else "")
+    reference <- rjags::jags.model(textConnection(syntax), c(case[c("y", "x", "g", "n")], list(G = case$groups)), n.chains = 2, quiet = TRUE,
+                                   inits = lapply(1:2, function(s) list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = s)))
+    stats::update(reference, 1000, progress.bar = "none")
+    names <- c("tau[1]", "tau[2]", "tau[3]", "b", "s", if (case$disc) "d")
+    old <- as.matrix(rjags::coda.samples(reference, c("tau", "b", "s", if (case$disc) "d"), 10000, progress.bar = "none"))[, names]
+    new <- as.matrix(fit$population)[, c(names(start), ids[2L], "t", if (case$disc) ids[4L])]
+    summaries <- lapply(list(new, old), function(x) {
+      x <- unname(cbind(x, x^2))
+      batch <- rowsum(x, rep(1:40, each = nrow(x) / 40)) / (nrow(x) / 40)
+      list(mean = colMeans(x), error = apply(batch, 2, stats::var) / 40)
+    })
+    expect_lt(max(abs(summaries[[1]]$mean - summaries[[2]]$mean) / sqrt(summaries[[1]]$error + summaries[[2]]$error)), 4.5, label = family)
+  }
 })

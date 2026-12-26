@@ -24,8 +24,10 @@ degrees of freedom \code{nu}; \code{"negbinomial"}, \code{"gamma"} or
 additional zero \code{zi}; \code{"zero_inflated_negbinomial"} with \code{mu},
 \code{shape} and \code{zi}; \code{"hurdle_poisson"} with \code{mu} and the
 probability of a zero \code{hu}; \code{"hurdle_negbinomial"} with \code{mu},
-\code{shape} and \code{hu}; or \code{"cloglog"}, a binomial likelihood with
-\code{mu}.}
+\code{shape} and \code{hu}; \code{"cloglog"}, a binomial likelihood with
+\code{mu}; or \code{"cumulative_logit"} and \code{"cumulative_probit"}, a
+likelihood of ordered categories with \code{mu}, the discrimination \code{disc}
+and the thresholds \code{threshold1}, \code{threshold2} and so on.}
 \item{predictors}{A list named by the parameters that have a linear predictor,
 \code{mu} first. Each is a list of its \code{design}, a \code{\link{bt_design}()}
 result, and optionally an \code{offset} and a named list \code{random} with the
@@ -33,13 +35,15 @@ design \code{Z} and the consecutive \code{group} numbers of each random term.
 Give each design its own \code{prefix}.}
 \item{size}{The weight of each observation in a Gaussian likelihood, whose
 variance is \eqn{\sigma^2} divided by the weight, or the number of trials of
-each observation for \code{"beta_binomial"} and \code{"cloglog"}; one by default.}
+each observation for \code{"beta_binomial"} and \code{"cloglog"}; one by default.
+For ordered categories, their number.}
 \item{max_work}{The largest number of operations for one evaluation of the
 likelihood of one predictor with integrated group effects.}
 \item{likelihood}{A \code{bt_rows()} record.}
 \item{parameters}{A list with one matrix per predictor, on the scale of its
 link, with one row per observation and one column per draw, and one vector of
-positive values, below one for a probability, for every other parameter.}
+values for every other parameter: positive, except for a threshold, and below one
+for a probability.}
 }
 \details{
 The linear predictor of \code{sigma}, \code{shape} and \code{phi} is their
@@ -48,6 +52,16 @@ logarithm, that of \code{nu} is \eqn{\log(\nu - 1)}{log(nu - 1)}, and that of
 responses has the identity link. That of counts and positive responses has the
 log link, and that of a beta or beta-binomial proportion the logit link.
 \code{"cloglog"} has the probability \eqn{1 - \exp(-\exp(\mu))}{1 - exp(-exp(mu))}.
+
+The probability of the ordered categories 1 to \eqn{k} is
+\eqn{F(\mathrm{disc} (\tau_k - \mu))}{F(disc * (tau[k] - mu))} with the threshold
+\eqn{\tau_k}{tau[k]} and the logistic or normal distribution function \eqn{F}. The
+linear predictor of \code{disc} is its logarithm, and the number 1 in
+\code{scalars} fixes it. The thresholds take the place of the intercept of
+\code{mu}, whose prior has to be \code{prior("point", list(0))}. Give all of them
+the same prior. The likelihood has the thresholds in increasing order, and the
+joint prior is that of independent thresholds given this order, with its
+normalizing constant. Supply initial values that increase.
 
 A gamma response with the mean \eqn{m} has the variance \eqn{m^2/}\code{shape},
 an inverse Gaussian one \eqn{m^3/}\code{shape}, and a beta response
