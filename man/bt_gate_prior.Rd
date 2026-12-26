@@ -102,6 +102,12 @@ in two forms with different rounding errors, such as \code{sin(2 * pi * x)} and
 \code{sin(2 * pi * (x - 2020))}. Subtract an origin, for example with a column of
 elapsed years, or remove one of the terms. Dependent terms can also give this error
 in data with many thousands of rows.
+
+Two kinds of rounding errors stay unnoticed, so that dependent terms count as
+independent. Values more than about 1e7 SDs from zero, such as seconds since 1970
+within three minutes, have too few digits left: use elapsed time. A term that would
+be constant in exact arithmetic, such as \code{sin(2 * pi * x)} for whole and half
+years, varies by its rounding errors: remove it.
 }
 \examples{
 p <- c(x = .5, z = .5, w = .5)
