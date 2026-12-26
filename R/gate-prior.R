@@ -347,7 +347,8 @@ bt_gate_dilution <- function(X, groups, sources, terms, power, always = characte
     for (pass in 1:2) X <- X - tcrossprod(first, crossprod(X, first))
   }
   norm <- sqrt(colSums(X^2))
-  spanned <- norm <= 1e-14*size
+  spanned <- norm <= 1e-13*size
+  hidden <- !spanned & norm < 1e-9*size
   X <- sweep(X, 2L, ifelse(spanned, Inf, norm), "/")
   # A matrix with few rows and the inner products of the columns
   reduce <- function(X) {
@@ -360,7 +361,7 @@ bt_gate_dilution <- function(X, groups, sources, terms, power, always = characte
   dependent <- function(columns) {
     if (length(columns) > nrow(X)) return(TRUE)
     singular <- min(svd(scaled[, columns, drop = FALSE], nu = 0, nv = 0)$d)
-    if (singular > 1e-13 && singular < 1e-9) {
+    if (any(hidden[columns]) || singular > 1e-13 && singular < 1e-9) {
       fail(paste("Rounding errors hide whether terms are linearly dependent. Subtract an origin, such as the first year,",
                  "from predictors with values far from zero, or remove one of the terms."), "BayesTools_gate_prior_unavailable")
     }

@@ -303,6 +303,15 @@ test_that("dilution refuses columns whose dependence rounding errors hide", {
   angle <- function(size) bt_gate_dilution(cbind(c(1, 0), c(1, size)), c("a", "b"), list(a = "x", b = "x"), c("a", "b"), power = 1)(cbind(TRUE, TRUE))
   expect_equal(c(angle(1e-14), angle(1e-8)), c(-Inf, 0))
   for (size in c(1e-12, 1e-10)) expect_error(angle(size), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
+  # The same limits next to the first column of every model
+  x <- 1:20
+  next_to <- function(size) {
+    X <- cbind(x, x * (1 + size * sin(3 * x)), cos(x))
+    bt_gate_dilution(X, c("x", "k", "z"), list(k = "x", z = "z"), c("k", "z"), power = 1, base = "x")(cbind(TRUE, TRUE))
+  }
+  expect_error(next_to(1e-14), "span the columns of k", class = "BayesTools_gate_prior_unavailable")
+  for (size in c(1e-12, 1e-10)) expect_error(next_to(size), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
+  expect_equal(next_to(1e-7), next_to(1e-3), tolerance = .01)
 })
 
 test_that("a model space counts the models of the draws", {

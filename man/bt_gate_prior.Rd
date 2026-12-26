@@ -94,7 +94,8 @@ between the terms of one predictor. Models with linearly dependent columns, such
 those of \code{x} and \code{poly(x, 2)} next to an intercept, have probability zero.
 The smallest singular value of the columns, without the first base column and
 scaled to unit length, decides: up to 1e-13 they are dependent, and from there to
-1e-9 rounding errors can hide a dependence, which is an error. This concerns
+1e-9 rounding errors can hide a dependence, which is an error. The same limits
+hold for the part of a column that the first base column does not span. This concerns
 higher powers of values that are far from zero relative to their SD, such as
 \code{x} to \code{I(x^4)} for the years 2000 to 2007, and the same quantity
 in two forms with different rounding errors, such as \code{sin(2 * pi * x)} and
