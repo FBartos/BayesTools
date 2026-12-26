@@ -111,7 +111,7 @@
     }
     if (name %in% .transform_splines) {
       if (!top) .transform_stop(label, name, "() is a term of its own.")
-      node <- .transform_arguments(node, get(name, asNamespace("splines")), c("x", "df", "knots", if (name == "bs") "degree", "intercept", "Boundary.knots"), label)
+      node <- .transform_arguments(node, if (name == "bs") splines::bs else splines::ns, c("x", "df", "knots", if (name == "bs") "degree", "intercept", "Boundary.knots"), label)
     }
     parts <- lapply(as.list(node)[-1L], visit)
     rows <- vapply(parts, `[[`, NA, "rows")
