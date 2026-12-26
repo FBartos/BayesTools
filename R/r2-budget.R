@@ -267,7 +267,8 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 
 # The joint prior of the gates of a budget. A single Beta law denotes an
 # inclusion rate that all leaves share. A named list declares independent
-# rates. 'weight' has further log weights of the configurations.
+# rates. 'weight' has further log weights of the configurations. Its attribute
+# 'gates' names those that it depends on, which can have priors of their own.
 bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL) {
   # Terms that only the concentrations name can have priors of their own.
   leaves <- budget$leaves[!budget$leaves$id %in% budget$absent, ]
@@ -276,11 +277,14 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL) {
   terms <- intersect(leaves$id, gates)
   total <- intersect(budget$total, gates)
   dilution <- isTRUE(r2$dilution > 0)
-  if ((dilution || !is.null(weight)) && length(setdiff(gates, c(terms, total)))) {
-    .r2_unavailable("Dilution or a weight of the models needs one gate owner for the entire formula.")
-  }
-  if (!length(c(terms, total))) return(NULL)
+  outside <- setdiff(gates, c(terms, total))
+  if (dilution && length(outside)) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
+  own_weight <- if (!is.null(weight)) if (is.null(attr(weight, "gates"))) outside else intersect(outside, attr(weight, "gates"))
+  if (!length(c(terms, total, own_weight))) return(NULL)
   shared <- length(terms) && inherits(r2$inclusion, "bt_law") && r2$inclusion$distribution != "point"
+  if (length(own_weight) && (shared || length(total))) {
+    .r2_unavailable("A weight of the models needs one gate owner for the entire formula if the budget has a shared inclusion rate or a total gate.")
+  }
   compulsory <- setdiff(leaves$id[leaves$probability > 0], terms)
   declared <- weight
   if (dilution) {
@@ -316,7 +320,7 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL) {
       .model_stop("No configuration is admissible under the joint prior.", "BayesTools_gate_prior_error")
     }
   }
-  bt_gate_prior(model$inclusion[c(terms, total)], rate = if (shared) r2$inclusion, total = if (length(total)) total,
+  bt_gate_prior(model$inclusion[c(terms, own_weight, total)], rate = if (shared) r2$inclusion, total = if (length(total)) total,
                 required = length(total) && length(terms) && !length(compulsory), weight = weight)
 }
 
@@ -563,6 +567,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   alpha[duplicated(leaves$unit) | leaves$unit %in% own$unit] <- 0
   always <- sum(alpha[leaves$probability == 1])
   if (is.null(joint)) return(data.frame(value = always, probability = 1))
+  alpha[setdiff(joint$terms, names(alpha))] <- 0
   given <- if (length(selected)) intersect(c(own$id[1L], budget$total), joint$gates)
   # The laws are smooth in the sum, so that few of its values suffice.
   bt_gate_sum(joint, alpha, as.character(given), offset = always, nodes = 20L)

@@ -522,6 +522,15 @@ test_that("heredity excludes interactions without their lower-order terms", {
     expect_equal(bt_gate_probability(prior, states), expected / sum(expected))
     expect_equal(prior$configurations, sum(allowed[[type]]))
   }
+  # the prior of the states that a chain visits needs no copies of the 2^20 cells
+  p <- stats::setNames(rep(c(.5, .4), 10), letters[1:20])
+  model <- list(gate_prior = bt_gate_prior(p, weight = bt_gate_heredity(list(c = c("a", "b")))), inclusion = p)
+  states <- matrix(stats::runif(5000 * 20) < .5, 5000, dimnames = list(NULL, names(p)))
+  allowed <- !states[, "c"] | states[, "a"] & states[, "b"]
+  expect_equal(.gate_log_mass(model, states),
+               ifelse(allowed, drop(states %*% stats::qlogis(p)) + sum(log1p(-p)) - log(1 - .5 * (1 - .5 * .4)), -Inf))
+  p <- c(a = .5, b = .3, c = .5, ab = .5, abc = .4)
+  states <- as.matrix(expand.grid(lapply(p, function(x) 0:1)))
   # terms of every model
   always <- stats::setNames(list(c("", "b"), "a"), c("ab", ""))
   expect_equal(bt_gate_heredity(always)(states == 1) == 0, unname((!on("ab") | on("b")) & on("a")))

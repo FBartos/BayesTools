@@ -147,15 +147,16 @@ bt_gate_probability <- function(prior, open) {
   unname(ifelse(is.na(on), p + closed, ifelse(on == 1, p, closed)))
 }
 
-# The sum of the masses of all cells that agree with the states of the terms
-.gate_pattern_mass <- function(prior, state, mass) {
+# The sum of the masses of all cells that agree with the states of the terms.
+# The cells start after 'offset'.
+.gate_pattern_mass <- function(prior, state, mass, offset = 0) {
   known <- !is.na(state)
   if (prior$exchangeable) {
     free <- 0:sum(!known)
-    return(sum(choose(length(free) - 1, free) * mass[1 + sum(state[known]) + free]))
+    return(sum(choose(length(free) - 1, free) * mass[1 + offset + sum(state[known]) + free]))
   }
   stride <- unname(prior$stride[seq_along(state)])
-  sum(mass[1 + sum((stride*state)[known]) + .gate_sums(stride[!known])])
+  sum(mass[1 + offset + sum((stride*state)[known]) + .gate_sums(stride[!known])])
 }
 
 # Prior log probabilities of gate states in a model. 'open' may name some of
@@ -171,15 +172,14 @@ bt_gate_probability <- function(prior, open) {
   }
   if (!length(joint)) return(out)
   terms <- intersect(prior$terms, joint)
-  cells <- prior$cells
-  mass <- matrix(prior$probability, cells)
+  mass <- prior$probability
+  offset <- numeric(nrow(open))
   if (length(prior$total)) {
-    if (prior$total %in% joint) mass <- mass[, 1 + (open[, prior$total] == 1), drop = FALSE] else mass <- matrix(rowSums(mass), cells)
+    if (prior$total %in% joint) offset <- prior$cells * (open[, prior$total] == 1) else mass <- rowSums(matrix(mass, prior$cells))
   }
-  if (ncol(mass) == 1L) mass <- mass[, rep(1L, nrow(open)), drop = FALSE]
   state <- matrix(NA_real_, nrow(open), length(prior$terms), dimnames = list(NULL, prior$terms))
   state[, terms] <- open[, terms]
-  out + log(vapply(seq_len(nrow(open)), function(i) .gate_pattern_mass(prior, state[i, ], mass[, i]), 0))
+  out + log(vapply(seq_len(nrow(open)), function(i) .gate_pattern_mass(prior, state[i, ], mass, offset[i]), 0))
 }
 
 # The prior of the sum of values over the open gates, given that the gates
@@ -325,8 +325,9 @@ bt_gate_heredity <- function(lower, type = "strong") {
   if (!is.character(type) || length(type) != 1L || !type %in% c("strong", "weak")) {
     .model_stop("Use \"strong\" or \"weak\" heredity.", "BayesTools_gate_prior_error")
   }
-  function(states) {
-    if (!all(setdiff(c(names(lower), unlist(lower)), "") %in% colnames(states))) {
+  gates <- setdiff(c(names(lower), unlist(lower)), "")
+  structure(gates = gates, function(states) {
+    if (!all(gates %in% colnames(states))) {
       .model_stop("The joint prior needs all gates of the heredity.", "BayesTools_gate_prior_error")
     }
     state <- function(gate) if (nzchar(gate)) states[, gate] else rep(TRUE, nrow(states))
@@ -336,7 +337,7 @@ bt_gate_heredity <- function(lower, type = "strong") {
       allowed <- allowed & (needed | !state(names(lower)[i]))
     }
     ifelse(allowed, 0, -Inf)
-  }
+  })
 }
 
 # Log weights that dilute the prior of redundant predictors: the determinant
