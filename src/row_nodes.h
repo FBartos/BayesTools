@@ -35,7 +35,7 @@ public:
   void evaluate(double* value, const Args& arg, const Lengths& len) const override {
     const reduced::Rows rows(arg[3], len[3]);
     std::size_t loads = 0;
-    for (const reduced::RowTerm& t : rows.terms) loads += t.axes*(t.axes + 1)/2;
+    for (const reduced::RowTerm& t : rows.terms) loads += t.loads();
     if (len[0] != rows.p || len[1] != std::max<std::size_t>(loads, 1) || len[2] != std::max<std::size_t>(rows.K, 1)) {
       throw std::domain_error("Inconsistent linear predictor.");
     }

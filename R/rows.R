@@ -132,10 +132,11 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
     # The Gaussian form of the rows changes with the other parameters. Only
     # the design matters here.
     built <- .Call(C_bt_latent_rows, X, match("poisson", .latent_families), numeric(n), .gaussian_vector(own$offset, n, "offset"), rep(1, n),
-                   unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), as.double(max_work))
+                   unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), unname(.random_size(random, "copies")),
+                   as.double(max_work))
     if (is.null(built[[1L]])) .gaussian_work_stop(built[[2L]])
     list(rows = built[[1L]], work = built[[2L]], ids = own$design$ids,
-         size = vapply(random, function(term) ncol(term$Z), 0L), groups = vapply(random, function(term) max(term$group), 0L))
+         size = .random_size(random, "size"), groups = .random_size(random, "groups"))
   })
   terms <- unlist(lapply(unname(predictors), function(own) names(own$size)))
   if (anyDuplicated(terms)) .model_stop("Give every random term a name of its own.")

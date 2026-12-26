@@ -272,7 +272,8 @@ public:
     const double* x = loadings.data();
     for (const reduced::RowTerm& t : rows_.terms) {
       Vec A(t.axes*t.axes, 0.);
-      for (std::size_t j = 0; j < t.axes; ++j) for (std::size_t i = j; i < t.axes; ++i) A[i + t.axes*j] = *x++;
+      reduced::expand_loadings(x, t.axes, t.copies, A.data());
+      x += t.loads();
       out.push_back(std::move(A));
     }
     return out;
@@ -280,7 +281,7 @@ public:
   // The first stacked loading of each term
   std::vector<std::size_t> offsets() const {
     std::vector<std::size_t> out(1, 0);
-    for (const reduced::RowTerm& t : rows_.terms) out.push_back(out.back() + t.axes*(t.axes + 1)/2);
+    for (const reduced::RowTerm& t : rows_.terms) out.push_back(out.back() + t.loads());
     return out;
   }
 
@@ -596,7 +597,7 @@ private:
     const double* Z = t.Z + i*t.axes;
     for (std::size_t a = 0; a < t.axes; ++a) {
       v[a] = 0.;
-      for (std::size_t h = a; h < t.axes; ++h) v[a] += A[h + t.axes*a]*Z[h];
+      for (std::size_t h = a; h < t.axes; h += t.copies) v[a] += A[h + t.axes*a]*Z[h];
     }
   }
 };

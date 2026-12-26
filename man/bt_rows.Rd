@@ -31,7 +31,8 @@ and the thresholds \code{threshold1}, \code{threshold2} and so on.}
 \item{predictors}{A list named by the parameters that have a linear predictor,
 \code{mu} first. Each is a list of its \code{design}, a \code{\link{bt_design}()}
 result, and optionally an \code{offset} and a named list \code{random} with the
-design \code{Z} and the consecutive \code{group} numbers of each random term.
+design \code{Z} and the consecutive \code{group} numbers, or \code{members}, of
+each random term as in \code{\link{bt_gaussian}()}.
 Give each design its own \code{prefix}.}
 \item{size}{The weight of each observation in a Gaussian likelihood, whose
 variance is \eqn{\sigma^2} divided by the weight, or the number of trials of
