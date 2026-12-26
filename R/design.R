@@ -36,6 +36,7 @@
   if (!inherits(formula, "formula") || length(formula) != 2L) {
     .design_stop("Use a one-sided formula such as ~ x * group.")
   }
+  formula <- bt_expand_smooths(formula)
   parsed <- tryCatch(stats::terms(formula, data = data), error = function(e) {
     .design_stop(paste("Cannot resolve the design formula.", conditionMessage(e)))
   })
@@ -377,12 +378,18 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   # as those of poly(x, 2). Rounding error is not a shift.
   own <- colnames(continuous) %in% unlist(numeric[names(transforms)], use.names = FALSE)
   means[own & abs(means) <= 1e-14 * nrow(data) * apply(abs(continuous), 2L, max)] <- 0
+  # The coefficients of smooth(s(x)) have one standard deviation as they are.
+  for (v in names(Filter(function(transform) identical(transform$call[[1L]], quote(smooth)), transforms))) {
+    if (random) .design_stop("A random-effect term cannot have a smooth().")
+    sds[numeric[[v]]] <- 1
+  }
   if (scale && any(!is.finite(sds) | sds <= 0)) {
     invalid <- names(sds)[!is.finite(sds) | sds <= 0]
     .design_stop(paste("Cannot standardize columns without a positive finite SD:", paste(invalid, collapse = ", ")))
   }
   # The formula is descriptive. All input axes and codings are frozen here,
   # so a prediction never reads a variable from the caller's environment.
+  formula <- bt_expand_smooths(formula)
   environment(formula) <- baseenv()
   fields <- c(layout, list(formula = formula, prefix = prefix, variables = spec$variables,
     coding = formula_parsing, term_contrast = term_coding, logical_factors = logical_factors, logical_numeric = logical_numeric,
@@ -404,6 +411,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
 bt_design_at <- function(design, newdata, average = character()) {
 
   .design_check(design)
+  .design_single(design)
   .design_data(newdata)
   if (!is.character(average) || anyDuplicated(average) || !all(average %in% names(design$levels))) {
     .design_stop("Only distinct declared factors can be averaged.")
@@ -414,6 +422,7 @@ bt_design_at <- function(design, newdata, average = character()) {
 bt_grid <- function(design, term) {
 
   .design_check(design)
+  .design_single(design)
   if (!is.character(term) || length(term) != 1L || !term %in% design$terms) {
     .design_stop("Select an exact term from the design.")
   }
@@ -479,6 +488,10 @@ bt_basis <- function(design) {
   .design_check(design)
   map <- diag(length(design$ids))
   dimnames(map) <- list(design$ids, design$ids)
+  if (!is.null(design$parts)) {
+    for (part in design$parts) map[part$ids, part$ids] <- bt_basis(part)
+    return(map)
+  }
   if (!length(design$center)) return(map)
   induced <- numeric(length(design$ids))
   keys <- apply(design$columns, 1L, paste, collapse = ",")
@@ -524,6 +537,7 @@ bt_basis <- function(design) {
 bt_original_design <- function(design, data) {
 
   .design_check(design)
+  .design_single(design)
   contrast <- if (length(design$contrast)) design$contrast else "meandif"
   column <- function(v) if (is.null(design$transforms[[v]])) as.name(v) else design$transforms[[v]]$call
   build <- function(formula, scale, center) {

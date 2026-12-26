@@ -11,7 +11,8 @@ and class names in the pre-migration notes describe the historical packages.
   probability laws. Bind a source once. Apply its density once, including
   any required transformation Jacobian.
 - R/design.R and design-R.R freeze the predictor basis. R/design-transforms.R
-  owns predictors written as calls, such as log(x), and binds everything that
+  owns predictors written as calls, such as log(x), design-smooths.R the
+  penalized splines s(x) of mgcv. Both bind everything that
   depends on more than one row to the training data. R/regression.R owns
   predictor transformations and R/covariance.R owns variance units, component
   weights and correlation bases. Resolve missing columns before sampling.

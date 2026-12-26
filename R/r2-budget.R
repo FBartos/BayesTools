@@ -267,8 +267,9 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 
 # The joint prior of the gates of a budget. A single Beta law denotes an
 # inclusion rate that all leaves share. A named list declares independent
-# rates.
-bt_r2_gate_prior <- function(model, budget, weights = NULL) {
+# rates. 'weight' has further log weights of the configurations. Its attribute
+# 'gates' names those that it depends on, which can have priors of their own.
+bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL) {
   # Terms that only the concentrations name can have priors of their own.
   leaves <- budget$leaves[!budget$leaves$id %in% budget$absent, ]
   r2 <- budget$declaration
@@ -276,16 +277,21 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
   terms <- intersect(leaves$id, gates)
   total <- intersect(budget$total, gates)
   dilution <- isTRUE(r2$dilution > 0)
-  if (dilution && length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
-  if (!length(c(terms, total))) return(NULL)
+  outside <- setdiff(gates, c(terms, total))
+  if (dilution && length(outside)) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
+  own_weight <- if (!is.null(weight)) if (is.null(attr(weight, "gates"))) outside else intersect(outside, attr(weight, "gates"))
+  if (!length(c(terms, total, own_weight))) return(NULL)
   shared <- length(terms) && inherits(r2$inclusion, "bt_law") && r2$inclusion$distribution != "point"
+  if (length(own_weight) && (shared || length(total))) {
+    .r2_unavailable("A weight of the models needs one gate owner for the entire formula if the budget has a shared inclusion rate or a total gate.")
+  }
   compulsory <- setdiff(leaves$id[leaves$probability > 0], terms)
-  weight <- NULL
+  declared <- weight
   if (dilution) {
     # The columns of the regression describe a term, which a model includes
     # with its fixed effect, its random effects, or both. Random effects of
     # terms outside of the regression have no weight.
-    design <- model$design
+    design <- if (is.null(model$design$parts)) model$design else model$design$parts[[1L]]
     included <- vapply(split(leaves$probability, leaves$term), max, 0)
     # A fixed effect outside of the budget makes its term compulsory.
     included <- included[names(included) %in% intersect(design$terms, leaves$term[is.na(leaves$block)])]
@@ -308,13 +314,13 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
       by_term <- dilute(names(own), always)
       weight <- function(states) by_term(do.call(cbind, lapply(own, function(id) {
         rowSums(states[, colnames(states) %in% id, drop = FALSE]) > 0
-      })))
+      }))) + (if (is.null(declared)) 0 else declared(states))
     } else if (length(always) && dilute(always[1L], always[-1L])(matrix(TRUE)) == -Inf) {
       # The only configuration with an open total
       .model_stop("No configuration is admissible under the joint prior.", "BayesTools_gate_prior_error")
     }
   }
-  bt_gate_prior(model$inclusion[c(terms, total)], rate = if (shared) r2$inclusion, total = if (length(total)) total,
+  bt_gate_prior(model$inclusion[c(terms, own_weight, total)], rate = if (shared) r2$inclusion, total = if (length(total)) total,
                 required = length(total) && length(terms) && !length(compulsory), weight = weight)
 }
 
@@ -558,9 +564,11 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   own <- budget$leaves[selected, ]
   leaves <- budget$leaves[!budget$leaves$empty, ]
   alpha <- stats::setNames(budget$alpha[leaves$unit], leaves$id)
-  alpha[duplicated(leaves$unit) | leaves$unit %in% own$unit] <- 0
+  # A term outside of the budget can have a named concentration and a gate.
+  alpha[duplicated(leaves$unit) | leaves$unit %in% own$unit | leaves$probability == 0] <- 0
   always <- sum(alpha[leaves$probability == 1])
   if (is.null(joint)) return(data.frame(value = always, probability = 1))
+  alpha[setdiff(joint$terms, names(alpha))] <- 0
   given <- if (length(selected)) intersect(c(own$id[1L], budget$total), joint$gates)
   # The laws are smooth in the sum, so that few of its values suffice.
   bt_gate_sum(joint, alpha, as.character(given), offset = always, nodes = 20L)

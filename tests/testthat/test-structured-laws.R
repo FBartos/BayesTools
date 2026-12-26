@@ -82,6 +82,7 @@ test_that("the fitted ordered total equals the last level and is separate from i
   levels <- bt_structured_draws(fit, "g", "levels")
   totals <- bt_structured_draws(fit, "g", "total")
   shares <- bt_structured_draws(fit, "g", "allocation")
+  expect_error(bt_structured_draws(fit, "g", "sd"), class = "BayesTools_structured_law_error")
   expect_true(all(levels[, 1L] == 0))
   expect_lt(max(abs(levels[, 3L] - totals[, 1L])), 1e-12)
   expect_lt(max(abs(levels[, 2L] - totals[, 1L] * shares[, 1L])), 1e-12)

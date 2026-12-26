@@ -5,7 +5,8 @@
 # cell of configurations with the same probability. Configuration z is in
 # cell 1 + sum(stride*z). With a shared inclusion rate the cells count the
 # open gates, so their number grows linearly with the gates. A weight that
-# depends on the configuration needs one cell for each of them.
+# depends on the configuration needs one cell for each of them, in which the
+# state of gate j is bit j - 1 of the number of the cell.
 #
 # A 'total' gate closes all others. Their own gates then have no effect, and
 # the events and probabilities below describe the effective configuration.
@@ -37,15 +38,12 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
   if (is.null(rate) && is.null(weight) && !required) return(structure(out, class = "bt_gate_prior"))
 
   counts <- is.null(weight) && diff(range(probability[terms])) <= 1e-10
-  if (!counts && n > 12L) {
-    fail("A joint prior with unequal or weighted gates supports at most twelve of them.", "BayesTools_gate_prior_unavailable")
+  if (!counts && n > 20L) {
+    fail("A joint prior with unequal or weighted gates supports at most twenty of them.", "BayesTools_gate_prior_unavailable")
   }
-  states <- if (counts) matrix(0:n, dimnames = list(NULL, "open")) else {
-    as.matrix(expand.grid(stats::setNames(rep(list(0:1), n), terms), KEEP.OUT.ATTRS = FALSE))
-  }
-  open <- rowSums(states)
+  open <- if (counts) 0:n else .gate_sums(rep(1, n))
   reference <- if (counts) n*log1p(-probability[[1L]]) + open*stats::qlogis(probability[[1L]]) else {
-    drop(states %*% stats::qlogis(probability[terms])) + sum(log1p(-probability[terms]))
+    .gate_sums(stats::qlogis(probability[terms])) + sum(log1p(-probability[terms]))
   }
   mass <- if (is.null(rate)) reference else {
     a <- rate$parameters$alpha
@@ -53,7 +51,7 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
     lbeta(a + open, b + n - open) - lbeta(a, b)
   }
   if (required) mass[open == 0] <- -Inf
-  size <- if (counts) choose(n, open) else rep(1, length(open))
+  size <- if (counts) choose(n, open) else 1
   normalize <- function(mass) {
     peak <- max(mass + log(size))
     if (!is.finite(peak)) fail("No configuration is admissible under the joint prior.")
@@ -63,7 +61,7 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
   # Weights apply to the open total. A closed one leaves the others unused.
   weighted <- mass
   if (!is.null(weight)) {
-    value <- weight(states == 1)
+    value <- weight(matrix(.gate_bits(seq_along(open) - 1, n), ncol = n, dimnames = list(NULL, terms)))
     if (!is.numeric(value) || length(value) != length(mass) || anyNA(value) || any(value == Inf)) {
       fail("Return one log weight for every configuration.")
     }
@@ -76,14 +74,9 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
   if (!counts && is.null(total)) {
     reached <- seq_along(p) == which.max(p)
     repeat {
-      more <- reached
-      for (step in stride) {
-        at <- which(reached) - 1
-        more[1 + ifelse(at %/% step %% 2 == 1, at - step, at + step)] <- TRUE
-      }
-      more <- more & p > 0
-      if (all(more == reached)) break
-      reached <- more
+      before <- sum(reached)
+      for (step in stride) reached <- (reached | reached[1L + bitwXor(seq_along(p) - 1L, as.integer(step))]) & p > 0
+      if (sum(reached) == before) break
     }
     if (any(p > 0 & !reached)) {
       fail("Admissible configurations of a joint prior must be connected by changes of one gate.", "BayesTools_gate_prior_unavailable")
@@ -100,20 +93,29 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
   out$stride <- stats::setNames(stride, gates)
   out$probability <- p
   out$ratio <- ratio
-  out$states <- states
+  out$cells <- cells
   out$size <- size
   out$exchangeable <- counts
   best <- which.max(p) - 1
-  state <- states[1 + best %% cells, ]
-  out$mode <- stats::setNames(as.integer(c(if (counts) seq_len(n) <= state else state, if (!is.null(total)) best >= cells)), gates)
-  out$configurations <- sum(size[.gate_open_cells(out) > 0]) + !is.null(total)
+  state <- if (counts) seq_len(n) <= best %% cells else .gate_bits(best %% cells, n)
+  out$mode <- stats::setNames(as.integer(c(state, if (!is.null(total)) best >= cells)), gates)
+  out$configurations <- sum((.gate_open_cells(out) > 0)*size) + !is.null(total)
   structure(out, class = "bt_gate_prior")
 }
 
+# The sum of the values of the open gates in every cell
+.gate_sums <- function(values) {
+  out <- 0
+  for (value in values) out <- c(out, out + value)
+  out
+}
+
+# Whether each of n gates is open in these cells, numbered from zero
+.gate_bits <- function(cell, n) vapply(2^(seq_len(n) - 1), function(step) cell %/% step %% 2 == 1, logical(length(cell)))
+
 # Cells of the configurations with an open total, and their probabilities
 .gate_open_cells <- function(prior) {
-  cells <- nrow(prior$states)
-  if (is.null(prior$total)) prior$probability else prior$probability[cells + seq_len(cells)]
+  if (is.null(prior$total)) prior$probability else prior$probability[prior$cells + seq_len(prior$cells)]
 }
 
 .gate_check <- function(prior) {
@@ -145,14 +147,16 @@ bt_gate_probability <- function(prior, open) {
   unname(ifelse(is.na(on), p + closed, ifelse(on == 1, p, closed)))
 }
 
-# The sum of the masses of all cells that agree with the states of the terms
-.gate_pattern_mass <- function(prior, state, mass) {
+# The sum of the masses of all cells that agree with the states of the terms.
+# The cells start after 'offset'.
+.gate_pattern_mass <- function(prior, state, mass, offset = 0) {
   known <- !is.na(state)
   if (prior$exchangeable) {
     free <- 0:sum(!known)
-    return(sum(choose(length(free) - 1, free) * mass[1 + sum(state[known]) + free]))
+    return(sum(choose(length(free) - 1, free) * mass[1 + offset + sum(state[known]) + free]))
   }
-  sum(mass[colSums(t(prior$states[, known, drop = FALSE]) != state[known]) == 0])
+  stride <- unname(prior$stride[seq_along(state)])
+  sum(mass[1 + offset + sum((stride*state)[known]) + .gate_sums(stride[!known])])
 }
 
 # Prior log probabilities of gate states in a model. 'open' may name some of
@@ -168,15 +172,14 @@ bt_gate_probability <- function(prior, open) {
   }
   if (!length(joint)) return(out)
   terms <- intersect(prior$terms, joint)
-  cells <- nrow(prior$states)
-  mass <- matrix(prior$probability, cells)
+  mass <- prior$probability
+  offset <- numeric(nrow(open))
   if (length(prior$total)) {
-    if (prior$total %in% joint) mass <- mass[, 1 + (open[, prior$total] == 1), drop = FALSE] else mass <- matrix(rowSums(mass), cells)
+    if (prior$total %in% joint) offset <- prior$cells * (open[, prior$total] == 1) else mass <- rowSums(matrix(mass, prior$cells))
   }
-  if (ncol(mass) == 1L) mass <- mass[, rep(1L, nrow(open)), drop = FALSE]
   state <- matrix(NA_real_, nrow(open), length(prior$terms), dimnames = list(NULL, prior$terms))
   state[, terms] <- open[, terms]
-  out + log(vapply(seq_len(nrow(open)), function(i) .gate_pattern_mass(prior, state[i, ], mass[, i]), 0))
+  out + log(vapply(seq_len(nrow(open)), function(i) .gate_pattern_mass(prior, state[i, ], mass, offset[i]), 0))
 }
 
 # The prior of the sum of values over the open gates, given that the gates
@@ -198,7 +201,7 @@ bt_gate_sum <- function(prior, values, given = character(), offset = 0, nodes = 
   merge <- function(value, open, mass) {
     keep <- mass > 0
     value <- signif(value[keep], 12)
-    key <- paste(format(value, digits = 15), open[keep])
+    key <- match(value, value) + length(value)*open[keep]
     first <- !duplicated(key)
     list(value = value[first], open = open[keep][first],
          mass = as.vector(rowsum(mass[keep], match(key, key[first]), reorder = TRUE)))
@@ -216,8 +219,8 @@ bt_gate_sum <- function(prior, values, given = character(), offset = 0, nodes = 
     if (counts) out$mass <- out$mass*.gate_open_cells(prior)[1 + out$open]
     else if (!is.null(prior$total)) out$mass <- out$mass*prior$reference[[prior$total]]
   } else {
-    mass <- .gate_open_cells(prior)*(rowSums(prior$states[, condition, drop = FALSE]) == length(condition))
-    out <- list(value = drop(prior$states %*% values), open = 0*mass, mass = mass)
+    mass <- .gate_open_cells(prior)*(.gate_sums(prior$terms %in% condition) == length(condition))
+    out <- list(value = .gate_sums(values), open = 0*mass, mass = mass)
   }
   out$value <- out$value + offset
   if (!is.null(prior$total) && !length(given)) {
@@ -273,10 +276,10 @@ bt_gate_inclusion <- function(prior) {
   k <- length(prior$terms)
   p <- if (is.null(prior$stride)) prior$reference[prior$terms]*total else {
     mass <- .gate_open_cells(prior)*prior$size
-    # The share of the open terms, or the state of every term
-    open <- if (prior$exchangeable) prior$states[, 1L, drop = FALSE]/k else prior$states
-    # A gate that every configuration requires has probability one without rounding.
-    rep_len(ifelse(colSums(open < 1 & mass > 0) == 0, total, colSums(open*mass)), k)
+    # The share of the open terms, or the state of every term. A gate that every
+    # configuration requires has probability one without rounding.
+    part <- function(open) if (any(open < 1 & mass > 0)) sum(open*mass) else total
+    if (prior$exchangeable) rep(part(0:k/k), k) else vapply(seq_len(k), function(j) part(.gate_sums(seq_len(k) == j)), 0)
   }
   c(stats::setNames(p, prior$terms), if (!is.null(prior$total)) prior$reference[prior$total])
 }
@@ -292,7 +295,7 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
   uniform <- matrix(stats::runif(n*k), n)
   if (!is.null(prior$total)) on <- stats::runif(n) < prior$reference[[prior$total]]
   open <- if (is.null(prior$stride)) sweep(uniform, 2L, prior$reference[terms], "<") else {
-    cells <- length(prior$size)
+    cells <- prior$cells
     cell <- sample.int(cells, n, replace = TRUE, prob = .gate_open_cells(prior)*prior$size)
     if (!is.null(prior$total) && !effective) {
       cell[!on] <- sample.int(cells, sum(!on), replace = TRUE, prob = prior$probability[seq_len(cells)]*prior$size)
@@ -301,8 +304,8 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
       # A uniform subset with the drawn number of open gates
       ranks <- matrix(0, n, k)
       ranks[order(row(uniform), uniform)] <- rep(seq_len(k), n)
-      ranks <= prior$states[cell, 1L]
-    } else prior$states[cell, , drop = FALSE] == 1
+      ranks <= cell - 1
+    } else matrix(.gate_bits(cell - 1, k), n)
   }
   colnames(open) <- terms
   if (is.null(prior$total)) return(open)
@@ -310,6 +313,31 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
   out <- cbind(open, on)
   colnames(out) <- prior$gates
   out
+}
+
+# Log weights that exclude interactions without their lower-order terms. 'lower'
+# lists the gates that a gate, the name of the element, needs. The name is empty
+# for a term of every model, and "" among the needed gates is such a term.
+bt_gate_heredity <- function(lower, type = "strong") {
+  if (!is.list(lower) || !length(lower) || is.null(names(lower)) || !all(vapply(lower, function(x) is.character(x) && length(x) && !anyNA(x), NA))) {
+    .model_stop("List the gates that every gate needs.", "BayesTools_gate_prior_error")
+  }
+  if (!is.character(type) || length(type) != 1L || !type %in% c("strong", "weak")) {
+    .model_stop("Use \"strong\" or \"weak\" heredity.", "BayesTools_gate_prior_error")
+  }
+  gates <- setdiff(c(names(lower), unlist(lower)), "")
+  structure(gates = gates, function(states) {
+    if (!all(gates %in% colnames(states))) {
+      .model_stop("The joint prior needs all gates of the heredity.", "BayesTools_gate_prior_error")
+    }
+    state <- function(gate) if (nzchar(gate)) states[, gate] else rep(TRUE, nrow(states))
+    allowed <- rep(TRUE, nrow(states))
+    for (i in seq_along(lower)) {
+      needed <- Reduce(if (type == "strong") `&` else `|`, lapply(lower[[i]], state))
+      allowed <- allowed & (needed | !state(names(lower)[i]))
+    }
+    ifelse(allowed, 0, -Inf)
+  })
 }
 
 # Log weights that dilute the prior of redundant predictors: the determinant
@@ -382,26 +410,30 @@ bt_gate_dilution <- function(X, groups, sources, terms, power, always = characte
     qr.Q(qr(part, tol = 0))
   })
   columns <- unlist(lapply(gated, function(term) which(groups == term)))
+  # No model has dependent columns when those of all terms are independent.
+  independent <- length(c(common, columns)) <= nrow(X) && !any(hidden[columns]) &&
+    min(svd(scaled[, c(common, columns), drop = FALSE], nu = 0, nv = 0)$d) >= 1e-9
   owner <- rep(seq_along(gated), vapply(basis, ncol, 0L))
   basis <- reduce(do.call(cbind, basis))
   # Row i, column j: term j reads all predictors of term i.
   within <- outer(sources[gated], sources[gated], Vectorize(function(a, b) all(a %in% b)))
   group <- max.col(within & t(within), "first")
   strict <- within & !t(within)
-  function(states) apply(states, 1L, function(open) {
-    active <- c(open == 1, rep(TRUE, length(always)))
-    if (sum(active) < 2L) return(0)
-    on <- active[owner]
+  function(states) {
+    active <- cbind(unname(states) == 1, matrix(TRUE, nrow(states), length(always)))
+    out <- numeric(nrow(active))
+    several <- which(rowSums(active) > 1L)
     # Terms with linearly dependent columns have no joint model.
-    if (dependent(c(common, columns[on]))) return(-Inf)
-    present <- unique(group[active])
-    if (length(present) == 1L) return(0)
-    blocks <- lapply(present, function(g) {
-      own <- which(on & group[owner] == g)
-      lower <- which(on & strict[owner, g])
-      # A zero tolerance keeps the order of the columns.
-      qr.Q(qr(basis[, c(lower, own), drop = FALSE], tol = 0))[, length(lower) + seq_along(own), drop = FALSE]
-    })
-    power*2*sum(log(svd(do.call(cbind, blocks), nu = 0, nv = 0)$d))
-  })
+    if (!independent) {
+      if (ncol(states) > 12L) {
+        fail(paste("Dilution of more than twelve terms needs terms that are not linearly dependent.",
+                   "Remove those that the other terms determine."), "BayesTools_gate_prior_unavailable")
+      }
+      alias <- vapply(several, function(i) dependent(c(common, columns[active[i, owner]])), NA)
+      out[several[alias]] <- -Inf
+      several <- several[!alias]
+    }
+    out[several] <- power*.Call(C_bt_gate_dilution, active[several, , drop = FALSE], basis, owner, group, strict)
+    out
+  }
 }

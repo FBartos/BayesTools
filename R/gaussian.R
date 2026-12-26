@@ -18,21 +18,40 @@
     .model_stop("Supply a named list of random terms.")
   }
   lapply(random, function(term) {
-    if (!is.list(term) || !setequal(names(term), c("Z", "group"))) .model_stop("A random term needs 'Z' and 'group'.")
+    if (!is.list(term) || !setequal(names(term), c("Z", "group")) && !setequal(names(term), c("Z", "members"))) {
+      .model_stop("A random term needs 'Z' and 'group', or 'Z' and 'members'.")
+    }
     Z <- term$Z
     group <- term$group
     if (!is.matrix(Z) || !is.numeric(Z) || nrow(Z) != n || !ncol(Z) || any(!is.finite(Z))) {
       .model_stop("A random term needs one finite design row per observation.")
     }
+    if (!is.null(term$members)) return(.gaussian_members(unname(Z), term$members, n))
     if (!is.numeric(group) || length(group) != n || anyNA(group) || any(group < 1 | group != floor(group)) ||
         !setequal(group, seq_len(max(group)))) {
       .model_stop("Number the groups of a random term consecutively from one.")
     }
     Z <- unname(Z)
     storage.mode(Z) <- "double"
-    list(Z = Z, group = as.integer(group))
+    list(Z = Z, group = as.integer(group), copies = 1L, size = ncol(Z), groups = max(as.integer(group)))
   })
 }
+
+# Rows with a weight for every group. The effects of all groups are the
+# coefficients of one group with the same loadings, those of the first column
+# of Z first.
+.gaussian_members <- function(Z, members, n) {
+  if (!is.matrix(members) || !is.numeric(members) || nrow(members) != n || !ncol(members) || any(!is.finite(members)) ||
+      any(colSums(members != 0) == 0)) {
+    .model_stop("Supply 'members' as one row of finite weights per observation, with an observation for every group.")
+  }
+  groups <- ncol(members)
+  expanded <- do.call(cbind, lapply(seq_len(ncol(Z)), function(j) Z[, j] * unname(members)))
+  storage.mode(expanded) <- "double"
+  list(Z = expanded, group = rep(1L, n), copies = groups, size = ncol(Z), groups = groups)
+}
+
+.random_size <- function(random, field) vapply(random, `[[`, 0L, field)
 
 # The columns of a design and their order
 .design_identity <- function(design) {
@@ -63,13 +82,13 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
   if (nrow(R) == n) residual[] <- 0
   built <- .Call(C_bt_gaussian_plan, R, projection, sum(residual^2), sum(log(weights)), cbind(residual, Q),
                  unname(lapply(random, function(term) row_scale * term$Z)),
-                 unname(lapply(random, `[[`, "group")), as.double(max_work))
+                 unname(lapply(random, `[[`, "group")), unname(.random_size(random, "copies")), as.double(max_work))
   if (is.null(built[[1L]])) {
     .gaussian_work_stop(built[[2L]])
   }
   bt_record("bt_gaussian", list(plan = built[[1L]], output = nrow(R) * (nrow(R) + 1) / 2 + nrow(R) + 2, work = built[[2L]],
     n = n, columns = ncol(X), design = .design_identity(design), weights = weights, weighted = any(weights != weights[1L]),
-    size = vapply(random, function(term) ncol(term$Z), 0L), groups = vapply(random, function(term) max(term$group), 0L)))
+    size = .random_size(random, "size"), groups = .random_size(random, "groups")))
 }
 
 # Other likelihoods have the same reduced form given latent variables, a weight
@@ -99,7 +118,7 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
   trials <- as.double(trials)
   random <- .gaussian_random(random, n)
   built <- .Call(C_bt_latent_rows, X, match(family, .latent_families), y, .gaussian_vector(offset, n, "offset"), trials,
-                 unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), as.double(max_work))
+                 unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), unname(.random_size(random, "copies")), as.double(max_work))
   if (is.null(built[[1L]])) .gaussian_work_stop(built[[2L]])
   # Rough latent variables, which the first update replaces
   mean <- y + .5
@@ -107,8 +126,8 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
                   negbinomial = c(mean, mean * log(mean)) / (1 + mean), poisson = c(mean, mean * log(mean) - .5),
                   student = c(rep(1, n), y))
   bt_record("bt_latent_gaussian", list(rows = built[[1L]], output = built[[3L]], family = family, start = start, work = built[[2L]],
-    n = n, columns = ncol(X), design = .design_identity(design), weighted = any(trials != trials[1L]), size = vapply(random, function(term) ncol(term$Z), 0L),
-    groups = vapply(random, function(term) max(term$group), 0L)))
+    n = n, columns = ncol(X), design = .design_identity(design), weighted = any(trials != trials[1L]), size = .random_size(random, "size"),
+    groups = .random_size(random, "groups")))
 }
 
 .gaussian_work_stop <- function(work) {
@@ -122,7 +141,7 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
 # ('effects') and brings the statements and data of its observations given
 # these effects ('replay', 'replay_data') for the calculations after a fit.
 # Two families have a 'shape', a positive parameter or number.
-.gaussian_code <- function(binding, contributions, auxiliary = NULL, design = NULL) {
+.gaussian_code <- function(binding, contributions, auxiliary = NULL, design = NULL, priors = NULL) {
   gaussian <- if (is.list(binding)) binding$likelihood
   latent <- .latent_check(gaussian)
   family <- if (latent) gaussian$family else "gaussian"
@@ -132,22 +151,12 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
     .model_stop(paste0("Bind this likelihood by ", paste0("'", c("likelihood", "coefficients", "loadings", fields), "'", collapse = ", "), "."))
   }
   if (!latent) .gaussian_check(gaussian)
-  expressions <- function(x, count, label) {
-    if (!is.character(x) || length(x) != count || anyNA(x) || any(!nzchar(x))) .model_stop(paste("Supply", label))
-    unname(x)
-  }
   if (!identical(gaussian$design, .design_identity(design))) .model_stop("Build the likelihood and the regression from the same design.")
   if (!is.null(binding$coefficients)) contributions <- binding$coefficients
-  contributions <- expressions(contributions, gaussian$columns, "one coefficient per design column.")
-  sd <- expressions(if (!"sd" %in% fields) "1" else if (is.null(binding$sd)) "sigma" else binding$sd, 1L, "the name of the residual SD.")
-  loadings <- binding$loadings
-  if (length(loadings) != length(gaussian$size) || !setequal(names(loadings), names(gaussian$size)) ||
-      !all(vapply(names(gaussian$size), function(id) {
-        is.matrix(loadings[[id]]) && identical(unname(dim(loadings[[id]])), rep(gaussian$size[[id]], 2L))
-      }, NA))) .model_stop("Supply one square matrix of loadings per random term.")
-  loadings <- unlist(lapply(loadings[names(gaussian$size)], function(L) L[lower.tri(L, diag = TRUE)]), use.names = FALSE)
-  loadings <- if (!length(loadings)) "0" else
-    expressions(loadings, sum(gaussian$size * (gaussian$size + 1L) / 2L), "one expression per loading.")
+  contributions <- .code_expressions(contributions, gaussian$columns, "one coefficient per design column.")
+  sd <- .code_expressions(if (!"sd" %in% fields) "1" else if (is.null(binding$sd)) "sigma" else binding$sd, 1L, "the name of the residual SD.")
+  loadings <- unlist(.code_loadings(binding$loadings, gaussian$size), use.names = FALSE)
+  if (!length(loadings)) loadings <- "0"
   terms <- list(sd = sd, coefficients = contributions, size = gaussian$size, loadings = loadings,
                 replaced = !is.null(binding$coefficients), family = family)
   code <- c(sprintf("btBeta[%d] <- %s", seq_along(contributions), contributions),
@@ -159,14 +168,10 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
     if (length(auxiliary)) .model_stop("A Gaussian likelihood integrates every group effect.")
     return(list(code = code, terms = terms, data = list(btPlan = gaussian$plan, btSize = gaussian$output, btZero = 0)))
   }
-  if (!all(vapply(auxiliary, function(law) {
-    isTRUE(law$distribution == "normal" && law$parameters$mean == 0 && law$parameters$sd == 1 && law$lower == -Inf && law$upper == Inf)
-  }, NA))) .model_stop("Integrated group effects need standard normal auxiliary laws. Put scales and correlations into the loadings.")
-  auxiliary <- names(auxiliary)
   count <- sum(gaussian$size * gaussian$groups)
-  if (length(binding$effects) != count || !setequal(binding$effects, auxiliary) || anyDuplicated(binding$effects) ||
-      !is.character(binding$replay) || !length(binding$replay) || !is.list(binding$replay_data)) {
-    .model_stop("Name one auxiliary law per group effect and supply the observations given the effects.")
+  effects <- .integrated_effects(auxiliary, binding$effects, count)
+  if (!is.character(binding$replay) || !length(binding$replay) || !is.list(binding$replay_data)) {
+    .model_stop("Supply the observations given the effects.")
   }
   shape <- if (shaped) binding$shape else 1
   if (length(shape) != 1L || !(.law_scalar(shape) && shape > 0 || is.character(shape) && .valid_ids(shape))) {
@@ -180,8 +185,35 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
             if (count) "btEffect ~ dbteffects(btBeta,btScale,btLoading,btPlan,btIndex)")
   list(code = code, terms = terms, data = c(list(btRows = gaussian$rows, btStart = gaussian$start, btSize = gaussian$output, btZero = 0),
                              if (is.numeric(shape)) list(btShape = shape), if (count) list(btIndex = seq_len(count))),
-       auxiliary = sprintf("btEffect[%d]", match(auxiliary, binding$effects)),
-       replay = binding$replay, replay_data = binding$replay_data)
+       auxiliary = sprintf("btEffect[%d]", match(names(auxiliary), effects)),
+       replay = binding$replay, replay_data = binding$replay_data, complete = FALSE)
+}
+
+.code_expressions <- function(x, count, label) {
+  if (!is.character(x) || length(x) != count || anyNA(x) || any(!nzchar(x))) .model_stop(paste("Supply", label))
+  unname(x)
+}
+
+# The lower triangle of the loadings of every random term, by column
+.code_loadings <- function(loadings, size) {
+  if (length(loadings) != length(size) || !setequal(names(loadings), names(size)) || !all(vapply(names(size), function(id) {
+    is.matrix(loadings[[id]]) && identical(unname(dim(loadings[[id]])), rep(size[[id]], 2L))
+  }, NA))) .model_stop("Supply one square matrix of loadings per random term.")
+  lapply(stats::setNames(nm = names(size)), function(id) {
+    L <- loadings[[id]]
+    .code_expressions(L[lower.tri(L, diag = TRUE)], size[[id]] * (size[[id]] + 1L) / 2L, "one expression per loading.")
+  })
+}
+
+# The names of the innovations of all group effects in the order of the plan
+.integrated_effects <- function(auxiliary, effects, count) {
+  if (!all(vapply(auxiliary, function(law) {
+    isTRUE(law$distribution == "normal" && law$parameters$mean == 0 && law$parameters$sd == 1 && law$lower == -Inf && law$upper == Inf)
+  }, NA))) .model_stop("Integrated group effects need standard normal auxiliary laws. Put scales and correlations into the loadings.")
+  if (length(effects) != count || !setequal(effects, names(auxiliary)) || anyDuplicated(effects)) {
+    .model_stop("Name one auxiliary law per group effect.")
+  }
+  effects
 }
 
 .latent_check <- function(likelihood) {

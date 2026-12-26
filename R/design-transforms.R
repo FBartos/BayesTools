@@ -10,15 +10,18 @@
   "pmin", "pmax", "cut")
 .transform_summaries <- c("mean", "median", "sd", "min", "max", "quantile")
 .transform_vectors <- c("c", "seq")
-.transform_bound <- c("poly", "scale", "factor", "as.factor")
+.transform_splines <- c("ns", "bs")
+.transform_bound <- c("poly", .transform_splines, "scale", "factor", "as.factor")
 # Names with these values, unless the data have such a column
 .transform_constants <- list(pi = pi, T = TRUE, F = FALSE)
 
 .transform_functions <- function() {
   names <- c(.transform_rows, .transform_summaries, .transform_vectors, .transform_bound, "polym")
   in_stats <- names %in% getNamespaceExports("stats")
-  out <- lapply(seq_along(names), function(i) get(names[i], envir = if (in_stats[i]) asNamespace("stats") else baseenv()))
-  list2env(c(stats::setNames(out, names), typed = .transform_typed), parent = emptyenv())
+  out <- lapply(seq_along(names), function(i) {
+    get(names[i], envir = if (names[i] %in% .transform_splines) asNamespace("splines") else if (in_stats[i]) asNamespace("stats") else baseenv())
+  })
+  list2env(c(stats::setNames(out, names), typed = .transform_typed, smooth_part = .smooth_part), parent = emptyenv())
 }
 
 # ifelse() has the type of the branches that the rows select. Its values take
@@ -51,7 +54,7 @@
     }
     if (!is.call(node)) return(invisible())
     name <- if (is.symbol(node[[1L]])) as.character(node[[1L]]) else deparse1(node[[1L]])
-    if (!name %in% c(.transform_rows, .transform_summaries, .transform_vectors, .transform_bound)) {
+    if (!name %in% c(.transform_rows, .transform_summaries, .transform_vectors, .transform_bound, .transform_smooths, "s")) {
       .design_stop(paste0("The function '", name, "' in '", label, "' is not available in a formula. Add its values as a column of the data."),
                    "BayesTools_design_function")
     }
@@ -88,6 +91,10 @@
     }
     if (!is.call(node)) return(list(call = node, rows = FALSE))
     name <- as.character(node[[1L]])
+    if (name == "s" || name %in% .transform_smooths) {
+      if (!top || name == "s") .transform_stop(label, "s() is a term of its own.")
+      return(list(call = .smooth_bind(node, label, visit, evaluate), rows = TRUE))
+    }
     if (name == "scale") node <- .transform_arguments(node, base::scale, c("x", "center", "scale"), label)
     if (name %in% c("factor", "as.factor")) {
       node <- .transform_arguments(node, get(name, baseenv()), c("x", "levels", "labels"), label)
@@ -102,6 +109,10 @@
       node <- .transform_arguments(node, stats::poly, c("", "x", "degree", "raw"), label)
       names(node)[names(node) == "x"] <- ""
     }
+    if (name %in% .transform_splines) {
+      if (!top) .transform_stop(label, name, "() is a term of its own.")
+      node <- .transform_arguments(node, if (name == "bs") splines::bs else splines::ns, c("x", "df", "knots", if (name == "bs") "degree", "intercept", "Boundary.knots"), label)
+    }
     parts <- lapply(as.list(node)[-1L], visit)
     rows <- vapply(parts, `[[`, NA, "rows")
     node <- as.call(c(node[[1L]], lapply(parts, `[[`, "call")))
@@ -110,10 +121,15 @@
     }
     if (name %in% .transform_summaries) return(list(call = unname(evaluate(node)), rows = FALSE))
     if (!any(rows)) return(list(call = evaluate(node), rows = FALSE))
-    if (name %in% .transform_bound && !rows[1L] || name == "cut" && !rows[["x"]]) .transform_stop(label, "Supply a predictor as the first argument of ", name, "().")
+    named <- c("cut", .transform_splines)
+    if (name %in% setdiff(.transform_bound, named) && !rows[1L] || name %in% named && !rows[["x"]]) .transform_stop(label, "Supply a predictor as the first argument of ", name, "().")
     vectors <- rep(FALSE, length(parts))
     if (name %in% c("factor", "as.factor", "cut")) vectors <- names(parts) %in% c("levels", "labels", "breaks")
     if (any(rows[vectors])) .transform_stop(label, "Use constant levels, labels and breaks.")
+    if (name %in% .transform_splines) {
+      if (any(rows[names(parts) != "x"])) .transform_stop(label, "Use constant arguments of ", name, "() besides its predictor.")
+      vectors <- names(parts) %in% c("knots", "Boundary.knots")
+    }
     # These functions read only the first value of these arguments.
     first <- names(parts) %in% c("lower.tail", "log.p")
     if (any(rows[first])) .transform_stop(label, "Use a constant lower.tail and log.p.")
@@ -130,6 +146,10 @@
       # poly() reads a second predictor with one row as the degree.
       if (sum(rows) > 1L) node[[1L]] <- quote(polym)
       node$coefs <- attr(evaluate(node), "coefs", exact = TRUE)
+    } else if (name %in% .transform_splines) {
+      # the knots of the training data
+      basis <- attributes(evaluate(node))[c("knots", "Boundary.knots", "intercept", if (name == "bs") "degree")]
+      node <- as.call(c(node[[1L]], node$x, lapply(basis, unname)))
     } else if (name == "scale") {
       value <- evaluate(node)
       center <- attr(value, "scaled:center", exact = TRUE)

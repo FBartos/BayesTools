@@ -16,14 +16,15 @@ namespace reduced {
 // The rows of a weighted likelihood, stored with the plan whose numbers
 // they determine. Read-only view of one JAGS constant:
 //   header, plan, X by rows, y, offset, trials, and for each term its axes,
-//   number of groups, first innovation, rows of Z, group and first position
+//   number of groups, first innovation, copies, rows of Z, group and first position
 //   of each row, and for each earlier or equal term the block of S.
 constexpr std::size_t kRows = 7;
 
 enum class Family { kLogit = 1, kProbit, kNegBinomial, kPoisson, kStudent };
 
 struct RowTerm {
-  std::size_t axes, groups, first;
+  std::size_t axes, groups, first, copies;
+  std::size_t loads() const { return axes/copies*(axes/copies + 1)/2; }
   const double *Z, *group, *start;
   std::vector<const double*> cell;   // -(x + 1) for a transposed block
 };
@@ -54,8 +55,8 @@ struct Rows {
     plan = take(length); X = take(n*p); y = take(n); offset = take(n); trials = take(n);
     for (std::size_t b = 0; b < Plan::at(v, 4); ++b) {
       RowTerm t;
-      const double* h = take(3);
-      t.axes = Plan::at(h, 0); t.groups = Plan::at(h, 1); t.first = Plan::at(h, 2);
+      const double* h = take(4);
+      t.axes = Plan::at(h, 0); t.groups = Plan::at(h, 1); t.first = Plan::at(h, 2); t.copies = Plan::at(h, 3);
       t.Z = take(n*t.axes); t.group = take(n); t.start = take(n);
       for (std::size_t a = 0; a <= b; ++a) t.cell.push_back(take(n));
       terms.push_back(std::move(t));
@@ -84,7 +85,7 @@ inline std::vector<double> weighted_rows(Built& built, std::size_t n, std::size_
   for (std::size_t b = 0; b < terms.size(); ++b) {
     const Term& t = terms[b];
     first.push_back(node);
-    v.insert(v.end(), {count(t.axes), count(t.groups), count(innovation)});
+    v.insert(v.end(), {count(t.axes), count(t.groups), count(innovation), count(t.copies)});
     for (std::size_t i = 0; i < n; ++i) for (std::size_t j = 0; j < t.axes; ++j) v.push_back(t.Z[i + n*j]);
     for (std::size_t i = 0; i < n; ++i) v.push_back(t.group[i] - 1.0);
     for (std::size_t i = 0; i < n; ++i) v.push_back(count(built.start[built.rank[node + t.group[i] - 1]]));
@@ -136,11 +137,11 @@ inline void weigh(const Rows& d, const double* linear, const double* w, double* 
         const double *y = other.Z + i*other.axes, at = own.cell[a][i];
         if (at >= 0.0) {
           double* s = S + static_cast<std::size_t>(at);
-          for (std::size_t l = 0; l < other.axes; ++l) for (std::size_t h = 0; h < own.axes; ++h)
+          for (std::size_t l = 0; l < other.axes; ++l) if (y[l] != 0.) for (std::size_t h = 0; h < own.axes; ++h)
             s[h + own.axes*l] += w[i]*z[h]*y[l];
         } else {
           double* s = S + static_cast<std::size_t>(-at - 1.0);
-          for (std::size_t h = 0; h < own.axes; ++h) for (std::size_t l = 0; l < other.axes; ++l)
+          for (std::size_t h = 0; h < own.axes; ++h) if (z[h] != 0.) for (std::size_t l = 0; l < other.axes; ++l)
             s[l + other.axes*h] += w[i]*z[h]*y[l];
         }
       }

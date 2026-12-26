@@ -11,7 +11,11 @@ transform_formulas <- list(
   ~ pmax(x - 1, 0) + x, ~ factor(k) * z, ~ factor(k, labels = c("low", "mid", "high")),
   ~ cut(x, c(0, .5, 1, Inf)), ~ cut(x, quantile(x, c(0, .5, 1)), include.lowest = TRUE), ~ (x > 1) * z,
   ~ I(f == "a") + z, ~ ifelse(x > 1, "hi", "lo"), ~ . + log(x), ~ poly(degree = 2, x = x), ~ I(x^2L) + poly(z, 2L),
-  ~ cut(x, breaks = c(0L, 1L, 10L)), ~ . - z + log(x), ~ poly(x, 2, raw = T), ~ factor(labels = c("low", "mid", "high"), x = k))
+  ~ cut(x, breaks = c(0L, 1L, 10L)), ~ . - z + log(x), ~ poly(x, 2, raw = T), ~ factor(labels = c("low", "mid", "high"), x = k),
+  ~ ns(x, 3) * f, ~ bs(x, 5) + z, ~ ns(log(x), df = 1), ~ bs(x, knots = c(.5, 1), degree = 2, Boundary.knots = c(0, 9)), ~ 0 + ns(z, 4, intercept = TRUE))
+# The environment of these formulas
+ns <- splines::ns
+bs <- splines::bs
 
 test_that("transformed predictors have the columns of a model matrix", {
   d <- transform_data()
@@ -41,6 +45,13 @@ test_that("new rows use the transformation of the training data", {
   fit <- stats::lm(z ~ poly(x, 2) * f + log(x), d)
   design <- bt_design(~ poly(x, 2) * f + log(x), d, scale = FALSE, contrast = "treatment", formula_parsing = "R")
   expect_equal(drop(unname(bt_design_at(design, new) %*% stats::coef(fit))), unname(stats::predict(fit, new)), tolerance = 1e-8)
+  # also beyond the training data, where a natural spline is linear
+  fit <- stats::lm(z ~ ns(x, 3) + bs(t, 4), d)
+  design <- bt_design(~ ns(x, 3) + bs(t, 4), d, scale = FALSE)
+  new$x[1L] <- 2 * max(d$x)
+  expect_equal(drop(unname(bt_design_at(design, new) %*% stats::coef(fit))), unname(stats::predict(fit, new)), tolerance = 1e-8)
+  expect_identical(design$terms, rep(c("intercept", "ns(x, 3)", "bs(t, 4)"), c(1, 3, 4)))
+  expect_identical(design$numeric[[1L]], paste0("ns(x, 3)", 1:3))
 })
 
 test_that("each column of a transformed predictor is standardized", {
@@ -111,11 +122,12 @@ test_that("reference grids vary the data columns", {
 test_that("unsupported calls and values are refused", {
   d <- transform_data()
   p <- 2
-  for (formula in list(~ s(x), ~ stats::poly(x, 2), ~ (1 | f), ~ I(system("echo")))) {
+  for (formula in list(~ te(x), ~ splines::ns(x, 2), ~ stats::poly(x, 2), ~ (1 | f), ~ I(system("echo")))) {
     expect_error(bt_design(formula, d), "not available in a formula", class = "BayesTools_design_function")
   }
   for (formula in list(~ log(z - 10), ~ I(x^p), ~ I(c(1, 2) * x), ~ cut(x, 3), ~ cut(x, c(.5, 1)), ~ I(poly(x, 2)^2), ~ offset(x),
-                       ~ I(2), ~ mean(x), ~ poly(x, 50), ~ log(f), ~ poly(x, 2, simple = TRUE), ~ log(x, ))) {
+                       ~ I(2), ~ mean(x), ~ poly(x, 50), ~ log(f), ~ poly(x, 2, simple = TRUE), ~ log(x, ),
+                       ~ I(ns(x, 2)), ~ ns(f, 2), ~ ns(x, z), ~ ns(3, x), ~ bs(x, 5, derivs = 1))) {
     expect_error(bt_design(formula, d), class = "BayesTools_design_error", label = format(formula))
   }
   expect_error(bt_design(~ log(z - 3), d), "no finite value in [0-9]+ of 40 rows", class = "BayesTools_design_input")
@@ -231,6 +243,7 @@ test_that("ordered effects and level draws keep the columns of a polynomial apar
                 burnin = 100, adapt = 100, seed = 1, silent = TRUE)
   levels <- bt_structured_draws(fit, term, "levels")
   draws <- bt_structured_draws(fit, term)
+  expect_true(all(bt_structured_draws(fit, term, "sd") == 1))
   expect_identical(ncol(levels), 2L * nlevels(d$f))
   expect_equal(max(abs(levels[, 2:3] - draws[, design$columns[colnames(draws), 2L] == 1L][, 1:2])), 0)
 })

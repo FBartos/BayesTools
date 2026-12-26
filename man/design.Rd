@@ -5,6 +5,7 @@
 \alias{bt_basis}
 \alias{bt_original_design}
 \alias{bt_formula_axes}
+\alias{bt_expand_smooths}
 \alias{bt_match_terms}
 \alias{bt_term_id}
 \alias{bt_term_label}
@@ -31,6 +32,7 @@ bt_basis(design)
 bt_original_design(design, data)
 
 bt_formula_axes(formula, data = NULL, columns = names(data))
+bt_expand_smooths(formula)
 
 bt_match_terms(terms, known)
 
@@ -98,6 +100,17 @@ factor levels.}
 \item{contrasts}{Logical. When \code{FALSE}, return the identity indicator matrix.}
 }
 \details{
+A penalized spline \code{s(x)} of the package \pkg{mgcv}, with optional
+constants \code{k}, \code{bs} and \code{m}, stands for two terms.
+\code{linear(s(x))} is the part of the spline without a penalty, by default a
+straight line, and \code{smooth(s(x))} the deviation from it. Its columns are
+scaled so that the penalty is the sum of the squared coefficients. A sample of
+normal coefficients with one standard deviation,
+\code{prior_regularized("ridge", scale)}, is thus the prior of the smooth
+as a mixed model. Its columns are not standardized. A formula can also have one of the parts, as
+\code{x + smooth(s(x))}. \code{bt_expand_smooths()} writes both parts of
+every \code{s()} in a formula.
+
 The design uses declared contrasts throughout. Omitting an intercept or a
 main effect leaves the coding of a factor unchanged. The mean-difference
 coding divides an orthonormal Helmert basis by \eqn{\sqrt{1-1/k}} for
@@ -115,7 +128,8 @@ A predictor can be a call to the arithmetic and comparison operators,
 hyperbolic functions, \code{plogis()}, \code{qlogis()}, \code{pnorm()},
 \code{qnorm()}, \code{pmin()}, \code{pmax()}, \code{ifelse()},
 \code{cut()} with break points, \code{factor()}, \code{as.factor()},
-\code{scale()} and \code{poly()}. The calls read data columns, constants and,
+\code{scale()}, \code{poly()}, and \code{ns()} and \code{bs()} of the
+\pkg{splines} package. The calls read data columns, constants and,
 unless the data have a column of this name, \code{pi}, \code{T} and \code{F}. They do not read
 variables of the calling environment. As in \code{\link[stats]{lm}}, use
 \code{I(x^2)} for a power, because \code{x^2} equals \code{x} in a formula.
@@ -124,14 +138,15 @@ Compute other functions in the data before building the design.
 Each distinct call is a predictor of its own. It is evaluated on the
 original values, and its result is then centered and scaled like a data
 column. All quantities that depend on more than one row keep their training
-values for new data: the types and levels of the columns, the coefficients of \code{poly()}, the center and scale
+values for new data: the types and levels of the columns, the coefficients of \code{poly()}, the knots of \code{ns()} and \code{bs()}, the center and scale
 of \code{scale()}, the levels of \code{factor()} and the values of
 \code{mean()}, \code{median()}, \code{sd()}, \code{min()}, \code{max()} and
 \code{quantile()}. A call without a finite value in any row is refused.
 
 \code{poly(x, k)} is one term with \code{k} coefficients, which share a prior
-declaration and a gate. Each of its columns is centered and scaled.
-\code{poly()} ignores \code{weights}, as in \code{\link[stats]{lm}}. With an
+declaration and a gate. Each of its columns is centered and scaled. So are
+the splines \code{ns(x, k)} and \code{bs(x, k)}, without the prefix
+\code{splines::}. These functions ignore \code{weights}, as in \code{\link[stats]{lm}}. With an
 intercept, the columns of \code{poly(x, 2)} span those of \code{x + I(x^2)}, but do not
 depend on the origin of \code{x}. \code{I((x - mean(x))^2)} is a centered
 square.

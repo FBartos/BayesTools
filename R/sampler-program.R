@@ -162,8 +162,10 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       }
     }
     if (identical(group$method, "GaussianReduced")) {
-      if (!is.list(reduced) || !identical(reduced, do.call(bt_gaussian_sampler, c(list(model), reduced$call))) ||
-          !identical(group$nodes, reduced$nodes)) .model_stop("Rebuild the declaration of the joint sampler from this model.")
+      own <- .declared_sampler(reduced, group$nodes)
+      if (is.null(own) || !identical(own, do.call(bt_gaussian_sampler, c(list(model), own$call)))) {
+        .model_stop("Rebuild the declaration of the joint sampler from this model.")
+      }
     }
     if (identical(group$method, "GaussianJoint")) {
       if (!is.list(gaussian) || !is.matrix(model$data$X) ||
@@ -313,7 +315,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       prior_probs = as.numeric(group_prior_probs),
       entries = group_entries,
       gaussian = gauss_spec,
-      reduced = if (identical(group$method, "GaussianReduced")) reduced$plan
+      reduced = if (identical(group$method, "GaussianReduced")) .declared_sampler(reduced, group$nodes)$plan
     )
   }
 
@@ -326,6 +328,13 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     groups = plan_groups
   )
   bt_record("bt_model", fields)
+}
+
+# One joint sampler, or a list with one for each predictor
+.sampler_list <- function(reduced) if (is.null(reduced) || is.character(reduced$nodes)) list(reduced) else reduced
+.declared_sampler <- function(reduced, nodes) {
+  own <- Filter(function(x) identical(x$nodes, nodes), .sampler_list(reduced))
+  if (length(own)) own[[1L]]
 }
 
 .bind_samplers <- function(model, control) {
@@ -366,7 +375,8 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   }
   orbit <- control$orbit
   reduced <- control$gaussian
-  if (!is.null(orbit) && !is.null(reduced$call$budget)) .model_stop("Supply one sampler of the R-squared budget.")
+  if (!is.null(reduced) && !is.list(reduced)) .model_stop("Supply a declared joint sampler.")
+  if (!is.null(orbit) && any(vapply(.sampler_list(reduced), function(x) !is.null(x$call$budget), NA))) .model_stop("Supply one sampler of the R-squared budget.")
   if (!is.null(orbit)) {
     if (!is.list(orbit) || !length(orbit$amounts)) .model_stop("Supply a declared R-squared budget.")
     nodes <- unname(model$bindings[c(orbit$r2, orbit$amounts)])
@@ -375,12 +385,12 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     }
     add("R2Orbit", nodes)
   }
-  if (!is.null(reduced)) {
-    if (!is.list(reduced) || !is.character(reduced$nodes)) .model_stop("Supply a declared joint sampler.")
-    for (node in setdiff(reduced$nodes, names(sites))) {
+  for (own in if (!is.null(reduced)) .sampler_list(reduced)) {
+    if (!is.list(own) || !is.character(own$nodes)) .model_stop("Supply a declared joint sampler.")
+    for (node in setdiff(own$nodes, names(sites))) {
       sites[[node]] <- list(id = node, node = node, role = "parameter", scale = 1, term = node)
     }
-    add("GaussianReduced", reduced$nodes)
+    add("GaussianReduced", own$nodes)
   }
   claimed <- unlist(lapply(groups, function(g) g$nodes), use.names = FALSE)
   remaining <- sites[setdiff(names(sites), claimed)]

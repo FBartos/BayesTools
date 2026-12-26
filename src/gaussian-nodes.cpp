@@ -22,6 +22,7 @@
 #include "group_quadrature.h"
 #include "latent_shape.h"
 #include "normal_sweep.h"
+#include "row_nodes.h"
 
 #include <distribution/ScalarDist.h>
 #include <distribution/VectorDist.h>
@@ -53,6 +54,17 @@ using bt::reduced::Plan;
 bool finite(const double* x, unsigned long n) {
   return std::all_of(x, x + n, [](double v) { return std::isfinite(v); });
 }
+
+// One element of a vector. Without a node for each element, the vector can be
+// a table of all configurations of the gates.
+class Element final : public jags::VectorFunction {
+public:
+  Element() : VectorFunction("btelement", 2) {}
+  bool checkParameterLength(const Lengths& len) const override { return len[0] > 0 && len[1] == 1; }
+  bool checkParameterValue(const Args& arg, const Lengths& len) const override { return arg[1][0] >= 1. && arg[1][0] <= static_cast<double>(len[0]); }
+  unsigned long length(const Lengths&, const Args&) const override { return 1; }
+  void evaluate(double* value, const Args& arg, const Lengths&) const override { *value = arg[0][static_cast<std::size_t>(arg[1][0] - 1.)]; }
+};
 
 class Reduce final : public jags::VectorFunction {
 public:
@@ -270,12 +282,16 @@ public:
 class BayesToolsModule final : public jags::Module {
 public:
   BayesToolsModule() : jags::Module("BayesTools") {
+    insert(new Element);
     insert(new Reduce);
     insert(new Reduced);
     insert(new Gram);
     insert(new Weigh);
     insert(new Latent);
     insert(new Effects);
+    insert(new bt::rows::Predict);
+    insert(new bt::rows::Density);
+    insert(new bt::rows::Normals);
     insert(new BetaLogit);
     insert(new LatentFactory);
   }
@@ -301,15 +317,18 @@ SEXP guarded(Body&& body) {
   Rf_error("%s", message);
 }
 
-std::vector<bt::reduced::Term> read_terms(SEXP Zs, SEXP groups, std::size_t n) {
+std::vector<bt::reduced::Term> read_terms(SEXP Zs, SEXP groups, SEXP copies, std::size_t n) {
+  if (TYPEOF(copies) != INTSXP || Rf_length(copies) != Rf_length(Zs)) throw std::domain_error("Invalid copies of a random term.");
   std::vector<bt::reduced::Term> terms;
   for (int b = 0; b < Rf_length(Zs); ++b) {
     SEXP Z = VECTOR_ELT(Zs, b), g = VECTOR_ELT(groups, b);
     if (!Rf_isMatrix(Z) || TYPEOF(Z) != REALSXP || TYPEOF(g) != INTSXP ||
         static_cast<std::size_t>(Rf_nrows(Z)) != n || static_cast<std::size_t>(Rf_length(g)) != n)
       throw std::domain_error("Every random term needs one design row and group per observation.");
-    const int count = *std::max_element(INTEGER(g), INTEGER(g) + n);
-    terms.push_back({REAL(Z), INTEGER(g), static_cast<std::size_t>(Rf_ncols(Z)), static_cast<std::size_t>(count)});
+    const int count = *std::max_element(INTEGER(g), INTEGER(g) + n), own = INTEGER(copies)[b];
+    if (own < 1 || Rf_ncols(Z) % own || (own > 1 && count > 1)) throw std::domain_error("Invalid copies of a random term.");
+    terms.push_back({REAL(Z), INTEGER(g), static_cast<std::size_t>(Rf_ncols(Z)), static_cast<std::size_t>(count),
+                     static_cast<std::size_t>(own)});
   }
   return terms;
 }
@@ -319,14 +338,14 @@ std::vector<bt::reduced::Term> read_terms(SEXP Zs, SEXP groups, std::size_t n) {
 // Zs: weighted designs, groups: integer rows, sizes: groups per term. 'tail'
 // holds the whitened residual and the orthonormal basis of the predictors.
 extern "C" SEXP bt_gaussian_plan(SEXP R_x, SEXP qy, SEXP rss, SEXP log_weight, SEXP tail, SEXP Zs, SEXP groups,
-                                 SEXP limit) {
+                                 SEXP copies, SEXP limit) {
   if (!Rf_isMatrix(R_x) || !Rf_isMatrix(tail) || TYPEOF(Zs) != VECSXP || TYPEOF(groups) != VECSXP ||
       Rf_length(Zs) != Rf_length(groups)) Rf_error("Invalid Gaussian reduction input.");
   SEXP out = PROTECT(Rf_allocVector(VECSXP, 2));
   double work = 0.0;
   guarded([&]() -> SEXP {
     const std::size_t n = Rf_nrows(tail);
-    const auto terms = read_terms(Zs, groups, n);
+    const auto terms = read_terms(Zs, groups, copies, n);
     auto built = bt::reduced::build(n, Rf_nrows(R_x), Rf_ncols(R_x), REAL(R_x), REAL(qy), Rf_asReal(rss),
                                     Rf_asReal(log_weight), REAL(tail), terms, Rf_asReal(limit));
     work = built.work;
@@ -569,7 +588,8 @@ extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multip
 }
 
 // Rows of a likelihood with latent variables and the initial plan.
-extern "C" SEXP bt_latent_rows(SEXP X, SEXP family, SEXP y, SEXP offset, SEXP trials, SEXP Zs, SEXP groups, SEXP limit) {
+extern "C" SEXP bt_latent_rows(SEXP X, SEXP family, SEXP y, SEXP offset, SEXP trials, SEXP Zs, SEXP groups, SEXP copies,
+                               SEXP limit) {
   if (!Rf_isMatrix(X) || TYPEOF(X) != REALSXP || TYPEOF(y) != REALSXP || TYPEOF(offset) != REALSXP ||
       TYPEOF(trials) != REALSXP || TYPEOF(Zs) != VECSXP || TYPEOF(groups) != VECSXP || Rf_length(Zs) != Rf_length(groups) ||
       Rf_length(y) != Rf_nrows(X) || Rf_length(offset) != Rf_nrows(X) || Rf_length(trials) != Rf_nrows(X))
@@ -578,7 +598,7 @@ extern "C" SEXP bt_latent_rows(SEXP X, SEXP family, SEXP y, SEXP offset, SEXP tr
   double work = 0.0;
   guarded([&]() -> SEXP {
     const std::size_t n = Rf_nrows(X), p = Rf_ncols(X);
-    const auto terms = read_terms(Zs, groups, n);
+    const auto terms = read_terms(Zs, groups, copies, n);
     std::vector<double> R(p*p, 0.0), qy(p, 0.0), tail(n*(p + 1), 0.0);
     for (std::size_t j = 0; j < p; ++j) R[j*(p + 1)] = 1.0;
     auto built = bt::reduced::build(n, p, p, R.data(), qy.data(), 0.0, 0.0, tail.data(), terms, Rf_asReal(limit));
