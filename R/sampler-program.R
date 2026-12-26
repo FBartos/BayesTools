@@ -236,7 +236,11 @@
     block$covariance <- vapply(as.character(block$covariance), node, "", USE.NAMES = FALSE)
     .effect_block(block, X, gate, controlled)
   })
-  list(coefficients = vapply(ids, node, "", USE.NAMES = FALSE), gates = as.character(gates), scale = scale, blocks = blocks)
+  moving <- vapply(blocks, function(block) {
+    length(block$units) || length(block$covariance) || (!is.null(scale) && block$leaf >= 0L)
+  }, TRUE)
+  if (!any(moving)) return(NULL)
+  list(coefficients = vapply(ids, node, "", USE.NAMES = FALSE), gates = as.character(gates), scale = scale, blocks = blocks[moving])
 }
 
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,

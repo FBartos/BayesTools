@@ -134,6 +134,7 @@ class EffectMoves {
   std::vector<Views> views_;
   std::vector<std::vector<Vec>> widths_;  // chain, block, variance and covariance parameters
   std::vector<int> steps_;
+  std::vector<std::vector<int>> checks_;  // chain, block
 
   static void need_normal(const StochasticNode* node, bool standard) {
     const bool normal = node->length() == 1 && !jags::isBounded(node) && node->distribution()->name() == "dnorm" &&
@@ -160,15 +161,11 @@ class EffectMoves {
   static void check(const std::vector<Vec>& before, const GraphView& view, unsigned int chain) {
     const std::vector<Vec> after = data_parents(view, chain);
     for (std::size_t k = 0; k < after.size(); ++k) {
-      double size = 0.0, change = 0.0;
+      double size = 0.0;
+      for (double a : before[k]) if (std::isfinite(a)) size = std::max(size, std::abs(a));
       for (std::size_t i = 0; i < after[k].size(); ++i) {
         const double a = before[k][i], b = after[k][i];
-        if (a == b) continue;
-        size = std::max(size, std::abs(a));
-        change = std::max(change, std::abs(b - a));
-      }
-      for (double a : before[k]) if (std::isfinite(a)) size = std::max(size, std::abs(a));
-      if (!(change <= 1e-4*size + 1e-12)) {
+        if (a == b || std::abs(b - a) <= 1e-4*size + 1e-12) continue;
         throw std::runtime_error("A joint move of random effects changed the likelihood. Its declaration does not match the model");
       }
     }
@@ -191,10 +188,9 @@ class EffectMoves {
   // effects have moved into the random effects entirely (C is the identity).
   // The precision of d is H'H + C'PC. Its factor comes from an orthogonal
   // reduction of the stacked H and P^1/2 C, which can be nearly collinear.
-  void translate(const EffectBlock& block, const Views& own, unsigned int chain, RNG& rng) const {
+  void translate(const EffectBlock& block, const Views& own, const std::vector<Loading>& A, unsigned int chain,
+                 RNG& rng) const {
     const std::size_t p = block.size, K = block.innovations.size(), J = plan_.coefficients.size();
-    std::vector<Loading> A;
-    if (!loadings(block, chain, A)) return;
     Vec x(J + K + plan_.gates.size()), v(p);
     own.effects->getValue(x, chain);
     double* z = &x[J];
@@ -316,8 +312,8 @@ class EffectMoves {
       out -= 0.5*static_cast<double>(rank)*step + 0.5*length*std::exp(-step);
       return std::isnan(out) ? -inf : out;
     };
-    if (!std::isfinite(density(0.0))) return;
     const double step = slice(density, 0.0, width, rng);
+    if (step == 0.0) return;
     if (adapt) width += (std::max(3.0*std::abs(step), 1e-3) - width)/std::min(100, steps_[chain] + 5);
     density(step);
     std::copy(y.begin(), y.end(), x.begin());
@@ -333,7 +329,8 @@ class EffectMoves {
     Vec x(T + K), u(K), work(p);
     own.covariance->getValue(x, chain);
     for (std::size_t g = 0; g < block.groups; ++g) A[g].apply(&x[T + g*p], &u[g*p]);
-    for (int round = 0; round < 2; ++round) for (std::size_t j = 0; j < T; ++j) {
+    for (std::size_t k = 0; k < (T > 1 ? 2*T : 1); ++k) {
+      const std::size_t j = k % T;
       const double old = x[j];
       auto density = [&](double value) {
         double out = prior_density(block.covariance[j], value, chain);
@@ -417,14 +414,19 @@ public:
     }
     for (unsigned int c = 0; c < nchain; ++c) {
       widths_.emplace_back();
+      checks_.emplace_back(plan_.blocks.size(), 0);
       for (const EffectBlock& block : plan_.blocks) widths_.back().emplace_back(1 + block.covariance.size(), 0.5);
     }
   }
 
   void update(unsigned int chain, RNG& rng, bool adapt) {
-    const bool checked = ++steps_[chain] <= 20;
+    ++steps_[chain];
+    std::vector<Loading> A;
     for (std::size_t b = 0; b < plan_.blocks.size(); ++b) {
       const EffectBlock& block = plan_.blocks[b];
+      if (!loadings(block, chain, A)) continue;
+      const bool checked = checks_[chain][b] < 20;
+      if (checked) ++checks_[chain][b];
       const Views& own = views_[b];
       auto run = [&](const GraphView* view, const std::function<void()>& move) {
         if (!view) return;
@@ -433,7 +435,7 @@ public:
         move();
         if (checked) check(before, *view, chain);
       };
-      run(own.effects.get(), [&] { translate(block, own, chain, rng); });
+      run(own.effects.get(), [&] { translate(block, own, A, chain, rng); });
       run(own.scale.get(), [&] { rescale(block, own, chain, rng, widths_[chain][b][0], adapt); });
       run(own.covariance.get(), [&] { covariance(block, own, chain, rng, widths_[chain][b], adapt); });
     }
