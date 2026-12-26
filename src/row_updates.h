@@ -76,12 +76,22 @@ private:
 // the mean slope and the mean curvature over the predictors of a window of the
 // adaptation. The curvature is at least the squared slope: the maximum of the
 // function then exceeds its value at the mean predictor by one half at most.
+// Both agree on average over the rows of a model that fits. If a few rows have
+// large slopes, as outliers do, their squares are reduced to this average, so
+// that they do not concentrate the proposals.
 class Approximation {
   Vec x_, first_, second_;
   long count_ = 0, next_ = 1, fits_ = 0;
 
 public:
   Vec k, w;
+  // Rates of acceptance of the coefficients and of the effects of each group
+  // during the adaptation. Where they are low, steps along the exact density
+  // are added to the proposals.
+  static constexpr double kLow = .5;
+  double coefficients = 0.;
+  Vec groups;
+  static void track(double& rate, double accepted) { rate += .05*(accepted - rate); }
 
   bool ready() const { return !w.empty(); }
   void add(const Conditional& target, const Vec& eta) {
@@ -115,9 +125,15 @@ private:
     const double count = static_cast<double>(count_);
     k.resize(x_.size());
     w.resize(x_.size());
+    double curvature = 0., square = 0.;
+    for (std::size_t i = 0; i < x_.size(); ++i) {
+      curvature += std::max(second_[i]/count, 0.);
+      square += (first_[i]/count)*(first_[i]/count);
+    }
+    const double scale = square > curvature ? curvature/square : 1.;
     for (std::size_t i = 0; i < x_.size(); ++i) {
       const double slope = first_[i]/count;
-      w[i] = std::max({second_[i]/count, slope*slope, 1e-8});
+      w[i] = std::max({second_[i]/count, scale*slope*slope, 1e-8});
       k[i] = slope + w[i]*x_[i]/count;
     }
     count_ = 0;
@@ -274,15 +290,20 @@ public:
   }
 
   // Independence proposals of z for one group after the other from the
-  // quadratic rows k x - w x^2/2 given all other effects
+  // quadratic rows k x - w x^2/2 of 'own' given all other effects
   template<class RNG>
-  void update(const std::vector<Vec>& A, const Vec& k, const Vec& w, const Conditional& target, Vec& z, Vec& eta, RNG& rng,
-              double& tried, double& accepted) const {
+  void update(const std::vector<Vec>& A, Approximation& own, const Conditional& target, Vec& z, Vec& eta, RNG& rng, bool adapt) const {
+    const Vec &k = own.k, &w = own.w;
+    std::size_t all = 0;
+    for (const reduced::RowTerm& t : rows_.terms) all += t.groups;
+    own.groups.resize(all, 0.);
+    double* rate = own.groups.data();
     for (std::size_t b = 0; b < terms(); ++b) {
       const reduced::RowTerm& t = rows_.terms[b];
       const std::size_t q = t.axes;
       Vec H, mean(q), next(q), V;
-      for (std::size_t g = 0; g < t.groups; ++g) {
+      for (std::size_t g = 0; g < t.groups; ++g, ++rate) {
+        const bool exact = adapt || *rate < Approximation::kLow;
         const std::size_t first = start_[b][g], count = start_[b][g + 1] - first;
         V.assign(count*q, 0.);
         H.assign(q*q, 0.);
@@ -313,12 +334,53 @@ public:
           for (std::size_t a = 0; a < q; ++a) next[r] += V[r + count*a]*(mean[a] - z[t.first + g + t.groups*a]);
           change += target(i, next[r]) - target(i, eta[i]) - (k[i] - .5*w[i]*(next[r] + eta[i]))*(next[r] - eta[i]);
         }
-        ++tried;
-        accepted += std::min(1., std::exp(change));
-        if (!(std::log(rng.uniform()) < change)) continue;
-        for (std::size_t r = 0; r < count; ++r) eta[order_[b][first + r]] = next[r];
-        for (std::size_t a = 0; a < q; ++a) z[t.first + g + t.groups*a] = mean[a];
+        if (adapt) Approximation::track(*rate, change >= 0. ? 1. : change < 0. ? std::exp(change) : 0.);
+        if (std::log(rng.uniform()) < change) {
+          for (std::size_t r = 0; r < count; ++r) eta[order_[b][first + r]] = next[r];
+          for (std::size_t a = 0; a < q; ++a) z[t.first + g + t.groups*a] = mean[a];
+        }
+        if (exact) elliptical(b, g, V, target, z, eta, rng);
       }
+    }
+  }
+
+  // An elliptical slice step (Murray, Adams and MacKay, 2010) of the
+  // innovations of one group, whose rows have the loadings V
+  template<class RNG>
+  void elliptical(std::size_t b, std::size_t g, const Vec& V, const Conditional& target, Vec& z, Vec& eta, RNG& rng) const {
+    const reduced::RowTerm& t = rows_.terms[b];
+    const std::size_t q = t.axes, first = start_[b][g], count = start_[b][g + 1] - first;
+    Vec from(q), other(q), base(count), own(count, 0.), turn(count, 0.), next(count);
+    double level = -rng.exponential();
+    for (std::size_t a = 0; a < q; ++a) {
+      from[a] = z[t.first + g + t.groups*a];
+      other[a] = rng.normal();
+    }
+    for (std::size_t r = 0; r < count; ++r) {
+      const std::size_t i = order_[b][first + r];
+      for (std::size_t a = 0; a < q; ++a) {
+        own[r] += V[r + count*a]*from[a];
+        turn[r] += V[r + count*a]*other[a];
+      }
+      base[r] = eta[i] - own[r];
+      level += target(i, eta[i]);
+    }
+    if (!(level > -HUGE_VAL)) return;
+    double angle = 2.*3.14159265358979323846*rng.uniform(), lo = angle - 2.*3.14159265358979323846, hi = angle;
+    for (int step = 0; step < 200; ++step) {
+      const double c = std::cos(angle), s = std::sin(angle);
+      double value = 0.;
+      for (std::size_t r = 0; r < count; ++r) {
+        next[r] = base[r] + c*own[r] + s*turn[r];
+        value += target(order_[b][first + r], next[r]);
+      }
+      if (value > level) {
+        for (std::size_t r = 0; r < count; ++r) eta[order_[b][first + r]] = next[r];
+        for (std::size_t a = 0; a < q; ++a) z[t.first + g + t.groups*a] = c*from[a] + s*other[a];
+        return;
+      }
+      (angle < 0. ? lo : hi) = angle;
+      angle = lo + (hi - lo)*rng.uniform();
     }
   }
 

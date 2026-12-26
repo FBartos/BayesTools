@@ -688,6 +688,7 @@ struct ReducedSampler final : jags::Sampler {
       const double change = own.excess(target, next) - own.excess(target, eta);
       ++counts.proposed;
       const bool accept = std::log(rng.uniform()) < change;
+      if (adapt && !all) rows::Approximation::track(own.coefficients, accept);
       if (accept) {
         Vec trial = x;
         if (all) keep_innovations(next_z, trial);
@@ -740,9 +741,12 @@ struct ReducedSampler final : jags::Sampler {
     }
     coefficients_given(effects->terms());
     for (std::size_t b = 0; b < effects->terms(); ++b) if (effects->spans(b)) coefficients_given(b);
+    if (adapt || own.coefficients < rows::Approximation::kLow) {
+      coefficient_slices(chain, rng, target, own.w, x, eta);
+      now = read(chain, x, 1., owned);
+    }
     if (d.K) {
-      double tried = 0., accepted = 0.;
-      effects->update(effects->factors(now.loading), own.k, own.w, target, z, eta, rng, tried, accepted);
+      effects->update(effects->factors(now.loading), own, target, z, eta, rng, adapt);
       keep_innovations(z, x);
       next = eta;
       loading_steps(chain, rng, target, now, z, next);
@@ -757,6 +761,36 @@ struct ReducedSampler final : jags::Sampler {
       gate_proposals(chain, rng, target, x, eta);
     }
     if (adapt) own.add(target, eta);
+  }
+
+  // Slice steps of single coefficients given the innovations. A coefficient is
+  // proportional to its coordinate, with the factor zero if its gate is closed.
+  void coefficient_slices(unsigned int chain, jags::RNG& rng, const rows::Conditional& target, const Vec& w, Vec& x, Vec& eta) {
+    const reduced::Rows& d = *own_rows;
+    Vec beta, next(d.n);
+    budget.beta.read(chain, beta);
+    for (const std::vector<CoefficientRef>* group : {&budget.normal_refs.columns, &budget.direct}) for (const CoefficientRef& own : *group) {
+      double& at = x[own.position];
+      if (at == 0. || beta[own.column] == 0.) continue;
+      const double factor = beta[own.column]/at, before = at;
+      double curvature = 0.;
+      for (std::size_t i = 0; i < d.n; ++i) {
+        const double slope = d.X[i*d.p + own.column]*factor;
+        curvature += w[i]*slope*slope;
+      }
+      const auto move = [&](double value) {
+        for (std::size_t i = 0; i < d.n; ++i) next[i] = eta[i] + d.X[i*d.p + own.column]*factor*(value - before);
+      };
+      at = budget::slice([&](double value) {
+        const double prior = log_density_at(own.position, chain, value);
+        if (!(prior > -budget::kInf)) return -budget::kInf;
+        move(value);
+        return prior + target.sum(next);
+      }, before, curvature > 0. ? 3./std::sqrt(curvature) : 1., rng);
+      move(at);
+      eta.swap(next);
+    }
+    view->setValue(x, chain);
   }
 
   // The SDs and correlations given the innovations and given the effects

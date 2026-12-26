@@ -1,6 +1,6 @@
 # A model with a predictor for the mean and for one other parameter, each with
-# group effects and gates
-rows_case <- function(family, groups = 12L) {
+# group effects and gates. Outliers are responses that the model does not fit.
+rows_case <- function(family, groups = 12L, outliers = FALSE) {
   set.seed(5)
   n <- groups * 5L
   g <- rep(seq_len(groups), each = 5L)
@@ -9,7 +9,7 @@ rows_case <- function(family, groups = 12L) {
   b <- .3 * a + stats::rnorm(groups, 0, .4)
   mean <- .8 + .3 * x + a[g] + b[g] * x
   spread <- stats::rnorm(groups, 0, .35)[g] + .2 * x
-  y <- switch(family, gaussian = mean + exp(spread - .2) * stats::rnorm(n), student = mean + exp(spread - .2) * stats::rt(n, 4),
+  y <- switch(family, gaussian = mean + exp(spread - .2) * if (outliers) stats::rt(n, 1.5) else stats::rnorm(n), student = mean + exp(spread - .2) * stats::rt(n, 4),
               negbinomial = stats::rnbinom(n, mu = exp(mean), size = exp(spread + .7)))
   other <- if (family == "negbinomial") "shape" else "sigma"
   data <- data.frame(x)
@@ -103,8 +103,8 @@ test_that("Gaussian forms of rows have the likelihood as their mean", {
 
 test_that("models with predictors for two parameters reproduce the posterior", {
   skip_if_not_installed("rjags")
-  for (family in c("gaussian", "negbinomial")) {
-    case <- rows_case(family)
+  for (family in c("gaussian", "negbinomial", "outliers")) {
+    case <- if (family == "outliers") rows_case("gaussian", outliers = TRUE) else rows_case(family)
     model <- rows_model(case)
     summaries <- function(fit, gates, names) {
       x <- as.matrix(fit$population)[, names(names)]
