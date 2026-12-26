@@ -320,65 +320,64 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
 # that the prior always includes, and 'base' has the terms that every model
 # includes, whose columns are projected out. The included terms of the same
 # predictors form one group, without the columns of the included terms that
-# read only some of these predictors. 'changed' has the matrices that replace X
-# after changes by rounding errors.
-bt_gate_dilution <- function(X, groups, sources, terms, power, always = character(), base = character(), changed = NULL) {
+# read only some of these predictors.
+bt_gate_dilution <- function(X, groups, sources, terms, power, always = character(), base = character()) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
-  # Factors and numbers are names of terms.
-  groups <- as.character(groups)
-  terms <- as.character(terms)
-  always <- as.character(always)
-  base <- as.character(base)
-  valid <- function(X) is.matrix(X) && is.numeric(X) && nrow(X) > 0L && all(is.finite(X))
-  if (!valid(X) || length(groups) != ncol(X) || anyNA(groups) || !length(terms) ||
+  if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X)) || length(groups) != ncol(X) || !length(terms) ||
       !all(c(terms, always, base) %in% groups) || anyDuplicated(c(terms, always, base))) {
     fail("Assign the columns of a finite matrix to distinct terms.")
   }
   if (!.law_scalar(power) || power < 0) fail("Use a nonnegative power.")
-  # Without other information, each number has its own rounding error.
-  if (is.null(changed)) changed <- lapply(1:4, function(k) X*(1 + .Machine$double.eps*(2*.scattered(length(X), k) - 1)))
-  if (!is.list(changed) || !length(changed) || !all(vapply(changed, function(D) valid(D) && identical(dim(D), dim(X)), NA))) {
-    fail("Supply the changed matrices as a list of finite matrices with the dimensions of X.")
-  }
-  gated <- c(terms, always)
+  gated <- as.character(c(terms, always))
   if (!is.list(sources) || !all(gated %in% names(sources)) || anyDuplicated(names(sources)) ||
       !all(vapply(sources[gated], function(s) is.character(s) && length(s) > 0L && !anyNA(s) && all(nzchar(s)), NA))) {
     fail("Name the source predictors of every term.")
   }
-  # Without the first column of every model, usually the intercept, powers of
-  # values far from zero are less collinear. The changed matrices take the same
-  # steps, so that the changes include the rounding errors of these steps.
-  first <- which(groups %in% base & colSums(X != 0) > 0)[1L]
-  project <- function(X) {
-    if (is.na(first)) return(X)
-    q <- X[, first]/sqrt(sum(X[, first]^2))
-    for (pass in 1:2) X[, -first] <- X[, -first] - q %*% crossprod(q, X[, -first, drop = FALSE])
-    X
-  }
+  # Project out the first column of every model, usually the intercept, and
+  # scale the others.
+  base <- which(groups %in% base)
   size <- sqrt(colSums(X^2))
-  X <- project(X)
-  changes <- lapply(changed, function(D) project(D) - X)
+  if (length(base)) {
+    first <- X[, base[1L]]/max(size[base[1L]], .Machine$double.xmin)
+    for (pass in 1:2) X <- X - tcrossprod(first, crossprod(X, first))
+  }
   norm <- sqrt(colSums(X^2))
-  # Residuals that are rounding errors stay small.
-  spanned <- norm <= 1024*.Machine$double.eps*size
-  norm[spanned] <- pmax(size[spanned], .Machine$double.xmin)
-  reduce <- function(X) .triangular_factor(sweep(X, 2L, norm, "/"))
-  X <- reduce(X)
-  changes <- lapply(changes, reduce)
-  common <- which(groups %in% base)
-  known <- .dependent_directions(X, changes, common, fail)
-  spanned <- function(columns) sum(.dependent_directions(X, changes, c(common, columns), fail)) > sum(known)
-  for (term in gated) if (spanned(which(groups == term))) {
-    fail(paste0("The terms of every model span the columns of ", term, "."), "BayesTools_gate_prior_unavailable")
+  spanned <- norm <= 1e-14*size
+  X <- sweep(X, 2L, ifelse(spanned, Inf, norm), "/")
+  # A matrix with few rows and the inner products of the columns
+  reduce <- function(X) {
+    decomposition <- svd(X, nu = 0)
+    decomposition$d*t(decomposition$v)
   }
-  position <- which(groups %in% gated)
-  owner <- match(groups[position], gated)
-  columns <- X[, position, drop = FALSE]
-  if (length(common)) {
-    span <- svd(X[, common, drop = FALSE], nv = 0)$u[, which(!known), drop = FALSE]
+  scaled <- reduce(X)
+  # Dependent columns have a singular value of zero besides rounding errors.
+  # Between the limits, they can also be higher powers of, for example, years.
+  dependent <- function(columns) {
+    if (length(columns) > nrow(X)) return(TRUE)
+    singular <- min(svd(scaled[, columns, drop = FALSE], nu = 0, nv = 0)$d)
+    if (singular > 1e-13 && singular < 1e-9) {
+      fail(paste("Rounding errors hide whether terms are linearly dependent. Subtract an origin, such as the first year,",
+                 "from predictors with values far from zero, or remove one of the terms."), "BayesTools_gate_prior_unavailable")
+    }
+    singular <= 1e-13
+  }
+  # Columns of the base without those that the preceding ones span
+  common <- integer()
+  for (j in base) if (!dependent(c(common, j))) common <- c(common, j)
+  span <- qr.Q(qr(X[, common, drop = FALSE], tol = 0))
+  basis <- lapply(gated, function(term) {
+    own <- which(groups == term)
+    if (dependent(c(common, own))) {
+      fail(paste0("The terms of every model span the columns of ", term, "."), "BayesTools_gate_prior_unavailable")
+    }
+    part <- X[, own, drop = FALSE]
     # The second pass removes the rounding error of the first.
-    for (pass in 1:2) columns <- columns - span %*% crossprod(span, columns)
-  }
+    for (pass in 1:2) part <- part - span %*% crossprod(span, part)
+    qr.Q(qr(part, tol = 0))
+  })
+  columns <- unlist(lapply(gated, function(term) which(groups == term)))
+  owner <- rep(seq_along(gated), vapply(basis, ncol, 0L))
+  basis <- reduce(do.call(cbind, basis))
   # Row i, column j: term j reads all predictors of term i.
   within <- outer(sources[gated], sources[gated], Vectorize(function(a, b) all(a %in% b)))
   group <- max.col(within & t(within), "first")
@@ -388,52 +387,15 @@ bt_gate_dilution <- function(X, groups, sources, terms, power, always = characte
     if (sum(active) < 2L) return(0)
     on <- active[owner]
     # Terms with linearly dependent columns have no joint model.
-    if (spanned(position[on])) return(-Inf)
+    if (dependent(c(common, columns[on]))) return(-Inf)
     present <- unique(group[active])
     if (length(present) == 1L) return(0)
     blocks <- lapply(present, function(g) {
       own <- which(on & group[owner] == g)
       lower <- which(on & strict[owner, g])
       # A zero tolerance keeps the order of the columns.
-      qr.Q(qr(columns[, c(lower, own), drop = FALSE], tol = 0))[, length(lower) + seq_along(own), drop = FALSE]
+      qr.Q(qr(basis[, c(lower, own), drop = FALSE], tol = 0))[, length(lower) + seq_along(own), drop = FALSE]
     })
     power*2*sum(log(svd(do.call(cbind, blocks), nu = 0, nv = 0)$d))
   })
-}
-
-# Whether the combination of the columns in each singular direction is zero.
-# Rounding errors give dependent columns a small combination, which changes
-# completely with the rounding errors of the predictors. A combination that
-# keeps its values is one of independent columns, however small it is.
-.dependent_directions <- function(X, changes, columns, fail) {
-  if (!length(columns)) return(logical())
-  decomposition <- svd(X[, columns, drop = FALSE], nu = 0, nv = length(columns))
-  size <- c(decomposition$d, numeric(length(columns) - length(decomposition$d)))
-  change <- do.call(pmax, lapply(changes, function(D) sqrt(colSums((D[, columns, drop = FALSE] %*% decomposition$v)^2))))
-  # The first limit is the error of the calculations with X itself.
-  zero <- size <= 1024*.Machine$double.eps | change >= .7*size
-  if (any(!zero & change > .5*size)) {
-    fail(paste("Rounding errors hide whether terms are linearly dependent.",
-               "Subtract a constant from predictors with values far from zero relative to their SD, such as the first year from years."),
-         "BayesTools_gate_prior_unavailable")
-  }
-  zero
-}
-
-# Numbers between zero and one that do not use the random number generator
-.scattered <- function(n, seed) {
-  x <- sin(seq_len(n)*12.9898 + seed*78.233)*43758.5453
-  x - floor(x)
-}
-
-# A matrix with few rows and the inner products of the columns of X. Blocks
-# of rows keep the rounding errors independent of the number of rows.
-.triangular_factor <- function(X) {
-  factor <- function(X) {
-    decomposition <- qr(X, LAPACK = TRUE)
-    qr.R(decomposition)[, order(decomposition$pivot), drop = FALSE]
-  }
-  rows <- ceiling(sqrt(nrow(X)*ncol(X)))
-  blocks <- split(seq_len(nrow(X)), (seq_len(nrow(X)) - 1L) %/% rows)
-  factor(do.call(rbind, lapply(blocks, function(i) factor(X[i, , drop = FALSE]))))
 }

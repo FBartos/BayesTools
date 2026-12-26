@@ -19,7 +19,7 @@ bt_gate_sum(prior, values, given = character(), offset = 0, nodes = Inf)
 bt_gate_draws(prior, n, effective = TRUE)
 
 bt_gate_dilution(X, groups, sources, terms, power, always = character(),
-  base = character(), changed = NULL)
+  base = character())
 }
 \arguments{
 \item{probability}{inclusion probabilities of the gates, named by the
@@ -56,12 +56,6 @@ term reads, in any order, such as the \code{sources} of a \code{\link{bt_design}
 \item{power}{nonnegative power of the determinant.}
 \item{always}{terms that are included whenever the total is open.}
 \item{base}{terms of every model, which are projected out of the others.}
-\item{changed}{list of the matrices that replace \code{X} after changes by
-rounding errors, which show whether columns are linearly dependent. By default,
-every number in \code{X} changes by up to one rounding error. This does not cover
-larger errors from the calculation of \code{X}, such as those of
-\code{sin(2 * pi * x)} for years. \code{\link{bt_r2_gate_prior}()} calculates the
-terms of a design again and covers them.}
 }
 \value{
 \code{bt_gate_prior()} returns the prior for \code{\link{bt_regression}}. Its
@@ -98,12 +92,15 @@ predictors of a group out of this group, so that \code{x:z} loses \code{x} and
 determinant of the cross-product of all these columns. It penalizes the overlap between predictors, but not
 between the terms of one predictor. Models with linearly dependent columns, such as
 those of \code{x} and \code{poly(x, 2)} next to an intercept, have probability zero.
-Columns count as dependent if their smallest combination consists of rounding
-errors, and an error reports a combination that only partly does so. In \code{bt_r2_gate_prior()}, this concerns
-powers of values that are far from zero relative to their SD: the cubic trend of
-30 days in decimal years is an error, and that of three weeks counts as dependent
-on the quadratic trend. Subtract an origin first, for example with a column of
-elapsed days.
+The smallest singular value of the columns, without the first base column and
+scaled to unit length, decides: up to 1e-13 they are dependent, and from there to
+1e-9 rounding errors can hide a dependence, which is an error. This concerns
+higher powers of values that are far from zero relative to their SD, such as
+\code{x} to \code{I(x^4)} for the years 2000 to 2007, and the same quantity
+in two forms with different rounding errors, such as \code{sin(2 * pi * x)} and
+\code{sin(2 * pi * (x - 2020))}. Subtract an origin, for example with a column of
+elapsed years, or remove one of the terms. Dependent terms can also give this error
+in data with many thousands of rows.
 }
 \examples{
 p <- c(x = .5, z = .5, w = .5)

@@ -24,7 +24,7 @@ budget_model <- function(r2, random = TRUE, terms = c(x = .6, f = .5)) {
   gaussian$likelihood <- bt_gaussian(design, y, random = if (random) groups else list())
   bind <- function(joint = NULL) bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gaussian = gaussian, gate_prior = joint)
   model <- bind()
-  joint <- bt_r2_gate_prior(model, budget, data = data)
+  joint <- bt_r2_gate_prior(model, budget)
   if (!is.null(joint)) model <- bind(joint)
   list(model = model, budget = budget, program = p, design = design, coefficients = coefficients, sd = sd,
        moment = if (random) moment)

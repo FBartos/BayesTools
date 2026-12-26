@@ -260,8 +260,8 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 
 # The joint prior of the gates of a budget. A single Beta law denotes an
 # inclusion rate that all leaves share. A named list declares independent
-# rates. Dilution evaluates the terms of the design again in its 'data'.
-bt_r2_gate_prior <- function(model, budget, weights = NULL, data = NULL) {
+# rates.
+bt_r2_gate_prior <- function(model, budget, weights = NULL) {
   leaves <- budget$leaves
   r2 <- budget$declaration
   gates <- names(model$gates)
@@ -271,7 +271,7 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, data = NULL) {
   shared <- length(terms) && inherits(r2$inclusion, "bt_law") && r2$inclusion$distribution != "point"
   compulsory <- setdiff(leaves$id[leaves$probability > 0], terms)
   weight <- NULL
-  if (isTRUE(r2$dilution > 0)) {
+  if (length(terms) && isTRUE(r2$dilution > 0)) {
     if (length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
     # The columns of the regression describe a term, which a model includes
     # with its fixed effect, its random effects, or both. Random effects of
@@ -283,41 +283,17 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, data = NULL) {
     always <- if (length(total)) fixed else character()
     own <- split(leaves$id, leaves$term)[intersect(unique(design$terms), names(included)[included > 0 & included < 1])]
     base <- setdiff(unique(design$terms), c(names(own), always, names(included)[included == 0]))
-    dilute <- function(terms, always) {
-      columns <- .dilution_columns(design, data, weights)
-      bt_gate_dilution(columns$X, design$terms, design$sources, terms, r2$dilution, always, base, columns$changed)
-    }
+    X <- design$matrix
+    if (!is.null(weights)) X <- X * sqrt(weights / sum(weights))
     if (length(own)) {
-      by_term <- dilute(names(own), always)
+      by_term <- bt_gate_dilution(X, design$terms, design$sources, names(own), r2$dilution, always, base)
       weight <- function(states) by_term(do.call(cbind, lapply(own, function(id) {
         rowSums(states[, colnames(states) %in% id, drop = FALSE]) > 0
       })))
-    } else if (length(always) && dilute(always[1L], always[-1L])(matrix(TRUE)) == -Inf) {
-      # The only configuration with an open total
-      .model_stop("No configuration is admissible under the joint prior.", "BayesTools_gate_prior_error")
     }
   }
   bt_gate_prior(model$inclusion[c(terms, total)], rate = if (shared) r2$inclusion, total = if (length(total)) total,
                 required = length(total) && length(terms) && !length(compulsory), weight = weight)
-}
-
-# The columns of a design for bt_gate_dilution(), also after changes of the
-# predictors and their transformations by rounding errors
-.dilution_columns <- function(design, data, weights) {
-  X <- design$matrix
-  if (is.null(weights)) weights <- rep(1, nrow(X))
-  if (!is.numeric(weights) || !is.null(dim(weights)) || length(weights) != nrow(X) || any(!is.finite(weights) | weights < 0) ||
-      !is.finite(sum(weights)) || sum(weights) <= 0) {
-    .r2_stop("Supply a nonnegative weight for every row of the design with a finite positive sum.")
-  }
-  # Other data can have a similar matrix and another rank.
-  same <- is.data.frame(data) && nrow(data) == nrow(X) &&
-    identical(tryCatch(unname(.design_matrix(design, data)), error = function(e) NULL), unname(X))
-  if (!same) {
-    .r2_stop("Dilution needs the data of the design.")
-  }
-  root <- sqrt(weights/sum(weights))
-  list(X = X*root, changed = lapply(.design_changed(design, data), `*`, root))
 }
 
 # The 'budget' argument of bt_gaussian_sampler(), or NULL when the joint

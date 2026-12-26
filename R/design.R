@@ -189,13 +189,13 @@ bt_term_label <- function(id) {
   })
 }
 
-.design_matrix <- function(design, data, average = character(), inputs = NULL) {
+.design_matrix <- function(design, data, average = character()) {
 
   missing <- setdiff(design$inputs, names(data))
   if (length(missing)) {
     .design_stop(paste("Missing design columns:", paste(missing, collapse = ", ")))
   }
-  if (is.null(inputs)) inputs <- .design_inputs(setdiff(design$variables, average), design$transforms, data)
+  inputs <- .design_inputs(setdiff(design$variables, average), design$transforms, data)
   out <- matrix(1, nrow(data), length(design$ids), dimnames = list(rownames(data), design$ids))
   for (v in design$variables) {
     x <- inputs[[v]]
@@ -231,30 +231,6 @@ bt_term_label <- function(id) {
     .design_stop("The design matrix is outside numeric range.", "BayesTools_design_numeric")
   }
   out
-}
-
-# Design matrices after each number in the data and each result of an operation
-# in a transformation changes by up to one rounding error. A change of a
-# predictor or of an expression is the same in all terms.
-.design_changed <- function(design, data) {
-  numeric <- Filter(function(name) is.numeric(data[[name]]), design$inputs)
-  lapply(1:4, function(k) {
-    step <- 0L
-    shake <- function(x) {
-      step <<- step + 1L
-      x*(1 + .Machine$double.eps*(2*.scattered(length(x), 4L*step + k) - 1))
-    }
-    shaken <- data
-    for (name in numeric) shaken[[name]] <- shake(data[[name]])
-    known <- new.env()
-    inputs <- lapply(stats::setNames(nm = design$variables), function(v) {
-      transform <- design$transforms[[v]]
-      if (is.null(transform)) return(shaken[[v]])
-      value <- .transform_shaken(transform, data, shaken, shake, known)
-      if (is.numeric(value) && NCOL(value) == 1L) as.double(value) else value
-    })
-    .design_matrix(design, data, inputs = inputs)
-  })
 }
 
 # The mean and SD of each column, with optional frequencies of the rows

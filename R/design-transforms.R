@@ -8,7 +8,6 @@
   "log", "log2", "log10", "log1p", "exp", "expm1", "sqrt", "abs", "sign", "round", "floor", "ceiling",
   "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "plogis", "qlogis", "pnorm", "qnorm",
   "pmin", "pmax", "cut")
-.transform_jumps <- c("%/%", "<", "<=", ">", ">=", "==", "!=", "sign", "round", "floor", "ceiling", "cut", "factor", "as.factor")
 .transform_summaries <- c("mean", "median", "sd", "min", "max", "quantile")
 .transform_vectors <- c("c", "seq")
 .transform_bound <- c("poly", "scale", "factor", "as.factor")
@@ -199,38 +198,6 @@
     if (anyNA(value)) .design_stop(paste("Missing or unknown factor level for", label), "BayesTools_design_level")
   }
   value
-}
-
-# The value of a transformation of the predictors in 'shaken' in which 'shake'
-# changes the result of every operation. Jumps stay where they are in 'data':
-# they take the original arguments. 'known' has the values of expressions.
-.transform_shaken <- function(transform, data, shaken, shake, known) {
-  original <- .transform_restore(transform, data)
-  shaken <- .transform_restore(transform, shaken)
-  functions <- .transform_functions()
-  visit <- function(node) {
-    if (is.symbol(node)) return(list(original = original[[as.character(node)]], shaken = shaken[[as.character(node)]]))
-    if (!is.call(node)) return(list(original = node, shaken = node))
-    key <- paste(deparse(node, control = c("keepNA", "keepInteger", "niceNames", "showAttributes", "hexNumeric")), collapse = "")
-    if (!is.null(known[[key]])) return(known[[key]])
-    name <- as.character(node[[1L]])
-    parts <- lapply(as.list(node)[-1L], visit)
-    first <- lapply(parts, `[[`, "original")
-    second <- lapply(parts, `[[`, "shaken")
-    evaluate <- function(name, arguments) suppressWarnings(do.call(functions[[name]], arguments, quote = TRUE))
-    old <- evaluate(name, first)
-    new <- if (name %in% .transform_jumps) old else if (name == "%%") {
-      second[[1L]] - evaluate("%/%", first)*second[[2L]]
-    } else if (name == "ifelse") evaluate(name, c(first["test"], second[c("yes", "no")])) else evaluate(name, second)
-    if (is.numeric(new)) {
-      new <- shake(new)
-      # Values that only the original numbers have, such as sqrt(0)
-      outside <- !is.finite(new)
-      new[outside] <- old[outside]
-    }
-    known[[key]] <- list(original = old, shaken = new)
-  }
-  visit(transform$bound)$shaken
 }
 
 .transform_design <- function(call, label, data) {

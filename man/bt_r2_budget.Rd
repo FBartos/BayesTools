@@ -18,7 +18,7 @@ bt_r2_coefficients(program, budget, term, scale = 1)
 bt_r2_sds(program, budget, term, block, moments,
   owner = rep("sd", length(moments)), scale = 1, stem = NULL)
 
-bt_r2_gate_prior(model, budget, weights = NULL, data = NULL)
+bt_r2_gate_prior(model, budget, weights = NULL)
 
 bt_r2_sampler(model, budget, rows = NULL, scale = 1)
 
@@ -56,8 +56,6 @@ with random effects.}
 \code{bt_r2_law()}, a multiplier of the quantity.}
 \item{model}{the \code{\link{bt_regression}()} model with the coordinates of the
 budget.}
-\item{data}{the data of the design, which dilution needs to recognize linearly
-dependent terms.}
 \item{rows}{for every leaf, the rows of the matrix of loadings of its block
 that its SD scales. By default, all rows, which is an error for several terms that
 share a block.}
