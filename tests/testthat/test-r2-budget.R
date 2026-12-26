@@ -243,6 +243,21 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
                  class = "BayesTools_r2_unavailable")
     expect_false("x" %in% outside(bt_r2(inclusion = 1, total_inclusion = total), included, c(x = .5))$gates)
   }
+  # The same holds when the concentrations name its term.
+  concentration <- c("I(x^2)" = 1, z = 1, x = 1)
+  optional <- c("I(x^2)" = .5, z = .5)
+  expect_error(outside(bt_r2(inclusion = .5, concentration = concentration, dilution = 1), optional, c(x = .5, optional)), "one gate owner",
+               class = "BayesTools_r2_unavailable")
+  # Every model includes x with a prior of its own, also next to its random effects.
+  overlap <- stats::cor(stats::resid(stats::lm(I(x^2) ~ x, data)), stats::resid(stats::lm(z ~ x, data)))^2
+  joint <- outside(bt_r2(inclusion = .5, concentration = concentration, dilution = 1), optional, optional)
+  expect_equal(bt_gate_probability(joint, cbind("I(x^2)" = 1, z = 1)), (1 - overlap) / (4 - overlap))
+  budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), bt_r2(inclusion = .5, dilution = 1), design, optional, list(g = "x"))
+  gates <- budget$leaves$id
+  model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(rep(.5, 3), gates), design = design)
+  states <- cbind(1, 1, 0:1)
+  colnames(states) <- gates
+  expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget), states), rep((1 - overlap) / (4 - overlap) / 2, 2))
   # A compulsory part makes the term compulsory, so that no weight remains.
   out <- weights(bt_r2(inclusion = list("x | g" = .5), dilution = 1), c(x = 1, f = 1))
   expect_equal(unname(out$p), c(.5, .5))

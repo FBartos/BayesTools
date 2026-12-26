@@ -150,7 +150,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
                  leaves = leaves, shares = shares, splits = splits, amounts = if (amounts) paste0("amount", seq_along(owner)), owner = owner,
                  parts = if (length(owner) > 1L) paste0("amount", seq_len(length(owner) - !amounts)) else character(),
                  variance = variance, fractions = fractions, redistribute = redistribute, kernel = r2$kernel, columns = columns,
-                 ids = design$ids, basis = basis),
+                 ids = design$ids, basis = basis, absent = absent),
             class = "bt_r2_budget")
 }
 
@@ -262,7 +262,8 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 # inclusion rate that all leaves share. A named list declares independent
 # rates.
 bt_r2_gate_prior <- function(model, budget, weights = NULL) {
-  leaves <- budget$leaves
+  # Terms that only the concentrations name can have priors of their own.
+  leaves <- budget$leaves[!budget$leaves$id %in% budget$absent, ]
   r2 <- budget$declaration
   gates <- names(model$gates)
   terms <- intersect(leaves$id, gates)
@@ -279,7 +280,8 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
     # terms outside of the regression have no weight.
     design <- model$design
     included <- vapply(split(leaves$probability, leaves$term), max, 0)
-    included <- included[names(included) %in% design$terms]
+    # A fixed effect outside of the budget makes its term compulsory.
+    included <- included[names(included) %in% intersect(design$terms, leaves$term[is.na(leaves$block)])]
     fixed <- names(included)[included == 1]
     always <- if (length(total)) fixed else character()
     own <- split(leaves$id, leaves$term)[intersect(unique(design$terms), names(included)[included > 0 & included < 1])]
