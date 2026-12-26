@@ -39,13 +39,13 @@ constexpr std::size_t kHeader = 12;
 struct Plan {
   std::size_t n, r, p, K, nodes, terms, loads, blocks, cells;
   double rss, log_weight;
-  const double *R, *qy, *T, *size, *term, *start, *axes, *load, *Lp, *Li, *Lx, *S, *origin;
+  const double *R, *qy, *T, *size, *term, *start, *axes, *copies, *load, *Lp, *Li, *Lx, *S, *origin;
   const double *G = nullptr, *c = nullptr;   // packed, for a weighted plan
 
   static std::size_t length(const double* v) {
     const std::size_t r = at(v, 2), p = at(v, 3), K = at(v, 4), N = at(v, 5), B = at(v, 6),
                       E = at(v, 8);
-    return kHeader + r*p + r + K*(r + 1) + 2*N + (N + 1) + B + (B + 1) + (N + 1) + E + (E + 1) +
+    return kHeader + r*p + r + K*(r + 1) + 2*N + (N + 1) + 2*B + (B + 1) + (N + 1) + E + (E + 1) +
            at(v, 9) + K + (v[0] == kWeighted ? r*(r + 1)/2 + r : 0);
   }
 
@@ -64,7 +64,7 @@ struct Plan {
     const double* x = v + kHeader;
     auto take = [&](std::size_t count) { const double* y = x; x += count; return y; };
     R = take(r*p); qy = take(r); T = take(K*(r + 1)); size = take(nodes); term = take(nodes);
-    start = take(nodes + 1); axes = take(terms); load = take(terms + 1); Lp = take(nodes + 1);
+    start = take(nodes + 1); axes = take(terms); copies = take(terms); load = take(terms + 1); Lp = take(nodes + 1);
     Li = take(blocks); Lx = take(blocks + 1); S = take(cells); origin = take(K);
     if (v[0] == kWeighted) { G = take(r*(r + 1)/2); c = take(r); }
   }
@@ -74,23 +74,30 @@ struct Plan {
 
 inline std::size_t idx(const double* x, std::size_t i) { return static_cast<std::size_t>(x[i]); }
 
+// The stacked lower triangle 'f' of one term as a square matrix of zeros
+inline void expand_loadings(const double* f, std::size_t axes, std::size_t copies, double* A) {
+  for (std::size_t j = 0; j < axes; j += copies) for (std::size_t i = j; i < axes; i += copies, ++f) {
+    for (std::size_t g = 0; g < copies; ++g) A[i + g + axes*(j + g)] = *f;
+  }
+}
+
 struct Work {
   std::vector<double> A, L, rhs;
   std::vector<std::size_t> head, next, at, position;
   double logdet = 0.0;
 };
 
-// Lower-triangular loadings of each term.
+// Lower-triangular loadings of each term. A term with several copies has the
+// effects of all groups as its axes, those of its first coefficient first: the
+// loadings of the coefficients hold for every group.
 inline void unpack_loadings(const Plan& d, const double* loadings, Work& w) {
   std::size_t total = 0;
   for (std::size_t b = 0; b < d.terms; ++b) total += idx(d.axes, b)*idx(d.axes, b);
   w.A.assign(total, 0.0);
   double* A = w.A.data();
   for (std::size_t b = 0; b < d.terms; ++b) {
-    const std::size_t q = idx(d.axes, b);
-    const double* f = loadings + idx(d.load, b);
-    for (std::size_t j = 0; j < q; ++j) for (std::size_t i = j; i < q; ++i) A[i + q*j] = *f++;
-    A += q*q;
+    expand_loadings(loadings + idx(d.load, b), idx(d.axes, b), idx(d.copies, b), A);
+    A += idx(d.axes, b)*idx(d.axes, b);
   }
 }
 
@@ -127,9 +134,10 @@ inline bool factorize(const Plan& d, Work& w) {
           const double a = Aj[k + qj*j];
           if (a != 0.0) for (std::size_t i = 0; i < qi; ++i) tmp[i + qi*j] += S[i + qi*k]*a;
         }
+        const std::size_t step = idx(d.copies, idx(d.term, I));
         for (std::size_t j = 0; j < qj; ++j) for (std::size_t i = 0; i < qi; ++i) {
           double sum = 0.0;
-          for (std::size_t k = i; k < qi; ++k) sum += Ai[k + qi*i]*tmp[k + qi*j];
+          for (std::size_t k = i; k < qi; k += step) sum += Ai[k + qi*i]*tmp[k + qi*j];
           V[i + qi*j] = sum;
         }
       }
@@ -374,10 +382,12 @@ void draw_effects(const Plan& d, const double* beta, double sd, const double* lo
   for (std::size_t k = 0; k < d.K; ++k) out[idx(d.origin, k)] = w.rhs[k];
 }
 
+// A row belongs to one group, or has a design row for every group. The term
+// then has the number of groups as its 'copies' and one group with all effects.
 struct Term {
   const double* Z;
   const int* group;
-  std::size_t axes, groups;
+  std::size_t axes, groups, copies;
 };
 
 struct Built {
@@ -498,10 +508,12 @@ inline Built build(std::size_t n, std::size_t r, std::size_t p, const double* R,
     for (std::size_t k = 0; k < terms[b].axes; ++k)
       origin[start[rank[first[b] + g]] + k] = static_cast<double>(offset[b] + g + terms[b].groups*k);
   }
-  std::vector<double> axes(B), load(B + 1, 0.0);
+  std::vector<double> axes(B), copies(B), load(B + 1, 0.0);
   for (std::size_t b = 0; b < B; ++b) {
     axes[b] = static_cast<double>(terms[b].axes);
-    load[b + 1] = load[b] + axes[b]*(axes[b] + 1.0)/2.0;
+    copies[b] = static_cast<double>(terms[b].copies);
+    const double own = axes[b]/copies[b];
+    load[b + 1] = load[b] + own*(own + 1.0)/2.0;
   }
   auto& v = result.plan;
   auto count = [](std::size_t x) { return static_cast<double>(x); };
@@ -513,7 +525,7 @@ inline Built build(std::size_t n, std::size_t r, std::size_t p, const double* R,
   put(T);
   for (std::size_t J : order) v.push_back(count(size[J]));
   for (std::size_t J : order) v.push_back(count(term[J]));
-  put(start); put(axes); put(load); put(Lp); put(Li); put(Lx); put(S); put(origin);
+  put(start); put(axes); put(copies); put(load); put(Lp); put(Li); put(Lx); put(S); put(origin);
   result.complete = true;
   return result;
 }

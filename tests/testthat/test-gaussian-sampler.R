@@ -268,6 +268,22 @@ test_that("SDs of random effects with their own priors join the sampler", {
                       samplers = list(gaussian = bt_gaussian_sampler(model, loadings = loadings, sd = "sigma"))), "joint sampler")
 })
 
+test_that("the correlation of distant times can underflow", {
+  skip_if_not_installed("rjags")
+  # The first correlation to this power is below the range of normal doubles.
+  set.seed(1)
+  time <- c(1, 2)[rep(1:2, 20)]
+  design <- bt_design(~ 1, data.frame(time))
+  model <- bt_regression(design, character(), list(),
+    c(stats::setNames(list(prior("normal", list(0, 1))), design$ids),
+      list(tau = prior("normal", list(0, 1), list(0, Inf)), rho = prior("uniform", list(.482, .484)), sigma = prior("lognormal", list(0, .5)))),
+    gaussian = list(likelihood = bt_gaussian(design, stats::rnorm(40), random = list(g = list(Z = diag(2)[time, ], group = rep(1:20, each = 2)))),
+                    sd = "sigma", loadings = list(g = matrix(c("tau/sigma", "tau/sigma*pow(rho,1015)", "0", "tau/sigma*sqrt(1-pow(rho,2030))"), 2))))
+  joint <- bt_gaussian_sampler(model, loadings = list(tau = list(rows = list(g = 1:2))), sd = "sigma")
+  fit <- bt_fit(model, chains = 1, sample = 200, burnin = 50, adapt = 500, seed = 1, silent = TRUE, samplers = list(gaussian = joint))
+  expect_gt(stats::sd(as.matrix(fit$population)[, "tau"]), 0)
+})
+
 test_that("a residual SD that the sampler cannot draw stays separate or is refused", {
   set.seed(4)
   d <- data.frame(x = stats::rnorm(40), g = rep(1:8, 5))

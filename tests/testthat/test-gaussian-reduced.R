@@ -54,6 +54,47 @@ test_that("the reduced likelihood equals the dense Gaussian density", {
                                c = random_term(Z[, 2, drop = FALSE], nested)), w, o)
 })
 
+test_that("observations can belong to several groups or to related ones", {
+  set.seed(6)
+  n <- 50
+  data <- data.frame(x = stats::rnorm(n), g = sample(rep(1:9, length.out = n)))
+  design <- bt_design(~ x, data)
+  Z <- cbind(1, data$x)
+  indicator <- outer(data$g, 1:9, "==") + 0
+  two <- .4 * indicator + .6 * indicator[sample(n), ]
+  related <- stats::cov2cor(crossprod(matrix(stats::rnorm(90), 10)))
+  root <- indicator %*% t(chol(related))
+  y <- stats::rnorm(n, sd = 2)
+  w <- stats::runif(n, .5, 2)
+  terms <- list(a = list(Z = Z, members = two), b = list(Z = Z[, 1, drop = FALSE], group = rep(1:5, 10)), c = list(Z = Z, members = root))
+  model <- bt_gaussian(design, y, weights = w, random = terms)
+  expect_identical(c(model$size, model$groups), c(a = 2L, b = 1L, c = 2L, a = 9L, b = 5L, c = 9L))
+  A <- list(random_loading(2L), random_loading(1L), random_loading(2L))
+  covariance <- diag(1 / w) + tcrossprod(two) * (Z %*% tcrossprod(A[[1L]]) %*% t(Z)) + outer(rep(1:5, 10), rep(1:5, 10), "==") * A[[2L]][1L]^2 +
+    related[data$g, data$g] * (Z %*% tcrossprod(A[[3L]]) %*% t(Z))
+  beta <- c(.3, -.4)
+  loadings <- lower_values(A)
+  R <- chol(.49 * covariance)
+  residual <- y - drop(design$matrix %*% beta)
+  expect_equal(bt_gaussian_loglik(model, rbind(beta), .7, rbind(loadings)),
+               -sum(log(diag(R))) - n * log(2 * pi) / 2 - sum(backsolve(R, residual, transpose = TRUE)^2) / 2)
+
+  # The effects have their conditional mean and covariance.
+  draws <- 4000L
+  z <- bt_gaussian_effects(model, matrix(beta, draws, 2, byrow = TRUE), rep(.7, draws), matrix(loadings, draws, length(loadings), byrow = TRUE), seed = 1)
+  expect_identical(colnames(z)[c(1, 2, 10, 19, 24)], c("a[1,1]", "a[2,1]", "a[1,2]", "b[1,1]", "c[1,1]"))
+  rows <- function(members, Z, A) do.call(cbind, lapply(seq_len(ncol(A)), function(j) drop(Z %*% A[, j]) * members))
+  loading <- .7 * cbind(rows(two, Z, A[[1L]]), rows(outer(rep(1:5, 10), 1:5, "=="), Z[, 1, drop = FALSE], A[[2L]]), rows(root, Z, A[[3L]]))
+  variance <- solve(diag(ncol(loading)) + crossprod(loading, loading * w / .49))
+  mean <- drop(variance %*% crossprod(loading, residual * w / .49))
+  expect_lt(max(abs(colMeans(z) - mean) / sqrt(diag(variance) / draws)), 4.5)
+  expect_lt(max(abs(stats::cov(z) - variance)), .1)
+
+  for (members in list(two[-1, ], two * NA, cbind(two, 0), "a")) {
+    expect_error(bt_gaussian(design, y, random = list(a = list(Z = Z, members = members))), "'members'", class = "bt_invalid_model")
+  }
+})
+
 test_that("the reduction needs no full-rank predictor matrix", {
   set.seed(2)
   data <- data.frame(x = stats::rnorm(8))

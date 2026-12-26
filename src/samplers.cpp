@@ -1706,7 +1706,8 @@ void validate_entry_support(const ResolvedEntry& e, SamplerMethod method) {
     }
     return;
   }
-  if (method == SamplerMethod::kReduced && e.node->distribution()->name() == "dbtlatent") return;
+  if (method == SamplerMethod::kReduced &&
+      (e.node->distribution()->name() == "dbtlatent" || e.node->distribution()->name() == "dbtnormals")) return;
   if ((method == SamplerMethod::kOrbit || method == SamplerMethod::kReduced) && e.node->length() != 1) {
     throw std::runtime_error("A variance budget requires scalar coordinates");
   }

@@ -1,0 +1,69 @@
+# Penalized splines, s(x) of mgcv, as two terms with one basis: linear(s(x)) is
+# the part that the penalty leaves free, for the usual bases a straight line,
+# and smooth(s(x)) the deviation from it. In the coordinates of mgcv's
+# smooth2random() the penalty is the sum of the squared coefficients of
+# smooth(s(x)), which are thus a normal sample with one standard deviation, the
+# prior prior_regularized("ridge", scale). Both have a prior and an inclusion.
+.transform_smooths <- c("linear", "smooth")
+
+# The formula with both parts of every s()
+bt_expand_smooths <- function(formula) {
+  if (!inherits(formula, "formula")) .design_stop("Supply a formula.")
+  part <- function(name, node) as.call(list(as.name(name), node))
+  visit <- function(node) {
+    if (!is.call(node) || !is.symbol(node[[1L]])) return(node)
+    name <- as.character(node[[1L]])
+    if (name == "s") return(call("+", part("linear", node), part("smooth", node)))
+    if (name %in% c("+", "(")) node[-1L] <- lapply(as.list(node)[-1L], visit)
+    if (name == "-") node[[2L]] <- visit(node[[2L]])
+    node
+  }
+  right <- length(formula)
+  formula[[right]] <- visit(formula[[right]])
+  formula
+}
+
+# The bound call of one part. 'visit' binds an argument, see .transform_bind().
+.smooth_bind <- function(node, label, visit, evaluate) {
+  inner <- if (length(node) == 2L) node[[2L]]
+  if (!is.call(inner) || !identical(inner[[1L]], quote(s))) .transform_stop(label, "Use ", node[[1L]], "() of s(), as in ", node[[1L]], "(s(x)).")
+  if (!requireNamespace("mgcv", quietly = TRUE)) .transform_stop(label, "Install the package mgcv.")
+  arguments <- as.list(inner)[-1L]
+  named <- if (is.null(names(arguments))) rep(FALSE, length(arguments)) else nzchar(names(arguments))
+  if (!all(names(arguments)[named] %in% c("k", "bs", "m")) || anyDuplicated(names(arguments)[named])) {
+    .transform_stop(label, "Use only the arguments k, bs and m of s() besides its predictors.")
+  }
+  parts <- lapply(arguments, visit)
+  rows <- vapply(parts, `[[`, NA, "rows")
+  if (any(rows == named)) .transform_stop(label, "Use predictors and constant arguments k, bs and m in s().")
+  predictors <- lapply(unname(parts[!named]), `[[`, "call")
+  basis <- .smooth_basis(lapply(predictors, evaluate), lapply(parts[named], function(part) evaluate(part$call)), label)
+  part <- as.character(node[[1L]])
+  if (!any(basis$penalized == (part == "smooth"))) {
+    .transform_stop(label, "This s() has no ", if (part == "linear") "part without a penalty. Use smooth(s()) instead of s()." else "penalty.")
+  }
+  as.call(c(quote(smooth_part), list(basis), part, predictors))
+}
+
+.smooth_names <- function(count) paste0("x", seq_len(count))
+
+.smooth_basis <- function(values, settings, label) {
+  if (!all(vapply(values, function(x) is.numeric(x) && is.null(dim(x)), NA))) .transform_stop(label, "s() needs numeric predictors.")
+  names <- .smooth_names(length(values))
+  built <- tryCatch({
+    declared <- eval(as.call(c(quote(mgcv::s), lapply(names, as.name), settings)), baseenv())
+    mgcv::smoothCon(declared, as.data.frame(stats::setNames(values, names)), absorb.cons = TRUE, diagonal.penalty = TRUE)
+  }, error = function(e) .transform_stop(label, "mgcv reports: ", conditionMessage(e)))
+  if (length(built) != 1L || length(built[[1L]]$S) != 1L) .transform_stop(label, "Only a basis with one penalty is available.")
+  random <- mgcv::smooth2random(built[[1L]], "", type = 2L)
+  list(smooth = built[[1L]], rotation = random$trans.U, scale = random$trans.D, penalized = random$pen.ind != 0)
+}
+
+.smooth_part <- function(basis, part, ...) {
+  values <- list(...)
+  X <- mgcv::PredictMat(basis$smooth, as.data.frame(stats::setNames(values, .smooth_names(length(values)))))
+  if (!is.null(basis$rotation)) X <- X %*% basis$rotation
+  if (!is.null(basis$scale)) X <- sweep(X, 2L, basis$scale, "*")
+  X <- X[, basis$penalized == (part == "smooth"), drop = FALSE]
+  matrix(X, nrow(X), dimnames = list(NULL, seq_len(ncol(X))))
+}

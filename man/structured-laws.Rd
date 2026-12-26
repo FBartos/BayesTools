@@ -20,7 +20,7 @@ prior_g(g = prior("invgamma", list(1/2, 1/16)), terms = NULL)
 bt_expand_priors(design, priors)
 bt_structured_rng(design, priors, n, nulls = list())
 bt_structured_draws(fit, term,
-  quantity = c("coefficients", "levels", "total", "allocation"),
+  quantity = c("coefficients", "levels", "total", "allocation", "sd"),
   conditional = FALSE)
 }
 \arguments{
@@ -51,8 +51,9 @@ declarations are the same.}
 \item{fit}{A current model fit.}
 \item{term}{A term label in the fitted design. Prefix terms in the log
 standard deviation design with \code{"scale:"}.}
-\item{quantity}{Request fitted coordinates, factor cells, ordered totals or
-allocation fractions. Totals and fractions require an ordered term.}
+\item{quantity}{Request fitted coordinates, factor cells, ordered totals,
+allocation fractions, or the standard deviations of regularized coefficients,
+which are zero while the gate is closed. Totals and fractions require an ordered term.}
 \item{conditional}{Keep draws with the named term's inclusion gate open.}
 }
 \details{
