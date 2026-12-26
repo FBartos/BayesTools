@@ -28,7 +28,7 @@
 - Declare the correlation factor of random effects in a program with `bt_correlation_factor()`.
 - Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`.
 - Express coefficients in original units when the formula omits lower-order terms of an interaction with `bt_original_design()`.
-- Transform predictors in formulas, as in `~ log(x) + poly(z, 2)`, with the training basis for new data in `bt_design()`.
+- Transform predictors in formulas, as in `~ log(x) + poly(z, 2) + ns(t, 3)`, with the training basis for new data in `bt_design()`.
 - Scale the predictors of a design without centering them with `bt_design(center = FALSE)`.
 - Draw the coordinates and gates of a model from their priors with `bt_prior_draws()`, compute posterior draws of contrasts of effects with `bt_effect_draws()`, and compute the prior of a share of an SD with `bt_program_law()`.
 - Evaluate an expression with a seed and keep the random numbers of the session with `bt_with_seed()`.
