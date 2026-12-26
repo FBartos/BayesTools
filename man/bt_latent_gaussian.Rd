@@ -24,7 +24,8 @@ default.}
 \item{offset}{Optional fixed part of the linear predictor.}
 \item{random}{A named list with one entry per random term: the design
 \code{Z} (observations by random coefficients) and the consecutive
-\code{group} number of each observation.}
+\code{group} number of each observation, or \code{members}, as in
+\code{\link{bt_gaussian}()}.}
 \item{max_work}{The largest number of operations for one evaluation of the
 integrated likelihood. A larger model is refused before its factorization is
 formed.}
