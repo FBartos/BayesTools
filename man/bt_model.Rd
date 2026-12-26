@@ -32,7 +32,8 @@ bt_sampler_scale(law)
 
 bt_sampler_program(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
   namespace = NULL, modules = NULL, inactive_likelihood_invariant = FALSE,
-  branches = 0L, grid = c(0, 0, 0), rules = 3L, min_acceptance = 0)
+  branches = 0L, grid = c(0, 0, 0), rules = 3L, min_acceptance = 0,
+  effects = NULL)
 
 bt_model_add_monitors(model, monitors)
 
@@ -59,6 +60,7 @@ bt_record(type, fields)
 \item{law}{Scalar prior law. The proposal scale is its interquartile range divided by that of a standard normal, or \code{NULL} for a fixed or indirect binding.}
 \item{sites}{Domain compiler records for the stochastic nodes claimed by each sampler group. Prefer the \code{samplers} argument of \code{bt_fit()} for ordinary use.}
 \item{orbit, reduced}{Optional R-squared budget or joint sampler declaration.}
+\item{effects}{Optional declaration of random effects with sampled standard normal innovations. Fixed effects, their inclusion, standard deviations and correlations then also move jointly with these effects, without changing the likelihood. A list with \code{blocks} and optionally \code{scale}. Each block has a character matrix \code{innovations} (groups by coefficients), the numeric matrix \code{design} (observations by coefficients), the integer \code{group} of each observation and the node \code{loading} with the scale of the block. Optional elements are the node \code{factor} with the lower triangle by row of the covariance factor of the coefficients, \code{covariance} with the identifiers of the parameters that enter this factor only, \code{group_factor} with known factors of the groups (a vector, or a lower triangular matrix for correlated groups) and \code{leaf}. The list \code{scale} has the identifier \code{root} of the total standard deviation, the identifiers \code{shares} of its variance shares, and the matrix \code{paths} (variances by shares) with 1 for a share, -1 for the remainder and 0 otherwise. The \code{leaf} of a block is its row in \code{paths}. An optional character vector \code{hold} names inclusion indicators that these moves must not switch. The first iterations of each chain verify that the declaration matches the model.}
 \item{namespace, modules, inactive_likelihood_invariant, branches}{Optional sampler namespace prefix (at most 32 ASCII bytes), required JAGS modules, whether inactive parameter redraws leave the likelihood invariant, and how many branch labels are declared.}
 \item{monitors}{Distinct valid JAGS node names to append to the model monitor list.}
 \item{grid, rules, min_acceptance}{Three proposal grid steps, the surrogate rule limit and the minimum per-direction adaptation acceptance.}

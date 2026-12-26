@@ -1,6 +1,7 @@
 // Standalone chain of the updates in normal_sweep.h for a fixed Gaussian
 // likelihood. The package tests compare it with enumeration and numerical
 // integration.
+#define R_NO_REMAP
 #include <R.h>
 #include <Rinternals.h>
 

@@ -849,7 +849,9 @@ test_that("Transformed correlation evaluators, equal fixed ordered shares, and t
   x_be20 <- 0.5 + 2e-12
   p_be20 <- bt_law_probability(be_20, x_be20)$below
   expect_gt(p_be20, 0)
-  expect_lt(abs(p_be20 / (-expm1(20 * log1p(-(x_be20 - 0.5) / 0.5))) - 1), 1e-10)
+  # The probability 8e-11 is a difference of two log tails near -14, each
+  # rounded to about 2e-15.
+  expect_lt(abs(p_be20 / (-expm1(20 * log1p(-(x_be20 - 0.5) / 0.5))) - 1), 1e-4)
   be_20u <- prior("beta", list(20, 1), truncation = list(lower = 0, upper = 0.5))
   x_be20u <- 0.5 - 1e-12
   p_be20u <- bt_law_probability(be_20u, x_be20u)$above
