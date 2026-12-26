@@ -290,7 +290,14 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
     if (!is.null(weights) && !.valid_weights(weights, nrow(X))) {
       .r2_stop("Supply a nonnegative weight for every row of the design with a finite positive sum.")
     }
-    if (!is.null(weights)) X <- X * sqrt(weights / sum(weights))
+    if (!is.null(weights)) {
+      # Weights round values far from zero differently in every row.
+      if ("intercept" %in% base) {
+        columns <- design$terms != "intercept"
+        X[, columns] <- sweep(X[, columns, drop = FALSE], 2L, X[which(weights > 0)[1L], columns])
+      }
+      X <- X * sqrt(weights / sum(weights))
+    }
     dilute <- function(terms, always) bt_gate_dilution(X, design$terms, design$sources, terms, r2$dilution, always, base)
     if (length(own)) {
       by_term <- dilute(names(own), always)

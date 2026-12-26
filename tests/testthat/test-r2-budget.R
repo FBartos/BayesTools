@@ -221,6 +221,18 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   for (w in list(c(5, 1), rep(-1, 8), numeric(), rep(0, 8), rep(NA_real_, 8))) {
     expect_error(bt_r2_gate_prior(model, budget, w), "nonnegative weight for every row", class = "BayesTools_r2_error")
   }
+  # Weights of seconds since 1970
+  seconds <- function(formula) {
+    data <- data.frame(x = 1704067200 + 0:59)
+    design <- bt_design(formula, data, scale = FALSE, center = FALSE)
+    terms <- stats::setNames(c(.5, .5), unique(design$terms)[-1])
+    budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), bt_r2(inclusion = .5, dilution = 1), design, terms)
+    model <- list(gates = stats::setNames(as.list(names(terms)), names(terms)), inclusion = terms, design = design)
+    states <- as.matrix(expand.grid(stats::setNames(list(0:1, 0:1), names(terms))))
+    bt_gate_probability(bt_r2_gate_prior(model, budget, rep(1:3, 20)), states)
+  }
+  expect_equal(seconds(~ x + poly(x, 2)), c(1, 1, 1, 0) / 3)
+  expect_equal(seconds(~ x + I(x - 1704067200)), c(1, 1, 1, 0) / 3)
   # The only model with an open total cannot have dependent terms.
   compulsory <- function(formula, ...) {
     design <- bt_design(formula, data)
