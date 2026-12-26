@@ -849,3 +849,11 @@ test_that("covariance-adapted PCA block sampler mixes accurately on correlated t
   expect_equal(unname(colMeans(draws)), m_exact, tolerance = 0.04)
   expect_equal(unname(apply(draws, 2L, stats::sd)), sd_exact, tolerance = 0.04)
 })
+
+test_that("selection_model drops the names of supplied values", {
+  choice <- c(publication = "best", source = "condition")
+  expect_identical(
+    selection_model(choice["source"], choice["source"], choice["source"], choice["publication"], "study"),
+    selection_model("condition", "condition", "condition", "best", "study")
+  )
+})

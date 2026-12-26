@@ -14,7 +14,8 @@ selection_model <- function(estimate_random_effects = "integrate", other_random_
   if (!is.character(weight_rule) || length(weight_rule) != 1L || !weight_rule %in% c("product","best")) {
     .model_stop("Select the product or best publication rule.")
   }
-  structure(list(estimate_random_effects = estimate_random_effects, other_random_effects = other_random_effects,
-                 known_sampling_variance = known_sampling_variance, weight_rule = weight_rule,
-                 group = key), class = "bt_selection")
+  # Later comparisons are exact, so names of the supplied values must not be kept.
+  structure(lapply(list(estimate_random_effects = estimate_random_effects, other_random_effects = other_random_effects,
+                        known_sampling_variance = known_sampling_variance, weight_rule = weight_rule,
+                        group = key), unname), class = "bt_selection")
 }
