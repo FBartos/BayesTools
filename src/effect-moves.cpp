@@ -46,9 +46,8 @@ double prior_density(const StochasticNode* node, double value, unsigned int chai
 }
 
 // Slice with a randomized limit on the steps out (Neal 2003). The width
-// must not depend on the current value.
-double slice(const std::function<double(double)>& density, double x, double width, RNG& rng) {
-  const double start = density(x);
+// must not depend on the current value. The density at x is start.
+double slice(const std::function<double(double)>& density, double x, double start, double width, RNG& rng) {
   if (!std::isfinite(start)) return x;
   const double height = start - rng.exponential();
   double lower = x - width * rng.uniform(), upper = lower + width;
@@ -61,6 +60,10 @@ double slice(const std::function<double(double)>& density, double x, double widt
     (y < x ? lower : upper) = y;
   }
   return x;
+}
+
+double slice(const std::function<double(double)>& density, double x, double width, RNG& rng) {
+  return slice(density, x, density(x), width, rng);
 }
 
 // The variances of all leaves at the root and the shares x
@@ -494,45 +497,66 @@ public:
     for (const StochasticNode* node : view->nodes()) if (node->length() != 1 || node->isDiscreteValued()) {
       throw std::runtime_error("Variance components need continuous scalar parameters");
     }
-    for (Vec& widths : widths_) widths[tree_.leaves] = 0.1;
+    for (unsigned int chain = 0; chain < nchain; ++chain) {
+      double lower = 0.0, upper = 0.0;
+      tree_.root->support(&lower, &upper, 1, chain);
+      if (!(lower >= 0.0)) throw std::runtime_error("The total of the variance components needs a prior on positive values");
+      widths_[chain][tree_.leaves] = 0.1;
+    }
   }
   void update(unsigned int chain, RNG* rng) override {
-    const std::size_t S = tree_.shares.size();
+    const std::size_t S = tree_.shares.size(), L = tree_.leaves;
     Vec x(1 + S), v, y(1 + S);
     view_->getValue(x, chain);
+    double last = 0.0;  // log density of the parameters that the graph holds
     auto target = [&](const Vec& value) {
       view_->setValue(value, chain);
-      const double out = view_->logFullConditional(chain);
-      return std::isnan(out) ? -inf : out;
+      last = view_->logFullConditional(chain);
+      if (std::isnan(last)) last = -inf;
+      return last;
     };
-    // The graph has to hold the value that a slice returns.
-    auto move = [&](const std::function<double(double)>& density, double at, double& width) {
-      const double value = slice(density, at, width, *rng);
-      if (value == at) density(at);
-      else if (adapt_) width += (std::max(3.0*std::abs(value - at), 1e-3) - width)/std::min(100, steps_[chain] + 5);
-      return value;
+    double current = target(x);
+    if (!std::isfinite(current)) throw std::runtime_error("Variance components are at a point without a finite density");
+    // The last value that a slice evaluates is the one it returns, unless it
+    // stays where it was.
+    auto move = [&](const std::function<double(double)>& density, double at, double start, double& width) {
+      const double value = slice(density, at, start, width, *rng);
+      if (value == at) return false;
+      current = last;
+      if (adapt_) width += (std::max(3.0*std::abs(value - at), 1e-3) - width)/std::min(100, steps_[chain] + 5);
+      return true;
     };
-    ++steps_[chain];
-    leaf_variances(tree_, x.data(), v);
-    for (std::size_t m = 0; m < tree_.leaves; ++m) {
-      const double old = v[m];
+    Vec& widths = widths_[chain];
+    // Slices the logarithm of one variance, given the others
+    auto component = [&](std::size_t m) {
+      leaf_variances(tree_, x.data(), v);
+      const double here = tree_position(tree_, v, y), old = v[m];
+      if (here == -inf) return;
       auto density = [&](double step) {
         v[m] = old*std::exp(step);
         const double jacobian = v[m] > 0.0 ? tree_position(tree_, v, y) : -inf;
         return jacobian == -inf ? -inf : target(y) + jacobian + step;
       };
-      if (density(0.0) == -inf) continue;
-      move(density, 0.0, widths_[chain][m]);
-      x = y;
-    }
-    const std::size_t k = steps_[chain] % (1 + S);
-    double lower = 0.0, upper = 0.0;
-    view_->nodes()[k]->support(&lower, &upper, 1, chain);
-    auto density = [&](double value) {
-      x[k] = value;
-      return value > lower && value < upper ? target(x) : -inf;
+      if (move(density, 0.0, current + here, widths[m])) x = y; else view_->setValue(x, chain);
     };
-    move(density, double(x[k]), widths_[chain][tree_.leaves + k]);
+    // Slices the total or a share, which also reaches shares near 0 and 1
+    auto coordinate = [&](std::size_t k) {
+      double lower = 0.0, upper = 0.0;
+      view_->nodes()[k]->support(&lower, &upper, 1, chain);
+      const double old = x[k];
+      auto density = [&](double value) {
+        x[k] = value;
+        return value > lower && value < upper ? target(x) : -inf;
+      };
+      if (!move(density, old, current, widths[L + k])) {
+        x[k] = old;
+        view_->setValue(x, chain);
+      }
+    };
+    // The variances move better where the data inform the components, and the
+    // original parameters where they say little about them.
+    if (steps_[chain]++ % 2) for (std::size_t m = 0; m < L; ++m) component(m);
+    else for (std::size_t k = 0; k <= S; ++k) coordinate(k);
   }
   void adaptOff() override { adapt_ = false; }
   bool checkAdaptation() const override { return true; }

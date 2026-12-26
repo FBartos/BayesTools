@@ -191,19 +191,26 @@
        units = Filter(function(unit) length(unit$weights) > 0L, units))
 }
 
-# Coefficients and parameters enter by their identifiers. A gate can switch in
-# a joint move only if the move contains every coefficient that it controls,
-# and if it is not on hold for a probability readout.
-# The first node is the total SD and the others are shares of the total
-# variance. The paths have a row for every variance component.
-.component_paths <- function(group) {
-  paths <- group$paths
-  shares <- length(group$nodes) - 1L
-  if (!is.matrix(paths) || shares < 1L || !identical(dim(paths), c(shares + 1L, shares)) || !all(paths %in% c(-1, 0, 1))) {
+# Shares of a total variance as a tree. The paths have a row for every variance
+# component and a column for every share: 1 for the share, -1 for what remains,
+# and 0 for a share of another branch. Every share splits one branch in two.
+.variance_paths <- function(paths, shares) {
+  splits <- function(rows, columns) {
+    if (length(rows) == 1L) return(all(paths[rows, columns] == 0))
+    k <- Filter(function(k) all(paths[rows, k] != 0), columns)[1L]
+    if (is.na(k) || length(unique(paths[rows, k])) < 2L) return(FALSE)
+    all(vapply(split(rows, paths[rows, k]), splits, TRUE, columns = setdiff(columns, k)))
+  }
+  if (!is.matrix(paths) || !identical(dim(paths), c(shares + 1L, shares)) || !all(paths %in% c(-1, 0, 1)) ||
+      !splits(seq_len(shares + 1L), seq_len(shares))) {
     .model_stop("Invalid shares of the variance components.")
   }
   as.integer(paths)
 }
+
+# Coefficients and parameters enter by their identifiers. A gate can switch in
+# a joint move only if the move contains every coefficient that it controls,
+# and if it is not on hold for a probability readout.
 
 .effect_plan <- function(effects, model) {
   if (!is.matrix(model$design$matrix) || length(model$modifiers) || length(model$aliases) || !is.null(model$gate_prior) ||
@@ -235,12 +242,8 @@
   }
   scale <- effects$scale
   if (!is.null(scale)) {
-    paths <- scale$paths
-    if (!is.matrix(paths) || ncol(paths) != length(scale$shares) || !all(paths %in% c(-1, 0, 1))) {
-      .model_stop("Invalid variance shares of a joint move.")
-    }
     scale <- list(root = node(scale$root), shares = vapply(scale$shares, node, "", USE.NAMES = FALSE),
-                  paths = as.integer(paths), leaves = nrow(paths))
+                  paths = .variance_paths(scale$paths, length(scale$shares)), leaves = nrow(scale$paths))
   }
   X <- unname(model$design$matrix[, normal, drop = FALSE])
   blocks <- lapply(effects$blocks, function(block) {
@@ -449,7 +452,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       entries = group_entries,
       gaussian = gauss_spec,
       reduced = if (identical(group$method, "GaussianReduced")) reduced$plan,
-      paths = if (identical(group$method, "VarianceComponents")) .component_paths(group)
+      paths = if (identical(group$method, "VarianceComponents")) .variance_paths(group$paths, length(group$nodes) - 1L)
     )
   }
 

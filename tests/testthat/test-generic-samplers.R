@@ -152,8 +152,17 @@ test_that("VarianceComponents samples the total and the shares of three variance
     expect_lt(abs(mean(draws[, node]^power) - sum(weight * grid[[node]]^power)), 4 * bt_mean_mcse(draws[, node]^power, chain) + 1e-3)
   }
 
-  expect_error(program(paths[1:2, ]), "Invalid shares of the variance components")
-  expect_error(program(2 * paths), "Invalid shares of the variance components")
+  # A chain that starts on the boundary leaves it
+  start <- bt_fit(program(paths), chains = 1L, sample = 200L, burnin = 100L, adapt = 100L, seed = 12L,
+                  inits = list(list(tau = 0, a = 0, b = 1)))
+  expect_gt(min(as.matrix(start$population)[, "tau"]), 0)
+
+  for (invalid in list(paths[1:2, ], 2 * paths, rbind(c(1, 0), c(-1, 1), c(0, -1)), cbind(c(1, -1, -1), 0))) {
+    expect_error(program(invalid), "Invalid shares of the variance components")
+  }
+  m <- bt_model(code, list(squares = squares, n = n),
+                priors = list(tau = prior("normal", list(0, 1)), a = prior("beta", list(1, 2)), b = prior("beta", list(1, 1))))
+  expect_error(bt_fit(program(paths), chains = 1L, sample = 100L, burnin = 100L, adapt = 100L, seed = 13L), "prior on positive values")
 })
 
 test_that("cluster block covariance working chart validates single-cluster block alignment", {
