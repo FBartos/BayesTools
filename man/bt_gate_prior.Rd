@@ -105,7 +105,9 @@ in data with many thousands of rows.
 
 Two kinds of rounding errors stay unnoticed, so that dependent terms count as
 independent. Values more than about 1e7 SDs from zero, such as seconds since 1970
-within three minutes, have too few digits left: use elapsed time. A term that would
+within three minutes, have too few digits left: use elapsed time. Periodic terms of
+seconds since 1970, such as \code{sin(2 * pi * x / 86400)}, can hide a linear
+dependence in windows of any length: use elapsed time or the time of day. A term that would
 be constant in exact arithmetic, such as \code{sin(2 * pi * x)} for whole and half
 years, varies by its rounding errors: remove it.
 }
