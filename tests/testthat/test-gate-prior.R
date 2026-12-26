@@ -126,7 +126,27 @@ test_that("dilution is the determinant of the correlations of the included terms
   X[, 3] <- X[, 2]^2
   weight <- bt_gate_dilution(X, 0:3, list("0" = "1", "1" = "a", "2" = "a", "3" = "c"), 1:2, power = 1, always = 3L, base = 0L)
   expect_equal(weight(cbind(TRUE, TRUE)), log(1 - summary(stats::lm(X[, 4] ~ X[, 2:3]))$r.squared))
+  # Factors are names of terms too.
+  numbered <- list("0" = "1", "1" = "a", "2" = "a", "3" = "c")
+  reordered <- factor(c(3, 1, 2), levels = c(3, 1, 2))
+  states <- as.matrix(expand.grid(0:1, 0:1, 0:1)) == 1
+  expect_identical(bt_gate_dilution(X, 0:3, numbered, reordered, power = 1, base = 0L)(states),
+                   bt_gate_dilution(X, 0:3, numbered, c(3, 1, 2), power = 1, base = 0L)(states))
+  expect_error(bt_gate_dilution(X, c(0:2, NA), numbered, 1:2, power = 1, base = 0L), "distinct terms", class = "BayesTools_gate_prior_error")
+  for (r in list(-1, NA, c(0, 0), "a")) {
+    expect_error(bt_gate_dilution(X, 0:3, numbered, 1:2, power = 1, base = 0L, rounding = r), "rounding error", class = "BayesTools_gate_prior_error")
+  }
 })
+
+# The weights of a design as bt_r2_gate_prior() computes them
+design_dilution <- function(formula, data, base = "intercept", center = TRUE, weights = NULL) {
+  design <- bt_design(formula, data, center = center, weights = weights)
+  terms <- setdiff(unique(design$terms), base)
+  columns <- .dilution_columns(design, weights, "intercept" %in% base)
+  weight <- bt_gate_dilution(columns$X, design$terms, design$sources, terms, power = 1, base = base, rounding = columns$rounding)
+  states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), length(terms)), terms))) == 1
+  list(weight = weight(states), states = states)
+}
 
 test_that("dilution penalizes the overlap of different predictors only", {
   dilute <- function(x, z, terms = c("x", "x2", "z", "xz"), power = 1, ...) {
@@ -195,23 +215,19 @@ test_that("terms that span the columns of others have no joint model", {
   # Months in years have rounding errors, and a cubic polynomial has full rank.
   month <- 2020 + (0:11) / 12
   for (n in c(12, 12000)) for (center in c(TRUE, FALSE)) {
-    design <- bt_design(~ x + I(x^2) + I(x^3) + poly(x, 2), data.frame(x = rep_len(month, n)), center = center)
-    terms <- unique(design$terms)[-1]
-    weight <- bt_gate_dilution(design$matrix, design$terms, design$sources, terms, power = 1, base = "intercept")
-    states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 4), terms))) == 1
-    alias <- states[, "poly(x, 2)"] & (states[, "x"] | states[, "I(x^2)"])
-    expect_equal(weight(states), ifelse(unname(alias), -Inf, 0))
+    out <- design_dilution(~ x + I(x^2) + I(x^3) + poly(x, 2), data.frame(x = rep_len(month, n)), center = center)
+    alias <- out$states[, "poly(x, 2)"] & (out$states[, "x"] | out$states[, "I(x^2)"])
+    expect_equal(out$weight, ifelse(unname(alias), -Inf, 0))
   }
-  design <- bt_design(~ x + I(x^2) + I(x^3) + I(x^4), data.frame(x = 2000:2007))
-  weight <- bt_gate_dilution(design$matrix, design$terms, design$sources, design$terms[-1], power = 1, base = "intercept")
-  expect_equal(weight(matrix(TRUE, 1, 4)), 0)
+  quartic <- ~ x + I(x^2) + I(x^3) + I(x^4)
+  for (x in list(2000:2007, rep(2019:2023, each = 10))) expect_equal(design_dilution(quartic, data.frame(x))$weight, rep(0, 16))
+  expect_equal(design_dilution(~ x + I(x^2) + I(x^3), data.frame(x = 2020 + (0:59) / 365))$weight, rep(0, 8))
   data <- data.frame(x = 2001:2012 + .1, z = c(2, 1, 4, 3, 6, 5, 8, 7, 1, 2, 9, 3))
   for (center in c(TRUE, FALSE)) {
-    design <- bt_design(~ x + I(x^2) + poly(x, 2) + z, data, center = center)
-    terms <- c("x", "I(x^2)", "poly(x, 2)", "z")
-    weight <- bt_gate_dilution(design$matrix, design$terms, design$sources, terms, power = 1, base = "intercept")
-    states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 4), terms))) == 1
-    value <- weight(states)
+    out <- design_dilution(~ x + I(x^2) + poly(x, 2) + z, data, center = center)
+    value <- out$weight
+    states <- out$states
+    terms <- colnames(states)
     expect_equal(value == -Inf, unname(states[, "poly(x, 2)"] & (states[, "x"] | states[, "I(x^2)"])))
     # Both bases of the quadratic polynomial have the same weight.
     at <- function(...) value[colSums(t(states) != terms %in% c(...)) == 0]
@@ -219,6 +235,58 @@ test_that("terms that span the columns of others have no joint model", {
     expect_lt(at("poly(x, 2)", "z"), -.01)
     expect_equal(c(at("poly(x, 2)"), at("x", "I(x^2)")), c(0, 0))
   }
+  # Seconds since 1970 over 20 minutes
+  for (center in c(TRUE, FALSE)) {
+    expect_equal(design_dilution(~ x + poly(x, 2), data.frame(x = 1.7e9 + 0:1200), center = center)$weight, c(0, 0, 0, -Inf))
+  }
+})
+
+test_that("dilution finds dependent terms next to the terms of every model", {
+  linear <- c("intercept", "x")
+  both <- c(0, 0, 0, -Inf)
+  set.seed(5)
+  years <- data.frame(x = stats::rnorm(40, 2020), z = stats::rnorm(40, 2020))
+  for (center in c(TRUE, FALSE)) {
+    for (n in c(12, 48)) {
+      out <- design_dilution(~ x + I(x^2) + I((x - 2020)^2), data.frame(x = 2020 + (seq_len(n) - 1) / 12), linear, center)
+      expect_equal(out$weight, both)
+    }
+    expect_equal(design_dilution(~ x + z + x:z + I(x * z), years, c(linear, "z"), center)$weight, both)
+  }
+  # Three values have a linear and a quadratic trend. The order of the rows and frequencies do not matter.
+  three <- ~ x + I(x^2) + log(x)
+  for (x in list(rep(1:3, each = 40000), rep(1:3, 40000))) expect_equal(design_dilution(three, data.frame(x), linear)$weight, both)
+  expect_equal(design_dilution(three, data.frame(x = 1:3), linear, weights = rep(40000, 3))$weight, both)
+})
+
+test_that("dilution projects out polynomials of years", {
+  # The same models in units without rounding errors
+  set.seed(10)
+  x <- 2020 + (0:23) / 12
+  t <- (0:23) / 12 - 1
+  data <- data.frame(x, z = sin(3 * t) + .1 * stats::rnorm(24), w = sin(3 * t) + .1 * stats::rnorm(24))
+  residual <- function(y, degree) stats::residuals(stats::lm(y ~ stats::poly(t, degree)))
+  powers <- c("intercept", "x", "I(x^2)", "I(x^3)")
+  for (center in c(TRUE, FALSE)) {
+    out <- design_dilution(~ x + I(x^2) + I(x^3) + z + w, data, powers, center)
+    expect_equal(exp(out$weight[4]), 1 - stats::cor(residual(data$z, 3), residual(data$w, 3))^2, tolerance = 1e-4)
+    out <- design_dilution(~ x + I(x^2) + I(x^3) + z, data, powers[-4], center)
+    expect_equal(exp(out$weight[4]), 1 - stats::cor(residual(data$z, 2), residual(t^3, 2))^2, tolerance = 1e-4)
+  }
+  expect_error(design_dilution(~ x + poly(x, 2), data, powers[1:2]), "span the columns of poly", class = "BayesTools_gate_prior_unavailable")
+})
+
+test_that("dilution refuses columns whose dependence rounding errors hide", {
+  cubic <- ~ x + I(x^2) + I(x^3)
+  expect_error(design_dilution(cubic, data.frame(x = 2020 + (0:20) / 365)), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
+  expect_equal(design_dilution(cubic, data.frame(x = (0:20) / 365))$weight, rep(0, 8))
+  # Two columns at a small angle, in units of the rounding error
+  angle <- function(units) {
+    X <- cbind(a = c(1, 0), b = c(1, units * 1e-6))
+    bt_gate_dilution(X, c("a", "b"), list(a = "x", b = "x"), c("a", "b"), power = 1, rounding = 1e-6 / sqrt(2))(cbind(TRUE, TRUE))
+  }
+  expect_equal(c(angle(.1), angle(.6)), c(-Inf, 0))
+  expect_error(angle(.3), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
 })
 
 test_that("a model space counts the models of the draws", {

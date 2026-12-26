@@ -19,7 +19,7 @@ bt_gate_sum(prior, values, given = character(), offset = 0, nodes = Inf)
 bt_gate_draws(prior, n, effective = TRUE)
 
 bt_gate_dilution(X, groups, sources, terms, power, always = character(),
-  base = character())
+  base = character(), rounding = 0)
 }
 \arguments{
 \item{probability}{inclusion probabilities of the gates, named by the
@@ -56,6 +56,8 @@ term reads, in any order, such as the \code{sources} of a \code{\link{bt_design}
 \item{power}{nonnegative power of the determinant.}
 \item{always}{terms that are included whenever the total is open.}
 \item{base}{terms of every model, which are projected out of the others.}
+\item{rounding}{norm of the rounding errors of each column of \code{X}, besides those
+relative to the norm of the column. A centered column has the errors of its values before centering.}
 }
 \value{
 \code{bt_gate_prior()} returns the prior for \code{\link{bt_regression}}. Its
@@ -88,14 +90,16 @@ redundant predictors. The included terms that read the same predictors form
 one group, such as \code{x} and \code{I(x^2)}, or \code{x:z} and \code{I(x^2):z}. The columns of the base terms are projected out of
 all groups, and those of the included terms that read only some of the
 predictors of a group out of this group, so that \code{x:z} loses \code{x} and
-\code{z}. The weight is the determinant of the correlation matrix of the
-orthonormalized groups. It penalizes the overlap between predictors, but not
+\code{z}. The columns of each group are orthonormalized, and the weight is the
+determinant of the cross-product of all these columns, which are their
+correlations when the base terms include an intercept. It penalizes the overlap between predictors, but not
 between the terms of one predictor. Models with linearly dependent columns, such as
-those of \code{x} and \code{poly(x, 2)} next to an intercept, have probability zero. The smallest
-singular value of the orthonormalized terms is then below 1e-11. Rounding errors
-can hide or feign dependence for powers of values that are far from zero
-relative to their SD, such as timestamps in seconds. Subtract an origin first, for
-example with a column of elapsed seconds.
+those of \code{x} and \code{poly(x, 2)} next to an intercept, have probability zero.
+Columns that are dependent up to their rounding errors count as dependent, and an
+error reports columns that these errors do not tell apart. This concerns powers of
+values that are far from zero relative to their SD, such as the cubic trend of
+three weeks in decimal years. Subtract an origin first, for example with a column
+of elapsed days.
 }
 \examples{
 p <- c(x = .5, z = .5, w = .5)

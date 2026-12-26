@@ -271,8 +271,8 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
   shared <- length(terms) && inherits(r2$inclusion, "bt_law") && r2$inclusion$distribution != "point"
   compulsory <- setdiff(leaves$id[leaves$probability > 0], terms)
   weight <- NULL
-  if (length(terms) && isTRUE(r2$dilution > 0)) {
-    if (length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
+  if (isTRUE(r2$dilution > 0)) {
+    if (length(terms) && length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
     # The columns of the regression describe a term, which a model includes
     # with its fixed effect, its random effects, or both. Random effects of
     # terms outside of the regression have no weight.
@@ -283,17 +283,42 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
     always <- if (length(total)) fixed else character()
     own <- split(leaves$id, leaves$term)[intersect(unique(design$terms), names(included)[included > 0 & included < 1])]
     base <- setdiff(unique(design$terms), c(names(own), always, names(included)[included == 0]))
-    X <- design$matrix
-    if (!is.null(weights)) X <- X * sqrt(weights / sum(weights))
+    dilute <- function(terms, always) {
+      columns <- .dilution_columns(design, weights, "intercept" %in% base)
+      bt_gate_dilution(columns$X, design$terms, design$sources, terms, r2$dilution, always, base, columns$rounding)
+    }
     if (length(own)) {
-      by_term <- bt_gate_dilution(X, design$terms, design$sources, names(own), r2$dilution, always, base)
+      by_term <- dilute(names(own), always)
       weight <- function(states) by_term(do.call(cbind, lapply(own, function(id) {
         rowSums(states[, colnames(states) %in% id, drop = FALSE]) > 0
       })))
+    } else if (length(always) && dilute(always[1L], always[-1L])(matrix(TRUE)) == -Inf) {
+      # The only configuration with an open total
+      .model_stop("No configuration is admissible under the joint prior.", "BayesTools_gate_prior_error")
     }
   }
   bt_gate_prior(model$inclusion[c(terms, total)], rate = if (shared) r2$inclusion, total = if (length(total)) total,
                 required = length(total) && length(terms) && !length(compulsory), weight = weight)
+}
+
+# The columns of a design for bt_gate_dilution() and the norms of their rounding
+# errors. A predictor has a relative error of about one machine epsilon, which
+# matters relative to its SD: values around 2020 with an SD of one lose three
+# digits. The same holds for the values of its transformations. Every model with
+# an intercept is free of the means, which are removed from the columns first.
+.dilution_columns <- function(design, weights, intercept) {
+  X <- design$matrix
+  if (is.null(weights)) weights <- rep(1, nrow(X))
+  weights <- weights/sum(weights)
+  centered <- sweep(X, 2L, colSums(X*weights))
+  size <- function(mean, sd) if (length(sd) && all(sd > 0)) max(abs(mean)/sd) else 0
+  sources <- vapply(design$references, function(r) if (is.null(r$sd)) 0 else size(r$mean, r$sd), 0)
+  sources <- vapply(design$sources, function(s) sum(sources[names(sources) %in% s]), 0)
+  own <- vapply(design$numeric, function(id) size(design$means[id], design$sds[id]), 0)
+  own <- drop((design$columns[, names(own), drop = FALSE] != 0) %*% own)
+  rounding <- .Machine$double.eps*(1 + sources[design$terms] + own)*sqrt(colSums(centered^2*weights))
+  if (intercept) X[, design$terms != "intercept"] <- centered[, design$terms != "intercept"]
+  list(X = X*sqrt(weights), rounding = unname(rounding))
 }
 
 # The 'budget' argument of bt_gaussian_sampler(), or NULL when the joint

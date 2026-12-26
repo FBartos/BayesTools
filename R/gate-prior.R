@@ -319,37 +319,51 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
 # that the prior always includes, and 'base' has the terms that every model
 # includes, whose columns are projected out. The included terms of the same
 # predictors form one group, without the columns of the included terms that
-# read only some of these predictors.
-bt_gate_dilution <- function(X, groups, sources, terms, power, always = character(), base = character()) {
+# read only some of these predictors. 'rounding' has the norm of the rounding
+# errors of each column.
+bt_gate_dilution <- function(X, groups, sources, terms, power, always = character(), base = character(), rounding = 0) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
-  if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X)) || length(groups) != ncol(X) || !length(terms) ||
+  # Factors and numbers are names of terms.
+  groups <- as.character(groups)
+  terms <- as.character(terms)
+  always <- as.character(always)
+  base <- as.character(base)
+  if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X)) || length(groups) != ncol(X) || anyNA(groups) || !length(terms) ||
       !all(c(terms, always, base) %in% groups) || anyDuplicated(c(terms, always, base))) {
     fail("Assign the columns of a finite matrix to distinct terms.")
   }
   if (!.law_scalar(power) || power < 0) fail("Use a nonnegative power.")
-  gated <- as.character(c(terms, always))
+  if (!is.numeric(rounding) || !length(rounding) %in% c(1L, ncol(X)) || any(!is.finite(rounding) | rounding < 0)) {
+    fail("Use a nonnegative rounding error for every column.")
+  }
+  gated <- c(terms, always)
   if (!is.list(sources) || !all(gated %in% names(sources)) || anyDuplicated(names(sources)) ||
       !all(vapply(sources[gated], function(s) is.character(s) && length(s) > 0L && !anyNA(s) && all(nzchar(s)), NA))) {
     fail("Name the source predictors of every term.")
   }
-  common <- X[, groups %in% base, drop = FALSE]
-  rank <- qr(common)$rank
-  norm <- sqrt(colSums(common^2))
-  span <- qr.Q(qr(sweep(common, 2L, ifelse(norm > 0, norm, 1), "/"), LAPACK = TRUE))[, seq_len(rank), drop = FALSE]
-  basis <- lapply(gated, function(term) {
+  # Columns in units of their rounding error, which includes that of the
+  # calculations below. A combination of columns with a norm of about one is zero.
+  error <- 1024*.Machine$double.eps*sqrt(colSums(X^2)) + rounding
+  X <- .triangular_factor(sweep(X, 2L, ifelse(error > 0, error, 1), "/"))
+  common <- if (length(base)) svd(X[, groups %in% base, drop = FALSE], nv = 0) else list(u = X[, 0L], d = numeric())
+  keep <- .above_rounding(common$d, fail)
+  span <- common$u[, keep, drop = FALSE]
+  size <- common$d[keep]
+  columns <- lapply(gated, function(term) {
     part <- X[, groups == term, drop = FALSE]
-    # The rank relative to the original columns, not to their residuals
-    if (qr(cbind(common, part))$rank < rank + ncol(part)) {
+    slope <- crossprod(span, part)
+    # The second pass removes the rounding error of the first.
+    part <- part - span %*% slope
+    part <- part - span %*% crossprod(span, part)
+    # The residuals also have the errors of the projected columns.
+    part <- sweep(part, 2L, sqrt(1 + colSums((slope/size)^2)), "/")
+    if (.dependent(part, fail)) {
       fail(paste0("The terms of every model span the columns of ", term, "."), "BayesTools_gate_prior_unavailable")
     }
-    # The second pass removes the rounding error of the first.
-    for (pass in 1:2) part <- part - span %*% crossprod(span, part)
-    qr.Q(qr(part, tol = 1e-10))
+    part
   })
-  owner <- rep(seq_along(gated), vapply(basis, ncol, 0L))
-  # The triangular factor has the inner products of the columns in few rows.
-  basis <- qr(do.call(cbind, basis), LAPACK = TRUE)
-  basis <- qr.R(basis)[, order(basis$pivot), drop = FALSE]
+  owner <- rep(seq_along(gated), vapply(columns, ncol, 0L))
+  columns <- do.call(cbind, columns)
   # Row i, column j: term j reads all predictors of term i.
   within <- outer(sources[gated], sources[gated], Vectorize(function(a, b) all(a %in% b)))
   group <- max.col(within & t(within), "first")
@@ -358,19 +372,46 @@ bt_gate_dilution <- function(X, groups, sources, terms, power, always = characte
     active <- c(open == 1, rep(TRUE, length(always)))
     if (sum(active) < 2L) return(0)
     on <- active[owner]
-    singular <- svd(basis[, on, drop = FALSE], nu = 0, nv = 0)$d
-    # Terms with linearly dependent columns have no joint model. Dependent
-    # functions of years differ by rounding errors of about 1e-12, and
-    # x, ..., x^4 in 2000:2007 has a smallest singular value of 5e-11.
-    if (length(singular) < sum(on) || min(singular) <= 1e-11) return(-Inf)
+    # Terms with linearly dependent columns have no joint model.
+    if (.dependent(columns[, on, drop = FALSE], fail)) return(-Inf)
     present <- unique(group[active])
     if (length(present) == 1L) return(0)
     blocks <- lapply(present, function(g) {
       own <- which(on & group[owner] == g)
       lower <- which(on & strict[owner, g])
       # A zero tolerance keeps the order of the columns.
-      qr.Q(qr(basis[, c(lower, own), drop = FALSE], tol = 0))[, length(lower) + seq_along(own), drop = FALSE]
+      qr.Q(qr(columns[, c(lower, own), drop = FALSE], tol = 0))[, length(lower) + seq_along(own), drop = FALSE]
     })
     power*2*sum(log(svd(do.call(cbind, blocks), nu = 0, nv = 0)$d))
   })
+}
+
+# Which singular values of columns in units of their rounding error differ
+# from zero. Dependent columns have values below 0.15, mostly around 0.05, as
+# rounding to the nearest number gives a third of the largest error. Values
+# in between do not tell errors from a small independent part.
+.above_rounding <- function(singular, fail) {
+  if (any(singular > .15 & singular < .5)) {
+    fail(paste("Rounding errors hide whether terms are linearly dependent.",
+               "Subtract a constant from predictors with values far from zero relative to their SD, such as the first year from years."),
+         "BayesTools_gate_prior_unavailable")
+  }
+  singular >= .5
+}
+
+.dependent <- function(X, fail) {
+  singular <- svd(X, nu = 0, nv = 0)$d
+  length(singular) < ncol(X) || !all(.above_rounding(singular, fail))
+}
+
+# A matrix with few rows and the inner products of the columns of X. Blocks
+# of rows keep the rounding errors independent of the number of rows.
+.triangular_factor <- function(X) {
+  factor <- function(X) {
+    decomposition <- qr(X, LAPACK = TRUE)
+    qr.R(decomposition)[, order(decomposition$pivot), drop = FALSE]
+  }
+  rows <- ceiling(sqrt(nrow(X)*ncol(X)))
+  blocks <- split(seq_len(nrow(X)), (seq_len(nrow(X)) - 1L) %/% rows)
+  factor(do.call(rbind, lapply(blocks, function(i) factor(X[i, , drop = FALSE]))))
 }
