@@ -220,7 +220,10 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
                bt_gate_probability(bt_r2_gate_prior(model, budget, data$count), states))
   for (w in list(c(5, 1), rep(-1, 8), numeric(), rep(0, 8), rep(NA_real_, 8))) {
     expect_error(bt_r2_gate_prior(model, budget, w), "nonnegative weight for every row", class = "BayesTools_r2_error")
+    expect_error(bt_r2_budget(p, shared, design, c(x = 1), weights = w), "nonnegative weight for every row", class = "BayesTools_r2_error")
   }
+  expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget, stats::ts(data$count)), states),
+               bt_gate_probability(bt_r2_gate_prior(model, budget, data$count), states))
   # Weights of seconds since 1970
   seconds <- function(formula) {
     data <- data.frame(x = 1704067200 + 0:59)

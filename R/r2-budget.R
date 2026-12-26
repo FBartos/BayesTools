@@ -28,6 +28,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
       !all(names(terms)[terms > 0] %in% design$terms)) {
     .r2_stop("State the inclusion probability of each term of the design.")
   }
+  weights <- .r2_weights(weights, nrow(design$matrix))
   sizes <- if (is.list(blocks)) lapply(blocks, function(x) if (is.numeric(x)) x else stats::setNames(rep(1, length(x)), x))
   if (length(blocks) && (!is.list(blocks) || !.valid_ids(names(blocks)) || !all(vapply(sizes, function(x) {
     .valid_ids(names(x)) && all(is.finite(x)) && all(x >= 1 & x == floor(x))
@@ -184,6 +185,12 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 
 # The variance matrix of a term's columns, and for the exact kernel the map
 # of its standardized directions to the coefficients
+.r2_weights <- function(weights, n) {
+  if (is.null(weights)) return(NULL)
+  if (!.valid_weights(weights, n)) .r2_stop("Supply a nonnegative weight for every row of the design with a finite positive sum.")
+  as.numeric(weights)
+}
+
 .r2_basis <- function(term, X, weights, kernel) {
   w <- if (is.null(weights)) rep(1, nrow(X)) else weights
   w <- w / sum(w)
@@ -287,9 +294,7 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
     own <- split(leaves$id, leaves$term)[intersect(unique(design$terms), names(included)[included > 0 & included < 1])]
     base <- setdiff(unique(design$terms), c(names(own), always, names(included)[included == 0]))
     X <- design$matrix
-    if (!is.null(weights) && !.valid_weights(weights, nrow(X))) {
-      .r2_stop("Supply a nonnegative weight for every row of the design with a finite positive sum.")
-    }
+    weights <- .r2_weights(weights, nrow(X))
     if (!is.null(weights)) {
       # Weights round values far from zero differently in every row.
       if ("intercept" %in% base) {
