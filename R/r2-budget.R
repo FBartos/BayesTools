@@ -183,14 +183,14 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   leaves
 }
 
-# The variance matrix of a term's columns, and for the exact kernel the map
-# of its standardized directions to the coefficients
 .r2_weights <- function(weights, n) {
   if (is.null(weights)) return(NULL)
   if (!.valid_weights(weights, n)) .r2_stop("Supply a nonnegative weight for every row of the design with a finite positive sum.")
   as.numeric(weights)
 }
 
+# The variance matrix of a term's columns, and for the exact kernel the map
+# of its standardized directions to the coefficients
 .r2_basis <- function(term, X, weights, kernel) {
   w <- if (is.null(weights)) rep(1, nrow(X)) else weights
   w <- w / sum(w)
