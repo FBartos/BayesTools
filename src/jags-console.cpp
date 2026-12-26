@@ -634,8 +634,8 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
       if (c < 1 || static_cast<std::size_t>(c) > out->spreads.size()) throw std::runtime_error("Invalid SD of a correlation");
       own.spreads.push_back(static_cast<std::size_t>(c - 1));
     }
-    if (own.position < 0 || own.size < 2 || own.loadings.size() != own.size*(own.size + 1)/2 || out->sd < 0 ||
-        own.unit >= static_cast<int>(out->units.size()) || (own.unit < 0) == own.spreads.empty()) {
+    if (own.position < 0 || own.size < 2 || own.loadings.size() != own.size*(own.size + 1)/2 ||
+        own.unit >= static_cast<int>(out->units.size()) || (out->sd >= 0 && (own.unit < 0) == own.spreads.empty())) {
       throw std::runtime_error("Invalid correlation of random effects");
     }
     out->correlations.push_back(std::move(own));
@@ -716,9 +716,27 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   out->normal.gram = read_double_vec(list_field(normal, "gram"), "normal.gram");
   if (!out->normal.gram.empty() && out->normal.gram.size() != p*p) throw std::runtime_error("Invalid Gram matrix");
   if (out->units.empty() && !p && out->direct.empty() && out->spreads.empty() && out->sd < 0) throw std::runtime_error("Empty joint sampler");
-  out->plan = bt::resolve_node_ref(bm, "btPlan[]");
   out->latent = position(list_field(x, "latent"), "budget.latent");
   out->shape = position(list_field(x, "shape"), "budget.shape");
+  const int predictor = require_int(list_field(x, "predictor"), "budget.predictor");
+  if (predictor > 0) {
+    if (out->sd >= 0 || out->latent >= 0 || out->shape >= 0) throw std::runtime_error("Invalid linear predictor");
+    const std::string own = std::to_string(predictor);
+    out->predictor = static_cast<std::size_t>(predictor);
+    out->effects = position(list_field(x, "effects"), "budget.effects");
+    for (int at : read_int_vec(list_field(x, "gates"), "budget.gates")) {
+      if (at < 1 || at > entries) throw std::runtime_error("Invalid gate of a random effect");
+      out->gates.push_back(at - 1);
+    }
+    out->rows = bt::resolve_node_ref(bm, "btRows" + own + "[]");
+    out->beta = bt::resolve_node_ref(bm, "btBeta" + own + "[]");
+    out->loading = bt::resolve_node_ref(bm, "btLoading" + own + "[]");
+    out->data = bt::resolve_node_ref(bm, "btData[]");
+    out->linear = bt::resolve_node_ref(bm, "btEta[]");
+    out->scalar = bt::resolve_node_ref(bm, "btScalar[]");
+    return out;
+  }
+  out->plan = bt::resolve_node_ref(bm, "btPlan[]");
   if (out->latent >= 0) {
     out->rows = bt::resolve_node_ref(bm, "btRows[]");
     out->shape_value = bt::resolve_node_ref(bm, "btShape");

@@ -231,6 +231,11 @@ bt_fit <- function(model, ..., samplers = NULL) {
   if (!is.null(samplers)) {
     model <- .bind_samplers(model,samplers)
   }
+  # No sampler of JAGS updates the group effects of several predictors.
+  own <- names(Filter(function(x) x$effects > 0, model$reduced$predictors))
+  sampled <- vapply(model$sampler_plan_spec$groups, function(group) max(0L, group$reduced$predictor), 0L)
+  missing <- setdiff(own, names(model$reduced$predictors)[sampled])
+  if (length(missing)) .model_stop(paste0("Declare a sampler of the random effects of '", missing[1L], "' with bt_gaussian_sampler()."), "BayesTools_sampler_unavailable")
   # Carry module ownership with the model even if another chain, or
   # another R session, supplies no modules at the next fit.
   required <- unique(c(model$modules, controls$modules, if (length(model$sampler_plan)) "BayesTools"))
@@ -247,9 +252,10 @@ bt_fit <- function(model, ..., samplers = NULL) {
 # The first update replaces the latent variables of a likelihood.
 # Without a start, JAGS averages 10,000 prior draws of every one of them.
 .auxiliary_starts <- function(model, inits) {
-  if (is.null(model$data$btStart) || !(is.null(inits) || is.list(inits))) return(inits)
-  starts <- c(list(btLatent = model$data$btStart),
-              if (!is.null(model$data$btIndex)) list(btEffect = numeric(length(model$data$btIndex))))
+  index <- grep("^btIndex[0-9]*$", names(model$data), value = TRUE)
+  if (is.null(model$data$btStart) && !length(index) || !(is.null(inits) || is.list(inits))) return(inits)
+  starts <- c(if (!is.null(model$data$btStart)) list(btLatent = model$data$btStart),
+              stats::setNames(lapply(model$data[index], function(x) numeric(length(x))), sub("Index", "Effect", index, fixed = TRUE)))
   add <- function(x) c(x, starts[setdiff(names(starts), names(x))])
   if (length(inits) && all(vapply(inits, is.list, NA))) lapply(inits, add) else add(inits)
 }

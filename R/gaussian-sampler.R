@@ -11,15 +11,18 @@
 # 'loadings' describes the SDs of random effects with priors of their own.
 # With the 'program' of the model, the residual SD keeps its own sampler when
 # it scales anything else.
+# A likelihood with several predictors has one sampler for each 'predictor'.
 bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, budget = NULL, sd = NULL, sweeps = 1L, correlations = NULL,
-                                program = NULL) {
+                                program = NULL, predictor = NULL) {
   fail <- function(message) .model_stop(message, "BayesTools_sampler_declaration_error")
   if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model) ||
       is.null(model$reduced)) {
     fail("Supply a compiled regression with an integrated Gaussian likelihood.")
   }
   if (!.draw_integer(sweeps, 1L)) fail("Use a positive number of sweeps.")
-  latent <- model$reduced$family != "gaussian"
+  model <- .predictor_view(model, predictor, fail)
+  own <- if (is.null(model$reduced$predictor)) 0L else model$reduced$predictor
+  latent <- !own && model$reduced$family != "gaussian"
   if (!is.null(sd) && identical(model$reduced$sd, "1")) fail("This likelihood has no residual SD.")
   if (!is.null(program) && !inherits(program, "bt_program")) fail("Supply the program of the model.")
   joint <- if (!is.null(model$gate_prior$stride)) model$gate_prior
@@ -77,7 +80,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   if (anyDuplicated(unlist(lapply(c(variance$units, spreads), `[[`, "loadings")))) {
     fail("Give each row of a covariance factor one SD.")
   }
-  blocks <- .sampler_correlations(model, correlations, variance$units, spreads, sd_at > 0L, group, fail)
+  blocks <- .sampler_correlations(model, correlations, variance$units, spreads, if (own) "effects" else if (sd_at > 0L) "sd" else "none", group, fail)
   accepted <- c(setdiff(normal$ids, vapply(variance$cells, `[[`, "", "id")), model$design$ids[direct$column])
   if (!is.null(program) && sd_at > 0L) {
     scaled <- unlist(lapply(c(variance$units, spreads), `[[`, "loadings"))
@@ -87,19 +90,26 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     known <- c(names(model$priors), unlist(model$bindings[names(model$priors)], use.names = FALSE))
     if (.program_depends(program, other, sd, known)) return(bt_gaussian_sampler(model, coefficients, loadings, budget, NULL, sweeps, correlations))
   }
-  if (!length(group$nodes)) {
+  gates <- integer()
+  if (own) {
+    # The group effects are integrated out for their gates as well.
+    nodes <- unique(unlist(c(lapply(variance$units, `[[`, "random_gates"), lapply(spreads, `[[`, "gate"))))
+    gates <- vapply(nodes, group$shared, 0L, USE.NAMES = FALSE)
+  }
+  if (!length(group$nodes) && !(own && model$reduced$effects)) {
     .model_stop("No parameter of this model has a joint sampler.", c("BayesTools_sampler_unavailable", "BayesTools_sampler_declaration_error"))
   }
   shape <- model$reduced$shape
   shape_at <- if (is.null(shape)) 0L else .sampler_shape(model, shape, group)
   # The latent variables come last.
   latent <- if (latent) group$add("btLatent") else 0L
+  effects <- if (own && model$reduced$effects) group$add(paste0("btEffect", own)) else 0L
   list(nodes = group$nodes,
        coefficients = accepted, loadings = names(spreads), correlations = names(blocks),
-       call = list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps,
-                   correlations = correlations),
+       call = c(list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps,
+                     correlations = correlations), if (own) list(predictor = predictor)),
        plan = list(total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
-                   direct = direct, spreads = unname(spreads), correlations = unname(blocks), sd = sd_at, sd_power = sd_power, shape = shape_at, latent = latent, sweeps = as.integer(sweeps),
+                   direct = direct, spreads = unname(spreads), correlations = unname(blocks), sd = sd_at, sd_power = sd_power, shape = shape_at, latent = latent, predictor = as.integer(own), effects = effects, gates = as.integer(gates), sweeps = as.integer(sweeps),
                    table = as.numeric(joint$probability),
                    table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates]))))
 }
@@ -196,14 +206,16 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   })
 }
 
-# The only correlation parameter of a random term: the terms named by prior
-# IDs. It joins with the residual SD and all SDs of its term.
-.sampler_correlations <- function(model, correlations, units, spreads, sd, group, fail) {
+# The correlation parameters of random terms: the terms named by prior IDs. The
+# only parameter of a term joins with the residual SD and all SDs of its term
+# ("sd"). In a likelihood with the group effects in the graph ("effects") all
+# of them change alone.
+.sampler_correlations <- function(model, correlations, units, spreads, form, group, fail) {
   if (!length(correlations)) return(list())
   size <- model$reduced$size
   correlations <- unlist(correlations)
   if (!is.character(correlations) || !.valid_ids(names(correlations)) || !all(names(correlations) %in% names(model$priors)) ||
-      !all(correlations %in% names(size)[size > 1L]) || anyDuplicated(correlations)) {
+      !all(correlations %in% names(size)[size > 1L]) || form != "effects" && anyDuplicated(correlations)) {
     fail("Name the random term of each correlation by the prior of the correlation.")
   }
   out <- lapply(stats::setNames(nm = names(correlations)), function(id) {
@@ -214,8 +226,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     unit <- which(vapply(units, function(u) all(entries %in% u$loadings), NA))
     own <- which(vapply(spreads, function(s) any(entries %in% s$loadings), NA))
     covered <- all(entries %in% unlist(lapply(spreads[own], `[[`, "loadings"))) && all(unlist(lapply(spreads[own], `[[`, "loadings")) %in% entries)
-    if (!sd || inherits(law, "structured_law") || !.direct_site(law) || id %in% c(names(model$nulls), names(model$logit_nodes)) ||
-        !(length(unit) || covered)) return(NULL)
+    if (form == "none" || inherits(law, "structured_law") || !.direct_site(law) || id %in% c(names(model$nulls), names(model$logit_nodes)) ||
+        form == "sd" && !(length(unit) || covered)) return(NULL)
     list(at = group$claim(id)$at, size = as.integer(k), loadings = entries,
          unit = if (length(unit)) unit else 0L, spreads = if (length(unit)) integer() else unname(own))
   })

@@ -79,7 +79,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL) {
 
 # The Gram matrix of terms that share g, with divisor n
 .shared_gram <- function(design, ids) {
-  X <- design$matrix[, ids, drop = FALSE]
+  X <- .design_part(design, ids)$matrix[, ids, drop = FALSE]
   X <- sweep(X, 2L, colMeans(X))
   G <- crossprod(X) / nrow(X)
   size <- sqrt(diag(G))

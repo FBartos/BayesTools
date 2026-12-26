@@ -132,22 +132,12 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
     .model_stop(paste0("Bind this likelihood by ", paste0("'", c("likelihood", "coefficients", "loadings", fields), "'", collapse = ", "), "."))
   }
   if (!latent) .gaussian_check(gaussian)
-  expressions <- function(x, count, label) {
-    if (!is.character(x) || length(x) != count || anyNA(x) || any(!nzchar(x))) .model_stop(paste("Supply", label))
-    unname(x)
-  }
   if (!identical(gaussian$design, .design_identity(design))) .model_stop("Build the likelihood and the regression from the same design.")
   if (!is.null(binding$coefficients)) contributions <- binding$coefficients
-  contributions <- expressions(contributions, gaussian$columns, "one coefficient per design column.")
-  sd <- expressions(if (!"sd" %in% fields) "1" else if (is.null(binding$sd)) "sigma" else binding$sd, 1L, "the name of the residual SD.")
-  loadings <- binding$loadings
-  if (length(loadings) != length(gaussian$size) || !setequal(names(loadings), names(gaussian$size)) ||
-      !all(vapply(names(gaussian$size), function(id) {
-        is.matrix(loadings[[id]]) && identical(unname(dim(loadings[[id]])), rep(gaussian$size[[id]], 2L))
-      }, NA))) .model_stop("Supply one square matrix of loadings per random term.")
-  loadings <- unlist(lapply(loadings[names(gaussian$size)], function(L) L[lower.tri(L, diag = TRUE)]), use.names = FALSE)
-  loadings <- if (!length(loadings)) "0" else
-    expressions(loadings, sum(gaussian$size * (gaussian$size + 1L) / 2L), "one expression per loading.")
+  contributions <- .code_expressions(contributions, gaussian$columns, "one coefficient per design column.")
+  sd <- .code_expressions(if (!"sd" %in% fields) "1" else if (is.null(binding$sd)) "sigma" else binding$sd, 1L, "the name of the residual SD.")
+  loadings <- unlist(.code_loadings(binding$loadings, gaussian$size), use.names = FALSE)
+  if (!length(loadings)) loadings <- "0"
   terms <- list(sd = sd, coefficients = contributions, size = gaussian$size, loadings = loadings,
                 replaced = !is.null(binding$coefficients), family = family)
   code <- c(sprintf("btBeta[%d] <- %s", seq_along(contributions), contributions),
@@ -159,14 +149,10 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
     if (length(auxiliary)) .model_stop("A Gaussian likelihood integrates every group effect.")
     return(list(code = code, terms = terms, data = list(btPlan = gaussian$plan, btSize = gaussian$output, btZero = 0)))
   }
-  if (!all(vapply(auxiliary, function(law) {
-    isTRUE(law$distribution == "normal" && law$parameters$mean == 0 && law$parameters$sd == 1 && law$lower == -Inf && law$upper == Inf)
-  }, NA))) .model_stop("Integrated group effects need standard normal auxiliary laws. Put scales and correlations into the loadings.")
-  auxiliary <- names(auxiliary)
   count <- sum(gaussian$size * gaussian$groups)
-  if (length(binding$effects) != count || !setequal(binding$effects, auxiliary) || anyDuplicated(binding$effects) ||
-      !is.character(binding$replay) || !length(binding$replay) || !is.list(binding$replay_data)) {
-    .model_stop("Name one auxiliary law per group effect and supply the observations given the effects.")
+  effects <- .integrated_effects(auxiliary, binding$effects, count)
+  if (!is.character(binding$replay) || !length(binding$replay) || !is.list(binding$replay_data)) {
+    .model_stop("Supply the observations given the effects.")
   }
   shape <- if (shaped) binding$shape else 1
   if (length(shape) != 1L || !(.law_scalar(shape) && shape > 0 || is.character(shape) && .valid_ids(shape))) {
@@ -180,8 +166,35 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
             if (count) "btEffect ~ dbteffects(btBeta,btScale,btLoading,btPlan,btIndex)")
   list(code = code, terms = terms, data = c(list(btRows = gaussian$rows, btStart = gaussian$start, btSize = gaussian$output, btZero = 0),
                              if (is.numeric(shape)) list(btShape = shape), if (count) list(btIndex = seq_len(count))),
-       auxiliary = sprintf("btEffect[%d]", match(auxiliary, binding$effects)),
-       replay = binding$replay, replay_data = binding$replay_data)
+       auxiliary = sprintf("btEffect[%d]", match(names(auxiliary), effects)),
+       replay = binding$replay, replay_data = binding$replay_data, complete = FALSE)
+}
+
+.code_expressions <- function(x, count, label) {
+  if (!is.character(x) || length(x) != count || anyNA(x) || any(!nzchar(x))) .model_stop(paste("Supply", label))
+  unname(x)
+}
+
+# The lower triangle of the loadings of every random term, by column
+.code_loadings <- function(loadings, size) {
+  if (length(loadings) != length(size) || !setequal(names(loadings), names(size)) || !all(vapply(names(size), function(id) {
+    is.matrix(loadings[[id]]) && identical(unname(dim(loadings[[id]])), rep(size[[id]], 2L))
+  }, NA))) .model_stop("Supply one square matrix of loadings per random term.")
+  lapply(stats::setNames(nm = names(size)), function(id) {
+    L <- loadings[[id]]
+    .code_expressions(L[lower.tri(L, diag = TRUE)], size[[id]] * (size[[id]] + 1L) / 2L, "one expression per loading.")
+  })
+}
+
+# The names of the innovations of all group effects in the order of the plan
+.integrated_effects <- function(auxiliary, effects, count) {
+  if (!all(vapply(auxiliary, function(law) {
+    isTRUE(law$distribution == "normal" && law$parameters$mean == 0 && law$parameters$sd == 1 && law$lower == -Inf && law$upper == Inf)
+  }, NA))) .model_stop("Integrated group effects need standard normal auxiliary laws. Put scales and correlations into the loadings.")
+  if (length(effects) != count || !setequal(effects, names(auxiliary)) || anyDuplicated(effects)) {
+    .model_stop("Name one auxiliary law per group effect.")
+  }
+  effects
 }
 
 .latent_check <- function(likelihood) {

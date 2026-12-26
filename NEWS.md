@@ -11,6 +11,7 @@
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
 - Estimate posterior densities of regression coefficients with the other coefficients and group effects integrated using `bt_gaussian_ordinate()`, and posterior inclusion odds using `bt_gaussian_inclusion()`.
 - Sample logistic, probit, Poisson, negative binomial and Student-t mixed models with integrated group effects using `bt_latent_gaussian()`.
+- Fit Gaussian, Student-t and negative binomial mixed models with linear predictors for the residual SD, the degrees of freedom and the shape using `bt_rows()`.
 - Integrate group effects out of the log-likelihood of these models for leave-one-group-out cross-validation using `bt_group_loglik()`.
 - Estimate the posterior density of the shape of negative binomial and Student-t likelihoods using `bt_shape_ordinate()`.
 - Look up which moments of a prior law are finite using `bt_tail_index()`.

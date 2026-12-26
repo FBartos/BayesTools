@@ -285,7 +285,7 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
     # The columns of the regression describe a term, which a model includes
     # with its fixed effect, its random effects, or both. Random effects of
     # terms outside of the regression have no weight.
-    design <- model$design
+    design <- if (is.null(model$design$parts)) model$design else model$design$parts[[1L]]
     included <- vapply(split(leaves$probability, leaves$term), max, 0)
     # A fixed effect outside of the budget makes its term compulsory.
     included <- included[names(included) %in% intersect(design$terms, leaves$term[is.na(leaves$block)])]

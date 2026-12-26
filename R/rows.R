@@ -1,0 +1,206 @@
+# Likelihoods with a linear predictor for several of their parameters. The
+# standard normal innovations of all group effects are a part of the chain, and
+# the normalized density of every row comes from src/row_families.h, which has
+# the families in the same order. A parameter with a predictor is on the scale
+# of its link, 'log' or 'logm1', the logarithm of its excess over one. The
+# first parameter is the mean, with the link of the family.
+.row_families <- list(
+  gaussian    = c(mu = "identity", sigma = "log"),
+  student     = c(mu = "identity", sigma = "log", nu = "logm1"),
+  negbinomial = c(mu = "log", shape = "log")
+)
+.row_links <- c(identity = 0, log = 1, logm1 = 2)
+
+# One design with a block of rows for each predictor. The terms and variables
+# of all but the first one carry the name of their parameter.
+.join_designs <- function(designs) {
+  labels <- function(x, k) if (k == 1L || !length(x)) x else paste0(names(designs)[k], "_", x)
+  parts <- lapply(seq_along(designs), function(k) {
+    design <- designs[[k]]
+    own <- function(x) labels(x, k)
+    named <- function(x) if (length(x)) stats::setNames(x, own(names(x)))
+    list(ids = design$ids, terms = own(design$terms), variables = own(design$variables),
+         term_contrast = named(lapply(design$term_contrast, function(x) stats::setNames(x, if (length(x)) own(names(x))))),
+         promoted = named(lapply(design$promoted, own)), numeric = named(design$numeric), levels = named(design$levels),
+         contrast = named(design$contrast), contrasts = named(design$contrasts))
+  })
+  field <- function(name) do.call(c, unname(lapply(parts, `[[`, name)))
+  ids <- field("ids")
+  terms <- lapply(parts, function(part) unique(part$terms))
+  if (anyDuplicated(ids) || anyDuplicated(unlist(terms)) || anyDuplicated(field("variables"))) {
+    .design_stop(paste("Several predictors have a coefficient named", c(ids[duplicated(ids)], unlist(terms)[duplicated(unlist(terms))],
+                                                                        field("variables")[duplicated(field("variables"))])[1L]))
+  }
+  n <- nrow(designs[[1L]]$matrix)
+  X <- matrix(0, n * length(designs), length(ids), dimnames = list(NULL, ids))
+  columns <- matrix(0L, length(ids), length(field("variables")), dimnames = list(ids, field("variables")))
+  for (k in seq_along(designs)) {
+    X[seq_len(n) + n * (k - 1L), designs[[k]]$ids] <- designs[[k]]$matrix
+    columns[designs[[k]]$ids, parts[[k]]$variables] <- designs[[k]]$columns
+  }
+  names <- c("ids", "terms", "variables", "term_contrast", "promoted", "numeric", "levels", "contrast", "contrasts")
+  bt_record("bt_design", c(lapply(stats::setNames(nm = names), field),
+                           list(columns = columns, matrix = X, version = 2L, parts = unname(designs))))
+}
+
+# The design that owns these coefficients
+.design_part <- function(design, ids) {
+  if (is.null(design$parts)) return(design)
+  own <- Filter(function(part) all(ids %in% part$ids), design$parts)
+  if (!length(own)) .design_stop("These coefficients belong to several predictors.")
+  own[[1L]]
+}
+
+bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
+  if (!is.character(family) || length(family) != 1L || !family %in% names(.row_families)) {
+    .model_stop(paste0("Use one 'family' out of ", paste0("'", names(.row_families), "'", collapse = ", "), "."))
+  }
+  links <- .row_families[[family]]
+  if (!is.list(predictors) || !length(predictors) || !.valid_ids(names(predictors)) || names(predictors)[1L] != "mu" ||
+      !all(names(predictors) %in% names(links))) {
+    .model_stop(paste0("Supply the predictors in a list named by the parameters of the family, ",
+                       paste0("'", names(links), "'", collapse = ", "), ", with that of 'mu' first."))
+  }
+  n <- length(y)
+  if (!is.numeric(y) || !n || any(!is.finite(y))) .model_stop("Supply one finite response per observation.")
+  y <- as.double(y)
+  if (family == "negbinomial" && any(y < 0 | y != floor(y) | y >= 1e9)) {
+    .model_stop("Supply one whole-number count below 1e9 per observation.")
+  }
+  if (!is.null(size) && family != "gaussian") .model_stop("Only a Gaussian likelihood has a 'size', the weight of each observation.")
+  size <- .gaussian_vector(size, n, "size", positive = TRUE)
+  if (!.law_scalar(max_work) && !identical(max_work, Inf)) .model_stop("Supply one bound for 'max_work'.")
+  designs <- lapply(predictors, function(own) if (is.list(own)) own$design)
+  predictors <- lapply(predictors, function(own) {
+    if (!is.list(own) || !all(names(own) %in% c("design", "offset", "random"))) {
+      .model_stop("Describe a predictor by its 'design', 'offset' and 'random' terms.")
+    }
+    .design_check(own$design)
+    if (!is.null(own$design$parts)) .model_stop("Every predictor needs a design of its own.")
+    if (nrow(own$design$matrix) != n) .model_stop("Every design needs one row per observation.")
+    X <- unname(own$design$matrix)
+    storage.mode(X) <- "double"
+    random <- .gaussian_random(if (is.null(own$random)) list() else own$random, n)
+    # The Gaussian form of the rows changes with the other parameters. Only
+    # the design matters here.
+    built <- .Call(C_bt_latent_rows, X, match("poisson", .latent_families), numeric(n), .gaussian_vector(own$offset, n, "offset"), rep(1, n),
+                   unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), as.double(max_work))
+    if (is.null(built[[1L]])) .gaussian_work_stop(built[[2L]])
+    list(rows = built[[1L]], work = built[[2L]], ids = own$design$ids,
+         size = vapply(random, function(term) ncol(term$Z), 0L), groups = vapply(random, function(term) max(term$group), 0L))
+  })
+  terms <- unlist(lapply(unname(predictors), function(own) names(own$size)))
+  if (anyDuplicated(terms)) .model_stop("Give every random term a name of its own.")
+  design <- .join_designs(designs)
+  code <- match(family, names(.row_families))
+  scalars <- setdiff(names(links), names(predictors))
+  source <- ifelse(names(links) %in% names(predictors), match(names(links), names(predictors)), -match(names(links), scalars))
+  # A parameter without a predictor enters as its logarithm.
+  own <- ifelse(names(links) %in% names(predictors), links, "log")
+  constant <- .Call(C_bt_row_constants, code, y, size)
+  bt_record("bt_rows", list(data = c(code, n, length(links), .row_links[own], source, y, size, constant), family = family, n = n,
+    predictors = predictors, scalars = scalars, design = design, identity = .design_identity(design), columns = length(design$ids),
+    size = unlist(lapply(unname(predictors), `[[`, "size")), groups = unlist(lapply(unname(predictors), `[[`, "groups"))))
+}
+
+.rows_check <- function(likelihood) {
+  inherits(likelihood, "bt_rows") && is.environment(likelihood) && environmentIsLocked(likelihood)
+}
+
+# The likelihood statements of several predictors, their data, and the same
+# statements given all effects. 'scalars' names the parameters without a
+# predictor.
+.rows_code <- function(binding, contributions, auxiliary, design) {
+  likelihood <- binding$likelihood
+  fields <- c("likelihood", "coefficients", "loadings", "scalars", "effects")
+  if (!all(names(binding) %in% fields)) .model_stop(paste0("Bind this likelihood by ", paste0("'", fields, "'", collapse = ", "), "."))
+  if (!identical(likelihood$identity, .design_identity(design))) .model_stop("Use the 'design' of the likelihood for its regression.")
+  if (!is.null(binding$coefficients)) contributions <- binding$coefficients
+  contributions <- .code_expressions(contributions, likelihood$columns, "one coefficient per design column.")
+  loadings <- .code_loadings(binding$loadings, likelihood$size)
+  scalars <- binding$scalars
+  if (length(scalars) != length(likelihood$scalars) || !setequal(names(scalars), likelihood$scalars) ||
+      !all(vapply(scalars, function(x) .law_scalar(x) && x > 0 || is.character(x) && .valid_ids(x) && length(x) == 1L, NA))) {
+    .model_stop(paste0("Supply the 'scalars' ", paste0("'", likelihood$scalars, "'", collapse = ", "), ", each a parameter or a positive number."))
+  }
+  scalars <- as.list(scalars)[likelihood$scalars]
+  effects <- .integrated_effects(auxiliary, binding$effects, sum(likelihood$size * likelihood$groups))
+  n <- likelihood$n
+  before <- 0L
+  code <- replay <- character()
+  data <- list(btData = as.double(likelihood$data), btZero = 0)
+  terms <- where <- list()
+  for (s in seq_along(likelihood$predictors)) {
+    own <- likelihood$predictors[[s]]
+    beta <- contributions[match(own$ids, design$ids)]
+    load <- unlist(loadings[names(own$size)], use.names = FALSE)
+    if (is.null(load)) load <- "0"
+    count <- sum(own$size * own$groups)
+    effect <- paste0("btEffect", s)
+    shared <- c(sprintf("btBeta%d[%d] <- %s", s, seq_along(beta), beta),
+                sprintf("btLoading%d[%d] <- %s", s, seq_along(load), load),
+                sprintf("btEta[%d:%d] <- btpredict(btBeta%d,btLoading%d,%s,btRows%d)", (s - 1L) * n + 1L, s * n, s, s, effect, s))
+    code <- c(code, if (count) sprintf("%s ~ dbtnormals(btIndex%d)", effect, s), shared)
+    at <- before + seq_len(count)
+    replay <- c(replay, if (count) sprintf("%s[%d] <- auxiliary%d", effect, seq_len(count), match(effects[at], names(auxiliary))), shared)
+    where <- c(where, stats::setNames(sprintf("%s[%d]", rep(effect, count), seq_len(count)), effects[at]))
+    data[[paste0("btRows", s)]] <- own$rows
+    data[[if (count) paste0("btIndex", s) else effect]] <- if (count) seq_len(count) else 0
+    terms[[s]] <- list(sd = "1", coefficients = beta, size = own$size, loadings = if (count) load else "0", family = likelihood$family,
+                       effects = count, ids = own$ids)
+    before <- before + count
+  }
+  last <- c(if (length(scalars)) sprintf("btScalar[%d] <- log(%s)", seq_along(scalars), vapply(scalars, .law_text, "")),
+            "btZero ~ dbtrows(btEta,btScalar,btData)")
+  if (!length(scalars)) data$btScalar <- 0
+  names(terms) <- names(likelihood$predictors)
+  given <- data[!grepl("^btIndex", names(data))]
+  list(code = c(code, last), data = data, complete = TRUE, auxiliary = unlist(where)[names(auxiliary)], replay = c(replay, last), replay_data = given,
+       terms = list(predictors = terms, family = likelihood$family, size = likelihood$size, replaced = !is.null(binding$coefficients)))
+}
+
+.law_text <- function(x) if (is.character(x)) x else .law_number(x)
+
+# The model of one predictor given all others, for the declaration of its
+# joint sampler
+.predictor_view <- function(model, predictor, fail) {
+  own <- model$reduced$predictors
+  if (is.null(own)) {
+    if (!is.null(predictor)) fail("This likelihood has one predictor.")
+    return(model)
+  }
+  if (is.null(predictor)) predictor <- names(own)[1L]
+  if (!is.character(predictor) || length(predictor) != 1L || !predictor %in% names(own)) {
+    fail(paste0("Select one 'predictor' out of ", paste0("'", names(own), "'", collapse = ", "), "."))
+  }
+  fields <- as.list.environment(model, all.names = TRUE)
+  fields$reduced <- c(own[[predictor]], list(predictor = match(predictor, names(own))))
+  fields$design <- .design_part(model$design, own[[predictor]]$ids)
+  bt_record("bt_model", fields)
+}
+
+# Log density of every observation (rows) at draws of the parameters (columns).
+# 'parameters' has a matrix of this shape for each predictor, on the scale of
+# its link, and one positive value per draw for each other parameter.
+bt_row_loglik <- function(likelihood, parameters) {
+  if (!.rows_check(likelihood)) .model_stop("Supply a bt_rows() record.")
+  own <- names(likelihood$predictors)
+  if (!is.list(parameters) || !setequal(names(parameters), c(own, likelihood$scalars)) || anyDuplicated(names(parameters))) {
+    .model_stop(paste0("Supply the 'parameters' ", paste0("'", c(own, likelihood$scalars), "'", collapse = ", "), "."))
+  }
+  draws <- ncol(parameters[[own[1L]]])
+  for (id in own) {
+    x <- parameters[[id]]
+    if (!is.matrix(x) || !is.numeric(x) || !identical(dim(x), c(likelihood$n, draws)) || any(!is.finite(x))) {
+      .model_stop("Supply each predictor as a matrix with one row per observation and one column per draw.")
+    }
+  }
+  for (id in likelihood$scalars) {
+    x <- parameters[[id]]
+    if (!is.numeric(x) || length(x) != draws || any(!is.finite(x) | x <= 0)) .model_stop(paste0("Supply one positive '", id, "' per draw."))
+  }
+  linear <- do.call(rbind, unname(parameters[own]))
+  scalar <- if (length(likelihood$scalars)) do.call(rbind, unname(lapply(parameters[likelihood$scalars], log))) else matrix(0, 1L, draws)
+  storage.mode(linear) <- storage.mode(scalar) <- "double"
+  .Call(C_bt_row_values, as.double(likelihood$data), linear, scalar)
+}

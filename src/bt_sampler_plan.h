@@ -391,6 +391,11 @@ struct ReducedPlanData {
   int latent = -1;                 // latent variables of the likelihood
   int shape = -1;                  // coordinate of its shape parameter
   NodeRef plan, beta, state, scale, loading, rows, shape_value;
+  // A likelihood with several linear predictors (row_families.h)
+  std::size_t predictor = 0;       // the number of the own one
+  int effects = -1;                // innovations of its group effects
+  std::vector<int> gates;          // gates of its group effects
+  NodeRef data, linear, scalar;
 };
 
 struct WorkingChartData {

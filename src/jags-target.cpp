@@ -44,6 +44,9 @@ extern "C" SEXP bt_shape_values(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_polya_gamma(SEXP, SEXP, SEXP);
 extern "C" SEXP bt_log_gamma_mixture(SEXP);
 extern "C" SEXP bt_group_loglik(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_row_constants(SEXP, SEXP, SEXP);
+extern "C" SEXP bt_row_values(SEXP, SEXP, SEXP);
+extern "C" SEXP bt_row_draws(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" const struct bt_api_v2* bt_get_api_v2(void);
 
 namespace {
@@ -229,6 +232,9 @@ const R_CallMethodDef methods[] = {
     {"bt_polya_gamma", reinterpret_cast<DL_FUNC>(&bt_polya_gamma), 3},
     {"bt_log_gamma_mixture", reinterpret_cast<DL_FUNC>(&bt_log_gamma_mixture), 1},
     {"bt_group_loglik", reinterpret_cast<DL_FUNC>(&bt_group_loglik), 8},
+    {"bt_row_constants", reinterpret_cast<DL_FUNC>(&bt_row_constants), 3},
+    {"bt_row_values", reinterpret_cast<DL_FUNC>(&bt_row_values), 3},
+    {"bt_row_draws", reinterpret_cast<DL_FUNC>(&bt_row_draws), 5},
     {nullptr, nullptr, 0}
 };
 

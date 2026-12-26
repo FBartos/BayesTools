@@ -22,6 +22,7 @@
 #include "group_quadrature.h"
 #include "latent_shape.h"
 #include "normal_sweep.h"
+#include "row_nodes.h"
 
 #include <distribution/ScalarDist.h>
 #include <distribution/VectorDist.h>
@@ -276,6 +277,9 @@ public:
     insert(new Weigh);
     insert(new Latent);
     insert(new Effects);
+    insert(new bt::rows::Predict);
+    insert(new bt::rows::Density);
+    insert(new bt::rows::Normals);
     insert(new BetaLogit);
     insert(new LatentFactory);
   }
