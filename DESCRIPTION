@@ -1,6 +1,6 @@
 Package: BayesTools
 Title: Tools for Bayesian Analyses
-Version: 1.0.0.9000
+Version: 1.0.0.9001
 Maintainer: František Bartoš <f.bartos96@gmail.com>
 Authors@R: c(
     person("František", "Bartoš",     role = c("aut", "cre"),

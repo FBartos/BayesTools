@@ -10,8 +10,15 @@
 #define BAYESTOOLS_WINDOWS_MATH_H
 
 #if defined(_WIN32) && defined(__MINGW64__) && defined(__x86_64__)
+#include <crtdefs.h>
+#endif
 
+/* Set by crtdefs.h if the library uses ucrtbase.dll, as all of R >= 4.2 does */
+#if defined(_UCRT) && defined(__MINGW64__) && defined(__x86_64__)
+
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 
 typedef double (*bt_math_function)(double);
