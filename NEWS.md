@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9001
+# BayesTools 1.0.0.9002
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 
