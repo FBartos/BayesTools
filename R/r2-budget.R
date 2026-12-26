@@ -564,7 +564,8 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   own <- budget$leaves[selected, ]
   leaves <- budget$leaves[!budget$leaves$empty, ]
   alpha <- stats::setNames(budget$alpha[leaves$unit], leaves$id)
-  alpha[duplicated(leaves$unit) | leaves$unit %in% own$unit] <- 0
+  # A term outside of the budget can have a named concentration and a gate.
+  alpha[duplicated(leaves$unit) | leaves$unit %in% own$unit | leaves$probability == 0] <- 0
   always <- sum(alpha[leaves$probability == 1])
   if (is.null(joint)) return(data.frame(value = always, probability = 1))
   alpha[setdiff(joint$terms, names(alpha))] <- 0
