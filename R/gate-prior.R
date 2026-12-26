@@ -328,7 +328,7 @@ bt_gate_dilution <- function(X, groups, sources, terms, power, always = characte
   terms <- as.character(terms)
   always <- as.character(always)
   base <- as.character(base)
-  if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X)) || length(groups) != ncol(X) || anyNA(groups) || !length(terms) ||
+  if (!is.matrix(X) || !is.numeric(X) || !nrow(X) || any(!is.finite(X)) || length(groups) != ncol(X) || anyNA(groups) || !length(terms) ||
       !all(c(terms, always, base) %in% groups) || anyDuplicated(c(terms, always, base))) {
     fail("Assign the columns of a finite matrix to distinct terms.")
   }

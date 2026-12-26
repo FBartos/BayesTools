@@ -133,10 +133,11 @@ test_that("dilution is the determinant of the correlations of the included terms
   expect_identical(bt_gate_dilution(X, 0:3, numbered, reordered, power = 1, base = 0L)(states),
                    bt_gate_dilution(X, 0:3, numbered, c(3, 1, 2), power = 1, base = 0L)(states))
   expect_error(bt_gate_dilution(X, c(0:2, NA), numbered, 1:2, power = 1, base = 0L), "distinct terms", class = "BayesTools_gate_prior_error")
-  # A single column or row
+  # A single column or row, and no row
   one <- function(X) bt_gate_dilution(X, c("a", "b")[seq_len(ncol(X))], list(a = "x", b = "z"), c("a", "b")[seq_len(ncol(X))], power = 1)
   expect_equal(one(cbind(1:8))(cbind(c(FALSE, TRUE))), c(0, 0))
   expect_equal(one(cbind(2, 3))(cbind(c(TRUE, TRUE), c(FALSE, TRUE))), c(0, -Inf))
+  expect_error(one(matrix(0, 0, 2)), "finite matrix", class = "BayesTools_gate_prior_error")
   # Multiples of the first base column, with and without rounding errors
   x <- 10 + stats::qnorm(1:20 / 21)
   for (k in c(.15, .3, .5, .7, 2)) {
