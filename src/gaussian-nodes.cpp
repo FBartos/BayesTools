@@ -55,6 +55,17 @@ bool finite(const double* x, unsigned long n) {
   return std::all_of(x, x + n, [](double v) { return std::isfinite(v); });
 }
 
+// One element of a vector. Without a node for each element, the vector can be
+// a table of all configurations of the gates.
+class Element final : public jags::VectorFunction {
+public:
+  Element() : VectorFunction("btelement", 2) {}
+  bool checkParameterLength(const Lengths& len) const override { return len[0] > 0 && len[1] == 1; }
+  bool checkParameterValue(const Args& arg, const Lengths& len) const override { return arg[1][0] >= 1. && arg[1][0] <= static_cast<double>(len[0]); }
+  unsigned long length(const Lengths&, const Args&) const override { return 1; }
+  void evaluate(double* value, const Args& arg, const Lengths&) const override { *value = arg[0][static_cast<std::size_t>(arg[1][0] - 1.)]; }
+};
+
 class Reduce final : public jags::VectorFunction {
 public:
   Reduce() : VectorFunction("btreduce", 3) {}
@@ -271,6 +282,7 @@ public:
 class BayesToolsModule final : public jags::Module {
 public:
   BayesToolsModule() : jags::Module("BayesTools") {
+    insert(new Element);
     insert(new Reduce);
     insert(new Reduced);
     insert(new Gram);

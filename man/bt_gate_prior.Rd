@@ -80,7 +80,8 @@ inclusion rate, a gate that closes all others, or weights of configurations.
 With a shared rate the probability of a configuration depends only on its
 number of open gates, which stays inexpensive for many gates. Unequal
 probabilities and weights need the probabilities of all configurations and
-are limited to twelve gates besides the total.
+are limited to twenty gates besides the total. Models with linearly dependent
+terms can have dilution for up to twelve gates.
 
 \code{bt_gate_dilution()} multiplies the prior probability of a model by a
 determinant to the given power, which reduces the prior of models with

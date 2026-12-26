@@ -166,7 +166,8 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       # the independent one. It is not part of the likelihood.
       data <- c(data, list(btGateRatio = gate_prior$ratio, btGateAccepted = 1))
       index <- paste(sprintf("%.0f * %s", gate_prior$stride, gates[joint]), collapse = " + ")
-      code <- c(code, sprintf("btGateAccepted ~ dbern(btGateRatio[1 + %s])", index))
+      # JAGS gives every element of an array with a random index a node.
+      code <- c(code, sprintf("btGateAccepted ~ dbern(btelement(btGateRatio, 1 + %s))", index))
     }
   }
   bindings <- c(setNames(nodes, ids), derived)
@@ -214,7 +215,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     }
     physical_replay <- list(program = paste(c("model {", input, equations, "}"), collapse = "\n"), data = observed_data)
   }
-  bt_record("bt_model", list(program = program, modules = if (grepl("dbtbetalogit", program, fixed = TRUE)) "BayesTools", data = data, priors = priors, replay = replay,
+  bt_record("bt_model", list(program = program, modules = if (grepl("dbtbetalogit|btelement", program)) "BayesTools", data = data, priors = priors, replay = replay,
     physical_replay = physical_replay,
     logit_nodes = logit_nodes, branch_logits = branch_logits, mixtures = mixtures,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,

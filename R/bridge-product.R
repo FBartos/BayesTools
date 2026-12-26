@@ -139,9 +139,9 @@
   if (length(table) && is.finite(exact_total)) {
     multiple <- any(gate_on_mult[table] != 1 | gate_off_mult[table] != 1)
     if (multiple && joint$exchangeable) table <- NULL else {
-      cells <- nrow(joint$states)
-      count <- if (!multiple) joint$size else {
-        apply(joint$states, 1L, function(on) prod(ifelse(on == 1, gate_on_mult[joint$terms], gate_off_mult[joint$terms])))
+      count <- if (!multiple) rep_len(joint$size, joint$cells) else {
+        off <- unlist(gate_off_mult[joint$terms])
+        exp(.gate_sums(log(unlist(gate_on_mult[joint$terms]) / off))) * prod(off)
       }
       if (!is.null(joint$total)) count <- c(gate_off_mult[[joint$total]] * count, gate_on_mult[[joint$total]] * count)
       exact_total <- exact_total * sum(count[joint$probability > 0])
