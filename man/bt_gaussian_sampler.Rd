@@ -10,7 +10,7 @@ likelihood of \code{\link{bt_gaussian}}, \code{\link{bt_latent_gaussian}} or
 \usage{
 bt_gaussian_sampler(model, coefficients = NULL, loadings = NULL,
                     budget = NULL, sd = NULL, sweeps = 1L, correlations = NULL,
-                    program = NULL, predictor = NULL)
+                    program = NULL, predictor = NULL, positive = NULL)
 }
 \arguments{
 \item{model}{A model compiled by \code{\link{bt_regression}} with a
@@ -39,6 +39,12 @@ standard deviations of its term.}
 kind of prior.}
 \item{predictor}{The parameter of a \code{\link{bt_rows}} likelihood whose linear
 predictor this sampler updates.}
+\item{positive}{Names of positive parameters of a \code{\link{bt_rows}}
+likelihood without a predictor, such as \code{"phi"}, that this sampler draws
+on the log scale. By default all of them with the \code{program} and none
+without it. Those that share their prior coordinate with other parts of the
+model, have a gate or a mixture prior, or a Beta prior with a shape below 0.5,
+keep their own samplers.}
 }
 \value{
 A declaration for \code{\link{bt_fit}}, supplied as

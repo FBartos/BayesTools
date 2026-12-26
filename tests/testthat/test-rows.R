@@ -414,3 +414,82 @@ test_that("a cumulative model reproduces the posterior", {
     expect_lt(max(abs(summaries[[1]]$mean - summaries[[2]]$mean) / sqrt(summaries[[1]]$error + summaries[[2]]$error)), 4.5, label = family)
   }
 })
+
+test_that("the thresholds of a design without an intercept have the exact posterior", {
+  skip_if_not_installed("rjags")
+  normal <- function(sd) prior("normal", list(0, sd))
+  data <- data.frame(x = rep(rep(c(-1, 1), each = 5), 2), g = rep(1:2, each = 10), y = rep(c(1, 1, 1, 1, 2), 4))
+  # group slopes given their mean, then the threshold and this mean
+  t <- seq(-4, 6, .08)
+  a <- seq(-8, 8, .08)
+  b <- seq(-6, 6, .08)
+  mass <- function(x) stats::pnorm(x)^4 * stats::pnorm(-x)
+  group <- mass(outer(t, a, "-")) * mass(outer(t, a, "+"))
+  posterior <- (group %*% stats::dnorm(outer(a, b, "-")))^2 * outer(stats::dnorm(t, 0, 1.5), stats::dnorm(b))
+  exact <- c(sum(rowSums(posterior) * t), sum(rowSums(posterior) * t^2), sum(colSums(posterior) * b^2)) / sum(posterior)
+  design <- bt_design(~ 0 + x, data, scale = FALSE)
+  rows <- bt_rows(data$y, "cumulative_probit", list(mu = list(design = design, random = list(g = list(Z = matrix(data$x), group = data$g)))), size = 2)
+  model <- bt_regression(rows$design, character(), list(), c(stats::setNames(list(normal(1)), design$ids), list(threshold1 = normal(1.5))),
+                         auxiliary = list(z1 = normal(1), z2 = normal(1)),
+                         gaussian = list(likelihood = rows, scalars = list(disc = 1, threshold1 = "threshold1"), effects = c("z1", "z2"), loadings = list(g = matrix("1"))))
+  fit <- bt_fit(model, chains = 2, sample = 6000, burnin = 1000, adapt = 500, seed = 5, silent = TRUE, inits = list(threshold1 = 1),
+                samplers = list(gaussian = bt_gaussian_sampler(model)))
+  draws <- as.matrix(fit$population)
+  draws <- cbind(draws[, "threshold1"], draws[, "threshold1"]^2, draws[, design$ids]^2)
+  batch <- rowsum(draws, rep(1:60, each = 200)) / 200
+  expect_lt(max(abs(colMeans(draws) - exact) / sqrt(apply(batch, 2, stats::var) / 60)), 4.5)
+})
+
+test_that("only thresholds with one continuous prior have the constant of their order", {
+  skip_if_not_installed("rjags")
+  normal <- function(mean) prior("normal", list(mean, 1))
+  y <- rep(1:4, 3)
+  design <- bt_design(~ x, data.frame(x = seq(-1, 1, length.out = 12)), scale = FALSE)
+  rows <- bt_rows(y, "cumulative_probit", list(mu = list(design = design)), size = 4)
+  ids <- paste0("threshold", 1:3)
+  compile <- function(scalars, laws = list()) {
+    bt_regression(rows$design, character(), list(), c(stats::setNames(list(prior("point", list(0)), normal(0)), design$ids), laws),
+                  gaussian = list(likelihood = rows, scalars = c(list(disc = 1), scalars)))
+  }
+  at <- list(threshold1 = -1, threshold2 = 0, threshold3 = 1)
+  direct <- sum(bt_row_loglik(rows, c(list(mu = matrix(0.4 * design$matrix[, 2L]), disc = 1), at)))
+  value <- function(model, inits = NULL) {
+    fit <- bt_fit(model, chains = 1, sample = 100, burnin = 100, adapt = 100, seed = 1, silent = TRUE, inits = inits)
+    bt_jags_target(fit)(c(stats::setNames(0.4, design$ids[2L]), if (!is.null(inits)) unlist(inits)))
+  }
+  own <- stats::setNames(as.list(ids), ids)
+  expect_equal(value(compile(at)), direct, tolerance = 1e-10, ignore_attr = TRUE)
+  expect_equal(value(compile(own, stats::setNames(rep(list(normal(0)), 3), ids)), at), direct + log(6), tolerance = 1e-10, ignore_attr = TRUE)
+  message <- "same continuous prior"
+  expect_error(compile(own, stats::setNames(lapply(-1:1, normal), ids)), message, class = "bt_invalid_model")
+  expect_error(compile(own, stats::setNames(rep(list(bt_mixture(list(normal(0), normal(1)))), 3), ids)), message, class = "bt_invalid_model")
+  expect_error(compile(c(own[1:2], at[3L]), stats::setNames(rep(list(normal(0)), 2), ids[1:2])), message, class = "bt_invalid_model")
+  expect_error(compile(rev(stats::setNames(rev(at), names(at)))), "increase", class = "bt_invalid_model")
+})
+
+test_that("a positive parameter on the logit scale keeps its own sampler", {
+  skip_if_not_installed("rjags")
+  y <- rep(0:2, c(8, 4, 8))
+  design <- bt_design(~ 1, data.frame(y))
+  rows <- bt_rows(y, "beta_binomial", list(mu = list(design = design)), size = rep(2, 20))
+  # phi and the log odds of the mean on a grid
+  phi <- (1:400 - .5) / 400
+  mu <- seq(-6, 6, .05)
+  mass <- function(shape) {
+    law <- prior("beta", list(shape, 2))
+    own <- outer(phi, mu, Vectorize(function(p, m) sum(c(8, 4, 8) * (lbeta(0:2 + p * stats::plogis(m), 2 - 0:2 + p * stats::plogis(-m)) - lbeta(p * stats::plogis(m), p * stats::plogis(-m))))))
+    # the prior probability of each cell, which is unbounded at zero
+    weight <- exp(own - max(own)) %*% stats::dnorm(mu) * diff(stats::pbeta(0:400 / 400, shape, 2))
+    sum(weight * phi) / sum(weight)
+  }
+  for (shape in c(.25, 1)) {
+    model <- bt_regression(rows$design, character(), list(), c(stats::setNames(list(prior("normal", list(0, 1))), design$ids), list(phi = prior("beta", list(shape, 2)))),
+                           gaussian = list(likelihood = rows, scalars = list(phi = "phi")))
+    declaration <- bt_gaussian_sampler(model, stats::setNames(list(1), design$ids), positive = "phi")
+    expect_length(declaration$nodes, if (shape < .5) 1L else 2L)
+    fit <- bt_fit(model, chains = 2, sample = 6000, burnin = 1000, adapt = 500, seed = 3, silent = TRUE, samplers = list(gaussian = declaration))
+    draws <- as.matrix(fit$population)[, "phi"]
+    batch <- colMeans(matrix(draws, 200))
+    expect_lt(abs(mean(draws) - mass(shape)) / (stats::sd(batch) / sqrt(60)), 4.5)
+  }
+})

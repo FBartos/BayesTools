@@ -59,9 +59,10 @@ The probability of the ordered categories 1 to \eqn{k} is
 linear predictor of \code{disc} is its logarithm, and the number 1 in
 \code{scalars} fixes it. The thresholds take the place of the intercept of
 \code{mu}, whose prior has to be \code{prior("point", list(0))}. Give all of them
-the same prior. The likelihood has the thresholds in increasing order, and the
-joint prior is that of independent thresholds given this order, with its
-normalizing constant. Supply initial values that increase.
+the same continuous prior. The likelihood has the thresholds in increasing order,
+and the joint prior is that of independent thresholds given this order, with its
+normalizing constant. Supply initial values that increase. The \code{scalars} can
+also fix all thresholds at increasing values.
 
 A gamma response with the mean \eqn{m} has the variance \eqn{m^2/}\code{shape},
 an inverse Gaussian one \eqn{m^3/}\code{shape}, and a beta response

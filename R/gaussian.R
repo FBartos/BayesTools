@@ -122,7 +122,7 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
 # ('effects') and brings the statements and data of its observations given
 # these effects ('replay', 'replay_data') for the calculations after a fit.
 # Two families have a 'shape', a positive parameter or number.
-.gaussian_code <- function(binding, contributions, auxiliary = NULL, design = NULL) {
+.gaussian_code <- function(binding, contributions, auxiliary = NULL, design = NULL, priors = NULL) {
   gaussian <- if (is.list(binding)) binding$likelihood
   latent <- .latent_check(gaussian)
   family <- if (latent) gaussian$family else "gaussian"

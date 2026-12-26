@@ -144,7 +144,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   inputs <- list(N = nrow(design$matrix), X = unname(design$matrix))
   reduced <- replay <- NULL
   if (!is.null(gaussian)) {
-    reduced <- (if (.rows_check(gaussian$likelihood)) .rows_code else .gaussian_code)(gaussian, contribution, auxiliary, design)
+    reduced <- (if (.rows_check(gaussian$likelihood)) .rows_code else .gaussian_code)(gaussian, contribution, auxiliary, design, priors[setdiff(names(priors), names(nulls))])
     if (isTRUE(gaussian$likelihood$weighted) && any(vapply(priors, function(law) identical(law$family, "g"), NA))) {
       .structured_stop("A shared g prior needs equal observation weights and numbers of trials.")
     }

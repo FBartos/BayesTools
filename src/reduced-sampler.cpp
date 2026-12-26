@@ -672,7 +672,11 @@ struct ReducedSampler final : jags::Sampler {
       return target.sum(eta);
     }, width);
     view->setValue(x, chain);
-    if (own_rows->K) {
+    // The effects of a term can absorb the shift when the first column of the
+    // design is an intercept.
+    bool intercept = own_rows->K > 0;
+    for (std::size_t i = 0; i < own_rows->n && intercept; ++i) intercept = own_rows->X[i*own_rows->p] == 1.;
+    if (intercept) {
       std::vector<char> owned;
       const Position now = read(chain, x, 1., owned);
       const std::vector<Vec> factors = effects->factors(now.loading);
@@ -681,7 +685,6 @@ struct ReducedSampler final : jags::Sampler {
         if (!effects->spans(b)) continue;
         const Vec z = innovations(x);
         const rows::Effects::Centered part = effects->center(b, factors[b], beta, z);
-        // The first column of the design is the intercept.
         if (std::find(part.columns.begin(), part.columns.end(), std::size_t(0)) == part.columns.end()) continue;
         Vec next = z;
         const double before = beta[0], slope = part.slope();

@@ -62,10 +62,6 @@ struct Data {
   Link link_of(std::size_t j) const { return static_cast<Link>(static_cast<int>(link[j])); }
   bool cumulative() const { return law == Law::kCumulativeLogit || law == Law::kCumulativeProbit; }
 
-  // The likelihood of K categories is zero unless the K - 1 thresholds
-  // increase. Independent priors of one law give this order the probability
-  // 1/(K - 1)!, so that the prior of ordered thresholds has the inverse factor.
-  double log_orders() const { return cumulative() ? std::lgamma(static_cast<double>(m - 1)) : 0.; }
 
   // The predictors of all parameters by rows, from the stacked linear
   // predictors and the scalars

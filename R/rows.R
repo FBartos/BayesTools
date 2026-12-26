@@ -158,8 +158,8 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
 
 # The likelihood statements of several predictors, their data, and the same
 # statements given all effects. 'scalars' names the parameters without a
-# predictor.
-.rows_code <- function(binding, contributions, auxiliary, design) {
+# predictor. 'priors' are those of the ungated parameters.
+.rows_code <- function(binding, contributions, auxiliary, design, priors) {
   likelihood <- binding$likelihood
   fields <- c("likelihood", "coefficients", "loadings", "scalars", "effects")
   if (!all(names(binding) %in% fields)) .model_stop(paste0("Bind this likelihood by ", paste0("'", fields, "'", collapse = ", "), "."))
@@ -180,6 +180,8 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
   before <- 0L
   code <- replay <- character()
   data <- list(btData = as.double(likelihood$data), btZero = 0)
+  first <- length(data$btData) - n + 1L
+  data$btData[first] <- data$btData[first] + .threshold_orders(scalars[likelihood$thresholds], priors)
   terms <- where <- list()
   for (s in seq_along(likelihood$predictors)) {
     own <- likelihood$predictors[[s]]
@@ -212,6 +214,24 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
   given <- data[!grepl("^btIndex", names(data))]
   list(code = c(code, last), data = data, complete = TRUE, auxiliary = unlist(where)[names(auxiliary)], replay = c(replay, last), replay_data = given,
        terms = list(predictors = terms, family = likelihood$family, size = likelihood$size, replaced = !is.null(binding$coefficients)))
+}
+
+# The likelihood of K categories is zero unless the K - 1 thresholds increase.
+# Independent draws of one continuous law have this order with the probability
+# 1/(K - 1)!, so that the prior of ordered thresholds has the inverse factor.
+.threshold_orders <- function(thresholds, priors) {
+  if (!length(thresholds)) return(0)
+  if (all(vapply(thresholds, is.numeric, NA))) {
+    if (is.unsorted(unlist(thresholds), strictly = TRUE)) .model_stop("The values of the thresholds have to increase.")
+    return(0)
+  }
+  laws <- lapply(thresholds, function(id) if (is.character(id)) priors[[id]])
+  law <- laws[[1L]]
+  if (anyDuplicated(unlist(thresholds)) || is.null(law) || inherits(law, "bt_mixture") || inherits(law, "structured_law") ||
+      law$distribution == "point" || !all(vapply(laws, identical, NA, law))) {
+    .model_stop("Give all thresholds the same continuous prior without a mixture or gate, or increasing values.")
+  }
+  lgamma(length(thresholds) + 1)
 }
 
 .row_scalar <- function(x, id, likelihood, length = 1L) {

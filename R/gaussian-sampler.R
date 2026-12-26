@@ -136,7 +136,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     id <- model$reduced$scalars[[name]]
     law <- if (is.character(id)) model$priors[[id]]
     if (is.null(law) || inherits(law, "bt_mixture") || !(.direct_site(law) || law$distribution %in% c("invgamma", "invchi")) || law$lower < 0 ||
-        id %in% c(names(model$nulls), unlist(model$aliases)) || !is.null(program) && .program_depends(program, terms, id, known)) next
+        id %in% c(names(model$nulls), names(model$logit_nodes), unlist(model$aliases)) || !is.null(program) && .program_depends(program, terms, id, known)) next
     out$at[name] <- if (.direct_site(law)) group$claim(id)$at else group$add(.law_node(model$bindings[[id]], law$distribution))
     out$scalar <- c(out$scalar, match(name, names(model$reduced$scalars)))
     out$power <- c(out$power, .sampler_power(law))
