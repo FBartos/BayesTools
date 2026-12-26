@@ -120,11 +120,134 @@
   base
 }
 
+# Directions of the joint moves of sampled random effects. The effects of a
+# block are the rows of L_K z L', with a constant factor L_K of its groups. Fixed
+# effects X can move against the block along b when X b equals Z B in every
+# group. The weights L_K^-1 B are the same in all iterations. The coefficients
+# of one gate move together, along every such b.
+.effect_block <- function(block, X, gate = integer(ncol(X)), controlled = integer()) {
+  z <- block$innovations
+  Z <- block$design
+  group <- block$group
+  if (!is.matrix(z) || !is.character(z) || !is.matrix(Z) || !is.numeric(Z) || ncol(Z) != ncol(z) ||
+      nrow(Z) != nrow(X) || !setequal(group, seq_len(nrow(z))) || length(group) != nrow(Z)) {
+    .model_stop("Invalid random effects of a joint move.")
+  }
+  X <- unname(X)
+  Z <- unname(Z)
+  p <- ncol(z)
+  rows <- split(seq_along(group), group)
+  factor <- block$group_factor
+  if (is.null(factor)) factor <- rep(1, nrow(z))
+  separate <- !is.matrix(factor)
+  if (!is.numeric(factor) || any(!is.finite(factor)) ||
+      !identical(if (separate) length(factor) else dim(factor), if (separate) nrow(z) else c(nrow(z), nrow(z)))) {
+    .model_stop("Invalid group factor of a joint move.")
+  }
+  # Groups that share a factor see every coefficient.
+  observed <- lapply(seq_along(rows), function(g) {
+    which(if (separate) factor[g] != 0 & colSums(Z[rows[[g]], , drop = FALSE] != 0) > 0 else rep(TRUE, p))
+  })
+  size <- apply(abs(X), 2L, max, 0)
+  size[size == 0] <- 1
+  X <- sweep(X, 2L, size, "/")
+  weights <- array(0, c(nrow(z), p, ncol(X)))
+  outside <- X
+  for (g in seq_along(rows)) {
+    seen <- observed[[g]]
+    if (!length(seen)) next
+    s <- svd(Z[rows[[g]], seen, drop = FALSE])
+    keep <- s$d > 1e-10 * max(s$d)
+    u <- s$u[, keep, drop = FALSE]
+    inner <- crossprod(u, X[rows[[g]], , drop = FALSE])
+    outside[rows[[g]], ] <- X[rows[[g]], , drop = FALSE] - u %*% inner
+    b <- s$v[, keep, drop = FALSE] %*% (inner / s$d[keep])
+    weights[g, seen, ] <- if (separate) b / factor[g] else b
+  }
+  if (!separate) {
+    b <- matrix(weights, nrow(z))
+    solved <- qr.coef(qr(factor, tol = 1e-12), b)
+    solved[is.na(solved)] <- 0
+    # The group factor is solved to 1e-8, the design to 1e-10.
+    outside <- rbind(outside, matrix(1e-2 * (factor %*% solved - b), ncol = ncol(X)))
+    weights <- array(solved, dim(weights))
+  }
+  weights <- matrix(weights, ncol = ncol(X))
+  units <- lapply(sort(unique(gate)), function(k) {
+    own <- which(gate == k)
+    e <- outside[, own, drop = FALSE]
+    whole <- all(abs(e) <= 1e-10)
+    # Combinations of the columns that stay inside the design
+    turn <- if (whole) diag(size[own], length(own)) else {
+      v <- svd(e, nu = 0L, nv = length(own))
+      v$v[, c(v$d, numeric(length(own) - length(v$d))) <= 1e-10, drop = FALSE]
+    }
+    list(gate = k - 1L, whole = whole && k > 0L && length(own) == controlled[k], columns = own - 1L,
+         combination = as.numeric(turn / size[own]), weights = as.numeric(weights[, own, drop = FALSE] %*% turn))
+  })
+  list(innovations = as.character(t(z)), size = p, loading = block$loading, factor = block$factor,
+       covariance = as.character(block$covariance), observed = lapply(observed, function(k) k - 1L),
+       leaf = if (is.null(block$leaf)) -1L else as.integer(block$leaf) - 1L,
+       units = Filter(function(unit) length(unit$weights) > 0L, units))
+}
+
+# Coefficients and parameters enter by their identifiers. A gate can switch in
+# a joint move only if the move contains every coefficient that it controls,
+# and if it is not on hold for a probability readout.
+.effect_plan <- function(effects, model) {
+  if (!is.matrix(model$design$matrix) || length(model$modifiers) || length(model$aliases) || !is.null(model$gate_prior) ||
+      !length(effects$blocks)) {
+    .model_stop("Joint moves need a regression without multipliers, aliases or joint inclusion priors, and random effects.")
+  }
+  laws <- Filter(function(site) !is.null(site$law), model$sites)
+  names(laws) <- vapply(laws, function(site) site$id, "")
+  exact <- function(id) is.null(model$nulls[[id]]) || (model$nulls[[id]]$distribution == "point" && model$nulls[[id]]$lower == 0)
+  normal <- vapply(model$design$ids, function(id) {
+    law <- laws[[id]]$law
+    !is.null(law) && law$distribution == "normal" && law$lower == -Inf && law$upper == Inf && exact(id)
+  }, logical(1))
+  ids <- model$design$ids[normal]
+  own <- vapply(laws[ids], function(site) if (is.null(site$gate)) NA_character_ else unname(site$gate), "")
+  gates <- unique(own[!is.na(own)])
+  gate <- match(own, gates)
+  gate[is.na(gate)] <- 0L
+  controlled <- vapply(gates, function(g) sum(model$groups %in% names(model$gates)[model$gates == g]), 1L)
+  controlled[gates %in% effects$hold] <- 0L
+  # The coefficients and the total can be out of the model, the shares and the
+  # covariance parameters cannot.
+  open <- c(ids, effects$scale$root)
+  node <- function(id) {
+    if (is.null(laws[[id]]) || !exact(id) || (!id %in% open && !is.null(laws[[id]]$gate))) {
+      .model_stop(paste0("A joint move needs ", id, " as a continuous parameter."))
+    }
+    unname(laws[[id]]$node)
+  }
+  scale <- effects$scale
+  if (!is.null(scale)) {
+    paths <- scale$paths
+    if (!is.matrix(paths) || ncol(paths) != length(scale$shares) || !all(paths %in% c(-1, 0, 1))) {
+      .model_stop("Invalid variance shares of a joint move.")
+    }
+    scale <- list(root = node(scale$root), shares = vapply(scale$shares, node, "", USE.NAMES = FALSE),
+                  paths = as.integer(paths), leaves = nrow(paths))
+  }
+  X <- unname(model$design$matrix[, normal, drop = FALSE])
+  blocks <- lapply(effects$blocks, function(block) {
+    block$covariance <- vapply(as.character(block$covariance), node, "", USE.NAMES = FALSE)
+    .effect_block(block, X, gate, controlled)
+  })
+  moving <- vapply(blocks, function(block) {
+    length(block$units) || length(block$covariance) || (!is.null(scale) && block$leaf >= 0L)
+  }, TRUE)
+  if (!any(moving)) return(NULL)
+  list(coefficients = vapply(ids, node, "", USE.NAMES = FALSE), gates = as.character(gates), scale = scale, blocks = blocks[moving])
+}
+
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
                                namespace = NULL, modules = NULL,
                                inactive_likelihood_invariant = FALSE,
                                branches = 0L, grid = c(0, 0, 0),
-                               rules = 3L, min_acceptance = 0) {
+                               rules = 3L, min_acceptance = 0, effects = NULL) {
   if (!inherits(model, "bt_model") || length(model$sampler_plan)) {
     .model_stop("Supply an unmarked model.")
   }
@@ -323,7 +446,8 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   fields$sampler_plan_spec <- list(
     version = 2L,
     binding = .engine_plan_binding(model$program, .engine_arrays(model$data, "data")),
-    groups = plan_groups
+    groups = plan_groups,
+    effects = if (!is.null(effects)) .effect_plan(effects, model)
   )
   bt_record("bt_model", fields)
 }

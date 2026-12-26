@@ -13,6 +13,7 @@
 #include <BayesTools_api.h>
 #include "bt_proposal_hook_registry.h"
 #include "bt_sampler_runtime.h"
+#include "effect_moves.h"
 #include "gaussian_joint.h"
 #include "orbit.h"
 
@@ -1827,6 +1828,7 @@ std::vector<jags::Sampler*> ScopedPlanFactory::makeSamplers(
     }
     built.emplace_back(new Kernel(new GraphView(block, graph), std::move(grp), graph, collector_));
   }
+  if (plan_.effects) built.back().reset(follow_with_effect_moves(std::move(built.back()), *plan_.effects, graph));
   self->consumed_ = true;
   std::vector<jags::Sampler*> out;
   out.reserve(built.size());

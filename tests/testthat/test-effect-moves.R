@@ -1,0 +1,195 @@
+# Two arms in each of six groups. The first block has two correlated effects
+# by arm. The second has one effect of a group, correlated between groups. The
+# rest of the total variance is integrated into the residual variance.
+.effect_model <- function() {
+  group <- rep(1:6, each = 2L)
+  arm <- rep(0:1, 6L)
+  d <- data.frame(arm = arm, dose = c(-1, .5, 2, 0, -.5, -1)[group])
+  R <- outer(1:6, 1:6, function(i, j) .6^abs(i - j))
+  y <- c(.9, .1, .3, .6, 1.4, 1.2, -.2, .4, .5, -.3, .2, .7)
+  data <- list(y = y, group = group, Z = cbind(1 - arm, arm), K = t(chol(R)))
+  ids <- paste0("auxiliary", 1:18)
+  code <- c(
+    "L[1] <- 1", "L[2] <- cor", "L[3] <- sqrt(1 - pow(cor, 2))",
+    "one <- tau * sqrt(share)", "two <- tau * sqrt((1 - share) * inner)",
+    sprintf("a[%d,%d] <- auxiliary%d", rep(1:6, each = 2L), rep(1:2, 6L), 1:12), sprintf("b[%d] <- auxiliary%d", 1:6, 13:18),
+    "for(g in 1:6){",
+    "  u[g,1] <- L[1]*a[g,1]",
+    "  u[g,2] <- L[2]*a[g,1] + L[3]*a[g,2]",
+    "  v[g] <- inprod(K[g,1:6], b[1:6])",
+    "}",
+    "for(i in 1:N){",
+    "  mean[i] <- eta[i] + one*inprod(Z[i,1:2], u[group[i],1:2]) + two*v[group[i]]",
+    "  y[i] ~ dnorm(mean[i], 1/(.09 + pow(tau, 2)*(1 - share)*(1 - inner)))",
+    "}")
+  normal <- prior("normal", list(0, 1))
+  model <- bt_regression(bt_design(~ arm + dose, d), code, data,
+    priors = list(intercept = normal, arm = prior("normal", list(.2, .7)), dose = prior("normal", list(0, .5)),
+                  tau = prior("normal", list(0, 1), list(0, Inf)), share = prior("beta", list(2, 1.5)), inner = prior("beta", list(2, 2)),
+                  cor = prior("uniform", list(-1, 1))),
+    nulls = list(arm = prior("point", list(0)), dose = prior("point", list(0))),
+    auxiliary = setNames(rep(list(normal), 18L), sprintf("z%d", 1:18)))
+  effects <- list(scale = list(root = "tau", shares = c("share", "inner"), paths = cbind(c(1, -1, -1), c(0, 1, -1))),
+    blocks = list(
+      list(innovations = matrix(ids[1:12], 6L, byrow = TRUE), design = data$Z, group = group, loading = "one",
+           factor = "L[]", covariance = "cor", leaf = 1L),
+      list(innovations = matrix(ids[13:18], 6L), design = matrix(1, 12L, 1L), group = group, group_factor = data$K,
+           loading = "two", leaf = 2L)))
+  nodes <- c("tau", "share", "inner")
+  sites <- setNames(lapply(nodes, function(id) list(node = id, id = id, role = "parameter", scale = 1)), nodes)
+  list(model = model, effects = effects, data = data, R = R,
+       program = function(effects) bt_sampler_program(model, list(list(method = "FactorSlice", nodes = nodes)), sites, effects = effects))
+}
+
+# Posterior means by Gauss-Legendre quadrature over the covariance parameters.
+# The coefficients and the random effects have closed-form integrals.
+.effect_posterior <- function(m, size = c(30L, 8L)) {
+  rule <- function(n) {
+    k <- seq_len(n - 1L)
+    J <- matrix(0, n, n)
+    J[cbind(k, k + 1L)] <- J[cbind(k + 1L, k)] <- k/sqrt(4*k^2 - 1)
+    e <- eigen(J, symmetric = TRUE)
+    cbind((e$values + 1)/2, e$vectors[1L, ]^2)
+  }
+  scale <- rule(size[1L])
+  other <- rule(size[2L])
+  X <- unname(m$model$design$matrix)
+  mean <- c(0, .2, 0)
+  variance <- c(1, .49, .25)
+  sums <- numeric(9L)
+  total <- 0
+  same <- outer(m$data$group, m$data$group, "==")
+  arms <- tcrossprod(m$data$Z)
+  known <- m$R[m$data$group, m$data$group]
+  grid <- as.matrix(expand.grid(seq_len(size[1L]), seq_len(size[2L]), seq_len(size[2L]), seq_len(size[2L])))
+  for (i in seq_len(nrow(grid))) {
+    rules <- rbind(scale[grid[i, 1L], ], other[grid[i, -1L], ])
+    at <- rules[, 1L]
+    tau <- 3*at[1L]
+    cor <- 2*at[4L] - 1
+    rest <- tau^2*(1 - at[2L])
+    V <- tau^2*at[2L]*same*(arms + cor*(1 - arms)) + rest*at[3L]*known + diag(.09 + rest*(1 - at[3L]), 12L)
+    base <- prod(rules[, 2L])*dnorm(tau)*dbeta(at[2L], 2, 1.5)*dbeta(at[3L], 2, 2)
+    for (open in list(c(TRUE, FALSE, FALSE), c(TRUE, TRUE, FALSE), c(TRUE, FALSE, TRUE), c(TRUE, TRUE, TRUE))) {
+      x <- X[, open, drop = FALSE]
+      D <- diag(variance[open], sum(open))
+      C <- chol(V + x %*% D %*% t(x))
+      r <- backsolve(C, m$data$y - x %*% mean[open], transpose = TRUE)
+      w <- base*exp(-sum(log(diag(C))) - .5*sum(r^2))
+      b <- numeric(3L)
+      b[open] <- mean[open] + D %*% t(x) %*% backsolve(C, r)
+      total <- total + w
+      sums <- sums + w*c(b, open[2:3], tau, at[2:3], cor)
+    }
+  }
+  setNames(sums/total, c("intercept", "arm", "dose", "arm open", "dose open", "tau", "share", "inner", "cor"))
+}
+
+test_that("joint moves of random effects keep the posterior", {
+  m <- .effect_model()
+  target <- .effect_posterior(m)
+  fit <- bt_fit(m$program(m$effects), chains = 4L, sample = 10000L, burnin = 500L, adapt = 500L, seed = 11L)
+  draws <- as.matrix(fit$population)
+  draws <- cbind(draws[, c("mu_intercept", "mu_arm", "mu_dose")], fit$events[, c("arm", "dose")],
+                 draws[, c("tau", "share", "inner", "cor")])
+  chain <- bt_sample_info(fit$population)$chain
+  for (j in seq_along(target)) {
+    error <- bt_mean_mcse(draws[, j], chain)
+    expect_lt(abs(mean(draws[, j]) - target[[j]]), 4*error + .002, label = names(target)[j])
+  }
+})
+
+test_that("fixed effects join the moves only inside the random-effect design", {
+  group <- c(1, 1, 1, 2, 2, 3)
+  z <- c(0, 1, 2, 0, 1, 1)
+  X <- cbind(1, z, c(0, 1, 4, 0, 1, 1), c(2, 2, 2, -1, -1, 0))
+  block <- list(innovations = matrix(paste0("z", 1:6), 3L, byrow = TRUE), design = cbind(1, z), group = group,
+                loading = "s", factor = "L[]")
+  # The change of the random effects along each direction equals the change of the fixed effects.
+  follows <- function(unit, K = diag(3L)) {
+    x <- X[, unit$columns + 1L, drop = FALSE]
+    C <- matrix(unit$combination, ncol(x))
+    B <- array(unit$weights, c(3L, 2L, ncol(C)))
+    for (j in seq_len(ncol(C))) expect_equal(rowSums(cbind(1, z)*(K %*% B[, , j])[group, ]), c(x %*% C[, j]))
+  }
+  plan <- .effect_block(block, X, gate = c(0L, 1L, 2L, 3L), controlled = c(1L, 1L, 2L))
+  expect_identical(plan$innovations, paste0("z", 1:6))
+  expect_identical(lapply(plan$units, `[[`, "columns"), list(0L, 1L, 3L))
+  # A gate that also controls something else cannot switch.
+  expect_identical(vapply(plan$units, `[[`, TRUE, "whole"), c(FALSE, TRUE, FALSE))
+  for (unit in plan$units) follows(unit)
+
+  # Correlated groups solve through their factor. An absent coefficient is not observed.
+  K <- t(chol(matrix(c(1, .5, .2, .5, 1, .4, .2, .4, 1), 3L)))
+  known <- .effect_block(c(block[c("innovations", "design", "group", "loading", "factor")], list(group_factor = K)), X)
+  follows(known$units[[1L]], K)
+
+  # Indicators of single observations are outside the design, but their sum is the intercept.
+  X <- cbind(z == 0, z == 1, z == 2) + 0
+  block$design <- matrix(1, 6L, 1L)
+  block$innovations <- matrix(paste0("z", 1:3), 3L)
+  cells <- .effect_block(block, X)$units
+  expect_length(cells, 1L)
+  expect_equal(abs(cells[[1L]]$combination), rep(1/sqrt(3), 3L))
+
+  block$design <- cbind(1, c(z[-6L], 0))
+  block$innovations <- matrix(paste0("z", 1:6), 3L)
+  expect_identical(.effect_block(block, X)$observed, list(0:1, 0:1, 0L))
+  block$group <- group + 1
+  expect_error(.effect_block(block, X), class = "bt_invalid_model")
+})
+
+test_that("a declaration that does not match the model is refused", {
+  m <- .effect_model()
+  run <- function(effects) bt_fit(m$program(effects), chains = 1L, sample = 10L, burnin = 0L, adapt = 50L, seed = 1L)
+  wrong <- m$effects
+  wrong$blocks[[1L]]$loading <- "two"
+  expect_error(run(wrong), "changed the likelihood")
+  wrong <- m$effects
+  wrong$scale$paths <- -wrong$scale$paths
+  expect_error(run(wrong), "changed the likelihood")
+  wrong <- m$effects
+  wrong$blocks[[1L]]$factor <- NULL
+  expect_error(run(wrong), "Invalid covariance factor")
+  wrong <- m$effects
+  wrong$blocks[[2L]]$innovations[1L] <- "tau"
+  expect_error(run(wrong), "standard normal innovations")
+})
+
+test_that("a gate switches in the joint moves only with all its coefficients", {
+  m <- .effect_model()
+  units <- function(model, ...) .effect_plan(c(m$effects, list(...)), model)$blocks[[1L]]$units
+  whole <- function(units) vapply(units, `[[`, TRUE, "whole")
+  expect_identical(whole(units(m$model)), c(FALSE, TRUE, TRUE))
+  expect_identical(whole(units(m$model, hold = m$model$gates[["arm"]])), c(FALSE, FALSE, TRUE))
+
+  # The second coefficient of the factor is a constant, but also gated.
+  d <- data.frame(x = factor(rep(1:3, 4)), group = rep(1:4, each = 3L))
+  point <- prior("point", list(0))
+  auxiliary <- setNames(rep(list(prior("normal", list(0, 1))), 12L), sprintf("z%d", 1:12))
+  model <- bt_regression(bt_design(~ x, d, contrast = "treatment"),
+    "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = rep(0, 12L)),
+    priors = list(mu_intercept = prior("normal", list(0, 1)), `mu_x[1]` = prior("normal", list(0, 1)),
+                  `mu_x[2]` = prior("point", list(.3))),
+    nulls = list(`mu_x[1]` = point, `mu_x[2]` = point), auxiliary = auxiliary, expanded = TRUE)
+  block <- list(innovations = matrix(paste0("auxiliary", 1:12), 4L, byrow = TRUE),
+                design = unname(model$design$matrix), group = d$group, loading = "s", factor = "L[]")
+  plan <- .effect_plan(list(blocks = list(block)), model)
+  expect_length(plan$coefficients, 2L)
+  expect_identical(whole(plan$blocks[[1L]]$units), c(FALSE, FALSE))
+})
+
+test_that("known group factors can be negative and shares cannot be gated", {
+  block <- list(innovations = matrix(c("z1", "z2"), 2L), design = matrix(1, 4L, 1L), group = c(1, 1, 2, 2),
+                loading = "s", group_factor = c(-1, 2))
+  X <- matrix(1, 4L, 1L)
+  signed <- .effect_block(block, X)
+  expect_identical(signed$observed, list(0L, 0L))
+  expect_equal(signed$units[[1L]]$weights, c(-1, .5))
+  expect_equal(.effect_block(modifyList(block, list(group_factor = diag(c(-1, 2)))), X)$units[[1L]]$weights, c(-1, .5))
+
+  m <- .effect_model()
+  m$effects$scale$shares <- "arm"
+  m$effects$scale$paths <- matrix(c(1, -1), 2L)
+  expect_error(.effect_plan(m$effects, m$model), "continuous parameter", class = "bt_invalid_model")
+})
