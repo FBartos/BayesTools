@@ -103,13 +103,14 @@ in two forms with different rounding errors, such as \code{sin(2 * pi * x)} and
 elapsed years, or remove one of the terms. Dependent terms can also give this error
 in data with many thousands of rows.
 
-Two kinds of rounding errors stay unnoticed, so that dependent terms count as
+Three kinds of rounding errors stay unnoticed, so that dependent terms count as
 independent. Values more than about 1e7 SDs from zero, such as seconds since 1970
-within three minutes, have too few digits left: use elapsed time. Periodic terms of
-seconds since 1970, such as \code{sin(2 * pi * x / 86400)}, can hide a linear
-dependence in windows of any length: use elapsed time or the time of day. A term that would
-be constant in exact arithmetic, such as \code{sin(2 * pi * x)} for whole and half
-years, varies by its rounding errors: remove it.
+within three minutes, have too few digits left: use elapsed time. Periodic terms many
+periods from zero, such as \code{sin(2 * pi * x / 86400)} for seconds since 1970, can
+hide a linear dependence in windows of any length: use the position within the
+period, such as the time of day. A term that would be constant in exact arithmetic,
+such as \code{sin(2 * pi * x)} for whole and half years, varies by its rounding
+errors: remove it.
 }
 \examples{
 p <- c(x = .5, z = .5, w = .5)
