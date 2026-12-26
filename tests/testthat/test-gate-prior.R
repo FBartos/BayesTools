@@ -133,17 +133,27 @@ test_that("dilution is the determinant of the correlations of the included terms
   expect_identical(bt_gate_dilution(X, 0:3, numbered, reordered, power = 1, base = 0L)(states),
                    bt_gate_dilution(X, 0:3, numbered, c(3, 1, 2), power = 1, base = 0L)(states))
   expect_error(bt_gate_dilution(X, c(0:2, NA), numbered, 1:2, power = 1, base = 0L), "distinct terms", class = "BayesTools_gate_prior_error")
-  for (r in list(-1, NA, c(0, 0), "a")) {
-    expect_error(bt_gate_dilution(X, 0:3, numbered, 1:2, power = 1, base = 0L, rounding = r), "rounding error", class = "BayesTools_gate_prior_error")
+  for (changed in list(X, list(), list(X[-1, ]), list(X, NA * X))) {
+    expect_error(bt_gate_dilution(X, 0:3, numbered, 1:2, power = 1, base = 0L, changed = changed), "changed matrices as a list", class = "BayesTools_gate_prior_error")
   }
+  # A single column or row, and no row
+  one <- function(X) bt_gate_dilution(X, c("a", "b")[seq_len(ncol(X))], list(a = "x", b = "z"), c("a", "b")[seq_len(ncol(X))], power = 1)
+  expect_equal(one(cbind(1:8))(cbind(c(FALSE, TRUE))), c(0, 0))
+  expect_equal(one(cbind(2, 3))(cbind(c(TRUE, TRUE), c(FALSE, TRUE))), c(0, -Inf))
+  expect_error(one(matrix(0, 0, 2)), "finite matrix", class = "BayesTools_gate_prior_error")
+  # A matrix without a design: only the numbers have rounding errors.
+  x <- rep(2019:2023, 3)
+  X <- stats::model.matrix(~ x + I(x^2) + I(x^3) + I(x^4))
+  quartic <- bt_gate_dilution(X, 0:4, stats::setNames(rep(list("x"), 5), 0:4), 1:4, power = 1, base = 0L)
+  expect_equal(quartic(matrix(TRUE, 1, 4)), 0)
 })
 
 # The weights of a design as bt_r2_gate_prior() computes them
-design_dilution <- function(formula, data, base = "intercept", center = TRUE, weights = NULL) {
-  design <- bt_design(formula, data, center = center, weights = weights)
+design_dilution <- function(formula, data, base = "intercept", center = TRUE, weights = NULL, scale = TRUE) {
+  design <- bt_design(formula, data, scale = scale, center = center, weights = weights)
   terms <- setdiff(unique(design$terms), base)
-  columns <- .dilution_columns(design, weights, "intercept" %in% base)
-  weight <- bt_gate_dilution(columns$X, design$terms, design$sources, terms, power = 1, base = base, rounding = columns$rounding)
+  columns <- .dilution_columns(design, data, weights)
+  weight <- bt_gate_dilution(columns$X, design$terms, design$sources, terms, power = 1, base = base, changed = columns$changed)
   states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), length(terms)), terms))) == 1
   list(weight = weight(states), states = states)
 }
@@ -235,10 +245,29 @@ test_that("terms that span the columns of others have no joint model", {
     expect_lt(at("poly(x, 2)", "z"), -.01)
     expect_equal(c(at("poly(x, 2)"), at("x", "I(x^2)")), c(0, 0))
   }
-  # Seconds since 1970 over 20 minutes
-  for (center in c(TRUE, FALSE)) {
-    expect_equal(design_dilution(~ x + poly(x, 2), data.frame(x = 1.7e9 + 0:1200), center = center)$weight, c(0, 0, 0, -Inf))
+  both <- c(0, 0, 0, -Inf)
+  celsius <- 37 + stats::qnorm(1:50 / 51) / 10
+  # The original values, only scaled, and standardized
+  for (scaling in list(c(FALSE, FALSE), c(FALSE, TRUE), c(TRUE, TRUE))) {
+    dilute <- function(formula, ...) design_dilution(formula, data.frame(...), center = scaling[1], scale = scaling[2])$weight
+    # Seconds since 1970 over 20 minutes
+    expect_equal(dilute(~ x + poly(x, 2), x = 1.7e9 + 0:1200), both)
+    # Periods of days and of years
+    expect_equal(dilute(~ sin(2 * pi * x / 7) + factor(x %% 7), x = 19000 + 0:364), both)
+    expect_equal(dilute(~ sin(2 * pi * x) + sin(2 * pi * (x - 2020)), x = 2020 + (0:47) / 12), both)
+    expect_equal(dilute(~ sin(2 * pi * x / 7) + cos(2 * pi * x / 7), x = 19000 + 0:364), rep(0, 4))
+    # The same quantity in two units, as columns and as transformations
+    expect_equal(dilute(~ C + K, C = celsius, K = celsius + 273.15), both)
+    expect_equal(dilute(~ log(x) + log10(x), x = 18993 + 0:89), both)
+    expect_equal(dilute(~ I(log(x) - 7.6) + I(log(x / 2020)), x = 2020 + (0:11) / 12), both)
   }
+  # An exact subtraction in the formula or in the data
+  x <- 1704067200 + 0:59
+  origin <- ~ I(x - 1703894400) + I((x - 1703894400)^2) + I((x - 1703894400)^3)
+  expect_equal(design_dilution(origin, data.frame(x))$weight, rep(0, 8))
+  expect_equal(design_dilution(~ x + I(x^2) + I(x^3), data.frame(x = x - 1703894400))$weight, rep(0, 8))
+  # Jumps and the edges of a domain
+  expect_equal(design_dilution(~ x + I(x %% 7) + floor(x / 30) + sqrt(x), data.frame(x = 0:364))$weight, rep(0, 16))
 })
 
 test_that("dilution finds dependent terms next to the terms of every model", {
@@ -274,19 +303,21 @@ test_that("dilution projects out polynomials of years", {
     expect_equal(exp(out$weight[4]), 1 - stats::cor(residual(data$z, 2), residual(t^3, 2))^2, tolerance = 1e-4)
   }
   expect_error(design_dilution(~ x + poly(x, 2), data, powers[1:2]), "span the columns of poly", class = "BayesTools_gate_prior_unavailable")
+  square <- data.frame(x = data$x, w = (data$x - 2020)^2)
+  expect_error(design_dilution(~ x + I(x^2) + w, square, powers[-4]), "span the columns of w", class = "BayesTools_gate_prior_unavailable")
 })
 
 test_that("dilution refuses columns whose dependence rounding errors hide", {
   cubic <- ~ x + I(x^2) + I(x^3)
   expect_error(design_dilution(cubic, data.frame(x = 2020 + (0:20) / 365)), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
   expect_equal(design_dilution(cubic, data.frame(x = (0:20) / 365))$weight, rep(0, 8))
-  # Two columns at a small angle, in units of the rounding error
-  angle <- function(units) {
-    X <- cbind(a = c(1, 0), b = c(1, units * 1e-6))
-    bt_gate_dilution(X, c("a", "b"), list(a = "x", b = "x"), c("a", "b"), power = 1, rounding = 1e-6 / sqrt(2))(cbind(TRUE, TRUE))
+  # Two columns at a small angle that changes by a part of its size
+  angle <- function(part) {
+    X <- cbind(a = c(1, 0), b = c(1, 1e-6))
+    bt_gate_dilution(X, c("a", "b"), list(a = "x", b = "x"), c("a", "b"), power = 1, changed = list(X, X + cbind(0, c(0, part * 1e-6))))(cbind(TRUE, TRUE))
   }
-  expect_equal(c(angle(.1), angle(.6)), c(-Inf, 0))
-  expect_error(angle(.3), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
+  expect_equal(c(angle(.8), angle(.2)), c(-Inf, 0))
+  expect_error(angle(.5), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
 })
 
 test_that("a model space counts the models of the draws", {

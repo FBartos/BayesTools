@@ -18,7 +18,7 @@ bt_r2_coefficients(program, budget, term, scale = 1)
 bt_r2_sds(program, budget, term, block, moments,
   owner = rep("sd", length(moments)), scale = 1, stem = NULL)
 
-bt_r2_gate_prior(model, budget, weights = NULL)
+bt_r2_gate_prior(model, budget, weights = NULL, data = NULL)
 
 bt_r2_sampler(model, budget, rows = NULL, scale = 1)
 
@@ -56,6 +56,8 @@ with random effects.}
 \code{bt_r2_law()}, a multiplier of the quantity.}
 \item{model}{the \code{\link{bt_regression}()} model with the coordinates of the
 budget.}
+\item{data}{the data of the design, which dilution needs to recognize linearly
+dependent terms.}
 \item{rows}{for every leaf, the rows of the matrix of loadings of its block
 that its SD scales. By default, all rows, which is an error for several terms that
 share a block.}
@@ -111,7 +113,8 @@ its random effects, or both, and the columns of the term count once. Terms of th
 same predictors form a group: \code{x}, \code{I(x^2)} and \code{(x | g)}, or
 \code{x:z} and \code{I(x^2):z}. A group loses the columns of included terms with only
 some of its predictors, as \code{x:z} those of \code{x} and \code{z}. The weight is the
-determinant of the correlations between the groups (\code{\link{bt_gate_dilution}}).
+determinant of the cross-product of the orthonormalized groups, which are correlations
+next to an intercept (\code{\link{bt_gate_dilution}}).
 Every term keeps its own gate. Only transformations written in the formula are
 recognized: a column \code{x_sq} of the data is another predictor than \code{x}. Random
 effects of terms outside of the regression do not change the weight of a model.

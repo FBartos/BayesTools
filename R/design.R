@@ -189,13 +189,13 @@ bt_term_label <- function(id) {
   })
 }
 
-.design_matrix <- function(design, data, average = character()) {
+.design_matrix <- function(design, data, average = character(), inputs = NULL) {
 
   missing <- setdiff(design$inputs, names(data))
   if (length(missing)) {
     .design_stop(paste("Missing design columns:", paste(missing, collapse = ", ")))
   }
-  inputs <- .design_inputs(setdiff(design$variables, average), design$transforms, data)
+  if (is.null(inputs)) inputs <- .design_inputs(setdiff(design$variables, average), design$transforms, data)
   out <- matrix(1, nrow(data), length(design$ids), dimnames = list(rownames(data), design$ids))
   for (v in design$variables) {
     x <- inputs[[v]]
@@ -231,6 +231,34 @@ bt_term_label <- function(id) {
     .design_stop("The design matrix is outside numeric range.", "BayesTools_design_numeric")
   }
   out
+}
+
+# Design matrices after each number in the data changes by 8 to 16 rounding errors, which is enough to round the values of all transformations
+# anew. Categorical values and jumps, such as those of x %% 7, stay the same, as
+# do values that a transformation has only for the original number.
+.design_changed <- function(design, data) {
+  original <- .design_inputs(design$variables, design$transforms, data)
+  sources <- Filter(function(name) is.numeric(data[[name]]), design$inputs)
+  lapply(1:4, function(k) {
+    for (j in seq_along(sources)) {
+      size <- 8*(-1)^(j + k)*(1 + .scattered(nrow(data), k + 4*j))
+      data[[sources[j]]] <- data[[sources[j]]]*(1 + .Machine$double.eps*size)
+    }
+    inputs <- lapply(stats::setNames(nm = design$variables), function(v) {
+      old <- original[[v]]
+      if (!is.numeric(old)) return(old)
+      transform <- design$transforms[[v]]
+      new <- if (is.null(transform)) data[[v]] else
+        tryCatch(.transform_eval(transform$bound, .transform_restore(transform, data)), error = function(e) old)
+      old <- matrix(as.double(old), nrow(data))
+      new <- matrix(as.double(new), nrow(data))
+      range <- apply(old, 2L, function(x) diff(range(x)))
+      stay <- !is.finite(new) | abs(new - old) > rep(1e-3*range, each = nrow(data))
+      new[stay] <- old[stay]
+      if (ncol(new) == 1L) as.vector(new) else new
+    })
+    .design_matrix(design, data, inputs = inputs)
+  })
 }
 
 # The mean and SD of each column, with optional frequencies of the rows

@@ -194,7 +194,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   gates <- budget$leaves$id[match(labels, budget$leaves$label)]
   model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(rep(.5, 4), gates), design = design)
   states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 4), gates)))
-  value <- bt_gate_probability(bt_r2_gate_prior(model, budget), states)
+  value <- bt_gate_probability(bt_r2_gate_prior(model, budget, data = data), states)
   linear <- states[, 1] | states[, 4]
   overlap <- ifelse(linear, stats::cor(data$x, data$z)^2, ifelse(states[, 2] == 1, stats::cor(data$x^2, data$z)^2, 0))
   # Both terms of x form one group.
@@ -214,7 +214,16 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   r2 <- function(formula) summary(stats::lm(formula, data, weights = count))$r.squared
   weight <- 1 - c(0, r2(z ~ x), r2(z ~ I(x^2)), r2(z ~ x + I(x^2)))
   mass <- beta(2 + c(0, 1, 1, 2), 1 + c(2, 1, 1, 0)) * weight
-  expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget, data$count), states), c(.4, 0, 0, 0, .6 * mass / sum(mass)))
+  expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget, data$count, data), states), c(.4, 0, 0, 0, .6 * mass / sum(mass)))
+  # Weights with a sum of one have the same model space, and others are refused.
+  expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget, data$count / 16, data), states),
+               bt_gate_probability(bt_r2_gate_prior(model, budget, data$count, data), states))
+  for (w in list(c(5, 1), rep(-1, 8), numeric(), rep(0, 8), rep(NA_real_, 8))) {
+    expect_error(bt_r2_gate_prior(model, budget, w, data), "nonnegative weight for every row", class = "BayesTools_r2_error")
+  }
+  for (other in list(NULL, data[-1, ], data["x"], transform(data, x = 8:1))) {
+    expect_error(bt_r2_gate_prior(model, budget, data$count, other), "needs the data of the design", class = "BayesTools_r2_error")
+  }
   # The only model with an open total cannot have dependent terms.
   compulsory <- function(formula, ...) {
     design <- bt_design(formula, data)
@@ -222,11 +231,26 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
     p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
     budget <- bt_r2_budget(p, bt_r2(inclusion = 1, total_inclusion = .6, ...), design, stats::setNames(rep(1, length(terms)), terms))
     model <- list(gates = stats::setNames(list(budget$total), budget$total), inclusion = stats::setNames(.6, budget$total), design = design)
-    bt_gate_inclusion(bt_r2_gate_prior(model, budget))
+    bt_gate_inclusion(bt_r2_gate_prior(model, budget, data = data))
   }
   expect_error(compulsory(~ x + poly(x, 2), dilution = 1), "No configuration is admissible", class = "BayesTools_gate_prior_error")
   expect_equal(unname(compulsory(~ x + poly(x, 2))), .6)
   expect_equal(unname(compulsory(~ x + I(x^2) + z, dilution = 1)), .6)
+  # The rounding errors of the data reach the weights.
+  cubic <- function(x, weights = NULL) {
+    data <- data.frame(x)
+    design <- bt_design(~ x + I(x^2) + I(x^3), data, scale = FALSE, weights = weights)
+    p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
+    terms <- stats::setNames(rep(.5, 3), design$terms[-1])
+    budget <- bt_r2_budget(p, bt_r2(inclusion = .5, dilution = 1), design, terms, weights = weights)
+    gates <- budget$leaves$id
+    model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(terms, gates), design = design)
+    states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 3), gates)))
+    bt_gate_probability(bt_r2_gate_prior(model, budget, weights, data), states)
+  }
+  expect_error(cubic(2020 + (0:20) / 365), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
+  expect_equal(cubic((0:20) / 365), rep(1 / 8, 8))
+  expect_equal(cubic(2020 + (0:59) / 365, rep(1 / 60, 60)), rep(1 / 8, 8))
   # A compulsory part makes the term compulsory, so that no weight remains.
   out <- weights(bt_r2(inclusion = list("x | g" = .5), dilution = 1), c(x = 1, f = 1))
   expect_equal(unname(out$p), c(.5, .5))

@@ -260,8 +260,8 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 
 # The joint prior of the gates of a budget. A single Beta law denotes an
 # inclusion rate that all leaves share. A named list declares independent
-# rates.
-bt_r2_gate_prior <- function(model, budget, weights = NULL) {
+# rates. Dilution evaluates the terms of the design again in its 'data'.
+bt_r2_gate_prior <- function(model, budget, weights = NULL, data = NULL) {
   leaves <- budget$leaves
   r2 <- budget$declaration
   gates <- names(model$gates)
@@ -284,8 +284,8 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
     own <- split(leaves$id, leaves$term)[intersect(unique(design$terms), names(included)[included > 0 & included < 1])]
     base <- setdiff(unique(design$terms), c(names(own), always, names(included)[included == 0]))
     dilute <- function(terms, always) {
-      columns <- .dilution_columns(design, weights, "intercept" %in% base)
-      bt_gate_dilution(columns$X, design$terms, design$sources, terms, r2$dilution, always, base, columns$rounding)
+      columns <- .dilution_columns(design, data, weights)
+      bt_gate_dilution(columns$X, design$terms, design$sources, terms, r2$dilution, always, base, columns$changed)
     }
     if (length(own)) {
       by_term <- dilute(names(own), always)
@@ -301,24 +301,21 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
                 required = length(total) && length(terms) && !length(compulsory), weight = weight)
 }
 
-# The columns of a design for bt_gate_dilution() and the norms of their rounding
-# errors. A predictor has a relative error of about one machine epsilon, which
-# matters relative to its SD: values around 2020 with an SD of one lose three
-# digits. The same holds for the values of its transformations. Every model with
-# an intercept is free of the means, which are removed from the columns first.
-.dilution_columns <- function(design, weights, intercept) {
+# The columns of a design for bt_gate_dilution(), also after changes of the
+# predictors by several rounding errors
+.dilution_columns <- function(design, data, weights) {
   X <- design$matrix
   if (is.null(weights)) weights <- rep(1, nrow(X))
-  weights <- weights/sum(weights)
-  centered <- sweep(X, 2L, colSums(X*weights))
-  size <- function(mean, sd) if (length(sd) && all(sd > 0)) max(abs(mean)/sd) else 0
-  sources <- vapply(design$references, function(r) if (is.null(r$sd)) 0 else size(r$mean, r$sd), 0)
-  sources <- vapply(design$sources, function(s) sum(sources[names(sources) %in% s]), 0)
-  own <- vapply(design$numeric, function(id) size(design$means[id], design$sds[id]), 0)
-  own <- drop((design$columns[, names(own), drop = FALSE] != 0) %*% own)
-  rounding <- .Machine$double.eps*(1 + sources[design$terms] + own)*sqrt(colSums(centered^2*weights))
-  if (intercept) X[, design$terms != "intercept"] <- centered[, design$terms != "intercept"]
-  list(X = X*sqrt(weights), rounding = unname(rounding))
+  if (!is.numeric(weights) || !is.null(dim(weights)) || length(weights) != nrow(X) || any(!is.finite(weights) | weights < 0) ||
+      !is.finite(sum(weights)) || sum(weights) <= 0) {
+    .r2_stop("Supply a nonnegative weight for every row of the design with a finite positive sum.")
+  }
+  if (!is.data.frame(data) || nrow(data) != nrow(X) || !all(design$inputs %in% names(data)) ||
+      !isTRUE(all.equal(unname(.design_matrix(design, data)), unname(X)))) {
+    .r2_stop("Dilution needs the data of the design.")
+  }
+  root <- sqrt(weights/sum(weights))
+  list(X = X*root, changed = lapply(.design_changed(design, data), `*`, root))
 }
 
 # The 'budget' argument of bt_gaussian_sampler(), or NULL when the joint
