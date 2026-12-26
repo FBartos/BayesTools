@@ -113,8 +113,8 @@ its random effects, or both, and the columns of the term count once. Terms of th
 same predictors form a group: \code{x}, \code{I(x^2)} and \code{(x | g)}, or
 \code{x:z} and \code{I(x^2):z}. A group loses the columns of included terms with only
 some of its predictors, as \code{x:z} those of \code{x} and \code{z}. The weight is the
-determinant of the cross-product of the orthonormalized groups, which are correlations
-next to an intercept (\code{\link{bt_gate_dilution}}).
+determinant of the cross-product of the orthonormalized groups
+(\code{\link{bt_gate_dilution}}).
 Every term keeps its own gate. Only transformations written in the formula are
 recognized: a column \code{x_sq} of the data is another predictor than \code{x}. Random
 effects of terms outside of the regression do not change the weight of a model.

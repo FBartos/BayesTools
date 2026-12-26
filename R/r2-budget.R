@@ -272,7 +272,7 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, data = NULL) {
   compulsory <- setdiff(leaves$id[leaves$probability > 0], terms)
   weight <- NULL
   if (isTRUE(r2$dilution > 0)) {
-    if (length(terms) && length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
+    if (length(setdiff(gates, c(terms, total)))) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
     # The columns of the regression describe a term, which a model includes
     # with its fixed effect, its random effects, or both. Random effects of
     # terms outside of the regression have no weight.
@@ -302,7 +302,7 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, data = NULL) {
 }
 
 # The columns of a design for bt_gate_dilution(), also after changes of the
-# predictors by several rounding errors
+# predictors and their transformations by rounding errors
 .dilution_columns <- function(design, data, weights) {
   X <- design$matrix
   if (is.null(weights)) weights <- rep(1, nrow(X))
@@ -310,8 +310,10 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, data = NULL) {
       !is.finite(sum(weights)) || sum(weights) <= 0) {
     .r2_stop("Supply a nonnegative weight for every row of the design with a finite positive sum.")
   }
-  if (!is.data.frame(data) || nrow(data) != nrow(X) || !all(design$inputs %in% names(data)) ||
-      !isTRUE(all.equal(unname(.design_matrix(design, data)), unname(X)))) {
+  # Other data can have a similar matrix and another rank.
+  same <- is.data.frame(data) && nrow(data) == nrow(X) &&
+    identical(tryCatch(unname(.design_matrix(design, data)), error = function(e) NULL), unname(X))
+  if (!same) {
     .r2_stop("Dilution needs the data of the design.")
   }
   root <- sqrt(weights/sum(weights))

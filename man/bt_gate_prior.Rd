@@ -56,9 +56,12 @@ term reads, in any order, such as the \code{sources} of a \code{\link{bt_design}
 \item{power}{nonnegative power of the determinant.}
 \item{always}{terms that are included whenever the total is open.}
 \item{base}{terms of every model, which are projected out of the others.}
-\item{changed}{list of the matrices that replace \code{X} after the predictors
-change by several rounding errors, which show whether columns are linearly
-dependent. By default, every number in \code{X} changes by up to one rounding error.}
+\item{changed}{list of the matrices that replace \code{X} after changes by
+rounding errors, which show whether columns are linearly dependent. By default,
+every number in \code{X} changes by up to one rounding error. This does not cover
+larger errors from the calculation of \code{X}, such as those of
+\code{sin(2 * pi * x)} for years. \code{\link{bt_r2_gate_prior}()} calculates the
+terms of a design again and covers them.}
 }
 \value{
 \code{bt_gate_prior()} returns the prior for \code{\link{bt_regression}}. Its
@@ -92,15 +95,14 @@ one group, such as \code{x} and \code{I(x^2)}, or \code{x:z} and \code{I(x^2):z}
 all groups, and those of the included terms that read only some of the
 predictors of a group out of this group, so that \code{x:z} loses \code{x} and
 \code{z}. The columns of each group are orthonormalized, and the weight is the
-determinant of the cross-product of all these columns, which are their
-correlations when the base terms include an intercept. It penalizes the overlap between predictors, but not
+determinant of the cross-product of all these columns. It penalizes the overlap between predictors, but not
 between the terms of one predictor. Models with linearly dependent columns, such as
 those of \code{x} and \code{poly(x, 2)} next to an intercept, have probability zero.
 Columns count as dependent if their smallest combination consists of rounding
-errors, and an error reports a combination that only partly does so. This concerns
+errors, and an error reports a combination that only partly does so. In \code{bt_r2_gate_prior()}, this concerns
 powers of values that are far from zero relative to their SD: the cubic trend of
-three weeks in decimal years is an error or counts as dependent on the quadratic
-trend, and that of two weeks counts as dependent. Subtract an origin first, for example with a column of
+30 days in decimal years is an error, and that of three weeks counts as dependent
+on the quadratic trend. Subtract an origin first, for example with a column of
 elapsed days.
 }
 \examples{

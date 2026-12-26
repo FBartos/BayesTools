@@ -313,14 +313,15 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
 }
 
 # Log weights that dilute the prior of redundant predictors: the determinant
-# of the correlations between the included groups of columns to a power.
+# of the cross-product of the orthonormal columns of the included groups to a
+# power.
 # 'groups' assigns the columns of X to terms, 'sources' names the predictors
 # that each term reads, 'terms' has the term of every gate, 'always' has terms
 # that the prior always includes, and 'base' has the terms that every model
 # includes, whose columns are projected out. The included terms of the same
 # predictors form one group, without the columns of the included terms that
 # read only some of these predictors. 'changed' has the matrices that replace X
-# after the predictors change by several rounding errors.
+# after changes by rounding errors.
 bt_gate_dilution <- function(X, groups, sources, terms, power, always = character(), base = character(), changed = NULL) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
   # Factors and numbers are names of terms.
@@ -354,10 +355,13 @@ bt_gate_dilution <- function(X, groups, sources, terms, power, always = characte
     for (pass in 1:2) X[, -first] <- X[, -first] - q %*% crossprod(q, X[, -first, drop = FALSE])
     X
   }
+  size <- sqrt(colSums(X^2))
   X <- project(X)
   changes <- lapply(changed, function(D) project(D) - X)
   norm <- sqrt(colSums(X^2))
-  norm[norm == 0] <- 1
+  # Residuals that are rounding errors stay small.
+  spanned <- norm <= 1024*.Machine$double.eps*size
+  norm[spanned] <- pmax(size[spanned], .Machine$double.xmin)
   reduce <- function(X) .triangular_factor(sweep(X, 2L, norm, "/"))
   X <- reduce(X)
   changes <- lapply(changes, reduce)
@@ -408,7 +412,7 @@ bt_gate_dilution <- function(X, groups, sources, terms, power, always = characte
   change <- do.call(pmax, lapply(changes, function(D) sqrt(colSums((D[, columns, drop = FALSE] %*% decomposition$v)^2))))
   # The first limit is the error of the calculations with X itself.
   zero <- size <= 1024*.Machine$double.eps | change >= .7*size
-  if (any(!zero & change > .3*size)) {
+  if (any(!zero & change > .5*size)) {
     fail(paste("Rounding errors hide whether terms are linearly dependent.",
                "Subtract a constant from predictors with values far from zero relative to their SD, such as the first year from years."),
          "BayesTools_gate_prior_unavailable")

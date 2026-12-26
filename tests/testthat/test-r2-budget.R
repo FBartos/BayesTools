@@ -221,7 +221,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   for (w in list(c(5, 1), rep(-1, 8), numeric(), rep(0, 8), rep(NA_real_, 8))) {
     expect_error(bt_r2_gate_prior(model, budget, w, data), "nonnegative weight for every row", class = "BayesTools_r2_error")
   }
-  for (other in list(NULL, data[-1, ], data["x"], transform(data, x = 8:1))) {
+  for (other in list(NULL, data[-1, ], data["x"], transform(data, x = 8:1), transform(data, x = "a"), transform(data, z = z * (1 + 1e-12)))) {
     expect_error(bt_r2_gate_prior(model, budget, data$count, other), "needs the data of the design", class = "BayesTools_r2_error")
   }
   # The only model with an open total cannot have dependent terms.
@@ -236,6 +236,13 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   expect_error(compulsory(~ x + poly(x, 2), dilution = 1), "No configuration is admissible", class = "BayesTools_gate_prior_error")
   expect_equal(unname(compulsory(~ x + poly(x, 2))), .6)
   expect_equal(unname(compulsory(~ x + I(x^2) + z, dilution = 1)), .6)
+  # A gate outside of the budget would need a weight as well.
+  design <- bt_design(~ x + z, data)
+  p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
+  budget <- bt_r2_budget(p, bt_r2(inclusion = 1, total_inclusion = .6, dilution = 1), design, c(z = 1))
+  gates <- c("x", budget$total)
+  model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(c(.5, .6), gates), design = design)
+  expect_error(bt_r2_gate_prior(model, budget, data = data), "one gate owner", class = "BayesTools_r2_unavailable")
   # The rounding errors of the data reach the weights.
   cubic <- function(x, weights = NULL) {
     data <- data.frame(x)
@@ -248,7 +255,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
     states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 3), gates)))
     bt_gate_probability(bt_r2_gate_prior(model, budget, weights, data), states)
   }
-  expect_error(cubic(2020 + (0:20) / 365), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
+  expect_error(cubic(2020 + (0:29) / 365), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
   expect_equal(cubic((0:20) / 365), rep(1 / 8, 8))
   expect_equal(cubic(2020 + (0:59) / 365, rep(1 / 60, 60)), rep(1 / 8, 8))
   # A compulsory part makes the term compulsory, so that no weight remains.

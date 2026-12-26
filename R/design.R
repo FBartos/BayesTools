@@ -233,29 +233,25 @@ bt_term_label <- function(id) {
   out
 }
 
-# Design matrices after each number in the data changes by 8 to 16 rounding errors, which is enough to round the values of all transformations
-# anew. Categorical values and jumps, such as those of x %% 7, stay the same, as
-# do values that a transformation has only for the original number.
+# Design matrices after each number in the data and each result of an operation
+# in a transformation changes by up to one rounding error. A change of a
+# predictor or of an expression is the same in all terms.
 .design_changed <- function(design, data) {
-  original <- .design_inputs(design$variables, design$transforms, data)
-  sources <- Filter(function(name) is.numeric(data[[name]]), design$inputs)
+  numeric <- Filter(function(name) is.numeric(data[[name]]), design$inputs)
   lapply(1:4, function(k) {
-    for (j in seq_along(sources)) {
-      size <- 8*(-1)^(j + k)*(1 + .scattered(nrow(data), k + 4*j))
-      data[[sources[j]]] <- data[[sources[j]]]*(1 + .Machine$double.eps*size)
+    step <- 0L
+    shake <- function(x) {
+      step <<- step + 1L
+      x*(1 + .Machine$double.eps*(2*.scattered(length(x), 4L*step + k) - 1))
     }
+    shaken <- data
+    for (name in numeric) shaken[[name]] <- shake(data[[name]])
+    known <- new.env()
     inputs <- lapply(stats::setNames(nm = design$variables), function(v) {
-      old <- original[[v]]
-      if (!is.numeric(old)) return(old)
       transform <- design$transforms[[v]]
-      new <- if (is.null(transform)) data[[v]] else
-        tryCatch(.transform_eval(transform$bound, .transform_restore(transform, data)), error = function(e) old)
-      old <- matrix(as.double(old), nrow(data))
-      new <- matrix(as.double(new), nrow(data))
-      range <- apply(old, 2L, function(x) diff(range(x)))
-      stay <- !is.finite(new) | abs(new - old) > rep(1e-3*range, each = nrow(data))
-      new[stay] <- old[stay]
-      if (ncol(new) == 1L) as.vector(new) else new
+      if (is.null(transform)) return(shaken[[v]])
+      value <- .transform_shaken(transform, data, shaken, shake, known)
+      if (is.numeric(value) && NCOL(value) == 1L) as.double(value) else value
     })
     .design_matrix(design, data, inputs = inputs)
   })

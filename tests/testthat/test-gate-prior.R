@@ -141,6 +141,12 @@ test_that("dilution is the determinant of the correlations of the included terms
   expect_equal(one(cbind(1:8))(cbind(c(FALSE, TRUE))), c(0, 0))
   expect_equal(one(cbind(2, 3))(cbind(c(TRUE, TRUE), c(FALSE, TRUE))), c(0, -Inf))
   expect_error(one(matrix(0, 0, 2)), "finite matrix", class = "BayesTools_gate_prior_error")
+  # Multiples of the first base column, with and without rounding errors
+  x <- 10 + stats::qnorm(1:20 / 21)
+  for (k in c(.15, .3, .5, .7, 2)) {
+    expect_error(bt_gate_dilution(cbind(x, k * x, cos(1:20)), c("x", "kx", "z"), list(kx = "x", z = "z"), c("kx", "z"), power = 1, base = "x"),
+                 "span the columns of kx", class = "BayesTools_gate_prior_unavailable")
+  }
   # A matrix without a design: only the numbers have rounding errors.
   x <- rep(2019:2023, 3)
   X <- stats::model.matrix(~ x + I(x^2) + I(x^3) + I(x^4))
@@ -260,6 +266,17 @@ test_that("terms that span the columns of others have no joint model", {
     expect_equal(dilute(~ C + K, C = celsius, K = celsius + 273.15), both)
     expect_equal(dilute(~ log(x) + log10(x), x = 18993 + 0:89), both)
     expect_equal(dilute(~ I(log(x) - 7.6) + I(log(x / 2020)), x = 2020 + (0:11) / 12), both)
+    # An origin or a small value that the formula adds to larger ones
+    days <- (0:59) / 365
+    expect_equal(dilute(~ x + I(x + 2020), x = days), both)
+    expect_equal(dilute(~ x + I(x^2) + I((x + 2020)^2), x = days), c(rep(0, 7), -Inf))
+    expect_equal(dilute(~ sin(2 * pi * (x + 19000) / 7) + factor((x + 19000) %% 7), x = 0:364), both)
+    expect_equal(dilute(~ pnorm(x) + pnorm(-x), x = 4 + (0:49) / 25), both)
+    # Jumps on the measured values, which are small relative to the range
+    expect_equal(dilute(~ x + floor(x), x = rep(0:1000, each = 2) + c(0, .5)), rep(0, 4))
+    expect_equal(dilute(~ x + I(x %/% 7), x = 0:7299), rep(0, 4))
+    expect_equal(dilute(~ x + round(x, 1), x = (0:3000) / 20), rep(0, 4))
+    expect_equal(dilute(~ x + I(x + ifelse(x >= 5, 1, 0)), x = 0:2000), rep(0, 4))
   }
   # An exact subtraction in the formula or in the data
   x <- 1704067200 + 0:59
@@ -309,15 +326,15 @@ test_that("dilution projects out polynomials of years", {
 
 test_that("dilution refuses columns whose dependence rounding errors hide", {
   cubic <- ~ x + I(x^2) + I(x^3)
-  expect_error(design_dilution(cubic, data.frame(x = 2020 + (0:20) / 365)), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
+  expect_error(design_dilution(cubic, data.frame(x = 2020 + (0:29) / 365)), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
   expect_equal(design_dilution(cubic, data.frame(x = (0:20) / 365))$weight, rep(0, 8))
   # Two columns at a small angle that changes by a part of its size
   angle <- function(part) {
     X <- cbind(a = c(1, 0), b = c(1, 1e-6))
     bt_gate_dilution(X, c("a", "b"), list(a = "x", b = "x"), c("a", "b"), power = 1, changed = list(X, X + cbind(0, c(0, part * 1e-6))))(cbind(TRUE, TRUE))
   }
-  expect_equal(c(angle(.8), angle(.2)), c(-Inf, 0))
-  expect_error(angle(.5), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
+  expect_equal(c(angle(.8), angle(.4)), c(-Inf, 0))
+  expect_error(angle(.6), "Rounding errors", class = "BayesTools_gate_prior_unavailable")
 })
 
 test_that("a model space counts the models of the draws", {
