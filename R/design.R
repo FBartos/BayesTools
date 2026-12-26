@@ -404,6 +404,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
 bt_design_at <- function(design, newdata, average = character()) {
 
   .design_check(design)
+  .design_single(design)
   .design_data(newdata)
   if (!is.character(average) || anyDuplicated(average) || !all(average %in% names(design$levels))) {
     .design_stop("Only distinct declared factors can be averaged.")
@@ -414,6 +415,7 @@ bt_design_at <- function(design, newdata, average = character()) {
 bt_grid <- function(design, term) {
 
   .design_check(design)
+  .design_single(design)
   if (!is.character(term) || length(term) != 1L || !term %in% design$terms) {
     .design_stop("Select an exact term from the design.")
   }
@@ -479,6 +481,10 @@ bt_basis <- function(design) {
   .design_check(design)
   map <- diag(length(design$ids))
   dimnames(map) <- list(design$ids, design$ids)
+  if (!is.null(design$parts)) {
+    for (part in design$parts) map[part$ids, part$ids] <- bt_basis(part)
+    return(map)
+  }
   if (!length(design$center)) return(map)
   induced <- numeric(length(design$ids))
   keys <- apply(design$columns, 1L, paste, collapse = ",")
@@ -524,6 +530,7 @@ bt_basis <- function(design) {
 bt_original_design <- function(design, data) {
 
   .design_check(design)
+  .design_single(design)
   contrast <- if (length(design$contrast)) design$contrast else "meandif"
   column <- function(v) if (is.null(design$transforms[[v]])) as.name(v) else design$transforms[[v]]$call
   build <- function(formula, scale, center) {

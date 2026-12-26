@@ -97,3 +97,12 @@ test_that("a seed applies to one expression", {
   expect_identical(bt_with_seed(NULL, stats::rnorm(1)), {set.seed(4); stats::rnorm(1)})
   expect_error(bt_with_seed(1:2, 1), "integer seed", class = "bt_error")
 })
+
+test_that("a program can have several sets of allocations", {
+  program <- bt_program()
+  split <- function(blocks) bt_variance_allocation(program, random_variance_allocation("root", blocks, sd = half_normal),
+                                                   stats::setNames(rep(list("intercept"), 2), blocks), function(node, id) list(node = program$primitive(id, node$sd)))
+  parts <- c(split(c("a", "b")), split(c("c", "d")))
+  expect_true(all(c("alloc1sd", "alloc2sd", "alloc1part1", "alloc2part1") %in% names(program$priors)))
+  expect_identical(anyDuplicated(vapply(parts, function(x) x$sources[[1L]]$node, "")), 0L)
+})

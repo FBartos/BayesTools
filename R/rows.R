@@ -82,6 +82,11 @@
                            list(columns = columns, matrix = X, version = 2L, parts = unname(designs))))
 }
 
+# Functions of new data need the design of one predictor.
+.design_single <- function(design) {
+  if (!is.null(design$parts)) .design_stop("This design joins several predictors. Use the design of one of them.")
+}
+
 # The design that owns these coefficients
 .design_part <- function(design, ids) {
   if (is.null(design$parts)) return(design)

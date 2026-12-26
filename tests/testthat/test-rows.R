@@ -288,3 +288,17 @@ test_that("joint priors and flat likelihoods reproduce the posterior", {
   shape <- matrix(as.matrix(fits[[1L]]$population)[, ids[4L]], ncol = 6)
   expect_lt(max(apply(shape, 2, function(x) max(rle(x)$lengths))), 10)
 })
+
+test_that("a design of several predictors has the basis of each", {
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(20, 5, 2), z = stats::rnorm(20, -3))
+  designs <- list(bt_design(~ x * z, data), bt_design(~ x, data, prefix = "sigma"))
+  joint <- bt_rows(stats::rnorm(20), "gaussian", list(mu = list(design = designs[[1L]]), sigma = list(design = designs[[2L]])))$design
+  basis <- bt_basis(joint)
+  for (design in designs) expect_identical(basis[design$ids, design$ids], bt_basis(design))
+  expect_identical(sum(basis != 0), sum(bt_basis(designs[[1L]]) != 0) + sum(bt_basis(designs[[2L]]) != 0))
+  bad <- "BayesTools_design_error"
+  expect_error(bt_design_at(joint, data), "several predictors", class = bad)
+  expect_error(bt_original_design(joint, data), "several predictors", class = bad)
+  expect_error(bt_grid(joint, "x"), "several predictors", class = bad)
+})
