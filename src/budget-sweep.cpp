@@ -1,6 +1,7 @@
 // Standalone chain of the budget updates in budget_sweep.h for a fixed
 // Gaussian likelihood. The package tests compare it with the prior and with
 // numerical integration.
+#define R_NO_REMAP
 #include <R.h>
 #include <Rinternals.h>
 
