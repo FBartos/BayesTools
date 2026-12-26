@@ -126,6 +126,13 @@ test_that("dilution is the determinant of the correlations of the included terms
   X[, 3] <- X[, 2]^2
   weight <- bt_gate_dilution(X, 0:3, list("0" = "1", "1" = "a", "2" = "a", "3" = "c"), 1:2, power = 1, always = 3L, base = 0L)
   expect_equal(weight(cbind(TRUE, TRUE)), log(1 - summary(stats::lm(X[, 4] ~ X[, 2:3]))$r.squared))
+  # Factors are names of terms too.
+  numbered <- list("0" = "1", "1" = "a", "2" = "a", "3" = "c")
+  reordered <- factor(c(3, 1, 2), levels = c(3, 1, 2))
+  states <- as.matrix(expand.grid(0:1, 0:1, 0:1)) == 1
+  expect_identical(bt_gate_dilution(X, 0:3, numbered, reordered, power = 1, base = 0L)(states),
+                   bt_gate_dilution(X, 0:3, numbered, c(3, 1, 2), power = 1, base = 0L)(states))
+  expect_error(bt_gate_dilution(X, c(0:2, NA), numbered, 1:2, power = 1, base = 0L), "distinct terms", class = "BayesTools_gate_prior_error")
   # A single column or row
   one <- function(X) bt_gate_dilution(X, c("a", "b")[seq_len(ncol(X))], list(a = "x", b = "z"), c("a", "b")[seq_len(ncol(X))], power = 1)
   expect_equal(one(cbind(1:8))(cbind(c(FALSE, TRUE))), c(0, 0))

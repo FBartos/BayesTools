@@ -323,12 +323,17 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
 # read only some of these predictors.
 bt_gate_dilution <- function(X, groups, sources, terms, power, always = character(), base = character()) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
-  if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X)) || length(groups) != ncol(X) || !length(terms) ||
+  # Factors and numbers are names of terms.
+  groups <- as.character(groups)
+  terms <- as.character(terms)
+  always <- as.character(always)
+  base <- as.character(base)
+  if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X)) || length(groups) != ncol(X) || anyNA(groups) || !length(terms) ||
       !all(c(terms, always, base) %in% groups) || anyDuplicated(c(terms, always, base))) {
     fail("Assign the columns of a finite matrix to distinct terms.")
   }
   if (!.law_scalar(power) || power < 0) fail("Use a nonnegative power.")
-  gated <- as.character(c(terms, always))
+  gated <- c(terms, always)
   if (!is.list(sources) || !all(gated %in% names(sources)) || anyDuplicated(names(sources)) ||
       !all(vapply(sources[gated], function(s) is.character(s) && length(s) > 0L && !anyNA(s) && all(nzchar(s)), NA))) {
     fail("Name the source predictors of every term.")
