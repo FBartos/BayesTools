@@ -732,6 +732,75 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   return out;
 }
 
+std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
+  auto targets = [&](SEXP nodes, const char* what) {
+    std::vector<jags::StochasticNode*> out;
+    for (const std::string& node : read_string_vec(nodes, what)) out.push_back(bt::resolve_stochastic_target(bm, node));
+    return out;
+  };
+  auto out = std::make_shared<bt::EffectPlanData>();
+  out->coefficients = targets(list_field(x, "coefficients"), "effects.coefficients");
+  out->gates = targets(list_field(x, "gates"), "effects.gates");
+  SEXP scale = list_field(x, "scale");
+  if (scale != R_NilValue) {
+    out->root = bt::resolve_stochastic_target(bm, require_string(list_field(scale, "root"), "effects.root"));
+    out->shares = targets(list_field(scale, "shares"), "effects.shares");
+    out->paths = read_int_vec(list_field(scale, "paths"), "effects.paths");
+    out->leaves = static_cast<std::size_t>(require_int(list_field(scale, "leaves"), "effects.leaves"));
+    if (!out->leaves || out->paths.size() != out->leaves*out->shares.size()) throw std::runtime_error("Invalid shares of the joint moves");
+  }
+  SEXP blocks = list_field(x, "blocks");
+  for (R_xlen_t b = 0; b < Rf_xlength(blocks); ++b) {
+    SEXP own = VECTOR_ELT(blocks, b);
+    bt::EffectBlock block;
+    block.innovations = targets(list_field(own, "innovations"), "effects.innovations");
+    block.size = static_cast<std::size_t>(require_int(list_field(own, "size"), "effects.size"));
+    if (!block.size || block.innovations.empty() || block.innovations.size() % block.size) {
+      throw std::runtime_error("Invalid innovations of the joint moves");
+    }
+    block.groups = block.innovations.size()/block.size;
+    block.covariance = targets(list_field(own, "covariance"), "effects.covariance");
+    block.loading = bt::resolve_node_ref(bm, require_string(list_field(own, "loading"), "effects.loading"));
+    SEXP factor = list_field(own, "factor");
+    if (factor != R_NilValue) block.factor = bt::resolve_node_ref(bm, require_string(factor, "effects.factor"));
+    if (block.loading.len != 1 || (block.factor.empty() ? block.size != 1 : block.factor.len != block.size*(block.size + 1)/2)) {
+      throw std::runtime_error("Invalid covariance factor of the joint moves");
+    }
+    SEXP observed = list_field(own, "observed");
+    if (static_cast<std::size_t>(Rf_xlength(observed)) != block.groups) throw std::runtime_error("Invalid groups of the joint moves");
+    for (std::size_t g = 0; g < block.groups; ++g) {
+      block.observed.push_back(read_int_vec(VECTOR_ELT(observed, static_cast<R_xlen_t>(g)), "effects.observed"));
+      const std::vector<int>& seen = block.observed.back();
+      for (std::size_t k = 0; k < seen.size(); ++k) {
+        if (seen[k] < 0 || static_cast<std::size_t>(seen[k]) >= block.size || (k && seen[k] <= seen[k - 1])) {
+          throw std::runtime_error("Invalid groups of the joint moves");
+        }
+      }
+    }
+    block.leaf = require_int(list_field(own, "leaf"), "effects.leaf");
+    if (block.leaf < -1 || block.leaf >= static_cast<int>(out->leaves)) throw std::runtime_error("Invalid shares of the joint moves");
+    SEXP units = list_field(own, "units");
+    for (R_xlen_t k = 0; k < Rf_xlength(units); ++k) {
+      SEXP one = VECTOR_ELT(units, k);
+      bt::EffectBlock::Unit unit;
+      unit.gate = require_int(list_field(one, "gate"), "effects.gate");
+      unit.whole = Rf_asLogical(list_field(one, "whole")) == TRUE;
+      unit.columns = read_int_vec(list_field(one, "columns"), "effects.columns");
+      unit.combination = read_double_vec(list_field(one, "combination"), "effects.combination");
+      unit.weights = read_double_vec(list_field(one, "weights"), "effects.weights");
+      const std::size_t n = unit.columns.size(), directions = unit.weights.size()/block.innovations.size();
+      bool valid = n && directions && unit.weights.size() == directions*block.innovations.size() &&
+          unit.combination.size() == n*directions && unit.gate >= -1 && unit.gate < static_cast<int>(out->gates.size()) &&
+          (!unit.whole || (unit.gate >= 0 && directions == n));
+      for (int j : unit.columns) valid = valid && j >= 0 && static_cast<std::size_t>(j) < out->coefficients.size();
+      if (!valid) throw std::runtime_error("Invalid fixed effects of the joint moves");
+      block.units.push_back(std::move(unit));
+    }
+    out->blocks.push_back(std::move(block));
+  }
+  return out;
+}
+
 bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
   if (TYPEOF(s_plan) != VECSXP) throw std::runtime_error("Invalid sampler plan specification");
   const int version = require_int(list_field(s_plan, "version"), "plan.version");
@@ -918,6 +987,8 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
 
     plan.groups.push_back(std::move(grp));
   }
+  SEXP effects = list_field(s_plan, "effects");
+  if (effects != R_NilValue) plan.effects = parse_effects(effects, bm);
   return plan;
 }
 

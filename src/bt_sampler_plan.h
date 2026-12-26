@@ -487,8 +487,44 @@ struct ResolvedGroup {
   bool prior_only = false;
 };
 
+// Random effects with sampled standard normal innovations, by group and then
+// coefficient. The loading times the factor (lower triangle by row, empty for
+// one coefficient) maps the innovations of a group to its effects.
+struct EffectBlock {
+  // Fixed effects that share an inclusion indicator, and the directions
+  // (columns x directions) along which they stay inside the design of the block
+  struct Unit {
+    int gate = -1;                                // -1: always included
+    bool whole = false;                           // the gate controls nothing else, so it can switch
+    std::vector<int> columns;                     // positions in the coefficients
+    std::vector<double> combination;
+    std::vector<double> weights;                  // (groups x size) x directions
+  };
+  std::size_t groups = 0;
+  std::size_t size = 0;
+  std::vector<jags::StochasticNode*> innovations;
+  std::vector<jags::StochasticNode*> covariance;  // parameters of the factor alone
+  NodeRef loading;
+  NodeRef factor;
+  std::vector<std::vector<int>> observed;         // coefficients in the data of each group
+  int leaf = -1;                                  // its variance in the tree of shares
+  std::vector<Unit> units;
+};
+
+// Joint moves of fixed effects, variances and random effects
+struct EffectPlanData {
+  std::vector<jags::StochasticNode*> coefficients;
+  std::vector<jags::StochasticNode*> gates;
+  jags::StochasticNode* root = nullptr;           // SD of the sum of all leaves
+  std::vector<jags::StochasticNode*> shares;
+  std::vector<int> paths;                         // leaves x shares: 1 share, -1 remainder, 0 not on the path
+  std::size_t leaves = 0;
+  std::vector<EffectBlock> blocks;
+};
+
 struct ResolvedPlan {
   std::vector<ResolvedGroup> groups;
+  std::shared_ptr<EffectPlanData> effects;
 };
 
 }  // namespace bt

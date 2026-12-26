@@ -1,0 +1,443 @@
+// Joint moves of random effects with standard normal innovations z. The
+// effects of group g are u_g = s*(L_K z)_g L', with a constant factor L_K of the
+// groups, a covariance factor L of the coefficients and a scale s. The data
+// depend on the fixed effects b and on u through the linear predictor only.
+// Every move keeps the predictor and all other parents of the data unchanged,
+// so none evaluates the likelihood:
+//  (1) fixed effects and their inclusion against the effects of one block,
+//  (2) the variance of one block, given its effects and all other variances,
+//  (3) correlations and variance shares inside a block, given its effects.
+#include "effect_moves.h"
+
+#include <distribution/ScalarDist.h>
+#include <graph/StochasticNode.h>
+#include <sampler/GraphView.h>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <stdexcept>
+#include <string>
+
+namespace bt {
+namespace {
+
+using jags::GraphView;
+using jags::RNG;
+using jags::StochasticNode;
+using Vec = std::vector<double>;
+constexpr double inf = std::numeric_limits<double>::infinity();
+// Shares closer to 0 or 1 lose the precision of the smaller variance.
+constexpr double kShareFloor = 9.5367431640625e-7;  // 2^-20
+constexpr double kPivotFloor = 1e-10;
+
+double prior_density(const StochasticNode* node, double value, unsigned int chain) {
+  const auto* law = dynamic_cast<const jags::ScalarDist*>(node->distribution());
+  if (!law) throw std::runtime_error("Joint moves need parameters with scalar priors");
+  double lower = 0.0, upper = 0.0;
+  node->support(&lower, &upper, 1, chain);
+  if (!(value > lower && value < upper)) return -inf;
+  std::vector<const double*> parameters;
+  for (unsigned long i = 0; i < law->npar(); ++i) parameters.push_back(node->parents()[i]->value(chain));
+  return law->logDensity(value, jags::PDF_PRIOR, parameters, node->lowerLimit(chain), node->upperLimit(chain));
+}
+
+// Slice with a randomized limit on the steps out (Neal 2003). The width
+// must not depend on the current value.
+double slice(const std::function<double(double)>& density, double x, double width, RNG& rng) {
+  const double start = density(x);
+  if (!std::isfinite(start)) return x;
+  const double height = start - rng.exponential();
+  double lower = x - width * rng.uniform(), upper = lower + width;
+  int left = static_cast<int>(32.0 * rng.uniform()), right = 31 - left;
+  while (left-- > 0 && density(lower) > height) lower -= width;
+  while (right-- > 0 && density(upper) > height) upper += width;
+  for (int i = 0; i < 256; ++i) {
+    const double y = lower + (upper - lower) * rng.uniform();
+    if (density(y) >= height) return y;
+    (y < x ? lower : upper) = y;
+  }
+  return x;
+}
+
+// A = s*L[o, ] of the coefficients o that occur in the data of a group, and
+// the Cholesky factor C of AA'.
+struct Loading {
+  std::size_t p = 0;
+  const std::vector<int>* o = nullptr;
+  Vec A, C;
+  double log_det = 0.0;
+
+  bool set(const std::vector<int>& observed, std::size_t size, double s, const Vec& L) {
+    o = &observed;
+    p = size;
+    const std::size_t m = observed.size();
+    A.assign(m*p, 0.0);
+    C.assign(m*m, 0.0);
+    log_det = 0.0;
+    for (std::size_t a = 0; a < m; ++a) {
+      const std::size_t row = observed[a];
+      for (std::size_t k = 0; k <= row; ++k) A[a*p + k] = s*(L.empty() ? 1.0 : L[row*(row + 1)/2 + k]);
+      for (std::size_t b = 0; b <= a; ++b) {
+        double v = 0.0;
+        for (std::size_t k = 0; k <= static_cast<std::size_t>(observed[b]); ++k) v += A[a*p + k]*A[b*p + k];
+        const double full = v;
+        for (std::size_t k = 0; k < b; ++k) v -= C[a*m + k]*C[b*m + k];
+        if (a != b) {
+          C[a*m + b] = v/C[b*m + b];
+        } else {
+          if (!(v > kPivotFloor*full) || !std::isfinite(v)) return false;
+          C[a*m + a] = std::sqrt(v);
+          log_det += 0.5*std::log(v);
+        }
+      }
+    }
+    return true;
+  }
+  // v = Az
+  void apply(const double* z, double* v) const {
+    for (std::size_t a = 0; a < o->size(); ++a) {
+      v[a] = 0.0;
+      for (std::size_t k = 0; k <= static_cast<std::size_t>((*o)[a]); ++k) v[a] += A[a*p + k]*z[k];
+    }
+  }
+  // v = C^-1 v
+  void whiten(double* v) const {
+    const std::size_t m = o->size();
+    for (std::size_t a = 0; a < m; ++a) {
+      for (std::size_t k = 0; k < a; ++k) v[a] -= C[a*m + k]*v[k];
+      v[a] /= C[a*m + a];
+    }
+  }
+  // z += A'(AA')^-1 v, the shortest change of z that adds v to Az
+  void lift(double* v, double* z) const {
+    const std::size_t m = o->size();
+    whiten(v);
+    for (std::size_t a = m; a-- > 0;) {
+      for (std::size_t k = a + 1; k < m; ++k) v[a] -= C[k*m + a]*v[k];
+      v[a] /= C[a*m + a];
+    }
+    for (std::size_t a = 0; a < m; ++a) {
+      for (std::size_t k = 0; k <= static_cast<std::size_t>((*o)[a]); ++k) z[k] += A[a*p + k]*v[a];
+    }
+  }
+};
+
+class EffectMoves {
+  struct Views {
+    std::unique_ptr<GraphView> effects, scale, covariance;
+  };
+  EffectPlanData plan_;
+  std::vector<Views> views_;
+  std::vector<std::vector<Vec>> widths_;  // chain, block, variance and covariance parameters
+  std::vector<int> steps_;
+
+  static void need_normal(const StochasticNode* node, bool standard) {
+    const bool normal = node->length() == 1 && !jags::isBounded(node) && node->distribution()->name() == "dnorm" &&
+        node->parents()[0]->isFixed() && node->parents()[1]->isFixed();
+    if (!normal || (standard && (node->parents()[0]->value(0)[0] != 0.0 || node->parents()[1]->value(0)[0] != 1.0))) {
+      throw std::runtime_error("Joint moves need unbounded normal effects and standard normal innovations");
+    }
+  }
+
+  // Values of all parents of the data
+  static Vec data_parents(const GraphView& view, unsigned int chain) {
+    Vec out;
+    for (const StochasticNode* child : view.stochasticChildren()) {
+      for (const jags::Node* parent : child->parents()) {
+        if (!parent->isFixed()) out.insert(out.end(), parent->value(chain), parent->value(chain) + parent->length());
+      }
+    }
+    return out;
+  }
+  // A declaration that does not match the graph would change the likelihood.
+  static void check(const Vec& before, const GraphView& view, unsigned int chain) {
+    const Vec after = data_parents(view, chain);
+    double size = 1.0;
+    for (double v : before) if (std::isfinite(v)) size = std::max(size, std::abs(v));
+    for (std::size_t i = 0; i < after.size(); ++i) {
+      if (std::abs(after[i] - before[i]) > 1e-4*size) {
+        throw std::runtime_error("A joint move of random effects changed the likelihood. Its declaration does not match the model");
+      }
+    }
+  }
+
+  bool loadings(const EffectBlock& block, unsigned int chain, std::vector<Loading>& out) const {
+    const double s = block.loading.read_scalar(chain);
+    if (!(s > 0.0) || !std::isfinite(s)) return false;
+    Vec L;
+    if (!block.factor.empty()) block.factor.read(chain, L);
+    out.resize(block.groups);
+    for (std::size_t g = 0; g < block.groups; ++g) {
+      if (!out[g].set(block.observed[g], block.size, s, L)) return false;
+    }
+    return true;
+  }
+
+  // The predictor is X_S (b + C d) + (the effects of z - H d), so d has a
+  // normal distribution given the rest. A gate switches after its fixed
+  // effects have moved into the random effects entirely (C is the identity).
+  void translate(const EffectBlock& block, const Views& own, unsigned int chain, RNG& rng) const {
+    const std::size_t p = block.size, K = block.innovations.size(), J = plan_.coefficients.size();
+    std::vector<Loading> A;
+    if (!loadings(block, chain, A)) return;
+    Vec x(J + K + plan_.gates.size()), v(p);
+    own.effects->getValue(x, chain);
+    double* z = &x[J];
+    double* gates = &x[J + K];
+    for (const EffectBlock::Unit& unit : block.units) {
+      const std::size_t n = unit.columns.size(), r = unit.weights.size()/K;
+      const bool was = unit.gate < 0 || gates[unit.gate] == 1.0;
+      if (!was && !unit.whole) continue;
+      Vec H(K*r), Q(r*r), y(r), beta(n), mean(n), precision(n);
+      for (std::size_t j = 0; j < r; ++j) for (std::size_t g = 0; g < block.groups; ++g) {
+        const std::vector<int>& seen = block.observed[g];
+        for (std::size_t a = 0; a < seen.size(); ++a) v[a] = unit.weights[g + block.groups*(seen[a] + p*j)];
+        A[g].lift(v.data(), &H[j*K + g*p]);
+      }
+      for (std::size_t i = 0; i < n; ++i) {
+        const StochasticNode* node = plan_.coefficients[unit.columns[i]];
+        beta[i] = x[unit.columns[i]];
+        mean[i] = node->parents()[0]->value(chain)[0];
+        precision[i] = node->parents()[1]->value(chain)[0];
+      }
+      if (unit.whole) {
+        if (was) for (std::size_t j = 0; j < r; ++j) for (std::size_t k = 0; k < K; ++k) z[k] += H[j*K + k]*beta[j];
+        std::fill(beta.begin(), beta.end(), 0.0);
+      }
+      const double* C = unit.combination.data();
+      double odds = 0.0;
+      for (std::size_t a = 0; a < r; ++a) {
+        for (std::size_t k = 0; k < K; ++k) y[a] += H[a*K + k]*z[k];
+        for (std::size_t i = 0; i < n; ++i) y[a] -= C[a*n + i]*precision[i]*(beta[i] - mean[i]);
+        for (std::size_t b = 0; b <= a; ++b) {
+          double q = 0.0;
+          for (std::size_t k = 0; k < K; ++k) q += H[a*K + k]*H[b*K + k];
+          for (std::size_t i = 0; i < n; ++i) q += C[a*n + i]*precision[i]*C[b*n + i];
+          for (std::size_t k = 0; k < b; ++k) q -= Q[a*r + k]*Q[b*r + k];
+          if (a == b && !(q > 0.0)) throw std::runtime_error("Singular precision in a joint move of fixed effects");
+          Q[a*r + b] = a == b ? std::sqrt(q) : q/Q[b*r + b];
+        }
+        for (std::size_t k = 0; k < a; ++k) y[a] -= Q[a*r + k]*y[k];
+        y[a] /= Q[a*r + a];
+        odds += 0.5*y[a]*y[a] - std::log(Q[a*r + a]);
+      }
+      if (unit.whole) {
+        for (std::size_t i = 0; i < n; ++i) odds += 0.5*std::log(precision[i]) - 0.5*precision[i]*mean[i]*mean[i];
+        const double prior = plan_.gates[unit.gate]->parents()[0]->value(chain)[0];
+        odds += std::log(prior) - std::log1p(-prior);
+        const bool open = rng.uniform() < 1.0/(1.0 + std::exp(-odds));
+        gates[unit.gate] = open;
+        if (!open) {
+          for (std::size_t i = 0; i < n; ++i) x[unit.columns[i]] = mean[i] + rng.normal()/std::sqrt(precision[i]);
+          continue;
+        }
+      }
+      for (std::size_t a = 0; a < r; ++a) y[a] += rng.normal();
+      for (std::size_t a = r; a-- > 0;) {
+        for (std::size_t k = a + 1; k < r; ++k) y[a] -= Q[k*r + a]*y[k];
+        y[a] /= Q[a*r + a];
+        for (std::size_t i = 0; i < n; ++i) beta[i] += C[a*n + i]*y[a];
+        for (std::size_t k = 0; k < K; ++k) z[k] -= H[a*K + k]*y[a];
+      }
+      for (std::size_t i = 0; i < n; ++i) x[unit.columns[i]] = beta[i];
+    }
+    own.effects->setValue(x, chain);
+  }
+
+  // Coordinates: the logarithms of all variances v at the ends of the tree
+  // of shares. Only the variance of this block changes.
+  void rescale(const EffectBlock& block, const Views& own, unsigned int chain, RNG& rng, double& width, bool adapt) const {
+    const std::size_t S = plan_.shares.size(), M = plan_.leaves, K = block.innovations.size(), p = block.size;
+    std::vector<Loading> A;
+    if (!loadings(block, chain, A)) return;
+    Vec x(1 + S + K), v(M), projected(K), work(p);
+    own.scale->getValue(x, chain);
+    const double* z = &x[1 + S];
+    for (std::size_t m = 0; m < M; ++m) {
+      v[m] = x[0]*x[0];
+      for (std::size_t s = 0; s < S; ++s) {
+        const int side = plan_.paths[m + M*s];
+        if (side) v[m] *= side > 0 ? x[1 + s] : 1.0 - x[1 + s];
+      }
+    }
+    double length = 0.0;
+    std::size_t rank = 0;
+    for (std::size_t g = 0; g < block.groups; ++g) {
+      A[g].apply(z + g*p, work.data());
+      A[g].lift(work.data(), &projected[g*p]);
+      rank += block.observed[g].size();
+    }
+    for (double value : projected) length += value*value;
+    const double old = v[block.leaf];
+    Vec y(1 + S);
+    auto density = [&](double step) {
+      v[block.leaf] = old*std::exp(step);
+      double total = 0.0;
+      for (double value : v) total += value;
+      if (!std::isfinite(total) || !(v[block.leaf] > 0.0)) return -inf;
+      y[0] = std::sqrt(total);
+      double out = prior_density(plan_.root, y[0], chain) + step - 0.5*std::log(total);
+      for (std::size_t s = 0; s < S; ++s) {
+        double first = 0.0, all = 0.0;
+        for (std::size_t m = 0; m < M; ++m) if (const int side = plan_.paths[m + M*s]) {
+          all += v[m];
+          if (side > 0) first += v[m];
+        }
+        y[1 + s] = first/all;
+        if (!(y[1 + s] >= kShareFloor && y[1 + s] <= 1.0 - kShareFloor)) return -inf;
+        out += prior_density(plan_.shares[s], y[1 + s], chain) - std::log(all);
+      }
+      out -= 0.5*static_cast<double>(rank)*step + 0.5*length*std::exp(-step);
+      return std::isnan(out) ? -inf : out;
+    };
+    if (!std::isfinite(density(0.0))) return;
+    const double step = slice(density, 0.0, width, rng);
+    if (adapt) width += (std::max(3.0*std::abs(step), 1e-3) - width)/std::min(100, steps_[chain] + 5);
+    density(step);
+    std::copy(y.begin(), y.end(), x.begin());
+    const double change = std::expm1(-0.5*step);
+    for (std::size_t k = 0; k < K; ++k) x[1 + S + k] += change*projected[k];
+    own.scale->setValue(x, chain);
+  }
+
+  void covariance(const EffectBlock& block, const Views& own, unsigned int chain, RNG& rng, Vec& widths, bool adapt) const {
+    const std::size_t T = block.covariance.size(), K = block.innovations.size(), p = block.size;
+    std::vector<Loading> A;
+    if (!T || !loadings(block, chain, A)) return;
+    Vec x(T + K), u(K), work(p);
+    own.covariance->getValue(x, chain);
+    for (std::size_t g = 0; g < block.groups; ++g) A[g].apply(&x[T + g*p], &u[g*p]);
+    for (int round = 0; round < 2; ++round) for (std::size_t j = 0; j < T; ++j) {
+      const double old = x[j];
+      auto density = [&](double value) {
+        double out = prior_density(block.covariance[j], value, chain);
+        if (!std::isfinite(out)) return -inf;
+        x[j] = value;
+        try {
+          own.covariance->setValue(x, chain);
+        } catch (const std::domain_error&) {
+          return -inf;
+        }
+        if (!loadings(block, chain, A)) return -inf;
+        for (std::size_t g = 0; g < block.groups; ++g) {
+          const std::size_t m = block.observed[g].size();
+          std::copy_n(&u[g*p], m, work.begin());
+          A[g].whiten(work.data());
+          out -= A[g].log_det;
+          for (std::size_t a = 0; a < m; ++a) out -= 0.5*work[a]*work[a];
+        }
+        return out;
+      };
+      const double value = slice(density, old, widths[1 + j], rng);
+      if (adapt) widths[1 + j] += (std::max(3.0*std::abs(value - old), 1e-3) - widths[1 + j])/std::min(100, steps_[chain] + 5);
+      x[j] = value;
+      own.covariance->setValue(x, chain);
+    }
+    if (!loadings(block, chain, A)) throw std::runtime_error("Invalid covariance factor after a joint move");
+    // Coordinates of the innovations that the data do not see are redrawn.
+    for (std::size_t g = 0; g < block.groups; ++g) {
+      const std::size_t m = block.observed[g].size();
+      double* z = &x[T + g*p];
+      for (std::size_t k = 0; k < p; ++k) z[k] = m < p ? rng.normal() : 0.0;
+      A[g].apply(z, work.data());
+      for (std::size_t a = 0; a < m; ++a) work[a] = u[g*p + a] - work[a];
+      A[g].lift(work.data(), z);
+    }
+    own.covariance->setValue(x, chain);
+  }
+
+public:
+  EffectMoves(const EffectPlanData& plan, const jags::Graph& graph, unsigned int nchain) : plan_(plan), steps_(nchain, 0) {
+    for (const StochasticNode* node : plan_.coefficients) need_normal(node, false);
+    // JAGS keeps no copy of a scalar between updates, so another sampler may
+    // own the nodes that move here.
+    std::vector<StochasticNode*> parameters = plan_.shares;
+    if (plan_.root) parameters.push_back(plan_.root);
+    for (const EffectBlock& block : plan_.blocks) parameters.insert(parameters.end(), block.covariance.begin(), block.covariance.end());
+    for (const StochasticNode* node : parameters) if (node->length() != 1 || node->isDiscreteValued()) {
+      throw std::runtime_error("Joint moves need continuous scalar parameters");
+    }
+    for (const StochasticNode* node : plan_.gates) {
+      if (node->distribution()->name() != "dbern" || !node->parents()[0]->isFixed()) {
+        throw std::runtime_error("Joint moves need independent inclusion indicators");
+      }
+    }
+    for (const EffectBlock& block : plan_.blocks) {
+      for (const StochasticNode* node : block.innovations) need_normal(node, true);
+      Views own;
+      if (!block.units.empty()) {
+        std::vector<StochasticNode*> nodes = plan_.coefficients;
+        nodes.insert(nodes.end(), block.innovations.begin(), block.innovations.end());
+        nodes.insert(nodes.end(), plan_.gates.begin(), plan_.gates.end());
+        own.effects = std::make_unique<GraphView>(nodes, graph);
+      }
+      if (plan_.root && block.leaf >= 0) {
+        std::vector<StochasticNode*> nodes{plan_.root};
+        nodes.insert(nodes.end(), plan_.shares.begin(), plan_.shares.end());
+        nodes.insert(nodes.end(), block.innovations.begin(), block.innovations.end());
+        own.scale = std::make_unique<GraphView>(nodes, graph);
+      }
+      if (!block.covariance.empty()) {
+        std::vector<StochasticNode*> nodes = block.covariance;
+        nodes.insert(nodes.end(), block.innovations.begin(), block.innovations.end());
+        own.covariance = std::make_unique<GraphView>(nodes, graph);
+      }
+      views_.push_back(std::move(own));
+    }
+    for (unsigned int c = 0; c < nchain; ++c) {
+      widths_.emplace_back();
+      for (const EffectBlock& block : plan_.blocks) widths_.back().emplace_back(1 + block.covariance.size(), 0.5);
+    }
+  }
+
+  void update(unsigned int chain, RNG& rng, bool adapt) {
+    const bool checked = ++steps_[chain] <= 20;
+    for (std::size_t b = 0; b < plan_.blocks.size(); ++b) {
+      const EffectBlock& block = plan_.blocks[b];
+      const Views& own = views_[b];
+      auto run = [&](const GraphView* view, const std::function<void()>& move) {
+        if (!view) return;
+        Vec before;
+        if (checked) before = data_parents(*view, chain);
+        move();
+        if (checked) check(before, *view, chain);
+      };
+      run(own.effects.get(), [&] { translate(block, own, chain, rng); });
+      run(own.scale.get(), [&] { rescale(block, own, chain, rng, widths_[chain][b][0], adapt); });
+      run(own.covariance.get(), [&] { covariance(block, own, chain, rng, widths_[chain][b], adapt); });
+    }
+  }
+};
+
+class Followed final : public jags::Sampler {
+  std::unique_ptr<jags::Sampler> first_;
+  EffectMoves moves_;
+  bool adapt_ = true;
+
+public:
+  Followed(std::unique_ptr<jags::Sampler> first, const EffectPlanData& plan, const jags::Graph& graph)
+      : Sampler(new GraphView(first->nodes(), graph, true)), first_(std::move(first)),
+        moves_(plan, graph, first_->nodes().front()->nchain()) {}
+  void update(unsigned int chain, RNG* rng) override {
+    first_->update(chain, rng);
+    moves_.update(chain, *rng, adapt_);
+  }
+  void adaptOff() override {
+    adapt_ = false;
+    first_->adaptOff();
+  }
+  bool checkAdaptation() const override { return first_->checkAdaptation(); }
+  bool isAdaptive() const override { return true; }
+  std::string name() const override { return first_->name(); }
+};
+
+}  // namespace
+
+jags::Sampler* follow_with_effect_moves(std::unique_ptr<jags::Sampler> first, const EffectPlanData& plan,
+                                        const jags::Graph& graph) {
+  return new Followed(std::move(first), plan, graph);
+}
+
+}  // namespace bt
