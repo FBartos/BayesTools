@@ -287,6 +287,9 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL) {
     own <- split(leaves$id, leaves$term)[intersect(unique(design$terms), names(included)[included > 0 & included < 1])]
     base <- setdiff(unique(design$terms), c(names(own), always, names(included)[included == 0]))
     X <- design$matrix
+    if (!is.null(weights) && !.valid_weights(weights, nrow(X))) {
+      .r2_stop("Supply a nonnegative weight for every row of the design with a finite positive sum.")
+    }
     if (!is.null(weights)) X <- X * sqrt(weights / sum(weights))
     dilute <- function(terms, always) bt_gate_dilution(X, design$terms, design$sources, terms, r2$dilution, always, base)
     if (length(own)) {

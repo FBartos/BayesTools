@@ -218,6 +218,9 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   # Weights with a sum of one have the same model space.
   expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget, data$count / 16), states),
                bt_gate_probability(bt_r2_gate_prior(model, budget, data$count), states))
+  for (w in list(c(5, 1), rep(-1, 8), numeric(), rep(0, 8), rep(NA_real_, 8))) {
+    expect_error(bt_r2_gate_prior(model, budget, w), "nonnegative weight for every row", class = "BayesTools_r2_error")
+  }
   # The only model with an open total cannot have dependent terms.
   compulsory <- function(formula, ...) {
     design <- bt_design(formula, data)
