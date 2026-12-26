@@ -68,7 +68,7 @@ public:
 private:
   // A change of the predictor that matters: means are in units of the data.
   double unit(std::size_t i) const {
-    return j_ == 0 && d_.law != Law::kNegBinomial ? Positive(eta_[i*d_.m + 1], d_.link_of(1)).value : 1.;
+    return j_ == 0 && (d_.law == Law::kGaussian || d_.law == Law::kStudent) ? Positive(eta_[i*d_.m + 1], d_.link_of(1)).value : 1.;
   }
 };
 
@@ -85,13 +85,6 @@ class Approximation {
 
 public:
   Vec k, w;
-  // Rates of acceptance of the coefficients and of the effects of each group
-  // during the adaptation. Where they are low, steps along the exact density
-  // are added to the proposals.
-  static constexpr double kLow = .5;
-  double coefficients = 0.;
-  Vec groups;
-  static void track(double& rate, double accepted) { rate += .05*(accepted - rate); }
 
   bool ready() const { return !w.empty(); }
   void add(const Conditional& target, const Vec& eta) {
@@ -290,20 +283,16 @@ public:
   }
 
   // Independence proposals of z for one group after the other from the
-  // quadratic rows k x - w x^2/2 of 'own' given all other effects
+  // quadratic rows k x - w x^2/2 of 'own' given all other effects, and a step
+  // along the exact density, whose tails the proposals can miss
   template<class RNG>
-  void update(const std::vector<Vec>& A, Approximation& own, const Conditional& target, Vec& z, Vec& eta, RNG& rng, bool adapt) const {
+  void update(const std::vector<Vec>& A, const Approximation& own, const Conditional& target, Vec& z, Vec& eta, RNG& rng) const {
     const Vec &k = own.k, &w = own.w;
-    std::size_t all = 0;
-    for (const reduced::RowTerm& t : rows_.terms) all += t.groups;
-    own.groups.resize(all, 0.);
-    double* rate = own.groups.data();
     for (std::size_t b = 0; b < terms(); ++b) {
       const reduced::RowTerm& t = rows_.terms[b];
       const std::size_t q = t.axes;
       Vec H, mean(q), next(q), V;
-      for (std::size_t g = 0; g < t.groups; ++g, ++rate) {
-        const bool exact = adapt || *rate < Approximation::kLow;
+      for (std::size_t g = 0; g < t.groups; ++g) {
         const std::size_t first = start_[b][g], count = start_[b][g + 1] - first;
         V.assign(count*q, 0.);
         H.assign(q*q, 0.);
@@ -334,12 +323,11 @@ public:
           for (std::size_t a = 0; a < q; ++a) next[r] += V[r + count*a]*(mean[a] - z[t.first + g + t.groups*a]);
           change += target(i, next[r]) - target(i, eta[i]) - (k[i] - .5*w[i]*(next[r] + eta[i]))*(next[r] - eta[i]);
         }
-        if (adapt) Approximation::track(*rate, change >= 0. ? 1. : change < 0. ? std::exp(change) : 0.);
         if (std::log(rng.uniform()) < change) {
           for (std::size_t r = 0; r < count; ++r) eta[order_[b][first + r]] = next[r];
           for (std::size_t a = 0; a < q; ++a) z[t.first + g + t.groups*a] = mean[a];
         }
-        if (exact) elliptical(b, g, V, target, z, eta, rng);
+        elliptical(b, g, V, target, z, eta, rng);
       }
     }
   }

@@ -15,8 +15,12 @@
 namespace bt {
 namespace rows {
 
-enum class Law { kGaussian = 1, kStudent, kNegBinomial };
-enum class Link { kNone = 0, kLog, kLogMinusOne };
+enum class Law {
+  kGaussian = 1, kStudent, kNegBinomial, kGamma, kInverseGaussian, kBeta, kBetaBinomial,
+  kZeroInflatedPoisson, kZeroInflatedNegBinomial, kHurdlePoisson, kHurdleNegBinomial, kCloglog
+};
+constexpr std::size_t kLaws = 12;
+enum class Link { kNone = 0, kLog, kLogMinusOne, kLogit };
 
 constexpr double kLogTwoPi = 1.837877066409345483560659472811235279;
 constexpr double kLogPi = 1.144729885849400174143427351353058712;
@@ -28,8 +32,9 @@ inline double log_rising(double a, double b) {
 }
 
 // The data of one JAGS constant: law, rows, parameters, their links and
-// sources, and for each row its response, its size (a weight or number of
-// trials) and the part of its log density that no parameter changes. The
+// sources, and for each row its response, its size (a weight, a number of
+// trials, or a function of the response) and the part of its log density that
+// no parameter changes. The
 // source of a parameter is the number of its linear predictor, or -s for the
 // s-th scalar.
 struct Data {
@@ -45,7 +50,7 @@ struct Data {
     const std::size_t code = reduced::Plan::at(v, 0);
     n = reduced::Plan::at(v, 1);
     m = reduced::Plan::at(v, 2);
-    if (code < 1 || code > 3 || !m || length(n, m) != available) throw std::domain_error("Invalid data of a likelihood.");
+    if (code < 1 || code > kLaws || !m || length(n, m) != available) throw std::domain_error("Invalid data of a likelihood.");
     law = static_cast<Law>(code);
     link = v + kHeader;
     source = link + m;
@@ -69,20 +74,19 @@ struct Data {
   }
 };
 
-inline std::size_t parameters(Law law) {
-  switch (law) {
-  case Law::kGaussian: case Law::kNegBinomial: return 2;
-  case Law::kStudent: return 3;
-  }
-  throw std::domain_error("Invalid likelihood.");
-}
-
-// The part of the log density of a row that depends on the data only
+// The part of the log density of a row that depends on the data only. The
+// size of a gamma or inverse Gaussian response is its logarithm. A beta
+// response y enters as log(y) and log(1 - y).
 inline double constant(Law law, double y, double size) {
   switch (law) {
   case Law::kGaussian: return .5*(std::log(size) - kLogTwoPi);
   case Law::kStudent: return -.5*kLogPi;
-  case Law::kNegBinomial: return -std::lgamma(y + 1.);
+  case Law::kNegBinomial: case Law::kZeroInflatedPoisson: case Law::kZeroInflatedNegBinomial: case Law::kHurdlePoisson:
+  case Law::kHurdleNegBinomial: return -std::lgamma(y + 1.);
+  case Law::kGamma: return -size;
+  case Law::kInverseGaussian: return -.5*kLogTwoPi - 1.5*size;
+  case Law::kBeta: return -y - size;
+  case Law::kBetaBinomial: case Law::kCloglog: return std::lgamma(size + 1.) - std::lgamma(y + 1.) - std::lgamma(size - y + 1.);
   }
   throw std::domain_error("Invalid likelihood.");
 }
@@ -98,6 +102,38 @@ struct Positive {
   }
 };
 
+// log(1 + exp(x)) and log(1 - exp(-x)) for x > 0
+inline double softplus(double x) { return std::max(x, 0.) + std::log1p(std::exp(-std::abs(x))); }
+inline double log_complement(double x) { return x > .6931471805599453 ? std::log1p(-std::exp(-x)) : std::log(-std::expm1(-x)); }
+
+// The logarithms of a probability and of its complement
+struct Probability {
+  double yes, no;
+  Probability(double eta, Link link) : yes(link == Link::kLogit ? -softplus(-eta) : eta), no(link == Link::kLogit ? -softplus(eta) : log_complement(-eta)) {}
+};
+
+// a log(a) - a - log Gamma(a)
+inline double gamma_kernel(double a, double log_a) {
+  return a < 1000. ? a*(log_a - 1.) - std::lgamma(a) : .5*(log_a - kLogTwoPi) - 1./(12.*a);
+}
+
+// Counts with the log mean m, without -log(y!)
+inline double log_poisson(double y, double m) { return (y > 0. ? y*m : 0.) - std::exp(m); }
+inline double log_negbinomial(double y, double m, const Positive& shape) {
+  // The rate relative to the shape decides which terms are small.
+  const double z = m - shape.log, up = softplus(z);
+  return (y > 0. ? log_rising(shape.value, y) + y*(z - up) : 0.) - shape.value*up;
+}
+// 'zero' and 'own' are the log densities of no count and of y
+inline double inflated(double y, double zero, double own, const Probability& extra) {
+  if (y > 0.) return extra.no + own;
+  const double other = extra.no + zero, top = std::max(extra.yes, other);
+  return top + std::log1p(std::exp(std::min(extra.yes, other) - top));
+}
+inline double hurdle(double y, double zero, double own, const Probability& none) {
+  return y > 0. ? none.no + own - log_complement(-zero) : none.yes;
+}
+
 // Log density of row i without its constant given the predictors of the row
 inline double log_density(const Data& d, std::size_t i, const double* x) {
   const double y = d.y[i];
@@ -112,11 +148,41 @@ inline double log_density(const Data& d, std::size_t i, const double* x) {
     const double z = (y - x[0])/sd.value;
     return log_rising(.5*nu.value, .5) - .5*nu.log - sd.log - .5*(nu.value + 1.)*std::log1p(z*z/nu.value);
   }
-  case Law::kNegBinomial: {
-    // The rate relative to the shape decides which terms are small.
+  case Law::kNegBinomial: return log_negbinomial(y, x[0], Positive(x[1], d.link_of(1)));
+  case Law::kGamma: {
     const Positive shape(x[1], d.link_of(1));
-    const double z = x[0] - shape.log, up = std::max(z, 0.) + std::log1p(std::exp(-std::abs(z)));
-    return (y > 0. ? log_rising(shape.value, y) + y*(z - up) : 0.) - shape.value*up;
+    const double r = d.size[i] - x[0];
+    return gamma_kernel(shape.value, shape.log) + shape.value*(r - std::expm1(r));
+  }
+  case Law::kInverseGaussian: {
+    const Positive shape(x[1], d.link_of(1));
+    const double r = std::expm1(d.size[i] - x[0]);
+    return .5*shape.log - .5*shape.value*r*r/y;
+  }
+  case Law::kBeta: {
+    const Positive phi(x[1], d.link_of(1));
+    const Probability mean(x[0], Link::kLogit);
+    const double a = phi.value*std::exp(mean.yes), b = phi.value*std::exp(mean.no);
+    return std::lgamma(phi.value) - std::lgamma(a) - std::lgamma(b) + a*y + b*d.size[i];
+  }
+  case Law::kBetaBinomial: {
+    const Positive phi(x[1], d.link_of(1));
+    const Probability mean(x[0], Link::kLogit);
+    const double rest = d.size[i] - y;
+    return (y > 0. ? log_rising(phi.value*std::exp(mean.yes), y) : 0.) + (rest > 0. ? log_rising(phi.value*std::exp(mean.no), rest) : 0.) -
+      log_rising(phi.value, d.size[i]);
+  }
+  case Law::kZeroInflatedPoisson: return inflated(y, log_poisson(0., x[0]), log_poisson(y, x[0]), Probability(x[1], d.link_of(1)));
+  case Law::kHurdlePoisson: return hurdle(y, log_poisson(0., x[0]), log_poisson(y, x[0]), Probability(x[1], d.link_of(1)));
+  case Law::kZeroInflatedNegBinomial: case Law::kHurdleNegBinomial: {
+    const Positive shape(x[1], d.link_of(1));
+    const Probability extra(x[2], d.link_of(2));
+    const double zero = log_negbinomial(0., x[0], shape), own = y > 0. ? log_negbinomial(y, x[0], shape) : zero;
+    return d.law == Law::kHurdleNegBinomial ? hurdle(y, zero, own, extra) : inflated(y, zero, own, extra);
+  }
+  case Law::kCloglog: {
+    const double rate = std::exp(x[0]);
+    return (y > 0. ? y*log_complement(rate) : 0.) - (d.size[i] - y)*rate;
   }
   }
   throw std::domain_error("Invalid likelihood.");

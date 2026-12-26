@@ -176,7 +176,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 
 # SDs of random effects: a list by prior ID with the 'rows' of the
 # covariance factors that they scale and a 'multiplier', a number or the
-# residual SD. An SD with another kind of prior keeps its own sampler.
+# residual SD. An SD with another kind of prior keeps its own sampler, as does
+# one that is a multiple of a parameter of a likelihood by rows.
 .sampler_spreads <- function(model, loadings, group, fail) {
   if (!length(loadings)) return(list())
   if (!is.list(loadings) || !.valid_ids(names(loadings)) || !all(names(loadings) %in% names(model$priors))) {
@@ -188,7 +189,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   own <- Filter(function(id) {
     law <- model$priors[[id]]
     null <- model$nulls[[id]]
-    !inherits(law, "structured_law") && law$distribution != "point" && .sampler_scale(law) && !.sparse_beta(law) &&
+    multiplier <- loadings[[id]]$multiplier
+    !(unscaled && is.character(multiplier) && all(multiplier %in% names(model$priors))) &&
+      !inherits(law, "structured_law") && law$distribution != "point" && .sampler_scale(law) && !.sparse_beta(law) &&
       (is.null(null) || (null$distribution == "point" && null$lower == 0))
   }, names(loadings))
   lapply(stats::setNames(own, own), function(id) {

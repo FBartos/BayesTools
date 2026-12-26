@@ -715,7 +715,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   }
   out->normal.gram = read_double_vec(list_field(normal, "gram"), "normal.gram");
   if (!out->normal.gram.empty() && out->normal.gram.size() != p*p) throw std::runtime_error("Invalid Gram matrix");
-  if (out->units.empty() && !p && out->direct.empty() && out->spreads.empty() && out->sd < 0) throw std::runtime_error("Empty joint sampler");
+  const bool empty = out->units.empty() && !p && out->direct.empty() && out->spreads.empty() && out->sd < 0;
   out->latent = position(list_field(x, "latent"), "budget.latent");
   out->shape = position(list_field(x, "shape"), "budget.shape");
   const int predictor = require_int(list_field(x, "predictor"), "budget.predictor");
@@ -724,6 +724,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     const std::string own = std::to_string(predictor);
     out->predictor = static_cast<std::size_t>(predictor);
     out->effects = position(list_field(x, "effects"), "budget.effects");
+    if (empty && out->effects < 0) throw std::runtime_error("Empty joint sampler");
     for (int at : read_int_vec(list_field(x, "gates"), "budget.gates")) {
       if (at < 1 || at > entries) throw std::runtime_error("Invalid gate of a random effect");
       out->gates.push_back(at - 1);
@@ -736,6 +737,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     out->scalar = bt::resolve_node_ref(bm, "btScalar[]");
     return out;
   }
+  if (empty) throw std::runtime_error("Empty joint sampler");
   out->plan = bt::resolve_node_ref(bm, "btPlan[]");
   if (out->latent >= 0) {
     out->rows = bt::resolve_node_ref(bm, "btRows[]");

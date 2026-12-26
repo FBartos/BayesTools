@@ -2,14 +2,53 @@
 # standard normal innovations of all group effects are a part of the chain, and
 # the normalized density of every row comes from src/row_families.h, which has
 # the families in the same order. A parameter with a predictor is on the scale
-# of its link, 'log' or 'logm1', the logarithm of its excess over one. The
-# first parameter is the mean, with the link of the family.
+# of its link: 'log', 'logm1', the logarithm of its excess over one, or 'logit'
+# for a probability. The first parameter is the mean, with the link of the
+# family.
 .row_families <- list(
-  gaussian    = c(mu = "identity", sigma = "log"),
-  student     = c(mu = "identity", sigma = "log", nu = "logm1"),
-  negbinomial = c(mu = "log", shape = "log")
+  gaussian                  = c(mu = "identity", sigma = "log"),
+  student                   = c(mu = "identity", sigma = "log", nu = "logm1"),
+  negbinomial               = c(mu = "log", shape = "log"),
+  gamma                     = c(mu = "log", shape = "log"),
+  inverse_gaussian          = c(mu = "log", shape = "log"),
+  beta                      = c(mu = "logit", phi = "log"),
+  beta_binomial             = c(mu = "logit", phi = "log"),
+  zero_inflated_poisson     = c(mu = "log", zi = "logit"),
+  zero_inflated_negbinomial = c(mu = "log", shape = "log", zi = "logit"),
+  hurdle_poisson            = c(mu = "log", hu = "logit"),
+  hurdle_negbinomial        = c(mu = "log", shape = "log", hu = "logit"),
+  cloglog                   = c(mu = "cloglog")
 )
-.row_links <- c(identity = 0, log = 1, logm1 = 2)
+.row_links <- c(identity = 0, log = 1, logm1 = 2, logit = 3, cloglog = 0)
+.row_counts <- c("negbinomial", "zero_inflated_poisson", "zero_inflated_negbinomial", "hurdle_poisson", "hurdle_negbinomial")
+.row_trials <- c("beta_binomial", "cloglog")
+
+# The response, the size and the constant of every row, as row_families.h has
+# them
+.row_response <- function(y, family, size) {
+  n <- length(y)
+  if (!is.numeric(y) || !n || any(!is.finite(y))) .model_stop("Supply one finite response per observation.")
+  y <- as.double(y)
+  if (family %in% c(.row_counts, .row_trials) && any(y < 0 | y != floor(y) | y >= 1e9)) {
+    .model_stop("Supply one whole-number count below 1e9 per observation.")
+  }
+  if (family %in% c("gamma", "inverse_gaussian") && any(y <= 0)) .model_stop("Supply one positive response per observation.")
+  if (family == "beta" && any(y <= 0 | y >= 1)) .model_stop("Supply one response between zero and one, both excluded, per observation.")
+  if (!is.null(size) && !family %in% c("gaussian", .row_trials)) {
+    .model_stop("Only a Gaussian likelihood has a 'size', the weight of each observation, or one of trials, their number.")
+  }
+  size <- .gaussian_vector(size, n, "size", positive = TRUE)
+  if (family %in% .row_trials && any(size != floor(size) | size >= 1e9 | y > size)) {
+    .model_stop("Supply whole numbers of trials in 'size', no smaller than the responses.")
+  }
+  if (family %in% c("gamma", "inverse_gaussian")) size <- log(y)
+  if (family == "beta") {
+    size <- log1p(-y)
+    y <- log(y)
+  }
+  code <- match(family, names(.row_families))
+  list(code = code, y = y, size = size, constant = .Call(C_bt_row_constants, code, y, size))
+}
 
 # One design with a block of rows for each predictor. The terms and variables
 # of all but the first one carry the name of their parameter.
@@ -62,13 +101,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
                        paste0("'", names(links), "'", collapse = ", "), ", with that of 'mu' first."))
   }
   n <- length(y)
-  if (!is.numeric(y) || !n || any(!is.finite(y))) .model_stop("Supply one finite response per observation.")
-  y <- as.double(y)
-  if (family == "negbinomial" && any(y < 0 | y != floor(y) | y >= 1e9)) {
-    .model_stop("Supply one whole-number count below 1e9 per observation.")
-  }
-  if (!is.null(size) && family != "gaussian") .model_stop("Only a Gaussian likelihood has a 'size', the weight of each observation.")
-  size <- .gaussian_vector(size, n, "size", positive = TRUE)
+  response <- .row_response(y, family, size)
   if (!.law_scalar(max_work) && !identical(max_work, Inf)) .model_stop("Supply one bound for 'max_work'.")
   designs <- lapply(predictors, function(own) if (is.list(own)) own$design)
   predictors <- lapply(predictors, function(own) {
@@ -92,14 +125,12 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
   terms <- unlist(lapply(unname(predictors), function(own) names(own$size)))
   if (anyDuplicated(terms)) .model_stop("Give every random term a name of its own.")
   design <- .join_designs(designs)
-  code <- match(family, names(.row_families))
   scalars <- setdiff(names(links), names(predictors))
   source <- ifelse(names(links) %in% names(predictors), match(names(links), names(predictors)), -match(names(links), scalars))
   # A parameter without a predictor enters as its logarithm.
   own <- ifelse(names(links) %in% names(predictors), links, "log")
-  constant <- .Call(C_bt_row_constants, code, y, size)
-  bt_record("bt_rows", list(data = c(code, n, length(links), .row_links[own], source, y, size, constant), family = family, n = n,
-    predictors = predictors, scalars = scalars, design = design, identity = .design_identity(design), columns = length(design$ids),
+  bt_record("bt_rows", list(data = c(response$code, n, length(links), .row_links[own], source, response$y, response$size, response$constant),
+    family = family, n = n, predictors = predictors, scalars = scalars, probabilities = intersect(scalars, names(links)[links == "logit"]), design = design, identity = .design_identity(design), columns = length(design$ids),
     size = unlist(lapply(unname(predictors), `[[`, "size")), groups = unlist(lapply(unname(predictors), `[[`, "groups"))))
 }
 
@@ -120,8 +151,10 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
   loadings <- .code_loadings(binding$loadings, likelihood$size)
   scalars <- binding$scalars
   if (length(scalars) != length(likelihood$scalars) || !setequal(names(scalars), likelihood$scalars) ||
-      !all(vapply(scalars, function(x) .law_scalar(x) && x > 0 || is.character(x) && .valid_ids(x) && length(x) == 1L, NA))) {
-    .model_stop(paste0("Supply the 'scalars' ", paste0("'", likelihood$scalars, "'", collapse = ", "), ", each a parameter or a positive number."))
+      !all(vapply(names(scalars), function(id) .row_scalar(scalars[[id]], id, likelihood) ||
+                    is.character(scalars[[id]]) && .valid_ids(scalars[[id]]) && length(scalars[[id]]) == 1L, NA))) {
+    .model_stop(paste0("Supply the 'scalars' ", paste0("'", likelihood$scalars, "'", collapse = ", "),
+                       ", each a parameter, or a positive number and below one for a probability."))
   }
   scalars <- as.list(scalars)[likelihood$scalars]
   effects <- .integrated_effects(auxiliary, binding$effects, sum(likelihood$size * likelihood$groups))
@@ -157,6 +190,10 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
   given <- data[!grepl("^btIndex", names(data))]
   list(code = c(code, last), data = data, complete = TRUE, auxiliary = unlist(where)[names(auxiliary)], replay = c(replay, last), replay_data = given,
        terms = list(predictors = terms, family = likelihood$family, size = likelihood$size, replaced = !is.null(binding$coefficients)))
+}
+
+.row_scalar <- function(x, id, likelihood, length = 1L) {
+  is.numeric(x) && length(x) == length && all(is.finite(x) & x > 0) && (!id %in% likelihood$probabilities || all(x < 1))
 }
 
 .law_text <- function(x) if (is.character(x)) x else .law_number(x)
@@ -196,8 +233,9 @@ bt_row_loglik <- function(likelihood, parameters) {
     }
   }
   for (id in likelihood$scalars) {
-    x <- parameters[[id]]
-    if (!is.numeric(x) || length(x) != draws || any(!is.finite(x) | x <= 0)) .model_stop(paste0("Supply one positive '", id, "' per draw."))
+    if (!.row_scalar(parameters[[id]], id, likelihood, draws)) {
+      .model_stop(paste0("Supply one positive '", id, "'", if (id %in% likelihood$probabilities) " below one", " per draw."))
+    }
   }
   linear <- do.call(rbind, unname(parameters[own]))
   scalar <- if (length(likelihood$scalars)) do.call(rbind, unname(lapply(parameters[likelihood$scalars], log))) else matrix(0, 1L, draws)

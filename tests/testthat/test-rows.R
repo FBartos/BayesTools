@@ -86,6 +86,60 @@ test_that("rows have the densities of their families", {
   }
 })
 
+test_that("rows have the densities of positive, bounded and inflated responses", {
+  set.seed(3)
+  n <- 7L
+  design <- function(id) list(design = bt_design(~ 1, data.frame(y = numeric(n)), prefix = id))
+  all <- function(ids) lapply(stats::setNames(nm = ids), design)
+  draw <- function(sd) matrix(stats::rnorm(2 * n, 0, sd), n)
+  m <- draw(1.5)
+  s <- draw(1.5)
+  e <- draw(2)
+  value <- function(family, y, parameters, scalars = NULL, size = NULL) {
+    unname(bt_row_loglik(bt_rows(y, family, all(names(parameters)), size = size), c(parameters, scalars)))
+  }
+  same <- function(a, b) expect_equal(a, unname(b), tolerance = 1e-9, ignore_attr = TRUE)
+  y <- c(1e-4, .02, .3, 1, 4, 30, 2e3)
+  gamma <- function(mean, shape) stats::dgamma(y, shape, shape / mean, log = TRUE)
+  same(value("gamma", y, list(mu = m, shape = s)), gamma(exp(m), exp(s)))
+  same(value("gamma", y, list(mu = log(y) + m / 1e3, shape = s + 12)), gamma(y * exp(m / 1e3), exp(s + 12)))
+  same(value("gamma", y, list(mu = m), list(shape = c(.3, 5))), gamma(exp(m), rep(c(.3, 5), each = n)))
+  same(value("inverse_gaussian", y, list(mu = m, shape = s)),
+       .5 * (s - log(2 * pi) - 3 * log(y)) - exp(s) * (y - exp(m))^2 / (2 * exp(2 * m) * y))
+
+  y <- c(1e-9, 1e-3, .2, .5, .9, .999, 1 - 1e-9)
+  phi <- exp(s + 1)
+  same(value("beta", y, list(mu = m, phi = s + 1)), stats::dbeta(y, phi * stats::plogis(m), phi * stats::plogis(-m), log = TRUE))
+  trials <- c(1, 1, 4, 10, 10, 50, 3)
+  y <- c(0, 1, 0, 3, 10, 21, 2)
+  a <- phi * stats::plogis(m)
+  b <- phi * stats::plogis(-m)
+  same(value("beta_binomial", y, list(mu = m, phi = s + 1), size = trials), lchoose(trials, y) + lbeta(y + a, trials - y + b) - lbeta(a, b))
+  # with little overdispersion it is binomial
+  expect_equal(value("beta_binomial", y, list(mu = m), list(phi = c(1e9, 1e10)), trials), stats::dbinom(y, trials, stats::plogis(m), log = TRUE), tolerance = 1e-6)
+  same(value("cloglog", y, list(mu = m), size = trials), stats::dbinom(y, trials, -expm1(-exp(m)), log = TRUE))
+
+  y <- c(0, 0, 0, 1, 3, 20, 400)
+  none <- matrix(y == 0, n, 2)
+  p <- stats::plogis(e)
+  poisson <- stats::dpois(y, exp(m), log = TRUE)
+  negbinomial <- stats::dnbinom(y, mu = exp(m), size = exp(s), log = TRUE)
+  inflated <- function(density) log(p * none + (1 - p) * exp(density))
+  hurdle <- function(density, zero) ifelse(none, log(p), log1p(-p) + density - log1p(-exp(zero)))
+  same(value("zero_inflated_poisson", y, list(mu = m, zi = e)), ifelse(none, inflated(poisson), log1p(-p) + poisson))
+  same(value("zero_inflated_negbinomial", y, list(mu = m, shape = s, zi = e)), ifelse(none, inflated(negbinomial), log1p(-p) + negbinomial))
+  same(value("hurdle_poisson", y, list(mu = m, hu = e)), hurdle(poisson, -exp(m)))
+  same(value("hurdle_negbinomial", y, list(mu = m, shape = s, hu = e)), hurdle(negbinomial, stats::dnbinom(0, mu = exp(m), size = exp(s), log = TRUE)))
+  p <- rep(c(.2, .7), each = n)
+  same(value("hurdle_negbinomial", y, list(mu = m, shape = s), list(hu = c(.2, .7))),
+       hurdle(negbinomial, stats::dnbinom(0, mu = exp(m), size = exp(s), log = TRUE)))
+
+  expect_error(value("beta", rep(1, n), list(mu = m, phi = s)), "between zero and one", class = "bt_invalid_model")
+  expect_error(value("gamma", rep(0, n), list(mu = m, shape = s)), "positive", class = "bt_invalid_model")
+  expect_error(value("cloglog", y, list(mu = m), size = rep(1, n)), "trials", class = "bt_invalid_model")
+  expect_error(value("hurdle_poisson", y, list(mu = m), list(hu = c(.5, 1.5))), "below one", class = "bt_invalid_model")
+})
+
 test_that("Gaussian forms of rows have the likelihood as their mean", {
   # E exp(k d - w (x1^2 - x0^2) / 2) over their law at x0 is the ratio of the
   # likelihoods at x1 = x0 + d and x0.
@@ -202,4 +256,35 @@ test_that("draws of the parameters of rows are checked", {
   bad <- "bt_invalid_model"
   expect_error(bt_row_loglik(case$rows, list(mu = 1)), "parameters", class = bad)
   expect_error(bt_row_loglik(case$rows, list(mu = matrix(0, 60, 1), sigma = matrix(0, 60, 1), nu = -1)), "positive 'nu'", class = bad)
+})
+
+test_that("joint priors and flat likelihoods reproduce the posterior", {
+  skip_if_not_installed("rjags")
+  # A g prior moves several coefficients with every coordinate. The data have no
+  # overdispersion, so that the likelihood of the shape is flat to the right.
+  set.seed(41)
+  n <- 40
+  data <- data.frame(a = stats::rnorm(n))
+  data$b <- .9 * data$a + sqrt(.19) * stats::rnorm(n)
+  y <- stats::rpois(n, exp(1 + .5 * data$a))
+  predictors <- list(mu = list(design = bt_design(~ a + b, data, scale = FALSE)), shape = list(design = bt_design(~ 1, data, prefix = "shape", scale = FALSE)))
+  rows <- bt_rows(y, "negbinomial", predictors)
+  ids <- rows$design$ids
+  law <- function(sd) prior("normal", list(0, sd))
+  laws <- c(stats::setNames(list(law(2), law(3)), ids[c(1L, 4L)]), list(slopes = prior_g(1, terms = c("a", "b"))))
+  model <- bt_regression(rows$design, character(), list(), laws, gaussian = list(likelihood = rows))
+  unit <- function(at) stats::setNames(rep(list(1), length(at)), ids[at])
+  samplers <- list(gaussian = list(bt_gaussian_sampler(model, unit(1:3), predictor = "mu"), bt_gaussian_sampler(model, unit(4), predictor = "shape")))
+  fits <- lapply(list(samplers, NULL), function(samplers) {
+    bt_fit(model, chains = 6, sample = if (is.null(samplers)) 10000 else 5000, burnin = 1000, adapt = 500, seed = 2, silent = TRUE, samplers = samplers)
+  })
+  summaries <- lapply(fits, function(fit) {
+    x <- as.matrix(fit$population)[, ids]
+    x <- cbind(x, x^2, x[, 4L] > 6)
+    batch <- rowsum(unname(x), rep(1:60, each = nrow(x) / 60)) / (nrow(x) / 60)
+    list(mean = colMeans(x), error = apply(batch, 2, stats::var) / 60)
+  })
+  expect_lt(max(abs(summaries[[1L]]$mean - summaries[[2L]]$mean) / sqrt(summaries[[1L]]$error + summaries[[2L]]$error)), 4.5)
+  shape <- matrix(as.matrix(fits[[1L]]$population)[, ids[4L]], ncol = 6)
+  expect_lt(max(apply(shape, 2, function(x) max(rle(x)$lengths))), 10)
 })

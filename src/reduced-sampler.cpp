@@ -687,9 +687,7 @@ struct ReducedSampler final : jags::Sampler {
     const auto decide = [&](Position& moved, bool all) {
       const double change = own.excess(target, next) - own.excess(target, eta);
       ++counts.proposed;
-      const bool accept = std::log(rng.uniform()) < change;
-      if (adapt && !all) rows::Approximation::track(own.coefficients, accept);
-      if (accept) {
+      if (std::log(rng.uniform()) < change) {
         Vec trial = x;
         if (all) keep_innovations(next_z, trial);
         if (write(chain, moved, trial, rng)) {
@@ -741,12 +739,12 @@ struct ReducedSampler final : jags::Sampler {
     }
     coefficients_given(effects->terms());
     for (std::size_t b = 0; b < effects->terms(); ++b) if (effects->spans(b)) coefficients_given(b);
-    if (adapt || own.coefficients < rows::Approximation::kLow) {
-      coefficient_slices(chain, rng, target, own.w, x, eta);
-      now = read(chain, x, 1., owned);
-    }
+    // The likelihood can be flatter than its approximation, as that of a large
+    // shape is. These steps then move the chain through the tail.
+    coefficient_slices(chain, rng, target, own.w, x, eta);
+    now = read(chain, x, 1., owned);
     if (d.K) {
-      effects->update(effects->factors(now.loading), own, target, z, eta, rng, adapt);
+      effects->update(effects->factors(now.loading), own, target, z, eta, rng);
       keep_innovations(z, x);
       next = eta;
       loading_steps(chain, rng, target, now, z, next);
@@ -763,23 +761,38 @@ struct ReducedSampler final : jags::Sampler {
     if (adapt) own.add(target, eta);
   }
 
-  // Slice steps of single coefficients given the innovations. A coefficient is
-  // proportional to its coordinate, with the factor zero if its gate is closed.
+  // Slice steps of single coordinates of the coefficients given the
+  // innovations. A coefficient is proportional to its coordinate. Under a joint
+  // prior a coordinate moves several coefficients, all linearly, and the
+  // coefficients of the graph at another value give the direction.
   void coefficient_slices(unsigned int chain, jags::RNG& rng, const rows::Conditional& target, const Vec& w, Vec& x, Vec& eta) {
     const reduced::Rows& d = *own_rows;
-    Vec beta, next(d.n);
-    budget.beta.read(chain, beta);
+    Vec beta, moved, slope(d.n), next(d.n);
+    const bool joint = !budget.normal.gram.empty();
     for (const std::vector<CoefficientRef>* group : {&budget.normal_refs.columns, &budget.direct}) for (const CoefficientRef& own : *group) {
       double& at = x[own.position];
+      const double before = at;
+      view->setValue(x, chain);
+      budget.beta.read(chain, beta);
       if (at == 0. || beta[own.column] == 0.) continue;
-      const double factor = beta[own.column]/at, before = at;
-      double curvature = 0.;
-      for (std::size_t i = 0; i < d.n; ++i) {
-        const double slope = d.X[i*d.p + own.column]*factor;
-        curvature += w[i]*slope*slope;
+      std::fill(slope.begin(), slope.end(), 0.);
+      const auto add = [&](std::size_t column, double factor) {
+        if (factor != 0.) for (std::size_t i = 0; i < d.n; ++i) slope[i] += d.X[i*d.p + column]*factor;
+      };
+      if (joint && group == &budget.normal_refs.columns) {
+        at = before + std::copysign(1., before);
+        view->setValue(x, chain);
+        budget.beta.read(chain, moved);
+        for (std::size_t c = 0; c < d.p; ++c) add(c, (moved[c] - beta[c])/(at - before));
+        at = before;
+        view->setValue(x, chain);
+      } else {
+        add(own.column, beta[own.column]/before);
       }
+      double curvature = 0.;
+      for (std::size_t i = 0; i < d.n; ++i) curvature += w[i]*slope[i]*slope[i];
       const auto move = [&](double value) {
-        for (std::size_t i = 0; i < d.n; ++i) next[i] = eta[i] + d.X[i*d.p + own.column]*factor*(value - before);
+        for (std::size_t i = 0; i < d.n; ++i) next[i] = eta[i] + slope[i]*(value - before);
       };
       at = budget::slice([&](double value) {
         const double prior = log_density_at(own.position, chain, value);

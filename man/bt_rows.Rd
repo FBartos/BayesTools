@@ -16,27 +16,45 @@ bt_row_loglik(likelihood, parameters)
 \arguments{
 \item{y}{The response of each observation.}
 \item{family}{The likelihood, by its parameters: \code{"gaussian"} with
-\code{mu} and \code{sigma}, \code{"student"} with \code{mu}, \code{sigma} and the
-degrees of freedom \code{nu}, or \code{"negbinomial"} with \code{mu} and
-\code{shape}.}
+\code{mu} and \code{sigma}; \code{"student"} with \code{mu}, \code{sigma} and the
+degrees of freedom \code{nu}; \code{"negbinomial"}, \code{"gamma"} or
+\code{"inverse_gaussian"} with \code{mu} and \code{shape}; \code{"beta"} or
+\code{"beta_binomial"} with \code{mu} and the precision \code{phi};
+\code{"zero_inflated_poisson"} with \code{mu} and the probability of an
+additional zero \code{zi}; \code{"zero_inflated_negbinomial"} with \code{mu},
+\code{shape} and \code{zi}; \code{"hurdle_poisson"} with \code{mu} and the
+probability of a zero \code{hu}; \code{"hurdle_negbinomial"} with \code{mu},
+\code{shape} and \code{hu}; or \code{"cloglog"}, a binomial likelihood with
+\code{mu}.}
 \item{predictors}{A list named by the parameters that have a linear predictor,
 \code{mu} first. Each is a list of its \code{design}, a \code{\link{bt_design}()}
 result, and optionally an \code{offset} and a named list \code{random} with the
 design \code{Z} and the consecutive \code{group} numbers of each random term.
 Give each design its own \code{prefix}.}
 \item{size}{The weight of each observation in a Gaussian likelihood, whose
-variance is \eqn{\sigma^2} divided by the weight.}
+variance is \eqn{\sigma^2} divided by the weight, or the number of trials of
+each observation for \code{"beta_binomial"} and \code{"cloglog"}; one by default.}
 \item{max_work}{The largest number of operations for one evaluation of the
 likelihood of one predictor with integrated group effects.}
 \item{likelihood}{A \code{bt_rows()} record.}
 \item{parameters}{A list with one matrix per predictor, on the scale of its
 link, with one row per observation and one column per draw, and one vector of
-positive values for every other parameter.}
+positive values, below one for a probability, for every other parameter.}
 }
 \details{
-The linear predictor of \code{sigma} and \code{shape} is their logarithm, and
-that of \code{nu} is \eqn{\log(\nu - 1)}{log(nu - 1)}. The mean has the identity
-link, or the log link for counts.
+The linear predictor of \code{sigma}, \code{shape} and \code{phi} is their
+logarithm, that of \code{nu} is \eqn{\log(\nu - 1)}{log(nu - 1)}, and that of
+\code{zi} and \code{hu} their log odds. The mean of Gaussian and Student-t
+responses has the identity link. That of counts and positive responses has the
+log link, and that of a beta or beta-binomial proportion the logit link.
+\code{"cloglog"} has the probability \eqn{1 - \exp(-\exp(\mu))}{1 - exp(-exp(mu))}.
+
+A gamma response with the mean \eqn{m} has the variance \eqn{m^2/}\code{shape},
+an inverse Gaussian one \eqn{m^3/}\code{shape}, and a beta response
+\eqn{m(1-m)/(1+}\code{phi}\eqn{)}. The probability of a beta-binomial response
+has this beta law. In a zero-inflated or hurdle model, \code{mu} belongs to the
+law of the counts without the additional zeros or the hurdle. The positive counts
+of a hurdle model have this law truncated at zero.
 
 The record contains the common \code{design} of all predictors for
 \code{\link{bt_regression}()}. Its coefficients keep the names in the single
