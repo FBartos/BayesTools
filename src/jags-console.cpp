@@ -898,29 +898,20 @@ std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
       if (at[side] < 1 || static_cast<std::size_t>(at[side]) > out->blocks.size()) throw std::runtime_error("Invalid pair of the joint moves");
       pair.blocks[side] = static_cast<std::size_t>(at[side] - 1);
       const bt::EffectBlock& block = out->blocks[pair.blocks[side]];
-      SEXP rest = pair.same ? R_NilValue : VECTOR_ELT(list_field(own, "rest"), side);
+      SEXP rests = list_field(own, "rest");
+      SEXP rest = Rf_isNull(rests) ? R_NilValue : VECTOR_ELT(rests, side);
       if (rest != R_NilValue) {
-        bt::EffectPair::Rest& out_rest = pair.rest[side];
-        out_rest.known = true;
-        out_rest.basis = read_double_vec(list_field(rest, "basis"), "effects.rest");
-        out_rest.effect = read_double_vec(list_field(rest, "effect"), "effects.rest");
-        const std::vector<int> part = read_int_vec(list_field(rest, "part"), "effects.rest");
-        const std::vector<int> member = read_int_vec(list_field(rest, "member"), "effects.rest");
-        const std::size_t columns = part.size();
-        if (member.size() != block.groups || sets + columns != block.groups || out_rest.basis.size() != block.groups*columns ||
-            out_rest.effect.size() != out_rest.basis.size() || !std::is_sorted(part.begin(), part.end())) {
+        bt::EffectPair::Rest& kept = pair.rest[side];
+        kept.along = read_double_vec(list_field(rest, "along"), "effects.rest");
+        kept.set = read_int_vec(list_field(rest, "set"), "effects.rest");
+        kept.basis = read_double_vec(list_field(rest, "basis"), "effects.rest");
+        kept.effect = read_double_vec(list_field(rest, "effect"), "effects.rest");
+        const bool independent = !kept.along.empty();
+        if (independent ? kept.along.size() != block.groups || kept.set.size() != block.groups || block.group_factor.size() != block.groups
+                        : kept.basis.size() + sets*block.groups != block.groups*block.groups || kept.effect.size() != kept.basis.size()) {
           throw std::runtime_error("Invalid pair of the joint moves");
         }
-        for (std::size_t j = 0; j < columns; ++j) {
-          if (j && part[j] == part[j - 1]) {
-            out_rest.first.push_back(out_rest.first.back());
-            out_rest.groups.push_back(out_rest.groups.back());
-            continue;
-          }
-          out_rest.first.push_back(j);
-          out_rest.groups.emplace_back();
-          for (std::size_t g = 0; g < block.groups; ++g) if (member[g] == part[j]) out_rest.groups.back().push_back(g);
-        }
+        for (int set : kept.set) if (set < 0 || static_cast<std::size_t>(set) >= sets) throw std::runtime_error("Invalid pair of the joint moves");
       }
       if (block.size != 1 || (side ? pair.right : pair.left).size() != sets*block.groups || block.leaf < 0 ||
           (pair.same && block.groups != sets)) {

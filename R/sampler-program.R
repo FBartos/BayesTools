@@ -267,22 +267,14 @@
       e <- eigen(crossprod(t(backsolve(C, t(H[[2L]]), transpose = TRUE))), symmetric = TRUE)
       turn <- backsolve(C, e$vectors)
       out <- list(left = H[[1L]] %*% turn, size = e$values, right = H[[2L]] %*% turn)
-      # What the shifts cannot reach, by set for independent groups
-      out$rest <- lapply(1:2, function(side) {
+      # What the shifts cannot reach
+      if (!is.null(plan$effects$working)) out$rest <- lapply(1:2, function(side) {
         F <- pair$factors[[side]]
         M <- H[[side]]
-        dense <- is.matrix(F)
-        if (dense && nrow(M) - ncol(M) > 256L) return(NULL)
-        member <- if (dense) rep(1L, nrow(M)) else pair$sets[[side]]
-        parts <- lapply(split(seq_len(nrow(M)), member), function(g) {
-          columns <- if (dense) seq_len(ncol(M)) else member[g[1L]]
-          N <- matrix(0, nrow(M), length(g) - length(columns))
-          N[g, ] <- qr.Q(qr(M[g, columns, drop = FALSE]), complete = TRUE)[, -seq_along(columns)]
-          N
-        })
-        N <- do.call(cbind, parts)
-        list(basis = N, effect = if (is.null(F)) N else if (dense) F %*% N else F * N,
-             part = rep(seq_along(parts), vapply(parts, ncol, 1L)), member = member)
+        if (!is.matrix(F)) return(list(along = M[cbind(seq_len(nrow(M)), pair$sets[[side]])], set = pair$sets[[side]] - 1L))
+        if (nrow(M) == ncol(M) || nrow(M) - ncol(M) > 256L) return(NULL)
+        N <- qr.Q(qr(M), complete = TRUE)[, -seq_len(ncol(M)), drop = FALSE]
+        list(basis = N, effect = F %*% N)
       })
     }
     c(pair[c("blocks", "same", "gates", "free")], out)
@@ -332,7 +324,7 @@
   scale <- effects$scale
   # An indicator of several components cannot switch one of them.
   used <- c(scale$gates, unlist(lapply(effects$blocks, function(block) {
-    if (!identical(block$gate, scale$gates[block$leaf])) block$gate
+    if (!identical(unname(block$gate), unname(scale$gates[block$leaf]))) block$gate
   })))
   effects$hold <- c(effects$hold, vapply(unique(used[duplicated(used)]), gate_node, ""))
   if (!is.null(scale)) {
@@ -349,7 +341,7 @@
     out$rows <- as.integer(block$group) - 1L
     if (ncol(block$design) == 1L) out$design <- as.numeric(block$design)
     if (is.null(block$group_factor)) block$group_factor <- rep(1, nrow(block$innovations))
-    if (!is.matrix(block$group_factor)) out$group_factor <- as.numeric(block$group_factor)
+    if (is.null(block$factor) && !is.matrix(block$group_factor)) out$group_factor <- as.numeric(block$group_factor)
     out
   })
   moving <- vapply(blocks, function(block) {

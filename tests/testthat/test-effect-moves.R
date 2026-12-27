@@ -309,8 +309,9 @@ test_that("shifts of two effects between connected groups leave their sum unchan
 })
 
 test_that("effects switch with proposals from an approximate likelihood", {
-  # Two crossed effects and the variance of the estimates. The approximation
-  # can have other means and precisions than the likelihood.
+  # Two crossed effects and the variance of the estimates. The approximation can
+  # have other means and precisions than the likelihood, leave out the effects,
+  # and have precisions that depend on them.
   group <- rep(1:6, c(3L, 1L, 2L, 2L, 1L, 3L))
   other <- c(1L, 2L, 3L, 2L, 4L, 4L, 5L, 5L, 1L, 6L, 6L, 3L)
   n <- length(group)
@@ -324,8 +325,9 @@ test_that("effects switch with proposals from an approximate likelihood", {
     "spread <- tau * sqrt(third * (1 - share) * (1 - split))",
     sprintf("a[%d] <- auxiliary%d", 1:6, 1:6), sprintf("b[%d] <- auxiliary%d", 1:6, 7:12),
     "for(g in 1:6){ v[g] <- inprod(K[g,1:6], b[1:6]) }",
-    "for(i in 1:N){ mu[i] <- eta[i] + x[i]*(one*a[group[i]] + two*v[other[i]]) }",
+    "for(i in 1:N){ near[i] <- eta[i] + x[i]*(one*a[group[i]] + two*v[other[i]]) }",
     "for(i in 1:N){ rough[i] <- .7/(1/16 + pow(spread, 2)) }", "for(i in 1:N){ precision[i] <- rough[i]/.7 }",
+    "for(i in 1:N){ bent[i] <- rough[i]*exp(.5*near[i]) }", "for(i in 1:N){ mu[i] <- near[i] + 0*bent[i] }",
     "for(i in 1:N){ y[i] ~ dnorm(mu[i], precision[i]) }")
   switches <- c("first", "second", "third")
   on <- setNames(rep(list(prior("point", list(1))), 3L), switches)
@@ -358,13 +360,14 @@ test_that("effects switch with proposals from an approximate likelihood", {
     sums <- sums + c(sum(w), colSums(w*cbind(as.matrix(grid), t(replicate(nrow(grid), as.numeric(open))), open[1L]*open[2L])))
   }
   target <- setNames(sums[-1L]/sums[1L], c(parameters, switches, "both"))
-  for (working in list(list(y = y, mean = "mu[]", precision = "precision[]"), list(y = y + .05, mean = "mu[]", precision = "rough[]"))) {
+  for (working in list(list(y = y, mean = "mu[]", precision = "precision[]"), list(y = y + .05, mean = "mu[]", precision = "rough[]"),
+                       list(y = y, mean = "eta[]", precision = "precision[]"), list(y = y, mean = "mu[]", precision = "bent[]"))) {
     fit <- bt_fit(program(working), chains = 4L, sample = 10000L, burnin = 500L, adapt = 500L, seed = 3L)
     draws <- cbind(as.matrix(fit$population)[, parameters], fit$events[, switches], both = fit$events[, "first"]*fit$events[, "second"])
     chain <- bt_sample_info(fit$population)$chain
     for (j in names(target)) {
       error <- bt_mean_mcse(draws[, j], chain)
-      expect_lt(abs(mean(draws[, j]) - target[[j]]), 4*error + .001, label = paste(working$precision, j))
+      expect_lt(abs(mean(draws[, j]) - target[[j]]), 4*error + .001, label = paste(working$mean, working$precision, j))
       expect_lt(error, .01)
     }
   }
@@ -379,4 +382,7 @@ test_that("effects switch with proposals from an approximate likelihood", {
   factored$blocks[[2L]]$factor <- "two"
   expect_error(bt_sampler_program(model, list(list(method = "FactorSlice", nodes = parameters)), sites, effects = factored),
                "needs one effect of each", class = "bt_invalid_model")
+  factored$pairs <- NULL
+  plan <- bt_sampler_program(model, list(list(method = "FactorSlice", nodes = parameters)), sites, effects = factored)$sampler_plan_spec$effects
+  expect_null(plan$blocks[[2L]]$group_factor)
 })

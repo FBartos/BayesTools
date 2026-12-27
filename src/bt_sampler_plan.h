@@ -543,14 +543,14 @@ struct EffectPair {
   bool free[2] = {false, false};                        // the gate can switch
   bool same = true;
   std::vector<double> left, size, right;                // U, D and V by column
-  // An orthonormal basis of the innovations that no shift reaches, and the
-  // effects of the groups that it stands for, by column. Columns of different
-  // parts have no group in common.
+  // The innovations that no shift reaches. For independent groups they are
+  // orthogonal to 'along' in every set of groups. For correlated groups, they
+  // have the orthonormal 'basis', which stands for the effects 'effect'.
   struct Rest {
-    bool known = false;
+    std::vector<double> along;
+    std::vector<int> set;
     std::vector<double> basis, effect;
-    std::vector<std::size_t> first;                     // column of its part, by column
-    std::vector<std::vector<std::size_t>> groups;       // of its part, by column
+    bool known() const { return !along.empty() || !basis.empty(); }
   };
   Rest rest[2];
 };
