@@ -775,11 +775,12 @@ std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
   out->gates = targets(list_field(x, "gates"), "effects.gates");
   SEXP scale = list_field(x, "scale");
   if (scale != R_NilValue) {
-    out->root = bt::resolve_stochastic_target(bm, require_string(list_field(scale, "root"), "effects.root"));
-    out->shares = targets(list_field(scale, "shares"), "effects.shares");
-    out->paths = read_int_vec(list_field(scale, "paths"), "effects.paths");
-    out->leaves = static_cast<std::size_t>(require_int(list_field(scale, "leaves"), "effects.leaves"));
-    if (!out->leaves || out->paths.size() != out->leaves*out->shares.size()) throw std::runtime_error("Invalid shares of the joint moves");
+    bt::VarianceTree& tree = out->scale;
+    tree.root = bt::resolve_stochastic_target(bm, require_string(list_field(scale, "root"), "effects.root"));
+    tree.shares = targets(list_field(scale, "shares"), "effects.shares");
+    tree.paths = read_int_vec(list_field(scale, "paths"), "effects.paths");
+    tree.leaves = static_cast<std::size_t>(require_int(list_field(scale, "leaves"), "effects.leaves"));
+    if (!tree.leaves || tree.paths.size() != tree.leaves*tree.shares.size()) throw std::runtime_error("Invalid shares of the joint moves");
   }
   SEXP blocks = list_field(x, "blocks");
   for (R_xlen_t b = 0; b < Rf_xlength(blocks); ++b) {
@@ -810,7 +811,7 @@ std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
       }
     }
     block.leaf = require_int(list_field(own, "leaf"), "effects.leaf");
-    if (block.leaf < -1 || block.leaf >= static_cast<int>(out->leaves)) throw std::runtime_error("Invalid shares of the joint moves");
+    if (block.leaf < -1 || block.leaf >= static_cast<int>(out->scale.leaves)) throw std::runtime_error("Invalid shares of the joint moves");
     SEXP units = list_field(own, "units");
     for (R_xlen_t k = 0; k < Rf_xlength(units); ++k) {
       SEXP one = VECTOR_ELT(units, k);
@@ -851,7 +852,7 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
     bt::ResolvedGroup grp;
     grp.group_id = require_int(list_field(sg, "group_id"), "group.group_id");
     const int mid = require_int(list_field(sg, "method_id"), "group.method_id");
-    if (mid < 1 || mid > 15) throw std::runtime_error("Invalid sampler method_id");
+    if (mid < 1 || mid > 16) throw std::runtime_error("Invalid sampler method_id");
     grp.method = static_cast<bt::SamplerMethod>(mid);
     grp.ns_prefix = require_string(list_field(sg, "ns_prefix"), "group.ns_prefix");
     grp.coarse = require_bool(list_field(sg, "coarse"), "group.coarse");
@@ -1011,6 +1012,18 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
         }
       }
       grp.gaussian = std::move(gp);
+    }
+
+    if (grp.method == bt::SamplerMethod::kComponents) {
+      auto tree = std::make_shared<bt::VarianceTree>();
+      tree->root = grp.entries.front().node;
+      for (std::size_t k = 1; k < grp.entries.size(); ++k) tree->shares.push_back(grp.entries[k].node);
+      tree->paths = read_int_vec(list_field(sg, "paths"), "group.paths");
+      tree->leaves = tree->shares.empty() ? 0 : tree->paths.size()/tree->shares.size();
+      if (tree->leaves != tree->shares.size() + 1 || tree->paths.size() != tree->leaves*tree->shares.size()) {
+        throw std::runtime_error("Invalid shares of the variance components");
+      }
+      grp.components = std::move(tree);
     }
 
     if (grp.method == bt::SamplerMethod::kReduced && !grp.prior_only) {

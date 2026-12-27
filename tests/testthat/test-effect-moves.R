@@ -1,7 +1,7 @@
 # Two arms in each of six groups. The first block has two correlated effects
 # by arm. The second has one effect of a group, correlated between groups. The
 # rest of the total variance is integrated into the residual variance.
-.effect_model <- function() {
+.effect_model <- function(total = prior("normal", list(0, 1), list(0, Inf))) {
   group <- rep(1:6, each = 2L)
   arm <- rep(0:1, 6L)
   d <- data.frame(arm = arm, dose = c(-1, .5, 2, 0, -.5, -1)[group])
@@ -25,7 +25,7 @@
   normal <- prior("normal", list(0, 1))
   model <- bt_regression(bt_design(~ arm + dose, d), code, data,
     priors = list(intercept = normal, arm = prior("normal", list(.2, .7)), dose = prior("normal", list(0, .5)),
-                  tau = prior("normal", list(0, 1), list(0, Inf)), share = prior("beta", list(2, 1.5)), inner = prior("beta", list(2, 2)),
+                  tau = total, share = prior("beta", list(2, 1.5)), inner = prior("beta", list(2, 2)),
                   cor = prior("uniform", list(-1, 1))),
     nulls = list(arm = prior("point", list(0)), dose = prior("point", list(0))),
     auxiliary = setNames(rep(list(normal), 18L), sprintf("z%d", 1:18)))
@@ -192,4 +192,13 @@ test_that("known group factors can be negative and shares cannot be gated", {
   m$effects$scale$shares <- "arm"
   m$effects$scale$paths <- matrix(c(1, -1), 2L)
   expect_error(.effect_plan(m$effects, m$model), "continuous parameter", class = "bt_invalid_model")
+})
+
+test_that("joint moves refuse a total that can be negative and shares that are not a tree", {
+  signed <- .effect_model(prior("normal", list(0, 1)))
+  expect_error(bt_fit(signed$program(signed$effects), chains = 1L, sample = 100L, burnin = 100L, adapt = 100L, seed = 1L),
+               "prior on positive values")
+  m <- .effect_model()
+  m$effects$scale$paths[3L, ] <- c(0, -1)
+  expect_error(m$program(m$effects), "Invalid shares of the variance components")
 })
