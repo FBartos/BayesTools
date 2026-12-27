@@ -687,9 +687,16 @@ bt_quantile <- function(law, p) {
       out[keep[selected]] <- do.call(ctx$spec$q,
         c(list(prob), unname(ctx$p), list(lower.tail = lower, log.p = TRUE)))
     }
-    # Rounding can move a quantile next to a truncation bound just past it
-    out[out < law$lower & out >= law$lower - 1e-13 * abs(law$lower)] <- law$lower
-    out[out > law$upper & out <= law$upper + 1e-13 * abs(law$upper)] <- law$upper
+    # Rounding can move a quantile next to a truncation bound just past it. Its
+    # tail probabilities are then those of the bound, whatever the units.
+    for (bound in c(law$lower, law$upper)) {
+      past <- which(is.finite(out) & if (bound == law$lower) out < bound else out > bound)
+      for (lower in c(TRUE, FALSE)) if (length(past)) {
+        change <- .law_tail(ctx$spec, ctx$p, out[past], lower) - .law_tail(ctx$spec, ctx$p, bound, lower)
+        past <- past[which(abs(change) <= 1e-10)]
+      }
+      out[past] <- bound
+    }
     if (any(!is.finite(out[keep])) || any(out < law$lower | out > law$upper)) {
       .law_error("A requested quantile cannot be represented on the prior support. Check the units.")
     }

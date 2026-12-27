@@ -1000,6 +1000,11 @@ test_that("priors of effects do not depend on the units and have moving points",
   normal <- function(sd) prior("normal", list(0, sd))
   point <- function(x) prior("point", list(x))
   half <- function(sd) prior("normal", list(0, sd), list(0, Inf))
+  # Reference: integration over the multiplier
+  multiplier <- prior("t", list(.2, .75, 2), list(0, .5))
+  over <- function(f) stats::integrate(function(m) f(sqrt(1 + m^2)) * exp(bt_log_density(multiplier, m)), 0, .5, rel.tol = 1e-10)$value
+  expect_equal(unname(effect(.5, normal(1), normal(1), multiplier)[c("density", "below")]),
+               c(over(function(s) stats::dnorm(.5, 0, s)), over(function(s) stats::pnorm(.5, 0, s))), tolerance = 1e-6)
   for (unit in c(1e-3, 1, 1e4)) {
     # The far tail, by integration over the residual SD
     exact <- vapply(list(stats::dnorm, function(x, m, s) stats::pnorm(x, m, s, lower.tail = FALSE)), function(f) {
