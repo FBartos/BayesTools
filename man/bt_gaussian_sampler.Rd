@@ -17,7 +17,10 @@ bt_gaussian_sampler(model, coefficients = NULL, loadings = NULL,
 \code{gaussian} argument.}
 \item{coefficients}{Named list with the multiplier of each prior coordinate
 outside the budget, a number or the name of the residual standard
-deviation. Coordinates that are not listed keep their own samplers. By
+deviation. For a linear predictor of \code{\link{bt_rows}()}, a coefficient can
+also be the \code{"log(shape)"}, \code{"logit(zi)"} or \code{"log(nu - 1)"} of a
+parameter with a prior of its own, as an intercept can. Coordinates that are not
+listed keep their own samplers. By
 default the multipliers declared with the priors.}
 \item{loadings}{Standard deviations of random effects outside the budget, as
 a list named by their prior IDs. Each is a list of the \code{rows} of the

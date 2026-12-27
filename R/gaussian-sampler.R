@@ -74,8 +74,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   variance <- if (!is.null(budget)) .sampler_budget(model, budget, group, fail)
   owned <- variance$columns
   multipliers <- .sampler_multipliers(model, coefficients, setdiff(seq_along(model$design$ids), owned), fail)
-  normal <- .sampler_normal(model, multipliers, group, variance$cells)
-  direct <- .sampler_direct(model, multipliers[!names(multipliers) %in% normal$ids], group)
+  linked <- vapply(multipliers, .is_sampler_link, NA)
+  normal <- .sampler_normal(model, multipliers[!linked], group, variance$cells)
+  direct <- Map(c, .sampler_direct(model, multipliers[!linked & !names(multipliers) %in% normal$ids], group), .sampler_linked(model, multipliers[linked], own, group))
   spreads <- .sampler_spreads(model, loadings, group, fail)
   sd_at <- 0L
   sd_power <- 1
@@ -207,11 +208,44 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   }
   coefficients <- as.list(coefficients)
   number <- vapply(coefficients, function(x) .law_scalar(x) && x != 0, NA)
-  name <- vapply(coefficients, function(x) is.character(x) && length(x) == 1L && x %in% names(model$priors), NA)
+  linked <- vapply(coefficients, function(x) .is_sampler_link(x) && .sampler_link(x)$id %in% names(model$priors), NA)
+  name <- linked | vapply(coefficients, function(x) is.character(x) && length(x) == 1L && x %in% names(model$priors), NA)
   if (length(coefficients) && (!.valid_ids(names(coefficients)) || !all(names(coefficients) %in% ids) || !all(number | name))) {
     fail("Name each coefficient outside the budget with its multiplier, a number or a parameter.")
   }
-  coefficients[number | vapply(coefficients, identical, NA, model$reduced$sd)]
+  coefficients[number | linked | vapply(coefficients, identical, NA, model$reduced$sd)]
+}
+
+# A coefficient that is a function of a parameter, as "log(shape)"
+.sampler_links <- "^(log|logit)\\(([[:alpha:]][[:alnum:]_.]*)( - 1)?\\)$"
+.is_sampler_link <- function(x) is.character(x) && length(x) == 1L && grepl(.sampler_links, x) && !grepl("^logit.* - 1", x)
+.sampler_link <- function(x) {
+  part <- regmatches(x, regexec(.sampler_links, x))[[1L]]
+  list(id = part[3L], link = if (part[2L] == "logit") 2L else if (nzchar(part[4L])) 3L else 1L)
+}
+
+# These coefficients, whose parameters have a direct prior, or the sampled
+# function of the parameter
+.sampler_linked <- function(model, multipliers, own, group) {
+  out <- list(at = integer(), column = integer(), factor = numeric(), raw = integer(), link = integer())
+  if (!own) return(out)
+  for (id in names(multipliers)) {
+    entry <- .sampler_link(multipliers[[id]])
+    law <- model$priors[[entry$id]]
+    factor <- 1
+    if (entry$id %in% c(names(model$nulls), unlist(model$aliases, use.names = FALSE), names(model$aliases)) || inherits(law, "bt_mixture")) next
+    if (entry$link == 2L && entry$id %in% names(model$logit_nodes)) {
+      at <- group$add(model$logit_nodes[[entry$id]])
+      entry$link <- 0L
+    } else if (entry$link == 1L && law$distribution %in% c("invgamma", "invchi")) {
+      at <- group$add(.law_node(model$bindings[[entry$id]], law$distribution))
+      factor <- .sampler_power(law)
+    } else if (.direct_site(law) && !entry$id %in% names(model$logit_nodes)) {
+      at <- group$claim(entry$id)$at
+    } else next
+    out <- Map(c, out, list(at, match(id, model$design$ids), factor, 1L, entry$link))
+  }
+  out
 }
 
 # SDs of random effects: a list by prior ID with the 'rows' of the
@@ -281,7 +315,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   number <- vapply(multipliers, is.numeric, NA)
   factor <- rep(1, length(multipliers))
   factor[number] <- as.numeric(unlist(multipliers[number]))
-  list(at = as.integer(at), column = match(names(multipliers), model$design$ids), factor = factor, raw = as.integer(number))
+  list(at = as.integer(at), column = match(names(multipliers), model$design$ids), factor = factor, raw = as.integer(number),
+       link = integer(length(multipliers)))
 }
 
 # Coefficients that are normal given their scales. A term is one unit, and
