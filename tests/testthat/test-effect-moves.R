@@ -202,3 +202,83 @@ test_that("joint moves refuse a total that can be negative and shares that are n
   m$effects$scale$paths[3L, ] <- c(0, -1)
   expect_error(m$program(m$effects), "Invalid shares of the variance components")
 })
+
+# Eight groups with an independent and a related effect, each with a switch.
+# The rest of the variance of the related effect stays when it is switched off.
+.pair_model <- function(gates = TRUE) {
+  group <- rep(1:8, c(3L, 1L, 2L, 2L, 1L, 3L, 2L, 2L))
+  n <- length(group)
+  R <- outer(1:8, 1:8, function(i, j) .8^abs(i - j))
+  y <- c(.8, .9, .5, .9, .7, .3, .6, .1, -.1, -.4, -.2, -.6, -.1, -.5, .2, -.2)
+  data <- list(y = y, group = group, K = t(chol(R)))
+  ids <- paste0("auxiliary", 1:16)
+  code <- c(
+    sprintf("one <- tau * sqrt(share)%s", if (gates) " * first" else ""),
+    sprintf("two <- tau * sqrt(1 - share)%s", if (gates) " * second" else ""),
+    sprintf("a[%d] <- auxiliary%d", 1:8, 1:8), sprintf("b[%d] <- auxiliary%d", 1:8, 9:16),
+    "for(g in 1:8){ v[g] <- inprod(K[g,1:8], b[1:8]) }",
+    "for(i in 1:N){ y[i] ~ dnorm(eta[i] + one*a[group[i]] + two*v[group[i]], 16) }")
+  normal <- prior("normal", list(0, 1))
+  on <- prior("point", list(1))
+  off <- prior("point", list(0))
+  model <- bt_regression(bt_design(~ 1, data.frame(y = y)), code, data,
+    priors = c(list(intercept = normal, tau = prior("normal", list(0, 1), list(0, Inf)), share = prior("beta", list(2, 1.5))),
+               if (gates) list(first = on, second = prior("point", list(1), prior_weights = 2))),
+    nulls = if (gates) list(first = off, second = off) else list(), auxiliary = setNames(rep(list(normal), 16L), sprintf("z%d", 1:16)))
+  effects <- list(scale = list(root = "tau", shares = "share", paths = cbind(c(1, -1))), pairs = list(c(2L, 1L)), blocks = list(
+    list(innovations = matrix(ids[1:8]), design = matrix(1, n, 1L), group = group, loading = "one", leaf = 1L, gate = if (gates) "first"),
+    list(innovations = matrix(ids[9:16]), design = matrix(1, n, 1L), group = group, group_factor = data$K, loading = "two", leaf = 2L,
+         gate = if (gates) "second")))
+  sites <- setNames(lapply(c("tau", "share"), function(id) list(node = id, id = id, role = "parameter", scale = 1)), c("tau", "share"))
+  list(model = model, effects = effects, data = data, R = R,
+       program = function(effects) bt_sampler_program(model, list(list(method = "FactorSlice", nodes = names(sites))), sites, effects = effects))
+}
+
+test_that("two effects of the same groups switch and share their variance", {
+  for (gates in c(TRUE, FALSE)) {
+    m <- .pair_model(gates)
+    group <- m$data$group
+    n <- length(group)
+    grid <- expand.grid(tau = (seq_len(400L) - .5)/100, share = (seq_len(100L) - .5)/100)
+    sets <- if (gates) expand.grid(first = 0:1, second = 0:1) else data.frame(first = 1, second = 1)
+    sums <- 0
+    for (k in seq_len(nrow(sets))) {
+      open <- unlist(sets[k, ])
+      w <- vapply(seq_len(nrow(grid)), function(i) {
+        v <- grid$tau[i]^2*c(grid$share[i], 1 - grid$share[i])*open
+        C <- chol(1 + diag(1/16, n) + v[1L]*outer(group, group, "==") + v[2L]*m$R[group, group])
+        exp(-sum(log(diag(C))) - .5*sum(backsolve(C, m$data$y, transpose = TRUE)^2))
+      }, 1)*dnorm(grid$tau)*dbeta(grid$share, 2, 1.5)*(if (gates) .5*c(1, 2)[1L + open[2L]] else 1)
+      sums <- sums + c(sum(w), colSums(w*cbind(grid$tau, grid$share, open[1L], open[2L], open[1L]*open[2L])))
+    }
+    target <- setNames(sums[-1L]/sums[1L], c("tau", "share", "first", "second", "both"))
+    fit <- bt_fit(m$program(m$effects), chains = 4L, sample = 10000L, burnin = 500L, adapt = 500L, seed = 5L)
+    draws <- as.matrix(fit$population)[, c("tau", "share")]
+    if (gates) draws <- cbind(draws, fit$events[, c("first", "second")], both = fit$events[, "first"]*fit$events[, "second"])
+    chain <- bt_sample_info(fit$population)$chain
+    for (j in colnames(draws)) {
+      error <- bt_mean_mcse(draws[, j], chain)
+      expect_lt(abs(mean(draws[, j]) - target[[j]]), 4*error + .001, label = j)
+    }
+  }
+})
+
+test_that("a pair of effects needs the same groups and matching variances", {
+  m <- .pair_model()
+  wrong <- m$effects
+  wrong$blocks[[1L]]$group <- rev(wrong$blocks[[1L]]$group)
+  expect_error(m$program(wrong), "in the same groups", class = "bt_invalid_model")
+  wrong <- m$effects
+  wrong$blocks[[1L]]$gate <- "tau"
+  expect_error(m$program(wrong), "indicator of a random effect", class = "bt_invalid_model")
+  run <- function(effects) bt_fit(m$program(effects), chains = 1L, sample = 10L, burnin = 0L, adapt = 50L, seed = 1L)
+  wrong <- m$effects
+  wrong$blocks[[1L]]["gate"] <- list(NULL)
+  wrong$blocks[[2L]]["gate"] <- list(NULL)
+  expect_error(run(wrong), "variances of a joint move do not match")
+  # An indicator on hold keeps its own sampler.
+  held <- m$program(c(m$effects, hold = "none"))$sampler_plan_spec$effects$pairs[[1L]]
+  expect_identical(held$free, c(1L, 1L))
+  held <- m$program(c(m$effects, hold = unname(m$model$gates[["second"]])))$sampler_plan_spec$effects$pairs[[1L]]
+  expect_identical(held$free, c(1L, 0L))
+})

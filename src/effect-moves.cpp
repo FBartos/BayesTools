@@ -6,7 +6,9 @@
 // so none evaluates the likelihood:
 //  (1) fixed effects and their inclusion against the effects of one block,
 //  (2) the variance of one block, given its effects and all other variances,
-//  (3) correlations and variance shares inside a block, given its effects.
+//  (3) correlations and variance shares inside a block, given its effects,
+//  (4) the variances and the inclusion of two effects of the same groups, given
+//      the sum of the two.
 #include "effect_moves.h"
 
 #include <distribution/ScalarDist.h>
@@ -14,6 +16,7 @@
 #include <sampler/GraphView.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -175,13 +178,21 @@ class EffectMoves {
   std::vector<Views> views_;
   std::vector<std::vector<Vec>> widths_;  // chain, block, variance and covariance parameters
   std::vector<int> steps_;
-  std::vector<std::vector<int>> checks_;  // chain, block
+  std::vector<std::vector<int>> checks_;  // chain, block and then pair
+  std::vector<std::unique_ptr<GraphView>> pair_views_;
+  std::vector<std::vector<std::array<double, 3>>> pair_widths_;  // chain, pair
 
   static void need_normal(const StochasticNode* node, bool standard) {
     const bool normal = node->length() == 1 && !jags::isBounded(node) && node->distribution()->name() == "dnorm" &&
         node->parents()[0]->isFixed() && node->parents()[1]->isFixed();
     if (!normal || (standard && (node->parents()[0]->value(0)[0] != 0.0 || node->parents()[1]->value(0)[0] != 1.0))) {
       throw std::runtime_error("Joint moves need unbounded normal effects and standard normal innovations");
+    }
+  }
+
+  static void need_independent(const StochasticNode* gate) {
+    if (gate->distribution()->name() != "dbern" || !gate->parents()[0]->isFixed()) {
+      throw std::runtime_error("Joint moves need independent inclusion indicators");
     }
   }
 
@@ -394,6 +405,147 @@ class EffectMoves {
     own.covariance->setValue(x, chain);
   }
 
+  // Given the sum s of the two effects of every independent pair, the data do
+  // not depend on their variances v and gates, and s has the variance
+  // D = v1 + v2*size^2 of the effects that are in the model. The coordinates
+  // are the logarithms of v. A gate switches along a line that keeps the total
+  // of the included variances and v1/v2, or exchanges v1 and v2. These maps
+  // are linear in the logarithms with determinant 1 or -1.
+  void exchange(const EffectPair& pair, const GraphView& view, unsigned int chain, RNG& rng, std::array<double, 3>& widths,
+                bool adapt) const {
+    const EffectBlock& one = plan_.blocks[pair.blocks[0]];
+    const EffectBlock& two = plan_.blocks[pair.blocks[1]];
+    const std::size_t S = plan_.scale.shares.size(), G = pair.size.size();
+    const double sd[2] = {one.loading.read_scalar(chain), two.loading.read_scalar(chain)};
+    if (!(sd[0] > 0.0) && !(sd[1] > 0.0)) return;
+    Vec x(view.length()), v, y(1 + S), a(G), c(G), s(G);
+    view.getValue(x, chain);
+    double* z[2] = {&x[1 + S], &x[1 + S + G]};
+    bool in[2];
+    std::size_t gate_at[2], next = 1 + S + 2*G;
+    for (int side = 0; side < 2; ++side) {
+      gate_at[side] = next;
+      in[side] = !pair.gates[side] || x[next++] == 1.0;
+    }
+    leaf_variances(plan_.scale, x.data(), v);
+    double& first = v[one.leaf];
+    double& second = v[two.leaf];
+    if (std::abs(sd[0] - in[0]*std::sqrt(first)) + std::abs(sd[1] - in[1]*std::sqrt(second)) > 1e-6*(sd[0] + sd[1])) {
+      throw std::runtime_error("The variances of a joint move do not match the model");
+    }
+    auto turn = [G](const Vec& M, const double* from, double* to, bool back) {
+      std::fill(to, to + G, 0.0);
+      for (std::size_t j = 0; j < G; ++j) {
+        const double* column = &M[j*G];
+        if (back) to[j] = std::inner_product(column, column + G, from, 0.0);
+        else for (std::size_t i = 0; i < G; ++i) to[i] += column[i]*from[j];
+      }
+    };
+    turn(pair.left, z[0], a.data(), true);
+    turn(pair.right, z[1], c.data(), true);
+    double largest = 0.0;
+    for (double d : pair.size) largest = std::max(largest, d*d);
+    for (std::size_t i = 0; i < G; ++i) s[i] = sd[0]*a[i] + sd[1]*pair.size[i]*c[i];
+    double odds[2] = {0.0, 0.0};
+    for (int side = 0; side < 2; ++side) if (pair.gates[side]) {
+      const double prior = pair.gates[side]->parents()[0]->value(chain)[0];
+      odds[side] = std::log(prior) - std::log1p(-prior);
+    }
+    auto density = [&](double log_first, double log_second, bool open, bool other) {
+      first = std::exp(log_first);
+      second = std::exp(log_second);
+      double out = tree_position(plan_.scale, v, y);
+      if (out == -inf) return -inf;
+      out += log_first + log_second + prior_density(plan_.scale.root, y[0], chain) + open*odds[0] + other*odds[1];
+      for (std::size_t j = 0; j < S; ++j) out += prior_density(plan_.scale.shares[j], y[1 + j], chain);
+      const double r = open ? first : 0.0, t = other ? second : 0.0, unit = r + t*largest;
+      double product = 1.0, logs = static_cast<double>(G)*std::log(unit), squares = 0.0;
+      for (std::size_t i = 0; i < G; ++i) {
+        const double D = r + t*pair.size[i]*pair.size[i];
+        product *= D/unit;
+        squares += s[i]*s[i]/D;
+        // No factor is below 1e-12.
+        if (i % 16 == 15 || i + 1 == G) {
+          logs += std::log(product);
+          product = 1.0;
+        }
+      }
+      out -= 0.5*(logs + squares);
+      return std::isnan(out) ? -inf : out;
+    };
+    double at[2] = {std::log(first), std::log(second)};
+    double current = density(at[0], at[1], in[0], in[1]);
+    if (!std::isfinite(current)) return;
+    // The direction of a slice: one variance, the other, or their ratio at a
+    // constant sum. The ratio has its own scale, the logit of the first share.
+    auto along = [&](int direction, double step, double* to) {
+      if (direction < 2) {
+        to[0] = at[0] + (direction == 0)*step;
+        to[1] = at[1] + (direction == 1)*step;
+      } else {
+        const double total = std::log(std::exp(at[0]) + std::exp(at[1])), logit = at[0] - at[1] + step;
+        to[0] = total - std::log1p(std::exp(-logit));
+        to[1] = total - std::log1p(std::exp(logit));
+      }
+    };
+    double to[2];
+    for (int round = 0; round < 3; ++round) {
+      for (int direction = 0; direction < 3; ++direction) {
+        auto target = [&](double step) {
+          along(direction, step, to);
+          return density(to[0], to[1], in[0], in[1]);
+        };
+        const double step = slice(target, 0.0, current, widths[direction], rng);
+        if (step == 0.0) continue;
+        if (adapt) widths[direction] += (std::max(3.0*std::abs(step), 1e-3) - widths[direction])/std::min(100, 3*steps_[chain] + 5);
+        current = target(step);
+        std::copy(to, to + 2, at);
+      }
+      // One of the other sets of effects, but never none
+      bool sets[2][2];
+      int count = 0;
+      for (int k = 1; k < 4; ++k) {
+        const bool open = k & 1, other = k & 2;
+        if ((open == in[0] && other == in[1]) || (open != in[0] && !pair.free[0]) || (other != in[1] && !pair.free[1])) continue;
+        sets[count][0] = open;
+        sets[count++][1] = other;
+      }
+      if (!count) continue;
+      const bool* chosen = sets[count > 1 && rng.uniform() < 0.5];
+      const double total = std::log(std::exp(at[0]) + std::exp(at[1]));
+      auto share = [&](const bool* set) {  // logarithm of the included part of the total
+        return set[0] && set[1] ? 0.0 : (set[0] ? at[0] : at[1]) - total;
+      };
+      if (chosen[0] != in[0] && chosen[1] != in[1]) {
+        to[0] = at[1];
+        to[1] = at[0];
+      } else {
+        const double shift = share(in) - share(chosen);
+        to[0] = at[0] + shift;
+        to[1] = at[1] + shift;
+      }
+      const double proposed = density(to[0], to[1], chosen[0], chosen[1]);
+      if (std::log(rng.uniform()) < proposed - current) {
+        std::copy(to, to + 2, at);
+        std::copy(chosen, chosen + 2, in);
+        current = proposed;
+      }
+    }
+    density(at[0], at[1], in[0], in[1]);
+    std::copy(y.begin(), y.end(), x.begin());
+    // The two effects given their sum. One that is not in the model has its prior.
+    for (std::size_t i = 0; i < G; ++i) {
+      const double r = in[0]*std::sqrt(first), t = in[1]*std::sqrt(second)*pair.size[i];
+      const double D = r*r + t*t, e = rng.normal()/std::sqrt(D), mean = s[i]/D;
+      a[i] = r*mean + t*e;
+      c[i] = t*mean - r*e;
+    }
+    turn(pair.left, a.data(), z[0], false);
+    turn(pair.right, c.data(), z[1], false);
+    for (int side = 0; side < 2; ++side) if (pair.gates[side]) x[gate_at[side]] = in[side];
+    view.setValue(x, chain);
+  }
+
 public:
   EffectMoves(const EffectPlanData& plan, const jags::Graph& graph, unsigned int nchain) : plan_(plan), steps_(nchain, 0) {
     for (const StochasticNode* node : plan_.coefficients) need_normal(node, false);
@@ -406,11 +558,7 @@ public:
       throw std::runtime_error("Joint moves need continuous scalar parameters");
     }
     if (plan_.scale.root) check_root(plan_.scale.root, nchain);
-    for (const StochasticNode* node : plan_.gates) {
-      if (node->distribution()->name() != "dbern" || !node->parents()[0]->isFixed()) {
-        throw std::runtime_error("Joint moves need independent inclusion indicators");
-      }
-    }
+    for (const StochasticNode* node : plan_.gates) need_independent(node);
     // Without all its nodes in the graph of the data, a move is left out.
     auto view = [&](const std::vector<StochasticNode*>& nodes) -> std::unique_ptr<GraphView> {
       for (StochasticNode* node : nodes) if (!graph.contains(node)) return nullptr;
@@ -438,9 +586,20 @@ public:
       }
       views_.push_back(std::move(own));
     }
+    for (const EffectPair& pair : plan_.pairs) {
+      std::vector<StochasticNode*> nodes{plan_.scale.root};
+      nodes.insert(nodes.end(), plan_.scale.shares.begin(), plan_.scale.shares.end());
+      for (std::size_t b : pair.blocks) nodes.insert(nodes.end(), plan_.blocks[b].innovations.begin(), plan_.blocks[b].innovations.end());
+      for (StochasticNode* gate : pair.gates) if (gate) {
+        need_independent(gate);
+        nodes.push_back(gate);
+      }
+      pair_views_.push_back(view(nodes));
+    }
     for (unsigned int c = 0; c < nchain; ++c) {
       widths_.emplace_back();
-      checks_.emplace_back(plan_.blocks.size(), 0);
+      checks_.emplace_back(plan_.blocks.size() + plan_.pairs.size(), 0);
+      pair_widths_.emplace_back(plan_.pairs.size(), std::array<double, 3>{1.0, 1.0, 1.0});
       for (const EffectBlock& block : plan_.blocks) widths_.back().emplace_back(1 + block.covariance.size(), 0.5);
     }
   }
@@ -448,22 +607,26 @@ public:
   void update(unsigned int chain, RNG& rng, bool adapt) {
     ++steps_[chain];
     std::vector<Loading> A;
+    bool checked = false;
+    auto run = [&](const GraphView* view, const std::function<void()>& move) {
+      if (!view) return;
+      std::vector<Vec> before;
+      if (checked) before = data_parents(*view, chain);
+      move();
+      if (checked) check(before, *view, chain);
+    };
     for (std::size_t b = 0; b < plan_.blocks.size(); ++b) {
       const EffectBlock& block = plan_.blocks[b];
       if (!loadings(block, chain, A)) continue;
-      const bool checked = checks_[chain][b] < 20;
-      if (checked) ++checks_[chain][b];
+      checked = checks_[chain][b]++ < 20;
       const Views& own = views_[b];
-      auto run = [&](const GraphView* view, const std::function<void()>& move) {
-        if (!view) return;
-        std::vector<Vec> before;
-        if (checked) before = data_parents(*view, chain);
-        move();
-        if (checked) check(before, *view, chain);
-      };
       run(own.effects.get(), [&] { translate(block, own, A, chain, rng); });
       run(own.scale.get(), [&] { rescale(block, own, chain, rng, widths_[chain][b][0], adapt); });
       run(own.covariance.get(), [&] { covariance(block, own, chain, rng, widths_[chain][b], adapt); });
+    }
+    for (std::size_t k = 0; k < plan_.pairs.size(); ++k) {
+      checked = checks_[chain][plan_.blocks.size() + k]++ < 20;
+      run(pair_views_[k].get(), [&] { exchange(plan_.pairs[k], *pair_views_[k], chain, rng, pair_widths_[chain][k], adapt); });
     }
   }
 };

@@ -530,12 +530,22 @@ struct EffectBlock {
   std::vector<Unit> units;
 };
 
+// Two effects of the same groups, as independent pairs: U'z of the first block
+// and V'w of the second add up to r*U'z + s*D*V'w, with the SDs r and s.
+struct EffectPair {
+  std::size_t blocks[2] = {0, 0};
+  jags::StochasticNode* gates[2] = {nullptr, nullptr};  // null: always included
+  bool free[2] = {false, false};                        // the gate can switch
+  std::vector<double> left, size, right;                // U, D and V by column
+};
+
 // Joint moves of fixed effects, variances and random effects
 struct EffectPlanData {
   std::vector<jags::StochasticNode*> coefficients;
   std::vector<jags::StochasticNode*> gates;
   VarianceTree scale;
   std::vector<EffectBlock> blocks;
+  std::vector<EffectPair> pairs;
 };
 
 struct ResolvedPlan {

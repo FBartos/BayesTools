@@ -208,6 +208,47 @@
   as.integer(paths)
 }
 
+# Two effects F z and G w of the same groups, with SDs r and s, enter the data
+# as r F z + s G w. The gates of the two can switch unless they are on hold.
+.effect_pair <- function(pair, blocks, scale, gate, hold) {
+  if (!is.numeric(pair) || length(pair) != 2L || !all(pair %in% seq_along(blocks)) || pair[1L] == pair[2L] || is.null(scale)) {
+    .model_stop("Invalid pair of random effects of a joint move.")
+  }
+  factor <- lapply(blocks[pair], function(block) {
+    F <- block$group_factor
+    if (is.null(F)) rep(1, nrow(block$innovations)) else F
+  })
+  # The effects of independent groups come first, their factor is easy to invert.
+  if (is.matrix(factor[[1L]]) && !is.matrix(factor[[2L]])) {
+    pair <- rev(pair)
+    factor <- rev(factor)
+  }
+  one <- blocks[[pair[1L]]]
+  two <- blocks[[pair[2L]]]
+  if (ncol(one$innovations) != 1L || !identical(unname(one$design), unname(two$design)) || any(one$group != two$group) ||
+      is.null(one$leaf) || is.null(two$leaf) || one$leaf == two$leaf) {
+    .model_stop("A joint move of two random effects needs one effect of each in the same groups.")
+  }
+  G <- if (is.matrix(factor[[2L]])) factor[[2L]] else diag(factor[[2L]], length(factor[[2L]]))
+  product <- if (is.matrix(factor[[1L]])) forwardsolve(factor[[1L]], G) else G / factor[[1L]]
+  list(blocks = pair, product = unname(product),
+       gates = vapply(blocks[pair], function(block) if (is.null(block$gate)) "" else gate(block$gate), ""),
+       free = vapply(blocks[pair], function(block) as.integer(!is.null(block$gate) && !gate(block$gate) %in% hold), 0L))
+}
+
+# The singular value decomposition F^-1 G = U D V' turns the effects of the
+# groups into independent pairs. It is not kept in the model because of its size.
+.decompose_pairs <- function(plan) {
+  pairs <- lapply(plan$effects$pairs, function(pair) {
+    s <- svd(pair$product)
+    # Effects that are fixed by those of other groups have no density of their own.
+    if (!(min(s$d) > 1e-6 * max(s$d))) return(NULL)
+    c(pair[c("blocks", "gates", "free")], list(left = s$u, size = s$d, right = s$v))
+  })
+  if (length(pairs)) plan$effects$pairs <- Filter(Negate(is.null), pairs)
+  plan
+}
+
 # Coefficients and parameters enter by their identifiers. A gate can switch in
 # a joint move only if the move contains every coefficient that it controls,
 # and if it is not on hold for a probability readout.
@@ -253,7 +294,19 @@
     length(block$units) || length(block$covariance) || (!is.null(scale) && block$leaf >= 0L)
   }, TRUE)
   if (!any(moving)) return(NULL)
-  list(coefficients = vapply(ids, node, "", USE.NAMES = FALSE), gates = as.character(gates), scale = scale, blocks = blocks[moving])
+  gate_node <- function(id) {
+    if (!id %in% names(model$gates) || !identical(model$priors[[id]]$distribution, "point") ||
+        !isTRUE(model$priors[[id]]$parameters$location == 1) || is.null(model$nulls[[id]]) || !exact(id)) {
+      .model_stop(paste0("A joint move needs ", id, " as the indicator of a random effect."))
+    }
+    unname(model$gates[[id]])
+  }
+  pairs <- lapply(effects$pairs, function(pair) {
+    pair <- .effect_pair(pair, effects$blocks, scale, gate_node, effects$hold)
+    pair$blocks <- match(pair$blocks, which(moving))
+    pair
+  })
+  list(pairs = pairs, coefficients = vapply(ids, node, "", USE.NAMES = FALSE), gates = as.character(gates), scale = scale, blocks = blocks[moving])
 }
 
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,

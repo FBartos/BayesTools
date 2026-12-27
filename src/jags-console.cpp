@@ -863,6 +863,30 @@ std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
     }
     out->blocks.push_back(std::move(block));
   }
+  SEXP pairs = list_field(x, "pairs");
+  for (R_xlen_t k = 0; k < Rf_xlength(pairs); ++k) {
+    SEXP own = VECTOR_ELT(pairs, k);
+    const std::vector<int> at = read_int_vec(list_field(own, "blocks"), "effects.pair");
+    const std::vector<std::string> gates = read_string_vec(list_field(own, "gates"), "effects.gates");
+    const std::vector<int> free = read_int_vec(list_field(own, "free"), "effects.free");
+    bt::EffectPair pair;
+    pair.left = read_double_vec(list_field(own, "left"), "effects.left");
+    pair.size = read_double_vec(list_field(own, "size"), "effects.size");
+    pair.right = read_double_vec(list_field(own, "right"), "effects.right");
+    const std::size_t groups = pair.size.size();
+    if (at.size() != 2 || gates.size() != 2 || free.size() != 2 || pair.left.size() != groups*groups || pair.right.size() != groups*groups) {
+      throw std::runtime_error("Invalid pair of the joint moves");
+    }
+    for (int side = 0; side < 2; ++side) {
+      if (at[side] < 1 || static_cast<std::size_t>(at[side]) > out->blocks.size()) throw std::runtime_error("Invalid pair of the joint moves");
+      pair.blocks[side] = static_cast<std::size_t>(at[side] - 1);
+      const bt::EffectBlock& block = out->blocks[pair.blocks[side]];
+      if (block.size != 1 || block.groups != groups || block.leaf < 0) throw std::runtime_error("Invalid pair of the joint moves");
+      if (!gates[side].empty()) pair.gates[side] = bt::resolve_stochastic_target(bm, gates[side]);
+      pair.free[side] = pair.gates[side] && free[side];
+    }
+    out->pairs.push_back(std::move(pair));
+  }
   return out;
 }
 
