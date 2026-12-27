@@ -8,7 +8,12 @@
 //  (2) the variance of one block, given its effects and all other variances,
 //  (3) correlations and variance shares inside a block, given its effects,
 //  (4) the variances and the inclusion of two effects of the same groups, given
-//      the sum of the two.
+//      the sum of the two,
+//  (5) the variances of two effects of other groups, given both effects up to
+//      the shifts that leave their sum unchanged in the data,
+//  (6) the variance of an effect that is out of the model, from its prior given
+//      all other variances. It would follow them otherwise, and the effect could
+//      not return with a variance that suits the data.
 #include "effect_moves.h"
 
 #include <distribution/ScalarDist.h>
@@ -178,8 +183,9 @@ class EffectMoves {
   std::vector<Views> views_;
   std::vector<std::vector<Vec>> widths_;  // chain, block, variance and covariance parameters
   std::vector<int> steps_;
-  std::vector<std::vector<int>> checks_;  // chain, block and then pair
+  std::vector<std::vector<int>> checks_;  // chain, block, pair and then the variances
   std::vector<std::unique_ptr<GraphView>> pair_views_;
+  std::unique_ptr<GraphView> tree_view_;
   std::vector<std::vector<std::array<double, 3>>> pair_widths_;  // chain, pair
 
   static void need_normal(const StochasticNode* node, bool standard) {
@@ -405,102 +411,126 @@ class EffectMoves {
     own.covariance->setValue(x, chain);
   }
 
+  // The state of a pair: root and shares, both innovations and the gates
+  struct PairState {
+    Vec x, v, y;
+    double* z[2];
+    double sd[2];
+    bool in[2];
+    std::size_t gate_at[2];
+  };
+  bool read_pair(const EffectPair& pair, const GraphView& view, unsigned int chain, PairState& state) const {
+    const std::size_t S = plan_.scale.shares.size();
+    state.x.resize(view.length());
+    state.y.resize(1 + S);
+    view.getValue(state.x, chain);
+    leaf_variances(plan_.scale, state.x.data(), state.v);
+    state.z[0] = &state.x[1 + S];
+    state.z[1] = state.z[0] + plan_.blocks[pair.blocks[0]].groups;
+    std::size_t next = 1 + S + plan_.blocks[pair.blocks[0]].groups + plan_.blocks[pair.blocks[1]].groups;
+    for (int side = 0; side < 2; ++side) {
+      state.sd[side] = plan_.blocks[pair.blocks[side]].loading.read_scalar(chain);
+      state.gate_at[side] = next;
+      state.in[side] = !pair.gates[side] || state.x[next++] == 1.0;
+    }
+    if (!(state.sd[0] > 0.0) && !(state.sd[1] > 0.0)) return false;
+    double error = 0.0;
+    for (int side = 0; side < 2; ++side) {
+      error += std::abs(state.sd[side] - state.in[side]*std::sqrt(state.v[plan_.blocks[pair.blocks[side]].leaf]));
+    }
+    if (error > 1e-6*(state.sd[0] + state.sd[1])) throw std::runtime_error("The variances of a joint move do not match the model");
+    return true;
+  }
+  // Prior density of the logarithms of two variances, given all others. The
+  // state holds these variances, and the root and the shares in y, afterwards.
+  double pair_prior(const EffectPair& pair, const double* logs, PairState& state, unsigned int chain) const {
+    for (int side = 0; side < 2; ++side) state.v[plan_.blocks[pair.blocks[side]].leaf] = std::exp(logs[side]);
+    double out = tree_position(plan_.scale, state.v, state.y);
+    if (out == -inf) return -inf;
+    out += logs[0] + logs[1] + prior_density(plan_.scale.root, state.y[0], chain);
+    for (std::size_t s = 0; s < plan_.scale.shares.size(); ++s) out += prior_density(plan_.scale.shares[s], state.y[1 + s], chain);
+    return out;
+  }
+  // Slices the logarithm of one variance, of the other, and the logit of the
+  // first share of their sum
+  void slice_pair(const std::function<double(const double*)>& density, double* at, double& current, std::array<double, 3>& widths,
+                  bool adapt, unsigned int chain, RNG& rng) const {
+    for (int direction = 0; direction < 3; ++direction) {
+      double to[2];
+      auto target = [&](double step) {
+        if (direction < 2) {
+          to[0] = at[0] + (direction == 0)*step;
+          to[1] = at[1] + (direction == 1)*step;
+        } else {
+          const double total = std::log(std::exp(at[0]) + std::exp(at[1])), logit = at[0] - at[1] + step;
+          to[0] = total - std::log1p(std::exp(-logit));
+          to[1] = total - std::log1p(std::exp(logit));
+        }
+        const double out = density(to);
+        return std::isnan(out) ? -inf : out;
+      };
+      const double step = slice(target, 0.0, current, widths[direction], rng);
+      if (step == 0.0) continue;
+      if (adapt) widths[direction] += (std::max(3.0*std::abs(step), 1e-3) - widths[direction])/std::min(100, 3*steps_[chain] + 5);
+      current = target(step);
+      std::copy(to, to + 2, at);
+    }
+  }
+  // out = M x or M'x, or adds sign*M x to out
+  static void multiply(const Vec& M, std::size_t rows, const double* x, double* out, double sign) {
+    for (std::size_t j = 0; j < M.size()/rows; ++j) for (std::size_t i = 0; i < rows; ++i) out[i] += sign*M[j*rows + i]*x[j];
+  }
+  static void project(const Vec& M, std::size_t rows, const double* x, double* out) {
+    for (std::size_t j = 0; j < M.size()/rows; ++j) out[j] = std::inner_product(x, x + rows, &M[j*rows], 0.0);
+  }
+
   // Given the sum s of the two effects of every independent pair, the data do
   // not depend on their variances v and gates, and s has the variance
-  // D = v1 + v2*size^2 of the effects that are in the model. The coordinates
-  // are the logarithms of v. A gate switches along a line that keeps the total
-  // of the included variances and v1/v2, or exchanges v1 and v2. These maps
-  // are linear in the logarithms with determinant 1 or -1.
+  // D = v1 + v2*size^2 of the effects that are in the model. A gate switches
+  // along a line that keeps the total of the included variances and v1/v2, or
+  // exchanges v1 and v2. These maps are linear in the logarithms of v with
+  // determinant 1 or -1.
   void exchange(const EffectPair& pair, const GraphView& view, unsigned int chain, RNG& rng, std::array<double, 3>& widths,
                 bool adapt) const {
-    const EffectBlock& one = plan_.blocks[pair.blocks[0]];
-    const EffectBlock& two = plan_.blocks[pair.blocks[1]];
-    const std::size_t S = plan_.scale.shares.size(), G = pair.size.size();
-    const double sd[2] = {one.loading.read_scalar(chain), two.loading.read_scalar(chain)};
-    if (!(sd[0] > 0.0) && !(sd[1] > 0.0)) return;
-    Vec x(view.length()), v, y(1 + S), a(G), c(G), s(G);
-    view.getValue(x, chain);
-    double* z[2] = {&x[1 + S], &x[1 + S + G]};
-    bool in[2];
-    std::size_t gate_at[2], next = 1 + S + 2*G;
-    for (int side = 0; side < 2; ++side) {
-      gate_at[side] = next;
-      in[side] = !pair.gates[side] || x[next++] == 1.0;
-    }
-    leaf_variances(plan_.scale, x.data(), v);
-    double& first = v[one.leaf];
-    double& second = v[two.leaf];
-    if (std::abs(sd[0] - in[0]*std::sqrt(first)) + std::abs(sd[1] - in[1]*std::sqrt(second)) > 1e-6*(sd[0] + sd[1])) {
-      throw std::runtime_error("The variances of a joint move do not match the model");
-    }
-    auto turn = [G](const Vec& M, const double* from, double* to, bool back) {
-      std::fill(to, to + G, 0.0);
-      for (std::size_t j = 0; j < G; ++j) {
-        const double* column = &M[j*G];
-        if (back) to[j] = std::inner_product(column, column + G, from, 0.0);
-        else for (std::size_t i = 0; i < G; ++i) to[i] += column[i]*from[j];
-      }
-    };
-    turn(pair.left, z[0], a.data(), true);
-    turn(pair.right, z[1], c.data(), true);
+    PairState state;
+    if (!read_pair(pair, view, chain, state)) return;
+    const std::size_t G = pair.size.size();
+    bool* in = state.in;
+    Vec a(G), c(G), s(G);
+    project(pair.left, G, state.z[0], a.data());
+    project(pair.right, G, state.z[1], c.data());
     double largest = 0.0;
     for (double d : pair.size) largest = std::max(largest, d*d);
-    for (std::size_t i = 0; i < G; ++i) s[i] = sd[0]*a[i] + sd[1]*pair.size[i]*c[i];
+    for (std::size_t i = 0; i < G; ++i) s[i] = state.sd[0]*a[i] + state.sd[1]*pair.size[i]*c[i];
     double odds[2] = {0.0, 0.0};
     for (int side = 0; side < 2; ++side) if (pair.gates[side]) {
       const double prior = pair.gates[side]->parents()[0]->value(chain)[0];
       odds[side] = std::log(prior) - std::log1p(-prior);
     }
-    auto density = [&](double log_first, double log_second, bool open, bool other) {
-      first = std::exp(log_first);
-      second = std::exp(log_second);
-      double out = tree_position(plan_.scale, v, y);
+    auto density = [&](const double* logs, const bool* set) {
+      double out = pair_prior(pair, logs, state, chain);
       if (out == -inf) return -inf;
-      out += log_first + log_second + prior_density(plan_.scale.root, y[0], chain) + open*odds[0] + other*odds[1];
-      for (std::size_t j = 0; j < S; ++j) out += prior_density(plan_.scale.shares[j], y[1 + j], chain);
-      const double r = open ? first : 0.0, t = other ? second : 0.0, unit = r + t*largest;
-      double product = 1.0, logs = static_cast<double>(G)*std::log(unit), squares = 0.0;
+      const double r = set[0]*std::exp(logs[0]), t = set[1]*std::exp(logs[1]), unit = r + t*largest;
+      double product = 1.0, sum = static_cast<double>(G)*std::log(unit), squares = 0.0;
       for (std::size_t i = 0; i < G; ++i) {
         const double D = r + t*pair.size[i]*pair.size[i];
         product *= D/unit;
         squares += s[i]*s[i]/D;
         // No factor is below 1e-12.
         if (i % 16 == 15 || i + 1 == G) {
-          logs += std::log(product);
+          sum += std::log(product);
           product = 1.0;
         }
       }
-      out -= 0.5*(logs + squares);
+      out += set[0]*odds[0] + set[1]*odds[1] - 0.5*(sum + squares);
       return std::isnan(out) ? -inf : out;
     };
-    double at[2] = {std::log(first), std::log(second)};
-    double current = density(at[0], at[1], in[0], in[1]);
+    double at[2], to[2];
+    for (int side = 0; side < 2; ++side) at[side] = std::log(state.v[plan_.blocks[pair.blocks[side]].leaf]);
+    double current = density(at, in);
     if (!std::isfinite(current)) return;
-    // The direction of a slice: one variance, the other, or their ratio at a
-    // constant sum. The ratio has its own scale, the logit of the first share.
-    auto along = [&](int direction, double step, double* to) {
-      if (direction < 2) {
-        to[0] = at[0] + (direction == 0)*step;
-        to[1] = at[1] + (direction == 1)*step;
-      } else {
-        const double total = std::log(std::exp(at[0]) + std::exp(at[1])), logit = at[0] - at[1] + step;
-        to[0] = total - std::log1p(std::exp(-logit));
-        to[1] = total - std::log1p(std::exp(logit));
-      }
-    };
-    double to[2];
     for (int round = 0; round < 3; ++round) {
-      for (int direction = 0; direction < 3; ++direction) {
-        auto target = [&](double step) {
-          along(direction, step, to);
-          return density(to[0], to[1], in[0], in[1]);
-        };
-        const double step = slice(target, 0.0, current, widths[direction], rng);
-        if (step == 0.0) continue;
-        if (adapt) widths[direction] += (std::max(3.0*std::abs(step), 1e-3) - widths[direction])/std::min(100, 3*steps_[chain] + 5);
-        current = target(step);
-        std::copy(to, to + 2, at);
-      }
+      slice_pair([&](const double* logs) { return density(logs, in); }, at, current, widths, adapt, chain, rng);
       // One of the other sets of effects, but never none
       bool sets[2][2];
       int count = 0;
@@ -524,26 +554,98 @@ class EffectMoves {
         to[0] = at[0] + shift;
         to[1] = at[1] + shift;
       }
-      const double proposed = density(to[0], to[1], chosen[0], chosen[1]);
+      const double proposed = density(to, chosen);
       if (std::log(rng.uniform()) < proposed - current) {
         std::copy(to, to + 2, at);
         std::copy(chosen, chosen + 2, in);
         current = proposed;
       }
     }
-    density(at[0], at[1], in[0], in[1]);
-    std::copy(y.begin(), y.end(), x.begin());
+    density(at, in);
+    std::copy(state.y.begin(), state.y.end(), state.x.begin());
     // The two effects given their sum. One that is not in the model has its prior.
     for (std::size_t i = 0; i < G; ++i) {
-      const double r = in[0]*std::sqrt(first), t = in[1]*std::sqrt(second)*pair.size[i];
+      const double r = in[0]*std::exp(0.5*at[0]), t = in[1]*std::exp(0.5*at[1])*pair.size[i];
       const double D = r*r + t*t, e = rng.normal()/std::sqrt(D), mean = s[i]/D;
       a[i] = r*mean + t*e;
       c[i] = t*mean - r*e;
     }
-    turn(pair.left, a.data(), z[0], false);
-    turn(pair.right, c.data(), z[1], false);
-    for (int side = 0; side < 2; ++side) if (pair.gates[side]) x[gate_at[side]] = in[side];
-    view.setValue(x, chain);
+    std::fill(state.z[0], state.z[0] + 2*G, 0.0);
+    multiply(pair.left, G, a.data(), state.z[0], 1.0);
+    multiply(pair.right, G, c.data(), state.z[1], 1.0);
+    for (int side = 0; side < 2; ++side) if (pair.gates[side]) state.x[state.gate_at[side]] = in[side];
+    view.setValue(state.x, chain);
+  }
+
+  // The shifts d of r*z + U*d and s*w - V*d are independent with the precisions
+  // 1/v1 + size/v2, and are integrated out while the variances move.
+  void transfer(const EffectPair& pair, const GraphView& view, unsigned int chain, RNG& rng, std::array<double, 3>& widths,
+                bool adapt) const {
+    PairState state;
+    if (!read_pair(pair, view, chain, state) || !state.in[0] || !state.in[1]) return;
+    const std::size_t n = pair.size.size();
+    const std::size_t G[2] = {plan_.blocks[pair.blocks[0]].groups, plan_.blocks[pair.blocks[1]].groups};
+    double squares[2] = {0.0, 0.0};
+    for (int side = 0; side < 2; ++side) for (std::size_t g = 0; g < G[side]; ++g) {
+      state.z[side][g] *= state.sd[side];
+      squares[side] += state.z[side][g]*state.z[side][g];
+    }
+    Vec p(n), q(n);
+    project(pair.left, G[0], state.z[0], p.data());
+    project(pair.right, G[1], state.z[1], q.data());
+    auto density = [&](const double* logs) {
+      double out = pair_prior(pair, logs, state, chain);
+      if (out == -inf) return -inf;
+      const double r = std::exp(-logs[0]), t = std::exp(-logs[1]);
+      out -= 0.5*(static_cast<double>(G[0])*logs[0] + static_cast<double>(G[1])*logs[1] + r*squares[0] + t*squares[1]);
+      for (std::size_t i = 0; i < n; ++i) {
+        const double precision = r + t*pair.size[i], linear = t*q[i] - r*p[i];
+        out += 0.5*(linear*linear/precision - std::log(precision));
+      }
+      return out;
+    };
+    double at[2];
+    for (int side = 0; side < 2; ++side) at[side] = std::log(state.v[plan_.blocks[pair.blocks[side]].leaf]);
+    double current = density(at);
+    if (!std::isfinite(current)) return;
+    for (int round = 0; round < 2; ++round) slice_pair(density, at, current, widths, adapt, chain, rng);
+    pair_prior(pair, at, state, chain);
+    std::copy(state.y.begin(), state.y.end(), state.x.begin());
+    const double r = std::exp(-at[0]), t = std::exp(-at[1]);
+    for (std::size_t i = 0; i < n; ++i) {
+      const double precision = r + t*pair.size[i];
+      p[i] = (t*q[i] - r*p[i])/precision + rng.normal()/std::sqrt(precision);
+    }
+    multiply(pair.left, G[0], p.data(), state.z[0], 1.0);
+    multiply(pair.right, G[1], p.data(), state.z[1], -1.0);
+    for (int side = 0; side < 2; ++side) for (std::size_t g = 0; g < G[side]; ++g) state.z[side][g] *= std::exp(-0.5*at[side]);
+    view.setValue(state.x, chain);
+  }
+
+  void redraw(const GraphView& view, unsigned int chain, RNG& rng) const {
+    const std::size_t S = plan_.scale.shares.size();
+    Vec x(1 + S), v, y(1 + S);
+    view.getValue(x, chain);
+    bool moved = false;
+    for (std::size_t m = 0; m < plan_.scale.leaves; ++m) {
+      if (plan_.leaf_gates[m]->value(chain)[0] == 1.0) continue;
+      leaf_variances(plan_.scale, x.data(), v);
+      const double old = v[m];
+      auto density = [&](double step) {
+        v[m] = old*std::exp(step);
+        double out = v[m] > 0.0 ? tree_position(plan_.scale, v, y) : -inf;
+        if (out == -inf) return -inf;
+        out += step + prior_density(plan_.scale.root, y[0], chain);
+        for (std::size_t s = 0; s < S; ++s) out += prior_density(plan_.scale.shares[s], y[1 + s], chain);
+        return std::isnan(out) ? -inf : out;
+      };
+      double step = 0.0;
+      for (int k = 0; k < 3; ++k) step = slice(density, step, 3.0, rng);
+      if (density(step) == -inf) continue;
+      x = y;
+      moved = true;
+    }
+    if (moved) view.setValue(x, chain);
   }
 
 public:
@@ -586,6 +688,11 @@ public:
       }
       views_.push_back(std::move(own));
     }
+    if (!plan_.leaf_gates.empty()) {
+      std::vector<StochasticNode*> nodes{plan_.scale.root};
+      nodes.insert(nodes.end(), plan_.scale.shares.begin(), plan_.scale.shares.end());
+      tree_view_ = view(nodes);
+    }
     for (const EffectPair& pair : plan_.pairs) {
       std::vector<StochasticNode*> nodes{plan_.scale.root};
       nodes.insert(nodes.end(), plan_.scale.shares.begin(), plan_.scale.shares.end());
@@ -598,7 +705,7 @@ public:
     }
     for (unsigned int c = 0; c < nchain; ++c) {
       widths_.emplace_back();
-      checks_.emplace_back(plan_.blocks.size() + plan_.pairs.size(), 0);
+      checks_.emplace_back(plan_.blocks.size() + plan_.pairs.size() + 1, 0);
       pair_widths_.emplace_back(plan_.pairs.size(), std::array<double, 3>{1.0, 1.0, 1.0});
       for (const EffectBlock& block : plan_.blocks) widths_.back().emplace_back(1 + block.covariance.size(), 0.5);
     }
@@ -626,8 +733,12 @@ public:
     }
     for (std::size_t k = 0; k < plan_.pairs.size(); ++k) {
       checked = checks_[chain][plan_.blocks.size() + k]++ < 20;
-      run(pair_views_[k].get(), [&] { exchange(plan_.pairs[k], *pair_views_[k], chain, rng, pair_widths_[chain][k], adapt); });
+      const EffectPair& pair = plan_.pairs[k];
+      const auto move = pair.same ? &EffectMoves::exchange : &EffectMoves::transfer;
+      run(pair_views_[k].get(), [&] { (this->*move)(pair, *pair_views_[k], chain, rng, pair_widths_[chain][k], adapt); });
     }
+    checked = checks_[chain].back()++ < 20;
+    run(tree_view_.get(), [&] { redraw(*tree_view_, chain, rng); });
   }
 };
 

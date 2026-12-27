@@ -208,42 +208,66 @@
   as.integer(paths)
 }
 
-# Two effects F z and G w of the same groups, with SDs r and s, enter the data
-# as r F z + s G w. The gates of the two can switch unless they are on hold.
+# Two random effects F z and G w, with the constant factors F and G of their
+# groups, enter the data as r F z + s G w with the SDs r and s. A shift of both by
+# opposite amounts leaves the data unchanged in every set of connected groups.
 .effect_pair <- function(pair, blocks, scale, gate, hold) {
   if (!is.numeric(pair) || length(pair) != 2L || !all(pair %in% seq_along(blocks)) || pair[1L] == pair[2L] || is.null(scale)) {
     .model_stop("Invalid pair of random effects of a joint move.")
   }
-  factor <- lapply(blocks[pair], function(block) {
-    F <- block$group_factor
-    if (is.null(F)) rep(1, nrow(block$innovations)) else F
-  })
   # The effects of independent groups come first, their factor is easy to invert.
-  if (is.matrix(factor[[1L]]) && !is.matrix(factor[[2L]])) {
-    pair <- rev(pair)
-    factor <- rev(factor)
+  if (is.matrix(blocks[[pair[1L]]]$group_factor) && !is.matrix(blocks[[pair[2L]]]$group_factor)) pair <- rev(pair)
+  own <- blocks[pair]
+  if (ncol(own[[1L]]$innovations) != 1L || !identical(unname(own[[1L]]$design), unname(own[[2L]]$design)) ||
+      any(own[[1L]]$design == 0) || is.null(own[[1L]]$leaf) || is.null(own[[2L]]$leaf) || own[[1L]]$leaf == own[[2L]]$leaf) {
+    .model_stop("A joint move of two random effects needs one effect of each in the same rows and their variances.")
   }
-  one <- blocks[[pair[1L]]]
-  two <- blocks[[pair[2L]]]
-  if (ncol(one$innovations) != 1L || !identical(unname(one$design), unname(two$design)) || any(one$group != two$group) ||
-      is.null(one$leaf) || is.null(two$leaf) || one$leaf == two$leaf) {
-    .model_stop("A joint move of two random effects needs one effect of each in the same groups.")
+  # The connected groups, by the smallest group of the first effect
+  sets <- list(seq_len(nrow(own[[1L]]$innovations)), NULL)
+  repeat {
+    sets[[2L]] <- as.integer(tapply(sets[[1L]][own[[1L]]$group], own[[2L]]$group, min))
+    joined <- as.integer(tapply(sets[[2L]][own[[2L]]$group], own[[1L]]$group, min))
+    if (identical(joined, sets[[1L]])) break
+    sets[[1L]] <- joined
   }
-  G <- if (is.matrix(factor[[2L]])) factor[[2L]] else diag(factor[[2L]], length(factor[[2L]]))
-  product <- if (is.matrix(factor[[1L]])) forwardsolve(factor[[1L]], G) else G / factor[[1L]]
-  list(blocks = pair, product = unname(product),
-       gates = vapply(blocks[pair], function(block) if (is.null(block$gate)) "" else gate(block$gate), ""),
-       free = vapply(blocks[pair], function(block) as.integer(!is.null(block$gate) && !gate(block$gate) %in% hold), 0L))
+  labels <- unique(sets[[1L]])
+  list(blocks = pair, sets = lapply(sets, match, labels), same = all(own[[1L]]$group == own[[2L]]$group),
+       factors = lapply(own, function(block) block$group_factor),
+       gates = vapply(own, function(block) if (is.null(block$gate)) "" else gate(block$gate), ""),
+       free = vapply(own, function(block) as.integer(!is.null(block$gate) && !gate(block$gate) %in% hold), 0L))
 }
 
-# The singular value decomposition F^-1 G = U D V' turns the effects of the
-# groups into independent pairs. It is not kept in the model because of its size.
+# Coordinates in which the two effects of a pair are independent between sets.
+# They are not kept in the model because of their size.
+# Same groups: the singular value decomposition F^-1 G = U D V'.
+# Otherwise: H = F^-1 E and K = G^-1 E' for the indicators E and E' of the sets,
+# and T with T'H'HT = I and T'K'KT diagonal.
 .decompose_pairs <- function(plan) {
+  solve_factor <- function(F, x) {
+    if (is.null(F)) x else if (is.matrix(F)) forwardsolve(F, x) else x / F
+  }
+  regular <- function(F) {
+    if (is.null(F)) return(TRUE)
+    d <- abs(if (is.matrix(F)) diag(F) else F)
+    min(d) > 1e-6 * max(d)
+  }
   pairs <- lapply(plan$effects$pairs, function(pair) {
-    s <- svd(pair$product)
     # Effects that are fixed by those of other groups have no density of their own.
-    if (!(min(s$d) > 1e-6 * max(s$d))) return(NULL)
-    c(pair[c("blocks", "gates", "free")], list(left = s$u, size = s$d, right = s$v))
+    if (!all(vapply(pair$factors, regular, TRUE))) return(NULL)
+    indicators <- lapply(pair$sets, function(set) outer(set, seq_len(max(set)), "==") + 0)
+    if (pair$same) {
+      G <- pair$factors[[2L]]
+      s <- svd(solve_factor(pair$factors[[1L]], if (is.matrix(G)) G else diag(if (is.null(G)) 1 else G, length(pair$sets[[1L]]))))
+      if (!(min(s$d) > 1e-6 * max(s$d))) return(NULL)
+      out <- list(left = s$u, size = s$d, right = s$v)
+    } else {
+      H <- Map(solve_factor, pair$factors, indicators)
+      C <- chol(crossprod(H[[1L]]))
+      e <- eigen(crossprod(t(backsolve(C, t(H[[2L]]), transpose = TRUE))), symmetric = TRUE)
+      turn <- backsolve(C, e$vectors)
+      out <- list(left = H[[1L]] %*% turn, size = e$values, right = H[[2L]] %*% turn)
+    }
+    c(pair[c("blocks", "same", "gates", "free")], out)
   })
   if (length(pairs)) plan$effects$pairs <- Filter(Negate(is.null), pairs)
   plan
@@ -280,9 +304,17 @@
     }
     unname(laws[[id]]$node)
   }
+  gate_node <- function(id) {
+    if (!id %in% names(model$gates) || !identical(model$priors[[id]]$distribution, "point") ||
+        !isTRUE(model$priors[[id]]$parameters$location == 1) || is.null(model$nulls[[id]]) || !exact(id)) {
+      .model_stop(paste0("A joint move needs ", id, " as the indicator of a random effect."))
+    }
+    unname(model$gates[[id]])
+  }
   scale <- effects$scale
   if (!is.null(scale)) {
-    scale <- list(root = node(scale$root), shares = vapply(scale$shares, node, "", USE.NAMES = FALSE),
+    if (!is.null(scale$gates) && length(scale$gates) != nrow(scale$paths)) .model_stop("Supply one indicator for every variance component.")
+    scale <- list(gates = vapply(scale$gates, gate_node, "", USE.NAMES = FALSE), root = node(scale$root), shares = vapply(scale$shares, node, "", USE.NAMES = FALSE),
                   paths = .variance_paths(scale$paths, length(scale$shares)), leaves = nrow(scale$paths))
   }
   X <- unname(model$design$matrix[, normal, drop = FALSE])
@@ -294,13 +326,6 @@
     length(block$units) || length(block$covariance) || (!is.null(scale) && block$leaf >= 0L)
   }, TRUE)
   if (!any(moving)) return(NULL)
-  gate_node <- function(id) {
-    if (!id %in% names(model$gates) || !identical(model$priors[[id]]$distribution, "point") ||
-        !isTRUE(model$priors[[id]]$parameters$location == 1) || is.null(model$nulls[[id]]) || !exact(id)) {
-      .model_stop(paste0("A joint move needs ", id, " as the indicator of a random effect."))
-    }
-    unname(model$gates[[id]])
-  }
   pairs <- lapply(effects$pairs, function(pair) {
     pair <- .effect_pair(pair, effects$blocks, scale, gate_node, effects$hold)
     pair$blocks <- match(pair$blocks, which(moving))
