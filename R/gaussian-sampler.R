@@ -24,6 +24,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   }
   if (!.draw_integer(sweeps, 1L)) fail("Use a positive number of sweeps.")
   predictors <- model$reduced$predictors
+  whole <- model
   model <- .predictor_view(model, predictor, fail)
   own <- if (is.null(model$reduced$predictor)) 0L else model$reduced$predictor
   latent <- !own && model$reduced$family != "gaussian"
@@ -99,7 +100,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
                model$reduced$loadings[!seq_along(model$reduced$loadings) %in% scaled])
     # Other monitored names can depend on the SD.
     known <- c(names(model$priors), unlist(model$bindings[names(model$priors)], use.names = FALSE))
-    if (.program_depends(program, other, sd, known)) return(bt_gaussian_sampler(model, coefficients, loadings, budget, NULL, sweeps, correlations))
+    if (.program_depends(program, other, sd, known)) return(bt_gaussian_sampler(whole, coefficients, loadings, budget, NULL, sweeps, correlations, predictor = predictor))
   }
   gates <- integer()
   if (own) {

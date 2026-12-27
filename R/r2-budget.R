@@ -374,6 +374,8 @@ bt_r2_sampler <- function(model, budget, rows = NULL, scale = 1) {
       gates <- leaves$id[random][p > 0 & p < 1]
       out$random <- if (any(p == 1)) TRUE else if (length(gates)) gates else FALSE
       blocks <- leaves$block[random]
+      # The random terms of the likelihood have the prefix of their predictor.
+      if (!is.null(budget$prefix)) blocks <- paste0(budget$prefix, "_", blocks)
       out$rows <- stats::setNames(if (is.null(rows)) lapply(model$reduced$size[blocks], seq_len) else rows[random], blocks)
     }
     out

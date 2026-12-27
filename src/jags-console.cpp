@@ -651,6 +651,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     }
     out->spreads.push_back(std::move(spread));
   }
+  const int predictor = require_int(list_field(x, "predictor"), "budget.predictor");
   SEXP correlations = list_field(x, "correlations");
   for (R_xlen_t j = 0; j < Rf_xlength(correlations); ++j) {
     SEXP u = VECTOR_ELT(correlations, j);
@@ -667,7 +668,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
       own.spreads.push_back(static_cast<std::size_t>(c - 1));
     }
     if (own.position < 0 || own.size < 2 || own.loadings.size() != own.size*(own.size + 1)/2 ||
-        own.unit >= static_cast<int>(out->units.size()) || (out->sd >= 0 && (own.unit < 0) == own.spreads.empty())) {
+        own.unit >= static_cast<int>(out->units.size()) || (out->sd >= 0 && predictor < 1 && (own.unit < 0) == own.spreads.empty())) {
       throw std::runtime_error("Invalid correlation of random effects");
     }
     out->correlations.push_back(std::move(own));
@@ -750,7 +751,6 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   const bool empty = out->units.empty() && !p && out->direct.empty() && out->spreads.empty() && out->sd < 0;
   out->latent = position(list_field(x, "latent"), "budget.latent");
   out->shape = position(list_field(x, "shape"), "budget.shape");
-  const int predictor = require_int(list_field(x, "predictor"), "budget.predictor");
   if (predictor > 0) {
     if (out->latent >= 0 || out->shape >= 0) throw std::runtime_error("Invalid linear predictor");
     const std::string own = std::to_string(predictor);

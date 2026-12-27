@@ -131,7 +131,8 @@ effects of terms outside of the regression do not change the weight of a model.
 
 A likelihood with several linear predictors can have one budget for each. The
 names of the quantities and gates of the budget start with its \code{prefix}, as in
-\code{sigma_budgetTotal} and \code{sigma_x}, and the labels in \code{budget$leaves} remain
+\code{sigma_budgetTotal} and \code{sigma_x}, as do those of its random-effect blocks in the
+likelihood. The names in \code{blocks} and the labels in \code{budget$leaves} remain
 those of its formula. Pass the joint priors of the gates of all budgets as a list to
 \code{\link{bt_regression}()}.
 

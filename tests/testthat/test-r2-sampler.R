@@ -129,6 +129,46 @@ test_that("two predictors have a budget and a joint prior of their gates each", 
   expect_lt(abs(bridge$logml - max(total) - log(mean(height))), max(.05, 4.5 * stats::sd(height) / mean(height) / sqrt(1e5)))
 })
 
+test_that("the random effects of two predictors share the budget of each", {
+  skip_if_not_installed("rjags")
+  # Correlated effects on the mean
+  set.seed(8)
+  n <- 60
+  g <- rep(1:10, each = 6)
+  d <- data.frame(x = stats::rnorm(n))
+  y <- .4 * d$x + stats::rnorm(10, 0, .7)[g] + exp(.3 * d$x + stats::rnorm(10, 0, .4)[g]) * stats::rnorm(n)
+  designs <- list(mu = bt_design(~ x, d), sigma = bt_design(~ x, d, prefix = "sigma"))
+  Z <- designs$mu$matrix
+  moment <- mean(Z[, 2]^2)
+  rows <- bt_rows(y, "gaussian", average = TRUE, list(
+    mu = list(design = designs$mu, random = list(g = list(Z = Z, group = g))),
+    sigma = list(design = designs$sigma, random = list(sigma_h = list(Z = Z[, 1, drop = FALSE], group = g)))))
+  p <- bt_program(list(sigma = prior("lognormal", list(0, .5)), rho = prior("uniform", list(-1, 1))))
+  budgets <- list(mu = bt_r2_budget(p, bt_r2(inclusion = .5), designs$mu, c(x = 1), list(g = c("random_intercept", "x"))),
+                  sigma = bt_r2_budget(p, bt_r2(inclusion = .5), designs$sigma, c(x = 1), list(h = "random_intercept"), prefix = "sigma", before = 2L))
+  p$primitive("intercept", prior("normal", list(0, 1)))
+  p$primitive("sigma_intercept", prior("point", list(0)))
+  coefficients <- c(p$define("coefficient1"), bt_r2_coefficients(p, budgets$mu, "x", "sigma"), p$define("coefficient3"), bt_r2_coefficients(p, budgets$sigma, "x"))
+  # The random effects on the mean are in units of the average SD.
+  sds <- c(bt_r2_sds(p, budgets$mu, "random_intercept", "g", 1, scale = "sigma")$relative, bt_r2_sds(p, budgets$mu, "x", "g", moment, scale = "sigma")$relative,
+           bt_r2_sds(p, budgets$sigma, "random_intercept", "h", 1)$sd)
+  loadings <- list(g = matrix(c(sds[1L], p$define(sprintf("rho * %s", sds[2L])), p$define("0"), p$define(sprintf("%s * sqrt(1 - rho * rho)", sds[2L]))), 2), sigma_h = matrix(sds[3L]))
+  effects <- sprintf("z%d", 1:30)
+  model <- bt_regression(rows$design, bt_program_code(p), list(), p$priors, p$nulls,
+                         auxiliary = stats::setNames(rep(list(prior("normal", list(0, 1))), 30), effects),
+                         gaussian = list(likelihood = rows, coefficients = coefficients, loadings = loadings, effects = effects, scalars = list(average = "sigma")))
+  # the row of the covariance factor of each random leaf
+  scaled <- as.list(ifelse(budgets$mu$leaves$term == "x", 2L, 1L))
+  samplers <- list(
+    bt_gaussian_sampler(model, coefficients = stats::setNames(list(1), designs$mu$ids[1L]), budget = bt_r2_sampler(model, budgets$mu, scaled), sd = "sigma",
+                        correlations = c(rho = "g"), predictor = "mu"),
+    bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budgets$sigma), predictor = "sigma"))
+  expect_true(all(c("sigma", "rho") %in% samplers[[1L]]$nodes))
+  # Without the coefficient that depends on it, the average SD keeps its own sampler.
+  expect_identical(bt_gaussian_sampler(model, character(), sd = "sigma", program = p, predictor = "mu")$plan[c("sd", "predictor")], list(sd = 0L, predictor = 1L))
+  expect_same_posterior(model, samplers, lapply(names(designs), function(id) bt_gaussian_sampler(model, character(), predictor = id)))
+})
+
 test_that("budgets with normal and Laplace coefficients join the sampler", {
   skip_if_not_installed("rjags")
   # Two orthogonal predictors, for which the coefficients integrate in closed
