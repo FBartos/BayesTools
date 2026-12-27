@@ -65,7 +65,7 @@ bt_record(type, fields)
 \item{grid, rules, min_acceptance}{Three proposal grid steps, the surrogate rule limit and the minimum per-direction adaptation acceptance.}
 \item{clear}{Reset the process counters for proposal corrections. The count pair gives proposed and accepted transitions.}
 \item{discard_previous}{If true, treat all earlier draws as warm-up. Continue from their terminal states and keep only the new draws.}
-\item{cores}{Number of threads that run the chains. The draws are the same for any number.}
+\item{cores}{Number of threads that run the chains. It does not change the draws, except for rounding.}
 \item{component_scales}{Alternative to a common \code{scale}. Named list
 of descriptions for separate standard deviation predictors. Each description
 supplies \code{id} for the nonnegative baseline prior coordinate,
