@@ -841,7 +841,8 @@ class EffectMoves {
     // working model is always read without these effects, at the variances in x.
     Vec P(G), E(G), q(G);
     auto moments = [&](const double* logs) {
-      std::fill(z, z + G, 0.0);
+      // The effect of a group with a zero factor is already zero.
+      for (std::size_t g = 0; g < G; ++g) if (block.group_factor[g] != 0.0) z[g] = 0.0;
       view.setValue(x, chain);
       read_working(chain, base, p);
       std::fill(P.begin(), P.end(), 0.0);
@@ -1025,7 +1026,7 @@ public:
         // Correlated groups need a factorization, so many of them take turns.
         const double H = static_cast<double>(plan_.blocks[plan_.pairs[k].blocks[side]].groups);
         const double columns = static_cast<double>(plan_.pairs[k].rest[side].basis.size())/H;
-        periods_.push_back(1 + static_cast<std::size_t>(columns*columns*(H/2 + columns/6)/1e6));
+        periods_.push_back(1 + static_cast<std::size_t>(columns*columns*(H/2 + columns/6)/2.5e5));
       }
     }
     trade_widths_.assign(nchain, Vec(trades_.size(), 1.0));

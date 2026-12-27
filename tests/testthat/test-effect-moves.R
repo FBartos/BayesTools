@@ -386,3 +386,28 @@ test_that("effects switch with proposals from an approximate likelihood", {
   plan <- bt_sampler_program(model, list(list(method = "FactorSlice", nodes = parameters)), sites, effects = factored)$sampler_plan_spec$effects
   expect_null(plan$blocks[[2L]]$group_factor)
 })
+
+test_that("an effect with a zero factor keeps its standard normal distribution", {
+  group <- rep(1:3, each = 3L)
+  y <- c(.05, .1, -.2, -.2, -.55, .13, .45, .05, .12)
+  ids <- c("tau", "share", sprintf("auxiliary%d", 1:3))
+  code <- c("one <- tau * sqrt(share)", "two <- tau * sqrt(1 - share)", sprintf("a[%d] <- auxiliary%d", 1:3, 1:3),
+            "for(i in 1:N){ mu[i] <- eta[i] + one*known[group[i]]*a[group[i]] }",
+            "for(i in 1:N){ precision[i] <- 1/(1/16 + pow(two, 2)) }",
+            "for(i in 1:N){ y[i] ~ dnorm(mu[i], precision[i]) }")
+  known <- c(0, .9, 1.2)
+  normal <- prior("normal", list(0, 1))
+  model <- bt_regression(bt_design(~ 1, data.frame(y = y)), code, list(group = group, known = known, y = y),
+    priors = list(intercept = normal, tau = prior("uniform", list(0, 1.3)), share = prior("beta", list(2, 2))),
+    auxiliary = setNames(rep(list(normal), 3L), paste0("z", 1:3)))
+  sites <- setNames(lapply(ids, function(id) list(node = id, id = id, role = "parameter", scale = 1)), ids)
+  effects <- list(scale = list(root = "tau", shares = "share", paths = cbind(c(1, -1))),
+                  working = list(y = y, mean = "mu[]", precision = "precision[]"),
+                  blocks = list(list(innovations = matrix(ids[3:5]), design = matrix(1, 9L, 1L), group = group,
+                                     group_factor = known, loading = "one", leaf = 1L)))
+  fit <- bt_fit(bt_sampler_program(model, list(list(method = "FactorSlice", nodes = ids)), sites, effects = effects),
+                chains = 2L, sample = 5000L, burnin = 300L, adapt = 300L, seed = 141L)
+  z <- as.matrix(fit$population)[, "z1"]
+  expect_false(any(z == 0))
+  expect_lt(abs(mean(z^2) - 1), 4*bt_mean_mcse(z^2, bt_sample_info(fit$population)$chain))
+})
