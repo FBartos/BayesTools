@@ -94,6 +94,7 @@ bt_program_values <- function(program, draws, design = NULL) {
   for (j in seq_along(design$ids)) columns[[paste0("coefficient", j)]] <- columns[[design$ids[j]]]
   env <- list2env(columns, parent = baseenv())
   env$equals <- function(x, y) as.numeric(x == y)
+  env$logit <- stats::qlogis
   for (key in names(program$expressions)) {
     value <- eval(program$expressions[[key]], env)
     if (!is.numeric(value) || any(!is.finite(value))) {
