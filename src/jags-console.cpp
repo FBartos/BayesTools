@@ -32,15 +32,21 @@
 #include <Rinternals.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <climits>
 #include <cmath>
+#include <condition_variable>
+#include <csetjmp>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -1244,26 +1250,104 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
   return out;
 }
 
-extern "C" SEXP bt_jags_update(SEXP handle, SEXP n_iter) {
-  JagsSession* sess = require_session(handle);
+namespace {
+
+// Whether the user, a time limit or a handler interrupts the computation. The
+// caller stops its threads and then continues with R_ContinueUnwind(token).
+bool interrupted(SEXP token) {
+  std::jmp_buf jump;
+  if (setjmp(jump)) return true;
+  R_UnwindProtect([](void*) -> SEXP { R_CheckUserInterrupt(); return R_NilValue; }, nullptr,
+                  [](void* target, Rboolean jumping) {
+                    if (jumping) std::longjmp(*static_cast<std::jmp_buf*>(target), 1);
+                  }, &jump, token);
+  return false;
+}
+
+// Iterate a session until n iterations are done or 'stop' is set. An empty
+// string reports success. Uses no part of R, so it can run in any thread.
+std::string iterate(JagsSession& sess, unsigned int n, const std::atomic<bool>* stop) {
+  try {
+    sess.err.str("");
+    sess.err.clear();
+    // One iteration at a time lets another thread stop slow models
+    const unsigned int step = stop ? 1U : n;
+    for (unsigned int done = 0; done < n && !(stop && stop->load(std::memory_order_relaxed)); done += step) {
+      if (sess.console->update(step)) continue;
+      std::string msg = sess.err.str();
+      while (!msg.empty() && (msg.back() == '\n' || msg.back() == '\r')) msg.pop_back();
+      return msg.empty() ? "JAGS update failed" : msg;
+    }
+    return "";
+  } catch (const std::exception& e) {
+    return e.what();
+  } catch (...) {
+    return "JAGS update failed";
+  }
+}
+
+}  // namespace
+
+// Iterate the sessions, each in one of 'threads' threads.
+extern "C" SEXP bt_jags_update(SEXP handles, SEXP n_iter, SEXP n_threads) {
+  if (TYPEOF(handles) != VECSXP || !XLENGTH(handles)) Rf_error("Supply a list of JAGS sessions.");
+  const std::size_t count = static_cast<std::size_t>(XLENGTH(handles));
+  for (std::size_t i = 0; i < count; ++i) require_session(VECTOR_ELT(handles, static_cast<R_xlen_t>(i)));
   char problem[2048] = {};
+  SEXP token = PROTECT(R_MakeUnwindCont());
+  bool unwind = false;
   try {
     const int n = require_int(n_iter, "n_iter");
     if (n < 0) throw std::runtime_error("Negative update iterations");
-    if (n > 0) {
-      sess->err.str("");
-      sess->err.clear();
-      if (!sess->console->update(static_cast<unsigned int>(n))) {
-        std::string msg = sess->err.str();
-        while (!msg.empty() && (msg.back() == '\n' || msg.back() == '\r')) msg.pop_back();
-        throw std::runtime_error(msg.empty() ? "JAGS update failed" : msg);
+    const std::size_t threads = std::min(count, static_cast<std::size_t>(std::max(1, require_int(n_threads, "threads"))));
+    std::vector<JagsSession*> sessions;
+    for (std::size_t i = 0; i < count; ++i) sessions.push_back(require_session(VECTOR_ELT(handles, static_cast<R_xlen_t>(i))));
+    std::string failure;
+    if (threads == 1) {
+      for (std::size_t i = 0; i < count && failure.empty(); ++i) failure = iterate(*sessions[i], static_cast<unsigned int>(n), nullptr);
+    } else if (n > 0) {
+      std::atomic<bool> stop{false};
+      std::atomic<std::size_t> next{0};
+      std::mutex guard;
+      std::condition_variable changed;
+      std::size_t active = threads;
+      const auto work = [&] {
+        for (std::size_t i = next++; i < count; i = next++) {
+          std::string found = iterate(*sessions[i], static_cast<unsigned int>(n), &stop);
+          if (found.empty()) continue;
+          const std::lock_guard<std::mutex> lock(guard);
+          if (failure.empty()) failure = std::move(found);
+          stop = true;
+        }
+        const std::lock_guard<std::mutex> lock(guard);
+        --active;
+        changed.notify_one();
+      };
+      std::vector<std::thread> pool;
+      pool.reserve(threads);
+      try {
+        for (std::size_t k = 0; k < threads; ++k) pool.emplace_back(work);
+      } catch (...) {
+        stop = true;
+        for (auto& thread : pool) thread.join();
+        throw;
       }
+      for (std::unique_lock<std::mutex> lock(guard); active > 0;) {
+        if (changed.wait_for(lock, std::chrono::milliseconds(100), [&] { return active == 0; })) break;
+        lock.unlock();
+        if (!unwind && interrupted(token)) stop = unwind = true;
+        lock.lock();
+      }
+      for (auto& thread : pool) thread.join();
     }
+    if (!unwind && !failure.empty()) throw std::runtime_error(failure);
   } catch (const std::exception& e) {
     std::snprintf(problem, sizeof(problem), "%s", e.what());
   } catch (...) {
     std::snprintf(problem, sizeof(problem), "JAGS update failed");
   }
+  if (unwind) R_ContinueUnwind(token);
+  UNPROTECT(1);
   if (problem[0]) Rf_error("%s", problem);
   return R_NilValue;
 }

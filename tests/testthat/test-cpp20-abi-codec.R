@@ -383,7 +383,7 @@ test_that("Stage B2 splits generic automatic factor blocks with prior-only membe
   }
 })
 
-test_that("Stage B2 matches monitor grammar, preserves PSOCK error classes, and tests handle lifecycle", {
+test_that("Stage B2 matches monitor grammar, preserves error classes of parallel chains, and tests handle lifecycle", {
   program <- "model {
     for (i in 1:3) { x[i] ~ dnorm(0, 1); y[i] ~ dnorm(x[i], 1) }
     for (r in 1:2) { for (c in 1:2) { M[r, c] <- x[r] + c } }
@@ -410,7 +410,7 @@ test_that("Stage B2 matches monitor grammar, preserves PSOCK error classes, and 
     )
   }
 
-  # P2.5: PSOCK workers preserve bt_engine_*_error classes
+  # P2.5: parallel chains preserve bt_engine_*_error classes
   expect_error(
     bt_run(program, inputs, "no_such_mon", chains = 2L, cores = 2L, sample = 5L, burnin = 0L, adapt = 0L,
            seed = 62L, sampler_plan = empty_plan),
@@ -429,7 +429,7 @@ test_that("Stage B2 matches monitor grammar, preserves PSOCK error classes, and 
   s1 <- .Call(BayesTools:::C_bt_jags_open, pf, inputs, list(list(.RNG.seed = 1L)), "base::Super-Duper", empty_plan)
   expect_null(.Call(BayesTools:::C_bt_jags_close, s1$handle))
   expect_null(.Call(BayesTools:::C_bt_jags_close, s1$handle))
-  expect_error(.Call(BayesTools:::C_bt_jags_update, s1$handle, 1L), "closed")
+  expect_error(.Call(BayesTools:::C_bt_jags_update, list(s1$handle), 1L, 1L), "closed")
   for (k in 1:5) {
     tmp_s <- .Call(BayesTools:::C_bt_jags_open, pf, inputs, list(list(.RNG.seed = k)), "base::Super-Duper", empty_plan)
     rm(tmp_s)

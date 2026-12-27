@@ -4,13 +4,13 @@
 #include <BayesTools_api.h>
 
 #include <memory>
-#include <mutex>
+#include <shared_mutex>
 #include <string>
 
 namespace bt {
 
 struct ProposalHookEntry {
-  std::mutex call_mtx;
+  std::shared_mutex call_mtx;
   bool active = true;
   bt_proposal_hook_v2 hook{};
 };

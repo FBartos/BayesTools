@@ -42,7 +42,7 @@ std::unordered_map<std::string, RegisteredHook>& hook_registry() {
 
 void invalidate_hook_entry(const bt::ProposalHookPtr& entry) noexcept {
   if (!entry) return;
-  std::lock_guard<std::mutex> lock(entry->call_mtx);
+  std::lock_guard<std::shared_mutex> lock(entry->call_mtx);
   entry->active = false;
   entry->hook = {};
 }
