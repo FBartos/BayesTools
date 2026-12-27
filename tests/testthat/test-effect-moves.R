@@ -307,3 +307,76 @@ test_that("shifts of two effects between connected groups leave their sum unchan
   expect_equal(crossprod(pair$right), diag(pair$size))
   expect_identical(qr(cbind(first, 1))$rank, 3L)
 })
+
+test_that("effects switch with proposals from an approximate likelihood", {
+  # Two crossed effects and the variance of the estimates. The approximation
+  # can have other means and precisions than the likelihood.
+  group <- rep(1:6, c(3L, 1L, 2L, 2L, 1L, 3L))
+  other <- c(1L, 2L, 3L, 2L, 4L, 4L, 5L, 5L, 1L, 6L, 6L, 3L)
+  n <- length(group)
+  y <- c(.9, .7, .2, .8, .3, .1, -.2, -.5, .6, -.4, -.1, 0)
+  x <- rep(c(1, .8, 1.3), 4L)
+  R <- .6^abs(outer(1:6, 1:6, "-"))
+  data <- list(y = y, group = group, other = other, x = x, K = t(chol(R)))
+  ids <- paste0("auxiliary", 1:12)
+  code <- c(
+    "one <- tau * sqrt(first * share)", "two <- tau * sqrt(second * (1 - share) * split)",
+    "spread <- tau * sqrt(third * (1 - share) * (1 - split))",
+    sprintf("a[%d] <- auxiliary%d", 1:6, 1:6), sprintf("b[%d] <- auxiliary%d", 1:6, 7:12),
+    "for(g in 1:6){ v[g] <- inprod(K[g,1:6], b[1:6]) }",
+    "for(i in 1:N){ mu[i] <- eta[i] + x[i]*(one*a[group[i]] + two*v[other[i]]) }",
+    "for(i in 1:N){ rough[i] <- .7/(1/16 + pow(spread, 2)) }", "for(i in 1:N){ precision[i] <- rough[i]/.7 }",
+    "for(i in 1:N){ y[i] ~ dnorm(mu[i], precision[i]) }")
+  switches <- c("first", "second", "third")
+  on <- setNames(rep(list(prior("point", list(1))), 3L), switches)
+  off <- setNames(rep(list(prior("point", list(0))), 3L), switches)
+  model <- bt_regression(bt_design(~ 1, data.frame(y = y)), code, data,
+    priors = c(list(intercept = prior("normal", list(0, 1)), tau = prior("normal", list(0, 1), list(0, Inf)),
+                    share = prior("beta", list(1, 2)), split = prior("beta", list(2, 1.5))), on),
+    nulls = off, auxiliary = setNames(rep(list(prior("normal", list(0, 1))), 12L), sprintf("z%d", 1:12)))
+  effects <- function(working) list(
+    scale = list(root = "tau", shares = c("share", "split"), paths = rbind(c(1, 0), c(-1, 1), c(-1, -1)), gates = switches),
+    pairs = list(1:2), working = working, blocks = list(
+      list(innovations = matrix(ids[1:6]), design = matrix(x), group = group, loading = "one", leaf = 1L, gate = "first"),
+      list(innovations = matrix(ids[7:12]), design = matrix(x), group = other, group_factor = data$K, loading = "two",
+           leaf = 2L, gate = "second")))
+  parameters <- c("tau", "share", "split")
+  sites <- setNames(lapply(parameters, function(id) list(node = id, id = id, role = "parameter", scale = 1)), parameters)
+  program <- function(...) bt_sampler_program(model, list(list(method = "FactorSlice", nodes = parameters)), sites, effects = effects(...))
+
+  grid <- expand.grid(tau = (seq_len(50L) - .5)/16, share = (seq_len(20L) - .5)/20, split = (seq_len(20L) - .5)/20)
+  variance <- grid$tau^2*cbind(grid$share, (1 - grid$share)*grid$split, (1 - grid$share)*(1 - grid$split))
+  prior <- dnorm(grid$tau)*dbeta(grid$share, 1, 2)*dbeta(grid$split, 2, 1.5)
+  sums <- 0
+  for (k in 0:7) {
+    open <- bitwAnd(k, c(1L, 2L, 4L)) > 0L
+    w <- prior*apply(variance, 1L, function(v) {
+      v <- v*open
+      C <- chol(1 + diag(1/16 + v[3L], n) + outer(x, x)*(v[1L]*outer(group, group, "==") + v[2L]*R[other, other]))
+      exp(-sum(log(diag(C))) - .5*sum(backsolve(C, y, transpose = TRUE)^2))
+    })
+    sums <- sums + c(sum(w), colSums(w*cbind(as.matrix(grid), t(replicate(nrow(grid), as.numeric(open))), open[1L]*open[2L])))
+  }
+  target <- setNames(sums[-1L]/sums[1L], c(parameters, switches, "both"))
+  for (working in list(list(y = y, mean = "mu[]", precision = "precision[]"), list(y = y + .05, mean = "mu[]", precision = "rough[]"))) {
+    fit <- bt_fit(program(working), chains = 4L, sample = 10000L, burnin = 500L, adapt = 500L, seed = 3L)
+    draws <- cbind(as.matrix(fit$population)[, parameters], fit$events[, switches], both = fit$events[, "first"]*fit$events[, "second"])
+    chain <- bt_sample_info(fit$population)$chain
+    for (j in names(target)) {
+      error <- bt_mean_mcse(draws[, j], chain)
+      expect_lt(abs(mean(draws[, j]) - target[[j]]), 4*error + .001, label = paste(working$precision, j))
+      expect_lt(error, .01)
+    }
+  }
+  # One indicator of two components does not switch in a joint move.
+  shared <- effects(NULL)
+  shared$scale$gates[2L] <- "first"
+  shared$blocks[[2L]]$gate <- "first"
+  plan <- bt_sampler_program(model, list(list(method = "FactorSlice", nodes = parameters)), sites, effects = shared)$sampler_plan_spec$effects
+  expect_identical(plan$scale$free, c(0L, 0L, 1L))
+  expect_identical(plan$pairs[[1L]]$free, c(0L, 0L))
+  factored <- effects(NULL)
+  factored$blocks[[2L]]$factor <- "two"
+  expect_error(bt_sampler_program(model, list(list(method = "FactorSlice", nodes = parameters)), sites, effects = factored),
+               "needs one effect of each", class = "bt_invalid_model")
+})

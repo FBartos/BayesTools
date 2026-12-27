@@ -813,9 +813,18 @@ std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
     tree.paths = read_int_vec(list_field(scale, "paths"), "effects.paths");
     tree.leaves = static_cast<std::size_t>(require_int(list_field(scale, "leaves"), "effects.leaves"));
     out->leaf_gates = targets(list_field(scale, "gates"), "effects.gates");
+    out->leaf_free = read_int_vec(list_field(scale, "free"), "effects.free");
+    if (out->leaf_free.size() != out->leaf_gates.size()) throw std::runtime_error("Invalid indicators of the joint moves");
     if (!tree.leaves || tree.paths.size() != tree.leaves*tree.shares.size() || (!out->leaf_gates.empty() && out->leaf_gates.size() != tree.leaves)) {
       throw std::runtime_error("Invalid shares of the joint moves");
     }
+  }
+  SEXP working = list_field(x, "working");
+  if (working != R_NilValue) {
+    out->y = read_double_vec(list_field(working, "y"), "effects.y");
+    out->mean = bt::resolve_node_ref(bm, require_string(list_field(working, "mean"), "effects.mean"));
+    out->precision = bt::resolve_node_ref(bm, require_string(list_field(working, "precision"), "effects.precision"));
+    if (out->mean.len != out->y.size() || out->precision.len != out->y.size()) throw std::runtime_error("Invalid working model of the joint moves");
   }
   SEXP blocks = list_field(x, "blocks");
   for (R_xlen_t b = 0; b < Rf_xlength(blocks); ++b) {
@@ -847,6 +856,12 @@ std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
     }
     block.leaf = require_int(list_field(own, "leaf"), "effects.leaf");
     if (block.leaf < -1 || block.leaf >= static_cast<int>(out->scale.leaves)) throw std::runtime_error("Invalid shares of the joint moves");
+    block.rows = read_int_vec(list_field(own, "rows"), "effects.rows");
+    for (int g : block.rows) if (g < 0 || static_cast<std::size_t>(g) >= block.groups) throw std::runtime_error("Invalid groups of the joint moves");
+    block.design = read_double_vec(list_field(own, "design"), "effects.design");
+    if (block.design.size() != (block.size == 1 ? block.rows.size() : 0) || (!out->y.empty() && block.rows.size() != out->y.size())) throw std::runtime_error("Invalid groups of the joint moves");
+    block.group_factor = read_double_vec(list_field(own, "group_factor"), "effects.group_factor");
+    if (!block.group_factor.empty() && block.group_factor.size() != block.groups) throw std::runtime_error("Invalid groups of the joint moves");
     SEXP units = list_field(own, "units");
     for (R_xlen_t k = 0; k < Rf_xlength(units); ++k) {
       SEXP one = VECTOR_ELT(units, k);
@@ -883,6 +898,30 @@ std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
       if (at[side] < 1 || static_cast<std::size_t>(at[side]) > out->blocks.size()) throw std::runtime_error("Invalid pair of the joint moves");
       pair.blocks[side] = static_cast<std::size_t>(at[side] - 1);
       const bt::EffectBlock& block = out->blocks[pair.blocks[side]];
+      SEXP rest = pair.same ? R_NilValue : VECTOR_ELT(list_field(own, "rest"), side);
+      if (rest != R_NilValue) {
+        bt::EffectPair::Rest& out_rest = pair.rest[side];
+        out_rest.known = true;
+        out_rest.basis = read_double_vec(list_field(rest, "basis"), "effects.rest");
+        out_rest.effect = read_double_vec(list_field(rest, "effect"), "effects.rest");
+        const std::vector<int> part = read_int_vec(list_field(rest, "part"), "effects.rest");
+        const std::vector<int> member = read_int_vec(list_field(rest, "member"), "effects.rest");
+        const std::size_t columns = part.size();
+        if (member.size() != block.groups || sets + columns != block.groups || out_rest.basis.size() != block.groups*columns ||
+            out_rest.effect.size() != out_rest.basis.size() || !std::is_sorted(part.begin(), part.end())) {
+          throw std::runtime_error("Invalid pair of the joint moves");
+        }
+        for (std::size_t j = 0; j < columns; ++j) {
+          if (j && part[j] == part[j - 1]) {
+            out_rest.first.push_back(out_rest.first.back());
+            out_rest.groups.push_back(out_rest.groups.back());
+            continue;
+          }
+          out_rest.first.push_back(j);
+          out_rest.groups.emplace_back();
+          for (std::size_t g = 0; g < block.groups; ++g) if (member[g] == part[j]) out_rest.groups.back().push_back(g);
+        }
+      }
       if (block.size != 1 || (side ? pair.right : pair.left).size() != sets*block.groups || block.leaf < 0 ||
           (pair.same && block.groups != sets)) {
         throw std::runtime_error("Invalid pair of the joint moves");

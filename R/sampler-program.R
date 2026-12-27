@@ -218,7 +218,8 @@
   # The effects of independent groups come first, their factor is easy to invert.
   if (is.matrix(blocks[[pair[1L]]]$group_factor) && !is.matrix(blocks[[pair[2L]]]$group_factor)) pair <- rev(pair)
   own <- blocks[pair]
-  if (ncol(own[[1L]]$innovations) != 1L || !identical(unname(own[[1L]]$design), unname(own[[2L]]$design)) ||
+  if (ncol(own[[1L]]$innovations) != 1L || !is.null(own[[1L]]$factor) || !is.null(own[[2L]]$factor) ||
+      !identical(unname(own[[1L]]$design), unname(own[[2L]]$design)) ||
       any(own[[1L]]$design == 0) || is.null(own[[1L]]$leaf) || is.null(own[[2L]]$leaf) || own[[1L]]$leaf == own[[2L]]$leaf) {
     .model_stop("A joint move of two random effects needs one effect of each in the same rows and their variances.")
   }
@@ -266,6 +267,23 @@
       e <- eigen(crossprod(t(backsolve(C, t(H[[2L]]), transpose = TRUE))), symmetric = TRUE)
       turn <- backsolve(C, e$vectors)
       out <- list(left = H[[1L]] %*% turn, size = e$values, right = H[[2L]] %*% turn)
+      # What the shifts cannot reach, by set for independent groups
+      out$rest <- lapply(1:2, function(side) {
+        F <- pair$factors[[side]]
+        M <- H[[side]]
+        dense <- is.matrix(F)
+        if (dense && nrow(M) - ncol(M) > 256L) return(NULL)
+        member <- if (dense) rep(1L, nrow(M)) else pair$sets[[side]]
+        parts <- lapply(split(seq_len(nrow(M)), member), function(g) {
+          columns <- if (dense) seq_len(ncol(M)) else member[g[1L]]
+          N <- matrix(0, nrow(M), length(g) - length(columns))
+          N[g, ] <- qr.Q(qr(M[g, columns, drop = FALSE]), complete = TRUE)[, -seq_along(columns)]
+          N
+        })
+        N <- do.call(cbind, parts)
+        list(basis = N, effect = if (is.null(F)) N else if (dense) F %*% N else F * N,
+             part = rep(seq_along(parts), vapply(parts, ncol, 1L)), member = member)
+      })
     }
     c(pair[c("blocks", "same", "gates", "free")], out)
   })
@@ -312,15 +330,27 @@
     unname(model$gates[[id]])
   }
   scale <- effects$scale
+  # An indicator of several components cannot switch one of them.
+  used <- c(scale$gates, unlist(lapply(effects$blocks, function(block) {
+    if (!identical(block$gate, scale$gates[block$leaf])) block$gate
+  })))
+  effects$hold <- c(effects$hold, vapply(unique(used[duplicated(used)]), gate_node, ""))
   if (!is.null(scale)) {
     if (!is.null(scale$gates) && length(scale$gates) != nrow(scale$paths)) .model_stop("Supply one indicator for every variance component.")
-    scale <- list(gates = vapply(scale$gates, gate_node, "", USE.NAMES = FALSE), root = node(scale$root), shares = vapply(scale$shares, node, "", USE.NAMES = FALSE),
+    scale <- list(gates = vapply(scale$gates, gate_node, "", USE.NAMES = FALSE),
+                  free = vapply(scale$gates, function(id) as.integer(!gate_node(id) %in% effects$hold), 0L, USE.NAMES = FALSE),
+                  root = node(scale$root), shares = vapply(scale$shares, node, "", USE.NAMES = FALSE),
                   paths = .variance_paths(scale$paths, length(scale$shares)), leaves = nrow(scale$paths))
   }
   X <- unname(model$design$matrix[, normal, drop = FALSE])
   blocks <- lapply(effects$blocks, function(block) {
     block$covariance <- vapply(as.character(block$covariance), node, "", USE.NAMES = FALSE)
-    .effect_block(block, X, gate, controlled)
+    out <- .effect_block(block, X, gate, controlled)
+    out$rows <- as.integer(block$group) - 1L
+    if (ncol(block$design) == 1L) out$design <- as.numeric(block$design)
+    if (is.null(block$group_factor)) block$group_factor <- rep(1, nrow(block$innovations))
+    if (!is.matrix(block$group_factor)) out$group_factor <- as.numeric(block$group_factor)
+    out
   })
   moving <- vapply(blocks, function(block) {
     length(block$units) || length(block$covariance) || (!is.null(scale) && block$leaf >= 0L)
@@ -331,7 +361,8 @@
     pair$blocks <- match(pair$blocks, which(moving))
     pair
   })
-  list(pairs = pairs, coefficients = vapply(ids, node, "", USE.NAMES = FALSE), gates = as.character(gates), scale = scale, blocks = blocks[moving])
+  list(working = effects$working, pairs = pairs, coefficients = vapply(ids, node, "", USE.NAMES = FALSE),
+       gates = as.character(gates), scale = scale, blocks = blocks[moving])
 }
 
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,

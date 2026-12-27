@@ -2,8 +2,8 @@
 // effects of group g are u_g = s*(L_K z)_g L', with a constant factor L_K of the
 // groups, a covariance factor L of the coefficients and a scale s. The data
 // depend on the fixed effects b and on u through the linear predictor only.
-// Every move keeps the predictor and all other parents of the data unchanged,
-// so none evaluates the likelihood:
+// The first moves keep the predictor and all other parents of the data
+// unchanged, so none evaluates the likelihood:
 //  (1) fixed effects and their inclusion against the effects of one block,
 //  (2) the variance of one block, given its effects and all other variances,
 //  (3) correlations and variance shares inside a block, given its effects,
@@ -14,6 +14,11 @@
 //  (6) the variance of an effect that is out of the model, from its prior given
 //      all other variances. It would follow them otherwise, and the effect could
 //      not return with a variance that suits the data.
+// The others use a normal working model of the data for their proposals, and
+// the likelihood of the model to accept them:
+//  (7) the inclusion of one of two effects of other groups,
+//  (8) the variance and the inclusion of a component that is integrated out,
+//      against the variance of a sampled effect.
 #include "effect_moves.h"
 
 #include <distribution/ScalarDist.h>
@@ -176,6 +181,16 @@ struct Loading {
 };
 
 class EffectMoves {
+  struct Trade {
+    std::size_t block = 0;
+    int leaf = 0;
+    StochasticNode* gate = nullptr;
+    bool free = false;
+    std::unique_ptr<GraphView> view;
+  };
+  std::vector<Trade> trades_;
+  std::vector<std::pair<std::size_t, int>> replacements_;  // pair and the side that switches
+  std::vector<Vec> trade_widths_;
   struct Views {
     std::unique_ptr<GraphView> effects, scale, covariance;
   };
@@ -608,7 +623,7 @@ class EffectMoves {
     for (int side = 0; side < 2; ++side) at[side] = std::log(state.v[plan_.blocks[pair.blocks[side]].leaf]);
     double current = density(at);
     if (!std::isfinite(current)) return;
-    for (int round = 0; round < 2; ++round) slice_pair(density, at, current, widths, adapt, chain, rng);
+    slice_pair(density, at, current, widths, adapt, chain, rng);
     pair_prior(pair, at, state, chain);
     std::copy(state.y.begin(), state.y.end(), state.x.begin());
     const double r = std::exp(-at[0]), t = std::exp(-at[1]);
@@ -620,6 +635,239 @@ class EffectMoves {
     multiply(pair.right, G[1], p.data(), state.z[1], -1.0);
     for (int side = 0; side < 2; ++side) for (std::size_t g = 0; g < G[side]; ++g) state.z[side][g] *= std::exp(-0.5*at[side]);
     view.setValue(state.x, chain);
+  }
+
+  double log_odds(const StochasticNode* gate, unsigned int chain) const {
+    const double prior = gate->parents()[0]->value(chain)[0];
+    return std::log(prior) - std::log1p(-prior);
+  }
+  // Residuals and precisions of the estimates in the working model
+  void read_working(unsigned int chain, Vec& e, Vec& p) const {
+    plan_.mean.read(chain, e);
+    plan_.precision.read(chain, p);
+    for (std::size_t i = 0; i < e.size(); ++i) e[i] = plan_.y[i] - e[i];
+  }
+
+  // Switches one effect of a pair while the other stays in the model and takes
+  // over its share of the variance and what it can carry of the effects. The
+  // rest b of the effects comes from the working model, the shift d from its
+  // exact distribution.
+  void replace(const EffectPair& pair, int B, const GraphView& view, unsigned int chain, RNG& rng) {
+    const int A = 1 - B;
+    PairState state;
+    if (!read_pair(pair, view, chain, state) || !state.in[A]) return;
+    const EffectBlock& block = plan_.blocks[pair.blocks[B]];
+    const std::size_t n = pair.size.size(), G = plan_.blocks[pair.blocks[A]].groups, H = block.groups, k = H - n;
+    const Vec& L = A ? pair.right : pair.left;
+    const Vec& R = B ? pair.right : pair.left;
+    const EffectPair::Rest& rest = pair.rest[B];
+    auto size = [&](int side, std::size_t i) { return side ? pair.size[i] : 1.0; };
+    const double sign = A ? -1.0 : 1.0;
+    const bool on = state.in[B];
+    const Vec old = state.x;
+    double at[2], to[2];
+    for (int side = 0; side < 2; ++side) at[side] = std::log(state.v[plan_.blocks[pair.blocks[side]].leaf]);
+    const double part = at[A] - std::log(std::exp(at[0]) + std::exp(at[1])), shift = on ? -part : part;
+    for (int side = 0; side < 2; ++side) to[side] = at[side] + shift;
+    const double* in = on ? at : to;
+    const double* out = on ? to : at;
+    Vec a(state.z[A], state.z[A] + G), c(H, 0.0), b(k), e, p;
+    for (double& value : a) value *= std::exp(0.5*at[A]);
+    if (on) for (std::size_t h = 0; h < H; ++h) c[h] = state.z[B][h]*std::exp(0.5*at[B]);
+    read_working(chain, e, p);
+    Vec P(H, 0.0), E(H, 0.0), lost(H, 0.0);
+    if (on) {
+      for (std::size_t j = 0; j < k; ++j) for (std::size_t h : rest.groups[j]) b[j] += rest.basis[j*H + h]*c[h];
+      for (std::size_t j = 0; j < k; ++j) for (std::size_t h : rest.groups[j]) lost[h] += rest.effect[j*H + h]*b[j];
+    }
+    for (std::size_t i = 0; i < e.size(); ++i) {
+      const int h = block.rows[i];
+      const double x = block.design[i];
+      P[h] += p[i]*x*x;
+      E[h] += p[i]*x*(e[i] + x*lost[h]);
+    }
+    // b in the working model: precision C C', mean m
+    Vec C(k*k), m(k), w;
+    for (std::size_t i = 0; i < k; ++i) {
+      const std::vector<std::size_t>& groups = rest.groups[i];
+      const double* effect = &rest.effect[i*H];
+      w.resize(groups.size());
+      for (std::size_t g = 0; g < groups.size(); ++g) {
+        w[g] = P[groups[g]]*effect[groups[g]];
+        m[i] += E[groups[g]]*effect[groups[g]];
+      }
+      for (std::size_t j = rest.first[i]; j <= i; ++j) {
+        const double* other = &rest.effect[j*H];
+        double sum = 0.0;
+        for (std::size_t g = 0; g < groups.size(); ++g) sum += w[g]*other[groups[g]];
+        C[i*k + j] = sum;
+      }
+      C[i*k + i] += std::exp(-in[B]);
+    }
+    double proposal = 0.0;
+    for (std::size_t i = 0; i < k; ++i) for (std::size_t j = rest.first[i]; j <= i; ++j) {
+      double value = C[i*k + j];
+      for (std::size_t l = rest.first[i]; l < j; ++l) value -= C[i*k + l]*C[j*k + l];
+      if (i == j) {
+        if (!(value > 0.0)) return;
+        C[i*k + j] = std::sqrt(value);
+        proposal += std::log(C[i*k + j]);
+      } else {
+        C[i*k + j] = value/C[j*k + j];
+      }
+    }
+    for (std::size_t j = 0; j < k; ++j) {
+      for (std::size_t l = rest.first[j]; l < j; ++l) m[j] -= C[j*k + l]*m[l];
+      m[j] /= C[j*k + j];
+    }
+    if (on) {
+      for (std::size_t j = 0; j < k; ++j) {  // C'b - m
+        double value = -m[j];
+        for (std::size_t i = j; i < k && rest.first[i] <= j; ++i) value += C[i*k + j]*b[i];
+        proposal -= 0.5*value*value;
+      }
+    } else {
+      for (std::size_t j = 0; j < k; ++j) {
+        const double z = rng.normal();
+        proposal -= 0.5*z*z;
+        b[j] = m[j] + z;
+      }
+      for (std::size_t j = k; j-- > 0;) {
+        for (std::size_t i = j + 1; i < k && rest.first[i] <= j; ++i) b[j] -= C[i*k + j]*b[i];
+        b[j] /= C[j*k + j];
+      }
+    }
+    // The shift
+    Vec d(n), linear(n);
+    if (on) {
+      project(R, H, c.data(), d.data());
+      for (std::size_t i = 0; i < n; ++i) d[i] *= -sign/size(B, i);
+      multiply(L, G, d.data(), a.data(), -sign);
+    }
+    Vec without = a;  // effects of A when B is out
+    project(L, G, without.data(), linear.data());
+    double change = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+      const double precision = size(A, i)*std::exp(-in[A]) + size(B, i)*std::exp(-in[B]);
+      const double mean = -sign*linear[i]*std::exp(-in[A])/precision;
+      if (!on) d[i] = mean + rng.normal()/std::sqrt(precision);
+      proposal += 0.5*std::log(precision) - 0.5*precision*(d[i] - mean)*(d[i] - mean);
+      change += 0.5*std::log(size(B, i));
+    }
+    Vec with = without;
+    multiply(L, G, d.data(), with.data(), sign);
+    if (!on) {
+      for (std::size_t j = 0; j < k; ++j) for (std::size_t h : rest.groups[j]) c[h] += rest.basis[j*H + h]*b[j];
+      multiply(R, H, d.data(), c.data(), -sign);
+    }
+    auto normal = [](const Vec& value, double log_variance) {
+      return -0.5*(static_cast<double>(value.size())*log_variance +
+                   std::inner_product(value.begin(), value.end(), value.begin(), 0.0)*std::exp(-log_variance));
+    };
+    // log density with B minus without B
+    change += log_odds(pair.gates[B], chain) + normal(with, in[A]) + normal(c, in[B]) - normal(without, out[A]) - proposal;
+    const double prior = pair_prior(pair, at, state, chain), next = pair_prior(pair, to, state, chain);
+    if (next == -inf) return;
+    double ratio = (on ? -change : change) + next - prior - view.logLikelihood(chain);
+    std::copy(state.y.begin(), state.y.end(), state.x.begin());
+    const Vec& kept = on ? without : with;
+    for (std::size_t g = 0; g < G; ++g) state.z[A][g] = kept[g]*std::exp(-0.5*to[A]);
+    for (std::size_t h = 0; h < H; ++h) state.z[B][h] = on ? rng.normal() : c[h]*std::exp(-0.5*to[B]);
+    state.x[state.gate_at[B]] = !on;
+    view.setValue(state.x, chain);
+    ratio += view.logLikelihood(chain);
+    if (!(std::log(rng.uniform()) < ratio)) view.setValue(old, chain);
+  }
+
+  // The variance of an integrated component against that of a sampled effect,
+  // whose values follow their normal distribution in the working model
+  void trade(const Trade& own, unsigned int chain, RNG& rng, double& width, bool adapt) {
+    const EffectBlock& block = plan_.blocks[own.block];
+    const GraphView& view = *own.view;
+    const std::size_t S = plan_.scale.shares.size(), G = block.groups;
+    const double sd = block.loading.read_scalar(chain);
+    if (!(sd > 0.0)) return;
+    Vec x(view.length()), v, y(1 + S), e, p, base, u(G);
+    view.getValue(x, chain);
+    double* z = &x[1 + S];
+    leaf_variances(plan_.scale, x.data(), v);
+    bool in = !own.gate || x.back() == 1.0;
+    double at[2] = {std::log(v[block.leaf]), std::log(v[own.leaf])};
+    if (std::abs(sd - std::exp(0.5*at[0])) > 1e-6*sd) throw std::runtime_error("The variances of a joint move do not match the model");
+    read_working(chain, base, p);
+    for (std::size_t g = 0; g < G; ++g) u[g] = block.group_factor[g]*sd*z[g];
+    for (std::size_t i = 0; i < base.size(); ++i) base[i] += block.design[i]*u[block.rows[i]];
+    // The effects stay at the same standardized values q of their normal
+    // distribution in the working model, which has precisions P and means E.
+    Vec P(G), E(G), q(G);
+    auto moments = [&](const double* logs) {
+      plan_.precision.read(chain, p);
+      std::fill(P.begin(), P.end(), 0.0);
+      std::fill(E.begin(), E.end(), 0.0);
+      for (std::size_t i = 0; i < base.size(); ++i) {
+        P[block.rows[i]] += p[i]*block.design[i]*block.design[i];
+        E[block.rows[i]] += p[i]*block.design[i]*base[i];
+      }
+      for (std::size_t g = 0; g < G; ++g) if (block.group_factor[g] != 0.0) {
+        P[g] += std::exp(-logs[0])/(block.group_factor[g]*block.group_factor[g]);
+        E[g] /= P[g];
+      }
+    };
+    moments(at);
+    for (std::size_t g = 0; g < G; ++g) q[g] = (u[g] - E[g])*std::sqrt(P[g]);
+    // Log density of the variances and q. The graph holds this state afterwards.
+    auto density = [&](const double* logs, bool open) {
+      v[block.leaf] = std::exp(logs[0]);
+      v[own.leaf] = std::exp(logs[1]);
+      double out = tree_position(plan_.scale, v, y);
+      if (out == -inf) return -inf;
+      out += logs[0] + logs[1] + prior_density(plan_.scale.root, y[0], chain);
+      for (std::size_t s = 0; s < S; ++s) out += prior_density(plan_.scale.shares[s], y[1 + s], chain);
+      if (out == -inf) return -inf;
+      if (own.gate) {
+        x.back() = open;
+        if (open) out += log_odds(own.gate, chain);
+      }
+      std::copy(y.begin(), y.end(), x.begin());
+      view.setValue(x, chain);
+      moments(logs);
+      const double r = std::exp(0.5*logs[0]);
+      for (std::size_t g = 0; g < G; ++g) if (block.group_factor[g] != 0.0) {
+        u[g] = E[g] + q[g]/std::sqrt(P[g]);
+        z[g] = u[g]/(block.group_factor[g]*r);
+        out -= 0.5*z[g]*z[g] + 0.5*logs[0] + 0.5*std::log(P[g]);
+      }
+      view.setValue(x, chain);
+      out += view.logLikelihood(chain);
+      return std::isnan(out) ? -inf : out;
+    };
+    Vec kept = x;
+    double current = density(at, in), to[2];
+    auto move = [&](bool open) {
+      const double proposed = std::isfinite(current) ? density(to, open) : -inf;
+      const bool accept = std::log(rng.uniform()) < proposed - current;
+      if (accept) {
+        std::copy(to, to + 2, at);
+        in = open;
+        current = proposed;
+        kept = x;
+      }
+      return accept;
+    };
+    if (own.gate && own.free) {
+      const double part = at[0] - std::log(std::exp(at[0]) + std::exp(at[1])), shift = in ? -part : part;
+      to[0] = at[0] + shift;
+      to[1] = at[1] + shift;
+      move(!in);
+    }
+    if (in) {
+      const double total = std::log(std::exp(at[0]) + std::exp(at[1])), logit = at[0] - at[1] + width*rng.normal();
+      to[0] = total - std::log1p(std::exp(-logit));
+      to[1] = total - std::log1p(std::exp(logit));
+      const bool accept = move(in);
+      if (adapt) width *= std::exp((accept - 0.4)/std::sqrt(static_cast<double>(steps_[chain])));
+    }
+    view.setValue(kept, chain);
   }
 
   void redraw(const GraphView& view, unsigned int chain, RNG& rng) const {
@@ -660,6 +908,8 @@ public:
       throw std::runtime_error("Joint moves need continuous scalar parameters");
     }
     if (plan_.scale.root) check_root(plan_.scale.root, nchain);
+    plan_.mean.validate_informative(graph);
+    plan_.precision.validate_informative(graph);
     for (const StochasticNode* node : plan_.gates) need_independent(node);
     // Without all its nodes in the graph of the data, a move is left out.
     auto view = [&](const std::vector<StochasticNode*>& nodes) -> std::unique_ptr<GraphView> {
@@ -703,6 +953,30 @@ public:
       }
       pair_views_.push_back(view(nodes));
     }
+    if (!plan_.y.empty()) for (std::size_t b = 0; b < plan_.blocks.size(); ++b) {
+      const EffectBlock& block = plan_.blocks[b];
+      if (block.size != 1 || block.leaf < 0 || block.group_factor.empty()) continue;
+      for (int m = 0; m < static_cast<int>(plan_.scale.leaves); ++m) {
+        if (std::any_of(plan_.blocks.begin(), plan_.blocks.end(), [&](const EffectBlock& other) { return other.leaf == m; })) continue;
+        Trade own;
+        own.block = b;
+        own.leaf = m;
+        std::vector<StochasticNode*> nodes{plan_.scale.root};
+        nodes.insert(nodes.end(), plan_.scale.shares.begin(), plan_.scale.shares.end());
+        nodes.insert(nodes.end(), block.innovations.begin(), block.innovations.end());
+        if (!plan_.leaf_gates.empty()) {
+          own.gate = plan_.leaf_gates[m];
+          own.free = plan_.leaf_free[m] == 1;
+          nodes.push_back(own.gate);
+        }
+        own.view = view(nodes);
+        if (own.view) trades_.push_back(std::move(own));
+      }
+    }
+    if (!plan_.y.empty()) for (std::size_t k = 0; k < plan_.pairs.size(); ++k) for (int side = 0; side < 2; ++side) {
+      if (pair_views_[k] && plan_.pairs[k].rest[side].known && plan_.pairs[k].free[side]) replacements_.emplace_back(k, side);
+    }
+    trade_widths_.assign(nchain, Vec(trades_.size(), 1.0));
     for (unsigned int c = 0; c < nchain; ++c) {
       widths_.emplace_back();
       checks_.emplace_back(plan_.blocks.size() + plan_.pairs.size() + 1, 0);
@@ -736,6 +1010,15 @@ public:
       const EffectPair& pair = plan_.pairs[k];
       const auto move = pair.same ? &EffectMoves::exchange : &EffectMoves::transfer;
       run(pair_views_[k].get(), [&] { (this->*move)(pair, *pair_views_[k], chain, rng, pair_widths_[chain][k], adapt); });
+    }
+    // These evaluate the likelihood, so an update makes only one of them.
+    const std::size_t turn = steps_[chain]/2;
+    if (!replacements_.empty() && (trades_.empty() || steps_[chain] % 2)) {
+      const auto& own = replacements_[turn % replacements_.size()];
+      replace(plan_.pairs[own.first], own.second, *pair_views_[own.first], chain, rng);
+    } else if (!trades_.empty()) {
+      const std::size_t k = turn % trades_.size();
+      trade(trades_[k], chain, rng, trade_widths_[chain][k], adapt);
     }
     checked = checks_[chain].back()++ < 20;
     run(tree_view_.get(), [&] { redraw(*tree_view_, chain, rng); });

@@ -527,6 +527,9 @@ struct EffectBlock {
   NodeRef factor;
   std::vector<std::vector<int>> observed;         // coefficients in the data of each group
   int leaf = -1;                                  // its variance in the tree of shares
+  std::vector<int> rows;                          // group of every estimate
+  std::vector<double> design;                     // of one coefficient, by estimate
+  std::vector<double> group_factor;               // of independent groups, or empty
   std::vector<Unit> units;
 };
 
@@ -540,6 +543,16 @@ struct EffectPair {
   bool free[2] = {false, false};                        // the gate can switch
   bool same = true;
   std::vector<double> left, size, right;                // U, D and V by column
+  // An orthonormal basis of the innovations that no shift reaches, and the
+  // effects of the groups that it stands for, by column. Columns of different
+  // parts have no group in common.
+  struct Rest {
+    bool known = false;
+    std::vector<double> basis, effect;
+    std::vector<std::size_t> first;                     // column of its part, by column
+    std::vector<std::vector<std::size_t>> groups;       // of its part, by column
+  };
+  Rest rest[2];
 };
 
 // Joint moves of fixed effects, variances and random effects
@@ -548,6 +561,11 @@ struct EffectPlanData {
   std::vector<jags::StochasticNode*> gates;
   VarianceTree scale;
   std::vector<jags::StochasticNode*> leaf_gates;  // by leaf, or empty
+  std::vector<int> leaf_free;                     // the gate can switch
+  // A normal approximation of the likelihood for proposals: estimates, their
+  // means and their precisions. Empty without one.
+  std::vector<double> y;
+  NodeRef mean, precision;
   std::vector<EffectBlock> blocks;
   std::vector<EffectPair> pairs;
 };
