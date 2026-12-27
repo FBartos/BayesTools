@@ -100,6 +100,25 @@ test_that("inverse sampling is reproducible and respects upper-tail truncation",
   expect_identical(bt_rng(x, 0), numeric())
 })
 
+test_that("quantiles next to a truncation bound do not round past it", {
+  p <- c(10^-(1:20), stats::ppoints(100L), 1 - 10^-seq(1, 15.5, length.out = 2000L))
+  laws <- list(prior("gamma", list(.5, 1), list(0, 1)), prior("normal", list(0, .5), list(-.3, .9)),
+               prior("t", list(.2, .75, 2), list(0, .5)), prior("t", list(-2, 1, 3), list(0, .1)),
+               prior("normal", list(-1.81, 1.63), list(0, Inf)), prior("normal", list(2e4, 1e4), list(-1e3, 0)))
+  for (law in laws) {
+    x <- bt_quantile(law, p)
+    expect_true(all(x >= law$lower & x <= law$upper))
+    middle <- p > 1e-3 & p < .999
+    expect_equal(bt_cdf(law, x[middle]), p[middle], tolerance = 1e-10)
+  }
+  # A quantile that is really outside is still refused
+  shifted <- function(p, mean, sd, lower.tail, log.p) stats::qnorm(p, mean, sd, lower.tail, log.p) - 1e-6
+  registry <- .law_registry
+  registry$normal$q <- shifted
+  testthat::local_mocked_bindings(.law_registry = registry)
+  expect_error(bt_quantile(laws[[5L]], 1e-10), "cannot be represented", class = "BayesTools_invalid_law")
+})
+
 test_that("invalid inputs and modified laws fail before evaluation", {
   expect_error(prior("other", list()), class = "BayesTools_law_error")
   expect_error(prior("normal", list(sd = 1, sd = 2)), class = "BayesTools_invalid_law")
