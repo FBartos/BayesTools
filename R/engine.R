@@ -210,6 +210,7 @@
   separate <- threads > 1L || identical(unname(Sys.info()["sysname"]), "Darwin")
   silent <- silent || threads > 1L
   groups <- if (separate) as.list(seq_along(initial)) else list(seq_along(initial))
+  sampler_plan <- .decompose_pairs(sampler_plan)
   sessions <- list()
   on.exit(for (session in sessions) .Call(C_bt_jags_close, session$handle), add = TRUE)
 

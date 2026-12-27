@@ -527,7 +527,32 @@ struct EffectBlock {
   NodeRef factor;
   std::vector<std::vector<int>> observed;         // coefficients in the data of each group
   int leaf = -1;                                  // its variance in the tree of shares
+  std::vector<int> rows;                          // group of every estimate
+  std::vector<double> design;                     // of one coefficient, by estimate
+  std::vector<double> group_factor;               // of independent groups, or empty
   std::vector<Unit> units;
+};
+
+// Two effects with innovations z and w and SDs r and s. Of the same groups:
+// independent pairs, in which U'z and V'w add up to r*U'z + s*D*V'w. Of other
+// groups: r*z + U*d and s*w - V*d leave the data unchanged for every d, with
+// U'U = I and V'V = D.
+struct EffectPair {
+  std::size_t blocks[2] = {0, 0};
+  jags::StochasticNode* gates[2] = {nullptr, nullptr};  // null: always included
+  bool free[2] = {false, false};                        // the gate can switch
+  bool same = true;
+  std::vector<double> left, size, right;                // U, D and V by column
+  // The innovations that no shift reaches. For independent groups they are
+  // orthogonal to 'along' in every set of groups. For correlated groups, they
+  // have the orthonormal 'basis', which stands for the effects 'effect'.
+  struct Rest {
+    std::vector<double> along;
+    std::vector<int> set;
+    std::vector<double> basis, effect;
+    bool known() const { return !along.empty() || !basis.empty(); }
+  };
+  Rest rest[2];
 };
 
 // Joint moves of fixed effects, variances and random effects
@@ -535,7 +560,14 @@ struct EffectPlanData {
   std::vector<jags::StochasticNode*> coefficients;
   std::vector<jags::StochasticNode*> gates;
   VarianceTree scale;
+  std::vector<jags::StochasticNode*> leaf_gates;  // by leaf, or empty
+  std::vector<int> leaf_free;                     // the gate can switch
+  // A normal approximation of the likelihood for proposals: estimates, their
+  // means and their precisions. Empty without one.
+  std::vector<double> y;
+  NodeRef mean, precision;
   std::vector<EffectBlock> blocks;
+  std::vector<EffectPair> pairs;
 };
 
 struct ResolvedPlan {
