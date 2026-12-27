@@ -40,7 +40,7 @@ bt_model_add_monitors(model, monitors)
 bt_drop_module_cache(fit)
 
 bt_refit(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL,
-    worker_output = "", module_control = NULL)
+    module_control = NULL)
 
 bt_formula_at(fit, newdata = NULL, coefficients = NULL)
 
@@ -54,8 +54,7 @@ bt_record(type, fields)
 }
 \arguments{
 \item{silent}{Suppress compilation messages. A null value retains the previous setting.}
-\item{worker_output}{Optional log file in an existing directory for parallel worker output. The empty string disables capture.}
-\item{module_control}{Optional list with functions \code{begin(previous, config, workers)} and \code{end(config)} and a configuration named \code{config}. The first function installs process-local acceleration data before model compilation. The second may return serializable cache data for the next run. Supply the hooks again when extending. They must leave the target distribution unchanged.}
+\item{module_control}{Optional list with functions \code{begin(previous, config)} and \code{end(config)} and a configuration named \code{config}. The first function installs acceleration data before model compilation. The second may return serializable cache data for the next run. Supply the hooks again when extending. They must leave the target distribution unchanged.}
 \item{samplers}{Optional named list. Use \code{gates = TRUE} to refresh inactive priors and \code{blocks = TRUE} for directional slice sampling of grouped normal coefficients. A character vector \code{probabilities} requests exact Bernoulli transition probabilities by group. Supply \code{orbit} from \code{\link{bt_r2_orbit}} for a declared variance budget, or \code{gaussian} from \code{\link{bt_gaussian_sampler}} for a reduced Gaussian or binomial likelihood. Orders and groups are fixed at compilation.}
 \item{law}{Scalar prior law. The proposal scale is its interquartile range divided by that of a standard normal, or \code{NULL} for a fixed or indirect binding.}
 \item{sites}{Domain compiler records for the stochastic nodes claimed by each sampler group. Prefer the \code{samplers} argument of \code{bt_fit()} for ordinary use.}
@@ -66,7 +65,7 @@ bt_record(type, fields)
 \item{grid, rules, min_acceptance}{Three proposal grid steps, the surrogate rule limit and the minimum per-direction adaptation acceptance.}
 \item{clear}{Reset the process counters for proposal corrections. The count pair gives proposed and accepted transitions.}
 \item{discard_previous}{If true, treat all earlier draws as warm-up. Continue from their terminal states and keep only the new draws.}
-\item{cores}{Number of worker processes for independent chains. One runs sequentially.}
+\item{cores}{Number of threads that run the chains. It does not change the draws, except for rounding. Chains with samplers of the \code{glm} module of JAGS run one after another.}
 \item{component_scales}{Alternative to a common \code{scale}. Named list
 of descriptions for separate standard deviation predictors. Each description
 supplies \code{id} for the nonnegative baseline prior coordinate,

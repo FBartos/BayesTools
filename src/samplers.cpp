@@ -65,7 +65,7 @@ ViewPlan build_view_plan(const GraphView* gv) {
       int32_t expected_n_parents = 0;
       bool is_active = false;
       {
-        std::lock_guard<std::mutex> lock(entry->call_mtx);
+        std::shared_lock<std::shared_mutex> lock(entry->call_mtx);
         is_active = entry->active && entry->hook.evaluate_proposal != nullptr;
         expected_n_parents = entry->hook.expected_n_parents;
       }
@@ -101,7 +101,7 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
       sum += cp.child->logDensity(chain, jags::PDF_LIKELIHOOD);
       continue;
     }
-    std::unique_lock<std::mutex> hlock(cp.hook_entry->call_mtx);
+    std::shared_lock<std::shared_mutex> hlock(cp.hook_entry->call_mtx);
     if (!cp.hook_entry->active || !cp.hook_entry->hook.evaluate_proposal) {
       hlock.unlock();
       sum += cp.child->logDensity(chain, jags::PDF_LIKELIHOOD);

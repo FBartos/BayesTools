@@ -262,10 +262,10 @@ bt_fit <- function(model, ..., samplers = NULL) {
 }
 
 bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL,
-                     worker_output = "", module_control = NULL) {
+                     module_control = NULL) {
   .require_fit(fit)
   execution <- bt_extend(fit$execution, sample, adapt, cores, discard_previous, silent,
-                         worker_output, module_control)
+                         module_control)
   .bind_fit(fit$model, execution, fit$generation + 1L)
 }
 

@@ -32,21 +32,53 @@
 #include <Rinternals.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <climits>
 #include <cmath>
+#include <condition_variable>
+#include <csetjmp>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
 namespace {
 
 using Table = std::map<std::string, jags::SArray>;
+
+// JAGS for Windows contains a BLAS that starts OpenMP threads for matrices of
+// about 64 rows and more, which is much slower than one thread. Its setting
+// belongs to the calling thread.
+class OneBlasThread {
+public:
+  OneBlasThread() {
+#ifdef _WIN32
+    const std::string dll_name = "libjags-" + std::to_string(JAGS_MAJOR) + ".dll";
+    if (HMODULE dll = GetModuleHandleA(dll_name.c_str())) {
+      const auto get = reinterpret_cast<int (*)()>(reinterpret_cast<void*>(GetProcAddress(dll, "omp_get_max_threads")));
+      set_ = reinterpret_cast<void (*)(int)>(reinterpret_cast<void*>(GetProcAddress(dll, "omp_set_num_threads")));
+      if (get && set_) {
+        before_ = get();
+        set_(1);
+      }
+    }
+#endif
+  }
+  ~OneBlasThread() { if (before_) set_(before_); }
+  OneBlasThread(const OneBlasThread&) = delete;
+  OneBlasThread& operator=(const OneBlasThread&) = delete;
+private:
+  void (*set_)(int) = nullptr;
+  int before_ = 0;
+};
 
 SEXP session_tag() { return Rf_install("BayesTools_jags5_session"); }
 
@@ -1089,11 +1121,15 @@ SEXP serialize_reports(const std::vector<bt::RecordPtr>& records, int sample_ste
 
 }  // namespace
 
+// The functions below return the message when JAGS fails, so that R can tell its
+// failures from interrupts and time limits, which arrive as errors.
+
 extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, SEXP sampler_plan) {
   char problem[2048] = {};
   SEXP out = R_NilValue;
   int n_prot = 0;
   try {
+    const OneBlasThread blas;
     // Verify loaded JAGS runtime major.minor matches compiled SDK (allows binary-compatible patch updates).
     const char* rt_ptr = jags_version();
     const std::string runtime_ver = rt_ptr ? std::string(rt_ptr) : std::string();
@@ -1217,15 +1253,21 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
 
     sess->adapting = sess->console->isAdapting();
     const std::string compile_out = sess->out.str();
+    // The samplers of the glm module share one workspace between models
+    std::vector<std::vector<std::string>> samplers;
+    need(sess->console->dumpSamplers(samplers), "dumpSamplers");
+    const bool shared = std::any_of(samplers.begin(), samplers.end(), [](const std::vector<std::string>& row) {
+      return !row.empty() && row[0].rfind("glm::", 0) == 0;
+    });
     SEXP ptr = PROTECT(R_MakeExternalPtr(sess.get(), session_tag(), R_NilValue));
     ++n_prot;
     R_RegisterCFinalizerEx(ptr, release_jags_session, TRUE);
     const bool adapting_flag = sess->adapting;
     sess.release();
 
-    out = PROTECT(Rf_allocVector(VECSXP, 3));
+    out = PROTECT(Rf_allocVector(VECSXP, 4));
     ++n_prot;
-    SEXP onames = PROTECT(Rf_allocVector(STRSXP, 3));
+    SEXP onames = PROTECT(Rf_allocVector(STRSXP, 4));
     ++n_prot;
     SET_VECTOR_ELT(out, 0, ptr);
     SET_STRING_ELT(onames, 0, Rf_mkChar("handle"));
@@ -1233,6 +1275,8 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
     SET_STRING_ELT(onames, 1, Rf_mkChar("adapting"));
     SET_VECTOR_ELT(out, 2, Rf_mkString(compile_out.c_str()));
     SET_STRING_ELT(onames, 2, Rf_mkChar("output"));
+    SET_VECTOR_ELT(out, 3, Rf_ScalarLogical(shared));
+    SET_STRING_ELT(onames, 3, Rf_mkChar("shared"));
     Rf_setAttrib(out, R_NamesSymbol, onames);
   } catch (const std::exception& e) {
     std::snprintf(problem, sizeof(problem), "%s", e.what());
@@ -1240,31 +1284,110 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
     std::snprintf(problem, sizeof(problem), "Failed to open JAGS console session");
   }
   UNPROTECT(n_prot);
-  if (problem[0]) Rf_error("%s", problem);
+  if (problem[0]) return Rf_mkString(problem);
   return out;
 }
 
-extern "C" SEXP bt_jags_update(SEXP handle, SEXP n_iter) {
-  JagsSession* sess = require_session(handle);
+namespace {
+
+// Whether the user, a time limit or a handler interrupts the computation. The
+// caller stops its threads and then continues with R_ContinueUnwind(token).
+bool interrupted(SEXP token) {
+  std::jmp_buf jump;
+  if (setjmp(jump)) return true;
+  R_UnwindProtect([](void*) -> SEXP { R_CheckUserInterrupt(); return R_NilValue; }, nullptr,
+                  [](void* target, Rboolean jumping) {
+                    if (jumping) std::longjmp(*static_cast<std::jmp_buf*>(target), 1);
+                  }, &jump, token);
+  return false;
+}
+
+// Iterate a session until n iterations are done or 'stop' is set. An empty
+// string reports success. Uses no part of R, so it can run in any thread.
+std::string iterate(JagsSession& sess, unsigned int n, const std::atomic<bool>* stop) {
+  try {
+    const OneBlasThread blas;
+    sess.err.str("");
+    sess.err.clear();
+    // One iteration at a time lets another thread stop slow models
+    const unsigned int step = stop ? 1U : n;
+    for (unsigned int done = 0; done < n && !(stop && stop->load(std::memory_order_relaxed)); done += step) {
+      if (sess.console->update(step)) continue;
+      std::string msg = sess.err.str();
+      while (!msg.empty() && (msg.back() == '\n' || msg.back() == '\r')) msg.pop_back();
+      return msg.empty() ? "JAGS update failed" : msg;
+    }
+    return "";
+  } catch (const std::exception& e) {
+    return e.what();
+  } catch (...) {
+    return "JAGS update failed";
+  }
+}
+
+}  // namespace
+
+// Iterate the sessions, each in one of 'threads' threads.
+extern "C" SEXP bt_jags_update(SEXP handles, SEXP n_iter, SEXP n_threads) {
+  if (TYPEOF(handles) != VECSXP || !XLENGTH(handles)) Rf_error("Supply a list of JAGS sessions.");
+  const std::size_t count = static_cast<std::size_t>(XLENGTH(handles));
+  for (std::size_t i = 0; i < count; ++i) require_session(VECTOR_ELT(handles, static_cast<R_xlen_t>(i)));
   char problem[2048] = {};
+  SEXP token = PROTECT(R_MakeUnwindCont());
+  bool unwind = false;
   try {
     const int n = require_int(n_iter, "n_iter");
     if (n < 0) throw std::runtime_error("Negative update iterations");
-    if (n > 0) {
-      sess->err.str("");
-      sess->err.clear();
-      if (!sess->console->update(static_cast<unsigned int>(n))) {
-        std::string msg = sess->err.str();
-        while (!msg.empty() && (msg.back() == '\n' || msg.back() == '\r')) msg.pop_back();
-        throw std::runtime_error(msg.empty() ? "JAGS update failed" : msg);
+    const std::size_t threads = std::min(count, static_cast<std::size_t>(std::max(1, require_int(n_threads, "threads"))));
+    std::vector<JagsSession*> sessions;
+    for (std::size_t i = 0; i < count; ++i) sessions.push_back(require_session(VECTOR_ELT(handles, static_cast<R_xlen_t>(i))));
+    std::string failure;
+    if (threads == 1) {
+      for (std::size_t i = 0; i < count && failure.empty(); ++i) failure = iterate(*sessions[i], static_cast<unsigned int>(n), nullptr);
+    } else if (n > 0) {
+      std::atomic<bool> stop{false};
+      std::atomic<std::size_t> next{0};
+      std::mutex guard;
+      std::condition_variable changed;
+      std::size_t active = threads;
+      const auto work = [&] {
+        for (std::size_t i = next++; i < count; i = next++) {
+          std::string found = iterate(*sessions[i], static_cast<unsigned int>(n), &stop);
+          if (found.empty()) continue;
+          const std::lock_guard<std::mutex> lock(guard);
+          if (failure.empty()) failure = std::move(found);
+          stop = true;
+        }
+        const std::lock_guard<std::mutex> lock(guard);
+        --active;
+        changed.notify_one();
+      };
+      std::vector<std::thread> pool;
+      pool.reserve(threads);
+      try {
+        for (std::size_t k = 0; k < threads; ++k) pool.emplace_back(work);
+      } catch (...) {
+        stop = true;
+        for (auto& thread : pool) thread.join();
+        throw;
       }
+      for (std::unique_lock<std::mutex> lock(guard); active > 0;) {
+        if (changed.wait_for(lock, std::chrono::milliseconds(100), [&] { return active == 0; })) break;
+        lock.unlock();
+        if (!unwind && interrupted(token)) stop = unwind = true;
+        lock.lock();
+      }
+      for (auto& thread : pool) thread.join();
     }
+    if (!unwind && !failure.empty()) throw std::runtime_error(failure);
   } catch (const std::exception& e) {
     std::snprintf(problem, sizeof(problem), "%s", e.what());
   } catch (...) {
     std::snprintf(problem, sizeof(problem), "JAGS update failed");
   }
-  if (problem[0]) Rf_error("%s", problem);
+  if (unwind) R_ContinueUnwind(token);
+  UNPROTECT(1);
+  if (problem[0]) return Rf_mkString(problem);
   return R_NilValue;
 }
 
@@ -1295,7 +1418,7 @@ extern "C" SEXP bt_jags_adapt_finish(SEXP handle) {
   } catch (...) {
     std::snprintf(problem, sizeof(problem), "JAGS adaptation finalization failed");
   }
-  if (problem[0]) Rf_error("%s", problem);
+  if (problem[0]) return Rf_mkString(problem);
   return Rf_ScalarLogical(adapted);
 }
 
@@ -1342,7 +1465,7 @@ extern "C" SEXP bt_jags_set_monitors(SEXP handle, SEXP base_names, SEXP lowers, 
   } catch (...) {
     std::snprintf(problem, sizeof(problem), "Failed to set JAGS monitors");
   }
-  if (problem[0]) Rf_error("%s", problem);
+  if (problem[0]) return Rf_mkString(problem);
   return R_NilValue;
 }
 
@@ -1433,7 +1556,7 @@ extern "C" SEXP bt_jags_collect(SEXP handle, SEXP sample_steps_sexp) {
     std::snprintf(problem, sizeof(problem), "Failed to collect JAGS console outputs");
   }
   UNPROTECT(n_prot);
-  if (problem[0]) Rf_error("%s", problem);
+  if (problem[0]) return Rf_mkString(problem);
   return out;
 }
 

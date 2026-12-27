@@ -20,7 +20,7 @@
 #include <vector>
 
 extern "C" SEXP bt_jags_open(SEXP, SEXP, SEXP, SEXP, SEXP);
-extern "C" SEXP bt_jags_update(SEXP, SEXP);
+extern "C" SEXP bt_jags_update(SEXP, SEXP, SEXP);
 extern "C" SEXP bt_jags_adapt_finish(SEXP);
 extern "C" SEXP bt_jags_set_monitors(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_jags_collect(SEXP, SEXP);
@@ -207,7 +207,7 @@ SEXP evaluate_target(SEXP handle, SEXP input) {
 
 const R_CallMethodDef methods[] = {
     {"bt_jags_open", reinterpret_cast<DL_FUNC>(&bt_jags_open), 5},
-    {"bt_jags_update", reinterpret_cast<DL_FUNC>(&bt_jags_update), 2},
+    {"bt_jags_update", reinterpret_cast<DL_FUNC>(&bt_jags_update), 3},
     {"bt_jags_adapt_finish", reinterpret_cast<DL_FUNC>(&bt_jags_adapt_finish), 1},
     {"bt_jags_set_monitors", reinterpret_cast<DL_FUNC>(&bt_jags_set_monitors), 5},
     {"bt_jags_collect", reinterpret_cast<DL_FUNC>(&bt_jags_collect), 2},

@@ -35,14 +35,6 @@ test_that("public BayesTools errors inherit from bt_error", {
   expect_error(bt_reflect_kde(1, 1), class = "bt_error")
 })
 
-test_that("PSOCK worker initializer runs in baseenv before loading BayesTools", {
-  init_fn <- get(".engine_worker_init", envir = asNamespace("BayesTools"), inherits = FALSE)
-  expect_identical(environment(init_fn), baseenv())
-  res <- bt_run("model { theta ~ dnorm(0, 1) }", list(), "theta",
-                chains = 2L, cores = 2L, sample = 10L, adapt = 0L, burnin = 0L, seed = 10L)
-  expect_identical(vapply(res$chains, nrow, integer(1)), c(10L, 10L))
-})
-
 test_that("bt_regression resolves partial nulls jointly with coefficient-keyed priors", {
   d <- data.frame(y = c(0.1, 0.2, -0.1, 0.3), x = 1:4, mu_x = c(2, 1, 3, 2))
   design <- bt_design(~ x + mu_x, d, prefix = "mu")
