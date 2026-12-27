@@ -199,6 +199,57 @@ test_that("models with predictors for two parameters reproduce the posterior", {
   }
 })
 
+test_that("densities of the mean's coefficients integrate rows with their own SDs", {
+  skip_if_not_installed("rjags")
+  case <- rows_case("gaussian", average = TRUE)
+  model <- rows_model(case, case$nulls[case$ids[2L]])
+  fit <- bt_fit(model, chains = 2, sample = 100, burnin = 100, adapt = 200, seed = 2, silent = TRUE,
+                samplers = list(gates = TRUE, gaussian = rows_samplers(case, model)))
+  x <- as.matrix(fit$population)
+  spread <- vapply(seq_len(nrow(x)), function(i) x[i, case$ids[4L]] * case$x + x[i, "tv"] * x[i, sprintf("v%d", seq_len(case$groups))][case$g], case$y)
+  row_sd <- t(spread) - log(colSums(case$weights * exp(2 * spread)) / sum(case$weights)) / 2 + log(x[, "s"])
+  row_sd <- exp(row_sd)
+  loadings <- cbind(x[, "t1"], x[, "rho"] * x[, "t2"], x[, "t2"] * sqrt(1 - x[, "rho"]^2))
+  X <- cbind(1, case$x)
+  # The other coefficient and the group effects are integrated. The slope has
+  # the prior s * Normal(0, 1), or is zero.
+  at <- c(0, .4)
+  parts <- vapply(seq_len(nrow(x)), function(i) {
+    s <- x[i, "s"]
+    L <- matrix(c(loadings[i, 1:2], 0, loadings[i, 3L]), 2)
+    V <- diag(row_sd[i, ]^2 / case$weights) + s^2 * tcrossprod(X %*% L) * outer(case$g, case$g, "==") + 4
+    precision <- sum(case$x * solve(V, case$x)) * s^2 + 1
+    mean <- sum(case$x * solve(V, case$y)) * s / precision
+    odds <- exp(mean^2 * precision / 2) / sqrt(precision)
+    c(odds / (1 + odds), stats::dnorm(at, mean, 1 / sqrt(precision)))
+  }, c(0, 0, 0))
+  weights <- stats::setNames(1, case$ids[2L])
+  multipliers <- stats::setNames(list(1, "s"), case$ids[1:2])
+  own <- bt_gaussian_ordinate(fit, case$rows, weights, at, sd = x[, "s"], loadings = loadings, coefficients = multipliers, row_sd = row_sd)
+  expect_equal(own$values, unname(drop(parts[2:3, ] %*% parts[1L, ])) / sum(parts[1L, ]), tolerance = 1e-8)
+  odds <- bt_gaussian_inclusion(fit, case$rows, sd = x[, "s"], loadings = loadings, coefficients = multipliers, row_sd = row_sd)
+  expect_equal(odds$log_odds, stats::qlogis(mean(parts[1L, ])), tolerance = 1e-8)
+  expect_error(bt_gaussian_ordinate(fit, case$rows, weights, 0, loadings = loadings, coefficients = multipliers), "row_sd", class = "bt_invalid_model")
+})
+
+test_that("the level of the predictor of an SD with an average is free", {
+  skip_if_not_installed("rjags")
+  set.seed(8)
+  data <- data.frame(year = rep(2020:2024, 24), y = stats::rnorm(120) * exp(.25 * (rep(2020:2024, 24) - 2022)))
+  slope <- vapply(c(0, 2022), function(origin) {
+    data$year <- data$year - origin
+    rows <- bt_rows(data$y, "gaussian", list(mu = list(design = bt_design(~ 1, data)), sigma = list(design = bt_design(~ 0 + year, data, prefix = "sigma", scale = FALSE))),
+                    average = TRUE)
+    laws <- stats::setNames(list(prior("normal", list(0, 1)), prior("normal", list(0, 1)), prior("lognormal", list(0, 1))), c(rows$design$ids, "s"))
+    model <- bt_regression(rows$design, character(), list(), laws, gaussian = list(likelihood = rows, scalars = c(average = "s")))
+    fit <- bt_fit(model, chains = 2, sample = 1000, burnin = 200, adapt = 300, seed = 1, silent = TRUE,
+                  samplers = list(gaussian = list(bt_gaussian_sampler(model, stats::setNames(list(1), rows$design$ids[2L]), predictor = "sigma"))))
+    mean(as.matrix(fit$population)[, rows$design$ids[2L]])
+  }, 0)
+  expect_equal(slope[1L], slope[2L], tolerance = 1e-6)
+  expect_gt(slope[1L], .1)
+})
+
 test_that("the graph given the effects has the likelihood", {
   skip_if_not_installed("rjags")
   for (family in c("student", "gaussian")) {

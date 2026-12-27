@@ -11,7 +11,7 @@
 \title{Compile an R-squared budget}
 \usage{
 bt_r2_budget(program, r2, design, terms = numeric(), blocks = list(),
-  weights = NULL, prefix = NULL, before = 0L)
+  weights = NULL, prefix = NULL, before = if (is.null(prefix)) 0L)
 
 bt_r2_coefficients(program, budget, term, scale = 1)
 
@@ -49,7 +49,7 @@ coefficients of one term, named by the design.}
 \item{prefix}{the name of the parameter whose linear predictor the budget
 belongs to, for all predictors of \code{\link{bt_rows}()} but the first one.}
 \item{before}{the number of coefficients in the designs of the preceding
-predictors.}
+predictors. A budget with a \code{prefix} has to state it.}
 \item{gates}{the gates of the formula of the budget, by default all gates of the model.
 A \code{dilution} needs all of them in the budget.}
 \item{weight}{optional function of further log weights of the configurations, as in

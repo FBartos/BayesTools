@@ -25,14 +25,17 @@
 # of them. 'prefix' is then the name of the parameter, which starts the names
 # of all quantities and gates of the budget, and 'before' the number of
 # coefficients of the preceding predictors.
-bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list(), weights = NULL, prefix = NULL, before = 0L) {
+bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list(), weights = NULL, prefix = NULL,
+                         before = if (is.null(prefix)) 0L) {
   if (!inherits(program, "bt_program") || !inherits(r2, "bt_r2")) .r2_stop("Supply a program and a bt_r2() declaration.")
   if (!is.numeric(terms) || (length(terms) && !.valid_ids(names(terms))) || anyNA(terms) || any(terms < 0 | terms > 1) ||
       !all(names(terms)[terms > 0] %in% design$terms)) {
     .r2_stop("State the inclusion probability of each term of the design.")
   }
   if (!is.null(prefix) && (length(prefix) != 1L || !.valid_ids(prefix))) .r2_stop("Use the name of one parameter as the prefix of a budget.")
-  if (!.draw_integer(before, 0L)) .r2_stop("Supply the number of coefficients before those of the budget.")
+  if (is.null(before) || !.draw_integer(before, 0L)) {
+    .r2_stop("State in 'before' the number of coefficients of the predictors before that of the budget, 0 for the first one.")
+  }
   named_by <- function(x) if (is.null(prefix) || !length(x)) x else paste0(prefix, "_", x)
   weights <- .r2_weights(weights, nrow(design$matrix))
   sizes <- if (is.list(blocks)) lapply(blocks, function(x) if (is.numeric(x)) x else stats::setNames(rep(1, length(x)), x))
@@ -408,7 +411,7 @@ bt_r2_draws <- function(budget, values, events) {
     out
   }
   by_name <- function(terms, value) {
-    matrix(unlist(lapply(terms, value)), nrow(states), length(terms), dimnames = list(NULL, terms))
+    matrix(as.numeric(unlist(lapply(terms, value))), nrow(states), length(terms), dimnames = list(NULL, terms))
   }
   sums <- function(terms, index = TRUE) {
     by_name(terms, function(term) rowSums(variance[, index & leaves$term == term, drop = FALSE]))
@@ -480,6 +483,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   marked <- function(law) structure(law, breaks = breaks)
   ids <- intersect(c(table$id, budget$total), names(model$gates))
   joint <- Filter(function(prior) any(ids %in% prior$gates), .gate_priors(model))
+  if (length(joint) > 1L) .r2_unavailable("The gates of a budget need one joint prior.")
   joint <- if (length(joint)) joint[[1L]]
   if (is.null(joint) && length(ids)) joint <- bt_gate_prior(model$inclusion[ids], total = if (budget$total %in% ids) budget$total)
   realized <- quantity == "r2" && !budget$redistribute

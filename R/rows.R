@@ -126,7 +126,8 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
   response <- .row_response(y, family, size)
   if (!.law_scalar(max_work) && !identical(max_work, Inf)) .model_stop("Supply one bound for 'max_work'.")
   designs <- lapply(predictors, function(own) if (is.list(own)) own$design)
-  predictors <- lapply(predictors, function(own) {
+  predictors <- lapply(stats::setNames(nm = names(predictors)), function(name) {
+    own <- predictors[[name]]
     if (!is.list(own) || !all(names(own) %in% c("design", "offset", "random"))) {
       .model_stop("Describe a predictor by its 'design', 'offset' and 'random' terms.")
     }
@@ -135,6 +136,9 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
     if (nrow(own$design$matrix) != n) .model_stop("Every design needs one row per observation.")
     X <- unname(own$design$matrix)
     storage.mode(X) <- "double"
+    # The level of the predictor of an SD with an average is free. Centered
+    # columns keep it representable, such as for calendar years.
+    if (average && name == "sigma") X <- sweep(X, 2L, colMeans(X))
     random <- .gaussian_random(if (is.null(own$random)) list() else own$random, n)
     # The Gaussian form of the rows changes with the other parameters. Only
     # the design matters here, and for an average SD the response as well.

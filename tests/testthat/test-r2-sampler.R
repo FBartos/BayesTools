@@ -54,6 +54,28 @@ test_that("the compiled budget joins the sampler", {
   }
 })
 
+test_that("a budget has a stated place and one joint prior and can be empty", {
+  set.seed(5)
+  d <- data.frame(x = stats::rnorm(20), z = stats::rnorm(20), u = stats::rnorm(20), v = stats::rnorm(20))
+  design <- bt_design(~ x + z + u + v, d)
+  half <- c(x = .5, z = .5, u = .5, v = .5)
+  expect_error(bt_r2_budget(bt_program(), bt_r2(), design, half, prefix = "sigma"), "'before'", class = "BayesTools_r2_error")
+  p <- bt_program()
+  budget <- bt_r2_budget(p, bt_r2(inclusion = .5), design, half)
+  p$primitive("intercept", prior("point", list(0)))
+  beta <- c(p$define("coefficient1"), vapply(names(half), function(term) bt_r2_coefficients(p, budget, term), ""))
+  model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gate_prior = list(bt_gate_prior(half[1:2]), bt_gate_prior(half[3:4])),
+                         gaussian = list(likelihood = bt_gaussian(design, d$x), coefficients = beta, sd = "1"))
+  expect_error(bt_r2_law(model, budget), "one joint prior", class = "BayesTools_r2_unavailable")
+
+  p <- bt_program()
+  budget <- bt_r2_budget(p, bt_r2(inclusion = 0), design, 0 * half)
+  values <- list2env(stats::setNames(rep(list(c(.1, .2)), 4L), budget$leaves$amount))
+  empty <- bt_r2_draws(budget, values, matrix(TRUE, 2L, 0L))
+  expect_identical(empty$total, c(0, 0))
+  expect_identical(dim(empty$shares), c(2L, 0L))
+})
+
 test_that("two predictors have a budget and a joint prior of their gates each", {
   # The mean has a shared inclusion rate, and the SD a dilution prior.
   set.seed(6)
