@@ -411,7 +411,7 @@ bt_r2_draws <- function(budget, values, events) {
     out
   }
   by_name <- function(terms, value) {
-    matrix(as.numeric(unlist(lapply(terms, value))), nrow(states), length(terms), dimnames = list(NULL, terms))
+    matrix(unlist(c(list(logical()), lapply(terms, value))), nrow(states), length(terms), dimnames = list(NULL, terms))
   }
   sums <- function(terms, index = TRUE) {
     by_name(terms, function(term) rowSums(variance[, index & leaves$term == term, drop = FALSE]))
@@ -483,8 +483,9 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   marked <- function(law) structure(law, breaks = breaks)
   ids <- intersect(c(table$id, budget$total), names(model$gates))
   joint <- Filter(function(prior) any(ids %in% prior$gates), .gate_priors(model))
-  if (length(joint) > 1L) .r2_unavailable("The gates of a budget need one joint prior.")
   joint <- if (length(joint)) joint[[1L]]
+  gated <- intersect(c(table$id[table$probability > 0 & table$probability < 1], budget$total), names(model$gates))
+  if (!is.null(joint) && !all(gated %in% joint$gates)) .r2_unavailable("The gates of a budget need one joint prior.")
   if (is.null(joint) && length(ids)) joint <- bt_gate_prior(model$inclusion[ids], total = if (budget$total %in% ids) budget$total)
   realized <- quantity == "r2" && !budget$redistribute
   unit <- unique(table$unit[leaves])

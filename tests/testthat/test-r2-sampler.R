@@ -64,9 +64,11 @@ test_that("a budget has a stated place and one joint prior and can be empty", {
   budget <- bt_r2_budget(p, bt_r2(inclusion = .5), design, half)
   p$primitive("intercept", prior("point", list(0)))
   beta <- c(p$define("coefficient1"), vapply(names(half), function(term) bt_r2_coefficients(p, budget, term), ""))
-  model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gate_prior = list(bt_gate_prior(half[1:2]), bt_gate_prior(half[3:4])),
-                         gaussian = list(likelihood = bt_gaussian(design, d$x), coefficients = beta, sd = "1"))
-  expect_error(bt_r2_law(model, budget), "one joint prior", class = "BayesTools_r2_unavailable")
+  for (joint in list(list(bt_gate_prior(half[1:2]), bt_gate_prior(half[3:4])), bt_gate_prior(half[1:2], rate = prior("beta", list(1, 1))))) {
+    model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gate_prior = joint,
+                           gaussian = list(likelihood = bt_gaussian(design, d$x), coefficients = beta, sd = "1"))
+    expect_error(bt_r2_law(model, budget), "one joint prior", class = "BayesTools_r2_unavailable")
+  }
 
   p <- bt_program()
   budget <- bt_r2_budget(p, bt_r2(inclusion = 0), design, 0 * half)
@@ -74,6 +76,7 @@ test_that("a budget has a stated place and one joint prior and can be empty", {
   empty <- bt_r2_draws(budget, values, matrix(TRUE, 2L, 0L))
   expect_identical(empty$total, c(0, 0))
   expect_identical(dim(empty$shares), c(2L, 0L))
+  expect_identical(empty$included, matrix(NA, 2L, 0L, dimnames = list(NULL, NULL)))
 })
 
 test_that("two predictors have a budget and a joint prior of their gates each", {

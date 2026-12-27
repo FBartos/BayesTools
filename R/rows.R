@@ -136,13 +136,17 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
     if (nrow(own$design$matrix) != n) .model_stop("Every design needs one row per observation.")
     X <- unname(own$design$matrix)
     storage.mode(X) <- "double"
+    offset <- .gaussian_vector(own$offset, n, "offset")
     # The level of the predictor of an SD with an average is free. Centered
     # columns keep it representable, such as for calendar years.
-    if (average && name == "sigma") X <- sweep(X, 2L, colMeans(X))
+    if (average && name == "sigma") {
+      X <- sweep(X, 2L, colMeans(X))
+      offset <- offset - mean(offset)
+    }
     random <- .gaussian_random(if (is.null(own$random)) list() else own$random, n)
     # The Gaussian form of the rows changes with the other parameters. Only
     # the design matters here, and for an average SD the response as well.
-    built <- .Call(C_bt_latent_rows, X, match(if (average) "student" else "poisson", .latent_families), if (average) as.double(y) else numeric(n), .gaussian_vector(own$offset, n, "offset"), rep(1, n),
+    built <- .Call(C_bt_latent_rows, X, match(if (average) "student" else "poisson", .latent_families), if (average) as.double(y) else numeric(n), offset, rep(1, n),
                    unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), unname(.random_size(random, "copies")),
                    as.double(max_work))
     if (is.null(built[[1L]])) .gaussian_work_stop(built[[2L]])
@@ -268,7 +272,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
     fail(paste0("Select one 'predictor' out of ", paste0("'", names(own), "'", collapse = ", "), "."))
   }
   fields <- as.list.environment(model, all.names = TRUE)
-  fields$reduced <- c(own[[predictor]], list(predictor = match(predictor, names(own))))
+  fields$reduced <- c(own[[predictor]], list(predictor = match(predictor, names(own)), replaced = model$reduced$replaced))
   fields$design <- .design_part(model$design, own[[predictor]]$ids)
   bt_record("bt_model", fields)
 }

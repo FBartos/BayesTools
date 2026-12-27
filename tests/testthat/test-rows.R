@@ -230,6 +230,13 @@ test_that("densities of the mean's coefficients integrate rows with their own SD
   odds <- bt_gaussian_inclusion(fit, case$rows, sd = x[, "s"], loadings = loadings, coefficients = multipliers, row_sd = row_sd)
   expect_equal(odds$log_odds, stats::qlogis(mean(parts[1L, ])), tolerance = 1e-8)
   expect_error(bt_gaussian_ordinate(fit, case$rows, weights, 0, loadings = loadings, coefficients = multipliers), "row_sd", class = "bt_invalid_model")
+  # Coefficients that the declaration of the likelihood replaces
+  other <- rows_model(case, case$nulls[case$ids[2L]], coefficients = c("coefficient1", "s * coefficient2", "coefficient3", "coefficient4"))
+  other <- bt_fit(other, chains = 1, sample = 100, burnin = 10, adapt = 100, seed = 2, silent = TRUE, samplers = list(gaussian = rows_samplers(case, other)))
+  rows <- seq_len(100)
+  for (f in list(function(...) bt_gaussian_ordinate(other, case$rows, weights, 0, ...), function(...) bt_gaussian_inclusion(other, case$rows, ...))) {
+    expect_error(f(sd = x[rows, "s"], loadings = loadings[rows, ], row_sd = row_sd[rows, ]), "State their multipliers", class = "BayesTools_ordinate_unavailable")
+  }
 })
 
 test_that("the level of the predictor of an SD with an average is free", {
@@ -238,7 +245,7 @@ test_that("the level of the predictor of an SD with an average is free", {
   data <- data.frame(year = rep(2020:2024, 24), y = stats::rnorm(120) * exp(.25 * (rep(2020:2024, 24) - 2022)))
   slope <- vapply(c(0, 2022), function(origin) {
     data$year <- data$year - origin
-    rows <- bt_rows(data$y, "gaussian", list(mu = list(design = bt_design(~ 1, data)), sigma = list(design = bt_design(~ 0 + year, data, prefix = "sigma", scale = FALSE))),
+    rows <- bt_rows(data$y, "gaussian", list(mu = list(design = bt_design(~ 1, data)), sigma = list(design = bt_design(~ 0 + year, data, prefix = "sigma", scale = FALSE), offset = .1 * data$year)),
                     average = TRUE)
     laws <- stats::setNames(list(prior("normal", list(0, 1)), prior("normal", list(0, 1)), prior("lognormal", list(0, 1))), c(rows$design$ids, "s"))
     model <- bt_regression(rows$design, character(), list(), laws, gaussian = list(likelihood = rows, scalars = c(average = "s")))
@@ -247,7 +254,7 @@ test_that("the level of the predictor of an SD with an average is free", {
     mean(as.matrix(fit$population)[, rows$design$ids[2L]])
   }, 0)
   expect_equal(slope[1L], slope[2L], tolerance = 1e-6)
-  expect_gt(slope[1L], .1)
+  expect_gt(slope[1L], .05)
 })
 
 test_that("the graph given the effects has the likelihood", {
