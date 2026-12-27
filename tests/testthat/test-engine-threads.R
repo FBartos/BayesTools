@@ -52,10 +52,30 @@ test_that("parallel chains stop at a time limit", {
   started <- proc.time()[["elapsed"]]
   setTimeLimit(elapsed = 1, transient = TRUE)
   on.exit(setTimeLimit())
-  expect_error(bt_run(program, list(), "x[1]", chains = 2L, cores = 2L, sample = 1e8, burnin = 0L, adapt = 0L, seed = 1L),
-               "time limit")
+  stopped <- expect_error(bt_run(program, list(), "x[1]", chains = 2L, cores = 2L, sample = 1e8, burnin = 0L,
+                                 adapt = 0L, seed = 1L), "time limit")
+  # Not a failure of JAGS, after which a caller could try again
+  expect_false(inherits(stopped, "bt_engine_error"))
   setTimeLimit()
   expect_lt(proc.time()[["elapsed"]] - started, 30)
   run <- bt_run(program, list(), "x[1]", chains = 2L, cores = 2L, sample = 10L, burnin = 0L, adapt = 0L, seed = 1L)
   expect_identical(vapply(run$chains, nrow, 1L), c(10L, 10L))
+})
+
+test_that("samplers of the glm module, which share a workspace, run one chain after another", {
+  loaded <- "glm" %in% rjags::list.modules()
+  rjags::load.module("glm", quiet = TRUE)
+  if (!loaded) on.exit(rjags::unload.module("glm", quiet = TRUE))
+  program <- "model {
+    a ~ dnorm(0, 0.1)
+    b ~ dnorm(0, 0.1)
+    for (i in 1:40) { logit(p[i]) <- a + b * x[i]; y[i] ~ dbern(p[i]) }
+  }"
+  data <- list(x = seq(-2, 2, length.out = 40), y = rep(c(0, 0, 1, 1), 10))
+  run <- function(cores) {
+    bt_run(program, data, c("a", "b"), chains = 2L, sample = 500L, burnin = 100L, adapt = 100L, seed = 41L, cores = cores)
+  }
+  one <- run(1L)
+  expect_true(any(startsWith(names(one$samplers), "glm::")))
+  same(run(2L)$chains, one$chains)
 })

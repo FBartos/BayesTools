@@ -54,6 +54,32 @@ namespace {
 
 using Table = std::map<std::string, jags::SArray>;
 
+// JAGS for Windows contains a BLAS that starts OpenMP threads for matrices of
+// about 64 rows and more, which is much slower than one thread. Its setting
+// belongs to the calling thread.
+class OneBlasThread {
+public:
+  OneBlasThread() {
+#ifdef _WIN32
+    const std::string dll_name = "libjags-" + std::to_string(JAGS_MAJOR) + ".dll";
+    if (HMODULE dll = GetModuleHandleA(dll_name.c_str())) {
+      const auto get = reinterpret_cast<int (*)()>(reinterpret_cast<void*>(GetProcAddress(dll, "omp_get_max_threads")));
+      set_ = reinterpret_cast<void (*)(int)>(reinterpret_cast<void*>(GetProcAddress(dll, "omp_set_num_threads")));
+      if (get && set_) {
+        before_ = get();
+        set_(1);
+      }
+    }
+#endif
+  }
+  ~OneBlasThread() { if (before_) set_(before_); }
+  OneBlasThread(const OneBlasThread&) = delete;
+  OneBlasThread& operator=(const OneBlasThread&) = delete;
+private:
+  void (*set_)(int) = nullptr;
+  int before_ = 0;
+};
+
 SEXP session_tag() { return Rf_install("BayesTools_jags5_session"); }
 
 struct JagsSession {
@@ -1095,11 +1121,15 @@ SEXP serialize_reports(const std::vector<bt::RecordPtr>& records, int sample_ste
 
 }  // namespace
 
+// The functions below return the message when JAGS fails, so that R can tell its
+// failures from interrupts and time limits, which arrive as errors.
+
 extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, SEXP sampler_plan) {
   char problem[2048] = {};
   SEXP out = R_NilValue;
   int n_prot = 0;
   try {
+    const OneBlasThread blas;
     // Verify loaded JAGS runtime major.minor matches compiled SDK (allows binary-compatible patch updates).
     const char* rt_ptr = jags_version();
     const std::string runtime_ver = rt_ptr ? std::string(rt_ptr) : std::string();
@@ -1227,11 +1257,17 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
     ++n_prot;
     R_RegisterCFinalizerEx(ptr, release_jags_session, TRUE);
     const bool adapting_flag = sess->adapting;
+    // The samplers of the glm module share one workspace between models
+    std::vector<std::vector<std::string>> samplers;
+    need(sess->console->dumpSamplers(samplers), "dumpSamplers");
+    const bool shared = std::any_of(samplers.begin(), samplers.end(), [](const std::vector<std::string>& row) {
+      return !row.empty() && row[0].rfind("glm::", 0) == 0;
+    });
     sess.release();
 
-    out = PROTECT(Rf_allocVector(VECSXP, 3));
+    out = PROTECT(Rf_allocVector(VECSXP, 4));
     ++n_prot;
-    SEXP onames = PROTECT(Rf_allocVector(STRSXP, 3));
+    SEXP onames = PROTECT(Rf_allocVector(STRSXP, 4));
     ++n_prot;
     SET_VECTOR_ELT(out, 0, ptr);
     SET_STRING_ELT(onames, 0, Rf_mkChar("handle"));
@@ -1239,6 +1275,8 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
     SET_STRING_ELT(onames, 1, Rf_mkChar("adapting"));
     SET_VECTOR_ELT(out, 2, Rf_mkString(compile_out.c_str()));
     SET_STRING_ELT(onames, 2, Rf_mkChar("output"));
+    SET_VECTOR_ELT(out, 3, Rf_ScalarLogical(shared));
+    SET_STRING_ELT(onames, 3, Rf_mkChar("shared"));
     Rf_setAttrib(out, R_NamesSymbol, onames);
   } catch (const std::exception& e) {
     std::snprintf(problem, sizeof(problem), "%s", e.what());
@@ -1246,7 +1284,7 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
     std::snprintf(problem, sizeof(problem), "Failed to open JAGS console session");
   }
   UNPROTECT(n_prot);
-  if (problem[0]) Rf_error("%s", problem);
+  if (problem[0]) return Rf_mkString(problem);
   return out;
 }
 
@@ -1268,6 +1306,7 @@ bool interrupted(SEXP token) {
 // string reports success. Uses no part of R, so it can run in any thread.
 std::string iterate(JagsSession& sess, unsigned int n, const std::atomic<bool>* stop) {
   try {
+    const OneBlasThread blas;
     sess.err.str("");
     sess.err.clear();
     // One iteration at a time lets another thread stop slow models
@@ -1348,7 +1387,7 @@ extern "C" SEXP bt_jags_update(SEXP handles, SEXP n_iter, SEXP n_threads) {
   }
   if (unwind) R_ContinueUnwind(token);
   UNPROTECT(1);
-  if (problem[0]) Rf_error("%s", problem);
+  if (problem[0]) return Rf_mkString(problem);
   return R_NilValue;
 }
 
@@ -1379,7 +1418,7 @@ extern "C" SEXP bt_jags_adapt_finish(SEXP handle) {
   } catch (...) {
     std::snprintf(problem, sizeof(problem), "JAGS adaptation finalization failed");
   }
-  if (problem[0]) Rf_error("%s", problem);
+  if (problem[0]) return Rf_mkString(problem);
   return Rf_ScalarLogical(adapted);
 }
 
@@ -1426,7 +1465,7 @@ extern "C" SEXP bt_jags_set_monitors(SEXP handle, SEXP base_names, SEXP lowers, 
   } catch (...) {
     std::snprintf(problem, sizeof(problem), "Failed to set JAGS monitors");
   }
-  if (problem[0]) Rf_error("%s", problem);
+  if (problem[0]) return Rf_mkString(problem);
   return R_NilValue;
 }
 
@@ -1517,7 +1556,7 @@ extern "C" SEXP bt_jags_collect(SEXP handle, SEXP sample_steps_sexp) {
     std::snprintf(problem, sizeof(problem), "Failed to collect JAGS console outputs");
   }
   UNPROTECT(n_prot);
-  if (problem[0]) Rf_error("%s", problem);
+  if (problem[0]) return Rf_mkString(problem);
   return out;
 }
 

@@ -185,6 +185,14 @@
   paste0(basename, "[", as.vector(indices), "]")
 }
 
+# The native functions return a message when JAGS fails. Interrupts and time
+# limits are R's own errors and pass through.
+.engine_jags <- function(routine, ..., kind = "backend") {
+  out <- .Call(routine, ...)
+  if (is.character(out)) .engine_error(out, kind)
+  out
+}
+
 # One JAGS session for all chains, or one for each chain when several threads
 # run them. Apple's version of JAGS runs the chains of a session concurrently
 # whatever the number of threads, so there each chain has its own as well.
@@ -217,57 +225,50 @@
     done <- 0L
     while (done < n) {
       step <- min(chunk, n - done)
-      .Call(C_bt_jags_update, lapply(sessions, `[[`, "handle"), step, as.integer(threads))
+      .engine_jags(C_bt_jags_update, lapply(sessions, `[[`, "handle"), step, as.integer(threads))
       done <- done + step
       if (!silent) utils::setTxtProgressBar(bar, done)
     }
   }
 
-  tryCatch({
-    for (chains in groups) {
-      sessions <- c(sessions, list(.Call(C_bt_jags_open, file, data, values[chains], rng_names[chains], sampler_plan)))
+  for (chains in groups) {
+    sessions <- c(sessions, list(.engine_jags(C_bt_jags_open, file, data, values[chains], rng_names[chains], sampler_plan)))
+  }
+  if (!silent) cat(sessions[[1L]]$output)
+  if (any(vapply(sessions, `[[`, logical(1), "shared"))) threads <- 1L
+  adapting <- any(vapply(sessions, `[[`, logical(1), "adapting"))
+  adapted <- TRUE
+  if (adapting) {
+    iterate(as.integer(adapt * thin), "Adapting")
+    adapted <- all(vapply(sessions, function(session) .engine_jags(C_bt_jags_adapt_finish, session$handle), logical(1)))
+    if (adapt > 0L && !adapted) {
+      warning(warningCondition("JAGS adaptation was incomplete.", class = "bt_engine_adaptation_warning",
+                               call = NULL))
     }
-    if (!silent) for (session in sessions) cat(session$output)
-    adapting <- any(vapply(sessions, `[[`, logical(1), "adapting"))
-    adapted <- TRUE
-    if (adapting) {
-      iterate(as.integer(adapt * thin), "Adapting")
-      adapted <- all(vapply(sessions, function(session) .Call(C_bt_jags_adapt_finish, session$handle), logical(1)))
-      if (adapt > 0L && !adapted) {
-        warning(warningCondition("JAGS adaptation was incomplete.", class = "bt_engine_adaptation_warning",
-                                 call = NULL))
-      }
-    }
-    iterate(as.integer(burnin * thin), "Burn-in")
-    parsed <- lapply(monitor, .engine_parse_varname)
-    tryCatch(
-      for (session in sessions) {
-        .Call(C_bt_jags_set_monitors, session$handle, vapply(parsed, `[[`, character(1), "name"),
-              lapply(parsed, `[[`, "lower"), lapply(parsed, `[[`, "upper"), as.integer(thin))
-      },
-      error = function(e) .engine_error(conditionMessage(e), "monitor")
-    )
-    iterate(as.integer(sample * thin), "Sampling")
-    start <- (if (adapting) as.double(adapt) else 0) * thin + as.double(burnin) * thin + thin
-    blocks <- lapply(sessions, function(session) {
-      raw <- .Call(C_bt_jags_collect, session$handle, as.integer(sample * thin))
-      raw$chains <- .engine_chains(raw$monitors, start, thin)
-      raw$state <- Map(function(state, name) c(state, list(.RNG.name = name)), raw$state, raw$rng)
-      raw
-    })
-    if (!all(vapply(blocks, function(x) identical(x$samplers, blocks[[1L]]$samplers), logical(1)))) {
-      .engine_error("JAGS chains received different sampler assignments.", "backend")
-    }
-    chains <- coda::mcmc.list(do.call(c, lapply(blocks, `[[`, "chains")))
-    states <- do.call(c, lapply(blocks, function(block) unname(block$state)))
-    .engine_check_block(chains, states, length(initial), sample, thin)
-    reports <- Filter(length, lapply(blocks, `[[`, "reports"))
-    list(chains = chains, end_state = states, adapted = adapted, samplers = blocks[[1L]]$samplers,
-         reports = if (length(reports)) reports)
-  }, error = function(e) {
-    if (inherits(e, "bt_engine_error")) stop(e)
-    .engine_error(conditionMessage(e), "backend")
+  }
+  iterate(as.integer(burnin * thin), "Burn-in")
+  parsed <- lapply(monitor, .engine_parse_varname)
+  for (session in sessions) {
+    .engine_jags(C_bt_jags_set_monitors, session$handle, vapply(parsed, `[[`, character(1), "name"),
+                 lapply(parsed, `[[`, "lower"), lapply(parsed, `[[`, "upper"), as.integer(thin), kind = "monitor")
+  }
+  iterate(as.integer(sample * thin), "Sampling")
+  start <- (if (adapting) as.double(adapt) else 0) * thin + as.double(burnin) * thin + thin
+  blocks <- lapply(sessions, function(session) {
+    raw <- .engine_jags(C_bt_jags_collect, session$handle, as.integer(sample * thin))
+    raw$chains <- .engine_chains(raw$monitors, start, thin)
+    raw$state <- Map(function(state, name) c(state, list(.RNG.name = name)), raw$state, raw$rng)
+    raw
   })
+  if (!all(vapply(blocks, function(x) identical(x$samplers, blocks[[1L]]$samplers), logical(1)))) {
+    .engine_error("JAGS chains received different sampler assignments.", "backend")
+  }
+  chains <- coda::mcmc.list(do.call(c, lapply(blocks, `[[`, "chains")))
+  states <- do.call(c, lapply(blocks, function(block) unname(block$state)))
+  .engine_check_block(chains, states, length(initial), sample, thin)
+  reports <- Filter(length, lapply(blocks, `[[`, "reports"))
+  list(chains = chains, end_state = states, adapted = adapted, samplers = blocks[[1L]]$samplers,
+       reports = if (length(reports)) reports)
 }
 
 # The monitored arrays have the iterations and the chains as last dimensions.
@@ -467,7 +468,7 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
 .sampler_session <- new.env(parent = emptyenv())
 
 # The controller owns session totals. Count each returned transition
-# exactly once regardless of how chains were split across processes.
+# exactly once regardless of how chains were split between sessions.
 .record_corrections <- function(reports) {
   for (worker in reports) for (entry in worker) {
     if (entry[[2L]] %in% c("R2Orbit", "GaussianReduced", "VarianceComponents")) next
