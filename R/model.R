@@ -155,19 +155,25 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       }
     }
   }
-  if (!is.null(gate_prior)) {
-    .gate_check(gate_prior)
-    joint <- gate_prior$gates
-    if (!all(joint %in% names(gates)) || !isTRUE(all.equal(gate_prior$reference, mass[joint]))) {
+  joints <- .gate_priors(list(gate_prior = gate_prior))
+  if (!is.list(joints) || !is.null(gate_prior) && !length(joints)) .model_stop("Supply joint priors from bt_gate_prior().", "BayesTools_gate_prior_error")
+  if (anyDuplicated(unlist(lapply(joints, function(own) { .gate_check(own); own$gates })))) {
+    .model_stop("Every gate can have one joint prior.", "BayesTools_gate_prior_error")
+  }
+  for (own in joints) {
+    joint <- own$gates
+    if (!all(joint %in% names(gates)) || !isTRUE(all.equal(own$reference, mass[joint]))) {
       .model_stop("The joint prior needs the gates of this model with their inclusion probabilities.")
     }
-    if (!is.null(gate_prior$stride)) {
+    if (!is.null(own$stride)) {
       # An observation whose probability is the ratio of the joint prior to
       # the independent one. It is not part of the likelihood.
-      data <- c(data, list(btGateRatio = gate_prior$ratio, btGateAccepted = 1))
-      index <- paste(sprintf("%.0f * %s", gate_prior$stride, gates[joint]), collapse = " + ")
+      suffix <- if ("btGateRatio" %in% names(data)) sum(startsWith(names(data), "btGateRatio")) + 1L else ""
+      data[[paste0("btGateRatio", suffix)]] <- own$ratio
+      data[[paste0("btGateAccepted", suffix)]] <- 1
+      index <- paste(sprintf("%.0f * %s", own$stride, gates[joint]), collapse = " + ")
       # JAGS gives every element of an array with a random index a node.
-      code <- c(code, sprintf("btGateAccepted ~ dbern(btelement(btGateRatio, 1 + %s))", index))
+      code <- c(code, sprintf("btGateAccepted%s ~ dbern(btelement(btGateRatio%s, 1 + %s))", suffix, suffix, index))
     }
   }
   bindings <- c(setNames(nodes, ids), derived)

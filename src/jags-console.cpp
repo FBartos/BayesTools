@@ -752,7 +752,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   out->shape = position(list_field(x, "shape"), "budget.shape");
   const int predictor = require_int(list_field(x, "predictor"), "budget.predictor");
   if (predictor > 0) {
-    if (out->sd >= 0 || out->latent >= 0 || out->shape >= 0) throw std::runtime_error("Invalid linear predictor");
+    if (out->latent >= 0 || out->shape >= 0) throw std::runtime_error("Invalid linear predictor");
     const std::string own = std::to_string(predictor);
     out->predictor = static_cast<std::size_t>(predictor);
     out->effects = position(list_field(x, "effects"), "budget.effects");

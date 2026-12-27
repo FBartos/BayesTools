@@ -29,7 +29,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   latent <- !own && model$reduced$family != "gaussian"
   if (!is.null(sd) && identical(model$reduced$sd, "1")) fail("This likelihood has no residual SD.")
   if (!is.null(program) && !inherits(program, "bt_program")) fail("Supply the program of the model.")
-  joint <- if (!is.null(model$gate_prior$stride)) model$gate_prior
+  joints <- Filter(function(joint) !is.null(joint$stride), .gate_priors(model))
   # Positions of the coordinates in the sampler group
   group <- new.env()
   group$nodes <- character()
@@ -61,7 +61,14 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     }
     c(law$parameters$alpha, law$parameters$beta)
   }
-  group$bit <- function(gate) if (is.null(joint)) 0L else match(gate, joint$gates, 0L)
+  # The sampler reads the table of the joint prior of its gates.
+  group$bit <- function(gate) {
+    joint <- Filter(function(prior) gate %in% prior$gates, joints)
+    if (!length(joint)) return(0L)
+    if (is.null(group$joint)) group$joint <- joint[[1L]]
+    if (!identical(group$joint$gates, joint[[1L]]$gates)) fail("The gates of one joint sampler have several joint priors.")
+    match(gate, group$joint$gates)
+  }
 
   variance <- if (!is.null(budget)) .sampler_budget(model, budget, group, fail)
   owned <- variance$columns
@@ -113,6 +120,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   shape_at <- if (is.null(shape)) 0L else .sampler_shape(model, shape, group)
   # The latent variables come last.
   latent <- if (latent) group$add("btLatent") else 0L
+  for (gate in names(model$gates)[model$gates %in% group$nodes]) group$bit(gate)
+  joint <- group$joint
   effects <- if (own && model$reduced$effects) group$add(paste0("btEffect", own)) else 0L
   list(nodes = group$nodes,
        coefficients = accepted, loadings = names(spreads), correlations = names(blocks),

@@ -121,7 +121,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
       }
     }
   }
-  if (length(gate_prior$total) && gate_prior$total %in% design$terms) {
+  if (any(unlist(lapply(.gate_priors(list(gate_prior = gate_prior)), function(prior) if (is.list(prior)) prior$total)) %in% design$terms)) {
     .model_stop("The total gate must own a coordinate that multiplies the effects of the other gates, not a coefficient.")
   }
   # Scale predictors multiply a positive standard deviation. The intercept

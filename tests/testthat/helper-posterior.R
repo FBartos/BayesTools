@@ -4,7 +4,7 @@ expect_same_posterior <- function(model, joint) {
     fit <- bt_fit(model, chains = 2, sample = sample, burnin = 1000, adapt = 1000, seed = 2, silent = TRUE,
                   samplers = c(list(gates = TRUE, blocks = TRUE), gaussian))
     x <- as.matrix(fit$population)
-    scales <- grep("sigma|scale|local", colnames(x))
+    scales <- intersect(grep("sigma|scale|local", colnames(x)), which(apply(x, 2, min) > 0))
     x[, scales] <- log(x[, scales])
     x[, -scales] <- tanh(x[, -scales])
     x <- cbind(x, fit$events[, names(model$gates)], x[, 2L] * x[, 3L])

@@ -107,6 +107,7 @@ struct ReducedSampler final : jags::Sampler {
   // One of several predictors
   Vec row_data;
   std::size_t parameter = 0;
+  bool averaged = false;
   std::unique_ptr<reduced::Rows> own_rows;
   std::unique_ptr<rows::Effects> effects;
   std::vector<rows::Approximation> fits;   // per chain
@@ -571,6 +572,9 @@ struct ReducedSampler final : jags::Sampler {
                                  static_cast<std::size_t>(budget.effects) + 1 != group.entries.size()))) {
       throw std::runtime_error("The joint sampler does not match its linear predictor");
     }
+    // The average of the SDs of the rows is the unit of the mean.
+    averaged = parameter == 0 && data.m > 1 && data.averaged(1);
+    if (budget.sd >= 0 && !averaged) throw std::runtime_error("The joint sampler does not match its linear predictor");
     // The other parameters are constants of the updates.
     std::set<const jags::Node*> below(view->deterministicChildren().begin(), view->deterministicChildren().end());
     const auto nodes = budget.linear.subset->allnodes();
@@ -581,7 +585,7 @@ struct ReducedSampler final : jags::Sampler {
     const auto owned = [&](std::size_t s) {
       for (std::size_t k = 0; k < budget.thresholds.size(); ++k) if (data.source[k + 2] == -static_cast<double>(s)) return true;
       for (const auto& own : budget.positive) if (own.scalar == s) return true;
-      return false;
+      return budget.sd >= 0 && averaged && s == 1;
     };
     for (std::size_t s = 0; s < scalars.size(); ++s) other = other || (below.count(scalars[s]) && !owned(s + 1));
     for (const auto& own : budget.positive) other = other || own.scalar > scalars.size();
@@ -597,12 +601,13 @@ struct ReducedSampler final : jags::Sampler {
     budget.linear.read(chain, linear);
     budget.scalar.read(chain, scalar);
     data.gather(linear.data(), linear.size(), scalar.data(), scalar.size(), all);
-    rows::Conditional target(data, parameter, std::move(all));
+    rows::Conditional target(data, parameter, std::move(all), scalar[0]);
+    double sd = averaged ? std::exp(scalar[0]) : 1.;
     const auto first = linear.begin() + static_cast<std::ptrdiff_t>((budget.predictor - 1)*data.n);
     Vec eta(first, first + static_cast<std::ptrdiff_t>(data.n));
     budget::Counts counts;
     for (int i = 0; i < budget.sweeps; ++i) {
-      if (target.gaussian()) gaussian_update(chain, rng, target, x, eta, i, counts);
+      if (target.gaussian()) gaussian_update(chain, rng, target, x, eta, sd, i, counts);
       else approximate_update(chain, rng, target, x, eta, i, counts);
       if (!budget.thresholds.empty()) threshold_steps(chain, rng, target, x, eta);
       if (!budget.positive.empty()) positive_steps(chain, rng, data, target, x, eta);
@@ -724,31 +729,42 @@ struct ReducedSampler final : jags::Sampler {
     Vec state(plan.output());
     reduced::reduce(plan, now.loading.data(), state.data());
     bind(plan, state, now.lik);
-    rescale(now.lik, 1.);
+    rescale(now.lik, now.sd);
   }
 
-  void gaussian_update(unsigned int chain, jags::RNG& rng, const rows::Conditional& target, Vec& x, Vec& eta, int index,
+  // 'sd' is the unit of the random effects, of the rows and possibly of the
+  // coefficients.
+  void gaussian_update(unsigned int chain, jags::RNG& rng, rows::Conditional& target, Vec& x, Vec& eta, double& sd, int index,
                        budget::Counts& counts) {
     const reduced::Rows& d = *own_rows;
     Vec k, w, plan_values, z(d.K);
     target.gaussian_rows(eta, k, w, rng);
+    if (averaged) for (std::size_t i = 0; i < d.n; ++i) {
+      k[i] *= sd*sd;
+      w[i] *= sd*sd;
+    }
     std::vector<char> owned;
-    Position now = read(chain, x, 1., owned);
+    Position now = read(chain, x, sd, owned);
     condition(d, k, w, plan_values, now);
     const reduced::Plan plan(plan_values.data(), plan_values.size());
     sweep(chain, rng, plan, now, owned, index, false, counts);
-    if (!write(chain, now, x, rng)) view->setValue(x, chain);
+    if (!write(chain, now, x, rng)) {
+      view->setValue(x, chain);
+    } else if (now.sd != sd) {
+      target.shift(1, std::log(now.sd) - std::log(sd));
+      sd = now.sd;
+    }
     Vec state(plan.output()), beta, loading;
     gate_steps(chain, rng, x, [&] {
       budget.beta.read(chain, beta);
       budget.loading.read(chain, loading);
       reduced::reduce(plan, loading.data(), state.data());
-      return reduced::log_density(plan, beta.data(), 1., state.data());
+      return reduced::log_density(plan, beta.data(), sd, state.data());
     });
     budget.beta.read(chain, beta);
     budget.loading.read(chain, loading);
-    if (d.K) reduced::draw_effects(plan, beta.data(), 1., loading.data(), [&rng] { return rng.normal(); }, z.data());
-    reduced::linear_predictor(d, beta.data(), 1., loading.data(), z.data(), eta);
+    if (d.K) reduced::draw_effects(plan, beta.data(), sd, loading.data(), [&rng] { return rng.normal(); }, z.data());
+    reduced::linear_predictor(d, beta.data(), sd, loading.data(), z.data(), eta);
     keep_innovations(z, x);
   }
 
@@ -818,7 +834,7 @@ struct ReducedSampler final : jags::Sampler {
       reduced::Rows fixed = d;
       fixed.offset = offset.data();
       std::fill(moved.loading.begin(), moved.loading.end(), 0.);
-      condition(fixed, own.k, own.w, plan_values, moved);
+      condition(fixed, own.linear(target, eta, rng), own.w, plan_values, moved);
       rows::Effects::Centered part;
       if (centered) {
         part = effects->center(b, effects->factors(now.loading)[b], now.lik.scaled.e, z);
@@ -836,7 +852,7 @@ struct ReducedSampler final : jags::Sampler {
     };
     if (d.K) {
       Position moved = now;
-      condition(d, own.k, own.w, plan_values, moved);
+      condition(d, own.linear(target, eta, rng), own.w, plan_values, moved);
       const reduced::Plan plan(plan_values.data(), plan_values.size());
       sweep(chain, rng, plan, moved, owned, index, rng.uniform() < .5, counts);
       reduced::draw_effects(plan, moved.lik.scaled.e.data(), 1., moved.loading.data(), [&rng] { return rng.normal(); }, next_z.data());
@@ -851,6 +867,11 @@ struct ReducedSampler final : jags::Sampler {
     now = read(chain, x, 1., owned);
     if (d.K) {
       effects->update(effects->factors(now.loading), own, target, z, eta, rng);
+      if (target.averaged()) {
+        const std::vector<Vec> factors = effects->factors(now.loading);
+        for (std::size_t b = 0; b < effects->terms(); ++b) effects->refresh(b, effects->level(b, factors[b]), z, rng);
+        predict(d, now, z, eta);
+      }
       keep_innovations(z, x);
       next = eta;
       loading_steps(chain, rng, target, now, z, next);
@@ -1414,7 +1435,7 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   void correlation(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, std::size_t at) {
-    if (budget.sd >= 0) correlation_with_sd(chain, rng, plan, now, at);
+    if (budget.sd >= 0 && !budget.predictor) correlation_with_sd(chain, rng, plan, now, at);
     correlation_step(chain, rng, now, at, integrated(plan, now, false));
   }
 

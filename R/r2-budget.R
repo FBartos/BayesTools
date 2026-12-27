@@ -21,13 +21,19 @@
 # 'blocks' lists the terms with random coefficients in each block, where
 # "random_intercept" denotes the intercepts, or the numbers of their SDs named
 # by these terms. 'weights' are the observation weights of the predictors'
-# variances.
-bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list(), weights = NULL) {
+# variances. A model with several linear predictors can have a budget for each
+# of them. 'prefix' is then the name of the parameter, which starts the names
+# of all quantities and gates of the budget, and 'before' the number of
+# coefficients of the preceding predictors.
+bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list(), weights = NULL, prefix = NULL, before = 0L) {
   if (!inherits(program, "bt_program") || !inherits(r2, "bt_r2")) .r2_stop("Supply a program and a bt_r2() declaration.")
   if (!is.numeric(terms) || (length(terms) && !.valid_ids(names(terms))) || anyNA(terms) || any(terms < 0 | terms > 1) ||
       !all(names(terms)[terms > 0] %in% design$terms)) {
     .r2_stop("State the inclusion probability of each term of the design.")
   }
+  if (!is.null(prefix) && (length(prefix) != 1L || !.valid_ids(prefix))) .r2_stop("Use the name of one parameter as the prefix of a budget.")
+  if (!.draw_integer(before, 0L)) .r2_stop("Supply the number of coefficients before those of the budget.")
+  named_by <- function(x) if (is.null(prefix) || !length(x)) x else paste0(prefix, "_", x)
   weights <- .r2_weights(weights, nrow(design$matrix))
   sizes <- if (is.list(blocks)) lapply(blocks, function(x) if (is.numeric(x)) x else stats::setNames(rep(1, length(x)), x))
   if (length(blocks) && (!is.list(blocks) || !.valid_ids(names(blocks)) || !all(vapply(sizes, function(x) {
@@ -47,6 +53,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   if (!length(units)) .r2_stop("No terms remain for the variance budget.")
   terms <- c(terms, stats::setNames(numeric(length(absent)), absent))
   leaves <- .r2_leaves(r2, terms, blocks)
+  leaves$id <- named_by(leaves$id)
   leaves$sds <- c(rep(0L, length(terms)), as.integer(unlist(sizes, use.names = FALSE)))
   # A share fixed at zero or one leaves one part of a term without variance.
   # This part is excluded and the other one has no split.
@@ -57,6 +64,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   gated <- leaves$probability > 0 & leaves$probability < 1
   redistribute <- identical(r2$gate_action, "redistribute") && any(leaves$probability < 1)
   columns <- lapply(stats::setNames(nm = names(terms)), function(unit) which(design$terms == unit))
+  coordinates <- lapply(columns, function(j) if (length(j)) paste0("coefficient", before + j))
 
   # The sum over the cells of a unit has the concentration of all of them.
   # Those of several SDs of one leaf join here, and the caller divides them.
@@ -70,11 +78,11 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     alpha[leaves$unit[random]] <- alpha[leaves$unit[random]] * leaves$sds[random]
   }
   owner <- rep(units, cells)
-  total <- program$primitive("budgetTotal", r2$total, if (is.null(r2$total_inclusion)) 1 else bt_gate_mean(r2$total_inclusion),
-                             if ("R2" %in% units) "R2{total}" else "R2")
+  total <- program$primitive(named_by("budgetTotal"), r2$total, if (is.null(r2$total_inclusion)) 1 else bt_gate_mean(r2$total_inclusion),
+                             named_by(if ("R2" %in% units) "R2{total}" else "R2"))
   concentration <- unname(rep(alpha / cells, cells))
   amounts <- any(gated) || .sparse_partition(concentration)
-  fractions <- split(unname(program$partition(seq_along(owner), concentration, "amount", amounts)), factor(owner, units))
+  fractions <- split(unname(program$partition(seq_along(owner), concentration, named_by("amount"), amounts)), factor(owner, units))
   parts <- vapply(fractions, function(x) if (length(x) == 1L) x else program$define(paste(x, collapse = " + ")), "")
   # The independent shares of every leaf within its unit, for its prior law
   shares <- vector("list", nrow(leaves))
@@ -85,7 +93,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     fixed <- unit %in% names(terms)
     lambda <- if (!fixed || any(leaves$empty & leaves$unit == unit & is.na(leaves$block))) "0" else "1"
     split <- fixed && length(keys) && !any(leaves$empty & leaves$unit == unit)
-    if (split) lambda <- splits[[unit]] <- program$primitive(paste0("fixedShare", j), r2$share)
+    if (split) lambda <- splits[[unit]] <- program$primitive(named_by(paste0("fixedShare", j)), r2$share)
     if (fixed) {
       i <- which(leaves$unit == unit & is.na(leaves$block))
       if (split) shares[i] <- list(list(r2$share))
@@ -93,7 +101,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     }
     if (!length(keys)) next
     if (any(leaves$empty & leaves$unit == unit & !is.na(leaves$block))) lambda <- "1"
-    within <- program$partition(keys, rep(1, length(keys)), paste0("weight", j, "x"))
+    within <- program$partition(keys, rep(1, length(keys)), named_by(paste0("weight", j, "x")))
     for (key in keys) {
       i <- which(leaves$unit == unit & leaves$block %in% key)
       shares[i] <- list(c(if (split) list(.complement_law(r2$share)), .share_law(1, length(keys) - 1L)))
@@ -103,17 +111,17 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
       # A random leaf has a separate switch. A fixed one is switched through
       # its coefficients, which are zero when it is closed.
       if (leaves$probability[i] < 1) {
-        leaves$open[i] <- program$primitive(leaves$id[i], prior("point", list(1)), leaves$probability[i], leaves$label[i])
+        leaves$open[i] <- program$primitive(leaves$id[i], prior("point", list(1)), leaves$probability[i], named_by(leaves$label[i]))
       }
     }
   }
   for (i in which(is.na(leaves$block) & leaves$probability < 1)) {
-    leaves$open[i] <- if (gated[i]) program$define(paste("1 -", .r2_zero(columns[[leaves$unit[i]]]))) else "0"
+    leaves$open[i] <- if (gated[i]) program$define(paste("1 -", .r2_zero(coordinates[[leaves$unit[i]]]))) else "0"
   }
 
   # The variance of an open leaf is its share of the total, or of the total
   # that the units with open leaves divide.
-  variance <- program$define("budgetTotal / (1 - budgetTotal)")
+  variance <- program$define(sprintf("%s / (1 - %s)", total, total))
   share <- leaves$share
   if (redistribute) {
     # Whether all of these leaves are closed
@@ -148,10 +156,10 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     .r2_basis(term, design$matrix[, columns[[term]], drop = FALSE], weights, r2$kernel)
   })
   structure(list(declaration = r2, total = total, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
-                 leaves = leaves, shares = shares, splits = splits, amounts = if (amounts) paste0("amount", seq_along(owner)), owner = owner,
-                 parts = if (length(owner) > 1L) paste0("amount", seq_len(length(owner) - !amounts)) else character(),
+                 leaves = leaves, shares = shares, splits = splits, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
+                 parts = if (length(owner) > 1L) named_by(paste0("amount", seq_len(length(owner) - !amounts))) else character(),
                  variance = variance, fractions = fractions, redistribute = redistribute, kernel = r2$kernel, columns = columns,
-                 ids = design$ids, basis = basis, absent = absent),
+                 coordinates = coordinates, ids = design$ids, basis = basis, absent = absent, prefix = prefix),
             class = "bt_r2_budget")
 }
 
@@ -209,7 +217,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 # Whether all coordinates of a term are zero, as an expression. JAGS compares
 # numbers with an absolute tolerance of about 4e-15, which ordinary draws of a
 # coordinate and small shares of a total can reach.
-.r2_zero <- function(columns) sprintf("equals(1e150 * (%s), 0)", paste0("abs(coefficient", columns, ")", collapse = " + "))
+.r2_zero <- function(coordinates) sprintf("equals(1e150 * (%s), 0)", paste0("abs(", coordinates, ")", collapse = " + "))
 
 # The coordinates of one term of a budget. Returns the coefficients of its
 # design columns, in units of 'scale', a number or the name of a node.
@@ -218,10 +226,10 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
   leaf <- which(budget$leaves$unit == term & is.na(budget$leaves$block))
   if (!length(leaf)) .r2_stop("The budget has no fixed part of ", term, ".")
   probability <- budget$leaves$probability[leaf]
-  program$primitive(term, if (budget$kernel == "laplace") prior("laplace", list(0, 1 / sqrt(2))) else prior("normal", list(0, 1)),
+  program$primitive(budget$leaves$id[leaf], if (budget$kernel == "laplace") prior("laplace", list(0, 1 / sqrt(2))) else prior("normal", list(0, 1)),
                     probability)
   if (probability == 0) return(rep(program$define("0"), length(j)))
-  z <- paste0("coefficient", j)
+  z <- budget$coordinates[[term]]
   amount <- budget$leaves$amount[leaf]
   scale <- .program_scalar(scale)
   basis <- budget$basis[[term]]
@@ -229,7 +237,7 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
     # A closed term has a zero vector. Define its contribution as zero,
     # without dividing by zero or changing any nonzero direction.
     square <- program$define(paste0(z, "^2", collapse = "+"))
-    norm <- program$define(sprintf("sqrt(%s + %s)", square, .r2_zero(j)))
+    norm <- program$define(sprintf("sqrt(%s + %s)", square, .r2_zero(z)))
     return(vapply(seq_along(j), function(i) {
       raw <- paste(sprintf("(%.17g)*%s", basis$map[i, ], z), collapse = "+")
       program$define(sprintf("%s * sqrt(%s) * (%s) / %s", scale, amount, raw, norm))
@@ -253,7 +261,7 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
   size <- max(owner)
   if (size != budget$leaves$sds[leaf]) .r2_stop("The budget has ", budget$leaves$sds[leaf], " SDs of ", term, " in ", block, ".")
   each <- if (budget$kernel == "exact") 1 else budget$by_term[[budget$leaves$unit[leaf]]]
-  if (is.null(stem)) stem <- paste0("leaf", leaf, "x")
+  if (is.null(stem)) stem <- paste0(c(budget$prefix, paste0("leaf", leaf, "x")), collapse = "_")
   fraction <- if (size > 1L) program$partition(seq_len(size), rep(each, size), stem)
   moment <- as.vector(rowsum(moments, owner))
   variance <- budget$leaves$variance[leaf]
@@ -269,11 +277,12 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 # inclusion rate that all leaves share. A named list declares independent
 # rates. 'weight' has further log weights of the configurations. Its attribute
 # 'gates' names those that it depends on, which can have priors of their own.
-bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL) {
+# 'gates' are those of the formula of the budget.
+bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates = names(model$gates)) {
   # Terms that only the concentrations name can have priors of their own.
-  leaves <- budget$leaves[!budget$leaves$id %in% budget$absent, ]
+  leaves <- budget$leaves[!budget$leaves$unit %in% budget$absent, ]
   r2 <- budget$declaration
-  gates <- names(model$gates)
+  if (!is.null(gates) && (!is.character(gates) || !all(gates %in% names(model$gates)))) .r2_stop("Name gates of the model.")
   terms <- intersect(leaves$id, gates)
   total <- intersect(budget$total, gates)
   dilution <- isTRUE(r2$dilution > 0)
@@ -291,7 +300,7 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL) {
     # The columns of the regression describe a term, which a model includes
     # with its fixed effect, its random effects, or both. Random effects of
     # terms outside of the regression have no weight.
-    design <- if (is.null(model$design$parts)) model$design else model$design$parts[[1L]]
+    design <- .design_part(model$design, budget$ids)
     included <- vapply(split(leaves$probability, leaves$term), max, 0)
     # A fixed effect outside of the budget makes its term compulsory.
     included <- included[names(included) %in% intersect(design$terms, leaves$term[is.na(leaves$block)])]
@@ -467,8 +476,9 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (quantity != "r2") breaks <- scale * sqrt(breaks[breaks < 1] / (1 - breaks[breaks < 1]))
   if (quantity == "coefficient") breaks <- unique(c(-breaks, breaks))
   marked <- function(law) structure(law, breaks = breaks)
-  joint <- model$gate_prior
   ids <- intersect(c(table$id, budget$total), names(model$gates))
+  joint <- Filter(function(prior) any(ids %in% prior$gates), .gate_priors(model))
+  joint <- if (length(joint)) joint[[1L]]
   if (is.null(joint) && length(ids)) joint <- bt_gate_prior(model$inclusion[ids], total = if (budget$total %in% ids) budget$total)
   realized <- quantity == "r2" && !budget$redistribute
   unit <- unique(table$unit[leaves])

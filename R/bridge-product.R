@@ -134,11 +134,12 @@
     if (!is.finite(exact_total) || exact_total > 2^53) exact_total <- Inf
   }
   # A joint prior can exclude configurations of its gates.
-  joint <- model$gate_prior
-  table <- if (!is.null(joint$stride) && all(joint$gates %in% gate_names)) joint$gates
-  if (length(table) && is.finite(exact_total)) {
-    multiple <- any(gate_on_mult[table] != 1 | gate_off_mult[table] != 1)
-    if (multiple && joint$exchangeable) table <- NULL else {
+  joints <- Filter(function(joint) !is.null(joint$stride) && all(joint$gates %in% gate_names), .gate_priors(model))
+  table <- character()
+  for (joint in joints) if (is.finite(exact_total)) {
+    multiple <- any(gate_on_mult[joint$gates] != 1 | gate_off_mult[joint$gates] != 1)
+    if (!multiple || !joint$exchangeable) {
+      table <- c(table, joint$gates)
       count <- if (!multiple) rep_len(joint$size, joint$cells) else {
         off <- unlist(gate_off_mult[joint$terms])
         exp(.gate_sums(log(unlist(gate_on_mult[joint$terms]) / off))) * prod(off)
@@ -181,7 +182,7 @@
     }
     states <- next_states
   }
-  if (!is.null(model$gate_prior$stride)) {
+  if (length(joints)) {
     mass <- .gate_log_mass(model, do.call(rbind, lapply(states, `[[`, "gate_on")))
     states <- Map(function(st, value) { st$log_prior <- value; st }, states, mass)[is.finite(mass)]
   }

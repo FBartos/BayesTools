@@ -128,8 +128,8 @@
 # (rows of a logical matrix, missing for gates that keep their states), given
 # the other gates of each draw
 .gate_log_prior <- function(model, events, open) {
-  joint <- model$gate_prior
-  shared <- intersect(colnames(open), joint$gates)
+  joint <- unlist(lapply(.gate_priors(model), `[[`, "gates"))
+  shared <- intersect(colnames(open), joint)
   alone <- setdiff(colnames(open), shared)
   p <- vapply(alone, function(gate) model$inclusion[[gate]], 0)
   own <- vapply(seq_len(nrow(open)), function(i) sum(log(ifelse(open[i, alone], p, 1 - p)), na.rm = TRUE), 0)
@@ -137,7 +137,7 @@
   for (i in seq_len(nrow(open))) {
     known <- shared[!is.na(open[i, shared])]
     if (!length(known)) next
-    states <- events[, joint$gates, drop = FALSE] + 0
+    states <- events[, joint, drop = FALSE] + 0
     states[, known] <- rep(open[i, known] + 0, each = nrow(events))
     key <- do.call(paste0, lapply(seq_len(ncol(states)), function(j) states[, j]))
     first <- !duplicated(key)
