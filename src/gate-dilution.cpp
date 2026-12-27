@@ -7,6 +7,7 @@
 // of the cross-products of the original columns, because the changes of basis
 // are block triangular in the order of the groups.
 
+#define R_NO_REMAP
 #include <Rinternals.h>
 #include <R_ext/Error.h>
 
