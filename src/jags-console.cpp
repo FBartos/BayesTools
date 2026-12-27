@@ -1253,16 +1253,16 @@ extern "C" SEXP bt_jags_open(SEXP file, SEXP data, SEXP inits, SEXP rng_names, S
 
     sess->adapting = sess->console->isAdapting();
     const std::string compile_out = sess->out.str();
-    SEXP ptr = PROTECT(R_MakeExternalPtr(sess.get(), session_tag(), R_NilValue));
-    ++n_prot;
-    R_RegisterCFinalizerEx(ptr, release_jags_session, TRUE);
-    const bool adapting_flag = sess->adapting;
     // The samplers of the glm module share one workspace between models
     std::vector<std::vector<std::string>> samplers;
     need(sess->console->dumpSamplers(samplers), "dumpSamplers");
     const bool shared = std::any_of(samplers.begin(), samplers.end(), [](const std::vector<std::string>& row) {
       return !row.empty() && row[0].rfind("glm::", 0) == 0;
     });
+    SEXP ptr = PROTECT(R_MakeExternalPtr(sess.get(), session_tag(), R_NilValue));
+    ++n_prot;
+    R_RegisterCFinalizerEx(ptr, release_jags_session, TRUE);
+    const bool adapting_flag = sess->adapting;
     sess.release();
 
     out = PROTECT(Rf_allocVector(VECSXP, 4));

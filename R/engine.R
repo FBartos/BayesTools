@@ -164,7 +164,7 @@
   ndim <- length(dim)
   lower <- rep(1L, ndim)
   upper <- as.integer(dim)
-  pn <- tryCatch(.engine_parse_varname(basename), error = function(e) NULL)
+  pn <- tryCatch(.engine_parse_varname(basename), bt_engine_error = function(e) NULL)
   if (!is.null(pn) && !is.null(pn$lower) && !is.null(pn$upper)) {
     if (length(pn$lower) == length(pn$upper)) {
       dim2 <- pn$upper - pn$lower + 1L
@@ -446,7 +446,7 @@ bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FA
   if (discard_previous) record$reports <- NULL
   record$reports <- c(record$reports, .engine_reports(block, sample, record$thin, n))
   if (!identical(record$samplers, block$samplers)) {
-    .engine_error("JAGS sampler assignments changed during extension.", "backend")
+    .engine_error("JAGS sampler assignments changed during extension. Load the same JAGS modules as for the first run.", "backend")
   }
   record$samplers <- block$samplers
   record$module_state <- block$module_state
