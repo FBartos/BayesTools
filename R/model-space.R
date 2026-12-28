@@ -4,7 +4,7 @@
 # Some gates have an effect only in the presence of others, as that of the
 # correlation of two random effects. 'effective' names such gates, with functions
 # of the matrix of states of all gates that return whether the gate has an effect in
-# each row. They depend on other gates than those with such a function.
+# each row. They depend on gates without such a function and on earlier ones.
 # States that differ only in a gate without effect are one model.
 
 bt_model_space <- function(fit, effective = list()) {
@@ -89,7 +89,19 @@ bt_model_space <- function(fit, effective = list()) {
   complete <- matrix(FALSE, sum(possible), length(gates), dimnames = list(NULL, gates))
   complete[, others] <- states[possible, ]
   counted <- active(complete)
-  complete[, own] <- TRUE
-  if (!identical(counted, active(complete))) .model_stop("The functions of 'effective' can depend only on gates without such a function.")
-  sum(2^rowSums(matrix(counted, nrow(complete))))
+  full <- complete
+  full[, own] <- TRUE
+  if (identical(counted, active(full))) return(sum(2^rowSums(matrix(counted, nrow(complete)))))
+  # A function depends on earlier ones. Add their gates in this order.
+  for (i in seq_along(own)) {
+    use <- active(complete)[, i]
+    full <- complete
+    full[, own[i:length(own)]] <- TRUE
+    if (!identical(use, active(full)[, i])) .model_stop("The functions of 'effective' can depend only on gates without such a function or on earlier ones.")
+    open <- complete[use, , drop = FALSE]
+    open[, own[i]] <- rep(TRUE, nrow(open))
+    complete <- rbind(complete, open)
+    if (nrow(complete) > 2^16) return(NA_real_)
+  }
+  nrow(complete)
 }

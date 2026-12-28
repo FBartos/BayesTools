@@ -40,7 +40,7 @@ bt_rescale <- function(law, multiplier) {
     return(law)
   }
   if (!inherits(law, "bt_law") || inherits(law, c("bt_dirichlet", "bt_correlation"))) .law_error("Supply the prior of a coefficient or an SD.")
-  if (multiplier == 1 || law$distribution %in% c("point", "flat", "reciprocal")) return(law)
+  if (multiplier == 1 || law$distribution %in% c("point", "flat", "reciprocal", "gammashape")) return(law)
   if (inherits(law, "bt_mixture")) {
     law$laws <- lapply(law$laws, bt_rescale, multiplier)
     law$lower <- min(vapply(law$laws, `[[`, 0, "lower"))
@@ -54,7 +54,9 @@ bt_rescale <- function(law, multiplier) {
     return(law)
   }
   if (law$distribution == "regularized") {
-    law$multiplier <- law$multiplier * multiplier
+    if (is.null(law$factor_law)) law$multiplier <- law$multiplier * multiplier
+    # The scale of a multivariate factor prior and that of one coefficient
+    else law[c("scale", "factor_law")] <- lapply(law[c("scale", "factor_law")], bt_rescale, multiplier)
     return(law)
   }
   p <- law$parameters
