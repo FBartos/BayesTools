@@ -93,7 +93,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   if (anyDuplicated(unlist(lapply(c(variance$units, spreads), `[[`, "loadings")))) {
     fail("Give each row of a covariance factor one SD.")
   }
-  blocks <- .sampler_correlations(model, correlations, variance$units, spreads, if (own) "effects" else if (sd_at > 0L) "sd" else "none", group, fail)
+  # The gates of correlations
+  correlated <- intersect(names(correlations), names(model$gates))
+  blocks <- .sampler_correlations(model, correlations[!names(correlations) %in% correlated], variance$units, spreads, if (own) "effects" else if (sd_at > 0L) "sd" else "none", group, fail)
   accepted <- c(setdiff(normal$ids, vapply(variance$cells, `[[`, "", "id")), model$design$ids[direct$column])
   if (!is.null(program) && sd_at > 0L) {
     scaled <- unlist(lapply(c(variance$units, spreads), `[[`, "loadings"))
@@ -106,7 +108,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   gates <- integer()
   if (own) {
     # The group effects are integrated out for their gates as well.
-    nodes <- unique(unlist(c(lapply(variance$units, `[[`, "random_gates"), lapply(spreads, `[[`, "gate"))))
+    nodes <- unique(unlist(c(lapply(variance$units, `[[`, "random_gates"), lapply(spreads, `[[`, "gate"), model$gates[correlated])))
     gates <- vapply(nodes, group$shared, 0L, USE.NAMES = FALSE)
   }
   thresholds <- model$reduced$thresholds

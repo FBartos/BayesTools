@@ -31,7 +31,7 @@
 - Divide a `bt_r2()` budget with normal or Laplace coefficients among all coefficients and all SDs of random effects (R2D2M2).
 - Exclude interactions without their lower-order terms from a joint prior of inclusion with `bt_gate_heredity()`
 - Dilute the prior probabilities of models of up to 20 correlated predictors with `bt_r2(inclusion = 0.5, dilution = 1)`, counting the terms of one predictor, such as `x`, `I(x^2)` and `(x | g)`, once.
-- Declare the correlation factor of random effects in a program with `bt_correlation_factor()`.
+- Declare the correlation factor of random effects in a program with `bt_correlation_factor()`, optionally with an inclusion of all correlations, as of `bt_gate(prior_lkj(1), 0.5)`.
 - Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`.
 - Express coefficients in original units when the formula omits lower-order terms of an interaction with `bt_original_design()`.
 - Transform predictors in formulas, as in `~ log(x) + poly(z, 2) + ns(t, 3)`, with the training basis for new data in `bt_design()`.
@@ -40,7 +40,7 @@
 - Evaluate an expression with a seed and keep the random numbers of the session with `bt_with_seed()`.
 - Compute Monte Carlo errors, effective sample sizes and R-hat of posterior draws with `bt_chain_stats()`.
 - Compute prior densities and probabilities of coefficients in units of another parameter with `bt_effect_probability()`.
-- Summarize the inclusion of gates and the models that a model-averaged fit visited with `bt_model_space()`.
+- Summarize the inclusion of gates and the models that a model-averaged fit visited with `bt_model_space()`, which can combine models that differ only in a gate without effect.
 - Find coordinates that never moved during sampling with `bt_frozen()`.
 - Declare a shared inclusion rate, a gate that closes others or model weights for the gates of `bt_regression()` with `bt_gate_prior()`.
 - Average priors over a Normal window with `bt_smoothed_density()` and compare posterior and prior densities at a null value with `bt_density_ratio()`.

@@ -43,7 +43,8 @@ model prior. The default of zero leaves inclusion probabilities unmodified. The
 weight of a model penalizes the overlap between its predictors. The terms of one
 predictor, such as \code{x} and \code{I(x^2)}, count as one, see
 \code{\link{bt_r2_budget}}.}
-\item{law}{Active scalar, factor or structured law.}
+\item{law}{Active scalar, factor or structured law, or \code{\link{prior_lkj}()} for the
+correlations of random effects.}
 \item{probability}{A fixed probability or a scalar prior supported on
 the unit interval.}
 }

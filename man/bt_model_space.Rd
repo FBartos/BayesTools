@@ -7,10 +7,14 @@ posterior inclusion probability of every gate, and those of every model that the
 draws visited.
 }
 \usage{
-bt_model_space(fit)
+bt_model_space(fit, effective = list())
 }
 \arguments{
 \item{fit}{a fitted model with gates.}
+\item{effective}{optional list of functions for gates that have an effect only in
+some models, such as the gate of a correlation, which needs both random effects. Each
+is named by its gate, receives the logical matrix of states and returns whether the
+gate has an effect in each row.}
 }
 \details{
 Posterior probabilities are shares of the draws. A Bayes factor compares the posterior
@@ -22,6 +26,10 @@ prior excludes or requires a gate or a model.
 A closed total of \code{\link{bt_gate_prior}()} closes the other gates of this prior here:
 a term counts as included when its own gate and the total are open.
 \code{bt_gaussian_inclusion()} compares the states of its own gate.
+
+States that differ only in a gate without effect are one model, in which this gate
+is closed. The probabilities and the Bayes factor in \code{gates} of a gate in \code{effective} are those
+among the models where it has an effect.
 }
 \value{
 A list with
@@ -32,7 +40,8 @@ A list with
 most to the least frequent one.}
 \item{models}{a data frame with the prior and the posterior probability of these models
 and the Bayes factor of each one against all others.}
-\item{n_models}{the number of models with a positive prior probability.}
+\item{n_models}{the number of models with a positive prior probability. It is missing
+for more than sixteen gates besides those in \code{effective}.}
 }
 \examples{
 data <- data.frame(x = c(-1, 0, 1, -1, 0, 1), z = c(1, -1, 0, 0, 1, -1))

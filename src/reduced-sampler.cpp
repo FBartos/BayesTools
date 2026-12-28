@@ -1413,6 +1413,13 @@ struct ReducedSampler final : jags::Sampler {
     void scale(const Vec& size, Vec& x) const {
       each([&](std::size_t i, std::size_t c, std::size_t j) { x[c] = size[i]*values[j]; });
     }
+    // Whether the last value left all effects uncorrelated, as with a closed
+    // gate of the correlations
+    bool diagonal() const {
+      bool out = true;
+      for (std::size_t j = 0, c = 0; j < own.size; ++j) for (std::size_t i = j; i < own.size; ++i, ++c) out = out && (i == j || values[c] == 0.);
+      return out;
+    }
   };
 
   template<class Density>
@@ -1433,6 +1440,18 @@ struct ReducedSampler final : jags::Sampler {
       z = *factor.node->value(chain);
       factor.evaluate(z);
       return;
+    }
+    factor.evaluate(z);
+    if (factor.diagonal()) {
+      // So does one that has no effect.
+      factor.node->randomSample(&rng, chain);
+      const double value = *factor.node->value(chain);
+      factor.evaluate(value);
+      if (factor.diagonal()) {
+        z = value;
+        return;
+      }
+      factor.evaluate(z);
     }
     Vec trial = now.loading;
     const std::size_t each = budget.units.size() + budget.spreads.size() + 2*budget.correlations.size();
@@ -1469,6 +1488,7 @@ struct ReducedSampler final : jags::Sampler {
     if (std::all_of(size.begin(), size.end(), [](double v) { return v > 0.; })) {
       if (factor.evaluate(z) == -budget::kInf) throw std::runtime_error("Invalid correlation of random effects");
       const double start = factor.values[1];   // correlation of the first two effects
+      if (start == 0.) return;
       std::vector<char> scaled(now.loading.size(), 0);
       for (const BudgetUnitRefs& unit : budget.units) for (std::size_t c : unit.loadings) scaled[c] = 1;
       for (const SpreadRef& spread : budget.spreads) for (std::size_t c : spread.loadings) scaled[c] = 1;

@@ -292,13 +292,23 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 # program, in the order of the plan's labels. The coordinates of the
 # correlations get names that start with 'prefix'. The factor does not
 # involve SDs, so that a zero SD removes a row and keeps the correlations of
-# the others.
-bt_correlation_factor <- function(program, plan, prefix) {
+# the others. One gate 'correlated' can include all correlations of an
+# unrestricted matrix. When it is closed, their coordinates keep their priors.
+bt_correlation_factor <- function(program, plan, prefix, inclusion = 1, label = NULL) {
   if (!inherits(program,"bt_program") || !inherits(plan,"bt_covariance") || !.valid_ids(prefix) || length(prefix) != 1L) {
     .model_stop("Supply a program, a covariance plan and a prefix of the coordinates.")
   }
   ids <- setdiff(names(plan$laws),plan$native_plan$share_names)
   names <- lapply(stats::setNames(nm=ids),function(id) as.name(program$primitive(paste0(prefix,id),plan$laws[[id]])))
+  if (!is.numeric(inclusion) || length(inclusion)!=1L || !isTRUE(inclusion>0 && inclusion<=1)) {
+    .model_stop("Use a positive probability to include the correlations.")
+  }
+  if (inclusion<1) {
+    if (plan$type!="us" || !length(ids)) .model_stop("Only the correlations of an unrestricted matrix have an inclusion.")
+    gate <- program$primitive(paste0(prefix,"correlated"),prior("point",list(1)),inclusion,label)
+    # A partial correlation is 2x - 1.
+    names <- lapply(names,function(x) as.name(program$define(sprintf(if (is.null(plan$cor_id)) "0.5 + %s * (%s - 0.5)" else "%s * %s",gate,as.character(x)))))
+  }
   write <- function(x) paste(deparse(do.call(substitute,list(x,names)),width.cutoff=500L,control="keepNA"),collapse=" ")
   p <- length(plan$labels)
   out <- matrix("0",p,p)

@@ -80,6 +80,25 @@ test_that("the correlation factor of a program reproduces the correlations", {
     expect_true(all(diag(L) > 0))
   }
   expect_error(bt_correlation_factor(list(), plans$us, "a"), "Supply a program")
+  # One gate for the correlations of an unrestricted matrix
+  plans$two <- bt_covariance(Z[, 1:2], groups, "us")
+  for (type in c("us", "unit", "two")) {
+    free <- bt_program()
+    p <- bt_program()
+    factors <- list(bt_correlation_factor(free, plans[[type]], "ran1"),
+                    bt_correlation_factor(p, plans[[type]], "ran1", inclusion = .5, label = "correlated effects"))
+    expect_identical(p$events, c(ran1correlated = "correlated effects"))
+    expect_identical(p$priors[names(free$priors)], free$priors)
+    draws <- cbind(vapply(free$priors, bt_rng, numeric(2), n = 2), ran1correlated = c(1, 0))
+    L <- lapply(list(bt_program_values(free, draws), bt_program_values(p, draws)), function(values) values)
+    for (k in seq_along(factors[[1L]])) if (factors[[1L]][k] != "0") {
+      value <- L[[2L]][[factors[[2L]][k]]]
+      expect_equal(value[1L], L[[1L]][[factors[[1L]][k]]][1L])
+      expect_identical(value[2L], (row(factors[[1L]])[k] == col(factors[[1L]])[k]) + 0)
+    }
+  }
+  expect_error(bt_correlation_factor(bt_program(), plans$cs, "a", inclusion = .5), "unrestricted")
+  expect_error(bt_correlation_factor(bt_program(), plans$us, "a", inclusion = 0), "positive probability")
   # A factor of a structured matrix exists at every correlation that rounds
   # to a bound, and gives the covariance there.
   index <- c(0, .5, 2, 3)
