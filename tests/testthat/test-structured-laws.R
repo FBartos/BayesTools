@@ -135,3 +135,38 @@ test_that("a shared allocation is one simplex across terms", {
   expect_true(all(result$atom))
   expect_true(all(result$values == .3))
 })
+
+test_that("interactions refuse priors that depend on the order of the levels of a centered factor", {
+  d <- expand.grid(f = factor(letters[1:3]), h = factor(c("u", "v")), x = 1:3)
+  expand <- function(law, contrast) {
+    bt_expand_priors(bt_design(~ f * h, d, contrast = contrast), list("f:h" = law))[["mu_f__xXx__h[1]"]]
+  }
+  law <- function(distribution, parameters = list(0, .5), ...) prior_factor(distribution, parameters, ..., contrast = "treatment")
+  bad <- "BayesTools_basis_dependent_prior"
+  three <- c(f = "meandif", h = "treatment")
+  two <- c(f = "treatment", h = "orthonormal")
+  positive <- law("normal", truncation = list(0, Inf))
+  for (contrast in list(three, two)) {
+    expect_error(expand(positive, contrast), "order of the levels", class = bad)
+    expect_error(expand(law("normal", list(.2, .5)), contrast), class = bad)
+    expect_identical(expand(law("normal"), contrast), law("normal"))
+    expect_identical(expand(prior("point", list(0)), contrast), prior("point", list(0)))
+  }
+  # A contrast of two levels is unique up to its sign.
+  expect_error(expand(law("cauchy"), three), class = bad)
+  expect_identical(expand(law("cauchy"), two), law("cauchy"))
+  expect_error(expand(law("normal", truncation = list(-1, 1)), three), class = bad)
+  expect_identical(expand(law("normal", truncation = list(-1, 1)), two), law("normal", truncation = list(-1, 1)))
+  joint <- prior_factor("mcauchy", list(0, .5), contrast = "meandif")
+  expect_identical(expand(joint, three), joint)
+  expect_identical(expand(positive, "treatment"), positive)
+  expect_error(expand(prior("cauchy", list(0, .5)), three), class = bad)
+  expect_error(expand(bt_mixture(list(prior("normal", list(0, 1)), prior("cauchy", list(0, 1)))), three), class = bad)
+  # A scalar prior of a main effect has the coordinates of the formula.
+  main <- function(law, term) bt_expand_priors(bt_design(~ f + h, d, contrast = "meandif"), stats::setNames(list(law), term))
+  expect_error(main(prior("cauchy", list(0, .5)), "f"), class = bad)
+  expect_named(main(prior("cauchy", list(0, .5)), "mu_f[1]"), "mu_f[1]")
+  expect_named(main(prior("normal", list(0, .5)), "f"), c("mu_f[1]", "mu_f[2]"))
+  expect_named(main(prior("normal", list(0, .5), list(0, Inf)), "h"), "mu_h")
+  expect_named(bt_expand_priors(bt_design(~ f + h, d, contrast = three), list(h = positive)), "mu_h")
+})

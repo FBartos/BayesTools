@@ -59,9 +59,9 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
 }
 
 # Coefficients of centered columns X with the prior covariance
-# g (X_S'X_S/n)^-1 of the included columns S. The default gives them the
-# Zellner-Siow law, a multivariate Cauchy.
-prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL) {
+# g (X_S'X_S/n)^-1 of the included columns S, in units of 'sigma'. The default
+# g gives them the Zellner-Siow law, a multivariate Cauchy.
+prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma = "sigma") {
   if (!.structured_positive(g)) {
     if (!.structured_scalar(g) || inherits(g, "bt_mixture")) .structured_stop("Use a positive number or a scalar prior for g.")
     .law_context(g)
@@ -73,8 +73,11 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL) {
   if (!is.null(terms) && (!.valid_ids(terms) || !length(terms) || "intercept" %in% terms)) {
     .structured_stop("Supply distinct non-intercept terms that share g.")
   }
+  if (!.structured_positive(sigma) && !(is.character(sigma) && length(sigma) == 1L && .valid_ids(sigma))) {
+    .structured_stop("Use a positive number or the name of the residual SD for sigma.")
+  }
   structure(list(distribution = "regularized", family = "g", g = g, terms = terms, multiplier = 1,
-                 lower = -Inf, upper = Inf, weight = 1), class = c("structured_law", "bt_law"))
+                 lower = -Inf, upper = Inf, weight = 1), class = c("structured_law", "bt_law"), multiply_by = sigma)
 }
 
 # The Gram matrix of terms that share g, with divisor n
@@ -93,18 +96,57 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL) {
 .gram_whiten <- function(z, G) t(backsolve(chol(G), t(z)))
 .gram_color <- function(x, G) x %*% t(chol(G))
 
+# The coordinates of a centered factor depend on the order of its levels. Only
+# a prior that is the same in every basis treats the levels alike. This concerns
+# interactions with a factor of other contrasts and scalar priors, which leave
+# the contrasts to the formula. Two levels have one coordinate, up to its sign.
+.basis_invariant <- function(law, two_levels) {
+  if (inherits(law, "structured_law")) return(law$distribution != "ordered")
+  if (inherits(law, "bt_mixture")) return(all(vapply(law$laws, .basis_invariant, logical(1), two_levels)))
+  if (!is.null(law$contrast) && law$contrast %in% c("meandif", "orthonormal")) return(TRUE)
+  if (law$distribution == "point") return(law$lower == 0)
+  centered <- law$distribution %in% c("normal", "t", "cauchy", "laplace", "moment", "invmoment") &&
+    law$parameters[[1L]] == 0
+  if (two_levels) return(law$lower == -law$upper && (centered || law$distribution == "uniform"))
+  law$distribution == "normal" && centered && law$lower == -Inf && law$upper == Inf
+}
+
+# Scalar laws are checked for the terms in 'assigned' only. In a model they can
+# also be the conditional laws of a variance budget, which has its own contrasts.
+.check_basis_invariance <- function(design, laws, assigned = character()) {
+  laws <- laws[!vapply(laws, function(law) is.null(law$contrast), logical(1)) | names(laws) %in% assigned]
+  for (term in unique(design$terms[design$ids %in% names(laws)])) {
+    coding <- design$term_contrast[[term]]
+    centered <- names(coding)[coding %in% c("meandif", "orthonormal")]
+    if (!length(centered)) next
+    two_levels <- all(lengths(design$levels[centered]) == 2L)
+    # A main effect of two levels has a direction.
+    if (length(coding) == 1L && two_levels) next
+    for (law in unique(laws[intersect(design$ids[design$terms == term], names(laws))])) {
+      if (.basis_invariant(law, two_levels)) next
+      .model_stop(paste0("The prior of ", term, " depends on the order of the levels of ",
+        paste(centered, collapse = " and "), ". Use ",
+        if (two_levels) "a prior that is symmetric about zero" else "a normal prior with mean zero",
+        ", or prior_factor() with an \"mnormal\", \"mt\" or \"mcauchy\" distribution and the contrast of ",
+        centered[[1L]], "."),
+        c("BayesTools_basis_dependent_prior", "BayesTools_structured_law_error"))
+    }
+  }
+}
+
 # Expand explicit term assignments before resolving one optional catch-all
 # shrinkage group. Unrelated scalar model parameters retain their own names.
 # When expanded = TRUE, keys are already resolved coefficient/parameter IDs.
-bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expanded = FALSE)
+bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stated = TRUE)
 
-.expand_priors <- function(design, priors, extra = character(), expanded = FALSE, context_keys = NULL) {
+.expand_priors <- function(design, priors, extra = character(), expanded = FALSE, context_keys = NULL, stated = FALSE) {
   .design_check(design)
   if (!is.list(priors) || !.valid_ids(names(priors))) .structured_stop("Name each prior or group once.")
   if (isTRUE(expanded)) {
     for (key in names(priors)) {
       if (!inherits(priors[[key]], "bt_law")) .structured_stop(paste("Invalid prior for", key))
     }
+    .check_basis_invariance(design, priors)
     return(priors)
   }
   wanted <- unique(design$terms)
@@ -112,6 +154,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
   ref_keys <- if (is.null(context_keys)) keys else union(keys, context_keys)
   out <- list()
   default <- NULL
+  assigned <- character()
   for (key in keys) {
     law <- priors[[key]]
     if (!inherits(law, "bt_law")) .structured_stop(paste("Invalid prior for", key))
@@ -140,6 +183,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
     }
     if (is_term) {
       ids <- design$ids[design$terms == key]
+      assigned <- c(assigned, ids)
     } else if (!key %in% c(design$ids, extra) && identical(law$distribution, "regularized") &&
                is.null(law$factor_law)) {
       if (is.null(law$terms)) {
@@ -159,6 +203,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, expa
     default$terms <- unique(design$terms[design$ids %in% ids])
     out[ids] <- rep(list(default), length(ids))
   }
+  .check_basis_invariance(design, out, if (stated) assigned)
   out
 }
 
