@@ -349,7 +349,7 @@ full unit tree and the leaves to which gates apply (`core$split`,
 `R/priors-R2-random-gates.R`). The fixed leaf of x has mass `phi_x lambda_x`,
 its slope in block g has mass `phi_x (1 - lambda_x) omega_xg`. Each mass
 is multiplied by its own open flag. Named `inclusion` entries use the
-resolved block name (`1 | g`, `x | g`). A zero inclusion probability in
+resolved block name (`sd(1 | g)`, `sd(x | g)`). A zero inclusion probability in
 the list closes the leaf and retains its full-model split and correlation
 matrix. A common inclusion prior gates all leaves with positive fractions.
 The nonempty slab restriction applies across those leaves. A structural

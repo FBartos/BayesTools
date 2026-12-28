@@ -31,7 +31,7 @@
 - Center the columns of a design, as brms does, with `bt_design(center = "columns")`.
 - Compile `bt_r2()` budgets of fixed effects, splines and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
 - Compute the realized R-squared of posterior draws under a `bt_r2()` budget with `bt_r2_draws()`.
-- Multiply the scale of a prior or of all effects under a `bt_r2()` budget with `bt_rescale()`.
+- Multiply the scale of a prior with `bt_rescale()`.
 - Declare spike-and-slab priors with `prior_spike_and_slab(prior_parameter, prior_inclusion)` and mixtures with `prior_mixture(prior_list)`.
 - Divide a `bt_r2()` budget with normal or Laplace coefficients among all coefficients and all SDs of random effects (R2D2M2).
 - Exclude interactions without their lower-order terms from a joint prior of inclusion with `bt_gate_heredity()`

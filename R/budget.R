@@ -32,13 +32,9 @@ bt_gate <- function(law, probability = .5) {
 
 # The prior of 'multiplier' times a quantity that is centred at the location of
 # its prior. Truncation bounds and points stay, except the limits of a uniform
-# law. A rescaled budget multiplies the effects and SDs that it determines.
+# law.
 bt_rescale <- function(law, multiplier) {
   if (!.law_scalar(multiplier) || multiplier <= 0) .law_error("Use a positive number to rescale a prior.")
-  if (inherits(law, "bt_r2")) {
-    law$rescale <- multiplier * if (is.null(law$rescale)) 1 else law$rescale
-    return(law)
-  }
   if (inherits(law, "bt_gate")) {
     law$law <- bt_rescale(law$law, multiplier)
     return(law)

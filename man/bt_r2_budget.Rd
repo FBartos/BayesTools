@@ -81,9 +81,8 @@ share a block.}
 \item{leaves}{rows of \code{budget$leaves}: one leaf, all leaves or the random
 leaves of one term, or the whole budget.}
 \item{quantity}{\code{"r2"} for the realized R-squared of the leaves,
-\code{"sd"} for the SD of one leaf, \code{"coefficient"} for the contrast in
-\code{weights}, or \code{"full"} for the R-squared of the model with all terms, whose
-values are the quantity \code{budget$full} of the program.}
+\code{"sd"} for the SD of one leaf, or \code{"coefficient"} for the contrast in
+\code{weights}.}
 \item{conditional}{whether the law is conditional on the inclusion of the
 leaves.}
 \item{shares}{further independent laws of shares within a leaf.}
@@ -112,7 +111,7 @@ the normal and Laplace kernels, the Dirichlet law has one cell for each
 coefficient and for each SD of random effects, as in the R2D2M2 prior (Aguilar
 and \enc{Bürkner}{Buerkner}, 2023). With the exact kernel, several SDs of one leaf
 divide its variance uniformly. The concentrations of random effects are then
-named by the labels of their leaves, for example \code{"x | g"}.
+named by the labels of their leaves, for example \code{"sd(x | g)"}.
 
 The two parts of a spline \code{s(x)}, \code{linear(s(x))} and \code{smooth(s(x))}, count as
 one term \code{s(x)} of the Dirichlet law with the exact kernel. They divide its share uniformly and

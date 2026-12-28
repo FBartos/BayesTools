@@ -49,7 +49,7 @@ predictor, such as \code{x} and \code{I(x^2)}, count as one, see
 \code{\link{bt_r2_budget}}.}
 \item{law}{Active scalar, factor or structured law, or \code{\link{prior_lkj}()} for the
 correlations of random effects. For \code{bt_rescale()}, a prior of a coefficient or
-an SD, or a \code{bt_r2} declaration.}
+an SD.}
 \item{multiplier}{A positive number that multiplies the scale of the prior. The location,
 truncation bounds and points of a prior stay as they are, except for the limits of a
 uniform prior, and so do improper priors.}
@@ -58,11 +58,7 @@ the unit interval.}
 }
 \value{A \code{bt_r2} or \code{bt_gate} declaration for a model compiler.
 \code{bt_gate_mean()} returns the prior inclusion probability of one gate.
-\code{bt_rescale()} returns the rescaled prior. A rescaled variance budget
-makes all effects and SDs \code{multiplier} times as large. With the total \eqn{r},
-the terms then explain the variance \eqn{m^2 r/(1-r)} in units of the residual variance.
-All R-squared values that are reported describe this variance: a uniform prior with a multiplier
-of 1/2 is a prior of the explained proportion with the median 0.2.}
+\code{bt_rescale()} returns the rescaled prior.}
 \seealso{\code{\link{bt_r2_budget}()} compiles a budget.}
 \examples{
 bt_r2(inclusion = list(x = .5, z = 1))

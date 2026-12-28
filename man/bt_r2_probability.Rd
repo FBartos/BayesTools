@@ -5,9 +5,9 @@
 \usage{
 bt_r2_probability(
   total, at, shares = list(), quantity = "sd", scale = 1, dimension = 1L,
-  kernel = "exact", retained = NULL, odds = 1
+  kernel = "exact", retained = NULL
 )
-bt_r2_average(total, at, share, retained = NULL, quantity = "sd", scale = 1, odds = 1)
+bt_r2_average(total, at, share, retained = NULL, quantity = "sd", scale = 1)
 }
 \arguments{
 \item{total}{prior of the total R-squared \eqn{r}, a law on (0, 1).}
@@ -23,8 +23,6 @@ exact kernel.}
 \item{retained}{law of the open parts' share \eqn{S} for the realized
 R-squared \eqn{r S / (1 - r + r S)}, independent of \code{shares}. In
 \code{bt_r2_average()} the draws of \eqn{S} that belong to \code{share}.}
-\item{odds}{positive multiplier of the odds \eqn{r / (1 - r)} of the total, the squared
-multiplier of a budget from \code{\link{bt_rescale}()}.}
 \item{share}{draws of the part's share of the variance the budget allocates.
 With \code{retained}, the part is contained in the open parts.}
 }

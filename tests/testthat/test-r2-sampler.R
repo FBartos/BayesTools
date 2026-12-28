@@ -45,10 +45,8 @@ test_that("the compiled budget joins the sampler", {
   skip_if_not_installed("rjags")
   # With small concentrations the open leaves can have a tiny share.
   for (kernel in c("exact", "normal", "laplace")) for (action in c("remove", "redistribute")) {
-    r2 <- bt_r2(concentration = if (action == "remove") 1 else .25, inclusion = list(x = .5, "x | g" = .5, "1 | h" = .5),
-                gate_action = action, kernel = kernel)
-    if (action == "remove") r2 <- bt_rescale(r2, if (kernel == "normal") 2 else .4)
-    case <- budget_model(r2, terms = c(x = .5, f = 1))
+    case <- budget_model(bt_r2(concentration = if (action == "remove") 1 else .25, inclusion = list(x = .5, "sd(x | g)" = .5, "sd(1 | h)" = .5),
+                               gate_action = action, kernel = kernel), terms = c(x = .5, f = 1))
     expect_error(bt_r2_sampler(case$model, case$budget), "several terms share", class = "BayesTools_sampler_declaration_error")
     parts <- bt_r2_sampler(case$model, case$budget, list(NULL, NULL, 1L, 2L, 1L))
     expect_same_posterior(case$model, bt_gaussian_sampler(case$model, budget = parts, sd = "sigma",

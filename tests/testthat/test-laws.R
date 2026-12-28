@@ -186,7 +186,7 @@ test_that("a rescaled prior is the prior of a multiple", {
   spike <- bt_rescale(prior_spike_and_slab(prior("cauchy", list(0, 1)), .3), 2)
   expect_identical(c(spike$law$parameters$scale, spike$probability), c(2, .3))
   expect_output(print(spike), "included with probability 0.3")
-  expect_identical(bt_rescale(bt_rescale(bt_r2(), 2), 3)$rescale, 6)
+  expect_error(bt_rescale(bt_r2(), 2), "prior of a coefficient or an SD")
   expect_identical(bt_rescale(prior_g(), 2)$multiplier, 2)
   expect_equal(bt_rescale(prior_ordered(prior("normal", list(0, 1))), 2)$total$parameters$sd, 2)
   expect_error(bt_rescale(prior("normal", list(0, 1)), 0), "positive number")

@@ -163,13 +163,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 
   # The variance of an open leaf is its share of the total, or of the total
   # that the units with open leaves divide.
-  # A rescaled budget multiplies all effects, and so the odds of the total.
-  rescale <- if (is.null(r2$rescale)) 1 else r2$rescale
-  full <- total
-  if (rescale == 1) variance <- program$define(sprintf("%s / (1 - %s)", total, total)) else {
-    variance <- program$define(sprintf("%.17g * %s / (1 - %s)", rescale^2, total, total))
-    full <- program$define(sprintf("%s / (1 + %s)", variance, variance))
-  }
+  variance <- program$define(sprintf("%s / (1 - %s)", total, total))
   share <- leaves$share
   if (redistribute) {
     # Whether all of these leaves are closed
@@ -203,7 +197,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   basis <- lapply(stats::setNames(nm = names(terms)[terms > 0]), function(term) {
     .r2_basis(term, design$matrix[, columns[[term]], drop = FALSE], weights, if (term %in% smooths) "smooth" else r2$kernel)
   })
-  structure(list(declaration = r2, total = total, full = full, rescale = rescale, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
+  structure(list(declaration = r2, total = total, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
                  leaves = leaves, shares = shares, splits = splits, laws = laws, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
                  parts = if (length(owner) > 1L) named_by(paste0("amount", seq_len(length(owner) - !amounts))) else character(),
                  variance = variance, fractions = fractions, redistribute = redistribute, kernel = r2$kernel, columns = columns,
@@ -221,7 +215,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 
 .r2_random_labels <- function(blocks) {
   term <- as.character(unlist(blocks, use.names = FALSE))
-  paste(ifelse(term == "random_intercept", "1", term), "|", rep(as.character(names(blocks)), lengths(blocks)), recycle0 = TRUE)
+  paste0("sd(", ifelse(term == "random_intercept", "1", term), " | ", rep(as.character(names(blocks)), lengths(blocks)), ")", recycle0 = TRUE)
 }
 
 .r2_leaves <- function(r2, terms, blocks) {
@@ -407,7 +401,6 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates
 # rows of its block's covariance factor that its SD scales, all rows by
 # default, and 'scale' is the numerical scale of the coefficients.
 bt_r2_sampler <- function(model, budget, rows = NULL, scale = 1) {
-  scale <- scale * budget$rescale
   direct <- function(id) {
     law <- model$priors[[id]]
     identical(law$distribution, "beta") && law$lower == 0 && law$upper == 1 && is.null(model$nulls[[id]]) &&
@@ -532,15 +525,8 @@ bt_r2_draws <- function(budget, values, events) {
 # leaves of one unit have separate gates.
 bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quantity = "r2", conditional = FALSE,
                       weights = NULL, scale = 1, shares = list(), draws = 50000L) {
-  if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "coefficient", "r2", "full")) {
-    .r2_stop("Choose 'sd', 'coefficient', 'r2' or 'full' for the quantity.")
-  }
-  odds <- budget$rescale^2
-  if (quantity == "full") {
-    law <- model$priors[[budget$total]]
-    mass <- if (conditional || !budget$total %in% names(model$gates)) 1 else model$inclusion[[budget$total]]
-    return(structure(.atom_mixture(function(at) bt_r2_total(law, at, odds), mass),
-                     breaks = unique(c(0, .rescale_total(c(law$lower, law$upper), odds)))))
+  if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "coefficient", "r2")) {
+    .r2_stop("Choose 'sd', 'coefficient' or 'r2' for the quantity.")
   }
   dimension <- 1L
   if (quantity == "coefficient") {
@@ -557,7 +543,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   leaves <- leaves[!table$empty[leaves]]
   law <- model$priors[[budget$total]]
   # A bound of the total is one of the quantity.
-  breaks <- unique(c(0, .rescale_total(c(law$lower, law$upper), odds)))
+  breaks <- unique(c(0, law$lower, law$upper))
   if (quantity != "r2") breaks <- scale * sqrt(breaks[breaks < 1] / (1 - breaks[breaks < 1]))
   if (quantity == "coefficient") breaks <- unique(c(-breaks, breaks))
   marked <- function(law) structure(law, breaks = breaks)
@@ -575,7 +561,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (several && !all(which(table$unit %in% unit & !table$empty) %in% leaves)) .r2_unavailable("Select one term or the whole budget.")
   if (whole && quantity == "r2" && budget$redistribute) {
     # The included leaves divide the whole, whatever their shares are.
-    return(marked(.atom_mixture(function(at) bt_r2_total(law, at, odds), if (conditional) 1 else .r2_included(budget, joint, leaves))))
+    return(marked(.atom_mixture(function(at) bt_law_probability(law, at), if (conditional) 1 else .r2_included(budget, joint, leaves))))
   }
   whole <- whole && length(unit) > 1L
   varies <- realized || budget$redistribute
@@ -595,11 +581,11 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     mass <- if (conditional) 1 else .r2_included(budget, joint, leaves)
     if (quantity != "coefficient") {
       return(marked(.atom_mixture(function(at) {
-        bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale, odds = odds)
+        bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale)
       }, mass)))
     }
     return(marked(.atom_mixture(function(at) {
-      out <- bt_r2_average(law, abs(at), share[keep], quantity = "sd", scale = scale, odds = odds)
+      out <- bt_r2_average(law, abs(at), share[keep], quantity = "sd", scale = scale)
       tail <- out$above / 2
       atom <- ifelse(at == 0, out$atom, out$atom / 2)
       density <- ifelse(at == 0 & dimension > 1L, NA, out$density / 2)
@@ -625,7 +611,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     parts <- lapply(open$value, function(rest) {
       sum <- signif(alpha + rest, 12)
       bt_r2_probability(law, at, c(if (!whole) .share_law(alpha, signif(rest, 12)), shares), quantity = quantity, scale = scale,
-                        dimension = dimension, kernel = kernel, odds = odds,
+                        dimension = dimension, kernel = kernel,
                         retained = if (realized && sum < total) prior("beta", list(sum, total - sum)))
     })
     lapply(stats::setNames(nm = names(parts[[1L]])), function(field) {

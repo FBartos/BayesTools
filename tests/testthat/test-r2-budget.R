@@ -33,7 +33,7 @@ test_that("the prior laws of a budget describe its compiled quantities", {
     expect_equal(law(0)$atom, mean(values == 0), tolerance = .03)
   }
   concentration <- c(x = 1, f = 2, random_intercept = .5)
-  half <- list(x = .6, "x | g" = .4, "1 | h" = .7)
+  half <- list(x = .6, "sd(x | g)" = .4, "sd(1 | h)" = .7)
   cases <- list(
     fixed = list(bt_r2(share = prior("beta", list(2, 1), list(.1, .9))), c(x = 1, f = 1)),
     remove = list(bt_r2(inclusion = half, concentration = concentration)),
@@ -43,11 +43,8 @@ test_that("the prior laws of a budget describe its compiled quantities", {
     many = list(bt_r2(inclusion = .3, concentration = c(concentration, a = 9, b = 30))),
     slopes = list(bt_r2(inclusion = half, share = prior("point", list(0)))),
     normal = list(bt_r2(kernel = "normal", concentration = .5)),
-    normal_remove = list(bt_r2(kernel = "normal", inclusion = half, concentration = c(x = 1, f = .5, "1 | g" = .5, "x | g" = 2, "1 | h" = 1))),
-    laplace = list(bt_r2(kernel = "laplace", inclusion = half, concentration = .5, gate_action = "redistribute")),
-    rescaled = list(bt_rescale(bt_r2(inclusion = half, concentration = concentration), .5)),
-    rescaled_redistribute = list(bt_rescale(bt_r2(inclusion = .5, total_inclusion = .8, gate_action = "redistribute"), 2)),
-    rescaled_normal = list(bt_rescale(bt_r2(total = prior("beta", list(2, 1), list(.2, .8)), kernel = "normal", inclusion = half), .3)))
+    normal_remove = list(bt_r2(kernel = "normal", inclusion = half, concentration = c(x = 1, f = .5, "sd(1 | g)" = .5, "sd(x | g)" = 2, "sd(1 | h)" = 1))),
+    laplace = list(bt_r2(kernel = "laplace", inclusion = half, concentration = .5, gate_action = "redistribute")))
   for (case in cases) {
     case <- do.call(budget_model, if (length(case) > 1) list(case[[1]], terms = case[[2]]) else case)
     set.seed(2)
@@ -57,15 +54,13 @@ test_that("the prior laws of a budget describe its compiled quantities", {
     variance <- vapply(leaves$amount, function(id) draws$values[[id]], numeric(n)) * draws$states
     explained <- rowSums(variance)
     row <- function(...) match(c(...), leaves$label)
-    full <- draws$values[[case$budget$full]] * if (case$budget$total %in% colnames(draws$open)) draws$open[, case$budget$total] else 1
-    close(full, law(quantity = "full"))
-    for (i in list(row("x"), row("1 | g"), row("x | g"), row("x", "x | g"), row("1 | g", "1 | h"), seq_len(nrow(leaves)))) {
+    for (i in list(row("x"), row("sd(1 | g)"), row("sd(x | g)"), row("x", "sd(x | g)"), row("sd(1 | g)", "sd(1 | h)"), seq_len(nrow(leaves)))) {
       if (all(leaves$probability[i] == 0)) next
       close(rowSums(variance[, i, drop = FALSE]) / (1 + explained), law(i))
     }
     # The gates act on the SDs and the coefficients of the model.
     for (i in 1:3) {
-      close(draws$values[[case$sd[i]]], law(row(c("1 | g", "x | g", "1 | h")[i]), "sd", scale = 1 / sqrt(case$moment[i])))
+      close(draws$values[[case$sd[i]]], law(row(c("sd(1 | g)", "sd(x | g)", "sd(1 | h)")[i]), "sd", scale = 1 / sqrt(case$moment[i])))
     }
     if (leaves$probability[row("f")] > 0) {
       contrast <- stats::setNames(c(.7, if (case$budget$kernel == "exact") -1.3 else 0), case$design$ids[3:4])
@@ -132,12 +127,12 @@ test_that("under redistribution every configuration has the prior of its own mod
     amount <- stats::setNames(vapply(leaves$amount, function(id) values[[id]], 0) * on, leaves$label)
     # The Dirichlet law of the included units, the split of x when it has two
     # parts, and the weights of its random slopes when both blocks have them
-    x <- on[["x"]] + on[["x | g"]] + on[["x | h"]] > 0
-    unit <- c(.5 * x, 1.1 * on[["z"]], .8 * on[["1 | g"]])
-    slopes <- c(.35, .65) * on[c("x | g", "x | h")]
+    x <- on[["x"]] + on[["sd(x | g)"]] + on[["sd(x | h)"]] > 0
+    unit <- c(.5 * x, 1.1 * on[["z"]], .8 * on[["sd(1 | g)"]])
+    slopes <- c(.35, .65) * on[c("sd(x | g)", "sd(x | h)")]
     fixed <- if (!on[["x"]]) 0 else if (sum(slopes) > 0) .3 else 1
     expected <- c(unit[1] * fixed, unit[2:3], unit[1] * (1 - fixed) * unname(slopes) / max(sum(slopes), 1e-9))
-    expect_equal(unname(amount[c("x", "z", "1 | g", "x | g", "x | h")]), if (any(on > 0)) 1.5 * expected / sum(unit) else numeric(5))
+    expect_equal(unname(amount[c("x", "z", "sd(1 | g)", "sd(x | g)", "sd(x | h)")]), if (any(on > 0)) 1.5 * expected / sum(unit) else numeric(5))
   }
 })
 
@@ -172,7 +167,7 @@ test_that("tiny coordinates and shares are not zeros", {
 
 test_that("dilution counts a term once, with its fixed or its random effects", {
   # x and f are terms of the regression. The intercepts of g and h are not.
-  half <- list(x = .5, "x | g" = .5, "1 | h" = .3)
+  half <- list(x = .5, "sd(x | g)" = .5, "sd(1 | h)" = .3)
   weights <- function(r2, terms) {
     case <- budget_model(r2, terms = terms)
     joint <- case$model$gate_prior
@@ -192,7 +187,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   # The random slope of x opens the group of x like its fixed effect.
   data <- data.frame(x = 1:8, z = c(2, 1, 4, 3, 6, 5, 8, 2))
   design <- bt_design(~ x + I(x^2) + z, data)
-  labels <- c("x", "I(x^2)", "z", "x | g")
+  labels <- c("x", "I(x^2)", "z", "sd(x | g)")
   p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
   budget <- bt_r2_budget(p, bt_r2(inclusion = stats::setNames(rep(list(.5), 4), labels), dilution = 1), design,
                          stats::setNames(rep(.5, 3), labels[1:3]), list(g = "x"))
@@ -282,7 +277,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   colnames(states) <- gates
   expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget), states), rep((1 - overlap) / (4 - overlap) / 2, 2))
   # A compulsory part makes the term compulsory, so that no weight remains.
-  out <- weights(bt_r2(inclusion = list("x | g" = .5), dilution = 1), c(x = 1, f = 1))
+  out <- weights(bt_r2(inclusion = list("sd(x | g)" = .5), dilution = 1), c(x = 1, f = 1))
   expect_equal(unname(out$p), c(.5, .5))
 })
 
@@ -303,16 +298,16 @@ test_that("realized shares describe the parts of a budget that can be present", 
     all
   }
   for (action in c("remove", "redistribute")) {
-    out <- realize(inclusion = list("x | g" = .5, "x | h" = .5), gate_action = action)
+    out <- realize(inclusion = list("sd(x | g)" = .5, "sd(x | h)" = .5), gate_action = action)
     expect_identical(colnames(out$weights), c("x: g", "x: h"))
     expect_equal(rowSums(out$weights), ifelse(rowSums(out$variance[, -1]) > 0, 1, NA))
     expect_equal(out$fixed_share[, "x"], out$variance[, 1] / rowSums(out$variance))
   }
   # Without a second random part, or without either part
-  out <- realize(inclusion = list("x | h" = 0))
+  out <- realize(inclusion = list("sd(x | h)" = 0))
   expect_null(out$weights)
   expect_true(all(out$fixed_share < 1))
-  out <- realize(inclusion = list("x | g" = 0, "x | h" = 0))
+  out <- realize(inclusion = list("sd(x | g)" = 0, "sd(x | h)" = 0))
   expect_null(out$fixed_share)
   out <- realize(share = prior("point", list(1)))
   expect_null(out$weights)
