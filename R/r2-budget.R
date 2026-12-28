@@ -244,9 +244,11 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
   smooth <- term %in% budget$smooths
   program$primitive(budget$leaves$id[leaf], if (budget$kernel == "laplace" && !smooth) prior("laplace", list(0, 1 / sqrt(2))) else prior("normal", list(0, 1)),
                     probability)
-  if (probability == 0) return(rep(program$define("0"), length(j)))
-  z <- budget$coordinates[[term]]
   amount <- budget$leaves$amount[leaf]
+  # The joint sampler of a budget needs an effect of each of its coordinates
+  # on the likelihood in the graph, also when their terms are excluded.
+  if (probability == 0) return(rep(program$define(paste("0 *", amount)), length(j)))
+  z <- budget$coordinates[[term]]
   scale <- .program_scalar(scale)
   basis <- budget$basis[[term]]
   if (smooth) {
