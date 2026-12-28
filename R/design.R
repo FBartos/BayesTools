@@ -324,8 +324,11 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     .design_stop("Use formula_parsing = 'declared' or 'R' and a logical random flag.")
   }
   if (!is.null(term_contrasts) && formula_parsing != "R") .design_stop("Term overrides require R parsing.")
+  if (!is.null(weights) && !.valid_weights(weights, nrow(data))) {
+    .design_stop("Supply a nonnegative frequency per training row with a finite positive sum.")
+  }
   spec <- .design_terms(formula, data)
-  transforms <- Map(.transform_design, spec$calls, names(spec$calls), MoreArgs = list(data = data, parsing = formula_parsing))
+  transforms <- Map(.transform_design, spec$calls, names(spec$calls), MoreArgs = list(data = data, parsing = formula_parsing, weights = weights))
   input <- .design_inputs(spec$variables, transforms, data)
   if (logical_factors) input <- lapply(input, function(x) if (is.logical(x)) factor(x) else x)
   logical_axes <- names(input)[vapply(input, is.logical, logical(1))]
@@ -364,9 +367,6 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     codes <- Map(.design_codes, levels, coding)
     term_coding <- setNames(lapply(spec$parts, function(v) coding[intersect(v, names(coding))]), spec$labels)
     layout <- .design_layout(spec, codes, numeric, prefix)
-  }
-  if (!is.null(weights) && !.valid_weights(weights, nrow(data))) {
-    .design_stop("Supply a nonnegative frequency per training row with a finite positive sum.")
   }
   continuous <- do.call(cbind, unname(lapply(input[numeric_axes], function(x) matrix(as.double(x), nrow(data)))))
   if (is.null(continuous)) continuous <- matrix(0, nrow(data), 0L)

@@ -56,3 +56,15 @@ test_that("unavailable smooths are refused with classed errors", {
   }
   expect_error(bt_design(~ 1 + smooth(s(x)), d, random = TRUE), "random-effect", class = "BayesTools_design_error")
 })
+
+test_that("the curved part is orthogonal to the straight line under frequency weights", {
+  skip_if_not_installed("mgcv")
+  d <- data.frame(x = c(1, 2, 4, 5, 7, 8, 11, 12, 13, 20))
+  weights <- c(30, 2, 5, 1, 8, 0, 3, 12, 2, 40)
+  design <- bt_design(~ s(x, k = 5), d, scale = FALSE, weights = weights)
+  linear <- design$terms != "smooth(s(x, k = 5))"
+  X <- design$matrix
+  expect_lt(max(abs(crossprod(X[, linear], weights * X[, !linear]))), 1e-8)
+  expect_gt(max(abs(crossprod(X[, linear], X[, !linear]))), .1)
+  expect_equal(bt_design_at(design, d[3:4, , drop = FALSE]), X[3:4, ], ignore_attr = TRUE)
+})

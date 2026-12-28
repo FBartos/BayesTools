@@ -519,6 +519,32 @@ test_that("the correlations of random effects can have an inclusion", {
   expect_equal(sort(unique(space$models$prior_prob)), c(.125, .25))
   expect_equal(sum(space$models$post_prob), 1)
   expect_equal(bt_model_space(fit)$n_models, 8)
+  # The functions receive the states of all gates in one order.
+  position <- match(c("tau2", "tau3"), names(three$model$gates))
+  expect_equal(bt_model_space(fit, list(ran1correlated = function(states) rowSums(states[, position]) > 0))$n_models, 7)
   expect_error(bt_model_space(fit, list(other = two)), "prior of their own")
   expect_error(bt_model_space(fit, list(ran1correlated = function(states) 1)), "TRUE or FALSE")
+})
+
+test_that("a correlation that vanishes over a part of its range keeps its posterior", {
+  skip_if_not_installed("rjags")
+  # Times that are 1800 apart: the correlation of the effects is zero in
+  # double precision for most values of rho. Without two observations of a
+  # group the posterior of rho is its prior.
+  set.seed(3)
+  group <- seq_len(30)
+  time <- rep(1:2, 15)
+  design <- bt_design(~ 1, data.frame(time))
+  model <- bt_regression(design, character(), list(),
+    c(stats::setNames(list(prior("normal", list(0, 1))), design$ids),
+      list(tau = prior("normal", list(0, 1), list(0, Inf)), rho = prior("uniform", list(0, 1)), sigma = prior("lognormal", list(0, .5)))),
+    gaussian = list(likelihood = bt_gaussian(design, stats::rnorm(30), random = list(g = list(Z = diag(2)[time, ], group = group))),
+                    sd = "sigma", loadings = list(g = matrix(c("tau/sigma", "tau/sigma*pow(rho,1800)", "0", "tau/sigma*sqrt(1-pow(rho,3600))"), 2))))
+  joint <- bt_gaussian_sampler(model, loadings = list(tau = list(rows = list(g = 1:2))), sd = "sigma", correlations = c(rho = "g"))
+  expect_identical(joint$correlations, "rho")
+  fit <- bt_fit(model, chains = 2, sample = 10000, burnin = 500, adapt = 500, seed = 1, silent = TRUE, samplers = list(gaussian = joint))
+  rho <- as.matrix(fit$population)[, "rho"]
+  error <- function(x) stats::sd(rowMeans(matrix(x, 40, byrow = TRUE))) / sqrt(40)
+  expect_lt(abs(mean(rho) - .5) / error(rho), 4)
+  expect_lt(abs(mean(rho < .5) - .5) / error(rho < .5), 4)
 })

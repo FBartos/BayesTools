@@ -13,8 +13,9 @@ bt_model_space(fit, effective = list())
 \item{fit}{a fitted model with gates.}
 \item{effective}{optional list of functions for gates that have an effect only in
 some models, such as the gate of a correlation, which needs both random effects. Each
-is named by its gate, receives the logical matrix of states and returns whether the
-gate has an effect in each row.}
+is named by its gate, receives the logical matrix of the states of all gates and returns
+whether the gate has an effect in each row. This can depend on gates that are not in
+\code{effective}.}
 }
 \details{
 Posterior probabilities are shares of the draws. A Bayes factor compares the posterior

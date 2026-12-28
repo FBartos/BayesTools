@@ -299,13 +299,14 @@ bt_correlation_factor <- function(program, plan, prefix, inclusion = 1, label = 
     .model_stop("Supply a program, a covariance plan and a prefix of the coordinates.")
   }
   ids <- setdiff(names(plan$laws),plan$native_plan$share_names)
-  names <- lapply(stats::setNames(nm=ids),function(id) as.name(program$primitive(paste0(prefix,id),plan$laws[[id]])))
   if (!is.numeric(inclusion) || length(inclusion)!=1L || !isTRUE(inclusion>0 && inclusion<=1)) {
     .model_stop("Use a positive probability to include the correlations.")
   }
+  if (inclusion<1 && (plan$type!="us" || !length(ids))) .model_stop("Only the correlations of an unrestricted matrix have an inclusion.")
+  names <- lapply(stats::setNames(nm=ids),function(id) as.name(program$primitive(paste0(prefix,id),plan$laws[[id]])))
   if (inclusion<1) {
-    if (plan$type!="us" || !length(ids)) .model_stop("Only the correlations of an unrestricted matrix have an inclusion.")
-    gate <- program$primitive(paste0(prefix,"correlated"),prior("point",list(1)),inclusion,label)
+    gate <- paste0(prefix,"correlated")
+    gate <- program$primitive(gate,prior("point",list(1)),inclusion,if (is.null(label)) gate else label)
     # A partial correlation is 2x - 1.
     names <- lapply(names,function(x) as.name(program$define(sprintf(if (is.null(plan$cor_id)) "0.5 + %s * (%s - 0.5)" else "%s * %s",gate,as.character(x)))))
   }

@@ -38,7 +38,7 @@ block can contain at most one unit with more than one column.}
 \item{inclusion}{Probability to include all correlations of an unrestricted matrix with
 one gate, whose name is the \code{prefix} followed by \code{correlated}. The effects of
 a model without them are uncorrelated.}
-\item{label}{Label of this gate.}
+\item{label}{Label of this gate, by default its name.}
 }
 \details{The plan maps each design coordinate to \code{sd_labels} via
 \code{sd_index}. A multi-column unit comes first in the LKJ vine.

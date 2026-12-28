@@ -7,7 +7,7 @@
 # In the coordinates of mgcv, which R parsing keeps, a straight line has most of the
 # variance of the penalized columns, so that smooth(s(x)) could replace a
 # straight line. Declared parsing moves this line to linear(s(x)): over the
-# fitted observations, the columns of smooth(s(x)) are orthogonal to those of
+# fitted observations with their weights, the columns of smooth(s(x)) are orthogonal to those of
 # linear(s(x)). The penalty and the space of functions remain the same.
 .transform_smooths <- c("linear", "smooth")
 
@@ -29,7 +29,7 @@ bt_expand_smooths <- function(formula) {
 }
 
 # The bound call of one part. 'visit' binds an argument, see .transform_bind().
-.smooth_bind <- function(node, label, visit, evaluate, orthogonal) {
+.smooth_bind <- function(node, label, visit, evaluate, orthogonal, weights) {
   inner <- if (length(node) == 2L) node[[2L]]
   if (!is.call(inner) || !identical(inner[[1L]], quote(s))) .transform_stop(label, "Use ", node[[1L]], "() of s(), as in ", node[[1L]], "(s(x)).")
   if (!requireNamespace("mgcv", quietly = TRUE)) .transform_stop(label, "Install the package mgcv.")
@@ -42,7 +42,7 @@ bt_expand_smooths <- function(formula) {
   rows <- vapply(parts, `[[`, NA, "rows")
   if (any(rows == named)) .transform_stop(label, "Use predictors and constant arguments k, bs and m in s().")
   predictors <- lapply(unname(parts[!named]), `[[`, "call")
-  basis <- .smooth_basis(lapply(predictors, evaluate), lapply(parts[named], function(part) evaluate(part$call)), label, orthogonal)
+  basis <- .smooth_basis(lapply(predictors, evaluate), lapply(parts[named], function(part) evaluate(part$call)), label, orthogonal, weights)
   part <- as.character(node[[1L]])
   if (!any(basis$penalized == (part == "smooth"))) {
     .transform_stop(label, "This s() has no ", if (part == "linear") "part without a penalty. Use smooth(s()) instead of s()." else "penalty.")
@@ -52,7 +52,7 @@ bt_expand_smooths <- function(formula) {
 
 .smooth_names <- function(count) paste0("x", seq_len(count))
 
-.smooth_basis <- function(values, settings, label, orthogonal) {
+.smooth_basis <- function(values, settings, label, orthogonal, weights) {
   if (!all(vapply(values, function(x) is.numeric(x) && is.null(dim(x)), NA))) .transform_stop(label, "s() needs numeric predictors.")
   names <- .smooth_names(length(values))
   built <- tryCatch({
@@ -64,7 +64,8 @@ bt_expand_smooths <- function(formula) {
   basis <- list(smooth = built[[1L]], rotation = random$trans.U, scale = random$trans.D, penalized = random$pen.ind != 0)
   if (orthogonal) {
     X <- .smooth_columns(basis, values)
-    basis$projection <- qr.coef(qr(cbind(1, X[, !basis$penalized, drop = FALSE])), X[, basis$penalized, drop = FALSE])
+    root <- if (is.null(weights)) 1 else sqrt(weights)
+    basis$projection <- qr.coef(qr(root * cbind(1, X[, !basis$penalized, drop = FALSE])), root * X[, basis$penalized, drop = FALSE])
   }
   basis
 }

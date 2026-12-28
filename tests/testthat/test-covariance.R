@@ -97,7 +97,12 @@ test_that("the correlation factor of a program reproduces the correlations", {
       expect_identical(value[2L], (row(factors[[1L]])[k] == col(factors[[1L]])[k]) + 0)
     }
   }
-  expect_error(bt_correlation_factor(bt_program(), plans$cs, "a", inclusion = .5), "unrestricted")
+  p <- bt_program()
+  bt_correlation_factor(p, plans$two, "a", inclusion = .5)
+  expect_identical(p$events, c(acorrelated = "acorrelated"))
+  p <- bt_program()
+  expect_error(bt_correlation_factor(p, plans$cs, "a", inclusion = .5), "unrestricted")
+  expect_length(p$priors, 0L)
   expect_error(bt_correlation_factor(bt_program(), plans$us, "a", inclusion = 0), "positive probability")
   # A factor of a structured matrix exists at every correlation that rounds
   # to a bound, and gives the covariance there.

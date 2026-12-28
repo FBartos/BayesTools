@@ -3,7 +3,8 @@
 #
 # Some gates have an effect only in the presence of others, as that of the
 # correlation of two random effects. 'effective' names such gates, with functions
-# of a matrix of states that return whether the gate has an effect in each row.
+# of the matrix of states of all gates that return whether the gate has an effect in
+# each row. They depend on other gates than those with such a function.
 # States that differ only in a gate without effect are one model.
 
 bt_model_space <- function(fit, effective = list()) {
@@ -85,6 +86,7 @@ bt_model_space <- function(fit, effective = list()) {
     inclusion <- model$inclusion[[gate]]
     if (inclusion == 0 || inclusion == 1) possible <- possible & states[, gate] == inclusion
   }
-  states <- states[possible, , drop = FALSE]
-  sum(2^rowSums(matrix(active(states), nrow(states))))
+  complete <- matrix(FALSE, sum(possible), length(gates), dimnames = list(NULL, gates))
+  complete[, others] <- states[possible, ]
+  sum(2^rowSums(matrix(active(complete), nrow(complete))))
 }

@@ -1443,15 +1443,12 @@ struct ReducedSampler final : jags::Sampler {
     }
     factor.evaluate(z);
     if (factor.diagonal()) {
-      // So does one that has no effect.
+      // The likelihood is the same for all values without a correlation. Move
+      // among these first. The step below has to follow from every value.
       factor.node->randomSample(&rng, chain);
       const double value = *factor.node->value(chain);
       factor.evaluate(value);
-      if (factor.diagonal()) {
-        z = value;
-        return;
-      }
-      factor.evaluate(z);
+      if (factor.diagonal()) z = value;
     }
     Vec trial = now.loading;
     const std::size_t each = budget.units.size() + budget.spreads.size() + 2*budget.correlations.size();
