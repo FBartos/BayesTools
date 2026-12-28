@@ -284,6 +284,7 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
     .model_stop("Supply one positive draw of the shape per column that vary.")
   }
   if (!inherits(prior, "bt_law") || prior$distribution == "point" || prior$lower < 0) .model_stop("Supply the prior law of the shape.")
+  .require_proper(prior, "the prior of the shape of this likelihood, which is flat in its tail")
   if (!is.numeric(at) || !length(at) || any(!is.finite(at) | at <= 0)) .model_stop("Supply positive points.")
   if (!.draw_integer(max_draws, 2L)) .model_stop("Use at least two draws.")
   if (is.null(chain)) chain <- rep(1L, draws)

@@ -10,6 +10,13 @@
 #
 # A 'total' gate closes all others. Their own gates then have no effect, and
 # the events and probabilities below describe the effective configuration.
+#
+# A model can have several joint priors of different gates, one for each of its
+# linear predictors. They are independent.
+.gate_priors <- function(model) {
+  prior <- model$gate_prior
+  if (is.null(prior)) list() else if (inherits(prior, "bt_gate_prior")) list(prior) else prior
+}
 bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FALSE, weight = NULL) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
   gates <- names(probability)
@@ -163,14 +170,18 @@ bt_gate_probability <- function(prior, open) {
 # its gates. The others are summed out. A closed total does not close the
 # gates here: these are the states that the sampler visits.
 .gate_log_mass <- function(model, open) {
-  prior <- model$gate_prior
-  joint <- if (!is.null(prior$stride)) intersect(colnames(open), prior$gates)
+  priors <- Filter(function(prior) !is.null(prior$stride) && any(prior$gates %in% colnames(open)), .gate_priors(model))
   out <- numeric(nrow(open))
-  for (key in setdiff(colnames(open), joint)) {
+  for (key in setdiff(colnames(open), unlist(lapply(priors, `[[`, "gates")))) {
     p <- model$inclusion[[key]]
     out <- out + ifelse(open[, key] == 1, log(p), log1p(-p))
   }
-  if (!length(joint)) return(out)
+  for (prior in priors) out <- out + .gate_table_mass(prior, open)
+  out
+}
+
+.gate_table_mass <- function(prior, open) {
+  joint <- intersect(colnames(open), prior$gates)
   terms <- intersect(prior$terms, joint)
   mass <- prior$probability
   offset <- numeric(nrow(open))
@@ -179,7 +190,7 @@ bt_gate_probability <- function(prior, open) {
   }
   state <- matrix(NA_real_, nrow(open), length(prior$terms), dimnames = list(NULL, prior$terms))
   state[, terms] <- open[, terms]
-  out + log(vapply(seq_len(nrow(open)), function(i) .gate_pattern_mass(prior, state[i, ], mass, offset[i]), 0))
+  log(vapply(seq_len(nrow(open)), function(i) .gate_pattern_mass(prior, state[i, ], mass, offset[i]), 0))
 }
 
 # The prior of the sum of values over the open gates, given that the gates

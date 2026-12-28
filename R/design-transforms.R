@@ -78,7 +78,7 @@
   node
 }
 
-.transform_bind <- function(call, label, data, sources) {
+.transform_bind <- function(call, label, data, sources, parsing, weights = NULL) {
   evaluate <- function(node) {
     tryCatch(.transform_eval(node, data), error = function(e) .transform_stop(label, conditionMessage(e)))
   }
@@ -93,7 +93,7 @@
     name <- as.character(node[[1L]])
     if (name == "s" || name %in% .transform_smooths) {
       if (!top || name == "s") .transform_stop(label, "s() is a term of its own.")
-      return(list(call = .smooth_bind(node, label, visit, evaluate), rows = TRUE))
+      return(list(call = .smooth_bind(node, label, visit, evaluate, orthogonal = parsing != "R", weights), rows = TRUE))
     }
     if (name == "scale") node <- .transform_arguments(node, base::scale, c("x", "center", "scale"), label)
     if (name %in% c("factor", "as.factor")) {
@@ -220,7 +220,7 @@
   value
 }
 
-.transform_design <- function(call, label, data) {
+.transform_design <- function(call, label, data, parsing = "declared", weights = NULL) {
   transform <- list(label = label, call = call, sources = .transform_sources(call, label, names(data)))
   columns <- .transform_restore(transform, data)
   transform$types <- vapply(columns, .transform_type, "")
@@ -229,7 +229,7 @@
   transform$levels <- lapply(columns[transform$types != "numeric"], function(x) {
     if (is.factor(x)) levels(x) else if (is.logical(x)) c("FALSE", "TRUE") else unique(x)
   })
-  transform$bound <- .transform_bind(call, label, columns, transform$sources)
+  transform$bound <- .transform_bind(call, label, columns, transform$sources, parsing, weights)
   transform$categorical <- .design_categorical(.transform_values(transform, data))
   transform
 }

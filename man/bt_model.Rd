@@ -78,7 +78,7 @@ order, or \code{character()} for a constant scale.}
 \item{aliases}{Optional named character vector mapping additional scalar nodes to ungated regression coefficients. Each alias shares its source's law, sampled value and bridge coordinate.}
 \item{expanded}{Logical; if \code{TRUE}, \code{priors} and \code{nulls} are already keyed by resolved coefficient and parameter IDs rather than formula term names.}
 \item{gaussian}{Optional binding of a \code{\link{bt_gaussian}()} likelihood of the same design. It replaces the predictor and the observation statements; \code{likelihood} then holds only the definitions it uses, or \code{character()}.}
-\item{gate_prior}{Optional joint prior of gates of this model from \code{\link{bt_gate_prior}()}. By default all gates are independent.}
+\item{gate_prior}{Optional joint prior of gates of this model from \code{\link{bt_gate_prior}()}, or a list of independent ones for different gates. By default all gates are independent.}
 \item{auxiliary_charts}{Optional named list for sampling a standard
 normal auxiliary in centered coordinates. Each entry gives the scalar
 JAGS names \code{node} for the sampled value, \code{mean} for its center

@@ -11,6 +11,7 @@
 
 # Precision of the Normal law of x with this SD, given x itself.
 .mixture_precision <- function(law, x) {
+  if (law$distribution == "flat") return(numeric(length(x)))
   sd <- law$parameters[[2L]]
   z <- (x - law$parameters[[1L]]) / sd
   if (law$distribution == "normal") return(rep(1 / sd^2, length(x)))
@@ -55,17 +56,18 @@
       value[, id, side] <- law$parameters[[1L]]
       next
     }
-    normal <- !inherits(law, "bt_mixture") && law$distribution %in% c("normal", "t", "cauchy", "laplace") &&
+    normal <- !inherits(law, "bt_mixture") && law$distribution %in% c("normal", "t", "cauchy", "laplace", "flat") &&
       law$lower == -Inf && law$upper == Inf
     if (normal) {
+      center <- if (law$distribution == "flat") 0 else law$parameters[[1L]]
       rows <- now(id, side)
       x <- draws[, id]
       if (law$distribution != "normal" && !all(rows)) x[!rows] <- bt_rng(law, sum(!rows))
       x <- .mixture_precision(law, x)
-      set(id, "current", rows, x, law$parameters[[1L]])
+      set(id, "current", rows, x, center)
     }
-    if (normal && (law$distribution == "normal" || !id %in% single)) {
-      set(id, side, TRUE, x, law$parameters[[1L]])
+    if (normal && (law$distribution %in% c("normal", "flat") || !id %in% single)) {
+      set(id, side, TRUE, x, center)
     } else if (id %in% single && !.has_atom(law)) {
       set(id, side, TRUE, numeric(n))
       laws[[side]][[id]] <- law
@@ -128,8 +130,8 @@
 # (rows of a logical matrix, missing for gates that keep their states), given
 # the other gates of each draw
 .gate_log_prior <- function(model, events, open) {
-  joint <- model$gate_prior
-  shared <- intersect(colnames(open), joint$gates)
+  joint <- unlist(lapply(.gate_priors(model), `[[`, "gates"))
+  shared <- intersect(colnames(open), joint)
   alone <- setdiff(colnames(open), shared)
   p <- vapply(alone, function(gate) model$inclusion[[gate]], 0)
   own <- vapply(seq_len(nrow(open)), function(i) sum(log(ifelse(open[i, alone], p, 1 - p)), na.rm = TRUE), 0)
@@ -137,7 +139,7 @@
   for (i in seq_len(nrow(open))) {
     known <- shared[!is.na(open[i, shared])]
     if (!length(known)) next
-    states <- events[, joint$gates, drop = FALSE] + 0
+    states <- events[, joint, drop = FALSE] + 0
     states[, known] <- rep(open[i, known] + 0, each = nrow(events))
     key <- do.call(paste0, lapply(seq_len(ncol(states)), function(j) states[, j]))
     first <- !duplicated(key)
@@ -148,7 +150,7 @@
 
 # What the likelihood of each draw depends on besides the coefficients, as
 # matrices with one column per draw
-.likelihood_draws <- function(likelihood, model, draws, sd, loadings, effects, offset) {
+.likelihood_draws <- function(likelihood, model, draws, sd, loadings, effects, offset, row_sd) {
   X <- model$design$matrix
   n <- nrow(draws)
   input <- function(x, columns, message) {
@@ -158,17 +160,30 @@
     x
   }
   latent <- inherits(likelihood, "bt_latent_gaussian")
+  rows <- inherits(likelihood, "bt_rows")
+  if (rows) {
+    if (!is.null(offset) || !is.null(effects)) .model_stop("This likelihood has its offset in bt_rows() and integrates the group effects.")
+    if (is.null(sd)) sd <- rep(1, n)
+  } else if (!is.null(row_sd)) .model_stop("Only a likelihood of bt_rows() has an SD of every observation.")
   if (latent && !identical(likelihood$family, model$reduced$family)) .model_stop("Use the likelihood of the fitted model.")
   if (latent && likelihood$family != "student") sd <- rep(1, n) else if (is.null(sd)) {
     name <- if (is.null(model$reduced)) "sigma" else model$reduced$sd
     if (name %in% colnames(draws)) sd <- draws[, name]
   }
   if (!is.numeric(sd) || length(sd) != n || any(!is.finite(sd) | sd <= 0)) .model_stop("Supply one positive residual SD per draw.")
-  entries <- sum(likelihood$size * (likelihood$size + 1L) / 2L)
-  count <- sum(likelihood$size * likelihood$groups)
-  out <- list(plan = if (latent) likelihood$rows else likelihood$plan, sd = as.double(sd))
+  own <- if (rows) likelihood$predictors$mu else likelihood
+  entries <- sum(own$size * (own$size + 1L) / 2L)
+  count <- sum(own$size * own$groups)
+  out <- list(plan = if (rows || latent) own$rows else likelihood$plan, sd = as.double(sd))
   out$loadings <- input(if (is.null(loadings) && !entries) matrix(0, n, 0L) else loadings, entries,
                         "Supply one row of covariance loadings per draw.")
+  if (rows) {
+    given <- input(row_sd, likelihood$n, "Supply the positive SD of every observation in 'row_sd', with one row per draw.")
+    if (any(given <= 0)) .model_stop("Supply the positive SD of every observation in 'row_sd', with one row per draw.")
+    last <- length(likelihood$data) - 3L * likelihood$n
+    given <- likelihood$data[last + likelihood$n + seq_len(likelihood$n)] * (rep(out$sd, each = likelihood$n) / given)^2
+    out$given <- rbind(given, given * likelihood$data[last + seq_len(likelihood$n)])
+  }
   if (latent) {
     if (!is.null(offset)) .model_stop("A likelihood with latent variables has its offset in bt_latent_gaussian().")
     out$effects <- input(if (is.null(effects) && !count) matrix(0, n, 0L) else effects, count,
@@ -176,7 +191,7 @@
     shape <- model$reduced$shape
     out$shape <- as.double(if (is.null(shape)) rep(if (is.null(model$data$btShape)) 1 else model$data$btShape, n) else draws[, shape])
   }
-  if (!is.null(offset)) {
+  if (!is.null(offset) && !rows) {
     if (count) .model_stop("A likelihood that integrates group effects has no offsets of the draws.")
     out$shift <- crossprod(X * likelihood$weights, input(offset, nrow(X), "Supply one row of offsets per draw."))
   }
@@ -215,13 +230,12 @@
 # the conditional probability of each configuration up to a constant of the
 # draw, and the point 'pole' where its density is infinite. Only 'covered'
 # configurations have a law.
-.configuration_laws <- function(fit, likelihood, open, weights, single, sd, loadings, effects, offset, fixed, coefficients,
+.configuration_laws <- function(fit, model, likelihood, open, weights, single, sd, loadings, effects, offset, row_sd, fixed, coefficients,
                                 multiplied = FALSE) {
-  model <- fit$model
   ids <- model$design$ids
   draws <- as.matrix(fit$population)
   n <- nrow(draws)
-  given <- .likelihood_draws(likelihood, model, draws, sd, loadings, effects, offset)
+  given <- .likelihood_draws(likelihood, model, draws, sd, loadings, effects, offset, row_sd)
   multiplier <- matrix(1, n, length(ids), dimnames = list(NULL, ids))
   for (id in names(coefficients)) {
     m <- coefficients[[id]]
@@ -260,7 +274,7 @@
   }
   law <- .Call(C_bt_gaussian_conditional, given$plan, column(theta), column(multiplier), given$sd, given$loadings,
                column(prior$precision), column(prior$precision * prior$mean), column(prior$value), unname(states), unname(weights),
-               prior$joint, given$effects, given$shift, multiplied, given$shape)
+               prior$joint, given$effects, given$shift, multiplied, given$shape, given$given)
   if (any(!is.finite(law))) .ordinate_error("The data and priors do not determine all coefficients.")
   part <- function(k) matrix(law[seq.int(k, by = 3L, length.out = count), ], n, byrow = TRUE)
   mean <- part(1L)
@@ -314,11 +328,14 @@
 .ordinate_model <- function(fit, likelihood, fixed, nodes) {
   .require_fit(fit)
   model <- fit$model
-  if (!.latent_check(likelihood)) .gaussian_check(likelihood)
-  ids <- model$design$ids
-  if (is.null(ids) || !identical(likelihood$design, .design_identity(model$design))) {
+  rows <- .rows_check(likelihood)
+  if (rows && likelihood$family != "gaussian") .gaussian_unavailable("Only a Gaussian likelihood of bt_rows() is covered.")
+  if (!rows && !.latent_check(likelihood)) .gaussian_check(likelihood)
+  if (is.null(model$design$ids) || !identical(if (rows) likelihood$identity else likelihood$design, .design_identity(model$design))) {
     .model_stop("Build the likelihood from the design of the fitted model.")
   }
+  if (rows) model <- .predictor_view(model, "mu", .model_stop)
+  ids <- model$design$ids
   if (length(model$aliases)) .gaussian_unavailable("Coefficients that share a value have no conditional density here.")
   n <- length(bt_sample_info(fit$population)$chain)
   if (!is.null(fixed) && (!is.matrix(fixed) || !is.numeric(fixed) || nrow(fixed) != n || !.valid_ids(colnames(fixed)) ||
@@ -336,7 +353,7 @@
 
 bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRUE, sd = NULL, loadings = NULL,
                                  effects = NULL, offset = NULL, fixed = NULL, coefficients = NULL, multiplied = FALSE,
-                                 seed = NULL, nodes = 80L) {
+                                 seed = NULL, nodes = 80L, row_sd = NULL) {
   model <- .ordinate_model(fit, likelihood, fixed, nodes)
   ids <- model$design$ids
   if (!is.numeric(weights) || !.valid_ids(names(weights)) || !all(names(weights) %in% ids) || any(!is.finite(weights)) ||
@@ -366,8 +383,8 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
   contrast[target, ] <- weights[target]
   chain <- bt_sample_info(fit$population)$chain
   bt_with_seed(seed, {
-    laws <- .configuration_laws(fit, likelihood, open, contrast, if (length(target) == 1L) target, sd, loadings, effects, offset,
-                                fixed, coefficients, multiplied)
+    laws <- .configuration_laws(fit, model, likelihood, open, contrast, if (length(target) == 1L) target, sd, loadings, effects, offset,
+                                row_sd, fixed, coefficients, multiplied)
     if (!all(laws$covered)) {
       .gaussian_unavailable("The conditional density needs normal, t or Laplace priors, or a single coefficient.")
     }
@@ -422,7 +439,7 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
 }
 
 bt_gaussian_inclusion <- function(fit, likelihood, sd = NULL, loadings = NULL, effects = NULL, offset = NULL,
-                                  fixed = NULL, coefficients = NULL, seed = NULL, nodes = 80L) {
+                                  fixed = NULL, coefficients = NULL, seed = NULL, nodes = 80L, row_sd = NULL) {
   model <- .ordinate_model(fit, likelihood, fixed, nodes)
   ids <- model$design$ids
   coefficients <- .ordinate_multipliers(model, coefficients, fixed)
@@ -443,7 +460,7 @@ bt_gaussian_inclusion <- function(fit, likelihood, sd = NULL, loadings = NULL, e
   }
   chain <- bt_sample_info(fit$population)$chain
   bt_with_seed(seed, {
-    laws <- .configuration_laws(fit, likelihood, open, contrast, single, sd, loadings, effects, offset, fixed, coefficients)
+    laws <- .configuration_laws(fit, model, likelihood, open, contrast, single, sd, loadings, effects, offset, row_sd, fixed, coefficients)
     if (!any(laws$covered)) return(out)
     position <- cumsum(laws$covered)
     ratios <- function(nodes) {

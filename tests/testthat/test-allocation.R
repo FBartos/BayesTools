@@ -106,3 +106,12 @@ test_that("a program can have several sets of allocations", {
   expect_true(all(c("alloc1sd", "alloc2sd", "alloc1part1", "alloc2part1") %in% names(program$priors)))
   expect_identical(anyDuplicated(vapply(parts, function(x) x$sources[[1L]]$node, "")), 0L)
 })
+
+test_that("a parameter can have the name of a function of the expressions", {
+  program <- bt_program(list(logit = prior("normal", list(0, 1)), zi = prior("beta", list(1, 1))))
+  one <- program$define("logit + 1")
+  two <- program$define("logit(zi)")
+  values <- bt_program_values(program, cbind(logit = c(-1, 1), zi = c(.25, .75)))
+  expect_equal(values[[one]], c(0, 2))
+  expect_equal(values[[two]], stats::qlogis(c(.25, .75)))
+})
