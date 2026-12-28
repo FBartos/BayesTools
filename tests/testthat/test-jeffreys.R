@@ -126,6 +126,16 @@ test_that("marginal likelihoods need the same improper priors", {
   expect_error(bf(full, proper), "'sigma'", class = "BayesTools_improper_prior_mismatch")
   expect_error(post_prob(full, proper), class = "BayesTools_improper_prior_mismatch")
   expect_error(bf(full, -20), class = "BayesTools_improper_prior_mismatch")
+
+  # Packages can add the units of the priors.
+  units <- function(x) {
+    attr(full$improper_priors, "units") <- list(x = matrix(x), intercept = "flat")
+    full
+  }
+  x <- c(-0.1, 0, 0.1)
+  expect_s3_class(bf(units(x), units(x + 1e-17)), "bt_bf")
+  expect_error(bf(units(x), units(2 * x)), class = "BayesTools_improper_prior_mismatch")
+  expect_error(bf(units(x), full), class = "BayesTools_improper_prior_mismatch")
 })
 
 test_that("models without a posterior or a prior for their inclusion are refused", {
