@@ -117,7 +117,8 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
   weigh <- function(sign) {
     keys <- vapply(laws, function(x) {
       p <- unlist(x$parameters)
-      if (x$distribution == "uniform") p <- sort(sign * p) else
+      # The limits of a uniform law are its parameters.
+      if (x$distribution == "uniform") p <- numeric() else
         if (x$distribution %in% c("point", "normal", "t", "cauchy", "laplace", "moment", "invmoment")) p[1L] <- sign * p[1L]
       paste(x$distribution, paste(format(c(p, sort(sign * c(x$lower, x$upper))) + 0, digits = 15L, trim = TRUE), collapse = " "))
     }, "")

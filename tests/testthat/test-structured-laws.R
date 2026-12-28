@@ -181,6 +181,11 @@ test_that("interactions refuse priors that depend on the order of the levels of 
   expect_named(main(prior("normal", list(0, .5)), "f"), c("mu_f[1]", "mu_f[2]"))
   expect_named(main(prior("normal", list(0, .5), list(0, Inf)), "h"), "mu_h")
   expect_error(main(normals, "f"), class = bad)
+  # equal truncated uniform laws
+  uniform <- function(...) prior("uniform", ...)
+  halves <- bt_mixture(list(uniform(list(-1, 1), list(-1, 0)), uniform(list(-1, 1), list(0, 1))))
+  for (law in list(uniform(list(-1, 1)), uniform(list(-1, 2), list(-1, 1)), halves)) expect_true(.symmetric_law(law))
+  expect_false(.symmetric_law(uniform(list(-1, 1), list(-1, .5))))
   expect_named(bt_expand_priors(bt_design(~ f + h, d, contrast = three), list(h = positive)), "mu_h")
 })
 
