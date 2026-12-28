@@ -100,15 +100,30 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 # a prior that is the same in every basis treats the levels alike. This concerns
 # interactions with a factor of other contrasts and scalar priors, which leave
 # the contrasts to the formula. Two levels have one coordinate, up to its sign.
+# Each coordinate of a mixture has its own component, so that a mixture of
+# normal laws depends on the basis.
 .basis_invariant <- function(law, two_levels) {
   if (inherits(law, "structured_law")) return(law$distribution != "ordered")
-  if (inherits(law, "bt_mixture")) return(all(vapply(law$laws, .basis_invariant, logical(1), two_levels)))
   if (!is.null(law$contrast) && law$contrast %in% c("meandif", "orthonormal")) return(TRUE)
+  if (two_levels) return(.symmetric_law(law))
   if (law$distribution == "point") return(law$lower == 0)
-  centered <- law$distribution %in% c("normal", "t", "cauchy", "laplace", "moment", "invmoment") &&
-    law$parameters[[1L]] == 0
-  if (two_levels) return(law$lower == -law$upper && (centered || law$distribution == "uniform"))
-  law$distribution == "normal" && centered && law$lower == -Inf && law$upper == Inf
+  law$distribution == "normal" && law$parameters[[1L]] == 0 && law$lower == -Inf && law$upper == Inf
+}
+
+# A mixture is also symmetric when its components are mirror images.
+.symmetric_law <- function(law) {
+  laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
+  weights <- if (inherits(law, "bt_mixture")) law$probability else 1
+  weigh <- function(sign) {
+    keys <- vapply(laws, function(x) {
+      p <- unlist(x$parameters)
+      if (x$distribution == "uniform") p <- sort(sign * p) else
+        if (x$distribution %in% c("point", "normal", "t", "cauchy", "laplace", "moment", "invmoment")) p[1L] <- sign * p[1L]
+      paste(x$distribution, paste(format(c(p, sort(sign * c(x$lower, x$upper))) + 0, digits = 15L, trim = TRUE), collapse = " "))
+    }, "")
+    tapply(weights, keys, sum)
+  }
+  isTRUE(all.equal(weigh(1), weigh(-1)))
 }
 
 # Scalar laws are checked for the terms in 'assigned' only. In a model they can
@@ -120,7 +135,8 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
     centered <- names(coding)[coding %in% c("meandif", "orthonormal")]
     if (!length(centered)) next
     two_levels <- all(lengths(design$levels[centered]) == 2L)
-    # A main effect of two levels has a direction.
+    # The difference between two levels, in means or in slopes of numeric
+    # predictors, has a direction that a prior can state.
     if (length(coding) == 1L && two_levels) next
     for (law in unique(laws[intersect(design$ids[design$terms == term], names(laws))])) {
       if (.basis_invariant(law, two_levels)) next

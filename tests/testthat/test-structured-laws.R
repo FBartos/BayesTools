@@ -162,12 +162,25 @@ test_that("interactions refuse priors that depend on the order of the levels of 
   expect_identical(expand(positive, "treatment"), positive)
   expect_error(expand(prior("cauchy", list(0, .5)), three), class = bad)
   expect_error(expand(bt_mixture(list(prior("normal", list(0, 1)), prior("cauchy", list(0, 1)))), three), class = bad)
+  # Each coordinate of a mixture has its own component.
+  mixture <- function(...) bt_mixture(list(...))
+  normals <- mixture(prior("normal", list(0, .1)), prior("normal", list(0, 1)))
+  expect_error(expand(normals, three), class = bad)
+  expect_identical(expand(normals, two), normals)
+  # Mirror images with equal weights are symmetric.
+  points <- function(weight) mixture(prior("point", list(-.2)), prior("point", list(.2), prior_weights = weight))
+  shifted <- mixture(prior("normal", list(-.3, .1), list(-Inf, 0)), prior("normal", list(.3, .1), list(0, Inf)))
+  expect_identical(expand(points(1), two), points(1))
+  expect_identical(expand(shifted, two), shifted)
+  expect_error(expand(points(2), two), class = bad)
+  expect_error(expand(mixture(prior("normal", list(-.3, .1)), prior("normal", list(.3, .2))), two), class = bad)
   # A scalar prior of a main effect has the coordinates of the formula.
   main <- function(law, term) bt_expand_priors(bt_design(~ f + h, d, contrast = "meandif"), stats::setNames(list(law), term))
   expect_error(main(prior("cauchy", list(0, .5)), "f"), class = bad)
   expect_named(main(prior("cauchy", list(0, .5)), "mu_f[1]"), "mu_f[1]")
   expect_named(main(prior("normal", list(0, .5)), "f"), c("mu_f[1]", "mu_f[2]"))
   expect_named(main(prior("normal", list(0, .5), list(0, Inf)), "h"), "mu_h")
+  expect_error(main(normals, "f"), class = bad)
   expect_named(bt_expand_priors(bt_design(~ f + h, d, contrast = three), list(h = positive)), "mu_h")
 })
 
