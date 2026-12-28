@@ -170,3 +170,17 @@ test_that("interactions refuse priors that depend on the order of the levels of 
   expect_named(main(prior("normal", list(0, .5), list(0, Inf)), "h"), "mu_h")
   expect_named(bt_expand_priors(bt_design(~ f + h, d, contrast = three), list(h = positive)), "mu_h")
 })
+
+test_that("a mixture with a point at zero is a gate of its other components", {
+  zero <- prior("point", list(0), prior_weights = 3)
+  normal <- prior("normal", list(0, 1))
+  wide <- prior("normal", list(0, 5), prior_weights = 2)
+  gate <- bt_spike_gate(bt_mixture(list(zero, normal)))
+  expect_s3_class(gate, "bt_gate")
+  expect_equal(gate$probability, .25)
+  expect_identical(gate$law, normal)
+  three <- bt_spike_gate(bt_mixture(list(zero, normal, wide)))
+  expect_equal(three$probability, .5)
+  expect_equal(three$law$probability, c(1, 2) / 3)
+  for (law in list(normal, bt_gate(normal), bt_mixture(list(normal, wide)))) expect_identical(bt_spike_gate(law), law)
+})
