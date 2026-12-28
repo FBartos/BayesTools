@@ -237,7 +237,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     if (entry$link == 2L && entry$id %in% names(model$logit_nodes)) {
       at <- group$add(model$logit_nodes[[entry$id]])
       entry$link <- 0L
-    } else if (entry$link == 1L && law$distribution %in% c("invgamma", "invchi")) {
+    } else if (entry$link == 1L && (law$distribution %in% c("invgamma", "invchi") || law$distribution == "betaprime" && .sampler_unit(law) == 1)) {
       at <- group$add(.law_node(model$bindings[[entry$id]], law$distribution))
       factor <- .sampler_power(law)
     } else if (.direct_site(law) && !entry$id %in% names(model$logit_nodes)) {

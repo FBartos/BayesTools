@@ -587,9 +587,10 @@ test_that("an intercept can be a function of a parameter with its own prior", {
   eta <- stats::rnorm(12, 0, .5)[g]
   cases <- list(
     shape = list(family = "gamma", y = stats::rgamma(n, exp(.7 + eta + .4 * x), exp(.7 + eta + .4 * x)), link = "log(%s)", law = prior("gamma", list(.01, .01))),
-    zi = list(family = "zero_inflated_poisson", y = stats::rbinom(n, 1, stats::plogis(.5 + eta)) * stats::rpois(n, 3), link = "logit(%s)", law = prior("beta", list(1, 1))),
+    zi = list(family = "zero_inflated_poisson", y = stats::rbinom(n, 1, stats::plogis(.5 + eta)) * stats::rpois(n, 3), link = "logit(%s)", law = prior("beta", list(.3, .3))),
     hu = list(family = "hurdle_poisson", y = stats::rbinom(n, 1, stats::plogis(.5 + eta)) * (1 + stats::rpois(n, 2)), link = "logit(%s)", law = prior("beta", list(.5, .5))),
     nu = list(family = "student", y = stats::rt(n, 4), link = "log(%s - 1)", law = prior("gamma", list(2, .1), list(1, Inf)), scalars = c(sigma = "s")),
+    phi = list(family = "beta", y = stats::rbeta(n, 2 * exp(eta), 2 * exp(eta)), link = "log(%s)", law = prior("betaprime", list(1, 1, 1))),
     sigma = list(family = "student", y = exp(eta) * stats::rt(n, 5), link = "log(%s)", law = prior("invgamma", list(2, 1)), scalars = c(nu = "s")))
   normal <- prior("normal", list(0, .5))
   data <- data.frame(x)
