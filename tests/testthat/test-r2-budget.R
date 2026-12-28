@@ -257,14 +257,14 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   }
   included <- c("I(x^2)" = 1, z = 1)
   for (total in list(NULL, .6)) {
-    expect_error(outside(bt_r2(inclusion = 1, total_inclusion = total, dilution = 1), included, c(x = .5)), "one gate owner",
+    expect_error(outside(bt_r2(inclusion = 1, total_inclusion = total, dilution = 1), included, c(x = .5)), "in the R-squared prior",
                  class = "BayesTools_r2_unavailable")
     expect_false("x" %in% outside(bt_r2(inclusion = 1, total_inclusion = total), included, c(x = .5))$gates)
   }
   # The same holds when the concentrations name its term.
   concentration <- c("I(x^2)" = 1, z = 1, x = 1)
   optional <- c("I(x^2)" = .5, z = .5)
-  expect_error(outside(bt_r2(inclusion = .5, concentration = concentration, dilution = 1), optional, c(x = .5, optional)), "one gate owner",
+  expect_error(outside(bt_r2(inclusion = .5, concentration = concentration, dilution = 1), optional, c(x = .5, optional)), "in the R-squared prior",
                class = "BayesTools_r2_unavailable")
   # Every model includes x with a prior of its own, also next to its random effects.
   overlap <- stats::cor(stats::resid(stats::lm(I(x^2) ~ x, data)), stats::resid(stats::lm(z ~ x, data)))^2

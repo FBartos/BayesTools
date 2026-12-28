@@ -349,13 +349,13 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates
   total <- intersect(budget$total, gates)
   dilution <- isTRUE(r2$dilution > 0)
   outside <- setdiff(gates, c(terms, total))
-  if (dilution && length(outside)) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
+  if (dilution && length(outside)) .r2_unavailable("Dilution needs all terms with an inclusion probability in the R-squared prior.")
   own_weight <- if (!is.null(rate)) outside else if (!is.null(weight)) if (is.null(attr(weight, "gates"))) outside else intersect(outside, attr(weight, "gates"))
   if (!length(c(terms, total, own_weight))) return(NULL)
   shared <- length(terms) && inherits(r2$inclusion, "bt_law") && r2$inclusion$distribution != "point"
   if (is.null(rate) && shared) rate <- r2$inclusion else shared <- FALSE
   if (length(own_weight) && (shared || length(total))) {
-    .r2_unavailable("A weight of the models or an inclusion rate of terms outside of the budget needs one gate owner for the entire formula if the budget has a shared inclusion rate or a total gate.")
+    .r2_unavailable("With a shared or a total inclusion of the R-squared prior, a weight of the models or an inclusion rate cannot include terms outside of this prior.")
   }
   compulsory <- setdiff(leaves$id[leaves$probability > 0], terms)
   declared <- weight

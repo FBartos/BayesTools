@@ -105,7 +105,7 @@ test_that("two predictors have a budget and a joint prior of their gates each", 
                   gaussian = list(likelihood = rows, coefficients = coefficients, scalars = list(average = "sigma")))
   }
   model <- bind()
-  expect_error(bt_r2_gate_prior(model, budgets$sigma), "one gate owner", class = "BayesTools_r2_unavailable")
+  expect_error(bt_r2_gate_prior(model, budgets$sigma), "in the R-squared prior", class = "BayesTools_r2_unavailable")
   joint <- lapply(names(budgets), function(id) bt_r2_gate_prior(model, budgets[[id]], gates = budgets[[id]]$leaves$id))
   model <- bind(joint)
   expect_error(bind(joint[c(1L, 1L)]), "one joint prior", class = "BayesTools_gate_prior_error")

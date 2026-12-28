@@ -41,8 +41,8 @@ A list with
 most to the least frequent one.}
 \item{models}{a data frame with the prior and the posterior probability of these models
 and the Bayes factor of each one against all others.}
-\item{n_models}{the number of models with a positive prior probability. It is missing
-for more than sixteen gates besides those in \code{effective}, and for more than 65536 models
+\item{n_models}{the number of models with a positive prior probability. With
+\code{effective}, it is missing for more than sixteen other gates, and for more than 65536 models
 without the last gate in \code{effective}.}
 }
 \examples{

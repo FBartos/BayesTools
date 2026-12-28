@@ -536,6 +536,10 @@ test_that("the correlations of random effects can have an inclusion", {
   expect_equal(every$n_models, 5)
   expect_equal(sum(every$models$prior_prob), 1)
   expect_error(bt_model_space(fit, rev(below)), "depend only")
+  # the last function needs no list of its models
+  gates <- c(paste0("g", 1:16), "both")
+  wide  <- list(inclusion = stats::setNames(rep(.5, 17), gates))
+  expect_equal(.count_models(wide, gates, list(), list(both = function(states) states[, "g1"] & states[, "g2"])), 2^16 + 2^14)
   expect_error(bt_model_space(fit, list(tau2 = function(states) states[, "tau3"], tau3 = function(states) states[, "tau2"])), "depend only")
   expect_error(bt_model_space(fit, list(other = two)), "prior of their own")
   expect_error(bt_model_space(fit, list(ran1correlated = function(states) 1)), "TRUE or FALSE")

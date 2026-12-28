@@ -106,7 +106,7 @@ prior_spike_and_slab <- function(prior_parameter, prior_inclusion = 0.5) bt_gate
 prior_mixture <- function(prior_list) bt_mixture(prior_list)
 
 print.bt_gate <- function(x, ...) {
-  slab <- if (inherits(x$law, "bt_law")) bt_law_info(x$law)$label else class(x$law)[1L]
+  slab <- if (inherits(x$law, "bt_law")) bt_law_info(x$law)$label else if (inherits(x$law, "bt_lkj")) paste0("LKJ(", format(x$law$eta), ")") else class(x$law)[1L]
   cat("Spike(0) + ", slab, ", included with probability ",
       if (is.numeric(x$probability)) format(x$probability, digits = 3L) else paste("~", bt_law_info(x$probability)$label), "\n", sep = "")
   invisible(x)
