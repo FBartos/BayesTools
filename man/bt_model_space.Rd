@@ -42,8 +42,8 @@ most to the least frequent one.}
 \item{models}{a data frame with the prior and the posterior probability of these models
 and the Bayes factor of each one against all others.}
 \item{n_models}{the number of models with a positive prior probability. It is missing
-for more than sixteen gates besides those in \code{effective}, and with \code{effective} for more
-than 65536 models.}
+for more than sixteen gates besides those in \code{effective}, and for more than 65536 models
+without the last gate in \code{effective}.}
 }
 \examples{
 data <- data.frame(x = c(-1, 0, 1, -1, 0, 1), z = c(1, -1, 0, 0, 1, -1))

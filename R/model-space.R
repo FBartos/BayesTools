@@ -89,7 +89,7 @@ bt_model_space <- function(fit, effective = list()) {
 }
 
 # The number of models with gates that have an effect only in some of them,
-# missing for more than sixteen other gates or 65536 models
+# missing for more than sixteen other gates or 65536 models without the last gate
 .count_models <- function(model, gates, joints, effective) {
   own <- names(effective)
   others <- setdiff(gates, own)
@@ -110,8 +110,8 @@ bt_model_space <- function(fit, effective = list()) {
     open <- complete
     open[, gate] <- rep(TRUE, nrow(open))
     use <- attr(.effective_states(open, effective[seq_len(match(gate, own))]), "used")[, gate]
+    if (gate == own[length(own)]) return(as.numeric(nrow(complete)) + sum(use))
     complete <- rbind(complete, open[use, , drop = FALSE])
     if (nrow(complete) > 2^16) return(NA_real_)
   }
-  nrow(complete)
 }
