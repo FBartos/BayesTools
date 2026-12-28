@@ -527,6 +527,14 @@ test_that("the correlations of random effects can have an inclusion", {
   nested <- bt_model_space(fit, below)
   expect_equal(nested$n_models, 4)
   expect_equal(sort(nested$models$prior_prob), c(.125, .125, .25, .5))
+  # a function sees the closed gates of those before it
+  direct <- bt_model_space(fit, list(tau3 = function(states) states[, "tau2"], ran1correlated = function(states) states[, "tau3"]))
+  expect_identical(direct$models, nested$models)
+  expect_equal(direct$n_models, 4)
+  every <- bt_model_space(fit, list(tau2 = function(states) rep(TRUE, nrow(states)), tau3 = function(states) !states[, "tau2"],
+                                    ran1correlated = function(states) xor(states[, "tau2"], states[, "tau3"])))
+  expect_equal(every$n_models, 5)
+  expect_equal(sum(every$models$prior_prob), 1)
   expect_error(bt_model_space(fit, rev(below)), "depend only")
   expect_error(bt_model_space(fit, list(tau2 = function(states) states[, "tau3"], tau3 = function(states) states[, "tau2"])), "depend only")
   expect_error(bt_model_space(fit, list(other = two)), "prior of their own")
