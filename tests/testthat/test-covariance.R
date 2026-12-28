@@ -109,6 +109,10 @@ test_that("the correlation factor of a program reproduces the correlations", {
   expect_error(bt_correlation_factor(p, plans$two, "a", inclusion = .5), "new in the program", class = "bt_invalid_model")
   expect_length(p$priors, 1L)
   expect_error(bt_correlation_factor(bt_program(), plans$us, "a", inclusion = 0), "positive probability")
+  # A structure without correlations has no names of its own.
+  p <- bt_program(list(ran1 = prior("normal", list(0, 1))))
+  expect_identical(names(p$priors), "ran1")
+  expect_type(bt_correlation_factor(p, plans$diag, "ran1"), "character")
   # A factor of a structured matrix exists at every correlation that rounds
   # to a bound, and gives the covariance there.
   index <- c(0, .5, 2, 3)
