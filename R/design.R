@@ -231,7 +231,17 @@ bt_term_label <- function(id) {
   if (any(!is.finite(out))) {
     .design_stop("The design matrix is outside numeric range.", "BayesTools_design_numeric")
   }
-  out
+  if (is.null(design$shift)) out else sweep(out, 2L, design$shift)
+}
+
+# The means of the columns, which make the intercept the linear predictor at
+# these means, as in brms. The columns of splines stay as they are.
+.design_shift <- function(design, weights) {
+  if (!"intercept" %in% design$terms) .design_stop("Centering the columns needs an intercept in the formula.")
+  splines <- names(Filter(function(transform) as.character(transform$call[[1L]])[1L] %in% c("linear", "smooth"), design$transforms))
+  own <- design$terms != "intercept" & rowSums(design$columns[, splines, drop = FALSE] != 0L) == 0
+  out <- .design_moments(design$matrix, weights)$means
+  replace(out, !own, 0)
 }
 
 .valid_weights <- function(weights, n) {
@@ -318,7 +328,10 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   if (!nrow(data)) .design_stop("Training data must contain at least one row.")
   if (length(prefix) != 1L || !.design_names(prefix)) .design_stop("Invalid coefficient prefix.")
   if (!isTRUE(scale) && !isFALSE(scale)) .design_stop("'scale' must be TRUE or FALSE.")
-  if (!isTRUE(center) && !isFALSE(center)) .design_stop("'center' must be TRUE or FALSE.")
+  by_column <- identical(center, "columns")
+  if (by_column) center <- FALSE
+  if (!isTRUE(center) && !isFALSE(center)) .design_stop("'center' must be TRUE, FALSE or \"columns\".")
+  if (by_column && random) .design_stop("Random effects have no centered columns.")
   if (!is.character(formula_parsing) || length(formula_parsing) != 1L ||
       !formula_parsing %in% c("declared", "R") || !(isTRUE(random) || isFALSE(random))) {
     .design_stop("Use formula_parsing = 'declared' or 'R' and a logical random flag.")
@@ -405,6 +418,10 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     version = 2L))
   fields$matrix <- .design_matrix(fields, data)
   if (formula_parsing == "R") fields$raw_column_names <- .check_r_matrix(fields, data, spec, random)
+  if (by_column) {
+    fields$shift <- .design_shift(fields, weights)
+    fields$matrix <- sweep(fields$matrix, 2L, fields$shift)
+  }
   bt_record("bt_design", fields)
 }
 
@@ -492,7 +509,7 @@ bt_basis <- function(design) {
     for (part in design$parts) map[part$ids, part$ids] <- bt_basis(part)
     return(map)
   }
-  if (!length(design$center)) return(map)
+  if (!length(design$center)) return(.design_unshift(design, map))
   induced <- numeric(length(design$ids))
   keys <- apply(design$columns, 1L, paste, collapse = ",")
   # Updating one axis at a time propagates its shifts into every lower
@@ -528,7 +545,14 @@ bt_basis <- function(design) {
   if (any(!is.finite(map)) || any(diag(map) == 0)) {
     .design_stop("The coefficient map is outside numeric range.", "BayesTools_design_numeric")
   }
-  map
+  .design_unshift(design, map)
+}
+
+# The map of the coefficients of columns with 'shift' subtracted, given that of
+# the coefficients of the columns without it
+.design_unshift <- function(design, map) {
+  if (is.null(design$shift)) return(map)
+  map - tcrossprod(map[, which(design$terms == "intercept")], design$shift)
 }
 
 # Centering an interaction shifts the coefficients of its lower-order terms.
@@ -573,6 +597,7 @@ bt_original_design <- function(design, data) {
       keys <- function(x) apply(x[, design$variables, drop = FALSE], 1L, paste, collapse = ",")
       basis <- bt_basis(source)[, match(keys(columns), keys(source$columns)), drop = FALSE]
     }
+    basis <- .design_unshift(design, basis)
     colnames(basis) <- design$ids
   }
   original <- build(source$formula, FALSE, FALSE)

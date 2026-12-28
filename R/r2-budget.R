@@ -19,6 +19,11 @@
 # those of the penalized part of a spline. With every kernel, such a term has one
 # cell, and its share is the expected variance of its contribution given the SD,
 # as for random effects.
+#
+# Both parts of a spline, linear(s(x)) and smooth(s(x)), describe one predictor.
+# With the exact kernel they are the halves of one unit, s(x), and a uniform law
+# divides its share. The fixed part of any other term and its random slopes are
+# such halves too, with the law 'share' of the declaration.
 .r2_stop <- function(...) .model_stop(paste0(...), "BayesTools_r2_error")
 .r2_unavailable <- function(...) .model_stop(paste0(...), "BayesTools_r2_unavailable")
 
@@ -54,12 +59,16 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   blocks <- lapply(sizes, names)
   if ("random_intercept" %in% names(terms) && length(blocks)) .r2_stop("Reserved term random_intercept.")
   exact <- r2$kernel == "exact"
-  units <- unique(c(names(terms), if (exact) unlist(blocks, use.names = FALSE) else .r2_random_labels(blocks)))
+  unit_of <- stats::setNames(nm = names(terms))
+  splines <- if (exact) .r2_splines(names(terms), smooths) else character()
+  unit_of[names(splines)] <- splines
+  if (any(names(splines) %in% unlist(blocks))) .r2_unavailable("The linear part of a spline cannot have random slopes.")
+  units <- unique(unname(c(unit_of, if (exact) unlist(blocks, use.names = FALSE) else .r2_random_labels(blocks))))
   # A term that only the concentrations name is absent from the formula. It
   # has a share like a term that is excluded in every model.
   absent <- setdiff(names(r2$concentration), units)
   named <- !is.null(names(r2$concentration))
-  if (named && !all(units %in% names(r2$concentration))) .r2_stop("Name concentrations by every variance unit.")
+  if (named && !all(units %in% names(r2$concentration))) .r2_stop("Name concentrations by every variance unit: ", paste(units, collapse = ", "), ".")
   # Such terms have one share. No part of the model depends on its split.
   if (exact && length(absent) > 1L) {
     r2$concentration <- c(r2$concentration[units], stats::setNames(sum(r2$concentration[absent]), absent[1L]))
@@ -70,12 +79,21 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   if (!length(units)) .r2_stop("No terms remain for the variance budget.")
   terms <- c(terms, stats::setNames(numeric(length(absent)), absent))
   leaves <- .r2_leaves(r2, terms, blocks)
+  # The two halves of a unit
+  leaves$half <- ifelse(is.na(leaves$block) & !(leaves$term %in% smooths & leaves$term %in% names(splines)), 1L, 2L)
+  own <- leaves$term %in% names(splines)
+  leaves$unit[own] <- splines[leaves$term[own]]
   leaves$id <- named_by(leaves$id)
   leaves$sds <- c(rep(0L, length(terms)), as.integer(unlist(sizes, use.names = FALSE)))
   # A share fixed at zero or one leaves one part of a term without variance.
   # This part is excluded and the other one has no split.
-  split <- intersect(leaves$unit[is.na(leaves$block)], leaves$unit[!is.na(leaves$block)])
-  leaves$empty <- leaves$unit %in% split & r2$share$distribution == "point" & ifelse(is.na(leaves$block), r2$share$lower == 0, r2$share$lower == 1)
+  laws <- lapply(stats::setNames(nm = intersect(leaves$unit[leaves$half == 1L], leaves$unit[leaves$half == 2L])), function(unit) {
+    if (unit %in% splines) prior("beta", list(1, 1)) else r2$share
+  })
+  leaves$empty <- vapply(seq_len(nrow(leaves)), function(i) {
+    law <- laws[[leaves$unit[i]]]
+    !is.null(law) && law$distribution == "point" && law$lower == leaves$half[i] - 1L
+  }, NA)
   leaves$probability[leaves$empty] <- 0
   terms <- stats::setNames(leaves$probability[is.na(leaves$block)], names(terms))
   # Without a part that can be included, the total has no effect and no gate.
@@ -109,21 +127,26 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   for (j in seq_along(units)) {
     unit <- units[j]
     keys <- leaves$block[leaves$unit == unit & !is.na(leaves$block)]
-    fixed <- unit %in% names(terms)
-    lambda <- if (!fixed || any(leaves$empty & leaves$unit == unit & is.na(leaves$block))) "0" else "1"
-    split <- fixed && length(keys) && !any(leaves$empty & leaves$unit == unit)
-    if (split) lambda <- splits[[unit]] <- program$primitive(named_by(paste0("fixedShare", j)), r2$share)
-    if (fixed) {
-      i <- which(leaves$unit == unit & is.na(leaves$block))
-      if (split) shares[i] <- list(list(r2$share))
-      leaves$share[i] <- program$define(paste(parts[j], "*", lambda))
+    first <- which(leaves$unit == unit & leaves$half == 1L)
+    lambda <- if (!length(first) || leaves$empty[first]) "0" else "1"
+    law <- if (!any(leaves$empty & leaves$unit == unit)) laws[[unit]]
+    split <- !is.null(law)
+    if (split) lambda <- splits[[unit]] <- program$primitive(named_by(paste0("fixedShare", j)), law)
+    if (length(first)) {
+      if (split) shares[first] <- list(list(law))
+      leaves$share[first] <- program$define(paste(parts[j], "*", lambda))
+    }
+    if (unit %in% splines) {
+      i <- which(leaves$unit == unit & leaves$half == 2L)
+      shares[i] <- list(list(.complement_law(law)))
+      leaves$share[i] <- program$define(sprintf("%s * (1-%s)", parts[j], lambda))
     }
     if (!length(keys)) next
-    if (any(leaves$empty & leaves$unit == unit & !is.na(leaves$block))) lambda <- "1"
+    if (any(leaves$empty & leaves$unit == unit & leaves$half == 2L)) lambda <- "1"
     within <- program$partition(keys, rep(1, length(keys)), named_by(paste0("weight", j, "x")))
     for (key in keys) {
       i <- which(leaves$unit == unit & leaves$block %in% key)
-      shares[i] <- list(c(if (split) list(.complement_law(r2$share)), .share_law(1, length(keys) - 1L)))
+      shares[i] <- list(c(if (split) list(.complement_law(law)), .share_law(1, length(keys) - 1L)))
       leaves$part[i] <- program$define(sprintf("%s * (1-%s)", parts[j], lambda))
       leaves$fraction[i] <- within[[key]]
       leaves$share[i] <- program$define(paste(leaves$part[i], "*", within[[key]]))
@@ -135,7 +158,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     }
   }
   for (i in which(is.na(leaves$block) & leaves$probability < 1)) {
-    leaves$open[i] <- if (gated[i]) program$define(paste("1 -", .r2_zero(coordinates[[leaves$unit[i]]]))) else "0"
+    leaves$open[i] <- if (gated[i]) program$define(paste("1 -", .r2_zero(coordinates[[leaves$term[i]]]))) else "0"
   }
 
   # The variance of an open leaf is its share of the total, or of the total
@@ -149,8 +172,8 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     for (unit in unique(leaves$unit)) {
       own <- which(leaves$unit == unit)
       retained[[unit]] <- sprintf("%s * (1 - %s)", parts[[match(unit, units)]], closed(own))
-      fixed <- own[is.na(leaves$block[own])]
-      random <- own[!is.na(leaves$block[own])]
+      fixed <- own[leaves$half[own] == 1L]
+      random <- own[leaves$half[own] == 2L]
       if (unit %in% names(splits)) {
         lambda <- splits[[unit]]
         share[fixed] <- program$define(sprintf("%s * (%s + (1 - %s) * %s)", parts[[match(unit, units)]], lambda, lambda, closed(random)))
@@ -175,11 +198,19 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     .r2_basis(term, design$matrix[, columns[[term]], drop = FALSE], weights, if (term %in% smooths) "smooth" else r2$kernel)
   })
   structure(list(declaration = r2, total = total, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
-                 leaves = leaves, shares = shares, splits = splits, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
+                 leaves = leaves, shares = shares, splits = splits, laws = laws, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
                  parts = if (length(owner) > 1L) named_by(paste0("amount", seq_len(length(owner) - !amounts))) else character(),
                  variance = variance, fractions = fractions, redistribute = redistribute, kernel = r2$kernel, columns = columns,
                  coordinates = coordinates, ids = design$ids, basis = basis, smooths = smooths, absent = absent, prefix = prefix),
             class = "bt_r2_budget")
+}
+
+# The units of both parts of the splines in a budget, named by these terms
+.r2_splines <- function(terms, smooths) {
+  source <- sub("^smooth\\((s\\(.*\\))\\)$", "\\1", smooths)
+  linear <- paste0("linear(", source, ")", recycle0 = TRUE)
+  both <- source != smooths & linear %in% terms
+  stats::setNames(rep(source[both], 2L), c(linear[both], smooths[both]))
 }
 
 .r2_random_labels <- function(blocks) {
@@ -245,7 +276,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 # design columns, in units of 'scale', a number or the name of a node.
 bt_r2_coefficients <- function(program, budget, term, scale = 1) {
   j <- budget$columns[[term]]
-  leaf <- which(budget$leaves$unit == term & is.na(budget$leaves$block))
+  leaf <- which(budget$leaves$term == term & is.na(budget$leaves$block))
   if (!length(leaf)) .r2_stop("The budget has no fixed part of ", term, ".")
   probability <- budget$leaves$probability[leaf]
   smooth <- term %in% budget$smooths
@@ -379,28 +410,30 @@ bt_r2_sampler <- function(model, budget, rows = NULL, scale = 1) {
   }
   units <- lapply(seq_along(budget$owner), function(part) {
     unit <- budget$owner[part]
-    fixed <- which(leaves$unit == unit & is.na(leaves$block) & !leaves$empty)
+    fixed <- which(leaves$unit == unit & leaves$half == 1L & !leaves$empty)
+    curve <- which(leaves$unit == unit & leaves$half == 2L & is.na(leaves$block))
     random <- which(leaves$unit == unit & !is.na(leaves$block) & !leaves$empty)
-    out <- list()
-    if (unit %in% names(budget$splits)) out$share <- budget$splits[[unit]]
-    if (length(fixed)) {
-      if (leaves$probability[fixed] == 0) out$fixed <- TRUE else {
-        out$columns <- budget$columns[[unit]]
-        out$map <- scale * budget$basis[[unit]]$map
-        if (unit %in% budget$smooths) {
-          out$map <- diag(scale / sqrt(budget$basis[[unit]]$size), length(out$columns))
-          out$kernel <- TRUE
-        } else if (budget$kernel != "exact") {
-          # Every coefficient has a part of its own.
-          i <- part - match(unit, budget$owner) + 1L
-          out$columns <- out$columns[i]
-          out$map <- matrix(scale / sqrt(budget$basis[[unit]]$moment[i, i]))
-          out$kernel <- TRUE
-        }
-        out$coefficients <- budget$ids[out$columns]
-        if (leaves$probability[fixed] < 1) out$gate <- leaves$id[fixed]
+    coefficients <- function(leaf) {
+      out <- list()
+      term <- leaves$term[leaf]
+      out$columns <- budget$columns[[term]]
+      out$map <- scale * budget$basis[[term]]$map
+      if (term %in% budget$smooths) {
+        out$map <- diag(scale / sqrt(budget$basis[[term]]$size), length(out$columns))
+      } else if (budget$kernel != "exact") {
+        # Every coefficient has a part of its own.
+        i <- part - match(unit, budget$owner) + 1L
+        out$columns <- out$columns[i]
+        out$map <- matrix(scale / sqrt(budget$basis[[term]]$moment[i, i]))
       }
+      if (term %in% budget$smooths || budget$kernel != "exact") out$kernel <- TRUE
+      out$coefficients <- budget$ids[out$columns]
+      if (leaves$probability[leaf] < 1) out$gate <- leaves$id[leaf]
+      out
     }
+    out <- if (length(fixed)) if (leaves$probability[fixed] == 0) list(fixed = TRUE) else coefficients(fixed) else list()
+    if (unit %in% names(budget$splits)) out$share <- budget$splits[[unit]]
+    if (length(curve)) if (leaves$probability[curve] == 0) out$random <- FALSE else out$curve <- coefficients(curve)
     if (length(random)) {
       p <- leaves$probability[random]
       gates <- leaves$id[random][p > 0 & p < 1]
@@ -593,7 +626,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   at <- match(names(weights), budget$ids)
   term <- names(budget$columns)[vapply(budget$columns, function(j) all(at %in% j), NA)]
   if (length(term) != 1L) .r2_unavailable("The coefficients of several terms have no common share.")
-  leaf <- which(budget$leaves$unit == term & is.na(budget$leaves$block))
+  leaf <- which(budget$leaves$term == term & is.na(budget$leaves$block))
   if (budget$leaves$probability[leaf] == 0) .r2_unavailable(term, " is excluded from the model.")
   moment <- budget$basis[[term]]$moment
   w <- numeric(ncol(moment))
@@ -603,7 +636,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (budget$kernel == "exact") return(list(leaf = leaf, scale = sqrt(drop(w %*% solve(moment, w))), shares = list(), dimension = k, kernel = "exact"))
   j <- which(w != 0)
   if (length(j) != 1L) .r2_unavailable("A contrast of several coefficients needs the exact term kernel.")
-  shape <- budget$by_term[[term]]
+  shape <- budget$by_term[[budget$leaves$unit[leaf]]]
   list(leaf = leaf, scale = abs(w[j]) / sqrt(moment[j, j]), shares = .share_law(shape, shape * (k - 1)), dimension = k, kernel = budget$kernel)
 }
 
@@ -633,10 +666,10 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   unit <- (amount / rowSums(amount))[, match(leaves$unit, budget$units), drop = FALSE]
   whole <- unit * states
   for (name in unique(leaves$unit)) {
-    fixed <- which(leaves$unit == name & is.na(leaves$block))
-    random <- which(leaves$unit == name & !is.na(leaves$block))
+    fixed <- which(leaves$unit == name & leaves$half == 1L)
+    random <- which(leaves$unit == name & leaves$half == 2L)
     if (length(fixed) && length(random)) {
-      share <- bt_rng(budget$declaration$share, n)
+      share <- bt_rng(budget$laws[[name]], n)
       unit[, fixed] <- unit[, fixed] * share
       unit[, random] <- unit[, random] * (1 - share)
     }
@@ -673,7 +706,6 @@ bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leav
   varies <- any(vapply(shares, function(share) share$distribution != "point", NA))
   if (law$distribution != "point" || varies || !exact) return(closed)
   table <- budget$leaves
-  split <- budget$declaration$share
   # The fraction of a unit's variance in some of its leaves, NA when it varies.
   # Under redistribution this is the fraction of the variance in the open ones.
   fraction <- function(on, own, open) {
@@ -684,8 +716,9 @@ bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leav
       on <- on[open]
     }
     if (all(on)) return(1)
-    fixed <- is.na(table$block[own])
+    fixed <- table$half[own] == 1L
     if (!any(fixed)) return(NA)
+    split <- budget$laws[[table$unit[own[1L]]]]
     random <- on[!fixed]
     if (split$distribution != "point" || (any(random) && !all(random))) return(NA)
     (if (on[fixed]) split$lower else 0) + (if (all(random)) 1 - split$lower else 0)
