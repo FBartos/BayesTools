@@ -102,6 +102,7 @@ test_that("the correlation factor of a program reproduces the correlations", {
   expect_identical(p$events, c(acorrelated = "acorrelated"))
   p <- bt_program()
   expect_error(bt_correlation_factor(p, plans$cs, "a", inclusion = .5), "unrestricted")
+  expect_error(bt_correlation_factor(p, plans$two, "a", inclusion = .5, label = c("a", "b")), "label")
   expect_length(p$priors, 0L)
   expect_error(bt_correlation_factor(bt_program(), plans$us, "a", inclusion = 0), "positive probability")
   # A factor of a structured matrix exists at every correlation that rounds

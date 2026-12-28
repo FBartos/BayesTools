@@ -302,6 +302,7 @@ bt_correlation_factor <- function(program, plan, prefix, inclusion = 1, label = 
   if (!is.numeric(inclusion) || length(inclusion)!=1L || !isTRUE(inclusion>0 && inclusion<=1)) {
     .model_stop("Use a positive probability to include the correlations.")
   }
+  if (!is.null(label) && (!.valid_ids(label) || length(label)!=1L)) .model_stop("Use one name as the label of the gate.")
   if (inclusion<1 && (plan$type!="us" || !length(ids))) .model_stop("Only the correlations of an unrestricted matrix have an inclusion.")
   names <- lapply(stats::setNames(nm=ids),function(id) as.name(program$primitive(paste0(prefix,id),plan$laws[[id]])))
   if (inclusion<1) {

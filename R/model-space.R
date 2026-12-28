@@ -88,5 +88,8 @@ bt_model_space <- function(fit, effective = list()) {
   }
   complete <- matrix(FALSE, sum(possible), length(gates), dimnames = list(NULL, gates))
   complete[, others] <- states[possible, ]
-  sum(2^rowSums(matrix(active(complete), nrow(complete))))
+  counted <- active(complete)
+  complete[, own] <- TRUE
+  if (!identical(counted, active(complete))) .model_stop("The functions of 'effective' can depend only on gates without such a function.")
+  sum(2^rowSums(matrix(counted, nrow(complete))))
 }

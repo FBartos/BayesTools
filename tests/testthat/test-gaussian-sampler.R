@@ -522,6 +522,7 @@ test_that("the correlations of random effects can have an inclusion", {
   # The functions receive the states of all gates in one order.
   position <- match(c("tau2", "tau3"), names(three$model$gates))
   expect_equal(bt_model_space(fit, list(ran1correlated = function(states) rowSums(states[, position]) > 0))$n_models, 7)
+  expect_error(bt_model_space(fit, list(tau2 = function(states) states[, "tau3"], tau3 = function(states) states[, "tau2"])), "depend only")
   expect_error(bt_model_space(fit, list(other = two)), "prior of their own")
   expect_error(bt_model_space(fit, list(ran1correlated = function(states) 1)), "TRUE or FALSE")
 })
