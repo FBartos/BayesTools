@@ -48,6 +48,7 @@ random_block <- function(sd = NULL, covariance = NULL, cor = NULL, monitor = NUL
   if (!is.null(covariance) && !inherits(covariance,"bt_random_covariance")) .model_stop("Expected random_covariance().")
   if (!is.null(cor) && !is.null(covariance$cor)) .model_stop("Duplicate correlation prior.")
   .proper_sd(sd)
+  .proper_sd(terms)
   .random_record("bt_random_block", sd=sd, covariance=covariance, cor=cor, monitor=monitor,
                  new_levels=new_levels, terms=terms, contrasts=contrasts, sd_source=sd_source,
                  parameterization=parameterization)
@@ -313,7 +314,7 @@ bt_correlation_factor <- function(program, plan, prefix, inclusion = 1, label = 
   if (!is.null(label) && (!.valid_ids(label) || length(label)!=1L)) .model_stop("Use one name as the label of the gate.")
   if (inclusion<1 && (plan$type!="us" || !length(ids))) .model_stop("Only the correlations of an unrestricted matrix have an inclusion.")
   # An error leaves the program unchanged.
-  new <- paste0(prefix,c(ids,if (inclusion<1) "correlated"))
+  new <- paste0(prefix,c(ids,if (inclusion<1) "correlated"),recycle0=TRUE)
   if (any(make.names(new)!=new) || any(new %in% names(program$priors))) {
     .model_stop(paste0("The names of the correlations' coordinates, ",paste0("'",new,"'",collapse=", "),", must be syntactic and new in the program."))
   }
