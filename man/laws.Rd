@@ -1,6 +1,7 @@
 \name{laws}
 \alias{prior}
 \alias{prior_factor}
+\alias{prior_jeffreys}
 \alias{bt_law_jags}
 \alias{bt_log_density}
 \alias{bt_rng}
@@ -18,6 +19,8 @@ prior(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
 
 prior_factor(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
   prior_weights = 1, contrast = "meandif")
+
+prior_jeffreys(type = c("location", "scale", "gamma_shape"))
 
 bt_law_jags(law, node)
 
@@ -40,7 +43,12 @@ is enough for one-sided truncation. Limits intersect the natural support.}
 scale the density of the law.}
 \item{contrast}{Factor coding, one of \code{"meandif"}, \code{"orthonormal"},
 \code{"treatment"} (also \code{"dummy"}) or \code{"independent"}.}
-\item{law}{The result of \code{prior()} or \code{prior_factor()}.}
+\item{type}{Kind of the parameter: \code{"location"} for the density 1 on the
+real line, \code{"scale"} for \eqn{1/\sigma} on the positive numbers, and
+\code{"gamma_shape"} for \eqn{\sqrt{\psi_1(a) - 1/a}}, the Jeffreys prior of the
+shape of a gamma variable given its mean.}
+\item{law}{The result of \code{prior()}, \code{prior_factor()} or
+\code{prior_jeffreys()}.}
 \item{node}{A JAGS identifier, optionally with positive integer or identifier
 indices, for example \code{"beta[2]"}.}
 \item{x}{Numeric evaluation values without missing entries.}
@@ -104,6 +112,17 @@ as in \code{\link{prior_regularized}()}. Thus a linear contrast with
 weights \eqn{w} is Student distributed, with scale multiplied by
 \eqn{\sqrt{\sum_j w_j^2}}. A shared Student vector cannot be truncated.
 Use \code{\link{bt_structured_rng}()} for simulation on a design.
+
+\code{prior_jeffreys()} declares an improper prior by its density, whose
+constant is arbitrary. The posterior exists only if the data determine the
+parameter. For example, no posterior exists for the prior \eqn{1/\sigma} and
+a constant response. Such a prior has no probabilities, quantiles or random
+draws, and it cannot be truncated, a component of a mixture, the prior of a
+term that can be excluded, or the prior of a random-effect SD. These uses
+raise \code{BayesTools_prior_improper}. \code{prior_factor("flat", list())} has
+the density 1 for the coefficients of a factor term. Marginal likelihoods
+are defined up to the constant, so that \code{\link{bf}()} and
+\code{\link{post_prob}()} compare only models that share their improper priors.
 
 \code{prior("dirichlet", list(alpha = ...))} declares positive
 concentrations for a simplex allocation. It can be passed to

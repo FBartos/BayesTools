@@ -11,6 +11,7 @@
 prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id = NULL, prior_weights = 1) {
   if (!.structured_scalar(total)) .structured_stop("Supply a scalar ordered total prior.")
   .law_context(total)
+  .require_proper(total, "the total of an ordered term")
   if (length(contrast) != 1L || !contrast %in% c("cumulative", "cumulative_levels")) {
     .structured_stop("Use cumulative or cumulative_levels coding for an ordered term.")
   }
@@ -41,6 +42,7 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
   if (!.structured_positive(scale)) {
     if (!.structured_scalar(scale)) .structured_stop("Use a positive scale or scalar scale law.")
     .law_context(scale)
+    .require_proper(scale, "a shrinkage scale")
     if (scale$lower < 0 || scale$distribution == "point") {
       .structured_stop("A learned global scale needs a positive continuous law.")
     }
@@ -65,6 +67,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL) {
   if (!.structured_positive(g)) {
     if (!.structured_scalar(g) || inherits(g, "bt_mixture")) .structured_stop("Use a positive number or a scalar prior for g.")
     .law_context(g)
+    .require_proper(g, "the prior of g")
     if (g$lower < 0 || g$distribution == "point" ||
         !(.direct_site(g) || g$distribution %in% c("invgamma", "invchi", "betaprime"))) {
       .structured_stop("The prior of g needs a positive continuous law.")

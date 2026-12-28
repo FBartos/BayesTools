@@ -146,6 +146,11 @@
     list(fields = fields, positive = positive_fields, d = d, p = p, q = q,
          jags = jags, support = support, aliases = aliases, direct = direct)
   }
+  # A density with an infinite integral has no probabilities or quantiles.
+  # Its distribution in the BayesTools JAGS module takes a constant factor.
+  improper <- function(d, distribution, support = real_line) {
+    family(character(), character(), d, NULL, NULL, function(node, p, lo, hi) paste0(node, " ~ ", distribution, "(1)"), support)
+  }
   precision_node <- function(node, p, lo, hi) {
     .law_statement(node, "dt", c(p$location, .law_precision(p$scale), p$df), lo, hi)
   }
@@ -273,9 +278,29 @@
       positive, aliases = "exp"),
     lognormal = family(c("meanlog", "sdlog"), "sdlog", stats::dlnorm, stats::plnorm, stats::qlnorm,
       function(node, p, lo, hi) .law_statement(node, "dlnorm", c(p$meanlog, .law_precision(p$sdlog)), lo, hi),
-      positive, aliases = "lnorm")
+      positive, aliases = "lnorm"),
+    flat = improper(function(x, log) numeric(length(x)), "dbtflat"),
+    reciprocal = improper(function(x, log) -log(x), "dbtreciprocal", positive),
+    gammashape = improper(function(x, log) .5 * .log_gamma_shape_information(x), "dbtgammashape", positive)
   )
 })
+
+# The logarithm of trigamma(x) - 1/x, the information about the shape of a
+# gamma variable with a known mean. The two terms cancel for a large shape.
+.log_gamma_shape_information <- function(x) {
+  ifelse(x > 50, -log(2) - 2 * log(x) + log1p((1 / 3 - (1 / 15 - 1 / (21 * x^2)) / x^2) / x),
+         ifelse(x < 1e-8, -2 * log(x), log(trigamma(x) - 1 / x)))
+}
+
+.law_improper <- function(law) {
+  if (inherits(law, "bt_mixture")) return(any(vapply(law$laws, .law_improper, NA)))
+  !inherits(law, c("structured_law", "bt_correlation", "bt_dirichlet")) &&
+    isTRUE(law$distribution %in% names(.law_registry)) && law$distribution != "point" && is.null(.law_registry[[law$distribution]]$p)
+}
+.improper_error <- function(message) .law_error(message, "BayesTools_prior_improper")
+.require_proper <- function(law, use) {
+  if (.law_improper(law)) .improper_error(paste0("A prior of prior_jeffreys() is improper and cannot be ", use, ". Use a proper prior."))
+}
 
 .law_scalar <- function(x, finite = TRUE) {
   is.numeric(x) && !is.object(x) && is.null(dim(x)) && length(x) == 1L &&
@@ -361,6 +386,7 @@
 }
 
 .law_tail <- function(spec, p, x, lower) {
+  if (is.null(spec$p)) .improper_error("A prior of prior_jeffreys() is improper. It has no probabilities, quantiles or random draws.")
   do.call(spec$p, c(list(x), unname(p), list(lower.tail = lower, log.p = TRUE)))
 }
 
@@ -391,6 +417,9 @@
   if (!.law_scalar(lo, FALSE) || !.law_scalar(hi, FALSE) || lo < support[1L] ||
       hi > support[2L] || lo > hi || (!point && lo == hi)) {
     .law_error("The truncation must retain a nonempty interval or the declared point.")
+  }
+  if (!point && is.null(spec$p) && (lo != support[1L] || hi != support[2L])) {
+    .improper_error("A prior of prior_jeffreys() cannot be truncated. Use a uniform or another proper prior with these limits.")
   }
   left <- if (lo == support[1L]) -Inf else .law_tail(spec, p, lo, TRUE)
   right <- if (hi == support[2L]) -Inf else .law_tail(spec, p, hi, FALSE)
@@ -448,6 +477,15 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
   result
 }
 
+# The Jeffreys prior of one parameter given the others
+prior_jeffreys <- function(type = c("location", "scale", "gamma_shape")) {
+  if (missing(type)) .law_error("Name the kind of the parameter, \"location\", \"scale\" or \"gamma_shape\".")
+  if (!is.character(type) || length(type) != 1L || !type %in% c("location", "scale", "gamma_shape")) {
+    .law_error("Use the Jeffreys prior of a \"location\", a \"scale\" or a \"gamma_shape\".")
+  }
+  prior(switch(type, location = "flat", scale = "reciprocal", gamma_shape = "gammashape"), list())
+}
+
 prior_factor <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
                          prior_weights = 1, contrast = "meandif") {
   # A centered Student vector is conditionally isotropic Gaussian.
@@ -475,7 +513,7 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
   if (key %in% c("mspike", "mpoint")) key <- "point"
   law <- prior(key, parameters, truncation, prior_weights)
   if (contrast %in% c("orthonormal", "meandif")) {
-    if (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0 ||
+    if (law$distribution != "flat" && (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0) ||
         (law$distribution == "normal" && (law$lower != -Inf || law$upper != Inf))) {
       .law_error("Centered factors require an untruncated zero-centered joint law or a zero point.")
     }
@@ -652,6 +690,7 @@ bt_cdf <- function(law, x) {
 bt_tail_index <- function(law) {
   if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_tail_index, 0)))
   .law_context(law)
+  if (.law_improper(law)) return(0)
   heavy <- law$distribution %in% c("t", "cauchy", "invchi", "invgamma", "betaprime", "invmoment")
   if (!heavy || (law$upper < Inf && (law$lower > -Inf))) return(Inf)
   p <- law$parameters
@@ -664,6 +703,7 @@ bt_quantile <- function(law, p) {
   .law_values(p)
   if (any(p < 0 | p > 1)) .law_error("Quantile probabilities must be in [0, 1].")
   if (!is.null(ctx$map)) return(.correlation_forward(ctx$map, bt_quantile(ctx$map$base, p)))
+  if (is.null(ctx$spec$p) && !ctx$point) .law_tail(ctx$spec, ctx$p, 0, TRUE)
   out <- rep(law$lower, length(p))
   if (ctx$point) return(out)
   out[p == 1] <- law$upper
@@ -758,6 +798,7 @@ bt_rng <- function(law, n) {
 }
 .correlation_law <- function(base, link, minimum) {
   .law_context(base)
+  .require_proper(base, "the prior of a correlation")
   if (!link %in% c("fisher_z","logit")) .law_error("Unknown correlation scale.")
   map <- list(base = base, link = link, minimum = minimum)
   limits <- .correlation_forward(map, c(base$lower, base$upper))
@@ -780,6 +821,8 @@ bt_rng <- function(law, n) {
 bt_sampler_scale <- function(law) {
   if (!inherits(law,"bt_law")) .law_error("Expected a declared prior law.")
   if (!.direct_site(law)) return(NULL)
+  # The first step of a slice. An improper prior has no width of its own.
+  if (.law_improper(law)) return(1)
   width <- diff(bt_quantile(law,c(.25,.75))) / (2*stats::qnorm(.75))
   if (is.finite(width) && width>0) unname(width)
 }
