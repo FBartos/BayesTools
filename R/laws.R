@@ -293,6 +293,7 @@
 }
 
 .law_improper <- function(law) {
+  if (!inherits(law, c("bt_law", "bt_mixture"))) return(FALSE)
   if (inherits(law, "bt_mixture")) return(any(vapply(law$laws, .law_improper, NA)))
   !inherits(law, c("structured_law", "bt_correlation", "bt_dirichlet")) &&
     isTRUE(law$distribution %in% names(.law_registry)) && law$distribution != "point" && is.null(.law_registry[[law$distribution]]$p)

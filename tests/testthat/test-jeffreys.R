@@ -56,7 +56,8 @@ test_that("Jeffreys priors are laws without probabilities, draws or limits", {
   a <- c(1e-9, 1e-3, .4, 3, 49, 51, 1e3, 1e9)
   high <- a > 100
   expected <- log(trigamma(a) - 1 / a)
-  expected[high] <- (-log(2 * a^2) + log1p((1 / 3 - 1 / (15 * a^2)) / a))[high]
+  large <- a[high]
+  expected[high] <- -log(2 * large^2) + log1p((1 / 3 - 1 / (15 * large^2)) / large)
   expect_equal(bt_log_density(shape, a), .5 * expected, tolerance = 1e-9)
   expect_identical(vapply(list(flat, scale, shape), bt_tail_index, 0), numeric(3))
   expect_identical(vapply(list(flat, scale, shape), function(law) bt_law_info(law)$label, ""),
@@ -72,6 +73,8 @@ test_that("Jeffreys priors are laws without probabilities, draws or limits", {
     expect_error(bt_mixture(list(law, prior("normal", list(0, 1)))), "mixture", class = improper)
     expect_error(bt_gate(law), "excluded", class = improper)
   }
+  expect_error(bt_cdf(1, 0), class = "BayesTools_invalid_law")
+  expect_error(bt_law_probability(1, 0), class = "BayesTools_invalid_law")
   expect_error(prior("reciprocal", list(), list(1, 3)), "truncated", class = improper)
   expect_error(prior_regularized("ridge", scale), "shrinkage scale", class = improper)
   expect_error(prior_g(scale), "prior of g", class = improper)
