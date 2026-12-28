@@ -14,6 +14,21 @@
   list(log_low = low, log_high = high, log_weight = log(step * pi * cosh(t)) + low + high)
 }
 
+# The total r stands for the odds 'odds' * r / (1 - r) when a budget is
+# rescaled. This is the value of r with these odds, and the law of this value.
+.rescale_total <- function(r, odds) if (odds == 1) r else odds * r / (1 + (odds - 1) * r)
+bt_r2_total <- function(total, at, odds = 1) {
+  inside <- at > 0 & at < 1
+  slope <- rep(1, length(at))
+  if (odds != 1) {
+    slope[at >= 0 & at <= 1] <- odds / (odds - (odds - 1) * at[at >= 0 & at <= 1])^2
+    at[inside] <- .rescale_total(at[inside], 1 / odds)
+  }
+  out <- bt_law_probability(total, at)
+  out$density <- out$density * slope
+  out
+}
+
 # How far a rule extends: to a negligible mass of a density ~ x^(order - 1)
 # at both ends, and at the lower one to the smallest threshold, exp(-span).
 .de_reach <- function(order, span) asinh(pmax(40 / pmin(order, 1), c(span + 5, 0)) / pi)
@@ -93,6 +108,8 @@
 
 # P(r / (1 - r) < exp(log_y)) and the density at this value
 .odds_law <- function(factor, log_y) {
+  shift <- if (is.null(factor$shift)) 0 else factor$shift
+  log_y <- log_y - shift
   if (!is.null(factor$shapes)) {
     a <- factor$shapes[1L]
     b <- factor$shapes[2L]
@@ -112,7 +129,7 @@
     above <- value$above
     log_density <- log(value$density) + 2 * stats::plogis(-log_y, log.p = TRUE)
   }
-  list(log_density = log_density, below = below, above = above)
+  list(log_density = log_density - shift, below = below, above = above)
 }
 
 # The law of v, or with 'realized' of
@@ -166,9 +183,10 @@
   }
   ends <- function(factor, odds = FALSE) {
     value <- c(factor$law$lower, factor$law$upper)
-    if (!odds) return(log(value[value > 0]))
+    shift <- if (is.null(factor$shift)) 0 else factor$shift
+    if (!odds) return(log(.rescale_total(value[value > 0], exp(shift))))
     # An unbounded product has no largest end, unless it has no other either.
-    if (all(value %in% 0:1)) numeric() else stats::qlogis(value[value > 0])
+    if (all(value %in% 0:1)) numeric() else stats::qlogis(value[value > 0]) + shift
   }
   expand_shares <- function(shares, rest) {
     for (j in seq_along(shares)) expand(shares[[j]], c(lapply(shares[-seq_len(j)], ends), rest))
@@ -299,7 +317,7 @@
 }
 
 bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale = 1, dimension = 1L,
-                              kernel = "exact", retained = NULL) {
+                              kernel = "exact", retained = NULL, odds = 1) {
   if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "coefficient", "r2")) {
     .ordinate_error("Choose 'sd', 'coefficient' or 'r2' for the quantity.")
   }
@@ -307,14 +325,20 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
     .law_error("Choose 'exact', 'normal' or 'laplace' for the variance kernel.")
   }
   if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale) || scale <= 0 ||
-      !.law_scalar(dimension) || dimension < 1 || dimension != round(dimension)) {
-    .ordinate_error("Provide numeric thresholds, a positive multiplier and a positive number of dimensions.")
+      !.law_scalar(dimension) || dimension < 1 || dimension != round(dimension) || !.law_scalar(odds) || odds <= 0) {
+    .ordinate_error("Provide numeric thresholds, positive multipliers and a positive number of dimensions.")
   }
   shares <- if (inherits(shares, "bt_law")) list(shares) else as.list(shares)
   .probability_law(total, "total", scalar = FALSE, open = TRUE)
+  if (quantity != "r2") {
+    scale <- scale * sqrt(odds)
+    odds <- 1
+  }
   x <- if (quantity == "r2") at else (at / scale)^2
   span <- max(0, -log(x[x > 0]))
-  total <- .share_factor(total, span)
+  if (total$distribution == "point") total <- prior("point", list(.rescale_total(total$lower, odds)))
+  total <- .share_factor(total, span + abs(log(odds)))
+  total$shift <- log(odds)
   shares <- lapply(shares, .share_factor, span)
   if (!is.null(retained)) {
     if (quantity != "r2") .ordinate_error("Only the realized R-squared depends on the retained share.")
@@ -374,7 +398,7 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
 # so an average over draws has a small error and needs no smoothing. It
 # applies where the shares have no joint law in closed form. A fixed total
 # leaves the draws themselves, which give probabilities but no density.
-bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", scale = 1) {
+bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", scale = 1, odds = 1) {
   if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "r2")) {
     .ordinate_error("Choose 'sd' or 'r2' for the quantity.")
   }
@@ -385,15 +409,19 @@ bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", sc
     .ordinate_error("Supply draws of the share on [0, 1], and of the retained share that contains it.")
   }
   if (length(retained) && quantity != "r2") .ordinate_error("Only the realized R-squared depends on the retained share.")
-  if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale) || scale <= 0) {
-    .ordinate_error("Provide numeric thresholds and a positive multiplier.")
+  if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale) || scale <= 0 || !.law_scalar(odds) || odds <= 0) {
+    .ordinate_error("Provide numeric thresholds and positive multipliers.")
+  }
+  if (quantity != "r2") {
+    scale <- scale * sqrt(odds)
+    odds <- 1
   }
   n <- length(share)
   open <- share > 0
   share <- share[open]
   closed <- if (length(retained)) 1 - retained[open] else 0
   if (total$distribution == "point") {
-    r <- total$lower
+    r <- .rescale_total(total$lower, odds)
     value <- numeric(n)
     value[open] <- if (quantity == "r2") r * share / (1 - r * closed) else scale * sqrt(r / (1 - r) * share)
     # Equal up to rounding, such as the total itself with a share of one
@@ -416,7 +444,7 @@ bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", sc
       r <- v / (v + share)
       slope <- 2 * r * share / (v + share) / q
     }
-    law <- bt_law_probability(total, pmin(r, 1))
+    law <- bt_r2_total(total, pmin(r, 1), odds)
     density <- ifelse(r < 1, law$density * slope, 0)
     mass <- c(sum(density), sum(law$below) + n - length(share), sum(law$above)) / n
     spread <- sum((density - mass[1L])^2) + (n - length(share)) * mass[1L]^2

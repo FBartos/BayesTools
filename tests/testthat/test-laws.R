@@ -164,3 +164,31 @@ test_that("the tail of a law decides which of its moments are finite", {
     expect_equal(-diff(bt_log_density(law, c(1e6, 1e7))) / log(10) - 1, bt_tail_index(law), tolerance = 1e-4)
   }
 })
+
+test_that("a rescaled prior is the prior of a multiple", {
+  laws <- list(prior("normal", list(.3, 2)), prior("t", list(0, 1, 4)), prior("cauchy", list(0, .7)), prior("laplace", list(0, 1)),
+               prior("moment", list(mode = .4)), prior("invmoment", list(mode = .4, df = 1)), prior("gamma", list(2, 3)),
+               prior("invgamma", list(1, .15)), prior("invchi", list(1, .5)), prior("betaprime", list(1, 1, 2)), prior("exponential", list(2)), prior("lognormal", list(.2, .5)),
+               prior("uniform", list(-1, 2)))
+  at <- c(-.8, .1, .9, 2.4)
+  for (law in laws) {
+    center <- if (law$distribution == "normal") .3 else 0
+    new <- bt_rescale(law, 2.5)
+    expect_equal(bt_law_probability(new, center + 2.5 * at)$below, bt_law_probability(law, center + at)$below)
+  }
+  # Bounds and points stay, and so do improper priors.
+  half <- bt_rescale(prior("normal", list(0, 1), list(.5, Inf)), 2)
+  expect_equal(bt_law_probability(half, 1)$above, stats::pnorm(-.5) / stats::pnorm(-.25))
+  same <- list(prior("point", list(.2)), prior_jeffreys("location"))
+  expect_identical(lapply(same, bt_rescale, 3), same)
+  mixture <- bt_rescale(prior_mixture(list(prior("point", list(0)), prior("normal", list(0, 1), prior_weights = 3))), 2)
+  expect_equal(bt_law_probability(mixture, 2)$above, .75 * stats::pnorm(-1))
+  spike <- bt_rescale(prior_spike_and_slab(prior("cauchy", list(0, 1)), .3), 2)
+  expect_identical(c(spike$law$parameters$scale, spike$probability), c(2, .3))
+  expect_output(print(spike), "included with probability 0.3")
+  expect_identical(bt_rescale(bt_rescale(bt_r2(), 2), 3)$rescale, 6)
+  expect_identical(bt_rescale(prior_g(), 2)$multiplier, 2)
+  expect_equal(bt_rescale(prior_ordered(prior("normal", list(0, 1))), 2)$total$parameters$sd, 2)
+  expect_error(bt_rescale(prior("normal", list(0, 1)), 0), "positive number")
+  expect_error(bt_rescale(prior("beta", list(1, 1)), 2), "cannot be rescaled")
+})

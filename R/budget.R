@@ -30,6 +30,48 @@ bt_gate <- function(law, probability = .5) {
   structure(list(law = law, probability = probability), class = "bt_gate")
 }
 
+# The prior of 'multiplier' times a quantity that is centred at the location of
+# its prior. Truncation bounds and points stay, except the limits of a uniform
+# law. A rescaled budget multiplies the effects and SDs that it determines.
+bt_rescale <- function(law, multiplier) {
+  if (!.law_scalar(multiplier) || multiplier <= 0) .law_error("Use a positive number to rescale a prior.")
+  if (inherits(law, "bt_r2")) {
+    law$rescale <- multiplier * if (is.null(law$rescale)) 1 else law$rescale
+    return(law)
+  }
+  if (inherits(law, "bt_gate")) {
+    law$law <- bt_rescale(law$law, multiplier)
+    return(law)
+  }
+  if (!inherits(law, "bt_law") || inherits(law, c("bt_dirichlet", "bt_correlation"))) .law_error("Supply the prior of a coefficient or an SD.")
+  if (multiplier == 1 || law$distribution %in% c("point", "flat", "reciprocal")) return(law)
+  if (inherits(law, "bt_mixture")) {
+    law$laws <- lapply(law$laws, bt_rescale, multiplier)
+    law$lower <- min(vapply(law$laws, `[[`, 0, "lower"))
+    law$upper <- max(vapply(law$laws, `[[`, 0, "upper"))
+    return(law)
+  }
+  if (law$distribution == "ordered") {
+    law$total <- bt_rescale(law$total, multiplier)
+    law$lower <- min(0, law$total$lower)
+    law$upper <- max(0, law$total$upper)
+    return(law)
+  }
+  if (law$distribution == "regularized") {
+    law$multiplier <- law$multiplier * multiplier
+    return(law)
+  }
+  p <- law$parameters
+  field <- switch(law$distribution, normal = "sd", t = , cauchy = , laplace = , invgamma = , invchi = , betaprime = "scale",
+                  moment = , invmoment = "tau", gamma = , exponential = "rate", lognormal = "meanlog", uniform = c("lower", "upper"),
+                  .law_error(paste0("A prior with the distribution '", law$distribution, "' cannot be rescaled.")))
+  p[field] <- switch(law$distribution, moment = , invmoment = list(p$tau * multiplier^2), gamma = , exponential = list(p$rate / multiplier),
+                     lognormal = list(p$meanlog + log(multiplier)), lapply(p[field], `*`, multiplier))
+  law$parameters <- p
+  if (law$distribution == "uniform") law[c("lower", "upper")] <- list(law$lower * multiplier, law$upper * multiplier)
+  law
+}
+
 bt_r2 <- function(total = prior("beta", list(1,1)), concentration = 1,
                   share = prior("beta", list(1,1)), inclusion = NULL,
                   gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0) {
@@ -59,4 +101,15 @@ bt_r2 <- function(total = prior("beta", list(1,1)), concentration = 1,
   structure(list(total = total, concentration = concentration, share = share,
                  inclusion = inclusion, gate_action = gate_action, total_inclusion = total_inclusion, kernel = kernel, dilution = dilution),
             class = "bt_r2")
+}
+
+# The constructors of these priors for users of the packages that fit models
+prior_spike_and_slab <- function(prior_parameter, prior_inclusion = 0.5) bt_gate(prior_parameter, prior_inclusion)
+prior_mixture <- function(prior_list) bt_mixture(prior_list)
+
+print.bt_gate <- function(x, ...) {
+  slab <- if (inherits(x$law, "bt_law")) bt_law_info(x$law)$label else class(x$law)[1L]
+  cat("Spike(0) + ", slab, ", included with probability ",
+      if (is.numeric(x$probability)) format(x$probability, digits = 3L) else paste("~", bt_law_info(x$probability)$label), "\n", sep = "")
+  invisible(x)
 }

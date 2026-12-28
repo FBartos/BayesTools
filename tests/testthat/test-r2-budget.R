@@ -44,7 +44,10 @@ test_that("the prior laws of a budget describe its compiled quantities", {
     slopes = list(bt_r2(inclusion = half, share = prior("point", list(0)))),
     normal = list(bt_r2(kernel = "normal", concentration = .5)),
     normal_remove = list(bt_r2(kernel = "normal", inclusion = half, concentration = c(x = 1, f = .5, "1 | g" = .5, "x | g" = 2, "1 | h" = 1))),
-    laplace = list(bt_r2(kernel = "laplace", inclusion = half, concentration = .5, gate_action = "redistribute")))
+    laplace = list(bt_r2(kernel = "laplace", inclusion = half, concentration = .5, gate_action = "redistribute")),
+    rescaled = list(bt_rescale(bt_r2(inclusion = half, concentration = concentration), .5)),
+    rescaled_redistribute = list(bt_rescale(bt_r2(inclusion = .5, total_inclusion = .8, gate_action = "redistribute"), 2)),
+    rescaled_normal = list(bt_rescale(bt_r2(total = prior("beta", list(2, 1), list(.2, .8)), kernel = "normal", inclusion = half), .3)))
   for (case in cases) {
     case <- do.call(budget_model, if (length(case) > 1) list(case[[1]], terms = case[[2]]) else case)
     set.seed(2)
@@ -54,6 +57,8 @@ test_that("the prior laws of a budget describe its compiled quantities", {
     variance <- vapply(leaves$amount, function(id) draws$values[[id]], numeric(n)) * draws$states
     explained <- rowSums(variance)
     row <- function(...) match(c(...), leaves$label)
+    full <- draws$values[[case$budget$full]] * if (case$budget$total %in% colnames(draws$open)) draws$open[, case$budget$total] else 1
+    close(full, law(quantity = "full"))
     for (i in list(row("x"), row("1 | g"), row("x | g"), row("x", "x | g"), row("1 | g", "1 | h"), seq_len(nrow(leaves)))) {
       if (all(leaves$probability[i] == 0)) next
       close(rowSums(variance[, i, drop = FALSE]) / (1 + explained), law(i))

@@ -20,7 +20,7 @@ bt_r2_sds(program, budget, term, block, moments,
   owner = rep("sd", length(moments)), scale = 1, stem = NULL)
 
 bt_r2_gate_prior(model, budget, weights = NULL, weight = NULL,
-  gates = names(model$gates))
+  gates = names(model$gates), rate = NULL)
 
 bt_r2_sampler(model, budget, rows = NULL, scale = 1)
 
@@ -59,6 +59,8 @@ A \code{dilution} needs all of them in the budget.}
 \code{\link{bt_gate_prior}()}, such as \code{bt_gate_heredity()}. Without a total gate or
 a shared inclusion rate it can depend on gates outside of the budget, which its
 attribute \code{gates} names. The probability of a total gate does not change.}
+\item{rate}{optional Beta prior of one inclusion rate that all \code{gates} share, those of
+terms outside of the budget too. It takes the place of a rate that the declaration states.}
 \item{budget}{the result of \code{bt_r2_budget()}.}
 \item{term}{name of a term with a fixed effect. For \code{bt_r2_sds()}, of a term
 with random effects.}
@@ -79,8 +81,9 @@ share a block.}
 \item{leaves}{rows of \code{budget$leaves}: one leaf, all leaves or the random
 leaves of one term, or the whole budget.}
 \item{quantity}{\code{"r2"} for the realized R-squared of the leaves,
-\code{"sd"} for the SD of one leaf, or \code{"coefficient"} for the contrast in
-\code{weights}.}
+\code{"sd"} for the SD of one leaf, \code{"coefficient"} for the contrast in
+\code{weights}, or \code{"full"} for the R-squared of the model with all terms, whose
+values are the quantity \code{budget$full} of the program.}
 \item{conditional}{whether the law is conditional on the inclusion of the
 leaves.}
 \item{shares}{further independent laws of shares within a leaf.}

@@ -37,5 +37,5 @@ budget_draws <- function(case, n) {
   open <- if (length(model$gates)) bt_gate_draws(model$gate_prior, n)
   for (id in colnames(open)) x[!open[, id], model$groups[colnames(x)] %in% id | colnames(x) == id] <- 0
   states <- bt_r2_states(case$budget, if (is.null(open)) matrix(TRUE, n, 0) else open)
-  list(values = bt_program_values(case$program, x, case$design), states = states)
+  list(values = bt_program_values(case$program, x, case$design), states = states, open = open)
 }
