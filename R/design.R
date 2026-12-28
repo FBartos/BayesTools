@@ -325,7 +325,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   }
   if (!is.null(term_contrasts) && formula_parsing != "R") .design_stop("Term overrides require R parsing.")
   spec <- .design_terms(formula, data)
-  transforms <- Map(.transform_design, spec$calls, names(spec$calls), MoreArgs = list(data = data))
+  transforms <- Map(.transform_design, spec$calls, names(spec$calls), MoreArgs = list(data = data, parsing = formula_parsing))
   input <- .design_inputs(spec$variables, transforms, data)
   if (logical_factors) input <- lapply(input, function(x) if (is.logical(x)) factor(x) else x)
   logical_axes <- names(input)[vapply(input, is.logical, logical(1))]

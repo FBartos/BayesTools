@@ -366,6 +366,11 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   bool cells() const { return !budget.normal_refs.scales.empty() && budget.normal_refs.scales.back().common; }
+  // The common multiplier of the cells takes the place of a rescaled budget
+  // unless other coefficients have squared lengths in it.
+  bool rescales() const {
+    return !cells() || std::any_of(budget.units.begin(), budget.units.end(), [](const BudgetUnitRefs& unit) { return !unit.coordinates.empty(); });
+  }
 
   // The scales that are square roots of parts of the budget
   void read_cells(Position& now) const {
@@ -1044,14 +1049,14 @@ struct ReducedSampler final : jags::Sampler {
       if (effects) for (std::size_t j = budget.correlations.size(); j-- > 0;) correlation(chain, rng, plan, now, j);
       direct_steps();
       normal_steps();
-      if (k > 1 && !cells()) budget::rescale(budget.prior, s, now.lik.scaled, rng);
+      if (k > 1 && rescales()) budget::rescale(budget.prior, s, now.lik.scaled, rng);
       if (k) budget::refresh_closed(budget.prior, s, rng, work);
       for (std::size_t j = k; j-- > 0;) unit_steps(j);
       return;
     }
     for (std::size_t j = 0; j < k; ++j) unit_steps(j);
     if (k) budget::refresh_closed(budget.prior, s, rng, work);
-    if (k > 1 && !cells()) budget::rescale(budget.prior, s, now.lik.scaled, rng);
+    if (k > 1 && rescales()) budget::rescale(budget.prior, s, now.lik.scaled, rng);
     normal_steps();
     direct_steps();
     if (budget.sd >= 0) scale(chain, rng, now, owned, static_cast<double>(plan.n));

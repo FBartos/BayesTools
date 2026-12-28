@@ -11,7 +11,8 @@
 \title{Compile an R-squared budget}
 \usage{
 bt_r2_budget(program, r2, design, terms = numeric(), blocks = list(),
-  weights = NULL, prefix = NULL, before = if (is.null(prefix)) 0L)
+  weights = NULL, prefix = NULL, before = if (is.null(prefix)) 0L,
+  smooths = character())
 
 bt_r2_coefficients(program, budget, term, scale = 1)
 
@@ -50,6 +51,8 @@ coefficients of one term, named by the design.}
 belongs to, for all predictors of \code{\link{bt_rows}()} but the first one.}
 \item{before}{the number of coefficients in the designs of the preceding
 predictors. A budget with a \code{prefix} has to state it.}
+\item{smooths}{the terms whose coefficients are a normal sample with one SD, such as
+\code{smooth(s(x))}. Their share is that of the SD, as for random effects.}
 \item{gates}{the gates of the formula of the budget, by default all gates of the model.
 A \code{dilution} needs all of them in the budget.}
 \item{weight}{optional function of further log weights of the configurations, as in
@@ -107,6 +110,10 @@ coefficient and for each SD of random effects, as in the R2D2M2 prior (Aguilar
 and \enc{Bürkner}{Buerkner}, 2023). With the exact kernel, several SDs of one leaf
 divide its variance uniformly. The concentrations of random effects are then
 named by the labels of their leaves, for example \code{"x | g"}.
+
+The coefficients of a term in \code{smooths} are normal with one SD under every kernel. The
+share of the term is the expected variance of its contribution given this SD: the squared SD
+times the sum of the variances of its columns, which is \code{budget$basis[[term]]$size}.
 
 A \code{share} fixed at zero or one leaves one part of a term without variance.
 This part is excluded from the model.

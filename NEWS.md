@@ -26,7 +26,7 @@
 - Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `bt_r2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
 - Let the included terms of a `bt_r2()` budget divide the whole R-squared with `gate_action = "redistribute"`, as in a model without the excluded terms.
 - Use penalized splines `s(x)` of mgcv in formulas, as a linear and a smooth term, in `bt_design()`.
-- Compile `bt_r2()` budgets of fixed and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
+- Compile `bt_r2()` budgets of fixed effects, splines and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
 - Compute the realized R-squared of posterior draws under a `bt_r2()` budget with `bt_r2_draws()`.
 - Divide a `bt_r2()` budget with normal or Laplace coefficients among all coefficients and all SDs of random effects (R2D2M2).
 - Exclude interactions without their lower-order terms from a joint prior of inclusion with `bt_gate_heredity()`

@@ -7,8 +7,8 @@ test_that("s() is a linear part and a sample of normal coefficients that has the
   skip_if_not_installed("mgcv")
   d <- smooth_data()
   new <- data.frame(x = c(.3, 1, 2 * max(d$x)), z = c(-1, 0, 3))
-  for (formula in list(~ s(x), ~ s(x, k = 5, bs = "cr"), ~ s(log(x), bs = "bs"), ~ s(x, z, k = 12), ~ s(x, bs = "ps"))) {
-    design <- bt_design(formula, d, scale = FALSE)
+  for (formula in list(~ s(x), ~ s(x, k = 5, bs = "cr"), ~ s(log(x), bs = "bs"), ~ s(x, z, k = 12), ~ s(x, bs = "ps"))) for (parsing in c("declared", "R")) {
+    design <- bt_design(formula, d, scale = FALSE, formula_parsing = parsing)
     call <- formula[[2L]]
     expect_identical(unique(design$terms), c("intercept", paste0(c("linear(", "smooth("), deparse1(call), ")")))
     X <- design$matrix[, -1L]
@@ -20,6 +20,9 @@ test_that("s() is a linear part and a sample of normal coefficients that has the
     expect_lt(max(abs(mgcv::PredictMat(reference, new) %*% map - bt_design_at(design, new)[, -1L])), 1e-7)
     penalty <- t(map) %*% reference$S[[1L]] %*% map
     expect_lt(max(abs(penalty - diag(1 * !linear))), 1e-6)
+    # smooth(s(x)) has no straight line of its own, unlike the columns of mgcv
+    line <- max(abs(crossprod(cbind(1, X[, linear]), X[, !linear])))
+    if (parsing == "declared") expect_lt(line, 1e-8) else expect_gt(line, 1)
   }
 })
 
