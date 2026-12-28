@@ -181,6 +181,8 @@ test_that("interactions refuse priors that depend on the order of the levels of 
   expect_named(main(prior("normal", list(0, .5)), "f"), c("mu_f[1]", "mu_f[2]"))
   expect_named(main(prior("normal", list(0, .5), list(0, Inf)), "h"), "mu_h")
   expect_error(main(normals, "f"), class = bad)
+  # a flat prior is the same for every order
+  expect_named(main(prior_jeffreys("location"), "f"), c("mu_f[1]", "mu_f[2]"))
   # equal truncated uniform laws
   uniform <- function(...) prior("uniform", ...)
   halves <- bt_mixture(list(uniform(list(-1, 1), list(-1, 0)), uniform(list(-1, 1), list(0, 1))))
