@@ -48,6 +48,7 @@ random_block <- function(sd = NULL, covariance = NULL, cor = NULL, monitor = NUL
   if (!is.null(covariance) && !inherits(covariance,"bt_random_covariance")) .model_stop("Expected random_covariance().")
   if (!is.null(cor) && !is.null(covariance$cor)) .model_stop("Duplicate correlation prior.")
   .proper_sd(sd)
+  .proper_sd(terms)
   .random_record("bt_random_block", sd=sd, covariance=covariance, cor=cor, monitor=monitor,
                  new_levels=new_levels, terms=terms, contrasts=contrasts, sd_source=sd_source,
                  parameterization=parameterization)

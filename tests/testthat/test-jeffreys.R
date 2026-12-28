@@ -54,8 +54,10 @@ test_that("Jeffreys priors are laws without probabilities, draws or limits", {
   expect_equal(bt_log_density(flat, c(-1e8, 0, 3)), c(0, 0, 0))
   expect_equal(bt_log_density(scale, c(-1, .1, 4)), c(-Inf, -log(.1), -log(4)))
   a <- c(1e-9, 1e-3, .4, 3, 49, 51, 1e3, 1e9)
-  high <- -log(2 * a^2) + log1p((1 / 3 - 1 / (15 * a^2)) / a)
-  expect_equal(bt_log_density(shape, a), .5 * ifelse(a > 100, high, log(trigamma(a) - 1 / a)), tolerance = 1e-9)
+  high <- a > 100
+  expected <- log(trigamma(a) - 1 / a)
+  expected[high] <- (-log(2 * a^2) + log1p((1 / 3 - 1 / (15 * a^2)) / a))[high]
+  expect_equal(bt_log_density(shape, a), .5 * expected, tolerance = 1e-9)
   expect_identical(vapply(list(flat, scale, shape), bt_tail_index, 0), numeric(3))
   expect_identical(vapply(list(flat, scale, shape), function(law) bt_law_info(law)$label, ""),
                    c("Flat", "Jeffreys(scale)", "Jeffreys(gamma shape)"))
@@ -65,6 +67,8 @@ test_that("Jeffreys priors are laws without probabilities, draws or limits", {
     expect_error(bt_quantile(law, .5), class = improper)
     expect_error(bt_cdf(law, 1), class = improper)
     expect_error(bt_law_probability(law, 1), class = improper)
+    expect_error(bt_cdf(law, Inf), class = improper)
+    expect_error(bt_law_probability(law, 0), class = improper)
     expect_error(bt_mixture(list(law, prior("normal", list(0, 1)))), "mixture", class = improper)
     expect_error(bt_gate(law), "excluded", class = improper)
   }
@@ -72,6 +76,7 @@ test_that("Jeffreys priors are laws without probabilities, draws or limits", {
   expect_error(prior_regularized("ridge", scale), "shrinkage scale", class = improper)
   expect_error(prior_g(scale), "prior of g", class = improper)
   expect_error(random_block(sd = scale), "random-effect SD", class = improper)
+  expect_error(random_block(terms = list(intercept = scale)), "random-effect SD", class = improper)
   expect_error(prior_random(sd = list(intercept = scale)), "random-effect SD", class = improper)
   expect_error(prior_jeffreys(), "Name the kind", class = "BayesTools_invalid_law")
   expect_error(prior_jeffreys("shape"), class = "BayesTools_invalid_law")

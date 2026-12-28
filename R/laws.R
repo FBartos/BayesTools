@@ -607,6 +607,7 @@ bt_log_density <- function(law, x) {
 
 bt_cdf <- function(law, x) {
   if (inherits(law, "bt_mixture")) return(.mixture_cdf_eval(law, x))
+  .require_proper(law, "used for a probability")
   ctx <- .law_context(law)
   .law_values(x)
   out <- as.numeric(x >= law$upper)
