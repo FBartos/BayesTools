@@ -14,22 +14,23 @@ every gated term in the same way, also when all draws include or exclude the ter
 bt_gaussian_ordinate(fit, likelihood, weights, at, conditional = TRUE,
   sd = NULL, loadings = NULL, effects = NULL, offset = NULL,
   fixed = NULL, coefficients = NULL, multiplied = FALSE,
-  seed = NULL, nodes = 80L)
+  seed = NULL, nodes = 80L, row_sd = NULL)
 
 bt_gaussian_inclusion(fit, likelihood, sd = NULL, loadings = NULL,
   effects = NULL, offset = NULL, fixed = NULL, coefficients = NULL,
-  seed = NULL, nodes = 80L)
+  seed = NULL, nodes = 80L, row_sd = NULL)
 }
 \arguments{
 \item{fit}{a fitted \code{\link{bt_regression}()} model.}
 \item{likelihood}{the \code{\link{bt_gaussian}()} or \code{\link{bt_latent_gaussian}()}
-record of its data.}
+record of its data, or a Gaussian \code{\link{bt_rows}()} record for the coefficients of its mean.}
 \item{weights}{weights of the contrast, named by the coefficients of the design.}
 \item{at}{points at which to evaluate the density.}
 \item{conditional}{\code{TRUE} for the density given the inclusion of at least one
 term of the contrast, \code{FALSE} for that of the continuous part among all
 models.}
-\item{sd}{residual SD of every draw, by default the one that the model declares.}
+\item{sd}{residual SD of every draw, by default the one that the model declares. For \code{\link{bt_rows}()}, the unit of
+the \code{loadings}, by default one.}
 \item{loadings}{covariance loadings of every draw, as in
 \code{\link{bt_gaussian_loglik}()}.}
 \item{effects}{draws of the innovations of all group effects of a \code{\link{bt_latent_gaussian}()} model, in
@@ -49,6 +50,8 @@ that can be a constant times a parameter has no such density and is refused.}
 \item{seed}{optional seed that leaves the random numbers of the session unchanged.}
 \item{nodes}{number of quadrature nodes for a prior that is not a mixture of Normal
 priors.}
+\item{row_sd}{for \code{\link{bt_rows}()}, a matrix with the residual SD of every
+observation (columns) in every draw (rows).}
 }
 \details{
 A coefficient has a Normal prior given the recorded scales when its own prior is

@@ -30,11 +30,11 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
     .model_stop("Draw the coefficients of a joint prior with bt_structured_rng().", "BayesTools_linear_target_unavailable")
   }
   names <- intersect(names(model$gates), model$groups[own])
-  joint <- model$gate_prior
-  if (any(names %in% joint$gates)) names <- union(names, joint$gates)
+  joints <- Filter(function(joint) any(names %in% joint$gates), .gate_priors(model))
+  for (joint in joints) names <- union(names, joint$gates)
   gates <- matrix(TRUE, draws, length(names), dimnames = list(NULL, names))
   for (gate in names) gates[, gate] <- stats::runif(draws) < model$inclusion[[gate]]
-  if (any(names %in% joint$gates)) gates[, joint$gates] <- bt_gate_draws(joint, draws, effective = FALSE)[, joint$gates]
+  for (joint in joints) gates[, joint$gates] <- bt_gate_draws(joint, draws, effective = FALSE)[, joint$gates]
   values <- matrix(0, draws, length(own), dimnames = list(NULL, own))
   points <- matrix(TRUE, draws, length(own), dimnames = list(NULL, own))
   for (id in own) {

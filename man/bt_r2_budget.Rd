@@ -11,14 +11,15 @@
 \title{Compile an R-squared budget}
 \usage{
 bt_r2_budget(program, r2, design, terms = numeric(), blocks = list(),
-  weights = NULL)
+  weights = NULL, prefix = NULL, before = if (is.null(prefix)) 0L)
 
 bt_r2_coefficients(program, budget, term, scale = 1)
 
 bt_r2_sds(program, budget, term, block, moments,
   owner = rep("sd", length(moments)), scale = 1, stem = NULL)
 
-bt_r2_gate_prior(model, budget, weights = NULL, weight = NULL)
+bt_r2_gate_prior(model, budget, weights = NULL, weight = NULL,
+  gates = names(model$gates))
 
 bt_r2_sampler(model, budget, rows = NULL, scale = 1)
 
@@ -45,6 +46,12 @@ vector named by the terms gives the number of their SDs, one by default.}
 \item{weights}{optional observation weights of the predictors' variances. For
 \code{bt_r2_law()} and \code{bt_r2_atoms()}, the weights of a contrast of the
 coefficients of one term, named by the design.}
+\item{prefix}{the name of the parameter whose linear predictor the budget
+belongs to, for all predictors of \code{\link{bt_rows}()} but the first one.}
+\item{before}{the number of coefficients in the designs of the preceding
+predictors. A budget with a \code{prefix} has to state it.}
+\item{gates}{the gates of the formula of the budget, by default all gates of the model.
+A \code{dilution} needs all of them in the budget.}
 \item{weight}{optional function of further log weights of the configurations, as in
 \code{\link{bt_gate_prior}()}, such as \code{bt_gate_heredity()}. Without a total gate or
 a shared inclusion rate it can depend on gates outside of the budget, which its
@@ -121,6 +128,13 @@ Every term keeps its own gate, and all gates must belong to the budget. Terms of
 every model with priors of their own are projected out. Only transformations written in the formula are
 recognized: a column \code{x_sq} of the data is another predictor than \code{x}. Random
 effects of terms outside of the regression do not change the weight of a model.
+
+A likelihood with several linear predictors can have one budget for each. The
+names of the quantities and gates of the budget start with its \code{prefix}, as in
+\code{sigma_budgetTotal} and \code{sigma_x}, as do those of its random-effect blocks in the
+likelihood. The names in \code{blocks} and the labels in \code{budget$leaves} remain
+those of its formula. Pass the joint priors of the gates of all budgets as a list to
+\code{\link{bt_regression}()}.
 
 To fit a model, call \code{bt_r2_budget()}, \code{bt_r2_coefficients()} for
 every term and \code{bt_r2_sds()} for every random leaf, bind the program with \code{\link{bt_regression}()}, and bind it again

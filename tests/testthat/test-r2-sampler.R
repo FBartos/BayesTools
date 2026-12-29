@@ -54,6 +54,146 @@ test_that("the compiled budget joins the sampler", {
   }
 })
 
+test_that("a budget has a stated place and one joint prior and can be empty", {
+  set.seed(5)
+  d <- data.frame(x = stats::rnorm(20), z = stats::rnorm(20), u = stats::rnorm(20), v = stats::rnorm(20))
+  design <- bt_design(~ x + z + u + v, d)
+  half <- c(x = .5, z = .5, u = .5, v = .5)
+  expect_error(bt_r2_budget(bt_program(), bt_r2(), design, half, prefix = "sigma"), "'before'", class = "BayesTools_r2_error")
+  p <- bt_program()
+  budget <- bt_r2_budget(p, bt_r2(inclusion = .5), design, half)
+  p$primitive("intercept", prior("point", list(0)))
+  beta <- c(p$define("coefficient1"), vapply(names(half), function(term) bt_r2_coefficients(p, budget, term), ""))
+  for (joint in list(list(bt_gate_prior(half[1:2]), bt_gate_prior(half[3:4])), bt_gate_prior(half[1:2], rate = prior("beta", list(1, 1))))) {
+    model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gate_prior = joint,
+                           gaussian = list(likelihood = bt_gaussian(design, d$x), coefficients = beta, sd = "1"))
+    expect_error(bt_r2_law(model, budget), "one joint prior", class = "BayesTools_r2_unavailable")
+  }
+
+  p <- bt_program()
+  budget <- bt_r2_budget(p, bt_r2(inclusion = 0), design, 0 * half)
+  values <- list2env(stats::setNames(rep(list(c(.1, .2)), 4L), budget$leaves$amount))
+  empty <- bt_r2_draws(budget, values, matrix(TRUE, 2L, 0L))
+  expect_identical(empty$total, c(0, 0))
+  expect_identical(dim(empty$shares), c(2L, 0L))
+  expect_identical(empty$included, matrix(NA, 2L, 0L, dimnames = list(NULL, NULL)))
+})
+
+test_that("two predictors have a budget and a joint prior of their gates each", {
+  # The mean has a shared inclusion rate, and the SD a dilution prior.
+  set.seed(6)
+  n <- 40
+  d <- data.frame(x = stats::rnorm(n), z = stats::rnorm(n))
+  d$z <- .7 * d$x + .7 * d$z
+  spread <- exp(.5 * d$z)
+  y <- .4 * d$x + spread * stats::rnorm(n)
+  designs <- list(mu = bt_design(~ x + z, d), sigma = bt_design(~ x + z, d, prefix = "sigma"))
+  rows <- bt_rows(y, "gaussian", lapply(designs, function(design) list(design = design)), average = TRUE)
+  declarations <- list(mu = bt_r2(inclusion = prior("beta", list(1, 1)), gate_action = "redistribute"), sigma = bt_r2(inclusion = .5, dilution = 1))
+  half <- c(x = .5, z = .5)
+  p <- bt_program(list(sigma = prior("lognormal", list(0, .5))))
+  budgets <- list(mu = bt_r2_budget(p, declarations$mu, designs$mu, half),
+                  sigma = bt_r2_budget(p, declarations$sigma, designs$sigma, half, prefix = "sigma", before = 3L))
+  expect_identical(budgets$sigma$leaves$id, c("sigma_x", "sigma_z"))
+  expect_identical(budgets$sigma$total, "sigma_budgetTotal")
+  p$primitive("intercept", prior("normal", list(0, 1)))
+  p$primitive("sigma_intercept", prior("point", list(0)))
+  coefficients <- c(p$define("coefficient1"), vapply(c("x", "z"), function(term) bt_r2_coefficients(p, budgets$mu, term, "sigma"), ""),
+                    p$define("coefficient4"), vapply(c("x", "z"), function(term) bt_r2_coefficients(p, budgets$sigma, term, .8), ""))
+  bind <- function(joint = NULL) {
+    bt_regression(rows$design, bt_program_code(p), list(), p$priors, p$nulls, gate_prior = joint,
+                  gaussian = list(likelihood = rows, coefficients = coefficients, scalars = list(average = "sigma")))
+  }
+  model <- bind()
+  expect_error(bt_r2_gate_prior(model, budgets$sigma), "one gate owner", class = "BayesTools_r2_unavailable")
+  joint <- lapply(names(budgets), function(id) bt_r2_gate_prior(model, budgets[[id]], gates = budgets[[id]]$leaves$id))
+  model <- bind(joint)
+  expect_error(bind(joint[c(1L, 1L)]), "one joint prior", class = "BayesTools_gate_prior_error")
+
+  # The laws and the states of the prior
+  states <- as.matrix(expand.grid(rep(list(0:1), 4)))
+  colnames(states) <- unlist(lapply(joint, `[[`, "terms"))
+  mass <- bt_gate_probability(joint[[1L]], states) * bt_gate_probability(joint[[2L]], states)
+  expect_equal(sum(mass), 1)
+  expect_equal(exp(BayesTools:::.gate_log_mass(model, states)), mass)
+  overlap <- stats::cor(d$x, d$z)^2
+  expect_equal(bt_gate_probability(joint[[2L]], cbind(sigma_x = 1, sigma_z = 1)), (1 - overlap) / (4 - overlap))
+  expect_equal(bt_gate_probability(joint[[1L]], cbind(x = 1, z = 1)), 1 / 3)
+  draws <- bt_prior_draws(model, 1e5)
+  expect_lt(max(abs(tabulate(1 + drop(draws$gates[, colnames(states)] %*% 2^(0:3)), 16) / 1e5 - mass)), 4.5 * .5 / sqrt(1e5))
+  values <- bt_program_values(p, draws$values, rows$design)
+  for (id in names(budgets)) {
+    r2 <- bt_r2_draws(budgets[[id]], values, draws$gates)$total
+    law <- bt_r2_law(model, budgets[[id]])(c(.05, .2, .6))$below
+    expect_lt(max(abs(vapply(c(.05, .2, .6), function(at) mean(r2 < at), 0) - law)), 4.5 * .5 / sqrt(1e5), label = id)
+  }
+  b <- values[[coefficients[5L]]]
+  law <- bt_r2_law(model, budgets$sigma, quantity = "coefficient", weights = stats::setNames(1, designs$sigma$ids[2L]), scale = .8)
+  expect_lt(max(abs(vapply(c(-.3, .1, 1), function(at) mean(b < at), 0) - law(c(-.3, .1, 1))$below)), 4.5 * .5 / sqrt(1e5))
+
+  skip_if_not_installed("rjags")
+  samplers <- list(
+    bt_gaussian_sampler(model, coefficients = stats::setNames(list(1), designs$mu$ids[1L]), budget = bt_r2_sampler(model, budgets$mu), sd = "sigma", predictor = "mu"),
+    bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budgets$sigma, scale = .8), predictor = "sigma"))
+  expect_true("sigma" %in% samplers[[1L]]$nodes)
+  expect_identical(lapply(samplers, function(own) length(own$plan$table_gates)), list(2L, 2L))
+  expect_same_posterior(model, samplers)
+  # The evidence is the average over the configurations of both priors.
+  fit <- bt_fit(model, chains = 2, sample = 20000, burnin = 500, adapt = 1000, seed = 4, silent = TRUE, samplers = list(gates = TRUE, gaussian = samplers))
+  space <- bt_model_space(fit)
+  expect_equal(space$n_models, 16)
+  expect_equal(space$gates$prior_prob, unname(vapply(space$gates$gate, function(gate) sum(mass[states[, gate] == 1]), 0)))
+  bridge <- bt_bridge(fit, seed = 1)
+  expect_equal(bridge$n_states_declared, 16)
+  prior <- lapply(c(coefficients, "sigma"), function(id) values[[id]])
+  X <- designs$mu$matrix
+  log_sd <- tcrossprod(do.call(cbind, prior[5:6]), X[, 2:3])
+  value <- bt_row_loglik(rows, list(mu = t(tcrossprod(do.call(cbind, prior[1:3]), X)), sigma = t(log_sd), average = prior[[7L]]))
+  total <- colSums(value)
+  height <- exp(total - max(total))
+  expect_lt(abs(bridge$logml - max(total) - log(mean(height))), max(.05, 4.5 * stats::sd(height) / mean(height) / sqrt(1e5)))
+})
+
+test_that("the random effects of two predictors share the budget of each", {
+  skip_if_not_installed("rjags")
+  # Correlated effects on the mean
+  set.seed(8)
+  n <- 60
+  g <- rep(1:10, each = 6)
+  d <- data.frame(x = stats::rnorm(n))
+  y <- .4 * d$x + stats::rnorm(10, 0, .7)[g] + exp(.3 * d$x + stats::rnorm(10, 0, .4)[g]) * stats::rnorm(n)
+  designs <- list(mu = bt_design(~ x, d), sigma = bt_design(~ x, d, prefix = "sigma"))
+  Z <- designs$mu$matrix
+  moment <- mean(Z[, 2]^2)
+  rows <- bt_rows(y, "gaussian", average = TRUE, list(
+    mu = list(design = designs$mu, random = list(g = list(Z = Z, group = g))),
+    sigma = list(design = designs$sigma, random = list(sigma_h = list(Z = Z[, 1, drop = FALSE], group = g)))))
+  p <- bt_program(list(sigma = prior("lognormal", list(0, .5)), rho = prior("uniform", list(-1, 1))))
+  budgets <- list(mu = bt_r2_budget(p, bt_r2(inclusion = .5), designs$mu, c(x = 1), list(g = c("random_intercept", "x"))),
+                  sigma = bt_r2_budget(p, bt_r2(inclusion = .5), designs$sigma, c(x = 1), list(h = "random_intercept"), prefix = "sigma", before = 2L))
+  p$primitive("intercept", prior("normal", list(0, 1)))
+  p$primitive("sigma_intercept", prior("point", list(0)))
+  coefficients <- c(p$define("coefficient1"), bt_r2_coefficients(p, budgets$mu, "x", "sigma"), p$define("coefficient3"), bt_r2_coefficients(p, budgets$sigma, "x"))
+  # The random effects on the mean are in units of the average SD.
+  sds <- c(bt_r2_sds(p, budgets$mu, "random_intercept", "g", 1, scale = "sigma")$relative, bt_r2_sds(p, budgets$mu, "x", "g", moment, scale = "sigma")$relative,
+           bt_r2_sds(p, budgets$sigma, "random_intercept", "h", 1)$sd)
+  loadings <- list(g = matrix(c(sds[1L], p$define(sprintf("rho * %s", sds[2L])), p$define("0"), p$define(sprintf("%s * sqrt(1 - rho * rho)", sds[2L]))), 2), sigma_h = matrix(sds[3L]))
+  effects <- sprintf("z%d", 1:30)
+  model <- bt_regression(rows$design, bt_program_code(p), list(), p$priors, p$nulls,
+                         auxiliary = stats::setNames(rep(list(prior("normal", list(0, 1))), 30), effects),
+                         gaussian = list(likelihood = rows, coefficients = coefficients, loadings = loadings, effects = effects, scalars = list(average = "sigma")))
+  # the row of the covariance factor of each random leaf
+  scaled <- as.list(ifelse(budgets$mu$leaves$term == "x", 2L, 1L))
+  samplers <- list(
+    bt_gaussian_sampler(model, coefficients = stats::setNames(list(1), designs$mu$ids[1L]), budget = bt_r2_sampler(model, budgets$mu, scaled), sd = "sigma",
+                        correlations = c(rho = "g"), predictor = "mu"),
+    bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budgets$sigma), predictor = "sigma"))
+  expect_true(all(c("sigma", "rho") %in% samplers[[1L]]$nodes))
+  # Without the coefficient that depends on it, the average SD keeps its own sampler.
+  expect_identical(bt_gaussian_sampler(model, character(), sd = "sigma", program = p, predictor = "mu")$plan[c("sd", "predictor")], list(sd = 0L, predictor = 1L))
+  expect_same_posterior(model, samplers, lapply(names(designs), function(id) bt_gaussian_sampler(model, character(), predictor = id)))
+})
+
 test_that("budgets with normal and Laplace coefficients join the sampler", {
   skip_if_not_installed("rjags")
   # Two orthogonal predictors, for which the coefficients integrate in closed

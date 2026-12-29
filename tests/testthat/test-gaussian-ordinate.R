@@ -33,7 +33,7 @@ test_that("the conditional law of coefficients equals the dense calculation", {
     shift <- matrix(if (length(random)) 0 else stats::rnorm(n * draws), n, draws)
     law <- .Call(BayesTools:::C_bt_gaussian_conditional, gaussian$plan, theta, multiplier, sd, loadings, precision, linear, value,
                  states, weights, list(list(columns = 4:6, gram = as.numeric(gram), scale = scale)), NULL,
-                 if (!length(random)) crossprod(X * w, shift), multiplied, NULL)
+                 if (!length(random)) crossprod(X * w, shift), multiplied, NULL, NULL)
     for (i in seq_len(draws)) {
       V <- diag(sd[i]^2 / w)
       for (id in names(random)) {

@@ -10,11 +10,13 @@ bt_model_space <- function(fit) {
 
 .model_space <- function(model, states) {
   gates <- colnames(states)
-  joint <- model$gate_prior
-  # A closed total closes the other gates of its prior.
-  if (!is.null(joint$total)) states[!states[, joint$total], joint$terms] <- FALSE
+  joints <- .gate_priors(model)
   prior <- model$inclusion[gates]
-  if (!is.null(joint)) prior[joint$gates] <- bt_gate_inclusion(joint)[joint$gates]
+  for (joint in joints) {
+    # A closed total closes the other gates of its prior.
+    if (!is.null(joint$total)) states[!states[, joint$total], joint$terms] <- FALSE
+    prior[joint$gates] <- bt_gate_inclusion(joint)[joint$gates]
+  }
   n <- nrow(states)
   # Draws that all agree bound the odds by their number. There is nothing to
   # compare when the prior excludes or requires a gate.
@@ -27,8 +29,8 @@ bt_model_space <- function(fit) {
   count <- table(key)
   count <- count[order(-count, names(count))]
   included <- states[match(names(count), key), , drop = FALSE]
-  alone <- setdiff(gates, joint$gates)
-  probability <- if (is.null(joint)) rep(1, nrow(included)) else bt_gate_probability(joint, included)
+  alone <- setdiff(gates, unlist(lapply(joints, `[[`, "gates")))
+  probability <- Reduce(`*`, lapply(joints, bt_gate_probability, included), rep(1, nrow(included)))
   for (gate in alone) probability <- probability * ifelse(included[, gate], prior[[gate]], 1 - prior[[gate]])
   share <- as.numeric(count) / n
   list(states = states,
@@ -36,5 +38,5 @@ bt_model_space <- function(fit) {
                           inclusion_BF = unname(against(post, prior))),
        included = included,
        models = data.frame(prior_prob = probability, post_prob = share, inclusion_BF = against(share, probability)),
-       n_models = 2^length(alone) * (if (is.null(joint)) 1 else joint$configurations))
+       n_models = 2^length(alone) * prod(vapply(joints, `[[`, 0, "configurations")))
 }

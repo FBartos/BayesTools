@@ -11,9 +11,10 @@
 // A likelihood whose parameters all have a linear predictor (row_families.h).
 // The standard normal innovations of the group effects are a part of the state.
 //   effect ~ dbtnormals(index[])
-//   eta    <- btpredict(beta[], loadings[], effect[], rows[])
+//   eta    <- btpredict(beta[], sd, loadings[], effect[], rows[])
 //   zero    ~ dbtrows(eta[], scalar[], data[])
-// 'eta' stacks the linear predictors, and 'scalar' has all other parameters.
+// 'sd' is the unit of the loadings. 'eta' stacks the linear predictors, and
+// 'scalar' has all other parameters.
 namespace bt {
 namespace rows {
 
@@ -26,21 +27,21 @@ inline bool finite(const double* x, unsigned long n) {
 
 class Predict final : public jags::VectorFunction {
 public:
-  Predict() : VectorFunction("btpredict", 4) {}
-  bool checkParameterFixed(std::vector<bool> const& mask) const override { return mask[3]; }
+  Predict() : VectorFunction("btpredict", 5) {}
+  bool checkParameterFixed(std::vector<bool> const& mask) const override { return mask[4]; }
   bool checkParameterLength(const Lengths& len) const override {
-    return len[0] > 0 && len[1] > 0 && len[2] > 0 && len[3] >= reduced::kRows;
+    return len[0] > 0 && len[1] == 1 && len[2] > 0 && len[3] > 0 && len[4] >= reduced::kRows;
   }
-  unsigned long length(const Lengths&, const Args& arg) const override { return reduced::Plan::at(arg[3], 1); }
+  unsigned long length(const Lengths&, const Args& arg) const override { return reduced::Plan::at(arg[4], 1); }
   void evaluate(double* value, const Args& arg, const Lengths& len) const override {
-    const reduced::Rows rows(arg[3], len[3]);
+    const reduced::Rows rows(arg[4], len[4]);
     std::size_t loads = 0;
     for (const reduced::RowTerm& t : rows.terms) loads += t.loads();
-    if (len[0] != rows.p || len[1] != std::max<std::size_t>(loads, 1) || len[2] != std::max<std::size_t>(rows.K, 1)) {
+    if (len[0] != rows.p || len[2] != std::max<std::size_t>(loads, 1) || len[3] != std::max<std::size_t>(rows.K, 1)) {
       throw std::domain_error("Inconsistent linear predictor.");
     }
     std::vector<double> eta;
-    reduced::linear_predictor(rows, arg[0], 1., arg[1], arg[2], eta);
+    reduced::linear_predictor(rows, arg[0], *arg[1], arg[2], arg[3], eta);
     std::copy(eta.begin(), eta.end(), value);
   }
 };

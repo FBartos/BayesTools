@@ -1,6 +1,8 @@
 # A model with a predictor for the mean and for one other parameter, each with
 # group effects and gates. Outliers are responses that the model does not fit.
-rows_case <- function(family, groups = 12L, outliers = FALSE) {
+# With an average SD, the parameter 's' is its value and the unit of the effects
+# on the mean.
+rows_case <- function(family, groups = 12L, outliers = FALSE, average = FALSE) {
   set.seed(5)
   n <- groups * 5L
   g <- rep(seq_len(groups), each = 5L)
@@ -17,14 +19,18 @@ rows_case <- function(family, groups = 12L, outliers = FALSE) {
   second <- bt_design(~ x, data, prefix = other, scale = FALSE)
   predictors <- list(list(design = first, random = list(g = list(Z = cbind(1, x), group = g))),
                      list(design = second, random = list(h = list(Z = matrix(1, n, 1), group = g))))
-  rows <- bt_rows(y, family, stats::setNames(predictors, c("mu", other)))
+  weights <- if (average) rep_len(c(1, 2, .5), n)
+  rows <- bt_rows(y, family, stats::setNames(predictors, c("mu", other)), size = weights, average = average)
   normal <- function(mean, sd) prior("normal", list(mean, sd))
   half <- function(sd) prior("normal", list(0, sd), list(0, Inf))
   zero <- prior("point", list(0))
   ids <- rows$design$ids
   effects <- c(sprintf("z%d", seq_len(2L * groups)), sprintf("v%d", seq_len(groups)))
-  list(rows = rows, ids = ids, y = y, x = x, g = g, groups = groups, other = other, effects = effects, family = family,
-       laws = c(stats::setNames(list(normal(0, 2), normal(0, 1), normal(0, 1), normal(0, .5)), ids),
+  slope <- normal(0, 1)
+  if (average) attr(slope, "multiply_by") <- "s"
+  list(rows = rows, ids = ids, y = y, x = x, g = g, groups = groups, other = other, effects = effects, family = family, weights = weights,
+       laws = c(stats::setNames(list(normal(0, 2), slope, if (average) zero else normal(0, 1), normal(0, .5)), ids),
+                if (average) list(s = prior("lognormal", list(0, 1))),
                 list(t1 = half(1), t2 = half(1), rho = prior("uniform", list(-1, 1)), tv = half(.7)),
                 if (family == "student") list(nu = prior("gamma", list(2, .1), list(1, Inf)))),
        nulls = stats::setNames(rep(list(zero), 4L), c(ids[2L], ids[4L], "t2", "tv")),
@@ -35,14 +41,15 @@ rows_model <- function(case, nulls = case$nulls, laws = case$laws, ...) {
   bt_regression(case$rows$design, character(), list(), laws, nulls,
                 auxiliary = stats::setNames(rep(list(prior("normal", list(0, 1))), length(case$effects)), case$effects),
                 gaussian = utils::modifyList(list(likelihood = case$rows, loadings = case$loadings, effects = case$effects,
-                                                  scalars = if (case$family == "student") c(nu = "nu")), list(...)))
+                                                  scalars = c(if (case$family == "student") c(nu = "nu"), if (!is.null(case$weights)) c(average = "s"))), list(...)))
 }
 
 rows_samplers <- function(case, model) {
   unit <- function(ids) stats::setNames(rep(list(1), length(ids)), ids)
-  list(bt_gaussian_sampler(model, unit(case$ids[1:2]), list(t1 = list(rows = list(g = 1)), t2 = list(rows = list(g = 2))),
+  average <- !is.null(case$weights)
+  list(bt_gaussian_sampler(model, if (average) stats::setNames(list(1, "s"), case$ids[1:2]) else unit(case$ids[1:2]), sd = if (average) "s", lapply(list(t1 = 1, t2 = 2), function(row) list(rows = list(g = row), multiplier = if (average) "s" else 1)),
                            correlations = c(rho = "g"), predictor = "mu"),
-       bt_gaussian_sampler(model, unit(case$ids[3:4]), list(tv = list(rows = list(h = 1))), predictor = case$other))
+       bt_gaussian_sampler(model, unit(case$ids[if (average) 4L else 3:4]), list(tv = list(rows = list(h = 1))), predictor = case$other))
 }
 
 # The same posterior from the samplers of JAGS
@@ -50,15 +57,23 @@ rows_reference <- function(case) {
   law <- switch(case$family, gaussian = "dnorm(m[i], exp(-2 * l[i]))", student = "dt(m[i], exp(-2 * l[i]), nu)",
                 negbinomial = "dnegbin(1 / (1 + exp(m[i] - l[i])), exp(l[i]))")
   id <- case$ids
-  syntax <- c("model {", sprintf("for (i in 1:n) { m[i] <- B1 + B2 * x[i] + t1 * z[g[i], 1] + t2 * (rho * z[g[i], 1] + sqrt(1 - rho * rho) * z[g[i], 2]) * x[i]
-      l[i] <- B3 + B4 * x[i] + tv * v[g[i]]
-      y[i] ~ %s }", law), "for (k in 1:G) { z[k, 1] ~ dnorm(0, 1); z[k, 2] ~ dnorm(0, 1); v[k] ~ dnorm(0, 1) }", "}")
+  average <- !is.null(case$weights)
+  if (average) law <- "dnorm(m[i], w[i] * exp(-2 * l[i]))"
+  syntax <- c("model {", sprintf("for (i in 1:n) { m[i] <- B1 + %1$s * (B2 * x[i] + t1 * z[g[i], 1] + t2 * (rho * z[g[i], 1] + sqrt(1 - rho * rho) * z[g[i], 2]) * x[i])
+      l[i] <- %2$s B4 * x[i] + tv * v[g[i]]
+      y[i] ~ %3$s }", if (average) "s" else "1", if (average) "log(s) - shift +" else "B3 +", law),
+      if (average) "for (i in 1:n) { e[i] <- w[i] * exp(2 * (B4 * x[i] + tv * v[g[i]])) }
+      shift <- .5 * log(sum(e) / sum(w))", "for (k in 1:G) { z[k, 1] ~ dnorm(0, 1); z[k, 2] ~ dnorm(0, 1); v[k] ~ dnorm(0, 1) }", "}")
   laws <- case$laws
   names(laws)[1:4] <- names <- paste0("B", 1:4)
+  if (average) {
+    laws$B3 <- NULL
+    attr(laws$B2, "multiply_by") <- NULL
+  }
   nulls <- case$nulls
   names(nulls)[1:2] <- c("B2", "B4")
-  model <- bt_model(paste(syntax, collapse = "\n"), list(y = case$y, x = case$x, g = case$g, n = length(case$y), G = case$groups), laws, nulls = nulls)
-  list(model = model, names = stats::setNames(c(id, setdiff(names(laws), names)), names(laws)))
+  model <- bt_model(paste(syntax, collapse = "\n"), c(list(y = case$y, x = case$x, g = case$g, n = length(case$y), G = case$groups), if (average) list(w = case$weights)), laws, nulls = nulls)
+  list(model = model, names = stats::setNames(c(if (average) id[-3L] else id, setdiff(names(laws), names)), names(laws)))
 }
 
 test_that("rows have the densities of their families", {
@@ -74,6 +89,11 @@ test_that("rows have the densities of their families", {
                stats::dnorm(y, eta, exp(log_sd) / sqrt(weights), log = TRUE), ignore_attr = TRUE)
   expect_equal(bt_row_loglik(bt_rows(y, "gaussian", all("mu")), list(mu = eta, sigma = c(.5, 2))),
                stats::dnorm(y, eta, rep(c(.5, 2), each = 6), log = TRUE), ignore_attr = TRUE)
+  # The predictor spreads the variances around their weighted average.
+  spread <- sweep(exp(2 * log_sd), 2, colSums(weights * exp(2 * log_sd)) / sum(weights), "/")
+  sd <- rep(c(.5, 2), each = 6) * sqrt(spread)
+  expect_equal(bt_row_loglik(bt_rows(y, "gaussian", all(c("mu", "sigma")), size = weights, average = TRUE), list(mu = eta, sigma = log_sd, average = c(.5, 2))),
+               stats::dnorm(y, eta, sd / sqrt(weights), log = TRUE), ignore_attr = TRUE)
   student <- function(nu) stats::dt((y - eta) / exp(log_sd), nu, log = TRUE) - log_sd
   expect_equal(bt_row_loglik(bt_rows(y, "student", all(c("mu", "sigma"))), list(mu = eta, sigma = log_sd, nu = c(.4, 3e3))),
                student(rep(c(.4, 3e3), each = 6)), ignore_attr = TRUE, tolerance = 1e-9)
@@ -157,14 +177,14 @@ test_that("Gaussian forms of rows have the likelihood as their mean", {
 
 test_that("models with predictors for two parameters reproduce the posterior", {
   skip_if_not_installed("rjags")
-  for (family in c("gaussian", "negbinomial", "outliers")) {
-    case <- if (family == "outliers") rows_case("gaussian", outliers = TRUE) else rows_case(family)
+  for (family in c("gaussian", "negbinomial", "outliers", "average")) {
+    case <- if (family %in% c("outliers", "average")) rows_case("gaussian", outliers = family == "outliers", average = family == "average") else rows_case(family)
     model <- rows_model(case)
     summaries <- function(fit, gates, names) {
       x <- as.matrix(fit$population)[, names(names)]
-      scales <- names %in% c("t1", "tv")
+      scales <- names %in% c("t1", "tv", "s")
       x[, scales] <- log(pmax(x[, scales], 1e-2))
-      x <- cbind(x, fit$events[, gates], x[, 1L]^2, x[, 3L]^2, x[, 6L]^2)
+      x <- cbind(x, fit$events[, gates], x^2)
       batch <- rowsum(unname(x), rep(1:40, each = nrow(x) / 40)) / (nrow(x) / 40)
       list(mean = colMeans(x), error = apply(batch, 2, stats::var) / 40)
     }
@@ -179,25 +199,87 @@ test_that("models with predictors for two parameters reproduce the posterior", {
   }
 })
 
+test_that("densities of the mean's coefficients integrate rows with their own SDs", {
+  skip_if_not_installed("rjags")
+  case <- rows_case("gaussian", average = TRUE)
+  model <- rows_model(case, case$nulls[case$ids[2L]])
+  fit <- bt_fit(model, chains = 2, sample = 100, burnin = 100, adapt = 200, seed = 2, silent = TRUE,
+                samplers = list(gates = TRUE, gaussian = rows_samplers(case, model)))
+  x <- as.matrix(fit$population)
+  spread <- vapply(seq_len(nrow(x)), function(i) x[i, case$ids[4L]] * case$x + x[i, "tv"] * x[i, sprintf("v%d", seq_len(case$groups))][case$g], case$y)
+  row_sd <- t(spread) - log(colSums(case$weights * exp(2 * spread)) / sum(case$weights)) / 2 + log(x[, "s"])
+  row_sd <- exp(row_sd)
+  loadings <- cbind(x[, "t1"], x[, "rho"] * x[, "t2"], x[, "t2"] * sqrt(1 - x[, "rho"]^2))
+  X <- cbind(1, case$x)
+  # The other coefficient and the group effects are integrated. The slope has
+  # the prior s * Normal(0, 1), or is zero.
+  at <- c(0, .4)
+  parts <- vapply(seq_len(nrow(x)), function(i) {
+    s <- x[i, "s"]
+    L <- matrix(c(loadings[i, 1:2], 0, loadings[i, 3L]), 2)
+    V <- diag(row_sd[i, ]^2 / case$weights) + s^2 * tcrossprod(X %*% L) * outer(case$g, case$g, "==") + 4
+    precision <- sum(case$x * solve(V, case$x)) * s^2 + 1
+    mean <- sum(case$x * solve(V, case$y)) * s / precision
+    odds <- exp(mean^2 * precision / 2) / sqrt(precision)
+    c(odds / (1 + odds), stats::dnorm(at, mean, 1 / sqrt(precision)))
+  }, c(0, 0, 0))
+  weights <- stats::setNames(1, case$ids[2L])
+  multipliers <- stats::setNames(list(1, "s"), case$ids[1:2])
+  own <- bt_gaussian_ordinate(fit, case$rows, weights, at, sd = x[, "s"], loadings = loadings, coefficients = multipliers, row_sd = row_sd)
+  expect_equal(own$values, unname(drop(parts[2:3, ] %*% parts[1L, ])) / sum(parts[1L, ]), tolerance = 1e-8)
+  odds <- bt_gaussian_inclusion(fit, case$rows, sd = x[, "s"], loadings = loadings, coefficients = multipliers, row_sd = row_sd)
+  expect_equal(odds$log_odds, stats::qlogis(mean(parts[1L, ])), tolerance = 1e-8)
+  expect_error(bt_gaussian_ordinate(fit, case$rows, weights, 0, loadings = loadings, coefficients = multipliers), "row_sd", class = "bt_invalid_model")
+  # Coefficients that the declaration of the likelihood replaces
+  other <- rows_model(case, case$nulls[case$ids[2L]], coefficients = c("coefficient1", "s * coefficient2", "coefficient3", "coefficient4"))
+  other <- bt_fit(other, chains = 1, sample = 100, burnin = 10, adapt = 100, seed = 2, silent = TRUE, samplers = list(gaussian = rows_samplers(case, other)))
+  rows <- seq_len(100)
+  for (f in list(function(...) bt_gaussian_ordinate(other, case$rows, weights, 0, ...), function(...) bt_gaussian_inclusion(other, case$rows, ...))) {
+    expect_error(f(sd = x[rows, "s"], loadings = loadings[rows, ], row_sd = row_sd[rows, ]), "State their multipliers", class = "BayesTools_ordinate_unavailable")
+  }
+})
+
+test_that("the level of the predictor of an SD with an average is free", {
+  skip_if_not_installed("rjags")
+  set.seed(8)
+  data <- data.frame(year = rep(2020:2024, 24), y = stats::rnorm(120) * exp(.25 * (rep(2020:2024, 24) - 2022)))
+  slope <- vapply(c(0, 2022), function(origin) {
+    data$year <- data$year - origin
+    rows <- bt_rows(data$y, "gaussian", list(mu = list(design = bt_design(~ 1, data)), sigma = list(design = bt_design(~ 0 + year, data, prefix = "sigma", scale = FALSE), offset = .1 * data$year)),
+                    average = TRUE)
+    laws <- stats::setNames(list(prior("normal", list(0, 1)), prior("normal", list(0, 1)), prior("lognormal", list(0, 1))), c(rows$design$ids, "s"))
+    model <- bt_regression(rows$design, character(), list(), laws, gaussian = list(likelihood = rows, scalars = c(average = "s")))
+    fit <- bt_fit(model, chains = 2, sample = 1000, burnin = 200, adapt = 300, seed = 1, silent = TRUE,
+                  samplers = list(gaussian = list(bt_gaussian_sampler(model, stats::setNames(list(1), rows$design$ids[2L]), predictor = "sigma"))))
+    mean(as.matrix(fit$population)[, rows$design$ids[2L]])
+  }, 0)
+  expect_equal(slope[1L], slope[2L], tolerance = 1e-6)
+  expect_gt(slope[1L], .05)
+})
+
 test_that("the graph given the effects has the likelihood", {
   skip_if_not_installed("rjags")
-  case <- rows_case("student", 4L)
-  model <- rows_model(case, list())
-  fit <- bt_fit(model, chains = 1, sample = 20, burnin = 10, adapt = 100, seed = 2, silent = TRUE, samplers = list(gaussian = rows_samplers(case, model)))
-  draws <- as.matrix(fit$population)
-  x <- draws[c(1, 11), ]
-  z <- lapply(1:2, function(s) matrix(x[s, sprintf("z%d", 1:8)], 4))
-  linear <- lapply(1:2, function(s) {
-    p <- x[s, ]
-    u <- p[["t1"]] * z[[s]][case$g, 1]
-    w <- p[["t2"]] * (p[["rho"]] * z[[s]][case$g, 1] + sqrt(1 - p[["rho"]]^2) * z[[s]][case$g, 2])
-    list(mu = p[[case$ids[1]]] + p[[case$ids[2]]] * case$x + u + w * case$x,
-         sigma = p[[case$ids[3]]] + p[[case$ids[4]]] * case$x + p[["tv"]] * p[sprintf("v%d", 1:4)][case$g])
-  })
-  value <- function(name) vapply(linear, `[[`, numeric(20), name)
-  expected <- colSums(bt_row_loglik(case$rows, list(mu = value("mu"), sigma = value("sigma"), nu = unname(x[, "nu"]))))
-  score <- bt_jags_target(fit)
-  expect_equal(diff(vapply(1:2, function(s) score(x[s, ]), 0)), diff(expected), tolerance = 1e-8)
+  for (family in c("student", "gaussian")) {
+    average <- family == "gaussian"
+    case <- rows_case(family, 4L, average = average)
+    model <- rows_model(case, list())
+    fit <- bt_fit(model, chains = 1, sample = 20, burnin = 10, adapt = 100, seed = 2, silent = TRUE, samplers = list(gaussian = rows_samplers(case, model)))
+    draws <- as.matrix(fit$population)
+    x <- draws[c(1, 11), ]
+    z <- lapply(1:2, function(s) matrix(x[s, sprintf("z%d", 1:8)], 4))
+    linear <- lapply(1:2, function(s) {
+      p <- x[s, ]
+      u <- p[["t1"]] * z[[s]][case$g, 1]
+      w <- p[["t2"]] * (p[["rho"]] * z[[s]][case$g, 1] + sqrt(1 - p[["rho"]]^2) * z[[s]][case$g, 2])
+      list(mu = p[[case$ids[1]]] + (if (average) p[["s"]] else 1) * (p[[case$ids[2]]] * case$x + u + w * case$x),
+           sigma = p[[case$ids[3]]] + p[[case$ids[4]]] * case$x + p[["tv"]] * p[sprintf("v%d", 1:4)][case$g])
+    })
+    value <- function(name) vapply(linear, `[[`, numeric(20), name)
+    scalar <- if (average) list(average = unname(x[, "s"])) else list(nu = unname(x[, "nu"]))
+    expected <- colSums(bt_row_loglik(case$rows, c(list(mu = value("mu"), sigma = value("sigma")), scalar)))
+    score <- bt_jags_target(fit)
+    expect_equal(diff(vapply(1:2, function(s) score(x[s, ]), 0)), diff(expected), tolerance = 1e-8)
+  }
 })
 
 test_that("predictors are named by their parameters", {
@@ -227,6 +309,8 @@ test_that("declarations of rows are checked", {
   expect_error(bt_rows(y, "gaussian", c(own(), own("nu"))), "named by the parameters", class = bad)
   expect_error(bt_rows(y + .5, "negbinomial", own()), "whole-number", class = bad)
   expect_error(bt_rows(y, "negbinomial", own(), size = 1:3), "size", class = bad)
+  expect_error(bt_rows(y, "gaussian", own(), average = TRUE), "average", class = bad)
+  expect_error(bt_rows(y, "student", c(own(), own("sigma")), average = TRUE), "average", class = bad)
   expect_error(bt_rows(y[-1], "gaussian", own()), "one row per observation", class = bad)
   one <- list(Z = matrix(1, 3, 1), group = 1:3)
   twice <- c(own(), own("sigma"))
