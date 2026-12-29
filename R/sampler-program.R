@@ -357,6 +357,24 @@
        gates = as.character(gates), scale = scale, blocks = blocks[moving])
 }
 
+# Known variances and the column of a slope let the joint Gaussian sampler
+# evaluate the scale and the slope without the graph. Other parts of the
+# likelihood must then not depend on them.
+.check_gaussian_parts <- function(gaussian, sites) {
+  roles <- vapply(sites, function(site) site$role, "")
+  valid <- function(value, role) {
+    sum(roles == role) == 1L && is.numeric(value) && length(value) == length(gaussian$y) && all(is.finite(value))
+  }
+  variance <- gaussian$variance
+  if (!is.null(variance) && (!valid(variance, "scale") || any(variance <= 0) || length(gaussian$innovations) ||
+                             !(is.null(gaussian$offset) || identical(gaussian$offset, "0")))) {
+    .model_stop("Known variances of the Gaussian sampler need one scale, independent rows and no other offset.")
+  }
+  if (!is.null(gaussian$slope) && (!valid(gaussian$slope, "bias_slope") || !is.null(sites[[which(roles == "bias_slope")]]$gate))) {
+    .model_stop("The column of a slope in the Gaussian sampler needs one slope that is always in the model.")
+  }
+}
+
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
                                namespace = NULL, modules = NULL,
                                inactive_likelihood_invariant = FALSE,
@@ -411,17 +429,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
           !identical(group$nodes[seq_along(gaussian$ids)], gaussian$nodes)) {
         .model_stop("Invalid Gaussian sampling design.")
       }
-      # Known variances and the column of a slope let the sampler evaluate the
-      # scale and the slope without the graph.
-      group_roles <- vapply(sites[group$nodes], function(s) s$role, "")
-      for (part in Filter(function(part) !is.null(gaussian[[part]]), c("variance", "slope"))) {
-        value <- gaussian[[part]]
-        role <- if (part == "variance") "scale" else "bias_slope"
-        if ((part == "variance" && length(gaussian$innovations)) || sum(group_roles == role) != 1L || !is.numeric(value) ||
-            length(value) != length(gaussian$y) || any(!is.finite(value)) || (part == "variance" && any(value <= 0))) {
-          .model_stop(paste0("Invalid ", part, " of the Gaussian sampler."))
-        }
-      }
+      .check_gaussian_parts(gaussian, sites[group$nodes])
     }
   }
 
