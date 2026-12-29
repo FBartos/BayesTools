@@ -177,5 +177,13 @@ test_that("printed names are quoted where a statement contains them", {
   expect_identical(names(bt_affine(terms[1L], resolve)$weights), c("x > 1TRUE", "visitpost-1"))
   expect_identical(names(bt_affine(terms[2L], resolve)$weights), "a`b")
   expect_identical(bt_quote_labels("log(x) > 0", NULL), "log(x) > 0")
+  # levels in single quotes
+  expect_identical(quoted("f['log(x)'] > 0"), "f['log(x)'] > 0")
+  expect_identical(quoted("f[dif: 'visitpost-1'] - visitpost-1 > 0"), "f[dif: 'visitpost-1'] - `visitpost-1` > 0")
+  # operators and brackets within a printed name do not split the statement
+  named <- c("I(z > 0)[TRUE]", "gpre vs post", "cut(x, c(0, 1))(0,1]")
+  expect_identical(bt_tokens("I(z > 0)[TRUE] > 0", ">", labels = named)$terms, c("I(z > 0)[TRUE]", "0"))
+  expect_identical(bt_tokens("gpre vs post > 0 vs gpre vs post < 0", "\\s+vs\\s+", TRUE, named)$terms, c("gpre vs post > 0", "gpre vs post < 0"))
+  expect_identical(bt_tokens("cut(x, c(0, 1))(0,1] = 0", "=", TRUE, named)$terms, c("cut(x, c(0, 1))(0,1]", "0"))
   expect_error(bt_quote_labels("x > 0", NA_character_), class = "bt_error")
 })

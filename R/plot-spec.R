@@ -728,9 +728,20 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
       y_window <- as.numeric(ylim)
       y_ax$reverse <- y_window[1L] > y_window[2L]
       y_rng <- sort(y_window)
-      y_pretty <- bt_pretty_axes(y_rng, support = c(-Inf, Inf), enclose = FALSE)
-      y_ax$ticks <- y_pretty$ticks
-      y_ax$labels <- y_pretty$labels
+      if (isTRUE(y_ax$categorical) && !is.null(y_ax$ticks)) {
+        # the visible categories keep their labels, also after another zoom
+        if (is.null(y_ax$fixed_ticks)) {
+          y_ax$fixed_ticks <- y_ax$ticks
+          y_ax$fixed_labels <- if (!is.null(y_ax$labels)) y_ax$labels else .bt_format_ticks(y_ax$ticks)
+        }
+        shown <- y_ax$fixed_ticks >= y_rng[1L] & y_ax$fixed_ticks <= y_rng[2L]
+        y_ax$ticks <- y_ax$fixed_ticks[shown]
+        y_ax$labels <- y_ax$fixed_labels[shown]
+      } else {
+        y_pretty <- bt_pretty_axes(y_rng, support = c(-Inf, Inf), enclose = FALSE)
+        y_ax$ticks <- y_pretty$ticks
+        y_ax$labels <- y_pretty$labels
+      }
       y_ax$limits <- y_rng
       y_ax$explicit <- TRUE
     } else if (isTRUE(y_ax$explicit) && !is.null(y_ax$limits)) {

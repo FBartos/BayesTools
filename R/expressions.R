@@ -6,18 +6,26 @@ bt_hypothesis_error <- function(message) .hypothesis_invalid(message)
 
 # Find operators outside level selectors and quoted display labels. In
 # particular the equals sign in g:h[g=A,h=B] belongs to the selector.
-bt_tokens <- function(statement, pattern, outside = FALSE) {
+bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
   if (!is.character(statement) || length(statement)!=1L || is.na(statement) || !nzchar(trimws(statement)) ||
       !is.character(pattern) || length(pattern)!=1L || is.na(pattern) || !nzchar(pattern) ||
       (!isTRUE(outside) && !isFALSE(outside))) .hypothesis_invalid("Supply one statement and operator pattern.")
   chars <- strsplit(statement, "", fixed = TRUE)[[1L]]
   masked <- chars
+  # an operator within a printed name such as I(x > 0)[TRUE] is not one
+  named <- .label_matches(statement, labels)
   quote <- ""
   depth <- parentheses <- 0L
   i <- 1L
   n <- length(chars)
   while (i <= n) {
     ch <- chars[i]
+    if (i %in% named$start) {
+      end <- i + named$length[match(i, named$start)]
+      masked[seq(i, end - 1L)] <- "_"
+      i <- end
+      next
+    }
     if (nzchar(quote)) {
       masked[i] <- "_"
       if (ch == "\\" && i < n) {
@@ -160,22 +168,34 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
 # are not R expressions. Each one that the statement contains is written in
 # backticks, the longest first. x - 1 with spaces remains a difference.
 bt_quote_labels <- function(text, labels) {
-  if (!is.character(text) || length(text) != 1L || is.na(text) || !(is.null(labels) || is.character(labels)) || anyNA(labels)) {
+  if (!is.character(text) || length(text) != 1L || is.na(text)) {
     .hypothesis_invalid("Supply one expression and the printed names of its parameters.")
   }
+  found <- .label_matches(text, labels)
+  if (length(found$start)) {
+    regmatches(text, list(structure(found$start, match.length = found$length))) <-
+      list(paste0("\u0060", gsub("([\\\\\u0060])", "\\\\\\1", found$label), "\u0060"))
+  }
+  text
+}
+
+# The printed names in the text that are not R names, outside of quotes.
+.label_matches <- function(text, labels) {
+  if (!(is.null(labels) || is.character(labels)) || anyNA(labels)) {
+    .hypothesis_invalid("Supply one expression and the printed names of its parameters.")
+  }
+  none <- list(start = integer(), length = integer(), label = character())
   labels <- unique(labels[labels != make.names(labels)])
   labels <- labels[vapply(labels, function(label) nzchar(label) && grepl(label, text, fixed = TRUE), NA)]
-  if (!length(labels)) return(text)
+  if (!length(labels)) return(none)
   labels <- labels[order(-nchar(labels))]
   literal <- gsub("([][{}()+*^$|\\\\?.#-])", "\\\\\\1", labels)
   # not within quotes, a selector, a longer name, or another call such as sd(log(x) | g)
-  pattern <- paste0("(?:\u0060(?:\\\\.|[^\u0060\\\\])*\u0060|\"(?:\\\\.|[^\"\\\\])*\")(*SKIP)(*F)|(?<![[:alnum:]_.:\\[])(?:",
+  pattern <- paste0("(?:\u0060(?:\\\\.|[^\u0060\\\\])*\u0060|\"(?:\\\\.|[^\"\\\\])*\"|(?<![[:alnum:]])'(?:\\\\.|[^'\\\\])*')(*SKIP)(*F)|(?<![[:alnum:]_.:\\[])(?:",
                     paste(literal, collapse = "|"), ")(?![[:alnum:]_.\\[{(]|:[^ ])|[[:alpha:]_.][[:alnum:]_.]*(\\((?:[^()]++|(?1))*\\))(*SKIP)(*F)")
   at <- gregexpr(pattern, text, perl = TRUE)
-  found <- regmatches(text, at)[[1L]]
-  if (!length(found)) return(text)
-  regmatches(text, at) <- list(paste0("\u0060", gsub("([\\\\\u0060])", "\\\\\\1", found), "\u0060"))
-  text
+  if (at[[1L]][1L] < 0L) return(none)
+  list(start = as.integer(at[[1L]]), length = attr(at[[1L]], "match.length"), label = regmatches(text, at)[[1L]])
 }
 
 # Write a quoted level, as in f['a b'], with the quotes of bt_format_cell(),

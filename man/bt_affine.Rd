@@ -9,7 +9,7 @@ Resolve scalar arithmetic to named coordinates using domain-supplied functions.}
 \usage{
 bt_affine(text, resolve, scale = .expression_scale, add = .expression_add,
   calls = character())
-bt_tokens(statement, pattern, outside = FALSE)
+bt_tokens(statement, pattern, outside = FALSE, labels = NULL)
 bt_quote_labels(text, labels)
 bt_hypothesis_error(message)
 }
@@ -25,7 +25,8 @@ to the resolver without evaluation.}
 \item{pattern}{Regular expression for the operators.}
 \item{outside}{Only split operators outside parentheses.}
 \item{labels}{Printed names of the parameters. Those that are not R names, such as
-\code{factor(k)[dif: 4]}, are written in backticks where \code{text} contains them.}
+\code{factor(k)[dif: 4]}, are written in backticks where \code{text} contains them.
+\code{bt_tokens()} does not split \code{statement} within them.}
 }
 \value{An affine coordinate list, a list of operators and terms, or the text with quoted names.}
 \examples{
