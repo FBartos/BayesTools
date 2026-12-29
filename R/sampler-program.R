@@ -394,8 +394,9 @@
     sum(roles == role) == 1L && is.numeric(value) && length(value) == length(gaussian$y) && all(is.finite(value))
   }
   variance <- gaussian$variance
-  known <- c("intercept", "coefficient", "indicator", "scale", "bias_slope")
+  known <- c("intercept", "coefficient", "indicator", "scale", if (!is.null(gaussian$slope)) "bias_slope")
   if (!is.null(variance) && (!valid(variance, "scale") || any(variance <= 0) || !all(roles %in% known) ||
+                             sum(roles %in% known[1:2]) != length(gaussian$ids) ||
                              !all(names(sites)[roles == "indicator"] %in% unlist(lapply(sites, `[[`, "gate"))) ||
                              !(is.null(gaussian$offset) || identical(gaussian$offset, "0")))) {
     .model_stop("Known variances of the Gaussian sampler need one scale, no other parameter, independent rows and no other offset.")
