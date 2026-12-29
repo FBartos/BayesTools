@@ -95,6 +95,7 @@ theme_bayestools <- function(base_size = 11, base_family = "",
 }
 
 .bt_apply_style_overrides <- function(spec, col = NULL, lty = NULL, lwd = NULL,
+                                      alpha = NULL, fill = NULL, size = NULL,
                                       dots_prior = NULL, main = NULL, xlab = NULL,
                                       ylab = NULL, ylab2 = NULL, legend = NULL,
                                       legend_position = NULL, legend_title = NULL,
@@ -144,13 +145,16 @@ theme_bayestools <- function(base_size = 11, base_family = "",
       }
     }
   }
-  if (!is.null(lty) || !is.null(lwd)) {
+  if (!is.null(lty) || !is.null(lwd) || !is.null(alpha) || !is.null(fill) || !is.null(size)) {
     for (i in seq_along(spec$layers)) {
       l <- spec$layers[[i]]
       if (has_non_prior && identical(l$role, "prior")) next
       if (is.null(l$style)) l$style <- list()
       if (!is.null(lty)) l$style$lty <- lty
       if (!is.null(lwd)) l$style$lwd <- lwd
+      if (!is.null(alpha)) l$style$alpha <- alpha
+      if (!is.null(fill)) l$style$fill <- fill
+      if (!is.null(size)) l$style$size <- size
       spec$layers[[i]] <- l
     }
     if (!is.null(lty) && length(spec$legend$entries)) {
@@ -161,12 +165,31 @@ theme_bayestools <- function(base_size = 11, base_family = "",
       }
     }
   }
-  if (!is.null(dots_prior) && is.list(dots_prior)) {
-    p_col <- .bt_norm_colour(.bt_or(.bt_or(dots_prior$col, dots_prior$color), dots_prior$colour))
-    p_lty <- .bt_or(dots_prior$lty, dots_prior$linetype)
-    p_lwd <- .bt_or(dots_prior$lwd, dots_prior$linewidth)
-    p_fill <- .bt_or(dots_prior$col.fill, dots_prior$fill)
-    p_alpha <- dots_prior$alpha
+  if (!is.null(dots_prior) && is.list(dots_prior) && length(dots_prior)) {
+    dp_nms <- names(dots_prior)
+    if (is.null(dp_nms) || any(!nzchar(dp_nms)) || anyDuplicated(dp_nms)) {
+      .bt_plot_error("Specify each 'dots_prior' graphical option once by name.", "BayesTools_plot_input")
+    }
+    dp_aliases <- list(col = c("col", "color", "colour"), lty = c("lty", "linetype"),
+                       lwd = c("lwd", "linewidth"), fill = c("fill", "col.fill"))
+    dp_allowed <- c(unlist(dp_aliases, use.names = FALSE), "alpha")
+    bad_dp <- setdiff(dp_nms, dp_allowed)
+    if (length(bad_dp)) {
+      .bt_plot_error(paste0("Unknown 'dots_prior' option(s): ", paste(bad_dp, collapse = ", ")),
+                     "BayesTools_plot_input")
+    }
+    for (al in dp_aliases) {
+      hits <- intersect(al, dp_nms)
+      if (length(hits) > 1L) {
+        .bt_plot_error(paste0("Conflicting 'dots_prior' aliases supplied: ", paste(hits, collapse = ", "), "."),
+                       "BayesTools_plot_input")
+      }
+    }
+    p_col <- .bt_norm_colour(.bt_or(.bt_or(dots_prior[["col"]], dots_prior[["color"]]), dots_prior[["colour"]]))
+    p_lty <- .bt_or(dots_prior[["lty"]], dots_prior[["linetype"]])
+    p_lwd <- .bt_or(dots_prior[["lwd"]], dots_prior[["linewidth"]])
+    p_fill <- .bt_or(dots_prior[["col.fill"]], dots_prior[["fill"]])
+    p_alpha <- dots_prior[["alpha"]]
     for (i in seq_along(spec$layers)) {
       l <- spec$layers[[i]]
       if (!identical(l$role, "prior")) next
@@ -220,34 +243,77 @@ theme_bayestools <- function(base_size = 11, base_family = "",
   spec
 }
 
+.bt_base_plot_params <- c(
+  "sub", "cex.sub", "col.axis", "col.lab", "col.main", "col.sub",
+  "font", "font.axis", "font.lab", "font.main", "font.sub", "family",
+  "mgp", "tcl", "tck", "xaxs", "yaxs", "xaxt", "yaxt", "axes", "asp",
+  "ann", "fg", "xpd", "lend", "ljoin", "lmitre", "lwd.ticks"
+)
+
 bt_draw_plot.bt_plot_spec <- function(data, plot_type = "base", ...,
                                       add = FALSE, xlim = NULL, ylim = NULL, ylim2 = NULL,
                                       main = NULL, xlab = NULL, ylab = NULL, ylab2 = NULL,
                                       par_name = NULL,
                                       col = NULL, lty = NULL, lwd = NULL, pch = 21, bg = "grey70",
-                                      cex = 1, cex.axis = 1, cex.lab = 1, cex.main = 1.1,
+                                      cex = 1, cex.axis = NULL, cex.lab = NULL, cex.main = NULL,
                                       las = 1, bty = "n", legend = NULL, legend_position = NULL,
                                       legend_title = NULL, legend_labels = NULL, dots_prior = NULL,
                                       y_cap = "auto", coverage = NULL, tail_iqr = NULL,
                                       x_range = NULL, theme = NULL,
                                       frame = c("floating", "box", "none")) {
+  if (!is.character(plot_type) || length(plot_type) != 1L || !plot_type %in% c("base", "ggplot")) {
+    .bt_plot_error("Supported plot_type values are 'base' and 'ggplot'.", "BayesTools_plot_input")
+  }
   dots <- list(...)
+  alpha_opt <- NULL
+  fill_opt <- NULL
+  size_opt <- NULL
+  base_extra <- list()
   if (length(dots)) {
     nms <- names(dots)
     if (is.null(nms) || any(!nzchar(nms))) {
       .bt_plot_error("Unknown unnamed graphical option(s) in bt_draw_plot().", "BayesTools_plot_input")
     }
-    if ("color" %in% nms && is.null(col)) { col <- dots$color; dots$color <- NULL }
-    if ("colour" %in% nms && is.null(col)) { col <- dots$colour; dots$colour <- NULL }
-    if ("linetype" %in% nms && is.null(lty)) { lty <- dots$linetype; dots$linetype <- NULL }
-    if ("linewidth" %in% nms && is.null(lwd)) { lwd <- dots$linewidth; dots$linewidth <- NULL }
+    check_alias <- function(formal_supplied, formal_nm, aliases) {
+      hits <- intersect(aliases, names(dots))
+      all_hits <- c(if (formal_supplied) formal_nm else character(0), hits)
+      if (length(all_hits) > 1L) {
+        .bt_plot_error(
+          paste0("Conflicting graphical aliases supplied: ", paste(all_hits, collapse = ", "), "."),
+          "BayesTools_plot_input"
+        )
+      }
+      if (length(hits) == 1L) {
+        val <- dots[[hits]]
+        dots[[hits]] <<- NULL
+        return(val)
+      }
+      NULL
+    }
+    v <- check_alias(!missing(col) && !is.null(col), "col", c("color", "colour"))
+    if (!is.null(v)) col <- v
+    v <- check_alias(!missing(lty) && !is.null(lty), "lty", "linetype")
+    if (!is.null(v)) lty <- v
+    v <- check_alias(!missing(lwd) && !is.null(lwd), "lwd", "linewidth")
+    if (!is.null(v)) lwd <- v
+    v <- check_alias(!missing(pch), "pch", "shape")
+    if (!is.null(v)) pch <- v
+    v <- check_alias(!missing(bg), "bg", c("fill", "col.fill"))
+    if (!is.null(v)) { fill_opt <- v; bg <- v }
+    v <- check_alias(!missing(cex), "cex", "size")
+    if (!is.null(v)) { size_opt <- v; cex <- v }
+    if ("alpha" %in% names(dots)) { alpha_opt <- dots$alpha; dots$alpha <- NULL }
+    if (identical(plot_type, "base") && length(dots)) {
+      keep_base <- intersect(names(dots), .bt_base_plot_params)
+      if (length(keep_base)) {
+        base_extra <- dots[keep_base]
+        dots[keep_base] <- NULL
+      }
+    }
     if (length(dots)) {
       .bt_plot_error(paste0("Unknown graphical option(s): ", paste(names(dots), collapse = ", ")),
                      "BayesTools_plot_input")
     }
-  }
-  if (!is.character(plot_type) || length(plot_type) != 1L || !plot_type %in% c("base", "ggplot")) {
-    .bt_plot_error("Supported plot_type values are 'base' and 'ggplot'.", "BayesTools_plot_input")
   }
   if (!is.null(par_name) && is.null(xlab)) xlab <- par_name
   frame <- match.arg(frame)
@@ -275,22 +341,22 @@ bt_draw_plot.bt_plot_spec <- function(data, plot_type = "base", ...,
       y_cap = if (!missing(y_cap)) y_cap else .bt_or(req$y_cap, "auto"),
       coverage = if (!is.null(coverage)) coverage else req$coverage,
       tail_iqr = .bt_or(tail_iqr, .bt_or(req$tail_iqr, .bt_or(data$metadata$tail_iqr, 4))),
-      x_range = .bt_or(x_range, .bt_or(req$x_range, .bt_or(data$metadata$x_range, "posterior"))),
+      x_range = .bt_or(x_range, .bt_or(req$x_range, .bt_or(data$metadata$x_range, "union"))),
       legend = if (!is.null(legend)) legend else data$legend$show
     )
   } else {
     data
   }
   spec <- .bt_apply_style_overrides(
-    spec, col = col, lty = lty, lwd = lwd, dots_prior = dots_prior,
-    main = main, xlab = xlab, ylab = ylab, ylab2 = ylab2, legend = legend,
+    spec, col = col, lty = lty, lwd = lwd, alpha = alpha_opt, fill = fill_opt, size = size_opt,
+    dots_prior = dots_prior, main = main, xlab = xlab, ylab = ylab, ylab2 = ylab2, legend = legend,
     legend_position = legend_position, legend_title = legend_title,
     legend_labels = legend_labels
   )
 
   if (plot_type == "ggplot") {
     return(.bt_render_ggplot(
-      spec, add = add, pch = pch, bg = bg, cex = cex,
+      spec, add = add, pch = pch, bg = bg, cex = cex, size = size_opt,
       cex.axis = cex.axis, cex.lab = cex.lab, cex.main = cex.main,
       las = las, theme = theme, frame = frame,
       explicit_ratio = explicit_overlay_ratio
@@ -300,7 +366,7 @@ bt_draw_plot.bt_plot_spec <- function(data, plot_type = "base", ...,
     spec, add = add, pch = pch, bg = bg, cex = cex,
     cex.axis = cex.axis, cex.lab = cex.lab, cex.main = cex.main,
     las = las, bty = bty, frame = frame,
-    explicit_ratio = explicit_overlay_ratio
+    explicit_ratio = explicit_overlay_ratio, base_extra = base_extra
   )
 }
 
@@ -331,16 +397,26 @@ bt_device_state <- function() .bt_active_base_state()
 
 .bt_prepare_overlay_layers <- function(spec, host_ratio = NULL, host_cap = NULL,
                                        host_pure_spike = FALSE, host_dual = FALSE,
-                                       explicit_ratio = NULL) {
+                                       explicit_ratio = NULL, host_xlim = NULL,
+                                       host_ylim = NULL, host_ylim2 = NULL,
+                                       host_y_cap_disabled = FALSE) {
   has_spikes <- any(vapply(spec$layers, function(l) identical(l$type, "spike"), logical(1)))
   has_lines <- any(vapply(spec$layers, function(l) identical(l$type, "line"), logical(1)))
-  if (has_lines && isTRUE(host_pure_spike) && !isTRUE(host_dual) && is.null(explicit_ratio)) {
+  if (has_lines && isTRUE(host_pure_spike) && !isTRUE(host_dual)) {
     .bt_plot_error(
       "Cannot overlay a continuous density onto a probability-only plot.",
       "BayesTools_plot_input"
     )
   }
-  ratio <- if (!is.null(explicit_ratio)) explicit_ratio else host_ratio
+  if (has_spikes && !is.null(explicit_ratio) && !isTRUE(host_pure_spike) && !is.null(host_ratio) &&
+      is.finite(explicit_ratio) && is.finite(host_ratio) &&
+      abs(explicit_ratio - host_ratio) > 1e-6 * max(1, abs(host_ratio))) {
+    .bt_plot_error(
+      "Explicit overlay ylim/ylim2 ratio conflicts with the host plot's probability axis.",
+      "BayesTools_plot_input"
+    )
+  }
+  ratio <- if (!is.null(host_ratio)) host_ratio else explicit_ratio
   if (has_spikes) {
     if (is.null(ratio)) {
       if (isTRUE(host_pure_spike)) {
@@ -353,20 +429,67 @@ bt_device_state <- function() .bt_active_base_state()
       }
     }
   }
+  p_limit <- if (!is.null(explicit_ratio) && is.null(host_ratio) &&
+                 !is.null(host_ylim) && length(host_ylim) == 2L && all(is.finite(host_ylim)) &&
+                 is.finite(ratio) && ratio > 0) {
+    max(host_ylim) / ratio
+  } else if (!is.null(host_ylim2) && length(host_ylim2) == 2L && all(is.finite(host_ylim2))) {
+    max(host_ylim2)
+  } else if (isTRUE(host_pure_spike) && !is.null(host_ylim) && length(host_ylim) == 2L && all(is.finite(host_ylim))) {
+    max(host_ylim)
+  } else if (!is.null(host_ylim) && length(host_ylim) == 2L && all(is.finite(host_ylim)) &&
+             !is.null(ratio) && is.finite(ratio) && ratio > 0) {
+    max(host_ylim) / ratio
+  } else {
+    NULL
+  }
+  warned_spike <- FALSE
   layers <- spec$layers
   for (i in seq_along(layers)) {
     lay <- layers[[i]]
     if (identical(lay$type, "spike")) {
       d <- .bt_or(lay$draw_data, lay$data)
-      if (!is.null(d) && nrow(d) && "mass" %in% names(d)) {
-        d$y <- d$mass * ratio
-        lay$draw_data <- d
+      if (!is.null(d) && nrow(d) && !is.null(host_xlim) && "x" %in% names(d)) {
+        x_tol <- 1e-9 * max(1, diff(range(host_xlim)))
+        d <- d[is.finite(d$x) & d$x >= min(host_xlim) - x_tol & d$x <= max(host_xlim) + x_tol, , drop = FALSE]
       }
+      if (!is.null(d) && nrow(d) && "mass" %in% names(d)) {
+        if (!warned_spike && !is.null(p_limit) && is.finite(p_limit) &&
+            any(is.finite(d$mass) & d$mass > p_limit * (1 + 1e-9))) {
+          warning(
+            sprintf(
+              "Overlaid point-mass probability (%.4g) exceeds the host probability axis maximum (%.4g); supply matching ylim and ylim2 or combine plots before drawing.",
+              max(d$mass[is.finite(d$mass)]), p_limit
+            ),
+            call. = FALSE
+          )
+          warned_spike <- TRUE
+        }
+        d$y <- d$mass * ratio
+      }
+      lay$draw_data <- d
     } else if (identical(lay$type, "line")) {
-      # Always recompute overlay clipping from the host cap (NULL means uncapped!)
+      # Always recompute overlay clipping from the host x-limits and host cap (NULL means uncapped!).
+      # When host has explicit ylim without a global cap (host_cap = NULL), keep smooth
+      # overlays solid while still fading genuine visible poles on the overlay itself.
       d <- .bt_or(lay$draw_data, lay$data)
       if (!is.null(d) && nrow(d)) {
-        lay$clipped_data <- bt_clip_cue4(d, host_cap)
+        if (!is.null(host_xlim)) d <- .bt_clip_curve_x(d, host_xlim)
+        y_fl <- if (!is.null(host_ylim) && length(host_ylim) >= 1L && is.finite(host_ylim[1L])) host_ylim[1L] else 0
+        pole_cap <- if (is.null(host_cap) && !isTRUE(host_y_cap_disabled) &&
+                        !is.null(host_ylim) && length(host_ylim) == 2L && is.finite(host_ylim[2L]) && host_ylim[2L] > 0) {
+          host_ylim[2L]
+        } else NULL
+        lay$clipped_data <- .bt_clip_layer_cue4(
+          d,
+          poles = lay$poles,
+          x_vis = host_xlim,
+          cap_h = host_cap,
+          pole_cap = pole_cap,
+          y_floor = y_fl
+        )$data
+      } else {
+        lay$clipped_data <- bt_clip_cue4(NULL, host_cap)
       }
     }
     layers[[i]] <- lay
@@ -394,10 +517,37 @@ bt_device_state <- function() .bt_active_base_state()
   make.unique(keys, sep = "_")
 }
 
+.bt_draw_base_axis <- function(side, ax, las, cex.axis, axis_extra = list()) {
+  # Default axes use floating pretty enclosing ticks.
+  # Once xlim/ylim is specified explicitly (non-categorical / non-fixed ticks),
+  # behave like standard Base R (standard axTicks inside the explicit window)
+  # with a spine spanning the full explicit limits so clipped data never
+  # overhangs the axis line and no tick sits outside the spine.
+  is_fixed <- isTRUE(ax$categorical) || !is.null(ax$fixed_ticks)
+  ax_las <- if (side == 1L && las %in% c(0, 1)) 1 else las
+  lwd_ticks_val <- .bt_or(axis_extra$lwd.ticks, 1)
+  ax_clean <- axis_extra[setdiff(names(axis_extra), "lwd.ticks")]
+  if (isTRUE(ax$explicit) && !is_fixed && !is.null(ax$limits)) {
+    rng <- range(ax$limits)
+    tol <- 1e-9 * max(1, diff(rng))
+    std_ticks <- graphics::axTicks(side)
+    std_ticks <- std_ticks[std_ticks >= rng[1L] - tol & std_ticks <= rng[2L] + tol]
+    if (length(std_ticks) < 2L) std_ticks <- .bt_or(ax$ticks, rng)
+    do.call(graphics::axis, c(list(side = side, at = rng, labels = FALSE, lwd.ticks = 0), ax_clean), quote = TRUE)
+    do.call(graphics::axis, c(list(side = side, at = std_ticks, lwd = 0, lwd.ticks = lwd_ticks_val,
+                                   las = ax_las, cex.axis = cex.axis), ax_clean), quote = TRUE)
+  } else {
+    ticks <- .bt_or(ax$ticks, graphics::axTicks(side))
+    labs <- .bt_or(ax$labels, .bt_format_ticks(ticks))
+    do.call(graphics::axis, c(list(side = side, at = ticks, labels = labs,
+                                   las = ax_las, cex.axis = cex.axis), axis_extra), quote = TRUE)
+  }
+}
+
 .bt_render_base <- function(spec, add = FALSE, pch = 21, bg = "grey70", cex = 1,
-                            cex.axis = 1, cex.lab = 1, cex.main = 1.1,
+                            cex.axis = NULL, cex.lab = NULL, cex.main = NULL,
                             las = 1, bty = "n", frame = "floating",
-                            explicit_ratio = NULL) {
+                            explicit_ratio = NULL, base_extra = list()) {
   had_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
   old_seed <- if (had_seed) get(".Random.seed", envir = globalenv(), inherits = FALSE) else NULL
   on.exit({
@@ -410,6 +560,10 @@ bt_device_state <- function() .bt_active_base_state()
   ax_y2 <- spec$axes$y2
   dual <- !is.null(ax_y2)
 
+  use_cex_axis <- .bt_or(cex.axis, graphics::par("cex.axis"))
+  use_cex_lab  <- .bt_or(cex.lab,  graphics::par("cex.lab"))
+  use_cex_main <- .bt_or(cex.main, graphics::par("cex.main"))
+
   if (!isTRUE(add)) {
     old_mar <- graphics::par("mar")
     new_mar <- old_mar
@@ -420,36 +574,48 @@ bt_device_state <- function() .bt_active_base_state()
     }
 
     xlim_use <- if (isTRUE(ax_x$reverse)) rev(ax_x$limits) else ax_x$limits
-    ylim_use <- if (isTRUE(ax_y$reverse)) rev(ax_y$limits) else ax_y$limits
+    y_lim_draw <- if (dual) {
+      c(ax_y$limits[1L], max(ax_y$limits[2L], max(ax_y2$ticks, ax_y2$limits[2L]) * ax_y2$ratio))
+    } else ax_y$limits
+    ylim_use <- if (isTRUE(ax_y$reverse)) rev(y_lim_draw) else y_lim_draw
 
-    graphics::plot(
-      NA_real_, NA_real_,
+    axis_keys <- intersect(names(base_extra), c("col.axis", "font.axis", "family", "mgp", "tcl", "tck", "fg", "lwd.ticks"))
+    axis_extra <- base_extra[axis_keys]
+    plot_args <- list(
+      x = NA_real_, y = NA_real_,
       xlim = xlim_use, ylim = ylim_use,
-      type = "n", xaxt = "n", yaxt = "n", bty = "n",
-      xaxs = "r", yaxs = "r",
+      type = "n",
+      xaxt = .bt_or(base_extra$xaxt, "n"),
+      yaxt = .bt_or(base_extra$yaxt, "n"),
+      bty = "n",
+      xaxs = .bt_or(base_extra$xaxs, "r"),
+      yaxs = .bt_or(base_extra$yaxs, "r"),
       main = .bt_or(.bt_title_to_r(spec$title), ""),
       xlab = .bt_or(.bt_title_to_r(ax_x$title), ""),
       ylab = .bt_or(.bt_title_to_r(ax_y$title), ""),
-      las = las, cex.lab = cex.lab, cex.main = cex.main
+      las = las, cex.lab = use_cex_lab, cex.main = use_cex_main
     )
+    extra_plot_keys <- setdiff(names(base_extra), c("xaxt", "yaxt", "xaxs", "yaxs", "lwd.ticks"))
+    if (length(extra_plot_keys)) plot_args[extra_plot_keys] <- base_extra[extra_plot_keys]
+    do.call(graphics::plot, plot_args, quote = TRUE)
 
-    if (!identical(frame, "none")) {
-      x_ticks <- .bt_or(ax_x$ticks, graphics::axTicks(1))
-      x_labs <- .bt_or(ax_x$labels, .bt_format_ticks(x_ticks))
-      y_ticks <- .bt_or(ax_y$ticks, graphics::axTicks(2))
-      y_labs <- .bt_or(ax_y$labels, .bt_format_ticks(y_ticks))
-      graphics::axis(1, at = x_ticks, labels = x_labs, las = if (las %in% c(0, 1)) 1 else las,
-                     cex.axis = cex.axis)
-      graphics::axis(2, at = y_ticks, labels = y_labs, las = las, cex.axis = cex.axis)
-      if (dual) {
+    draw_axes <- !identical(frame, "none") && !isFALSE(base_extra$axes)
+    if (draw_axes) {
+      if (!identical(base_extra$xaxt, "n") || is.null(base_extra$xaxt)) {
+        if (is.null(base_extra$xaxt)) .bt_draw_base_axis(1L, ax_x, las, use_cex_axis, axis_extra)
+      }
+      if (!identical(base_extra$yaxt, "n") || is.null(base_extra$yaxt)) {
+        if (is.null(base_extra$yaxt)) .bt_draw_base_axis(2L, ax_y, las, use_cex_axis, axis_extra)
+      }
+      if (dual && !identical(base_extra$yaxt, "n")) {
         y2_ticks <- ax_y2$ticks
         y2_labs <- .bt_or(ax_y2$labels, .bt_format_ticks(y2_ticks))
-        graphics::axis(4, at = y2_ticks * ax_y2$ratio, labels = y2_labs,
-                       las = las, cex.axis = cex.axis)
+        do.call(graphics::axis, c(list(side = 4L, at = y2_ticks * ax_y2$ratio, labels = y2_labs,
+                                       las = las, cex.axis = use_cex_axis), axis_extra), quote = TRUE)
         if (!is.null(ax_y2$title)) {
           y2_t <- .bt_title_to_r(ax_y2$title)
           if (!is.character(y2_t) || nzchar(y2_t)) {
-            graphics::mtext(y2_t, side = 4, line = 2.8, cex = cex.lab)
+            graphics::mtext(y2_t, side = 4, line = 2.8, cex = use_cex_lab)
           }
         }
       }
@@ -467,10 +633,33 @@ bt_device_state <- function() .bt_active_base_state()
       host_cap = if (!is.null(host)) host$cap_height else NULL,
       host_pure_spike = !is.null(host) && isTRUE(host$pure_spike),
       host_dual = !is.null(host) && isTRUE(host$dual),
-      explicit_ratio = explicit_ratio
+      explicit_ratio = explicit_ratio,
+      host_xlim = if (!is.null(host)) host$xlim else NULL,
+      host_ylim = if (!is.null(host)) host$ylim else NULL,
+      host_ylim2 = if (!is.null(host)) host$ylim2 else NULL,
+      host_y_cap_disabled = !is.null(host) && isTRUE(host$y_cap_disabled)
     )
   } else {
     spec$layers
+  }
+
+  draw_guides <- if (isTRUE(add)) {
+    host <- .bt_active_base_state()
+    if (!is.null(host)) {
+      .bt_boundary_guides(
+        layers = draw_layers,
+        x_vis = host$xlim,
+        y_lim = host$ylim,
+        cap_height = host$cap_height,
+        y_cap_disabled = isTRUE(host$y_cap_disabled)
+      )
+    } else NULL
+  } else {
+    spec$guides
+  }
+  if (!is.null(draw_guides) && is.data.frame(draw_guides) && nrow(draw_guides)) {
+    graphics::segments(draw_guides$x, draw_guides$ymin, draw_guides$x, draw_guides$ymax,
+                       col = "grey75", lty = 3L, lwd = 0.8)
   }
 
   for (lay in draw_layers) {
@@ -508,6 +697,9 @@ bt_device_state <- function() .bt_active_base_state()
         if (nrow(seg) < 1L) next
         grp <- if ("group" %in% names(seg)) seg$group[1L] else .bt_or(lay$group, "series")
         seg_col <- .bt_group_colour(lay, grp, fallback = if (identical(lay$role, "prior")) "grey55" else "black")
+        if (!is.null(st$alpha) && is.finite(st$alpha) && st$alpha < 1) {
+          seg_col <- grDevices::adjustcolor(seg_col, alpha.f = st$alpha)
+        }
         seg_lty <- if (identical(seg$cue[1L], "dotted")) 3L else base_lty
         graphics::lines(seg$x, seg$y, col = seg_col, lwd = base_lwd, lty = seg_lty,
                         type = if (nrow(seg) == 1L) "p" else "l")
@@ -519,6 +711,9 @@ bt_device_state <- function() .bt_active_base_state()
       for (k in seq_len(nrow(d))) {
         grp <- if ("group" %in% names(d)) as.character(d$group[k]) else .bt_or(lay$group, "series")
         scol <- .bt_group_colour(lay, grp, fallback = if (identical(lay$role, "prior")) "grey55" else "black")
+        if (!is.null(st$alpha) && is.finite(st$alpha) && st$alpha < 1) {
+          scol <- grDevices::adjustcolor(scol, alpha.f = st$alpha)
+        }
         slty <- .bt_lty_to_base(.bt_group_val(st$lty, grp, fallback = 1L))
         slwd <- as.numeric(.bt_group_val(st$lwd, grp, fallback = 1.5))
         graphics::arrows(d$x[k], 0, d$x[k], ys[k], col = scol, lty = slty,
@@ -561,26 +756,28 @@ bt_device_state <- function() .bt_active_base_state()
       lwd    = 1.5,
       title  = .bt_title_to_r(spec$legend$title),
       bty    = "n",
-      cex    = 0.85 * cex.axis
+      cex    = 0.85 * use_cex_axis
     )
   }
 
   if (!isTRUE(add) && grDevices::dev.cur() > 1L) {
     .bt_plot_state[[as.character(grDevices::dev.cur())]] <- list(
       usr = graphics::par("usr"),
+      xlim = ax_x$limits,
       ylim = ax_y$limits,
       ylim2 = if (dual) ax_y2$limits else NULL,
       ratio = if (dual) ax_y2$ratio else if (isTRUE(spec$metadata$pure_spike)) 1 else NULL,
       pure_spike = isTRUE(spec$metadata$pure_spike),
       dual = dual,
-      cap_height = if (isTRUE(spec$clipping$y_capped)) spec$clipping$cap_height else NULL
+      cap_height = if (isTRUE(spec$clipping$y_capped) && !isTRUE(spec$clipping$pole_only)) spec$clipping$cap_height else NULL,
+      y_cap_disabled = isFALSE(spec$layout$request$y_cap) || identical(spec$layout$request$y_cap, "none")
     )
   }
 
   invisible(spec)
 }
 
-.bt_build_gg_layers <- function(layers, pch = 21, bg = "grey70", cex = 1) {
+.bt_build_gg_layers <- function(layers, pch = 21, bg = "grey70", cex = 1, size = NULL) {
   .data <- NULL
   gg_layers <- list()
   for (lay in layers) {
@@ -588,6 +785,7 @@ bt_device_state <- function() .bt_active_base_state()
     st <- .bt_or(lay$style, list())
     gg_lwd <- .bt_or(st$lwd, 0.7)
     gg_lty <- .bt_or(st$lty, 1L)
+    gg_alpha <- .bt_or(st$alpha, 1)
 
     if (identical(tp, "ribbon")) {
       d <- lay$data
@@ -638,7 +836,7 @@ bt_device_state <- function() .bt_active_base_state()
           gg_layers[[length(gg_layers) + 1L]] <- ggplot2::geom_path(
             data = sub_c,
             mapping = ggplot2::aes(x = .data$x, y = .data$y, group = .data$segment_id),
-            colour = gcol, linetype = use_lty, linewidth = gg_lwd, inherit.aes = FALSE
+            colour = gcol, linetype = use_lty, linewidth = gg_lwd, alpha = gg_alpha, inherit.aes = FALSE
           )
         }
       }
@@ -660,17 +858,18 @@ bt_device_state <- function() .bt_active_base_state()
       gg_layers[[length(gg_layers) + 1L]] <- ggplot2::geom_segment(
         data = d,
         mapping = ggplot2::aes(x = .data$x, xend = .data$x, y = 0, yend = .data$y),
-        colour = col_arg, linetype = lty_arg, linewidth = lwd_arg,
+        colour = col_arg, linetype = lty_arg, linewidth = lwd_arg, alpha = gg_alpha,
         arrow = grid::arrow(length = grid::unit(2, "mm")), inherit.aes = FALSE
       )
     } else if (identical(tp, "point")) {
       d <- lay$data
       if (is.null(d) || !nrow(d)) next
+      pt_size <- .bt_or(st$size, .bt_or(size, .bt_or(st$cex, cex) * 1.8))
       gg_layers[[length(gg_layers) + 1L]] <- ggplot2::geom_point(
         data = d, mapping = ggplot2::aes(x = .data$x, y = .data$y),
         shape = .bt_or(st$pch, pch),
         colour = as.character(.bt_norm_colour(.bt_or(st$col, "black")))[1L],
-        fill = .bt_or(st$bg, bg), size = .bt_or(st$cex, cex) * 1.8, inherit.aes = FALSE
+        fill = .bt_or(.bt_or(st$fill, st$bg), bg), size = pt_size, alpha = gg_alpha, inherit.aes = FALSE
       )
     } else if (identical(tp, "rug")) {
       d <- lay$data
@@ -713,21 +912,44 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
     isTRUE(attr(plot, "robma_probability_only", exact = TRUE))
   host_dual <- isTRUE(attr(plot, "bt_dual_axis", exact = TRUE)) || isTRUE(attr(plot, "sec_axis", exact = TRUE))
   host_cap <- attr(plot, "bt_cap_height", exact = TRUE)
+  host_xlim <- attr(plot, "bt_xlim", exact = TRUE)
+  host_ylim <- attr(plot, "bt_ylim", exact = TRUE)
+  host_ylim2 <- attr(plot, "bt_ylim2", exact = TRUE)
+  host_y_cap_disabled <- isTRUE(attr(plot, "bt_y_cap_disabled", exact = TRUE))
   layers <- .bt_prepare_overlay_layers(
     object$spec,
     host_ratio = host_ratio,
     host_cap = host_cap,
     host_pure_spike = host_pure,
     host_dual = host_dual,
-    explicit_ratio = object$explicit_ratio
+    explicit_ratio = object$explicit_ratio,
+    host_xlim = host_xlim,
+    host_ylim = host_ylim,
+    host_ylim2 = host_ylim2,
+    host_y_cap_disabled = host_y_cap_disabled
   )
-  gg_layers <- .bt_build_gg_layers(layers, pch = object$pch, bg = object$bg, cex = object$cex)
+  ov_guides <- .bt_boundary_guides(
+    layers = layers,
+    x_vis = host_xlim,
+    y_lim = host_ylim,
+    cap_height = host_cap,
+    y_cap_disabled = host_y_cap_disabled
+  )
+  if (!is.null(ov_guides) && nrow(ov_guides)) {
+    .data <- NULL
+    plot <- plot + ggplot2::geom_segment(
+      data = ov_guides,
+      mapping = ggplot2::aes(x = .data$x, xend = .data$x, y = .data$ymin, yend = .data$ymax),
+      colour = "grey75", linetype = "dotted", linewidth = 0.4, inherit.aes = FALSE
+    )
+  }
+  gg_layers <- .bt_build_gg_layers(layers, pch = object$pch, bg = object$bg, cex = object$cex, size = object$size)
   for (gl in gg_layers) plot <- plot + gl
   plot
 }
 
-.bt_render_ggplot <- function(spec, add = FALSE, pch = 21, bg = "grey70", cex = 1,
-                              cex.axis = 1, cex.lab = 1, cex.main = 1.1,
+.bt_render_ggplot <- function(spec, add = FALSE, pch = 21, bg = "grey70", cex = 1, size = NULL,
+                              cex.axis = NULL, cex.lab = NULL, cex.main = NULL,
                               las = 1, theme = NULL, frame = "floating",
                               explicit_ratio = NULL) {
   .data <- NULL
@@ -738,14 +960,21 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
 
   if (isTRUE(add)) {
     return(structure(
-      list(spec = spec, pch = pch, bg = bg, cex = cex, explicit_ratio = explicit_ratio),
+      list(spec = spec, pch = pch, bg = bg, cex = cex, size = size, explicit_ratio = explicit_ratio),
       class = "bt_gg_overlay"
     ))
   }
 
-  gg_layers <- .bt_build_gg_layers(spec$layers, pch = pch, bg = bg, cex = cex)
+  gg_layers <- .bt_build_gg_layers(spec$layers, pch = pch, bg = bg, cex = cex, size = size)
 
   chart <- ggplot2::ggplot()
+  if (!is.null(spec$guides) && is.data.frame(spec$guides) && nrow(spec$guides)) {
+    chart <- chart + ggplot2::geom_segment(
+      data = spec$guides,
+      mapping = ggplot2::aes(x = .data$x, xend = .data$x, y = .data$ymin, yend = .data$ymax),
+      colour = "grey75", linetype = "dotted", linewidth = 0.4, inherit.aes = FALSE
+    )
+  }
   for (gl in gg_layers) chart <- chart + gl
 
   # Render accurate legend keys via invisible anchored dummy paths + override.aes
@@ -777,11 +1006,18 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
       )
   }
 
+  x_is_std <- isTRUE(ax_x$explicit) && !isTRUE(ax_x$categorical) && is.null(ax_x$fixed_ticks)
+  y_is_std <- isTRUE(ax_y$explicit) && !isTRUE(ax_y$categorical) && is.null(ax_y$fixed_ticks)
+  x_breaks <- if (x_is_std) ggplot2::waiver() else ax_x$ticks
+  x_labels <- if (x_is_std) ggplot2::waiver() else .bt_or(ax_x$labels, ggplot2::waiver())
+  y_breaks <- if (y_is_std) ggplot2::waiver() else ax_y$ticks
+  y_labels <- if (y_is_std) ggplot2::waiver() else .bt_or(ax_y$labels, ggplot2::waiver())
+
   x_scale <- if (isTRUE(ax_x$reverse)) {
-    ggplot2::scale_x_reverse(breaks = ax_x$ticks, labels = .bt_or(ax_x$labels, ggplot2::waiver()),
+    ggplot2::scale_x_reverse(breaks = x_breaks, labels = x_labels,
                              expand = ggplot2::expansion(mult = 0.04))
   } else {
-    ggplot2::scale_x_continuous(breaks = ax_x$ticks, labels = .bt_or(ax_x$labels, ggplot2::waiver()),
+    ggplot2::scale_x_continuous(breaks = x_breaks, labels = x_labels,
                                 expand = ggplot2::expansion(mult = 0.04))
   }
   sec_ax <- if (dual) {
@@ -793,32 +1029,38 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
     ggplot2::waiver()
   }
   y_scale <- if (isTRUE(ax_y$reverse)) {
-    ggplot2::scale_y_reverse(breaks = ax_y$ticks, labels = .bt_or(ax_y$labels, ggplot2::waiver()),
+    ggplot2::scale_y_reverse(breaks = y_breaks, labels = y_labels,
                              expand = ggplot2::expansion(mult = 0.04), sec.axis = sec_ax)
   } else {
-    ggplot2::scale_y_continuous(breaks = ax_y$ticks, labels = .bt_or(ax_y$labels, ggplot2::waiver()),
+    ggplot2::scale_y_continuous(breaks = y_breaks, labels = y_labels,
                                 expand = ggplot2::expansion(mult = 0.04), sec.axis = sec_ax)
   }
 
+  y_lim_draw <- if (dual) {
+    c(ax_y$limits[1L], max(ax_y$limits[2L], max(ax_y2$ticks, ax_y2$limits[2L]) * ax_y2$ratio))
+  } else ax_y$limits
   chart <- chart +
     x_scale +
     y_scale +
-    ggplot2::coord_cartesian(xlim = ax_x$limits, ylim = ax_y$limits, expand = TRUE) +
+    ggplot2::coord_cartesian(xlim = ax_x$limits, ylim = y_lim_draw, expand = TRUE) +
     ggplot2::labs(title = .bt_title_to_r(spec$title),
                   x = .bt_title_to_r(ax_x$title),
                   y = .bt_title_to_r(ax_y$title))
 
   if (identical(frame, "floating")) {
+    x_cap <- if (x_is_std) "none" else "both"
+    y_cap_guide <- if (y_is_std) "none" else "both"
     if (dual) {
+      y2_cap <- if (isTRUE(ax_y2$explicit)) "none" else "both"
       chart <- chart + ggplot2::guides(
-        x = ggplot2::guide_axis(cap = "both"),
-        y = ggplot2::guide_axis(cap = "both"),
-        y.sec = ggplot2::guide_axis(cap = "both")
+        x = ggplot2::guide_axis(cap = x_cap),
+        y = ggplot2::guide_axis(cap = y_cap_guide),
+        y.sec = ggplot2::guide_axis(cap = y2_cap)
       )
     } else {
       chart <- chart + ggplot2::guides(
-        x = ggplot2::guide_axis(cap = "both"),
-        y = ggplot2::guide_axis(cap = "both")
+        x = ggplot2::guide_axis(cap = x_cap),
+        y = ggplot2::guide_axis(cap = y_cap_guide)
       )
     }
   }
@@ -828,9 +1070,9 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
   chart <- chart + use_theme
 
   extra_theme <- list(legend.position = leg_pos)
-  if (!identical(cex.axis, 1)) extra_theme$axis.text <- ggplot2::element_text(size = ggplot2::rel(0.9 * cex.axis))
-  if (!identical(cex.lab, 1)) extra_theme$axis.title <- ggplot2::element_text(size = ggplot2::rel(cex.lab))
-  if (!identical(cex.main, 1.1)) extra_theme$plot.title <- ggplot2::element_text(size = ggplot2::rel(cex.main))
+  if (!is.null(cex.axis)) extra_theme$axis.text <- ggplot2::element_text(size = ggplot2::rel(0.9 * cex.axis))
+  if (!is.null(cex.lab))  extra_theme$axis.title <- ggplot2::element_text(size = ggplot2::rel(cex.lab))
+  if (!is.null(cex.main)) extra_theme$plot.title <- ggplot2::element_text(size = ggplot2::rel(cex.main))
   if (identical(frame, "box")) {
     extra_theme$panel.border <- ggplot2::element_rect(colour = "black", fill = NA, linewidth = 0.45)
     extra_theme$axis.line <- ggplot2::element_blank()
@@ -846,7 +1088,11 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
   attr(chart, "bt_pure_spike") <- isTRUE(spec$metadata$pure_spike)
   attr(chart, "bt_dual_axis") <- dual
   attr(chart, "bt_spike_ratio") <- if (dual) ax_y2$ratio else if (isTRUE(spec$metadata$pure_spike)) 1 else NULL
-  attr(chart, "bt_cap_height") <- if (isTRUE(spec$clipping$y_capped)) spec$clipping$cap_height else NULL
+  attr(chart, "bt_cap_height") <- if (isTRUE(spec$clipping$y_capped) && !isTRUE(spec$clipping$pole_only)) spec$clipping$cap_height else NULL
+  attr(chart, "bt_y_cap_disabled") <- isFALSE(spec$layout$request$y_cap) || identical(spec$layout$request$y_cap, "none")
+  attr(chart, "bt_xlim") <- ax_x$limits
+  attr(chart, "bt_ylim") <- ax_y$limits
+  if (dual) attr(chart, "bt_ylim2") <- ax_y2$limits
   attr(chart, "robma_probability_only") <- isTRUE(spec$metadata$pure_spike)
   if (dual) attr(chart, "robma_spike_ratio") <- ax_y2$ratio
   chart

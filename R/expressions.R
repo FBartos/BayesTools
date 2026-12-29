@@ -14,25 +14,51 @@ bt_tokens <- function(statement, pattern, outside = FALSE) {
   masked <- chars
   quote <- ""
   depth <- parentheses <- 0L
-  for (i in seq_along(chars)) {
+  i <- 1L
+  n <- length(chars)
+  while (i <= n) {
     ch <- chars[i]
     if (nzchar(quote)) {
       masked[i] <- "_"
+      if (ch == "\\" && i < n) {
+        masked[i + 1L] <- "_"
+        i <- i + 2L
+        next
+      }
       if (ch == quote) quote <- ""
-    } else if (ch %in% c("'", '"', "\u0060")) {
-      if (depth == 0L) quote <- ch
+      i <- i + 1L
+      next
+    }
+    if (depth > 0L) {
+      if (ch == '"') {
+        quote <- '"'
+        masked[i] <- "_"
+      } else if (ch == "[") {
+        depth <- depth + 1L
+        masked[i] <- "_"
+      } else if (ch == "]") {
+        depth <- depth - 1L
+        if (depth > 0L) masked[i] <- "_"
+      } else {
+        masked[i] <- "_"
+      }
+      i <- i + 1L
+      next
+    }
+    if (ch %in% c("'", '"', "\u0060")) {
+      quote <- ch
       masked[i] <- "_"
     } else if (ch == "[") {
       depth <- depth + 1L
     } else if (ch == "]") {
-      depth <- depth - 1L
-      if (depth < 0L) .hypothesis_invalid("Unmatched level selector.")
-    } else if (depth) masked[i] <- "_" else if (outside) {
+      .hypothesis_invalid("Unmatched level selector.")
+    } else if (outside) {
       if (ch == "(") parentheses <- parentheses + 1L
       if (ch == ")") parentheses <- parentheses - 1L
       if (parentheses < 0L) .hypothesis_invalid("Unmatched parenthesis.")
       if (parentheses) masked[i] <- "_"
     }
+    i <- i + 1L
   }
   if (depth || parentheses || nzchar(quote)) .hypothesis_invalid("Unclosed selector or quoted parameter.")
   pos <- gregexpr(pattern, paste0(masked, collapse = ""), perl = TRUE)[[1L]]
@@ -107,8 +133,11 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
     return(label(text))
   }
   if (grepl("^[[:alnum:]_.:]+\\{[1-9][0-9]*\\}$", text)) return(label(text))
+  has_comment <- grepl("#", text, fixed = TRUE) &&
+    length(bt_tokens(text, "#", outside = FALSE)$op) > 0L
+  if (has_comment) .hypothesis_invalid("Specify a single expression on each side.")
   expr <- tryCatch(parse(text = .affine_labels(text), keep.source = FALSE), error = function(e) .hypothesis_invalid("Invalid hypothesis expression."))
-  if (length(expr) != 1L || grepl("#", text, fixed = TRUE)) .hypothesis_invalid("Specify a single expression on each side.")
+  if (length(expr) != 1L) .hypothesis_invalid("Specify a single expression on each side.")
   result <- visit(expr[[1L]])
   if (any(!is.finite(result$weights)) || !.law_scalar(result$offset)) {
     .hypothesis_invalid("The affine expression cannot be represented. Rescale its coefficients.")
@@ -119,15 +148,19 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
 # Protect literal labels before parsing arithmetic. R otherwise treats
 # a named selector such as g[a=1] as an argument and drops the key.
 .affine_labels <- function(text) {
-  pattern <- paste0("(\u0060[^\u0060]*\u0060)|",
-    "([[:alpha:]_.][[:alnum:]_.]*(?:\\[[^][]+\\])?(?::[[:alpha:]_.][[:alnum:]_.]*(?:\\[[^][]+\\])?)*(?:\\{[1-9][0-9]*\\})?)")
+  br <- '\\[(?:"(?:\\\\.|[^"\\\\])*"|[^][])*\\]'
+  id_seg <- paste0('[[:alpha:]_.][[:alnum:]_.]*(?:', br, ')?')
+  pattern <- paste0("(\u0060(?:\\\\.|[^\u0060\\\\])*\u0060)|(",
+    id_seg, "(?:\\s*:\\s*", id_seg, ")*(?:\\{[1-9][0-9]*\\})?)")
   at <- gregexpr(pattern, text, perl = TRUE)
   tokens <- regmatches(text, at)[[1L]]
   if (!length(tokens)) return(text)
   wrap <- !startsWith(tokens, "\u0060") & grepl("[\\[\\{]", tokens)
-  if (any(grepl("[\u0060\\\\]", tokens[wrap]))) .hypothesis_invalid("Invalid quoted selector.")
-  tokens[wrap] <- gsub("\\[(['\"])([^'\"]+)\\1\\]", "[\\2]", tokens[wrap], perl = TRUE)
-  if (any(wrap)) tokens[wrap] <- paste0("\u0060", tokens[wrap], "\u0060")
+  if (any(wrap)) {
+    esc <- gsub("\\", "\\\\", tokens[wrap], fixed = TRUE)
+    esc <- gsub("\u0060", "\\\u0060", esc, fixed = TRUE)
+    tokens[wrap] <- paste0("\u0060", esc, "\u0060")
+  }
   regmatches(text, at) <- list(tokens)
   text
 }
