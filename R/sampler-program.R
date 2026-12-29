@@ -358,17 +358,18 @@
 }
 
 # Known variances and the column of a slope let the joint Gaussian sampler
-# evaluate the scale and the slope without the graph. Other parts of the
-# likelihood must then not depend on them.
+# evaluate the scale and the slope without the graph. Known variances replace
+# the graph for all trial values, so no other parameter may then be in the group.
 .check_gaussian_parts <- function(gaussian, sites) {
   roles <- vapply(sites, function(site) site$role, "")
   valid <- function(value, role) {
     sum(roles == role) == 1L && is.numeric(value) && length(value) == length(gaussian$y) && all(is.finite(value))
   }
   variance <- gaussian$variance
-  if (!is.null(variance) && (!valid(variance, "scale") || any(variance <= 0) || length(gaussian$innovations) ||
+  known <- c("intercept", "coefficient", "indicator", "scale", "bias_slope")
+  if (!is.null(variance) && (!valid(variance, "scale") || any(variance <= 0) || !all(roles %in% known) ||
                              !(is.null(gaussian$offset) || identical(gaussian$offset, "0")))) {
-    .model_stop("Known variances of the Gaussian sampler need one scale, independent rows and no other offset.")
+    .model_stop("Known variances of the Gaussian sampler need one scale, no other parameter, independent rows and no other offset.")
   }
   if (!is.null(gaussian$slope) && (!valid(gaussian$slope, "bias_slope") || !is.null(sites[[which(roles == "bias_slope")]]$gate))) {
     .model_stop("The column of a slope in the Gaussian sampler needs one slope that is always in the model.")
