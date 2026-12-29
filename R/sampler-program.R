@@ -359,7 +359,8 @@
 
 # Known variances and the column of a slope let the joint Gaussian sampler
 # evaluate the scale and the slope without the graph. Known variances replace
-# the graph for all trial values, so no other parameter may then be in the group.
+# the graph for all trial values, so no other parameter or indicator may then be
+# in the group.
 .check_gaussian_parts <- function(gaussian, sites) {
   roles <- vapply(sites, function(site) site$role, "")
   valid <- function(value, role) {
@@ -368,6 +369,7 @@
   variance <- gaussian$variance
   known <- c("intercept", "coefficient", "indicator", "scale", "bias_slope")
   if (!is.null(variance) && (!valid(variance, "scale") || any(variance <= 0) || !all(roles %in% known) ||
+                             !all(names(sites)[roles == "indicator"] %in% unlist(lapply(sites, `[[`, "gate"))) ||
                              !(is.null(gaussian$offset) || identical(gaussian$offset, "0")))) {
     .model_stop("Known variances of the Gaussian sampler need one scale, no other parameter, independent rows and no other offset.")
   }

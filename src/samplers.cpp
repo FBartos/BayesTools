@@ -556,6 +556,19 @@ struct Kernel final : jags::Sampler {
     };
     if ((spread >= 0 || slope >= 0) && !scratch.verified) {
       verify_gaussian(refresh_base(x), gates, x, static_cast<std::size_t>(last), chain);
+      // Also with the scale in the model and at another slope, because a
+      // closed gate or a slope of zero hides a wrong declaration
+      Vec at = x;
+      if (spread_gate >= 0) at[spread_gate] = 1.0;
+      if (slope >= 0) {
+        double low = -inf, high = inf;
+        entries[slope].node->support(&low, &high, 1, chain);
+        const double step = entries[slope].scale;
+        at[slope] = x[slope] + step < high ? x[slope] + step : x[slope] - step > low ? x[slope] - step : .5 * (x[slope] + low);
+      }
+      view->setValue(at, chain);
+      verify_gaussian(refresh_base(at), gates, at, static_cast<std::size_t>(last), chain);
+      view->setValue(x, chain);
       scratch.verified = true;
     }
 

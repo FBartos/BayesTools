@@ -247,6 +247,9 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
   other$slope$role <- "parameter"
   expect_error(bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = names(sites))), other,
                                   gaussian = gaussian[names(gaussian) != "slope"]), class = "bt_invalid_model")
+  other$slope$role <- "indicator"
+  expect_error(bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = names(sites))), other,
+                                  gaussian = gaussian[names(gaussian) != "slope"]), class = "bt_invalid_model")
   gated <- sites
   gated$slope$gate <- "switch"
   expect_error(bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = names(sites))), gated, gaussian = gaussian),
@@ -258,5 +261,8 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
   known <- gaussian[names(gaussian) != "variance"]
   known$slope <- -z
   known <- bt_sampler_program(fixed, list(list(method = "GaussianJoint", nodes = c("b", "slope"))), sites[c("b", "slope")], gaussian = known)
-  expect_error(bt_fit(known, chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L), "declared Gaussian likelihood differs")
+  for (start in c(0, .5)) {
+    expect_error(bt_fit(known, chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L, inits = list(slope = start)),
+                 "declared Gaussian likelihood differs")
+  }
 })
