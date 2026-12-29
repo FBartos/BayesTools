@@ -379,28 +379,40 @@
   }
 }
 
-# The coefficients are integrated out with their own indicators, which must
-# switch a coefficient between its normal prior and zero and nothing else.
-.check_gaussian_gates <- function(gaussian, nodes, sites, model) {
-  p <- length(gaussian$ids)
-  group <- gaussian$group
-  if (!is.numeric(group) || length(group) != p || !all(group %in% 0:(length(nodes) - p))) {
-    .model_stop("Give every Gaussian coefficient the number of its indicator, or 0.")
+# The coefficients are integrated out with their own indicators. The compiled
+# model must have the declared normal priors, and an indicator must switch a
+# coefficient between its prior and zero and nothing else.
+.check_gaussian_model <- function(gaussian, nodes, sites, model) {
+  ids <- gaussian$ids
+  laws <- model$priors[ids]
+  own <- vapply(laws, function(law) {
+    identical(law$distribution, "normal") && identical(law$lower, -Inf) && identical(law$upper, Inf)
+  }, NA)
+  if (!all(own) || length(model$modifiers) || length(model$aliases) ||
+      !isTRUE(all.equal(as.numeric(gaussian$mean), vapply(laws, function(law) law$parameters$mean, 0, USE.NAMES = FALSE))) ||
+      !isTRUE(all.equal(as.numeric(gaussian$sd), vapply(laws, function(law) law$parameters$sd, 0, USE.NAMES = FALSE)))) {
+    .model_stop("The Gaussian sampler needs coefficients with the declared normal priors, without bounds, multipliers or aliases.")
   }
-  gated <- which(group > 0)
-  gates <- nodes[p + group[gated]]
+  p <- length(ids)
+  group <- gaussian$group
+  if (!is.numeric(group) || length(group) != p || !all(group %in% 0:(length(nodes) - p)) || !all(seq_len(max(group)) %in% group)) {
+    .model_stop("Give every Gaussian coefficient the number of its indicator, or 0, and list these indicators first.")
+  }
   for (j in seq_len(p)) {
     site <- sites[[gaussian$nodes[[j]]]]
     expected <- if (group[j] > 0) nodes[[p + group[j]]]
-    null <- if (group[j] > 0) model$nulls[[gaussian$ids[j]]]
+    null <- if (group[j] > 0) model$nulls[[ids[j]]]
     if (!identical(unname(site$gate), expected) || !(is.null(site$active) || identical(as.integer(site$active), 1L)) ||
         !(is.null(null) || identical(null$distribution, "point") && null$parameters$location == 0)) {
       .model_stop("Inconsistent indicator of a Gaussian coefficient.")
     }
   }
-  others <- Filter(function(site) !is.null(site$gate) && site$gate %in% gates && !site$node %in% gaussian$nodes, model$sites)
-  if (length(others) || length(gated) && !is.null(model$gate_prior)) {
-    .model_stop("The indicators of Gaussian coefficients need independent priors and must not control other parameters.")
+  if (any(model$groups[setdiff(names(model$groups), ids)] %in% model$groups[ids[group > 0]])) {
+    .model_stop("The indicators of Gaussian coefficients must not control other parameters.")
+  }
+  joint <- unlist(lapply(.gate_priors(model), function(prior) if (!is.null(prior$stride)) prior$gates))
+  if (any(model$gates[joint] %in% nodes)) {
+    .model_stop("The Gaussian sampler needs indicators with independent priors.")
   }
 }
 
@@ -459,7 +471,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
         .model_stop("Invalid Gaussian sampling design.")
       }
       if (is.null(gaussian$group)) gaussian$group <- integer(length(gaussian$ids))
-      .check_gaussian_gates(gaussian, group$nodes, sites, model)
+      .check_gaussian_model(gaussian, group$nodes, sites, model)
       .check_gaussian_parts(gaussian, sites[group$nodes])
     }
   }

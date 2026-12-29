@@ -197,9 +197,9 @@ test_that("GaussianJoint needs indicators that switch its coefficients alone", {
   y <- c(.4, .1, -.2, .3, .5, -.1, .2, 0)
   normal <- prior("normal", list(0, .5))
   zero <- prior("point", list(0))
-  build <- function(slab = normal, null = zero, scale = "tau") {
+  build <- function(slab = normal, null = zero, scale = "tau", tau = prior("normal", list(0, .4), list(0, Inf))) {
     bt_model("model { for (i in 1:8) { prec[i] <- 1 / (.25 + pow(tau, 2)); y[i] ~ dnorm(X[i, 1] * a + X[i, 2] * b, prec[i]) } }",
-             list(y = y, X = X), list(a = slab, b = normal, tau = prior("normal", list(0, .4), list(0, Inf))),
+             list(y = y, X = X), list(a = slab, b = normal, tau = tau),
              groups = c("a", "b", scale), nulls = list(a = null, b = zero, tau = zero))
   }
   declare <- function(m, ids = c("a", "b"), ...) {
@@ -217,18 +217,45 @@ test_that("GaussianJoint needs indicators that switch its coefficients alone", {
   expect_no_error(declare(build()))
   expect_error(declare(build(), group = 2:1), "Inconsistent indicator", class = "bt_invalid_model")
   expect_error(declare(build(), group = c(1L, NA)), "number of its indicator", class = "bt_invalid_model")
-  expect_error(declare(build(slab = zero, null = normal)), "Inconsistent indicator", class = "bt_invalid_model")
+  expect_error(declare(build(), group = c(0L, 2L)), "list these indicators first", class = "bt_invalid_model")
+  expect_error(declare(build(slab = zero, null = normal)), "declared normal priors", class = "bt_invalid_model")
+  expect_error(declare(build(slab = prior("normal", list(0, .5), list(0, Inf)))), "declared normal priors", class = "bt_invalid_model")
+  expect_error(declare(build(), sd = c(.5, 1)), "declared normal priors", class = "bt_invalid_model")
   expect_error(declare(build(null = prior("point", list(.2)))), "Inconsistent indicator", class = "bt_invalid_model")
-  expect_error(declare(build(scale = "a")), "must not control other parameters", class = "bt_invalid_model")
-
-  design <- bt_design(~ 0 + a + b, data.frame(a = X[, 1L], b = X[, 2L]), scale = FALSE)
-  regression <- function(gate_prior) {
-    bt_regression(design, "for (i in 1:N) { prec[i] <- 4; y[i] ~ dnorm(eta[i], prec[i]) }", list(y = y),
-                  stats::setNames(list(normal, normal), design$ids), stats::setNames(list(zero, zero), design$ids), gate_prior = gate_prior)
+  for (tau in list(prior("normal", list(0, .4), list(0, Inf)), prior("point", list(.6)), prior("invgamma", list(4, 1.8)))) {
+    expect_error(declare(build(scale = "a", tau = tau)), "must not control other parameters", class = "bt_invalid_model")
   }
-  expect_no_error(declare(regression(NULL), design$ids))
-  joint <- bt_gate_prior(stats::setNames(c(.5, .5), names(regression(NULL)$gates)), rate = prior("beta", list(.25, .25)))
-  expect_error(declare(regression(joint), design$ids), "independent priors", class = "bt_invalid_model")
+
+  # Joint priors matter for the indicators of a scale as well
+  design <- bt_design(~ 0 + a + b, data.frame(a = X[, 1L], b = X[, 2L]), scale = FALSE)
+  regression <- function(gate_prior = NULL, slab = normal, excluded = design$ids) {
+    parameters <- c(stats::setNames(list(slab, normal), design$ids),
+                    list(s = prior("normal", list(0, .5), list(0, Inf)), t = prior("normal", list(0, .5), list(0, Inf))))
+    bt_regression(design, "for (i in 1:N) { prec[i] <- 1 / (.25 + pow(s, 2) + pow(t, 2)); y[i] ~ dnorm(eta[i], prec[i]) }", list(y = y),
+                  parameters, stats::setNames(rep(list(zero), length(excluded)), excluded), gate_prior = gate_prior)
+  }
+  joint <- function(excluded, ...) {
+    bt_gate_prior(stats::setNames(rep(.5, length(excluded)), names(regression(excluded = excluded)$gates)), ...)
+  }
+  sampled <- function(m, ...) {
+    gated <- design$ids %in% names(m$nulls)
+    sites <- lapply(m$sites, function(site) {
+      site$role <- if (is.null(site$law)) "indicator" else if (site$id %in% design$ids) "coefficient" else "scale"
+      site$scale <- .5
+      site
+    })
+    own <- unlist(lapply(design$ids, function(id) Filter(function(site) site$id == id && !is.null(site$law), m$sites)[[1L]]$node))
+    gaussian <- list(ids = design$ids, index = 1:2, nodes = own, y = y, X = m$data$X, fixed_offset = numeric(8L), mean = c(0, 0), sd = c(.5, .5),
+                     group = if (all(gated)) 1:2 else c(0L, 0L), inclusion = rep(.5, sum(gated)))
+    bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = unname(c(own, m$gates)))), sites, gaussian = gaussian)
+  }
+  for (excluded in list(design$ids, c("s", "t"))) {
+    expect_no_error(sampled(regression(excluded = excluded)))
+    expect_no_error(sampled(regression(joint(excluded), excluded = excluded)))
+    expect_error(sampled(regression(joint(excluded, rate = prior("beta", list(.25, .25))), excluded = excluded)), "independent priors", class = "bt_invalid_model")
+    expect_error(sampled(regression(joint(excluded, required = TRUE), excluded = excluded)), "independent priors", class = "bt_invalid_model")
+  }
+  expect_error(sampled(regression(slab = structure(normal, multiply_by = 3))), "declared normal priors", class = "bt_invalid_model")
 })
 
 test_that("GaussianJoint evaluates declared variances and a slope as the model does", {
