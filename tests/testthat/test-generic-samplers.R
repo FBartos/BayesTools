@@ -486,3 +486,29 @@ test_that("models whose priors depend on other parameters are fitted without jum
   evidence <- c(stats::dnorm(2, 2, .5), 6 * stats::integrate(function(x) stats::dnorm(2, x^2, .5) * stats::dnorm(x, 0, sqrt(4.01)), -8, 8, subdivisions = 1000L)$value)
   expect_lt(abs(mean(two) - evidence[2L] / sum(evidence)), 4 * bt_mean_mcse(two, rep(1:2, each = 20000L)))
 })
+
+test_that("models with an improper prior of a positive parameter are fitted without jumps", {
+  y <- c(.7, .1, .9, .4, .5, .3, .2, .6)
+  x <- rep(c(1, -1), 4L)
+  model <- bt_model("model { label ~ dcat(mass); for (i in 1:8) { y[i] ~ dnorm(m + equals(label, 2) * b * x[i], 1 / pow(s, 2)) } }",
+                    list(y = y, x = x, mass = c(1, 1)), list(m = prior("normal", list(0, 1)), b = prior("normal", list(0, 1)), s = prior_jeffreys("scale")))
+  sites <- lapply(model$sites, function(site) {
+    site$role <- if (site$id == "s") "scale" else "coefficient"
+    site$scale <- bt_sampler_scale(site$law)
+    if (site$id == "b") site[c("gate", "active")] <- list("label", 2L)
+    site
+  })
+  sites$label <- list(node = "label", id = "label", role = "branch", scale = 1)
+  names(sites) <- vapply(sites, function(site) site$node, "")
+  program <- bt_sampler_program(model, list(list(method = "ScreenedFinite", nodes = "label")), sites, branches = 2L, jumps = names(sites))
+  expect_null(program$sampler_plan_spec$jumps)
+  fit <- bt_fit(bt_model_add_monitors(program, "label"), chains = 2L, sample = 10000L, burnin = 200L, adapt = 500L, seed = 4L)
+  two <- as.numeric(do.call(c, lapply(fit$execution$chains, function(own) as.matrix(own)[, "label"])) == 2)
+  evidence <- function(b) {
+    stats::integrate(Vectorize(function(s) {
+      R <- chol(diag(s^2, 8L) + 1 + b * tcrossprod(x))
+      exp(-sum(log(diag(R))) - sum(backsolve(R, y, transpose = TRUE)^2) / 2) / s
+    }), 0, Inf)$value
+  }
+  expect_lt(abs(mean(two) - evidence(1) / (evidence(0) + evidence(1))), 4 * bt_mean_mcse(two, rep(1:2, each = 10000L)))
+})

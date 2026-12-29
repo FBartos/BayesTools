@@ -359,8 +359,9 @@
 
 # The switches and parameters of a mixture of models among the declared sites.
 # A switch is an indicator or a branch label. A parameter without a switch, or
-# without the levels that keep it in the model, belongs to all models.
-.jump_plan <- function(nodes, sites, claimed) {
+# without the levels that keep it in the model, belongs to all models. A positive
+# parameter is sometimes drawn from its prior, so an improper one prevents jumps.
+.jump_plan <- function(nodes, sites, claimed, model) {
   if (!is.character(nodes) || !.valid_ids(nodes) || !all(nodes %in% names(sites))) {
     .model_stop("Jumps need distinct declared sites.")
   }
@@ -379,6 +380,8 @@
   if (!all(names(sites)[vapply(sites, function(site) !is.null(site$dimension) && site$dimension > 1L, logical(1))] %in% claimed)) {
     .model_stop("Jumps need a declared sampler for every vector of parameters.")
   }
+  improper <- vapply(model$sites, function(site) site$node %in% nodes && .law_improper(site$law) && site$law$lower > -Inf, NA)
+  if (any(improper)) return(NULL)
   list(switches = switches, nodes = names(sites), owners = owners,
        scales = vapply(sites, function(site) as.numeric(site$scale), 0, USE.NAMES = FALSE),
        levels = unname(lapply(sites, function(site) as.integer(site$active))))
@@ -658,7 +661,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     binding = .engine_plan_binding(model$program, .engine_arrays(model$data, "data")),
     groups = plan_groups,
     effects = if (!is.null(effects)) .effect_plan(effects, model),
-    jumps = if (!is.null(jumps)) .jump_plan(jumps, sites, claimed)
+    jumps = if (!is.null(jumps)) .jump_plan(jumps, sites, claimed, model)
   )
   bt_record("bt_model", fields)
 }
