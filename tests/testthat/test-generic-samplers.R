@@ -243,6 +243,10 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
   expect_error(program(variance = -v), class = "bt_invalid_model")
   expect_error(program(slope = z[-1L]), class = "bt_invalid_model")
   expect_error(program(offset = "mean[]"), class = "bt_invalid_model")
+  other <- sites
+  other$slope$role <- "parameter"
+  expect_error(bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = names(sites))), other,
+                                  gaussian = gaussian[names(gaussian) != "slope"]), class = "bt_invalid_model")
   gated <- sites
   gated$slope$gate <- "switch"
   expect_error(bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = names(sites))), gated, gaussian = gaussian),
