@@ -16,7 +16,8 @@ prior_ordered(total, allocation = NULL, contrast = "cumulative",
   id = NULL, prior_weights = 1)
 prior_regularized(family, scale, terms = NULL, slab_scale = NULL,
   slab_df = 4, contrast = NULL)
-prior_g(g = prior("invgamma", list(1/2, 1/16)), terms = NULL)
+prior_g(g = prior("invgamma", list(1/2, 1/16)), terms = NULL,
+  sigma = "sigma")
 bt_expand_priors(design, priors)
 bt_structured_rng(design, priors, n, nulls = list())
 bt_structured_draws(fit, term,
@@ -37,6 +38,9 @@ on the same ordered axis.}
 \item{family}{One of \code{"ridge"}, \code{"lasso"} and \code{"horseshoe"}.}
 \item{scale}{A positive numeric global scale or a continuous law on positive values.}
 \item{g}{A positive number or a continuous law on positive values.}
+\item{sigma}{The unit of the coefficients: the name of the parameter with the
+residual standard deviation, or a positive number for a model without one.
+Use \code{1} for coefficients in the units of the linear predictor.}
 \item{terms}{Names of non-intercept terms sharing a global scale or \eqn{g}. A named
 group without an explicit term list selects unassigned slopes.}
 \item{slab_scale, slab_df}{For the regularized horseshoe, positive slab
@@ -66,6 +70,16 @@ have separate scale and allocation owners even when their terms have
 identical names. Allocation draws remain defined when
 the inclusion gate is closed.
 
+In an interaction of factors, the coordinates of a centered factor depend on
+the order of its levels. Treatment and independent priors of such a term need
+a normal law with mean zero, or any law that is symmetric about zero when the
+centered factors have two levels. The same holds for a scalar \code{prior()} of
+a term with a centered factor of more than two levels. Each
+coordinate of a \code{bt_mixture()} has its own component, so a mixture is
+accepted only for centered factors with two levels. \code{bt_expand_priors()} refuses
+other laws and ordered priors with a \code{BayesTools_basis_dependent_prior}
+condition.
+
 Centered factors share a local scale across their exchangeable coordinates.
 Treatment and independent coding give one unit per coordinate, including
 separate slices crossed with centered factors. The columns of a polynomial
@@ -79,8 +93,7 @@ adding their inverse variances.
 \code{prior_g()} gives the coefficients \eqn{\beta_S} of the terms that are
 included the joint prior
 \eqn{\beta_S \sim N(0, g\,(X_S'X_S/n)^{-1})}{beta_S ~ N(0, g (X_S'X_S/n)^-1)}
-with centered columns \eqn{X_S}, times the square of a coefficient
-multiplier such as the residual standard deviation. Every combination of
+with centered columns \eqn{X_S}, times the square of \code{sigma}. Every combination of
 included terms therefore has the prior of its own model, and neither the
 units nor the location of a predictor matter. The default law of \eqn{g} is
 the Zellner-Siow prior with scale \eqn{\sqrt{2}/4}. Because \eqn{g}
