@@ -177,3 +177,14 @@ test_that("the prior of a gamma shape and a flat factor reproduce their exact po
     expect_draws(drop(level), bt_sample_info(fit$population)$chain, c(stats::coef(ols)[[2]], summary(ols)$sigma / sqrt(5) * sqrt(12 / 10)))
   }
 })
+
+test_that("a flat prior of a factor does not depend on the order of its levels", {
+  data <- data.frame(f = gl(3, 4), h = gl(2, 1, 12))
+  flat <- prior_jeffreys("location")
+  for (contrast in c("treatment", "meandif", "orthonormal")) {
+    design <- bt_design(~ f * h, data, contrast = contrast)
+    laws <- bt_expand_priors(design, list(f = flat, h = flat, "f:h" = flat))
+    expect_length(laws, 5L)
+    expect_identical(unique(vapply(laws, `[[`, "", "distribution")), "flat")
+  }
+})
