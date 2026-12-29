@@ -177,6 +177,7 @@ export(bt_model_weights)
 export(bt_initial)
 
 export(bt_affine)
+export(bt_quote_labels)
 export(bt_tokens)
 export(bt_hypothesis_error)
 export(bt_gl_rule)

@@ -156,6 +156,28 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
   result
 }
 
+# Printed names such as factor(k)[dif: 4], or visitpost-1 of a level post-1,
+# are not R expressions. Each one that the statement contains is written in
+# backticks, the longest first. x - 1 with spaces remains a difference.
+bt_quote_labels <- function(text, labels) {
+  if (!is.character(text) || length(text) != 1L || is.na(text) || !(is.null(labels) || is.character(labels)) || anyNA(labels)) {
+    .hypothesis_invalid("Supply one expression and the printed names of its parameters.")
+  }
+  labels <- unique(labels[labels != make.names(labels)])
+  labels <- labels[vapply(labels, function(label) nzchar(label) && grepl(label, text, fixed = TRUE), NA)]
+  if (!length(labels)) return(text)
+  labels <- labels[order(-nchar(labels))]
+  literal <- gsub("([][{}()+*^$|\\\\?.#-])", "\\\\\\1", labels)
+  # not within quotes, a selector, a longer name, or another call such as sd(log(x) | g)
+  pattern <- paste0("(?:\u0060(?:\\\\.|[^\u0060\\\\])*\u0060|\"(?:\\\\.|[^\"\\\\])*\")(*SKIP)(*F)|(?<![[:alnum:]_.:\\[])(?:",
+                    paste(literal, collapse = "|"), ")(?![[:alnum:]_.\\[{(]|:[^ ])|[[:alpha:]_.][[:alnum:]_.]*(\\((?:[^()]++|(?1))*\\))(*SKIP)(*F)")
+  at <- gregexpr(pattern, text, perl = TRUE)
+  found <- regmatches(text, at)[[1L]]
+  if (!length(found)) return(text)
+  regmatches(text, at) <- list(paste0("\u0060", gsub("([\\\\\u0060])", "\\\\\\1", found), "\u0060"))
+  text
+}
+
 # Write a quoted level, as in f['a b'], with the quotes of bt_format_cell(),
 # which only levels with special characters have.
 .quoted_levels <- function(labels) {

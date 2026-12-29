@@ -156,3 +156,26 @@ test_that("cells of transformed and wide terms name their columns and settings",
   expect_identical(unique(binned$cells$predictor), "x")
   expect_identical(nrow(binned$data), 2L)
 })
+
+test_that("printed names are quoted where a statement contains them", {
+  labels <- c("(Intercept)", "x", "log(x)", "factor(k)[dif: 4]", "factor(k)[dif: 6]", "cut(x, c(0, 1))[dif: \"(0,1]\"]", "visit", "visitpost-1",
+              "sigma_factor(k)[dif: 4]", "f[dif: b]:log(x)", "poly(x, 2)1", "x > 1TRUE", "a`b")
+  quoted <- function(text) bt_quote_labels(text, labels)
+  expect_identical(quoted("factor(k)[dif: 4] - factor(k)[dif: 6] > 0"), "`factor(k)[dif: 4]` - `factor(k)[dif: 6]` > 0")
+  expect_identical(quoted("sigma_factor(k)[dif: 4]=0"), "`sigma_factor(k)[dif: 4]`=0")
+  expect_identical(quoted("cut(x, c(0, 1))[dif: \"(0,1]\"] > 0"), "`cut(x, c(0, 1))[dif: \"(0,1]\"]` > 0")
+  expect_identical(quoted("f[dif: b]:log(x) - 2*(log(x) - x) < .1"), "`f[dif: b]:log(x)` - 2*(`log(x)` - x) < .1")
+  expect_identical(quoted("x > 1TRUE > poly(x, 2)1"), "`x > 1TRUE` > `poly(x, 2)1`")
+  expect_identical(quoted("a`b > 0"), "`a\\`b` > 0")
+  expect_identical(quoted("visitpost-1 > 0"), "`visitpost-1` > 0")
+  # a difference, a quoted name, a longer name and the argument of another call
+  for (text in c("visit - 1 > 0", "x-1 > 0", "`log(x)` > 0", "z:log(x) > 0", "sigma_(Intercept) > 0", "sd(log(x) | g) > 0", "cor(1, log(x) | g) = 0")) {
+    expect_identical(quoted(text), text)
+  }
+  resolve <- function(label) list(weights = setNames(1, label), offset = 0)
+  terms <- bt_tokens(quoted("x > 1TRUE - visitpost-1 > a`b"), "<|>|=", outside = TRUE)$terms
+  expect_identical(names(bt_affine(terms[1L], resolve)$weights), c("x > 1TRUE", "visitpost-1"))
+  expect_identical(names(bt_affine(terms[2L], resolve)$weights), "a`b")
+  expect_identical(bt_quote_labels("log(x) > 0", NULL), "log(x) > 0")
+  expect_error(bt_quote_labels("x > 0", NA_character_), class = "bt_error")
+})
