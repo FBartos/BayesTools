@@ -43,9 +43,9 @@ bt_law_range(law, coverage = 0.999, tail_iqr = 4)
 
 bt_resolve_ycap(curves, poles = NULL, max_width_frac = 0.02,
   max_excess_mass = 0.01, tower_ratio = 10, pole_headroom = 1.25,
-  y_cap = "auto", x_limits = NULL)
+  y_cap = "auto", x_limits = NULL, central_x = NULL)
 
-bt_clip_cue4(curves, cap_height, fade_frac = 0.12)
+bt_clip_cue4(curves, cap_height, fade_frac = 0.12, y_floor = 0)
 
 bt_clip_curve_x(curves, x_limits)
 bt_transform_poles(law, transform = "identity")
@@ -111,6 +111,8 @@ bt_device_state()
 \item{max_width_frac, max_excess_mass, tower_ratio, pole_headroom}{Two-regime y-cap thresholds.}
 \item{y_cap}{\code{"auto"}, \code{FALSE}, or a positive numeric cap height.}
 \item{x_limits}{Optional visible horizontal range.}
+\item{central_x}{Optional named list with the 25\% and 75\% quantiles of each group. The default computes them from the curves.}
+\item{y_floor}{The lower end of the vertical axis. \code{fade_frac} is a share of the height above it.}
 \item{cap_height}{Numeric clipping height, or \code{NULL} for no clipping.}
 \item{fade_frac}{Fraction of cap height rendered dotted near clipped exits.}
 \item{kind}{Plot spec kind or palette family.}
