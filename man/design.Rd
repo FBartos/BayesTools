@@ -78,7 +78,10 @@ sample standard deviation before forming interactions. Each scaled predictor
 needs a positive finite standard deviation.}
 \item{center}{A single logical. If true, subtract each continuous predictor's
 training mean before forming interactions. The default centers the predictors
-that are scaled.}
+that are scaled. \code{"columns"} instead subtracts the training mean of every
+column of the design, also those of factors and interactions, but not those of
+splines. The intercept is then the linear predictor at these means, as in the
+brms package. It needs an intercept in the formula.}
 \item{logical_factors}{A single logical. If true, code logical predictors as
 factors in every design. By default, they enter fixed designs with
 \code{formula_parsing = "R"} and scaling as zero and one.}

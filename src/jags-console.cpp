@@ -717,6 +717,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     scale.position = position(list_field(u, "at"), "normal.scale");
     scale.power = require_double(list_field(u, "power"), "normal.power");
     scale.unit = require_int(list_field(u, "unit"), "normal.unit") - 1;
+    scale.random = require_bool(list_field(u, "random"), "normal.random");
     bt::normal::Scale own;
     own.columns = members(list_field(u, "columns"));
     own.df = require_double(list_field(u, "df"), "normal.df");
@@ -726,20 +727,26 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
       throw std::runtime_error("Invalid scale of a coefficient");
     }
     if (scale.unit >= 0) {
-      if (static_cast<std::size_t>(scale.unit) >= out->units.size() ||
-          out->units[scale.unit].cell >= 0 || !out->units[scale.unit].coordinates.empty() || !out->prior.units[scale.unit].fixed) {
+      if (static_cast<std::size_t>(scale.unit) >= out->units.size()) throw std::runtime_error("Invalid scale of a coefficient");
+      bt::BudgetUnitRefs& half = out->units[scale.unit];
+      bt::budget::Unit& unit = out->prior.units[scale.unit];
+      int& cell = scale.random ? half.random_cell : half.cell;
+      int& term = scale.random ? half.random_term : half.term;
+      if (cell >= 0 || (scale.random ? !unit.random || !half.loadings.empty() || half.random_always || !half.random_gates.empty() :
+                                       !unit.fixed || !half.coordinates.empty())) {
         throw std::runtime_error("Invalid scale of a coefficient");
       }
-      out->units[scale.unit].cell = static_cast<int>(k);
+      cell = static_cast<int>(k);
       for (std::size_t i = 0; i < out->normal.units.size(); ++i) {
-        const std::vector<std::size_t>& unit = out->normal.units[i].columns;
-        if (std::all_of(own.columns.begin(), own.columns.end(), [&unit](std::size_t c) { return std::find(unit.begin(), unit.end(), c) != unit.end(); })) {
-          out->units[scale.unit].term = static_cast<int>(i);
+        const std::vector<std::size_t>& group = out->normal.units[i].columns;
+        if (std::all_of(own.columns.begin(), own.columns.end(), [&group](std::size_t c) { return std::find(group.begin(), group.end(), c) != group.end(); })) {
+          term = static_cast<int>(i);
         }
       }
-      if (out->units[scale.unit].term < 0) throw std::runtime_error("Invalid scale of a coefficient");
-      out->prior.units[scale.unit].columns.clear();
-      for (std::size_t c : own.columns) out->prior.units[scale.unit].columns.push_back(out->normal.columns[c].at);
+      if (term < 0) throw std::runtime_error("Invalid scale of a coefficient");
+      std::vector<std::size_t>& at = scale.random ? unit.random_columns : unit.columns;
+      at.clear();
+      for (std::size_t c : own.columns) at.push_back(out->normal.columns[c].at);
       varied.insert(varied.end(), own.columns.begin(), own.columns.end());
     }
     out->normal.scales.push_back(std::move(own));

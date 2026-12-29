@@ -20,7 +20,8 @@ bt_gate_mean(probability)
 \arguments{
 \item{total}{Prior for total explained variance fraction. A point at one
 is inadmissible.}
-\item{concentration}{A positive scalar or positive vector named by term.}
+\item{concentration}{A positive scalar or positive vector named by term. The two parts
+of a spline are the term \code{s(x)}, see \code{\link{bt_r2_budget}()}.}
 \item{share}{Prior for the share of a term's part of the budget that its fixed
 effect has. The remainder belongs to its random effects. The normal and Laplace
 kernels allocate a part to each of them and do not use it.}

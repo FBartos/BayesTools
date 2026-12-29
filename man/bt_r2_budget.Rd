@@ -111,6 +111,10 @@ and \enc{Bürkner}{Buerkner}, 2023). With the exact kernel, several SDs of one l
 divide its variance uniformly. The concentrations of random effects are then
 named by the labels of their leaves, for example \code{"x | g"}.
 
+The two parts of a spline \code{s(x)}, \code{linear(s(x))} and \code{smooth(s(x))}, count as
+one term \code{s(x)} of the Dirichlet law with the exact kernel. They divide its share uniformly and
+keep their own gates. Its concentration is named \code{"s(x)"}.
+
 The coefficients of a term in \code{smooths} are normal with one SD under every kernel. The
 share of the term is the expected variance of its contribution given this SD: the squared SD
 times the sum of the variances of its columns, which is \code{budget$basis[[term]]$size}.

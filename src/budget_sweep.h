@@ -252,6 +252,7 @@ struct Unit {
   double c = 1., d = 1.;                // Beta shapes of a split unit
   std::vector<std::size_t> columns;     // columns of the linear predictor
   std::vector<double> map;              // columns by q, column major: beta/sd = map delta
+  std::vector<std::size_t> random_columns;   // of normal coefficients whose variance is the random half
   bool split() const { return fixed && random; }
 };
 
@@ -726,15 +727,20 @@ double independent(Density&& density, double x, double start, double curvature, 
   return std::log(rng.uniform()) < change ? proposal : x;
 }
 
-// All parts by a common factor, except for random halves in the likelihood
+// All parts by a common factor, except for the variances of random effects in
+// the likelihood
 template<class RNG>
 void rescale(const Prior& prior, State& s, Quadratic& lik, RNG& rng) {
   const std::size_t p = lik.p, k = prior.units.size();
   bool any = false;
-  for (std::size_t j = 0; j < k; ++j) any = any || prior.units[j].fixed || !s.random_open[j];
+  const auto moves = [&](std::size_t j) { return !s.random_open[j] || !prior.units[j].random_columns.empty(); };
+  for (std::size_t j = 0; j < k; ++j) any = any || prior.units[j].fixed || moves(j);
   if (!any) return;
   std::vector<char> own(p, 0);
-  for (std::size_t j = 0; j < k; ++j) if (s.open[j]) for (std::size_t c : prior.units[j].columns) own[c] = 1;
+  for (std::size_t j = 0; j < k; ++j) {
+    if (s.open[j]) for (std::size_t c : prior.units[j].columns) own[c] = 1;
+    if (s.random_open[j]) for (std::size_t c : prior.units[j].random_columns) own[c] = 1;
+  }
   double linear = 0., curvature = 0.;
   for (std::size_t i = 0; i < p; ++i) if (own[i]) {
     double pull = lik.g[i];
@@ -749,7 +755,7 @@ void rescale(const Prior& prior, State& s, Quadratic& lik, RNG& rng) {
     const double ratio = std::exp(2.*at);
     for (std::size_t j = 0; j < k; ++j) {
       moved.f[j] = s.f[j]*ratio;
-      if (!s.random_open[j]) moved.h[j] = s.h[j]*ratio;
+      if (moves(j)) moved.h[j] = s.h[j]*ratio;
     }
     return ratio;
   };

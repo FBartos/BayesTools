@@ -367,8 +367,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   innovation <- integer(count)
   gram <- diag(count)
   scales <- list()
-  record <- function(columns, at = 0L, power = 1, df = 0, laplace = FALSE, unit = 0L) {
-    list(columns = as.integer(columns), at = at, power = power, df = df, laplace = laplace, unit = as.integer(unit))
+  record <- function(columns, at = 0L, power = 1, df = 0, laplace = FALSE, unit = 0L, random = FALSE) {
+    list(columns = as.integer(columns), at = at, power = power, df = df, laplace = laplace, unit = as.integer(unit), random = random)
   }
   # The scale is the given power of the variable with this law.
   scale <- function(law, node, power, columns) {
@@ -430,7 +430,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     parts <- vapply(members, `[[`, 0L, "unit")
     laplace <- vapply(members, `[[`, NA, "laplace")
     for (part in unique(parts)) {
-      scales <- c(scales, list(record(j[parts == part], unit = part)), lapply(j[parts == part & laplace], record, laplace = TRUE))
+      scales <- c(scales, list(record(j[parts == part], unit = part, random = members[[match(part, parts)]]$random)), lapply(j[parts == part & laplace], record, laplace = TRUE))
     }
     gate <- members[[1L]]$gate
     units <- c(units, list(list(gate_at = if (is.null(gate)) 0L else group$shared(model$gates[[gate]]),
@@ -482,6 +482,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 #   random        gates of the random half, TRUE when it is always and FALSE
 #                 when it is never present
 #   loadings      the covariance factors that its square root scales
+#   curve         a random half that is the prior variance of coefficients,
+#                 with the fields 'coefficients', 'columns', 'map' and 'gate' of
+#                 these. An excluded one has random = FALSE.
 # When 'redistribute' is TRUE, the units with an open half share the whole
 # total, and a unit gives its amount to its only open half.
 .sampler_budget <- function(model, budget, group, fail) {
@@ -517,29 +520,39 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   columns <- ncol(model$design$matrix)
   plans <- lapply(seq_len(k), function(j) {
     unit <- units[[j]]
-    known <- c("share", "coefficients", "columns", "map", "kernel", "gate", "fixed", "random", "rows")
+    known <- c("share", "coefficients", "columns", "map", "kernel", "gate", "fixed", "random", "rows", "curve")
     if (is.null(names(unit)) || !all(names(unit) %in% known)) fail("Unknown field of a budget unit.")
     ids <- as.character(unit$coefficients)
     q <- length(ids)
-    random <- !is.null(unit$random)
+    curve <- unit$curve
+    if (!is.null(curve) && (!is.null(unit$random) || !is.null(unit$rows))) fail("A random half is that of random effects or of coefficients.")
+    random <- !is.null(unit$random) || !is.null(curve)
     fixed <- q > 0L || isTRUE(unit$fixed)
     if (!fixed && !random) fail("A unit needs a fixed or a random half.")
     if ((fixed && random) != !is.null(unit$share)) fail("A unit with two halves needs one share.")
     at <- length(group$nodes) + 1L
     share <- if (is.null(unit$share)) c(1, 1) else group$beta(unit$share)
     gate <- unit$gate
-    if (!is.null(gate) && !(q && gate %in% names(model$gates))) fail("Unknown gate of a budget unit.")
-    index <- as.integer(unit$columns)
-    if (q && (!is.matrix(unit$map) || !identical(dim(unit$map), c(length(index), q)) || any(!is.finite(unit$map)) ||
-              anyDuplicated(index) || anyNA(index) || any(index < 1L | index > columns))) {
-      fail("Map the coordinates of a unit to its design columns.")
+    mapped <- function(half) {
+      q <- length(half$coefficients)
+      if (!is.null(half$gate) && !(q && half$gate %in% names(model$gates))) fail("Unknown gate of a budget unit.")
+      index <- as.integer(half$columns)
+      if (q && (!is.matrix(half$map) || !identical(dim(half$map), c(length(index), q)) || any(!is.finite(half$map)) ||
+                anyDuplicated(index) || anyNA(index) || any(index < 1L | index > columns))) {
+        fail("Map the coordinates of a unit to its design columns.")
+      }
+      index
     }
-    cells <- NULL
-    if (isTRUE(unit$kernel)) {
-      if (!q || length(index) != q || any(diag(unit$map) <= 0) || any(unit$map[row(unit$map) != col(unit$map)] != 0)) {
+    index <- mapped(unit)
+    normal_cells <- function(half, random) {
+      ids <- as.character(half$coefficients)
+      index <- mapped(half)
+      q <- length(ids)
+      gate <- half$gate
+      if (!q || length(index) != q || any(diag(half$map) <= 0) || any(half$map[row(half$map) != col(half$map)] != 0)) {
         fail("Coefficients with a prior variance from the budget have one design column and one positive multiplier each.")
       }
-      cells <- lapply(seq_len(q), function(i) {
+      lapply(seq_len(q), function(i) {
         own <- group$claim(ids[i], if (is.null(gate)) NULL else unname(model$gates[[gate]]))
         laplace <- own$law$distribution == "laplace"
         unit_variance <- if (laplace) list(0, 1 / sqrt(2)) else list(0, 1)
@@ -547,8 +560,12 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
             is.finite(own$law$lower) || is.finite(own$law$upper)) {
           fail(paste("Coordinate", ids[i], "needs a normal or Laplace prior with mean zero and variance one."))
         }
-        list(id = ids[i], at = own$at, column = index[i], sd = unit$map[i, i], unit = j, gate = gate, laplace = laplace)
+        list(id = ids[i], at = own$at, column = index[i], sd = half$map[i, i], unit = j, gate = gate, laplace = laplace, random = random)
       })
+    }
+    cells <- NULL
+    if (isTRUE(unit$kernel)) {
+      cells <- normal_cells(unit, FALSE)
       ids <- character()
       index <- integer()
       unit$map <- NULL
@@ -563,7 +580,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     # The coefficients of one term have separate variances and one gate.
     gate_at <- if (is.null(gate)) 0L else if (is.null(cells)) group$add(model$gates[[gate]]) else group$shared(model$gates[[gate]])
     gates <- if (is.character(unit$random)) unit$random else character()
-    if (random && !isTRUE(unit$random) && !isFALSE(unit$random) && !(length(gates) && all(gates %in% names(model$gates)))) {
+    if (!is.null(curve)) cells <- c(cells, normal_cells(curve, TRUE))
+    if (!is.null(unit$random) && !isTRUE(unit$random) && !isFALSE(unit$random) && !(length(gates) && all(gates %in% names(model$gates)))) {
       fail("Unknown gate of a random half.")
     }
     list(alpha = alpha[j], fixed = fixed, random = random, share = as.numeric(share),
