@@ -356,3 +356,32 @@ test_that("a smooth term has a share of the budget for the SD of its coefficient
   parts$units[[2L]]$map[1L, 2L] <- 1
   expect_error(bt_gaussian_sampler(case$model, budget = parts, sd = "sigma"), "one positive multiplier", class = "BayesTools_sampler_declaration_error")
 })
+
+test_that("a budget without any part has no gate of its total", {
+  design <- bt_design(~ x, data.frame(x = 1:5))
+  p <- bt_program()
+  bt_r2_budget(p, bt_r2(inclusion = 0, total_inclusion = .45), design, c(x = 0))
+  expect_length(p$events, 0L)
+})
+
+test_that("the joint sampler covers budgets whose terms are excluded", {
+  skip_if_not_installed("rjags")
+  # Without any gate, the last parts of the budget have no effect on the data.
+  set.seed(8)
+  d <- data.frame(x = stats::rnorm(40), z = stats::rnorm(40), v = stats::rnorm(40))
+  design <- bt_design(~ x + z + v, d)
+  y <- .5 * d$x + stats::rnorm(40)
+  # So do terms that only the concentrations name.
+  for (included in list(c(x = 1, z = 0, v = 0), c(x = 0, z = 0, v = 0), c(x = 1))) {
+    design <- bt_design(stats::reformulate(names(included)), d)
+    p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
+    budget <- bt_r2_budget(p, bt_r2(concentration = c(x = 1, z = 1, v = 1)), design, included)
+    p$primitive("intercept", prior("normal", list(0, 2)))
+    coefficients <- c(p$define("coefficient1"), unlist(lapply(names(included), function(term) bt_r2_coefficients(p, budget, term, "sigma"))))
+    model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls,
+                           gaussian = list(coefficients = coefficients, sd = "sigma", likelihood = bt_gaussian(design, y)))
+    expect_length(model$gates, 0L)
+    expect_same_posterior(model, bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budget), sd = "sigma",
+                                                     coefficients = stats::setNames(list(1), design$ids[1])))
+  }
+})

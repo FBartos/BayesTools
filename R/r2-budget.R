@@ -60,6 +60,11 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   absent <- setdiff(names(r2$concentration), units)
   named <- !is.null(names(r2$concentration))
   if (named && !all(units %in% names(r2$concentration))) .r2_stop("Name concentrations by every variance unit.")
+  # Such terms have one share. No part of the model depends on its split.
+  if (exact && length(absent) > 1L) {
+    r2$concentration <- c(r2$concentration[units], stats::setNames(sum(r2$concentration[absent]), absent[1L]))
+    absent <- absent[1L]
+  }
   if (!exact && !all(c(names(terms), absent) %in% design$terms)) .r2_unavailable("Terms absent from the formula require the exact term kernel.")
   units <- c(units, absent)
   if (!length(units)) .r2_stop("No terms remain for the variance budget.")
@@ -73,6 +78,8 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   leaves$empty <- leaves$unit %in% split & r2$share$distribution == "point" & ifelse(is.na(leaves$block), r2$share$lower == 0, r2$share$lower == 1)
   leaves$probability[leaves$empty] <- 0
   terms <- stats::setNames(leaves$probability[is.na(leaves$block)], names(terms))
+  # Without a part that can be included, the total has no effect and no gate.
+  if (all(leaves$probability == 0)) r2["total_inclusion"] <- list(NULL)
   gated <- leaves$probability > 0 & leaves$probability < 1
   redistribute <- identical(r2$gate_action, "redistribute") && any(leaves$probability < 1)
   columns <- lapply(stats::setNames(nm = names(terms)), function(unit) which(design$terms == unit))
@@ -244,9 +251,11 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
   smooth <- term %in% budget$smooths
   program$primitive(budget$leaves$id[leaf], if (budget$kernel == "laplace" && !smooth) prior("laplace", list(0, 1 / sqrt(2))) else prior("normal", list(0, 1)),
                     probability)
-  if (probability == 0) return(rep(program$define("0"), length(j)))
-  z <- budget$coordinates[[term]]
   amount <- budget$leaves$amount[leaf]
+  # The joint sampler of a budget needs an effect of each of its coordinates
+  # on the likelihood in the graph, also when their terms are excluded.
+  if (probability == 0) return(rep(program$define(paste("0 *", amount)), length(j)))
+  z <- budget$coordinates[[term]]
   scale <- .program_scalar(scale)
   basis <- budget$basis[[term]]
   if (smooth) {
