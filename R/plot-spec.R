@@ -67,8 +67,10 @@ bt_palette <- function(n, kind = c("categorical", "continuous", "model")) {
     scale       = if (!is.null(axis$scale)) as.character(axis$scale)[1L] else "linear",
     transform   = if (!is.null(axis$transform)) as.character(axis$transform)[1L] else "identity",
     reverse     = isTRUE(axis$reverse),
-    enclosing   = if (is.null(axis$enclosing)) TRUE else isTRUE(axis$enclosing),
-    range_frame = if (is.null(axis$range_frame)) TRUE else isTRUE(axis$range_frame),
+    enclosing      = if (is.null(axis$enclosing)) TRUE else isTRUE(axis$enclosing),
+    include_zero   = isTRUE(axis$include_zero),
+    include_bounds = if (!is.null(axis$include_bounds)) as.numeric(axis$include_bounds) else NULL,
+    range_frame    = if (is.null(axis$range_frame)) TRUE else isTRUE(axis$range_frame),
     categorical = isTRUE(axis$categorical),
     ratio       = if (!is.null(axis$ratio)) as.numeric(axis$ratio) else NULL
   )
@@ -169,6 +171,217 @@ as_bt_plot_spec.default <- function(x, ...) {
   out
 }
 
+# Filter declared poles to those visible inside x_vis with an active side entering x_vis.
+.bt_visible_poles <- function(poles, x_vis) {
+  if (is.null(poles) || !is.data.frame(poles) || !nrow(poles) ||
+      is.null(x_vis) || length(x_vis) != 2L || any(!is.finite(x_vis))) {
+    return(NULL)
+  }
+  x_vis <- sort(as.numeric(x_vis))
+  x_span <- diff(x_vis)
+  if (!is.finite(x_span) || x_span <= 0) return(NULL)
+  x_tol <- 1e-6 * max(1, x_span)
+  px <- as.numeric(poles$x)
+  ps <- if ("side" %in% names(poles)) as.character(poles$side) else rep("both", nrow(poles))
+  in_range <- is.finite(px) & px >= x_vis[1L] - x_tol & px <= x_vis[2L] + x_tol
+  enters <- ifelse(
+    ps == "right", px < x_vis[2L] - x_tol,
+    ifelse(ps == "left", px > x_vis[1L] + x_tol,
+           (px < x_vis[2L] - x_tol) | (px > x_vis[1L] + x_tol))
+  )
+  keep <- in_range & enters
+  if (!any(keep)) return(NULL)
+  out <- poles[keep, , drop = FALSE]
+  if (!"side" %in% names(out)) out$side <- "both"
+  out
+}
+
+# Anchor a curve to (px, Inf) on an active pole side when a finite evaluation grid
+# stopped just short of pole_cap so high explicit ylim still renders a clean Cue 4 fade.
+.bt_anchor_pole_curve <- function(sub_g, g_poles, pole_cap, x_vis) {
+  if (!nrow(sub_g) || is.null(g_poles) || !nrow(g_poles)) return(sub_g)
+  x_span <- diff(range(x_vis))
+  if (!is.finite(x_span) || x_span <= 0) return(sub_g)
+  near_tol <- 0.05 * x_span
+  grp <- as.character(sub_g$group[1L])
+  for (k in seq_len(nrow(g_poles))) {
+    px <- as.numeric(g_poles$x[k])
+    ps <- as.character(g_poles$side[k])
+    if (ps %in% c("right", "both")) {
+      r_idx <- which(is.finite(sub_g$x) & is.finite(sub_g$y) & sub_g$x >= px & sub_g$x <= px + near_tol)
+      if (length(r_idx)) {
+        r_near <- r_idx[which.min(sub_g$x[r_idx] - px)]
+        if (max(sub_g$y[r_idx]) <= pole_cap && sub_g$y[r_near] > 0 && sub_g$x[r_near] > px) {
+          ins <- data.frame(x = px, y = Inf, group = grp, stringsAsFactors = FALSE)
+          for (nm in setdiff(names(sub_g), names(ins))) ins[[nm]] <- sub_g[[nm]][r_near]
+          ins <- ins[names(sub_g)]
+          if (r_near == 1L) {
+            sub_g <- rbind(ins, sub_g)
+          } else {
+            sub_g <- rbind(sub_g[seq_len(r_near - 1L), , drop = FALSE], ins, sub_g[r_near:nrow(sub_g), , drop = FALSE])
+          }
+        }
+      }
+    }
+    if (ps %in% c("left", "both")) {
+      l_idx <- which(is.finite(sub_g$x) & is.finite(sub_g$y) & sub_g$x <= px & sub_g$x >= px - near_tol)
+      if (length(l_idx)) {
+        l_near <- l_idx[which.max(sub_g$x[l_idx])]
+        if (max(sub_g$y[l_idx]) <= pole_cap && sub_g$y[l_near] > 0 && sub_g$x[l_near] < px) {
+          ins <- data.frame(x = px, y = Inf, group = grp, stringsAsFactors = FALSE)
+          for (nm in setdiff(names(sub_g), names(ins))) ins[[nm]] <- sub_g[[nm]][l_near]
+          ins <- ins[names(sub_g)]
+          if (l_near == nrow(sub_g)) {
+            sub_g <- rbind(sub_g, ins)
+          } else {
+            sub_g <- rbind(sub_g[seq_len(l_near), , drop = FALSE], ins, sub_g[(l_near + 1L):nrow(sub_g), , drop = FALSE])
+          }
+        }
+      }
+    }
+  }
+  rownames(sub_g) <- NULL
+  sub_g
+}
+
+# Apply Cue 4 clipping to a single distribution line layer.
+# - Global cap_h (auto y-cap or numeric y_cap): clips all groups in the layer.
+# - Explicit user ylim with default y_cap = "auto" (cap_h = NULL, pole_cap = ylim[2]):
+#   keeps smooth non-pole groups solid while fading any group with a visible pole.
+.bt_clip_layer_cue4 <- function(draw_df, poles = NULL, x_vis = NULL, cap_h = NULL,
+                                pole_cap = NULL, y_floor = 0) {
+  if (is.null(draw_df) || !nrow(draw_df)) {
+    return(list(data = bt_clip_cue4(NULL, NULL), pole_capped = FALSE))
+  }
+  if (!"group" %in% names(draw_df)) draw_df$group <- "series"
+  if (!is.null(cap_h) && is.finite(cap_h) && cap_h > 0) {
+    return(list(data = bt_clip_cue4(draw_df, cap_h, y_floor = y_floor), pole_capped = FALSE))
+  }
+  vis_poles <- if (!is.null(pole_cap) && is.finite(pole_cap) && pole_cap > 0) {
+    .bt_visible_poles(poles, x_vis)
+  } else NULL
+  if (is.null(vis_poles) || !nrow(vis_poles)) {
+    return(list(data = bt_clip_cue4(draw_df, NULL), pole_capped = FALSE))
+  }
+  has_p_grp <- "group" %in% names(vis_poles)
+  groups <- unique(draw_df$group)
+  parts <- list()
+  seg_offset <- 0L
+  any_dotted <- FALSE
+  for (g in groups) {
+    sub_g <- draw_df[draw_df$group == g, , drop = FALSE]
+    g_poles <- if (has_p_grp) {
+      vis_poles[is.na(vis_poles$group) | vis_poles$group == g, , drop = FALSE]
+    } else {
+      vis_poles
+    }
+    if (nrow(g_poles)) {
+      sub_a <- .bt_anchor_pole_curve(sub_g, g_poles, pole_cap, x_vis)
+      cg <- bt_clip_cue4(sub_a, pole_cap, y_floor = y_floor)
+      if (any(cg$cue == "dotted")) any_dotted <- TRUE
+    } else {
+      cg <- bt_clip_cue4(sub_g, NULL)
+    }
+    if (nrow(cg)) {
+      cg$segment_id <- as.integer(cg$segment_id) + seg_offset
+      seg_offset <- max(cg$segment_id)
+      parts[[length(parts) + 1L]] <- cg
+    }
+  }
+  out <- if (length(parts)) {
+    res <- do.call(rbind, parts)
+    rownames(res) <- NULL
+    res
+  } else {
+    bt_clip_cue4(NULL, NULL)
+  }
+  list(data = out, pole_capped = any_dotted)
+}
+
+# Compute light support-boundary guides (P3) strictly for visible one-sided poles
+# located at a finite endpoint of that curve's own continuous support.
+# Interior poles (e.g. two-sided ordered-factor poles or interior mixture poles)
+# and boundaries outside the explicit x-window receive no guide.
+.bt_boundary_guides <- function(layers, x_vis, y_lim, cap_height = NULL, y_cap_disabled = FALSE,
+                                fallback_support = c(-Inf, Inf)) {
+  empty <- data.frame(x = numeric(0), ymin = numeric(0), ymax = numeric(0),
+                      side = character(0), stringsAsFactors = FALSE)
+  if (isTRUE(y_cap_disabled) || is.null(x_vis) || length(x_vis) != 2L || any(!is.finite(x_vis)) ||
+      is.null(y_lim) || length(y_lim) != 2L || any(!is.finite(y_lim))) {
+    return(empty)
+  }
+  x_vis <- sort(as.numeric(x_vis))
+  y_lim <- sort(as.numeric(y_lim))
+  y_lo <- max(0, y_lim[1L])
+  y_hi <- if (!is.null(cap_height) && is.finite(cap_height) && cap_height > y_lo) {
+    min(y_lim[2L], cap_height)
+  } else {
+    y_lim[2L]
+  }
+  if (!is.finite(y_hi) || y_hi <= y_lo) return(empty)
+
+  rows <- list()
+  for (lay in layers) {
+    if (!identical(lay$type, "line")) next
+    poles <- lay$poles
+    cd <- lay$clipped_data
+    if (is.null(poles) || !is.data.frame(poles) || !nrow(poles) ||
+        is.null(cd) || !is.data.frame(cd) || !nrow(cd)) next
+    sup_l <- if (!is.null(lay$support) && length(lay$support) == 2L) as.numeric(lay$support) else fallback_support
+    has_p_grp <- "group" %in% names(poles)
+    groups <- unique(cd$group)
+    for (g in groups) {
+      sub_cd <- cd[cd$group == g, , drop = FALSE]
+      if (!any(sub_cd$cue == "dotted")) next
+      g_poles <- if (has_p_grp) {
+        poles[is.na(poles$group) | poles$group == g, , drop = FALSE]
+      } else {
+        poles
+      }
+      if (!nrow(g_poles)) next
+      for (k in seq_len(nrow(g_poles))) {
+        px <- as.numeric(g_poles$x[k])
+        ps <- if ("side" %in% names(g_poles)) as.character(g_poles$side[k]) else "both"
+        if (!is.finite(px)) next
+        tol_lo <- 1e-9 * max(1, abs(sup_l[1L]))
+        tol_hi <- 1e-9 * max(1, abs(sup_l[2L]))
+        lower_pole <- identical(ps, "right") && is.finite(sup_l[1L]) && abs(px - sup_l[1L]) <= tol_lo
+        upper_pole <- identical(ps, "left")  && is.finite(sup_l[2L]) && abs(px - sup_l[2L]) <= tol_hi
+        if (!lower_pole && !upper_pole) next
+        # Strict visibility inside mathematical x_vis (never draw outside explicit xlim)
+        visible <- if (lower_pole) {
+          x_vis[1L] <= px && px < x_vis[2L]
+        } else {
+          x_vis[1L] < px && px <= x_vis[2L]
+        }
+        if (!visible) next
+        rows[[length(rows) + 1L]] <- data.frame(
+          x = px, ymin = y_lo, ymax = y_hi, side = ps, stringsAsFactors = FALSE
+        )
+      }
+    }
+  }
+  if (!length(rows)) return(empty)
+  out <- do.call(rbind, rows)
+  # Deduplicate coincident guides within the panel
+  x_tol <- 1e-9 * max(1, diff(x_vis))
+  keep <- rep(TRUE, nrow(out))
+  if (nrow(out) > 1L) {
+    for (i in 2:nrow(out)) {
+      dup <- which(keep[seq_len(i - 1L)] & abs(out$x[seq_len(i - 1L)] - out$x[i]) <= x_tol)
+      if (length(dup)) {
+        d0 <- dup[1L]
+        out$ymin[d0] <- min(out$ymin[d0], out$ymin[i])
+        out$ymax[d0] <- max(out$ymax[d0], out$ymax[i])
+        keep[i] <- FALSE
+      }
+    }
+  }
+  out <- out[keep, , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
 # Collect layer extents for layout resolution
 .bt_layer_x_extent <- function(layer, coverage = NULL, tail_iqr = 4) {
   d <- layer$data
@@ -207,7 +420,7 @@ as_bt_plot_spec.default <- function(x, ...) {
         return(c(max(data_rng[1L], win[1L]), min(data_rng[2L], win[2L])))
       }
     }
-    if (!is.null(layer$quantiles) && length(layer$quantiles) == 5L && all(is.finite(layer$quantiles))) {
+    if (!is.null(layer$quantiles) && length(layer$quantiles) == 5L && all(is.finite(layer$quantiles[2:4]))) {
       win <- .bt_half_iqr_window(as.numeric(layer$quantiles), support = sup, tail_iqr = tail_iqr)
       # Never widen display beyond the evaluated curve extent into empty space
       return(c(max(data_rng[1L], win[1L]), min(data_rng[2L], win[2L])))
@@ -244,7 +457,7 @@ as_bt_plot_spec.default <- function(x, ...) {
 
 bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
                               y_cap = "auto", coverage = NULL, tail_iqr = 4,
-                              x_range = c("posterior", "union"), legend = NULL) {
+                              x_range = c("union", "posterior"), legend = NULL) {
   spec <- as_bt_plot_spec(spec)
   x_range <- match.arg(x_range)
   if (!is.null(coverage)) .bt_validate_range_controls(coverage, tail_iqr)
@@ -284,7 +497,8 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
   } else if (isTRUE(x_ax$explicit) && !is.null(x_ax$limits)) {
     x_window <- sort(as.numeric(x_ax$limits))
   } else if (is_dist) {
-    # Posterior-anchored x-range by default, ALWAYS unioned with ALL spike/atom locations
+    # Union of IQR-capped prior and posterior windows by default ("posterior"
+    # remains explicit opt-in), ALWAYS unioned with ALL spike/atom locations
     # (so prior point-null spikes at 0 are never dropped off-window).
     roles <- vapply(layers, function(l) if (!is.null(l$role)) l$role else "primary", character(1))
     has_post <- any(roles == "posterior")
@@ -342,20 +556,14 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
       x_ax$labels <- full_l
       if (is.null(x_ax$limits)) x_ax$limits <- x_window
     }
-  } else if (user_xlim) {
-    # User explicitly pinned xlim: keep exact user limits and compute nice interior/boundary ticks
-    x_pretty <- bt_pretty_axes(x_window, support = c(-Inf, Inf))
-    x_ticks <- x_pretty$ticks[x_pretty$ticks >= x_window[1L] - 1e-9 * diff(x_window) &
-                                x_pretty$ticks <= x_window[2L] + 1e-9 * diff(x_window)]
-    if (length(x_ticks) < 2L) x_ticks <- pretty(x_window)
-    x_ticks <- x_ticks[x_ticks >= x_window[1L] - 1e-9 * diff(x_window) &
-                         x_ticks <= x_window[2L] + 1e-9 * diff(x_window)]
-    if (length(x_ticks) < 2L) x_ticks <- x_window
-    x_ax$ticks <- as.numeric(x_ticks)
-    x_ax$labels <- .bt_format_ticks(x_ax$ticks)
+  } else if (user_xlim || isTRUE(x_ax$explicit)) {
+    # User explicitly pinned xlim: keep exact user limits and compute nice interior ticks
+    x_pretty <- bt_pretty_axes(x_window, support = c(-Inf, Inf), enclose = FALSE)
+    x_ax$ticks <- x_pretty$ticks
+    x_ax$labels <- x_pretty$labels
     x_ax$limits <- x_window
   } else {
-    x_pretty <- bt_pretty_axes(x_window, support = x_sup)
+    x_pretty <- bt_pretty_axes(x_window, support = x_sup, include_zero = isTRUE(x_ax$include_zero))
     x_ax$ticks <- x_pretty$ticks
     x_ax$labels <- x_pretty$labels
     x_ax$limits <- x_pretty$limits
@@ -366,6 +574,7 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
   x_vis <- range(x_ax$limits)
   all_curves <- list()
   all_poles <- list()
+  central_x <- list()
   for (idx in seq_along(layers)) {
     lay <- layers[[idx]]
     if (identical(lay$type, "line") && is_dist && !is.null(lay$data) && nrow(lay$data)) {
@@ -387,17 +596,20 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
       } else {
         draw_df <- raw_df
       }
+      draw_df <- .bt_clip_curve_x(draw_df, x_vis)
       layers[[idx]]$draw_data <- draw_df
-      # Filter to visible x-range for y-range and y-cap resolution
-      pad <- 1e-6 * max(1, diff(x_vis))
-      vis <- draw_df[is.na(draw_df$x) | (draw_df$x >= x_vis[1L] - pad & draw_df$x <= x_vis[2L] + pad), , drop = FALSE]
+      vis <- draw_df
       if (nrow(vis)) {
         vis$group <- paste0("L", idx, "::", vis$group)
         all_curves[[length(all_curves) + 1L]] <- vis[, c("x", "y", "group"), drop = FALSE]
+        if (!is.null(lay$quantiles) && length(lay$quantiles) == 5L && all(is.finite(lay$quantiles[c(2L, 4L)]))) {
+          central_x[[vis$group[1L]]] <- as.numeric(lay$quantiles[c(2L, 4L)])
+        }
       }
       if (!is.null(lay$poles) && is.data.frame(lay$poles) && nrow(lay$poles)) {
         p_df <- lay$poles
-        p_df$group <- paste0("L", idx, "::", unique(draw_df$group)[1L])
+        p_grp <- if ("group" %in% names(p_df) && !anyNA(p_df$group)) p_df$group else unique(draw_df$group)[1L]
+        p_df$group <- paste0("L", idx, "::", p_grp)
         all_poles[[length(all_poles) + 1L]] <- p_df
       }
     }
@@ -420,14 +632,20 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
     if (!is.numeric(lim_use) || length(lim_use) != 2L || any(!is.finite(lim_use)) || lim_use[1L] >= lim_use[2L]) {
       .bt_plot_error("Supply increasing finite probability limits.", "BayesTools_plot_input")
     }
-    y_pretty <- bt_pretty_axes(lim_use, support = c(0, 1))
+    y_pretty <- bt_pretty_axes(lim_use, support = c(0, 1), enclose = !(user_ylim || !is.null(ylim2)))
     y_ax$ticks <- y_pretty$ticks
     y_ax$labels <- y_pretty$labels
     y_ax$limits <- if (user_ylim || !is.null(ylim2)) lim_use else y_pretty$limits
+    if (user_ylim || !is.null(ylim2)) y_ax$explicit <- TRUE
     spec$axes$y2 <- NULL
+    x_tol <- 1e-9 * max(1, diff(x_vis))
     for (idx in spike_idx) {
-      layers[[idx]]$draw_data <- layers[[idx]]$data
-      layers[[idx]]$draw_data$y <- layers[[idx]]$draw_data$mass
+      d <- layers[[idx]]$data
+      if (!is.null(d) && nrow(d) && "x" %in% names(d)) {
+        d <- d[is.finite(d$x) & d$x >= x_vis[1L] - x_tol & d$x <= x_vis[2L] + x_tol, , drop = FALSE]
+      }
+      d$y <- d$mass
+      layers[[idx]]$draw_data <- d
     }
   } else if (is_dist) {
     raw_ymax <- if (!is.null(combined_curves) && any(is.finite(combined_curves$y))) {
@@ -439,20 +657,20 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
       if (!is.numeric(ylim) || length(ylim) != 2L || any(!is.finite(ylim)) || ylim[1L] >= ylim[2L]) {
         .bt_plot_error("Supply two increasing finite values for 'ylim'.", "BayesTools_plot_input")
       }
-      y_pretty <- bt_pretty_axes(ylim, support = c(-Inf, Inf))
-      y_ticks <- y_pretty$ticks[y_pretty$ticks >= ylim[1L] - 1e-9 * diff(ylim) &
-                                  y_pretty$ticks <= ylim[2L] + 1e-9 * diff(ylim)]
-      if (length(y_ticks) < 2L) y_ticks <- ylim
-      y_ax$ticks <- as.numeric(y_ticks)
-      y_ax$labels <- .bt_format_ticks(y_ax$ticks)
+      y_pretty <- bt_pretty_axes(ylim, support = c(-Inf, Inf), enclose = FALSE)
+      y_ax$ticks <- y_pretty$ticks
+      y_ax$labels <- y_pretty$labels
       y_ax$limits <- as.numeric(ylim)
-      if (!isFALSE(y_cap) && is.finite(raw_ymax) && raw_ymax > ylim[2L]) {
+      y_ax$explicit <- TRUE
+      if (is.numeric(y_cap) && length(y_cap) == 1L && is.finite(y_cap) &&
+          is.finite(raw_ymax) && raw_ymax > min(ylim[2L], y_cap)) {
         clip_info$y_capped <- TRUE
-        clip_info$cap_height <- ylim[2L]
-        clip_info$reason <- "ylim"
+        clip_info$cap_height <- min(ylim[2L], y_cap)
+        clip_info$reason <- "user_cap"
       }
     } else {
-      cap <- bt_resolve_ycap(combined_curves, poles = combined_poles, y_cap = y_cap, x_limits = x_vis)
+      cap <- bt_resolve_ycap(combined_curves, poles = combined_poles, y_cap = y_cap,
+                             x_limits = x_vis, central_x = if (length(central_x)) central_x else NULL)
       if (isTRUE(cap$capped)) {
         y_pretty <- bt_pretty_axes(c(0, cap$cap_height), support = c(0, Inf), include_zero = TRUE)
         final_cap <- max(y_pretty$ticks)
@@ -477,13 +695,32 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
       }
     }
 
-    # Apply Cue 4 pre-splitting to every distribution line layer
+    # Apply Cue 4 pre-splitting unconditionally so re-resolving outside support
+    # clears any stale clipped_data from an earlier layout pass.
+    # Under explicit user ylim with default y_cap = "auto", keep smooth curves
+    # solid while still fading genuine visible poles that diverge past ylim[2].
     cap_h <- if (isTRUE(clip_info$y_capped)) clip_info$cap_height else NULL
+    pole_ylim_cap <- if (user_ylim && identical(y_cap, "auto") && y_ax$limits[2L] > 0) y_ax$limits[2L] else NULL
+    y_floor_use <- y_ax$limits[1L]
+    any_pole_ylim <- FALSE
     for (idx in line_idx) {
       draw_df <- layers[[idx]]$draw_data
-      if (!is.null(draw_df) && nrow(draw_df)) {
-        layers[[idx]]$clipped_data <- bt_clip_cue4(draw_df, cap_h)
-      }
+      res_clip <- .bt_clip_layer_cue4(
+        draw_df,
+        poles = layers[[idx]]$poles,
+        x_vis = x_vis,
+        cap_h = cap_h,
+        pole_cap = pole_ylim_cap,
+        y_floor = y_floor_use
+      )
+      layers[[idx]]$clipped_data <- res_clip$data
+      if (isTRUE(res_clip$pole_capped)) any_pole_ylim <- TRUE
+    }
+    if (any_pole_ylim && !isTRUE(clip_info$y_capped)) {
+      clip_info$y_capped <- TRUE
+      clip_info$cap_height <- pole_ylim_cap
+      clip_info$reason <- "pole_ylim"
+      clip_info$pole_only <- TRUE
     }
   } else {
     # Non-distribution plots (band, series, scatter, interval, etc.)
@@ -491,20 +728,18 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
       y_window <- as.numeric(ylim)
       y_ax$reverse <- y_window[1L] > y_window[2L]
       y_rng <- sort(y_window)
-      y_pretty <- bt_pretty_axes(y_rng, support = c(-Inf, Inf))
-      y_ticks <- y_pretty$ticks[y_pretty$ticks >= y_rng[1L] - 1e-9 * diff(y_rng) &
-                                  y_pretty$ticks <= y_rng[2L] + 1e-9 * diff(y_rng)]
-      if (length(y_ticks) < 2L) y_ticks <- y_rng
-      y_ax$ticks <- as.numeric(y_ticks)
-      y_ax$labels <- .bt_format_ticks(y_ax$ticks)
+      y_pretty <- bt_pretty_axes(y_rng, support = c(-Inf, Inf), enclose = FALSE)
+      y_ax$ticks <- y_pretty$ticks
+      y_ax$labels <- y_pretty$labels
       y_ax$limits <- y_rng
+      y_ax$explicit <- TRUE
     } else if (isTRUE(y_ax$explicit) && !is.null(y_ax$limits)) {
       y_rng <- sort(as.numeric(y_ax$limits))
       if (is.null(y_ax$ticks)) {
-        y_pretty <- bt_pretty_axes(y_rng, support = y_sup)
+        y_pretty <- bt_pretty_axes(y_rng, support = y_sup, enclose = FALSE)
         y_ax$ticks <- y_pretty$ticks
         y_ax$labels <- y_pretty$labels
-        y_ax$limits <- y_pretty$limits
+        y_ax$limits <- y_rng
       }
     } else {
       y_layers <- if (identical(spec$metadata$y_anchor, "primary")) {
@@ -514,6 +749,9 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
         layers
       }
       ys <- unlist(lapply(y_layers, .bt_layer_y_extent, x_limits = x_vis), use.names = FALSE)
+      if (!is.null(y_ax$include_bounds) && length(y_ax$include_bounds) >= 2L) {
+        ys <- c(ys, y_ax$include_bounds[is.finite(y_ax$include_bounds)])
+      }
       ys <- ys[is.finite(ys)]
       y_rng <- if (length(ys)) range(ys) else c(0, 1)
       y_pretty <- bt_pretty_axes(y_rng, support = y_sup,
@@ -527,46 +765,83 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
       if (!is.null(d) && nrow(d)) {
         if (!"group" %in% names(d)) d$group <- if (!is.null(layers[[idx]]$group)) layers[[idx]]$group else paste0("layer_", idx)
         layers[[idx]]$clipped_data <- bt_clip_cue4(d, NULL)
+      } else {
+        layers[[idx]]$clipped_data <- bt_clip_cue4(NULL, NULL)
       }
     }
   }
 
-  # 4. Resolve secondary probability axis AFTER primary y ticks are finalized
+  # 4. Resolve secondary probability axis AFTER primary y ticks are finalized.
+  # Unless ylim2 is explicitly pinned (e.g. ylim2 = c(0, 1)), scale the right
+  # probability axis to enclose the highest visible spike mass and position that
+  # spike ~10% above the highest displayed density (so infinite point-mass spikes
+  # visibly clear the continuous curve).
   y2_ax <- spec$axes$y2
   if (dual) {
     if (is.null(y2_ax)) y2_ax <- .bt_axis_defaults(NULL, default_title = "Probability", default_support = c(0, 1))
+    y_top <- max(y_ax$ticks, y_ax$limits[2L])
+    x_tol <- 1e-9 * max(1, diff(x_vis))
+    vis_spikes <- lapply(spike_idx, function(idx) {
+      d <- layers[[idx]]$data
+      if (!is.null(d) && nrow(d) && "x" %in% names(d)) {
+        d <- d[is.finite(d$x) & d$x >= x_vis[1L] - x_tol & d$x <= x_vis[2L] + x_tol, , drop = FALSE]
+      }
+      d
+    })
     if (!is.null(ylim2)) {
       if (!is.numeric(ylim2) || length(ylim2) != 2L || any(!is.finite(ylim2)) || ylim2[1L] >= ylim2[2L]) {
         .bt_plot_error("Supply increasing finite limits for 'ylim2'.", "BayesTools_plot_input")
       }
-      y2_pretty <- bt_pretty_axes(ylim2, support = c(0, 1))
-      y2_ax$ticks <- y2_pretty$ticks[y2_pretty$ticks >= ylim2[1L] - 1e-9 & y2_pretty$ticks <= ylim2[2L] + 1e-9]
-      if (length(y2_ax$ticks) < 2L) y2_ax$ticks <- as.numeric(ylim2)
+      n_y <- length(y_ax$ticks)
+      if (abs(ylim2[1L]) < 1e-9 && abs(ylim2[2L] - 1) < 1e-9 &&
+          n_y >= 2L && n_y %in% c(2L, 3L, 5L, 6L, 9L, 11L) &&
+          abs(y_ax$limits[1L]) < 1e-9 && abs(max(y_ax$ticks) - y_ax$limits[2L]) < 1e-9) {
+        y2_ax$ticks <- as.numeric(seq(0, 1, length.out = n_y))
+      } else {
+        y2_pretty <- bt_pretty_axes(ylim2, support = c(0, 1), enclose = FALSE)
+        y2_ax$ticks <- y2_pretty$ticks
+      }
       y2_ax$labels <- .bt_format_ticks(y2_ax$ticks)
       y2_ax$limits <- as.numeric(ylim2)
+      y2_ax$explicit <- TRUE
+      p_top <- max(y2_ax$ticks, y2_ax$limits[2L])
+      ratio <- if (is.finite(y_top) && is.finite(p_top) && p_top > 0) y_top / p_top else 1
     } else {
-      # Align right-axis ticks 1:1 with left-axis ticks when primary has a clean interval count
-      n_y <- length(y_ax$ticks)
-      if (n_y >= 2L && n_y %in% c(2L, 3L, 5L, 6L, 9L, 11L) &&
-          abs(y_ax$limits[1L]) < 1e-9 && abs(max(y_ax$ticks) - y_ax$limits[2L]) < 1e-9) {
-        y2_ticks <- seq(0, 1, length.out = n_y)
-        y2_ax$ticks <- as.numeric(y2_ticks)
-        y2_ax$labels <- .bt_format_ticks(y2_ax$ticks)
-        y2_ax$limits <- c(0, 1)
+      spike_masses <- unlist(lapply(vis_spikes, function(d) as.numeric(d$mass)), use.names = FALSE)
+      spike_masses <- spike_masses[is.finite(spike_masses) & spike_masses > 0]
+      p_max <- if (length(spike_masses)) max(spike_masses) else 0
+      d_vis <- if (isTRUE(clip_info$y_capped) && is.finite(clip_info$cap_height)) {
+        clip_info$cap_height
+      } else if (is.finite(raw_ymax) && raw_ymax > 0) {
+        min(raw_ymax, y_top)
+      } else {
+        y_top
+      }
+      if (p_max > 0) {
+        y2_pretty <- bt_pretty_axes(c(0, p_max), support = c(0, 1), include_zero = TRUE)
+        y2_ax$ticks <- y2_pretty$ticks
+        y2_ax$labels <- y2_pretty$labels
+        y2_ax$limits <- y2_pretty$limits
+        p_top <- max(y2_ax$ticks, y2_ax$limits[2L])
+        # When ylim was explicitly pinned by the user, map [0, p_top] strictly
+        # inside [0, y_top] so explicit ylim is never expanded past the user's cap.
+        ratio <- if (user_ylim) {
+          if (is.finite(y_top) && is.finite(p_top) && p_top > 0) y_top / p_top else 1
+        } else {
+          max(1.10 * d_vis / p_max, 1.10 * y_top / p_top)
+        }
       } else {
         y2_pretty <- bt_pretty_axes(c(0, 1), support = c(0, 1), include_zero = TRUE)
         y2_ax$ticks <- y2_pretty$ticks
         y2_ax$labels <- y2_pretty$labels
         y2_ax$limits <- y2_pretty$limits
+        ratio <- if (is.finite(y_top) && y_top > 0) y_top else 1
       }
     }
-    # Align right-axis top exactly with left-axis top tick so range frames match 1:1
-    y_top <- max(y_ax$ticks, y_ax$limits[2L])
-    p_top <- max(y2_ax$ticks, y2_ax$limits[2L])
-    ratio <- if (is.finite(y_top) && is.finite(p_top) && p_top > 0) y_top / p_top else 1
     y2_ax$ratio <- ratio
-    for (idx in spike_idx) {
-      d <- layers[[idx]]$data
+    for (k in seq_along(spike_idx)) {
+      idx <- spike_idx[k]
+      d <- vis_spikes[[k]]
       d$y <- d$mass * ratio
       layers[[idx]]$draw_data <- d
     }
@@ -623,6 +898,19 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
   }
 
   spec$layers <- layers
+  spec$guides <- if (is_dist) {
+    .bt_boundary_guides(
+      layers = layers,
+      x_vis = x_vis,
+      y_lim = y_ax$limits,
+      cap_height = if (isTRUE(clip_info$y_capped)) clip_info$cap_height else NULL,
+      y_cap_disabled = isFALSE(y_cap) || identical(y_cap, "none"),
+      fallback_support = x_sup
+    )
+  } else {
+    data.frame(x = numeric(0), ymin = numeric(0), ymax = numeric(0),
+               side = character(0), stringsAsFactors = FALSE)
+  }
   spec$axes <- list(x = x_ax, y = y_ax, y2 = y2_ax)
   spec$clipping <- clip_info
   spec$legend <- leg

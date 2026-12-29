@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9002
+# BayesTools 1.0.0.9007
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
@@ -57,3 +57,6 @@
 - Declare scalar mixtures, inclusion probabilities and explained-variance budgets.
 - Use frequency-weighted design moments and summarize weighted sample populations.
 - Prepare and render domain plots through a shared declarative plotting core (`bt_plot_spec()`, `bt_pretty_axes()`, `combine_plots()`, `bt_plot_collection()`, `theme_bayestools()`, and `bt_law_info()`).
+- Build summary tables with typed columns, footnotes and `as.data.frame()` methods using `bt_table()` and `bt_table_set()`, and print them alike in all packages.
+- Print Bayes factors with digits that suit their size, and those below one as `1/x`, with `bt_format_bf()`.
+- Name the levels and interactions of factors, as in `f[dif: b]`, and find a coefficient by its name with `bt_term_cells()` and `bt_resolve_cell()`.
