@@ -20,6 +20,17 @@ bt_mixture <- function(laws) {
                  upper=max(vapply(laws,function(x) x$upper,0))), class=c("bt_mixture","bt_law"))
 }
 
+# A mixture with a point at zero states the inclusion of its other components.
+bt_spike_gate <- function(law) {
+  if (!inherits(law, "bt_mixture")) return(law)
+  zero <- vapply(law$laws, function(x) x$distribution == "point" && x$lower == 0, NA)
+  if (!any(zero) || all(zero)) return(law)
+  active <- law$laws[!zero]
+  active <- if (length(active) > 1L) bt_mixture(active) else active[[1L]]
+  attr(active, "multiply_by") <- attr(law, "multiply_by", exact = TRUE)
+  bt_gate(active, sum(law$raw_weights[!zero]) / sum(law$raw_weights))
+}
+
 .mixture_code <- function(law, node, key) {
   choice <- paste0(key,"Choice")
   branches <- paste0(key,"Value",seq_along(law$laws))

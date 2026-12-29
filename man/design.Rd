@@ -4,6 +4,7 @@
 \alias{bt_grid}
 \alias{bt_basis}
 \alias{bt_original_design}
+\alias{bt_reference_zero}
 \alias{bt_formula_axes}
 \alias{bt_expand_smooths}
 \alias{bt_match_terms}
@@ -30,6 +31,8 @@ bt_grid(design, term)
 bt_basis(design)
 
 bt_original_design(design, data)
+
+bt_reference_zero(design)
 
 bt_formula_axes(formula, data = NULL, columns = names(data))
 bt_expand_smooths(formula)
@@ -118,7 +121,10 @@ as a mixed model. Its columns are not standardized. A formula can also have one 
 every \code{s()} in a formula.
 
 The design uses declared contrasts throughout. Omitting an intercept or a
-main effect leaves the coding of a factor unchanged. The mean-difference
+main effect leaves the coding of a factor unchanged. With treatment coding
+this fixes a coefficient of the reference level at zero. For example,
+\code{~ f + f:x} has no slope of \code{x} for the first level of \code{f}.
+\code{bt_reference_zero()} lists these coefficients. The mean-difference
 coding divides an orthonormal Helmert basis by \eqn{\sqrt{1-1/k}} for
 \eqn{k} levels, giving unit row norms. The first and second levels of a
 binary factor have codes \eqn{-1} and \eqn{1}. Treatment coding uses the

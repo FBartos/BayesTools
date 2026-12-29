@@ -23,7 +23,8 @@
 - Estimate the posterior density of the shape of negative binomial and Student-t likelihoods using `bt_shape_ordinate()`.
 - Look up which moments of a prior law are finite using `bt_tail_index()`.
 - Sample coefficients, their inclusion, prior scales and R-squared budgets of these models jointly with `bt_gaussian_sampler()`.
-- Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors with `prior_g()`.
+- Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors, in units of the residual SD, with `prior_g()`.
+- List the reference-level coefficients that a formula fixes at zero with `bt_reference_zero()`.
 - Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `bt_r2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
 - Let the included terms of a `bt_r2()` budget divide the whole R-squared with `gate_action = "redistribute"`, as in a model without the excluded terms.
 - Use penalized splines `s(x)` of mgcv in formulas, as a linear and a smooth term, in `bt_design()`. Both divide the share of one term of a `bt_r2()` budget.
