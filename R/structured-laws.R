@@ -111,7 +111,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
   if (law$distribution == "flat") return(TRUE)
   if (two_levels) return(.symmetric_law(law))
   if (law$distribution == "point") return(law$lower == 0)
-  (law$distribution == "flat" || law$distribution == "normal" && law$parameters[[1L]] == 0) && law$lower == -Inf && law$upper == Inf
+  law$distribution == "normal" && law$parameters[[1L]] == 0 && law$lower == -Inf && law$upper == Inf
 }
 
 # A mixture is also symmetric when its components are mirror images.
