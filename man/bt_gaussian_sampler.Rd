@@ -115,7 +115,7 @@ does not reproduce the coefficients and loadings of the model stops the fit.
 d <- data.frame(x = rnorm(30), z = rnorm(30))
 design <- bt_design(~ x + z, d)
 model <- bt_regression(design, character(), list(),
-  list(intercept = prior("normal", list(0, 2)), slopes = prior_g()),
+  list(intercept = prior("normal", list(0, 2)), slopes = prior_g(sigma = 1)),
   nulls = list(x = prior("point", list(0)), z = prior("point", list(0))),
   gaussian = list(likelihood = bt_gaussian(design, d$x + rnorm(30)), sd = "1"))
 joint <- bt_gaussian_sampler(model)

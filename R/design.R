@@ -531,6 +531,29 @@ bt_basis <- function(design) {
   map
 }
 
+# The declared coding keeps the contrasts of a term when a lower-order term is
+# omitted, which fixes a coefficient of the reference level at zero.
+bt_reference_zero <- function(design) {
+
+  .design_check(design)
+  empty <- data.frame(term = character(), factor = character(), reference = character(), omitted = character())
+  # R's coding does not leave out a level.
+  if (design$coding == "R") return(empty)
+  labels <- unique(design$terms)
+  axes <- lapply(strsplit(labels, ":", fixed = TRUE), sort)
+  axes[labels == "intercept"] <- list(character())
+  cases <- lapply(which(labels != "intercept"), function(j) {
+    coding <- design$term_contrast[[labels[j]]]
+    do.call(rbind, lapply(names(coding)[coding == "treatment"], function(v) {
+      lower <- setdiff(axes[[j]], v)
+      if (any(vapply(axes, identical, logical(1), lower))) return(NULL)
+      data.frame(term = labels[j], factor = v, reference = design$levels[[v]][1L],
+                 omitted = if (length(lower)) paste(lower, collapse = ":") else "intercept")
+    }))
+  })
+  rbind(empty, do.call(rbind, cases))
+}
+
 # Centering an interaction shifts the coefficients of its lower-order terms.
 # The design in original units has columns for those that the formula omits, so
 # that the map keeps the linear predictor. The fitted model is unchanged.
