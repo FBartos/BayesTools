@@ -558,15 +558,16 @@ struct Kernel final : jags::Sampler {
     if ((spread >= 0 || slope >= 0) && !scratch.verified) {
       verify_gaussian(refresh_base(x), gates, x, static_cast<std::size_t>(last), chain);
       // Also at other values with all indicators on and off, because zeros
-      // and closed gates hide a wrong declaration
+      // and closed gates hide a wrong declaration. Steps of odd length avoid
+      // values at which different models agree, such as the center of the data.
       Vec at = x;
-      for (std::size_t j = 0; j < p; ++j) at[j] += gp.sd[j] * (0.5 + 0.5 * (j + 1.0) / p);
+      for (std::size_t j = 0; j < p; ++j) at[j] += gp.sd[j] * (0.3819 + 0.3517 * (j + 1.0) / p);
       for (int j : {spread, slope}) {
         if (j < 0) continue;
         double low = -inf, high = inf;
         entries[j].node->support(&low, &high, 1, chain);
-        const double step = entries[j].scale;
-        at[j] = x[j] + step < high ? x[j] + step : x[j] - step > low ? x[j] - step : .5 * (x[j] + (x[j] - low > high - x[j] ? low : high));
+        const double step = 0.6137 * entries[j].scale;
+        at[j] = x[j] + step < high ? x[j] + step : x[j] - step > low ? x[j] - step : x[j] + 0.4271 * ((x[j] - low > high - x[j] ? low : high) - x[j]);
       }
       for (int state : {1, 0}) {
         for (int j = static_cast<int>(p); j < last; ++j) if (entries[j].role == SamplerRole::kIndicator) at[j] = state;
