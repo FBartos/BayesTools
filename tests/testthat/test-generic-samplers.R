@@ -264,6 +264,26 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
     expect_error(bt_fit(known, chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L, inits = list(slope = start)),
                  "declared Gaussian likelihood differs")
   }
+
+  # Indicators and zeros do not hide a forgotten indicator of b or a null of tau other than zero
+  fit_gated <- function(group, null, start) {
+    model <- bt_model("model { for (i in 1:8) { mean[i] <- X[i, 1] * b; prec[i] <- 1 / (v[i] + pow(tau, 2)); y[i] ~ dnorm(mean[i], prec[i]) } }",
+      list(y = y, X = X, v = v), list(b = prior("normal", list(.1, .5)), tau = prior("normal", list(0, .5), list(0, Inf))),
+      nulls = list(b = prior("point", list(0)), tau = prior("point", list(null))))
+    own <- lapply(model$sites, function(site) {
+      site$role <- if (is.null(site$law)) "indicator" else if (site$id == "tau") "scale" else "intercept"
+      site$scale <- .5
+      site
+    })
+    own <- bt_sampler_program(model, list(list(method = "GaussianJoint", nodes = c("bton1", "btgate1", "btgate2", "bton2"))), own,
+      gaussian = utils::modifyList(gaussian, list(nodes = "bton1", slope = NULL, group = group, inclusion = rep(.5, group))))
+    bt_fit(own, chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L, inits = list(bton1 = 0, btgate1 = start, btgate2 = start, bton2 = 0))
+  }
+  for (start in 0:1) {
+    expect_no_error(suppressWarnings(fit_gated(1L, 0, start)))
+    expect_error(fit_gated(0L, 0, start), "declared Gaussian likelihood differs")
+    expect_error(fit_gated(1L, .25, start), "declared Gaussian likelihood differs")
+  }
 })
 
 # Labels 2 to 5 add a share, a positive slope, minus a negative one, and a simplex
