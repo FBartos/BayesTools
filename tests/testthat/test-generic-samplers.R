@@ -266,7 +266,7 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
   }
 })
 
-# Labels 2 to 5 add a share, a positive and a negative slope, and a simplex
+# Labels 2 to 5 add a share, a positive slope, minus a negative one, and a simplex
 .jump_mixture <- function() {
   z <- c(.9, .3, .6, .1, .8, .4, .2, .7)
   X <- cbind(z, rev(z)^2)
@@ -278,7 +278,7 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
     up ~ dt(0, 1, 1) T(0, )
     down ~ dnorm(0, 4) T(, 0)
     part[1:3] ~ ddirch(alpha)
-    slope <- equals(label, 2) * share + equals(label, 3) * up + equals(label, 4) * down
+    slope <- equals(label, 2) * share + equals(label, 3) * up - equals(label, 4) * down
     for (i in 1:8) {
       mean[i] <- b + slope * X[i, 1] + equals(label, 5) * inprod(X[i, 1:2], part[1:2])
       y[i] ~ dnorm(mean[i], 1 / (v[i] + pow(tau, 2)))
@@ -309,7 +309,7 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
   u <- (seq_len(300L) - .5) / 300
   wide <- (seq_len(100L) - .5) / 100
   added <- list(cbind(0, 0, 0), cbind(u, 0, log(2 * (1 - u))), cbind(u / (1 - u), 0, log(2 / pi) - log((1 - u)^2 + u^2)),
-                cbind(-2.5 * u, 0, stats::dnorm(2.5 * u, 0, .5, log = TRUE) + log(5)))
+                cbind(2.5 * u, 0, stats::dnorm(2.5 * u, 0, .5, log = TRUE) + log(5)))
   w <- as.matrix(expand.grid(wide, wide))
   added[[5L]] <- cbind(w[, 1L] * (1 - w[, 2L]), w[, 2L], log(2 * (1 - w[, 2L])))
   rows <- list()
