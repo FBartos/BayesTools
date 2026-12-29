@@ -615,7 +615,8 @@ bt_device_state <- function() .bt_active_base_state()
         if (!is.null(ax_y2$title)) {
           y2_t <- .bt_title_to_r(ax_y2$title)
           if (!is.character(y2_t) || nzchar(y2_t)) {
-            graphics::mtext(y2_t, side = 4, line = 2.8, cex = use_cex_lab)
+            # mtext() does not follow the size that par(mfrow) sets for the other titles
+            graphics::mtext(y2_t, side = 4, line = 2.8, cex = use_cex_lab * graphics::par("cex"))
           }
         }
       }
