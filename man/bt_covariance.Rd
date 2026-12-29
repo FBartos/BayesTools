@@ -13,7 +13,7 @@ bt_covariance_at(plan, draws)
 
 bt_covariance_code(plan)
 
-bt_correlation_factor(program, plan, prefix)
+bt_correlation_factor(program, plan, prefix, inclusion = 1, label = NULL)
 }
 \arguments{
 \item{Z}{Numeric coefficient design with one row per observation.}
@@ -35,6 +35,10 @@ block can contain at most one unit with more than one column.}
 \item{draws}{Numeric matrix of draws with columns named by plan coordinates.}
 \item{program}{A \code{\link{bt_program}} that receives the correlation coordinates.}
 \item{prefix}{Start of the names of these coordinates.}
+\item{inclusion}{Probability to include all correlations of an unrestricted matrix with
+one gate, whose name is the \code{prefix} followed by \code{correlated}. The effects of
+a model without them are uncorrelated.}
+\item{label}{Label of this gate, by default its name.}
 }
 \details{The plan maps each design coordinate to \code{sd_labels} via
 \code{sd_index}. A multi-column unit comes first in the LKJ vine.

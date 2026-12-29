@@ -458,3 +458,112 @@ test_that("binomial coefficients with t priors join the sampler", {
   skip_if_not_installed("rjags")
   expect_same_posterior(model, joint)
 })
+
+test_that("the correlations of random effects can have an inclusion", {
+  set.seed(9)
+  n <- 72
+  g <- rep(1:12, each = 6)
+  d <- data.frame(x = stats::rnorm(n), v = stats::rnorm(n))
+  b <- stats::rnorm(12)
+  y <- .3 * d$x + .6 * b[g] + (.5 * b + .3 * stats::rnorm(12))[g] * d$x + stats::rnorm(n, 0, .8)
+  design <- bt_design(~ x, d)
+  half <- function(scale) prior("normal", list(0, scale), list(0, Inf))
+  # Two SDs with gates and three effects or two
+  declare <- function(k, predictor = FALSE) {
+    p <- bt_program(list(sigma = prior("lognormal", list(0, .5))))
+    plan <- bt_covariance(matrix(1, 1, k), matrix(1), "us", labels = letters[seq_len(k)])
+    L <- bt_correlation_factor(p, plan, "ran1", inclusion = .5, label = "g: cor")
+    sds <- vapply(seq_len(k), function(i) p$primitive(paste0("tau", i), half(1), if (i == 1L) 1 else .5, paste("tau", i)), "")
+    loadings <- L
+    for (i in seq_len(k)) for (j in seq_len(i)) loadings[i, j] <- p$define(paste(sds[i], "*", L[i, j], if (!predictor) "/ sigma"))
+    p$primitive("intercept", prior("normal", list(0, 1)))
+    p$primitive("x", prior("normal", list(0, 1)))
+    Z <- cbind(1, design$matrix[, 2], d$v)[, seq_len(k)]
+    effects <- sprintf("z%d", seq_len(12 * k))
+    likelihood <- if (predictor) bt_rows(y, "gaussian", list(mu = list(design = design, random = list(g = list(Z = Z, group = g))))) else
+      bt_gaussian(design, y, random = list(g = list(Z = Z, group = g)))
+    gaussian <- c(list(likelihood = likelihood, coefficients = paste0("coefficient", 1:2), loadings = list(g = loadings)),
+                  if (predictor) list(effects = effects, scalars = c(sigma = "sigma")) else list(sd = "sigma"))
+    model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gaussian = gaussian,
+                           auxiliary = if (predictor) stats::setNames(rep(list(prior("normal", list(0, 1))), 12 * k), effects) else list())
+    spread <- function(i) list(rows = list(g = i), multiplier = 1)
+    correlations <- grep("^ran1", names(p$priors), value = TRUE)
+    if (!predictor && k > 2L) correlations <- "ran1correlated"
+    sampler <- bt_gaussian_sampler(model, stats::setNames(list(1, 1), design$ids), stats::setNames(lapply(seq_len(k), spread), paste0("tau", seq_len(k))),
+                                   sd = if (!predictor) "sigma", correlations = stats::setNames(rep("g", length(correlations)), correlations),
+                                   program = p, predictor = if (predictor) "mu")
+    list(model = model, sampler = sampler)
+  }
+  case <- declare(2L)
+  expect_identical(case$sampler$correlations, "ran1correlation")
+
+  skip_if_not_installed("rjags")
+  expect_same_posterior(case$model, case$sampler)
+  three <- declare(3L, TRUE)
+  expect_length(three$sampler$plan$gates, 3L)
+  expect_same_posterior(three$model, three$sampler, bt_gaussian_sampler(three$model, character(), predictor = "mu"))
+
+  # A correlation needs two effects. Models that differ only in the gate of an
+  # absent one are the same model.
+  fit <- bt_fit(three$model, chains = 2, sample = 4000, burnin = 500, adapt = 500, seed = 3, silent = TRUE, samplers = list(gates = TRUE, gaussian = three$sampler))
+  two <- function(states) states[, "tau2"] | states[, "tau3"]
+  space <- bt_model_space(fit, list(ran1correlated = two))
+  events <- fit$events
+  used <- two(events)
+  expect_identical(space$states[, "ran1correlated"], events[, "ran1correlated"] & used)
+  own <- space$gates[space$gates$gate == "ran1correlated", ]
+  share <- mean(events[used, "ran1correlated"])
+  expect_equal(unlist(own[-1L]), c(prior_prob = .5, post_prob = share, inclusion_BF = share / (1 - share)))
+  expect_equal(space$n_models, 7)
+  expect_equal(sum(space$models$prior_prob), 1)
+  expect_equal(sort(unique(space$models$prior_prob)), c(.125, .25))
+  expect_equal(sum(space$models$post_prob), 1)
+  expect_equal(bt_model_space(fit)$n_models, 8)
+  # The functions receive the states of all gates in one order.
+  position <- match(c("tau2", "tau3"), names(three$model$gates))
+  expect_equal(bt_model_space(fit, list(ran1correlated = function(states) rowSums(states[, position]) > 0))$n_models, 7)
+  # one gate below another: none, tau2, both, and both with the correlation
+  below <- list(tau3 = function(states) states[, "tau2"], ran1correlated = function(states) states[, "tau2"] & states[, "tau3"])
+  nested <- bt_model_space(fit, below)
+  expect_equal(nested$n_models, 4)
+  expect_equal(sort(nested$models$prior_prob), c(.125, .125, .25, .5))
+  # a function sees the closed gates of those before it
+  direct <- bt_model_space(fit, list(tau3 = function(states) states[, "tau2"], ran1correlated = function(states) states[, "tau3"]))
+  expect_identical(direct$models, nested$models)
+  expect_equal(direct$n_models, 4)
+  every <- bt_model_space(fit, list(tau2 = function(states) rep(TRUE, nrow(states)), tau3 = function(states) !states[, "tau2"],
+                                    ran1correlated = function(states) xor(states[, "tau2"], states[, "tau3"])))
+  expect_equal(every$n_models, 5)
+  expect_equal(sum(every$models$prior_prob), 1)
+  expect_error(bt_model_space(fit, rev(below)), "depend only")
+  # the last function needs no list of its models
+  gates <- c(paste0("g", 1:16), "both")
+  wide  <- list(inclusion = stats::setNames(rep(.5, 17), gates))
+  expect_equal(.count_models(wide, gates, list(), list(both = function(states) states[, "g1"] & states[, "g2"])), 2^16 + 2^14)
+  expect_error(bt_model_space(fit, list(tau2 = function(states) states[, "tau3"], tau3 = function(states) states[, "tau2"])), "depend only")
+  expect_error(bt_model_space(fit, list(other = two)), "prior of their own")
+  expect_error(bt_model_space(fit, list(ran1correlated = function(states) 1)), "TRUE or FALSE")
+})
+
+test_that("a correlation that vanishes over a part of its range keeps its posterior", {
+  skip_if_not_installed("rjags")
+  # Times that are 1800 apart: the correlation of the effects is zero in
+  # double precision for most values of rho. Without two observations of a
+  # group the posterior of rho is its prior.
+  set.seed(3)
+  group <- seq_len(30)
+  time <- rep(1:2, 15)
+  design <- bt_design(~ 1, data.frame(time))
+  model <- bt_regression(design, character(), list(),
+    c(stats::setNames(list(prior("normal", list(0, 1))), design$ids),
+      list(tau = prior("normal", list(0, 1), list(0, Inf)), rho = prior("uniform", list(0, 1)), sigma = prior("lognormal", list(0, .5)))),
+    gaussian = list(likelihood = bt_gaussian(design, stats::rnorm(30), random = list(g = list(Z = diag(2)[time, ], group = group))),
+                    sd = "sigma", loadings = list(g = matrix(c("tau/sigma", "tau/sigma*pow(rho,1800)", "0", "tau/sigma*sqrt(1-pow(rho,3600))"), 2))))
+  joint <- bt_gaussian_sampler(model, loadings = list(tau = list(rows = list(g = 1:2))), sd = "sigma", correlations = c(rho = "g"))
+  expect_identical(joint$correlations, "rho")
+  fit <- bt_fit(model, chains = 2, sample = 10000, burnin = 500, adapt = 500, seed = 1, silent = TRUE, samplers = list(gaussian = joint))
+  rho <- as.matrix(fit$population)[, "rho"]
+  error <- function(x) stats::sd(rowMeans(matrix(x, 40, byrow = TRUE))) / sqrt(40)
+  expect_lt(abs(mean(rho) - .5) / error(rho), 4)
+  expect_lt(abs(mean(rho < .5) - .5) / error(rho < .5), 4)
+})

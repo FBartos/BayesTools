@@ -16,6 +16,10 @@ prior_lkj <- function(eta = 1, include_correlation = TRUE, include_primitives = 
   .random_record("bt_lkj", eta = eta, include_correlation = include_correlation,
                  include_primitives = include_primitives)
 }
+.proper_sd <- function(sd) {
+  laws <- if (inherits(sd, c("bt_law", "bt_mixture"))) list(sd) else sd
+  for (law in laws[vapply(laws, is.list, NA)]) .require_proper(law, "the prior of a random-effect SD")
+}
 random_monitor <- function(latent = TRUE, coefficients = FALSE, correlation = TRUE, lkj_primitives = FALSE) {
   .switches(latent, coefficients, correlation, lkj_primitives)
   .random_record("bt_monitor", latent = latent, coefficients = coefficients,
@@ -33,6 +37,7 @@ random_covariance <- function(structure = NULL, sd = NULL, cor = NULL, eta = NUL
                               cor_scale = c("fisher_z","cor","logit")) {
   if (!is.null(cor) && !is.null(eta)) .model_stop("Specify one correlation law.")
   if (!is.null(eta)) cor <- prior_lkj(eta)
+  .proper_sd(sd)
   .random_record("bt_random_covariance", structure = structure, sd = sd, cor = cor,
                  cor_scale = if (missing(cor_scale)) NULL else match.arg(cor_scale))
 }
@@ -42,6 +47,8 @@ random_block <- function(sd = NULL, covariance = NULL, cor = NULL, monitor = NUL
   if (!is.null(sd_source) && (!is.null(sd) || !is.null(covariance$sd))) .model_stop("Duplicate SD source.")
   if (!is.null(covariance) && !inherits(covariance,"bt_random_covariance")) .model_stop("Expected random_covariance().")
   if (!is.null(cor) && !is.null(covariance$cor)) .model_stop("Duplicate correlation prior.")
+  .proper_sd(sd)
+  .proper_sd(terms)
   .random_record("bt_random_block", sd=sd, covariance=covariance, cor=cor, monitor=monitor,
                  new_levels=new_levels, terms=terms, contrasts=contrasts, sd_source=sd_source,
                  parameterization=parameterization)
@@ -59,6 +66,7 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = 
   if (length(name)!=1L || !.valid_ids(name)) .model_stop("Use a named variance allocation.")
   if (sum(!vapply(list(sd,sd_source,parent), is.null, logical(1))) > 1L) .model_stop("Conflicting variance sources.")
   if (!is.null(parent) && !inherits(parent,"bt_allocation_ref")) .model_stop("Supply an allocation reference.")
+  .proper_sd(sd)
   .random_record("bt_allocation", name=name, terms=terms, sd=sd, weights=weights, parent=parent,
     target=match.arg(target), scale=match.arg(scale), sd_source=sd_source, inclusion=inclusion,
     gate_action=match.arg(gate_action), display_name=display_name, component_names=component_names)
@@ -75,6 +83,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
   if (length(blocks) && (!.valid_ids(names(blocks)) || !all(vapply(blocks,inherits,logical(1),"bt_random_block")))) {
     .model_stop("Supply named random_block declarations.")
   }
+  .proper_sd(sd)
   .random_record("bt_random", blocks=blocks, sd=sd, covariance=covariance, cor=cor, monitor=monitor,
                  new_levels=new_levels, allocation=allocation, parameterization=parameterization)
 }
@@ -292,13 +301,30 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 # program, in the order of the plan's labels. The coordinates of the
 # correlations get names that start with 'prefix'. The factor does not
 # involve SDs, so that a zero SD removes a row and keeps the correlations of
-# the others.
-bt_correlation_factor <- function(program, plan, prefix) {
+# the others. One gate 'correlated' can include all correlations of an
+# unrestricted matrix. When it is closed, their coordinates keep their priors.
+bt_correlation_factor <- function(program, plan, prefix, inclusion = 1, label = NULL) {
   if (!inherits(program,"bt_program") || !inherits(plan,"bt_covariance") || !.valid_ids(prefix) || length(prefix) != 1L) {
     .model_stop("Supply a program, a covariance plan and a prefix of the coordinates.")
   }
   ids <- setdiff(names(plan$laws),plan$native_plan$share_names)
+  if (!is.numeric(inclusion) || length(inclusion)!=1L || !isTRUE(inclusion>0 && inclusion<=1)) {
+    .model_stop("Use a positive probability to include the correlations.")
+  }
+  if (!is.null(label) && (!.valid_ids(label) || length(label)!=1L)) .model_stop("Use one name as the label of the gate.")
+  if (inclusion<1 && (plan$type!="us" || !length(ids))) .model_stop("Only the correlations of an unrestricted matrix have an inclusion.")
+  # An error leaves the program unchanged.
+  new <- paste0(prefix,c(ids,if (inclusion<1) "correlated"),recycle0=TRUE)
+  if (any(make.names(new)!=new) || any(new %in% names(program$priors))) {
+    .model_stop(paste0("The names of the correlations' coordinates, ",paste0("'",new,"'",collapse=", "),", must be syntactic and new in the program."))
+  }
   names <- lapply(stats::setNames(nm=ids),function(id) as.name(program$primitive(paste0(prefix,id),plan$laws[[id]])))
+  if (inclusion<1) {
+    gate <- paste0(prefix,"correlated")
+    gate <- program$primitive(gate,prior("point",list(1)),inclusion,if (is.null(label)) gate else label)
+    # A partial correlation is 2x - 1.
+    names <- lapply(names,function(x) as.name(program$define(sprintf(if (is.null(plan$cor_id)) "0.5 + %s * (%s - 0.5)" else "%s * %s",gate,as.character(x)))))
+  }
   write <- function(x) paste(deparse(do.call(substitute,list(x,names)),width.cutoff=500L,control="keepNA"),collapse=" ")
   p <- length(plan$labels)
   out <- matrix("0",p,p)

@@ -63,6 +63,10 @@ test_that("a density ratio is not biased by a cusp of the prior", {
   expect_equal(bt_density_ratio(draws, 0, wide), exact, tolerance = 0.03)
   expect_equal(bt_density_ratio(draws, 0, wide, "normal"), exact, tolerance = 0.03)
   expect_error(bt_density_ratio(rep(1, 10), 0, wide), class = "bt_ordinate_error")
+  # Also where the squares of the heights are not representable
+  for (far in c(5, 30)) {
+    expect_warning(bt_density_ratio(draws, max(draws) + far * stats::bw.nrd0(draws), wide), "Few posterior draws", class = "bt_ordinate_warning")
+  }
   expect_error(bt_density_ratio(draws, -5, prior("normal", list(0, 1), list(0, Inf)), "normal"), class = "bt_ordinate_error")
 })
 

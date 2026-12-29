@@ -11,7 +11,9 @@
 // Likelihoods whose parameters all have a linear predictor. A family is the
 // normalized log density of one row given the predictors of its parameters.
 // The first parameter is the mean on the scale of its link, and all others
-// have the link of the data: log(theta) or log(theta - 1).
+// have the link of the data: log(theta) or log(theta - 1). The predictor of a
+// Gaussian SD can also spread the variances around their average only, the
+// square of a scalar parameter.
 namespace bt {
 namespace rows {
 
@@ -20,7 +22,7 @@ enum class Law {
   kZeroInflatedPoisson, kZeroInflatedNegBinomial, kHurdlePoisson, kHurdleNegBinomial, kCloglog, kCumulativeLogit, kCumulativeProbit
 };
 constexpr std::size_t kLaws = 14;
-enum class Link { kNone = 0, kLog, kLogMinusOne, kLogit };
+enum class Link { kNone = 0, kLog, kLogMinusOne, kLogit, kLogAverage };
 
 constexpr double kLogTwoPi = 1.837877066409345483560659472811235279;
 constexpr double kLogPi = 1.144729885849400174143427351353058712;
@@ -59,7 +61,9 @@ struct Data {
     constant = size + n;
   }
 
-  Link link_of(std::size_t j) const { return static_cast<Link>(static_cast<int>(link[j])); }
+  // The gathered value of an SD with an average is its logarithm.
+  Link link_of(std::size_t j) const { return averaged(j) ? Link::kLog : static_cast<Link>(static_cast<int>(link[j])); }
+  bool averaged(std::size_t j) const { return static_cast<Link>(static_cast<int>(link[j])) == Link::kLogAverage; }
   bool cumulative() const { return law == Law::kCumulativeLogit || law == Law::kCumulativeProbit; }
 
 
@@ -72,7 +76,23 @@ struct Data {
       const std::size_t s = static_cast<std::size_t>(std::abs(source[j])) - 1;
       if (own ? (s + 1)*n > length : s >= scalars) throw std::domain_error("A parameter of the likelihood is missing.");
       for (std::size_t i = 0; i < n; ++i) out[i*m + j] = own ? eta[s*n + i] : scalar[s];
+      if (!averaged(j)) continue;
+      // The first scalar is the logarithm of the average SD.
+      if (!own || !scalars) throw std::domain_error("The average of a parameter of the likelihood is missing.");
+      const double shift = scalar[0] - log_average(eta + s*n);
+      for (std::size_t i = 0; i < n; ++i) out[i*m + j] += shift;
     }
+  }
+
+  // Half the logarithm of the weighted average of exp(2 x)
+  double log_average(const double* x) const {
+    const double top = *std::max_element(x, x + n);
+    double sum = 0., all = 0.;
+    for (std::size_t i = 0; i < n; ++i) {
+      sum += size[i]*std::exp(2.*(x[i] - top));
+      all += size[i];
+    }
+    return top + .5*std::log(sum/all);
   }
 };
 

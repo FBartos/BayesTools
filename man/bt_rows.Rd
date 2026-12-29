@@ -9,7 +9,7 @@ fixed and random effects. \code{\link{bt_regression}()} compiles the model.
 \code{bt_row_loglik()} computes the log-likelihood of every observation.
 }
 \usage{
-bt_rows(y, family, predictors, size = NULL, max_work = Inf)
+bt_rows(y, family, predictors, size = NULL, max_work = Inf, average = FALSE)
 
 bt_row_loglik(likelihood, parameters)
 }
@@ -40,6 +40,8 @@ each observation for \code{"beta_binomial"} and \code{"cloglog"}; one by default
 For ordered categories, their number.}
 \item{max_work}{The largest number of operations for one evaluation of the
 likelihood of one predictor with integrated group effects.}
+\item{average}{Whether a Gaussian likelihood with a predictor for \code{sigma} has
+the additional parameter \code{average}, the unit of the mean. See Details.}
 \item{likelihood}{A \code{bt_rows()} record.}
 \item{parameters}{A list with one matrix per predictor, on the scale of its
 link, with one row per observation and one column per draw, and one vector of
@@ -53,6 +55,18 @@ logarithm, that of \code{nu} is \eqn{\log(\nu - 1)}{log(nu - 1)}, and that of
 responses has the identity link. That of counts and positive responses has the
 log link, and that of a beta or beta-binomial proportion the logit link.
 \code{"cloglog"} has the probability \eqn{1 - \exp(-\exp(\mu))}{1 - exp(-exp(mu))}.
+
+With \code{average = TRUE} the predictor \eqn{\eta} of \code{sigma} spreads the
+variances around an average that is a parameter of its own:
+\deqn{\sigma_i = \mathrm{average} \exp(\eta_i) / \sqrt{\sum_j w_j \exp(2 \eta_j) / \sum_j w_j}}{
+sigma[i] = average * exp(eta[i]) / sqrt(sum(w * exp(2 * eta)) / sum(w))}
+with the weights \eqn{w} in \code{size}, so that the weighted mean of the variances
+\eqn{\sigma_i^2}{sigma[i]^2} is the square of \code{average}. A prior of \code{average}, and
+priors of the mean in its units, then do not depend on the terms in the predictor.
+The likelihood does not change with the level of \eqn{\eta}: give the intercept the
+prior \code{prior("point", list(0))}. Name the parameter by \code{average} in \code{scalars}. The
+\code{loadings} of the random effects on \code{mu} are in its units, and it is the
+\code{sd} of the \code{\link{bt_gaussian_sampler}()} of \code{mu}.
 
 The probability of the ordered categories 1 to \eqn{k} is
 \eqn{F(\mathrm{disc} (\tau_k - \mu))}{F(disc * (tau[k] - mu))} with the threshold

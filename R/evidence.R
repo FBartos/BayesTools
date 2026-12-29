@@ -85,6 +85,15 @@ print.bt_bridge_result <- function(x, digits = NULL, ...) {
 }
 
 .evidence_rows <- function(inputs) {
+  improper <- lapply(inputs, function(x) if (inherits(x, "bt_bridge_result")) x$improper_priors)
+  # The units of flat priors can differ by rounding errors.
+  if (!all(vapply(improper, function(own) isTRUE(all.equal(own, improper[[1L]], tolerance = 1e-10)), NA))) {
+    differ <- setdiff(unlist(lapply(improper, names)), Reduce(intersect, lapply(improper, names)))
+    stop(errorCondition(
+      paste0("The models have different improper priors", if (length(differ)) paste0(" (of ", paste0("'", differ, "'", collapse = ", "), ")"),
+             ". Their marginal likelihoods differ by an arbitrary constant. Use proper priors to compare them."),
+      class = c("BayesTools_improper_prior_mismatch", "BayesTools_prior_improper", "bt_bridge_error", "bt_error"), call = NULL))
+  }
   values <- lapply(inputs,.log_values)
   n <- max(lengths(values))
   if (any(lengths(values)!=n)) warning("Shorter marginal likelihood sets are recycled.",call.=FALSE)

@@ -166,9 +166,7 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
       lbl <- paste(law$contrast, "total", total_lbl, alloc)
       short <- "Ordered"
     } else if (!is.null(law$factor_law)) {
-      scalar <- law$factor_law
-      scalar$parameters$scale <- scalar$parameters$scale * law$multiplier
-      lbl <- paste(law$contrast, "multivariate", bt_law_info(scalar, digits = digits, show_contrast = FALSE)$label)
+      lbl <- paste(law$contrast, "multivariate", bt_law_info(law$factor_law, digits = digits, show_contrast = FALSE)$label)
       short <- law$family
     } else if (law$family == "g") {
       lbl <- paste("shared g", if (is.numeric(law$g)) num(law$g) else bt_law_info(law$g, digits = digits, show_contrast = FALSE)$label)
@@ -203,6 +201,7 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
 
   dist <- law$distribution
   params <- law$parameters
+  improper <- .law_improper(law)
   if (identical(dist, "t") && isTRUE(all.equal(params$df, 1))) {
     dist <- "cauchy"
     params <- params[setdiff(names(params), "df")]
@@ -212,7 +211,8 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
     cauchy = "Cauchy", laplace = "Laplace", lognormal = "Lognormal",
     gamma = "Gamma", invgamma = "InvGamma", exponential = , exp = "Exp",
     beta = "Beta", uniform = "Uniform", moment = "MOM",
-    invmoment = "iMOM", invchi = "InvChi", betaprime = "BetaPrime", weibull = "Weibull", f = "F", dist
+    invmoment = "iMOM", invchi = "InvChi", betaprime = "BetaPrime", weibull = "Weibull", f = "F",
+    flat = "Flat", reciprocal = "Jeffreys(scale)", gammashape = "Jeffreys(gamma shape)", dist
   )
   nat <- .bt_law_natural_support(law)
   sup <- c(as.numeric(law$lower), as.numeric(law$upper))
@@ -232,7 +232,8 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
   )
   bounds_txt <- if (truncated) paste0("[", num(sup[1L]), ", ", num(sup[2L]), "]") else ""
   param_txt <- paste(vapply(params, num, ""), collapse = ", ")
-  lbl <- paste0(prefix, family_label, "(", param_txt, ")", bounds_txt)
+  short <- if (improper) family_label else paste0(family_label, "(", param_txt, ")", bounds_txt)
+  lbl <- paste0(prefix, short)
   list(
     distribution = dist,
     family_label = family_label,
@@ -246,7 +247,7 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
     poles = .bt_law_poles(law),
     contrast = law$contrast,
     label = lbl,
-    short_label = paste0(family_label, "(", param_txt, ")", bounds_txt),
+    short_label = short,
     lower_text = if (truncated) num(sup[1L]) else "",
     upper_text = if (truncated) num(sup[2L]) else ""
   )

@@ -6,7 +6,10 @@
 # for a probability. The first parameter is the mean, with the link of the
 # family. A cumulative family has K - 1 thresholds as well, 'threshold1' and so
 # on, which increase. Their prior is that of independent thresholds of one law
-# given this order.
+# given this order. The predictor of a Gaussian SD can also have the link
+# 'log_average': the parameter 'average' is then the SD whose square is the
+# average variance of the observations, and the predictor states the
+# differences between their logarithmic SDs only.
 .row_families <- list(
   gaussian                  = c(mu = "identity", sigma = "log"),
   student                   = c(mu = "identity", sigma = "log", nu = "logm1"),
@@ -24,7 +27,7 @@
   cumulative_probit         = c(mu = "identity", disc = "log")
 )
 .row_ordered <- c("cumulative_logit", "cumulative_probit")
-.row_links <- c(identity = 0, log = 1, logm1 = 2, logit = 3, cloglog = 0)
+.row_links <- c(identity = 0, log = 1, logm1 = 2, logit = 3, cloglog = 0, log_average = 4)
 .row_counts <- c("negbinomial", "zero_inflated_poisson", "zero_inflated_negbinomial", "hurdle_poisson", "hurdle_negbinomial")
 .row_trials <- c("beta_binomial", "cloglog")
 
@@ -105,7 +108,7 @@
   own[[1L]]
 }
 
-bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
+bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average = FALSE) {
   if (!is.character(family) || length(family) != 1L || !family %in% names(.row_families)) {
     .model_stop(paste0("Use one 'family' out of ", paste0("'", names(.row_families), "'", collapse = ", "), "."))
   }
@@ -115,11 +118,16 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
     .model_stop(paste0("Supply the predictors in a list named by the parameters of the family, ",
                        paste0("'", names(links), "'", collapse = ", "), ", with that of 'mu' first."))
   }
+  if (!isTRUE(average) && !isFALSE(average) || average && !(family == "gaussian" && "sigma" %in% names(predictors))) {
+    .model_stop("Only a Gaussian likelihood with a predictor for 'sigma' can have an 'average'.")
+  }
+  if (average) links["sigma"] <- "log_average"
   n <- length(y)
   response <- .row_response(y, family, size)
   if (!.law_scalar(max_work) && !identical(max_work, Inf)) .model_stop("Supply one bound for 'max_work'.")
   designs <- lapply(predictors, function(own) if (is.list(own)) own$design)
-  predictors <- lapply(predictors, function(own) {
+  predictors <- lapply(stats::setNames(nm = names(predictors)), function(name) {
+    own <- predictors[[name]]
     if (!is.list(own) || !all(names(own) %in% c("design", "offset", "random"))) {
       .model_stop("Describe a predictor by its 'design', 'offset' and 'random' terms.")
     }
@@ -128,10 +136,17 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
     if (nrow(own$design$matrix) != n) .model_stop("Every design needs one row per observation.")
     X <- unname(own$design$matrix)
     storage.mode(X) <- "double"
+    offset <- .gaussian_vector(own$offset, n, "offset")
+    # The level of the predictor of an SD with an average is free. Centered
+    # columns keep it representable, such as for calendar years.
+    if (average && name == "sigma") {
+      X <- sweep(X, 2L, colMeans(X))
+      offset <- offset - mean(offset)
+    }
     random <- .gaussian_random(if (is.null(own$random)) list() else own$random, n)
     # The Gaussian form of the rows changes with the other parameters. Only
-    # the design matters here.
-    built <- .Call(C_bt_latent_rows, X, match("poisson", .latent_families), numeric(n), .gaussian_vector(own$offset, n, "offset"), rep(1, n),
+    # the design matters here, and for an average SD the response as well.
+    built <- .Call(C_bt_latent_rows, X, match(if (average) "student" else "poisson", .latent_families), if (average) as.double(y) else numeric(n), offset, rep(1, n),
                    unname(lapply(random, `[[`, "Z")), unname(lapply(random, `[[`, "group")), unname(.random_size(random, "copies")),
                    as.double(max_work))
     if (is.null(built[[1L]])) .gaussian_work_stop(built[[2L]])
@@ -143,7 +158,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
   design <- .join_designs(designs)
   thresholds <- if (family %in% .row_ordered) paste0("threshold", seq_len(size - 1))
   links <- c(links, stats::setNames(rep("identity", length(thresholds)), thresholds))
-  scalars <- setdiff(names(links), names(predictors))
+  scalars <- c(if (average) "average", setdiff(names(links), names(predictors)))
   source <- ifelse(names(links) %in% names(predictors), match(names(links), names(predictors)), -match(names(links), scalars))
   # A parameter without a predictor enters as its logarithm.
   own <- ifelse(names(links) %in% c(names(predictors), thresholds), links, "log")
@@ -191,16 +206,18 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
     if (is.null(load)) load <- "0"
     count <- sum(own$size * own$groups)
     effect <- paste0("btEffect", s)
+    # An average SD is the unit of the effects on the mean.
+    unit <- if (s == 1L && "average" %in% names(scalars)) .law_text(scalars$average) else "1"
     shared <- c(sprintf("btBeta%d[%d] <- %s", s, seq_along(beta), beta),
                 sprintf("btLoading%d[%d] <- %s", s, seq_along(load), load),
-                sprintf("btEta[%d:%d] <- btpredict(btBeta%d,btLoading%d,%s,btRows%d)", (s - 1L) * n + 1L, s * n, s, s, effect, s))
+                sprintf("btEta[%d:%d] <- btpredict(btBeta%d,%s,btLoading%d,%s,btRows%d)", (s - 1L) * n + 1L, s * n, s, unit, s, effect, s))
     code <- c(code, if (count) sprintf("%s ~ dbtnormals(btIndex%d)", effect, s), shared)
     at <- before + seq_len(count)
     replay <- c(replay, if (count) sprintf("%s[%d] <- auxiliary%d", effect, seq_len(count), match(effects[at], names(auxiliary))), shared)
     where <- c(where, stats::setNames(sprintf("%s[%d]", rep(effect, count), seq_len(count)), effects[at]))
     data[[paste0("btRows", s)]] <- own$rows
     data[[if (count) paste0("btIndex", s) else effect]] <- if (count) seq_len(count) else 0
-    terms[[s]] <- list(sd = "1", coefficients = beta, size = own$size, loadings = if (count) load else "0", family = likelihood$family,
+    terms[[s]] <- list(sd = unit, coefficients = beta, size = own$size, loadings = if (count) load else "0", family = likelihood$family,
                        effects = count, ids = own$ids)
     before <- before + count
   }
@@ -211,7 +228,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
   names(terms) <- names(likelihood$predictors)
   terms[[1L]]$thresholds <- unlist(scalars[likelihood$thresholds])
   terms[[1L]]$scalars <- scalars
-  terms[[1L]]$positive <- setdiff(likelihood$scalars, c(likelihood$thresholds, likelihood$probabilities))
+  terms[[1L]]$positive <- setdiff(likelihood$scalars, c(likelihood$thresholds, likelihood$probabilities, "average"))
   given <- data[!grepl("^btIndex", names(data))]
   list(code = c(code, last), data = data, complete = TRUE, auxiliary = unlist(where)[names(auxiliary)], replay = c(replay, last), replay_data = given,
        terms = list(predictors = terms, family = likelihood$family, size = likelihood$size, replaced = !is.null(binding$coefficients)))
@@ -255,7 +272,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf) {
     fail(paste0("Select one 'predictor' out of ", paste0("'", names(own), "'", collapse = ", "), "."))
   }
   fields <- as.list.environment(model, all.names = TRUE)
-  fields$reduced <- c(own[[predictor]], list(predictor = match(predictor, names(own))))
+  fields$reduced <- c(own[[predictor]], list(predictor = match(predictor, names(own)), replaced = model$reduced$replaced))
   fields$design <- .design_part(model$design, own[[predictor]]$ids)
   bt_record("bt_model", fields)
 }

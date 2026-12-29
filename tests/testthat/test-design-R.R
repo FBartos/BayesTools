@@ -46,3 +46,27 @@ test_that("R logical axes distinguish fixed and random predictor rules", {
   expect_error(bt_design(~0+flag+g, d, contrast = "treatment", formula_parsing = "R", scale = FALSE),
                class = "BayesTools_formula_logical_indicator")
 })
+
+test_that("the columns of a design can be centered", {
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(40, 5), z = stats::runif(40), f = gl(4, 10, labels = letters[1:4]))
+  data$y <- stats::rnorm(40)
+  new <- data[c(3, 14, 38), ]
+  for (parsing in c("R", "declared")) for (scale in c(FALSE, TRUE)) {
+    design <- bt_design(~ x * f + s(z), data, scale = scale, contrast = "treatment", formula_parsing = parsing, center = "columns")
+    raw    <- bt_design(~ x * f + s(z), data, scale = FALSE, contrast = "treatment", formula_parsing = parsing)
+    expect_equal(unname(colMeans(design$matrix)), c(1, rep(0, ncol(design$matrix) - 1L)))
+    b <- stats::rnorm(ncol(design$matrix))
+    expect_equal(drop(design$matrix %*% b), drop(raw$matrix %*% bt_basis(design) %*% b))
+    # The intercept is the linear predictor at the means of the columns.
+    expect_equal(b[1L], drop(colMeans(raw$matrix) %*% bt_basis(design) %*% b))
+    expect_equal(drop(bt_design_at(design, new) %*% b), drop(design$matrix %*% b)[c(3, 14, 38)], ignore_attr = TRUE)
+    original <- bt_original_design(design, data)
+    expect_equal(original$design$matrix %*% original$basis, design$matrix, ignore_attr = TRUE)
+  }
+  weights <- rep(1:2, 20)
+  weighted <- bt_design(~ x + f, data, scale = FALSE, center = "columns", weights = weights)
+  expect_equal(unname(drop(weights %*% weighted$matrix)[-1L]), rep(0, 4))
+  expect_error(bt_design(~ 0 + f, data, formula_parsing = "R", contrast = "treatment", center = "columns"), "needs an intercept", class = "BayesTools_design_error")
+  expect_error(bt_design(~ x, data, center = "column"), "'center' must be", class = "BayesTools_design_error")
+})

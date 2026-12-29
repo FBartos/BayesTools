@@ -78,7 +78,10 @@ sample standard deviation before forming interactions. Each scaled predictor
 needs a positive finite standard deviation.}
 \item{center}{A single logical. If true, subtract each continuous predictor's
 training mean before forming interactions. The default centers the predictors
-that are scaled.}
+that are scaled. \code{"columns"} instead subtracts the training mean of every
+column of the design, also those of factors and interactions, but not those of
+splines. The intercept is then the linear predictor at these means, as in the
+brms package. It needs an intercept in the formula.}
 \item{logical_factors}{A single logical. If true, code logical predictors as
 factors in every design. By default, they enter fixed designs with
 \code{formula_parsing = "R"} and scaling as zero and one.}
@@ -106,7 +109,10 @@ factor levels.}
 A penalized spline \code{s(x)} of the package \pkg{mgcv}, with optional
 constants \code{k}, \code{bs} and \code{m}, stands for two terms.
 \code{linear(s(x))} is the part of the spline without a penalty, by default a
-straight line, and \code{smooth(s(x))} the deviation from it. Its columns are
+straight line, and \code{smooth(s(x))} the deviation from it, whose columns are
+orthogonal to the straight line over the observations in \code{data} with their \code{weights}. With
+\code{formula_parsing = "R"}, they are those of \pkg{mgcv} and \pkg{brms}, which include a
+straight line with most of their variance. The columns are
 scaled so that the penalty is the sum of the squared coefficients. A sample of
 normal coefficients with one standard deviation,
 \code{prior_regularized("ridge", scale)}, is thus the prior of the smooth

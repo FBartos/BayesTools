@@ -141,7 +141,8 @@ bt_density_ratio <- function(x, at, prior, method = "KDE", breaks = NULL, contin
   if (!is.finite(ratio) || ratio <= 0) .ordinate_error("The prior and the posterior need a positive finite density at the null.")
   if (method == "KDE") {
     height <- exp(-((x - at) / window)^2 / 2)
-    if (sum(height)^2 < 10 * sum(height^2)) {
+    # No height is representable far from the draws.
+    if (sum(height)^2 <= 10 * sum(height^2)) {
       warning(warningCondition("Few posterior draws lie near the null value, so that the density ratio is imprecise.",
                                class = "bt_ordinate_warning"))
     }

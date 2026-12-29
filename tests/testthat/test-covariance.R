@@ -80,6 +80,39 @@ test_that("the correlation factor of a program reproduces the correlations", {
     expect_true(all(diag(L) > 0))
   }
   expect_error(bt_correlation_factor(list(), plans$us, "a"), "Supply a program")
+  # One gate for the correlations of an unrestricted matrix
+  plans$two <- bt_covariance(Z[, 1:2], groups, "us")
+  for (type in c("us", "unit", "two")) {
+    free <- bt_program()
+    p <- bt_program()
+    factors <- list(bt_correlation_factor(free, plans[[type]], "ran1"),
+                    bt_correlation_factor(p, plans[[type]], "ran1", inclusion = .5, label = "correlated effects"))
+    expect_identical(p$events, c(ran1correlated = "correlated effects"))
+    expect_identical(p$priors[names(free$priors)], free$priors)
+    draws <- cbind(vapply(free$priors, bt_rng, numeric(2), n = 2), ran1correlated = c(1, 0))
+    L <- lapply(list(bt_program_values(free, draws), bt_program_values(p, draws)), function(values) values)
+    for (k in seq_along(factors[[1L]])) if (factors[[1L]][k] != "0") {
+      value <- L[[2L]][[factors[[2L]][k]]]
+      expect_equal(value[1L], L[[1L]][[factors[[1L]][k]]][1L])
+      expect_identical(value[2L], (row(factors[[1L]])[k] == col(factors[[1L]])[k]) + 0)
+    }
+  }
+  p <- bt_program()
+  bt_correlation_factor(p, plans$two, "a", inclusion = .5)
+  expect_identical(p$events, c(acorrelated = "acorrelated"))
+  p <- bt_program()
+  expect_error(bt_correlation_factor(p, plans$cs, "a", inclusion = .5), "unrestricted")
+  expect_error(bt_correlation_factor(p, plans$two, "a", inclusion = .5, label = c("a", "b")), "label")
+  expect_error(bt_correlation_factor(p, plans$two, "school group"), "syntactic", class = "bt_invalid_model")
+  expect_length(p$priors, 0L)
+  p$primitive("acorrelated", prior("normal", list(0, 1)))
+  expect_error(bt_correlation_factor(p, plans$two, "a", inclusion = .5), "new in the program", class = "bt_invalid_model")
+  expect_length(p$priors, 1L)
+  expect_error(bt_correlation_factor(bt_program(), plans$us, "a", inclusion = 0), "positive probability")
+  # A structure without correlations has no names of its own.
+  p <- bt_program(list(ran1 = prior("normal", list(0, 1))))
+  expect_identical(names(p$priors), "ran1")
+  expect_type(bt_correlation_factor(p, plans$diag, "ran1"), "character")
   # A factor of a structured matrix exists at every correlation that rounds
   # to a bound, and gives the covariance there.
   index <- c(0, .5, 2, 3)
