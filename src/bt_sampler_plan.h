@@ -324,11 +324,26 @@ struct BudgetUnitRefs {
 
 // Coordinate of a coefficient: beta = factor*x, times the residual SD
 // unless 'raw'.
+// A coefficient is 'factor' times its coordinate x, or times the log(x),
+// logit(x) or log(x - 1) of a parameter of the likelihood.
 struct CoefficientRef {
+  enum Link { kIdentity, kLog, kLogit, kLogMinusOne };
   int position = 0;
   std::size_t column = 0;
   double factor = 1.0;
   bool raw = true;
+  Link link = kIdentity;
+
+  double value(double x) const {
+    return link == kLog ? std::log(x) : link == kLogit ? std::log(x) - std::log1p(-x) : link == kLogMinusOne ? std::log(x - 1.) : x;
+  }
+  double inverse(double u) const {
+    return link == kLog ? std::exp(u) : link == kLogit ? 1./(1. + std::exp(-u)) : link == kLogMinusOne ? 1. + std::exp(u) : u;
+  }
+  // The logarithm of the derivative of the inverse
+  double log_slope(double u) const {
+    return link == kIdentity ? 0. : link == kLogit ? -std::abs(u) - 2.*std::log1p(std::exp(-std::abs(u))) : u;
+  }
 };
 
 // Coefficients with normal priors given their scales. An innovation has the

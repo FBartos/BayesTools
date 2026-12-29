@@ -476,7 +476,7 @@ struct ReducedSampler final : jags::Sampler {
     for (const std::vector<CoefficientRef>* group : {&budget.normal_refs.columns, &budget.direct}) for (const CoefficientRef& own : *group) {
       known[own.column] = 1;
       if (!own.raw) owned[own.column] = 1;
-      if (group == &budget.direct) lik.scaled.e[own.column] = own.factor*x[own.position]*(own.raw ? 1./sd : 1.);
+      if (group == &budget.direct) lik.scaled.e[own.column] = own.factor*own.value(x[own.position])*(own.raw ? 1./sd : 1.);
     }
     // The declaration must reproduce the coefficients of the graph.
     for (std::size_t c = 0; c < p; ++c) if (!known[c]) lik.scaled.e[c] = beta[c]/sd;
@@ -501,7 +501,7 @@ struct ReducedSampler final : jags::Sampler {
     encode(now.s, proposal, rng);
     read_cells(now);
     encode(now.normal, now.lik.scaled.e, sd, proposal);
-    for (const CoefficientRef& own : budget.direct) proposal[own.position] = now.lik.scaled.e[own.column]*(own.raw ? sd : 1.)/own.factor;
+    for (const CoefficientRef& own : budget.direct) proposal[own.position] = own.inverse(now.lik.scaled.e[own.column]*(own.raw ? sd : 1.)/own.factor);
     for (std::size_t j = 0; j < budget.spreads.size(); ++j) {
       const SpreadRef& own = budget.spreads[j];
       proposal[own.position] = std::exp(own_log(own, now.spread[j], sd)/own.power);
@@ -889,7 +889,8 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // Slice steps of single coordinates of the coefficients given the
-  // innovations. A coefficient is proportional to its coordinate. Under a joint
+  // innovations. A coefficient is proportional to its coordinate or to a
+  // function of it. Under a joint
   // prior a coordinate moves several coefficients, all linearly, and the
   // coefficients of the graph at another value give the direction.
   void coefficient_slices(unsigned int chain, jags::RNG& rng, const rows::Conditional& target, const Vec& w, Vec& x, Vec& eta) {
@@ -897,24 +898,25 @@ struct ReducedSampler final : jags::Sampler {
     Vec beta, moved, slope(d.n), next(d.n);
     const bool joint = !budget.normal.gram.empty();
     for (const std::vector<CoefficientRef>* group : {&budget.normal_refs.columns, &budget.direct}) for (const CoefficientRef& own : *group) {
-      double& at = x[own.position];
+      double at = own.value(x[own.position]);
       const double before = at;
       view->setValue(x, chain);
       budget.beta.read(chain, beta);
-      if (at == 0. || beta[own.column] == 0.) continue;
+      const bool linked = own.link != CoefficientRef::kIdentity;
+      if (!linked && (at == 0. || beta[own.column] == 0.)) continue;
       std::fill(slope.begin(), slope.end(), 0.);
       const auto add = [&](std::size_t column, double factor) {
         if (factor != 0.) for (std::size_t i = 0; i < d.n; ++i) slope[i] += d.X[i*d.p + column]*factor;
       };
       if (joint && group == &budget.normal_refs.columns) {
-        at = before + std::copysign(1., before);
+        x[own.position] = before + std::copysign(1., before);
         view->setValue(x, chain);
         budget.beta.read(chain, moved);
-        for (std::size_t c = 0; c < d.p; ++c) add(c, (moved[c] - beta[c])/(at - before));
-        at = before;
+        for (std::size_t c = 0; c < d.p; ++c) add(c, (moved[c] - beta[c])/(x[own.position] - before));
+        x[own.position] = before;
         view->setValue(x, chain);
       } else {
-        add(own.column, beta[own.column]/before);
+        add(own.column, linked ? own.factor : beta[own.column]/before);
       }
       double curvature = 0.;
       for (std::size_t i = 0; i < d.n; ++i) curvature += w[i]*slope[i]*slope[i];
@@ -922,12 +924,13 @@ struct ReducedSampler final : jags::Sampler {
         for (std::size_t i = 0; i < d.n; ++i) next[i] = eta[i] + slope[i]*(value - before);
       };
       at = budget::slice([&](double value) {
-        const double prior = log_density_at(own.position, chain, value);
+        const double prior = coefficient_density(own, chain, value);
         if (!(prior > -budget::kInf)) return -budget::kInf;
         move(value);
         return prior + target.sum(next);
       }, before, curvature > 0. ? 3./std::sqrt(curvature) : 1., rng);
       move(at);
+      x[own.position] = own.inverse(at);
       eta.swap(next);
     }
     view->setValue(x, chain);
@@ -1187,6 +1190,12 @@ struct ReducedSampler final : jags::Sampler {
     return answer;
   }
 
+  // Prior density of a coefficient without its factor
+  double coefficient_density(const CoefficientRef& own, unsigned int chain, double at) const {
+    const double density = log_density_at(own.position, chain, own.inverse(at));
+    return density > -budget::kInf ? density + own.log_slope(at) : density;
+  }
+
   // Prior density of the logarithm 'at' of coordinate^power.
   double log_density(int position, double power, unsigned int chain, double at) const {
     const double value = std::exp(at/power);
@@ -1309,7 +1318,7 @@ struct ReducedSampler final : jags::Sampler {
     const double curvature = lik.scaled.P[c + p*c]*unit*unit, mean = pull/lik.scaled.P[c + p*c]/unit;
     if (!(curvature > 0. && std::isfinite(mean))) throw std::runtime_error("Unresolved precision of a coefficient");
     const double value = budget::independent([&](double at) {
-      return log_density_at(own.position, chain, at) - .5*curvature*(at - mean)*(at - mean);
+      return coefficient_density(own, chain, at) - .5*curvature*(at - mean)*(at - mean);
     }, lik.scaled.e[c]/unit, mean, curvature, rng);
     lik.scaled.e[c] = value*unit;
   }

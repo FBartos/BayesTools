@@ -623,11 +623,12 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     const auto column = read_int_vec(list_field(value, "column"), "coefficient.column");
     const auto factor = read_double_vec(list_field(value, "factor"), "coefficient.factor");
     const auto raw = read_int_vec(list_field(value, "raw"), "coefficient.raw");
-    if (column.size() != at.size() || factor.size() != at.size() || raw.size() != at.size()) throw std::runtime_error("Invalid coefficients");
+    const auto link = read_int_vec(list_field(value, "link"), "coefficient.link");
+    if (column.size() != at.size() || factor.size() != at.size() || raw.size() != at.size() || link.size() != at.size()) throw std::runtime_error("Invalid coefficients");
     std::vector<bt::CoefficientRef> refs;
     for (std::size_t i = 0; i < at.size(); ++i) {
-      if (at[i] < 1 || at[i] > entries || column[i] < 1 || factor[i] == 0.0) throw std::runtime_error("Invalid coefficient");
-      refs.push_back({at[i] - 1, static_cast<std::size_t>(column[i] - 1), factor[i], raw[i] != 0});
+      if (at[i] < 1 || at[i] > entries || column[i] < 1 || factor[i] == 0.0 || link[i] < 0 || link[i] > 3) throw std::runtime_error("Invalid coefficient");
+      refs.push_back({at[i] - 1, static_cast<std::size_t>(column[i] - 1), factor[i], raw[i] != 0, static_cast<bt::CoefficientRef::Link>(link[i])});
     }
     return refs;
   };

@@ -577,3 +577,40 @@ test_that("a positive parameter on the logit scale keeps its own sampler", {
     expect_lt(abs(mean(draws) - mass(shape)) / (stats::sd(batch) / sqrt(60)), 4.5)
   }
 })
+
+test_that("an intercept can be a function of a parameter with its own prior", {
+  skip_if_not_installed("rjags")
+  set.seed(4)
+  n <- 60
+  g <- rep(1:12, each = 5)
+  x <- as.numeric(scale(stats::rnorm(n)))
+  eta <- stats::rnorm(12, 0, .5)[g]
+  cases <- list(
+    shape = list(family = "gamma", y = stats::rgamma(n, exp(.7 + eta + .4 * x), exp(.7 + eta + .4 * x)), link = "log(%s)", law = prior("gamma", list(.01, .01))),
+    zi = list(family = "zero_inflated_poisson", y = stats::rbinom(n, 1, stats::plogis(.5 + eta)) * stats::rpois(n, 3), link = "logit(%s)", law = prior("beta", list(.3, .3))),
+    hu = list(family = "hurdle_poisson", y = stats::rbinom(n, 1, stats::plogis(.5 + eta)) * (1 + stats::rpois(n, 2)), link = "logit(%s)", law = prior("beta", list(.5, .5))),
+    nu = list(family = "student", y = stats::rt(n, 4), link = "log(%s - 1)", law = prior("gamma", list(2, .1), list(1, Inf)), scalars = c(sigma = "s")),
+    phi = list(family = "beta", y = stats::rbeta(n, 2 * exp(eta), 2 * exp(eta)), link = "log(%s)", law = prior("betaprime", list(1, 1, 1))),
+    sigma = list(family = "student", y = exp(eta) * stats::rt(n, 5), link = "log(%s)", law = prior("invgamma", list(2, 1)), scalars = c(nu = "s")))
+  normal <- prior("normal", list(0, .5))
+  data <- data.frame(x)
+  for (name in names(cases)) {
+    case <- cases[[name]]
+    designs <- list(bt_design(~ 1, data), bt_design(~ x, data, prefix = name))
+    rows <- bt_rows(case$y, case$family, stats::setNames(list(list(design = designs[[1L]]), list(design = designs[[2L]], random = list(g = list(Z = matrix(1, n, 1), group = g)))), c("mu", name)))
+    ids <- rows$design$ids
+    effects <- sprintf("z%d", 1:12)
+    link <- sprintf(case$link, "p")
+    model <- bt_regression(rows$design, character(), list(), c(stats::setNames(list(normal, prior("point", list(0)), normal), ids), list(p = case$law, t = prior("normal", list(0, 1), list(0, Inf))),
+                                                              if (length(case$scalars)) list(s = prior("gamma", list(4, 2), list(1, Inf)))),
+                           stats::setNames(list(prior("point", list(0))), ids[3L]), auxiliary = stats::setNames(rep(list(prior("normal", list(0, 1))), 12), effects),
+                           gaussian = list(likelihood = rows, coefficients = c("coefficient1", link, "coefficient3"), loadings = list(g = matrix("t")), effects = effects, scalars = case$scalars))
+    declare <- function(intercept) list(bt_gaussian_sampler(model, stats::setNames(list(1), ids[1L]), predictor = "mu"),
+                                        bt_gaussian_sampler(model, stats::setNames(c(intercept, list(1)), ids[if (length(intercept)) 2:3 else 3L]), list(t = list(rows = list(g = 1))), predictor = name))
+    joint <- declare(list(link))
+    expect_true(ids[2L] %in% joint[[2L]]$coefficients)
+    expect_false(ids[2L] %in% declare(list())[[2L]]$coefficients)
+    expect_same_posterior(model, joint, declare(list()))
+  }
+  expect_error(bt_gaussian_sampler(model, stats::setNames(list("log(other)"), ids[2L]), predictor = "sigma"), "multiplier", class = "BayesTools_sampler_declaration_error")
+})

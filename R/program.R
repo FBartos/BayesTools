@@ -92,8 +92,9 @@ bt_program_values <- function(program, draws, design = NULL) {
   columns <- lapply(seq_len(ncol(draws)), function(i) draws[, i])
   names(columns) <- colnames(draws)
   for (j in seq_along(design$ids)) columns[[paste0("coefficient", j)]] <- columns[[design$ids[j]]]
-  env <- list2env(columns, parent = baseenv())
-  env$equals <- function(x, y) as.numeric(x == y)
+  # A parameter may have the name of a function, which stays callable.
+  functions <- list2env(list(equals = function(x, y) as.numeric(x == y), logit = stats::qlogis), parent = baseenv())
+  env <- list2env(columns, parent = functions)
   for (key in names(program$expressions)) {
     value <- eval(program$expressions[[key]], env)
     if (!is.numeric(value) || any(!is.finite(value))) {
