@@ -108,6 +108,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 .basis_invariant <- function(law, two_levels) {
   if (inherits(law, "structured_law")) return(law$distribution != "ordered")
   if (!is.null(law$contrast) && law$contrast %in% c("meandif", "orthonormal")) return(TRUE)
+  if (law$distribution == "flat") return(TRUE)
   if (two_levels) return(.symmetric_law(law))
   if (law$distribution == "point") return(law$lower == 0)
   law$distribution == "normal" && law$parameters[[1L]] == 0 && law$lower == -Inf && law$upper == Inf
