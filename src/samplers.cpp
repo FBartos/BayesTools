@@ -174,6 +174,7 @@ struct Kernel final : jags::Sampler {
   std::vector<ResolvedEntry> entries;
   SamplerMethod method;
   int dimension;
+  bool adaptive = true;
   bool adapt = true;
   bool corrected = false;
   double threshold = 0.0;
@@ -324,8 +325,13 @@ struct Kernel final : jags::Sampler {
       : Sampler(graph), view(graph), group_spec(std::move(grp)), entries(std::move(group_spec.entries)) {
     method = group_spec.method;
     corrected = group_spec.coarse;
-    adapt = method != SamplerMethod::kReadout && method != SamplerMethod::kGaussian &&
-            (method != SamplerMethod::kElliptical || corrected);
+    // GaussianJoint draws the coefficients exactly and slices the others
+    const bool slices = std::any_of(entries.begin(), entries.end(), [](const ResolvedEntry& e) {
+      return e.role == SamplerRole::kSpread || e.role == SamplerRole::kSlope || e.role == SamplerRole::kParameter;
+    });
+    adaptive = method != SamplerMethod::kReadout && (method != SamplerMethod::kGaussian || slices) &&
+               (method != SamplerMethod::kElliptical || corrected);
+    adapt = adaptive;
     threshold = group_spec.min_acceptance;
     grid.struct_size = static_cast<uint32_t>(sizeof(bt_proposal_grid_v1));
     grid.mean_step = group_spec.grid_mean;
@@ -394,8 +400,7 @@ struct Kernel final : jags::Sampler {
     return qualified_method_name(group_spec.ns_prefix, method);
   }
   bool isAdaptive() const override {
-    return method != SamplerMethod::kGaussian && method != SamplerMethod::kReadout &&
-           (method != SamplerMethod::kElliptical || corrected);
+    return adaptive;
   }
   void adaptOff() override {
     adapt = false;
@@ -453,11 +458,15 @@ struct Kernel final : jags::Sampler {
 
   // The graph must give the observations the density that the declared
   // variances, slope and design give them.
-  void verify_gaussian(const GaussianJointData& d, const std::vector<int>& gates, const Vec& x, unsigned int chain) const {
+  void verify_gaussian(const GaussianJointData& d, const std::vector<int>& gates, const Vec& x,
+                       std::size_t first_innovation, unsigned int chain) const {
     double graph = 0.0, declared = 0.0;
+    const auto& gp = *group_spec.gaussian;
+    const Vec& loading = scratches[chain].loading;
     for (const auto* child : view->stochasticChildren()) graph += child->logDensity(chain, jags::PDF_FULL);
     for (std::size_t i = 0; i < d.n; ++i) {
       double residual = d.y[i] - d.offset[i];
+      if (gp.clustered) residual -= loading[i] * x[first_innovation + static_cast<std::size_t>(gp.membership[i]) - 1];
       for (std::size_t j = 0; j < d.p; ++j) {
         if (!d.group[j] || gates[d.group[j] - 1]) residual -= d.X[i + j * d.n] * x[j];
       }
@@ -546,11 +555,12 @@ struct Kernel final : jags::Sampler {
       entries[j].node->setValue(&at[j], 1, chain);
       return entries[j].node->logDensity(chain, jags::PDF_FULL);
     };
-    if (spread >= 0 && !scratch.verified) {
-      verify_gaussian(refresh_base(x), gates, x, chain);
+    if ((spread >= 0 || slope >= 0) && !scratch.verified) {
+      verify_gaussian(refresh_base(x), gates, x, static_cast<std::size_t>(last), chain);
       scratch.verified = true;
     }
 
+    if (adapt) ++steps[chain];
     for (int j = static_cast<int>(p + m); j < last; ++j) {
       auto& e = entries[j];
       auto collapsed = [&](const Vec& at) {
@@ -560,8 +570,12 @@ struct Kernel final : jags::Sampler {
       auto slice = [&](const std::function<double(const Vec&)>& density) {
         Vec d(dimension), lo(dimension), hi(dimension);
         e.node->support(&lo[j], &hi[j], 1, chain);
-        d[j] = widths[chain][j];
+        double& width = widths[chain][j];
+        d[j] = width;
+        const double before = x[j];
         line(x, d, lo, hi, chain, rng, density);
+        const double target = 3.0 * std::abs(x[j] - before);
+        if (adapt && steps[chain] <= 5000 && target > 0.0) width += (target - width) / std::min(100, steps[chain] + 5);
       };
       if (e.role == SamplerRole::kIndicator) {
         x[j] = 0.0;
@@ -571,7 +585,8 @@ struct Kernel final : jags::Sampler {
         if (!std::isfinite(off - on)) throw std::runtime_error("Unresolved Gaussian scale odds");
         if (rng.uniform() >= 1.0 / (1.0 + std::exp(off - on))) { x[j] = 0.0; propagate(x); }
       } else if (e.role == SamplerRole::kSpread || e.role == SamplerRole::kParameter) {
-        if (j == spread && spread_gate >= 0 ? x[spread_gate] == 0.0 : !e.active(chain)) {
+        const bool dormant = j == spread && spread_gate >= 0 ? !e.active_levels.empty() && x[spread_gate] == 0.0 : !e.active(chain);
+        if (dormant) {
           e.node->randomSample(&rng, chain);
           x[j] = e.node->value(chain)[0]; propagate(x);
         } else {
