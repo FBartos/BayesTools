@@ -355,7 +355,7 @@ test_that("joint priors and flat likelihoods reproduce the posterior", {
   rows <- bt_rows(y, "negbinomial", predictors)
   ids <- rows$design$ids
   law <- function(sd) prior("normal", list(0, sd))
-  laws <- c(stats::setNames(list(law(2), law(3)), ids[c(1L, 4L)]), list(slopes = prior_g(1, terms = c("a", "b"))))
+  laws <- c(stats::setNames(list(law(2), law(3)), ids[c(1L, 4L)]), list(slopes = prior_g(1, terms = c("a", "b"), sigma = 1)))
   model <- bt_regression(rows$design, character(), list(), laws, gaussian = list(likelihood = rows))
   unit <- function(at) stats::setNames(rep(list(1), length(at)), ids[at])
   samplers <- list(gaussian = list(bt_gaussian_sampler(model, unit(1:3), predictor = "mu"), bt_gaussian_sampler(model, unit(4), predictor = "shape")))

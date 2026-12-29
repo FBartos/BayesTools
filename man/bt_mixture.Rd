@@ -1,6 +1,7 @@
 \name{bt_mixture}
 \alias{bt_mixture}
 \alias{bt_components}
+\alias{bt_spike_gate}
 \alias{bt_model_modules}
 \title{Declare scalar prior components and model dependencies}
 \description{
@@ -11,6 +12,7 @@ component are separate events. Module declarations travel with the graph.
 \usage{
 bt_mixture(laws)
 bt_components(laws)
+bt_spike_gate(law)
 bt_model_modules(model, modules)
 }
 \arguments{
@@ -18,6 +20,7 @@ bt_model_modules(model, modules)
 two ordinary scalar priors. Their positive prior weights give the relative
 probabilities within the mixture. The sum is the weight of the mixture
 when compared to a different inclusion state.}
+\item{law}{A prior.}
 \item{model}{A compiled \code{bt_model}.}
 \item{modules}{Character vector of package names providing JAGS modules.}
 }
@@ -25,6 +28,8 @@ when compared to a different inclusion state.}
 \code{bt_mixture} returns a \code{bt_law}. For each independent
 combination of laws, \code{bt_components} returns its product probability
 and the selected scalar laws. It refuses expansions over 16,384 terms.
+\code{bt_spike_gate} returns the \code{\link{bt_gate}} of the other components
+of a mixture with a point at zero, and any other prior unchanged.
 \code{bt_model_modules} returns a new model with the required modules.
 }
 \details{
