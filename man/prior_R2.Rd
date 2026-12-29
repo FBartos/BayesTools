@@ -56,7 +56,7 @@ uniform prior, and so do improper priors.}
 \item{probability}{A fixed probability or a scalar prior supported on
 the unit interval.}
 }
-\value{A \code{prior_R2} or \code{bt_gate} declaration for a model compiler.
+\value{A declaration for a model compiler, of class \code{bt_r2} or \code{bt_gate}.
 \code{bt_gate_mean()} returns the prior inclusion probability of one gate.
 \code{bt_rescale()} returns the rescaled prior.}
 \seealso{\code{\link{bt_r2_budget}()} compiles a budget.}
