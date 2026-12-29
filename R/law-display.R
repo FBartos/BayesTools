@@ -166,9 +166,7 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
       lbl <- paste(law$contrast, "total", total_lbl, alloc)
       short <- "Ordered"
     } else if (!is.null(law$factor_law)) {
-      scalar <- law$factor_law
-      scalar$parameters$scale <- scalar$parameters$scale * law$multiplier
-      lbl <- paste(law$contrast, "multivariate", bt_law_info(scalar, digits = digits, show_contrast = FALSE)$label)
+      lbl <- paste(law$contrast, "multivariate", bt_law_info(law$factor_law, digits = digits, show_contrast = FALSE)$label)
       short <- law$family
     } else if (law$family == "g") {
       lbl <- paste("shared g", if (is.numeric(law$g)) num(law$g) else bt_law_info(law$g, digits = digits, show_contrast = FALSE)$label)

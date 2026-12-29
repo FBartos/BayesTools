@@ -413,6 +413,24 @@ test_that("models with a shared inclusion rate agree with enumeration", {
   expect_lt(max(abs(colMeans(fit$events[, names(gates)]) - inclusion)), .03)
 })
 
+test_that("the terms inside and outside of a budget can share one inclusion rate", {
+  set.seed(1)
+  data <- data.frame(x = stats::rnorm(20), z = stats::rnorm(20), w = stats::rnorm(20))
+  design <- bt_design(~ x + z + w, data)
+  p <- bt_program()
+  budget <- bt_r2_budget(p, prior_R2(inclusion = .5), design, c(x = .5, z = .5))
+  p$primitive("intercept", prior("point", list(0)))
+  p$primitive("w", prior("normal", list(0, 1)), .5)
+  beta <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x"), bt_r2_coefficients(p, budget, "z"), "w")
+  model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls,
+                         gaussian = list(likelihood = bt_gaussian(design, data$x), coefficients = beta, sd = "1"))
+  joint <- bt_r2_gate_prior(model, budget, rate = prior("beta", list(2, 2)))
+  states <- as.matrix(expand.grid(x = 0:1, z = 0:1, w = 0:1))
+  open <- rowSums(states)
+  expect_equal(bt_gate_probability(joint, states), beta(2 + open, 5 - open) / beta(2, 2))
+  expect_equal(bt_r2_law(model, budget, 1L)(0)$atom, .5)
+})
+
 test_that("evidence and contrast laws use the joint prior of the gates", {
   skip_if_not_installed("rjags")
   data <- data.frame(x = c(-1, 1, -1, 1, 0, 2), z = c(1, 1, -1, -1, 1, 0))

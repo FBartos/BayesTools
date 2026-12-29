@@ -1,4 +1,4 @@
-# The compiled form of a bt_r2() declaration.
+# The compiled form of a prior_R2() declaration.
 #
 # The leaves of a budget are the fixed part of each term, and its random
 # slopes (or the random intercepts) in each random-effect block. A closed
@@ -37,7 +37,7 @@
 # coefficients of the preceding predictors.
 bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list(), weights = NULL, prefix = NULL,
                          before = if (is.null(prefix)) 0L, smooths = character()) {
-  if (!inherits(program, "bt_program") || !inherits(r2, "bt_r2")) .r2_stop("Supply a program and a bt_r2() declaration.")
+  if (!inherits(program, "bt_program") || !inherits(r2, "bt_r2")) .r2_stop("Supply a program and a prior_R2() declaration.")
   if (!is.numeric(terms) || (length(terms) && !.valid_ids(names(terms))) || anyNA(terms) || any(terms < 0 | terms > 1) ||
       !all(names(terms)[terms > 0] %in% design$terms)) {
     .r2_stop("State the inclusion probability of each term of the design.")
@@ -215,7 +215,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 
 .r2_random_labels <- function(blocks) {
   term <- as.character(unlist(blocks, use.names = FALSE))
-  paste(ifelse(term == "random_intercept", "1", term), "|", rep(as.character(names(blocks)), lengths(blocks)), recycle0 = TRUE)
+  paste0("sd(", ifelse(term == "random_intercept", "1", term), " | ", rep(as.character(names(blocks)), lengths(blocks)), ")", recycle0 = TRUE)
 }
 
 .r2_leaves <- function(r2, terms, blocks) {
@@ -338,7 +338,9 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 # rates. 'weight' has further log weights of the configurations. Its attribute
 # 'gates' names those that it depends on, which can have priors of their own.
 # 'gates' are those of the formula of the budget.
-bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates = names(model$gates)) {
+# A 'rate' is shared by all gates of the formula instead, those of terms outside
+# of the budget too.
+bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates = names(model$gates), rate = NULL) {
   # Terms that only the concentrations name can have priors of their own.
   leaves <- budget$leaves[!budget$leaves$unit %in% budget$absent, ]
   r2 <- budget$declaration
@@ -347,12 +349,13 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates
   total <- intersect(budget$total, gates)
   dilution <- isTRUE(r2$dilution > 0)
   outside <- setdiff(gates, c(terms, total))
-  if (dilution && length(outside)) .r2_unavailable("Dilution needs one gate owner for the entire formula.")
-  own_weight <- if (!is.null(weight)) if (is.null(attr(weight, "gates"))) outside else intersect(outside, attr(weight, "gates"))
+  if (dilution && length(outside)) .r2_unavailable("Dilution needs all terms with an inclusion probability in the R-squared prior.")
+  own_weight <- if (!is.null(rate)) outside else if (!is.null(weight)) if (is.null(attr(weight, "gates"))) outside else intersect(outside, attr(weight, "gates"))
   if (!length(c(terms, total, own_weight))) return(NULL)
   shared <- length(terms) && inherits(r2$inclusion, "bt_law") && r2$inclusion$distribution != "point"
+  if (is.null(rate) && shared) rate <- r2$inclusion else shared <- FALSE
   if (length(own_weight) && (shared || length(total))) {
-    .r2_unavailable("A weight of the models needs one gate owner for the entire formula if the budget has a shared inclusion rate or a total gate.")
+    .r2_unavailable("With a shared or a total inclusion of the R-squared prior, a weight of the models or an inclusion rate cannot include terms outside of this prior.")
   }
   compulsory <- setdiff(leaves$id[leaves$probability > 0], terms)
   declared <- weight
@@ -389,7 +392,7 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates
       .model_stop("No configuration is admissible under the joint prior.", "BayesTools_gate_prior_error")
     }
   }
-  bt_gate_prior(model$inclusion[c(terms, own_weight, total)], rate = if (shared) r2$inclusion, total = if (length(total)) total,
+  bt_gate_prior(model$inclusion[c(terms, own_weight, total)], rate = rate, total = if (length(total)) total,
                 required = length(total) && length(terms) && !length(compulsory), weight = weight)
 }
 

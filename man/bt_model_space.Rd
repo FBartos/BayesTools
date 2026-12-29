@@ -15,7 +15,7 @@ bt_model_space(fit, effective = list())
 some models, such as the gate of a correlation, which needs both random effects. Each
 is named by its gate, receives the logical matrix of the states of all gates and returns
 whether the gate has an effect in each row. This can depend only on gates that are not
-in \code{effective}.}
+in \code{effective} or have an earlier function, whose gates are closed where they have no effect.}
 }
 \details{
 Posterior probabilities are shares of the draws. A Bayes factor compares the posterior
@@ -41,8 +41,9 @@ A list with
 most to the least frequent one.}
 \item{models}{a data frame with the prior and the posterior probability of these models
 and the Bayes factor of each one against all others.}
-\item{n_models}{the number of models with a positive prior probability. It is missing
-for more than sixteen gates besides those in \code{effective}.}
+\item{n_models}{the number of models with a positive prior probability. With
+\code{effective}, it is missing for more than sixteen other gates, and for more than 65536 models
+without the last gate in \code{effective}.}
 }
 \examples{
 data <- data.frame(x = c(-1, 0, 1, -1, 0, 1), z = c(1, -1, 0, 0, 1, -1))

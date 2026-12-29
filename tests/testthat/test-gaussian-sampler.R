@@ -522,6 +522,24 @@ test_that("the correlations of random effects can have an inclusion", {
   # The functions receive the states of all gates in one order.
   position <- match(c("tau2", "tau3"), names(three$model$gates))
   expect_equal(bt_model_space(fit, list(ran1correlated = function(states) rowSums(states[, position]) > 0))$n_models, 7)
+  # one gate below another: none, tau2, both, and both with the correlation
+  below <- list(tau3 = function(states) states[, "tau2"], ran1correlated = function(states) states[, "tau2"] & states[, "tau3"])
+  nested <- bt_model_space(fit, below)
+  expect_equal(nested$n_models, 4)
+  expect_equal(sort(nested$models$prior_prob), c(.125, .125, .25, .5))
+  # a function sees the closed gates of those before it
+  direct <- bt_model_space(fit, list(tau3 = function(states) states[, "tau2"], ran1correlated = function(states) states[, "tau3"]))
+  expect_identical(direct$models, nested$models)
+  expect_equal(direct$n_models, 4)
+  every <- bt_model_space(fit, list(tau2 = function(states) rep(TRUE, nrow(states)), tau3 = function(states) !states[, "tau2"],
+                                    ran1correlated = function(states) xor(states[, "tau2"], states[, "tau3"])))
+  expect_equal(every$n_models, 5)
+  expect_equal(sum(every$models$prior_prob), 1)
+  expect_error(bt_model_space(fit, rev(below)), "depend only")
+  # the last function needs no list of its models
+  gates <- c(paste0("g", 1:16), "both")
+  wide  <- list(inclusion = stats::setNames(rep(.5, 17), gates))
+  expect_equal(.count_models(wide, gates, list(), list(both = function(states) states[, "g1"] & states[, "g2"])), 2^16 + 2^14)
   expect_error(bt_model_space(fit, list(tau2 = function(states) states[, "tau3"], tau3 = function(states) states[, "tau2"])), "depend only")
   expect_error(bt_model_space(fit, list(other = two)), "prior of their own")
   expect_error(bt_model_space(fit, list(ran1correlated = function(states) 1)), "TRUE or FALSE")

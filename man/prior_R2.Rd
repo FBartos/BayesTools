@@ -1,7 +1,8 @@
-\name{bt_r2}
-\alias{bt_r2}
+\name{prior_R2}
+\alias{prior_R2}
 \alias{bt_gate}
 \alias{bt_gate_mean}
+\alias{bt_rescale}
 \title{Declare a variance budget and inclusion laws}
 \description{
 Keep inclusion probabilities and variance allocations separate from
@@ -9,13 +10,15 @@ the coefficient law. Domain compilers match the declarations to terms,
 the design metric and observation units before fitting.
 }
 \usage{
-bt_r2(total = prior("beta", list(1, 1)), concentration = 1,
+prior_R2(total = prior("beta", list(1, 1)), concentration = 1,
   share = prior("beta", list(1, 1)), inclusion = NULL,
   gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0)
 
 bt_gate(law, probability = .5)
 
 bt_gate_mean(probability)
+
+bt_rescale(law, multiplier)
 }
 \arguments{
 \item{total}{Prior for total explained variance fraction. A point at one
@@ -45,16 +48,21 @@ weight of a model penalizes the overlap between its predictors. The terms of one
 predictor, such as \code{x} and \code{I(x^2)}, count as one, see
 \code{\link{bt_r2_budget}}.}
 \item{law}{Active scalar, factor or structured law, or \code{\link{prior_lkj}()} for the
-correlations of random effects.}
+correlations of random effects. For \code{bt_rescale()}, a prior of a coefficient or
+an SD.}
+\item{multiplier}{A positive number that multiplies the scale of the prior. The location,
+truncation bounds and points of a prior stay as they are, except for the limits of a
+uniform prior, and so do improper priors.}
 \item{probability}{A fixed probability or a scalar prior supported on
 the unit interval.}
 }
-\value{A \code{bt_r2} or \code{bt_gate} declaration for a model compiler.
-\code{bt_gate_mean()} returns the prior inclusion probability of one gate.}
+\value{A declaration for a model compiler, of class \code{bt_r2} or \code{bt_gate}.
+\code{bt_gate_mean()} returns the prior inclusion probability of one gate.
+\code{bt_rescale()} returns the rescaled prior.}
 \seealso{\code{\link{bt_r2_budget}()} compiles a budget.}
 \examples{
-bt_r2(inclusion = list(x = .5, z = 1))
+prior_R2(inclusion = list(x = .5, z = 1))
 # The defaults of R2D2() in brms
-bt_r2(concentration = .5, kernel = "normal")
+prior_R2(concentration = .5, kernel = "normal")
 bt_gate(prior("normal", list(0, .5)), .3)
 }

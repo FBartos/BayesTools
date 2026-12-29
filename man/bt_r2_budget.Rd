@@ -20,7 +20,7 @@ bt_r2_sds(program, budget, term, block, moments,
   owner = rep("sd", length(moments)), scale = 1, stem = NULL)
 
 bt_r2_gate_prior(model, budget, weights = NULL, weight = NULL,
-  gates = names(model$gates))
+  gates = names(model$gates), rate = NULL)
 
 bt_r2_sampler(model, budget, rows = NULL, scale = 1)
 
@@ -37,7 +37,7 @@ bt_r2_law(model, budget, leaves = seq_len(nrow(budget$leaves)),
 }
 \arguments{
 \item{program}{a \code{\link{bt_program}()} that receives the coordinates.}
-\item{r2}{a \code{\link{bt_r2}()} declaration.}
+\item{r2}{a \code{\link{prior_R2}()} declaration.}
 \item{design}{the \code{\link{bt_design}()} of the regression.}
 \item{terms}{inclusion probabilities of the terms with a fixed effect, named
 by the terms of the design. A term with probability zero keeps its share.}
@@ -59,6 +59,8 @@ A \code{dilution} needs all of them in the budget.}
 \code{\link{bt_gate_prior}()}, such as \code{bt_gate_heredity()}. Without a total gate or
 a shared inclusion rate it can depend on gates outside of the budget, which its
 attribute \code{gates} names. The probability of a total gate does not change.}
+\item{rate}{optional Beta prior of one inclusion rate that all \code{gates} share, those of
+terms outside of the budget too. It takes the place of a rate that the declaration states.}
 \item{budget}{the result of \code{bt_r2_budget()}.}
 \item{term}{name of a term with a fixed effect. For \code{bt_r2_sds()}, of a term
 with random effects.}
@@ -88,7 +90,7 @@ leaves.}
 closed form. This is the case when the leaves of one term have separate gates.}
 }
 \description{
-A \code{\link{bt_r2}()} declaration divides the explained variance among the
+A \code{\link{prior_R2}()} declaration divides the explained variance among the
 terms of a model. \code{bt_r2_budget()} binds it to a design. The parts of the
 budget are its leaves: the fixed effect of each term, and its random slopes in
 each random-effect block. The other functions use the compiled budget to declare
@@ -107,9 +109,10 @@ With the exact kernel, a Dirichlet law divides the budget among the terms, and
 \code{share} divides the part of a term between its fixed and random effects. With
 the normal and Laplace kernels, the Dirichlet law has one cell for each
 coefficient and for each SD of random effects, as in the R2D2M2 prior (Aguilar
-and \enc{Bürkner}{Buerkner}, 2023). With the exact kernel, several SDs of one leaf
-divide its variance uniformly. The concentrations of random effects are then
-named by the labels of their leaves, for example \code{"x | g"}.
+and \enc{Bürkner}{Buerkner}, 2023), and the concentrations of random effects are
+named by the labels of their leaves, for example \code{"sd(x | g)"}. With the exact
+kernel, a term and its random slopes have one concentration with the name of the term,
+and several SDs of one leaf divide its variance uniformly.
 
 The two parts of a spline \code{s(x)}, \code{linear(s(x))} and \code{smooth(s(x))}, count as
 one term \code{s(x)} of the Dirichlet law with the exact kernel. They divide its share uniformly and
@@ -190,7 +193,7 @@ of Statistics, 17}(1), 1711--1767.
 \examples{
 design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, -1, 1, 0)))
 p <- bt_program()
-budget <- bt_r2_budget(p, bt_r2(), design, terms = c(x = 1, z = 1))
+budget <- bt_r2_budget(p, prior_R2(), design, terms = c(x = 1, z = 1))
 p$primitive("intercept", prior("normal", list(0, 1)))
 beta <- c("coefficient1", bt_r2_coefficients(p, budget, "x"),
           bt_r2_coefficients(p, budget, "z"))

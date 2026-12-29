@@ -44,12 +44,12 @@ test_that("weighted design moments agree with an expanded frequency design", {
   expect_equal(bt_design_at(model,d),bt_design_at(expanded,d))
   expect_error(bt_design(~x,d,weights=c(1,2,-1,4)),class="error")
   expect_error(bt_design(~x,d,weights=c(1,0,0,0)),class="error")
-  expect_identical(bt_r2()$kernel,"exact")
-  expect_equal(bt_r2(inclusion=list(a=.5,b=prior("beta",list(2,1))))$inclusion$a,.5)
+  expect_identical(prior_R2()$kernel,"exact")
+  expect_equal(prior_R2(inclusion=list(a=.5,b=prior("beta",list(2,1))))$inclusion$a,.5)
   expect_equal(bt_gate(prior("normal",list(0,1)),0)$probability,0)
   expect_error(bt_gate(prior("normal",list(0,1)),1.1))
-  expect_error(bt_r2(total=prior("point",list(1))))
-  expect_error(bt_r2(concentration=c(2,3)))
+  expect_error(prior_R2(total=prior("point",list(1))))
+  expect_error(prior_R2(concentration=c(2,3)))
 })
 
 test_that("a physical initial value uses the declared primitive", {
@@ -90,7 +90,7 @@ test_that("a hypothesis can use selectors but cannot execute arbitrary calls", {
   for (bad in c("x*y","system(1)","*x","x; y","x/0")) {
     expect_error(bt_affine(bad,resolve),class="BayesTools_hypothesis_statement")
   }
-  expect_error(bt_r2(dilution=-.01),class="BayesTools_invalid_law")
+  expect_error(prior_R2(dilution=-.01),class="BayesTools_invalid_law")
 })
 
 test_that("small requested quantile names survive data-frame construction", {
