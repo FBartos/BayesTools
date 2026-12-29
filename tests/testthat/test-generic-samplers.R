@@ -265,7 +265,7 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
                  "declared Gaussian likelihood differs")
   }
 
-  # Indicators and zeros do not hide a forgotten indicator of b or a null of tau other than zero
+  # A forgotten indicator of b is refused, and zeros do not hide a null of tau other than zero
   fit_gated <- function(group, null, start) {
     model <- bt_model("model { for (i in 1:8) { mean[i] <- X[i, 1] * b; prec[i] <- 1 / (v[i] + pow(tau, 2)); y[i] ~ dnorm(mean[i], prec[i]) } }",
       list(y = y, X = X, v = v), list(b = prior("normal", list(.1, .5)), tau = prior("normal", list(0, .5), list(0, Inf))),
@@ -279,9 +279,9 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
       gaussian = utils::modifyList(gaussian, list(nodes = "bton1", slope = NULL, group = group, inclusion = rep(.5, group))))
     bt_fit(own, chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L, inits = list(bton1 = 0, btgate1 = start, btgate2 = start, bton2 = 0))
   }
+  expect_error(fit_gated(0L, 0, 0), class = "bt_invalid_model")
   for (start in 0:1) {
     expect_no_error(suppressWarnings(fit_gated(1L, 0, start)))
-    expect_error(fit_gated(0L, 0, start), "declared Gaussian likelihood differs")
     expect_error(fit_gated(1L, .25, start), "declared Gaussian likelihood differs")
   }
 })

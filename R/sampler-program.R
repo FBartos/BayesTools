@@ -433,6 +433,11 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
           !identical(group$nodes[seq_along(gaussian$ids)], gaussian$nodes)) {
         .model_stop("Invalid Gaussian sampling design.")
       }
+      of <- if (is.null(gaussian$group)) integer(length(gaussian$ids)) else gaussian$group
+      for (j in seq_along(gaussian$ids)) {
+        expected <- if (of[j] > 0) group$nodes[length(gaussian$ids) + of[j]]
+        if (!identical(sites[[gaussian$nodes[j]]]$gate, expected)) .model_stop("Inconsistent indicator of a Gaussian coefficient.")
+      }
       .check_gaussian_parts(gaussian, sites[group$nodes])
     }
   }
