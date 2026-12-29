@@ -253,3 +253,21 @@ test_that("a design with redundant or logical columns has original units", {
   for (formula in list(~ 0 + flag, ~ 1 + flag, ~ 1 + flag * x)) agree(bt_design(formula, dat, formula_parsing = "R", random = TRUE))
   agree(bt_design(~ ., dat[c("f", "x")], formula_parsing = "R", term_contrasts = c(f = "orthonormal")), training = dat[c("f", "x")])
 })
+
+test_that("the coefficients of reference levels that a formula fixes at zero are listed", {
+  d <- expand.grid(f = factor(letters[1:3]), h = factor(c("u", "v")), x = 1:3)
+  zero <- function(formula, contrast = "treatment", ...) {
+    as.list(bt_reference_zero(bt_design(formula, d, contrast = contrast, ...))[c("term", "factor", "reference", "omitted")])
+  }
+  expect_identical(zero(~ f + f:x), list(term = "f:x", factor = "f", reference = "a", omitted = "x"))
+  expect_identical(zero(~ 0 + f), list(term = "f", factor = "f", reference = "a", omitted = "intercept"))
+  expect_identical(zero(~ f:h)[2:4], list(factor = c("f", "h"), reference = c("a", "u"), omitted = c("h", "f")))
+  none <- list(~ f * x, ~ f * h * x, ~ x:f + x, ~ x)
+  for (formula in none) expect_length(zero(formula)$term, 0L)
+  expect_length(zero(~ f + f:x, "meandif")$term, 0L)
+  expect_length(zero(~ f + f:x, "independent")$term, 0L)
+  expect_length(zero(~ f + f:x, formula_parsing = "R")$term, 0L)
+  # The listed slope is zero: the design has none for the first level.
+  design <- bt_design(~ f + f:x, d, contrast = "treatment")
+  expect_true(all(design$matrix[d$f == "a", design$terms == "f:x"] == 0))
+})
