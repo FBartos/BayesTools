@@ -73,13 +73,12 @@ the inclusion gate is closed.
 In an interaction of factors, the coordinates of a centered factor depend on
 the order of its levels. Treatment and independent priors of such a term need
 a normal law with mean zero, or any law that is symmetric about zero when the
-centered factors have two levels. The flat law of \code{\link{prior_jeffreys}} is the same
-in every basis and always accepted. The same holds for a scalar \code{prior()} of
+centered factors have two levels. The same holds for a scalar \code{prior()} of
 a term with a centered factor of more than two levels. Each
 coordinate of a \code{bt_mixture()} has its own component, so a mixture is
 accepted only for centered factors with two levels. \code{bt_expand_priors()} refuses
 other laws and ordered priors with a \code{BayesTools_basis_dependent_prior}
-condition.
+condition. A flat \code{\link{prior_jeffreys}} is the same in every basis and is accepted.
 
 Centered factors share a local scale across their exchangeable coordinates.
 Treatment and independent coding give one unit per coordinate, including
