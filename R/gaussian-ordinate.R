@@ -11,6 +11,7 @@
 
 # Precision of the Normal law of x with this SD, given x itself.
 .mixture_precision <- function(law, x) {
+  if (law$distribution == "flat") return(numeric(length(x)))
   sd <- law$parameters[[2L]]
   z <- (x - law$parameters[[1L]]) / sd
   if (law$distribution == "normal") return(rep(1 / sd^2, length(x)))
@@ -55,17 +56,18 @@
       value[, id, side] <- law$parameters[[1L]]
       next
     }
-    normal <- !inherits(law, "bt_mixture") && law$distribution %in% c("normal", "t", "cauchy", "laplace") &&
+    normal <- !inherits(law, "bt_mixture") && law$distribution %in% c("normal", "t", "cauchy", "laplace", "flat") &&
       law$lower == -Inf && law$upper == Inf
     if (normal) {
+      center <- if (law$distribution == "flat") 0 else law$parameters[[1L]]
       rows <- now(id, side)
       x <- draws[, id]
       if (law$distribution != "normal" && !all(rows)) x[!rows] <- bt_rng(law, sum(!rows))
       x <- .mixture_precision(law, x)
-      set(id, "current", rows, x, law$parameters[[1L]])
+      set(id, "current", rows, x, center)
     }
-    if (normal && (law$distribution == "normal" || !id %in% single)) {
-      set(id, side, TRUE, x, law$parameters[[1L]])
+    if (normal && (law$distribution %in% c("normal", "flat") || !id %in% single)) {
+      set(id, side, TRUE, x, center)
     } else if (id %in% single && !.has_atom(law)) {
       set(id, side, TRUE, numeric(n))
       laws[[side]][[id]] <- law

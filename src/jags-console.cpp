@@ -683,8 +683,10 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   const auto innovation = read_int_vec(list_field(columns, "innovation"), "normal.innovation");
   if (sd.size() != p || mean.size() != p || innovation.size() != p) throw std::runtime_error("Invalid normal coefficients");
   for (std::size_t i = 0; i < p; ++i) {
-    if (!(sd[i] > 0.0)) throw std::runtime_error("Invalid prior SD of a coefficient");
-    out->normal.columns.push_back({refs.columns[i].column, sd[i]*std::abs(refs.columns[i].factor), mean[i]*refs.columns[i].factor,
+    if (!(sd[i] >= 0.0)) throw std::runtime_error("Invalid prior SD of a coefficient");
+    // A flat prior has no precision.
+    const double base = sd[i] > 0.0 ? sd[i]*std::abs(refs.columns[i].factor) : bt::budget::kInf;
+    out->normal.columns.push_back({refs.columns[i].column, base, mean[i]*refs.columns[i].factor,
                                    refs.columns[i].raw});
     refs.innovation.push_back(innovation[i] != 0);
   }

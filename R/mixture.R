@@ -7,6 +7,7 @@ bt_mixture <- function(laws) {
     .law_error("Supply at least two scalar component laws.")
   }
   invisible(lapply(laws,.law_context))
+  lapply(laws, .require_proper, "a component of a mixture")
   weights <- vapply(laws,function(x) x$weight,0,USE.NAMES=FALSE)
   if (!is.finite(sum(weights)) || any(weights/sum(weights)==0)) .law_error("Rescale the mixture weights.")
   # Keep exact mantissas (rescale only by an exact power of two if extreme)

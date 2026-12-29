@@ -101,6 +101,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       Reduce(`+`,Map(function(part,w) w*part[[field]],components,law$probability))
     }),names(components[[1L]])))
   }
+  .require_proper(law, "used for a probability")
   context <- .law_context(law)
   if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale) || !.law_scalar(offset)) {
     .ordinate_error("Provide numeric thresholds, a finite multiplier and a finite offset.")

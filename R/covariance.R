@@ -16,6 +16,10 @@ prior_lkj <- function(eta = 1, include_correlation = TRUE, include_primitives = 
   .random_record("bt_lkj", eta = eta, include_correlation = include_correlation,
                  include_primitives = include_primitives)
 }
+.proper_sd <- function(sd) {
+  laws <- if (inherits(sd, c("bt_law", "bt_mixture"))) list(sd) else sd
+  for (law in laws[vapply(laws, is.list, NA)]) .require_proper(law, "the prior of a random-effect SD")
+}
 random_monitor <- function(latent = TRUE, coefficients = FALSE, correlation = TRUE, lkj_primitives = FALSE) {
   .switches(latent, coefficients, correlation, lkj_primitives)
   .random_record("bt_monitor", latent = latent, coefficients = coefficients,
@@ -33,6 +37,7 @@ random_covariance <- function(structure = NULL, sd = NULL, cor = NULL, eta = NUL
                               cor_scale = c("fisher_z","cor","logit")) {
   if (!is.null(cor) && !is.null(eta)) .model_stop("Specify one correlation law.")
   if (!is.null(eta)) cor <- prior_lkj(eta)
+  .proper_sd(sd)
   .random_record("bt_random_covariance", structure = structure, sd = sd, cor = cor,
                  cor_scale = if (missing(cor_scale)) NULL else match.arg(cor_scale))
 }
@@ -42,6 +47,8 @@ random_block <- function(sd = NULL, covariance = NULL, cor = NULL, monitor = NUL
   if (!is.null(sd_source) && (!is.null(sd) || !is.null(covariance$sd))) .model_stop("Duplicate SD source.")
   if (!is.null(covariance) && !inherits(covariance,"bt_random_covariance")) .model_stop("Expected random_covariance().")
   if (!is.null(cor) && !is.null(covariance$cor)) .model_stop("Duplicate correlation prior.")
+  .proper_sd(sd)
+  .proper_sd(terms)
   .random_record("bt_random_block", sd=sd, covariance=covariance, cor=cor, monitor=monitor,
                  new_levels=new_levels, terms=terms, contrasts=contrasts, sd_source=sd_source,
                  parameterization=parameterization)
@@ -59,6 +66,7 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = 
   if (length(name)!=1L || !.valid_ids(name)) .model_stop("Use a named variance allocation.")
   if (sum(!vapply(list(sd,sd_source,parent), is.null, logical(1))) > 1L) .model_stop("Conflicting variance sources.")
   if (!is.null(parent) && !inherits(parent,"bt_allocation_ref")) .model_stop("Supply an allocation reference.")
+  .proper_sd(sd)
   .random_record("bt_allocation", name=name, terms=terms, sd=sd, weights=weights, parent=parent,
     target=match.arg(target), scale=match.arg(scale), sd_source=sd_source, inclusion=inclusion,
     gate_action=match.arg(gate_action), display_name=display_name, component_names=component_names)
@@ -75,6 +83,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
   if (length(blocks) && (!.valid_ids(names(blocks)) || !all(vapply(blocks,inherits,logical(1),"bt_random_block")))) {
     .model_stop("Supply named random_block declarations.")
   }
+  .proper_sd(sd)
   .random_record("bt_random", blocks=blocks, sd=sd, covariance=covariance, cor=cor, monitor=monitor,
                  new_levels=new_levels, allocation=allocation, parameterization=parameterization)
 }

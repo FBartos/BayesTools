@@ -124,6 +124,16 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   if (any(unlist(lapply(.gate_priors(list(gate_prior = gate_prior)), function(prior) if (is.list(prior)) prior$total)) %in% design$terms)) {
     .model_stop("The total gate must own a coordinate that multiplies the effects of the other gates, not a coefficient.")
   }
+  # Flat priors of coefficients that the data cannot separate
+  flat <- vapply(priors[design$ids], .law_improper, NA)
+  if (any(flat)) {
+    columns <- design$matrix[, flat, drop = FALSE]
+    size <- sqrt(colSums(columns^2))
+    if (any(size == 0) || qr(columns / rep(size, each = nrow(columns)), tol = 1e-9)$rank < ncol(columns)) {
+      .model_stop("The posterior is improper. The data do not determine all coefficients with flat priors. Use proper priors.",
+                  c("BayesTools_improper_posterior", "BayesTools_prior_improper"))
+    }
+  }
   # Scale predictors multiply a positive standard deviation. The intercept
   # has its own law on the natural scale, including its normalization.
   ids <- design$ids

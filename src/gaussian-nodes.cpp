@@ -17,6 +17,11 @@
 //   z ~ dbtbetalogit(a, b)
 // is the logit of a Beta(a, b) variable. Its density is log-concave for any
 // shapes, and no value rounds to zero or one.
+//
+//   mu ~ dbtflat(c), sd ~ dbtreciprocal(c), shape ~ dbtgammashape(c)
+// are the improper Jeffreys priors with the densities c, c/sd and
+// c sqrt(trigamma(shape) - 1/shape). They have no draws, so that a chain needs
+// a start and data that depend on the parameter.
 #define R_NO_REMAP
 #include "r_native_rng.h"
 #include "group_quadrature.h"
@@ -279,6 +284,34 @@ public:
   }
 };
 
+class Improper final : public jags::ScalarDist {
+  double (*log_density_)(double);
+public:
+  Improper(const char* name, jags::Support support, double (*log_density)(double)) : ScalarDist(name, 1, support), log_density_(log_density) {}
+  bool checkParameterValue(Args const& par) const override { return par[0][0] > 0. && std::isfinite(par[0][0]); }
+  bool canBound() const override { return false; }
+  double logDensity(double x, jags::PDFType, Args const& par, const double*, const double*) const override {
+    return std::isfinite(x) ? std::log(par[0][0]) + log_density_(x) : JAGS_NEGINF;
+  }
+  double randomSample(Args const&, const double*, const double*, jags::RNG*) const override {
+    throw std::runtime_error("A parameter with an improper prior has no data or no start");
+  }
+};
+
+double flat(double) { return 0.; }
+double reciprocal(double x) { return x > 0. ? -std::log(x) : JAGS_NEGINF; }
+// Half the logarithm of trigamma(x) - 1/x, by its expansion for a large x
+double gamma_shape(double x) {
+  if (!(x > 0.)) return JAGS_NEGINF;
+  if (x < 1e-8) return -std::log(x);
+  if (x > 50.) return .5*std::log1p((1./3. - (1./15. - 1./(21.*x*x))/(x*x))/x) - .5*std::log(2.) - std::log(x);
+  double sum = -1./x, y = x;
+  for (; y < 20.; ++y) sum += 1./(y*y);
+  const double u = 1./(y*y);
+  sum += 1./y + .5*u + u/y*(1./6. - u*(1./30. - u*(1./42. - u/30.)));
+  return .5*std::log(sum);
+}
+
 class BayesToolsModule final : public jags::Module {
 public:
   BayesToolsModule() : jags::Module("BayesTools") {
@@ -293,6 +326,9 @@ public:
     insert(new bt::rows::Density);
     insert(new bt::rows::Normals);
     insert(new BetaLogit);
+    insert(new Improper("dbtflat", jags::DIST_UNBOUNDED, flat));
+    insert(new Improper("dbtreciprocal", jags::DIST_POSITIVE, reciprocal));
+    insert(new Improper("dbtgammashape", jags::DIST_POSITIVE, gamma_shape));
     insert(new LatentFactory);
   }
   ~BayesToolsModule() override {

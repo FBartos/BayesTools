@@ -334,6 +334,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   scalar <- function(id) {
     law <- model$priors[[id]]
     p <- law$parameters
+    if (identical(law$distribution, "flat")) return(TRUE)
     !inherits(law, "structured_law") && !id %in% structured$ids && isTRUE(law$distribution %in% c("normal", "t", "cauchy", "laplace")) &&
       law$lower == -Inf && law$upper == Inf && abs(p[[1L]]) <= 1e5*p[[2L]]
   }
@@ -379,6 +380,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     gate <- if (id %in% names(model$nulls)) unname(model$gates[[model$groups[[id]]]])
     own <- group$claim(id, gate)
     at[j] <- own$at
+    # A flat prior is a normal one without precision, declared by the SD zero.
+    if (own$law$distribution == "flat") next
     mean[j] <- own$law$parameters[[1L]]
     laplace <- own$law$distribution == "laplace"
     sd[j] <- own$law$parameters[[2L]] * if (laplace) sqrt(2) else 1

@@ -25,6 +25,7 @@ bt_gate <- function(law, probability = .5) {
   if (!inherits(law, c("bt_law", "bt_factor", "structured_law", "bt_lkj"))) {
     .law_error("Supply a scalar or structured prior for the active term.")
   }
+  .require_proper(law, "the prior of a term that can be excluded")
   .probability_law(probability, "probability")
   structure(list(law = law, probability = probability), class = "bt_gate")
 }

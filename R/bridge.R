@@ -87,6 +87,20 @@
        constants = constants, laws = laws, groups = groups, mapping = mapping, logits=laws[logits])
 }
 
+# The density of an improper prior is known up to a constant. It cancels in
+# comparisons of models with the same improper priors of the same parameters.
+.improper_priors <- function(model) {
+  laws <- Filter(.law_improper, c(model$priors[setdiff(names(model$priors), names(model$aliases))], model$auxiliary))
+  if (length(laws)) vapply(laws[order(names(laws))], `[[`, "", "distribution") else NULL
+}
+.mark_improper <- function(result, fit) {
+  improper <- .improper_priors(fit$model)
+  if (is.null(improper)) return(result)
+  result$improper_priors <- improper
+  if (!is.null(result$bridge)) result$bridge$improper_priors <- improper
+  result
+}
+
 # This closure needs only the supplied function and its explicit arguments,
 # so worker serialization cannot capture the sampler's live call frame.
 .bind_bridge_callback <- function(fun, arguments) {
@@ -175,9 +189,9 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
       }
       log_likelihood <- .jags_physical_target(fit)
     }
-    return(.bridge_product_estimate(fit, log_likelihood, list(...), method, repetitions,
-                                    maxiter, cores, silent, seed, extra,
-                                    integrated_auxiliary, discrete, state_log_evidence))
+    return(.mark_improper(.bridge_product_estimate(fit, log_likelihood, list(...), method, repetitions,
+                                                   maxiter, cores, silent, seed, extra,
+                                                   integrated_auxiliary, discrete, state_log_evidence), fit))
   }
   if (is.null(log_likelihood)) {
     if (!is.null(extra) || length(integrated_auxiliary)) {
@@ -188,9 +202,9 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
   plan <- .bridge_binding(fit, extra, integrated_auxiliary)
   plan$ids <- names(plan$laws)
   plan$aliases <- fit$model$aliases
-  .bridge_estimate(plan, bt_sample_info(fit$population)$chain, fit$source,
-                   log_likelihood, list(...), method, repetitions, maxiter,
-                   cores, silent, seed, integrated_auxiliary)
+  .mark_improper(.bridge_estimate(plan, bt_sample_info(fit$population)$chain, fit$source,
+                                  log_likelihood, list(...), method, repetitions, maxiter,
+                                  cores, silent, seed, integrated_auxiliary), fit)
 }
 
 # New backends supply one normalized joint target on their own independent
