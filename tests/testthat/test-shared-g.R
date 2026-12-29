@@ -69,7 +69,7 @@ test_that("gated models with a shared g reproduce enumeration", {
   skip_if_not_installed("rjags")
   d <- shared_data()
   design <- bt_design(~ a + b + ab, d, scale = FALSE)
-  law <- prior_g(prior("betaprime", list(1, .5, 1/25)), terms = c("a", "b", "ab"))   # hyper-g with a = 3
+  law <- prior_g(prior("betaprime", list(1, .5, 1/25)), terms = c("a", "b", "ab"), sigma = 1)   # hyper-g with a = 3
   # Terms with one g can have different inclusion probabilities.
   laws <- lapply(c(1, 3, 1), function(w) { law$weight <- w; law })
   odds <- log(c(1, 3, 1) / c(1, 2, .5))
@@ -132,6 +132,7 @@ test_that("gated models with a shared g reproduce enumeration", {
 test_that("the marginal prior of a coefficient follows from its share of the Gram matrix", {
   d <- shared_data()
   design <- bt_design(~ a + b, d, scale = FALSE)
+  shared <- function(...) prior_g(..., sigma = 1)
   laws <- function(g) list(intercept = prior("normal", list(0, 1)), slopes = g)
   X <- scale(as.matrix(d[c("a", "b")]), scale = FALSE)
   size <- sqrt(solve(crossprod(X) / 25)[2, 2])
@@ -141,14 +142,33 @@ test_that("the marginal prior of a coefficient follows from its share of the Gra
     vapply(at, function(x) bt_linear_probability(model, w, x, conditional = FALSE)$below, numeric(1))
   }
   # Zellner-Siow is a multivariate Cauchy, and a fixed g is normal.
-  expect_equal(probability(prior_g()), stats::pcauchy(at, 0, sqrt(1/8) * size), tolerance = 1e-8)
-  expect_equal(probability(prior_g(.5)), stats::pnorm(at, 0, sqrt(.5) * size), tolerance = 1e-8)
-  expect_equal(probability(prior_g(), list(b = prior("point", list(0)))),
+  expect_equal(probability(shared()), stats::pcauchy(at, 0, sqrt(1/8) * size), tolerance = 1e-8)
+  expect_equal(probability(shared(.5)), stats::pnorm(at, 0, sqrt(.5) * size), tolerance = 1e-8)
+  expect_equal(probability(shared(), list(b = prior("point", list(0)))),
                .5 * stats::pcauchy(at, 0, sqrt(1/8) * size) + .5 * (at >= 0), tolerance = 1e-8)
   # These priors are mixtures over the inclusion of the other term, sums over
   # correlated coefficients, or have no closed form.
   bad <- "BayesTools_linear_target_unavailable"
-  expect_error(probability(prior_g(), list(a = prior("point", list(0)))), class = bad)
-  expect_error(probability(prior_g(), w = c(mu_a = 1, mu_b = 1)), class = bad)
-  expect_error(probability(prior_g(prior("lognormal", list(0, 1)))), class = bad)
+  expect_error(probability(shared(), list(a = prior("point", list(0)))), class = bad)
+  expect_error(probability(shared(), w = c(mu_a = 1, mu_b = 1)), class = bad)
+  expect_error(probability(shared(prior("lognormal", list(0, 1)))), class = bad)
+})
+
+test_that("the coefficients of a shared g prior are in units of the residual SD", {
+  expect_identical(attr(prior_g(), "multiply_by"), "sigma")
+  expect_identical(attr(prior_g(sigma = 1), "multiply_by"), 1)
+  bad <- "BayesTools_structured_law_error"
+  for (sigma in list(0, NA_real_, c("a", "b"), "", NULL)) expect_error(prior_g(sigma = sigma), "sigma", class = bad)
+  d <- shared_data()
+  design <- bt_design(~ a + b, d, scale = FALSE)
+  model <- function(...) {
+    bt_regression(design, character(), list(), list(intercept = prior("normal", list(0, 1)), slopes = prior_g(...),
+                                                    sigma = prior("lognormal", list(0, 1))),
+                  gaussian = list(likelihood = bt_gaussian(design, d$y), sd = "sigma"))$modifiers
+  }
+  expect_identical(model(), list(mu_a = "sigma", mu_b = "sigma"))
+  expect_length(model(sigma = 1), 0L)
+  # A model without a residual SD needs a number.
+  expect_error(bt_regression(design, character(), list(), list(intercept = prior("normal", list(0, 1)), slopes = prior_g()),
+                             gaussian = list(likelihood = bt_gaussian(design, d$y), sd = "1")), "multiplier")
 })
