@@ -14,6 +14,11 @@
 # unit is a term with all its leaves, which divide its share. With the normal
 # and Laplace kernels every leaf is a unit, and the law has one cell for each
 # coefficient and for each SD of random effects (R2D2M2).
+#
+# The coefficients of a term in 'smooths' are a normal sample with one SD, as
+# those of the penalized part of a spline. With every kernel, such a term has one
+# cell, and its share is the expected variance of its contribution given the SD,
+# as for random effects.
 .r2_stop <- function(...) .model_stop(paste0(...), "BayesTools_r2_error")
 .r2_unavailable <- function(...) .model_stop(paste0(...), "BayesTools_r2_unavailable")
 
@@ -26,7 +31,7 @@
 # of all quantities and gates of the budget, and 'before' the number of
 # coefficients of the preceding predictors.
 bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list(), weights = NULL, prefix = NULL,
-                         before = if (is.null(prefix)) 0L) {
+                         before = if (is.null(prefix)) 0L, smooths = character()) {
   if (!inherits(program, "bt_program") || !inherits(r2, "bt_r2")) .r2_stop("Supply a program and a bt_r2() declaration.")
   if (!is.numeric(terms) || (length(terms) && !.valid_ids(names(terms))) || anyNA(terms) || any(terms < 0 | terms > 1) ||
       !all(names(terms)[terms > 0] %in% design$terms)) {
@@ -35,6 +40,10 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   if (!is.null(prefix) && (length(prefix) != 1L || !.valid_ids(prefix))) .r2_stop("Use the name of one parameter as the prefix of a budget.")
   if (is.null(before) || !.draw_integer(before, 0L)) {
     .r2_stop("State in 'before' the number of coefficients of the predictors before that of the budget, 0 for the first one.")
+  }
+  if (!is.character(smooths) || !all(smooths %in% names(terms))) .r2_stop("Name smooth terms of the regression.")
+  if (any(smooths %in% unlist(if (is.list(blocks)) lapply(blocks, function(x) if (is.numeric(x)) names(x) else x)))) {
+    .r2_unavailable("A smooth term cannot have random slopes.")
   }
   named_by <- function(x) if (is.null(prefix) || !length(x)) x else paste0(prefix, "_", x)
   weights <- .r2_weights(weights, nrow(design$matrix))
@@ -75,7 +84,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   cells <- stats::setNames(rep(1L, length(units)), units)
   alpha <- by_term
   if (!exact) {
-    cells[names(terms)] <- lengths(columns)
+    cells[names(terms)] <- ifelse(names(terms) %in% smooths, 1L, lengths(columns))
     alpha <- alpha * cells
     random <- !is.na(leaves$block)
     alpha[leaves$unit[random]] <- alpha[leaves$unit[random]] * leaves$sds[random]
@@ -156,13 +165,13 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     }
   }
   basis <- lapply(stats::setNames(nm = names(terms)[terms > 0]), function(term) {
-    .r2_basis(term, design$matrix[, columns[[term]], drop = FALSE], weights, r2$kernel)
+    .r2_basis(term, design$matrix[, columns[[term]], drop = FALSE], weights, if (term %in% smooths) "smooth" else r2$kernel)
   })
   structure(list(declaration = r2, total = total, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
                  leaves = leaves, shares = shares, splits = splits, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
                  parts = if (length(owner) > 1L) named_by(paste0("amount", seq_len(length(owner) - !amounts))) else character(),
                  variance = variance, fractions = fractions, redistribute = redistribute, kernel = r2$kernel, columns = columns,
-                 coordinates = coordinates, ids = design$ids, basis = basis, absent = absent, prefix = prefix),
+                 coordinates = coordinates, ids = design$ids, basis = basis, smooths = smooths, absent = absent, prefix = prefix),
             class = "bt_r2_budget")
 }
 
@@ -209,6 +218,9 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   if (any(!is.finite(moment)) || any(diag(moment) <= 0) || any(apply(X, 2L, function(x) all(x == x[1L])))) {
     .r2_stop("The variance budget needs varying predictors for ", term, ".")
   }
+  # The expected variance of a normal sample of coefficients is the squared SD
+  # times this 'size'.
+  if (kernel == "smooth") return(list(moment = moment, size = sum(diag(moment))))
   if (kernel != "exact") return(list(moment = moment))
   size <- sqrt(diag(moment))
   if (qr(sweep(moment, 2L, size, "/") / size, tol = 1e-12)$rank < ncol(X)) {
@@ -229,13 +241,18 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
   leaf <- which(budget$leaves$unit == term & is.na(budget$leaves$block))
   if (!length(leaf)) .r2_stop("The budget has no fixed part of ", term, ".")
   probability <- budget$leaves$probability[leaf]
-  program$primitive(budget$leaves$id[leaf], if (budget$kernel == "laplace") prior("laplace", list(0, 1 / sqrt(2))) else prior("normal", list(0, 1)),
+  smooth <- term %in% budget$smooths
+  program$primitive(budget$leaves$id[leaf], if (budget$kernel == "laplace" && !smooth) prior("laplace", list(0, 1 / sqrt(2))) else prior("normal", list(0, 1)),
                     probability)
   if (probability == 0) return(rep(program$define("0"), length(j)))
   z <- budget$coordinates[[term]]
   amount <- budget$leaves$amount[leaf]
   scale <- .program_scalar(scale)
   basis <- budget$basis[[term]]
+  if (smooth) {
+    sd <- program$define(sprintf("%s * sqrt(%s / %.17g)", scale, amount, basis$size))
+    return(vapply(z, function(at) program$define(paste(sd, "*", at)), "", USE.NAMES = FALSE))
+  }
   if (budget$kernel == "exact") {
     # A closed term has a zero vector. Define its contribution as zero,
     # without dividing by zero or changing any nonzero direction.
@@ -361,7 +378,10 @@ bt_r2_sampler <- function(model, budget, rows = NULL, scale = 1) {
       if (leaves$probability[fixed] == 0) out$fixed <- TRUE else {
         out$columns <- budget$columns[[unit]]
         out$map <- scale * budget$basis[[unit]]$map
-        if (budget$kernel != "exact") {
+        if (unit %in% budget$smooths) {
+          out$map <- diag(scale / sqrt(budget$basis[[unit]]$size), length(out$columns))
+          out$kernel <- TRUE
+        } else if (budget$kernel != "exact") {
           # Every coefficient has a part of its own.
           i <- part - match(unit, budget$owner) + 1L
           out$columns <- out$columns[i]
@@ -470,7 +490,8 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     scale <- scale * contrast$scale
     shares <- c(shares, contrast$shares)
     dimension <- contrast$dimension
-  }
+    kernel <- contrast$kernel
+  } else kernel <- budget$kernel
   table <- budget$leaves
   if (!length(leaves) || !all(leaves %in% seq_len(nrow(table)))) .r2_stop("Select leaves of the budget.")
   if (all(table$probability[leaves] == 0)) .r2_unavailable(paste(table$label[leaves], collapse = ", "), " is excluded from the model.")
@@ -504,9 +525,10 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   partial <- varies && (any(vapply(own, function(q) length(q) > 1L && !(all(q == 1) || all(q == 0)), NA)) ||
                           (several && any(table$probability[!table$empty] < 1)))
   if (partial) {
+    if (quantity == "coefficient" && kernel != "exact") .r2_unavailable("The law of a coefficient of ", unit, " has no closed form when the parts of a term have separate gates.")
     share <- .r2_share_draws(budget, joint, draws)
     retained <- rowSums(share)
-    within <- c(shares, if (dimension > 1L && budget$kernel == "exact") .share_law(1/2, (dimension - 1)/2))
+    within <- c(shares, if (dimension > 1L && kernel == "exact") .share_law(1/2, (dimension - 1)/2))
     share <- rowSums(share[, leaves, drop = FALSE]) * Reduce(`*`, lapply(within, bt_rng, n = draws), 1)
     if (!realized) share <- share / ifelse(retained > 0, retained, 1)
     keep <- share > 0
@@ -544,7 +566,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     parts <- lapply(open$value, function(rest) {
       sum <- signif(alpha + rest, 12)
       bt_r2_probability(law, at, c(if (!whole) .share_law(alpha, signif(rest, 12)), shares), quantity = quantity, scale = scale,
-                        dimension = dimension, kernel = budget$kernel,
+                        dimension = dimension, kernel = kernel,
                         retained = if (realized && sum < total) prior("beta", list(sum, total - sum)))
     })
     lapply(stats::setNames(nm = names(parts[[1L]])), function(field) {
@@ -568,11 +590,12 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   w <- numeric(ncol(moment))
   w[match(at, budget$columns[[term]])] <- weights
   k <- length(w)
-  if (budget$kernel == "exact") return(list(leaf = leaf, scale = sqrt(drop(w %*% solve(moment, w))), shares = list(), dimension = k))
+  if (term %in% budget$smooths) return(list(leaf = leaf, scale = sqrt(sum(w^2) / budget$basis[[term]]$size), shares = list(), dimension = 1L, kernel = "normal"))
+  if (budget$kernel == "exact") return(list(leaf = leaf, scale = sqrt(drop(w %*% solve(moment, w))), shares = list(), dimension = k, kernel = "exact"))
   j <- which(w != 0)
   if (length(j) != 1L) .r2_unavailable("A contrast of several coefficients needs the exact term kernel.")
   shape <- budget$by_term[[term]]
-  list(leaf = leaf, scale = abs(w[j]) / sqrt(moment[j, j]), shares = .share_law(shape, shape * (k - 1)), dimension = k)
+  list(leaf = leaf, scale = abs(w[j]) / sqrt(moment[j, j]), shares = .share_law(shape, shape * (k - 1)), dimension = k, kernel = budget$kernel)
 }
 
 # The prior of the summed concentration of the included units. With 'selected'
@@ -629,17 +652,17 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
 # bt_r2_law().
 bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leaves)), quantity = "r2", weights = NULL,
                         shares = list()) {
-  dimension <- 1L
+  exact <- TRUE
   if (quantity == "coefficient") {
     contrast <- .r2_contrast(budget, weights)
     leaves <- contrast$leaf
-    dimension <- contrast$dimension
+    exact <- contrast$dimension == 1L && contrast$kernel == "exact"
   }
   states <- bt_r2_states(budget, events)
   closed <- rowSums(states[, leaves, drop = FALSE]) == 0
   law <- model$priors[[budget$total]]
   varies <- any(vapply(shares, function(share) share$distribution != "point", NA))
-  if (law$distribution != "point" || varies || (quantity == "coefficient" && (dimension > 1L || budget$kernel != "exact"))) return(closed)
+  if (law$distribution != "point" || varies || !exact) return(closed)
   table <- budget$leaves
   split <- budget$declaration$share
   # The fraction of a unit's variance in some of its leaves, NA when it varies.

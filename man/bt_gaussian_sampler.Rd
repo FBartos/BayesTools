@@ -36,7 +36,8 @@ and count models have none.}
 \item{correlations}{Random terms with a single correlation parameter, such as
 \code{cs} and \code{ar} structures, named by the prior IDs of these
 correlations. A correlation is accepted together with \code{sd} and all
-standard deviations of its term.}
+standard deviations of its term. The gate that includes the correlations of a term, from
+\code{\link{bt_correlation_factor}()}, can be another name.}
 \item{program}{Optional \code{\link{bt_program}} of the model. It then keeps
 \code{sd} out of the sampler when this scales anything else or has another
 kind of prior.}

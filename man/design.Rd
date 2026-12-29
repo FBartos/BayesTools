@@ -106,7 +106,10 @@ factor levels.}
 A penalized spline \code{s(x)} of the package \pkg{mgcv}, with optional
 constants \code{k}, \code{bs} and \code{m}, stands for two terms.
 \code{linear(s(x))} is the part of the spline without a penalty, by default a
-straight line, and \code{smooth(s(x))} the deviation from it. Its columns are
+straight line, and \code{smooth(s(x))} the deviation from it, whose columns are
+orthogonal to the straight line over the observations in \code{data} with their \code{weights}. With
+\code{formula_parsing = "R"}, they are those of \pkg{mgcv} and \pkg{brms}, which include a
+straight line with most of their variance. The columns are
 scaled so that the penalty is the sum of the squared coefficients. A sample of
 normal coefficients with one standard deviation,
 \code{prior_regularized("ridge", scale)}, is thus the prior of the smooth

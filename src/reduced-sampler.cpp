@@ -366,6 +366,11 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   bool cells() const { return !budget.normal_refs.scales.empty() && budget.normal_refs.scales.back().common; }
+  // The common multiplier of the cells takes the place of a rescaled budget
+  // unless other coefficients have squared lengths in it.
+  bool rescales() const {
+    return !cells() || std::any_of(budget.units.begin(), budget.units.end(), [](const BudgetUnitRefs& unit) { return !unit.coordinates.empty(); });
+  }
 
   // The scales that are square roots of parts of the budget
   void read_cells(Position& now) const {
@@ -1044,14 +1049,14 @@ struct ReducedSampler final : jags::Sampler {
       if (effects) for (std::size_t j = budget.correlations.size(); j-- > 0;) correlation(chain, rng, plan, now, j);
       direct_steps();
       normal_steps();
-      if (k > 1 && !cells()) budget::rescale(budget.prior, s, now.lik.scaled, rng);
+      if (k > 1 && rescales()) budget::rescale(budget.prior, s, now.lik.scaled, rng);
       if (k) budget::refresh_closed(budget.prior, s, rng, work);
       for (std::size_t j = k; j-- > 0;) unit_steps(j);
       return;
     }
     for (std::size_t j = 0; j < k; ++j) unit_steps(j);
     if (k) budget::refresh_closed(budget.prior, s, rng, work);
-    if (k > 1 && !cells()) budget::rescale(budget.prior, s, now.lik.scaled, rng);
+    if (k > 1 && rescales()) budget::rescale(budget.prior, s, now.lik.scaled, rng);
     normal_steps();
     direct_steps();
     if (budget.sd >= 0) scale(chain, rng, now, owned, static_cast<double>(plan.n));
@@ -1408,6 +1413,13 @@ struct ReducedSampler final : jags::Sampler {
     void scale(const Vec& size, Vec& x) const {
       each([&](std::size_t i, std::size_t c, std::size_t j) { x[c] = size[i]*values[j]; });
     }
+    // Whether the last value left all effects uncorrelated, as with a closed
+    // gate of the correlations
+    bool diagonal() const {
+      bool out = true;
+      for (std::size_t j = 0, c = 0; j < own.size; ++j) for (std::size_t i = j; i < own.size; ++i, ++c) out = out && (i == j || values[c] == 0.);
+      return out;
+    }
   };
 
   template<class Density>
@@ -1428,6 +1440,15 @@ struct ReducedSampler final : jags::Sampler {
       z = *factor.node->value(chain);
       factor.evaluate(z);
       return;
+    }
+    factor.evaluate(z);
+    if (factor.diagonal()) {
+      // The likelihood is the same for all values without a correlation. Move
+      // among these first. The step below has to follow from every value.
+      factor.node->randomSample(&rng, chain);
+      const double value = *factor.node->value(chain);
+      factor.evaluate(value);
+      if (factor.diagonal()) z = value;
     }
     Vec trial = now.loading;
     const std::size_t each = budget.units.size() + budget.spreads.size() + 2*budget.correlations.size();
@@ -1464,6 +1485,7 @@ struct ReducedSampler final : jags::Sampler {
     if (std::all_of(size.begin(), size.end(), [](double v) { return v > 0.; })) {
       if (factor.evaluate(z) == -budget::kInf) throw std::runtime_error("Invalid correlation of random effects");
       const double start = factor.values[1];   // correlation of the first two effects
+      if (start == 0.) return;
       std::vector<char> scaled(now.loading.size(), 0);
       for (const BudgetUnitRefs& unit : budget.units) for (std::size_t c : unit.loadings) scaled[c] = 1;
       for (const SpreadRef& spread : budget.spreads) for (std::size_t c : spread.loadings) scaled[c] = 1;

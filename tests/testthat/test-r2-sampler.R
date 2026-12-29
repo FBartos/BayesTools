@@ -294,3 +294,65 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
                                                      coefficients = stats::setNames(list(1), design$ids[1])))
   }
 })
+
+test_that("a smooth term has a share of the budget for the SD of its coefficients", {
+  set.seed(4)
+  n <- 60
+  d <- data.frame(x = stats::rnorm(n), f = factor(rep_len(letters[1:4], n)))
+  g <- rep(1:10, 6)
+  design <- bt_design(~ x + f, d)
+  y <- .4 * d$x + stats::rnorm(4, 0, .5)[d$f] + stats::rnorm(10, 0, .5)[g] + stats::rnorm(n)
+  declare <- function(kernel, action, inclusion = .5) {
+    p <- bt_program(list(sigma = prior("lognormal", list(0, .5))))
+    budget <- bt_r2_budget(p, bt_r2(kernel = kernel, inclusion = inclusion, gate_action = action, concentration = if (kernel == "exact") 1 else .5), design,
+                           c(x = inclusion, f = inclusion), list(g = "random_intercept"), smooths = "f")
+    p$primitive("intercept", prior("normal", list(0, 2)))
+    coefficients <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x", "sigma"), bt_r2_coefficients(p, budget, "f", "sigma"))
+    sd <- bt_r2_sds(p, budget, "random_intercept", "g", 1, scale = "sigma")
+    bind <- function(joint = NULL) bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gate_prior = joint, gaussian = list(
+      likelihood = bt_gaussian(design, y, random = list(g = list(Z = design$matrix[, 1, drop = FALSE], group = g))), coefficients = coefficients,
+      sd = "sigma", loadings = list(g = matrix(sd$relative))))
+    model <- bind()
+    joint <- bt_r2_gate_prior(model, budget)
+    list(program = p, budget = budget, coefficients = coefficients, model = if (is.null(joint)) model else bind(joint))
+  }
+
+  # The laws of the prior. The share is the expected variance given the SD.
+  X <- design$matrix[, design$terms == "f"]
+  size <- sum(apply(X, 2, function(v) mean((v - mean(v))^2)))
+  for (action in c("remove", "redistribute")) {
+    case <- declare("exact", action)
+    draws <- bt_with_seed(1, bt_prior_draws(case$model, 1e5))
+    draws$values[, "sigma"] <- 1
+    values <- bt_program_values(case$program, draws$values, design)
+    leaf <- match("f", case$budget$leaves$label)
+    b <- do.call(cbind, mget(case$coefficients[3:5], envir = values))
+    z <- draws$values[, design$ids[3:5]]
+    amount <- values[[case$budget$leaves$amount[leaf]]]
+    expect_equal(unname(b), unname(z * sqrt(amount / size)))
+    laws <- list(sd = list(sqrt(amount / size) * draws$gates[, "f"], c(.1, .5, 2)), coefficient = list(b[, 1] - b[, 2], c(-.6, .2, 1)),
+                 r2 = list(bt_r2_draws(case$budget, values, draws$gates)$variance[, leaf] / (1 + rowSums(bt_r2_draws(case$budget, values, draws$gates)$variance)), c(.05, .2, .6)))
+    for (quantity in names(laws)) {
+      at <- laws[[quantity]][[2L]]
+      weights <- if (quantity == "coefficient") stats::setNames(c(1, -1), design$ids[3:4])
+      law <- bt_r2_law(case$model, case$budget, leaf, quantity, weights = weights, scale = if (quantity == "sd") 1 / sqrt(size) else 1)(at)
+      expect_lt(max(abs(vapply(at, function(a) mean(laws[[quantity]][[1L]] < a), 0) - law$below)), 4.5 * .5 / sqrt(1e5), label = paste(action, quantity))
+    }
+  }
+  expect_identical(bt_r2_atoms(case$model, case$budget, draws$gates[1:50, ], quantity = "coefficient",
+                               weights = stats::setNames(1, design$ids[3])), unname(!draws$gates[1:50, "f"]))
+  expect_error(bt_r2_budget(bt_program(), bt_r2(), design, c(x = 1, f = 1), smooths = "h"), "smooth", class = "BayesTools_r2_error")
+  expect_error(bt_r2_budget(bt_program(), bt_r2(), design, c(x = 1, f = 1), list(g = "f"), smooths = "f"), "random slopes", class = "BayesTools_r2_unavailable")
+
+  skip_if_not_installed("rjags")
+  for (kernel in c("exact", "laplace")) for (action in c("remove", "redistribute")) {
+    case <- declare(kernel, action)
+    parts <- bt_r2_sampler(case$model, case$budget)
+    joint <- bt_gaussian_sampler(case$model, budget = parts, sd = "sigma", coefficients = stats::setNames(list(1), design$ids[1]))
+    expect_true(any(vapply(joint$plan$normal$scales, function(scale) length(scale$columns) == 3L, NA)))
+    expect_same_posterior(case$model, joint)
+  }
+  # Several columns have one multiplier each.
+  parts$units[[2L]]$map[1L, 2L] <- 1
+  expect_error(bt_gaussian_sampler(case$model, budget = parts, sd = "sigma"), "one positive multiplier", class = "BayesTools_sampler_declaration_error")
+})
