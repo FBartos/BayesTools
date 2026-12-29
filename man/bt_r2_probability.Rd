@@ -19,7 +19,7 @@ for a coefficient, or \code{"r2"} for the part's share of R-squared.}
 \item{scale}{positive multiplier of a standard deviation or coefficient.}
 \item{dimension}{number of columns of the coefficient's term under the
 exact kernel.}
-\item{kernel}{variance kernel of a coefficient, as in \code{\link{bt_r2}}.}
+\item{kernel}{variance kernel of a coefficient, as in \code{\link{prior_R2}}.}
 \item{retained}{law of the open parts' share \eqn{S} for the realized
 R-squared \eqn{r S / (1 - r + r S)}, independent of \code{shares}. In
 \code{bt_r2_average()} the draws of \eqn{S} that belong to \code{share}.}
@@ -33,7 +33,7 @@ a fixed total the draws give only probabilities, and both \code{density} and
 \code{error} are missing.}
 \description{
 Computes the prior density and probabilities of the quantities that a budget
-declared with \code{\link{bt_r2}} determines.
+declared with \code{\link{prior_R2}} determines.
 }
 \details{
 With \eqn{B} the product of \code{shares}, a part has the variance

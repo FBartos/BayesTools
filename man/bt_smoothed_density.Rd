@@ -32,7 +32,7 @@ smoothed. \code{prior} is then the density of the continuous part, which
 integrates to its probability.}
 }
 \details{A prior with a cusp at the null, such as that of a coefficient under
-a \code{\link{bt_r2}} budget, gives a posterior with the same cusp. A kernel
+a \code{\link{prior_R2}} budget, gives a posterior with the same cusp. A kernel
 density estimate smooths it. Averaging the prior over the same kernel keeps the
 ratio comparable.}
 \value{Averaged densities, or one density ratio.}

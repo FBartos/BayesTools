@@ -312,10 +312,12 @@ struct GaussianPlanData {
 
 // One unit of a variance budget: positions of its coordinates in the
 // sampler group, and the entries of the covariance factors that its random
-// half scales.
+// half scales, or the normal coefficients whose variance it is.
 struct BudgetUnitRefs {
   int cell = -1;                   // the scale of a normal coefficient whose variance is the fixed half
   int term = -1;                   // the unit of normal coefficients with this coefficient
+  int random_cell = -1;            // these for the random half
+  int random_term = -1;
   int share = -1;
   int gate = -1;
   int table_bit = -1;
@@ -328,11 +330,26 @@ struct BudgetUnitRefs {
 
 // Coordinate of a coefficient: beta = factor*x, times the residual SD
 // unless 'raw'.
+// A coefficient is 'factor' times its coordinate x, or times the log(x),
+// logit(x) or log(x - 1) of a parameter of the likelihood.
 struct CoefficientRef {
+  enum Link { kIdentity, kLog, kLogit, kLogMinusOne };
   int position = 0;
   std::size_t column = 0;
   double factor = 1.0;
   bool raw = true;
+  Link link = kIdentity;
+
+  double value(double x) const {
+    return link == kLog ? std::log(x) : link == kLogit ? std::log(x) - std::log1p(-x) : link == kLogMinusOne ? std::log(x - 1.) : x;
+  }
+  double inverse(double u) const {
+    return link == kLog ? std::exp(u) : link == kLogit ? 1./(1. + std::exp(-u)) : link == kLogMinusOne ? 1. + std::exp(u) : u;
+  }
+  // The logarithm of the derivative of the inverse
+  double log_slope(double u) const {
+    return link == kIdentity ? 0. : link == kLogit ? -std::abs(u) - 2.*std::log1p(std::exp(-std::abs(u))) : u;
+  }
 };
 
 // Coefficients with normal priors given their scales. An innovation has the
@@ -347,6 +364,7 @@ struct NormalRefs {
     int position = -1;             // -1: a latent scale, or one of the budget
     double power = 1.0;            // the scale as a power of its coordinate
     int unit = -1;                 // the square root of the fixed half of this budget unit
+    bool random = false;           // or of its random half
     bool common = false;           // one multiplier of all scales of the budget
   };
   std::vector<CoefficientRef> columns;

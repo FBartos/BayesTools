@@ -31,7 +31,7 @@ coordinate. A probability between zero and one adds a gate that sets the
 coordinate to zero, and a probability of zero fixes it there. \code{label} is
 the public name of the gate.}
 \item{\code{define(expression)}}{names a derived quantity. The expression is a
-string in the common language of JAGS and R, including \code{equals()}.}
+string in the common language of JAGS and R, including \code{equals()} and \code{logit()}.}
 \item{\code{partition(ids, alpha, stem, amounts = FALSE)}}{divides one by a
 Dirichlet distribution with concentrations \code{alpha} and returns the names of
 the parts. The coordinates are Beta ratios, one fewer than parts, or with

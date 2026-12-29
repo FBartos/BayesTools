@@ -51,6 +51,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       !all(names(nulls) %in% ids) || !all(vapply(nulls, inherits, logical(1), "bt_law"))))) {
     .model_stop("Each null law must name a fitted coordinate.")
   }
+  lapply(c(priors[names(nulls)], nulls), .require_proper, "the prior of a term that can be excluded")
   keys <- unique(groups)
   if (is.null(design) && any(vapply(c(priors, nulls),inherits,logical(1),"structured_law"))) {
     .model_stop("Structured terms require a regression design.")
@@ -155,19 +156,25 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       }
     }
   }
-  if (!is.null(gate_prior)) {
-    .gate_check(gate_prior)
-    joint <- gate_prior$gates
-    if (!all(joint %in% names(gates)) || !isTRUE(all.equal(gate_prior$reference, mass[joint]))) {
+  joints <- .gate_priors(list(gate_prior = gate_prior))
+  if (!is.list(joints) || !is.null(gate_prior) && !length(joints)) .model_stop("Supply joint priors from bt_gate_prior().", "BayesTools_gate_prior_error")
+  if (anyDuplicated(unlist(lapply(joints, function(own) { .gate_check(own); own$gates })))) {
+    .model_stop("Every gate can have one joint prior.", "BayesTools_gate_prior_error")
+  }
+  for (own in joints) {
+    joint <- own$gates
+    if (!all(joint %in% names(gates)) || !isTRUE(all.equal(own$reference, mass[joint]))) {
       .model_stop("The joint prior needs the gates of this model with their inclusion probabilities.")
     }
-    if (!is.null(gate_prior$stride)) {
+    if (!is.null(own$stride)) {
       # An observation whose probability is the ratio of the joint prior to
       # the independent one. It is not part of the likelihood.
-      data <- c(data, list(btGateRatio = gate_prior$ratio, btGateAccepted = 1))
-      index <- paste(sprintf("%.0f * %s", gate_prior$stride, gates[joint]), collapse = " + ")
+      suffix <- if ("btGateRatio" %in% names(data)) sum(startsWith(names(data), "btGateRatio")) + 1L else ""
+      data[[paste0("btGateRatio", suffix)]] <- own$ratio
+      data[[paste0("btGateAccepted", suffix)]] <- 1
+      index <- paste(sprintf("%.0f * %s", own$stride, gates[joint]), collapse = " + ")
       # JAGS gives every element of an array with a random index a node.
-      code <- c(code, sprintf("btGateAccepted ~ dbern(btelement(btGateRatio, 1 + %s))", index))
+      code <- c(code, sprintf("btGateAccepted%s ~ dbern(btelement(btGateRatio%s, 1 + %s))", suffix, suffix, index))
     }
   }
   bindings <- c(setNames(nodes, ids), derived)
@@ -215,7 +222,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     }
     physical_replay <- list(program = paste(c("model {", input, equations, "}"), collapse = "\n"), data = observed_data)
   }
-  bt_record("bt_model", list(program = program, modules = if (grepl("dbtbetalogit|btelement", program)) "BayesTools", data = data, priors = priors, replay = replay,
+  bt_record("bt_model", list(program = program, modules = if (grepl("dbtbetalogit|btelement|dbtflat|dbtreciprocal|dbtgammashape", program)) "BayesTools", data = data, priors = priors, replay = replay,
     physical_replay = physical_replay,
     logit_nodes = logit_nodes, branch_logits = branch_logits, mixtures = mixtures,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
@@ -254,8 +261,12 @@ bt_fit <- function(model, ..., samplers = NULL) {
 # Without a start, JAGS averages 10,000 prior draws of every one of them.
 .auxiliary_starts <- function(model, inits) {
   index <- grep("^btIndex[0-9]*$", names(model$data), value = TRUE)
-  if (is.null(model$data$btStart) && !length(index) || !(is.null(inits) || is.list(inits))) return(inits)
-  starts <- c(if (!is.null(model$data$btStart)) list(btLatent = model$data$btStart),
+  # An improper prior has no draws. The joint sampler does not depend on the start.
+  improper <- names(Filter(.law_improper, model$priors[setdiff(names(model$priors), names(model$aliases))]))
+  improper <- vapply(model$priors[improper], function(law) if (law$distribution == "flat") 0 else 1, 0)
+  if (is.null(model$data$btStart) && !length(index) && !length(improper) || !(is.null(inits) || is.list(inits))) return(inits)
+  starts <- c(as.list(stats::setNames(improper, model$bindings[names(improper)])),
+              if (!is.null(model$data$btStart)) list(btLatent = model$data$btStart),
               stats::setNames(lapply(model$data[index], function(x) numeric(length(x))), sub("Index", "Effect", index, fixed = TRUE)))
   add <- function(x) c(x, starts[setdiff(names(starts), names(x))])
   if (length(inits) && all(vapply(inits, is.list, NA))) lapply(inits, add) else add(inits)

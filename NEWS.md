@@ -8,6 +8,7 @@
 
 - Estimate marginal likelihoods with built-in normal and Warp-III bridges, including product-space bridges for gated and mixture models, and a direct JAGS likelihood for eligible models.
 - Export `contr.orthonormal()`, `contr.meandif()`, `contr.independent()`, `contr.cumulative()`, and `contr.monotonic()` contrast helpers.
+- Declare the improper Jeffreys priors of a location, a scale and the shape of a gamma variable using `prior_jeffreys()`.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
 - Fit random effects of related groups and of several memberships by the `members` of a random term in `bt_gaussian()`, `bt_latent_gaussian()` and `bt_rows()`.
@@ -15,6 +16,8 @@
 - Sample logistic, probit, Poisson, negative binomial and Student-t mixed models with integrated group effects using `bt_latent_gaussian()`.
 - Fit Gaussian, Student-t and negative binomial mixed models with linear predictors for the residual SD, the degrees of freedom and the shape using `bt_rows()`.
 - Fit gamma, inverse Gaussian, beta, beta-binomial, zero-inflated and hurdle count models, and binomial models with a complementary log-log link, using `bt_rows()`.
+- Give the average residual SD of a Gaussian model with a linear predictor for the residual SD a prior of its own with `bt_rows(average = TRUE)`.
+- Declare separate `prior_R2()` budgets and joint priors of the gates for the linear predictors of one model with `bt_r2_budget(prefix = )` and `bt_regression(gate_prior = )`.
 - Fit cumulative logit and probit models of ordered categories with a linear predictor for the discrimination using `bt_rows()`.
 - Integrate group effects out of the log-likelihood of these models for leave-one-group-out cross-validation using `bt_group_loglik()`.
 - Estimate the posterior density of the shape of negative binomial and Student-t likelihoods using `bt_shape_ordinate()`.
@@ -22,15 +25,18 @@
 - Sample coefficients, their inclusion, prior scales and R-squared budgets of these models jointly with `bt_gaussian_sampler()`.
 - Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors, in units of the residual SD, with `prior_g()`.
 - List the reference-level coefficients that a formula fixes at zero with `bt_reference_zero()`.
-- Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `bt_r2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
-- Let the included terms of a `bt_r2()` budget divide the whole R-squared with `gate_action = "redistribute"`, as in a model without the excluded terms.
-- Use penalized splines `s(x)` of mgcv in formulas, as a linear and a smooth term, in `bt_design()`.
-- Compile `bt_r2()` budgets of fixed and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
-- Compute the realized R-squared of posterior draws under a `bt_r2()` budget with `bt_r2_draws()`.
-- Divide a `bt_r2()` budget with normal or Laplace coefficients among all coefficients and all SDs of random effects (R2D2M2).
+- Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `prior_R2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
+- Let the included terms of a `prior_R2()` budget divide the whole R-squared with `gate_action = "redistribute"`, as in a model without the excluded terms.
+- Use penalized splines `s(x)` of mgcv in formulas, as a linear and a smooth term, in `bt_design()`. Both divide the share of one term of a `prior_R2()` budget.
+- Center the columns of a design, as brms does, with `bt_design(center = "columns")`.
+- Compile `prior_R2()` budgets of fixed effects, splines and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
+- Compute the realized R-squared of posterior draws under a `prior_R2()` budget with `bt_r2_draws()`.
+- Multiply the scale of a prior with `bt_rescale()`.
+- Declare spike-and-slab priors with `prior_spike_and_slab(prior_parameter, prior_inclusion)` and mixtures with `prior_mixture(prior_list)`.
+- Divide a `prior_R2()` budget with normal or Laplace coefficients among all coefficients and all SDs of random effects (R2D2M2).
 - Exclude interactions without their lower-order terms from a joint prior of inclusion with `bt_gate_heredity()`
-- Dilute the prior probabilities of models of up to 20 correlated predictors with `bt_r2(inclusion = 0.5, dilution = 1)`, counting the terms of one predictor, such as `x`, `I(x^2)` and `(x | g)`, once.
-- Declare the correlation factor of random effects in a program with `bt_correlation_factor()`.
+- Dilute the prior probabilities of models of up to 20 correlated predictors with `prior_R2(inclusion = 0.5, dilution = 1)`, counting the terms of one predictor, such as `x`, `I(x^2)` and `(x | g)`, once.
+- Declare the correlation factor of random effects in a program with `bt_correlation_factor()`, optionally with an inclusion of all correlations, as of `bt_gate(prior_lkj(1), 0.5)`.
 - Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`.
 - Express coefficients in original units when the formula omits lower-order terms of an interaction with `bt_original_design()`.
 - Transform predictors in formulas, as in `~ log(x) + poly(z, 2) + ns(t, 3)`, with the training basis for new data in `bt_design()`.
@@ -39,7 +45,7 @@
 - Evaluate an expression with a seed and keep the random numbers of the session with `bt_with_seed()`.
 - Compute Monte Carlo errors, effective sample sizes and R-hat of posterior draws with `bt_chain_stats()`.
 - Compute prior densities and probabilities of coefficients in units of another parameter with `bt_effect_probability()`.
-- Summarize the inclusion of gates and the models that a model-averaged fit visited with `bt_model_space()`.
+- Summarize the inclusion of gates and the models that a model-averaged fit visited with `bt_model_space()`, which can combine models that differ only in a gate without effect.
 - Find coordinates that never moved during sampling with `bt_frozen()`.
 - Declare a shared inclusion rate, a gate that closes others or model weights for the gates of `bt_regression()` with `bt_gate_prior()`.
 - Average priors over a Normal window with `bt_smoothed_density()` and compare posterior and prior densities at a null value with `bt_density_ratio()`.

@@ -11,14 +11,16 @@
 \title{Compile an R-squared budget}
 \usage{
 bt_r2_budget(program, r2, design, terms = numeric(), blocks = list(),
-  weights = NULL)
+  weights = NULL, prefix = NULL, before = if (is.null(prefix)) 0L,
+  smooths = character())
 
 bt_r2_coefficients(program, budget, term, scale = 1)
 
 bt_r2_sds(program, budget, term, block, moments,
   owner = rep("sd", length(moments)), scale = 1, stem = NULL)
 
-bt_r2_gate_prior(model, budget, weights = NULL, weight = NULL)
+bt_r2_gate_prior(model, budget, weights = NULL, weight = NULL,
+  gates = names(model$gates), rate = NULL)
 
 bt_r2_sampler(model, budget, rows = NULL, scale = 1)
 
@@ -35,7 +37,7 @@ bt_r2_law(model, budget, leaves = seq_len(nrow(budget$leaves)),
 }
 \arguments{
 \item{program}{a \code{\link{bt_program}()} that receives the coordinates.}
-\item{r2}{a \code{\link{bt_r2}()} declaration.}
+\item{r2}{a \code{\link{prior_R2}()} declaration.}
 \item{design}{the \code{\link{bt_design}()} of the regression.}
 \item{terms}{inclusion probabilities of the terms with a fixed effect, named
 by the terms of the design. A term with probability zero keeps its share.}
@@ -45,10 +47,20 @@ vector named by the terms gives the number of their SDs, one by default.}
 \item{weights}{optional observation weights of the predictors' variances. For
 \code{bt_r2_law()} and \code{bt_r2_atoms()}, the weights of a contrast of the
 coefficients of one term, named by the design.}
+\item{prefix}{the name of the parameter whose linear predictor the budget
+belongs to, for all predictors of \code{\link{bt_rows}()} but the first one.}
+\item{before}{the number of coefficients in the designs of the preceding
+predictors. A budget with a \code{prefix} has to state it.}
+\item{smooths}{the terms whose coefficients are a normal sample with one SD, such as
+\code{smooth(s(x))}. Their share is that of the SD, as for random effects.}
+\item{gates}{the gates of the formula of the budget, by default all gates of the model.
+A \code{dilution} needs all of them in the budget.}
 \item{weight}{optional function of further log weights of the configurations, as in
 \code{\link{bt_gate_prior}()}, such as \code{bt_gate_heredity()}. Without a total gate or
 a shared inclusion rate it can depend on gates outside of the budget, which its
 attribute \code{gates} names. The probability of a total gate does not change.}
+\item{rate}{optional Beta prior of one inclusion rate that all \code{gates} share, those of
+terms outside of the budget too. It takes the place of a rate that the declaration states.}
 \item{budget}{the result of \code{bt_r2_budget()}.}
 \item{term}{name of a term with a fixed effect. For \code{bt_r2_sds()}, of a term
 with random effects.}
@@ -78,7 +90,7 @@ leaves.}
 closed form. This is the case when the leaves of one term have separate gates.}
 }
 \description{
-A \code{\link{bt_r2}()} declaration divides the explained variance among the
+A \code{\link{prior_R2}()} declaration divides the explained variance among the
 terms of a model. \code{bt_r2_budget()} binds it to a design. The parts of the
 budget are its leaves: the fixed effect of each term, and its random slopes in
 each random-effect block. The other functions use the compiled budget to declare
@@ -97,9 +109,18 @@ With the exact kernel, a Dirichlet law divides the budget among the terms, and
 \code{share} divides the part of a term between its fixed and random effects. With
 the normal and Laplace kernels, the Dirichlet law has one cell for each
 coefficient and for each SD of random effects, as in the R2D2M2 prior (Aguilar
-and \enc{Bürkner}{Buerkner}, 2023). With the exact kernel, several SDs of one leaf
-divide its variance uniformly. The concentrations of random effects are then
-named by the labels of their leaves, for example \code{"x | g"}.
+and \enc{Bürkner}{Buerkner}, 2023), and the concentrations of random effects are
+named by the labels of their leaves, for example \code{"sd(x | g)"}. With the exact
+kernel, a term and its random slopes have one concentration with the name of the term,
+and several SDs of one leaf divide its variance uniformly.
+
+The two parts of a spline \code{s(x)}, \code{linear(s(x))} and \code{smooth(s(x))}, count as
+one term \code{s(x)} of the Dirichlet law with the exact kernel. They divide its share uniformly and
+keep their own gates. Its concentration is named \code{"s(x)"}.
+
+The coefficients of a term in \code{smooths} are normal with one SD under every kernel. The
+share of the term is the expected variance of its contribution given this SD: the squared SD
+times the sum of the variances of its columns, which is \code{budget$basis[[term]]$size}.
 
 A \code{share} fixed at zero or one leaves one part of a term without variance.
 This part is excluded from the model.
@@ -121,6 +142,13 @@ Every term keeps its own gate, and all gates must belong to the budget. Terms of
 every model with priors of their own are projected out. Only transformations written in the formula are
 recognized: a column \code{x_sq} of the data is another predictor than \code{x}. Random
 effects of terms outside of the regression do not change the weight of a model.
+
+A likelihood with several linear predictors can have one budget for each. The
+names of the quantities and gates of the budget start with its \code{prefix}, as in
+\code{sigma_budgetTotal} and \code{sigma_x}, as do those of its random-effect blocks in the
+likelihood. The names in \code{blocks} and the labels in \code{budget$leaves} remain
+those of its formula. Pass the joint priors of the gates of all budgets as a list to
+\code{\link{bt_regression}()}.
 
 To fit a model, call \code{bt_r2_budget()}, \code{bt_r2_coefficients()} for
 every term and \code{bt_r2_sds()} for every random leaf, bind the program with \code{\link{bt_regression}()}, and bind it again
@@ -165,7 +193,7 @@ of Statistics, 17}(1), 1711--1767.
 \examples{
 design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, -1, 1, 0)))
 p <- bt_program()
-budget <- bt_r2_budget(p, bt_r2(), design, terms = c(x = 1, z = 1))
+budget <- bt_r2_budget(p, prior_R2(), design, terms = c(x = 1, z = 1))
 p$primitive("intercept", prior("normal", list(0, 1)))
 beta <- c("coefficient1", bt_r2_coefficients(p, budget, "x"),
           bt_r2_coefficients(p, budget, "z"))

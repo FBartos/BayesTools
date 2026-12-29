@@ -17,6 +17,11 @@
 //   z ~ dbtbetalogit(a, b)
 // is the logit of a Beta(a, b) variable. Its density is log-concave for any
 // shapes, and no value rounds to zero or one.
+//
+//   mu ~ dbtflat(c), sd ~ dbtreciprocal(c), shape ~ dbtgammashape(c)
+// are the improper Jeffreys priors with the densities c, c/sd and
+// c sqrt(trigamma(shape) - 1/shape). They have no draws, so that a chain needs
+// a start and data that depend on the parameter.
 #define R_NO_REMAP
 #include "r_native_rng.h"
 #include "group_quadrature.h"
@@ -279,6 +284,34 @@ public:
   }
 };
 
+class Improper final : public jags::ScalarDist {
+  double (*log_density_)(double);
+public:
+  Improper(const char* name, jags::Support support, double (*log_density)(double)) : ScalarDist(name, 1, support), log_density_(log_density) {}
+  bool checkParameterValue(Args const& par) const override { return par[0][0] > 0. && std::isfinite(par[0][0]); }
+  bool canBound() const override { return false; }
+  double logDensity(double x, jags::PDFType, Args const& par, const double*, const double*) const override {
+    return std::isfinite(x) ? std::log(par[0][0]) + log_density_(x) : JAGS_NEGINF;
+  }
+  double randomSample(Args const&, const double*, const double*, jags::RNG*) const override {
+    throw std::runtime_error("A parameter with an improper prior has no data or no start");
+  }
+};
+
+double flat(double) { return 0.; }
+double reciprocal(double x) { return x > 0. ? -std::log(x) : JAGS_NEGINF; }
+// Half the logarithm of trigamma(x) - 1/x, by its expansion for a large x
+double gamma_shape(double x) {
+  if (!(x > 0.)) return JAGS_NEGINF;
+  if (x < 1e-8) return -std::log(x);
+  if (x > 50.) return .5*std::log1p((1./3. - (1./15. - 1./(21.*x*x))/(x*x))/x) - .5*std::log(2.) - std::log(x);
+  double sum = -1./x, y = x;
+  for (; y < 20.; ++y) sum += 1./(y*y);
+  const double u = 1./(y*y);
+  sum += 1./y + .5*u + u/y*(1./6. - u*(1./30. - u*(1./42. - u/30.)));
+  return .5*std::log(sum);
+}
+
 class BayesToolsModule final : public jags::Module {
 public:
   BayesToolsModule() : jags::Module("BayesTools") {
@@ -293,6 +326,9 @@ public:
     insert(new bt::rows::Density);
     insert(new bt::rows::Normals);
     insert(new BetaLogit);
+    insert(new Improper("dbtflat", jags::DIST_UNBOUNDED, flat));
+    insert(new Improper("dbtreciprocal", jags::DIST_POSITIVE, reciprocal));
+    insert(new Improper("dbtgammashape", jags::DIST_POSITIVE, gamma_shape));
     insert(new LatentFactory);
   }
   ~BayesToolsModule() override {
@@ -412,16 +448,18 @@ extern "C" SEXP bt_gaussian_values(SEXP plan_, SEXP beta, SEXP sd, SEXP loadings
 // with the prior precision scale*gram. For a likelihood with latent variables
 // 'effects' holds the innovations of the group effects and 'shape' its shape
 // parameter, and each draw is completed by latent variables from their
-// conditional law. 'shift' is X'W times an
+// conditional law. 'given' has these variables instead for rows that are
+// Gaussian: their precisions times sd^2, and below them those times the
+// response. 'shift' is X'W times an
 // offset of each draw of a Gaussian likelihood. Returns the mean, the SD and
 // the logarithm of the marginal likelihood, up to a term that is common to
 // all configurations. A flat prior has a density of one.
 extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multiplier, SEXP sd, SEXP loadings, SEXP precision,
                                         SEXP linear, SEXP value, SEXP states, SEXP weights, SEXP joint, SEXP effects, SEXP shift,
-                                        SEXP multiplied, SEXP shape) {
+                                        SEXP multiplied, SEXP shape, SEXP given) {
   const int p = Rf_nrows(theta), draws = Rf_ncols(theta), count = Rf_ncols(states), width = Rf_nrows(loadings);
   SEXP out = PROTECT(Rf_allocMatrix(REALSXP, 3*count, draws));
-  const bool latent = !Rf_isNull(effects), of_beta = Rf_asLogical(multiplied) == TRUE;
+  const bool known = !Rf_isNull(given), latent = !Rf_isNull(effects) || known, of_beta = Rf_asLogical(multiplied) == TRUE;
   if (latent) GetRNGstate();
   guarded([&]() -> SEXP {
     struct Joint { const int* columns; std::size_t size; const double *gram, *scale; };
@@ -445,7 +483,8 @@ extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multip
     bt::reduced::CountMemory memory;
     const Plan plan = latent ? Plan(own_plan.data(), own_plan.size()) : Plan(REAL(likelihood), Rf_xlength(likelihood));
     if (plan.p != static_cast<std::size_t>(p) || plan.loads > static_cast<std::size_t>(width) ||
-        (latent && plan.K != static_cast<std::size_t>(Rf_nrows(effects)))) {
+        (known ? 2*rows->n != static_cast<std::size_t>(Rf_nrows(given)) || Rf_ncols(given) != draws :
+         latent && plan.K != static_cast<std::size_t>(Rf_nrows(effects)))) {
       throw std::domain_error("The draws do not match the Gaussian reduction.");
     }
     bt::r::RNative rng;
@@ -484,7 +523,7 @@ extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multip
       for (int j = 0; j < p; ++j) beta[j] = m[j]*t[j];
       bt::reduced::linear_predictor(*rows, beta.data(), REAL(sd)[row], REAL(loadings) + row*width, REAL(effects) + row*plan.K, eta);
     };
-    if (latent) for (int i = 0; i < draws; ++i) {
+    if (latent && !known) for (int i = 0; i < draws; ++i) {
       predictor(i);
       law->prepare(*rows, eta.data(), bt::reduced::Shape(REAL(shape)[i]), memory);
     }
@@ -493,8 +532,12 @@ extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multip
       const double *m = REAL(multiplier) + row*p, *load = REAL(loadings) + row*width;
       const double s = REAL(sd)[i];
       if (latent) {
-        predictor(row);
-        law->draw(*rows, eta.data(), s, bt::reduced::Shape(REAL(shape)[i]), omega.data(), omega.data() + rows->n, rng, memory, false);
+        if (known) {
+          std::copy_n(REAL(given) + row*omega.size(), omega.size(), omega.begin());
+        } else {
+          predictor(row);
+          law->draw(*rows, eta.data(), s, bt::reduced::Shape(REAL(shape)[i]), omega.data(), omega.data() + rows->n, rng, memory, false);
+        }
         bt::reduced::weigh(*rows, omega.data() + rows->n, omega.data(), own_plan.data());
       }
       if (latent || !before || !std::equal(load, load + plan.loads, before)) {

@@ -30,6 +30,7 @@ using budget::kInf;
 struct Column {
   std::size_t at = 0;          // design column
   double base = 1., mean = 0.; // prior SD with all scales at one, and mean
+                               // An infinite SD of an ungated column is a flat prior.
   bool raw = false;            // prior of beta rather than beta/sd
 };
 

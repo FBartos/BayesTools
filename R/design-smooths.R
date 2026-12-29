@@ -4,6 +4,11 @@
 # smooth2random() the penalty is the sum of the squared coefficients of
 # smooth(s(x)), which are thus a normal sample with one standard deviation, the
 # prior prior_regularized("ridge", scale). Both have a prior and an inclusion.
+# In the coordinates of mgcv, which R parsing keeps, a straight line has most of the
+# variance of the penalized columns, so that smooth(s(x)) could replace a
+# straight line. Declared parsing moves this line to linear(s(x)): over the
+# fitted observations with their weights, the columns of smooth(s(x)) are orthogonal to those of
+# linear(s(x)). The penalty and the space of functions remain the same.
 .transform_smooths <- c("linear", "smooth")
 
 # The formula with both parts of every s()
@@ -24,7 +29,7 @@ bt_expand_smooths <- function(formula) {
 }
 
 # The bound call of one part. 'visit' binds an argument, see .transform_bind().
-.smooth_bind <- function(node, label, visit, evaluate) {
+.smooth_bind <- function(node, label, visit, evaluate, orthogonal, weights) {
   inner <- if (length(node) == 2L) node[[2L]]
   if (!is.call(inner) || !identical(inner[[1L]], quote(s))) .transform_stop(label, "Use ", node[[1L]], "() of s(), as in ", node[[1L]], "(s(x)).")
   if (!requireNamespace("mgcv", quietly = TRUE)) .transform_stop(label, "Install the package mgcv.")
@@ -37,7 +42,7 @@ bt_expand_smooths <- function(formula) {
   rows <- vapply(parts, `[[`, NA, "rows")
   if (any(rows == named)) .transform_stop(label, "Use predictors and constant arguments k, bs and m in s().")
   predictors <- lapply(unname(parts[!named]), `[[`, "call")
-  basis <- .smooth_basis(lapply(predictors, evaluate), lapply(parts[named], function(part) evaluate(part$call)), label)
+  basis <- .smooth_basis(lapply(predictors, evaluate), lapply(parts[named], function(part) evaluate(part$call)), label, orthogonal, weights)
   part <- as.character(node[[1L]])
   if (!any(basis$penalized == (part == "smooth"))) {
     .transform_stop(label, "This s() has no ", if (part == "linear") "part without a penalty. Use smooth(s()) instead of s()." else "penalty.")
@@ -47,7 +52,7 @@ bt_expand_smooths <- function(formula) {
 
 .smooth_names <- function(count) paste0("x", seq_len(count))
 
-.smooth_basis <- function(values, settings, label) {
+.smooth_basis <- function(values, settings, label, orthogonal, weights) {
   if (!all(vapply(values, function(x) is.numeric(x) && is.null(dim(x)), NA))) .transform_stop(label, "s() needs numeric predictors.")
   names <- .smooth_names(length(values))
   built <- tryCatch({
@@ -56,14 +61,26 @@ bt_expand_smooths <- function(formula) {
   }, error = function(e) .transform_stop(label, "mgcv reports: ", conditionMessage(e)))
   if (length(built) != 1L || length(built[[1L]]$S) != 1L) .transform_stop(label, "Only a basis with one penalty is available.")
   random <- mgcv::smooth2random(built[[1L]], "", type = 2L)
-  list(smooth = built[[1L]], rotation = random$trans.U, scale = random$trans.D, penalized = random$pen.ind != 0)
+  basis <- list(smooth = built[[1L]], rotation = random$trans.U, scale = random$trans.D, penalized = random$pen.ind != 0)
+  if (orthogonal) {
+    X <- .smooth_columns(basis, values)
+    root <- if (is.null(weights)) 1 else sqrt(weights)
+    basis$projection <- qr.coef(qr(root * cbind(1, X[, !basis$penalized, drop = FALSE])), root * X[, basis$penalized, drop = FALSE])
+  }
+  basis
 }
 
-.smooth_part <- function(basis, part, ...) {
-  values <- list(...)
+.smooth_columns <- function(basis, values) {
   X <- mgcv::PredictMat(basis$smooth, as.data.frame(stats::setNames(values, .smooth_names(length(values)))))
   if (!is.null(basis$rotation)) X <- X %*% basis$rotation
   if (!is.null(basis$scale)) X <- sweep(X, 2L, basis$scale, "*")
-  X <- X[, basis$penalized == (part == "smooth"), drop = FALSE]
+  X
+}
+
+.smooth_part <- function(basis, part, ...) {
+  X <- .smooth_columns(basis, list(...))
+  linear <- X[, !basis$penalized, drop = FALSE]
+  X <- if (part == "linear") linear else X[, basis$penalized, drop = FALSE]
+  if (part == "smooth" && !is.null(basis$projection)) X <- X - cbind(1, linear) %*% basis$projection
   matrix(X, nrow(X), dimnames = list(NULL, seq_len(ncol(X))))
 }

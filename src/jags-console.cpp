@@ -623,11 +623,12 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     const auto column = read_int_vec(list_field(value, "column"), "coefficient.column");
     const auto factor = read_double_vec(list_field(value, "factor"), "coefficient.factor");
     const auto raw = read_int_vec(list_field(value, "raw"), "coefficient.raw");
-    if (column.size() != at.size() || factor.size() != at.size() || raw.size() != at.size()) throw std::runtime_error("Invalid coefficients");
+    const auto link = read_int_vec(list_field(value, "link"), "coefficient.link");
+    if (column.size() != at.size() || factor.size() != at.size() || raw.size() != at.size() || link.size() != at.size()) throw std::runtime_error("Invalid coefficients");
     std::vector<bt::CoefficientRef> refs;
     for (std::size_t i = 0; i < at.size(); ++i) {
-      if (at[i] < 1 || at[i] > entries || column[i] < 1 || factor[i] == 0.0) throw std::runtime_error("Invalid coefficient");
-      refs.push_back({at[i] - 1, static_cast<std::size_t>(column[i] - 1), factor[i], raw[i] != 0});
+      if (at[i] < 1 || at[i] > entries || column[i] < 1 || factor[i] == 0.0 || link[i] < 0 || link[i] > 3) throw std::runtime_error("Invalid coefficient");
+      refs.push_back({at[i] - 1, static_cast<std::size_t>(column[i] - 1), factor[i], raw[i] != 0, static_cast<bt::CoefficientRef::Link>(link[i])});
     }
     return refs;
   };
@@ -651,6 +652,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     }
     out->spreads.push_back(std::move(spread));
   }
+  const int predictor = require_int(list_field(x, "predictor"), "budget.predictor");
   SEXP correlations = list_field(x, "correlations");
   for (R_xlen_t j = 0; j < Rf_xlength(correlations); ++j) {
     SEXP u = VECTOR_ELT(correlations, j);
@@ -667,7 +669,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
       own.spreads.push_back(static_cast<std::size_t>(c - 1));
     }
     if (own.position < 0 || own.size < 2 || own.loadings.size() != own.size*(own.size + 1)/2 ||
-        own.unit >= static_cast<int>(out->units.size()) || (out->sd >= 0 && (own.unit < 0) == own.spreads.empty())) {
+        own.unit >= static_cast<int>(out->units.size()) || (out->sd >= 0 && predictor < 1 && (own.unit < 0) == own.spreads.empty())) {
       throw std::runtime_error("Invalid correlation of random effects");
     }
     out->correlations.push_back(std::move(own));
@@ -681,8 +683,10 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   const auto innovation = read_int_vec(list_field(columns, "innovation"), "normal.innovation");
   if (sd.size() != p || mean.size() != p || innovation.size() != p) throw std::runtime_error("Invalid normal coefficients");
   for (std::size_t i = 0; i < p; ++i) {
-    if (!(sd[i] > 0.0)) throw std::runtime_error("Invalid prior SD of a coefficient");
-    out->normal.columns.push_back({refs.columns[i].column, sd[i]*std::abs(refs.columns[i].factor), mean[i]*refs.columns[i].factor,
+    if (!(sd[i] >= 0.0)) throw std::runtime_error("Invalid prior SD of a coefficient");
+    // A flat prior has no precision.
+    const double base = sd[i] > 0.0 ? sd[i]*std::abs(refs.columns[i].factor) : bt::budget::kInf;
+    out->normal.columns.push_back({refs.columns[i].column, base, mean[i]*refs.columns[i].factor,
                                    refs.columns[i].raw});
     refs.innovation.push_back(innovation[i] != 0);
   }
@@ -713,6 +717,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
     scale.position = position(list_field(u, "at"), "normal.scale");
     scale.power = require_double(list_field(u, "power"), "normal.power");
     scale.unit = require_int(list_field(u, "unit"), "normal.unit") - 1;
+    scale.random = require_bool(list_field(u, "random"), "normal.random");
     bt::normal::Scale own;
     own.columns = members(list_field(u, "columns"));
     own.df = require_double(list_field(u, "df"), "normal.df");
@@ -722,18 +727,27 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
       throw std::runtime_error("Invalid scale of a coefficient");
     }
     if (scale.unit >= 0) {
-      if (static_cast<std::size_t>(scale.unit) >= out->units.size() || own.columns.size() != 1 ||
-          out->units[scale.unit].cell >= 0 || !out->units[scale.unit].coordinates.empty() || !out->prior.units[scale.unit].fixed) {
+      if (static_cast<std::size_t>(scale.unit) >= out->units.size()) throw std::runtime_error("Invalid scale of a coefficient");
+      bt::BudgetUnitRefs& half = out->units[scale.unit];
+      bt::budget::Unit& unit = out->prior.units[scale.unit];
+      int& cell = scale.random ? half.random_cell : half.cell;
+      int& term = scale.random ? half.random_term : half.term;
+      if (cell >= 0 || (scale.random ? !unit.random || !half.loadings.empty() || half.random_always || !half.random_gates.empty() :
+                                       !unit.fixed || !half.coordinates.empty())) {
         throw std::runtime_error("Invalid scale of a coefficient");
       }
-      out->units[scale.unit].cell = static_cast<int>(k);
+      cell = static_cast<int>(k);
       for (std::size_t i = 0; i < out->normal.units.size(); ++i) {
-        const std::vector<std::size_t>& unit = out->normal.units[i].columns;
-        if (std::find(unit.begin(), unit.end(), own.columns[0]) != unit.end()) out->units[scale.unit].term = static_cast<int>(i);
+        const std::vector<std::size_t>& group = out->normal.units[i].columns;
+        if (std::all_of(own.columns.begin(), own.columns.end(), [&group](std::size_t c) { return std::find(group.begin(), group.end(), c) != group.end(); })) {
+          term = static_cast<int>(i);
+        }
       }
-      if (out->units[scale.unit].term < 0) throw std::runtime_error("Invalid scale of a coefficient");
-      out->prior.units[scale.unit].columns.assign(1, out->normal.columns[own.columns[0]].at);
-      varied.push_back(own.columns[0]);
+      if (term < 0) throw std::runtime_error("Invalid scale of a coefficient");
+      std::vector<std::size_t>& at = scale.random ? unit.random_columns : unit.columns;
+      at.clear();
+      for (std::size_t c : own.columns) at.push_back(out->normal.columns[c].at);
+      varied.insert(varied.end(), own.columns.begin(), own.columns.end());
     }
     out->normal.scales.push_back(std::move(own));
     refs.scales.push_back(scale);
@@ -750,9 +764,8 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   const bool empty = out->units.empty() && !p && out->direct.empty() && out->spreads.empty() && out->sd < 0;
   out->latent = position(list_field(x, "latent"), "budget.latent");
   out->shape = position(list_field(x, "shape"), "budget.shape");
-  const int predictor = require_int(list_field(x, "predictor"), "budget.predictor");
   if (predictor > 0) {
-    if (out->sd >= 0 || out->latent >= 0 || out->shape >= 0) throw std::runtime_error("Invalid linear predictor");
+    if (out->latent >= 0 || out->shape >= 0) throw std::runtime_error("Invalid linear predictor");
     const std::string own = std::to_string(predictor);
     out->predictor = static_cast<std::size_t>(predictor);
     out->effects = position(list_field(x, "effects"), "budget.effects");

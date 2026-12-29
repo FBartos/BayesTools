@@ -78,7 +78,7 @@ a term with a centered factor of more than two levels. Each
 coordinate of a \code{bt_mixture()} has its own component, so a mixture is
 accepted only for centered factors with two levels. \code{bt_expand_priors()} refuses
 other laws and ordered priors with a \code{BayesTools_basis_dependent_prior}
-condition.
+condition. A flat \code{\link{prior_jeffreys}} is the same in every basis and is accepted.
 
 Centered factors share a local scale across their exchangeable coordinates.
 Treatment and independent coding give one unit per coordinate, including
