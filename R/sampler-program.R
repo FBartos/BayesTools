@@ -406,6 +406,31 @@
   }
 }
 
+# The coefficients are integrated out with their own indicators, which must
+# switch a coefficient between its normal prior and zero and nothing else.
+.check_gaussian_gates <- function(gaussian, nodes, sites, model) {
+  p <- length(gaussian$ids)
+  group <- gaussian$group
+  if (!is.numeric(group) || length(group) != p || !all(group %in% 0:(length(nodes) - p))) {
+    .model_stop("Give every Gaussian coefficient the number of its indicator, or 0.")
+  }
+  gated <- which(group > 0)
+  gates <- nodes[p + group[gated]]
+  for (j in seq_len(p)) {
+    site <- sites[[gaussian$nodes[[j]]]]
+    expected <- if (group[j] > 0) nodes[[p + group[j]]]
+    null <- if (group[j] > 0) model$nulls[[gaussian$ids[j]]]
+    if (!identical(unname(site$gate), expected) || !(is.null(site$active) || identical(as.integer(site$active), 1L)) ||
+        !(is.null(null) || identical(null$distribution, "point") && null$parameters$location == 0)) {
+      .model_stop("Inconsistent indicator of a Gaussian coefficient.")
+    }
+  }
+  others <- Filter(function(site) !is.null(site$gate) && site$gate %in% gates && !site$node %in% gaussian$nodes, model$sites)
+  if (length(others) || length(gated) && !is.null(model$gate_prior)) {
+    .model_stop("The indicators of Gaussian coefficients need independent priors and must not control other parameters.")
+  }
+}
+
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
                                namespace = NULL, modules = NULL,
                                inactive_likelihood_invariant = FALSE,
@@ -458,14 +483,11 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       if (!is.list(gaussian) || !is.matrix(model$data$X) ||
           !identical(gaussian$X, model$data$X[, gaussian$index, drop = FALSE]) ||
           !identical(as.numeric(gaussian$y), as.numeric(model$data$y)) ||
-          !identical(group$nodes[seq_along(gaussian$ids)], gaussian$nodes)) {
+          !identical(unname(group$nodes[seq_along(gaussian$ids)]), unname(gaussian$nodes))) {
         .model_stop("Invalid Gaussian sampling design.")
       }
-      of <- if (is.null(gaussian$group)) integer(length(gaussian$ids)) else gaussian$group
-      for (j in seq_along(gaussian$ids)) {
-        expected <- if (of[j] > 0) group$nodes[length(gaussian$ids) + of[j]]
-        if (!identical(sites[[gaussian$nodes[j]]]$gate, expected)) .model_stop("Inconsistent indicator of a Gaussian coefficient.")
-      }
+      if (is.null(gaussian$group)) gaussian$group <- integer(length(gaussian$ids))
+      .check_gaussian_gates(gaussian, group$nodes, sites, model)
       .check_gaussian_parts(gaussian, sites[group$nodes])
     }
   }

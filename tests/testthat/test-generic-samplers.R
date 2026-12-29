@@ -192,6 +192,45 @@ test_that("cluster block covariance working chart validates single-cluster block
   )
 })
 
+test_that("GaussianJoint needs indicators that switch its coefficients alone", {
+  X <- unname(cbind(rep(c(1, -1), 4L), rep(c(1, 1, -1, -1), 2L)))
+  y <- c(.4, .1, -.2, .3, .5, -.1, .2, 0)
+  normal <- prior("normal", list(0, .5))
+  zero <- prior("point", list(0))
+  build <- function(slab = normal, null = zero, scale = "tau") {
+    bt_model("model { for (i in 1:8) { prec[i] <- 1 / (.25 + pow(tau, 2)); y[i] ~ dnorm(X[i, 1] * a + X[i, 2] * b, prec[i]) } }",
+             list(y = y, X = X), list(a = slab, b = normal, tau = prior("normal", list(0, .4), list(0, Inf))),
+             groups = c("a", "b", scale), nulls = list(a = null, b = zero, tau = zero))
+  }
+  declare <- function(m, ids = c("a", "b"), ...) {
+    sites <- lapply(m$sites, function(site) {
+      site$role <- if (is.null(site$law)) "indicator" else if (site$id == "tau") "scale" else "coefficient"
+      site$scale <- .5
+      site
+    })
+    own <- unlist(lapply(ids, function(id) Filter(function(site) site$id == id && !is.null(site$law), m$sites)[[1L]]$node))
+    gaussian <- list(ids = ids, index = 1:2, nodes = own, y = y, X = m$data$X, fixed_offset = numeric(8L), mean = c(0, 0), sd = c(.5, .5),
+                     group = 1:2, inclusion = c(.5, .5))
+    # Names of the nodes do not matter
+    bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = c(own, m$gates[m$groups[ids]]))), sites, gaussian = utils::modifyList(gaussian, list(...)))
+  }
+  expect_no_error(declare(build()))
+  expect_error(declare(build(), group = 2:1), "Inconsistent indicator", class = "bt_invalid_model")
+  expect_error(declare(build(), group = c(1L, NA)), "number of its indicator", class = "bt_invalid_model")
+  expect_error(declare(build(slab = zero, null = normal)), "Inconsistent indicator", class = "bt_invalid_model")
+  expect_error(declare(build(null = prior("point", list(.2)))), "Inconsistent indicator", class = "bt_invalid_model")
+  expect_error(declare(build(scale = "a")), "must not control other parameters", class = "bt_invalid_model")
+
+  design <- bt_design(~ 0 + a + b, data.frame(a = X[, 1L], b = X[, 2L]), scale = FALSE)
+  regression <- function(gate_prior) {
+    bt_regression(design, "for (i in 1:N) { prec[i] <- 4; y[i] ~ dnorm(eta[i], prec[i]) }", list(y = y),
+                  stats::setNames(list(normal, normal), design$ids), stats::setNames(list(zero, zero), design$ids), gate_prior = gate_prior)
+  }
+  expect_no_error(declare(regression(NULL), design$ids))
+  joint <- bt_gate_prior(stats::setNames(c(.5, .5), names(regression(NULL)$gates)), rate = prior("beta", list(.25, .25)))
+  expect_error(declare(regression(joint), design$ids), "independent priors", class = "bt_invalid_model")
+})
+
 test_that("GaussianJoint evaluates declared variances and a slope as the model does", {
   X <- cbind(rep(1, 8L))
   y <- c(.45, -.10, .62, .15, .90, .05, .38, .71)
