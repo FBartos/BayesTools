@@ -164,6 +164,7 @@ struct ChainScratch {
   Vec pred;
   Vec block;
   Vec tmp;
+  bool verified = false;  // the declared Gaussian likelihood is the one of the graph
 };
 
 struct Kernel final : jags::Sampler {
@@ -406,7 +407,7 @@ struct Kernel final : jags::Sampler {
   // Restricted line slice with randomized finite stepping-out and
   // shrinkage. Bracketing expands a uniformly split number of times.
   void line(Vec& x, const Vec& direction, const Vec& lower, const Vec& upper,
-            unsigned int chain, RNG& rng, const std::function<double()>& collapsed = {},
+            unsigned int chain, RNG& rng, const std::function<double(const Vec&)>& collapsed = {},
             const ViewPlan* single = nullptr, int focal = 0, bt_proposal_grid_v1* active_grid = nullptr) {
     double left = -inf, right = inf;
     for (int j = 0; j < dimension; ++j) if (direction[j] != 0.0) {
@@ -422,15 +423,16 @@ struct Kernel final : jags::Sampler {
         y[j] = x[j] + t * direction[j];
         if (!(y[j] > lower[j] && y[j] < upper[j])) return -inf;
       }
+      if (collapsed) return collapsed(y);
       if (single && single->view) {
         single->view->setValue(&y[focal], 1, chain);
         return eval_full_conditional(*single, chain, active_grid);
       }
       view->setValue(y, chain);
-      return collapsed ? collapsed() : eval_full_conditional(main_plan, chain, active_grid);
+      return eval_full_conditional(main_plan, chain, active_grid);
     };
     double current = collapsed
-        ? collapsed()
+        ? collapsed(x)
         : eval_full_conditional((single && single->view) ? *single : main_plan, chain, active_grid);
     if (!std::isfinite(current)) throw std::runtime_error("Nonfinite initial full conditional");
     double height = current - rng.exponential();
@@ -446,6 +448,23 @@ struct Kernel final : jags::Sampler {
       if (t < 0.0) l = t; else r = t;
     }
     throw std::runtime_error("Line slice could not resolve the conditional support");
+  }
+
+  // The graph must give the observations the density that the declared
+  // variances, slope and design give them.
+  void verify_gaussian(const GaussianJointData& d, const std::vector<int>& gates, const Vec& x, unsigned int chain) const {
+    double graph = 0.0, declared = 0.0;
+    for (const auto* child : view->stochasticChildren()) graph += child->logDensity(chain, jags::PDF_FULL);
+    for (std::size_t i = 0; i < d.n; ++i) {
+      double residual = d.y[i] - d.offset[i];
+      for (std::size_t j = 0; j < d.p; ++j) {
+        if (!d.group[j] || gates[d.group[j] - 1]) residual -= d.X[i + j * d.n] * x[j];
+      }
+      declared += 0.5 * (std::log(d.precision[i] / 6.283185307179586) - residual * residual * d.precision[i]);
+    }
+    if (!(std::abs(graph - declared) <= 1e-8 * (d.n + std::abs(graph)))) {
+      throw std::runtime_error("The declared Gaussian likelihood differs from the model");
+    }
   }
 
   void gaussian(Vec& x, unsigned int chain, RNG& rng) {
@@ -473,9 +492,29 @@ struct Kernel final : jags::Sampler {
       workspace.clusters.initialize(gp.membership.data(), gp.n, static_cast<std::size_t>(dimension - last));
     }
 
-    // Refresh owned buffers on every evaluation after any setValue().
-    auto refresh_base = [&]() -> GaussianJointData {
-      gp.prec_ref.read(chain, scratch.prec);
+    int spread = -1, spread_gate = -1, slope = -1;
+    for (int j = static_cast<int>(p + m); j < last; ++j) {
+      if (entries[j].role == SamplerRole::kSpread && !gp.variance.empty()) spread = j;
+      if (entries[j].role == SamplerRole::kSlope && !gp.slope.empty()) slope = j;
+    }
+    if (spread >= 0 && entries[spread].gate) {
+      for (int j = static_cast<int>(p + m); j < last; ++j) if (entries[j].node == entries[spread].gate) spread_gate = j;
+      if (spread_gate < 0) throw std::runtime_error("The Gaussian scale needs its indicator in the same group");
+    }
+    if ((spread < 0) != gp.variance.empty() || (slope < 0) != gp.slope.empty()) {
+      throw std::runtime_error("Mismatched Gaussian variance or slope declaration");
+    }
+
+    // The likelihood at 'at'. With declared variances and slopes it needs no
+    // graph. Other parts are read from the graph, which must hold this state.
+    auto refresh_base = [&](const Vec& at) -> GaussianJointData {
+      if (spread >= 0) {
+        const double tau = spread_gate >= 0 && at[spread_gate] == 0.0 ? 0.0 : at[spread];
+        scratch.prec.resize(gp.n);
+        for (std::size_t i = 0; i < gp.n; ++i) scratch.prec[i] = 1.0 / (gp.variance[i] + tau * tau);
+      } else {
+        gp.prec_ref.read(chain, scratch.prec);
+      }
       if (scratch.prec.size() != gp.n) throw std::runtime_error("Mismatched Gaussian precision length");
       if (!gp.offset_ref.empty()) {
         gp.offset_ref.read(chain, scratch.offset);
@@ -484,6 +523,7 @@ struct Kernel final : jags::Sampler {
       } else {
         scratch.offset = gp.fixed_offset;
       }
+      if (slope >= 0) for (std::size_t i = 0; i < gp.n; ++i) scratch.offset[i] += at[slope] * gp.slope[i];
       if (clustered) {
         if (gp.loading_ref.len == 1) {
           scratch.loading.assign(gp.n, gp.loading_ref.read_scalar(chain));
@@ -496,40 +536,69 @@ struct Kernel final : jags::Sampler {
           gp.n, gp.p, gp.m, gp.y.data(), gp.X.data(), scratch.prec.data(),
           scratch.offset.data(), gp.mean.data(), gp.sd.data(), gp.group.data()};
     };
-    auto marginal = [&]() -> GaussianJointData {
-      GaussianJointData d = refresh_base();
+    auto marginal = [&](const Vec& at) -> GaussianJointData {
+      GaussianJointData d = refresh_base(at);
       return clustered ? workspace.clusters.integrate(d, scratch.loading.data()) : d;
     };
+    auto propagate = [&](const Vec& at) { if (spread < 0) view->setValue(at, chain); };
+    auto prior = [&](int j, const Vec& at) {
+      entries[j].node->setValue(&at[j], 1, chain);
+      return entries[j].node->logDensity(chain, jags::PDF_FULL);
+    };
+    if (spread >= 0 && !scratch.verified) {
+      verify_gaussian(refresh_base(x), gates, x, chain);
+      scratch.verified = true;
+    }
 
     for (int j = static_cast<int>(p + m); j < last; ++j) {
       auto& e = entries[j];
-      auto collapsed = [&]() {
-        return gaussian_collapsed(marginal(), gates.data(), workspace) + e.node->logDensity(chain, jags::PDF_FULL);
+      auto collapsed = [&](const Vec& at) {
+        propagate(at);
+        return gaussian_collapsed(marginal(at), gates.data(), workspace) + prior(j, at);
+      };
+      auto slice = [&](const std::function<double(const Vec&)>& density) {
+        Vec d(dimension), lo(dimension), hi(dimension);
+        e.node->support(&lo[j], &hi[j], 1, chain);
+        d[j] = widths[chain][j];
+        line(x, d, lo, hi, chain, rng, density);
       };
       if (e.role == SamplerRole::kIndicator) {
-        x[j] = 0.0; view->setValue(x, chain);
-        double off = collapsed();
-        x[j] = 1.0; view->setValue(x, chain);
-        double on = collapsed();
+        x[j] = 0.0;
+        double off = collapsed(x);
+        x[j] = 1.0;
+        double on = collapsed(x);
         if (!std::isfinite(off - on)) throw std::runtime_error("Unresolved Gaussian scale odds");
-        if (rng.uniform() >= 1.0 / (1.0 + std::exp(off - on))) { x[j] = 0.0; view->setValue(x, chain); }
-      } else if (e.role == SamplerRole::kSpread) {
-        if (!e.active(chain)) {
+        if (rng.uniform() >= 1.0 / (1.0 + std::exp(off - on))) { x[j] = 0.0; propagate(x); }
+      } else if (e.role == SamplerRole::kSpread || e.role == SamplerRole::kParameter) {
+        if (j == spread && spread_gate >= 0 ? x[spread_gate] == 0.0 : !e.active(chain)) {
           e.node->randomSample(&rng, chain);
-          x[j] = e.node->value(chain)[0]; view->setValue(x, chain);
+          x[j] = e.node->value(chain)[0]; propagate(x);
         } else {
-          Vec d(dimension), lo(dimension), hi(dimension);
-          e.node->support(&lo[j], &hi[j], 1, chain);
-          d[j] = widths[chain][j];
-          line(x, d, lo, hi, chain, rng, collapsed);
+          slice(collapsed);
         }
+      } else if (j == slope) {
+        const double start = x[j];
+        const GaussianJointData base = refresh_base(x);
+        GaussianJointData d = base;
+        const double* z = gp.slope.data();
+        if (clustered) {
+          d = workspace.clusters.integrate(base, scratch.loading.data());
+          scratch.tmp.resize(gp.n);
+          workspace.clusters.transform(base, scratch.loading.data(), z, scratch.tmp.data());
+          z = scratch.tmp.data();
+        }
+        const GaussianSlope fit = gaussian_slope(d, z, gates.data(), workspace);
+        slice([&](const Vec& at) {
+          const double step = at[j] - start;
+          return step * (fit.score - .5 * step * fit.information) + prior(j, at);
+        });
       } else {
         throw std::runtime_error("Unexpected Gaussian scale coordinate");
       }
     }
-    gaussian_joint_update(marginal(), gp.inclusion.data(), gates.data(), x.data(), rng, workspace);
+    gaussian_joint_update(marginal(x), gp.inclusion.data(), gates.data(), x.data(), rng, workspace);
     if (clustered) {
-      GaussianJointData base = refresh_base();
+      GaussianJointData base = refresh_base(x);
       workspace.clusters.restore(base, scratch.loading.data(), gates.data(), x.data(), x.data() + last, rng);
     }
     for (std::size_t j = 0; j < m; ++j) x[j + p] = static_cast<double>(gates[j]);

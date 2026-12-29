@@ -411,6 +411,17 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
           !identical(group$nodes[seq_along(gaussian$ids)], gaussian$nodes)) {
         .model_stop("Invalid Gaussian sampling design.")
       }
+      # Known variances and the column of a slope let the sampler evaluate the
+      # scale and the slope without the graph.
+      group_roles <- vapply(sites[group$nodes], function(s) s$role, "")
+      for (part in Filter(function(part) !is.null(gaussian[[part]]), c("variance", "slope"))) {
+        value <- gaussian[[part]]
+        role <- if (part == "variance") "scale" else "bias_slope"
+        if ((part == "variance" && length(gaussian$innovations)) || sum(group_roles == role) != 1L || !is.numeric(value) ||
+            length(value) != length(gaussian$y) || any(!is.finite(value)) || (part == "variance" && any(value <= 0))) {
+          .model_stop(paste0("Invalid ", part, " of the Gaussian sampler."))
+        }
+      }
     }
   }
 
@@ -535,7 +546,9 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
         offset_node = offset_node,
         clustered = clustered,
         loading = if (clustered) as.character(gaussian$loading) else NULL,
-        membership = if (clustered) as.numeric(gaussian$membership) else NULL
+        membership = if (clustered) as.numeric(gaussian$membership) else NULL,
+        variance = if (!is.null(gaussian$variance)) as.numeric(gaussian$variance),
+        slope = if (!is.null(gaussian$slope)) as.numeric(gaussian$slope)
       )
     }
 

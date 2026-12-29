@@ -304,6 +304,10 @@ struct GaussianPlanData {
   NodeRef loading_ref;
   NodeRef offset_ref;
   bool clustered = false;
+  // With known variances the precision is 1/(variance + tau^2) for the scale
+  // of the group, and with a slope its coordinate adds slope*x to the mean.
+  // Both are then evaluated without the graph.
+  std::vector<double> variance, slope;
 };
 
 // One unit of a variance budget: positions of its coordinates in the

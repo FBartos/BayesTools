@@ -191,3 +191,55 @@ test_that("cluster block covariance working chart validates single-cluster block
     "single cluster"
   )
 })
+
+test_that("GaussianJoint evaluates declared variances and a slope as the model does", {
+  X <- cbind(rep(1, 8L))
+  y <- c(.45, -.10, .62, .15, .90, .05, .38, .71)
+  v <- c(.02, .05, .10, .04, .15, .03, .08, .12)
+  z <- sqrt(v)
+  m <- bt_model("model {
+    for (i in 1:8) {
+      mean[i] <- X[i, 1] * b + slope * z[i]
+      prec[i] <- 1 / (v[i] + pow(tau, 2))
+      y[i] ~ dnorm(mean[i], prec[i])
+    }
+  }", list(y = y, X = X, v = v, z = z), list(
+    b = prior("normal", list(.1, .5)), slope = prior("cauchy", list(0, 1), list(0, Inf)),
+    tau = prior("normal", list(0, .5), list(0, Inf))))
+  site <- function(node, role) list(node = node, id = node, role = role, scale = .5)
+  sites <- list(b = site("b", "intercept"), slope = site("slope", "bias_slope"), tau = site("tau", "scale"))
+  gaussian <- list(ids = "b", index = 1L, nodes = "b", y = y, X = X, fixed_offset = numeric(8L), mean = .1, sd = .5,
+                   group = 0L, inclusion = numeric(), variance = v, slope = z)
+  program <- function(...) bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = names(sites))), sites,
+                                              gaussian = utils::modifyList(gaussian, list(...)))
+  fit <- bt_fit(program(), chains = 2L, sample = 6000L, burnin = 200L, adapt = 100L, seed = 31L)
+  draws <- as.matrix(fit$population)[, names(sites)]
+
+  # Quadrature of tau and the slope, with the coefficient integrated exactly
+  u <- (seq_len(400L) - .5) / 400
+  slope <- u / (1 - u)
+  tau <- 2.5 * u
+  cells <- lapply(tau, function(t) {
+    C <- diag(v + t^2) + .5^2
+    r <- y - .1
+    S <- solve(C, cbind(r, z))
+    fitted <- outer(rep(1, length(slope)), r) - outer(slope, z)
+    log_mass <- -.5 * c(determinant(C)$modulus) - .5 * (sum(r * S[, 1L]) - 2 * slope * sum(z * S[, 1L]) + slope^2 * sum(z * S[, 2L])) +
+      stats::dnorm(t, 0, .5, log = TRUE) + stats::dcauchy(slope, log = TRUE) - 2 * log1p(-u)
+    cbind(log_mass, .1 + .5^2 * drop(fitted %*% solve(C, rep(1, 8L))), slope, t)
+  })
+  cells <- do.call(rbind, cells)
+  weight <- exp(cells[, 1L] - max(cells[, 1L]))
+  weight <- weight / sum(weight)
+  chain <- bt_sample_info(fit$population)$chain
+  for (j in 1:3) expect_lt(abs(mean(draws[, j]) - sum(weight * cells[, j + 1L])), 4 * bt_mean_mcse(draws[, j], chain) + 1e-3)
+  for (cut in c(.2, .6)) {
+    expect_lt(abs(mean(draws[, "slope"] < cut) - sum(weight * (cells[, 3L] < cut))), 4 * bt_mean_mcse(as.numeric(draws[, "slope"] < cut), chain) + 5e-3)
+  }
+
+  run <- function(...) bt_fit(program(...), chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L)
+  expect_error(run(variance = 2 * v), "declared Gaussian likelihood differs")
+  expect_error(run(slope = -z), "declared Gaussian likelihood differs")
+  expect_error(program(variance = -v), class = "bt_invalid_model")
+  expect_error(program(slope = z[-1L]), class = "bt_invalid_model")
+})

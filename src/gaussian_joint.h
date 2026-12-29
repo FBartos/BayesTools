@@ -119,6 +119,18 @@ struct GaussianClusters {
     information.resize(k);
   }
 
+  // The whitening of one more column, after integrate() of the same d
+  void transform(const GaussianJointData& d, const double* loading, const double* src, double* dest,
+                 const double* offset = nullptr) {
+    score.assign(information.size(), 0.);
+    for (std::size_t i = 0; i < d.n; ++i) {
+      double& b = score[owner[i]];
+      const double value = src[i] - (offset ? offset[i] : 0.);
+      dest[i] = value - gain[i]*b;
+      b += loading[i]*d.precision[i]*value;
+    }
+  }
+
   GaussianJointData integrate(GaussianJointData d, const double* loading) {
     std::fill(information.begin(), information.end(), 1.);
     y.resize(d.n);
@@ -134,17 +146,8 @@ struct GaussianClusters {
       h += u*u*w;
       precision[i] = w * (before / h);
     }
-    auto transform = [&](const double* src, double* dest, const double* offset) {
-      score.assign(information.size(), 0.);
-      for (std::size_t i = 0; i < d.n; ++i) {
-        double& b = score[owner[i]];
-        const double value = src[i] - (offset ? offset[i] : 0.);
-        dest[i] = value - gain[i]*b;
-        b += loading[i]*d.precision[i]*value;
-      }
-    };
-    transform(d.y, y.data(), d.offset);
-    for (std::size_t j = 0; j < d.p; ++j) transform(d.X + j*d.n, X.data() + j*d.n, nullptr);
+    transform(d, loading, d.y, y.data(), d.offset);
+    for (std::size_t j = 0; j < d.p; ++j) transform(d, loading, d.X + j*d.n, X.data() + j*d.n);
     d.y = y.data();
     d.X = X.data();
     d.precision = precision.data();
@@ -340,6 +343,35 @@ inline double gaussian_collapsed(const GaussianJointData& d, const int* gates,
   }
   require_finite(result);
   return result;
+}
+
+// The collapsed log likelihood is quadratic in a slope b that adds b*z to the
+// offset. With C the covariance after integrating the included coefficients
+// and r the residual at the current offset, return z' C^-1 r and z' C^-1 z.
+struct GaussianSlope { double score, information; };
+
+inline GaussianSlope gaussian_slope(const GaussianJointData& d, const double* z,
+                                    const int* gates, GaussianJointWorkspace& w) {
+  using namespace gaussian_detail;
+  gaussian_collapsed(d, gates, w);
+  // The regression of z on the same columns, without their prior means
+  for (std::size_t i = 0; i < d.n; ++i) w.centered[i] = w.weighted[i] * z[i];
+  std::fill(w.shift.begin(), w.shift.end(), 0.);
+  condition(d, w, w.trial);
+  GaussianSlope slope{0., 0.};
+  for (std::size_t i = 0; i < d.n; ++i) {
+    slope.score += w.trial.residual[i] * w.current.residual[i];
+    slope.information += w.trial.residual[i] * w.trial.residual[i];
+  }
+  for (std::size_t a = 0; a < w.current.active.size(); ++a) {
+    const double inverse = w.inverse[w.current.active[a]];
+    const double prior = w.trial.mode[a] * inverse;
+    slope.score += prior * w.current.mode[a] * inverse;
+    slope.information += prior * prior;
+  }
+  require_finite(slope.score);
+  require_finite(slope.information);
+  return slope;
 }
 
 // Each Bernoulli conditional integrates *all* location coefficients,
