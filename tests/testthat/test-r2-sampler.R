@@ -21,7 +21,7 @@ test_that("sparse budgets reach every part of their range", {
 
   # A strong signal needs totals near one.
   sparse <- prior("beta", list(.4, .4))
-  r <- fit(~ x, 2 * d$x, bt_r2(total = sparse))$total
+  r <- fit(~ x, 2 * d$x, prior_R2(total = sparse))$total
   logit <- seq(-20, 20, .001)
   b <- exp(logit / 2)
   height <- exp(.4 * logit - .8 * log1p(exp(logit))) * (exp(-10 * (b - 2)^2) + exp(-10 * (b + 2)^2))
@@ -30,12 +30,12 @@ test_that("sparse budgets reach every part of their range", {
   expect_lt(max(abs(colMeans(values) - exact) / error(values)), 4.5)
 
   # Without a signal the shares keep their prior.
-  for (case in list(fit(~ x + z, 0 * d$x, bt_r2(concentration = .1)),
-                    fit(~ x, 0 * d$x, bt_r2(share = prior("beta", list(.3, .3))), list(g = "x")))) {
+  for (case in list(fit(~ x + z, 0 * d$x, prior_R2(concentration = .1)),
+                    fit(~ x, 0 * d$x, prior_R2(share = prior("beta", list(.3, .3))), list(g = "x")))) {
     expect_equal(rowSums(case$shares), rep(1, 20000))
     expect_gt(min(case$shares), 0)
   }
-  shares <- fit(~ x + z, 0 * d$x, bt_r2(concentration = .1))$shares[, 1]
+  shares <- fit(~ x + z, 0 * d$x, prior_R2(concentration = .1))$shares[, 1]
   values <- cbind(shares, (shares - .5)^2, shares < .01)
   exact <- c(.5, .25 / 1.2, stats::pbeta(.01, .1, .1))
   expect_lt(max(abs(colMeans(values) - exact) / error(values)), 4.5)
@@ -45,7 +45,7 @@ test_that("the compiled budget joins the sampler", {
   skip_if_not_installed("rjags")
   # With small concentrations the open leaves can have a tiny share.
   for (kernel in c("exact", "normal", "laplace")) for (action in c("remove", "redistribute")) {
-    case <- budget_model(bt_r2(concentration = if (action == "remove") 1 else .25, inclusion = list(x = .5, "sd(x | g)" = .5, "sd(1 | h)" = .5),
+    case <- budget_model(prior_R2(concentration = if (action == "remove") 1 else .25, inclusion = list(x = .5, "sd(x | g)" = .5, "sd(1 | h)" = .5),
                                gate_action = action, kernel = kernel), terms = c(x = .5, f = 1))
     expect_error(bt_r2_sampler(case$model, case$budget), "several terms share", class = "BayesTools_sampler_declaration_error")
     parts <- bt_r2_sampler(case$model, case$budget, list(NULL, NULL, 1L, 2L, 1L))
@@ -59,9 +59,9 @@ test_that("a budget has a stated place and one joint prior and can be empty", {
   d <- data.frame(x = stats::rnorm(20), z = stats::rnorm(20), u = stats::rnorm(20), v = stats::rnorm(20))
   design <- bt_design(~ x + z + u + v, d)
   half <- c(x = .5, z = .5, u = .5, v = .5)
-  expect_error(bt_r2_budget(bt_program(), bt_r2(), design, half, prefix = "sigma"), "'before'", class = "BayesTools_r2_error")
+  expect_error(bt_r2_budget(bt_program(), prior_R2(), design, half, prefix = "sigma"), "'before'", class = "BayesTools_r2_error")
   p <- bt_program()
-  budget <- bt_r2_budget(p, bt_r2(inclusion = .5), design, half)
+  budget <- bt_r2_budget(p, prior_R2(inclusion = .5), design, half)
   p$primitive("intercept", prior("point", list(0)))
   beta <- c(p$define("coefficient1"), vapply(names(half), function(term) bt_r2_coefficients(p, budget, term), ""))
   for (joint in list(list(bt_gate_prior(half[1:2]), bt_gate_prior(half[3:4])), bt_gate_prior(half[1:2], rate = prior("beta", list(1, 1))))) {
@@ -71,7 +71,7 @@ test_that("a budget has a stated place and one joint prior and can be empty", {
   }
 
   p <- bt_program()
-  budget <- bt_r2_budget(p, bt_r2(inclusion = 0), design, 0 * half)
+  budget <- bt_r2_budget(p, prior_R2(inclusion = 0), design, 0 * half)
   values <- list2env(stats::setNames(rep(list(c(.1, .2)), 4L), budget$leaves$amount))
   empty <- bt_r2_draws(budget, values, matrix(TRUE, 2L, 0L))
   expect_identical(empty$total, c(0, 0))
@@ -89,7 +89,7 @@ test_that("two predictors have a budget and a joint prior of their gates each", 
   y <- .4 * d$x + spread * stats::rnorm(n)
   designs <- list(mu = bt_design(~ x + z, d), sigma = bt_design(~ x + z, d, prefix = "sigma"))
   rows <- bt_rows(y, "gaussian", lapply(designs, function(design) list(design = design)), average = TRUE)
-  declarations <- list(mu = bt_r2(inclusion = prior("beta", list(1, 1)), gate_action = "redistribute"), sigma = bt_r2(inclusion = .5, dilution = 1))
+  declarations <- list(mu = prior_R2(inclusion = prior("beta", list(1, 1)), gate_action = "redistribute"), sigma = prior_R2(inclusion = .5, dilution = 1))
   half <- c(x = .5, z = .5)
   p <- bt_program(list(sigma = prior("lognormal", list(0, .5))))
   budgets <- list(mu = bt_r2_budget(p, declarations$mu, designs$mu, half),
@@ -169,8 +169,8 @@ test_that("the random effects of two predictors share the budget of each", {
     mu = list(design = designs$mu, random = list(g = list(Z = Z, group = g))),
     sigma = list(design = designs$sigma, random = list(sigma_h = list(Z = Z[, 1, drop = FALSE], group = g)))))
   p <- bt_program(list(sigma = prior("lognormal", list(0, .5)), rho = prior("uniform", list(-1, 1))))
-  budgets <- list(mu = bt_r2_budget(p, bt_r2(inclusion = .5), designs$mu, c(x = 1), list(g = c("random_intercept", "x"))),
-                  sigma = bt_r2_budget(p, bt_r2(inclusion = .5), designs$sigma, c(x = 1), list(h = "random_intercept"), prefix = "sigma", before = 2L))
+  budgets <- list(mu = bt_r2_budget(p, prior_R2(inclusion = .5), designs$mu, c(x = 1), list(g = c("random_intercept", "x"))),
+                  sigma = bt_r2_budget(p, prior_R2(inclusion = .5), designs$sigma, c(x = 1), list(h = "random_intercept"), prefix = "sigma", before = 2L))
   p$primitive("intercept", prior("normal", list(0, 1)))
   p$primitive("sigma_intercept", prior("point", list(0)))
   coefficients <- c(p$define("coefficient1"), bt_r2_coefficients(p, budgets$mu, "x", "sigma"), p$define("coefficient3"), bt_r2_coefficients(p, budgets$sigma, "x"))
@@ -221,8 +221,8 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
   values <- function(s, r, share, open, z) cbind(log(s), log(s)^2, r, r^2, share, share^2, r * share, open, open * r, z)
   for (kernel in c("normal", "laplace")) for (action in c("none", "remove", "redistribute")) {
     p <- bt_program(list(sigma = prior("lognormal", list(0, .5))))
-    r2 <- if (action == "none") bt_r2(concentration = c(x = .8, z = .6), kernel = kernel) else
-      bt_r2(concentration = c(x = .8, z = .6), kernel = kernel, inclusion = list(x = .4), gate_action = action)
+    r2 <- if (action == "none") prior_R2(concentration = c(x = .8, z = .6), kernel = kernel) else
+      prior_R2(concentration = c(x = .8, z = .6), kernel = kernel, inclusion = list(x = .4), gate_action = action)
     budget <- bt_r2_budget(p, r2, design, c(x = if (action == "none") 1 else .4, z = 1))
     p$primitive("intercept", prior("normal", list(0, 1)))
     coefficients <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x", "sigma"), bt_r2_coefficients(p, budget, "z", "sigma"))
@@ -254,7 +254,7 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
   }
   # A factor and a sparse allocation against separate updates
   for (kernel in c("normal", "laplace")) {
-    case <- budget_model(bt_r2(kernel = kernel, concentration = .4, inclusion = list(f = .5)), FALSE, c(x = 1, f = .5))
+    case <- budget_model(prior_R2(kernel = kernel, concentration = .4, inclusion = list(f = .5)), FALSE, c(x = 1, f = .5))
     parts <- bt_r2_sampler(case$model, case$budget)
     declare <- function(parts) bt_gaussian_sampler(case$model, budget = parts, sd = "sigma", coefficients = stats::setNames(list(1), case$design$ids[1]))
     expect_same_posterior(case$model, declare(parts))
@@ -282,7 +282,7 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
   successes <- stats::rbinom(24, trials, stats::plogis(-1 + .6 * d$x))
   for (kernel in c("exact", "laplace")) {
     p <- bt_program()
-    budget <- bt_r2_budget(p, bt_r2(kernel = kernel, inclusion = .5, gate_action = "redistribute"), design, c(x = .5, f = .5))
+    budget <- bt_r2_budget(p, prior_R2(kernel = kernel, inclusion = .5, gate_action = "redistribute"), design, c(x = .5, f = .5))
     p$primitive("intercept", prior("normal", list(0, 2)))
     coefficients <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x"), bt_r2_coefficients(p, budget, "f"))
     gates <- bt_gate_prior(c(x = .5, f = .5), weight = function(open) log(c(.2, .3, .5, 0)[1 + open %*% 1:2]))
@@ -304,7 +304,7 @@ test_that("a smooth term has a share of the budget for the SD of its coefficient
   y <- .4 * d$x + stats::rnorm(4, 0, .5)[d$f] + stats::rnorm(10, 0, .5)[g] + stats::rnorm(n)
   declare <- function(kernel, action, inclusion = .5) {
     p <- bt_program(list(sigma = prior("lognormal", list(0, .5))))
-    budget <- bt_r2_budget(p, bt_r2(kernel = kernel, inclusion = inclusion, gate_action = action, concentration = if (kernel == "exact") 1 else .5), design,
+    budget <- bt_r2_budget(p, prior_R2(kernel = kernel, inclusion = inclusion, gate_action = action, concentration = if (kernel == "exact") 1 else .5), design,
                            c(x = inclusion, f = inclusion), list(g = "random_intercept"), smooths = "f")
     p$primitive("intercept", prior("normal", list(0, 2)))
     coefficients <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x", "sigma"), bt_r2_coefficients(p, budget, "f", "sigma"))
@@ -341,8 +341,8 @@ test_that("a smooth term has a share of the budget for the SD of its coefficient
   }
   expect_identical(bt_r2_atoms(case$model, case$budget, draws$gates[1:50, ], quantity = "coefficient",
                                weights = stats::setNames(1, design$ids[3])), unname(!draws$gates[1:50, "f"]))
-  expect_error(bt_r2_budget(bt_program(), bt_r2(), design, c(x = 1, f = 1), smooths = "h"), "smooth", class = "BayesTools_r2_error")
-  expect_error(bt_r2_budget(bt_program(), bt_r2(), design, c(x = 1, f = 1), list(g = "f"), smooths = "f"), "random slopes", class = "BayesTools_r2_unavailable")
+  expect_error(bt_r2_budget(bt_program(), prior_R2(), design, c(x = 1, f = 1), smooths = "h"), "smooth", class = "BayesTools_r2_error")
+  expect_error(bt_r2_budget(bt_program(), prior_R2(), design, c(x = 1, f = 1), list(g = "f"), smooths = "f"), "random slopes", class = "BayesTools_r2_unavailable")
 
   skip_if_not_installed("rjags")
   for (kernel in c("exact", "laplace")) for (action in c("remove", "redistribute")) {
@@ -369,7 +369,7 @@ test_that("the two parts of a spline divide the share of one term", {
   declare <- function(action, p1, p2) {
     p <- bt_program(list(sigma = prior("lognormal", list(0, .5))))
     terms <- stats::setNames(c(p1, p2, .5), c(parts, "w"))
-    budget <- bt_r2_budget(p, bt_r2(gate_action = action, inclusion = if (p1 < 1) .5), design, terms, list(g = "random_intercept"), smooths = parts[2])
+    budget <- bt_r2_budget(p, prior_R2(gate_action = action, inclusion = if (p1 < 1) .5), design, terms, list(g = "random_intercept"), smooths = parts[2])
     p$primitive("intercept", prior("normal", list(0, 2)))
     coefficients <- c(p$define("coefficient1"), unlist(lapply(names(terms), function(term) bt_r2_coefficients(p, budget, term, "sigma"))))
     sd <- bt_r2_sds(p, budget, "random_intercept", "g", 1, scale = "sigma")
@@ -405,7 +405,7 @@ test_that("the two parts of a spline divide the share of one term", {
       expect_lt(max(abs(vapply(c(.05, .2, .6), function(a) mean(own < a), 0) - law$below)), 4.5 * .5 / sqrt(1e5))
     }
   }
-  expect_error(bt_r2_budget(bt_program(), bt_r2(concentration = c(x = 1, w = 1)), design, stats::setNames(rep(1, 3), c(parts, "w")), smooths = parts[2]),
+  expect_error(bt_r2_budget(bt_program(), prior_R2(concentration = c(x = 1, w = 1)), design, stats::setNames(rep(1, 3), c(parts, "w")), smooths = parts[2]),
                "s(x, k = 5)", fixed = TRUE, class = "BayesTools_r2_error")
 
   skip_if_not_installed("rjags")
@@ -420,7 +420,7 @@ test_that("the two parts of a spline divide the share of one term", {
 test_that("a budget without any part has no gate of its total", {
   design <- bt_design(~ x, data.frame(x = 1:5))
   p <- bt_program()
-  bt_r2_budget(p, bt_r2(inclusion = 0, total_inclusion = .45), design, c(x = 0))
+  bt_r2_budget(p, prior_R2(inclusion = 0, total_inclusion = .45), design, c(x = 0))
   expect_length(p$events, 0L)
 })
 
@@ -435,7 +435,7 @@ test_that("the joint sampler covers budgets whose terms are excluded", {
   for (included in list(c(x = 1, z = 0, v = 0), c(x = 0, z = 0, v = 0), c(x = 1))) {
     design <- bt_design(stats::reformulate(names(included)), d)
     p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
-    budget <- bt_r2_budget(p, bt_r2(concentration = c(x = 1, z = 1, v = 1)), design, included)
+    budget <- bt_r2_budget(p, prior_R2(concentration = c(x = 1, z = 1, v = 1)), design, included)
     p$primitive("intercept", prior("normal", list(0, 2)))
     coefficients <- c(p$define("coefficient1"), unlist(lapply(names(included), function(term) bt_r2_coefficients(p, budget, term, "sigma"))))
     model <- bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls,

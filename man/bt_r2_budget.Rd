@@ -37,7 +37,7 @@ bt_r2_law(model, budget, leaves = seq_len(nrow(budget$leaves)),
 }
 \arguments{
 \item{program}{a \code{\link{bt_program}()} that receives the coordinates.}
-\item{r2}{a \code{\link{bt_r2}()} declaration.}
+\item{r2}{a \code{\link{prior_R2}()} declaration.}
 \item{design}{the \code{\link{bt_design}()} of the regression.}
 \item{terms}{inclusion probabilities of the terms with a fixed effect, named
 by the terms of the design. A term with probability zero keeps its share.}
@@ -90,7 +90,7 @@ leaves.}
 closed form. This is the case when the leaves of one term have separate gates.}
 }
 \description{
-A \code{\link{bt_r2}()} declaration divides the explained variance among the
+A \code{\link{prior_R2}()} declaration divides the explained variance among the
 terms of a model. \code{bt_r2_budget()} binds it to a design. The parts of the
 budget are its leaves: the fixed effect of each term, and its random slopes in
 each random-effect block. The other functions use the compiled budget to declare
@@ -192,7 +192,7 @@ of Statistics, 17}(1), 1711--1767.
 \examples{
 design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, -1, 1, 0)))
 p <- bt_program()
-budget <- bt_r2_budget(p, bt_r2(), design, terms = c(x = 1, z = 1))
+budget <- bt_r2_budget(p, prior_R2(), design, terms = c(x = 1, z = 1))
 p$primitive("intercept", prior("normal", list(0, 1)))
 beta <- c("coefficient1", bt_r2_coefficients(p, budget, "x"),
           bt_r2_coefficients(p, budget, "z"))

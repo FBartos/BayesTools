@@ -35,16 +35,16 @@ test_that("the prior laws of a budget describe its compiled quantities", {
   concentration <- c(x = 1, f = 2, random_intercept = .5)
   half <- list(x = .6, "sd(x | g)" = .4, "sd(1 | h)" = .7)
   cases <- list(
-    fixed = list(bt_r2(share = prior("beta", list(2, 1), list(.1, .9))), c(x = 1, f = 1)),
-    remove = list(bt_r2(inclusion = half, concentration = concentration)),
-    total = list(bt_r2(inclusion = .5, total_inclusion = .8)),
-    redistribute = list(bt_r2(inclusion = half, concentration = concentration, gate_action = "redistribute")),
-    absent = list(bt_r2(concentration = c(concentration, w = 1)), c(x = 1, f = 0)),
-    many = list(bt_r2(inclusion = .3, concentration = c(concentration, a = 9, b = 30))),
-    slopes = list(bt_r2(inclusion = half, share = prior("point", list(0)))),
-    normal = list(bt_r2(kernel = "normal", concentration = .5)),
-    normal_remove = list(bt_r2(kernel = "normal", inclusion = half, concentration = c(x = 1, f = .5, "sd(1 | g)" = .5, "sd(x | g)" = 2, "sd(1 | h)" = 1))),
-    laplace = list(bt_r2(kernel = "laplace", inclusion = half, concentration = .5, gate_action = "redistribute")))
+    fixed = list(prior_R2(share = prior("beta", list(2, 1), list(.1, .9))), c(x = 1, f = 1)),
+    remove = list(prior_R2(inclusion = half, concentration = concentration)),
+    total = list(prior_R2(inclusion = .5, total_inclusion = .8)),
+    redistribute = list(prior_R2(inclusion = half, concentration = concentration, gate_action = "redistribute")),
+    absent = list(prior_R2(concentration = c(concentration, w = 1)), c(x = 1, f = 0)),
+    many = list(prior_R2(inclusion = .3, concentration = c(concentration, a = 9, b = 30))),
+    slopes = list(prior_R2(inclusion = half, share = prior("point", list(0)))),
+    normal = list(prior_R2(kernel = "normal", concentration = .5)),
+    normal_remove = list(prior_R2(kernel = "normal", inclusion = half, concentration = c(x = 1, f = .5, "sd(1 | g)" = .5, "sd(x | g)" = 2, "sd(1 | h)" = 1))),
+    laplace = list(prior_R2(kernel = "laplace", inclusion = half, concentration = .5, gate_action = "redistribute")))
   for (case in cases) {
     case <- do.call(budget_model, if (length(case) > 1) list(case[[1]], terms = case[[2]]) else case)
     set.seed(2)
@@ -76,7 +76,7 @@ test_that("the prior laws of a budget describe its compiled quantities", {
 test_that("a fixed total fixes the quantities of some configurations", {
   point <- function(x) prior("point", list(x))
   for (action in c("remove", "redistribute")) for (share in list(point(.3), prior("beta", list(1, 1)))) {
-    r2 <- bt_r2(total = point(.4), share = share, gate_action = action, inclusion = .5)
+    r2 <- prior_R2(total = point(.4), share = share, gate_action = action, inclusion = .5)
     case <- budget_model(r2, terms = c(x = .5, f = .5))
     leaves <- case$budget$leaves
     states <- as.matrix(expand.grid(rep(list(c(TRUE, FALSE)), 5)))
@@ -105,7 +105,7 @@ test_that("a fixed total fixes the quantities of some configurations", {
     weights <- stats::setNames(1, case$design$ids[3])
     expect_identical(unname(atoms(quantity = "coefficient", weights = weights)), fixed(function(d) d$b2))
   }
-  case <- budget_model(bt_r2(inclusion = .5), terms = c(x = .5, f = .5))
+  case <- budget_model(prior_R2(inclusion = .5), terms = c(x = .5, f = .5))
   states <- rbind(TRUE, c(FALSE, rep(TRUE, 4)))
   colnames(states) <- case$budget$leaves$id
   expect_identical(unname(bt_r2_atoms(case$model, case$budget, states, 1L)), c(FALSE, TRUE))
@@ -115,7 +115,7 @@ test_that("under redistribution every configuration has the prior of its own mod
   design <- bt_design(~ x + z, data.frame(x = c(-1, 1, -1, 1), z = c(-1, -1, 1, 1)), scale = FALSE)
   blocks <- list(g = c("random_intercept", "x"), h = "x")
   p <- bt_program()
-  budget <- bt_r2_budget(p, bt_r2(inclusion = .5, gate_action = "redistribute", share = prior("beta", list(2, 3)),
+  budget <- bt_r2_budget(p, prior_R2(inclusion = .5, gate_action = "redistribute", share = prior("beta", list(2, 3)),
                                   concentration = c(x = 1, z = 2, random_intercept = .7)), design, c(x = .5, z = .5), blocks)
   leaves <- budget$leaves
   states <- as.matrix(expand.grid(stats::setNames(rep(list(0:1), 5), leaves$label)))
@@ -155,7 +155,7 @@ test_that("a coordinate that never moves is found on its sampling scale", {
 test_that("tiny coordinates and shares are not zeros", {
   design <- bt_design(~ x + z, data.frame(x = c(-1, 1, -1, 1), z = c(-1, -1, 1, 1)), scale = FALSE)
   p <- bt_program()
-  budget <- bt_r2_budget(p, bt_r2(concentration = .25, inclusion = .5, gate_action = "redistribute"), design, c(x = .5, z = .5))
+  budget <- bt_r2_budget(p, prior_R2(concentration = .25, inclusion = .5, gate_action = "redistribute"), design, c(x = .5, z = .5))
   coefficients <- c(bt_r2_coefficients(p, budget, "x"), bt_r2_coefficients(p, budget, "z"))
   env <- list2env(list(coefficient2 = c(1e-9, 1, 0, 0), coefficient3 = c(1, 0, 1, 0), budgetTotal = .5, amount1 = c(1, 1e-20, 1, 1), amount2 = 1),
                   parent = baseenv())
@@ -178,7 +178,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
     list(p = bt_gate_probability(joint, states), states = states, correlated = exp(size(1:3) - size(1) - size(2:3)))
   }
   for (kernel in c("exact", "normal")) {
-    out <- weights(bt_r2(inclusion = c(half, list(f = .5)), dilution = 1, kernel = kernel), c(x = .5, f = .5))
+    out <- weights(prior_R2(inclusion = c(half, list(f = .5)), dilution = 1, kernel = kernel), c(x = .5, f = .5))
     leaf <- function(label) out$states[, label] == 1
     x <- leaf("x") | leaf("randomGate2")
     expected <- ifelse(leaf("randomGate3"), .3, .7) * ifelse(x & leaf("f"), out$correlated, 1)
@@ -189,7 +189,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   design <- bt_design(~ x + I(x^2) + z, data)
   labels <- c("x", "I(x^2)", "z", "sd(x | g)")
   p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
-  budget <- bt_r2_budget(p, bt_r2(inclusion = stats::setNames(rep(list(.5), 4), labels), dilution = 1), design,
+  budget <- bt_r2_budget(p, prior_R2(inclusion = stats::setNames(rep(list(.5), 4), labels), dilution = 1), design,
                          stats::setNames(rep(.5, 3), labels[1:3]), list(g = "x"))
   gates <- budget$leaves$id[match(labels, budget$leaves$label)]
   model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(rep(.5, 4), gates), design = design)
@@ -206,7 +206,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   data$count <- c(1, 3, 2, 1, 2, 4, 1, 2)
   design <- bt_design(~ x + I(x^2) + z, data, weights = data$count)
   p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
-  shared <- bt_r2(inclusion = prior("beta", list(2, 1)), total_inclusion = .6, dilution = 1)
+  shared <- prior_R2(inclusion = prior("beta", list(2, 1)), total_inclusion = .6, dilution = 1)
   budget <- bt_r2_budget(p, shared, design, c(x = 2/3, "I(x^2)" = 2/3, z = 1))
   gates <- c(budget$leaves$id[1:2], budget$total)
   model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(c(2/3, 2/3, .6), gates), design = design)
@@ -229,7 +229,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
     data <- data.frame(x = 1704067200 + 0:59)
     design <- bt_design(formula, data, scale = FALSE, center = FALSE)
     terms <- stats::setNames(c(.5, .5), unique(design$terms)[-1])
-    budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), bt_r2(inclusion = .5, dilution = 1), design, terms)
+    budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), prior_R2(inclusion = .5, dilution = 1), design, terms)
     model <- list(gates = stats::setNames(as.list(names(terms)), names(terms)), inclusion = terms, design = design)
     states <- as.matrix(expand.grid(stats::setNames(list(0:1, 0:1), names(terms))))
     bt_gate_probability(bt_r2_gate_prior(model, budget, rep(1:3, 20)), states)
@@ -240,7 +240,7 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   compulsory <- function(formula, ...) {
     design <- bt_design(formula, data)
     terms <- setdiff(unique(design$terms), "intercept")
-    budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), bt_r2(inclusion = 1, total_inclusion = .6, ...),
+    budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), prior_R2(inclusion = 1, total_inclusion = .6, ...),
                            design, stats::setNames(rep(1, length(terms)), terms))
     model <- list(gates = stats::setNames(list(budget$total), budget$total), inclusion = stats::setNames(.6, budget$total), design = design)
     unname(bt_gate_inclusion(bt_r2_gate_prior(model, budget)))
@@ -257,27 +257,27 @@ test_that("dilution counts a term once, with its fixed or its random effects", {
   }
   included <- c("I(x^2)" = 1, z = 1)
   for (total in list(NULL, .6)) {
-    expect_error(outside(bt_r2(inclusion = 1, total_inclusion = total, dilution = 1), included, c(x = .5)), "in the R-squared prior",
+    expect_error(outside(prior_R2(inclusion = 1, total_inclusion = total, dilution = 1), included, c(x = .5)), "in the R-squared prior",
                  class = "BayesTools_r2_unavailable")
-    expect_false("x" %in% outside(bt_r2(inclusion = 1, total_inclusion = total), included, c(x = .5))$gates)
+    expect_false("x" %in% outside(prior_R2(inclusion = 1, total_inclusion = total), included, c(x = .5))$gates)
   }
   # The same holds when the concentrations name its term.
   concentration <- c("I(x^2)" = 1, z = 1, x = 1)
   optional <- c("I(x^2)" = .5, z = .5)
-  expect_error(outside(bt_r2(inclusion = .5, concentration = concentration, dilution = 1), optional, c(x = .5, optional)), "in the R-squared prior",
+  expect_error(outside(prior_R2(inclusion = .5, concentration = concentration, dilution = 1), optional, c(x = .5, optional)), "in the R-squared prior",
                class = "BayesTools_r2_unavailable")
   # Every model includes x with a prior of its own, also next to its random effects.
   overlap <- stats::cor(stats::resid(stats::lm(I(x^2) ~ x, data)), stats::resid(stats::lm(z ~ x, data)))^2
-  joint <- outside(bt_r2(inclusion = .5, concentration = concentration, dilution = 1), optional, optional)
+  joint <- outside(prior_R2(inclusion = .5, concentration = concentration, dilution = 1), optional, optional)
   expect_equal(bt_gate_probability(joint, cbind("I(x^2)" = 1, z = 1)), (1 - overlap) / (4 - overlap))
-  budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), bt_r2(inclusion = .5, dilution = 1), design, optional, list(g = "x"))
+  budget <- bt_r2_budget(bt_program(list(sigma = prior("lognormal", list(0, 1)))), prior_R2(inclusion = .5, dilution = 1), design, optional, list(g = "x"))
   gates <- budget$leaves$id
   model <- list(gates = stats::setNames(as.list(gates), gates), inclusion = stats::setNames(rep(.5, 3), gates), design = design)
   states <- cbind(1, 1, 0:1)
   colnames(states) <- gates
   expect_equal(bt_gate_probability(bt_r2_gate_prior(model, budget), states), rep((1 - overlap) / (4 - overlap) / 2, 2))
   # A compulsory part makes the term compulsory, so that no weight remains.
-  out <- weights(bt_r2(inclusion = list("sd(x | g)" = .5), dilution = 1), c(x = 1, f = 1))
+  out <- weights(prior_R2(inclusion = list("sd(x | g)" = .5), dilution = 1), c(x = 1, f = 1))
   expect_equal(unname(out$p), c(.5, .5))
 })
 
@@ -285,7 +285,7 @@ test_that("realized shares describe the parts of a budget that can be present", 
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)), scale = FALSE)
   realize <- function(...) {
     p <- bt_program()
-    budget <- bt_r2_budget(p, bt_r2(...), design, c(x = 1), list(g = "x", h = "x"))
+    budget <- bt_r2_budget(p, prior_R2(...), design, c(x = 1), list(g = "x", h = "x"))
     set.seed(5)
     draws <- vapply(p$priors, bt_rng, numeric(8), n = 8)
     events <- draws[, names(p$events), drop = FALSE] > 0
@@ -318,17 +318,17 @@ test_that("realized shares describe the parts of a budget that can be present", 
 test_that("a budget refuses what it cannot represent", {
   data <- data.frame(x = c(-1, 0, 1, 2), z = c(-2, 0, 2, 4), one = 1)
   design <- bt_design(~ x + z, data, scale = FALSE)
-  budget <- function(r2 = bt_r2(), terms = c(x = 1, z = 1), ...) bt_r2_budget(bt_program(), r2, design, terms, ...)
+  budget <- function(r2 = prior_R2(), terms = c(x = 1, z = 1), ...) bt_r2_budget(bt_program(), r2, design, terms, ...)
   bad <- "BayesTools_r2_error"
   none <- "BayesTools_r2_unavailable"
   expect_error(budget(terms = c(w = 1)), "each term of the design", class = bad)
-  expect_error(budget(bt_r2(concentration = c(x = 1))), "every variance unit", class = bad)
-  expect_error(budget(bt_r2(inclusion = list(w = .5))), "Its terms are x, z.", class = bad)
+  expect_error(budget(prior_R2(concentration = c(x = 1))), "every variance unit", class = bad)
+  expect_error(budget(prior_R2(inclusion = list(w = .5))), "Its terms are x, z.", class = bad)
   expect_error(budget(blocks = list(g = c(x = 1.5))), "units of each", class = bad)
-  expect_error(bt_r2(kernel = "normal", share = prior("beta", list(1, 1))), "instead of 'share'", class = "BayesTools_invalid_law")
-  expect_error(budget(bt_r2(kernel = "normal", concentration = c(x = 1, z = 1, w = 1))), "exact term kernel", class = none)
+  expect_error(prior_R2(kernel = "normal", share = prior("beta", list(1, 1))), "instead of 'share'", class = "BayesTools_invalid_law")
+  expect_error(budget(prior_R2(kernel = "normal", concentration = c(x = 1, z = 1, w = 1))), "exact term kernel", class = none)
   expect_error(budget(terms = numeric()), "No terms", class = bad)
-  case <- budget_model(bt_r2(), terms = c(x = 1, f = 0))
+  case <- budget_model(prior_R2(), terms = c(x = 1, f = 0))
   law <- function(...) bt_r2_law(case$model, case$budget, ...)
   ids <- case$design$ids
   expect_error(law(2L), "excluded", class = none)
@@ -346,7 +346,7 @@ test_that("the SDs of a block share the variance of its leaf", {
   moments <- c(.4, .3, .5)
   compile <- function(kernel, size, owner) {
     p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
-    budget <- bt_r2_budget(p, bt_r2(kernel = kernel, concentration = .5), design, c(x = 1), list(g = c(f = size)))
+    budget <- bt_r2_budget(p, prior_R2(kernel = kernel, concentration = .5), design, c(x = 1), list(g = c(f = size)))
     list(program = p, budget = budget, sds = bt_r2_sds(p, budget, "f", "g", moments, owner, scale = "sigma"))
   }
   at <- c(.2, .6, 1.5)

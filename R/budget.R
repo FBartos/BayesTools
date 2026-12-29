@@ -70,9 +70,9 @@ bt_rescale <- function(law, multiplier) {
   law
 }
 
-bt_r2 <- function(total = prior("beta", list(1,1)), concentration = 1,
-                  share = prior("beta", list(1,1)), inclusion = NULL,
-                  gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0) {
+prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
+                     share = prior("beta", list(1,1)), inclusion = NULL,
+                     gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0) {
   if (!.law_scalar(dilution) || dilution < 0) .law_error("Use finite nonnegative dilution.")
   gate_action <- match.arg(gate_action)
   .probability_law(total, "total", scalar = FALSE, open = TRUE)

@@ -1,4 +1,4 @@
-# The compiled form of a bt_r2() declaration.
+# The compiled form of a prior_R2() declaration.
 #
 # The leaves of a budget are the fixed part of each term, and its random
 # slopes (or the random intercepts) in each random-effect block. A closed
@@ -37,7 +37,7 @@
 # coefficients of the preceding predictors.
 bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list(), weights = NULL, prefix = NULL,
                          before = if (is.null(prefix)) 0L, smooths = character()) {
-  if (!inherits(program, "bt_program") || !inherits(r2, "bt_r2")) .r2_stop("Supply a program and a bt_r2() declaration.")
+  if (!inherits(program, "bt_program") || !inherits(r2, "bt_r2")) .r2_stop("Supply a program and a prior_R2() declaration.")
   if (!is.numeric(terms) || (length(terms) && !.valid_ids(names(terms))) || anyNA(terms) || any(terms < 0 | terms > 1) ||
       !all(names(terms)[terms > 0] %in% design$terms)) {
     .r2_stop("State the inclusion probability of each term of the design.")

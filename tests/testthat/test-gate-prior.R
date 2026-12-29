@@ -418,7 +418,7 @@ test_that("the terms inside and outside of a budget can share one inclusion rate
   data <- data.frame(x = stats::rnorm(20), z = stats::rnorm(20), w = stats::rnorm(20))
   design <- bt_design(~ x + z + w, data)
   p <- bt_program()
-  budget <- bt_r2_budget(p, bt_r2(inclusion = .5), design, c(x = .5, z = .5))
+  budget <- bt_r2_budget(p, prior_R2(inclusion = .5), design, c(x = .5, z = .5))
   p$primitive("intercept", prior("point", list(0)))
   p$primitive("w", prior("normal", list(0, 1)), .5)
   beta <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x"), bt_r2_coefficients(p, budget, "z"), "w")
