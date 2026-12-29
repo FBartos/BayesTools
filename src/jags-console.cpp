@@ -1157,7 +1157,16 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
   SEXP effects = list_field(s_plan, "effects");
   if (effects != R_NilValue) plan.effects = parse_effects(effects, bm);
   SEXP jumps = list_field(s_plan, "jumps");
-  if (jumps != R_NilValue) plan.jumps = parse_jumps(jumps, bm);
+  if (jumps != R_NilValue) {
+    plan.jumps = parse_jumps(jumps, bm);
+    // The sampler that JAGS chooses for a vector keeps its own copy of the values
+    for (const auto& own : plan.jumps->coordinates) if (own.node->length() > 1) {
+      const bool claimed = std::any_of(plan.groups.begin(), plan.groups.end(), [&](const auto& grp) {
+        return std::any_of(grp.entries.begin(), grp.entries.end(), [&](const auto& e) { return e.node == own.node; });
+      });
+      if (!claimed) throw std::runtime_error("Jumps need a declared sampler for every vector of parameters");
+    }
+  }
   return plan;
 }
 

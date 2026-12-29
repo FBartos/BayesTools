@@ -308,14 +308,15 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
 # model and of the added location. The intercept is integrated exactly.
 .jump_reference <- function(d) {
   u <- (seq_len(300L) - .5) / 300
+  wide <- (seq_len(100L) - .5) / 100
   added <- list(cbind(0, 0, 0), cbind(u, 0, log(2 * (1 - u))), cbind(u / (1 - u), 0, log(2 / pi) - log((1 - u)^2 + u^2)),
                 cbind(-2.5 * u, 0, stats::dnorm(2.5 * u, 0, .5, log = TRUE) + log(5)))
-  w <- as.matrix(expand.grid(u[c(TRUE, FALSE, FALSE)], u[c(TRUE, FALSE, FALSE)]))
+  w <- as.matrix(expand.grid(wide, wide))
   added[[5L]] <- cbind(w[, 1L] * (1 - w[, 2L]), w[, 2L], log(2 * (1 - w[, 2L])))
   rows <- list()
   for (label in 1:5) for (spread in 0:1) for (effect in 0:1) {
     A <- added[[label]]
-    taus <- if (spread) 2 * u[c(TRUE, FALSE, FALSE)] else 0
+    taus <- if (spread) 2 * wide else 0
     cells <- do.call(rbind, lapply(taus, function(t) {
       P <- 1 / (d$v + t^2)
       r <- outer(rep(1, nrow(A)), d$y) - A[, 1:2, drop = FALSE] %*% t(d$X)
@@ -372,9 +373,31 @@ test_that("jumps between the models of a mixture preserve every model and its pa
   expect_lt(abs(mean(draws[label != 3, "up"] < 1) - .5), .02)
   expect_lt(abs(mean(draws[label != 5, "part[3]"]) - 1 / 3), .01)
 
+  # The label changes less often when all other parameters keep their values
+  held <- bt_fit(bt_model_add_monitors(bt_program(NULL), "label"), chains = 1L, sample = 3000L, burnin = 200L, adapt = 1000L, seed = 63L)
+  changes <- function(x) mean(diff(as.numeric(x)) != 0)
+  expect_gt(changes(label[chain == 1L]), 1.5 * changes(as.matrix(held$execution$chains[[1L]])[, "label"]))
+
   # An extension prepares the same jumps again
   more <- bt_refit(fit, 100L, adapt = 1000L)
   expect_identical(more$execution$samplers, fit$execution$samplers)
   expect_error(bt_program(c(names(d$sites), "other")), class = "bt_invalid_model")
   expect_error(bt_program(setdiff(names(d$sites), "label")), class = "bt_invalid_model")
+  d$sites[["part[1:3]"]]$dimension <- NULL
+  groups <- list(list(method = "ScreenedFinite", nodes = "label"))
+  unclaimed <- bt_sampler_program(d$model, groups, d$sites, branches = 5L, jumps = names(d$sites))
+  expect_error(bt_fit(unclaimed, chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L), "declared sampler for every vector")
+})
+
+test_that("models whose priors depend on other parameters are fitted without jumps", {
+  model <- bt_model("model { label ~ dcat(mass); other ~ dnorm(center, 100)
+    mu <- equals(label, 1) * 2 + equals(label, 2) * pow(other, 2); y ~ dnorm(mu, 4) }", list(y = 2, mass = c(1, 6)), list(center = prior("normal", list(0, 2))))
+  site <- function(node, role, ...) list(node = node, id = node, role = role, scale = 1, ...)
+  sites <- list(label = site("label", "branch"), other = site("other", "parameter", gate = "label", active = 2L),
+                center = site("center", "parameter", gate = "label", active = 2L))
+  program <- bt_sampler_program(model, list(list(method = "ScreenedFinite", nodes = "label")), sites, branches = 2L, jumps = names(sites))
+  fit <- bt_fit(bt_model_add_monitors(program, "label"), chains = 2L, sample = 20000L, burnin = 200L, adapt = 500L, seed = 4L)
+  two <- as.numeric(do.call(c, lapply(fit$execution$chains, function(x) as.matrix(x)[, "label"])) == 2)
+  evidence <- c(stats::dnorm(2, 2, .5), 6 * stats::integrate(function(x) stats::dnorm(2, x^2, .5) * stats::dnorm(x, 0, sqrt(4.01)), -8, 8, subdivisions = 1000L)$value)
+  expect_lt(abs(mean(two) - evidence[2L] / sum(evidence)), 4 * bt_mean_mcse(two, rep(1:2, each = 20000L)))
 })

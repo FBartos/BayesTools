@@ -23,6 +23,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -158,6 +159,36 @@ class ModeJumps {
     double density = -inf;  // log density in the unbounded coordinates, without parameters out of the model
     Vec prior;              // log prior of every coordinate in 'half'
   };
+
+  // The unobserved stochastic nodes that a node depends on directly
+  static std::set<const jags::Node*> sources(const jags::Node* node) {
+    std::set<const jags::Node*> out, seen;
+    std::vector<const jags::Node*> pending(node->parents().begin(), node->parents().end());
+    while (!pending.empty()) {
+      const jags::Node* next = pending.back();
+      pending.pop_back();
+      if (next->isFixed() || !seen.insert(next).second) continue;
+      if (next->isStochastic()) out.insert(next);
+      else pending.insert(pending.end(), next->parents().begin(), next->parents().end());
+    }
+    return out;
+  }
+
+  // The proposals and the draws of parameters out of the model are valid only
+  // if priors depend on switches alone, and the same in every chain only if
+  // nothing else that is sampled enters the likelihood
+  bool self_contained() const {
+    std::set<const jags::Node*> own(switches_.begin(), switches_.end());
+    auto within = [&](const jags::Node* node) {
+      const std::set<const jags::Node*> parents = sources(node);
+      return std::includes(own.begin(), own.end(), parents.begin(), parents.end());
+    };
+    if (!std::all_of(switches_.begin(), switches_.end(), within)) return false;
+    for (const Coordinate& each : coordinates_) if (!within(each.node)) return false;
+    for (const Coordinate& each : coordinates_) own.insert(each.node);
+    for (const StochasticNode* child : view_->stochasticChildren()) if (!child->isFixed() || !within(child)) return false;
+    return true;
+  }
 
   Vec state_of(const Vec& x) const {
     Vec state(switches_.size());
@@ -555,6 +586,7 @@ public:
     // Parameters that no estimate informs have other samplers
     for (StochasticNode* node : nodes) usable_ = usable_ && graph.contains(node);
     if (usable_) view_ = std::make_unique<GraphView>(nodes, graph, true);
+    usable_ = usable_ && self_contained();
   }
 
   void update(unsigned int chain, RNG& rng) {
