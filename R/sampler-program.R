@@ -380,8 +380,8 @@
   if (!all(names(sites)[vapply(sites, function(site) !is.null(site$dimension) && site$dimension > 1L, logical(1))] %in% claimed)) {
     .model_stop("Jumps need a declared sampler for every vector of parameters.")
   }
-  improper <- vapply(model$sites, function(site) site$node %in% nodes && .law_improper(site$law) && site$law$lower > -Inf, NA)
-  if (any(improper)) return(NULL)
+  improper <- Filter(function(law) .law_improper(law) && law$lower > -Inf, c(model$priors, model$auxiliary))
+  if (any(model$bindings[names(improper)] %in% nodes)) return(NULL)
   list(switches = switches, nodes = names(sites), owners = owners,
        scales = vapply(sites, function(site) as.numeric(site$scale), 0, USE.NAMES = FALSE),
        levels = unname(lapply(sites, function(site) as.integer(site$active))))

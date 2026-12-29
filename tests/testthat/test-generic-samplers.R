@@ -512,3 +512,22 @@ test_that("models with an improper prior of a positive parameter are fitted with
   }
   expect_lt(abs(mean(two) - evidence(1) / (evidence(0) + evidence(1))), 4 * bt_mean_mcse(two, rep(1:2, each = 10000L)))
 })
+
+test_that("an improper prior of an auxiliary parameter prevents jumps as well", {
+  design <- bt_design(~ x, data.frame(x = rep(c(-1, 1), 4L)), scale = FALSE)
+  normal <- prior("normal", list(0, .5))
+  plan <- function(law) {
+    model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(auxiliary1, -2)) }", list(y = c(.45, .32, .5, .75, .22, .17, .69, .1)),
+                           stats::setNames(list(normal, normal), design$ids), stats::setNames(list(prior("point", list(0))), design$ids[2L]),
+                           auxiliary = list(s = law))
+    sites <- lapply(c(model$sites, list(auxiliary1 = list(node = "auxiliary1", id = "s", law = law))), function(site) {
+      site$role <- if (is.null(site$law)) "indicator" else if (site$id == "s") "scale" else "coefficient"
+      site$scale <- if (is.null(site$law)) 1 else bt_sampler_scale(site$law)
+      site
+    })
+    names(sites) <- vapply(sites, function(site) site$node, "")
+    bt_sampler_program(model, list(list(method = "ScreenedFinite", nodes = unname(model$gates))), sites, jumps = names(sites))$sampler_plan_spec$jumps
+  }
+  expect_null(plan(prior_jeffreys("scale")))
+  expect_type(plan(prior("normal", list(0, .5), list(0, Inf))), "list")
+})
