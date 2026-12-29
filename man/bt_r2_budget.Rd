@@ -109,9 +109,10 @@ With the exact kernel, a Dirichlet law divides the budget among the terms, and
 \code{share} divides the part of a term between its fixed and random effects. With
 the normal and Laplace kernels, the Dirichlet law has one cell for each
 coefficient and for each SD of random effects, as in the R2D2M2 prior (Aguilar
-and \enc{Bürkner}{Buerkner}, 2023). With the exact kernel, several SDs of one leaf
-divide its variance uniformly. The concentrations of random effects are then
-named by the labels of their leaves, for example \code{"sd(x | g)"}.
+and \enc{Bürkner}{Buerkner}, 2023), and the concentrations of random effects are
+named by the labels of their leaves, for example \code{"sd(x | g)"}. With the exact
+kernel, a term and its random slopes have one concentration with the name of the term,
+and several SDs of one leaf divide its variance uniformly.
 
 The two parts of a spline \code{s(x)}, \code{linear(s(x))} and \code{smooth(s(x))}, count as
 one term \code{s(x)} of the Dirichlet law with the exact kernel. They divide its share uniformly and
