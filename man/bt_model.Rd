@@ -33,7 +33,7 @@ bt_sampler_scale(law)
 bt_sampler_program(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
   namespace = NULL, modules = NULL, inactive_likelihood_invariant = FALSE,
   branches = 0L, grid = c(0, 0, 0), rules = 3L, min_acceptance = 0,
-  effects = NULL, jumps = NULL, average = NULL)
+  effects = NULL, jumps = NULL, average = NULL, joint_gates = NULL)
 
 bt_model_add_monitors(model, monitors)
 
@@ -60,6 +60,14 @@ bt_record(type, fields)
 \item{sites}{Domain compiler records for the stochastic nodes claimed by each sampler group. Prefer the \code{samplers} argument of \code{bt_fit()} for ordinary use.}
 \item{orbit, reduced}{Optional R-squared budget or joint sampler declaration.}
 \item{effects}{Optional declaration of random effects with sampled standard normal innovations. Fixed effects, their inclusion, standard deviations and correlations then also move jointly with these effects. A list with \code{blocks} and optionally \code{scale}. Each block has a character matrix \code{innovations} (groups by coefficients), the numeric matrix \code{design} (observations by coefficients), the integer \code{group} of each observation and the node \code{loading} with the scale of the block. Optional elements are the node \code{factor} with the lower triangle by row of the covariance factor of the coefficients, \code{covariance} with the identifiers of the parameters that enter this factor only, \code{group_factor} with known factors of the groups (a vector, or a lower triangular matrix for correlated groups), \code{leaf}, and \code{gate} with the identifier of the inclusion indicator of the block. The list \code{scale} has the identifier \code{root} of the total standard deviation, the identifiers \code{shares} of its variance shares, and the matrix \code{paths} (variances by shares) with 1 for a share, -1 for the remainder and 0 otherwise. The \code{leaf} of a block is its row in \code{paths}. An optional character vector \code{hold} names inclusion indicators that these moves must not switch. The optional \code{gates} of \code{scale} are the inclusion indicators of the variances. Each element of the optional list \code{pairs} has the numbers of two blocks with one effect each in the same rows, which then trade their variance and inclusion. The optional list \code{working} describes a normal model of independent observations with their values \code{y}, the node \code{mean} with all means and the node \code{precision} with all precisions. Moves that change the likelihood take their proposals from it. A variance without a block then belongs to an effect that is integrated out of the likelihood. It may be an approximation, but both nodes must depend on parameters of the model. The first iterations of each chain verify that the declaration matches the model.}
+\item{joint_gates}{Optional domain declaration of a location block, sampled
+random intercepts and the selection labels, weights, precision and loadings.
+The block has at most five centred normal slabs with independent, equally
+likely indicators and zero null values. Its proposal shifts standard normal
+innovations while changing indicators and coefficients. The supplied
+predictor must use the declared design, group membership and loadings,
+with any remaining offset, loadings, precision and selection inputs invariant
+during the move. The acceptance probability uses the model likelihood.}
 \item{jumps}{Optional names of the \code{sites} of a mixture of models: its inclusion indicators and branch label, and the parameters that they control. Every iteration then also proposes a state of all indicators and the label together with new values of all these parameters. The proposals come from normal approximations of the posterior of every state, which each session prepares from starting values that do not depend on the chains. Parameters that are out of the model must not affect the likelihood. Mixtures with more than 10,000 states, or with more than 100 states of the label and of indicators that control other parameters than unbounded scalars, are fitted without jumps. So are models in which a prior depends on another parameter, or the likelihood on a sampled quantity that is not among \code{jumps}. Vectors need a declared sampler.}
 \item{average}{Optional Gaussian part of a nine-branch mixture with sampled
 group effects. This declaration is for a domain compiler. The unadjusted

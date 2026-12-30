@@ -1205,6 +1205,29 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
   }
   SEXP average = list_field(s_plan, "average");
   if (average != R_NilValue) plan.average = parse_average(average, bm);
+  SEXP joint = list_field(s_plan, "joint_gates");
+  if (joint != R_NilValue) {
+    auto g = std::make_shared<bt::JointGatePlan>();
+    auto names = [&](const char* key) { return read_string_vec(list_field(joint, key), key); };
+    auto ref = [&](const char* key) {
+      return bt::resolve_node_ref(bm, require_string(list_field(joint, key), key));
+    };
+    g->sizes = read_int_vec(list_field(joint, "sizes"), "joint_gates.sizes");
+    g->membership = read_int_vec(list_field(joint, "membership"), "joint_gates.membership");
+    g->labels = read_int_vec(list_field(joint, "labels"), "joint_gates.labels");
+    g->X = read_double_vec(list_field(joint, "X"), "joint_gates.X");
+    g->y = read_double_vec(list_field(joint, "y"), "joint_gates.y");
+    g->se = read_double_vec(list_field(joint, "se"), "joint_gates.se");
+    g->cuts = read_double_vec(list_field(joint, "cuts"), "joint_gates.cuts");
+    g->sign = require_double(list_field(joint, "sign"), "joint_gates.sign");
+    for (const auto& name : names("nodes")) g->nodes.push_back(bt::resolve_stochastic_target(bm, name));
+    for (const auto& name : names("loadings")) g->loadings.push_back(bt::resolve_node_ref(bm, name));
+    for (const auto& name : names("weights")) g->weights.push_back(bt::resolve_node_ref(bm, name));
+    g->mean = ref("mean");
+    g->precision = ref("precision");
+    g->branch = ref("branch");
+    plan.joint_gates = std::move(g);
+  }
   SEXP effects = list_field(s_plan, "effects");
   if (effects != R_NilValue) plan.effects = parse_effects(effects, bm);
   SEXP jumps = list_field(s_plan, "jumps");
