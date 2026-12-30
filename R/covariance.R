@@ -112,6 +112,8 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #' \eqn{\rho^{|t_j-t_k|}} for `index` \eqn{t}. In `us` the free correlations have
 #' the LKJ density proportional to \eqn{|R|^{\eta-1}} by default, with identity
 #' inside a multi-column unit. Two axes can instead use a scalar law.
+#' Separate axis SDs determine the covariance directly. Not stated
+#' in the sources is how to normalize these SDs when all are zero.
 #'
 #' @section Derivation:
 #' 1. For `us`, `diag`, `hcs` and `har` with \eqn{q>1} distinct SDs,

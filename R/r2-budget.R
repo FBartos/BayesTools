@@ -51,8 +51,8 @@
 #' the original fractions and redistribution splits the signal among open
 #' units, then among their open parts. The target is the effective variance
 #' \deqn{v_\ell=g_\ell W\phi_u^* h_{\ell|u}^*,\qquad W/(1+W)=r.}
-#' Stars indicate the fractions after the chosen action. This is a sum
-#' of allocated contributions. It excludes cross-products between terms.
+#' Stars indicate the fractions after the chosen action. The signal
+#' variance sums these contributions and excludes cross-products between terms.
 #'
 #' @section Derivation:
 #' 1. Solve for `variance` \eqn{W=r/(1-r)}. `.r2_leaves()` takes fixed
@@ -898,8 +898,8 @@ bt_r2_draws <- function(budget, values, events) {
 #'    with equal signs, halving the positive tail and off-zero density.
 #' 6. `.r2_included()` takes one minus the joint probability of all
 #'    selected gates closed, accounting for compulsory leaves and the
-#'    total. `.atom_mixture()` adds the closed point with that exact
-#'    probability, or omits it under conditioning. `gap` flags a possible
+#'    total. `.atom_mixture()` gives the closed point mass \eqn{1-P(A)}
+#'    or omits it under conditioning. `gap` flags a possible
 #'    gap for a one-dimensional exact direction with positive lower total
 #'    when no permanently competing share ensures access to zero.
 #'

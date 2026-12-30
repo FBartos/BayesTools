@@ -256,7 +256,8 @@ struct Share {
 //'    alignment, expansion and rejected draws in reverse gives the same
 //'    probability on the slice. Three repetitions of this same reversible
 //'    transition remain reversible.
-//' 6. Draw a new `log_total` and closed proportions independently. Scale
+//' 6. Use `log_gamma()` to draw a new `log_total` and independent
+//'    amounts to normalize within the closed group. Scale
 //'    open amounts by \eqn{T'S'/\sum_{\mathrm{open}}X_j} (`open_shift` in
 //'    logs) and closed proportions by \eqn{T'(1-S')}. Recover \eqn{r'} from
 //'    step 2. With no closed amounts only \eqn{T} changes. With no open
