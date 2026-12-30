@@ -49,9 +49,11 @@ ones named by each gate. Gates with a missing state are summed out.}
 \item{values}{numbers named by the gates.}
 \item{given}{names of gates that are open.}
 \item{offset}{number added to the sum when the total is open.}
-\item{nodes}{the largest number of different sums besides zero, the smallest
-and the largest one. A Gauss rule for the logarithm of the sum replaces a larger
-number, which keeps the expectation of smooth functions.}
+\item{nodes}{maximum number of nodes for interior sums. Zero, the smallest
+nonzero sum and the largest sum are kept separately. With more interior sums,
+a Gauss rule with \eqn{m} nodes matches polynomial moments through degree
+\eqn{2m-1} on the log scale for nonnegative support and on the original
+scale if any sum is negative.}
 \item{n}{number of draws.}
 \item{effective}{\code{FALSE} for the states that a sampler visits, in which a closed total
 leaves the other gates as they are.}
@@ -85,11 +87,11 @@ Declares a prior under which inclusion gates depend on each other: a shared
 inclusion rate, a gate that closes all others, or weights of configurations.
 }
 \details{
-With a shared rate the probability of a configuration depends only on its
-number of open gates, which stays inexpensive for many gates. Unequal
-probabilities and weights need the probabilities of all configurations and
-are limited to twenty gates besides the total. Models with linearly dependent
-terms can have dilution for up to twelve gates.
+With a shared rate and no extra weights the probability of a configuration
+depends only on its number of open gates. An explicit configuration table
+allows up to twenty gates besides the total. Without a total, configurations
+of positive probability must be connected by single gate changes.
+Dilution that requires rank checks allows up to twelve gated terms.
 
 \code{bt_gate_heredity()} excludes models with an interaction but without the
 gates in \code{lower}. The other models keep the ratios of their probabilities.
@@ -102,8 +104,10 @@ all groups, and those of the included terms that read only some of the
 predictors of a group out of this group, so that \code{x:z} loses \code{x} and
 \code{z}. The columns of each group are orthonormalized, and the weight is the
 determinant of the cross-product of all these columns. It penalizes the overlap between predictors, but not
-between the terms of one predictor. Models with linearly dependent columns, such as
-those of \code{x} and \code{poly(x, 2)} next to an intercept, have probability zero.
+between the terms of one predictor. A term that loses rank after projection
+off the base raises an error. Linearly dependent combinations of terms, such as
+\code{x} and \code{poly(x, 2)} next to an intercept, have probability zero
+even at power zero.
 The smallest singular value of the columns, without the first base column and
 scaled to unit length, decides: up to 1e-13 they are dependent, and from there to
 1e-9 rounding errors can hide a dependence, which is an error. The same limits
