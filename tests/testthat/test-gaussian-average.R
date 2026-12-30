@@ -59,6 +59,31 @@ test_that("an almost collinear PET slope retains positive conditional precision"
   expect_true(all(is.finite(fit$execution$chains[[1L]])))
 })
 
+test_that("a nearly collinear PET slope has the correct posterior odds", {
+  se <- rep(2^-34, 4L)
+  y <- -5 * se
+  mu_sd <- 2^-7
+  pet_sd <- 2^30
+  args <- .average_model(y, se, mu_sd, pet_sd)
+  m <- do.call(bt_sampler_program, args)
+  fit <- bt_run(m$program, m$data, monitor = c("label", "btgate1", "btgate2"),
+                modules = unique(c(m$modules, "BayesTools")), sampler_plan = m$sampler_plan_spec,
+                chains = 1L, sample = 1200L, adapt = 500L, burnin = 20L, seed = 974557L)
+  x <- fit$chains[[1L]]
+  keep <- x[, "btgate1"] == 1 & x[, "btgate2"] == 0 & x[, "label"] %in% c(1, 8)
+  expect_gt(sum(keep), 400L)
+
+  # At zero heterogeneity with the intercept on, only the sample mean
+  # distinguishes PET from no bias. Integrate its normal density ratio
+  # over the standardized half-Cauchy shift. The prior odds are 1 to 8.
+  s <- sqrt(mu_sd^2 + se[1]^2 / length(y))
+  ratio <- function(z) {
+    2 * stats::dcauchy(z, scale = pet_sd * se[1] / s) * exp(z * mean(y) / s - z^2 / 2)
+  }
+  bf <- stats::integrate(ratio, 0, Inf)$value
+  expect_lt(abs(mean(x[keep, "label"] == 8) - bf / (8 + bf)), .03)
+})
+
 test_that("incomplete or inconsistent Gaussian declarations fail before compilation", {
   args <- .average_model()
   check <- function(x) expect_error(do.call(bt_sampler_program, x), class = "bt_invalid_model")
