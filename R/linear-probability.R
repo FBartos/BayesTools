@@ -150,31 +150,31 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
   as.list(drop(values %*% states$probability))
 }
 
-bt_partition_cells <- function(bel_v, abv_v, atm_v) {
-  m <- length(bel_v)
+bt_partition_cells <- function(below, above, atom) {
+  m <- length(below)
   if (m == 0L) return(1)
-  if (any(!is.finite(bel_v)) || any(!is.finite(abv_v)) || any(!is.finite(atm_v)) ||
-      any(bel_v < -1e-9 | bel_v > 1 + 1e-9) ||
-      any(abv_v < -1e-9 | abv_v > 1 + 1e-9) ||
-      any(atm_v < -1e-9 | atm_v > 1 + 1e-9) ||
-      any(abs(bel_v + abv_v + atm_v - 1) > 1e-5)) {
+  if (any(!is.finite(below)) || any(!is.finite(above)) || any(!is.finite(atom)) ||
+      any(below < -1e-9 | below > 1 + 1e-9) ||
+      any(above < -1e-9 | above > 1 + 1e-9) ||
+      any(atom < -1e-9 | atom > 1 + 1e-9) ||
+      any(abs(below + above + atom - 1) > 1e-5)) {
     .ordinate_error("The prior partition probabilities could not be resolved consistently.")
   }
   mass <- numeric(2L * m + 1L)
-  mass[1L] <- max(0, bel_v[1L])
+  mass[1L] <- max(0, below[1L])
   for (i in seq_len(m)) {
-    mass[2L * i] <- max(0, atm_v[i])
+    mass[2L * i] <- max(0, atom[i])
     if (i < m) {
-      left_diff <- bel_v[i + 1L] - (bel_v[i] + atm_v[i])
-      right_diff <- abv_v[i] - (abv_v[i + 1L] + atm_v[i + 1L])
+      left_diff <- below[i + 1L] - (below[i] + atom[i])
+      right_diff <- above[i] - (above[i + 1L] + atom[i + 1L])
       if (left_diff < -1e-5 || right_diff < -1e-5) {
         .ordinate_error("The prior partition probabilities are not monotone across thresholds.")
       }
-      cell <- if (abv_v[i] < bel_v[i + 1L]) right_diff else left_diff
+      cell <- if (above[i] < below[i + 1L]) right_diff else left_diff
       mass[2L * i + 1L] <- max(0, cell)
     }
   }
-  mass[2L * m + 1L] <- max(0, abv_v[m])
+  mass[2L * m + 1L] <- max(0, above[m])
   if (abs(sum(mass) - 1) > 1e-5) {
     .ordinate_error("The prior partition probabilities do not sum to one.")
   }
