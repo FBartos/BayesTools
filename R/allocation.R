@@ -106,8 +106,9 @@ bt_allocation_tree <- function(allocations, blocks) {
 #' @section Derivation:
 #' 1. `bt_allocation_tree()` counts blocks or distinct SD labels as
 #'    `children`, sets `multiplier` to \eqn{m} and obtains \eqn{\alpha} in this
-#'    order from `bt_allocation_weights()` (default one each). Each gate's
-#'    marginal probability is `bt_gate_mean()`, integrating its own rate.
+#'    order from `bt_allocation_weights()` (default one each).
+#'    `bt_gate_mean()` integrates each gate's own rate for the independent
+#'    reference law. A joint prior can change its inclusion probability.
 #' 2. `walk` forms `fractions` \eqn{F_i=G_iP_i} using the partition of
 #'    `bt_program()`. For redistribution, conditional on a nonempty open
 #'    set, dividing the open Gamma amounts by their own sum leaves a
@@ -133,10 +134,7 @@ bt_allocation_tree <- function(allocations, blocks) {
 #' @param blocks SD labels by block in coefficient order.
 #' @param root Function declaring the incoming SD and its dependencies.
 #' @return SD sources and required gates by block.
-#' @name bt_variance_allocation
 #' @noRd
-NULL
-
 bt_variance_allocation <- function(program, allocations, blocks, root) {
   if (!inherits(program, "bt_program") || !is.function(root)) .allocation_stop("Supply a program and the function of the root SDs.")
   tree <- bt_allocation_tree(allocations, blocks)
