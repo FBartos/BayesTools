@@ -113,12 +113,32 @@ test_that("a budget law is zero outside of its support", {
     out <- lapply(top * c(.5, 1.001, 1.5), function(at) bt_r2_probability(total, at, shares, "r2"))
     expect_gt(out[[1L]]$density, 0)
     for (one in out[-1L]) expect_equal(unlist(one[c("density", "below", "above")], use.names = FALSE), c(0, 1, 0))
-    # The search finds the end.
+    # The search finds both ends.
+    low   <- .2 * prod(vapply(shares, function(law) law$lower, 0))
     law   <- function(at) bt_r2_probability(total, at, shares, "r2")$density
     ends  <- .density_interval(law, .9 * top, .15 * top)
-    expect_equal(ends, c(-Inf, top), tolerance = 1e-4)
+    expect_equal(ends, c(if (low > 0) low else -Inf, top), tolerance = 1e-3)
   }
   # Effects in every direction have the bounds of the odds.
   out <- bt_r2_probability(total, 3, list(share), quantity = "coefficient", dimension = 2)
   expect_equal(c(out$density, out$below), c(0, 1))
+})
+
+test_that("a lower bound of R-squared separates the signs of a coefficient", {
+
+  total <- prior("uniform", list(.05, .8))
+  law   <- function(at) bt_r2_probability(total, at, quantity = "coefficient")$density
+  inner <- sqrt(.05 / .95)
+  size  <- sqrt(exp(stats::qlogis(bt_quantile(total, stats::ppoints(4000)))))
+  # The gap counts at every distance and for both signs.
+  for (at in c(.23, .366, 1, 1.9)) {
+    expect_equal(.density_interval(law, at, .1)[1L], inner, tolerance = 1e-3)
+    expect_equal(.density_interval(law, -at, .1)[2L], -inner, tolerance = 1e-3)
+  }
+  draws <- c(size, -size)
+  heights <- vapply(c(.364, .365, .366, .367), function(at) bt_density_ratio(draws, at, law), 0)
+  expect_equal(heights, rep(1, 4), tolerance = .05)
+  # Without a lower bound, the density is only small next to zero.
+  open <- function(at) bt_r2_probability(prior("uniform", list(0, .8)), at, quantity = "coefficient")$density
+  expect_identical(.density_interval(open, .366, .1), c(-Inf, Inf))
 })

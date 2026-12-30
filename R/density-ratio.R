@@ -21,15 +21,17 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
   top + log(sum(exp(height - top))) - log(length(x) * bw * sqrt(2 * pi))
 }
 
-# The interval around a point where a density is not zero, within a distance, for
-# laws without declared ends, such as those of shares. The steps are no round
-# numbers, because a density can be zero or missing at a single point, and
-# are small next to the point, where a narrow gap matters most.
+# The interval around a point where a density is not zero, for laws without
+# declared ends, such as those of shares. It is searched within a distance and
+# next to zero: an R-squared with a lower bound leaves a gap around zero that
+# separates the signs of a coefficient, however far the point is. The steps are no
+# round numbers, because a density can be zero or missing at a single point.
 .density_interval <- function(density, at, reach) {
   # A height that cannot be calculated, such as that next to zero, is not known to be zero.
   empty <- function(x) vapply(x, function(point) tryCatch(density(point) %in% 0, bt_ordinate_error = function(e) FALSE), NA)
-  steps <- reach * c((1 - 1 / pi) / 2^(6:1), seq_len(8L) - 1 / pi) / 8
+  near <- reach * (seq_len(8L) - 1 / pi) / 8
   vapply(c(-1, 1), function(side) {
+    steps <- sort(c(near, if (side * at < 0) abs(at) * (1 - 1e-3 / pi)))
     outside <- which(empty(at + side * steps))
     if (!length(outside)) return(side * Inf)
     outer <- steps[outside[1L]]
