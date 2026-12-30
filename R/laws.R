@@ -440,6 +440,102 @@
        log_mass = log_mass, upper_tail = upper_tail, start = start, lower = lo, upper = hi)
 }
 
+#' Create a prior distribution
+#'
+#' Declare a scalar prior by its distribution, parameters and truncation
+#' limits, or a Dirichlet prior for an allocation. Use [plot.bt_law()] to
+#' display a scalar prior.
+#'
+#' @param distribution A distribution name. Matching ignores case, spaces,
+#'   periods, underscores and hyphens.
+#' @param parameters A list of finite numeric scalars, either fully named or
+#'   in the order below. For a Dirichlet prior supply a vector `alpha` of
+#'   finite positive concentrations with finite sum and optional distinct names.
+#' @param truncation List of `lower` and `upper` limits. A single named bound
+#'   suffices for one-sided truncation. Limits intersect the natural support.
+#'   The default leaves the distribution untruncated.
+#' @param prior_weights Positive finite relative weight. For example,
+#'   [prior_mixture()] normalizes component weights to probabilities.
+#'   The weight does not scale the density.
+#'
+#' @details
+#' The scalar distributions take the following parameters in order.
+#' \describe{
+#' \item{\code{normal}}{\code{mean}, \code{sd}.}
+#' \item{\code{t}}{\code{location}, \code{scale}, \code{df}. Also \code{"student-t"}.}
+#' \item{\code{laplace}}{\code{location}, \code{scale}. The standard deviation
+#' is the scale times \eqn{\sqrt{2}}. Also \code{"doubleexponential"}.}
+#' \item{\code{cauchy}}{\code{location}, \code{scale}.}
+#' \item{\code{moment}}{Nonzero mode distance, with optional named \code{order}
+#' and \code{location}. Also \code{"pmom"}.}
+#' \item{\code{invmoment}}{Nonzero mode distance and \code{df}, with optional
+#' named \code{order} and \code{location}. Also \code{"pimom"} and
+#' \code{"inverse-moment"}. A named \code{nu} can replace \code{df}.}
+#' \item{\code{point}}{\code{location}. Also \code{"spike"}.}
+#' \item{\code{gamma}}{\code{shape}, \code{rate}. A named \code{scale} can replace \code{rate}.}
+#' \item{\code{invchi}}{\code{scale}, \code{df}. The reciprocal square has
+#' a gamma distribution with shape \code{df/2} and rate \code{df * scale^2 / 2}.}
+#' \item{\code{invgamma}}{\code{shape}, \code{scale}. The reciprocal is gamma
+#' with the same shape and rate equal to this scale. Also \code{"inverse-gamma"}.}
+#' \item{\code{beta}}{\code{alpha}, \code{beta}.}
+#' \item{\code{betaprime}}{\code{alpha}, \code{beta}, \code{scale}. The scale
+#' times the odds of a beta variable.}
+#' \item{\code{uniform}}{\code{lower}, \code{upper}. Also accepts \code{a}, \code{b}.}
+#' \item{\code{exponential}}{\code{rate} or a named \code{scale}. Also \code{"exp"}.}
+#' \item{\code{lognormal}}{\code{meanlog}, \code{sdlog}.}
+#' }
+#' Scales, shapes, rates and degrees of freedom must be positive. Continuous
+#' truncation must retain at least \code{1e-8} of the original probability.
+#' An empty continuous interval or a truncation that excludes the declared
+#' point raises `BayesTools_invalid_law`, a subclass of `BayesTools_law_error`.
+#' An unresolved or insufficient retained mass raises
+#' `BayesTools_prior_truncation_mass`. A named gamma or exponential `scale`
+#' is converted to its reciprocal rate.
+#'
+#' The Johnson-Rossell moment and inverse-moment priors have zero density at their `location`
+#' (default 0) and symmetric modes. Supply the distance from the center to
+#' either mode as `mode` or use its absolute value as the first positional
+#' argument. A negative mode denotes the same symmetric law. Alternatively
+#' specify `tau` by name. For positive integer order \eqn{r} (default 1),
+#' mode distance \eqn{m} and degrees of freedom \eqn{\nu}, the moment law uses
+#' \eqn{\tau = m^2/(2r)} and the inverse-moment law uses
+#' \eqn{\tau = m^2 ((\nu+1)/(2r))^{1/r}}.
+#'
+#' With independent fair sign \eqn{S} and a unit-rate Gamma variate \eqn{G},
+#' the centered moment variate is \eqn{S\sqrt{2\tau G}} with shape
+#' \eqn{r + 1/2}. The inverse-moment variate is
+#' \eqn{S\sqrt{\tau} G^{-1/(2r)}} with shape \eqn{\nu/(2r)}.
+#' A truncation crossing the center assigns each sign its retained prior
+#' probability, normalized across the two signs. Reserve the auxiliary
+#' JAGS prefixes `bt_sign_`, `bt_radius_` and `bt_negative_`.
+#'
+#' `prior("dirichlet", list(alpha = ...))` declares positive
+#' concentrations for a simplex allocation. It can be passed to
+#' [prior_ordered()] or to a random variance allocation. Use
+#' a concentration per increment for an ordered term. The declaration
+#' itself has no one-dimensional density or quantile.
+#' It cannot be truncated or plotted directly. See [prior_jeffreys()] for the improper laws
+#' `"flat"`, `"reciprocal"` and `"gammashape"` with empty parameter lists.
+#'
+#' @returns A `bt_law` containing `distribution`, `parameters`, `weight`,
+#' `lower`, `upper` and `contrast`. A Dirichlet declaration also has class
+#' `bt_dirichlet`.
+#' @seealso [bt_log_density()], [prior_factor()], [prior_jeffreys()],
+#'   [stats::Normal], [stats::Lognormal], [stats::Cauchy], [stats::Beta],
+#'   [stats::Exponential]
+#' @examples
+#' p1 <- prior(distribution = "normal", parameters = list(mean = 1, sd = 1))
+#' p2 <- prior(distribution = "normal", parameters = list(mean = 1, sd = 1),
+#'             truncation = list(lower = 0, upper = Inf))
+#' plot(p1)
+#'
+#' # Nonlocal priors centered on zero
+#' p3 <- prior("moment", list(mode = 0.5))
+#' p4 <- prior("invmoment", list(mode = 0.5, df = 3))
+#' p5 <- prior("pmom", list(tau = 0.125))
+#' p6 <- prior("pimom", list(tau = 0.5, nu = 3))
+#' prior("moment", list(-0.5))
+#' prior("invmoment", list(tau = 0.5, df = 3), list(lower = 0))
 prior <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
                   prior_weights = 1) {
   key <- .law_name(distribution)
@@ -479,6 +575,43 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
 }
 
 # The Jeffreys prior of one parameter given the others
+#' Improper Jeffreys priors
+#'
+#' Declare an unnormalized prior for a location, a scale, or the shape of
+#' a gamma distribution given its mean.
+#'
+#' @param type Required. Use `"location"` for density 1 on the real line,
+#'   `"scale"` for \eqn{1/\sigma} on positive scales or `"gamma_shape"` for
+#'   \eqn{\sqrt{\psi_1(a)-1/a}} on positive shapes, where \eqn{\psi_1} is
+#'   the trigamma function.
+#'
+#' @details
+#' Check that the posterior is proper for the likelihood and data at hand.
+#' For example, the Gaussian model with a flat intercept and reciprocal
+#' scale prior has an improper posterior for a constant response.
+#' [bt_regression()] checks that the design separates the coefficients
+#' with flat priors. For a factor use `prior_factor("flat", list())`.
+#' For an ordinary scalar parameter, [bt_fit()] supplies a default initial
+#' value of zero for a location and one for a scale or shape.
+#'
+#' [bt_log_density()] evaluates the log kernel. At zero its R result for
+#' scale and gamma shape is `Inf`. Use strictly positive values for these
+#' parameters in JAGS. Improper priors have no probabilities, quantiles
+#' or random draws. Truncation, use in a mixture, use on an excludable
+#' term and use as a random-effect SD prior raise `BayesTools_prior_improper`.
+#'
+#' The arbitrary normalizing constant cancels only for models with the
+#' same improper priors on the same parameters. [bt_bridge()] records
+#' `improper_priors`. When comparing bridge records, [bf()] and [post_prob()]
+#' reject a mismatch with `BayesTools_improper_prior_mismatch`.
+#'
+#' @returns A `bt_law` with an empty parameter list and unit weight.
+#' @seealso [prior()], [bt_initial()]
+#' @examples
+#' mu <- prior_jeffreys("location")
+#' sigma <- prior_jeffreys("scale")
+#' mu
+#' bt_log_density(sigma, c(0.5, 1, 2))
 prior_jeffreys <- function(type = c("location", "scale", "gamma_shape")) {
   if (missing(type)) .law_error("Name the kind of the parameter, \"location\", \"scale\" or \"gamma_shape\".")
   if (!is.character(type) || length(type) != 1L || !type %in% c("location", "scale", "gamma_shape")) {
@@ -487,6 +620,48 @@ prior_jeffreys <- function(type = c("location", "scale", "gamma_shape")) {
   prior(switch(type, location = "flat", scale = "reciprocal", gamma_shape = "gammashape"), list())
 }
 
+#' Create a prior for a factor predictor
+#'
+#' Record how a factor is coded and which prior applies to the coefficients
+#' of its design columns.
+#'
+#' @param distribution A scalar distribution from [prior()] or one of
+#'   `"mnormal"`, `"mpoint"`, `"mt"` or `"mcauchy"`. The first two are aliases
+#'   for `"normal"` and `"point"`. See the restrictions below.
+#' @param parameters Parameters of the corresponding normal, point, Student
+#'   or Cauchy distribution for the multivariate names. Otherwise use the
+#'   parameters for [prior()].
+#' @inheritParams prior
+#' @param contrast Factor coding. `"meandif"` measures differences from the
+#'   grand mean with unit row norms. `"orthonormal"` uses orthonormal columns
+#'   centered on the grand mean. `"treatment"` (also `"dummy"`) compares
+#'   levels with the first level. `"independent"` uses one column per level.
+#'
+#' @details
+#' The centered contrasts (`"meandif"` and `"orthonormal"`) accept an
+#' untruncated normal with mean zero, a point at zero, a flat prior
+#' or a centered multivariate Student prior. For a factor with `k` levels,
+#' the scale of a deviation from the grand mean under the normal prior is
+#' the supplied SD for `"meandif"` and that SD times \eqn{\sqrt{1-1/k}}
+#' for `"orthonormal"`. With independent coding and a free intercept,
+#' separation of the intercept from all level coefficients depends on
+#' the priors.
+#'
+#' For centered contrasts, `"mt"` uses location zero, positive scale and
+#' degrees of freedom. `"mcauchy"` uses one degree of freedom.
+#' The entire vector shares an inverse-chi scale with those parameters,
+#' as in [prior_regularized()]. Thus a linear contrast with
+#' weights \eqn{w} is Student distributed, with scale multiplied by
+#' \eqn{\sqrt{\sum_j w_j^2}}. A shared Student vector cannot be truncated.
+#' Use [bt_structured_rng()] for simulation on a design.
+#'
+#' @returns A `bt_law` with its contrast. For `"mt"` and `"mcauchy"` the
+#' result is a `structured_law` with a shared scale and a marginal `factor_law`.
+#' @seealso [prior()], [bt_design()], [prior_ordered()]
+#' @examples
+#' p1 <- prior_factor(distribution = "mnormal", contrast = "orthonormal",
+#'                    parameters = list(mean = 0, sd = 1))
+#' prior_factor("normal", list(0, 0.25), contrast = "meandif")
 prior_factor <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
                          prior_weights = 1, contrast = "meandif") {
   # A centered Student vector is conditionally isotropic Gaussian.
@@ -525,6 +700,57 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
 
 .correlation_primitive <- function(node) paste0(node, "Primitive")
 
+#' Evaluate a scalar prior and write JAGS code
+#'
+#' Use the same distribution, parameters and effective support for JAGS code,
+#' log densities, random draws, cumulative probabilities and quantiles.
+#'
+#' @param law A scalar law from [prior()], [prior_factor()] or [prior_jeffreys()].
+#'   For joint Student factors use [bt_structured_rng()] on the design.
+#' @param node A JAGS identifier, optionally with positive integer or identifier
+#'   indices, for example `"beta[2]"`.
+#' @param x Numeric evaluation values without missing entries.
+#' @param n Nonnegative integer number of draws.
+#' @param p Numeric probabilities between zero and one, inclusive.
+#'
+#' @details
+#' The log density uses the retained mass as its normalizer. At a point prior
+#' it returns the log probability mass, zero at the declared point and
+#' `-Inf` elsewhere. The CDF includes its right endpoint, and the zero and
+#' one quantiles return the support endpoints.
+#' At extreme finite inputs, inverse gamma, moment and inverse-moment
+#' log densities can return `-Inf` without a warning when a calculation
+#' overflows. This value alone cannot identify the support.
+#'
+#' [bt_mixture()] laws support simulation, probabilities and quantiles.
+#' For a mixture with a point component select a component before requesting
+#' a log density. `bt_law_jags()` takes a single law.
+#'
+#' The JAGS statement uses precision for normal, t, Cauchy and lognormal
+#' laws. An inverse gamma uses a gamma auxiliary node prefixed with
+#' `bt_recip_`. Reserve that name in the surrounding model. Point laws
+#' produce deterministic assignments.
+#' Inverse chi and beta prime priors use the prefixes `bt_precision_`
+#' and `bt_ratio_`. See [prior()] for the auxiliary nodes of moment laws.
+#'
+#' @returns `bt_law_jags()` returns a character string, including the node name.
+#' The density, simulation, CDF and quantile functions return numeric vectors with one result per input
+#' value or, for `bt_rng()`, one per requested draw. `bt_tail_index()`
+#' returns the order below which the absolute moments of the law are finite, `Inf` if
+#' all are. The mean needs an index above one and the variance an index above two.
+#' The index is zero for an improper prior and the minimum component index
+#' for a mixture.
+#' @seealso [prior()], [bt_law_probability()]
+#' @examples
+#' tau <- prior("normal", list(mean = 0, sd = 0.25), truncation = list(lower = 0))
+#' bt_law_jags(tau, "tau")
+#' bt_log_density(tau, c(-0.2, 0, 0.2))
+#' bt_cdf(tau, bt_quantile(tau, c(0.1, 0.5, 0.9)))
+#' bt_rng(tau, 3)
+#' @name laws
+#' @aliases bt_law_jags
+#' @rdname laws
+#' @order 1
 bt_law_jags <- function(law, node) {
   ctx <- .law_context(law)
   key <- "[[:alpha:]][[:alnum:]_.]*"
@@ -553,6 +779,8 @@ bt_law_jags <- function(law, node) {
   invisible(NULL)
 }
 
+#' @rdname laws
+#' @order 2
 bt_log_density <- function(law, x) {
   if (inherits(law,"bt_mixture")) {
     if (any(vapply(law$laws,function(x) x$distribution=="point",logical(1)))) {
@@ -606,6 +834,8 @@ bt_log_density <- function(law, x) {
   out
 }
 
+#' @rdname laws
+#' @order 4
 bt_cdf <- function(law, x) {
   if (inherits(law, "bt_mixture")) return(.mixture_cdf_eval(law, x))
   .require_proper(law, "used for a probability")
@@ -689,6 +919,8 @@ bt_cdf <- function(law, x) {
 }
 
 # The order below which the absolute moments of a law are finite
+#' @rdname laws
+#' @order 6
 bt_tail_index <- function(law) {
   if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_tail_index, 0)))
   .law_context(law)
@@ -699,6 +931,8 @@ bt_tail_index <- function(law) {
   switch(law$distribution, cauchy = 1, invgamma = p$shape, betaprime = p$beta, p$df)
 }
 
+#' @rdname laws
+#' @order 5
 bt_quantile <- function(law, p) {
   if (inherits(law,"bt_mixture")) return(.mixture_quantile(law,p))
   ctx <- .law_context(law)
@@ -746,6 +980,8 @@ bt_quantile <- function(law, p) {
   out
 }
 
+#' @rdname laws
+#' @order 3
 bt_rng <- function(law, n) {
   if (!.law_scalar(n) || n < 0 || n > .Machine$integer.max || n != floor(n)) {
     .law_error("'n' must be a nonnegative integer.")
@@ -836,6 +1072,24 @@ bt_sampler_scale <- function(law) {
          betaprime = paste0("bt_ratio_", node), node)
 }
 
+#' Initialize physical scalar coordinates
+#'
+#' Resolve named model coordinates to their JAGS stochastic sources.
+#' An inverse gamma uses a reciprocal variable, an inverse chi a precision,
+#' and a transformed correlation the corresponding link scale.
+#'
+#' @param model A model declared with `bt_model` or `bt_regression`.
+#' @param values Named numeric vector of values in the physical parameter units,
+#'   strictly inside the support. Use independent scalar IDs.
+#' @param branch Specify `"alternative"` or `"null"` for a gated
+#'   direct scalar coordinate. This initializes the corresponding slab only.
+#'
+#' @returns A named list suitable for the `inits` argument of `bt_fit`.
+#'
+#' @examples
+#' m <- bt_model("model { y ~ dnorm(0, 1/s^2) }",list(y=1),
+#'               list(s=prior("invgamma",list(2,1))))
+#' bt_initial(m,c(s=.5))
 bt_initial <- function(model, values, branch = NULL) {
   if (!is.null(branch) && !identical(branch,"alternative") && !identical(branch,"null")) {
     .model_stop("Use alternative or null for a gated initial value.")

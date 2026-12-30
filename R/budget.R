@@ -114,9 +114,64 @@ prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
 }
 
 # The constructors of these priors for users of the packages that fit models
+#' Create a spike-and-slab prior
+#'
+#' Multiply the included parameter by an independent zero-one indicator
+#' \insertCite{kuo1998variable,ohara2009review}{BayesTools}. The parameter
+#' is zero when the indicator is zero.
+#'
+#' @param prior_parameter A proper prior for the included parameter.
+#' @param prior_inclusion A probability between zero and one (default 0.5)
+#'   or a scalar prior supported on that interval. For a single gate only
+#'   the mean of this prior affects the inclusion probability.
+#' @param x A gate to print.
+#' @param ... Unused.
+#'
+#' @returns A `bt_gate` containing the active `law` and its inclusion
+#' `probability`. Printing returns the gate invisibly.
+#' @references
+#' \insertAllCited{}
+#' @seealso [prior()], [bt_gate()], [prior_mixture()]
+#' @examples
+#' prior_spike_and_slab(prior("normal", list(0, 1)))
+#' p1 <- prior_spike_and_slab(
+#'   prior(distribution = "normal", parameters = list(mean = 0, sd = 1)),
+#'   prior_inclusion = prior(distribution = "beta", parameters = list(alpha = 1, beta = 1))
+#' )
+#' print(p1)
+#' @rdname prior_spike_and_slab
 prior_spike_and_slab <- function(prior_parameter, prior_inclusion = 0.5) bt_gate(prior_parameter, prior_inclusion)
+#' Create a mixture of scalar prior distributions
+#'
+#' Choose one component with probability proportional to its `prior_weights`.
+#' Use [prior_spike_and_slab()] to declare inclusion explicitly.
+#'
+#' @param prior_list A list of at least two proper scalar priors without
+#'   factor contrasts, nested mixtures or `multiply_by` attributes.
+#'
+#' @details
+#' The weights must have a finite sum and each normalized probability
+#' must be positive. Rescaling all weights by a common positive factor
+#' preserves the odds. If all weights are extremely small, rescale them
+#' before construction. For example, two weights of `1e-310` can give a
+#' `NaN` cumulative probability. Use two weights of one for equal odds.
+#'
+#' A point component may occur alongside continuous components.
+#' Use [bt_spike_gate()] to turn a mixture containing a spike
+#' at zero and at least one other kind of component into an inclusion gate.
+#'
+#' @returns A `bt_mixture` inheriting from `bt_law`. The `laws` and
+#' `probability` fields contain the components and their probabilities
+#' in input order.
+#' @seealso [prior()], [bt_mixture()], [bt_components()]
+#' @examples
+#' prior_mixture(list(
+#'   prior("point", list(0)),
+#'   prior("normal", list(0, 1), prior_weights = 3)
+#' ))
 prior_mixture <- function(prior_list) bt_mixture(prior_list)
 
+#' @rdname prior_spike_and_slab
 print.bt_gate <- function(x, ...) {
   slab <- if (inherits(x$law, "bt_law")) bt_law_info(x$law)$label else if (inherits(x$law, "bt_lkj")) paste0("LKJ(", format(x$law$eta), ")") else class(x$law)[1L]
   cat("Spike(0) + ", slab, ", included with probability ",

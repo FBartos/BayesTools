@@ -1,4 +1,46 @@
 # Capture the column name, not its contents or its calling environment.
+#' Declare the publication event and its population
+#'
+#' Specify which sources of variation to integrate in the selection
+#' normalizer and how to combine publication weights. The fitting package
+#' binds the declaration to the data.
+#'
+#' @param estimate_random_effects Use `"integrate"` or `"condition"` for
+#'   random effects with a distinct group per estimate.
+#' @param other_random_effects Use `"integrate"` or `"condition"` for the
+#'   remaining random effects.
+#' @param known_sampling_variance Use `"integrate"` for the full known
+#'   sampling covariance or `"condition"` for the complete sampling error.
+#' @param weight_rule Use `"product"` to multiply eligible weights or `"best"`
+#'   to use the weight at the smallest eligible p-value in each group.
+#' @param group Publication column for the best rule, as a bare name or one
+#'   literal string. The product rule ignores the stored column.
+#'
+#' @details
+#' Integrated sources contribute covariance to the selection normalizer.
+#' Conditioned sources contribute a realized shift. The publication groups
+#' define how to combine outcomes for selection. They do not determine
+#' which outcomes are correlated.
+#'
+#' A bare symbol names the column exactly as written in the call to
+#' `selection_model()`. Inside a wrapper this can be the wrapper's argument
+#' name. To supply a column name stored in a variable, pass its value
+#' through `do.call()`.
+#'
+#' @returns A `bt_selection` list containing the four choices and a character
+#' column name or `NULL`.
+#'
+#' @examples
+#' model <- selection_model(
+#'   estimate_random_effects = "integrate",
+#'   other_random_effects = "condition",
+#'   known_sampling_variance = "integrate",
+#'   weight_rule = "best",
+#'   group = paper_id
+#' )
+#' model$group
+#' column_name <- "publication"
+#' do.call(selection_model, list(weight_rule = "best", group = column_name))
 selection_model <- function(estimate_random_effects = "integrate", other_random_effects = "condition",
                             known_sampling_variance = "integrate", weight_rule = "product", group = NULL) {
   input <- substitute(group)
