@@ -39,9 +39,10 @@ bt_model_space <- function(fit, effective = list()) {
 #'
 #' @section Derivation:
 #' 1. `.effective_states()` computes `used` in dependency order and sets
-#'    unused switches to false. An applicable gate with its own independent
-#'    prior retains its Bernoulli probability since it cannot decide its
-#'    own use. Joint gates use `bt_gate_inclusion()`.
+#'    unused switches to false. For an independent gate `prior_prob` is
+#'    its declared probability. This equals the conditional probability
+#'    when \eqn{P(U_j=1)>0} by independence. Otherwise the conditional
+#'    probability is undefined. Joint gates use `bt_gate_inclusion()`.
 #' 2. Count each effective bit string. Its prior is the product of joint
 #'    pattern probabilities and the Bernoulli masses of applicable independent
 #'    gates. Each idle switch sums to \eqn{p+(1-p)=1}.
