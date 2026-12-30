@@ -52,12 +52,12 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   } else {
     whole <- effect$parts[1L, ] + effect$probe * effect$parts[2L, ]
     states <- if (length(whole)) .linear_states(model, whole, conditional, event)
-    ends <- function(weights, shift) shift + if (length(whole)) .linear_limits(model, states, weights) else matrix(0, 1L, 2L)
+    ends <- function(weights, shift) .sum_ends(if (length(whole)) .linear_limits(model, states, weights) else matrix(0, 1L, 2L), shift)
     # Every end is an extreme of linear functions of the multiplier, and thus
     # at one of its bounds. Without a bound, only the sign of a slope matters.
     scales <- c(effect$law$lower, effect$law$upper)
     limits <- lapply(unique(c(scales, min(max(0, scales[1L]), scales[2L]))), function(scale) {
-      if (is.finite(scale)) return(ends(effect$parts[1L, ] + scale * effect$parts[2L, ], scale * effect$direct))
+      if (is.finite(scale)) return(ends(.sum_ends(effect$parts[1L, ], scale * effect$parts[2L, ]), scale * effect$direct))
       slope <- ends(sign(scale) * effect$parts[2L, ], sign(scale) * effect$direct)
       cbind(ifelse(slope[, 1L] < 0, -Inf, Inf), ifelse(slope[, 2L] > 0, Inf, -Inf))
     })
@@ -71,9 +71,8 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   limits <- limits[limits[, 1L] < limits[, 2L], , drop = FALSE]
   if (!nrow(limits)) .model_stop("There is no continuous component.")
   limits <- limits[order(limits[, 1L]), , drop = FALSE]
-  # Intervals that meet can miss each other by rounding, also at zero: 3 * 0.1 - 0.3
-  # is not 0. No kernel resolves a gap this small relative to the bounds.
-  least <- 1e-9 * max(0, abs(limits[is.finite(limits)]))
+  # Intervals that meet can miss each other by rounding: 0.1 + 0.2 is not 0.3.
+  least <- 1e-12 * max(0, abs(limits[is.finite(limits)]))
   part  <- cumsum(c(TRUE, limits[-1L, 1L] - cummax(limits[, 2L])[-nrow(limits)] > least))
   parts <- cbind(tapply(limits[, 1L], part, min), tapply(limits[, 2L], part, max))
   if (is.null(at)) {
@@ -85,6 +84,13 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   if (!nrow(parts)) .model_stop("The point is outside of the continuous support.")
   # A rounded bound does not exclude the point.
   c(min(parts[1L, 1L], at), max(parts[1L, 2L], at))
+}
+
+# Terms that cancel can leave a rounding error: 3 * 0.1 - 0.3 is not 0.
+.sum_ends <- function(x, y) {
+  sum <- x + y
+  sum[is.finite(sum) & abs(sum) <= 1e-12 * abs(y)] <- 0
+  sum
 }
 
 # The ends of every component of a contrast. Other weights of the same
@@ -108,7 +114,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
         if (weights[[id]] == 0) next
         law <- case$laws[[j]]
         support <- if (inherits(law,"structured_law")) model$structured$bounds[id,] else c(law$lower,law$upper)
-        bounds <- bounds + range(weights[[id]] * support)
+        bounds <- .sum_ends(bounds, range(weights[[id]] * support))
       }
       bounds
     }))

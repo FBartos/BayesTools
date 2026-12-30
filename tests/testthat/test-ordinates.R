@@ -1019,6 +1019,14 @@ test_that("priors of effects average over the parameter that multiplies them", {
     bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws)
     expect_equal(bt_continuous_support(bounded, slope, at = -.5, effects = TRUE), case[[2L]])
   }
+  # Parts that meet at zero by rounding are connected at every scale.
+  laws[["sigma"]] <- prior("normal", list(0, 1), list(.6, Inf))
+  laws[design$ids[2:3]] <- list(unit(prior("point", list(.1)), "sigma"), unit(prior("uniform", list(0, .5)), "sigma"))
+  bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws,
+                           stats::setNames(list(prior("point", list(0))), design$ids[2]))
+  for (scale in c(1, 10)) {
+    expect_equal(bt_continuous_support(bounded, stats::setNames(scale * c(5, -1), design$ids[2:3]), at = -.01, effects = TRUE), c(-Inf, Inf))
+  }
   # An unused coefficient has no influence.
   expect_equal(bt_effect_probability(model, c(slope, stats::setNames(0, design$ids[1])), .3), out)
 })
