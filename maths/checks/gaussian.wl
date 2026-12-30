@@ -68,6 +68,15 @@ d = k - v o;
 rss = (v o).o - 2 k.o;
 working = -(rss - 2 b1 xx.d + b1^2 (v xx).xx - (zz.d - b1 zz.(v xx))^2/den + Log[den])/2;
 
+(* Hold the second coefficient at zero in the joint prior kernel.
+   The variance of the remaining coefficient is conditional, not marginal. *)
+gram = {{2, 1}, {1, 2}};
+active = {1};
+activeCov = Inverse[gram[[active, active]]];
+kernel = Exp[-{t, 0}.gram.{t, 0}/2];
+variance = Integrate[t^2 kernel, {t, -Infinity, Infinity}] /
+           Integrate[kernel, {t, -Infinity, Infinity}];
+
 checks = {
   "weighted QR" -> same[basis.rr, whiten.design],
   "marginal density" -> zero[PowerExpand[integrated - score]],
@@ -77,7 +86,8 @@ checks = {
   "conditional coordinate" -> zero[PowerExpand[open - marginal[open, t] - normal[t - rate/post, 1/Sqrt[post]]]],
   "latent kernel" -> zero[PowerExpand[direct - working]],
   "lower covariance factor" -> same[lower.Transpose[lower], mat],
-  "active precision" -> same[Inverse[Transpose[lower]].Inverse[lower], Inverse[mat]]
+  "inverse transpose solve" -> same[Inverse[Transpose[lower]].Inverse[lower], Inverse[mat]],
+  "active precision" -> same[activeCov, {{variance}}]
 };
 Print[checks];
 Exit[If[AllTrue[Values[checks], TrueQ], 0, 1]]
