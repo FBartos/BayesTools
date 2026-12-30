@@ -1,6 +1,6 @@
 # Joint prior of the inclusion gates of a model.
 #
-# The gates of a compiled model are independent Bernoulli variables. A joint
+# The reference gates are independent Bernoulli variables. A joint
 # prior replaces their law through the ratio of the two, a constant for each
 # cell of configurations with the same probability. Configuration z is in
 # cell 1 + sum(stride*z). With a shared inclusion rate the cells count the
@@ -22,7 +22,7 @@
 # same quantities.
 #' Joint prior on inclusion configurations
 #'
-#' Reweights the independent gates in `bt_model()` and supplies `bt_gate_draws()`.
+#' Reweights the reference gates of `bt_regression()` and supplies `bt_gate_draws()`.
 #'
 #' @section Model and estimand of a configuration before and after the total gate:
 #' Let \eqn{Z} be the \eqn{n} term switches and \eqn{T} the total switch with probability
@@ -46,11 +46,14 @@
 #'    Pattern cells use binary strides \eqn{2^{j-1}} and size one. The total
 #'    shifts by `cells`. `mode` maximizes raw pattern probability, whereas
 #'    `configurations` counts positive effective patterns including one
-#'    state for a closed total.
+#'    state for a closed total. A pattern table allows at most 20 term
+#'    gates. Without a total its positive patterns must be connected by
+#'    single-gate changes.
 #' 3. Divide the joint probability by the independent reference including
 #'    the total. `ratio` divides again by the largest such ratio, so the
-#'    auxiliary Bernoulli success in `bt_model()` replaces the prior up to
-#'    one common constant. With no change of law the table is unnecessary.
+#'    observed Bernoulli success added by `.compile_model()` replaces the
+#'    reference prior up to one common constant. Use \eqn{P(Z_j=1)} for
+#'    a raw primitive and \eqn{P(TZ_j=1)} for its masked effect.
 #' 4. `bt_gate_draws()` draws the total and the appropriate cell with
 #'    probability proportional to mass times size. Ranking independent
 #'    uniforms selects a uniform subset of size \eqn{k} in a count cell.
@@ -73,10 +76,7 @@
 #' @param rate,total Optional common Beta law and total gate key.
 #' @param required,weight Empty-pattern restriction and log-weight function.
 #' @return A joint law with starting state and number of possible models.
-#' @name bt_gate_prior
 #' @noRd
-NULL
-
 bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FALSE, weight = NULL) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
   gates <- names(probability)
@@ -235,10 +235,7 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
 #' @param prior Joint law.
 #' @param open Matrix of zeros, ones and missing states.
 #' @return One probability per row.
-#' @name bt_gate_probability
 #' @noRd
-NULL
-
 bt_gate_probability <- function(prior, open) {
   .gate_check(prior)
   if (is.null(dim(open)) || !all(prior$gates %in% colnames(open))) {
@@ -337,9 +334,8 @@ bt_gate_probability <- function(prior, open) {
 
 # The prior of the sum of values over the open gates, given that the gates
 # 'given' are open. The offset is part of the sum unless the total is closed.
-# With more than 'nodes' sums between the smallest and the largest one, a
-# Gauss rule replaces them. It has the same expectation of polynomials of
-# degree 2*nodes - 1 in the logarithm of the sum.
+# A Gauss rule compresses excess interior sums on the log scale for
+# nonnegative support and on the original scale if any sum is negative.
 # MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
 # BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
 # same quantities.
@@ -387,10 +383,7 @@ bt_gate_probability <- function(prior, open) {
 #' @param given,offset Required open gates and open-total shift.
 #' @param nodes Maximum interior rule size.
 #' @return Support values and normalized probabilities.
-#' @name bt_gate_sum
 #' @noRd
-NULL
-
 bt_gate_sum <- function(prior, values, given = character(), offset = 0, nodes = Inf) {
   .gate_check(prior)
   if (!is.numeric(values) || !all(prior$terms %in% names(values)) || any(!is.finite(values[prior$terms])) ||
@@ -571,8 +564,10 @@ bt_gate_heredity <- function(lower, type = "strong") {
 #' predictors and take an orthonormal basis \eqn{Q_g} of the residual columns.
 #' With \eqn{Q} their concatenation the log weight is
 #' \deqn{h=\mathrm{power}\,\log\det(Q^\top Q).}
-#' An empty basis has determinant one. A joint model with dependent
-#' columns receives zero mass.
+#' An empty basis has determinant one. A term deficient after projection
+#' off the base prevents construction. If the full design needs rank
+#' checks, at most twelve gated terms are allowed and dependent
+#' combinations have log weight \eqn{-\infty} even at power zero.
 #'
 #' @section Derivation:
 #' 1. Project out the first base column, normalize columns and check
@@ -606,10 +601,7 @@ bt_gate_heredity <- function(lower, type = "strong") {
 #' @param sources,terms Predictor sets by term and gated terms in switch order.
 #' @param power,always,base Exponent, compulsory terms and common projection terms.
 #' @return A function of configuration rows returning log weights.
-#' @name bt_gate_dilution
 #' @noRd
-NULL
-
 bt_gate_dilution <- function(X, groups, sources, terms, power, always = character(), base = character()) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
   # Factors and numbers are names of terms.
