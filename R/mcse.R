@@ -1,9 +1,8 @@
 # Initial monotone positive sequence of adjacent covariance pairs. The
 # posterior variance calculation stays within each original chain and
 # never joins the final draw of one chain to the first of the next.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Long-run variance of a chain average
 #'
 #' Estimates the variance coefficient used by `bt_mean_mcse()` and `chain_mean_mcse()`.
@@ -77,9 +76,8 @@
   chain
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Monte Carlo standard error of the pooled mean
 #'
 #' Combines `.long_run_variance()` and `.between_mean_variance()` for posterior
@@ -119,10 +117,7 @@
 #' @param x Finite scores in draw order.
 #' @param chain Chain identifiers, defaulting to one chain.
 #' @return Standard error, or `NA` if any chain has fewer than two draws.
-#' @name bt_mean_mcse
 #' @noRd
-NULL
-
 bt_mean_mcse <- function(x, chain = NULL) {
   if (!is.numeric(x) || !is.null(dim(x)) || !length(x) || any(!is.finite(x))) {
     .draw_error("Supply finite numeric scores in draw order.")
@@ -142,9 +137,8 @@ bt_mean_mcse <- function(x, chain = NULL) {
 # column with missing or constant values, or with few draws per chain, has none.
 # The correction for the degrees of freedom assumes normal draws. An indicator
 # has none, as a rare state would raise its R-hat in chains that agree.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Spectral error, effective sample size and potential scale reduction
 #'
 #' Computes column diagnostics for `bt_summary()` using the definitions in coda.
@@ -160,7 +154,9 @@ bt_mean_mcse <- function(x, chain = NULL) {
 #' 1. For each chain fit an autoregression as in `spectrum0.ar()`. Its
 #'    zero-frequency variance is \eqn{L_j=\sigma_{\epsilon,j}^2/(1-\sum_l a_{jl})^2}
 #'    from the innovation variance and the squared gain at frequency zero.
-#'    A trace with zero residual SD about a line gets zero spectrum.
+#'    If `all.equal()` treats the residual SD about a fitted line as zero,
+#'    coda sets the spectrum to zero. A change of units can therefore
+#'    reduce both estimated error and ESS to zero for a varying trace.
 #' 2. Independence gives `MCMC_error` \eqn{=\sqrt{\bar L/(kn)}}. Divide
 #'    by the pooled sample SD for `MCMC_SD_error`. Equating
 #'    \eqn{s_j^2/N_j=L_j/n} gives `ESS` \eqn{=\sum_j n s_j^2/L_j}
@@ -181,7 +177,9 @@ bt_mean_mcse <- function(x, chain = NULL) {
 #'    Applying the variance of a linear combination with \eqn{a=1-1/n}
 #'    and \eqn{b=(1+1/k)/n} gives
 #'    \deqn{\widehat{\mathrm{Var}}(V)=a^2v_W+b^2v_B+2ab c_{WB}.}
-#'    Chains frozen at distinct values give infinite errors and scale ratio.
+#'    If the variance estimate is zero with positive \eqn{V}, the correction
+#'    is undefined in coda and the ratio is missing. Chains frozen at
+#'    distinct values give infinite errors and scale ratio.
 #'
 #' @section What must not change:
 #' Use the full chains without a second burn-in. These spectral errors
@@ -197,10 +195,7 @@ bt_mean_mcse <- function(x, chain = NULL) {
 #' @param chain Equal-length chain membership, defaulting to one chain.
 #' @return One row per column. Missing or constant columns and chains shorter
 #' than four give missing diagnostics. One chain has no scale ratio.
-#' @name bt_chain_stats
 #' @noRd
-NULL
-
 bt_chain_stats <- function(draws, chain = NULL) {
   if (!is.matrix(draws) || !is.numeric(draws) && !is.logical(draws)) .draw_error("Supply a numeric matrix of draws.")
   chain <- .chain_labels(chain, nrow(draws))
