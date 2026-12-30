@@ -1,5 +1,4 @@
-# Leading density asymptotic f_T(t) ~ coeff * |t|^(order - 1) at t = 0 on left
-# (0^-) and right (0^+) sides. Support bounded away from 0 yields order = Inf.
+# One-sided orders at zero. Product limits use coeff only for order one.
 # MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
 # BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
 # same quantities.
@@ -22,9 +21,11 @@
 #' 2. At a support endpoint use `.conv_end_asymp()`. For retained probability
 #'    \eqn{Z}, a Beta law with shapes \eqn{a,b} at its natural lower end
 #'    has \eqn{r=a,C=1/[Z B(a,b)]}. For gamma shape \eqn{a} and rate
-#'    \eqn{\lambda}, \eqn{C=\lambda^a/[Z\Gamma(a)]}. More generally
-#'    a factor \eqn{x^{a-1}} times a smooth positive function gives
-#'    order \eqn{a}, even if the density itself is infinite at zero.
+#'    \eqn{\lambda}, \eqn{C=\lambda^a/[Z\Gamma(a)]}. A beta-prime law
+#'    with shapes \eqn{a,b} and scale \eqn{s} has the same order \eqn{a}
+#'    and \eqn{C=1/[Zs^a B(a,b)]} since \eqn{(1+x/s)^{-a-b}\to1}.
+#'    For beta-prime \eqn{a\ne1} the helper returns infinite order at zero,
+#'    which can give a wrong product limit or reciprocal moment.
 #'
 #' @section What must not change:
 #' A side outside the support differs from a vanishing density on an

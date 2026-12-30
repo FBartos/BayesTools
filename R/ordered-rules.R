@@ -39,8 +39,10 @@
 #'    \eqn{i{k-1\choose i}=(k-i){k-1\choose i-1}}, collecting equal
 #'    powers in the two shifted sums gives
 #'    \deqn{f_k(t)=\frac{t f_{k-1}(t)+(k-t) f_{k-1}(t-1)}{k-1}.}
-#'    `B` holds shifted densities at \eqn{t=x-j+1}. `B_next` uses
-#'    neighboring columns, avoiding the alternating sum.
+#'    Initialize the shifted columns of `B` at \eqn{t=x-j+1} with
+#'    \eqn{1_{[0,1)}(t)} so each internal knot counts once. At \eqn{x=n}
+#'    the extra rightmost entry receives zero weight. The standalone
+#'    density for \eqn{n=1} includes both endpoints.
 #' 3. `.irwin_hall_nodes()` multiplies unit-panel quadrature weights by
 #'    \eqn{f_n}. `.irwin_hall_cdf()` integrates to `z`, scaling the nodes
 #'    and weights to the length of the last partial interval. The density
@@ -148,7 +150,6 @@
 #'
 #' @param n Rule order.
 #' @return Nodes `x` and integration weights `w`.
-#' @name bt_gl_rule
 #' @noRd
 NULL
 #' Shared quadrature and exact-arithmetic primitives
@@ -376,7 +377,6 @@ bt_gl_rule <- function(n) {
 #' @param compact Omit fine endpoint subdivisions.
 #' @return `u`, `w`, the two log distances `log_u` and `log_1mu`,
 #' and the absolute mass discrepancy `mass_error`.
-#' @name bt_beta_quad_nodes
 #' @noRd
 NULL
 #' @rdname bt_quadrature

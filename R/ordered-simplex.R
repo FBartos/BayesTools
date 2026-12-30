@@ -1,6 +1,4 @@
-# Exact density & tails of L = offset + M + sum_k T_k * s_k(S) where M and all
-# T_k are independent untruncated Normals, evaluated over discrete/quadrature
-# nodes (mu_k, sd_k, w_k).
+# Average conditional normal densities and tails over allocation nodes.
 # MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
 # BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
 # same quantities.
@@ -13,8 +11,10 @@
 #' a normal scalar sum give a normal contrast with mean \eqn{m(W)} and
 #' variance \eqn{v(W)>0}. Its density at \eqn{x} is
 #' \deqn{E_W[\phi((x-m(W))/\sqrt{v(W)})/\sqrt{v(W)}].}
-#' Conditioning on each node gives the weighted sum of normal densities,
-#' or of the two normal tails with the same arguments and weights.
+#'
+#' @section Derivation:
+#' Replace the expectation by the sum of conditional densities at the
+#' nodes with weights `w_k`. Average each normal tail with the same weights.
 #'
 #' @section What must not change:
 #' Use the conditional SD and the original integration weights.
@@ -98,7 +98,9 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/ordered-contrast.wl` and `tests/testthat/test-maths-t9.R`.
+#' `maths/checks/ordered-contrast.wl` checks the stick Jacobian and projected
+#' moment. `tests/testthat/test-maths-t9.R` checks the projection laws
+#' through specialized product integrals that bypass this helper.
 #'
 #' @param c_vec,alpha Increment weights and matching concentrations.
 #' @param n_gl Rule order for two values.

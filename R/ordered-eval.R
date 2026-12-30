@@ -22,10 +22,11 @@
 #' @section Derivation:
 #' 1. `.reduce_linear_component()` supplies scalar constants and active
 #'    laws. For each allocation sum point totals times their weight
-#'    vectors in `c_fixed`. Equal entries give a constant because
-#'    \eqn{\sum W_i=1}. Combine it with `fixed_w` and `fixed_x` in
-#'    `offset`. Without a random contribution return the point at
-#'    \eqn{b}. With only scalar laws use an affine law or a convolution.
+#'    vectors in `c_fixed`. Equal entries add their common value to
+#'    \eqn{b} because \eqn{\sum W_i=1}. A deterministic case compares
+#'    \eqn{b} directly with \eqn{x}, so rounding can move a decimal atom
+#'    into a tail where `.ordered_linear_partition()` aligns it to the bound.
+#'    With only scalar laws use an affine law or a convolution.
 #'    More than one active independent allocation is unsupported.
 #' 2. For independent normal totals with proportional vectors
 #'    \eqn{c_2=r c_1}, replace the pair by \eqn{T_1+rT_2}. Its mean is
@@ -44,33 +45,34 @@
 #'    weights, `.ordered_irwin_hall_product_prob()` for flat equal spacing
 #'    or `.ordered_dirichlet3_product_prob()` for three weights.
 #'    `.ordered_smooth_t_prob()` conditions on the total near an interior
-#'    zero for totals separated from zero. Exact knots use limits.
-#'    Unresolved proximity to a knot can cause a density refusal.
+#'    zero for totals separated from zero. At knots the target is a
+#'    limit, and unresolved proximity can cause a density refusal.
 #' 5. For a scalar \eqn{M=wX} and a fixed-total projection \eqn{S=c_f^\top W}
 #'    the convolution is
 #'    \deqn{f_L(x)=\int f_S(s) f_X((y-s)/w)\,\frac{ds}{|w|},\qquad P(L<x)=E[F_M(y-S)].}
 #'    `.convolve_pair()` handles an affine Beta projection. For a uniform
-#'    sum split at its knots and the reflected bounds `s_b` of the scalar.
+#'    sum the splits at knots and reflected scalar bounds can miss a
+#'    narrow interior peak of \eqn{f_X}.
 #'    If \eqn{f_X} behaves as \eqn{C d^{q-1}} in distance to a bound,
 #'    scaling gives coefficient \eqn{C/|w|^q}. In `eval_sc_panel` set
 #'    the distance in projection units to \eqn{\Delta z^{1/q}}.
 #'    The power times the Jacobian gives \eqn{C\Delta^q/(q|w|^q)}.
 #'    Tails retain the Jacobian \eqn{\Delta z^{1/q-1}/q}.
-#' 6. For three general weights, use the two sticks \eqn{u,z} of
-#'    `.ordered_dirichlet3_product_prob()`. When all projection values
-#'    are inside the scalar range use `sn_full`. Otherwise `eval_3s_one`
-#'    intersects \eqn{s=h(u)-D(u)z} with
-#'    \eqn{[y-\max M,y-\min M]}, where
+#' 6. For three weights \eqn{v_1<v_2<v_3} with concentrations \eqn{A_i},
+#'    use `sn_full` if the residual interval \eqn{[y-v_3,y-v_1]} lies
+#'    in the support of \eqn{M}, with clearance greater than `tol_in` at
+#'    singular ends. Otherwise use the sticks \eqn{u,z} of
+#'    `.ordered_dirichlet3_product_prob()` and intersect the range of
+#'    \eqn{s=h(u)-D(u)z} with \eqn{[y-\sup M,y-\inf M]}, where
 #'    \deqn{h(u)=v_3-(v_3-v_1)u,\qquad D(u)=(v_3-v_2)(1-u).}
-#'    The endpoints in \eqn{z} give `z_in_lo` and `z_in_hi`. For tails
-#'    add the excluded Beta masses to the respective sides. For density
-#'    set \eqn{z=z_{\rm lo}+\Delta z\,t} with width `dz`. A Beta endpoint
-#'    order \eqn{a} and a scalar endpoint order \eqn{q} give the combined
-#'    order \eqn{a+q-1}, counting each absent power as order one. With
-#'    these two orders `p0` and `p1` integrate against a Beta rule in
-#'    \eqn{t}, multiplying by
-#'    \deqn{\frac{\Delta z\,B(p_0,p_1)}{B(A_2,A_3)}\frac{z^{A_2-1}(1-z)^{A_3-1}f_X((y-s)/w)}{t^{p_0-1}(1-t)^{p_1-1}|w|}.}
-#'    This is `exp(lt)` before the outer reweighting.
+#'    Add excluded Beta masses to the respective tails. Map the retained
+#'    interval to \eqn{z=z_{\rm lo}+\Delta z\,t}. At each end the Beta
+#'    and scalar orders \eqn{a,q} combine to \eqn{a+q-1}, with order one
+#'    for an absent power. Let \eqn{g} be the Beta density with those two
+#'    orders and \eqn{f_Z} the original Beta density with shapes \eqn{A_2,A_3}.
+#'    For outer density ratio \eqn{R_k} (`exp(log_rw_k)`), `exp(lt)` is
+#'    \deqn{R_k\,\Delta z\,\frac{f_Z(z)}{g(t)}\frac{f_X((y-s)/w)}{|w|}.}
+#'    Sum with the inner and outer quadrature weights.
 #' 7. For the outer rule split where either endpoint of the moving
 #'    interval meets a scalar bound. At such a `vc` let \eqn{d} be
 #'    the gap in projection units. A shrinking overlap contributes
@@ -78,13 +80,12 @@
 #'    For an overlap extending away from the contact and \eqn{a+q<1},
 #'    substituting \eqn{r=d t/(1-t)} gives
 #'    \deqn{\int_0^\infty r^{a-1}(d+r)^{q-1}\,dr=d^{a+q-1}B(a,1-a-q).}
-#'    Exchange \eqn{a,q} for the other orientation. `eval_vc_small`
-#'    multiplies by the outer density, \eqn{C/|w|^q} and
-#'    \eqn{1/[D(u)^a B(A_2,A_3)]}. The gap is `d21` or `d31` times
-#'    \eqn{|u-v_c|}. Use a power substitution with order `pw`
-#'    \eqn{=a+q}. At a stick end include its own power and reweight
-#'    changed Beta shapes by the original density divided by the rule
-#'    density. At a vertex of concentration \eqn{A_j} let
+#'    Exchange \eqn{a,q} for the other orientation. Multiply by the
+#'    outer density and \eqn{C/[|w|^q D(u)^a B(A_2,A_3)]}. Since the gap
+#'    is proportional to \eqn{|u-v_c|}, the outer order is \eqn{a+q}
+#'    at an interior split. At a stick end include its own power.
+#'    For changed outer shapes \eqn{R_k} is the original density divided
+#'    by the rule density. At a vertex of concentration \eqn{A_j} let
 #'    \eqn{p=\sum_{i\ne j}A_i}. An interior collision diverges for
 #'    \eqn{p+q\le1}. An outer touch instead contributes the limit of
 #'    \deqn{\frac{C B(p,q) E[H^{-p}]}{|w|^q B(A_j,p)}d^{p+q-1},}
@@ -94,7 +95,8 @@
 #' 8. With one scalar and one random ordered total and no variable
 #'    fixed-total part, the nonnormal route averages the convolution
 #'    of \eqn{wX+sT} over Beta or uniform-sum nodes `sn`. At \eqn{s=0}
-#'    only the scalar remains.
+#'    only the scalar remains. Fixed nodes can miss a narrow overlap
+#'    or give zero when a shrinking overlap has a nonzero density limit.
 #' 9. For independent untruncated normals put \eqn{s_j=c_j^\top W}.
 #'    Conditional on the common allocation the contrast is normal with
 #'    \deqn{m(W)=m_0+c_f^\top W+\sum_j s_j\mu_j,\qquad v(W)=v_0+\sum_j s_j^2\sigma_j^2.}
@@ -102,7 +104,8 @@
 #'    only for identical rows of `C_mat`. `S_mat` projects all columns
 #'    together with two or three distinct rows. Pass `mu_k` and the square
 #'    root of `var_k` to `.ordered_normal_mixture_prob()` using the
-#'    conditional normal density and tails at each node.
+#'    conditional normal density and tails at each node. The joint rule
+#'    uses fixed nodes that can miss narrow peaks even for positive variance.
 #' 10. For one column split near the mean crossing and variance minimum
 #'    with `gauss_s_knots`. For fixed totals the numerical window extends
 #'    ten scalar SDs either side of the crossing, assigning the outside

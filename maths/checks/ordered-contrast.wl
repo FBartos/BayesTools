@@ -8,6 +8,9 @@ projection[x_, y_] := -x + y + 2 (1 - x - y);
 triangle = Integrate[joint[x, y] projection[x, y]^2, {x, 0, 1}, {y, 0, 1 - x}];
 sticks = u (1 - u)^3 (1 - z)^2 / (Beta[2, 4] Beta[1, 3]);
 moment = Integrate[sticks projection[u, (1 - u) z]^2, {u, 0, 1}, {z, 0, 1}];
+(* Integrating w_i w_j raises the corresponding Dirichlet shapes.
+   For c = {-1,1,2}, alpha.c = 5 and Sum[alpha_i c_i^2] = 15. *)
+expectedMoment = (5^2 + 15)/(6 (6 + 1));
 jacobian = Det[D[{u, (1 - u) z}, {{u, z}}]];
 
 (* L = -3 T U, T uniform on [1,2], U Beta(2,3). Differentiate the
@@ -28,7 +31,7 @@ formula = Beta[1/2, 1/2]/(3 Beta[2, 1/2] Beta[1, 1/2]);
 
 results = {
   "stick density" -> (Expand[jacobian joint[u, (1-u) z] - sticks] === 0),
-  "projected moment" -> (triangle == moment),
+  "projected moment" -> (triangle == expectedMoment && moment == expectedMoment),
   "signed density" -> ((D[below, x] /. x -> -1) == density),
   "corner limit" -> (FullSimplify[corner - formula] === 0)
 };
