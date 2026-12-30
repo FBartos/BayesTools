@@ -71,9 +71,8 @@
   if (is.null(df)) 2*log(distance) - log(tau) - log(2) else order * (log(tau) - 2*log(distance))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Moment and inverse-moment laws
 #'
 #' Supplies both nonlocal families to `prior()` and their signed Gamma
@@ -468,9 +467,8 @@
 
 # Records contain no functions or derived probability caches. Validate the
 # record at the boundary, including manual edits to a previously valid law.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Retained probability of a truncated law
 #'
 #' Provides the common normalizer for density, tails and inversion.
@@ -550,9 +548,8 @@
        log_mass = log_mass, upper_tail = upper_tail, start = start, lower = lo, upper = hi)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Scalar priors and their parameters
 #'
 #' Defines the base laws for `bt_log_density()`, `bt_cdf()`, `bt_quantile()` and
@@ -642,10 +639,7 @@
 #' @param truncation Optional bounds in physical units.
 #' @param prior_weights Positive relative weight.
 #' @return A law declaration with its effective support.
-#' @name prior
 #' @noRd
-NULL
-
 prior <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
                   prior_weights = 1) {
   key <- .law_name(distribution)
@@ -685,9 +679,8 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
 }
 
 # The Jeffreys prior of one parameter given the others
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditional Jeffreys priors
 #'
 #' Declares kernels evaluated by `bt_log_density()` and the JAGS module.
@@ -715,7 +708,9 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
 #' @section What must not change:
 #' The mean stays fixed when differentiating. These are improper kernels
 #' with no CDF, quantiles, simulation or normalized moments. The arbitrary
-#' factor must cancel for evidence comparisons.
+#' factor must cancel for evidence comparisons. At zero R returns the
+#' divergent right limit for scale and Gamma shape, while the JAGS
+#' module excludes zero from both supports.
 #'
 #' @section Decisions:
 #' None recorded
@@ -725,10 +720,7 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
 #'
 #' @param type Location, scale or Gamma shape.
 #' @return An improper scalar law.
-#' @name prior_jeffreys
 #' @noRd
-NULL
-
 prior_jeffreys <- function(type = c("location", "scale", "gamma_shape")) {
   if (missing(type)) .law_error("Name the kind of the parameter, \"location\", \"scale\" or \"gamma_shape\".")
   if (!is.character(type) || length(type) != 1L || !type %in% c("location", "scale", "gamma_shape")) {
@@ -737,17 +729,18 @@ prior_jeffreys <- function(type = c("location", "scale", "gamma_shape")) {
   prior(switch(type, location = "flat", scale = "reciprocal", gamma_shape = "gammashape"), list())
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint law of a factor term
 #'
 #' Declares coefficient coordinates for the regression design and structured draws.
 #'
 #' @section Model and estimand of a contrast of factor coefficients:
 #' In a fixed contrast basis let \eqn{b} be the coefficient vector and
-#' \eqn{w^\top b} a level contrast. Ordinary coordinates use copies of the
-#' declared scalar law. The centered multivariate Student prior has
+#' \eqn{w^\top b} a level contrast. Centered codings allow untruncated
+#' zero-centered Gaussian or joint Student laws (including Cauchy),
+#' a zero point or the improper flat kernel. Other codings use independent
+#' scalar coordinates. The joint Student prior gives
 #' \eqn{w^\top b\sim t_\nu(0,s\|w\|_2)} for nonzero \eqn{w}.
 #'
 #' @section Derivation:
@@ -777,10 +770,7 @@ prior_jeffreys <- function(type = c("location", "scale", "gamma_shape")) {
 #' @param prior_weights Relative weight.
 #' @param contrast Coding of the term.
 #' @return A contrast declaration or a joint ridge prior.
-#' @name prior_factor
 #' @noRd
-NULL
-
 prior_factor <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
                          prior_weights = 1, contrast = "meandif") {
   # A centered Student vector is conditionally isotropic Gaussian.
@@ -819,9 +809,8 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
 
 .correlation_primitive <- function(node) paste0(node, "Primitive")
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' JAGS representation of scalar laws
 #'
 #' Builds a direct or latent prior statement for the model compiler.
@@ -868,10 +857,7 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
 #' @param law Scalar declaration.
 #' @param node JAGS identifier.
 #' @return JAGS statements for the reported node.
-#' @name bt_law_jags
 #' @noRd
-NULL
-
 bt_law_jags <- function(law, node) {
   ctx <- .law_context(law)
   key <- "[[:alpha:]][[:alnum:]_.]*"
@@ -900,9 +886,8 @@ bt_law_jags <- function(law, node) {
   invisible(NULL)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Log density or log mass in physical units
 #'
 #' Scores scalar priors for model calculations and prior curves.
@@ -935,10 +920,7 @@ bt_law_jags <- function(law, node) {
 #' @param law Prior law.
 #' @param x Evaluation values.
 #' @return One log ordinate per value.
-#' @name bt_log_density
 #' @noRd
-NULL
-
 bt_log_density <- function(law, x) {
   if (inherits(law,"bt_mixture")) {
     if (any(vapply(law$laws,function(x) x$distribution=="point",logical(1)))) {
@@ -993,16 +975,16 @@ bt_log_density <- function(law, x) {
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditional cumulative probability and both tails
 #'
 #' Provides prior probabilities and the tails used to invert a mixture.
 #'
 #' @section Model and estimand of the right-continuous CDF:
-#' For a proper prior \eqn{X}, return \eqn{P(X\le x)}. The companion
-#' `.law_log_tails()` gives its log and \eqn{\log P(X>x)}.
+#' For a proper prior \eqn{X}, return \eqn{P(X\le x)}. For a single
+#' component `.law_log_tails()` gives its log and \eqn{\log P(X>x)}.
+#' Mixture comparisons combine the component log tails.
 #'
 #' @section Derivation:
 #' 1. For a point at \eqn{m}, use \eqn{1[x\ge m]}. Continuous laws give
@@ -1031,10 +1013,7 @@ bt_log_density <- function(law, x) {
 #' @param law Proper scalar law or mixture.
 #' @param x Evaluation values.
 #' @return Lower-tail probabilities.
-#' @name bt_cdf
 #' @noRd
-NULL
-
 bt_cdf <- function(law, x) {
   if (inherits(law, "bt_mixture")) return(.mixture_cdf_eval(law, x))
   .require_proper(law, "used for a probability")
@@ -1119,9 +1098,8 @@ bt_cdf <- function(law, x) {
 }
 
 # The order below which the absolute moments of a law are finite
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Existence of absolute prior moments
 #'
 #' Identifies the orders that can be used in moment calculations.
@@ -1152,10 +1130,7 @@ bt_cdf <- function(law, x) {
 #'
 #' @param law Scalar law or mixture.
 #' @return A threshold, infinity, or zero for an improper law.
-#' @name bt_tail_index
 #' @noRd
-NULL
-
 bt_tail_index <- function(law) {
   if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_tail_index, 0)))
   .law_context(law)
@@ -1166,9 +1141,8 @@ bt_tail_index <- function(law) {
   switch(law$distribution, cauchy = 1, invgamma = p$shape, betaprime = p$beta, p$df)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Inverse conditional CDF
 #'
 #' Supplies prior quantiles to `bt_rng()`, displays and proposal widths.
@@ -1202,10 +1176,7 @@ bt_tail_index <- function(law) {
 #' @param law Proper prior.
 #' @param p Requested probabilities.
 #' @return One physical quantile per probability.
-#' @name bt_quantile
 #' @noRd
-NULL
-
 bt_quantile <- function(law, p) {
   if (inherits(law,"bt_mixture")) return(.mixture_quantile(law,p))
   ctx <- .law_context(law)
@@ -1253,9 +1224,8 @@ bt_quantile <- function(law, p) {
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Independent prior draws
 #'
 #' Simulates a proper scalar law or mixture for prior calculations.
@@ -1282,10 +1252,7 @@ bt_quantile <- function(law, p) {
 #' @param law Proper prior.
 #' @param n Number of draws.
 #' @return A numeric vector of prior draws.
-#' @name bt_rng
 #' @noRd
-NULL
-
 bt_rng <- function(law, n) {
   if (!.law_scalar(n) || n < 0 || n > .Machine$integer.max || n != floor(n)) {
     .law_error("'n' must be a nonnegative integer.")
@@ -1340,9 +1307,8 @@ bt_rng <- function(law, n) {
   if (any(far)) out[far] <- log(rho[far] - m) - log1p(-rho[far])
   out
 }
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior on the physical correlation
 #'
 #' Maps a primitive prior for covariance declarations, likelihoods and bridges.
@@ -1403,22 +1369,21 @@ bt_rng <- function(law, n) {
     isTRUE(.law_registry[[law$distribution]]$direct)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Normal-equivalent proposal width
 #'
 #' Sets a starting width for a slice update at a direct scalar site.
 #'
 #' @section Model and estimand of the scale matched by quartiles:
 #' For a proper direct prior use the SD of a normal distribution with
-#' the same interquartile range. For an improper prior a matching
-#' estimand is Not stated.
+#' the same interquartile range. Improper priors have no quartiles.
+#' Their tuning rule is Not stated in the help.
 #'
 #' @section Derivation:
 #' 1. Normal symmetry gives an interquartile range of \eqn{2s\Phi^{-1}(3/4)}.
 #'    Thus `width` is \eqn{[Q(3/4)-Q(1/4)]/[2\Phi^{-1}(3/4)]}
-#'    using `bt_quantile()`. The improper case uses a starting step of one.
+#'    using `bt_quantile()`. For improper direct sites the starting step is one.
 #'
 #' @section What must not change:
 #' This width exists for a Cauchy even though its SD does not. Fixed and
@@ -1432,10 +1397,7 @@ bt_rng <- function(law, n) {
 #'
 #' @param law Prior declaration.
 #' @return A positive width or `NULL`.
-#' @name bt_sampler_scale
 #' @noRd
-NULL
-
 bt_sampler_scale <- function(law) {
   if (!inherits(law,"bt_law")) .law_error("Expected a declared prior law.")
   if (!.direct_site(law)) return(NULL)
@@ -1452,9 +1414,8 @@ bt_sampler_scale <- function(law) {
          betaprime = paste0("bt_ratio_", node), node)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Initial values of stochastic prior nodes
 #'
 #' Translates physical starts for `bt_fit()`.
@@ -1464,12 +1425,13 @@ bt_sampler_scale <- function(law) {
 #' \eqn{x}, initialize the independent stochastic source at \eqn{g^{-1}(x)}.
 #'
 #' @section Derivation:
-#' 1. Select the requested gated `branch` if present. Invert a correlation
-#'    first using `.correlation_law()`. A Beta logit node starts at
-#'    \eqn{\log[x/(1-x)]}.
-#' 2. Solve the assignments in `bt_law_jags()`. `value` is \eqn{1/x}
-#'    for inverse gamma, \eqn{1/x^2} for inverse chi and \eqn{xb/(sa)}
-#'    for beta prime. A direct node keeps \eqn{x}.
+#' 1. Exclude aliases and structured IDs. A gated `branch` needs a recorded
+#'    Beta logit or exactly one registered direct site. Undo any correlation
+#'    map first. A direct node keeps \eqn{x}, a Beta logit takes \eqn{\log[x/(1-x)]}.
+#' 2. For ungated sources invert the assignments in `bt_law_jags()`.
+#'    Use \eqn{1/x} for inverse gamma, \eqn{1/x^2} for inverse chi and
+#'    \eqn{xb/(sa)} for beta prime with shapes \eqn{a,b} and scale \eqn{s}.
+#'    Points, mixtures and signed radii have no independent scalar start here.
 #'
 #' @section What must not change:
 #' Use strict interior values. Selecting a branch initializes its source
@@ -1485,10 +1447,7 @@ bt_sampler_scale <- function(law) {
 #' @param values Named physical starts.
 #' @param branch Alternative or null for a gated start.
 #' @return Named stochastic starts.
-#' @name bt_initial
 #' @noRd
-NULL
-
 bt_initial <- function(model, values, branch = NULL) {
   if (!is.null(branch) && !identical(branch,"alternative") && !identical(branch,"null")) {
     .model_stop("Use alternative or null for a gated initial value.")
@@ -1559,9 +1518,8 @@ bt_initial <- function(model, values, branch = NULL) {
 
 # The density of a Beta variable with a small shape is unbounded, that of its
 # logit is log-concave. The distribution is in the BayesTools JAGS module.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Beta density on the logit scale
 #'
 #' Provides a primitive for `bt_model()` when an untruncated Beta shape
