@@ -8,7 +8,7 @@
 #include <rng/RNG.h>
 #include <util/nainf.h>
 
-// A likelihood whose parameters all have a linear predictor (row_families.h).
+// A row likelihood with predictors and optional scalars (row_families.h).
 // The standard normal innovations of the group effects are a part of the state.
 //   effect ~ dbtnormals(index[])
 //   eta    <- btpredict(beta[], sd, loadings[], effect[], rows[])
