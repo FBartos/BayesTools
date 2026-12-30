@@ -64,7 +64,6 @@ inline double normal_cdf(double x) { return .5*std::erfc(-x/std::sqrt(2.)); }
 //' @param c Tilt.
 //' @param rng Random generator.
 //' @return One Polya-Gamma unit.
-//' @name bt::polya::unit
 //' @noRd
 template<class RNG>
 double unit(double c, RNG& rng) {
@@ -152,7 +151,6 @@ double unit(double c, RNG& rng) {
 //' @param shape Positive shape.
 //' @param rng Random generator.
 //' @return A gamma draw at rate one.
-//' @name bt::polya::gamma
 //' @noRd
 template<class RNG>
 double gamma(double shape, RNG& rng) {
@@ -172,11 +170,8 @@ inline int terms(double b) { return b < 4. ? 7 : static_cast<int>(std::ceil(std:
 
 struct Tail { double shape, rate; };
 
-// One Gamma variable with the mean and variance of all further terms, which
-// are the mean tanh(c/2) / (2c) and variance (sinh(c) - c) / (4 c^3 cosh(c/2)^2)
-// of PG(1, c) without the first terms. The skewness of the sum is then
-// within 3e-4 of the exact one for every b and c that use it. Below one, the
-// moments at zero avoid the cancellation and are as accurate.
+// Match the gamma tail to the remaining mean and variance at absolute tilt
+// c >= 1. Below one, match at zero and tilt the fitted gamma to c.
 // See bt::polya::draw().
 inline Tail tail(double b, int terms, double c) {
   const double at = c < 1. ? 0. : c, e = std::exp(-at);
@@ -215,9 +210,10 @@ constexpr double kExact = 4.;   // shape up to which the exact sampler of whole 
 //'    Thus the conditional weight at predictor \eqn{x} has tilt \eqn{x}.
 //'    Shapes add by multiplication of transforms. For \eqn{b\le4}
 //'    draw each whole unit by `bt::polya::unit()` and retain the fraction.
-//' 2. For remaining shape \eqn{b}, `terms` sets the explicit prefix
-//'    length from the original shape. `tail` matches the remaining
-//'    moments at \eqn{u=|c|} if \eqn{|c|\ge1}, else zero. Differentiating
+//' 2. In the series branch, `terms()` uses seven terms for original
+//'    shape \eqn{b_0<4} and \eqn{\lceil(2240 b_0)^{1/5}\rceil} otherwise.
+//'    For remaining shape \eqn{b}, `tail()` matches the tail moments
+//'    at \eqn{u=|c|} if \eqn{|c|\ge1}, else zero. Differentiating
 //'    the log transform twice gives the unit mean and variance
 //'    \deqn{M=\tanh(u/2)/(2u),\qquad V=(\sinh u-u)/(4u^3\cosh^2(u/2)),}
 //'    with limits \eqn{1/4,1/24}. Subtract prefix sums of
@@ -238,8 +234,8 @@ constexpr double kExact = 4.;   // shape up to which the exact sampler of whole 
 //'
 //' @section What must not change:
 //' Retain fractional shape. Moment matching and the inverse Gaussian
-//' limit approximate the infinite series. Matching two moments does
-//' not fix skewness.
+//' limit approximate the infinite series. The skewness error depends
+//' on shape and tilt and can exceed \eqn{3\times10^{-4}}.
 //'
 //' @section Decisions:
 //' None recorded
@@ -254,7 +250,6 @@ constexpr double kExact = 4.;   // shape up to which the exact sampler of whole 
 //' @param terms Number of explicit terms in the series branch.
 //' @param rng Random generator.
 //' @return A conditional weight.
-//' @name bt::polya::draw
 //' @noRd
 template<class RNG>
 double draw(double b, double c, int terms, RNG& rng) {
