@@ -271,9 +271,8 @@ inline void solve_backward(const Plan& d, Work& w) {
 // Packed precision of gamma (lower triangle by rows), linear term, constant
 // and log determinant, for a unit residual SD. Loadings that no longer
 // have a representable factorization give an infinite constant.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Integration of the Gaussian group effects
 //'
 //' Builds the state used by `bt_gaussian_loglik()`, `quadratic()` and the
@@ -369,9 +368,8 @@ inline bool resolved(const Plan& d, const double* state) {
 
 // The likelihood of a state in the coefficients themselves,
 //   -(beta'P beta - 2 beta'h + C) / (2 sd^2).  Returns C.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Gaussian information in coefficient coordinates
 //'
 //' Supplies `bt_gaussian_conditional()` and the Gaussian sampler with
@@ -467,9 +465,8 @@ inline double log_density(const Plan& d, const double* beta, double sd, const do
                d.log_weight);
 }
 
-// Independent draw of every standard-normal innovation given the
-// coefficients and scales, in the original order of terms and groups.
-// See `bt_gaussian_effects()` for the joint draw and the order of its coordinates.
+// Joint conditional draw in term, coefficient, group order (group fastest).
+// See `bt_gaussian_effects()` and `bt_latent_gaussian()` for the two scores.
 template <class Normal>
 void draw_effects(const Plan& d, const double* beta, double sd, const double* loadings, Normal&& normal, double* out) {
   Work w;
@@ -506,9 +503,8 @@ struct Built {
   bool complete = false;
 };
 
-// Greedy minimum-degree elimination at the level of whole groups. The work
-// counts the multiplications of one evaluation. A model above 'limit' is
-// reported as incomplete without forming the fill.
+// Greedy minimum-degree elimination of whole groups. Estimate the cost of
+// factorization and solves per evaluation, stopping if it exceeds 'limit'.
 // See `bt_gaussian()` for the products, membership layout and permutation.
 inline Built build(std::size_t n, std::size_t r, std::size_t p, const double* R, const double* qy, double rss,
                    double log_weight, const double* tail, const std::vector<Term>& terms, double limit) {
