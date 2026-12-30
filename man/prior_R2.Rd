@@ -29,7 +29,8 @@ of a spline are the term \code{s(x)}, see \code{\link{bt_r2_budget}()}.}
 \item{share}{Prior for the share of a term's part of the budget that its fixed
 effect has. The remainder belongs to its random effects. A list named by term gives
 terms their own priors, and the others keep the uniform prior. The normal and Laplace
-kernels allocate a part to each of them and do not use it.}
+kernels allocate a part to each of them and do not use it. Prior densities and probabilities of
+the random-effect part need a point, beta, uniform or normal law.}
 \item{inclusion}{A probability or probability law, or a named list giving
 one per term. Use \code{NULL} to omit term inclusion settings.}
 \item{gate_action}{What happens to the share of an excluded term. With

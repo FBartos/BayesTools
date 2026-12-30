@@ -126,7 +126,7 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   program <- list(expressions = program$expressions[names(program$expressions) %in% used])
   others <- setdiff(used, c(names(program$expressions), source))
   if (!source %in% used || !all(others %in% names(model$priors))) unavailable("The quantity is not a multiple of '", source, "'.")
-  if (any(vapply(model$priors[others], inherits, NA, "structured_law"))) unavailable("The quantity depends on a joint prior of several coefficients.")
+  if (any(others %in% model$structured$ids)) unavailable("The quantity depends on a joint prior of several coefficients.")
   gate <- intersect(model$groups[[source]], names(model$gates))
   null <- model$nulls[[source]]
   if (length(gate) && !is.null(null) && !(null$distribution == "point" && null$lower == 0)) {

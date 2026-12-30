@@ -35,7 +35,7 @@ is checked at several values of \code{source}.}
 \item{scale}{a positive constant that multiplies the quantity.}
 }
 \details{
-The draws of every coordinate are stratified: the draws of its prior, of its null prior, and
+The draws of every coordinate with a prior of its own are stratified: the draws of its prior, of its null prior, and
 of each component of a mixture have one value in each of their intervals of equal probability,
 in random order, so that averages have smaller errors than those of independent draws. The
 gates and the components are independent draws. A coordinate with a closed gate comes from its

@@ -223,3 +223,17 @@ test_that("prior draws of coefficients with a joint prior keep their gates and s
   expect_true(all(sign(own[, 1]) == sign(own[, 2])))
   close(own[, 1] / rowSums(own) < .3, .3)
 })
+
+test_that("the law of a multiple refuses a joint prior on either side of a gate", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1), z = c(1, 0, 1)), scale = FALSE)
+  zero <- prior("point", list(0))
+  ridge <- prior_regularized("ridge", .1)
+  for (sides in list(list(prior("normal", list(0, 1)), ridge), list(ridge, zero))) {
+    model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0),
+                           list(intercept = zero, x = sides[[1]], z = prior("normal", list(0, 1)), tau = prior("exponential", list(1))),
+                           nulls = list(x = sides[[2]]))
+    program <- bt_program(model$priors)
+    node <- program$define("tau * abs(mu_x)")
+    expect_error(bt_program_law(model, program, node, "tau"), "joint prior", class = "BayesTools_linear_target_unavailable")
+  }
+})
