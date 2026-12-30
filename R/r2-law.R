@@ -68,11 +68,11 @@
 #' 1. `.de_rule()` maps an equally spaced grid \eqn{t} by
 #'    \eqn{u=(1+\exp[-\pi\sinh t])^{-1}}. Then
 #'    \deqn{x=l+(h-l)u,\qquad dx/dt=(h-l)\pi\cosh(t)u(1-u).}
-#'    `log_low` and `log_high` store the logs of \eqn{u} and \eqn{1-u},
-#'    preserving endpoint distances. `weight` multiplies the derivative
-#'    by `step` and \eqn{f(x)}. A full Beta uses
-#'    \eqn{x^{a-1}(1-x)^{b-1}/\mathrm B(a,b)}. Other laws retain their
-#'    own truncation normalizers. Empty intervals contribute zero.
+#'    `weight` multiplies the derivative by `step` and \eqn{f(x)}.
+#'    A full Beta uses the stored log distances to evaluate
+#'    \eqn{x^{a-1}(1-x)^{b-1}/\mathrm B(a,b)}. A truncated Beta includes
+#'    the truncation normalizer but uses rounded distances, so a node
+#'    rounded to a singular endpoint can receive infinite weight.
 #' 2. `.share_factor()` records endpoint orders. For density of order
 #'    \eqn{x^{p-1}} the omitted lower mass scales as \eqn{x^p}. Thus `.de_reach()`
 #'    targets \eqn{\pi|\sinh t|\ge40/\min(p,1)} at each end and at least
@@ -204,6 +204,8 @@
 #'    \deqn{F_{sX}(t\mid s)=F_X(t/s),\qquad f_{sX}(t\mid s)=f_X(t/s)/s.}
 #'    `owner` keeps the original threshold and `weight` multiplies
 #'    probability weights. Split at ratios to products of support ends.
+#'    For continuous \eqn{r} the outer share splits use the ends of \eqn{r}
+#'    even when \eqn{Sr/(1-r+rS)} has different ends, which can prevent convergence.
 #'    `.share_below()` adds the whole lower tail where the remaining
 #'    product cannot reach the threshold.
 #' 2. For odds \eqn{y=r/(1-r)} invert to \eqn{r=y/(1+y)}, derivative
@@ -227,6 +229,8 @@
 #'    density. `.resolve_variance_law()` halves the step from 0.4,
 #'    requiring consecutive CDFs within 0.0005 and density changes at
 #'    most 0.005 times the new density. Unresolved thresholds raise an error.
+#'    The rules can agree while missing a concentrated prior because
+#'    the integrated mass is unchecked.
 #'
 #' @section What must not change:
 #' Use the derivative of the inverse on the original scale. Keep the
@@ -353,7 +357,7 @@
   list(density = add(weight * exp(log_density)), below = below)
 }
 
-# Halve the step until two rules agree. Halving about squares the error.
+# Compare successive rules at halved step sizes.
 # See .variance_law() for the model and derivation.
 .resolve_variance_law <- function(total, shares, at, retained, realized, kernel) {
   # The factors that are integrated numerically
@@ -397,9 +401,8 @@
   list(log_density = -sqrt(2) * z - log(2) / 2 - x / 2, below = -expm1(-sqrt(2) * z))
 }
 
-# The density of a coefficient at zero. Near zero the factor with the
-# smallest order p < 1/2 dominates and the density is infinite. It is zero
-# when every order exceeds 1/2, because sqrt(v) is then nonlocal.
+# The density of a coefficient at zero depends on whether the direction
+# is a random sign or has a continuous density.
 # MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
 # BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
 # same quantities.
@@ -422,14 +425,18 @@
 #'    integrate the changed powers to obtain
 #'    \deqn{E[X^{-1/2}]=\frac{\mathrm B(a-1/2,b+\delta/2)}{\mathrm B(a,b)},}
 #'    with \eqn{\delta=1} for odds and zero for a share. `root` evaluates
-#'    constants directly and other densities by `.share_nodes()`.
+#'    constants directly. For other densities its fixed grid (step 0.05)
+#'    uses the original order \eqn{p} instead of the integrand's \eqn{p-1/2},
+#'    so it can miss lower tail mass or a narrow interior peak.
 #' 3. For a fair sign, the density at \eqn{x>0} is \eqn{x f_V(x^2)}.
 #'    Conditioning on the remaining product \eqn{D} gives a leading term
 #'    \eqn{c x^{2p-1} E[D^{-p}]} for a unique smallest finite `order` \eqn{p}.
 #'    Equal leading powers introduce a log factor by integration of
 #'    \eqn{1/s}. Hence the limit vanishes if all orders exceed one half,
 #'    diverges below one half or for tied halves, and for a unique
-#'    full Beta half is \eqn{E[D^{-1/2}]/\mathrm B(1/2,b)}.
+#'    half is \eqn{c E[D^{-1/2}]} with \eqn{c=1/\mathrm B(1/2,b)} for a full Beta.
+#'    `.conv_end_order()` assigns a beta prime starting at zero order
+#'    one instead of its first shape, so the reported limit can be wrong.
 #'
 #' @section What must not change:
 #' Do not substitute the continuous kernel height for a random sign.
@@ -524,10 +531,7 @@
 #' @param quantity,scale Requested transformation and positive multiplier.
 #' @param dimension,kernel Direction dimension and coefficient distribution.
 #' @return Continuous densities, probabilities below and above, and atom masses.
-#' @name bt_r2_probability
 #' @noRd
-NULL
-
 bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale = 1, dimension = 1L,
                               kernel = "exact", retained = NULL) {
   if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "coefficient", "r2")) {
@@ -646,10 +650,7 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
 #' @param share,retained Draws of original selected and retained fractions.
 #' @param quantity,scale Transformation and SD multiplier.
 #' @return Densities, strict probabilities, atom mass and density standard errors.
-#' @name bt_r2_average
 #' @noRd
-NULL
-
 bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", scale = 1) {
   if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "r2")) {
     .ordinate_error("Choose 'sd' or 'r2' for the quantity.")
