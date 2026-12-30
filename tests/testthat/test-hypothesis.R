@@ -95,6 +95,17 @@ test_that("a point and its negation need support only where they are compared", 
   incomplete <- source(FALSE)
   incomplete$point <- function(target, at, label) list(indicator = rep(FALSE, 20000L), event = rep(TRUE, 20000L), groups = "x")
   expect_error(bt_hypothesis("x != 0", incomplete), "prior probability", class = "BayesTools_hypothesis_unavailable")
+  # Both sides use one evaluation, with one warning.
+  calls <- 0
+  once  <- source(TRUE, TRUE)
+  once$point <- function(target, at, label) {
+    calls <<- calls + 1
+    warning("imprecise")
+    list(log_bf = 0, event = rep(TRUE, 20000L), groups = "x", method = "normal")
+  }
+  expect_length(capture_warnings(bt_hypothesis("x != 0 vs x == 0", once)), 1L)
+  expect_length(capture_warnings(bt_hypothesis("x = 0", once)), 1L)
+  expect_identical(calls, 1)
   expect_identical(bt_hypothesis("x != 0 vs x = 0", source(FALSE, TRUE))$tests[[1L]]$log_bf, Inf)
 })
 
@@ -104,6 +115,13 @@ test_that("the statement does not depend on the order of the parameters", {
   expect_equal(log_bf("x > z vs z > x"), log_bf("x > z"))
   expect_equal(log_bf("x > z & z < x"), log_bf("x > z"))
   expect_equal(log_bf(".1 * x + .3 * z > 0 vs x + 3 * z < 0"), log_bf("x + 3 * z > 0"))
+  # A parameter that cancels, also in the declared direction
+  contrast <- source$contrast
+  source <- bt_hypothesis_source(function(...) {
+    out <- contrast(...)
+    c(out, list(declared_base = out$weights, declared_scale = 1))
+  }, source$prior, source$draws, source$point, source$chain)
+  expect_equal(log_bf("x + z > x & x + z < x + .3"), log_bf("z > 0 & z < .3"))
 })
 
 test_that("one hypothesis with all draws excludes the others", {
