@@ -1,15 +1,9 @@
 # Likelihoods with a linear predictor for several of their parameters. The
 # standard normal innovations of all group effects are a part of the chain, and
 # the normalized density of every row comes from src/row_families.h, which has
-# the families in the same order. A parameter with a predictor is on the scale
-# of its link: 'log', 'logm1', the logarithm of its excess over one, or 'logit'
-# for a probability. The first parameter is the mean, with the link of the
-# family. A cumulative family has K - 1 thresholds as well, 'threshold1' and so
-# on, which increase. Their prior is that of independent thresholds of one law
-# given this order. The predictor of a Gaussian SD can also have the link
-# 'log_average': the parameter 'average' is then the SD whose square is the
-# average variance of the observations, and the predictor states the
-# differences between their logarithmic SDs only.
+# the families in the same order. Each predictor uses the link listed below.
+# 'logm1' takes the logarithm of the excess over one. For Gaussian scales
+# 'log_average' replaces 'log' when only log scale differences are modeled.
 .row_families <- list(
   gaussian                  = c(mu = "identity", sigma = "log"),
   student                   = c(mu = "identity", sigma = "log", nu = "logm1"),
@@ -31,8 +25,6 @@
 .row_counts <- c("negbinomial", "zero_inflated_poisson", "zero_inflated_negbinomial", "hurdle_poisson", "hurdle_negbinomial")
 .row_trials <- c("beta_binomial", "cloglog")
 
-# The response, the size and the constant of every row, as row_families.h has
-# them
 # Response encoding and data constants for bt_rows() and bt::rows::log_density().
 .row_response <- function(y, family, size) {
   n <- length(y)
@@ -122,10 +114,12 @@
 #' are independent with the laws in `bt::rows::log_density()`. For parameter
 #' \eqn{j} and observation \eqn{i}, the predictor is
 #' \deqn{\eta_{ij}=o_{ij}+X_{ij}\beta_j+u_j\sum_b Z_{ijb}L_{jb}z_{jb,g_b(i)},\qquad z_{jbg}\sim N(0,I).}
-#' The innovations are independent across terms, groups and predictors.
-#' The unit \eqn{u_j} is one except on the mean with `average = TRUE`,
-#' where it is `average`. The target is a record of these predictors,
-#' their links and the normalized conditional law of each observation.
+#' Innovations are independent across terms, groups and predictors.
+#' With `members` replace \eqn{z_{jb,g_b(i)}} by
+#' \eqn{\sum_g M_{ibg}z_{jbg}} using the supplied weights unchanged.
+#' The unit \eqn{u_j} is one except for Gaussian `mu` with `average`
+#' \eqn{A}, when it is \eqn{A}. Then \eqn{\sum_i w_i\sigma_i^2=A^2\sum_i w_i}
+#' for `size` weights \eqn{w_i} and sampling variance \eqn{\sigma_i^2/w_i}.
 #'
 #' @section Derivation:
 #' 1. `.join_designs()` stacks the designs on a block diagonal. In each
@@ -144,7 +138,8 @@
 #'    the mean from `offset` changes only that shift.
 #'
 #' @section What must not change:
-#' Keep the mean first and preserve each term's group assignment.
+#' Keep `mu` first. It specifies a location, mean, proportion or base
+#' count mean according to the family. Preserve all group memberships.
 #' Gaussian `size` multiplies precision. It does not replicate observations.
 #'
 #' @section Decisions:
@@ -159,12 +154,9 @@
 #' @param predictors Named designs, offsets and random terms.
 #' @param size Precision weights, trial counts or number of categories.
 #' @param max_work Work limit per predictor.
-#' @param average Whether to parameterize the weighted mean variance.
+#' @param average Whether to model the weighted root mean square of the scales.
 #' @return A likelihood record with the joint design and parameter map.
-#' @name bt_rows
 #' @noRd
-NULL
-
 bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average = FALSE) {
   if (!is.character(family) || length(family) != 1L || !family %in% names(.row_families)) {
     .model_stop(paste0("Use one 'family' out of ", paste0("'", names(.row_families), "'", collapse = ", "), "."))
@@ -217,7 +209,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
   links <- c(links, stats::setNames(rep("identity", length(thresholds)), thresholds))
   scalars <- c(if (average) "average", setdiff(names(links), names(predictors)))
   source <- ifelse(names(links) %in% names(predictors), match(names(links), names(predictors)), -match(names(links), scalars))
-  # A parameter without a predictor enters as its logarithm.
+  # Scalars other than thresholds enter as logarithms.
   own <- ifelse(names(links) %in% c(names(predictors), thresholds), links, "log")
   bt_record("bt_rows", list(data = c(response$code, n, length(links), .row_links[own], source, response$y, response$size, response$constant),
     family = family, n = n, predictors = predictors, scalars = scalars, probabilities = intersect(scalars, names(links)[links == "logit"]),
@@ -244,9 +236,9 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 #' standard normal innovations and \eqn{\theta} for all other parameters.
 #' The joint factor given \eqn{\theta} is
 #' \deqn{\varphi(z)\,C(\theta)\prod_i f_i(y_i\mid\eta_i(z),\theta).}
-#' Here \eqn{C} supplies the order normalization of random thresholds
-#' from `.threshold_orders()`. The row laws enforce the order. The
-#' replayed factor conditions on \eqn{z} and omits its density.
+#' Here \eqn{C} is the threshold factor from `.threshold_orders()`.
+#' The row laws enforce the order. Replay conditions on \eqn{z}
+#' and omits its density.
 #'
 #' @section Derivation:
 #' 1. `dbtnormals` generates `btEffect` in group-fastest order with log
@@ -262,7 +254,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 #'    passed to `bt_row_loglik()` keep the original row constants.
 #'
 #' @section What must not change:
-#' Count the innovation density once. Keep the order normalization in
+#' Count the innovation density once. Keep the threshold factor in
 #' both graphs and out of pointwise scores.
 #'
 #' @section Decisions:
@@ -337,9 +329,6 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
        terms = list(predictors = terms, family = likelihood$family, size = likelihood$size, replaced = !is.null(binding$coefficients)))
 }
 
-# The likelihood of K categories is zero unless the K - 1 thresholds increase.
-# Independent draws of one continuous law have this order with the probability
-# 1/(K - 1)!, so that the prior of ordered thresholds has the inverse factor.
 # MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
 # BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
 # same quantities.
@@ -348,7 +337,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 #' `.rows_code()` adds this log factor to the joint score.
 #'
 #' @section Model and estimand of the threshold prior:
-#' For \eqn{m=K-1} independent draws from a common continuous density
+#' For \eqn{m=K-1} independent draws from a common proper continuous density
 #' \eqn{p}, condition on \eqn{\tau_1<\cdots<\tau_m}. The target is the
 #' log multiplier of \eqn{\prod_j p(\tau_j)} inside that region.
 #'
@@ -358,8 +347,8 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 #' 2. Fixed ordered values and models without thresholds have multiplier one.
 #'
 #' @section What must not change:
-#' The factorial uses the number of thresholds. It requires identical
-#' continuous laws and distinct draws.
+#' Count distinct thresholds. The code also adds \eqn{\log(m!)} for
+#' identical improper priors, which this factor cannot normalize.
 #'
 #' @section Decisions:
 #' None recorded
@@ -369,7 +358,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 #'
 #' @param thresholds Ordered values or parameter names.
 #' @param priors Declared laws by name.
-#' @return The log normalization added on the ordered region.
+#' @return The log multiplier added on the ordered region.
 #' @noRd
 .threshold_orders <- function(thresholds, priors) {
   if (!length(thresholds)) return(0)
@@ -449,10 +438,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 #' @param likelihood Record from `bt_rows()`.
 #' @param parameters Predictor matrices and natural scalar values by draw.
 #' @return Matrix of log densities or log masses, observations by draws.
-#' @name bt_row_loglik
 #' @noRd
-NULL
-
 bt_row_loglik <- function(likelihood, parameters) {
   if (!.rows_check(likelihood)) .model_stop("Supply a bt_rows() record.")
   own <- names(likelihood$predictors)
