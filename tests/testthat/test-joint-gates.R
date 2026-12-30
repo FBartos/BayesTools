@@ -52,3 +52,63 @@ test_that("a joint gate proposal recovers Gaussian inclusion and moment identiti
   invalid$loadings <- own
   expect_error(fit(invalid), "change a proposal input")
 })
+
+test_that("a negative-direction proposal preserves active and dormant moments for two gates", {
+  # Only the proposal has selection weights. The exact target is Gaussian.
+  x <- seq(.25, 2, .25)
+  y <- c(-.22, -.38, -.30, -.48, -.40, -.14, -.28, -.35)
+  design <- bt_design(~ x, data.frame(x), scale = FALSE)
+  slab <- prior("normal", list(0, .5))
+  spike <- prior("point", list(0))
+  m <- bt_regression(design, c(
+    "w[1] <- 1", "w[2] <- .7", "loading <- .035",
+    "for (i in 1:N) {",
+    "  mu[i] <- eta[i] + loading * z",
+    "  prec[i] <- 16",
+    "  y[i] ~ dnorm(mu[i], prec[i])",
+    "}"), list(y = y),
+    priors = list(intercept = slab, x = slab, z = prior("normal", list(0, 1))),
+    nulls = list(intercept = spike, x = spike))
+  ids <- design$ids
+  sites <- lapply(m$sites, function(site) {
+    site$role <- if (is.null(site$law)) "indicator" else if (site$id == "z") "innovation" else
+      if (site$id == ids[1]) "intercept" else "coefficient"
+    site$scale <- .5
+    site
+  })
+  own <- vapply(ids, function(id) {
+    Filter(function(s) identical(s$id, id) && !is.null(s$law), sites)[[1L]]$node
+  }, "", USE.NAMES = FALSE)
+  groups <- unname(m$groups[ids])
+  plan <- list(location = list(ids = ids, group = 1:2, groups = groups, nodes = own,
+                               mean = c(0, 0), sd = c(.5, .5)),
+               innovations = "z", sizes = 1L, membership = rep(1L, 8L), loadings = "loading",
+               mean = "mu[]", precision = "prec[]", y = y, se = rep(.25, 8L), cuts = .8,
+               sign = -1, branch = "N", labels = 8L, weights = "w[]")
+  steps <- lapply(own, function(node) list(method = "GatedSlice", nodes = node))
+  program <- bt_sampler_program(m, steps, sites, joint_gates = plan)
+  fit <- bt_run(program$program, program$data, unique(c(program$monitor, own)),
+                sampler_plan = program$sampler_plan_spec, modules = "BayesTools",
+                chains = 2L, sample = 2400L, burnin = 150L, adapt = 150L, seed = 449651L)
+  draws <- do.call(rbind, lapply(fit$chains, as.matrix))
+  active <- draws[, m$gates[[groups[1]]]]
+  raw <- draws[, own[1]]
+
+  # Integrate the four equally probable masks. In each, Cov(intercept, y) = u 1'.
+  mask <- expand.grid(a = 0:1, b = 0:1)
+  moments <- vapply(1:4, function(j) {
+    u <- .25 * mask$a[j]
+    V <- diag(1 / 16, 8L) + .035^2 + u + .25 * mask$b[j] * tcrossprod(x)
+    precision <- solve(V)
+    score <- precision %*% y
+    log_mass <- -.5 * (as.numeric(determinant(V)$modulus) + sum(y * score))
+    c(log_mass, (u * sum(score))^2 + u - u^2 * sum(precision))
+  }, numeric(2))
+  target <- stats::weighted.mean(moments[2, ], exp(moments[1, ]))
+  chain <- rep(1:2, each = 2400L)
+  compare <- function(values, expected) {
+    expect_lt(abs(mean(values) - expected), 5 * bt_mean_mcse(values, chain))
+  }
+  compare(active * raw^2, target)
+  compare((1 - active) * raw, 0)
+})
