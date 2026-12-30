@@ -1,5 +1,6 @@
 # Bind only the independent primitive laws. Reading their names from the
 # model's bindings keeps user IDs separate from the internal JAGS nodes.
+# See orbit_proposal() for the model and derivation.
 bt_r2_orbit <- function(model, r2, amounts, gates = rep(NA_character_, length(amounts))) {
   fail <- function(message) .model_stop(message, "BayesTools_sampler_declaration_error")
   if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model)) {

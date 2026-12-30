@@ -6,6 +6,7 @@
 # direction (kernel "exact"), a standard Normal or a Laplace variable with
 # unit variance. All but the innermost factor are integrated on nested
 # double-exponential rules.
+# See .share_nodes() for the model and derivation.
 .de_rule <- function(step, reach) {
   t <- step * seq(-ceiling(reach[1L] / step), ceiling(reach[2L] / step))
   g <- pi * sinh(t)
@@ -16,9 +17,11 @@
 
 # How far a rule extends: to a negligible mass of a density ~ x^(order - 1)
 # at both ends, and at the lower one to the smallest threshold, exp(-span).
+# See .share_nodes() for the model and derivation.
 .de_reach <- function(order, span) asinh(pmax(40 / pmin(order, 1), c(span + 5, 0)) / pi)
 
 # A factor on (0, 1)
+# See .share_nodes() for the model and derivation.
 .share_factor <- function(law, span = 0) {
   if (.law_scalar(law)) law <- prior("point", list(law))
   .probability_law(law, "shares", scalar = FALSE)
@@ -31,6 +34,7 @@
 }
 
 # Beta(a, b) * Beta(a + b, c) = Beta(a, b + c)
+# See .share_nodes() for the model and derivation.
 .absorb_shares <- function(factors) {
   repeat {
     shapes <- lapply(factors, `[[`, "shapes")
@@ -46,6 +50,59 @@
 }
 
 # Nodes of a factor on (from, to): their logs, or log odds, and weights
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Quadrature for independent variance shares
+#'
+#' Builds probability weights for `.variance_law()` and inverse moments for `.coefficient_at_zero()`.
+#'
+#' @section Model and estimand of integration over a share:
+#' For a continuous factor \eqn{X} with normalized density \eqn{f} on a subset
+#' of the unit interval, approximate the contribution
+#' \deqn{\int_l^h H(g(x))f(x)\,dx,}
+#' where \eqn{g(x)=\log x} or \eqn{\log[x/(1-x)]}. The integration measure
+#' remains that of \eqn{X} in either case.
+#'
+#' @section Derivation:
+#' 1. `.de_rule()` maps an equally spaced grid \eqn{t} by
+#'    \eqn{u=(1+\exp[-\pi\sinh t])^{-1}}. Then
+#'    \deqn{x=l+(h-l)u,\qquad dx/dt=(h-l)\pi\cosh(t)u(1-u).}
+#'    `log_low` and `log_high` store the logs of \eqn{u} and \eqn{1-u},
+#'    preserving endpoint distances. `weight` multiplies the derivative
+#'    by `step` and \eqn{f(x)}. A full Beta uses
+#'    \eqn{x^{a-1}(1-x)^{b-1}/\mathrm B(a,b)}. Other laws retain their
+#'    own truncation normalizers. Empty intervals contribute zero.
+#' 2. `.share_factor()` records endpoint orders. For density of order
+#'    \eqn{x^{p-1}} the omitted lower mass scales as \eqn{x^p}. Thus `.de_reach()`
+#'    targets \eqn{\pi|\sinh t|\ge40/\min(p,1)} at each end and at least
+#'    `span` plus five on the lower side. This is a grid heuristic.
+#' 3. For independent full Betas with shapes \eqn{(a,b)} and \eqn{(a+b,c)},
+#'    splitting three Gamma amounts shows their product is the first
+#'    amount divided by the total, \eqn{\mathrm{Beta}(a,b+c)}.
+#'    `.absorb_shares()` matches shapes within relative \eqn{10^{-12}}.
+#' 4. Otherwise `.pair_factor()` can cache one rule for two full Betas.
+#'    For \eqn{Y=X_1X_2}, condition on \eqn{X_1=s} and change \eqn{X_2} to \eqn{y/s}:
+#'    \deqn{f_Y(y)=\int_y^1 f_1(s) f_2(y/s)\frac{ds}{s}.}
+#'    Using \eqn{s=y+(1-y)u} gives \eqn{1-y/s=(1-y)u/s} for `log_rest`.
+#'    Multiply this density by the outer quadrature weights.
+#'
+#' @section What must not change:
+#' Every integrated factor needs its own density and interval Jacobian.
+#' Use the odds only in the integrand when integrating on the original scale.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-r2-law.R`
+#' * `tests/testthat/test-maths-t3.R`
+#'
+#' @param factor,step Prepared law and grid spacing.
+#' @param from,to,width Integration limits and interval lengths.
+#' @param odds Whether to return log odds.
+#' @return Log arguments and probability weights, one row per interval.
+#' @noRd
 .share_nodes <- function(factor, step, from = factor$law$lower, to = factor$law$upper, width = to - from, odds = FALSE) {
   n <- length(from)
   if (!is.null(factor$nodes)) return(lapply(factor$nodes, function(v) matrix(v, n, length(v), byrow = TRUE)))
@@ -68,6 +125,7 @@
 
 # One rule for the product of two shares: its density at y is the integral of
 # f_1(b) f_2(y / b) / b over b in (y, 1). Both are untruncated Beta laws.
+# See .share_nodes() for the model and derivation.
 .pair_factor <- function(one, two, step) {
   order <- c(min(one$order, two$order), 1)
   reach <- .de_reach(order, one$span)
@@ -83,6 +141,7 @@
        nodes = list(log_x = rule$log_low, weight = density * exp(rule$log_weight)))
 }
 
+# See .variance_law() for the model and derivation.
 .share_below <- function(factor, at) {
   if (!is.null(factor$shapes)) return(stats::pbeta(pmin(at, 1), factor$shapes[1L], factor$shapes[2L]))
   out <- as.numeric(at >= 1)
@@ -92,6 +151,7 @@
 }
 
 # P(r / (1 - r) < exp(log_y)) and the density at this value
+# See .variance_law() for the model and derivation.
 .odds_law <- function(factor, log_y) {
   if (!is.null(factor$shapes)) {
     a <- factor$shapes[1L]
@@ -121,6 +181,70 @@
 # Laplace variable. Each step integrates one factor and replaces a threshold
 # by those of the remaining ones: 'x' holds their logs, 'jacobian' the logs
 # of their derivatives.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Density and lower tail of the variance product
+#'
+#' Integrates the positive quantities underlying `bt_r2_probability()`.
+#'
+#' @section Model and estimand of a product with a transformed total:
+#' Let \eqn{B} be the product of independent shares, independent of total
+#' \eqn{r}, retained fraction \eqn{S} (default one) and optional unit-variance
+#' kernel \eqn{U}, all mutually independent. For a positive threshold \eqn{t}
+#' compute \eqn{P(Y<t)} and \eqn{f_Y(t)} for
+#' \deqn{Y=B\,r/(1-r),\quad B\,U^2 r/(1-r),\quad\text{or}\quad B\,Sr/(1-r+rS).}
+#' In the last case \eqn{B} is a fraction within the retained budget.
+#'
+#' @section Derivation:
+#' 1. Removing a known multiplier \eqn{c} replaces \eqn{t} by \eqn{t/c} and divides
+#'    the density by \eqn{c}. Thus subtract `constant` (log multiplier)
+#'    from both log threshold `x` and log `jacobian`. `expand` repeats
+#'    this at each node \eqn{s} of `.share_nodes()` by conditioning:
+#'    \deqn{F_{sX}(t\mid s)=F_X(t/s),\qquad f_{sX}(t\mid s)=f_X(t/s)/s.}
+#'    `owner` keeps the original threshold and `weight` multiplies
+#'    probability weights. Split at ratios to products of support ends.
+#'    `.share_below()` adds the whole lower tail where the remaining
+#'    product cannot reach the threshold.
+#' 2. For odds \eqn{y=r/(1-r)} invert to \eqn{r=y/(1+y)}, derivative
+#'    \eqn{(1+y)^{-2}}. `.odds_law()` uses \eqn{F_r(r)} and \eqn{f_r(r)/(1+y)^2}.
+#'    For a full Beta this density is \eqn{r^a(1-r)^b/[y\mathrm B(a,b)]}.
+#'    Reflect the Beta for large odds to evaluate the upper tail.
+#' 3. For a realized fraction after removing \eqn{B}, invert \eqn{t<1} to
+#'    odds \eqn{t/[S(1-t)]} with derivative \eqn{1/[S(1-t)^2]}.
+#'    `rest` holds \eqn{\log(1-t)} before conditioning on \eqn{S}.
+#'    For fixed \eqn{r} the earlier constant already removed \eqn{r}.
+#'    With the resulting threshold \eqn{z}, invert instead to
+#'    \deqn{S=\frac{(1-r)z}{1-rz},\qquad \frac{dS}{dz}=\frac{1-r}{(1-rz)^2}.}
+#'    For fixed total without a retained variable, finish on the first
+#'    varying share. Values above the attainable range contribute only mass below.
+#' 4. For a symmetric continuous kernel leave \eqn{U^2} last.
+#'    Both roots at \eqn{\pm\sqrt y} contribute \eqn{1/(2\sqrt y)}, giving
+#'    \eqn{f_{U^2}(y)=f_U(\sqrt y)/\sqrt y}. `.square_law()` uses
+#'    \eqn{1-2\Phi(-\sqrt y)} for a standard normal and \eqn{1-e^{-\sqrt{2y}}}
+#'    for Laplace, whose density at the positive root is \eqn{e^{-\sqrt{2y}}/\sqrt2}.
+#' 5. Sum by `owner`, including the accumulated Jacobian only in the
+#'    density. `.resolve_variance_law()` halves the step from 0.4,
+#'    requiring consecutive CDFs within 0.0005 and density changes at
+#'    most 0.005 times the new density. Unresolved thresholds raise an error.
+#'
+#' @section What must not change:
+#' Use the derivative of the inverse on the original scale. Keep the
+#' retained fraction inside the realized ratio before taking expectations.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-r2-law.R`
+#' * `tests/testthat/test-maths-t3.R`
+#'
+#' @param total,shares Prepared total and independent factors.
+#' @param at,step Positive thresholds and quadrature spacing.
+#' @param retained,realized Optional retained fraction and realized-scale flag.
+#' @param kernel Optional squared normal or Laplace multiplier.
+#' @return Density and lower tail by threshold.
+#' @noRd
 .variance_law <- function(total, shares, at, step, retained = NULL, realized = FALSE, kernel = "exact") {
   n <- length(at)
   x <- log(at)
@@ -230,6 +354,7 @@
 }
 
 # Halve the step until two rules agree. Halving about squares the error.
+# See .variance_law() for the model and derivation.
 .resolve_variance_law <- function(total, shares, at, retained, realized, kernel) {
   # The factors that are integrated numerically
   shares_open <- Filter(function(s) !s$point, shares)
@@ -265,6 +390,7 @@
 }
 
 # The square of a kernel with unit variance at log thresholds
+# See .variance_law() for the model and derivation.
 .square_law <- function(kernel, x) {
   z <- exp(x / 2)
   if (kernel == "normal") return(list(log_density = stats::dnorm(z, log = TRUE) - x / 2, below = 1 - 2 * stats::pnorm(-z)))
@@ -274,6 +400,51 @@
 # The density of a coefficient at zero. Near zero the factor with the
 # smallest order p < 1/2 dominates and the density is infinite. It is zero
 # when every order exceeds 1/2, because sqrt(v) is then nonlocal.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Central density of a budget coefficient
+#'
+#' Computes the limiting ordinate used by `bt_r2_probability()` before rescaling.
+#'
+#' @section Model and estimand of the continuous height at zero:
+#' Let \eqn{V} be the product of independent positive factors \eqn{X_i} (the total
+#' odds and the shares). For an independent symmetric direction or kernel
+#' \eqn{U}, seek the density limit of \eqn{\sqrt V U} at zero, excluding point masses.
+#'
+#' @section Derivation:
+#' 1. For a continuous kernel the conditional height is \eqn{f_U(0)/\sqrt V}.
+#'    The normal, Laplace and spherical heights in dimension \eqn{d>1} are
+#'    \eqn{1/\sqrt{2\pi}}, \eqn{1/\sqrt2} and \eqn{1/\mathrm B(1/2,(d-1)/2)}.
+#'    Independence gives `height` times \eqn{\prod_i E[X_i^{-1/2}]}.
+#' 2. A factor with density behaving as \eqn{c x^{p-1}} at zero has finite
+#'    inverse root moment only if \eqn{p>1/2}. For full Beta shapes \eqn{a,b}
+#'    integrate the changed powers to obtain
+#'    \deqn{E[X^{-1/2}]=\frac{\mathrm B(a-1/2,b+\delta/2)}{\mathrm B(a,b)},}
+#'    with \eqn{\delta=1} for odds and zero for a share. `root` evaluates
+#'    constants directly and other densities by `.share_nodes()`.
+#' 3. For a fair sign, the density at \eqn{x>0} is \eqn{x f_V(x^2)}.
+#'    Conditioning on the remaining product \eqn{D} gives a leading term
+#'    \eqn{c x^{2p-1} E[D^{-p}]} for a unique smallest finite `order` \eqn{p}.
+#'    Equal leading powers introduce a log factor by integration of
+#'    \eqn{1/s}. Hence the limit vanishes if all orders exceed one half,
+#'    diverges below one half or for tied halves, and for a unique
+#'    full Beta half is \eqn{E[D^{-1/2}]/\mathrm B(1/2,b)}.
+#'
+#' @section What must not change:
+#' Do not substitute the continuous kernel height for a random sign.
+#' An unsupported critical constant requires a diagnostic.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-r2-law.R`
+#'
+#' @param total,shares Prepared total and factors before adding a direction.
+#' @param dimension,kernel Number of axes and coefficient kernel.
+#' @return The unscaled coefficient density limit.
+#' @noRd
 .coefficient_at_zero <- function(total, shares, dimension, kernel) {
   # E(W^(-1/2)) of each factor
   root <- function(factor, odds) {
@@ -301,6 +472,61 @@
   if (is.null(own$shapes)) .ordinate_error("The prior density at zero cannot be resolved.")
   exp(-lbeta(.5, own$shapes[2L])) * prod(as.numeric(mapply(root, factors[order > .5], odds[order > .5])))
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Induced laws of a continuous or fixed budget
+#'
+#' Transforms variance products for the mixtures in `bt_r2_law()`.
+#'
+#' @section Model and estimand of the SD, coefficient and explained fraction:
+#' For independent total \eqn{r}, product of shares \eqn{B}, retained fraction
+#' \eqn{S} (default one) and direction \eqn{U}, set \eqn{V=B r/(1-r)}.
+#' With scale \eqn{c} the respective targets are
+#' \deqn{D=c\sqrt V,\qquad X=c\sqrt V U,\qquad H=B\frac{Sr}{1-r+rS}.}
+#' Here \eqn{U} is a coordinate of a uniform unit direction in \eqn{d} dimensions
+#' or an independent standard normal or unit-variance Laplace draw.
+#' Report continuous density, both strict tail probabilities and equality mass.
+#'
+#' @section Derivation:
+#' 1. A fixed zero multiplier puts unit mass at zero. Fixed \eqn{r,S}
+#'    determine a single realized total. With all factors fixed, \eqn{D,H}
+#'    are points and a one-dimensional exact \eqn{X} has two equiprobable
+#'    signs. Evaluate their atoms separately.
+#' 2. A normalized standard normal vector gives the uniform direction.
+#'    Its first squared coordinate is one for \eqn{d=1} or the ratio of
+#'    independent chi-square components with degrees \eqn{1,d-1} to their
+#'    sum, hence \eqn{\mathrm{Beta}(1/2,(d-1)/2)} for \eqn{d>1}.
+#'    Include that factor in `shares`. For the other kernels integrate
+#'    the squared draw in `.variance_law()`.
+#' 3. For \eqn{D} use \eqn{Y=V}, for \eqn{X} use \eqn{Y=VU^2}. At \eqn{t>0} evaluate the
+#'    squared threshold \eqn{y=(t/c)^2}. The SD density is \eqn{2t f_Y(y)/c^2}
+#'    with CDF \eqn{F_Y(y)}. Splitting equally over signs gives for \eqn{t\ne0}
+#'    \deqn{f_X(t)=|t|f_Y((t/c)^2)/c^2,\qquad F_X(t)=[1+\mathrm{sign}(t)F_Y((t/c)^2)]/2.}
+#' 4. At zero use `.coefficient_at_zero()` divided by \eqn{c}, doubled for
+#'    the SD's right limit. For \eqn{H} use the realized product directly
+#'    on \eqn{(0,1)}, with zero density returned outside that open interval.
+#'
+#' @section What must not change:
+#' Equality mass belongs to neither strict tail. Use the independent
+#' within-retained share here, unlike the paired draws of `bt_r2_average()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-r2-law.R`
+#' * `tests/testthat/test-maths-t3.R`
+#'
+#' @param total,at Full fraction law and thresholds.
+#' @param shares,retained Independent part factors and retained law.
+#' @param quantity,scale Requested transformation and positive multiplier.
+#' @param dimension,kernel Direction dimension and coefficient distribution.
+#' @return Continuous densities, probabilities below and above, and atom masses.
+#' @name bt_r2_probability
+#' @noRd
+NULL
 
 bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale = 1, dimension = 1L,
                               kernel = "exact", retained = NULL) {
@@ -378,6 +604,52 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
 # so an average over draws has a small error and needs no smoothing. It
 # applies where the shares have no joint law in closed form. A fixed total
 # leaves the draws themselves, which give probabilities but no density.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Average conditional laws over paired share draws
+#'
+#' Integrates the total analytically when `bt_r2_law()` simulates dependent shares.
+#'
+#' @section Model and estimand of the law averaged over allocations:
+#' Let \eqn{(B_i,S_i)} be independent draws of paired selected and retained
+#' shares of the original allocation with \eqn{B_i\le S_i}, and \eqn{S_i=1}
+#' when absent. For an independent total \eqn{r} average the conditional
+#' laws of \eqn{c\sqrt{B_i r/(1-r)}} or \eqn{B_i r/[1-r(1-S_i)]}.
+#'
+#' @section Derivation:
+#' 1. For positive threshold \eqn{q} and positive \eqn{B}, invert the SD with
+#'    \eqn{v=(q/c)^2} or the explained fraction with \eqn{d=1-S}:
+#'    \deqn{r_D=\frac{v}{v+B},\quad r_D'=\frac{2r_D B}{q(v+B)},\qquad r_H=\frac q{B+qd},\quad r_H'=\frac B{(B+qd)^2}.}
+#' 2. Evaluate the total CDF at the inverse, capped at one. Multiply
+#'    its density by `slope` inside the range. A zero share contributes
+#'    a point at zero. With fixed total count the three sides directly,
+#'    treating differences within \eqn{10^{-12}|q|} as equality.
+#' 3. Average over all \eqn{n} draws. For conditional densities \eqn{f_i} the
+#'    estimated standard error is
+#'    \deqn{\sqrt{\frac{\sum_i(f_i-\bar f)^2}{n(n-1)}}.}
+#'    `spread` includes zeros for closed draws. The SD density limit
+#'    at zero is left missing when there are positive shares.
+#'
+#' @section What must not change:
+#' Keep selected and retained draws paired. A fixed total gives empirical
+#' probabilities without a smoothed density or density error.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-r2-law.R`
+#' * `tests/testthat/test-maths-t3.R`
+#'
+#' @param total,at Total prior and thresholds.
+#' @param share,retained Draws of original selected and retained fractions.
+#' @param quantity,scale Transformation and SD multiplier.
+#' @return Densities, strict probabilities, atom mass and density standard errors.
+#' @name bt_r2_average
+#' @noRd
+NULL
+
 bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", scale = 1) {
   if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "r2")) {
     .ordinate_error("Choose 'sd' or 'r2' for the quantity.")
