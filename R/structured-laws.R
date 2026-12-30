@@ -26,6 +26,7 @@
 }
 
 # The allocation of one ordered factor of a term with 'size' increments
+# See `prior_ordered()` for default and single-increment allocations.
 .ordered_axis_allocation <- function(law, axis, several, size, key) {
   shares <- law$allocation
   if (is.list(shares) && !identical(names(shares), "alpha")) {
@@ -40,6 +41,60 @@
   if (size == 1L) 1 else shares
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Signed totals and monotone increments
+#'
+#' `.structured_side()` binds this law to an ordered term. `.structured_plan()`
+#' and `.structured_simulation()` use the same allocation owners.
+#'
+#' @section Model and estimand of ordered effects:
+#' In each slice let \eqn{T} have the proper scalar law `total`, independently
+#' of the allocations. Each ordered axis \eqn{a} has fixed fractions or a
+#' Dirichlet vector \eqn{p_a} with positive concentrations. For a vector of
+#' length \eqn{K}, relative to its first \eqn{K-1} fractions, the density is
+#' \deqn{f(p)=\frac{\Gamma(\sum_j\alpha_j)}{\prod_j\Gamma(\alpha_j)}\prod_{j=1}^K p_j^{\alpha_j-1},\qquad p_j>0,\quad\sum_j p_j=1.}
+#' Distinct owners are independent. Matching `id` on the same axis in the
+#' same predictor shares the allocation. Given term gate \eqn{D}, the fitted
+#' increment and the effect at ordered levels \eqn{\ell} are
+#' \deqn{\beta_j=DT\prod_a p_{a,j_a},\qquad F(\ell)=DT\prod_a\sum_{j_a\le\ell_a-h}p_{a,j_a}.}
+#' Here \eqn{h=1} for cumulative coding and \eqn{h=0} for cumulative levels.
+#'
+#' @section Derivation:
+#' 1. A cumulative column of `.design_codes()` switches on at level
+#'    \eqn{j_a+h}. Summing the increments over this rectangle factors into
+#'    the displayed product. Each last-level sum is one, so the top corner
+#'    gives the gated total, even for a negative effect.
+#' 2. `.structured_side()` gives each combination of other factor columns and
+#'    multi-column numeric coordinates its own total. `own$at` indexes the
+#'    corresponding fraction. A single increment has mass one at share one.
+#'    Otherwise the default \eqn{\alpha_j=1} gives density \eqn{(K-1)!}.
+#' 3. For an open gate multiply the fixed shares into `fixed`. Any remaining
+#'    random product has support closure \eqn{[0,1]}. Thus for total endpoints
+#'    \eqn{L,U} and fixed product \eqn{c>0}, `limits` are \eqn{c[L,U]} for
+#'    fixed allocations or \eqn{c[\min(0,L),\max(0,U)]} otherwise.
+#'    A zero factor fixes the increment at zero.
+#'
+#' @section What must not change:
+#' The allocation survives a zero total. The product of axis shares generally
+#' has fewer free coordinates than a simplex over all cells.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-structured-laws.R` and `maths/checks/structured-t2.wl`.
+#'
+#' @param total Law of the signed total.
+#' @param allocation Fractions or Dirichlet concentrations, optionally by axis.
+#' @param contrast Cumulative coding convention.
+#' @param id Optional shared allocation identifiers.
+#' @param prior_weights Weight of the open branch.
+#' @return An ordered prior declaration, before binding the levels.
+#' @name prior_ordered
+#' @noRd
+NULL
 #' Ordered effects and shared shrinkage priors
 #'
 #' Bind a monotone factor or a group of regularized coefficients to a training
@@ -179,6 +234,63 @@ prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id 
             class = c("structured_law", "bt_law"))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Shared shrinkage within a coefficient group
+#'
+#' `.structured_sd()` computes the conditional scale also used by
+#' `.structured_plan()` and `.structured_bridge()`.
+#'
+#' @section Model and estimand of regularized coefficients:
+#' Given a positive group scale \eqn{\tau} (fixed or drawn from `scale`),
+#' a unit of dimension \eqn{d} has coefficients \eqn{\beta=s z}, with
+#' independent standard normal entries in \eqn{z}. Write \eqn{m} for the
+#' law's `multiplier` (initially one). The density in fitted coordinates is
+#' \deqn{p(\beta\mid s)=(2\pi s^2)^{-d/2}\exp[-\|\beta\|^2/(2s^2)].}
+#' Ridge has \eqn{s=m\tau}. Group lasso has marginal density conditional on
+#' \eqn{\tau} proportional to \eqn{\exp[-\|\beta\|/(m\tau)]}. A horseshoe
+#' uses a local half-Cauchy scale and optionally a shared Student slab.
+#'
+#' @section Derivation:
+#' 1. For lasso let `local` be \eqn{V>0} with density
+#'    \eqn{2^{-a}V^{a-1}e^{-V/2}/\Gamma(a)}, \eqn{a=(d+1)/2}.
+#'    With \eqn{s=m\tau\sqrt V} the Gaussian Jacobian leaves the power
+#'    \eqn{a-1-d/2=-1/2}. Writing \eqn{r=\|\beta\|/(m\tau)} gives
+#'    \deqn{\int_0^\infty v^{-1/2}e^{-(v+r^2/v)/2}\,dv=\sqrt{2\pi}e^{-r}.}
+#'    Hence the normalized density is
+#'    \deqn{p(\beta\mid\tau)=\frac{e^{-r}}{2^d\pi^{(d-1)/2}\Gamma((d+1)/2)(m\tau)^d}.}
+#' 2. For horseshoe `local` is \eqn{\lambda>0} with density
+#'    \eqn{2/[\pi(1+\lambda^2)]}. Set \eqn{u=\tau\lambda}.
+#'    With slab degrees of freedom \eqn{\nu} and scale \eqn{c}, the group
+#'    draws one variance \eqn{H>0} with inverse gamma density
+#'    \deqn{p(H)=b^a H^{-a-1}e^{-b/H}/\Gamma(a),\qquad a=\nu/2,\quad b=\nu c^2/2.}
+#'    Adding precisions gives \eqn{s=m(u^{-2}+H^{-1})^{-1/2}}.
+#'    Without a slab, \eqn{s=m\,u}.
+#' 3. Each treatment or indicator column combination defines a unit.
+#'    Centered factor and polynomial coordinates within it share `local`.
+#'    Conditional Gaussian normalization follows from \eqn{|d\beta/dz|=s^d}.
+#'
+#' @section What must not change:
+#' Keep the gamma rate one half, the slab on the variance scale and the
+#' multiplier outside the slab adjustment. Different units share their
+#' group's global draws.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/structured-t2.wl` and `tests/testthat/test-structured-laws.R`.
+#'
+#' @param family Ridge, lasso or horseshoe.
+#' @param scale Global SD parameter or its positive law.
+#' @param terms Group members, if specified.
+#' @param slab_scale,slab_df Optional slab scale and degrees of freedom.
+#' @param contrast Optional factor coding.
+#' @return A regularization declaration.
+#' @name prior_regularized
+#' @noRd
+NULL
 #' Shrink regression coefficients towards zero
 #'
 #' Shrink continuous slopes and factor effects with ridge, lasso or
@@ -276,6 +388,55 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
 # Coefficients of centered columns X with the prior covariance
 # g (X_S'X_S/n)^-1 of the included columns S, in units of 'sigma'. The default
 # g gives them the Zellner-Siow law, a multivariate Cauchy.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint prior for the included continuous predictors
+#'
+#' `.shared_gram()` supplies the metric for simulation, JAGS and the bridge.
+#'
+#' @section Model and estimand of the shared g prior:
+#' Condition on included indices \eqn{S}, positive \eqn{g} and residual SD
+#' unit \eqn{\sigma}. For their fitted design \eqn{X_S} with \eqn{n} rows set
+#' \deqn{X_c=(I-\mathbf1\mathbf1^\top/n)X_S,\quad G=X_c^\top X_c/n.}
+#' In residual units the active vector has law
+#' \eqn{\beta_S\sim N_d(0,s^2 G^{-1})} with \eqn{d=|S|},
+#' \eqn{s=m\sqrt g} and rescaling multiplier \eqn{m=1} by default.
+#' Other members are zero. The slope contribution uses \eqn{\sigma\beta_S}.
+#'
+#' @section Derivation:
+#' 1. `.shared_gram()` subtracts column means before the cross-product.
+#'    Taking the principal submatrix for `use` gives exactly the Gram matrix
+#'    of this model because centering acts separately on each column.
+#' 2. Write \eqn{G=R^\top R} for the upper Cholesky factorization.
+#'    `.gram_whiten()` solves \eqn{R\beta_S=sz} for standard normal \eqn{z}.
+#'    Thus \eqn{\mathrm{Cov}(\beta_S)=s^2R^{-1}R^{-\top}}. The inverse
+#'    `.gram_color()` acts on \eqn{\beta_S/s}. Its change of variables gives
+#'    \deqn{p(\beta_S\mid g,S)=\frac{|G|^{1/2}}{(2\pi s^2)^{d/2}}\exp[-\beta_S^\top G\beta_S/(2s^2)].}
+#'    In contribution units replace \eqn{s} by \eqn{\sigma s}.
+#' 3. For the default inverse gamma law \eqn{a=1/2,b=1/16}, multiply by
+#'    \eqn{b^a g^{-a-1}\exp(-b/g)/\Gamma(a)}. Substituting
+#'    \eqn{t=(b+\beta_S^\top G\beta_S/(2m^2))/g} integrates out \eqn{g}:
+#'    \deqn{p(\beta_S\mid S)=\frac{|G|^{1/2}\Gamma(a+d/2)}{(2\pi m^2 b)^{d/2}\Gamma(a)}\left[1+\frac{\beta_S^\top G\beta_S}{2m^2 b}\right]^{-a-d/2}.}
+#'    This is multivariate Cauchy with scale factor \eqn{m\sqrt{2}/4}.
+#'
+#' @section What must not change:
+#' Use the row divisor \eqn{n}. Invert after selecting the included columns.
+#' The monitored global is \eqn{\sqrt g}. Regression applies `sigma` separately.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-shared-g.R` and `tests/testthat/test-maths-t2.R`.
+#'
+#' @param g Positive fixed value or continuous prior.
+#' @param terms Terms sharing the draw.
+#' @param sigma Positive unit or residual SD parameter name.
+#' @return A shared prior declaration with a contribution multiplier.
+#' @name prior_g
+#' @noRd
+NULL
 #' A shared g prior for continuous regression terms
 #'
 #' Use one global variance factor and the centered training design to
@@ -346,6 +507,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 }
 
 # The Gram matrix of terms that share g, with divisor n
+# See `prior_g()` for centering and the row divisor.
 .shared_gram <- function(design, ids) {
   X <- .design_part(design, ids)$matrix[, ids, drop = FALSE]
   X <- sweep(X, 2L, colMeans(X))
@@ -358,7 +520,9 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 }
 
 # Rows of independent coordinates as coefficients with the precision G, and back
+# See `prior_g()` for the triangular solve.
 .gram_whiten <- function(z, G) t(backsolve(chol(G), t(z)))
+# See `prior_g()` for the inverse map.
 .gram_color <- function(x, G) x %*% t(chol(G))
 
 # The coordinates of a centered factor depend on the order of its levels. Only
@@ -367,6 +531,45 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 # the contrasts to the formula. Two levels have one coordinate, up to its sign.
 # Each coordinate of a mixture has its own component, so that a mixture of
 # normal laws depends on the basis.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Invariance of priors on centered factor coordinates
+#'
+#' `.check_basis_invariance()` screens term declarations in `bt_expand_priors()`.
+#'
+#' @section Model and estimand of basis invariance:
+#' Let \eqn{B} be a centered basis and \eqn{Q} orthogonal on its coordinates.
+#' Exchangeable level effects require the same law for \eqn{B\beta} and
+#' \eqn{BQ\beta} across these bases. A directed single binary contrast is exempt.
+#'
+#' @section Derivation:
+#' 1. In one dimension the only change is a sign. `.symmetric_law()` reflects
+#'    locations and support endpoints and compares summed mixture weights by
+#'    component key. Mirrored components can therefore balance.
+#' 2. In higher dimensions \eqn{\|Q\beta\|^2=\|\beta\|^2} and
+#'    \eqn{|\det Q|=1}. An isotropic normal, a common scale mixture, zero
+#'    point mass and constant measure are invariant. Independent copies of
+#'    a nondegenerate scalar law require a centered normal for full rotational
+#'    symmetry (Maxwell's characterization).
+#' 3. `two_levels` reduces the test to sign symmetry when all centered axes
+#'    are binary. Joint centered laws share the rotation. An ordered law
+#'    imposes an orientation.
+#'
+#' @section What must not change:
+#' Independent component choices per coordinate do not give a common scale.
+#' The test concerns laws assigned to terms, not arbitrary coordinate lists.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-structured-laws.R`.
+#'
+#' @param law Candidate coefficient law.
+#' @param two_levels Whether all centered axes are binary.
+#' @return Whether the law passes the invariance rule.
+#' @noRd
 .basis_invariant <- function(law, two_levels) {
   if (inherits(law, "structured_law")) return(law$distribution != "ordered")
   if (!is.null(law$contrast) && law$contrast %in% c("meandif", "orthonormal")) return(TRUE)
@@ -377,6 +580,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 }
 
 # A mixture is also symmetric when its components are mirror images.
+# See `.basis_invariant()` for reflection of a mixture.
 .symmetric_law <- function(law) {
   laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
   weights <- if (inherits(law, "bt_mixture")) law$probability else 1
@@ -395,6 +599,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 
 # Scalar laws are checked for the terms in 'assigned' only. In a model they can
 # also be the conditional laws of a variance budget, which has its own contrasts.
+# See `.basis_invariant()` for the term-level check.
 .check_basis_invariance <- function(design, laws, assigned = character()) {
   laws <- laws[!vapply(laws, function(law) is.null(law$contrast), logical(1)) | names(laws) %in% assigned]
   for (term in unique(design$terms[design$ids %in% names(laws)])) {
@@ -424,6 +629,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 #' @order 2
 bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stated = TRUE)
 
+# See `.structured_recipe()` for group ownership and `.basis_invariant()` for term checks.
 .expand_priors <- function(design, priors, extra = character(), expanded = FALSE, context_keys = NULL, stated = FALSE) {
   .design_check(design)
   if (!is.list(priors) || !.valid_ids(names(priors))) .structured_stop("Name each prior or group once.")
@@ -492,6 +698,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
   out
 }
 
+# See `.structured_recipe()` for the units, bounds and owners on each side.
 .structured_side <- function(design, priors, group, scale, components) {
   ids <- names(priors)
   is_group <- vapply(priors, inherits, logical(1), "structured_law")
@@ -622,6 +829,53 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
 # Alternative and null shrinkage pools are independent, even when the
 # declarations have identical hyperparameters and group names. Compile
 # each pool once, then switch the physical coefficient at its term gate.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Shared sources and inclusion gates for structured terms
+#'
+#' `.structured_plan()` compiles the joint law used by JAGS and prior draws.
+#'
+#' @section Model and estimand of structured inclusion:
+#' Given alternative and null weights \eqn{w_1,w_0>0}, the baseline term gate
+#' \eqn{D} and the vector supplied to the predictor have law
+#' \deqn{D\sim\mathrm{Bernoulli}(\pi),\quad\pi=w_1/(w_1+w_0),\qquad \beta=D\beta_1+(1-D)\beta_0.}
+#' Without a null, \eqn{D=1}. Gates are independent by default. A separate
+#' joint gate prior can supply their states. Shrinkage pools are independent
+#' across branches. Ordered and shared g terms require zero nulls.
+#'
+#' @section Derivation:
+#' 1. `.expand_priors()` assigns named terms before the default slope group.
+#'    `.structured_side()` partitions each predictor into the units of
+#'    `prior_ordered()`, `prior_regularized()` or `prior_g()`. Each distinct
+#'    owner contributes its normalized source law once to the joint product.
+#' 2. `mass` uses \eqn{\mathrm{logit}^{-1}(\log w_1-\log w_0)=\pi} once
+#'    per term. The gate contributes \eqn{\pi^D(1-\pi)^{1-D}}. `dual`
+#'    selects between two branches. Otherwise a closed gate gives zero.
+#' 3. Offset the null owners in `right` to keep their scales independent of
+#'    `left`. For shared g, the active set determines the joint Gaussian
+#'    before any coefficients are generated. For ordered terms gate the total.
+#' 4. `.structured_plan()` emits the corresponding draws and products.
+#'    `.structured_masks()` flags fixed scales and closed or fixed totals.
+#'    An open ordered increment is fixed if its bounds coincide.
+#'
+#' @section What must not change:
+#' One term has one gate. Sharing a global scale does not tie gate states.
+#' Keep location and scale owners separate.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-joint-design.R` and `tests/testthat/test-structured-laws.R`.
+#'
+#' @param design Location design.
+#' @param priors,nulls Expanded alternative and null declarations.
+#' @param group Gate identifier per coordinate.
+#' @param scale,components Optional scale and component designs.
+#' @return Units, shared sources, inclusion probabilities, bounds and atom flags,
+#' or `NULL` if no structured term is present.
+#' @noRd
 .structured_recipe <- function(design, priors, nulls, group, scale = NULL, components = NULL) {
   ids <- names(priors)
   left <- .structured_side(design, priors, group, scale, components)
@@ -682,6 +936,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
        ids = keys, atom = atom, bounds = bounds, dual = dual, scalar = sides)
 }
 
+# See `.structured_recipe()` for gates and `bt_structured_rng()` for generators.
 .structured_plan <- function(design, priors, nulls, nodes, group, scale = NULL, components = NULL) {
   recipe <- .structured_recipe(design, priors, nulls, group, scale, components)
   if (is.null(recipe)) {
@@ -848,6 +1103,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
 }
 
 # SD of the coefficients of the regularized unit i given its recorded scales
+# See `prior_regularized()` for conditional SDs given the recorded scales.
 .structured_sd <- function(unit, i, x) {
   law <- unit$law
   sd <- x[, sprintf("regularization_scale[%d]", unit$owner)]
@@ -861,6 +1117,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
 
 # A monitor's structural status does not depend on observed values.
 # This is shared by direct prior and posterior populations.
+# See `.structured_recipe()` for structural monitor masks.
 .structured_masks <- function(plan, events) {
   mask <- matrix(FALSE, nrow(events), length(plan$monitor),
                  dimnames = list(NULL, names(plan$monitor)))
@@ -878,6 +1135,55 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
 
 # Prior simulation traverses the bound units, drawing each owner once.
 # Shares are recorded even when the total happens to be zero.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint prior draws of structured terms
+#'
+#' `.structured_simulation()` also generates draws with given gates.
+#'
+#' @section Model and estimand of the structured prior population:
+#' A row samples the joint prior of the structured coordinates and their
+#' monitors from `.structured_recipe()`. Given gates and shared sources,
+#' each unit uses fresh independent innovations. The output is in fitted
+#' coordinates, before formula multipliers.
+#'
+#' @section Derivation:
+#' 1. Use supplied `gates` where present, otherwise draw from `plan$inclusion`.
+#'    Generate each group scale, slab variance and allocation once per row.
+#' 2. For Dirichlet shares draw independent \eqn{Y_j\sim\Gamma(\alpha_j,1)}
+#'    with unit rate. Put \eqn{Y_j=t p_j}, \eqn{t=\sum Y_j}. The determinant
+#'    \eqn{t^{K-1}} leaves the joint density
+#'    \deqn{\frac{t^{A-1}e^{-t}}{\Gamma(A)} f(p),\qquad A=\sum_j\alpha_j,}
+#'    with \eqn{f} from `prior_ordered()`. Divide `raw` by row sums.
+#' 3. When any shape is below one half, use the independent beta fractions
+#'    derived in `.structured_bridge()`. Each logit is the log ratio of two
+#'    independent unit-rate gamma draws with the beta shapes. For small
+#'    \eqn{a}, generate \eqn{Y=G U^{1/a}} with \eqn{G\sim\Gamma(a+1,1)}
+#'    independent of uniform \eqn{U}. Indeed, for \eqn{y>0},
+#'    \deqn{f_Y(y)=\int_y^\infty \frac{a y^{a-1}}{g^a}\frac{g^a e^{-g}}{\Gamma(a+1)}\,dg=\frac{y^{a-1}e^{-y}}{\Gamma(a)}.}
+#'    `draw_log_gamma` takes logs before the power. `rem` carries the unused
+#'    fraction. Both generators give the same allocation law.
+#' 4. Multiply totals by `.ordered_shares()`, normals by `.structured_sd()`
+#'    or transform the active normals as in `prior_g()`. Select the gated
+#'    branch, retaining `events` and source-based `atom` flags.
+#'
+#' @section What must not change:
+#' Keep shared draws aligned across units, including allocations of closed terms.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-structured-laws.R` and `tests/testthat/test-shared-g.R`.
+#'
+#' @param design Fitted predictor basis.
+#' @param priors,nulls Alternative and optional null laws.
+#' @param n Number of rows.
+#' @return A joint draw population with gate and atom masks.
+#' @name bt_structured_rng
+#' @noRd
+NULL
 #' @rdname structured-laws
 #' @order 3
 bt_structured_rng <- function(design, priors, n, nulls = list()) {
@@ -898,6 +1204,7 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
 # Joint draws of the coordinates of a structured plan and of its monitors.
 # 'groups' names the gate of each coordinate, and 'gates' has given states of
 # these gates, which are otherwise independent.
+# See `bt_structured_rng()` for the joint generator and supplied gate states.
 .structured_simulation <- function(plan, groups, n, gates = NULL) {
   labels <- c(plan$ids, names(plan$monitor))
   x <- matrix(NA_real_, n, length(labels), dimnames = list(NULL, labels))
@@ -1011,6 +1318,47 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   list(values = x, events = events, atoms = atom)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Posterior coordinates and factor cells of a structured term
+#'
+#' Extracts aligned rows for one location or scale term.
+#'
+#' @section Model and estimand of structured term draws:
+#' For each posterior row, optionally conditional on the term gate \eqn{D=1},
+#' return its coefficients, cell effects, gated totals, allocations or
+#' alternative conditional SDs. A factor cell is the term contribution per
+#' selected numeric coordinate, before applying other terms or multipliers.
+#'
+#' @section Derivation:
+#' 1. For factor levels \eqn{\ell}, multi-column indices \eqn{q} and design
+#'    positions \eqn{r_{ja}}, form the contrast and project the fitted vector:
+#'    \deqn{W_{(\ell,q),j}=\prod_{a\in F} C_a[\ell_a,r_{ja}]\prod_{a\in M}1[q_a=r_{ja}],\qquad f=W\beta.}
+#'    `axes` lists factors \eqn{F} and `wide` lists numeric axes \eqn{M}.
+#'    `bt_project()` preserves cancellation. Without factors read the coordinates.
+#' 2. Read the stored totals and random shares, repeating fixed shares for each row.
+#'    For regularized units `.structured_sd()` gives \eqn{s} from the scale
+#'    monitors. The reported alternative SD is \eqn{Ds}.
+#'
+#' @section What must not change:
+#' Condition on inclusion through the event. A closed gate leaves fractions
+#' defined even though its ordered coefficients vanish.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design-transforms.R` and `tests/testthat/test-joint-design.R`.
+#'
+#' @param fit Fitted model.
+#' @param term Fitted term key.
+#' @param quantity Coordinates, levels, total, allocation or SD.
+#' @param conditional Restrict to the open gate.
+#' @return A matrix in retained row order.
+#' @name bt_structured_draws
+#' @noRd
+NULL
 #' @rdname structured-laws
 #' @order 4
 bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels", "total", "allocation", "sd"),
@@ -1071,6 +1419,45 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
 # A complete ordered level is the stored total. Adding its constituent
 # increments in floating point can manufacture many nearby pseudo-atoms.
 # Collapse any share-independent unit before evaluating the linear map.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Point masses of ordered projections
+#'
+#' `bt_project()` calls this after selecting rows and folding aliases.
+#'
+#' @section Model and estimand of ordered projection atoms:
+#' For contrast \eqn{w^\top\beta} the target is its value and membership
+#' in a point mass, conditional on the retained row's discrete state. A
+#' contribution constant in every remaining continuous source is atomic.
+#'
+#' @section Derivation:
+#' 1. `bt_ordered_contrast()` reduces each unit. Move a constant share
+#'    coefficient from the increments in `multiplier` to the stored total.
+#' 2. For point totals with one remaining shared simplex \eqn{p}, collect
+#'    reduced weights \eqn{w_u} and gated totals \eqn{t_u} by `split`:
+#'    \deqn{\sum_u t_u w_u^\top p=c^\top p,\qquad c=\sum_u t_u w_u.}
+#'    This is constant precisely when all vertex values \eqn{c_j} agree.
+#'    Use that common value or evaluate the share sum and clear the atom flag.
+#' 3. For the other active coordinates use the linear product and require
+#'    all their masks for an atom. `.exact_dot_matrix()` evaluates atomic rows.
+#'
+#' @section What must not change:
+#' A complete set of increments contributes its stored total. A sampled zero
+#' cannot establish that a contrast is fixed.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-structured-laws.R`.
+#'
+#' @param fit Fitted model.
+#' @param weights Contrast rows.
+#' @param keep Selected draw mask.
+#' @param values,atoms Initial projections and atom flags.
+#' @return Updated values and point-mass membership.
+#' @noRd
 .structured_projection <- function(fit, weights, keep, values, atoms) {
   ordered <- Filter(function(unit) unit$law$distribution == "ordered", fit$model$structured$units)
   if (!length(ordered)) return(list(values = values, atom = atoms))
@@ -1121,6 +1508,7 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
 }
 
 # The draws of the shares of a unit's increments
+# See `prior_ordered()` for the product of indexed fractions.
 .ordered_shares <- function(unit, draws) {
   Reduce(`*`, lapply(unit$factors, function(own) {
     if (is.null(own$shares)) return(matrix(own$fixed[own$at], nrow(draws), length(own$at), byrow = TRUE))
@@ -1129,6 +1517,7 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
 }
 
 # A unit whose increments are those of one ordered factor
+# See `bt_ordered_contrast()` for the one-axis representation.
 .ordered_axis_unit <- function(unit, own) {
   unit$factors <- list(own)
   unit[c("axis", "split", "owner", "fixed", "shares", "logits")] <- NULL
@@ -1141,6 +1530,42 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
 # factors that it depends on. A factor whose shares are fixed or all have the
 # same weight drops out. Without any factor left, the contrast is a multiple of
 # the total, including at a structural zero.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Reduction of a contrast over ordered increments
+#'
+#' `.structured_projection()` and `.structured_limits()` use these reduced weights.
+#'
+#' @section Model and estimand of the allocation contrast:
+#' With gated total \eqn{t} and ordered shares \eqn{p_a} from `prior_ordered()`,
+#' express the weighted increment sum using only allocations on which it depends:
+#' \deqn{w^\top\beta=t\sum_{j_1,\ldots,j_A} w_{j_1,\ldots,j_A}\prod_a p_{a,j_a}.}
+#'
+#' @section Derivation:
+#' 1. Fill missing weights with zero. Move axis \eqn{k} to the rows of `rows`,
+#'    whose columns index all remaining combinations.
+#' 2. Each new column weight is \eqn{\sum_i p_{k,i}w_{i,j}}. If the entries
+#'    coincide, their common value follows from \eqn{\sum_i p_{k,i}=1}.
+#'    For a fixed allocation evaluate the dot product. Otherwise keep this axis.
+#' 3. Repeat after each contraction because a different axis can become constant.
+#'    A scalar result multiplies the total directly.
+#'
+#' @section What must not change:
+#' Keep the first axis fastest. Never divide by the total to recover shares.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-structured-laws.R`.
+#'
+#' @param unit Bound ordered unit.
+#' @param weights Named increment weights.
+#' @return Reduced weights, array dimensions and remaining factors.
+#' @name bt_ordered_contrast
+#' @noRd
+NULL
 #' @rdname structured-laws
 #' @order 5
 bt_ordered_contrast <- function(unit, weights) {
@@ -1175,6 +1600,45 @@ bt_ordered_contrast <- function(unit, weights) {
 
 # For any fixed totals the contrast is linear in each simplex. Its extrema
 # lie at vertices. Terms sharing a simplex must use the SAME vertex.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Support endpoints for ordered terms
+#'
+#' Computes the ordered part of each gate configuration for `bt_continuous_support()`.
+#'
+#' @section Model and estimand of ordered support bounds:
+#' Fix the gate vector. For open units with signed totals in intervals
+#' \eqn{[L_u,U_u]} and reduced allocation contrasts \eqn{h_u(p)} from
+#' `bt_ordered_contrast()`, find the infimum and supremum of
+#' \eqn{\sum_u T_u h_u(p)} over their joint support.
+#'
+#' @section Derivation:
+#' 1. At fixed finite totals the sum is affine in each distinct simplex with
+#'    all others fixed. It is a convex combination of the values at that
+#'    simplex's vertices. Repeat for every simplex to obtain joint vertices.
+#' 2. At vertex \eqn{v}, `w` is the corresponding weight of a unit. Its
+#'    lower endpoint is \eqn{\min(w L_u,w U_u)}, its upper the maximum.
+#'    Zero gives zero even at an infinite bound. Add over open units, then
+#'    minimize `lo` and maximize `hi` across vertices, taking limits for
+#'    unbounded totals.
+#' 3. `group` joins units linked by shared allocations. Disjoint groups vary
+#'    independently, so their respective endpoints add.
+#'
+#' @section What must not change:
+#' Use one common vertex per shared allocation. Separate optimization of
+#' dependent terms can widen the interval.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-structured-laws.R`.
+#'
+#' @param model Bound model.
+#' @param parts Contrast weights and open gates per configuration.
+#' @return Lower and upper bounds by configuration and the covered IDs.
+#' @noRd
 .structured_limits <- function(model, parts) {
   units <- Filter(function(unit) {
     unit$law$distribution == "ordered" && any(unit$ids %in% names(parts$weights))

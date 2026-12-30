@@ -82,6 +82,57 @@
   contrast[names(levels)]
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Factor coefficients in the declared basis
+#'
+#' `bt_design()` and the exported contrast constructors use these matrices.
+#'
+#' @section Model and estimand of factor effects:
+#' For \eqn{k} levels, let \eqn{f=C\beta} be the term's vector of effects,
+#' holding other terms apart. In an interaction the same interpretation applies
+#' to a vector of slopes per unit of the other coordinate. With centered coding
+#' \eqn{\sum_i f_i=0}, so in an additive model with an intercept the intercept
+#' is the equally weighted level mean at zero values of the other predictors.
+#'
+#' @section Derivation:
+#' 1. Independent coding takes \eqn{C=I_k}, so \eqn{\beta_i=f_i}.
+#'    Treatment drops column one, giving \eqn{f_1=0} and
+#'    \eqn{\beta_j=f_{j+1}-f_1}. A separate intercept adds to every level.
+#' 2. Cumulative levels use \eqn{C_{ij}=1[i\ge j]}.
+#'    Hence \eqn{\beta_1=f_1} and \eqn{\beta_j=f_j-f_{j-1}} thereafter.
+#'    Cumulative coding drops column one, fixing \eqn{f_1=0} and leaving
+#'    \eqn{\beta_j=f_{j+1}-f_j}. `prior_ordered()` constrains the increments.
+#' 3. Helmert column \eqn{h_j} has \eqn{-1} in rows one through \eqn{j},
+#'    \eqn{j} in the next row and zeros below. It sums to zero, is orthogonal
+#'    to later columns (constant on its support), and has squared norm
+#'    \eqn{j(j+1)}. For `diagonal` \eqn{\delta} the centered matrix is
+#'    \deqn{C_j=h_j/\sqrt{\delta j(j+1)},\quad C^\top C=I/\delta,\quad CC^\top=(I-\mathbf1\mathbf1^\top/k)/\delta.}
+#'    The last identity follows because the normalized columns span the
+#'    centered space. Thus \eqn{\beta=\delta C^\top f}, or
+#'    \deqn{\beta_j=\sqrt{\frac{\delta j}{j+1}}\left(f_{j+1}-\frac{1}{j}\sum_{i=1}^j f_i\right).}
+#' 4. Orthonormal coding uses \eqn{\delta=1}. Mean-difference coding uses
+#'    \eqn{\delta=1-1/k}, giving row norm one. For covariance
+#'    \eqn{\tau^2 I} on coefficients the level variance is
+#'    \eqn{\tau^2(1-1/k)/\delta}. Binary mean-difference coding gives
+#'    \eqn{(-1,1)^\top}, so the slope is half the level difference.
+#'
+#' @section What must not change:
+#' Preserve the level order, signs and normalization. With an intercept and
+#' full indicators the term coefficients need not be separately identified
+#' by the likelihood. Disabling contrasts gives indicators.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design.R` and `tests/testthat/test-maths-t2.R`.
+#'
+#' @param levels Ordered list of labels.
+#' @param contrast Coding for this axis.
+#' @return A numeric matrix with one row per level.
+#' @noRd
 .design_codes <- function(levels, contrast) {
 
   k <- length(levels)
@@ -101,6 +152,7 @@
   sweep(unname(stats::contr.helmert(k)), 2L, sqrt(j * (j + 1) * diagonal), "/")
 }
 
+# See `.design_codes()` for coefficient meanings and the indicator fallback.
 .factor_contrast <- function(n, contrasts, type) {
 
   if (!isTRUE(contrasts) && !isFALSE(contrasts)) {
@@ -117,6 +169,15 @@
   .design_codes(seq_len(k), type)
 }
 
+# See `.design_codes()` for unit row norms.
+contr.meandif <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "meandif")
+# See `.design_codes()` for unit column norms.
+contr.orthonormal <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "orthonormal")
+# See `.design_codes()` for the indicator basis.
+contr.independent <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "independent")
+# See `.design_codes()` for successive differences from a zero baseline.
+contr.cumulative <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "cumulative")
+# See `.design_codes()` for cumulative levels including the first increment.
 #' @rdname contr.BayesTools
 #' @order 2
 contr.meandif <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "meandif")
@@ -205,6 +266,7 @@ bt_term_label <- function(id) {
   names(design$numeric)[own & lengths(design$numeric) > 1L]
 }
 
+# See `bt_design()` for the ordering of product coordinates.
 .design_layout <- function(spec, codes, numeric, prefix, positions = NULL) {
 
   blocks <- lapply(seq_along(spec$parts), function(j) {
@@ -242,6 +304,7 @@ bt_term_label <- function(id) {
 }
 
 # The values of the predictors, with one matrix for a polynomial
+# See `.transform_bind()` for prediction from bound inputs.
 .design_inputs <- function(variables, transforms, data) {
 
   lapply(stats::setNames(nm = variables), function(v) {
@@ -249,6 +312,46 @@ bt_term_label <- function(id) {
   })
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Product columns and averages over factor levels
+#'
+#' `bt_design()` and `bt_design_at()` evaluate the same basis on any rows.
+#'
+#' @section Model and estimand of design evaluation:
+#' Conditional on training data and coefficients \eqn{b}, the linear predictor
+#' is \eqn{\eta_i=\sum_j X_{ij}b_j}. For the factors in `average` return
+#' columns whose product with \eqn{b} equals the uniform mean of \eqn{\eta_i}
+#' over their full Cartesian level grid, holding other axes fixed.
+#'
+#' @section Derivation:
+#' 1. For axis \eqn{v}, the position `rank` \eqn{r_{jv}=0} contributes one.
+#'    Otherwise `values` is the selected numeric column
+#'    \eqn{(x_{iv,r}-c_{vr})/s_{vr}} or the level entry
+#'    \eqn{C_v[\ell_{iv},r]}. Here \eqn{x} includes trained calls,
+#'    \eqn{c} is `center` and \eqn{s} is `scale`.
+#' 2. Write these entries as \eqn{a_{ijv}}. Each product contains at most one
+#'    column per axis, so finite summation over the grid separates:
+#'    \deqn{X_{ij}=\prod_{v\notin A}a_{ijv}\prod_{v\in A}\left[\frac1{k_v}\sum_{\ell=1}^{k_v}a_{ijv}(\ell)\right]-q_j.}
+#'    `out` accumulates the products. Centered contrast means are exactly zero.
+#'    Subtract the saved column `shift` \eqn{q_j} last (zero when absent).
+#'
+#' @section What must not change:
+#' Average on the linear predictor scale, with equal mass on every declared
+#' level including unobserved levels. Preserve the shift even for a zero product.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design-R.R` and `tests/testthat/test-maths-t2.R`.
+#'
+#' @param design Fitted basis or training fields.
+#' @param data Rows to evaluate.
+#' @param average Names of factors to average.
+#' @return Matrix in coefficient order.
+#' @noRd
 .design_matrix <- function(design, data, average = character()) {
 
   missing <- setdiff(design$inputs, names(data))
@@ -295,6 +398,7 @@ bt_term_label <- function(id) {
 
 # The means of the columns, which make the intercept the linear predictor at
 # these means, as in brms. The columns of splines stay as they are.
+# See `bt_design()` for centering after forming products.
 .design_shift <- function(design, weights) {
   if (!"intercept" %in% design$terms) .design_stop("Centering the columns needs an intercept in the formula.")
   splines <- names(Filter(function(transform) as.character(transform$call[[1L]])[1L] %in% c("linear", "smooth"), design$transforms))
@@ -309,6 +413,38 @@ bt_term_label <- function(id) {
 }
 
 # The mean and SD of each column, with optional frequencies of the rows
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Training means and sample standard deviations
+#'
+#' `bt_design()` uses these moments for scaling, shifts and reference grids.
+#'
+#' @section Model and estimand of frequency moments:
+#' For training values \eqn{x_{ij}} with nonnegative frequencies \eqn{w_i}
+#' (default one) and \eqn{N=\sum_i w_i}, the targets are
+#' \deqn{\bar x_j=\frac{\sum_i w_i x_{ij}}{N},\qquad s_j=\sqrt{\frac{\sum_i w_i(x_{ij}-\bar x_j)^2}{N-1}}.}
+#'
+#' @section Derivation:
+#' 1. Repeating each row an integer number of times gives these two sums.
+#'    The same formulas define fractional frequencies. `n` is the total mass.
+#' 2. `keep` excludes zero weights. For constant supported values the mean
+#'    equals that value exactly. `sds` is undefined for \eqn{N\le1}.
+#'
+#' @section What must not change:
+#' Normalizing the frequencies changes the sample variance. They do not
+#' multiply the likelihood.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-t2.R`.
+#'
+#' @param x Numeric training columns.
+#' @param weights Optional row frequencies.
+#' @return Column means and sample SDs.
+#' @noRd
 .design_moments <- function(x, weights = NULL) {
 
   columns <- stats::setNames(seq_len(ncol(x)), colnames(x))
@@ -333,6 +469,7 @@ bt_term_label <- function(id) {
 # levels of a categorical column or of factor(x), and otherwise the moments and
 # the range of the training values. 'examples' has values with every level of
 # each categorical transformation.
+# See `bt_grid()` for reference settings of transformed predictors.
 .design_references <- function(input, transforms, data, weights) {
 
   sources <- unique(unlist(lapply(transforms, `[[`, "sources"), use.names = FALSE))
@@ -369,6 +506,63 @@ bt_term_label <- function(id) {
   })
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Training basis for a regression predictor
+#'
+#' Freezes the axes used in prediction and the coefficient map `bt_basis()`.
+#'
+#' @section Model and estimand of the fitted design:
+#' For a fixed training sample and coefficient vector \eqn{b}, the model uses
+#' the linear predictor \eqn{Xb} with one column for each product specified by
+#' the formula. Its basis depends on the predictors alone. The outcome law
+#' and coefficient priors belong to the calling model.
+#'
+#' @section Derivation:
+#' 1. `.design_build()` binds transformed calls on original data and records
+#'    the levels and numeric columns. Scaled fixed logical axes in R mode use
+#'    zero and one unless requested as factors.
+#' 2. `.design_codes()` or `.r_coding()` supplies the categorical columns.
+#'    `.design_layout()` enumerates products with the first axis varying
+#'    fastest. The empty product is the intercept.
+#' 3. Given means and SDs from `.design_moments()`, use
+#'    \eqn{c=\bar x} when centering axes (zero otherwise), and \eqn{s}
+#'    equal to the sample SD when scaling (one otherwise). A transformed
+#'    mean within \eqn{10^{-14}n\max_i|x_i|} of zero for \eqn{n} rows is
+#'    treated as zero. The penalized columns of `.smooth_basis()` keep divisor one.
+#' 4. `.design_matrix()` forms products \eqn{P_{ij}}. With `center = "columns"`
+#'    use zero axis centers and `.design_shift()` to set
+#'    \deqn{X_{ij}=P_{ij}-q_j,\qquad q_j=\frac{\sum_i w_i P_{ij}}{\sum_i w_i}.}
+#'    Set \eqn{q_j=0} for the intercept and products involving `linear()` or
+#'    `smooth()`. Other centering modes use zero column shifts throughout.
+#'
+#' @section What must not change:
+#' Centering a product differs from multiplying centered axes. Keep all
+#' training choices fixed when evaluating new rows.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design.R`, `tests/testthat/test-design-R.R` and
+#' `tests/testthat/test-maths-t2.R`.
+#'
+#' @param formula One-sided predictor formula.
+#' @param data Training rows.
+#' @param prefix Coefficient prefix.
+#' @param scale Divide numeric columns by their training SDs.
+#' @param contrast Factor coding.
+#' @param formula_parsing Declared or R term coding.
+#' @param term_contrasts Optional R term overrides.
+#' @param random Whether constructing random-coefficient columns.
+#' @param weights Optional training frequencies.
+#' @param center Center axes, center columns or omit centering.
+#' @param logical_factors Force logical axes to be factors.
+#' @return A locked design with its fitted matrix and training settings.
+#' @name bt_design
+#' @noRd
+NULL
 #' Build and reuse a fixed-effect design
 #'
 #' Resolve the coding of a formula on training data. Reuse its predictor
@@ -594,6 +788,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
 }
 
 # 'numeric_logicals' are logical predictors that enter as zero and one.
+# See `bt_design()` for the training basis and order of operations.
 .design_build <- function(formula, data, prefix, scale, contrast, formula_parsing, term_contrasts, random, weights,
                           center, logical_factors, numeric_logicals = NULL) {
 
@@ -698,6 +893,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   bt_record("bt_design", fields)
 }
 
+# See `.design_matrix()` for the fitted basis and level averages.
 #' @rdname design
 #' @order 2
 bt_design_at <- function(design, newdata, average = character()) {
@@ -711,6 +907,46 @@ bt_design_at <- function(design, newdata, average = character()) {
   .design_matrix(design, newdata, average)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Reference rows for a term
+#'
+#' Provides data for `bt_design_at()` in the units of the original inputs.
+#'
+#' @section Model and estimand of the reference grid:
+#' For each input used by the term, vary a factor over its levels or a
+#' continuous predictor over \eqn{\bar x+s j} for \eqn{j=-1,0,1}.
+#' Hold other inputs at the first level or training mean. Return the Cartesian
+#' product of the settings.
+#'
+#' @section Derivation:
+#' 1. `.design_references()` records source moments from `.design_moments()`
+#'    and ranges for calls. Clamp their numeric settings to
+#'    \eqn{[\min_i x_i,\max_i x_i]} before evaluating a transformation.
+#' 2. For categorical calls, `examples` selects the first observed source
+#'    value per output label and the grid combines distinct examples.
+#'    A source used as a factor can instead have stored discrete `values`.
+#'    Unused input levels must be accepted by the bound calls.
+#' 3. `expand.grid` crosses `settings` once per input, including a shared
+#'    source only once. An intercept-only formula gives one empty row.
+#'
+#' @section What must not change:
+#' A mean of transformed values need not equal the transform of the mean.
+#' These are evaluation points, with no probability weights.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design-transforms.R` and `tests/testthat/test-design.R`.
+#'
+#' @param design Fitted design.
+#' @param term Exact term label.
+#' @return A data frame of reference settings.
+#' @name bt_grid
+#' @noRd
+NULL
 #' @rdname design
 #' @order 3
 bt_grid <- function(design, term) {
@@ -751,6 +987,7 @@ bt_grid <- function(design, term) {
 # Translate one standardized coordinate into a raw variable and a constant.
 # The constant multiplies the remaining axes of the product. A complete
 # independent factor spans a missing direction by its sum of level indicators.
+# See `bt_basis()` for representation of lower products in declared coding.
 .design_shift_rows <- function(design, target, keys, id) {
 
   lower <- match(paste(target, collapse = ","), keys)
@@ -777,6 +1014,53 @@ bt_grid <- function(design, term) {
   candidates[[1L]]
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Coefficients in original predictor units
+#'
+#' Used by `bt_original_design()` and coefficient summaries.
+#'
+#' @section Model and estimand of the coefficient map:
+#' Given the fitted design \eqn{X} and its uncentered, unscaled counterpart
+#' \eqn{X_0}, find \eqn{M} such that \eqn{Xb=X_0Mb} for every coefficient
+#' vector and every admissible predictor row. Include a derived constant in
+#' \eqn{X_0} if needed. The map acts on the outputs of trained calls.
+#'
+#' @section Derivation:
+#' 1. For a product with numeric axes \eqn{A} and factor product \eqn{F},
+#'    distribute the constants in each centered coordinate:
+#'    \deqn{F\prod_{v\in A}\frac{x_v-c_v}{s_v}=\frac{F}{\prod_{v\in A}s_v}\sum_{B\subseteq A}\prod_{v\in B}x_v\prod_{v\in A\setminus B}(-c_v).}
+#'    Start `map` at the identity. For each axis divide its active rows
+#'    by `scale` and subtract `center` times each divided row from its lower
+#'    product. Later axes act on these updated rows. Thus a two-way slope
+#'    contributes \eqn{c_1c_2 b_{12}/(s_1s_2)} to the intercept.
+#' 2. `.design_shift_rows()` finds that lower product by its positions.
+#'    A missing factor can supply one by summing all indicators or using
+#'    the first cumulative-levels column. For R coding `.r_shift()` supplies
+#'    expansion weights. A missing constant can use the `induced` row.
+#'    Other unresolved shifts require `bt_original_design()`.
+#' 3. For column shift \eqn{q} the predictor loses the constant
+#'    \eqn{q^\top b}. With fitted intercept selector \eqn{e_0},
+#'    `.design_unshift()` replaces \eqn{M} by \eqn{M-(Me_0)q^\top}.
+#'    A joint record applies each part's map in its own diagonal block.
+#'
+#' @section What must not change:
+#' Preserve the predictor off the training support. A derived intercept
+#' is determined by fitted coefficients. This deterministic map changes
+#' no density and applies no model-specific multiplier.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design.R` and `tests/testthat/test-maths-t2.R`.
+#'
+#' @param design Fitted predictor basis.
+#' @return Matrix mapping fitted coefficients to coefficients in original units.
+#' @name bt_basis
+#' @noRd
+NULL
 #' @rdname design
 #' @order 4
 bt_basis <- function(design) {
@@ -829,6 +1113,7 @@ bt_basis <- function(design) {
 
 # The map of the coefficients of columns with 'shift' subtracted, given that of
 # the coefficients of the columns without it
+# See `bt_basis()` for the intercept correction after column centering.
 .design_unshift <- function(design, map) {
   if (is.null(design$shift)) return(map)
   map - tcrossprod(map[, which(design$terms == "intercept")], design$shift)
@@ -836,6 +1121,35 @@ bt_basis <- function(design) {
 
 # The declared coding keeps the contrasts of a term when a lower-order term is
 # omitted, which fixes a coefficient of the reference level at zero.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Reference effects fixed by missing terms
+#'
+#' Identifies restrictions imposed by declared treatment coding.
+#'
+#' @section Model and estimand of omitted reference coefficients:
+#' If a term multiplies a product \eqn{P} by treatment columns of \eqn{g}
+#' and the term for \eqn{P} is absent, its reference coefficient is zero.
+#' Indeed, \eqn{P\sum_{j>1}\beta_j1[g=j]} vanishes at level one.
+#' The function checks for the lower term by deleting the factor from the
+#' axis set. R coding handles these omissions by promotion.
+#'
+#' @section What must not change:
+#' The restriction concerns a term coefficient. Other terms can contribute
+#' to the predictor at the same level.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design.R`.
+#'
+#' @param design Fitted predictor basis.
+#' @return A table of affected terms, factors, references and omissions.
+#' @name bt_reference_zero
+#' @noRd
+NULL
 #' @rdname design
 #' @order 6
 bt_reference_zero <- function(design) {
@@ -862,6 +1176,46 @@ bt_reference_zero <- function(design) {
 # Centering an interaction shifts the coefficients of its lower-order terms.
 # The design in original units has columns for those that the formula omits, so
 # that the map keeps the linear predictor. The fitted model is unchanged.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Completion of the original predictor basis
+#'
+#' Extends `bt_basis()` when centering induces missing products.
+#'
+#' @section Model and estimand of the completed design:
+#' Given fitted columns \eqn{X}, return original-unit columns \eqn{X_0}
+#' and a possibly rectangular map \eqn{B} with \eqn{X_0 B=X} for all rows.
+#' The model still has only the original fitted coordinates.
+#'
+#' @section Derivation:
+#' 1. Use `bt_basis()` directly when it needs no extra rows. Otherwise,
+#'    deleting each centered axis in turn from all current `parts` produces
+#'    all subsets in the product expansion, including the empty intercept.
+#' 2. Rebuild the centered `source` on these terms. Write \eqn{E} for the
+#'    representation of the old products in the completed basis. Match
+#'    `keys` in declared coding. In R coding an added margin can change a
+#'    contrast, so `.r_shift()` supplies each column of `express`.
+#' 3. For completed coefficient map \eqn{M_*}, compose \eqn{B=M_* E}
+#'    and apply any column correction from `.design_unshift()`. Rebuild
+#'    without outer centering or scaling and check the training identity.
+#'
+#' @section What must not change:
+#' Preserve the trained transformations, levels and coefficient order.
+#' Completion introduces no new parameters or priors.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design.R` and `tests/testthat/test-maths-t2.R`.
+#'
+#' @param design Fitted design.
+#' @param data Its training rows.
+#' @return The original-unit design and coefficient map.
+#' @name bt_original_design
+#' @noRd
+NULL
 #' @rdname design
 #' @order 5
 bt_original_design <- function(design, data) {

@@ -12,6 +12,7 @@
 .transform_smooths <- c("linear", "smooth")
 
 # The formula with both parts of every s()
+# See `.smooth_basis()` for the two additive parts of a smooth.
 #' @rdname design
 #' @order 8
 bt_expand_smooths <- function(formula) {
@@ -31,6 +32,7 @@ bt_expand_smooths <- function(formula) {
 }
 
 # The bound call of one part. 'visit' binds an argument, see .transform_bind().
+# See `.smooth_basis()` for the fitted basis stored in each call.
 .smooth_bind <- function(node, label, visit, evaluate, orthogonal, weights) {
   inner <- if (length(node) == 2L) node[[2L]]
   if (!is.call(inner) || !identical(inner[[1L]], quote(s))) .transform_stop(label, "Use ", node[[1L]], "() of s(), as in ", node[[1L]], "(s(x)).")
@@ -54,6 +56,61 @@ bt_expand_smooths <- function(formula) {
 
 .smooth_names <- function(count) paste0("x", seq_len(count))
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Penalized and unpenalized spline coordinates
+#'
+#' `.smooth_bind()` stores one constrained spline basis per call for
+#' `.smooth_part()` to evaluate at training or prediction rows.
+#'
+#' @section Model and estimand of a penalized smooth:
+#' For a single penalty \eqn{S} and constrained spline basis \eqn{B},
+#' write the fitted function as an unpenalized part plus a deviation.
+#' The target is a representation of \eqn{B\theta} whose penalty
+#' \eqn{\theta^\top S\theta} equals \eqn{u^\top u} on the deviation
+#' coefficients. In declared mode the deviation is also orthogonal to the
+#' constant and the unpenalized columns under the training frequencies.
+#' In R mode keep the mixed-model columns of mgcv. With a ridge prior of
+#' SD \eqn{\tau} the \eqn{r} penalized coefficients have density
+#' \deqn{p(u\mid\tau)=(2\pi\tau^2)^{-r/2}\exp[-u^\top u/(2\tau^2)].}
+#'
+#' @section Derivation:
+#' 1. `smoothCon()` absorbs the constraints and diagonalizes the penalty.
+#'    In the coordinates supplied by `smooth2random()`, `.smooth_columns()`
+#'    applies `rotation` and column `scale` to `PredictMat()`. Call their
+#'    combined map \eqn{T}. Scaling positive penalty directions by their
+#'    inverse square roots gives
+#'    \deqn{T^\top S T=\mathrm{diag}(1[\mathrm{penalized}]),\qquad BT\gamma=L\alpha+Zu.}
+#'    `penalized` selects \eqn{Z}. The other columns \eqn{L} span the null
+#'    space in function values. An absent rotation or scale acts as identity.
+#' 2. In declared mode put \eqn{A=[\mathbf1,L]} and
+#'    \eqn{W=\mathrm{diag}(w_i)} with unit weights by default. `root` applies
+#'    \eqn{W^{1/2}} to both matrices. QR least squares computes `projection`
+#'    \eqn{P} from
+#'    \deqn{P=\arg\min_H\|W^{1/2}(Z-AH)\|_F^2,\qquad A^\top W(Z-AP)=0.}
+#' 3. Return \eqn{Z_*=Z-AP}. When the full unpenalized block is present,
+#'    \eqn{Aa+Zu=A(a+Pu)+Z_*u}, so the penalty and span are preserved.
+#'    For new rows use \eqn{Z_{\rm new}-A_{\rm new}P}. R mode uses \eqn{P=0}.
+#'
+#' @section What must not change:
+#' Keep the penalty scale on the deviation. A separate prior on the
+#' unpenalized coefficients need not be invariant to the shift \eqn{Pu}.
+#' Do not recompute the projection from prediction rows.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design-smooths.R` and `tests/testthat/test-maths-t2.R`.
+#'
+#' @param values Numeric training predictors.
+#' @param settings Constant basis settings.
+#' @param label Written term.
+#' @param orthogonal Remove the training projection.
+#' @param weights Optional row frequencies.
+#' @return The constrained smooth, coordinate map, penalty flags and optional projection.
+#' @noRd
 .smooth_basis <- function(values, settings, label, orthogonal, weights) {
   if (!all(vapply(values, function(x) is.numeric(x) && is.null(dim(x)), NA))) .transform_stop(label, "s() needs numeric predictors.")
   names <- .smooth_names(length(values))
@@ -72,6 +129,7 @@ bt_expand_smooths <- function(formula) {
   basis
 }
 
+# See `.smooth_basis()` for the transformation of the prediction matrix.
 .smooth_columns <- function(basis, values) {
   X <- mgcv::PredictMat(basis$smooth, as.data.frame(stats::setNames(values, .smooth_names(length(values)))))
   if (!is.null(basis$rotation)) X <- X %*% basis$rotation
@@ -79,6 +137,7 @@ bt_expand_smooths <- function(formula) {
   X
 }
 
+# See `.smooth_basis()` for selection and projection of the two parts.
 .smooth_part <- function(basis, part, ...) {
   X <- .smooth_columns(basis, list(...))
   linear <- X[, !basis$penalized, drop = FALSE]
