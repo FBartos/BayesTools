@@ -163,7 +163,7 @@ test_that("the prior of a share knows its limit at zero and its atoms", {
   expect_identical(law(half, c(.5, 1))(0)$density, NA_real_)
   expect_equal(law(half, c(2, 1))(0)$density, 4 / 3 * stats::dnorm(0) * 2, tolerance = .01)
   # Shares that round to one are no constant multiples.
-  expect_identical(attr(law(prior("uniform", list(.5, 2)), c(.05, .05)), "breaks"), 0)
+  expect_identical(attr(law(prior("uniform", list(.5, 2)), c(.05, .05)), "support"), c(0, Inf))
   expect_equal(law(half, c(1, 1), list(tau = prior("point", list(0), prior_weights = .5)))(0)$atom, .5, tolerance = .01)
   expect_error(law(half, c(1, 1), list(tau = prior("point", list(.5), prior_weights = .5))), "null of zero", class = "BayesTools_linear_target_unavailable")
   # A multiple can be zero without a gate, and its constant values move the bounds.
@@ -175,7 +175,7 @@ test_that("the prior of a share knows its limit at zero and its atoms", {
                     list(y = 1), program$priors)
   product <- bt_with_seed(1, bt_program_law(model, program, node, "tau"))
   expect_equal(unlist(product(0)[1:4]), c(density = 0, below = 0, above = .5, atom = .5), tolerance = .02)
-  expect_identical(attr(product, "breaks"), c(0, 3, 6))
+  expect_identical(attr(product, "support"), c(3, 6))
   # Shares of open terms that all round to zero
   program <- bt_program()
   program$primitive("tau", half)

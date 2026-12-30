@@ -190,5 +190,5 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
     }, numeric(5))
     c(list(density = parts[1L, ], below = parts[2L, ], above = parts[3L, ], atom = parts[4L, ], error = parts[5L, ]),
       if (varies) list(draws = n))
-  }, breaks = unique(c(0, outer(still, Filter(is.finite, c(law$lower, law$upper))))))
+  }, support = if (constant && length(still)) c(min(still) * law$lower, max(still) * law$upper) else c(0, Inf))
 }

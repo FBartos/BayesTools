@@ -124,13 +124,9 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
       .model_stop("A point-null density comparison requires an atom-free contrast. Resolve its inclusion first.",
                   "BayesTools_linear_target_unavailable")
     }
-    bandwidth <- stats::bw.nrd0(x)
-    if (!is.finite(bandwidth) || bandwidth <= 0 || !is.finite(stats::sd(x)) || stats::sd(x) == 0) {
-      .model_stop("Constant draws cannot estimate a continuous density.")
-    }
-    # Both densities are averages over the same window, see bt_density_ratio().
-    prior <- sum(law$probability * stats::dnorm(threshold, law$mean, sqrt(law$sd^2 + bandwidth^2)))
-    posterior <- bt_reflect_kde(x, threshold, bw = bandwidth)
+    if (!isTRUE(stats::sd(x) > 0)) .model_stop("Constant draws cannot estimate a continuous density.")
+    prior <- sum(law$probability * stats::dnorm(threshold, law$mean, law$sd))
+    posterior <- exp(bt_draws_log_density(x, threshold))
     if (min(prior, posterior) <= 0) .model_stop("Insufficient density at the requested null.")
     log_bf <- log(prior) - log(posterior)
   } else {

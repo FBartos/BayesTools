@@ -1107,7 +1107,7 @@ test_that("priors of effects do not depend on the units and have moving points",
   expect_equal(unlist(bt_effect_probability(model, stats::setNames(c(1, 1, -3), design$ids), 0, conditional = FALSE)),
                c(density = stats::dnorm(0) / 2, below = .25, above = .25, atom = .5))
   # The bounds of a constant and of a bounded slope at those of the multiplier
-  expect_equal(sort(attr(bt_effect_probability(model, stats::setNames(1, design$ids[2]), 1), "breaks")), c(.3, .9))
+  expect_equal(attr(bt_effect_probability(model, stats::setNames(1, design$ids[2]), 1), "support"), c(.3, .9))
 })
 
 test_that("ordered effects in units of a parameter have their atoms", {

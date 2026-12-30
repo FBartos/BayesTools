@@ -542,11 +542,6 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (all(table$probability[leaves] == 0)) .r2_unavailable(paste(table$label[leaves], collapse = ", "), " is excluded from the model.")
   leaves <- leaves[!table$empty[leaves]]
   law <- model$priors[[budget$total]]
-  # A bound of the total is one of the quantity.
-  breaks <- unique(c(0, law$lower, law$upper))
-  if (quantity != "r2") breaks <- scale * sqrt(breaks[breaks < 1] / (1 - breaks[breaks < 1]))
-  if (quantity == "coefficient") breaks <- unique(c(-breaks, breaks))
-  marked <- function(law) structure(law, breaks = breaks)
   # Only the shares of included parts are simulated, not the probability of zero
   # or that of the whole range.
   simulated <- function(law, n) function(at) {
@@ -563,6 +558,12 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   realized <- quantity == "r2" && !budget$redistribute
   unit <- unique(table$unit[leaves])
   whole <- all(which(table$probability > 0) %in% leaves)
+  # The ends of the total are those of the whole. A share can be close to zero.
+  same <- whole && !length(shares) && (budget$redistribute || all(table$probability[leaves] == 1))
+  support <- c(if (same) law$lower else 0, law$upper)
+  if (quantity != "r2") support <- scale * sqrt(support / (1 - support))
+  if (quantity == "coefficient") support <- c(-1, 1) * if (kernel == "exact") support[2L] else Inf
+  marked <- function(law) structure(law, support = support)
   # Units that are selected in full add their concentrations.
   several <- length(unit) > 1L && !whole
   if (several && !all(which(table$unit %in% unit & !table$empty) %in% leaves)) .r2_unavailable("Select one term or the whole budget.")
