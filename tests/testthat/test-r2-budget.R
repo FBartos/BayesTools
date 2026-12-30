@@ -337,6 +337,10 @@ test_that("a budget refuses what it cannot represent", {
   expect_error(law(quantity = "coefficient", weights = c(w = 1)), "no common share", class = none)
   expect_error(law(c(1L, 3L)), "one term or the whole", class = none)
   expect_equal(bt_gate_mean(prior("beta", list(2, 6))), .25, tolerance = 1e-6)
+  truncated <- prior("beta", list(2, 6), list(.1, .4))
+  density <- function(p) stats::dbeta(p, 2, 6)
+  expect_equal(bt_gate_mean(truncated), stats::integrate(function(p) p * density(p), .1, .4, rel.tol = 1e-10)$value /
+                 stats::integrate(density, .1, .4, rel.tol = 1e-10)$value, tolerance = 1e-9)
   expect_error(bt_gate_mean(2), class = "BayesTools_invalid_law")
 })
 

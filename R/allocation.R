@@ -3,7 +3,7 @@
 # block has one owner. Gates apply after the split of their node.
 .allocation_stop <- function(...) .model_stop(paste0(...), "BayesTools_allocation_error")
 
-.allocation_weights <- function(law, labels) {
+bt_allocation_weights <- function(law, labels) {
   if (is.null(law)) return(rep(1, length(labels)))
   if (inherits(law, "bt_dirichlet")) law <- law$parameters$alpha
   if (!is.numeric(law) || !length(law) || any(!is.finite(law) | law <= 0)) {
@@ -18,30 +18,85 @@
   law
 }
 
-bt_variance_allocation <- function(program, allocations, blocks, root) {
+# The tree of the declarations: every split in the order of its visit, with its
+# checked children, concentrations and inclusion probabilities. A child has the
+# index of the split that divides it further, or is a block.
+bt_allocation_tree <- function(allocations, blocks) {
   if (inherits(allocations, "bt_allocation")) allocations <- list(allocations)
   if (!is.list(allocations) || !length(allocations) || !all(vapply(allocations, inherits, NA, "bt_allocation"))) {
     .allocation_stop("Use random_variance_allocation() to declare a split.")
   }
   names(allocations) <- vapply(allocations, function(d) d$name, "")
   if (anyDuplicated(names(allocations))) .allocation_stop("Each allocation needs a unique name.")
-  if (!inherits(program, "bt_program") || !is.function(root)) .allocation_stop("Supply a program and the function of the root SDs.")
   if (!is.list(blocks) || !.valid_ids(names(blocks)) || !all(vapply(blocks, function(x) is.character(x) && length(x) && !anyNA(x), NA))) {
     .allocation_stop("Name every block and give the labels of its SDs.")
   }
+  splits <- list()
+  owned <- character()
+  visit <- function(node, parent = 0L) {
+    if (node$name %in% vapply(splits, function(x) x$node$name, "")) .allocation_stop("Cycle in variance allocations.")
+    terms <- if (is.null(node$terms)) names(blocks) else node$terms
+    if (!is.character(terms) || !length(terms) || anyNA(terms) || anyDuplicated(terms)) {
+      .allocation_stop("Use distinct named allocation children.")
+    }
+    children <- if (is.null(names(terms))) terms else names(terms)
+    within <- node$target == "sd_component"
+    if (within) {
+      if (length(terms) != 1L || !terms[[1L]] %in% names(blocks) || !is.null(node$inclusion) || node$gate_action != "remove") {
+        .allocation_stop("An SD-component split needs a single ungated block.")
+      }
+      children <- unique(blocks[[terms[[1L]]]])
+      if (length(children) < 2L) .allocation_stop("An SD-component split needs at least two SDs.")
+    }
+    if (anyNA(children) || any(!nzchar(children)) || anyDuplicated(children)) .allocation_stop("Name each allocation child once.")
+    inclusion <- node$inclusion
+    if (!is.null(inclusion) && (!is.list(inclusion) || !length(inclusion) || is.null(names(inclusion)) ||
+                                anyDuplicated(names(inclusion)) || !all(names(inclusion) %in% children))) {
+      .allocation_stop("Name inclusion by the allocation's component labels.")
+    }
+    probability <- vapply(inclusion, bt_gate_mean, 0)
+    if (any(!(probability > 0 & probability < 1))) .allocation_stop("Use a gate strictly between zero and one.")
+    k <- length(splits) + 1L
+    splits[[k]] <<- list(node = node, parent = parent, terms = unname(terms), children = children, within = within,
+                         weights = bt_allocation_weights(node$weights, children), inclusion = probability,
+                         multiplier = if (node$scale == "mean_variance") length(children) else 1,
+                         split = integer(length(children)))
+    own <- function(key) {
+      if (key %in% owned) .allocation_stop("The SD of ", key, " has multiple owners.")
+      owned <<- c(owned, key)
+    }
+    if (within) return(own(terms[[1L]]))
+    for (i in seq_along(terms)) {
+      nested <- Filter(function(d) identical(d$parent$name, node$name) && identical(d$parent$component, children[i]), allocations)
+      if (length(nested) > 1L) .allocation_stop("One consumer per allocation component is required.")
+      if (length(nested)) {
+        splits[[k]]$split[i] <<- length(splits) + 1L
+        visit(nested[[1L]], k)
+      } else {
+        key <- terms[[i]]
+        if (!key %in% names(blocks)) .allocation_stop("Unknown allocation block ", key, ".")
+        if (length(unique(blocks[[key]])) > 1L) .allocation_stop("Use an sd_component split to allocate ", key, ".")
+        own(key)
+      }
+    }
+  }
+  for (node in Filter(function(d) is.null(d$parent), allocations)) visit(node)
+  if (length(splits) != length(allocations)) .allocation_stop("Unresolved parent or cycle in variance allocations.")
+  splits
+}
+
+bt_variance_allocation <- function(program, allocations, blocks, root) {
+  if (!inherits(program, "bt_program") || !is.function(root)) .allocation_stop("Supply a program and the function of the root SDs.")
+  tree <- bt_allocation_tree(allocations, blocks)
   owned <- list()
-  visited <- character()
   # The coordinates follow those of earlier declarations of the program.
   taken <- grep("^alloc[0-9]+(sd|part|gate)", names(program$priors), value = TRUE)
   taken <- max(0L, as.integer(sub("^alloc([0-9]+).*$", "\\1", taken)))
-  bind <- function(key, sources, path) {
-    if (!is.null(owned[[key]])) .allocation_stop("The SD of ", key, " has multiple owners.")
-    owned[[key]] <<- list(sources = sources, path = path)
-  }
-  walk <- function(node, parent = NULL, path = character()) {
-    if (node$name %in% visited) .allocation_stop("Cycle in variance allocations.")
-    visited <<- c(visited, node$name)
-    prefix <- paste0("alloc", taken + length(visited))
+  walk <- function(k, parent = NULL, path = character()) {
+    split <- tree[[k]]
+    node <- split$node
+    children <- split$children
+    prefix <- paste0("alloc", taken + k)
     if (is.null(parent)) {
       parent <- root(node, paste0(prefix, "sd"))
       named <- function(x) {
@@ -58,46 +113,24 @@ bt_variance_allocation <- function(program, allocations, blocks, root) {
       path <- as.character(parent$path)
       parent$path <- NULL
     }
-    terms <- if (is.null(node$terms)) names(blocks) else node$terms
-    if (!is.character(terms) || !length(terms) || anyNA(terms) || anyDuplicated(terms)) {
-      .allocation_stop("Use distinct named allocation children.")
-    }
-    children <- if (is.null(names(terms))) terms else names(terms)
-    within <- node$target == "sd_component"
-    if (within) {
-      if (length(terms) != 1L || !terms[[1L]] %in% names(blocks) || !is.null(node$inclusion) || node$gate_action != "remove") {
-        .allocation_stop("An SD-component split needs a single ungated block.")
-      }
-      axes <- blocks[[terms[[1L]]]]
-      children <- unique(axes)
-      if (length(children) < 2L) .allocation_stop("An SD-component split needs at least two SDs.")
-    }
-    if (anyNA(children) || any(!nzchar(children)) || anyDuplicated(children)) .allocation_stop("Name each allocation child once.")
-    inclusion <- node$inclusion
-    if (!is.null(inclusion) && (!is.list(inclusion) || !length(inclusion) || is.null(names(inclusion)) ||
-                                anyDuplicated(names(inclusion)) || !all(names(inclusion) %in% children))) {
-      .allocation_stop("Name inclusion by the allocation's component labels.")
-    }
-    if (length(children) == 1L && (!length(inclusion) || !is.null(node$weights))) {
+    if (length(children) == 1L && (!length(split$inclusion) || !is.null(node$weights))) {
       .allocation_stop("A one-component allocation needs a gate and no simplex.")
     }
-    fractions <- program$partition(children, .allocation_weights(node$weights, children), paste0(prefix, "part"))
+    fractions <- program$partition(children, split$weights, paste0(prefix, "part"))
     display <- if (is.null(node$component_names)) children else node$component_names
     if (!is.character(display) || length(display) != length(children) || anyNA(display) || anyDuplicated(display) ||
         length(node$display_name) != 1L || !is.character(node$display_name)) .allocation_stop("Check the allocation's public labels.")
     gates <- stats::setNames(rep("", length(children)), children)
-    for (id in names(inclusion)) {
+    for (id in names(split$inclusion)) {
       i <- match(id, children)
-      probability <- bt_gate_mean(inclusion[[id]])
-      if (!(probability > 0 && probability < 1)) .allocation_stop("Use a gate strictly between zero and one.")
       label <- paste(c(node$display_name, display[i])[nzchar(c(node$display_name, display[i]))], collapse = ": ")
       if (!nzchar(label)) .allocation_stop("An allocation gate needs a public name.")
       gates[id] <- label
-      indicator <- program$primitive(paste0(prefix, "gate", i), prior("point", list(1)), probability, label)
+      indicator <- program$primitive(paste0(prefix, "gate", i), prior("point", list(1)), split$inclusion[[id]], label)
       fractions[id] <- program$define(paste(fractions[id], "*", indicator))
     }
     denominator <- "1"
-    if (length(inclusion) && node$gate_action == "redistribute") {
+    if (length(split$inclusion) && node$gate_action == "redistribute") {
       # The sum can be tiny. Count the open components to find an empty model.
       denominator <- paste(fractions, collapse = " + ")
       if (all(nzchar(gates))) {
@@ -105,32 +138,27 @@ bt_variance_allocation <- function(program, allocations, blocks, root) {
       }
       denominator <- program$define(denominator)
     }
-    multiplier <- if (node$scale == "mean_variance") length(children) else 1L
     parts <- lapply(fractions, function(weight) {
-      share <- sprintf("sqrt(%d * %s / %s)", multiplier, weight, denominator)
+      share <- sprintf("sqrt(%d * %s / %s)", split$multiplier, weight, denominator)
       part <- parent
       part$node <- program$define(paste(parent$node, "*", share))
       if (!is.null(parent$relative)) part$relative <- program$define(paste(parent$relative, "*", share))
       part
     })
-    if (within) return(bind(terms[[1L]], unname(parts[axes]), path))
-    for (i in seq_along(terms)) {
+    if (split$within) {
+      key <- split$terms
+      owned[[key]] <<- list(sources = unname(parts[blocks[[key]]]), path = path)
+      return()
+    }
+    for (i in seq_along(children)) {
       child <- children[i]
-      key <- terms[[i]]
       next_path <- if (nzchar(gates[[child]])) c(path, gates[[child]]) else path
-      nested <- Filter(function(d) identical(d$parent$name, node$name) && identical(d$parent$component, child), allocations)
-      if (length(nested) > 1L) .allocation_stop("One consumer per allocation component is required.")
-      if (length(nested)) {
-        walk(nested[[1L]], parts[[child]], next_path)
-      } else {
-        if (!key %in% names(blocks)) .allocation_stop("Unknown allocation block ", key, ".")
-        axes <- blocks[[key]]
-        if (length(unique(axes)) > 1L) .allocation_stop("Use an sd_component split to allocate ", key, ".")
-        bind(key, rep(list(parts[[child]]), length(axes)), next_path)
+      if (split$split[i]) walk(split$split[i], parts[[child]], next_path) else {
+        key <- split$terms[i]
+        owned[[key]] <<- list(sources = rep(list(parts[[child]]), length(blocks[[key]])), path = next_path)
       }
     }
   }
-  for (node in Filter(function(d) is.null(d$parent), allocations)) walk(node)
-  if (!setequal(visited, names(allocations))) .allocation_stop("Unresolved parent or cycle in variance allocations.")
+  for (k in seq_along(tree)) if (!tree[[k]]$parent) walk(k)
   owned
 }
