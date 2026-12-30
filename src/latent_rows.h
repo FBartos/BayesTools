@@ -65,6 +65,7 @@ struct Rows {
   }
 };
 
+// See bt::reduced::weigh().
 inline std::vector<double> weighted_rows(Built& built, std::size_t n, std::size_t p, Family family, const double* X, const double* y,
                                          const double* offset, const double* trials, const std::vector<Term>& terms) {
   auto count = [](std::size_t x) { return static_cast<double>(x); };
@@ -101,6 +102,54 @@ inline std::vector<double> weighted_rows(Built& built, std::size_t n, std::size_
 
 // The plan of exp(sum_i k_i x_i - w_i x_i^2/2) for the linear terms k. A t law
 // has k = w y and the density exp(-sum_i w_i (y_i - x_i)^2/2).
+// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+// same quantities.
+//' Reduction of conditionally Gaussian rows
+//'
+//' Forms the cross-products for integrating group innovations and
+//' drawing them in the joint sampler and in `bt_gaussian_ordinate()`.
+//'
+//' @section Model and estimand of a weighted Gaussian plan:
+//' Given `linear` \eqn{=l} and `w` from `bt::reduced::RowLaw::draw()`
+//' or a quadratic proposal, put \eqn{W=\mathrm{diag}(w)}, \eqn{v=X\beta+Zu}
+//' and \eqn{\eta=o+v}. The columns of \eqn{Z} here include group indicators.
+//' For unit scale the kernel is \eqn{\exp(l^\top\eta-\eta^\top W\eta/2)}.
+//' For Student rows \eqn{l=Wy} and the required factor is
+//' \deqn{(2\pi s^2)^{-n/2}\exp[-(y-\eta)^\top W(y-\eta)/(2s^2)].}
+//' This keeps all terms depending on coefficients, loadings and scale given
+//' the auxiliaries. The normal precision factor \eqn{\prod_i\sqrt{w_i}}
+//' is constant in that update. The plan represents the quadratic before
+//' averaging over \eqn{u=sAz} with \eqn{z\sim N(0,I)}.
+//'
+//' @section Derivation:
+//' 1. Expand minus twice the log kernel in units of \eqn{s^2}. With
+//'    `k` \eqn{=l-Wo} it is \eqn{v^\top Wv-2k^\top v+D}, where
+//'    \deqn{D=-(l+k)^\top o+1_{\mathrm{Student}}l^\top y.}
+//'    This is `constant` in `out[10]`. `weighted_rows` sets the sample
+//'    count for the normalizing term to zero except for Student rows.
+//' 2. Collect the coefficients of \eqn{\beta} and \eqn{u}:
+//'    \deqn{G=X^\top WX,\quad c=X^\top k,\quad T=Z^\top[k,\ WX],\quad S=Z^\top WZ.}
+//'    `t` supplies one row of the bracket. `cell` records whether to
+//'    store the block transposed. Each cross term enters one triangle.
+//'
+//' @section What must not change:
+//' Keep the offset in both the constant and the linear term. A working
+//' response \eqn{l_i/w_i} would introduce a spurious square for count data.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-latent-rows.R`
+//' * `maths/checks/row-identities.wl`
+//'
+//' @param d Row data and plan layout.
+//' @param linear,w Linear terms and weights before offset adjustment.
+//' @param out Storage for the reduction plan.
+//' @return Fills the plan with the conditional quadratic and scale count.
+//' @name bt::reduced::weigh
+//' @noRd
 inline void weigh(const Rows& d, const double* linear, const double* w, double* out) {
   std::copy(d.plan, d.plan + d.length, out);
   const Plan plan(out, d.length);
@@ -152,6 +201,49 @@ inline void weigh(const Rows& d, const double* linear, const double* w, double* 
 
 // Linear predictor of every row given the innovations z, for loadings in
 // units of sd.
+// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+// same quantities.
+//' Linear predictor given standard normal innovations
+//'
+//' Used by `.rows_code()` and by the latent sampler after drawing effects.
+//'
+//' @section Model and estimand of a realized predictor:
+//' For independent \eqn{z_{bg}\sim N(0,I)} and loading factors \eqn{A_b},
+//' let \eqn{u_{bg}=sA_b z_{bg}}. Return the conditional predictor
+//' \deqn{\eta_i=o_i+X_i\beta+\sum_b Z_{ib}u_{b,g_b(i)}.}
+//' Here `sd` is \eqn{s}, the Student scale in `bt_latent_gaussian()`
+//' and one for its count and binomial models. `bt_rows()` supplies
+//' the unit of each predictor separately.
+//'
+//' @section Derivation:
+//' 1. `unpack_loadings` expands each triangular factor including copies.
+//'    Multiplication gives covariance \eqn{s^2 A_b A_b^\top}. The input
+//'    `z` indexes groups fastest within each axis.
+//' 2. `u` stores the resulting effects by group. Select the group's
+//'    axes and add their dot product with `Z` to the fixed predictor.
+//'    With membership weights \eqn{M_{ig}}, the expanded design uses
+//'    \eqn{Z_{ij}M_{ig}} and repeats the loading factor across groups.
+//'
+//' @section What must not change:
+//' Apply the unit once, only to the random part. Preserve shared group indices.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-rows.R`
+//' * `tests/testthat/test-latent-sampler.R`
+//'
+//' @param d Row designs, offsets and groups.
+//' @param beta Fixed coefficients.
+//' @param sd Unit of the loadings.
+//' @param loadings Packed factors.
+//' @param z Standard normal innovations.
+//' @param eta Destination vector.
+//' @return Writes one predictor per observation.
+//' @name bt::reduced::linear_predictor
+//' @noRd
 inline void linear_predictor(const Rows& d, const double* beta, double sd, const double* loadings, const double* z,
                              std::vector<double>& eta) {
   Work w;
@@ -176,16 +268,62 @@ inline void linear_predictor(const Rows& d, const double* beta, double sd, const
 }
 
 // Standard normal distribution function on the log scale, and its hazard
+// See bt::reduced::row_log_likelihood().
 inline double log_cdf(double x) {
   if (x > -30.) return std::log(.5*std::erfc(-x/std::sqrt(2.)));
   const double r = 1./(x*x);
   return -.5*x*x - std::log(-x) - .5*std::log(2.*polya::kPi) + std::log1p(-r*(1. - r*(3. - 15.*r)));
 }
+// See bt::reduced::row_slopes().
 inline double hazard(double above) { return std::exp(-.5*above*above - .5*std::log(2.*polya::kPi) - log_cdf(-above)); }
 
 // Sum of independent standard normal variables above a bound. Beyond 100
 // variables one Gamma variable has the first three moments of their sum,
 // which is exact in both limits of the bound.
+// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+// same quantities.
+//' Sum of truncated standard normals
+//'
+//' Supplies the probit update in `bt::reduced::RowLaw::draw()`.
+//'
+//' @section Model and estimand of the latent probit residual sum:
+//' Given `count` \eqn{n} outcomes with one sign, draw the sum of
+//' \eqn{n} independent standard normals restricted to \eqn{Z>b}
+//' for `bound` \eqn{b}. Each has density \eqn{\varphi(z)/\Phi(-b)}
+//' above the bound. The empty sum is zero.
+//'
+//' @section Derivation:
+//' 1. Up to 100 terms, reject normals below the bound for \eqn{b<0.3}.
+//'    Otherwise propose \eqn{b+\mathrm{Exp}(r)} with
+//'    \eqn{r=(b+\sqrt{b^2+4})/2}. Dividing the target by the exponential
+//'    density gives acceptance probability \eqn{\exp[-(z-r)^2/2]} after
+//'    removing its maximum. Compare with an independent exponential.
+//' 2. For larger sums, integration by parts gives mean `h`
+//'    \eqn{=\varphi(b)/\Phi(-b)}, second moment \eqn{1+bh} and third
+//'    moment \eqn{(b^2+2)h} per term. Hence the variance per term and
+//'    skewness of the sum are
+//'    \deqn{v=1+bh-h^2,\qquad \gamma=\frac{h(2h^2-3bh+b^2-1)}{\sqrt{nv^3}}.}
+//' 3. A unit-rate gamma of shape \eqn{A} has skewness \eqn{2/\sqrt A}.
+//'    Set `shape` \eqn{A=4/\gamma^2} and return \eqn{nh+\sqrt{nv}\,z}
+//'    using the standardized gamma, or a standard normal for \eqn{A\ge10^8}.
+//'
+//' @section What must not change:
+//' The large-sum approximation applies separately to successes and failures.
+//' It does not reproduce the full truncated law.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-latent-rows.R`
+//'
+//' @param count Number of terms.
+//' @param bound Lower truncation point.
+//' @param rng Random generator.
+//' @return Residual sum before adding the predictor.
+//' @name bt::reduced::truncated_sum
+//' @noRd
 template<class RNG>
 double truncated_sum(double count, double bound, RNG& rng) {
   if (count > 100.) {
@@ -218,6 +356,62 @@ struct Shape {
 
 // Log likelihood of a row at the linear predictor x, for a t law with the
 // scale sd. The terms without x are left out.
+// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+// same quantities.
+//' Observation likelihood in one linear predictor
+//'
+//' Supplies the shape and proposal calculations and `bt::reduced::GroupQuadrature::integrate()`.
+//'
+//' @section Model and estimand of the predictor-dependent score:
+//' Given predictor `x`, `bt_latent_gaussian()` has independent binomial
+//' rows with `trials` \eqn{n} and probability logistic or normal CDF at
+//' \eqn{x}, Poisson or negative binomial rows of mean \eqn{e^x}, or
+//' Student rows of location \eqn{x} and scale `sd` \eqn{s}. Let `shape`
+//' \eqn{a} be negative binomial size or Student degrees of freedom.
+//' Split the log density as \eqn{C+B+\ell(x)}. Return \eqn{\ell}.
+//' `row_constant` supplies data terms \eqn{C} and `row_shape` the
+//' remaining terms \eqn{B}, zero unless given below.
+//'
+//' @section Derivation:
+//' 1. Binomial rows have \eqn{C=\log\binom{n}{y}}. In
+//'    \eqn{y\log p+(n-y)\log(1-p)}, substitute
+//'    \eqn{p=e^x/(1+e^x)} or \eqn{p=\Phi(x)}:
+//'    \deqn{\ell_{\rm logit}=(y-n/2)x-n[|x|/2+\log(1+e^{-|x|})],}
+//'    \deqn{\ell_{\rm probit}=y\log\Phi(x)+(n-y)\log\Phi(-x).}
+//'    `log_cdf` uses the complementary error function. For \eqn{x\le-30},
+//'    integration by parts in the normal tail gives
+//'    \eqn{\Phi(x)\simeq\varphi(x)(1-r+3r^2-15r^3)/(-x)}, \eqn{r=x^{-2}}.
+//' 2. Counts have \eqn{C=-\log(y!)}. Poisson gives \eqn{\ell=yx-e^x}.
+//'    The negative binomial has variance \eqn{e^x+e^{2x}/a}. Writing the
+//'    odds as \eqn{e^z=e^x/a} gives
+//'    \deqn{B=R(a,y),\qquad \ell=yz-(y+a)\log(1+e^z).}
+//'    `log_rising` evaluates \eqn{R(a,y)=\log\Gamma(a+y)-\log\Gamma(a)}
+//'    as in `bt::rows::log_density()`.
+//' 3. Student standardization gives `z` \eqn{=(y-x)/s} and Jacobian
+//'    \eqn{1/s}. Splitting the normalized density gives
+//'    \deqn{C=-\tfrac12\log\pi,\quad B=R(a/2,1/2)-\tfrac12\log a-\log s,\quad \ell=-\tfrac{a+1}{2}\log(1+z^2/a).}
+//' 4. `log_likelihood` sums \eqn{\ell} at `base` plus `scale` times
+//'    `part`, or at `base` alone for an empty `part`.
+//'
+//' @section What must not change:
+//' Omit \eqn{B} only when it cancels. Restore both terms for group scores.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-latent-rows.R`
+//' * `tests/testthat/test-group-loglik.R`
+//'
+//' @param family Row law.
+//' @param y,trials Response and binomial size.
+//' @param x Linear predictor including effects.
+//' @param sd Student scale.
+//' @param shape Common size or degrees of freedom.
+//' @return Log likelihood up to terms independent of the predictor.
+//' @name bt::reduced::row_log_likelihood
+//' @noRd
 inline double row_log_likelihood(Family family, double y, double trials, double x, double sd, const Shape& shape) {
   switch (family) {
   case Family::kLogit:
@@ -239,6 +433,7 @@ inline double row_log_likelihood(Family family, double y, double trials, double 
 }
 
 // Log likelihood of all rows at the predictor base + scale part
+// See bt::reduced::row_log_likelihood().
 inline double log_likelihood(const Rows& d, const std::vector<double>& base, const std::vector<double>& part, double scale,
                              double sd, const Shape& shape) {
   double sum = 0.;
@@ -249,6 +444,7 @@ inline double log_likelihood(const Rows& d, const std::vector<double>& base, con
 }
 
 // log Gamma(a + y) - log Gamma(a) without the rounding error of two large terms
+// See bt::reduced::row_log_likelihood().
 inline double log_rising(double a, double y) {
   if (a < 1000.) return std::lgamma(a + y) - std::lgamma(a);
   return (a + y - .5)*std::log1p(y/a) + y*(std::log(a) - 1.) + (1./(a + y) - 1./a)/12.;
@@ -268,6 +464,7 @@ class ShapeProfile {
   double total_ = 0., constant_ = 0., largest_ = 0., sum_[3], weighted_[3];
 
   // The sum of log(1 + rate*x) over some rows
+  // See bt::reduced::ShapeProfile::operator().
   double logs(std::size_t i, std::size_t end, double rate) const {
     double sum = 0.;
     if (largest_*rate > 1e30) {
@@ -288,6 +485,7 @@ public:
   bool empty() const { return order_.empty(); }
 
   explicit ShapeProfile() = default;
+  // See bt::reduced::ShapeProfile::operator().
   explicit ShapeProfile(const Rows& d) : family_(d.family), order_(d.n), x_(d.n) {
     if (family_ != Family::kNegBinomial && family_ != Family::kStudent) throw std::domain_error("This likelihood has no shape.");
     for (std::size_t i = 0; i < d.n; ++i) order_[i] = i;
@@ -304,6 +502,7 @@ public:
     }
   }
 
+  // See bt::reduced::ShapeProfile::operator().
   void load(const Rows& d, const double* eta, double sd) {
     constant_ = largest_ = 0.;
     for (int k = 0; k < 3; ++k) sum_[k] = weighted_[k] = 0.;
@@ -318,6 +517,50 @@ public:
     }
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Conditional likelihood of size or degrees of freedom
+  //'
+  //' Used in shape updates and by `bt_shape_ordinate()`.
+  //'
+  //' @section Model and estimand of the shape profile:
+  //' Condition on all predictors \eqn{\eta_i}, including effects, and scale
+  //' \eqn{s}. For negative binomial size or Student degrees of freedom
+  //' \eqn{a>0}, return the sum of the marginal row log likelihoods up to
+  //' terms independent of \eqn{a}. Auxiliary variables are integrated out.
+  //' The conditional shape density is proportional to the prior times
+  //' the exponential of this sum.
+  //'
+  //' @section Derivation:
+  //' 1. From `bt::reduced::row_log_likelihood()`, retain the gamma ratios
+  //'    \eqn{R} and expand the negative binomial log odds. `load` stores
+  //'    \eqn{x_i=e^{\eta_i}} for counts and \eqn{x_i=[(y_i-\eta_i)/s]^2}
+  //'    for Student rows. The two profiles are
+  //'    \deqn{\sum_i[y_i\eta_i-y_i\log a+R(a,y_i)-(a+y_i)\log(1+x_i/a)],}
+  //'    \deqn{\sum_i[R(a/2,1/2)-\tfrac12\log a-\tfrac{a+1}{2}\log(1+x_i/a)].}
+  //' 2. `constant_` and `total_` store the sums of \eqn{y_i\eta_i} and
+  //'    \eqn{y_i} for counts. Group equal counts to reuse gamma ratios.
+  //'    `logs` sums log factors by taking the log of short products.
+  //' 3. If all \eqn{x_i/a<10^{-4}}, approximate \eqn{a\log(1+x_i/a)}
+  //'    by \eqn{x_i-x_i^2/(2a)+x_i^3/(3a^2)}. `sum_` and `weighted_`
+  //'    hold the three power sums without and with weights \eqn{y_i}.
+  //'
+  //' @section What must not change:
+  //' Shape-dependent normalization survives even when the predictor is fixed.
+  //' Prior and coordinate Jacobian belong to the caller.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-latent-rows.R`
+  //' * `tests/testthat/test-shape-ordinate.R`
+  //'
+  //' @param shape Positive size or degrees of freedom.
+  //' @return Log profile at this shape.
+  //' @name bt::reduced::ShapeProfile::operator
+  //' @noRd
   double operator()(double shape) const {
     const bool student = family_ == Family::kStudent;
     const double rate = 1./shape, log_value = std::log(shape);
@@ -343,6 +586,7 @@ public:
 };
 
 // The largest value of that log likelihood
+// See bt::reduced::row_slopes().
 inline double row_maximum(Family family, double y, double trials, const Shape& shape) {
   if (family == Family::kPoisson) return y > 0. ? y*std::log(y) - y : 0.;
   const double rest = family == Family::kNegBinomial ? shape.value : trials - y;
@@ -350,6 +594,52 @@ inline double row_maximum(Family family, double y, double trials, const Shape& s
 }
 
 // First derivative and minus the second derivative of a log likelihood in x
+// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+// same quantities.
+//' Score and observed information of discrete rows
+//'
+//' Used by the adaptive group rule and the quadratic proposal.
+//'
+//' @section Model and estimand of the slope and curvature:
+//' For the binomial and count laws of `bt_latent_gaussian()`, return
+//' \eqn{(\ell'(x),-\ell''(x))} conditional on shape. `row_maximum`
+//' supplies \eqn{\sup_x\ell(x)} on the scale of `bt::reduced::row_log_likelihood()`.
+//'
+//' @section Derivation:
+//' 1. Logistic and negative binomial kernels have form
+//'    \eqn{yz-b\log(1+e^z)} with \eqn{(z,b)=(x,n)} or
+//'    \eqn{(x-\log a,y+a)}. Since \eqn{p'=p(1-p)} for logistic
+//'    \eqn{p}, return \eqn{(y-bp,bp(1-p))}. For logit,
+//'    \eqn{2p-1=\tanh(x/2)}.
+//' 2. Probit uses `up` \eqn{u=\varphi(x)/\Phi(x)} and `down`
+//'    \eqn{d=\varphi(x)/\Phi(-x)}. Differentiating those ratios gives
+//'    \deqn{(yu-(n-y)d,\quad yu(u+x)+(n-y)d(d-x)).}
+//' 3. For either binomial link or the negative binomial odds, the
+//'    optimum has probability \eqn{y/b} with \eqn{b=n} for probit.
+//'    With `rest` \eqn{r=b-y}, the supremum is
+//'    \eqn{-y\log(1+r/y)-r\log(1+y/r)}, taking zero terms by limits.
+//' 4. Differentiating \eqn{yx-e^x} gives \eqn{(y-e^x,e^x)} and
+//'    supremum \eqn{y\log y-y}, zero at zero counts.
+//'
+//' @section What must not change:
+//' The second component is minus the second derivative. Student rows use
+//' a separate working curvature for group integration.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-latent-rows.R`
+//' * `tests/testthat/test-group-loglik.R`
+//'
+//' @param family Discrete law.
+//' @param y,trials Count and binomial size.
+//' @param x Predictor.
+//' @param shape Negative binomial size when applicable.
+//' @return Score and observed information in predictor units.
+//' @name bt::reduced::row_slopes
+//' @noRd
 inline std::pair<double, double> row_slopes(Family family, double y, double trials, double x, const Shape& shape) {
   switch (family) {
   case Family::kLogit: {
@@ -385,12 +675,16 @@ struct Counts {
   double count = 0., parts = 1.;
   const log_gamma::Mixture* law = nullptr;
 
+  // See bt::reduced::RowLaw::arrivals().
   static double lower(double c) { return c > 0. ? std::log(c) - (c < 6. ? 4. : 3.1)/std::sqrt(c + 1.) : -HUGE_VAL; }
+  // See bt::reduced::RowLaw::arrivals().
   static double upper(double c) { return c > 0. ? std::log(c) + 2.5/std::sqrt(c + 1.) : std::log(7.); }
+  // See bt::reduced::RowLaw::arrivals().
   static double margin(double x) { return 1./std::sqrt(std::exp(x) + 1.); }
 
   // The smallest count that covers x: it has the least informative latent
   // variables.
+  // See bt::reduced::RowLaw::arrivals().
   static double smallest(double x) {
     if (x <= upper(0.)) return 0.;
     double below = 0., c = std::ceil(std::exp(x));
@@ -401,6 +695,7 @@ struct Counts {
     return c;
   }
   // False if this needs more than 'most' parts
+  // See bt::reduced::RowLaw::arrivals().
   bool cover(double first, double last, double most) {
     double c, m = 1.;
     for (;; ++m) {
@@ -423,9 +718,11 @@ struct CountMemory {
   std::map<double, log_gamma::Mixture> laws;
   long draws = 0, next = 50;
 
+  // See bt::reduced::RowLaw::arrivals().
   const log_gamma::Mixture* law(double count) {
     return count > 0. ? &laws.emplace(count, log_gamma::Mixture(count)).first->second : nullptr;
   }
+  // See bt::reduced::RowLaw::arrivals().
   const Counts& at(std::size_t i, double x, bool adapt) {
     if (!(x < 36.)) throw std::runtime_error("The mean of a count is not representable.");
     Counts& own = rows[i];
@@ -440,6 +737,7 @@ struct CountMemory {
     return own;
   }
   // The end of an iteration
+  // See bt::reduced::RowLaw::arrivals().
   void close(bool adapt) {
     if (!adapt || ++draws < next) return;
     next *= 2;
@@ -452,11 +750,13 @@ struct CountMemory {
     }
   }
   // The end of the adaptation
+  // See bt::reduced::RowLaw::arrivals().
   void finish() {
     for (Counts& own : rows) settle(own, std::min(own.seen_low, own.last_low), std::max(own.seen_high, own.last_high));
   }
 
 private:
+  // See bt::reduced::RowLaw::arrivals().
   void settle(Counts& own, double first, double last) {
     if (first > last) return;
     const double space = .5*Counts::margin(last);
@@ -483,6 +783,70 @@ class RowLaw {
   log_gamma::Mixture gap_{0.};
 
   // Poisson count with the log mean x + rate
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Poisson process representation of a count
+  //'
+  //' Supplies the Poisson step of `bt::reduced::RowLaw::draw()`.
+  //'
+  //' @section Model and estimand of the arrival time update:
+  //' For observed count \eqn{y} and log mean \eqn{x+r} (`rate` is
+  //' \eqn{r}), target the conditional Gaussian coefficients of the
+  //' Poisson kernel \eqn{\exp[y(x+r)-e^{x+r}]}. Use `parts` \eqn{m}
+  //' independent processes of rate \eqn{\lambda=e^{x+r}/m}, each with
+  //' artificial count `count` \eqn{c} by time one. The arrival errors
+  //' are approximated by `bt::log_gamma::Mixture::draw()`.
+  //'
+  //' @section Derivation:
+  //' 1. The product mass is \eqn{e^{-m\lambda}\lambda^{mc}/(c!)^m}.
+  //'    Its ratio to the desired mass is
+  //'    \eqn{y!\exp[(mc-y)(x+r)]/[m^{mc}(c!)^m]}. At fixed \eqn{r,m,c},
+  //'    restore the slope by starting `k` at \eqn{y-mc}.
+  //' 2. Before conditioning, the last time \eqn{T_c} and following gap
+  //'    \eqn{D=T_{c+1}-T_c} are independent gamma variables of shapes
+  //'    \eqn{c,1} and rate \eqn{\lambda}. Condition on
+  //'    \eqn{T_c\le1<T_c+D}. The maximum of \eqn{c} uniforms gives
+  //'    \eqn{T_c=U^{1/c}}. By memorylessness
+  //'    \eqn{D=1-T_c+E/\lambda}, \eqn{E\sim\mathrm{Exp}(1)}.
+  //'    For zero counts set \eqn{T_0=0} and use only the gap.
+  //' 3. For each time or gap \eqn{t}, `value` \eqn{=-\log t} has error
+  //'    \eqn{e=\mathrm{value}-x-\mathrm{shift}} with
+  //'    `shift` \eqn{=r-\log m}. Given mixture component \eqn{j}, expand
+  //'    \eqn{-p_j(\mathrm{value}-x-\mathrm{shift}-\mu_j)^2/2}.
+  //'    Add precision \eqn{p_j} to `w` and
+  //'    \eqn{p_j(\mathrm{value}-\mathrm{shift}-\mu_j)} to `k`.
+  //' 4. `cover` tries increasing \eqn{m} and selects the smallest \eqn{c}
+  //'    whose upper limit covers the high log mean minus \eqn{\log m},
+  //'    then checks the lower limit. For positive counts the interval is
+  //'    \deqn{\log c+[-d,2.5]/\sqrt{c+1},\qquad d=4\ (c<6),\quad d=3.1\ (c\ge6).}
+  //'    Zero covers log means through \eqn{\log 7}. `margin` adds space
+  //'    on the scale \eqn{1/\sqrt{1+\exp(x+r)}}. `prepare` covers supplied
+  //'    predictors using the conditional mean of \eqn{U} for mixed counts.
+  //'    `at` covers the realized log mean. `settle` uses recent adaptation
+  //'    windows with a limit of 100 parts. Later the range only expands.
+  //'
+  //' @section What must not change:
+  //' Use the gap after the last arrival, including the time left until one.
+  //' Keep the linear correction even when the observed and artificial
+  //' counts differ greatly. The mixture score errors can accumulate across parts.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-latent-rows.R`
+  //' * `tests/testthat/test-latent-sampler.R`
+  //' * `maths/checks/row-identities.wl`
+  //'
+  //' @param own Artificial count, parts and mixture.
+  //' @param y,x Observed count and predictor.
+  //' @param rate Log multiplicative rate.
+  //' @param w,k Output coefficients.
+  //' @param rng Random generator.
+  //' @return Writes the combined precision and linear term.
+  //' @name bt::reduced::RowLaw::arrivals
+  //' @noRd
   template<class RNG>
   void arrivals(const Counts& own, double y, double x, double rate, double& w, double& k, RNG& rng) const {
     const double mean = std::exp(x + rate)/own.parts;
@@ -505,15 +869,18 @@ class RowLaw {
       add(gap_, -std::log(rest + rng.exponential()/mean));
     }
   }
+  // See bt::reduced::RowLaw::draw().
   static bool by_rate(double y, const Shape& shape) { return shape.value > 4.*std::max(y, 1.); }
 
 public:
+  // See bt::reduced::RowLaw::draw().
   explicit RowLaw(const Rows& d) {
     if (d.family == Family::kLogit) for (std::size_t i = 0; i < d.n; ++i) terms_.push_back(polya::terms(d.trials[i]));
   }
 
   // Covers the predictors 'eta' before any draw, so that one choice of the
   // counts serves draws of different predictors.
+  // See bt::reduced::RowLaw::arrivals().
   void prepare(const Rows& d, const double* eta, const Shape& shape, CountMemory& memory) const {
     if (d.family != Family::kPoisson && d.family != Family::kNegBinomial) return;
     memory.rows.resize(d.n);
@@ -525,6 +892,75 @@ public:
     }
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Gaussian augmentation given a predictor
+  //'
+  //' Refreshes the latent rows of `bt_latent_gaussian()` for joint sampling
+  //' and conditional ordinates.
+  //'
+  //' @section Model and estimand of the auxiliary update:
+  //' Given responses, current predictors `eta` \eqn{x}, scale `sd` \eqn{s}
+  //' and shape \eqn{a}, sample independent row auxiliaries from their
+  //' conditional laws. For each discrete row the complete likelihood as
+  //' a function of a candidate predictor \eqn{v} is proportional to
+  //' \eqn{\exp(kv-wv^2/2)}. Student rows use
+  //' \eqn{s^{-1}\exp[-w(y-v)^2/(2s^2)]}. Exact conditional simulation
+  //' followed by a draw from the conditional Gaussian model preserves
+  //' the joint posterior by factorization into marginal and conditional
+  //' laws. The approximations below affect the auxiliary draw.
+  //'
+  //' @section Derivation:
+  //' 1. Logit with `trials` \eqn{n} uses the identity in `bt::polya::draw()`.
+  //'    Thus \eqn{w\mid x\sim\mathrm{PG}(n,x)} and \eqn{k=y-n/2}.
+  //' 2. In probit regression each trial observes the sign of a
+  //'    \eqn{N(x,1)} response (Albert and Chib, 1993). Expanding the sum of
+  //'    squared errors gives \eqn{w=n} and the sum of responses
+  //'    \deqn{k=nx+T(y,-x)-T(n-y,x),}
+  //'    where \eqn{T} is `bt::reduced::truncated_sum()`. Reflect failures
+  //'    before truncation. Large sums use moment matching.
+  //' 3. For negative binomial counts use log odds \eqn{x-\log a} with
+  //'    \eqn{b=y+a}. Expanding the shifted square gives
+  //'    \deqn{w\mid x\sim\mathrm{PG}(b,x-\log a),\qquad k=(y-a)/2+w\log a.}
+  //'    `by_rate` instead uses a Poisson mixture when \eqn{a>4\max(y,1)}.
+  //'    With gamma parameters shape and rate, take
+  //'    \eqn{U\sim\Gamma(a,a)}, \eqn{Y\mid U\sim\mathrm{Pois}(Ue^x)}.
+  //'    The joint kernel in \eqn{U} is
+  //'    \eqn{U^{a+y-1}\exp[-(a+e^x)U]}, giving the same negative binomial
+  //'    on integration. Draw \eqn{U\mid y,x\sim\Gamma(a+y,a+e^x)}.
+  //' 4. Call `bt::reduced::RowLaw::arrivals()` with `rate` \eqn{=\log U}
+  //'    for that mixture or zero for Poisson rows. This step uses normal
+  //'    mixtures. The Polya-Gamma step also has approximate branches.
+  //' 5. For Student errors let \eqn{w\sim\Gamma(a/2,a/2)} and
+  //'    \eqn{Y\mid w\sim N(x,s^2/w)}. Multiplication adds a factor
+  //'    \eqn{\sqrt w\exp[-wz^2/2]} with \eqn{z=(y-x)/s}. Hence
+  //'    \deqn{w\mid y,x\sim\Gamma((a+1)/2,(a+z^2)/2),\qquad k=wy.}
+  //'    `gamma` has rate one, so divide its draw by the conditional rate.
+  //'
+  //' @section What must not change:
+  //' Refresh after a shape change. Student weights here are relative
+  //' precisions. `bt::reduced::weigh()` keeps the scale separate.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-latent-rows.R`
+  //' * `tests/testthat/test-latent-sampler.R`
+  //' * `maths/checks/row-identities.wl`
+  //'
+  //' @param d Row data.
+  //' @param eta Current predictors with effects.
+  //' @param sd Student scale.
+  //' @param shape Negative binomial size or Student degrees of freedom.
+  //' @param w,k Output weights and linear terms.
+  //' @param rng Random generator.
+  //' @param memory Per-chain Poisson count choices.
+  //' @param adapt Whether to update adaptation windows.
+  //' @return Writes one pair of coefficients per observation.
+  //' @name bt::reduced::RowLaw::draw
+  //' @noRd
   template<class RNG>
   void draw(const Rows& d, const double* eta, double sd, const Shape& shape, double* w, double* k, RNG& rng,
             CountMemory& memory, bool adapt) const {
@@ -585,6 +1021,7 @@ public:
   bool ready() const { return !w.empty(); }
   long count() const { return count_; }
 
+  // See bt::reduced::Surrogate::fit().
   void add(const Rows& d, const std::vector<double>& eta, const Shape& shape, const double* weight) {
     if (!count_) { x_.assign(d.n, 0.); first_ = second_ = gap_ = x_; complete_ = 0.; }
     ++count_;
@@ -597,6 +1034,53 @@ public:
       complete_ += weight[i];
     }
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Quadratic proposal and likelihood correction
+  //'
+  //' The joint sampler uses this fit for discrete `bt_latent_gaussian()` rows.
+  //'
+  //' @section Model and estimand of the proposal correction:
+  //' The posterior uses the true conditional likelihood
+  //' \eqn{\exp[\sum_i\ell_i(x_i)]} of `bt::reduced::row_log_likelihood()`.
+  //' A proposal reversible for the same prior times
+  //' \eqn{\exp[\sum_i q_i(x_i)]}, \eqn{q_i(x)=k_i x-w_i x^2/2},
+  //' needs the log correction \eqn{D(x')-D(x)} with
+  //' \eqn{D(x)=\sum_i[\ell_i(x_i)-q_i(x_i)]}. This is the change in `excess`.
+  //'
+  //' @section Derivation:
+  //' 1. Under a normal reference for one predictor with mean \eqn{m}
+  //'    and variance \eqn{v}, regress the log likelihood on a constant,
+  //'    \eqn{x-m} and \eqn{(x-m)^2-v}. Integration by parts gives
+  //'    \eqn{E[(x-m)\ell]=vE[\ell']} and
+  //'    \eqn{E[((x-m)^2-v)\ell]=v^2E[\ell'']}.
+  //'    The basis variances are \eqn{v,2v^2}, giving
+  //'    \eqn{k-wm=E[\ell']} and \eqn{w=-E[\ell'']}.
+  //' 2. `add` accumulates window means after division by `count_`:
+  //'    predictor \eqn{m}, score \eqn{g}, information \eqn{h} and gap
+  //'    \eqn{d=\overline{\sup\ell-\ell(x)}}. The gain to the quadratic
+  //'    maximum is \eqn{g^2/(2w)}. For \eqn{d>0} limit it to \eqn{d}:
+  //'    \deqn{w=\max(h,g^2/(2d)),\qquad k=g+wm.}
+  //'    Otherwise use \eqn{w=h}. `information` caps the ratio of summed
+  //'    observed to complete information at one before the curvature adjustment.
+  //' 3. Detailed balance for the proposal cancels its prior and quadratic
+  //'    factors in the Metropolis ratio, leaving the difference of `excess`.
+  //'
+  //' @section What must not change:
+  //' Only the proposal uses the fitted curvature. Correct with the original
+  //' row law at the same shape on both sides.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-latent-sampler.R`
+  //'
+  //' @param d Rows accumulated during adaptation.
+  //' @return Updates `k`, `w` and `information` and resets the window count.
+  //' @name bt::reduced::Surrogate::fit
+  //' @noRd
   void fit(const Rows& d) {
     k.resize(d.n);
     w.resize(d.n);
@@ -611,6 +1095,7 @@ public:
     count_ = 0;
   }
   // Log ratio of the likelihood to the approximation.
+  // See bt::reduced::Surrogate::fit().
   double excess(const Rows& d, const std::vector<double>& eta, const Shape& shape) const {
     double sum = 0.;
     for (std::size_t i = 0; i < d.n; ++i) {

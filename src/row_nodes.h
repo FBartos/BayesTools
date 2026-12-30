@@ -33,6 +33,7 @@ public:
     return len[0] > 0 && len[1] == 1 && len[2] > 0 && len[3] > 0 && len[4] >= reduced::kRows;
   }
   unsigned long length(const Lengths&, const Args& arg) const override { return reduced::Plan::at(arg[4], 1); }
+  // Predictor in .rows_code() via bt::reduced::linear_predictor().
   void evaluate(double* value, const Args& arg, const Lengths& len) const override {
     const reduced::Rows rows(arg[4], len[4]);
     std::size_t loads = 0;
@@ -53,6 +54,7 @@ public:
   bool checkParameterLength(const Lengths& len) const override { return len[0] > 0 && len[1] > 0 && len[2] > Data::kHeader; }
   bool checkParameterValue(const Args& par, const Lengths& len) const override { return finite(par[0], len[0]) && finite(par[1], len[1]); }
   unsigned long length(const Lengths&) const override { return 1; }
+  // Joint observation factor in .rows_code() via bt::rows::log_density().
   double logDensity(const double*, jags::PDFType, const Args& par, const Lengths& len) const override {
     const Data data(par[2], len[2]);
     Vec eta;
@@ -77,11 +79,13 @@ public:
   bool checkParameterLength(const Lengths& len) const override { return len[0] > 0; }
   bool checkParameterValue(const Args&, const Lengths&) const override { return true; }
   unsigned long length(const Lengths& len) const override { return len[0]; }
+  // Innovation log density in .rows_code().
   double logDensity(const double* x, jags::PDFType, const Args&, const Lengths& len) const override {
     double sum = 0.;
     for (unsigned long i = 0; i < len[0]; ++i) sum -= .5*(x[i]*x[i] + kLogTwoPi);
     return sum;
   }
+  // Independent standard normal innovations of .rows_code().
   void randomSample(double* x, const Args&, const Lengths& len, jags::RNG* rng) const override {
     for (unsigned long i = 0; i < len[0]; ++i) x[i] = rng->normal();
   }

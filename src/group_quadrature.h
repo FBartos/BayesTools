@@ -11,6 +11,7 @@ namespace bt {
 namespace reduced {
 
 // Terms of a log likelihood that depend on neither the predictor nor a shape
+// See bt::reduced::row_log_likelihood().
 inline double row_constant(Family family, double y, double trials) {
   switch (family) {
   case Family::kLogit:
@@ -26,6 +27,7 @@ inline double row_constant(Family family, double y, double trials) {
 }
 
 // The remaining terms of a row besides row_log_likelihood()
+// See bt::reduced::row_log_likelihood().
 inline double row_shape(Family family, double y, double sd, const Shape& shape) {
   if (family == Family::kNegBinomial) return y > 0. ? log_rising(shape.value, y) : 0.;
   if (family == Family::kStudent) {
@@ -43,6 +45,7 @@ struct Factor {
   bool failure;      // of a probit model
 };
 
+// See bt::reduced::GroupQuadrature::integrate().
 inline std::vector<Factor> factors(const Rows& d, const std::vector<std::size_t>& rows) {
   std::vector<Factor> out;
   for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -64,6 +67,7 @@ class GroupQuadrature {
 
   // F becomes lower triangular with r columns and the same F F'. The number of
   // dimensions is then at most the number of rows.
+  // See bt::reduced::GroupQuadrature::integrate().
   void compress(std::size_t q) {
     std::vector<double> L(n_*std::min(n_, q), 0.), Q;
     double largest = 0.;
@@ -93,6 +97,7 @@ class GroupQuadrature {
     F_.swap(L);
   }
 
+  // See bt::reduced::GroupQuadrature::integrate().
   double height(const Rows& d, const std::size_t* rows, const std::vector<double>& z, double sd, const Shape& shape) {
     double sum = 0.;
     for (double x : z) sum -= .5*x*x;
@@ -105,6 +110,7 @@ class GroupQuadrature {
   }
 
   // Cholesky factor of H in its lower triangle
+  // See bt::reduced::GroupQuadrature::integrate().
   void factor() {
     for (std::size_t j = 0; j < r_; ++j) {
       for (std::size_t i = j; i < r_; ++i) {
@@ -117,6 +123,7 @@ class GroupQuadrature {
 
   // Gradient and curvature at z. The curvature of a t law is that of the
   // normal law with its expected precision, which is positive everywhere.
+  // See bt::reduced::GroupQuadrature::integrate().
   void slopes(const Rows& d, const std::size_t* rows, double sd, const Shape& shape) {
     g_.assign(r_, 0.);
     H_.assign(r_*r_, 0.);
@@ -140,6 +147,7 @@ class GroupQuadrature {
     factor();
   }
 
+  // See bt::reduced::GroupQuadrature::integrate().
   void find_mode(const Rows& d, const std::size_t* rows, double sd, const Shape& shape) {
     z_.assign(r_, 0.);
     double now = height(d, rows, z_, sd, shape);
@@ -174,6 +182,7 @@ class GroupQuadrature {
   // The exponential of the predictor is a product over the axes of the rule,
   // so that no node needs one. NaN for a predictor that is too large, and for
   // a large shape parameter, whose factors are too close to one.
+  // See bt::reduced::GroupQuadrature::integrate().
   double sum_rule(const Rows& d, const std::size_t* rows, const std::vector<Factor>& factor, double sd, const Shape& shape,
                   const std::vector<double>& node, const std::vector<double>& log_weight) {
     const std::size_t m = node.size(), n = n_, r = r_;
@@ -271,6 +280,7 @@ class GroupQuadrature {
 
 public:
   // F: rows by q loadings of the group's effects, eta: the predictor without them
+  // See bt::reduced::GroupQuadrature::integrate().
   void load(std::vector<double> F, std::vector<double> eta, std::size_t q) {
     F_ = std::move(F);
     eta_ = std::move(eta);
@@ -280,6 +290,77 @@ public:
   std::size_t dimensions() const { return r_; }
 
   // Nodes and log weights of the rule for the standard normal law
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Integrated likelihood of one group
+  //'
+  //' `bt_group_loglik()` uses this score for leave-one-group-out prediction.
+  //'
+  //' @section Model and estimand of the group log likelihood:
+  //' At one draw, condition on base predictors `eta_` (including offsets),
+  //' shape, scale and supplied group loadings. Let \eqn{F} concatenate the
+  //' products of each group design with its covariance factor. Integrate
+  //' one shared standard normal vector \eqn{z} over the joint law of all
+  //' rows of this group. For the normalized densities or masses of
+  //' `bt::reduced::row_log_likelihood()`, the target is
+  //' \deqn{L=\log\int\varphi_q(z)\prod_{i\in g} f_i(y_i\mid\eta_i+F_i z)\,dz.}
+  //'
+  //' @section Derivation:
+  //' 1. `compress` orthogonalizes the rows of `F_` twice. If \eqn{F=BQ}
+  //'    with orthonormal rows of \eqn{Q}, then \eqn{Qz\sim N(0,I_r)} and
+  //'    \eqn{BB^\top=FF^\top}. Keep \eqn{B} as the new `F_`. Squared
+  //'    residuals at most \eqn{10^{-20}} times the largest squared row
+  //'    norm are treated as zero. Rank zero needs just the conditional score.
+  //' 2. Sum `row_constant` and `row_shape` into \eqn{D}. With the remaining
+  //'    predictor kernels \eqn{\ell_i}, `height` and `slopes` compute
+  //'    \deqn{h(z)=-z^\top z/2+\sum_i\ell_i(\eta_i+F_i z),\quad g=F^\top\ell'-z,\quad H=I+F^\top\mathrm{diag}(w)F.}
+  //'    `bt::reduced::row_slopes()` supplies \eqn{w=-\ell''} for discrete
+  //'    rows. For Student errors with residual \eqn{e}, scale \eqn{s} and
+  //'    degrees of freedom \eqn{a}, the score is \eqn{we} where
+  //'    \eqn{w=(a+1)/(as^2+e^2)}. Use this positive conditional mean
+  //'    precision in place of observed curvature, which can be negative.
+  //' 3. Starting at zero, `find_mode` solves \eqn{H\Delta=g}, halving
+  //'    steps until height does not fall. The last center \eqn{b} need
+  //'    not be a mode for Student data. `factor` stores the lower factor
+  //'    \eqn{H=AA^\top}. Set `C_` \eqn{=A^{-\top}} by back substitution.
+  //' 4. Substitute \eqn{z=b+Ct}. The Jacobian is
+  //'    \eqn{|\det C|=\prod_j A_{jj}^{-1}}. Dividing by the standard
+  //'    normal density of \eqn{t} cancels \eqn{(2\pi)^{-r/2}}. With
+  //'    tensor nodes \eqn{t} and products of normal weights \eqn{W_t},
+  //'    \deqn{L_m=D-\sum_j\log A_{jj}+\log\sum_t W_t\exp[h(b+Ct)+t^\top t/2].}
+  //'    `sum_rule` uses `G_` \eqn{=FC} (divided by scale for Student),
+  //'    factors exponentials across axes and multiplies terms with equal
+  //'    powers before taking logs. `top` scales the sum. The fallback
+  //'    evaluates the same expression directly with `height`.
+  //' 5. The rule integrates polynomials through degree \eqn{2m-1} per
+  //'    axis under standard normal weight. The remaining integrand is
+  //'    generally nonpolynomial. For ranks one to four `bt_group_loglik()`
+  //'    uses \eqn{m=15,11,7,5}, respectively. It reports the maximum
+  //'    \eqn{|L_{2m+1}-L_m|} over groups and the union of up to 25 evenly
+  //'    spaced draws and 25 with largest loading score
+  //'    \eqn{\sum_{b,j}\mathrm{mean}_i(Z_{bij}^2)\sum_k L_{bjk}^2}
+  //'    for term factors \eqn{L_b}. Higher ranks are refused.
+  //'
+  //' @section What must not change:
+  //' Keep the joint product inside the integral. The refinement measures
+  //' change only. Both rules can miss mass, especially at separated modes.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-group-loglik.R`
+  //' * `tests/testthat/test-maths-t6.R`
+  //' * `maths/checks/row-identities.wl`
+  //'
+  //' @param d,rows Row data and indices of this group.
+  //' @param factor Equal-power grouping of the likelihood factors.
+  //' @param sd,shape Student scale and applicable shape.
+  //' @param node,log_weight Standard normal nodes and log weights on one axis.
+  //' @return Approximate normalized log likelihood for one group and draw.
+  //' @name bt::reduced::GroupQuadrature::integrate
+  //' @noRd
   double integrate(const Rows& d, const std::size_t* rows, const std::vector<Factor>& factor, double sd, const Shape& shape,
                    const std::vector<double>& node, const std::vector<double>& log_weight) {
     double constant = 0.;

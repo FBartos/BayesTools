@@ -33,6 +33,7 @@
 
 # The response, the size and the constant of every row, as row_families.h has
 # them
+# Response encoding and data constants for bt_rows() and bt::rows::log_density().
 .row_response <- function(y, family, size) {
   n <- length(y)
   if (!is.numeric(y) || !n || any(!is.finite(y))) .model_stop("Supply one finite response per observation.")
@@ -65,6 +66,7 @@
 
 # One design with a block of rows for each predictor. The terms and variables
 # of all but the first one carry the name of their parameter.
+# Block diagonal design of bt_rows().
 .join_designs <- function(designs) {
   labels <- function(x, k) if (k == 1L || !length(x)) x else paste0(names(designs)[k], "_", x)
   parts <- lapply(seq_along(designs), function(k) {
@@ -107,6 +109,61 @@
   if (!length(own)) .design_stop("These coefficients belong to several predictors.")
   own[[1L]]
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Predictors and data of a distributional mixed model
+#'
+#' Prepares the row laws for `bt_regression()` and `bt_row_loglik()`.
+#'
+#' @section Model and estimand of the predictors of a row:
+#' Given coefficients, scalar parameters and group innovations, observations
+#' are independent with the laws in `bt::rows::log_density()`. For parameter
+#' \eqn{j} and observation \eqn{i}, the predictor is
+#' \deqn{\eta_{ij}=o_{ij}+X_{ij}\beta_j+u_j\sum_b Z_{ijb}L_{jb}z_{jb,g_b(i)},\qquad z_{jbg}\sim N(0,I).}
+#' The innovations are independent across terms, groups and predictors.
+#' The unit \eqn{u_j} is one except on the mean with `average = TRUE`,
+#' where it is `average`. The target is a record of these predictors,
+#' their links and the normalized conditional law of each observation.
+#'
+#' @section Derivation:
+#' 1. `.join_designs()` stacks the designs on a block diagonal. In each
+#'    block `offset` gives \eqn{o}, `random` gives the rows of \eqn{Z}
+#'    and their group indices. The family used to store each design
+#'    selects a reduction plan. The response law comes from `family`.
+#' 2. `.row_response()` stores log response as `size` for gamma and inverse
+#'    Gaussian, and both log proportions for beta. These are cached terms
+#'    in densities on the original response scale. `constant` contains
+#'    the data terms derived in `bt::rows::log_density()`.
+#' 3. Positive `source` indexes a predictor. A negative value indexes a
+#'    scalar by its absolute value. Thresholds retain their values. All
+#'    other scalars enter the native calculation as logarithms.
+#' 4. Under `average`, `bt::rows::Data::gather()` removes any common
+#'    shift from the log scales. Subtracting column means from `X` and
+#'    the mean from `offset` changes only that shift.
+#'
+#' @section What must not change:
+#' Keep the mean first and preserve each term's group assignment.
+#' Gaussian `size` multiplies precision. It does not replicate observations.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-rows.R`
+#' * `tests/testthat/test-maths-t6.R`
+#'
+#' @param y Responses in observation order.
+#' @param family Name of the row law.
+#' @param predictors Named designs, offsets and random terms.
+#' @param size Precision weights, trial counts or number of categories.
+#' @param max_work Work limit per predictor.
+#' @param average Whether to parameterize the weighted mean variance.
+#' @return A likelihood record with the joint design and parameter map.
+#' @name bt_rows
+#' @noRd
+NULL
 
 #' Likelihoods with a linear predictor for several parameters
 #'
@@ -304,6 +361,52 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 # The likelihood statements of several predictors, their data, and the same
 # statements given all effects. 'scalars' names the parameters without a
 # predictor. 'priors' are those of the ungated parameters.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint density and replay of a row model
+#'
+#' `bt_regression()` uses these statements for fitting and likelihood replay.
+#'
+#' @section Model and estimand of the row model given the effects:
+#' For the predictors in `bt_rows()`, write \eqn{z} for all independent
+#' standard normal innovations and \eqn{\theta} for all other parameters.
+#' The joint factor given \eqn{\theta} is
+#' \deqn{\varphi(z)\,C(\theta)\prod_i f_i(y_i\mid\eta_i(z),\theta).}
+#' Here \eqn{C} supplies the order normalization of random thresholds
+#' from `.threshold_orders()`. The row laws enforce the order. The
+#' replayed factor conditions on \eqn{z} and omits its density.
+#'
+#' @section Derivation:
+#' 1. `dbtnormals` generates `btEffect` in group-fastest order with log
+#'    density \eqn{-(z^\top z+\dim(z)\log(2\pi))/2}. Replay assigns the
+#'    corresponding `auxiliary` values. Both call `btpredict` to compute
+#'    `btEta` by `bt::reduced::linear_predictor()`.
+#' 2. `last` stores log scalars except thresholds. This evaluates a
+#'    likelihood at given parameter values, so no change of prior measure
+#'    or Jacobian arises. `dbtrows` uses `btZero` as a placeholder and
+#'    sums the log densities plus the constants in `btData`.
+#' 3. `first` locates the first row constant in a local copy. Adding
+#'    \eqn{\log C} there includes it once in the whole model. The data
+#'    passed to `bt_row_loglik()` keep the original row constants.
+#'
+#' @section What must not change:
+#' Count the innovation density once. Keep the order normalization in
+#' both graphs and out of pointwise scores.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-rows.R`
+#'
+#' @param binding Likelihood, loadings, effects, scalars and optional coefficients.
+#' @param contributions Default coefficient expressions.
+#' @param auxiliary Declared laws of the innovations.
+#' @param design Joint predictor design.
+#' @param priors Ungated parameter laws.
+#' @return Fitting and replay statements, data and sampler declarations.
+#' @noRd
 .rows_code <- function(binding, contributions, auxiliary, design, priors) {
   likelihood <- binding$likelihood
   fields <- c("likelihood", "coefficients", "loadings", "scalars", "effects")
@@ -366,6 +469,37 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 # The likelihood of K categories is zero unless the K - 1 thresholds increase.
 # Independent draws of one continuous law have this order with the probability
 # 1/(K - 1)!, so that the prior of ordered thresholds has the inverse factor.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Normalization of ordered thresholds
+#'
+#' `.rows_code()` adds this log factor to the joint score.
+#'
+#' @section Model and estimand of the threshold prior:
+#' For \eqn{m=K-1} independent draws from a common continuous density
+#' \eqn{p}, condition on \eqn{\tau_1<\cdots<\tau_m}. The target is the
+#' log multiplier of \eqn{\prod_j p(\tau_j)} inside that region.
+#'
+#' @section Derivation:
+#' 1. Exchangeability and zero tie probability give each permutation
+#'    probability \eqn{1/m!}. Its inverse contributes \eqn{\log\Gamma(m+1)}.
+#' 2. Fixed ordered values and models without thresholds have multiplier one.
+#'
+#' @section What must not change:
+#' The factorial uses the number of thresholds. It requires identical
+#' continuous laws and distinct draws.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-rows.R`
+#'
+#' @param thresholds Ordered values or parameter names.
+#' @param priors Declared laws by name.
+#' @return The log normalization added on the ordered region.
+#' @noRd
 .threshold_orders <- function(thresholds, priors) {
   if (!length(thresholds)) return(0)
   if (all(vapply(thresholds, is.numeric, NA))) {
@@ -409,6 +543,45 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 # Log density of every observation (rows) at draws of the parameters (columns).
 # 'parameters' has a matrix of this shape for each predictor, on the scale of
 # its link, and one value per draw for each other parameter.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Conditional log likelihood by observation and draw
+#'
+#' Scores a `bt_rows()` model at supplied predictors and scalars.
+#'
+#' @section Model and estimand of pointwise row scores:
+#' For draw \eqn{s}, condition on all predictors including offsets and
+#' realized effects, and on all scalar parameters \eqn{\theta_s}. Return
+#' \deqn{\ell_{is}=\log f(y_i\mid\eta_{is},\theta_s)}
+#' with respect to counting measure for discrete outcomes and Lebesgue
+#' measure on the response for continuous ones.
+#'
+#' @section Derivation:
+#' 1. `linear` stacks the predictors in declaration order. `scalar`
+#'    stacks log parameters except for the unchanged thresholds.
+#' 2. `bt_row_values` gathers the parameters of each row within a draw,
+#'    then adds `constant` to `bt::rows::log_density()`. With `average`,
+#'    the scale of a row depends on all scale predictors in that column.
+#'
+#' @section What must not change:
+#' Keep all likelihood constants and exclude priors, including the
+#' normalization for ordering. Never integrate over effects here.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-rows.R`
+#' * `tests/testthat/test-maths-t6.R`
+#'
+#' @param likelihood Record from `bt_rows()`.
+#' @param parameters Predictor matrices and natural scalar values by draw.
+#' @return Matrix of log densities or log masses, observations by draws.
+#' @name bt_row_loglik
+#' @noRd
+NULL
+
 #' @rdname bt_rows
 bt_row_loglik <- function(likelihood, parameters) {
   if (!.rows_check(likelihood)) .model_stop("Supply a bt_rows() record.")
