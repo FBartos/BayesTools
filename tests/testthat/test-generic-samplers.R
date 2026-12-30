@@ -351,3 +351,183 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
     expect_error(fit_gated(1L, .25, start), "declared Gaussian likelihood differs")
   }
 })
+
+# Labels 2 to 5 add a share, a positive slope, minus a negative one, and a simplex
+.jump_mixture <- function() {
+  z <- c(.9, .3, .6, .1, .8, .4, .2, .7)
+  X <- cbind(z, rev(z)^2)
+  v <- c(.03, .05, .04, .08, .05, .03, .06, .04)
+  y <- c(.62, .20, .49, -.05, .41, .33, .02, .55)
+  model <- bt_model("model {
+    label ~ dcat(mass)
+    share ~ dbeta(1, 2)
+    up ~ dt(0, 1, 1) T(0, )
+    down ~ dnorm(0, 4) T(, 0)
+    part[1:3] ~ ddirch(alpha)
+    slope <- equals(label, 2) * share + equals(label, 3) * up - equals(label, 4) * down
+    for (i in 1:8) {
+      mean[i] <- b + slope * X[i, 1] + equals(label, 5) * inprod(X[i, 1:2], part[1:2])
+      y[i] ~ dnorm(mean[i], 1 / (v[i] + pow(tau, 2)))
+    }
+  }", list(y = y, X = X, v = v, mass = c(.3, .2, .2, .1, .2), alpha = c(1, 1, 1)),
+  list(b = prior("normal", list(.1, .5)), tau = prior("normal", list(0, .4), list(0, Inf))),
+  nulls = list(b = prior("point", list(0)), tau = prior("point", list(0))))
+  sites <- list()
+  for (site in model$sites) {
+    site$role <- if (is.null(site$law)) "indicator" else if (site$id == "tau") "scale" else "intercept"
+    site$scale <- if (is.null(site$law)) 1 else bt_sampler_scale(site$law)
+    sites[[site$node]] <- site
+  }
+  own <- function(node, role, active, dimension = 1L) {
+    list(node = node, id = node, role = role, gate = "label", active = active, scale = .5, dimension = dimension)
+  }
+  sites$label <- list(node = "label", id = "label", role = "branch", scale = 1, dimension = 1L)
+  sites$share <- own("share", "weight", 2)
+  sites$up <- own("up", "bias_slope", 3)
+  sites$down <- own("down", "bias_slope", 4)
+  sites[["part[1:3]"]] <- own("part[1:3]", "weight", 5, 3L)
+  list(model = model, sites = sites, y = y, v = v, X = X, mass = c(.3, .2, .2, .1, .2))
+}
+
+# Probability of every cell, and the means of b and tau when they are in the
+# model and of the added location. The intercept is integrated exactly.
+.jump_reference <- function(d) {
+  u <- (seq_len(300L) - .5) / 300
+  wide <- (seq_len(100L) - .5) / 100
+  added <- list(cbind(0, 0, 0), cbind(u, 0, log(2 * (1 - u))), cbind(u / (1 - u), 0, log(2 / pi) - log((1 - u)^2 + u^2)),
+                cbind(2.5 * u, 0, stats::dnorm(2.5 * u, 0, .5, log = TRUE) + log(5)))
+  w <- as.matrix(expand.grid(wide, wide))
+  added[[5L]] <- cbind(w[, 1L] * (1 - w[, 2L]), w[, 2L], log(2 * (1 - w[, 2L])))
+  rows <- list()
+  for (label in 1:5) for (spread in 0:1) for (effect in 0:1) {
+    A <- added[[label]]
+    taus <- if (spread) 2 * wide else 0
+    cells <- do.call(rbind, lapply(taus, function(t) {
+      P <- 1 / (d$v + t^2)
+      r <- outer(rep(1, nrow(A)), d$y) - A[, 1:2, drop = FALSE] %*% t(d$X)
+      value <- .5 * sum(log(P)) - .5 * drop(r^2 %*% P) + A[, 3L] + if (spread) log(2 * stats::dnorm(t, 0, .4)) else 0
+      center <- 0
+      if (effect) {
+        Q <- 4 + sum(P)
+        center <- (.4 + drop(r %*% P)) / Q
+        value <- value + .5 * log(4 / Q) + .5 * Q * center^2 - .5 * 4 * .1^2
+      }
+      cbind(value, center, t, A[, 1L])
+    }))
+    size <- (if (spread) 2 else 1) / nrow(cells)
+    rows[[length(rows) + 1L]] <- cbind(log_mass = cells[, 1L] + log(size) + log(d$mass[label] / 4), label, spread, effect,
+                                       b = cells[, 2L], tau = cells[, 3L], added = cells[, 4L])
+  }
+  rows <- do.call(rbind, rows)
+  weight <- exp(rows[, 1L] - max(rows[, 1L]))
+  list(rows = rows, weight = weight / sum(weight))
+}
+
+test_that("jumps between the models of a mixture preserve every model and its parameters", {
+  d <- .jump_mixture()
+  gates <- unname(d$model$gates)
+  bt_program <- function(jumps) {
+    groups <- lapply(c(gates, "label"), function(node) list(method = "ScreenedFinite", nodes = node))
+    bt_sampler_program(d$model, c(groups, list(list(method = "GatedSlice", nodes = "part[1:3]"))),
+                       d$sites, branches = 5L, jumps = jumps)
+  }
+  fit <- bt_fit(bt_model_add_monitors(bt_program(names(d$sites)), c("label", "share", "up", "down", "part[1]", "part[3]")),
+                chains = 2L, sample = 15000L, burnin = 200L, adapt = 1000L, seed = 63L)
+  draws <- do.call(rbind, lapply(fit$execution$chains, as.matrix))
+  chain <- rep(1:2, each = 15000L)
+  truth <- .jump_reference(d)
+  label <- draws[, "label"]
+  effect <- draws[, d$model$gates[["b"]]]
+  spread <- draws[, d$model$gates[["tau"]]]
+  added <- draws[, "share"] * (label == 2) + draws[, "up"] * (label == 3) + draws[, "down"] * (label == 4) +
+    draws[, "part[1]"] * (label == 5)
+  same <- function(draw, exact) {
+    expect_lt(abs(mean(draw) - sum(truth$weight * exact)), 4 * bt_mean_mcse(as.numeric(draw), chain) + 2e-3)
+  }
+  R <- truth$rows
+  for (j in 1:5) {
+    same(label == j, R[, "label"] == j)
+    same(label == j & effect == 1, R[, "label"] == j & R[, "effect"] == 1)
+    same(label == j & spread == 1, R[, "label"] == j & R[, "spread"] == 1)
+    if (j > 1) same(pmin(abs(added), 2) * (label == j), pmin(abs(R[, "added"]), 2) * (R[, "label"] == j))
+  }
+  same(draws[, "b"], R[, "b"])
+  same(draws[, "tau"], R[, "tau"])
+  # Parameters that are out of the model follow their priors
+  expect_lt(abs(mean(draws[label != 2, "share"]) - 1 / 3), .01)
+  expect_lt(abs(mean(draws[label != 3, "up"] < 1) - .5), .02)
+  expect_lt(abs(mean(draws[label != 5, "part[3]"]) - 1 / 3), .01)
+
+  # The label changes less often when all other parameters keep their values
+  held <- bt_fit(bt_model_add_monitors(bt_program(NULL), "label"), chains = 1L, sample = 3000L, burnin = 200L, adapt = 1000L, seed = 63L)
+  changes <- function(x) mean(diff(as.numeric(x)) != 0)
+  expect_gt(changes(label[chain == 1L]), 1.5 * changes(as.matrix(held$execution$chains[[1L]])[, "label"]))
+
+  # An extension prepares the same jumps again
+  more <- bt_refit(fit, 100L, adapt = 1000L)
+  expect_identical(more$execution$samplers, fit$execution$samplers)
+  expect_error(bt_program(c(names(d$sites), "other")), class = "bt_invalid_model")
+  expect_error(bt_program(setdiff(names(d$sites), "label")), class = "bt_invalid_model")
+  d$sites[["part[1:3]"]]$dimension <- NULL
+  groups <- list(list(method = "ScreenedFinite", nodes = "label"))
+  unclaimed <- bt_sampler_program(d$model, groups, d$sites, branches = 5L, jumps = names(d$sites))
+  expect_error(bt_fit(unclaimed, chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L), "declared sampler for every vector")
+})
+
+test_that("models whose priors depend on other parameters are fitted without jumps", {
+  model <- bt_model("model { label ~ dcat(mass); other ~ dnorm(center, 100)
+    mu <- equals(label, 1) * 2 + equals(label, 2) * pow(other, 2); y ~ dnorm(mu, 4) }", list(y = 2, mass = c(1, 6)), list(center = prior("normal", list(0, 2))))
+  site <- function(node, role, ...) list(node = node, id = node, role = role, scale = 1, ...)
+  sites <- list(label = site("label", "branch"), other = site("other", "parameter", gate = "label", active = 2L),
+                center = site("center", "parameter", gate = "label", active = 2L))
+  program <- bt_sampler_program(model, list(list(method = "ScreenedFinite", nodes = "label")), sites, branches = 2L, jumps = names(sites))
+  fit <- bt_fit(bt_model_add_monitors(program, "label"), chains = 2L, sample = 20000L, burnin = 200L, adapt = 500L, seed = 4L)
+  two <- as.numeric(do.call(c, lapply(fit$execution$chains, function(x) as.matrix(x)[, "label"])) == 2)
+  evidence <- c(stats::dnorm(2, 2, .5), 6 * stats::integrate(function(x) stats::dnorm(2, x^2, .5) * stats::dnorm(x, 0, sqrt(4.01)), -8, 8, subdivisions = 1000L)$value)
+  expect_lt(abs(mean(two) - evidence[2L] / sum(evidence)), 4 * bt_mean_mcse(two, rep(1:2, each = 20000L)))
+})
+
+test_that("models with an improper prior of a positive parameter are fitted without jumps", {
+  y <- c(.7, .1, .9, .4, .5, .3, .2, .6)
+  x <- rep(c(1, -1), 4L)
+  model <- bt_model("model { label ~ dcat(mass); for (i in 1:8) { y[i] ~ dnorm(m + equals(label, 2) * b * x[i], 1 / pow(s, 2)) } }",
+                    list(y = y, x = x, mass = c(1, 1)), list(m = prior("normal", list(0, 1)), b = prior("normal", list(0, 1)), s = prior_jeffreys("scale")))
+  sites <- lapply(model$sites, function(site) {
+    site$role <- if (site$id == "s") "scale" else "coefficient"
+    site$scale <- bt_sampler_scale(site$law)
+    if (site$id == "b") site[c("gate", "active")] <- list("label", 2L)
+    site
+  })
+  sites$label <- list(node = "label", id = "label", role = "branch", scale = 1)
+  names(sites) <- vapply(sites, function(site) site$node, "")
+  program <- bt_sampler_program(model, list(list(method = "ScreenedFinite", nodes = "label")), sites, branches = 2L, jumps = names(sites))
+  expect_null(program$sampler_plan_spec$jumps)
+  fit <- bt_fit(bt_model_add_monitors(program, "label"), chains = 2L, sample = 10000L, burnin = 200L, adapt = 500L, seed = 4L)
+  two <- as.numeric(do.call(c, lapply(fit$execution$chains, function(own) as.matrix(own)[, "label"])) == 2)
+  evidence <- function(b) {
+    stats::integrate(Vectorize(function(s) {
+      R <- chol(diag(s^2, 8L) + 1 + b * tcrossprod(x))
+      exp(-sum(log(diag(R))) - sum(backsolve(R, y, transpose = TRUE)^2) / 2) / s
+    }), 0, Inf)$value
+  }
+  expect_lt(abs(mean(two) - evidence(1) / (evidence(0) + evidence(1))), 4 * bt_mean_mcse(two, rep(1:2, each = 10000L)))
+})
+
+test_that("an improper prior of an auxiliary parameter prevents jumps as well", {
+  design <- bt_design(~ x, data.frame(x = rep(c(-1, 1), 4L)), scale = FALSE)
+  normal <- prior("normal", list(0, .5))
+  plan <- function(law) {
+    model <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(auxiliary1, -2)) }", list(y = c(.45, .32, .5, .75, .22, .17, .69, .1)),
+                           stats::setNames(list(normal, normal), design$ids), stats::setNames(list(prior("point", list(0))), design$ids[2L]),
+                           auxiliary = list(s = law))
+    sites <- lapply(c(model$sites, list(auxiliary1 = list(node = "auxiliary1", id = "s", law = law))), function(site) {
+      site$role <- if (is.null(site$law)) "indicator" else if (site$id == "s") "scale" else "coefficient"
+      site$scale <- if (is.null(site$law)) 1 else bt_sampler_scale(site$law)
+      site
+    })
+    names(sites) <- vapply(sites, function(site) site$node, "")
+    bt_sampler_program(model, list(list(method = "ScreenedFinite", nodes = unname(model$gates))), sites, jumps = names(sites))$sampler_plan_spec$jumps
+  }
+  expect_null(plan(prior_jeffreys("scale")))
+  expect_type(plan(prior("normal", list(0, .5), list(0, Inf))), "list")
+})

@@ -592,9 +592,23 @@ struct EffectPlanData {
   std::vector<EffectPair> pairs;
 };
 
+// A mixture of models: switches with consecutive integer levels, and the
+// continuous parameters that they control
+struct JumpPlanData {
+  struct Coordinate {
+    jags::StochasticNode* node = nullptr;
+    double scale = 1.0;
+    int owner = -1;             // position of its switch, or -1: always in the model
+    std::vector<int> levels;    // of the switch that keep the parameter in the model
+  };
+  std::vector<jags::StochasticNode*> switches;
+  std::vector<Coordinate> coordinates;
+};
+
 struct ResolvedPlan {
   std::vector<ResolvedGroup> groups;
   std::shared_ptr<EffectPlanData> effects;
+  std::shared_ptr<JumpPlanData> jumps;
 };
 
 }  // namespace bt

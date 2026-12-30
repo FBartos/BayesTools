@@ -357,6 +357,36 @@
        gates = as.character(gates), scale = scale, blocks = blocks[moving])
 }
 
+# The switches and parameters of a mixture of models among the declared sites.
+# A switch is an indicator or a branch label. A parameter without a switch, or
+# without the levels that keep it in the model, belongs to all models. A positive
+# parameter is sometimes drawn from its prior, so an improper one prevents jumps.
+.jump_plan <- function(nodes, sites, claimed, model) {
+  if (!is.character(nodes) || !.valid_ids(nodes) || !all(nodes %in% names(sites))) {
+    .model_stop("Jumps need distinct declared sites.")
+  }
+  sites <- sites[nodes]
+  finite <- vapply(sites, function(site) site$role %in% c("indicator", "branch"), logical(1))
+  switches <- nodes[finite]
+  sites <- sites[!finite]
+  owned <- vapply(sites, function(site) !is.null(site$gate) && length(site$active) > 0L, logical(1))
+  owners <- rep(-1L, length(sites))
+  owners[owned] <- match(vapply(sites[owned], function(site) unname(site$gate), ""), switches) - 1L
+  if (!length(switches) || !length(sites) || anyNA(owners) ||
+      any(vapply(sites, function(site) !is.null(site$gate) && !length(site$active), logical(1)))) {
+    .model_stop("Jumps need switches, parameters, and the switch of every parameter that can leave the model.")
+  }
+  # The sampler that JAGS chooses for a vector keeps its own copy of the values.
+  if (!all(names(sites)[vapply(sites, function(site) !is.null(site$dimension) && site$dimension > 1L, logical(1))] %in% claimed)) {
+    .model_stop("Jumps need a declared sampler for every vector of parameters.")
+  }
+  improper <- Filter(function(law) .law_improper(law) && law$lower > -Inf, c(model$priors, model$auxiliary))
+  if (any(model$bindings[names(improper)] %in% nodes)) return(NULL)
+  list(switches = switches, nodes = names(sites), owners = owners,
+       scales = vapply(sites, function(site) as.numeric(site$scale), 0, USE.NAMES = FALSE),
+       levels = unname(lapply(sites, function(site) as.integer(site$active))))
+}
+
 # Known variances and the column of a slope let the joint Gaussian sampler
 # evaluate the scale and the slope without the graph. Known variances replace
 # the graph for all trial values, so no other parameter or indicator may then be
@@ -420,7 +450,8 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
                                namespace = NULL, modules = NULL,
                                inactive_likelihood_invariant = FALSE,
                                branches = 0L, grid = c(0, 0, 0),
-                               rules = 3L, min_acceptance = 0, effects = NULL) {
+                               rules = 3L, min_acceptance = 0, effects = NULL,
+                               jumps = NULL) {
   if (!inherits(model, "bt_model") || length(model$sampler_plan)) {
     .model_stop("Supply an unmarked model.")
   }
@@ -629,7 +660,8 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     version = 2L,
     binding = .engine_plan_binding(model$program, .engine_arrays(model$data, "data")),
     groups = plan_groups,
-    effects = if (!is.null(effects)) .effect_plan(effects, model)
+    effects = if (!is.null(effects)) .effect_plan(effects, model),
+    jumps = if (!is.null(jumps)) .jump_plan(jumps, sites, claimed, model)
   )
   bt_record("bt_model", fields)
 }

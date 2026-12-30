@@ -809,6 +809,29 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   return out;
 }
 
+std::shared_ptr<bt::JumpPlanData> parse_jumps(SEXP x, jags::BUGSModel& bm) {
+  auto out = std::make_shared<bt::JumpPlanData>();
+  for (const std::string& node : read_string_vec(list_field(x, "switches"), "jumps.switches")) {
+    out->switches.push_back(bt::resolve_stochastic_target(bm, node));
+  }
+  const std::vector<std::string> nodes = read_string_vec(list_field(x, "nodes"), "jumps.nodes");
+  const std::vector<double> scales = read_double_vec(list_field(x, "scales"), "jumps.scales");
+  const std::vector<int> owners = read_int_vec(list_field(x, "owners"), "jumps.owners");
+  SEXP levels = list_field(x, "levels");
+  if (scales.size() != nodes.size() || owners.size() != nodes.size() || TYPEOF(levels) != VECSXP ||
+      static_cast<std::size_t>(Rf_xlength(levels)) != nodes.size()) throw std::runtime_error("Invalid parameters of the jumps");
+  for (std::size_t j = 0; j < nodes.size(); ++j) {
+    bt::JumpPlanData::Coordinate own;
+    own.node = bt::resolve_stochastic_target(bm, nodes[j]);
+    own.scale = scales[j];
+    own.owner = owners[j];
+    if (own.owner >= 0) own.levels = read_int_vec(VECTOR_ELT(levels, static_cast<R_xlen_t>(j)), "jumps.levels");
+    if (own.owner >= static_cast<int>(out->switches.size()) || !(own.scale > 0.0)) throw std::runtime_error("Invalid parameters of the jumps");
+    out->coordinates.push_back(std::move(own));
+  }
+  return out;
+}
+
 std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
   auto targets = [&](SEXP nodes, const char* what) {
     std::vector<jags::StochasticNode*> out;
@@ -1146,6 +1169,17 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
   }
   SEXP effects = list_field(s_plan, "effects");
   if (effects != R_NilValue) plan.effects = parse_effects(effects, bm);
+  SEXP jumps = list_field(s_plan, "jumps");
+  if (jumps != R_NilValue) {
+    plan.jumps = parse_jumps(jumps, bm);
+    // The sampler that JAGS chooses for a vector keeps its own copy of the values
+    for (const auto& own : plan.jumps->coordinates) if (own.node->length() > 1) {
+      const bool claimed = std::any_of(plan.groups.begin(), plan.groups.end(), [&](const auto& grp) {
+        return std::any_of(grp.entries.begin(), grp.entries.end(), [&](const auto& e) { return e.node == own.node; });
+      });
+      if (!claimed) throw std::runtime_error("Jumps need a declared sampler for every vector of parameters");
+    }
+  }
   return plan;
 }
 
