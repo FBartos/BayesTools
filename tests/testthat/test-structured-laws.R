@@ -130,6 +130,13 @@ test_that("a shared allocation is one simplex across terms", {
   w <- setNames(c(1,0,0,1), d$ids[d$terms %in% c("g", "g:x")])
   expect_error(bt_continuous_support(spec, w), "no continuous component")
   expect_equal(bt_continuous_support(spec, w * c(1,1,1,2)), c(.3, .6))
+  # delta + 2 * sigma * (1 - delta) with one share of both terms
+  scaled <- ordered
+  attr(scaled, "multiply_by") <- "sigma"
+  mixed <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],pow(sigma,-2)) }",
+    list(y = rep(c(0,.1,.2),3)), priors = list(intercept = fixed, g = ordered,
+      x = fixed, "g:x" = scaled, sigma = prior("uniform", list(1, 2))))
+  expect_equal(bt_continuous_support(mixed, w * c(1,1,1,2), at = .5, effects = TRUE), c(.3, 1.2))
   fit <- bt_fit(spec, chains = 2L, sample = 100L, burnin = 100L, adapt = 3000L, seed = 49L)
   result <- bt_project(fit, rbind(w))
   expect_true(all(result$atom))
@@ -203,4 +210,20 @@ test_that("a mixture with a point at zero is a gate of its other components", {
   expect_equal(three$probability, .5)
   expect_equal(three$law$probability, c(1, 2) / 3)
   for (law in list(normal, bt_gate(normal), bt_mixture(list(normal, wide)))) expect_identical(bt_spike_gate(law), law)
+})
+
+test_that("intervals that meet by rounding are connected", {
+  limits <- rbind(c(.1, .3), c(.1 + .2, .6))
+  for (scale in c(1, 10, -1)) {
+    scaled <- t(apply(scale * limits, 1L, sort))
+    expect_equal(.connected_support(scaled, scale * .29), sort(scale * c(.1, .6)))
+  }
+  expect_equal(.connected_support(rbind(c(.1, .3), c(.3001, .6)), .29), c(.1, .3))
+  # The contrast of a compulsory and an optional coefficient, whose parts meet at zero
+  d    <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, 0, -1, 1)), scale = FALSE)
+  spec <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }", list(y = c(0, .1, .2, .1)),
+    priors = list(intercept = prior("point", list(0)), x = prior("uniform", list(0, .3)), z = prior("uniform", list(.1, .2))),
+    nulls = list(z = prior("point", list(0))))
+  for (scale in c(1, 10)) expect_equal(bt_continuous_support(spec, stats::setNames(scale * c(1, -3), d$ids[-1L]), at = 0), scale * c(-.6, .3))
+  expect_equal(.connected_support(rbind(c(-Inf, 0), c(0, Inf), c(1, 2)), 1), c(-Inf, Inf))
 })

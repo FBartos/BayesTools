@@ -141,6 +141,8 @@
   # at every product of their finite positive ends, and none above the
   # largest one: the integral is split there.
   expand <- function(factor, rest, odds = FALSE) {
+    # No value of the other factors can be at a threshold outside of the support.
+    if (!length(x)) return()
     kinks <- if (kernel == "exact") Reduce(function(a, b) as.vector(outer(a, b, `+`)), rest, 0)
     kinks <- sort(unique(kinks), decreasing = TRUE)
     lower <- factor$law$lower
@@ -185,6 +187,7 @@
   } else if (total$point && is.null(retained)) {
     if (!length(shares)) return(list(density = numeric(n), below = as.numeric(x > 0)))
     expand_shares(shares[-1L], list(ends(shares[[1L]])))
+    if (!length(x)) return(list(density = numeric(n), below = below))
     last <- bt_law_probability(shares[[1L]]$law, pmin(exp(x), 1))
     last$log_density <- ifelse(x < 0, log(last$density), -Inf)
   } else {
@@ -211,6 +214,7 @@
         jacobian <- jacobian - log(retained$value)
       } else if (!is.null(retained) && !total$point) expand(retained, list(ends(total, TRUE)))
     }
+    if (!length(x)) return(list(density = numeric(n), below = below))
     last <- if (total$point) {
       # The odds of r cancel up to 1 - r.
       x <- x + log1p(-total$value)
