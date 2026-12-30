@@ -25,3 +25,19 @@ test_that("a Bernoulli random intercept is distinct from grouped and weighted te
   expect_false(rows(z = d$x))
   expect_false(rows(family = "probit"))
 })
+
+test_that("a saved latent sampler without the joint flag still runs", {
+  skip_if_not_installed("rjags")
+  case <- latent_case("logit")
+  model <- latent_model(case)
+  unit <- stats::setNames(rep(list(1), length(case$design$ids)), case$design$ids)
+  sampler <- bt_gaussian_sampler(model, unit, list(tau = list(rows = list(g = 1))))
+  fit <- bt_fit(model, chains = 1, sample = 50, burnin = 100, adapt = 100, seed = 59, silent = TRUE,
+                samplers = list(gaussian = sampler))
+  saved <- .engine_validate(fit$execution)
+  i <- which(vapply(saved$sampler_plan$groups, function(group) !is.null(group$reduced), NA))
+  expect_length(i, 1L)
+  saved$sampler_plan$groups[[i]]$reduced$joint <- NULL
+  extended <- bt_extend(.engine_stamp(saved), sample = 20)
+  expect_identical(extended$chains, bt_extend(fit$execution, sample = 20)$chains)
+})
