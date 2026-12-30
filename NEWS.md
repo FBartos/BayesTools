@@ -45,6 +45,8 @@
 - Draw the coordinates and gates of a model from their priors with `bt_prior_draws()`, compute posterior draws of contrasts of effects with `bt_effect_draws()`, and compute the prior of a share of an SD with `bt_program_law()`.
 - Evaluate an expression with a seed and keep the random numbers of the session with `bt_with_seed()`.
 - Compute Monte Carlo errors, effective sample sizes and R-hat of posterior draws with `bt_chain_stats()`.
+- Check convergence and extend a fit until it converges with `bt_check_convergence()`, `bt_autofit()` and `bt_autoextend()`.
+- Summarize matrices of draws, including their convergence, with `bt_summary()` and `bt_quantiles()`.
 - Compute prior densities and probabilities of coefficients in units of another parameter with `bt_effect_probability()`.
 - Summarize the inclusion of gates and the models that a model-averaged fit visited with `bt_model_space()`, which can combine models that differ only in a gate without effect.
 - Find coordinates that never moved during sampling with `bt_frozen()`.

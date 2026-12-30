@@ -28,9 +28,11 @@ all states have been visited or that the chains have converged.
 }
 \value{\code{bt_mean_mcse} returns an estimated standard error, or \code{NA} if a
 chain has fewer than two draws. \code{bt_chain_stats} returns a data frame with the
-Monte Carlo error of the mean, also relative to the standard deviation, the
-effective sample size of \code{\link[coda]{effectiveSize}}, and R-hat for chains of
-equal length. They are \code{NA} for a quantity with missing or constant values.}
+time-series error of the mean, also relative to the standard deviation, the
+effective sample size of \code{\link[coda]{effectiveSize}}, and the R-hat of
+\code{\link[coda]{gelman.diag}} for chains of equal length. They are \code{NA} for a
+quantity with missing or constant values. R-hat is infinite when no chain moves
+and their values differ.}
 \examples{
 bt_mean_mcse(c(1, 0, 0, 1, 1, 1), rep(1:2, each = 3))
 }

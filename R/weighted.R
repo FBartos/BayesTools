@@ -45,26 +45,71 @@ bt_model_weights <- function(logml, prior_weight, status) {
   vapply(probs, format, "", trim = TRUE, digits = 15L, scientific = 0L, decimal.mark = ".")
 }
 
-# Empirical inverse CDF. Never interpolate between a point and a slab.
-bt_summary <- function(draws, probs = c(.025, .5, .975)) {
-  if (!inherits(draws, "bt_samples")) draws <- bt_samples(draws)
-  labels <- if (length(probs) && is.numeric(probs) && is.null(dim(probs))) {
-    paste0("q", .summary_prob_labels(probs))
-  } else character()
+.check_probs <- function(probs) {
   if (!is.numeric(probs) || !is.null(dim(probs)) || any(!is.finite(probs) | probs < 0 | probs > 1) ||
-      (length(probs) && anyDuplicated(labels))) {
+      anyDuplicated(.summary_prob_labels(probs))) {
     .draw_error("Supply distinct probabilities between zero and one.")
   }
-  values <- as.matrix(draws)
-  if (anyNA(values)) .draw_error("Condition on rows where every requested quantity is defined.")
-  fields <- c("mean", "sd", labels)
-  if (!ncol(values)) {
-    out <- matrix(numeric(0), 0L, length(fields), dimnames = list(NULL, fields))
-    return(data.frame(parameter = character(), out, row.names = NULL, check.names = FALSE))
-  }
+}
+
+# Mean, SD and quantiles of every column. A column with missing values describes
+# the draws that define it. The draws of one fit have the statistics of R. A
+# weighted population can hold the point of one model and the slab of another,
+# and its quantiles are draws, which never fall between the two.
+.summarize_columns <- function(values, probs, log_weight = NULL) {
   if (!is.double(values)) storage.mode(values) <- "double"
-  log_w <- as.numeric(bt_sample_info(draws)$log_weight)
-  out <- .Call(C_bt_weighted_summary_cpp, values, log_w, as.numeric(probs))
-  colnames(out) <- fields
-  data.frame(parameter = colnames(values), out, row.names = NULL, check.names = FALSE)
+  summarize <- function(rows, columns) {
+    x <- values[rows, columns, drop = FALSE]
+    if (!is.null(log_weight)) return(.Call(C_bt_weighted_summary_cpp, x, log_weight[rows], as.numeric(probs)))
+    t(apply(x, 2L, function(x) c(mean(x), stats::sd(x), stats::quantile(x, probs, names = FALSE))))
+  }
+  out <- matrix(NA_real_, ncol(values), 2L + length(probs))
+  missing <- apply(values, 2L, anyNA)
+  if (any(!missing)) out[!missing, ] <- summarize(seq_len(nrow(values)), !missing)
+  for (j in which(missing)) {
+    rows <- which(!is.na(values[, j]))
+    if (length(rows)) out[j, ] <- summarize(rows, j)
+  }
+  out
+}
+
+bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
+  .check_probs(probs)
+  if (is.null(dim(draws))) draws <- matrix(draws, ncol = 1L)
+  if (!is.matrix(draws) || !(is.numeric(draws) || is.logical(draws))) .draw_error("Supply a numeric matrix of draws.")
+  out <- .summarize_columns(draws, probs)[, -(1:2), drop = FALSE]
+  dimnames(out) <- list(colnames(draws), .summary_prob_labels(probs))
+  out
+}
+
+# 'tails' gives the order below which the moments of a column exist, for a
+# parameter whose posterior keeps the tail of its prior. The chains of such a
+# column are compared on the logarithmic scale.
+bt_summary <- function(draws, probs = c(.025, .5, .975), chain = NULL, tails = numeric(), na.rm = FALSE) {
+  .check_probs(probs)
+  if (!isTRUE(na.rm) && !isFALSE(na.rm)) .draw_error("Use TRUE or FALSE for na.rm.")
+  log_weight <- NULL
+  if (is.matrix(draws)) {
+    if (!(is.numeric(draws) || is.logical(draws)) || !nrow(draws)) .draw_error("Supply a numeric matrix with at least one row.")
+    .draw_names(colnames(draws), ncol(draws), "Columns")
+    values <- draws
+  } else {
+    if (!inherits(draws, "bt_samples")) draws <- bt_samples(draws)
+    values <- as.matrix(draws)
+    log_weight <- as.numeric(bt_sample_info(draws)$log_weight)
+  }
+  if (!na.rm && anyNA(values)) .draw_error("Condition on rows where every requested quantity is defined.")
+  if (length(tails) && (!is.numeric(tails) || !.valid_ids(names(tails)) || anyNA(tails))) .draw_error("Name the tail index of each column.")
+  out <- .summarize_columns(values, probs, log_weight)
+  colnames(out) <- c("mean", "sd", if (length(probs)) paste0("q", .summary_prob_labels(probs)))
+  out <- data.frame(parameter = as.character(colnames(values)), out, row.names = NULL, check.names = FALSE)
+  heavy <- intersect(names(tails)[tails <= 2], colnames(values))
+  if (!is.null(chain)) {
+    values[, heavy] <- log(values[, heavy])
+    out <- cbind(out, bt_chain_stats(values, chain)[-1L])
+    out[out$parameter %in% heavy, c("MCMC_error", "MCMC_SD_error")] <- NA_real_
+  }
+  out$sd[out$parameter %in% heavy] <- NA_real_
+  out$mean[out$parameter %in% names(tails)[tails <= 1]] <- NA_real_
+  out
 }

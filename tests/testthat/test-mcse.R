@@ -43,17 +43,32 @@ test_that("chain statistics agree with their definitions", {
   result <- bt_chain_stats(x, chain)
   expect_identical(result$parameter, colnames(x))
   expect_true(all(is.na(result[c(2, 4), -1])))
+  expect_true(is.na(bt_chain_stats(cbind(1:6), rep(1:2, 3))$ESS))
   # The effective size of a first-order autoregression is n (1 - r) / (1 + r).
   expect_equal(result$ESS[c(1, 3)], c(2000 / 9, 2000), tolerance = .25)
   expect_equal(result$MCMC_error, unname(apply(x, 2, stats::sd)) * result$MCMC_SD_error)
   expect_equal(result$R_hat[3], 1, tolerance = .01)
   shifted <- bt_chain_stats(x[, "c", drop = FALSE] + 3 * (chain == 2), chain)
-  within <- mean(tapply(x[, "c"], chain, stats::var))
-  means <- tapply(x[, "c"], chain, mean) + c(0, 3)
-  expect_equal(shifted$R_hat, sqrt(1 - 1 / 1000 + stats::var(means) / within))
+  expect_gt(shifted$R_hat, 2)
+  expect_identical(bt_chain_stats(cbind(as.numeric(chain)), chain)[c("ESS", "R_hat")], data.frame(ESS = 0, R_hat = Inf))
   expect_true(is.na(bt_chain_stats(x[, "c", drop = FALSE])$R_hat))
   expect_error(bt_chain_stats(x, chain[-1]), class = "bt_samples_error")
   expect_error(bt_chain_stats(x, as.list(chain)), class = "bt_samples_error")
   expect_error(bt_chain_stats(x, replace(as.numeric(chain), 1, Inf)), class = "bt_samples_error")
   expect_error(bt_chain_stats(x, rep(1:2, c(500, 1500))), "same length")
+})
+
+test_that("chain statistics equal those of coda", {
+  set.seed(1)
+  chain <- rep(1:3, each = 200L)
+  draws <- cbind(a = stats::rnorm(600L), b = cumsum(stats::rnorm(600L)), c = stats::rbinom(600L, 1L, .05))
+  for (chains in list(1L, 1:3)) {
+    use <- chain %in% chains
+    series <- coda::mcmc.list(lapply(split.data.frame(draws[use, ], chain[use]), coda::mcmc))
+    error <- summary(series)$statistics[, "Time-series SE"]
+    r_hat <- if (length(chains) > 1L) coda::gelman.diag(series, autoburnin = FALSE, multivariate = FALSE)$psrf[, 1L] else rep(NA_real_, 3L)
+    expect_equal(bt_chain_stats(draws[use, ], chain[use]),
+                 data.frame(parameter = colnames(draws), MCMC_error = error, MCMC_SD_error = error / apply(draws[use, ], 2L, stats::sd),
+                            ESS = coda::effectiveSize(series), R_hat = r_hat, row.names = NULL), tolerance = 1e-12)
+  }
 })
