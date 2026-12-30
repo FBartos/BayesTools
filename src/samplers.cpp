@@ -15,6 +15,7 @@
 #include "bt_sampler_runtime.h"
 #include "effect_moves.h"
 #include "mode_jumps.h"
+#include "gaussian_average.h"
 #include "gaussian_joint.h"
 #include "orbit.h"
 
@@ -1938,6 +1939,7 @@ std::vector<jags::Sampler*> ScopedPlanFactory::makeSamplers(
   }
   if (plan_.effects) built.back().reset(follow_with_effect_moves(std::move(built.back()), *plan_.effects, graph));
   if (plan_.jumps) built.back().reset(follow_with_mode_jumps(std::move(built.back()), *plan_.jumps, graph));
+  if (plan_.average) built.back().reset(follow_with_gaussian_average(std::move(built.back()), *plan_.average, graph));
   self->consumed_ = true;
   std::vector<jags::Sampler*> out;
   out.reserve(built.size());

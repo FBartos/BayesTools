@@ -1,0 +1,73 @@
+.average_model <- function() {
+  model <- bt_model(
+    "model {
+       label ~ dcat(mass[])
+       s1 ~ dt(0, 1, 1) T(0,)
+       s2 ~ dt(0, 1, 1) T(0,)
+       rho ~ dbeta(1, 1)
+       for(j in 1:2){ z[j] ~ dnorm(0, 1) }
+       for(i in 1:4){
+         location[i] <- mu + tau * sqrt(rho) * z[id[i]] +
+                        equals(label, 8) * s1 * se[i] + equals(label, 9) * s2 * se[i]^2
+         y[i] ~ dnorm(location[i], 1 / (se[i]^2 + tau^2 * (1-rho)))
+       }
+     }",
+    list(y = c(.12, -.3, .04, .26), se = c(.1, .2, .15, .12), id = c(1L, 1L, 2L, 2L),
+         mass = c(8, rep(1, 8))),
+    list(mu = prior("normal", list(0, .35)), tau = prior("normal", list(0, .25), list(0, Inf))),
+    nulls = list(mu = prior("point", list(0)), tau = prior("point", list(0)))
+  )
+  d <- model$data
+  nodes <- c("label", "s1", "s2", "bton1", "btgate1", "bton2", "btgate2", "rho", "z[1]", "z[2]")
+  roles <- c("branch", "bias_slope", "bias_slope", "coefficient", "indicator",
+             "scale", "indicator", "parameter", "innovation", "innovation")
+  sites <- setNames(Map(function(node, role) list(node = node, role = role, scale = 1), nodes, roles), nodes)
+  sites$s1$gate <- sites$s2$gate <- "label"
+  sites$s1$active <- 8L
+  sites$s2$active <- 9L
+  sites$bton1$id <- "mu"
+  sites$bton2$id <- "tau"
+  sites$bton1$gate <- "btgate1"
+  sites$bton2$gate <- "btgate2"
+  sites$bton1$active <- sites$bton2$active <- 1L
+  average <- list(type = "cluster", nodes = nodes, gates = 1L, group = as.integer(d$id),
+                  second = integer(), design = cbind(d$y, 1, d$se, d$se^2, 1), variance = d$se^2,
+                  diagonal = numeric(), sticks = character(), component = NULL)
+  list(model = model, groups = list(list(method = "GatedSlice", nodes = "bton1", coarse = FALSE)),
+       sites = sites, branches = 9L, average = average)
+}
+
+test_that("a Gaussian average updates a declared mixture and checks its likelihood", {
+  args <- .average_model()
+  fit <- function(x) bt_fit(do.call(bt_sampler_program, x), chains = 1L, sample = 80L,
+                            adapt = 500L, burnin = 20L, seed = 1261L, silent = TRUE)
+  chain <- fit(args)$execution$chains[[1L]]
+  expect_true(all(is.finite(chain)))
+  expect_true(any(chain[, "mu"] == 0) && any(chain[, "mu"] != 0))
+  args$average$design[, 1L] <- 100
+  expect_error(fit(args), "likelihood differs", class = "bt_engine_backend_error")
+})
+
+test_that("incomplete or inconsistent Gaussian declarations fail before compilation", {
+  args <- .average_model()
+  check <- function(x) expect_error(do.call(bt_sampler_program, x), class = "bt_invalid_model")
+  changed <- args
+  changed$branches <- 8L
+  check(changed)
+  changed <- args
+  changed$average$nodes[2L] <- "s2"
+  check(changed)
+  changed <- args
+  changed$average$variance[1L] <- 0
+  check(changed)
+  changed <- args
+  changed$sites$s1$active <- 9L
+  check(changed)
+  changed <- args
+  changed$sites$bton1$gate <- "btgate2"
+  check(changed)
+  changed <- args
+  changed$average$type <- "nested"
+  changed$average$second <- c(1L, 2L, 1L, 2L)
+  expect_error(do.call(bt_sampler_program, changed), "parent group", class = "bt_invalid_model")
+})
