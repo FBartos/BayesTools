@@ -7,6 +7,7 @@
   .model_stop(message, c("bt_jags_target_error", "bt_bridge_error"))
 }
 
+# See `bt_jags_target()` for the model and derivation.
 .open_target <- function(recipe) {
   entry <- .target_slot$entry
   pid <- Sys.getpid()
@@ -26,6 +27,7 @@
   handle
 }
 
+# See `bt_jags_target()` for the model and derivation.
 .target_values <- function(recipe, draws) {
   if (!is.numeric(draws) || !(is.null(dim(draws)) || is.matrix(draws))) {
     .target_error("Supply a named numeric vector or matrix of physical parameter values.")
@@ -61,10 +63,58 @@
            error = function(e) .target_error(conditionMessage(e)))
 }
 
+# See `bt_jags_target()` for the model and derivation.
 .target_function <- function(recipe) {
   force(recipe)
   function(theta) .target_values(recipe, theta)
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Observed log likelihood at physical parameters
+#'
+#' Builds a reusable score for `bt_bridge()`. The internal
+#' `.jags_physical_target()` uses the observation graph of a product-space model.
+#'
+#' @section Model and estimand of the likelihood of the observed graph:
+#' For each supplied physical parameter row \eqn{\theta}, let \eqn{O}
+#' be the fully observed stochastic nodes and \eqn{p_v} the normalized
+#' conditional law of node \eqn{v}. The target is
+#' \deqn{\ell(\theta)=\sum_{v\in O}\log p_v(y_v\mid\mathrm{pa}_v(\theta,y)).}
+#' This conditions on the supplied coordinates, including stochastic
+#' auxiliaries. It includes the constants of any auxiliary observations.
+#'
+#' @section Derivation:
+#' 1. Collect each source once. `fixed` holds point values and `free`
+#'    the remaining inputs. Aliases agree with their owner. In physical
+#'    replay only a point common to both branches can stay fixed for a
+#'    gated input. The supplied values already select physical parameters.
+#' 2. `.target_values()` orders columns by `recipe$free`. `.open_target()`
+#'    binds these to `nodes` in a private graph initialized from a fitted
+#'    row. For transformed priors use the replay graph with the original
+#'    predictor and observations.
+#' 3. For each row the native evaluator refreshes deterministic parents
+#'    and adds each observed node's full log density once. This follows
+#'    by factoring the joint density and removing all input factors.
+#'    A multivariate observation contributes one joint term.
+#'
+#' @section What must not change:
+#' No prior, input-node density, selector probability or coordinate
+#' Jacobian enters this score. The bridge handles those separately.
+#' Keep all normalization constants of the observation model.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jags-target.R`, `tests/testthat/test-product-space-bridge.R`
+#'
+#' @param fit Fitted model with a replayable likelihood.
+#' @return A function giving one joint log likelihood per row.
+#' @name bt_jags_target
+#' @noRd
+NULL
 
 bt_jags_target <- function(fit) {
   .require_fit(fit)
@@ -104,6 +154,7 @@ bt_jags_target <- function(fit) {
 # Physical-coordinate JAGS likelihood target for gated or mixture models.
 # Evaluates observation densities at any physical parameter vector without
 # compiling prior gates or mixture selectors into the target graph.
+# See `bt_jags_target()` for the model and derivation.
 .jags_physical_target <- function(fit) {
   .require_fit(fit)
   model <- fit$model

@@ -10,6 +10,7 @@
   }, "")
 }
 
+# See `bt_law_info()` for the model and derivation.
 .bt_law_natural_support <- function(law) {
   if (inherits(law, "bt_dirichlet")) return(c(0, 1))
   if (inherits(law, "bt_correlation")) return(c(-1, 1))
@@ -29,6 +30,7 @@
   c(-Inf, Inf)
 }
 
+# See `bt_law_info()` for the model and derivation.
 .bt_law_poles <- function(law) {
   empty <- data.frame(x = numeric(0), side = character(0), kind = character(0),
                       stringsAsFactors = FALSE)
@@ -79,6 +81,51 @@
   rownames(out) <- NULL
   out
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Effective support and declared density poles
+#'
+#' Supplies prior metadata to print methods, scalar plots and `bt_transform_poles()`.
+#'
+#' @section Model and estimand of support bounds and one-sided divergence:
+#' Distinguish natural bounds from the retained bounds of `prior()`.
+#' A pole is a location and approach side on which a continuous density
+#' diverges. A point probability has no such density.
+#'
+#' @section Derivation:
+#' 1. Use the family domain for `natural_support` and the declared
+#'    limits for `support`. For mixtures take the hull of the corresponding
+#'    bounds. This can enclose gaps. Correlations use the ambient interval
+#'    \eqn{[-1,1]} as the natural reference.
+#' 2. For inward distance \eqn{d}, `.bt_law_poles()` uses the endpoint
+#'    order of `.conv_end_asymp()`. If \eqn{f\sim C d^{a-1}} with
+#'    \eqn{C>0}, divergence is equivalent to \eqn{a<1}. This gives the
+#'    lower Gamma shape, lower Beta and beta-prime first shape, and
+#'    upper Beta second shape at the respective natural boundaries.
+#' 3. Positive mixture terms cannot cancel a pole. Collect distinct
+#'    location-side pairs. A horseshoe has a two-sided pole at zero
+#'    since a normal scale mixture there integrates a term proportional
+#'    to \eqn{1/\lambda} near zero against a positive local scale density.
+#'
+#' @section What must not change:
+#' These are declared poles. An empty table need not certify boundedness,
+#' especially for mapped correlations. A truncation can remove a pole.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+#'
+#' @param law Prior declaration.
+#' @param digits Label precision.
+#' @param show_contrast Include contrast in the label.
+#' @return Support, pole, family and display metadata.
+#' @name bt_law_info
+#' @noRd
+NULL
 
 bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
   if (!inherits(law, "bt_law")) {
@@ -295,6 +342,7 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
   invisible(x)
 }
 
+# See `bt_transform_poles()` for the model and derivation.
 .bt_component_open_limit <- function(law, side_src, transform) {
   # Determine analytic limiting density at an infinite source boundary
   # (side_src = "lower" => x -> -Inf, "upper" => x -> +Inf) mapped by transform
@@ -379,6 +427,7 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
   "unknown"
 }
 
+# See `bt_transform_poles()` for the model and derivation.
 .bt_transform_poles <- function(cont, transform, out_cont_support, tr_info) {
   empty <- data.frame(x = numeric(0), side = character(0), kind = character(0),
                       stringsAsFactors = FALSE)
@@ -443,6 +492,57 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' One-sided poles after a monotone transformation
+#'
+#' Determines where the prior display needs special endpoint handling.
+#'
+#' @section Model and estimand of a singularity of the transformed density:
+#' For a continuous component with density \eqn{f}, examine the one-sided
+#' limit of \eqn{f(x)/|g'(x)|} as \eqn{g(x)} approaches a finite boundary.
+#' A positive mixture diverges if any positive-weight term diverges.
+#'
+#' @section Derivation:
+#' 1. A finite nonzero derivative preserves a pole. Reverse its side for
+#'    decreasing maps. For square root at zero, \eqn{x=y^2} gives
+#'    \deqn{2y f(y^2)\sim 2C y^{2a-1}\quad\text{if}\quad f(x)\sim Cx^{a-1}.}
+#'    Thus the threshold is \eqn{a<1/2}. The `still_pole` switch tests
+#'    Gamma and Beta shapes.
+#' 2. At an infinite source endpoint `.bt_component_open_limit()` uses
+#'    `exp_rate` \eqn{c} of the inverse Jacobian from `bt_transform_support()`.
+#'    This is one for exp at the lower end and logistic at either end,
+#'    \eqn{\pi/\sqrt3} for `d_to_or` at the lower end and two for tanh.
+#'    A source tail \eqn{C|x|^b e^{-\lambda|x|}} becomes proportional to
+#'    \eqn{|x|^b e^{(c-\lambda)|x|}}. Compare the rates, then the power
+#'    for a tie. Gamma has \eqn{b=a-1}, Laplace and exponential have zero.
+#' 3. Normal and moment tails dominate any such Jacobian. Power tails
+#'    and the lognormal instead give poles for \eqn{c>0}. For `d_to_r`
+#'    the Jacobian grows like \eqn{|x|^3/4}. A density with tail index
+#'    \eqn{\nu} and power \eqn{-1-\nu} therefore gives order
+#'    \eqn{|x|^{2-\nu}}, with a finite positive limit at two.
+#' 4. `.bt_transform_poles()` collects distinct finite poles. Close an
+#'    open endpoint at zero density only when every contributing infinite
+#'    tail is classified as zero. Unclassified cases remain unknown.
+#'
+#' @section What must not change:
+#' Use the transformed density, including the Jacobian. The current open
+#' limit cases omit beta prime. Atoms retain their mass without a pole.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`, `maths/checks/scalar-laws.wl`
+#'
+#' @param law Scalar prior.
+#' @param transform Display map.
+#' @return Declared transformed poles with approach sides.
+#' @name bt_transform_poles
+#' @noRd
+NULL
+
 bt_transform_poles <- function(law, transform = "identity") {
   if (!inherits(law, "bt_law")) .law_error("Supply a bt_law object.")
   if (is.null(transform) || identical(tolower(as.character(transform)[1L]), "identity")) {
@@ -466,6 +566,7 @@ bt_transform_poles <- function(law, transform = "identity") {
   .bt_transform_poles(cont, transform, tr_info$support, tr_info)
 }
 
+# See `bt_transform_poles()` for the model and derivation.
 .bt_open_endpoint_is_zero <- function(cont, target_side, transform, tr_info) {
   src_side <- if ((identical(target_side, "lower") && isTRUE(tr_info$increasing)) ||
                   (identical(target_side, "upper") && !isTRUE(tr_info$increasing))) "lower" else "upper"
@@ -480,6 +581,50 @@ bt_transform_poles <- function(law, transform = "identity") {
   any_inf
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Continuous and atomic parts of a prior curve
+#'
+#' Constructs density and spike data for scalar prior plots.
+#'
+#' @section Model and estimand of the displayed prior measure:
+#' For a monotone display map \eqn{g} let \eqn{C} index continuous
+#' components and \eqn{A} points at \eqn{m_j}. The target is the law of
+#' \eqn{g(X)} with the original component probabilities \eqn{\pi_j}.
+#'
+#' @section Derivation:
+#' 1. Resolve `bt_components()` and separate points. Sum `spike_m` at
+#'    coincident locations before and after mapping. The mass at \eqn{y}
+#'    is \eqn{\sum_{j\in A}\pi_j 1[g(m_j)=y]}.
+#' 2. On the displayed `grid` use `.bt_transform_inv()` for `x_eval`
+#'    and `jac_eval`. Exponentiate `bt_log_density()` for each component.
+#'    \deqn{f_Y(y)=|(g^{-1})'(y)|\sum_{j\in C}\pi_j f_j(g^{-1}(y)).}
+#'    Its full integral is `expected_mass` \eqn{=\sum_{j\in C}\pi_j}.
+#' 3. `grid_mass` sums \eqn{(y_i+y_{i+1})\Delta x_i/2} over the finite
+#'    plotted ordinates and abscissae. This measures only the grid area.
+#'
+#' @section What must not change:
+#' Preserve the continuous mass alongside the spikes. Neither cropping
+#' nor a change of units justifies normalizing the visible curve to one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+#'
+#' @param object Scalar law.
+#' @param kind Prior display.
+#' @param n,n_points Grid size.
+#' @param xlim Display bounds.
+#' @param coverage Central probability.
+#' @param tail_iqr Tail multiplier.
+#' @param transform Display map.
+#' @param prior_range Source window.
+#' @param ... Reserved arguments.
+#' @return A display specification with curve and spike data.
+#' @noRd
 bt_prepare_plot.bt_law <- function(object, kind = "prior", n = 1000L, xlim = NULL,
                                    coverage = 0.999, tail_iqr = 4,
                                    transform = NULL, prior_range = NULL, n_points = NULL, ...) {
