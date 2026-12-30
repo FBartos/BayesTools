@@ -81,6 +81,7 @@ public:
   unsigned long length(const Lengths&, const Args& arg) const override {
     return Plan::at(arg[2], 0);
   }
+  // See `reduce()` for the cached state.
   void evaluate(double* value, const Args& arg, const Lengths& len) const override {
     const Plan plan(arg[1], len[1]);
     if (len[0] < plan.loads || arg[2][0] != static_cast<double>(plan.output()))
@@ -97,6 +98,43 @@ public:
   bool checkParameterFixed(std::vector<bool> const& mask) const override { return mask[1]; }
   bool checkParameterLength(const Lengths& len) const override { return len[0] > 0 && len[1] == len[0]*len[0]; }
   unsigned long length(const Lengths& len, const Args&) const override { return len[0]; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Normal coordinates of an active g prior
+  //'
+  //' Maps the open coordinates of a structured regression prior through `btgram`.
+  //'
+  //' @name Gram::evaluate
+  //' @section Model and estimand of the active prior:
+  //' For the selected columns \eqn{S}, `man/structured-laws.Rd` uses
+  //' \eqn{G=X^\top X/n} from centered predictors. Before the common scale
+  //' factor, the target is \eqn{u_S\sim N(0,G_{SS}^{-1})} and \eqn{u_{S^c}=0}.
+  //'
+  //' @section Derivation:
+  //' 1. `whiten` receives gated standard normal coordinates in `arg[0]`.
+  //'    It selects the nonzero entries and factors the corresponding
+  //'    principal submatrix of `arg[1]` as \eqn{G_{SS}=LL^\top}.
+  //' 2. Solve \eqn{L^\top u_S=z_S}. The covariance is
+  //'    \eqn{L^{-\top}L^{-1}}. The inverse map has Jacobian \eqn{|L|},
+  //'    giving the precision normalizer \eqn{|G_{SS}|^{1/2}} in coefficient units.
+  //'
+  //' @section What must not change:
+  //' * Subset the precision before solving and retain zeros elsewhere.
+  //'   The normal prior is already on the innovations.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * Exact: `maths/checks/gaussian.wl`
+  //' * Numerical: `tests/testthat/test-shared-g.R`
+  //'
+  //' @param value Destination for transformed coordinates.
+  //' @param arg Gated innovations and Gram matrix.
+  //' @param len Argument lengths.
+  //' @return Writes one coefficient per coordinate before scaling.
+  //' @noRd
   void evaluate(double* value, const Args& arg, const Lengths& len) const override {
     bt::normal::whiten(arg[1], len[0], arg[0], value);
   }
@@ -113,6 +151,7 @@ public:
     return finite(par[0], len[0]) && par[1][0] > 0.0 && std::isfinite(par[1][0]) && finite(par[2], len[2]);
   }
   unsigned long length(const Lengths&) const override { return 1; }
+  // See `bt_gaussian_loglik()` and `bt_latent_gaussian()` for the observed factor.
   double logDensity(const double*, jags::PDFType, const Args& par, const Lengths& len) const override {
     const Plan plan(par[3], len[3]);
     if (plan.p != len[0] || plan.output() != len[2]) throw std::domain_error("Inconsistent Gaussian reduction.");
@@ -135,6 +174,7 @@ public:
   bool checkParameterFixed(std::vector<bool> const& mask) const override { return mask[1]; }
   bool checkParameterLength(const Lengths& len) const override { return len[0] > 0 && len[1] >= bt::reduced::kRows; }
   unsigned long length(const Lengths& len, const Args& arg) const override { return Rows::plan_length(arg[1], len[1]); }
+  // See `bt_latent_gaussian()` for the weighted plan.
   void evaluate(double* value, const Args& arg, const Lengths& len) const override {
     const Rows rows(arg[1], len[1]);
     if (2*rows.n != len[0]) throw std::domain_error("Supply one weight and linear term per row.");
@@ -154,9 +194,11 @@ public:
     return finite(par[0], len[0]) && par[1][0] > 0. && std::isfinite(par[1][0]);
   }
   unsigned long length(const Lengths& len) const override { return len[0]; }
+  // See `bt_latent_gaussian()` for the augmentation. This only checks support.
   double logDensity(const double* x, jags::PDFType, const Args&, const Lengths& len) const override {
     return std::all_of(x, x + len[0]/2, [](double w) { return w >= 0.; }) && finite(x, len[0]) ? 0. : JAGS_NEGINF;
   }
+  // See `bt_latent_gaussian()` for the initial values.
   void randomSample(double* x, const Args& par, const Lengths& len, jags::RNG*) const override {
     std::copy(par[0], par[0] + len[0], x);
   }
@@ -179,7 +221,9 @@ public:
     return finite(par[0], len[0]) && par[1][0] > 0. && std::isfinite(par[1][0]) && finite(par[2], len[2]);
   }
   unsigned long length(const Lengths& len) const override { return len[4]; }
+  // See `bt_latent_gaussian()` for the reporting node with no likelihood contribution.
   double logDensity(const double*, jags::PDFType, const Args&, const Lengths&) const override { return 0.; }
+  // See `bt_gaussian_effects()` for the conditional draw.
   void randomSample(double* x, const Args& par, const Lengths& len, jags::RNG* rng) const override {
     const Plan plan(par[3], len[3]);
     if (plan.p != len[0] || plan.loads > len[2] || plan.K != len[4]) throw std::domain_error("Inconsistent group effects.");
@@ -218,6 +262,63 @@ public:
     for (auto& own : memories_) own.finish();
   }
   bool checkAdaptation() const override { return true; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Update of the latent rows and their shape
+  //'
+  //' Advances one chain for `bt_latent_gaussian()` when its row variables
+  //' have their own sampler.
+  //'
+  //' @name LatentSampler::update
+  //' @section Model and estimand of the latent update:
+  //' Condition on the regression parameters, loadings and scale \eqn{s}.
+  //' As in `man/bt_latent_gaussian.Rd`, innovations \eqn{z\sim N(0,I)}
+  //' give predictor \eqn{\eta=o+X\beta+sZA z}. Given this predictor and
+  //' shape \eqn{a}, the independent rows have the declared binomial,
+  //' Poisson, negative binomial or Student likelihoods \eqn{f_i}.
+  //' For an augmentation \eqn{\lambda} with joint row densities \eqn{g_i}
+  //' integrating to \eqn{f_i}, the intended invariant density of the stored
+  //' state is proportional to
+  //' \deqn{\pi(v)\int \varphi(z)\prod_i g_i(y_i,\lambda_i\mid\eta_i,a(v),s)\,dz.}
+  //' Here \eqn{v} is the prior coordinate determining the shape, omitted
+  //' for fixed or absent shape. The approximation limits of the row draws
+  //' apply to this target.
+  //'
+  //' @section Derivation:
+  //' 1. `draw_effects()` restores `effects` from the full conditional
+  //'    given the old `plan`, as in `bt_gaussian_effects()`. This restores
+  //'    the joint law of \eqn{(z,v,\lambda)}. `linear_predictor()` forms `eta`.
+  //' 2. Discard the old rows. Integrating out \eqn{\lambda} leaves
+  //'    \eqn{\pi(v)\prod_i f_i(y_i\mid\eta_i,a(v),s)} at fixed \eqn{z}.
+  //'    `step_` makes a slice update with this invariant density. For a
+  //'    coordinate with nonnegative lower support set \eqn{v=e^t}, so the
+  //'    log target in \eqn{t} is
+  //'    \deqn{\log\pi(e^t)+t+\sum_i\log f_i(y_i\mid\eta_i,a(e^t),s).}
+  //'    The Jacobian concerns the prior coordinate. The shape itself is
+  //'    evaluated deterministically from that coordinate.
+  //' 3. `law_.draw` regenerates the latent variables given `eta` and the
+  //'    updated shape. Multiplying the marginal by this conditional restores
+  //'    the joint density for exact row draws. `view_` retains the weights,
+  //'    linear terms and any updated coordinate in `value`. Discarding the
+  //'    temporary innovations gives the marginal in the definition.
+  //'
+  //' @section What must not change:
+  //' * Refresh the rows after the shape step, even when the shape stays put.
+  //' * Keep the temporary draw separate from the reported innovations.
+  //'   Approximate row laws do not imply exact posterior invariance.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * Exact: `maths/checks/gaussian-scores.wl`
+  //' * Numerical: `tests/testthat/test-latent-sampler.R`
+  //'
+  //' @param chain Index of the chain.
+  //' @param rng Random generator for that chain.
+  //' @return Updates the stochastic nodes of the chain in place.
+  //' @noRd
   void update(unsigned int chain, jags::RNG* rng) override {
     const Rows rows(rows_->value(chain), rows_->length());
     const double sd = *sd_->value(chain);
@@ -272,12 +373,49 @@ public:
   bool checkParameterValue(Args const& par) const override {
     return par[0][0] > 0. && par[1][0] > 0. && std::isfinite(par[0][0]) && std::isfinite(par[1][0]);
   }
+  // See `BetaLogit::randomSample()` for the change of variables.
   double logDensity(double z, jags::PDFType, Args const& par, const double*, const double*) const override {
     if (!std::isfinite(z)) return JAGS_NEGINF;
     const double a = par[0][0], b = par[1][0];
     const double kernel = z > 0. ? -b*z - (a + b)*std::log1p(std::exp(-z)) : a*z - (a + b)*std::log1p(std::exp(z));
     return kernel + std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b);
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Draw on the logit scale of a beta law
+  //'
+  //' Supplies `dbtbetalogit` draws for beta priors in `bt_regression()`.
+  //'
+  //' @name BetaLogit::randomSample
+  //' @section Model and estimand of the beta logit:
+  //' For \eqn{p\sim\mathrm{Beta}(a,b)}, \eqn{a,b>0}, draw
+  //' \eqn{z=\log[p/(1-p)]} in the coordinates of `man/bt_bridge.Rd`.
+  //'
+  //' @section Derivation:
+  //' 1. Take independent unit-rate gamma draws \eqn{X,Y} with shapes
+  //'    \eqn{a,b} from `par`. Set \eqn{p=X/(X+Y)}, \eqn{t=X+Y}.
+  //'    The inverse Jacobian is \eqn{t}. The joint density factors as
+  //'    \deqn{\frac{p^{a-1}(1-p)^{b-1}}{B(a,b)}\frac{t^{a+b-1}e^{-t}}{\Gamma(a+b)}.}
+  //' 2. `x` holds \eqn{\log X}. Subtracting \eqn{\log Y} gives the logit.
+  //'    Since \eqn{dp/dz=p(1-p)}, `logDensity` uses
+  //'    \deqn{az-(a+b)\log(1+e^z)-\log B(a,b).}
+  //'    For positive \eqn{z}, extract \eqn{z} from the logarithm.
+  //'
+  //' @section What must not change:
+  //' * Use independent gamma draws. Include the logit Jacobian exactly once.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * Exact: `maths/checks/gaussian-scores.wl`
+  //' * Numerical: `tests/testthat/test-laws.R`
+  //'
+  //' @param par Positive beta shapes.
+  //' @param rng Chain random generator.
+  //' @return A real log odds draw.
+  //' @noRd
   double randomSample(Args const& par, const double*, const double*, jags::RNG* rng) const override {
     const double x = bt::budget::log_gamma_draw(par[0][0], *rng);
     return x - bt::budget::log_gamma_draw(par[1][0], *rng);
@@ -290,6 +428,7 @@ public:
   Improper(const char* name, jags::Support support, double (*log_density)(double)) : ScalarDist(name, 1, support), log_density_(log_density) {}
   bool checkParameterValue(Args const& par) const override { return par[0][0] > 0. && std::isfinite(par[0][0]); }
   bool canBound() const override { return false; }
+  // See `prior_jeffreys()` for the three improper densities.
   double logDensity(double x, jags::PDFType, Args const& par, const double*, const double*) const override {
     return std::isfinite(x) ? std::log(par[0][0]) + log_density_(x) : JAGS_NEGINF;
   }
@@ -373,6 +512,7 @@ std::vector<bt::reduced::Term> read_terms(SEXP Zs, SEXP groups, SEXP copies, std
 
 // Zs: weighted designs, groups: integer rows, sizes: groups per term. 'tail'
 // holds the whitened residual and the orthonormal basis of the predictors.
+// See `bt_gaussian()` for the sufficient statistics.
 extern "C" SEXP bt_gaussian_plan(SEXP R_x, SEXP qy, SEXP rss, SEXP log_weight, SEXP tail, SEXP Zs, SEXP groups,
                                  SEXP copies, SEXP limit) {
   if (!Rf_isMatrix(R_x) || !Rf_isMatrix(tail) || TYPEOF(Zs) != VECSXP || TYPEOF(groups) != VECSXP ||
@@ -399,6 +539,7 @@ extern "C" SEXP bt_gaussian_plan(SEXP R_x, SEXP qy, SEXP rss, SEXP log_weight, S
 
 // One column per draw: the integrated log likelihood, or a draw of every
 // innovation from its conditional law with the random numbers of R.
+// See `bt_gaussian_loglik()` and `bt_gaussian_effects()` for the two outputs.
 extern "C" SEXP bt_gaussian_values(SEXP plan_, SEXP beta, SEXP sd, SEXP loadings, SEXP effects) {
   if (TYPEOF(plan_) != REALSXP || !Rf_isMatrix(beta) || !Rf_isMatrix(loadings) || TYPEOF(beta) != REALSXP ||
       TYPEOF(loadings) != REALSXP || TYPEOF(sd) != REALSXP || Rf_ncols(beta) != Rf_length(sd) ||
@@ -454,6 +595,86 @@ extern "C" SEXP bt_gaussian_values(SEXP plan_, SEXP beta, SEXP sd, SEXP loadings
 // offset of each draw of a Gaussian likelihood. Returns the mean, the SD and
 // the logarithm of the marginal likelihood, up to a term that is common to
 // all configurations. A flat prior has a density of one.
+// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+// same quantities.
+//' Conditional coefficient contrasts and configuration weights
+//'
+//' Computes the normal law and integrated likelihood used by
+//' `.configuration_laws()` for `bt_gaussian_ordinate()` and `bt_gaussian_inclusion()`.
+//'
+//' @section Model and estimand of a conditional contrast:
+//' For each draw, condition on scales, other gate states, any latent rows
+//' and held coefficients. Write \eqn{\beta_j=m_j\theta_j}. In each configuration
+//' \eqn{c}, let \eqn{u} contain the free coordinates of \eqn{\theta}, with
+//' normal prior \eqn{N(\mu,Q^{-1})}, allowing separate flat directions.
+//' Use the Gaussian likelihood \eqn{L} with group innovations integrated out.
+//' As in `man/bt_gaussian_ordinate.Rd`, the targets are the conditional
+//' mean and SD of \eqn{v^\top\theta} under the normalized product and
+//' the relative log mass
+//' \deqn{\log\int L(y\mid\beta)\pi_c(u)\,du}
+//' up to common terms, before gate probabilities. For a contrast of products
+//' use \eqn{v_j=m_j w_j}, otherwise \eqn{v_j=w_j}. A single non-normal prior
+//' can be applied later to a normalized likelihood.
+//'
+//' @section Derivation:
+//' 1. For latent rows, reconstruct `eta` from the draw including `effects`,
+//'    draw `omega` conditional on it, then integrate the effects anew.
+//'    For supplied Gaussian rows `given` contains \eqn{w_i,k_i=w_i y_i}
+//'    with \eqn{w_i} equal to the row precision times \eqn{s^2}.
+//'    `quadratic()` supplies `P` and `h`. For an additional offset in a
+//'    model without random terms subtract `shift` \eqn{=X^\top W o_{\rm extra}}
+//'    from `h`. Set `score` \eqn{d=(h-\mathrm{shift})/s}.
+//' 2. `states` selects current, closed or open priors. Missing `precision`
+//'    holds the coordinate at `value`. Write \eqn{\beta/s=f+D u}, with
+//'    `held` \eqn{f} zero on `moving` and columns of \eqn{D} the corresponding
+//'    coordinate vectors times `a` \eqn{=m/s}. Expanding
+//'    \eqn{d^\top(f+Du)-(f+Du)^\top P(f+Du)/2} gives the likelihood terms.
+//' 3. Add the prior. `Q` for a joint block uses `scale` times the active
+//'    principal submatrix of `gram` plus diagonal precisions. Joint priors
+//'    are centered. Independent normals contribute `linear` \eqn{=Q\mu}.
+//'    Before factorization the posterior precision and score are
+//'    \deqn{A=D^\top P D+Q,\qquad b=D^\top(d-Pf)+Q\mu.}
+//' 4. Factor \eqn{A=LL^\top}. `forward` overwrites `b` with
+//'    \eqn{t=L^{-1}b} and `x` with \eqn{L^{-1}v_{\rm moving}}.
+//'    Completing the square gives \eqn{u\sim N(L^{-\top}t,A^{-1})}.
+//'    Thus `mean` adds \eqn{x^\top t} to the held contrast and `square`
+//'    is \eqn{x^\top x}. The integration Jacobian is \eqn{|L|^{-1}}.
+//' 5. The proper normal constants cancel the corresponding factors
+//'    of \eqn{\sqrt{2\pi}}. With \eqn{Q_+} restricted to proper directions,
+//'    `log_mass` minus `log_det` is
+//'    \deqn{f^\top d-\tfrac12 f^\top Pf+\tfrac12[\log|Q_+|-\mu^\top Q\mu+\|t\|^2]-\log|L|.}
+//'    A unit flat density would add \eqn{\log(2\pi)/2} per flat coordinate.
+//'    Common factors cancel across configurations. For a temporary flat
+//'    coordinate `.configuration_laws()` restores that factor with the
+//'    integral against its actual prior.
+//'
+//' @section What must not change:
+//' * Compare configurations within the same draw. Keep the held likelihood
+//'   terms and both determinants. The gate prior enters in R.
+//' * Integrate in coordinate units. The multiplier acts on the likelihood
+//'   and optionally the contrast. It contributes no extra density factor.
+//' * A singular posterior is unavailable. A held contrast has SD zero.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * Exact: `maths/checks/gaussian.wl`
+//' * Numerical: `tests/testthat/test-maths-gaussian.R`
+//'
+//' @param likelihood Reduction plan or rows.
+//' @param theta,multiplier Coordinates and their multipliers by draw.
+//' @param sd,loadings Residual scales and relative factors.
+//' @param precision,linear,value Prior precisions, scores and held values by state.
+//' @param states,weights Configuration selectors and contrast columns.
+//' @param joint Columns, Gram matrices and scales of joint priors.
+//' @param effects,shift Innovations for augmentation or extra offset scores.
+//' @param multiplied Whether the contrast is in product units.
+//' @param shape,given Shapes for augmentation or supplied Gaussian row terms.
+//' @return Three rows per configuration with mean, SD and relative log mass
+//'   by draw, missing for an unresolved factorization.
+//' @noRd
 extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multiplier, SEXP sd, SEXP loadings, SEXP precision,
                                         SEXP linear, SEXP value, SEXP states, SEXP weights, SEXP joint, SEXP effects, SEXP shift,
                                         SEXP multiplied, SEXP shape, SEXP given) {
@@ -631,6 +852,7 @@ extern "C" SEXP bt_gaussian_conditional(SEXP likelihood, SEXP theta, SEXP multip
 }
 
 // Rows of a likelihood with latent variables and the initial plan.
+// See `bt_latent_gaussian()` for the initial row plan.
 extern "C" SEXP bt_latent_rows(SEXP X, SEXP family, SEXP y, SEXP offset, SEXP trials, SEXP Zs, SEXP groups, SEXP copies,
                                SEXP limit) {
   if (!Rf_isMatrix(X) || TYPEOF(X) != REALSXP || TYPEOF(y) != REALSXP || TYPEOF(offset) != REALSXP ||
@@ -664,6 +886,7 @@ extern "C" SEXP bt_latent_rows(SEXP X, SEXP family, SEXP y, SEXP offset, SEXP tr
 
 // The integrated likelihood given latent variables, the weights of all rows
 // followed by their linear terms, for tests.
+// See `bt_latent_gaussian()` for the conditional row statistics.
 extern "C" SEXP bt_latent_plan(SEXP rows_, SEXP latent) {
   if (TYPEOF(rows_) != REALSXP || TYPEOF(latent) != REALSXP) Rf_error("Invalid latent variables.");
   std::size_t length = 0;
@@ -685,6 +908,7 @@ extern "C" SEXP bt_latent_plan(SEXP rows_, SEXP latent) {
 
 // Draws of the latent variables given one linear predictor, one column per
 // draw, for tests.
+// See `bt_latent_gaussian()` for the row draws.
 extern "C" SEXP bt_latent_draws(SEXP rows_, SEXP eta, SEXP sd, SEXP shape, SEXP count) {
   if (TYPEOF(rows_) != REALSXP || TYPEOF(eta) != REALSXP) Rf_error("Invalid linear predictor.");
   const int states = Rf_isMatrix(eta) ? Rf_ncols(eta) : 1, draws = Rf_asInteger(count)*states, n = Rf_length(eta)/states;
@@ -712,6 +936,7 @@ extern "C" SEXP bt_latent_draws(SEXP rows_, SEXP eta, SEXP sd, SEXP shape, SEXP 
 // Log likelihood of each row at its linear predictor without the terms that
 // do not depend on it, its derivative and minus its second derivative, and
 // the sum with the terms of the shape, for tests.
+// See `bt_latent_gaussian()` for the row laws and `bt_shape_ordinate()` for the shape profile.
 extern "C" SEXP bt_latent_values(SEXP rows_, SEXP eta, SEXP sd, SEXP shape) {
   if (TYPEOF(rows_) != REALSXP || TYPEOF(eta) != REALSXP) Rf_error("Invalid linear predictor.");
   const int n = Rf_length(eta);
@@ -744,6 +969,7 @@ extern "C" SEXP bt_latent_values(SEXP rows_, SEXP eta, SEXP sd, SEXP shape) {
 
 // Shapes by draws: log likelihood of the shape parameter given the linear
 // predictors in the columns of 'linear'.
+// See `bt_shape_ordinate()` for the terms retained in each profile.
 extern "C" SEXP bt_shape_values(SEXP rows_, SEXP linear, SEXP sd, SEXP shapes) {
   if (TYPEOF(rows_) != REALSXP || TYPEOF(linear) != REALSXP || TYPEOF(sd) != REALSXP || TYPEOF(shapes) != REALSXP) {
     Rf_error("Invalid shape parameters.");
@@ -769,6 +995,7 @@ extern "C" SEXP bt_shape_values(SEXP rows_, SEXP linear, SEXP sd, SEXP shapes) {
 // integrated out. 'linear' has the rows in rows and the draws in columns, each
 // term of 'loadings' the draws by axes by axes, and 'rules' the nodes and log
 // weights for one, two, ... dimensions.
+// See `bt_group_loglik()` in R for the group integral and adaptive rule.
 extern "C" SEXP bt_group_loglik(SEXP rows_, SEXP linear, SEXP Zs, SEXP loadings, SEXP group, SEXP sd, SEXP shape, SEXP rules) {
   if (TYPEOF(rows_) != REALSXP || TYPEOF(linear) != REALSXP || TYPEOF(group) != INTSXP || TYPEOF(sd) != REALSXP || TYPEOF(shape) != REALSXP) {
     Rf_error("Invalid group effects.");
@@ -830,6 +1057,7 @@ extern "C" SEXP bt_group_loglik(SEXP rows_, SEXP linear, SEXP Zs, SEXP loadings,
 }
 
 // Rows: log weight - log SD, mean and precision of each component, for tests.
+// See `bt_latent_gaussian()` for the mixture used by the arrival times.
 extern "C" SEXP bt_log_gamma_mixture(SEXP nu) {
   SEXP out = PROTECT(Rf_allocMatrix(REALSXP, 3, bt::log_gamma::kMost));
   std::fill(REAL(out), REAL(out) + 3*bt::log_gamma::kMost, NA_REAL);
@@ -846,6 +1074,7 @@ extern "C" SEXP bt_log_gamma_mixture(SEXP nu) {
   return out;
 }
 
+// See `bt_latent_gaussian()` for the Polya-Gamma variables.
 extern "C" SEXP bt_polya_gamma(SEXP n, SEXP shape, SEXP c) {
   const int count = Rf_asInteger(n);
   const double b = Rf_asReal(shape), x = Rf_asReal(c);
