@@ -1,7 +1,6 @@
 # Shared native density utilities exposed across BayesTools and domain packages.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Reflected Gaussian kernel on a grid
 #'
 #' Evaluates the kernel of `bt_draws_log_density()` in `reflect_kde()`.
@@ -14,8 +13,11 @@
 #' 1. Let \eqn{\varphi} be the standard normal density and \eqn{B} the
 #'    finite ends. Reflecting across \eqn{b} sends \eqn{x_i} to \eqn{2b-x_i}
 #'    with unit absolute derivative. Thus for each `eval_x` in support use
-#'    \deqn{\widehat f(t)=\frac{1}{nh}\sum_i\left[\varphi((t-x_i)/h)+\sum_{b\in B}\varphi((t-2b+x_i)/h)\right].}
-#' 2. Set the result to zero off support.
+#'
+#' \deqn{\widehat f(t)=\frac{1}{nh}\sum_i\left[\varphi((t-x_i)/h)+\sum_{b\in B}\varphi((t-2b+x_i)/h)\right].}
+#'
+#' 2. Set the result to zero off support. One reflection recovers all
+#'    mass on a half-line. With two finite ends the integral can fall short of one.
 #'
 #' @section What must not change:
 #' Retain the original sample size and only the first image at each end.
@@ -32,10 +34,7 @@
 #' @param bounds Support limits.
 #' @param bw Optional bandwidth.
 #' @return Estimated heights.
-#' @name bt_reflect_kde
 #' @noRd
-NULL
-
 bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = NULL) {
   if (!is.numeric(x) || !length(x) || any(!is.finite(x))) {
     .model_stop("Supply finite numeric draws for KDE evaluation.")
@@ -59,9 +58,8 @@ bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = NULL) {
         as.numeric(bw), as.numeric(eval_x))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Log densities of nested beta shares
 #'
 #' Calls `beta_product_log_pdf()` for independent allocation fractions.
@@ -89,13 +87,11 @@ bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = NULL) {
 #'
 #' @param alpha,beta Shape vectors.
 #' @param u Points in the requested units.
-#' @param rel_tol,abs_tol Quadrature tolerances.
+#' @param rel_tol,abs_tol The larger tolerance multiplies the absolute
+#'   scaled integral in the final error check.
 #' @param log_scale Use the negative log product.
 #' @return Log heights, with negative infinity outside the open support.
-#' @name bt_beta_product_log_pdf
 #' @noRd
-NULL
-
 bt_beta_product_log_pdf <- function(alpha, beta, u, rel_tol = 1e-10, abs_tol = 1e-14, log_scale = FALSE) {
   if (!is.numeric(alpha) || !is.numeric(beta) || !length(alpha) ||
       length(alpha) != length(beta) || any(!is.finite(alpha) | alpha <= 0) ||
