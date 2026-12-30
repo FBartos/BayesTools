@@ -136,6 +136,7 @@ struct Mixture {
   double constant[kMost], mean[kMost], precision[kMost];
 
   // The error of the last of 'nu' arrivals, or for nu = 0 of the next one
+  // See bt::log_gamma::Mixture::draw().
   explicit Mixture(double nu) {
     if (!(nu >= 0. && nu == std::floor(nu))) throw std::domain_error("Invalid shape of a log-gamma law.");
     // Mean and variance of e: minus digamma and trigamma at the shape
@@ -171,6 +172,58 @@ struct Mixture {
   }
 
   // The component of a value e, drawn from its conditional probabilities
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Normal component of a negative log gamma error
+  //'
+  //' Used by `bt::reduced::RowLaw::arrivals()` for Poisson augmentation
+  //' following Fruehwirth-Schnatter and colleagues (2009).
+  //'
+  //' @section Model and estimand of the conditional mixture label:
+  //' Before conditioning on the count, the scaled waiting time
+  //' \eqn{G=\lambda T} has law \eqn{\Gamma(a,1)} with shape \eqn{a}
+  //' equal to the artificial count for the last arrival or one for the gap.
+  //' For the error \eqn{e=-\log G}, approximate its density by
+  //' \eqn{\sum_j p_j N(e;\mu_j,s_j^2)}. Draw the component given \eqn{e}.
+  //'
+  //' @section Derivation:
+  //' 1. Substitution \eqn{G=\exp(-e)} has absolute Jacobian \eqn{\exp(-e)}:
+  //'    \deqn{f(e)=\exp[-ae-\exp(-e)]/\Gamma(a).}
+  //'    The first two derivatives at zero of
+  //'    \eqn{\log E[e^{te}]=\log\Gamma(a-t)-\log\Gamma(a)}
+  //'    give `center` \eqn{=-\psi(a)} and `variance` \eqn{=\psi_1(a)}.
+  //'    `Mixture` recurs to argument at least 12 using
+  //'    \eqn{\psi(a+1)=\psi(a)+1/a} and
+  //'    \eqn{\psi_1(a+1)=\psi_1(a)-1/a^2}, then uses asymptotic series.
+  //' 2. Table index zero denotes the gap. Indices 1 through 19 give
+  //'    count-specific standardized means and SDs with their weights.
+  //'    From 20, evaluate polynomials in \eqn{\sqrt{20/a}} for log
+  //'    weights, means and log SDs. Normalize weights and undo the
+  //'    standardization by multiplying by `sd` and adding `center` to means.
+  //' 3. Bayes' rule cancels \eqn{1/\sqrt{2\pi}} but retains \eqn{1/s_j}.
+  //'    With `constant` \eqn{=\log p_j-\log s_j} and `precision`
+  //'    \eqn{=s_j^{-2}}, compute
+  //'    \deqn{v_j=\log p_j-\log s_j-(e-\mu_j)^2/(2s_j^2),\qquad P(j\mid e)=\frac{\exp(v_j-\max v)}{\sum_k\exp(v_k-\max v)}.}
+  //'    `u` selects an interval of the corresponding unnormalized lengths.
+  //'
+  //' @section What must not change:
+  //' Keep the gap table distinct from the shape-one last arrival table.
+  //' The fitted tables target small expected score error over the selected
+  //' means. The grid checks do not guarantee a posterior error bound.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-latent-rows.R`
+  //' * `maths/checks/row-identities.wl`
+  //'
+  //' @param e Observed error on the negative log scale.
+  //' @param rng Random generator.
+  //' @return Zero-based component index.
+  //' @name bt::log_gamma::Mixture::draw
+  //' @noRd
   template<class RNG>
   int draw(double e, RNG& rng) const {
     double value[kMost], top = -HUGE_VAL, sum = 0.;
