@@ -70,6 +70,9 @@ test_that("a constant in units of a parameter is no atom of a contrast of effect
     expect_identical(unname(out$event), if (conditional) unname(open) else rep(TRUE, 500))
     expect_length(out$atom, length(out$values))
   }
+  named <- bt_effect_draws(fit, c(mu_x = 1, mu_z = 0), TRUE, event = model$groups[["mu_z"]])
+  expect_identical(unname(named$event), unname(open))
+  expect_equal(named$values, unname(population[open, "s"]))
   expect_false(any(bt_effect_draws(fit, c(mu_z = 1))$atom))
   expect_identical(bt_effect_draws(fit, c(mu_z = 1), FALSE)$atom, unname(!open))
   expect_error(bt_effect_draws(fit, c(mu_x = 1, other = 1)), class = "bt_error")

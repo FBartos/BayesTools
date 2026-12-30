@@ -36,7 +36,8 @@ bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
 
 bt_linear_density(model, weights, at, conditional = TRUE, event = NULL)
 
-bt_effect_probability(model, weights, at, conditional = TRUE, nodes = 10L)
+bt_effect_probability(model, weights, at, conditional = TRUE, nodes = 10L,
+  event = NULL)
 
 bt_linear_partition(model, weights, thresholds, conditional = TRUE,
   event = NULL, separate_atoms = FALSE, eval_weights = NULL)

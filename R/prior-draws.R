@@ -55,12 +55,12 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
 # their multipliers. Coefficients with the same multiplier are added first,
 # because constants can cancel. The others move with a random multiplier and do
 # not belong to an atom.
-bt_effect_draws <- function(fit, weights, conditional = TRUE) {
+bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
   .require_fit(fit)
   model <- fit$model
   if (!is.numeric(weights) || !.valid_ids(names(weights))) .model_stop("Use one weight per declared coefficient.")
   row <- function(w) matrix(w, 1L, dimnames = list(NULL, names(weights)))
-  event <- bt_project(fit, row(weights), conditional)$event
+  event <- bt_project(fit, row(weights), conditional, event)$event
   weights <- .fold_aliases(model, weights)
   modifiers <- unname(model$modifiers[names(weights)])
   numbers <- vapply(modifiers, is.numeric, NA)

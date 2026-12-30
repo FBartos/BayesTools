@@ -300,7 +300,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 # coordinates. One parameter, such as a residual SD, may multiply some of them
 # and be a part of the contrast itself. A density that does not resolve, because
 # it can be infinite, is missing. 'breaks' has the points where it can jump.
-bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 10L) {
+bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 10L, event = NULL) {
   if (!inherits(model, "bt_model")) .model_stop("Expected a compiled model.")
   if (!is.numeric(weights) || !.valid_ids(names(weights))) .ordinate_error("Supply weights named by coefficients.")
   if (!is.numeric(at) || !length(at) || any(!is.finite(at))) .ordinate_error("Expected finite thresholds.")
@@ -324,7 +324,7 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
       if (all(weights == 0)) return(constant(at))
     }
   }
-  if (!length(scaled)) return(bt_linear_density(model, weights, at, conditional))
+  if (!length(scaled)) return(bt_linear_density(model, weights, at, conditional, event))
   # The contrast is a sum of a part without and a part with the multiplier.
   own <- names(weights) %in% scaled
   parts <- rbind(ifelse(own, 0, weights), ifelse(own, weights, 0))
@@ -332,7 +332,8 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
   parts <- .fold_aliases(model, parts)
   direct <- if (source %in% colnames(parts)) parts[1L, source] else 0
   parts <- parts[, colnames(parts) != source & colSums(parts != 0) > 0, drop = FALSE]
-  if (direct != 0) conditional <- FALSE   # The multiplier is in every model.
+  # The multiplier is in every model.
+  if (direct != 0 && (is.null(event) || any(c(source, model$groups[[source]]) %in% event))) conditional <- FALSE
   # A value of the multiplier at which no coefficient cancels shows which
   # components are constant. They move with it and have its density.
   probe <- Find(function(scale) all(parts[1L, ] + scale * parts[2L, ] != 0), seq_len(ncol(parts) + 1L))
@@ -340,7 +341,7 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
   used <- rowSums(parts != 0) > 0
   rows <- lapply(which(used), function(row) parts[row, parts[row, ] != 0])
   atoms <- if (!length(whole)) list(list(probability = 1, values = numeric())) else
-    bt_linear_partition(model, whole, numeric(0), conditional, separate_atoms = TRUE, eval_weights = rows)$atoms
+    bt_linear_partition(model, whole, numeric(0), conditional, event, separate_atoms = TRUE, eval_weights = rows)$atoms
   chance <- vapply(atoms, `[[`, 0, "probability")
   place <- matrix(0, 2L, length(atoms))
   place[used, ] <- vapply(atoms, function(atom) unname(atom$values), numeric(sum(used)))

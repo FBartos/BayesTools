@@ -19,7 +19,7 @@ bt_test(fit, weights, relation, threshold = 0, conditional = TRUE, event = NULL)
 \item{model}{A model declaration.}
 \item{weights}{Matrix of contrasts with coordinate names on its columns for a projection. For one test or prior law use a named numeric vector.}
 \item{conditional}{Restrict both the prior and the draws to the specified event or to inclusion of at least one contributing term. An ungated constant shifts the contrast without opening the event. An ungated continuous term keeps all draws. A point alternative with an inclusion gate still contributes its gate.}
-\item{event}{Optional group ID for a common conditioning event. Use the named coefficient gate when converting a shifted main effect.}
+\item{event}{Optional group IDs. Conditional results then require the inclusion of at least one of these groups instead of a contributing term. Use the terms that a statement names when a change of units adds others to its contrast.}
 \item{relation}{One of the strings =, < and >.}
 \item{threshold}{A finite null value.}
 }

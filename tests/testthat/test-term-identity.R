@@ -11,6 +11,17 @@ test_that("group coding and gate identity are structural properties", {
   law <- bt_linear_law(model, c(a = 1, b = 2), event = "a")
   expect_equal(sort(law$sd), c(1, sqrt(5)))
   expect_equal(law$probability, c(.5, .5))
+  # One of several named groups, of which one is not in the contrast
+  half <- function(...) { law <- bt_linear_law(model, ...); as.vector(tapply(law$probability, round(law$sd, 8), sum)) }
+  expect_equal(half(c(a = 1, b = 2), event = c("a", "b")), half(c(a = 1, b = 2)))
+  expect_equal(half(c(a = 1), event = c("a", "b")), c(1, 2) / 3)
+  expect_equal(half(c(a = 1), event = "b"), c(.5, .5))
+  expect_error(bt_linear_law(model, c(a = 1), event = c("a", "other")), "Unknown inclusion event", class = "bt_error")
+  # A constant without a gate is no condition, and a continuous term is in every model.
+  model <- bt_model("model{ y ~ dnorm(a + b + k, 4) }", list(y = 0), list(a = slab, b = slab, k = prior("point", list(.3))), nulls = list(a = zero))
+  expect_equal(bt_linear_law(model, c(a = 1, k = 1), event = c("a", "k")), bt_linear_law(model, c(a = 1, k = 1)))
+  expect_equal(half(c(a = 1), event = "k"), c(.5, .5))
+  expect_equal(half(c(a = 1), event = c("a", "b")), c(.5, .5))
 })
 
 
