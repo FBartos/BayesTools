@@ -132,3 +132,12 @@ test_that("the ends that are searched for do not change the bandwidth", {
   ratio <- suppressWarnings(vapply(at, function(a) bt_density_ratio(draws, a, law), 0))
   expect_equal(ratio[1L], ratio[2L], tolerance = .01)
 })
+
+test_that("a matrix of intervals gives the part around the null", {
+
+  draws  <- c(-1, 1) * (.23 + stats::qexp(stats::ppoints(4000), 40))
+  law    <- function(x) stats::dexp(abs(x) - .23, 40) / 2
+  limits <- rbind(c(.23, .3), c(.3, Inf), c(-Inf, -.23))
+  expect_identical(bt_density_ratio(draws, .25, law, support = limits), bt_density_ratio(draws, .25, law, support = c(.23, Inf)))
+  expect_equal(bt_density_ratio(draws, -.25, law, support = limits), 1, tolerance = .1)
+})

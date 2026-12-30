@@ -178,8 +178,9 @@ blocks in the random variance of a term.
 
 \code{bt_r2_law()} returns a function of thresholds with the value of
 \code{\link{bt_r2_probability}()}, and the number of \code{draws} if it depends on
-simulated shares. The attribute \code{ends} has the smallest and
-the largest size of a coefficient that cannot be close to zero. Coefficients and SDs are in units of
+simulated shares. The attribute \code{support} of the law of a single
+coefficient with an exact kernel has the intervals of its values in the rows of a
+matrix, for \code{\link{bt_density_ratio}()}. Coefficients and SDs are in units of
 the residual SD.
 
 Invalid declarations raise a \code{BayesTools_r2_error}, and valid ones without

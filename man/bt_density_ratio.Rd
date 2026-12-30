@@ -18,7 +18,8 @@ prior density. The density may be missing where it can be infinite.}
 Normal approximation of the posterior, which does not hold at a bound of the prior.}
 \item{bounds}{The ends of the support, at which the kernel is reflected.}
 \item{support}{The ends of the part of the prior that contains the null, such as those of
-\code{\link{bt_continuous_support}()}. The kernel is reflected there, and only the draws
+\code{\link{bt_continuous_support}()}, or a matrix with the ends of several intervals in
+its rows, whose connected part around the null is used. The kernel is reflected there, and only the draws
 between them are smoothed. By default, they are those of the declared prior, or the
 nearest places where the density of the function becomes zero. That search does not go
 beyond the window of the kernel and can miss a gap that is narrow relative to it.}

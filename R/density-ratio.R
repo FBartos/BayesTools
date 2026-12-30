@@ -54,6 +54,7 @@ bt_density_ratio <- function(x, at, prior, method = "KDE", support = NULL, conti
     }
     return(mean(continuous) * bt_density_ratio(x[continuous], at, prior, method, support))
   }
+  if (is.matrix(support)) support <- .connected_support(support, at)
   declared <- inherits(prior, "bt_law")
   if (declared) {
     if (prior$distribution == "point" || .has_atom(prior)) .ordinate_error("A prior with a point mass has no density.")

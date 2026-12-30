@@ -574,18 +574,16 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
                           (several && any(table$probability[!table$empty] < 1)))
   alpha <- if (whole) 0 else sum(budget$alpha[unit])
   total <- signif(sum(budget$alpha), 12)
-  others <- function() {
-    if (varies) return(.r2_open_shapes(budget, joint, if (!whole) leaves))
-    data.frame(value = sum(budget$alpha[whole | !names(budget$alpha) %in% unit]), probability = 1)
-  }
-  # The size of a coefficient has a lower end if its share cannot be close to
-  # zero. It separates the signs, which draws of the posterior need to know.
-  ends <- function(open, shares) {
-    if (quantity != "coefficient" || kernel != "exact" || dimension > 1L || any(open$value > 0)) return(NULL)
-    out <- vapply(c("lower", "upper"), function(end) {
+  # The intervals of the values of a coefficient, for the shares in every state
+  # of the other parts of its term. Without other terms, a lower end above zero
+  # separates the signs, which draws of the posterior need to know.
+  intervals <- function(states, others) {
+    if (quantity != "coefficient" || kernel != "exact" || dimension > 1L) return(NULL)
+    size <- function(end) vapply(states, function(shares) {
       scale * sqrt(law[[end]] / (1 - law[[end]]) * prod(vapply(shares, `[[`, 0, end)))
-    }, 0, USE.NAMES = FALSE)
-    if (out[1L] > 0) out
+    }, 0)
+    lower <- if (others) 0 * seq_along(states) else size("lower")
+    cbind(c(lower, -size("upper")), c(size("upper"), -lower))
   }
   if (partial) {
     if (quantity == "coefficient" && kernel != "exact") .r2_unavailable("The law of a coefficient of ", unit, " has no closed form when the parts of a term have separate gates.")
@@ -602,10 +600,10 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
         bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale)
       }, mass), sum(keep)))
     }
-    # The share grows when other parts of the term are closed.
-    rest <- table$probability[table$unit == unit & !table$empty & seq_len(nrow(table)) != leaves]
-    own <- if (any(rest > 0)) budget$shares[[leaves]]
-    if (!all(rest == 1)) own <- lapply(own, function(law) list(lower = law$lower, upper = 1))
+    # The fixed part has its share of a term if a random part is open, and the whole term otherwise.
+    used <- table$probability > 0 & !table$empty
+    rest <- table$probability[used & table$unit == unit & seq_len(nrow(table)) != leaves]
+    states <- c(if (length(rest)) list(c(budget$shares[[leaves]], shares)), if (all(rest < 1)) list(shares))
     return(structure(simulated(.atom_mixture(function(at) {
       out <- bt_r2_average(law, abs(at), share[keep], quantity = "sd", scale = scale)
       tail <- out$above / 2
@@ -613,9 +611,10 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
       density <- ifelse(at == 0 & dimension > 1L, NA, out$density / 2)
       list(density = density, below = ifelse(at > 0, 1 - tail - atom, tail), above = ifelse(at < 0, 1 - tail - atom, tail),
            atom = atom, error = out$error / 2)
-    }, mass), sum(keep)), ends = ends(others(), c(own, shares))))
+    }, mass), sum(keep)), support = intervals(states, any(used & table$unit != unit))))
   }
-  open <- others()
+  open <- if (varies) .r2_open_shapes(budget, joint, if (!whole) leaves) else
+    data.frame(value = sum(budget$alpha[whole | !names(budget$alpha) %in% unit]), probability = 1)
   # Several leaves of a unit are all of them, or its random part.
   if (!whole && length(leaves) < sum(table$unit %in% unit & !table$empty)) {
     own <- budget$shares[[leaves[1L]]]
@@ -637,7 +636,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     lapply(stats::setNames(nm = names(parts[[1L]])), function(field) {
       Reduce(`+`, Map(function(part, p) p * part[[field]], parts, open$probability)) / sum(open$probability)
     })
-  }, if (conditional) 1 else mass), ends = ends(open, shares))
+  }, if (conditional) 1 else mass), support = intervals(list(shares), any(open$value > 0)))
 }
 
 .r2_check_weights <- function(weights) {
@@ -702,7 +701,10 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     }
     if (length(random) > 1L) {
       part <- matrix(stats::rexp(n * length(random)), n)
-      unit[, random] <- unit[, random] * part / rowSums(part)
+      # The open random parts divide the share of all of them.
+      if (budget$redistribute) part <- part * states[, random]
+      sum <- rowSums(part)
+      unit[, random] <- unit[, random] * part / ifelse(sum > 0, sum, 1)
     }
   }
   share <- unit * states
