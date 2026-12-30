@@ -31,9 +31,8 @@ inline void pairwise_prefix(std::vector<double>& w) {
   }
 }
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Moments and inverse CDF of a discrete population
 //'
 //' Evaluates columns selected by `.summarize_columns()` in `bt_summary()`.
@@ -58,11 +57,13 @@ inline void pairwise_prefix(std::vector<double>& w) {
 //'    strictly greater than \eqn{1-p}. Return the maximum at one.
 //' 4. To allow for summation error, `eps8` moves the forward threshold
 //'    to \eqn{p(1-8\epsilon)} and the reverse one to \eqn{(1-p)(1+8\epsilon)}
-//'    for machine precision \eqn{\epsilon}.
+//'    for machine precision \eqn{\epsilon}. Even with this adjustment,
+//'    splitting an atom's mass across identical rows can move the reported
+//'    quantile to the next value at a CDF jump.
 //'
 //' @section What must not change:
 //' Keep the different equality rules for the two tails. An exact boundary
-//' belongs to the lower value. Do not interpolate across an atom.
+//' belongs to the lower value regardless of how its mass is split.
 //'
 //' @section Decisions:
 //' None recorded

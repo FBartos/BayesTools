@@ -1,9 +1,8 @@
 # Rows of the Gaussian reference live in whitened unconstrained coordinates.
 # The same chart maps retained posterior rows and independently generated
 # proposals. A finite interval uses log distances to both endpoints.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Unconstrained bridge coordinates
 #'
 #' Maps posterior draws for `.bridge_space()` and supplies the inverse map and volume
@@ -145,9 +144,8 @@
   invisible(scale)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian proposal from the training draws
 #'
 #' Fits the map between standard normal draws and the coordinates of `.bridge_forward()`.

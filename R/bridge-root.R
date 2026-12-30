@@ -26,9 +26,8 @@
   list(error = sqrt(first + second) / slope, posterior_ess = ess)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Report a bridge root and its relative error
 #'
 #' Passes held-out and proposal scores to `solve_bridge_core()` for one repetition.

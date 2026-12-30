@@ -106,9 +106,8 @@ bridge_sampler.bt_bridge_result <- function(samples, ...) {
   as.numeric(x)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Scalar log evidence across repetitions
 #'
 #' Reduces one model's estimates for `bf.bt_bridge_result()`.
@@ -149,9 +148,8 @@ logml.bt_bridge_result <- function(x, ...) {
 #' @order 16
 logml.numeric <- logml.bt_bridge_result
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Precision of individual bridge estimates
 #'
 #' Collects the per-repetition diagnostics of `.bridge_solve()`.
@@ -178,7 +176,6 @@ logml.numeric <- logml.bt_bridge_result
 #'
 #' @param x Completed bridge record.
 #' @return Vectors of estimates in repetition order.
-#' @name bt_bridge_error_measures
 #' @noRd
 NULL
 
@@ -242,9 +239,8 @@ print.bt_bridge_result <- function(x, digits = NULL, ...) {
   matrix(unlist(lapply(values,rep_len,length.out=n),use.names=FALSE),nrow=n)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Bayes factors from paired evidence estimates
 #'
 #' Compares two models for `bf()` and `bayes_factor()`.
@@ -255,15 +251,19 @@ print.bt_bridge_result <- function(x, digits = NULL, ...) {
 #' The evidence ratio in favor of the first model is \eqn{Z_1/Z_2}.
 #'
 #' @section Derivation:
-#' 1. `.evidence_rows()` checks for matching improper factors and pairs
-#'    log estimates in order. Recycle the shorter sequence with a warning.
+#' 1. `.evidence_rows()` compares stored improper priors, then pairs log
+#'    estimates in order, recycling shorter sequences with a warning.
+#'    Numeric inputs carry no prior information. Bridge records omit
+#'    improper laws supplied via `extra`, so an undefined ratio can pass.
 #' 2. With entries \eqn{b_{rj}} in `rows`, the log ratio is
 #'    \eqn{b_{r1}-b_{r2}}. Exponentiate for a linear ratio.
 #' 3. For `bf_median_based` subtract the two original log medians computed
 #'    by `logml.bt_bridge_result()`, then apply the same reporting scale.
 #'
 #' @section What must not change:
-#' Prior odds do not enter. Taking a median after pairing can give another value.
+#' Arbitrary prior constants must cancel for the same parameters on the
+#' same scales. Prior odds do not enter. Pairing before taking medians
+#' can change the result.
 #'
 #' @section Decisions:
 #' None recorded
@@ -555,9 +555,8 @@ print.bt_bf_repetitions <- function(x, digits = NULL, scientific = TRUE, ...) {
   invisible(x)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior model probabilities by repetition
 #'
 #' Normalizes comparable evidence records for `post_prob()`.
@@ -569,7 +568,8 @@ print.bt_bf_repetitions <- function(x, digits = NULL, scientific = TRUE, ...) {
 #'
 #' @section Derivation:
 #' 1. Each numeric entry denotes a model. Each bridge record denotes one
-#'    model across repetitions. `.evidence_rows()` aligns their log estimates.
+#'    model across repetitions. `.evidence_rows()` aligns their log estimates
+#'    with the same limits on improper priors as `bf.bt_bridge_result()`.
 #' 2. For each row of `ll` subtract the largest active log evidence, then
 #'    add log prior weights. Subtract the largest resulting `z` before
 #'    exponentiating into `mass`. Both common factors cancel on division
@@ -638,9 +638,8 @@ as.data.frame.bt_bf <- function(x, row.names=NULL, optional=FALSE, stringsAsFact
   data.frame(component="summary",parameter=if (x$log) "log_BF" else "BF",value=x$bf,
              row.names=row.names,stringsAsFactors=stringsAsFactors)
 }
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Spread of repeated Bayes factors
 #'
 #' Adds descriptive statistics when converting `bf.bt_bridge_result()` to a table.

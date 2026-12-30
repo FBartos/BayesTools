@@ -129,12 +129,13 @@ public:
         bind_updates(graph);
     }
 
-    // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-    // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-    // same quantities.
+    // MODEL AND ESTIMAND: ask the maintainer before changing them.
+    // Record the decision in BayesToolsVerse (.agents/decisions/).
     //' Observed likelihood of a private JAGS graph
     //'
-    //' Supplies the likelihood term of `.bridge_log_target()` through `bt_jags_target()`.
+    //' Supplies the observed likelihood to `.bridge_log_target()` through
+    //' `bt_jags_target()` for ungated models without mixtures and through
+    //' `.jags_physical_target()` for gated or mixture models.
     //'
     //' @section Model and estimand of the replayed log likelihood:
     //' For fixed data and supplied free values \eqn{\theta}, let \eqn{O} contain
@@ -143,9 +144,10 @@ public:
     //' \deqn{\ell(\theta)=\log\prod_{j\in O}p_j(y_j\mid\mathrm{pa}_j(y,\theta)).}
     //'
     //' @section Derivation:
-    //' 1. The constructor binds every unobserved stochastic scalar to one
-    //'    input column. `bind_updates` orders the deterministic ancestors needed
-    //'    for the observed factors. Set all parameters from row \eqn{i} first.
+    //' 1. Bind each declared free continuous scalar to one input column.
+    //'    Reject undeclared latent nodes and partially observed nodes.
+    //'    `bind_updates()` orders the deterministic ancestors of the observed
+    //'    factors. Set all parameters from row \eqn{i} first.
     //' 2. Recompute these ancestors and sum `PDF_FULL` over `observations`.
     //'    For example a normal observation of precision \eqn{\tau} contributes
     //'    \eqn{[\log\tau-\log(2\pi)-\tau(y-\mu)^2]/2}.
