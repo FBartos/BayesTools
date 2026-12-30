@@ -30,12 +30,11 @@
 #'    \deqn{\frac{v_2-s_U}{v_2-v_1}<u<\frac{v_3-s_L}{v_3-v_1}.}
 #'    Split also where \eqn{l=s_L} or \eqn{h=s_U}. Integrate over
 #'    \eqn{[\max(l,s_L),\min(h,s_U)]} by `.ordered_product_s_density()`,
-#'    with `mid_fn` using the reversed Beta limits. Compare orders 16 and
-#'    24, using 32 if their difference exceeds \eqn{10^{-5}\max(1,|d_{24}|)}
-#'    or either is nonfinite. Tails integrate the full sticks with order 24,
-#'    splitting at zero and images of total bounds and quantiles.
-#'    The lower tail uses \eqn{F_T(y/s)} for positive \eqn{s} and the
-#'    upper tail of \eqn{T} for negative \eqn{s}.
+#'    reversing the Beta limits. For the lower tail integrate over both
+#'    full sticks, using \eqn{F_T(y/s)} for positive \eqn{s} and the upper
+#'    tail of \eqn{T} for negative \eqn{s}. Both density and tail loops
+#'    skip nodes where \eqn{u} rounds to one, which can discard substantial
+#'    mass for small \eqn{A_2+A_3}.
 #' 3. For \eqn{v_1<0<v_2}, aggregate the positive shares instead. Put
 #'    \eqn{P=W_2+W_3}, \eqn{V=W_3/P}. These are independent with Beta
 #'    shapes \eqn{(A_2+A_3,A_1)} and \eqn{(A_3,A_2)}. Then
@@ -62,7 +61,10 @@
 #'    At \eqn{y=v_2 e\ne0}, \eqn{|y/S-e|=|e|\,|v_2-S|/|S|}
 #'    adds power \eqn{q-1} on the active side. The integral diverges
 #'    when \eqn{A_1+A_3+q\le1}, including logarithmic equality.
-#'    In step 2 the analogous vertex-one order is \eqn{A_2+A_3+q-1}.
+#'    At an interior contact with vertex one the corresponding condition
+#'    is \eqn{A_2+A_3+q\le1}. Step 3 bypasses the middle-knot check and
+#'    step 2 lacks the vertex-one check, so both can give finite sums
+#'    at divergent knots.
 #'    When replacing the outer shapes \eqn{a,b} by `a_use` and `b_use`
 #'    denoted \eqn{a',b'}, `w1_vec` restores the original law by
 #'    \deqn{\frac{B(a',b')}{B(a,b)}u^{a-a'}(1-u)^{b-b'}.}
