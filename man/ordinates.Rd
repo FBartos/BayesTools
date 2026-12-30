@@ -34,7 +34,8 @@ bt_linear_coordinates(model, weights)
 
 bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
 
-bt_linear_density(model, weights, at, conditional = TRUE, event = NULL)
+bt_linear_density(model, weights, at, conditional = TRUE, event = NULL,
+  tails = TRUE)
 
 bt_effect_probability(model, weights, at, conditional = TRUE, nodes = 10L,
   event = NULL)
@@ -84,6 +85,8 @@ must correspond to \code{x} in order.}
 \item{model}{A compiled model declaration.}
 \item{weights}{Named coefficients of a linear contrast.}
 \item{conditional}{Restrict the prior to the inclusion event.}
+\item{tails}{Set to \code{FALSE} if only the density is needed. The probabilities of
+coordinates of a \code{\link{bt_total_budget}()} are then missing, which saves time.}
 \item{event}{Names of groups. A conditional prior then includes at least one of
 them. By default these are the remaining nonzero groups.}
 \item{nodes}{Number of quadrature nodes in each of the 18 panels of the prior of a multiplier.}

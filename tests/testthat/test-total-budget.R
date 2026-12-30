@@ -6,12 +6,13 @@ split_data <- data.frame(
   f = factor(c("a", "a", "a", "b", "b", "b", "c", "c", "c", "a", "b", "c", "b"))
 )
 split_model <- function(formula, r2 = prior_R2(), terms = NULL, total_inclusion = 1, data = split_data, observed = TRUE,
-                        total = prior("normal", list(0, .5), list(0, Inf))) {
+                        total = prior("normal", list(0, .5), list(0, Inf)),
+                        intercept = prior("normal", list(0, 1)), null = NULL) {
   design <- bt_design(formula, data, contrast = "orthonormal", center = "columns")
   budget <- bt_total_budget(design, r2, total, terms, total_inclusion)
   likelihood <- if (observed) "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1 / (v[i] + tau^2)) }" else "zero ~ dnorm(eta[1], 1.0E-12)"
   model <- bt_regression(design, likelihood, if (observed) list(y = data$y, v = data$v) else list(zero = 0),
-                         list(intercept = prior("normal", list(0, 1))), budget = budget)
+                         list(intercept = intercept), if (is.null(null)) list() else list(intercept = null), budget = budget)
   # Coefficients by the names of their terms
   id <- function(term) design$ids[design$terms == term]
   list(model = model, budget = budget, design = design, id = id)
@@ -178,4 +179,160 @@ test_that("a total that cannot be divided is refused", {
   budget <- bt_total_budget(design, prior_R2(), half)
   expect_error(bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0), stats::setNames(list(half, half), design$ids), budget = budget),
                class = "BayesTools_total_budget_error")
+})
+
+test_that("the density of an explained share is a product of beta variables at all shapes", {
+  density <- function(share, concentration, r) {
+    budget <- split_model(~ x + f, prior_R2(share, concentration = concentration), c(x = .5, f = .5))$budget
+    BayesTools:::.budget_share_density(budget, "x")(r)
+  }
+  r <- c(1e-6, .1, .5, .9, .999)
+  # Beta(a + b, c) times Beta(a, b) is Beta(a, b + c)
+  for (shape in list(c(1, 1, .05), c(1, .02, 1), c(.1, .1, 3), c(1, 1, 25), c(5, 10, 20))) {
+    own <- density(prior("beta", list(shape[1] + shape[2], shape[3])), c(x = shape[1], f = shape[2]), r)
+    expect_lt(max(abs(own - stats::dbeta(r, shape[1], shape[2] + shape[3], log = TRUE))), 5e-4)
+  }
+  # A bounded share has no density above its upper bound.
+  for (concentration in c(.5, 1, 2)) {
+    own <- density(prior("beta", list(1, 1), list(.2, .7)), concentration, c(0, .1, .5, .7, .9, 1))
+    expect_true(all(is.finite(own[2:3])))
+    expect_identical(own[c(1, 4:6)], rep(-Inf, 4))
+  }
+})
+
+test_that("contrasts with other coordinates have the density of all their states", {
+  half <- list(prior("normal", list(0, 1)), prior("normal", list(0, 2)))
+  cases <- list(
+    split_model(~ x, terms = c(x = .4), intercept = prior_mixture(half)),
+    split_model(~ x, terms = c(x = .4), intercept = prior("normal", list(0, 1), prior_weights = .5),
+                null = prior("normal", list(0, .2), prior_weights = .5)),
+    split_model(~ x, terms = c(x = .4), total_inclusion = .5, intercept = prior_mixture(list(prior("point", list(0)), half[[1]])))
+  )
+  sds <- list(c(1, 2), c(1, .2), c(0, 1))
+  for (k in seq_along(cases)) {
+    case <- cases[[k]]
+    draws <- bt_with_seed(1, bt_prior_draws(case$model, 400000, c(case$id("intercept"), case$id("x"))))$values
+    own <- lapply(c(.1, .3), function(at) {
+      bt_linear_probability(case$model, stats::setNames(c(1, 1), c(case$id("intercept"), case$id("x"))), at, conditional = FALSE)
+    })
+    own <- list(density = vapply(own, `[[`, 0, "density"), below = vapply(own, `[[`, 0, "below"), atom = vapply(own, `[[`, 0, "atom"))
+    direct <- vapply(c(.1, .3), function(at) mean(rowMeans(vapply(setdiff(sds[[k]], 0), function(sd) {
+      stats::dnorm(at, draws[, case$id("x")], sd)
+    }, numeric(nrow(draws)))) * length(setdiff(sds[[k]], 0)) / 2), 0)
+    if (k < 3) {
+      expect_equal(own$density, direct, tolerance = .01)
+      expect_equal(own$atom, c(0, 0))
+    }
+    expect_lt(max(abs(own$below - vapply(c(.1, .3), function(at) mean(rowSums(draws) < at), 0))), .004)
+  }
+  expect_equal(bt_linear_probability(cases[[3]]$model, stats::setNames(c(1, 1), c(cases[[3]]$id("intercept"), cases[[3]]$id("x"))), 0, conditional = FALSE)$atom,
+               .5 * (1 - .5 * .4), tolerance = .02)
+})
+
+test_that("sparse divisions leave every term a positive share", {
+  for (concentration in c(.1, .02)) {
+    case <- split_model(~ x + f, prior_R2(concentration = concentration, gate_action = "redistribute"), c(x = .5, f = .5))
+    for (id in c(case$id("x"), case$id("f")[1])) {
+      own <- bt_linear_probability(case$model, stats::setNames(1, id), 0)
+      expect_equal(own$atom, 0)
+      expect_equal(own$below, .5, tolerance = .01)
+    }
+  }
+})
+
+test_that("a term without a gate is excluded with the total", {
+  data <- transform(split_data, v = 10 * v)
+  case <- split_model(~ x + f, terms = c(x = 1, f = .5), total_inclusion = .5, data = data)
+  x <- stats::setNames(1, case$id("x"))
+  expect_equal(bt_linear_probability(case$model, x, 0, conditional = FALSE)$atom, .5, tolerance = .01)
+  expect_equal(bt_linear_probability(case$model, x, 0, conditional = TRUE)$atom, 0)
+  fit <- split_fit(case, 500)
+  tau <- fit$events[, "tau"]
+  expect_true(any(!tau))
+  row <- matrix(1, 1, 1, dimnames = list(NULL, case$id("x")))
+  expect_identical(drop(bt_project(fit, row)$atom), !tau)
+  expect_equal(nrow(bt_project(fit, row, conditional = TRUE)$values), sum(tau))
+})
+
+test_that("the support of a contrast respects the common total", {
+  uniform <- prior("uniform", list(0, 1))
+  case <- split_model(~ x, total = uniform)
+  size <- sqrt(mean(case$design$matrix[, case$id("x")]^2))
+  w <- function(...) { w <- c(...); stats::setNames(w, c(case$id("x"), "tau")[seq_along(w)]) }
+  expect_equal(bt_continuous_support(case$model, w(size)), c(-1, 1))
+  expect_equal(bt_continuous_support(case$model, w(size, 1)), c(-1, sqrt(2)))
+  bounded <- split_model(~ x, prior_R2(prior("uniform", list(.2, .8))), total = prior("uniform", list(.3, .7)))
+  expect_equal(bt_continuous_support(bounded$model, c(tau = 1)), c(.3 * sqrt(.2), .7 * sqrt(.8)))
+  expect_equal(bt_continuous_support(split_model(~ x, prior_R2(prior("uniform", list(.2, .8))), c(x = .5), total = prior("uniform", list(.3, .7)))$model, c(tau = 1)),
+               c(.3 * sqrt(.2), .7))
+})
+
+test_that("values at a point need the point to determine them", {
+  case <- split_model(~ x, terms = c(x = .5), intercept = prior("point", list(.2)))
+  x <- stats::setNames(1, case$id("x"))
+  parts <- bt_linear_partition(case$model, x, numeric(0), conditional = FALSE, separate_atoms = TRUE, eval_weights = list(stats::setNames(1, case$id("intercept")), x))
+  expect_equal(parts$atoms[[1]]$values, c(.2, 0))
+  case <- split_model(~ x, terms = c(x = .5))
+  expect_error(bt_linear_partition(case$model, x, numeric(0), conditional = FALSE, separate_atoms = TRUE, eval_weights = list(stats::setNames(1, case$id("intercept")))),
+               "not deterministic")
+})
+
+test_that("a budget belongs to its design and states its inclusion", {
+  design <- bt_design(~ x, split_data)
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  budget <- bt_total_budget(design, prior_R2(inclusion = .25), half)
+  expect_equal(budget$terms, c(x = .25))
+  other <- bt_design(~ x, split_data, scale = FALSE)
+  expect_error(bt_regression(other, "y ~ dnorm(tau, 1)", list(y = 0), list(intercept = prior("normal", list(0, 1))), budget = budget),
+               class = "BayesTools_total_budget_error")
+  expect_error(bt_total_budget(design, prior_R2(prior("point", list(.5))), half), class = "BayesTools_total_budget_unavailable")
+  draws <- matrix(c(.1, .2), 1, dimnames = list(NULL, budget$ids))
+  expect_error(bt_total_budget_density(budget, draws, "z"), class = "BayesTools_total_budget_error")
+  draws[, "tau"] <- -1
+  expect_identical(bt_total_budget_density(budget, draws, "x"), -Inf)
+})
+
+test_that("states without the total are counted once", {
+  data <- as.data.frame(bt_with_seed(1, matrix(stats::rnorm(13 * 8), 13)))
+  data <- cbind(split_data[c("y", "v")], data)
+  case <- split_model(stats::reformulate(names(data)[-(1:2)]), terms = stats::setNames(rep(.5, 8), names(data)[-(1:2)]), total_inclusion = .5, data = data)
+  expect_equal(BayesTools:::.bridge_declared_states(split_fit(case, 100), NULL, max_states = 256L)$total, 257)
+})
+
+test_that("the limits along a line are where the density ends", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2, 4), z = c(2, -1, 0, 1, -3)))
+  set.seed(1)
+  for (action in c("remove", "redistribute")) {
+    budget <- bt_total_budget(design, prior_R2(prior("beta", list(2, 2), list(.2, .7)), gate_action = action),
+                              prior("normal", list(0, 1), list(.1, 1.5)), terms = c(x = .5, z = .5))
+    n <- 60L
+    open <- cbind(x = rep(c(TRUE, TRUE, FALSE), length.out = n), z = rep(c(TRUE, FALSE), length.out = n), tau = TRUE)
+    colnames(open)[1:2] <- names(budget$terms)
+    r2 <- .2 + .5 * stats::runif(n)
+    part <- stats::runif(n)
+    share <- cbind(part, 1 - part) * open[, 1:2]
+    if (action == "redistribute") share <- share / pmax(rowSums(share), 1e-300)
+    explained <- r2 * share * (.1 + 1.4 * stats::runif(n))^2
+    total <- ifelse(rowSums(share) > 0, rowSums(explained) / pmax(r2 * rowSums(share), 1e-300), 1)
+    size <- vapply(names(budget$terms), function(term) mean(design$matrix[, budget$columns[[term]]]^2), 0)
+    draws <- cbind(sqrt(sweep(explained, 2L, size, "/")) * sample(c(-1, 1), 2 * n, TRUE), sqrt(total - rowSums(explained)))
+    colnames(draws) <- c(unlist(budget$columns), budget$id)
+    draws <- draws[, budget$ids]
+    direction <- matrix(stats::rnorm(3 * n), n, dimnames = dimnames(draws)) * open[, c(1, 2, 3)]
+    line <- bt_total_budget_line(budget, draws, direction, open)
+    density <- function(step) bt_total_budget_density(budget, draws + step * direction, open)
+    expect_true(all(is.finite(density(0))))
+    expect_true(all(line[, "lower"] < 0 & line[, "upper"] > 0))
+    for (side in c("lower", "upper")) {
+      expect_true(all(is.finite(density(line[, side] * (1 - 1e-6)))))
+      expect_true(all(density(line[, side] * (1 + 1e-6)) == -Inf))
+    }
+    least <- vapply(seq_len(n), function(i) {
+      variance <- function(step) bt_total_budget_draws(budget, draws[i, , drop = FALSE] + step * direction[i, , drop = FALSE])$total^2
+      c(variance(line[i, "center"]), variance(line[i, "center"] + line[i, "scale"]))
+    }, numeric(2))
+    expect_equal(least[2L, ], 2 * least[1L, ], tolerance = 1e-8)
+  }
+  still <- bt_total_budget_line(budget, draws, 0 * direction, open)
+  expect_true(all(is.na(still[, c("center", "scale")])) && all(is.infinite(still[, c("lower", "upper")])))
 })

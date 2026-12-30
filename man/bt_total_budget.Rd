@@ -2,6 +2,7 @@
 \alias{bt_total_budget}
 \alias{bt_total_budget_draws}
 \alias{bt_total_budget_density}
+\alias{bt_total_budget_line}
 \title{Divide a total SD between the terms of a regression and the residual}
 \usage{
 bt_total_budget(design, r2, total, terms = NULL, total_inclusion = 1,
@@ -10,19 +11,22 @@ bt_total_budget(design, r2, total, terms = NULL, total_inclusion = 1,
 bt_total_budget_draws(budget, draws)
 
 bt_total_budget_density(budget, draws, open = names(budget$terms))
+
+bt_total_budget_line(budget, draws, direction,
+  open = names(budget$terms))
 }
 \arguments{
 \item{design}{a \code{\link{bt_design}()}. All terms besides the intercept
 divide the total.}
 \item{r2}{a \code{\link{prior_R2}()} declaration. Its \code{total} is the prior
-of the share of the variance that the terms explain, and its
-\code{concentration} divides this share between them. It needs the
+of the share of the variance that the terms explain, which has to be continuous,
+and its \code{concentration} divides this share between them. It needs the
 \code{"exact"} kernel and no \code{share}, \code{weights}, \code{dilution} or
 \code{total_inclusion}.}
 \item{total}{the prior of the total SD, a continuous \code{\link{prior}()} on
 positive values.}
-\item{terms}{inclusion probabilities named by the terms. By default all terms
-are included.}
+\item{terms}{inclusion probabilities named by the terms, by default those of the
+\code{inclusion} of \code{r2}. Without either, all terms are included.}
 \item{total_inclusion}{inclusion probability of the total SD. An excluded total
 is zero and leaves no effect of any term.}
 \item{weights}{optional weights of the rows of the design in the variance that a
@@ -32,6 +36,7 @@ term explains.}
 \item{draws}{matrix of draws with the coefficients and the residual SD as columns.}
 \item{open}{names of the included terms, or a logical matrix with one row per
 draw and one column per term and residual SD.}
+\item{direction}{matrix like \code{draws} with the change of each coordinate per step.}
 }
 \description{
 The usual residual SD, such as the heterogeneity of a meta-regression, has a
@@ -54,17 +59,26 @@ Pass the declaration as \code{budget} to \code{\link{bt_regression}()}, where
 The density of a coordinate at zero belongs to totals near zero, so that a ratio
 of densities there does not compare models without the term. Such a density is
 missing.
+
+Along a line through a draw, the joint density has two scales if the other
+coordinates are small. It is smooth in
+\code{asinh((step - center) / scale)} with the elements of
+\code{bt_total_budget_line()}, which numerical integration over the line can use.
 }
 \value{
 \code{bt_total_budget()} returns a declaration. \code{bt_total_budget_draws()}
 returns the \code{total}, \code{explained} and \code{residual} SD, \code{R2} and
 the \code{shares} of the terms, and \code{bt_total_budget_density()} the joint
 log density of the coefficients of the open terms and the residual SD.
+\code{bt_total_budget_line()} returns a matrix with the \code{center} and
+\code{scale} of the density along a line, missing if the total has no minimum
+above zero, and the \code{lower} and \code{upper} limits of the step, between
+which the residual SD, the total and the share stay in their ranges.
 }
 \seealso{\code{\link{bt_r2_budget}()} for budgets relative to a given residual SD.}
 \examples{
 d <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
 b <- bt_total_budget(d, prior_R2(), prior("normal", list(0, 0.5), list(0, Inf)))
 b$priors
-bt_total_budget_draws(b, cbind(x = 0.2, tau = 0.3))$R2
+bt_total_budget_draws(b, cbind(mu_x = 0.2, tau = 0.3))$R2
 }

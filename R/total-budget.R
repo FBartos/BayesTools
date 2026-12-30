@@ -239,7 +239,20 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
 # the ratio of densities there compares models without a total, not without the
 # effect.
 # 'also' names further coordinates to simulate.
-.budget_contrast <- function(model, weights, conditional, event, also = character(), draws = 40000L) {
+# The last contrast is kept, because the ends and the density of a curve
+# need the same draws many times.
+.last_budget_contrast <- new.env(parent = emptyenv())
+.budget_contrast <- function(model, weights, conditional, event, also = character()) {
+  key <- digest::digest(list(model$priors, model$nulls, model$inclusion, model$groups, model$gate_prior, weights, conditional, event, also),
+                        algo = "xxhash64", serializeVersion = 2L)
+  if (!identical(key, .last_budget_contrast$key)) {
+    .last_budget_contrast$value <- .simulate_budget_contrast(model, weights, conditional, event, also)
+    .last_budget_contrast$key <- key
+  }
+  .last_budget_contrast$value
+}
+
+.simulate_budget_contrast <- function(model, weights, conditional, event, also, draws = 40000L) {
   budget <- model$structured$budget
   opens <- .event_groups(model, weights, event)
   weights <- .fold_aliases(model, weights)
@@ -302,12 +315,13 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   }, 0)
 }
 
-.budget_probability <- function(model, weights, at, conditional = TRUE, event = NULL) {
+.budget_probability <- function(model, weights, at, conditional = TRUE, event = NULL, tails = TRUE) {
   contrast <- .budget_contrast(model, weights, conditional, event)
   out <- vapply(at, function(x) {
     total <- c(density = 0, below = sum(contrast$atoms < x), above = sum(contrast$atoms > x), atom = sum(contrast$atoms == x))
     for (part in contrast$parts) {
-      p <- bt_law_probability(part$law, (x - part$offset) / part$scale)
+      z <- (x - part$offset) / part$scale
+      p <- if (tails) bt_law_probability(part$law, z) else list(density = exp(bt_log_density(part$law, z)), below = NA_real_, above = NA_real_)
       up <- part$scale > 0
       total <- total + part$weight * c(if (isTRUE(part$own) && any(part$offset == x)) NA_real_ else sum(p$density / abs(part$scale)),
                                        sum(ifelse(up, p$below, p$above)), sum(ifelse(up, p$above, p$below)), 0)
@@ -432,6 +446,71 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   out[use] <- (bt_log_density(budget$total, sqrt(total)) + .budget_share_density(budget, open)(explained / total) + dirichlet + direction +
     log(pmax(tau, 0)) - 1.5 * log(total))[use]
   out
+}
+
+# Where the coordinates 'draws' can move along 'direction'. The total variance
+# T^2 is a quadratic function of the step with its minimum at 'center', and
+# 'scale' is the step that doubles this minimum. The density varies on this scale
+# near the center and on the scale of the prior far from it, so that it is smooth
+# in asinh((step - center) / scale). 'lower' and 'upper' are the nearest steps at
+# which the residual SD, the total or the share leaves its range. Both the center
+# and the scale are missing without a minimum above zero.
+bt_total_budget_line <- function(budget, draws, direction, open = names(budget$terms)) {
+  if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
+  ids <- budget$ids
+  valid <- function(x) is.matrix(x) && is.numeric(x) && all(ids %in% colnames(x))
+  if (!valid(draws) || !valid(direction) || !identical(dim(draws), dim(direction))) {
+    .total_stop("Supply draws and directions of all coordinates of the budget.")
+  }
+  terms <- names(budget$terms)
+  parts <- c(terms, budget$id)
+  if (!is.matrix(open)) open <- matrix(parts %in% c(open, budget$id), nrow(draws), length(parts), byrow = TRUE, dimnames = list(NULL, parts))
+  # Coefficients of the quadratic functions, one row per draw
+  explained <- matrix(0, nrow(draws), 3L)
+  for (term in terms) {
+    x <- draws[, budget$columns[[term]], drop = FALSE]
+    d <- direction[, budget$columns[[term]], drop = FALSE]
+    moment <- budget$basis[[term]]$moment
+    explained <- explained + open[, term] * cbind(rowSums((x %*% moment) * x), 2 * rowSums((x %*% moment) * d), rowSums((d %*% moment) * d))
+  }
+  tau <- draws[, budget$id]
+  move <- direction[, budget$id]
+  total <- explained + cbind(tau^2, 2 * tau * move, move^2)
+  limits <- list(cbind(tau, move, 0))
+  if (budget$total$lower > 0) limits <- c(limits, list(total - cbind(rep(budget$total$lower^2, nrow(draws)), 0, 0)))
+  if (budget$total$upper < Inf) limits <- c(limits, list(cbind(rep(budget$total$upper^2, nrow(draws)), 0, 0) - total))
+  if (budget$share$upper < 1) limits <- c(limits, list(budget$share$upper * total - explained))
+  if (budget$share$lower > 0) {
+    # Without a term that leaves its part to the residual
+    known <- if (budget$redistribute) rowSums(open[, terms, drop = FALSE]) > 0 else rowSums(!open[, terms, drop = FALSE]) == 0
+    limits <- c(limits, list(known * (explained - budget$share$lower * total)))
+  }
+  sides <- vapply(limits, .quadratic_limits, matrix(0, nrow(draws), 2L))
+  dim(sides) <- c(nrow(draws), 2L, length(limits))
+  center <- ifelse(total[, 3L] > 0, -total[, 2L] / (2 * total[, 3L]), NA_real_)
+  least <- total[, 1L] - total[, 2L]^2 / (4 * total[, 3L])
+  scale <- sqrt(pmax(least, 0) / total[, 3L])
+  usable <- is.finite(center) & is.finite(scale) & scale > 1e-8 * abs(center)
+  cbind(center = ifelse(usable, center, NA_real_), scale = ifelse(usable, scale, NA_real_),
+        lower = apply(sides[, 1L, , drop = FALSE], 1L, max), upper = apply(sides[, 2L, , drop = FALSE], 1L, min))
+}
+
+# The interval around zero in which a + b x + c x^2 is not negative, for rows
+# (a, b, c) that are not negative at zero
+.quadratic_limits <- function(q) {
+  a <- pmax(q[, 1L], 0)
+  b <- q[, 2L]
+  c <- q[, 3L]
+  root <- sqrt(pmax(b^2 - 4 * a * c, 0))
+  crosses <- b^2 > 4 * a * c
+  # Two forms of the roots without cancellation
+  s <- -(b + ifelse(b >= 0, 1, -1) * root) / 2
+  roots <- cbind(ifelse(c != 0, s / c, NA_real_), ifelse(s != 0, a / s, NA_real_))
+  # The function falls below zero at the root on this side
+  falls <- cbind(b + 2 * c * roots[, 1L], b + 2 * c * roots[, 2L])
+  left <- ifelse(crosses & !is.na(roots) & roots <= 0 & falls > 0, roots, -Inf)
+  right <- ifelse(crosses & !is.na(roots) & roots >= 0 & falls < 0, roots, Inf)
+  cbind(pmax(left[, 1L], left[, 2L]), pmin(right[, 1L], right[, 2L]))
 }
 
 # The log density of the share of the variance that belongs to the open terms.
