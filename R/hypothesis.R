@@ -12,9 +12,8 @@ bt_hypothesis_source <- function(contrast, prior, draws, point, chain, labels = 
 
 # A point of the prior can miss a decimal bound by rounding: 0.1^2 is not
 # exactly 0.01. Such a point is on the bound.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Point membership at a rounded bound
 #'
 #' Aligns structural values with the thresholds used by `.test_piece()` and `bt_linear_partition()`.
@@ -39,7 +38,6 @@ bt_hypothesis_source <- function(contrast, prior, draws, point, chain, labels = 
 #' @param points Values to align.
 #' @param bounds Candidate boundaries.
 #' @return Values after alignment.
-#' @name bt_on_bounds
 #' @noRd
 NULL
 
@@ -76,9 +74,8 @@ bt_on_bounds <- function(points, bounds) {
 # Partition a scalar axis at the distinct thresholds. The open intervals
 # and individual endpoints are separate cells, so complements and unions
 # preserve spikes instead of assigning all boundary mass to one side.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Probability of a Boolean region
 #'
 #' Combines the inequalities parsed by `.test_piece()` on one inclusion event.
@@ -90,19 +87,23 @@ bt_on_bounds <- function(points, bounds) {
 #' \eqn{\log q-\log p}.
 #'
 #' @section Derivation:
-#' 1. When \eqn{T_j=c_j T} share a direction, take `ref` with largest
-#'    absolute pivot. Map each bound by \eqn{c_{\rm ref}/c_j}, reversing
+#' 1. Require the same groups and event. When \eqn{T_j=c_j T} share
+#'    a direction, take `ref` with largest absolute pivot. Map each
+#'    bound by \eqn{c_{\rm ref}/c_j}, reversing
 #'    order and endpoint flags for a negative ratio. Use declared units
 #'    when all leaves share that declaration.
 #' 2. Sort distinct `boundaries` and align rounding with `bt_on_bounds()`.
 #'    Each interval indicator is constant on each open cell. Even cells
 #'    are singleton bounds. `.region_value()` evaluates the tree on these
 #'    flags and separately on the original contrast values at each atom.
-#'    \deqn{p=\sum_{k\in\mathrm{selected}}\mathrm{mass\_cont}_k+\sum_a P(a)1_{B(a)}}
-#'    Accumulate the complementary cells and atoms in `p_comp`.
-#' 3. For different directions `.joint_region()` instead averages the
-#'    tree over joint prior rows. In both paths evaluate the same tree
-#'    on paired posterior indicators and take their mean `q`.
+#'
+#' \deqn{p=\sum_{k\in\mathrm{selected}}\mathrm{mass\_cont}_k+\sum_a P(a)1_{B(a)}.}
+#'
+#' Accumulate the complementary cells and atoms in `p_comp`.
+#' 3. For different directions `.joint_region()` averages the tree over
+#'    joint prior rows, aligning every column to its raw bounds with
+#'    `bt_on_bounds()`. Both paths average paired posterior indicators
+#'    for `q`, aligning only marked posterior atoms.
 #'
 #' @section What must not change:
 #' Preserve dependence. A union counts its intersection once. Use each atom's value in each leaf's units.
@@ -246,9 +247,8 @@ bt_on_bounds <- function(points, bounds) {
 }
 
 # One hypothesis: a point, a direction, an interval or a logical region
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Evidence for a constraint against the encompassing model
 #'
 #' Supplies the scores compared by `bt_hypothesis()`.
@@ -263,18 +263,24 @@ bt_on_bounds <- function(points, bounds) {
 #' @section Derivation:
 #' 1. Move `target`'s offset to the bounds. For a difference
 #'    \eqn{w^\top X+b} compare \eqn{w^\top X} to \eqn{-b}. Preserve
-#'    `raw_range` and `raw_inclusive`. Divide weights by the largest
-#'    absolute weight signed like the first nonzero named weight (`pivot`)
-#'    to compare directions. Reverse endpoints for negative pivots.
+#'    `raw_range` and `raw_inclusive`. Sort nonzero weights by name.
+#'    Divide by the largest magnitude with the first weight's sign
+#'    (`pivot`). Reverse endpoints for negative pivots. `.same_target_direction()`
+#'    accepts matching names and normalized declared or working weights
+#'    within \eqn{8\epsilon\max(1,|x|,|y|)} per pair, with machine epsilon
+#'    \eqn{\epsilon}.
 #' 2. For a region or atom, integration of the restricted likelihood gives
-#'    \deqn{p(y\mid A)=\frac{\int_A p(y\mid x)\,dP(x)}{P(A)}=p(y)\frac{P(A\mid y)}{P(A)}.}
-#'    Sum prior cells selected by the operators for `p`. `.in_region()`
-#'    tests both raw endpoints, aligning only marked posterior atoms.
-#'    Use the mean retained indicator for `q` and `log(q) - log(p)`
-#'    for `score`. `.region_expression()` combines logical leaves.
-#' 3. A point with an indicator uses the same mass rule. Otherwise the
-#'    density ratio of `bt_density_ratio()` gives the score on the log
-#'    scale. Negate the provider's `log_bf` against the point. The
+#'
+#' \deqn{p(y\mid A)=\frac{\int_A p(y\mid x)\,dP(x)}{P(A)}=p(y)\frac{P(A\mid y)}{P(A)}.}
+#'
+#' Sum prior cells selected by the operators for `p`. `.in_region()`
+#' tests both raw endpoints, aligning only marked posterior atoms.
+#' Use the mean retained indicator for `q` and `log(q) - log(p)`
+#' for `score`. `.region_expression()` combines logical leaves.
+#' 3. For a point, `source$point` supplies either an indicator and prior
+#'    mass for the same update or `log_bf` against the point. Negate the
+#'    latter for the point score. With compatible nuisance priors this
+#'    equals log posterior height minus log prior height. The
 #'    unconstrained score is zero.
 #'
 #' @section What must not change:
@@ -463,9 +469,8 @@ bt_on_bounds <- function(points, bounds) {
   }
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' One hypothesis against a mixture of the others
 #'
 #' Forms multiway and optional pairwise comparisons for `bt_hypothesis()`.
@@ -476,7 +481,8 @@ bt_on_bounds <- function(points, bounds) {
 #' each of the other \eqn{K-1} restricted models.
 #'
 #' @section Derivation:
-#' 1. Check common directions and events. Compare oriented bounds
+#' 1. Exclude logical regions, negated points and unconstrained sides.
+#'    Check common directions, groups and events. Compare oriented bounds
 #'    \eqn{r/|p_l|} and \eqn{l/|p_r|}. At close point boundaries
 #'    `.exact_cross_diff()` determines the sign of
 #'    \eqn{r|p_r|-l|p_l|} after positive binary rescaling, adding product
@@ -486,7 +492,9 @@ bt_on_bounds <- function(points, bounds) {
 #' 2. Write \eqn{s_j} for the log score from `.test_piece()`. Marginalize
 #'    the discrete model choice in the denominator before taking logs.
 #'    With `peak` \eqn{m=\max_{j\ne i}s_j},
-#'    \deqn{\log BF_i=s_i-m-\log\left[\frac1{K-1}\sum_{j\ne i}\exp(s_j-m)\right].}
+#'
+#' \deqn{\log BF_i=s_i-m-\log\left[\frac1{K-1}\sum_{j\ne i}\exp(s_j-m)\right].}
+#'
 #' 3. `mass` stores the shifted exponentials. Its normalized values are
 #'    the derivatives of the log denominator used in `.evidence_error_pct()`.
 #'    If all other scores are negative infinity their mixture has zero
@@ -598,9 +606,8 @@ bt_on_bounds <- function(points, bounds) {
 # variance retains their covariance, including overlapping regions. The error of
 # prior probabilities from 'prior_draws' simulated draws is a bound, which a
 # region and its complement attain.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Relative Monte Carlo error of a Bayes factor
 #'
 #' Propagates paired probability errors and supplied ordinate diagnostics for `.test_ratio()`.
@@ -618,7 +625,7 @@ bt_on_bounds <- function(points, bounds) {
 #' 2. With event mask \eqn{E_i} and indicator \eqn{I_{ij}}, write
 #'    \eqn{q_j=\overline{EI_j}/\bar E}. Differentiating the log of
 #'    this quotient yields the joint influence trace `score`.
-#'    \deqn{z_i=\frac{E_i}{\bar E}\sum_j w_j(I_{ij}/q_j-1)}
+#'    \eqn{z_i=\frac{E_i}{\bar E}\sum_j w_j(I_{ij}/q_j-1)}.
 #'    Use zero off event. `bt_mean_mcse()` estimates the error of the
 #'    mean of this trace with chain boundaries intact.
 #' 3. For simulated prior probabilities the binomial approximation to
@@ -723,9 +730,8 @@ bt_on_bounds <- function(points, bounds) {
 }
 
 # Compare the hypotheses of one statement, separated by vs
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Bayes factors for point and region statements
 #'
 #' Compares restrictions supplied by one model and reports their simulation errors.
@@ -733,8 +739,8 @@ bt_on_bounds <- function(points, bounds) {
 #' @section Model and estimand of a hypothesis comparison:
 #' Under the same prior, likelihood and inclusion event, compare the
 #' marginal likelihoods of alternative \eqn{A} and null \eqn{B}.
-#' A lone region uses its complement as null. A lone equality uses
-#' the point as null. Two explicit sides are compared in order.
+#' A lone region uses its complement as null. A lone `=`, `==` or `!=`
+#' uses the point as null. Two explicit sides are compared in order.
 #'
 #' @section Derivation:
 #' 1. `.test_piece()` gives log evidence against a common encompassing
@@ -742,7 +748,7 @@ bt_on_bounds <- function(points, bounds) {
 #'    masses and uses \eqn{\log(1-q)-\log p_{\rm comp}}. Excluding a
 #'    continuous point leaves the encompassing law.
 #' 2. `.test_ratio()` cancels the common denominator.
-#'    \deqn{\log BF_{10}=s_A-s_B=\log p(y\mid A)-\log p(y\mid B)}
+#'    \eqn{\log BF_{10}=s_A-s_B=\log p(y\mid A)-\log p(y\mid B)}.
 #'    For complementary regions this is the change in log odds.
 #'    A zero estimated numerator or denominator gives a boundary estimate.
 #'    Two zeros leave the ratio undefined.
@@ -765,7 +771,6 @@ bt_on_bounds <- function(points, bounds) {
 #' @param source Model callbacks and chain labels.
 #' @param pairwise Include pairwise results for multiway tests.
 #' @return Main tests and optional pairwise tests.
-#' @name bt_hypothesis
 #' @noRd
 NULL
 

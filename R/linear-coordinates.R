@@ -1,8 +1,7 @@
 # Resolve the independent scalar coordinates of a functional without
 # splitting an ordered total into fictitious independent increments.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Scalar prior coordinates of a contrast
 #'
 #' Resolves the laws needed by `bt_linear_probability()` and `bt_linear_partition()`.
@@ -17,16 +16,19 @@
 #'    simplex shares, `bt_ordered_contrast()` contracts fixed shares and
 #'    removes axes with equal weights since \eqn{\sum_i P_{ki}=1}. Use
 #'    the resulting coefficient of the total \eqn{D} if no random share remains.
-#' 2. A ridge coefficient has form \eqn{m S Z} with multiplier \eqn{m}
-#'    and standard normal \eqn{Z}. A fixed scale gives SD \eqn{m S}.
-#'    For inverse-chi \eqn{S=s\sqrt{\nu/V}}, with independent
-#'    \eqn{V\sim\chi^2_\nu}, the quotient \eqn{Z/\sqrt{V/\nu}} is
+#' 2. Work before the effect multiplier `multiply_by`. Write \eqn{m}
+#'    for `law$multiplier` (default one). A ridge coefficient is
+#'    \eqn{m S Z} with standard normal \eqn{Z}. Fixed \eqn{S} gives SD
+#'    \eqn{m S}. For untruncated inverse-chi \eqn{S=s\sqrt{\nu/V}} with
+#'    independent \eqn{V\sim\chi^2_\nu}, the quotient \eqn{Z/\sqrt{V/\nu}} is
 #'    Student with \eqn{\nu} degrees of freedom. Store scale \eqn{ms}
 #'    and the common owner in `scale_ids` or `null_scale_ids`.
-#' 3. For a single eligible g-prior coordinate, marginalize the normal
-#'    with covariance \eqn{m^2 g G^{-1}} on the included design. Set
-#'    \eqn{c=m\sqrt{(G^{-1})_{jj}}} (`scale`). Fixed \eqn{g} gives
-#'    SD \eqn{c\sqrt{g}}. For inverse gamma shape \eqn{a} and scale
+#' 3. For the g prior, `.shared_gram()` uses \eqn{G=X_c^\top X_c/n}
+#'    for centered design columns and \eqn{n} rows. Use one coordinate
+#'    of this block only if no other term in it is gated. Its marginal
+#'    under covariance \eqn{m^2 g G^{-1}} has SD \eqn{c\sqrt{g}} for
+#'    fixed \eqn{g}, where \eqn{c=m\sqrt{(G^{-1})_{jj}}}.
+#'    For untruncated inverse gamma with shape \eqn{a} and scale
 #'    \eqn{b}, \eqn{2b/g\sim\chi^2_{2a}} gives Student scale
 #'    \eqn{c\sqrt{b/a}} and \eqn{2a} degrees of freedom.
 #'
@@ -44,7 +46,6 @@
 #' @param model Compiled model.
 #' @param weights Named contrast weights.
 #' @return Reduced weights, laws, groups, ordered units and shared scale information.
-#' @name bt_linear_coordinates
 #' @noRd
 NULL
 
@@ -145,9 +146,8 @@ bt_linear_coordinates <- function(model, weights) {
 
 # Uniform interface to density, both strict tails and the point mass.
 # Thresholds may be vectorized for integration over another coordinate.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Density, strict tails and mass of an affine law
 #'
 #' Supplies the four contributions for a single coordinate in a contrast.
@@ -165,9 +165,11 @@ bt_linear_coordinates <- function(model, weights) {
 #' 2. Otherwise set `from` to \eqn{z=(t-b)/s}. For a continuous component
 #'    with original density \eqn{f} and retained probability \eqn{M}
 #'    between \eqn{l,u}, inside its support use
-#'    \deqn{f_T(t)=\frac{f(z)}{|s|M},\quad L=\frac{\int_l^z f(x)\,dx}{M},\quad R=\frac{\int_z^u f(x)\,dx}{M}.}
-#'    The inverse slope gives the density factor. Swap `left` and `right`
-#'    for negative `scale`. Outside, use zero density and the entire mass on one side.
+#'
+#' \deqn{f_T(t)=\frac{f(z)}{|s|M},\quad L=\frac{\int_l^z f(x)\,dx}{M},\quad R=\frac{\int_z^u f(x)\,dx}{M}.}
+#'
+#' The inverse slope gives the density factor. Swap `left` and `right`
+#' for negative `scale`. Outside, use zero density and the entire mass on one side.
 #' 3. `.single_law_probability()` keeps fixed products separate in
 #'    \eqn{d_{lo}=(t-b-sl)/s} and \eqn{d_{hi}=(su+b-t)/s}.
 #'    `.conv_log_density()` and `.conv_law_tails()` use these distances
@@ -192,7 +194,6 @@ bt_linear_coordinates <- function(model, weights) {
 #' @param scale Signed multiplier.
 #' @param offset Additive shift.
 #' @return Vectors named density, below, above and atom.
-#' @name bt_law_probability
 #' @noRd
 NULL
 

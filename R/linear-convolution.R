@@ -2,9 +2,8 @@
 # directly on the z-coordinate of one factor, anchoring panels at BOTH laws' quantiles,
 # support edges, and singular endpoints while determining exact signed endpoint residuals
 # directly against the unrounded threshold and fixed coordinates.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Convolution of two weighted prior coordinates
 #'
 #' Integrates the two continuous terms left by `bt_linear_probability()` and `bt_linear_partition()`.
@@ -21,7 +20,9 @@
 #'    \eqn{y(z)=(t-c-bz)/a} (`y_sel`) and \eqn{\partial y/\partial t=1/a}.
 #'    Write \eqn{F_a=F_Y} if \eqn{a>0}, and \eqn{F_a=1-F_Y} otherwise.
 #'    Then `eval_points` integrates
-#'    \deqn{(f_T(t),P(T<t),P(T>t))=\int g(z)\left[\frac{f(y(z))}{|a|},F_a(y(z)),1-F_a(y(z))\right]dz.}
+#'
+#' \deqn{(f_T(t),P(T<t),P(T>t))=\int g(z)\left[\frac{f(y(z))}{|a|},F_a(y(z)),1-F_a(y(z))\right]dz.}
+#'
 #' 2. Intersect the support of \eqn{Z} with the inverse images of the ends
 #'    of \eqn{Y} to get `z_a`, `z_b`. Outside this intersection the entire
 #'    lower strip contributes to `base_bel` if \eqn{b>0} and to `base_abv`
@@ -31,11 +32,13 @@
 #'    \eqn{C_1 d^{r-1}} and \eqn{C_2 d^{s-1}} for \eqn{Z,Y} respectively
 #'    as in `bt_law_end_asymp()`. At distance \eqn{h} into the sum, split
 #'    it into \eqn{hu,h(1-u)}. The substitution contributes \eqn{h\,du}.
-#'    \deqn{f_T(t)\sim\frac{C_1 C_2 h^{r+s-1}}{|b|^r |a|^s}\int_0^1 u^{r-1}(1-u)^{s-1}\,du}
-#'    `touch_density` uses the beta integral when the power is zero, zero
-#'    for positive power and infinity for negative power. At a shared end
-#'    of a nonempty overlap the integrand behaves as \eqn{d^{r+s-2}},
-#'    so `dens_inf` includes equality at \eqn{r+s=1}.
+#'
+#' \deqn{f_T(t)\sim\frac{C_1 C_2 h^{r+s-1}}{|b|^r |a|^s}\int_0^1 u^{r-1}(1-u)^{s-1}\,du.}
+#'
+#' `touch_density` uses the beta integral when the power is zero, zero
+#' for positive power and infinity for negative power. At a shared end
+#' of a nonempty overlap the integrand behaves as \eqn{d^{r+s-2}},
+#' so `dens_inf` includes equality at \eqn{r+s=1}.
 #' 4. Split at quantiles of both laws. `.conv_gl_rule()` maps Legendre
 #'    eigenvalues to the unit interval with squared first eigenvector
 #'    entries as weights. For panel width \eqn{D}, use distance
@@ -63,7 +66,8 @@
 #' @param at Threshold.
 #' @param need Requested density, probabilities or both.
 #' @param fixed_w,fixed_x Fixed product terms.
-#' @return Density, strict tails and zero atom, with unused fields set to zero.
+#' @return Read only requested fields. Early returns outside support or at
+#'   outer contact also give strict tails.
 #' @noRd
 .convolve_pair <- function(laws, w, at, need = "all", fixed_w = numeric(0), fixed_x = numeric(0)) {
   span <- vapply(laws, function(law) diff(bt_quantile(law, c(0.1, 0.9))), 0)
