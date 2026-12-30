@@ -48,9 +48,8 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   bt_with_seed(as.integer(key %% (.Machine$integer.max - 1)) + 1L, sort(sample.int(length(ids))[seq_len(budget)]))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Normal mass between support limits
 #'
 #' Normalizes Gaussian rows of `bt_ordinate()` and compact proposals of
@@ -81,11 +80,8 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   result
 }
 
-# The fitted proposal depends only on the nuisance chart. A rank-deficient
-# predictor block has the same span as its independent QR columns.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditional working density for IWMDE
 #'
 #' Fits the proposal that `bt_ordinate()` evaluates at the sampled coordinate.
@@ -95,12 +91,13 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 #' \eqn{(l_i,h_i)}, construct a working density \eqn{w_i} given the
 #' nuisance state. Return \eqn{\log w_i(X_i)}. The identity requires
 #' \eqn{\int_{\{x:p_i(x)>0\}}w_i(x)\,dx=1} for conditional density
-#' \eqn{p_i}. The caller must supply support without holes in the proposal.
+#' \eqn{p_i}. The fit does not detect gaps inside the bounds.
 #'
 #' @section Derivation:
-#' 1. Fit separately by `stratum` and finite bounds. With no bounds
-#'    use \eqn{z=x}. With one bound use \eqn{z=x-l_i} or
-#'    \eqn{z=h_i-x}. Each has unit absolute derivative. With both use
+#' 1. Within each `stratum`, pool rows by which endpoints are finite.
+#'    Use each row's own limits. With neither finite use \eqn{z=x}.
+#'    With one use \eqn{z=x-l_i} or \eqn{z=h_i-x}. Each has unit
+#'    absolute derivative. With both use
 #'    \deqn{z=\log\frac{x-l_i}{h_i-x},\qquad \left|\frac{dz}{dx}\right|=\frac{h_i-l_i}{(x-l_i)(h_i-x)}.}
 #' 2. For \eqn{n} rows project `z` onto an intercept and `nuisance`
 #'    by least squares. Use the mean alone without predictors or when
@@ -222,9 +219,8 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   list(nodes = (t15 + 1) * 0.5, log_wk = log(wk15), g7_mask = g7_mask, log_wg = log_wg_full)
 })
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Full or partial conditional kernel mass
 #'
 #' Supplies row normalizers and integration diagnostics to `bt_ordinate()`.
@@ -444,9 +440,8 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   list(log_mass = lm, error = err, points = points)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Precision of an average of posterior contributions
 #'
 #' Estimates Monte Carlo uncertainty for densities and active mass in
