@@ -14,6 +14,8 @@
 
 # The prior inclusion probability of a gate. Each gate draws its own
 # probability from a law, so that only the mean of the law matters.
+#' @rdname prior_R2
+#' @order 3
 bt_gate_mean <- function(probability) {
   .probability_law(probability, "probability")
   if (!inherits(probability, "bt_law")) return(probability)
@@ -33,6 +35,8 @@ bt_gate_mean <- function(probability) {
   stats::integrate(function(p) bt_quantile(probability, p), 0, 1, rel.tol = 1e-8)$value
 }
 
+#' @rdname prior_R2
+#' @order 2
 bt_gate <- function(law, probability = .5) {
   if (!inherits(law, c("bt_law", "bt_factor", "structured_law", "bt_lkj"))) {
     .law_error("Supply a scalar or structured prior for the active term.")
@@ -45,6 +49,8 @@ bt_gate <- function(law, probability = .5) {
 # The prior of 'multiplier' times a quantity that is centred at the location of
 # its prior. Truncation bounds and points stay, except the limits of a uniform
 # law.
+#' @rdname prior_R2
+#' @order 4
 bt_rescale <- function(law, multiplier) {
   if (!.law_scalar(multiplier) || multiplier <= 0) .law_error("Use a positive number to rescale a prior.")
   if (inherits(law, "bt_gate")) {
@@ -82,6 +88,109 @@ bt_rescale <- function(law, multiplier) {
   law
 }
 
+#' Declare a variance budget and inclusion laws
+#'
+#' Keep inclusion probabilities and variance allocations separate from
+#' the coefficient law. Domain compilers match the declarations to terms,
+#' the design metric and observation units before fitting.
+#'
+#' @param total A prior on the unit interval for the total explained variance
+#'   fraction. The default is uniform. A point at one is inadmissible.
+#' @param concentration A positive scalar or positive vector named by variance unit.
+#'   With the exact kernel give one concentration per term, counting both
+#'   parts of a spline as `s(x)`. With the other kernels the concentration
+#'   applies to each coefficient or random-effect SD. Name random parts
+#'   separately, for example `"sd(x | g)"`. See [bt_r2_budget()].
+#' @param share Prior for the share of a term's part of the budget that its fixed
+#'   effect has. The remainder belongs to its random effects. A list named by term gives
+#'   terms their own priors, and the others keep the uniform prior. The normal and Laplace
+#'   kernels allocate separate parts. Omit `share` for those kernels. Prior densities and probabilities of
+#'   the random-effect part need a point, beta, uniform or normal law.
+#' @param inclusion A probability or probability law, or a named list giving
+#'   one per leaf, such as `x` and `"sd(x | g)"`. A single untruncated
+#'   Beta prior gives a shared inclusion rate and hence a beta-binomial
+#'   model size before further restrictions. A list gives independent
+#'   rates. Use `NULL` to omit term inclusion settings. When calling
+#'   [bt_r2_budget()] directly, pass the desired fixed-effect probabilities
+#'   in `terms`. They take precedence over `inclusion`.
+#' @param gate_action What happens to the share of an excluded term. With
+#'   `"remove"` its variance leaves the model and the included terms keep
+#'   their priors. With `"redistribute"` the included terms divide the whole
+#'   total in proportion to their shares, and the only included part of a term
+#'   with a fixed and a random part has its whole share. The variances of every
+#'   model then have the prior that they have without the excluded terms.
+#' @param total_inclusion Optional inclusion probability or probability law
+#'   for the entire budget.
+#' @param kernel Coefficient kernel selected from `"exact"`,
+#'   `"normal"` and `"laplace"`. The coefficients of a term explain exactly
+#'   its part of the variance, or each coefficient has a normal or Laplace prior with
+#'   a variance set by its part and its predictor variance (R2D2).
+#'   Smooth terms have a common SD under all three kernels.
+#' @param dilution Nonnegative exponent for determinant dilution of the
+#'   model prior. The default of zero leaves inclusion probabilities unmodified. The
+#'   weight of a model penalizes the overlap between its predictors. The terms of one
+#'   predictor, such as `x` and `I(x^2)`, count as one, see
+#'   \code{\link{bt_r2_budget}}.
+#' @param weights Dirichlet concentrations with which the random-effect blocks divide the
+#'   random part of a term: one number of at least 0.01, or such numbers named by every block. The
+#'   default of one is uniform over all divisions. Larger weights pull the
+#'   blocks towards the division in proportion to the weights. Only for the exact kernel.
+#' @param law Active scalar, factor or structured law, or [prior_lkj()] for the
+#'   correlations of random effects. For `bt_rescale()`, a prior of a coefficient or
+#'   an SD.
+#' @param multiplier A positive number that multiplies the scale of the prior. For a normal law this
+#'   multiplies the SD. It divides gamma and exponential rates, adds its
+#'   logarithm to the lognormal log mean, and multiplies `tau` by its square
+#'   for moment and inverse moment priors. Locations on the original scale,
+#'   bounds, points and improper laws stay fixed except that both limits of
+#'   a uniform law are multiplied. Mixture components, ordered totals and
+#'   the active law of a gate are rescaled recursively.
+#' @param probability A fixed probability or a scalar prior supported on
+#'   the unit interval.
+#'
+#' @details
+#' For a draw `r` of the total, the available variance in residual-variance
+#' units is \eqn{W = r/(1-r)}. The Dirichlet concentrations determine the
+#' expected proportions in the ratio of their values. Raising them together
+#' reduces variation around that division. Under `"remove"`, if the retained
+#' shares sum to `S`, the realized budget R-squared is
+#' \eqn{r S/(1-r+r S)}. Under `"redistribute"` it is `r` when any part is
+#' open. An empty model has zero signal from the budget under either rule.
+#'
+#' For an ordinary fixed term the exact kernel allocates variance to its
+#' whole contribution on the training rows. The metric centers its design
+#' columns and divides the weighted cross-product by the sum of observation
+#' weights (by the row count with equal weights). Factor levels therefore
+#' count according to their observed frequencies. The direction is uniform
+#' on the unit sphere in the standardized coordinates. With the normal and
+#' Laplace kernels a column with empirical variance `v` and allocated share
+#' `p` has coefficient variance `W * p / v` in residual-SD units. The Laplace
+#' scale is the square root of half that variance.
+#'
+#' The budget adds the variances assigned to its parts. Cross-products
+#' between different terms do not enter this sum. With mutually orthogonal
+#' ordinary fixed terms and the exact kernel, the variance of their sum
+#' matches the allocation in every draw. Correlated terms can give a
+#' different variance. Random effects and smooths contribute through their
+#' assigned SDs. The block `weights` here are distinct from the observation
+#' weights passed to [bt_r2_budget()].
+#'
+#' @returns A declaration for a model compiler, of class `bt_r2` or `bt_gate`.
+#' `bt_gate_mean()` returns the prior inclusion probability of one gate.
+#' `bt_rescale()` returns the rescaled prior.
+#'
+#' @seealso [bt_r2_budget()] compiles a budget.
+#'
+#' @examples
+#' prior_R2()
+#' prior_R2(concentration = c(x = 1, f = 2))
+#' prior_R2(inclusion = list(x = .5, z = 1))
+#' prior_R2(inclusion = prior("beta", list(1, 1)), total_inclusion = .5)
+#' # The defaults of R2D2() in brms
+#' prior_R2(concentration = .5, kernel = "normal")
+#' bt_gate(prior("normal", list(0, .5)), .3)
+#' @rdname prior_R2
+#' @order 1
 prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
                      share = prior("beta", list(1,1)), inclusion = NULL,
                      gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0,

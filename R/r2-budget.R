@@ -48,11 +48,15 @@
 #' @param r2 a [prior_R2()] declaration.
 #' @param design the [bt_design()] of the regression.
 #' @param terms inclusion probabilities of the terms with a fixed effect, named
-#'   by the terms of the design. A term with probability zero keeps its share.
+#'   by the terms of the design. These override `r2$inclusion`
+#'   for fixed effects. A zero probability keeps the allocation under
+#'   `"remove"` and releases it under `"redistribute"`.
 #' @param blocks named list with the terms that have random slopes in each
 #'   random-effect block. `"random_intercept"` denotes random intercepts. A
 #'   vector named by the terms gives the number of their SDs, one by default.
-#' @param weights optional observation weights of the predictors' variances. For
+#' @param weights nonnegative observation weights with positive sum for
+#'   `bt_r2_budget()` and `bt_r2_gate_prior()`. Use the same weights in
+#'   both calls. Omit for equal row weights. For
 #'   `bt_r2_law()` and `bt_r2_atoms()`, the weights of a contrast of the
 #'   coefficients, named by the design. The law needs the coefficients of one term.
 #' @param prefix the name of the parameter whose linear predictor the budget
@@ -91,8 +95,9 @@
 #' @param quantity `"r2"` for the realized R-squared of the leaves,
 #'   `"sd"` for the SD of one leaf, or `"coefficient"` for the contrast in
 #'   `weights`.
-#' @param conditional whether the law is conditional on the inclusion of the
-#'   leaves.
+#' @param conditional whether to condition on at least one selected leaf
+#'   being included. Otherwise the law includes the probability of exclusion
+#'   as mass at zero.
 #' @param shares further independent laws of shares within a leaf.
 #' @param draws number of prior draws of the shares where they have no joint law in
 #'   closed form. This is the case when the leaves of one term have separate gates.
@@ -101,9 +106,11 @@
 #' `budget$leaves` is a data frame with one row per leaf. `label`,
 #' `term` and `block` identify it, and `id` names its gate. The
 #' derived quantity `amount` is the variance of the leaf when it is included,
-#' and `variance` is zero when it is excluded, both in units of the residual
-#' variance. The variance of a random slope divided by the mean square of its
-#' predictor is the squared SD of the slope.
+#' and `variance` applies the gate of a random leaf. Both are in units
+#' of residual variance. For fixed effects the gate acts through the
+#' coefficients. Use `bt_r2_draws()` for amounts with all gates applied.
+#' An SD squared is its allocated variance divided by the sum of the
+#' mean squares of the columns sharing that SD.
 #'
 #' With the exact kernel, a Dirichlet law divides the budget among the terms, and
 #' `share` divides the part of a term between its fixed and random effects. With
@@ -112,7 +119,10 @@
 #' and \enc{Bürkner}{Buerkner}, 2023), and the concentrations of random effects are
 #' named by the labels of their leaves, for example `"sd(x | g)"`. With the exact
 #' kernel, a term and its random slopes have one concentration with the name of the term,
-#' and several SDs of one leaf divide its variance uniformly.
+#' and several SDs of one leaf divide its variance uniformly on the simplex.
+#' The random blocks of a term divide its random part according to a
+#' Dirichlet law with concentrations `r2$weights` (one per block by
+#' default). These concentrations apply only to blocks containing the term.
 #'
 #' The two parts of a spline `s(x)`, `linear(s(x))` and `smooth(s(x))`, count as
 #' one term `s(x)` of the Dirichlet law with the exact kernel. They divide its share uniformly and
@@ -173,11 +183,17 @@
 #' every leaf in units of the residual variance, the `shares` of the terms in
 #' the explained variance and whether the draw has `included` them, the
 #' `fixed_share` of terms with both parts, and the `weights` of the
-#' blocks in the random variance of a term.
+#' blocks in the random variance of a term. The total divides summed
+#' included variance by one plus that sum. The fixed part uses the same
+#' denominator and is `NULL` without fixed leaves. Term shares are zero
+#' when nothing is explained. Within-term fractions are `NA` for a zero
+#' denominator. The `fixed_share` and `weights` matrices are `NULL`
+#' when no term needs that split. See [prior_R2()] for the distinction
+#' between this sum and the variance of a fitted predictor.
 #'
 #' `bt_r2_law()` returns a function of thresholds with the value of
-#' [bt_r2_probability()], and the number of `draws` if it depends on
-#' simulated shares. The attribute `gap` tells whether a lower
+#' [bt_r2_probability()], and, for simulated shares, `draws`
+#' when evaluating finite nonzero thresholds other than one for R-squared. The attribute `gap` tells whether a lower
 #' bound of the R-squared can leave a gap around zero in the values of a coefficient, so
 #' that [bt_density_ratio()] should not smooth its draws. Coefficients and SDs are in units of
 #' the residual SD.
