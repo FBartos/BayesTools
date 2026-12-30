@@ -128,6 +128,12 @@ scale, a Metropolis step exchanges variance between the observation effect
 and the reciprocal shape, allowing its indicator to change. The likelihood
 includes the proposed intercept and observation effects.
 
+In a Bernoulli regression without inclusion indicators, with one random
+intercept, a direct normal prior on the intercept and one coefficient
+per fixed budget unit, a joint Metropolis step uses the Gaussian
+likelihood with group effects integrated out. The step that rescales
+the budget also moves the intercept.
+
 With one observation per random effect, data determine the residual variance
 \eqn{\sigma^2}, the variance \eqn{\tau^2} of an exchangeable block and its
 correlation \eqn{\rho} only through \eqn{\sigma^2 + \tau^2} and

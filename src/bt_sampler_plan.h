@@ -418,6 +418,7 @@ struct ReducedPlanData {
     std::vector<int> sticks, gates;
     bool exchange = false;
   } components;
+  bool joint_beta = false;           // Bernoulli model with a random intercept
   int latent = -1;                 // latent variables of the likelihood
   int shape = -1;                  // coordinate of its shape parameter
   NodeRef plan, beta, state, scale, loading, rows, shape_value;

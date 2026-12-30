@@ -12,3 +12,16 @@ test_that("a uniform partition retains the coordinates of the random intercepts"
   fraction <- budget$leaves$fraction[!is.na(budget$leaves$block)]
   expect_equal(vapply(fraction, function(id) values[[id]], 0, USE.NAMES = FALSE), c(.25, .45, .30))
 })
+
+test_that("a Bernoulli random intercept is distinct from grouped and weighted terms", {
+  d <- data.frame(x = seq_len(8), g = rep(1:4, each = 2))
+  design <- bt_design(~ x, d)
+  rows <- function(trials = NULL, z = rep(1, 8), family = "logit") {
+    bt_latent_gaussian(design, rep(0:1, 4), family, trials = trials,
+                       random = list(g = list(Z = matrix(z), group = d$g)))$bernoulli_intercept
+  }
+  expect_true(rows())
+  expect_false(rows(c(2, rep(1, 7))))
+  expect_false(rows(z = d$x))
+  expect_false(rows(family = "probit"))
+})

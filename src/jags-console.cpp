@@ -797,6 +797,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   if (empty) throw std::runtime_error("Empty joint sampler");
   out->plan = bt::resolve_node_ref(bm, "btPlan[]");
   if (out->latent >= 0) {
+    out->joint_beta = require_bool(list_field(x, "joint"), "budget.joint");
     SEXP parts = list_field(x, "components");
     if (parts != R_NilValue) {
       auto& own = out->components;

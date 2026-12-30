@@ -190,6 +190,19 @@ struct ReducedSampler final : jags::Sampler {
           static_cast<std::size_t>(budget.latent) + 1 != group.entries.size()) {
         throw std::runtime_error("The joint sampler does not match its latent variables");
       }
+      if (budget.joint_beta) {
+        if (rows.family != reduced::Family::kLogit || rows.terms.size() != 1 || rows.terms[0].axes != 1 ||
+            rows.p != budget.units.size() || budget.normal_refs.columns.size() != 1 ||
+            budget.normal_refs.columns[0].column != 0 || budget.normal_refs.columns[0].factor != 1. ||
+            budget.normal_refs.innovation[0] || !budget.normal_refs.scales.empty() || !budget.direct.empty()) {
+          throw std::runtime_error("The coefficient proposal needs a Bernoulli regression with a normal intercept");
+        }
+        for (const auto& unit : budget.prior.units) {
+          if (unit.fixed && (unit.split() || unit.columns.size() != 1 || unit.map.size() != 1 || !unit.map[0])) {
+            throw std::runtime_error("The coefficient proposal needs one coefficient per fixed unit");
+          }
+        }
+      }
       if (budget.components.unit >= 0) {
         const auto& parts = budget.components;
         const std::size_t m = rows.terms.size();
@@ -1273,6 +1286,7 @@ struct ReducedSampler final : jags::Sampler {
     } else {
       sweep(chain, rng, plan, now, owned, index, false, counts);
       if (budget.components.unit >= 0) component_step(rng, rows, plan, latent.rows.data() + rows.n, latent.rows.data(), now, false);
+      if (budget.joint_beta) joint_coefficients(chain, rng, plan, now, state);
       predictor(plan, now, effects, eta);
     }
     // Each evaluation passes over all rows, and the other updates suffice for
@@ -1296,6 +1310,52 @@ struct ReducedSampler final : jags::Sampler {
     // expected rates: acceptance and relative information.
     own.fit(rows);
     own.next = own.fits < 10 ? 5 : own.fits == 10 ? 25 : 2*own.next;
+  }
+
+  // In a Bernoulli regression with a single random intercept, the
+  // integrated likelihood often couples all the active coefficients.
+  // Propose them jointly from that Gaussian likelihood times N(0, 25 I).
+  // The likelihood cancels. Use the actual priors in the acceptance step.
+  void joint_coefficients(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, Vec& state) const {
+    reduced::reduce(plan, now.loading.data(), state.data());
+    bind(plan, state, now.lik);
+    rescale(now.lik, 1.);
+    auto& q = now.lik.scaled;
+    std::vector<std::size_t> active{0}, units;
+    for (std::size_t j = 0; j < now.s.open.size(); ++j) if (now.s.open[j]) {
+      active.push_back(budget.prior.units[j].columns.front());
+      units.push_back(j);
+    }
+    const std::size_t p = active.size();
+    Vec L(p*p), b(p);
+    for (std::size_t j = 0; j < p; ++j) {
+      b[j] = q.g[active[j]];
+      for (std::size_t i = 0; i < p; ++i) L[i + p*j] = q.P[active[i] + q.p*active[j]];
+      L[j + p*j] += .04;
+    }
+    normal::cholesky(L, p);
+    normal::forward(L, p, b.data());
+    for (double& value : b) value += rng.normal();
+    normal::backward(L, p, b.data());
+    const int intercept = budget.normal_refs.columns.front().position;
+    double change = log_density_at(intercept, chain, b[0]) - log_density_at(intercept, chain, q.e[0]);
+    auto next = now.s;
+    for (std::size_t i = 0; i < p; ++i) {
+      const double old = q.e[active[i]];
+      change += .02*(b[i]*b[i] - old*old);
+      if (!i) continue;
+      const auto j = units[i-1];
+      if (!b[i]) return;
+      const double delta = b[i]/budget.prior.units[j].map.front();
+      next.delta[j][0] = delta;
+      next.f[j] = delta*delta;
+      // |d log(f)/d beta| = 2/|beta| and the two signs are equiprobable.
+      change += std::log(std::abs(old/b[i]));
+    }
+    change += budget::log_parts(budget.prior, next) - budget::log_parts(budget.prior, now.s);
+    if (!(std::log(rng.uniform()) < change)) return;
+    now.s = std::move(next);
+    for (std::size_t i = 0; i < p; ++i) q.e[active[i]] = b[i];
   }
 
   // Exchange the two sources of overdispersion at fixed F = phi + gate*v.
@@ -1376,6 +1436,7 @@ struct ReducedSampler final : jags::Sampler {
       for (std::size_t c : budget.prior.units[j].random_columns) own[c] = now.lik.scaled.e[c];
       for (std::size_t c : budget.units[j].loadings) loading[c] = now.loading[c];
     }
+    if (budget.joint_beta) own[0] = now.lik.scaled.e[0];
     reduced::linear_predictor(rows, own.data(), 1., loading.data(), effects.data(), part);
     bool any = false;
     for (std::size_t i = 0; i < rows.n; ++i) {
@@ -1392,7 +1453,10 @@ struct ReducedSampler final : jags::Sampler {
           moved.f[j] = ratio*now.s.f[j];
           moved.h[j] = ratio*now.s.h[j];
         }
-        const double answer = budget::log_parts(budget.prior, moved) + reduced::log_likelihood(rows, eta, part, std::exp(at), 1., shape);
+        double answer = budget::log_parts(budget.prior, moved) + reduced::log_likelihood(rows, eta, part, std::exp(at), 1., shape);
+        // Translation in all log variances. The extra intercept on its
+        // original scale contributes the Jacobian exp(at).
+        if (budget.joint_beta) answer += at + log_density_at(budget.normal_refs.columns.front().position, chain, std::exp(at)*own[0]);
         return std::isfinite(answer) ? answer : -budget::kInf;
       }, 0., width, rng);
       if (adapt && steps[chain] < 5000) width += (3.*std::abs(y) - width)/std::min(100, steps[chain] + 5);
@@ -1405,6 +1469,7 @@ struct ReducedSampler final : jags::Sampler {
         for (std::size_t c : budget.prior.units[j].random_columns) now.lik.scaled.e[c] *= factor;
         for (std::size_t c : budget.units[j].loadings) now.loading[c] *= factor;
       }
+      if (budget.joint_beta) now.lik.scaled.e[0] *= factor;
       for (double& x : part) x *= factor;
     }
     for (std::size_t i = 0; i < rows.n; ++i) eta[i] += part[i];

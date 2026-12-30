@@ -123,6 +123,17 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   components <- if (latent && sweeps == 1L && !length(joints) && !length(blocks) && !isTRUE(variance$redistribute)) {
     .sampler_components(model, budget, variance, normal, group, fail)
   }
+  # A Bernoulli random-intercept model with one coefficient per
+  # directional budget unit and a direct normal intercept.
+  joint_beta <- isTRUE(model$reduced$bernoulli_intercept) && sweeps == 1L && !length(model$gates) &&
+    !isTRUE(variance$redistribute) && .sampler_intercept(model, normal) &&
+    !length(spreads) && !length(direct$column) && !length(variance$cells) &&
+    length(model$design$ids) > 1L && length(variance$units) == length(model$design$ids) &&
+    sum(vapply(variance$units, `[[`, NA, "random")) == 1L &&
+    all(vapply(variance$units, function(u) {
+      if (u$random) !u$fixed && identical(u$loadings, 1L) else
+        length(u$columns) == 1L && length(u$map) == 1L && u$map != 0
+    }, NA))
   shape <- model$reduced$shape
   shape_at <- if (is.null(shape)) 0L else .sampler_shape(model, shape, group)
   # The latent variables come last.
@@ -134,7 +145,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
        coefficients = accepted, loadings = names(spreads), correlations = names(blocks),
        call = c(list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps,
                      correlations = correlations), if (own) list(predictor = predictor), if (length(positive$at)) list(positive = names(positive$at))),
-       plan = list(components = components, total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
+       plan = list(joint = joint_beta, components = components, total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
                    direct = direct, spreads = unname(spreads), correlations = unname(blocks), sd = sd_at, sd_power = sd_power, shape = shape_at, latent = latent, predictor = as.integer(own), effects = effects, gates = as.integer(gates), thresholds = as.integer(thresholds), positive = lapply(positive, unname), sweeps = as.integer(sweeps),
                    table = as.numeric(joint$probability),
                    table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates]))))

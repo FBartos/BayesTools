@@ -125,7 +125,10 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
   start <- switch(family, logit = c(trials / 4, y - trials / 2), probit = c(trials, sqrt(2 / pi) * (2 * y - trials)),
                   negbinomial = c(mean, mean * log(mean)) / (1 + mean), poisson = c(mean, mean * log(mean) - .5),
                   student = c(rep(1, n), y))
+  bernoulli_intercept <- family == "logit" && all(trials == 1) && length(random) == 1L &&
+    random[[1L]]$size == 1L && random[[1L]]$copies == 1L && all(random[[1L]]$Z == 1)
   bt_record("bt_latent_gaussian", list(rows = built[[1L]], output = built[[3L]], family = family, start = start, work = built[[2L]],
+    bernoulli_intercept = bernoulli_intercept,
     n = n, columns = ncol(X), design = .design_identity(design), weighted = any(trials != trials[1L]), size = .random_size(random, "size"),
     groups = .random_size(random, "groups")))
 }
@@ -168,6 +171,7 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
     if (length(auxiliary)) .model_stop("A Gaussian likelihood integrates every group effect.")
     return(list(code = code, terms = terms, data = list(btPlan = gaussian$plan, btSize = gaussian$output, btZero = 0)))
   }
+  terms$bernoulli_intercept <- gaussian$bernoulli_intercept
   count <- sum(gaussian$size * gaussian$groups)
   effects <- .integrated_effects(auxiliary, binding$effects, count)
   if (!is.character(binding$replay) || !length(binding$replay) || !is.list(binding$replay_data)) {
