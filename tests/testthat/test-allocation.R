@@ -88,6 +88,22 @@ test_that("allocations that do not form a tree are refused", {
   refuse(root(c("a", "b")), blocks = list(a = c("x", "y"), b = "sd"), message = "sd_component")
 })
 
+test_that("the tree of an allocation lists the splits in the order of their visit", {
+  tree <- bt_allocation_tree(list(
+    random_variance_allocation("root", c(a = "a", rest = "rest"), sd = half_normal, weights = c(rest = 2, a = 1), inclusion = list(rest = prior("beta", list(1, 3)))),
+    random_variance_allocation("sub", c("b", "c"), parent = allocation_ref("root", "rest"), scale = "mean_variance")
+  ), list(a = "sd", b = "sd", c = "sd"))
+  expect_identical(vapply(tree, function(x) x$node$name, ""), c("root", "sub"))
+  expect_identical(lapply(tree, `[[`, "split"), list(c(0L, 2L), c(0L, 0L)))
+  expect_identical(vapply(tree, `[[`, 0L, "parent"), 0:1)
+  expect_equal(tree[[1]]$weights, c(1, 2))
+  expect_equal(tree[[1]]$inclusion, c(rest = .25))
+  expect_equal(vapply(tree, `[[`, 0, "multiplier"), c(1, 2))
+  expect_error(bt_allocation_tree(random_variance_allocation("root", c("a", "b"), sd = half_normal, inclusion = list(a = half_normal)), list(a = "sd", b = "sd")),
+               class = "BayesTools_allocation_error")
+  expect_equal(bt_allocation_weights(prior("dirichlet", list(c(b = 2, a = 1))), c("a", "b")), c(1, 2))
+})
+
 test_that("a seed applies to one expression", {
   set.seed(4)
   before <- .Random.seed

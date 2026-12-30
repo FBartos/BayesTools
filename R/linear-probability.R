@@ -130,8 +130,9 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
     evaluate <- function(laws) {
       red <- .reduce_linear_component(laws, w, on, chart)
       if (red$point) {
-        return(c(density = 0, below = as.numeric(red$offset < at), above = as.numeric(red$offset > at),
-                 atom = as.numeric(red$offset == at)))
+        offset <- bt_on_bounds(red$offset, at)
+        return(c(density = 0, below = as.numeric(offset < at), above = as.numeric(offset > at),
+                 atom = as.numeric(offset == at)))
       }
       if (length(red$laws) == 1L) {
         return(unlist(.single_law_probability(red$laws[[1L]], unname(red$active), at,
@@ -149,31 +150,32 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
   as.list(drop(values %*% states$probability))
 }
 
-.partition_cells <- function(bel_v, abv_v, atm_v) {
-  m <- length(bel_v)
+bt_partition_cells <- function(below, above, atom) {
+  m <- length(below)
+  if (length(above) != m || length(atom) != m) .ordinate_error("Supply one probability below, above and at each threshold.")
   if (m == 0L) return(1)
-  if (any(!is.finite(bel_v)) || any(!is.finite(abv_v)) || any(!is.finite(atm_v)) ||
-      any(bel_v < -1e-9 | bel_v > 1 + 1e-9) ||
-      any(abv_v < -1e-9 | abv_v > 1 + 1e-9) ||
-      any(atm_v < -1e-9 | atm_v > 1 + 1e-9) ||
-      any(abs(bel_v + abv_v + atm_v - 1) > 1e-5)) {
+  if (any(!is.finite(below)) || any(!is.finite(above)) || any(!is.finite(atom)) ||
+      any(below < -1e-9 | below > 1 + 1e-9) ||
+      any(above < -1e-9 | above > 1 + 1e-9) ||
+      any(atom < -1e-9 | atom > 1 + 1e-9) ||
+      any(abs(below + above + atom - 1) > 1e-5)) {
     .ordinate_error("The prior partition probabilities could not be resolved consistently.")
   }
   mass <- numeric(2L * m + 1L)
-  mass[1L] <- max(0, bel_v[1L])
+  mass[1L] <- max(0, below[1L])
   for (i in seq_len(m)) {
-    mass[2L * i] <- max(0, atm_v[i])
+    mass[2L * i] <- max(0, atom[i])
     if (i < m) {
-      left_diff <- bel_v[i + 1L] - (bel_v[i] + atm_v[i])
-      right_diff <- abv_v[i] - (abv_v[i + 1L] + atm_v[i + 1L])
+      left_diff <- below[i + 1L] - (below[i] + atom[i])
+      right_diff <- above[i] - (above[i + 1L] + atom[i + 1L])
       if (left_diff < -1e-5 || right_diff < -1e-5) {
         .ordinate_error("The prior partition probabilities are not monotone across thresholds.")
       }
-      cell <- if (abv_v[i] < bel_v[i + 1L]) right_diff else left_diff
+      cell <- if (above[i] < below[i + 1L]) right_diff else left_diff
       mass[2L * i + 1L] <- max(0, cell)
     }
   }
-  mass[2L * m + 1L] <- max(0, abv_v[m])
+  mass[2L * m + 1L] <- max(0, above[m])
   if (abs(sum(mass) - 1) > 1e-5) {
     .ordinate_error("The prior partition probabilities do not sum to one.")
   }
@@ -262,10 +264,11 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
           }
           atoms[[length(atoms) + 1L]] <- entry
         } else {
-          mass <- mass + wt * .partition_cells(
-            as.numeric(red$offset < thresholds),
-            as.numeric(red$offset > thresholds),
-            as.numeric(red$offset == thresholds)
+          offset <- bt_on_bounds(red$offset, thresholds)
+          mass <- mass + wt * bt_partition_cells(
+            as.numeric(offset < thresholds),
+            as.numeric(offset > thresholds),
+            as.numeric(offset == thresholds)
           )
         }
       } else if (m == 0L) {
@@ -276,7 +279,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
       } else if (length(red$laws) == 1L) {
         p <- .single_law_probability(red$laws[[1L]], unname(red$active), thresholds,
                                      red$fixed_w, red$fixed_x)
-        mass <- mass + wt * .partition_cells(p$below, p$above, p$atom)
+        mass <- mass + wt * bt_partition_cells(p$below, p$above, p$atom)
       } else {
         bel_v <- abv_v <- numeric(m)
         for (i in seq_len(m)) {
@@ -285,7 +288,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
           bel_v[i] <- p[["below"]]
           abv_v[i] <- p[["above"]]
         }
-        mass <- mass + wt * .partition_cells(bel_v, abv_v, numeric(m))
+        mass <- mass + wt * bt_partition_cells(bel_v, abv_v, numeric(m))
       }
     }
   }

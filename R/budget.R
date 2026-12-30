@@ -18,6 +18,18 @@ bt_gate_mean <- function(probability) {
   .probability_law(probability, "probability")
   if (!inherits(probability, "bt_law")) return(probability)
   if (probability$distribution == "point") return(probability$lower)
+  if (probability$distribution == "beta") {
+    # A factor p increments the first shape of a beta density.
+    shape <- unname(probability$parameters)
+    mass <- function(a) {
+      lower <- stats::pbeta(probability$lower, a, shape[[2L]])
+      if (lower < .5) return(stats::pbeta(probability$upper, a, shape[[2L]]) - lower)
+      stats::pbeta(probability$lower, a, shape[[2L]], lower.tail = FALSE) - stats::pbeta(probability$upper, a, shape[[2L]], lower.tail = FALSE)
+    }
+    mean <- shape[[1L]] / (shape[[1L]] + shape[[2L]]) * mass(shape[[1L]] + 1) / mass(shape[[1L]])
+    if (!is.finite(mean)) .law_error("The mean of the inclusion probability cannot be represented. Widen its truncation.")
+    return(mean)
+  }
   stats::integrate(function(p) bt_quantile(probability, p), 0, 1, rel.tol = 1e-8)$value
 }
 

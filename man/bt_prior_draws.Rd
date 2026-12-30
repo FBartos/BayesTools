@@ -58,7 +58,8 @@ discrete probability \code{atom} at the threshold, and the Monte Carlo \code{err
 density. The density at zero is an average of inverse multiples. It is missing when this average
 has no finite variance, as for shares with a concentration below one, or when the prior of
 \code{source} has a zero or infinite density there. The attribute \code{breaks} has
-the points where the density can have a cusp.
+the points where the density can have a cusp. The element \code{draws} is the number of
+draws of shares that vary.
 }
 \seealso{\code{\link{bt_r2_law}()} for parts of a variance budget.}
 \examples{

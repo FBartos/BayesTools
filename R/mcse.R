@@ -49,24 +49,41 @@ bt_mean_mcse <- function(x, chain = NULL) {
   scale * sqrt(max(within, .between_mean_variance(traces, mean(x))))
 }
 
-# Monte Carlo diagnostics of every column of a matrix of draws. A column with
-# missing or constant values, or with few draws per chain, has none.
+# Monte Carlo diagnostics of every column of a matrix of draws, as defined by
+# coda: the time-series error of the mean and the effective size, both from the
+# spectral density at zero, and the corrected R-hat of Brooks and Gelman. A
+# column with missing or constant values, or with few draws per chain, has none.
+# The correction for the degrees of freedom assumes normal draws. An indicator
+# has none, as a rare state would raise its R-hat in chains that agree.
 bt_chain_stats <- function(draws, chain = NULL) {
   if (!is.matrix(draws) || !is.numeric(draws) && !is.logical(draws)) .draw_error("Supply a numeric matrix of draws.")
   chain <- .chain_labels(chain, nrow(draws))
-  rows <- split(seq_len(nrow(draws)), match(chain, unique(chain)))
+  rows <- unname(split(seq_len(nrow(draws)), match(chain, unique(chain))))
   if (length(unique(lengths(rows))) > 1L) .draw_error("Supply chains of the same length.")
   n <- if (length(rows)) length(rows[[1L]]) else 0L
-  out <- vapply(seq_len(ncol(draws)), function(j) {
-    x <- as.numeric(draws[, j])
-    s <- if (length(x) > 1L) stats::sd(x) else NA_real_
-    if (n < 4L || !isTRUE(s > 0) || !is.finite(s)) return(rep(NA_real_, 4L))
-    parts <- lapply(rows, function(i) x[i])
-    size <- unname(coda::effectiveSize(coda::mcmc.list(lapply(parts, coda::mcmc))))
-    between <- if (length(rows) > 1L) stats::var(vapply(parts, mean, 0)) else NA_real_
-    c(s / sqrt(size), 1 / sqrt(size), size, sqrt(1 - 1 / n + between / mean(vapply(parts, stats::var, 0))))
-  }, numeric(4))
-  out <- data.frame(t(out))
-  names(out) <- c("MCMC_error", "MCMC_SD_error", "ESS", "R_hat")
-  cbind(data.frame(parameter = if (is.null(colnames(draws))) as.character(seq_len(ncol(draws))) else colnames(draws)), out)
+  storage.mode(draws) <- "double"
+  out <- matrix(NA_real_, ncol(draws), 4L, dimnames = list(NULL, c("MCMC_error", "MCMC_SD_error", "ESS", "R_hat")))
+  use <- if (n >= 4L) which(apply(draws, 2L, function(x) all(is.finite(x)) && any(x != x[1L])))
+  for (j in use) {
+    parts <- lapply(rows, function(i) draws[i, j])
+    variance <- vapply(parts, stats::var, 0)
+    spectrum <- tryCatch(vapply(parts, function(x) coda::spectrum0.ar(x)$spec, 0), error = function(e) NA_real_)
+    out[j, 1L] <- sqrt(mean(spectrum) / nrow(draws))
+    out[j, 2L] <- out[j, 1L] / stats::sd(draws[, j])
+    out[j, 3L] <- sum(ifelse(spectrum == 0, 0, n * variance / spectrum))
+    # Chains that never move at different values have not converged.
+    if (length(rows) > 1L && all(variance == 0)) {
+      out[j, c(1L, 2L, 4L)] <- Inf
+    } else if (length(rows) > 1L && length(unique(draws[, j])) == 2L) {
+      between <- stats::var(vapply(parts, mean, 0))
+      out[j, 4L] <- sqrt((n - 1) / n + (1 + 1 / length(rows)) * between / mean(variance))
+    }
+  }
+  moving <- use[is.na(out[use, 4L])]
+  if (length(rows) > 1L && length(moving)) {
+    series <- coda::mcmc.list(lapply(rows, function(i) coda::mcmc(draws[i, moving, drop = FALSE])))
+    out[moving, 4L] <- coda::gelman.diag(series, autoburnin = FALSE, multivariate = FALSE)$psrf[, 1L]
+  }
+  out[is.nan(out)] <- NA_real_
+  data.frame(parameter = if (is.null(colnames(draws))) as.character(seq_len(ncol(draws))) else colnames(draws), out)
 }

@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9007
+# BayesTools 1.0.0.9010
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
@@ -25,6 +25,7 @@
 - Sample coefficients, their inclusion, prior scales and R-squared budgets of these models jointly with `bt_gaussian_sampler()`.
 - Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors, in units of the residual SD, with `prior_g()`.
 - List the reference-level coefficients that a formula fixes at zero with `bt_reference_zero()`.
+- Test point, interval and logical hypotheses about contrasts of the parameters of a fitted model with `bt_hypothesis()` and `bt_hypothesis_table()`.
 - Quote printed parameter names such as `factor(k)[dif: 4]` in a hypothesis with `bt_quote_labels()`.
 - Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `prior_R2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
 - Let the included terms of a `prior_R2()` budget divide the whole R-squared with `gate_action = "redistribute"`, as in a model without the excluded terms.
@@ -38,13 +39,15 @@
 - Exclude interactions without their lower-order terms from a joint prior of inclusion with `bt_gate_heredity()`
 - Dilute the prior probabilities of models of up to 20 correlated predictors with `prior_R2(inclusion = 0.5, dilution = 1)`, counting the terms of one predictor, such as `x`, `I(x^2)` and `(x | g)`, once.
 - Declare the correlation factor of random effects in a program with `bt_correlation_factor()`, optionally with an inclusion of all correlations, as of `bt_gate(prior_lkj(1), 0.5)`.
-- Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`.
+- Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`, and check them with `bt_allocation_tree()`.
 - Express coefficients in original units when the formula omits lower-order terms of an interaction with `bt_original_design()`.
 - Transform predictors in formulas, as in `~ log(x) + poly(z, 2) + ns(t, 3)`, with the training basis for new data in `bt_design()`.
 - Scale the predictors of a design without centering them with `bt_design(center = FALSE)`.
 - Draw the coordinates and gates of a model from their priors with `bt_prior_draws()`, compute posterior draws of contrasts of effects with `bt_effect_draws()`, and compute the prior of a share of an SD with `bt_program_law()`.
 - Evaluate an expression with a seed and keep the random numbers of the session with `bt_with_seed()`.
 - Compute Monte Carlo errors, effective sample sizes and R-hat of posterior draws with `bt_chain_stats()`.
+- Check convergence and extend a fit until it converges with `bt_check_convergence()`, `bt_autofit()` and `bt_autoextend()`.
+- Summarize matrices of draws, including their convergence, with `bt_summary()` and `bt_quantiles()`.
 - Compute prior densities and probabilities of coefficients in units of another parameter with `bt_effect_probability()`.
 - Summarize the inclusion of gates and the models that a model-averaged fit visited with `bt_model_space()`, which can combine models that differ only in a gate without effect.
 - Find coordinates that never moved during sampling with `bt_frozen()`.

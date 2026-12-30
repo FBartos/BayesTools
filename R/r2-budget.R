@@ -547,6 +547,13 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (quantity != "r2") breaks <- scale * sqrt(breaks[breaks < 1] / (1 - breaks[breaks < 1]))
   if (quantity == "coefficient") breaks <- unique(c(-breaks, breaks))
   marked <- function(law) structure(law, breaks = breaks)
+  # Only the shares of included parts are simulated, not the probability of zero
+  # or that of the whole range.
+  simulated <- function(law, n) function(at) {
+    out <- law(at)
+    if (any(at != 0 & is.finite(at) & !(quantity == "r2" & at == 1))) out$draws <- n
+    out
+  }
   ids <- intersect(c(table$id, budget$total), names(model$gates))
   joint <- Filter(function(prior) any(ids %in% prior$gates), .gate_priors(model))
   joint <- if (length(joint)) joint[[1L]]
@@ -580,18 +587,18 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     if (sum(keep) < 2L) .r2_unavailable("No prior draws satisfy the conditioning event.")
     mass <- if (conditional) 1 else .r2_included(budget, joint, leaves)
     if (quantity != "coefficient") {
-      return(marked(.atom_mixture(function(at) {
+      return(marked(simulated(.atom_mixture(function(at) {
         bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale)
-      }, mass)))
+      }, mass), sum(keep))))
     }
-    return(marked(.atom_mixture(function(at) {
+    return(marked(simulated(.atom_mixture(function(at) {
       out <- bt_r2_average(law, abs(at), share[keep], quantity = "sd", scale = scale)
       tail <- out$above / 2
       atom <- ifelse(at == 0, out$atom, out$atom / 2)
       density <- ifelse(at == 0 & dimension > 1L, NA, out$density / 2)
       list(density = density, below = ifelse(at > 0, 1 - tail - atom, tail), above = ifelse(at < 0, 1 - tail - atom, tail),
            atom = atom, error = out$error / 2)
-    }, mass)))
+    }, mass), sum(keep))))
   }
   alpha <- if (whole) 0 else sum(budget$alpha[unit])
   total <- signif(sum(budget$alpha), 12)
@@ -620,12 +627,16 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   }, if (conditional) 1 else mass))
 }
 
-# A contrast of the coefficients of one term: its leaf, its scale given the
-# variance of the leaf, and the law of its direction
-.r2_contrast <- function(budget, weights) {
+.r2_check_weights <- function(weights) {
   if (!is.numeric(weights) || !.valid_ids(names(weights)) || any(!is.finite(weights)) || !any(weights != 0)) {
     .r2_stop("Name the weights of a contrast by the coefficients of the design.")
   }
+}
+
+# A contrast of the coefficients of one term: its leaf, its scale given the
+# variance of the leaf, and the law of its direction
+.r2_contrast <- function(budget, weights) {
+  .r2_check_weights(weights)
   at <- match(names(weights), budget$ids)
   term <- names(budget$columns)[vapply(budget$columns, function(j) all(at %in% j), NA)]
   if (length(term) != 1L) .r2_unavailable("The coefficients of several terms have no common share.")
@@ -699,9 +710,21 @@ bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leav
                         shares = list()) {
   exact <- TRUE
   if (quantity == "coefficient") {
-    contrast <- .r2_contrast(budget, weights)
-    leaves <- contrast$leaf
-    exact <- contrast$dimension == 1L && contrast$kernel == "exact"
+    # A contrast of several terms is fixed when the part of each term is.
+    .r2_check_weights(weights)
+    at <- match(names(weights)[weights != 0], budget$ids)
+    terms <- names(budget$columns)[vapply(budget$columns, function(j) any(at %in% j), NA)]
+    if (anyNA(at)) .r2_stop("Name the weights of a contrast by the coefficients of the design.")
+    if (!all(at %in% unlist(budget$columns))) .r2_unavailable("The contrast has coefficients that are not in the budget.")
+    if (length(terms) > 1L) {
+      parts <- lapply(terms, function(term) {
+        bt_r2_atoms(model, budget, events, quantity = "coefficient", weights = stats::setNames(1, budget$ids[budget$columns[[term]][1L]]),
+                    shares = shares)
+      })
+      return(Reduce(`&`, parts))
+    }
+    leaves <- which(budget$leaves$term == terms & is.na(budget$leaves$block))
+    exact <- budget$kernel == "exact" && length(budget$columns[[terms]]) == 1L && !terms %in% budget$smooths
   }
   states <- bt_r2_states(budget, events)
   closed <- rowSums(states[, leaves, drop = FALSE]) == 0

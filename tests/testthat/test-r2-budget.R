@@ -104,11 +104,16 @@ test_that("a fixed total fixes the quantities of some configurations", {
     expect_identical(unname(atoms(quantity = "coefficient", weights = weights)), fixed(function(d) d$b))
     weights <- stats::setNames(1, case$design$ids[3])
     expect_identical(unname(atoms(quantity = "coefficient", weights = weights)), fixed(function(d) d$b2))
+    weights <- stats::setNames(c(1, -1), case$design$ids[2:3])
+    expect_identical(unname(atoms(quantity = "coefficient", weights = weights)), fixed(function(d) d$b) & fixed(function(d) d$b2))
   }
   case <- budget_model(prior_R2(inclusion = .5), terms = c(x = .5, f = .5))
   states <- rbind(TRUE, c(FALSE, rep(TRUE, 4)))
   colnames(states) <- case$budget$leaves$id
   expect_identical(unname(bt_r2_atoms(case$model, case$budget, states, 1L)), c(FALSE, TRUE))
+  # The intercept has a prior of its own.
+  weights <- stats::setNames(c(1, 1), case$design$ids[1:2])
+  expect_error(bt_r2_atoms(case$model, case$budget, states, quantity = "coefficient", weights = weights), "not in the budget", class = "BayesTools_r2_unavailable")
 })
 
 test_that("under redistribution every configuration has the prior of its own model", {
@@ -337,6 +342,10 @@ test_that("a budget refuses what it cannot represent", {
   expect_error(law(quantity = "coefficient", weights = c(w = 1)), "no common share", class = none)
   expect_error(law(c(1L, 3L)), "one term or the whole", class = none)
   expect_equal(bt_gate_mean(prior("beta", list(2, 6))), .25, tolerance = 1e-6)
+  truncated <- prior("beta", list(2, 6), list(.1, .4))
+  density <- function(p) stats::dbeta(p, 2, 6)
+  expect_equal(bt_gate_mean(truncated), stats::integrate(function(p) p * density(p), .1, .4, rel.tol = 1e-10)$value /
+                 stats::integrate(density, .1, .4, rel.tol = 1e-10)$value, tolerance = 1e-9)
   expect_error(bt_gate_mean(2), class = "BayesTools_invalid_law")
 })
 
