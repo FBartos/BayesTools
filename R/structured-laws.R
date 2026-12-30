@@ -40,6 +40,121 @@
   if (size == 1L) 1 else shares
 }
 
+#' Ordered effects and shared shrinkage priors
+#'
+#' Bind a monotone factor or a group of regularized coefficients to a training
+#' design. Prior simulation and JAGS compilation share the fitted contrast
+#' groups, allocation owners and coefficient ordering.
+#'
+#' @param total A proper scalar law, including a point law, for the first-to-last
+#'   effect under `"cumulative"` or the last level relative to zero under
+#'   `"cumulative_levels"`. Supply a single law without a factor contrast.
+#' @param allocation A vector of nonnegative fractions summing to one, or
+#'   `list(alpha = ...)` with one positive Dirichlet concentration per
+#'   increment. A Dirichlet declaration from [prior()] also works.
+#'   The default uses a flat Dirichlet. A single increment takes the whole total. An interaction of several ordered
+#'   factors takes a list of them named by factor, and the others are flat.
+#' @param contrast The matching fitted contrast. Ordered effects support
+#'   `"cumulative"` and `"cumulative_levels"`. Match all ordered factors in the term.
+#' @param id Optional allocation ID for sharing across terms and slices
+#'   on the same ordered axis. A character vector named by factor shares the allocations
+#'   of these factors only.
+#' @param prior_weights Positive model weight for the ordered alternative.
+#' @param design A fitted predictor design from \code{\link{bt_design}}.
+#' @param priors Named priors per coordinate, term or regularization group.
+#' @param n Positive integer number of prior draws.
+#' @param nulls Optional named null priors for complete gated terms.
+#'   For ordered terms use a point at zero. A regularized alternative and a
+#'   regularized null own separate global and local scales even when their
+#'   declarations are the same.
+#' @param fit A current model fit.
+#' @param term A term label in the fitted design. Prefix terms in the log
+#'   standard deviation design with `"scale:"`.
+#' @param quantity Request fitted coordinates, factor cells, ordered totals,
+#'   allocation fractions, or the conditional standard deviations of the active
+#'   ridge, lasso or horseshoe units. These SDs are reported as zero while
+#'   the gate is closed, even with a regularized null. Totals and fractions require an ordered term.
+#' @param conditional Keep draws with the named term's inclusion gate open.
+#' @param unit An ordered unit of a model, from `model$structured$units`.
+#' @param weights Numeric weights named by coefficients. Missing increments
+#'   receive zero weight and names outside the unit are ignored.
+#'
+#' @details
+#' The fitted level order determines the direction of the steps. Without
+#' `id` each slice has its own allocation. Matching IDs on the same axis
+#' share a single allocation within a predictor and must specify identical
+#' shares. With cumulative coding the first level is zero. With cumulative-levels coding
+#' each level receives an increment, including the first. Each increment is the
+#' product of the signed total and a simplex fraction. In an interaction with a
+#' polynomial, each of its columns has its own total. In an interaction of
+#' several ordered factors, each of them has its own fractions, and an increment
+#' is the total times the product of its fractions, as for `mo(a):mo(b)` in brms. Location and log-scale regressions
+#' have separate scale and allocation owners even when their terms have
+#' identical names. Allocation draws remain defined when
+#' the inclusion gate is closed.
+#'
+#' In an interaction of factors, the coordinates of a centered factor depend on
+#' the order of its levels. Treatment and independent priors of such a term need
+#' an untruncated
+#' normal law with mean zero or a point at zero. A symmetric law also works when the
+#' centered factors have two levels. The same holds for a scalar `prior()` of
+#' a term with a centered factor of more than two levels. A single
+#' binary factor can have a directional prior on its contrast, including
+#' in an interaction with numeric predictors. Each
+#' coordinate of a `bt_mixture()` has its own component, so a mixture is
+#' accepted only for centered factors with two levels. `bt_expand_priors()` refuses
+#' other laws and ordered priors with a `BayesTools_basis_dependent_prior`
+#' condition. A flat \code{\link{prior_jeffreys}} is the same in every basis and is accepted.
+#'
+#' Centered factors share a local scale across their exchangeable coordinates.
+#' Treatment and independent coding give one unit per coordinate, including
+#' separate slices crossed with centered factors. The columns of a polynomial
+#' belong to one term and share a unit, within each of these coordinates. A ridge unit has Gaussian
+#' coefficients with the global standard deviation. Group lasso multiplies that
+#' scale by the square root of a Gamma variable with shape \eqn{(d+1)/2} for
+#' unit dimension \eqn{d} and rate one half. A horseshoe uses a half-Cauchy
+#' local multiplier. A finite slab combines the product and slab scales by
+#' adding their inverse variances.
+#'
+#' [prior_g()] gives the coefficients \eqn{\beta_S} of the terms that are
+#' included the joint prior
+#' \eqn{\beta_S \sim N(0, g\,(X_S'X_S/n)^{-1})}{beta_S ~ N(0, g (X_S'X_S/n)^-1)}
+#' in units of `sigma` with centered columns \eqn{X_S}. The covariance
+#' of effects on the linear predictor scale includes a factor `sigma^2`. Every combination of
+#' included terms therefore has the prior of its own model, and neither the
+#' units nor the location of a predictor matter. The default law of \eqn{g} is
+#' the Zellner-Siow prior with scale \eqn{\sqrt{2}/4}. Because \eqn{g}
+#' multiplies the inverse of \eqn{X_S'X_S/n}, the hyper-g prior with parameter
+#' \eqn{a} is `prior("betaprime", list(1, a/2 - 1, 1/n))`, and its
+#' hyper-g/n version has the scale 1 instead. The terms need
+#' continuous predictors and linearly independent columns. A polynomial
+#' `poly(x, k)` contributes `k` columns with one gate. Gated terms
+#' need a point null at zero.
+#'
+#' @returns `prior_ordered()` returns a `structured_law` inheriting from `bt_law`. `bt_expand_priors()`
+#' returns a named coordinate list. `bt_structured_rng()` returns a
+#' `bt_draws` population of the structured terms and their monitored
+#' owners. Supply at least one structured term. Ordinary terms outside
+#' these groups are omitted. Each term with a null has its own gate with
+#' prior odds given by the alternative weight divided by the null weight.
+#' `bt_structured_draws()` returns a matrix in retained row order. The
+#' default includes closed gates. Coefficients are in fitted coordinates
+#' before applying any `multiply_by` attribute. Level effects use the fitted
+#' factor contrasts, separately for each polynomial column, without adding
+#' the intercept. With no factors, `"levels"` returns the coefficients.
+#' `bt_ordered_contrast()` writes a contrast of the increments of an ordered
+#' unit as `weights` of the fractions that it depends on, with these factors
+#' in `unit$factors` and their dimensions in `size`. Without any of them, the contrast is that multiple of
+#' the total.
+#'
+#' @seealso [prior_regularized()], [prior_g()], [bt_prior_draws()]
+#' @examples
+#' d <- bt_design(~g, data.frame(g = ordered(letters[1:3])), contrast = "cumulative")
+#' p <- prior_ordered(prior("normal", list(0, .5)))
+#' simulated <- bt_structured_rng(d, list(g = p), n = 10L)
+#' as.matrix(simulated)
+#' @rdname structured-laws
+#' @order 1
 prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id = NULL, prior_weights = 1) {
   if (!.structured_scalar(total)) .structured_stop("Supply a scalar ordered total prior.")
   .law_context(total)
@@ -64,6 +179,75 @@ prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id 
             class = c("structured_law", "bt_law"))
 }
 
+#' Shrink regression coefficients towards zero
+#'
+#' Shrink continuous slopes and factor effects with ridge, lasso or
+#' horseshoe priors. A named group shares a global scale and, if specified,
+#' a slab variance.
+#'
+#' @param family One of `"ridge"`, `"lasso"` and `"horseshoe"`.
+#' @param scale A positive number or a proper continuous scalar prior on
+#'   positive values. The global scale is in fitted coefficient units.
+#' @param terms Distinct non-intercept term labels. Under a separate group
+#'   name the default selects slopes without a prior of their own.
+#' @param slab_scale Positive Student t slab scale for a regularized
+#'   horseshoe. Leave unset for the classical horseshoe.
+#' @param slab_df Positive degrees of freedom for the slab.
+#' @param contrast Optional `"treatment"` (also `"dummy"`), `"independent"`,
+#'   `"meandif"` or `"orthonormal"` coding. By default use the design coding.
+#'   For an interaction with mixed contrasts omit this argument.
+#'
+#' @details
+#' A continuous slope forms one unit. Treatment coding gives a unit per
+#' difference from the reference level and independent coding one per
+#' level. Centered factors share a local scale across their exchangeable
+#' coordinates, separately within each combination of treatment and
+#' indicator columns of their partners. Polynomial columns stay together.
+#' Separate groups draw independent scales even with identical scale priors.
+#'
+#' Conditional on its scales, a unit has independent zero-mean normal
+#' coordinates with a common SD. For ridge this is the global scale
+#' \eqn{\tau}. For group lasso multiply it by the square root of one
+#' Gamma variable with shape \eqn{(d+1)/2} and rate one half for a unit of
+#' dimension `d` \insertCite{casella2010ba_penalized}{BayesTools}. Given the
+#' global scale each coordinate has variance \eqn{(d+1)\tau^2}. In one
+#' dimension this is the ordinary Laplace law with scale \eqn{\tau}.
+#'
+#' For the horseshoe the SD `s` is the global scale times a standard
+#' half-Cauchy local scale. With a finite slab, the variance becomes
+#' \eqn{c^2 s^2/(c^2 + s^2)}. The shared slab variance \eqn{c^2} has an
+#' inverse gamma law with shape `slab_df / 2` and scale
+#' `slab_df * slab_scale^2 / 2` \insertCite{piironen2017ejs_sparsity}{BayesTools}.
+#' Even with a finite slab, the horseshoe density is unbounded at zero.
+#' Use an explicit point null for inclusion inference there.
+#'
+#' @returns A `structured_law` inheriting from `bt_law`. Use a named entry
+#' in the prior list of [bt_regression()] or [bt_structured_rng()].
+#' @references
+#' \insertAllCited{}
+#' @seealso [prior_factor()], [bt_structured_draws()]
+#' @examples
+#' prior_regularized("ridge", scale = 0.5)
+#' prior_regularized("lasso", scale = 0.5)
+#' global <- prior("cauchy", list(0, 0.2), truncation = list(0, Inf))
+#' intercept <- prior("normal", list(0, 2))
+#' all_slopes <- list(intercept = intercept, sh = prior_regularized("horseshoe", global))
+#' priors <- list(
+#'   intercept = intercept, disp = prior("normal", list(0, 0.5)),
+#'   shrinkage = prior_regularized("horseshoe", scale = global,
+#'                                 terms = c("wt", "hp"), slab_scale = 2)
+#' )
+#' bt_expand_priors(bt_design(~ wt + hp + disp, mtcars), priors)
+#' separate <- list(intercept = intercept,
+#'                  sh_wt = prior_regularized("horseshoe", global, terms = "wt"),
+#'                  sh_hp = prior_regularized("horseshoe", global, terms = "hp"))
+#' weather <- transform(airquality, Month = factor(Month))
+#' group <- prior_regularized("horseshoe", global, terms = c("Month", "Wind"),
+#'                            contrast = "meandif")
+#' centered <- bt_design(~ Month + Wind, weather)
+#' bt_structured_rng(centered, list(intercept = intercept, sh = group), 5L)
+#' month_lasso <- prior_regularized("lasso", global, terms = "Month",
+#'                                  contrast = "orthonormal")
 prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, slab_df = 4, contrast = NULL) {
   if (!is.character(family) || length(family) != 1L || !family %in% c("ridge", "lasso", "horseshoe")) {
     .structured_stop("Choose ridge, lasso or horseshoe regularization.")
@@ -92,6 +276,55 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
 # Coefficients of centered columns X with the prior covariance
 # g (X_S'X_S/n)^-1 of the included columns S, in units of 'sigma'. The default
 # g gives them the Zellner-Siow law, a multivariate Cauchy.
+#' A shared g prior for continuous regression terms
+#'
+#' Use one global variance factor and the centered training design to
+#' give the included coefficients a joint normal prior.
+#'
+#' @param g A positive number or a proper continuous scalar prior supported
+#'   on nonnegative values. Supply a number for fixed `g`. Mixtures and
+#'   moment and inverse moment priors are unavailable.
+#' @param terms A character vector of distinct non-intercept location terms.
+#'   Under a separate group name, omitting `terms` selects remaining slopes.
+#'   Assign separate priors to factors.
+#' @param sigma The residual SD parameter name or a positive multiplier.
+#'   Use `1` for coefficients in linear predictor units.
+#'
+#' @details
+#' For `n` training rows let \eqn{G = X'X/n} for the group's fitted columns
+#' after subtracting their unweighted column means. Given `g` and included
+#' columns `S`, the coefficients in units of `sigma` have covariance
+#' \eqn{g (G_{SS})^{-1}}. Excluded terms need a zero point null. A polynomial
+#' contributes all its columns under one gate. The full centered group must
+#' have varying, linearly independent columns. Centering in this calculation
+#' does not move the intercept. To put the intercept prior at the predictor
+#' means, center the predictors in [bt_design()]. Specify intercept and
+#' residual SD priors separately.
+#'
+#' The default inverse gamma has shape one half and scale one sixteenth.
+#' It gives the Zellner-Siow prior with scale \eqn{\sqrt{2}/4}.
+#' More generally, inverse gamma shape `a` and scale `b` give an ungated
+#' coefficient a Student t law with `2 * a` degrees of freedom and scale
+#' \eqn{\sqrt{(b/a)(G^{-1})_{jj}}} in units of `sigma`.
+#'
+#' The conventional multiplier of the inverse cross-product is `n * g`.
+#' For the hyper-g prior of \insertCite{Liang2008;textual}{BayesTools},
+#' take `a > 2` and give `n * g / (1 + n * g)` a Beta(1, a/2 - 1) law.
+#' For hyper-g/n use scale one in the beta prime law below.
+#'
+#' @returns A `structured_law` inheriting from `bt_law` with `sigma`
+#' stored in the `multiply_by` attribute.
+#' @references
+#' \insertAllCited{}
+#' @seealso [bt_expand_priors()], [bt_structured_rng()], [bt_effect_draws()]
+#' @examples
+#' priors <- list(intercept = prior("normal", list(0, 5)), JZS = prior_g())
+#' d <- bt_design(~ complaints + learning, attitude)
+#' bt_structured_rng(d, priors, 5L)
+#' prior_g(g = 1)
+#' a <- 3
+#' n <- nrow(attitude)
+#' prior_g(g = prior("betaprime", list(1, a/2 - 1, 1/n)))
 prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma = "sigma") {
   if (!.structured_positive(g)) {
     if (!.structured_scalar(g) || inherits(g, "bt_mixture")) .structured_stop("Use a positive number or a scalar prior for g.")
@@ -187,6 +420,8 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 # Expand explicit term assignments before resolving one optional catch-all
 # shrinkage group. Unrelated scalar model parameters retain their own names.
 # When expanded = TRUE, keys are already resolved coefficient/parameter IDs.
+#' @rdname structured-laws
+#' @order 2
 bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stated = TRUE)
 
 .expand_priors <- function(design, priors, extra = character(), expanded = FALSE, context_keys = NULL, stated = FALSE) {
@@ -643,6 +878,8 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
 
 # Prior simulation traverses the bound units, drawing each owner once.
 # Shares are recorded even when the total happens to be zero.
+#' @rdname structured-laws
+#' @order 3
 bt_structured_rng <- function(design, priors, n, nulls = list()) {
   if (!.draw_integer(n, 1L)) .structured_stop("Use a positive integer number of draws.")
   expanded <- bt_expand_priors(design, priors)
@@ -774,6 +1011,8 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   list(values = x, events = events, atoms = atom)
 }
 
+#' @rdname structured-laws
+#' @order 4
 bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels", "total", "allocation", "sd"),
                                 conditional = FALSE) {
   .require_fit(fit)
@@ -902,6 +1141,8 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
 # factors that it depends on. A factor whose shares are fixed or all have the
 # same weight drops out. Without any factor left, the contrast is a multiple of
 # the total, including at a structural zero.
+#' @rdname structured-laws
+#' @order 5
 bt_ordered_contrast <- function(unit, weights) {
   if (!is.list(unit) || !identical(unit$law$distribution, "ordered") || !is.numeric(weights) || !.valid_ids(names(weights))) {
     .structured_stop("Use a unit of an ordered term and weights named by its increments.")
