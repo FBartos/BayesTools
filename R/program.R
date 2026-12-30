@@ -9,6 +9,56 @@
 # define() names a derived quantity. partition() divides one by a Dirichlet
 # distribution, with one Beta ratio fewer than parts, or with one Gamma
 # amount per part. Sparse distributions always use amounts.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior coordinates and Dirichlet shares
+#'
+#' Builds the gates and partitions used by `bt_variance_allocation()` and `bt_r2_budget()`.
+#'
+#' @section Model and estimand of a gated coordinate and a partition:
+#' A primitive with inclusion probability \eqn{p} and active law \eqn{F} has law
+#' \eqn{(1-p)\delta_0+pF}. For a split with \eqn{K} children and concentrations
+#' \eqn{\alpha_j}, let \eqn{A=\sum_j\alpha_j}. The target on the first \eqn{K-1}
+#' fractions, with \eqn{s_K=1-\sum_{j<K}s_j}, is
+#' \deqn{f(s)=\frac{\Gamma(A)}{\prod_j\Gamma(\alpha_j)}\prod_j s_j^{\alpha_j-1},\qquad s_j>0.}
+#' One child receives one. Derived quantities are deterministic functions
+#' of the same draw of all primitives.
+#'
+#' @section Derivation:
+#' 1. `primitive` assigns weights \eqn{p,1-p} to the active and zero laws,
+#'    fixing the appropriate branch at either endpoint.
+#' 2. `partition` can take independent unit-rate Gamma amounts `parts`
+#'    with densities \eqn{x_j^{\alpha_j-1}e^{-x_j}/\Gamma(\alpha_j)}.
+#'    Set \eqn{x_j=t s_j}. The Jacobian \eqn{t^{K-1}} gives joint density
+#'    \eqn{f(s)t^{A-1}e^{-t}/\Gamma(A)}. Dividing by `total` thus removes
+#'    an independent Gamma variable. Sparse partitions use this route.
+#' 3. Alternatively write \eqn{s_j=h_j u_j} with `remainder` \eqn{h_1=1},
+#'    \eqn{h_{j+1}=h_j(1-u_j)}. The triangular Jacobian is \eqn{\prod_{j<K}h_j}.
+#'    Substitution in \eqn{f} gives independent `ratio` densities
+#'    \deqn{\prod_{j<K}\frac{u_j^{\alpha_j-1}(1-u_j)^{A_{j+1}-1}}{\mathrm B(\alpha_j,A_{j+1})},\qquad A_j=\sum_{i=j}^K\alpha_i.}
+#' 4. `define` records each scalar function. `bt_program_code()` emits the
+#'    assignments and `bt_program_values()` evaluates them in that order
+#'    on each row, repeating constants. Neither adds a density.
+#'
+#' @section What must not change:
+#' Only the primitive coordinates receive priors. Keep all children of a
+#' split on one simplex and all uses of a coordinate on the same draw.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-allocation.R`
+#' * `tests/testthat/test-r2-budget.R`
+#' * `tests/testthat/test-maths-t3.R`
+#'
+#' @param priors Named existing laws.
+#' @return An environment of coordinates, gates, expressions and constructors.
+#' @name bt_program
+#' @noRd
+NULL
+
 #' Collect the coordinates and derived quantities of a model
 #'
 #' Packages build models from prior coordinates, inclusion gates and scalar
@@ -126,6 +176,7 @@ bt_program <- function(priors = list()) {
   sprintf("%.17g", x)
 }
 
+# See bt_program() for the model and derivation.
 #' @rdname bt_program
 bt_program_code <- function(program) {
   vapply(names(program$expressions), function(id) {
@@ -135,6 +186,7 @@ bt_program_code <- function(program) {
 }
 
 # The derived quantities in every row of 'draws', as an environment
+# See bt_program() for the model and derivation.
 #' @rdname bt_program
 bt_program_values <- function(program, draws, design = NULL) {
   columns <- lapply(seq_len(ncol(draws)), function(i) draws[, i])

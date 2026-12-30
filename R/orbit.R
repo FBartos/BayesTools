@@ -1,5 +1,6 @@
 # Bind only the independent primitive laws. Reading their names from the
 # model's bindings keeps user IDs separate from the internal JAGS nodes.
+# See orbit_proposal() for the model and derivation.
 #' Declare an R-squared allocation for joint sampling
 #'
 #' Identify a beta-distributed total and the independent gamma amounts whose

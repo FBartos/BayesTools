@@ -43,6 +43,7 @@ struct CovPlan {
   std::vector<int> cpc_col;
 };
 
+// See bt_covariance() for the model and derivation.
 inline void evaluate_covariance_factors(
     const CovPlan& plan,
     const MatConst& draws,
