@@ -3,6 +3,67 @@
 # independent beta draws of the fraction of the remaining mass. Thus all
 # bridge dimensions have normalized scalar priors, with no density on the
 # redundant last coordinate or additional Jacobian in the likelihood.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Independent prior coordinates for a structured bridge
+#'
+#' `bt_bridge()` and its model-specific branches integrate in the coordinates
+#' of the prior generators. `.bridge_coefficients()` reverses the map.
+#'
+#' @section Model and estimand of the structured evidence:
+#' Given the active units, write \eqn{u} for their independent sources and
+#' \eqn{h(u)} for the coefficients passed to the joint likelihood. The target is
+#' \deqn{Z=\int L(y\mid h(u))\prod_j p_j(u_j)\,du.}
+#' Each distinct total, allocation and scale occurs once. A fixed source has
+#' unit point mass. Unused sources integrate to one.
+#'
+#' @section Derivation:
+#' 1. For a Dirichlet allocation \eqn{p} of length \eqn{K}, set
+#'    \eqn{r_j=\sum_{i=j}^K p_i}, \eqn{v_j=p_j/r_j} for \eqn{j<K}.
+#'    Thus \eqn{p_j=v_j\prod_{i<j}(1-v_i)} and \eqn{p_K=r_K}.
+#'    The derivative of the first \eqn{K-1} shares in the fractions is triangular
+#'    with diagonal \eqn{r_j}. In the Dirichlet density of `prior_ordered()`,
+#'    each \eqn{1-v_j} occurs in all later shares and all later diagonal entries.
+#'    With \eqn{a_j=\alpha_j}, \eqn{b_j=\sum_{i>j}\alpha_i}, this gives
+#'    \deqn{p(v)=\prod_{j<K}\frac{v_j^{a_j-1}(1-v_j)^{b_j-1}}{B(a_j,b_j)}.}
+#'    The beta constants telescope since \eqn{b_j=a_{j+1}+b_{j+1}} for \eqn{j<K-1}.
+#' 2. `values` stores `stored_logits` or \eqn{t_j=\log p_j-\log r_{j+1}}.
+#'    Since \eqn{dv_j/dt_j=v_j(1-v_j)}, `.bridge_log_target()` adds
+#'    \deqn{a_j\log v_j+b_j\log(1-v_j)-\log B(a_j,b_j).}
+#'    `mapping` keeps the `sticks` once per shared allocation. The inverse uses
+#'    both logistic tails, then multiplies the indexed shares by the total.
+#'    A fixed zero total needs no sticks of its own.
+#' 3. For an active Gaussian unit of dimension \eqn{d}, let \eqn{s} be `scale`
+#'    including the multiplier from `prior_regularized()`. Set \eqn{R=I},
+#'    or for `prior_g()` take \eqn{R^\top R=G} on `open` and
+#'    \eqn{s=\sqrt{g}\,m} for multiplier \eqn{m}. The change of variables is
+#'    \deqn{z=R\beta/s,\qquad \beta=sR^{-1}z,\qquad |\det D_z\beta|=s^d/\det R.}
+#'    This cancels the scale and determinant in the coefficient density,
+#'    leaving \eqn{(2\pi)^{-d/2}\exp(-z^\top z/2)}. Squaring the monitored
+#'    root recovers `shared_g`. The prior is assigned directly to \eqn{g}.
+#' 4. `free` retains the declared scale, slab variance, local and total laws.
+#'    The inverse multiplies by the conditional SD or uses `.gram_whiten()`,
+#'    then selects `mapping$output` in likelihood order.
+#'
+#' @section What must not change:
+#' Use the active Gram submatrix before inversion. Never score a redundant
+#' share or add a physical coefficient Jacobian to the likelihood.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/structured-t2.wl`, `tests/testthat/test-maths-t2.R` and
+#' `tests/testthat/test-structured-bridge.R`.
+#'
+#' @param plan Bound structured prior.
+#' @param laws Active laws in output order.
+#' @param block Draw matrix including other bridge coordinates.
+#' @param physical Draws with the structured monitors.
+#' @param active_units Indices retained in this model, by default all units.
+#' @return Scalar laws, source draws, the inverse map and the logit identifiers.
+#' @noRd
 .structured_bridge <- function(plan, laws, block, physical, active_units = NULL) {
   ids <- names(laws)
   if (any(names(plan$monitor) %in% ids)) {
@@ -113,6 +174,7 @@
   list(laws = free, block = result, mapping = mapping, logits=mapping$sticks)
 }
 
+# See `.structured_bridge()` for the inverse map from independent sources.
 .bridge_coefficients <- function(x, mapping) {
   for (unit in mapping$ordered) {
     value <- x[[unit$total]]
