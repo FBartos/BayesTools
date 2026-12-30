@@ -251,11 +251,12 @@ test_that("ordered effects and level draws keep the columns of a polynomial apar
 test_that("level selectors can be quoted and follow a comparison", {
   resolve <- function(label) list(weights = stats::setNames(1, label), offset = 0)
   expect_identical(bt_tokens("cut(x, c(0,4))['(0,4]'] > f['a>b']", ">", outside = TRUE)$terms, c("cut(x, c(0,4))['(0,4]']", "f['a>b']"))
-  expect_identical(names(bt_affine("cut(x, 1)['(0,4]']", resolve, calls = "cut")$weights), "cut(x, 1)[(0,4]]")
+  expect_identical(names(bt_affine("cut(x, 1)['(0,4]']", resolve, calls = "cut")$weights), "cut(x, 1)[\"(0,4]\"]")
+  expect_identical(names(bt_affine("f['a b'] - g[dif: 'c']", resolve)$weights), c("f[a b]", "g[dif: c]"))
   expect_identical(names(bt_affine("(x > 1)[TRUE]", resolve)$weights), "x > 1[TRUE]")
   expect_error(bt_affine("(x + 1)[TRUE]", resolve), class = "bt_error")
   expect_identical(names(bt_affine("ifelse(s == \"Washington, DC\", x, 0)", resolve, calls = "ifelse")$weights),
                    "ifelse(s == \"Washington, DC\",x,0)")
-  expect_identical(names(bt_affine("bin['(0,4]'] - s[\"O'Brien\"]", resolve)$weights), c("bin[(0,4]]", "s[O'Brien]"))
+  expect_identical(names(bt_affine("bin['(0,4]'] - s[\"O'Brien\"]", resolve)$weights), c("bin[\"(0,4]\"]", "s[\"O'Brien\"]"))
   expect_identical(names(bt_affine("factor(k)[-1]", resolve, calls = "factor")$weights), "factor(k)[-1]")
 })

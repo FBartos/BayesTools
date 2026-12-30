@@ -6,34 +6,69 @@ bt_hypothesis_error <- function(message) .hypothesis_invalid(message)
 
 # Find operators outside level selectors and quoted display labels. In
 # particular the equals sign in g:h[g=A,h=B] belongs to the selector.
-bt_tokens <- function(statement, pattern, outside = FALSE) {
+bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
   if (!is.character(statement) || length(statement)!=1L || is.na(statement) || !nzchar(trimws(statement)) ||
       !is.character(pattern) || length(pattern)!=1L || is.na(pattern) || !nzchar(pattern) ||
       (!isTRUE(outside) && !isFALSE(outside))) .hypothesis_invalid("Supply one statement and operator pattern.")
   chars <- strsplit(statement, "", fixed = TRUE)[[1L]]
   masked <- chars
+  # an operator within a printed name such as I(x > 0)[TRUE] is not one
+  named <- .label_matches(statement, labels)
   quote <- ""
   depth <- parentheses <- 0L
-  for (i in seq_along(chars)) {
+  i <- 1L
+  n <- length(chars)
+  while (i <= n) {
     ch <- chars[i]
+    if (i %in% named$start) {
+      end <- i + named$length[match(i, named$start)]
+      masked[seq(i, end - 1L)] <- "_"
+      i <- end
+      next
+    }
     if (nzchar(quote)) {
       masked[i] <- "_"
+      if (ch == "\\" && i < n) {
+        masked[i + 1L] <- "_"
+        i <- i + 2L
+        next
+      }
       if (ch == quote) quote <- ""
-    } else if (ch %in% c("'", '"', "\u0060")) {
-      # A selector can quote its level, as in f['a b'].
-      if (depth == 0L || endsWith(trimws(paste(chars[seq_len(i - 1L)], collapse = "")), "[")) quote <- ch
+      i <- i + 1L
+      next
+    }
+    if (depth > 0L) {
+      # A quoted level starts a selector, as in f['a b'], or follows its key.
+      before <- trimws(paste(chars[seq_len(i - 1L)], collapse = ""))
+      if (ch %in% c("'", '"') && grepl("[[,=]$|dif:$", before)) {
+        quote <- ch
+        masked[i] <- "_"
+      } else if (ch == "[") {
+        depth <- depth + 1L
+        masked[i] <- "_"
+      } else if (ch == "]") {
+        depth <- depth - 1L
+        if (depth > 0L) masked[i] <- "_"
+      } else {
+        masked[i] <- "_"
+      }
+      i <- i + 1L
+      next
+    }
+    if (ch %in% c("'", '"', "\u0060")) {
+      quote <- ch
       masked[i] <- "_"
     } else if (ch == "[") {
       depth <- depth + 1L
     } else if (ch == "]") {
-      depth <- depth - 1L
-      if (depth < 0L) .hypothesis_invalid("Unmatched level selector.")
-    } else if (depth) masked[i] <- "_" else if (outside) {
+      .hypothesis_invalid("Unmatched level selector.")
+    } else if (outside) {
       if (ch == "(") parentheses <- parentheses + 1L
       if (ch == ")") parentheses <- parentheses - 1L
       if (parentheses < 0L) .hypothesis_invalid("Unmatched parenthesis.")
       if (parentheses) masked[i] <- "_"
     }
+    i <- i + 1L
   }
   if (depth || parentheses || nzchar(quote)) .hypothesis_invalid("Unclosed selector or quoted parameter.")
   pos <- gregexpr(pattern, paste0(masked, collapse = ""), perl = TRUE)[[1L]]
@@ -93,7 +128,7 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
     named <- is.symbol(node[[2L]]) || is.call(node[[2L]]) && deparse1(node[[2L]][[1L]], backtick = FALSE) %in% calls
     if (operator == "[" && length(node) == 3L && named &&
         (is.symbol(node[[3L]]) || is.character(node[[3L]]) || is.numeric(node[[3L]]) || is.logical(node[[3L]]))) {
-      return(label(paste0(deparse1(node[[2L]], backtick = FALSE), "[", node[[3L]], "]")))
+      return(label(paste0(deparse1(node[[2L]], backtick = FALSE), "[", .bt_quote_cell_token(node[[3L]]), "]")))
     }
     if (length(node) == 2L && !operator %in% c("+","-")) .hypothesis_invalid("Invalid unary operator.")
     if (!operator %in% c("+", "-", "*", "/") || !length(node) %in% 2:3) {
@@ -117,8 +152,11 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
     return(label(text))
   }
   if (grepl("^[[:alnum:]_.:]+\\{[1-9][0-9]*\\}$", text)) return(label(text))
+  has_comment <- grepl("#", text, fixed = TRUE) &&
+    length(bt_tokens(text, "#", outside = FALSE)$op) > 0L
+  if (has_comment) .hypothesis_invalid("Specify a single expression on each side.")
   expr <- tryCatch(parse(text = .affine_labels(text), keep.source = FALSE), error = function(e) .hypothesis_invalid("Invalid hypothesis expression."))
-  if (length(expr) != 1L || grepl("#", text, fixed = TRUE)) .hypothesis_invalid("Specify a single expression on each side.")
+  if (length(expr) != 1L) .hypothesis_invalid("Specify a single expression on each side.")
   result <- visit(expr[[1L]])
   if (any(!is.finite(result$weights)) || !.law_scalar(result$offset)) {
     .hypothesis_invalid("The affine expression cannot be represented. Rescale its coefficients.")
@@ -126,18 +164,71 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
   result
 }
 
+# Printed names such as factor(k)[dif: 4], or visitpost-1 of a level post-1,
+# are not R expressions. Each one that the statement contains is written in
+# backticks, the longest first. x - 1 with spaces remains a difference.
+bt_quote_labels <- function(text, labels) {
+  if (!is.character(text) || length(text) != 1L || is.na(text)) {
+    .hypothesis_invalid("Supply one expression and the printed names of its parameters.")
+  }
+  found <- .label_matches(text, labels)
+  if (length(found$start)) {
+    regmatches(text, list(structure(found$start, match.length = found$length))) <-
+      list(paste0("\u0060", gsub("([\\\\\u0060])", "\\\\\\1", found$label), "\u0060"))
+  }
+  text
+}
+
+# The printed names in the text that are not R names, outside of quotes.
+.label_matches <- function(text, labels) {
+  if (!(is.null(labels) || is.character(labels)) || anyNA(labels)) {
+    .hypothesis_invalid("Supply one expression and the printed names of its parameters.")
+  }
+  none <- list(start = integer(), length = integer(), label = character())
+  labels <- unique(labels[labels != make.names(labels)])
+  labels <- labels[vapply(labels, function(label) nzchar(label) && grepl(label, text, fixed = TRUE), NA)]
+  if (!length(labels)) return(none)
+  labels <- labels[order(-nchar(labels))]
+  literal <- gsub("([][{}()+*^$|\\\\?.#-])", "\\\\\\1", labels)
+  # not within quotes, a selector, a longer name, or another call such as sd(log(x) | g)
+  pattern <- paste0("(?:\u0060(?:\\\\.|[^\u0060\\\\])*\u0060|\"(?:\\\\.|[^\"\\\\])*\"|(?<![[:alnum:]])'(?:\\\\.|[^'\\\\])*')(*SKIP)(*F)|(?<![[:alnum:]_.:\\[])(?:",
+                    paste(literal, collapse = "|"), ")(?![[:alnum:]_.\\[{(]|:[^ ])|[[:alpha:]_.][[:alnum:]_.]*(\\((?:[^()]++|(?1))*\\))(*SKIP)(*F)")
+  at <- gregexpr(pattern, text, perl = TRUE)
+  if (at[[1L]][1L] < 0L) return(none)
+  list(start = as.integer(at[[1L]]), length = attr(at[[1L]], "match.length"), label = regmatches(text, at)[[1L]])
+}
+
+# Write a quoted level, as in f['a b'], with the quotes of bt_format_cell(),
+# which only levels with special characters have.
+.quoted_levels <- function(labels) {
+  pattern <- '\\[(?:dif:\\s*)?(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\')\\]'
+  at <- gregexpr(pattern, labels, perl = TRUE)
+  regmatches(labels, at) <- lapply(regmatches(labels, at), function(found) {
+    dif <- grepl("^\\[dif:", found)
+    quoted <- sub("^\\[(?:dif:\\s*)?", "", sub("\\]$", "", found), perl = TRUE)
+    level <- vapply(quoted, function(x) .bt_unquote_token(paste0('"', substr(x, 2L, nchar(x) - 1L), '"'))$value, "")
+    paste0(ifelse(dif, "[dif: ", "["), .bt_quote_cell_token(level, is_dif = dif), "]", recycle0 = TRUE)
+  })
+  labels
+}
+
 # Protect literal labels before parsing arithmetic. R otherwise treats
 # a named selector such as g[a=1] as an argument and drops the key.
 .affine_labels <- function(text) {
-  name <- "[[:alpha:]_.][[:alnum:]_.]*(?:\\[(?:\"[^\"]*\"|'[^']*'|[^][]+)\\])?"
-  pattern <- paste0("(\u0060[^\u0060]*\u0060)|(", name, "(?::", name, ")*(?:\\{[1-9][0-9]*\\})?)")
+  br <- '\\[(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'(?=\\])|[^][])*\\]'
+  id_seg <- paste0('[[:alpha:]_.][[:alnum:]_.]*(?:', br, ')?')
+  pattern <- paste0("(\u0060(?:\\\\.|[^\u0060\\\\])*\u0060)|(",
+    id_seg, "(?:\\s*:\\s*", id_seg, ")*(?:\\{[1-9][0-9]*\\})?)")
   at <- gregexpr(pattern, text, perl = TRUE)
   tokens <- regmatches(text, at)[[1L]]
   if (!length(tokens)) return(text)
   wrap <- !startsWith(tokens, "\u0060") & grepl("[\\[\\{]", tokens)
-  if (any(grepl("[\u0060\\\\]", tokens[wrap]))) .hypothesis_invalid("Invalid quoted selector.")
-  tokens[wrap] <- gsub("\\[(?:\"([^\"]*)\"|'([^']*)')\\]", "[\\1\\2]", tokens[wrap], perl = TRUE)
-  if (any(wrap)) tokens[wrap] <- paste0("\u0060", tokens[wrap], "\u0060")
+  if (any(wrap)) {
+    tokens[wrap] <- .quoted_levels(tokens[wrap])
+    esc <- gsub("\\", "\\\\", tokens[wrap], fixed = TRUE)
+    esc <- gsub("\u0060", "\\\u0060", esc, fixed = TRUE)
+    tokens[wrap] <- paste0("\u0060", esc, "\u0060")
+  }
   regmatches(text, at) <- list(tokens)
   text
 }

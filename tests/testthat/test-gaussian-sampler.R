@@ -513,7 +513,7 @@ test_that("the correlations of random effects can have an inclusion", {
   expect_identical(space$states[, "ran1correlated"], events[, "ran1correlated"] & used)
   own <- space$gates[space$gates$gate == "ran1correlated", ]
   share <- mean(events[used, "ran1correlated"])
-  expect_equal(unlist(own[-1L]), c(prior_prob = .5, post_prob = share, inclusion_BF = share / (1 - share)))
+  expect_equal(unlist(own[-1L]), c(prior_prob = .5, post_prob = share, n_draws = sum(used), inclusion_BF = share / (1 - share)))
   expect_equal(space$n_models, 7)
   expect_equal(sum(space$models$prior_prob), 1)
   expect_equal(sort(unique(space$models$prior_prob)), c(.125, .25))

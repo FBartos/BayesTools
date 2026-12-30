@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9002
+# BayesTools 1.0.0.9007
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
@@ -25,6 +25,7 @@
 - Sample coefficients, their inclusion, prior scales and R-squared budgets of these models jointly with `bt_gaussian_sampler()`.
 - Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors, in units of the residual SD, with `prior_g()`.
 - List the reference-level coefficients that a formula fixes at zero with `bt_reference_zero()`.
+- Quote printed parameter names such as `factor(k)[dif: 4]` in a hypothesis with `bt_quote_labels()`.
 - Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `prior_R2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
 - Let the included terms of a `prior_R2()` budget divide the whole R-squared with `gate_action = "redistribute"`, as in a model without the excluded terms.
 - Use penalized splines `s(x)` of mgcv in formulas, as a linear and a smooth term, in `bt_design()`. Both divide the share of one term of a `prior_R2()` budget.
@@ -57,3 +58,6 @@
 - Declare scalar mixtures, inclusion probabilities and explained-variance budgets.
 - Use frequency-weighted design moments and summarize weighted sample populations.
 - Prepare and render domain plots through a shared declarative plotting core (`bt_plot_spec()`, `bt_pretty_axes()`, `combine_plots()`, `bt_plot_collection()`, `theme_bayestools()`, and `bt_law_info()`).
+- Build summary tables with typed columns, footnotes and `as.data.frame()` methods using `bt_table()` and `bt_table_set()`, and print them alike in all packages.
+- Print Bayes factors with digits that suit their size, and those below one as `1/x`, with `bt_format_bf()`.
+- Name the levels and interactions of factors, as in `f[dif: b]`, and find a coefficient by its name with `bt_term_cells()` and `bt_resolve_cell()`.

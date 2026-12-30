@@ -27,32 +27,58 @@ test_that("BayesTools dispatch owns the output while retaining comparison classe
   expect_equal(as.data.frame(y)$value[1:2],exp(c(1,.9)))
 })
 
-test_that("bt_format_bf and print.bt_bf support scientific notation, digits, and missing values", {
-  expect_identical(bt_format_bf(c(15.24456, 1523000, 100000, 99999.9999, 99999.999, 0.0001523, NA_real_, Inf)),
-                   c("15.245", "1.523 x 10^6", "1.000 x 10^5", "1.000 x 10^5", "99999.999",
-                     "1.523 x 10^-4", "-", "Inf"))
-  expect_identical(bt_format_bf(1523000, digits = 2L), "1.52 x 10^6")
-  expect_identical(bt_format_bf(1523000, digits = 3L, scientific = FALSE), "1523000.000")
-  expect_identical(bt_format_bf(c(14999, 150000, NA_real_), bound = c(">", ">", ">")),
-                   c(">14999.000", ">1.500 x 10^5", "-"))
+test_that("bt_format_bf and print.bt_bf support adaptive magnitude tiers, reciprocal < 1, bounds, and options", {
+  # Default adaptive magnitude tiers (digits = NULL):
+  # (0, 1) -> reciprocal 1/<tier> (avoiding 1/1.000); [1,10)->3dp; [10,100)->2dp; [100,1000)->1dp; [1000,1e5)->0dp; >=1e5 -> 3dp sci
+  expect_identical(
+    bt_format_bf(c(0, 0.9999, 0.5, 0.1683, 0.1, 1 / 13.409, 1 / 66.568, 1 / 200, 1 / 2999, 1 / 1523000,
+                   1, 1.525, 15.24456, 318.149, 2999, 1523000, NA_real_, Inf)),
+    c("0", "1.000", "1/2.000", "1/5.942", "1/10.00", "1/13.41", "1/66.57", "1/200.0", "1/2999", "1/(1.523 x 10^6)",
+      "1.000", "1.525", "15.24", "318.1", "2999", "1.523 x 10^6", "-", "Inf")
+  )
+  # Tier promotion across exact boundaries (no 10.000, 100.00, 1000.0, or 100000 when scientific = TRUE)
+  expect_identical(
+    bt_format_bf(c(9.9996, 99.996, 999.96, 99999.6, 100000, 99999.4)),
+    c("10.00", "100.0", "1000", "1.000 x 10^5", "1.000 x 10^5", "99999")
+  )
+  expect_identical(
+    bt_format_bf(1 / c(9.9996, 99.996, 999.96, 99999.6)),
+    c("1/10.00", "1/100.0", "1/1000", "1/(1.000 x 10^5)")
+  )
+  expect_identical(bt_format_bf(c(0.9999, 0.9999), bound = c("<", ">")), c("<1.000", ">1/1.001"))
+  # Outward bound rounding for direct and reciprocal bounds + provenance preventing double jitter
+  expect_identical(
+    bt_format_bf(c(14999.7, 1 / 14999.7, 13.4096, 1 / 13.4096, 150000, NA_real_),
+                 bound = c(">", "<", ">", "<", ">", ">")),
+    c(">14999", "<1/14999", ">13.40", "<1/13.40", ">1.500 x 10^5", "-")
+  )
+  expect_identical(
+    bt_format_bf(c(14000 - 1e-8, 1 / (14000 - 1e-8)),
+                 bound = c(">", "<"),
+                 bound_provenance = data.frame(num = c(14000, 1), den = c(1, 14000))),
+    c(">14000", "<1/14000")
+  )
+  # Explicit fixed digits override, scientific = FALSE, and log scale
+  expect_identical(bt_format_bf(c(1523000, 2999, 1 / 2999), digits = 2L),
+                   c("1.52 x 10^6", "2999.00", "1/2999.00"))
+  expect_identical(bt_format_bf(c(1523000, 1 / 1523000), scientific = FALSE),
+                   c("1523000", "1/1523000"))
   expect_identical(bt_format_bf(c(0.0001, -0.0001, 1523000), log = TRUE),
-                   c("0.000", "0.000", "1.523 x 10^6"))
-  # Astra P2 #1: small linear BFs keep scientific notation at digits = 3; positive '<' bounds never print <0.00
-  expect_identical(bt_format_bf(0.0006, digits = 3L), "6.000 x 10^-4")
-  expect_identical(bt_format_bf(0.0006, digits = 2L), "6.00 x 10^-4")
-  expect_identical(bt_format_bf(0.000625, digits = 3L, bound = "<"), "<6.250 x 10^-4")
-  expect_identical(bt_format_bf(0.002506, digits = 2L, bound = "<"), "<0.01")
-  expect_identical(bt_format_bf(0.002506, digits = 2L, bound = c(Effect = "<")), "<0.01")
-  expect_identical(bt_format_bf(0.0004, digits = 3L, scientific = FALSE, bound = "<"), "<0.001")
-  # Astra P2 #3 & R2 #4/#6: print.bt_bf, print.bt_bf_repetitions, and print.bt_bridge_result handle standard print dots
-  expect_output(print(bf(log(15.24456), 0)), "^BF10 = 15\\.245$")
-  expect_output(print(bf(log(15.24456), 0), quote = FALSE), "^BF10 = 15\\.245$")
-  expect_output(print(bf(log(12345), 0), big.mark = ","), "^BF10 = 12,345\\.000$")
-  expect_output(print(bf(log(12345.67), 0), big.mark = ".", decimal.mark = ","), "^BF10 = 12\\.345,670$")
+                   c("0.000", "0.000", "1523000.000"))
+  expect_identical(bt_format_bf(c(log(14999), -log(14999)), log = TRUE, bound = c(">", "<")),
+                   c(">9.615", "<-9.615"))
+  # Negative linear BF refused; subnormal positive double does not overflow
+  expect_error(bt_format_bf(-1), class = "bt_bridge_error")
+  expect_match(bt_format_bf(5e-324), "^1/\\([0-9]+\\.[0-9]{3} x 10\\^323\\)$")
+  # print.bt_bf, print.bt_bf_repetitions, and print.bt_bridge_result handle standard print dots
+  expect_output(print(bf(log(15.24456), 0)), "^BF10 = 15\\.24$")
+  expect_output(print(bf(log(15.24456), 0), quote = FALSE), "^BF10 = 15\\.24$")
+  expect_output(print(bf(log(12345), 0), big.mark = ","), "^BF10 = 12,345$")
+  expect_output(print(bf(log(12345.67), 0), digits = 3L, big.mark = ".", decimal.mark = ","), "^BF10 = 12\\.345,670$")
   expect_output(print(bf(log(1523000), 0), decimal.mark = ","), "^BF10 = 1,523 x 10\\^6$")
   expect_output(print(bf(log(1523000), 0)), "^BF10 = 1\\.523 x 10\\^6$")
   expect_output(print(bf(log(1523000), 0), digits = 2L), "^BF10 = 1\\.52 x 10\\^6$")
-  expect_output(print(bf(log(1523000), 0), scientific = FALSE), "^BF10 = 1523000\\.000$")
+  expect_output(print(bf(log(1523000), 0), scientific = FALSE), "^BF10 = 1523000$")
   expect_output(print(bf(2.724, 0, log = TRUE)), "^log\\(BF10\\) = 2\\.724$")
   rep_bf <- bf(c(log(1523000), log(2000000)), c(0, 0))
   out_rep <- capture.output(print(rep_bf, digits = 2L, quote = FALSE))
