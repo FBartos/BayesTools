@@ -117,9 +117,8 @@
 
 # Evaluate the mixed prior on its actual support. A sign reversal changes
 # the tail, a scale change changes the density, and neither changes atom mass.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Mixed prior law at a contrast threshold
 #'
 #' Evaluates a coefficient contrast before effect multipliers.
@@ -131,9 +130,9 @@
 #' continuous density, both strict tail probabilities and the point mass at \eqn{t}.
 #'
 #' @section Derivation:
-#' 1. `.linear_states()` conditions the gates. Use the ordered projection
-#'    plan where required. Otherwise `bt_linear_coordinates()` supplies the
-#'    branch laws and their scale owners.
+#' 1. `.linear_states()` conditions the gates. For surviving random ordered
+#'    increments, `.linear_projection_plan()` groups terms by shared simplex.
+#'    Otherwise `bt_linear_coordinates()` supplies scalar laws and scale owners.
 #' 2. `.reduce_linear_component()` sets `offset` to the sum of fixed terms.
 #'    Combine unrestricted normals as in `bt_linear_law()`. For terms
 #'    \eqn{s_j Z_j/\sqrt{V/\nu}} with independent standard normals and
@@ -142,9 +141,10 @@
 #'    one Student variable with its square root as scale.
 #' 3. A fixed branch contributes three indicators after `bt_on_bounds()`
 #'    and no density. Use `.single_law_probability()` for one independent
-#'    term and `.convolve_pair()` for two. For each of the four fields
-#'    average first over `case` and then over `states`.
-#'    \deqn{H(t\mid E)=\sum_g P(g\mid E)\sum_k P(k\mid g)H_{gk}(t)}
+#'    term and `.convolve_pair()` for two. The scalar route refuses more
+#'    than two independent continuous terms after reduction. For each
+#'    field average first over `case` and then over `states`.
+#'    \eqn{H(t\mid E)=\sum_g P(g\mid E)\sum_k P(k\mid g)H_{gk}(t)}.
 #'
 #' @section What must not change:
 #' Shared scales induce dependence. Keep probability at the threshold separate from both strict tails.
@@ -163,10 +163,7 @@
 #' @param conditional Restrict to inclusion.
 #' @param event Optional group names.
 #' @return Density, below, above and atom.
-#' @name bt_linear_probability
 #' @noRd
-NULL
-
 bt_linear_probability <- function(model, weights, at, conditional = TRUE, event = NULL) {
   if (!is.numeric(at) || length(at) != 1L || !is.finite(at)) .ordinate_error("Expected a finite threshold.")
   states <- .linear_states(model, weights, conditional, event)
@@ -203,9 +200,8 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
   as.list(drop(values %*% states$probability))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Disjoint cells of a scalar law
 #'
 #' Converts the tail and atom probabilities for `bt_linear_partition()` to interval masses.
@@ -218,9 +214,11 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
 #' @section Derivation:
 #' 1. The outside masses are \eqn{L_1,R_m} and even cells have mass \eqn{A_i}.
 #'    Subtract nested events for each interior interval.
-#'    \deqn{P(t_i<T<t_{i+1})=L_{i+1}-L_i-A_i=R_i-R_{i+1}-A_{i+1}}
+#'    \eqn{P(t_i<T<t_{i+1})=L_{i+1}-L_i-A_i=R_i-R_{i+1}-A_{i+1}}.
 #' 2. Use `right_diff` if \eqn{R_i<L_{i+1}} and `left_diff` otherwise.
-#'    Check monotonicity and total mass. Without thresholds return one.
+#'    Allow \eqn{10^{-5}} discrepancies in monotonicity and total mass.
+#'    Replace accepted negative cell masses by zero without renormalizing.
+#'    Without thresholds return one.
 #'
 #' @section What must not change:
 #' Each boundary mass enters exactly one cell.
@@ -234,10 +232,7 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
 #'
 #' @param below,above,atom Strict tails and equality mass at increasing thresholds.
 #' @return Ordered vector of cell probabilities.
-#' @name bt_partition_cells
 #' @noRd
-NULL
-
 bt_partition_cells <- function(below, above, atom) {
   m <- length(below)
   if (length(above) != m || length(atom) != m) .ordinate_error("Supply one probability below, above and at each threshold.")
@@ -270,14 +265,12 @@ bt_partition_cells <- function(below, above, atom) {
   mass
 }
 
-# Compute exact 2*m + 1 disjoint cell probabilities (-Inf, t_1), {t_1}, ..., (t_m, Inf)
-# inside each atomic gate/mixture component before applying mixture weights.
+# Compute the 2*m + 1 disjoint cell masses within each branch before mixing.
 # When separate_atoms = TRUE, return continuous cell masses and discrete point-mass
 # states separately so callers combining differently scaled leaves can evaluate each
 # structural atom in each leaf's original coordinates.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior cells and separated structural atoms
 #'
 #' Supplies the prior of scalar regions and the fixed branches of effect contrasts.
@@ -291,7 +284,9 @@ bt_partition_cells <- function(below, above, atom) {
 #' 1. For gate row \eqn{g} and mixture choice \eqn{k}, `wt` is
 #'    \eqn{P(g\mid E)P(k\mid g)}. Reduce each branch before differencing
 #'    tails via `bt_partition_cells()`. Add `wt` times its cell vector
-#'    to `mass`. Ordered projections use the same partition on their joint law.
+#'    to `mass`. For two remaining independent terms use numerical
+#'    convolution. Without thresholds a continuous branch contributes
+#'    its weight directly. Ordered projections partition the joint law.
 #' 2. For a fixed branch at \eqn{x_{gk}}, assign its whole weight to the
 #'    cell of \eqn{w^\top x_{gk}} or save the state separately.
 #'    For each `eval_weights` vector \eqn{v}, return \eqn{v^\top x_{gk}}.
@@ -316,10 +311,7 @@ bt_partition_cells <- function(below, above, atom) {
 #' @param separate_atoms Return discrete states separately.
 #' @param eval_weights Optional further contrasts at these states.
 #' @return Cell masses or continuous cells and weighted atoms.
-#' @name bt_linear_partition
 #' @noRd
-NULL
-
 bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, event = NULL,
                                 separate_atoms = FALSE, eval_weights = NULL) {
   if (!is.numeric(thresholds) || any(!is.finite(thresholds))) {
@@ -473,9 +465,8 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 # coordinates. One parameter, such as a residual SD, may multiply some of them
 # and be a part of the contrast itself. A density that does not resolve, because
 # it can be infinite, is missing.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Contrast prior with a shared multiplier
 #'
 #' Averages coefficient laws to obtain the applied effect law.
@@ -487,9 +478,12 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 #' atom probabilities. The multiplier can itself enter with weight \eqn{d}.
 #'
 #' @section Derivation:
-#' 1. `.effect_parts()` forms `parts` with rows \eqn{a,b} and `direct`
-#'    \eqn{d}. A direct, always included source opens its event. Without
-#'    random scaling, evaluate the coefficients with the adjusted weights.
+#' 1. `.effect_parts()` applies fixed multipliers before selecting the
+#'    default event, so a zero multiplier can remove a gate retained by
+#'    `bt_effect_draws()`. If all weights vanish, a named point multiplier
+#'    yields a point at zero while numeric scaling alone can raise a
+#'    constant-contrast error. With random scaling form rows \eqn{a,b}
+#'    and direct weight \eqn{d}. A direct, always included source opens its event.
 #' 2. Use `probe` avoiding coordinate cancellation and `bt_linear_partition()`
 #'    to isolate fixed branches. At `place` \eqn{(A,B)} the law is
 #'    \eqn{A+BS}. Add its `chance` times `bt_law_probability()`.
@@ -497,14 +491,14 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 #' 3. For the remaining branches, at `scale` \eqn{s} put
 #'    \eqn{u=\max_j|a_j+sb_j|} (`unit`). With
 #'    \eqn{V_s=(a+sb)^\top X/u} and \eqn{z=(t-ds)/u}, `given` returns
-#'    \deqn{H(s)=[f_{V_s}(z)/u,P(V_s<z),P(V_s>z)]}
-#'    with the fixed branches excluded and their mass left out.
+#'    \eqn{H(s)=[f_{V_s}(z)/u,P(V_s<z),P(V_s>z)]}, excluding fixed branches.
 #' 4. `.multiplier_average()` adds \eqn{\int_0^1 H(F_S^{-1}(p))\,dp}
-#'    since \eqn{dp=f_S(s)\,ds}. Compare full and half Legendre rules
-#'    on probability panels and subdivide at large discrepancies or tail steps.
-#'    A height behaving as \eqn{1/s} near zero can give a divergent integral
-#'    when \eqn{f_S(0)>0}. Probe `small` scales and return a missing
-#'    density for a suspected pole or unresolved height.
+#'    since \eqn{dp=f_S(s)\,ds}. Small scales probe for a divergent
+#'    height proportional to \eqn{1/s}. A suspected pole gives a missing density.
+#'    For \eqn{T=SX} with \eqn{S>0}, conditioning on \eqn{X}
+#'    instead gives the right limit \eqn{f_S(0+)\int_{x>0}dP_X(x)/x} when
+#'    dominated convergence applies. Averaging at zero can miss this
+#'    limit because every conditional height there may vanish.
 #'
 #' @section What must not change:
 #' Keep the joint multiplier in all terms. A moving point contributes a density. A missing density need not invalidate a tail.
@@ -522,10 +516,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 #' @param nodes Initial rule order per panel.
 #' @param event Optional group names.
 #' @return Vectors of density, strict tails and mass at each threshold.
-#' @name bt_effect_probability
 #' @noRd
-NULL
-
 bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 10L, event = NULL) {
   if (!is.numeric(at) || !length(at) || any(!is.finite(at))) .ordinate_error("Expected finite thresholds.")
   if (!.draw_integer(nodes, 4L)) .ordinate_error("Use at least four quadrature nodes per panel.")
@@ -565,9 +556,7 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
       out * c(1 / unit, 1, 1)
     }, bt_ordinate_error = function(e) if (abs(far) < 1e6) stop(e) else outside)
   }
-  # If the multiplier has a positive density at zero, that of its product with
-  # a continuous part is infinite at zero. The density given a small multiplier
-  # is then inversely proportional to it.
+  # Probe for a 1/scale divergence of the conditional height at small scales.
   small <- if (bt_log_density(law, 0) > -Inf) c(1e-6, 1e-8) * max(abs(bt_quantile(law, c(.25, .75))))
   out <- vapply(at, function(x) {
     total <- numeric(4L)
