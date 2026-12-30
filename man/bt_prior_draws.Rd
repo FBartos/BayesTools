@@ -42,9 +42,12 @@ gates and the components are independent draws. A coordinate with a closed gate 
 null prior. Gates have the states that a sampler visits. A closed total of a
 \code{\link{bt_gate_prior}()} leaves the others as they are. Coefficients with a joint prior,
 such as \code{\link{prior_g}()} or \code{\link{prior_ordered}()}, are independent draws of
-that prior, with the scale or shares that they have in common. \code{bt_program_law()} refuses
-a quantity that depends on such coefficients, or that is not a multiple of \code{source}, with a
-\code{BayesTools_linear_target_unavailable} error.
+that prior, with the scale or shares that they have in common.
+
+\code{bt_program_law()} is for shares of an SD or a variance. The other coordinates of the
+quantity need point priors or a continuous prior on positive values, on each side of their gate.
+It refuses others, coefficients with a joint prior, and a quantity that is not a multiple of
+\code{source}, with a \code{BayesTools_linear_target_unavailable} error.
 }
 \value{
 \code{bt_prior_draws()} returns a list with the matrix \code{values} of the coordinates,

@@ -97,23 +97,15 @@ bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
   list(values = value[event], atom = atom[event], event = event)
 }
 
-# Draws with every continuous coordinate at one quantile of its prior, which is
-# that of the continuous components of a mixture
+# Draws with every continuous coordinate at one quantile of its prior
 .hold_draws <- function(prior, model, p) {
-  at <- function(law, p) {
-    if (inherits(law, "bt_mixture")) {
-      laws <- Filter(function(x) x$distribution != "point", law$laws)
-      law <- if (length(laws) == 1L) laws[[1L]] else bt_mixture(laws)
-    }
-    bt_quantile(law, p)
-  }
   for (j in seq_len(ncol(prior$values))) {
     id <- colnames(prior$values)[j]
     free <- !prior$points[, j]
     gate <- model$groups[[id]]
     open <- if (gate %in% colnames(prior$gates)) prior$gates[, gate] else rep(TRUE, length(free))
-    if (any(free & open)) prior$values[free & open, j] <- at(model$priors[[id]], p[j])
-    if (any(free & !open)) prior$values[free & !open, j] <- at(model$nulls[[id]], p[j])
+    if (any(free & open)) prior$values[free & open, j] <- bt_quantile(model$priors[[id]], p[j])
+    if (any(free & !open)) prior$values[free & !open, j] <- bt_quantile(model$nulls[[id]], p[j])
   }
   prior$values
 }
@@ -139,6 +131,15 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   others <- setdiff(used, c(names(program$expressions), source))
   if (!source %in% used || !all(others %in% names(model$priors))) unavailable("The quantity is not a multiple of '", source, "'.")
   if (any(others %in% model$structured$ids)) unavailable("The quantity depends on a joint prior of several coefficients.")
+  # A coordinate that can be zero between its bounds, or in some of its
+  # components, would hide zeros of the quantity.
+  share <- function(law) {
+    if (inherits(law, "bt_mixture")) return(all(vapply(law$laws, function(x) x$distribution == "point", NA)))
+    is.null(law) || law$distribution == "point" || law$lower >= 0
+  }
+  for (id in others) if (!share(model$priors[[id]]) || !share(model$nulls[[id]])) {
+    unavailable("The coordinate '", id, "' needs point priors or one continuous prior on positive values.")
+  }
   gate <- intersect(model$groups[[source]], names(model$gates))
   null <- model$nulls[[source]]
   if (length(gate) && !is.null(null) && !(null$distribution == "point" && null$lower == 0)) {
@@ -198,11 +199,7 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   varies <- length(unique(c(multiple, if (n > length(multiple)) 0))) > 1L
   # The density at zero is an average of inverse multiples. Where that of the
   # coordinate is zero or infinite, it depends on the smallest shares.
-  # The smallest multiples also show a zero between the bounds of a coordinate:
-  # the variance is finite if the probability below x falls faster than x^2.
-  least <- sort(multiple)[seq_len(min(201, length(multiple)))]
-  steep <- mean(log(least[length(least)] / least)) < 1 / 1.5
-  resolved <- constant || (tiny == 0 && steep && is.finite(bt_log_density(law, 0)) && all(power <= .51))
+  resolved <- constant || (tiny == 0 && is.finite(bt_log_density(law, 0)) && all(power <= .51))
   structure(function(at) {
     parts <- vapply(at, function(x) {
       out <- if (length(multiple)) bt_law_probability(law, x / multiple) else list(density = 0, below = 0, above = 0)

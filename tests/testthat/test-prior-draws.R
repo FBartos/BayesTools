@@ -241,41 +241,27 @@ test_that("the law of a multiple refuses a joint prior on either side of a gate"
 test_that("the law of a multiple uses the prior of each gate state", {
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1)), scale = FALSE)
   zero <- prior("point", list(0))
-  normal <- prior("normal", list(0, 1))
-  above <- stats::integrate(function(z) 2 * stats::dnorm(z) * exp(-.1 / z), 0, Inf)$value
-  for (sides in list(list(zero, normal), list(normal, zero))) {
+  law <- function(alternative, null, expression, ...) {
     model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0),
-                           list(intercept = zero, x = sides[[1]], tau = prior("exponential", list(1))), nulls = list(x = sides[[2]]))
+                           list(intercept = zero, x = alternative, tau = prior("exponential", list(1))), nulls = list(x = null))
     program <- bt_program(model$priors)
-    node <- program$define("tau * abs(mu_x)")
-    out <- bt_with_seed(1, bt_program_law(model, program, node, "tau"))(c(0, .1))
+    bt_with_seed(1, bt_program_law(model, program, program$define(expression), "tau", ...))
+  }
+  share <- prior("beta", list(2, 1))
+  above <- stats::integrate(function(x) 2 * x * exp(-.1 / x), 0, 1)$value
+  for (sides in list(list(zero, share), list(share, zero))) {
+    out <- law(sides[[1]], sides[[2]], "tau * mu_x")(c(0, .1))
     expect_equal(out$below + out$above + out$atom, c(1, 1))
     expect_lt(abs(out$atom[1] - .5), .01)
     expect_lt(abs(out$above[2] - above / 2), .01)
-    # The inverse of a normal coordinate has no mean.
-    expect_identical(out$density[1], NA_real_)
   }
-
-  # A spike in a mixture, as the alternative and as the null
-  mixture <- bt_mixture(list(zero, normal))
-  for (sides in list(list(mixture, NULL), list(normal, mixture), list(mixture, normal))) {
-    model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0),
-                           list(intercept = zero, x = sides[[1]], tau = prior("exponential", list(1))),
-                           nulls = Filter(Negate(is.null), list(x = sides[[2]])))
-    program <- bt_program(model$priors)
-    node <- program$define("tau * abs(mu_x)")
-    out <- bt_with_seed(1, bt_program_law(model, program, node, "tau"))(c(0, .1))
-    expect_equal(out$below + out$above + out$atom, c(1, 1))
-    # A mixture has the weight of its two components.
-    expect_lt(abs(out$atom[1] - if (is.null(sides[[2]])) 1 / 2 else 1 / 3), .01)
+  # The null does not matter where the gate is open.
+  null <- prior("beta", list(.5, 1))
+  expect_identical(law(prior("beta", list(2, 2)), null, "tau * sqrt(mu_x)")(0)$density, NA_real_)
+  expect_lt(abs(law(prior("beta", list(2, 2)), null, "tau * sqrt(mu_x)", open = "x")(0)$density - 1.6), .05)
+  # A coordinate that is zero within its range or in a component is no share.
+  normal <- prior("normal", list(0, 1))
+  for (sides in list(list(normal, zero), list(zero, normal), list(bt_mixture(list(zero, share)), zero), list(share, bt_mixture(list(zero, share))))) {
+    expect_error(law(sides[[1]], sides[[2]], "tau * abs(mu_x)"), "continuous prior on positive values", class = "BayesTools_linear_target_unavailable")
   }
-
-  # The null of a gate does not matter where the gate is open.
-  model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0),
-                         list(intercept = zero, x = prior("beta", list(2, 2)), tau = prior("exponential", list(1))),
-                         nulls = list(x = prior("beta", list(.5, 1))))
-  program <- bt_program(model$priors)
-  node <- program$define("tau * sqrt(mu_x)")
-  expect_identical(bt_with_seed(1, bt_program_law(model, program, node, "tau"))(0)$density, NA_real_)
-  expect_lt(abs(bt_with_seed(1, bt_program_law(model, program, node, "tau", open = "x"))(0)$density - 1.6), .05)
 })
