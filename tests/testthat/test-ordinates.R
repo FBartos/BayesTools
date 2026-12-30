@@ -985,6 +985,9 @@ test_that("priors of effects average over the parameter that multiplies them", {
   expect_equal(half$above, out$above / 2, tolerance = 1e-5)
   expect_equal(half$density, out$density / 2, tolerance = 1e-5)
   expect_equal(half$below + half$above + half$atom, 1)
+  expect_equal(bt_effect_probability(gated, slope, .3, conditional = FALSE, event = gated$groups[[design$ids[3]]]),
+               bt_effect_probability(gated, slope, .3, conditional = FALSE))
+  expect_error(bt_effect_probability(gated, slope, .3, conditional = FALSE, event = "other"), "Unknown inclusion event", class = "bt_error")
   both <- stats::setNames(c(2, 3), design$ids[2:3])
   named <- bt_effect_probability(gated, both, .6, event = gated$groups[[design$ids[2]]])
   tail <- function(sd) average(function(s) stats::pnorm(.6, 0, sqrt(s^2 + sd^2), lower.tail = FALSE))
