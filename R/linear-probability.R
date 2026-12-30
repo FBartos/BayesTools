@@ -334,7 +334,6 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
   parts <- parts[, colnames(parts) != source & colSums(parts != 0) > 0, drop = FALSE]
   # The multiplier is in every model.
   if (direct != 0 && (is.null(event) || any(c(source, model$groups[[source]]) %in% event))) conditional <- FALSE
-  if (!conditional) event <- NULL
   # A value of the multiplier at which no coefficient cancels shows which
   # components are constant. They move with it and have its density.
   probe <- Find(function(scale) all(parts[1L, ] + scale * parts[2L, ] != 0), seq_len(ncol(parts) + 1L))
