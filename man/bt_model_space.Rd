@@ -36,7 +36,8 @@ among the models where it has an effect.
 A list with
 \item{states}{a logical matrix with the open gates of every draw.}
 \item{gates}{a data frame with the prior and the posterior probability of every
-\code{gate} and the Bayes factor for its inclusion.}
+\code{gate}, the number of draws \code{n_draws} behind the latter, and the Bayes
+factor for its inclusion.}
 \item{included}{a logical matrix with the open gates of every visited model, from the
 most to the least frequent one.}
 \item{models}{a data frame with the prior and the posterior probability of these models

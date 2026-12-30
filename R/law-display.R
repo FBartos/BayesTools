@@ -72,14 +72,7 @@
       if (!is.null(asym) && is.finite(asym$order) && asym$order < 1) add_pole(hi, "left")
     }
   }
-  # Additional families with analytical poles at 0
   if (identical(dist, "betaprime") && lo == 0 && p$alpha < 1) add_pole(0, "right")
-  if (identical(dist, "weibull") && is.finite(lo) && lo == 0 && !is.null(p$shape) && p$shape < 1) {
-    add_pole(0, "right")
-  }
-  if (identical(dist, "f") && is.finite(lo) && lo == 0 && !is.null(p$df1) && p$df1 < 2) {
-    add_pole(0, "right")
-  }
   if (!length(rows)) return(empty)
   out <- do.call(rbind, rows)
   out <- out[!duplicated(paste(out$x, out$side, sep = "|")), , drop = FALSE]
@@ -209,10 +202,13 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
   family_label <- switch(dist,
     point = "Spike", normal = "Normal", t = "Student-t",
     cauchy = "Cauchy", laplace = "Laplace", lognormal = "Lognormal",
-    gamma = "Gamma", invgamma = "InvGamma", exponential = , exp = "Exp",
-    beta = "Beta", uniform = "Uniform", moment = "MOM",
-    invmoment = "iMOM", invchi = "InvChi", betaprime = "BetaPrime", weibull = "Weibull", f = "F",
+    gamma = "Gamma", invgamma = "InvGamma", exponential = , exp = "Exponential",
+    beta = "Beta", uniform = "Uniform", moment = "Moment",
+    invmoment = "InvMoment", invchi = "InvChi", betaprime = "BetaPrime",
     flat = "Flat", reciprocal = "Jeffreys(scale)", gammashape = "Jeffreys(gamma shape)", dist
+  )
+  short_family <- switch(dist,
+    exponential = , exp = "Exp", moment = "MOM", invmoment = "iMOM", family_label
   )
   nat <- .bt_law_natural_support(law)
   sup <- c(as.numeric(law$lower), as.numeric(law$upper))
@@ -231,9 +227,40 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
     paste0(law$contrast, " contrast: ")
   )
   bounds_txt <- if (truncated) paste0("[", num(sup[1L]), ", ", num(sup[2L]), "]") else ""
-  param_txt <- paste(vapply(params, num, ""), collapse = ", ")
-  short <- if (improper) family_label else paste0(family_label, "(", param_txt, ")", bounds_txt)
-  lbl <- paste0(prefix, short)
+  if (dist %in% c("moment", "invmoment")) {
+    loc <- if (is.null(params$location)) 0 else as.numeric(params$location)
+    ord <- if (is.null(params$order)) 1 else as.numeric(params$order)
+    tau_v <- as.numeric(params$tau)
+    if (identical(dist, "moment")) {
+      mode_v <- sqrt(2 * ord * tau_v)
+      default_extra <- abs(loc) <= 1e-12 && abs(ord - 1) <= 1e-12
+      if (default_extra) {
+        param_txt <- num(mode_v)
+      } else {
+        parts <- c(paste0("mode = ", num(mode_v)))
+        if (abs(ord - 1) > 1e-12) parts <- c(parts, paste0("order = ", num(ord)))
+        if (abs(loc) > 1e-12) parts <- c(parts, paste0("location = ", num(loc)))
+        param_txt <- paste(parts, collapse = ", ")
+      }
+    } else {
+      df_v <- as.numeric(params$df)
+      factor_v <- ((df_v + 1) / (2 * ord))^(1 / ord)
+      mode_v <- sqrt(tau_v / factor_v)
+      default_extra <- abs(loc) <= 1e-12 && abs(ord - 1) <= 1e-12
+      if (default_extra) {
+        param_txt <- paste(c(num(mode_v), num(df_v)), collapse = ", ")
+      } else {
+        parts <- c(paste0("mode = ", num(mode_v)), paste0("df = ", num(df_v)))
+        if (abs(ord - 1) > 1e-12) parts <- c(parts, paste0("order = ", num(ord)))
+        if (abs(loc) > 1e-12) parts <- c(parts, paste0("location = ", num(loc)))
+        param_txt <- paste(parts, collapse = ", ")
+      }
+    }
+  } else {
+    param_txt <- paste(vapply(params, num, ""), collapse = ", ")
+  }
+  values_txt <- if (improper) "" else paste0("(", param_txt, ")", bounds_txt)
+  lbl <- paste0(prefix, family_label, values_txt)
   list(
     distribution = dist,
     family_label = family_label,
@@ -247,7 +274,7 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
     poles = .bt_law_poles(law),
     contrast = law$contrast,
     label = lbl,
-    short_label = short,
+    short_label = paste0(short_family, values_txt),
     lower_text = if (truncated) num(sup[1L]) else "",
     upper_text = if (truncated) num(sup[2L]) else ""
   )
@@ -261,6 +288,191 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
   info <- bt_law_info(x, digits = digits)
   if (!silent) cat(info$label, "\n")
   invisible(x)
+}
+
+.bt_component_open_limit <- function(law, side_src, transform) {
+  # Determine analytic limiting density at an infinite source boundary
+  # (side_src = "lower" => x -> -Inf, "upper" => x -> +Inf) mapped by transform
+  # to a finite target boundary. Returns "pole", "zero", or "finite".
+  # Derived strictly from declared distribution family + parameters + transform.
+  if (!inherits(law, "bt_law") || inherits(law, "bt_mixture")) return("unknown")
+  dist <- law$distribution
+  p <- law$parameters
+  t_key <- tolower(as.character(transform)[1L])
+
+  # Exponential rate of Jacobian |dx/dy| as |x| -> Inf:
+  #   exp (x -> -Inf):       |dx/dy| = exp(|x|)                (exp_rate = 1)
+  #   d_to_or (x -> -Inf):   |dx/dy| ~ exp(pi/sqrt(3) * |x|)   (exp_rate = pi / sqrt(3))
+  #   tanh / z_to_r (|x|->): |dx/dy| ~ exp(2|x|)/4             (exp_rate = 2)
+  #   inv_logit / plogis:    |dx/dy| ~ exp(|x|)                (exp_rate = 1)
+  #   d_to_r (|x| -> Inf):   |dx/dy| ~ |x|^3 / 4               (poly_deg = 3, exp_rate = 0)
+  exp_rate <- switch(t_key,
+    exp = 1,
+    d_to_or = pi / sqrt(3),
+    tanh = , z_to_r = 2,
+    inv_logit = , plogis = 1,
+    0
+  )
+  poly_deg <- if (identical(t_key, "d_to_r")) 3 else 0
+
+  if (exp_rate == 0 && poly_deg == 0) return("unknown")
+
+  if (dist %in% c("normal", "moment")) return("zero")
+  if (identical(dist, "cauchy")) return("pole")
+  if (identical(dist, "t") || identical(dist, "invmoment") ||
+      (identical(dist, "invchi") && identical(side_src, "upper"))) {
+    df <- as.numeric(p$df)
+    if (!is.finite(df)) return("zero")
+    if (exp_rate > 0) return("pole")
+    if (df < 2 - 1e-12) return("pole")
+    if (abs(df - 2) <= 1e-12) return("finite")
+    return("zero")
+  }
+  if (identical(dist, "laplace")) {
+    rate <- 1 / as.numeric(p$scale)
+    if (exp_rate > 0) {
+      if (rate < exp_rate - 1e-12) return("pole")
+      if (abs(rate - exp_rate) <= 1e-12) return("finite")
+      return("zero")
+    }
+    return("zero")
+  }
+  if (identical(dist, "exponential") && identical(side_src, "upper")) {
+    rate <- as.numeric(p$rate)
+    if (exp_rate > 0) {
+      if (rate < exp_rate - 1e-12) return("pole")
+      if (abs(rate - exp_rate) <= 1e-12) return("finite")
+      return("zero")
+    }
+    return("zero")
+  }
+  if (identical(dist, "gamma") && identical(side_src, "upper")) {
+    shape <- as.numeric(p$shape)
+    rate <- as.numeric(p$rate)
+    if (exp_rate > 0) {
+      if (rate < exp_rate - 1e-12) return("pole")
+      if (abs(rate - exp_rate) <= 1e-12) {
+        if (shape > 1 + 1e-12) return("pole")
+        if (abs(shape - 1) <= 1e-12) return("finite")
+        return("zero")
+      }
+      return("zero")
+    }
+    return("zero")
+  }
+  if (identical(dist, "invgamma") && identical(side_src, "upper")) {
+    shape <- as.numeric(p$shape)
+    if (exp_rate > 0) return("pole")
+    if (shape < 2 - 1e-12) return("pole")
+    if (abs(shape - 2) <= 1e-12) return("finite")
+    return("zero")
+  }
+  if (identical(dist, "lognormal") && identical(side_src, "upper")) {
+    if (exp_rate > 0) return("pole")
+    return("zero")
+  }
+  "unknown"
+}
+
+.bt_transform_poles <- function(cont, transform, out_cont_support, tr_info) {
+  empty <- data.frame(x = numeric(0), side = character(0), kind = character(0),
+                      stringsAsFactors = FALSE)
+  t_key <- tolower(as.character(transform)[1L])
+  rows <- list()
+  add_p <- function(x, side) {
+    rows[[length(rows) + 1L]] <<- data.frame(x = as.numeric(x), side = side,
+                                             kind = "declared_pole", stringsAsFactors = FALSE)
+  }
+
+  for (c in cont) {
+    law <- c$law
+    c_info <- bt_law_info(law)
+    c_sup <- c_info$support
+
+    # 1. Map finite source poles through transform, accounting for Jacobian order changes
+    src_poles <- c_info$poles
+    if (is.data.frame(src_poles) && nrow(src_poles)) {
+      for (k in seq_len(nrow(src_poles))) {
+        px <- src_poles$x[k]
+        ps <- src_poles$side[k]
+        if (identical(t_key, "sqrt") && abs(px) <= 1e-12) {
+          dist <- law$distribution
+          p <- law$parameters
+          still_pole <- switch(dist,
+            gamma = !is.null(p$shape) && p$shape < 0.5 - 1e-12,
+            beta = !is.null(p$alpha) && p$alpha < 0.5 - 1e-12,
+            FALSE
+          )
+          if (!still_pole) next
+        }
+        px_t <- .bt_transform_eval(px, transform)$y
+        if (!is.finite(px_t)) next
+        out_side <- if (isTRUE(tr_info$increasing) || ps == "both") ps else if (ps == "right") "left" else "right"
+        add_p(px_t, out_side)
+      }
+    }
+
+    # 2. Open infinite source boundaries mapped to finite target endpoints
+    if (is.infinite(c_sup[1L]) && c_sup[1L] < 0) {
+      lim <- .bt_component_open_limit(law, "lower", transform)
+      if (identical(lim, "pole")) {
+        end_y <- if (isTRUE(tr_info$increasing)) out_cont_support[1L] else out_cont_support[2L]
+        end_side <- if (isTRUE(tr_info$increasing)) "right" else "left"
+        if (is.finite(end_y)) add_p(end_y, end_side)
+      }
+    }
+    if (is.infinite(c_sup[2L]) && c_sup[2L] > 0) {
+      lim <- .bt_component_open_limit(law, "upper", transform)
+      if (identical(lim, "pole")) {
+        end_y <- if (isTRUE(tr_info$increasing)) out_cont_support[2L] else out_cont_support[1L]
+        end_side <- if (isTRUE(tr_info$increasing)) "left" else "right"
+        if (is.finite(end_y)) add_p(end_y, end_side)
+      }
+    }
+  }
+
+  if (!length(rows)) return(empty)
+  out <- do.call(rbind, rows)
+  out <- out[!duplicated(paste(round(out$x, 12), out$side, sep = "|")), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+bt_transform_poles <- function(law, transform = "identity") {
+  if (!inherits(law, "bt_law")) .law_error("Supply a bt_law object.")
+  if (is.null(transform) || identical(tolower(as.character(transform)[1L]), "identity")) {
+    return(.bt_law_poles(law))
+  }
+  comps <- if (inherits(law, "bt_mixture")) {
+    parts <- bt_components(list(law))
+    lapply(parts, function(p) list(law = p$laws[[1L]], mass = p$probability))
+  } else if (!is.null(law$factor_law)) {
+    list(list(law = law$factor_law, mass = 1))
+  } else {
+    list(list(law = law, mass = 1))
+  }
+  cont <- Filter(function(c) !identical(c$law$distribution, "point"), comps)
+  if (!length(cont)) {
+    return(data.frame(x = numeric(0), side = character(0), kind = character(0), stringsAsFactors = FALSE))
+  }
+  sups <- lapply(cont, function(c) bt_law_info(c$law)$support)
+  cont_support <- c(min(vapply(sups, `[[`, numeric(1), 1L)), max(vapply(sups, `[[`, numeric(1), 2L)))
+  tr_info <- bt_transform_support(cont_support, transform)
+  .bt_transform_poles(cont, transform, tr_info$support, tr_info)
+}
+
+.bt_open_endpoint_is_zero <- function(cont, target_side, transform, tr_info) {
+  src_side <- if ((identical(target_side, "lower") && isTRUE(tr_info$increasing)) ||
+                  (identical(target_side, "upper") && !isTRUE(tr_info$increasing))) "lower" else "upper"
+  any_inf <- FALSE
+  for (c in cont) {
+    c_sup <- bt_law_info(c$law)$support
+    is_inf_end <- if (identical(src_side, "lower")) is.infinite(c_sup[1L]) && c_sup[1L] < 0 else is.infinite(c_sup[2L]) && c_sup[2L] > 0
+    if (!is_inf_end) next
+    any_inf <- TRUE
+    if (!identical(.bt_component_open_limit(c$law, src_side, transform), "zero")) return(FALSE)
+  }
+  any_inf
 }
 
 bt_prepare_plot.bt_law <- function(object, kind = "prior", n = 1000L, xlim = NULL,
@@ -374,39 +586,170 @@ bt_prepare_plot.bt_law <- function(object, kind = "prior", n = 1000L, xlim = NUL
     axis_support <- c(-Inf, Inf)
   }
 
-  # Compute source-scale evaluation window
-  rng_info <- bt_law_range(object, coverage = coverage, tail_iqr = tail_iqr)
-  source_xlim <- if (!is.null(prior_range)) {
-    prior_range
-  } else if (!is.null(xlim) && !has_transform) {
+  # Validate explicit xlim on the display scale early before computing automatic bounds
+  if (!is.null(xlim)) {
     if (!is.numeric(xlim) || length(xlim) != 2L || any(!is.finite(xlim)) || xlim[1L] >= xlim[2L]) {
       .model_stop("Supply two increasing finite limits for 'xlim'.", "BayesTools_plot_input")
     }
-    xlim
-  } else {
-    bt_pretty_axes(rng_info$limits, support = axis_support)$limits
   }
 
-  # Component-aware grid so narrow continuous components inside a mixture are always resolved
+  # Resolve target-scale supports, poles, and quantiles before building the curve grid
+  rng_info <- bt_law_range(object, coverage = coverage, tail_iqr = tail_iqr)
+  out_cont_support <- cont_support
+  out_axis_support <- axis_support
+  out_poles <- info$poles
+  out_rng <- rng_info$limits
+  out_q5 <- rng_info$quantiles
+  tr_info <- if (has_transform) bt_transform_support(cont_support, transform) else list(support = cont_support, increasing = TRUE)
+  if (has_transform) {
+    out_cont_support <- tr_info$support
+    nat_src <- if (identical(info$distribution, "uniform")) c(-Inf, Inf) else info$natural_support
+    out_axis_support <- bt_transform_support(nat_src, transform)$support
+    if (!is.null(spikes) && nrow(spikes)) {
+      out_axis_support <- c(min(out_axis_support[1L], min(spikes$x)),
+                            max(out_axis_support[2L], max(spikes$x)))
+    }
+    out_poles <- .bt_transform_poles(cont, transform, out_cont_support, tr_info)
+    map_q5_window <- function(q5_src, sup_use) {
+      if (is.null(q5_src) || length(q5_src) != 5L || any(!is.finite(q5_src[2:4]))) return(NULL)
+      qt <- .bt_transform_eval(q5_src, transform)$y
+      if (length(qt) != 5L) return(NULL)
+      if (!isTRUE(tr_info$increasing)) qt <- rev(qt)
+      if (any(!is.finite(qt[2:4]))) return(NULL)
+      if (!is.finite(qt[1L])) qt[1L] <- -Inf
+      if (!is.finite(qt[5L])) qt[5L] <- Inf
+      win <- .bt_half_iqr_window(qt, support = sup_use, tail_iqr = tail_iqr)
+      if (length(win) != 2L || any(!is.finite(win)) || win[1L] >= win[2L]) return(NULL)
+      list(q5 = qt, window = win)
+    }
+    mapped_single <- if (!is.null(out_q5)) map_q5_window(out_q5, out_axis_support) else NULL
+    out_q5 <- if (!is.null(mapped_single)) mapped_single$q5 else NULL
+    if (!is.null(prior_range)) {
+      pr_raw <- .bt_transform_eval(prior_range, transform)$y
+      if (length(pr_raw) != 2L || any(!is.finite(pr_raw)) || pr_raw[1L] == pr_raw[2L]) {
+        .model_stop(
+          paste0("'prior_range' maps outside the finite range of transform '", transform, "'."),
+          "BayesTools_plot_input"
+        )
+      }
+      out_rng <- sort(pr_raw)
+      out_q5 <- NULL
+    } else if (!is.null(xlim)) {
+      out_rng <- xlim
+    } else if (!is.null(mapped_single)) {
+      win_t <- mapped_single$window
+      if (!is.null(spikes) && nrow(spikes)) {
+        win_t <- range(c(win_t, spikes$x))
+      }
+      out_rng <- win_t
+    } else {
+      # Mixtures (or laws with nonfinite extreme quantiles): derive target-scale
+      # window from each component's finite central quartiles so no component is
+      # silently dropped when an outer quantile overflows.
+      alpha_c <- (1 - coverage) / 2
+      comp_wins <- vector("list", length(cont))
+      missing_comp <- FALSE
+      for (ci in seq_along(cont)) {
+        c <- cont[[ci]]
+        qs <- tryCatch(bt_quantile(c$law, c(alpha_c, 0.25, 0.5, 0.75, 1 - alpha_c)), error = function(e) numeric(0))
+        res_c <- map_q5_window(qs, out_axis_support)
+        if (!is.null(res_c)) {
+          comp_wins[[ci]] <- res_c$window
+        } else {
+          c_lim <- tryCatch(bt_law_range(c$law, coverage = coverage, tail_iqr = tail_iqr)$limits, error = function(e) numeric(0))
+          c_end <- if (length(c_lim) == 2L) sort(.bt_transform_eval(c_lim, transform)$y) else numeric(0)
+          c_end <- c_end[is.finite(c_end)]
+          if (length(c_end) == 2L && c_end[1L] < c_end[2L]) {
+            comp_wins[[ci]] <- c_end
+          } else {
+            missing_comp <- TRUE
+          }
+        }
+      }
+      if (missing_comp) {
+        .model_stop(
+          paste0("Cannot determine finite display limits for all mixture components under transform '", transform, "'; supply explicit 'xlim'."),
+          "BayesTools_plot_input"
+        )
+      }
+      comp_wins <- Filter(Negate(is.null), comp_wins)
+      if (length(comp_wins)) {
+        out_rng <- range(c(unlist(comp_wins, use.names = FALSE), if (!is.null(spikes)) spikes$x))
+      } else {
+        end_raw <- .bt_transform_eval(rng_info$limits, transform)$y
+        end_t <- sort(end_raw[is.finite(end_raw)])
+        if (length(end_t) == 2L && end_t[1L] < end_t[2L]) {
+          out_rng <- end_t
+        } else {
+          .model_stop(
+            paste0("Cannot determine finite display limits under transform '", transform, "'; supply explicit 'xlim'."),
+            "BayesTools_plot_input"
+          )
+        }
+      }
+    }
+  } else if (!is.null(prior_range)) {
+    out_rng <- prior_range
+    out_q5 <- NULL
+  }
+
+  eval_xlim <- if (!is.null(xlim)) {
+    xlim
+  } else if (!is.null(prior_range)) {
+    out_rng
+  } else {
+    bt_pretty_axes(out_rng, support = out_axis_support)$limits
+  }
+
+  # Component-aware grid directly on the plotted scale (inverse-mapped when transformed)
   curves <- NULL
   if (length(cont)) {
-    lo <- max(source_xlim[1L], cont_support[1L])
-    hi <- min(source_xlim[2L], cont_support[2L])
+    lo <- max(eval_xlim[1L], out_cont_support[1L])
+    hi <- min(eval_xlim[2L], out_cont_support[2L])
     if (lo < hi) {
-      if (length(cont) == 1L) {
-        grid <- seq(lo, hi, length.out = n)
+      # Open boundary check: source bound was infinite (or open log domain) mapped to a finite target endpoint
+      lo_is_open <- has_transform && is.finite(out_cont_support[1L]) && abs(lo - out_cont_support[1L]) <= 1e-12 * max(1, hi - lo) &&
+        ((isTRUE(tr_info$increasing) && is.infinite(cont_support[1L])) ||
+         (!isTRUE(tr_info$increasing) && is.infinite(cont_support[2L])))
+      hi_is_open <- has_transform && is.finite(out_cont_support[2L]) && abs(hi - out_cont_support[2L]) <= 1e-12 * max(1, hi - lo) &&
+        ((isTRUE(tr_info$increasing) && is.infinite(cont_support[2L])) ||
+         (!isTRUE(tr_info$increasing) && is.infinite(cont_support[1L])))
+
+      must_keep <- numeric(0)
+      if (length(cont) == 1L && !has_transform) {
+        c1 <- cont[[1L]]
+        q_loc <- tryCatch(
+          bt_quantile(c1$law, c(0.001, 0.025, 0.25, 0.5, 0.75, 0.975, 0.999)),
+          error = function(e) numeric(0)
+        )
+        q_loc <- q_loc[is.finite(q_loc) & q_loc >= lo & q_loc <= hi]
+        span_core <- if (length(q_loc) >= 2L) max(q_loc) - min(q_loc) else hi - lo
+        if (span_core > 0 && span_core < 0.25 * (hi - lo)) {
+          n_bg <- max(64L, as.integer(floor(0.35 * n)))
+          n_q  <- max(64L, as.integer(floor(0.45 * n)))
+          n_in <- max(32L, n - n_bg - n_q)
+          q_dense <- tryCatch(
+            bt_quantile(c1$law, seq(0.0005, 0.9995, length.out = n_q)),
+            error = function(e) numeric(0)
+          )
+          q_dense <- q_dense[is.finite(q_dense) & q_dense >= lo & q_dense <= hi]
+          pts <- list(seq(lo, hi, length.out = n_bg), q_dense, seq(min(q_loc), max(q_loc), length.out = n_in))
+          grid <- sort(unique(unlist(pts, use.names = FALSE)))
+          grid <- grid[grid >= lo & grid <= hi]
+        } else {
+          grid <- seq(lo, hi, length.out = n)
+        }
       } else {
         k_c <- length(cont)
-        n_base <- max(32L, as.integer(floor(n / (k_c + 1L))))
+        n_base <- if (k_c == 1L) max(64L, as.integer(floor(0.35 * n))) else max(32L, as.integer(floor(n / (k_c + 1L))))
         pts <- list(seq(lo, hi, length.out = n_base))
         n_each <- max(24L, as.integer(floor((n - n_base) / k_c)))
         for (c in cont) {
-          c_sup <- bt_law_info(c$law)$support
+          c_sup_raw <- bt_law_info(c$law)$support
+          c_sup <- if (has_transform) bt_transform_support(c_sup_raw, transform)$support else c_sup_raw
           c_lo <- max(lo, c_sup[1L])
           c_hi <- min(hi, c_sup[2L])
           if (!is.finite(c_lo) || !is.finite(c_hi) || c_lo >= c_hi) next
-          # Bracket internal finite component boundaries on both sides to preserve
-          # discontinuities cleanly without inflating trapezoidal mass.
           eps_b <- max(1e-9, 1e-6 * (c_hi - c_lo))
           b_pts <- numeric(0)
           if (is.finite(c_sup[1L]) && c_sup[1L] > lo && c_sup[1L] < hi) {
@@ -415,110 +758,232 @@ bt_prepare_plot.bt_law <- function(object, kind = "prior", n = 1000L, xlim = NUL
           if (is.finite(c_sup[2L]) && c_sup[2L] > lo && c_sup[2L] < hi) {
             b_pts <- c(b_pts, max(lo, c_sup[2L] - eps_b), min(hi, c_sup[2L] + eps_b))
           }
-          if (length(b_pts)) pts[[length(pts) + 1L]] <- b_pts
-          q_loc <- tryCatch(
-            bt_quantile(c$law, c(0.001, 0.025, 0.25, 0.5, 0.75, 0.975, 0.999)),
-            error = function(e) numeric(0)
-          )
-          q_loc <- q_loc[is.finite(q_loc) & q_loc >= c_lo & q_loc <= c_hi]
-          if (length(q_loc) >= 2L) {
-            w_lo <- max(c_lo, min(q_loc))
-            w_hi <- min(c_hi, max(q_loc))
-            n_outer <- max(10L, as.integer(floor(n_each / 2L)))
-            n_inner <- max(10L, n_each - n_outer)
-            pts[[length(pts) + 1L]] <- c(
-              q_loc,
-              if (w_hi > w_lo) seq(w_lo, w_hi, length.out = n_outer) else numeric(0)
-            )
-            if (length(q_loc) >= 5L && q_loc[5L] > q_loc[3L]) {
-              pts[[length(pts) + 1L]] <- seq(q_loc[3L], q_loc[5L], length.out = n_inner)
+          if (length(b_pts)) {
+            pts[[length(pts) + 1L]] <- b_pts
+            must_keep <- c(must_keep, b_pts)
+          }
+          # Allocate dense source-quantile points strictly inside [c_lo, c_hi]
+          # so concentrated transformed distributions (e.g. exp(Normal(-4, 0.1))
+          # or tanh(Normal(4, 0.1))) are accurately resolved without wasting points
+          # outside the requested window.
+          n_q <- max(24L, as.integer(floor(0.6 * n_each)))
+          p_lo <- 1e-5
+          p_hi <- 1 - 1e-5
+          if (has_transform) {
+            inv_ends <- tryCatch(.bt_transform_inv(c(c_lo, c_hi), transform)$x, error = function(e) c(NA_real_, NA_real_))
+            if (length(inv_ends) == 2L && all(is.finite(inv_ends))) {
+              s_rng <- sort(inv_ends)
+              cdf_lo <- tryCatch(bt_cdf(c$law, s_rng[1L]), error = function(e) NA_real_)
+              cdf_hi <- tryCatch(bt_cdf(c$law, s_rng[2L]), error = function(e) NA_real_)
+              if (is.finite(cdf_lo)) p_lo <- max(1e-5, min(1 - 1e-5, cdf_lo))
+              if (is.finite(cdf_hi)) p_hi <- max(1e-5, min(1 - 1e-5, cdf_hi))
             }
+          } else {
+            cdf_lo <- tryCatch(bt_cdf(c$law, c_lo), error = function(e) NA_real_)
+            cdf_hi <- tryCatch(bt_cdf(c$law, c_hi), error = function(e) NA_real_)
+            if (is.finite(cdf_lo)) p_lo <- max(1e-5, min(1 - 1e-5, cdf_lo))
+            if (is.finite(cdf_hi)) p_hi <- max(1e-5, min(1 - 1e-5, cdf_hi))
+          }
+          probs_q <- if (p_hi > p_lo + 1e-9) {
+            sort(unique(c(
+              p_lo + c(1e-4, 1e-3, 5e-3) * (p_hi - p_lo),
+              seq(p_lo, p_hi, length.out = n_q),
+              p_hi - c(1e-4, 1e-3, 5e-3) * (p_hi - p_lo)
+            )))
+          } else numeric(0)
+          q_dense <- if (length(probs_q)) tryCatch(bt_quantile(c$law, probs_q), error = function(e) numeric(0)) else numeric(0)
+          if (has_transform && length(q_dense)) {
+            q_dense <- sort(.bt_transform_eval(q_dense, transform)$y)
+          }
+          q_dense <- q_dense[is.finite(q_dense) & q_dense >= c_lo & q_dense <= c_hi]
+          if (length(q_dense) >= 2L) {
+            w_lo <- max(c_lo, min(q_dense))
+            w_hi <- min(c_hi, max(q_dense))
+            n_lin <- max(12L, n_each - n_q)
+            pts[[length(pts) + 1L]] <- c(
+              q_dense,
+              if (w_hi > w_lo) seq(w_lo, w_hi, length.out = n_lin) else numeric(0)
+            )
           } else {
             pts[[length(pts) + 1L]] <- seq(c_lo, c_hi, length.out = n_each)
           }
         }
         grid <- sort(unique(unlist(pts, use.names = FALSE)))
         grid <- grid[grid >= lo & grid <= hi]
-        if (!is.null(n_points) && length(grid) > n) {
-          keep_idx <- unique(round(seq(1, length(grid), length.out = n)))
-          grid <- grid[keep_idx]
-        }
       }
-      # Nudge exact pole endpoints inward slightly so finite neighbor values exist
-      poles <- info$poles
-      eps <- (hi - lo) * 1e-6
-      if (nrow(poles)) {
-        for (k in seq_len(nrow(poles))) {
-          px <- poles$x[k]
-          if (abs(grid[1L] - px) <= eps) grid[1L] <- px + eps
-          if (abs(grid[length(grid)] - px) <= eps) grid[length(grid)] <- px - eps
-          mid_hit <- which(abs(grid - px) < eps)
-          if (length(mid_hit)) {
-            grid <- sort(unique(c(grid[-mid_hit], px - eps, px + eps)))
+
+      span_g <- hi - lo
+      # Add fine geometric approach points near finite open transform boundaries
+      # (e.g., y -> 0 for exp, y -> +/-1 for tanh/d_to_r, y -> 0/1 for inv_logit)
+      # so steep drops to 0 and boundary poles are resolved accurately.
+      if (lo_is_open || hi_is_open) {
+        offs <- span_g * c(1e-7, 3e-7, 1e-6, 3e-6, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2)
+        extra_pts <- numeric(0)
+        if (lo_is_open) {
+          grid <- grid[grid > lo + 1e-12 * span_g]
+          extra_pts <- c(extra_pts, lo + offs)
+        }
+        if (hi_is_open) {
+          grid <- grid[grid < hi - 1e-12 * span_g]
+          extra_pts <- c(extra_pts, hi - offs)
+        }
+        extra_pts <- extra_pts[extra_pts > lo & extra_pts < hi]
+        grid <- sort(unique(c(grid, extra_pts)))
+      }
+
+      # Nudge ONLY on the singular side of each pole using a local scale anchored
+      # to component medians so heavy-tailed spans never skip central mass, and
+      # separate essential boundary knots (Tier 1) from geometric approach knots
+      # (Tier 2) so coarse n_points budgets never drop essential boundaries.
+      comp_meds <- unlist(lapply(cont, function(c) {
+        m <- tryCatch(bt_quantile(c$law, 0.5), error = function(e) NA_real_)
+        if (!is.finite(m)) return(numeric(0))
+        if (has_transform) m <- .bt_transform_eval(m, transform)$y
+        m[is.finite(m) & m > lo & m < hi]
+      }), use.names = FALSE)
+      essential_keep <- must_keep
+      refine_keep <- numeric(0)
+      pole_eps <- numeric(nrow(out_poles))
+      if (nrow(out_poles)) {
+        for (k in seq_len(nrow(out_poles))) {
+          px <- out_poles$x[k]
+          ps <- out_poles$side[k]
+          cand_meds <- if (identical(ps, "right")) comp_meds[comp_meds > px]
+                       else if (identical(ps, "left")) comp_meds[comp_meds < px]
+                       else comp_meds[comp_meds != px]
+          local_scale <- if (length(cand_meds)) min(span_g, min(abs(cand_meds - px))) else span_g
+          local_scale <- max(local_scale, 1e-8 * max(1, span_g))
+          eps_k <- min(span_g * 1e-6, 1e-4 * local_scale)
+          pole_eps[k] <- eps_k
+          step_mults <- c(1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024)
+          steps_k <- eps_k * step_mults
+          steps_k <- steps_k[steps_k < 0.25 * local_scale]
+          if (!length(steps_k)) steps_k <- eps_k
+          if (identical(ps, "right")) {
+            hit <- which(grid >= px - 1e-12 * max(1, span_g) & grid < px + eps_k)
+            sing_pts <- px + steps_k
+            sing_pts <- sing_pts[sing_pts <= hi]
+            fin_pts <- if (px > lo + eps_k) px - eps_k else numeric(0)
+            ess_k <- c(fin_pts, if (length(sing_pts)) sing_pts[1L] else numeric(0))
+            ref_k <- if (length(sing_pts) > 1L) sing_pts[-1L] else numeric(0)
+            rep_pts <- c(fin_pts, sing_pts)
+          } else if (identical(ps, "left")) {
+            hit <- which(grid <= px + 1e-12 * max(1, span_g) & grid > px - eps_k)
+            sing_pts <- px - steps_k
+            sing_pts <- sing_pts[sing_pts >= lo]
+            fin_pts <- if (px < hi - eps_k) px + eps_k else numeric(0)
+            ess_k <- c(if (length(sing_pts)) sing_pts[1L] else numeric(0), fin_pts)
+            ref_k <- if (length(sing_pts) > 1L) sing_pts[-1L] else numeric(0)
+            rep_pts <- c(sing_pts, fin_pts)
+          } else {
+            hit <- which(abs(grid - px) < eps_k)
+            sing_l <- px - steps_k; sing_l <- sing_l[sing_l >= lo]
+            sing_r <- px + steps_k; sing_r <- sing_r[sing_r <= hi]
+            ess_k <- c(if (length(sing_l)) sing_l[1L] else numeric(0),
+                       if (length(sing_r)) sing_r[1L] else numeric(0))
+            ref_k <- c(if (length(sing_l) > 1L) sing_l[-1L] else numeric(0),
+                       if (length(sing_r) > 1L) sing_r[-1L] else numeric(0))
+            rep_pts <- c(sing_l, sing_r)
+          }
+          if (length(hit) || (px >= lo && px <= hi)) {
+            if (length(hit)) grid <- grid[-hit]
+            grid <- sort(unique(c(grid, rep_pts)))
+            essential_keep <- c(essential_keep, ess_k)
+            refine_keep <- c(refine_keep, ref_k)
           }
         }
       }
+
+      # Honor explicit n_points after open-boundary & pole refinement while
+      # preserving Tier 1 essential boundary/pole knots before Tier 2 refinement.
+      if (!is.null(n_points)) {
+        need_lo_close <- lo_is_open && .bt_open_endpoint_is_zero(cont, "lower", transform, tr_info)
+        need_hi_close <- hi_is_open && .bt_open_endpoint_is_zero(cont, "upper", transform, tr_info)
+        target_n <- max(2L, n - as.integer(need_lo_close) - as.integer(need_hi_close))
+        if (length(grid) < target_n) {
+          pad <- seq(lo, hi, length.out = target_n + 2L)[-c(1L, target_n + 2L)]
+          if (lo_is_open) pad <- pad[pad > lo + 1e-12 * span_g]
+          if (hi_is_open) pad <- pad[pad < hi - 1e-12 * span_g]
+          if (nrow(out_poles)) {
+            for (k in seq_len(nrow(out_poles))) {
+              pad <- pad[abs(pad - out_poles$x[k]) >= pole_eps[k]]
+            }
+          }
+          grid <- sort(unique(c(grid, pad)))
+        }
+        if (length(grid) > target_n) {
+          ess <- unique(c(grid[1L], grid[length(grid)], essential_keep[essential_keep %in% grid]))
+          if (length(ess) > target_n) {
+            ess_s <- sort(ess)
+            keep_idx <- unique(round(seq(1, length(ess_s), length.out = target_n)))
+            grid <- ess_s[keep_idx]
+          } else if (length(ess) == target_n) {
+            grid <- sort(ess)
+          } else {
+            ref <- setdiff(unique(refine_keep[refine_keep %in% grid]), ess)
+            avail <- target_n - length(ess)
+            # Keep at least 4 bulk slots (when available) so coarse budgets stay well-spread
+            max_ref <- if (avail > 4L) min(length(ref), avail - 4L) else 0L
+            kept_ref <- if (max_ref > 0L) {
+              ref_s <- sort(ref)
+              ref_s[unique(round(seq(1, length(ref_s), length.out = max_ref)))]
+            } else numeric(0)
+            kept <- unique(c(ess, kept_ref))
+            pool <- setdiff(grid, kept)
+            take <- target_n - length(kept)
+            picked <- if (take > 0L && length(pool)) {
+              pool[unique(round(seq(1, length(pool), length.out = min(length(pool), take))))]
+            } else numeric(0)
+            grid <- sort(unique(c(kept, picked)))
+          }
+        }
+      }
+
+      if (has_transform) {
+        t_key_g <- tolower(as.character(transform)[1L])
+        if (identical(t_key_g, "sqrt") && length(grid) && abs(grid[1L]) <= 1e-12 * max(1, span_g)) {
+          grid[1L] <- max(grid[1L], 1e-8 * span_g)
+        }
+        inv <- .bt_transform_inv(grid, transform)
+        ok_x <- is.finite(inv$x) & is.finite(inv$jac) & inv$jac > 0
+        grid <- grid[ok_x]
+        x_eval <- inv$x[ok_x]
+        jac_eval <- inv$jac[ok_x]
+      } else {
+        x_eval <- grid
+        jac_eval <- rep(1, length(grid))
+      }
+
       y <- numeric(length(grid))
       for (c in cont) {
-        ld <- tryCatch(bt_log_density(c$law, grid), error = function(e) rep(-Inf, length(grid)))
+        ld <- tryCatch(bt_log_density(c$law, x_eval), error = function(e) rep(-Inf, length(x_eval)))
         val <- ifelse(is.finite(ld), exp(ld), ifelse(ld > 0, Inf, 0))
         y <- y + c$mass * val
       }
-      if (has_transform) {
-        tr <- .bt_transform_eval(grid, transform)
-        ok <- is.finite(tr$y) & is.finite(tr$jac) & tr$jac > 0 & !is.na(y)
-        grid <- tr$y[ok]
-        y <- y[ok] * tr$jac[ok]
-        ord <- order(grid)
-        grid <- grid[ord]
-        y <- y[ord]
-      } else {
-        ok <- !is.na(y)
-        grid <- grid[ok]
-        y <- y[ok]
+      y <- y * jac_eval
+      ok <- !is.na(y)
+      grid <- grid[ok]
+      y <- y[ok]
+
+      # Smoothly close open transform endpoints at (boundary, 0) ONLY when the
+      # declared analytic tail limit is zero (never infer poles from sampled grids).
+      if (length(grid) >= 2L && (lo_is_open || hi_is_open)) {
+        if (lo_is_open && .bt_open_endpoint_is_zero(cont, "lower", transform, tr_info) &&
+            grid[1L] > lo) {
+          grid <- c(lo, grid)
+          y <- c(0, y)
+        }
+        if (hi_is_open && .bt_open_endpoint_is_zero(cont, "upper", transform, tr_info) &&
+            grid[length(grid)] < hi) {
+          grid <- c(grid, hi)
+          y <- c(y, 0)
+        }
       }
+
       if (length(grid)) {
         curves <- data.frame(x = grid, y = y, group = "prior", stringsAsFactors = FALSE)
       }
     }
-  }
-
-  out_cont_support <- cont_support
-  out_axis_support <- axis_support
-  out_poles <- info$poles
-  out_rng <- rng_info$limits
-  out_q5 <- rng_info$quantiles
-  if (has_transform) {
-    out_cont_support <- bt_transform_support(cont_support, transform)$support
-    out_axis_support <- bt_transform_support(axis_support, transform)$support
-    if (!is.null(spikes) && nrow(spikes)) {
-      out_axis_support <- c(min(out_axis_support[1L], min(spikes$x)),
-                            max(out_axis_support[2L], max(spikes$x)))
-    }
-    if (nrow(out_poles)) {
-      px_t <- .bt_transform_eval(out_poles$x, transform)$y
-      keep_p <- is.finite(px_t)
-      out_poles <- out_poles[keep_p, , drop = FALSE]
-      if (nrow(out_poles)) out_poles$x <- px_t[keep_p]
-    }
-    if (!is.null(prior_range)) {
-      pr_t <- sort(.bt_transform_eval(prior_range, transform)$y)
-      if (all(is.finite(pr_t)) && pr_t[1L] < pr_t[2L]) out_rng <- pr_t
-      out_q5 <- NULL
-    } else {
-      if (!is.null(curves) && nrow(curves)) {
-        out_rng <- range(c(curves$x[is.finite(curves$x)], if (!is.null(spikes)) spikes$x))
-      }
-      if (!is.null(out_q5) && all(is.finite(out_q5))) {
-        q5_t <- .bt_transform_eval(out_q5, transform)$y
-        out_q5 <- if (all(is.finite(q5_t))) sort(q5_t) else NULL
-      } else {
-        out_q5 <- NULL
-      }
-    }
-  } else if (!is.null(prior_range)) {
-    out_rng <- prior_range
-    out_q5 <- NULL
   }
 
   xlab_txt <- if (has_transform) paste0(info$short_label, " (", tolower(transform), ")") else info$short_label
