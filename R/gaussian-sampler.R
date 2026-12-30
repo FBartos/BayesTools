@@ -120,7 +120,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   if (!length(group$nodes) && !(own && model$reduced$effects)) {
     .model_stop("No parameter of this model has a joint sampler.", c("BayesTools_sampler_unavailable", "BayesTools_sampler_declaration_error"))
   }
-  components <- if (latent && sweeps == 1L && !length(joints) && !isTRUE(variance$redistribute)) {
+  components <- if (latent && sweeps == 1L && !length(joints) && !length(blocks) && !isTRUE(variance$redistribute)) {
     .sampler_components(model, budget, variance, group, fail)
   }
   shape <- model$reduced$shape
@@ -140,8 +140,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
                    table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates]))))
 }
 
-# The random variance of a unit divided among nested intercepts. The
-# Dirichlet sticks and (where present) the separate gates are owned together.
+# The variance of a random slope or of a unit divided among nested
+# intercepts. Every component has its own optional inclusion indicator.
 .sampler_components <- function(model, budget, variance, group, fail) {
   parts <- budget$components
   if (is.null(parts)) return(NULL)
@@ -154,10 +154,12 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   }
   unit <- variance$units[[parts$unit]]
   gates <- unit$random_gates
-  if (!m %in% 2:3 || any(size != 1L) || !identical(unit$loadings, seq_len(m)) || unit$fixed ||
+  slope <- m == 1L && size == 2L && identical(unit$loadings, 2:3) && length(gates) == 1L &&
+    !unit$random_always && identical(parts$weights, character())
+  if (!slope && (!m %in% 2:3 || any(size != 1L) || !identical(unit$loadings, seq_len(m)) || unit$fixed ||
       !is.character(parts$weights) || length(parts$weights) != m - 1L ||
-      !(unit$random_always && !length(gates) || !unit$random_always && length(gates) == m)) {
-    fail("A nested variance unit needs a uniform partition across the random intercepts.")
+      !(unit$random_always && !length(gates) || !unit$random_always && length(gates) == m))) {
+    fail("Supply one gated slope or a uniform partition across nested random intercepts.")
   }
   ids <- budget$units[[parts$unit]]$random
   if (length(gates) && any(model$inclusion[ids] != .5)) return(NULL)

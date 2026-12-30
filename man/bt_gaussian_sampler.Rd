@@ -116,7 +116,10 @@ partition, in the order of the random terms. With one sweep, no
 redistribution and no joint gate weights, the sampler draws each variance
 with its inclusion indicator, integrating over the group effects. The
 intercepts must either all be compulsory or have independent inclusion
-probabilities of one half.
+probabilities of one half. For one random intercept and one slope, the
+slope unit may instead have \code{weights = character()} and a gate with
+prior probability one half. Its loading row keeps the current correlation
+when the variance and gate change.
 
 With one observation per random effect, data determine the residual variance
 \eqn{\sigma^2}, the variance \eqn{\tau^2} of an exchangeable block and its

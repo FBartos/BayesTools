@@ -128,6 +128,7 @@ struct ReducedSampler final : jags::Sampler {
     Likelihood lik;
     Vec loading, table_state;
     Vec fractions;                     // shares within one random variance
+    Vec direction;                     // slope loading row per unit SD
     std::vector<char> included;         // one gate per share
     Vec rounding;               // relative rounding of the loadings in the graph
     Vec spread;                 // log SDs of random effects in residual SDs
@@ -192,11 +193,19 @@ struct ReducedSampler final : jags::Sampler {
       if (budget.components.unit >= 0) {
         const auto& parts = budget.components;
         const std::size_t m = rows.terms.size();
-        if (m < 2 || m > 3 || parts.sticks.size() + 1 != m || (!parts.gates.empty() && parts.gates.size() != m) ||
-            budget.units[parts.unit].loadings.size() != m || budget.prior.units[parts.unit].fixed) {
-          throw std::runtime_error("The random variance partition does not match the intercepts");
+        const auto& loadings = budget.units[parts.unit].loadings;
+        if (m == 1) {
+          if (rows.terms[0].axes != 2 || rows.terms[0].copies != 1 || !parts.sticks.empty() ||
+              parts.gates.size() != 1 || loadings != std::vector<std::size_t>{1, 2} || !budget.correlations.empty()) {
+            throw std::runtime_error("The random variance unit does not match the slope");
+          }
+        } else {
+          if (m < 2 || m > 3 || parts.sticks.size() + 1 != m || (!parts.gates.empty() && parts.gates.size() != m) ||
+              loadings.size() != m || budget.prior.units[parts.unit].fixed) {
+            throw std::runtime_error("The random variance partition does not match the intercepts");
+          }
+          nested = std::make_unique<reduced::NestedIntercepts>(rows);
         }
-        nested = std::make_unique<reduced::NestedIntercepts>(rows);
       }
       row_law = std::make_unique<reduced::RowLaw>(rows);
       memories.resize(jags::nchain(view));
@@ -509,7 +518,7 @@ struct ReducedSampler final : jags::Sampler {
     if (!consistent(s, lik.scaled.e, sd, beta, loading, loading, now.rounding))
       throw std::runtime_error("The joint sampler does not match its coefficients");
     now.loading = loading;
-    if (nested) {
+    if (budget.components.unit >= 0) {
       const auto& parts = budget.components;
       double rest = 1.;
       for (int at : parts.sticks) {
@@ -520,6 +529,20 @@ struct ReducedSampler final : jags::Sampler {
       now.fractions.push_back(rest);
       for (std::size_t j = 0; j < now.fractions.size(); ++j) {
         now.included.push_back(parts.gates.empty() || x[parts.gates[j]] != 0.);
+        if (!nested) {
+          // Keep the entire slope row, including its current correlation.
+          // At a closed gate evaluate it once in the open graph.
+          Vec active = loading;
+          if (!now.included[j]) {
+            Vec open = x;
+            open[parts.gates[j]] = 1.;
+            view->setValue(open, chain);
+            budget.loading.read(chain, active);
+            view->setValue(x, chain);
+          }
+          for (std::size_t c : budget.units[parts.unit].loadings) now.direction.push_back(active[c]/std::sqrt(s.h[parts.unit]));
+          continue;
+        }
         const double sd = now.included[j] ? parts.scale*std::sqrt(s.h[parts.unit]*now.fractions[j]) : 0.;
         if (!(now.fractions[j] > 0. && std::abs(sd - loading[j]) <= now.rounding[j]*sd)) {
           throw std::runtime_error("The random variance partition does not match the loadings");
@@ -541,7 +564,7 @@ struct ReducedSampler final : jags::Sampler {
     const double sd = now.sd;
     Vec proposal = x;
     encode(now.s, proposal, rng);
-    if (nested) {
+    if (budget.components.unit >= 0) {
       const auto& parts = budget.components;
       double rest = now.fractions.back();
       for (std::size_t j = parts.sticks.size(); j-- > 0;) {
@@ -1122,9 +1145,10 @@ struct ReducedSampler final : jags::Sampler {
     const bool gated = !parts.gates.empty();
     const double closed = gated ? score(0.) : -budget::kInf;
     double& total = now.s.h[parts.unit];
+    const double original = amounts[j], start = std::log(original);
     double odds = 0.;
     const auto density = [&](double at) {
-      amounts[j] = std::exp(at);
+      amounts[j] = at == start ? original : std::exp(at);
       total = 0.;
       for (double v : amounts) total += v;
       if (!(amounts[j] > 0. && std::isfinite(total))) return -budget::kInf;
@@ -1133,11 +1157,14 @@ struct ReducedSampler final : jags::Sampler {
       double prior = budget::log_parts(budget.prior, now.s);
       for (double v : amounts) prior += std::log(v/total);
       const double open = score(amounts[j]);
-      if (!gated) return prior + open;
+      if (!gated || closed == -budget::kInf) {
+        odds = budget::kInf;
+        return prior + open;
+      }
       odds = open - closed;
       return prior + std::max(open, closed) + std::log1p(std::exp(-std::abs(odds)));
     };
-    const double accepted = budget::slice(density, std::log(amounts[j]), .9, rng);
+    const double accepted = budget::slice(density, start, .9, rng);
     density(accepted);
     return !gated || rng.uniform() < 1./(1. + std::exp(-odds));
   }
@@ -1149,6 +1176,26 @@ struct ReducedSampler final : jags::Sampler {
                       const double* k, const double* w, Position& now, bool backward) const {
     const auto& parts = budget.components;
     auto& h = now.s.h[parts.unit];
+    if (!nested) {
+      // As in the ordinary scale slice, bound proposed loadings and keep
+      // the starting likelihood valid even for very large counts.
+      const auto gaussian = integrated(plan, now, true);
+      const double initial = h;
+      Vec amounts{h}, load = now.loading;
+      const auto set = [&](double variance) {
+        for (std::size_t i = 0; i < now.direction.size(); ++i) load[i+1] = now.direction[i]*std::sqrt(variance);
+      };
+      now.included[0] = component_slice(rng, now, amounts, 0, [&](double v) {
+        if (now.included[0] && v == initial) return gaussian.value(now.loading);
+        set(v);
+        return gaussian.value(load);
+      });
+      set(now.included[0] ? h : 0.);
+      now.loading = std::move(load);
+      now.s.random_open[parts.unit] = now.included[0];
+      if (backward) gaussian.moved();
+      return;
+    }
     Vec amounts = now.fractions;
     for (double& value : amounts) value *= h;
     reduced::NestedIntercepts::Score score(*nested, rows, k, w, now.lik.scaled.e, now.loading);
@@ -1205,9 +1252,9 @@ struct ReducedSampler final : jags::Sampler {
       bind(approximation, state, moved.lik);
       rescale(moved.lik, 1.);
       const bool reverse = rng.uniform() < .5;
-      if (nested && reverse) component_step(rng, rows, approximation, own.surrogate.k.data(), own.surrogate.w.data(), moved, true);
+      if (budget.components.unit >= 0 && reverse) component_step(rng, rows, approximation, own.surrogate.k.data(), own.surrogate.w.data(), moved, true);
       sweep(chain, rng, approximation, moved, owned, index, reverse, counts);
-      if (nested && !reverse) component_step(rng, rows, approximation, own.surrogate.k.data(), own.surrogate.w.data(), moved, false);
+      if (budget.components.unit >= 0 && !reverse) component_step(rng, rows, approximation, own.surrogate.k.data(), own.surrogate.w.data(), moved, false);
       predictor(approximation, moved, next_effects, next);
       const double change = own.surrogate.excess(rows, next, shape) - own.surrogate.excess(rows, eta, shape);
       ++own.tried;
@@ -1219,7 +1266,7 @@ struct ReducedSampler final : jags::Sampler {
       }
     } else {
       sweep(chain, rng, plan, now, owned, index, false, counts);
-      if (nested) component_step(rng, rows, plan, latent.rows.data() + rows.n, latent.rows.data(), now, false);
+      if (budget.components.unit >= 0) component_step(rng, rows, plan, latent.rows.data() + rows.n, latent.rows.data(), now, false);
       predictor(plan, now, effects, eta);
     }
     // Each evaluation passes over all rows, and the other updates suffice for
