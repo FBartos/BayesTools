@@ -681,6 +681,10 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   bt_record("bt_model", fields)
 }
 
+# Existing versions accept only a character vector for jumps. Let callers
+# check for the optional clustered declaration without a version comparison.
+attr(bt_sampler_program, "clustered_jumps") <- TRUE
+
 # One joint sampler, or a list with one for each predictor
 .sampler_list <- function(reduced) if (is.null(reduced) || is.character(reduced$nodes)) list(reduced) else reduced
 .declared_sampler <- function(reduced, nodes) {
