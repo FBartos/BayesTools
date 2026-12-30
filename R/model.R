@@ -18,11 +18,95 @@ bt_record <- function(type, fields) {
 
 .valid_ids <- function(x) is.character(x) && !anyNA(x) && all(nzchar(x)) && !anyDuplicated(x)
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Model with shared inclusion indicators
+#'
+#' @section Model and estimand of a scalar model:
+#' Given data \eqn{y}, let \eqn{G_k} select the alternative or null
+#' law for all coordinates of group \eqn{k}. The posterior is
+#' \deqn{p(G,\theta\mid y)\propto L(y\mid\theta)\,p(G)\prod_j\pi_{j,G_{k(j)}}(\theta_j).}
+#' Here `syntax` supplies the observation model. Ungated groups are always
+#' included and points have unit mass at their declared values.
+#'
+#' @section Derivation:
+#' `.compile_model()` binds `priors` and `nulls` to `nodes` in the order
+#' of their identifiers, sharing one Bernoulli draw per gated group.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-projection.R` and `tests/testthat/test-maths-t11.R`
+#' @name bt_model
+#' @noRd
+NULL
 bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names(priors),
                      nulls = list(), derived = character()) {
   .compile_model(syntax, data, priors, nodes, groups, nulls, derived, NULL)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Joint prior and observation program
+#'
+#' Compile the model sampled by `bt_fit()` and the observation equations
+#' needed to score physical parameter values.
+#'
+#' @section Model and estimand of the compiled posterior:
+#' Write \eqn{g} for the raw gate pattern and \eqn{u} for the selected
+#' prior sources, including auxiliary variables. Let \eqn{h_g(u)} give
+#' the model parameters. Conditional on the supplied data and design,
+#' the target with respect to gate masses and source measures is
+#' \deqn{p(g,u\mid y)\propto p(g)\,\pi_g(u)\,F(y,g,u)\,L(y\mid h_g(u)).}
+#' Here \eqn{\pi_g} contains the declared priors, including any joint
+#' structured laws. \eqn{F=1} unless `improper` replaces a prior statement.
+#' The observation score for replay is \eqn{\log L}, with its constants.
+#'
+#' @section Derivation:
+#' 1. For a scalar group with alternative and null weights \eqn{a,b},
+#'    solve \eqn{p/(1-p)=a/b}. Store
+#'    \eqn{p=\mathrm{logit}^{-1}(\log a-\log b)} in `mass` once per
+#'    group. Set \eqn{p=1} without a null. `.structured_plan()` supplies
+#'    the gates and joint sources for structured groups.
+#' 2. Draw both proper branches and set
+#'    \eqn{\theta_j=g_k u_{j1}+(1-g_k)u_{j0}}. Integrating the unused
+#'    branch gives one. `declare` uses `bt_law_jags()` or `.mixture_code()`,
+#'    whose component index selects a law within the branch.
+#'    `.beta_logit_code()` supplies saved log odds for sparse beta laws.
+#'    An alias simply copies its owner.
+#' 3. For each joint gate prior, let \eqn{r(g)} be the product of reference
+#'    Bernoulli masses and \eqn{p(g)} the desired raw mass on its gates.
+#'    `bt_gate_prior()` gives `ratio` at cell \eqn{1+g^\top\mathrm{stride}}.
+#'    Observing `btGateAccepted` equal to one changes the program mass to
+#'    \deqn{r(g)\frac{p(g)}{M r(g)}=p(g)/M,\qquad M=\max_g p(g)/r(g).}
+#'    The common constant cancels in the posterior. Replay omits this
+#'    artificial observation and evidence uses the normalized gate prior.
+#' 4. For an ungated improper source \eqn{x}, `prior_jeffreys()` declares
+#'    \eqn{k(x)=1} on the line for location, or \eqn{1/x} for scale and
+#'    \eqn{\sqrt{\psi_1(x)-1/x}} for gamma shape on \eqn{x>0}, where
+#'    \eqn{\psi_1} is trigamma. Replace the JAGS statement by one of
+#'    density \eqn{k(x)F_j}. For example `dbtreciprocal(c)` contributes
+#'    \eqn{-\log x+\log c} for positive \eqn{c}. Thus
+#'    \eqn{F=\prod_j F_j}. `bt_bridge()` needs the extra log factors
+#'    in its callback since `priors` still holds the base laws.
+#' 5. Prepend `code` to the supplied model body. When a separate graph is
+#'    needed, `replay` or `physical_replay` binds the physical inputs and
+#'    reconstructs any centered auxiliaries. The writable normal nodes
+#'    contribute no density to the observation score.
+#'
+#' @section What must not change:
+#' A group's reference odds enter once regardless of its dimension.
+#' Keep prior factors separate from observed data and preserve the original
+#' observation equations when the sampling likelihood uses latent variables.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gate-prior.R`, `tests/testthat/test-jeffreys.R`
+#' and `tests/testthat/test-maths-t11.R`
+#' @noRd
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
                            scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL,
                            likelihood_body = NULL, auxiliary_charts = NULL, replay_data = NULL,
@@ -239,6 +323,33 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     component_scales = component_scales, aliases = aliases, reduced = reduced, sites = sites, gate_prior = gate_prior, improper = improper))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior chains of a compiled model
+#'
+#' @section Model and estimand of posterior sampling:
+#' For the prior measure \eqn{\Pi} including any additional factors and
+#' observation likelihood \eqn{L}, the target of each chain is
+#' \deqn{P(du\mid y)=\frac{L(y\mid u)\,\Pi(du)}{\int L(y\mid v)\,\Pi(dv)}.}
+#' The denominator must be finite and positive. The output represents this
+#' law through the monitored coordinates of `model`.
+#'
+#' @section Derivation:
+#' 1. Supply `model$program` and `model$data` from `.compile_model()` to
+#'    `bt_run()`. `.auxiliary_starts()` initializes latent variables and
+#'    improper coordinates where needed. These starting values add no prior mass.
+#' 2. `.bind_fit()` retains each joint draw, including its gate states.
+#'    `bt_refit()` extends these chains from their terminal states under
+#'    the same target, optionally discarding the earlier rows.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R` and `tests/testthat/test-joint-design.R`
+#' @name bt_fit
+#' @noRd
+NULL
 bt_fit <- function(model, ..., samplers = NULL) {
   if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model)) {
     .model_stop("Expected a compiled model.")
@@ -280,6 +391,7 @@ bt_fit <- function(model, ..., samplers = NULL) {
   if (length(inits) && all(vapply(inits, is.list, NA))) lapply(inits, add) else add(inits)
 }
 
+# See `bt_fit()` for the posterior target of continued chains.
 bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL,
                      module_control = NULL) {
   .require_fit(fit)
@@ -295,6 +407,38 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
   }
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Inclusion and point masses of sampled rows
+#'
+#' Attach structural events to each retained draw.
+#'
+#' @section Model and estimand of the fitted population:
+#' For \eqn{n} draws of parameters \eqn{\theta_r} and branch labels,
+#' represent their joint empirical law by
+#' \eqn{n^{-1}\sum_r\delta_{(\theta_r,G_r,A_r)}} where \eqn{G_r}
+#' records raw inclusion and \eqn{A_{rj}} indicates that the selected
+#' law fixes coordinate \eqn{j} at a point.
+#'
+#' @section Derivation:
+#' 1. Select `bindings` in chain order. Set `events` to true for ungated
+#'    groups and to \eqn{G_{rk}=1} for an open sampled gate.
+#' 2. Select the corresponding prior or null point flag. For mixtures
+#'    look up the sampled component in `choices` on the selected side.
+#'    For structured terms use the declared flags and `.structured_masks()`.
+#' 3. Copy each owner's flag to its aliases. Pass `events` and `atoms`
+#'    to `bt_draws()`. Unclassified monitors keep an unknown flag.
+#'
+#' @section What must not change:
+#' A continuous draw equal to a point value remains continuous. An included
+#' branch can itself be a point.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-t11.R`
+#' @noRd
 .bind_fit <- function(model, execution, generation) {
   chains <- lapply(execution$chains, function(chain) {
     if (!all(model$monitor %in% colnames(chain))) .model_stop("A declared model coordinate was not returned.")
@@ -342,6 +486,45 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
                            population = population, events = events, choices = choices))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Contrasts of common posterior rows
+#'
+#' @section Model and estimand of a fitted projection:
+#' Given joint coefficient draws \eqn{\theta_r} and contrast rows \eqn{w_j},
+#' return the empirical law of \eqn{T_{rj}=w_j^\top\theta_r} and its point
+#' membership, optionally conditional on inclusion. For groups \eqn{K_j}
+#' named in `event` or contributing after cancellation, inclusion means
+#' \deqn{E_{rj}=\bigvee_{k\in K_j}(G_{rk}=1).}
+#' An ungated contributor or an empty group set selects all rows.
+#'
+#' @section Derivation:
+#' 1. `.fold_aliases()` adds weights of identical sources. Ignore zero sums.
+#'    `.linear_contributors()` drops ungated constants from the event but
+#'    retains gated points. `.event_groups()` resolves an explicit event.
+#' 2. Form `inclusion` by testing for a positive sum of the gate indicators.
+#'    Conditional contrasts must specify the same event. Keep the matching
+#'    rows together with `bt_samples()` and compute `values` as
+#'    \eqn{\mathrm{raw}\,W^\top} with contrast matrix \eqn{W}.
+#' 3. With point flags \eqn{A_{rk}}, a sum of independent scalar sources
+#'    within the branch is fixed exactly when
+#'    \deqn{\sum_k (1-A_{rk})\,\mathbf{1}\{W_{jk}\ne0\}=0.}
+#'    Recompute these point values with `.exact_dot_matrix()`.
+#'    `.structured_projection()` also resolves cancellations of ordered
+#'    increments with a shared allocation.
+#'
+#' @section What must not change:
+#' Keep the original row identities. Equal observed event masks cannot
+#' establish equality of the conditioning events.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-projection.R` and `tests/testthat/test-maths-t11.R`
+#' @name bt_project
+#' @noRd
+NULL
 #' Project a joint population and evaluate linear contrasts
 #'
 #' Resolve shared gates only after cancelling coefficients. The exact prior for a linear contrast uses independent Gaussian and constant coefficients. Region tests compare odds. Point tests compare prior to posterior density using a Gaussian kernel.
@@ -416,6 +599,29 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
 # Coordinates with a continuous prior that never move. Their chains look
 # converged to every statistic of the draws. A transformed coordinate is
 # checked on the scale that is sampled, since its value can round to a bound.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Constant sampled coordinates
+#'
+#' @section Model and estimand of the frozen-coordinate diagnostic:
+#' For a continuous prior coordinate let \eqn{I} contain its included
+#' rows pooled across chains and \eqn{x_r} its sampled value, on the logit
+#' scale for sparse beta laws. Flag the coordinate if
+#' \deqn{|I|\ge\mathrm{minimum}\quad\mathrm{and}\quad x_r=x_{\min I}\ \mathrm{for\ all}\ r\in I.}
+#'
+#' @section Derivation:
+#' After excluding points, declared structured atoms and mixtures, the filter
+#' reads `logit_nodes` where available and otherwise `bindings`, subsets by
+#' `events` and compares every retained entry to the first.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-r2-budget.R`
+#' @name bt_frozen
+#' @noRd
+NULL
 #' Find coordinates that never move
 #'
 #' Returns the names of the coordinates that have a continuous prior and the same
