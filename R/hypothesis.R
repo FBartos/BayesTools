@@ -214,8 +214,9 @@ bt_on_bounds <- function(points, bounds) {
   }
   decl_pivot <- NULL
   decl_dir <- NULL
-  if (!is.null(target$declared_base) && length(target$declared_base)) {
-    decl <- target$declared_base[order(names(target$declared_base))]
+  if (any(target$declared_base != 0)) {
+    decl <- target$declared_base[target$declared_base != 0]
+    decl <- decl[order(names(decl))]
     base_piv <- unname(sign(decl[1L]) * max(abs(decl)))
     decl_dir <- decl / base_piv
     decl_pivot <- target$declared_scale * base_piv
@@ -234,18 +235,16 @@ bt_on_bounds <- function(points, bounds) {
     piece$groups <- if (is.null(target$gate)) result$groups else target$gate
     piece$label <- paste(terms[1L], "=", terms[2L])
     piece$complement <- paste(terms[1L], "!=", terms[2L])
-    piece$negated <- op[1L] == "!="
     if (!is.null(result$indicator)) {
       # A point of positive prior probability is compared by its probability.
       .check_draws(result$indicator, result$event)
       p <- result[["p"]]
-      if (!is.numeric(p) || length(p) != 1L || is.na(p) || p < 0 || p > 1 || !all(result$indicator %in% 0:1)) {
+      if (!is.numeric(p) || length(p) != 1L || is.na(p) || p < 0 || p > 1 || !is.logical(result$indicator)) {
         .hypothesis_unavailable("The point needs its prior probability and the draws at its value.")
       }
       piece$chain <- source$chain
       piece <- c(piece, result[c("indicator", "p")], list(p_comp = 1 - result$p, q = mean(result$indicator), method = "region"))
       piece$prior_draws <- result$draws
-      if (!piece$negated) .check_region(piece[["p"]], piece$q, source)
       piece$score <- log(piece$q) - log(piece$p)
     } else {
       piece$score <- -result$log_bf
@@ -492,14 +491,17 @@ bt_on_bounds <- function(points, bounds) {
 bt_hypothesis <- function(statement, source, pairwise = FALSE) {
   parts <- bt_tokens(statement, "\\s+vs\\s+", labels = source$labels)$terms
   if (anyDuplicated(gsub("==", "=", gsub("\\s", "", parts), fixed = TRUE))) .hypothesis_invalid("The compared hypotheses are the same.")
-  pieces <- lapply(parts, function(x) {
+  used <- character()
+  evaluate <- function(x) {
     key <- trimws(x)
     can_cache <- nzchar(key) && nchar(key, type = "bytes") <= 1000L
     if (can_cache && exists(key, envir = source$cache, inherits = FALSE)) {
       entry <- get(key, envir = source$cache, inherits = FALSE)
-      for (w in entry$warnings) warning(w)
+      if (!key %in% used) for (w in entry$warnings) warning(w)
+      used <<- c(used, key)
       return(entry$value)
     }
+    used <<- c(used, key)
     captured <- list()
     res <- withCallingHandlers(
       .test_piece(source, x),
@@ -509,6 +511,18 @@ bt_hypothesis <- function(statement, source, pairwise = FALSE) {
     )
     if (can_cache) assign(key, list(value = res, warnings = captured), envir = source$cache)
     res
+  }
+  pieces <- lapply(parts, function(x) {
+    # A point and its negation share one evaluation.
+    split <- bt_tokens(x, "(<=|>=|==|!=|=|<|>)", labels = source$labels)
+    point <- length(split$op) == 1L && split$op %in% c("=", "==", "!=")
+    if (point) x <- paste(split$terms, collapse = " = ")
+    piece <- evaluate(x)
+    if (point) {
+      piece$negated <- split$op == "!="
+      if (!piece$negated && !is.null(piece$indicator)) .check_region(piece[["p"]], piece$q, source)
+    }
+    piece
   })
   if (length(pieces) > 2L) return(.test_partition(pieces, pairwise, source))
   first <- pieces[[1L]]

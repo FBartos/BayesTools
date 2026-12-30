@@ -547,10 +547,11 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (quantity != "r2") breaks <- scale * sqrt(breaks[breaks < 1] / (1 - breaks[breaks < 1]))
   if (quantity == "coefficient") breaks <- unique(c(-breaks, breaks))
   marked <- function(law) structure(law, breaks = breaks)
-  # Only the shares of included parts are simulated, not the probability of zero.
+  # Only the shares of included parts are simulated, not the probability of zero
+  # or that of the whole range.
   simulated <- function(law, n) function(at) {
     out <- law(at)
-    if (any(at != 0)) out$draws <- n
+    if (any(at != 0 & is.finite(at) & !(quantity == "r2" & at == 1))) out$draws <- n
     out
   }
   ids <- intersect(c(table$id, budget$total), names(model$gates))
@@ -713,6 +714,7 @@ bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leav
     .r2_check_weights(weights)
     at <- match(names(weights)[weights != 0], budget$ids)
     terms <- names(budget$columns)[vapply(budget$columns, function(j) any(at %in% j), NA)]
+    if (anyNA(at)) .r2_stop("Name the weights of a contrast by the coefficients of the design.")
     if (!all(at %in% unlist(budget$columns))) .r2_unavailable("The contrast has coefficients that are not in the budget.")
     if (length(terms) > 1L) {
       parts <- lapply(terms, function(term) {
