@@ -1,4 +1,41 @@
 # Shared native density utilities exposed across BayesTools and domain packages.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Reflected Gaussian kernel on a grid
+#'
+#' Evaluates the kernel of `bt_draws_log_density()` in `reflect_kde()`.
+#'
+#' @section Model and estimand of bounded kernel heights:
+#' Estimate a continuous density on \eqn{[L,U]} from \eqn{n} draws
+#' with bandwidth \eqn{h} (`bw`, default `bw.nrd0()`).
+#'
+#' @section Derivation:
+#' 1. Let \eqn{\varphi} be the standard normal density and \eqn{B} the
+#'    finite ends. Reflecting across \eqn{b} sends \eqn{x_i} to \eqn{2b-x_i}
+#'    with unit absolute derivative. Thus for each `eval_x` in support use
+#'    \deqn{\widehat f(t)=\frac{1}{nh}\sum_i\left[\varphi((t-x_i)/h)+\sum_{b\in B}\varphi((t-2b+x_i)/h)\right].}
+#' 2. Set the result to zero off support.
+#'
+#' @section What must not change:
+#' Retain the original sample size and only the first image at each end.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-density-ratio.R`
+#' * `tests/testthat/test-maths-t8.R`
+#'
+#' @param x Draws.
+#' @param eval_x Evaluation points.
+#' @param bounds Support limits.
+#' @param bw Optional bandwidth.
+#' @return Estimated heights.
+#' @name bt_reflect_kde
+#' @noRd
+NULL
+
 #' Native bounded KDE and nested Beta-product density kernels
 #'
 #' Shared C++20 density kernels for bounded boundary-reflected Gaussian kernel density estimation and exact log-density evaluation of independent Beta products.
@@ -36,6 +73,43 @@ bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = NULL) {
   .Call(C_bt_reflect_kde_cpp, as.numeric(x), as.numeric(bounds[1L]), as.numeric(bounds[2L]),
         as.numeric(bw), as.numeric(eval_x))
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Log densities of nested beta shares
+#'
+#' Calls `beta_product_log_pdf()` for independent allocation fractions.
+#'
+#' @section Model and estimand of a beta product:
+#' For independent \eqn{X_j\sim\mathrm{Beta}(a_j,b_j)}, return the log
+#' density of \eqn{U=\prod_j X_j} or of \eqn{S=-\log U}.
+#'
+#' @section Derivation:
+#' 1. `beta_product_log_pdf()` convolves the densities of \eqn{-\log X_j}
+#'    to obtain \eqn{f_S}. With `log_scale` true, `u` already contains
+#'    values of \eqn{S}.
+#' 2. Otherwise \eqn{|ds/du|=1/u} gives
+#'    \eqn{\log f_U(u)=\log f_S(-\log u)-\log u}.
+#'
+#' @section What must not change:
+#' Change the density and the argument together. Both modes return logs.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-astra-final-fixes.R`
+#' * `tests/testthat/test-maths-t8.R`
+#'
+#' @param alpha,beta Shape vectors.
+#' @param u Points in the requested units.
+#' @param rel_tol,abs_tol Quadrature tolerances.
+#' @param log_scale Use the negative log product.
+#' @return Log heights, with negative infinity outside the open support.
+#' @name bt_beta_product_log_pdf
+#' @noRd
+NULL
 
 #' @rdname bt_reflect_kde
 bt_beta_product_log_pdf <- function(alpha, beta, u, rel_tol = 1e-10, abs_tol = 1e-14, log_scale = FALSE) {

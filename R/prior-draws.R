@@ -4,6 +4,7 @@
 # One draw in each of 'n' intervals of equal prior probability, in random
 # order. Averages over such draws have small errors. The components of a
 # mixture have intervals of their own. 'point' marks draws of a point prior.
+# See bt_prior_draws() for the model and derivation.
 .stratified_rng <- function(law, n) {
   if (inherits(law, "bt_mixture")) {
     out <- list(value = numeric(n), point = logical(n))
@@ -17,6 +18,49 @@
   point <- law$distribution == "point"
   list(value = if (point) rep(law$lower, n) else bt_quantile(law, (sample.int(n) - stats::runif(n)) / n), point = rep(point, n))
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint prior draws with stratified scalar coordinates
+#'
+#' Supplies gates and coordinates to `bt_program_law()` and joint simulations.
+#'
+#' @section Model and estimand of the simulated prior:
+#' Draw a row with distribution \eqn{P(G)\,P(dX\mid G)} from the
+#' compiled model. Each gate selects its open or null prior. Include the
+#' structural point indicator of each coordinate.
+#'
+#' @section Derivation:
+#' 1. Draw independent Bernoulli gates with their inclusion probabilities.
+#'    Replace joint blocks by `bt_gate_draws()` in sampler states, retaining
+#'    the other gates even when their total closes.
+#' 2. Use `.structured_simulation()` for joint terms, preserving common
+#'    scales and shares. For a scalar mixture draw its component by its
+#'    weights within the open or closed rows.
+#' 3. For each scalar branch of size \eqn{n}, `.stratified_rng()` uses
+#'    a uniform permutation \eqn{\pi} and independent unit uniforms \eqn{U_i}.
+#'    \deqn{X_i=F^{-1}((\pi(i)-U_i)/n)}
+#'    Each row mixes all equal-probability strata uniformly, while the
+#'    sample visits each once. For a point return its location and mark `points`.
+#' 4. Copy each owner's values and indicators to all its aliases.
+#'
+#' @section What must not change:
+#' Keep dependence within a row. Stratification also makes rows dependent.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-draws.R`
+#'
+#' @param model Compiled model.
+#' @param draws Number of rows.
+#' @param ids Requested coordinate names.
+#' @return Matrices of values, gates and point membership.
+#' @name bt_prior_draws
+#' @noRd
+NULL
 
 #' Prior draws of a model and the prior of a derived quantity
 #'
@@ -146,6 +190,49 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
 # their multipliers. Coefficients with the same multiplier are added first,
 # because constants can cancel. The others move with a random multiplier and do
 # not belong to an atom.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Posterior draws of an applied contrast
+#'
+#' Projects fitted draws in the effect units of `bt_effect_probability()`.
+#'
+#' @section Model and estimand of the posterior effect contrast:
+#' Given data \eqn{y} and inclusion event \eqn{E}, take the joint
+#' posterior of coordinates and multipliers. Project it to
+#' \eqn{T=\sum_j w_j m_j X_j} and retain structural atom membership.
+#'
+#' @section Derivation:
+#' 1. Obtain the `event` from `bt_project()`, combine aliases, absorb
+#'    numeric multipliers into `weights` and group the others by source.
+#' 2. If a multiplier \eqn{S_k} also enters with weight \eqn{d_k},
+#'    collect that term inside the same product. In aligned row \eqn{i} use
+#'    \deqn{T_i=A_i+\sum_k S_{ik}\left(d_k+\sum_{j\in J_k}w_j X_{ij}\right)}
+#'    where \eqn{A_i} collects unmultiplied terms. Evaluate each bracket
+#'    with `bt_project()` and `own` before multiplying, allowing for
+#'    rounding when fixed terms cancel.
+#' 3. A fixed multiplier gives a fixed product if zero or if the bracket
+#'    is fixed. With a varying multiplier only a fixed zero bracket stays
+#'    fixed. Intersect these masks with that of \eqn{A_i} and subset by `event`.
+#'
+#' @section What must not change:
+#' Use the multiplier draw from the same row. A nonzero constant times a continuous multiplier moves.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-draws.R`
+#'
+#' @param fit Fitted model.
+#' @param weights Named contrast weights.
+#' @param conditional Restrict to inclusion.
+#' @param event Optional group names.
+#' @return Selected values and atom mask with full event mask.
+#' @name bt_effect_draws
+#' @noRd
+NULL
+
 #' @rdname bt_prior_draws
 #' @order 2
 bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
@@ -188,6 +275,7 @@ bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
 }
 
 # Draws with every continuous coordinate at one quantile of its prior
+# See bt_program_law() for the model and derivation.
 .hold_draws <- function(prior, model, p) {
   for (j in seq_len(ncol(prior$values))) {
     id <- colnames(prior$values)[j]
@@ -199,6 +287,63 @@ bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
   }
   prior$values
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior of a derived multiple of a positive coordinate
+#'
+#' Computes densities and probabilities for shares of a scale in a model program.
+#'
+#' @section Model and estimand of a scaled prior coordinate:
+#' Condition on all `open` gates. Let \eqn{X} have the continuous positive
+#' source law, independent of the remaining inputs on its open branch.
+#' Write the quantity as \eqn{T=MX} with nonnegative \eqn{M} including
+#' `scale` and the source gate. A closed source gives \eqn{M=0}.
+#' Estimate the continuous density, strict tails and mass at \eqn{t}.
+#'
+#' @section Derivation:
+#' 1. Evaluate the program on `bt_prior_draws()` with the source and its
+#'    aliases set to one. Check proportionality at three more values.
+#'    `.hold_draws()` substitutes prior quantiles to distinguish structural
+#'    zeros (`zero`) from positive shares rounded to zero (`tiny`).
+#' 2. On the \eqn{n} selected rows, integrate out \eqn{X} analytically
+#'    by `bt_law_probability()`. For \eqn{m_i>0}, set
+#'    \eqn{h_i=f_X(t/m_i)/m_i} by the inverse derivative. Otherwise set
+#'    \eqn{h_i=0}. With \eqn{p_0=P(M=0)} the estimates use
+#'    \deqn{\widehat f_T(t)=\frac{\sum_i h_i}{n},\qquad \widehat P(T<t)=\widehat p_0 1_{t>0}+\frac1n\sum_{m_i>0}F_X(t/m_i).}
+#'    Reverse the inequality and use the survival function for the upper
+#'    tail. Only structural zeros count at zero. Rounded positive multiples
+#'    count above zero and below any positive threshold.
+#' 3. Report the sample SD of all `height` contributions including zeros,
+#'    divided by \eqn{\sqrt n}, as a Monte Carlo error estimate.
+#'    At zero, for positive finite \eqn{f_X(0)}, finite variance requires
+#'    \eqn{E[M^{-2}1_{M>0}]<\infty}. If a multiplier behaves as
+#'    \eqn{p^\gamma} near tail probability zero, this requires
+#'    \eqn{\int_0^\epsilon p^{-2\gamma}dp<\infty}, hence \eqn{\gamma<1/2}.
+#'    `power` estimates this exponent from two tail quantiles. The
+#'    numerical screen `resolved` uses a cutoff of 0.51 for varying shares.
+#'
+#' @section What must not change:
+#' Retain the full conditional denominator, the inverse multiplier and the zero atom. A tail probe cannot prove finite variance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-draws.R`
+#'
+#' @param model Compiled model.
+#' @param program Derived expressions.
+#' @param node Quantity to evaluate.
+#' @param source Positive coordinate.
+#' @param open Gates required open together.
+#' @param scale Positive conversion factor.
+#' @param draws Number of prior rows before conditioning.
+#' @return Function returning density, tails, atom, density error and, for varying multiples, retained count.
+#' @name bt_program_law
+#' @noRd
+NULL
 
 #' @rdname bt_prior_draws
 #' @order 3

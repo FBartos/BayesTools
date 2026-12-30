@@ -2,6 +2,69 @@
 # directly on the z-coordinate of one factor, anchoring panels at BOTH laws' quantiles,
 # support edges, and singular endpoints while determining exact signed endpoint residuals
 # directly against the unrounded threshold and fixed coordinates.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Convolution of two weighted prior coordinates
+#'
+#' Integrates the two continuous terms left by `bt_linear_probability()` and `bt_linear_partition()`.
+#'
+#' @section Model and estimand of the two-term prior:
+#' Within one prior branch take independent continuous \eqn{Y,Z}
+#' with normalized densities \eqn{f,g} (`selected`, `mixture`). For
+#' \eqn{T=c+aY+bZ}, with weights `w_l`, `w_s` and fixed sum
+#' \eqn{c=\sum_j w_j x_j}, find its density and strict tails at `at`.
+#' The atom probability is zero.
+#'
+#' @section Derivation:
+#' 1. Condition on \eqn{Z=z}. The inverse and its slope are
+#'    \eqn{y(z)=(t-c-bz)/a} (`y_sel`) and \eqn{\partial y/\partial t=1/a}.
+#'    Write \eqn{F_a=F_Y} if \eqn{a>0}, and \eqn{F_a=1-F_Y} otherwise.
+#'    Then `eval_points` integrates
+#'    \deqn{(f_T(t),P(T<t),P(T>t))=\int g(z)\left[\frac{f(y(z))}{|a|},F_a(y(z)),1-F_a(y(z))\right]dz.}
+#' 2. Intersect the support of \eqn{Z} with the inverse images of the ends
+#'    of \eqn{Y} to get `z_a`, `z_b`. Outside this intersection the entire
+#'    lower strip contributes to `base_bel` if \eqn{b>0} and to `base_abv`
+#'    otherwise. Reverse for the upper strip. `corner_res` sums
+#'    \eqn{ay+bz+c-t} before rounding to retain signed distances.
+#' 3. At outer contact, let the two inward densities be asymptotic to
+#'    \eqn{C_1 d^{r-1}} and \eqn{C_2 d^{s-1}} for \eqn{Z,Y} respectively
+#'    as in `bt_law_end_asymp()`. At distance \eqn{h} into the sum, split
+#'    it into \eqn{hu,h(1-u)}. The substitution contributes \eqn{h\,du}.
+#'    \deqn{f_T(t)\sim\frac{C_1 C_2 h^{r+s-1}}{|b|^r |a|^s}\int_0^1 u^{r-1}(1-u)^{s-1}\,du}
+#'    `touch_density` uses the beta integral when the power is zero, zero
+#'    for positive power and infinity for negative power. At a shared end
+#'    of a nonempty overlap the integrand behaves as \eqn{d^{r+s-2}},
+#'    so `dens_inf` includes equality at \eqn{r+s=1}.
+#' 4. Split at quantiles of both laws. `.conv_gl_rule()` maps Legendre
+#'    eigenvalues to the unit interval with squared first eigenvector
+#'    entries as weights. For panel width \eqn{D}, use distance
+#'    \eqn{Du^q} and derivative \eqn{Dqu^{q-1}}. `.conv_end_order()`
+#'    supplies beta and gamma powers for `q_l`, `q_r`. A narrow overlap
+#'    uses two half-width panels. Infinite tails use \eqn{Lu/(1-u)}
+#'    and derivative \eqn{L/(1-u)^2}, with `tail_sc` \eqn{L}.
+#' 5. Compare successive rules and integrated `mix_mass` against `active_mass`.
+#'    Fall back to adaptive integration if needed. Divide the two tails by
+#'    their checked sum `tot_f`.
+#'
+#' @section What must not change:
+#' Keep both scale factors at contact. A density pole can coexist with finite probabilities.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/contrast-identities.wl`
+#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-ordinates.R`
+#'
+#' @param laws Two independent continuous laws.
+#' @param w Signed nonzero weights.
+#' @param at Threshold.
+#' @param need Requested density, probabilities or both.
+#' @param fixed_w,fixed_x Fixed product terms.
+#' @return Density, strict tails and zero atom, with unused fields set to zero.
+#' @noRd
 .convolve_pair <- function(laws, w, at, need = "all", fixed_w = numeric(0), fixed_x = numeric(0)) {
   span <- vapply(laws, function(law) diff(bt_quantile(law, c(0.1, 0.9))), 0)
   sing <- vapply(laws, function(law) {

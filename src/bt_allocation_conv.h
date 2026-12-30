@@ -46,6 +46,7 @@ struct AdaptiveQuadResult {
   bool converged = false;
 };
 
+// See beta_product_log_pdf() for the model and derivation.
 template <class Fn>
 inline AdaptiveQuadResult gk15_adaptive(Fn&& f, double a, double b,
                                         double rel_tol = 1e-10, double abs_tol = 1e-13,
@@ -100,6 +101,7 @@ inline AdaptiveQuadResult gk15_adaptive(Fn&& f, double a, double b,
   return {total_val, total_err, ok};
 }
 
+// See beta_product_log_pdf() for the model and derivation.
 inline double log_beta_fn(double a, double b) noexcept {
   return std::lgamma(a) + std::lgamma(b) - std::lgamma(a + b);
 }
@@ -111,6 +113,7 @@ struct BetaFactor {
 
 // Collapse exact Dirichlet-neutral chains:
 // Beta(a1, b1) * Beta(a2, b2) = Beta(a2, b1 + b2) whenever a1 == a2 + b2.
+// See beta_product_log_pdf() for the model and derivation.
 inline std::vector<BetaFactor> reduce_beta_factors(
     std::span<const double> alpha,
     std::span<const double> beta) {
@@ -160,6 +163,7 @@ struct LogPhiSpline {
   };
   std::vector<Panel> panels;
 
+  // See beta_product_log_pdf() for the model and derivation.
   template <class Fn>
   static std::unique_ptr<LogPhiSpline> build(double s_max, double da_scale, Fn&& eval_log,
                                              double interp_tol = 1e-10) {
@@ -255,6 +259,7 @@ struct LogPhiSpline {
     return sp;
   }
 
+  // See beta_product_log_pdf() for the model and derivation.
   double eval_log(double s) const noexcept {
     if (panels.empty()) return 0.0;
     if (s <= panels.front().lo) s = panels.front().lo;
@@ -277,6 +282,72 @@ struct LogPhiSpline {
 // Evaluate log f_U(u) for U = prod_{j=1}^d Beta(alpha_j, beta_j) at u_eval in (0, 1),
 // or log f_S(s) for S = -log(U) > 0 when neg_log_input is true.
 // Returns -Inf outside the valid support.
+// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+// same quantities.
+//' Convolution of negative log beta shares
+//'
+//' Implements `bt_beta_product_log_pdf()` for both choices of units.
+//'
+//' @section Model and estimand of the product of independent beta variables:
+//' Let \eqn{X_j} be independent with density
+//' \eqn{x^{a_j-1}(1-x)^{b_j-1}/B(a_j,b_j)} on the unit interval.
+//' Find the log density of \eqn{U=\prod_j X_j}, or of
+//' \eqn{S=\sum_j(-\log X_j)} for `neg_log_input`.
+//'
+//' @section Derivation:
+//' 1. `reduce_beta_factors()` uses the moments
+//'    \deqn{E[X_j^k]=\frac{\Gamma(a_j+k)\Gamma(a_j+b_j)}{\Gamma(a_j)\Gamma(a_j+b_j+k)}.}
+//'    If \eqn{a_i=a_j+b_j}, multiplication cancels gamma factors,
+//'    giving all moments of a beta with shapes \eqn{a_j,b_i+b_j}.
+//'    Moments determine the law on the unit interval. The code treats
+//'    differences within \eqn{10^{-12}\max(1,a_i,a_j+b_j)} as equality.
+//' 2. Put \eqn{x=e^{-s}}. The Jacobian \eqn{e^{-s}} gives
+//'    \deqn{g_j(s)=e^{-a_j s}(1-e^{-s})^{b_j-1}/B(a_j,b_j).}
+//'    This solves one factor. For equal \eqn{a_j=a} and all \eqn{b_j=1}
+//'    the sum of \eqn{d} exponentials has density
+//'    \eqn{a^d s^{d-1}e^{-as}/\Gamma(d)}.
+//' 3. Factor out `alpha_min` \eqn{m} and the singular power.
+//'    `log_base` returns the logarithm of
+//'    \deqn{\phi_j(s)=\frac{e^{-(a_j-m)s}}{B(a_j,b_j)}\left(\frac{1-e^{-s}}s\right)^{b_j-1}.}
+//'    Thus \eqn{g_j(s)=e^{-ms}s^{b_j-1}\phi_j(s)}.
+//' 4. Suppose the partial sum has this form with power parameter
+//'    \eqn{a} (`B_prev`) and remainder \eqn{\phi_L}. Add a factor with
+//'    parameter \eqn{b} and remainder \eqn{\phi_R}. Set the partial
+//'    sum to \eqn{sw} in the convolution. Its differential \eqn{s\,dw}
+//'    leaves power \eqn{a+b-1} and `convolve_log` takes the log of
+//'    \deqn{\int_0^1 w^{a-1}(1-w)^{b-1}\phi_L(sw)\phi_R(s(1-w))\,dw.}
+//'    At zero the integral is \eqn{B(a,b)\phi_L(0)\phi_R(0)}.
+//' 5. For \eqn{a<1}, set \eqn{w=u^{1/a}/2} on the left half, giving
+//'    \eqn{w^{a-1}dw=2^{-a}du/a}. For \eqn{b<1}, use the same map for
+//'    \eqn{1-w} with \eqn{b}. Subtract `shift` near the mode, integrate
+//'    exponentials with `gk15_adaptive()`, restore `shift` on the log scale
+//'    and combine halves by log addition. The embedded rules compare
+//'    15-point and 7-point estimates scaled by panel half-width.
+//' 6. `LogPhiSpline` interpolates log remainders between convolutions and
+//'    for large batches. On each panel use degree 24 Chebyshev polynomials,
+//'    cosine coefficients with half endpoint weights and Clenshaw evaluation.
+//'    Restore the common factors with `B_total` \eqn{B_*=\sum_j b_j}.
+//'    \deqn{\log f_S(s)=-ms+(B_*-1)\log s+\mathrm{lp},\qquad \log f_U(e^{-s})=\log f_S(s)+s.}
+//'
+//' @section What must not change:
+//' Use the beta normalizer at every step. Only the original product density needs the final inverse Jacobian.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `maths/checks/contrast-identities.wl`
+//' * `tests/testthat/test-maths-t8.R`
+//' * `tests/testthat/test-astra-final-fixes.R`
+//'
+//' @param alpha,beta Positive shape vectors.
+//' @param u_eval Evaluation points.
+//' @param out_log_pdf Destination span.
+//' @param rel_tol,abs_tol Integration tolerances.
+//' @param neg_log_input Evaluate the density of the negative log product.
+//' @return Writes one log height per point, with negative infinity off the open support.
+//' @noRd
 inline void beta_product_log_pdf(
     std::span<const double> alpha,
     std::span<const double> beta,
@@ -627,6 +698,7 @@ inline void beta_product_log_pdf(
   }
 }
 
+// See beta_product_log_pdf() for the model and derivation.
 inline void beta_product_pdf(
     std::span<const double> alpha,
     std::span<const double> beta,

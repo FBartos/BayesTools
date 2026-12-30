@@ -3,6 +3,47 @@
 
 # The log density of the draws at a point. The kernel is reflected at the
 # bounds, so that no mass is lost there.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Posterior height from continuous draws
+#'
+#' Estimates the log ordinate used by `bt_test()` and `bt_density_ratio()`.
+#'
+#' @section Model and estimand of the posterior ordinate:
+#' For draws \eqn{x_i} from a continuous posterior on \eqn{[L,U]},
+#' estimate \eqn{\log f(t\mid y)} at `at` using a Gaussian kernel or a
+#' normal approximation.
+#'
+#' @section Derivation:
+#' 1. For the normal approximation insert the sample mean and sample SD
+#'    into the normal log density. For KDE take \eqn{h} from `bw.nrd0()`.
+#' 2. Reflect once in each finite end. `images` contains each original and
+#'    each reflection, counting coincidences. A reflected kernel has the
+#'    same height as the original at the mirror point.
+#'    \deqn{\widehat f(t)=\frac{1}{nh\sqrt{2\pi}}\sum_{z\in\mathrm{images}}\exp\left[-\frac{(t-z)^2}{2h^2}\right]}
+#' 3. `.kernel_log_density()` subtracts the largest exponent `top` before
+#'    summing and adds it back after taking logs.
+#'
+#' @section What must not change:
+#' Divide by the original draw count. With two finite ends the first reflections alone can leave mass outside the interval.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-density-ratio.R`
+#' * `tests/testthat/test-maths-t8.R`
+#'
+#' @param x Continuous draws.
+#' @param at Evaluation point.
+#' @param method KDE or normal approximation.
+#' @param bounds Support limits.
+#' @return One estimated log density.
+#' @name bt_draws_log_density
+#' @noRd
+NULL
+
 #' @rdname bt_density_ratio
 #' @order 2
 bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
@@ -19,6 +60,7 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
   .kernel_log_density(x, at, stats::bw.nrd0(x), bounds)
 }
 
+# See bt_draws_log_density() for the model and derivation.
 .kernel_log_density <- function(x, at, bw, bounds) {
   images <- c(list(x), lapply(bounds[is.finite(bounds)], function(bound) 2 * bound - x))
   height <- -((at - unlist(images)) / bw)^2 / 2
@@ -29,6 +71,7 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
 # The interval around a point where a density is not zero, within a distance, for
 # laws without declared ends, such as those of shares. The steps are no round
 # numbers, because a density can be zero or missing at a single point.
+# See bt_density_ratio() for the model and derivation.
 .density_interval <- function(density, at, reach) {
   # A height that cannot be calculated, such as that next to zero, is not known to be zero.
   empty <- function(x) vapply(x, function(point) tryCatch(density(point) %in% 0, bt_ordinate_error = function(e) FALSE), NA)
@@ -49,6 +92,59 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
 
 # The Savage-Dickey ratio in favor of the null, with the exact height of the
 # prior. 'prior' is a declared prior or a function that returns its density.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Savage-Dickey evidence for a point null
+#'
+#' Compares a posterior estimate with the exact continuous prior height.
+#'
+#' @section Model and estimand of the null against the encompassing model:
+#' Let \eqn{T} have continuous prior density contribution \eqn{f} and
+#' posterior contribution \eqn{f_y} under the encompassing model. At an
+#' atom-free point \eqn{t} with positive finite prior height, use the same
+#' likelihood and nuisance prior conditional on \eqn{T=t} under the null.
+#' The target is \eqn{BF_{01}=p(y\mid T=t)/p(y)}.
+#'
+#' @section Derivation:
+#' 1. Integrate the likelihood over that conditional nuisance prior. Bayes'
+#'    rule gives \eqn{f_y(t)=f(t)p(y\mid T=t)/p(y)}. Thus `height` is
+#'    `prior(at)`, including any prior weight of the continuous part.
+#' 2. For KDE select the connected support around `at`. With only a density
+#'    callback, `.density_interval()` probes eight distances on each side
+#'    within four bandwidths and bisects the first observed zero crossing.
+#'    This can miss gaps. Use the original bandwidth for searched bounds
+#'    and recompute it on `inside` draws for known bounds.
+#' 3. For \eqn{n} draws, \eqn{n_c} continuous and \eqn{n_I} of those inside,
+#'    the posterior height estimate is
+#'    \deqn{\widehat f_y(t)=\frac{n_c}{n}\frac{n_I}{n_c}\widehat f_{I}(t).}
+#'    `.kernel_log_density()` gives the last factor on the log scale. Warn
+#'    if original kernel weights give \eqn{(\sum_i K_i)^2\le 10\sum_i K_i^2}.
+#'    The normal option uses all continuous draws and refuses a nearby bound.
+#' 4. Exponentiate the log height difference. The outer call supplies
+#'    `mean(continuous)` when a mask is present.
+#'
+#' @section What must not change:
+#' Keep prior and posterior in the same units. Smoothing the denominator changes the ratio. An atom at the null needs a mass comparison.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-density-ratio.R`
+#' * `tests/testthat/test-maths-t8.R`
+#'
+#' @param x Posterior draws.
+#' @param at Null value.
+#' @param prior Declared law or density function.
+#' @param method Posterior estimator.
+#' @param support Optional connected bounds.
+#' @param continuous Optional continuous membership mask.
+#' @return Estimated Bayes factor in favor of the null.
+#' @name bt_density_ratio
+#' @noRd
+NULL
+
 #' Density of posterior draws at a point
 #'
 #' `bt_draws_log_density()` estimates the log density of posterior
