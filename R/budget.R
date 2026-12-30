@@ -218,18 +218,21 @@ bt_rescale <- function(law, multiplier) {
 #'    of column variances.
 #' 3. Multiple SDs in a random leaf divide its variance by a symmetric
 #'    Dirichlet with shape one for `exact` or the leaf concentration
-#'    otherwise. Each relative SD is the square root of its variance
-#'    allocation divided by the sum of its columns' mean squares.
+#'    otherwise. For allocation \eqn{v} and column mean squares \eqn{m_i},
+#'    the relative SD is \eqn{\sqrt{v/\sum_i m_i}}.
 #' 4. `remove` zeros excluded allocations. For `redistribute` restrict
 #'    each division to participating parts and divide their shares by
 #'    their sum. With no included part the contribution is zero.
 #' 5. Fixed leaves take probabilities from `terms` in `bt_r2_budget()`.
-#'    Named inclusion laws give individual means. For a shared untruncated
-#'    Beta rate, integrating the Bernoulli product gives each configuration
-#'    with \eqn{k} of \eqn{n} gates open mass \eqn{B(a+k,b+n-k)/B(a,b)}.
+#'    Named inclusion laws give independent Bernoulli rates before
+#'    conditioning. Integrating a shared untruncated \eqn{\mathrm{Beta}(a,b)}
+#'    rate gives each configuration with \eqn{k} of \eqn{n} gates open
+#'    probability \eqn{B(a+k,b+n-k)/B(a,b)}.
 #'    With a total gate, term gates and no compulsory leaf,
-#'    `bt_r2_gate_prior()` requires a nonempty selection. A closed total
-#'    makes all leaves ineffective.
+#'    `bt_r2_gate_prior()` conditions on a nonempty selection.
+#'    The total opens with probability given by `bt_gate_mean()`
+#'    applied to `total_inclusion`.
+#'    A closed total makes all leaves ineffective.
 #' 6. For positive `dilution` \eqn{\delta}, multiply open-budget weights by
 #'    \eqn{\det(Q_M^\top Q_M)^\delta} and renormalize within the open
 #'    budget, preserving its probability. Count each regression term with
