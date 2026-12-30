@@ -997,6 +997,53 @@ test_that("priors of effects average over the parameter that multiplies them", {
   expect_equal(bt_effect_probability(model, last, 1)$below, stats::pnorm(1, 0, 1.4))
   expect_error(bt_effect_probability(model, 1, 0), class = "bt_ordinate_error")
   expect_error(bt_effect_probability(1, slope, 0), "compiled model", class = "bt_error")
+  # The ends of a sum are those at the bounds of the multiplier.
+  laws[["sigma"]] <- prior("uniform", list(.5, 2))
+  laws[design$ids[1:2]] <- list(normal(1), unit(prior("uniform", list(.2, 1)), "sigma"))
+  bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws,
+                           stats::setNames(list(prior("point", list(0))), design$ids[2]))
+  ends <- function(weights, ...) bt_continuous_support(bounded, weights, at = weights[[1L]] / 2, effects = TRUE, ...)
+  expect_equal(ends(slope, conditional = TRUE), c(.1, 2))
+  expect_equal(ends(-slope, conditional = TRUE), c(-2, -.1))
+  expect_equal(ends(c(slope, sigma = 1), conditional = TRUE), c(.5, 4))
+  expect_equal(ends(stats::setNames(c(1, 1), design$ids[1:2])), c(-Inf, Inf))
+  laws[["sigma"]] <- prior("normal", list(0, 1), list(0, Inf))
+  bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws)
+  expect_equal(ends(stats::setNames(c(1, 1), design$ids[1:2])), c(-Inf, Inf))
+  expect_equal(ends(slope), c(0, Inf))
+  # A multiplier with a negative part
+  laws[[design$ids[2]]] <- unit(prior("uniform", list(0, 1)), "sigma")
+  signs <- list(list(prior("uniform", list(-2, 1)), c(-2, 1)), list(prior("uniform", list(-2, -1)), c(-2, 0)), list(normal(1), c(-Inf, Inf)))
+  for (case in signs) {
+    laws[["sigma"]] <- case[[1L]]
+    bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws)
+    expect_equal(bt_continuous_support(bounded, slope, at = -.5, effects = TRUE), case[[2L]])
+  }
+  # Parts that meet at zero by rounding are connected at every scale.
+  laws[["sigma"]] <- prior("normal", list(0, 1), list(.6, Inf))
+  laws[design$ids[2:3]] <- list(unit(prior("point", list(.1)), "sigma"), unit(prior("uniform", list(0, .5)), "sigma"))
+  bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws,
+                           stats::setNames(list(prior("point", list(0))), design$ids[2]))
+  for (scale in c(1, 10)) {
+    expect_equal(bt_continuous_support(bounded, stats::setNames(scale * c(5, -1), design$ids[2:3]), at = -.01, effects = TRUE), c(-Inf, Inf))
+  }
+  # The same for the last levels of ordered factors, with a true gap and a crossing as well
+  levels <- bt_design(~ x + z, expand.grid(x = ordered(1:3), z = ordered(1:3)), contrast = "cumulative")
+  ends <- function(x, z, least, multiple, scale) {
+    laws <- list(intercept = prior("point", list(0)), x = unit(prior_ordered(x), "sigma"), z = unit(prior_ordered(z), "sigma"),
+                 sigma = prior("normal", list(0, 1), list(least, Inf)))
+    model <- bt_regression(levels, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = 1:9), laws,
+                           if (x$distribution == "point") list(x = prior("point", list(0))) else list())
+    bt_continuous_support(model, stats::setNames(scale * rep(c(multiple, -1), each = 2L), levels$ids[-1L]), at = -.01, effects = TRUE)
+  }
+  point <- function(x) prior("point", list(x))
+  range <- function(a, b) prior("uniform", list(a, b))
+  for (scale in c(1, 10)) {
+    expect_equal(ends(point(.1), range(0, .5), .6, 5, scale), c(-Inf, Inf))
+    expect_equal(ends(point(.101), range(0, .5), .6, 5, scale), c(-Inf, 0))
+    expect_equal(ends(range(0, .1), range(.3, .6), 0, 3, scale), c(-Inf, 0))
+    expect_equal(ends(range(0, .1), range(.299, .6), 0, 3, scale), c(-Inf, Inf))
+  }
   # An unused coefficient has no influence.
   expect_equal(bt_effect_probability(model, c(slope, stats::setNames(0, design$ids[1])), .3), out)
 })
@@ -1106,8 +1153,6 @@ test_that("priors of effects do not depend on the units and have moving points",
                          stats::setNames(list(point(0)), design$ids[1]))
   expect_equal(unlist(bt_effect_probability(model, stats::setNames(c(1, 1, -3), design$ids), 0, conditional = FALSE)),
                c(density = stats::dnorm(0) / 2, below = .25, above = .25, atom = .5))
-  # The bounds of a constant and of a bounded slope at those of the multiplier
-  expect_equal(sort(attr(bt_effect_probability(model, stats::setNames(1, design$ids[2]), 1), "breaks")), c(.3, .9))
 })
 
 test_that("ordered effects in units of a parameter have their atoms", {

@@ -563,11 +563,6 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (all(table$probability[leaves] == 0)) .r2_unavailable(paste(table$label[leaves], collapse = ", "), " is excluded from the model.")
   leaves <- leaves[!table$empty[leaves]]
   law <- model$priors[[budget$total]]
-  # A bound of the total is one of the quantity.
-  breaks <- unique(c(0, law$lower, law$upper))
-  if (quantity != "r2") breaks <- scale * sqrt(breaks[breaks < 1] / (1 - breaks[breaks < 1]))
-  if (quantity == "coefficient") breaks <- unique(c(-breaks, breaks))
-  marked <- function(law) structure(law, breaks = breaks)
   # Only the shares of included parts are simulated, not the probability of zero
   # or that of the whole range.
   simulated <- function(law, n) function(at) {
@@ -589,7 +584,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (several && !all(which(table$unit %in% unit & !table$empty) %in% leaves)) .r2_unavailable("Select one term or the whole budget.")
   if (whole && quantity == "r2" && budget$redistribute) {
     # The included leaves divide the whole, whatever their shares are.
-    return(marked(.atom_mixture(function(at) bt_law_probability(law, at), if (conditional) 1 else .r2_included(budget, joint, leaves))))
+    return(.atom_mixture(function(at) bt_law_probability(law, at), if (conditional) 1 else .r2_included(budget, joint, leaves)))
   }
   whole <- whole && length(unit) > 1L
   varies <- realized || budget$redistribute
@@ -597,6 +592,18 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   own <- split(table$probability[!table$empty], table$unit[!table$empty])
   partial <- varies && (any(vapply(own, function(q) length(q) > 1L && !(all(q == 1) || all(q == 0)), NA)) ||
                           (several && any(table$probability[!table$empty] < 1)))
+  alpha <- if (whole) 0 else sum(budget$alpha[unit])
+  total <- signif(sum(budget$alpha), 12)
+  # With a lower bound of R-squared, the values of a coefficient have a gap around
+  # zero, unless some other share is always there and leaves any part of the
+  # variance to the coefficient. Then a kernel estimate has no single bandwidth.
+  gap <- quantity == "coefficient" && kernel == "exact" && dimension == 1L && law$lower > 0
+  if (gap) {
+    always <- !table$empty & (!budget$redistribute | table$probability == 1)
+    other <- any(always & table$unit != unit) || (!budget$redistribute && length(budget$alpha) > 1L)
+    own <- any(always & table$unit == unit & seq_len(nrow(table)) != leaves) && isTRUE(budget$shares[[leaves]][[1L]]$lower == 0)
+    gap <- !other && !own
+  }
   if (partial) {
     if (quantity == "coefficient" && kernel != "exact") .r2_unavailable("The law of a coefficient of ", unit, " has no closed form when the parts of a term have separate gates.")
     share <- .r2_share_draws(budget, joint, draws)
@@ -608,22 +615,21 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     if (sum(keep) < 2L) .r2_unavailable("No prior draws satisfy the conditioning event.")
     mass <- if (conditional) 1 else .r2_included(budget, joint, leaves)
     if (quantity != "coefficient") {
-      return(marked(simulated(.atom_mixture(function(at) {
+      return(simulated(.atom_mixture(function(at) {
         bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale)
-      }, mass), sum(keep))))
+      }, mass), sum(keep)))
     }
-    return(marked(simulated(.atom_mixture(function(at) {
+    return(structure(simulated(.atom_mixture(function(at) {
       out <- bt_r2_average(law, abs(at), share[keep], quantity = "sd", scale = scale)
       tail <- out$above / 2
       atom <- ifelse(at == 0, out$atom, out$atom / 2)
       density <- ifelse(at == 0 & dimension > 1L, NA, out$density / 2)
       list(density = density, below = ifelse(at > 0, 1 - tail - atom, tail), above = ifelse(at < 0, 1 - tail - atom, tail),
            atom = atom, error = out$error / 2)
-    }, mass), sum(keep))))
+    }, mass), sum(keep)), gap = gap))
   }
-  alpha <- if (whole) 0 else sum(budget$alpha[unit])
-  total <- signif(sum(budget$alpha), 12)
-  open <- if (varies) .r2_open_shapes(budget, joint, if (!whole) leaves) else data.frame(value = total - alpha, probability = 1)
+  open <- if (varies) .r2_open_shapes(budget, joint, if (!whole) leaves) else
+    data.frame(value = sum(budget$alpha[whole | !names(budget$alpha) %in% unit]), probability = 1)
   # Several leaves of a unit are all of them, or its random part.
   if (!whole && length(leaves) < sum(table$unit %in% unit & !table$empty)) {
     own <- budget$shares[[leaves[1L]]]
@@ -635,7 +641,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   mass <- if (whole) sum(open$probability[open$value > 0]) else if (length(gates)) bt_gate_inclusion(joint)[[gates[1L]]] else 1
   if (whole) open <- open[open$value > 0, ]
   if (!nrow(open)) .r2_unavailable("No prior component includes the budget.")
-  marked(.atom_mixture(function(at) {
+  structure(.atom_mixture(function(at) {
     parts <- lapply(open$value, function(rest) {
       sum <- signif(alpha + rest, 12)
       bt_r2_probability(law, at, c(if (!whole) .share_law(alpha, signif(rest, 12)), shares), quantity = quantity, scale = scale,
@@ -645,7 +651,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     lapply(stats::setNames(nm = names(parts[[1L]])), function(field) {
       Reduce(`+`, Map(function(part, p) p * part[[field]], parts, open$probability)) / sum(open$probability)
     })
-  }, if (conditional) 1 else mass))
+  }, if (conditional) 1 else mass), gap = gap)
 }
 
 .r2_check_weights <- function(weights) {
