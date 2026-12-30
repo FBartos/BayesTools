@@ -120,7 +120,9 @@ conditioning before the table is built.}
 to evidence for the null, respectively. These options can be combined.}
 
 \item{densities, probabilities, methods}{Add columns with the densities at a
-point, the probabilities of the regions, or the methods.}
+point, the probabilities of the regions, or the methods. Reversing
+the Bayes factor leaves the labels, densities and probabilities
+unchanged.}
 
 \item{points, bounds}{Numeric values.}
 
@@ -190,9 +192,26 @@ the score is posterior density divided by prior density.
 A point of positive prior probability and its negation are compared by their
 probabilities. For three or more hypotheses use disjoint points,
 directions or intervals. Each is compared
-with an equally weighted mixture of the others. The error of a Bayes factor
+with an equally weighted mixture of the others. Its score is divided
+by the arithmetic mean of their scores. The result depends on how
+the other hypotheses divide the parameter space.
+
+The optional \code{prior_prob_alt} and \code{posterior_prob_alt} columns give
+the probability of the alternative under the selected prior and
+posterior. The corresponding \code{prior_prob_null} and \code{posterior_prob_null}
+are missing for \code{"others"}. A continuous point contributes a density
+instead of a probability. The \code{prior_density} and \code{posterior_density}
+columns describe the first continuous point in the comparison. For
+a region compared with \code{"others"} they can therefore describe a point
+among the other hypotheses. With several such points their order
+determines which densities are displayed.
+
+The error of a Bayes factor
 combines the Monte Carlo errors of the regions, including their covariance, with
-those of the densities. If no posterior draw supports one of the hypotheses, the
+those of the densities. A missing density error or an estimated region
+probability of zero can leave \code{BF_error} missing. A finite error of
+at least five percent adds a precision note. If no posterior draw
+supports one of the regions, the
 Bayes factor is zero or infinite, and it is missing if no draw supports either,
 with a note in the table. Invalid statements raise \code{BayesTools_hypothesis_statement}.
 Missing joint priors and inconsistent draws also raise
