@@ -124,9 +124,8 @@ inline double logaddexp(double a, double b) noexcept {
   return b + std::log1p(std::exp(a - b));
 }
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Sum of masses on the log scale
 //'
 //' Combines log contributions. The allocation convolution uses the
@@ -152,6 +151,7 @@ inline double logaddexp(double a, double b) noexcept {
 //'
 //' @section Checks:
 //' * Exact: `maths/checks/gaussian-scores.wl`
+//' * Numerical: `maths/checks/gaussian-helpers.cpp`
 //'
 //' @param x Log masses.
 //' @return Natural log of the sum of the masses.
@@ -169,9 +169,8 @@ inline double log_sum_exp(std::span<const double> x) noexcept {
   return hi + std::log(sum);
 }
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Logistic probability and its logarithm
 //'
 //' The bridge solver uses both forms for relative weights.
@@ -195,6 +194,7 @@ inline double log_sum_exp(std::span<const double> x) noexcept {
 //'
 //' @section Checks:
 //' * Exact: `maths/checks/gaussian-scores.wl`
+//' * Numerical: `maths/checks/gaussian-helpers.cpp`
 //'
 //' @param x Log odds.
 //' @return Probability of the event.
@@ -214,9 +214,8 @@ inline double log_logistic(double x) noexcept {
   return x - std::log1p(std::exp(x));
 }
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Standard normal probability and density
 //'
 //' Shared scalar helpers for normal probabilities and log densities.
@@ -242,6 +241,7 @@ inline double log_logistic(double x) noexcept {
 //'
 //' @section Checks:
 //' * Exact: `maths/checks/gaussian-scores.wl`
+//' * Numerical: `maths/checks/gaussian-helpers.cpp`
 //'
 //' @param x Standardized argument.
 //' @return Lower tail probability.
@@ -257,9 +257,8 @@ inline double normal_log_pdf(double x) noexcept {
 
 // Scale-invariant column-major lower Cholesky with optional PSD tolerance
 // for zero-variance directions.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Lower covariance factor
 //'
 //' Used by `api_cholesky_lower()` and `api_project_gaussian_batch()`.
@@ -289,6 +288,7 @@ inline double normal_log_pdf(double x) noexcept {
 //'
 //' @section Checks:
 //' * Exact: `maths/checks/gaussian.wl`
+//' * Numerical: `maths/checks/gaussian-helpers.cpp`
 //'
 //' @param sym Symmetric input, lower triangle read.
 //' @param allow_singular Whether zero conditional variances are allowed.
