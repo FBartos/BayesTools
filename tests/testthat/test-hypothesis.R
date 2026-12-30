@@ -60,6 +60,8 @@ test_that("points are null hypotheses and several hypotheses compare with their 
   expect_equal(bf, vapply(1:3, function(j) exp(score[[j]]) / mean(exp(score[-j])), 0))
   expect_length(three$pairs, 3L)
   table <- bt_hypothesis_table(three$tests, three$pairs, BF01 = TRUE)
+  expect_output(print(table, digits = 2, na.pr = "."), "BF01")
+  expect_error(print(table, logBF = TRUE), "Unsupported print argument", class = "bt_error")
   expect_equal(table$BF, 1 / bf)
   expect_identical(table$pairwise$Null, c("x = 0", "x > 0", "x > 0"))
   expect_named(as.data.frame(table$hypothesis)[c("Alternative", "Null", "BF01")])

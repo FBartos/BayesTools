@@ -698,6 +698,12 @@ bt_hypothesis_table <- function(tests, pairs = list(), conditional = TRUE, logBF
   out
 }
 
+print.BayesTools_hypothesis_BF <- function(x, digits = NULL, scientific = TRUE, ...) {
+  dots <- .bt_bf_print_dots(list(...))
+  printer <- if (inherits(x, "bt_table_set")) print.bt_table_set else print.bt_table
+  do.call(printer, c(list(x, digits = digits, scientific = scientific), dots))
+}
+
 `$.BayesTools_hypothesis_BF` <- function(x, name) {
   if (inherits(x, "bt_table_set")) {
     if (name %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
