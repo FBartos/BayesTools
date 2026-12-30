@@ -634,6 +634,11 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       )
     }
 
+    if (!is.null(group$exchange) &&
+        (!is.logical(group$exchange) || length(group$exchange) != 1L || is.na(group$exchange) ||
+         (group$exchange && !isTRUE(group$coarse)))) {
+      .model_stop("Request exchange correction only for a group with a surrogate proposal.")
+    }
     plan_groups[[g]] <- list(
       group_id = as.integer(g),
       method_id = as.integer(match(group$method, methods)),
@@ -651,6 +656,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       reduced = if (identical(group$method, "GaussianReduced")) .declared_sampler(reduced, group$nodes)$plan,
       paths = if (identical(group$method, "VarianceComponents")) .variance_paths(group$paths, length(group$nodes) - 1L)
     )
+    if (isTRUE(group$exchange)) plan_groups[[g]]$exchange <- TRUE
   }
 
   if (length(modules)) fields$modules <- unique(c(fields$modules, modules))

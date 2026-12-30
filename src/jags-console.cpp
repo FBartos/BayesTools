@@ -983,6 +983,9 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
     grp.method = static_cast<bt::SamplerMethod>(mid);
     grp.ns_prefix = require_string(list_field(sg, "ns_prefix"), "group.ns_prefix");
     grp.coarse = require_bool(list_field(sg, "coarse"), "group.coarse");
+    SEXP exchange = list_field(sg, "exchange");
+    if (exchange != R_NilValue) grp.exchange = require_bool(exchange, "group.exchange");
+    if (grp.exchange && !grp.coarse) throw std::runtime_error("Exchange requires a surrogate proposal");
     grp.readout = require_bool(list_field(sg, "readout"), "group.readout");
     grp.min_acceptance = require_double(list_field(sg, "min_acceptance"), "group.min_acceptance");
     const auto grid = read_double_vec(list_field(sg, "grid"), "group.grid");

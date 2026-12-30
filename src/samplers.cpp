@@ -88,7 +88,28 @@ ViewPlan build_view_plan(const GraphView* gv) {
   return plan;
 }
 
-double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_grid_v1* grid) {
+// Capture the hooked children only at the two ends of a reversible sweep.
+// The domain owns the auxiliary distribution, the chain owns all random draws.
+struct ExchangeStep {
+  struct Start {
+    std::vector<Vec> parents;
+    double density = 0.0;
+    int32_t used = 0;
+  };
+  std::vector<Start> start;
+  RNG* rng = nullptr;
+  bool reverse = false;
+  bool simulated = false;
+  double correction = 0.0;
+
+  void finish(RNG& chain_rng) {
+    rng = &chain_rng;
+    reverse = rng->uniform() < 0.5;
+  }
+};
+
+double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_grid_v1* grid,
+                       ExchangeStep* step = nullptr) {
   if (!grid || !plan.any_hook) {
     return plan.view->logLikelihood(chain);
   }
@@ -97,7 +118,9 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
   int64_t len_stack[16];
   std::vector<const double*> ptr_heap;
   std::vector<int64_t> len_heap;
-  for (const auto& cp : plan.children) {
+  if (step && !step->rng) step->start.resize(plan.children.size());
+  for (std::size_t c = 0; c < plan.children.size(); ++c) {
+    const auto& cp = plan.children[c];
     if (!cp.hook_entry) {
       sum += cp.child->logDensity(chain, jags::PDF_LIKELIHOOD);
       continue;
@@ -120,6 +143,35 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
       p_ptrs[k] = parents[k]->value(chain);
       p_lens[k] = static_cast<int64_t>(parents[k]->length());
     }
+    bt_proposal_grid_v1 local;
+    bt_exchange_request_v1 pair;
+    std::vector<const double*> previous;
+    if (step) {
+      auto& start = step->start[c];
+      local = *grid;
+      local.used_surrogate = 0;
+      if (!step->rng) {
+        start.parents.reserve(n_p);
+        for (std::size_t k = 0; k < n_p; ++k)
+          start.parents.emplace_back(p_ptrs[k], p_ptrs[k] + p_lens[k]);
+      } else {
+        if (start.parents.size() != n_p) throw std::runtime_error("Missing exchange endpoint");
+        bool changed = false;
+        for (std::size_t k = 0; k < n_p; ++k) {
+          previous.push_back(start.parents[k].data());
+          changed |= !std::equal(start.parents[k].begin(), start.parents[k].end(), p_ptrs[k]);
+        }
+        if (!changed) {
+          grid->used_surrogate |= start.used;
+          sum += start.density;
+          continue;
+        }
+        pair = {sizeof(pair), previous.data(), start.density, start.used, step->reverse,
+                step->rng, [](void* r) { return static_cast<RNG*>(r)->uniform(); },
+                [](void* r) { return static_cast<RNG*>(r)->normal(); }, 0.0, -1};
+        local.pair = &pair;
+      }
+    }
     double term = 0.0;
     bt_error_v1 err{};
     bt_error_init(&err);
@@ -130,12 +182,23 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
         p_ptrs,
         p_lens,
         static_cast<int32_t>(n_p),
-        grid,
+        step ? &local : grid,
         &term,
         &err);
     hlock.unlock();
     if (st != BT_OK) {
       throw std::runtime_error(err.message[0] ? err.message : "Domain proposal hook evaluation failed");
+    }
+    if (step) {
+      grid->used_surrogate |= local.used_surrogate;
+      if (!step->rng) {
+        step->start[c].density = term;
+        step->start[c].used = local.used_surrogate;
+      } else if (std::isfinite(term)) {
+        if (pair.simulated < 0) throw std::runtime_error("The domain proposal hook does not support exchange correction");
+        step->simulated |= pair.simulated != 0;
+        step->correction += pair.correction;
+      }
     }
     sum += term;
   }
@@ -339,6 +402,7 @@ struct Kernel final : jags::Sampler {
     grid.log_weight_step = group_spec.grid_log_weight;
     grid.max_rules = static_cast<int32_t>(group_spec.max_rules);
     grid.used_surrogate = 0;
+    grid.exchange = group_spec.exchange;
 
     dimension = 0;
     Vec width;
@@ -1421,6 +1485,47 @@ struct Kernel final : jags::Sampler {
            e.node->parents()[0]->value(0)[0] == 0.0 && e.node->parents()[1]->value(0)[0] == 1.0;
   }
 
+  // Plain Metropolis moves outside the sweep still need the same likelihood
+  // ratio, with the original prior and Jacobian where the proposal needs them.
+  void exchange_move(Vec& x, Vec& y, unsigned int chain, RNG& rng,
+                     bool prior = false, double jacobian = 0.0) {
+    ExchangeStep step;
+    auto trial = grid;
+    const double before = eval_likelihood(main_plan, chain, &trial, &step);
+    if (!std::isfinite(before)) return;
+    const double lp = prior ? view->logPrior(chain) : 0.0;
+    view->setValue(y, chain);
+    step.finish(rng);
+    const double after = eval_likelihood(main_plan, chain, &trial, &step);
+    const double change = (after - before) + step.correction + jacobian +
+                          (prior ? view->logPrior(chain) - lp : 0.0);
+    if (std::isfinite(change) && (change >= 0.0 || std::log(rng.uniform()) < change)) x.swap(y);
+    else view->setValue(x, chain);
+  }
+
+  void likelihood_move(Vec& x, Vec& y, unsigned int chain, RNG& rng,
+                       bool& have_lp, double& known_lp) {
+    if (group_spec.exchange && !reports[chain]->fallback && main_plan.any_hook) {
+      exchange_move(x, y, chain, rng);
+      have_lp = false;
+      return;
+    }
+    const double ll_before = have_lp ? (known_lp - view->logPrior(chain)) : view->logLikelihood(chain);
+    if (!std::isfinite(ll_before)) return;
+    view->setValue(y, chain);
+    const double ll_after = view->logLikelihood(chain);
+    const double delta = ll_after - ll_before;
+    if (std::isfinite(delta) && (delta >= 0.0 || std::log(rng.uniform()) < delta)) {
+      x.swap(y);
+      have_lp = true;
+      known_lp = ll_after + view->logPrior(chain);
+    } else {
+      view->setValue(x, chain);
+      have_lp = true;
+      known_lp = ll_before + view->logPrior(chain);
+    }
+  }
+
   // Exact centered (mu_intercept, z_1..z_K) translation move along the constant
   // predictor ridge mu' = mu + s, z_c' = z_c - s / lambda (unit Jacobian).
   // Draws s from its exact prior conditional and verifies with an exact MH
@@ -1461,20 +1566,7 @@ struct Kernel final : jags::Sampler {
     Vec y = x;
     y[intercept->start] = mu + s;
     for (int id : inn_idx) y[id] = x[id] - s * inv_lam;
-    const double ll_before = have_lp ? (known_lp - view->logPrior(chain)) : view->logLikelihood(chain);
-    if (!std::isfinite(ll_before)) return;
-    view->setValue(y, chain);
-    const double ll_after = view->logLikelihood(chain);
-    const double delta = ll_after - ll_before;
-    if (std::isfinite(delta) && (delta >= 0.0 || std::log(rng.uniform()) < delta)) {
-      x.swap(y);
-      have_lp = true;
-      known_lp = ll_after + view->logPrior(chain);
-    } else {
-      view->setValue(x, chain);
-      have_lp = true;
-      known_lp = ll_before + view->logPrior(chain);
-    }
+    likelihood_move(x, y, chain, rng, have_lp, known_lp);
   }
 
   // Exact scale-group interweaving move along the likelihood-invariant orbit
@@ -1515,6 +1607,11 @@ struct Kernel final : jags::Sampler {
       y[scale_idx] *= std::exp(t);
       if (!(y[scale_idx] > a_lo && y[scale_idx] < a_hi)) return;
       for (int id : inn_idx) y[id] *= std::exp(-t);
+      if (group_spec.exchange && !reports[chain]->fallback && main_plan.any_hook) {
+        exchange_move(x, y, chain, rng, true, (1.0 - static_cast<double>(inn_idx.size())) * t);
+        have_lp = false;
+        return;
+      }
       const double lp = have_lp ? known_lp : view->logFullConditional(chain);
       view->setValue(y, chain);
       const double lp_after = view->logFullConditional(chain);
@@ -1605,20 +1702,7 @@ struct Kernel final : jags::Sampler {
     y[scale_idx] = a_new;
     if (mode > 0) y[rho_idx] = rho_new;
     for (int id : inn_idx) y[id] = x[id] / c;
-    const double ll_before = have_lp ? (known_lp - view->logPrior(chain)) : view->logLikelihood(chain);
-    if (!std::isfinite(ll_before)) return;
-    view->setValue(y, chain);
-    const double ll_after = view->logLikelihood(chain);
-    const double delta = ll_after - ll_before;
-    if (std::isfinite(delta) && (delta >= 0.0 || std::log(rng.uniform()) < delta)) {
-      x.swap(y);
-      have_lp = true;
-      known_lp = ll_after + view->logPrior(chain);
-    } else {
-      view->setValue(x, chain);
-      have_lp = true;
-      known_lp = ll_before + view->logPrior(chain);
-    }
+    likelihood_move(x, y, chain, rng, have_lp, known_lp);
   }
 
   void orbit(Vec& x, unsigned int chain, RNG& rng, Record& report) {
@@ -1695,13 +1779,18 @@ struct Kernel final : jags::Sampler {
         std::all_of(entries.begin(), entries.end(), [&](const ResolvedEntry& e) { return !e.active(chain); })) {
       screen = false;
     }
-    const bool defer_exact_start = screen && (method == SamplerMethod::kScreen);
-    const double start = (screen && !defer_exact_start) ? view->logFullConditional(chain) : 0.0;
+    ExchangeStep step;
+    const bool exchange = screen && group_spec.exchange;
+    const bool defer_exact_start = screen && !exchange && (method == SamplerMethod::kScreen);
+    const double start = (screen && !exchange && !defer_exact_start) ? view->logFullConditional(chain) : 0.0;
     double coarseStart = 0.0, coarseEnd = 0.0;
     bt_proposal_grid_v1 trial = grid;
     trial.used_surrogate = 0;
     bt_proposal_grid_v1* active_grid = screen ? &trial : nullptr;
-    if (screen) coarseStart = eval_full_conditional(main_plan, chain, active_grid);
+    if (exchange) {
+      coarseStart = eval_likelihood(main_plan, chain, active_grid, &step);
+      if (!std::isfinite(coarseStart)) return;
+    } else if (screen) coarseStart = eval_full_conditional(main_plan, chain, active_grid);
     const int32_t entering = trial.used_surrogate;
     if (method == SamplerMethod::kElliptical) {
       elliptical(x, chain, *rng, active_grid);
@@ -1715,32 +1804,40 @@ struct Kernel final : jags::Sampler {
     double current_exact_lp = 0.0;
     const bool screen_unchanged = (method == SamplerMethod::kScreen && x == before);
     if (screen && !screen_unchanged) {
-      coarseEnd = eval_full_conditional(main_plan, chain, active_grid);
+      if (exchange) {
+        step.finish(*rng);
+        coarseEnd = eval_likelihood(main_plan, chain, active_grid, &step);
+        if (!std::isfinite(coarseEnd)) { view->setValue(before, chain); return; }
+      } else coarseEnd = eval_full_conditional(main_plan, chain, active_grid);
     }
     if (trial.used_surrogate != 0 && !screen_unchanged) {
-      const double end_exact = view->logFullConditional(chain);
+      const double end_exact = exchange ? 0.0 : view->logFullConditional(chain);
       double start_exact = start;
       if (defer_exact_start) {
         view->setValue(before, chain);
         start_exact = view->logFullConditional(chain);
       }
-      const double change = (end_exact - start_exact) - (coarseEnd - coarseStart);
+      const double change = exchange ? step.correction : (end_exact - start_exact) - (coarseEnd - coarseStart);
       if (std::isnan(change)) throw std::runtime_error("Invalid selection correction ratio");
       const bool keep = std::log(rng->uniform()) < change;
       if (keep) {
         if (defer_exact_start) view->setValue(x, chain);
-        have_exact_lp = true;
+        have_exact_lp = !exchange;
         current_exact_lp = end_exact;
       } else {
         if (!defer_exact_start) view->setValue(before, chain);
         x = before;
-        have_exact_lp = true;
+        have_exact_lp = !exchange;
         current_exact_lp = start_exact;
       }
-      if (adapt) { ++report.warm; report.warmAccepted += keep; }
+      // A low auxiliary acceptance rate is not a reason to force expensive
+      // exact integration on every subsequent evaluation of the surrogate.
+      if (adapt) {
+        if (!step.simulated) { ++report.warm; report.warmAccepted += keep; }
+      }
       else { ++report.proposed; report.accepted += keep; }
     } else {
-      if (screen && !defer_exact_start && x == before) {
+      if (screen && !exchange && !defer_exact_start && x == before) {
         have_exact_lp = true;
         current_exact_lp = start;
       }
