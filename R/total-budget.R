@@ -53,6 +53,8 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
                  redistribute = r2$gate_action == "redistribute" && any(terms < 1), columns = columns, basis = basis,
                  ids = c(unlist(columns, use.names = FALSE), id)), class = "bt_total_budget")
   budget$priors <- .budget_laws(budget)
+  gated <- terms[terms < 1]
+  if (total_inclusion < 1 && length(gated)) budget$gate_prior <- bt_gate_prior(c(gated, stats::setNames(total_inclusion, id)), total = id)
   excluded <- Filter(function(law) law$weight < 1, budget$priors)
   budget$nulls <- lapply(excluded, function(law) prior("point", list(0), prior_weights = 1 - law$weight))
   budget
@@ -288,24 +290,78 @@ bt_total_budget_draws <- function(budget, draws) {
   rowSums((x %*% budget$basis[[term]]$moment) * x)
 }
 
-# The joint log density of the coefficients and the residual SD in a model
-# without gates. With U the explained variance, the density of (T, R, phi) has
-# the Jacobian sqrt(1 - R) / (T^2 U^(k-1)), and a uniform direction in d
-# dimensions has the density gamma(d/2) V^(1-d/2) / pi^(d/2) given the variance V.
-bt_total_budget_density <- function(budget, draws) {
-  if (any(c(budget$terms, budget$total_inclusion) < 1)) .total_unavailable("The joint density needs a model without inclusion.")
+# Which terms and whether the residual are present, given the states of gates by
+# name. A closed total leaves nothing.
+.budget_open <- function(budget, gates) {
+  open <- stats::setNames(rep(TRUE, length(budget$terms) + 1L), c(names(budget$terms), budget$id))
+  known <- intersect(names(open), names(gates))
+  open[known] <- as.logical(gates[known])
+  open & open[[budget$id]]
+}
+
+# The joint log density of the coefficients of the open terms and the residual
+# SD. 'open' names the open terms for all draws, or has one row for each draw
+# and one column for each term and the residual. A closed total has no
+# continuous coordinates.
+#
+# With U the explained variance, the density of (T, R, phi) has the Jacobian
+# sqrt(1 - R) / (T^2 U^(k-1)), and a uniform direction in d dimensions has the
+# density gamma(d/2) V^(1-d/2) / pi^(d/2) given the variance V.
+bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
+  if (is.matrix(open)) {
+    out <- numeric(nrow(draws))
+    key <- drop(open %*% 2^(seq_len(ncol(open)) - 1))
+    for (state in unique(key)) {
+      rows <- which(key == state)
+      now <- colnames(open)[open[rows[1L], ]]
+      if (budget$id %in% now) out[rows] <- bt_total_budget_density(budget, draws[rows, , drop = FALSE], setdiff(now, budget$id))
+    }
+    return(out)
+  }
   tau <- draws[, budget$id]
-  variance <- vapply(names(budget$columns), function(term) .budget_variance(budget, term, draws), numeric(nrow(draws)))
-  dim(variance) <- c(nrow(draws), length(budget$columns))
-  size <- lengths(budget$columns)
+  if (!length(open)) return(bt_log_density(budget$total, tau))
+  open <- intersect(names(budget$terms), open)
+  variance <- vapply(open, function(term) .budget_variance(budget, term, draws), numeric(nrow(draws)))
+  dim(variance) <- c(nrow(draws), length(open))
+  size <- lengths(budget$columns[open])
+  alpha <- budget$alpha[open]
   explained <- rowSums(variance)
   total <- explained + tau^2
-  R2 <- explained / total
   k <- length(size)
   log_phi <- log(variance) - log(explained)
-  dirichlet <- if (k == 1L) 0 else lgamma(sum(budget$alpha)) - sum(lgamma(budget$alpha)) + drop(log_phi %*% (budget$alpha - 1))
+  dirichlet <- if (k == 1L) 0 else lgamma(sum(alpha)) - sum(lgamma(alpha)) + drop(log_phi %*% (alpha - 1))
   direction <- sum(lgamma(size / 2) - size / 2 * log(pi)) + drop(log(variance) %*% (1 - size / 2)) +
-    sum(vapply(budget$basis, function(x) as.numeric(determinant(x$moment)$modulus), 0)) / 2
-  bt_log_density(budget$total, sqrt(total)) + bt_log_density(budget$share, R2) + dirichlet + direction +
-    .5 * (2 * log(tau) - log(total)) - log(total) - (k - 1) * log(explained)
+    sum(vapply(budget$basis[open], function(x) as.numeric(determinant(x$moment)$modulus), 0)) / 2
+  bt_log_density(budget$total, sqrt(total)) + .budget_share_density(budget, open)(explained / total) + dirichlet + direction +
+    log(tau) - 1.5 * log(total) - (k - 1) * log(explained)
+}
+
+# The log density of the share of the variance that belongs to the open terms.
+# When the residual receives the shares of the closed ones, it is the share of
+# all terms times a beta variable, by double exponential quadrature over the
+# latter. Its logarithm is smooth in the logit, linear at both ends.
+.budget_share_density <- function(budget, open) {
+  closed <- setdiff(names(budget$terms), open)
+  share <- budget$share
+  if (budget$redistribute || !length(closed)) return(function(r) bt_log_density(share, r))
+  a <- sum(budget$alpha[open])
+  b <- sum(budget$alpha[closed])
+  step <- .04
+  node <- pi * sinh(seq(-4.2, 4.2, by = step))
+  weight <- pi * cosh(asinh(node / pi)) * stats::plogis(node) * stats::plogis(-node) * step
+  exact <- function(r) {
+    lower <- pmin(1, r / share$upper)
+    width <- (if (share$lower > 0) pmin(1, r / share$lower) else 1) - lower
+    x <- lower + outer(width, stats::plogis(node))
+    rest <- (1 - lower - width) + outer(width, stats::plogis(-node))
+    ratio <- pmin(r / x, 1 - .Machine$double.neg.eps)
+    log_value <- matrix(bt_log_density(share, as.vector(ratio)), length(r)) + (a - 2) * log(x) + (b - 1) * log(rest) - lbeta(a, b)
+    log(width) + log(drop(exp(log_value) %*% weight))
+  }
+  if (share$lower > 0 || share$upper < 1) {
+    return(function(r) unlist(lapply(split(r, ceiling(seq_along(r) / 5000)), exact), use.names = FALSE))
+  }
+  grid <- seq(-40, 30, by = .1)
+  smooth <- stats::splinefun(grid, exact(stats::plogis(grid)), method = "natural")
+  function(r) ifelse(r > 0 & r < 1, smooth(stats::qlogis(r)), -Inf)
 }

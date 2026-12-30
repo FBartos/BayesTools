@@ -158,6 +158,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       }
     }
   }
+  if (!is.null(budget$gate_prior)) gate_prior <- c(.gate_priors(list(gate_prior = gate_prior)), list(budget$gate_prior))
   joints <- .gate_priors(list(gate_prior = gate_prior))
   if (!is.list(joints) || !is.null(gate_prior) && !length(joints)) .model_stop("Supply joint priors from bt_gate_prior().", "BayesTools_gate_prior_error")
   if (anyDuplicated(unlist(lapply(joints, function(own) { .gate_check(own); own$gates })))) {
@@ -311,6 +312,9 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
       model$priors[[id]]$distribution == "point"
     if (any(!on)) atoms[!on, id] <- model$nulls[[id]]$distribution == "point"
   }
+  # A closed total leaves no effect of a term without a gate either.
+  budget <- model$structured$budget
+  if (!is.null(budget)) atoms[!events[, budget$id], budget$ids] <- TRUE
   choices <- list()
   for (id in names(model$mixtures)) {
     active <- events[, model$groups[[id]]]

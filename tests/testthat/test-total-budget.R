@@ -122,6 +122,51 @@ test_that("the joint density of the coefficients and the residual is normalized"
   expect_equal(marginal, bt_linear_probability(one$model, stats::setNames(1, one$id("x")), .3)$density, tolerance = .01)
 })
 
+test_that("the joint density in a state of the gates follows the draws", {
+  for (action in c("remove", "redistribute")) {
+    case <- split_model(~ x + f, prior_R2(prior("beta", list(2, 3)), concentration = c(x = 2, f = .7), gate_action = action), c(x = .5, f = .5))
+    draws <- bt_with_seed(1, bt_prior_draws(case$model, 200000, case$budget$ids))
+    for (term in c("x", "f")) {
+      ids <- c(case$id(term), "tau")
+      rows <- draws$gates[, term] & !draws$gates[, setdiff(c("x", "f"), term)]
+      own <- draws$values[rows, ids]
+      sds <- c(rep(.15, length(ids) - 1L), .25)
+      q <- rowSums(vapply(seq_along(ids), function(j) stats::dnorm(own[, j], 0, sds[j], log = TRUE), numeric(nrow(own)))) + log(2)
+      ratio <- exp(q - bt_total_budget_density(case$budget, own, term))
+      expect_lt(abs(mean(ratio) - 1), 5 * stats::sd(ratio) / sqrt(length(ratio)))
+      expect_lt(stats::sd(ratio) / sqrt(length(ratio)), .08)
+    }
+  }
+  # The product of two independent beta variables whose shapes add up is a beta variable.
+  budget <- split_model(~ x + f, prior_R2(prior("beta", list(3, 2)), concentration = c(x = 1, f = 2)), c(x = .5, f = .5))$budget
+  r <- c(1e-6, .01, .3, .8, .999)
+  expect_equal(BayesTools:::.budget_share_density(budget, "x")(r), stats::dbeta(r, 1, 4, log = TRUE), tolerance = 1e-6)
+  budget <- split_model(~ x + f, prior_R2(prior("beta", list(1, 1), list(.2, .9))), c(x = .5, f = .5))$budget
+  whole <- stats::integrate(function(r) exp(BayesTools:::.budget_share_density(budget, "x")(r)), 0, .9, subdivisions = 500L)$value
+  expect_equal(whole, 1, tolerance = 1e-5)
+})
+
+test_that("the marginal likelihood agrees with integration over the total and its shares", {
+  log_mean <- function(value) log(mean(exp(value - max(value)))) + max(value)
+  data <- transform(split_data, v = 10 * v)
+  constant <- sum(stats::dnorm(0, 0, 1, log = TRUE) * nrow(data))
+  likelihood <- function(theta) {
+    ids <- setdiff(names(theta), "tau")
+    sum(stats::dnorm(data$y, drop(matrices[, ids] %*% theta[ids]), sqrt(data$v + theta[["tau"]]^2), log = TRUE))
+  }
+  grid <- expand.grid(total = stats::qnorm(.5 + split_grid(200) / 2) * .5, share = split_grid(200), sign = c(-1, 1))
+  for (inclusion in c(1, .5)) {
+    case <- split_model(~ x, terms = c(x = inclusion), total_inclusion = if (inclusion < 1) .8 else 1, data = data)
+    matrices <- case$design$matrix
+    X <- matrices[, case$id("x"), drop = FALSE]
+    with <- log_mean(split_likelihood(cbind(grid$sign * grid$total * sqrt(grid$share / mean(X^2))), grid$total * sqrt(1 - grid$share), X, data))
+    without <- log_mean(split_likelihood(matrix(0, 200), grid$total[1:200], X, data))
+    none <- split_likelihood(matrix(0, 1), 0, X, data)
+    exact <- constant + if (inclusion == 1) with else log(.8 * .5 * exp(with) + .8 * .5 * exp(without) + .2 * exp(none))
+    expect_lt(abs(bt_bridge(split_fit(case), likelihood, seed = 1)$logml - exact), .03)
+  }
+})
+
 test_that("a total that cannot be divided is refused", {
   design <- bt_design(~ x, split_data)
   half <- prior("normal", list(0, 1), list(0, Inf))

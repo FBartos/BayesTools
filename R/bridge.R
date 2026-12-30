@@ -79,12 +79,21 @@
     if (any(!is.finite(v) | v <= lower[id] | v >= upper[id])) {
       .bridge_error(paste("Draws cannot be transformed at the boundary of", id))
     }
-    if (id %in% logits) next
+    if (id %in% logits || inherits(laws[[id]], "budget_law")) next
     same <- which(vapply(groups, function(g) identical(laws[[g[1L]]], laws[[id]]), logical(1)))
     if (length(same)) groups[[same]] <- c(groups[[same]], id) else groups[[length(groups) + 1L]] <- id
   }
   list(block = block, lower = lower, upper = upper,
-       constants = constants, laws = laws, groups = groups, mapping = mapping, logits=laws[logits])
+       constants = constants, laws = laws, groups = groups, mapping = mapping, logits=laws[logits],
+       budget = .bridge_budget(model))
+}
+
+# The joint prior of the coordinates of a divided total in one state of the gates
+.bridge_budget <- function(model, gates = NULL) {
+  budget <- model$structured$budget
+  if (is.null(budget)) return(NULL)
+  open <- .budget_open(budget, gates)
+  if (open[[budget$id]]) list(budget = budget, open = setdiff(names(open)[open], budget$id))
 }
 
 # The density of an improper prior is known up to a constant. It cancels in
@@ -263,7 +272,7 @@ bt_bridge_draws <- function(draws, log_target, ..., lower = NULL, upper = NULL,
   target <- list(callback = .bind_bridge_callback(log_likelihood, arguments),
                  batch = if (!is.null(batch)) .bind_bridge_callback(batch, arguments),
                  ids = plan$ids, blocks = blocks, constants = plan$constants, mapping = plan$mapping, logits=plan$logits,
-                 aliases = plan$aliases)
+                 aliases = plan$aliases, budget = plan$budget)
   if (!ncol(plan$block)) {
     value <- .bridge_integrand(numeric(), target)
     if (!is.finite(value)) .bridge_error("The exact likelihood must have finite logarithm.")
