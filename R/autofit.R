@@ -15,6 +15,11 @@
 }
 
 bt_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_error = NULL) {
+  for (name in c("max_error", "max_SD_error")) {
+    x <- .control_number(get(name), name)
+    if (!is.null(x) && x == 0) .engine_error(sprintf("'%s' must be positive, or NULL.", name), "control")
+  }
+  if (!is.null(max_SD_error) && max_SD_error > 1) .engine_error("'max_SD_error' must be at most one.", "control")
   list(max_Rhat = .control_number(max_Rhat, "max_Rhat", 1), min_ESS = .control_number(min_ESS, "min_ESS"),
        max_error = .control_number(max_error, "max_error"), max_SD_error = .control_number(max_SD_error, "max_SD_error"))
 }
@@ -41,7 +46,9 @@ bt_autofit_control <- function(max_Rhat = 1.05, min_ESS = 500, max_error = NULL,
 # the parameters that fail when a statistic is unavailable. The growth is the
 # factor by which the number of draws has to increase: the ESS is proportional
 # to it and the squared errors inversely, and a high R-hat asks for twice as many.
-bt_check_convergence <- function(statistics, checks, required = TRUE) {
+# 'frozen' names parameters that never move whatever their statistics are, as
+# their inclusion can change.
+bt_check_convergence <- function(statistics, checks, required = TRUE, frozen = character()) {
   fields <- c(MCMC_error = "max_error", MCMC_SD_error = "max_SD_error", ESS = "min_ESS", R_hat = "max_Rhat")
   if (!is.data.frame(statistics) || !all(c("parameter", names(fields)) %in% names(statistics))) {
     .engine_error("Supply the statistics of bt_chain_stats().", "control")
@@ -57,11 +64,13 @@ bt_check_convergence <- function(statistics, checks, required = TRUE) {
   wrong <- !missing & ifelse(ess, values < limit, values > limit)
   growth <- ifelse(ess, limit / values, ifelse(r_hat, 1 + wrong, (values / limit)^2))
   wrong <- wrong | missing & required
-  bad <- which(rowSums(wrong) > 0)
+  frozen <- statistics$parameter %in% frozen
+  bad <- which(rowSums(wrong) > 0 | frozen)
   failed <- vapply(bad, function(i) {
-    paste0(names(limits)[wrong[i, ]], ifelse(missing[i, wrong[i, ]], " unavailable", ""), collapse = ", ")
+    reasons <- names(limits)[wrong[i, ]]
+    paste(c(if (frozen[i]) "constant draws", if (length(reasons)) paste0(reasons, ifelse(missing[i, wrong[i, ]], " unavailable", ""))), collapse = ", ")
   }, "")
-  list(failed = stats::setNames(failed, statistics$parameter[bad]), growth = max(1, growth[!missing]))
+  list(failed = stats::setNames(failed, statistics$parameter[bad]), growth = max(1, if (any(frozen)) 2, growth[wrong & !missing]))
 }
 
 .expired <- function(start, control) {
@@ -85,9 +94,8 @@ bt_autoextend <- function(fit, control, assess, adapt = 0L, cores = 1L, silent =
                           start = Sys.time()) {
   force(start)
   for (i in seq_len(control$max_extend)) {
-    if (.expired(start, control)) break
     check <- assess(fit, control, TRUE)
-    if (!length(check$failed)) break
+    if (!length(check$failed) || .expired(start, control)) break
     n <- if (identical(control$sample_extend, "auto")) bt_extension_draws(fit, check$growth) else control$sample_extend
     fit <- bt_refit(fit, n, adapt, cores, silent = silent, module_control = module_control)
   }
@@ -108,7 +116,7 @@ bt_autofit <- function(model, ..., control, assess) {
   first <- settings
   if (screen) first[c("sample", "burnin")] <- list(settings$burnin, 0L)
   for (attempt in 0:control$restarts) {
-    if (!is.null(settings$seed)) first$seed <- (as.double(settings$seed) + attempt) %% .Machine$integer.max
+    if (attempt > 0L && !is.null(settings$seed)) first$seed <- (as.double(settings$seed) + attempt) %% .Machine$integer.max
     fit <- tryCatch(do.call(bt_fit, c(list(model), first)), bt_engine_backend_error = identity)
     if (!inherits(fit, "error")) break
     if (attempt == control$restarts || .expired(start, control)) stop(fit)

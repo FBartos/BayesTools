@@ -49,7 +49,7 @@ and requires a serializable target.}
 weight. An unavailable positive-weight component raises \code{bt_missing_evidence}.}
 \item{probs}{Distinct empirical quantile probabilities.}
 \item{chain}{Chain of each row. When supplied, the summary includes the
-statistics of \code{\link{bt_chain_stats}}.}
+statistics of \code{\link{bt_chain_stats}}, which need draws with equal weights.}
 \item{tails}{Named orders below which the moments of a column exist, as from
 \code{\link{bt_tail_index}}, for parameters whose posterior keeps the tail of the
 prior. Moments that do not exist are \code{NA}, and the chains of a column without

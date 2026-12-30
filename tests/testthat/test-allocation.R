@@ -99,6 +99,9 @@ test_that("the tree of an allocation lists the splits in the order of their visi
   expect_equal(tree[[1]]$weights, c(1, 2))
   expect_equal(tree[[1]]$inclusion, c(rest = .25))
   expect_equal(vapply(tree, `[[`, 0, "multiplier"), c(1, 2))
+  expect_error(bt_allocation_tree(random_variance_allocation("root", c("a", "b"), sd = half_normal, inclusion = list(a = half_normal)), list(a = "sd", b = "sd")),
+               class = "BayesTools_allocation_error")
+  expect_equal(bt_allocation_weights(prior("dirichlet", list(c(b = 2, a = 1))), c("a", "b")), c(1, 2))
 })
 
 test_that("a seed applies to one expression", {

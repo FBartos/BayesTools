@@ -1,5 +1,11 @@
 \name{bt_hypothesis}
 \alias{bt_hypothesis}
+\alias{BayesTools_hypothesis_BF}
+\alias{print.BayesTools_hypothesis_BF}
+\alias{as.data.frame.BayesTools_hypothesis_BF}
+\alias{$.BayesTools_hypothesis_BF}
+\alias{[.BayesTools_hypothesis_BF}
+\alias{[[.BayesTools_hypothesis_BF}
 \alias{bt_hypothesis_source}
 \alias{bt_hypothesis_table}
 \alias{bt_on_bounds}
@@ -35,7 +41,9 @@ quantities written in several units.}
 a list of \code{contrasts}. It returns the prior probabilities of the cells
 below, at, between and above the bounds. Given \code{contrasts}, it returns
 them as \code{continuous}, and lists the point masses that they leave out as
-\code{atoms}, each with its \code{probability} and the \code{values} of the contrasts.}
+\code{atoms}, each with its \code{probability} and the \code{values} of the contrasts.
+Probabilities from simulated prior draws have their number as the attribute
+\code{draws}, which adds their error to that of the Bayes factor.}
 \item{draws}{A function of a contrast and the \code{bounds} that returns the
 posterior \code{values} under the conditioning event, whether each is a point
 mass (\code{atom}), the \code{event} for all draws, the contributing
@@ -60,10 +68,14 @@ point, the probabilities of the regions, or the methods.}
 }
 \details{
 A single hypothesis is compared with its complement, and a point is the null
-hypothesis. Each of more than two hypotheses, which may not overlap, is compared
+hypothesis. The compared hypotheses have to differ and concern the same quantity.
+A point of positive prior probability and its negation are compared by their
+probabilities. Each of more than two hypotheses, which may not overlap, is compared
 with an equally weighted mixture of the others. The error of a Bayes factor
 combines the Monte Carlo errors of the regions, including their covariance, with
-those of the densities.
+those of the densities. Hypotheses that cannot be compared give an error of class
+\code{BayesTools_hypothesis_statement}, and also
+\code{BayesTools_hypothesis_unavailable} if the draws or the prior are the reason.
 
 \code{bt_on_bounds} moves a point mass that misses a bound only by rounding onto
 the bound, such as \code{0.1^2} and \code{0.01}.

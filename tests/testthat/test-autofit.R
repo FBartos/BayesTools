@@ -88,3 +88,34 @@ test_that("a failed initialization is repeated with the next seed", {
   expect_warning(expect_error(run(restarts = 1), class = "bt_engine_backend_error"), "Retrying", class = "bt_autofit_warning")
   expect_equal(seeds, 5:6)
 })
+
+test_that("a parameter that never moves fails whatever its statistics are", {
+  set.seed(1)
+  statistics <- bt_chain_stats(cbind(a = stats::rnorm(4000), b = stats::rbinom(4000, 1, .5) * .3), rep(1:2, each = 2000))
+  expect_length(bt_check_convergence(statistics, bt_convergence_checks())$failed, 0)
+  check <- bt_check_convergence(statistics, bt_convergence_checks(), frozen = "b")
+  expect_identical(check, list(failed = c(b = "constant draws"), growth = 2))
+})
+
+test_that("limits that no fit can reach are refused", {
+  expect_error(bt_convergence_checks(max_error = 0), "positive", class = "bt_engine_control_error")
+  expect_error(bt_convergence_checks(max_SD_error = 1.5), "at most one", class = "bt_engine_control_error")
+  stuck <- bt_chain_stats(cbind(x = rep(1:2, each = 50)), rep(1:2, each = 50))
+  expect_identical(bt_check_convergence(stuck, bt_convergence_checks(min_ESS = 0))$growth, 2)
+  expect_named(bt_check_convergence(stuck, bt_convergence_checks(NULL, NULL, max_error = 1))$failed, "x")
+})
+
+test_that("the first attempt has the seed of the model and the time limit holds after the checks", {
+  model <- bt_model("model { y ~ dnorm(x, 1) }", list(y = 1), list(x = prior("normal", list(0, 1))))
+  passes <- function(fit, checks, required) list(failed = character(), growth = 1)
+  fit <- bt_autofit(model, chains = 1L, sample = 20, burnin = 10, adapt = 10, seed = -17L, control = bt_autofit_control(), assess = passes)
+  expect_equal(as.matrix(fit$population), as.matrix(bt_fit(model, chains = 1L, sample = 20, burnin = 10, adapt = 10, seed = -17L)$population))
+  slow <- function(fit, checks, required) { Sys.sleep(.2); list(failed = c(x = "ESS"), growth = 2) }
+  control <- bt_autofit_control(max_time = list(time = .1, unit = "secs"), sample_extend = 10)
+  expect_identical(nrow(as.matrix(bt_autoextend(fit, control, slow)$population)), 20L)
+})
+
+test_that("weighted draws have no statistics of the chains", {
+  draws <- bt_draws(cbind(x = stats::rnorm(40)), log_weights = rep(0:1, 20))
+  expect_error(bt_summary(draws, chain = rep(1:2, each = 20)), "equal weights")
+})

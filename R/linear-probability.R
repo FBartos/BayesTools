@@ -152,6 +152,7 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
 
 bt_partition_cells <- function(below, above, atom) {
   m <- length(below)
+  if (length(above) != m || length(atom) != m) .ordinate_error("Supply one probability below, above and at each threshold.")
   if (m == 0L) return(1)
   if (any(!is.finite(below)) || any(!is.finite(above)) || any(!is.finite(atom)) ||
       any(below < -1e-9 | below > 1 + 1e-9) ||

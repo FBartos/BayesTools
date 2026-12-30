@@ -73,7 +73,7 @@ bt_chain_stats <- function(draws, chain = NULL) {
     out[j, 3L] <- sum(ifelse(spectrum == 0, 0, n * variance / spectrum))
     # Chains that never move at different values have not converged.
     if (length(rows) > 1L && all(variance == 0)) {
-      out[j, 4L] <- Inf
+      out[j, c(1L, 2L, 4L)] <- Inf
     } else if (length(rows) > 1L && length(unique(draws[, j])) == 2L) {
       between <- stats::var(vapply(parts, mean, 0))
       out[j, 4L] <- sqrt((n - 1) / n + (1 + 1 / length(rows)) * between / mean(variance))

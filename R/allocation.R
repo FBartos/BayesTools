@@ -54,7 +54,7 @@ bt_allocation_tree <- function(allocations, blocks) {
                                 anyDuplicated(names(inclusion)) || !all(names(inclusion) %in% children))) {
       .allocation_stop("Name inclusion by the allocation's component labels.")
     }
-    probability <- vapply(inclusion, bt_gate_mean, 0)
+    probability <- tryCatch(vapply(inclusion, bt_gate_mean, 0), BayesTools_law_error = function(e) .allocation_stop(conditionMessage(e)))
     if (any(!(probability > 0 & probability < 1))) .allocation_stop("Use a gate strictly between zero and one.")
     k <- length(splits) + 1L
     splits[[k]] <<- list(node = node, parent = parent, terms = unname(terms), children = children, within = within,

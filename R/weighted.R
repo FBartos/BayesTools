@@ -97,6 +97,7 @@ bt_summary <- function(draws, probs = c(.025, .5, .975), chain = NULL, tails = n
     if (!inherits(draws, "bt_samples")) draws <- bt_samples(draws)
     values <- as.matrix(draws)
     log_weight <- as.numeric(bt_sample_info(draws)$log_weight)
+    if (!is.null(chain) && any(log_weight != log_weight[1L])) .draw_error("The statistics of the chains need draws with equal weights.")
   }
   if (!na.rm && anyNA(values)) .draw_error("Condition on rows where every requested quantity is defined.")
   if (length(tails) && (!is.numeric(tails) || !.valid_ids(names(tails)) || anyNA(tails))) .draw_error("Name the tail index of each column.")

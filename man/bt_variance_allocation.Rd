@@ -36,7 +36,8 @@ in the order of their visit. Each has its declaration \code{node}, the index of 
 prior \code{inclusion} probabilities of the gated ones, the \code{multiplier} of the variance,
 whether it divides the SDs \code{within} a block, and in \code{split} the index of the split
 that divides each child further, or 0. \code{bt_allocation_weights} returns the
-concentrations in the order of the labels.}
+concentrations in the order of the labels. Only \code{bt_variance_allocation} checks
+the public labels and that a split with one component has a gate.}
 \seealso{\code{\link{bt_r2_budget}()} for a budget of fixed and random effects.}
 \examples{
 program <- bt_program()

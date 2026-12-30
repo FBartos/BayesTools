@@ -62,6 +62,7 @@ test_that("points are null hypotheses and several hypotheses compare with their 
   table <- bt_hypothesis_table(three$tests, three$pairs, BF01 = TRUE)
   expect_output(print(table, digits = 2, na.pr = "."), "BF01")
   expect_error(print(table, logBF = TRUE), "Unsupported print argument", class = "bt_error")
+  expect_error(print(table, scientific = 0), "TRUE or FALSE", class = "BayesTools_table_input")
   expect_equal(table$BF, 1 / bf)
   expect_identical(table$pairwise$Null, c("x = 0", "x > 0", "x > 0"))
   expect_named(as.data.frame(table$hypothesis)[c("Alternative", "Null", "BF01")])
@@ -73,6 +74,34 @@ test_that("a value of whole models is compared by its probability", {
   expect_equal(exp(test$log_bf), .8 / .2, tolerance = .03)
   expect_true(test$error > 0 && test$error < 5)
   expect_equal(bt_hypothesis("x >= 0", source)$tests[[1L]]$prior_prob_alt, .75)
+  # The order of the hypotheses and the sign of equality do not matter.
+  log_bf <- function(statement) bt_hypothesis(statement, source)$tests[[1L]]$log_bf
+  expect_equal(log_bf("x != 0 vs x = 0"), test$log_bf)
+  expect_equal(log_bf("x = 0 vs x != 0"), -test$log_bf)
+  expect_equal(log_bf("x != 0 vs x == 0"), test$log_bf)
+  expect_equal(log_bf("x > 0 vs x != 0"), log_bf("x > 0 vs x = 0") - test$log_bf)
+})
+
+test_that("the statement does not depend on the order of the parameters", {
+  source <- hypothesis_source()
+  log_bf <- function(statement) bt_hypothesis(statement, source)$tests[[1L]]$log_bf
+  expect_equal(log_bf("x > z vs z > x"), log_bf("x > z"))
+  expect_equal(log_bf("x > z & z < x"), log_bf("x > z"))
+  expect_equal(log_bf(".1 * x + .3 * z > 0 vs x + 3 * z < 0"), log_bf("x + 3 * z > 0"))
+})
+
+test_that("one hypothesis with all draws excludes the others", {
+  tests <- bt_hypothesis("x < -20 vs -20 <= x <= 20 vs x > 20", hypothesis_source(unbounded = TRUE))$tests
+  expect_identical(vapply(tests, `[[`, 0, "log_bf"), c(-Inf, Inf, -Inf))
+})
+
+test_that("simulated prior probabilities add their error", {
+  source <- hypothesis_source()
+  exact <- bt_hypothesis("x > 0", source)$tests[[1L]]$error
+  prior <- source$prior
+  source <- bt_hypothesis_source(source$contrast, function(...) structure(prior(...), draws = 100), source$draws, source$point, source$chain)
+  # The variance of a log odds with probability .5 from 100 draws is 1 / 25.
+  expect_equal(bt_hypothesis("x > 0", source)$tests[[1L]]$error, sqrt(exact^2 + 100^2 / 25))
 })
 
 test_that("unclear, overlapping and unsupported statements fail", {
@@ -84,6 +113,15 @@ test_that("unclear, overlapping and unsupported statements fail", {
   fails("1 > x > 0", "increasing interval")
   fails("x < .5 vs x = 0 vs x > 0", "overlap")
   fails("x > 0 vs z < 0", "same target")
+  fails("x > 0 vs z != 0", "same target")
+  fails("x > 0 vs x > 0", "are the same")
+  fails("x = 0 vs x == 0", "are the same")
+  missing <- bt_hypothesis_source(source$contrast, source$prior, function(...) {
+    out <- source$draws(...)
+    out$values[1L] <- NA
+    out
+  }, source$point, source$chain)
+  expect_error(bt_hypothesis("x > 0", missing), "without missing values", class = "BayesTools_hypothesis_unavailable")
   fails("x > 100", "sampled posterior support")
   fails("x > 0 & x = 1", "inequalities or intervals")
   expect_error(bt_hypothesis("x - x > 0", source), "nonconstant", class = "BayesTools_linear_target_unavailable")
@@ -93,6 +131,7 @@ test_that("unclear, overlapping and unsupported statements fail", {
 test_that("a point that misses a decimal bound by rounding is on it", {
   expect_identical(bt_on_bounds(c(.1^2, .3, .01 + 1e-9), c(-Inf, .01)), c(.01, .3, .01 + 1e-9))
   expect_equal(bt_partition_cells(c(.2, .5), c(.7, .5), c(.1, 0)), c(.2, .1, .2, 0, .5))
+  expect_error(bt_partition_cells(c(.1, .6), c(.9, .4), 0), "at each threshold")
 })
 
 test_that("a stalled chain is visible in the error of posterior odds", {
