@@ -32,7 +32,8 @@ time-series error of the mean, also relative to the standard deviation, the
 effective sample size of \code{\link[coda]{effectiveSize}}, and the R-hat of
 \code{\link[coda]{gelman.diag}} for chains of equal length. They are \code{NA} for a
 quantity with missing or constant values. R-hat is infinite when no chain moves
-and their values differ.}
+and their values differ. For a quantity with two values, such as an indicator, it has
+no correction for the degrees of freedom, which raises false alarms for rare events.}
 \examples{
 bt_mean_mcse(c(1, 0, 0, 1, 1, 1), rep(1:2, each = 3))
 }

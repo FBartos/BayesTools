@@ -39,7 +39,7 @@
 - Exclude interactions without their lower-order terms from a joint prior of inclusion with `bt_gate_heredity()`
 - Dilute the prior probabilities of models of up to 20 correlated predictors with `prior_R2(inclusion = 0.5, dilution = 1)`, counting the terms of one predictor, such as `x`, `I(x^2)` and `(x | g)`, once.
 - Declare the correlation factor of random effects in a program with `bt_correlation_factor()`, optionally with an inclusion of all correlations, as of `bt_gate(prior_lkj(1), 0.5)`.
-- Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`.
+- Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`, and check them with `bt_allocation_tree()`.
 - Express coefficients in original units when the formula omits lower-order terms of an interaction with `bt_original_design()`.
 - Transform predictors in formulas, as in `~ log(x) + poly(z, 2) + ns(t, 3)`, with the training basis for new data in `bt_design()`.
 - Scale the predictors of a design without centering them with `bt_design(center = FALSE)`.
