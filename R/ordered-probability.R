@@ -132,17 +132,18 @@
           }
           atoms[[length(atoms) + 1L]] <- entry
         } else {
-          mass <- mass + wt * .partition_cells(
-            as.numeric(res$offset < thresholds),
-            as.numeric(res$offset > thresholds),
-            as.numeric(res$offset == thresholds)
+          offset <- bt_on_bounds(res$offset, thresholds)
+          mass <- mass + wt * bt_partition_cells(
+            as.numeric(offset < thresholds),
+            as.numeric(offset > thresholds),
+            as.numeric(offset == thresholds)
           )
         }
       } else if (m == 0L) {
         mass[1L] <- mass[1L] + wt
       } else {
         p <- res$prob
-        mass <- mass + wt * .partition_cells(p$below, p$above, p$atom)
+        mass <- mass + wt * bt_partition_cells(p$below, p$above, p$atom)
       }
     }
   }

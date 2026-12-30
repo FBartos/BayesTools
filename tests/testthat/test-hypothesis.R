@@ -1,0 +1,109 @@
+# Statements about a normal mean x and an independent z with known posteriors
+hypothesis_source <- function(n = 20000L, prior_atom = 0, unbounded = FALSE) {
+  set.seed(1)
+  posterior <- cbind(x = stats::rnorm(n, .4, .5), z = stats::rnorm(n, -.1, .3))
+  zero <- rep(prior_atom > 0, n) & stats::runif(n) < .2
+  posterior[zero, "x"] <- 0
+  side <- function(text) bt_affine(text, function(label) list(weights = stats::setNames(1, label), offset = 0))
+  contrast <- function(left, right = NULL) {
+    out <- side(if (is.null(right)) left else paste0("(", left, ") - (", right, ")"))
+    c(out, list(label = left))
+  }
+  prior <- function(target, bounds, contrasts = NULL) {
+    sd <- sqrt(sum(target$weights^2))
+    atom <- if (setequal(names(target$weights), "x")) prior_atom else 0
+    cells <- if (length(bounds)) {
+      bt_partition_cells((1 - atom) * stats::pnorm(bounds / sd) + atom * (bounds > 0),
+                         (1 - atom) * stats::pnorm(-bounds / sd) + atom * (bounds < 0), atom * (bounds == 0))
+    } else 1
+    if (is.null(contrasts)) cells else list(continuous = cells, atoms = list())
+  }
+  project <- function(target) drop(posterior[, names(target$weights), drop = FALSE] %*% target$weights)
+  draws <- function(target, bounds) {
+    list(values = project(target), atom = zero, event = rep(TRUE, n), groups = names(target$weights))
+  }
+  point <- function(target, at, label) {
+    values <- project(target)
+    shared <- list(event = rep(TRUE, n), groups = names(target$weights))
+    if (prior_atom > 0 && at == 0) return(c(shared, list(indicator = zero, p = prior_atom)))
+    height <- c(stats::dnorm(at, 0, sqrt(sum(target$weights^2))), stats::dnorm(at, mean(values), stats::sd(values)))
+    c(shared, list(log_bf = log(height[1L] / height[2L]), prior_density = height[1L], posterior_density = height[2L], method = "normal"))
+  }
+  bt_hypothesis_source(contrast, prior, draws, point, rep(1:2, each = n / 2), unbounded = unbounded)
+}
+
+test_that("regions, intervals and logical regions compare posterior with prior odds", {
+  source <- hypothesis_source()
+  bf <- function(statement) exp(bt_hypothesis(statement, source)$tests[[1L]]$log_bf)
+  odds <- function(q, p) q / (1 - q) / (p / (1 - p))
+  post <- function(at) stats::pnorm(at, .4, .5)
+  expect_equal(bf("x > 0"), odds(1 - post(0), .5), tolerance = .03)
+  expect_equal(bf("x > 0") * bf("x <= 0"), 1)
+  expect_equal(bf("2 * x > 1"), odds(1 - post(.5), 1 - stats::pnorm(.5)), tolerance = .03)
+  inside <- odds(post(.5) - post(-.5), diff(stats::pnorm(c(-.5, .5))))
+  expect_equal(bf("-.5 < x < .5"), inside, tolerance = .03)
+  expect_equal(bf("x > -.5 & x < .5"), bf("-.5 < x < .5"))
+  expect_equal(bf("!(x < -.5 | x > .5)"), bf("-.5 <= x <= .5"))
+  expect_equal(bf("x > z"), odds(stats::pnorm(.5 / sqrt(.34)), .5), tolerance = .03)
+  expect_equal(bf("x > 0 vs x < 0"), (1 - post(0)) / post(0), tolerance = .03)
+})
+
+test_that("points are null hypotheses and several hypotheses compare with their mixture", {
+  source <- hypothesis_source()
+  test <- bt_hypothesis("x = 0", source)$tests[[1L]]
+  expect_identical(c(test$alternative, test$null), c("x != 0", "x = 0"))
+  expect_equal(exp(test$log_bf), stats::dnorm(0) / stats::dnorm(0, .4, .5), tolerance = .03)
+  expect_identical(bt_hypothesis("x != 0 vs x = 0", source)$tests[[1L]]$log_bf, test$log_bf)
+  three <- bt_hypothesis("x < 0 vs x = 0 vs x > 0", source, pairwise = TRUE)
+  score <- -vapply(c("x < 0", "x = 0", "x > 0"), function(s) bt_hypothesis(paste("unconstrained vs", s), source)$tests[[1L]]$log_bf, 0)
+  bf <- exp(vapply(three$tests, `[[`, 0, "log_bf"))
+  expect_equal(bf, vapply(1:3, function(j) exp(score[[j]]) / mean(exp(score[-j])), 0))
+  expect_length(three$pairs, 3L)
+  table <- bt_hypothesis_table(three$tests, three$pairs, BF01 = TRUE)
+  expect_equal(table$BF, 1 / bf)
+  expect_identical(table$pairwise$Null, c("x = 0", "x > 0", "x > 0"))
+  expect_named(as.data.frame(table$hypothesis)[c("Alternative", "Null", "BF01")])
+})
+
+test_that("a value of whole models is compared by its probability", {
+  source <- hypothesis_source(prior_atom = .5)
+  test <- bt_hypothesis("x = 0", source)$tests[[1L]]
+  expect_equal(exp(test$log_bf), .8 / .2, tolerance = .03)
+  expect_true(test$error > 0 && test$error < 5)
+  expect_equal(bt_hypothesis("x >= 0", source)$tests[[1L]]$prior_prob_alt, .75)
+})
+
+test_that("unclear, overlapping and unsupported statements fail", {
+  source <- hypothesis_source()
+  fails <- function(statement, message) {
+    expect_error(bt_hypothesis(statement, source), message, class = "BayesTools_hypothesis_statement")
+  }
+  fails("x", "point, direction or interval")
+  fails("1 > x > 0", "increasing interval")
+  fails("x < .5 vs x = 0 vs x > 0", "overlap")
+  fails("x > 0 vs z < 0", "same target")
+  fails("x > 100", "sampled posterior support")
+  fails("x > 0 & x = 1", "inequalities or intervals")
+  expect_error(bt_hypothesis("x - x > 0", source), "nonconstant", class = "BayesTools_linear_target_unavailable")
+  expect_identical(bt_hypothesis("x > 5", hypothesis_source(unbounded = TRUE))$tests[[1L]]$log_bf, -Inf)
+})
+
+test_that("a point that misses a decimal bound by rounding is on it", {
+  expect_identical(bt_on_bounds(c(.1^2, .3, .01 + 1e-9), c(-Inf, .01)), c(.01, .3, .01 + 1e-9))
+  expect_equal(bt_partition_cells(c(.2, .5), c(.7, .5), c(.1, 0)), c(.2, .1, .2, 0, .5))
+})
+
+test_that("a stalled chain is visible in the error of posterior odds", {
+  # Each chain supplies one half of the conditional observations, interleaved
+  # with exclusions. The two chain means of the log odds score are -2 and 2.
+  keep <- rep(c(TRUE, FALSE), 400)
+  inside <- rep(c(FALSE, TRUE), each = 200)
+  left <- list(kind = "region", q = .5, indicator = inside,
+               event = keep, chain = rep(1:2, each = 400))
+  right <- left
+  right$indicator <- !inside
+  expect_equal(.evidence_error_pct(left, right), 200)
+  expect_equal(.evidence_error_pct(left, left), 0)
+  right$chain <- rev(right$chain)
+  expect_error(.evidence_error_pct(left, right), "aligned posterior draws")
+})

@@ -53,6 +53,8 @@ bt_mean_mcse <- function(x, chain = NULL) {
 # coda: the time-series error of the mean and the effective size, both from the
 # spectral density at zero, and the corrected R-hat of Brooks and Gelman. A
 # column with missing or constant values, or with few draws per chain, has none.
+# The correction for the degrees of freedom assumes normal draws. An indicator
+# has none, as a rare state would raise its R-hat in chains that agree.
 bt_chain_stats <- function(draws, chain = NULL) {
   if (!is.matrix(draws) || !is.numeric(draws) && !is.logical(draws)) .draw_error("Supply a numeric matrix of draws.")
   chain <- .chain_labels(chain, nrow(draws))
@@ -70,7 +72,12 @@ bt_chain_stats <- function(draws, chain = NULL) {
     out[j, 2L] <- out[j, 1L] / stats::sd(draws[, j])
     out[j, 3L] <- sum(ifelse(spectrum == 0, 0, n * variance / spectrum))
     # Chains that never move at different values have not converged.
-    if (length(rows) > 1L && all(variance == 0)) out[j, 4L] <- Inf
+    if (length(rows) > 1L && all(variance == 0)) {
+      out[j, 4L] <- Inf
+    } else if (length(rows) > 1L && length(unique(draws[, j])) == 2L) {
+      between <- stats::var(vapply(parts, mean, 0))
+      out[j, 4L] <- sqrt((n - 1) / n + (1 + 1 / length(rows)) * between / mean(variance))
+    }
   }
   moving <- use[is.na(out[use, 4L])]
   if (length(rows) > 1L && length(moving)) {

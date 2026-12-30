@@ -67,6 +67,11 @@ test_that("chain statistics equal those of coda", {
     series <- coda::mcmc.list(lapply(split.data.frame(draws[use, ], chain[use]), coda::mcmc))
     error <- summary(series)$statistics[, "Time-series SE"]
     r_hat <- if (length(chains) > 1L) coda::gelman.diag(series, autoburnin = FALSE, multivariate = FALSE)$psrf[, 1L] else rep(NA_real_, 3L)
+    # An indicator has no correction for the degrees of freedom.
+    if (length(chains) > 1L) {
+      parts <- matrix(draws[, "c"], 200L)
+      r_hat[3L] <- sqrt(199 / 200 + 4 / 3 * stats::var(colMeans(parts)) / mean(apply(parts, 2L, stats::var)))
+    }
     expect_equal(bt_chain_stats(draws[use, ], chain[use]),
                  data.frame(parameter = colnames(draws), MCMC_error = error, MCMC_SD_error = error / apply(draws[use, ], 2L, stats::sd),
                             ESS = coda::effectiveSize(series), R_hat = r_hat, row.names = NULL), tolerance = 1e-12)
