@@ -55,10 +55,12 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
 #' draws at a point. `bt_density_ratio()` divides the posterior density by the
 #' prior density at a null value, the Savage-Dickey Bayes factor in favor of the null.
 #'
-#' @param x Posterior draws of the tested quantity.
+#' @param x At least two finite, varying posterior draws of the tested quantity.
 #' @param at The point, or the null value.
 #' @param prior A prior from \code{\link{prior}}, or a vectorized function that returns the
-#'   prior density. The density may be missing where it can be infinite.
+#'   prior density. The density must be finite and positive at the null.
+#'   It may be missing elsewhere where it can be infinite. For a prior
+#'   with atoms supply a function for the continuous part.
 #' @param method `"KDE"` is a kernel density estimate. `"normal"` uses a
 #'   Normal approximation of the posterior, which does not hold at a bound of the prior.
 #' @param bounds The ends of the support, at which the kernel is reflected.
@@ -78,7 +80,13 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
 #' posterior and too high where the density is almost zero. Prefer a likelihood-based density, such as that of
 #' [bt_ordinate()], wherever the model has one.
 #'
-#' @returns A log density, or a density ratio.
+#' @returns `bt_draws_log_density()` returns one natural log density.
+#' `bt_density_ratio()` returns a positive ratio on the original scale.
+#' A continuous mask multiplies the estimate by the fraction of draws
+#' retained. For KDE the estimate also includes the fraction of these
+#' draws in the selected support interval. The normal approximation uses
+#' all retained draws. A KDE with few draws near the null signals
+#' `bt_ordinate_warning`.
 #'
 #' @seealso \code{\link{bt_ordinate}}, \code{\link{bt_reflect_kde}}
 #'

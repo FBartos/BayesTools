@@ -84,7 +84,9 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #'
 #' @param x Focal values from the continuous branch of the selected population,
 #'   or a `bt_ordinate_plan` object passed to `bt_ordinate()`.
-#' @param at Finite coordinates for the ordinate, or one finite threshold for the prior.
+#' @param at Finite evaluation points. Use a single threshold for
+#'   `bt_linear_probability()`. The law, linear density and effect
+#'   probability functions accept vectors.
 #' @param thresholds Strictly increasing finite numeric thresholds partitioning the scalar axis.
 #' @param log_kernel Function of two paired vectors, row numbers in `x`
 #'   and candidate values. Return one unnormalized conditional log density per pair.
@@ -95,13 +97,17 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #' @param nuisance Numeric matrix of conditioning coordinates invariant under focal replacement.
 #'   Required only for conditional IWMDE weights. With no columns the proposal is marginal.
 #' @param lower,upper Focal support limits, scalar or one value per draw.
-#' @param chain,ids Chain labels and distinct positive integer source row IDs.
+#' @param chain,ids Finite numeric chain labels and distinct positive integer source row IDs.
 #' @param method `"qCMDE"` or `"IWMDE"`.
 #' @param control Named list of density controls. `samples` selects a fixed
 #'   budget (500 for qCMDE, 1000 for IWMDE, or `Inf` for all draws).
 #'   `normalization_points` and `normalization_prob` control quadrature
-#'   resolution. `target_relative_mcse`, `display_grid` and `n_points`
-#'   describe precision and display requests for use by callers.
+#'   resolution (defaults `NULL` for automatic and `0.999`).
+#'   `target_relative_mcse` (0.05), `display_grid` (`"adaptive"` or
+#'   `"uniform"`) and `n_points` (100) describe precision and display
+#'   requests for callers. Finite counts must be integers of at least 20.
+#'   Both probabilities must be positive and at most one. For qCMDE,
+#'   `normalization_prob` must be less than one.
 #' @param normalization_chart Use `"tangent"` for general integrands or
 #'   `"logistic"` to map the full support of log-link slopes without
 #'   exponentiating very large candidate values in the outer panels.
@@ -124,8 +130,11 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #' @param weights Named coefficients of a linear contrast.
 #' @param conditional Restrict the prior to the inclusion event.
 #' @param event Names of groups. A conditional prior then includes at least one of
-#'   them. By default these are the remaining nonzero groups.
-#' @param nodes Number of quadrature nodes in each of the 18 panels of the prior of a multiplier.
+#'   them. By default use contributing groups after combining aliases.
+#'   An ungated constant alone does not open the event.
+#' @param nodes Integer of at least four. The multiplier integral starts
+#'   with 18 probability panels, splits at zero when needed and refines
+#'   panels by comparing this rule with a half-size rule.
 #' @param separate_atoms Logical flag. When `TRUE`, return continuous cell
 #'   probabilities and discrete point-mass states separately.
 #' @param eval_weights Optional list of named weight vectors evaluated at each
@@ -171,11 +180,20 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #' `bt_law_probability()` accepts one or several thresholds for a single law. It, `bt_linear_probability()`, and vectorized `bt_linear_density()` return continuous density, probability below
 #' and above the threshold, and the discrete probability at the threshold.
 #' `bt_effect_probability()` returns the same for the effects of coefficients whose
-#' priors have a `multiply_by` attribute, averaged over the prior of the multiplying
+#' priors have a `multiply_by` attribute, averaged over the prior of one common multiplying
 #' parameter, which can be a part of the contrast as well. The density is missing where it can be infinite, such as
 #' that at zero of an effect in units of an SD with a half-Normal prior. The other functions describe the coefficients before the multiplication.
 #' `bt_linear_partition()` returns the `2 * length(thresholds) + 1` disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights, or a list with `continuous` and `atoms` when `separate_atoms = TRUE`.
-#' `bt_ordinate()` returns estimated ordinates, their logs, source IDs,
+#' The probability lists use `density`, strict tails `below` and `above`,
+#' and `atom`. For a sum of beta prime variables with a singular density
+#' at zero the boundary density can be unreliable. See [bt_law_end_asymp()].
+#'
+#' `bt_ordinate()` returns `values` and `log_values` in evaluation order.
+#' With `population`, the density includes the fraction `active_mass` of
+#' selected rows in the continuous branch. Without it, that mass is one.
+#' When `samples` is smaller than the number of active rows, a reproducible
+#' subset is selected without replacement using the source IDs. The result
+#' includes these `ids`, `relative_mcse`, `ess`, `max_weight_share`,
 #' mass, estimated precision and integration diagnostics. Clients must inspect
 #' the numerical and precision diagnostics before using an estimate.
 #'

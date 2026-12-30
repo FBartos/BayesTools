@@ -6,8 +6,9 @@
 #' Evaluates an expression with a seed and restores the state and the kinds of
 #' the random number generators of the session.
 #'
-#' @param seed one integer, or `NULL` to use the random numbers of the session.
-#' @param expr an expression. It always uses the Mersenne-Twister, inversion and rejection
+#' @param seed one integer, or `NULL` to use and advance the session's stream
+#'   without changing the generators or restoring their state.
+#' @param expr an expression. With a seed it uses the Mersenne-Twister, inversion and rejection
 #'   generators, so that a seed gives the same numbers in every session.
 #'
 #' @details

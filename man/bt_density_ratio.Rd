@@ -17,12 +17,14 @@ bt_density_ratio(
 bt_draws_log_density(x, at, method = "KDE", bounds = c(-Inf, Inf))
 }
 \arguments{
-\item{x}{Posterior draws of the tested quantity.}
+\item{x}{At least two finite, varying posterior draws of the tested quantity.}
 
 \item{at}{The point, or the null value.}
 
 \item{prior}{A prior from \code{\link{prior}}, or a vectorized function that returns the
-prior density. The density may be missing where it can be infinite.}
+prior density. The density must be finite and positive at the null.
+It may be missing elsewhere where it can be infinite. For a prior
+with atoms supply a function for the continuous part.}
 
 \item{method}{\code{"KDE"} is a kernel density estimate. \code{"normal"} uses a
 Normal approximation of the posterior, which does not hold at a bound of the prior.}
@@ -41,7 +43,13 @@ integrates to its probability.}
 \item{bounds}{The ends of the support, at which the kernel is reflected.}
 }
 \value{
-A log density, or a density ratio.
+\code{bt_draws_log_density()} returns one natural log density.
+\code{bt_density_ratio()} returns a positive ratio on the original scale.
+A continuous mask multiplies the estimate by the fraction of draws
+retained. For KDE the estimate also includes the fraction of these
+draws in the selected support interval. The normal approximation uses
+all retained draws. A KDE with few draws near the null signals
+\code{bt_ordinate_warning}.
 }
 \description{
 \code{bt_draws_log_density()} estimates the log density of posterior

@@ -58,6 +58,9 @@
 #' [bt_gate_prior()] leaves the others as they are. Coefficients with a joint prior,
 #' such as [prior_g()] or [prior_ordered()], are independent draws of
 #' that prior, with the scale or shares that they have in common.
+#' Constraints imposed through a likelihood are outside this simulation.
+#' In particular the individual threshold priors in an ordinal [bt_rows()]
+#' model are sampled without conditioning on their order.
 #'
 #' `bt_program_law()` is for shares of an SD or a variance. The other coordinates of the
 #' quantity need point priors, mixtures of points or one continuous law on

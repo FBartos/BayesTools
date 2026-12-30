@@ -28,7 +28,7 @@ bt_resolve_cell(selector, cells, aliases = TRUE)
 
 \item{data}{Optional grid data frame (defaults to \code{\link{bt_grid}(design, term)}).}
 
-\item{cells}{Structured cell metadata data frame with columns \code{row}, \code{axis}, \code{predictor}, \code{role}, and \code{level}.}
+\item{cells}{Structured cell metadata data frame with columns \code{row}, \code{axis}, \code{predictor}, \code{role}, \code{level}, \code{value} and \code{reference}.}
 
 \item{style}{Output label format: \code{"canonical"} (colon-separated) or \code{"table"} (comma-separated).}
 
@@ -39,10 +39,13 @@ bt_resolve_cell(selector, cells, aliases = TRUE)
 \value{
 \code{bt_term_cells()} and \code{bt_grid_cells()} return a list containing
 canonical \code{labels}, structured \code{cells} metadata, \code{rows}
-summaries, and the term contrast \code{block} or grid \code{data}.
+summaries and the \code{term}. Term cells include the contrast \code{block} and a
+\code{reference} flag for each row whose contrast is identically zero.
+Such rows are omitted by default. Grid cells include the grid \code{data}
+and \code{table_labels}.
 \code{bt_format_cell()} returns a character vector of formatted cell labels.
-\code{bt_parse_cell()} returns a parsed representation of attached and legacy
-interpretations. \code{bt_resolve_cell()} returns the matched integer row index
+\code{bt_parse_cell()} returns the input \code{raw}, predictor-attached \code{axes} and
+a \code{legacy} interpretation when available. \code{bt_resolve_cell()} returns the matched integer row index
 or signals a classed \code{BayesTools_cell_error}.
 }
 \description{

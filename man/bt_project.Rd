@@ -44,12 +44,32 @@ bt_test(
 
 \item{effects}{Whether the weights are those of the effects of the coefficients, as in \code{\link[=bt_effect_probability]{bt_effect_probability()}}.}
 
-\item{relation}{One of the strings =, < and >.}
+\item{relation}{One of \code{"="}, \code{"<"} and \code{">"}.}
 
 \item{threshold}{A finite null value.}
 }
 \value{
-A projection returns values, point-mass membership, event masks, contributing group names and row identities. A law gives branch probabilities and Gaussian moments. Continuous support returns the bounds after removing structural point masses. A test returns log evidence and its underlying quantities.
+\code{bt_project()} returns matrices \code{values} and \code{atom} with selected
+draws in rows and contrasts in columns, row identities \code{rows}, and the
+contributing groups \code{contributors}. The selection mask \code{event} and the
+per-contrast inclusion matrix \code{included} refer to the full fit.
+With \code{conditional = TRUE} all contrasts must use the same event.
+
+\code{bt_linear_law()} returns a data frame of component \code{probability},
+\code{mean} and \code{sd}. A point has SD zero. The law requires point or
+untruncated normal components and enumerates at most 14 relevant gates.
+\code{bt_continuous_support()} returns the two bounds after removing
+structural point masses.
+
+\code{bt_test()} returns \code{log_bf}, \code{prior}, \code{posterior}, \code{rows}, \code{event}
+and \code{groups}. For equality the log Bayes factor is the natural log
+of prior density divided by posterior density, favoring the alternative.
+Any point component rules out this density comparison. For a strict
+inequality it is the log posterior odds of the specified region minus
+its log prior odds. Both probabilities must be strictly between zero
+and one. These calculations use fitted coordinates before effect
+multipliers. The law and test condition by default, whereas the
+projection and support use all models by default.
 }
 \description{
 Resolve shared gates only after cancelling coefficients. The exact prior for a linear contrast uses independent Gaussian and constant coefficients. Region tests compare odds. Point tests compare prior to posterior density using a Gaussian kernel.

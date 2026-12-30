@@ -15,7 +15,8 @@ bt_chain_stats(draws, chain = NULL)
 \item{chain}{One numeric, character or factor identifier per score. With
 \code{NULL}, the scores form a single chain.}
 
-\item{draws}{Matrix of draws with one column per quantity.}
+\item{draws}{Numeric or logical matrix with one column per quantity.
+The chain lengths must be equal for \code{bt_chain_stats()}.}
 }
 \value{
 \code{bt_mean_mcse} returns an estimated standard error, or \code{NA} if a
@@ -23,7 +24,10 @@ chain has fewer than two draws. \code{bt_chain_stats} returns a data frame with 
 time-series error of the mean, also relative to the standard deviation, the
 effective sample size of \code{\link[coda]{effectiveSize}}, and the R-hat of
 \code{\link[coda]{gelman.diag}} for chains of equal length. They are \code{NA} for a
-quantity with missing or constant values. R-hat is infinite when no chain moves
+quantity with nonfinite or constant values or fewer than four draws
+per chain. The columns are \code{parameter}, \code{MCMC_error}, \code{MCMC_SD_error}
+(error divided by the pooled SD), \code{ESS} and \code{R_hat}. A single chain
+has no R-hat. R-hat and both errors are infinite when no chain moves
 and their values differ. For a quantity with two values, such as an indicator, it has
 no correction for the degrees of freedom, which raises false alarms for rare events.
 }

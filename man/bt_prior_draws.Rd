@@ -100,6 +100,9 @@ null prior. Gates have the states that a sampler visits. A closed total of a
 \code{\link[=bt_gate_prior]{bt_gate_prior()}} leaves the others as they are. Coefficients with a joint prior,
 such as \code{\link[=prior_g]{prior_g()}} or \code{\link[=prior_ordered]{prior_ordered()}}, are independent draws of
 that prior, with the scale or shares that they have in common.
+Constraints imposed through a likelihood are outside this simulation.
+In particular the individual threshold priors in an ordinal \code{\link[=bt_rows]{bt_rows()}}
+model are sampled without conditioning on their order.
 
 \code{bt_program_law()} is for shares of an SD or a variance. The other coordinates of the
 quantity need point priors, mixtures of points or one continuous law on

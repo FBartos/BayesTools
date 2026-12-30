@@ -44,7 +44,11 @@ to the resolver without evaluation.}
 \item{message}{Character error message for a classed hypothesis statement error.}
 }
 \value{
-An affine coordinate list, a list of operators and terms, or the text with quoted names.
+\code{bt_affine()} returns \code{weights} and \code{offset}. It supports
+sums, differences, multiplication by a constant and division by a
+nonzero constant. \code{bt_tokens()} returns the operators \code{op} and the
+intervening \code{terms}. \code{bt_quote_labels()} returns text with quoted
+names. \code{bt_hypothesis_error()} signals \code{BayesTools_hypothesis_statement}.
 }
 \description{
 Separate comparison operators outside quoted labels and selectors.

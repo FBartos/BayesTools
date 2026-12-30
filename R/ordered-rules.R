@@ -80,14 +80,20 @@
 #' @param lo,hi Integration sub-interval endpoints in `[0, 1]`.
 #' @param probs Quantile probabilities used to anchor quadrature panels.
 #' @param compact Logical; if `TRUE`, omit fine endpoint sub-panels.
-#' @param ws,xs Numeric vectors of equal length.
-#' @param law A `bt_law` prior object.
+#' @param ws,xs Finite numeric vectors of equal length.
+#' @param law A single continuous scalar `bt_law` prior.
 #' @param side Boundary side, `"lower"` or `"upper"`.
 #'
-#' @returns Rule nodes and weights (with `mass_error` reporting the absolute
-#' error `|sum(w) - P(lo <= U <= hi)|` for `bt_beta_quad_nodes()`),
-#' exact inner product scalar, or leading boundary asymptotic
-#' `list(order, log_c)`.
+#' @returns `bt_gl_rule()` gives nodes `x` and weights `w`.
+#' `bt_beta_quad_nodes()` gives `u`, `w`, `log_u` and `log_1mu` (with `mass_error` reporting the absolute
+#' error `|sum(w) - P(lo <= U <= hi)|` for a Beta variable `U`).
+#' `bt_exact_sum_prods()` returns one inner product using expansion
+#' arithmetic. `bt_law_end_asymp()` returns `order` and `log_c` for a
+#' leading density `exp(log_c) * distance^(order - 1)` at a finite
+#' endpoint. Infinite endpoints and unrecognized nonfinite log densities
+#' return `Inf` and `-Inf` respectively as the two fields. In particular,
+#' this pair does not describe the power at zero of a beta prime law
+#' with first shape different from one.
 #' @name bt_quadrature
 #' @aliases bt_gl_rule
 #' @rdname bt_quadrature

@@ -1,15 +1,17 @@
 # Shared native density utilities exposed across BayesTools and domain packages.
 #' Native bounded KDE and nested Beta-product density kernels
 #'
-#' Shared C++20 density kernels for bounded boundary-reflected Gaussian kernel density estimation and exact log-density evaluation of independent Beta products.
+#' Shared C++20 density kernels for bounded boundary-reflected Gaussian kernel density estimation and numerical log-density evaluation of independent Beta products.
 #'
-#' @param x Finite numeric vector of draws.
+#' @param x Nonempty finite numeric vector. Automatic bandwidth needs at least two draws.
 #' @param eval_x Numeric vector of points where the reflected KDE is evaluated.
 #' @param bounds Length-two numeric vector giving the lower and upper support limits.
 #' @param bw Optional positive finite Gaussian kernel bandwidth; defaults to `stats::bw.nrd0(x)` when `NULL`.
 #' @param alpha,beta Matching vectors of strictly positive Beta shape parameters.
-#' @param u Numeric vector of evaluation points; values outside `(0, 1)` return `-Inf` when `log_scale = FALSE`, or positive `s = -log(u)` values when `log_scale = TRUE`.
-#' @param rel_tol,abs_tol Relative and absolute quadrature tolerances for multi-factor convolutions.
+#' @param u Evaluation points for the product `U`, or for `S = -log(U)`
+#'   when `log_scale = TRUE`. The log density is `-Inf` outside the open
+#'   unit interval for `U` and outside the positive half-line for `S`.
+#' @param rel_tol,abs_tol Positive relative and nonnegative absolute quadrature tolerances for multi-factor convolutions.
 #' @param log_scale Logical; if `TRUE`, evaluate the log density of `S = -log(U)` at `u` directly, preserving upper-tail precision near `U = 1`.
 #'
 #' @returns A numeric vector of KDE values or log densities at the requested evaluation points.
