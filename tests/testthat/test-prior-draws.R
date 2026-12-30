@@ -237,3 +237,20 @@ test_that("the law of a multiple refuses a joint prior on either side of a gate"
     expect_error(bt_program_law(model, program, node, "tau"), "joint prior", class = "BayesTools_linear_target_unavailable")
   }
 })
+
+test_that("the law of a multiple uses the prior of each gate state", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1)), scale = FALSE)
+  zero <- prior("point", list(0))
+  normal <- prior("normal", list(0, 1))
+  above <- stats::integrate(function(z) 2 * stats::dnorm(z) * exp(-.1 / z), 0, Inf)$value
+  for (sides in list(list(zero, normal), list(normal, zero))) {
+    model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0),
+                           list(intercept = zero, x = sides[[1]], tau = prior("exponential", list(1))), nulls = list(x = sides[[2]]))
+    program <- bt_program(model$priors)
+    node <- program$define("tau * abs(mu_x)")
+    out <- bt_with_seed(1, bt_program_law(model, program, node, "tau"))(c(0, .1))
+    expect_equal(out$below + out$above + out$atom, c(1, 1))
+    expect_lt(abs(out$atom[1] - .5), .01)
+    expect_lt(abs(out$above[2] - above / 2), .01)
+  }
+})

@@ -100,8 +100,12 @@ bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
 # Draws with every continuous coordinate at one quantile of its prior
 .hold_draws <- function(prior, model, p) {
   for (j in seq_len(ncol(prior$values))) {
+    id <- colnames(prior$values)[j]
     free <- !prior$points[, j]
-    if (any(free)) prior$values[free, j] <- bt_quantile(model$priors[[colnames(prior$values)[j]]], p[j])
+    gate <- model$groups[[id]]
+    open <- if (gate %in% colnames(prior$gates)) prior$gates[, gate] else rep(TRUE, length(free))
+    if (any(free & open)) prior$values[free & open, j] <- bt_quantile(model$priors[[id]], p[j])
+    if (any(free & !open)) prior$values[free & !open, j] <- bt_quantile(model$nulls[[id]], p[j])
   }
   prior$values
 }
@@ -156,7 +160,8 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   typical <- vapply(list(spread, rev(1 - spread)), function(p) at_source(1, .hold_draws(prior, model, p)), multiple)
   # If it is proportional to a power of the probability of a coordinate that is
   # close to a bound, its inverse has a finite variance for powers up to 1 / 2.
-  power <- vapply(setdiff(others, names(Filter(function(x) identical(x$distribution, "point"), model$priors))), function(id) {
+  free <- colnames(prior$values)[colSums(!prior$points) > 0]
+  power <- vapply(intersect(others, free), function(id) {
     max(vapply(c(1, -1), function(side) {
       near <- vapply(c(1e-4, 1e-6), function(p) {
         at <- replace(spread, colnames(prior$values) == id, if (side == 1) p else 1 - p)

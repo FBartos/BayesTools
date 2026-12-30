@@ -629,7 +629,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     own <- budget$shares[[leaves[1L]]]
     shares <- c(if (length(leaves) == 1L) own else own[seq_len(unit %in% names(budget$splits))], shares)
   }
-  if (any(vapply(shares, is.null, NA))) .r2_unavailable("The share of the fixed effects needs a beta, uniform or normal prior.")
+  if (any(vapply(shares, is.null, NA))) .r2_unavailable("The share of the fixed effects needs a point, beta, uniform or normal prior.")
   gates <- if (!whole) intersect(c(table$id[leaves[1L]], budget$total), names(model$gates))
   # The probability of a leaf's gate accounts for a closed total.
   mass <- if (whole) sum(open$probability[open$value > 0]) else if (length(gates)) bt_gate_inclusion(joint)[[gates[1L]]] else 1
