@@ -12,7 +12,8 @@ the design metric and observation units before fitting.
 \usage{
 prior_R2(total = prior("beta", list(1, 1)), concentration = 1,
   share = prior("beta", list(1, 1)), inclusion = NULL,
-  gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0)
+  gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0,
+  weights = NULL)
 
 bt_gate(law, probability = .5)
 
@@ -26,8 +27,10 @@ is inadmissible.}
 \item{concentration}{A positive scalar or positive vector named by term. The two parts
 of a spline are the term \code{s(x)}, see \code{\link{bt_r2_budget}()}.}
 \item{share}{Prior for the share of a term's part of the budget that its fixed
-effect has. The remainder belongs to its random effects. The normal and Laplace
-kernels allocate a part to each of them and do not use it.}
+effect has. The remainder belongs to its random effects. A list named by term gives
+terms their own priors, and the others keep the uniform prior. The normal and Laplace
+kernels allocate a part to each of them and do not use it. Prior densities and probabilities of
+the random-effect part need a point, beta, uniform or normal law.}
 \item{inclusion}{A probability or probability law, or a named list giving
 one per term. Use \code{NULL} to omit term inclusion settings.}
 \item{gate_action}{What happens to the share of an excluded term. With
@@ -47,6 +50,10 @@ model prior. The default of zero leaves inclusion probabilities unmodified. The
 weight of a model penalizes the overlap between its predictors. The terms of one
 predictor, such as \code{x} and \code{I(x^2)}, count as one, see
 \code{\link{bt_r2_budget}}.}
+\item{weights}{Dirichlet concentrations with which the random-effect blocks divide the
+random part of a term: one number of at least 0.01, or such numbers named by every block. The
+default of one is uniform over all divisions. Larger weights pull the
+blocks towards the division in proportion to the weights. Only for the exact kernel.}
 \item{law}{Active scalar, factor or structured law, or \code{\link{prior_lkj}()} for the
 correlations of random effects. For \code{bt_rescale()}, a prior of a coefficient or
 an SD.}

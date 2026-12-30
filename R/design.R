@@ -86,7 +86,7 @@
 
   k <- length(levels)
   if (contrast == "independent") return(diag(k))
-  if (k < 2L) .design_stop("A factor contrast requires at least two levels.")
+  if (k < 2L && contrast != "cumulative_levels") .design_stop("A factor contrast requires at least two levels.")
   if (contrast == "treatment") return(diag(k)[, -1L, drop = FALSE])
   if (contrast %in% c("cumulative", "cumulative_levels")) {
     code <- 1 * outer(seq_len(k), seq_len(k), ">=")
@@ -108,7 +108,7 @@
   }
   if (!is.null(dim(n))) .design_stop("Supply a level count or a vector of levels.")
   k <- if (length(n) == 1L && is.numeric(n)) n else length(n)
-  min_k <- if (type == "independent") 1L else 2L
+  min_k <- if (type %in% c("independent", "cumulative_levels")) 1L else 2L
   if (!is.numeric(k) || !is.finite(k) || k != floor(k) || k < min_k) {
     .design_stop("Not enough degrees of freedom to define contrasts.")
   }
@@ -120,6 +120,8 @@
 contr.meandif <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "meandif")
 contr.orthonormal <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "orthonormal")
 contr.independent <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "independent")
+contr.cumulative <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "cumulative")
+contr.monotonic <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "cumulative_levels")
 
 bt_term_id <- function(term, prefix = NULL) {
   if (!is.character(term) || anyNA(term)) {

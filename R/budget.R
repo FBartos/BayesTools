@@ -84,11 +84,20 @@ bt_rescale <- function(law, multiplier) {
 
 prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
                      share = prior("beta", list(1,1)), inclusion = NULL,
-                     gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0) {
+                     gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0,
+                     weights = NULL) {
   if (!.law_scalar(dilution) || dilution < 0) .law_error("Use finite nonnegative dilution.")
   gate_action <- match.arg(gate_action)
   .probability_law(total, "total", scalar = FALSE, open = TRUE)
-  .probability_law(share, "share", scalar = FALSE)
+  if (is.list(share) && !inherits(share, "bt_law")) {
+    if (!length(share) || !.valid_ids(names(share))) .law_error("Name the prior of every share by its term.")
+    for (id in names(share)) .probability_law(share[[id]], paste0("share$", id), scalar = FALSE)
+  } else .probability_law(share, "share", scalar = FALSE)
+  if (!is.null(weights) && (!is.numeric(weights) || !is.null(dim(weights)) || !length(weights) ||
+      any(!is.finite(weights) | weights < .01) ||
+      (if (is.null(names(weights))) length(weights) != 1L else !.valid_ids(names(weights))))) {
+    .law_error("Supply one weight or weights named by random-effect block, of at least 0.01.")
+  }
   if (!is.numeric(concentration) || !is.null(dim(concentration)) || !length(concentration) ||
       any(!is.finite(concentration) | concentration <= 0) ||
       (is.null(names(concentration)) && length(concentration) != 1L) ||
@@ -108,7 +117,10 @@ prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
   if (kernel != "exact" && !missing(share)) {
     .law_error("The 'normal' and 'laplace' kernels allocate a part to every SD of random effects. Set their 'concentration' instead of 'share'.")
   }
-  structure(list(total = total, concentration = concentration, share = share,
+  if (kernel != "exact" && !is.null(weights)) {
+    .law_error("The 'normal' and 'laplace' kernels allocate a part to every SD of random effects. Set their 'concentration' instead of 'weights'.")
+  }
+  structure(list(total = total, concentration = concentration, share = share, weights = weights,
                  inclusion = inclusion, gate_action = gate_action, total_inclusion = total_inclusion, kernel = kernel, dilution = dilution),
             class = "bt_r2")
 }

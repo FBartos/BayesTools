@@ -187,9 +187,14 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
 
   if (inherits(law, "structured_law")) {
     if (identical(law$distribution, "ordered")) {
-      alloc <- if (is.null(law$allocation)) "flat Dirichlet" else if (is.numeric(law$allocation)) {
-        paste("fixed shares", paste(num(law$allocation), collapse = ", "))
-      } else paste0("Dirichlet(", paste(num(law$allocation$alpha), collapse = ", "), ")")
+      describe <- function(shares) {
+        if (is.null(shares)) return("flat Dirichlet")
+        if (is.numeric(shares)) return(paste("fixed shares", paste(num(shares), collapse = ", ")))
+        paste0("Dirichlet(", paste(num(shares$alpha), collapse = ", "), ")")
+      }
+      alloc <- if (is.list(law$allocation) && !identical(names(law$allocation), "alpha")) {
+        paste(names(law$allocation), vapply(law$allocation, describe, ""), collapse = " ")
+      } else describe(law$allocation)
       total_lbl <- bt_law_info(law$total, digits = digits, show_contrast = FALSE)$label
       lbl <- paste(law$contrast, "total", total_lbl, alloc)
       short <- "Ordered"

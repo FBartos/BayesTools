@@ -2,10 +2,10 @@
 # computes the Bayes factors from the prior and the posterior of the contrasts,
 # which the 'source' of a package supplies.
 
-bt_hypothesis_source <- function(contrast, prior, draws, point, chain, labels = NULL, unbounded = FALSE) {
-  for (f in list(contrast, prior, draws, point)) if (!is.function(f)) .hypothesis_invalid("Supply functions for the contrasts, the prior and the posterior.")
-  list(contrast = contrast, prior = prior, draws = draws, point = point, chain = chain, labels = labels,
-       unbounded = isTRUE(unbounded), cache = new.env(parent = emptyenv()))
+bt_hypothesis_source <- function(contrast, prior, draws, point, chain, labels = NULL, joint = NULL) {
+  for (f in c(list(contrast, prior, draws, point), joint)) if (!is.function(f)) .hypothesis_invalid("Supply functions for the contrasts, the prior and the posterior.")
+  list(contrast = contrast, prior = prior, draws = draws, point = point, chain = chain, labels = labels, joint = joint,
+       cache = new.env(parent = emptyenv()))
 }
 
 # A point of the prior can miss a decimal bound by rounding: 0.1^2 is not
@@ -31,9 +31,9 @@ bt_on_bounds <- function(points, bounds) {
   (x > range[1L] | closed[1L] & x == range[1L]) & (x < range[2L] | closed[2L] & x == range[2L])
 }
 
-.check_region <- function(p, q, source) {
-  if (length(p) != 1L || !is.finite(p) || p <= 0 || p > 1 || q <= 0 && !source$unbounded) {
-    .hypothesis_unavailable("Every hypothesis needs positive prior and sampled posterior support.")
+.check_region <- function(p) {
+  if (length(p) != 1L || !is.finite(p) || p <= 0 || p > 1) {
+    .hypothesis_unavailable("Every hypothesis needs a positive prior probability.")
   }
 }
 
@@ -68,10 +68,10 @@ bt_on_bounds <- function(points, bounds) {
   piv_of <- function(p) if (use_decl) p$declared_pivot else p$pivot
   ref_idx <- which.max(abs(vapply(parts, piv_of, 0)))
   ref <- parts[[ref_idx]]
-  for (part in parts) {
-    if (!.same_target_direction(part, ref)$ok || !setequal(part$groups, ref$groups) ||
-        !identical(part$event, ref$event)) .hypothesis_invalid("Logical regions need one scalar target and inclusion event.")
+  for (part in parts) if (!setequal(part$groups, ref$groups) || !identical(part$event, ref$event)) {
+    .hypothesis_invalid("Combine regions of one quantity, or of coefficients of one term.")
   }
+  if (!all(vapply(parts, function(part) .same_target_direction(part, ref)$ok, NA))) return(.joint_region(source, lhs, tree, parts))
   # Project each leaf onto ref$target's OWN raw scale, avoiding /pivot * pivot
   # rounding when pivots match up to sign so exact structural atoms are preserved.
   ref_ranges <- vector("list", length(parts))
@@ -105,34 +105,19 @@ bt_on_bounds <- function(points, bounds) {
   prior <- source$prior(ref$target, boundaries, lapply(parts, `[[`, "target"))
   mass_cont <- prior$continuous
   cells <- seq_along(mass_cont)
-  evaluate <- function(node, sample) {
-    if (!is.null(node$index)) {
-      part <- parts[[node$index]]
-      if (sample) return(part$indicator)
-      rr <- ref_ranges[[node$index]]
-      ii <- ref_incs[[node$index]]
-      lower <- 2L * match(rr[1L], boundaries, nomatch = 0L)
-      upper <- 2L * match(rr[2L], boundaries, nomatch = length(boundaries) + 1L)
-      return((cells > lower | (ii[1L] & cells == lower)) &
-             (cells < upper | (ii[2L] & cells == upper)))
-    }
-    children <- lapply(node$children, evaluate, sample = sample)
-    switch(node$op, "!" = !children[[1L]], "&" = Reduce("&", children), "|" = Reduce("|", children))
-  }
-  selected <- evaluate(tree, FALSE)
+  selected <- .region_value(tree, Map(function(rr, ii) {
+    lower <- 2L * match(rr[1L], boundaries, nomatch = 0L)
+    upper <- 2L * match(rr[2L], boundaries, nomatch = length(boundaries) + 1L)
+    (cells > lower | (ii[1L] & cells == lower)) & (cells < upper | (ii[2L] & cells == upper))
+  }, ref_ranges, ref_incs))
   p <- sum(mass_cont[selected])
   p_comp <- sum(mass_cont[!selected])
   if (length(prior$atoms)) {
-    eval_atom <- function(node, leaf_bools) {
-      if (!is.null(node$index)) return(leaf_bools[node$index])
-      children <- lapply(node$children, eval_atom, leaf_bools = leaf_bools)
-      switch(node$op, "!" = !children[[1L]], "&" = Reduce("&", children), "|" = Reduce("|", children))
-    }
     for (atom in prior$atoms) {
-      leaf_bools <- vapply(seq_along(parts), function(i) {
+      leaf_bools <- lapply(seq_along(parts), function(i) {
         .in_region(parts[[i]], bt_on_bounds(atom$values[i], parts[[i]]$raw_range))
-      }, logical(1))
-      if (eval_atom(tree, leaf_bools)) {
+      })
+      if (.region_value(tree, leaf_bools)) {
         p <- p + atom$probability
       } else {
         p_comp <- p_comp + atom$probability
@@ -141,15 +126,44 @@ bt_on_bounds <- function(points, bounds) {
   }
   ref$label <- lhs
   ref$complement <- paste0("!(", lhs, ")")
-  ref$indicator <- evaluate(tree, TRUE)
+  ref$indicator <- .region_value(tree, lapply(parts, `[[`, "indicator"))
   ref$p <- p
   ref$p_comp <- p_comp
   ref$prior_draws <- attr(mass_cont, "draws")
   ref$q <- mean(ref$indicator)
-  .check_region(p, ref$q, source)
+  .check_region(p)
   ref$score <- log(ref$q) - log(ref$p)
   ref$logical <- TRUE
   ref
+}
+
+# The tree of a logical expression, given the values of its regions
+.region_value <- function(node, values) {
+  if (!is.null(node$index)) return(values[[node$index]])
+  children <- lapply(node$children, .region_value, values = values)
+  switch(node$op, "!" = !children[[1L]], "&" = Reduce("&", children), "|" = Reduce("|", children))
+}
+
+# A region of several contrasts, such as two differences between levels of a
+# factor. Its prior probability comes from joint prior draws.
+.joint_region <- function(source, lhs, tree, parts) {
+  if (is.null(source$joint)) .hypothesis_unavailable("The joint prior of these quantities is unavailable.")
+  prior <- source$joint(lapply(parts, `[[`, "target"), parts[[1L]]$groups)
+  if (!is.matrix(prior) || !nrow(prior) || ncol(prior) != length(parts) || anyNA(prior)) {
+    .hypothesis_unavailable("The region needs joint prior draws of its quantities.")
+  }
+  inside <- .region_value(tree, lapply(seq_along(parts), function(i) {
+    .in_region(parts[[i]], bt_on_bounds(prior[, i], parts[[i]]$raw_range))
+  }))
+  p <- mean(inside)
+  .check_region(p)
+  indicator <- .region_value(tree, lapply(parts, `[[`, "indicator"))
+  q <- mean(indicator)
+  first <- parts[[1L]]
+  c(first[c("component", "groups", "condition_text", "event", "chain", "note")],
+    list(label = lhs, complement = paste0("!(", lhs, ")"), kind = "region", method = "region",
+         parameter = paste(first$groups, collapse = ", "), indicator = indicator, p = p, p_comp = 1 - p,
+         prior_draws = nrow(prior), q = q, score = log(q) - log(p), logical = TRUE, joint = TRUE))
 }
 
 # One hypothesis: a point, a direction, an interval or a logical region
@@ -271,7 +285,7 @@ bt_on_bounds <- function(points, bounds) {
       p <- sum(mass[selected])
       p_comp <- sum(mass[!selected])
       piece$prior_draws <- attr(mass, "draws")
-      .check_region(p, q, source)
+      .check_region(p)
       piece$score <- log(q) - log(p)
     }
     piece$groups <- if (is.null(target$gate)) draws$groups else target$gate
@@ -315,7 +329,8 @@ bt_on_bounds <- function(points, bounds) {
 }
 
 .check_comparable <- function(a, b) {
-  if (!.same_target_direction(a, b)$ok || !setequal(a$groups, b$groups) ||
+  joint <- isTRUE(a$joint) || isTRUE(b$joint)
+  if (!joint && !.same_target_direction(a, b)$ok || !setequal(a$groups, b$groups) ||
       (!is.null(a$event) && !is.null(b$event) && !identical(a$event, b$event))) {
     .hypothesis_unavailable("Compare hypotheses on the same target and inclusion event.")
   }
@@ -461,7 +476,12 @@ bt_on_bounds <- function(points, bounds) {
   point_notes <- unlist(lapply(points, function(part) part$warnings), use.names = FALSE)
   notes <- unique(c(diagnostics$warnings[nzchar(diagnostics$warnings)], point_notes[nzchar(point_notes)]))
   log_bf <- left$score - right$score
-  if (is.nan(log_bf)) .hypothesis_unavailable("The Bayes factor is undefined, as both hypotheses have no posterior support.")
+  if (is.nan(log_bf)) {
+    log_bf <- NA_real_
+    notes <- c(notes, "The Bayes factor is undefined because no posterior draw supports either hypothesis.")
+  } else if (is.infinite(log_bf)) {
+    notes <- c(notes, "No posterior draw supports one of the hypotheses. The Bayes factor is beyond what the draws can estimate.")
+  }
   list(log_bf = log_bf, parameter = target$parameter, component = target$component,
        method = if (length(points)) {
          indirect <- !left$kind %in% c("full", "others") && !right$kind %in% c("full", "others")
@@ -476,8 +496,8 @@ bt_on_bounds <- function(points, bounds) {
        diagnostics = diagnostics)
 }
 
-.complement <- function(piece, source) {
-  .check_region(piece$p_comp, 1 - piece$q, source)
+.complement <- function(piece) {
+  .check_region(piece$p_comp)
   piece$kind <- "region"
   piece$label <- piece$complement
   piece$indicator <- !piece$indicator
@@ -520,7 +540,7 @@ bt_hypothesis <- function(statement, source, pairwise = FALSE) {
     piece <- evaluate(x)
     if (point) {
       piece$negated <- split$op == "!="
-      if (!piece$negated && !is.null(piece$indicator)) .check_region(piece[["p"]], piece$q, source)
+      if (!piece$negated && !is.null(piece$indicator)) .check_region(piece[["p"]])
     }
     piece
   })
@@ -531,8 +551,8 @@ bt_hypothesis <- function(statement, source, pairwise = FALSE) {
     if (is.null(first$indicator)) {
       other <- list(kind = "full", score = 0, label = first$complement)
     } else {
-      .check_region(first[["p"]], first$q, source)
-      other <- .complement(first, source)
+      .check_region(first[["p"]])
+      other <- .complement(first)
     }
     # A point is the null hypothesis.
     test <- if (first$kind == "point") .test_ratio(other, first) else .test_ratio(first, other)
@@ -543,7 +563,7 @@ bt_hypothesis <- function(statement, source, pairwise = FALSE) {
     sides <- lapply(pieces, function(piece) {
       if (!isTRUE(piece$negated)) return(piece)
       if (is.null(piece$indicator)) return(list(kind = "full", score = 0, label = piece$complement))
-      .complement(piece, source)
+      .complement(piece)
     })
     test <- .test_ratio(sides[[1L]], sides[[2L]])
   }

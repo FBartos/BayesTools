@@ -73,19 +73,21 @@
   if (!length(units)) return(NULL)
 
   rand_units <- list()
-  split_counts <- table(vapply(units, function(u) {
-    if (u$law$distribution == "ordered") u$split else ""
-  }, ""))
+  split_counts <- table(unlist(lapply(units, function(u) vapply(u$factors, `[[`, "", "split"))))
   for (u in units) {
     if (u$law$distribution != "ordered") next
     use <- intersect(u$ids, names(w))
     if (!length(use)) next
-    mult <- .ordered_weights(u, w)
-    if (length(mult) > 1L) {
+    reduced <- bt_ordered_contrast(u, w)
+    if (length(reduced$unit$factors) > 1L) {
+      .model_stop("The prior of this contrast depends on the random allocations of several ordered factors. Test the total or specify fixed shares.",
+                  "BayesTools_linear_target_unavailable")
+    }
+    if (length(reduced$unit$factors)) {
       rand_units[[length(rand_units) + 1L]] <- list(
-        unit = u,
-        c_vec = mult,
-        shared_in_model = as.integer(split_counts[[u$split]]) > 1L
+        unit = reduced$unit,
+        c_vec = reduced$weights,
+        shared_in_model = as.integer(split_counts[[reduced$unit$split]]) > 1L
       )
     }
   }
