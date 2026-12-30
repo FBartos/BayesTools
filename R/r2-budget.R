@@ -529,7 +529,6 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     .r2_stop("Choose 'sd', 'coefficient' or 'r2' for the quantity.")
   }
   dimension <- 1L
-  shares <- lapply(shares, function(law) if (.law_scalar(law)) prior("point", list(law)) else law)
   if (quantity == "coefficient") {
     contrast <- .r2_contrast(budget, weights)
     leaves <- contrast$leaf
@@ -574,16 +573,15 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
                           (several && any(table$probability[!table$empty] < 1)))
   alpha <- if (whole) 0 else sum(budget$alpha[unit])
   total <- signif(sum(budget$alpha), 12)
-  # The intervals of the values of a coefficient, for the shares in every state
-  # of the other parts of its term. Without other terms, a lower end above zero
-  # separates the signs, which draws of the posterior need to know.
-  intervals <- function(states, others) {
-    if (quantity != "coefficient" || kernel != "exact" || dimension > 1L) return(NULL)
-    size <- function(end) vapply(states, function(shares) {
-      scale * sqrt(law[[end]] / (1 - law[[end]]) * prod(vapply(shares, `[[`, 0, end)))
-    }, 0)
-    lower <- if (others) 0 * seq_along(states) else size("lower")
-    cbind(c(lower, -size("upper")), c(size("upper"), -lower))
+  # With a lower bound of R-squared, the values of a coefficient have a gap around
+  # zero, unless some other share is always there and leaves any part of the
+  # variance to the coefficient. Then a kernel estimate has no single bandwidth.
+  gap <- quantity == "coefficient" && kernel == "exact" && dimension == 1L && law$lower > 0
+  if (gap) {
+    always <- !table$empty & (!budget$redistribute | table$probability == 1)
+    other <- any(always & table$unit != unit) || (!budget$redistribute && length(budget$alpha) > 1L)
+    own <- any(always & table$unit == unit & seq_len(nrow(table)) != leaves) && isTRUE(budget$shares[[leaves]][[1L]]$lower == 0)
+    gap <- !other && !own
   }
   if (partial) {
     if (quantity == "coefficient" && kernel != "exact") .r2_unavailable("The law of a coefficient of ", unit, " has no closed form when the parts of a term have separate gates.")
@@ -600,10 +598,6 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
         bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale)
       }, mass), sum(keep)))
     }
-    # The fixed part has its share of a term if a random part is open, and the whole term otherwise.
-    used <- table$probability > 0 & !table$empty
-    rest <- table$probability[used & table$unit == unit & seq_len(nrow(table)) != leaves]
-    states <- c(if (length(rest)) list(c(budget$shares[[leaves]], shares)), if (all(rest < 1)) list(shares))
     return(structure(simulated(.atom_mixture(function(at) {
       out <- bt_r2_average(law, abs(at), share[keep], quantity = "sd", scale = scale)
       tail <- out$above / 2
@@ -611,7 +605,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
       density <- ifelse(at == 0 & dimension > 1L, NA, out$density / 2)
       list(density = density, below = ifelse(at > 0, 1 - tail - atom, tail), above = ifelse(at < 0, 1 - tail - atom, tail),
            atom = atom, error = out$error / 2)
-    }, mass), sum(keep)), support = intervals(states, any(used & table$unit != unit))))
+    }, mass), sum(keep)), gap = gap))
   }
   open <- if (varies) .r2_open_shapes(budget, joint, if (!whole) leaves) else
     data.frame(value = sum(budget$alpha[whole | !names(budget$alpha) %in% unit]), probability = 1)
@@ -636,7 +630,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     lapply(stats::setNames(nm = names(parts[[1L]])), function(field) {
       Reduce(`+`, Map(function(part, p) p * part[[field]], parts, open$probability)) / sum(open$probability)
     })
-  }, if (conditional) 1 else mass), support = intervals(list(shares), any(open$value > 0)))
+  }, if (conditional) 1 else mass), gap = gap)
 }
 
 .r2_check_weights <- function(weights) {

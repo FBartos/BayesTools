@@ -385,46 +385,37 @@ test_that("the SDs of a block share the variance of its leaf", {
   expect_error(compile("normal", 3, c("a", NA, "c")), "mean square", class = "BayesTools_r2_error")
 })
 
-test_that("the law of a coefficient has the intervals of its values", {
-  bounded <- prior("uniform", list(.05, .8))
-  odds    <- c(.05 / .95, 4)
-  both    <- function(...) { rows <- rbind(...); unname(rbind(rows, -rows[, 2:1])) }
-  # The support in units of the residual SD, with the density next to its ends
-  support <- function(total, inclusion, share = NULL, terms = c(x = .5, f = 0), ...) {
-    case <- budget_model(prior_R2(total = total, share = share, gate_action = "redistribute", inclusion = inclusion, concentration = 1, ...), terms = terms)
+test_that("a lower bound of R-squared can leave a gap in the values of a coefficient", {
+  bounded <- prior("uniform", list(.2, .25))
+  half    <- prior("point", list(.5))
+  gap <- function(inclusion, total = bounded, share = half, action = "redistribute", ...) {
+    inclusion <- utils::modifyList(list("sd(x | g)" = 0, "sd(1 | g)" = 0, "sd(1 | h)" = 0), inclusion)
+    case <- budget_model(prior_R2(total = total, share = share, gate_action = action, inclusion = inclusion, concentration = 1, ...), terms = c(x = .5, f = 0))
     law  <- bt_with_seed(1, bt_r2_law(case$model, case$budget, quantity = "coefficient", conditional = TRUE,
                                       weights = stats::setNames(1, case$design$ids[2L]), draws = 5000L))
-    out  <- attr(law, "support")
-    if (is.null(out)) return(NULL)
-    for (row in seq_len(nrow(out) / 2)) for (end in which(is.finite(out[row, ]) & out[row, ] > 0)) {
-      near <- law(out[row, end] * c(.999, 1.001))$density > 0
-      expect_identical(near, if (end == 1L) c(FALSE, TRUE) else c(TRUE, FALSE))
-    }
-    out * sqrt(case$budget$basis$x$moment[1L])
+    # Simulated coefficients of a law without a gap are close to zero.
+    set.seed(1)
+    values <- budget_draws(case, 2e4)$values[[case$coefficients[2L]]]
+    expect_identical(min(abs(values[values != 0])) > .1, attr(law, "gap"))
+    attr(law, "gap")
   }
-  only <- function(slope, x = .5) list(x = x, "sd(x | g)" = slope, "sd(1 | g)" = 0, "sd(1 | h)" = 0)
-  half <- prior("point", list(.5))
-  some <- prior("beta", list(2, 2), list(.3, .7))
-  expect_equal(support(bounded, only(1), half), both(sqrt(odds / 2)))
-  expect_equal(support(bounded, only(1), some), both(sqrt(odds * c(.3, .7))))
-  expect_equal(support(bounded, only(0), some), both(sqrt(odds)))
-  # An optional random slope gives two intervals, which can be apart.
-  narrow <- prior("uniform", list(.2, .25))
-  expect_equal(support(narrow, only(.5), half), both(sqrt(c(.25, 1/3) / 2), sqrt(c(.25, 1/3))))
-  # Another term leaves no gap around zero, also if only a later part of it is included.
-  other <- function(g, h) list(x = 1, "sd(x | g)" = 1, "sd(1 | g)" = g, "sd(1 | h)" = h)
-  for (inclusion in list(other(0, 1), other(1, 0), other(0, .5))) {
-    case <- budget_model(prior_R2(total = bounded, share = half, gate_action = "redistribute", inclusion = inclusion, concentration = 1), terms = c(x = 1, f = 0))
-    law  <- bt_with_seed(1, bt_r2_law(case$model, case$budget, quantity = "coefficient", weights = stats::setNames(1, case$design$ids[2L]), draws = 5000L))
-    expect_equal(attr(law, "support") * sqrt(case$budget$basis$x$moment[1L]), both(c(0, sqrt(2))))
-  }
-  # A total concentration that is not exact in binary is no share of another term.
+  expect_true(gap(list()))
+  expect_true(gap(list("sd(x | g)" = 1)))
+  expect_true(gap(list("sd(x | g)" = .5)))
+  # Another term or the random slope always has a share that can be close to one.
+  expect_false(gap(list("sd(1 | g)" = 1)))
+  expect_false(gap(list("sd(1 | h)" = 1)))
+  expect_false(gap(list("sd(x | g)" = 1), share = prior("beta", list(1, 1))))
+  expect_false(gap(list(), action = "remove"))
+  expect_false(gap(list(), total = prior("beta", list(1, 2))))
+  # A total concentration that is not exact in binary leaves no share to other terms.
   p      <- bt_program()
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
-  budget <- bt_r2_budget(p, prior_R2(total = bounded, concentration = 1/3), design, c(x = 1))
-  law    <- function(...) bt_r2_law(list(priors = p$priors), budget, quantity = "coefficient", weights = stats::setNames(1, design$ids[2L]), ...)
-  expect_equal(attr(law(), "support") * sqrt(budget$basis$x$moment[1L]), both(sqrt(odds)))
-  expect_equal(law(shares = list(.5))(.3), law(shares = list(half))(.3))
+  budget <- bt_r2_budget(p, prior_R2(total = bounded, concentration = 2/3), design, c(x = 1))
+  law    <- bt_r2_law(list(priors = p$priors), budget, quantity = "coefficient", weights = stats::setNames(1, design$ids[2L]))
+  expect_true(attr(law, "gap"))
+  size   <- .55 / sqrt(budget$basis$x$moment[1L])
+  expect_equal(law(size)$density, bt_r2_probability(bounded, .55, quantity = "coefficient")$density * .55 / size)
 })
 
 test_that("the open random parts of a term divide their share", {
