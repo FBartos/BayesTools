@@ -49,6 +49,9 @@ checks = {
   "Student scale and shape integral" -> TrueQ[flat == 1 && onShape == onLog == 3],
   "Student augmentation" -> TrueQ[FullSimplify[mix == row, Element[e, Reals]]],
   "logit augmentation" -> zero[TrigToExp[augmented] - bin],
+  (* The Jacobian alone cannot distinguish the two triangular solves. *)
+  "group curvature" -> TrueQ[
+    Transpose[scale].lower.Transpose[lower].scale == IdentityMatrix[2]],
   "group Jacobian and normal weights" -> zero[direct - changed],
   "Hermite moments" -> TrueQ[Total[weight /@ nodes] == 1 && And @@ moments],
   "beta logit density" -> zero[beta - Exp[2 x]/((1 + Exp[x])^5 Beta[2, 3])],
