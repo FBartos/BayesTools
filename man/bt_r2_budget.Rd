@@ -100,9 +100,11 @@ calculate prior laws.
 \details{
 \code{budget$leaves} is a data frame with one row per leaf. \code{label},
 \code{term} and \code{block} identify it, and \code{id} names its gate. The
-derived quantity \code{amount} is the variance of the leaf when it is included,
-and \code{variance} is zero when it is excluded, both in units of the residual
-variance. The variance of a random slope divided by the mean square of its
+derived quantity \code{amount} is the variance of the leaf when included,
+in units of the residual variance. For random leaves \code{variance} applies
+the leaf gate. For fixed leaves it retains \code{amount} even when excluded.
+Use \code{bt_r2_draws()} for the effective variance, which is zero for
+every excluded leaf. The variance of a random slope divided by the mean square of its
 predictor is the squared SD of the slope.
 
 With the exact kernel, a Dirichlet law divides the budget among the terms, and
