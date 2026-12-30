@@ -42,12 +42,14 @@ default) or the name of the residual standard deviation.}
 when it scales only the coefficients and loadings of the sampler. Binomial
 and count models have none.}
 
-\item{sweeps}{Number of joint updates per iteration.}
+\item{sweeps}{Positive integer number of joint updates per iteration.}
 
 \item{correlations}{Random terms with a single correlation parameter, such as
 \code{cs} and \code{ar} structures, named by the prior IDs of these
-correlations. A correlation is accepted together with \code{sd} and all
-standard deviations of its term. The gate that includes the correlations of a term, from
+correlations. For a reduced likelihood the sampler must also cover
+\code{sd} and all loadings of the term through a budget unit or its SDs.
+For \code{\link[=bt_rows]{bt_rows()}} the sampler can update correlations together with
+the group effects. The gate that includes the correlations of a term, from
 \code{\link[=bt_correlation_factor]{bt_correlation_factor()}}, can be another name.}
 
 \item{program}{Optional \code{\link{bt_program}} of the model. It then keeps
@@ -61,14 +63,15 @@ predictor this sampler updates.}
 likelihood without a predictor, such as \code{"phi"}, that this sampler draws
 on the log scale. By default all of them with the \code{program} and none
 without it. Those that share their prior coordinate with other parts of the
-model, have a gate or a mixture prior, or a Beta prior with a shape below 0.5,
+model, have a gate or a mixture prior, or a monitored sparse Beta logit,
 keep their own samplers.}
 }
 \value{
 A declaration for \code{\link{bt_fit}}, supplied as
 \code{samplers = list(gaussian = declaration)}. Its element \code{nodes}
 names the JAGS nodes that the sampler updates, and \code{coefficients},
-\code{loadings} and \code{correlations} the prior IDs that it accepted. A model in which it accepts
+\code{loadings} and \code{correlations} the prior IDs that it accepted.
+\code{call} records settings and \code{plan} the compiled update. A model in which it accepts
 none signals an error of class \code{BayesTools_sampler_unavailable}.
 }
 \description{
@@ -104,10 +107,14 @@ unit with both parts.}
 \item{\code{columns}, \code{map}}{the design columns of the term and a
 matrix \eqn{T} with one row per column, such that their coefficients are
 \eqn{\sigma\sqrt{f}\,Tz/|z|} for the fixed variance \eqn{f}.}
-\item{\code{kernel}}{\code{TRUE} when \eqn{f} is instead the prior variance of
-a single coefficient \eqn{\sigma\sqrt{f}\,Tz}, whose coordinate \eqn{z} has a
-normal or Laplace prior with mean zero and variance one. Several units may
-then have the same gate.}
+\item{\code{kernel}}{\code{TRUE} to use the variance allocation for
+coefficients \eqn{\sigma\sqrt{f}\,Tz}, whose coordinate \eqn{z} has a
+normal or Laplace prior with mean zero and variance one. Use one
+positive diagonal multiplier per coordinate. Several units may have
+the same gate.}
+\item{\code{curve}}{A second coefficient block for a penalized smooth,
+with \code{coefficients}, \code{columns}, a diagonal \code{map} and an optional
+\code{gate}. It occupies the random part instead of \code{random} and \code{rows}.}
 \item{\code{gate}}{inclusion key of the coordinates.}
 \item{\code{fixed}}{\code{TRUE} for the fixed part of an excluded term,
 which has no coordinates.}

@@ -26,8 +26,10 @@ observation.}
 \eqn{\exp(\eta)}{exp(eta)}, and \code{"student"} for responses with
 Student-t errors around \eqn{\eta}{eta}.}
 
-\item{trials}{The number of trials of each binomial observation, one by
-default.}
+\item{trials}{One positive integer per binomial observation, one by
+default. Successes must lie between zero and the trial count. All
+counts and trial numbers must be integers below one billion. Omit
+\code{trials} for the other families.}
 
 \item{offset}{Optional fixed part of the linear predictor.}
 
@@ -41,7 +43,7 @@ integrated likelihood. A larger model is refused before its factorization is
 formed.}
 }
 \value{
-A record with the number of operations of one evaluation in \code{work}. A
+A locked \code{bt_latent_gaussian} record with the number of operations of one evaluation in \code{work}. A
 model above \code{max_work} raises a \code{bt_gaussian_work_error}.
 }
 \description{
@@ -54,7 +56,9 @@ Each likelihood is Gaussian in the linear predictor given latent variables of
 its observations:
 \itemize{
 \item logit and negative binomial with a small shape: one Polya-Gamma variable (Polson, Scott and
-Windle, 2013). Shapes up to four use exact draws for every whole unit. Larger
+Windle, 2013). The Polya-Gamma shape is the trial count for logit and
+the observed count plus the negative binomial shape otherwise.
+Shapes up to four use exact draws for every whole unit. Larger
 shapes use a sum of Gamma variables with the mean and variance of the exact
 distribution, or an inverse Gaussian variable for large linear predictors.
 The skewness of the sum, and of a fraction of a unit, is within
@@ -65,15 +69,18 @@ Chib, 1993), or a Gamma variable with its first three moments for more than
 100 trials with the same outcome.
 \item Poisson: the times of two arrivals of a Poisson process, whose logarithms
 have a normal mixture as their error (Fruehwirth-Schnatter et al., 2009). The
-mixture is the only approximation. It changes the expected score of an
+mixture approximates the distribution of the log arrival times.
+For a single process it changes the expected score of an
 observation by less than \eqn{3 \times 10^{-4}}{3e-4} of its standard deviation, for a
-process whose number of arrivals is close to its mean. The sampler therefore uses that
-\eqn{\exp(y\eta - e^\eta)}{exp(y eta - exp(eta))} is the likelihood of any other
+process whose number of arrivals is close to its mean. A row can use
+several processes. The score error in SD units then grows with the
+square root of their number. The sampler uses the identity that
+\eqn{\exp(y\eta - e^\eta)}{exp(y eta - exp(eta))} is proportional to the likelihood of any other
 count \eqn{c} times \eqn{\exp((y - c)\eta)}{exp((y - c) eta)}, and chooses
 \eqn{c} close to the mean of the observation, also when the model fits the
 count \eqn{y} badly. The choice follows the chain during adaptation and
 only extends to new values later.
-\item negative binomial with a shape above four times the count: a Poisson count
+\item negative binomial with shape greater than \code{4 * max(y, 1)} for that row uses a Poisson count
 given its Gamma distributed rate.
 \item Student-t: the precision of the observation.
 }

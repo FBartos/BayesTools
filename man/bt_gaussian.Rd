@@ -27,7 +27,7 @@ bt_gaussian_effects(gaussian, coefficients, sd, loadings, seed = NULL)
 \item{weights}{Optional positive precision weights. The residual variance of
 an observation is \code{sd^2 / weights}.}
 
-\item{offset}{Optional fixed part of the mean.}
+\item{offset}{Optional finite offset per observation. The default is zero.}
 
 \item{random}{A named list with one entry per random term: the design
 \code{Z} (observations by random coefficients) and the consecutive
@@ -48,16 +48,22 @@ column.}
 \item{sd}{One positive residual SD per draw.}
 
 \item{loadings}{A matrix with one row per draw and one column per loading, by
-term and in column order of each lower triangle.}
+term and in column order of each lower triangle including its diagonal.
+Columns are positional, as for \code{coefficients}. Use \code{NULL} only for
+a log likelihood without random terms.}
 
 \item{seed}{An optional seed that leaves the random numbers of the session
 unchanged.}
 }
 \value{
-\code{bt_gaussian()} returns a record with the number of operations of one
+\code{bt_gaussian()} returns a locked \code{bt_gaussian} record with the number of operations of one
 evaluation in \code{work}. \code{bt_gaussian_loglik()} returns the normalized
 log likelihood per draw. \code{bt_gaussian_effects()} returns a matrix with one
-row per draw and the columns \code{term[group,coefficient]}. A model above
+row per draw and the columns \code{term[group,coefficient]}, with group
+varying fastest. These are standard normal innovations drawn conditionally.
+Apply the loading matrix and residual SD to obtain group coefficients
+in response units. With \code{members} also apply the membership weights
+for each observation. A model above
 \code{max_work} raises a \code{bt_gaussian_work_error}.
 }
 \description{

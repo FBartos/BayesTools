@@ -62,37 +62,44 @@ the \code{loadings}, by default one.}
 the order of the \code{effects} of its likelihood.}
 
 \item{offset}{optional matrix with a row per draw and a column per observation, for
-example the sampled group effects of a Gaussian likelihood without random terms.}
+example sampled group effects. Use only with a \code{\link[=bt_gaussian]{bt_gaussian()}}
+record without random terms.}
 
 \item{fixed}{optional matrix with a row per draw and a named column for every
 coefficient that is not its coordinate, such as those of an R-squared budget. They
 stay at these values and cannot be part of the contrast or of a g prior.}
 
 \item{coefficients}{optional named list with the multiplier of every coefficient
-that is a multiple of its coordinate, as in \code{\link[=bt_gaussian_sampler]{bt_gaussian_sampler()}}. A
+outside \code{fixed}, as in \code{\link[=bt_gaussian_sampler]{bt_gaussian_sampler()}}. Supply one
+number or parameter name per coefficient, including one for an
+unscaled coefficient. A
 model that declares its own coefficients needs it.}
 
 \item{multiplied}{\code{TRUE} for a contrast of the products of the coefficients with
 their multipliers, such as slopes in units of the response whose coefficients are in units
 of the residual SD. \code{\link[=bt_effect_probability]{bt_effect_probability()}} computes its prior density. A contrast
-that can be a constant times a parameter has no such density and is refused.}
+that can be a nonzero constant times a varying multiplier has
+no conditional density given that multiplier and is refused.}
 
 \item{seed}{optional seed that leaves the random numbers of the session unchanged.}
 
-\item{nodes}{number of quadrature nodes for a prior that is not a mixture of Normal
-priors.}
+\item{nodes}{integer of at least 20 for numerical normalization of a single
+coefficient density.}
 
 \item{row_sd}{for \code{\link[=bt_rows]{bt_rows()}}, a matrix with the residual SD of every
-observation (columns) in every draw (rows).}
+observation (columns) in every draw (rows), before division by
+the square root of the observation weight. Required for \code{\link[=bt_rows]{bt_rows()}}.}
 
 \item{event}{optional groups of the contrast. The density is then given the
-inclusion of at least one of them instead of any term of the contrast.}
+inclusion of at least one of them instead of any contributing term.
+This selection applies only when \code{conditional = TRUE}. An ungated
+constant shifts the contrast without opening its event.}
 }
 \value{
 \code{bt_gaussian_ordinate()} returns a list with the points \code{at}, the estimated
 densities \code{values}, their relative Monte Carlo errors \code{relative_mcse}, the
-largest share of one draw in an estimate \code{max_weight_share}, the error of the
-quadrature \code{quadrature_relative_change}, the posterior probability of the
+largest share of one draw in an estimate \code{max_weight_share}, the relative change
+with half as many nodes \code{quadrature_relative_change}, the posterior probability of the
 condition \code{event}, and the number of \code{draws}. A contrast without such a
 density raises a \code{BayesTools_ordinate_unavailable} error. A \code{bt_ordinate_error}
 reports a condition without posterior probability and a point where the density can be
@@ -100,35 +107,42 @@ infinite, such as the zero of a single coefficient with a horseshoe prior.
 
 \code{bt_gaussian_inclusion()} returns a data frame with the \code{gate} of every term
 that it covers, its posterior \code{log_odds}, the relative Monte Carlo error of the
-odds \code{relative_mcse}, the error of the quadrature \code{quadrature_change} of the
-log odds, and \code{max_weight_share}. They compare the own gate of the term, also in draws
+odds \code{relative_mcse}, the absolute change in log odds
+\code{quadrature_change} with half as many nodes, and \code{max_weight_share}.
+The log odds are the difference of the logs of the average conditional
+open and closed probabilities. They compare the own gate of the term, also in draws
 where the total of a \code{\link[=bt_gate_prior]{bt_gate_prior()}} is closed. The odds are missing when no draw could change the
 state of the term, such as the only term of a prior that requires one.
 }
 \description{
 Estimate the posterior density of a linear combination of the coefficients of a
-Gaussian or generalized linear regression. The other coefficients and the group effects are
-integrated analytically in every draw, so that the estimate remains accurate in
-the tails of the posterior, where a kernel density estimate has few draws.
+Gaussian or generalized linear regression. Integrate eligible coefficients and
+group effects analytically within each draw. This allows estimation in
+posterior tails where a kernel estimate has few nearby draws.
 \code{bt_gaussian_inclusion()} estimates the posterior log odds of the inclusion of
-every gated term in the same way, also when all draws include or exclude the term.
+each eligible gated term in the same way, also when all draws include or exclude the term.
 }
 \details{
 A coefficient has a Normal prior given the recorded scales when its own prior is
-Normal, or when it belongs to a ridge, lasso, horseshoe or g prior. A t, Cauchy or
+untruncated Normal, or when it belongs to a ridge, lasso, horseshoe or g prior. A t, Cauchy or
 Laplace prior is a mixture of Normal priors over a scale, which is drawn from its law
 given the coefficient. All these coefficients are integrated together. The
 likelihoods of \code{\link[=bt_latent_gaussian]{bt_latent_gaussian()}} are Gaussian given their latent
 variables, which are drawn given the linear predictor. Coefficients with other priors, such as truncated ones, stay at their
 values.
 
-A contrast of one coefficient may have any prior density. Its Normal likelihood
+For one coefficient with a continuous prior outside the analytic
+calculation, including a truncated prior, its Normal likelihood
 given the draw is multiplied by the prior and normalized by quadrature.
 
-The density is averaged over the inclusion of the terms of the contrast, at most six.
+The density is averaged over inclusion configurations of up to six
+gated terms in the contrast. Models with aliased coordinates are unavailable.
 Every draw gives each of their combinations its conditional probability, which
 includes combinations that the chain did not visit. The inclusion of all other terms
-stays at its state in the draw.
+stays at its state in the draw. The estimate divides the average
+density contribution in eligible configurations by their average
+probability. Point masses contribute zero density. The result integrates
+to the continuous probability in the selected population.
 }
 \examples{
 data <- data.frame(x = c(-1, 0, 1, -1, 0, 1))

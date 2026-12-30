@@ -307,12 +307,14 @@
 #' Computes the prior density and probabilities of the quantities that a budget
 #' declared with \code{\link{prior_R2}} determines.
 #'
-#' @param total prior of the total R-squared \eqn{r}, a law on (0, 1).
+#' @param total prior of total R-squared \eqn{r} on the unit interval,
+#'   including a possible point law below one. Use a single scalar law.
 #' @param at thresholds.
-#' @param shares independent laws on (0, 1), or numbers, whose product is the
+#' @param shares independent laws on the unit interval, or fixed fractions, whose product is the
 #'   share of the part in the variance the budget allocates.
 #' @param quantity `"sd"` for a standard deviation, `"coefficient"`
-#'   for a coefficient, or `"r2"` for the part's share of R-squared.
+#'   for a coefficient, or `"r2"` for the part's contribution to
+#'   R-squared. `bt_r2_average()` accepts only `"sd"` and `"r2"`.
 #' @param scale positive multiplier of a standard deviation or coefficient.
 #' @param dimension number of columns of the coefficient's term under the
 #'   exact kernel.
@@ -321,7 +323,8 @@
 #'   R-squared \eqn{r S / (1 - r + r S)}, independent of `shares`. In
 #'   `bt_r2_average()` the draws of \eqn{S} that belong to `share`.
 #' @param share draws of the part's share of the variance the budget allocates.
-#'   With `retained`, the part is contained in the open parts.
+#'   Supply at least two draws in the unit interval. With `retained`
+#'   supply paired draws with `share` no larger than `retained`.
 #'
 #' @details
 #' With \eqn{B} the product of `shares`, a part has the variance
@@ -330,9 +333,16 @@
 #' `scale` times \eqn{\sqrt{v} u}, where \eqn{u} is one coordinate of a
 #' uniform direction in `dimension` dimensions (`"exact"`), or a
 #' Normal or Laplace variable with unit variance. A term's share of a
-#' symmetric Dirichlet allocation is a Beta law.
+#' Dirichlet allocation with several terms has a Beta law. Its shapes
+#' are the term's concentration and the sum of all other concentrations.
 #'
-#' The density of a coefficient at zero can be zero or infinite. It is zero for
+#' For `quantity = "r2"` the two functions use different inputs.
+#' In `bt_r2_probability()`, `B` is the fraction of the open budget.
+#' The contribution is `B * r * S / (1 - r + r * S)`. In `bt_r2_average()`,
+#' `share` is the fraction of the original budget. Omit `retained`
+#' for a fully retained budget.
+#'
+#' The density of a coefficient at zero can be zero, finite and positive, or infinite. It is zero for
 #' the only column of a term under the exact kernel when all shapes exceed 1/2.
 #'
 #' The integrals use nested double-exponential rules, refined until two rules
@@ -347,7 +357,8 @@
 #' probabilities on both sides, and `atom` at each threshold.
 #' `bt_r2_average()` adds `error`, the standard error of the density. With
 #' a fixed total the draws give only probabilities, and both `density` and
-#' `error` are missing.
+#' `error` are missing. With a continuous total and at least one
+#' positive share, the averaged SD density at zero is also missing.
 #'
 #' @examples
 #' # The coefficient of one of three terms with one column

@@ -19,15 +19,17 @@ bt_r2_probability(
 bt_r2_average(total, at, share, retained = NULL, quantity = "sd", scale = 1)
 }
 \arguments{
-\item{total}{prior of the total R-squared \eqn{r}, a law on (0, 1).}
+\item{total}{prior of total R-squared \eqn{r} on the unit interval,
+including a possible point law below one. Use a single scalar law.}
 
 \item{at}{thresholds.}
 
-\item{shares}{independent laws on (0, 1), or numbers, whose product is the
+\item{shares}{independent laws on the unit interval, or fixed fractions, whose product is the
 share of the part in the variance the budget allocates.}
 
 \item{quantity}{\code{"sd"} for a standard deviation, \code{"coefficient"}
-for a coefficient, or \code{"r2"} for the part's share of R-squared.}
+for a coefficient, or \code{"r2"} for the part's contribution to
+R-squared. \code{bt_r2_average()} accepts only \code{"sd"} and \code{"r2"}.}
 
 \item{scale}{positive multiplier of a standard deviation or coefficient.}
 
@@ -41,14 +43,16 @@ R-squared \eqn{r S / (1 - r + r S)}, independent of \code{shares}. In
 \code{bt_r2_average()} the draws of \eqn{S} that belong to \code{share}.}
 
 \item{share}{draws of the part's share of the variance the budget allocates.
-With \code{retained}, the part is contained in the open parts.}
+Supply at least two draws in the unit interval. With \code{retained}
+supply paired draws with \code{share} no larger than \code{retained}.}
 }
 \value{
 A list with \code{density}, \code{below} and \code{above}, the
 probabilities on both sides, and \code{atom} at each threshold.
 \code{bt_r2_average()} adds \code{error}, the standard error of the density. With
 a fixed total the draws give only probabilities, and both \code{density} and
-\code{error} are missing.
+\code{error} are missing. With a continuous total and at least one
+positive share, the averaged SD density at zero is also missing.
 }
 \description{
 Computes the prior density and probabilities of the quantities that a budget
@@ -61,9 +65,16 @@ deviation is \code{scale} times \eqn{\sqrt{v}}. A coefficient is
 \code{scale} times \eqn{\sqrt{v} u}, where \eqn{u} is one coordinate of a
 uniform direction in \code{dimension} dimensions (\code{"exact"}), or a
 Normal or Laplace variable with unit variance. A term's share of a
-symmetric Dirichlet allocation is a Beta law.
+Dirichlet allocation with several terms has a Beta law. Its shapes
+are the term's concentration and the sum of all other concentrations.
 
-The density of a coefficient at zero can be zero or infinite. It is zero for
+For \code{quantity = "r2"} the two functions use different inputs.
+In \code{bt_r2_probability()}, \code{B} is the fraction of the open budget.
+The contribution is \code{B * r * S / (1 - r + r * S)}. In \code{bt_r2_average()},
+\code{share} is the fraction of the original budget. Omit \code{retained}
+for a fully retained budget.
+
+The density of a coefficient at zero can be zero, finite and positive, or infinite. It is zero for
 the only column of a term under the exact kernel when all shapes exceed 1/2.
 
 The integrals use nested double-exponential rules, refined until two rules

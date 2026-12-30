@@ -69,7 +69,7 @@
 #' @param y One finite response per observation.
 #' @param weights Optional positive precision weights. The residual variance of
 #'   an observation is `sd^2 / weights`.
-#' @param offset Optional fixed part of the mean.
+#' @param offset Optional finite offset per observation. The default is zero.
 #' @param random A named list with one entry per random term: the design
 #'   `Z` (observations by random coefficients) and the consecutive
 #'   `group` number of each observation. Instead of `group`, a matrix
@@ -84,7 +84,9 @@
 #'   column.
 #' @param sd One positive residual SD per draw.
 #' @param loadings A matrix with one row per draw and one column per loading, by
-#'   term and in column order of each lower triangle.
+#'   term and in column order of each lower triangle including its diagonal.
+#'   Columns are positional, as for `coefficients`. Use `NULL` only for
+#'   a log likelihood without random terms.
 #' @param seed An optional seed that leaves the random numbers of the session
 #'   unchanged.
 #'
@@ -113,10 +115,14 @@
 #' `bt_gaussian_effects()` draws the innovations \eqn{z} from their exact
 #' conditional distribution, which completes the joint posterior sample.
 #'
-#' @returns `bt_gaussian()` returns a record with the number of operations of one
+#' @returns `bt_gaussian()` returns a locked `bt_gaussian` record with the number of operations of one
 #' evaluation in `work`. `bt_gaussian_loglik()` returns the normalized
 #' log likelihood per draw. `bt_gaussian_effects()` returns a matrix with one
-#' row per draw and the columns `term[group,coefficient]`. A model above
+#' row per draw and the columns `term[group,coefficient]`, with group
+#' varying fastest. These are standard normal innovations drawn conditionally.
+#' Apply the loading matrix and residual SD to obtain group coefficients
+#' in response units. With `members` also apply the membership weights
+#' for each observation. A model above
 #' `max_work` raises a `bt_gaussian_work_error`.
 #'
 #' @seealso \code{\link{bt_latent_gaussian}} for binomial, count and Student-t
@@ -192,8 +198,10 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 #'   `"poisson"` and `"negbinomial"` for counts with the mean
 #'   \eqn{\exp(\eta)}{exp(eta)}, and `"student"` for responses with
 #'   Student-t errors around \eqn{\eta}{eta}.
-#' @param trials The number of trials of each binomial observation, one by
-#'   default.
+#' @param trials One positive integer per binomial observation, one by
+#'   default. Successes must lie between zero and the trial count. All
+#'   counts and trial numbers must be integers below one billion. Omit
+#'   `trials` for the other families.
 #' @param offset Optional fixed part of the linear predictor.
 #' @param random A named list with one entry per random term: the design
 #'   `Z` (observations by random coefficients) and the consecutive
@@ -208,7 +216,9 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 #' its observations:
 #' \itemize{
 #' \item logit and negative binomial with a small shape: one Polya-Gamma variable (Polson, Scott and
-#' Windle, 2013). Shapes up to four use exact draws for every whole unit. Larger
+#' Windle, 2013). The Polya-Gamma shape is the trial count for logit and
+#' the observed count plus the negative binomial shape otherwise.
+#' Shapes up to four use exact draws for every whole unit. Larger
 #' shapes use a sum of Gamma variables with the mean and variance of the exact
 #' distribution, or an inverse Gaussian variable for large linear predictors.
 #' The skewness of the sum, and of a fraction of a unit, is within
@@ -219,15 +229,18 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 #' 100 trials with the same outcome.
 #' \item Poisson: the times of two arrivals of a Poisson process, whose logarithms
 #' have a normal mixture as their error (Fruehwirth-Schnatter et al., 2009). The
-#' mixture is the only approximation. It changes the expected score of an
+#' mixture approximates the distribution of the log arrival times.
+#' For a single process it changes the expected score of an
 #' observation by less than \eqn{3 \times 10^{-4}}{3e-4} of its standard deviation, for a
-#' process whose number of arrivals is close to its mean. The sampler therefore uses that
-#' \eqn{\exp(y\eta - e^\eta)}{exp(y eta - exp(eta))} is the likelihood of any other
+#' process whose number of arrivals is close to its mean. A row can use
+#' several processes. The score error in SD units then grows with the
+#' square root of their number. The sampler uses the identity that
+#' \eqn{\exp(y\eta - e^\eta)}{exp(y eta - exp(eta))} is proportional to the likelihood of any other
 #' count \eqn{c} times \eqn{\exp((y - c)\eta)}{exp((y - c) eta)}, and chooses
 #' \eqn{c} close to the mean of the observation, also when the model fits the
 #' count \eqn{y} badly. The choice follows the chain during adaptation and
 #' only extends to new values later.
-#' \item negative binomial with a shape above four times the count: a Poisson count
+#' \item negative binomial with shape greater than `4 * max(y, 1)` for that row uses a Poisson count
 #' given its Gamma distributed rate.
 #' \item Student-t: the precision of the observation.
 #' }
@@ -265,7 +278,7 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 #' also updated without latent variables, which helps when predictors
 #' separate the outcomes.
 #'
-#' @returns A record with the number of operations of one evaluation in `work`. A
+#' @returns A locked `bt_latent_gaussian` record with the number of operations of one evaluation in `work`. A
 #' model above `max_work` raises a `bt_gaussian_work_error`.
 #'
 #' @references
@@ -479,30 +492,34 @@ bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NUL
 #'
 #' Estimate the posterior density of the shape of a negative binomial or Student-t
 #' likelihood at given points. The density given the linear predictor and the scale is
-#' computed in every draw and averaged, so that the estimate remains accurate where the
-#' posterior has few draws or a heavy tail.
+#' computed for each selected draw and averaged with equal weights.
+#' This allows evaluation in a sparsely sampled tail. Inspect the Monte Carlo
+#' error and quadrature change there.
 #'
 #' @param likelihood A [bt_latent_gaussian()] record of the data.
 #' @param linear The linear predictor with any offset and group effects: one row per
 #'   observation and one column per draw.
-#' @param shape The posterior draws of the shape. They place the quadrature nodes.
-#' @param prior The [prior()] law of the shape.
+#' @param shape Positive, finite, varying posterior draws of the shape, one per
+#'   column of `linear`. All draws place the quadrature nodes before thinning.
+#' @param prior A proper continuous [prior()] law on positive shapes.
 #' @param at Positive points at which to evaluate the density.
 #' @param sd The scale of Student-t errors, one value or one per draw.
 #' @param chain The chain of each draw, for the Monte Carlo error. By default, all draws are from one chain.
-#' @param max_draws The largest number of draws to use. More draws are thinned evenly.
+#' @param max_draws Maximum number of draws to average, an integer of at least two.
+#'   More draws are thinned evenly in input order.
 #'
 #' @details
 #' Given the linear predictor and the scale, the density of the shape is proportional to
 #' its prior times the likelihood. Gauss-Legendre rules on the log scale, between
 #' quantiles of the draws and representable quantiles of the prior, integrate this product. Beyond them the
-#' likelihood is taken as constant, which holds for large shapes, where the likelihood
+#' likelihood is approximated by its endpoint values. At large shapes it
 #' approaches its Poisson or normal limit.
 #'
 #' @returns A list with the points `at`, the densities `values`, their `ratio` to
 #' the prior density, the relative Monte Carlo error `relative_mcse`, the largest
 #' contribution of one draw `max_weight_share`, the relative change with half of the
-#' quadrature nodes `quadrature_relative_change` and the number of `draws`.
+#' quadrature nodes `quadrature_relative_change` (six instead of twelve
+#' per panel) and the number of `draws` used in the average.
 #'
 #' @seealso [bt_gaussian_ordinate()] for regression coefficients.
 #'
@@ -609,10 +626,12 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
 #'   random terms are not used.
 #' @param linear The linear predictor without the effects to integrate, and with any
 #'   offset: one row per observation and one column per draw.
-#' @param group The consecutive group number of each observation.
+#' @param group The consecutive group number of each observation, starting at one.
 #' @param random A list with one entry per random term of these groups: the design
 #'   `Z` (observations by effects) and `loadings`, an array of draws by effects
 #'   by effects with a factor \eqn{L} of the covariance matrix \eqn{LL'} of the effects.
+#'   Supply these factors on the linear predictor scale, including any
+#'   Student t scale multiplier. Separate entries use independent innovations.
 #' @param sd The scale of Student-t errors, one value or one per draw.
 #' @param shape The shape of a negative binomial or Student-t likelihood, one value or
 #'   one per draw.
@@ -630,8 +649,9 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
 #'
 #' @returns A list with `values`, a matrix of log-likelihoods with one row per group and one
 #' column per draw, and `quadrature_change`, the largest change of a value when up to
-#' 50 of the draws use a rule with more than twice as many nodes per dimension. Half of
-#' these draws have the largest effects. The change describes the refinement of the rule
+#' 50 of the draws use a rule with twice the nodes plus one per dimension.
+#' The check combines up to 25 evenly spaced draws and up to 25 with the
+#' largest summed squared loadings weighted by column mean squares. The change describes the refinement of the rule
 #' and is no bound of its error, which is larger for several effects with large SDs.
 #'
 #' @references

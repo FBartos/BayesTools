@@ -10,7 +10,8 @@ bt_r2_orbit(model, r2, amounts, gates = rep(NA_character_, length(amounts)))
 \item{model}{A model compiled by \code{\link{bt_model}}.}
 
 \item{r2}{Prior ID of the full R-squared coordinate with an untruncated
-beta prior.}
+beta prior. Both shapes must be at least one half because a
+smaller shape uses a logit node instead of a direct beta site.}
 
 \item{amounts}{Character vector of at least two distinct prior IDs, each
 with an independent, untruncated gamma prior of rate one. These coordinates
