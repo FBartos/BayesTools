@@ -98,14 +98,12 @@ public:
   bool checkParameterFixed(std::vector<bool> const& mask) const override { return mask[1]; }
   bool checkParameterLength(const Lengths& len) const override { return len[0] > 0 && len[1] == len[0]*len[0]; }
   unsigned long length(const Lengths& len, const Args&) const override { return len[0]; }
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Normal coordinates of an active g prior
   //'
   //' Maps the open coordinates of a structured regression prior through `btgram`.
   //'
-  //' @name Gram::evaluate
   //' @section Model and estimand of the active prior:
   //' For the selected columns \eqn{S}, `man/structured-laws.Rd` uses
   //' \eqn{G=X^\top X/n} from centered predictors. Before the common scale
@@ -262,15 +260,13 @@ public:
     for (auto& own : memories_) own.finish();
   }
   bool checkAdaptation() const override { return true; }
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Update of the latent rows and their shape
   //'
   //' Advances one chain for `bt_latent_gaussian()` when its row variables
   //' have their own sampler.
   //'
-  //' @name LatentSampler::update
   //' @section Model and estimand of the latent update:
   //' Condition on the regression parameters, loadings and scale \eqn{s}.
   //' As in `man/bt_latent_gaussian.Rd`, innovations \eqn{z\sim N(0,I)}
@@ -286,17 +282,18 @@ public:
   //' apply to this target.
   //'
   //' @section Derivation:
-  //' 1. `draw_effects()` restores `effects` from the full conditional
-  //'    given the old `plan`, as in `bt_gaussian_effects()`. This restores
-  //'    the joint law of \eqn{(z,v,\lambda)}. `linear_predictor()` forms `eta`.
+  //' 1. `draw_effects()` samples `effects` given the old `plan` using the
+  //'    score in `bt_latent_gaussian()`. This restores the joint law of
+  //'    \eqn{(z,v,\lambda)}. `linear_predictor()` forms `eta`.
   //' 2. Discard the old rows. Integrating out \eqn{\lambda} leaves
   //'    \eqn{\pi(v)\prod_i f_i(y_i\mid\eta_i,a(v),s)} at fixed \eqn{z}.
   //'    `step_` makes a slice update with this invariant density. For a
   //'    coordinate with nonnegative lower support set \eqn{v=e^t}, so the
   //'    log target in \eqn{t} is
   //'    \deqn{\log\pi(e^t)+t+\sum_i\log f_i(y_i\mid\eta_i,a(e^t),s).}
-  //'    The Jacobian concerns the prior coordinate. The shape itself is
-  //'    evaluated deterministically from that coordinate.
+  //'    For a negative lower bound use \eqn{v=t} with no log Jacobian.
+  //'    Reject coordinates outside the open support or giving nonpositive
+  //'    or nonfinite \eqn{a(v)}. Skip this step for fixed or absent shape.
   //' 3. `law_.draw` regenerates the latent variables given `eta` and the
   //'    updated shape. Multiplying the marginal by this conditional restores
   //'    the joint density for exact row draws. `view_` retains the weights,
@@ -312,8 +309,8 @@ public:
   //' None recorded
   //'
   //' @section Checks:
-  //' * Exact: `maths/checks/gaussian-scores.wl`
-  //' * Numerical: `tests/testthat/test-latent-sampler.R`
+  //' * Row and panel identities in `maths/checks/gaussian-scores.wl`
+  //' * Posterior comparisons in `tests/testthat/test-latent-sampler.R`
   //'
   //' @param chain Index of the chain.
   //' @param rng Random generator for that chain.
@@ -380,14 +377,12 @@ public:
     const double kernel = z > 0. ? -b*z - (a + b)*std::log1p(std::exp(-z)) : a*z - (a + b)*std::log1p(std::exp(z));
     return kernel + std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b);
   }
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Draw on the logit scale of a beta law
   //'
   //' Supplies `dbtbetalogit` draws for beta priors in `bt_regression()`.
   //'
-  //' @name BetaLogit::randomSample
   //' @section Model and estimand of the beta logit:
   //' For \eqn{p\sim\mathrm{Beta}(a,b)}, \eqn{a,b>0}, draw
   //' \eqn{z=\log[p/(1-p)]} in the coordinates of `man/bt_bridge.Rd`.
@@ -592,12 +587,9 @@ extern "C" SEXP bt_gaussian_values(SEXP plan_, SEXP beta, SEXP sd, SEXP loadings
 // conditional law. 'given' has these variables instead for rows that are
 // Gaussian: their precisions times sd^2, and below them those times the
 // response. 'shift' is X'W times an
-// offset of each draw of a Gaussian likelihood. Returns the mean, the SD and
-// the logarithm of the marginal likelihood, up to a term that is common to
-// all configurations. A flat prior has a density of one.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// offset of each draw of a Gaussian likelihood.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Conditional coefficient contrasts and configuration weights
 //'
 //' Computes the normal law and integrated likelihood used by
@@ -611,9 +603,10 @@ extern "C" SEXP bt_gaussian_values(SEXP plan_, SEXP beta, SEXP sd, SEXP loadings
 //' Use the Gaussian likelihood \eqn{L} with group innovations integrated out.
 //' As in `man/bt_gaussian_ordinate.Rd`, the targets are the conditional
 //' mean and SD of \eqn{v^\top\theta} under the normalized product and
-//' the relative log mass
-//' \deqn{\log\int L(y\mid\beta)\pi_c(u)\,du}
-//' up to common terms, before gate probabilities. For a contrast of products
+//' the native relative log mass before gate probabilities. With unit density
+//' on each of \eqn{d_c} free flat coordinates, the latter is
+//' \deqn{\log\int L(y\mid\beta)\pi_c(u)\,du-\tfrac{d_c}{2}\log(2\pi),}
+//' up to terms common to all configurations. For a contrast of products
 //' use \eqn{v_j=m_j w_j}, otherwise \eqn{v_j=w_j}. A single non-normal prior
 //' can be applied later to a normalized likelihood.
 //'
@@ -644,17 +637,18 @@ extern "C" SEXP bt_gaussian_values(SEXP plan_, SEXP beta, SEXP sd, SEXP loadings
 //'    of \eqn{\sqrt{2\pi}}. With \eqn{Q_+} restricted to proper directions,
 //'    `log_mass` minus `log_det` is
 //'    \deqn{f^\top d-\tfrac12 f^\top Pf+\tfrac12[\log|Q_+|-\mu^\top Q\mu+\|t\|^2]-\log|L|.}
-//'    A unit flat density would add \eqn{\log(2\pi)/2} per flat coordinate.
-//'    Common factors cancel across configurations. For a temporary flat
-//'    coordinate `.configuration_laws()` restores that factor with the
-//'    integral against its actual prior.
+//'    For a temporary flat coordinate `.configuration_laws()` restores
+//'    \eqn{\log(2\pi)/2} when integrating against its actual prior. With
+//'    a zero multiplier it supplies unit precision instead, the correction
+//'    cancels and the coordinate retains its prior.
 //'
 //' @section What must not change:
 //' * Compare configurations within the same draw. Keep the held likelihood
 //'   terms and both determinants. The gate prior enters in R.
 //' * Integrate in coordinate units. The multiplier acts on the likelihood
 //'   and optionally the contrast. It contributes no extra density factor.
-//' * A singular posterior is unavailable. A held contrast has SD zero.
+//' * A held contrast has SD zero. Unresolved joint prior or posterior
+//'   pivots give missing results. A nonfinite reduced constant raises an error.
 //'
 //' @section Decisions:
 //' None recorded
@@ -933,9 +927,9 @@ extern "C" SEXP bt_latent_draws(SEXP rows_, SEXP eta, SEXP sd, SEXP shape, SEXP 
   return out;
 }
 
-// Log likelihood of each row at its linear predictor without the terms that
-// do not depend on it, its derivative and minus its second derivative, and
-// the sum with the terms of the shape, for tests.
+// Test columns give the predictor-dependent log kernel, its derivative and
+// negative second derivative (both missing for Student rows), then the shape
+// profile repeated across rows (missing except for negative binomial and Student).
 // See `bt_latent_gaussian()` for the row laws and `bt_shape_ordinate()` for the shape profile.
 extern "C" SEXP bt_latent_values(SEXP rows_, SEXP eta, SEXP sd, SEXP shape) {
   if (TYPEOF(rows_) != REALSXP || TYPEOF(eta) != REALSXP) Rf_error("Invalid linear predictor.");
@@ -1056,7 +1050,8 @@ extern "C" SEXP bt_group_loglik(SEXP rows_, SEXP linear, SEXP Zs, SEXP loadings,
   return out;
 }
 
-// Rows: log weight - log SD, mean and precision of each component, for tests.
+// One column per component with log weight minus log SD, mean and precision.
+// Unused columns are missing. Zero selects the gap to the next arrival.
 // See `bt_latent_gaussian()` for the mixture used by the arrival times.
 extern "C" SEXP bt_log_gamma_mixture(SEXP nu) {
   SEXP out = PROTECT(Rf_allocMatrix(REALSXP, 3, bt::log_gamma::kMost));
