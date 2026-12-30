@@ -8,22 +8,42 @@
 
 .bt_format_ticks <- function(ticks) {
   if (!length(ticks)) return(character(0))
-  cleaned <- ifelse(abs(ticks) < 1e-12 * max(1, max(abs(ticks))), 0, ticks)
-  # Use tidy non-scientific formatting for ordinary numbers, clean format otherwise
-  vapply(cleaned, function(v) {
+  fin_raw <- ticks[is.finite(ticks)]
+  uniq_raw <- sort(unique(fin_raw))
+  min_gap <- if (length(uniq_raw) >= 2L) min(diff(uniq_raw)) else NA_real_
+  zero_tol <- if (is.finite(min_gap) && min_gap > 0) 1e-12 * min_gap else 1e-12 * max(1, max(abs(fin_raw), 0))
+  cleaned <- ifelse(abs(ticks) < zero_tol, 0, ticks)
+  fin <- cleaned[is.finite(cleaned)]
+  uniq_fin <- sort(unique(fin))
+  if (length(uniq_fin) >= 2L) min_gap <- min(diff(uniq_fin))
+
+  fmt_one <- function(v, dig) {
     if (!is.finite(v)) return(as.character(v))
     if (v == 0) return("0")
     if (abs(v) >= 1e-4 && abs(v) < 1e6) {
-      s <- formatC(v, digits = 10, format = "fg", flag = "#")
+      s <- formatC(v, digits = dig, format = "fg", flag = "#")
       s <- sub("0+$", "", s)
       s <- sub("\\.$", "", s)
       return(s)
     }
-    format(v, trim = TRUE, digits = 6)
-  }, character(1))
+    format(v, trim = TRUE, digits = dig)
+  }
+
+  for (dig in 5L:15L) {
+    out <- vapply(cleaned, fmt_one, character(1), dig = dig)
+    if (length(uniq_fin) < 2L) return(out)
+    out_u <- vapply(uniq_fin, fmt_one, character(1), dig = dig)
+    if (!anyDuplicated(out_u)) {
+      parsed <- suppressWarnings(as.numeric(out_u))
+      if (!anyNA(parsed) && max(abs(parsed - uniq_fin)) <= 0.01 * min_gap + 1e-15 * max(1, max(abs(uniq_fin)))) {
+        return(out)
+      }
+    }
+  }
+  vapply(cleaned, function(v) format(v, trim = TRUE, digits = 15L), character(1))
 }
 
-bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero = FALSE) {
+bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero = FALSE, enclose = TRUE) {
   if (!is.numeric(range) || length(range) != 2L || any(!is.finite(range))) {
     .bt_plot_error("Supply two finite numeric range endpoints to bt_pretty_axes().",
                    "BayesTools_plot_input")
@@ -35,14 +55,19 @@ bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero =
   if (!is.numeric(n) || length(n) != 1L || !is.finite(n) || n < 2) {
     .bt_plot_error("Supply target tick count n >= 2.", "BayesTools_plot_input")
   }
+  if (!is.logical(enclose) || length(enclose) != 1L || is.na(enclose)) {
+    .bt_plot_error("Supply TRUE or FALSE for 'enclose'.", "BayesTools_plot_input")
+  }
   lo <- min(range)
   hi <- max(range)
   if (isTRUE(include_zero)) {
     lo <- min(lo, 0)
     hi <- max(hi, 0)
   }
-  lo <- max(lo, support[1L])
-  hi <- min(hi, support[2L])
+  if (isTRUE(enclose)) {
+    lo <- max(lo, support[1L])
+    hi <- min(hi, support[2L])
+  }
   if (lo > hi) {
     tmp <- lo
     lo <- hi
@@ -52,21 +77,27 @@ bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero =
   # Handle degenerate zero-span ranges cleanly within support
   span <- hi - lo
   if (span <= 1e-12 * max(1, abs(lo), abs(hi))) {
-    if (is.finite(support[1L]) && is.finite(support[2L])) {
+    if (isTRUE(enclose) && is.finite(support[1L]) && is.finite(support[2L])) {
       lo <- support[1L]
       hi <- support[2L]
-    } else {
+    } else if (isTRUE(enclose)) {
       pad <- if (lo == 0) 1 else max(0.25 * abs(lo), 0.1)
       lo <- max(support[1L], lo - pad)
       hi <- min(support[2L], hi + pad)
       if (hi - lo <= 1e-12) {
         if (is.finite(support[1L])) hi <- lo + pad else lo <- hi - pad
       }
+    } else {
+      return(list(
+        ticks = as.numeric(lo),
+        limits = c(lo, hi),
+        labels = .bt_format_ticks(lo)
+      ))
     }
     span <- hi - lo
   }
 
-  # Search nice steps {1, 2, 2.5, 5} * 10^k for strict enclosure within support
+  # Search nice steps {1, 2, 2.5, 5} * 10^k
   raw_step <- span / max(1, n - 1)
   mag <- floor(log10(raw_step))
   bases <- c(1, 2, 2.5, 5)
@@ -76,6 +107,43 @@ bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero =
   best <- NULL
   best_score <- Inf
   tol_rel <- 1e-9
+
+  if (!isTRUE(enclose)) {
+    # Interior nice ticks strictly inside explicit [lo, hi], preserving exact limits
+    for (step in candidates) {
+      k_start <- ceiling((lo - tol_rel * step) / step)
+      k_end <- floor((hi + tol_rel * step) / step)
+      if (k_end < k_start || (k_end - k_start) > 50L) next
+      ticks <- seq(k_start, k_end) * step
+      ticks <- sort(unique(ifelse(abs(ticks) < 1e-12 * step, 0, ticks)))
+      ticks <- ticks[ticks >= lo - tol_rel * max(1, span) & ticks <= hi + tol_rel * max(1, span)]
+      m <- length(ticks)
+      if (m < 2L || m > 12L) next
+
+      cov <- (max(ticks) - min(ticks)) / max(span, 1e-12)
+      uncovered <- max(0, 1 - cov)
+      count_pen <- if (m >= 4L && m <= 7L) {
+        0.25 * abs(m - n)
+      } else if (m < 4L) {
+        1.5 * (4L - m) + 0.5
+      } else {
+        0.6 * (m - 7L) + 0.5
+      }
+      norm_step <- step / (10^floor(log10(step)))
+      base_pen <- if (abs(norm_step - 2.5) < 1e-6) 0.08 else 0
+      score <- count_pen + 4.0 * uncovered + base_pen
+      if (score < best_score) {
+        best_score <- score
+        best <- ticks
+      }
+    }
+    if (is.null(best)) best <- unique(c(lo, hi))
+    return(list(
+      ticks = as.numeric(best),
+      limits = c(lo, hi),
+      labels = .bt_format_ticks(best)
+    ))
+  }
 
   for (step in candidates) {
     t_lo <- floor((lo + tol_rel * step) / step) * step
@@ -207,15 +275,6 @@ bt_transform_support <- function(support, transform = "identity") {
                   if (hi >= 1) Inf else if (hi <= 0) -Inf else stats::qlogis(hi)),
       increasing = TRUE
     ),
-    sq = , power2 = {
-      if (lo >= 0) {
-        list(support = c(lo^2, hi^2), increasing = TRUE)
-      } else if (hi <= 0) {
-        list(support = c(hi^2, lo^2), increasing = FALSE)
-      } else {
-        list(support = c(0, max(lo^2, hi^2)), increasing = TRUE)
-      }
-    },
     sqrt = list(
       support = c(if (lo <= 0) 0 else sqrt(lo), if (hi <= 0) 0 else sqrt(hi)),
       increasing = TRUE
@@ -294,6 +353,185 @@ bt_transform_support <- function(support, transform = "identity") {
   res
 }
 
+# Inverse monotone transform x = g^{-1}(y) and |dx/dy| for target-scale density evaluation
+.bt_transform_inv <- function(y, transform = "identity") {
+  if (is.null(transform) || identical(tolower(as.character(transform)[1L]), "identity")) {
+    return(list(x = as.numeric(y), jac = rep(1, length(y)), name = "identity"))
+  }
+  key <- tolower(as.character(transform)[1L])
+  c_or <- pi / sqrt(3)
+  res <- switch(key,
+    exp = list(
+      x = ifelse(y > 0, log(y), NA_real_),
+      jac = ifelse(y > 0, 1 / y, NA_real_)
+    ),
+    log = {
+      ex <- exp(y)
+      list(x = ex, jac = ex)
+    },
+    tanh = , z_to_r = {
+      ok <- is.finite(y) & abs(y) < 1
+      d <- pmax(1 - y^2, .Machine$double.xmin)
+      list(x = ifelse(ok, atanh(ifelse(ok, y, 0)), NA_real_),
+           jac = ifelse(ok, 1 / d, NA_real_))
+    },
+    atanh = , r_to_z = {
+      th <- tanh(y)
+      list(x = th, jac = pmax(1 - th^2, 0))
+    },
+    d_to_r = {
+      ok <- is.finite(y) & abs(y) < 1
+      d <- pmax(1 - y^2, .Machine$double.xmin)
+      list(x = ifelse(ok, 2 * y / sqrt(d), NA_real_),
+           jac = ifelse(ok, 2 / (d^1.5), NA_real_))
+    },
+    r_to_d = {
+      q <- y^2 + 4
+      list(x = y / sqrt(q), jac = 4 / (q^1.5))
+    },
+    d_to_logor = list(x = y / c_or, jac = rep(1 / c_or, length(y))),
+    logor_to_d = list(x = y * c_or, jac = rep(c_or, length(y))),
+    d_to_or = list(
+      x = ifelse(y > 0, log(y) / c_or, NA_real_),
+      jac = ifelse(y > 0, 1 / (c_or * y), NA_real_)
+    ),
+    inv_logit = , plogis = {
+      ok <- is.finite(y) & y > 0 & y < 1
+      list(x = ifelse(ok, stats::qlogis(ifelse(ok, y, 0.5)), NA_real_),
+           jac = ifelse(ok, 1 / pmax(y * (1 - y), .Machine$double.xmin), NA_real_))
+    },
+    logit = , qlogis = {
+      p <- stats::plogis(y)
+      list(x = p, jac = p * (1 - p))
+    },
+    sqrt = list(
+      x = ifelse(y >= 0, y^2, NA_real_),
+      jac = ifelse(y >= 0, 2 * y, NA_real_)
+    ),
+    negate = list(x = -y, jac = rep(1, length(y))),
+    .bt_plot_error(paste0("Unsupported transform '", transform, "'."), "BayesTools_plot_input")
+  )
+  res$name <- key
+  res
+}
+
+# Clip polyline(s) strictly to x_limits = c(x_lo, x_hi) with exact boundary interpolation
+# so curves never extend into axis padding margins outside the floating axis ticks.
+.bt_clip_curve_x <- function(df, x_limits) {
+  if (is.null(df) || !nrow(df) || is.null(x_limits) || length(x_limits) != 2L ||
+      any(!is.finite(x_limits))) {
+    return(df)
+  }
+  x_lo <- min(x_limits)
+  x_hi <- max(x_limits)
+  if (x_hi <= x_lo) return(df)
+  tol_lo <- 1e-12 * max(1, abs(x_lo))
+  tol_hi <- 1e-12 * max(1, abs(x_hi))
+  has_grp <- "group" %in% names(df)
+  groups <- if (has_grp) unique(df$group) else "__all__"
+  extra_cols <- setdiff(names(df), c("x", "y", "group"))
+
+  clip_run <- function(xs, ys) {
+    n <- length(xs)
+    if (n == 0L) return(list(x = numeric(0), y = numeric(0)))
+    if (n == 1L) {
+      if (is.finite(xs[1L]) && xs[1L] >= x_lo - tol_lo && xs[1L] <= x_hi + tol_hi) {
+        return(list(x = min(max(xs[1L], x_lo), x_hi), y = ys[1L]))
+      }
+      return(list(x = numeric(0), y = numeric(0)))
+    }
+    out_x <- numeric(0)
+    out_y <- numeric(0)
+    need_sep <- FALSE
+    append_pt <- function(px, py) {
+      m <- length(out_x)
+      local_tol <- 1e-12 * max(1e-300, abs(px), if (m > 0L && is.finite(out_x[m])) abs(out_x[m]) else 0)
+      if (m > 0L && !is.na(out_x[m]) && abs(out_x[m] - px) <= local_tol &&
+          ((is.na(out_y[m]) && is.na(py)) ||
+           (is.finite(out_y[m]) && is.finite(py) && abs(out_y[m] - py) <= 1e-12 * max(1, abs(py))) ||
+           (is.infinite(out_y[m]) && is.infinite(py) && sign(out_y[m]) == sign(py)))) {
+        return()
+      }
+      out_x <<- c(out_x, px)
+      out_y <<- c(out_y, py)
+    }
+    interp_y <- function(y0, y1, t) {
+      if (t <= 0) return(y0)
+      if (t >= 1) return(y1)
+      if (is.finite(y0) && is.finite(y1)) return(y0 + t * (y1 - y0))
+      if (is.finite(y0)) y0 else y1
+    }
+    for (i in seq_len(n - 1L)) {
+      x0 <- xs[i]; x1 <- xs[i + 1L]
+      y0 <- ys[i]; y1 <- ys[i + 1L]
+      if (!is.finite(x0) || !is.finite(x1)) {
+        if (length(out_x) && !is.na(out_x[length(out_x)])) need_sep <- TRUE
+        next
+      }
+      if ((x0 < x_lo - tol_lo && x1 < x_lo - tol_lo) || (x0 > x_hi + tol_hi && x1 > x_hi + tol_hi)) {
+        if (length(out_x) && !is.na(out_x[length(out_x)])) need_sep <- TRUE
+        next
+      }
+      dx <- x1 - x0
+      local_dx_tol <- 1e-12 * max(1e-300, abs(x0), abs(x1))
+      if (abs(dx) <= local_dx_tol) {
+        if (x0 >= x_lo - tol_lo && x0 <= x_hi + tol_hi) {
+          xc <- min(max(x0, x_lo), x_hi)
+          if (need_sep) { out_x <- c(out_x, NA_real_); out_y <- c(out_y, NA_real_); need_sep <- FALSE }
+          append_pt(xc, y0)
+          append_pt(xc, y1)
+        }
+        next
+      }
+      t_a <- (x_lo - x0) / dx
+      t_b <- (x_hi - x0) / dx
+      t0 <- max(0, min(t_a, t_b))
+      t1 <- min(1, max(t_a, t_b))
+      if (t0 > t1 + 1e-12) {
+        if (length(out_x) && !is.na(out_x[length(out_x)])) need_sep <- TRUE
+        next
+      }
+      t0 <- min(max(t0, 0), 1)
+      t1 <- min(max(t1, 0), 1)
+      xa <- min(max(x0 + t0 * dx, x_lo), x_hi)
+      xb <- min(max(x0 + t1 * dx, x_lo), x_hi)
+      ya <- interp_y(y0, y1, t0)
+      yb <- interp_y(y0, y1, t1)
+      if (need_sep) { out_x <- c(out_x, NA_real_); out_y <- c(out_y, NA_real_); need_sep <- FALSE }
+      append_pt(xa, ya)
+      append_pt(xb, yb)
+      if (t1 < 1 - 1e-12) need_sep <- TRUE
+    }
+    list(x = out_x, y = out_y)
+  }
+
+  parts <- lapply(groups, function(g) {
+    sub <- if (has_grp) df[df$group == g, , drop = FALSE] else df
+    na_pos <- which(is.na(sub$x) | is.na(sub$y))
+    starts <- c(1L, na_pos + 1L)
+    ends <- c(na_pos - 1L, nrow(sub))
+    gx <- numeric(0); gy <- numeric(0)
+    for (k in seq_along(starts)) {
+      if (starts[k] > ends[k]) next
+      idx <- seq.int(starts[k], ends[k])
+      cr <- clip_run(as.numeric(sub$x[idx]), as.numeric(sub$y[idx]))
+      if (!length(cr$x)) next
+      if (length(gx)) { gx <- c(gx, NA_real_); gy <- c(gy, NA_real_) }
+      gx <- c(gx, cr$x); gy <- c(gy, cr$y)
+    }
+    if (!length(gx)) return(NULL)
+    res <- data.frame(x = gx, y = gy, stringsAsFactors = FALSE)
+    if (has_grp) res$group <- g
+    for (col_nm in extra_cols) res[[col_nm]] <- sub[[col_nm]][1L]
+    res[names(df)]
+  })
+  parts <- Filter(Negate(is.null), parts)
+  if (!length(parts)) return(df[0L, , drop = FALSE])
+  out <- do.call(rbind, parts)
+  rownames(out) <- NULL
+  out
+}
+
 # Estimate quantiles directly from an evaluated density curve via trapezoidal CDF
 .bt_curve_quantiles <- function(df, probs) {
   if (is.null(df) || !nrow(df) || !"x" %in% names(df) || !"y" %in% names(df)) return(NULL)
@@ -343,25 +581,30 @@ bt_transform_support <- function(support, transform = "identity") {
 }
 
 .bt_half_iqr_window <- function(q5, support = c(-Inf, Inf), tail_iqr = 4) {
-  # q5 = c(q_lo, q25, q50, q75, q_hi)
-  q_lo <- q5[1L]
+  # q5 = c(q_lo, q25, q50, q75, q_hi); outer quantiles may be nonfinite when
+  # transformed extreme tails overflow while central quartiles remain finite.
+  q_lo <- if (is.na(q5[1L])) -Inf else q5[1L]
   q25 <- q5[2L]
   q50 <- q5[3L]
   q75 <- q5[4L]
-  q_hi <- q5[5L]
+  q_hi <- if (is.na(q5[5L])) Inf else q5[5L]
 
   # Handle zero one-sided half-IQR explicitly (ties / boundary concentration)
   left_iqr <- q50 - q25
   right_iqr <- q75 - q50
   lo <- if (is.finite(left_iqr) && left_iqr > 0 && is.finite(tail_iqr)) {
     max(q_lo, q50 - tail_iqr * left_iqr)
-  } else {
+  } else if (is.finite(q_lo)) {
     q_lo
+  } else {
+    q25
   }
   hi <- if (is.finite(right_iqr) && right_iqr > 0 && is.finite(tail_iqr)) {
     min(q_hi, q50 + tail_iqr * right_iqr)
-  } else {
+  } else if (is.finite(q_hi)) {
     q_hi
+  } else {
+    q75
   }
   lo <- max(support[1L], lo)
   hi <- min(support[2L], hi)
@@ -529,7 +772,8 @@ bt_law_range <- function(law, coverage = 0.999, tail_iqr = 4) {
 
 bt_resolve_ycap <- function(curves, poles = NULL, max_width_frac = 0.02,
                             max_excess_mass = 0.01, tower_ratio = 10,
-                            pole_headroom = 1.25, y_cap = "auto", x_limits = NULL) {
+                            pole_headroom = 1.25, y_cap = "auto", x_limits = NULL,
+                            central_x = NULL) {
   no_cap <- function(raw_ymax = NA_real_) {
     list(capped = FALSE, cap_height = NULL, reason = NULL,
          raw_ymax = raw_ymax, omitted_mass = 0, affected_groups = character(0))
@@ -588,13 +832,27 @@ bt_resolve_ycap <- function(curves, poles = NULL, max_width_frac = 0.02,
           g_poles <- if ("group" %in% names(active_poles)) {
             active_poles[is.na(active_poles$group) | active_poles$group == g, , drop = FALSE]
           } else active_poles
+          c_rng <- if (!is.null(central_x) && g %in% names(central_x)) central_x[[g]] else NULL
+          if (is.null(c_rng) || length(c_rng) != 2L || any(!is.finite(c_rng))) {
+            c_rng <- tryCatch(.bt_curve_quantiles(sub, c(0.25, 0.75)), error = function(e) NULL)
+          }
           in_pole <- rep(FALSE, nrow(sub))
           for (k in seq_len(nrow(g_poles))) {
             px <- g_poles$x[k]
             ps <- g_poles$side[k]
-            if (ps == "right") in_pole <- in_pole | (sub$x >= px & sub$x <= px + side_w)
-            else if (ps == "left") in_pole <- in_pole | (sub$x <= px & sub$x >= px - side_w)
-            else in_pole <- in_pole | (abs(sub$x - px) <= side_w)
+            sw_k <- side_w
+            if (!is.null(c_rng) && length(c_rng) == 2L && all(is.finite(c_rng))) {
+              if (ps == "right" && px < c_rng[1L]) {
+                sw_k <- min(sw_k, 0.5 * (c_rng[1L] - px))
+              } else if (ps == "left" && px > c_rng[2L]) {
+                sw_k <- min(sw_k, 0.5 * (px - c_rng[2L]))
+              } else if (ps == "both" && (px < c_rng[1L] || px > c_rng[2L])) {
+                sw_k <- min(sw_k, 0.5 * min(abs(px - c_rng[1L]), abs(px - c_rng[2L])))
+              }
+            }
+            if (ps == "right") in_pole <- in_pole | (sub$x >= px & sub$x <= px + sw_k)
+            else if (ps == "left") in_pole <- in_pole | (sub$x <= px & sub$x >= px - sw_k)
+            else in_pole <- in_pole | (abs(sub$x - px) <= sw_k)
           }
           outside <- sub$y[!in_pole]
           if (length(outside)) {
@@ -671,7 +929,7 @@ bt_resolve_ycap <- function(curves, poles = NULL, max_width_frac = 0.02,
 # Pre-split curve segments for Cue 4 (local dotted fade on top ~12% of rising
 # and falling exits into the clipping ceiling). Uncapped peaks below cap_height
 # remain completely solid; clipped peaks split cleanly without a flat plateau.
-bt_clip_cue4 <- function(curves, cap_height, fade_frac = 0.12) {
+bt_clip_cue4 <- function(curves, cap_height, fade_frac = 0.12, y_floor = 0) {
   if (is.null(curves) || !nrow(curves)) {
     return(data.frame(x = numeric(0), y = numeric(0), group = character(0),
                       segment_id = integer(0), cue = character(0), stringsAsFactors = FALSE))
@@ -683,7 +941,12 @@ bt_clip_cue4 <- function(curves, cap_height, fade_frac = 0.12) {
     return(out)
   }
 
-  y_fade <- cap_height * (1 - fade_frac)
+  y_lo <- if (is.numeric(y_floor) && length(y_floor) == 1L && is.finite(y_floor) && y_floor < cap_height) {
+    y_floor
+  } else {
+    0
+  }
+  y_fade <- cap_height - fade_frac * (cap_height - y_lo)
   segs <- list()
   seg_counter <- 0L
   emit_seg <- function(xs, ys, grp, cue) {
@@ -789,4 +1052,8 @@ bt_clip_cue4 <- function(curves, cap_height, fade_frac = 0.12) {
   out <- do.call(rbind, segs)
   rownames(out) <- NULL
   out
+}
+
+bt_clip_curve_x <- function(curves, x_limits) {
+  .bt_clip_curve_x(curves, x_limits)
 }

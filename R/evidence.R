@@ -130,15 +130,62 @@ bayes_factor.numeric <- bf.bt_bridge_result
   out
 }
 
-bt_format_bf <- function(values, digits = 3L, scientific = TRUE, log = FALSE,
-                         bound = NULL, na = "-", big.mark = "",
-                         decimal.mark = getOption("OutDec")) {
-  if (!is.numeric(values)) .bridge_error("Supply numeric Bayes factor values.")
-  if (!is.numeric(digits) || length(digits) != 1L || !is.finite(digits) ||
-      digits != floor(digits) || digits < 0 || digits > 50) {
-    .bridge_error("Supply an integer digits count between 0 and 50.")
+.bt_bf_round_dir <- function(x, d, dir = c("round", "floor", "ceil")) {
+  dir <- match.arg(dir)
+  if (dir == "round") {
+    return(if (abs(x) < 1e15) round(x, d) else x)
   }
-  digits <- as.integer(digits)
+  scale <- 10^d
+  y <- x * scale
+  if (!is.finite(y) || abs(y) >= 1e15) return(x)
+  # Guard against pure IEEE-754 ULP jitter (e.g. exp(log(14000)) = 13999.999999999998)
+  # without ever snapping genuine nearby endpoints (e.g. 14999.9).
+  eps <- 1e-12 * max(1, abs(y))
+  if (dir == "floor") {
+    floor(y + eps) / scale
+  } else {
+    ceiling(y - eps) / scale
+  }
+}
+
+.bt_bf_tier <- function(m_val, scientific = TRUE) {
+  if (scientific && m_val >= 1e5) return("sci")
+  if (m_val >= 1000) return(0L)
+  if (m_val >= 100)  return(1L)
+  if (m_val >= 10)   return(2L)
+  3L
+}
+
+.bt_bf_format_sci <- function(log10_m, digits, dir, decimal.mark) {
+  expo <- floor(log10_m + 1e-15)
+  mant_raw <- 10^(log10_m - expo)
+  mant <- .bt_bf_round_dir(mant_raw, digits, dir)
+  if (mant >= 10 - 1e-12 * 10^(-digits)) {
+    expo <- expo + 1
+    mant <- .bt_bf_round_dir(10^(log10_m - expo), digits, dir)
+    if (mant < 1) mant <- 1
+  }
+  if (mant < 1 && dir == "floor") {
+    expo <- expo - 1
+    mant <- .bt_bf_round_dir(10^(log10_m - expo), digits, dir)
+  }
+  s_mant <- formatC(mant, format = "f", digits = digits, decimal.mark = decimal.mark)
+  paste0(s_mant, " x 10^", as.integer(expo))
+}
+
+bt_format_bf <- function(values, digits = NULL, scientific = TRUE, log = FALSE,
+                         bound = NULL, na = "-", big.mark = "",
+                         decimal.mark = getOption("OutDec"),
+                         bound_provenance = NULL) {
+  if (!is.numeric(values)) .bridge_error("Supply numeric Bayes factor values.")
+  adaptive <- is.null(digits)
+  if (!adaptive) {
+    if (!is.numeric(digits) || length(digits) != 1L || !is.finite(digits) ||
+        digits != floor(digits) || digits < 0 || digits > 50) {
+      .bridge_error("Supply NULL or an integer digits count between 0 and 50.")
+    }
+    digits <- as.integer(digits)
+  }
   if (!(isTRUE(scientific) || isFALSE(scientific))) .bridge_error("Supply TRUE or FALSE for scientific.")
   if (!(isTRUE(log) || isFALSE(log))) .bridge_error("Supply TRUE or FALSE for log.")
   if (!is.character(na) || length(na) != 1L || is.na(na)) .bridge_error("Supply one character string for na.")
@@ -148,36 +195,130 @@ bt_format_bf <- function(values, digits = 3L, scientific = TRUE, log = FALSE,
   if (!is.character(decimal.mark) || length(decimal.mark) != 1L || is.na(decimal.mark) || !nzchar(decimal.mark)) {
     .bridge_error("Supply one nonempty character string for decimal.mark.")
   }
-  if (!is.null(bound) && (!is.character(bound) || length(bound) != length(values))) {
-    .bridge_error("Supply one bound operator per value.")
+  if (!is.null(bound)) {
+    if (!is.character(bound) || length(bound) != length(values)) {
+      .bridge_error("Supply one bound operator per value.")
+    }
+    bad_op <- !is.na(bound) & !bound %in% c("", "<", ">")
+    if (any(bad_op)) .bridge_error("Bound operators must be NA, '', '<', or '>'.")
+  }
+  if (!is.null(bound_provenance)) {
+    if (!is.data.frame(bound_provenance) || !all(c("num", "den") %in% names(bound_provenance)) ||
+        nrow(bound_provenance) != length(values)) {
+      .bridge_error("Supply a data frame with numeric 'num' and 'den' columns aligned to 'values'.")
+    }
   }
   if (!length(values)) return(character())
+  if (!log && any(is.finite(values) & values < 0)) {
+    .bridge_error("Linear Bayes factors must be nonnegative.")
+  }
+
+  fmt_fixed <- function(x, d) {
+    if (x == 0) x <- 0
+    formatC(x, format = "f", digits = d, big.mark = big.mark, decimal.mark = decimal.mark)
+  }
+
   vapply(seq_along(values), function(i) {
     v <- values[[i]]
     if (is.na(v)) return(na)
     op <- if (!is.null(bound) && !is.na(bound[[i]])) unname(bound[[i]]) else ""
     if (!is.finite(v)) return(paste0(op, as.character(v)))
-    av <- abs(v)
-    av_r <- if (av < 1e15) round(av, digits) else av
-    use_sci <- scientific && ((av >= 1e5 || av_r >= 1e5) || (!log && av > 0 && av < 1e-3))
-    if (use_sci) {
-      parts <- strsplit(sprintf("%.*e", digits, av), "e", fixed = TRUE)[[1L]]
-      mant <- if (!identical(decimal.mark, ".")) sub(".", decimal.mark, parts[1L], fixed = TRUE) else parts[1L]
-      sign_str <- if (v < 0) "-" else ""
-      return(paste0(op, sign_str, mant, " x 10^", as.integer(parts[2L])))
+
+    # Optional exact rational provenance (v = num / den) overrides double jitter
+    has_prov <- !is.null(bound_provenance) &&
+      is.finite(bound_provenance$num[[i]]) && is.finite(bound_provenance$den[[i]]) &&
+      bound_provenance$num[[i]] > 0 && bound_provenance$den[[i]] > 0
+    p_num <- if (has_prov) as.numeric(bound_provenance$num[[i]]) else NA_real_
+    p_den <- if (has_prov) as.numeric(bound_provenance$den[[i]]) else NA_real_
+
+    # Log scale: always signed fixed-decimal (default 3 decimals), no reciprocal/scientific, outward bounds
+    if (log) {
+      d_log <- if (adaptive) 3L else digits
+      dir_log <- if (op == ">") "floor" else if (op == "<") "ceil" else "round"
+      vr <- .bt_bf_round_dir(v, d_log, dir_log)
+      return(paste0(op, fmt_fixed(vr, d_log)))
     }
-    vr <- if (av < 1e15) round(v, digits) else v
-    if (!log && v > 0 && identical(op, "<") && vr == 0) {
-      step <- 10^(-digits)
-      vr <- ceiling(v / step) * step
+
+    # Exact zero on linear scale
+    if (v == 0) {
+      return(paste0(op, if (adaptive) "0" else fmt_fixed(0, digits)))
     }
-    if (vr == 0) vr <- 0
-    paste0(op, formatC(vr, format = "f", digits = digits,
-                       big.mark = big.mark, decimal.mark = decimal.mark))
+
+    # Linear scale: values in (0, 1) print as reciprocal 1/<denom> using the same magnitude tiers
+    use_recip <- if (has_prov) (p_num < p_den) else (v < 1)
+
+    # Magnitude m >= 1 (direct BF >= 1, or reciprocal denominator 1/BF > 1)
+    dir_m <- if (!use_recip) {
+      if (op == ">") "floor" else if (op == "<") "ceil" else "round"
+    } else {
+      if (op == ">") "ceil" else if (op == "<") "floor" else "round"
+    }
+    log10_m <- if (has_prov) {
+      if (use_recip) log10(p_den) - log10(p_num) else log10(p_num) - log10(p_den)
+    } else {
+      if (use_recip) -log10(v) else log10(v)
+    }
+    m <- if (log10_m > 307) Inf else if (has_prov) {
+      if (use_recip) p_den / p_num else p_num / p_den
+    } else {
+      if (use_recip) 1 / v else v
+    }
+
+    # Overflowing reciprocal (subnormal positive input) -> scientific directly via log10_m
+    if (!is.finite(m)) {
+      d_sci <- if (adaptive) 3L else digits
+      s_sci <- .bt_bf_format_sci(log10_m, d_sci, dir_m, decimal.mark)
+      return(if (use_recip) paste0(op, "1/(", s_sci, ")") else paste0(op, s_sci))
+    }
+
+    if (!adaptive) {
+      # Explicit fixed precision override
+      mr_check <- .bt_bf_round_dir(m, digits, dir_m)
+      if (scientific && (m >= 1e5 || mr_check >= 1e5)) {
+        s_sci <- .bt_bf_format_sci(log10_m, digits, dir_m, decimal.mark)
+        return(if (use_recip) paste0(op, "1/(", s_sci, ")") else paste0(op, s_sci))
+      }
+      mr <- mr_check
+      if (has_prov && op != "") {
+        step <- 10^(-digits)
+        r_num <- if (use_recip) p_den else p_num
+        r_den <- if (use_recip) p_num else p_den
+        if (dir_m == "floor" && mr * r_den > r_num) mr <- mr - step
+        if (dir_m == "ceil"  && mr * r_den < r_num) mr <- mr + step
+      }
+      s <- fmt_fixed(mr, digits)
+      return(if (use_recip && mr > 1) paste0(op, "1/", s) else paste0(op, s))
+    }
+
+    # Adaptive magnitude tiers with promotion across tier edges
+    m_tier <- m
+    for (iter in seq_len(6L)) {
+      tier <- .bt_bf_tier(m_tier, scientific = scientific)
+      if (identical(tier, "sci")) {
+        s_sci <- .bt_bf_format_sci(log10_m, 3L, dir_m, decimal.mark)
+        return(if (use_recip) paste0(op, "1/(", s_sci, ")") else paste0(op, s_sci))
+      }
+      mr <- .bt_bf_round_dir(m, tier, dir_m)
+      if (has_prov && op != "") {
+        step <- 10^(-tier)
+        r_num <- if (use_recip) p_den else p_num
+        r_den <- if (use_recip) p_num else p_den
+        if (dir_m == "floor" && mr * r_den > r_num) mr <- mr - step
+        if (dir_m == "ceil"  && mr * r_den < r_num) mr <- mr + step
+      }
+      next_tier <- .bt_bf_tier(mr, scientific = scientific)
+      if (identical(next_tier, tier)) {
+        s <- fmt_fixed(mr, tier)
+        return(if (use_recip && mr > 1) paste0(op, "1/", s) else paste0(op, s))
+      }
+      m_tier <- mr
+    }
+    s_sci <- .bt_bf_format_sci(log10_m, 3L, dir_m, decimal.mark)
+    if (use_recip) paste0(op, "1/(", s_sci, ")") else paste0(op, s_sci)
   }, "")
 }
 
-print.bt_bf <- function(x, digits = 3L, scientific = TRUE, ...) {
+print.bt_bf <- function(x, digits = NULL, scientific = TRUE, ...) {
   dots <- .bt_bf_print_dots(list(...))
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
   big_mark <- if (is.null(dots$big.mark)) "" else dots$big.mark
@@ -193,7 +334,7 @@ print.bt_bf <- function(x, digits = 3L, scientific = TRUE, ...) {
   cat(lbl, ctx, " = ", val, "\n", sep = "")
   invisible(x)
 }
-print.bt_bf_repetitions <- function(x, digits = 3L, scientific = TRUE, ...) {
+print.bt_bf_repetitions <- function(x, digits = NULL, scientific = TRUE, ...) {
   dots <- .bt_bf_print_dots(list(...))
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
   big_mark <- if (is.null(dots$big.mark)) "" else dots$big.mark

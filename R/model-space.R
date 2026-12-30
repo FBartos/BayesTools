@@ -57,7 +57,7 @@ bt_model_space <- function(fit, effective = list()) {
   for (gate in alone) probability <- probability * ifelse(idle[, gate], 1, ifelse(included[, gate], prior[[gate]], 1 - prior[[gate]]))
   share <- as.numeric(count) / n
   list(states = states,
-       gates = data.frame(gate = gates, prior_prob = unname(prior), post_prob = unname(counts),
+       gates = data.frame(gate = gates, prior_prob = unname(prior), post_prob = unname(counts), n_draws = unname(size),
                           inclusion_BF = unname(against(counts, prior, size))),
        included = included,
        models = data.frame(prior_prob = probability, post_prob = share, inclusion_BF = against(share, probability)),
