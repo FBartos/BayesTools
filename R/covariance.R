@@ -120,7 +120,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #'    in `bt_program()`. For `sd_index` \eqn{a(j)}, set
 #'    \eqn{d_j=\sqrt{mP_{a(j)}}}, where `variance_multiplier` \eqn{m=q} for
 #'    mean variance or \eqn{1} for total variance. Other blocks use \eqn{d_j=1}.
-#'    If a caller adds `axis_ids` to the plan, `evaluate_covariance_factors()`
+#'    For a caller-supplied plan with `axis_ids`, `evaluate_covariance_factors()`
 #'    divides the distinct SDs by their RMS \eqn{\sqrt{\sum_a s_a^2/q}}.
 #'    For zero covariance with all SDs zero, it uses denominator one
 #'    and returns zero multipliers by convention.
