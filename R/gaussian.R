@@ -59,9 +59,8 @@
   digest::digest(list(design$ids, unname(design$matrix)), algo = "xxhash64", serializeVersion = 2L)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Reduction of Gaussian observations
 #'
 #' Prepares the data for `bt_gaussian_loglik()`, `bt_gaussian_effects()` and
@@ -251,9 +250,8 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 # The order of the families is that of src/latent_rows.h.
 .latent_families <- c("logit", "probit", "negbinomial", "poisson", "student")
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditional Gaussian likelihoods for non-Gaussian observations
 #'
 #' Stores the rows for `bt_regression()`, `bt_shape_ordinate()` and `bt_group_loglik()`.
@@ -281,11 +279,17 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 #'    identity replaces \eqn{\cosh^{-b}(x/2)} by the expectation of
 #'    \eqn{\exp(-w x^2/2)} under \eqn{PG(b,0)}. Thus `RowLaw` draws
 #'    \eqn{w\mid x\sim PG(b,x)}. For \eqn{(x,b)=(\eta,m)}, \eqn{k=y-m/2}.
-#'    For negative binomial \eqn{(x,b)=(\eta-\log a,y+a)}, expanding the
-#'    shifted square gives \eqn{k=(y-a)/2+w\log a}.
+#'    For negative binomial rows with \eqn{a\le 4\max(y,1)}, use
+#'    \eqn{(x,b)=(\eta-\log a,y+a)}. Expanding the shifted square gives
+#'    \eqn{k=(y-a)/2+w\log a}. For \eqn{b\le 4}, draw whole units exactly.
+#'    Approximate the fraction left over, or all of \eqn{b>4}, by a gamma
+#'    series with a matched tail or an inverse Gaussian for large \eqn{|x|}.
 #' 2. For probit, condition independent \eqn{N(\eta,1)} responses on their
 #'    signs. Expanding their squared residuals gives \eqn{w=m} and `k`
-#'    equal to their sum. For Student errors mix \eqn{N(\eta,s^2/w)}
+#'    equal to their sum. Sum successes and failures separately. Above 100
+#'    of either outcome, approximate its sum by a shifted, scaled gamma
+#'    matching three moments, or a normal if the gamma shape reaches \eqn{10^8}.
+#'    For Student errors mix \eqn{N(\eta,s^2/w)}
 #'    over \eqn{\mathrm{Gamma}(a/2,a/2)} in shape-rate form. The conditional
 #'    shape and rate are \eqn{(a+1)/2} and \eqn{[a+(y-\eta)^2/s^2]/2}.
 #'    Use \eqn{k=wy} and retain the whole square and \eqn{1/s} per row.
@@ -294,11 +298,15 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 #'    \eqn{h\mid y\sim\mathrm{Gamma}(a+y,a+\mu)}. For Poisson take \eqn{h=1}.
 #'    Split the intensity into `parts` \eqn{P} processes with shift
 #'    \eqn{d=\log(h/P)}. Using count \eqn{c} per process leaves the linear
-#'    correction \eqn{(y-Pc)\eta}. Each negative log arrival interval
-#'    \eqn{v} with mixture mean \eqn{\eta+d+m_j} and precision \eqn{p_j}
-#'    adds \eqn{p_j} to `w` and \eqn{p_j(v-d-m_j)} to `k`.
-#'    The log-gamma mixtures, some Polya-Gamma draws and large probit
-#'    sums use the approximations described in the help.
+#'    correction \eqn{(y-Pc)\eta}. `CountMemory` adjusts \eqn{c,P} to cover
+#'    the log means seen in the chain. For each part draw independent
+#'    \eqn{U\sim U(0,1)} and \eqn{E\sim\mathrm{Exp}(1)}. For \eqn{c>0} the
+#'    last arrival is \eqn{T=U^{1/c}} and contributes \eqn{v=-\log T}.
+#'    Otherwise set \eqn{T=0} and skip that contribution. In both cases use
+#'    the next gap \eqn{v=-\log(1-T+E e^{-\eta-d})}. For each \eqn{v}, draw
+#'    component \eqn{j} of the normal mixture approximating the log-gamma
+#'    error given \eqn{v-\eta-d}. Its mean \eqn{m_j} and precision \eqn{p_j}
+#'    give increments \eqn{p_j} to `w` and \eqn{p_j(v-d-m_j)} to `k`.
 #' 4. `btweigh` expands about `offset` \eqn{o}. With \eqn{d=k-Wo},
 #'    the plan for `reduce()` has \eqn{R=I}, \eqn{q=0}, \eqn{\gamma=\beta} and
 #'    \deqn{G=X^\top WX,\quad c=X^\top d,\quad S=Z^\top WZ,\quad T=Z^\top[d,WX].}
@@ -309,11 +317,13 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 #'    is constant in this update. Discrete plans set the normal row count to zero.
 #' 5. `.gaussian_code()` binds `btBeta`, `btScale` and lower triangles
 #'    `btLoading` to `btreduce` and the observed `dbtreduced` factor.
-#'    `LatentSampler` draws \eqn{z} as in `bt_gaussian_effects()`, then updates
-#'    a free shape given \eqn{\eta,s,y} with old latent variables marginalized,
-#'    then draws fresh `btLatent` given the predictor and shape. With exact
-#'    conditionals this restores the joint conditional law by the chain rule.
-#'    `dbteffects` supplies a fresh conditional draw for reporting.
+#'    For random terms, `LatentSampler` draws \eqn{z} with the precision in
+#'    `bt_gaussian_effects()` and score \eqn{A^\top Z^\top[k-W(o+X\beta)]/s}.
+#'    Only Student rows use \eqn{k=Wy}. The sampler updates any free shape
+#'    given \eqn{\eta,s,y} with the old augmentation integrated out, then
+#'    refreshes `btLatent`. With random terms, `dbteffects` redraws \eqn{z}
+#'    for reporting. Supply `effects` in term order, then coefficient order,
+#'    with group varying fastest.
 #'
 #' @section What must not change:
 #' * Use the original row likelihoods for shape updates and replay. The
@@ -624,9 +634,8 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
   .Call(C_bt_gaussian_values, gaussian$plan, coefficients, as.double(sd), loadings, effects)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Normalized Gaussian log likelihood
 #'
 #' Evaluates the same density as the `dbtreduced` factor in `bt_regression()`.
@@ -684,9 +693,8 @@ bt_gaussian_loglik <- function(gaussian, coefficients, sd, loadings = NULL) {
 
 # The innovations are independent of the chain given its parameters, so
 # that one draw per retained row completes the joint posterior sample.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint conditional draws of Gaussian innovations
 #'
 #' Completes posterior draws from `bt_gaussian()`. The latent model uses
@@ -753,9 +761,8 @@ bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NUL
 # proportional to the prior times the likelihood of the shape, which panels of
 # Gauss-Legendre rules between quantiles of the draws and of the prior
 # integrate. The likelihood is taken as constant beyond the panels.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior ordinate of the likelihood shape
 #'
 #' Averages conditional densities for negative binomial and Student models
@@ -770,9 +777,10 @@ bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NUL
 #' product \eqn{L_j(a)} at posterior draw \eqn{j} of \eqn{(\eta,s)},
 #' `man/bt_shape_ordinate.Rd` targets the density per unit of shape
 #' \deqn{p(a\mid y)=\pi(a)\,\mathrm{E}_{\eta,s\mid y}\left[\frac{L_j(a)}{\int_0^\infty L_j(t)\pi(t)\,dt}\right].}
-#' Where \eqn{\pi(a)>0}, the expectation is the posterior to prior
-#' density ratio. Where \eqn{\pi(a)=0}, the estimand of `ratio` is
-#' marked `Not stated` because both densities vanish.
+#' For \eqn{0<\pi(a)<\infty} the expectation is the posterior to prior
+#' density ratio. At zero or infinite prior density the quotient is undefined
+#' and the estimand of `ratio` is `Not stated`. The code still averages
+#' the normalized likelihoods.
 #'
 #' @section Derivation:
 #' 1. `bt_shape_values()` uses `ShapeProfile`. Write
@@ -789,16 +797,18 @@ bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NUL
 #'    weight \eqn{w_h} is approximated by
 #'    \deqn{\exp(\mathrm{mass}_h)=\pi(e^{x_h})e^{x_h}d w_h.}
 #'    Beyond the outer `ends`, use the likelihood at each end times the
-#'    corresponding prior tail probability.
+#'    corresponding prior tail probability. A divergent prior density at a
+#'    finite endpoint can cause the rule to miss mass and inflate the ordinate.
 #' 3. Within a draw subtract `top`, the maximum log weighted likelihood,
 #'    before summing exponentials for the denominator. `height` divides
 #'    the likelihood at `at` by this sum with its scale restored.
-#'    `ratio` averages these ratios even outside the prior support.
-#'    `values` multiplies by the prior.
+#'    `ratio` averages the heights and `values` multiplies by the prior density.
 #' 4. `bt_mean_mcse()` uses heights divided by their mean with `chain`
 #'    labels. The largest share is the maximum height divided by their
 #'    sum. The refinement diagnostic is \eqn{|\bar h_6/\bar h_{12}-1|}
 #'    for six and twelve nodes per panel when the mean is positive.
+#'    At zero mean height `relative_mcse` and `max_weight_share` are missing
+#'    and `quadrature_relative_change` is zero.
 #'
 #' @section What must not change:
 #' * Normalize within draws and retain shape-dependent gamma terms.
@@ -933,14 +943,12 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
 }
 
 # Log likelihood of the observations of every group with its normal effects
-# integrated out, for likelihoods without a closed form. The mode of each
-# integrand centers a product of Gauss-Hermite rules. A finer rule at some of
-# the draws measures the error.
+# integrated out. Both Gauss-Hermite rules use the same center, so their
+# difference measures sensitivity to the node count.
 .group_nodes <- c(15L, 11L, 7L, 5L)
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Standard normal quadrature
 #'
 #' Builds the one-dimensional rule used in every axis of `bt_group_loglik()`.
@@ -991,9 +999,8 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
   cbind(x, -log(total), deparse.level = 0L)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Marginal log likelihood of a whole group
 #'
 #' Computes scores for leave-one-group-out prediction under the five
@@ -1014,8 +1021,10 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
 #' @section Derivation:
 #' 1. The native `bt_group_loglik` builds `F` for the supplied group.
 #'    `compress` represents its rows in an orthonormal basis of their span.
-#'    This preserves \eqn{FF^\top} up to numerical rank tolerance. Only
-#'    \eqn{r} active directions remain. At rank zero sum the row log densities.
+#'    This preserves \eqn{FF^\top} up to discarding residuals with squared
+#'    norm at most \eqn{10^{-20}} times the largest original squared row norm.
+#'    At rank \eqn{r=0} sum the row log densities. Rank above four raises
+#'    `bt_quadrature_unavailable`.
 #' 2. Write \eqn{l_i=\log f_i} and
 #'    \eqn{h(z)=\sum_i l_i(x_i)-\|z\|^2/2}. `find_mode` starts at zero
 #'    and steps along \eqn{H^{-1}(F^\top l'-z)}, halving to avoid a decrease.
@@ -1030,7 +1039,8 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
 #'    \deqn{-\sum_j\log D_{jj}+\log\sum_t w_t\exp[h(m+Ct)+\|t\|^2/2].}
 #'    `constant` collects the Jacobian and row terms independent of the
 #'    predictor, including combinatorial and shape factors. `sum_rule`
-#'    groups equal powers before taking logs. The direct sum uses the same rule.
+#'    groups equal powers before taking logs. If it returns `NaN`, sum the
+#'    same rule directly.
 #' 4. `.group_nodes` gives 15, 11, 7 or 5 nodes per axis for ranks one to four.
 #'    Compare with \eqn{2n+1} nodes on `some`, the union of up to 25 evenly
 #'    spaced draws and up to 25 with largest
@@ -1040,8 +1050,8 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
 #' @section What must not change:
 #' * Integrate the product. The grouping and terms come from the call.
 #'   These loadings are in predictor units even for Student errors.
-#' * Retain row constants and the Jacobian. A second rule can miss the
-#'   same mode, particularly for Student errors.
+#' * Retain row constants and the Jacobian. Both rules use the same center
+#'   and can miss a second Student mode even when `change` is small.
 #'
 #' @section Decisions:
 #' None recorded

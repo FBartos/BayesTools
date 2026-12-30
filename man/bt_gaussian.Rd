@@ -36,6 +36,8 @@ an observation is \code{sd^2 / weights}.}
 observation, whose effect is the weighted sum of theirs: the weights of several
 memberships, or, for groups with the covariance matrix \eqn{K}, the rows of the
 Cholesky factor \code{t(chol(K))} of the observations' groups.}
+\item{max_work}{Upper limit on the estimated cost of the group factorization
+and solves per evaluation. A larger model is refused before factorization.}
 
 \item{max_work}{The largest number of operations for one evaluation of the
 likelihood. A larger model is refused before its factorization is formed.}
@@ -97,6 +99,16 @@ optional JAGS expressions that replace the regression coordinates; and
 \code{bt_gaussian_effects()} draws the innovations \eqn{z} from their exact
 conditional distribution, which completes the joint posterior sample.
 }
+\value{
+\code{bt_gaussian()} returns a record with the estimated cost of the group
+factorization and solves per evaluation in \code{work}.
+\code{bt_gaussian_loglik()} returns the normalized
+log likelihood per draw. \code{bt_gaussian_effects()} returns a matrix with one
+row per draw and the columns \code{term[group,coefficient]}. A model above
+\code{max_work} raises a \code{bt_gaussian_work_error}.
+}
+\seealso{\code{\link{bt_latent_gaussian}} for binomial, count and Student-t
+models.}
 \examples{
 data <- data.frame(x = c(-1, 0, 1, -1, 0, 1), g = rep(1:2, each = 3))
 y <- c(.1, .4, 1.2, -.6, .3, .2)

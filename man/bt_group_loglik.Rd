@@ -42,14 +42,30 @@ cross-validation uses these values.
 \details{
 The integral has no closed form for these likelihoods. It is computed by adaptive
 Gauss-Hermite quadrature (Pinheiro and Bates, 1995): a product rule with 15, 11, 7 or 5
-nodes per dimension for one to four dimensions, centered at the mode of the integrand
-and scaled by its curvature. The number of dimensions is the rank of the effects in the
+nodes per dimension for one to four dimensions. The number of dimensions is the rank of the effects in the
 observations of the group, so a group never has more dimensions than observations. More
 than four signal an error of class \code{bt_quadrature_unavailable}.
 
-Student-t errors can give an integrand with several modes. The rule is then less
-accurate.
+Both rules use the same center, found by searching for a mode from zero.
+The curvature there sets the scale. For Student-t errors the calculation
+uses the conditional expected precision in place of the observed curvature.
+Both rules can miss the same secondary mode and give similar scores even
+when the error is large.
 }
+\value{
+A list with \code{values}, a matrix of log-likelihoods with one row per group and one
+column per draw, and \code{quadrature_change}, the largest change of a value when up to
+50 of the draws use a rule with more than twice as many nodes per dimension.
+The comparison uses up to 25 evenly spaced draws and up to 25 with the
+largest effects, counting overlaps once. The change gives no error bound.
+}
+\references{
+Pinheiro, J. C., and Bates, D. M. (1995). Approximations to the log-likelihood
+function in the nonlinear mixed-effects model. \emph{Journal of Computational and
+Graphical Statistics}, 4, 12-35.
+}
+\seealso{\code{\link{bt_gaussian_loglik}()} for the exact integral of a Gaussian
+likelihood.}
 \examples{
 y <- c(1, 0, 3, 5, 2, 4)
 likelihood <- bt_latent_gaussian(bt_design(~ 1, data.frame(y)), y, "poisson")
