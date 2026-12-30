@@ -7,7 +7,16 @@
     if (id %in% model$structured$ids) return(!model$structured$atom[[id]])
     model$priors[[id]]$distribution != "point"
   }, logical(1))
-  unique(keys[variable | keys %in% names(model$gates)])
+  unique(.deciding_gates(model, keys[variable | keys %in% names(model$gates)]))
+}
+
+# A term of a divided total without a gate is included with the total.
+.deciding_gates <- function(model, keys) {
+  budget <- model$structured$budget
+  if (!is.null(budget) && budget$id %in% names(model$gates)) {
+    keys[keys %in% setdiff(names(budget$terms), names(model$gates))] <- budget$id
+  }
+  keys
 }
 
 # Reduce a contrast to its nonzero coordinates before enumerating any gates.
@@ -100,9 +109,12 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   ordered <- .structured_limits(model, replace(parts, "weights", list(weights[weights != 0])))
   # A point separated from a continuous component cannot extend its
   # support. Expand only active laws after applying the inclusion event.
-  ids <- setdiff(names(parts$weights), ordered$ids)
+  budget <- model$structured$budget
+  shared <- intersect(names(weights)[weights != 0], budget$ids)
+  ids <- setdiff(names(parts$weights), c(ordered$ids, budget$ids))
   intervals <- lapply(seq_len(nrow(parts$open)),function(row) {
     origin <- c(ordered$lower[row],ordered$upper[row])
+    if (length(shared)) origin <- .sum_ends(origin, .budget_range(budget, weights[shared], parts$open[row, ]))
     if (!length(ids)) return(matrix(origin,nrow=1L))
     active <- lapply(ids,function(id) {
       if (parts$open[row,parts$groups[[id]]]) model$priors[[id]] else model$nulls[[id]]
@@ -214,5 +226,6 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
   event[shared] <- vapply(model$aliases[event[shared]], function(id) unname(model$groups[[id]]), "")
   if (!all(event %in% c(model$groups, names(model$inclusion)))) .model_stop("Unknown inclusion event.")
   own <- setdiff(names(model$groups)[model$groups %in% event], names(model$aliases))
+  event <- .deciding_gates(model, event)
   unique(event[event %in% c(names(model$gates), .linear_contributors(model, setNames(rep(1, length(own)), own)))])
 }

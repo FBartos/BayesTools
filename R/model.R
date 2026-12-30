@@ -310,11 +310,12 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
     on <- events[, model$groups[[id]]]
     atoms[on, id] <- if (id %in% model$structured$ids) model$structured$atom[[id]] else
       model$priors[[id]]$distribution == "point"
-    if (any(!on)) atoms[!on, id] <- model$nulls[[id]]$distribution == "point"
+    if (any(!on) && !id %in% model$structured$budget$ids) atoms[!on, id] <- model$nulls[[id]]$distribution == "point"
   }
-  # A closed total leaves no effect of a term without a gate either.
+  # The coordinates of a divided total are points without their terms and,
+  # also those without a gate, without the total.
   budget <- model$structured$budget
-  if (!is.null(budget)) atoms[!events[, budget$id], budget$ids] <- TRUE
+  for (id in budget$ids) atoms[!events[, budget$id] | !events[, model$groups[[id]]], id] <- TRUE
   choices <- list()
   for (id in names(model$mixtures)) {
     active <- events[, model$groups[[id]]]

@@ -19,13 +19,13 @@
 .total_unavailable <- function(...) .model_stop(paste0(...), "BayesTools_total_budget_unavailable")
 
 # 'terms' states the inclusion probability of every term of the budget, by
-# default all terms besides the intercept, and 'total_inclusion' that of the total.
+# default that of the declaration, and 'total_inclusion' that of the total.
 # 'id' names the residual SD.
 bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1, weights = NULL, id = "tau") {
   .design_check(design)
   if (!inherits(r2, "bt_r2")) .total_stop("Supply a prior_R2() declaration.")
   own <- setdiff(unique(design$terms), "intercept")
-  if (is.null(terms)) terms <- stats::setNames(rep(1, length(own)), own)
+  if (is.null(terms)) terms <- .budget_inclusion(r2$inclusion, own)
   if (!length(own) || !is.numeric(terms) || !setequal(names(terms), own) || anyNA(terms) || any(terms <= 0 | terms > 1)) {
     .total_stop("State the positive inclusion probability of each term of the design.")
   }
@@ -35,6 +35,9 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   if (!inherits(total, "bt_law") || inherits(total, c("structured_law", "bt_mixture", "bt_correlation", "bt_dirichlet")) ||
       total$distribution == "point" || total$lower < 0) {
     .total_stop("The total SD needs one continuous prior on positive values.")
+  }
+  if (inherits(r2$total, c("structured_law", "bt_mixture")) || r2$total$distribution == "point") {
+    .total_unavailable("The share of the terms needs one continuous prior in prior_R2(). With a fixed share, the coefficients determine the residual SD.")
   }
   .law_context(total)
   .require_proper(total, "the prior of a total SD that is divided")
@@ -50,6 +53,7 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   columns <- lapply(stats::setNames(nm = own), function(term) design$ids[design$terms == term])
   basis <- lapply(columns, function(ids) .r2_basis(design$terms[match(ids[1L], design$ids)], design$matrix[, ids, drop = FALSE], weights, "exact"))
   budget <- structure(list(id = id, total = total, share = r2$total, alpha = alpha[own], terms = terms, total_inclusion = total_inclusion,
+                 weights = weights,
                  redistribute = r2$gate_action == "redistribute" && any(terms < 1), columns = columns, basis = basis,
                  ids = c(unlist(columns, use.names = FALSE), id)), class = "bt_total_budget")
   budget$priors <- .budget_laws(budget)
@@ -60,19 +64,68 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   budget
 }
 
+.budget_inclusion <- function(inclusion, own) {
+  if (is.null(inclusion)) inclusion <- 1
+  if (is.list(inclusion) && !inherits(inclusion, "bt_law")) {
+    if (!all(names(inclusion) %in% own)) .total_stop("The declaration names unknown terms: ", paste(setdiff(names(inclusion), own), collapse = ", "), ".")
+    out <- stats::setNames(as.list(rep(1, length(own))), own)
+    out[names(inclusion)] <- inclusion
+  } else out <- stats::setNames(rep(list(inclusion), length(own)), own)
+  if (!all(vapply(out, is.numeric, NA))) .total_unavailable("State fixed inclusion probabilities of the terms that divide a total SD.")
+  unlist(out)
+}
+
+# Whether the budget describes the terms of this design
+.budget_matches <- function(budget, design) {
+  if (length(budget$weights) && length(budget$weights) != nrow(design$matrix)) return(FALSE)
+  all(vapply(names(budget$columns), function(term) {
+    ids <- design$ids[design$terms == term]
+    identical(ids, budget$columns[[term]]) &&
+      isTRUE(all.equal(.r2_basis(term, design$matrix[, ids, drop = FALSE], budget$weights, "exact")$moment, budget$basis[[term]]$moment,
+                       check.attributes = FALSE))
+  }, NA)) && setequal(names(budget$columns), setdiff(design$terms, "intercept"))
+}
+
+# The range of a contrast of coordinates of the budget. 'open' has the known
+# states of gates by name. For terms with the common size s and the realized
+# share r of all terms, the multiple of the total is between
+# -s sqrt(r) + w sqrt(1 - r) and s sqrt(r) + w sqrt(1 - r).
+.budget_range <- function(budget, weights, open = logical()) {
+  state <- c(budget$terms, stats::setNames(budget$total_inclusion, budget$id)) == 1
+  known <- names(state)[state | names(state) %in% names(open)]
+  state[names(state) %in% names(open)] <- open[intersect(names(state), names(open))]
+  if (budget$id %in% known && !state[[budget$id]]) return(c(0, 0))
+  terms <- names(budget$terms)
+  present <- setdiff(terms, known[!state[known]])
+  size <- sqrt(sum(vapply(present, function(term) {
+    w <- weights[budget$columns[[term]]]
+    w[is.na(w)] <- 0
+    sum(crossprod(budget$basis[[term]]$map, w)^2)
+  }, 0)))
+  residual <- if (budget$id %in% names(weights)) weights[[budget$id]] else 0
+  certain <- intersect(terms, known[state[known]])
+  share <- if (!length(present)) c(0, 0) else {
+    c(if (length(certain) == length(terms) || (budget$redistribute && length(certain))) budget$share$lower else 0, budget$share$upper)
+  }
+  value <- function(r, s) s * sqrt(r) + residual * sqrt(1 - r)
+  best <- if (size > 0 || residual != 0) size^2 / (size^2 + residual^2) else 0
+  inside <- min(max(best, share[1L]), share[2L])
+  multiple <- range(value(c(share, inside), size), value(c(share, inside), -size))
+  range(ifelse(multiple == 0, 0, multiple * budget$total$lower), ifelse(multiple == 0, 0, multiple * budget$total$upper))
+}
+
 # The priors of the coordinates of a budget. They have no law of their own.
 .budget_laws <- function(budget) {
-  limit <- function(size) if (is.finite(budget$total$upper)) budget$total$upper * size else Inf
   law <- function(part, bounds, probability) {
     structure(list(distribution = "budget", part = part, budget = budget, lower = bounds[1L], upper = bounds[2L], weight = probability),
               class = c("budget_law", "structured_law", "bt_law"))
   }
   out <- list()
   for (term in names(budget$columns)) for (j in seq_along(budget$columns[[term]])) {
-    bound <- limit(sqrt(sum(budget$basis[[term]]$map[j, ]^2)))
-    out[[budget$columns[[term]][j]]] <- law(term, c(-bound, bound), budget$terms[[term]])
+    id <- budget$columns[[term]][j]
+    out[[id]] <- law(term, .budget_range(budget, stats::setNames(1, id), stats::setNames(c(TRUE, TRUE), c(term, budget$id))), budget$terms[[term]])
   }
-  out[[budget$id]] <- law(budget$id, c(0, limit(1)), budget$total_inclusion)
+  out[[budget$id]] <- law(budget$id, .budget_range(budget, stats::setNames(1, budget$id), stats::setNames(TRUE, budget$id)), budget$total_inclusion)
   out
 }
 
@@ -140,13 +193,23 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   k <- length(budget$terms)
   open <- vapply(names(budget$terms), state, logical(n))
   parts <- matrix(1, n, k)
-  rest <- rep(1, n)
-  for (j in seq_len(k - 1L)) {
-    ratio <- .stratified_rng(prior("beta", list(budget$alpha[[j]], sum(budget$alpha[(j + 1L):k]))), n)$value
-    parts[, j] <- rest * ratio
-    rest <- rest * (1 - ratio)
+  if (.sparse_partition(budget$alpha)) {
+    # Logarithms of gamma amounts, which do not round to zero
+    for (j in seq_len(k)) {
+      parts[, j] <- log(.stratified_rng(prior("gamma", list(budget$alpha[[j]] + 1, 1)), n)$value) + log(stats::runif(n)) / budget$alpha[[j]]
+    }
+    if (budget$redistribute) parts[!open] <- -Inf
+    parts <- exp(parts - pmax(apply(parts, 1L, max), -.Machine$double.xmax))
+    parts <- parts / pmax(rowSums(parts), .Machine$double.xmin)
+  } else {
+    rest <- rep(1, n)
+    for (j in seq_len(k - 1L)) {
+      ratio <- .stratified_rng(prior("beta", list(budget$alpha[[j]], sum(budget$alpha[(j + 1L):k]))), n)$value
+      parts[, j] <- rest * ratio
+      rest <- rest * (1 - ratio)
+    }
+    parts[, k] <- rest
   }
-  parts[, k] <- rest
   parts <- parts * open
   if (budget$redistribute) parts <- parts / pmax(rowSums(parts), .Machine$double.xmin)
   parts <- parts * .stratified_rng(budget$share, n)$value
@@ -170,11 +233,13 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
 # directions and the gates, it is a multiple of the total plus the other
 # coordinates. The law of one continuous coordinate outside of the budget, or
 # of the total, is integrated exactly and the rest by draws, which do not
-# depend on the state of the random number generator. The density of a multiple
+# depend on the state of the random number generator. A draw is a point when all
+# its coordinates have point priors or closed gates. The density of a multiple
 # of the total at its own origin is missing: it averages inverse multiples, and
 # the ratio of densities there compares models without a total, not without the
 # effect.
-.budget_contrast <- function(model, weights, conditional, event, draws = 40000L) {
+# 'also' names further coordinates to simulate.
+.budget_contrast <- function(model, weights, conditional, event, also = character(), draws = 40000L) {
   budget <- model$structured$budget
   opens <- .event_groups(model, weights, event)
   weights <- .fold_aliases(model, weights)
@@ -182,7 +247,7 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   ids <- names(weights)
   own <- intersect(ids, budget$ids)
   others <- setdiff(ids, own)
-  prior <- bt_with_seed(1L, .prior_draws(model, draws, ids))
+  prior <- bt_with_seed(1L, .prior_draws(model, draws, union(ids, also)))
   gates <- .budget_events(budget, prior$gates)
   keep <- rep(TRUE, draws)
   if (conditional && length(opens) && all(opens %in% names(model$gates))) {
@@ -191,27 +256,50 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
     keep <- rowSums(gates[, opens, drop = FALSE]) > 0
   }
   if (sum(keep) < 2L) .total_unavailable("The prior has no draws of this event.")
-  smooth <- Find(function(id) {
-    law <- model$priors[[id]]
-    !inherits(law, c("structured_law", "bt_mixture", "bt_correlation")) && law$distribution != "point"
-  }, others)
   value <- prior$values
-  offset <- drop(value[, setdiff(others, smooth), drop = FALSE] %*% weights[setdiff(others, smooth)])
-  size <- drop(prior$budget$multiple[, own, drop = FALSE] %*% weights[own])
+  offset <- drop(value[, others, drop = FALSE] %*% weights[others])
+  size <- if (length(own)) drop(prior$budget$multiple[, own, drop = FALSE] %*% weights[own]) else numeric(draws)
   scaled <- if (length(own)) prior$budget$total * size else numeric(draws)
   parts <- list()
   left <- keep
-  if (length(smooth)) {
-    # A null of this coordinate is a point or has the closed rows of its own.
-    open <- if (model$groups[[smooth]] %in% colnames(gates)) prior$gates[, model$groups[[smooth]]] else rep(TRUE, draws)
-    use <- keep & open
-    parts[[1L]] <- list(law = model$priors[[smooth]], scale = rep(weights[[smooth]], sum(use)), offset = (offset + scaled)[use])
-    left <- keep & !open
-    offset <- offset + ifelse(open, 0, value[, smooth] * weights[[smooth]])
+  for (id in others) {
+    open <- if (model$groups[[id]] %in% colnames(gates)) prior$gates[, model$groups[[id]]] else rep(TRUE, draws)
+    for (side in list(list(rows = open, law = model$priors[[id]]), list(rows = !open, law = model$nulls[[id]]))) {
+      use <- left & side$rows & !prior$points[, id]
+      if (!any(use) || inherits(side$law, c("structured_law", "bt_correlation"))) next
+      laws <- if (inherits(side$law, "bt_mixture")) side$law$laws else list(side$law)
+      share <- if (inherits(side$law, "bt_mixture")) side$law$probability else 1
+      smooth <- vapply(laws, function(law) law$distribution != "point", NA)
+      for (k in which(smooth)) {
+        parts[[length(parts) + 1L]] <- list(law = laws[[k]], scale = rep(weights[[id]], sum(use)), weight = share[k] / sum(share[smooth]),
+                                            offset = (offset + scaled - value[, id] * weights[[id]])[use])
+      }
+      left <- left & !use
+    }
   }
-  use <- left & scaled != 0
-  if (any(use)) parts[[length(parts) + 1L]] <- list(law = budget$total, scale = size[use], offset = offset[use], own = TRUE)
-  list(parts = parts, atoms = offset[left & !use], n = sum(keep))
+  if (length(own)) {
+    use <- left & rowSums(!prior$budget$points[, own, drop = FALSE]) > 0
+    if (any(use)) {
+      least <- .Machine$double.xmin
+      scale <- ifelse(abs(size[use]) < least, least, size[use])
+      parts[[length(parts) + 1L]] <- list(law = budget$total, scale = scale, weight = 1, offset = offset[use], own = TRUE)
+      left <- left & !use
+    }
+  }
+  if (any(!prior$points[left, others])) .total_unavailable("The prior of this contrast has no density with a closed form.")
+  list(parts = parts, atoms = offset[left], n = sum(keep), values = value[left, , drop = FALSE], points = prior$points[left, , drop = FALSE])
+}
+
+# The values of other contrasts at an atom
+.budget_atom_values <- function(contrast, rows, weights) {
+  vapply(weights, function(w) {
+    w <- w[w != 0]
+    ids <- names(w)
+    if (!all(contrast$points[rows, ids])) .ordinate_error("An eval_weights contrast is not deterministic at a reference atom.")
+    value <- unique(drop(contrast$values[rows, ids, drop = FALSE] %*% w))
+    if (diff(range(value)) > 1e-12 * max(1, abs(value))) .ordinate_error("An eval_weights contrast is not deterministic at a reference atom.")
+    value[1L]
+  }, 0)
 }
 
 .budget_probability <- function(model, weights, at, conditional = TRUE, event = NULL) {
@@ -221,8 +309,8 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
     for (part in contrast$parts) {
       p <- bt_law_probability(part$law, (x - part$offset) / part$scale)
       up <- part$scale > 0
-      total <- total + c(if (isTRUE(part$own) && any(part$offset == x)) NA_real_ else sum(p$density / abs(part$scale)),
-                         sum(ifelse(up, p$below, p$above)), sum(ifelse(up, p$above, p$below)), 0)
+      total <- total + part$weight * c(if (isTRUE(part$own) && any(part$offset == x)) NA_real_ else sum(p$density / abs(part$scale)),
+                                       sum(ifelse(up, p$below, p$above)), sum(ifelse(up, p$above, p$below)), 0)
     }
     total / contrast$n
   }, numeric(4))
@@ -230,16 +318,17 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   list(density = out[1L, ], below = out[2L, ], above = out[3L, ], atom = out[4L, ])
 }
 
-# The partition of bt_linear_partition(). The only atoms of a contrast that
-# belongs to the budget are zeros.
+# The partition of bt_linear_partition()
 .budget_partition <- function(model, weights, thresholds, conditional, event, separate_atoms, eval_weights) {
-  contrast <- .budget_contrast(model, weights, conditional, event)
+  eval_weights <- lapply(eval_weights, function(w) .fold_aliases(model, w))
+  also <- unique(unlist(lapply(eval_weights, function(w) names(w)[w != 0])))
+  contrast <- .budget_contrast(model, weights, conditional, event, if (separate_atoms) also)
   continuous <- 1 - length(contrast$atoms) / contrast$n
   m <- length(thresholds)
   mass <- if (!m) continuous else {
     p <- vapply(thresholds, function(x) rowSums(vapply(contrast$parts, function(part) {
       p <- bt_law_probability(part$law, (x - part$offset) / part$scale)
-      c(sum(ifelse(part$scale > 0, p$below, p$above)), sum(ifelse(part$scale > 0, p$above, p$below)))
+      part$weight * c(sum(ifelse(part$scale > 0, p$below, p$above)), sum(ifelse(part$scale > 0, p$above, p$below)))
     }, numeric(2))) / contrast$n, numeric(2))
     if (!length(contrast$parts)) p <- matrix(0, 2L, m)
     cells <- numeric(2L * m + 1L)
@@ -254,11 +343,11 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
     }
     return(mass)
   }
-  points <- unique(contrast$atoms)
-  if (length(points) > 1L || any(points != 0)) .total_unavailable("The points of this contrast have different values.")
-  list(continuous = mass, atoms = lapply(points, function(x) {
-    list(probability = 1 - continuous, locations = stats::setNames(numeric(length(weights)), names(weights)),
-         values = if (!is.null(eval_weights)) numeric(length(eval_weights)))
+  ids <- names(weights)[weights != 0 & names(weights) %in% colnames(contrast$values)]
+  list(continuous = mass, atoms = lapply(unique(contrast$atoms), function(x) {
+    rows <- which(contrast$atoms == x)
+    list(probability = length(rows) / contrast$n, locations = contrast$values[rows[1L], ids],
+         values = if (length(eval_weights)) .budget_atom_values(contrast, rows, eval_weights))
   }))
 }
 
@@ -308,6 +397,12 @@ bt_total_budget_draws <- function(budget, draws) {
 # sqrt(1 - R) / (T^2 U^(k-1)), and a uniform direction in d dimensions has the
 # density gamma(d/2) V^(1-d/2) / pi^(d/2) given the variance V.
 bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
+  if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
+  if (!is.matrix(draws) || !is.numeric(draws) || !budget$id %in% colnames(draws)) .total_stop("Supply draws of the coordinates of the budget.")
+  parts <- c(names(budget$terms), budget$id)
+  if (if (is.matrix(open)) !setequal(colnames(open), parts) || !is.logical(open) || nrow(open) != nrow(draws) else !all(open %in% parts)) {
+    .total_stop("Name the open terms, or supply one logical column for each term and the residual.")
+  }
   if (is.matrix(open)) {
     out <- numeric(nrow(draws))
     key <- drop(open %*% 2^(seq_len(ncol(open)) - 1))
@@ -329,34 +424,57 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   total <- explained + tau^2
   # A power of zero is one, also of a coefficient of zero.
   power <- function(log_value, by) if (all(by == 0)) 0 else drop(log_value[, by != 0, drop = FALSE] %*% by[by != 0])
-  dirichlet <- lgamma(sum(alpha)) - sum(lgamma(alpha)) + power(cbind(log(variance), log(explained)), c(alpha - 1, 1 - sum(alpha)))
-  direction <- sum(lgamma(size / 2) - size / 2 * log(pi)) + power(log(variance), 1 - size / 2) +
+  dirichlet <- lgamma(sum(alpha)) - sum(lgamma(alpha)) + power(cbind(log(variance), log(explained)), c(alpha - size / 2, 1 - sum(alpha)))
+  direction <- sum(lgamma(size / 2) - size / 2 * log(pi)) +
     sum(vapply(budget$basis[open], function(x) as.numeric(determinant(x$moment)$modulus), 0)) / 2
-  bt_log_density(budget$total, sqrt(total)) + .budget_share_density(budget, open)(explained / total) + dirichlet + direction +
-    log(tau) - 1.5 * log(total)
+  out <- rep(-Inf, length(tau))
+  use <- tau > 0
+  out[use] <- (bt_log_density(budget$total, sqrt(total)) + .budget_share_density(budget, open)(explained / total) + dirichlet + direction +
+    log(pmax(tau, 0)) - 1.5 * log(total))[use]
+  out
 }
 
 # The log density of the share of the variance that belongs to the open terms.
-# When the residual receives the shares of the closed ones, it is the share of
-# all terms times a beta variable, by double exponential quadrature over the
-# latter. Its logarithm is smooth in the logit, linear at both ends.
+# When the residual receives the shares of the closed ones, it is the share r of
+# all terms times a beta variable x, by double exponential quadrature over the
+# latter. Both factors and their complements have logarithms without rounding,
+# and the nodes reach far enough for the powers at both ends of the range.
 .budget_share_density <- function(budget, open) {
   closed <- setdiff(names(budget$terms), open)
   share <- budget$share
   if (budget$redistribute || !length(closed)) return(function(r) bt_log_density(share, r))
   a <- sum(budget$alpha[open])
   b <- sum(budget$alpha[closed])
+  slowest <- min(1, b, if (share$distribution == "beta") unlist(share$parameters))
+  ends <- asinh(max(105, 40 / slowest) / pi)
   step <- .04
-  node <- pi * sinh(seq(-4.2, 4.2, by = step))
-  weight <- pi * cosh(asinh(node / pi)) * stats::plogis(node) * stats::plogis(-node) * step
+  t <- seq(-ends, ends + step, by = step)
+  node <- pi * sinh(t)
+  log_p <- stats::plogis(node, log.p = TRUE)
+  log_q <- stats::plogis(-node, log.p = TRUE)
+  log_weight <- log(pi * step * cosh(t)) + log_p + log_q
+  # Logarithms of c + width * exp(end), by row and node
+  add <- function(c, width, end) {
+    x <- outer(log(width), end, "+")
+    y <- matrix(log(c), length(c), length(end))
+    pmax(x, y) + log1p(exp(-abs(x - y)))
+  }
   exact <- function(r) {
-    lower <- pmin(1, r / share$upper)
-    width <- (if (share$lower > 0) pmin(1, r / share$lower) else 1) - lower
-    x <- lower + outer(width, stats::plogis(node))
-    rest <- (1 - lower - width) + outer(width, stats::plogis(-node))
-    ratio <- pmin(r / x, 1 - .Machine$double.neg.eps)
-    log_value <- matrix(bt_log_density(share, as.vector(ratio)), length(r)) + (a - 2) * log(x) + (b - 1) * log(rest) - lbeta(a, b)
-    log(width) + log(drop(exp(log_value) %*% weight))
+    out <- rep(-Inf, length(r))
+    use <- which(r > 0 & r < share$upper)
+    if (!length(use)) return(out)
+    r <- r[use]
+    lower <- r / share$upper
+    upper <- if (share$lower > 0) pmin(1, r / share$lower) else rep(1, length(r))
+    width <- upper - lower
+    log_x <- add(lower, width, log_p)
+    log_rest <- add(1 - upper, width, log_q)
+    log_less <- add(r * (1 / share$upper - 1), width, log_p) - log_x
+    value <- .share_log_density(share, log(r) - log_x, log_less) + (a - 2) * log_x + (b - 1) * log_rest - lbeta(a, b)
+    value <- sweep(value, 2L, log_weight, "+")
+    peak <- apply(value, 1L, max)
+    out[use] <- log(width) + peak + log(rowSums(exp(value - peak)))
+    out
   }
   if (share$lower > 0 || share$upper < 1) {
     return(function(r) unlist(lapply(split(r, ceiling(seq_along(r) / 5000)), exact), use.names = FALSE))
@@ -364,4 +482,12 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   grid <- seq(-40, 30, by = .1)
   smooth <- stats::splinefun(grid, exact(stats::plogis(grid)), method = "natural")
   function(r) ifelse(r > 0 & r < 1, smooth(stats::qlogis(r)), -Inf)
+}
+
+# The log density of a share from the logarithms of the share and the rest
+.share_log_density <- function(law, log_r, log_rest) {
+  if (law$distribution != "beta") return(matrix(bt_log_density(law, pmin(law$upper, pmax(law$lower, as.vector(exp(log_r))))), nrow(log_r)))
+  power <- unlist(law$parameters[c("alpha", "beta")]) - 1
+  middle <- bt_quantile(law, .5)
+  bt_log_density(law, middle) + power[[1L]] * (log_r - log(middle)) + power[[2L]] * (log_rest - log1p(-middle))
 }

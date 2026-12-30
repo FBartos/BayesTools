@@ -85,6 +85,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   if (length(nulls)) nulls <- .expand_priors(design, nulls, extra, expanded = expanded, context_keys = all_keys)
   if (!is.null(budget)) {
     if (!inherits(budget, "bt_total_budget") || !all(setdiff(budget$ids, budget$id) %in% design$ids)) .total_stop("Supply a bt_total_budget() of this design.")
+    if (!.budget_matches(budget, design)) .total_stop("The division of the total SD belongs to another design. Declare it with the design of the regression.")
     if (!is.null(scale) || length(component_scales) || !is.null(gaussian)) .total_unavailable("The residual of a divided total SD is one SD of the likelihood.")
     own <- function(laws, declared) all(vapply(intersect(names(laws), budget$ids), function(id) identical(laws[[id]], declared[[id]]), NA))
     if (!own(priors, budget$priors) || !own(nulls, budget$nulls)) {

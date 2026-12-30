@@ -156,6 +156,12 @@
       exact_total <- exact_total * sum(count[joint$probability > 0])
     }
   }
+  # A closed total of a budget closes its terms.
+  joint <- model$structured$budget$gate_prior
+  if (!is.null(joint)) {
+    table <- c(table, joint$gates)
+    exact_total <- exact_total * (gate_off_mult[[joint$total]] + gate_on_mult[[joint$total]] * prod(gate_on_mult[joint$terms] + gate_off_mult[joint$terms]))
+  }
   if (is.finite(exact_total)) {
     for (g in setdiff(gate_names, table)) {
       p_on <- inc[[g]]
