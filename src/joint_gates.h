@@ -10,6 +10,8 @@
 #include <rng/RNG.h>
 #include <sampler/GraphView.h>
 #include <sampler/Sampler.h>
+#include <algorithm>
+#include <limits>
 #include <memory>
 #include <unordered_set>
 
@@ -74,10 +76,17 @@ class JointGates final : public jags::Sampler {
       d += f;
       dd -= t*f;
     }
-    if (!(mass > 0.)) throw std::domain_error("Unresolved selection mass in the joint gate proposal");
+    // If the local approximation fails, keep the ordinary Gaussian
+    // score and curvature at this same, direction-independent anchor.
+    score = precision*(plan_.y[i] - mu);
+    info = precision;
+    if (!(mass > 0.)) return;
     const double slope = plan_.sign*root*d/mass;
-    score = precision*(plan_.y[i] - mu) - slope;
-    info = precision*(1. + dd/mass) - slope*slope;
+    const double curvature = precision*(1. + dd/mass) - slope*slope;
+    if (curvature > 0. && std::isfinite(curvature) && std::isfinite(slope)) {
+      score -= slope;
+      info = curvature;
+    }
   }
 
   // Condition on one pattern. Integrating active normal coefficients
@@ -146,7 +155,13 @@ class JointGates final : public jags::Sampler {
     // with all gates open. Both directions therefore use the same anchors.
     const unsigned patterns = 1u << p_;
     Vec Q, h, center(p_);
-    for (int step = 0; step < 3; ++step) {
+    // The telescoping mass can lose all precision for near-zero weights.
+    // Choose the ordinary proposal from the held weights alone. The graph
+    // still evaluates the exact selection likelihood in either case.
+    const auto range = std::minmax_element(weights.begin(), weights.end());
+    const double threshold = (*range.second) * std::sqrt(std::numeric_limits<double>::epsilon());
+    const int refinements = *range.first > threshold ? 2 : 0;
+    for (int step = 0; step <= refinements; ++step) {
       Q = zQ;
       h = zh;
       for (Index i = 0; i < n_; ++i) {
@@ -160,7 +175,7 @@ class JointGates final : public jags::Sampler {
           for (Index l = 0; l <= j; ++l) Q[j*p_+l] += W[j*n_+i]*v*W[l*n_+i];
         }
       }
-      if (step < 2) center = solve(condition(patterns-1, Q, h), nullptr);
+      if (step < refinements) center = solve(condition(patterns-1, Q, h), nullptr);
     }
 
     std::vector<Cell> cells;
