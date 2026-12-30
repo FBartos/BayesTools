@@ -1115,6 +1115,14 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
           throw std::runtime_error("Mismatched GaussianJoint cluster loading/membership");
         }
       }
+      SEXP s_var = list_field(s_gauss, "variance"), s_slope = list_field(s_gauss, "slope");
+      if (s_var != R_NilValue) gp->variance = read_double_vec(s_var, "gaussian.variance");
+      if (s_slope != R_NilValue) gp->slope = read_double_vec(s_slope, "gaussian.slope");
+      if ((!gp->variance.empty() && gp->variance.size() != gp->n) ||
+          (!gp->slope.empty() && gp->slope.size() != gp->n) ||
+          (gp->clustered && !gp->variance.empty())) {
+        throw std::runtime_error("Mismatched GaussianJoint variances or slope");
+      }
       grp.gaussian = std::move(gp);
     }
 

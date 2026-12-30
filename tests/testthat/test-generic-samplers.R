@@ -191,3 +191,163 @@ test_that("cluster block covariance working chart validates single-cluster block
     "single cluster"
   )
 })
+
+test_that("GaussianJoint needs indicators that switch its coefficients alone", {
+  X <- unname(cbind(rep(c(1, -1), 4L), rep(c(1, 1, -1, -1), 2L)))
+  y <- c(.4, .1, -.2, .3, .5, -.1, .2, 0)
+  normal <- prior("normal", list(0, .5))
+  zero <- prior("point", list(0))
+  build <- function(slab = normal, null = zero, scale = "tau", tau = prior("normal", list(0, .4), list(0, Inf))) {
+    bt_model("model { for (i in 1:8) { prec[i] <- 1 / (.25 + pow(tau, 2)); y[i] ~ dnorm(X[i, 1] * a + X[i, 2] * b, prec[i]) } }",
+             list(y = y, X = X), list(a = slab, b = normal, tau = tau),
+             groups = c("a", "b", scale), nulls = list(a = null, b = zero, tau = zero))
+  }
+  declare <- function(m, ids = c("a", "b"), ...) {
+    sites <- lapply(m$sites, function(site) {
+      site$role <- if (is.null(site$law)) "indicator" else if (site$id == "tau") "scale" else "coefficient"
+      site$scale <- .5
+      site
+    })
+    own <- unlist(lapply(ids, function(id) Filter(function(site) site$id == id && !is.null(site$law), m$sites)[[1L]]$node))
+    gaussian <- list(ids = ids, index = 1:2, nodes = own, y = y, X = m$data$X, fixed_offset = numeric(8L), mean = c(0, 0), sd = c(.5, .5),
+                     group = 1:2, inclusion = c(.5, .5))
+    # Names of the nodes do not matter
+    bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = c(own, m$gates[m$groups[ids]]))), sites, gaussian = utils::modifyList(gaussian, list(...)))
+  }
+  expect_no_error(declare(build()))
+  expect_error(declare(build(), group = 2:1), "Inconsistent indicator", class = "bt_invalid_model")
+  expect_error(declare(build(), group = c(1L, NA)), "number of its indicator", class = "bt_invalid_model")
+  expect_error(declare(build(), group = c(0L, 2L)), "list these indicators first", class = "bt_invalid_model")
+  expect_error(declare(build(slab = zero, null = normal)), "declared normal priors", class = "bt_invalid_model")
+  expect_error(declare(build(slab = prior("normal", list(0, .5), list(0, Inf)))), "declared normal priors", class = "bt_invalid_model")
+  expect_error(declare(build(), sd = c(.5, 1)), "declared normal priors", class = "bt_invalid_model")
+  expect_error(declare(build(null = prior("point", list(.2)))), "Inconsistent indicator", class = "bt_invalid_model")
+  for (tau in list(prior("normal", list(0, .4), list(0, Inf)), prior("point", list(.6)), prior("invgamma", list(4, 1.8)))) {
+    expect_error(declare(build(scale = "a", tau = tau)), "must not control other parameters", class = "bt_invalid_model")
+  }
+
+  # Joint priors matter for the indicators of a scale as well
+  design <- bt_design(~ 0 + a + b, data.frame(a = X[, 1L], b = X[, 2L]), scale = FALSE)
+  regression <- function(gate_prior = NULL, slab = normal, excluded = design$ids) {
+    parameters <- c(stats::setNames(list(slab, normal), design$ids),
+                    list(s = prior("normal", list(0, .5), list(0, Inf)), t = prior("normal", list(0, .5), list(0, Inf))))
+    bt_regression(design, "for (i in 1:N) { prec[i] <- 1 / (.25 + pow(s, 2) + pow(t, 2)); y[i] ~ dnorm(eta[i], prec[i]) }", list(y = y),
+                  parameters, stats::setNames(rep(list(zero), length(excluded)), excluded), gate_prior = gate_prior)
+  }
+  joint <- function(excluded, ...) {
+    bt_gate_prior(stats::setNames(rep(.5, length(excluded)), names(regression(excluded = excluded)$gates)), ...)
+  }
+  sampled <- function(m, ...) {
+    gated <- design$ids %in% names(m$nulls)
+    sites <- lapply(m$sites, function(site) {
+      site$role <- if (is.null(site$law)) "indicator" else if (site$id %in% design$ids) "coefficient" else "scale"
+      site$scale <- .5
+      site
+    })
+    own <- unlist(lapply(design$ids, function(id) Filter(function(site) site$id == id && !is.null(site$law), m$sites)[[1L]]$node))
+    gaussian <- list(ids = design$ids, index = 1:2, nodes = own, y = y, X = m$data$X, fixed_offset = numeric(8L), mean = c(0, 0), sd = c(.5, .5),
+                     group = if (all(gated)) 1:2 else c(0L, 0L), inclusion = rep(.5, sum(gated)))
+    bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = unname(c(own, m$gates)))), sites, gaussian = gaussian)
+  }
+  for (excluded in list(design$ids, c("s", "t"))) {
+    expect_no_error(sampled(regression(excluded = excluded)))
+    expect_no_error(sampled(regression(joint(excluded), excluded = excluded)))
+    expect_error(sampled(regression(joint(excluded, rate = prior("beta", list(.25, .25))), excluded = excluded)), "independent priors", class = "bt_invalid_model")
+    expect_error(sampled(regression(joint(excluded, required = TRUE), excluded = excluded)), "independent priors", class = "bt_invalid_model")
+  }
+  expect_error(sampled(regression(slab = structure(normal, multiply_by = 3))), "declared normal priors", class = "bt_invalid_model")
+})
+
+test_that("GaussianJoint evaluates declared variances and a slope as the model does", {
+  X <- cbind(rep(1, 8L))
+  y <- c(.45, -.10, .62, .15, .90, .05, .38, .71)
+  v <- c(.02, .05, .10, .04, .15, .03, .08, .12)
+  z <- sqrt(v)
+  m <- bt_model("model {
+    for (i in 1:8) {
+      mean[i] <- X[i, 1] * b + slope * z[i]
+      prec[i] <- 1 / (v[i] + pow(tau, 2))
+      y[i] ~ dnorm(mean[i], prec[i])
+    }
+  }", list(y = y, X = X, v = v, z = z), list(
+    b = prior("normal", list(.1, .5)), slope = prior("cauchy", list(0, 1), list(0, Inf)),
+    tau = prior("normal", list(0, .5), list(0, Inf))))
+  site <- function(node, role) list(node = node, id = node, role = role, scale = .5)
+  sites <- list(b = site("b", "intercept"), slope = site("slope", "bias_slope"), tau = site("tau", "scale"))
+  gaussian <- list(ids = "b", index = 1L, nodes = "b", y = y, X = X, fixed_offset = numeric(8L), mean = .1, sd = .5,
+                   group = 0L, inclusion = numeric(), variance = v, slope = z)
+  program <- function(...) bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = names(sites))), sites,
+                                              gaussian = utils::modifyList(gaussian, list(...)))
+  fit <- bt_fit(program(), chains = 2L, sample = 6000L, burnin = 200L, adapt = 100L, seed = 31L)
+  draws <- as.matrix(fit$population)[, names(sites)]
+
+  # Quadrature of tau and the slope, with the coefficient integrated exactly
+  u <- (seq_len(400L) - .5) / 400
+  slope <- u / (1 - u)
+  tau <- 2.5 * u
+  cells <- lapply(tau, function(t) {
+    C <- diag(v + t^2) + .5^2
+    r <- y - .1
+    S <- solve(C, cbind(r, z))
+    fitted <- outer(rep(1, length(slope)), r) - outer(slope, z)
+    log_mass <- -.5 * c(determinant(C)$modulus) - .5 * (sum(r * S[, 1L]) - 2 * slope * sum(z * S[, 1L]) + slope^2 * sum(z * S[, 2L])) +
+      stats::dnorm(t, 0, .5, log = TRUE) + stats::dcauchy(slope, log = TRUE) - 2 * log1p(-u)
+    cbind(log_mass, .1 + .5^2 * drop(fitted %*% solve(C, rep(1, 8L))), slope, t)
+  })
+  cells <- do.call(rbind, cells)
+  weight <- exp(cells[, 1L] - max(cells[, 1L]))
+  weight <- weight / sum(weight)
+  chain <- bt_sample_info(fit$population)$chain
+  for (j in 1:3) expect_lt(abs(mean(draws[, j]) - sum(weight * cells[, j + 1L])), 4 * bt_mean_mcse(draws[, j], chain) + 1e-3)
+  for (cut in c(.2, .6)) {
+    expect_lt(abs(mean(draws[, "slope"] < cut) - sum(weight * (cells[, 3L] < cut))), 4 * bt_mean_mcse(as.numeric(draws[, "slope"] < cut), chain) + 5e-3)
+  }
+
+  run <- function(...) bt_fit(program(...), chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L)
+  expect_error(run(variance = 2 * v), "declared Gaussian likelihood differs")
+  expect_error(run(slope = -z), "declared Gaussian likelihood differs")
+  expect_error(program(variance = -v), class = "bt_invalid_model")
+  expect_error(program(slope = z[-1L]), class = "bt_invalid_model")
+  expect_error(program(offset = "mean[]"), class = "bt_invalid_model")
+  other <- sites
+  for (role in c("parameter", "indicator", "coefficient", "bias_slope")) {
+    other$slope$role <- role
+    expect_error(bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = names(sites))), other,
+                                    gaussian = gaussian[names(gaussian) != "slope"]), class = "bt_invalid_model")
+  }
+  gated <- sites
+  gated$slope$gate <- "switch"
+  expect_error(bt_sampler_program(m, list(list(method = "GaussianJoint", nodes = names(sites))), gated, gaussian = gaussian),
+               class = "bt_invalid_model")
+
+  # A slope alone is compared with the model as well
+  fixed <- bt_model("model { for (i in 1:8) { mean[i] <- X[i, 1] * b + slope * z[i]; prec[i] <- 1 / v[i]; y[i] ~ dnorm(mean[i], prec[i]) } }",
+                    list(y = y, X = X, v = v, z = z), list(b = prior("normal", list(.1, .5)), slope = prior("normal", list(0, 1))))
+  known <- gaussian[names(gaussian) != "variance"]
+  known$slope <- -z
+  known <- bt_sampler_program(fixed, list(list(method = "GaussianJoint", nodes = c("b", "slope"))), sites[c("b", "slope")], gaussian = known)
+  for (start in c(0, .5)) {
+    expect_error(bt_fit(known, chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L, inits = list(slope = start)),
+                 "declared Gaussian likelihood differs")
+  }
+
+  # A forgotten indicator of b is refused, and zeros do not hide a null of tau other than zero
+  fit_gated <- function(group, null, start) {
+    model <- bt_model("model { for (i in 1:8) { mean[i] <- X[i, 1] * b; prec[i] <- 1 / (v[i] + pow(tau, 2)); y[i] ~ dnorm(mean[i], prec[i]) } }",
+      list(y = y, X = X, v = v), list(b = prior("normal", list(.1, .5)), tau = prior("normal", list(0, .5), list(0, Inf))),
+      nulls = list(b = prior("point", list(0)), tau = prior("point", list(null))))
+    own <- lapply(model$sites, function(site) {
+      site$role <- if (is.null(site$law)) "indicator" else if (site$id == "tau") "scale" else "intercept"
+      site$scale <- .5
+      site
+    })
+    own <- bt_sampler_program(model, list(list(method = "GaussianJoint", nodes = c("bton1", "btgate1", "btgate2", "bton2"))), own,
+      gaussian = utils::modifyList(gaussian, list(nodes = "bton1", slope = NULL, group = group, inclusion = rep(.5, group))))
+    bt_fit(own, chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 1L, inits = list(bton1 = 0, btgate1 = start, btgate2 = start, bton2 = 0))
+  }
+  expect_error(fit_gated(0L, 0, 0), class = "bt_invalid_model")
+  for (start in 0:1) {
+    expect_no_error(suppressWarnings(fit_gated(1L, 0, start)))
+    expect_error(fit_gated(1L, .25, start), "declared Gaussian likelihood differs")
+  }
+})

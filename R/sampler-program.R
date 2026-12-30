@@ -357,6 +357,65 @@
        gates = as.character(gates), scale = scale, blocks = blocks[moving])
 }
 
+# Known variances and the column of a slope let the joint Gaussian sampler
+# evaluate the scale and the slope without the graph. Known variances replace
+# the graph for all trial values, so no other parameter or indicator may then be
+# in the group.
+.check_gaussian_parts <- function(gaussian, sites) {
+  roles <- vapply(sites, function(site) site$role, "")
+  valid <- function(value, role) {
+    sum(roles == role) == 1L && is.numeric(value) && length(value) == length(gaussian$y) && all(is.finite(value))
+  }
+  variance <- gaussian$variance
+  known <- c("intercept", "coefficient", "indicator", "scale", if (!is.null(gaussian$slope)) "bias_slope")
+  if (!is.null(variance) && (!valid(variance, "scale") || any(variance <= 0) || !all(roles %in% known) ||
+                             sum(roles %in% known[1:2]) != length(gaussian$ids) ||
+                             !all(names(sites)[roles == "indicator"] %in% unlist(lapply(sites, `[[`, "gate"))) ||
+                             !(is.null(gaussian$offset) || identical(gaussian$offset, "0")))) {
+    .model_stop("Known variances of the Gaussian sampler need one scale, no other parameter, independent rows and no other offset.")
+  }
+  if (!is.null(gaussian$slope) && (!valid(gaussian$slope, "bias_slope") || !is.null(sites[[which(roles == "bias_slope")]]$gate))) {
+    .model_stop("The column of a slope in the Gaussian sampler needs one slope that is always in the model.")
+  }
+}
+
+# The coefficients are integrated out with their own indicators. The compiled
+# model must have the declared normal priors, and an indicator must switch a
+# coefficient between its prior and zero and nothing else.
+.check_gaussian_model <- function(gaussian, nodes, sites, model) {
+  ids <- gaussian$ids
+  laws <- model$priors[ids]
+  own <- vapply(laws, function(law) {
+    identical(law$distribution, "normal") && identical(law$lower, -Inf) && identical(law$upper, Inf)
+  }, NA)
+  if (!all(own) || length(model$modifiers) || length(model$aliases) ||
+      !isTRUE(all.equal(as.numeric(gaussian$mean), vapply(laws, function(law) law$parameters$mean, 0, USE.NAMES = FALSE))) ||
+      !isTRUE(all.equal(as.numeric(gaussian$sd), vapply(laws, function(law) law$parameters$sd, 0, USE.NAMES = FALSE)))) {
+    .model_stop("The Gaussian sampler needs coefficients with the declared normal priors, without bounds, multipliers or aliases.")
+  }
+  p <- length(ids)
+  group <- gaussian$group
+  if (!is.numeric(group) || length(group) != p || !all(group %in% 0:(length(nodes) - p)) || !all(seq_len(max(group)) %in% group)) {
+    .model_stop("Give every Gaussian coefficient the number of its indicator, or 0, and list these indicators first.")
+  }
+  for (j in seq_len(p)) {
+    site <- sites[[gaussian$nodes[[j]]]]
+    expected <- if (group[j] > 0) nodes[[p + group[j]]]
+    null <- if (group[j] > 0) model$nulls[[ids[j]]]
+    if (!identical(unname(site$gate), expected) || !(is.null(site$active) || identical(as.integer(site$active), 1L)) ||
+        !(is.null(null) || identical(null$distribution, "point") && null$parameters$location == 0)) {
+      .model_stop("Inconsistent indicator of a Gaussian coefficient.")
+    }
+  }
+  if (any(model$groups[setdiff(names(model$groups), ids)] %in% model$groups[ids[group > 0]])) {
+    .model_stop("The indicators of Gaussian coefficients must not control other parameters.")
+  }
+  joint <- unlist(lapply(.gate_priors(model), function(prior) if (!is.null(prior$stride)) prior$gates))
+  if (any(model$gates[joint] %in% nodes)) {
+    .model_stop("The Gaussian sampler needs indicators with independent priors.")
+  }
+}
+
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
                                namespace = NULL, modules = NULL,
                                inactive_likelihood_invariant = FALSE,
@@ -408,9 +467,12 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       if (!is.list(gaussian) || !is.matrix(model$data$X) ||
           !identical(gaussian$X, model$data$X[, gaussian$index, drop = FALSE]) ||
           !identical(as.numeric(gaussian$y), as.numeric(model$data$y)) ||
-          !identical(group$nodes[seq_along(gaussian$ids)], gaussian$nodes)) {
+          !identical(unname(group$nodes[seq_along(gaussian$ids)]), unname(gaussian$nodes))) {
         .model_stop("Invalid Gaussian sampling design.")
       }
+      if (is.null(gaussian$group)) gaussian$group <- integer(length(gaussian$ids))
+      .check_gaussian_model(gaussian, group$nodes, sites, model)
+      .check_gaussian_parts(gaussian, sites[group$nodes])
     }
   }
 
@@ -535,7 +597,9 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
         offset_node = offset_node,
         clustered = clustered,
         loading = if (clustered) as.character(gaussian$loading) else NULL,
-        membership = if (clustered) as.numeric(gaussian$membership) else NULL
+        membership = if (clustered) as.numeric(gaussian$membership) else NULL,
+        variance = if (!is.null(gaussian$variance)) as.numeric(gaussian$variance),
+        slope = if (!is.null(gaussian$slope)) as.numeric(gaussian$slope)
       )
     }
 
