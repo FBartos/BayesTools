@@ -301,6 +301,9 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
       if (is.list(law$allocation) && !identical(names(law$allocation), "alpha") && !all(names(law$allocation) %in% axis)) {
         .structured_stop(paste("The allocations of", key, "name a factor that is not ordered in this term."))
       }
+      if (!all(names(law$id) %in% axis)) {
+        .structured_stop(paste("The 'id' of", key, "names a factor that is not ordered in this term."))
+      }
       # Each column of a polynomial has a total and shares of its own.
       separate <- c(setdiff(factors, axis), .design_wide(design, term))
     } else {
@@ -651,12 +654,20 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   plan <- .structured_plan(design, expanded[rows], nulls, paste0("p", seq_along(rows)),
                            design$terms[match(rows, design$ids)])
   if (!length(plan$ids)) .structured_stop("Specify at least one structured prior.")
+  x <- .structured_simulation(plan, stats::setNames(design$terms, design$ids), n)
+  bt_draws(x$values, events = x$events, atoms = x$atoms)
+}
+
+# Joint draws of the coordinates of a structured plan and of its monitors.
+# 'groups' names the gate of each coordinate, and 'gates' has given states of
+# these gates, which are otherwise independent.
+.structured_simulation <- function(plan, groups, n, gates = NULL) {
   labels <- c(plan$ids, names(plan$monitor))
   x <- matrix(NA_real_, n, length(labels), dimnames = list(NULL, labels))
   atom <- matrix(NA, n, length(labels), dimnames = list(NULL, labels))
   events <- matrix(TRUE, n, length(plan$inclusion), dimnames = list(NULL, names(plan$inclusion)))
   for (key in names(plan$gates)) {
-    events[, key] <- stats::rbinom(n, 1, plan$inclusion[[key]]) == 1
+    events[, key] <- if (key %in% colnames(gates)) gates[, key] else stats::rbinom(n, 1, plan$inclusion[[key]]) == 1
   }
   if (length(plan$monitor)) atom[, names(plan$monitor)] <- .structured_masks(plan, events)
   for (k in names(plan$globals)) {
@@ -710,8 +721,7 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   }
   for (side in names(plan$scalar)) {
     for (id in names(plan$scalar[[side]])) {
-      term <- design$terms[match(id, design$ids)]
-      keep <- events[, term] == (side == "alternative")
+      keep <- events[, groups[[id]]] == (side == "alternative")
       law <- plan$scalar[[side]][[id]]
       x[keep, id] <- bt_rng(law, n)[keep]
       atom[keep, id] <- law$distribution == "point"
@@ -720,7 +730,7 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   for (k in names(plan$grams)) {
     G <- plan$grams[[k]]
     ids <- rownames(G)
-    open <- events[, design$terms[match(ids, design$ids)], drop = FALSE]
+    open <- events[, groups[ids], drop = FALSE]
     scale <- x[, paste0("regularization_scale[", k, "]")] * plan$globals[[k]]$multiplier
     if (any(!is.finite(scale) | scale <= 0)) .structured_stop("Unrepresentable shrinkage scale.")
     x[, ids] <- 0
@@ -761,7 +771,7 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
     }
     atom[, ids] <- !on | matrix(plan$atom[ids], n, size, byrow = TRUE)
   }
-  bt_draws(x, events = events, atoms = atom)
+  list(values = x, events = events, atoms = atom)
 }
 
 bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels", "total", "allocation", "sd"),

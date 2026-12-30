@@ -50,7 +50,7 @@ weight of a model penalizes the overlap between its predictors. The terms of one
 predictor, such as \code{x} and \code{I(x^2)}, count as one, see
 \code{\link{bt_r2_budget}}.}
 \item{weights}{Dirichlet concentrations with which the random-effect blocks divide the
-random part of a term: one positive number, or numbers named by every block. The
+random part of a term: one number of at least 0.01, or such numbers named by every block. The
 default of one is uniform over all divisions. Larger weights pull the
 blocks towards the division in proportion to the weights. Only for the exact kernel.}
 \item{law}{Active scalar, factor or structured law, or \code{\link{prior_lkj}()} for the

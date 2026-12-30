@@ -227,6 +227,8 @@ test_that("the increments of several ordered factors are products of their share
   expect_equal(unname(x[, ids]), unname(x[, "ordered_total[1]"] * x[, paste0("ordered_share_1[", at[, "a"], "]")] * x[, paste0("ordered_share_2[", at[, "b"], "]")]))
   expect_lt(max(abs(colMeans(x[, paste0("ordered_share_2[", 1:3, "]")]) - c(3, 1, 1) / 5)), .01)
 
+  expect_error(bt_structured_rng(d, list("a:b" = law(id = c(typo = "s"))), 10L), "not ordered in this term", class = "bt_error")
+
   # One ID shares the allocation of a factor with its main effect.
   shared <- law(id = "s")
   x <- as.matrix(bt_structured_rng(d, list(a = shared, b = law(), "a:b" = law(id = c(a = "s"))), 10L))

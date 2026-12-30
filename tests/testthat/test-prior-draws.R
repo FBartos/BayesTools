@@ -197,3 +197,29 @@ test_that("an alias of the coordinate is a part of the quantity", {
   square <- program$define("mu_intercept * k")
   expect_error(bt_program_law(model, program, square, "mu_intercept"), "not a multiple", class = "BayesTools_linear_target_unavailable")
 })
+
+test_that("prior draws of coefficients with a joint prior keep their gates and shared scales", {
+  data <- expand.grid(f = factor(1:3), g = factor(1:3))
+  data$x <- seq_len(9)
+  design <- bt_design(~ f + g + x, data, contrast = c(f = "orthonormal", g = "cumulative"))
+  zero <- prior("point", list(0))
+  laws <- list(intercept = prior("normal", list(0, 1)), f = prior_factor("mcauchy", list(0, 1), contrast = "orthonormal"),
+               g = prior_ordered(prior("normal", list(0, 1))), x = prior("normal", list(0, 1)))
+  model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0), laws, list(f = zero, g = zero),
+                         gate_prior = bt_gate_prior(c(f = .5, g = .5), rate = prior("beta", list(1, 3))))
+  n <- 40000
+  out <- bt_with_seed(1, bt_prior_draws(model, n))
+  expect_false(anyNA(out$values))
+  expect_false(anyNA(out$points))
+  f <- design$ids[design$terms == "f"]
+  g <- design$ids[design$terms == "g"]
+  expect_identical(unname(out$points[, c(f, g)]), unname(!out$gates[, c("f", "f", "g", "g")]))
+  expect_true(all(out$values[!out$gates[, "f"], f] == 0))
+  close <- function(x, p) expect_lt(abs(mean(x) - p), 4.5 * sqrt(p * (1 - p) / length(x)))
+  # The shared rate of inclusion, a Cauchy coordinate, and both increments of the ordered factor
+  close(out$gates[, "f"] & out$gates[, "g"], .1)
+  close(abs(out$values[out$gates[, "f"], f[1]]) < 1, .5)
+  own <- out$values[out$gates[, "g"], g]
+  expect_true(all(sign(own[, 1]) == sign(own[, 2])))
+  close(own[, 1] / rowSums(own) < .3, .3)
+})

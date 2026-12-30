@@ -26,10 +26,8 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
   owners <- ifelse(ids %in% names(model$aliases), unname(model$aliases[ids]), ids)
   own <- unique(owners)
   laws <- c(model$priors[own], model$nulls[intersect(own, names(model$nulls))])
-  if (any(vapply(laws, inherits, NA, "structured_law"))) {
-    .model_stop("Draw the coefficients of a joint prior with bt_structured_rng().", "BayesTools_linear_target_unavailable")
-  }
-  names <- intersect(names(model$gates), model$groups[own])
+  joint_ids <- if (any(vapply(laws, inherits, NA, "structured_law"))) intersect(own, model$structured$ids)
+  names <- intersect(names(model$gates), c(model$groups[own], if (length(joint_ids)) model$groups[model$structured$ids]))
   joints <- Filter(function(joint) any(names %in% joint$gates), .gate_priors(model))
   for (joint in joints) names <- union(names, joint$gates)
   gates <- matrix(TRUE, draws, length(names), dimnames = list(NULL, names))
@@ -37,7 +35,12 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
   for (joint in joints) gates[, joint$gates] <- bt_gate_draws(joint, draws, effective = FALSE)[, joint$gates]
   values <- matrix(0, draws, length(own), dimnames = list(NULL, own))
   points <- matrix(TRUE, draws, length(own), dimnames = list(NULL, own))
-  for (id in own) {
+  if (length(joint_ids)) {
+    x <- .structured_simulation(model$structured, model$groups, draws, gates)
+    values[, joint_ids] <- x$values[, joint_ids]
+    points[, joint_ids] <- x$atoms[, joint_ids]
+  }
+  for (id in setdiff(own, joint_ids)) {
     gate <- model$groups[[id]]
     open <- if (gate %in% names) gates[, gate] else rep(TRUE, draws)
     for (side in list(list(rows = open, law = model$priors[[id]]), list(rows = !open, law = model$nulls[[id]]))) {
@@ -123,6 +126,7 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   program <- list(expressions = program$expressions[names(program$expressions) %in% used])
   others <- setdiff(used, c(names(program$expressions), source))
   if (!source %in% used || !all(others %in% names(model$priors))) unavailable("The quantity is not a multiple of '", source, "'.")
+  if (any(vapply(model$priors[others], inherits, NA, "structured_law"))) unavailable("The quantity depends on a joint prior of several coefficients.")
   gate <- intersect(model$groups[[source]], names(model$gates))
   null <- model$nulls[[source]]
   if (length(gate) && !is.null(null) && !(null$distribution == "point" && null$lower == 0)) {

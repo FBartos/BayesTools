@@ -154,6 +154,19 @@ test_that("terms have their own fixed shares and blocks their own weights", {
   }
   expect_error(compile(share = list(w = prior("beta", list(2, 1)))), "both a fixed effect and random slopes", class = "BayesTools_r2_error")
   expect_error(compile(weights = c(g = 2)), "every random-effect block: g, h", class = "BayesTools_r2_error")
+  # When a block closes, the other one has the whole random part of its term.
+  slope <- bt_design(~ x, data.frame(x = c(-1, 0, 1)))
+  for (closed in c("sd(x | g)", "x")) {
+    budget <- bt_r2_budget(bt_program(), prior_R2(share = list(x = prior("beta", list(6, 2))), weights = c(g = 5, h = 1), gate_action = "redistribute",
+                                                  inclusion = stats::setNames(list(0), closed)),
+                           slope, c(x = as.numeric(closed != "x")), list(g = "x", h = "x"))
+    shares <- bt_with_seed(1, colMeans(.r2_share_draws(budget, NULL, 1e5)))
+    expect_lt(max(abs(shares - if (closed == "x") c(0, 5, 1) / 6 else c(3, 0, 1) / 4)), .004)
+  }
+  # A uniform share is a Beta(1, 1) share, also for the random part.
+  for (law in list(prior("uniform", list(.2, .7)), prior("normal", list(.3, .2), list(0, 1)))) {
+    expect_equal(bt_law_probability(.complement_law(law), c(.4, .6))$below, bt_law_probability(law, c(.6, .4))$above)
+  }
   case <- compile(share = list(x = prior("beta", list(6, 2))), weights = c(h = 1, g = 4))
   leaves <- case$budget$leaves
   # x has a quarter of the variance, 6/8 of it in the fixed effect. The blocks

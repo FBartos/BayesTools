@@ -252,6 +252,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 
 .r2_block_weights <- function(weights, blocks) {
   if (is.null(names(weights))) return(stats::setNames(rep(if (is.null(weights)) 1 else weights, length(blocks)), blocks))
+  if (!length(blocks)) .r2_stop("The model has no random effects that the weights could favor.")
   if (!setequal(names(weights), blocks)) {
     .r2_stop("Name the weights by every random-effect block: ", paste(blocks, collapse = ", "), ".")
   }
@@ -522,8 +523,11 @@ bt_r2_draws <- function(budget, values, events) {
 # The law of one minus a share
 .complement_law <- function(law) {
   if (law$distribution == "point") return(prior("point", list(1 - law$lower)))
-  if (law$distribution != "beta") return(NULL)
-  prior("beta", list(law$parameters$beta, law$parameters$alpha), list(1 - law$upper, 1 - law$lower))
+  bounds <- list(1 - law$upper, 1 - law$lower)
+  switch(law$distribution,
+         beta = prior("beta", list(law$parameters$beta, law$parameters$alpha), bounds),
+         uniform = prior("uniform", bounds),
+         normal = prior("normal", list(1 - law$parameters$mean, law$parameters$sd), bounds))
 }
 
 # The prior law of a quantity that some leaves determine, as a function of
@@ -625,7 +629,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     own <- budget$shares[[leaves[1L]]]
     shares <- c(if (length(leaves) == 1L) own else own[seq_len(unit %in% names(budget$splits))], shares)
   }
-  if (any(vapply(shares, is.null, NA))) .r2_unavailable("The share of the fixed effects needs a Beta prior.")
+  if (any(vapply(shares, is.null, NA))) .r2_unavailable("The share of the fixed effects needs a beta, uniform or normal prior.")
   gates <- if (!whole) intersect(c(table$id[leaves[1L]], budget$total), names(model$gates))
   # The probability of a leaf's gate accounts for a closed total.
   mass <- if (whole) sum(open$probability[open$value > 0]) else if (length(gates)) bt_gate_inclusion(joint)[[gates[1L]]] else 1
@@ -689,32 +693,30 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
 
 # Prior draws of the shares of the leaves, zero where a leaf is closed. Under
 # redistribution they are relative to the sum of the shares of the draw, and
-# the open leaves of a unit divide its whole share.
+# the open leaves of a unit divide its whole share: first its open fixed and
+# random part, then the open blocks of the random part.
 .r2_share_draws <- function(budget, joint, n) {
   leaves <- budget$leaves
   states <- if (is.null(joint)) matrix(rep(leaves$probability > 0, each = n), n) else bt_r2_states(budget, bt_gate_draws(joint, n))
   amount <- matrix(stats::rgamma(n * length(budget$alpha), rep(budget$alpha, each = n)), n)
   unit <- (amount / rowSums(amount))[, match(leaves$unit, budget$units), drop = FALSE]
-  whole <- unit * states
+  share <- unit * states
   for (name in unique(leaves$unit)) {
     fixed <- which(leaves$unit == name & leaves$half == 1L)
     random <- which(leaves$unit == name & leaves$half == 2L)
+    closed <- function(i) if (budget$redistribute) rowSums(states[, i, drop = FALSE]) == 0 else 0
     if (length(fixed) && length(random)) {
-      share <- bt_rng(budget$laws[[name]], n)
-      unit[, fixed] <- unit[, fixed] * share
-      unit[, random] <- unit[, random] * (1 - share)
+      split <- bt_rng(budget$laws[[name]], n)
+      share[, fixed] <- share[, fixed] * (split + (1 - split) * closed(random))
+      share[, random] <- share[, random] * (1 - split + split * closed(fixed))
     }
     if (length(random) > 1L) {
       shape <- budget$weights[leaves$block[random]]
       part <- matrix(stats::rgamma(n * length(random), rep(shape, each = n)), n)
-      unit[, random] <- unit[, random] * part / rowSums(part)
+      # The open blocks divide the random part.
+      whole <- rowSums(if (budget$redistribute) part * states[, random] else part)
+      share[, random] <- share[, random] * part / ifelse(whole > 0, whole, 1)
     }
-  }
-  share <- unit * states
-  if (budget$redistribute) for (name in unique(leaves$unit)) {
-    own <- which(leaves$unit == name)
-    open <- rowSums(share[, own, drop = FALSE])
-    share[, own] <- share[, own] / ifelse(open > 0, open, 1) * do.call(pmax, lapply(own, function(i) whole[, i]))
   }
   share
 }
