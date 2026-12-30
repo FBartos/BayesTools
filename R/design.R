@@ -86,7 +86,7 @@
 
   k <- length(levels)
   if (contrast == "independent") return(diag(k))
-  if (k < 2L) .design_stop("A factor contrast requires at least two levels.")
+  if (k < 2L && contrast != "cumulative_levels") .design_stop("A factor contrast requires at least two levels.")
   if (contrast == "treatment") return(diag(k)[, -1L, drop = FALSE])
   if (contrast %in% c("cumulative", "cumulative_levels")) {
     code <- 1 * outer(seq_len(k), seq_len(k), ">=")

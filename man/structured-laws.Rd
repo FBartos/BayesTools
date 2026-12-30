@@ -5,6 +5,7 @@
 \alias{bt_expand_priors}
 \alias{bt_structured_rng}
 \alias{bt_structured_draws}
+\alias{bt_ordered_contrast}
 \title{Ordered effects and shared shrinkage priors}
 \description{
 Bind a monotone factor or a group of regularized coefficients to a training
@@ -23,17 +24,20 @@ bt_structured_rng(design, priors, n, nulls = list())
 bt_structured_draws(fit, term,
   quantity = c("coefficients", "levels", "total", "allocation", "sd"),
   conditional = FALSE)
+bt_ordered_contrast(unit, weights)
 }
 \arguments{
 \item{total}{A scalar law for the total effect. A point law is allowed.}
 \item{allocation}{A vector of nonnegative fractions summing to one, or
 \code{list(alpha = ...)} with one positive Dirichlet concentration per
-increment. The default uses a flat Dirichlet.}
+increment. The default uses a flat Dirichlet. An interaction of several ordered
+factors takes a list of them named by factor, and the others are flat.}
 \item{contrast}{The matching fitted contrast. Ordered effects support
 \code{"cumulative"} and \code{"cumulative_levels"}. For regularization,
 \code{NULL} uses the design coding.}
 \item{id}{Optional allocation ID for sharing across terms and slices
-on the same ordered axis.}
+on the same ordered axis. A character vector named by factor shares the allocations
+of these factors only.}
 \item{prior_weights}{Positive model weight for the ordered alternative.}
 \item{family}{One of \code{"ridge"}, \code{"lasso"} and \code{"horseshoe"}.}
 \item{scale}{A positive numeric global scale or a continuous law on positive values.}
@@ -59,13 +63,16 @@ standard deviation design with \code{"scale:"}.}
 allocation fractions, or the standard deviations of regularized coefficients,
 which are zero while the gate is closed. Totals and fractions require an ordered term.}
 \item{conditional}{Keep draws with the named term's inclusion gate open.}
+\item{unit}{An ordered unit of a model, from \code{model$structured$units}.}
+\item{weights}{Numeric weights named by coefficients.}
 }
 \details{
 With cumulative coding the first level is zero. With cumulative-levels coding
 each level receives an increment, including the first. Each increment is the
 product of the signed total and a simplex fraction. In an interaction with a
-polynomial, each of its columns has its own total. A term can have one ordered
-axis crossed with other predictors. Location and log-scale regressions
+polynomial, each of its columns has its own total. In an interaction of
+several ordered factors, each of them has its own fractions, and an increment
+is the total times the product of its fractions, as for \code{mo(a):mo(b)} in brms. Location and log-scale regressions
 have separate scale and allocation owners even when their terms have
 identical names. Allocation draws remain defined when
 the inclusion gate is closed.
@@ -109,6 +116,10 @@ The constructors return structured declarations. \code{bt_expand_priors()}
 returns a named coordinate list. \code{bt_structured_rng()} returns a
 \code{bt_draws} population of the structured terms and their monitored
 owners. \code{bt_structured_draws()} returns a matrix in retained row order.
+\code{bt_ordered_contrast()} writes a contrast of the increments of an ordered
+unit as \code{weights} of the fractions that it depends on, with these factors
+in \code{unit$factors}. Without any of them, the contrast is that multiple of
+the total.
 }
 \examples{
 d <- bt_design(~g, data.frame(g = ordered(letters[1:3])), contrast = "cumulative")
