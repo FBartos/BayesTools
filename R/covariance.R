@@ -10,6 +10,7 @@
     .model_stop("Use scalar logical monitoring flags.")
   }
 }
+# See bt_covariance() for the model and derivation.
 prior_lkj <- function(eta = 1, include_correlation = TRUE, include_primitives = FALSE) {
   .switches(include_correlation, include_primitives)
   if (!is.numeric(eta) || length(eta)!=1L || !is.finite(eta) || eta <= 0) .model_stop("Use positive LKJ shape.")
@@ -58,6 +59,7 @@ allocation_ref <- function(allocation_name, component) {
       !.valid_ids(component) || length(component)!=1L) .model_stop("Use named allocation and component IDs.")
   .random_record("bt_allocation_ref", name=allocation_name, component=component)
 }
+# See bt_variance_allocation() for the model and derivation.
 random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = NULL, parent = NULL,
                                       target = c("block","sd_component"),
                                       scale = c("total_variance","mean_variance"), sd_source = NULL,
@@ -91,6 +93,87 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 # Each matrix in the sum has a fixed row layout. Its coefficient is a
 # mathematical expression built from internal names and numeric constants.
 # Generate JAGS and evaluate in R from those same expressions.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Covariance of random coefficients in observation order
+#'
+#' Compiles the basis used by `bt_covariance_at()`, `bt_covariance_code()` and `bt_correlation_factor()`.
+#'
+#' @section Model and estimand of a random block:
+#' Given the scales and correlations, let \eqn{b_i} be a centered vector of
+#' \eqn{p} random coefficients at observation \eqn{i}, with cross-covariance
+#' \eqn{G_{ih}DRD} with \eqn{b_h}. Here \eqn{G} is `groups`, \eqn{D=\mathrm{diag}(d)}
+#' contains SD multipliers and \eqn{R} is a correlation matrix. In units of
+#' the common variance the target is
+#' \deqn{K_{ih}=\mathrm{Cov}(Z_i b_i,Z_h b_h)=G_{ih} Z_i D R D Z_h^\top.}
+#' `id` and `diag` use \eqn{R=I}. In `cs` and `hcs` each off-diagonal is
+#' \eqn{\rho}, in `ar` and `har` it is \eqn{\rho^{|j-k|}}, and in `car` it is
+#' \eqn{\rho^{|t_j-t_k|}} for `index` \eqn{t}. In `us` the free correlations have
+#' the LKJ density proportional to \eqn{|R|^{\eta-1}} by default, with identity
+#' inside a multi-column unit. Two axes can instead use a scalar law.
+#'
+#' @section Derivation:
+#' 1. For `us`, `diag`, `hcs` and `har` with \eqn{q>1} distinct SDs,
+#'    `share` ratios give Dirichlet `proportions` \eqn{P} by the construction
+#'    in `bt_program()`. For `sd_index` \eqn{a(j)}, set
+#'    \eqn{d_j=\sqrt{mP_{a(j)}}}, where `variance_multiplier` \eqn{m=q} for
+#'    mean variance or \eqn{1} for total variance. Other blocks use \eqn{d_j=1}.
+#'    With separate `axis_ids`, `evaluate_covariance_factors()` instead
+#'    divides each supplied SD by \eqn{\sqrt{\sum_a s_a^2/q}} to factor out
+#'    the common RMS, returning zero multipliers if all are zero.
+#' 2. Scalar bounds are \eqn{(l,1)}, with \eqn{l=-1/(p-1)} for compound symmetry
+#'    from eigenvalues \eqn{1-\rho,1+(p-1)\rho}, \eqn{l=0} for continuous time
+#'    (zero allowed), and \eqn{l=-1} otherwise. The default scalar density
+#'    is \eqn{1/(1-l)}. For a supplied density on Fisher or logit coordinates
+#'    `.correlation_law()` uses the inverse link and its absolute derivative
+#'    \deqn{z=\mathrm{atanh}(\rho),\quad z'=1/(1-\rho^2),\qquad z=\log[(\rho-l)/(1-\rho)],\quad z'=\frac{1-l}{(\rho-l)(1-\rho)}.}
+#'    A point maps with its full mass.
+#' 3. For the vine put the identity unit first (`vine_order`), with
+#'    `leading` rows fixed. For every other row \eqn{i}, start `remainder`
+#'    \eqn{h_{i1}=1}. A partial correlation \eqn{c_{ij}=2u_{ij}-1} gives
+#'    \deqn{L_{ij}=h_{ij}c_{ij},\quad h_{i,j+1}=h_{ij}\sqrt{1-c_{ij}^2}\quad(j<i),\qquad L_{ii}=h_{ii}.}
+#'    Each row has squared norm one by telescoping. Thus \eqn{R=LL^\top}
+#'    has determinant \eqn{\prod_{i,j<i}(1-c_{ij}^2)} over free pairs.
+#' 4. Mapping row \eqn{i} to its free correlations has triangular derivative
+#'    with diagonal \eqn{h_{ij}L_{jj}}. A factor \eqn{\sqrt{1-c_{ij}^2}} appears
+#'    in \eqn{i-j-1} later entries of that row and \eqn{p-i} later uses of
+#'    \eqn{L_{ii}}. Hence the Jacobian contributes exponent \eqn{(p-j-1)/2}
+#'    even with fixed leading rows. With \eqn{a_j=\eta+(p-j-1)/2} the
+#'    normalized partial density is
+#'    \deqn{f(c)=\frac{(1-c^2)^{a_j-1}}{2^{2a_j-1}\mathrm B(a_j,a_j)}.}
+#'    Since \eqn{dc/du=2}, each `cpc` primitive is independent
+#'    \eqn{\mathrm{Beta}(a_j,a_j)}. For \eqn{p=2,\eta=1} this gives uniform
+#'    correlation. Undo the permutation for `corr`.
+#' 5. For each stored pair \eqn{j\ge k}, `expressions` gives \eqn{d_jd_kR_{jk}}.
+#'    With columns \eqn{z_j} of `Z`, its matrix in `kernels` is
+#'    \deqn{G\odot[z_j z_k^\top+\mathbf{1}_{j\ne k}z_k z_j^\top].}
+#'    Summing these terms expands \eqn{K}. Native and R evaluation return the
+#'    same weights, column multipliers and pair correlations.
+#'
+#' @section What must not change:
+#' Count a shared SD once. Retain the full dimension in the vine shapes.
+#' Symmetrize only off-diagonal kernels. Apply the common scale outside this plan.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-covariance.R`
+#' * `tests/testthat/test-exchangeable.R`
+#' * `tests/testthat/test-maths-t3.R`
+#' * `maths/checks/covariance-orbit.wl`
+#'
+#' @param Z,groups Coefficient design and row covariance of group memberships.
+#' @param structure,correlation,cor_scale Covariance family, correlation prior and its scale.
+#' @param labels,index Column identities and continuous times.
+#' @param weights,allocation Dirichlet concentrations and SD convention.
+#' @param design,units Training design and exchangeable columns.
+#' @return A plan of primitive laws, fixed kernels, expressions and factor information.
+#' @name bt_covariance
+#' @noRd
+NULL
+
 bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = colnames(Z),
                            index = NULL, weights = NULL, design = NULL, cor_scale = "cor",
                            allocation = NULL, units = list()) {
@@ -276,6 +359,49 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 
 # The Cholesky factor of a matrix with one correlation. It is finite for all
 # correlations of the closed support. A continuous process needs sorted times.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Triangular factor of a one-parameter correlation
+#'
+#' Builds the analytic factor for `bt_covariance()` in design order.
+#'
+#' @section Model and estimand of the innovation loadings:
+#' For standardized effects \eqn{X=L\epsilon} with independent unit-variance
+#' innovations, seek lower triangular \eqn{L} with nonnegative diagonal and
+#' \eqn{LL^\top=R}. Off-diagonals of \eqn{R} are \eqn{\rho} for compound symmetry
+#' and two-axis `us`, or \eqn{\rho^{|t_i-t_j|}} for autoregression.
+#'
+#' @section Derivation:
+#' 1. With increasing `time` (integer positions in discrete time),
+#'    \eqn{X_i=\rho^{t_i-t_{i-1}}X_{i-1}+a_i\epsilon_i} gives unit variance
+#'    for `root` \eqn{a_i=\sqrt{1-\rho^{2(t_i-t_{i-1})}}}, \eqn{a_1=1}.
+#'    Iterating multiplies the intervening powers, so
+#'    \eqn{L_{ij}=a_j\rho^{t_i-t_j}} below the diagonal and \eqn{L_{ii}=a_i}.
+#' 2. For compound symmetry let \eqn{A_k=1+k\rho}. After eliminating \eqn{j-1}
+#'    columns the common subtracted covariance is
+#'    \eqn{(j-1)\rho^2/A_{j-2}}, since the preceding block maps the ones
+#'    vector to \eqn{A_{j-2}} times itself. Subtract this from one and
+#'    from \eqn{\rho}, then divide the latter by the square root of the former:
+#'    \deqn{L_{jj}=\sqrt{\frac{(1-\rho)A_{j-1}}{A_{j-2}}},\qquad L_{ij}=\rho\sqrt{\frac{1-\rho}{A_{j-2}A_{j-1}}}\quad(i>j>1).}
+#'    Column one starts with one followed by \eqn{\rho}. The simplified
+#'    expressions extend to singular endpoints by continuity.
+#'
+#' @section What must not change:
+#' Only sorted continuous times admit this recursion in physical order.
+#' Keep negative discrete correlations and their lag parity.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-covariance.R`
+#' * `tests/testthat/test-maths-t3.R`
+#' * `maths/checks/covariance-orbit.wl`
+#'
+#' @param structure,p,index Family, dimension and time coordinates.
+#' @return A matrix of expressions or NULL for unsorted continuous times.
+#' @noRd
 .structured_factor <- function(structure, p, index) {
   if (structure=="car" && is.unsorted(index)) return(NULL)
   time <- if (structure=="car") index else seq_len(p)
@@ -303,6 +429,47 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 # involve SDs, so that a zero SD removes a row and keeps the correlations of
 # the others. One gate 'correlated' can include all correlations of an
 # unrestricted matrix. When it is closed, their coordinates keep their priors.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Correlation loadings with a shared switch
+#'
+#' Adds correlation coordinates of `bt_covariance()` to `bt_program()`.
+#'
+#' @section Model and estimand of the correlation factor in design order:
+#' For \eqn{G\sim\mathrm{Bernoulli}(p)} independent of an unrestricted
+#' correlation \eqn{R}, the requested lower factor satisfies
+#' \deqn{LL^\top=(1-G)I+GR.}
+#' Other structures use \eqn{G=1}. The SDs of the effects enter separately.
+#'
+#' @section Derivation:
+#' 1. Multiply a scalar correlation by `gate`. For a vine replace each
+#'    primitive \eqn{u} by \eqn{1/2+G(u-1/2)} so the partial becomes \eqn{G(2u-1)}.
+#'    A closed gate therefore gives identity and leaves the prior intact.
+#' 2. Use `plan`'s factor when `ordered`. Otherwise for target entries
+#'    \eqn{C_{ij}} subtract the products in the earlier shared columns `both`:
+#'    \deqn{v=C_{ij}-\sum_{k<j}L_{ik}L_{jk},\qquad L_{jj}=\sqrt v\ (i=j),\quad L_{ij}=v/L_{jj}\ (i>j).}
+#'    This solves the row inner products after a permutation or for unsorted times.
+#'
+#' @section What must not change:
+#' Permuting a triangular factor need not yield a triangular factor.
+#' A zero SD must leave the other correlations unchanged.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-covariance.R`
+#' * `tests/testthat/test-maths-t3.R`
+#'
+#' @param program,plan Destination and resolved covariance plan.
+#' @param prefix,label Coordinate prefix and optional gate label.
+#' @param inclusion Probability of including all correlations together.
+#' @return A matrix of node names with structural zeros.
+#' @name bt_correlation_factor
+#' @noRd
+NULL
+
 bt_correlation_factor <- function(program, plan, prefix, inclusion = 1, label = NULL) {
   if (!inherits(program,"bt_program") || !inherits(plan,"bt_covariance") || !.valid_ids(prefix) || length(prefix) != 1L) {
     .model_stop("Supply a program, a covariance plan and a prefix of the coordinates.")
@@ -344,6 +511,7 @@ bt_correlation_factor <- function(program, plan, prefix, inclusion = 1, label = 
   out
 }
 
+# See bt_covariance() for the model and derivation.
 bt_covariance_at <- function(plan, draws) {
   if (!inherits(plan,"bt_covariance") || !is.matrix(draws) || !is.numeric(draws)) {
     .model_stop("Missing or ambiguous covariance coordinates.")
@@ -415,6 +583,7 @@ bt_covariance_at <- function(plan, draws) {
        cor=combine(plan$correlation[plan$pairs]))
 }
 
+# See bt_covariance() for the model and derivation.
 bt_covariance_code <- function(plan) {
   if (!inherits(plan,"bt_covariance")) .model_stop("Supply a covariance plan.")
   vapply(plan$expressions, function(x) paste(deparse(x,width.cutoff=500L,control="keepNA"),collapse=" "), "")

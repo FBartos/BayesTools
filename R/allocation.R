@@ -3,6 +3,7 @@
 # block has one owner. Gates apply after the split of their node.
 .allocation_stop <- function(...) .model_stop(paste0(...), "BayesTools_allocation_error")
 
+# See bt_variance_allocation() for the model and derivation.
 bt_allocation_weights <- function(law, labels) {
   if (is.null(law)) return(rep(1, length(labels)))
   if (inherits(law, "bt_dirichlet")) law <- law$parameters$alpha
@@ -21,6 +22,7 @@ bt_allocation_weights <- function(law, labels) {
 # The tree of the declarations: every split in the order of its visit, with its
 # checked children, concentrations and inclusion probabilities. A child has the
 # index of the split that divides it further, or is a block.
+# See bt_variance_allocation() for the model and derivation.
 bt_allocation_tree <- function(allocations, blocks) {
   if (inherits(allocations, "bt_allocation")) allocations <- list(allocations)
   if (!is.list(allocations) || !length(allocations) || !all(vapply(allocations, inherits, NA, "bt_allocation"))) {
@@ -84,6 +86,56 @@ bt_allocation_tree <- function(allocations, blocks) {
   if (length(splits) != length(allocations)) .allocation_stop("Unresolved parent or cycle in variance allocations.")
   splits
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Nested allocations of random-effect variance
+#'
+#' Writes child SDs into a `bt_program()` from `random_variance_allocation()` declarations.
+#'
+#' @section Model and estimand of the variance passed to a child:
+#' At each split, conditional on the incoming SD \eqn{T}, draw independent
+#' Dirichlet fractions across splits, \eqn{P\sim\mathrm{Dirichlet}(\alpha)}
+#' within this split. Write \eqn{G_i} for a child's Bernoulli gate, one for an
+#' ungated child. The split allocates \eqn{mT^2} before exclusion, where
+#' \eqn{m=1} preserves total variance and \eqn{m=K} preserves mean variance
+#' over the \eqn{K} declared children. Removal discards a closed child's share.
+#' Redistribution preserves the whole amount whenever any child is open.
+#'
+#' @section Derivation:
+#' 1. `bt_allocation_tree()` counts blocks or distinct SD labels as
+#'    `children`, sets `multiplier` to \eqn{m} and obtains \eqn{\alpha} in this
+#'    order from `bt_allocation_weights()` (default one each). Each gate's
+#'    marginal probability is `bt_gate_mean()`, integrating its own rate.
+#' 2. `walk` forms `fractions` \eqn{F_i=G_iP_i} using the partition of
+#'    `bt_program()`. For redistribution, conditional on a nonempty open
+#'    set, dividing the open Gamma amounts by their own sum leaves a
+#'    Dirichlet law with just their shapes. Thus `denominator` is
+#'    \deqn{D=1\ \text{for removal},\qquad D=\sum_i F_i+\mathbf{1}_{\sum_i G_i=0}\ \text{for redistribution}.}
+#' 3. The child variance is \eqn{T^2mF_i/D}. Multiply both `node` and any
+#'    `relative` SD by `share` \eqn{=\sqrt{mF_i/D}}. Recursion multiplies
+#'    these factors along the path. Repeated labels read the same SD.
+#'
+#' @section What must not change:
+#' Count the original children for the mean. Test for an empty split by
+#' gate count. Keep the entire ancestor gate path even when a child splits again.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-allocation.R`
+#' * `tests/testthat/test-maths-t3.R`
+#'
+#' @param program Destination for the primitive and derived quantities.
+#' @param allocations One or more splits.
+#' @param blocks SD labels by block in coefficient order.
+#' @param root Function declaring the incoming SD and its dependencies.
+#' @return SD sources and required gates by block.
+#' @name bt_variance_allocation
+#' @noRd
+NULL
 
 bt_variance_allocation <- function(program, allocations, blocks, root) {
   if (!inherits(program, "bt_program") || !is.function(root)) .allocation_stop("Supply a program and the function of the root SDs.")

@@ -7,6 +7,7 @@
 # each row. They depend on gates without such a function and on earlier ones.
 # States that differ only in a gate without effect are one model.
 
+# See .model_space() for the model and derivation.
 bt_model_space <- function(fit, effective = list()) {
   .require_fit(fit)
   gates <- names(fit$model$gates)
@@ -19,6 +20,54 @@ bt_model_space <- function(fit, effective = list()) {
   .model_space(fit$model, fit$events[, gates, drop = FALSE], effective)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Gate inclusion and posterior model frequencies
+#'
+#' Summarizes effective states for `bt_model_space()`.
+#'
+#' @section Model and estimand of inclusion odds and model mass:
+#' Given observations \eqn{y} and posterior gate draws, collapse terms under
+#' a closed total. For a gate with an applicability rule \eqn{U_j}, define
+#' inclusion among models with \eqn{U_j=1}. The target for a gate or model
+#' event \eqn{A} is its prior and posterior probability and
+#' \deqn{\mathrm{BF}_{A:\bar A}=\frac{P(A\mid y,U)/P(\bar A\mid y,U)}{P(A\mid U)/P(\bar A\mid U)},}
+#' where \eqn{U} is applicability for that gate and the entire space for a
+#' model or ordinary gate. Models identify states differing solely in
+#' inapplicable switches.
+#'
+#' @section Derivation:
+#' 1. `.effective_states()` computes `used` in dependency order and sets
+#'    unused switches to false. An applicable gate with its own independent
+#'    prior retains its Bernoulli probability since it cannot decide its
+#'    own use. Joint gates use `bt_gate_inclusion()`.
+#' 2. Count each effective bit string. Its prior is the product of joint
+#'    pattern probabilities and the Bernoulli masses of applicable independent
+#'    gates. Each idle switch sums to \eqn{p+(1-p)=1}.
+#' 3. Divide event counts by eligible draw counts \eqn{N} (`size`), using all
+#'    rows for models. For `against`, bound posterior odds to
+#'    \eqn{[1/(N-1),N-1]}. Return missing for \eqn{N<2} or a degenerate prior.
+#'    A gate with no eligible draws has missing posterior probability.
+#' 4. Without rules, multiply joint configuration counts by two for each
+#'    free independent switch. With rules, `.count_models()` enumerates
+#'    possible base states and forks only applicable switches. It returns
+#'    missing above sixteen base gates or \eqn{2^{16}} intermediate states.
+#'
+#' @section What must not change:
+#' Use eligible draws for gate odds but all draws for model odds. The
+#' number of possible models includes those with no visits.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-gate-prior.R`
+#'
+#' @param model,states Compiled model and posterior gate rows.
+#' @param effective Ordered applicability functions.
+#' @return Effective draws, gate summaries, visited models and support size.
+#' @noRd
 .model_space <- function(model, states, effective = list()) {
   gates <- colnames(states)
   joints <- .gate_priors(model)
@@ -67,6 +116,7 @@ bt_model_space <- function(fit, effective = list()) {
 
 # The states with the gates in 'effective' closed where they have no effect. A
 # function sees the states that those before it leave, and no gate from its own on.
+# See .model_space() for the model and derivation.
 .effective_states <- function(states, effective) {
   own <- names(effective)
   used <- matrix(FALSE, nrow(states), length(own), dimnames = list(NULL, own))
@@ -90,6 +140,7 @@ bt_model_space <- function(fit, effective = list()) {
 
 # The number of models with gates that have an effect only in some of them,
 # missing for more than sixteen other gates or 65536 models without the last gate
+# See .model_space() for the model and derivation.
 .count_models <- function(model, gates, joints, effective) {
   own <- names(effective)
   others <- setdiff(gates, own)
