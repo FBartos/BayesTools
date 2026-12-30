@@ -245,9 +245,11 @@
 #'
 #' @section Model and estimand of a linear prior ordinate:
 #' Let \eqn{L=\sum_i w_i\beta_i} under the declared joint prior on fitted
-#' coefficients before effect multipliers. With conditioning, \eqn{E} is
-#' inclusion of at least one requested group, by default a contributing
-#' group after cancellation. Without conditioning use the whole prior.
+#' coefficients before effect multipliers. `.event_groups()` resolves aliases
+#' and selects the requested groups or, by default, the contributors
+#' after cancellation. Gated point alternatives count, ungated constants
+#' do not. With conditioning, \eqn{E} requires at least one selected group
+#' to be open. If none remain or conditioning is off, use the whole prior.
 #' For each \eqn{x}, return
 #' \deqn{f_{L,\mathrm{cont}\mid E}(x),\quad P(L<x\mid E),\quad P(L>x\mid E),\quad P(L=x\mid E).}
 #' The integral of the first quantity is the continuous probability.
@@ -276,9 +278,7 @@
 #' @param conditional Restrict the prior to the inclusion event.
 #' @param event Optional groups defining the event.
 #' @return Vectors `density`, `below`, `above` and `atom`.
-#' @name bt_linear_density
 #' @noRd
-NULL
 bt_linear_density <- function(model, weights, at, conditional = TRUE, event = NULL) {
   if (!is.numeric(at) || !length(at) || anyNA(at)) .ordinate_error("Expected finite numeric evaluation points.")
   states <- .linear_states(model, weights, conditional, event)
