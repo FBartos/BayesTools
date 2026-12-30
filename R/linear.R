@@ -17,28 +17,21 @@
       !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
     .model_stop("Use one weight per declared coefficient.")
   }
-  event <- .alias_event(model,event)
+  opens <- .event_groups(model, weights, event)
   weights <- .fold_aliases(model,weights)
   weights <- weights[weights != 0]
   if (!length(weights)) .model_stop("The contrast is constant.", "BayesTools_linear_target_unavailable")
   groups <- model$groups[names(weights)]
-  active <- unique(unname(groups))
+  active <- unique(c(unname(groups), if (conditional) opens))
   gated <- intersect(active, names(model$gates))
   if (length(gated) > 14L) .model_stop("This request requires more than 16384 component laws.")
   components <- seq_len(2^length(gated))
   open <- matrix(TRUE, length(components), length(active), dimnames = list(NULL, active))
   for (i in seq_along(gated)) open[, gated[i]] <- bitwAnd(components - 1L, bitwShiftL(1L, i - 1L)) != 0L
   probability <- exp(.gate_log_mass(model, open[, gated, drop = FALSE]))
-  if (!is.null(event) && (length(event) != 1L || !event %in% active)) {
-    .model_stop("The requested gate must be a contributing group.")
-  }
-  contributors <- .linear_contributors(model, weights)
-  keep <- if (!conditional || (is.null(event) && !length(contributors))) {
-    rep(TRUE, nrow(open))
-  } else if (is.null(event)) {
-    rowSums(open[, contributors, drop = FALSE]) > 0
-  } else open[, event]
-  if (!any(probability[keep] > 0)) .model_stop("The contrast has no eligible prior population.")
+  keep <- if (!conditional || !length(opens)) rep(TRUE, nrow(open)) else rowSums(open[, opens, drop = FALSE]) > 0
+  keep <- keep & probability > 0
+  if (!any(keep)) .model_stop("The contrast has no eligible prior population.")
   open <- open[keep, , drop = FALSE]
   probability <- probability[keep] / sum(probability[keep])
   list(weights = weights, groups = groups, open = open, probability = probability)
@@ -152,7 +145,7 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
     log_bf <- stats::qlogis(posterior) - stats::qlogis(prior)
   }
   list(log_bf = log_bf, prior = prior, posterior = posterior, rows = projection$rows,
-       event = projection$event, groups = if (is.null(event)) .linear_contributors(fit$model, weights) else event)
+       event = projection$event, groups = if (is.null(event)) .linear_contributors(fit$model, weights) else .event_groups(fit$model, weights, event))
 }
 
 # Coefficients sharing a source describe one random variable. Combine
@@ -172,9 +165,14 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
   if (vector) setNames(as.numeric(weights),colnames(weights)) else weights
 }
 
-.alias_event <- function(model, event) {
-  if (length(event)==1L && event %in% names(model$aliases)) {
-    return(unname(model$groups[[model$aliases[[event]]]]))
-  }
-  event
+# The groups that open a contrast: the contributing ones, or those of 'event'.
+# An ungated constant does not open anything. Without a group, every model counts.
+.event_groups <- function(model, weights, event = NULL) {
+  if (is.null(event)) return(.linear_contributors(model, .fold_aliases(model, weights)))
+  if (!is.character(event) || !length(event) || anyNA(event)) .model_stop("Unknown inclusion event.")
+  shared <- event %in% names(model$aliases)
+  event[shared] <- vapply(model$aliases[event[shared]], function(id) unname(model$groups[[id]]), "")
+  if (!all(event %in% c(model$groups, names(model$inclusion)))) .model_stop("Unknown inclusion event.")
+  own <- setdiff(names(model$groups)[model$groups %in% event], names(model$aliases))
+  unique(event[event %in% c(names(model$gates), .linear_contributors(model, setNames(rep(1, length(own)), own)))])
 }
