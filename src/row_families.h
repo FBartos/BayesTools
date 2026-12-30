@@ -8,12 +8,9 @@
 #include <stdexcept>
 #include <vector>
 
-// Likelihoods whose parameters all have a linear predictor. A family is the
-// normalized log density of one row given the predictors of its parameters.
-// The first parameter is the mean on the scale of its link, and all others
-// have the link of the data: log(theta) or log(theta - 1). The predictor of a
-// Gaussian SD can also spread the variances around their average only, the
-// square of a scalar parameter.
+// Row likelihoods given predictors and scalars. The family determines the
+// meaning and link of mu, the first parameter. For averaged Gaussian rows
+// Data::gather() normalizes the scales before applying the precision weights.
 namespace bt {
 namespace rows {
 
@@ -106,7 +103,6 @@ struct Data {
   //' @param scalar,scalars Encoded constants and their number.
   //' @param out Destination in row order.
   //' @return Fills `out` with all parameters of each row.
-  //' @name bt::rows::Data::gather
   //' @noRd
   void gather(const double* eta, std::size_t length, const double* scalar, std::size_t scalars, std::vector<double>& out) const {
     out.resize(n*m);
@@ -239,9 +235,9 @@ inline double log_interval(double low, double high, bool logit) {
 //' \eqn{m=e^{x_0}}. Beta proportions use \eqn{m=\mathrm{logit}^{-1}(x_0)}.
 //' The binomial with complementary log-log link has
 //' \eqn{p=1-\exp(-e^{x_0})}. Ordinal location is \eqn{x_0}.
-//' Positive predictors encode log parameters except that Student
-//' \eqn{\nu=1+e^{x_2}}. A fixed or shared scalar \eqn{\nu} need only be
-//' positive. Extra zero probabilities use log odds as predictors.
+//' Predictors for positive parameters use log links except that Student
+//' \eqn{\nu=1+e^{x_2}}. A scalar \eqn{\nu>0} admits \eqn{\nu\le1},
+//' where the mean is undefined. Extra zero probabilities use log odds.
 //' `Positive` and `Probability` read non-threshold scalars as logarithms.
 //'
 //' @section Derivation:
@@ -266,6 +262,10 @@ inline double log_interval(double low, double high, bool logit) {
 //'    \deqn{\ell=\underbrace{\log\binom{n}{y}}_{C}+R(\alpha,y)+R(\beta,n-y)-R(\phi,n).}
 //'    The complementary log-log binomial has the same \eqn{C} plus
 //'    \eqn{y\log p-(n-y)e^{x_0}} since \eqn{\log(1-p)=-e^{x_0}}.
+//'    Direct exponentiation can give `NaN` on overflow when \eqn{y=n}
+//'    or \eqn{-\infty} on underflow when \eqn{y>0}, even though the
+//'    failure term vanishes for \eqn{y=n} and \eqn{\log p\sim x_0} as
+//'    \eqn{x_0\to-\infty}.
 //' 4. Write \eqn{f} for the base count mass. Poisson gives
 //'    \eqn{\log f(y)=-\log(y!)+yx_0-m}. Negative binomial has
 //'    variance \eqn{m+m^2/a}. Its count and shape factors are
@@ -305,7 +305,6 @@ inline double log_interval(double low, double high, bool logit) {
 //' @param i Zero-based row.
 //' @param x Gathered parameters of that row.
 //' @return Log density or log mass minus its data constant.
-//' @name bt::rows::log_density
 //' @noRd
 inline double log_density(const Data& d, std::size_t i, const double* x) {
   const double y = d.y[i];
