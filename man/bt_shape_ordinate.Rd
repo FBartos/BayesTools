@@ -3,9 +3,8 @@
 \title{Posterior density of the shape of a likelihood}
 \description{
 Estimate the posterior density of the shape of a negative binomial or Student-t
-likelihood at given points. The density given the linear predictor and the scale is
-computed in every draw and averaged, so that the estimate remains accurate where the
-posterior has few draws or a heavy tail.
+likelihood at given points by averaging the conditional densities given the
+linear predictor and scale of each draw.
 }
 \usage{
 bt_shape_ordinate(likelihood, linear, shape, prior, at, sd = NULL, chain = NULL,
@@ -28,12 +27,20 @@ its prior times the likelihood. Gauss-Legendre rules on the log scale, between
 quantiles of the draws and representable quantiles of the prior, integrate this product. Beyond them the
 likelihood is taken as constant, which holds for large shapes, where the likelihood
 approaches its Poisson or normal limit.
+
+If the prior density diverges at a finite endpoint, the rule can miss
+prior mass and overestimate the posterior density. Inspect
+\code{quadrature_relative_change} for sensitivity to the number of nodes.
 }
 \value{
-A list with the points \code{at}, the densities \code{values}, their \code{ratio} to
-the prior density, the relative Monte Carlo error \code{relative_mcse}, the largest
+A list with the points \code{at}, the densities \code{values}, the average
+normalized likelihood \code{ratio}, the relative Monte Carlo error \code{relative_mcse}, the largest
 contribution of one draw \code{max_weight_share}, the relative change with half of the
 quadrature nodes \code{quadrature_relative_change} and the number of \code{draws}.
+Where the prior density is positive and finite, \code{ratio} is the posterior
+density divided by the prior density. At zero or infinite prior density this
+quotient is undefined. The function still returns the average likelihood
+after dividing each draw's likelihood by its integral against the prior.
 }
 \seealso{\code{\link{bt_gaussian_ordinate}()} for regression coefficients.}
 \examples{
