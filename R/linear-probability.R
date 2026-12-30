@@ -152,6 +152,8 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
   as.list(drop(values %*% states$probability))
 }
 
+#' @rdname bt_hypothesis
+#' @order 5
 bt_partition_cells <- function(below, above, atom) {
   m <- length(below)
   if (length(above) != m || length(atom) != m) .ordinate_error("Supply one probability below, above and at each threshold.")

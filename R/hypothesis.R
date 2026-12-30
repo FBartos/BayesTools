@@ -2,6 +2,8 @@
 # computes the Bayes factors from the prior and the posterior of the contrasts,
 # which the 'source' of a package supplies.
 
+#' @rdname bt_hypothesis
+#' @order 2
 bt_hypothesis_source <- function(contrast, prior, draws, point, chain, labels = NULL, joint = NULL) {
   for (f in c(list(contrast, prior, draws, point), joint)) if (!is.function(f)) .hypothesis_invalid("Supply functions for the contrasts, the prior and the posterior.")
   list(contrast = contrast, prior = prior, draws = draws, point = point, chain = chain, labels = labels, joint = joint,
@@ -10,6 +12,8 @@ bt_hypothesis_source <- function(contrast, prior, draws, point, chain, labels = 
 
 # A point of the prior can miss a decimal bound by rounding: 0.1^2 is not
 # exactly 0.01. Such a point is on the bound.
+#' @rdname bt_hypothesis
+#' @order 4
 bt_on_bounds <- function(points, bounds) {
   for (at in bounds[is.finite(bounds)]) points[is.finite(points) & abs(points - at) <= 1e-12 * pmax(abs(points), abs(at))] <- at
   points
@@ -508,6 +512,144 @@ bt_on_bounds <- function(points, bounds) {
 }
 
 # Compare the hypotheses of one statement, separated by vs
+#' Test hypotheses about contrasts of parameters
+#'
+#' Read statements about contrasts of parameters and compute their Bayes factors.
+#' The package that fits the model supplies the prior and the posterior of a contrast.
+#'
+#' @param statement One statement. A hypothesis is a point such as `x = 0`, a
+#'   direction such as `x > z`, an interval such as `-1 < x < 1`, a
+#'   combination of regions with `&`, `|` and `!`, or
+#'   `unconstrained`. Separate hypotheses with spaces around `vs`.
+#'   Use `=` or `==` for equality, `!=` for its complement and
+#'   `<`, `<=`, `>` or `>=` for directions. Write intervals in increasing
+#'   order with constant endpoints. Only inequalities and intervals can
+#'   be combined in logical regions.
+#' @param source The result of `bt_hypothesis_source`.
+#' @param pairwise Also compare every pair of more than two hypotheses.
+#' @param contrast A function of the texts `left` and `right` of two sides
+#'   that returns their difference, or `left` alone if `right` is
+#'   `NULL`: a list of named `weights`, the constant `offset`, and
+#'   the `label` of the tested quantity. The optional `gate` names its
+#'   inclusion events, and `declared_base` and `declared_scale` identify
+#'   quantities written in several units. Optional `component` identifies
+#'   the target and `condition_text` describes the inclusion event. The
+#'   caller subtracts the offset from the bounds. Evaluate the weighted
+#'   sum without the offset in the remaining callbacks.
+#' @param prior A function of a contrast (`target`), increasing `bounds` and
+#'   a list of `contrasts`. It returns the prior probabilities of the cells
+#'   below, at, between and above the bounds. Given `contrasts`, it returns
+#'   them as `continuous`, and lists the point masses that they leave out as
+#'   `atoms`, each with its `probability` and the `values` of the contrasts.
+#'   Probabilities from simulated prior draws have their number as the attribute
+#'   `draws`, which adds a bound on their error to that of the Bayes factor.
+#' @param draws A function of a contrast and the `bounds` that returns the
+#'   posterior `values` in retained order under the conditioning event, whether each is a point
+#'   mass (`atom`), the `event` for all draws, the contributing
+#'   `groups`, and optionally a `note`.
+#' @param point A function of a contrast, a value and a label. It returns the
+#'   `log_bf` against the value, `prior_density`, `posterior_density`,
+#'   `method` and optional `diagnostics` with `relative_mcse` and
+#'   `warnings`. The log Bayes factor is the natural logarithm of the
+#'   prior density divided by the posterior density. For a value of positive prior probability `p`, it returns
+#'   `p` and the `indicator` of the draws at the value, and the number of
+#'   `draws` if `p` is simulated. Both have
+#'   `event`, `groups` and `note` as above.
+#' @param chain The chain of each posterior draw.
+#' @param labels Printed names of parameters that contain operators.
+#' @param joint An optional function of a list of contrasts of one term and their
+#'   `groups` that returns a matrix of joint prior draws under the conditioning event, with one column for
+#'   each contrast. It allows regions such as `(f[b] > 0) & (f[c] > f[b])`.
+#' @param tests,pairs Lists of the `tests` and `pairs` of statements.
+#' @param conditional Whether to add inclusion footnotes. The source determines
+#'   conditioning before the table is built.
+#' @param logBF,BF01 Report natural logarithms and reverse the direction
+#'   to evidence for the null, respectively. These options can be combined.
+#' @param densities,probabilities,methods Add columns with the densities at a
+#'   point, the probabilities of the regions, or the methods.
+#' @param points,bounds Numeric values.
+#' @param below,above,atom Probabilities below, above and at each increasing bound.
+#'
+#' @param x A hypothesis table or table set.
+#' @param digits,scientific Display precision and use of scientific notation.
+#' @param ... Additional print options for [bt_table()]. Leave empty for coercion.
+#' @param name A column, field or table name.
+#' @param i,j A column selector for one index, or row and column selectors.
+#' @param drop Allow a single column to simplify to a vector.
+#' @param row.names Optional row names for the exported data frame.
+#' @param optional Keep export names without making them syntactically valid.
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @details
+#' A single hypothesis is compared with its complement, and a point is the null
+#' hypothesis, even when written as `!=`. With two explicit sides the
+#' left side is the alternative and the right side is the null. The default
+#' Bayes factor favors the alternative. A region has score equal to its
+#' posterior probability divided by its prior probability. The unconstrained
+#' score is one. The Bayes factor is the ratio of the two scores. Posterior
+#' probabilities are fractions of the selected draws with equal row weights.
+#'
+#' Use distinct hypotheses on the same quantity and inclusion event.
+#' A joint region can combine different contrasts of one term with matching
+#' groups and event masks. Use a fresh source when changing the prior or
+#' draws because the source caches evaluations by statement.
+#' A point of positive prior probability and its negation are compared by their
+#' probabilities. For three or more hypotheses use disjoint points,
+#' directions or intervals. Each is compared
+#' with an equally weighted mixture of the others. The error of a Bayes factor
+#' combines the Monte Carlo errors of the regions, including their covariance, with
+#' those of the densities. If no posterior draw supports one of the hypotheses, the
+#' Bayes factor is zero or infinite, and it is missing if no draw supports either,
+#' with a note in the table. Invalid statements raise `BayesTools_hypothesis_statement`.
+#' Missing joint priors and inconsistent draws also raise
+#' `BayesTools_hypothesis_unavailable`. A constant target raises
+#' `BayesTools_linear_target_unavailable` and `BayesTools_hypothesis_unavailable`.
+#'
+#' `bt_on_bounds` moves a point mass that misses a bound only by rounding onto
+#' the bound, such as `0.1^2` and `0.01`.
+#'
+#' @returns `bt_hypothesis_source()` returns the callbacks, chain identifiers,
+#' labels and a cache in a list. `bt_on_bounds()` returns the adjusted
+#' points using a relative tolerance of `1e-12`.
+#' `bt_hypothesis()` returns lists `tests` and `pairs`. Each comparison
+#' records `alternative`, `null`, `log_bf`, `method`, the relative Monte
+#' Carlo error in percent (`error`), and the available probabilities,
+#' densities, conditioning information and diagnostics.
+#' `bt_hypothesis_table` returns a `bt_table`, or with pairs a
+#' `bt_table_set`, of class `BayesTools_hypothesis_BF`. The main table has `warning`
+#' (hidden in print), `Alternative`, `Null`, `BF` and `BF_error`. Optional
+#' columns give prior and posterior densities, probabilities for each side
+#' and the method. Use `$pairwise` for the comparisons in statement order.
+#' Single brackets subset the main table, preserving its metadata when
+#' possible. `as.data.frame()` stacks both tables with leading `component`
+#' and `parameter` columns and names the evidence column `BF10`, `BF01`,
+#' `logBF10` or `logBF01`. Printing returns the object invisibly.
+#' `bt_partition_cells` returns the probabilities of the cells below, at,
+#' between and above the bounds in order, or one for no bounds.
+#'
+#' @examples
+#' x <- stats::rnorm(1000, 0.5)
+#' source <- bt_hypothesis_source(
+#'   contrast = function(left, right = NULL) {
+#'     side <- if (is.null(right)) left else paste0("(", left, ") - (", right, ")")
+#'     c(bt_affine(side, function(label) list(weights = c(x = 1), offset = 0)), list(label = left))
+#'   },
+#'   prior = function(target, bounds, contrasts = NULL) {
+#'     p <- stats::pnorm(bounds / abs(target$weights))
+#'     cells <- if (length(bounds)) bt_partition_cells(p, stats::pnorm(-bounds / abs(target$weights)), 0 * p) else 1
+#'     if (is.null(contrasts)) cells else list(continuous = cells, atoms = list())
+#'   },
+#'   draws = function(target, bounds) {
+#'     list(values = x * target$weights, atom = logical(1000), event = rep(TRUE, 1000), groups = "x")
+#'   },
+#'   point = function(target, at, label) stop("not available"),
+#'   chain = rep(1, 1000)
+#' )
+#' test <- bt_hypothesis("x > 0", source)
+#' bt_hypothesis_table(test$tests)
+#' @aliases BayesTools_hypothesis_BF
+#' @rdname bt_hypothesis
+#' @order 1
 bt_hypothesis <- function(statement, source, pairwise = FALSE) {
   parts <- bt_tokens(statement, "\\s+vs\\s+", labels = source$labels)$terms
   if (anyDuplicated(gsub("==", "=", gsub("\\s", "", parts), fixed = TRUE))) .hypothesis_invalid("The compared hypotheses are the same.")
@@ -570,6 +712,8 @@ bt_hypothesis <- function(statement, source, pairwise = FALSE) {
   list(tests = list(test), pairs = list())
 }
 
+#' @rdname bt_hypothesis
+#' @order 3
 bt_hypothesis_table <- function(tests, pairs = list(), conditional = TRUE, logBF = FALSE, BF01 = FALSE,
                                 densities = FALSE, probabilities = FALSE, methods = FALSE) {
   rows <- function(tests, ...) .format_tests(tests, conditional, logBF, BF01, densities, probabilities, methods, ...)
@@ -768,6 +912,8 @@ bt_hypothesis_table <- function(tests, pairs = list(), conditional = TRUE, logBF
   out
 }
 
+#' @rdname bt_hypothesis
+#' @order 6
 print.BayesTools_hypothesis_BF <- function(x, digits = NULL, scientific = TRUE, ...) {
   if (!isTRUE(scientific) && !isFALSE(scientific)) .bt_table_error("Use TRUE or FALSE for 'scientific'.")
   dots <- .bt_bf_print_dots(list(...))
@@ -775,6 +921,8 @@ print.BayesTools_hypothesis_BF <- function(x, digits = NULL, scientific = TRUE, 
   do.call(printer, c(list(x, digits = digits, scientific = scientific), dots))
 }
 
+#' @rdname bt_hypothesis
+#' @order 8
 `$.BayesTools_hypothesis_BF` <- function(x, name) {
   if (inherits(x, "bt_table_set")) {
     if (name %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
@@ -790,6 +938,8 @@ print.BayesTools_hypothesis_BF <- function(x, digits = NULL, scientific = TRUE, 
   NextMethod("$")
 }
 
+#' @rdname bt_hypothesis
+#' @order 10
 `[[.BayesTools_hypothesis_BF` <- function(x, i, ...) {
   if (inherits(x, "bt_table_set") && ...length() == 0L && is.character(i) && length(i) == 1L) {
     if (i %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
@@ -804,6 +954,8 @@ print.BayesTools_hypothesis_BF <- function(x, digits = NULL, scientific = TRUE, 
   NextMethod("[[")
 }
 
+#' @rdname bt_hypothesis
+#' @order 9
 `[.BayesTools_hypothesis_BF` <- function(x, i, j, ..., drop = TRUE) {
   tbl <- if (inherits(x, "bt_table_set")) .subset2(x, "tables")[["hypothesis"]] else x
   n_args <- nargs() - !missing(drop)
@@ -839,6 +991,8 @@ print.BayesTools_hypothesis_BF <- function(x, digits = NULL, scientific = TRUE, 
   df[i, j, drop = drop]
 }
 
+#' @rdname bt_hypothesis
+#' @order 7
 as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional = FALSE,
                                                    stringsAsFactors = FALSE, ...) {
   if (!isTRUE(stringsAsFactors) && !isFALSE(stringsAsFactors)) .bt_table_error("Supply TRUE or FALSE for 'stringsAsFactors'.")
