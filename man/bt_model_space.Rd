@@ -29,8 +29,10 @@ a term counts as included when its own gate and the total are open.
 \code{bt_gaussian_inclusion()} compares the states of its own gate.
 
 States that differ only in a gate without effect are one model, in which this gate
-is closed. The probabilities and the Bayes factor in \code{gates} of a gate in \code{effective} are those
-among the models where it has an effect.
+is closed. For a gate in \code{effective}, the posterior probability and Bayes
+factor use draws where it has an effect. Both are missing if there are no such
+draws. The reported prior is the declared gate probability. It equals the
+conditional prior when the gate has positive probability of being applicable.
 }
 \value{
 A list with
