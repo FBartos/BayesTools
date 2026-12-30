@@ -163,7 +163,19 @@ reference atom; otherwise a classed \code{bt_ordinate_error} is raised.}
 \code{bt_ordinate_plan()} returns a validated \code{bt_ordinate_plan} object.
 \code{bt_linear_coordinates()} returns weights on scalar coordinates,
 their prior and null laws, groups and ordered unit declarations. Ordered
-totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
+totals and fixed shares reduce exactly. A remaining random allocation
+prevents this reduction. The probability, density and partition
+functions have a separate calculation for ordered contrasts. If a
+single ordered unit still needs random shares of several factors,
+they raise \code{BayesTools_linear_target_unavailable}. Test its total,
+specify fixed fractions or simulate jointly with \code{\link[=bt_prior_draws]{bt_prior_draws()}}.
+
+An untruncated inverse-chi scale shared by a ridge group gives a
+joint Student law. For \code{\link[=prior_g]{prior_g()}}, scalar reduction requires a
+single coefficient from the group, no other gated term in that
+group and a fixed \code{g} or an untruncated inverse gamma prior on \code{g}.
+Two independent non-Gaussian coordinates are integrated by
+numerical convolution.
 \code{bt_law_probability()} accepts one or several thresholds for a single law. It, \code{bt_linear_probability()}, and vectorized \code{bt_linear_density()} return continuous density, probability below
 and above the threshold, and the discrete probability at the threshold.
 \code{bt_effect_probability()} returns the same for the effects of coefficients whose

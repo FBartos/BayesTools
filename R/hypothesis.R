@@ -551,7 +551,7 @@ bt_on_bounds <- function(points, bounds) {
 #'   `log_bf` against the value, `prior_density`, `posterior_density`,
 #'   `method` and optional `diagnostics` with `relative_mcse` and
 #'   `warnings`. The log Bayes factor is the natural logarithm of the
-#'   prior density divided by the posterior density. For a value of positive prior probability `p`, it returns
+#'   ratio of prior to posterior density. For a value of positive prior probability `p`, it returns
 #'   `p` and the `indicator` of the draws at the value, and the number of
 #'   `draws` if `p` is simulated. Both have
 #'   `event`, `groups` and `note` as above.
@@ -593,6 +593,12 @@ bt_on_bounds <- function(points, bounds) {
 #' A joint region can combine different contrasts of one term with matching
 #' groups and event masks. Use a fresh source when changing the prior or
 #' draws because the source caches evaluations by statement.
+#' Each compared region must have positive prior probability. For a
+#' single region this includes its complement. Two explicitly compared
+#' regions may overlap. The score for `unconstrained` is one, so
+#' `x > 0 vs unconstrained` reports the posterior probability of `x > 0`
+#' divided by its prior probability. For a continuous point hypothesis
+#' the score is posterior density divided by prior density.
 #' A point of positive prior probability and its negation are compared by their
 #' probabilities. For three or more hypotheses use disjoint points,
 #' directions or intervals. Each is compared
@@ -647,6 +653,9 @@ bt_on_bounds <- function(points, bounds) {
 #' )
 #' test <- bt_hypothesis("x > 0", source)
 #' bt_hypothesis_table(test$tests)
+#' comparison <- bt_hypothesis("x < -1 vs -1 <= x <= 1 vs x > 1", source, pairwise = TRUE)
+#' as.data.frame(bt_hypothesis_table(comparison$tests, comparison$pairs,
+#'                                   probabilities = TRUE, methods = TRUE))
 #' @aliases BayesTools_hypothesis_BF
 #' @rdname bt_hypothesis
 #' @order 1

@@ -91,10 +91,11 @@ cannot use \code{center = "columns"} or a penalized \code{smooth()} term.}
 and SDs. The variance divisor is the sum of frequencies minus one.
 A weighted SD needs a sum above one. These weights do not change the likelihood or drop factor levels.}
 
-\item{center}{A single logical. If true, subtract each continuous predictor's
+\item{center}{A single logical or \code{"columns"}. If true, subtract each continuous predictor's
 training mean before forming interactions. The default centers the predictors
 that are scaled. \code{"columns"} instead subtracts the training mean of every
-column of the design, also those of factors and interactions, except terms containing
+non-intercept column of the design, including factors and interactions,
+except terms containing
 \code{linear(s())} or \code{smooth(s())}. The intercept is then the linear predictor at these means, as in the
 brms package. It needs an intercept in the formula.
 The applied column shifts are stored in \code{shift}.}

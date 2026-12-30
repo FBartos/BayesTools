@@ -34,13 +34,14 @@ determine the multiple.}
 multiplied by its multiplier, such as the residual SD.}
 
 \item{conditional}{\code{TRUE} for the draws that include at least one contributing
-term after combining aliases. An always included term or a contrast
-without contributors selects every row. \code{FALSE} keeps every row.}
+term after combining aliases. An ungated constant shifts the
+contrast without opening its event. An ungated continuous term or
+a contrast without contributors selects every row. \code{FALSE} keeps
+every row.}
 
-\item{event}{optional groups used when \code{conditional = TRUE}, of which conditional draws include at least one
-instead of at least one contributing
-term after combining aliases. An always included term or a contrast
-without contributors selects every row. \code{FALSE} keeps every row.}
+\item{event}{Optional group names. With \code{conditional = TRUE}, keep
+draws including at least one of these groups in place of the
+default inclusion event.}
 
 \item{program}{the \code{\link[=bt_program]{bt_program()}} of the model, or a list with its
 \code{expressions}.}
@@ -72,9 +73,8 @@ are combined before checking for cancellation.
 \code{bt_program_law()} returns a function of thresholds. Its result is a list with the
 \code{density} of the continuous part, the probability \code{below} and \code{above}, the
 discrete probability \code{atom} at the threshold, and the Monte Carlo \code{error} of the
-density. Each positive multiple contributes the source density at the
-threshold divided by the multiple, with the density itself also divided
-by that multiple. A zero multiple contributes mass at zero. The average
+density. For source density \code{f}, threshold \code{x} and positive
+multiple \code{m} the contribution is \code{f(x / m) / m}. A zero multiple contributes mass at zero. The average
 uses all retained draws. \code{below} and \code{above} are strict probabilities.
 
 When a multiple varies with continuous coordinates, the estimate at zero
@@ -91,9 +91,10 @@ draws of a contrast of effects, and compute the prior of a quantity that is a no
 multiple of one coordinate, such as a random-effect SD that is a share of a common SD.
 }
 \details{
-For each scalar coordinate, sampling is stratified within each law. In particular, the draws of its prior, of its null prior, and
-of each component of a mixture have one value in each of their intervals of equal probability,
-in random order, which can reduce sampling error in averages.
+For each independent scalar coordinate, sampling is stratified within
+each law. For the active prior, the null prior and each component of a
+mixture, the draws include one value per interval of equal probability
+in random order. This can reduce sampling error in averages.
 Component choices and individual gate states are sampled without
 stratification. Gates with a joint prior follow that prior together. A coordinate with a closed gate comes from its
 null prior. Gates have the states that a sampler visits. A closed total of a

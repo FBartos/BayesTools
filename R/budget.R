@@ -100,7 +100,10 @@ bt_rescale <- function(law, multiplier) {
 #'   With the exact kernel give one concentration per term, counting both
 #'   parts of a spline as `s(x)`. With the other kernels the concentration
 #'   applies to each coefficient or random-effect SD. Name random parts
-#'   separately, for example `"sd(x | g)"`. See [bt_r2_budget()].
+#'   separately, for example `"sd(x | g)"`. With the exact kernel a named
+#'   concentration can reserve variance for a term absent from the
+#'   formula. Its share follows `gate_action`. The other kernels need
+#'   the corresponding design columns. See [bt_r2_budget()].
 #' @param share Prior for the share of a term's part of the budget that its fixed
 #'   effect has. The remainder belongs to its random effects. A list named by term gives
 #'   terms their own priors, and the others keep the uniform prior. The normal and Laplace
@@ -186,6 +189,10 @@ bt_rescale <- function(law, multiplier) {
 #' prior_R2()
 #' prior_R2(concentration = c(x = 1, f = 2))
 #' prior_R2(inclusion = list(x = .5, z = 1))
+#' # Give x a fixed-effect share with mean 2/3. Its random part
+#' # goes to blocks g and h in expected proportions 2/3 and 1/3.
+#' prior_R2(share = list(x = prior("beta", list(2, 1))),
+#'          weights = c(g = 2, h = 1))
 #' prior_R2(inclusion = prior("beta", list(1, 1)), total_inclusion = .5)
 #' # The defaults of R2D2() in brms
 #' prior_R2(concentration = .5, kernel = "normal")

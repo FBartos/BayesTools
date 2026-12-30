@@ -32,12 +32,13 @@
 #' @param weights weights of the contrast, named by coefficients. Every coefficient is
 #'   multiplied by its multiplier, such as the residual SD.
 #' @param conditional `TRUE` for the draws that include at least one contributing
-#'   term after combining aliases. An always included term or a contrast
-#'   without contributors selects every row. `FALSE` keeps every row.
-#' @param event optional groups used when `conditional = TRUE`, of which conditional draws include at least one
-#'   instead of at least one contributing
-#'   term after combining aliases. An always included term or a contrast
-#'   without contributors selects every row. `FALSE` keeps every row.
+#'   term after combining aliases. An ungated constant shifts the
+#'   contrast without opening its event. An ungated continuous term or
+#'   a contrast without contributors selects every row. `FALSE` keeps
+#'   every row.
+#' @param event Optional group names. With `conditional = TRUE`, keep
+#'   draws including at least one of these groups in place of the
+#'   default inclusion event.
 #' @param program the [bt_program()] of the model, or a list with its
 #'   `expressions`.
 #' @param node name of the derived quantity. It has to be a multiple of `source`, which
@@ -49,9 +50,10 @@
 #' @param scale a positive constant that multiplies the quantity.
 #'
 #' @details
-#' For each scalar coordinate, sampling is stratified within each law. In particular, the draws of its prior, of its null prior, and
-#' of each component of a mixture have one value in each of their intervals of equal probability,
-#' in random order, which can reduce sampling error in averages.
+#' For each independent scalar coordinate, sampling is stratified within
+#' each law. For the active prior, the null prior and each component of a
+#' mixture, the draws include one value per interval of equal probability
+#' in random order. This can reduce sampling error in averages.
 #' Component choices and individual gate states are sampled without
 #' stratification. Gates with a joint prior follow that prior together. A coordinate with a closed gate comes from its
 #' null prior. Gates have the states that a sampler visits. A closed total of a
@@ -83,9 +85,8 @@
 #' `bt_program_law()` returns a function of thresholds. Its result is a list with the
 #' `density` of the continuous part, the probability `below` and `above`, the
 #' discrete probability `atom` at the threshold, and the Monte Carlo `error` of the
-#' density. Each positive multiple contributes the source density at the
-#' threshold divided by the multiple, with the density itself also divided
-#' by that multiple. A zero multiple contributes mass at zero. The average
+#' density. For source density `f`, threshold `x` and positive
+#' multiple `m` the contribution is `f(x / m) / m`. A zero multiple contributes mass at zero. The average
 #' uses all retained draws. `below` and `above` are strict probabilities.
 #'
 #' When a multiple varies with continuous coordinates, the estimate at zero

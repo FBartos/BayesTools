@@ -176,7 +176,19 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #' `bt_ordinate_plan()` returns a validated `bt_ordinate_plan` object.
 #' `bt_linear_coordinates()` returns weights on scalar coordinates,
 #' their prior and null laws, groups and ordered unit declarations. Ordered
-#' totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
+#' totals and fixed shares reduce exactly. A remaining random allocation
+#' prevents this reduction. The probability, density and partition
+#' functions have a separate calculation for ordered contrasts. If a
+#' single ordered unit still needs random shares of several factors,
+#' they raise `BayesTools_linear_target_unavailable`. Test its total,
+#' specify fixed fractions or simulate jointly with [bt_prior_draws()].
+#'
+#' An untruncated inverse-chi scale shared by a ridge group gives a
+#' joint Student law. For [prior_g()], scalar reduction requires a
+#' single coefficient from the group, no other gated term in that
+#' group and a fixed `g` or an untruncated inverse gamma prior on `g`.
+#' Two independent non-Gaussian coordinates are integrated by
+#' numerical convolution.
 #' `bt_law_probability()` accepts one or several thresholds for a single law. It, `bt_linear_probability()`, and vectorized `bt_linear_density()` return continuous density, probability below
 #' and above the threshold, and the discrete probability at the threshold.
 #' `bt_effect_probability()` returns the same for the effects of coefficients whose

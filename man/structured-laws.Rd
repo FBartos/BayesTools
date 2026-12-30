@@ -37,8 +37,9 @@ effect under \code{"cumulative"} or the last level relative to zero under
 \item{allocation}{A vector of nonnegative fractions summing to one, or
 \code{list(alpha = ...)} with one positive Dirichlet concentration per
 increment. A Dirichlet declaration from \code{\link[=prior]{prior()}} also works.
-The default uses a flat Dirichlet. A single increment takes the whole total. An interaction of several ordered
-factors takes a list of them named by factor, and the others are flat.}
+The default uses a flat Dirichlet. A single increment takes the
+whole total. For several ordered factors supply a list named by
+factor. Omitted factors use flat Dirichlet allocations.}
 
 \item{contrast}{The matching fitted contrast. Ordered effects support
 \code{"cumulative"} and \code{"cumulative_levels"}. Match all ordered factors in the term.}
@@ -115,14 +116,14 @@ the inclusion gate is closed.
 
 In an interaction of factors, the coordinates of a centered factor depend on
 the order of its levels. Treatment and independent priors of such a term need
-an untruncated
-normal law with mean zero or a point at zero. A symmetric law also works when the
-centered factors have two levels. The same holds for a scalar \code{prior()} of
-a term with a centered factor of more than two levels. A single
+an untruncated normal law with mean zero or a point at zero. This also
+applies to a scalar \code{\link[=prior]{prior()}} assigned to a term with a centered
+factor of more than two levels. When all centered factors have two
+levels, any law symmetric about zero is allowed. A single
 binary factor can have a directional prior on its contrast, including
-in an interaction with numeric predictors. Each
-coordinate of a \code{bt_mixture()} has its own component, so a mixture is
-accepted only for centered factors with two levels. \code{bt_expand_priors()} refuses
+in an interaction with numeric predictors. Each coordinate of a
+\code{\link[=bt_mixture]{bt_mixture()}} has its own component. For a term with centered factors
+a mixture therefore requires those factors to be binary. \code{bt_expand_priors()} refuses
 other laws and ordered priors with a \code{BayesTools_basis_dependent_prior}
 condition. A flat \code{\link{prior_jeffreys}} is the same in every basis and is accepted.
 
@@ -136,13 +137,14 @@ unit dimension \eqn{d} and rate one half. A horseshoe uses a half-Cauchy
 local multiplier. A finite slab combines the product and slab scales by
 adding their inverse variances.
 
-\code{\link[=prior_g]{prior_g()}} gives the coefficients \eqn{\beta_S} of the terms that are
-included the joint prior
+Under \code{\link[=prior_g]{prior_g()}} the coefficients \eqn{\beta_S} of the included
+terms have the joint prior
 \eqn{\beta_S \sim N(0, g\,(X_S'X_S/n)^{-1})}{beta_S ~ N(0, g (X_S'X_S/n)^-1)}
 in units of \code{sigma} with centered columns \eqn{X_S}. The covariance
-of effects on the linear predictor scale includes a factor \code{sigma^2}. Every combination of
-included terms therefore has the prior of its own model, and neither the
-units nor the location of a predictor matter. The default law of \eqn{g} is
+of effects on the linear predictor scale includes a factor \code{sigma^2}.
+Each set of included terms has the prior of its own model. A change
+of origin leaves the centered design unchanged. A change of units
+rescales the slope inversely, preserving its centered contribution. The default law of \eqn{g} is
 the Zellner-Siow prior with scale \eqn{\sqrt{2}/4}. Because \eqn{g}
 multiplies the inverse of \eqn{X_S'X_S/n}, the hyper-g prior with parameter
 \eqn{a} is \code{prior("betaprime", list(1, a/2 - 1, 1/n))}, and its
@@ -156,6 +158,13 @@ d <- bt_design(~g, data.frame(g = ordered(letters[1:3])), contrast = "cumulative
 p <- prior_ordered(prior("normal", list(0, .5)))
 simulated <- bt_structured_rng(d, list(g = p), n = 10L)
 as.matrix(simulated)
+
+# Two ordered factors, one fixed split and one random split
+grid <- expand.grid(a = factor(1:3), b = factor(1:4))
+both <- bt_design(~ a:b, grid, contrast = "cumulative")
+split_prior <- prior_ordered(prior("normal", list(0, .5)),
+  allocation = list(a = c(.2, .8), b = list(alpha = c(1, 2, 1))))
+bt_structured_rng(both, list("a:b" = split_prior), n = 5L)
 }
 \seealso{
 \code{\link[=prior_regularized]{prior_regularized()}}, \code{\link[=prior_g]{prior_g()}}, \code{\link[=bt_prior_draws]{bt_prior_draws()}}
