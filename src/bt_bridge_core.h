@@ -85,9 +85,8 @@ inline double chain_mean_mcse(std::span<const double> x, std::span<const std::in
 // Held-out posterior rows with post_covered[i] == 0 represent states m not in S
 // (where proposal density g = 0); they contribute 0 to the posterior denominator
 // and 0 to its slope, while remaining on the unbroken chain timeline for MCSE.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Bridge fixed point and uncertainty of log evidence
 //'
 //' Solves the normal or symmetrized bridge equation for `.bridge_solve()`.
