@@ -350,13 +350,13 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
   if (!is.logical(conditional) || length(conditional) != 1L || is.na(conditional)) {
     .model_stop("Set conditional to TRUE or FALSE.")
   }
-  event <- .alias_event(fit$model,event)
+  opens <- if (!is.null(event)) .event_groups(fit$model, event = event)
   weights <- .fold_aliases(fit$model,weights)
   active <- weights != 0
   contributors <- lapply(seq_len(nrow(weights)), function(j) {
     .linear_contributors(fit$model, setNames(as.numeric(weights[j, ]), colnames(weights)))
   })
-  required <- lapply(contributors, function(keys) {
+  required <- lapply(if (is.null(event)) contributors else rep(list(opens), nrow(weights)), function(keys) {
     if (!length(keys) || any(!keys %in% names(fit$model$gates))) return(TRUE)
     sort(keys)
   })
@@ -365,12 +365,6 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
     rowSums(fit$events[, keys, drop = FALSE]) > 0
   }, logical(nrow(fit$events)))
   dim(inclusion) <- c(nrow(fit$events), nrow(weights))
-  if (!is.null(event)) {
-    if (!is.character(event) || length(event) != 1L || !event %in% colnames(fit$events)) {
-      .model_stop("Unknown inclusion event.")
-    }
-    inclusion[] <- fit$events[, event]
-  }
   if (conditional && is.null(event) && nrow(weights) > 1L) {
     # Two distinct events can happen to contain exactly the same sampled
     # iterations. Their prior populations are still different.

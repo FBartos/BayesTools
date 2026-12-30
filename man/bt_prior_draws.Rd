@@ -11,7 +11,7 @@ multiple of one coordinate, such as a random-effect SD that is a share of a comm
 \usage{
 bt_prior_draws(model, draws, ids = names(model$priors))
 
-bt_effect_draws(fit, weights, conditional = TRUE)
+bt_effect_draws(fit, weights, conditional = TRUE, event = NULL)
 
 bt_program_law(model, program, node, source, open = character(), scale = 1, draws = 50000L)
 }
@@ -24,6 +24,8 @@ determine the multiple.}
 \item{weights}{weights of the contrast, named by coefficients. Every coefficient is
 multiplied by its multiplier, such as the residual SD.}
 \item{conditional}{\code{TRUE} for the draws that include a term of the contrast.}
+\item{event}{optional groups, of which conditional draws include at least one
+instead of a term of the contrast.}
 \item{program}{the \code{\link{bt_program}()} of the model, or a list with its
 \code{expressions}.}
 \item{node}{name of the derived quantity. It has to be a multiple of \code{source}, which

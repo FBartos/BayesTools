@@ -353,7 +353,7 @@
 
 bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRUE, sd = NULL, loadings = NULL,
                                  effects = NULL, offset = NULL, fixed = NULL, coefficients = NULL, multiplied = FALSE,
-                                 seed = NULL, nodes = 80L, row_sd = NULL) {
+                                 seed = NULL, nodes = 80L, row_sd = NULL, event = NULL) {
   model <- .ordinate_model(fit, likelihood, fixed, nodes)
   ids <- model$design$ids
   if (!is.numeric(weights) || !.valid_ids(names(weights)) || !all(names(weights) %in% ids) || any(!is.finite(weights)) ||
@@ -364,7 +364,10 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
   target <- names(weights)[weights != 0]
   if (any(target %in% colnames(fixed))) .gaussian_unavailable("A coefficient that stays at its values has no conditional density.")
   coefficients <- .ordinate_multipliers(model, coefficients, fixed)
+  opens <- .event_groups(model, weights, event)
   groups <- unique(unname(model$groups[target]))
+  # The likelihood of a draw can depend on the inclusion of other terms.
+  if (conditional && !all(opens %in% groups)) .gaussian_unavailable("The conditional density needs an event of the terms of the contrast.")
   gates <- intersect(groups, names(model$gates))
   if (length(gates) > 6L) .gaussian_unavailable("The conditional density covers contrasts of at most six gated terms.")
   if (.gated_multiplier(model, gates, coefficients)) {
@@ -376,9 +379,8 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
   open <- if (length(gates)) as.matrix(expand.grid(rep(list(c(FALSE, TRUE)), length(gates)))) else matrix(NA, 1L, 0L)
   colnames(open) <- gates
   # Constants shift the contrast and do not contribute to its event.
-  contributors <- .linear_contributors(model, weights)
-  if (!length(contributors)) .gaussian_unavailable("The contrast is constant.")
-  event <- if (conditional && all(contributors %in% gates)) rowSums(open[, contributors, drop = FALSE]) > 0 else rep(TRUE, nrow(open))
+  if (!length(.linear_contributors(model, weights))) .gaussian_unavailable("The contrast is constant.")
+  event <- if (conditional && length(opens) && all(opens %in% gates)) rowSums(open[, opens, drop = FALSE]) > 0 else rep(TRUE, nrow(open))
   contrast <- matrix(0, length(ids), nrow(open), dimnames = list(ids, NULL))
   contrast[target, ] <- weights[target]
   chain <- bt_sample_info(fit$population)$chain

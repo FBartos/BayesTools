@@ -329,16 +329,18 @@ expect_inclusion <- function(fit, likelihood, gates, ...) {
 }
 
 # The density integrated over an interval is the share of the draws in it.
-expect_ordinates <- function(fit, likelihood, weights, conditional = TRUE, ...) {
+expect_ordinates <- function(fit, likelihood, weights, conditional = TRUE, event = NULL, ...) {
   x <- drop(as.matrix(fit$population)[, names(weights), drop = FALSE] %*% weights)
   terms <- intersect(fit$model$groups[names(weights)], names(fit$model$gates))
   open <- if (length(terms) < length(unique(fit$model$groups[names(weights)]))) rep(TRUE, length(x)) else
     rowSums(fit$events[, terms, drop = FALSE]) > 0
-  event <- if (conditional) open else rep(TRUE, length(x))
+  named <- event
+  event <- if (!is.null(named)) rowSums(fit$events[, named, drop = FALSE]) > 0 else if (conditional) open else rep(TRUE, length(x))
+  open <- open & event
   ends <- unname(stats::quantile(x[open], c(.002, .02, .1, .25, .5, .75, .9, .98, .998)))
   rule <- bt_gl_rule(8)
   at <- c(outer(rule$x, diff(ends)) + rep(ends[-length(ends)], each = 8))
-  out <- bt_gaussian_ordinate(fit, likelihood, weights, at, conditional = conditional, seed = 1, ...)
+  out <- bt_gaussian_ordinate(fit, likelihood, weights, at, conditional = conditional, event = named, seed = 1, ...)
   mass <- colSums(matrix(out$values, 8) * rule$w) * diff(ends)
   inside <- vapply(seq_along(mass), function(j) (x > ends[j] & x < ends[j + 1L] & open) - mass[j] * event, x)
   batch <- rowsum(inside, rep(1:40, each = nrow(inside) / 40)) / nrow(inside) * 40
@@ -414,6 +416,18 @@ test_that("ordinates of a Gaussian model reproduce the posterior", {
   expect_ordinates(fit, likelihood, stats::setNames(c(1, 2), ids[c(1, 5)]))
   expect_ordinates(fit, likelihood, stats::setNames(c(1, .4, -1), ids[c(5, 6, 7)]))
   expect_ordinates(fit, likelihood, stats::setNames(1, ids[6]), conditional = FALSE)
+  # Draws that include a named term
+  groups <- unname(model$groups[ids])
+  expect_ordinates(fit, likelihood, stats::setNames(c(1, .4), ids[c(5, 6)]), event = groups[6])
+  # A projection takes the draws of any group.
+  for (event in list(groups[6], unique(groups[c(2, 6)]))) {
+    open <- unname(rowSums(fit$events[, event, drop = FALSE]) > 0)
+    drawn <- bt_project(fit, matrix(1, 1, 1, dimnames = list(NULL, ids[6])), conditional = TRUE, event = event)
+    expect_identical(unname(drawn$event), open)
+    expect_equal(as.vector(drawn$values), unname(as.matrix(fit$population)[open, ids[6]]))
+  }
+  expect_error(bt_gaussian_ordinate(fit, likelihood, stats::setNames(1, ids[6]), 0, event = groups[c(2, 6)]), "terms of the contrast",
+               class = "BayesTools_ordinate_unavailable")
   expect_inclusion(fit, likelihood, unname(model$groups[ids[c(2, 5, 6)]]))
   # A truncated prior needs a contrast of its own.
   expect_error(bt_gaussian_ordinate(fit, likelihood, stats::setNames(c(1, 1), ids[c(2, 4)]), 0), class = "BayesTools_ordinate_unavailable")

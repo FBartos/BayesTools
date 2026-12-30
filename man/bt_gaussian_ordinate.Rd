@@ -14,7 +14,8 @@ every gated term in the same way, also when all draws include or exclude the ter
 bt_gaussian_ordinate(fit, likelihood, weights, at, conditional = TRUE,
   sd = NULL, loadings = NULL, effects = NULL, offset = NULL,
   fixed = NULL, coefficients = NULL, multiplied = FALSE,
-  seed = NULL, nodes = 80L, row_sd = NULL)
+  seed = NULL, nodes = 80L, row_sd = NULL,
+  event = NULL)
 
 bt_gaussian_inclusion(fit, likelihood, sd = NULL, loadings = NULL,
   effects = NULL, offset = NULL, fixed = NULL, coefficients = NULL,
@@ -29,6 +30,8 @@ record of its data, or a Gaussian \code{\link{bt_rows}()} record for the coeffic
 \item{conditional}{\code{TRUE} for the density given the inclusion of at least one
 term of the contrast, \code{FALSE} for that of the continuous part among all
 models.}
+\item{event}{optional groups of the contrast. The density is then given the
+inclusion of at least one of them instead of any term of the contrast.}
 \item{sd}{residual SD of every draw, by default the one that the model declares. For \code{\link{bt_rows}()}, the unit of
 the \code{loadings}, by default one.}
 \item{loadings}{covariance loadings of every draw, as in
