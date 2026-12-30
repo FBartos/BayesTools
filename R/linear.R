@@ -71,7 +71,10 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   limits <- limits[limits[, 1L] < limits[, 2L], , drop = FALSE]
   if (!nrow(limits)) .model_stop("There is no continuous component.")
   limits <- limits[order(limits[, 1L]), , drop = FALSE]
-  part <- cumsum(c(TRUE, limits[-1L, 1L] > cummax(limits[, 2L])[-nrow(limits)]))
+  start <- limits[-1L, 1L]
+  end   <- cummax(limits[, 2L])[-nrow(limits)]
+  # Intervals that meet can miss each other by rounding: 0.1 + 0.2 is not 0.3.
+  part  <- cumsum(c(TRUE, start - end > 1e-12 * pmax(abs(start), abs(end))))
   parts <- cbind(tapply(limits[, 1L], part, min), tapply(limits[, 2L], part, max))
   if (is.null(at)) {
     if (nrow(parts) > 1L) .model_stop("A single kernel cannot represent this disconnected continuous support.")

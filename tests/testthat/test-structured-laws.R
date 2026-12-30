@@ -211,3 +211,13 @@ test_that("a mixture with a point at zero is a gate of its other components", {
   expect_equal(three$law$probability, c(1, 2) / 3)
   for (law in list(normal, bt_gate(normal), bt_mixture(list(normal, wide)))) expect_identical(bt_spike_gate(law), law)
 })
+
+test_that("intervals that meet by rounding are connected", {
+  limits <- rbind(c(.1, .3), c(.1 + .2, .6))
+  for (scale in c(1, 10, -1)) {
+    scaled <- t(apply(scale * limits, 1L, sort))
+    expect_equal(.connected_support(scaled, scale * .29), sort(scale * c(.1, .6)))
+  }
+  expect_equal(.connected_support(rbind(c(.1, .3), c(.3001, .6)), .29), c(.1, .3))
+  expect_equal(.connected_support(rbind(c(-Inf, 0), c(0, Inf), c(1, 2)), 1), c(-Inf, Inf))
+})
