@@ -59,9 +59,8 @@
   times[1L] + (seq_len(nrow(chain)) - 1L) * times[3L]
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint empirical law of retained rows
 #'
 #' Builds one source for `bt_ensemble()` or `bt_samples()`.
@@ -171,9 +170,8 @@ bt_draws <- function(chains, events = NULL, atoms = NULL, defined = NULL,
                rows = rows, generation = generation)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Mixture of empirical model posteriors
 #'
 #' Supplies model masses to `.draw_condition()`.
@@ -224,9 +222,8 @@ bt_ensemble <- function(sources, log_mass) {
 
 # Model weights and within-model row weights are distinct. Recompute the
 # joint mass from original rows when refining a condition, before sampling.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditioning joint model and row masses
 #'
 #' Updates the full population before projection or resampling in `bt_samples()`.
@@ -340,17 +337,19 @@ bt_ensemble <- function(sources, log_mass) {
   picked
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint projection and optional resampling
 #'
 #' Selects coordinates of a weighted law for `bt_summary()` or display.
 #'
 #' @section Model and estimand of a projected posterior:
-#' Given conditional row probabilities \eqn{p_i} from `.draw_condition()`
-#' and coordinate selection \eqn{H}, the projected law has CDF
-#' \eqn{F(t)=\sum_i p_i I[H(x_i)\le t]} with componentwise comparison.
+#' Let \eqn{p_i} be the row probabilities from `.draw_condition()`. If the
+#' selected coordinates \eqn{H(x_i)} are defined on every retained row,
+#' their joint CDF is \eqn{F(t)=\sum_i p_i I[H(x_i)\le t]} with componentwise
+#' comparison. Otherwise the projection retains missing values and their
+#' masks. Condition on joint definedness for a joint CDF. With `na.rm = TRUE`,
+#' `bt_summary()` conditions each column separately.
 #'
 #' @section Derivation:
 #' 1. Keep requested columns on the same ordered rows. Without resampling,
