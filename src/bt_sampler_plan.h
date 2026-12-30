@@ -590,6 +590,7 @@ struct EffectPlanData {
   NodeRef mean, precision;
   std::vector<EffectBlock> blocks;
   std::vector<EffectPair> pairs;
+  int frequent_sampled = -1, frequent_integrated = -1;
 };
 
 // A mixture of models: switches with consecutive integer levels, and the

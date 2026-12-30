@@ -893,6 +893,16 @@ std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
   }
   SEXP working = list_field(x, "working");
   if (working != R_NilValue) {
+    SEXP frequent = list_field(working, "frequent");
+    if (frequent != R_NilValue) {
+      auto pair = read_int_vec(frequent, "effects.frequent");
+      auto leaf = [&](int j) { return j > 0 && static_cast<std::size_t>(j) <= out->scale.leaves; };
+      if (pair.size() != 2 || !leaf(pair[0]) || !leaf(pair[1]) || pair[0] == pair[1]) {
+        throw std::runtime_error("A frequent variance trade needs two different leaves");
+      }
+      out->frequent_sampled = pair[0] - 1;
+      out->frequent_integrated = pair[1] - 1;
+    }
     out->y = read_double_vec(list_field(working, "y"), "effects.y");
     out->mean = bt::resolve_node_ref(bm, require_string(list_field(working, "mean"), "effects.mean"));
     out->precision = bt::resolve_node_ref(bm, require_string(list_field(working, "precision"), "effects.precision"));
