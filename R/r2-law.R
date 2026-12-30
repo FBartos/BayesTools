@@ -435,8 +435,8 @@
 #'    \eqn{1/s}. Hence the limit vanishes if all orders exceed one half,
 #'    diverges below one half or for tied halves, and for a unique
 #'    half is \eqn{c E[D^{-1/2}]} with \eqn{c=1/\mathrm B(1/2,b)} for a full Beta.
-#'    `.conv_end_order()` assigns a beta prime starting at zero order
-#'    one instead of its first shape, so the reported limit can be wrong.
+#'    For a beta prime with lower bound zero, `.conv_end_order()` uses
+#'    \eqn{p=1} regardless of the first shape, so the reported limit can be wrong.
 #'
 #' @section What must not change:
 #' Do not substitute the continuous kernel height for a random sign.
@@ -525,6 +525,8 @@
 #' @section Checks:
 #' * `tests/testthat/test-r2-law.R`
 #' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-t3-gates.R`
+#' * `maths/checks/gate-retained.wl`
 #'
 #' @param total,at Full fraction law and thresholds.
 #' @param shares,retained Independent part factors and retained law.
