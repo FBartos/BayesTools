@@ -35,6 +35,7 @@
     x >= minimum && x <= .Machine$integer.max && x == floor(x)
 }
 
+# See `bt_draws()` for the model and derivation.
 .draw_normalize <- function(x, count) {
 
   if (!is.numeric(x) || !is.null(dim(x)) || length(x) != count ||
@@ -46,6 +47,7 @@
   shifted - log(sum(exp(shifted)))
 }
 
+# See `bt_draws()` for the model and derivation.
 .draw_iterations <- function(chain) {
 
   times <- attr(chain, "mcpar", exact = TRUE)
@@ -56,6 +58,49 @@
   }
   times[1L] + (seq_len(nrow(chain)) - 1L) * times[3L]
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint empirical law of retained rows
+#'
+#' Builds one source for `bt_ensemble()` or `bt_samples()`.
+#'
+#' @section Model and estimand of row probabilities:
+#' For joint draws \eqn{x_i} from a fit or simulation and log weights
+#' \eqn{a_i}, the empirical law is \eqn{\sum_i w_i\delta_{x_i}} where
+#' \eqn{w_i=e^{a_i}/\sum_j e^{a_j}}. By default each row has mass \eqn{1/N}.
+#'
+#' @section Derivation:
+#' 1. Stack chains in order, preserving the original iteration for each row.
+#'    For recorded start \eqn{s} and thinning \eqn{h}, row \eqn{i} within
+#'    a chain has iteration \eqn{s+(i-1)h}.
+#' 2. `.draw_normalize()` subtracts \eqn{b=\max_i a_i} from every log weight.
+#'    The common factor cancels, giving
+#'    \deqn{\log w_i=a_i-b-\log\sum_j\exp(a_j-b).}
+#' 3. Attach constants as point masses to each row. Carry `events`,
+#'    `defined` and `atoms` in the same order, including for zero-weight rows.
+#'
+#' @section What must not change:
+#' A repeated value alone cannot identify a structural atom or an event.
+#' Normalize over all retained rows, including chains of different lengths.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-samples.R`
+#' * `tests/testthat/test-maths-t7.R`
+#'
+#' @param chains Matrix or list of chain matrices.
+#' @param events,atoms,defined Row events and coordinate membership masks.
+#' @param log_weights Optional log masses in stacked order.
+#' @param generation Source revision.
+#' @param constants Fixed named values.
+#' @return A locked source of joint draws and their metadata.
+#' @name bt_draws
+#' @noRd
+NULL
 
 #' @details
 #' Bind numeric chains in chain-major order.
@@ -235,6 +280,40 @@ bt_draws <- function(chains, events = NULL, atoms = NULL, defined = NULL,
                rows = rows, generation = generation)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Mixture of empirical model posteriors
+#'
+#' Supplies model masses to `.draw_condition()`.
+#'
+#' @section Model and estimand of the unconditional ensemble:
+#' Given model log masses \eqn{b_m} and within-model row probabilities
+#' \eqn{w_{mi}} from `bt_draws()`, the joint law assigns mass
+#' \eqn{\alpha_m w_{mi}} to row \eqn{i} of model \eqn{m}.
+#'
+#' @section Derivation:
+#' 1. Summing out the row gives \eqn{\alpha_m=e^{b_m}/\sum_k e^{b_k}}.
+#'    Store these log probabilities using `.draw_normalize()` alongside
+#'    the original sources.
+#'
+#' @section What must not change:
+#' A model's contribution is independent of the number of draws used to represent it.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-samples.R`
+#' * `tests/testthat/test-maths-t7.R`
+#'
+#' @param sources Draw sources in model order.
+#' @param log_mass One log mass per model.
+#' @return An ensemble retaining the separate within-model laws.
+#' @name bt_ensemble
+#' @noRd
+NULL
+
 #' @details
 #' Combine sources with one log mass per model, in source order.
 #' @rdname samples
@@ -257,6 +336,45 @@ bt_ensemble <- function(sources, log_mass) {
 
 # Model weights and within-model row weights are distinct. Recompute the
 # joint mass from original rows when refining a condition, before sampling.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Conditioning joint model and row masses
+#'
+#' Updates the full population before projection or resampling in `bt_samples()`.
+#'
+#' @section Model and estimand of an event in the ensemble:
+#' Let \eqn{\alpha_m} be model probabilities and \eqn{w_{mi}} original
+#' row probabilities within each model. Given the intersection \eqn{E}
+#' of all requested conditions, the desired joint probabilities are
+#' \deqn{P(m,i\mid E)=\alpha_m w_{mi} I_E(m,i)/P(E).}
+#'
+#' @section Derivation:
+#' 1. Filter current rows by `keep`. Recover original log weights from
+#'    `block` by source index. Within each surviving model compute
+#'    `fraction` as the log of \eqn{f_m=\sum_{i:(m,i)\in E}w_{mi}}.
+#' 2. `joint` contains \eqn{\log(\alpha_m f_m)}. Taking the log of the sum
+#'    of their exponentials gives `log_event_mass`. Normalizing yields
+#'    `log_model_mass`, with zero mass for excluded models.
+#' 3. Add that log model probability to the normalized within-model log
+#'    weights. On retained rows the two factors give
+#'    \deqn{\frac{\alpha_m f_m}{\sum_k\alpha_k f_k}\frac{w_{mi}}{f_m}=\frac{\alpha_m w_{mi}}{P(E)}.}
+#'
+#' @section What must not change:
+#' Each refinement reports the probability of the entire intersection
+#' under the original law. Reject an empty event.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-samples.R`
+#' * `tests/testthat/test-maths-t7.R`
+#'
+#' @param plan Original model masses, source blocks and current rows.
+#' @param event Declared name, aligned logical mask or no condition.
+#' @return Updated plan with joint event mass, conditional model masses and row weights.
+#' @noRd
 .draw_condition <- function(plan, event) {
 
   log_total <- function(w) max(w) + log(sum(exp(w - max(w))))
@@ -304,6 +422,7 @@ bt_ensemble <- function(sources, log_mass) {
   plan
 }
 
+# See `bt_samples()` for the model and derivation.
 .draw_pick <- function(rows, n, seed) {
 
   if (!.draw_integer(n, 1) || (!is.null(seed) && !.draw_integer(seed))) {
@@ -332,6 +451,46 @@ bt_ensemble <- function(sources, log_mass) {
   rownames(picked) <- NULL
   picked
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint projection and optional resampling
+#'
+#' Selects coordinates of a weighted law for `bt_summary()` or display.
+#'
+#' @section Model and estimand of a projected posterior:
+#' Given conditional row probabilities \eqn{p_i} from `.draw_condition()`
+#' and coordinate selection \eqn{H}, the projected law has CDF
+#' \eqn{F(t)=\sum_i p_i I[H(x_i)\le t]} with componentwise comparison.
+#'
+#' @section Derivation:
+#' 1. Keep requested columns on the same ordered rows. Without resampling,
+#'    retain their conditional weights.
+#' 2. For display, `.draw_pick()` draws \eqn{n} independent indices with
+#'    replacement using representable \eqn{p_i}. The expected count of
+#'    row \eqn{i} is \eqn{np_i}. Each occurrence gets log weight \eqn{-\log n}
+#'    and the same index is used for every coordinate and mask.
+#'
+#' @section What must not change:
+#' Condition before resampling. A resampled projection may only be narrowed
+#' to columns. Its occurrence order is not a Markov chain.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-samples.R`
+#' * `tests/testthat/test-maths-t7.R`
+#'
+#' @param source Original population or earlier projection.
+#' @param quantities Optional coordinate selection.
+#' @param event Event in input row order.
+#' @param n,seed Optional display size and local seed.
+#' @return A projection with one allocation shared by all columns.
+#' @name bt_samples
+#' @noRd
+NULL
 
 #' @details
 #' Project common fitted coordinates from a source or a previous projection.
