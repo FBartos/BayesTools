@@ -5,6 +5,7 @@
 
 .ordered_gl_cache <- new.env(parent = emptyenv())
 
+# Cached rule for bt_gl_rule(). See its derivation below.
 .ordered_gl_rule <- function(n) {
   key <- as.character(n)
   rule <- .ordered_gl_cache[[key]]
@@ -17,6 +18,48 @@
 
 # Stable B-spline evaluation of the Irwin-Hall density of sum_{j=1}^n U_j
 # (n iid Uniform(0,1)) on [0, n]. Strictly convex combinations -> no cancellation.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Density, nodes and tails for equally spaced weights
+#'
+#' `.ordered_simplex_nodes()` and `.ordered_irwin_hall_product_prob()` use
+#' this law for the projection of a flat simplex.
+#'
+#' @section Model and estimand of the uniform sum:
+#' Let \eqn{X_n=\sum_{j=1}^n U_j} for independent standard uniforms. Find
+#' its density \eqn{f_n(x)}, its CDF and a rule for \eqn{E[g(X_n)]}.
+#'
+#' @section Derivation:
+#' 1. Start with unit density on the unit interval. Convolution gives
+#'    \eqn{f_k(t)=\int_{t-1}^t f_{k-1}(s)\,ds}. Repeated integration
+#'    differences yield truncated powers for \eqn{k\ge2},
+#'    \deqn{f_k(t)=\frac{1}{(k-1)!}\sum_{i=0}^k(-1)^i {k\choose i}(t-i)_+^{k-1}.}
+#' 2. Split the binomial coefficient by Pascal's identity. Since
+#'    \eqn{i{k-1\choose i}=(k-i){k-1\choose i-1}}, collecting equal
+#'    powers in the two shifted sums gives
+#'    \deqn{f_k(t)=\frac{t f_{k-1}(t)+(k-t) f_{k-1}(t-1)}{k-1}.}
+#'    `B` holds shifted densities at \eqn{t=x-j+1}. `B_next` uses
+#'    neighboring columns, avoiding the alternating sum.
+#' 3. `.irwin_hall_nodes()` multiplies unit-panel quadrature weights by
+#'    \eqn{f_n}. `.irwin_hall_cdf()` integrates to `z`, scaling the nodes
+#'    and weights to the length of the last partial interval. The density
+#'    has degree at most \eqn{n-1} between integers.
+#'
+#' @section What must not change:
+#' Use the knots at every integer. The upper tail follows by reflection
+#' \eqn{P(X_n>z)=P(X_n<n-z)}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-t9.R` and `tests/testthat/test-ordinates.R`.
+#'
+#' @param x Points at which to evaluate the density.
+#' @param n Number of independent uniforms.
+#' @return Density at each point.
+#' @noRd
 .irwin_hall_density <- function(x, n) {
   if (n == 1L) return(as.numeric(x >= 0 & x <= 1))
   m <- length(x)
@@ -40,6 +83,7 @@
   as.numeric(B[, 1L])
 }
 
+# Integrates against the law derived at .irwin_hall_density().
 .irwin_hall_nodes <- function(n, n_gl = 24L) {
   rule <- .ordered_gl_rule(n_gl)
   x <- unlist(lapply(seq_len(n), function(k) (k - 1) + rule$x), use.names = FALSE)
@@ -48,6 +92,7 @@
   list(x = x, w = w)
 }
 
+# Integrates the density up to z as derived at .irwin_hall_density().
 .irwin_hall_cdf <- function(z, n, n_gl = 24L) {
   rule <- .ordered_gl_rule(n_gl)
   vapply(z, function(zv) {
@@ -68,6 +113,44 @@
   }, numeric(1))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Gauss-Legendre integration on the unit interval
+#'
+#' `.ordered_gl_rule()` caches these rules for ordered contrast integrals.
+#'
+#' @section Model and estimand of the uniform integral:
+#' For \eqn{U\sim\mathrm{Uniform}(0,1)}, approximate
+#' \eqn{E[g(U)]=\int_0^1 g(u)\,du} by \eqn{\sum_i w_i g(x_i)}.
+#'
+#' @section Derivation:
+#' 1. On \eqn{[-1,1]} under density \eqn{1/2}, the orthonormal Legendre
+#'    polynomials are \eqn{\sqrt{2j+1}P_j}. Their three-term recurrence
+#'    gives multiplication by the argument a symmetric matrix with zero
+#'    diagonal and off-diagonal \eqn{j/\sqrt{4j^2-1}}, as in `.conv_gl_rule()`.
+#' 2. The first diagonal entry of its \eqn{k}th power integrates the
+#'    monomial of degree \eqn{k}. Truncating to order \eqn{n} preserves it
+#'    through \eqn{2n-1} since reaching degree \eqn{n} and returning to zero
+#'    takes at least \eqn{2n} steps. Diagonalizing and mapping to the unit
+#'    interval gives, for eigenvalues and unit eigenvectors,
+#'    \deqn{x_i=(1+\lambda_i)/2,\qquad w_i=Q_{1i}^2.}
+#'
+#' @section What must not change:
+#' The weights already sum to one. A panel of length \eqn{h} needs
+#' weights \eqn{h w_i}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-phase-ab-contracts.R`.
+#'
+#' @param n Rule order.
+#' @return Nodes `x` and integration weights `w`.
+#' @name bt_gl_rule
+#' @noRd
+NULL
 #' Shared quadrature and exact-arithmetic primitives
 #'
 #' Reusable numerical primitives shared by downstream packages for
@@ -104,6 +187,7 @@ bt_gl_rule <- function(n) {
 # U ~ Beta(A, B). On [0, 0.5] when A < 1, integrate in s = u^A space so u^(A-1) du
 # = ds / A is completely smooth; on [0.5, 1] when B < 1, integrate in s = (1-u)^B
 # space so (1-u)^(B-1) du = -ds / B is completely smooth across all panels.
+# Implements the changes of variable derived at bt_beta_quad_nodes().
 .beta_quad_nodes <- function(A, B, extra = numeric(0), lo = 0, hi = 1, n_gl = 32L,
                              probs = c(1e-4, 1e-2, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 1 - 1e-4),
                              compact = FALSE) {
@@ -240,6 +324,55 @@ bt_gl_rule <- function(n) {
        mass_error = abs(sum(w_ok) - target_mass))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Integration with respect to a Beta share
+#'
+#' `.ordered_simplex_nodes()` and the product integrals use this rule
+#' through `.beta_quad_nodes()`.
+#'
+#' @section Model and estimand of the Beta integral:
+#' For \eqn{U\sim\mathrm{Beta}(A,B)} with positive shapes integrate
+#' \deqn{E[g(U)1_{\ell\le U\le h}]=\int_\ell^h g(u)\frac{u^{A-1}(1-u)^{B-1}}{B(A,B)}\,du.}
+#' The subinterval retains its prior mass.
+#'
+#' @section Derivation:
+#' 1. Split at one half, extra knots and available quantiles. On an
+#'    ordinary panel multiply the `bt_gl_rule()` weights by panel length
+#'    and the Beta density, with `log_norm` equal to \eqn{-\log B(A,B)}.
+#' 2. On the left if \eqn{A<1}, set \eqn{s=u^A}. On the right if
+#'    \eqn{B<1}, set \eqn{s=(1-u)^B} and reverse the bounds. The two
+#'    transformed measures, respectively, are
+#'    \deqn{\frac{(1-u)^{B-1}}{A B(A,B)}\,ds,\qquad \frac{u^{A-1}}{B B(A,B)}\,ds.}
+#'    Apply the rule on `s_pts`, using `lu` or `l1` from the inverse
+#'    transformation to retain small endpoint distances.
+#' 3. Compare the weight sum with `target_mass` from Beta tails. For
+#'    two small probabilities \eqn{p\ge q} on one side evaluate
+#'    \eqn{p-q=-p\,\mathrm{expm1}(\log q-\log p)}. An empty interval
+#'    has zero mass and the public rule returns zero error.
+#'
+#' @section What must not change:
+#' Each substitution removes just one endpoint power. The mass diagnostic
+#' checks the constant integrand only.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-phase-ab-contracts.R` and `tests/testthat/test-maths-t9.R`.
+#'
+#' @param A,B Beta shapes.
+#' @param extra Additional interior knots.
+#' @param lo,hi Subinterval endpoints.
+#' @param n_gl Rule order per panel.
+#' @param probs Probabilities for quantile knots.
+#' @param compact Omit fine endpoint subdivisions.
+#' @return `u`, `w`, the two log distances `log_u` and `log_1mu`,
+#' and the absolute mass discrepancy `mass_error`.
+#' @name bt_beta_quad_nodes
+#' @noRd
+NULL
 #' @rdname bt_quadrature
 #' @order 2
 bt_beta_quad_nodes <- function(A, B, extra = numeric(0), lo = 0, hi = 1, n_gl = 32L,

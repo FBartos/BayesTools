@@ -1,5 +1,149 @@
 # Evaluate one atomic gate/mixture component of a random-ordered contrast at
 # vector `at`. Returns list(point = logical, offset = numeric, prob = list(density, below, above, atom)).
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior law within one ordered gate and mixture case
+#'
+#' `.ordered_linear_probability()` and `.ordered_linear_partition()` call
+#' this before averaging over the discrete states.
+#'
+#' @section Model and estimand of an ordered component:
+#' Fix the gate configuration and mixture choices. Let \eqn{b} contain
+#' the constants, \eqn{M} the remaining scalar sum, and \eqn{T_j} the
+#' independent continuous ordered totals. For one remaining Dirichlet
+#' allocation \eqn{W\sim\mathrm{Dirichlet}(\alpha)} independent of those
+#' variables the contrast is
+#' \deqn{L=b+M+c_f^\top W+\sum_j T_j c_j^\top W.}
+#' Here \eqn{c_f} combines point totals. Find the continuous density of
+#' \eqn{L} at \eqn{x}, its probabilities strictly below and above \eqn{x}
+#' and its mass there. A deterministic case also supplies the atom location.
+#'
+#' @section Derivation:
+#' 1. `.reduce_linear_component()` supplies scalar constants and active
+#'    laws. For each allocation sum point totals times their weight
+#'    vectors in `c_fixed`. Equal entries give a constant because
+#'    \eqn{\sum W_i=1}. Combine it with `fixed_w` and `fixed_x` in
+#'    `offset`. Without a random contribution return the point at
+#'    \eqn{b}. With only scalar laws use an affine law or a convolution.
+#'    More than one active independent allocation is unsupported.
+#' 2. For independent normal totals with proportional vectors
+#'    \eqn{c_2=r c_1}, replace the pair by \eqn{T_1+rT_2}. Its mean is
+#'    \eqn{\mu_1+r\mu_2} and variance \eqn{\sigma_1^2+r^2\sigma_2^2}.
+#'    This uses the same allocation in both terms.
+#' 3. With only point totals, two distinct weights give an affine Beta
+#'    law and equally spaced distinct weights on a flat simplex give a
+#'    shifted and scaled Irwin-Hall law by `.ordered_simplex_nodes()`.
+#'    For spacing `h` divide the density by \eqn{h} and evaluate the
+#'    tails at `x_s` \eqn{=(x-b-v_1)/h}. Other pure point-total
+#'    projections still requiring integration are refused.
+#' 4. For one continuous total alone, condition on \eqn{S=c^\top W}.
+#'    With \eqn{y=x-b} the density integral is \eqn{E[f_T(y/S)/|S|]}
+#'    away from zero. Use `.ordered_scaled_beta_prob()` if one of two
+#'    weights is zero, `.ordered_affine_beta_prob()` for two nonzero
+#'    weights, `.ordered_irwin_hall_product_prob()` for flat equal spacing
+#'    or `.ordered_dirichlet3_product_prob()` for three weights.
+#'    `.ordered_smooth_t_prob()` conditions on the total near an interior
+#'    zero for totals separated from zero. Exact knots use limits.
+#'    Unresolved proximity to a knot can cause a density refusal.
+#' 5. For a scalar \eqn{M=wX} and a fixed-total projection \eqn{S=c_f^\top W}
+#'    the convolution is
+#'    \deqn{f_L(x)=\int f_S(s) f_X((y-s)/w)\,\frac{ds}{|w|},\qquad P(L<x)=E[F_M(y-S)].}
+#'    `.convolve_pair()` handles an affine Beta projection. For a uniform
+#'    sum split at its knots and the reflected bounds `s_b` of the scalar.
+#'    If \eqn{f_X} behaves as \eqn{C d^{q-1}} in distance to a bound,
+#'    scaling gives coefficient \eqn{C/|w|^q}. In `eval_sc_panel` set
+#'    the distance in projection units to \eqn{\Delta z^{1/q}}.
+#'    The power times the Jacobian gives \eqn{C\Delta^q/(q|w|^q)}.
+#'    Tails retain the Jacobian \eqn{\Delta z^{1/q-1}/q}.
+#' 6. For three general weights, use the two sticks \eqn{u,z} of
+#'    `.ordered_dirichlet3_product_prob()`. When all projection values
+#'    are inside the scalar range use `sn_full`. Otherwise `eval_3s_one`
+#'    intersects \eqn{s=h(u)-D(u)z} with
+#'    \eqn{[y-\max M,y-\min M]}, where
+#'    \deqn{h(u)=v_3-(v_3-v_1)u,\qquad D(u)=(v_3-v_2)(1-u).}
+#'    The endpoints in \eqn{z} give `z_in_lo` and `z_in_hi`. For tails
+#'    add the excluded Beta masses to the respective sides. For density
+#'    set \eqn{z=z_{\rm lo}+\Delta z\,t} with width `dz`. A Beta endpoint
+#'    order \eqn{a} and a scalar endpoint order \eqn{q} give the combined
+#'    order \eqn{a+q-1}, counting each absent power as order one. With
+#'    these two orders `p0` and `p1` integrate against a Beta rule in
+#'    \eqn{t}, multiplying by
+#'    \deqn{\frac{\Delta z\,B(p_0,p_1)}{B(A_2,A_3)}\frac{z^{A_2-1}(1-z)^{A_3-1}f_X((y-s)/w)}{t^{p_0-1}(1-t)^{p_1-1}|w|}.}
+#'    This is `exp(lt)` before the outer reweighting.
+#' 7. For the outer rule split where either endpoint of the moving
+#'    interval meets a scalar bound. At such a `vc` let \eqn{d} be
+#'    the gap in projection units. A shrinking overlap contributes
+#'    \deqn{\int_0^d r^{a-1}(d-r)^{q-1}\,dr=d^{a+q-1}B(a,q).}
+#'    For an overlap extending away from the contact and \eqn{a+q<1},
+#'    substituting \eqn{r=d t/(1-t)} gives
+#'    \deqn{\int_0^\infty r^{a-1}(d+r)^{q-1}\,dr=d^{a+q-1}B(a,1-a-q).}
+#'    Exchange \eqn{a,q} for the other orientation. `eval_vc_small`
+#'    multiplies by the outer density, \eqn{C/|w|^q} and
+#'    \eqn{1/[D(u)^a B(A_2,A_3)]}. The gap is `d21` or `d31` times
+#'    \eqn{|u-v_c|}. Use a power substitution with order `pw`
+#'    \eqn{=a+q}. At a stick end include its own power and reweight
+#'    changed Beta shapes by the original density divided by the rule
+#'    density. At a vertex of concentration \eqn{A_j} let
+#'    \eqn{p=\sum_{i\ne j}A_i}. An interior collision diverges for
+#'    \eqn{p+q\le1}. An outer touch instead contributes the limit of
+#'    \deqn{\frac{C B(p,q) E[H^{-p}]}{|w|^q B(A_j,p)}d^{p+q-1},}
+#'    with `h_z` \eqn{=H} the average distance to the other vertices
+#'    using their normalized shares. Reflection at the middle knot
+#'    exchanges the tails.
+#' 8. With one scalar and one random ordered total and no variable
+#'    fixed-total part, the nonnormal route averages the convolution
+#'    of \eqn{wX+sT} over Beta or uniform-sum nodes `sn`. At \eqn{s=0}
+#'    only the scalar remains.
+#' 9. For independent untruncated normals put \eqn{s_j=c_j^\top W}.
+#'    Conditional on the common allocation the contrast is normal with
+#'    \deqn{m(W)=m_0+c_f^\top W+\sum_j s_j\mu_j,\qquad v(W)=v_0+\sum_j s_j^2\sigma_j^2.}
+#'    Here `m0` and `v0` are the moments of \eqn{b+M}. Sum concentrations
+#'    only for identical rows of `C_mat`. `S_mat` projects all columns
+#'    together with two or three distinct rows. Pass `mu_k` and the square
+#'    root of `var_k` to `.ordered_normal_mixture_prob()` using the
+#'    conditional normal density and tails at each node.
+#' 10. For one column split near the mean crossing and variance minimum
+#'    with `gauss_s_knots`. For fixed totals the numerical window extends
+#'    ten scalar SDs either side of the crossing, assigning the outside
+#'    masses to the corresponding tails. A uniform shift on
+#'    \eqn{[c_0,c_1]} instead integrates analytically. With
+#'    \eqn{z_j=(x-m_0-c_j)/\sqrt{v_0}} and \eqn{G(z)=z\Phi(z)+\phi(z)},
+#'    differentiation gives \eqn{G'=\Phi}, hence
+#'    \deqn{f_L(x)=\frac{\Phi(z_0)-\Phi(z_1)}{c_1-c_0},\qquad F_L(x)=\sqrt{v_0}\frac{G(z_0)-G(z_1)}{c_1-c_0}.}
+#'    Use \eqn{G(-z)} for the reflected tail.
+#' 11. Without scalar variance or variable fixed part, common zero rows
+#'    give \eqn{L-b=U\tilde Y} where \eqn{U\sim\mathrm{Beta}(A_P,B_Z)}
+#'    is the independent mass on nonzero rows. With one such row use
+#'    a scaled Beta product. With two, integrate the normal mixture
+#'    over their relative share, scaling mean and SD by \eqn{U}.
+#'    At zero use \eqn{f_{\tilde Y}(0)(A_P+B_Z-1)/(A_P-1)} if
+#'    \eqn{A_P>1} and infinity otherwise. For the general joint rule
+#'    with `v0` zero, variance is \eqn{\|W^\top M_c\|^2} where `M`
+#'    contains rows of continuous weights scaled by total SDs. Check
+#'    vertices, minimize on edges by projection and solve the triangle
+#'    normal equations `A_tri` times `w12` equal to `rhs`. Refuse a
+#'    detected zero variance outside the special reductions.
+#'
+#' @section What must not change:
+#' Treat a fixed total with varying shares as random. Preserve cancellation
+#' within each owner, strict tails and support limits. A finite quadrature
+#' sum alone cannot establish that the defining density is finite.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-contrast.wl`, `tests/testthat/test-maths-t9.R`
+#' and `tests/testthat/test-ordinates.R`.
+#'
+#' @param plan Ordered projection and scalar chart.
+#' @param scalar_laws,ord_laws Selected scalar and total laws.
+#' @param scalar_on Gate indicators for scalar coordinates.
+#' @param at Evaluation points.
+#' @param need Select density, probability or all fields.
+#' @return Point indicator, fixed offset and a list of density, strict tails and atom.
+#' @noRd
 .ordered_eval_component <- function(plan, scalar_laws, ord_laws, scalar_on, at, need = "all") {
   sc <- plan$scalar
   n_sc <- length(sc$weights)

@@ -1,4 +1,71 @@
 # Exact density & tails of L = offset + a * T * U where U ~ Beta(A, B) independent of T.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' A total multiplied by an allocation subset
+#'
+#' `.ordered_eval_component()` uses this integral when all nonzero
+#' increment weights are equal.
+#'
+#' @section Model and estimand of a scaled Beta product:
+#' Let \eqn{L=b+aTU}, where \eqn{b} is fixed, \eqn{a\ne0} and the
+#' continuous total \eqn{T} is independent of the mass \eqn{U} on nonzero
+#' weights. Aggregating Dirichlet concentrations gives
+#' \eqn{U\sim\mathrm{Beta}(A,B)}. Find the continuous density and both
+#' strict tails at \eqn{x}.
+#'
+#' @section Derivation:
+#' 1. Set `y_raw` to \eqn{x-b} using the offset dot product, then
+#'    \eqn{y=(x-b)/a}. For \eqn{y\ne0} the conditional transformation
+#'    \eqn{t=y/u} gives
+#'    \deqn{f_L(x)=\int_{u_{\rm lo}}^{u_{\rm hi}}\frac{f_T(y/u)}{|a|u}\frac{u^{A-1}(1-u)^{B-1}}{B(A,B)}\,du.}
+#'    Intersect \eqn{0<u<1} with \eqn{t_{\rm lo}\le y/u\le t_{\rm hi}}.
+#'    For positive \eqn{y}, start at \eqn{y/t_{\rm hi}} if the upper
+#'    bound is positive and stop at \eqn{y/t_{\rm lo}} if the lower
+#'    bound is positive. Reflect both \eqn{y,T} for negative \eqn{y}.
+#' 2. For positive \eqn{a}, integrate \eqn{F_T(y/u)} for the lower tail
+#'    and its complement for the upper tail. Swap for negative \eqn{a}.
+#'    `mass_lo` and `mass_hi` add the Beta masses outside the active
+#'    interval to the tails whose conditional probability there is one.
+#'    `.beta_quad_nodes()` splits at images of total quantiles.
+#' 3. At a singular total end \eqn{e}, change from \eqn{u} to \eqn{t}
+#'    using \eqn{|du|/u=|dt|/|t|}. Write \eqn{f_T(t)\sim C|t-e|^{q-1}}.
+#'    `eval_t_end_panel` sets \eqn{|t-e|=\Delta z^{1/p}}, with Jacobian
+#'    \eqn{\Delta z^{1/p-1}/p}. Use \eqn{p=q}, or \eqn{p=B+q-1} if
+#'    \eqn{u=1} coincides with an inner total boundary, since
+#'    \eqn{1-u=|t-e|/|t|} there. A nonpositive combined order diverges.
+#' 4. Near a nonzero outer end \eqn{e} put `delta_e`
+#'    \eqn{\delta=|ae-(x-b)|/|ae|} and \eqn{u=1-\delta w}.
+#'    Then \eqn{|du|=\delta\,dw} and
+#'    \eqn{|y/u-e|=|e|\delta(1-w)/u}. `eval_w_half` removes singular
+#'    powers by integrating in \eqn{w^B} or \eqn{(1-w)^q}. For small
+#'    distances \eqn{d} the end tail is \eqn{Cd^q/q}. Integrating the
+#'    leading density in \eqn{w} gives
+#'    \deqn{f_L(x)\sim\frac{C B(B,q)|e|^{q-1}}{|a|B(A,B)}\delta^{B+q-1}.}
+#'    At the boundary this is infinite, finite or zero as \eqn{B+q}
+#'    is below, equal to or above one.
+#' 5. At `y_raw` zero use the sign of \eqn{aT} for tails and the cases
+#'    of `.ordered_zero_density_onesign()` with \eqn{H=|a|} for density.
+#'
+#' @section What must not change:
+#' Keep the absolute scale Jacobian and distinguish a shrinking outer
+#' interval from an inner singularity at the same Beta endpoint.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-contrast.wl`, `tests/testthat/test-maths-t9.R`
+#' and `tests/testthat/test-ordinates.R`.
+#'
+#' @param law_T Continuous total law.
+#' @param a Common nonzero increment weight.
+#' @param A,B Concentrations on nonzero and zero weights.
+#' @param at Evaluation points.
+#' @param fixed_w,fixed_x Factors in the offset dot product.
+#' @param need Select density, probability or all fields.
+#' @return Density, strict tails and zero atom.
+#' @noRd
 .ordered_scaled_beta_prob <- function(law_T, a, A, B, at, fixed_w = numeric(0),
                                       fixed_x = numeric(0), need = "all") {
   ctx <- .law_context(law_T)
@@ -409,6 +476,63 @@
 # sign-constant interval [s_lo, s_hi] (0 not in (s_lo, s_hi)), classifying and
 # power-warping any moving boundary where y_raw / s hits a finite endpoint of law_T,
 # including coincident share-density singularities (p_s + q_t <= 1 -> Inf).
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Density integral on one side of zero
+#'
+#' Used for affine Beta, uniform-sum and three-weight projections.
+#'
+#' @section Model and estimand of a product panel:
+#' For independent continuous \eqn{S,T} and nonzero \eqn{y}, find the
+#' contribution to the density of \eqn{ST} at \eqn{y} from an interval
+#' \eqn{I} of projection values with one sign.
+#'
+#' @section Derivation:
+#' 1. For fixed \eqn{s}, \eqn{t=y/s} has absolute derivative \eqn{1/|s|}
+#'    with respect to \eqn{y}. Thus the contribution is
+#'    \deqn{\int_I f_S(s) f_T(y/s)\,\frac{ds}{|s|}.}
+#'    `.ordered_active_s_intervals()` intersects each sign of the projection
+#'    support with the image \eqn{s=y/t} of the part of the total support
+#'    with the required sign. A zero total bound maps to infinity in
+#'    magnitude and an infinite bound to zero.
+#' 2. `mid_eval_fn` integrates the ordinary panels. For a wide range of
+#'    magnitudes near zero, `eval_log_s_band` uses
+#'    \eqn{s=\mathrm{sign}(s)\exp(w)}. In increasing log magnitude
+#'    \eqn{|ds|/|s|=dw}. Subdivide at transformed knots.
+#' 3. At a moving endpoint \eqn{s_e} with \eqn{t_e=y/s_e}, let
+#'    \eqn{d=|s-s_e|}, \eqn{f_S(s)\sim C_s d^{p-1}} and
+#'    \eqn{f_T(t)\sim C_t |t-t_e|^{q-1}}. Since
+#'    \eqn{|t-t_e|\sim |y|d/s_e^2}, the integrand is asymptotic to
+#'    \deqn{\frac{C_s C_t}{|s_e|}\left(\frac{|y|}{s_e^2}\right)^{q-1}d^{p_c-1},\qquad p_c=p+q-1.}
+#'    For `p_comb_lo` or `p_comb_hi` at most zero the integral diverges.
+#'    For \eqn{0<p_c<1}, `eval_end` sets \eqn{d=\Delta z^{1/p_c}}.
+#'    Then \eqn{d^{p_c-1}|ds|=(\Delta^{p_c}/p_c)dz}. Multiplying
+#'    the leading constant by this factor gives `exp(log_small_const)`.
+#'
+#' @section What must not change:
+#' Only a genuine total boundary adds its power. A fixed extrapolation
+#' of a density at the endpoint cannot replace this integrable limit.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#'
+#' @param y_raw Evaluation point minus fixed offset.
+#' @param s_lo,s_hi Active interval.
+#' @param f_s_fn,s_knots Projection density and panel breaks.
+#' @param law_T,ctx Total law and density context.
+#' @param a_lo,a_hi Total endpoint expansions.
+#' @param mid_eval_fn Interior integration function.
+#' @param rule_end Quadrature for transformed panels.
+#' @param s_lo_asymp,s_hi_asymp Optional projection endpoint expansions.
+#' @param log_f_s_eps_fn Optional log density from a boundary distance.
+#' @param allow_t_lo,allow_t_hi Which interval ends can coincide with total bounds.
+#' @param s_small_scale,eps_lo_extra Local distance scale and extra lower-end splits.
+#' @return Density contribution, possibly infinite.
+#' @noRd
 .ordered_product_s_density <- function(y_raw, s_lo, s_hi, f_s_fn, s_knots,
                                        law_T, ctx, a_lo, a_hi, mid_eval_fn,
                                        rule_end = .ordered_gl_rule(32L),
@@ -593,6 +717,58 @@
 
 # Exact density & tails of L = offset + S * T where S = d0 + a * U (d0 != 0, d0 + a != 0),
 # U ~ Beta(A, B) independent of T.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Product of a total and a shifted Beta share
+#'
+#' `.ordered_eval_component()` uses this law for two nonzero weight values.
+#'
+#' @section Model and estimand of an affine Beta product:
+#' Let \eqn{L=b+ST} with a fixed offset, a continuous total independent of
+#' \eqn{S=d_0+aU}, \eqn{U\sim\mathrm{Beta}(A,B)}, and distinct nonzero
+#' ends \eqn{d_0,d_1=d_0+a}. Find the density and strict tails at \eqn{x}.
+#'
+#' @section Derivation:
+#' 1. Set \eqn{y=x-b}. The density `f_s_beta` is
+#'    \eqn{f_U((s-d_0)/a)/|a|}. For \eqn{y\ne0} use
+#'    `.ordered_product_s_density()`. `mid_fn` integrates in \eqn{u}
+#'    or directly in \eqn{s} on narrow interior panels. Split at zero,
+#'    total bounds, quantiles and the Laplace kink mapped by \eqn{s=y/t}.
+#' 2. Integrate both tails over the full Beta rule. For instance
+#'    \deqn{P(L<x)=E[1_{S>0}F_T(y/S)+1_{S<0}(1-F_T(y/S))].}
+#' 3. At a nonzero outer corner \eqn{s_e t_e}, the inward distance
+#'    \eqn{D=|y-s_e t_e|} is to first order
+#'    \eqn{|t_e|\,|s-s_e|+|s_e|\,|t-t_e|}. The projection order \eqn{p}
+#'    is \eqn{A} at \eqn{d_0} or \eqn{B} at \eqn{d_1}, with coefficient
+#'    \eqn{1/[|a|^p B(A,B)]}. For total coefficient \eqn{C_t} and order
+#'    \eqn{q}, convolving the two scaled powers gives
+#'    \deqn{\frac{C_t\int_0^D z^{p-1}(D-z)^{q-1}\,dz}{B(A,B)|a t_e|^p |s_e|^q}=\frac{C_t B(p,q)D^{p+q-1}}{B(A,B)|a t_e|^p |s_e|^q}.}
+#'    Sum the inward limits from all attaining `corner_specs`.
+#' 4. For \eqn{y=0} and a crossing, `u_zero` is \eqn{-d_0/a}. Opposite
+#'    signs give the lower tail. Conditioning on the total gives
+#'    \eqn{f_S(0)E[1/|T|]}, infinite for active total order at most one.
+#'    Otherwise the projection stays away from zero. Integrate
+#'    \eqn{1/|S|} and use `.ordered_zero_density_onesign()`.
+#'
+#' @section What must not change:
+#' Reverse tails for a negative projection. Outer corner limits use
+#' the sum of orders, while an interior collision can diverge at equality.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-contrast.wl` and `tests/testthat/test-ordinates.R`.
+#'
+#' @param law_T Continuous total law.
+#' @param d0,a Intercept and slope of the Beta projection.
+#' @param A,B Beta shapes.
+#' @param at Evaluation points.
+#' @param fixed_w,fixed_x Factors in the offset dot product.
+#' @param need Select density, probability or all fields.
+#' @return Density, strict tails and zero atom.
+#' @noRd
 .ordered_affine_beta_prob <- function(law_T, d0, a, A, B, at, fixed_w = numeric(0),
                                       fixed_x = numeric(0), need = "all") {
   ctx <- .law_context(law_T)

@@ -1,6 +1,107 @@
 # Exact density & tails of L = offset + S * T for 3-distinct-value Dirichlet(A1, A2, A3),
 # S = v1 * pi1 + v2 * pi2 + v3 * pi3 (v1 < v2 < v3), partitioning exactly at moving
 # support boundaries [s_L, s_U] so bounded totals (e.g. Uniform(1, 1.05)) are smooth.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' A total times a Dirichlet contrast with three distinct weights
+#'
+#' `.ordered_eval_component()` uses this integral for unequal spacings
+#' or nonuniform allocations.
+#'
+#' @section Model and estimand of a three-weight product:
+#' Let \eqn{W\sim\mathrm{Dirichlet}(A_1,A_2,A_3)} after grouping equal
+#' weights, \eqn{v_1<v_2<v_3}, \eqn{S=\sum_j v_j W_j}, and let \eqn{T}
+#' be an independent continuous total. For \eqn{L=b+TS} with fixed offset,
+#' find the density and strict tails at \eqn{x}. In particular for
+#' \eqn{y=x-b\ne0} the density is \eqn{E[f_T(y/S)/|S|]}.
+#'
+#' @section Derivation:
+#' 1. Reflect the weights, offset and observation together when needed,
+#'    reversing the sorted concentrations and exchanging tails. With
+#'    \eqn{U=W_1} and \eqn{Z=W_2/(1-U)} the Jacobian in
+#'    `.ordered_simplex_nodes()` gives independent Beta laws with shapes
+#'    \eqn{(A_1,A_2+A_3)} and \eqn{(A_2,A_3)}. Given `u1` \eqn{=u},
+#'    \deqn{l=v_2-(v_2-v_1)u,\qquad h=v_3-(v_3-v_1)u,\qquad S=h-(h-l)Z.}
+#'    Thus `f_s_u` is \eqn{f_Z((h-s)/(h-l))/(h-l)}.
+#' 2. For each active interval \eqn{[s_L,s_U]} from
+#'    `.ordered_active_s_intervals()` require \eqn{l<s_U,h>s_L}.
+#'    `eval_2d_density` clips the following range to the unit interval,
+#'    \deqn{\frac{v_2-s_U}{v_2-v_1}<u<\frac{v_3-s_L}{v_3-v_1}.}
+#'    Split also where \eqn{l=s_L} or \eqn{h=s_U}. Integrate over
+#'    \eqn{[\max(l,s_L),\min(h,s_U)]} by `.ordered_product_s_density()`,
+#'    with `mid_fn` using the reversed Beta limits. Compare orders 16 and
+#'    24, using 32 if their difference exceeds \eqn{10^{-5}\max(1,|d_{24}|)}
+#'    or either is nonfinite. Tails integrate the full sticks with order 24,
+#'    splitting at zero and images of total bounds and quantiles.
+#'    The lower tail uses \eqn{F_T(y/s)} for positive \eqn{s} and the
+#'    upper tail of \eqn{T} for negative \eqn{s}.
+#' 3. For \eqn{v_1<0<v_2}, aggregate the positive shares instead. Put
+#'    \eqn{P=W_2+W_3}, \eqn{V=W_3/P}. These are independent with Beta
+#'    shapes \eqn{(A_2+A_3,A_1)} and \eqn{(A_3,A_2)}. Then
+#'    \deqn{H(v)=v_2+(v_3-v_2)v,\qquad S=v_1+[H(V)-v_1]P.}
+#'    Use `nw` for \eqn{V} with knots where \eqn{H(v)=y/t}. At each
+#'    node `a_k` is \eqn{H(v)-v_1}. The inner density uses
+#'    \eqn{f_P((s-v_1)/a_k)/a_k} and the sign changes at `p_zero_k`.
+#' 4. For \eqn{v_1=0<v_2} the same decomposition gives \eqn{S=P H(V)}.
+#'    At the far total bound \eqn{e} in the direction of \eqn{y},
+#'    density starts at `v_cut` \eqn{=\max(0,(y/e-v_2)/(v_3-v_2))}
+#'    for a finite bound. Add the excluded Beta mass to the appropriate
+#'    tail. Integrate `.ordered_scaled_beta_prob()` over the rest.
+#' 5. For total order \eqn{q} at \eqn{e}, the conditional outer corner
+#'    in step 4 contributes a power \eqn{A_1+q-1} of distance from the
+#'    cut since \eqn{H(v)-H(v_c)=(v_3-v_2)(v-v_c)}. At \eqn{y=v_2e}
+#'    the outer Beta density adds power \eqn{A_3-1}. Thus `p_cut` is
+#'    \eqn{A_1+q} at an interior cut and `p_v` is \eqn{A_1+A_3+q-1}
+#'    at the middle knot. For a positive order \eqn{p<1} use
+#'    \eqn{v-v_c=\Delta z^{1/p}}, giving the multiplier \eqn{\Delta^p/p}
+#'    on the leading coefficient from step 4 of `.ordered_scaled_beta_prob()`
+#'    times the outer Beta coefficient.
+#' 6. More generally near vertex two write \eqn{W_1=r z,W_3=r(1-z)}.
+#'    The Jacobian \eqn{r} gives radial power \eqn{A_1+A_3-1}.
+#'    At \eqn{y=v_2 e\ne0}, \eqn{|y/S-e|=|e|\,|v_2-S|/|S|}
+#'    adds power \eqn{q-1} on the active side. The integral diverges
+#'    when \eqn{A_1+A_3+q\le1}, including logarithmic equality.
+#'    In step 2 the analogous vertex-one order is \eqn{A_2+A_3+q-1}.
+#'    When replacing the outer shapes \eqn{a,b} by `a_use` and `b_use`
+#'    denoted \eqn{a',b'}, `w1_vec` restores the original law by
+#'    \deqn{\frac{B(a',b')}{B(a,b)}u^{a-a'}(1-u)^{b-b'}.}
+#' 7. At an outer vertex \eqn{j=1,3}, set \eqn{p=\sum_{i\ne j}A_i}.
+#'    The distance from \eqn{v_j} is a \eqn{\mathrm{Beta}(p,A_j)}
+#'    mass times an independent average `h_z` of the other two distances,
+#'    weighted by their normalized shares. Hence its leading coefficient
+#'    is \eqn{E[h_z^{-p}]/B(p,A_j)}. As in `.ordered_affine_beta_prob()`,
+#'    for inward product distance \eqn{D} and total coefficient \eqn{C_t}
+#'    each attaining nonzero corner contributes the limit of
+#'    \deqn{\frac{C_t B(p,q) E[h_z^{-p}]}{B(p,A_j)|e|^p |v_j|^q}D^{p+q-1}.}
+#' 8. At \eqn{y=0}, use `.ordered_zero_density_onesign()` for one sign,
+#'    separating the nonzero mass as in step 4 if necessary. For a crossing,
+#'    opposite signs give the lower tail and the density is
+#'    \eqn{f_S(0)E[1/|T|]}. Step 3 gives \eqn{f_S(0)} by averaging
+#'    at `p_zero_k`. If \eqn{v_2=0}, instead factor out
+#'    \eqn{W_1+W_3\sim\mathrm{Beta}(A_1+A_3,A_2)}. Multiply the
+#'    affine Beta density at zero by its mean reciprocal, infinite for
+#'    \eqn{A_1+A_3\le1}.
+#'
+#' @section What must not change:
+#' A knot may lie inside the support. Its divergence criterion differs
+#' from the inward limit at an outer corner. Retain the joint simplex
+#' law in all decompositions.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-contrast.wl`, `tests/testthat/test-maths-t9.R`
+#' and `tests/testthat/test-ordinates.R`.
+#'
+#' @param law_T Continuous total law.
+#' @param vals,A_vals Sorted weights and corresponding concentrations.
+#' @param at Evaluation points.
+#' @param fixed_w,fixed_x Factors in the offset dot product.
+#' @param need Select density, probability or all fields.
+#' @return Density, strict tails and zero atom.
+#' @noRd
 .ordered_dirichlet3_product_prob <- function(law_T, vals, A_vals, at, fixed_w = numeric(0),
                                              fixed_x = numeric(0), need = "all") {
   v1 <- vals[1L]; v2 <- vals[2L]; v3 <- vals[3L]

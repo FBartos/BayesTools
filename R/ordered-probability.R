@@ -1,3 +1,41 @@
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Average an ordered contrast over gates and mixture components
+#'
+#' Used by `bt_linear_density()` and `bt_linear_probability()`.
+#'
+#' @section Model and estimand of an ordered mixture:
+#' For the prior contrast \eqn{L=M+\sum_j T_j c_j^\top W_{g(j)}}, each
+#' \eqn{W_g} is a Dirichlet allocation shared by its group. Conditional
+#' on the selected event \eqn{E}, find the continuous density, probability
+#' below, probability above and mass at each \eqn{x}.
+#'
+#' @section Derivation:
+#' 1. For gate row \eqn{j}, `on` selects the prior or null of each scalar
+#'    and total. `bt_components()` expands their joint law into cases
+#'    \eqn{k} of mass \eqn{p_{k|j}}.
+#' 2. `.ordered_eval_component()` returns the four quantities \eqn{D_{jk}(x)}
+#'    in one case. Total probability gives `out`,
+#'    \deqn{D(x)=\sum_j P(j\mid E)\sum_k p_{k|j}D_{jk}(x).}
+#'
+#' @section What must not change:
+#' Use the joint gate mass once and keep the original continuous mass
+#' in the density.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#'
+#' @param model Declared model, already represented by the plan and states.
+#' @param states Eligible gate rows and normalized probabilities.
+#' @param plan Output of `.linear_projection_plan()`.
+#' @param at Evaluation points.
+#' @param need Select density, probability or all fields.
+#' @return A list with `density`, `below`, `above` and `atom`.
+#' @noRd
 .ordered_linear_probability <- function(model, states, plan, at, need = "all") {
   n_sc <- length(plan$scalar$weights)
   ids <- plan$ids
@@ -28,6 +66,52 @@
   }
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior cells and point states of an ordered contrast
+#'
+#' Used by `bt_linear_partition()` for joint evaluation of contrasts at atoms.
+#'
+#' @section Model and estimand of a prior partition:
+#' For the selected gate population and ordered contrast
+#' \eqn{L=M+\sum_j T_j c_j^\top W_{g(j)}} with common Dirichlet shares
+#' within each group, partition its law into open intervals separated by
+#' thresholds \eqn{x_1<\cdots<x_m} and their singleton masses. Optionally
+#' retain each deterministic state and its probability separately.
+#'
+#' @section Derivation:
+#' 1. In each gate and mixture case let \eqn{B_i,A_i,R_i} denote probabilities
+#'    below, at and above \eqn{x_i}. The outer cells are \eqn{B_1,R_m}.
+#'    `bt_partition_cells()` uses the smaller tail for each inner interval,
+#'    \deqn{P(x_i<L<x_{i+1})=B_{i+1}-B_i-A_i=R_i-R_{i+1}-A_{i+1}.}
+#'    Without thresholds the single cell has probability one.
+#' 2. A point case uses its offset aligned by `bt_on_bounds()`, or goes
+#'    into `atoms` with the coordinate `locations`. For `eval_weights`
+#'    sum the fixed contributions by owner. Since shares sum to one, a
+#'    vector `c_fix` constant across all increments contributes its common
+#'    entry. Refuse an unresolved random contribution.
+#' 3. Multiply the cells or point state by `wt`, the gate probability
+#'    times the case probability. Sum cells only after differencing.
+#'
+#' @section What must not change:
+#' Separate atoms keep their joint coordinates. Removing them leaves
+#' unconditional cell masses within the selected population.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#'
+#' @param model Declared model.
+#' @param states Eligible gate rows and normalized probabilities.
+#' @param plan Output of `.linear_projection_plan()`.
+#' @param thresholds Ordered cut points.
+#' @param separate_atoms Return point states separately.
+#' @param eval_weights Optional named contrasts at each point state.
+#' @return Alternating interval and singleton masses, or `continuous` and `atoms`.
+#' @noRd
 .ordered_linear_partition <- function(model, states, plan, thresholds, separate_atoms = FALSE,
                                       eval_weights = NULL) {
   m <- length(thresholds)
@@ -152,6 +236,49 @@
 }
 
 # Public vectorized density/probability evaluator for plotting & diagnostics.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior density and probabilities of a linear contrast
+#'
+#' Evaluates one contrast at several thresholds for plots and inference.
+#'
+#' @section Model and estimand of a linear prior ordinate:
+#' Let \eqn{L=\sum_i w_i\beta_i} under the declared joint prior on fitted
+#' coefficients before effect multipliers. With conditioning, \eqn{E} is
+#' inclusion of at least one requested group, by default a contributing
+#' group after cancellation. Without conditioning use the whole prior.
+#' For each \eqn{x}, return
+#' \deqn{f_{L,\mathrm{cont}\mid E}(x),\quad P(L<x\mid E),\quad P(L>x\mid E),\quad P(L=x\mid E).}
+#' The integral of the first quantity is the continuous probability.
+#'
+#' @section Derivation:
+#' 1. `.linear_states()` retains eligible gate configurations \eqn{j} with
+#'    masses \eqn{p_j/\sum_{k\in E}p_k}. `.linear_projection_plan()`
+#'    separates random ordered allocations from scalar coordinates.
+#' 2. Average component densities and probabilities with
+#'    `.ordered_linear_probability()` for a random allocation. Otherwise
+#'    evaluate `bt_linear_probability()` at each threshold.
+#'
+#' @section What must not change:
+#' A point contributes probability at its location and zero density.
+#' Condition on declared inclusion, including point alternatives.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#'
+#' @param model Model with declared coefficient priors.
+#' @param weights Named contrast weights.
+#' @param at Evaluation points.
+#' @param conditional Restrict the prior to the inclusion event.
+#' @param event Optional groups defining the event.
+#' @return Vectors `density`, `below`, `above` and `atom`.
+#' @name bt_linear_density
+#' @noRd
+NULL
 #' @rdname ordinates
 #' @order 5
 bt_linear_density <- function(model, weights, at, conditional = TRUE, event = NULL) {
