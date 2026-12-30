@@ -213,11 +213,18 @@ test_that("a mixture with a point at zero is a gate of its other components", {
 })
 
 test_that("intervals that meet by rounding are connected", {
-  limits <- rbind(c(.1, .3), c(.1 + .2, .6))
-  for (scale in c(1, 10, -1)) {
-    scaled <- t(apply(scale * limits, 1L, sort))
-    expect_equal(.connected_support(scaled, scale * .29), sort(scale * c(.1, .6)))
+  for (limits in list(rbind(c(.1, .3), c(.1 + .2, .6)), rbind(c(-.3, 0), c(3 * .1 - .3, .6)), rbind(c(-.6, .3 - 3 * .1), c(0, .3)))) {
+    for (scale in c(1, 10, -1)) {
+      scaled <- t(apply(scale * limits, 1L, sort))
+      expect_equal(.connected_support(scaled, scale * .29), sort(scale * range(limits)))
+    }
   }
   expect_equal(.connected_support(rbind(c(.1, .3), c(.3001, .6)), .29), c(.1, .3))
+  # The contrast of a compulsory and an optional coefficient
+  d    <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, 0, -1, 1)), scale = FALSE)
+  spec <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }", list(y = c(0, .1, .2, .1)),
+    priors = list(intercept = prior("point", list(0)), x = prior("uniform", list(0, .3)), z = prior("uniform", list(.1, .2))),
+    nulls = list(z = prior("point", list(0))))
+  for (scale in c(1, 10)) expect_equal(bt_continuous_support(spec, stats::setNames(scale * c(1, -3), d$ids[-1L]), at = 0), scale * c(-.6, .3))
   expect_equal(.connected_support(rbind(c(-Inf, 0), c(0, Inf), c(1, 2)), 1), c(-Inf, Inf))
 })
