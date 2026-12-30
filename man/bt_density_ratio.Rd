@@ -20,7 +20,8 @@ Normal approximation of the posterior, which does not hold at a bound of the pri
 \item{support}{The ends of the part of the prior that contains the null, such as those of
 \code{\link{bt_continuous_support}()}. The kernel is reflected there, and only the draws
 between them are smoothed. By default, they are those of the declared prior, or the
-nearest places where the density of the function becomes zero.}
+nearest places where the density of the function becomes zero. That search can miss a
+gap that is narrow relative to the bandwidth.}
 \item{continuous}{\code{TRUE} for the draws of the continuous part of a law with
 atoms, such as the draws that include a coefficient. Only these draws are
 smoothed. \code{prior} is then the density of the continuous part, which
