@@ -1,18 +1,11 @@
-# Posterior quantities of regression coefficients from a reduced likelihood.
-# In every draw the coefficients with a Normal prior given the recorded scales
-# are integrated together with the group effects. The marginal likelihoods of
-# the models with and without a term follow in closed form, so that the
-# averages do not depend on the models that the chain visited. A t or Laplace
-# prior is a scale mixture. A draw of its scale from the law given the
-# coefficient, or from the prior of an excluded one, completes the draw. The
-# prior of a single coefficient may have any density.
+# Within each nuisance draw, integrate Gaussian coefficients and group
+# effects for each supported gate configuration. A separate scalar prior
+# can require quadrature. Retained gate states still come from the chain.
 
 .gaussian_unavailable <- function(message) .model_stop(message, "BayesTools_ordinate_unavailable")
 
-# Precision of the Normal law of x with this SD, given x itself.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditional precision in a Normal scale mixture
 #'
 #' Completes the draws used by `.conditional_priors()`.
@@ -71,14 +64,8 @@
   ifelse(small, 1 / root, root / z^2) / sd^2
 }
 
-# The Normal prior of every coefficient given the scales of each draw: as it
-# is in the draw, and under a closed and an open gate. A missing precision
-# marks a coefficient that stays at its 'value'. A coefficient in 'single'
-# whose prior is not Normal has a flat one under a set gate, and 'laws' keeps
-# its prior. 'missing' names the coefficients without either form.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Coefficient priors under each gate state
 #'
 #' Supplies the prior terms of `.configuration_laws()`.
@@ -91,22 +78,25 @@
 #' Do this for the observed state and each proposed side of a gate.
 #'
 #' @section Derivation:
-#' 1. Store scalar entries of \eqn{Q} in `precision`, \eqn{m} in `mean`
-#'    and fixed coordinates in `value` with missing precision. A zero
-#'    precision is a flat factor. For one targeted density kept in `laws`,
-#'    the flat factor is temporary. Its prior enters by quadrature.
-#' 2. For a scale mixture use `.mixture_precision()` given the current
-#'    coefficient on its own side. For the other side first simulate
-#'    \eqn{x} from that prior. This draws an unused scale from its prior
-#'    since \eqn{\int p(L\mid x)p(x)\,dx=p(L)}.
+#' 1. Store scalar precision and mean in `precision` and `mean`. Missing
+#'    precision holds a point or unsupported nuisance at `value`. An
+#'    unsupported proposed side rules out that configuration.
+#' 2. For untruncated t, Cauchy and Laplace laws, `.mixture_precision()`
+#'    draws the current precision given the coefficient. Simulating an
+#'    unused coefficient first gives its scale from the prior since
+#'    \eqn{\int p(L\mid x)p(x)\,dx=p(L)}. Use these precisions for
+#'    proposed sides outside `single`. Inside it, keep the full atom-free
+#'    scalar law (including any truncation) in `laws` for quadrature
+#'    with temporary zero precision. Untruncated Normal and flat laws
+#'    always keep their own precision.
 #' 3. For an exchangeable unit of dimension \eqn{d}, `.structured_sd()`
 #'    uses global scale \eqn{\tau} alone for ridge, or
 #'    \eqn{\tau\sqrt V} with \eqn{V\sim\mathrm{Gamma}((d+1)/2,1/2)}
 #'    for lasso. For horseshoe use \eqn{\tau\lambda} with half-Cauchy
 #'    local scale, adding the slab precision if present. Apply the declared
 #'    scale multiplier before taking the inverse variance.
-#' 4. A g prior uses the centered Gram matrix \eqn{G=X_c^\top X_c/n}.
-#'    Given stored scale \eqn{\sqrt g} and fixed factor \eqn{a}, `joint`
+#' 4. A g prior has zero scalar entries and a joint block based on
+#'    \eqn{G=X_c^\top X_c/n}. Given scale \eqn{\sqrt g} and factor \eqn{a}, `joint`
 #'    supplies \eqn{G/(a^2g)}. The open subset uses its principal precision
 #'    block. A sampled multiplier in the predictor acts separately.
 #'
@@ -200,13 +190,8 @@
   inherits(law, "bt_mixture") && any(vapply(law$laws, function(x) x$distribution == "point", NA))
 }
 
-# The scales of every coefficient of a shrinkage group that have mass near
-# zero. The density of a contrast is infinite at its origin when all of its
-# terms share one of them. For a g prior, whose scale is the root of g, it is
-# infinite only when the prior density of g is.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Shared scales that can cause a pole
 #'
 #' Screens regularized contrasts in `.configuration_laws()` before
@@ -224,15 +209,17 @@
 #'    \eqn{\int_0^\epsilon p(s)/s\,ds=\infty}. Record global owners with
 #'    positive or infinite density at zero and horseshoe local units.
 #' 2. For a g prior the SD is proportional to \eqn{\sqrt g}. A bounded
-#'    density of \eqn{g} suffices for integrability near zero. `height`
-#'    flags an infinite density as a possibility. For
-#'    \eqn{p(g)\propto g^{a-1}} near zero the actual integral
-#'    \eqn{\int_0^\epsilon g^{a-3/2}\,dg} diverges only for \eqn{a\le1/2}.
-#' 3. Intersect the labels of all varying terms within each configuration.
-#'    Constant terms shift the possible pole to their weighted sum.
+#'    density of \eqn{g} suffices for integrability near zero. For
+#'    \eqn{g\sim\mathrm{Gamma}(a,1)} the screen flags every \eqn{a<1},
+#'    but \eqn{\int_0^\epsilon g^{a-3/2}\,dg} diverges only for \eqn{a\le1/2}.
+#' 3. Within a configuration intersect scale labels across varying terms.
+#'    Keep a candidate only if the weighted constant terms give one
+#'    common location across draws, up to rounding.
 #'
 #' @section What must not change:
-#' This is a conservative screen. A positive flag does not prove divergence.
+#' A flag need not imply divergence. The screen can miss poles when a
+#' continuous multiplier approaches zero or a discrete multiplier
+#' shifts the center or removes a varying term.
 #'
 #' @section Decisions:
 #' None recorded
@@ -259,12 +246,8 @@
   out
 }
 
-# The logarithm of the prior probability of every configuration of some gates
-# (rows of a logical matrix, missing for gates that keep their states), given
-# the other gates of each draw
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior factors for changing gates
 #'
 #' Weights configurations in `.configuration_laws()`.
@@ -314,19 +297,17 @@
   out
 }
 
-# What the likelihood of each draw depends on besides the coefficients, as
-# matrices with one column per draw
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditional observation weights and offsets
 #'
 #' Prepares the data for the Gaussian reduction in `.configuration_laws()`.
 #'
 #' @section Model and estimand of observation precision:
-#' Given residual unit \eqn{s}, loadings \eqn{L} and independent standard
-#' Normal group innovations \eqn{b}, let
-#' \deqn{Y_i\mid b,\beta\sim N(o_i+X_i\beta+sZ_iLb,\sigma_i^2/w_i).}
+#' For residual unit \eqn{s}, loadings \eqn{L} and independent standard
+#' Normal group innovations \eqn{b}, write \eqn{\eta=o+X\beta+sZLb}.
+#' Gaussian observations have \eqn{Y_i\mid\eta_i\sim N(\eta_i,\sigma_i^2/w_i)}.
+#' For latent models use the joint kernel of observations and augmentation.
 #' Supply the scales, weights and linear terms needed to integrate \eqn{b}
 #' and evaluate the likelihood as a quadratic in \eqn{\beta}.
 #'
@@ -337,10 +318,13 @@
 #'    offset. For ordinary Gaussian data \eqn{\sigma_i=s}. An additional
 #'    offset \eqn{d} without group effects subtracts
 #'    \eqn{X^\top\mathrm{diag}(w)d} (`shift`) from the linear score.
-#' 2. For latent likelihoods supply `effects` and `shape` to draw
-#'    conditional quadratic terms given the current predictor. The unit
-#'    is one except for Student t. The same latent draw serves all gate
-#'    states. The approximations of `bt_latent_gaussian()` carry through.
+#' 2. For latent models, `RowLaw::draw` samples the augmentation given
+#'    the current predictor, with the approximations of `bt_latent_gaussian()`.
+#'    The joint log kernel in \eqn{\eta} is
+#'    \deqn{\sum_i(k_i\eta_i-v_i\eta_i^2/2)/s^2.}
+#'    Completing the square gives pseudo-response \eqn{k_i/v_i} for
+#'    \eqn{v_i>0}. Reuse the same terms for all gates. Here \eqn{s=1}
+#'    except for Student t.
 #'
 #' @section What must not change:
 #' A row SD precedes precision weighting. Loadings are in units of `sd`.
@@ -429,41 +413,31 @@
   coefficients
 }
 
-# The conditional laws of a reduced likelihood in all draws of a fit. Every
-# configuration opens or closes some gates, a row of the logical matrix
-# 'open' with missing values for the gates that keep their states. The same
-# column of 'weights' is its contrast, of the coefficients or, if 'multiplied',
-# of their products with the multipliers. Returns the mean and the SD of each
-# contrast, a function of the number of quadrature nodes with the logarithm of
-# the conditional probability of each configuration up to a constant of the
-# draw, and the point 'pole' where its density is infinite. Only 'covered'
-# configurations have a law.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Integrated likelihood and contrast law for each configuration
 #'
 #' Supplies the conditional probabilities used by `bt_gaussian_ordinate()`
 #' and `bt_gaussian_inclusion()`.
 #'
 #' @section Model and estimand of the configuration law:
-#' For a nuisance draw \eqn{u} and gate configuration \eqn{c}, let
-#' \eqn{\beta=M\theta} with diagonal multipliers \eqn{M}. Given any
-#' latent variables, integrate the Normal group effects. The Gaussian
-#' model then has mean \eqn{o+X\beta} and covariance
+#' Let \eqn{u=(r_0,\omega)} contain the retained state \eqn{r_0} and observation
+#' augmentation \eqn{\omega}, empty for Gaussian data. For configuration
+#' \eqn{c} and coefficient prior \eqn{\pi_c}, find the weight
+#' \deqn{B_c=P(c\mid r_0)\int p(y,\omega\mid\theta,r_0,c)\,\pi_c(d\theta\mid r_0)}
+#' up to a common factor, and the law of \eqn{T=w^\top\theta} or
+#' \eqn{w^\top M\theta} given \eqn{y,u,c}. The gate prior conditions on
+#' retained gates. For diagonal multipliers \eqn{M}, put \eqn{\beta=M\theta}.
+#' Integrating standard Normal group innovations gives a Gaussian kernel
+#' with mean \eqn{o+X\beta} and covariance
 #' \deqn{s^2 V=s^2[\mathrm{diag}(1/v_i)+ZLL^\top Z^\top],}
-#' with residual unit \eqn{s}, relative precisions \eqn{v_i} and group
-#' loadings \eqn{L}. For augmented likelihoods use the corresponding
-#' quadratic kernel. With coefficient prior \eqn{\pi_c}, find
-#' \deqn{B_c=P(c\mid u)\int p(y\mid\theta,u,c)\,\pi_c(d\theta\mid u)}
-#' up to a common factor, and the conditional posterior law of
-#' \eqn{T=w^\top\theta} or \eqn{w^\top M\theta} given \eqn{y,u,c}.
-#' Here the gate prior conditions on retained gates. Augmentation factors
-#' common to all configurations cancel.
+#' where \eqn{s} is the residual unit, \eqn{v_i} the relative precisions
+#' and \eqn{L} the group loadings.
 #'
 #' @section Derivation:
-#' 1. `.likelihood_draws()` and the native reduction give
-#'    \eqn{P=X^\top V^{-1}X} and \eqn{h=X^\top V^{-1}(y-o)}.
+#' 1. Use the response \eqn{y^*} or the pseudo-response from the joint
+#'    kernel in `.likelihood_draws()`. The native reduction gives
+#'    \eqn{P=X^\top V^{-1}X} and \eqn{h=X^\top V^{-1}(y^*-o)}.
 #'    After subtracting any `shift`, set \eqn{r=h/s} (`score`).
 #'    Write \eqn{\beta/s=d+D z} with fixed part \eqn{d} (`held`),
 #'    free coordinates \eqn{z} (`moving`) and their columns \eqn{D}
@@ -498,12 +472,14 @@
 #'    `.log_smoothed_density()` gives \eqn{\log I}. With zero predictor
 #'    multiplier (`idle`) the likelihood is constant in \eqn{x}. A
 #'    temporary unit Normal integrates to one and the correction is zero
-#'    on the log scale. The coefficient keeps its prior.
+#'    on the log scale. The coefficient keeps its prior. A zero design
+#'    column also leaves the prior unchanged, but only zero multipliers
+#'    trigger this rule, so the temporary flat fit can fail.
 #'
 #' @section What must not change:
 #' Use the same nuisance draw for competing states. Retain determinant
-#' terms when dimension changes. A zero width marks a point. Screen for
-#' moving points and shared scales with `.singular_scales()`.
+#' terms when dimension changes. Check moving points separately from
+#' the shared scales identified by `.singular_scales()`.
 #'
 #' @section Decisions:
 #' None recorded
@@ -643,9 +619,8 @@
   any(names(model$groups)[model$groups %in% gates] %in% unlist(Filter(is.character, coefficients)))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Rao-Blackwell estimate of a regression contrast density
 #'
 #' Averages the conditional laws of a Gaussian or conditionally Gaussian
@@ -657,16 +632,17 @@
 #' and standard Normal group innovations \eqn{b}. Here \eqn{M} is diagonal
 #' and \eqn{sL} gives group loadings. Report the continuous density of
 #' \eqn{T=w^\top\theta} or, with `multiplied`, \eqn{T=w^\top M\theta}.
-#' Let \eqn{E} mean at least one requested group is included, by default
-#' among the contributing terms. Without conditioning take all states.
+#' Let \eqn{E} mean that at least one requested term's own gate is open,
+#' even if a total gate is closed. By default use nonzero contributors,
+#' excluding ungated constants. Use all states if conditioning is off,
+#' no groups remain or any retained group is ungated.
 #' For the continuous part of the joint posterior measure the target is
 #' \deqn{f_E(t)=\frac{dP_{\mathrm{cont}}(T\le t,E\mid y)/dt}{P(E\mid y)}.}
 #' A point has no density contribution but can count towards \eqn{P(E\mid y)}.
 #'
 #' @section Derivation:
-#' 1. Enumerate at most six gates of the contrast. Ungated constants
-#'    shift the result without opening the event. An always included
-#'    contributing group makes the default event certain.
+#' 1. Enumerate at most six gates of the contrast. Only a contrast with
+#'    one nonzero weight qualifies for separate prior quadrature.
 #'    `.configuration_laws()` integrates free Gaussian coefficients and
 #'    group effects given nuisance draw \eqn{u_i}, including any sampled
 #'    scales and latent variables. Normalize across all configurations
@@ -710,10 +686,7 @@
 #' @param seed,nodes Optional augmentation seed and quadrature size.
 #' @param row_sd Observation SDs for Gaussian rows.
 #' @return Continuous densities, event probability, draw count and error diagnostics.
-#' @name bt_gaussian_ordinate
 #' @noRd
-NULL
-
 bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRUE, sd = NULL, loadings = NULL,
                                  effects = NULL, offset = NULL, fixed = NULL, coefficients = NULL, multiplied = FALSE,
                                  seed = NULL, nodes = 80L, row_sd = NULL, event = NULL) {
@@ -803,9 +776,8 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
   })
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Rao-Blackwell estimate of posterior inclusion odds
 #'
 #' Integrates regression coefficients and compares the two states of
@@ -819,7 +791,9 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
 #' This concerns the term's own gate even when a total gate is closed.
 #'
 #' @section Derivation:
-#' 1. Set only gate \eqn{j} in each pair of rows of `open`. Given all
+#' 1. Skip gates containing fixed coefficients or supplying multipliers.
+#'    Only single-member gates qualify for separate prior quadrature.
+#'    Set gate \eqn{j} alone in each pair of rows of `open`. For the
 #'    retained states and scales in draw \eqn{i}, `.configuration_laws()`
 #'    supplies integrated likelihood times prior weight for both sides.
 #'    Their log difference `ratio` is \eqn{r_i=\log(B_{i1}/B_{i0})}.
@@ -852,10 +826,7 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
 #' @param seed,nodes Optional seed and quadrature size.
 #' @param row_sd Observation SDs for Gaussian rows.
 #' @return A row per covered gate with posterior log odds and diagnostics.
-#' @name bt_gaussian_inclusion
 #' @noRd
-NULL
-
 bt_gaussian_inclusion <- function(fit, likelihood, sd = NULL, loadings = NULL, effects = NULL, offset = NULL,
                                   fixed = NULL, coefficients = NULL, seed = NULL, nodes = 80L, row_sd = NULL) {
   model <- .ordinate_model(fit, likelihood, fixed, nodes)
