@@ -304,6 +304,10 @@ struct GaussianPlanData {
   NodeRef loading_ref;
   NodeRef offset_ref;
   bool clustered = false;
+  // With known variances the precision is 1/(variance + tau^2) for the scale
+  // of the group, and with a slope its coordinate adds slope*x to the mean.
+  // Both are then evaluated without the graph.
+  std::vector<double> variance, slope;
 };
 
 // One unit of a variance budget: positions of its coordinates in the
@@ -588,9 +592,23 @@ struct EffectPlanData {
   std::vector<EffectPair> pairs;
 };
 
+// A mixture of models: switches with consecutive integer levels, and the
+// continuous parameters that they control
+struct JumpPlanData {
+  struct Coordinate {
+    jags::StochasticNode* node = nullptr;
+    double scale = 1.0;
+    int owner = -1;             // position of its switch, or -1: always in the model
+    std::vector<int> levels;    // of the switch that keep the parameter in the model
+  };
+  std::vector<jags::StochasticNode*> switches;
+  std::vector<Coordinate> coordinates;
+};
+
 struct ResolvedPlan {
   std::vector<ResolvedGroup> groups;
   std::shared_ptr<EffectPlanData> effects;
+  std::shared_ptr<JumpPlanData> jumps;
 };
 
 }  // namespace bt
