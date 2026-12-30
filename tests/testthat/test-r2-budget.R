@@ -384,3 +384,22 @@ test_that("the SDs of a block share the variance of its leaf", {
   expect_error(compile("normal", 2, c("a", "b", "c")), "has 2 SDs", class = "BayesTools_r2_error")
   expect_error(compile("normal", 3, c("a", NA, "c")), "mean square", class = "BayesTools_r2_error")
 })
+
+test_that("a coefficient that cannot be close to zero declares its ends", {
+  coefficient <- function(total, terms, ...) {
+    case <- budget_model(prior_R2(total = total, ...), random = FALSE, terms = terms)
+    bt_r2_law(case$model, case$budget, quantity = "coefficient", weights = stats::setNames(1, case$design$ids[2L]))
+  }
+  bounded <- prior("uniform", list(.05, .8))
+  for (terms in list(c(x = 1, f = 0), c(x = .5, f = 0))) {
+    law  <- coefficient(bounded, terms, gate_action = "redistribute")
+    ends <- attr(law, "ends")
+    expect_equal(ends[2L] / ends[1L], sqrt(4 / (.05 / .95)))
+    expect_identical(law(c(.999 * ends[1L], 1.001 * ends[1L], .999 * ends[2L], 1.001 * ends[2L]))$density > 0, c(FALSE, TRUE, TRUE, FALSE))
+  }
+  # The kept share of an excluded term, that of a second term, an R-squared from zero and a Normal kernel leave no gap.
+  expect_null(attr(coefficient(bounded, c(x = 1, f = 0)), "ends"))
+  expect_null(attr(coefficient(bounded, c(x = 1, f = 1)), "ends"))
+  expect_null(attr(coefficient(prior("beta", list(50, 50)), c(x = 1, f = 0), gate_action = "redistribute"), "ends"))
+  expect_null(attr(coefficient(bounded, c(x = 1, f = 0), kernel = "normal", gate_action = "redistribute"), "ends"))
+})

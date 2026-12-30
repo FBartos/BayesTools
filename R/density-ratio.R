@@ -14,24 +14,24 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
   if (!is.numeric(bounds) || length(bounds) != 2L || anyNA(bounds) || bounds[1L] >= bounds[2L]) .ordinate_error("Supply a lower and an upper bound.")
   if (at < bounds[1L] || at > bounds[2L]) .ordinate_error("The null value is outside the prior support.")
   if (method == "normal") return(stats::dnorm(at, mean(x), stats::sd(x), log = TRUE))
-  bw <- stats::bw.nrd0(x)
+  .kernel_log_density(x, at, stats::bw.nrd0(x), bounds)
+}
+
+.kernel_log_density <- function(x, at, bw, bounds) {
   images <- c(list(x), lapply(bounds[is.finite(bounds)], function(bound) 2 * bound - x))
   height <- -((at - unlist(images)) / bw)^2 / 2
   top <- max(height)
   top + log(sum(exp(height - top))) - log(length(x) * bw * sqrt(2 * pi))
 }
 
-# The interval around a point where a density is not zero, for laws without
-# declared ends, such as those of shares. It is searched within a distance and
-# next to zero: an R-squared with a lower bound leaves a gap around zero that
-# separates the signs of a coefficient, however far the point is. The steps are no
-# round numbers, because a density can be zero or missing at a single point.
+# The interval around a point where a density is not zero, within a distance, for
+# laws without declared ends, such as those of shares. The steps are no round
+# numbers, because a density can be zero or missing at a single point.
 .density_interval <- function(density, at, reach) {
   # A height that cannot be calculated, such as that next to zero, is not known to be zero.
   empty <- function(x) vapply(x, function(point) tryCatch(density(point) %in% 0, bt_ordinate_error = function(e) FALSE), NA)
-  near <- reach * (seq_len(8L) - 1 / pi) / 8
+  steps <- reach * (seq_len(8L) - 1 / pi) / 8
   vapply(c(-1, 1), function(side) {
-    steps <- sort(c(near, if (side * at < 0) abs(at) * (1 - 1e-3 / pi)))
     outside <- which(empty(at + side * steps))
     if (!length(outside)) return(side * Inf)
     outer <- steps[outside[1L]]
@@ -66,6 +66,7 @@ bt_density_ratio <- function(x, at, prior, method = "KDE", support = NULL, conti
   height <- prior(at)
   if (!isTRUE(is.finite(height) && height > 0)) .ordinate_error("The prior needs a positive finite density at the null.")
   reach <- if (method == "normal") 1e-6 * stats::sd(x) else 4 * stats::bw.nrd0(x)
+  searched <- is.null(support) && !declared
   if (is.null(support)) {
     support <- if (!declared) .density_interval(prior, at, reach) else
       .connected_support(do.call(rbind, lapply(bt_components(list(law)), function(case) unlist(case$laws[[1L]][c("lower", "upper")]))), at)
@@ -73,11 +74,14 @@ bt_density_ratio <- function(x, at, prior, method = "KDE", support = NULL, conti
   if (method == "normal") {
     if (any(abs(support - at) <= reach)) .ordinate_error("The normal approximation does not hold at a bound of the prior.")
   } else {
-    # Draws of another part of the prior neither count here nor widen the kernel.
+    # Draws of another part of the prior do not count here, and do not widen the
+    # kernel. An end that was searched for changes no bandwidth, so that the ratio
+    # is continuous where the search ends.
     inside <- x >= support[1L] & x <= support[2L]
     if (sum(inside) < 2L) .ordinate_error("No posterior draws are in the part of the prior around the null.")
-    posterior <- bt_draws_log_density(x[inside], at, method, support) + log(mean(inside))
-    kernel <- exp(-((x[inside] - at) / stats::bw.nrd0(x[inside]))^2 / 2)
+    bw <- stats::bw.nrd0(if (searched) x else x[inside])
+    posterior <- .kernel_log_density(x[inside], at, bw, support) + log(mean(inside))
+    kernel <- exp(-((x[inside] - at) / bw)^2 / 2)
     # No height is representable far from the draws.
     if (sum(kernel)^2 <= 10 * sum(kernel^2)) {
       warning(warningCondition("Few posterior draws lie near the null value, so that the density ratio is imprecise.",

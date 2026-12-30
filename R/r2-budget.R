@@ -609,7 +609,15 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   mass <- if (whole) sum(open$probability[open$value > 0]) else if (length(gates)) bt_gate_inclusion(joint)[[gates[1L]]] else 1
   if (whole) open <- open[open$value > 0, ]
   if (!nrow(open)) .r2_unavailable("No prior component includes the budget.")
-  .atom_mixture(function(at) {
+  # The size of a coefficient has a lower end if no share can be close to zero.
+  # It separates the signs, which draws of the posterior need to know.
+  ends <- if (quantity == "coefficient" && kernel == "exact" && dimension == 1L && all(open$value == 0)) {
+    vapply(c("lower", "upper"), function(end) {
+      size <- prod(vapply(shares, `[[`, 0, end))
+      scale * sqrt(law[[end]] / (1 - law[[end]]) * size)
+    }, 0, USE.NAMES = FALSE)
+  }
+  structure(.atom_mixture(function(at) {
     parts <- lapply(open$value, function(rest) {
       sum <- signif(alpha + rest, 12)
       bt_r2_probability(law, at, c(if (!whole) .share_law(alpha, signif(rest, 12)), shares), quantity = quantity, scale = scale,
@@ -619,7 +627,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     lapply(stats::setNames(nm = names(parts[[1L]])), function(field) {
       Reduce(`+`, Map(function(part, p) p * part[[field]], parts, open$probability)) / sum(open$probability)
     })
-  }, if (conditional) 1 else mass)
+  }, if (conditional) 1 else mass), ends = if (length(ends) && ends[1L] > 0) ends)
 }
 
 .r2_check_weights <- function(weights) {
