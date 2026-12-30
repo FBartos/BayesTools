@@ -8,7 +8,8 @@
 //
 // The approximations are fitted with all switches of plain location parameters
 // open. Conditioning on zero gives the other states, and the states with a
-// noticeable weight are then fitted themselves. A cell without a usable
+// noticeable weight are then fitted themselves. With cluster innovations
+// every state is fitted separately. A cell without a usable
 // approximation is left out: the other samplers still visit it.
 #include "mode_jumps.h"
 
@@ -145,6 +146,8 @@ struct Cell {
 
 class ModeJumps {
   std::unique_ptr<GraphView> view_;
+  std::shared_ptr<const JumpPlanData::Clusters> clusters_;
+  std::size_t first_innovation_ = 0;
   std::vector<StochasticNode*> switches_;
   std::vector<std::size_t> switch_at_;
   std::vector<int> first_level_, levels_;
@@ -186,6 +189,7 @@ class ModeJumps {
     if (!std::all_of(switches_.begin(), switches_.end(), within)) return false;
     for (const Coordinate& each : coordinates_) if (!within(each.node)) return false;
     for (const Coordinate& each : coordinates_) own.insert(each.node);
+    if (clusters_) own.insert(clusters_->innovations.begin(), clusters_->innovations.end());
     for (const StochasticNode* child : view_->stochasticChildren()) if (!child->isFixed() || !within(child)) return false;
     return true;
   }
@@ -265,6 +269,127 @@ class ModeJumps {
     return total;
   }
 
+  // Mode and precision of the innovations given the globals. Start at the
+  // Gaussian conditional, independent of the innovations in the chain.
+  bool conditional(unsigned int chain, double loading, Vec& center, Vec& precision, bool& selected) const {
+    const auto& c = *clusters_;
+    const std::size_t groups = c.innovations.size();
+    Vec mean, P;
+    c.mean.read(chain, mean);
+    c.precision.read(chain, P);
+    Vec Q(groups, 1.0), b(groups);
+    for (std::size_t i = 0; i < mean.size(); ++i) {
+      Q[c.group[i]] += loading*loading*P[i];
+      b[c.group[i]] += loading*P[i]*(c.y[i] - mean[i]);
+    }
+    center.resize(groups);
+    for (std::size_t j = 0; j < groups; ++j) center[j] = b[j]/Q[j];
+    precision = Q;
+    const auto label = std::find(c.labels.begin(), c.labels.end(), c.branch.read_scalar(chain));
+    selected = label != c.labels.end() && loading != 0.0;
+    if (!selected) return true;
+
+    Vec weight, score(groups), lower(groups, -inf), upper(groups, inf);
+    c.weights[label - c.labels.begin()].read(chain, weight);
+    // Five guarded Newton steps for the selected conditional, then curvature
+    // at its center. Recompute the normalizing constant and its derivatives
+    // each time, always starting with the original Gaussian quadratic.
+    for (int step = 0; step <= 5; ++step) {
+      precision = Q;
+      for (std::size_t j = 0; j < groups; ++j) score[j] = b[j] - Q[j]*center[j];
+      for (std::size_t i = 0; i < mean.size(); ++i) {
+        const int j = c.group[i];
+        const double mu = c.sign*(mean[i] + loading*center[j]), root = std::sqrt(P[i]);
+        double mass = weight.back(), first = 0.0, second = 0.0;
+        for (std::size_t k = 0; k < c.cuts.size(); ++k) {
+          const double change = weight[k] - weight[k + 1];
+          if (change == 0.0) continue;
+          const double t = (mu - c.cuts[k]*c.se[i])*root;
+          const double slope = change*0.3989422804014327*std::exp(-0.5*t*t);
+          mass += change*0.5*std::erfc(-t/std::sqrt(2.0));
+          first += slope;
+          second -= t*slope;
+        }
+        if (!(mass > 0.0)) return false;
+        const double change = c.sign*loading*root*first/mass;
+        score[j] -= change;
+        precision[j] += loading*loading*P[i]*second/mass - change*change;
+      }
+      if (step == 5) break;
+      for (std::size_t j = 0; j < groups; ++j) {
+        if (!(precision[j] > 0.0) || !std::isfinite(score[j])) return false;
+        // The unit prior precision bounds the distance to the mode by |score|.
+        const double z = center[j], edge = z + score[j];
+        lower[j] = std::max(lower[j], std::min(z, edge));
+        upper[j] = std::min(upper[j], std::max(z, edge));
+        const double next = z + score[j]/precision[j];
+        center[j] = next >= lower[j] && next <= upper[j] ? next : (lower[j] + upper[j])/2.0;
+      }
+    }
+    return true;
+  }
+
+  // The sampling ratio uses the exact graph likelihood and the innovation
+  // prior divided by this proposal. Setup alone uses the Laplace constant.
+  enum class Use { Center, Current, Draw };
+  double innovations(Vec& x, unsigned int chain, Use use, RNG* rng) const {
+    const auto& c = *clusters_;
+    Vec zero = x, center, precision;
+    std::fill(zero.begin() + static_cast<std::ptrdiff_t>(first_innovation_), zero.end(), 0.0);
+    view_->setValue(zero, chain);
+    const double loading = c.loading.read_scalar(chain);
+    bool selected = false;
+    if (!conditional(chain, loading, center, precision, selected)) return -inf;
+
+    // One mixture draw for the whole vector. Gaussian branches have an
+    // exact normal conditional, so they do not need a heavy-tailed component.
+    const bool mixture = selected && use != Use::Center;
+    const bool heavy = mixture && use == Use::Draw && rng->uniform() < 0.1;
+    constexpr double log_t8 = -0.9501086121502307;
+    double normal = 0.0, student = 0.0;
+    for (std::size_t j = 0; j < center.size(); ++j) {
+      if (!(precision[j] > 0.0) || !std::isfinite(precision[j]) || !std::isfinite(center[j])) return -inf;
+      double& z = x[first_innovation_ + j];
+      if (use == Use::Draw) {
+        double v = rng->normal();
+        if (heavy) {
+          double chi = 0.0;
+          for (int k = 0; k < 8; ++k) {
+            const double r = rng->normal();
+            chi += r*r;
+          }
+          v *= std::sqrt(8.0/chi);
+        }
+        z = center[j] + v/std::sqrt(precision[j]);
+      }
+      if (use == Use::Center) z = center[j];
+      const double e = z - center[j], square = precision[j]*e*e, scale = 0.5*std::log(precision[j]);
+      normal += scale - 0.5*(log_2pi + square);
+      if (mixture) student += scale + log_t8 - 4.5*std::log1p(square/8.0);
+    }
+    view_->setValue(x, chain);
+    if (loading == 0.0) return 0.0;  // the proposal is the standard normal prior
+    double correction = mixture ? -log_sum(std::log(0.9) + normal, std::log(0.1) + student) : -normal;
+    for (const auto* z : c.innovations) correction += z->logDensity(chain, jags::PDF_FULL);
+    return correction;
+  }
+
+  // Construct both endpoints from the same zero-innovation graph. A failed
+  // reverse construction leaves the chain at its original state.
+  Point endpoint(const Cell& cell, Vec& x, unsigned int chain, Use use, RNG* rng = nullptr) const {
+    double correction = 0.0;
+    if (clusters_) {
+      correction = innovations(x, chain, use, rng);
+      if (!std::isfinite(correction)) {
+        if (use == Use::Current) view_->setValue(x, chain);
+        return Point{};
+      }
+    } else if (use != Use::Current) view_->setValue(x, chain);
+    Point out = evaluate(cell, x, chain);
+    out.density += correction;
+    return out;
+  }
+
   // The graph must hold x
   Point evaluate(const Cell& cell, const Vec& x, unsigned int chain) const {
     Point point;
@@ -328,8 +453,7 @@ class ModeJumps {
     for (std::size_t c : cell.active) scale.insert(scale.end(), coordinates_[c].size, coordinates_[c].scale);
     auto density = [&](const Vec& at) {
       if (!to_values(cell, at, x)) return -inf;
-      view_->setValue(x, chain);
-      return evaluate(cell, x, chain).density;
+      return endpoint(cell, x, chain, Use::Center).density;
     };
     double current = density(u);
     if (current == -inf) return false;
@@ -459,7 +583,9 @@ class ModeJumps {
     std::vector<std::size_t> linear, other;
     std::size_t fits = 1, cells = 1;
     for (std::size_t s = 0; s < S; ++s) {
-      bool owns = false, plain = first_level_[s] == 0 && levels_[s] == 2;
+      // Conditioning on a closed gate can miss a rare cluster configuration.
+      // Count all its states toward max_fits, including location indicators.
+      bool owns = false, plain = !clusters_ && first_level_[s] == 0 && levels_[s] == 2;
       for (const Coordinate& own : coordinates_) if (own.owner == static_cast<int>(s)) {
         owns = true;
         plain = plain && own.chart == Chart::kReal && own.levels == std::vector<int>{1};
@@ -536,7 +662,7 @@ class ModeJumps {
   }
 
 public:
-  ModeJumps(const JumpPlanData& plan, const jags::Graph& graph) {
+  ModeJumps(const JumpPlanData& plan, const jags::Graph& graph) : clusters_(plan.clusters) {
     std::vector<StochasticNode*> nodes;
     std::size_t at = 0;
     for (StochasticNode* node : plan.switches) {
@@ -583,6 +709,22 @@ public:
       nodes.push_back(own.node);
       coordinates_.push_back(std::move(own));
     }
+    if (clusters_) {
+      first_innovation_ = at;
+      std::set<StochasticNode*> seen(nodes.begin(), nodes.end());
+      for (auto* z : clusters_->innovations) {
+        if (!seen.insert(z).second || z->length() != 1 || jags::isBounded(z) || z->distribution()->name() != "dnorm" ||
+            !z->parents()[0]->isFixed() || !z->parents()[1]->isFixed() ||
+            z->parents()[0]->value(0)[0] != 0.0 || z->parents()[1]->value(0)[0] != 1.0)
+          throw std::runtime_error("Clustered jumps need distinct standard normal innovations");
+        nodes.push_back(z);
+      }
+      clusters_->mean.validate_informative(graph);
+      clusters_->precision.validate_informative(graph);
+      clusters_->loading.validate_informative(graph);
+      clusters_->branch.validate_informative(graph);
+      for (const auto& weight : clusters_->weights) weight.validate_informative(graph);
+    }
     // Parameters that no estimate informs have other samplers
     for (StochasticNode* node : nodes) usable_ = usable_ && graph.contains(node);
     if (usable_) view_ = std::make_unique<GraphView>(nodes, graph, true);
@@ -599,7 +741,7 @@ public:
     if (here == index_.end()) return;
     const Cell& from = cells_[here->second];
     if (!to_unbounded(from, x, u)) return;
-    const Point current = evaluate(from, x, chain);
+    const Point current = endpoint(from, x, chain, Use::Current);
     if (current.density == -inf) return;
     const std::size_t chosen = static_cast<std::size_t>(
         std::lower_bound(cumulative_.begin(), cumulative_.end(), rng.uniform()*cumulative_.back()) - cumulative_.begin());
@@ -608,8 +750,7 @@ public:
     const Vec v = draw(to, chain, rng);
     bool accepted = false;
     if (to_values(to, v, y)) {
-      view_->setValue(y, chain);
-      const Point next = evaluate(to, y, chain);
+      const Point next = endpoint(to, y, chain, Use::Draw, &rng);
       const double ratio = next.density - current.density + from.log_weight + proposal(from, u, current.prior) -
                            to.log_weight - proposal(to, v, next.prior);
       accepted = std::log(rng.uniform()) < ratio;

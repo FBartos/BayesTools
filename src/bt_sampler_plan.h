@@ -595,6 +595,17 @@ struct EffectPlanData {
 // A mixture of models: switches with consecutive integer levels, and the
 // continuous parameters that they control
 struct JumpPlanData {
+  // Scalar Gaussian innovations are proposed conditionally on the fitted
+  // parameters. Only the branches in labels use the selection weights.
+  struct Clusters {
+    std::vector<jags::StochasticNode*> innovations;
+    std::vector<int> group, labels;
+    std::vector<double> y, se, cuts;
+    double sign;
+    NodeRef mean, precision, loading, branch;
+    std::vector<NodeRef> weights;
+  };
+  std::shared_ptr<const Clusters> clusters;
   struct Coordinate {
     jags::StochasticNode* node = nullptr;
     double scale = 1.0;
