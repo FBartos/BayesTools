@@ -1,0 +1,136 @@
+# Thirteen trials with two predictors, one of them a factor
+split_data <- data.frame(
+  y = c(-.89, -1.59, -1.35, -1.44, -.22, -.79, -1.62, .01, -.47, -1.37, -.34, .45, -.02),
+  v = c(.326, .195, .415, .020, .051, .007, .223, .004, .056, .073, .012, .533, .071),
+  x = c(1.02, 1.99, .79, .59, -1.4, .79, -1.0, -1.4, -.45, .59, -1.07, -.03, .1),
+  f = factor(c("a", "a", "a", "b", "b", "b", "c", "c", "c", "a", "b", "c", "b"))
+)
+split_model <- function(formula, r2 = prior_R2(), terms = NULL, total_inclusion = 1, data = split_data, observed = TRUE,
+                        total = prior("normal", list(0, .5), list(0, Inf))) {
+  design <- bt_design(formula, data, contrast = "orthonormal", center = "columns")
+  budget <- bt_total_budget(design, r2, total, terms, total_inclusion)
+  likelihood <- if (observed) "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1 / (v[i] + tau^2)) }" else "zero ~ dnorm(eta[1], 1.0E-12)"
+  model <- bt_regression(design, likelihood, if (observed) list(y = data$y, v = data$v) else list(zero = 0),
+                         list(intercept = prior("normal", list(0, 1))), budget = budget)
+  # Coefficients by the names of their terms
+  id <- function(term) design$ids[design$terms == term]
+  list(model = model, budget = budget, design = design, id = id)
+}
+split_fit <- function(case, sample = 4000) bt_fit(case$model, chains = 4, burnin = 500, sample = sample, adapt = 500, seed = 1, silent = TRUE)
+
+# The marginal likelihood of rows of slopes and residual SDs without the intercept
+split_likelihood <- function(b, tau, X, data = split_data) {
+  w <- 1 / outer(tau^2, data$v, "+")
+  r <- matrix(data$y, length(tau), nrow(data), byrow = TRUE) - b %*% t(X)
+  precision <- rowSums(w) + 1
+  .5 * (rowSums(log(w)) - log(precision) - rowSums(w * r^2) + rowSums(w * r)^2 / precision)
+}
+split_grid <- function(n) (seq_len(n) - .5) / n
+
+test_that("one predictor and the residual divide the total heterogeneity", {
+  case <- split_model(~ x)
+  draws <- as.matrix(bt_samples(split_fit(case)$population))
+  X <- case$design$matrix[, case$id("x"), drop = FALSE]
+  grid <- expand.grid(total = stats::qnorm(.5 + split_grid(200) / 2) * .5, share = split_grid(200), sign = c(-1, 1))
+  b <- grid$sign * grid$total * sqrt(grid$share / mean(X^2))
+  tau <- grid$total * sqrt(1 - grid$share)
+  weight <- exp(split_likelihood(cbind(b), tau, X))
+  exact <- vapply(list(b, b^2, tau, tau^2, grid$total, grid$share), stats::weighted.mean, 0, w = weight)
+  own <- bt_total_budget_draws(case$budget, draws)
+  sampled <- cbind(draws[, case$id("x")], draws[, case$id("x")]^2, draws[, "tau"], draws[, "tau"]^2, own$total, own$R2)
+  expect_lt(max(abs(colMeans(sampled) - exact) / apply(sampled, 2, stats::sd)), .05)
+})
+
+test_that("inclusion follows the marginal likelihoods for both destinations of an excluded share", {
+  data <- split_data
+  data$z <- c(-1, 1, 0, 1, -1, 0, 1, -1, 1, 0, -1, 0, 0)
+  for (action in c("remove", "redistribute")) {
+    case <- split_model(~ x + z, prior_R2(gate_action = action), c(x = .5, z = .5), .5, data)
+    fit <- split_fit(case)
+    X <- case$design$matrix[, c(case$id("x"), case$id("z"))]
+    m <- colMeans(X^2)
+    g <- expand.grid(total = stats::qnorm(.5 + split_grid(40) / 2) * .5, share = split_grid(40), part = split_grid(40), s1 = c(-1, 1), s2 = c(-1, 1))
+    evidence <- function(open) {
+      part <- cbind(g$part, 1 - g$part) * rep(open, each = nrow(g))
+      if (action == "redistribute" && any(open > 0)) part <- part / rowSums(part)
+      value <- split_likelihood(cbind(g$s1, g$s2) * g$total * sqrt(g$share * part) / rep(sqrt(m), each = nrow(g)),
+                                g$total * sqrt(1 - g$share * rowSums(part)), X, data)
+      mean(exp(value))
+    }
+    p <- c(4 * exp(split_likelihood(matrix(0, 1, 2), 0, X, data)), evidence(c(0, 0)), evidence(c(1, 0)), evidence(c(0, 1)), evidence(c(1, 1)))
+    p <- p / sum(p)
+    expect_lt(max(abs(colMeans(fit$events)[c("x", "z", "tau")] - c(p[3] + p[5], p[4] + p[5], 1 - p[1]))), .025)
+    # A closed total closes the effects.
+    draws <- as.matrix(bt_samples(fit$population))
+    expect_identical(unname(draws[, case$id("x")] != 0), unname(fit$events[, "x"]))
+    expect_identical(unname(draws[, "tau"] != 0), unname(fit$events[, "tau"]))
+  }
+})
+
+test_that("the graph, the prior draws and the prior laws agree", {
+  case <- split_model(~ x + f, prior_R2(prior("beta", list(2, 3)), concentration = c(x = 2, f = .7)), observed = FALSE)
+  ids <- case$design$ids
+  graph <- as.matrix(bt_samples(split_fit(case, 10000)$population))
+  prior <- bt_with_seed(1, bt_prior_draws(case$model, 40000))
+  x <- case$id("x")
+  contrasts <- list(stats::setNames(1, x), stats::setNames(c(1, 0), ids[3:4]), stats::setNames(c(.3, -1), ids[3:4]), c(tau = 1),
+                    stats::setNames(c(1, -.5), c(x, "tau")), stats::setNames(c(1, -.7), ids[1:2]))
+  for (w in contrasts) {
+    a <- drop(graph[, names(w), drop = FALSE] %*% w)
+    b <- drop(prior$values[, names(w), drop = FALSE] %*% w)
+    at <- stats::quantile(b, c(.1, .3, .6, .9))
+    law <- bt_linear_density(case$model, w, at)
+    expect_lt(max(abs(vapply(at, function(x) mean(a < x), 0) - law$below)), .025)
+    expect_lt(max(abs(law$below - c(.1, .3, .6, .9))), .01)
+    expect_equal(law$below + law$above, rep(1, 4))
+    step <- 1e-3
+    near <- bt_linear_density(case$model, w, c(at - step, at + step))$below
+    expect_lt(max(abs((near[5:8] - near[1:4]) / (2 * step) / law$density - 1)), .02)
+    cells <- bt_linear_partition(case$model, w, unname(at))
+    expect_equal(cells[c(1, 3, 5, 7, 9)], unname(diff(c(0, law$below, 1))))
+  }
+  # Zero is the origin of the multiples unless another coordinate moves it.
+  expect_identical(bt_linear_probability(case$model, stats::setNames(1, case$id("x")), 0)$density, NA_real_)
+  expect_true(is.finite(bt_linear_probability(case$model, stats::setNames(c(1, 1), case$design$ids[1:2]), 0)$density))
+})
+
+test_that("inclusion gives the priors atoms at zero", {
+  case <- split_model(~ x + f, terms = c(x = .5, f = .4), total_inclusion = .8, observed = FALSE)
+  all <- bt_linear_probability(case$model, stats::setNames(1, case$id("x")), 0, conditional = FALSE)
+  expect_lt(abs(all$atom - (1 - .5 * .8)), .01)
+  expect_identical(bt_linear_probability(case$model, stats::setNames(1, case$id("x")), 0)$atom, 0)
+  parts <- bt_linear_partition(case$model, c(tau = 1), .2, FALSE, separate_atoms = TRUE)
+  expect_equal(sum(parts$continuous) + parts$atoms[[1]]$probability, 1)
+  expect_lt(abs(parts$atoms[[1]]$probability - .2), .01)
+  sum <- bt_linear_probability(case$model, stats::setNames(c(1, 1), case$design$ids[1:2]), 0, conditional = FALSE)
+  expect_true(is.finite(sum$density) && sum$atom == 0)
+})
+
+test_that("the joint density of the coefficients and the residual is normalized", {
+  case <- split_model(~ x + f, prior_R2(prior("beta", list(2, 3)), concentration = c(x = 2, f = .7)))
+  # The mean of q / p over draws from p is one for any density q.
+  set.seed(1)
+  draws <- bt_prior_draws(case$model, 200000, case$budget$ids)$values
+  sds <- c(.15, .2, .2, .25)
+  q <- rowSums(vapply(1:4, function(j) stats::dnorm(draws[, j], 0, sds[j], log = TRUE), numeric(nrow(draws)))) + log(2)
+  ratio <- exp(q - bt_total_budget_density(case$budget, draws))
+  expect_lt(abs(mean(ratio) - 1), 5 * stats::sd(ratio) / sqrt(length(ratio)))
+  expect_lt(stats::sd(ratio) / sqrt(length(ratio)), .04)
+  # One dimension by quadrature
+  one <- split_model(~ x)
+  marginal <- stats::integrate(function(tau) exp(bt_total_budget_density(one$budget, matrix(c(rep(.3, length(tau)), tau), ncol = 2, dimnames = list(NULL, c(one$id("x"), "tau"))))), 0, Inf, rel.tol = 1e-8)$value
+  expect_equal(marginal, bt_linear_probability(one$model, stats::setNames(1, one$id("x")), .3)$density, tolerance = .01)
+})
+
+test_that("a total that cannot be divided is refused", {
+  design <- bt_design(~ x, split_data)
+  half <- prior("normal", list(0, 1), list(0, Inf))
+  expect_error(bt_total_budget(design, prior_R2(), prior("normal", list(0, 1))), class = "BayesTools_total_budget_error")
+  expect_error(bt_total_budget(design, prior_R2(), prior("point", list(1))), class = "BayesTools_total_budget_error")
+  expect_error(bt_total_budget(design, prior_R2(kernel = "normal"), half), class = "BayesTools_total_budget_unavailable")
+  expect_error(bt_total_budget(design, prior_R2(dilution = 1), half), class = "BayesTools_total_budget_unavailable")
+  expect_error(bt_total_budget(design, prior_R2(concentration = c(z = 1)), half), class = "BayesTools_total_budget_error")
+  budget <- bt_total_budget(design, prior_R2(), half)
+  expect_error(bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0), stats::setNames(list(half, half), design$ids), budget = budget),
+               class = "BayesTools_total_budget_error")
+})

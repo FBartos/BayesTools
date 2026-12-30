@@ -18,7 +18,9 @@
   list(value = if (point) rep(law$lower, n) else bt_quantile(law, (sample.int(n) - stats::runif(n)) / n), point = rep(point, n))
 }
 
-bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
+bt_prior_draws <- function(model, draws, ids = names(model$priors)) .prior_draws(model, draws, ids)[c("values", "gates", "points")]
+
+.prior_draws <- function(model, draws, ids) {
   if (!inherits(model, "bt_model")) .model_stop("Expected a compiled model.")
   if (!.draw_integer(draws, 2L)) .model_stop("Supply the number of draws.")
   if (!is.character(ids) || !all(ids %in% names(model$priors))) .model_stop("Name coordinates of the model.")
@@ -26,8 +28,10 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
   owners <- ifelse(ids %in% names(model$aliases), unname(model$aliases[ids]), ids)
   own <- unique(owners)
   laws <- c(model$priors[own], model$nulls[intersect(own, names(model$nulls))])
-  joint_ids <- if (any(vapply(laws, inherits, NA, "structured_law"))) intersect(own, model$structured$ids)
-  names <- intersect(names(model$gates), c(model$groups[own], if (length(joint_ids)) model$groups[model$structured$ids]))
+  budget <- model$structured$budget
+  if (!any(own %in% budget$ids)) budget <- NULL
+  joint_ids <- if (any(vapply(laws, inherits, NA, "structured_law"))) setdiff(intersect(own, model$structured$ids), budget$ids)
+  names <- intersect(names(model$gates), c(model$groups[own], if (length(joint_ids)) model$groups[model$structured$ids], model$groups[budget$ids]))
   joints <- Filter(function(joint) any(names %in% joint$gates), .gate_priors(model))
   for (joint in joints) names <- union(names, joint$gates)
   gates <- matrix(TRUE, draws, length(names), dimnames = list(NULL, names))
@@ -40,7 +44,13 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
     values[, joint_ids] <- x$values[, joint_ids]
     points[, joint_ids] <- x$atoms[, joint_ids]
   }
-  for (id in setdiff(own, joint_ids)) {
+  if (!is.null(budget)) {
+    budget <- .budget_simulation(budget, draws, gates)
+    parts <- intersect(own, colnames(budget$values))
+    values[, parts] <- budget$values[, parts]
+    points[, parts] <- budget$points[, parts]
+  }
+  for (id in setdiff(own, c(joint_ids, colnames(budget$values)))) {
     gate <- model$groups[[id]]
     open <- if (gate %in% names) gates[, gate] else rep(TRUE, draws)
     for (side in list(list(rows = open, law = model$priors[[id]]), list(rows = !open, law = model$nulls[[id]]))) {
@@ -51,7 +61,7 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
     }
   }
   take <- function(x) matrix(x[, owners], draws, dimnames = list(NULL, ids))
-  list(values = take(values), gates = gates, points = take(points))
+  list(values = take(values), gates = gates, points = take(points), budget = budget)
 }
 
 # The posterior draws of a contrast of effects, which are the coefficients times

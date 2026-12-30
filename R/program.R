@@ -8,8 +8,9 @@
 # zero and one adds a gate, reported under 'label', that sets it to zero.
 # define() names a derived quantity. partition() divides one by a Dirichlet
 # distribution, with one Beta ratio fewer than parts, or with one Gamma
-# amount per part. Sparse distributions always use amounts.
-bt_program <- function(priors = list()) {
+# amount per part. Sparse distributions always use amounts. The names of derived
+# quantities start with 'prefix'.
+bt_program <- function(priors = list(), prefix = "value") {
   p <- new.env(parent = emptyenv())
   p$priors <- priors
   p$nulls <- p$expressions <- list()
@@ -26,7 +27,7 @@ bt_program <- function(priors = list()) {
     name
   }
   p$define <- function(expression) {
-    name <- paste0("value", length(p$expressions) + 1L)
+    name <- paste0(prefix, length(p$expressions) + 1L)
     p$expressions[[name]] <- str2lang(expression)
     name
   }

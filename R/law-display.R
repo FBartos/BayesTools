@@ -151,7 +151,11 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
   }
 
   if (inherits(law, "structured_law")) {
-    if (identical(law$distribution, "ordered")) {
+    if (inherits(law, "budget_law")) {
+      whole <- bt_law_info(law$budget$total, digits = digits, show_contrast = FALSE)$label
+      lbl <- paste(if (law$part == law$budget$id) "residual of" else "R2 share of", "total", whole)
+      short <- "R2 share"
+    } else if (identical(law$distribution, "ordered")) {
       describe <- function(shares) {
         if (is.null(shares)) return("flat Dirichlet")
         if (is.numeric(shares)) return(paste("fixed shares", paste(num(shares), collapse = ", ")))

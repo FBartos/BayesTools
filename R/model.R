@@ -26,7 +26,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
                            scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL,
                            likelihood_body = NULL, auxiliary_charts = NULL, replay_data = NULL,
-                           reduced = NULL, gate_prior = NULL) {
+                           reduced = NULL, gate_prior = NULL, budget = NULL) {
   if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
       !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
     .model_stop("Supply one complete JAGS model block.")
@@ -62,7 +62,9 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   # 'replay_data' accompanies a likelihood whose sampling program differs
   # from the observations given all parameters.
   observed_data <- if (is.null(replay_data)) data else replay_data
-  structured <- .structured_plan(design, priors, nulls, nodes, groups, scale, component_scales)
+  free <- !ids %in% budget$ids
+  structured <- .structured_plan(design, priors[free], nulls[setdiff(names(nulls), budget$ids)], nodes[free], groups[free], scale, component_scales)
+  if (!is.null(budget)) structured <- .budget_plan(structured, budget, stats::setNames(nodes, ids))
   gates <- structured$gates
   mass <- setNames(rep(1, length(keys)), keys)
   mass[names(structured$inclusion)] <- structured$inclusion
@@ -301,6 +303,7 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
     if (length(x) != n || !all(x %in% 0:1)) .model_stop("A sampled inclusion gate has invalid states.")
     events[, key] <- x == 1
   }
+  if (!is.null(model$structured$budget)) events <- .budget_events(model$structured$budget, events)
   atoms <- matrix(NA, n, length(model$bindings), dimnames = list(NULL, names(model$bindings)))
   for (id in names(model$priors)) {
     on <- events[, model$groups[[id]]]

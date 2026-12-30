@@ -71,7 +71,7 @@ bt_basis_inputs <- function(model, draws) {
 # columns, even when JAGS needs different internal identifiers.
 bt_regression <- function(design, likelihood, data, priors, nulls = list(), derived = character(),
                           scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
-                          aliases = NULL, expanded = FALSE, gaussian = NULL, gate_prior = NULL) {
+                          aliases = NULL, expanded = FALSE, gaussian = NULL, gate_prior = NULL, budget = NULL) {
   .design_check(design)
   if (!is.null(gaussian) && (!is.null(scale) || length(component_scales))) {
     .model_stop("The reduced Gaussian likelihood has one residual SD.")
@@ -83,6 +83,16 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   all_keys <- union(names(priors), names(nulls))
   priors <- .expand_priors(design, priors, extra, expanded = expanded, context_keys = all_keys)
   if (length(nulls)) nulls <- .expand_priors(design, nulls, extra, expanded = expanded, context_keys = all_keys)
+  if (!is.null(budget)) {
+    if (!inherits(budget, "bt_total_budget") || !all(setdiff(budget$ids, budget$id) %in% design$ids)) .total_stop("Supply a bt_total_budget() of this design.")
+    if (!is.null(scale) || length(component_scales) || !is.null(gaussian)) .total_unavailable("The residual of a divided total SD is one SD of the likelihood.")
+    own <- function(laws, declared) all(vapply(intersect(names(laws), budget$ids), function(id) identical(laws[[id]], declared[[id]]), NA))
+    if (!own(priors, budget$priors) || !own(nulls, budget$nulls)) {
+      .total_stop("The coordinates of a divided total SD have no priors of their own.")
+    }
+    priors[budget$ids] <- budget$priors[budget$ids]
+    nulls[names(budget$nulls)] <- budget$nulls
+  }
   # A second use of an existing coordinate has one law and one stochastic
   # node. Only a fixed-effect source can own an additional scalar alias.
   if (!is.null(aliases)) {
@@ -225,7 +235,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   model <- .compile_model(syntax, c(inputs, data), priors[ids], nodes, groups, nulls,
                  derived, design, scale, auxiliary, modifiers, component_scales, aliases,
                  likelihood_body=if (is.null(replay)) c(predictor,likelihood) else replay$body,
-                 auxiliary_charts=auxiliary_charts, replay_data=replay$data, reduced=reduced$terms, gate_prior=gate_prior)
+                 auxiliary_charts=auxiliary_charts, replay_data=replay$data, reduced=reduced$terms, gate_prior=gate_prior, budget=budget)
   if (is.null(gaussian) && !length(model$structured$grams)) model else bt_model_modules(model, "BayesTools")
 }
 
