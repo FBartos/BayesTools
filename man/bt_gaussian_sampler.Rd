@@ -66,7 +66,7 @@ then follow from their joint normal conditional distribution. A gated
 coefficient needs a point null at zero. Other coefficients that are always
 included and have a direct prior are updated one at a time. All remaining
 coefficients keep their own samplers. A gated standard deviation of random
-effects is updated here and its gate separately.
+effects is usually updated here and its gate separately.
 
 A budget has the prior ID \code{r2} of the full R-squared with an
 untruncated beta prior, the prior IDs \code{parts} of its partition (one
@@ -106,6 +106,17 @@ part of the budget are integrated out like those with their own priors. Given th
 part is drawn together with its gate and the direction of its coefficients from
 fresh candidates weighted by the exact conditional density. The random parts
 and the residual standard deviation have slice updates.
+
+For a latent logistic or count likelihood with two or three nested random
+intercepts, the budget can also declare \code{components}. Its \code{unit}
+is the index of the random variance shared by the intercepts, its
+\code{scale} the multiplier of their standard deviations and its
+\code{weights} the prior IDs of the beta ratios of their uniform Dirichlet
+partition, in the order of the random terms. With one sweep, no
+redistribution and no joint gate weights, the sampler draws each variance
+with its inclusion indicator, integrating over the group effects. The
+intercepts must either all be compulsory or have independent inclusion
+probabilities of one half.
 
 With one observation per random effect, data determine the residual variance
 \eqn{\sigma^2}, the variance \eqn{\tau^2} of an exchangeable block and its

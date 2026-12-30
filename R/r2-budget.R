@@ -124,6 +124,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   # The independent shares of every leaf within its unit, for its prior law
   shares <- vector("list", nrow(leaves))
   splits <- character()
+  weight_ids <- list()
   for (j in seq_along(units)) {
     unit <- units[j]
     keys <- leaves$block[leaves$unit == unit & !is.na(leaves$block)]
@@ -143,7 +144,9 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     }
     if (!length(keys)) next
     if (any(leaves$empty & leaves$unit == unit & leaves$half == 2L)) lambda <- "1"
-    within <- program$partition(keys, rep(1, length(keys)), named_by(paste0("weight", j, "x")))
+    stem <- named_by(paste0("weight", j, "x"))
+    within <- program$partition(keys, rep(1, length(keys)), stem)
+    if (length(keys) > 1L) weight_ids[[unit]] <- paste0(stem, seq_len(length(keys) - 1L))
     for (key in keys) {
       i <- which(leaves$unit == unit & leaves$block %in% key)
       shares[i] <- list(c(if (split) list(.complement_law(law)), .share_law(1, length(keys) - 1L)))
@@ -198,7 +201,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     .r2_basis(term, design$matrix[, columns[[term]], drop = FALSE], weights, if (term %in% smooths) "smooth" else r2$kernel)
   })
   structure(list(declaration = r2, total = total, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
-                 leaves = leaves, shares = shares, splits = splits, laws = laws, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
+                 leaves = leaves, shares = shares, splits = splits, weights = weight_ids, laws = laws, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
                  parts = if (length(owner) > 1L) named_by(paste0("amount", seq_len(length(owner) - !amounts))) else character(),
                  variance = variance, fractions = fractions, redistribute = redistribute, kernel = r2$kernel, columns = columns,
                  coordinates = coordinates, ids = design$ids, basis = basis, smooths = smooths, absent = absent, prefix = prefix),

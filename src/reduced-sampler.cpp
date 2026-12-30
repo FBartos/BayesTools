@@ -42,6 +42,7 @@
 
 #include "bt_sampler_runtime.h"
 #include "latent_shape.h"
+#include "nested_intercepts.h"
 #include "row_updates.h"
 
 #include <algorithm>
@@ -101,6 +102,7 @@ struct ReducedSampler final : jags::Sampler {
   std::unique_ptr<reduced::RowLaw> row_law;
   std::vector<reduced::CountMemory> memories;   // per chain
   std::unique_ptr<ShapeStep> shape_step;
+  std::unique_ptr<reduced::NestedIntercepts> nested;
   std::vector<Approximation> approximations;   // per chain, none for a t law
   // Nodes between each correlation and the loadings, in order of evaluation
   std::vector<std::vector<jags::DeterministicNode*>> paths;
@@ -125,6 +127,8 @@ struct ReducedSampler final : jags::Sampler {
     normal::State normal;
     Likelihood lik;
     Vec loading, table_state;
+    Vec fractions;                     // shares within one random variance
+    std::vector<char> included;         // one gate per share
     Vec rounding;               // relative rounding of the loadings in the graph
     Vec spread;                 // log SDs of random effects in residual SDs
     std::vector<char> spread_open;
@@ -184,6 +188,15 @@ struct ReducedSampler final : jags::Sampler {
       if (rows.p != plan.p || rows.K != plan.K || 2*rows.n != group.entries[budget.latent].node->length() ||
           static_cast<std::size_t>(budget.latent) + 1 != group.entries.size()) {
         throw std::runtime_error("The joint sampler does not match its latent variables");
+      }
+      if (budget.components.unit >= 0) {
+        const auto& parts = budget.components;
+        const std::size_t m = rows.terms.size();
+        if (m < 2 || m > 3 || parts.sticks.size() + 1 != m || (!parts.gates.empty() && parts.gates.size() != m) ||
+            budget.units[parts.unit].loadings.size() != m || budget.prior.units[parts.unit].fixed) {
+          throw std::runtime_error("The random variance partition does not match the intercepts");
+        }
+        nested = std::make_unique<reduced::NestedIntercepts>(rows);
       }
       row_law = std::make_unique<reduced::RowLaw>(rows);
       memories.resize(jags::nchain(view));
@@ -496,6 +509,23 @@ struct ReducedSampler final : jags::Sampler {
     if (!consistent(s, lik.scaled.e, sd, beta, loading, loading, now.rounding))
       throw std::runtime_error("The joint sampler does not match its coefficients");
     now.loading = loading;
+    if (nested) {
+      const auto& parts = budget.components;
+      double rest = 1.;
+      for (int at : parts.sticks) {
+        const auto stick = fraction(x, at);
+        now.fractions.push_back(rest*stick.first);
+        rest *= stick.second;
+      }
+      now.fractions.push_back(rest);
+      for (std::size_t j = 0; j < now.fractions.size(); ++j) {
+        now.included.push_back(parts.gates.empty() || x[parts.gates[j]] != 0.);
+        const double sd = now.included[j] ? parts.scale*std::sqrt(s.h[parts.unit]*now.fractions[j]) : 0.;
+        if (!(now.fractions[j] > 0. && std::abs(sd - loading[j]) <= now.rounding[j]*sd)) {
+          throw std::runtime_error("The random variance partition does not match the loadings");
+        }
+      }
+    }
     for (const SpreadRef& own : budget.spreads) {
       now.spread.push_back(std::log(own.factor) + own.power*std::log(x[own.position]) - (own.raw ? std::log(sd) : 0.));
       now.spread_open.push_back(own.gate.empty() || own.gate.front().read_scalar(chain) != 0.);
@@ -511,6 +541,17 @@ struct ReducedSampler final : jags::Sampler {
     const double sd = now.sd;
     Vec proposal = x;
     encode(now.s, proposal, rng);
+    if (nested) {
+      const auto& parts = budget.components;
+      double rest = now.fractions.back();
+      for (std::size_t j = parts.sticks.size(); j-- > 0;) {
+        const int at = parts.sticks[j];
+        proposal[at] = coordinate(now.fractions[j], rest, at);
+        if (!(fraction(proposal, at).first < 1.)) return false;
+        rest += now.fractions[j];
+      }
+      for (std::size_t j = 0; j < parts.gates.size(); ++j) proposal[parts.gates[j]] = now.included[j];
+    }
     read_cells(now);
     encode(now.normal, now.lik.scaled.e, sd, proposal);
     for (const CoefficientRef& own : budget.direct) proposal[own.position] = own.inverse(now.lik.scaled.e[own.column]*(own.raw ? sd : 1.)/own.factor);
@@ -558,6 +599,7 @@ struct ReducedSampler final : jags::Sampler {
     Latent latent;
     if (budget.latent >= 0) latent.shape.shape = budget.shape_value.read_scalar(chain);
     if (budget.shape >= 0) latent.shape.coordinate = x[budget.shape];
+    if (nested) latent.rows.assign(x.begin() + budget.latent, x.end());
     for (int i = 0; i < budget.sweeps; ++i) {
       if (budget.latent < 0) sweep(chain, *rng, plan, now, owned, i, false, counts);
       else latent_update(chain, *rng, plan, plan_values, now, owned, i, latent, counts);
@@ -1071,6 +1113,61 @@ struct ReducedSampler final : jags::Sampler {
     if (random) random_parts(chain, rng, plan, now, false);
   }
 
+  // A slice of a log variance, marginal over an optional fair gate,
+  // followed by the gate conditional on this variance. Together these
+  // form one reversible step, including when the gate starts closed.
+  template<class Score>
+  bool component_slice(jags::RNG& rng, Position& now, Vec& amounts, std::size_t j, const Score& score) const {
+    const auto& parts = budget.components;
+    const bool gated = !parts.gates.empty();
+    const double closed = gated ? score(0.) : -budget::kInf;
+    double& total = now.s.h[parts.unit];
+    double odds = 0.;
+    const auto density = [&](double at) {
+      amounts[j] = std::exp(at);
+      total = 0.;
+      for (double v : amounts) total += v;
+      if (!(amounts[j] > 0. && std::isfinite(total))) return -budget::kInf;
+      // log_parts is in log(total). Uniform Dirichlet fractions and
+      // the change to individual log amounts contribute prod(v/total).
+      double prior = budget::log_parts(budget.prior, now.s);
+      for (double v : amounts) prior += std::log(v/total);
+      const double open = score(amounts[j]);
+      if (!gated) return prior + open;
+      odds = open - closed;
+      return prior + std::max(open, closed) + std::log1p(std::exp(-std::abs(odds)));
+    };
+    const double accepted = budget::slice(density, std::log(amounts[j]), .9, rng);
+    density(accepted);
+    return !gated || rng.uniform() < 1./(1. + std::exp(-odds));
+  }
+
+  // The effects are integrated out here and drawn afterwards. The
+  // reverse sweep in a corrected proposal visits components in reverse
+  // order and needs the new Gaussian likelihood for its coefficient steps.
+  void component_step(jags::RNG& rng, const reduced::Rows& rows, const reduced::Plan& plan,
+                      const double* k, const double* w, Position& now, bool backward) const {
+    const auto& parts = budget.components;
+    auto& h = now.s.h[parts.unit];
+    Vec amounts = now.fractions;
+    for (double& value : amounts) value *= h;
+    reduced::NestedIntercepts::Score score(*nested, rows, k, w, now.lik.scaled.e, now.loading);
+    const std::size_t m = amounts.size();
+    for (std::size_t i = 0; i < m; ++i) {
+      const std::size_t level = backward ? m - 1 - i : i;
+      const std::size_t j = nested->order[level];
+      score.prepare(level);
+      const auto scaled = [&](double v) { return parts.scale*parts.scale*v; };
+      now.included[j] = component_slice(rng, now, amounts, j, [&](double v) { return score(level, scaled(v)); });
+      const double variance = now.included[j] ? scaled(amounts[j]) : 0.;
+      score.keep(level, variance);
+      now.loading[j] = std::sqrt(variance);
+    }
+    for (std::size_t j = 0; j < m; ++j) now.fractions[j] = amounts[j]/h;
+    now.s.random_open[parts.unit] = std::any_of(now.included.begin(), now.included.end(), [](char open) { return open; });
+    if (backward) integrated(plan, now, false).moved();
+  }
+
   // The weights of all rows followed by their linear terms, and the shape
   struct Latent {
     Vec rows;
@@ -1107,7 +1204,10 @@ struct ReducedSampler final : jags::Sampler {
       reduced::reduce(approximation, moved.loading.data(), state.data());
       bind(approximation, state, moved.lik);
       rescale(moved.lik, 1.);
-      sweep(chain, rng, approximation, moved, owned, index, rng.uniform() < .5, counts);
+      const bool reverse = rng.uniform() < .5;
+      if (nested && reverse) component_step(rng, rows, approximation, own.surrogate.k.data(), own.surrogate.w.data(), moved, true);
+      sweep(chain, rng, approximation, moved, owned, index, reverse, counts);
+      if (nested && !reverse) component_step(rng, rows, approximation, own.surrogate.k.data(), own.surrogate.w.data(), moved, false);
       predictor(approximation, moved, next_effects, next);
       const double change = own.surrogate.excess(rows, next, shape) - own.surrogate.excess(rows, eta, shape);
       ++own.tried;
@@ -1119,6 +1219,7 @@ struct ReducedSampler final : jags::Sampler {
       }
     } else {
       sweep(chain, rng, plan, now, owned, index, false, counts);
+      if (nested) component_step(rng, rows, plan, latent.rows.data() + rows.n, latent.rows.data(), now, false);
       predictor(plan, now, effects, eta);
     }
     // Each evaluation passes over all rows, and the other updates suffice for
@@ -1678,7 +1779,8 @@ struct ReducedSampler final : jags::Sampler {
     for (std::size_t i = 0; i < count; ++i) {
       const std::size_t j = backward ? count - 1 - i : i;
       if (j < k) {
-        if (!budget.prior.units[j].random || !s.random_open[j] || budget.units[j].random_cell >= 0) continue;
+        if (static_cast<int>(j) == budget.components.unit || !budget.prior.units[j].random ||
+            !s.random_open[j] || budget.units[j].random_cell >= 0) continue;
         const budget::Radial prior = budget::conditional(budget.prior, s, j, false, true);
         s.h[j] = std::exp(2.*update(j, .5*std::log(s.h[j]), budget.units[j].loadings, prior));
         continue;

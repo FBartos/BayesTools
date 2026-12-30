@@ -120,6 +120,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   if (!length(group$nodes) && !(own && model$reduced$effects)) {
     .model_stop("No parameter of this model has a joint sampler.", c("BayesTools_sampler_unavailable", "BayesTools_sampler_declaration_error"))
   }
+  components <- if (latent && sweeps == 1L && !length(joints) && !isTRUE(variance$redistribute)) {
+    .sampler_components(model, budget, variance, group, fail)
+  }
   shape <- model$reduced$shape
   shape_at <- if (is.null(shape)) 0L else .sampler_shape(model, shape, group)
   # The latent variables come last.
@@ -131,10 +134,41 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
        coefficients = accepted, loadings = names(spreads), correlations = names(blocks),
        call = c(list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps,
                      correlations = correlations), if (own) list(predictor = predictor), if (length(positive$at)) list(positive = names(positive$at))),
-       plan = list(total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
+       plan = list(components = components, total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
                    direct = direct, spreads = unname(spreads), correlations = unname(blocks), sd = sd_at, sd_power = sd_power, shape = shape_at, latent = latent, predictor = as.integer(own), effects = effects, gates = as.integer(gates), thresholds = as.integer(thresholds), positive = lapply(positive, unname), sweeps = as.integer(sweeps),
                    table = as.numeric(joint$probability),
                    table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates]))))
+}
+
+# The random variance of a unit divided among nested intercepts. The
+# Dirichlet sticks and (where present) the separate gates are owned together.
+.sampler_components <- function(model, budget, variance, group, fail) {
+  parts <- budget$components
+  if (is.null(parts)) return(NULL)
+  size <- model$reduced$size
+  m <- length(size)
+  if (!is.list(parts) || !.draw_integer(parts$unit, 1L) || parts$unit > length(variance$units) ||
+      !.law_scalar(parts$scale) || parts$scale <= 0 ||
+      !model$reduced$family %in% c("poisson", "negbinomial", "logit")) {
+    fail("Supply a random variance unit and its scale for a latent count or logistic likelihood.")
+  }
+  unit <- variance$units[[parts$unit]]
+  gates <- unit$random_gates
+  if (!m %in% 2:3 || any(size != 1L) || !identical(unit$loadings, seq_len(m)) || unit$fixed ||
+      !is.character(parts$weights) || length(parts$weights) != m - 1L ||
+      !(unit$random_always && !length(gates) || !unit$random_always && length(gates) == m)) {
+    fail("A nested variance unit needs a uniform partition across the random intercepts.")
+  }
+  ids <- budget$units[[parts$unit]]$random
+  if (length(gates) && any(model$inclusion[ids] != .5)) return(NULL)
+  sticks <- vapply(seq_len(m - 1L), function(i) {
+    if (!identical(as.numeric(group$beta(parts$weights[i])), c(1, m - i))) {
+      fail("Use a uniform Dirichlet partition of the random variance.")
+    }
+    length(group$nodes)
+  }, 0L)
+  list(unit = as.integer(parts$unit), scale = parts$scale, sticks = sticks,
+       gates = vapply(gates, group$add, 0L, USE.NAMES = FALSE))
 }
 
 # The coordinates of positive parameters of a likelihood by rows, the places
@@ -489,7 +523,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 # total, and a unit gives its amount to its only open half.
 .sampler_budget <- function(model, budget, group, fail) {
   redistribute <- isTRUE(budget$redistribute)
-  if (!is.list(budget) || !setequal(setdiff(names(budget), "redistribute"), c("r2", "parts", "units"))) {
+  if (!is.list(budget) || !setequal(setdiff(names(budget), c("redistribute", "components")), c("r2", "parts", "units"))) {
     fail("Describe the budget by its 'r2', 'parts' and 'units'.")
   }
   r2 <- budget$r2
