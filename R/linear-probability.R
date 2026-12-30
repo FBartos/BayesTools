@@ -334,6 +334,7 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
   parts <- parts[, colnames(parts) != source & colSums(parts != 0) > 0, drop = FALSE]
   # The multiplier is in every model.
   if (direct != 0 && (is.null(event) || any(c(source, model$groups[[source]]) %in% event))) conditional <- FALSE
+  if (!conditional) event <- NULL
   # A value of the multiplier at which no coefficient cancels shows which
   # components are constant. They move with it and have its density.
   probe <- Find(function(scale) all(parts[1L, ] + scale * parts[2L, ] != 0), seq_len(ncol(parts) + 1L))
@@ -359,8 +360,8 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
     far <- far / unit
     # Convolutions do not resolve millions of units away, where nothing is left.
     tryCatch({
-      out <- unlist(bt_linear_probability(model, now / unit, far, conditional), use.names = FALSE)[1:3]
-      if (length(chance)) out[2:3] <- bt_linear_partition(model, now / unit, far, conditional, separate_atoms = TRUE)$continuous[c(1L, 3L)]
+      out <- unlist(bt_linear_probability(model, now / unit, far, conditional, event), use.names = FALSE)[1:3]
+      if (length(chance)) out[2:3] <- bt_linear_partition(model, now / unit, far, conditional, event, separate_atoms = TRUE)$continuous[c(1L, 3L)]
       out * c(1 / unit, 1, 1)
     }, bt_ordinate_error = function(e) if (abs(far) < 1e6) stop(e) else outside)
   }
@@ -381,7 +382,7 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
   }, numeric(4L))
   out <- list(density = out[1L, ], below = out[2L, ], above = out[3L, ], atom = out[4L, ])
   # The bounds of every component at the bounds of the multiplier
-  states <- if (length(whole)) .linear_states(model, whole, conditional)
+  states <- if (length(whole)) .linear_states(model, whole, conditional, event)
   bounds <- lapply(1:2, function(row) if (length(whole)) .linear_limits(model, states, parts[row, names(states$weights)]) else matrix(0, 1L, 2L))
   varies <- bounds[[1L]][, 1L] < bounds[[1L]][, 2L] | rowSums(abs(bounds[[2L]] + direct)) > 0
   breaks <- lapply(Filter(is.finite, c(law$lower, law$upper)), function(scale) {

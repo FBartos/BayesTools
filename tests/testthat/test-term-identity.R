@@ -17,6 +17,15 @@ test_that("group coding and gate identity are structural properties", {
   expect_equal(half(c(a = 1), event = c("a", "b")), c(1, 2) / 3)
   expect_equal(half(c(a = 1), event = "b"), c(.5, .5))
   expect_error(bt_linear_law(model, c(a = 1), event = c("a", "other")), "Unknown inclusion event", class = "bt_error")
+  # An interaction that needs its main effect adds no state without this effect.
+  design <- bt_design(~ x * z, data.frame(x = c(-1, 1, -1, 1), z = c(-1, -1, 1, 1)), scale = FALSE)
+  ids <- design$ids
+  strong <- bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }", list(y = 1:4), stats::setNames(rep(list(slab), 4), ids),
+                          stats::setNames(list(zero, zero), ids[c(2, 4)]), gate_prior = bt_gate_prior(c(x = .5, "x:z" = .5), weight = function(open) {
+                            ifelse(open[, "x:z"] & !open[, "x"], -Inf, 0)
+                          }))
+  law <- bt_linear_law(strong, stats::setNames(1, ids[2]), event = c("x", "x:z"))
+  expect_equal(law$sd, rep(1, length(law$sd)))
   # A constant without a gate is no condition, and a continuous term is in every model.
   model <- bt_model("model{ y ~ dnorm(a + b + k, 4) }", list(y = 0), list(a = slab, b = slab, k = prior("point", list(.3))), nulls = list(a = zero))
   expect_equal(bt_linear_law(model, c(a = 1, k = 1), event = c("a", "k")), bt_linear_law(model, c(a = 1, k = 1)))

@@ -84,8 +84,8 @@ must correspond to \code{x} in order.}
 \item{model}{A compiled model declaration.}
 \item{weights}{Named coefficients of a linear contrast.}
 \item{conditional}{Restrict the prior to the inclusion event.}
-\item{event}{Name of the requested gate. By default resolve the union of
-the remaining nonzero groups.}
+\item{event}{Names of groups. A conditional prior then includes at least one of
+them. By default these are the remaining nonzero groups.}
 \item{nodes}{Number of quadrature nodes in each of the 18 panels of the prior of a multiplier.}
 \item{separate_atoms}{Logical flag. When \code{TRUE}, return continuous cell
 probabilities and discrete point-mass states separately.}

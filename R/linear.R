@@ -30,7 +30,8 @@
   for (i in seq_along(gated)) open[, gated[i]] <- bitwAnd(components - 1L, bitwShiftL(1L, i - 1L)) != 0L
   probability <- exp(.gate_log_mass(model, open[, gated, drop = FALSE]))
   keep <- if (!conditional || !length(opens)) rep(TRUE, nrow(open)) else rowSums(open[, opens, drop = FALSE]) > 0
-  if (!any(probability[keep] > 0)) .model_stop("The contrast has no eligible prior population.")
+  keep <- keep & probability > 0
+  if (!any(keep)) .model_stop("The contrast has no eligible prior population.")
   open <- open[keep, , drop = FALSE]
   probability <- probability[keep] / sum(probability[keep])
   list(weights = weights, groups = groups, open = open, probability = probability)
@@ -144,7 +145,7 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
     log_bf <- stats::qlogis(posterior) - stats::qlogis(prior)
   }
   list(log_bf = log_bf, prior = prior, posterior = posterior, rows = projection$rows,
-       event = projection$event, groups = .event_groups(fit$model, weights, event))
+       event = projection$event, groups = if (is.null(event)) .linear_contributors(fit$model, weights) else .event_groups(fit$model, weights, event))
 }
 
 # Coefficients sharing a source describe one random variable. Combine

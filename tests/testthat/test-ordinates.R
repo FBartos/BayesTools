@@ -978,6 +978,17 @@ test_that("priors of effects average over the parameter that multiplies them", {
   out <- bt_effect_probability(model, slope, .3)
   expect_equal(out$above, average(function(s) stats::pnorm(.3, 0, .5 * s, lower.tail = FALSE)), tolerance = 1e-5)
   expect_equal(bt_effect_probability(model, slope, .3, conditional = FALSE)$above, out$above / 2)
+  # A term outside of the contrast decides about its inclusion.
+  gated <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws,
+                         stats::setNames(rep(list(prior("point", list(0))), 2), design$ids[2:3]))
+  half <- bt_effect_probability(gated, slope, .3, event = gated$groups[[design$ids[3]]])
+  expect_equal(half$above, out$above / 2, tolerance = 1e-5)
+  expect_equal(half$density, out$density / 2, tolerance = 1e-5)
+  expect_equal(half$below + half$above + half$atom, 1)
+  both <- stats::setNames(c(2, 3), design$ids[2:3])
+  named <- bt_effect_probability(gated, both, .6, event = gated$groups[[design$ids[2]]])
+  tail <- function(sd) average(function(s) stats::pnorm(.6, 0, sqrt(s^2 + sd^2), lower.tail = FALSE))
+  expect_equal(named$above, (tail(0) + tail(4.2)) / 2, tolerance = 1e-5)
   # A numerical multiplier needs no average.
   last <- stats::setNames(1, design$ids[3])
   expect_equal(bt_effect_probability(model, last, 1)$below, stats::pnorm(1, 0, 1.4))

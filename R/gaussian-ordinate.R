@@ -365,7 +365,9 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
   if (any(target %in% colnames(fixed))) .gaussian_unavailable("A coefficient that stays at its values has no conditional density.")
   coefficients <- .ordinate_multipliers(model, coefficients, fixed)
   opens <- .event_groups(model, weights, event)
-  groups <- unique(c(unname(model$groups[target]), if (conditional) opens))
+  groups <- unique(unname(model$groups[target]))
+  # The likelihood of a draw can depend on the inclusion of other terms.
+  if (conditional && !all(opens %in% groups)) .gaussian_unavailable("The conditional density needs an event of the terms of the contrast.")
   gates <- intersect(groups, names(model$gates))
   if (length(gates) > 6L) .gaussian_unavailable("The conditional density covers contrasts of at most six gated terms.")
   if (.gated_multiplier(model, gates, coefficients)) {
