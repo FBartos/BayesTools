@@ -193,7 +193,7 @@ test_that("a distribution with another factor replaces an improper prior in the 
   y <- c(1.2, .4, 2.1, 1.7, .9)
   design <- bt_design(~ 1, data.frame(row.names = seq_along(y)))
   declare <- function(improper, nulls = list()) {
-    bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(mu[i], pow(sigma, -2)) }", list(y = y),
+    bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = y),
                   list(intercept = prior("normal", list(0, 1)), sigma = prior_jeffreys("scale")), nulls = nulls, improper = improper)
   }
   model <- declare(c(sigma = "dbtreciprocal(2)"))
