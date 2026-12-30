@@ -43,9 +43,8 @@
   }, 0)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint density in free model coordinates
 #'
 #' Scores a batch for `.bridge_scores()` or a fixed state for `.bridge_integrand()`.
@@ -149,9 +148,8 @@
   }, error = identity)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Normal and Warp-III log density ratios
 #'
 #' Scores both held-out draws and proposals for `.bridge_solve()`.
@@ -160,9 +158,8 @@
 #' Let \eqn{f} be the joint density of data and free coordinates and
 #' \eqn{x=T^{-1}(\mu+wA)} the inverse map from `.bridge_space()`.
 #' The normal bridge compares the induced joint density \eqn{F(w)} with
-#' \eqn{\phi_d(w)}. Warp-III first multiplies the whitened draw by a fair
-#' random sign, so its numerator is \eqn{[F(w)+F(-w)]/2}.
-#' Both integrate to the evidence \eqn{Z}.
+#' \eqn{\phi_d(w)}. A hypothetical independent fair sign gives the Warp-III
+#' numerator \eqn{[F(w)+F(-w)]/2}. Both numerators integrate to \eqn{Z}.
 #'
 #' @section Derivation:
 #' 1. At \eqn{z=\mu+wA}, `.bridge_score_piece()` forms `primary` as
@@ -171,10 +168,12 @@
 #' 2. Reflection sends \eqn{z} to \eqn{2\mu-z}. For Warp-III let `secondary`
 #'    be \eqn{a(2\mu-z)} and \eqn{M} the larger log value. Replace `primary` by
 #'    \deqn{M+\log(1+\exp(-|a(z)-a(2\mu-z)|))-\log 2.}
-#'    Two zero densities give zero. Reflection has absolute determinant one.
+#'    Reflection has unit absolute determinant. A zero primary target density
+#'    rejects a posterior draw. If the target vanishes at both reflections
+#'    of a proposal, its log score is \eqn{-\infty}.
 #' 3. Add `space$log_det` and subtract the standard normal log density by
 #'    adding \eqn{[d\log(2\pi)+\sum_j w_j^2]/2}. The warped ratio is even,
-#'    so either sign gives the same posterior score.
+#'    so the code evaluates both reflections without drawing a sign.
 #'
 #' @section What must not change:
 #' Average densities before taking logs. Recompute the support Jacobian at
