@@ -188,5 +188,6 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
         if (is.na(density)) NA_real_ else stats::sd(c(height, numeric(n - length(multiple)))) / sqrt(n))
     }, numeric(5))
     list(density = parts[1L, ], below = parts[2L, ], above = parts[3L, ], atom = parts[4L, ], error = parts[5L, ])
-  }, breaks = unique(c(0, outer(still, Filter(is.finite, c(law$lower, law$upper))))))
+  }, breaks = unique(c(0, outer(still, Filter(is.finite, c(law$lower, law$upper))))),
+  draws = if (length(unique(c(multiple, if (n > length(multiple)) 0))) > 1L) n)
 }

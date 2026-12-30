@@ -339,7 +339,7 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
   if (all(fixed) && kernel == "exact" && !direction) {
     share <- prod(vapply(shares, `[[`, 0, "value"))
     value <- if (quantity == "r2") total$value * share else scale * sqrt(total$value / (1 - total$value) * share)
-    laws <- lapply(if (signed) c(-value, value) else value, function(v) bt_law_probability(prior("point", list(bt_on_bounds(v, at))), at))
+    laws <- lapply(if (signed) c(-value, value) else value, function(v) bt_law_probability(prior("point", list(v)), at))
     return(lapply(stats::setNames(nm = names(laws[[1L]])), function(field) rowMeans(do.call(cbind, lapply(laws, `[[`, field)))))
   }
   part <- shares

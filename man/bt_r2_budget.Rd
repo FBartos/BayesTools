@@ -46,7 +46,7 @@ random-effect block. \code{"random_intercept"} denotes random intercepts. A
 vector named by the terms gives the number of their SDs, one by default.}
 \item{weights}{optional observation weights of the predictors' variances. For
 \code{bt_r2_law()} and \code{bt_r2_atoms()}, the weights of a contrast of the
-coefficients of one term, named by the design.}
+coefficients, named by the design. The law needs the coefficients of one term.}
 \item{prefix}{the name of the parameter whose linear predictor the budget
 belongs to, for all predictors of \code{\link{bt_rows}()} but the first one.}
 \item{before}{the number of coefficients in the designs of the preceding
@@ -178,7 +178,8 @@ blocks in the random variance of a term.
 
 \code{bt_r2_law()} returns a function of thresholds with the value of
 \code{\link{bt_r2_probability}()}. Its attribute \code{breaks} contains the points
-where the density can have a jump or a pole. Coefficients and SDs are in units of
+where the density can have a jump or a pole, and \code{draws} the number of
+simulated shares, if any. Coefficients and SDs are in units of
 the residual SD.
 
 Invalid declarations raise a \code{BayesTools_r2_error}, and valid ones without

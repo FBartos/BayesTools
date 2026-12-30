@@ -95,6 +95,7 @@ test_that("a parameter that never moves fails whatever its statistics are", {
   expect_length(bt_check_convergence(statistics, bt_convergence_checks())$failed, 0)
   check <- bt_check_convergence(statistics, bt_convergence_checks(), frozen = "b")
   expect_identical(check, list(failed = c(b = "constant draws"), growth = 2))
+  expect_identical(bt_check_convergence(statistics, bt_convergence_checks(NULL, NULL), frozen = "b"), check)
 })
 
 test_that("limits that no fit can reach are refused", {

@@ -19,8 +19,8 @@ bt_on_bounds <- function(points, bounds) {
   stop(errorCondition(message, class = c("BayesTools_hypothesis_unavailable", "BayesTools_hypothesis_statement", "bt_error"), call = NULL))
 }
 
-.check_draws <- function(x, event) {
-  if (!length(x) || anyNA(x) || !is.logical(event) || anyNA(event) || sum(event) != length(x)) {
+.check_draws <- function(x, event, atom = logical(length(x))) {
+  if (!length(x) || anyNA(x) || !is.logical(event) || anyNA(event) || sum(event) != length(x) || length(atom) != length(x) || anyNA(atom)) {
     .hypothesis_unavailable("The hypothesis needs posterior draws without missing values for its inclusion event.")
   }
 }
@@ -32,8 +32,8 @@ bt_on_bounds <- function(points, bounds) {
 }
 
 .check_region <- function(p, q, source) {
-  if (!is.finite(p) || p <= 0 || p > 1 || q <= 0 && !source$unbounded) {
-    .hypothesis_unavailable("The region needs positive prior and sampled posterior support.")
+  if (length(p) != 1L || !is.finite(p) || p <= 0 || p > 1 || q <= 0 && !source$unbounded) {
+    .hypothesis_unavailable("Every hypothesis needs positive prior and sampled posterior support.")
   }
 }
 
@@ -203,7 +203,7 @@ bt_on_bounds <- function(points, bounds) {
   # The direction does not depend on the order of the names in the statement.
   weights <- target$weights[target$weights != 0]
   weights <- weights[order(names(weights))]
-  pivot <- unname(weights[which.max(abs(weights))])
+  pivot <- unname(sign(weights[1L]) * max(abs(weights)))
   range <- range / pivot
   if (pivot < 0) {
     range <- rev(range)
@@ -237,7 +237,8 @@ bt_on_bounds <- function(points, bounds) {
       .check_draws(result$indicator, result$event)
       piece$chain <- source$chain
       piece <- c(piece, result[c("indicator", "p")], list(p_comp = 1 - result$p, q = mean(result$indicator), method = "region"))
-      .check_region(piece$p, piece$q, source)
+      piece$prior_draws <- result$draws
+      if (!piece$negated) .check_region(piece[["p"]], piece$q, source)
       piece$score <- log(piece$q) - log(piece$p)
     } else {
       piece$score <- -result$log_bf
@@ -246,8 +247,8 @@ bt_on_bounds <- function(points, bounds) {
   } else {
     draws <- source$draws(target, bounds)
     x <- as.numeric(draws$values)
-    .check_draws(x, draws$event)
     fixed <- as.logical(draws$atom)
+    .check_draws(x, draws$event, fixed)
     x[fixed] <- bt_on_bounds(x[fixed], bounds)
     inside <- .in_region(piece, x)
     if (length(op) == 2L) {
@@ -307,15 +308,19 @@ bt_on_bounds <- function(points, bounds) {
   list(ok = declared || same(a$direction, b$direction), declared = declared)
 }
 
+.check_comparable <- function(a, b) {
+  if (!.same_target_direction(a, b)$ok || !setequal(a$groups, b$groups) ||
+      (!is.null(a$event) && !is.null(b$event) && !identical(a$event, b$event))) {
+    .hypothesis_unavailable("Compare hypotheses on the same target and inclusion event.")
+  }
+}
+
 .test_partition <- function(pieces, pairwise, source) {
   ref <- pieces[[1L]]
   for (i in seq_along(pieces)) {
     a <- pieces[[i]]
     if (a$kind == "full" || isTRUE(a$negated) || isTRUE(a$logical)) .hypothesis_invalid("Use disjoint points and regions.")
-    if (!.same_target_direction(a, ref)$ok || !setequal(a$groups, ref$groups) ||
-        (!is.null(a$event) && !is.null(ref$event) && !identical(a$event, ref$event))) {
-      .hypothesis_unavailable("Compare hypotheses on the same target and inclusion event.")
-    }
+    .check_comparable(a, ref)
     for (j in seq_len(i - 1L)) {
       b <- pieces[[j]]
       separated <- function(left, right) {
@@ -411,7 +416,7 @@ bt_on_bounds <- function(points, bounds) {
   score <- NULL
   chain <- NULL
   error <- prior_error <- 0
-  for (j in seq_along(parts)) {
+  for (j in which(weights != 0)) {
     part <- parts[[j]]
     if (part$kind == "point" && is.null(part$indicator)) {
       if (is.null(part$diagnostics)) return(NA_real_)
@@ -441,13 +446,6 @@ bt_on_bounds <- function(points, bounds) {
 
 .test_ratio <- function(left, right) {
   if (left$kind == "full" && right$kind == "full") .hypothesis_invalid("Both sides are unconstrained.")
-  if (left$kind != "full" && !right$kind %in% c("full", "others") &&
-      (!.same_target_direction(left, right)$ok || !setequal(left$groups, right$groups))) {
-    .hypothesis_unavailable("Compare the same target and inclusion event.")
-  }
-  if (!is.null(left$event) && !is.null(right$event) && !identical(left$event, right$event)) {
-    .hypothesis_unavailable("Compare hypotheses on the same posterior draws.")
-  }
   target <- if (left$kind == "full") right else left
   members <- if (right$kind == "others") right$members else list(right)
   parts <- c(list(left), members)
@@ -457,10 +455,7 @@ bt_on_bounds <- function(points, bounds) {
   point_notes <- unlist(lapply(points, function(part) part$warnings), use.names = FALSE)
   notes <- unique(c(diagnostics$warnings[nzchar(diagnostics$warnings)], point_notes[nzchar(point_notes)]))
   log_bf <- left$score - right$score
-  if (is.nan(log_bf)) {
-    stop(errorCondition("The Bayes factor is undefined, as both hypotheses have no posterior support.",
-                        class = c("BayesTools_hypothesis_unavailable", "bt_error"), call = NULL))
-  }
+  if (is.nan(log_bf)) .hypothesis_unavailable("The Bayes factor is undefined, as both hypotheses have no posterior support.")
   list(log_bf = log_bf, parameter = target$parameter, component = target$component,
        method = if (length(points)) {
          indirect <- !left$kind %in% c("full", "others") && !right$kind %in% c("full", "others")
@@ -475,7 +470,8 @@ bt_on_bounds <- function(points, bounds) {
        diagnostics = diagnostics)
 }
 
-.complement <- function(piece) {
+.complement <- function(piece, source) {
+  .check_region(piece$p_comp, 1 - piece$q, source)
   piece$kind <- "region"
   piece$label <- piece$complement
   piece$indicator <- !piece$indicator
@@ -514,23 +510,19 @@ bt_hypothesis <- function(statement, source, pairwise = FALSE) {
     if (is.null(first$indicator)) {
       other <- list(kind = "full", score = 0, label = first$complement)
     } else {
-      if (!is.finite(first$p_comp) || first$p_comp <= 0 || first$q >= 1 && !source$unbounded) {
-        .hypothesis_unavailable("The complement needs positive prior and posterior support.")
-      }
-      other <- .complement(first)
+      .check_region(first[["p"]], first$q, source)
+      other <- .complement(first, source)
     }
     # A point is the null hypothesis.
     test <- if (first$kind == "point") .test_ratio(other, first) else .test_ratio(first, other)
   } else {
     second <- pieces[[2L]]
-    if (first$kind != "full" && second$kind != "full" && !.same_target_direction(first, second)$ok) {
-      .hypothesis_unavailable("Compare the same target and inclusion event.")
-    }
+    if (first$kind != "full" && second$kind != "full") .check_comparable(first, second)
     # A point without prior probability leaves the whole distribution.
     sides <- lapply(pieces, function(piece) {
       if (!isTRUE(piece$negated)) return(piece)
       if (is.null(piece$indicator)) return(list(kind = "full", score = 0, label = piece$complement))
-      .complement(piece)
+      .complement(piece, source)
     })
     test <- .test_ratio(sides[[1L]], sides[[2L]])
   }

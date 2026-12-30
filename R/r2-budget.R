@@ -546,7 +546,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   breaks <- unique(c(0, law$lower, law$upper))
   if (quantity != "r2") breaks <- scale * sqrt(breaks[breaks < 1] / (1 - breaks[breaks < 1]))
   if (quantity == "coefficient") breaks <- unique(c(-breaks, breaks))
-  marked <- function(law) structure(law, breaks = breaks)
+  marked <- function(law, draws = NULL) structure(law, breaks = breaks, draws = draws)
   ids <- intersect(c(table$id, budget$total), names(model$gates))
   joint <- Filter(function(prior) any(ids %in% prior$gates), .gate_priors(model))
   joint <- if (length(joint)) joint[[1L]]
@@ -582,7 +582,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     if (quantity != "coefficient") {
       return(marked(.atom_mixture(function(at) {
         bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale)
-      }, mass)))
+      }, mass), sum(keep)))
     }
     return(marked(.atom_mixture(function(at) {
       out <- bt_r2_average(law, abs(at), share[keep], quantity = "sd", scale = scale)
@@ -591,7 +591,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
       density <- ifelse(at == 0 & dimension > 1L, NA, out$density / 2)
       list(density = density, below = ifelse(at > 0, 1 - tail - atom, tail), above = ifelse(at < 0, 1 - tail - atom, tail),
            atom = atom, error = out$error / 2)
-    }, mass)))
+    }, mass), sum(keep)))
   }
   alpha <- if (whole) 0 else sum(budget$alpha[unit])
   total <- signif(sum(budget$alpha), 12)
@@ -699,9 +699,18 @@ bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leav
                         shares = list()) {
   exact <- TRUE
   if (quantity == "coefficient") {
-    contrast <- .r2_contrast(budget, weights)
-    leaves <- contrast$leaf
-    exact <- contrast$dimension == 1L && contrast$kernel == "exact"
+    # A contrast of several terms is fixed when the part of each term is.
+    at <- match(names(weights)[weights != 0], budget$ids)
+    terms <- names(budget$columns)[vapply(budget$columns, function(j) any(at %in% j), NA)]
+    if (!length(at) || anyNA(at) || !length(terms)) .r2_stop("Name the weights of a contrast by the coefficients of the design.")
+    if (length(terms) > 1L) {
+      parts <- lapply(terms, function(term) {
+        bt_r2_atoms(model, budget, events, quantity = "coefficient", weights = stats::setNames(1, budget$ids[budget$columns[[term]][1L]]))
+      })
+      return(Reduce(`&`, parts))
+    }
+    leaves <- which(budget$leaves$term == terms & is.na(budget$leaves$block))
+    exact <- budget$kernel == "exact" && length(budget$columns[[terms]]) == 1L && !terms %in% budget$smooths
   }
   states <- bt_r2_states(budget, events)
   closed <- rowSums(states[, leaves, drop = FALSE]) == 0

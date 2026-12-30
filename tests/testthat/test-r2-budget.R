@@ -104,6 +104,8 @@ test_that("a fixed total fixes the quantities of some configurations", {
     expect_identical(unname(atoms(quantity = "coefficient", weights = weights)), fixed(function(d) d$b))
     weights <- stats::setNames(1, case$design$ids[3])
     expect_identical(unname(atoms(quantity = "coefficient", weights = weights)), fixed(function(d) d$b2))
+    weights <- stats::setNames(c(1, -1), case$design$ids[2:3])
+    expect_identical(unname(atoms(quantity = "coefficient", weights = weights)), fixed(function(d) d$b) & fixed(function(d) d$b2))
   }
   case <- budget_model(prior_R2(inclusion = .5), terms = c(x = .5, f = .5))
   states <- rbind(TRUE, c(FALSE, rep(TRUE, 4)))

@@ -115,16 +115,16 @@ bayes_factor.numeric <- bf.bt_bridge_result
 .bt_bf_print_dots <- function(dots) {
   if (!length(dots)) return(list())
   keys <- names(dots)
-  if (is.null(keys) || any(!nzchar(keys))) .bridge_error("Supply print options by name.")
-  if (anyDuplicated(keys)) .bridge_error("Specify each print option once.")
+  if (is.null(keys) || any(!nzchar(keys))) .bt_table_error("Supply print options by name.")
+  if (anyDuplicated(keys)) .bt_table_error("Specify each print option once.")
   allowed <- c("quote", "right", "row.names", "max", "na.print",
                "width", "print.gap", "zero.print", "big.mark", "decimal.mark")
   out <- list()
   for (i in seq_along(keys)) {
     m <- pmatch(keys[i], allowed)
-    if (is.na(m)) .bridge_error(paste0("Unsupported print argument '", keys[i], "'."))
+    if (is.na(m)) .bt_table_error(paste0("Unsupported print argument '", keys[i], "'."))
     canon <- allowed[m]
-    if (canon %in% names(out)) .bridge_error(paste0("Specify '", canon, "' once."))
+    if (canon %in% names(out)) .bt_table_error(paste0("Specify '", canon, "' once."))
     out[[canon]] <- dots[[i]]
   }
   out

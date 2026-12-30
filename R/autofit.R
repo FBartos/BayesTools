@@ -54,7 +54,7 @@ bt_check_convergence <- function(statistics, checks, required = TRUE, frozen = c
     .engine_error("Supply the statistics of bt_chain_stats().", "control")
   }
   limits <- unlist(stats::setNames(checks[fields], names(fields)))
-  if (!length(limits) || !nrow(statistics)) return(list(failed = character(), growth = 1))
+  if (!nrow(statistics) || !length(limits) && !length(frozen)) return(list(failed = character(), growth = 1))
   required <- if (is.logical(required)) rep(required, nrow(statistics)) else statistics$parameter %in% required
   values <- as.matrix(statistics[names(limits)])
   limit <- rep(limits, each = nrow(values))
@@ -70,7 +70,7 @@ bt_check_convergence <- function(statistics, checks, required = TRUE, frozen = c
     reasons <- names(limits)[wrong[i, ]]
     paste(c(if (frozen[i]) "constant draws", if (length(reasons)) paste0(reasons, ifelse(missing[i, wrong[i, ]], " unavailable", ""))), collapse = ", ")
   }, "")
-  list(failed = stats::setNames(failed, statistics$parameter[bad]), growth = max(1, if (any(frozen)) 2, growth[wrong & !missing]))
+  list(failed = stats::setNames(failed, statistics$parameter[bad]), growth = max(1, if (any(frozen) || any(wrong & missing)) 2, growth[wrong & !missing]))
 }
 
 .expired <- function(start, control) {

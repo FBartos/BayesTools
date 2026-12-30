@@ -82,6 +82,19 @@ test_that("a value of whole models is compared by its probability", {
   expect_equal(log_bf("x > 0 vs x != 0"), log_bf("x > 0 vs x = 0") - test$log_bf)
 })
 
+test_that("a point and its negation need support only where they are compared", {
+  source <- function(hit, unbounded = FALSE) {
+    base <- hypothesis_source(prior_atom = .5, unbounded = unbounded)
+    base$point <- function(target, at, label) list(indicator = rep(hit, 20000L), p = .5, event = rep(TRUE, 20000L), groups = "x")
+    base
+  }
+  for (statement in c("x = 0", "x != 0", "x != 0 vs x = 0", "x = 0 vs x != 0")) for (hit in c(TRUE, FALSE)) {
+    expect_error(bt_hypothesis(statement, source(hit)), "support", class = "BayesTools_hypothesis_unavailable")
+  }
+  expect_equal(bt_hypothesis("x != 0 vs unconstrained", source(FALSE))$tests[[1L]]$log_bf, log(2))
+  expect_identical(bt_hypothesis("x != 0 vs x = 0", source(FALSE, TRUE))$tests[[1L]]$log_bf, Inf)
+})
+
 test_that("the statement does not depend on the order of the parameters", {
   source <- hypothesis_source()
   log_bf <- function(statement) bt_hypothesis(statement, source)$tests[[1L]]$log_bf
@@ -93,6 +106,10 @@ test_that("the statement does not depend on the order of the parameters", {
 test_that("one hypothesis with all draws excludes the others", {
   tests <- bt_hypothesis("x < -20 vs -20 <= x <= 20 vs x > 20", hypothesis_source(unbounded = TRUE))$tests
   expect_identical(vapply(tests, `[[`, 0, "log_bf"), c(-Inf, Inf, -Inf))
+  # A hypothesis without draws adds no error to the others.
+  source <- hypothesis_source(unbounded = TRUE)
+  tests <- bt_hypothesis("x < -20 vs -20 <= x <= .4 vs x > .4", source)$tests
+  expect_equal(tests[[3L]]$error, bt_hypothesis("x > .4 vs -20 <= x <= .4", source)$tests[[1L]]$error)
 })
 
 test_that("simulated prior probabilities add their error", {
@@ -122,6 +139,12 @@ test_that("unclear, overlapping and unsupported statements fail", {
     out
   }, source$point, source$chain)
   expect_error(bt_hypothesis("x > 0", missing), "without missing values", class = "BayesTools_hypothesis_unavailable")
+  # The point and the region condition on different draws.
+  event <- function(...) replace(source$point(...), "event", list(rep(c(TRUE, FALSE), 10000)))
+  other <- bt_hypothesis_source(source$contrast, source$prior, source$draws, event, source$chain)
+  for (statement in c("x = 0 vs x > 0", "x != 0 vs x > 0", "x > 0 vs x != 0")) {
+    expect_error(bt_hypothesis(statement, other), "inclusion event", class = "BayesTools_hypothesis_unavailable")
+  }
   fails("x > 100", "sampled posterior support")
   fails("x > 0 & x = 1", "inequalities or intervals")
   expect_error(bt_hypothesis("x - x > 0", source), "nonconstant", class = "BayesTools_linear_target_unavailable")
