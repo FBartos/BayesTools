@@ -71,6 +71,8 @@
 #' @section Checks:
 #' * `tests/testthat/test-gate-prior.R`
 #' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-t3-gates.R`
+#' * `maths/checks/gate-retained.wl`
 #'
 #' @param probability Named reference probabilities.
 #' @param rate,total Optional common Beta law and total gate key.
@@ -596,6 +598,8 @@ bt_gate_heredity <- function(lower, type = "strong") {
 #' @section Checks:
 #' * `tests/testthat/test-gate-prior.R`
 #' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-t3-gates.R`
+#' * `maths/checks/gate-retained.wl`
 #'
 #' @param X,groups Weighted design and term of each column.
 #' @param sources,terms Predictor sets by term and gated terms in switch order.
