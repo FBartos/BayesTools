@@ -17,7 +17,7 @@ bt_beta_product_log_pdf(
 )
 }
 \arguments{
-\item{x}{Finite numeric vector of draws.}
+\item{x}{Nonempty finite numeric vector. Automatic bandwidth needs at least two draws.}
 
 \item{eval_x}{Numeric vector of points where the reflected KDE is evaluated.}
 
@@ -27,9 +27,11 @@ bt_beta_product_log_pdf(
 
 \item{alpha, beta}{Matching vectors of strictly positive Beta shape parameters.}
 
-\item{u}{Numeric vector of evaluation points; values outside \verb{(0, 1)} return \code{-Inf} when \code{log_scale = FALSE}, or positive \code{s = -log(u)} values when \code{log_scale = TRUE}.}
+\item{u}{Evaluation points for the product \code{U}, or for \code{S = -log(U)}
+when \code{log_scale = TRUE}. The log density is \code{-Inf} outside the open
+unit interval for \code{U} and outside the positive half-line for \code{S}.}
 
-\item{rel_tol, abs_tol}{Relative and absolute quadrature tolerances for multi-factor convolutions.}
+\item{rel_tol, abs_tol}{Positive relative and nonnegative absolute quadrature tolerances for multi-factor convolutions.}
 
 \item{log_scale}{Logical; if \code{TRUE}, evaluate the log density of \code{S = -log(U)} at \code{u} directly, preserving upper-tail precision near \code{U = 1}.}
 }
@@ -37,5 +39,5 @@ bt_beta_product_log_pdf(
 A numeric vector of KDE values or log densities at the requested evaluation points.
 }
 \description{
-Shared C++20 density kernels for bounded boundary-reflected Gaussian kernel density estimation and exact log-density evaluation of independent Beta products.
+Shared C++20 density kernels for bounded boundary-reflected Gaussian kernel density estimation and numerical log-density evaluation of independent Beta products.
 }

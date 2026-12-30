@@ -25,7 +25,9 @@ The default leaves the distribution untruncated.}
 
 \item{prior_weights}{Positive finite relative weight. For example,
 \code{\link[=prior_mixture]{prior_mixture()}} normalizes component weights to probabilities.
-The weight does not scale the density.}
+The weight does not scale the density. When comparing an alternative
+and its null, their relative weights set the prior odds of inclusion
+before joint restrictions on the gates.}
 }
 \value{
 A \code{bt_law} containing \code{distribution}, \code{parameters}, \code{weight},
@@ -40,8 +42,8 @@ display a scalar prior.
 \details{
 The scalar distributions take the following parameters in order.
 \describe{
-\item{\code{normal}}{\code{mean}, \code{sd}.}
-\item{\code{t}}{\code{location}, \code{scale}, \code{df}. Also \code{"student-t"}.}
+\item{\code{normal}}{\code{mean}, \code{sd}. Also \code{"norm"}.}
+\item{\code{t}}{\code{location}, \code{scale}, \code{df}. Also \code{"student"} or \code{"student-t"}.}
 \item{\code{laplace}}{\code{location}, \code{scale}. The standard deviation
 is the scale times \eqn{\sqrt{2}}. Also \code{"doubleexponential"}.}
 \item{\code{cauchy}}{\code{location}, \code{scale}.}
@@ -59,9 +61,10 @@ with the same shape and rate equal to this scale. Also \code{"inverse-gamma"}.}
 \item{\code{beta}}{\code{alpha}, \code{beta}.}
 \item{\code{betaprime}}{\code{alpha}, \code{beta}, \code{scale}. The scale
 times the odds of a beta variable.}
-\item{\code{uniform}}{\code{lower}, \code{upper}. Also accepts \code{a}, \code{b}.}
+\item{\code{uniform}}{\code{lower}, \code{upper}. Also accepts \code{a}, \code{b}.
+The bounds must increase and have finite width. Also \code{"unif"}.}
 \item{\code{exponential}}{\code{rate} or a named \code{scale}. Also \code{"exp"}.}
-\item{\code{lognormal}}{\code{meanlog}, \code{sdlog}.}
+\item{\code{lognormal}}{\code{meanlog}, \code{sdlog}. Also \code{"lnorm"}.}
 }
 Scales, shapes, rates and degrees of freedom must be positive. Continuous
 truncation must retain at least \code{1e-8} of the original probability.

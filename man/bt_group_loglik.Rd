@@ -13,11 +13,13 @@ random terms are not used.}
 \item{linear}{The linear predictor without the effects to integrate, and with any
 offset: one row per observation and one column per draw.}
 
-\item{group}{The consecutive group number of each observation.}
+\item{group}{The consecutive group number of each observation, starting at one.}
 
 \item{random}{A list with one entry per random term of these groups: the design
 \code{Z} (observations by effects) and \code{loadings}, an array of draws by effects
-by effects with a factor \eqn{L} of the covariance matrix \eqn{LL'} of the effects.}
+by effects with a factor \eqn{L} of the covariance matrix \eqn{LL'} of the effects.
+Supply these factors on the linear predictor scale, including any
+Student t scale multiplier. Separate entries use independent innovations.}
 
 \item{sd}{The scale of Student-t errors, one value or one per draw.}
 
@@ -27,8 +29,9 @@ one per draw.}
 \value{
 A list with \code{values}, a matrix of log-likelihoods with one row per group and one
 column per draw, and \code{quadrature_change}, the largest change of a value when up to
-50 of the draws use a rule with more than twice as many nodes per dimension. Half of
-these draws have the largest effects. The change describes the refinement of the rule
+50 of the draws use a rule with twice the nodes plus one per dimension.
+The check combines up to 25 evenly spaced draws and up to 25 with the
+largest summed squared loadings weighted by column mean squares. The change describes the refinement of the rule
 and is no bound of its error, which is larger for several effects with large SDs.
 }
 \description{

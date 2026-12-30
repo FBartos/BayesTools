@@ -38,17 +38,23 @@ bt_law_end_asymp(law, side = c("lower", "upper"))
 
 \item{compact}{Logical; if \code{TRUE}, omit fine endpoint sub-panels.}
 
-\item{ws, xs}{Numeric vectors of equal length.}
+\item{ws, xs}{Finite numeric vectors of equal length.}
 
-\item{law}{A \code{bt_law} prior object.}
+\item{law}{A single continuous scalar \code{bt_law} prior.}
 
 \item{side}{Boundary side, \code{"lower"} or \code{"upper"}.}
 }
 \value{
-Rule nodes and weights (with \code{mass_error} reporting the absolute
-error \verb{|sum(w) - P(lo <= U <= hi)|} for \code{bt_beta_quad_nodes()}),
-exact inner product scalar, or leading boundary asymptotic
-\code{list(order, log_c)}.
+\code{bt_gl_rule()} gives nodes \code{x} and weights \code{w}.
+\code{bt_beta_quad_nodes()} gives \code{u}, \code{w}, \code{log_u} and \code{log_1mu} (with \code{mass_error} reporting the absolute
+error \verb{|sum(w) - P(lo <= U <= hi)|} for a Beta variable \code{U}).
+\code{bt_exact_sum_prods()} returns one inner product using expansion
+arithmetic. \code{bt_law_end_asymp()} returns \code{order} and \code{log_c} for a
+leading density \code{exp(log_c) * distance^(order - 1)} at a finite
+endpoint. Infinite endpoints and unrecognized nonfinite log densities
+return \code{Inf} and \code{-Inf} respectively as the two fields. In particular,
+this pair does not describe the power at zero of a beta prime law
+with first shape different from one.
 }
 \description{
 Reusable numerical primitives shared by downstream packages for

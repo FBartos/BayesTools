@@ -21,9 +21,10 @@ bt_shape_ordinate(
 \item{linear}{The linear predictor with any offset and group effects: one row per
 observation and one column per draw.}
 
-\item{shape}{The posterior draws of the shape. They place the quadrature nodes.}
+\item{shape}{Positive, finite, varying posterior draws of the shape, one per
+column of \code{linear}. All draws place the quadrature nodes before thinning.}
 
-\item{prior}{The \code{\link[=prior]{prior()}} law of the shape.}
+\item{prior}{A proper continuous \code{\link[=prior]{prior()}} law on positive shapes.}
 
 \item{at}{Positive points at which to evaluate the density.}
 
@@ -31,25 +32,28 @@ observation and one column per draw.}
 
 \item{chain}{The chain of each draw, for the Monte Carlo error. By default, all draws are from one chain.}
 
-\item{max_draws}{The largest number of draws to use. More draws are thinned evenly.}
+\item{max_draws}{Maximum number of draws to average, an integer of at least two.
+More draws are thinned evenly in input order.}
 }
 \value{
 A list with the points \code{at}, the densities \code{values}, their \code{ratio} to
 the prior density, the relative Monte Carlo error \code{relative_mcse}, the largest
 contribution of one draw \code{max_weight_share}, the relative change with half of the
-quadrature nodes \code{quadrature_relative_change} and the number of \code{draws}.
+quadrature nodes \code{quadrature_relative_change} (six instead of twelve
+per panel) and the number of \code{draws} used in the average.
 }
 \description{
 Estimate the posterior density of the shape of a negative binomial or Student-t
 likelihood at given points. The density given the linear predictor and the scale is
-computed in every draw and averaged, so that the estimate remains accurate where the
-posterior has few draws or a heavy tail.
+computed for each selected draw and averaged with equal weights.
+This allows evaluation in a sparsely sampled tail. Inspect the Monte Carlo
+error and quadrature change there.
 }
 \details{
 Given the linear predictor and the scale, the density of the shape is proportional to
 its prior times the likelihood. Gauss-Legendre rules on the log scale, between
 quantiles of the draws and representable quantiles of the prior, integrate this product. Beyond them the
-likelihood is taken as constant, which holds for large shapes, where the likelihood
+likelihood is approximated by its endpoint values. At large shapes it
 approaches its Poisson or normal limit.
 }
 \examples{

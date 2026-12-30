@@ -10,10 +10,11 @@
 #'   For `post_prob()`, each element of a numeric vector represents a distinct
 #'   model. A completed bridge record represents one model across repetitions. For uncertainty measures use a sampled bridge.
 #' @param values Numeric vector of Bayes factor or log Bayes factor values to format.
-#' @param digits Number of decimal places for printed values, or `NULL` (default) for adaptive linear Bayes factor formatting (3 decimals in `[1, 10)`, 2 in `[10, 100)`, 1 in `[100, 1000)`, integer in `[1000, 100000)`, reciprocal `1/m` below `1`, and 3 decimals on the log scale).
+#' @param digits Number of decimal places for printed values (integer from 0 to 50), or `NULL` (default) for adaptive linear Bayes factor formatting (3 decimals in `[1, 10)`, 2 in `[10, 100)`, 1 in `[100, 1000)`, integer in `[1000, 100000)`, reciprocal `1/m` below `1`, and 3 decimals on the log scale).
 #' @param scientific Use `1.234 x 10^6` notation for linear magnitudes at least `1e5` and `1 / (1.234 x 10^6)` for nonzero linear values at most `1e-5`.
 #' @param log Report or format on the natural log Bayes factor scale.
-#' @param bound Optional character vector of bound operators such as `">"` or `"<"`.
+#' @param bound One entry per value. Use `">"` or `"<"` for an outward-rounded
+#'   bound and `""` or `NA` for an ordinary value.
 #' @param na Replacement string for missing values.
 #' @param big.mark Optional thousands separator for fixed-decimal formatting.
 #' @param decimal.mark Decimal separator character (defaults to `getOption("OutDec")`).
@@ -25,7 +26,19 @@
 #' @param optional Unused.
 #' @param stringsAsFactors Convert character columns to factors.
 #'
-#' @returns A bridge record, median log evidence, a Bayes factor object or normalized model probabilities. Repeated comparisons pair the repetitions in order. A shorter sequence is recycled with a warning. The error measures return per-repetition estimates of the coefficient of variation, squared relative error, percentage, log evidence Monte Carlo error and overlap.
+#' @returns `bridge_sampler()` returns the sampled `bt_bridge_result`,
+#' the `bridge` element of [bt_bridge()]. For an exact calculation use
+#' [bt_bridge()] directly. `logml()` returns the median log evidence.
+#' `bf()` and `bayes_factor()` compare the first model to the second.
+#' They return a `bt_bf` with `bf` and `log` or, for repeated estimates,
+#' a `bt_bf_repetitions` with an additional `bf_median_based` calculated
+#' from the difference of the two median log evidences.
+#' `post_prob()` normalizes prior mass times evidence across at least
+#' two models. It returns a named vector or a matrix with repetitions in
+#' rows and models in columns. Unusable bridge estimates raise
+#' `BayesTools_marglik_unusable` when extracting or comparing evidence. Repeated comparisons pair the repetitions in order. A shorter sequence is recycled with a warning. The error measures return per-repetition estimates of the coefficient of variation, squared relative error, percentage, log evidence Monte Carlo error and overlap.
+#' The fields are `cv`, `re2`, `percentage`, `mcse_logml` and `overlap`.
+#' The first three are missing for Warp-III.
 #'
 #' `bt_format_bf()` returns formatted strings. The data frame methods
 #' return `component`, `parameter` and `value` columns.

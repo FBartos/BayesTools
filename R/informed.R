@@ -161,7 +161,10 @@ NULL
 #'   `"RD"` for risk differences or `"logHR"` for log hazard ratios.
 #'
 #' @details
-#' The Cochrane calibrations follow
+#' The medical calibrations use the Cochrane database of systematic
+#' reviews. They cover continuous outcomes (standardized mean differences),
+#' binary outcomes (log odds ratios, log risk ratios and risk differences)
+#' and time to event outcomes (log hazard ratios). The calibrations follow
 #' \insertCite{bartos2021bayesian,bartos2023empirical}{BayesTools}.
 #' Effect priors use centered Student distributions. Heterogeneity priors
 #' use inverse gamma distributions, except for risk differences, which use
@@ -174,10 +177,14 @@ NULL
 #' For standardized mean differences, `"van Erp"` gives the heterogeneity
 #' prior of \insertCite{erp2017estimates;textual}{BayesTools}.
 #' `"Oosterwijk"` gives the positive effect prior elicited for social
-#' psychology \insertCite{gronau2017bayesian}{BayesTools}.
+#' psychology \insertCite{gronau2017bayesian}{BayesTools}. The former is
+#' inverse gamma with shape 1 and scale 0.15. The latter is a Student t
+#' with location 0.35, scale 0.102 and three degrees of freedom,
+#' truncated below at zero.
 #'
 #' @returns A `bt_law` with a `provenance` attribute recording the bibliographic
-#' key, field, canonical name, metric, parameter and calibration revision.
+#' key (`source`), `field`, canonical `name`, metric (`type`),
+#' `parameter` and calibration `revision`.
 #' @references
 #' \insertAllCited{}
 #' @seealso [prior()], [prior_informed_medicine_names]

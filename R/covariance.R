@@ -115,9 +115,9 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = 
 #' @param sd Proper prior for a random-effect standard deviation. In a block
 #'   this supplies the default for terms without their own SD prior. In an
 #'   allocation it supplies the SD whose variance is to be divided.
-#' @param covariance A `random_covariance()` specification. A block without
-#'   one inherits the shared specification. A local specification replaces
-#'   the whole shared declaration, including its correlation scale.
+#' @param covariance A `random_covariance()` specification. The shared and block
+#'   specifications are stored separately. Supply the intended correlation
+#'   scale with a local specification. The fitting package resolves defaults.
 #' @param cor Correlation prior. Use `prior_lkj()` for an unrestricted
 #'   correlation matrix and a scalar prior for a single correlation.
 #'   Supply the block's correlation prior only once.
@@ -142,10 +142,11 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = 
 #'   label of the child whose variance is to be split again.
 #' @param target Use `"block"` to divide variance among blocks, each with
 #'   one distinct SD, or `"sd_component"` for the distinct SDs of a single
-#'   block. The latter requires at least two SDs and no local gates.
+#'   block. The latter requires at least two SDs, no local gates
+#'   and `gate_action = "remove"`.
 #' @param scale With `"total_variance"` the shares divide the incoming
 #'   variance. With `"mean_variance"` multiply that variance by the number
-#'   of children before splitting it.
+#'   of children before splitting it. Both scales apply to both targets.
 #' @param weights A Dirichlet prior, positive concentrations (one or one
 #'   per child), or `NULL` for concentrations of one. Named concentrations
 #'   match child labels.
@@ -180,7 +181,16 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = 
 #'
 #' For an unrestricted correlation matrix, `eta = 1` gives a uniform
 #' distribution over correlation matrices. Larger values favor correlations
-#' closer to zero.
+#' closer to zero. See [bt_covariance()] for the raw correlation ranges
+#' and default laws once the design is known.
+#'
+#' Under total variance, a child with fraction `w` of an incoming SD
+#' `s` receives SD `s * sqrt(w)` when open and zero when closed.
+#' Redistribution first divides each open fraction by the sum of open
+#' fractions. This leaves gate probabilities unchanged. A nested split
+#' uses the SD its parent actually passes on. Under mean variance,
+#' multiply the incoming SD by the square root of the number of children
+#' before applying these rules.
 #'
 #' [bt_allocation_tree()] checks how the splits refer to each other.
 #' Each child can feed one further split and each block has one owner.
@@ -372,40 +382,66 @@ NULL
 
 #' Compile a random coefficient covariance
 #'
-#' Resolve a design and group kernel into a common set of matrices and scalar weights. Evaluate the same expressions in JAGS or on named R draws. For heterogeneous variances the mean component variance is one before multiplication by the squared study scale.
+#' Resolve a design and group kernel into a common set of matrices and scalar weights. Evaluate the same expressions in JAGS or on named R draws. For heterogeneous variances the default mean component variance
+#' is one before multiplication by the squared block scale.
 #'
 #' @param Z Numeric coefficient design with one row per observation.
 #' @param groups Positive semidefinite covariance of group memberships, expanded to the rows of Z.
-#' @param structure One of us, diag, id, cs, hcs, ar, har or car.
+#' @param structure Use `"us"` for unrestricted covariance, `"diag"` for
+#'   uncorrelated coefficients with distinct SDs or `"id"` for a common SD
+#'   without correlations. `"cs"` uses a common correlation, `"ar"` raises
+#'   the correlation to the distance in column positions and `"car"` uses
+#'   the absolute difference in `index`. `"hcs"` and `"har"` allow
+#'   heterogeneous SDs in the corresponding structures.
 #' @param correlation Scalar prior or an LKJ declaration for an unrestricted correlation matrix.
 #' @param labels Unique names of coefficient axes.
-#' @param index Numeric index distances for continuous autoregression.
-#' @param allocation Optional SD-component declaration for the block. Under total variance, squared multipliers sum to one. The default mean-variance convention sets their mean to one. These sums and means use one contribution per distinct SD. The normalized concentrations are provided via `weights`.
-#' @param weights Optional Dirichlet concentrations for the component variance shares.
+#' @param index One distinct finite numeric position per column for `"car"`.
+#' @param allocation Optional SD-component declaration for the block. Under total variance, squared multipliers sum to one. The default mean-variance convention sets their mean to one. These sums and means use one contribution per distinct SD. Pass concentrations separately in `weights`. This function
+#'   reads the scale and name of the allocation.
+#' @param weights One positive Dirichlet concentration per distinct SD in
+#'   `sd_labels` order. Names do not reorder the entries. The default
+#'   gives each SD concentration one. Supply this only for heterogeneous
+#'   structures with multiple SDs.
 #' @param design Optional training design for prediction.
 #' @param units List of exchangeable units in a diagonal or unrestricted
 #'   coefficient design. Each unit declares a unique `label`, design
 #'   `columns`, level `cells` and a matrix of cell `weights`.
 #'   Its columns share one SD and have zero mutual correlations. An unrestricted
 #'   block can contain at most one unit with more than one column.
-#' @param cor_scale Scale of a scalar prior. Use cor, fisher_z or logit.
+#' @param cor_scale Scale of a scalar prior. Use `"cor"` for a raw correlation
+#'   (the default here), `"fisher_z"` for its inverse hyperbolic tangent
+#'   or `"logit"` for the log odds after rescaling its range to the unit interval.
 #' @param plan A resolved covariance declaration.
 #' @param draws Numeric matrix of draws with columns named by plan coordinates.
 #' @param program A \code{\link{bt_program}} that receives the correlation coordinates.
 #' @param prefix Start of the names of these coordinates.
-#' @param inclusion Probability to include all correlations of an unrestricted matrix with
+#' @param inclusion Probability in `(0, 1]` to include all correlations of an unrestricted matrix with
 #'   one gate, whose name is the `prefix` followed by `correlated`. The effects of
 #'   a model without them are uncorrelated.
 #' @param label Label of this gate, by default its name.
 #'
 #' @details
+#' For `p` columns the lower correlation limit is `-1/(p-1)` for
+#' compound symmetry, zero for continuous autoregression and minus one
+#' otherwise. The upper limit is one. A point prior must be interior
+#' except that continuous autoregression allows zero. Bound a raw or
+#' Fisher z prior to the admissible range before supplying it.
+#' By default a scalar correlation is uniform over this range and an
+#' unrestricted matrix uses LKJ(1). An unrestricted matrix with more
+#' than two columns requires an LKJ law if correlations are estimated.
+#'
 #' The plan maps each design coordinate to `sd_labels` via
 #' `sd_index`. A multi-column unit comes first in the LKJ vine.
 #' Its leading block is the identity. The remaining partial correlations
 #' retain their original symmetric beta laws for the full design dimension.
 #' Covariance evaluation returns SD multipliers in original design order.
 #'
-#' @returns A locked plan, a list of matrices of weights, standard deviations and correlations, or JAGS expressions in kernel order.
+#' @returns `bt_covariance()` returns a locked `bt_covariance` plan.
+#' `bt_covariance_at()` returns matrices `weights`, `sd` and `cor` with
+#' one row per draw. Columns of `sd` are coefficient SD multipliers.
+#' The other matrices follow `plan$pairs`, including the diagonal.
+#' Each kernel weight is the correlation times both SD multipliers.
+#' `bt_covariance_code()` returns these expressions in kernel order.
 #' `bt_correlation_factor` returns the names of the entries of the lower Cholesky
 #' factor of the correlation matrix, with `"0"` for entries that are always zero.
 #'

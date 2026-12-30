@@ -150,21 +150,32 @@ bt_format_table(
 
 \item{overtitle}{Optional grouping header above the column title.}
 
-\item{digits}{Optional column or formatting decimal precision (\code{NULL} uses adaptive Bayes factor formatting and 3 decimals for ordinary numeric columns).}
+\item{digits}{Integer decimal precision from 0 to 50. Use \code{NA} in a column
+specification to inherit the formatting setting. In printing and
+formatting, \code{NULL} gives adaptive Bayes factor formatting, three
+decimals for ordinary numbers and five for Monte Carlo errors.
+Integer and effective sample size columns have no decimals.}
 
-\item{scientific}{Logical controlling scientific notation (\verb{x x 10^k}) for extreme Bayes factors.}
+\item{scientific}{Logical controlling scientific notation for extreme
+Bayes factors. Use \code{NA} in a column specification to inherit it.}
 
 \item{align}{Optional column alignment (\code{"left"} or \code{"right"}).}
 
-\item{interval}{Optional list describing interval semantics (\code{kind}, \code{probability}, \code{group}, \code{endpoint}).}
+\item{interval}{Optional list with \code{kind} (\code{"CI"} or \code{"PI"}), \code{probability}
+in \verb{[0, 1]} and optional \code{group} and \code{endpoint}.}
 
-\item{bf}{Optional list describing Bayes factor semantics (\code{kind}, \code{direction}, \code{scale}).}
+\item{bf}{Optional list with \code{kind}, \code{direction} (\code{"10"} or \code{"01"})
+and \code{scale} (\code{"linear"} or \code{"log"}). Defaults are \code{"bf"},
+\code{"10"} and \code{"linear"}. Supply values already on that scale and
+in that direction.}
 
 \item{visible}{Logical flag indicating whether the column is printed to the console.}
 
 \item{id, component, subtitle}{Table or table-set identifier, component label, and optional subtitle.}
 
-\item{data}{Plain \code{data.frame} storing full-precision unformatted column values.}
+\item{data}{Data frame of unformatted values with the same column names
+and order as \code{columns}. Use character vectors for strings. Enter
+percentages in percent units and probabilities in the unit interval.}
 
 \item{columns}{List of \code{bt_column_spec()} objects or an equivalent column specification data frame.}
 
@@ -172,7 +183,11 @@ bt_format_table(
 
 \item{axes}{Optional plain \code{data.frame} of structured predictor-axis metadata linked by \code{row_id} or \code{row}.}
 
-\item{cells}{Optional sparse \code{data.frame} of per-cell bounds (\code{bound_operator}), statuses, canonical \code{log_bf10}, and exact rational provenance (\code{prov_num}, \code{prov_den}).}
+\item{cells}{Optional data frame keyed by unique pairs of \code{row_id} and
+\code{column}. Set \code{bound_operator} to \code{"<"}, \code{">"} or \code{NA}. Allowed
+\code{status} values are \code{"ok"}, \code{"bounded"}, \code{"undefined"},
+\code{"unavailable"} and \code{"not_applicable"}. Other fields record
+\code{log_bf10} and exact rational provenance (\code{prov_num}, \code{prov_den}).}
 
 \item{footnotes, warnings}{Optional character vectors or lists of anchored note records (\code{text}, optional \code{row_ids}, \code{columns}, \code{symbol}, \code{code}).}
 
@@ -182,7 +197,10 @@ bt_format_table(
 
 \item{x}{A \code{bt_table} or \code{bt_table_set} object.}
 
-\item{i, j}{Optional row and column selectors for \code{bt_table_subset()}.}
+\item{i, j}{Integer positions, full-length logical masks or names.
+\code{bt_table_subset()} matches rows by ID, then label, then parameter.
+It matches columns by internal name before export name. Select at
+least one column without duplicates.}
 
 \item{na, na.print}{Replacement string for missing values during console formatting.}
 
@@ -192,7 +210,10 @@ bt_format_table(
 
 \item{drop}{Whether to simplify a one-column selection when indexing the data frame.}
 
-\item{row.names, quote, right, print.gap, max, optional, stringsAsFactors, deparse.level, ...}{Standard printing, coercion, and combining arguments.}
+\item{row.names, quote, right, print.gap, max, optional, stringsAsFactors, deparse.level, ...}{Printing,
+coercion and combining arguments. For ordinary tables and sets,
+coercion accepts \code{row.names} and ignores \code{optional} and
+\code{stringsAsFactors}. It rejects extra arguments.}
 }
 \value{
 \code{bt_column_spec()} returns a normalized column specification list.
@@ -203,7 +224,9 @@ bt_format_table(
 \code{bt_format_table()} returns a character data frame of formatted cells.
 \code{as.data.frame()} returns a full-precision long \code{data.frame} with
 leading \code{component} and \code{parameter} columns and companion
-\verb{*_bound_operator} columns whenever bounds are present.
+\verb{*_bound_operator} columns whenever bounds are present. Hidden
+columns are exported too. Table sets stack the member tables, filling
+missing columns with typed missing values.
 \code{rbind.bt_table()} binds tables with identical statistical column schemas;
 \code{rbind.bt_table_set()} raises a classed error.
 
@@ -217,4 +240,11 @@ Construct, inspect, subset, combine, format, and coerce declarative plain-data
 \code{bt_table} and \code{bt_table_set} objects. Values are stored at full
 numeric precision with typed column specifications, sparse cell-level bounds
 and provenance, structured axis metadata, and anchored footnotes and warnings.
+}
+\examples{
+tab <- bt_table("estimates", data.frame(mean = c(.2, .8)),
+                list(bt_column_spec("mean", title = "Mean")),
+                data.frame(parameter = c("a", "b")))
+bt_format_table(tab)
+as.data.frame(bt_table_subset(tab, i = "b"))
 }

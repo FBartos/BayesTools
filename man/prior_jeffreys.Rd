@@ -24,9 +24,13 @@ Check that the posterior is proper for the likelihood and data at hand.
 For example, the Gaussian model with a flat intercept and reciprocal
 scale prior has an improper posterior for a constant response.
 \code{\link[=bt_regression]{bt_regression()}} checks that the design separates the coefficients
-with flat priors. For a factor use \code{prior_factor("flat", list())}.
+with flat priors. If the columns with improper priors are linearly
+dependent it signals \code{BayesTools_improper_posterior}. Passing this
+check does not establish posterior propriety. For a factor use \code{prior_factor("flat", list())}.
 For an ordinary scalar parameter, \code{\link[=bt_fit]{bt_fit()}} supplies a default initial
-value of zero for a location and one for a scale or shape.
+value of zero for a location and one for a scale or shape. These
+are starting values only. A draw from the improper law cannot supply
+a starting value.
 
 \code{\link[=bt_log_density]{bt_log_density()}} evaluates the log kernel. At zero its R result for
 scale and gamma shape is \code{Inf}. Use strictly positive values for these

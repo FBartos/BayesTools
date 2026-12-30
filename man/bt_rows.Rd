@@ -10,7 +10,10 @@ bt_rows(y, family, predictors, size = NULL, max_work = Inf, average = FALSE)
 bt_row_loglik(likelihood, parameters)
 }
 \arguments{
-\item{y}{The response of each observation.}
+\item{y}{One finite response per observation. Counts are nonnegative
+integers below one billion. Gamma and inverse Gaussian responses
+must be positive and beta responses strictly between zero and one.
+Ordered categories are numbered from one through \code{size}.}
 
 \item{family}{The likelihood, by its parameters: \code{"gaussian"} with
 \code{mu} and \code{sigma}; \code{"student"} with \code{mu}, \code{sigma} and the
@@ -36,7 +39,9 @@ Give each design its own \code{prefix}.}
 \item{size}{The weight of each observation in a Gaussian likelihood, whose
 variance is \eqn{\sigma^2} divided by the weight, or the number of trials of
 each observation for \code{"beta_binomial"} and \code{"cloglog"}; one by default.
-For ordered categories, their number.}
+Supply a positive weight or a positive integer trial count below
+one billion per observation. For ordered categories supply one
+category count from 2 through 100. Omit for all other families.}
 
 \item{max_work}{The largest number of operations for one evaluation of the
 likelihood of one predictor with integrated group effects.}
@@ -52,8 +57,10 @@ values for every other parameter: positive, except for a threshold, and below on
 for a probability.}
 }
 \value{
-\code{bt_rows()} returns a record. \code{bt_row_loglik()} returns a matrix with one
-row per observation and one column per draw.
+\code{bt_rows()} returns a \code{bt_rows} record. \code{bt_row_loglik()} returns a matrix with one
+row per observation and one column per draw. It evaluates the supplied
+predictors including any offsets and group effects you have added to
+them. It does not integrate out group effects.
 }
 \description{
 Prepare the data of a mixed model in which the mean and other parameters of the
@@ -90,11 +97,14 @@ linear predictor of \code{disc} is its logarithm, and the number 1 in
 the same continuous prior. The likelihood has the thresholds in increasing order,
 and the joint prior is that of independent thresholds given this order, with its
 normalizing constant. Supply initial values that increase. The \code{scalars} can
-also fix all thresholds at increasing values.
+also fix all thresholds at increasing values. For estimated thresholds,
+the model enforces ordering through the likelihood. \code{\link[=bt_prior_draws]{bt_prior_draws()}}
+and \code{\link[=bt_linear_probability]{bt_linear_probability()}} use the individual coordinate priors
+without this ordering constraint.
 
-A gamma response with the mean \eqn{m} has the variance \eqn{m^2/}\code{shape},
-an inverse Gaussian one \eqn{m^3/}\code{shape}, and a beta response
-\eqn{m(1-m)/(1+}\code{phi}\eqn{)}. The probability of a beta-binomial response
+For mean \code{m} the variance is \code{m^2 / shape} for a gamma response,
+\code{m^3 / shape} for an inverse Gaussian response and \code{m * (1-m) / (1+phi)}
+for a beta response. The probability of a beta-binomial response
 has this beta law. In a zero-inflated or hurdle model, \code{mu} belongs to the
 law of the counts without the additional zeros or the hurdle. The positive counts
 of a hurdle model have this law truncated at zero.

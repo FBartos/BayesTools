@@ -134,7 +134,8 @@ NULL
 #' @param x Finite numeric scores, in draw order within each chain.
 #' @param chain One numeric, character or factor identifier per score. With
 #'   `NULL`, the scores form a single chain.
-#' @param draws Matrix of draws with one column per quantity.
+#' @param draws Numeric or logical matrix with one column per quantity.
+#'   The chain lengths must be equal for `bt_chain_stats()`.
 #'
 #' @details
 #' When estimating a conditional mean, include all rows. Use the centered score
@@ -147,7 +148,10 @@ NULL
 #' time-series error of the mean, also relative to the standard deviation, the
 #' effective sample size of \code{\link[coda]{effectiveSize}}, and the R-hat of
 #' \code{\link[coda]{gelman.diag}} for chains of equal length. They are `NA` for a
-#' quantity with missing or constant values. R-hat is infinite when no chain moves
+#' quantity with nonfinite or constant values or fewer than four draws
+#' per chain. The columns are `parameter`, `MCMC_error`, `MCMC_SD_error`
+#' (error divided by the pooled SD), `ESS` and `R_hat`. A single chain
+#' has no R-hat. R-hat and both errors are infinite when no chain moves
 #' and their values differ. For a quantity with two values, such as an indicator, it has
 #' no correction for the degrees of freedom, which raises false alarms for rare events.
 #'

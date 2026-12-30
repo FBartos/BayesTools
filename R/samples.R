@@ -151,7 +151,7 @@ NULL
 #' @param n Optional positive integer number of display draws to sample
 #'   with replacement after conditioning. The default retains every row
 #'   with positive conditional weight.
-#' @param seed Optional nonnegative integer seed for resampling.
+#' @param seed Optional nonnegative integer seed. Supply it only with `n`.
 #'   An explicit seed restores the caller's random-number state.
 #'   Without a seed, resampling advances the current stream.
 #' @param x A source or projection for the accessors. Matrix conversion
@@ -195,7 +195,8 @@ NULL
 #' `bt_sample_info` returns a data frame with `chain`,
 #' `iteration`, `source` (the original stacked row within the model),
 #' `occurrence` (the row in the projection), `model` and
-#' `log_weight`. Indices start at one. Iterations use recorded
+#' `log_weight`. Chain, row, occurrence and model indices start at one.
+#' Iterations use recorded
 #' `coda` timing when available. Attributes include `generation`,
 #' `resampled`, `log_event_mass` (the joint event probability on
 #' the log scale) and `log_model_mass` (conditional log probabilities

@@ -78,7 +78,9 @@ bt_linear_coordinates(model, weights)
 \item{x}{Focal values from the continuous branch of the selected population,
 or a \code{bt_ordinate_plan} object passed to \code{bt_ordinate()}.}
 
-\item{at}{Finite coordinates for the ordinate, or one finite threshold for the prior.}
+\item{at}{Finite evaluation points. Use a single threshold for
+\code{bt_linear_probability()}. The law, linear density and effect
+probability functions accept vectors.}
 
 \item{log_kernel}{Function of two paired vectors, row numbers in \code{x}
 and candidate values. Return one unnormalized conditional log density per pair.
@@ -93,15 +95,19 @@ Required only for conditional IWMDE weights. With no columns the proposal is mar
 
 \item{lower, upper}{Focal support limits, scalar or one value per draw.}
 
-\item{chain, ids}{Chain labels and distinct positive integer source row IDs.}
+\item{chain, ids}{Finite numeric chain labels and distinct positive integer source row IDs.}
 
 \item{method}{\code{"qCMDE"} or \code{"IWMDE"}.}
 
 \item{control}{Named list of density controls. \code{samples} selects a fixed
 budget (500 for qCMDE, 1000 for IWMDE, or \code{Inf} for all draws).
 \code{normalization_points} and \code{normalization_prob} control quadrature
-resolution. \code{target_relative_mcse}, \code{display_grid} and \code{n_points}
-describe precision and display requests for use by callers.}
+resolution (defaults \code{NULL} for automatic and \code{0.999}).
+\code{target_relative_mcse} (0.05), \code{display_grid} (\code{"adaptive"} or
+\code{"uniform"}) and \code{n_points} (100) describe precision and display
+requests for callers. Finite counts must be integers of at least 20.
+Both probabilities must be positive and at most one. For qCMDE,
+\code{normalization_prob} must be less than one.}
 
 \item{population}{For a mixed distribution, a list with \code{chain} and
 \code{active} (a logical mask) for the full selected population. Active rows
@@ -131,9 +137,12 @@ disjoint branch scales during numerical normalization and IWMDE proposal fitting
 \item{conditional}{Restrict the prior to the inclusion event.}
 
 \item{event}{Names of groups. A conditional prior then includes at least one of
-them. By default these are the remaining nonzero groups.}
+them. By default use contributing groups after combining aliases.
+An ungated constant alone does not open the event.}
 
-\item{nodes}{Number of quadrature nodes in each of the 18 panels of the prior of a multiplier.}
+\item{nodes}{Integer of at least four. The multiplier integral starts
+with 18 probability panels, splits at zero when needed and refines
+panels by comparing this rule with a half-size rule.}
 
 \item{thresholds}{Strictly increasing finite numeric thresholds partitioning the scalar axis.}
 
@@ -154,15 +163,36 @@ reference atom; otherwise a classed \code{bt_ordinate_error} is raised.}
 \code{bt_ordinate_plan()} returns a validated \code{bt_ordinate_plan} object.
 \code{bt_linear_coordinates()} returns weights on scalar coordinates,
 their prior and null laws, groups and ordered unit declarations. Ordered
-totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
+totals and fixed shares reduce exactly. A remaining random allocation
+prevents this reduction. The probability, density and partition
+functions have a separate calculation for ordered contrasts. If a
+single ordered unit still needs random shares of several factors,
+they raise \code{BayesTools_linear_target_unavailable}. Test its total,
+specify fixed fractions or simulate jointly with \code{\link[=bt_prior_draws]{bt_prior_draws()}}.
+
+An untruncated inverse-chi scale shared by a ridge group gives a
+joint Student law. For \code{\link[=prior_g]{prior_g()}}, scalar reduction requires a
+single coefficient from the group, no other gated term in that
+group and a fixed \code{g} or an untruncated inverse gamma prior on \code{g}.
+Two independent non-Gaussian coordinates are integrated by
+numerical convolution.
 \code{bt_law_probability()} accepts one or several thresholds for a single law. It, \code{bt_linear_probability()}, and vectorized \code{bt_linear_density()} return continuous density, probability below
 and above the threshold, and the discrete probability at the threshold.
 \code{bt_effect_probability()} returns the same for the effects of coefficients whose
-priors have a \code{multiply_by} attribute, averaged over the prior of the multiplying
+priors have a \code{multiply_by} attribute, averaged over the prior of one common multiplying
 parameter, which can be a part of the contrast as well. The density is missing where it can be infinite, such as
 that at zero of an effect in units of an SD with a half-Normal prior. The other functions describe the coefficients before the multiplication.
 \code{bt_linear_partition()} returns the \code{2 * length(thresholds) + 1} disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights, or a list with \code{continuous} and \code{atoms} when \code{separate_atoms = TRUE}.
-\code{bt_ordinate()} returns estimated ordinates, their logs, source IDs,
+The probability lists use \code{density}, strict tails \code{below} and \code{above},
+and \code{atom}. For a sum of beta prime variables with a singular density
+at zero the boundary density can be unreliable. See \code{\link[=bt_law_end_asymp]{bt_law_end_asymp()}}.
+
+\code{bt_ordinate()} returns \code{values} and \code{log_values} in evaluation order.
+With \code{population}, the density includes the fraction \code{active_mass} of
+selected rows in the continuous branch. Without it, that mass is one.
+When \code{samples} is smaller than the number of active rows, a reproducible
+subset is selected without replacement using the source IDs. The result
+includes these \code{ids}, \code{relative_mcse}, \code{ess}, \code{max_weight_share},
 mass, estimated precision and integration diagnostics. Clients must inspect
 the numerical and precision diagnostics before using an estimate.
 }

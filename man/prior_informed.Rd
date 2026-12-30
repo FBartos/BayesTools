@@ -19,14 +19,18 @@ differences, \code{"logOR"} for log odds ratios, \code{"logRR"} for log risk rat
 }
 \value{
 A \code{bt_law} with a \code{provenance} attribute recording the bibliographic
-key, field, canonical name, metric, parameter and calibration revision.
+key (\code{source}), \code{field}, canonical \code{name}, metric (\code{type}),
+\code{parameter} and calibration \code{revision}.
 }
 \description{
 Retrieve a prior for an effect or between-study heterogeneity. Use
 \code{\link[=plot.bt_law]{plot.bt_law()}} to inspect the distribution.
 }
 \details{
-The Cochrane calibrations follow
+The medical calibrations use the Cochrane database of systematic
+reviews. They cover continuous outcomes (standardized mean differences),
+binary outcomes (log odds ratios, log risk ratios and risk differences)
+and time to event outcomes (log hazard ratios). The calibrations follow
 \insertCite{bartos2021bayesian,bartos2023empirical}{BayesTools}.
 Effect priors use centered Student distributions. Heterogeneity priors
 use inverse gamma distributions, except for risk differences, which use
@@ -39,7 +43,10 @@ heterogeneity prior. An unavailable calibration raises
 For standardized mean differences, \code{"van Erp"} gives the heterogeneity
 prior of \insertCite{erp2017estimates;textual}{BayesTools}.
 \code{"Oosterwijk"} gives the positive effect prior elicited for social
-psychology \insertCite{gronau2017bayesian}{BayesTools}.
+psychology \insertCite{gronau2017bayesian}{BayesTools}. The former is
+inverse gamma with shape 1 and scale 0.15. The latter is a Student t
+with location 0.35, scale 0.102 and three degrees of freedom,
+truncated below at zero.
 }
 \examples{
 p1 <- prior_informed("Oosterwijk")

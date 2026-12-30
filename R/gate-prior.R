@@ -82,7 +82,7 @@ NULL
 #' Declares a prior under which inclusion gates depend on each other: a shared
 #' inclusion rate, a gate that closes all others, or weights of configurations.
 #'
-#' @param probability inclusion probabilities of the gates, named by the
+#' @param probability reference probabilities strictly between zero and one, named by the
 #'   inclusion keys of the model. They must equal the `inclusion` of the
 #'   model that uses the prior.
 #' @param rate an untruncated Beta prior of one inclusion rate that all gates
@@ -103,12 +103,14 @@ NULL
 #' @param prior a joint prior from `bt_gate_prior()`.
 #' @param open matrix with one row per configuration and a column of zeros and
 #'   ones named by each gate. Gates with a missing state are summed out.
-#' @param values numbers named by the gates.
-#' @param given names of gates that are open.
+#' @param values finite numbers named by all gates except the total.
+#' @param given condition the sum on all named gates being open.
 #' @param offset number added to the sum when the total is open.
-#' @param nodes the largest number of different sums besides zero, the smallest
-#'   and the largest one. A Gauss rule for the logarithm of the sum replaces a larger
-#'   number, which keeps the expectation of smooth functions.
+#' @param nodes `Inf` to keep the discrete distribution, or an integer of
+#'   at least two limiting the interior sums. Zero, the lowest nonzero
+#'   sum and the maximum are retained. For more interior values a Gauss
+#'   rule approximates expectations of smooth functions on the log scale
+#'   for nonnegative sums and on the original scale otherwise.
 #' @param n number of draws.
 #' @param effective `FALSE` for the states that a sampler visits, in which a closed total
 #'   leaves the other gates as they are.
@@ -123,10 +125,12 @@ NULL
 #' @param base terms of every model, which are projected out of the others.
 #'
 #' @details
-#' With a shared rate the probability of a configuration depends only on its
-#' number of open gates, which stays inexpensive for many gates. Unequal
-#' probabilities and weights need the probabilities of all configurations and
-#' are limited to twenty gates besides the total. Models with linearly dependent
+#' Without configuration weights a shared rate needs only the number
+#' of open gates. Independent gates without restrictions need no
+#' enumeration, even with unequal probabilities. Configuration weights
+#' or `required = TRUE` with unequal probabilities require enumeration
+#' and allow at most twenty gates besides the total. Without a total,
+#' admissible configurations must be connected by single gate changes. Models with linearly dependent
 #' terms can have dilution for up to twelve gates.
 #'
 #' `bt_gate_heredity()` excludes models with an interaction but without the
@@ -171,7 +175,7 @@ NULL
 #' `bt_gate_probability()` returns the probability of each row of
 #' `open`, `bt_gate_inclusion()` the probability that each gate has an
 #' effect, `bt_gate_sum()` a data frame with the distribution of the sum of
-#' `values` over the open gates, and `bt_gate_draws()` a logical matrix
+#' `values` over the open gates (columns `value` and `probability`), and `bt_gate_draws()` a logical matrix
 #' of configurations. In all of them a closed total closes the other gates, unless
 #' `effective` is `FALSE`.
 #' `bt_gate_dilution()` and `bt_gate_heredity()` return functions for `weight`.

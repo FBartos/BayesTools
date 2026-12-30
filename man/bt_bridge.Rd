@@ -26,7 +26,9 @@ bt_bridge(
 \item{log_likelihood}{A function of a named vector in the declared
 parameterization, followed by any supplied arguments. Return one natural log
 joint likelihood, including normalizing constants and omitting prior densities.
-The default uses \code{\link{bt_jags_target}(fit)}. Additional coordinates or
+By default an ungated model without mixtures uses \code{\link[=bt_jags_target]{bt_jags_target()}}.
+Gates or mixtures use the model's physical likelihood replay graph.
+Additional coordinates, a domain-level discrete state or
 integrated auxiliary variables require an explicit likelihood.}
 
 \item{...}{Additional arguments passed to \code{log_likelihood}.}
@@ -37,7 +39,7 @@ integrated auxiliary variables require an explicit likelihood.}
 
 \item{maxiter}{Maximum iterations per bridge.}
 
-\item{cores}{Number of workers for posterior evaluations. The default is one.}
+\item{cores}{Number of workers for posterior and proposal evaluations. The default is one.}
 
 \item{silent}{Suppress progress output.}
 
@@ -61,16 +63,24 @@ and densities are omitted from the bridge.}
 \item{discrete}{Optional list describing domain-level discrete model states for
 product-space bridge sampling: \code{state} (per-draw state labels),
 \code{log_prior} (named normalized log prior probabilities), and optional
-\code{extra(state_key, rows, physical)} returning per-state extra coordinates.}
+\code{extra(state_key, rows, physical)} returning per-state extra coordinates.
+Use finite log probabilities. The builder receives the domain label,
+row indices and full fitted matrix. Return \code{NULL} or a list with
+\code{values} and \code{laws} as for \code{extra}, aligned to those indices, and
+optionally \code{logits} and named finite \code{constants}. Do not supply
+both coordinate builders.}
 
 \item{state_log_evidence}{Optional function \verb{function(descriptor)} returning
 an exact log marginal likelihood for an unvisited positive-dimensional discrete
 state (or \code{NA_real_} when unavailable) so the completeness audit can certify
-whether unvisited states carry negligible posterior mass.}
+whether unvisited states carry negligible posterior mass.
+The descriptor contains \code{key}, \code{gate_on}, \code{mix_choice}, \code{domain_key}
+and \code{log_prior}. Exclude the state prior probability from the return
+value. The audit adds it separately.}
 }
 \value{
 A list with \code{logml} (the median log evidence for repeated bridges),
-\code{bridge} (a \code{bt_bridge_result} or \code{NULL} for a fixed model),
+\code{bridge} (a \code{bt_bridge_result} or \code{NULL} for an exact calculation),
 \code{method}, \code{seed}, \code{integrated_auxiliary} and the fitted
 \code{source} identifier. \code{success} indicates finite results.
 For sampled bridges, \code{repetitions} reports one row per proposal set.
@@ -100,12 +110,22 @@ and a \code{BayesTools_marglik_iteration_limit} warning. Top-level flags
 target-proposal overlap, met Monte Carlo sampling adequacy, and produced usable
 evidence for downstream comparisons. Product-space bridges additionally report \code{product_space},
 \code{n_states_declared}, \code{n_states_visited}, \code{n_states_covered},
-\code{state_exploration_adequate}, \code{coverage_rate}, and a per-state
-summary table in \code{bridge$states}. Unexplored discrete states or poor
+\code{state_exploration_adequate} and \code{coverage_rate}. For sampled bridges
+coverage is the fraction of held-out draws in states with proposals.
+\code{bridge$states} reports visited states and their training and held-out
+counts, coverage, proposal weight and log prior. A continuous state with
+\code{d} dimensions needs at least \code{max(d + 2, 4)} training draws and full
+rank. Proposal weights are proportional to covered training counts.
+
+A sufficiently small all-point state space can be summed exactly.
+The enumeration limit is 4096 for recognized all-point models and 256
+otherwise. For enumerated unvisited states the combined omitted evidence
+must be less than one millionth of the median estimate. Unresolved
+or material omitted evidence or poor
 between-state mixing trigger a \code{BayesTools_marglik_unexplored_states}
 warning and mark \code{usable_evidence = FALSE}.
 Fewer than one effective crossover between the two populations triggers a
-\code{bt_bridge_overlap_error}. Non-finite results raise
+\code{bt_bridge_overlap_error}. Non-finite repetition estimates raise
 \code{BayesTools_marglik_repetition_failure}. A rank-deficient proposal
 sample raises \code{BayesTools_marglik_rank_deficiency}.
 }
@@ -116,16 +136,20 @@ bridge sampling for a single model or across discrete model states.
 Evaluate a fully fixed model exactly.
 }
 \details{
-For an ungated sparse beta coordinate with a shape below one half, the
-compiler monitors the log ratio of two independently augmented gamma
-variates. The reported probability can round to one without losing its
-logit. The gamma sum integrates out independently. Ordered simplex
-coordinates use log ratios of the original shares and remaining sums.
+For an untruncated beta coordinate with either shape below one half,
+the model samples and monitors the logit directly, also on the
+corresponding side of a gate. The reported probability can round to
+one without losing its logit. Sparse beta components inside scalar
+mixtures lack these monitors and cannot be bridged. Ordered simplex
+coordinates use the log odds of successive fractions of the remaining
+allocation, using monitored logits for sparse allocations.
 For a custom likelihood that depends on a tail smaller than floating
 point resolution, expose the logit as a coordinate of \code{bt_bridge_draws}
 and evaluate the tail on its log scale.
 
-The first half of each chain trains the proposal. The remaining draws
+For a sampled bridge supply equal-length chains with at least four
+draws each. The first \code{round(n / 2)} draws of each chain of length \code{n}
+train the proposal. The remaining draws
 supply posterior evaluations. Real coordinates are unchanged. Half-bounded
 coordinates use the logarithm of their distance from the finite endpoint,
 and finite intervals use log odds. The absolute Jacobian enters the joint

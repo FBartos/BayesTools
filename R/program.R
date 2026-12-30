@@ -78,13 +78,16 @@ NULL
 #' \item{`primitive(name, law, probability = 1, label = name)`}{declares a
 #' coordinate. A probability between zero and one adds a gate that sets the
 #' coordinate to zero, and a probability of zero fixes it there. `label` is
-#' the public name of the gate.}
+#' the public name of the gate. Supply probabilities in `[0, 1]`.
+#' Values outside this range can leave a coordinate always active.}
 #' \item{`define(expression)`}{names a derived quantity. The expression is a
 #' string in the common language of JAGS and R, including `equals()` and `logit()`.}
 #' \item{`partition(ids, alpha, stem, amounts = FALSE)`}{divides one by a
 #' Dirichlet distribution with concentrations `alpha` and returns the names of
 #' the parts. The coordinates are Beta ratios, one fewer than parts, or with
-#' `amounts = TRUE` one Gamma amount per part.}
+#' `amounts = TRUE` one unit-rate Gamma amount per part. A concentration
+#' below one half also selects Gamma amounts. A single part is fixed at
+#' one without a random coordinate.}
 #' }
 #' Its elements `priors`, `nulls`, `events` and
 #' `expressions` contain the declarations. The first two are the arguments

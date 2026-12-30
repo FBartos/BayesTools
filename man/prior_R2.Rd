@@ -33,7 +33,10 @@ fraction. The default is uniform. A point at one is inadmissible.}
 With the exact kernel give one concentration per term, counting both
 parts of a spline as \code{s(x)}. With the other kernels the concentration
 applies to each coefficient or random-effect SD. Name random parts
-separately, for example \code{"sd(x | g)"}. See \code{\link[=bt_r2_budget]{bt_r2_budget()}}.}
+separately, for example \code{"sd(x | g)"}. With the exact kernel a named
+concentration can reserve variance for a term absent from the
+formula. Its share follows \code{gate_action}. The other kernels need
+the corresponding design columns. See \code{\link[=bt_r2_budget]{bt_r2_budget()}}.}
 
 \item{share}{Prior for the share of a term's part of the budget that its fixed
 effect has. The remainder belongs to its random effects. A list named by term gives
@@ -78,7 +81,8 @@ blocks towards the division in proportion to the weights. Only for the exact ker
 
 \item{law}{Active scalar, factor or structured law, or \code{\link[=prior_lkj]{prior_lkj()}} for the
 correlations of random effects. For \code{bt_rescale()}, a prior of a coefficient or
-an SD.}
+an SD. Beta laws have no rescalable parameter. Dirichlet and
+transformed correlation laws are unavailable for rescaling.}
 
 \item{probability}{A fixed probability or a scalar prior supported on
 the unit interval.}
@@ -132,6 +136,10 @@ weights passed to \code{\link[=bt_r2_budget]{bt_r2_budget()}}.
 prior_R2()
 prior_R2(concentration = c(x = 1, f = 2))
 prior_R2(inclusion = list(x = .5, z = 1))
+# Give x a fixed-effect share with mean 2/3. Its random part
+# goes to blocks g and h in expected proportions 2/3 and 1/3.
+prior_R2(share = list(x = prior("beta", list(2, 1))),
+         weights = c(g = 2, h = 1))
 prior_R2(inclusion = prior("beta", list(1, 1)), total_inclusion = .5)
 # The defaults of R2D2() in brms
 prior_R2(concentration = .5, kernel = "normal")

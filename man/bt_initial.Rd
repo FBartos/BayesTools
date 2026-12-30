@@ -10,7 +10,8 @@ bt_initial(model, values, branch = NULL)
 \item{model}{A model declared with \code{bt_model} or \code{bt_regression}.}
 
 \item{values}{Named numeric vector of values in the physical parameter units,
-strictly inside the support. Use independent scalar IDs.}
+strictly inside the support. Use independent scalar IDs. Aliases,
+joint priors and moment or inverse moment laws cannot be set this way.}
 
 \item{branch}{Specify \code{"alternative"} or \code{"null"} for a gated
 direct scalar coordinate. This initializes the corresponding slab only.}
@@ -21,7 +22,9 @@ A named list suitable for the \code{inits} argument of \code{bt_fit}.
 \description{
 Resolve named model coordinates to their JAGS stochastic sources.
 An inverse gamma uses a reciprocal variable, an inverse chi a precision,
-and a transformed correlation the corresponding link scale.
+a beta prime uses a scaled F variable and a transformed correlation
+uses the corresponding link scale. Monitored sparse beta logits are
+initialized by taking the log odds of the supplied probability.
 }
 \examples{
 m <- bt_model("model { y ~ dnorm(0, 1/s^2) }",list(y=1),

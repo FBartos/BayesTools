@@ -17,7 +17,8 @@ bt_model_modules(model, modules)
 }
 \arguments{
 \item{laws}{List of prior laws. For \code{bt_mixture} supply at least
-two ordinary scalar priors. Their positive prior weights give the relative
+two proper scalar priors without a contrast, \code{multiply_by} attribute
+or nested mixture. Their positive prior weights give the relative
 probabilities within the mixture. The sum is the weight of the mixture
 when compared to a different inclusion state.}
 
@@ -32,12 +33,14 @@ when compared to a different inclusion state.}
 combination of laws, \code{bt_components} returns its product probability
 and the selected scalar laws. It refuses expansions over 16,384 terms.
 \code{bt_spike_gate} returns the \code{\link{bt_gate}} of the other components
-of a mixture with a point at zero, and any other prior unchanged.
-\code{bt_model_modules} returns a new model with the required modules.
+of a mixture containing both a point at zero and other components.
+Its inclusion probability is their combined probability. All other
+inputs, including a mixture of zero points only, pass through unchanged.
+\code{bt_model_modules} returns the model with the union of required module
+names, reusing it if no module is added.
 }
 \description{
-Explicit scalar mixture membership is monitored for each observation of
-the posterior. Inclusion in the alternative and membership in a point
+Explicit scalar mixture membership is monitored for each retained posterior draw. Inclusion in the alternative and membership in a point
 component are separate events. Module declarations travel with the graph.
 }
 \details{

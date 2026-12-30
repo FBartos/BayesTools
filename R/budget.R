@@ -273,7 +273,10 @@ NULL
 #'   With the exact kernel give one concentration per term, counting both
 #'   parts of a spline as `s(x)`. With the other kernels the concentration
 #'   applies to each coefficient or random-effect SD. Name random parts
-#'   separately, for example `"sd(x | g)"`. See [bt_r2_budget()].
+#'   separately, for example `"sd(x | g)"`. With the exact kernel a named
+#'   concentration can reserve variance for a term absent from the
+#'   formula. Its share follows `gate_action`. The other kernels need
+#'   the corresponding design columns. See [bt_r2_budget()].
 #' @param share Prior for the share of a term's part of the budget that its fixed
 #'   effect has. The remainder belongs to its random effects. A list named by term gives
 #'   terms their own priors, and the others keep the uniform prior. The normal and Laplace
@@ -310,7 +313,8 @@ NULL
 #'   blocks towards the division in proportion to the weights. Only for the exact kernel.
 #' @param law Active scalar, factor or structured law, or [prior_lkj()] for the
 #'   correlations of random effects. For `bt_rescale()`, a prior of a coefficient or
-#'   an SD.
+#'   an SD. Beta laws have no rescalable parameter. Dirichlet and
+#'   transformed correlation laws are unavailable for rescaling.
 #' @param multiplier A positive number that multiplies the scale of the prior. For a normal law this
 #'   multiplies the SD. It divides gamma and exponential rates, adds its
 #'   logarithm to the lognormal log mean, and multiplies `tau` by its square
@@ -358,6 +362,10 @@ NULL
 #' prior_R2()
 #' prior_R2(concentration = c(x = 1, f = 2))
 #' prior_R2(inclusion = list(x = .5, z = 1))
+#' # Give x a fixed-effect share with mean 2/3. Its random part
+#' # goes to blocks g and h in expected proportions 2/3 and 1/3.
+#' prior_R2(share = list(x = prior("beta", list(2, 1))),
+#'          weights = c(g = 2, h = 1))
 #' prior_R2(inclusion = prior("beta", list(1, 1)), total_inclusion = .5)
 #' # The defaults of R2D2() in brms
 #' prior_R2(concentration = .5, kernel = "normal")
@@ -415,10 +423,12 @@ prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
 #' \insertCite{kuo1998variable,ohara2009review}{BayesTools}. The parameter
 #' is zero when the indicator is zero.
 #'
-#' @param prior_parameter A proper prior for the included parameter.
+#' @param prior_parameter A proper prior for the included parameter, as in [bt_gate()].
 #' @param prior_inclusion A probability between zero and one (default 0.5)
 #'   or a scalar prior supported on that interval. For a single gate only
 #'   the mean of this prior affects the inclusion probability.
+#'   For example, `prior("beta", list(1, 1))` and a fixed probability
+#'   of one half give the same marginal inclusion odds.
 #' @param x A gate to print.
 #' @param ... Unused.
 #'

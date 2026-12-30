@@ -182,17 +182,24 @@ bt_device_state()
 \arguments{
 \item{range}{Numeric length-two data range.}
 
-\item{n}{Target tick count or palette size.}
+\item{n}{Target tick count of at least two or positive integer palette size.
+The model palette always returns its four named colors.}
 
 \item{support}{Numeric length-two mathematical support bounds.}
 
-\item{include_zero}{Logical; force zero into the axis range.}
+\item{include_zero}{Expand the requested range to include zero before applying support limits.}
 
-\item{enclose}{Logical; if \code{TRUE} (default), expand ticks to strictly enclose \code{range}; if \code{FALSE}, choose nice interior ticks inside \code{range} while preserving exact limits.}
+\item{enclose}{With \code{TRUE} use enclosing ticks subject to \code{support}.
+With \code{FALSE} choose ticks within the requested limits and keep those limits.}
 
-\item{transform}{Character transformation name.}
+\item{transform}{Transformation name. Use \code{"identity"}, \code{"exp"}, \code{"log"},
+\code{"sqrt"}, \code{"negate"}, \code{"tanh"} (also \code{"z_to_r"}), \code{"atanh"}
+(also \code{"r_to_z"}), \code{"d_to_r"}, \code{"r_to_d"}, \code{"d_to_logor"},
+\code{"logor_to_d"}, \code{"d_to_or"}, \code{"inv_logit"} (also \code{"plogis"})
+or \code{"logit"} (also \code{"qlogis"}).}
 
-\item{q_fn}{Optional quantile function taking a probability vector.}
+\item{q_fn}{Optional quantile function for the continuous component.
+It takes a probability vector and takes precedence over \code{draws}.}
 
 \item{draws}{Optional numeric vector of posterior draws.}
 
@@ -202,7 +209,7 @@ bt_device_state()
 
 \item{coverage}{Target central coverage before half-IQR tail capping.}
 
-\item{tail_iqr}{Positive half-IQR tail multiplier (default \code{4}).}
+\item{tail_iqr}{Positive half-IQR tail multiplier (default \code{4}). Use \code{Inf} to disable capping.}
 
 \item{atom_mask}{Optional logical vector marking structural atom draws in \code{draws}.}
 
@@ -212,7 +219,10 @@ bt_device_state()
 
 \item{poles}{Optional data frame of declared density singularities (\code{x}, \code{side}, \code{kind}).}
 
-\item{max_width_frac, max_excess_mass, tower_ratio, pole_headroom}{Two-regime y-cap thresholds.}
+\item{max_width_frac, max_excess_mass, tower_ratio, pole_headroom}{Limits on the
+fraction of the horizontal range and the area clipped per curve,
+minimum peak-to-cap ratio for a finite peak and multiplier for the
+height away from a declared pole.}
 
 \item{y_cap}{\code{"auto"}, \code{FALSE}, or a positive numeric cap height.}
 
@@ -226,11 +236,20 @@ bt_device_state()
 
 \item{y_floor}{The lower end of the vertical axis. \code{fade_frac} is a share of the height above it.}
 
-\item{kind}{Plot spec kind or palette family.}
+\item{kind}{For a plot use \code{"distribution"}, \code{"band"}, \code{"series"},
+\code{"scatter"}, \code{"models"}, \code{"interval"} or \code{"custom"}. Palette families
+are \code{"categorical"}, \code{"continuous"} and \code{"model"}.}
 
-\item{layers, axes, metadata, id, title, legend, clipping, layout}{Declarative \code{bt_plot_spec} fields.}
+\item{layers, axes, metadata, id, title, legend, clipping, layout}{Plain data
+describing the plot. Supply a list of layers and axes named \code{x}, \code{y}
+and optionally \code{y2}. For layout resolution \code{legend} is a logical
+override. For plot construction it is a list of legend settings.}
 
-\item{...}{Additional arguments passed to methods or theme elements.}
+\item{...}{For \code{combine_plots()}, two or more objects coercible to plots
+of one kind, separately or in a list. Fixed horizontal tick positions
+and labels must agree. For rendering, supply named style options
+such as \code{alpha}, \code{colour}, \code{linetype}, \code{linewidth}, \code{shape},
+\code{fill} and \code{size}. For the theme, additional theme elements.}
 
 \item{spec, x, data}{A \code{bt_plot_spec}, \code{bt_plot_collection}, or coercible object.}
 
@@ -238,9 +257,9 @@ bt_device_state()
 
 \item{x_range}{Default x-window policy: \code{"union"} (default) or \code{"posterior"}.}
 
-\item{labels}{Optional character labels for combined traces.}
+\item{labels}{Optional nonempty character label per plot being combined.}
 
-\item{panels, ids}{List of child panels and optional stable machine-readable IDs.}
+\item{panels, ids}{Nonempty list of panels and optional distinct nonempty IDs.}
 
 \item{base_size, base_family, legend_position}{Theme typography and legend placement.}
 
@@ -265,8 +284,23 @@ bt_device_state()
 \item{plot}{The receiving ggplot.}
 }
 \value{
-Axis definitions, range summaries, declarative \code{bt_plot_spec} or
-\code{bt_plot_collection} records, or rendered \pkg{ggplot2} / base graphics output.
+\code{bt_pretty_axes()} returns \code{ticks}, \code{limits} and \code{labels}.
+\code{bt_transform_support()} returns \code{support} and \code{increasing}.
+\code{bt_transform_poles()} gives \code{x}, \code{side} and \code{kind} on the display scale.
+Range summaries contain \code{limits}, \code{continuous_limits}, \code{quantiles},
+\code{atoms}, \code{support}, \code{requested_coverage} and \code{tail_iqr}.
+\code{bt_resolve_ycap()} reports \code{capped}, \code{cap_height}, \code{reason},
+\code{raw_ymax}, \code{omitted_mass} and \code{affected_groups}. Horizontal clipping
+interpolates at the limits. \code{bt_clip_cue4()} returns visible segments
+with \code{segment_id} and \code{cue} (\code{"solid"} or \code{"dotted"}).
+
+\code{bt_palette()} returns colors and \code{theme_bayestools()} a ggplot2 theme.
+Construction, coercion, layout and combination return \code{bt_plot_spec}
+objects. A \code{bt_plot_collection} is a named list with a title attribute.
+Base drawing returns the rendered specification or list invisibly.
+The ggplot backend returns a plot, an overlay when adding to an existing
+plot, or a collection. \code{bt_device_state()} returns the saved base plot
+state or \code{NULL} when the active device or its coordinates do not match.
 Selecting panels preserves the collection and title for nonempty subsets.
 Adding an overlay returns the updated plot.
 }
@@ -276,4 +310,21 @@ axes (\code{bt_pretty_axes}), calibrated distribution range and two-regime y-cap
 primitives, multi-trace composition (\code{combine_plots}), multi-panel
 collections (\code{bt_plot_collection}), and unified Base R and \pkg{ggplot2}
 renderers with floating enclosing axes (\code{theme_bayestools}).
+}
+\details{
+Without weights, ranges use ordinary sample quantiles of finite draws.
+With weights they use the inverse empirical CDF of draws with positive
+finite weight. Marked atoms are taken out before computing the central
+interval. Each tail is capped separately using its median-to-quartile
+distance. The display then includes declared atoms. A mixture prior
+spans its component windows. When \code{x_range = "posterior"} the posterior
+and all spikes determine the distribution window if a posterior exists.
+}
+\examples{
+bt_pretty_axes(c(0.13, 0.87), support = c(0, 1))
+bt_distribution_range(draws = c(-1, 0, 1, 5), atom_mask = c(FALSE, TRUE, FALSE, FALSE))
+a <- prior("normal", list(0, 1))
+b <- prior("normal", list(0, 2))
+panel <- combine_plots(a, b, labels = c("Unit SD", "Double SD"))
+panel$axes$x$limits
 }

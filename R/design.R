@@ -599,10 +599,11 @@ NULL
 #' @param scale A single logical. If true, divide each continuous predictor by its
 #'   sample standard deviation before forming interactions. Each scaled predictor
 #'   needs a positive finite standard deviation.
-#' @param center A single logical. If true, subtract each continuous predictor's
+#' @param center A single logical or `"columns"`. If true, subtract each continuous predictor's
 #'   training mean before forming interactions. The default centers the predictors
 #'   that are scaled. `"columns"` instead subtracts the training mean of every
-#'   column of the design, also those of factors and interactions, except terms containing
+#'   non-intercept column of the design, including factors and interactions,
+#'   except terms containing
 #'   `linear(s())` or `smooth(s())`. The intercept is then the linear predictor at these means, as in the
 #'   brms package. It needs an intercept in the formula.
 #'   The applied column shifts are stored in `shift`.

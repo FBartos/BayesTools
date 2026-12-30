@@ -217,17 +217,20 @@ bt_format_cell <- function(cells, style = c("canonical", "table")) {
 #' @param term Single character string naming a declared term in `design`.
 #' @param keep_reference Logical; if `TRUE`, retain reference levels with `reference = TRUE`.
 #' @param data Optional grid data frame (defaults to \code{\link{bt_grid}(design, term)}).
-#' @param cells Structured cell metadata data frame with columns `row`, `axis`, `predictor`, `role`, and `level`.
+#' @param cells Structured cell metadata data frame with columns `row`, `axis`, `predictor`, `role`, `level`, `value` and `reference`.
 #' @param style Output label format: `"canonical"` (colon-separated) or `"table"` (comma-separated).
 #' @param text,selector Single character cell selector string.
 #' @param aliases Logical; if `TRUE`, accept backward-compatible legacy trailing-bracket selectors in addition to canonical predictor-attached selectors.
 #'
 #' @returns `bt_term_cells()` and `bt_grid_cells()` return a list containing
 #' canonical `labels`, structured `cells` metadata, `rows`
-#' summaries, and the term contrast `block` or grid `data`.
+#' summaries and the `term`. Term cells include the contrast `block` and a
+#' `reference` flag for each row whose contrast is identically zero.
+#' Such rows are omitted by default. Grid cells include the grid `data`
+#' and `table_labels`.
 #' `bt_format_cell()` returns a character vector of formatted cell labels.
-#' `bt_parse_cell()` returns a parsed representation of attached and legacy
-#' interpretations. `bt_resolve_cell()` returns the matched integer row index
+#' `bt_parse_cell()` returns the input `raw`, predictor-attached `axes` and
+#' a `legacy` interpretation when available. `bt_resolve_cell()` returns the matched integer row index
 #' or signals a classed `BayesTools_cell_error`.
 #' @name bt_cells
 #' @aliases bt_term_cells

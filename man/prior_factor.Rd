@@ -27,7 +27,9 @@ The default leaves the distribution untruncated.}
 
 \item{prior_weights}{Positive finite relative weight. For example,
 \code{\link[=prior_mixture]{prior_mixture()}} normalizes component weights to probabilities.
-The weight does not scale the density.}
+The weight does not scale the density. When comparing an alternative
+and its null, their relative weights set the prior odds of inclusion
+before joint restrictions on the gates.}
 
 \item{contrast}{Factor coding. \code{"meandif"} measures differences from the
 grand mean with unit row norms. \code{"orthonormal"} uses orthonormal columns
@@ -43,10 +45,17 @@ Record how a factor is coded and which prior applies to the coefficients
 of its design columns.
 }
 \details{
+The design fixes the coding. Under declared coding removing the
+intercept leaves the contrasts unchanged. Use \code{"independent"} for
+one coefficient per level. A plain \code{prior("point", list(0))} fixes
+every coefficient of a term to zero without declaring its contrast.
+See \code{\link[=bt_expand_priors]{bt_expand_priors()}} for restrictions on interactions involving
+centered factors.
+
 The centered contrasts (\code{"meandif"} and \code{"orthonormal"}) accept an
 untruncated normal with mean zero, a point at zero, a flat prior
 or a centered multivariate Student prior. For a factor with \code{k} levels,
-the scale of a deviation from the grand mean under the normal prior is
+the SD of a deviation from the unweighted grand mean under the normal prior is
 the supplied SD for \code{"meandif"} and that SD times \eqn{\sqrt{1-1/k}}
 for \code{"orthonormal"}. With independent coding and a free intercept,
 separation of the intercept from all level coefficients depends on

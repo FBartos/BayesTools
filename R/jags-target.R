@@ -145,7 +145,9 @@ NULL
 #' sampling coordinates. The bridge accounts for their normalized prior in
 #' its own independent coordinates. The likelihood never includes the
 #' density of a temporary input node. Partially observed nodes, hidden latent
-#' variables and gated models cannot use this target.
+#' variables and models with gates or scalar mixtures cannot use this
+#' target directly. [bt_bridge()] can use a separate physical replay
+#' graph for a model with gates or mixtures.
 #' Supply a model-specific function to [bt_bridge()] when a
 #' different representation or integration boundary is needed.
 #'

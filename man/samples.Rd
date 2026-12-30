@@ -87,7 +87,7 @@ projection, use its current row order.}
 with replacement after conditioning. The default retains every row
 with positive conditional weight.}
 
-\item{seed}{Optional nonnegative integer seed for resampling.
+\item{seed}{Optional nonnegative integer seed. Supply it only with \code{n}.
 An explicit seed restores the caller's random-number state.
 Without a seed, resampling advances the current stream.}
 
@@ -108,7 +108,8 @@ including \code{bt_empty_event} for a zero-mass event and
 \code{bt_sample_info} returns a data frame with \code{chain},
 \code{iteration}, \code{source} (the original stacked row within the model),
 \code{occurrence} (the row in the projection), \code{model} and
-\code{log_weight}. Indices start at one. Iterations use recorded
+\code{log_weight}. Chain, row, occurrence and model indices start at one.
+Iterations use recorded
 \code{coda} timing when available. Attributes include \code{generation},
 \code{resampled}, \code{log_event_mass} (the joint event probability on
 the log scale) and \code{log_model_mass} (conditional log probabilities

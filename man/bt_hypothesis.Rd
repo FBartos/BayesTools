@@ -98,7 +98,7 @@ mass (\code{atom}), the \code{event} for all draws, the contributing
 \code{log_bf} against the value, \code{prior_density}, \code{posterior_density},
 \code{method} and optional \code{diagnostics} with \code{relative_mcse} and
 \code{warnings}. The log Bayes factor is the natural logarithm of the
-prior density divided by the posterior density. For a value of positive prior probability \code{p}, it returns
+ratio of prior to posterior density. For a value of positive prior probability \code{p}, it returns
 \code{p} and the \code{indicator} of the draws at the value, and the number of
 \code{draws} if \code{p} is simulated. Both have
 \code{event}, \code{groups} and \code{note} as above.}
@@ -120,7 +120,9 @@ conditioning before the table is built.}
 to evidence for the null, respectively. These options can be combined.}
 
 \item{densities, probabilities, methods}{Add columns with the densities at a
-point, the probabilities of the regions, or the methods.}
+point, the probabilities of the regions, or the methods. Reversing
+the Bayes factor leaves the labels, densities and probabilities
+unchanged.}
 
 \item{points, bounds}{Numeric values.}
 
@@ -181,12 +183,35 @@ Use distinct hypotheses on the same quantity and inclusion event.
 A joint region can combine different contrasts of one term with matching
 groups and event masks. Use a fresh source when changing the prior or
 draws because the source caches evaluations by statement.
+Each compared region must have positive prior probability. For a
+single region this includes its complement. Two explicitly compared
+regions may overlap. The score for \code{unconstrained} is one, so
+\verb{x > 0 vs unconstrained} reports the posterior probability of \code{x > 0}
+divided by its prior probability. For a continuous point hypothesis
+the score is posterior density divided by prior density.
 A point of positive prior probability and its negation are compared by their
 probabilities. For three or more hypotheses use disjoint points,
 directions or intervals. Each is compared
-with an equally weighted mixture of the others. The error of a Bayes factor
+with an equally weighted mixture of the others. Its score is divided
+by the arithmetic mean of their scores. The result depends on how
+the other hypotheses divide the parameter space.
+
+The optional \code{prior_prob_alt} and \code{posterior_prob_alt} columns give
+the probability of the alternative under the selected prior and
+posterior. The corresponding \code{prior_prob_null} and \code{posterior_prob_null}
+are missing for \code{"others"}. A continuous point contributes a density
+instead of a probability. The \code{prior_density} and \code{posterior_density}
+columns describe the first continuous point in the comparison. For
+a region compared with \code{"others"} they can therefore describe a point
+among the other hypotheses. With several such points their order
+determines which densities are displayed.
+
+The error of a Bayes factor
 combines the Monte Carlo errors of the regions, including their covariance, with
-those of the densities. If no posterior draw supports one of the hypotheses, the
+those of the densities. A missing density error or an estimated region
+probability of zero can leave \code{BF_error} missing. A finite error of
+at least five percent adds a precision note. If no posterior draw
+supports one of the regions, the
 Bayes factor is zero or infinite, and it is missing if no draw supports either,
 with a note in the table. Invalid statements raise \code{BayesTools_hypothesis_statement}.
 Missing joint priors and inconsistent draws also raise
@@ -216,4 +241,7 @@ source <- bt_hypothesis_source(
 )
 test <- bt_hypothesis("x > 0", source)
 bt_hypothesis_table(test$tests)
+comparison <- bt_hypothesis("x < -1 vs -1 <= x <= 1 vs x > 1", source, pairwise = TRUE)
+as.data.frame(bt_hypothesis_table(comparison$tests, comparison$pairs,
+                                  probabilities = TRUE, methods = TRUE))
 }

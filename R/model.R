@@ -353,10 +353,30 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
 #' @param event Optional group IDs. Conditional results then require the inclusion of at least one of these groups instead of a contributing term. Use the terms that a statement names when a change of units adds others to its contrast.
 #' @param at A point. The result is then the connected part of the support that contains it. By default, a disconnected support is refused.
 #' @param effects Whether the weights are those of the effects of the coefficients, as in [bt_effect_probability()].
-#' @param relation One of the strings =, < and >.
+#' @param relation One of `"="`, `"<"` and `">"`.
 #' @param threshold A finite null value.
 #'
-#' @returns A projection returns values, point-mass membership, event masks, contributing group names and row identities. A law gives branch probabilities and Gaussian moments. Continuous support returns the bounds after removing structural point masses. A test returns log evidence and its underlying quantities.
+#' @returns `bt_project()` returns matrices `values` and `atom` with selected
+#' draws in rows and contrasts in columns, row identities `rows`, and the
+#' contributing groups `contributors`. The selection mask `event` and the
+#' per-contrast inclusion matrix `included` refer to the full fit.
+#' With `conditional = TRUE` all contrasts must use the same event.
+#'
+#' `bt_linear_law()` returns a data frame of component `probability`,
+#' `mean` and `sd`. A point has SD zero. The law requires point or
+#' untruncated normal components and enumerates at most 14 relevant gates.
+#' `bt_continuous_support()` returns the two bounds after removing
+#' structural point masses.
+#'
+#' `bt_test()` returns `log_bf`, `prior`, `posterior`, `rows`, `event`
+#' and `groups`. For equality the log Bayes factor is the natural log
+#' of prior density divided by posterior density, favoring the alternative.
+#' Any point component rules out this density comparison. For a strict
+#' inequality it is the log posterior odds of the specified region minus
+#' its log prior odds. Both probabilities must be strictly between zero
+#' and one. These calculations use fitted coordinates before effect
+#' multipliers. The law and test condition by default, whereas the
+#' projection and support use all models by default.
 #' @rdname bt_project
 #' @order 1
 bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
@@ -428,7 +448,9 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
 #'
 #' @details
 #' Only draws that include a gated coordinate count. A sparse Beta variable is
-#' checked on the logit scale, where it is sampled.
+#' checked on the logit scale when its logit is monitored in
+#' `model$logit_nodes`. Point laws, mixtures and coordinates declared
+#' structurally fixed are skipped.
 #'
 #' @returns A character vector.
 #'

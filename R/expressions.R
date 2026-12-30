@@ -116,7 +116,11 @@ bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
 #'   `factor(k)[dif: 4]`, are written in backticks where `text` contains them.
 #'   `bt_tokens()` does not split `statement` within them.
 #'
-#' @returns An affine coordinate list, a list of operators and terms, or the text with quoted names.
+#' @returns `bt_affine()` returns `weights` and `offset`. It supports
+#' sums, differences, multiplication by a constant and division by a
+#' nonzero constant. `bt_tokens()` returns the operators `op` and the
+#' intervening `terms`. `bt_quote_labels()` returns text with quoted
+#' names. `bt_hypothesis_error()` signals `BayesTools_hypothesis_statement`.
 #'
 #' @examples
 #' bt_tokens("g[a=1] > 0", ">|=")

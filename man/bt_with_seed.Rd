@@ -7,9 +7,10 @@
 bt_with_seed(seed, expr)
 }
 \arguments{
-\item{seed}{one integer, or \code{NULL} to use the random numbers of the session.}
+\item{seed}{one integer, or \code{NULL} to use and advance the session's stream
+without changing the generators or restoring their state.}
 
-\item{expr}{an expression. It always uses the Mersenne-Twister, inversion and rejection
+\item{expr}{an expression. With a seed it uses the Mersenne-Twister, inversion and rejection
 generators, so that a seed gives the same numbers in every session.}
 }
 \value{

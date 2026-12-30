@@ -52,35 +52,50 @@
 #' renderers with floating enclosing axes (`theme_bayestools`).
 #'
 #' @param range Numeric length-two data range.
-#' @param n Target tick count or palette size.
+#' @param n Target tick count of at least two or positive integer palette size.
+#'   The model palette always returns its four named colors.
 #' @param support Numeric length-two mathematical support bounds.
-#' @param include_zero Logical; force zero into the axis range.
-#' @param enclose Logical; if `TRUE` (default), expand ticks to strictly enclose `range`; if `FALSE`, choose nice interior ticks inside `range` while preserving exact limits.
-#' @param transform Character transformation name.
-#' @param q_fn Optional quantile function taking a probability vector.
+#' @param include_zero Expand the requested range to include zero before applying support limits.
+#' @param enclose With `TRUE` use enclosing ticks subject to `support`.
+#'   With `FALSE` choose ticks within the requested limits and keep those limits.
+#' @param transform Transformation name. Use `"identity"`, `"exp"`, `"log"`,
+#'   `"sqrt"`, `"negate"`, `"tanh"` (also `"z_to_r"`), `"atanh"`
+#'   (also `"r_to_z"`), `"d_to_r"`, `"r_to_d"`, `"d_to_logor"`,
+#'   `"logor_to_d"`, `"d_to_or"`, `"inv_logit"` (also `"plogis"`)
+#'   or `"logit"` (also `"qlogis"`).
+#' @param q_fn Optional quantile function for the continuous component.
+#'   It takes a probability vector and takes precedence over `draws`.
 #' @param draws Optional numeric vector of posterior draws.
 #' @param weights Optional nonnegative weights matching `draws`.
 #' @param atoms Optional numeric vector of declared structural point-mass locations.
 #' @param atom_mask Optional logical vector marking structural atom draws in `draws`.
 #' @param coverage Target central coverage before half-IQR tail capping.
-#' @param tail_iqr Positive half-IQR tail multiplier (default `4`).
+#' @param tail_iqr Positive half-IQR tail multiplier (default `4`). Use `Inf` to disable capping.
 #' @param law A `bt_law` object.
 #' @param curves Data frame with numeric columns `x`, `y`, and character `group`.
 #' @param poles Optional data frame of declared density singularities (`x`, `side`, `kind`).
-#' @param max_width_frac,max_excess_mass,tower_ratio,pole_headroom Two-regime y-cap thresholds.
+#' @param max_width_frac,max_excess_mass,tower_ratio,pole_headroom Limits on the
+#'   fraction of the horizontal range and the area clipped per curve,
+#'   minimum peak-to-cap ratio for a finite peak and multiplier for the
+#'   height away from a declared pole.
 #' @param y_cap `"auto"`, `FALSE`, or a positive numeric cap height.
 #' @param x_limits Optional visible horizontal range.
 #' @param central_x Optional named list with the 25% and 75% quantiles of each group. The default computes them from the curves.
 #' @param y_floor The lower end of the vertical axis. `fade_frac` is a share of the height above it.
 #' @param cap_height Numeric clipping height, or `NULL` for no clipping.
 #' @param fade_frac Fraction of cap height rendered dotted near clipped exits.
-#' @param kind Plot spec kind or palette family.
-#' @param layers,axes,metadata,id,title,legend,clipping,layout Declarative `bt_plot_spec` fields.
+#' @param kind For a plot use `"distribution"`, `"band"`, `"series"`,
+#'   `"scatter"`, `"models"`, `"interval"` or `"custom"`. Palette families
+#'   are `"categorical"`, `"continuous"` and `"model"`.
+#' @param layers,axes,metadata,id,title,legend,clipping,layout Plain data
+#'   describing the plot. Supply a list of layers and axes named `x`, `y`
+#'   and optionally `y2`. For layout resolution `legend` is a logical
+#'   override. For plot construction it is a list of legend settings.
 #' @param spec,x,data A `bt_plot_spec`, `bt_plot_collection`, or coercible object.
 #' @param xlim,ylim,ylim2 Optional explicit horizontal, primary vertical, and secondary probability limits.
 #' @param x_range Default x-window policy: `"union"` (default) or `"posterior"`.
-#' @param labels Optional character labels for combined traces.
-#' @param panels,ids List of child panels and optional stable machine-readable IDs.
+#' @param labels Optional nonempty character label per plot being combined.
+#' @param panels,ids Nonempty list of panels and optional distinct nonempty IDs.
 #' @param base_size,base_family,legend_position Theme typography and legend placement.
 #' @param plot_type Graphics backend: `"base"` or `"ggplot"`.
 #' @param add Logical; overlay onto an active device or return ggplot layers.
@@ -89,15 +104,50 @@
 #' @param legend_title,legend_labels,dots_prior Legend and prior-layer style overrides.
 #' @param theme Optional \pkg{ggplot2} theme replacing `theme_bayestools()`.
 #' @param frame Axis frame style: `"floating"` (default), `"box"`, or `"none"`.
-#' @param ... Additional arguments passed to methods or theme elements.
+#' @param ... For `combine_plots()`, two or more objects coercible to plots
+#'   of one kind, separately or in a list. Fixed horizontal tick positions
+#'   and labels must agree. For rendering, supply named style options
+#'   such as `alpha`, `colour`, `linetype`, `linewidth`, `shape`,
+#'   `fill` and `size`. For the theme, additional theme elements.
 #' @param i Panel indices or names in a plot collection.
 #' @param object A BayesTools overlay to add to a plot.
 #' @param plot The receiving ggplot.
 #'
-#' @returns Axis definitions, range summaries, declarative `bt_plot_spec` or
-#' `bt_plot_collection` records, or rendered \pkg{ggplot2} / base graphics output.
+#' @details
+#' Without weights, ranges use ordinary sample quantiles of finite draws.
+#' With weights they use the inverse empirical CDF of draws with positive
+#' finite weight. Marked atoms are taken out before computing the central
+#' interval. Each tail is capped separately using its median-to-quartile
+#' distance. The display then includes declared atoms. A mixture prior
+#' spans its component windows. When `x_range = "posterior"` the posterior
+#' and all spikes determine the distribution window if a posterior exists.
+#'
+#' @returns `bt_pretty_axes()` returns `ticks`, `limits` and `labels`.
+#' `bt_transform_support()` returns `support` and `increasing`.
+#' `bt_transform_poles()` gives `x`, `side` and `kind` on the display scale.
+#' Range summaries contain `limits`, `continuous_limits`, `quantiles`,
+#' `atoms`, `support`, `requested_coverage` and `tail_iqr`.
+#' `bt_resolve_ycap()` reports `capped`, `cap_height`, `reason`,
+#' `raw_ymax`, `omitted_mass` and `affected_groups`. Horizontal clipping
+#' interpolates at the limits. `bt_clip_cue4()` returns visible segments
+#' with `segment_id` and `cue` (`"solid"` or `"dotted"`).
+#'
+#' `bt_palette()` returns colors and `theme_bayestools()` a ggplot2 theme.
+#' Construction, coercion, layout and combination return `bt_plot_spec`
+#' objects. A `bt_plot_collection` is a named list with a title attribute.
+#' Base drawing returns the rendered specification or list invisibly.
+#' The ggplot backend returns a plot, an overlay when adding to an existing
+#' plot, or a collection. `bt_device_state()` returns the saved base plot
+#' state or `NULL` when the active device or its coordinates do not match.
 #' Selecting panels preserves the collection and title for nonempty subsets.
 #' Adding an overlay returns the updated plot.
+#' @examples
+#' bt_pretty_axes(c(0.13, 0.87), support = c(0, 1))
+#' bt_distribution_range(draws = c(-1, 0, 1, 5), atom_mask = c(FALSE, TRUE, FALSE, FALSE))
+#' a <- prior("normal", list(0, 1))
+#' b <- prior("normal", list(0, 2))
+#' panel <- combine_plots(a, b, labels = c("Unit SD", "Double SD"))
+#' panel$axes$x$limits
 #' @name bt_plot_core
 #' @aliases bt_pretty_axes
 #' @rdname bt_plot_core

@@ -662,13 +662,15 @@ NULL
 #'   The default leaves the distribution untruncated.
 #' @param prior_weights Positive finite relative weight. For example,
 #'   [prior_mixture()] normalizes component weights to probabilities.
-#'   The weight does not scale the density.
+#'   The weight does not scale the density. When comparing an alternative
+#'   and its null, their relative weights set the prior odds of inclusion
+#'   before joint restrictions on the gates.
 #'
 #' @details
 #' The scalar distributions take the following parameters in order.
 #' \describe{
-#' \item{\code{normal}}{\code{mean}, \code{sd}.}
-#' \item{\code{t}}{\code{location}, \code{scale}, \code{df}. Also \code{"student-t"}.}
+#' \item{\code{normal}}{\code{mean}, \code{sd}. Also \code{"norm"}.}
+#' \item{\code{t}}{\code{location}, \code{scale}, \code{df}. Also \code{"student"} or \code{"student-t"}.}
 #' \item{\code{laplace}}{\code{location}, \code{scale}. The standard deviation
 #' is the scale times \eqn{\sqrt{2}}. Also \code{"doubleexponential"}.}
 #' \item{\code{cauchy}}{\code{location}, \code{scale}.}
@@ -686,9 +688,10 @@ NULL
 #' \item{\code{beta}}{\code{alpha}, \code{beta}.}
 #' \item{\code{betaprime}}{\code{alpha}, \code{beta}, \code{scale}. The scale
 #' times the odds of a beta variable.}
-#' \item{\code{uniform}}{\code{lower}, \code{upper}. Also accepts \code{a}, \code{b}.}
+#' \item{\code{uniform}}{\code{lower}, \code{upper}. Also accepts \code{a}, \code{b}.
+#' The bounds must increase and have finite width. Also \code{"unif"}.}
 #' \item{\code{exponential}}{\code{rate} or a named \code{scale}. Also \code{"exp"}.}
-#' \item{\code{lognormal}}{\code{meanlog}, \code{sdlog}.}
+#' \item{\code{lognormal}}{\code{meanlog}, \code{sdlog}. Also \code{"lnorm"}.}
 #' }
 #' Scales, shapes, rates and degrees of freedom must be positive. Continuous
 #' truncation must retain at least \code{1e-8} of the original probability.
@@ -840,9 +843,13 @@ NULL
 #' For example, the Gaussian model with a flat intercept and reciprocal
 #' scale prior has an improper posterior for a constant response.
 #' [bt_regression()] checks that the design separates the coefficients
-#' with flat priors. For a factor use `prior_factor("flat", list())`.
+#' with flat priors. If the columns with improper priors are linearly
+#' dependent it signals `BayesTools_improper_posterior`. Passing this
+#' check does not establish posterior propriety. For a factor use `prior_factor("flat", list())`.
 #' For an ordinary scalar parameter, [bt_fit()] supplies a default initial
-#' value of zero for a location and one for a scale or shape.
+#' value of zero for a location and one for a scale or shape. These
+#' are starting values only. A draw from the improper law cannot supply
+#' a starting value.
 #'
 #' [bt_log_density()] evaluates the log kernel. At zero its R result for
 #' scale and gamma shape is `Inf`. Use strictly positive values for these
@@ -932,10 +939,17 @@ NULL
 #'   levels with the first level. `"independent"` uses one column per level.
 #'
 #' @details
+#' The design fixes the coding. Under declared coding removing the
+#' intercept leaves the contrasts unchanged. Use `"independent"` for
+#' one coefficient per level. A plain `prior("point", list(0))` fixes
+#' every coefficient of a term to zero without declaring its contrast.
+#' See [bt_expand_priors()] for restrictions on interactions involving
+#' centered factors.
+#'
 #' The centered contrasts (`"meandif"` and `"orthonormal"`) accept an
 #' untruncated normal with mean zero, a point at zero, a flat prior
 #' or a centered multivariate Student prior. For a factor with `k` levels,
-#' the scale of a deviation from the grand mean under the normal prior is
+#' the SD of a deviation from the unweighted grand mean under the normal prior is
 #' the supplied SD for `"meandif"` and that SD times \eqn{\sqrt{1-1/k}}
 #' for `"orthonormal"`. With independent coding and a free intercept,
 #' separation of the intercept from all level coefficients depends on
@@ -1072,6 +1086,8 @@ NULL
 #' [bt_mixture()] laws support simulation, probabilities and quantiles.
 #' For a mixture with a point component select a component before requesting
 #' a log density. `bt_law_jags()` takes a single law.
+#' An improper law has a log kernel and a JAGS statement but no CDF,
+#' quantiles or random draws. See [prior_jeffreys()] for its support.
 #'
 #' The JAGS statement uses precision for normal, t, Cauchy and lognormal
 #' laws. An inverse gamma uses a gamma auxiliary node prefixed with
@@ -1726,11 +1742,14 @@ NULL
 #'
 #' Resolve named model coordinates to their JAGS stochastic sources.
 #' An inverse gamma uses a reciprocal variable, an inverse chi a precision,
-#' and a transformed correlation the corresponding link scale.
+#' a beta prime uses a scaled F variable and a transformed correlation
+#' uses the corresponding link scale. Monitored sparse beta logits are
+#' initialized by taking the log odds of the supplied probability.
 #'
 #' @param model A model declared with `bt_model` or `bt_regression`.
 #' @param values Named numeric vector of values in the physical parameter units,
-#'   strictly inside the support. Use independent scalar IDs.
+#'   strictly inside the support. Use independent scalar IDs. Aliases,
+#'   joint priors and moment or inverse moment laws cannot be set this way.
 #' @param branch Specify `"alternative"` or `"null"` for a gated
 #'   direct scalar coordinate. This initializes the corresponding slab only.
 #'
