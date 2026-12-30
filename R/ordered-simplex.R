@@ -98,7 +98,9 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/ordered-contrast.wl` and `tests/testthat/test-maths-t9.R`.
+#' `maths/checks/ordered-contrast.wl` checks the stick Jacobian and projected
+#' moment. `tests/testthat/test-maths-t9.R` checks the projection laws
+#' through specialized product integrals that bypass this helper.
 #'
 #' @param c_vec,alpha Increment weights and matching concentrations.
 #' @param n_gl Rule order for two values.
