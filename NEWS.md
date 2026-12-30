@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9012
+# BayesTools 1.0.0.9013
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
@@ -28,6 +28,7 @@
 - Test point, interval and logical hypotheses about contrasts of the parameters of a fitted model with `bt_hypothesis()` and `bt_hypothesis_table()`.
 - Quote printed parameter names such as `factor(k)[dif: 4]` in a hypothesis with `bt_quote_labels()`.
 - Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `prior_R2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
+- Give terms their own share of the fixed effect and random-effect blocks their own weights with `prior_R2(share = list(x = prior("beta", list(2, 1))), weights = c(g = 2, h = 1))`.
 - Let the included terms of a `prior_R2()` budget divide the whole R-squared with `gate_action = "redistribute"`, as in a model without the excluded terms.
 - Use penalized splines `s(x)` of mgcv in formulas, as a linear and a smooth term, in `bt_design()`. Both divide the share of one term of a `prior_R2()` budget.
 - Center the columns of a design, as brms does, with `bt_design(center = "columns")`.
