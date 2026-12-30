@@ -5,20 +5,9 @@
 #include <cmath>
 #include <stdexcept>
 
-// Normal mixtures for the errors of latent arrival times, as in
-// Fruehwirth-Schnatter, Fruehwirth, Held and Rue (2009). A count nu with the
-// log mean x has the last of nu arrivals at t in (0, 1), and the next one after
-// it. The error -log(t) - x has the log-gamma density
-//   exp(-nu e - exp(-e)) / Gamma(nu)
-// and that of the next arrival the same density with nu = 1. The mixtures are
-// fitted to the errors at the values of x that struct Counts allows. There,
-// they change the expected score of a row by less than 3e-4 of its SD, so that
-// a posterior from n equal rows shifts by less than 3e-4 sqrt(n) SDs.
-// Up to nu = 19 a table has the weights, means and SDs of the components in
-// units of the mean and SD of e, and its first entry belongs to the next
-// arrival. From nu = 20 the log weights, means and log SDs are polynomials in
-// sqrt(20/nu). The generator is research/log-gamma-mixtures/fit.R in the
-// BayesToolsVerse repository.
+// Normal mixtures for the last arrival time and the following gap.
+// Table zero describes the gap, also used alone when the count is zero.
+// The generator is research/log-gamma-mixtures/fit.R in BayesToolsVerse.
 namespace bt {
 namespace log_gamma {
 
@@ -135,7 +124,7 @@ struct Mixture {
   int size = 0;
   double constant[kMost], mean[kMost], precision[kMost];
 
-  // The error of the last of 'nu' arrivals, or for nu = 0 of the next one
+  // Select the gap for nu = 0 and the time of arrival nu otherwise.
   // See bt::log_gamma::Mixture::draw().
   explicit Mixture(double nu) {
     if (!(nu >= 0. && nu == std::floor(nu))) throw std::domain_error("Invalid shape of a log-gamma law.");
@@ -183,7 +172,8 @@ struct Mixture {
   //' @section Model and estimand of the conditional mixture label:
   //' Before conditioning on the count, the scaled waiting time
   //' \eqn{G=\lambda T} has law \eqn{\Gamma(a,1)} with shape \eqn{a}
-  //' equal to the artificial count for the last arrival or one for the gap.
+  //' equal to the positive artificial count for the last arrival or one
+  //' for the gap to the next arrival.
   //' For the error \eqn{e=-\log G}, approximate its density by
   //' \eqn{\sum_j p_j N(e;\mu_j,s_j^2)}. Draw the component given \eqn{e}.
   //'
@@ -209,8 +199,8 @@ struct Mixture {
   //'
   //' @section What must not change:
   //' Keep the gap table distinct from the shape-one last arrival table.
-  //' The fitted tables target small expected score error over the selected
-  //' means. The grid checks do not guarantee a posterior error bound.
+  //' The zero-count score grid starts at mean \eqn{10^{-5}}. These checks
+  //' establish neither a uniform score bound nor a posterior error bound.
   //'
   //' @section Decisions:
   //' None recorded
@@ -222,7 +212,6 @@ struct Mixture {
   //' @param e Observed error on the negative log scale.
   //' @param rng Random generator.
   //' @return Zero-based component index.
-  //' @name bt::log_gamma::Mixture::draw
   //' @noRd
   template<class RNG>
   int draw(double e, RNG& rng) const {
