@@ -82,9 +82,8 @@
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Effective support and declared density poles
 #'
 #' Supplies prior metadata to print methods, scalar plots and `bt_transform_poles()`.
@@ -99,19 +98,21 @@
 #'    limits for `support`. For mixtures take the hull of the corresponding
 #'    bounds. This can enclose gaps. Correlations use the ambient interval
 #'    \eqn{[-1,1]} as the natural reference.
-#' 2. For inward distance \eqn{d}, `.bt_law_poles()` uses the endpoint
-#'    order of `.conv_end_asymp()`. If \eqn{f\sim C d^{a-1}} with
-#'    \eqn{C>0}, divergence is equivalent to \eqn{a<1}. This gives the
-#'    lower Gamma shape, lower Beta and beta-prime first shape, and
-#'    upper Beta second shape at the respective natural boundaries.
+#'    The absolute bound tolerance \eqn{10^{-12}} can hide truncation
+#'    in the flag and label even when substantial mass is removed.
+#'    A Student law with df approximately equal to one is labeled Cauchy.
+#' 2. At inward distance \eqn{d}, a density \eqn{C d^{a-1}} with
+#'    \eqn{C>0} diverges for \eqn{a<1}. `.conv_end_asymp()` supplies the
+#'    Gamma and Beta endpoint shapes. `.bt_law_poles()` tests beta prime
+#'    separately at zero using its first shape.
 #' 3. Positive mixture terms cannot cancel a pole. Collect distinct
 #'    location-side pairs. A horseshoe has a two-sided pole at zero
 #'    since a normal scale mixture there integrates a term proportional
 #'    to \eqn{1/\lambda} near zero against a positive local scale density.
 #'
 #' @section What must not change:
-#' These are declared poles. An empty table need not certify boundedness,
-#' especially for mapped correlations. A truncation can remove a pole.
+#' Truncation can remove a pole. Mapped correlations always report an
+#' empty table, even when a Fisher-mapped Cauchy diverges at both ends.
 #'
 #' @section Decisions:
 #' None recorded
@@ -123,10 +124,7 @@
 #' @param digits Label precision.
 #' @param show_contrast Include contrast in the label.
 #' @return Support, pole, family and display metadata.
-#' @name bt_law_info
 #' @noRd
-NULL
-
 bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
   if (!inherits(law, "bt_law")) {
     .law_error("Supply a prior law created by prior(), prior_factor(), prior_ordered(), prior_regularized(), or bt_mixture().")
@@ -492,9 +490,8 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' One-sided poles after a monotone transformation
 #'
 #' Determines where the prior display needs special endpoint handling.
@@ -508,8 +505,7 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
 #' 1. A finite nonzero derivative preserves a pole. Reverse its side for
 #'    decreasing maps. For square root at zero, \eqn{x=y^2} gives
 #'    \deqn{2y f(y^2)\sim 2C y^{2a-1}\quad\text{if}\quad f(x)\sim Cx^{a-1}.}
-#'    Thus the threshold is \eqn{a<1/2}. The `still_pole` switch tests
-#'    Gamma and Beta shapes.
+#'    Thus Gamma, Beta and beta prime retain a pole for \eqn{a<1/2}.
 #' 2. At an infinite source endpoint `.bt_component_open_limit()` uses
 #'    `exp_rate` \eqn{c} of the inverse Jacobian from `bt_transform_support()`.
 #'    This is one for exp at the lower end and logistic at either end,
@@ -527,8 +523,9 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
 #'    tail is classified as zero. Unclassified cases remain unknown.
 #'
 #' @section What must not change:
-#' Use the transformed density, including the Jacobian. The current open
-#' limit cases omit beta prime. Atoms retain their mass without a pole.
+#' Atoms retain their mass. The classifier misses beta-prime poles at
+#' zero under square root and at one for an unbounded upper tail under
+#' logistic, tanh or `d_to_r` (the last when \eqn{\nu=\beta<2}).
 #'
 #' @section Decisions:
 #' None recorded
@@ -539,10 +536,7 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
 #' @param law Scalar prior.
 #' @param transform Display map.
 #' @return Declared transformed poles with approach sides.
-#' @name bt_transform_poles
 #' @noRd
-NULL
-
 bt_transform_poles <- function(law, transform = "identity") {
   if (!inherits(law, "bt_law")) .law_error("Supply a bt_law object.")
   if (is.null(transform) || identical(tolower(as.character(transform)[1L]), "identity")) {
@@ -581,9 +575,8 @@ bt_transform_poles <- function(law, transform = "identity") {
   any_inf
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Continuous and atomic parts of a prior curve
 #'
 #' Constructs density and spike data for scalar prior plots.
@@ -597,10 +590,14 @@ bt_transform_poles <- function(law, transform = "identity") {
 #' 1. Resolve `bt_components()` and separate points. Sum `spike_m` at
 #'    coincident locations before and after mapping. The mass at \eqn{y}
 #'    is \eqn{\sum_{j\in A}\pi_j 1[g(m_j)=y]}.
+#'    Automatic limits can fail for a single transformed point even
+#'    when explicit display limits give the correct mass.
 #' 2. On the displayed `grid` use `.bt_transform_inv()` for `x_eval`
 #'    and `jac_eval`. Exponentiate `bt_log_density()` for each component.
 #'    \deqn{f_Y(y)=|(g^{-1})'(y)|\sum_{j\in C}\pi_j f_j(g^{-1}(y)).}
 #'    Its full integral is `expected_mass` \eqn{=\sum_{j\in C}\pi_j}.
+#'    On a logit axis, rounding \eqn{p=1/(1+e^{-y})} to one makes
+#'    \eqn{p(1-p)} zero, so the grid drops valid upper-tail ordinates.
 #' 3. `grid_mass` sums \eqn{(y_i+y_{i+1})\Delta x_i/2} over the finite
 #'    plotted ordinates and abscissae. This measures only the grid area.
 #'
