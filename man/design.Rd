@@ -13,6 +13,8 @@
 \alias{contr.orthonormal}
 \alias{contr.meandif}
 \alias{contr.independent}
+\alias{contr.cumulative}
+\alias{contr.monotonic}
 \title{Build and reuse a fixed-effect design}
 \description{
 Resolve the coding of a formula on training data. Reuse its predictor
@@ -48,6 +50,10 @@ contr.orthonormal(n, contrasts = TRUE)
 contr.meandif(n, contrasts = TRUE)
 
 contr.independent(n, contrasts = TRUE)
+
+contr.cumulative(n, contrasts = TRUE)
+
+contr.monotonic(n, contrasts = TRUE)
 }
 \arguments{
 \item{weights}{Optional nonnegative frequencies used for training means
@@ -100,8 +106,8 @@ A predictor-free design needs only the requested number of rows.}
 \code{"x:g"} or \code{"intercept"}.}
 \item{terms, known}{Term labels as a user wrote them, and the labels to match.}
 \item{id}{Character vector of encoded term or coefficient identifiers.}
-\item{n}{A level count (at least one for \code{contr.independent}, at least
-two for \code{contr.orthonormal} and \code{contr.meandif}), or a vector of
+\item{n}{A level count (at least one for \code{contr.independent} and
+\code{contr.monotonic}, at least two for the others), or a vector of
 factor levels.}
 \item{contrasts}{Logical. When \code{FALSE}, return the identity indicator matrix.}
 }
@@ -208,6 +214,12 @@ levels, or the mean, SD and range, of the data columns that calls read. The \cod
 records the parser. The \code{term_contrast} list identifies the effective
 basis for each categorical axis of each term. R-coded designs retain
 \code{raw_column_names} and the promoted indicator axes in \code{promoted}.
+
+The \code{contr} functions return contrast matrices with one row per level.
+\code{contr.cumulative()} has one column for each step between neighboring
+levels, the coding \code{"cumulative"}, so that the first level is zero.
+\code{contr.monotonic()} has a column for the first level too, the coding
+\code{"cumulative_levels"}.
 
 \code{bt_design_at()} returns a numeric matrix in the same column order.
 \code{bt_grid()} returns a predictor data frame varying the selected
