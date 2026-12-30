@@ -117,12 +117,67 @@
   .design_codes(seq_len(k), type)
 }
 
+#' @rdname contr.BayesTools
+#' @order 2
 contr.meandif <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "meandif")
+#' Contrast matrices for factor effects
+#'
+#' Construct the coding of one categorical predictor for [bt_design()].
+#'
+#' @param n A level count or a vector of levels. Supply at least two levels
+#'   except for `contr.independent()` and `contr.monotonic()`, which allow one.
+#' @param contrasts Return the requested coding. With `FALSE` return the
+#'   identity matrix.
+#'
+#' @details
+#' `contr.orthonormal()` normalizes the Helmert basis. Each column sums
+#' to zero and has unit length. Under a spherical coefficient prior any
+#' orthonormal basis of this centered space gives the same exchangeable
+#' law for the level deviations \insertCite{rouder2012default}{BayesTools}.
+#'
+#' `contr.meandif()` divides these columns by \eqn{\sqrt{1-1/k}} for `k`
+#' levels. Each row then has unit length. Under a spherical prior each
+#' deviation from the unweighted grand mean has the same marginal law as
+#' one coded coefficient, regardless of the number of levels.
+#'
+#' `contr.independent()` uses one indicator per level.
+#' `contr.cumulative()` sums increments from a first level fixed at zero.
+#' `contr.monotonic()` includes a first increment for that level too.
+#' These last two matrices implement `"cumulative"` and `"cumulative_levels"`
+#' respectively. The last row sums all increments in either coding.
+#'
+#' @returns An unnamed numeric matrix with one row per level. The centered
+#' and cumulative contrasts have `k - 1` columns. Independent and
+#' cumulative-levels coding and the identity matrix have `k` columns.
+#' @references
+#' \insertAllCited{}
+#' @seealso [prior_factor()], [prior_ordered()]
+#' @examples
+#' contr.orthonormal(c(1, 2))
+#' contr.orthonormal(c(1, 2, 3))
+#' contr.meandif(c(1, 2))
+#' contr.meandif(c(1, 2, 3))
+#' contr.independent(c(1, 2))
+#' contr.independent(c(1, 2, 3))
+#' contr.cumulative(c("low", "mid", "high"))
+#' contr.monotonic(c("low", "mid", "high"))
+#' @name contr.BayesTools
+#' @aliases contr.orthonormal
+#' @rdname contr.BayesTools
+#' @order 1
 contr.orthonormal <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "orthonormal")
+#' @rdname contr.BayesTools
+#' @order 3
 contr.independent <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "independent")
+#' @rdname contr.BayesTools
+#' @order 4
 contr.cumulative <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "cumulative")
+#' @rdname contr.BayesTools
+#' @order 5
 contr.monotonic <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "cumulative_levels")
 
+#' @rdname design
+#' @order 10
 bt_term_id <- function(term, prefix = NULL) {
   if (!is.character(term) || anyNA(term)) {
     .design_stop("Supply character term names.")
@@ -135,6 +190,8 @@ bt_term_id <- function(term, prefix = NULL) {
   paste0(prefix, "_", encoded)
 }
 
+#' @rdname design
+#' @order 11
 bt_term_label <- function(id) {
   if (!is.character(id) || anyNA(id)) {
     .design_stop("Supply character term identifiers.")
@@ -312,6 +369,220 @@ bt_term_label <- function(id) {
   })
 }
 
+#' Build and reuse a fixed-effect design
+#'
+#' Resolve the coding of a formula on training data. Reuse its predictor
+#' levels, contrasts, scaling and column order to evaluate new rows or
+#' express fitted coefficients in the original predictor units.
+#'
+#' @param weights Optional finite nonnegative frequencies with positive sum for training means
+#'   and SDs. The variance divisor is the sum of frequencies minus one.
+#'   A weighted SD needs a sum above one. These weights do not change the likelihood or drop factor levels.
+#' @param average Distinct factor names. Average the basis equally over all
+#'   combinations of their recorded levels, including unused levels.
+#'   Keep all input columns in `newdata` even for averaged factors.
+#' @param formula A one-sided formula with an optional intercept, predictors
+#'   and interactions. For example, `~ x * g` includes both main effects
+#'   and their interaction. A predictor is a data column or a function of data
+#'   columns such as `log(x)` or `poly(x, 2)`, see Details.
+#' @param data A training data frame with at least one row. Continuous
+#'   predictors must be finite numeric or integer vectors. Factors and characters are categorical.
+#'   The treatment of logical predictors depends on the parsing options. Supply complete predictor values.
+#'   `bt_formula_axes()` reads only the formula without data.
+#' @param prefix A coefficient name prefix starting with a letter. Names can
+#'   contain letters, digits, underscores and periods. The predictor name
+#'   `intercept` and the interaction separator `__xXx__` are reserved.
+#' @param formula_parsing Use `"declared"` for the same factor basis
+#'   across terms or `"R"` for the indicator and contrast columns of
+#'   \code{\link[stats]{model.matrix}}.
+#' @param term_contrasts Optional named character vector of overrides for
+#'   individual R-coded terms. An independent term codes every categorical
+#'   axis with indicators.
+#' @param random Logical. With R parsing a random-coefficient design keeps
+#'   one TRUE column per logical predictor even without an intercept,
+#'   unless `logical_factors` converts it to a factor. Random designs
+#'   cannot use `center = "columns"` or a penalized `smooth()` term.
+#' @param scale A single logical. If true, divide each continuous predictor by its
+#'   sample standard deviation before forming interactions. Each scaled predictor
+#'   needs a positive finite standard deviation.
+#' @param center A single logical. If true, subtract each continuous predictor's
+#'   training mean before forming interactions. The default centers the predictors
+#'   that are scaled. `"columns"` instead subtracts the training mean of every
+#'   column of the design, also those of factors and interactions, except terms containing
+#'   `linear(s())` or `smooth(s())`. The intercept is then the linear predictor at these means, as in the
+#'   brms package. It needs an intercept in the formula.
+#'   The applied column shifts are stored in `shift`.
+#' @param logical_factors A single logical. If true, code logical predictors as
+#'   factors in every design. By default, they enter fixed designs with
+#'   `formula_parsing = "R"` and scaling as zero and one.
+#' @param columns Names of the data columns, if known. A call that reads
+#'   another name is refused.
+#' @param contrast A single coding for all categorical predictors or a character
+#'   vector naming one coding per categorical predictor. Choices are
+#'   `"meandif"`, `"orthonormal"`, `"treatment"` and
+#'   `"independent"`, or ordered `"cumulative"` and
+#'   `"cumulative_levels"`. See \code{\link{prior_ordered}}.
+#' @param design A design record returned by `bt_design()`.
+#' @param newdata A data frame with the data columns in `design$inputs`. Extra
+#'   columns are ignored. Categorical labels must belong to the recorded levels.
+#'   A predictor-free design needs only the requested number of rows.
+#' @param term A term label from `design$terms`, such as `"g"`,
+#'   `"x:g"` or `"intercept"`.
+#' @param terms,known Term labels as a user wrote them, and the labels to match.
+#' @param id Character vector of encoded term or coefficient identifiers.
+#' @details
+#' A penalized spline `s(x)` with one penalty from \pkg{mgcv}, with optional
+#' constants `k`, `bs` and `m`, stands for two terms.
+#' `linear(s(x))` is the part of the spline without a penalty, by default a
+#' straight line, and `smooth(s(x))` the deviation from it, whose columns are
+#' orthogonal to the straight line over the observations in `data` with their `weights`. With
+#' `formula_parsing = "R"`, they are those of \pkg{mgcv} and \pkg{brms}, which can leave
+#' a substantial linear component in the penalized columns. The columns are
+#' scaled so that the penalty is the sum of the squared coefficients. A sample of
+#' normal coefficients with one standard deviation,
+#' `prior_regularized("ridge", scale)`, is thus the prior of the smooth
+#' as a mixed model. Its columns are not standardized. A formula can also have one of the parts, as
+#' `x + smooth(s(x))`. `bt_expand_smooths()` writes both parts of
+#' additive `s()` terms on the right side of the formula.
+#'
+#' With `formula_parsing = "declared"` the design uses declared contrasts throughout. Omitting an intercept or a
+#' main effect leaves the coding of a factor unchanged. With treatment coding
+#' this fixes a coefficient of the reference level at zero. For example,
+#' `~ f + f:x` has no slope of `x` for the first level of `f`.
+#' `bt_reference_zero()` lists these coefficients. The mean-difference
+#' coding divides an orthonormal Helmert basis by \eqn{\sqrt{1-1/k}} for
+#' \eqn{k} levels, giving unit row norms. The first and second levels of a
+#' binary factor have codes \eqn{-1} and \eqn{1}. Treatment coding uses the
+#' first level as the reference. Independent coding uses one indicator per
+#' level. Cumulative-levels coding
+#' also permits a single level. All other codings require at least two levels.
+#' See [contr.meandif()] for the full contrast matrices. The design keeps
+#' declared factor levels, including unused levels, and uses the order of
+#' `factor()` for character and logical predictors.
+#'
+#' A predictor can be a call to the arithmetic and comparison operators,
+#' `round()`, `floor()`, `ceiling()`, `I()`, `log()`, `log2()`,
+#' `log10()`, `log1p()`, `exp()`, `expm1()`,
+#' `sqrt()`, `abs()`, `sign()`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`,
+#' `atan()`, `sinh()`, `cosh()`, `tanh()`, `plogis()`, `qlogis()`, `pnorm()`,
+#' `qnorm()`, `pmin()`, `pmax()`, `ifelse()`,
+#' `cut()` with break points, `factor()`, `as.factor()`,
+#' `scale()`, `poly()`, and `ns()` and `bs()` of the
+#' \pkg{splines} package. The calls read data columns, constants and,
+#' unless the data have a column of this name, `pi`, `T` and `F`. They do not read
+#' variables of the calling environment. As in \code{\link[stats]{lm}}, use
+#' `I(x^2)` for a power, because `x^2` equals `x` in a formula.
+#' Use `c()` or `seq()` with constants to specify breaks, levels or
+#' knots. Use `poly()`, `ns()` and `bs()` as predictors in their own right.
+#' Compute other functions in the data before building the design.
+#'
+#' Each distinct call is a predictor of its own. It is evaluated on the
+#' original values, and its result is then centered and scaled like a data
+#' column. All quantities that depend on more than one row keep their training
+#' values for new data: the types and levels of the columns, the coefficients of `poly()`, the knots of `ns()` and `bs()`, the center and scale
+#' of `scale()`, the levels of `factor()` and the values of
+#' `mean()`, `median()`, `sd()`, `min()`, `max()` and
+#' `quantile()`. A call without a finite value in any row is refused.
+#'
+#' `poly(x, k)` is one term with `k` coefficients, which share a prior
+#' declaration and a gate. The `center` and `scale` options apply to each column. So are
+#' the splines `ns(x, k)` and `bs(x, k)`, without the prefix
+#' `splines::`. Basis construction ignores `weights`, as in \code{\link[stats]{lm}}. With an
+#' intercept, the columns of `poly(x, 2)` span those of `x + I(x^2)`, but do not
+#' depend on the origin of `x`. `I((x - mean(x))^2)` is a centered
+#' square.
+#'
+#' Offsets, response terms and random effects are not part of a design. The
+#' formula expression is retained without its calling environment. Prediction
+#' uses the resolved columns, so changes to the original data or global
+#' contrast settings cannot affect the result.
+#'
+#' With `formula_parsing = "R"`, the first factor in an intercept-free
+#' formula uses indicators. Omitted lower-order terms can require the same
+#' axis to use several bases in one formula. For example, `~ g + g:x`
+#' uses contrasts for `g` and one slope per level for `g:x`.
+#' The training matrix is checked against R's term assignments. Subsequent
+#' rows use the frozen column map. Standardized logical predictors in
+#' fixed formulas use numeric zero and one. Convert unstandardized logical
+#' predictors to factors when R would expand them to indicators.
+#'
+#' The coefficient map expands each standardized product algebraically,
+#' independently of the rank of the training matrix. For example, centering a
+#' slope shifts the intercept, and centering a numeric predictor crossed with
+#' a factor shifts the factor coefficients. A complete set of independent
+#' level indicators can absorb a missing common shift. Otherwise, when a
+#' centered slope induces a constant in a model without a fitted intercept,
+#' the last row of `bt_basis()` represents that derived intercept. Append
+#' a column of ones to the original-unit design to evaluate those coefficients.
+#' Unresolved shifts into other missing terms, such as a factor main effect
+#' in `~ x:g`, raise a `BayesTools_design_basis_unavailable` error.
+#' Prediction on the fitted basis remains available. The map does not multiply coefficients by
+#' any model-specific scale.
+#'
+#' @returns `bt_design()` returns a locked `bt_design` record. Its
+#' `matrix` has one row per training row and one column per coefficient.
+#' The character vectors `ids` and `terms` identify each column and
+#' its term. Multiple columns of a term receive one-based suffixes such as
+#' `mu_g[1]`. Interaction IDs use `__xXx__` between predictor names.
+#' The record also stores the `formula`, `prefix`, `variables`,
+#' `levels`, `contrast` names, `contrasts` matrices, training
+#' `means` and `sds`, applied `center` and `scale`, and
+#' the integer coordinate layout `columns`. The columns of each numeric
+#' predictor in `numeric` name the elements of `means`, `sds`,
+#' `center` and `scale`. `sources` lists the data columns that
+#' each term comes from, `inputs` those of the whole design, and
+#' `transforms` the predictors that are calls. `references` has the
+#' levels, or the mean, SD and range, of the data columns that calls read. The `coding` field
+#' records the parser. The `term_contrast` list identifies the effective
+#' basis for each categorical axis of each term. R-coded designs retain
+#' `raw_column_names` and the promoted indicator axes in `promoted`.
+#'
+#' `bt_design_at()` returns a numeric matrix in the same column order.
+#' `bt_grid()` returns a predictor data frame varying the selected
+#' factors over their levels and selected continuous predictors over their
+#' training mean and one standard deviation either side. Other predictors
+#' take their first level or training mean. It varies the data columns of a
+#' predictor that is a call, within the range of the training data.
+#' For categorical calls on numeric inputs it uses observed examples of
+#' the resulting levels. A numeric grid requires distinct
+#' finite settings.
+#'
+#' `bt_formula_axes()` returns a list with one element per predictor of
+#' the formula, with its data columns `sources`, whether it is
+#' `categorical`, and its number of numeric `columns` or levels. The
+#' latter two are missing without data. `bt_match_terms()` returns the
+#' labels in `known` that name the same term up to spaces and the order of
+#' an interaction, and other labels unchanged.
+#'
+#' `bt_reference_zero()` returns a data frame with `term`, `factor`,
+#' `reference` and `omitted` for treatment references missing a lower-order
+#' term. It has no rows under R parsing. `bt_expand_smooths()` returns a
+#' formula. `bt_term_id()` replaces colons by `__xXx__` and optionally
+#' prepends the prefix and an underscore. `bt_term_label()` reverses the
+#' separator substitution and keeps any prefix and index.
+#'
+#' `bt_basis()` returns a numeric matrix with output coefficient
+#' IDs on the rows and fitted IDs on the columns. For a fitted coefficient
+#' column vector `b`, the original-unit vector is
+#' `bt_basis(design) %*% b`.
+#'
+#' `bt_original_design()` takes a design and its training
+#' `data` and returns a list with the unscaled `design` and the
+#' `basis` to its coefficients. It adds the intercept and the lower-order terms
+#' that a formula such as `~ x:z` omits but the centering of its predictors
+#' induces, where `bt_basis()` has no result or an additional row. The fitted
+#' model keeps its coefficients. Data that do not reproduce the design are refused.
+#'
+#' @examples
+#' d <- data.frame(x = c(1, 3, 5, 7), g = factor(c("a", "b", "b", "a")))
+#' design <- bt_design(~ x * g, d)
+#' bt_design_at(design, bt_grid(design, "g"))
+#' raw <- bt_design(~ x * g, d, scale = FALSE)
+#' curve <- bt_design(~ poly(x, 2) + log(x), d)
+#' bt_design_at(curve, data.frame(x = 4))
+#' all.equal(raw$matrix %*% bt_basis(design), design$matrix)
+#' @rdname design
+#' @order 1
 bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",
                       formula_parsing = "declared", term_contrasts = NULL, random = FALSE, weights = NULL,
                       center = scale, logical_factors = FALSE) {
@@ -427,6 +698,8 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   bt_record("bt_design", fields)
 }
 
+#' @rdname design
+#' @order 2
 bt_design_at <- function(design, newdata, average = character()) {
 
   .design_check(design)
@@ -438,6 +711,8 @@ bt_design_at <- function(design, newdata, average = character()) {
   .design_matrix(design, newdata, average)
 }
 
+#' @rdname design
+#' @order 3
 bt_grid <- function(design, term) {
 
   .design_check(design)
@@ -502,6 +777,8 @@ bt_grid <- function(design, term) {
   candidates[[1L]]
 }
 
+#' @rdname design
+#' @order 4
 bt_basis <- function(design) {
 
   .design_check(design)
@@ -559,6 +836,8 @@ bt_basis <- function(design) {
 
 # The declared coding keeps the contrasts of a term when a lower-order term is
 # omitted, which fixes a coefficient of the reference level at zero.
+#' @rdname design
+#' @order 6
 bt_reference_zero <- function(design) {
 
   .design_check(design)
@@ -583,6 +862,8 @@ bt_reference_zero <- function(design) {
 # Centering an interaction shifts the coefficients of its lower-order terms.
 # The design in original units has columns for those that the formula omits, so
 # that the map keeps the linear predictor. The fitted model is unchanged.
+#' @rdname design
+#' @order 5
 bt_original_design <- function(design, data) {
 
   .design_check(design)

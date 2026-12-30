@@ -12,6 +12,8 @@
 .transform_smooths <- c("linear", "smooth")
 
 # The formula with both parts of every s()
+#' @rdname design
+#' @order 8
 bt_expand_smooths <- function(formula) {
   if (!inherits(formula, "formula")) .design_stop("Supply a formula.")
   part <- function(name, node) as.call(list(as.name(name), node))

@@ -236,6 +236,8 @@
 
 # The predictors of a formula as calls or data columns. Without data, only the
 # data columns that each of them needs.
+#' @rdname design
+#' @order 7
 bt_formula_axes <- function(formula, data = NULL, columns = names(data)) {
   if (!is.null(data)) .design_data(data)
   spec <- .design_terms(formula, data, columns)
@@ -254,6 +256,8 @@ bt_formula_axes <- function(formula, data = NULL, columns = names(data)) {
 # The names in 'known' of terms that a user wrote with another order of the
 # variables or other spaces, also with the suffix of a coefficient, as in
 # poly(x,2)1. Terms without a match keep their names.
+#' @rdname design
+#' @order 9
 bt_match_terms <- function(terms, known) {
   if (!is.character(terms) || !is.character(known) || anyNA(c(terms, known))) .design_stop("Supply character term names.")
   # as in the labels of terms(), which have no 2L and no outer parentheses
