@@ -76,7 +76,8 @@ turns any of these criteria off.}
 
 \item{max_time}{List with \code{time} and \code{unit} (\code{"secs"},
 \code{"mins"}, \code{"hours"}, \code{"days"}, \code{"weeks"} or \code{"years"}),
-or \code{NULL} for no limit. The limit is checked before each further run of JAGS.}
+or \code{NULL} for no limit. This limits retries and extensions. An ongoing run
+can exceed the limit and the sampling run after warm-up still takes place.}
 
 \item{sample_extend}{Draws per chain that an extension adds, or \code{"auto"} to
 choose the number from the statistics that failed.}
@@ -86,7 +87,8 @@ choose the number from the statistics that failed.}
 \item{max_extend}{Maximum number of extensions.}
 
 \item{burnin_max_Rhat}{Maximum R-hat at the end of the warm-up. \code{"auto"}
-depends on the number of chains. With \code{NULL}, the warm-up is not checked.}
+uses \code{1.7 + 0.9 / chains}. Screening requires multiple chains
+and at least four burn-in draws per chain. \code{NULL} disables it.}
 
 \item{burnin_extend, burnin_max_extend}{Draws per extension of the warm-up and
 the maximum number of these extensions.}
@@ -106,17 +108,24 @@ unavailable. \code{TRUE} stands for all of them and \code{FALSE} for none.}
 \item{growth}{Factor by which the number of draws has to increase.}
 }
 \value{
-\code{bt_check_convergence} returns a list with \code{failed}, the statistics
+\code{bt_convergence_checks()} and \code{bt_autofit_control()} return
+named lists of validated settings. \code{bt_check_convergence} returns a list with \code{failed}, the statistics
 that failed named by parameter, and \code{growth}. \code{bt_autofit} and
 \code{bt_autoextend} return a fit, which can still fail the checks when a limit
 is reached. \code{bt_extension_draws} returns a number of draws per chain.
+It adds a ten percent margin to the requested increase, rounds up to
+hundreds and caps the addition at twice the retained count rounded
+down to hundreds. A minimum addition of 1000 takes precedence.
 }
 \description{
 Fit a model and extend its chains until the convergence checks pass. The
 package that declares the model selects the draws to check.
 }
 \details{
-A restart uses the next seed. Draws of the warm-up are never retained.
+A retry after a backend error increments an explicit seed. Warm-up
+screening checks the most recent block alone. The assessment receives
+\code{required = FALSE} during screening and \code{TRUE} during sample extension.
+Draws of the warm-up are never retained.
 Only the statistics that failed determine \code{growth}.
 Restarts and a warm-up that does not converge give a warning of class
 \code{bt_autofit_warning}. When the last attempt fails, the error of JAGS is

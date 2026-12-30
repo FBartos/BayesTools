@@ -38,7 +38,9 @@ bt_quantiles(draws, probs = c(0.025, 0.5, 0.975))
 accept \code{bt_ensemble} and a numeric matrix with named columns, and
 \code{bt_quantiles} takes a matrix or a vector. Bridge input must consist of all rows of one
 equally weighted population with one column per independent continuous
-coordinate. Omit fixed and deterministic columns.}
+coordinate. Omit fixed and deterministic columns. Each draw must be
+finite and strictly inside its bounds. A projection must retain
+every row of one source, without conditioning or resampling.}
 
 \item{log_target}{Function of a named numeric vector. Return a scalar natural
 log joint density including likelihood constants, normalized priors and
@@ -63,7 +65,7 @@ and requires a serializable target.}
 
 \item{silent}{Suppress progress messages.}
 
-\item{seed}{Optional local seed.}
+\item{seed}{Optional nonnegative integer seed for proposal sampling.}
 
 \item{logml}{Numeric vector of log evidences in model order.}
 
@@ -73,7 +75,7 @@ and requires a serializable target.}
 \code{"excluded"} per model. Failed and excluded models require zero prior
 weight. An unavailable positive-weight component raises \code{bt_missing_evidence}.}
 
-\item{probs}{Distinct empirical quantile probabilities.}
+\item{probs}{Distinct empirical quantile probabilities in \verb{[0, 1]}.}
 
 \item{chain}{Chain of each row. When supplied, the summary includes the
 statistics of \code{\link{bt_chain_stats}}, which need draws with equal weights.}
@@ -81,20 +83,28 @@ statistics of \code{\link{bt_chain_stats}}, which need draws with equal weights.
 \item{tails}{Named orders below which the moments of a column exist, as from
 \code{\link{bt_tail_index}}, for parameters whose posterior keeps the tail of the
 prior. Moments that do not exist are \code{NA}, and the chains of a column without
-a variance are compared on the logarithmic scale.}
+a variance (index at most two) are compared on the logarithmic
+scale. This requires positive draws for finite diagnostics. Both
+Monte Carlo errors are omitted for these columns. The mean is
+omitted for an index at most one.}
 
 \item{na.rm}{Summarize each column over the draws that define it. Otherwise
 missing values are an error.}
 }
 \value{
 \code{bt_bridge_draws} returns the same evidence record as \code{\link{bt_bridge}}.
-\code{bt_model_weights} returns posterior probabilities in input order.
-\code{bt_summary} returns a data frame of means, SDs and quantiles. Those of a
+\code{bt_model_weights} returns posterior probabilities in input order,
+proportional to prior mass times evidence. Any named model inputs
+must use the same names in the same order.
+\code{bt_summary} returns a data frame with \code{parameter}, \code{mean}, \code{sd}
+and quantiles named by probability, such as \code{q0.5}. Those of a
 matrix, the draws of one fit, agree with \code{\link[stats]{sd}} and
 \code{\link[stats]{quantile}}. For a population they are the population SD and the
 inverse of the empirical CDF, so that no quantile falls between a point mass
 and a continuous part. \code{bt_quantiles} returns a matrix with one row per
-column of the draws. A positive mass at infinity gives infinite mean
+column of the draws. It uses ordinary sample quantiles on the nonmissing
+entries of each column. For a weighted population a positive mass at
+infinity gives infinite mean
 and undefined SD. Condition explicitly before summarizing a quantity
 undefined in some components.
 }

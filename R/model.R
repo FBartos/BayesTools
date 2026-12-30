@@ -440,7 +440,9 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
 #'
 #' @details
 #' Only draws that include a gated coordinate count. A sparse Beta variable is
-#' checked on the logit scale, where it is sampled.
+#' checked on the logit scale when its logit is monitored in
+#' `model$logit_nodes`. Point laws, mixtures and coordinates declared
+#' structurally fixed are skipped.
 #'
 #' @returns A character vector.
 #'

@@ -16,14 +16,16 @@
 #' @param fit a fitted model with gates.
 #' @param effective optional list of functions for gates that have an effect only in
 #'   some models, such as the gate of a correlation, which needs both random effects. Each
-#'   is named by its gate, receives the logical matrix of the states of all gates and returns
+#'   is named by a gate outside any joint gate prior, receives the logical matrix of the states of all gates and returns
 #'   whether the gate has an effect in each row. This can depend only on gates that are not
 #'   in `effective` or have an earlier function, whose gates are closed where they have no effect.
 #'
 #' @details
 #' Posterior probabilities are shares of the draws. A Bayes factor compares the posterior
-#' with the prior odds. Draws that all agree on a gate or a model bound its posterior odds
-#' by their number; [bt_gaussian_inclusion()] estimates the odds of the terms of
+#' with the prior odds. With `n` eligible draws the reported Bayes factor
+#' uses posterior odds bounded below by `1/(n-1)` and above by `n-1`.
+#' The posterior probabilities themselves are the observed fractions.
+#' With fewer than two eligible draws the Bayes factor is missing. [bt_gaussian_inclusion()] estimates the odds of the terms of
 #' a Gaussian or generalized linear regression without this bound. The Bayes factor is missing when the
 #' prior excludes or requires a gate or a model.
 #'
@@ -39,7 +41,8 @@
 #' \item{states}{a logical matrix with the open gates of every draw.}
 #' \item{gates}{a data frame with the prior and the posterior probability of every
 #' `gate`, the number of draws `n_draws` behind the latter, and the Bayes
-#' factor for its inclusion.}
+#' factor for its inclusion. The probability columns are `prior_prob` and
+#' `post_prob` and the Bayes factor column is `inclusion_BF` in both tables.}
 #' \item{included}{a logical matrix with the open gates of every visited model, from the
 #' most to the least frequent one.}
 #' \item{models}{a data frame with the prior and the posterior probability of these models

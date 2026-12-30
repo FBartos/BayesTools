@@ -128,13 +128,15 @@ bt_autoextend <- function(fit, control, assess, adapt = 0L, cores = 1L, silent =
 #'   turns any of these criteria off.
 #' @param max_time List with `time` and `unit` (`"secs"`,
 #'   `"mins"`, `"hours"`, `"days"`, `"weeks"` or `"years"`),
-#'   or `NULL` for no limit. The limit is checked before each further run of JAGS.
+#'   or `NULL` for no limit. This limits retries and extensions. An ongoing run
+#'   can exceed the limit and the sampling run after warm-up still takes place.
 #' @param sample_extend Draws per chain that an extension adds, or `"auto"` to
 #'   choose the number from the statistics that failed.
 #' @param restarts Number of further attempts after JAGS fails to initialize.
 #' @param max_extend Maximum number of extensions.
 #' @param burnin_max_Rhat Maximum R-hat at the end of the warm-up. `"auto"`
-#'   depends on the number of chains. With `NULL`, the warm-up is not checked.
+#'   uses `1.7 + 0.9 / chains`. Screening requires multiple chains
+#'   and at least four burn-in draws per chain. `NULL` disables it.
 #' @param burnin_extend,burnin_max_extend Draws per extension of the warm-up and
 #'   the maximum number of these extensions.
 #' @param statistics Statistics from \code{\link{bt_chain_stats}}, or a
@@ -157,16 +159,23 @@ bt_autoextend <- function(fit, control, assess, adapt = 0L, cores = 1L, silent =
 #' @param growth Factor by which the number of draws has to increase.
 #'
 #' @details
-#' A restart uses the next seed. Draws of the warm-up are never retained.
+#' A retry after a backend error increments an explicit seed. Warm-up
+#' screening checks the most recent block alone. The assessment receives
+#' `required = FALSE` during screening and `TRUE` during sample extension.
+#' Draws of the warm-up are never retained.
 #' Only the statistics that failed determine `growth`.
 #' Restarts and a warm-up that does not converge give a warning of class
 #' `bt_autofit_warning`. When the last attempt fails, the error of JAGS is
 #' returned.
 #'
-#' @returns `bt_check_convergence` returns a list with `failed`, the statistics
+#' @returns `bt_convergence_checks()` and `bt_autofit_control()` return
+#' named lists of validated settings. `bt_check_convergence` returns a list with `failed`, the statistics
 #' that failed named by parameter, and `growth`. `bt_autofit` and
 #' `bt_autoextend` return a fit, which can still fail the checks when a limit
 #' is reached. `bt_extension_draws` returns a number of draws per chain.
+#' It adds a ten percent margin to the requested increase, rounds up to
+#' hundreds and caps the addition at twice the retained count rounded
+#' down to hundreds. A minimum addition of 1000 takes precedence.
 #'
 #' @examples
 #' set.seed(1)

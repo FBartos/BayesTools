@@ -81,9 +81,11 @@ are shown with one core only.}
 A serializable \code{bt_run} list. The \code{chains} field is a
 \code{coda::mcmc.list} with JAGS column names. The record includes
 \code{program}, \code{data}, \code{monitor}, \code{end_state} for each
-chain, the cumulative per-chain \code{sample} count, original settings,
+chain, the retained per-chain \code{sample} count, settings, sampler assignments,
 the initial adaptation result, the extension history, backend versions,
-a schema version and a fingerprint. No live JAGS model is retained.
+a schema version and a fingerprint. When \code{discard_previous = TRUE},
+the old sample count is added to \code{burnin} and \code{sample} counts only
+the new draws. No live JAGS model is retained.
 }
 \description{
 Compile and sample a JAGS model or extend all chains from their saved
@@ -94,7 +96,7 @@ The counts for adaptation, burn-in and sampling are whole numbers in units
 of \code{thin} iterations. The first public iteration is
 \code{(adapt + burnin) * thin + 1}. Extension appends to this schedule
 and records its own adaptation separately. An incomplete requested
-adaptation produces a warning.
+adaptation produces a \code{bt_engine_adaptation_warning}.
 
 Save with \code{saveRDS()} and restore with \code{readRDS()}. Extension
 requires the same JAGS and rjags versions and the same available modules

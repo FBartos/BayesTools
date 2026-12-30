@@ -22,7 +22,9 @@ statistics can miss them.
 }
 \details{
 Only draws that include a gated coordinate count. A sparse Beta variable is
-checked on the logit scale, where it is sampled.
+checked on the logit scale when its logit is monitored in
+\code{model$logit_nodes}. Point laws, mixtures and coordinates declared
+structurally fixed are skipped.
 }
 \examples{
 \dontrun{

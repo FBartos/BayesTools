@@ -390,7 +390,7 @@
 #' of `thin` iterations. The first public iteration is
 #' `(adapt + burnin) * thin + 1`. Extension appends to this schedule
 #' and records its own adaptation separately. An incomplete requested
-#' adaptation produces a warning.
+#' adaptation produces a `bt_engine_adaptation_warning`.
 #'
 #' Save with `saveRDS()` and restore with `readRDS()`. Extension
 #' requires the same JAGS and rjags versions and the same available modules
@@ -404,9 +404,11 @@
 #' @returns A serializable `bt_run` list. The `chains` field is a
 #' `coda::mcmc.list` with JAGS column names. The record includes
 #' `program`, `data`, `monitor`, `end_state` for each
-#' chain, the cumulative per-chain `sample` count, original settings,
+#' chain, the retained per-chain `sample` count, settings, sampler assignments,
 #' the initial adaptation result, the extension history, backend versions,
-#' a schema version and a fingerprint. No live JAGS model is retained.
+#' a schema version and a fingerprint. When `discard_previous = TRUE`,
+#' the old sample count is added to `burnin` and `sample` counts only
+#' the new draws. No live JAGS model is retained.
 #'
 #' @examples
 #' \dontrun{

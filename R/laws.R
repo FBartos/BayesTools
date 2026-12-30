@@ -1092,11 +1092,14 @@ bt_sampler_scale <- function(law) {
 #'
 #' Resolve named model coordinates to their JAGS stochastic sources.
 #' An inverse gamma uses a reciprocal variable, an inverse chi a precision,
-#' and a transformed correlation the corresponding link scale.
+#' a beta prime uses a scaled F variable and a transformed correlation
+#' uses the corresponding link scale. Monitored sparse beta logits are
+#' initialized by taking the log odds of the supplied probability.
 #'
 #' @param model A model declared with `bt_model` or `bt_regression`.
 #' @param values Named numeric vector of values in the physical parameter units,
-#'   strictly inside the support. Use independent scalar IDs.
+#'   strictly inside the support. Use independent scalar IDs. Aliases,
+#'   joint priors and moment or inverse moment laws cannot be set this way.
 #' @param branch Specify `"alternative"` or `"null"` for a gated
 #'   direct scalar coordinate. This initializes the corresponding slab only.
 #'

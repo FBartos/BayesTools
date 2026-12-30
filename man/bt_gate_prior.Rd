@@ -39,7 +39,7 @@ bt_gate_dilution(
 bt_gate_heredity(lower, type = "strong")
 }
 \arguments{
-\item{probability}{inclusion probabilities of the gates, named by the
+\item{probability}{reference probabilities strictly between zero and one, named by the
 inclusion keys of the model. They must equal the \code{inclusion} of the
 model that uses the prior.}
 
@@ -62,15 +62,17 @@ prior probabilities, such as \code{bt_gate_dilution()}.}
 \item{open}{matrix with one row per configuration and a column of zeros and
 ones named by each gate. Gates with a missing state are summed out.}
 
-\item{values}{numbers named by the gates.}
+\item{values}{finite numbers named by all gates except the total.}
 
-\item{given}{names of gates that are open.}
+\item{given}{condition the sum on all named gates being open.}
 
 \item{offset}{number added to the sum when the total is open.}
 
-\item{nodes}{the largest number of different sums besides zero, the smallest
-and the largest one. A Gauss rule for the logarithm of the sum replaces a larger
-number, which keeps the expectation of smooth functions.}
+\item{nodes}{\code{Inf} to keep the discrete distribution, or an integer of
+at least two limiting the interior sums. Zero, the lowest nonzero
+sum and the maximum are retained. For more interior values a Gauss
+rule approximates expectations of smooth functions on the log scale
+for nonnegative sums and on the original scale otherwise.}
 
 \item{n}{number of draws.}
 
@@ -110,7 +112,7 @@ closes have states of their own in \code{mode}.
 \code{bt_gate_probability()} returns the probability of each row of
 \code{open}, \code{bt_gate_inclusion()} the probability that each gate has an
 effect, \code{bt_gate_sum()} a data frame with the distribution of the sum of
-\code{values} over the open gates, and \code{bt_gate_draws()} a logical matrix
+\code{values} over the open gates (columns \code{value} and \code{probability}), and \code{bt_gate_draws()} a logical matrix
 of configurations. In all of them a closed total closes the other gates, unless
 \code{effective} is \code{FALSE}.
 \code{bt_gate_dilution()} and \code{bt_gate_heredity()} return functions for \code{weight}.
@@ -120,10 +122,12 @@ Declares a prior under which inclusion gates depend on each other: a shared
 inclusion rate, a gate that closes all others, or weights of configurations.
 }
 \details{
-With a shared rate the probability of a configuration depends only on its
-number of open gates, which stays inexpensive for many gates. Unequal
-probabilities and weights need the probabilities of all configurations and
-are limited to twenty gates besides the total. Models with linearly dependent
+Without configuration weights a shared rate needs only the number
+of open gates. Independent gates without restrictions need no
+enumeration, even with unequal probabilities. Configuration weights
+or \code{required = TRUE} with unequal probabilities require enumeration
+and allow at most twenty gates besides the total. Without a total,
+admissible configurations must be connected by single gate changes. Models with linearly dependent
 terms can have dilution for up to twelve gates.
 
 \code{bt_gate_heredity()} excludes models with an interaction but without the
