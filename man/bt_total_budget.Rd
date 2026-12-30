@@ -1,0 +1,70 @@
+\name{bt_total_budget}
+\alias{bt_total_budget}
+\alias{bt_total_budget_draws}
+\alias{bt_total_budget_density}
+\title{Divide a total SD between the terms of a regression and the residual}
+\usage{
+bt_total_budget(design, r2, total, terms = NULL, total_inclusion = 1,
+  weights = NULL, id = "tau")
+
+bt_total_budget_draws(budget, draws)
+
+bt_total_budget_density(budget, draws, open = names(budget$terms))
+}
+\arguments{
+\item{design}{a \code{\link{bt_design}()}. All terms besides the intercept
+divide the total.}
+\item{r2}{a \code{\link{prior_R2}()} declaration. Its \code{total} is the prior
+of the share of the variance that the terms explain, and its
+\code{concentration} divides this share between them. It needs the
+\code{"exact"} kernel and no \code{share}, \code{weights}, \code{dilution} or
+\code{total_inclusion}.}
+\item{total}{the prior of the total SD, a continuous \code{\link{prior}()} on
+positive values.}
+\item{terms}{inclusion probabilities named by the terms. By default all terms
+are included.}
+\item{total_inclusion}{inclusion probability of the total SD. An excluded total
+is zero and leaves no effect of any term.}
+\item{weights}{optional weights of the rows of the design in the variance that a
+term explains.}
+\item{id}{name of the residual SD among the coordinates of the model.}
+\item{budget}{the declaration that \code{bt_total_budget()} returns.}
+\item{draws}{matrix of draws with the coefficients and the residual SD as columns.}
+\item{open}{names of the included terms, or a logical matrix with one row per
+draw and one column per term and residual SD.}
+}
+\description{
+The usual residual SD, such as the heterogeneity of a meta-regression, has a
+prior that does not depend on the predictors, so that the total variation grows
+with every predictor. Here the prior belongs to the total SD. The terms explain
+the share \eqn{R^2} of its variance, and the rest is the residual variance.
+}
+\details{
+With the total \eqn{T}, the share \eqn{R^2} and the Dirichlet parts
+\eqn{\phi_j}{phi_j}, term \eqn{j} explains the variance \eqn{T^2 R^2 \phi_j}{T^2 R^2 phi_j}
+over the rows of the design and the residual variance is \eqn{T^2 (1 - R^2)}{T^2 (1 - R^2)}. The
+coefficients of a term have a uniform direction given this variance. The part of
+an excluded term belongs to the residual with \code{gate_action = "remove"} and
+to the included terms with \code{"redistribute"}.
+
+Pass the declaration as \code{budget} to \code{\link{bt_regression}()}, where
+\code{id} is an auxiliary coordinate. The elements \code{priors} and
+\code{nulls} contain the priors of its coordinates.
+
+The density of a coordinate at zero belongs to totals near zero, so that a ratio
+of densities there does not compare models without the term. Such a density is
+missing.
+}
+\value{
+\code{bt_total_budget()} returns a declaration. \code{bt_total_budget_draws()}
+returns the \code{total}, \code{explained} and \code{residual} SD, \code{R2} and
+the \code{shares} of the terms, and \code{bt_total_budget_density()} the joint
+log density of the coefficients of the open terms and the residual SD.
+}
+\seealso{\code{\link{bt_r2_budget}()} for budgets relative to a given residual SD.}
+\examples{
+d <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+b <- bt_total_budget(d, prior_R2(), prior("normal", list(0, 0.5), list(0, Inf)))
+b$priors
+bt_total_budget_draws(b, cbind(x = 0.2, tau = 0.3))$R2
+}

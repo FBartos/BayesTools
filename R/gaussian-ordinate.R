@@ -51,6 +51,7 @@
   }
   for (side in c("closed", "open")) for (id in ids) {
     law <- (if (side == "closed") model$nulls else model$priors)[[id]]
+    if (inherits(law, "budget_law")) missing[[side]] <- c(missing[[side]], id)
     if (is.null(law) || inherits(law, "structured_law")) next
     if (law$distribution == "point") {
       value[, id, side] <- law$parameters[[1L]]

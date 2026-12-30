@@ -4,7 +4,7 @@
 \alias{bt_program_values}
 \title{Collect the coordinates and derived quantities of a model}
 \usage{
-bt_program(priors = list())
+bt_program(priors = list(), prefix = "value")
 
 bt_program_code(program)
 
@@ -13,6 +13,7 @@ bt_program_values(program, draws, design = NULL)
 \arguments{
 \item{priors}{prior laws of coordinates that exist already, named by the
 coordinate.}
+\item{prefix}{start of the names of derived quantities.}
 \item{program}{a program, or a list with its \code{expressions}.}
 \item{draws}{matrix of draws with one column per coordinate.}
 \item{design}{optional \code{\link{bt_design}()} whose coefficients the

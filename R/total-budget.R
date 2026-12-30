@@ -327,13 +327,13 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   alpha <- budget$alpha[open]
   explained <- rowSums(variance)
   total <- explained + tau^2
-  k <- length(size)
-  log_phi <- log(variance) - log(explained)
-  dirichlet <- if (k == 1L) 0 else lgamma(sum(alpha)) - sum(lgamma(alpha)) + drop(log_phi %*% (alpha - 1))
-  direction <- sum(lgamma(size / 2) - size / 2 * log(pi)) + drop(log(variance) %*% (1 - size / 2)) +
+  # A power of zero is one, also of a coefficient of zero.
+  power <- function(log_value, by) if (all(by == 0)) 0 else drop(log_value[, by != 0, drop = FALSE] %*% by[by != 0])
+  dirichlet <- lgamma(sum(alpha)) - sum(lgamma(alpha)) + power(cbind(log(variance), log(explained)), c(alpha - 1, 1 - sum(alpha)))
+  direction <- sum(lgamma(size / 2) - size / 2 * log(pi)) + power(log(variance), 1 - size / 2) +
     sum(vapply(budget$basis[open], function(x) as.numeric(determinant(x$moment)$modulus), 0)) / 2
   bt_log_density(budget$total, sqrt(total)) + .budget_share_density(budget, open)(explained / total) + dirichlet + direction +
-    log(tau) - 1.5 * log(total) - (k - 1) * log(explained)
+    log(tau) - 1.5 * log(total)
 }
 
 # The log density of the share of the variance that belongs to the open terms.

@@ -22,7 +22,7 @@ bt_model(syntax, data, priors, nodes = names(priors), groups = names(priors), nu
 bt_regression(design, likelihood, data, priors, nulls = list(), derived = character(),
     scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
     aliases = NULL, expanded = FALSE, gaussian = NULL,
-    gate_prior = NULL)
+    gate_prior = NULL, budget = NULL)
 
 bt_fit(model, ..., samplers = NULL)
 
@@ -79,6 +79,7 @@ order, or \code{character()} for a constant scale.}
 \item{aliases}{Optional named character vector mapping additional scalar nodes to ungated regression coefficients. Each alias shares its source's law, sampled value and bridge coordinate.}
 \item{expanded}{Logical; if \code{TRUE}, \code{priors} and \code{nulls} are already keyed by resolved coefficient and parameter IDs rather than formula term names.}
 \item{gaussian}{Optional binding of a \code{\link{bt_gaussian}()} likelihood of the same design. It replaces the predictor and the observation statements; \code{likelihood} then holds only the definitions it uses, or \code{character()}.}
+\item{budget}{Optional \code{\link{bt_total_budget}()} that divides a total SD between the terms of the design and an auxiliary residual SD.}
 \item{gate_prior}{Optional joint prior of gates of this model from \code{\link{bt_gate_prior}()}, or a list of independent ones for different gates. By default all gates are independent.}
 \item{auxiliary_charts}{Optional named list for sampling a standard
 normal auxiliary in centered coordinates. Each entry gives the scalar
