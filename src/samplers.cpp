@@ -554,8 +554,9 @@ struct Kernel final : jags::Sampler {
     auto prior = [&](int j, const Vec& at) {
       entries[j].node->setValue(&at[j], 1, chain);
       double value = entries[j].node->logDensity(chain, jags::PDF_FULL);
-      // An improper prior of the SD can depend on the share of the clusters
-      if (entries[j].role == SamplerRole::kParameter) {
+      // An improper prior of the SD can depend on the share of the clusters,
+      // which its indicator changes
+      if (entries[j].role == SamplerRole::kParameter || entries[j].role == SamplerRole::kIndicator) {
         for (int k = static_cast<int>(p + m); k < last; ++k) {
           if (entries[k].role == SamplerRole::kSpread) value += entries[k].node->logDensity(chain, jags::PDF_FULL);
         }

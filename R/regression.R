@@ -76,6 +76,9 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   if (!is.null(gaussian) && (!is.null(scale) || length(component_scales))) {
     .model_stop("The reduced Gaussian likelihood has one residual SD.")
   }
+  if (!is.null(gaussian) && length(improper)) {
+    .model_stop("The reduced Gaussian likelihood does not support 'improper'.")
+  }
   if (!isTRUE(expanded) && !isFALSE(expanded)) .model_stop("Supply TRUE or FALSE for 'expanded'.")
   if (!is.null(scale) && !is.null(component_scales)) .model_stop("Choose a common or component-specific SD.")
   .check_component_scales(component_scales, nrow(design$matrix), priors)
