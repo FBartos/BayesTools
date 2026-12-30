@@ -2,9 +2,8 @@
 # canonical coordinate name when named so prior and posterior structural-atom
 # projections agree identically across architectures, BLAS builds, and term
 # orders.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Projection of structural atoms
 #'
 #' Projects constant rows in `bt_project()` and prior locations in `bt_linear_partition()`.
@@ -17,7 +16,7 @@
 #' 1. Order by coordinate name. For each rounded product `p` and running
 #'    sum `s` compute `t_s` and `v` by floating addition and subtraction.
 #'    The TwoSum residual recovers the part lost in that addition.
-#'    \deqn{v=t_s-s,\qquad e_s=(s-(t_s-v))+(p-v)}
+#'    \eqn{v=t_s-s,\qquad e_s=(s-(t_s-v))+(p-v)}.
 #' 2. Accumulate `err` from these residuals and return `s + err`.
 #'    `.exact_dot_vec()` uses a single row.
 #'
@@ -198,9 +197,8 @@
   list(order = Inf, log_c = -Inf)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Signed sums of products at support boundaries
 #'
 #' Evaluates the residual used to position a threshold in `.convolve_pair()`.
@@ -215,7 +213,7 @@
 #'    rounding after each operation gives \eqn{c=\mathrm{fl}((2^{27}+1)w)},
 #'    \eqn{w_h=c-(c-w)} and \eqn{w_l=w-w_h}.
 #' 2. For rounded product `p` the residual `ep` follows by expansion.
-#'    \deqn{wx-p=(w_h x_h-p)+w_h x_l+w_l x_h+w_l x_l}
+#'    \eqn{wx-p=(w_h x_h-p)+w_h x_l+w_l x_h+w_l x_l}.
 #' 3. `.exact_sum_prods()` inserts both terms into `e` with `grow`,
 #'    retaining TwoSum residuals at every addition. Compress from both
 #'    directions and return the leading double.
@@ -232,10 +230,7 @@
 #'
 #' @param ws,xs Finite vectors of equal length.
 #' @return Leading component of the compressed expansion.
-#' @name bt_exact_sum_prods
 #' @noRd
-NULL
-
 bt_exact_sum_prods <- function(ws, xs) {
   if (!is.numeric(ws) || !is.numeric(xs) || !is.null(dim(ws)) || !is.null(dim(xs)) ||
       length(ws) != length(xs) || any(!is.finite(ws)) || any(!is.finite(xs))) {
@@ -244,9 +239,8 @@ bt_exact_sum_prods <- function(ws, xs) {
   .exact_sum_prods(ws, xs)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Leading density at a support end
 #'
 #' Supplies one-sided coefficients to `.convolve_pair()`.
@@ -264,7 +258,7 @@ bt_exact_sum_prods <- function(ws, xs) {
 #'    \eqn{e^{-rd}\to1} leaves \eqn{C=r^a/[M\Gamma(a)]}.
 #' 2. At the location of a moment prior put \eqn{k=r+1/2} for moment
 #'    order \eqn{r}. Removing the Gaussian exponential leaves
-#'    \deqn{a=2r+1,\qquad C=[M(2\tau)^k\Gamma(k)]^{-1}.}
+#'    \eqn{a=2r+1,\qquad C=[M(2\tau)^k\Gamma(k)]^{-1}}.
 #' 3. At a positive finite regular height use order one and that height.
 #'    `.conv_end_asymp()` returns infinite order and negative infinite
 #'    log coefficient for an infinite end or an unhandled nonfinite log height.
@@ -281,10 +275,7 @@ bt_exact_sum_prods <- function(ws, xs) {
 #' @param law Continuous scalar prior.
 #' @param side End to approach.
 #' @return Power order and log leading coefficient.
-#' @name bt_law_end_asymp
 #' @noRd
-NULL
-
 bt_law_end_asymp <- function(law, side = c("lower", "upper")) {
   if (!inherits(law, "bt_law") || identical(law$distribution, "point")) {
     .ordinate_error("Boundary asymptotics require a continuous bt_law prior.")
