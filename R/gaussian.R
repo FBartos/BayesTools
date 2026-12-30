@@ -58,6 +58,87 @@
   digest::digest(list(design$ids, unname(design$matrix)), algo = "xxhash64", serializeVersion = 2L)
 }
 
+#' Gaussian mixed-model likelihood with integrated group effects
+#'
+#' Reduce the data of a Gaussian linear or linear mixed model once and supply
+#' its likelihood to [bt_regression()]. Every group effect is
+#' integrated analytically, so that only coefficients and covariance
+#' parameters are sampled.
+#'
+#' @param design A [bt_design()] result.
+#' @param y One finite response per observation.
+#' @param weights Optional positive precision weights. The residual variance of
+#'   an observation is `sd^2 / weights`.
+#' @param offset Optional fixed part of the mean.
+#' @param random A named list with one entry per random term: the design
+#'   `Z` (observations by random coefficients) and the consecutive
+#'   `group` number of each observation. Instead of `group`, a matrix
+#'   `members` (observations by groups) has the weight of every group in each
+#'   observation, whose effect is the weighted sum of theirs: the weights of several
+#'   memberships, or, for groups with the covariance matrix \eqn{K}, the rows of the
+#'   Cholesky factor `t(chol(K))` of the observations' groups.
+#' @param max_work The largest number of operations for one evaluation of the
+#'   likelihood. A larger model is refused before its factorization is formed.
+#' @param gaussian A `bt_gaussian()` result.
+#' @param coefficients A matrix with one row per draw and one column per design
+#'   column.
+#' @param sd One positive residual SD per draw.
+#' @param loadings A matrix with one row per draw and one column per loading, by
+#'   term and in column order of each lower triangle.
+#' @param seed An optional seed that leaves the random numbers of the session
+#'   unchanged.
+#'
+#' @details
+#' The effects of one group are \eqn{\sigma A z}{sigma A z}, where \eqn{A} is the
+#' lower-triangular matrix of loadings and \eqn{z} is standard Normal. The
+#' loadings are in units of the residual SD: a random SD `tau` has the
+#' loading `"tau / sigma"`. A zero row removes its coefficient. Terms may be
+#' crossed or nested, and may have different numbers of random coefficients.
+#'
+#' The weighted design is split into an orthonormal basis and a triangular
+#' factor. The basis is formed for any design, including one with more columns
+#' than observations or with aliased columns, and no rank is decided. After the
+#' reduction, a change of the coefficients or of the residual SD costs one
+#' quadratic form of the dimension of the basis. A change of a loading requires
+#' one sparse factorization of the dimension of the group effects, in an
+#' elimination order that is fixed when the data are reduced. Neither depends on
+#' the number of observations.
+#'
+#' To sample a model, pass a list to the `gaussian` argument of
+#' [bt_regression()]: `likelihood`, the record; `sd`, the JAGS
+#' name of the residual SD (`"sigma"` by default); `coefficients`,
+#' optional JAGS expressions that replace the regression coordinates; and
+#' `loadings`, one square character matrix per random term.
+#'
+#' `bt_gaussian_effects()` draws the innovations \eqn{z} from their exact
+#' conditional distribution, which completes the joint posterior sample.
+#'
+#' @returns `bt_gaussian()` returns a record with the number of operations of one
+#' evaluation in `work`. `bt_gaussian_loglik()` returns the normalized
+#' log likelihood per draw. `bt_gaussian_effects()` returns a matrix with one
+#' row per draw and the columns `term[group,coefficient]`. A model above
+#' `max_work` raises a `bt_gaussian_work_error`.
+#'
+#' @seealso \code{\link{bt_latent_gaussian}} for binomial, count and Student-t
+#' models.
+#'
+#' @examples
+#' data <- data.frame(x = c(-1, 0, 1, -1, 0, 1), g = rep(1:2, each = 3))
+#' y <- c(.1, .4, 1.2, -.6, .3, .2)
+#' design <- bt_design(~ x, data)
+#' likelihood <- bt_gaussian(design, y, random = list(g = list(Z = matrix(1, 6, 1), group = data$g)))
+#' bt_gaussian_loglik(likelihood, rbind(c(.2, .4)), .5, matrix(.3 / .5))
+#'
+#' half <- prior("normal", list(0, 1), list(0, Inf))
+#' laws <- list(prior("normal", list(0, 1)), prior("normal", list(0, 1)))
+#' model <- bt_regression(design, character(), list(),
+#'                        c(setNames(laws, design$ids), list(sigma = half, tau = half)),
+#'                        gaussian = list(likelihood = likelihood,
+#'                                        loadings = list(g = matrix("tau / sigma"))))
+#' \dontrun{
+#' fit <- bt_fit(model, chains = 1, sample = 200, burnin = 100, adapt = 100, seed = 1)
+#' }
+#' @rdname bt_gaussian
 bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(), max_work = Inf) {
   .design_check(design)
   X <- design$matrix
@@ -97,6 +178,132 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 # The order of the families is that of src/latent_rows.h.
 .latent_families <- c("logit", "probit", "negbinomial", "poisson", "student")
 
+#' Non-Gaussian mixed-model likelihoods with integrated group effects
+#'
+#' Prepare the data of a binomial, count or Student-t mixed model so that
+#' [bt_regression()] samples it with a conditionally Gaussian
+#' likelihood, in which every group effect is integrated analytically.
+#'
+#' @param design A [bt_design()] result.
+#' @param y The number of successes, the count, or the response of each
+#'   observation.
+#' @param family The likelihood given the linear predictor
+#'   \eqn{\eta}{eta}: `"logit"` and `"probit"` for binomial data,
+#'   `"poisson"` and `"negbinomial"` for counts with the mean
+#'   \eqn{\exp(\eta)}{exp(eta)}, and `"student"` for responses with
+#'   Student-t errors around \eqn{\eta}{eta}.
+#' @param trials The number of trials of each binomial observation, one by
+#'   default.
+#' @param offset Optional fixed part of the linear predictor.
+#' @param random A named list with one entry per random term: the design
+#'   `Z` (observations by random coefficients) and the consecutive
+#'   `group` number of each observation, or `members`, as in
+#'   [bt_gaussian()].
+#' @param max_work The largest number of operations for one evaluation of the
+#'   integrated likelihood. A larger model is refused before its factorization is
+#'   formed.
+#'
+#' @details
+#' Each likelihood is Gaussian in the linear predictor given latent variables of
+#' its observations:
+#' \itemize{
+#' \item logit and negative binomial with a small shape: one Polya-Gamma variable (Polson, Scott and
+#' Windle, 2013). Shapes up to four use exact draws for every whole unit. Larger
+#' shapes use a sum of Gamma variables with the mean and variance of the exact
+#' distribution, or an inverse Gaussian variable for large linear predictors.
+#' The skewness of the sum, and of a fraction of a unit, is within
+#' \eqn{3 \times 10^{-4}}{3e-4} of the exact one, and the variance of the inverse
+#' Gaussian variable has a relative error below that.
+#' \item probit: the sum of the latent Normal responses of the trials (Albert and
+#' Chib, 1993), or a Gamma variable with its first three moments for more than
+#' 100 trials with the same outcome.
+#' \item Poisson: the times of two arrivals of a Poisson process, whose logarithms
+#' have a normal mixture as their error (Fruehwirth-Schnatter et al., 2009). The
+#' mixture is the only approximation. It changes the expected score of an
+#' observation by less than \eqn{3 \times 10^{-4}}{3e-4} of its standard deviation, for a
+#' process whose number of arrivals is close to its mean. The sampler therefore uses that
+#' \eqn{\exp(y\eta - e^\eta)}{exp(y eta - exp(eta))} is the likelihood of any other
+#' count \eqn{c} times \eqn{\exp((y - c)\eta)}{exp((y - c) eta)}, and chooses
+#' \eqn{c} close to the mean of the observation, also when the model fits the
+#' count \eqn{y} badly. The choice follows the chain during adaptation and
+#' only extends to new values later.
+#' \item negative binomial with a shape above four times the count: a Poisson count
+#' given its Gamma distributed rate.
+#' \item Student-t: the precision of the observation.
+#' }
+#' A negative binomial count with the mean \eqn{\mu}{mu} and the shape
+#' \eqn{\phi}{phi} has the variance \eqn{\mu + \mu^2 / \phi}{mu + mu^2 / phi}. The
+#' degrees of freedom are the shape of the Student-t likelihood. The shape is
+#' updated given the linear predictor with the latent variables integrated out.
+#'
+#' The sampler integrates the group effects of the Gaussian likelihood as
+#' [bt_gaussian()] does, updates the parameters, draws the group
+#' effects given the parameters, and then draws new latent variables given the
+#' linear predictor.
+#'
+#' To sample a model, pass a list to the `gaussian` argument of
+#' [bt_regression()]: `likelihood`, the record;
+#' `coefficients`, optional JAGS expressions that replace the regression
+#' coordinates; `loadings`, one square character matrix per random term with
+#' the lower-triangular factor of its covariance matrix; `sd`, the name of
+#' the scale of Student-t errors, in whose units the loadings are; `shape`,
+#' the name or value of the shape of a negative binomial or Student-t likelihood;
+#' `effects`, the
+#' names of the `auxiliary` laws of the standard Normal group effects, by
+#' term with the group varying fastest; and `replay` with
+#' `replay_data`, the JAGS statements and data of the observations given the
+#' group effects. The fit contains one draw of the group effects per iteration.
+#' Calculations after the fit, such as marginal likelihoods, use the statements
+#' in `replay`.
+#'
+#' The sampler of [bt_gaussian_sampler()] also draws the
+#' latent variables. For rare events, these variables carry much more
+#' information than the data and slow the chain down. Except for Student-t
+#' errors, the sampler therefore fits a Gaussian approximation of the likelihood during adaptation and alternates
+#' these updates with joint updates under the approximation, which are accepted
+#' by their exact Metropolis-Hastings ratio. The total of an R-squared budget is
+#' also updated without latent variables, which helps when predictors
+#' separate the outcomes.
+#'
+#' @returns A record with the number of operations of one evaluation in `work`. A
+#' model above `max_work` raises a `bt_gaussian_work_error`.
+#'
+#' @references
+#' Albert, J. H., and Chib, S. (1993). Bayesian analysis of binary and
+#' polychotomous response data. \emph{Journal of the American Statistical
+#' Association}, 88, 669-679.
+#'
+#' Fruehwirth-Schnatter, S., Fruehwirth, R., Held, L., and Rue, H. (2009). Improved
+#' auxiliary mixture sampling for hierarchical models of non-Gaussian data.
+#' \emph{Statistics and Computing}, 19, 479-492.
+#'
+#' Polson, N. G., Scott, J. G., and Windle, J. (2013). Bayesian inference for
+#' logistic models using Polya-Gamma latent variables. \emph{Journal of the
+#' American Statistical Association}, 108, 1339-1349.
+#'
+#' @seealso \code{\link{bt_gaussian}} for Gaussian models.
+#'
+#' @examples
+#' data <- data.frame(x = c(-1, 0, 1, -1, 0, 1), g = rep(1:2, each = 3))
+#' y <- c(1, 2, 4, 0, 1, 3)
+#' design <- bt_design(~ x, data)
+#' likelihood <- bt_latent_gaussian(design, y, "logit", trials = rep(5, 6),
+#'                                  random = list(g = list(Z = matrix(1, 6, 1), group = data$g)))
+#' normal <- prior("normal", list(0, 1))
+#' ids <- design$ids
+#' model <- bt_regression(
+#'   design, character(), list(),
+#'   c(setNames(list(normal, normal), ids), list(tau = prior("normal", list(0, 1), list(0, Inf)))),
+#'   auxiliary = list(z1 = normal, z2 = normal),
+#'   gaussian = list(
+#'     likelihood = likelihood, loadings = list(g = matrix("tau")), effects = c("z1", "z2"),
+#'     replay = c("u[1] <- tau * z1", "u[2] <- tau * z2",
+#'                sprintf("for (i in 1:N) { y[i] ~ dbin(ilogit(%s*X[i,1] + %s*X[i,2] + u[g[i]]), 5) }",
+#'                        ids[1], ids[2])),
+#'     replay_data = list(y = y, g = data$g)))
+#' \dontrun{
+#' fit <- bt_fit(model, chains = 1, sample = 200, burnin = 100, adapt = 100, seed = 1)
+#' }
 bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, random = list(), max_work = Inf) {
   .design_check(design)
   X <- unname(design$matrix)
@@ -244,12 +451,14 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
   .Call(C_bt_gaussian_values, gaussian$plan, coefficients, as.double(sd), loadings, effects)
 }
 
+#' @rdname bt_gaussian
 bt_gaussian_loglik <- function(gaussian, coefficients, sd, loadings = NULL) {
   drop(.gaussian_values(gaussian, coefficients, sd, loadings, FALSE))
 }
 
 # The innovations are independent of the chain given its parameters, so
 # that one draw per retained row completes the joint posterior sample.
+#' @rdname bt_gaussian
 bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NULL) {
   .gaussian_check(gaussian)
   if (!length(gaussian$size)) .model_stop("This Gaussian likelihood has no random terms.")
@@ -266,6 +475,44 @@ bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NUL
 # proportional to the prior times the likelihood of the shape, which panels of
 # Gauss-Legendre rules between quantiles of the draws and of the prior
 # integrate. The likelihood is taken as constant beyond the panels.
+#' Posterior density of the shape of a likelihood
+#'
+#' Estimate the posterior density of the shape of a negative binomial or Student-t
+#' likelihood at given points. The density given the linear predictor and the scale is
+#' computed in every draw and averaged, so that the estimate remains accurate where the
+#' posterior has few draws or a heavy tail.
+#'
+#' @param likelihood A [bt_latent_gaussian()] record of the data.
+#' @param linear The linear predictor with any offset and group effects: one row per
+#'   observation and one column per draw.
+#' @param shape The posterior draws of the shape. They place the quadrature nodes.
+#' @param prior The [prior()] law of the shape.
+#' @param at Positive points at which to evaluate the density.
+#' @param sd The scale of Student-t errors, one value or one per draw.
+#' @param chain The chain of each draw, for the Monte Carlo error. By default, all draws are from one chain.
+#' @param max_draws The largest number of draws to use. More draws are thinned evenly.
+#'
+#' @details
+#' Given the linear predictor and the scale, the density of the shape is proportional to
+#' its prior times the likelihood. Gauss-Legendre rules on the log scale, between
+#' quantiles of the draws and representable quantiles of the prior, integrate this product. Beyond them the
+#' likelihood is taken as constant, which holds for large shapes, where the likelihood
+#' approaches its Poisson or normal limit.
+#'
+#' @returns A list with the points `at`, the densities `values`, their `ratio` to
+#' the prior density, the relative Monte Carlo error `relative_mcse`, the largest
+#' contribution of one draw `max_weight_share`, the relative change with half of the
+#' quadrature nodes `quadrature_relative_change` and the number of `draws`.
+#'
+#' @seealso [bt_gaussian_ordinate()] for regression coefficients.
+#'
+#' @examples
+#' y <- c(0, 3, 1, 8, 2, 0, 5, 1)
+#' likelihood <- bt_latent_gaussian(bt_design(~ 1, data.frame(y)), y, "negbinomial")
+#' # draws of the log mean and of the shape
+#' linear <- matrix(rnorm(200, .9, .3), 8, 200, byrow = TRUE)
+#' shape <- exp(rnorm(200, .5, .6))
+#' bt_shape_ordinate(likelihood, linear, shape, prior("invgamma", list(.4, .3)), c(1, 5))
 bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, chain = NULL, max_draws = 2000L) {
   if (!.latent_check(likelihood) || !likelihood$family %in% c("negbinomial", "student")) {
     .model_stop("Supply a bt_latent_gaussian() record of a likelihood with a shape.")
@@ -352,6 +599,56 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
   cbind(x, -log(total), deparse.level = 0L)
 }
 
+#' Integrate group effects out of a non-Gaussian likelihood
+#'
+#' Compute the log-likelihood of all observations of each group at posterior draws,
+#' with the normal effects of the group integrated out numerically. Leave-one-group-out
+#' cross-validation uses these values.
+#'
+#' @param likelihood A [bt_latent_gaussian()] record of the data. Its own
+#'   random terms are not used.
+#' @param linear The linear predictor without the effects to integrate, and with any
+#'   offset: one row per observation and one column per draw.
+#' @param group The consecutive group number of each observation.
+#' @param random A list with one entry per random term of these groups: the design
+#'   `Z` (observations by effects) and `loadings`, an array of draws by effects
+#'   by effects with a factor \eqn{L} of the covariance matrix \eqn{LL'} of the effects.
+#' @param sd The scale of Student-t errors, one value or one per draw.
+#' @param shape The shape of a negative binomial or Student-t likelihood, one value or
+#'   one per draw.
+#'
+#' @details
+#' The integral has no closed form for these likelihoods. It is computed by adaptive
+#' Gauss-Hermite quadrature (Pinheiro and Bates, 1995): a product rule with 15, 11, 7 or 5
+#' nodes per dimension for one to four dimensions, centered at the mode of the integrand
+#' and scaled by its curvature. The number of dimensions is the rank of the effects in the
+#' observations of the group, so a group never has more dimensions than observations. More
+#' than four signal an error of class `bt_quadrature_unavailable`.
+#'
+#' Student-t errors can give an integrand with several modes. The rule is then less
+#' accurate.
+#'
+#' @returns A list with `values`, a matrix of log-likelihoods with one row per group and one
+#' column per draw, and `quadrature_change`, the largest change of a value when up to
+#' 50 of the draws use a rule with more than twice as many nodes per dimension. Half of
+#' these draws have the largest effects. The change describes the refinement of the rule
+#' and is no bound of its error, which is larger for several effects with large SDs.
+#'
+#' @references
+#' Pinheiro, J. C., and Bates, D. M. (1995). Approximations to the log-likelihood
+#' function in the nonlinear mixed-effects model. \emph{Journal of Computational and
+#' Graphical Statistics}, 4, 12-35.
+#'
+#' @seealso [bt_gaussian_loglik()] for the exact integral of a Gaussian
+#' likelihood.
+#'
+#' @examples
+#' y <- c(1, 0, 3, 5, 2, 4)
+#' likelihood <- bt_latent_gaussian(bt_design(~ 1, data.frame(y)), y, "poisson")
+#' # two draws of the intercept and of the SD of the group effects
+#' linear <- matrix(c(.6, .9), 6, 2, byrow = TRUE)
+#' term <- list(Z = matrix(1, 6, 1), loadings = array(c(.5, .8), c(2, 1, 1)))
+#' bt_group_loglik(likelihood, linear, rep(1:2, each = 3), list(term))
 bt_group_loglik <- function(likelihood, linear, group, random, sd = NULL, shape = NULL) {
   if (!.latent_check(likelihood)) .model_stop("Supply a bt_latent_gaussian() record.")
   n <- likelihood$n

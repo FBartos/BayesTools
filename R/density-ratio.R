@@ -3,6 +3,8 @@
 
 # The log density of the draws at a point. The kernel is reflected at the
 # bounds, so that no mass is lost there.
+#' @rdname bt_density_ratio
+#' @order 2
 bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
   if (!is.numeric(x) || length(x) < 2L || any(!is.finite(x)) || !isTRUE(stats::sd(x) > 0)) {
     .ordinate_error("Supply finite draws that vary.")
@@ -47,6 +49,47 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
 
 # The Savage-Dickey ratio in favor of the null, with the exact height of the
 # prior. 'prior' is a declared prior or a function that returns its density.
+#' Density of posterior draws at a point
+#'
+#' `bt_draws_log_density()` estimates the log density of posterior
+#' draws at a point. `bt_density_ratio()` divides the posterior density by the
+#' prior density at a null value, the Savage-Dickey Bayes factor in favor of the null.
+#'
+#' @param x Posterior draws of the tested quantity.
+#' @param at The point, or the null value.
+#' @param prior A prior from \code{\link{prior}}, or a vectorized function that returns the
+#'   prior density. The density may be missing where it can be infinite.
+#' @param method `"KDE"` is a kernel density estimate. `"normal"` uses a
+#'   Normal approximation of the posterior, which does not hold at a bound of the prior.
+#' @param bounds The ends of the support, at which the kernel is reflected.
+#' @param support The ends of the part of the prior that contains the null, such as those of
+#'   [bt_continuous_support()]. The kernel is reflected there, and only the draws
+#'   between them are smoothed. By default, they are those of the declared prior, or the
+#'   nearest places where the density of the function becomes zero. That search does not go
+#'   beyond the window of the kernel and can miss a gap that is narrow relative to it.
+#' @param continuous `TRUE` for the draws of the continuous part of a law with
+#'   atoms, such as the draws that include a coefficient. Only these draws are
+#'   smoothed. `prior` is then the density of the continuous part, which
+#'   integrates to its probability.
+#'
+#' @details
+#' The prior has its exact density at the null. Only the posterior is
+#' estimated, and a kernel density estimate is too low at a peak or a cusp of the
+#' posterior and too high where the density is almost zero. Prefer a likelihood-based density, such as that of
+#' [bt_ordinate()], wherever the model has one.
+#'
+#' @returns A log density, or a density ratio.
+#'
+#' @seealso \code{\link{bt_ordinate}}, \code{\link{bt_reflect_kde}}
+#'
+#' @examples
+#' set.seed(1)
+#' draws <- rnorm(10000, 0.2, 0.3)
+#' exp(bt_draws_log_density(draws, 0))
+#' bt_density_ratio(draws, 0, prior("normal", list(0, 1)))
+#' dnorm(0, 0.2, 0.3) / dnorm(0)
+#' @rdname bt_density_ratio
+#' @order 1
 bt_density_ratio <- function(x, at, prior, method = "KDE", support = NULL, continuous = NULL) {
   if (!is.null(continuous)) {
     if (!is.logical(continuous) || length(continuous) != length(x) || anyNA(continuous)) {

@@ -114,6 +114,8 @@
 
 # Evaluate the mixed prior on its actual support. A sign reversal changes
 # the tail, a scale change changes the density, and neither changes atom mass.
+#' @rdname ordinates
+#' @order 4
 bt_linear_probability <- function(model, weights, at, conditional = TRUE, event = NULL) {
   if (!is.numeric(at) || length(at) != 1L || !is.finite(at)) .ordinate_error("Expected a finite threshold.")
   states <- .linear_states(model, weights, conditional, event)
@@ -187,6 +189,8 @@ bt_partition_cells <- function(below, above, atom) {
 # When separate_atoms = TRUE, return continuous cell masses and discrete point-mass
 # states separately so callers combining differently scaled leaves can evaluate each
 # structural atom in each leaf's original coordinates.
+#' @rdname ordinates
+#' @order 7
 bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, event = NULL,
                                 separate_atoms = FALSE, eval_weights = NULL) {
   if (!is.numeric(thresholds) || any(!is.finite(thresholds))) {
@@ -339,6 +343,8 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 # coordinates. One parameter, such as a residual SD, may multiply some of them
 # and be a part of the contrast itself. A density that does not resolve, because
 # it can be infinite, is missing.
+#' @rdname ordinates
+#' @order 6
 bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 10L, event = NULL) {
   if (!is.numeric(at) || !length(at) || any(!is.finite(at))) .ordinate_error("Expected finite thresholds.")
   if (!.draw_integer(nodes, 4L)) .ordinate_error("Use at least four quadrature nodes per panel.")

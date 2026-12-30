@@ -3,6 +3,8 @@
 # block has one owner. Gates apply after the split of their node.
 .allocation_stop <- function(...) .model_stop(paste0(...), "BayesTools_allocation_error")
 
+#' @rdname bt_variance_allocation
+#' @order 3
 bt_allocation_weights <- function(law, labels) {
   if (is.null(law)) return(rep(1, length(labels)))
   if (inherits(law, "bt_dirichlet")) law <- law$parameters$alpha
@@ -21,6 +23,8 @@ bt_allocation_weights <- function(law, labels) {
 # The tree of the declarations: every split in the order of its visit, with its
 # checked children, concentrations and inclusion probabilities. A child has the
 # index of the split that divides it further, or is a block.
+#' @rdname bt_variance_allocation
+#' @order 2
 bt_allocation_tree <- function(allocations, blocks) {
   if (inherits(allocations, "bt_allocation")) allocations <- list(allocations)
   if (!is.list(allocations) || !length(allocations) || !all(vapply(allocations, inherits, NA, "bt_allocation"))) {
@@ -85,6 +89,51 @@ bt_allocation_tree <- function(allocations, blocks) {
   splits
 }
 
+#' Compile an allocation of random-effect variance
+#'
+#' Adds the shares, gates and SDs of [random_variance_allocation()]
+#' declarations to a [bt_program()], including nested splits.
+#'
+#' @param program a [bt_program()], which receives the coordinates.
+#' @param allocations one declaration or a list of them.
+#' @param blocks named list with a character vector for every block of random effects: the
+#'   labels of the SDs of its coefficients. Coefficients with one label share their SD.
+#' @param root function of a declaration without a parent and of a free coordinate name.
+#'   It adds the SD that the declaration divides to the program and returns a list with its
+#'   `node`, the name of a node, optionally `relative`, the name of the SD in units of another
+#'   parameter or a positive number, and
+#'   `path`, the labels of the gates that it depends on. All parts of this SD keep any
+#'   other elements of the list.
+#' @param law `NULL` for concentrations of one, a Dirichlet prior or its positive
+#'   concentrations, one or one per child, optionally named.
+#' @param labels the children of a split.
+#'
+#' @returns A named list with an element for every allocated block: `sources`, a list like
+#' that of `root` for the SD of every coefficient, and `path`, the labels of all gates
+#' that have to be open for the block to vary. Declarations that do not form a tree raise a
+#' `BayesTools_allocation_error`.
+#'
+#' `bt_allocation_tree` checks the declarations without a program and returns the splits
+#' in the order of their visit. Each has its declaration `node`, the index of its
+#' `parent` or 0, the `children` with their `terms`, concentrations `weights` and
+#' prior `inclusion` probabilities of the gated ones, the `multiplier` of the variance,
+#' whether it divides the SDs `within` a block, and in `split` the index of the split
+#' that divides each child further, or 0. `bt_allocation_weights` returns the
+#' concentrations in the order of the labels. Only `bt_variance_allocation` checks
+#' the public labels and that a split with one component has a gate.
+#'
+#' @seealso [bt_r2_budget()] for a budget of fixed and random effects.
+#'
+#' @examples
+#' program <- bt_program()
+#' split <- random_variance_allocation("total", c("study", "lab"),
+#'   sd = prior("normal", list(0, 1), list(0, Inf)), inclusion = list(lab = .5))
+#' parts <- bt_variance_allocation(program, split, list(study = "sd", lab = "sd"),
+#'   function(node, id) list(node = program$primitive(id, node$sd)))
+#' parts$lab$path
+#' names(program$priors)
+#' @rdname bt_variance_allocation
+#' @order 1
 bt_variance_allocation <- function(program, allocations, blocks, root) {
   if (!inherits(program, "bt_program") || !is.function(root)) .allocation_stop("Supply a program and the function of the root SDs.")
   tree <- bt_allocation_tree(allocations, blocks)

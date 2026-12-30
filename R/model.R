@@ -334,6 +334,23 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
                            population = population, events = events, choices = choices))
 }
 
+#' Project a joint population and evaluate linear contrasts
+#'
+#' Resolve shared gates only after cancelling coefficients. The exact prior for a linear contrast uses independent Gaussian and constant coefficients. Region tests compare odds. Point tests compare prior to posterior density using a Gaussian kernel.
+#'
+#' @param fit A current fit.
+#' @param model A model declaration.
+#' @param weights Matrix of contrasts with coordinate names on its columns for a projection. For one test or prior law use a named numeric vector.
+#' @param conditional Restrict both the prior and the draws to the specified event or to inclusion of at least one contributing term. An ungated constant shifts the contrast without opening the event. An ungated continuous term keeps all draws. A point alternative with an inclusion gate still contributes its gate.
+#' @param event Optional group IDs. Conditional results then require the inclusion of at least one of these groups instead of a contributing term. Use the terms that a statement names when a change of units adds others to its contrast.
+#' @param at A point. The result is then the connected part of the support that contains it. By default, a disconnected support is refused.
+#' @param effects Whether the weights are those of the effects of the coefficients, as in [bt_effect_probability()].
+#' @param relation One of the strings =, < and >.
+#' @param threshold A finite null value.
+#'
+#' @returns A projection returns values, point-mass membership, event masks, contributing group names and row identities. A law gives branch probabilities and Gaussian moments. Continuous support returns the bounds after removing structural point masses. A test returns log evidence and its underlying quantities.
+#' @rdname bt_project
+#' @order 1
 bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
   .require_fit(fit)
   if (!is.numeric(weights) || !is.matrix(weights) || !nrow(weights) || !ncol(weights) ||
@@ -391,6 +408,29 @@ bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {
 # Coordinates with a continuous prior that never move. Their chains look
 # converged to every statistic of the draws. A transformed coordinate is
 # checked on the scale that is sampled, since its value can round to a bound.
+#' Find coordinates that never move
+#'
+#' Returns the names of the coordinates that have a continuous prior and the same
+#' value in all draws of all chains. The potential scale reduction factor and the
+#' effective sample size of such chains are undefined, so checks of these
+#' statistics can miss them.
+#'
+#' @param fit a fit from [bt_fit()].
+#' @param minimum the smallest number of draws that can show it.
+#'
+#' @details
+#' Only draws that include a gated coordinate count. A sparse Beta variable is
+#' checked on the logit scale, where it is sampled.
+#'
+#' @returns A character vector.
+#'
+#' @examples
+#' \dontrun{
+#' model <- bt_model("model { y ~ dnorm(mu, 1) }", list(y = 0.1),
+#'                   list(mu = prior("normal", list(0, 1))))
+#' fit <- bt_fit(model, chains = 2L, sample = 500L, seed = 31L)
+#' bt_frozen(fit)
+#' }
 bt_frozen <- function(fit, minimum = 100L) {
   .require_fit(fit)
   model <- fit$model
@@ -415,6 +455,8 @@ bt_drop_module_cache <- function(fit) {
   bt_record("bt_fit",fields)
 }
 
+#' @rdname bt_mixture
+#' @order 4
 bt_model_modules <- function(model, modules) {
   if (!inherits(model, "bt_model") || !is.environment(model) || !environmentIsLocked(model) ||
       !is.character(modules) || !is.null(dim(modules)) ||

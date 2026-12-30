@@ -1,3 +1,5 @@
+#' @rdname ordinates
+#' @order 2
 bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                              lower = -Inf, upper = Inf, inverse = NULL,
                              direct = FALSE, stratum = NULL,
@@ -72,6 +74,117 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
   )
 }
 
+#' Evaluate a conditional mixture ordinate or a prior contrast
+#'
+#' Specify one conditional kernel per joint posterior draw. Conditional density
+#' estimation normalizes each kernel separately. Importance weighting evaluates
+#' a fitted conditional proposal on the original draws and multiplies by a
+#' joint density ratio. The prior contrast calculation uses declared laws and
+#' gate probabilities.
+#'
+#' @param x Focal values from the continuous branch of the selected population,
+#'   or a `bt_ordinate_plan` object passed to `bt_ordinate()`.
+#' @param at Finite coordinates for the ordinate, or one finite threshold for the prior.
+#' @param thresholds Strictly increasing finite numeric thresholds partitioning the scalar axis.
+#' @param log_kernel Function of two paired vectors, row numbers in `x`
+#'   and candidate values. Return one unnormalized conditional log density per pair.
+#'   The nuisance state and normalization convention must stay fixed within each row.
+#' @param gaussian Numeric matrix with a mean and standard deviation per row
+#'   before support truncation. Use two missing entries for a row that needs
+#'   `log_kernel`. Never pass an approximation as an exact Gaussian row.
+#' @param nuisance Numeric matrix of conditioning coordinates invariant under focal replacement.
+#'   Required only for conditional IWMDE weights. With no columns the proposal is marginal.
+#' @param lower,upper Focal support limits, scalar or one value per draw.
+#' @param chain,ids Chain labels and distinct positive integer source row IDs.
+#' @param method `"qCMDE"` or `"IWMDE"`.
+#' @param control Named list of density controls. `samples` selects a fixed
+#'   budget (500 for qCMDE, 1000 for IWMDE, or `Inf` for all draws).
+#'   `normalization_points` and `normalization_prob` control quadrature
+#'   resolution. `target_relative_mcse`, `display_grid` and `n_points`
+#'   describe precision and display requests for use by callers.
+#' @param normalization_chart Use `"tangent"` for general integrands or
+#'   `"logistic"` to map the full support of log-link slopes without
+#'   exponentiating very large candidate values in the outer panels.
+#' @param direct Logical scalar or per-draw mask indicating rows whose
+#'   `inverse` supplies normalized `log_density` directly, bypassing
+#'   row-kernel normalization and IWMDE proposal weighting.
+#' @param stratum Optional per-draw stratum identifier vector used to group
+#'   disjoint branch scales during numerical normalization and IWMDE proposal fitting.
+#' @param inverse Optional function of row indices and evaluation values for
+#'   a conditional, one-to-one transformation. Return a list of the corresponding
+#'   original coordinates (`value`) and log absolute inverse derivative
+#'   (`log_jacobian`). Use negative infinity outside the conditional support.
+#'   Normalization and proposal fitting stay on the original coordinates.
+#' @param population For a mixed distribution, a list with `chain` and
+#'   `active` (a logical mask) for the full selected population. Active rows
+#'   must correspond to `x` in order.
+#' @param law A scalar prior declaration.
+#' @param scale,offset The multiplier and constant of an affine transformation.
+#' @param model A compiled model declaration.
+#' @param weights Named coefficients of a linear contrast.
+#' @param conditional Restrict the prior to the inclusion event.
+#' @param event Names of groups. A conditional prior then includes at least one of
+#'   them. By default these are the remaining nonzero groups.
+#' @param nodes Number of quadrature nodes in each of the 18 panels of the prior of a multiplier.
+#' @param separate_atoms Logical flag. When `TRUE`, return continuous cell
+#'   probabilities and discrete point-mass states separately.
+#' @param eval_weights Optional list of named weight vectors evaluated at each
+#'   separated discrete atom using the same compensated projection arithmetic as
+#'   `bt_project()`. Each contrast must be deterministic at every separated
+#'   reference atom; otherwise a classed `bt_ordinate_error` is raised.
+#'
+#' @details
+#' Numerical rows use a tangent transformation of the full support by default, or
+#' a logistic transformation when requested, and composite Gauss-Kronrod
+#' quadrature with an embedded Gauss rule. Concentration
+#' cuts are located from observed draws and local kernel probes, so an isolated
+#' narrow mode that is sparsely visited in the active subset or missed by
+#' quadrature probes may escape the normalization diagnostic; supply
+#' `stratum` when discrete nuisance states have distinct conditional supports
+#' or narrow peak locations. Finite boundary pieces use a log-boundary change of
+#' variables for integrable algebraic endpoint singularities, and nonzero finite
+#' endpoints use a leading power-law check to flag material mass inside the
+#' unrepresentable half-ULP boundary neighborhood; multi-component singular
+#' mixtures concentrating material mass inside a single floating-point ULP of a
+#' nonzero endpoint are outside standard double-precision quadrature (reparameterize
+#' or shift the singular endpoint to zero). An exact
+#' Gaussian row uses its Normal interval mass. IWMDE fits Gaussian working
+#' weights, a logit chart for finite intervals and a compact positive-distance
+#' proposal for a single finite boundary. Its normalization diagnostic is
+#' computed separately and does not rescale the estimate.
+#'
+#' Monte Carlo standard errors use within-chain batches and a lower bound
+#' from the dispersion of chain means. The effective count uses the
+#' batch-adjusted Kish count, capped separately by the variance of a
+#' contribution divided by the between-chain variance estimate for the mean.
+#' The errors omit the
+#' uncertainty of estimating a proposal. If only some active rows of a mixed
+#' population are selected, the reported relative error adds the active-mass
+#' and active-branch relative errors as a conservative bound. The separate
+#' finite-population subsampling error is not added a second time.
+#'
+#' @returns `bt_density_control()` returns validated settings.
+#' `bt_ordinate_plan()` returns a validated `bt_ordinate_plan` object.
+#' `bt_linear_coordinates()` returns weights on scalar coordinates,
+#' their prior and null laws, groups and ordered unit declarations. Ordered
+#' totals and fixed shares reduce exactly. Inverse-chi scales shared by a ridge group give a common Student distribution. Two independent non-Gaussian coordinates are integrated by numerical convolution.
+#' `bt_law_probability()` accepts one or several thresholds for a single law. It, `bt_linear_probability()`, and vectorized `bt_linear_density()` return continuous density, probability below
+#' and above the threshold, and the discrete probability at the threshold.
+#' `bt_effect_probability()` returns the same for the effects of coefficients whose
+#' priors have a `multiply_by` attribute, averaged over the prior of the multiplying
+#' parameter, which can be a part of the contrast as well. The density is missing where it can be infinite, such as
+#' that at zero of an effect in units of an SD with a half-Normal prior. The other functions describe the coefficients before the multiplication.
+#' `bt_linear_partition()` returns the `2 * length(thresholds) + 1` disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights, or a list with `continuous` and `atoms` when `separate_atoms = TRUE`.
+#' `bt_ordinate()` returns estimated ordinates, their logs, source IDs,
+#' mass, estimated precision and integration diagnostics. Clients must inspect
+#' the numerical and precision diagnostics before using an estimate.
+#'
+#' @examples
+#' x <- qnorm((seq_len(200) - 0.5) / 200)
+#' r <- bt_ordinate(x, c(-1, 0, 1), gaussian = cbind(rep(0, 200), 1))
+#' r$values
+#' @rdname ordinates
+#' @order 1
 bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                         lower = -Inf, upper = Inf, chain = rep(1L, length(x)),
                         ids = seq_along(x), method = "qCMDE", control = NULL,

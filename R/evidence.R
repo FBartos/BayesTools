@@ -1,18 +1,69 @@
 # Keep domain dispatch in the paired packages. A bridge record contains
 # all repetitions, while a scalar log evidence uses their median.
+#' Report bridge estimates and compare log marginal likelihoods
+#'
+#' Use fitted models, completed bridge results or natural log marginal likelihoods. Compare models on the same response and reference measure.
+#'
+#' @param samples A BayesTools fit with an automatic or supplied joint likelihood, a domain analysis or a completed bridge.
+#' @param bridge_object A completed bridge record.
+#' @param x,x1,x2 Completed bridge, finite numeric log evidence or a supported domain analysis.
+#'   For `post_prob()`, each element of a numeric vector represents a distinct
+#'   model. A completed bridge record represents one model across repetitions. For uncertainty measures use a sampled bridge.
+#' @param values Numeric vector of Bayes factor or log Bayes factor values to format.
+#' @param digits Number of decimal places for printed values, or `NULL` (default) for adaptive linear Bayes factor formatting (3 decimals in `[1, 10)`, 2 in `[10, 100)`, 1 in `[100, 1000)`, integer in `[1000, 100000)`, reciprocal `1/m` below `1`, and 3 decimals on the log scale).
+#' @param scientific Use `1.234 x 10^6` notation for linear magnitudes at least `1e5` and `1 / (1.234 x 10^6)` for nonzero linear values at most `1e-5`.
+#' @param log Report or format on the natural log Bayes factor scale.
+#' @param bound Optional character vector of bound operators such as `">"` or `"<"`.
+#' @param na Replacement string for missing values.
+#' @param big.mark Optional thousands separator for fixed-decimal formatting.
+#' @param decimal.mark Decimal separator character (defaults to `getOption("OutDec")`).
+#' @param bound_provenance Optional data frame with positive numeric `num` and `den` columns recording exact rational provenance (`values = num / den`) so outward bound rounding avoids floating-point jitter.
+#' @param prior_prob One nonnegative weight per model. The default assigns equal mass.
+#' @param model_names Optional names in comparison order.
+#' @param ... Arguments to \code{\link{bt_bridge}} for a BayesTools fit, additional models for posterior probabilities, or arguments of a domain method.
+#' @param row.names Optional row names for the data frame.
+#' @param optional Unused.
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @returns A bridge record, median log evidence, a Bayes factor object or normalized model probabilities. Repeated comparisons pair the repetitions in order. A shorter sequence is recycled with a warning. The error measures return per-repetition estimates of the coefficient of variation, squared relative error, percentage, log evidence Monte Carlo error and overlap.
+#'
+#' `bt_format_bf()` returns formatted strings. The data frame methods
+#' return `component`, `parameter` and `value` columns.
+#' For repeated estimates, the individual values precede the median-based
+#' comparison, minimum, maximum and interquartile range.
+#'
+#' @examples
+#' post_prob(-10001,-10000,model_names=c("first","second"))
+#' bf(-8,-10,log=TRUE)
+#' @rdname evidence
+#' @order 1
 bridge_sampler <- function(samples, ...) UseMethod("bridge_sampler")
+#' @rdname evidence
+#' @order 5
 logml <- function(x, ...) UseMethod("logml")
+#' @rdname evidence
+#' @order 2
 bf <- function(x1, x2, log = FALSE, ...) UseMethod("bf")
+#' @rdname evidence
+#' @order 3
 bayes_factor <- function(x1, x2, log = FALSE, ...) UseMethod("bayes_factor")
+#' @rdname evidence
+#' @order 4
 post_prob <- function(x, ..., prior_prob = NULL, model_names = NULL) UseMethod("post_prob")
+#' @rdname evidence
+#' @order 6
 error_measures <- function(bridge_object, ...) UseMethod("error_measures")
 
+#' @rdname evidence
+#' @order 13
 bridge_sampler.bt_fit <- function(samples, ...) {
   result <- bt_bridge(samples, ...)
   if (is.null(result$bridge)) .bridge_error("A fixed model has no sampled bridge. Use bt_bridge() for its exact evidence.")
   result$bridge
 }
 
+#' @rdname evidence
+#' @order 14
 bridge_sampler.bt_bridge_result <- function(samples, ...) {
   if (...length()) .bridge_error("A completed bridge cannot take new settings.")
   samples
@@ -42,22 +93,32 @@ bridge_sampler.bt_bridge_result <- function(samples, ...) {
   as.numeric(x)
 }
 
+#' @rdname evidence
+#' @order 15
 logml.bt_bridge_result <- function(x, ...) {
   if (...length()) .bridge_error("Unexpected arguments to logml().")
   stats::median(.log_values(x))
 }
+#' @rdname evidence
+#' @order 16
 logml.numeric <- logml.bt_bridge_result
 
+#' @rdname evidence
+#' @order 7
 bt_bridge_error_measures <- function(x) {
   if (!inherits(x,"bt_bridge_result")) .bridge_error("Use a completed bridge record.")
   list(cv=x$cv, re2=x$cv^2, percentage=x$percentage, mcse_logml=x$mcse_logml, overlap=x$overlap)
 }
 
+#' @rdname evidence
+#' @order 12
 error_measures.bt_bridge_result <- function(bridge_object, ...) {
   if (...length()) .bridge_error("Unexpected arguments to error_measures().")
   bt_bridge_error_measures(bridge_object)
 }
 
+#' @rdname evidence
+#' @order 9
 print.bt_bridge_result <- function(x, digits = NULL, ...) {
   dots <- list(...)
   if (is.null(dots$row.names)) dots$row.names <- FALSE
@@ -100,6 +161,8 @@ print.bt_bridge_result <- function(x, digits = NULL, ...) {
   matrix(unlist(lapply(values,rep_len,length.out=n),use.names=FALSE),nrow=n)
 }
 
+#' @rdname evidence
+#' @order 17
 bf.bt_bridge_result <- function(x1, x2, log = FALSE, ...) {
   if (...length() || (!isTRUE(log) && !isFALSE(log))) .bridge_error("Only log = TRUE or FALSE is supported.")
   rows <- .evidence_rows(list(x1,x2))
@@ -108,8 +171,14 @@ bf.bt_bridge_result <- function(x1, x2, log = FALSE, ...) {
   if (length(value)==1L) return(structure(list(bf=value,log=log),class=c("bt_bf","bf_default")))
   structure(list(bf=value,bf_median_based=report(logml(x1)-logml(x2)),log=log),class=c("bt_bf_repetitions","bf_bridge_list"))
 }
+#' @rdname evidence
+#' @order 18
 bf.numeric <- bf.bt_bridge_result
+#' @rdname evidence
+#' @order 19
 bayes_factor.bt_bridge_result <- bf.bt_bridge_result
+#' @rdname evidence
+#' @order 20
 bayes_factor.numeric <- bf.bt_bridge_result
 
 .bt_bf_print_dots <- function(dots) {
@@ -173,6 +242,8 @@ bayes_factor.numeric <- bf.bt_bridge_result
   paste0(s_mant, " x 10^", as.integer(expo))
 }
 
+#' @rdname evidence
+#' @order 8
 bt_format_bf <- function(values, digits = NULL, scientific = TRUE, log = FALSE,
                          bound = NULL, na = "-", big.mark = "",
                          decimal.mark = getOption("OutDec"),
@@ -318,6 +389,8 @@ bt_format_bf <- function(values, digits = NULL, scientific = TRUE, log = FALSE,
   }, "")
 }
 
+#' @rdname evidence
+#' @order 10
 print.bt_bf <- function(x, digits = NULL, scientific = TRUE, ...) {
   dots <- .bt_bf_print_dots(list(...))
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
@@ -334,6 +407,8 @@ print.bt_bf <- function(x, digits = NULL, scientific = TRUE, ...) {
   cat(lbl, ctx, " = ", val, "\n", sep = "")
   invisible(x)
 }
+#' @rdname evidence
+#' @order 11
 print.bt_bf_repetitions <- function(x, digits = NULL, scientific = TRUE, ...) {
   dots <- .bt_bf_print_dots(list(...))
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
@@ -360,6 +435,8 @@ print.bt_bf_repetitions <- function(x, digits = NULL, scientific = TRUE, ...) {
   invisible(x)
 }
 
+#' @rdname evidence
+#' @order 21
 post_prob.bt_bridge_result <- function(x, ..., prior_prob = NULL, model_names = NULL) {
   inputs <- list(x,...)
   # An unclassed vector is a collection of distinct model evidences.
@@ -391,13 +468,19 @@ post_prob.bt_bridge_result <- function(x, ..., prior_prob = NULL, model_names = 
   colnames(ll) <- make.unique(model_names)
   if (nrow(ll)==1L) ll[1L,] else ll
 }
+#' @rdname evidence
+#' @order 22
 post_prob.numeric <- post_prob.bt_bridge_result
 
+#' @rdname evidence
+#' @order 23
 as.data.frame.bt_bf <- function(x, row.names=NULL, optional=FALSE, stringsAsFactors=FALSE, ...) {
   if (...length()) .bridge_error("Unexpected Bayes factor conversion arguments.")
   data.frame(component="summary",parameter=if (x$log) "log_BF" else "BF",value=x$bf,
              row.names=row.names,stringsAsFactors=stringsAsFactors)
 }
+#' @rdname evidence
+#' @order 24
 as.data.frame.bt_bf_repetitions <- function(x, row.names=NULL, optional=FALSE, stringsAsFactors=FALSE, ...) {
   if (...length()) .bridge_error("Unexpected Bayes factor conversion arguments.")
   n <- length(x$bf)

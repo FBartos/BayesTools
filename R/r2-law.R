@@ -302,6 +302,59 @@
   exp(-lbeta(.5, own$shapes[2L])) * prod(as.numeric(mapply(root, factors[order > .5], odds[order > .5])))
 }
 
+#' Prior law of quantities of an R-squared budget
+#'
+#' Computes the prior density and probabilities of the quantities that a budget
+#' declared with \code{\link{prior_R2}} determines.
+#'
+#' @param total prior of the total R-squared \eqn{r}, a law on (0, 1).
+#' @param at thresholds.
+#' @param shares independent laws on (0, 1), or numbers, whose product is the
+#'   share of the part in the variance the budget allocates.
+#' @param quantity `"sd"` for a standard deviation, `"coefficient"`
+#'   for a coefficient, or `"r2"` for the part's share of R-squared.
+#' @param scale positive multiplier of a standard deviation or coefficient.
+#' @param dimension number of columns of the coefficient's term under the
+#'   exact kernel.
+#' @param kernel variance kernel of a coefficient, as in \code{\link{prior_R2}}.
+#' @param retained law of the open parts' share \eqn{S} for the realized
+#'   R-squared \eqn{r S / (1 - r + r S)}, independent of `shares`. In
+#'   `bt_r2_average()` the draws of \eqn{S} that belong to `share`.
+#' @param share draws of the part's share of the variance the budget allocates.
+#'   With `retained`, the part is contained in the open parts.
+#'
+#' @details
+#' With \eqn{B} the product of `shares`, a part has the variance
+#' \eqn{v = B r / (1 - r)} in units of the residual variance. A standard
+#' deviation is `scale` times \eqn{\sqrt{v}}. A coefficient is
+#' `scale` times \eqn{\sqrt{v} u}, where \eqn{u} is one coordinate of a
+#' uniform direction in `dimension` dimensions (`"exact"`), or a
+#' Normal or Laplace variable with unit variance. A term's share of a
+#' symmetric Dirichlet allocation is a Beta law.
+#'
+#' The density of a coefficient at zero can be zero or infinite. It is zero for
+#' the only column of a term under the exact kernel when all shapes exceed 1/2.
+#'
+#' The integrals use nested double-exponential rules, refined until two rules
+#' agree. A classed error is raised when they do not.
+#'
+#' `bt_r2_average()` averages the exact law given the shares over draws of
+#' them. Use it when the shares are dependent, for example when parts of one
+#' term have separate gates. With `retained`, its R-squared is
+#' \eqn{r B / (1 - r + r S)} for a draw \eqn{B} of `share`.
+#'
+#' @returns A list with `density`, `below` and `above`, the
+#' probabilities on both sides, and `atom` at each threshold.
+#' `bt_r2_average()` adds `error`, the standard error of the density. With
+#' a fixed total the draws give only probabilities, and both `density` and
+#' `error` are missing.
+#'
+#' @examples
+#' # The coefficient of one of three terms with one column
+#' bt_r2_probability(prior("beta", list(1, 1)), at = c(.1, .5),
+#'                   shares = list(prior("beta", list(1, 2))),
+#'                   quantity = "coefficient")
+#' @rdname bt_r2_probability
 bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale = 1, dimension = 1L,
                               kernel = "exact", retained = NULL) {
   if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "coefficient", "r2")) {
@@ -378,6 +431,7 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
 # so an average over draws has a small error and needs no smoothing. It
 # applies where the shares have no joint law in closed form. A fixed total
 # leaves the draws themselves, which give probabilities but no density.
+#' @rdname bt_r2_probability
 bt_r2_average <- function(total, at, share, retained = NULL, quantity = "sd", scale = 1) {
   if (!is.character(quantity) || length(quantity) != 1L || !quantity %in% c("sd", "r2")) {
     .ordinate_error("Choose 'sd' or 'r2' for the quantity.")

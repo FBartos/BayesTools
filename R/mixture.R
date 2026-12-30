@@ -1,5 +1,37 @@
 # Gating and component choice are distinct. A point alternative can
 # be included and still be an atom. The component ID is a sampled node.
+#' Declare scalar prior components and model dependencies
+#'
+#' Explicit scalar mixture membership is monitored for each observation of
+#' the posterior. Inclusion in the alternative and membership in a point
+#' component are separate events. Module declarations travel with the graph.
+#'
+#' @param laws List of prior laws. For `bt_mixture` supply at least
+#'   two ordinary scalar priors. Their positive prior weights give the relative
+#'   probabilities within the mixture. The sum is the weight of the mixture
+#'   when compared to a different inclusion state.
+#' @param law A prior.
+#' @param model A compiled `bt_model`.
+#' @param modules Character vector of package names providing JAGS modules.
+#'
+#' @details
+#' A continuous single-model bridge cannot score a mixture directly.
+#' [bt_bridge()] treats the component choices as discrete states and
+#' combines their evidences with the declared prior masses.
+#' Use [bt_law_probability()] to distinguish a point mass from density.
+#'
+#' @returns `bt_mixture` returns a `bt_law`. For each independent
+#' combination of laws, `bt_components` returns its product probability
+#' and the selected scalar laws. It refuses expansions over 16,384 terms.
+#' `bt_spike_gate` returns the \code{\link{bt_gate}} of the other components
+#' of a mixture with a point at zero, and any other prior unchanged.
+#' `bt_model_modules` returns a new model with the required modules.
+#'
+#' @examples
+#' law <- bt_mixture(list(prior("point", list(0)), prior("normal", list(0, .4))))
+#' bt_law_probability(law, 0)
+#' @rdname bt_mixture
+#' @order 1
 bt_mixture <- function(laws) {
   valid <- function(x) inherits(x,"bt_law") && !inherits(x,c("structured_law","bt_mixture")) &&
     is.null(x$contrast) && is.null(attr(x,"multiply_by",exact=TRUE))
@@ -21,6 +53,8 @@ bt_mixture <- function(laws) {
 }
 
 # A mixture with a point at zero states the inclusion of its other components.
+#' @rdname bt_mixture
+#' @order 3
 bt_spike_gate <- function(law) {
   if (!inherits(law, "bt_mixture")) return(law)
   zero <- vapply(law$laws, function(x) x$distribution == "point" && x$lower == 0, NA)
@@ -44,6 +78,8 @@ bt_spike_gate <- function(law) {
 }
 
 # Enumerate only components that actually participate in the target.
+#' @rdname bt_mixture
+#' @order 2
 bt_components <- function(laws) {
   if (!is.list(laws) || !length(laws) || !all(vapply(laws,inherits,logical(1),"bt_law"))) {
     .model_stop("Supply a list of active priors.")

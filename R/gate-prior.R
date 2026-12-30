@@ -17,6 +17,112 @@
   prior <- model$gate_prior
   if (is.null(prior)) list() else if (inherits(prior, "bt_gate_prior")) list(prior) else prior
 }
+#' Joint prior of inclusion gates
+#'
+#' Declares a prior under which inclusion gates depend on each other: a shared
+#' inclusion rate, a gate that closes all others, or weights of configurations.
+#'
+#' @param probability inclusion probabilities of the gates, named by the
+#'   inclusion keys of the model. They must equal the `inclusion` of the
+#'   model that uses the prior.
+#' @param rate an untruncated Beta prior of one inclusion rate that all gates
+#'   except the total share. It replaces their probabilities, which must be equal.
+#' @param total name of a gate that closes all others. The model must multiply the
+#'   effects of the other gates by the coordinate of the total, as
+#'   [bt_r2_budget()] does. The total cannot be a regression term.
+#' @param required `TRUE` to exclude the configuration in which all gates
+#'   besides the total are closed.
+#' @param weight function of a logical matrix with one row per configuration of
+#'   the gates besides the total. It returns the log weights that multiply their
+#'   prior probabilities, such as `bt_gate_dilution()`.
+#' @param lower list with the gates of the lower-order terms of an interaction, in
+#'   elements named by the gate of the interaction. An empty name is a term
+#'   that every model includes.
+#' @param type `"strong"` for interactions that need all of these gates, or
+#'   `"weak"` for one of them.
+#' @param prior a joint prior from `bt_gate_prior()`.
+#' @param open matrix with one row per configuration and a column of zeros and
+#'   ones named by each gate. Gates with a missing state are summed out.
+#' @param values numbers named by the gates.
+#' @param given names of gates that are open.
+#' @param offset number added to the sum when the total is open.
+#' @param nodes the largest number of different sums besides zero, the smallest
+#'   and the largest one. A Gauss rule for the logarithm of the sum replaces a larger
+#'   number, which keeps the expectation of smooth functions.
+#' @param n number of draws.
+#' @param effective `FALSE` for the states that a sampler visits, in which a closed total
+#'   leaves the other gates as they are.
+#' @param X matrix of predictors, multiplied by the square roots of any
+#'   observation weights.
+#' @param groups term of each column of `X`.
+#' @param sources list named by the terms with the names of the predictors that each
+#'   term reads, in any order, such as the `sources` of a \code{\link{bt_design}}.
+#' @param terms terms of the gates, in their order.
+#' @param power nonnegative power of the determinant.
+#' @param always terms that are included whenever the total is open.
+#' @param base terms of every model, which are projected out of the others.
+#'
+#' @details
+#' With a shared rate the probability of a configuration depends only on its
+#' number of open gates, which stays inexpensive for many gates. Unequal
+#' probabilities and weights need the probabilities of all configurations and
+#' are limited to twenty gates besides the total. Models with linearly dependent
+#' terms can have dilution for up to twelve gates.
+#'
+#' `bt_gate_heredity()` excludes models with an interaction but without the
+#' gates in `lower`. The other models keep the ratios of their probabilities.
+#'
+#' `bt_gate_dilution()` multiplies the prior probability of a model by a
+#' determinant to the given power, which reduces the prior of models with
+#' redundant predictors. The included terms that read the same predictors form
+#' one group, such as `x` and `I(x^2)`, or `x:z` and `I(x^2):z`. The columns of the base terms are projected out of
+#' all groups, and those of the included terms that read only some of the
+#' predictors of a group out of this group, so that `x:z` loses `x` and
+#' `z`. The columns of each group are orthonormalized, and the weight is the
+#' determinant of the cross-product of all these columns. It penalizes the overlap between predictors, but not
+#' between the terms of one predictor. Models with linearly dependent columns, such as
+#' those of `x` and `poly(x, 2)` next to an intercept, have probability zero.
+#' The smallest singular value of the columns, without the first base column and
+#' scaled to unit length, decides: up to 1e-13 they are dependent, and from there to
+#' 1e-9 rounding errors can hide a dependence, which is an error. The same limits
+#' hold for the part of a column that the first base column does not span. This concerns
+#' higher powers of values that are far from zero relative to their SD, such as
+#' `x` to `I(x^4)` for the years 2000 to 2007, and the same quantity
+#' in two forms with different rounding errors, such as `sin(2 * pi * x)` and
+#' `sin(2 * pi * (x - 2020))`. Subtract an origin, for example with a column of
+#' elapsed years, or remove one of the terms. Dependent terms can also give this error
+#' in data with many thousands of rows.
+#'
+#' Three kinds of rounding errors stay unnoticed, so that dependent terms count as
+#' independent. Values more than about 1e7 SDs from zero, such as seconds since 1970
+#' within three minutes, have too few digits left: use elapsed time. Periodic terms many
+#' periods from zero, such as `sin(2 * pi * x / 86400)` for seconds since 1970, can
+#' hide a linear dependence in windows of any length: use the position within the
+#' period, such as the time of day. A term that would be constant in exact arithmetic,
+#' such as `sin(2 * pi * x)` for whole and half years, varies by its rounding
+#' errors: remove it.
+#'
+#' @returns `bt_gate_prior()` returns the prior for \code{\link{bt_regression}}. Its
+#' elements `mode` and `configurations` are the states of the gates with
+#' the highest probability, from which a sampler can start, and the number of
+#' configurations with a positive probability. The gates that a closed total
+#' closes have states of their own in `mode`.
+#'
+#' `bt_gate_probability()` returns the probability of each row of
+#' `open`, `bt_gate_inclusion()` the probability that each gate has an
+#' effect, `bt_gate_sum()` a data frame with the distribution of the sum of
+#' `values` over the open gates, and `bt_gate_draws()` a logical matrix
+#' of configurations. In all of them a closed total closes the other gates, unless
+#' `effective` is `FALSE`.
+#' `bt_gate_dilution()` and `bt_gate_heredity()` return functions for `weight`.
+#'
+#' @examples
+#' p <- c(x = .5, z = .5, w = .5)
+#' shared <- bt_gate_prior(p, rate = prior("beta", list(1, 1)))
+#' bt_gate_probability(shared, rbind(c(x = 0, z = 0, w = 0), c(1, 1, 1)))
+#' bt_gate_sum(shared, c(x = 1, z = 1, w = 1))
+#' @rdname bt_gate_prior
+#' @order 1
 bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FALSE, weight = NULL) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
   gates <- names(probability)
@@ -132,6 +238,8 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
 # The prior probability that exactly the given gates have an effect. 'open'
 # has one row per configuration and one column per gate. Missing states are
 # summed out.
+#' @rdname bt_gate_prior
+#' @order 2
 bt_gate_probability <- function(prior, open) {
   .gate_check(prior)
   if (is.null(dim(open)) || !all(prior$gates %in% colnames(open))) {
@@ -198,6 +306,8 @@ bt_gate_probability <- function(prior, open) {
 # With more than 'nodes' sums between the smallest and the largest one, a
 # Gauss rule replaces them. It has the same expectation of polynomials of
 # degree 2*nodes - 1 in the logarithm of the sum.
+#' @rdname bt_gate_prior
+#' @order 4
 bt_gate_sum <- function(prior, values, given = character(), offset = 0, nodes = Inf) {
   .gate_check(prior)
   if (!is.numeric(values) || !all(prior$terms %in% names(values)) || any(!is.finite(values[prior$terms])) ||
@@ -281,6 +391,8 @@ bt_gate_sum <- function(prior, values, given = character(), offset = 0, nodes = 
 }
 
 # The prior probability that each gate has an effect
+#' @rdname bt_gate_prior
+#' @order 3
 bt_gate_inclusion <- function(prior) {
   .gate_check(prior)
   total <- if (is.null(prior$total)) 1 else prior$reference[[prior$total]]
@@ -297,6 +409,8 @@ bt_gate_inclusion <- function(prior) {
 
 # Independent configurations from the joint prior. A closed total closes the
 # other gates, or they keep the states that a sampler visits.
+#' @rdname bt_gate_prior
+#' @order 5
 bt_gate_draws <- function(prior, n, effective = TRUE) {
   .gate_check(prior)
   if (!.draw_integer(n, 1L)) .model_stop("Use a positive number of draws.", "BayesTools_gate_prior_error")
@@ -329,6 +443,8 @@ bt_gate_draws <- function(prior, n, effective = TRUE) {
 # Log weights that exclude interactions without their lower-order terms. 'lower'
 # lists the gates that a gate, the name of the element, needs. The name is empty
 # for a term of every model, and "" among the needed gates is such a term.
+#' @rdname bt_gate_prior
+#' @order 7
 bt_gate_heredity <- function(lower, type = "strong") {
   if (!is.list(lower) || !length(lower) || is.null(names(lower)) || !all(vapply(lower, function(x) is.character(x) && length(x) && !anyNA(x), NA))) {
     .model_stop("List the gates that every gate needs.", "BayesTools_gate_prior_error")
@@ -360,6 +476,8 @@ bt_gate_heredity <- function(lower, type = "strong") {
 # includes, whose columns are projected out. The included terms of the same
 # predictors form one group, without the columns of the included terms that
 # read only some of these predictors.
+#' @rdname bt_gate_prior
+#' @order 6
 bt_gate_dilution <- function(X, groups, sources, terms, power, always = character(), base = character()) {
   fail <- function(message, class = "BayesTools_gate_prior_error") .model_stop(message, class)
   # Factors and numbers are names of terms.

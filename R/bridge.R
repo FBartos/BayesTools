@@ -176,6 +176,143 @@
   list(training = training, held = held, chain = chain[held])
 }
 
+#' Estimate marginal likelihood from a fitted source and a joint likelihood
+#'
+#' Combine the model's priors on its physical coordinates with the joint
+#' log likelihood from JAGS or a supplied function. Estimate evidence by
+#' bridge sampling for a single model or across discrete model states.
+#' Evaluate a fully fixed model exactly.
+#'
+#' @param fit A current [bt_fit()] result, either a single model or a product-space model with inclusion gates or scalar mixtures.
+#' @param log_likelihood A function of a named vector in the declared
+#'   parameterization, followed by any supplied arguments. Return one natural log
+#'   joint likelihood, including normalizing constants and omitting prior densities.
+#'   The default uses \code{\link{bt_jags_target}(fit)}. Additional coordinates or
+#'   integrated auxiliary variables require an explicit likelihood.
+#' @param ... Additional arguments passed to `log_likelihood`.
+#' @param method Use `"normal"` or `"warp3"`.
+#' @param repetitions Number of independent proposal sets.
+#' @param maxiter Maximum iterations per bridge.
+#' @param cores Number of workers for posterior evaluations. The default is one.
+#' @param silent Suppress progress output.
+#' @param seed Optional nonnegative integer for the proposal generator.
+#'   A seeded call restores the caller's RNG state even if the callback fails.
+#' @param extra Optional function of the full fitted draw matrix. For domain
+#'   models with additional stochastic coordinates, return a list containing
+#'   `values`, an aligned numeric matrix, and `laws`, a named list
+#'   of independent scalar priors in column order. For an untruncated beta
+#'   law, name any columns that already contain logits in a character vector
+#'   `logits`. The callback still receives probabilities. The beta
+#'   density and the change of variables are evaluated together on the logit
+#'   scale, without dividing rounded cumulative weights.
+#' @param integrated_auxiliary Distinct IDs of declared auxiliary variables
+#'   integrated out in the supplied likelihood. That likelihood must include
+#'   the entire normalized prior integral over these variables. Their draws
+#'   and densities are omitted from the bridge.
+#' @param discrete Optional list describing domain-level discrete model states for
+#'   product-space bridge sampling: `state` (per-draw state labels),
+#'   `log_prior` (named normalized log prior probabilities), and optional
+#'   `extra(state_key, rows, physical)` returning per-state extra coordinates.
+#' @param state_log_evidence Optional function `function(descriptor)` returning
+#'   an exact log marginal likelihood for an unvisited positive-dimensional discrete
+#'   state (or `NA_real_` when unavailable) so the completeness audit can certify
+#'   whether unvisited states carry negligible posterior mass.
+#'
+#' @details
+#' For an ungated sparse beta coordinate with a shape below one half, the
+#' compiler monitors the log ratio of two independently augmented gamma
+#' variates. The reported probability can round to one without losing its
+#' logit. The gamma sum integrates out independently. Ordered simplex
+#' coordinates use log ratios of the original shares and remaining sums.
+#' For a custom likelihood that depends on a tail smaller than floating
+#' point resolution, expose the logit as a coordinate of `bt_bridge_draws`
+#' and evaluate the tail on its log scale.
+#'
+#' The first half of each chain trains the proposal. The remaining draws
+#' supply posterior evaluations. Real coordinates are unchanged. Half-bounded
+#' coordinates use the logarithm of their distance from the finite endpoint,
+#' and finite intervals use log odds. The absolute Jacobian enters the joint
+#' density. The normal method fits a multivariate Gaussian in this space.
+#' Warp-III averages the transformed density at opposite whitened coordinates
+#' before comparing it to the standard Normal reference.
+#'
+#' Each repetition draws an independent proposal set against the same
+#' held-out posterior draws and solves the bridge identity on the log scale.
+#' The controller generates all proposal draws, so changing the number of
+#' PSOCK workers preserves seeded results for deterministic callbacks.
+#' Supply data explicitly via `...` or a serializable closure. Workers
+#' do not inherit objects from the caller's global workspace. For vectorized
+#' evaluation, set the callback's `"bt_batch"` attribute to a function
+#' accepting a matrix with the same named columns, followed by the same
+#' additional arguments. Return a vector of one log likelihood per row.
+#'
+#' Fitted coefficient identifiers are passed to the likelihood, even if
+#' the JAGS variables have different names. Fixed values remain in the
+#' parameter vector but are absent from the continuous bridge. Include
+#' every stochastic dimension used by the likelihood in the model's priors
+#' or auxiliary declarations, or supply an explicit additional binding.
+#' Derived coordinates and undisclosed priors cannot be inferred from JAGS
+#' syntax. `integrated_auxiliary` cannot remove model coefficients.
+#' A supplied function is responsible for preserving the fitted
+#' target and any coordinate mapping. In particular, do not multiply
+#' predictive deletion scores to approximate a correlated joint density.
+#'
+#' For [prior_ordered()] models the bridge uses the total and
+#' independent beta fractions of the remaining allocation, once per shared
+#' simplex. For [prior_regularized()] it uses independent standard
+#' Gaussian coefficients alongside the declared scales. The likelihood receives
+#' the physical increments or regression coefficients in either case. Do not
+#' supply the corresponding scale or allocation monitors through `extra`.
+#'
+#' @returns A list with `logml` (the median log evidence for repeated bridges),
+#' `bridge` (a `bt_bridge_result` or `NULL` for a fixed model),
+#' `method`, `seed`, `integrated_auxiliary` and the fitted
+#' `source` identifier. `success` indicates finite results.
+#' For sampled bridges, `repetitions` reports one row per proposal set.
+#' The same table appears in `bridge$diagnostics`, with one estimate,
+#' iteration count, convergence flag, residual, overlap and precision record
+#' per proposal set. Converged estimates report `mcse_logml` using a
+#' chain-aware delta method with independent proposal uncertainty. This
+#' estimate is conditional on the trained proposal. The posterior contribution
+#' uses a monotone sequence of positive autocovariance pairs within each
+#' chain, with independent-sample and between-chain variance checks. The
+#' proposal contribution uses independent rows. The uncertainty estimate
+#' excludes uncertainty in the fitted transformation. Warp-III uses the
+#' same symmetrized score for both signs of a retained posterior draw.
+#'
+#' The pooled average of \eqn{4A(1-A)}, where \eqn{A=p/(p+q)} for the
+#' normalized target and proposal in the whitened coordinates, estimates
+#' their overlap. The effective crossover count equals half this estimate
+#' times the number of held-out draws. The normal method reports the
+#' approximate coefficient of variation `cv` and
+#' `percentage` on the evidence scale.
+#'
+#' If the equation remains unresolved at `maxiter`, a finite result is
+#' flagged with `converged = FALSE`, `iteration_limit_exceeded = TRUE`
+#' and a `BayesTools_marglik_iteration_limit` warning. Top-level flags
+#' `root_converged`, `overlap_adequate`, `sampling_adequate`, and
+#' `usable_evidence` summarize whether each repetition converged, had adequate
+#' target-proposal overlap, met Monte Carlo sampling adequacy, and produced usable
+#' evidence for downstream comparisons. Product-space bridges additionally report `product_space`,
+#' `n_states_declared`, `n_states_visited`, `n_states_covered`,
+#' `state_exploration_adequate`, `coverage_rate`, and a per-state
+#' summary table in `bridge$states`. Unexplored discrete states or poor
+#' between-state mixing trigger a `BayesTools_marglik_unexplored_states`
+#' warning and mark `usable_evidence = FALSE`.
+#' Fewer than one effective crossover between the two populations triggers a
+#' `bt_bridge_overlap_error`. Non-finite results raise
+#' `BayesTools_marglik_repetition_failure`. A rank-deficient proposal
+#' sample raises `BayesTools_marglik_rank_deficiency`.
+#'
+#' @examples
+#' model <- bt_model("model { y ~ dnorm(mu, 1) }", list(y = 0.1),
+#'                   list(mu = prior("normal", list(0, 1))))
+#' \dontrun{
+#' fit <- bt_fit(model, chains = 2L, sample = 500L, burnin = 100L,
+#'               adapt = 100L, seed = 31L)
+#' score <- function(theta, y) dnorm(y, theta[["mu"]], 1, log = TRUE)
+#' bt_bridge(fit, score, y = 0.1, seed = 41L)$logml
+#' }
 bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repetitions = 1L,
                       maxiter = 10000L, cores = 1L, silent = TRUE, seed = NULL, extra = NULL,
                       integrated_auxiliary = character(), discrete = NULL,
@@ -209,6 +346,64 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
 
 # New backends supply one normalized joint target on their own independent
 # coordinates. The same solver and uncertainty code serves all backends.
+#' Evidence and summaries for declared posterior populations
+#'
+#' Evaluate a full joint log density on complete scalar chains, combine model
+#' probabilities and summarize a weighted posterior without resampling.
+#'
+#' @param draws A `bt_draws` or `bt_samples` object. Summaries also
+#'   accept `bt_ensemble` and a numeric matrix with named columns, and
+#'   `bt_quantiles` takes a matrix or a vector. Bridge input must consist of all rows of one
+#'   equally weighted population with one column per independent continuous
+#'   coordinate. Omit fixed and deterministic columns.
+#' @param log_target Function of a named numeric vector. Return a scalar natural
+#'   log joint density including likelihood constants, normalized priors and
+#'   Jacobians for any transformations already applied to the supplied draws.
+#'   The engine accounts for its own transformations from the specified bounds.
+#'   An optional function attribute `bt_batch` receives a matrix with the
+#'   same columns and returns a vector of row scores.
+#' @param ... Additional arguments to the density function.
+#' @param lower,upper Bounds in column order. Supply one per column or
+#'   `NULL` for a wholly unbounded side.
+#' @param method Either `"normal"` or `"warp3"`.
+#' @param repetitions Number of independent proposal batches.
+#' @param maxiter Maximum iterations of the log evidence solver.
+#' @param cores Worker count. More than one requests independent socket workers
+#'   and requires a serializable target.
+#' @param silent Suppress progress messages.
+#' @param seed Optional local seed.
+#' @param logml Numeric vector of log evidences in model order.
+#' @param prior_weight Nonnegative prior masses in the same order.
+#' @param status One of `"sampled"`, `"exact"`, `"failed"` or
+#'   `"excluded"` per model. Failed and excluded models require zero prior
+#'   weight. An unavailable positive-weight component raises `bt_missing_evidence`.
+#' @param probs Distinct empirical quantile probabilities.
+#' @param chain Chain of each row. When supplied, the summary includes the
+#'   statistics of \code{\link{bt_chain_stats}}, which need draws with equal weights.
+#' @param tails Named orders below which the moments of a column exist, as from
+#'   \code{\link{bt_tail_index}}, for parameters whose posterior keeps the tail of the
+#'   prior. Moments that do not exist are `NA`, and the chains of a column without
+#'   a variance are compared on the logarithmic scale.
+#' @param na.rm Summarize each column over the draws that define it. Otherwise
+#'   missing values are an error.
+#'
+#' @returns `bt_bridge_draws` returns the same evidence record as \code{\link{bt_bridge}}.
+#' `bt_model_weights` returns posterior probabilities in input order.
+#' `bt_summary` returns a data frame of means, SDs and quantiles. Those of a
+#' matrix, the draws of one fit, agree with \code{\link[stats]{sd}} and
+#' \code{\link[stats]{quantile}}. For a population they are the population SD and the
+#' inverse of the empirical CDF, so that no quantile falls between a point mass
+#' and a continuous part. `bt_quantiles` returns a matrix with one row per
+#' column of the draws. A positive mass at infinity gives infinite mean
+#' and undefined SD. Condition explicitly before summarizing a quantity
+#' undefined in some components.
+#'
+#' @examples
+#' x <- bt_draws(cbind(theta = c(1, 2, 4)), log_weights = log(c(2, 3, 5)))
+#' bt_summary(x)
+#' bt_model_weights(c(-3, -2), c(1, 1), c("sampled", "exact"))
+#' @rdname bt_bridge_draws
+#' @order 1
 bt_bridge_draws <- function(draws, log_target, ..., lower = NULL, upper = NULL,
                             method = "normal", repetitions = 1L, maxiter = 10000L,
                             cores = 1L, silent = TRUE, seed = NULL) {

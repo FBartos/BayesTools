@@ -1,5 +1,7 @@
 # Model probabilities require one explicit status per candidate. Losing a
 # positive-weight model during fitting changes every other model's odds.
+#' @rdname bt_bridge_draws
+#' @order 2
 bt_model_weights <- function(logml, prior_weight, status) {
   n <- length(logml)
   fields <- list(logml, prior_weight, status)
@@ -73,6 +75,8 @@ bt_model_weights <- function(logml, prior_weight, status) {
   out
 }
 
+#' @rdname bt_bridge_draws
+#' @order 4
 bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
   .check_probs(probs)
   if (is.null(dim(draws))) draws <- matrix(draws, ncol = 1L)
@@ -85,6 +89,8 @@ bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
 # 'tails' gives the order below which the moments of a column exist, for a
 # parameter whose posterior keeps the tail of its prior. The chains of such a
 # column are compared on the logarithmic scale.
+#' @rdname bt_bridge_draws
+#' @order 3
 bt_summary <- function(draws, probs = c(.025, .5, .975), chain = NULL, tails = numeric(), na.rm = FALSE) {
   .check_probs(probs)
   if (!isTRUE(na.rm) && !isFALSE(na.rm)) .draw_error("Use TRUE or FALSE for na.rm.")

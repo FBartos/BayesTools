@@ -2,10 +2,14 @@
   stop(errorCondition(message, class = c("BayesTools_hypothesis_statement","bt_error"), call = NULL))
 }
 
+#' @rdname bt_affine
+#' @order 4
 bt_hypothesis_error <- function(message) .hypothesis_invalid(message)
 
 # Find operators outside level selectors and quoted display labels. In
 # particular the equals sign in g:h[g=A,h=B] belongs to the selector.
+#' @rdname bt_affine
+#' @order 2
 bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
   if (!is.character(statement) || length(statement)!=1L || is.na(statement) || !nzchar(trimws(statement)) ||
       !is.character(pattern) || length(pattern)!=1L || is.na(pattern) || !nzchar(pattern) ||
@@ -93,6 +97,33 @@ bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
 }
 
 # Domain resolvers can retain additional term and inclusion provenance.
+#' Parse an affine hypothesis without evaluating user code
+#'
+#' Separate comparison operators outside quoted labels and selectors.
+#' Resolve scalar arithmetic to named coordinates using domain-supplied functions.
+#'
+#' @param text,statement One character expression or hypothesis.
+#' @param message Character error message for a classed hypothesis statement error.
+#' @param resolve Function from a label to a list containing a named numeric
+#'   vector of weights and a scalar offset.
+#' @param scale,add Functions for scalar multiplication and addition of
+#'   resolved expressions. Domain implementations can preserve extra metadata.
+#' @param calls Names of function-like parameter labels. Their text goes
+#'   to the resolver without evaluation.
+#' @param pattern Regular expression for the operators.
+#' @param outside Only split operators outside parentheses.
+#' @param labels Printed names of the parameters. Those that are not R names, such as
+#'   `factor(k)[dif: 4]`, are written in backticks where `text` contains them.
+#'   `bt_tokens()` does not split `statement` within them.
+#'
+#' @returns An affine coordinate list, a list of operators and terms, or the text with quoted names.
+#'
+#' @examples
+#' bt_tokens("g[a=1] > 0", ">|=")
+#' bt_quote_labels("factor(k)[dif: 4] > 0", "factor(k)[dif: 4]")
+#' bt_affine("2*x - y", function(id) list(weights = setNames(1, id), offset = 0))
+#' @rdname bt_affine
+#' @order 1
 bt_affine <- function(text, resolve, scale = .expression_scale, add = .expression_add, calls = character()) {
   if (!is.character(text) || length(text)!=1L || is.na(text) || !is.function(resolve) ||
       !is.function(scale) || !is.function(add) || !is.character(calls) || anyNA(calls)) {
@@ -167,6 +198,8 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
 # Printed names such as factor(k)[dif: 4], or visitpost-1 of a level post-1,
 # are not R expressions. Each one that the statement contains is written in
 # backticks, the longest first. x - 1 with spaces remains a difference.
+#' @rdname bt_affine
+#' @order 3
 bt_quote_labels <- function(text, labels) {
   if (!is.character(text) || length(text) != 1L || is.na(text)) {
     .hypothesis_invalid("Supply one expression and the printed names of its parameters.")

@@ -38,6 +38,8 @@
   x
 }
 
+#' @rdname bt_plot_core
+#' @order 15
 theme_bayestools <- function(base_size = 11, base_family = "",
                              legend_position = "bottom", ...) {
   ggplot2::theme_classic(base_size = base_size, base_family = base_family) +
@@ -250,6 +252,8 @@ theme_bayestools <- function(base_size = 11, base_family = "",
   "ann", "fg", "xpd", "lend", "ljoin", "lmitre", "lwd.ticks"
 )
 
+#' @rdname bt_plot_core
+#' @order 17
 bt_draw_plot.bt_plot_spec <- function(data, plot_type = "base", ...,
                                       add = FALSE, xlim = NULL, ylim = NULL, ylim2 = NULL,
                                       main = NULL, xlab = NULL, ylab = NULL, ylab2 = NULL,
@@ -381,6 +385,8 @@ bt_draw_plot.bt_plot_spec <- function(data, plot_type = "base", ...,
   as.character(.bt_norm_colour(val))[1L]
 }
 
+#' @rdname bt_plot_core
+#' @order 16
 bt_device_state <- function() .bt_active_base_state()
 
 .bt_active_base_state <- function() {
@@ -906,6 +912,9 @@ bt_device_state <- function() .bt_active_base_state()
   gg_layers
 }
 
+#' @rdname bt_plot_core
+#' @order 27
+#' @method ggplot_add bt_gg_overlay
 ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
   host_ratio <- attr(plot, "bt_spike_ratio", exact = TRUE)
   if (is.null(host_ratio)) host_ratio <- attr(plot, "robma_spike_ratio", exact = TRUE)

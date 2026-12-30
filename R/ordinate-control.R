@@ -4,6 +4,8 @@
   stop(errorCondition(message, class = c("bt_ordinate_error", "bt_error"), call = NULL))
 }
 
+#' @rdname ordinates
+#' @order 3
 bt_density_control <- function(method = "qCMDE", control = NULL) {
   if (!is.character(method) || length(method) != 1L || !method %in% c("qCMDE", "IWMDE")) {
     .ordinate_error("Select qCMDE or IWMDE.")

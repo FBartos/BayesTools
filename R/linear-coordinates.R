@@ -1,5 +1,7 @@
 # Resolve the independent scalar coordinates of a functional without
 # splitting an ordered total into fictitious independent increments.
+#' @rdname ordinates
+#' @order 9
 bt_linear_coordinates <- function(model, weights) {
   if (!inherits(model, "bt_model") || !is.numeric(weights) || !.valid_ids(names(weights)) ||
       !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
@@ -94,6 +96,8 @@ bt_linear_coordinates <- function(model, weights) {
 
 # Uniform interface to density, both strict tails and the point mass.
 # Thresholds may be vectorized for integration over another coordinate.
+#' @rdname ordinates
+#' @order 8
 bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   if (inherits(law,"bt_mixture")) {
     components <- lapply(law$laws,bt_law_probability,at=at,scale=scale,offset=offset)

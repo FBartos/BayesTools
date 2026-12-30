@@ -43,6 +43,65 @@
   vapply(cleaned, function(v) format(v, trim = TRUE, digits = 15L), character(1))
 }
 
+#' Declarative plotting core, range engine, and unified renderers
+#'
+#' Plain-data plotting specification (`bt_plot_spec`), range-enclosing pretty
+#' axes (`bt_pretty_axes`), calibrated distribution range and two-regime y-cap
+#' primitives, multi-trace composition (`combine_plots`), multi-panel
+#' collections (`bt_plot_collection`), and unified Base R and \pkg{ggplot2}
+#' renderers with floating enclosing axes (`theme_bayestools`).
+#'
+#' @param range Numeric length-two data range.
+#' @param n Target tick count or palette size.
+#' @param support Numeric length-two mathematical support bounds.
+#' @param include_zero Logical; force zero into the axis range.
+#' @param enclose Logical; if `TRUE` (default), expand ticks to strictly enclose `range`; if `FALSE`, choose nice interior ticks inside `range` while preserving exact limits.
+#' @param transform Character transformation name.
+#' @param q_fn Optional quantile function taking a probability vector.
+#' @param draws Optional numeric vector of posterior draws.
+#' @param weights Optional nonnegative weights matching `draws`.
+#' @param atoms Optional numeric vector of declared structural point-mass locations.
+#' @param atom_mask Optional logical vector marking structural atom draws in `draws`.
+#' @param coverage Target central coverage before half-IQR tail capping.
+#' @param tail_iqr Positive half-IQR tail multiplier (default `4`).
+#' @param law A `bt_law` object.
+#' @param curves Data frame with numeric columns `x`, `y`, and character `group`.
+#' @param poles Optional data frame of declared density singularities (`x`, `side`, `kind`).
+#' @param max_width_frac,max_excess_mass,tower_ratio,pole_headroom Two-regime y-cap thresholds.
+#' @param y_cap `"auto"`, `FALSE`, or a positive numeric cap height.
+#' @param x_limits Optional visible horizontal range.
+#' @param central_x Optional named list with the 25% and 75% quantiles of each group. The default computes them from the curves.
+#' @param y_floor The lower end of the vertical axis. `fade_frac` is a share of the height above it.
+#' @param cap_height Numeric clipping height, or `NULL` for no clipping.
+#' @param fade_frac Fraction of cap height rendered dotted near clipped exits.
+#' @param kind Plot spec kind or palette family.
+#' @param layers,axes,metadata,id,title,legend,clipping,layout Declarative `bt_plot_spec` fields.
+#' @param spec,x,data A `bt_plot_spec`, `bt_plot_collection`, or coercible object.
+#' @param xlim,ylim,ylim2 Optional explicit horizontal, primary vertical, and secondary probability limits.
+#' @param x_range Default x-window policy: `"union"` (default) or `"posterior"`.
+#' @param labels Optional character labels for combined traces.
+#' @param panels,ids List of child panels and optional stable machine-readable IDs.
+#' @param base_size,base_family,legend_position Theme typography and legend placement.
+#' @param plot_type Graphics backend: `"base"` or `"ggplot"`.
+#' @param add Logical; overlay onto an active device or return ggplot layers.
+#' @param main,xlab,ylab,ylab2,par_name Plot and axis titles.
+#' @param col,lty,lwd,pch,bg,cex,cex.axis,cex.lab,cex.main,las,bty Graphical style overrides.
+#' @param legend_title,legend_labels,dots_prior Legend and prior-layer style overrides.
+#' @param theme Optional \pkg{ggplot2} theme replacing `theme_bayestools()`.
+#' @param frame Axis frame style: `"floating"` (default), `"box"`, or `"none"`.
+#' @param ... Additional arguments passed to methods or theme elements.
+#' @param i Panel indices or names in a plot collection.
+#' @param object A BayesTools overlay to add to a plot.
+#' @param plot The receiving ggplot.
+#'
+#' @returns Axis definitions, range summaries, declarative `bt_plot_spec` or
+#' `bt_plot_collection` records, or rendered \pkg{ggplot2} / base graphics output.
+#' Selecting panels preserves the collection and title for nonempty subsets.
+#' Adding an overlay returns the updated plot.
+#' @name bt_plot_core
+#' @aliases bt_pretty_axes
+#' @rdname bt_plot_core
+#' @order 1
 bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero = FALSE, enclose = TRUE) {
   if (!is.numeric(range) || length(range) != 2L || any(!is.finite(range))) {
     .bt_plot_error("Supply two finite numeric range endpoints to bt_pretty_axes().",
@@ -212,6 +271,8 @@ bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero =
   )
 }
 
+#' @rdname bt_plot_core
+#' @order 2
 bt_transform_support <- function(support, transform = "identity") {
   if (!is.numeric(support) || length(support) != 2L || anyNA(support)) {
     .bt_plot_error("Supply two support bounds.", "BayesTools_plot_input")
@@ -622,6 +683,8 @@ bt_transform_support <- function(support, transform = "identity") {
   c(lo, hi)
 }
 
+#' @rdname bt_plot_core
+#' @order 3
 bt_distribution_range <- function(q_fn = NULL, draws = NULL, weights = NULL,
                                   atoms = numeric(0), support = c(-Inf, Inf),
                                   coverage = 0.999, tail_iqr = 4, atom_mask = NULL) {
@@ -698,6 +761,8 @@ bt_distribution_range <- function(q_fn = NULL, draws = NULL, weights = NULL,
   )
 }
 
+#' @rdname bt_plot_core
+#' @order 4
 bt_law_range <- function(law, coverage = 0.999, tail_iqr = 4) {
   if (!inherits(law, "bt_law")) .law_error("Supply a bt_law object.")
   if (inherits(law, "bt_mixture")) {
@@ -770,6 +835,8 @@ bt_law_range <- function(law, coverage = 0.999, tail_iqr = 4) {
   list(width = width, area = area)
 }
 
+#' @rdname bt_plot_core
+#' @order 5
 bt_resolve_ycap <- function(curves, poles = NULL, max_width_frac = 0.02,
                             max_excess_mass = 0.01, tower_ratio = 10,
                             pole_headroom = 1.25, y_cap = "auto", x_limits = NULL,
@@ -929,6 +996,8 @@ bt_resolve_ycap <- function(curves, poles = NULL, max_width_frac = 0.02,
 # Pre-split curve segments for Cue 4 (local dotted fade on top ~12% of rising
 # and falling exits into the clipping ceiling). Uncapped peaks below cap_height
 # remain completely solid; clipped peaks split cleanly without a flat plateau.
+#' @rdname bt_plot_core
+#' @order 6
 bt_clip_cue4 <- function(curves, cap_height, fade_frac = 0.12, y_floor = 0) {
   if (is.null(curves) || !nrow(curves)) {
     return(data.frame(x = numeric(0), y = numeric(0), group = character(0),
@@ -1054,6 +1123,8 @@ bt_clip_cue4 <- function(curves, cap_height, fade_frac = 0.12, y_floor = 0) {
   out
 }
 
+#' @rdname bt_plot_core
+#' @order 7
 bt_clip_curve_x <- function(curves, x_limits) {
   .bt_clip_curve_x(curves, x_limits)
 }

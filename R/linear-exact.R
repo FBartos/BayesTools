@@ -162,6 +162,8 @@
   list(order = Inf, log_c = -Inf)
 }
 
+#' @rdname bt_quadrature
+#' @order 3
 bt_exact_sum_prods <- function(ws, xs) {
   if (!is.numeric(ws) || !is.numeric(xs) || !is.null(dim(ws)) || !is.null(dim(xs)) ||
       length(ws) != length(xs) || any(!is.finite(ws)) || any(!is.finite(xs))) {
@@ -170,6 +172,8 @@ bt_exact_sum_prods <- function(ws, xs) {
   .exact_sum_prods(ws, xs)
 }
 
+#' @rdname bt_quadrature
+#' @order 4
 bt_law_end_asymp <- function(law, side = c("lower", "upper")) {
   if (!inherits(law, "bt_law") || identical(law$distribution, "point")) {
     .ordinate_error("Boundary asymptotics require a continuous bt_law prior.")

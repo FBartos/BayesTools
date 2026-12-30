@@ -40,6 +40,8 @@
 # The support of the continuous part of a contrast, or with 'at' the connected
 # part of it around a point. With 'effects', the weights are those of the
 # effects of the coefficients, as in bt_effect_probability().
+#' @rdname bt_project
+#' @order 3
 bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL, at = NULL, effects = FALSE) {
   if (effects) {
     effect <- .effect_parts(model, weights, conditional, event)
@@ -122,6 +124,8 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   do.call(rbind,intervals)
 }
 
+#' @rdname bt_project
+#' @order 2
 bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
   parts <- .linear_states(model, weights, conditional, event)
   weights <- parts$weights
@@ -155,6 +159,8 @@ bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
   as.data.frame(do.call(rbind,pieces))
 }
 
+#' @rdname bt_project
+#' @order 4
 bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, event = NULL) {
   .require_fit(fit)
   if (!relation %in% c("=", ">", "<") || !is.numeric(threshold) ||

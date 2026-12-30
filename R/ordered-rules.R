@@ -68,6 +68,30 @@
   }, numeric(1))
 }
 
+#' Shared quadrature and exact-arithmetic primitives
+#'
+#' Reusable numerical primitives shared by downstream packages for
+#' Gauss-Legendre rules on `[0, 1]`, endpoint-warped Beta quadrature nodes,
+#' Shewchuk exact inner products, and univariate law endpoint asymptotics.
+#'
+#' @param n,n_gl Positive integer Gauss-Legendre rule order.
+#' @param A,B Positive Beta shape parameters.
+#' @param extra Optional extra interior knot locations in `(0, 1)`.
+#' @param lo,hi Integration sub-interval endpoints in `[0, 1]`.
+#' @param probs Quantile probabilities used to anchor quadrature panels.
+#' @param compact Logical; if `TRUE`, omit fine endpoint sub-panels.
+#' @param ws,xs Numeric vectors of equal length.
+#' @param law A `bt_law` prior object.
+#' @param side Boundary side, `"lower"` or `"upper"`.
+#'
+#' @returns Rule nodes and weights (with `mass_error` reporting the absolute
+#' error `|sum(w) - P(lo <= U <= hi)|` for `bt_beta_quad_nodes()`),
+#' exact inner product scalar, or leading boundary asymptotic
+#' `list(order, log_c)`.
+#' @name bt_quadrature
+#' @aliases bt_gl_rule
+#' @rdname bt_quadrature
+#' @order 1
 bt_gl_rule <- function(n) {
   if (!is.numeric(n) || length(n) != 1L || !is.finite(n) ||
       n < 1 || n > .Machine$integer.max || n != floor(n)) {
@@ -216,6 +240,8 @@ bt_gl_rule <- function(n) {
        mass_error = abs(sum(w_ok) - target_mass))
 }
 
+#' @rdname bt_quadrature
+#' @order 2
 bt_beta_quad_nodes <- function(A, B, extra = numeric(0), lo = 0, hi = 1, n_gl = 32L,
                                probs = c(1e-4, 1e-2, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 1 - 1e-4),
                                compact = FALSE) {

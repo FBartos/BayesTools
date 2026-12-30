@@ -1,4 +1,19 @@
 # Shared native density utilities exposed across BayesTools and domain packages.
+#' Native bounded KDE and nested Beta-product density kernels
+#'
+#' Shared C++20 density kernels for bounded boundary-reflected Gaussian kernel density estimation and exact log-density evaluation of independent Beta products.
+#'
+#' @param x Finite numeric vector of draws.
+#' @param eval_x Numeric vector of points where the reflected KDE is evaluated.
+#' @param bounds Length-two numeric vector giving the lower and upper support limits.
+#' @param bw Optional positive finite Gaussian kernel bandwidth; defaults to `stats::bw.nrd0(x)` when `NULL`.
+#' @param alpha,beta Matching vectors of strictly positive Beta shape parameters.
+#' @param u Numeric vector of evaluation points; values outside `(0, 1)` return `-Inf` when `log_scale = FALSE`, or positive `s = -log(u)` values when `log_scale = TRUE`.
+#' @param rel_tol,abs_tol Relative and absolute quadrature tolerances for multi-factor convolutions.
+#' @param log_scale Logical; if `TRUE`, evaluate the log density of `S = -log(U)` at `u` directly, preserving upper-tail precision near `U = 1`.
+#'
+#' @returns A numeric vector of KDE values or log densities at the requested evaluation points.
+#' @rdname bt_reflect_kde
 bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = NULL) {
   if (!is.numeric(x) || !length(x) || any(!is.finite(x))) {
     .model_stop("Supply finite numeric draws for KDE evaluation.")
@@ -22,6 +37,7 @@ bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = NULL) {
         as.numeric(bw), as.numeric(eval_x))
 }
 
+#' @rdname bt_reflect_kde
 bt_beta_product_log_pdf <- function(alpha, beta, u, rel_tol = 1e-10, abs_tol = 1e-14, log_scale = FALSE) {
   if (!is.numeric(alpha) || !is.numeric(beta) || !length(alpha) ||
       length(alpha) != length(beta) || any(!is.finite(alpha) | alpha <= 0) ||

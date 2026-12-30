@@ -14,6 +14,8 @@
   tryCatch(.engine_count(x, name, minimum), bt_engine_error = function(e) .engine_error(conditionMessage(e), "control"))
 }
 
+#' @rdname bt_autofit
+#' @order 4
 bt_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_error = NULL) {
   for (name in c("max_error", "max_SD_error")) {
     x <- .control_number(get(name), name)
@@ -24,6 +26,8 @@ bt_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = NU
        max_error = .control_number(max_error, "max_error"), max_SD_error = .control_number(max_SD_error, "max_SD_error"))
 }
 
+#' @rdname bt_autofit
+#' @order 3
 bt_autofit_control <- function(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_error = NULL,
                                max_time = list(time = 60, unit = "mins"), sample_extend = 1000, restarts = 10, max_extend = 10,
                                burnin_max_Rhat = NULL, burnin_extend = 500, burnin_max_extend = 10) {
@@ -48,6 +52,8 @@ bt_autofit_control <- function(max_Rhat = 1.05, min_ESS = 500, max_error = NULL,
 # to it and the squared errors inversely, and a high R-hat asks for twice as many.
 # 'frozen' names parameters that never move whatever their statistics are, as
 # their inclusion can change.
+#' @rdname bt_autofit
+#' @order 5
 bt_check_convergence <- function(statistics, checks, required = TRUE, frozen = character()) {
   fields <- c(MCMC_error = "max_error", MCMC_SD_error = "max_SD_error", ESS = "min_ESS", R_hat = "max_Rhat")
   if (!is.data.frame(statistics) || !all(c("parameter", names(fields)) %in% names(statistics))) {
@@ -82,6 +88,8 @@ bt_check_convergence <- function(statistics, checks, required = TRUE, frozen = c
 
 # The number of draws per chain that an extension of a factor 'growth' adds,
 # with a margin and rounded to hundreds, at most twice the draws of the fit.
+#' @rdname bt_autofit
+#' @order 6
 bt_extension_draws <- function(fit, growth) {
   n <- as.double(fit$execution$sample)
   target <- round(n * (growth - 1) * 1.1, 6)
@@ -90,6 +98,8 @@ bt_extension_draws <- function(fit, growth) {
 
 # 'assess' receives a fit, the checks and the 'required' argument of
 # bt_check_convergence(), and returns the result of that function.
+#' @rdname bt_autofit
+#' @order 2
 bt_autoextend <- function(fit, control, assess, adapt = 0L, cores = 1L, silent = NULL, module_control = NULL,
                           start = Sys.time()) {
   force(start)
@@ -105,6 +115,66 @@ bt_autoextend <- function(fit, control, assess, adapt = 0L, cores = 1L, silent =
 # Fit, restart after a failed initialization, screen the warm-up when
 # 'burnin_max_Rhat' is set, and extend until the checks pass. Blocks of the
 # warm-up that fail advance the chains and are never retained.
+#' Convergence checks and automatic refitting
+#'
+#' Fit a model and extend its chains until the convergence checks pass. The
+#' package that declares the model selects the draws to check.
+#'
+#' @param max_Rhat Maximum R-hat of any parameter.
+#' @param min_ESS Minimum effective sample size of any parameter.
+#' @param max_error Maximum Monte Carlo standard error of any parameter.
+#' @param max_SD_error Maximum Monte Carlo standard error relative to the
+#'   posterior SD. Both errors are positive and the second is at most one. `NULL`
+#'   turns any of these criteria off.
+#' @param max_time List with `time` and `unit` (`"secs"`,
+#'   `"mins"`, `"hours"`, `"days"`, `"weeks"` or `"years"`),
+#'   or `NULL` for no limit. The limit is checked before each further run of JAGS.
+#' @param sample_extend Draws per chain that an extension adds, or `"auto"` to
+#'   choose the number from the statistics that failed.
+#' @param restarts Number of further attempts after JAGS fails to initialize.
+#' @param max_extend Maximum number of extensions.
+#' @param burnin_max_Rhat Maximum R-hat at the end of the warm-up. `"auto"`
+#'   depends on the number of chains. With `NULL`, the warm-up is not checked.
+#' @param burnin_extend,burnin_max_extend Draws per extension of the warm-up and
+#'   the maximum number of these extensions.
+#' @param statistics Statistics from \code{\link{bt_chain_stats}}, or a
+#'   \code{\link{bt_summary}} with chains.
+#' @param checks Limits from `bt_convergence_checks` or
+#'   `bt_autofit_control`.
+#' @param required Names of the parameters that fail if a statistic is
+#'   unavailable. `TRUE` stands for all of them and `FALSE` for none.
+#' @param model Model from \code{\link{bt_model}} or \code{\link{bt_regression}}.
+#' @param ... Settings of \code{\link{bt_fit}}, such as `chains` and
+#'   `sample`.
+#' @param control Settings from `bt_autofit_control`.
+#' @param frozen Names of parameters that fail whatever their statistics are, such as those of
+#'   [bt_frozen()].
+#' @param assess Function of a fit, the checks and `required`, which returns
+#'   the result of `bt_check_convergence`.
+#' @param fit Fit to extend.
+#' @param adapt,cores,silent,module_control Settings of \code{\link{bt_refit}}.
+#' @param start Start of the fitting time.
+#' @param growth Factor by which the number of draws has to increase.
+#'
+#' @details
+#' A restart uses the next seed. Draws of the warm-up are never retained.
+#' Only the statistics that failed determine `growth`.
+#' Restarts and a warm-up that does not converge give a warning of class
+#' `bt_autofit_warning`. When the last attempt fails, the error of JAGS is
+#' returned.
+#'
+#' @returns `bt_check_convergence` returns a list with `failed`, the statistics
+#' that failed named by parameter, and `growth`. `bt_autofit` and
+#' `bt_autoextend` return a fit, which can still fail the checks when a limit
+#' is reached. `bt_extension_draws` returns a number of draws per chain.
+#'
+#' @examples
+#' set.seed(1)
+#' draws <- cbind(a = rnorm(1000), b = cumsum(rnorm(1000)))
+#' bt_check_convergence(bt_chain_stats(draws, rep(1:2, each = 500)),
+#'                      bt_convergence_checks())
+#' @rdname bt_autofit
+#' @order 1
 bt_autofit <- function(model, ..., control, assess) {
   start <- Sys.time()
   settings <- list(...)

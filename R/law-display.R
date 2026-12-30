@@ -80,6 +80,41 @@
   out
 }
 
+#' Inspect, print, and plot prior laws
+#'
+#' Return structured metadata (family name, parameters, natural and effective
+#' support, truncation status, declared density poles, and formatted labels) for
+#' a `bt_law` object, and provide standard `print()`, `plot()`,
+#' `lines()`, and `bt_prepare_plot()` methods.
+#'
+#' @param law,x,object A `bt_law` prior object.
+#' @param digits Positive integer number of significant/decimal digits for formatting.
+#' @param show_contrast Logical; include factor contrast prefix in formatted label.
+#' @param silent Logical; suppress console printing when `TRUE`.
+#' @param kind Plot kind; scalar laws support `"prior"`.
+#' @param n,n_points Integer evaluation grid size (at least 16); `n_points` aliases `n`.
+#' @param xlim Optional numeric length-two horizontal display limits.
+#' @param coverage Target central coverage in `(0, 1)` before half-IQR tail capping.
+#' @param tail_iqr Positive half-IQR tail multiplier (default `4`, mapping Cauchy(0, 1) to `[-4, 4]`).
+#' @param transform Optional monotone display transform (e.g. `"exp"`, `"log"`, `"tanh"`, `"d_to_r"`).
+#' @param prior_range Optional numeric length-two source-scale evaluation window.
+#' @param plot_type Graphics backend: `"base"` or `"ggplot"`.
+#' @param as_data Logical; return the resolved `bt_plot_spec` without drawing.
+#' @param ... Graphical arguments forwarded by `plot()` and `lines()` to
+#'   [bt_draw_plot()]. Printing and plot preparation reject extra arguments.
+#'
+#' @details
+#' Plot a scalar prior or the marginal law of a centered Student factor.
+#' Unbound Dirichlet and other structured priors without a marginal
+#' `factor_law` raise `BayesTools_plot_method`.
+#'
+#' @returns `bt_law_info()` returns a named list describing the law.
+#' `print()` returns the law invisibly. [bt_prepare_plot()] and the plotting
+#' methods with `as_data = TRUE` return a resolved `bt_plot_spec`.
+#' With base graphics, `plot()` and `lines()` draw and return the specification
+#' invisibly. With ggplot2, `plot()` returns a plot and `lines()` an overlay.
+#' @rdname bt_law_info
+#' @order 1
 bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
   if (!inherits(law, "bt_law")) {
     .law_error("Supply a prior law created by prior(), prior_factor(), prior_ordered(), prior_regularized(), or bt_mixture().")
@@ -280,6 +315,8 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
   )
 }
 
+#' @rdname bt_law_info
+#' @order 2
 print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
   if (...length()) {
     .law_error("Unsupported arguments passed to print.bt_law().")
@@ -438,6 +475,8 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
   out
 }
 
+#' @rdname bt_plot_core
+#' @order 8
 bt_transform_poles <- function(law, transform = "identity") {
   if (!inherits(law, "bt_law")) .law_error("Supply a bt_law object.")
   if (is.null(transform) || identical(tolower(as.character(transform)[1L]), "identity")) {
@@ -475,6 +514,8 @@ bt_transform_poles <- function(law, transform = "identity") {
   any_inf
 }
 
+#' @rdname bt_law_info
+#' @order 5
 bt_prepare_plot.bt_law <- function(object, kind = "prior", n = 1000L, xlim = NULL,
                                    coverage = 0.999, tail_iqr = 4,
                                    transform = NULL, prior_range = NULL, n_points = NULL, ...) {
@@ -1053,6 +1094,8 @@ bt_prepare_plot.bt_law <- function(object, kind = "prior", n = 1000L, xlim = NUL
   bt_resolve_layout(spec, xlim = eff_xlim, coverage = coverage, tail_iqr = tail_iqr)
 }
 
+#' @rdname bt_law_info
+#' @order 3
 plot.bt_law <- function(x, plot_type = "base", ..., as_data = FALSE,
                         xlim = NULL, coverage = 0.999, tail_iqr = 4, n = 1000L,
                         transform = NULL, prior_range = NULL, n_points = NULL) {
@@ -1064,6 +1107,8 @@ plot.bt_law <- function(x, plot_type = "base", ..., as_data = FALSE,
   bt_draw_plot(spec, plot_type = plot_type, ...)
 }
 
+#' @rdname bt_law_info
+#' @order 4
 lines.bt_law <- function(x, plot_type = "base", ..., as_data = FALSE, xlim = NULL,
                          coverage = 0.999, tail_iqr = 4, n = 1000L,
                          transform = NULL, prior_range = NULL, n_points = NULL) {

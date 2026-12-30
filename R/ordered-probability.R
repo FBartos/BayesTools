@@ -152,6 +152,8 @@
 }
 
 # Public vectorized density/probability evaluator for plotting & diagnostics.
+#' @rdname ordinates
+#' @order 5
 bt_linear_density <- function(model, weights, at, conditional = TRUE, event = NULL) {
   if (!is.numeric(at) || !length(at) || anyNA(at)) .ordinate_error("Expected finite numeric evaluation points.")
   states <- .linear_states(model, weights, conditional, event)

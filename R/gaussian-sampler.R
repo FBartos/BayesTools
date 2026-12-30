@@ -15,6 +15,124 @@
 # That of the first also draws the thresholds of ordered categories, and the
 # positive parameters without a predictor that 'positive' names, by default
 # all of them with the 'program' and none without it.
+#' Sample the coefficients of a reduced Gaussian model jointly
+#'
+#' Declare a joint sampler of the coefficients, their inclusion, their prior
+#' scales and the residual standard deviation of a regression with the
+#' likelihood of \code{\link{bt_gaussian}}, \code{\link{bt_latent_gaussian}} or
+#' \code{\link{bt_rows}}.
+#'
+#' @param model A model compiled by \code{\link{bt_regression}} with a
+#'   `gaussian` argument.
+#' @param coefficients Named list with the multiplier of each prior coordinate
+#'   outside the budget, a number or the name of the residual standard
+#'   deviation. For a linear predictor of [bt_rows()], a coefficient can
+#'   also be the `"log(shape)"`, `"logit(zi)"` or `"log(nu - 1)"` of a
+#'   parameter with a prior of its own, as an intercept can. Coordinates that are not
+#'   listed keep their own samplers. By
+#'   default the multipliers declared with the priors.
+#' @param loadings Standard deviations of random effects outside the budget, as
+#'   a list named by their prior IDs. Each is a list of the `rows` of the
+#'   matrices of loadings that are proportional to it, as in `list(g = 1:2)`
+#'   for a random term `g`, and of its `multiplier`, a number (1 by
+#'   default) or the name of the residual standard deviation.
+#' @param budget An R-squared budget as a list of `r2`, `parts` and
+#'   `units`; see Details.
+#' @param sd Prior ID of the residual standard deviation. It may be supplied
+#'   when it scales only the coefficients and loadings of the sampler. Binomial
+#'   and count models have none.
+#' @param sweeps Number of joint updates per iteration.
+#' @param correlations Random terms with a single correlation parameter, such as
+#'   `cs` and `ar` structures, named by the prior IDs of these
+#'   correlations. A correlation is accepted together with `sd` and all
+#'   standard deviations of its term. The gate that includes the correlations of a term, from
+#'   [bt_correlation_factor()], can be another name.
+#' @param program Optional \code{\link{bt_program}} of the model. It then keeps
+#'   `sd` out of the sampler when this scales anything else or has another
+#'   kind of prior.
+#' @param predictor The parameter of a \code{\link{bt_rows}} likelihood whose linear
+#'   predictor this sampler updates.
+#' @param positive Names of positive parameters of a \code{\link{bt_rows}}
+#'   likelihood without a predictor, such as `"phi"`, that this sampler draws
+#'   on the log scale. By default all of them with the `program` and none
+#'   without it. Those that share their prior coordinate with other parts of the
+#'   model, have a gate or a mixture prior, or a Beta prior with a shape below 0.5,
+#'   keep their own samplers.
+#'
+#' @details
+#' Coefficients with an untruncated normal, t, Cauchy or Laplace prior, the
+#' shrinkage priors of [prior_regularized()] without a slab,
+#' [prior_g()] and centered factor priors are integrated out of the
+#' likelihood while their gates and prior scales are drawn. The coefficients
+#' then follow from their joint normal conditional distribution. A gated
+#' coefficient needs a point null at zero. Other coefficients that are always
+#' included and have a direct prior are updated one at a time. All remaining
+#' coefficients keep their own samplers. A gated standard deviation of random
+#' effects is updated here and its gate separately.
+#'
+#' A budget has the prior ID `r2` of the full R-squared with an
+#' untruncated beta prior, the prior IDs `parts` of its partition (one
+#' gamma amount of rate one per unit, or the beta ratios of a stick-breaking
+#' partition, one fewer than the units), and one list per unit in
+#' `units`. Let \eqn{W = r/(1-r)} for the full R-squared \eqn{r}, and let
+#' unit \eqn{j} receive the variance \eqn{v_j = W\phi_j} in units of the
+#' residual variance \eqn{\sigma^2}, which is one for binomial and count models. A unit
+#' has a fixed part, a random part, or both. Its list has the fields
+#' \describe{
+#' \item{`share`}{prior ID of the beta fraction of the fixed part, for a
+#' unit with both parts.}
+#' \item{`coefficients`}{prior IDs of the standard normal coordinates
+#' \eqn{z} of the fixed part.}
+#' \item{`columns`, `map`}{the design columns of the term and a
+#' matrix \eqn{T} with one row per column, such that their coefficients are
+#' \eqn{\sigma\sqrt{f}\,Tz/|z|} for the fixed variance \eqn{f}.}
+#' \item{`kernel`}{`TRUE` when \eqn{f} is instead the prior variance of
+#' a single coefficient \eqn{\sigma\sqrt{f}\,Tz}, whose coordinate \eqn{z} has a
+#' normal or Laplace prior with mean zero and variance one. Several units may
+#' then have the same gate.}
+#' \item{`gate`}{inclusion key of the coordinates.}
+#' \item{`fixed`}{`TRUE` for the fixed part of an excluded term,
+#' which has no coordinates.}
+#' \item{`random`}{inclusion keys of the random part, `TRUE` when it
+#' is always present, or `FALSE` when it never is.}
+#' \item{`rows`}{rows of the matrices of loadings, a list by random term,
+#' that are proportional to the square root of the random variance.}
+#' }
+#'
+#' A closed gate removes a part of the budget from the likelihood and leaves
+#' the prior of all variances unchanged. When the budget also has
+#' `redistribute = TRUE`, the units with an included part divide the whole \eqn{W}
+#' instead, in proportion to their shares, and the only included part of a unit has its whole
+#' share. Coefficients whose prior variance is a
+#' part of the budget are integrated out like those with their own priors. Given the other parts, any other fixed
+#' part is drawn together with its gate and the direction of its coefficients from
+#' fresh candidates weighted by the exact conditional density. The random parts
+#' and the residual standard deviation have slice updates.
+#'
+#' With one observation per random effect, data determine the residual variance
+#' \eqn{\sigma^2}, the variance \eqn{\tau^2} of an exchangeable block and its
+#' correlation \eqn{\rho} only through \eqn{\sigma^2 + \tau^2} and
+#' \eqn{\tau^2\rho}. Each correlation therefore has a slice update along the curve
+#' on which these two values and the coefficients are constant. A declaration that
+#' does not reproduce the coefficients and loadings of the model stops the fit.
+#'
+#' @returns A declaration for \code{\link{bt_fit}}, supplied as
+#' `samplers = list(gaussian = declaration)`. Its element `nodes`
+#' names the JAGS nodes that the sampler updates, and `coefficients`,
+#' `loadings` and `correlations` the prior IDs that it accepted. A model in which it accepts
+#' none signals an error of class `BayesTools_sampler_unavailable`.
+#'
+#' @seealso \code{\link{bt_r2_orbit}} for budgets with other likelihoods.
+#'
+#' @examples
+#' d <- data.frame(x = rnorm(30), z = rnorm(30))
+#' design <- bt_design(~ x + z, d)
+#' model <- bt_regression(design, character(), list(),
+#'   list(intercept = prior("normal", list(0, 2)), slopes = prior_g(sigma = 1)),
+#'   nulls = list(x = prior("point", list(0)), z = prior("point", list(0))),
+#'   gaussian = list(likelihood = bt_gaussian(design, d$x + rnorm(30)), sd = "1"))
+#' joint <- bt_gaussian_sampler(model)
+#' joint$nodes
 bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, budget = NULL, sd = NULL, sweeps = 1L, correlations = NULL,
                                 program = NULL, predictor = NULL, positive = NULL) {
   fail <- function(message) .model_stop(message, "BayesTools_sampler_declaration_error")

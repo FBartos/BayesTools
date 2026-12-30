@@ -36,6 +36,37 @@
   chain
 }
 
+#' Monte Carlo error of a posterior mean
+#'
+#' Estimate the standard error of the pooled mean across independent stationary
+#' chains. Within each chain use the initial monotone positive sequence of
+#' paired autocorrelations with an independent-draw variance floor. Compare
+#' the resulting error with the dispersion of the chain means, weighted by
+#' chain length, and report the larger estimate.
+#'
+#' @param x Finite numeric scores, in draw order within each chain.
+#' @param chain One numeric, character or factor identifier per score. With
+#'   `NULL`, the scores form a single chain.
+#' @param draws Matrix of draws with one column per quantity.
+#'
+#' @details
+#' When estimating a conditional mean, include all rows. Use the centered score
+#' divided by the observed event frequency inside the event and zero elsewhere.
+#' Constant draws have zero empirical variation. This cannot establish that
+#' all states have been visited or that the chains have converged.
+#'
+#' @returns `bt_mean_mcse` returns an estimated standard error, or `NA` if a
+#' chain has fewer than two draws. `bt_chain_stats` returns a data frame with the
+#' time-series error of the mean, also relative to the standard deviation, the
+#' effective sample size of \code{\link[coda]{effectiveSize}}, and the R-hat of
+#' \code{\link[coda]{gelman.diag}} for chains of equal length. They are `NA` for a
+#' quantity with missing or constant values. R-hat is infinite when no chain moves
+#' and their values differ. For a quantity with two values, such as an indicator, it has
+#' no correction for the degrees of freedom, which raises false alarms for rare events.
+#'
+#' @examples
+#' bt_mean_mcse(c(1, 0, 0, 1, 1, 1), rep(1:2, each = 3))
+#' @rdname bt_mean_mcse
 bt_mean_mcse <- function(x, chain = NULL) {
   if (!is.numeric(x) || !is.null(dim(x)) || !length(x) || any(!is.finite(x))) {
     .draw_error("Supply finite numeric scores in draw order.")
@@ -55,6 +86,7 @@ bt_mean_mcse <- function(x, chain = NULL) {
 # column with missing or constant values, or with few draws per chain, has none.
 # The correction for the degrees of freedom assumes normal draws. An indicator
 # has none, as a rare state would raise its R-hat in chains that agree.
+#' @rdname bt_mean_mcse
 bt_chain_stats <- function(draws, chain = NULL) {
   if (!is.matrix(draws) || !is.numeric(draws) && !is.logical(draws)) .draw_error("Supply a numeric matrix of draws.")
   chain <- .chain_labels(chain, nrow(draws))

@@ -176,6 +176,8 @@
   }, character(1L))
 }
 
+#' @rdname bt_cells
+#' @order 3
 bt_format_cell <- function(cells, style = c("canonical", "table")) {
   style <- match.arg(style)
   if (!is.data.frame(cells)) {
@@ -204,6 +206,33 @@ bt_format_cell <- function(cells, style = c("canonical", "table")) {
   }, character(1L))
 }
 
+#' Predictor-attached cell labels and structured cell resolution
+#'
+#' Construct structured predictor-axis metadata for regression terms and
+#' marginal-means grids, format canonical predictor-attached labels (such as
+#' `alloc[random]:ablat` or `alloc[dif: random]:ablat`), and parse or
+#' resolve canonical and backward-compatible legacy cell selectors.
+#'
+#' @param design A design object created by \code{\link{bt_design}}.
+#' @param term Single character string naming a declared term in `design`.
+#' @param keep_reference Logical; if `TRUE`, retain reference levels with `reference = TRUE`.
+#' @param data Optional grid data frame (defaults to \code{\link{bt_grid}(design, term)}).
+#' @param cells Structured cell metadata data frame with columns `row`, `axis`, `predictor`, `role`, and `level`.
+#' @param style Output label format: `"canonical"` (colon-separated) or `"table"` (comma-separated).
+#' @param text,selector Single character cell selector string.
+#' @param aliases Logical; if `TRUE`, accept backward-compatible legacy trailing-bracket selectors in addition to canonical predictor-attached selectors.
+#'
+#' @returns `bt_term_cells()` and `bt_grid_cells()` return a list containing
+#' canonical `labels`, structured `cells` metadata, `rows`
+#' summaries, and the term contrast `block` or grid `data`.
+#' `bt_format_cell()` returns a character vector of formatted cell labels.
+#' `bt_parse_cell()` returns a parsed representation of attached and legacy
+#' interpretations. `bt_resolve_cell()` returns the matched integer row index
+#' or signals a classed `BayesTools_cell_error`.
+#' @name bt_cells
+#' @aliases bt_term_cells
+#' @rdname bt_cells
+#' @order 1
 bt_term_cells <- function(design, term, keep_reference = FALSE) {
   .design_check(design)
   if (!is.character(term) || length(term) != 1L || is.na(term) || !term %in% design$terms) {
@@ -325,6 +354,8 @@ bt_term_cells <- function(design, term, keep_reference = FALSE) {
   )
 }
 
+#' @rdname bt_cells
+#' @order 2
 bt_grid_cells <- function(design, term, data = NULL) {
   .design_check(design)
   if (!is.character(term) || length(term) != 1L || is.na(term) || !term %in% design$terms) {
@@ -406,6 +437,8 @@ bt_grid_cells <- function(design, term, data = NULL) {
   )
 }
 
+#' @rdname bt_cells
+#' @order 4
 bt_parse_cell <- function(text) {
   if (!is.character(text) || length(text) != 1L || is.na(text) || !nzchar(trimws(text))) {
     .bt_cell_stop("Supply a nonempty character cell selector.")
@@ -540,6 +573,8 @@ bt_parse_cell <- function(text) {
   "none"
 }
 
+#' @rdname bt_cells
+#' @order 5
 bt_resolve_cell <- function(selector, cells, aliases = TRUE) {
   if (!is.character(selector) || length(selector) != 1L || is.na(selector) || !nzchar(trimws(selector))) {
     .bt_cell_stop("Supply a nonempty character cell selector.")
