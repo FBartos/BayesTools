@@ -42,3 +42,35 @@ test_that("the structured bridge retains each simplex and global scale exactly o
     expect_equal(unname(recovered), unname(x[, d$ids]), tolerance = 1e-10)
   }
 })
+
+test_that("an interaction of two ordered factors has the evidence and the posterior of its product", {
+  cells <- expand.grid(a = factor(1:3), b = factor(1:3))
+  y <- c(-.2, .1, .4, .3, .2, .9, .1, .8, 1.6)
+  d <- bt_design(~ a * b, cells, contrast = "cumulative")
+  model <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }", list(y = y),
+    list(intercept = prior("point", list(0)), a = prior_ordered(prior("normal", list(0, .5))),
+         b = prior_ordered(prior("point", list(.4)), c(.3, .7)),
+         "a:b" = prior_ordered(prior("normal", list(0, 1)), list(a = list(alpha = c(2, 1))))))
+  fit <- bt_fit(model, chains = 2L, adapt = 1000L, burnin = 500L, sample = 4000L, seed = 3L)
+  # The totals are normal given the shares of a, and those of a and b in a:b.
+  nodes <- (seq_len(24) - .5) / 24
+  grid <- expand.grid(s = nodes, u = stats::qbeta(nodes, 2, 1), v = nodes)
+  effect <- function(first) cbind(0, first, 1)
+  A <- effect(grid$s)[, rep(1:3, 3)]
+  AB <- effect(grid$u)[, rep(1:3, 3)] * effect(grid$v)[, rep(1:3, each = 3)]
+  residual <- y - .4 * c(0, .3, 1)[rep(1:3, each = 3)]
+  parts <- vapply(seq_len(nrow(grid)), function(i) {
+    X <- cbind(A[i, ], AB[i, ])
+    precision <- crossprod(X) * 4 + diag(c(4, 1))
+    b <- drop(solve(precision, crossprod(X, residual) * 4))
+    root <- determinant(precision)$modulus
+    c(sum(stats::dnorm(residual, 0, .5, log = TRUE)) + (sum(b * (precision %*% b)) + log(4) - root) / 2, b[2], grid$u[i] * grid$v[i] * b[2])
+  }, numeric(3))
+  weight <- exp(parts[1, ] - max(parts[1, ]))
+  expect_lt(abs(bt_bridge(fit, seed = 1L)$logml - max(parts[1, ]) - log(mean(weight))), .03)
+  draws <- cbind(bt_structured_draws(fit, "a:b", "total"), bt_structured_draws(fit, "a:b", "levels")[, "a:b[2,2]"])
+  error <- apply(draws, 2L, stats::sd) / sqrt(bt_chain_stats(draws, rep(1:2, each = 4000))$ESS)
+  expect_lt(max(abs(colMeans(draws) - parts[2:3, ] %*% weight / sum(weight)) / error), 4)
+  expect_identical(colnames(bt_structured_draws(fit, "a:b", "allocation")),
+                   c("ordered_share_3[1]", "ordered_share_3[2]", "ordered_share_4[1]", "ordered_share_4[2]"))
+})

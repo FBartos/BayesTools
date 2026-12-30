@@ -70,8 +70,9 @@ bt_linear_coordinates <- function(model, weights) {
       .model_stop("A shared or local random scale needs a joint prior calculation.",
                   "BayesTools_linear_target_unavailable")
     }
-    multiplier <- .ordered_weights(unit, w)
-    if (length(multiplier) != 1L) {
+    reduced <- bt_ordered_contrast(unit, w)
+    multiplier <- reduced$weights
+    if (length(reduced$unit$factors)) {
       .model_stop("This ordered contrast depends on the random allocation. Test the total or specify fixed shares.",
                   "BayesTools_linear_target_unavailable")
     }

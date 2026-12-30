@@ -50,14 +50,16 @@
     if (law$distribution == "ordered") {
       free[[u$total]] <- law$total
       values[[u$total]] <- physical[, u$total]
-      fixed <- u$fixed
-      if (law$total$distribution == "point" && law$total$lower == 0) fixed <- rep(0, length(u$ids))
-      sticks <- NULL
-      if (is.null(fixed)) {
-        sticks <- u$shares[-length(u$shares)]
+      factors <- if (law$total$distribution == "point" && law$total$lower == 0) {
+        list(list(at = rep(1L, length(u$ids)), fixed = 0))
+      } else u$factors
+      for (k in seq_along(factors)) {
+        own <- factors[[k]]
+        if (!is.null(own$fixed)) next
+        sticks <- factors[[k]]$sticks <- own$shares[-length(own$shares)]
         if (!sticks[1L] %in% names(free)) {
-          alpha <- plan$allocations[[u$split]]$alpha
-          stored_logits <- u$logits
+          alpha <- plan$allocations[[own$split]]$alpha
+          stored_logits <- own$logits
           if (!is.null(stored_logits) && all(stored_logits %in% colnames(physical))) {
             for (j in seq_along(sticks)) {
               tail <- (j + 1L):length(alpha)
@@ -66,7 +68,7 @@
               mapping$sticks <- c(mapping$sticks, sticks[j])
             }
           } else {
-            parts <- physical[, u$shares, drop = FALSE]
+            parts <- physical[, own$shares, drop = FALSE]
             if (any(!is.finite(parts) | parts <= 0) || any(abs(rowSums(parts) - 1) > 1e-10)) {
               .bridge_error("Ordered shares need to be strictly inside the simplex.")
             }
@@ -79,7 +81,7 @@
           }
         }
       }
-      mapping$ordered[[u$total]] <- list(ids = u$ids, total = u$total, fixed = fixed, sticks = sticks)
+      mapping$ordered[[u$total]] <- list(ids = u$ids, total = u$total, factors = factors)
     } else {
       global <- sprintf("regularization_scale[%d]", u$owner)
       local <- slab <- NULL
@@ -113,12 +115,16 @@
 
 .bridge_coefficients <- function(x, mapping) {
   for (unit in mapping$ordered) {
-    shares <- unit$fixed
-    if (is.null(shares)) {
-      fractions <- x[unit$sticks]
-      shares <- c(stats::plogis(fractions), 1) * cumprod(c(1, stats::plogis(-fractions)))
+    value <- x[[unit$total]]
+    for (own in unit$factors) {
+      shares <- own$fixed
+      if (is.null(shares)) {
+        fractions <- x[own$sticks]
+        shares <- c(stats::plogis(fractions), 1) * cumprod(c(1, stats::plogis(-fractions)))
+      }
+      value <- value * shares[own$at]
     }
-    x[unit$ids] <- x[[unit$total]] * shares
+    x[unit$ids] <- value
   }
   for (unit in mapping$regularized) {
     scale <- x[[unit$global]]
