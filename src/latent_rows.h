@@ -71,7 +71,7 @@ inline std::vector<double> weighted_rows(Built& built, std::size_t n, std::size_
   auto count = [](std::size_t x) { return static_cast<double>(x); };
   auto& plan = built.plan;
   plan[0] = kWeighted;
-  // Only the density of a t law has a factor 1/sd for each row.
+  // The Student layout also retains the scale factor for averaged Gaussian rows.
   plan[1] = family == Family::kStudent ? count(n) : 0.0;
   plan.resize(plan.size() + p*(p + 1)/2 + p, 0.0);
   std::size_t K = 0, node = 0;
@@ -100,8 +100,6 @@ inline std::vector<double> weighted_rows(Built& built, std::size_t n, std::size_
   return v;
 }
 
-// The plan of exp(sum_i k_i x_i - w_i x_i^2/2) for the linear terms k. A t law
-// has k = w y and the density exp(-sum_i w_i (y_i - x_i)^2/2).
 // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
 // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
 // same quantities.
@@ -111,23 +109,24 @@ inline std::vector<double> weighted_rows(Built& built, std::size_t n, std::size_
 //' drawing them in the joint sampler and in `bt_gaussian_ordinate()`.
 //'
 //' @section Model and estimand of a weighted Gaussian plan:
-//' Given `linear` \eqn{=l} and `w` from `bt::reduced::RowLaw::draw()`
-//' or a quadratic proposal, put \eqn{W=\mathrm{diag}(w)}, \eqn{v=X\beta+Zu}
+//' Given `linear` \eqn{=l} and `w` from an auxiliary draw, Gaussian row
+//' or quadratic proposal, put \eqn{W=\mathrm{diag}(w)}, \eqn{v=X\beta+Zu}
 //' and \eqn{\eta=o+v}. The columns of \eqn{Z} here include group indicators.
-//' For unit scale the kernel is \eqn{\exp(l^\top\eta-\eta^\top W\eta/2)}.
-//' For Student rows \eqn{l=Wy} and the required factor is
+//' The unit-scale layout uses \eqn{\exp(l^\top\eta-\eta^\top W\eta/2)}.
+//' In the Student layout \eqn{l=Wy} and the required factor is
 //' \deqn{(2\pi s^2)^{-n/2}\exp[-(y-\eta)^\top W(y-\eta)/(2s^2)].}
-//' This keeps all terms depending on coefficients, loadings and scale given
-//' the auxiliaries. The normal precision factor \eqn{\prod_i\sqrt{w_i}}
-//' is constant in that update. The plan represents the quadratic before
-//' averaging over \eqn{u=sAz} with \eqn{z\sim N(0,I)}.
+//' This layout also serves the Gaussian mean update with `average`
+//' \eqn{s}. Here `gaussian_update()` multiplies both response-scale
+//' coefficients from `gaussian_rows()` by \eqn{s^2}, so the relative
+//' precisions stay fixed as \eqn{s} varies. The plan omits the constant
+//' \eqn{\prod_i\sqrt{w_i}} before integrating \eqn{u=sAz}, \eqn{z\sim N(0,I)}.
 //'
 //' @section Derivation:
 //' 1. Expand minus twice the log kernel in units of \eqn{s^2}. With
 //'    `k` \eqn{=l-Wo} it is \eqn{v^\top Wv-2k^\top v+D}, where
-//'    \deqn{D=-(l+k)^\top o+1_{\mathrm{Student}}l^\top y.}
-//'    This is `constant` in `out[10]`. `weighted_rows` sets the sample
-//'    count for the normalizing term to zero except for Student rows.
+//'    \deqn{D=-(l+k)^\top o+1_{\mathrm{kStudent}}l^\top y.}
+//'    This is `constant` in `out[10]`. Only the Student layout keeps
+//'    the sample count in `weighted_rows()` for the term \eqn{-n\log s}.
 //' 2. Collect the coefficients of \eqn{\beta} and \eqn{u}:
 //'    \deqn{G=X^\top WX,\quad c=X^\top k,\quad T=Z^\top[k,\ WX],\quad S=Z^\top WZ.}
 //'    `t` supplies one row of the bracket. `cell` records whether to
@@ -148,7 +147,6 @@ inline std::vector<double> weighted_rows(Built& built, std::size_t n, std::size_
 //' @param linear,w Linear terms and weights before offset adjustment.
 //' @param out Storage for the reduction plan.
 //' @return Fills the plan with the conditional quadratic and scale count.
-//' @name bt::reduced::weigh
 //' @noRd
 inline void weigh(const Rows& d, const double* linear, const double* w, double* out) {
   std::copy(d.plan, d.plan + d.length, out);
@@ -242,7 +240,6 @@ inline void weigh(const Rows& d, const double* linear, const double* w, double* 
 //' @param z Standard normal innovations.
 //' @param eta Destination vector.
 //' @return Writes one predictor per observation.
-//' @name bt::reduced::linear_predictor
 //' @noRd
 inline void linear_predictor(const Rows& d, const double* beta, double sd, const double* loadings, const double* z,
                              std::vector<double>& eta) {
@@ -277,9 +274,8 @@ inline double log_cdf(double x) {
 // See bt::reduced::row_slopes().
 inline double hazard(double above) { return std::exp(-.5*above*above - .5*std::log(2.*polya::kPi) - log_cdf(-above)); }
 
-// Sum of independent standard normal variables above a bound. Beyond 100
-// variables one Gamma variable has the first three moments of their sum,
-// which is exact in both limits of the bound.
+// For more than 100 outcomes of one sign, match three moments with a shifted
+// gamma, or two with a normal when the fitted shape reaches 1e8.
 // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
 // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
 // same quantities.
@@ -322,7 +318,6 @@ inline double hazard(double above) { return std::exp(-.5*above*above - .5*std::l
 //' @param bound Lower truncation point.
 //' @param rng Random generator.
 //' @return Residual sum before adding the predictor.
-//' @name bt::reduced::truncated_sum
 //' @noRd
 template<class RNG>
 double truncated_sum(double count, double bound, RNG& rng) {
@@ -410,7 +405,6 @@ struct Shape {
 //' @param sd Student scale.
 //' @param shape Common size or degrees of freedom.
 //' @return Log likelihood up to terms independent of the predictor.
-//' @name bt::reduced::row_log_likelihood
 //' @noRd
 inline double row_log_likelihood(Family family, double y, double trials, double x, double sd, const Shape& shape) {
   switch (family) {
@@ -559,7 +553,6 @@ public:
   //'
   //' @param shape Positive size or degrees of freedom.
   //' @return Log profile at this shape.
-  //' @name bt::reduced::ShapeProfile::operator
   //' @noRd
   double operator()(double shape) const {
     const bool student = family_ == Family::kStudent;
@@ -638,7 +631,6 @@ inline double row_maximum(Family family, double y, double trials, const Shape& s
 //' @param x Predictor.
 //' @param shape Negative binomial size when applicable.
 //' @return Score and observed information in predictor units.
-//' @name bt::reduced::row_slopes
 //' @noRd
 inline std::pair<double, double> row_slopes(Family family, double y, double trials, double x, const Shape& shape) {
   switch (family) {
@@ -661,12 +653,8 @@ inline std::pair<double, double> row_slopes(Family family, double y, double tria
   }
 }
 
-// The likelihood exp(y x - exp(x)) of a Poisson count is exp((y - m c) x) times
-// that of m counts c with the log means x - log(m), for any c and m. The normal
-// mixtures are accurate for a count near its mean, so that c follows the mean
-// of a row and not its count, which the model may fit badly. With these limits
-// of the log mean, the expected score of a row with one part has an error below
-// 3e-4 SDs. The error grows with sqrt(m).
+// Choose artificial counts near the fitted mean per part. The score checks
+// cover selected means only, starting at 1e-5 for zero counts.
 struct Counts {
   double from = 0., to = 0.;             // the values of x to cover
   double low = HUGE_VAL, high = -HUGE_VAL;   // the values covered
@@ -712,7 +700,7 @@ struct Counts {
 
 // The counts of all rows in one chain. Windows of the adaptation set them to
 // the values of x in the last window. Its end covers the last two windows.
-// Later they only extend to new values, so that they settle.
+// Later the requested range can still expand.
 struct CountMemory {
   std::vector<Counts> rows;
   std::map<double, log_gamma::Mixture> laws;
@@ -769,14 +757,10 @@ private:
 // and the linear term k of each row.
 //   Logit link: Polya-Gamma weights (Polson, Scott and Windle 2013).
 //   Probit link: a sum of latent normal variables (Albert and Chib 1993).
-//   Negative binomial counts: Polya-Gamma weights with the shape y + shape,
-//     for the logit x - log(shape). They hold far more information than the
-//     count when the shape is large. The count is then a Poisson count given
-//     its Gamma distributed rate. The choice does not depend on x.
-//   Poisson counts: the last arrival before time one and the first one after
-//     it in a Poisson process, whose logarithms are linear in x with
-//     log-gamma errors, and their components in normal mixtures. The process
-//     has the counts above.
+//   Negative binomial: a Poisson count with a gamma rate for shape > 4 max(y, 1),
+//     otherwise Polya-Gamma weights for log odds x - log(shape).
+//   Poisson: the last arrival by time one and the gap to the next arrival.
+//     For zero counts use only the gap from time zero.
 //   t law: the precision of each row.
 class RowLaw {
   std::vector<int> terms_;
@@ -803,7 +787,7 @@ class RowLaw {
   //'    Its ratio to the desired mass is
   //'    \eqn{y!\exp[(mc-y)(x+r)]/[m^{mc}(c!)^m]}. At fixed \eqn{r,m,c},
   //'    restore the slope by starting `k` at \eqn{y-mc}.
-  //' 2. Before conditioning, the last time \eqn{T_c} and following gap
+  //' 2. For \eqn{c>0}, before conditioning, arrival \eqn{T_c} and gap
   //'    \eqn{D=T_{c+1}-T_c} are independent gamma variables of shapes
   //'    \eqn{c,1} and rate \eqn{\lambda}. Condition on
   //'    \eqn{T_c\le1<T_c+D}. The maximum of \eqn{c} uniforms gives
@@ -820,11 +804,12 @@ class RowLaw {
   //'    whose upper limit covers the high log mean minus \eqn{\log m},
   //'    then checks the lower limit. For positive counts the interval is
   //'    \deqn{\log c+[-d,2.5]/\sqrt{c+1},\qquad d=4\ (c<6),\quad d=3.1\ (c\ge6).}
-  //'    Zero covers log means through \eqn{\log 7}. `margin` adds space
-  //'    on the scale \eqn{1/\sqrt{1+\exp(x+r)}}. `prepare` covers supplied
-  //'    predictors using the conditional mean of \eqn{U} for mixed counts.
-  //'    `at` covers the realized log mean. `settle` uses recent adaptation
-  //'    windows with a limit of 100 parts. Later the range only expands.
+  //'    Zero covers log means through \eqn{\log 7}. `prepare()` covers
+  //'    predictors using the conditional mean of the rate multiplier
+  //'    for mixed counts.
+  //'    `settle()` tries up to 100 parts for recent adaptation windows.
+  //'    Even after adaptation, `CountMemory::at()` can extend the range
+  //'    and recompute \eqn{m,c} without that limit.
   //'
   //' @section What must not change:
   //' Use the gap after the last arrival, including the time left until one.
@@ -845,7 +830,6 @@ class RowLaw {
   //' @param w,k Output coefficients.
   //' @param rng Random generator.
   //' @return Writes the combined precision and linear term.
-  //' @name bt::reduced::RowLaw::arrivals
   //' @noRd
   template<class RNG>
   void arrivals(const Counts& own, double y, double x, double rate, double& w, double& k, RNG& rng) const {
@@ -906,10 +890,10 @@ public:
   //' conditional laws. For each discrete row the complete likelihood as
   //' a function of a candidate predictor \eqn{v} is proportional to
   //' \eqn{\exp(kv-wv^2/2)}. Student rows use
-  //' \eqn{s^{-1}\exp[-w(y-v)^2/(2s^2)]}. Exact conditional simulation
-  //' followed by a draw from the conditional Gaussian model preserves
-  //' the joint posterior by factorization into marginal and conditional
-  //' laws. The approximations below affect the auxiliary draw.
+  //' \eqn{s^{-1}\exp[-w(y-v)^2/(2s^2)]}. For a fixed representation,
+  //' alternating exact conditional draws preserves the joint posterior.
+  //' This argument does not establish invariance when the artificial
+  //' counts or number of parts change with the chain.
   //'
   //' @section Derivation:
   //' 1. Logit with `trials` \eqn{n} uses the identity in `bt::polya::draw()`.
@@ -930,8 +914,9 @@ public:
   //'    \eqn{U^{a+y-1}\exp[-(a+e^x)U]}, giving the same negative binomial
   //'    on integration. Draw \eqn{U\mid y,x\sim\Gamma(a+y,a+e^x)}.
   //' 4. Call `bt::reduced::RowLaw::arrivals()` with `rate` \eqn{=\log U}
-  //'    for that mixture or zero for Poisson rows. This step uses normal
-  //'    mixtures. The Polya-Gamma step also has approximate branches.
+  //'    for that mixture or zero for Poisson rows. The conditional times
+  //'    and gaps are exact. A fitted normal mixture supplies the labels
+  //'    and Gaussian coefficients. Some Polya-Gamma draws are approximate.
   //' 5. For Student errors let \eqn{w\sim\Gamma(a/2,a/2)} and
   //'    \eqn{Y\mid w\sim N(x,s^2/w)}. Multiplication adds a factor
   //'    \eqn{\sqrt w\exp[-wz^2/2]} with \eqn{z=(y-x)/s}. Hence
@@ -959,7 +944,6 @@ public:
   //' @param memory Per-chain Poisson count choices.
   //' @param adapt Whether to update adaptation windows.
   //' @return Writes one pair of coefficients per observation.
-  //' @name bt::reduced::RowLaw::draw
   //' @noRd
   template<class RNG>
   void draw(const Rows& d, const double* eta, double sd, const Shape& shape, double* w, double* k, RNG& rng,
@@ -1079,7 +1063,6 @@ public:
   //'
   //' @param d Rows accumulated during adaptation.
   //' @return Updates `k`, `w` and `information` and resets the window count.
-  //' @name bt::reduced::Surrogate::fit
   //' @noRd
   void fit(const Rows& d) {
     k.resize(d.n);
