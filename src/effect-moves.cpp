@@ -1186,11 +1186,23 @@ public:
 
 }  // namespace
 
+jags::GraphView* group_view(const std::vector<StochasticNode*>& nodes, const std::vector<StochasticNode*>& spreads,
+                            const jags::Graph& graph) {
+  bool depends = false;
+  for (StochasticNode* node : nodes) {
+    const GraphView own({node}, graph);
+    for (const StochasticNode* child : own.stochasticChildren()) {
+      depends = depends || std::find(spreads.begin(), spreads.end(), child) != spreads.end();
+    }
+  }
+  return new GraphView(nodes, graph, depends);
+}
+
 jags::Sampler* make_component_sampler(const ResolvedGroup& group, const jags::Graph& graph, unsigned int nchain,
                                       const std::shared_ptr<std::vector<RecordPtr>>& collector) {
   std::vector<StochasticNode*> nodes{group.components->root};
   nodes.insert(nodes.end(), group.components->shares.begin(), group.components->shares.end());
-  auto sampler = std::make_unique<ComponentSampler>(new GraphView(nodes, graph), group, nchain);
+  auto sampler = std::make_unique<ComponentSampler>(group_view(nodes, {group.components->root}, graph), group, nchain);
   if (collector) for (unsigned int c = 0; c < nchain; ++c) {
     collector->push_back(std::make_shared<Record>(group.entries.front().id(), group.method, static_cast<int>(c),
                                                   static_cast<int>(nodes.size())));

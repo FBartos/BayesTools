@@ -188,3 +188,18 @@ test_that("a flat prior of a factor does not depend on the order of its levels",
     expect_identical(unique(vapply(laws, `[[`, "", "distribution")), "flat")
   }
 })
+
+test_that("a distribution with another factor replaces an improper prior in the program", {
+  y <- c(1.2, .4, 2.1, 1.7, .9)
+  design <- bt_design(~ 1, data.frame(row.names = seq_along(y)))
+  declare <- function(improper, nulls = list()) {
+    bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(mu[i], pow(sigma, -2)) }", list(y = y),
+                  list(intercept = prior("normal", list(0, 1)), sigma = prior_jeffreys("scale")), nulls = nulls, improper = improper)
+  }
+  model <- declare(c(sigma = "dbtreciprocal(2)"))
+  expect_match(model$program, "sigma ~ dbtreciprocal(2)", fixed = TRUE)
+  fit <- bt_fit(model, chains = 1, sample = 200, burnin = 100, adapt = 100, seed = 1, silent = TRUE)
+  expect_error(bt_bridge(fit), class = "bt_bridge_error")
+  expect_error(declare(c(intercept = "dbtflat(1)")), "improper")
+  expect_error(declare("dbtreciprocal(2)"), "improper")
+})

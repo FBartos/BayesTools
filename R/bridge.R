@@ -181,6 +181,9 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
                       integrated_auxiliary = character(), discrete = NULL,
                       state_log_evidence = NULL) {
   .require_fit(fit)
+  if (is.null(log_likelihood) && length(fit$model$improper)) {
+    .bridge_error("Supply a log likelihood that includes the factor of the improper prior.")
+  }
   product_space <- length(fit$model$gates) > 0L || length(fit$model$mixtures) > 0L || !is.null(discrete)
   if (product_space) {
     if (is.null(log_likelihood)) {

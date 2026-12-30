@@ -71,7 +71,7 @@ bt_basis_inputs <- function(model, draws) {
 # columns, even when JAGS needs different internal identifiers.
 bt_regression <- function(design, likelihood, data, priors, nulls = list(), derived = character(),
                           scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
-                          aliases = NULL, expanded = FALSE, gaussian = NULL, gate_prior = NULL) {
+                          aliases = NULL, expanded = FALSE, gaussian = NULL, gate_prior = NULL, improper = NULL) {
   .design_check(design)
   if (!is.null(gaussian) && (!is.null(scale) || length(component_scales))) {
     .model_stop("The reduced Gaussian likelihood has one residual SD.")
@@ -182,7 +182,9 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
       groups <- c(groups, paste0("scale:", scale$terms[slopes]))
       terms <- paste(sprintf("%s * XS[i,%d]", scale_nodes, seq_along(slopes)), collapse = " + ")
     }
-    code <- c(code, sprintf("for(i in 1:N){ spread[i] <- tau * exp(%s) }", terms))
+    # The prior of tau may depend on the relative SDs, but not on tau itself.
+    code <- c(code, if ("tau" %in% names(improper)) sprintf("for(i in 1:N){ relative[i] <- exp(%s); spread[i] <- tau * relative[i] }", terms) else
+      sprintf("for(i in 1:N){ spread[i] <- tau * exp(%s) }", terms))
   }
   for (j in seq_along(component_scales)) {
     root <- component_scales[[j]]
@@ -225,7 +227,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   model <- .compile_model(syntax, c(inputs, data), priors[ids], nodes, groups, nulls,
                  derived, design, scale, auxiliary, modifiers, component_scales, aliases,
                  likelihood_body=if (is.null(replay)) c(predictor,likelihood) else replay$body,
-                 auxiliary_charts=auxiliary_charts, replay_data=replay$data, reduced=reduced$terms, gate_prior=gate_prior)
+                 auxiliary_charts=auxiliary_charts, replay_data=replay$data, reduced=reduced$terms, gate_prior=gate_prior, improper=improper)
   if (is.null(gaussian) && !length(model$structured$grams)) model else bt_model_modules(model, "BayesTools")
 }
 
