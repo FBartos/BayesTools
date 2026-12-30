@@ -11,11 +11,9 @@
   unique(keys[variable | keys %in% names(model$gates)])
 }
 
-# Reduce a contrast to its nonzero coordinates before enumerating any gates.
-# The resulting law is an exact mixture of affine Normal or constant terms.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# Gate states select the open or null law for each surviving coordinate.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior gate states of a contrast
 #'
 #' Selects the population used by the prior laws and support calculations.
@@ -29,11 +27,12 @@
 #' 1. `.fold_aliases()` adds the weights of each source. Drop zero sums.
 #'    `.event_groups()` uses `event` if supplied. Otherwise `.linear_contributors()`
 #'    keeps variable terms and gated points. An ungated constant only shifts the sum.
-#' 2. Enumerate `open` on the gated groups of the sum and the event. Ungated
-#'    groups are always open. Let \eqn{E(g)} be the union of the openings
-#'    in `opens`, or the whole space if none remain or `conditional` is false.
+#' 2. Enumerate at most 14 gates, including event-only gates when
+#'    conditioning. Ungated groups are always open. Let \eqn{E(g)} be the
+#'    union of the openings in `opens`, or the whole space if none remain
+#'    or `conditional` is false.
 #' 3. Exponentiate the marginal log masses from `.gate_log_mass()` and normalize.
-#'    \deqn{\mathrm{probability}_g=\frac{P(G=g)1_{E(g)}}{\sum_h P(G=h)1_{E(h)}}}
+#'    \eqn{\mathrm{probability}_g=\frac{P(G=g)1_{E(g)}}{\sum_h P(G=h)1_{E(h)}}}.
 #'
 #' @section What must not change:
 #' Count shared gates once. A specified event may include groups outside the sum.
@@ -80,9 +79,8 @@
 # The support of the continuous part of a contrast, or with 'at' the connected
 # part of it around a point. With 'effects', the weights are those of the
 # effects of the coefficients, as in bt_effect_probability().
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Connected support of a continuous contrast
 #'
 #' Supplies reflection limits for density estimates of coefficients or effects.
@@ -96,9 +94,11 @@
 #' 1. In each eligible state of `.linear_states()`, expand mixtures. For
 #'    independent coordinates with bounds \eqn{[l_j,u_j]}, add intervals
 #'    to the joint bounds from `.structured_limits()`.
-#'    \deqn{[L,U]=[L_0,U_0]+\sum_j [\min(w_j l_j,w_j u_j),\max(w_j l_j,w_j u_j)]}
-#'    `.linear_limits()` skips zero weights. `.sum_ends()` treats near cancellation
-#'    within \eqn{10^{-12}} times the added term as zero.
+#'
+#' \deqn{[L,U]=[L_0,U_0]+\sum_j [\min(w_j l_j,w_j u_j),\max(w_j l_j,w_j u_j)].}
+#'
+#' `.linear_limits()` skips zero weights. `.sum_ends()` treats near cancellation
+#' within \eqn{10^{-12}} times the added term as zero.
 #' 2. For `effects`, `.effect_parts()` gives weights \eqn{a+sb} and shift
 #'    \eqn{sd} at multiplier \eqn{s}. For each fixed realization the sum
 #'    is affine in \eqn{s}, so extrema occur at its bounds. Include the
@@ -125,10 +125,7 @@
 #' @param at Optional point to locate.
 #' @param effects Use the multiplied coefficients.
 #' @return Lower and upper ends.
-#' @name bt_continuous_support
 #' @noRd
-NULL
-
 bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL, at = NULL, effects = FALSE) {
   if (effects) {
     effect <- .effect_parts(model, weights, conditional, event)
@@ -214,9 +211,8 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   do.call(rbind,intervals)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian mixture prior of a contrast
 #'
 #' Builds the branch table used by `bt_test()`.
@@ -230,8 +226,10 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
 #' 1. `.linear_states()` gives \eqn{p_g}. Select each open or null law and
 #'    multiply by the case probability \eqn{q_{k\mid g}} from `bt_components()`.
 #' 2. Linearity gives `center` and independence removes the cross terms in `variance`.
-#'    \deqn{T\sim\sum_{g,k}p_g q_{k\mid g}N\left(\sum_j w_j\mu_j,\sum_j w_j^2\sigma_j^2\right)}
-#'    Each row reports the square root of its variance.
+#'
+#' \deqn{T\sim\sum_{g,k}p_g q_{k\mid g}N\left(\sum_j w_j\mu_j,\sum_j w_j^2\sigma_j^2\right).}
+#'
+#' Each row reports the square root of its variance.
 #'
 #' @section What must not change:
 #' Combine aliases before squaring weights. A zero SD denotes an atom.
@@ -249,10 +247,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
 #' @param conditional Restrict to inclusion.
 #' @param event Optional group names.
 #' @return One probability, mean and SD per branch.
-#' @name bt_linear_law
 #' @noRd
-NULL
-
 bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
   parts <- .linear_states(model, weights, conditional, event)
   weights <- parts$weights
@@ -286,9 +281,8 @@ bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
   as.data.frame(do.call(rbind,pieces))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Point and directional tests of Gaussian contrasts
 #'
 #' Compares the contrast prior with the corresponding fitted draws.
@@ -304,13 +298,19 @@ bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
 #' @section Derivation:
 #' 1. Obtain the mixture from `bt_linear_law()` and paired values `x` from `bt_project()`.
 #' 2. At equality, Bayes' rule as in `bt_density_ratio()` gives
-#'    \deqn{\log BF_{10}=\log\sum_k p_k\varphi_{s_k}(t-m_k)-\log\widehat f_{T\mid y}(t).}
-#'    Here \eqn{\varphi_s} is the centered normal density with SD \eqn{s}.
-#'    `bt_draws_log_density()` estimates the second term.
-#' 3. For a region use the matching normal tail or point indicator per branch.
-#'    Their weighted sum is `prior` and the observed fraction is `posterior`.
+#'
+#' \deqn{\log BF_{10}=\log\sum_k p_k\varphi_{s_k}(t-m_k)-\log\widehat f_{T\mid y}(t).}
+#'
+#' Here \eqn{\varphi_s} is the centered normal density with SD \eqn{s}.
+#' `bt_draws_log_density()` estimates the second term.
+#' 3. For a strict region, average normal tails and point indicators
+#'    with the prior weights. The posterior estimate is the fraction
+#'    of selected draws in the region. Both comparisons use raw values,
+#'    so rounding can move boundary atoms into the strict region.
 #'    Dividing the probability updates of the two regions gives
-#'    \deqn{\log BF_{10}=\operatorname{logit}P(A\mid y)-\operatorname{logit}P(A).}
+#'    \eqn{\log BF_{10}=\operatorname{logit}P(A\mid y)-\operatorname{logit}P(A)}.
+#'    Default `groups` uses the original weights and can list cancelled
+#'    aliases even though `event` reflects cancellation.
 #'
 #' @section What must not change:
 #' Equality needs an atom-free law. A strict region excludes boundary atoms.
@@ -328,10 +328,7 @@ bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
 #' @param conditional Restrict to inclusion.
 #' @param event Optional group names.
 #' @return Log evidence, paired heights or probabilities and population metadata.
-#' @name bt_test
 #' @noRd
-NULL
-
 bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, event = NULL) {
   .require_fit(fit)
   if (!relation %in% c("=", ">", "<") || !is.numeric(threshold) ||
