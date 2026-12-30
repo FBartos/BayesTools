@@ -6,9 +6,10 @@
 #' to render it without the original model. Load the domain package in the
 #' receiving session to register its methods.
 #'
-#' @param object A fitted model or a supported derived quantity.
+#' @param object A prior law, fitted model or supported derived quantity.
 #' @param data The prepared domain panel.
-#' @param plot_type Renderer selected by the domain method.
+#' @param plot_type Renderer selected by the domain method. For [bt_plot_spec()]
+#'   use `"base"` or `"ggplot"`.
 #' @param ... Domain-specific choices, such as a parameter or an axis label.
 #'
 #' @returns Preparation returns a serializable panel. Drawing produces base

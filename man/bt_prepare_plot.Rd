@@ -16,13 +16,14 @@ bt_draw_plot(data, plot_type = "base", ...)
 \method{bt_draw_plot}{default}(data, plot_type = "base", ...)
 }
 \arguments{
-\item{object}{A fitted model or a supported derived quantity.}
+\item{object}{A prior law, fitted model or supported derived quantity.}
 
 \item{...}{Domain-specific choices, such as a parameter or an axis label.}
 
 \item{data}{The prepared domain panel.}
 
-\item{plot_type}{Renderer selected by the domain method.}
+\item{plot_type}{Renderer selected by the domain method. For \code{\link[=bt_plot_spec]{bt_plot_spec()}}
+use \code{"base"} or \code{"ggplot"}.}
 }
 \value{
 Preparation returns a serializable panel. Drawing produces base

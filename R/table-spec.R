@@ -49,27 +49,48 @@
 #' @param name,title,export_name Internal column name, display title, and exported long-frame column name.
 #' @param type Declared column type: one of `"string"`, `"logical"`, `"integer"`, `"number"`, `"prob"`, `"pvalue"`, `"bf"`, `"mcse"`, `"ess"`, `"rhat"`, or `"percent"`.
 #' @param overtitle Optional grouping header above the column title.
-#' @param digits Optional column or formatting decimal precision (`NULL` uses adaptive Bayes factor formatting and 3 decimals for ordinary numeric columns).
-#' @param scientific Logical controlling scientific notation (`x x 10^k`) for extreme Bayes factors.
+#' @param digits Integer decimal precision from 0 to 50. Use `NA` in a column
+#'   specification to inherit the formatting setting. In printing and
+#'   formatting, `NULL` gives adaptive Bayes factor formatting, three
+#'   decimals for ordinary numbers and five for Monte Carlo errors.
+#'   Integer and effective sample size columns have no decimals.
+#' @param scientific Logical controlling scientific notation for extreme
+#'   Bayes factors. Use `NA` in a column specification to inherit it.
 #' @param align Optional column alignment (`"left"` or `"right"`).
-#' @param interval Optional list describing interval semantics (`kind`, `probability`, `group`, `endpoint`).
-#' @param bf Optional list describing Bayes factor semantics (`kind`, `direction`, `scale`).
+#' @param interval Optional list with `kind` (`"CI"` or `"PI"`), `probability`
+#'   in `[0, 1]` and optional `group` and `endpoint`.
+#' @param bf Optional list with `kind`, `direction` (`"10"` or `"01"`)
+#'   and `scale` (`"linear"` or `"log"`). Defaults are `"bf"`,
+#'   `"10"` and `"linear"`. Supply values already on that scale and
+#'   in that direction.
 #' @param visible Logical flag indicating whether the column is printed to the console.
 #' @param id,component,subtitle Table or table-set identifier, component label, and optional subtitle.
-#' @param data Plain `data.frame` storing full-precision unformatted column values.
+#' @param data Data frame of unformatted values with the same column names
+#'   and order as `columns`. Use character vectors for strings. Enter
+#'   percentages in percent units and probabilities in the unit interval.
 #' @param columns List of `bt_column_spec()` objects or an equivalent column specification data frame.
 #' @param rows Plain `data.frame` of row metadata aligned to `data`, including `parameter` and optional `id`, `component`, `label`, and `role`.
 #' @param axes Optional plain `data.frame` of structured predictor-axis metadata linked by `row_id` or `row`.
-#' @param cells Optional sparse `data.frame` of per-cell bounds (`bound_operator`), statuses, canonical `log_bf10`, and exact rational provenance (`prov_num`, `prov_den`).
+#' @param cells Optional data frame keyed by unique pairs of `row_id` and
+#'   `column`. Set `bound_operator` to `"<"`, `">"` or `NA`. Allowed
+#'   `status` values are `"ok"`, `"bounded"`, `"undefined"`,
+#'   `"unavailable"` and `"not_applicable"`. Other fields record
+#'   `log_bf10` and exact rational provenance (`prov_num`, `prov_den`).
 #' @param footnotes,warnings Optional character vectors or lists of anchored note records (`text`, optional `row_ids`, `columns`, `symbol`, `code`).
 #' @param metadata Optional plain serializable list of supplementary table or report metadata.
 #' @param tables List of `bt_table` objects with distinct `id` values.
 #' @param x A `bt_table` or `bt_table_set` object.
-#' @param i,j Optional row and column selectors for `bt_table_subset()`.
+#' @param i,j Integer positions, full-length logical masks or names.
+#'   `bt_table_subset()` matches rows by ID, then label, then parameter.
+#'   It matches columns by internal name before export name. Select at
+#'   least one column without duplicates.
 #' @param na,na.print Replacement string for missing values during console formatting.
 #' @param big.mark,decimal.mark Formatting separators for fixed-decimal output.
 #' @param include_hidden_parameter Logical; include a hidden `parameter` column when formatting without row names.
-#' @param row.names,quote,right,print.gap,max,optional,stringsAsFactors,deparse.level,... Standard printing, coercion, and combining arguments.
+#' @param row.names,quote,right,print.gap,max,optional,stringsAsFactors,deparse.level,... Printing,
+#'   coercion and combining arguments. For ordinary tables and sets,
+#'   coercion accepts `row.names` and ignores `optional` and
+#'   `stringsAsFactors`. It rejects extra arguments.
 #' @param drop Whether to simplify a one-column selection when indexing the data frame.
 #'
 #' @returns `bt_column_spec()` returns a normalized column specification list.
@@ -80,7 +101,9 @@
 #' `bt_format_table()` returns a character data frame of formatted cells.
 #' `as.data.frame()` returns a full-precision long `data.frame` with
 #' leading `component` and `parameter` columns and companion
-#' `*_bound_operator` columns whenever bounds are present.
+#' `*_bound_operator` columns whenever bounds are present. Hidden
+#' columns are exported too. Table sets stack the member tables, filling
+#' missing columns with typed missing values.
 #' `rbind.bt_table()` binds tables with identical statistical column schemas;
 #' `rbind.bt_table_set()` raises a classed error.
 #'
@@ -88,6 +111,12 @@
 #' select data frame columns or rows and columns. Use `bt_table_subset()`
 #' to retain table metadata. Dollar and double brackets can retrieve a
 #' column or field by name, or a member of a table set.
+#' @examples
+#' tab <- bt_table("estimates", data.frame(mean = c(.2, .8)),
+#'                 list(bt_column_spec("mean", title = "Mean")),
+#'                 data.frame(parameter = c("a", "b")))
+#' bt_format_table(tab)
+#' as.data.frame(bt_table_subset(tab, i = "b"))
 #' @name bt_table
 #' @aliases bt_column_spec
 #' @rdname bt_table
