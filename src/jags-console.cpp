@@ -1192,13 +1192,16 @@ SEXP serialize_reports(const std::vector<bt::RecordPtr>& records, int sample_ste
   for (R_xlen_t k = 0; k < n; ++k) {
     const auto& s = *records[static_cast<std::size_t>(k)];
     SEXP entry = PROTECT(Rf_allocVector(VECSXP, 3));
-    SEXP meta = PROTECT(Rf_allocVector(REALSXP, 11));
+    // Keep the original report prefix for readers of saved executions.
+    const int count = s.exchange ? 13 : 11;
+    SEXP meta = PROTECT(Rf_allocVector(REALSXP, count));
     double fields[] = {
         static_cast<double>(s.id), static_cast<double>(s.chain), static_cast<double>(s.dimension),
         static_cast<double>(s.warm), static_cast<double>(s.warmAccepted), static_cast<double>(s.proposed),
         static_cast<double>(s.accepted), static_cast<double>(s.fallback), static_cast<double>(s.redraws),
-        static_cast<double>(s.exact), static_cast<double>(s.levels)};
-    std::copy_n(fields, 11, REAL(meta));
+        static_cast<double>(s.exact), static_cast<double>(s.levels), static_cast<double>(s.simulated),
+        static_cast<double>(s.simulatedAccepted)};
+    std::copy_n(fields, count, REAL(meta));
     SET_VECTOR_ELT(entry, 0, meta);
     SET_VECTOR_ELT(entry, 1, Rf_mkString(bt::kMethodNames[static_cast<int>(s.method)]));
     if (s.levels > 0) {

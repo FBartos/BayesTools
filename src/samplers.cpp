@@ -455,6 +455,7 @@ struct Kernel final : jags::Sampler {
       int directions = 0;
       for (auto const& e : entries) directions += std::max(1, static_cast<int>(e.node->length()) - 1);
       auto record = std::make_shared<Record>(entries.front().id(), method, static_cast<int>(c), directions);
+      record->exchange = group_spec.exchange;
       reports.push_back(record);
       if (collector) collector->push_back(record);
     }
@@ -1834,8 +1835,16 @@ struct Kernel final : jags::Sampler {
       // exact integration on every subsequent evaluation of the surrogate.
       if (adapt) {
         if (!step.simulated) { ++report.warm; report.warmAccepted += keep; }
+      } else {
+        ++report.proposed;
+        report.accepted += keep;
+        // Count one correction even when several children used auxiliary
+        // draws, or when an attempt limit led back to integration.
+        if (step.simulated) {
+          ++report.simulated;
+          report.simulatedAccepted += keep;
+        }
       }
-      else { ++report.proposed; report.accepted += keep; }
     } else {
       if (screen && !exchange && !defer_exact_start && x == before) {
         have_exact_lp = true;
