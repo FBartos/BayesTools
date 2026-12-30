@@ -19,9 +19,8 @@
   list(value = if (point) rep(law$lower, n) else bt_quantile(law, (sample.int(n) - stats::runif(n)) / n), point = rep(point, n))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint prior draws with stratified scalar coordinates
 #'
 #' Supplies gates and coordinates to `bt_program_law()` and joint simulations.
@@ -39,8 +38,8 @@
 #'    scales and shares. For a scalar mixture draw its component by its
 #'    weights within the open or closed rows.
 #' 3. For each scalar branch of size \eqn{n}, `.stratified_rng()` uses
-#'    a uniform permutation \eqn{\pi} and independent unit uniforms \eqn{U_i}.
-#'    \deqn{X_i=F^{-1}((\pi(i)-U_i)/n)}
+#'    a uniform permutation \eqn{\pi} and independent unit uniforms \eqn{U_i}
+#'    to form \eqn{X_i=F^{-1}((\pi(i)-U_i)/n)}.
 #'    Each row mixes all equal-probability strata uniformly, while the
 #'    sample visits each once. For a point return its location and mark `points`.
 #' 4. Copy each owner's values and indicators to all its aliases.
@@ -58,10 +57,7 @@
 #' @param draws Number of rows.
 #' @param ids Requested coordinate names.
 #' @return Matrices of values, gates and point membership.
-#' @name bt_prior_draws
 #' @noRd
-NULL
-
 bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
   if (!inherits(model, "bt_model")) .model_stop("Expected a compiled model.")
   if (!.draw_integer(draws, 2L)) .model_stop("Supply the number of draws.")
@@ -102,9 +98,8 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
 # their multipliers. Coefficients with the same multiplier are added first,
 # because constants can cancel. The others move with a random multiplier and do
 # not belong to an atom.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior draws of an applied contrast
 #'
 #' Projects fitted draws in the effect units of `bt_effect_probability()`.
@@ -115,12 +110,14 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
 #' \eqn{T=\sum_j w_j m_j X_j} and retain structural atom membership.
 #'
 #' @section Derivation:
-#' 1. Obtain the `event` from `bt_project()`, combine aliases, absorb
-#'    numeric multipliers into `weights` and group the others by source.
+#' 1. `bt_project()` selects rows using coefficient weights before scaling.
+#'    A zero multiplier can therefore leave a gate in the default event
+#'    that `bt_effect_probability()` drops. Combine aliases, absorb numeric
+#'    multipliers into `weights` and group the others by source.
 #' 2. If a multiplier \eqn{S_k} also enters with weight \eqn{d_k},
 #'    collect that term inside the same product. In aligned row \eqn{i} use
-#'    \deqn{T_i=A_i+\sum_k S_{ik}\left(d_k+\sum_{j\in J_k}w_j X_{ij}\right)}
-#'    where \eqn{A_i} collects unmultiplied terms. Evaluate each bracket
+#'    \eqn{T_i=A_i+\sum_k S_{ik}\left(d_k+\sum_{j\in J_k}w_j X_{ij}\right)}.
+#'    Here \eqn{A_i} collects unmultiplied terms. Evaluate each bracket
 #'    with `bt_project()` and `own` before multiplying, allowing for
 #'    rounding when fixed terms cancel.
 #' 3. A fixed multiplier gives a fixed product if zero or if the bracket
@@ -141,10 +138,7 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
 #' @param conditional Restrict to inclusion.
 #' @param event Optional group names.
 #' @return Selected values and atom mask with full event mask.
-#' @name bt_effect_draws
 #' @noRd
-NULL
-
 bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
   .require_fit(fit)
   model <- fit$model
@@ -198,9 +192,8 @@ bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
   prior$values
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior of a derived multiple of a positive coordinate
 #'
 #' Computes densities and probabilities for shares of a scale in a model program.
@@ -214,25 +207,29 @@ bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
 #'
 #' @section Derivation:
 #' 1. Evaluate the program on `bt_prior_draws()` with the source and its
-#'    aliases set to one. Check proportionality at three more values.
-#'    `.hold_draws()` substitutes prior quantiles to distinguish structural
-#'    zeros (`zero`) from positive shares rounded to zero (`tiny`).
-#' 2. On the \eqn{n} selected rows, integrate out \eqn{X} analytically
-#'    by `bt_law_probability()`. For \eqn{m_i>0}, set
-#'    \eqn{h_i=f_X(t/m_i)/m_i} by the inverse derivative. Otherwise set
-#'    \eqn{h_i=0}. With \eqn{p_0=P(M=0)} the estimates use
-#'    \deqn{\widehat f_T(t)=\frac{\sum_i h_i}{n},\qquad \widehat P(T<t)=\widehat p_0 1_{t>0}+\frac1n\sum_{m_i>0}F_X(t/m_i).}
-#'    Reverse the inequality and use the survival function for the upper
-#'    tail. Only structural zeros count at zero. Rounded positive multiples
-#'    count above zero and below any positive threshold.
-#' 3. Report the sample SD of all `height` contributions including zeros,
-#'    divided by \eqn{\sqrt n}, as a Monte Carlo error estimate.
-#'    At zero, for positive finite \eqn{f_X(0)}, finite variance requires
-#'    \eqn{E[M^{-2}1_{M>0}]<\infty}. If a multiplier behaves as
-#'    \eqn{p^\gamma} near tail probability zero, this requires
-#'    \eqn{\int_0^\epsilon p^{-2\gamma}dp<\infty}, hence \eqn{\gamma<1/2}.
-#'    `power` estimates this exponent from two tail quantiles. The
-#'    numerical screen `resolved` uses a cutoff of 0.51 for varying shares.
+#'    aliases set to one. Check three more values for proportionality. On the \eqn{n}
+#'    selected rows let \eqn{m_i} be the resulting scaled multiples.
+#'    Substitute fixed prior quantiles with `.hold_draws()`. Let \eqn{z}
+#'    be the fraction zero at the first probe and \eqn{r} the fraction
+#'    zero in the sample but positive at that probe.
+#' 2. For \eqn{m_i>0}, `bt_law_probability()` gives the conditional tails
+#'    at \eqn{t/m_i} and the inverse derivative gives height
+#'    \eqn{h_i=f_X(t/m_i)/m_i}. Sum each over positive rows and divide
+#'    by \eqn{n}. Add \eqn{(z+r)1_{t>0}} below and
+#'    \eqn{z1_{t<0}+r1_{t\leq 0}} above. The atom is \eqn{z1_{t=0}}.
+#'    When a share vanishes on part of a continuous input range, the
+#'    probe can miss zeros or count positive rows twice.
+#' 3. Pad heights with zeros. Report their sample SD divided by
+#'    \eqn{\sqrt n}, an independent-row approximation despite stratification.
+#'    At zero with \eqn{0<f_X(0)<\infty}, finite variance requires
+#'    \eqn{E[M^{-2}1_{M>0}]<\infty}. For \eqn{M} proportional to
+#'    \eqn{p^\gamma} near tail probability zero, integrating
+#'    \eqn{p^{-2\gamma}} requires \eqn{\gamma<1/2}.
+#' 4. For varying shares the zero screen requires \eqn{r=0}, finite
+#'    log source height and tail powers estimated at two quantiles no
+#'    greater than 0.51, so it can report finite errors at infinite variance.
+#'    Agreement of both fixed probes in every row bypasses the screen,
+#'    retaining even zero or infinite heights (undefined error for infinity).
 #'
 #' @section What must not change:
 #' Retain the full conditional denominator, the inverse multiplier and the zero atom. A tail probe cannot prove finite variance.
@@ -251,10 +248,7 @@ bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
 #' @param scale Positive conversion factor.
 #' @param draws Number of prior rows before conditioning.
 #' @return Function returning density, tails, atom, density error and, for varying multiples, retained count.
-#' @name bt_program_law
 #' @noRd
-NULL
-
 bt_program_law <- function(model, program, node, source, open = character(), scale = 1, draws = 50000L) {
   unavailable <- function(...) .model_stop(paste0(...), "BayesTools_linear_target_unavailable")
   if (!inherits(model, "bt_model") || !is.list(program$expressions)) .model_stop("Supply a compiled model and its program.")
@@ -313,8 +307,8 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   # ones, because a power of a symmetric coordinate could be equal there.
   spread <- .2 + .6 * (seq_along(prior$values[1L, ]) * .618) %% 1
   typical <- vapply(list(spread, rev(.95 - spread)), function(p) at_source(1, .hold_draws(prior, model, p)), multiple)
-  # If it is proportional to a power of the probability of a coordinate that is
-  # close to a bound, its inverse has a finite variance for powers up to 1 / 2.
+  # For a pure power of tail probability, the inverse has finite variance
+  # only below power 1/2. The numerical screen allows a margin.
   used <- rows & (if (length(gate)) prior$gates[, gate] else TRUE)
   free <- colnames(prior$values)[colSums(!prior$points & used) > 0]
   power <- vapply(intersect(others, free), function(id) {
