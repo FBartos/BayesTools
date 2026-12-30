@@ -10,11 +10,13 @@ prior_spike_and_slab(prior_parameter, prior_inclusion = 0.5)
 \method{print}{bt_gate}(x, ...)
 }
 \arguments{
-\item{prior_parameter}{A proper prior for the included parameter.}
+\item{prior_parameter}{A proper prior for the included parameter, as in \code{\link[=bt_gate]{bt_gate()}}.}
 
 \item{prior_inclusion}{A probability between zero and one (default 0.5)
 or a scalar prior supported on that interval. For a single gate only
-the mean of this prior affects the inclusion probability.}
+the mean of this prior affects the inclusion probability.
+For example, \code{prior("beta", list(1, 1))} and a fixed probability
+of one half give the same marginal inclusion odds.}
 
 \item{x}{A gate to print.}
 

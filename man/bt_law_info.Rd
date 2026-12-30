@@ -58,7 +58,8 @@ bt_law_info(law, digits = 2L, show_contrast = TRUE)
 
 \item{digits}{Positive integer number of significant/decimal digits for formatting.}
 
-\item{show_contrast}{Logical; include factor contrast prefix in formatted label.}
+\item{show_contrast}{Include the contrast prefix for scalar factor labels.
+Ordered and multivariate Student labels always identify their coding.}
 
 \item{silent}{Logical; suppress console printing when \code{TRUE}.}
 
@@ -75,7 +76,7 @@ bt_law_info(law, digits = 2L, show_contrast = TRUE)
 
 \item{tail_iqr}{Positive half-IQR tail multiplier (default \code{4}, mapping Cauchy(0, 1) to \verb{[-4, 4]}).}
 
-\item{n, n_points}{Integer evaluation grid size (at least 16); \code{n_points} aliases \code{n}.}
+\item{n, n_points}{Integer evaluation grid size (at least 16); \code{n_points} overrides \code{n}.}
 
 \item{transform}{Optional monotone display transform (e.g. \code{"exp"}, \code{"log"}, \code{"tanh"}, \code{"d_to_r"}).}
 
@@ -84,7 +85,14 @@ bt_law_info(law, digits = 2L, show_contrast = TRUE)
 \item{kind}{Plot kind; scalar laws support \code{"prior"}.}
 }
 \value{
-\code{bt_law_info()} returns a named list describing the law.
+\code{bt_law_info()} returns a list with \code{distribution}, \code{family_label},
+\code{parameters}, \code{natural_support}, effective \code{support}, \code{truncated},
+\code{is_point}, \code{point_location}, \code{poles}, \code{contrast}, \code{label} and
+\code{short_label}. The poles data frame gives \code{x}, \code{side} and \code{kind}.
+Mixtures include \code{components} and their probabilities in
+\code{parameters$probability}. For a mixture \code{is_point} indicates that all
+components are points, which can have different locations. Structured
+declarations describe the allocation or shared scale in the label.
 \code{print()} returns the law invisibly. \code{\link[=bt_prepare_plot]{bt_prepare_plot()}} and the plotting
 methods with \code{as_data = TRUE} return a resolved \code{bt_plot_spec}.
 With base graphics, \code{plot()} and \code{lines()} draw and return the specification

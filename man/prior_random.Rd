@@ -78,9 +78,9 @@ random_new_levels(method = c("error", "zero", "sample"))
 this supplies the default for terms without their own SD prior. In an
 allocation it supplies the SD whose variance is to be divided.}
 
-\item{covariance}{A \code{random_covariance()} specification. A block without
-one inherits the shared specification. A local specification replaces
-the whole shared declaration, including its correlation scale.}
+\item{covariance}{A \code{random_covariance()} specification. The shared and block
+specifications are stored separately. Supply the intended correlation
+scale with a local specification. The fitting package resolves defaults.}
 
 \item{cor}{Correlation prior. Use \code{prior_lkj()} for an unrestricted
 correlation matrix and a scalar prior for a single correlation.
@@ -116,11 +116,12 @@ Supply at most one of \code{sd}, \code{sd_source} and \code{parent}.}
 
 \item{target}{Use \code{"block"} to divide variance among blocks, each with
 one distinct SD, or \code{"sd_component"} for the distinct SDs of a single
-block. The latter requires at least two SDs and no local gates.}
+block. The latter requires at least two SDs, no local gates
+and \code{gate_action = "remove"}.}
 
 \item{scale}{With \code{"total_variance"} the shares divide the incoming
 variance. With \code{"mean_variance"} multiply that variance by the number
-of children before splitting it.}
+of children before splitting it. Both scales apply to both targets.}
 
 \item{inclusion}{Optional list of probabilities or probability priors
 named by child. Each gated child's mean inclusion probability must
@@ -180,7 +181,16 @@ its own SD prior. Specify the SD in just one place to avoid ambiguity.
 
 For an unrestricted correlation matrix, \code{eta = 1} gives a uniform
 distribution over correlation matrices. Larger values favor correlations
-closer to zero.
+closer to zero. See \code{\link[=bt_covariance]{bt_covariance()}} for the raw correlation ranges
+and default laws once the design is known.
+
+Under total variance, a child with fraction \code{w} of an incoming SD
+\code{s} receives SD \code{s * sqrt(w)} when open and zero when closed.
+Redistribution first divides each open fraction by the sum of open
+fractions. This leaves gate probabilities unchanged. A nested split
+uses the SD its parent actually passes on. Under mean variance,
+multiply the incoming SD by the square root of the number of children
+before applying these rules.
 
 \code{\link[=bt_allocation_tree]{bt_allocation_tree()}} checks how the splits refer to each other.
 Each child can feed one further split and each block has one owner.

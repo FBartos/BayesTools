@@ -78,7 +78,8 @@ blocks towards the division in proportion to the weights. Only for the exact ker
 
 \item{law}{Active scalar, factor or structured law, or \code{\link[=prior_lkj]{prior_lkj()}} for the
 correlations of random effects. For \code{bt_rescale()}, a prior of a coefficient or
-an SD.}
+an SD. Beta laws have no rescalable parameter. Dirichlet and
+transformed correlation laws are unavailable for rescaling.}
 
 \item{probability}{A fixed probability or a scalar prior supported on
 the unit interval.}

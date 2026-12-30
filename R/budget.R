@@ -137,7 +137,8 @@ bt_rescale <- function(law, multiplier) {
 #'   blocks towards the division in proportion to the weights. Only for the exact kernel.
 #' @param law Active scalar, factor or structured law, or [prior_lkj()] for the
 #'   correlations of random effects. For `bt_rescale()`, a prior of a coefficient or
-#'   an SD.
+#'   an SD. Beta laws have no rescalable parameter. Dirichlet and
+#'   transformed correlation laws are unavailable for rescaling.
 #' @param multiplier A positive number that multiplies the scale of the prior. For a normal law this
 #'   multiplies the SD. It divides gamma and exponential rates, adds its
 #'   logarithm to the lognormal log mean, and multiplies `tau` by its square
@@ -241,10 +242,12 @@ prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
 #' \insertCite{kuo1998variable,ohara2009review}{BayesTools}. The parameter
 #' is zero when the indicator is zero.
 #'
-#' @param prior_parameter A proper prior for the included parameter.
+#' @param prior_parameter A proper prior for the included parameter, as in [bt_gate()].
 #' @param prior_inclusion A probability between zero and one (default 0.5)
 #'   or a scalar prior supported on that interval. For a single gate only
 #'   the mean of this prior affects the inclusion probability.
+#'   For example, `prior("beta", list(1, 1))` and a fixed probability
+#'   of one half give the same marginal inclusion odds.
 #' @param x A gate to print.
 #' @param ... Unused.
 #'

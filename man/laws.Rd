@@ -60,6 +60,8 @@ overflows. This value alone cannot identify the support.
 \code{\link[=bt_mixture]{bt_mixture()}} laws support simulation, probabilities and quantiles.
 For a mixture with a point component select a component before requesting
 a log density. \code{bt_law_jags()} takes a single law.
+An improper law has a log kernel and a JAGS statement but no CDF,
+quantiles or random draws. See \code{\link[=prior_jeffreys]{prior_jeffreys()}} for its support.
 
 The JAGS statement uses precision for normal, t, Cauchy and lognormal
 laws. An inverse gamma uses a gamma auxiliary node prefixed with

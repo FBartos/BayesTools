@@ -41,7 +41,19 @@ binds the declaration to the data.
 Integrated sources contribute covariance to the selection normalizer.
 Conditioned sources contribute a realized shift. The publication groups
 define how to combine outcomes for selection. They do not determine
-which outcomes are correlated.
+which outcomes are correlated. The three source choices are separate.
+Conditioning retains the unknown realization in the normalizer.
+Integrating averages over that source. This choice is separate from
+how a sampler represents latent variables.
+
+Known sampling variance refers to the entire sampling error vector,
+including dependence between estimates. Conditioning on that vector
+leaves no independent part of it to integrate. Under the product rule
+the product is the same under any partition into publication groups.
+A singleton publication group can still be correlated with other groups.
+When all sources of variation are conditioned on, the candidate result
+is fixed and any positive selection weight cancels in normalization.
+Zero acceptance probability leaves the selected law undefined.
 
 A bare symbol names the column exactly as written in the call to
 \code{selection_model()}. Inside a wrapper this can be the wrapper's argument

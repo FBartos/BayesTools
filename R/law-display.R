@@ -89,10 +89,11 @@
 #'
 #' @param law,x,object A `bt_law` prior object.
 #' @param digits Positive integer number of significant/decimal digits for formatting.
-#' @param show_contrast Logical; include factor contrast prefix in formatted label.
+#' @param show_contrast Include the contrast prefix for scalar factor labels.
+#'   Ordered and multivariate Student labels always identify their coding.
 #' @param silent Logical; suppress console printing when `TRUE`.
 #' @param kind Plot kind; scalar laws support `"prior"`.
-#' @param n,n_points Integer evaluation grid size (at least 16); `n_points` aliases `n`.
+#' @param n,n_points Integer evaluation grid size (at least 16); `n_points` overrides `n`.
 #' @param xlim Optional numeric length-two horizontal display limits.
 #' @param coverage Target central coverage in `(0, 1)` before half-IQR tail capping.
 #' @param tail_iqr Positive half-IQR tail multiplier (default `4`, mapping Cauchy(0, 1) to `[-4, 4]`).
@@ -108,7 +109,14 @@
 #' Unbound Dirichlet and other structured priors without a marginal
 #' `factor_law` raise `BayesTools_plot_method`.
 #'
-#' @returns `bt_law_info()` returns a named list describing the law.
+#' @returns `bt_law_info()` returns a list with `distribution`, `family_label`,
+#' `parameters`, `natural_support`, effective `support`, `truncated`,
+#' `is_point`, `point_location`, `poles`, `contrast`, `label` and
+#' `short_label`. The poles data frame gives `x`, `side` and `kind`.
+#' Mixtures include `components` and their probabilities in
+#' `parameters$probability`. For a mixture `is_point` indicates that all
+#' components are points, which can have different locations. Structured
+#' declarations describe the allocation or shared scale in the label.
 #' `print()` returns the law invisibly. [bt_prepare_plot()] and the plotting
 #' methods with `as_data = TRUE` return a resolved `bt_plot_spec`.
 #' With base graphics, `plot()` and `lines()` draw and return the specification
