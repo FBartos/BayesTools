@@ -2,8 +2,9 @@
 # Each discrete model state m = (gate events, active mixture choices, optional
 # domain branch) defines its own active continuous subspace X_m (possibly 0-D
 # for pure point states). Training draws fit per-state Gaussian proposals over
-# the covered support S; uncovered held-out rows remain on the full unbroken
-# chain timeline with g = 0 so the bridge identity and MCSE stay exact.
+# the covered support S. Uncovered held-out rows contribute zero weight.
+# Keep them in chain order for the first-order Monte Carlo error estimate
+# conditional on the fitted proposal.
 
 .bridge_validate_discrete <- function(discrete, n_rows) {
   if (is.null(discrete)) return(NULL)
@@ -33,9 +34,8 @@
   list(state = state, log_prior = lp, extra = discrete$extra)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Discrete prior mass of each visited model
 #'
 #' Groups posterior rows for `.bridge_product_estimate()`.
@@ -136,12 +136,8 @@
        gate_mat = gate_mat, mix_mat = mix_mat, dom_key = dom_key)
 }
 
-# Exact cardinality and optional enumeration of all declared discrete model
-# states (gates x scalar mixtures x domain states) up to max_states so exact
-# 0-D ensembles and completeness checks inspect the complete declared space.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Size and support of the declared state space
 #'
 #' Counts positive-prior states for the completeness check in `.bridge_product_estimate()`.
@@ -161,11 +157,11 @@
 #'    `.gate_sums()` implements
 #'    \deqn{\prod_i b_i\exp\left[\sum_{i:g_i=1}\log(a_i/b_i)\right].}
 #'    A separate total gate multiplies each half by its own branch count.
-#'    For exchangeable cells with multiple choices the preliminary count
-#'    instead uses marginal support. It can count excluded patterns.
+#'    With exchangeable gates and multiple choices the preliminary count
+#'    uses independent reference probabilities and can include forbidden patterns.
 #' 3. Within `max_states` expand gates, filter by the joint mass, then
 #'    expand active components and domain levels. Return the actual length.
-#'    Above budget only the preliminary count is available.
+#'    Above budget the reported count and audit use the preliminary value.
 #'
 #' @section What must not change:
 #' The count for a constrained law must exclude forbidden patterns. Training
@@ -194,7 +190,7 @@
   dom_names <- dom_names[dom_keep]
   dom_lp <- dom_lp[dom_keep]
 
-  # Compute exact cardinality independently of max_states:
+  # Preliminary count before applying joint constraints to eligible tables:
   #   |dom| * prod_{ungated mix} n_on(id) *
   #   prod_{g in gates} (I(p_on > 0) prod_{id on g} n_on(id) + I(p_on < 1) prod_{id on g} n_off(id)).
   exact_total <- as.numeric(length(dom_names))
@@ -340,8 +336,7 @@
   TRUE
 }
 
-# Inspect a declared state descriptor (possibly unvisited) and return its
-# continuous dimension and binding for exact 0-D evaluation.
+# Inspect a declared state for exact evaluation when a binding is available.
 # See `.bridge_state_binding()` for the model and derivation.
 .bridge_inspect_declared_state <- function(fit, desc, physical, chains_raw,
                                            integrated_auxiliary, extra_all, discrete) {
@@ -364,9 +359,8 @@
 
 # Check discrete-state exploration across chains (all declared levels + marginal
 # and joint occupancy Rhat/ESS + per-axis transitions).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Exploration of discrete posterior states
 #'
 #' Checks the held-out chains for `.bridge_product_estimate()`.
@@ -536,9 +530,8 @@
   )
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Integration measure within one state
 #'
 #' Selects the free coordinates used by `.bridge_log_target()` and the proposal.
@@ -558,11 +551,14 @@
 #' 2. Integrating a point law evaluates the integrand at its location.
 #'    Move those columns into `constants`. Restore monitored beta logits
 #'    from `chains_raw` and give them real bounds. Their densities include
-#'    the logistic Jacobian in `.bridge_log_target()`.
+#'    the logistic Jacobian in `.bridge_log_target()`. Logits require an
+#'    untruncated beta law. Binding fails for a missing declared monitor
+#'    or a sparse beta in a scalar mixture, which lacks the raw logit.
 #' 3. Batch matching scalar laws in `groups` without changing the product.
-#'    `.bridge_inspect_declared_state()` can bind empty rows to identify
-#'    point states. An active structured unit gives a positive dimension
-#'    flag there, without constructing its binding.
+#'    `.bridge_inspect_declared_state()` binds zero rows to count
+#'    free columns. For active structured units it returns dimension one
+#'    without a binding, which can hide a point state and prevents the
+#'    audit from calling `state_log_evidence` for an unvisited state.
 #'
 #' @section What must not change:
 #' Fixing a gate does not imply a point null. A continuous null still
@@ -737,9 +733,8 @@
        ids = names(laws), aliases = model$aliases, log_prior = desc$log_prior)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Marginal likelihood over a union of model states
 #'
 #' Fits a mixture proposal for `bt_bridge()` or sums an entirely discrete model.
@@ -752,12 +747,15 @@
 #' \deqn{Z=\sum_m\pi_m Z_m,\qquad Z_m=\int f_m(x)\,dx,\qquad p(m,x\mid y)=\pi_m f_m(x)/Z.}
 #'
 #' @section Derivation:
-#' 1. If all enumerated states are points, \eqn{Z_m} is the likelihood at
-#'    the bound constants. For `log_terms` \eqn{t_m=\log\pi_m+\log Z_m} and
-#'    \eqn{a=\max_m t_m}, return \eqn{a+\log\sum_m e^{t_m-a}}, even for
-#'    states absent from the sample.
-#' 2. Otherwise fit `.bridge_space()` by training state. Keep points and
-#'    successful continuous fits with at least \eqn{\max(d_m+2,4)} rows
+#' 1. If inspection binds every enumerated state with zero free columns,
+#'    evaluate \eqn{Z_m} at its constants, including unvisited states.
+#'    For \eqn{t_m=\log\pi_m+\log Z_m} and \eqn{a=\max_m t_m}, return
+#'    \eqn{a+\log\sum_m e^{t_m-a}}. Zero likelihood contributes zero
+#'    unless all likelihoods vanish, in which case evaluation fails.
+#'    Fixed structured effects can miss this exact sum (see `.bridge_state_binding()`).
+#' 2. Otherwise each training point state must have finite log likelihood.
+#'    Keep these states and successful continuous fits from
+#'    `.bridge_space()` with at least \eqn{\max(d_m+2,4)} rows
 #'    in dimension \eqn{d_m}. For this set \eqn{S} use training counts
 #'    \eqn{n_m} to form `r_vec` and proposal
 #'    \deqn{r_m=n_m/\sum_{k\in S}n_k,\qquad q(m,w)=r_m\phi_{d_m}(w),\quad m\in S.}
@@ -856,9 +854,7 @@
          aliases = bind$aliases)
   }
 
-  # When the entire declared discrete state space is small and 0-dimensional
-  # (every state is a pure point model), evaluate the exact mixture evidence
-  # directly over all declared states rather than relying on MCMC occupancy.
+  # Sum exactly when inspection identifies every declared state as a point.
   if (!is.null(declared$descriptors) && length(declared$descriptors) > 0L) {
     inspected <- lapply(declared$descriptors, function(desc) {
       .bridge_inspect_declared_state(fit, desc, physical, chains_raw,
@@ -1016,12 +1012,8 @@
   names(columns) <- names(results[[1L]])
   info <- .bridge_repetitions(columns, repetitions, maxiter)
 
-  # Discrete-state exploration, exact completeness audit over unvisited declared
-  # states, and between-chain agreement diagnostics. Unvisited 0-D states are
-  # evaluated deterministically; any unvisited positive-dimensional declared state
-  # cannot be certified as negligible from a black-box likelihood and marks
-  # evidence unusable. Above the enumeration budget, completeness requires every
-  # declared state to have been visited (exact finite cardinality).
+  # Audit unvisited states using their bindings and, for continuous states,
+  # the exact evidence callback. Above budget compare visited and declared counts.
   disc_diag <- .bridge_discrete_diagnostics(part, split, fit, discrete)
   est_med <- stats::median(columns$logml)
   unvisited_states_ok <- TRUE
