@@ -6,8 +6,9 @@ Compares two models for `bf()` and `bayes_factor()`.
 | | |
 | --- | --- |
 | Function | `bf.bt_bridge_result()` in [R/evidence.R](../../R/evidence.R) |
-| Uses | `.bridge_error()`, `.evidence_rows()`, `logml()` |
-| Used by | `.onLoad()` |
+| Refers to | [`logml.bt_bridge_result()`](logml.bt_bridge_result.md) |
+| Referred to by | [`as.data.frame.bt_bf_repetitions()`](as.data.frame.bt_bf_repetitions.md), [`logml.bt_bridge_result()`](logml.bt_bridge_result.md) |
+| Name also occurs in | `.onLoad()` |
 
 ## Model and estimand of the Bayes factor
 

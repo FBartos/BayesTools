@@ -7,8 +7,9 @@ Normalizes Gaussian rows of [`bt_ordinate()`](bt_ordinate.md) and compact propos
 | | |
 | --- | --- |
 | Function | `.log_normal_interval()` in [R/ordinate-control.R](../../R/ordinate-control.R) |
-| Uses | `.law_logdiff()`, `.ordinate_error()` |
-| Used by | [`.chen_weight()`](dot-chen_weight.md), [`bt_ordinate()`](bt_ordinate.md) |
+| Refers to | [`.chen_weight()`](dot-chen_weight.md), [`bt_ordinate()`](bt_ordinate.md) |
+| Referred to by | [`bt_ordinate()`](bt_ordinate.md) |
+| Name also occurs in | `.chen_weight()`, `bt_ordinate()` |
 
 ## Model and estimand of Gaussian support mass
 

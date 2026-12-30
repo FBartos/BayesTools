@@ -6,8 +6,9 @@ Compiles the basis used by `bt_covariance_at()`, `bt_covariance_code()` and [`bt
 | | |
 | --- | --- |
 | Function | `bt_covariance()` in [R/covariance.R](../../R/covariance.R) |
-| Uses | [`.correlation_law()`](dot-correlation_law.md), `.model_stop()`, [`.structured_factor()`](dot-structured_factor.md), `.valid_ids()`, `bt_record()`, [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | [`.correlation_law()`](dot-correlation_law.md), [`bt_correlation_factor()`](bt_correlation_factor.md), [`bt_program()`](bt_program.md) |
+| Referred to by | [`.structured_factor()`](dot-structured_factor.md), [`bt_correlation_factor()`](bt_correlation_factor.md) |
+| Name also occurs in | `bt_correlation_factor()`, `bt_covariance_at()`, `bt_covariance_code()`, `src/bt_covariance_factors.h` |
 
 ## Model and estimand of a random block
 

@@ -6,8 +6,9 @@ Used by [`bt_original_design()`](bt_original_design.md) and coefficient summarie
 | | |
 | --- | --- |
 | Function | `bt_basis()` in [R/design.R](../../R/design.R) |
-| Uses | `.design_check()`, `.design_shift_rows()`, `.design_stop()`, `.design_unshift()`, [`.r_shift()`](dot-r_shift.md) |
-| Used by | `bt_basis_inputs()`, [`bt_original_design()`](bt_original_design.md) |
+| Refers to | [`.r_shift()`](dot-r_shift.md), [`bt_original_design()`](bt_original_design.md) |
+| Referred to by | [`.r_shift()`](dot-r_shift.md), [`bt_design()`](bt_design.md), [`bt_original_design()`](bt_original_design.md) |
+| Name also occurs in | `bt_basis_inputs()`, `bt_original_design()` |
 
 ## Model and estimand of the coefficient map
 

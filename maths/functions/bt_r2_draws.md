@@ -6,8 +6,9 @@ Reports the total, fixed contribution and within-term divisions of [`bt_r2_budge
 | | |
 | --- | --- |
 | Function | `bt_r2_draws()` in [R/r2-budget.R](../../R/r2-budget.R) |
-| Uses | `bt_r2_states()` |
-| Used by | none |
+| Refers to | [`bt_r2_budget()`](bt_r2_budget.md) |
+| Referred to by | [`bt_r2_budget()`](bt_r2_budget.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of realized R-squared
 

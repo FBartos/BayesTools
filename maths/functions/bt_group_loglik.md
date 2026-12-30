@@ -7,8 +7,9 @@ families of [`bt_latent_gaussian()`](bt_latent_gaussian.md).
 | | |
 | --- | --- |
 | Function | `bt_group_loglik()` in [R/gaussian.R](../../R/gaussian.R) |
-| Uses | [`.hermite_rule()`](dot-hermite_rule.md), `.latent_check()`, `.model_stop()` |
-| Used by | none |
+| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
+| Referred to by | [`.hermite_rule()`](dot-hermite_rule.md), [`bt::reduced::GroupQuadrature::integrate()`](bt__reduced__GroupQuadrature__integrate.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/group_quadrature.h`, `src/jags-target.cpp` |
 
 ## Model and estimand of a group score
 

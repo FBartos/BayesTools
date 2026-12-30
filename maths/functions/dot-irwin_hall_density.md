@@ -7,8 +7,9 @@ this law for the projection of a flat simplex.
 | | |
 | --- | --- |
 | Function | `.irwin_hall_density()` in [R/ordered-rules.R](../../R/ordered-rules.R) |
-| Uses | none |
-| Used by | `.irwin_hall_cdf()`, `.irwin_hall_nodes()`, [`.ordered_eval_component()`](dot-ordered_eval_component.md), [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md), [`.ordered_smooth_t_prob()`](dot-ordered_smooth_t_prob.md) |
+| Refers to | [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md), [`.ordered_simplex_nodes()`](dot-ordered_simplex_nodes.md) |
+| Referred to by | [`.ordered_simplex_nodes()`](dot-ordered_simplex_nodes.md) |
+| Name also occurs in | `.irwin_hall_cdf()`, `.irwin_hall_nodes()`, `.ordered_eval_component()`, `.ordered_irwin_hall_product_prob()`, `.ordered_smooth_t_prob()` |
 
 ## Model and estimand of the uniform sum
 

@@ -6,8 +6,9 @@ Selects the free coordinates used by [`.bridge_log_target()`](dot-bridge_log_tar
 | | |
 | --- | --- |
 | Function | `.bridge_state_binding()` in [R/bridge-product.R](../../R/bridge-product.R) |
-| Uses | `.bridge_error()`, [`.law_context()`](dot-law_context.md), `.sparse_beta()`, [`.structured_bridge()`](dot-structured_bridge.md), `.valid_ids()` |
-| Used by | `.bridge_inspect_declared_state()`, [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
+| Refers to | [`.bridge_log_target()`](dot-bridge_log_target.md) |
+| Referred to by | none |
+| Name also occurs in | `.bridge_inspect_declared_state()`, `.bridge_product_estimate()` |
 
 ## Model and estimand of conditional state evidence
 

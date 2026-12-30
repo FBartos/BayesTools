@@ -6,8 +6,9 @@ Computes [`bt_cdf()`](bt_cdf.md) for a mixture using the same weights as its inv
 | | |
 | --- | --- |
 | Function | `.mixture_cdf_eval()` in [R/mixture.R](../../R/mixture.R) |
-| Uses | `.dd_add()`, `.dd_div_ratio()`, `.dd_sum()`, `.dd_two_prod()`, `.law_values()`, [`bt_cdf()`](bt_cdf.md) |
-| Used by | [`bt_cdf()`](bt_cdf.md) |
+| Refers to | [`.mixture_cdf_sign()`](dot-mixture_cdf_sign.md), [`bt_cdf()`](bt_cdf.md) |
+| Referred to by | [`.mixture_cdf_sign()`](dot-mixture_cdf_sign.md), [`bt_cdf()`](bt_cdf.md) |
+| Name also occurs in | `bt_cdf()` |
 
 ## Model and estimand of a mixture probability
 

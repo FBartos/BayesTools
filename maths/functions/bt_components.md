@@ -6,8 +6,9 @@ Enumerates independent component choices for active sources.
 | | |
 | --- | --- |
 | Function | `bt_components()` in [R/mixture.R](../../R/mixture.R) |
-| Uses | `.model_stop()` |
-| Used by | `.linear_limits()`, [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), [`bt_density_ratio()`](bt_density_ratio.md), `bt_law_range()`, [`bt_linear_law()`](bt_linear_law.md), [`bt_linear_partition()`](bt_linear_partition.md), [`bt_linear_probability()`](bt_linear_probability.md), [`bt_prepare_plot.bt_law()`](bt_prepare_plot.bt_law.md), [`bt_transform_poles()`](bt_transform_poles.md) |
+| Refers to | none |
+| Referred to by | [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), [`bt_linear_law()`](bt_linear_law.md), [`bt_mixture()`](bt_mixture.md), [`bt_prepare_plot.bt_law()`](bt_prepare_plot.bt_law.md) |
+| Name also occurs in | `.linear_limits()`, `.ordered_linear_partition()`, `.ordered_linear_probability()`, `bt_density_ratio()`, `bt_law_range()`, `bt_linear_law()`, `bt_linear_partition()`, `bt_linear_probability()`, `bt_prepare_plot.bt_law()`, `bt_transform_poles()` |
 
 ## Model and estimand of the discrete prior over component tuples
 

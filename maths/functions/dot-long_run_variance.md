@@ -6,8 +6,9 @@ Estimates the variance coefficient used by [`bt_mean_mcse()`](bt_mean_mcse.md) a
 | | |
 | --- | --- |
 | Function | `.long_run_variance()` in [R/mcse.R](../../R/mcse.R) |
-| Uses | none |
-| Used by | [`bt_mean_mcse()`](bt_mean_mcse.md) |
+| Refers to | [`bt_mean_mcse()`](bt_mean_mcse.md) |
+| Referred to by | [`bt_mean_mcse()`](bt_mean_mcse.md) |
+| Name also occurs in | `bt_mean_mcse()` |
 
 ## Model and estimand of the autocorrelation correction
 

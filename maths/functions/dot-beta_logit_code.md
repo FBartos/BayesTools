@@ -7,8 +7,9 @@ is below one half.
 | | |
 | --- | --- |
 | Function | `.beta_logit_code()` in [R/laws.R](../../R/laws.R) |
-| Uses | [`.law_context()`](dot-law_context.md), `.law_statement()` |
-| Used by | `.compile_model()`, `.structured_plan()` |
+| Refers to | none |
+| Referred to by | [`bt_law_jags()`](bt_law_jags.md) |
+| Name also occurs in | `.compile_model()`, `.structured_plan()` |
 
 ## Model and estimand of the sampled log odds
 

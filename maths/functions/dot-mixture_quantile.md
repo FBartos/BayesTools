@@ -6,8 +6,9 @@ Implements [`bt_quantile()`](bt_quantile.md) for a mixture.
 | | |
 | --- | --- |
 | Function | `.mixture_quantile()` in [R/mixture.R](../../R/mixture.R) |
-| Uses | `.law_error()`, [`.mixture_cdf_sign()`](dot-mixture_cdf_sign.md), [`bt_quantile()`](bt_quantile.md) |
-| Used by | [`bt_quantile()`](bt_quantile.md) |
+| Refers to | [`.mixture_cdf_sign()`](dot-mixture_cdf_sign.md), [`bt_quantile()`](bt_quantile.md) |
+| Referred to by | [`.mixture_cdf_sign()`](dot-mixture_cdf_sign.md), [`bt_quantile()`](bt_quantile.md) |
+| Name also occurs in | `bt_quantile()` |
 
 ## Model and estimand of the first crossing of a mixture CDF
 

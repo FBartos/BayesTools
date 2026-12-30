@@ -6,8 +6,9 @@ Simulates a proper scalar law or mixture for prior calculations.
 | | |
 | --- | --- |
 | Function | `bt_rng()` in [R/laws.R](../../R/laws.R) |
-| Uses | [`.law_context()`](dot-law_context.md), `.law_error()`, `.law_scalar()`, [`bt_quantile()`](bt_quantile.md) |
-| Used by | [`.conditional_priors()`](dot-conditional_priors.md), `.r2_share_draws()`, `.structured_simulation()`, [`bt_r2_law()`](bt_r2_law.md) |
+| Refers to | [`bt_quantile()`](bt_quantile.md) |
+| Referred to by | [`bt_quantile()`](bt_quantile.md) |
+| Name also occurs in | `.conditional_priors()`, `.r2_share_draws()`, `.structured_simulation()`, `bt_r2_law()` |
 
 ## Model and estimand of prior simulation
 

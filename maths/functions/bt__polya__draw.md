@@ -7,8 +7,9 @@ negative binomial rows (Polson, Scott and Windle, 2013).
 | | |
 | --- | --- |
 | Function | `bt::polya::draw()` in [src/polya_gamma.h](../../src/polya_gamma.h) |
-| Uses | [`bt::polya::gamma()`](bt__polya__gamma.md), [`bt::polya::unit()`](bt__polya__unit.md) |
-| Used by | none |
+| Refers to | [`bt::polya::unit()`](bt__polya__unit.md), [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md) |
+| Referred to by | [`bt::polya::unit()`](bt__polya__unit.md), [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md) |
+| Name also occurs in | `src/bt_covariance_factors.h`, `src/bt_summaries.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/group_quadrature.h`, `src/latent_rows.h`, `src/latent_shape.h`, `src/log_gamma_mixture.h`, `src/mode-jumps.cpp`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/orbit.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the conditional Polya-Gamma weight
 

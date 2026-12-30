@@ -6,8 +6,9 @@ Implements [`bt_beta_product_log_pdf()`](bt_beta_product_log_pdf.md) for both ch
 | | |
 | --- | --- |
 | Function | `bt::beta_product_log_pdf()` in [src/bt_allocation_conv.h](../../src/bt_allocation_conv.h) |
-| Uses | none |
-| Used by | none |
+| Refers to | [`bt_beta_product_log_pdf()`](bt_beta_product_log_pdf.md) |
+| Referred to by | [`bt_beta_product_log_pdf()`](bt_beta_product_log_pdf.md) |
+| Name also occurs in | `src/api.cpp`, `src/bt_allocation_conv.h` |
 
 ## Model and estimand of the product of independent beta variables
 

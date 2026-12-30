@@ -6,8 +6,9 @@ Supplies the gate contribution to bridge scores and prior projections.
 | | |
 | --- | --- |
 | Function | `.gate_log_mass()` in [R/gate-prior.R](../../R/gate-prior.R) |
-| Uses | `.gate_priors()`, `.gate_table_mass()`, [`prior()`](prior.md) |
-| Used by | [`.bridge_declared_states()`](dot-bridge_declared_states.md), [`.bridge_discrete_partition()`](dot-bridge_discrete_partition.md), [`.gate_log_prior()`](dot-gate_log_prior.md), [`.linear_states()`](dot-linear_states.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
+| Refers to | [`bt_gate_probability()`](bt_gate_probability.md) |
+| Referred to by | [`.bridge_discrete_partition()`](dot-bridge_discrete_partition.md), [`.gate_log_prior()`](dot-gate_log_prior.md), [`.linear_states()`](dot-linear_states.md) |
+| Name also occurs in | `.bridge_declared_states()`, `.bridge_discrete_partition()`, `.gate_log_prior()`, `.linear_states()`, `bt_gaussian_ordinate()` |
 
 ## Model and estimand of the raw gate marginal
 

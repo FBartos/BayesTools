@@ -7,8 +7,9 @@ following Fruehwirth-Schnatter and colleagues (2009).
 | | |
 | --- | --- |
 | Function | `bt::log_gamma::Mixture::draw()` in [src/log_gamma_mixture.h](../../src/log_gamma_mixture.h) |
-| Uses | none |
-| Used by | none |
+| Refers to | [`bt::reduced::RowLaw::arrivals()`](bt__reduced__RowLaw__arrivals.md) |
+| Referred to by | [`bt::reduced::RowLaw::arrivals()`](bt__reduced__RowLaw__arrivals.md) |
+| Name also occurs in | `src/bt_covariance_factors.h`, `src/bt_summaries.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/group_quadrature.h`, `src/latent_rows.h`, `src/latent_shape.h`, `src/log_gamma_mixture.h`, `src/mode-jumps.cpp`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/orbit.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the conditional mixture label
 

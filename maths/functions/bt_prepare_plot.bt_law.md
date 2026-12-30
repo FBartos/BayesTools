@@ -6,8 +6,9 @@ Constructs density and spike data for scalar prior plots.
 | | |
 | --- | --- |
 | Function | `bt_prepare_plot.bt_law()` in [R/law-display.R](../../R/law-display.R) |
-| Uses | `.bt_half_iqr_window()`, `.bt_open_endpoint_is_zero()`, `.bt_transform_eval()`, `.bt_transform_inv()`, `.bt_transform_poles()`, `.bt_validate_range_controls()`, `.model_stop()`, [`bt_cdf()`](bt_cdf.md), [`bt_components()`](bt_components.md), [`bt_law_info()`](bt_law_info.md), `bt_law_range()`, [`bt_log_density()`](bt_log_density.md), `bt_plot_spec()`, `bt_pretty_axes()`, [`bt_quantile()`](bt_quantile.md), `bt_resolve_layout()`, [`bt_transform_support()`](bt_transform_support.md) |
-| Used by | none |
+| Refers to | [`bt_components()`](bt_components.md), [`bt_log_density()`](bt_log_density.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of the displayed prior measure
 

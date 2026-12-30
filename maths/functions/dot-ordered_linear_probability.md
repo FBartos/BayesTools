@@ -6,8 +6,9 @@ Used by [`bt_linear_density()`](bt_linear_density.md) and [`bt_linear_probabilit
 | | |
 | --- | --- |
 | Function | `.ordered_linear_probability()` in [R/ordered-probability.R](../../R/ordered-probability.R) |
-| Uses | [`.ordered_eval_component()`](dot-ordered_eval_component.md), [`bt_components()`](bt_components.md) |
-| Used by | [`bt_linear_density()`](bt_linear_density.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Refers to | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.ordered_eval_component()`](dot-ordered_eval_component.md), [`bt_components()`](bt_components.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Referred to by | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.ordered_eval_component()`](dot-ordered_eval_component.md), [`bt_linear_density()`](bt_linear_density.md) |
+| Name also occurs in | `bt_linear_density()`, `bt_linear_probability()` |
 
 ## Model and estimand of an ordered mixture
 

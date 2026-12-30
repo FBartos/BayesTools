@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `.design_matrix()` in [R/design.R](../../R/design.R) |
-| Uses | `.design_categorical()`, `.design_inputs()`, `.design_numeric()`, `.design_stop()` |
-| Used by | `.design_build()`, `bt_design_at()` |
+| Refers to | [`bt_design()`](bt_design.md) |
+| Referred to by | [`bt_design()`](bt_design.md) |
+| Name also occurs in | `.design_build()`, `bt_design_at()` |
 
 ## Model and estimand of design evaluation
 

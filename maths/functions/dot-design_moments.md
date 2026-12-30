@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `.design_moments()` in [R/design.R](../../R/design.R) |
-| Uses | none |
-| Used by | `.design_build()`, `.design_references()`, `.design_shift()` |
+| Refers to | [`bt_design()`](bt_design.md) |
+| Referred to by | [`bt_design()`](bt_design.md), [`bt_grid()`](bt_grid.md) |
+| Name also occurs in | `.design_build()`, `.design_references()`, `.design_shift()` |
 
 ## Model and estimand of frequency moments
 

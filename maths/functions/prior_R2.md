@@ -6,8 +6,9 @@ Records the model for [`bt_r2_budget()`](bt_r2_budget.md), which binds it to a d
 | | |
 | --- | --- |
 | Function | `prior_R2()` in [R/budget.R](../../R/budget.R) |
-| Uses | `.law_error()`, `.law_scalar()`, `.probability_law()`, `.valid_ids()`, [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | [`bt_r2_budget()`](bt_r2_budget.md) |
+| Referred to by | [`bt_r2_budget()`](bt_r2_budget.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of a variance budget
 

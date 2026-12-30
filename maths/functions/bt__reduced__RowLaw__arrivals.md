@@ -6,8 +6,9 @@ Supplies the Poisson step of [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw
 | | |
 | --- | --- |
 | Function | `bt::reduced::RowLaw::arrivals()` in [src/latent_rows.h](../../src/latent_rows.h) |
-| Uses | none |
-| Used by | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md) |
+| Refers to | [`bt::log_gamma::Mixture::draw()`](bt__log_gamma__Mixture__draw.md), [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md) |
+| Referred to by | [`bt::log_gamma::Mixture::draw()`](bt__log_gamma__Mixture__draw.md), [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md) |
+| Name also occurs in | `src/latent_rows.h`, `src/log_gamma_mixture.h` |
 
 ## Model and estimand of the arrival time update
 

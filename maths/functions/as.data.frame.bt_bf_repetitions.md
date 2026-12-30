@@ -6,8 +6,9 @@ Adds descriptive statistics when converting [`bf.bt_bridge_result()`](bf.bt_brid
 | | |
 | --- | --- |
 | Function | `as.data.frame.bt_bf_repetitions()` in [R/evidence.R](../../R/evidence.R) |
-| Uses | `.bridge_error()` |
-| Used by | none |
+| Refers to | [`bf.bt_bridge_result()`](bf.bt_bridge_result.md), [`bt_quantiles()`](bt_quantiles.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of the range and interquartile range
 

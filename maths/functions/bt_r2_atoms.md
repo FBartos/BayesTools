@@ -6,8 +6,9 @@ Classifies gate configurations for the quantities reported by [`bt_r2_law()`](bt
 | | |
 | --- | --- |
 | Function | `bt_r2_atoms()` in [R/r2-budget.R](../../R/r2-budget.R) |
-| Uses | `.r2_check_weights()`, `.r2_stop()`, `.r2_unavailable()`, `bt_r2_states()` |
-| Used by | none |
+| Refers to | [`bt_r2_budget()`](bt_r2_budget.md), [`bt_r2_law()`](bt_r2_law.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of point masses given the gates
 

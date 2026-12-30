@@ -6,8 +6,9 @@ Freezes the axes used in prediction and the coefficient map [`bt_basis()`](bt_ba
 | | |
 | --- | --- |
 | Function | `bt_design()` in [R/design.R](../../R/design.R) |
-| Uses | `.design_build()`, `.design_stop()` |
-| Used by | none |
+| Refers to | [`.design_codes()`](dot-design_codes.md), [`.design_matrix()`](dot-design_matrix.md), [`.design_moments()`](dot-design_moments.md), [`.r_coding()`](dot-r_coding.md), [`.smooth_basis()`](dot-smooth_basis.md), [`bt_basis()`](bt_basis.md) |
+| Referred to by | [`.design_codes()`](dot-design_codes.md), [`.design_matrix()`](dot-design_matrix.md), [`.design_moments()`](dot-design_moments.md), [`.r_coding()`](dot-r_coding.md), [`.transform_bind()`](dot-transform_bind.md) |
+| Name also occurs in | `.design_build()`, `.design_check()`, `.join_designs()` |
 
 ## Model and estimand of the fitted design
 

@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `.rows_code()` in [R/rows.R](../../R/rows.R) |
-| Uses | `.code_expressions()`, `.code_loadings()`, `.design_identity()`, `.integrated_effects()`, `.law_text()`, `.model_stop()`, `.row_scalar()`, [`.threshold_orders()`](dot-threshold_orders.md), `.valid_ids()` |
-| Used by | none |
+| Refers to | [`.threshold_orders()`](dot-threshold_orders.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt_row_loglik()`](bt_row_loglik.md), [`bt_rows()`](bt_rows.md) |
+| Referred to by | [`.threshold_orders()`](dot-threshold_orders.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md) |
+| Name also occurs in | `bt_regression()` |
 
 ## Model and estimand of the row model given the effects
 

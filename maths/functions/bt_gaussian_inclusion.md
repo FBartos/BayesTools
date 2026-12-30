@@ -7,8 +7,9 @@ each supported gate, even if the chain visited only one state.
 | | |
 | --- | --- |
 | Function | `bt_gaussian_inclusion()` in [R/gaussian-ordinate.R](../../R/gaussian-ordinate.R) |
-| Uses | [`.configuration_laws()`](dot-configuration_laws.md), `.gated_multiplier()`, `.ordinate_model()`, `.ordinate_multipliers()`, [`bt_mean_mcse()`](bt_mean_mcse.md), `bt_sample_info()`, `bt_with_seed()` |
-| Used by | none |
+| Refers to | [`.configuration_laws()`](dot-configuration_laws.md), [`bt_mean_mcse()`](bt_mean_mcse.md) |
+| Referred to by | [`.configuration_laws()`](dot-configuration_laws.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp` |
 
 ## Model and estimand of posterior inclusion odds
 

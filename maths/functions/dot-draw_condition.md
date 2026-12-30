@@ -6,8 +6,9 @@ Updates the full population before projection or resampling in [`bt_samples()`](
 | | |
 | --- | --- |
 | Function | `.draw_condition()` in [R/samples.R](../../R/samples.R) |
-| Uses | `.draw_error()`, `.draw_normalize()` |
-| Used by | [`bt_samples()`](bt_samples.md) |
+| Refers to | [`bt_samples()`](bt_samples.md) |
+| Referred to by | [`bt_ensemble()`](bt_ensemble.md), [`bt_samples()`](bt_samples.md) |
+| Name also occurs in | `bt_samples()` |
 
 ## Model and estimand of an event in the ensemble
 

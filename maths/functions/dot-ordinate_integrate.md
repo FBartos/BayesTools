@@ -6,8 +6,9 @@ Supplies row normalizers and integration diagnostics to [`bt_ordinate()`](bt_ord
 | | |
 | --- | --- |
 | Function | `.ordinate_integrate()` in [R/ordinate-control.R](../../R/ordinate-control.R) |
-| Uses | `.ordinate_error()` |
-| Used by | [`bt_ordinate()`](bt_ordinate.md) |
+| Refers to | [`bt_ordinate()`](bt_ordinate.md) |
+| Referred to by | [`bt_ordinate()`](bt_ordinate.md) |
+| Name also occurs in | `bt_ordinate()` |
 
 ## Model and estimand of a row integral
 

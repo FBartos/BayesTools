@@ -6,8 +6,9 @@ Extends [`bt_basis()`](bt_basis.md) when centering induces missing products.
 | | |
 | --- | --- |
 | Function | `bt_original_design()` in [R/design.R](../../R/design.R) |
-| Uses | `.design_build()`, `.design_check()`, `.design_single()`, `.design_stop()`, `.design_unshift()`, [`.r_shift()`](dot-r_shift.md), [`bt_basis()`](bt_basis.md), `bt_match_terms()` |
-| Used by | none |
+| Refers to | [`.r_shift()`](dot-r_shift.md), [`bt_basis()`](bt_basis.md) |
+| Referred to by | [`.r_shift()`](dot-r_shift.md), [`bt_basis()`](bt_basis.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of the completed design
 

@@ -6,8 +6,9 @@ Completes the draws used by [`.conditional_priors()`](dot-conditional_priors.md)
 | | |
 | --- | --- |
 | Function | `.mixture_precision()` in [R/gaussian-ordinate.R](../../R/gaussian-ordinate.R) |
-| Uses | none |
-| Used by | [`.conditional_priors()`](dot-conditional_priors.md) |
+| Refers to | [`.conditional_priors()`](dot-conditional_priors.md) |
+| Referred to by | [`.conditional_priors()`](dot-conditional_priors.md) |
+| Name also occurs in | `.conditional_priors()` |
 
 ## Model and estimand of the mixing precision
 

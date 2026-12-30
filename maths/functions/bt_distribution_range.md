@@ -6,8 +6,9 @@ Provides central windows to `bt_law_range()` and posterior plots.
 | | |
 | --- | --- |
 | Function | `bt_distribution_range()` in [R/plot-axes.R](../../R/plot-axes.R) |
-| Uses | `.bt_half_iqr_window()`, `.bt_plot_error()`, `.bt_weighted_quantiles()` |
-| Used by | `bt_law_range()`, `bt_resolve_layout()` |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `bt_law_range()`, `bt_resolve_layout()` |
 
 ## Model and estimand of central coverage before tail capping
 

@@ -6,8 +6,9 @@ Used in product densities when the total has a finite reciprocal moment.
 | | |
 | --- | --- |
 | Function | `.ordered_inv_abs_moment()` in [R/ordered-boundaries.R](../../R/ordered-boundaries.R) |
-| Uses | [`.law_context()`](dot-law_context.md), `.law_log_density()`, `.ordered_gl_rule()`, [`.ordered_law_zero_asymp()`](dot-ordered_law_zero_asymp.md), [`bt_law_probability()`](bt_law_probability.md), [`bt_quantile()`](bt_quantile.md) |
-| Used by | [`.ordered_affine_beta_prob()`](dot-ordered_affine_beta_prob.md), [`.ordered_dirichlet3_product_prob()`](dot-ordered_dirichlet3_product_prob.md), [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md), [`.ordered_scaled_beta_prob()`](dot-ordered_scaled_beta_prob.md), [`.ordered_zero_density_onesign()`](dot-ordered_zero_density_onesign.md) |
+| Refers to | none |
+| Referred to by | [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md), [`.ordered_zero_density_onesign()`](dot-ordered_zero_density_onesign.md) |
+| Name also occurs in | `.ordered_affine_beta_prob()`, `.ordered_dirichlet3_product_prob()`, `.ordered_irwin_hall_product_prob()`, `.ordered_scaled_beta_prob()`, `.ordered_zero_density_onesign()` |
 
 ## Model and estimand of a signed reciprocal integral
 

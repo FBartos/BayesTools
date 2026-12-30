@@ -6,8 +6,9 @@ Checks the held-out chains for [`.bridge_product_estimate()`](dot-bridge_product
 | | |
 | --- | --- |
 | Function | `.bridge_discrete_diagnostics()` in [R/bridge-product.R](../../R/bridge-product.R) |
-| Uses | [`bt_mean_mcse()`](bt_mean_mcse.md) |
-| Used by | [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
+| Refers to | [`.bridge_product_estimate()`](dot-bridge_product_estimate.md), [`bt_chain_stats()`](bt_chain_stats.md), [`bt_mean_mcse()`](bt_mean_mcse.md) |
+| Referred to by | [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
+| Name also occurs in | `.bridge_product_estimate()` |
 
 ## Model and estimand of state occupancy and mixing
 

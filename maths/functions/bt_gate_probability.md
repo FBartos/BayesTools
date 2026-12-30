@@ -6,8 +6,9 @@ Sums compatible states for [`.model_space()`](dot-model_space.md) and [`bt_r2_la
 | | |
 | --- | --- |
 | Function | `bt_gate_probability()` in [R/gate-prior.R](../../R/gate-prior.R) |
-| Uses | `.gate_check()`, `.gate_open_cells()`, `.gate_pattern_mass()`, `.model_stop()` |
-| Used by | `.count_models()`, [`.model_space()`](dot-model_space.md), `.r2_included()` |
+| Refers to | [`.model_space()`](dot-model_space.md), [`bt_gate_prior()`](bt_gate_prior.md), [`bt_r2_law()`](bt_r2_law.md) |
+| Referred to by | [`.gate_log_mass()`](dot-gate_log_mass.md) |
+| Name also occurs in | `.count_models()`, `.model_space()`, `.r2_included()` |
 
 ## Model and estimand of a partially observed gate pattern
 

@@ -6,8 +6,9 @@ Supplies the prior terms of [`.configuration_laws()`](dot-configuration_laws.md)
 | | |
 | --- | --- |
 | Function | `.conditional_priors()` in [R/gaussian-ordinate.R](../../R/gaussian-ordinate.R) |
-| Uses | `.has_atom()`, [`.mixture_precision()`](dot-mixture_precision.md), `.structured_sd()`, [`bt_rng()`](bt_rng.md) |
-| Used by | [`.configuration_laws()`](dot-configuration_laws.md) |
+| Refers to | [`.configuration_laws()`](dot-configuration_laws.md), [`.mixture_precision()`](dot-mixture_precision.md) |
+| Referred to by | [`.configuration_laws()`](dot-configuration_laws.md), [`.mixture_precision()`](dot-mixture_precision.md) |
+| Name also occurs in | `.configuration_laws()` |
 
 ## Model and estimand of conditional prior parameters
 

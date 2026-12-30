@@ -6,8 +6,9 @@ Used by [`bt_linear_density()`](bt_linear_density.md) and the probability and pa
 | | |
 | --- | --- |
 | Function | `.linear_projection_plan()` in [R/ordered-simplex.R](../../R/ordered-simplex.R) |
-| Uses | `.fold_aliases()`, `.model_stop()`, `.valid_ids()`, [`bt_linear_coordinates()`](bt_linear_coordinates.md), [`bt_ordered_contrast()`](bt_ordered_contrast.md) |
-| Used by | [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_linear_partition()`](bt_linear_partition.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Refers to | [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_ordered_contrast()`](bt_ordered_contrast.md), [`prior_ordered()`](prior_ordered.md) |
+| Referred to by | [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), [`bt_linear_density()`](bt_linear_density.md) |
+| Name also occurs in | `.ordered_linear_partition()`, `bt_linear_density()`, `bt_linear_partition()`, `bt_linear_probability()` |
 
 ## Model and estimand of an ordered contrast
 

@@ -7,8 +7,9 @@ the likelihood in `bt_regression()`.
 | | |
 | --- | --- |
 | Function | `bt_gaussian()` in [R/gaussian.R](../../R/gaussian.R) |
-| Uses | `.design_check()`, `.design_identity()`, `.gaussian_random()`, `.gaussian_vector()`, `.gaussian_work_stop()`, `.law_scalar()`, `.model_stop()`, `.random_size()`, `bt_gaussian_plan()`, `bt_record()` |
-| Used by | none |
+| Refers to | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md) |
+| Referred to by | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
+| Name also occurs in | `.gaussian_check()`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h` |
 
 ## Model and estimand of the Gaussian reduction
 
@@ -57,7 +58,7 @@ S=U^\top U,\qquad T=U^\top[u,Q],\qquad U^\top(u-Q\gamma)=T[1,-\gamma^\top]^\top.
 ```
 
 These products, `R`, `qy`, `rss` $`=u^\top u`$, `log_weight`
-$`=\sum_i\log w_i`$ and dimensions suffice for `reduce()`. A common
+$`=\sum_i\log w_i`$ and dimensions suffice for [`reduce()`](bt__reduced__reduce.md). A common
 permutation of group blocks allows sparse elimination. `origin` undoes it.
 
 ## What must not change

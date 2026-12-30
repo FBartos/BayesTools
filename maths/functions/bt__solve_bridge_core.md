@@ -7,8 +7,9 @@ See Gronau et al. (2017), A tutorial on bridge sampling, equations 12 and 13.
 | | |
 | --- | --- |
 | Function | `bt::solve_bridge_core()` in [src/bt_bridge_core.h](../../src/bt_bridge_core.h) |
-| Uses | [`bt::logistic()`](bt__logistic.md) |
-| Used by | none |
+| Refers to | [`.bridge_solve()`](dot-bridge_solve.md) |
+| Referred to by | [`.bridge_product_estimate()`](dot-bridge_product_estimate.md), [`.bridge_solve()`](dot-bridge_solve.md) |
+| Name also occurs in | `src/api.cpp`, `src/bt_bridge_core.h` |
 
 ## Model and estimand of the marginal likelihood and its Monte Carlo error
 

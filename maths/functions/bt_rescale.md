@@ -6,8 +6,9 @@ Rescales coefficient and SD declarations, including the active law of a gate.
 | | |
 | --- | --- |
 | Function | `bt_rescale()` in [R/budget.R](../../R/budget.R) |
-| Uses | `.law_error()`, `.law_scalar()` |
-| Used by | none |
+| Refers to | [`.moment_density()`](dot-moment_density.md), [`prior_factor()`](prior_factor.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of a change in prior spread
 

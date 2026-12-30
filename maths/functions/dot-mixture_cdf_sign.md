@@ -6,8 +6,9 @@ Supplies monotone comparisons to [`.mixture_quantile()`](dot-mixture_quantile.md
 | | |
 | --- | --- |
 | Function | `.mixture_cdf_sign()` in [R/mixture.R](../../R/mixture.R) |
-| Uses | `.dd_add()`, `.dd_div_ratio()`, `.dd_mul_d()`, `.dd_sum()`, `.law_log_tails()`, `.mixture_logsum()` |
-| Used by | [`.mixture_quantile()`](dot-mixture_quantile.md) |
+| Refers to | [`.mixture_cdf_eval()`](dot-mixture_cdf_eval.md), [`.mixture_quantile()`](dot-mixture_quantile.md) |
+| Referred to by | [`.mixture_cdf_eval()`](dot-mixture_cdf_eval.md), [`.mixture_quantile()`](dot-mixture_quantile.md) |
+| Name also occurs in | `.mixture_quantile()` |
 
 ## Model and estimand of a signed CDF difference
 

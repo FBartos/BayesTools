@@ -6,8 +6,9 @@ Used by the affine Beta, three-weight and uniform-sum product integrals.
 | | |
 | --- | --- |
 | Function | `.ordered_zero_density_onesign()` in [R/ordered-boundaries.R](../../R/ordered-boundaries.R) |
-| Uses | `.model_stop()`, [`.ordered_inv_abs_moment()`](dot-ordered_inv_abs_moment.md), [`.ordered_law_zero_asymp()`](dot-ordered_law_zero_asymp.md) |
-| Used by | [`.ordered_affine_beta_prob()`](dot-ordered_affine_beta_prob.md), [`.ordered_dirichlet3_product_prob()`](dot-ordered_dirichlet3_product_prob.md), [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md) |
+| Refers to | [`.ordered_inv_abs_moment()`](dot-ordered_inv_abs_moment.md) |
+| Referred to by | [`.ordered_affine_beta_prob()`](dot-ordered_affine_beta_prob.md), [`.ordered_dirichlet3_product_prob()`](dot-ordered_dirichlet3_product_prob.md), [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md), [`.ordered_scaled_beta_prob()`](dot-ordered_scaled_beta_prob.md) |
+| Name also occurs in | `.ordered_affine_beta_prob()`, `.ordered_dirichlet3_product_prob()`, `.ordered_irwin_hall_product_prob()` |
 
 ## Model and estimand of the product limit
 

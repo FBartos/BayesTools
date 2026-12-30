@@ -6,8 +6,9 @@ Tests use the same mean update as the distributional sampler.
 | | |
 | --- | --- |
 | Function | `bt_row_draws()` in [src/row-families.cpp](../../src/row-families.cpp) |
-| Uses | none |
-| Used by | none |
+| Refers to | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt_rows()`](bt_rows.md) |
+| Referred to by | none |
+| Name also occurs in | `src/jags-target.cpp`, `src/row-families.cpp` |
 
 ## Model and estimand of Gaussian and Student mean updates
 

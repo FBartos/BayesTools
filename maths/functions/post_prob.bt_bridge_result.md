@@ -6,8 +6,9 @@ Normalizes comparable evidence records for `post_prob()`.
 | | |
 | --- | --- |
 | Function | `post_prob.bt_bridge_result()` in [R/evidence.R](../../R/evidence.R) |
-| Uses | `.bridge_error()`, `.evidence_rows()`, `.log_values()` |
-| Used by | `.onLoad()` |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `.onLoad()` |
 
 ## Model and estimand of model probabilities across repetitions
 

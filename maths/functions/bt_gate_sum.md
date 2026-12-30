@@ -6,8 +6,9 @@ Computes the concentration mixtures used by `.r2_open_shapes()`.
 | | |
 | --- | --- |
 | Function | `bt_gate_sum()` in [R/gate-prior.R](../../R/gate-prior.R) |
-| Uses | `.draw_integer()`, `.gate_check()`, `.gate_open_cells()`, `.gate_sums()`, `.gauss_rule()`, `.law_scalar()`, `.model_stop()` |
-| Used by | `.r2_open_shapes()` |
+| Refers to | [`bt_gate_prior()`](bt_gate_prior.md) |
+| Referred to by | [`bt_r2_law()`](bt_r2_law.md) |
+| Name also occurs in | `.r2_open_shapes()` |
 
 ## Model and estimand of a conditional sum of gate values
 

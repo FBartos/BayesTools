@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `.ordered_normal_mixture_prob()` in [R/ordered-simplex.R](../../R/ordered-simplex.R) |
-| Uses | none |
-| Used by | [`.ordered_eval_component()`](dot-ordered_eval_component.md) |
+| Refers to | [`.ordered_eval_component()`](dot-ordered_eval_component.md) |
+| Referred to by | [`.ordered_eval_component()`](dot-ordered_eval_component.md) |
+| Name also occurs in | `.ordered_eval_component()` |
 
 ## Model and estimand of a normal mixture
 

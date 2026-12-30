@@ -6,8 +6,9 @@ Collects the per-repetition diagnostics of [`.bridge_solve()`](dot-bridge_solve.
 | | |
 | --- | --- |
 | Function | `bt_bridge_error_measures()` in [R/evidence.R](../../R/evidence.R) |
-| Uses | `.bridge_error()` |
-| Used by | `error_measures.bt_bridge_result()` |
+| Refers to | [`.bridge_solve()`](dot-bridge_solve.md) |
+| Referred to by | none |
+| Name also occurs in | `error_measures.bt_bridge_result()` |
 
 ## Model and estimand of relative squared error
 

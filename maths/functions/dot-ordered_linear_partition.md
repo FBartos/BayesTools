@@ -6,8 +6,9 @@ Used by [`bt_linear_partition()`](bt_linear_partition.md) for joint evaluation o
 | | |
 | --- | --- |
 | Function | `.ordered_linear_partition()` in [R/ordered-probability.R](../../R/ordered-probability.R) |
-| Uses | `.deterministic_law_location()`, `.exact_dot_vec()`, [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.ordered_eval_component()`](dot-ordered_eval_component.md), `.ordinate_error()`, [`bt_components()`](bt_components.md), [`bt_linear_coordinates()`](bt_linear_coordinates.md), [`bt_on_bounds()`](bt_on_bounds.md), [`bt_partition_cells()`](bt_partition_cells.md) |
-| Used by | [`bt_linear_partition()`](bt_linear_partition.md) |
+| Refers to | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`bt_linear_partition()`](bt_linear_partition.md), [`bt_on_bounds()`](bt_on_bounds.md), [`bt_partition_cells()`](bt_partition_cells.md) |
+| Referred to by | [`.ordered_eval_component()`](dot-ordered_eval_component.md) |
+| Name also occurs in | `bt_linear_partition()` |
 
 ## Model and estimand of a prior partition
 

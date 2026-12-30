@@ -7,8 +7,9 @@ Builds a reusable score for `bt_bridge()`. The internal
 | | |
 | --- | --- |
 | Function | `bt_jags_target()` in [R/jags-target.R](../../R/jags-target.R) |
-| Uses | `.engine_arrays()`, `.engine_validate()`, `.open_target()`, `.require_fit()`, `.target_error()`, `.target_function()`, `.valid_ids()` |
-| Used by | `bt_bridge()` |
+| Refers to | none |
+| Referred to by | [`Likelihood::evaluate()`](Likelihood__evaluate.md) |
+| Name also occurs in | `bt_bridge()`, `src/jags-target.cpp` |
 
 ## Model and estimand of the likelihood of the observed graph
 

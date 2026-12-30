@@ -6,8 +6,9 @@ Integrates a prior against the normal window of a Gaussian ordinate.
 | | |
 | --- | --- |
 | Function | `.log_smoothed_density()` in [R/smoothed-density.R](../../R/smoothed-density.R) |
-| Uses | `.has_atom()`, `.law_logadd()`, `.ordinate_error()`, [`bt_gl_rule()`](bt_gl_rule.md), [`bt_law_probability()`](bt_law_probability.md), [`bt_log_density()`](bt_log_density.md), [`bt_quantile()`](bt_quantile.md) |
-| Used by | [`.configuration_laws()`](dot-configuration_laws.md) |
+| Refers to | none |
+| Referred to by | [`.configuration_laws()`](dot-configuration_laws.md) |
+| Name also occurs in | `.configuration_laws()` |
 
 ## Model and estimand of the normal convolution
 

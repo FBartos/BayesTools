@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `prior_g()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Uses | `.direct_site()`, [`.law_context()`](dot-law_context.md), `.require_proper()`, `.structured_positive()`, `.structured_scalar()`, `.structured_stop()`, `.valid_ids()`, [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | none |
+| Referred to by | [`.structured_bridge()`](dot-structured_bridge.md), [`.structured_recipe()`](dot-structured_recipe.md), [`bt_structured_rng()`](bt_structured_rng.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of the shared g prior
 

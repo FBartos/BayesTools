@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `.structured_recipe()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Uses | `.structured_side()`, `.structured_stop()` |
-| Used by | `.structured_plan()` |
+| Refers to | [`prior_g()`](prior_g.md), [`prior_ordered()`](prior_ordered.md), [`prior_regularized()`](prior_regularized.md) |
+| Referred to by | [`bt_structured_rng()`](bt_structured_rng.md) |
+| Name also occurs in | `.structured_plan()` |
 
 ## Model and estimand of structured inclusion
 

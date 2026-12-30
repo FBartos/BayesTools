@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `.threshold_orders()` in [R/rows.R](../../R/rows.R) |
-| Uses | `.model_stop()` |
-| Used by | [`.rows_code()`](dot-rows_code.md) |
+| Refers to | [`.rows_code()`](dot-rows_code.md) |
+| Referred to by | [`.rows_code()`](dot-rows_code.md) |
+| Name also occurs in | `.rows_code()` |
 
 ## Model and estimand of the threshold prior
 

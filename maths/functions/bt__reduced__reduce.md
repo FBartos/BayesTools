@@ -1,14 +1,15 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Integration of the Gaussian group effects
 
-Builds the state used by [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), `quadratic()` and the
+Builds the state used by [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`quadratic()`](bt__reduced__quadratic.md) and the
 JAGS reduction node. The same algebra applies to [`bt_latent_gaussian()`](bt_latent_gaussian.md).
 
 | | |
 | --- | --- |
 | Function | `bt::reduced::reduce()` in [src/gaussian_reduced.h](../../src/gaussian_reduced.h) |
-| Uses | none |
-| Used by | [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
+| Refers to | [`bt::reduced::quadratic()`](bt__reduced__quadratic.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
+| Referred to by | [`bt::reduced::quadratic()`](bt__reduced__quadratic.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
+| Name also occurs in | `bt_gate_dilution()`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of the reduced quadratic
 

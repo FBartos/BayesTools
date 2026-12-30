@@ -6,8 +6,9 @@ Converts the tail and atom probabilities for [`bt_linear_partition()`](bt_linear
 | | |
 | --- | --- |
 | Function | `bt_partition_cells()` in [R/linear-probability.R](../../R/linear-probability.R) |
-| Uses | `.ordinate_error()` |
-| Used by | [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`bt_linear_partition()`](bt_linear_partition.md) |
+| Refers to | [`bt_linear_partition()`](bt_linear_partition.md) |
+| Referred to by | [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`bt_linear_partition()`](bt_linear_partition.md) |
+| Name also occurs in | `.ordered_linear_partition()`, `bt_linear_partition()` |
 
 ## Model and estimand of interval and singleton probabilities
 

@@ -6,8 +6,9 @@ Evaluates columns selected by `.summarize_columns()` in [`bt_summary()`](bt_summ
 | | |
 | --- | --- |
 | Function | `bt::weighted_summaries()` in [src/bt_summaries.h](../../src/bt_summaries.h) |
-| Uses | none |
-| Used by | none |
+| Refers to | [`bt_summary()`](bt_summary.md) |
+| Referred to by | [`bt_summary()`](bt_summary.md) |
+| Name also occurs in | `src/api.cpp`, `src/bt_summaries.h` |
 
 ## Model and estimand of weighted summaries
 

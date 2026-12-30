@@ -7,8 +7,9 @@ Evaluates a scalar density by qCMDE or IWMDE. A plan from
 | | |
 | --- | --- |
 | Function | `bt_ordinate()` in [R/ordinate-evaluate.R](../../R/ordinate-evaluate.R) |
-| Uses | [`.chen_weight()`](dot-chen_weight.md), [`.log_normal_interval()`](dot-log_normal_interval.md), `.ordinate_error()`, [`.ordinate_integrate()`](dot-ordinate_integrate.md), [`.ordinate_precision()`](dot-ordinate_precision.md), `.ordinate_subset()`, `bt_density_control()`, `bt_ordinate_plan()` |
-| Used by | none |
+| Refers to | [`.chen_weight()`](dot-chen_weight.md), [`.log_normal_interval()`](dot-log_normal_interval.md), [`.ordinate_integrate()`](dot-ordinate_integrate.md), [`.ordinate_precision()`](dot-ordinate_precision.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
+| Referred to by | [`.chen_weight()`](dot-chen_weight.md), [`.log_normal_interval()`](dot-log_normal_interval.md), [`.ordinate_integrate()`](dot-ordinate_integrate.md), [`.ordinate_precision()`](dot-ordinate_precision.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of the continuous posterior ordinate
 

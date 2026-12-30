@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `.basis_invariant()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Uses | `.symmetric_law()` |
-| Used by | `.check_basis_invariance()` |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `.check_basis_invariance()` |
 
 ## Model and estimand of basis invariance
 

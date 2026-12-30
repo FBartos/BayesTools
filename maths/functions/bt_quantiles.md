@@ -6,8 +6,9 @@ Uses the matrix path of `.summarize_columns()` for vectors and matrices.
 | | |
 | --- | --- |
 | Function | `bt_quantiles()` in [R/weighted.R](../../R/weighted.R) |
-| Uses | `.check_probs()`, `.draw_error()`, `.summarize_columns()`, `.summary_prob_labels()` |
-| Used by | none |
+| Refers to | [`bt_summary()`](bt_summary.md) |
+| Referred to by | [`as.data.frame.bt_bf_repetitions()`](as.data.frame.bt_bf_repetitions.md), [`bt_summary()`](bt_summary.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of unweighted quantiles
 

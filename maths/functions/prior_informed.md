@@ -6,8 +6,9 @@ Retrieves the scalar calibration named in the informed prior help.
 | | |
 | --- | --- |
 | Function | `prior_informed()` in [R/informed.R](../../R/informed.R) |
-| Uses | `.informed_key()`, `.law_error()`, [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | [`prior()`](prior.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of a prior conditional on field and measure
 

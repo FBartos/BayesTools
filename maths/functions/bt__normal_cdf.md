@@ -6,8 +6,9 @@ Shared scalar helpers for normal probabilities and log densities.
 | | |
 | --- | --- |
 | Function | `bt::normal_cdf()` in [inst/include/BayesTools_cpp20.hpp](../../inst/include/BayesTools_cpp20.hpp) |
-| Uses | none |
-| Used by | none |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `inst/include/BayesTools_cpp20.hpp`, `src/polya_gamma.h` |
 
 ## Model and estimand of the normal functions
 

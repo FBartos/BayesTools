@@ -7,8 +7,9 @@ and [`bt_gaussian_inclusion()`](bt_gaussian_inclusion.md).
 | | |
 | --- | --- |
 | Function | `.configuration_laws()` in [R/gaussian-ordinate.R](../../R/gaussian-ordinate.R) |
-| Uses | [`.conditional_priors()`](dot-conditional_priors.md), [`.gate_log_prior()`](dot-gate_log_prior.md), [`.likelihood_draws()`](dot-likelihood_draws.md), [`.log_smoothed_density()`](dot-log_smoothed_density.md), `.model_stop()`, `.ordinate_error()`, [`.singular_scales()`](dot-singular_scales.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
-| Used by | [`bt_gaussian_inclusion()`](bt_gaussian_inclusion.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
+| Refers to | [`.conditional_priors()`](dot-conditional_priors.md), [`.gate_log_prior()`](dot-gate_log_prior.md), [`.likelihood_draws()`](dot-likelihood_draws.md), [`.log_smoothed_density()`](dot-log_smoothed_density.md), [`.singular_scales()`](dot-singular_scales.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md), [`bt_gaussian_inclusion()`](bt_gaussian_inclusion.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
+| Referred to by | [`.conditional_priors()`](dot-conditional_priors.md), [`.gate_log_prior()`](dot-gate_log_prior.md), [`.likelihood_draws()`](dot-likelihood_draws.md), [`.singular_scales()`](dot-singular_scales.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md), [`bt_gaussian_inclusion()`](bt_gaussian_inclusion.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
+| Name also occurs in | `bt_gaussian_inclusion()`, `bt_gaussian_ordinate()` |
 
 ## Model and estimand of the configuration law
 

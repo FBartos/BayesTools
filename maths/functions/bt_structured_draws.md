@@ -6,8 +6,9 @@ Extracts aligned rows for one location or scale term.
 | | |
 | --- | --- |
 | Function | `bt_structured_draws()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Uses | `.design_wide()`, `.require_fit()`, `.structured_sd()`, `.structured_stop()`, `bt_project()`, `bt_sample_info()`, [`bt_samples()`](bt_samples.md) |
-| Used by | none |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of structured term draws
 

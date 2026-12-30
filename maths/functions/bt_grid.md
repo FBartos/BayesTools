@@ -6,8 +6,9 @@ Provides data for `bt_design_at()` in the units of the original inputs.
 | | |
 | --- | --- |
 | Function | `bt_grid()` in [R/design.R](../../R/design.R) |
-| Uses | `.design_check()`, `.design_single()`, `.design_stop()` |
-| Used by | `bt_grid_cells()` |
+| Refers to | [`.design_moments()`](dot-design_moments.md) |
+| Referred to by | none |
+| Name also occurs in | `bt_grid_cells()` |
 
 ## Model and estimand of the reference grid
 

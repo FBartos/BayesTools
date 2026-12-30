@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `.structured_projection()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Uses | [`.exact_dot_matrix()`](dot-exact_dot_matrix.md), [`bt_ordered_contrast()`](bt_ordered_contrast.md), `bt_sample_masks()`, [`bt_samples()`](bt_samples.md) |
-| Used by | `bt_project()` |
+| Refers to | [`.exact_dot_matrix()`](dot-exact_dot_matrix.md), [`bt_ordered_contrast()`](bt_ordered_contrast.md) |
+| Referred to by | [`bt_ordered_contrast()`](bt_ordered_contrast.md) |
+| Name also occurs in | `bt_project()` |
 
 ## Model and estimand of ordered projection atoms
 

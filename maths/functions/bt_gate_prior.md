@@ -6,8 +6,9 @@ Reweights the independent gates in `bt_model()` and supplies `bt_gate_draws()`.
 | | |
 | --- | --- |
 | Function | `bt_gate_prior()` in [R/gate-prior.R](../../R/gate-prior.R) |
-| Uses | `.gate_bits()`, `.gate_open_cells()`, `.gate_sums()`, `.model_stop()`, `.valid_ids()` |
-| Used by | [`bt_r2_gate_prior()`](bt_r2_gate_prior.md), [`bt_r2_law()`](bt_r2_law.md) |
+| Refers to | none |
+| Referred to by | [`bt_gate_dilution()`](bt_gate_dilution.md), [`bt_gate_probability()`](bt_gate_probability.md), [`bt_gate_sum()`](bt_gate_sum.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md) |
+| Name also occurs in | `.gate_check()`, `.gate_priors()`, `bt_r2_gate_prior()`, `bt_r2_law()` |
 
 ## Model and estimand of a configuration before and after the total gate
 

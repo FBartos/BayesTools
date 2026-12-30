@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `bt_ordered_contrast()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Uses | `.exact_sum_prods()`, `.ordered_axis_unit()`, `.structured_stop()`, `.valid_ids()` |
-| Used by | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.structured_limits()`](dot-structured_limits.md), [`.structured_projection()`](dot-structured_projection.md), [`bt_linear_coordinates()`](bt_linear_coordinates.md) |
+| Refers to | [`.structured_limits()`](dot-structured_limits.md), [`.structured_projection()`](dot-structured_projection.md), [`prior_ordered()`](prior_ordered.md) |
+| Referred to by | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.structured_limits()`](dot-structured_limits.md), [`.structured_projection()`](dot-structured_projection.md), [`bt_linear_coordinates()`](bt_linear_coordinates.md) |
+| Name also occurs in | `.linear_projection_plan()`, `.structured_limits()`, `.structured_projection()`, `bt_linear_coordinates()` |
 
 ## Model and estimand of the allocation contrast
 

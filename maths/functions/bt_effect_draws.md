@@ -6,8 +6,9 @@ Projects fitted draws in the effect units of [`bt_effect_probability()`](bt_effe
 | | |
 | --- | --- |
 | Function | `bt_effect_draws()` in [R/prior-draws.R](../../R/prior-draws.R) |
-| Uses | `.fold_aliases()`, `.model_stop()`, `.require_fit()`, `.valid_ids()`, `bt_project()`, `bt_sample_masks()`, [`bt_samples()`](bt_samples.md) |
-| Used by | none |
+| Refers to | [`bt_effect_probability()`](bt_effect_probability.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of the posterior effect contrast
 

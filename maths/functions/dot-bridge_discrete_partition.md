@@ -6,8 +6,9 @@ Groups posterior rows for [`.bridge_product_estimate()`](dot-bridge_product_esti
 | | |
 | --- | --- |
 | Function | `.bridge_discrete_partition()` in [R/bridge-product.R](../../R/bridge-product.R) |
-| Uses | [`.gate_log_mass()`](dot-gate_log_mass.md) |
-| Used by | [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
+| Refers to | [`.bridge_product_estimate()`](dot-bridge_product_estimate.md), [`.gate_log_mass()`](dot-gate_log_mass.md) |
+| Referred to by | [`.bridge_declared_states()`](dot-bridge_declared_states.md), [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
+| Name also occurs in | `.bridge_product_estimate()` |
 
 ## Model and estimand of a model state
 

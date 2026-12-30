@@ -6,8 +6,9 @@ Computes the limiting ordinate used by [`bt_r2_probability()`](bt_r2_probability
 | | |
 | --- | --- |
 | Function | `.coefficient_at_zero()` in [R/r2-law.R](../../R/r2-law.R) |
-| Uses | `.ordinate_error()`, [`.share_nodes()`](dot-share_nodes.md) |
-| Used by | [`bt_r2_probability()`](bt_r2_probability.md) |
+| Refers to | [`.share_nodes()`](dot-share_nodes.md), [`bt_r2_probability()`](bt_r2_probability.md) |
+| Referred to by | [`.share_nodes()`](dot-share_nodes.md), [`bt_r2_probability()`](bt_r2_probability.md) |
+| Name also occurs in | `bt_r2_probability()` |
 
 ## Model and estimand of the continuous height at zero
 

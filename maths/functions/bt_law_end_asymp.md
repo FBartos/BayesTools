@@ -6,8 +6,9 @@ Supplies one-sided coefficients to [`.convolve_pair()`](dot-convolve_pair.md).
 | | |
 | --- | --- |
 | Function | `bt_law_end_asymp()` in [R/linear-exact.R](../../R/linear-exact.R) |
-| Uses | `.conv_end_asymp()`, [`.law_context()`](dot-law_context.md), `.ordinate_error()` |
-| Used by | none |
+| Refers to | [`.convolve_pair()`](dot-convolve_pair.md) |
+| Referred to by | [`.convolve_pair()`](dot-convolve_pair.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of the boundary power
 

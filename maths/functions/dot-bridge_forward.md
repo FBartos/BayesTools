@@ -7,8 +7,9 @@ factor used by [`.bridge_scores()`](dot-bridge_scores.md).
 | | |
 | --- | --- |
 | Function | `.bridge_forward()` in [R/bridge-space.R](../../R/bridge-space.R) |
-| Uses | `.bridge_error()` |
-| Used by | `.bridge_estimate()`, [`.bridge_product_estimate()`](dot-bridge_product_estimate.md), `.bridge_rank()` |
+| Refers to | [`.bridge_scores()`](dot-bridge_scores.md), [`.bridge_space()`](dot-bridge_space.md) |
+| Referred to by | [`.bridge_space()`](dot-bridge_space.md) |
+| Name also occurs in | `.bridge_estimate()`, `.bridge_product_estimate()`, `.bridge_rank()` |
 
 ## Model and estimand of the transformed joint density
 

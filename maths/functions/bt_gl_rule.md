@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `bt_gl_rule()` in [R/ordered-rules.R](../../R/ordered-rules.R) |
-| Uses | `.ordered_gl_rule()`, `.ordinate_error()` |
-| Used by | [`.log_smoothed_density()`](dot-log_smoothed_density.md), `.multiplier_average()`, [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
+| Refers to | none |
+| Referred to by | [`bt_beta_quad_nodes()`](bt_beta_quad_nodes.md) |
+| Name also occurs in | `.log_smoothed_density()`, `.multiplier_average()`, `bt_shape_ordinate()` |
 
 ## Model and estimand of the uniform integral
 

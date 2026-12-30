@@ -6,8 +6,9 @@ Prepares the row laws for `bt_regression()` and [`bt_row_loglik()`](bt_row_logli
 | | |
 | --- | --- |
 | Function | `bt_rows()` in [R/rows.R](../../R/rows.R) |
-| Uses | `.design_check()`, `.design_identity()`, `.gaussian_random()`, `.gaussian_vector()`, `.gaussian_work_stop()`, `.join_designs()`, `.law_scalar()`, `.model_stop()`, `.random_size()`, `.row_response()`, `.valid_ids()`, `bt_latent_rows()`, `bt_record()` |
-| Used by | none |
+| Refers to | [`bt::rows::Data::gather()`](bt__rows__Data__gather.md), [`bt::rows::log_density()`](bt__rows__log_density.md), [`bt_row_loglik()`](bt_row_loglik.md) |
+| Referred to by | [`.rows_code()`](dot-rows_code.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt::rows::log_density()`](bt__rows__log_density.md), [`bt_row_draws()`](bt_row_draws.md), [`bt_row_loglik()`](bt_row_loglik.md) |
+| Name also occurs in | `.likelihood_draws()`, `.rows_check()`, `src/latent_rows.h`, `src/row-families.cpp`, `src/row_families.h` |
 
 ## Model and estimand of the predictors of a row
 

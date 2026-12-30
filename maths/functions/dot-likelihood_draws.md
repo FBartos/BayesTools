@@ -6,8 +6,9 @@ Prepares the data for the Gaussian reduction in [`.configuration_laws()`](dot-co
 | | |
 | --- | --- |
 | Function | `.likelihood_draws()` in [R/gaussian-ordinate.R](../../R/gaussian-ordinate.R) |
-| Uses | `.model_stop()` |
-| Used by | [`.configuration_laws()`](dot-configuration_laws.md) |
+| Refers to | [`.configuration_laws()`](dot-configuration_laws.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
+| Referred to by | [`.configuration_laws()`](dot-configuration_laws.md) |
+| Name also occurs in | `.configuration_laws()` |
 
 ## Model and estimand of observation precision
 

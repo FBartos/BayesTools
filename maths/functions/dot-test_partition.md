@@ -6,8 +6,9 @@ Forms multiway and optional pairwise comparisons for [`bt_hypothesis()`](bt_hypo
 | | |
 | --- | --- |
 | Function | `.test_partition()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Uses | `.check_comparable()`, `.exact_cross_diff()`, `.hypothesis_invalid()`, `.in_region()`, `.same_target_direction()`, `.test_ratio()`, [`bt_on_bounds()`](bt_on_bounds.md) |
-| Used by | [`bt_hypothesis()`](bt_hypothesis.md) |
+| Refers to | [`.evidence_error_pct()`](dot-evidence_error_pct.md), [`.test_piece()`](dot-test_piece.md), [`bt_hypothesis()`](bt_hypothesis.md) |
+| Referred to by | [`bt_hypothesis()`](bt_hypothesis.md) |
+| Name also occurs in | `bt_hypothesis()` |
 
 ## Model and estimand of multiway evidence
 

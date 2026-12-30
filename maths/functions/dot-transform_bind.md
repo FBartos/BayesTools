@@ -7,8 +7,9 @@
 | | |
 | --- | --- |
 | Function | `.transform_bind()` in [R/design-transforms.R](../../R/design-transforms.R) |
-| Uses | `.smooth_bind()`, `.transform_arguments()`, `.transform_eval()`, `.transform_stop()` |
-| Used by | `.transform_design()` |
+| Refers to | [`.smooth_basis()`](dot-smooth_basis.md), [`bt_design()`](bt_design.md) |
+| Referred to by | none |
+| Name also occurs in | `.transform_design()` |
 
 ## Model and estimand of transformed predictors
 

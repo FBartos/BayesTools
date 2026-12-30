@@ -7,8 +7,9 @@ The default JAGS likelihood uses [`Likelihood::evaluate()`](Likelihood__evaluate
 | | |
 | --- | --- |
 | Function | `.bridge_log_target()` in [R/bridge-score.R](../../R/bridge-score.R) |
-| Uses | `.bridge_callback_values()`, `.bridge_error()`, `.bridge_values()`, `.law_log_density()` |
-| Used by | `.bridge_integrand()`, `.bridge_score_piece()` |
+| Refers to | [`.bridge_scores()`](dot-bridge_scores.md), [`Likelihood::evaluate()`](Likelihood__evaluate.md) |
+| Referred to by | [`.bridge_state_binding()`](dot-bridge_state_binding.md), [`.structured_bridge()`](dot-structured_bridge.md), [`Likelihood::evaluate()`](Likelihood__evaluate.md) |
+| Name also occurs in | `.bridge_integrand()`, `.bridge_score_piece()` |
 
 ## Model and estimand of the unnormalized posterior
 

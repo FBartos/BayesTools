@@ -6,8 +6,9 @@ Binds [`prior_R2()`](prior_R2.md) to the design for [`bt_r2_coefficients()`](bt_
 | | |
 | --- | --- |
 | Function | `bt_r2_budget()` in [R/r2-budget.R](../../R/r2-budget.R) |
-| Uses | `.complement_law()`, `.draw_integer()`, [`.r2_basis()`](dot-r2_basis.md), `.r2_block_weights()`, `.r2_leaves()`, `.r2_random_labels()`, `.r2_splines()`, `.r2_stop()`, `.r2_unavailable()`, `.r2_weights()`, `.r2_zero()`, `.share_law()`, `.sparse_partition()`, `.valid_ids()`, [`bt_gate_mean()`](bt_gate_mean.md), [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | [`bt_r2_coefficients()`](bt_r2_coefficients.md), [`bt_r2_draws()`](bt_r2_draws.md), [`bt_r2_sds()`](bt_r2_sds.md), [`prior_R2()`](prior_R2.md) |
+| Referred to by | [`bt_program()`](bt_program.md), [`bt_r2_atoms()`](bt_r2_atoms.md), [`bt_r2_draws()`](bt_r2_draws.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md), [`bt_r2_law()`](bt_r2_law.md), [`bt_r2_sds()`](bt_r2_sds.md), [`prior_R2()`](prior_R2.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of allocated variance in residual units
 

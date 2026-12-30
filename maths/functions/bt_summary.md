@@ -1,13 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Posterior moments and quantiles by column
 
-Dispatches `.summarize_columns()` to matrix statistics or `weighted_summaries()`.
+Dispatches `.summarize_columns()` to matrix statistics or [`weighted_summaries()`](bt__weighted_summaries.md).
 
 | | |
 | --- | --- |
 | Function | `bt_summary()` in [R/weighted.R](../../R/weighted.R) |
-| Uses | `.check_probs()`, `.draw_error()`, `.draw_names()`, `.summarize_columns()`, `.summary_prob_labels()`, `.valid_ids()`, [`bt_chain_stats()`](bt_chain_stats.md), `bt_sample_info()`, [`bt_samples()`](bt_samples.md) |
-| Used by | none |
+| Refers to | [`bt::weighted_summaries()`](bt__weighted_summaries.md), [`bt_chain_stats()`](bt_chain_stats.md), [`bt_quantiles()`](bt_quantiles.md) |
+| Referred to by | [`bt::weighted_summaries()`](bt__weighted_summaries.md), [`bt_chain_stats()`](bt_chain_stats.md), [`bt_quantiles()`](bt_quantiles.md), [`bt_samples()`](bt_samples.md) |
+| Name also occurs in | `src/bt_summaries.h` |
 
 ## Model and estimand of posterior summaries
 
@@ -25,7 +26,7 @@ F_D(t)=\frac{\sum_{i\in D}w_i I(x_i\le t)}{\sum_{i\in D}w_i}.
    A matrix uses the ordinary mean, sample SD
    $`\sqrt{\sum_i(x_i-\bar x)^2/(n-1)}`$ and the interpolation of [`bt_quantiles()`](bt_quantiles.md).
 2. A population uses the mean and SD under $`F_D`$ and its generalized
-   inverse, even for equal weights. See `weighted_summaries()`.
+   inverse, even for equal weights. See [`weighted_summaries()`](bt__weighted_summaries.md).
 3. For supplied moment threshold $`\alpha`$, suppress the mean when
    $`\alpha\le1`$ and SD when $`\alpha\le2`$. In the latter case
    pass log values to [`bt_chain_stats()`](bt_chain_stats.md) and suppress both mean errors.

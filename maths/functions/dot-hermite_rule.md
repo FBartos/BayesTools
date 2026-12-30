@@ -6,8 +6,9 @@ Builds the one-dimensional rule used in every axis of [`bt_group_loglik()`](bt_g
 | | |
 | --- | --- |
 | Function | `.hermite_rule()` in [R/gaussian.R](../../R/gaussian.R) |
-| Uses | none |
-| Used by | [`bt_group_loglik()`](bt_group_loglik.md) |
+| Refers to | [`bt_group_loglik()`](bt_group_loglik.md) |
+| Referred to by | [`bt_group_loglik()`](bt_group_loglik.md) |
+| Name also occurs in | `bt_group_loglik()` |
 
 ## Model and estimand of the Hermite rule
 

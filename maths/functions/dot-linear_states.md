@@ -6,8 +6,9 @@ Selects the population used by the prior laws and support calculations.
 | | |
 | --- | --- |
 | Function | `.linear_states()` in [R/linear.R](../../R/linear.R) |
-| Uses | `.event_groups()`, `.fold_aliases()`, [`.gate_log_mass()`](dot-gate_log_mass.md), `.model_stop()`, `.valid_ids()` |
-| Used by | [`bt_continuous_support()`](bt_continuous_support.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_linear_law()`](bt_linear_law.md), [`bt_linear_partition()`](bt_linear_partition.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Refers to | [`.gate_log_mass()`](dot-gate_log_mass.md) |
+| Referred to by | [`bt_continuous_support()`](bt_continuous_support.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_linear_law()`](bt_linear_law.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Name also occurs in | `bt_continuous_support()`, `bt_linear_density()`, `bt_linear_law()`, `bt_linear_partition()`, `bt_linear_probability()` |
 
 ## Model and estimand of inclusion after cancellation
 

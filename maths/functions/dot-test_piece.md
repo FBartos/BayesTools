@@ -6,8 +6,9 @@ Supplies the scores compared by [`bt_hypothesis()`](bt_hypothesis.md).
 | | |
 | --- | --- |
 | Function | `.test_piece()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Uses | `.check_draws()`, `.check_region()`, `.hypothesis_invalid()`, `.hypothesis_unavailable()`, `.in_region()`, [`.region_expression()`](dot-region_expression.md), [`bt_on_bounds()`](bt_on_bounds.md), `bt_tokens()` |
-| Used by | [`.region_expression()`](dot-region_expression.md), [`bt_hypothesis()`](bt_hypothesis.md) |
+| Refers to | [`.region_expression()`](dot-region_expression.md), [`bt_density_ratio()`](bt_density_ratio.md), [`bt_hypothesis()`](bt_hypothesis.md) |
+| Referred to by | [`.region_expression()`](dot-region_expression.md), [`.test_partition()`](dot-test_partition.md), [`bt_hypothesis()`](bt_hypothesis.md), [`bt_on_bounds()`](bt_on_bounds.md) |
+| Name also occurs in | `.region_expression()`, `bt_hypothesis()` |
 
 ## Model and estimand of the encompassing score
 

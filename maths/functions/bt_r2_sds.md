@@ -6,8 +6,9 @@ Binds random leaves of [`bt_r2_budget()`](bt_r2_budget.md) to coefficient column
 | | |
 | --- | --- |
 | Function | `bt_r2_sds()` in [R/r2-budget.R](../../R/r2-budget.R) |
-| Uses | `.program_scalar()`, `.r2_stop()`, [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | [`bt_r2_budget()`](bt_r2_budget.md) |
+| Referred to by | [`bt_r2_budget()`](bt_r2_budget.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of random SDs sharing a leaf
 

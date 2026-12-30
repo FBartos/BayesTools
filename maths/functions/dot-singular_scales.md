@@ -7,8 +7,9 @@ Screens regularized contrasts in [`.configuration_laws()`](dot-configuration_law
 | | |
 | --- | --- |
 | Function | `.singular_scales()` in [R/gaussian-ordinate.R](../../R/gaussian-ordinate.R) |
-| Uses | [`bt_log_density()`](bt_log_density.md) |
-| Used by | [`.configuration_laws()`](dot-configuration_laws.md) |
+| Refers to | [`.configuration_laws()`](dot-configuration_laws.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
+| Referred to by | [`.configuration_laws()`](dot-configuration_laws.md) |
+| Name also occurs in | `.configuration_laws()` |
 
 ## Model and estimand of a possible singularity
 

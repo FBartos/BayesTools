@@ -6,8 +6,9 @@ Used for affine Beta, uniform-sum and three-weight projections.
 | | |
 | --- | --- |
 | Function | `.ordered_product_s_density()` in [R/ordered-beta.R](../../R/ordered-beta.R) |
-| Uses | `.law_log_density()`, `.ordered_gl_rule()` |
-| Used by | [`.ordered_affine_beta_prob()`](dot-ordered_affine_beta_prob.md), [`.ordered_dirichlet3_product_prob()`](dot-ordered_dirichlet3_product_prob.md), [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md) |
+| Refers to | none |
+| Referred to by | [`.ordered_affine_beta_prob()`](dot-ordered_affine_beta_prob.md), [`.ordered_dirichlet3_product_prob()`](dot-ordered_dirichlet3_product_prob.md), [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md) |
+| Name also occurs in | `.ordered_affine_beta_prob()`, `.ordered_dirichlet3_product_prob()`, `.ordered_irwin_hall_product_prob()` |
 
 ## Model and estimand of a product panel
 

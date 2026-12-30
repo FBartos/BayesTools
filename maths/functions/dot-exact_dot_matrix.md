@@ -6,8 +6,9 @@ Projects constant rows in `bt_project()` and prior locations in [`bt_linear_part
 | | |
 | --- | --- |
 | Function | `.exact_dot_matrix()` in [R/linear-exact.R](../../R/linear-exact.R) |
-| Uses | none |
-| Used by | `.exact_dot_vec()`, [`.structured_projection()`](dot-structured_projection.md), `bt_project()` |
+| Refers to | [`bt_linear_partition()`](bt_linear_partition.md) |
+| Referred to by | [`.structured_projection()`](dot-structured_projection.md) |
+| Name also occurs in | `.exact_dot_vec()`, `.structured_projection()`, `bt_project()` |
 
 ## Model and estimand of point locations
 

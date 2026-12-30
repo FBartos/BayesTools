@@ -6,8 +6,9 @@ Translates physical starts for `bt_fit()`.
 | | |
 | --- | --- |
 | Function | `bt_initial()` in [R/laws.R](../../R/laws.R) |
-| Uses | `.correlation_inverse()`, `.correlation_primitive()`, `.direct_site()`, `.model_stop()`, `.valid_ids()` |
-| Used by | none |
+| Refers to | [`.correlation_law()`](dot-correlation_law.md), [`bt_law_jags()`](bt_law_jags.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of a start on the sampling scale
 

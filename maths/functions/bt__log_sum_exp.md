@@ -7,8 +7,9 @@ two-term form `logaddexp()`.
 | | |
 | --- | --- |
 | Function | `bt::log_sum_exp()` in [inst/include/BayesTools_cpp20.hpp](../../inst/include/BayesTools_cpp20.hpp) |
-| Uses | none |
-| Used by | none |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `inst/include/BayesTools_cpp20.hpp` |
 
 ## Model and estimand of a log sum
 

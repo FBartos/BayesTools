@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `bt::polya::unit()` in [src/polya_gamma.h](../../src/polya_gamma.h) |
-| Uses | none |
-| Used by | [`bt::polya::draw()`](bt__polya__draw.md) |
+| Refers to | [`bt::polya::draw()`](bt__polya__draw.md) |
+| Referred to by | [`bt::polya::draw()`](bt__polya__draw.md) |
+| Name also occurs in | `.bridge_coefficients()`, `.bridge_standardize()`, `.bt_build_gg_layers()`, `.conditional_priors()`, `.effect_block()`, `.expired()`, `.linear_projection_plan()`, `.ordered_axis_unit()`, `.ordered_eval_component()`, `.ordered_linear_partition()`, `.ordered_shares()`, `.r2_contrast()`, `.r2_open_shapes()`, `.r2_share_draws()`, `.rows_code()`, `.sampler_budget()`, `.sampler_correlations()`, `.sampler_normal()`, `.singular_scales()`, `.structured_limits()`, `.structured_masks()`, `.structured_plan()`, `.structured_projection()`, `.structured_recipe()`, `.structured_sd()`, `.structured_side()`, `.structured_simulation()`, `bt_autofit_control()`, `bt_covariance()`, `bt_effect_probability()`, `bt_linear_coordinates()`, `bt_ordered_contrast()`, `bt_r2_atoms()`, `bt_r2_budget()`, `bt_r2_gate_prior()`, `bt_r2_law()`, `bt_r2_sampler()`, `bt_r2_sds()`, `bt_structured_draws()`, `theme_bayestools()`, `inst/include/BayesTools_cpp20.hpp`, `inst/include/BayesTools_windows_math.h`, `src/bt_allocation_conv.h`, `src/bt_sampler_plan.h`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/jags-console.cpp`, `src/latent_rows.h`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/orbit.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_nodes.h`, `src/row_updates.h`, `src/samplers.cpp`, `src/windows-math.c` |
 
 ## Model and estimand of one tilted unit
 

@@ -6,8 +6,9 @@ Builds a threshold function from [`bt_r2_probability()`](bt_r2_probability.md) o
 | | |
 | --- | --- |
 | Function | `bt_r2_law()` in [R/r2-budget.R](../../R/r2-budget.R) |
-| Uses | `.atom_mixture()`, `.gate_priors()`, `.r2_contrast()`, `.r2_included()`, `.r2_open_shapes()`, `.r2_share_draws()`, `.r2_stop()`, `.r2_unavailable()`, `.share_law()`, `bt_gate_inclusion()`, [`bt_gate_prior()`](bt_gate_prior.md), [`bt_law_probability()`](bt_law_probability.md), [`bt_r2_average()`](bt_r2_average.md), [`bt_r2_probability()`](bt_r2_probability.md), [`bt_rng()`](bt_rng.md), [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | [`bt_gate_sum()`](bt_gate_sum.md), [`bt_r2_average()`](bt_r2_average.md), [`bt_r2_budget()`](bt_r2_budget.md), [`bt_r2_coefficients()`](bt_r2_coefficients.md), [`bt_r2_probability()`](bt_r2_probability.md) |
+| Referred to by | [`bt_gate_probability()`](bt_gate_probability.md), [`bt_r2_atoms()`](bt_r2_atoms.md), [`bt_r2_average()`](bt_r2_average.md), [`bt_r2_probability()`](bt_r2_probability.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of a marginal budget law
 

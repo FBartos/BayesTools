@@ -6,8 +6,9 @@ Compares restrictions supplied by one model and reports their simulation errors.
 | | |
 | --- | --- |
 | Function | `bt_hypothesis()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Uses | `.check_comparable()`, `.check_region()`, `.complement()`, `.hypothesis_invalid()`, [`.test_partition()`](dot-test_partition.md), [`.test_piece()`](dot-test_piece.md), `.test_ratio()`, `bt_tokens()` |
-| Used by | none |
+| Refers to | [`.evidence_error_pct()`](dot-evidence_error_pct.md), [`.test_partition()`](dot-test_partition.md), [`.test_piece()`](dot-test_piece.md) |
+| Referred to by | [`.test_partition()`](dot-test_partition.md), [`.test_piece()`](dot-test_piece.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of a hypothesis comparison
 

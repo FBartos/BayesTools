@@ -6,8 +6,9 @@ Checks the width and mass limits for finite peaks in `bt_resolve_ycap()`.
 | | |
 | --- | --- |
 | Function | `.bt_excess_metrics()` in [R/plot-axes.R](../../R/plot-axes.R) |
-| Uses | none |
-| Used by | `bt_resolve_ycap()` |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `bt_resolve_ycap()` |
 
 ## Model and estimand of the excess of a piecewise linear curve
 

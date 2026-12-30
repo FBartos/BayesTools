@@ -7,8 +7,9 @@ and `.bt_transform_inv()` evaluate the same map in either direction.
 | | |
 | --- | --- |
 | Function | `bt_transform_support()` in [R/plot-axes.R](../../R/plot-axes.R) |
-| Uses | `.bt_plot_error()` |
-| Used by | [`bt_prepare_plot.bt_law()`](bt_prepare_plot.bt_law.md), [`bt_transform_poles()`](bt_transform_poles.md) |
+| Refers to | none |
+| Referred to by | [`bt_transform_poles()`](bt_transform_poles.md) |
+| Name also occurs in | `bt_prepare_plot.bt_law()`, `bt_transform_poles()` |
 
 ## Model and estimand of a transformed law
 

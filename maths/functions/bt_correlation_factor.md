@@ -6,8 +6,9 @@ Adds correlation coordinates of [`bt_covariance()`](bt_covariance.md) to [`bt_pr
 | | |
 | --- | --- |
 | Function | `bt_correlation_factor()` in [R/covariance.R](../../R/covariance.R) |
-| Uses | `.model_stop()`, `.valid_ids()`, [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | [`bt_covariance()`](bt_covariance.md), [`bt_program()`](bt_program.md) |
+| Referred to by | [`bt_covariance()`](bt_covariance.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of the correlation factor in design order
 

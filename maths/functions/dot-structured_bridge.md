@@ -7,8 +7,9 @@ of the prior generators. `.bridge_coefficients()` reverses the map.
 | | |
 | --- | --- |
 | Function | `.structured_bridge()` in [R/structured-bridge.R](../../R/structured-bridge.R) |
-| Uses | `.bridge_error()`, `.gram_color()`, [`prior()`](prior.md) |
-| Used by | `.bridge_binding()`, [`.bridge_state_binding()`](dot-bridge_state_binding.md) |
+| Refers to | [`.bridge_log_target()`](dot-bridge_log_target.md), [`prior_g()`](prior_g.md), [`prior_ordered()`](prior_ordered.md), [`prior_regularized()`](prior_regularized.md) |
+| Referred to by | [`bt_structured_rng()`](bt_structured_rng.md), [`prior_regularized()`](prior_regularized.md) |
+| Name also occurs in | `.bridge_binding()`, `.bridge_state_binding()` |
 
 ## Model and estimand of the structured evidence
 

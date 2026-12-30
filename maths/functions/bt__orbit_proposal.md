@@ -6,8 +6,9 @@ Updates the coordinates declared by `bt_r2_orbit()` for the JAGS sampler.
 | | |
 | --- | --- |
 | Function | `bt::orbit_proposal()` in [src/orbit.h](../../src/orbit.h) |
-| Uses | none |
-| Used by | none |
+| Refers to | [`bt::orbit_detail::log_gamma()`](bt__orbit_detail__log_gamma.md), [`bt_program()`](bt_program.md) |
+| Referred to by | [`bt::orbit_detail::log_gamma()`](bt__orbit_detail__log_gamma.md) |
+| Name also occurs in | `src/orbit.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the R-squared orbit
 
@@ -69,7 +70,7 @@ alignment, expansion and rejected draws in reverse gives the same
 probability on the slice. Three repetitions of this same reversible
 transition remain reversible.
 
-**Step 6.** Use `log_gamma()` to draw a new `log_total` and independent
+**Step 6.** Use [`log_gamma()`](bt__orbit_detail__log_gamma.md) to draw a new `log_total` and independent
 amounts to normalize within the closed group. Scale
 open amounts by $`T'S'/\sum_{\mathrm{open}}X_j`$ (`open_shift` in
 logs) and closed proportions by $`T'(1-S')`$. Recover $`r'`$ from

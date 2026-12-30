@@ -6,8 +6,9 @@ Weights configurations in [`.configuration_laws()`](dot-configuration_laws.md).
 | | |
 | --- | --- |
 | Function | `.gate_log_prior()` in [R/gaussian-ordinate.R](../../R/gaussian-ordinate.R) |
-| Uses | [`.gate_log_mass()`](dot-gate_log_mass.md), `.gate_priors()` |
-| Used by | [`.configuration_laws()`](dot-configuration_laws.md) |
+| Refers to | [`.configuration_laws()`](dot-configuration_laws.md), [`.gate_log_mass()`](dot-gate_log_mass.md) |
+| Referred to by | [`.configuration_laws()`](dot-configuration_laws.md) |
+| Name also occurs in | `.configuration_laws()` |
 
 ## Model and estimand of gate weights
 

@@ -6,8 +6,9 @@ Aligns structural values with the thresholds used by [`.test_piece()`](dot-test_
 | | |
 | --- | --- |
 | Function | `bt_on_bounds()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Uses | none |
-| Used by | `.connected_support()`, `.joint_region()`, [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`.region_expression()`](dot-region_expression.md), [`.test_partition()`](dot-test_partition.md), [`.test_piece()`](dot-test_piece.md), [`bt_linear_partition()`](bt_linear_partition.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Refers to | [`.test_piece()`](dot-test_piece.md), [`bt_linear_partition()`](bt_linear_partition.md) |
+| Referred to by | [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`.region_expression()`](dot-region_expression.md), [`bt_continuous_support()`](bt_continuous_support.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Name also occurs in | `.connected_support()`, `.joint_region()`, `.ordered_linear_partition()`, `.region_expression()`, `.test_partition()`, `.test_piece()`, `bt_linear_partition()`, `bt_linear_probability()` |
 
 ## Model and estimand of rounded point membership
 

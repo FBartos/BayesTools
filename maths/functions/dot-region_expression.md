@@ -6,8 +6,9 @@ Combines the inequalities parsed by [`.test_piece()`](dot-test_piece.md) on one 
 | | |
 | --- | --- |
 | Function | `.region_expression()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Uses | `.check_region()`, `.hypothesis_invalid()`, `.in_region()`, `.joint_region()`, `.region_value()`, `.same_target_direction()`, [`.test_piece()`](dot-test_piece.md), [`bt_on_bounds()`](bt_on_bounds.md), `bt_tokens()` |
-| Used by | [`.test_piece()`](dot-test_piece.md) |
+| Refers to | [`.test_piece()`](dot-test_piece.md), [`bt_on_bounds()`](bt_on_bounds.md) |
+| Referred to by | [`.test_piece()`](dot-test_piece.md) |
+| Name also occurs in | `.test_piece()` |
 
 ## Model and estimand of Boolean constraints
 

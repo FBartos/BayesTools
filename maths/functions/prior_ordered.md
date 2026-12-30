@@ -7,8 +7,9 @@ and `.structured_simulation()` use the same allocation owners.
 | | |
 | --- | --- |
 | Function | `prior_ordered()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Uses | [`.law_context()`](dot-law_context.md), `.ordered_allocation()`, `.require_proper()`, `.structured_positive()`, `.structured_scalar()`, `.structured_stop()`, `.valid_ids()` |
-| Used by | none |
+| Refers to | [`.design_codes()`](dot-design_codes.md) |
+| Referred to by | [`.design_codes()`](dot-design_codes.md), [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.structured_bridge()`](dot-structured_bridge.md), [`.structured_recipe()`](dot-structured_recipe.md), [`bt_ordered_contrast()`](bt_ordered_contrast.md), [`bt_structured_rng()`](bt_structured_rng.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of ordered effects
 

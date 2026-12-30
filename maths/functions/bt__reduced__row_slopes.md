@@ -6,8 +6,9 @@ Used by the adaptive group rule and the quadratic proposal.
 | | |
 | --- | --- |
 | Function | `bt::reduced::row_slopes()` in [src/latent_rows.h](../../src/latent_rows.h) |
-| Uses | none |
-| Used by | none |
+| Refers to | [`bt::reduced::row_log_likelihood()`](bt__reduced__row_log_likelihood.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
+| Referred to by | [`bt::reduced::GroupQuadrature::integrate()`](bt__reduced__GroupQuadrature__integrate.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/group_quadrature.h`, `src/latent_rows.h` |
 
 ## Model and estimand of the slope and curvature
 

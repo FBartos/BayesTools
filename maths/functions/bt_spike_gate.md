@@ -6,8 +6,9 @@ Converts an explicit zero component into a gate for domain compilers.
 | | |
 | --- | --- |
 | Function | `bt_spike_gate()` in [R/mixture.R](../../R/mixture.R) |
-| Uses | [`bt_gate()`](bt_gate.md), [`bt_mixture()`](bt_mixture.md) |
-| Used by | none |
+| Refers to | [`bt_mixture()`](bt_mixture.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of the probability of selecting a non-spike component
 

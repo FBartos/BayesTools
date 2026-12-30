@@ -7,8 +7,9 @@ Computes the normal law and integrated likelihood used by
 | | |
 | --- | --- |
 | Function | `bt_gaussian_conditional()` in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
-| Uses | [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt::reduced::quadratic()`](bt__reduced__quadratic.md), [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt::reduced::weigh()`](bt__reduced__weigh.md) |
-| Used by | [`.configuration_laws()`](dot-configuration_laws.md) |
+| Refers to | [`.configuration_laws()`](dot-configuration_laws.md), [`bt::reduced::quadratic()`](bt__reduced__quadratic.md), [`bt_gaussian_inclusion()`](bt_gaussian_inclusion.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
+| Referred to by | [`.configuration_laws()`](dot-configuration_laws.md), [`bt::reduced::quadratic()`](bt__reduced__quadratic.md) |
+| Name also occurs in | `.configuration_laws()`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/jags-target.cpp` |
 
 ## Model and estimand of a conditional contrast
 
@@ -35,7 +36,7 @@ can be applied later to a normalized likelihood.
 draw `omega` conditional on it, then integrate the effects anew.
 For supplied Gaussian rows `given` contains $`w_i,k_i=w_i y_i`$
 with $`w_i`$ equal to the row precision times $`s^2`$.
-`quadratic()` supplies `P` and `h`. For an additional offset in a
+[`quadratic()`](bt__reduced__quadratic.md) supplies `P` and `h`. For an additional offset in a
 model without random terms subtract `shift` $`=X^\top W o_{\rm extra}`$
 from `h`. Set `score` $`d=(h-\mathrm{shift})/s`$.
 

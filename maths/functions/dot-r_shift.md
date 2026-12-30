@@ -7,8 +7,9 @@ centering shifts between terms with different columns.
 | | |
 | --- | --- |
 | Function | `.r_shift()` in [R/design-R.R](../../R/design-R.R) |
-| Uses | `.design_stop()` |
-| Used by | [`bt_basis()`](bt_basis.md), [`bt_original_design()`](bt_original_design.md) |
+| Refers to | [`bt_basis()`](bt_basis.md), [`bt_original_design()`](bt_original_design.md) |
+| Referred to by | [`bt_basis()`](bt_basis.md), [`bt_original_design()`](bt_original_design.md) |
+| Name also occurs in | `bt_basis()`, `bt_original_design()` |
 
 ## Model and estimand of a factor expansion
 

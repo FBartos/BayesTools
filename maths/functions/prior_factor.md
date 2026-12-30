@@ -6,8 +6,9 @@ Declares coefficient coordinates for the regression design and structured draws.
 | | |
 | --- | --- |
 | Function | `prior_factor()` in [R/laws.R](../../R/laws.R) |
-| Uses | `.law_contrast()`, `.law_error()`, `.law_name()`, [`prior()`](prior.md), [`prior_regularized()`](prior_regularized.md) |
-| Used by | none |
+| Refers to | none |
+| Referred to by | [`bt_rescale()`](bt_rescale.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of a contrast of factor coefficients
 

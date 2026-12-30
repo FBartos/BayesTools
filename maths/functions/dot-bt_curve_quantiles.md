@@ -6,8 +6,9 @@ Locates the central part of a trace for `bt_resolve_ycap()`.
 | | |
 | --- | --- |
 | Function | `.bt_curve_quantiles()` in [R/plot-axes.R](../../R/plot-axes.R) |
-| Uses | none |
-| Used by | `.bt_layer_x_extent()`, `bt_resolve_ycap()` |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `.bt_layer_x_extent()`, `bt_resolve_ycap()` |
 
 ## Model and estimand of a quantile from grid ordinates
 

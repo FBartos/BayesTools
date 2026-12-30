@@ -6,8 +6,9 @@ Builds the branch table used by [`bt_test()`](bt_test.md).
 | | |
 | --- | --- |
 | Function | `bt_linear_law()` in [R/linear.R](../../R/linear.R) |
-| Uses | `.exact_dot_vec()`, [`.linear_states()`](dot-linear_states.md), `.model_stop()`, [`bt_components()`](bt_components.md) |
-| Used by | [`bt_test()`](bt_test.md) |
+| Refers to | [`.linear_states()`](dot-linear_states.md), [`bt_components()`](bt_components.md), [`bt_test()`](bt_test.md) |
+| Referred to by | [`bt_linear_probability()`](bt_linear_probability.md), [`bt_test()`](bt_test.md) |
+| Name also occurs in | `bt_test()` |
 
 ## Model and estimand of the Gaussian contrast prior
 

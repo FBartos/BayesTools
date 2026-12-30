@@ -6,8 +6,9 @@ Builds integration rules for [`.ordered_eval_component()`](dot-ordered_eval_comp
 | | |
 | --- | --- |
 | Function | `.ordered_simplex_nodes()` in [R/ordered-simplex.R](../../R/ordered-simplex.R) |
-| Uses | `.beta_quad_nodes()`, `.irwin_hall_nodes()` |
-| Used by | [`.ordered_eval_component()`](dot-ordered_eval_component.md) |
+| Refers to | [`.irwin_hall_density()`](dot-irwin_hall_density.md), [`.ordered_eval_component()`](dot-ordered_eval_component.md) |
+| Referred to by | [`.irwin_hall_density()`](dot-irwin_hall_density.md), [`.ordered_dirichlet3_product_prob()`](dot-ordered_dirichlet3_product_prob.md), [`.ordered_eval_component()`](dot-ordered_eval_component.md), [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md), [`.ordered_smooth_t_prob()`](dot-ordered_smooth_t_prob.md), [`bt_beta_quad_nodes()`](bt_beta_quad_nodes.md) |
+| Name also occurs in | `.ordered_eval_component()` |
 
 ## Model and estimand of a projected allocation
 

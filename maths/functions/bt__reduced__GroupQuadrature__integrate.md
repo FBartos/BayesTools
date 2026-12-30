@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `bt::reduced::GroupQuadrature::integrate()` in [src/group_quadrature.h](../../src/group_quadrature.h) |
-| Uses | none |
-| Used by | none |
+| Refers to | [`bt::reduced::row_log_likelihood()`](bt__reduced__row_log_likelihood.md), [`bt::reduced::row_slopes()`](bt__reduced__row_slopes.md), [`bt_group_loglik()`](bt_group_loglik.md) |
+| Referred to by | [`bt::reduced::row_log_likelihood()`](bt__reduced__row_log_likelihood.md) |
+| Name also occurs in | `.convolve_pair()`, `bt_gate_mean()`, `selection_model()`, `src/bt_allocation_conv.h`, `src/bt_bridge_core.h`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/latent_rows.h`, `src/row_families.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the group log likelihood
 

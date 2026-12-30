@@ -6,8 +6,9 @@ Reduces one model's estimates for [`bf.bt_bridge_result()`](bf.bt_bridge_result.
 | | |
 | --- | --- |
 | Function | `logml.bt_bridge_result()` in [R/evidence.R](../../R/evidence.R) |
-| Uses | `.bridge_error()`, `.log_values()` |
-| Used by | `.onLoad()` |
+| Refers to | [`bf.bt_bridge_result()`](bf.bt_bridge_result.md) |
+| Referred to by | [`bf.bt_bridge_result()`](bf.bt_bridge_result.md) |
+| Name also occurs in | `.onLoad()` |
 
 ## Model and estimand of repeated log evidence
 

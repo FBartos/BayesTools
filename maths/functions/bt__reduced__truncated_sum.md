@@ -6,8 +6,9 @@ Supplies the probit update in [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLa
 | | |
 | --- | --- |
 | Function | `bt::reduced::truncated_sum()` in [src/latent_rows.h](../../src/latent_rows.h) |
-| Uses | none |
-| Used by | none |
+| Refers to | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md) |
+| Referred to by | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md) |
+| Name also occurs in | `src/latent_rows.h` |
 
 ## Model and estimand of the latent probit residual sum
 

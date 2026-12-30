@@ -6,8 +6,9 @@ Used by [`.rows_code()`](dot-rows_code.md) and by the latent sampler after drawi
 | | |
 | --- | --- |
 | Function | `bt::reduced::linear_predictor()` in [src/latent_rows.h](../../src/latent_rows.h) |
-| Uses | none |
-| Used by | [`LatentSampler::update()`](LatentSampler__update.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
+| Refers to | [`.rows_code()`](dot-rows_code.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md), [`bt_rows()`](bt_rows.md) |
+| Referred to by | [`.rows_code()`](dot-rows_code.md), [`LatentSampler::update()`](LatentSampler__update.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row_nodes.h` |
 
 ## Model and estimand of a realized predictor
 

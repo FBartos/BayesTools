@@ -6,8 +6,9 @@ Integrates the probability declaration of [`bt_gate()`](bt_gate.md) for one gate
 | | |
 | --- | --- |
 | Function | `bt_gate_mean()` in [R/budget.R](../../R/budget.R) |
-| Uses | `.law_error()`, `.probability_law()`, [`bt_quantile()`](bt_quantile.md) |
-| Used by | `.r2_leaves()`, `bt_allocation_tree()`, [`bt_r2_budget()`](bt_r2_budget.md) |
+| Refers to | [`bt_gate()`](bt_gate.md), [`bt_quantile()`](bt_quantile.md) |
+| Referred to by | [`bt_gate()`](bt_gate.md), [`bt_variance_allocation()`](bt_variance_allocation.md) |
+| Name also occurs in | `.r2_leaves()`, `bt_allocation_tree()`, `bt_r2_budget()` |
 
 ## Model and estimand of a single Bernoulli event
 

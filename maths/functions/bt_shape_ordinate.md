@@ -7,8 +7,9 @@ from [`bt_latent_gaussian()`](bt_latent_gaussian.md).
 | | |
 | --- | --- |
 | Function | `bt_shape_ordinate()` in [R/gaussian.R](../../R/gaussian.R) |
-| Uses | `.draw_integer()`, `.latent_check()`, `.model_stop()`, `.ordinate_error()`, `.require_proper()`, [`bt_gl_rule()`](bt_gl_rule.md), [`bt_law_probability()`](bt_law_probability.md), [`bt_log_density()`](bt_log_density.md), [`bt_mean_mcse()`](bt_mean_mcse.md), [`bt_quantile()`](bt_quantile.md), `bt_shape_values()` |
-| Used by | none |
+| Refers to | [`bt_latent_gaussian()`](bt_latent_gaussian.md), [`bt_mean_mcse()`](bt_mean_mcse.md) |
+| Referred to by | [`bt::reduced::ShapeProfile::operator()`](bt__reduced__ShapeProfile__operator.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/latent_rows.h` |
 
 ## Model and estimand of the shape density
 

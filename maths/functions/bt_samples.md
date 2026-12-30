@@ -6,8 +6,9 @@ Selects coordinates of a weighted law for [`bt_summary()`](bt_summary.md) or dis
 | | |
 | --- | --- |
 | Function | `bt_samples()` in [R/samples.R](../../R/samples.R) |
-| Uses | [`.draw_condition()`](dot-draw_condition.md), `.draw_data()`, `.draw_error()`, `.draw_names()`, `.draw_pick()`, `.draw_record()`, `bt_record()` |
-| Used by | [`.structured_projection()`](dot-structured_projection.md), `bt_bridge_draws()`, [`bt_effect_draws()`](bt_effect_draws.md), `bt_formula_at()`, `bt_project()`, `bt_sample_info()`, `bt_sample_masks()`, [`bt_structured_draws()`](bt_structured_draws.md), [`bt_summary()`](bt_summary.md) |
+| Refers to | [`.draw_condition()`](dot-draw_condition.md), [`bt_summary()`](bt_summary.md) |
+| Referred to by | [`.draw_condition()`](dot-draw_condition.md), [`bt_draws()`](bt_draws.md) |
+| Name also occurs in | `.draw_matrix()`, `.structured_projection()`, `bt_bridge_draws()`, `bt_effect_draws()`, `bt_formula_at()`, `bt_join_samples()`, `bt_project()`, `bt_sample_info()`, `bt_sample_masks()`, `bt_structured_draws()`, `bt_summary()` |
 
 ## Model and estimand of a projected posterior
 

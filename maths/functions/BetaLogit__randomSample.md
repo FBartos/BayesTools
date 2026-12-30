@@ -6,8 +6,9 @@ Supplies `dbtbetalogit` draws for beta priors in `bt_regression()`.
 | | |
 | --- | --- |
 | Function | `BetaLogit::randomSample()` in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
-| Uses | none |
-| Used by | none |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_nodes.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the beta logit
 

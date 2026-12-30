@@ -7,8 +7,9 @@ representation to [`bt_law_jags()`](bt_law_jags.md).
 | | |
 | --- | --- |
 | Function | `.moment_density()` in [R/laws.R](../../R/laws.R) |
-| Uses | `.moment_log_gamma()`, `.moment_shape()` |
-| Used by | none |
+| Refers to | [`bt_law_jags()`](bt_law_jags.md), [`bt_quantile()`](bt_quantile.md), [`prior()`](prior.md) |
+| Referred to by | [`bt_law_jags()`](bt_law_jags.md), [`bt_rescale()`](bt_rescale.md), [`bt_tail_index()`](bt_tail_index.md), [`prior()`](prior.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of a signed radius
 

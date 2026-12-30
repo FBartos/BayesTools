@@ -6,8 +6,9 @@ Combines the term indicators of [`bt_r2_budget()`](bt_r2_budget.md) for [`bt_gat
 | | |
 | --- | --- |
 | Function | `bt_r2_gate_prior()` in [R/r2-budget.R](../../R/r2-budget.R) |
-| Uses | `.design_part()`, `.model_stop()`, `.r2_stop()`, `.r2_unavailable()`, `.r2_weights()`, [`bt_gate_dilution()`](bt_gate_dilution.md), [`bt_gate_prior()`](bt_gate_prior.md) |
-| Used by | none |
+| Refers to | [`bt_gate_dilution()`](bt_gate_dilution.md), [`bt_gate_prior()`](bt_gate_prior.md), [`bt_r2_budget()`](bt_r2_budget.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of the model prior of one predictor
 

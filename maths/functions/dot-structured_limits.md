@@ -6,8 +6,9 @@ Computes the ordered part of each gate configuration for [`bt_continuous_support
 | | |
 | --- | --- |
 | Function | `.structured_limits()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Uses | `.sum_ends()`, [`bt_ordered_contrast()`](bt_ordered_contrast.md) |
-| Used by | `.linear_limits()` |
+| Refers to | [`bt_continuous_support()`](bt_continuous_support.md), [`bt_ordered_contrast()`](bt_ordered_contrast.md) |
+| Referred to by | [`bt_continuous_support()`](bt_continuous_support.md), [`bt_ordered_contrast()`](bt_ordered_contrast.md) |
+| Name also occurs in | `.linear_limits()` |
 
 ## Model and estimand of ordered support bounds
 

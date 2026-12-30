@@ -6,8 +6,9 @@ Sets a starting width for a slice update at a direct scalar site.
 | | |
 | --- | --- |
 | Function | `bt_sampler_scale()` in [R/laws.R](../../R/laws.R) |
-| Uses | `.direct_site()`, `.law_error()`, `.law_improper()`, [`bt_quantile()`](bt_quantile.md) |
-| Used by | `.bind_samplers()` |
+| Refers to | [`bt_quantile()`](bt_quantile.md) |
+| Referred to by | none |
+| Name also occurs in | `.bind_samplers()` |
 
 ## Model and estimand of the scale matched by quartiles
 

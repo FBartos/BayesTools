@@ -7,8 +7,9 @@ The sampler rebuilds the Gaussian statistics when the latent variables change.
 | | |
 | --- | --- |
 | Function | `bt_latent_gaussian()` in [R/gaussian.R](../../R/gaussian.R) |
-| Uses | `.design_check()`, `.design_identity()`, `.gaussian_random()`, `.gaussian_vector()`, `.gaussian_work_stop()`, `.law_scalar()`, `.model_stop()`, `.random_size()`, `bt_latent_rows()`, `bt_record()` |
-| Used by | none |
+| Refers to | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_group_loglik()`](bt_group_loglik.md), [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
+| Referred to by | [`.likelihood_draws()`](dot-likelihood_draws.md), [`LatentSampler::update()`](LatentSampler__update.md), [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt::reduced::Surrogate::fit()`](bt__reduced__Surrogate__fit.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt::reduced::row_log_likelihood()`](bt__reduced__row_log_likelihood.md), [`bt::reduced::row_slopes()`](bt__reduced__row_slopes.md), [`bt_group_loglik()`](bt_group_loglik.md), [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
+| Name also occurs in | `.latent_check()`, `.likelihood_draws()`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h` |
 
 ## Model and estimand of the latent Gaussian form
 
@@ -70,7 +71,7 @@ The log-gamma mixtures, some Polya-Gamma draws and large probit
 sums use the approximations described in the help.
 
 **Step 4.** `btweigh` expands about `offset` $`o`$. With $`d=k-Wo`$,
-the plan for `reduce()` has $`R=I`$, $`q=0`$, $`\gamma=\beta`$ and
+the plan for [`reduce()`](bt__reduced__reduce.md) has $`R=I`$, $`q=0`$, $`\gamma=\beta`$ and
 
 ```math
 G=X^\top WX,\quad c=X^\top d,\quad S=Z^\top WZ,\quad T=Z^\top[d,WX].

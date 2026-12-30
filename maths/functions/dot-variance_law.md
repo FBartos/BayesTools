@@ -6,8 +6,9 @@ Integrates the positive quantities underlying [`bt_r2_probability()`](bt_r2_prob
 | | |
 | --- | --- |
 | Function | `.variance_law()` in [R/r2-law.R](../../R/r2-law.R) |
-| Uses | `.odds_law()`, `.pair_factor()`, `.share_below()`, [`.share_nodes()`](dot-share_nodes.md), `.square_law()`, [`bt_law_probability()`](bt_law_probability.md) |
-| Used by | `.resolve_variance_law()` |
+| Refers to | [`.share_nodes()`](dot-share_nodes.md), [`bt_r2_probability()`](bt_r2_probability.md) |
+| Referred to by | [`.share_nodes()`](dot-share_nodes.md), [`bt_r2_probability()`](bt_r2_probability.md) |
+| Name also occurs in | `.resolve_variance_law()` |
 
 ## Model and estimand of a product with a transformed total
 

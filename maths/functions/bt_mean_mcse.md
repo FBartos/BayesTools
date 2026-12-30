@@ -7,8 +7,9 @@ summaries, state occupancies and bridge scores.
 | | |
 | --- | --- |
 | Function | `bt_mean_mcse()` in [R/mcse.R](../../R/mcse.R) |
-| Uses | `.between_mean_variance()`, `.chain_labels()`, `.draw_error()`, [`.long_run_variance()`](dot-long_run_variance.md) |
-| Used by | [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), `.bridge_uncertainty()`, [`.evidence_error_pct()`](dot-evidence_error_pct.md), [`bt_gaussian_inclusion()`](bt_gaussian_inclusion.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md), [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
+| Refers to | [`.long_run_variance()`](dot-long_run_variance.md) |
+| Referred to by | [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), [`.evidence_error_pct()`](dot-evidence_error_pct.md), [`.long_run_variance()`](dot-long_run_variance.md), [`bt_chain_stats()`](bt_chain_stats.md), [`bt_gaussian_inclusion()`](bt_gaussian_inclusion.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md), [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
+| Name also occurs in | `.bridge_discrete_diagnostics()`, `.bridge_uncertainty()`, `.evidence_error_pct()`, `bt_gaussian_inclusion()`, `bt_gaussian_ordinate()`, `bt_shape_ordinate()`, `src/bt_bridge_core.h` |
 
 ## Model and estimand of the pooled mean error
 

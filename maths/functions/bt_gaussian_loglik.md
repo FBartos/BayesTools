@@ -6,8 +6,9 @@ Evaluates the same density as the `dbtreduced` factor in `bt_regression()`.
 | | |
 | --- | --- |
 | Function | `bt_gaussian_loglik()` in [R/gaussian.R](../../R/gaussian.R) |
-| Uses | `.gaussian_values()` |
-| Used by | none |
+| Refers to | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt::rows::log_density()`](bt__rows__log_density.md), [`bt_gaussian()`](bt_gaussian.md) |
+| Referred to by | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h` |
 
 ## Model and estimand of the marginal Gaussian density
 
@@ -25,7 +26,7 @@ The returned log density with respect to $`dy`$ is
 
 **Step 1.** [`bt_gaussian()`](bt_gaussian.md) supplies $`r=W^{1/2}(y-o-X\beta)=u-Q\gamma`$
 and $`U=W^{1/2}Z`$ through their products. `bt_gaussian_values()`
-calls `reduce()` for each row. Twice the negative joint exponent is
+calls [`reduce()`](bt__reduced__reduce.md) for each row. Twice the negative joint exponent is
 
 ```math
 \|r/s-UAz\|^2+\|z\|^2=\|r/s\|^2-2b^\top z+z^\top Mz,
@@ -39,7 +40,7 @@ $`D/s^2=\|r/s\|^2-\|L^{-1}b\|^2`$. The integral of
 $`\exp(-\|t\|^2/2)`$ cancels the prior factor $`(2\pi)^{-K/2}`$.
 The Jacobian is $`|L|^{-1}`$.
 
-**Step 3.** `log_density()` evaluates `quadratic` $`D`$ from `state`, doubling
+**Step 3.** [`log_density()`](bt__rows__log_density.md) evaluates `quadratic` $`D`$ from `state`, doubling
 the off-diagonal entries and the linear term. With `log_weight`
 $`=\log|W|`$ and `logdet` $`=2\log|L|`$, it returns
 

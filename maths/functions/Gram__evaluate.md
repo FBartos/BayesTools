@@ -6,8 +6,9 @@ Maps the open coordinates of a structured regression prior through `btgram`.
 | | |
 | --- | --- |
 | Function | `Gram::evaluate()` in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
-| Uses | none |
-| Used by | none |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `.smooth_bind()`, `.transform_bind()`, `bt_covariance_at()`, `bt_gaussian_inclusion()`, `bt_gaussian_ordinate()`, `bt_group_loglik()`, `bt_hypothesis()`, `bt_linear_probability()`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/jags-target.cpp`, `src/log_gamma_mixture.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_nodes.h` |
 
 ## Model and estimand of the active prior
 

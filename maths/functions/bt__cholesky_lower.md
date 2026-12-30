@@ -6,8 +6,9 @@ Used by `api_cholesky_lower()` and `api_project_gaussian_batch()`.
 | | |
 | --- | --- |
 | Function | `bt::cholesky_lower()` in [inst/include/BayesTools_cpp20.hpp](../../inst/include/BayesTools_cpp20.hpp) |
-| Uses | none |
-| Used by | none |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `inst/include/BayesTools_api.h`, `inst/include/BayesTools_cpp20.hpp`, `src/api.cpp` |
 
 ## Model and estimand of the covariance factor
 

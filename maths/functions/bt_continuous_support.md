@@ -6,8 +6,9 @@ Supplies reflection limits for density estimates of coefficients or effects.
 | | |
 | --- | --- |
 | Function | `bt_continuous_support()` in [R/linear.R](../../R/linear.R) |
-| Uses | `.connected_support()`, `.effect_parts()`, `.linear_limits()`, [`.linear_states()`](dot-linear_states.md), `.model_stop()`, `.sum_ends()` |
-| Used by | none |
+| Refers to | [`.linear_states()`](dot-linear_states.md), [`.structured_limits()`](dot-structured_limits.md), [`bt_on_bounds()`](bt_on_bounds.md) |
+| Referred to by | [`.structured_limits()`](dot-structured_limits.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of continuous support
 

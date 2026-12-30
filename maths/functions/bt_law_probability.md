@@ -6,8 +6,9 @@ Supplies the four contributions for a single coordinate in a contrast.
 | | |
 | --- | --- |
 | Function | `bt_law_probability()` in [R/linear-coordinates.R](../../R/linear-coordinates.R) |
-| Uses | [`.law_context()`](dot-law_context.md), `.law_log_density()`, `.law_log_tails()`, `.law_scalar()`, `.ordinate_error()`, `.require_proper()` |
-| Used by | `.atom_mixture()`, `.conv_law_tails()`, [`.convolve_pair()`](dot-convolve_pair.md), [`.log_smoothed_density()`](dot-log_smoothed_density.md), `.multiplier_average()`, `.odds_law()`, [`.ordered_affine_beta_prob()`](dot-ordered_affine_beta_prob.md), [`.ordered_dirichlet3_product_prob()`](dot-ordered_dirichlet3_product_prob.md), [`.ordered_inv_abs_moment()`](dot-ordered_inv_abs_moment.md), [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md), [`.ordered_scaled_beta_prob()`](dot-ordered_scaled_beta_prob.md), `.share_below()`, `.single_law_probability()`, [`.variance_law()`](dot-variance_law.md), [`bt_effect_probability()`](bt_effect_probability.md), [`bt_program_law()`](bt_program_law.md), [`bt_r2_average()`](bt_r2_average.md), [`bt_r2_law()`](bt_r2_law.md), [`bt_r2_probability()`](bt_r2_probability.md), [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
+| Refers to | none |
+| Referred to by | [`bt_effect_probability()`](bt_effect_probability.md), [`bt_program_law()`](bt_program_law.md) |
+| Name also occurs in | `.atom_mixture()`, `.conv_law_tails()`, `.convolve_pair()`, `.log_smoothed_density()`, `.multiplier_average()`, `.odds_law()`, `.ordered_affine_beta_prob()`, `.ordered_dirichlet3_product_prob()`, `.ordered_inv_abs_moment()`, `.ordered_irwin_hall_product_prob()`, `.ordered_scaled_beta_prob()`, `.share_below()`, `.single_law_probability()`, `.variance_law()`, `bt_effect_probability()`, `bt_program_law()`, `bt_r2_average()`, `bt_r2_law()`, `bt_r2_probability()`, `bt_shape_ordinate()` |
 
 ## Model and estimand of an affine prior
 

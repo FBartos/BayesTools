@@ -6,8 +6,9 @@ Counts positive-prior states for the completeness check in [`.bridge_product_est
 | | |
 | --- | --- |
 | Function | `.bridge_declared_states()` in [R/bridge-product.R](../../R/bridge-product.R) |
-| Uses | [`.gate_log_mass()`](dot-gate_log_mass.md), `.gate_priors()`, `.gate_sums()` |
-| Used by | [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
+| Refers to | [`.bridge_discrete_partition()`](dot-bridge_discrete_partition.md), [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
+| Referred to by | none |
+| Name also occurs in | `.bridge_product_estimate()` |
 
 ## Model and estimand of the number of states
 

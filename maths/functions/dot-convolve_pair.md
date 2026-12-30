@@ -6,8 +6,9 @@ Integrates the two continuous terms left by [`bt_linear_probability()`](bt_linea
 | | |
 | --- | --- |
 | Function | `.convolve_pair()` in [R/linear-convolution.R](../../R/linear-convolution.R) |
-| Uses | `.conv_end_asymp()`, `.conv_end_order()`, `.conv_gl_rule()`, `.conv_law_tails()`, `.conv_log_density()`, `.exact_dot_vec()`, `.exact_sum_prods()`, [`.law_context()`](dot-law_context.md), `.ordinate_error()`, [`bt_law_probability()`](bt_law_probability.md), [`bt_quantile()`](bt_quantile.md) |
-| Used by | [`.ordered_eval_component()`](dot-ordered_eval_component.md), [`bt_linear_partition()`](bt_linear_partition.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Refers to | [`bt_law_end_asymp()`](bt_law_end_asymp.md), [`bt_linear_partition()`](bt_linear_partition.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Referred to by | [`.ordered_eval_component()`](dot-ordered_eval_component.md), [`bt_exact_sum_prods()`](bt_exact_sum_prods.md), [`bt_law_end_asymp()`](bt_law_end_asymp.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Name also occurs in | `.ordered_eval_component()`, `bt_linear_partition()`, `bt_linear_probability()` |
 
 ## Model and estimand of the two-term prior
 

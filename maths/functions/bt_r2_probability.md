@@ -6,8 +6,9 @@ Transforms variance products for the mixtures in [`bt_r2_law()`](bt_r2_law.md).
 | | |
 | --- | --- |
 | Function | `bt_r2_probability()` in [R/r2-law.R](../../R/r2-law.R) |
-| Uses | `.absorb_shares()`, [`.coefficient_at_zero()`](dot-coefficient_at_zero.md), `.law_error()`, `.law_scalar()`, `.ordinate_error()`, `.probability_law()`, `.resolve_variance_law()`, `.share_factor()`, [`bt_law_probability()`](bt_law_probability.md), [`prior()`](prior.md) |
-| Used by | [`bt_r2_law()`](bt_r2_law.md) |
+| Refers to | [`.coefficient_at_zero()`](dot-coefficient_at_zero.md), [`.variance_law()`](dot-variance_law.md), [`bt_r2_average()`](bt_r2_average.md), [`bt_r2_law()`](bt_r2_law.md) |
+| Referred to by | [`.coefficient_at_zero()`](dot-coefficient_at_zero.md), [`.variance_law()`](dot-variance_law.md), [`bt_r2_law()`](bt_r2_law.md) |
+| Name also occurs in | `bt_r2_law()` |
 
 ## Model and estimand of the SD, coefficient and explained fraction
 

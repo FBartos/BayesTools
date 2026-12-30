@@ -6,8 +6,9 @@ Integrates the total analytically when [`bt_r2_law()`](bt_r2_law.md) simulates d
 | | |
 | --- | --- |
 | Function | `bt_r2_average()` in [R/r2-law.R](../../R/r2-law.R) |
-| Uses | `.law_scalar()`, `.ordinate_error()`, `.probability_law()`, [`bt_law_probability()`](bt_law_probability.md) |
-| Used by | [`bt_r2_law()`](bt_r2_law.md) |
+| Refers to | [`bt_r2_law()`](bt_r2_law.md) |
+| Referred to by | [`bt_r2_law()`](bt_r2_law.md), [`bt_r2_probability()`](bt_r2_probability.md) |
+| Name also occurs in | `bt_r2_law()` |
 
 ## Model and estimand of the law averaged over allocations
 

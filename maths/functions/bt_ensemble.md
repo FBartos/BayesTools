@@ -6,8 +6,9 @@ Supplies model masses to [`.draw_condition()`](dot-draw_condition.md).
 | | |
 | --- | --- |
 | Function | `bt_ensemble()` in [R/samples.R](../../R/samples.R) |
-| Uses | `.draw_data()`, `.draw_error()`, `.draw_names()`, `.draw_normalize()`, `.draw_record()` |
-| Used by | none |
+| Refers to | [`.draw_condition()`](dot-draw_condition.md), [`bt_draws()`](bt_draws.md) |
+| Referred to by | [`bt_draws()`](bt_draws.md) |
+| Name also occurs in | `bt_sample_info()`, `bt_sample_masks()`, `bt_samples()` |
 
 ## Model and estimand of the unconditional ensemble
 

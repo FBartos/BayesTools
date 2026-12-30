@@ -6,8 +6,9 @@ Builds the gates and partitions used by [`bt_variance_allocation()`](bt_variance
 | | |
 | --- | --- |
 | Function | `bt_program()` in [R/program.R](../../R/program.R) |
-| Uses | `.program_stop()`, `.sparse_partition()`, [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | [`bt_r2_budget()`](bt_r2_budget.md), [`bt_variance_allocation()`](bt_variance_allocation.md) |
+| Referred to by | [`bt::orbit_proposal()`](bt__orbit_proposal.md), [`bt_correlation_factor()`](bt_correlation_factor.md), [`bt_covariance()`](bt_covariance.md), [`bt_variance_allocation()`](bt_variance_allocation.md) |
+| Name also occurs in | `bt_correlation_factor()`, `bt_gaussian_sampler()`, `bt_r2_budget()`, `bt_variance_allocation()`, `src/orbit.h` |
 
 ## Model and estimand of a gated coordinate and a partition
 

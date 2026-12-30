@@ -6,8 +6,9 @@ Scores a [`bt_rows()`](bt_rows.md) model at supplied predictors and scalars.
 | | |
 | --- | --- |
 | Function | `bt_row_loglik()` in [R/rows.R](../../R/rows.R) |
-| Uses | `.model_stop()`, `.row_scalar()`, `.rows_check()`, `bt_row_values()` |
-| Used by | none |
+| Refers to | [`bt::rows::log_density()`](bt__rows__log_density.md), [`bt_rows()`](bt_rows.md) |
+| Referred to by | [`.rows_code()`](dot-rows_code.md), [`bt::rows::Data::gather()`](bt__rows__Data__gather.md), [`bt::rows::log_density()`](bt__rows__log_density.md), [`bt_rows()`](bt_rows.md) |
+| Name also occurs in | `src/row-families.cpp`, `src/row_families.h` |
 
 ## Model and estimand of pointwise row scores
 

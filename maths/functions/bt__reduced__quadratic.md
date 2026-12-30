@@ -7,8 +7,9 @@ the quadratic in the original coefficients.
 | | |
 | --- | --- |
 | Function | `bt::reduced::quadratic()` in [src/gaussian_reduced.h](../../src/gaussian_reduced.h) |
-| Uses | none |
-| Used by | [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
+| Refers to | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
+| Referred to by | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of coefficient information
 
@@ -25,7 +26,7 @@ For a latent plan these coefficients refer to its conditional kernel.
 
 ## Derivation
 
-**Step 1.** From `reduce()` unpack `Q` (the symmetric matrix $`B`$ there),
+**Step 1.** From [`reduce()`](bt__reduced__reduce.md) unpack `Q` (the symmetric matrix $`B`$ there),
 `linear` $`l`$ and constant $`C_0`$. Substitute
 $`\gamma=R\beta-q`$, where $`q`$ is `qy`, into
 $`\gamma^\top Q\gamma+2l^\top\gamma+C_0`$.

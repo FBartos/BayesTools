@@ -6,8 +6,9 @@ Summarizes effective states for `bt_model_space()`.
 | | |
 | --- | --- |
 | Function | `.model_space()` in [R/model-space.R](../../R/model-space.R) |
-| Uses | `.count_models()`, `.effective_states()`, `.gate_priors()`, `bt_gate_inclusion()`, [`bt_gate_probability()`](bt_gate_probability.md) |
-| Used by | `bt_model_space()` |
+| Refers to | none |
+| Referred to by | [`bt_gate_probability()`](bt_gate_probability.md) |
+| Name also occurs in | `bt_model_space()` |
 
 ## Model and estimand of inclusion odds and model mass
 

@@ -7,8 +7,9 @@
 | | |
 | --- | --- |
 | Function | `prior_regularized()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Uses | [`.law_context()`](dot-law_context.md), `.law_contrast()`, `.require_proper()`, `.structured_positive()`, `.structured_scalar()`, `.structured_stop()`, `.valid_ids()` |
-| Used by | [`prior_factor()`](prior_factor.md) |
+| Refers to | [`.structured_bridge()`](dot-structured_bridge.md) |
+| Referred to by | [`.structured_bridge()`](dot-structured_bridge.md), [`.structured_recipe()`](dot-structured_recipe.md) |
+| Name also occurs in | `prior_factor()` |
 
 ## Model and estimand of regularized coefficients
 

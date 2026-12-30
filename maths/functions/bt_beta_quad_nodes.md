@@ -7,8 +7,9 @@ through `.beta_quad_nodes()`.
 | | |
 | --- | --- |
 | Function | `bt_beta_quad_nodes()` in [R/ordered-rules.R](../../R/ordered-rules.R) |
-| Uses | `.beta_quad_nodes()`, `.ordinate_error()` |
-| Used by | none |
+| Refers to | [`.ordered_simplex_nodes()`](dot-ordered_simplex_nodes.md), [`bt_gl_rule()`](bt_gl_rule.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of the Beta integral
 

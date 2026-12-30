@@ -6,8 +6,9 @@ Compares the contrast prior with the corresponding fitted draws.
 | | |
 | --- | --- |
 | Function | `bt_test()` in [R/linear.R](../../R/linear.R) |
-| Uses | `.event_groups()`, `.linear_contributors()`, `.model_stop()`, `.require_fit()`, [`bt_draws_log_density()`](bt_draws_log_density.md), [`bt_linear_law()`](bt_linear_law.md), `bt_project()` |
-| Used by | none |
+| Refers to | [`bt_density_ratio()`](bt_density_ratio.md), [`bt_draws_log_density()`](bt_draws_log_density.md), [`bt_linear_law()`](bt_linear_law.md) |
+| Referred to by | [`bt_draws_log_density()`](bt_draws_log_density.md), [`bt_linear_law()`](bt_linear_law.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of contrast evidence
 

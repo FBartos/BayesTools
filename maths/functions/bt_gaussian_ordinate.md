@@ -7,8 +7,9 @@ regression, including configurations absent from the sample.
 | | |
 | --- | --- |
 | Function | `bt_gaussian_ordinate()` in [R/gaussian-ordinate.R](../../R/gaussian-ordinate.R) |
-| Uses | [`.configuration_laws()`](dot-configuration_laws.md), `.event_groups()`, [`.gate_log_mass()`](dot-gate_log_mass.md), `.gated_multiplier()`, `.gaussian_unavailable()`, `.linear_contributors()`, `.model_stop()`, `.ordinate_error()`, `.ordinate_model()`, `.ordinate_multipliers()`, `.valid_ids()`, [`bt_log_density()`](bt_log_density.md), [`bt_mean_mcse()`](bt_mean_mcse.md), `bt_sample_info()`, `bt_with_seed()` |
-| Used by | none |
+| Refers to | [`.configuration_laws()`](dot-configuration_laws.md), [`bt_mean_mcse()`](bt_mean_mcse.md) |
+| Referred to by | [`.configuration_laws()`](dot-configuration_laws.md), [`.singular_scales()`](dot-singular_scales.md), [`bt::reduced::weigh()`](bt__reduced__weigh.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md), [`bt_ordinate()`](bt_ordinate.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/latent_rows.h` |
 
 ## Model and estimand of the regression ordinate
 

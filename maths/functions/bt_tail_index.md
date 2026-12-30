@@ -6,8 +6,9 @@ Identifies the orders that can be used in moment calculations.
 | | |
 | --- | --- |
 | Function | `bt_tail_index()` in [R/laws.R](../../R/laws.R) |
-| Uses | [`.law_context()`](dot-law_context.md), `.law_improper()` |
-| Used by | none |
+| Refers to | [`.moment_density()`](dot-moment_density.md), [`prior()`](prior.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of the moment threshold
 

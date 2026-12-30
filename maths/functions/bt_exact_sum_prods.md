@@ -6,8 +6,9 @@ Evaluates the residual used to position a threshold in [`.convolve_pair()`](dot-
 | | |
 | --- | --- |
 | Function | `bt_exact_sum_prods()` in [R/linear-exact.R](../../R/linear-exact.R) |
-| Uses | `.exact_sum_prods()`, `.ordinate_error()` |
-| Used by | none |
+| Refers to | [`.convolve_pair()`](dot-convolve_pair.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of the signed inner product
 

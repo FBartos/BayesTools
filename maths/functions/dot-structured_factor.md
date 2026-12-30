@@ -6,8 +6,9 @@ Builds the analytic factor for [`bt_covariance()`](bt_covariance.md) in design o
 | | |
 | --- | --- |
 | Function | `.structured_factor()` in [R/covariance.R](../../R/covariance.R) |
-| Uses | none |
-| Used by | [`bt_covariance()`](bt_covariance.md) |
+| Refers to | [`bt_covariance()`](bt_covariance.md) |
+| Referred to by | none |
+| Name also occurs in | `bt_covariance()` |
 
 ## Model and estimand of the innovation loadings
 

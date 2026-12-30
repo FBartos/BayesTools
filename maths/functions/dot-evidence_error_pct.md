@@ -6,8 +6,9 @@ Propagates paired probability errors and supplied ordinate diagnostics for `.tes
 | | |
 | --- | --- |
 | Function | `.evidence_error_pct()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Uses | `.hypothesis_invalid()`, [`bt_mean_mcse()`](bt_mean_mcse.md) |
-| Used by | `.test_ratio()` |
+| Refers to | [`bt_mean_mcse()`](bt_mean_mcse.md) |
+| Referred to by | [`.test_partition()`](dot-test_partition.md), [`bt_hypothesis()`](bt_hypothesis.md) |
+| Name also occurs in | `.test_ratio()` |
 
 ## Model and estimand of evidence uncertainty
 

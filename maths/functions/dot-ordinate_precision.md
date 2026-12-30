@@ -7,8 +7,9 @@ Estimates Monte Carlo uncertainty for densities and active mass in
 | | |
 | --- | --- |
 | Function | `.ordinate_precision()` in [R/ordinate-control.R](../../R/ordinate-control.R) |
-| Uses | `.between_mean_variance()` |
-| Used by | [`bt_ordinate()`](bt_ordinate.md) |
+| Refers to | [`bt_ordinate()`](bt_ordinate.md) |
+| Referred to by | [`bt_ordinate()`](bt_ordinate.md) |
+| Name also occurs in | `bt_ordinate()` |
 
 ## Model and estimand of ordinate precision
 

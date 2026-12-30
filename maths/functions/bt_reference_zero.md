@@ -6,8 +6,9 @@ Identifies restrictions imposed by declared treatment coding.
 | | |
 | --- | --- |
 | Function | `bt_reference_zero()` in [R/design.R](../../R/design.R) |
-| Uses | `.design_check()` |
-| Used by | none |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of omitted reference coefficients
 

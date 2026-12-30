@@ -7,8 +7,9 @@
 | | |
 | --- | --- |
 | Function | `.smooth_basis()` in [R/design-smooths.R](../../R/design-smooths.R) |
-| Uses | `.smooth_columns()`, `.smooth_names()`, `.transform_stop()` |
-| Used by | `.smooth_bind()` |
+| Refers to | none |
+| Referred to by | [`.transform_bind()`](dot-transform_bind.md), [`bt_design()`](bt_design.md) |
+| Name also occurs in | `.smooth_bind()` |
 
 ## Model and estimand of a penalized smooth
 

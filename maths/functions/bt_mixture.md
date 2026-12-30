@@ -6,8 +6,9 @@ Builds the law used by `prior_mixture()`, the model compiler and [`bt_components
 | | |
 | --- | --- |
 | Function | `bt_mixture()` in [R/mixture.R](../../R/mixture.R) |
-| Uses | [`.law_context()`](dot-law_context.md), `.law_error()`, `.require_proper()` |
-| Used by | [`bt_spike_gate()`](bt_spike_gate.md), `prior_mixture()` |
+| Refers to | [`bt_components()`](bt_components.md), [`bt_law_jags()`](bt_law_jags.md) |
+| Referred to by | [`bt_log_density()`](bt_log_density.md), [`bt_spike_gate()`](bt_spike_gate.md), [`prior()`](prior.md) |
+| Name also occurs in | `.bridge_declared_states()`, `.bridge_is_all_point_model()`, `.bridge_state_binding()`, `.bt_component_open_limit()`, `.bt_law_natural_support()`, `.bt_law_poles()`, `.compile_model()`, `.conditional_priors()`, `.configuration_laws()`, `.deterministic_law_location()`, `.effect_parts()`, `.has_atom()`, `.law_improper()`, `.log_smoothed_density()`, `.proper_sd()`, `.sampler_linked()`, `.sampler_positive()`, `.single_law_probability()`, `.stratified_rng()`, `.symmetric_law()`, `.threshold_orders()`, `bt_cdf()`, `bt_components()`, `bt_frozen()`, `bt_law_info()`, `bt_law_probability()`, `bt_law_range()`, `bt_log_density()`, `bt_prepare_plot.bt_law()`, `bt_program_law()`, `bt_quantile()`, `bt_rescale()`, `bt_rng()`, `bt_spike_gate()`, `bt_tail_index()`, `bt_transform_poles()`, `prior_g()`, `prior_mixture()` |
 
 ## Model and estimand of a mixture and its relative weight
 

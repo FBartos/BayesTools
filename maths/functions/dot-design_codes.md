@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `.design_codes()` in [R/design.R](../../R/design.R) |
-| Uses | `.design_stop()` |
-| Used by | `.check_r_matrix()`, `.design_build()`, `.factor_contrast()`, [`.r_coding()`](dot-r_coding.md) |
+| Refers to | [`bt_design()`](bt_design.md), [`prior_ordered()`](prior_ordered.md) |
+| Referred to by | [`.r_coding()`](dot-r_coding.md), [`bt_design()`](bt_design.md), [`prior_ordered()`](prior_ordered.md) |
+| Name also occurs in | `.check_r_matrix()`, `.design_build()`, `.factor_contrast()`, `.r_coding()` |
 
 ## Model and estimand of factor effects
 

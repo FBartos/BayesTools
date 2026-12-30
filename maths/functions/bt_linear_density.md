@@ -6,8 +6,9 @@ Evaluates one contrast at several thresholds for plots and inference.
 | | |
 | --- | --- |
 | Function | `bt_linear_density()` in [R/ordered-probability.R](../../R/ordered-probability.R) |
-| Uses | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.linear_states()`](dot-linear_states.md), [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), `.ordinate_error()`, [`bt_linear_probability()`](bt_linear_probability.md) |
-| Used by | [`bt_effect_probability()`](bt_effect_probability.md) |
+| Refers to | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.linear_states()`](dot-linear_states.md), [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Referred to by | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.ordered_linear_probability()`](dot-ordered_linear_probability.md) |
+| Name also occurs in | `bt_effect_probability()` |
 
 ## Model and estimand of a linear prior ordinate
 

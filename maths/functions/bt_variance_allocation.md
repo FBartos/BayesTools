@@ -6,8 +6,9 @@ Writes child SDs into a [`bt_program()`](bt_program.md) from `random_variance_al
 | | |
 | --- | --- |
 | Function | `bt_variance_allocation()` in [R/allocation.R](../../R/allocation.R) |
-| Uses | `.allocation_stop()`, `.program_scalar()`, `bt_allocation_tree()`, [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | [`bt_gate_mean()`](bt_gate_mean.md), [`bt_program()`](bt_program.md) |
+| Referred to by | [`bt_program()`](bt_program.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of the variance passed to a child
 

@@ -6,8 +6,9 @@ Averages coefficient laws to obtain the applied effect law.
 | | |
 | --- | --- |
 | Function | `bt_effect_probability()` in [R/linear-probability.R](../../R/linear-probability.R) |
-| Uses | `.draw_integer()`, `.effect_parts()`, `.multiplier_average()`, `.ordinate_error()`, [`bt_law_probability()`](bt_law_probability.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_linear_partition()`](bt_linear_partition.md), [`bt_linear_probability()`](bt_linear_probability.md), [`bt_log_density()`](bt_log_density.md), [`bt_quantile()`](bt_quantile.md) |
-| Used by | none |
+| Refers to | [`bt_law_probability()`](bt_law_probability.md), [`bt_linear_partition()`](bt_linear_partition.md) |
+| Referred to by | [`bt_effect_draws()`](bt_effect_draws.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of a contrast of effects
 

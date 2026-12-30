@@ -6,8 +6,9 @@ Builds probability weights for [`.variance_law()`](dot-variance_law.md) and inve
 | | |
 | --- | --- |
 | Function | `.share_nodes()` in [R/r2-law.R](../../R/r2-law.R) |
-| Uses | `.conv_log_density()`, `.de_rule()` |
-| Used by | [`.coefficient_at_zero()`](dot-coefficient_at_zero.md), `.pair_factor()`, [`.variance_law()`](dot-variance_law.md) |
+| Refers to | [`.coefficient_at_zero()`](dot-coefficient_at_zero.md), [`.variance_law()`](dot-variance_law.md) |
+| Referred to by | [`.coefficient_at_zero()`](dot-coefficient_at_zero.md), [`.variance_law()`](dot-variance_law.md) |
+| Name also occurs in | `.coefficient_at_zero()`, `.pair_factor()`, `.variance_law()` |
 
 ## Model and estimand of integration over a share
 

@@ -7,8 +7,9 @@ or nonuniform allocations.
 | | |
 | --- | --- |
 | Function | `.ordered_dirichlet3_product_prob()` in [R/ordered-dirichlet3.R](../../R/ordered-dirichlet3.R) |
-| Uses | `.beta_quad_nodes()`, `.conv_end_asymp()`, `.exact_sum_prods()`, [`.law_context()`](dot-law_context.md), `.law_log_density()`, `.ordered_active_s_intervals()`, `.ordered_gl_rule()`, [`.ordered_inv_abs_moment()`](dot-ordered_inv_abs_moment.md), [`.ordered_law_zero_asymp()`](dot-ordered_law_zero_asymp.md), [`.ordered_product_s_density()`](dot-ordered_product_s_density.md), [`.ordered_scaled_beta_prob()`](dot-ordered_scaled_beta_prob.md), [`.ordered_zero_density_onesign()`](dot-ordered_zero_density_onesign.md), [`bt_law_probability()`](bt_law_probability.md), [`bt_quantile()`](bt_quantile.md) |
-| Used by | [`.ordered_eval_component()`](dot-ordered_eval_component.md) |
+| Refers to | [`.ordered_affine_beta_prob()`](dot-ordered_affine_beta_prob.md), [`.ordered_eval_component()`](dot-ordered_eval_component.md), [`.ordered_product_s_density()`](dot-ordered_product_s_density.md), [`.ordered_scaled_beta_prob()`](dot-ordered_scaled_beta_prob.md), [`.ordered_simplex_nodes()`](dot-ordered_simplex_nodes.md), [`.ordered_zero_density_onesign()`](dot-ordered_zero_density_onesign.md) |
+| Referred to by | [`.ordered_eval_component()`](dot-ordered_eval_component.md) |
+| Name also occurs in | `.ordered_eval_component()` |
 
 ## Model and estimand of a three-weight product
 

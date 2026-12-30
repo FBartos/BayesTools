@@ -7,8 +7,9 @@ drawing them in the joint sampler and in [`bt_gaussian_ordinate()`](bt_gaussian_
 | | |
 | --- | --- |
 | Function | `bt::reduced::weigh()` in [src/latent_rows.h](../../src/latent_rows.h) |
-| Uses | none |
-| Used by | [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
+| Refers to | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
+| Referred to by | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md) |
+| Name also occurs in | `.symmetric_law()`, `src/gaussian-nodes.cpp`, `src/latent_rows.h`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of a weighted Gaussian plan
 

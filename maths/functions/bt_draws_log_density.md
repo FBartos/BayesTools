@@ -6,8 +6,9 @@ Estimates the log ordinate used by [`bt_test()`](bt_test.md) and [`bt_density_ra
 | | |
 | --- | --- |
 | Function | `bt_draws_log_density()` in [R/density-ratio.R](../../R/density-ratio.R) |
-| Uses | `.kernel_log_density()`, `.ordinate_error()` |
-| Used by | [`bt_density_ratio()`](bt_density_ratio.md), [`bt_test()`](bt_test.md) |
+| Refers to | [`bt_density_ratio()`](bt_density_ratio.md), [`bt_test()`](bt_test.md) |
+| Referred to by | [`bt_reflect_kde()`](bt_reflect_kde.md), [`bt_test()`](bt_test.md) |
+| Name also occurs in | `bt_density_ratio()`, `bt_test()` |
 
 ## Model and estimand of the posterior ordinate
 

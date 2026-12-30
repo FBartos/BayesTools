@@ -1,13 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Report a bridge root and its relative error
 
-Passes held-out and proposal scores to `solve_bridge_core()` for one repetition.
+Passes held-out and proposal scores to [`solve_bridge_core()`](bt__solve_bridge_core.md) for one repetition.
 
 | | |
 | --- | --- |
 | Function | `.bridge_solve()` in [R/bridge-root.R](../../R/bridge-root.R) |
-| Uses | `.bridge_error()`, `bt_bridge_solve_cpp()` |
-| Used by | `.bridge_estimate()`, [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
+| Refers to | [`bt::solve_bridge_core()`](bt__solve_bridge_core.md) |
+| Referred to by | [`.bridge_scores()`](dot-bridge_scores.md), [`bt::solve_bridge_core()`](bt__solve_bridge_core.md), [`bt_bridge_error_measures()`](bt_bridge_error_measures.md) |
+| Name also occurs in | `.bridge_estimate()`, `.bridge_product_estimate()` |
 
 ## Model and estimand of relative evidence error
 
@@ -22,7 +23,7 @@ conditional on the trained proposal.
    by 100 for `percentage`. Warp-III exposes only the log error of these three.
 2. `.bridge_balance()` expresses one logistic mean, normalized scores,
    mean transition and log slope in R. `.bridge_uncertainty()` combines
-   the two normalized score variances as in `solve_bridge_core()` for
+   the two normalized score variances as in [`solve_bridge_core()`](bt__solve_bridge_core.md) for
    samples of at least two rows each.
 
 ## What must not change

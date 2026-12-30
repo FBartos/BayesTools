@@ -6,8 +6,9 @@ Evaluates the kernel of [`bt_draws_log_density()`](bt_draws_log_density.md) in `
 | | |
 | --- | --- |
 | Function | `bt_reflect_kde()` in [R/native-kernels.R](../../R/native-kernels.R) |
-| Uses | `.model_stop()`, `bt_reflect_kde_cpp()` |
-| Used by | none |
+| Refers to | [`bt_draws_log_density()`](bt_draws_log_density.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of bounded kernel heights
 

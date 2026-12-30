@@ -6,8 +6,9 @@ Scores scalar priors for model calculations and prior curves.
 | | |
 | --- | --- |
 | Function | `bt_log_density()` in [R/laws.R](../../R/laws.R) |
-| Uses | [`.law_context()`](dot-law_context.md), `.law_error()`, `.law_log_density()`, `.law_logadd()` |
-| Used by | [`.log_smoothed_density()`](dot-log_smoothed_density.md), [`.singular_scales()`](dot-singular_scales.md), [`bt_density_ratio()`](bt_density_ratio.md), [`bt_effect_probability()`](bt_effect_probability.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md), [`bt_prepare_plot.bt_law()`](bt_prepare_plot.bt_law.md), [`bt_program_law()`](bt_program_law.md), [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
+| Refers to | [`.correlation_law()`](dot-correlation_law.md), [`bt_mixture()`](bt_mixture.md), [`prior()`](prior.md) |
+| Referred to by | [`bt_law_jags()`](bt_law_jags.md), [`bt_prepare_plot.bt_law()`](bt_prepare_plot.bt_law.md), [`prior()`](prior.md), [`prior_jeffreys()`](prior_jeffreys.md) |
+| Name also occurs in | `.log_smoothed_density()`, `.singular_scales()`, `bt_density_ratio()`, `bt_effect_probability()`, `bt_gaussian_ordinate()`, `bt_prepare_plot.bt_law()`, `bt_program_law()`, `bt_shape_ordinate()` |
 
 ## Model and estimand of a prior ordinate
 

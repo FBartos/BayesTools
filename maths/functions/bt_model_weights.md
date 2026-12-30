@@ -6,8 +6,9 @@ Computes the model masses used to form a posterior ensemble.
 | | |
 | --- | --- |
 | Function | `bt_model_weights()` in [R/weighted.R](../../R/weighted.R) |
-| Uses | `.draw_error()`, `.draw_names()`, `.draw_normalize()` |
-| Used by | none |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of posterior model mass
 

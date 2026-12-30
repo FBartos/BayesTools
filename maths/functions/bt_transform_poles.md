@@ -6,8 +6,9 @@ Determines where the prior display needs special endpoint handling.
 | | |
 | --- | --- |
 | Function | `bt_transform_poles()` in [R/law-display.R](../../R/law-display.R) |
-| Uses | `.bt_law_poles()`, `.bt_transform_poles()`, `.law_error()`, [`bt_components()`](bt_components.md), [`bt_law_info()`](bt_law_info.md), [`bt_transform_support()`](bt_transform_support.md) |
-| Used by | none |
+| Refers to | [`bt_transform_support()`](bt_transform_support.md) |
+| Referred to by | [`bt_law_info()`](bt_law_info.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of a singularity of the transformed density
 

@@ -6,8 +6,9 @@ The bridge solver uses both forms for relative weights.
 | | |
 | --- | --- |
 | Function | `bt::logistic()` in [inst/include/BayesTools_cpp20.hpp](../../inst/include/BayesTools_cpp20.hpp) |
-| Uses | none |
-| Used by | [`bt::solve_bridge_core()`](bt__solve_bridge_core.md) |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `.ordinate_integrate()`, `bt_ordinate_plan()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_bridge_core.h`, `src/latent_rows.h`, `src/polya_gamma.h`, `src/row_families.h` |
 
 ## Model and estimand of a logistic weight
 

@@ -6,8 +6,9 @@ Supplies prior quantiles to [`bt_rng()`](bt_rng.md), displays and proposal width
 | | |
 | --- | --- |
 | Function | `bt_quantile()` in [R/laws.R](../../R/laws.R) |
-| Uses | `.correlation_forward()`, [`.law_context()`](dot-law_context.md), `.law_error()`, `.law_logadd()`, `.law_logdiff()`, `.law_tail()`, `.law_values()`, [`.mixture_quantile()`](dot-mixture_quantile.md) |
-| Used by | [`.convolve_pair()`](dot-convolve_pair.md), `.hold_draws()`, [`.log_smoothed_density()`](dot-log_smoothed_density.md), [`.mixture_quantile()`](dot-mixture_quantile.md), `.multiplier_average()`, [`.ordered_affine_beta_prob()`](dot-ordered_affine_beta_prob.md), [`.ordered_dirichlet3_product_prob()`](dot-ordered_dirichlet3_product_prob.md), [`.ordered_eval_component()`](dot-ordered_eval_component.md), [`.ordered_inv_abs_moment()`](dot-ordered_inv_abs_moment.md), [`.ordered_irwin_hall_product_prob()`](dot-ordered_irwin_hall_product_prob.md), [`.ordered_scaled_beta_prob()`](dot-ordered_scaled_beta_prob.md), [`.ordered_smooth_t_prob()`](dot-ordered_smooth_t_prob.md), `.stratified_rng()`, [`bt_effect_probability()`](bt_effect_probability.md), [`bt_gate_mean()`](bt_gate_mean.md), `bt_law_range()`, [`bt_prepare_plot.bt_law()`](bt_prepare_plot.bt_law.md), [`bt_rng()`](bt_rng.md), [`bt_sampler_scale()`](bt_sampler_scale.md), [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
+| Refers to | [`.law_context()`](dot-law_context.md), [`.mixture_quantile()`](dot-mixture_quantile.md), [`bt_cdf()`](bt_cdf.md), [`bt_rng()`](bt_rng.md) |
+| Referred to by | [`.mixture_quantile()`](dot-mixture_quantile.md), [`.moment_density()`](dot-moment_density.md), [`bt_gate_mean()`](bt_gate_mean.md), [`bt_rng()`](bt_rng.md), [`bt_sampler_scale()`](bt_sampler_scale.md), [`prior()`](prior.md) |
+| Name also occurs in | `.convolve_pair()`, `.hold_draws()`, `.log_smoothed_density()`, `.mixture_quantile()`, `.multiplier_average()`, `.ordered_affine_beta_prob()`, `.ordered_dirichlet3_product_prob()`, `.ordered_eval_component()`, `.ordered_inv_abs_moment()`, `.ordered_irwin_hall_product_prob()`, `.ordered_scaled_beta_prob()`, `.ordered_smooth_t_prob()`, `.stratified_rng()`, `bt_effect_probability()`, `bt_gate_mean()`, `bt_law_range()`, `bt_prepare_plot.bt_law()`, `bt_rng()`, `bt_sampler_scale()`, `bt_shape_ordinate()` |
 
 ## Model and estimand of a lower quantile
 

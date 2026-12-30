@@ -6,8 +6,9 @@ Writes coefficient expressions and supplies the maps used by `bt_r2_sampler()`.
 | | |
 | --- | --- |
 | Function | `bt_r2_coefficients()` in [R/r2-budget.R](../../R/r2-budget.R) |
-| Uses | `.program_scalar()`, `.r2_stop()`, `.r2_zero()`, [`prior()`](prior.md) |
-| Used by | none |
+| Refers to | [`.r2_basis()`](dot-r2_basis.md) |
+| Referred to by | [`.r2_basis()`](dot-r2_basis.md), [`bt_r2_budget()`](bt_r2_budget.md), [`bt_r2_law()`](bt_r2_law.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of a term's contribution
 

@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `bt_structured_rng()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Uses | `.draw_integer()`, `.structured_plan()`, `.structured_simulation()`, `.structured_stop()`, [`bt_draws()`](bt_draws.md), `bt_expand_priors()` |
-| Used by | none |
+| Refers to | [`.structured_bridge()`](dot-structured_bridge.md), [`.structured_recipe()`](dot-structured_recipe.md), [`prior_g()`](prior_g.md), [`prior_ordered()`](prior_ordered.md) |
+| Referred to by | none |
+| Name also occurs in | none |
 
 ## Model and estimand of the structured prior population
 

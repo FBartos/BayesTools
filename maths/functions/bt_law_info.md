@@ -6,8 +6,9 @@ Supplies prior metadata to print methods, scalar plots and [`bt_transform_poles(
 | | |
 | --- | --- |
 | Function | `bt_law_info()` in [R/law-display.R](../../R/law-display.R) |
-| Uses | `.bt_fmt_law_num()`, `.bt_law_natural_support()`, `.bt_law_poles()`, `.law_error()`, `.law_improper()` |
-| Used by | `.bt_open_endpoint_is_zero()`, `.bt_transform_poles()`, [`bt_prepare_plot.bt_law()`](bt_prepare_plot.bt_law.md), [`bt_transform_poles()`](bt_transform_poles.md), `print.bt_gate()`, `print.bt_law()` |
+| Refers to | [`bt_transform_poles()`](bt_transform_poles.md), [`prior()`](prior.md) |
+| Referred to by | none |
+| Name also occurs in | `.bt_open_endpoint_is_zero()`, `.bt_transform_poles()`, `bt_prepare_plot.bt_law()`, `bt_transform_poles()`, `print.bt_gate()`, `print.bt_law()` |
 
 ## Model and estimand of support bounds and one-sided divergence
 

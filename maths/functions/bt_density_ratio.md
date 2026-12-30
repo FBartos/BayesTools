@@ -6,8 +6,9 @@ Compares a posterior estimate with the exact continuous prior height.
 | | |
 | --- | --- |
 | Function | `bt_density_ratio()` in [R/density-ratio.R](../../R/density-ratio.R) |
-| Uses | `.connected_support()`, `.density_interval()`, `.has_atom()`, `.kernel_log_density()`, `.ordinate_error()`, [`bt_components()`](bt_components.md), [`bt_draws_log_density()`](bt_draws_log_density.md), [`bt_log_density()`](bt_log_density.md) |
-| Used by | none |
+| Refers to | none |
+| Referred to by | [`.test_piece()`](dot-test_piece.md), [`bt_draws_log_density()`](bt_draws_log_density.md), [`bt_test()`](bt_test.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of the null against the encompassing model
 

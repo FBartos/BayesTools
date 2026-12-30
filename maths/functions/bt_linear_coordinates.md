@@ -6,8 +6,9 @@ Resolves the laws needed by [`bt_linear_probability()`](bt_linear_probability.md
 | | |
 | --- | --- |
 | Function | `bt_linear_coordinates()` in [R/linear-coordinates.R](../../R/linear-coordinates.R) |
-| Uses | `.fold_aliases()`, `.model_stop()`, `.valid_ids()`, [`bt_ordered_contrast()`](bt_ordered_contrast.md), [`prior()`](prior.md) |
-| Used by | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`bt_linear_partition()`](bt_linear_partition.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+| Refers to | [`bt_linear_partition()`](bt_linear_partition.md), [`bt_linear_probability()`](bt_linear_probability.md), [`bt_ordered_contrast()`](bt_ordered_contrast.md) |
+| Referred to by | [`bt_linear_probability()`](bt_linear_probability.md) |
+| Name also occurs in | `.linear_projection_plan()`, `.ordered_linear_partition()`, `bt_linear_partition()`, `bt_linear_probability()` |
 
 ## Model and estimand of the reduced contrast
 

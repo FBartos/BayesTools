@@ -6,8 +6,9 @@ Evaluates a coefficient contrast before effect multipliers.
 | | |
 | --- | --- |
 | Function | `bt_linear_probability()` in [R/linear-probability.R](../../R/linear-probability.R) |
-| Uses | [`.convolve_pair()`](dot-convolve_pair.md), [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.linear_states()`](dot-linear_states.md), `.model_stop()`, [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), `.ordinate_error()`, `.reduce_linear_component()`, `.single_law_probability()`, [`bt_components()`](bt_components.md), [`bt_linear_coordinates()`](bt_linear_coordinates.md), [`bt_on_bounds()`](bt_on_bounds.md) |
-| Used by | [`bt_effect_probability()`](bt_effect_probability.md), [`bt_linear_density()`](bt_linear_density.md) |
+| Refers to | [`.convolve_pair()`](dot-convolve_pair.md), [`.linear_states()`](dot-linear_states.md), [`bt_linear_coordinates()`](bt_linear_coordinates.md), [`bt_linear_law()`](bt_linear_law.md), [`bt_on_bounds()`](bt_on_bounds.md) |
+| Referred to by | [`.convolve_pair()`](dot-convolve_pair.md), [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), [`bt_linear_coordinates()`](bt_linear_coordinates.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_linear_partition()`](bt_linear_partition.md) |
+| Name also occurs in | `bt_effect_probability()`, `bt_linear_density()` |
 
 ## Model and estimand of the prior contrast
 

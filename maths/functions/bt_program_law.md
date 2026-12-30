@@ -6,8 +6,9 @@ Computes densities and probabilities for shares of a scale in a model program.
 | | |
 | --- | --- |
 | Function | `bt_program_law()` in [R/prior-draws.R](../../R/prior-draws.R) |
-| Uses | `.hold_draws()`, `.law_scalar()`, `.model_stop()`, [`bt_law_probability()`](bt_law_probability.md), [`bt_log_density()`](bt_log_density.md), [`bt_prior_draws()`](bt_prior_draws.md), `bt_program_values()` |
-| Used by | none |
+| Refers to | [`bt_law_probability()`](bt_law_probability.md), [`bt_prior_draws()`](bt_prior_draws.md) |
+| Referred to by | [`bt_prior_draws()`](bt_prior_draws.md) |
+| Name also occurs in | none |
 
 ## Model and estimand of a scaled prior coordinate
 

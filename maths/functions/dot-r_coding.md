@@ -6,8 +6,9 @@
 | | |
 | --- | --- |
 | Function | `.r_coding()` in [R/design-R.R](../../R/design-R.R) |
-| Uses | [`.design_codes()`](dot-design_codes.md), `.design_stop()`, `.valid_ids()` |
-| Used by | `.design_build()` |
+| Refers to | [`.design_codes()`](dot-design_codes.md), [`bt_design()`](bt_design.md) |
+| Referred to by | [`bt_design()`](bt_design.md) |
+| Name also occurs in | `.design_build()` |
 
 ## Model and estimand of R factor coding
 
