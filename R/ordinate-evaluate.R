@@ -72,6 +72,129 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
   )
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Continuous posterior density from conditional rows
+#'
+#' Evaluates a scalar density by qCMDE or IWMDE. A plan from
+#' `bt_ordinate_plan()` can also supply normalized densities directly.
+#'
+#' @section Model and estimand of the continuous posterior ordinate:
+#' Given data \eqn{y} and the selected event \eqn{E}, let \eqn{A} denote
+#' the continuous branch with mass \eqn{m=P(A\mid y,E)}. On this branch
+#' the joint posterior of focal coordinate \eqn{X} and remaining state
+#' \eqn{U} is proportional to likelihood times prior, with conditional
+#' kernel \eqn{q_u(x)} zero outside the row support. Write
+#' \deqn{Z_u=\int q_u(x)\,dx,\qquad 0<Z_u<\infty,\qquad p_u(x)=q_u(x)/Z_u.}
+#' For a one-to-one report \eqn{T=g_u(X)} with inverse \eqn{h_u}, the target
+#' at \eqn{t} is the continuous density in the selected population,
+#' \deqn{f(t)=m\,\mathrm E[p_U(h_U(t))\,|h'_U(t)|\mid y,E,A].}
+#' An impossible inverse contributes zero. Atoms retain their probability
+#' but contribute no density. With only continuous rows supplied, \eqn{m=1}.
+#'
+#' @section Derivation:
+#' 1. Use aligned posterior draws \eqn{(x_i,u_i)} on \eqn{A}. The row must
+#'    retain the same nuisance state, branch and kernel constant at every
+#'    replacement. `.ordinate_subset()` takes a reproducible prefix of
+#'    a permutation seeded by `ids` and restores row order. Estimate \eqn{m}
+#'    by the full fraction `mass` of active rows before this selection.
+#' 2. qCMDE averages conditional densities. With \eqn{z_i=h_{u_i}(t)}
+#'    and \eqn{J_i=|h'_{u_i}(t)|}, its contribution is
+#'    \deqn{D_i=q_{u_i}(z_i)J_i/Z_{u_i}.}
+#'    For an exact Gaussian kernel, `.log_normal_interval()` gives the log
+#'    support mass by differencing Normal probabilities, reflecting right
+#'    tails. Otherwise `.ordinate_integrate()` estimates \eqn{Z_i} for each
+#'    row. An error \eqn{\widehat Z_i=Z_i(1+e_i)} changes that contribution
+#'    by the factor \eqn{1/(1+e_i)}.
+#' 3. IWMDE replaces the reciprocal mass by a density ratio. For a fixed
+#'    working density \eqn{w_u} of integral one supported where \eqn{q_u>0},
+#'    \deqn{\mathrm E\left[\frac{w_u(X)}{q_u(X)}\mid u,y,E,A\right]=\int\frac{w_u(x)}{q_u(x)}\frac{q_u(x)}{Z_u}\,dx=\frac1{Z_u}.}
+#'    Thus `adjustment` is log proposal minus log sampled kernel and
+#'    \deqn{D_i=q_{u_i}(z_i)J_i\,w_{u_i}(x_i)/q_{u_i}(x_i).}
+#'    The conditional second moment is the squared qCMDE contribution
+#'    times \eqn{\int w_u^2/p_u}. Poor overlap can make it infinite.
+#'    `.chen_weight()` fits on all non-direct draws, including the ones
+#'    evaluated. The fixed-proposal identity gives no finite-sample
+#'    unbiasedness guarantee for this fit. Its uncertainty is omitted.
+#' 4. Only evaluation changes coordinates. `inverse` may supply the kernel
+#'    at \eqn{z_i}. Add the log Jacobian once. A direct `log_density`
+#'    already gives \eqn{\log D_i} on the reported scale and replaces
+#'    both steps. With \eqn{b=\max_i\log D_i} (`peak`) and
+#'    \eqn{v_i=D_i e^{-b}} (`scaled`), average all selected rows:
+#'    \deqn{\log\widehat f(t)=\log\widehat m+b+\log\bar v.}
+#'    All zero terms give zero density and undefined relative precision.
+#' 5. For numerical masses pool scales within `stratum`. Split support at
+#'    gaps or around peaks found by local drops in the log kernel.
+#'    Sum piece masses, weighting their discrepancies by their mass shares,
+#'    with a separate flag for a piece of share at least \eqn{0.01} and
+#'    discrepancy at least \eqn{0.05}. For a finite piece \eqn{(a,b)}
+#'    near a singular end, retry with \eqn{v>0} and
+#'    \deqn{x=a+(b-a)e^{-v}\quad\text{or}\quad x=b-(b-a)e^{-v},\qquad |dx/dv|=(b-a)e^{-v}.}
+#'    Unresolved rows can use wider scales or a central interval about
+#'    the draw with both tails integrated separately. Positive curvature
+#'    \eqn{c\approx-(\log q)''} gives local scale \eqn{1/\sqrt c}.
+#'    Compare retry masses to guard against losing a resolved peak.
+#' 6. Near a nonzero finite endpoint let \eqn{d} be distance to it and
+#'    \eqn{\delta} half the inward floating-point spacing. If
+#'    \eqn{q(d)\approx C d^{\alpha-1}}, the slope of
+#'    \eqn{\log[dq(d)]} against \eqn{\log d} estimates \eqn{\alpha}.
+#'    `probe_ulp_side` estimates unresolved mass as
+#'    \deqn{\int_0^\delta C v^{\alpha-1}dv=\frac{d q(d)}{\alpha}(\delta/d)^\alpha.}
+#'    This increases the error diagnostic only. A narrow unseen mode
+#'    or several powers at one end can defeat these checks.
+#' 7. qCMDE is the default when row masses can be resolved. IWMDE can
+#'    use reliable kernel ratios with a well matched proposal. It still
+#'    computes masses to check, over selected non-direct rows,
+#'    \deqn{\left|\operatorname{mean}_i[w_{u_i}(x_i)\widehat Z_i/q_{u_i}(x_i)]-1\right|.}
+#'    Never divide by this diagnostic. qCMDE checks the largest row error.
+#'    Both also report the largest quadrature discrepancy, including
+#'    `inverse` errors. Inspect these separately from sampling precision.
+#'    For a supported reduced regression, `bt_gaussian_ordinate()` can
+#'    integrate coefficients and sum gate states within each draw.
+#' 8. `.ordinate_precision()` uses \eqn{v_i} and the original chain labels.
+#'    With all active rows, insert zeros for inactive draws to include
+#'    covariance with the mass estimate. With a subset, the first-order
+#'    relative error of a product is a sum, so add the two relative
+#'    standard errors as a conservative bound. Variances scale by
+#'    \eqn{e^{2b}} for the full sequence or \eqn{(\widehat m e^b)^2}
+#'    for selected active rows. For \eqn{k} of \eqn{n} active draws,
+#'    sampling without replacement contributes the separate diagnostic
+#'    \deqn{\sqrt{(1-k/n)s_v^2/k}/\bar v.}
+#'    The largest share is \eqn{\max v_i/\sum v_i}.
+#'
+#' @section What must not change:
+#' * Normalize each row on the original support. Keep zero contributions
+#'   in the average and the same rows at every evaluation point.
+#' * The `exact` flag describes Gaussian normalization of selected rows.
+#'   It does not certify the posterior average or the importance weights.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/conditional-ordinates.wl`
+#' * `tests/testthat/test-maths-t10.R`
+#' * `tests/testthat/test-phase-ab-contracts.R`
+#'
+#' @param x Focal draws or a plan.
+#' @param at Reported coordinates.
+#' @param log_kernel Paired row and candidate log kernels.
+#' @param gaussian Exact means and SDs before truncation, or missing pairs.
+#' @param nuisance Invariant predictors of the proposal.
+#' @param lower,upper Row support.
+#' @param chain,ids Chain labels and distinct source identities.
+#' @param method,control Estimator and settings from `bt_density_control()`.
+#' @param population Full chain labels and active mask.
+#' @param inverse Map to the original coordinate and log absolute derivative.
+#' @param normalization_chart Tangent or logistic integration chart.
+#' @param direct Mask of rows with supplied normalized log densities.
+#' @param stratum Labels for pooling scales and fitting proposals.
+#' @return Densities, logs, selected identities, mass, precision and integration diagnostics.
+#' @name bt_ordinate
+#' @noRd
+NULL
+
 bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                         lower = -Inf, upper = Inf, chain = rep(1L, length(x)),
                         ids = seq_along(x), method = "qCMDE", control = NULL,
