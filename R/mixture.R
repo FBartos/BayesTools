@@ -1,8 +1,7 @@
 # Gating and component choice are distinct. A point alternative can
 # be included and still be an atom. The component ID is a sampled node.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior components within one inclusion state
 #'
 #' Builds the law used by `prior_mixture()`, the model compiler and `bt_components()`.
@@ -39,10 +38,7 @@
 #'
 #' @param laws At least two proper scalar component laws.
 #' @return A mixture with normalized probabilities and total weight.
-#' @name bt_mixture
 #' @noRd
-NULL
-
 bt_mixture <- function(laws) {
   valid <- function(x) inherits(x,"bt_law") && !inherits(x,c("structured_law","bt_mixture")) &&
     is.null(x$contrast) && is.null(attr(x,"multiply_by",exact=TRUE))
@@ -64,9 +60,8 @@ bt_mixture <- function(laws) {
 }
 
 # A mixture with a point at zero states the inclusion of its other components.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Inclusion implied by a zero spike
 #'
 #' Converts an explicit zero component into a gate for domain compilers.
@@ -92,10 +87,7 @@ bt_mixture <- function(laws) {
 #'
 #' @param law Prior declaration.
 #' @return A gate or the original declaration.
-#' @name bt_spike_gate
 #' @noRd
-NULL
-
 bt_spike_gate <- function(law) {
   if (!inherits(law, "bt_mixture")) return(law)
   zero <- vapply(law$laws, function(x) x$distribution == "point" && x$lower == 0, NA)
@@ -120,9 +112,8 @@ bt_spike_gate <- function(law) {
 }
 
 # Enumerate only components that actually participate in the target.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint component probabilities
 #'
 #' Enumerates independent component choices for active sources.
@@ -149,10 +140,7 @@ bt_spike_gate <- function(law) {
 #'
 #' @param laws Active independent priors.
 #' @return Cases with selected laws and product probabilities.
-#' @name bt_components
 #' @noRd
-NULL
-
 bt_components <- function(laws) {
   if (!is.list(laws) || !length(laws) || !all(vapply(laws,inherits,logical(1),"bt_law"))) {
     .model_stop("Supply a list of active priors.")
@@ -237,9 +225,8 @@ bt_components <- function(laws) {
 
 # Compensated mixture CDF matching .mixture_cdf_sign() bit-for-bit on discrete
 # jumps and structural endpoints, invariant under uniform weight rescaling.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Weighted CDF including point masses
 #'
 #' Computes `bt_cdf()` for a mixture using the same weights as its inverse.
@@ -299,9 +286,8 @@ bt_components <- function(laws) {
 # weight rescaling nor normalized-mass rounding perturbs exact boundaries.
 # Returns -1 (F < p), 0 (F == p), or +1 (F > p). With strict = TRUE,
 # point masses at x are excluded (evaluating the left limit F(x-)).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Compare a mixture probability with the quantile level
 #'
 #' Supplies monotone comparisons to `.mixture_quantile()`.
@@ -381,9 +367,8 @@ bt_components <- function(laws) {
   if (log_pos == log_neg) 0L else if (log_pos > log_neg) 1L else -1L
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Generalized inverse across jumps and gaps
 #'
 #' Implements `bt_quantile()` for a mixture.
@@ -402,8 +387,9 @@ bt_components <- function(laws) {
 #'    `mid` cannot split the interval or after 160 iterations.
 #'
 #' @section What must not change:
-#' Equality at the left limit can represent an entire gap. Return its
-#' left edge. Averaging component quantiles does not invert the mixture.
+#' Return the left edge of a support gap. Near the center of a nonlocal
+#' component, rounded tails can mimic a gap and move the returned
+#' quantile below the true first crossing.
 #'
 #' @section Decisions:
 #' None recorded
