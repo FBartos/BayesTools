@@ -397,6 +397,30 @@ test_that("a coefficient that cannot be close to zero declares its ends", {
     expect_equal(ends[2L] / ends[1L], sqrt(4 / (.05 / .95)))
     expect_identical(law(c(.999 * ends[1L], 1.001 * ends[1L], .999 * ends[2L], 1.001 * ends[2L]))$density > 0, c(FALSE, TRUE, TRUE, FALSE))
   }
+  # A total concentration that is not exact in binary is no share of another term.
+  p      <- bt_program()
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+  budget <- bt_r2_budget(p, prior_R2(total = bounded, concentration = 1/3), design, c(x = 1))
+  law    <- function(...) bt_r2_law(list(priors = p$priors), budget, quantity = "coefficient", weights = stats::setNames(1, design$ids[2L]), ...)
+  expect_equal(attr(law(), "ends")[2L] / attr(law(), "ends")[1L], sqrt(4 / (.05 / .95)))
+  expect_equal(law(shares = list(.5))(.3), law(shares = list(prior("point", list(.5))))(.3))
+  # Parts of a term with separate gates: the share of the fixed part grows when the random part is closed.
+  sizes <- function(slope, share) {
+    case <- budget_model(prior_R2(total = bounded, share = share, gate_action = "redistribute", concentration = 1,
+                                  inclusion = list(x = .5, "sd(1 | g)" = 0, "sd(1 | h)" = 0, "sd(x | g)" = slope)), terms = c(x = .5, f = 0))
+    law  <- bt_with_seed(1, bt_r2_law(case$model, case$budget, quantity = "coefficient", conditional = TRUE,
+                                      weights = stats::setNames(1, case$design$ids[2L]), draws = 2000L))
+    ends <- attr(law, "ends")
+    if (length(ends)) expect_identical(law(c(.99 * ends[1L], 1.01 * ends[2L]))$density, c(0, 0))
+    ends * sqrt(case$budget$basis$x$moment[1L])
+  }
+  odds  <- c(.05 / .95, 4)
+  share <- prior("beta", list(2, 2), list(.3, .7))
+  expect_equal(sizes(1, prior("point", list(.5))), sqrt(odds / 2))
+  expect_equal(sizes(1, share), sqrt(odds * c(.3, .7)))
+  expect_equal(sizes(.5, share), sqrt(odds * c(.3, 1)))
+  expect_equal(sizes(0, share), sqrt(odds))
+  expect_length(sizes(.5, prior("beta", list(1, 1))), 0)
   # The kept share of an excluded term, that of a second term, an R-squared from zero and a Normal kernel leave no gap.
   expect_null(attr(coefficient(bounded, c(x = 1, f = 0)), "ends"))
   expect_null(attr(coefficient(bounded, c(x = 1, f = 1)), "ends"))

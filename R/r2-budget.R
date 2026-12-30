@@ -529,6 +529,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     .r2_stop("Choose 'sd', 'coefficient' or 'r2' for the quantity.")
   }
   dimension <- 1L
+  shares <- lapply(shares, function(law) if (.law_scalar(law)) prior("point", list(law)) else law)
   if (quantity == "coefficient") {
     contrast <- .r2_contrast(budget, weights)
     leaves <- contrast$leaf
@@ -571,6 +572,21 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   own <- split(table$probability[!table$empty], table$unit[!table$empty])
   partial <- varies && (any(vapply(own, function(q) length(q) > 1L && !(all(q == 1) || all(q == 0)), NA)) ||
                           (several && any(table$probability[!table$empty] < 1)))
+  alpha <- if (whole) 0 else sum(budget$alpha[unit])
+  total <- signif(sum(budget$alpha), 12)
+  others <- function() {
+    if (varies) return(.r2_open_shapes(budget, joint, if (!whole) leaves))
+    data.frame(value = sum(budget$alpha[whole | !names(budget$alpha) %in% unit]), probability = 1)
+  }
+  # The size of a coefficient has a lower end if its share cannot be close to
+  # zero. It separates the signs, which draws of the posterior need to know.
+  ends <- function(open, shares) {
+    if (quantity != "coefficient" || kernel != "exact" || dimension > 1L || any(open$value > 0)) return(NULL)
+    out <- vapply(c("lower", "upper"), function(end) {
+      scale * sqrt(law[[end]] / (1 - law[[end]]) * prod(vapply(shares, `[[`, 0, end)))
+    }, 0, USE.NAMES = FALSE)
+    if (out[1L] > 0) out
+  }
   if (partial) {
     if (quantity == "coefficient" && kernel != "exact") .r2_unavailable("The law of a coefficient of ", unit, " has no closed form when the parts of a term have separate gates.")
     share <- .r2_share_draws(budget, joint, draws)
@@ -586,18 +602,20 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
         bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale)
       }, mass), sum(keep)))
     }
-    return(simulated(.atom_mixture(function(at) {
+    # The share grows when other parts of the term are closed.
+    rest <- table$probability[table$unit == unit & !table$empty & seq_len(nrow(table)) != leaves]
+    own <- if (any(rest > 0)) budget$shares[[leaves]]
+    if (!all(rest == 1)) own <- lapply(own, function(law) list(lower = law$lower, upper = 1))
+    return(structure(simulated(.atom_mixture(function(at) {
       out <- bt_r2_average(law, abs(at), share[keep], quantity = "sd", scale = scale)
       tail <- out$above / 2
       atom <- ifelse(at == 0, out$atom, out$atom / 2)
       density <- ifelse(at == 0 & dimension > 1L, NA, out$density / 2)
       list(density = density, below = ifelse(at > 0, 1 - tail - atom, tail), above = ifelse(at < 0, 1 - tail - atom, tail),
            atom = atom, error = out$error / 2)
-    }, mass), sum(keep)))
+    }, mass), sum(keep)), ends = ends(others(), c(own, shares))))
   }
-  alpha <- if (whole) 0 else sum(budget$alpha[unit])
-  total <- signif(sum(budget$alpha), 12)
-  open <- if (varies) .r2_open_shapes(budget, joint, if (!whole) leaves) else data.frame(value = total - alpha, probability = 1)
+  open <- others()
   # Several leaves of a unit are all of them, or its random part.
   if (!whole && length(leaves) < sum(table$unit %in% unit & !table$empty)) {
     own <- budget$shares[[leaves[1L]]]
@@ -609,14 +627,6 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   mass <- if (whole) sum(open$probability[open$value > 0]) else if (length(gates)) bt_gate_inclusion(joint)[[gates[1L]]] else 1
   if (whole) open <- open[open$value > 0, ]
   if (!nrow(open)) .r2_unavailable("No prior component includes the budget.")
-  # The size of a coefficient has a lower end if no share can be close to zero.
-  # It separates the signs, which draws of the posterior need to know.
-  ends <- if (quantity == "coefficient" && kernel == "exact" && dimension == 1L && all(open$value == 0)) {
-    vapply(c("lower", "upper"), function(end) {
-      size <- prod(vapply(shares, `[[`, 0, end))
-      scale * sqrt(law[[end]] / (1 - law[[end]]) * size)
-    }, 0, USE.NAMES = FALSE)
-  }
   structure(.atom_mixture(function(at) {
     parts <- lapply(open$value, function(rest) {
       sum <- signif(alpha + rest, 12)
@@ -627,7 +637,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     lapply(stats::setNames(nm = names(parts[[1L]])), function(field) {
       Reduce(`+`, Map(function(part, p) p * part[[field]], parts, open$probability)) / sum(open$probability)
     })
-  }, if (conditional) 1 else mass), ends = if (length(ends) && ends[1L] > 0) ends)
+  }, if (conditional) 1 else mass), ends = ends(open, shares))
 }
 
 .r2_check_weights <- function(weights) {
