@@ -141,6 +141,35 @@ test_that("under redistribution every configuration has the prior of its own mod
   }
 })
 
+test_that("terms have their own fixed shares and blocks their own weights", {
+  expect_error(prior_R2(share = list(prior("beta", list(1, 1)))), "by its term", class = "BayesTools_law_error")
+  expect_error(prior_R2(weights = 0), "at least 0.01", class = "BayesTools_law_error")
+  expect_error(prior_R2(weights = 2, kernel = "normal"), "instead of 'weights'", class = "BayesTools_law_error")
+  compile <- function(...) {
+    set.seed(1)
+    design <- bt_design(~ x + z + w, data.frame(x = stats::rnorm(20), z = stats::rnorm(20), w = stats::rnorm(20)))
+    p <- bt_program()
+    list(budget = bt_r2_budget(p, prior_R2(...), design, c(x = 1, z = 1, w = 1), list(g = c("random_intercept", "x"), h = c("x", "z"))),
+         program = p, design = design)
+  }
+  expect_error(compile(share = list(w = prior("beta", list(2, 1)))), "both a fixed effect and random slopes", class = "BayesTools_r2_error")
+  expect_error(compile(weights = c(g = 2)), "every random-effect block: g, h", class = "BayesTools_r2_error")
+  case <- compile(share = list(x = prior("beta", list(6, 2))), weights = c(h = 1, g = 4))
+  leaves <- case$budget$leaves
+  # x has a quarter of the variance, 6/8 of it in the fixed effect. The blocks
+  # divide the remainder 4:1. The uniform prior of z stays.
+  expected <- c(x = 6/8, z = 1/2, w = 1, "sd(1 | g)" = 1, "sd(x | g)" = 2/8 * 4/5, "sd(x | h)" = 2/8 / 5, "sd(z | h)" = 1/2) / 4
+  n <- 1e5
+  draws <- vapply(case$program$priors, bt_rng, numeric(n), n = n)
+  draws <- cbind(draws, matrix(1, n, length(case$design$ids), dimnames = list(NULL, case$design$ids)))
+  values <- bt_program_values(case$program, draws, case$design)
+  shares <- list(program = vapply(leaves$share, function(id) rep_len(values[[id]], n), numeric(n)), draws = .r2_share_draws(case$budget, NULL, n))
+  for (x in shares) expect_lt(max(abs(colMeans(x) - expected[leaves$label]) / apply(x, 2, stats::sd)) * sqrt(n), 4.5)
+  # The independent Beta laws of the leaf sd(x | g)
+  own <- case$budget$shares[[which(leaves$label == "sd(x | g)")]]
+  expect_equal(lapply(own, function(law) unname(unlist(law$parameters))), list(c(2, 6), c(4, 1)))
+})
+
 test_that("a coordinate that never moves is found on its sampling scale", {
   skip_if_not_installed("rjags")
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1)))

@@ -87,9 +87,18 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   leaves$sds <- c(rep(0L, length(terms)), as.integer(unlist(sizes, use.names = FALSE)))
   # A share fixed at zero or one leaves one part of a term without variance.
   # This part is excluded and the other one has no split.
-  laws <- lapply(stats::setNames(nm = intersect(leaves$unit[leaves$half == 1L], leaves$unit[leaves$half == 2L])), function(unit) {
-    if (unit %in% splines) prior("beta", list(1, 1)) else r2$share
+  split <- intersect(leaves$unit[leaves$half == 1L], leaves$unit[leaves$half == 2L])
+  own_shares <- if (!inherits(r2$share, "bt_law")) r2$share
+  unknown <- setdiff(names(own_shares), setdiff(split, splines))
+  if (length(unknown)) {
+    .r2_stop("'share' names ", paste(unknown, collapse = ", "), ", which is not a term with both a fixed effect and random slopes.")
+  }
+  laws <- lapply(stats::setNames(nm = split), function(unit) {
+    if (unit %in% names(own_shares)) own_shares[[unit]] else
+      if (unit %in% splines || !is.null(own_shares)) prior("beta", list(1, 1)) else r2$share
   })
+  # The Dirichlet weights of the blocks within the random part of a term
+  block_weights <- .r2_block_weights(r2$weights, names(blocks))
   leaves$empty <- vapply(seq_len(nrow(leaves)), function(i) {
     law <- laws[[leaves$unit[i]]]
     !is.null(law) && law$distribution == "point" && law$lower == leaves$half[i] - 1L
@@ -143,10 +152,10 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     }
     if (!length(keys)) next
     if (any(leaves$empty & leaves$unit == unit & leaves$half == 2L)) lambda <- "1"
-    within <- program$partition(keys, rep(1, length(keys)), named_by(paste0("weight", j, "x")))
+    within <- program$partition(keys, unname(block_weights[keys]), named_by(paste0("weight", j, "x")))
     for (key in keys) {
       i <- which(leaves$unit == unit & leaves$block %in% key)
-      shares[i] <- list(c(if (split) list(.complement_law(law)), .share_law(1, length(keys) - 1L)))
+      shares[i] <- list(c(if (split) list(.complement_law(law)), .share_law(block_weights[[key]], sum(block_weights[setdiff(keys, key)]))))
       leaves$part[i] <- program$define(sprintf("%s * (1-%s)", parts[j], lambda))
       leaves$fraction[i] <- within[[key]]
       leaves$share[i] <- program$define(paste(leaves$part[i], "*", within[[key]]))
@@ -200,7 +209,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   structure(list(declaration = r2, total = total, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
                  leaves = leaves, shares = shares, splits = splits, laws = laws, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
                  parts = if (length(owner) > 1L) named_by(paste0("amount", seq_len(length(owner) - !amounts))) else character(),
-                 variance = variance, fractions = fractions, redistribute = redistribute, kernel = r2$kernel, columns = columns,
+                 variance = variance, fractions = fractions, weights = block_weights, redistribute = redistribute, kernel = r2$kernel, columns = columns,
                  coordinates = coordinates, ids = design$ids, basis = basis, smooths = smooths, absent = absent, prefix = prefix),
             class = "bt_r2_budget")
 }
@@ -239,6 +248,14 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   } else if (!is.null(inclusion)) leaves$probability <- bt_gate_mean(inclusion)
   leaves$probability[seq_along(fixed)] <- terms
   leaves
+}
+
+.r2_block_weights <- function(weights, blocks) {
+  if (is.null(names(weights))) return(stats::setNames(rep(if (is.null(weights)) 1 else weights, length(blocks)), blocks))
+  if (!setequal(names(weights), blocks)) {
+    .r2_stop("Name the weights by every random-effect block: ", paste(blocks, collapse = ", "), ".")
+  }
+  weights[blocks]
 }
 
 .r2_weights <- function(weights, n) {
@@ -688,7 +705,8 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
       unit[, random] <- unit[, random] * (1 - share)
     }
     if (length(random) > 1L) {
-      part <- matrix(stats::rexp(n * length(random)), n)
+      shape <- budget$weights[leaves$block[random]]
+      part <- matrix(stats::rgamma(n * length(random), rep(shape, each = n)), n)
       unit[, random] <- unit[, random] * part / rowSums(part)
     }
   }
