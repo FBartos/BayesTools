@@ -252,10 +252,13 @@ class GaussianAverage : public jags::Sampler {
     x[scale_gate] = c.on & 1;
     if (split) x[shape + 1] = c.on >> 1;
     for (int m = 0; m < 2; m++) {
-      if (b == m + 8)
+      if (b == m + 8) {
         x[1 + m] = beta[p + m] = positive(c.t[m], r) * c.sd[m];
-      else
-        x[1 + m] = std::abs(r.normal() / r.normal()) / std::sqrt(prior[p + m]);
+      } else {
+        const double numerator = r.normal();
+        const double denominator = r.normal();
+        x[1 + m] = std::abs(numerator / denominator) / std::sqrt(prior[p + m]);
+      }
     }
     int k = c.active.size();
     for (int j = 0; j < p; j++)
