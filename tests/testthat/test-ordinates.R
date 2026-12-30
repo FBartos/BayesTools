@@ -1027,6 +1027,23 @@ test_that("priors of effects average over the parameter that multiplies them", {
   for (scale in c(1, 10)) {
     expect_equal(bt_continuous_support(bounded, stats::setNames(scale * c(5, -1), design$ids[2:3]), at = -.01, effects = TRUE), c(-Inf, Inf))
   }
+  # The same for the last levels of ordered factors, with a true gap and a crossing as well
+  levels <- bt_design(~ x + z, expand.grid(x = ordered(1:3), z = ordered(1:3)), contrast = "cumulative")
+  ends <- function(x, z, least, multiple, scale) {
+    laws <- list(intercept = prior("point", list(0)), x = unit(prior_ordered(x), "sigma"), z = unit(prior_ordered(z), "sigma"),
+                 sigma = prior("normal", list(0, 1), list(least, Inf)))
+    model <- bt_regression(levels, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = 1:9), laws,
+                           if (x$distribution == "point") list(x = prior("point", list(0))) else list())
+    bt_continuous_support(model, stats::setNames(scale * rep(c(multiple, -1), each = 2L), levels$ids[-1L]), at = -.01, effects = TRUE)
+  }
+  point <- function(x) prior("point", list(x))
+  range <- function(a, b) prior("uniform", list(a, b))
+  for (scale in c(1, 10)) {
+    expect_equal(ends(point(.1), range(0, .5), .6, 5, scale), c(-Inf, Inf))
+    expect_equal(ends(point(.101), range(0, .5), .6, 5, scale), c(-Inf, 0))
+    expect_equal(ends(range(0, .1), range(.3, .6), 0, 3, scale), c(-Inf, 0))
+    expect_equal(ends(range(0, .1), range(.299, .6), 0, 3, scale), c(-Inf, Inf))
+  }
   # An unused coefficient has no influence.
   expect_equal(bt_effect_probability(model, c(slope, stats::setNames(0, design$ids[1])), .3), out)
 })
