@@ -1,9 +1,8 @@
 # R assigns factor coding to factor-by-term incidences. In particular a
 # lower-order omission can give the same axis contrasts in one column
 # block and level indicators in another. Store both bases once per axis.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Term-specific factor columns in R formulas
 #'
 #' `bt_design()` uses this layout to reproduce the training model matrix.
@@ -23,10 +22,13 @@
 #'    \deqn{a_{vtj}(\ell)=C_v[\ell,j]\quad\text{for code 1},\qquad a_{vtj}(\ell)=1[\ell=j]\quad\text{for code 2}.}
 #'    Thus in a formula with only a factor main effect and its interaction
 #'    with a numeric predictor, each promoted interaction coefficient is the
-#'    slope for that level. A random logical axis retains just the TRUE column.
+#'    slope for that level. Promotion of a fixed logical axis requires
+#'    conversion to a factor or standardized numeric predictor. Random logical
+#'    axes keep just TRUE even after overrides and promotion.
 #' 3. Append each required matrix once to `codes`. `positions` selects its
-#'    columns per term. `.check_r_matrix()` checks their products against
-#'    the assigned training columns, dropping promoted random FALSE cells.
+#'    columns per term. `.check_r_matrix()` compares products to `model.matrix()`
+#'    after numeric axis transformations and before column shifts, dropping
+#'    promoted random FALSE cells.
 #'
 #' @section What must not change:
 #' Promotion takes precedence over term overrides. Prediction must retain
@@ -174,9 +176,8 @@
 # which cells happened to be observed. Inner products separate by axis,
 # so a Cartesian row grid is unnecessary. 'contrasts' are the codes that the
 # factor coordinates of the target refer to.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Expressing a lower product across R contrast bases
 #'
 #' `bt_basis()` and `bt_original_design()` use these weights to carry
@@ -195,7 +196,8 @@
 #'    Multiply the axis cross-products to form `metric` for \eqn{[A,t]}.
 #' 2. Write its blocks as `gram` \eqn{G}, `rhs` \eqn{r} and
 #'    \eqn{q=\langle t,t\rangle}. An exact match has
-#'    \eqn{G_{jj}=r_j=q}. Otherwise minimizing
+#'    \eqn{G_{jj}=r_j=q}. Accept a single column if
+#'    \eqn{|r_j-q|+|G_{jj}-q|\le 10^{-12}q}. Otherwise minimizing
 #'    \eqn{q-2r^\top w+w^\top G w} gives \eqn{Gw=r}. The remaining squared
 #'    error is \eqn{q-r^\top w}. Accept a solve only within \eqn{10^{-10}q}
 #'    of zero. Every cell has positive weight, so exact zero means equality
