@@ -783,6 +783,12 @@ zero, and is integrated out with the other coefficients. `bt_regression()`
 refuses flat coefficients whose columns are linearly dependent
 (`BayesTools_improper_posterior`). Otherwise the caller must know that the
 posterior is proper.
+`bt_regression(improper = )` replaces the distribution of an improper prior in the
+program by one whose density has another factor, such as the Jeffreys prior of a
+heterogeneity SD with known sampling variances in RoBMA. The factor can depend on
+other parameters. A sampling group that has such a parameter together with an SD
+gets a multilevel graph view (`group_view()`), and the joint Gaussian sampler adds the
+prior of the SD to the target of these parameters.
 
 ## Structural Prior-Density Ordinates
 
