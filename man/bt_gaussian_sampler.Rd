@@ -128,6 +128,10 @@ scale, a Metropolis step exchanges variance between the observation effect
 and the reciprocal shape, allowing its indicator to change. The likelihood
 includes the proposed intercept and observation effects.
 
+Extending a fit with these component updates or reusing its sampler
+plan requires a version of BayesTools that supports the updates. Older
+versions cannot sample the component weights or indicators in that plan.
+
 In a Bernoulli regression without inclusion indicators, with one random
 intercept, a direct normal prior on the intercept and one coefficient
 per fixed budget unit, a joint Metropolis step uses the Gaussian

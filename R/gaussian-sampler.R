@@ -140,15 +140,18 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   latent <- if (latent) group$add("btLatent") else 0L
   for (gate in names(model$gates)[model$gates %in% group$nodes]) group$bit(gate)
   joint <- group$joint
+  # Unbound declarations are validated against a fresh declaration on use.
+  # Preserve their previous structure when both additions are disabled.
+  updates <- if (joint_beta || !is.null(components)) list(joint = joint_beta, components = components)
   effects <- if (own && model$reduced$effects) group$add(paste0("btEffect", own)) else 0L
   list(nodes = group$nodes,
        coefficients = accepted, loadings = names(spreads), correlations = names(blocks),
        call = c(list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps,
                      correlations = correlations), if (own) list(predictor = predictor), if (length(positive$at)) list(positive = names(positive$at))),
-       plan = list(joint = joint_beta, components = components, total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
+       plan = c(updates, list(total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
                    direct = direct, spreads = unname(spreads), correlations = unname(blocks), sd = sd_at, sd_power = sd_power, shape = shape_at, latent = latent, predictor = as.integer(own), effects = effects, gates = as.integer(gates), thresholds = as.integer(thresholds), positive = lapply(positive, unname), sweeps = as.integer(sweeps),
                    table = as.numeric(joint$probability),
-                   table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates]))))
+                   table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates])))))
 }
 
 # The variance of a random slope or of a unit divided among nested

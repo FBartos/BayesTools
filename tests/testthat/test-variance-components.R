@@ -26,12 +26,28 @@ test_that("a Bernoulli random intercept is distinct from grouped and weighted te
   expect_false(rows(family = "probit"))
 })
 
+test_that("only plans that own component coordinates require the new schema", {
+  ordinary <- list(version = 2L, groups = list(list(reduced = list(joint = TRUE))))
+  expect_identical(.engine_sampler_plan(ordinary), ordinary)
+  previous <- ordinary
+  previous$groups[[1L]]$reduced$components <- list(sticks = 1L, gates = integer())
+  current <- previous
+  current$version <- 3L
+  expect_identical(.engine_sampler_plan(previous), current)
+  expect_identical(.engine_sampler_plan(current), current)
+  current$groups[[1L]]$reduced$components <- NULL
+  expect_error(.engine_sampler_plan(current), "variance component", class = "bt_engine_request_error")
+  previous$version <- 99L
+  expect_error(.engine_sampler_plan(previous), class = "bt_engine_request_error")
+})
+
 test_that("a saved latent sampler without the joint flag still runs", {
   skip_if_not_installed("rjags")
   case <- latent_case("logit")
   model <- latent_model(case)
   unit <- stats::setNames(rep(list(1), length(case$design$ids)), case$design$ids)
   sampler <- bt_gaussian_sampler(model, unit, list(tau = list(rows = list(g = 1))))
+  expect_false(any(c("joint", "components") %in% names(sampler$plan)))
   fit <- bt_fit(model, chains = 1, sample = 50, burnin = 100, adapt = 100, seed = 59, silent = TRUE,
                 samplers = list(gaussian = sampler))
   saved <- .engine_validate(fit$execution)

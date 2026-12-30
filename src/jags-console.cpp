@@ -986,7 +986,8 @@ std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
 bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
   if (TYPEOF(s_plan) != VECSXP) throw std::runtime_error("Invalid sampler plan specification");
   const int version = require_int(list_field(s_plan, "version"), "plan.version");
-  if (version != 2) throw std::runtime_error("Unsupported sampler plan schema version");
+  if (version != 2 && version != 3) throw std::runtime_error("Unsupported sampler plan schema version");
+  bool components = false;
   SEXP s_groups = list_field(s_plan, "groups");
   if (TYPEOF(s_groups) != VECSXP) throw std::runtime_error("Missing sampler plan groups");
 
@@ -1183,12 +1184,15 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
       grp.components = std::move(tree);
     }
 
-    if (grp.method == bt::SamplerMethod::kReduced && !grp.prior_only) {
-      grp.reduced = parse_reduced(list_field(sg, "reduced"), bm, static_cast<int>(grp.entries.size()));
+    if (grp.method == bt::SamplerMethod::kReduced) {
+      SEXP reduced = list_field(sg, "reduced");
+      if (list_field(reduced, "components") != R_NilValue) components = true;
+      if (!grp.prior_only) grp.reduced = parse_reduced(reduced, bm, static_cast<int>(grp.entries.size()));
     }
 
     plan.groups.push_back(std::move(grp));
   }
+  if (components != (version == 3)) throw std::runtime_error("Sampler plan version does not match variance components");
   SEXP effects = list_field(s_plan, "effects");
   if (effects != R_NilValue) plan.effects = parse_effects(effects, bm);
   SEXP jumps = list_field(s_plan, "jumps");

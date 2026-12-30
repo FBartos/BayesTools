@@ -288,6 +288,11 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
 }
 
 .bind_fit <- function(model, execution, generation) {
+  if (!identical(model$sampler_plan_spec$version, execution$sampler_plan$version)) {
+    fields <- as.list.environment(model, all.names = TRUE)
+    fields$sampler_plan_spec <- execution$sampler_plan
+    model <- bt_record("bt_model", fields)
+  }
   chains <- lapply(execution$chains, function(chain) {
     if (!all(model$monitor %in% colnames(chain))) .model_stop("A declared model coordinate was not returned.")
     part <- chain[, unname(model$bindings), drop = FALSE]

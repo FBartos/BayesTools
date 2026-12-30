@@ -328,6 +328,19 @@
                  algo = "xxhash64", serializeVersion = 2L)
 }
 
+# Upgrade component plans from the first development builds on both
+# a fresh run of a saved model and an extension of a saved chain.
+.engine_sampler_plan <- function(plan) {
+  if (!is.list(plan) || !is.list(plan$groups) ||
+      !(identical(plan$version, 2L) || identical(plan$version, 3L))) {
+    .engine_error("Supply a valid Stage B2 sampler plan or NULL.")
+  }
+  version <- .sampler_plan_version(plan$groups)
+  if (plan$version > version) .engine_error("Sampler plan version 3 requires a variance component declaration.")
+  plan$version <- version
+  plan
+}
+
 .engine_stamp <- function(record) {
   record$fingerprint <- digest::digest(record, algo = "xxhash64", serializeVersion = 2L)
   structure(record, class = "bt_run")
@@ -379,9 +392,7 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
   if (!is.logical(silent) || length(silent) != 1L || is.na(silent)) .engine_error("Supply TRUE or FALSE for 'silent'.")
   silent <- isTRUE(silent)
   if (!is.null(sampler_plan)) {
-    if (!is.list(sampler_plan) || !identical(sampler_plan$version, 2L) || !is.list(sampler_plan$groups)) {
-      .engine_error("Supply a valid Stage B2 sampler plan or NULL.")
-    }
+    sampler_plan <- .engine_sampler_plan(sampler_plan)
     if (length(sampler_plan$groups) > 0L || !is.null(sampler_plan$binding)) {
       expected_binding <- .engine_plan_binding(program, data)
       if (!identical(sampler_plan$binding, expected_binding)) {
@@ -415,6 +426,7 @@ bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin =
 bt_extend <- function(run, sample, adapt = 0L, cores = 1L, discard_previous = FALSE, silent = NULL,
                       module_control = NULL) {
   record <- .engine_validate(run)
+  if (!is.null(record$sampler_plan)) record$sampler_plan <- .engine_sampler_plan(record$sampler_plan)
   if (!is.null(silent)) {
     if (!isTRUE(silent) && !isFALSE(silent)) .engine_error("Supply TRUE or FALSE for 'silent'.")
     record$silent <- isTRUE(silent)
