@@ -170,17 +170,11 @@
 }
 
 # See `.design_codes()` for unit row norms.
-contr.meandif <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "meandif")
-# See `.design_codes()` for unit column norms.
-contr.orthonormal <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "orthonormal")
-# See `.design_codes()` for the indicator basis.
-contr.independent <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "independent")
-# See `.design_codes()` for successive differences from a zero baseline.
-contr.cumulative <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "cumulative")
-# See `.design_codes()` for cumulative levels including the first increment.
 #' @rdname contr.BayesTools
 #' @order 2
 contr.meandif <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "meandif")
+
+# See `.design_codes()` for unit column norms.
 #' Contrast matrices for factor effects
 #'
 #' Construct the coding of one categorical predictor for [bt_design()].
@@ -227,12 +221,18 @@ contr.meandif <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "m
 #' @rdname contr.BayesTools
 #' @order 1
 contr.orthonormal <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "orthonormal")
+
+# See `.design_codes()` for the indicator basis.
 #' @rdname contr.BayesTools
 #' @order 3
 contr.independent <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "independent")
+
+# See `.design_codes()` for successive differences from a zero baseline.
 #' @rdname contr.BayesTools
 #' @order 4
 contr.cumulative <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "cumulative")
+
+# See `.design_codes()` for cumulative levels including the first increment.
 #' @rdname contr.BayesTools
 #' @order 5
 contr.monotonic <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "cumulative_levels")

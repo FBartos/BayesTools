@@ -5,7 +5,7 @@ Supplies `dbtbetalogit` draws for beta priors in `bt_regression()`.
 
 | | |
 | --- | --- |
-| Function | <code>BetaLogit::randomSample()</code> in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
+| Function | `BetaLogit::randomSample()` in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
 | Uses | none |
 | Used by | none |
 
@@ -19,15 +19,18 @@ $`z=\log[p/(1-p)]`$ in the coordinates of `man/bt_bridge.Rd`.
 **Step 1.** Take independent unit-rate gamma draws $`X,Y`$ with shapes
 $`a,b`$ from `par`. Set $`p=X/(X+Y)`$, $`t=X+Y`$.
 The inverse Jacobian is $`t`$. The joint density factors as
+
 ```math
 \frac{p^{a-1}(1-p)^{b-1}}{B(a,b)}\frac{t^{a+b-1}e^{-t}}{\Gamma(a+b)}.
 ```
 
 **Step 2.** `x` holds $`\log X`$. Subtracting $`\log Y`$ gives the logit.
 Since $`dp/dz=p(1-p)`$, `logDensity` uses
+
 ```math
 az-(a+b)\log(1+e^z)-\log B(a,b).
 ```
+
 For positive $`z`$, extract $`z`$ from the logarithm.
 
 ## What must not change
@@ -42,4 +45,3 @@ None recorded
 
 * Exact: `maths/checks/gaussian-scores.wl`
 * Numerical: `tests/testthat/test-laws.R`
-

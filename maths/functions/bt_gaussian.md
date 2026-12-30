@@ -6,17 +6,19 @@ the likelihood in `bt_regression()`.
 
 | | |
 | --- | --- |
-| Function | <code>bt_gaussian()</code> in [R/gaussian.R](../../R/gaussian.R) |
-| Uses | `.design_check()`, `.design_identity()`, `.gaussian_random()`, `.gaussian_vector()`, `.gaussian_work_stop()`, `.law_scalar()`, `.model_stop()`, `.random_size()`, `bt_record()` |
-| Used by | `.gaussian_check()` |
+| Function | `bt_gaussian()` in [R/gaussian.R](../../R/gaussian.R) |
+| Uses | `.design_check()`, `.design_identity()`, `.gaussian_random()`, `.gaussian_vector()`, `.gaussian_work_stop()`, `.law_scalar()`, `.model_stop()`, `.random_size()`, `bt_gaussian_plan()`, `bt_record()` |
+| Used by | none |
 
 ## Model and estimand of the Gaussian reduction
 
 Given coefficients $`\beta`$, scale $`s>0`$ and loadings $`A`$, the model in
 `man/bt_gaussian.Rd` is
+
 ```math
 y=o+X\beta+s Z A z+s W^{-1/2}e,\qquad z\sim N_K(0,I),\quad e\sim N_n(0,I),
 ```
+
 with independent innovations and errors. The diagonal of $`W`$ contains
 positive precisions relative to $`1/s^2`$. Each group of each term has a
 copy of its term's lower triangular factor in $`A`$. In the combined
@@ -42,17 +44,20 @@ Jacobian and whitening contributes $`\exp(\sum_i\log w_i/2)`$.
 Moving `correction` $`Q^\top u`$ from the residual into the projection
 preserves $`v`$. A square `Q` leaves zero residual.
 With $`\gamma=R\beta-q`$ the whitened residual before random effects is
+
 ```math
 u-Q\gamma,\qquad \|u-Q\gamma\|^2=u^\top u+\gamma^\top\gamma.
 ```
 
 **Step 4.** `bt_gaussian_plan()` calls `build()` with `tail` equal to $`[u,Q]`$.
 Accumulating each row's products gives
+
 ```math
 S=U^\top U,\qquad T=U^\top[u,Q],\qquad U^\top(u-Q\gamma)=T[1,-\gamma^\top]^\top.
 ```
+
 These products, `R`, `qy`, `rss` $`=u^\top u`$, `log_weight`
-$`=\sum_i\log w_i`$ and dimensions suffice for [`reduce()`](reduce.md). A common
+$`=\sum_i\log w_i`$ and dimensions suffice for `reduce()`. A common
 permutation of group blocks allows sparse elimination. `origin` undoes it.
 
 ## What must not change
@@ -70,4 +75,3 @@ None recorded
 
 * Exact: `maths/checks/gaussian.wl`
 * Numerical: `tests/testthat/test-maths-gaussian.R`
-

@@ -1668,10 +1668,7 @@ bt_rng <- function(law, n) {
 #'
 #' @param law Prior declaration.
 #' @return A positive width or `NULL`.
-#' @name bt_sampler_scale
 #' @noRd
-NULL
-
 bt_sampler_scale <- function(law) {
   if (!inherits(law,"bt_law")) .law_error("Expected a declared prior law.")
   if (!.direct_site(law)) return(NULL)

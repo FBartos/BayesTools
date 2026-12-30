@@ -64,7 +64,6 @@ inline double normal_cdf(double x) { return .5*std::erfc(-x/std::sqrt(2.)); }
 //' @param c Tilt.
 //' @param rng Random generator.
 //' @return One Polya-Gamma unit.
-//' @name bt::polya::unit
 //' @noRd
 template<class RNG>
 double unit(double c, RNG& rng) {
@@ -152,7 +151,6 @@ double unit(double c, RNG& rng) {
 //' @param shape Positive shape.
 //' @param rng Random generator.
 //' @return A gamma draw at rate one.
-//' @name bt::polya::gamma
 //' @noRd
 template<class RNG>
 double gamma(double shape, RNG& rng) {
@@ -254,7 +252,6 @@ constexpr double kExact = 4.;   // shape up to which the exact sampler of whole 
 //' @param terms Number of explicit terms in the series branch.
 //' @param rng Random generator.
 //' @return A conditional weight.
-//' @name bt::polya::draw
 //' @noRd
 template<class RNG>
 double draw(double b, double c, int terms, RNG& rng) {

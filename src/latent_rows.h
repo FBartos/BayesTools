@@ -148,7 +148,6 @@ inline std::vector<double> weighted_rows(Built& built, std::size_t n, std::size_
 //' @param linear,w Linear terms and weights before offset adjustment.
 //' @param out Storage for the reduction plan.
 //' @return Fills the plan with the conditional quadratic and scale count.
-//' @name bt::reduced::weigh
 //' @noRd
 inline void weigh(const Rows& d, const double* linear, const double* w, double* out) {
   std::copy(d.plan, d.plan + d.length, out);
@@ -242,7 +241,6 @@ inline void weigh(const Rows& d, const double* linear, const double* w, double* 
 //' @param z Standard normal innovations.
 //' @param eta Destination vector.
 //' @return Writes one predictor per observation.
-//' @name bt::reduced::linear_predictor
 //' @noRd
 inline void linear_predictor(const Rows& d, const double* beta, double sd, const double* loadings, const double* z,
                              std::vector<double>& eta) {
@@ -322,7 +320,6 @@ inline double hazard(double above) { return std::exp(-.5*above*above - .5*std::l
 //' @param bound Lower truncation point.
 //' @param rng Random generator.
 //' @return Residual sum before adding the predictor.
-//' @name bt::reduced::truncated_sum
 //' @noRd
 template<class RNG>
 double truncated_sum(double count, double bound, RNG& rng) {
@@ -410,7 +407,6 @@ struct Shape {
 //' @param sd Student scale.
 //' @param shape Common size or degrees of freedom.
 //' @return Log likelihood up to terms independent of the predictor.
-//' @name bt::reduced::row_log_likelihood
 //' @noRd
 inline double row_log_likelihood(Family family, double y, double trials, double x, double sd, const Shape& shape) {
   switch (family) {
@@ -559,7 +555,6 @@ public:
   //'
   //' @param shape Positive size or degrees of freedom.
   //' @return Log profile at this shape.
-  //' @name bt::reduced::ShapeProfile::operator
   //' @noRd
   double operator()(double shape) const {
     const bool student = family_ == Family::kStudent;
@@ -638,7 +633,6 @@ inline double row_maximum(Family family, double y, double trials, const Shape& s
 //' @param x Predictor.
 //' @param shape Negative binomial size when applicable.
 //' @return Score and observed information in predictor units.
-//' @name bt::reduced::row_slopes
 //' @noRd
 inline std::pair<double, double> row_slopes(Family family, double y, double trials, double x, const Shape& shape) {
   switch (family) {
@@ -845,7 +839,6 @@ class RowLaw {
   //' @param w,k Output coefficients.
   //' @param rng Random generator.
   //' @return Writes the combined precision and linear term.
-  //' @name bt::reduced::RowLaw::arrivals
   //' @noRd
   template<class RNG>
   void arrivals(const Counts& own, double y, double x, double rate, double& w, double& k, RNG& rng) const {
@@ -959,7 +952,6 @@ public:
   //' @param memory Per-chain Poisson count choices.
   //' @param adapt Whether to update adaptation windows.
   //' @return Writes one pair of coefficients per observation.
-  //' @name bt::reduced::RowLaw::draw
   //' @noRd
   template<class RNG>
   void draw(const Rows& d, const double* eta, double sd, const Shape& shape, double* w, double* k, RNG& rng,
@@ -1079,7 +1071,6 @@ public:
   //'
   //' @param d Rows accumulated during adaptation.
   //' @return Updates `k`, `w` and `information` and resets the window count.
-  //' @name bt::reduced::Surrogate::fit
   //' @noRd
   void fit(const Rows& d) {
     k.resize(d.n);

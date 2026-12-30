@@ -663,7 +663,10 @@ bt_transform_poles <- function(law, transform = "identity") {
 #' @param prior_range Source window.
 #' @param ... Reserved arguments.
 #' @return A display specification with curve and spike data.
+#' @name bt_prepare_plot.bt_law
 #' @noRd
+NULL
+
 #' @rdname bt_law_info
 #' @order 5
 bt_prepare_plot.bt_law <- function(object, kind = "prior", n = 1000L, xlim = NULL,

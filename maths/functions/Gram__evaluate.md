@@ -5,7 +5,7 @@ Maps the open coordinates of a structured regression prior through `btgram`.
 
 | | |
 | --- | --- |
-| Function | <code>Gram::evaluate()</code> in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
+| Function | `Gram::evaluate()` in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
 | Uses | none |
 | Used by | none |
 
@@ -37,4 +37,3 @@ None recorded
 
 * Exact: `maths/checks/gaussian.wl`
 * Numerical: `tests/testthat/test-shared-g.R`
-

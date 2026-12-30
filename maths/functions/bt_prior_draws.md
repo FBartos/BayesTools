@@ -1,0 +1,50 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Joint prior draws with stratified scalar coordinates
+
+Supplies gates and coordinates to [`bt_program_law()`](bt_program_law.md) and joint simulations.
+
+| | |
+| --- | --- |
+| Function | `bt_prior_draws()` in [R/prior-draws.R](../../R/prior-draws.R) |
+| Uses | `.draw_integer()`, `.gate_priors()`, `.model_stop()`, `.stratified_rng()`, `.structured_simulation()`, `bt_gate_draws()` |
+| Used by | [`bt_program_law()`](bt_program_law.md) |
+
+## Model and estimand of the simulated prior
+
+Draw a row with distribution $`P(G)\,P(dX\mid G)`$ from the
+compiled model. Each gate selects its open or null prior. Include the
+structural point indicator of each coordinate.
+
+## Derivation
+
+**Step 1.** Draw independent Bernoulli gates with their inclusion probabilities.
+Replace joint blocks by `bt_gate_draws()` in sampler states, retaining
+the other gates even when their total closes.
+
+**Step 2.** Use `.structured_simulation()` for joint terms, preserving common
+scales and shares. For a scalar mixture draw its component by its
+weights within the open or closed rows.
+
+**Step 3.** For each scalar branch of size $`n`$, `.stratified_rng()` uses
+a uniform permutation $`\pi`$ and independent unit uniforms $`U_i`$.
+
+```math
+X_i=F^{-1}((\pi(i)-U_i)/n)
+```
+
+Each row mixes all equal-probability strata uniformly, while the
+sample visits each once. For a point return its location and mark `points`.
+
+**Step 4.** Copy each owner's values and indicators to all its aliases.
+
+## What must not change
+
+Keep dependence within a row. Stratification also makes rows dependent.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-prior-draws.R`

@@ -1,0 +1,43 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Observed likelihood of a private JAGS graph
+
+Supplies the likelihood term of [`.bridge_log_target()`](dot-bridge_log_target.md) through [`bt_jags_target()`](bt_jags_target.md).
+
+| | |
+| --- | --- |
+| Function | `Likelihood::evaluate()` in [src/jags-target.cpp](../../src/jags-target.cpp) |
+| Uses | none |
+| Used by | none |
+
+## Model and estimand of the replayed log likelihood
+
+For fixed data and supplied free values $`\theta`$, let $`O`$ contain
+the fully observed stochastic nodes. Each has a conditional density or
+mass $`p_j`$ given its graph parents. The requested score is
+
+```math
+\ell(\theta)=\log\prod_{j\in O}p_j(y_j\mid\mathrm{pa}_j(y,\theta)).
+```
+
+## Derivation
+
+1. The constructor binds every unobserved stochastic scalar to one
+   input column. `bind_updates` orders the deterministic ancestors needed
+   for the observed factors. Set all parameters from row $`i`$ first.
+2. Recompute these ancestors and sum `PDF_FULL` over `observations`.
+   For example a normal observation of precision $`\tau`$ contributes
+   $`[\log\tau-\log(2\pi)-\tau(y-\mu)^2]/2`$.
+
+## What must not change
+
+Count a multivariate observation once. Keep constants from the observation
+encoding. Exclude all free-node densities, including temporary input priors.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-jags-target.R`
+* `tests/testthat/test-bridge.R`

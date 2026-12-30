@@ -1,0 +1,49 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Scalar prior coordinates of a contrast
+
+Resolves the laws needed by [`bt_linear_probability()`](bt_linear_probability.md) and [`bt_linear_partition()`](bt_linear_partition.md).
+
+| | |
+| --- | --- |
+| Function | `bt_linear_coordinates()` in [R/linear-coordinates.R](../../R/linear-coordinates.R) |
+| Uses | `.fold_aliases()`, `.model_stop()`, `.valid_ids()`, [`bt_ordered_contrast()`](bt_ordered_contrast.md), [`prior()`](prior.md) |
+| Used by | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`bt_linear_partition()`](bt_linear_partition.md), [`bt_linear_probability()`](bt_linear_probability.md) |
+
+## Model and estimand of the reduced contrast
+
+Represent $`T=\sum_j w_j X_j`$ under the declared joint prior,
+preserving the law on each side of each gate and all shared scales.
+
+## Derivation
+
+1. `.fold_aliases()` adds weights of identical coordinates. Remove zero
+   sums. For ordered increments $`X_j=D\prod_k P_{k,j_k}`$ with
+   simplex shares, [`bt_ordered_contrast()`](bt_ordered_contrast.md) contracts fixed shares and
+   removes axes with equal weights since $`\sum_i P_{ki}=1`$. Use
+   the resulting coefficient of the total $`D`$ if no random share remains.
+2. A ridge coefficient has form $`m S Z`$ with multiplier $`m`$
+   and standard normal $`Z`$. A fixed scale gives SD $`m S`$.
+   For inverse-chi $`S=s\sqrt{\nu/V}`$, with independent
+   $`V\sim\chi^2_\nu`$, the quotient $`Z/\sqrt{V/\nu}`$ is
+   Student with $`\nu`$ degrees of freedom. Store scale $`ms`$
+   and the common owner in `scale_ids` or `null_scale_ids`.
+3. For a single eligible g-prior coordinate, marginalize the normal
+   with covariance $`m^2 g G^{-1}`$ on the included design. Set
+   $`c=m\sqrt{(G^{-1})_{jj}}`$ (`scale`). Fixed $`g`$ gives
+   SD $`c\sqrt{g}`$. For inverse gamma shape $`a`$ and scale
+   $`b`$, $`2b/g\sim\chi^2_{2a}`$ gives Student scale
+   $`c\sqrt{b/a}`$ and $`2a`$ degrees of freedom.
+
+## What must not change
+
+Preserve the gate of an ordered total even at zero weight. Refuse correlated terms that need a joint calculation.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-ordinates.R`
+* `tests/testthat/test-shared-g.R`
+* `tests/testthat/test-structured-laws.R`

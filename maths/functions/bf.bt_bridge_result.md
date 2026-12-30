@@ -1,0 +1,39 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Bayes factors from paired evidence estimates
+
+Compares two models for `bf()` and `bayes_factor()`.
+
+| | |
+| --- | --- |
+| Function | `bf.bt_bridge_result()` in [R/evidence.R](../../R/evidence.R) |
+| Uses | `.bridge_error()`, `.evidence_rows()`, `logml()` |
+| Used by | `.onLoad()` |
+
+## Model and estimand of the Bayes factor
+
+For the same observations and measure, model $`j`$ has marginal
+likelihood $`Z_j=\int p(y\mid x_j,M_j)\pi_j(x_j)\,dx_j`$.
+The evidence ratio in favor of the first model is $`Z_1/Z_2`$.
+
+## Derivation
+
+1. `.evidence_rows()` checks for matching improper factors and pairs
+   log estimates in order. Recycle the shorter sequence with a warning.
+2. With entries $`b_{rj}`$ in `rows`, the log ratio is
+   $`b_{r1}-b_{r2}`$. Exponentiate for a linear ratio.
+3. For `bf_median_based` subtract the two original log medians computed
+   by [`logml.bt_bridge_result()`](logml.bt_bridge_result.md), then apply the same reporting scale.
+
+## What must not change
+
+Prior odds do not enter. Taking a median after pairing can give another value.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-evidence-api.R`
+* `tests/testthat/test-jeffreys.R`
+* `tests/testthat/test-maths-t7.R`

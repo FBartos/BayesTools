@@ -1,0 +1,58 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Coefficients for a fixed leaf
+
+Writes coefficient expressions and supplies the maps used by `bt_r2_sampler()`.
+
+| | |
+| --- | --- |
+| Function | `bt_r2_coefficients()` in [R/r2-budget.R](../../R/r2-budget.R) |
+| Uses | `.program_scalar()`, `.r2_stop()`, `.r2_zero()`, [`prior()`](prior.md) |
+| Used by | none |
+
+## Model and estimand of a term's contribution
+
+Given open variance $`v`$, residual scale $`\sigma`$ and training metric
+$`M`$ from [`.r2_basis()`](dot-r2_basis.md), the exact law is uniform in direction in
+standardized coordinates with $`\beta^\top M\beta=\sigma^2v`$.
+Normal, Laplace and smooth laws target that equality in expectation
+given the allocation. A closed term contributes zero.
+
+## Derivation
+
+**Step 1.** For the exact kernel, independent standard normal coordinates `z`
+have rotation-invariant joint density. Thus $`u=z/\|z\|`$ is uniform
+on the sphere, a fair sign for one column. With $`M=R^\top R`$ use
+
+```math
+\beta=\sigma\sqrt v R^{-1}u.
+```
+
+Substitution cancels both triangular factors. `norm` adds one
+inside the root for the zero vector via `.r2_zero()`, leaving
+the zero numerator and avoiding division by zero.
+
+**Step 2.** For ordinary kernel cells set $`v_j`$ to the adjusted budget variance
+times cell `fractions`. Use $`\beta_j=\sigma z_j\sqrt{v_j/M_{jj}}`$,
+with independent standard normals or unit-variance Laplace draws
+of density $`e^{-\sqrt{2}|z|}/\sqrt{2}`$. Cross terms average to zero
+and $`\sum v_j=v`$.
+
+**Step 3.** A smooth uses independent normals times
+$`\sigma\sqrt{v/\mathrm{tr}(M)}`$. `bt_r2_sampler()` records the
+corresponding coefficient maps, gates, active halves and random
+loading rows per partition cell for joint updates.
+
+## What must not change
+
+Normalize the direction only for ordinary exact terms. A Gaussian
+smooth shares one scale. The priors are on the input coordinates.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-r2-budget.R`
+* `tests/testthat/test-r2-sampler.R`
+* `tests/testthat/test-maths-t3.R`

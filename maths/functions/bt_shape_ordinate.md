@@ -6,8 +6,8 @@ from [`bt_latent_gaussian()`](bt_latent_gaussian.md).
 
 | | |
 | --- | --- |
-| Function | <code>bt_shape_ordinate()</code> in [R/gaussian.R](../../R/gaussian.R) |
-| Uses | `.draw_integer()`, `.latent_check()`, `.model_stop()`, `.ordinate_error()`, `.require_proper()`, `bt_gl_rule()`, `bt_law_probability()`, `bt_log_density()`, `bt_mean_mcse()`, `bt_quantile()`, `prior()` |
+| Function | `bt_shape_ordinate()` in [R/gaussian.R](../../R/gaussian.R) |
+| Uses | `.draw_integer()`, `.latent_check()`, `.model_stop()`, `.ordinate_error()`, `.require_proper()`, [`bt_gl_rule()`](bt_gl_rule.md), [`bt_law_probability()`](bt_law_probability.md), [`bt_log_density()`](bt_log_density.md), [`bt_mean_mcse()`](bt_mean_mcse.md), [`bt_quantile()`](bt_quantile.md), `bt_shape_values()` |
 | Used by | none |
 
 ## Model and estimand of the shape density
@@ -19,9 +19,11 @@ $`y_i=\eta_i+s T_i`$ with $`T_i\sim t_a`$.
 With proper independent prior density $`\pi`$ and row likelihood
 product $`L_j(a)`$ at posterior draw $`j`$ of $`(\eta,s)`$,
 `man/bt_shape_ordinate.Rd` targets the density per unit of shape
+
 ```math
 p(a\mid y)=\pi(a)\,\mathrm{E}_{\eta,s\mid y}\left[\frac{L_j(a)}{\int_0^\infty L_j(t)\pi(t)\,dt}\right].
 ```
+
 Where $`\pi(a)>0`$, the expectation is the posterior to prior
 density ratio. Where $`\pi(a)=0`$, the estimand of `ratio` is
 marked `Not stated` because both densities vanish.
@@ -31,13 +33,17 @@ marked `Not stated` because both densities vanish.
 **Step 1.** `bt_shape_values()` uses `ShapeProfile`. Write
 $`D(a,b)=\log\Gamma(a+b)-\log\Gamma(a)`$. For a count with
 $`\mu=e^\eta`$, the log likelihood is
+
 ```math
 D(a,y)+y(\eta-\log a)-(a+y)\log(1+\mu/a)-\log(y!).
 ```
+
 For a Student residual $`r=(y-\eta)/s`$ it is
+
 ```math
 D(a/2,1/2)-\tfrac12\log a-\tfrac{a+1}{2}\log(1+r^2/a)-\log(s\sqrt{\pi}).
 ```
+
 The profile drops the last term of each display, constant in shape.
 
 **Step 2.** `use` thins the draws evenly. `breaks` uses log shape quantiles
@@ -45,9 +51,11 @@ of all draws and prior quantiles, with widening outer panels.
 On a panel $`[l,l+d]`$ set $`x=l+d u`$, $`t=e^x`$.
 The prior mass at a unit-interval Legendre node $`u_h`$ with
 weight $`w_h`$ is approximated by
+
 ```math
 \exp(\mathrm{mass}_h)=\pi(e^{x_h})e^{x_h}d w_h.
 ```
+
 Beyond the outer `ends`, use the likelihood at each end times the
 corresponding prior tail probability.
 
@@ -57,7 +65,7 @@ the likelihood at `at` by this sum with its scale restored.
 `ratio` averages these ratios even outside the prior support.
 `values` multiplies by the prior.
 
-**Step 4.** `bt_mean_mcse()` uses heights divided by their mean with `chain`
+**Step 4.** [`bt_mean_mcse()`](bt_mean_mcse.md) uses heights divided by their mean with `chain`
 labels. The largest share is the maximum height divided by their
 sum. The refinement diagnostic is $`|\bar h_6/\bar h_{12}-1|`$
 for six and twelve nodes per panel when the mean is positive.
@@ -77,4 +85,3 @@ None recorded
 
 * Exact: `maths/checks/gaussian-scores.wl`
 * Numerical: `tests/testthat/test-maths-gaussian.R`
-

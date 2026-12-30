@@ -121,7 +121,10 @@
 #' @param random Named terms with `Z` and `group` or `members`.
 #' @param max_work Upper limit on the estimated work per evaluation.
 #' @return A Gaussian record with the reduction plan, term dimensions and work estimate.
+#' @name bt_gaussian
 #' @noRd
+NULL
+
 #' Gaussian mixed-model likelihood with integrated group effects
 #'
 #' Reduce the data of a Gaussian linear or linear mixed model once and supply
@@ -327,7 +330,10 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 #' @param random Group designs as in `bt_gaussian()`.
 #' @param max_work Limit on estimated work per integrated evaluation.
 #' @return A record with rows, initial latent values, dimensions and work estimate.
+#' @name bt_latent_gaussian
 #' @noRd
+NULL
+
 #' Non-Gaussian mixed-model likelihoods with integrated group effects
 #'
 #' Prepare the data of a binomial, count or Student-t mixed model so that
@@ -654,7 +660,10 @@ bt_latent_gaussian <- function(design, y, family, trials = NULL, offset = NULL, 
 #' @param sd One residual SD per draw.
 #' @param loadings One row per draw, lower triangles by column in term order.
 #' @return One normalized log likelihood per draw.
+#' @name bt_gaussian_loglik
 #' @noRd
+NULL
+
 #' @rdname bt_gaussian
 bt_gaussian_loglik <- function(gaussian, coefficients, sd, loadings = NULL) {
   drop(.gaussian_values(gaussian, coefficients, sd, loadings, FALSE))
@@ -710,7 +719,10 @@ bt_gaussian_loglik <- function(gaussian, coefficients, sd, loadings = NULL) {
 #' @param loadings Relative lower triangles by column and term, one row per draw.
 #' @param seed Optional local seed.
 #' @return Draws by innovations, with group varying fastest within each term.
+#' @name bt_gaussian_effects
 #' @noRd
+NULL
+
 #' @rdname bt_gaussian
 bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NULL) {
   .gaussian_check(gaussian)
@@ -798,7 +810,10 @@ bt_gaussian_effects <- function(gaussian, coefficients, sd, loadings, seed = NUL
 #' @param max_draws Maximum number of predictors to average.
 #' @return Points, densities, ratios, relative Monte Carlo errors, largest
 #'   shares, quadrature changes and number of draws used.
+#' @name bt_shape_ordinate
 #' @noRd
+NULL
+
 #' Posterior density of the shape of a likelihood
 #'
 #' Estimate the posterior density of the shape of a negative binomial or Student-t
@@ -1025,7 +1040,10 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
 #' @param sd Student scale, common or per draw.
 #' @param shape Negative binomial size or Student degrees of freedom.
 #' @return Group by draw log scores and the largest observed quadrature change.
+#' @name bt_group_loglik
 #' @noRd
+NULL
+
 #' Integrate group effects out of a non-Gaussian likelihood
 #'
 #' Compute the log-likelihood of all observations of each group at posterior draws,

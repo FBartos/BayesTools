@@ -1,0 +1,38 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Generalized inverse across jumps and gaps
+
+Implements [`bt_quantile()`](bt_quantile.md) for a mixture.
+
+| | |
+| --- | --- |
+| Function | `.mixture_quantile()` in [R/mixture.R](../../R/mixture.R) |
+| Uses | `.law_error()`, [`.mixture_cdf_sign()`](dot-mixture_cdf_sign.md), [`bt_quantile()`](bt_quantile.md) |
+| Used by | [`bt_quantile()`](bt_quantile.md) |
+
+## Model and estimand of the first crossing of a mixture CDF
+
+For $`0<p<1`$ seek $`\inf\{x:\sum_j\pi_j F_j(x)\ge p\}`$.
+Use the outer support endpoints at zero and one.
+
+## Derivation
+
+1. Below the smallest component quantile every CDF is below `p`.
+   At the largest every CDF reaches it. Their range gives `bounds`.
+2. At an atom $`a`$ test $`F(a^-)<p\le F(a)`$ with
+   [`.mixture_cdf_sign()`](dot-mixture_cdf_sign.md). If the lower bound already reaches `p` it
+   is the answer. Otherwise keep a strict lower and weak upper bracket.
+3. Bisect, moving the upper bound on equality. Return that bound when
+   `mid` cannot split the interval or after 160 iterations.
+
+## What must not change
+
+Equality at the left limit can represent an entire gap. Return its
+left edge. Averaging component quantiles does not invert the mixture.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+`tests/testthat/test-component-law.R`, `tests/testthat/test-maths-t1.R`

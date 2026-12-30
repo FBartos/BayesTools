@@ -68,7 +68,6 @@ inline bool positive(double x) {
 //' @param shape Gamma shape.
 //' @param rng Source of independent normal and exponential draws.
 //' @return A log amount or a nonfinite failure signal.
-//' @name log_gamma
 //' @noRd
 template<class RNG>
 double log_gamma(double shape, RNG& rng) {
@@ -282,7 +281,6 @@ struct Share {
 //' @param a,b,alpha Beta and Gamma shapes.
 //' @param rng Random number source.
 //' @return Whether a valid proposal replaced the buffer.
-//' @name orbit_proposal
 //' @noRd
 template<class RNG>
 bool orbit_proposal(std::vector<double>& x, const std::vector<int>& open,

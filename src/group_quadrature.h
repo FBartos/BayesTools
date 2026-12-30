@@ -359,7 +359,6 @@ public:
   //' @param sd,shape Student scale and applicable shape.
   //' @param node,log_weight Standard normal nodes and log weights on one axis.
   //' @return Approximate normalized log likelihood for one group and draw.
-  //' @name bt::reduced::GroupQuadrature::integrate
   //' @noRd
   double integrate(const Rows& d, const std::size_t* rows, const std::vector<Factor>& factor, double sd, const Shape& shape,
                    const std::vector<double>& node, const std::vector<double>& log_weight) {

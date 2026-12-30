@@ -106,7 +106,6 @@ struct Data {
   //' @param scalar,scalars Encoded constants and their number.
   //' @param out Destination in row order.
   //' @return Fills `out` with all parameters of each row.
-  //' @name bt::rows::Data::gather
   //' @noRd
   void gather(const double* eta, std::size_t length, const double* scalar, std::size_t scalars, std::vector<double>& out) const {
     out.resize(n*m);
@@ -305,7 +304,6 @@ inline double log_interval(double low, double high, bool logit) {
 //' @param i Zero-based row.
 //' @param x Gathered parameters of that row.
 //' @return Log density or log mass minus its data constant.
-//' @name bt::rows::log_density
 //' @noRd
 inline double log_density(const Data& d, std::size_t i, const double* x) {
   const double y = d.y[i];

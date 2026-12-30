@@ -6,8 +6,8 @@ have their own sampler.
 
 | | |
 | --- | --- |
-| Function | <code>LatentSampler::update()</code> in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
-| Uses | none |
+| Function | `LatentSampler::update()` in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
+| Uses | [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md) |
 | Used by | none |
 
 ## Model and estimand of the latent update
@@ -20,9 +20,11 @@ Poisson, negative binomial or Student likelihoods $`f_i`$.
 For an augmentation $`\lambda`$ with joint row densities $`g_i`$
 integrating to $`f_i`$, the intended invariant density of the stored
 state is proportional to
+
 ```math
 \pi(v)\int \varphi(z)\prod_i g_i(y_i,\lambda_i\mid\eta_i,a(v),s)\,dz.
 ```
+
 Here $`v`$ is the prior coordinate determining the shape, omitted
 for fixed or absent shape. The approximation limits of the row draws
 apply to this target.
@@ -38,9 +40,11 @@ $`\pi(v)\prod_i f_i(y_i\mid\eta_i,a(v),s)`$ at fixed $`z`$.
 `step_` makes a slice update with this invariant density. For a
 coordinate with nonnegative lower support set $`v=e^t`$, so the
 log target in $`t`$ is
+
 ```math
 \log\pi(e^t)+t+\sum_i\log f_i(y_i\mid\eta_i,a(e^t),s).
 ```
+
 The Jacobian concerns the prior coordinate. The shape itself is
 evaluated deterministically from that coordinate.
 
@@ -64,4 +68,3 @@ None recorded
 
 * Exact: `maths/checks/gaussian-scores.wl`
 * Numerical: `tests/testthat/test-latent-sampler.R`
-

@@ -1,0 +1,42 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Reference rows for a term
+
+Provides data for `bt_design_at()` in the units of the original inputs.
+
+| | |
+| --- | --- |
+| Function | `bt_grid()` in [R/design.R](../../R/design.R) |
+| Uses | `.design_check()`, `.design_single()`, `.design_stop()` |
+| Used by | `bt_grid_cells()` |
+
+## Model and estimand of the reference grid
+
+For each input used by the term, vary a factor over its levels or a
+continuous predictor over $`\bar x+s j`$ for $`j=-1,0,1`$.
+Hold other inputs at the first level or training mean. Return the Cartesian
+product of the settings.
+
+## Derivation
+
+1. `.design_references()` records source moments from [`.design_moments()`](dot-design_moments.md)
+   and ranges for calls. Clamp their numeric settings to
+   $`[\min_i x_i,\max_i x_i]`$ before evaluating a transformation.
+2. For categorical calls, `examples` selects the first observed source
+   value per output label and the grid combines distinct examples.
+   A source used as a factor can instead have stored discrete `values`.
+   Unused input levels must be accepted by the bound calls.
+3. `expand.grid` crosses `settings` once per input, including a shared
+   source only once. An intercept-only formula gives one empty row.
+
+## What must not change
+
+A mean of transformed values need not equal the transform of the mean.
+These are evaluation points, with no probability weights.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+`tests/testthat/test-design-transforms.R` and `tests/testthat/test-design.R`.

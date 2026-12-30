@@ -6,8 +6,8 @@ families of [`bt_latent_gaussian()`](bt_latent_gaussian.md).
 
 | | |
 | --- | --- |
-| Function | <code>bt_group_loglik()</code> in [R/gaussian.R](../../R/gaussian.R) |
-| Uses | `.group_nodes()`, [`.hermite_rule()`](hermite_rule.md), `.latent_check()`, `.model_stop()` |
+| Function | `bt_group_loglik()` in [R/gaussian.R](../../R/gaussian.R) |
+| Uses | [`.hermite_rule()`](dot-hermite_rule.md), `.latent_check()`, `.model_stop()` |
 | Used by | none |
 
 ## Model and estimand of a group score
@@ -20,9 +20,11 @@ independent with predictor $`x_i=\eta_i+F_i z`$. Use the normalized
 binomial logit or probit, Poisson or negative binomial log mean, or
 Student location density $`f_i`$ of [`bt_latent_gaussian()`](bt_latent_gaussian.md).
 The target in `man/bt_group_loglik.Rd` is
+
 ```math
 \ell_g=\log\int\varphi(z)\prod_{i\in g} f_i(y_i\mid\eta_i+F_i z)\,dz,
 ```
+
 where $`\varphi`$ is the joint standard normal density.
 
 ## Derivation
@@ -43,10 +45,12 @@ $`v_i=(a+1)/(as^2+(y_i-x_i)^2)`$ at shape $`a`$ and scale $`s`$.
 $`C=D^{-\top}`$ (`C_`) and $`z=m+Ct`$. The Jacobian is
 $`\prod_j D_{jj}^{-1}`$. Dividing by the standard normal density
 of $`t`$ cancels $`(2\pi)^{-r/2}`$. With product weights from
-[`.hermite_rule()`](hermite_rule.md), `integrate` approximates the score by
+[`.hermite_rule()`](dot-hermite_rule.md), `integrate` approximates the score by
+
 ```math
 -\sum_j\log D_{jj}+\log\sum_t w_t\exp[h(m+Ct)+\|t\|^2/2].
 ```
+
 `constant` collects the Jacobian and row terms independent of the
 predictor, including combinatorial and shape factors. `sum_rule`
 groups equal powers before taking logs. The direct sum uses the same rule.
@@ -54,9 +58,11 @@ groups equal powers before taking logs. The direct sum uses the same rule.
 **Step 4.** `.group_nodes` gives 15, 11, 7 or 5 nodes per axis for ranks one to four.
 Compare with $`2n+1`$ nodes on `some`, the union of up to 25 evenly
 spaced draws and up to 25 with largest
+
 ```math
 \mathrm{size}=\sum_{b,j}\|L_{b,j\cdot}\|^2\,\mathrm{mean}_i(Z_{b,ij}^2).
 ```
+
 `change` is the largest absolute difference across those groups and draws.
 
 ## What must not change
@@ -74,4 +80,3 @@ None recorded
 
 * Exact: `maths/checks/gaussian-scores.wl`
 * Numerical: `tests/testthat/test-maths-gaussian.R`
-

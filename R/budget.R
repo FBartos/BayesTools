@@ -409,8 +409,6 @@ prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
 
 # The constructors of these priors for users of the packages that fit models
 # See `bt_gate()` for the model and derivation.
-prior_spike_and_slab <- function(prior_parameter, prior_inclusion = 0.5) bt_gate(prior_parameter, prior_inclusion)
-# See `bt_mixture()` for the model and derivation.
 #' Create a spike-and-slab prior
 #'
 #' Multiply the included parameter by an independent zero-one indicator
@@ -438,6 +436,8 @@ prior_spike_and_slab <- function(prior_parameter, prior_inclusion = 0.5) bt_gate
 #' print(p1)
 #' @rdname prior_spike_and_slab
 prior_spike_and_slab <- function(prior_parameter, prior_inclusion = 0.5) bt_gate(prior_parameter, prior_inclusion)
+
+# See `bt_mixture()` for the model and derivation.
 #' Create a mixture of scalar prior distributions
 #'
 #' Choose one component with probability proportional to its `prior_weights`.

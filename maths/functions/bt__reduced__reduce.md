@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Integration of the Gaussian group effects
 
-Builds the state used by [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`quadratic()`](quadratic.md) and the
+Builds the state used by [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), `quadratic()` and the
 JAGS reduction node. The same algebra applies to [`bt_latent_gaussian()`](bt_latent_gaussian.md).
 
 | | |
 | --- | --- |
-| Function | <code>reduce()</code> in [src/gaussian_reduced.h](../../src/gaussian_reduced.h) |
+| Function | `bt::reduced::reduce()` in [src/gaussian_reduced.h](../../src/gaussian_reduced.h) |
 | Uses | none |
-| Used by | `bt_gate_dilution()` |
+| Used by | [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
 
 ## Model and estimand of the reduced quadratic
 
@@ -24,10 +24,13 @@ For augmented rows the same target uses their current Gaussian kernel.
 **Step 1.** With [`bt_gaussian()`](bt_gaussian.md) take $`\gamma=R\beta-q`$, $`G=I`$, $`c=0`$.
 With [`bt_latent_gaussian()`](bt_latent_gaussian.md) take $`\gamma=\beta`$ and use its
 `G`, `c` and `rss`. In both cases put $`T=[T_0,T_1]`$ and
+
 ```math
 D_0=\mathrm{rss}-2c^\top\gamma+\gamma^\top G\gamma,\quad b=A^\top(T_0-T_1\gamma).
 ```
+
 Expanding the conditional kernel and standard normal exponent gives
+
 ```math
 -2\log K=D_0/s^2-2z^\top b/s+z^\top Mz,\quad M=I+A^\top S A.
 ```
@@ -43,14 +46,17 @@ $`2\sum_j\log L_{jj}`$ over scalar diagonals.
 $`[h_0,H]=L^{-1}A^\top T`$ in `rhs`. Complete the square in
 $`L^\top z-(h_0-H\gamma)/s`$. Integrating with the prior
 normalizer contributes $`|M|^{-1/2}`$. The remaining numerator is
+
 ```math
 D=D_0-\|h_0-H\gamma\|^2=C+2l^\top\gamma+\gamma^\top B\gamma.
 ```
 
 **Step 4.** `gram` holds the cross-products of `rhs`. Store
+
 ```math
 B=G-H^\top H,\qquad l=H^\top h_0-c,\qquad C=\mathrm{rss}-h_0^\top h_0
 ```
+
 as the lower triangle by row, `linear` and `constant[0]`, followed
 by $`\log|M|`$ in `constant[1]`. Empty effects give zero corrections.
 
@@ -68,4 +74,3 @@ None recorded
 
 * Exact: `maths/checks/gaussian.wl`
 * Numerical: `tests/testthat/test-maths-gaussian.R`
-

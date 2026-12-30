@@ -5,7 +5,7 @@ Evaluates the same density as the `dbtreduced` factor in `bt_regression()`.
 
 | | |
 | --- | --- |
-| Function | <code>bt_gaussian_loglik()</code> in [R/gaussian.R](../../R/gaussian.R) |
+| Function | `bt_gaussian_loglik()` in [R/gaussian.R](../../R/gaussian.R) |
 | Uses | `.gaussian_values()` |
 | Used by | none |
 
@@ -16,6 +16,7 @@ $`A`$. In `man/bt_gaussian.Rd`, $`z\sim N_K(0,I)`$ and
 $`y\mid z\sim N_n(o+X\beta+sZA z,s^2 W^{-1})`$, with diagonal relative
 precision $`W`$. Write $`\varphi_K`$ for the standard normal density.
 The returned log density with respect to $`dy`$ is
+
 ```math
 \ell=\log\int f(y\mid z)\varphi_K(z)\,dz=\log N_n(y\,;\,o+X\beta,s^2[W^{-1}+ZA A^\top Z^\top]).
 ```
@@ -24,10 +25,12 @@ The returned log density with respect to $`dy`$ is
 
 **Step 1.** [`bt_gaussian()`](bt_gaussian.md) supplies $`r=W^{1/2}(y-o-X\beta)=u-Q\gamma`$
 and $`U=W^{1/2}Z`$ through their products. `bt_gaussian_values()`
-calls [`reduce()`](reduce.md) for each row. Twice the negative joint exponent is
+calls `reduce()` for each row. Twice the negative joint exponent is
+
 ```math
 \|r/s-UAz\|^2+\|z\|^2=\|r/s\|^2-2b^\top z+z^\top Mz,
 ```
+
 where $`b=A^\top U^\top r/s`$ and $`M=I+A^\top U^\top UA`$.
 
 **Step 2.** Write $`M=LL^\top`$. Changing variables to
@@ -39,6 +42,7 @@ The Jacobian is $`|L|^{-1}`$.
 **Step 3.** `log_density()` evaluates `quadratic` $`D`$ from `state`, doubling
 the off-diagonal entries and the linear term. With `log_weight`
 $`=\log|W|`$ and `logdet` $`=2\log|L|`$, it returns
+
 ```math
 \ell=-\tfrac12[D/s^2+\log|M|+n\log(2\pi)+2n\log s-\log|W|].
 ```
@@ -58,4 +62,3 @@ None recorded
 
 * Exact: `maths/checks/gaussian.wl`
 * Numerical: `tests/testthat/test-maths-gaussian.R`
-

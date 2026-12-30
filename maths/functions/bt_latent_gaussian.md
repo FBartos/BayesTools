@@ -6,9 +6,9 @@ The sampler rebuilds the Gaussian statistics when the latent variables change.
 
 | | |
 | --- | --- |
-| Function | <code>bt_latent_gaussian()</code> in [R/gaussian.R](../../R/gaussian.R) |
-| Uses | `.design_check()`, `.design_identity()`, `.gaussian_random()`, `.gaussian_vector()`, `.gaussian_work_stop()`, `.latent_families()`, `.law_scalar()`, `.model_stop()`, `.random_size()`, `bt_record()` |
-| Used by | `.latent_check()`, `.likelihood_draws()` |
+| Function | `bt_latent_gaussian()` in [R/gaussian.R](../../R/gaussian.R) |
+| Uses | `.design_check()`, `.design_identity()`, `.gaussian_random()`, `.gaussian_vector()`, `.gaussian_work_stop()`, `.law_scalar()`, `.model_stop()`, `.random_size()`, `bt_latent_rows()`, `bt_record()` |
+| Used by | none |
 
 ## Model and estimand of the latent Gaussian form
 
@@ -17,15 +17,19 @@ $`\eta=o+X\beta+sZA z`$. Use $`s=1`$ except for Student errors.
 Given this predictor, rows are independent with the laws in `man/bt_latent_gaussian.Rd`.
 For $`\mu=e^\eta`$, trials $`m`$, shape $`a>0`$ and
 $`p=(1+e^{-\eta})^{-1}`$ or $`p=\Phi(\eta)`$, the row densities are
+
 ```math
 f_B(y)=\binom{m}{y}p^y(1-p)^{m-y},\qquad f_P(y)=e^{-\mu}\mu^y/y!,
 ```
+
 ```math
 f_N(y)=\frac{\Gamma(y+a)}{\Gamma(a)y!}\frac{(\mu/a)^y}{(1+\mu/a)^{y+a}},
 ```
+
 ```math
 f_T(y)=\frac{\Gamma((a+1)/2)}{\Gamma(a/2)s\sqrt{\pi a}}\left[1+\frac{(y-\eta)^2}{a s^2}\right]^{-(a+1)/2}.
 ```
+
 The target for fitting is the posterior under these laws and the declared
 priors. Given the augmentation, the parameter update integrates all
 innovations against their normal prior. Latent draws can be approximate.
@@ -35,9 +39,11 @@ innovations against their normal prior. Latent draws can be approximate.
 **Step 1.** `bt_latent_rows()` retains the original rows. `start` supplies initial
 weights $`w`$ followed by linear terms $`k`$, replaced on update.
 The discrete families use the kernel
+
 ```math
 \exp(k^\top\eta-\eta^\top W\eta/2),\qquad W=\mathrm{diag}(w).
 ```
+
 For logit, write $`1+e^x=2e^{x/2}\cosh(x/2)`$. The Polya-Gamma
 identity replaces $`\cosh^{-b}(x/2)`$ by the expectation of
 $`\exp(-w x^2/2)`$ under $`PG(b,0)`$. Thus `RowLaw` draws
@@ -64,10 +70,12 @@ The log-gamma mixtures, some Polya-Gamma draws and large probit
 sums use the approximations described in the help.
 
 **Step 4.** `btweigh` expands about `offset` $`o`$. With $`d=k-Wo`$,
-the plan for [`reduce()`](reduce.md) has $`R=I`$, $`q=0`$, $`\gamma=\beta`$ and
+the plan for `reduce()` has $`R=I`$, $`q=0`$, $`\gamma=\beta`$ and
+
 ```math
 G=X^\top WX,\quad c=X^\top d,\quad S=Z^\top WZ,\quad T=Z^\top[d,WX].
 ```
+
 The constant `rss` is $`o^\top Wo-2k^\top o`$ plus $`k^\top y`$
 for Student errors. The exponent uses denominator $`2s^2`$.
 `log_weight` is zero. Only Student rows retain
@@ -97,4 +105,3 @@ None recorded
 
 * Exact: `maths/checks/gaussian.wl`
 * Numerical: `tests/testthat/test-maths-gaussian.R`
-

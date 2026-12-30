@@ -1,0 +1,35 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Normalization of ordered thresholds
+
+[`.rows_code()`](dot-rows_code.md) adds this log factor to the joint score.
+
+| | |
+| --- | --- |
+| Function | `.threshold_orders()` in [R/rows.R](../../R/rows.R) |
+| Uses | `.model_stop()` |
+| Used by | [`.rows_code()`](dot-rows_code.md) |
+
+## Model and estimand of the threshold prior
+
+For $`m=K-1`$ independent draws from a common continuous density
+$`p`$, condition on $`\tau_1<\cdots<\tau_m`$. The target is the
+log multiplier of $`\prod_j p(\tau_j)`$ inside that region.
+
+## Derivation
+
+1. Exchangeability and zero tie probability give each permutation
+   probability $`1/m!`$. Its inverse contributes $`\log\Gamma(m+1)`$.
+2. Fixed ordered values and models without thresholds have multiplier one.
+
+## What must not change
+
+The factorial uses the number of thresholds. It requires identical
+continuous laws and distinct draws.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-rows.R`

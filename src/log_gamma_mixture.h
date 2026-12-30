@@ -222,7 +222,6 @@ struct Mixture {
   //' @param e Observed error on the negative log scale.
   //' @param rng Random generator.
   //' @return Zero-based component index.
-  //' @name bt::log_gamma::Mixture::draw
   //' @noRd
   template<class RNG>
   int draw(double e, RNG& rng) const {

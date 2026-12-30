@@ -122,7 +122,10 @@ bridge_sampler.bt_bridge_result <- function(samples, ...) {
 #' @param x Bridge record or vector of natural log evidences.
 #' @param ... No extra arguments.
 #' @return One median on the log scale.
+#' @name logml.bt_bridge_result
 #' @noRd
+NULL
+
 #' @rdname evidence
 #' @order 15
 logml.bt_bridge_result <- function(x, ...) {
@@ -261,7 +264,10 @@ print.bt_bridge_result <- function(x, digits = NULL, ...) {
 #' @param log Whether to return natural logarithms.
 #' @param ... No extra arguments.
 #' @return A Bayes factor or paired factors with a median-based comparison.
+#' @name bf.bt_bridge_result
 #' @noRd
+NULL
+
 #' @rdname evidence
 #' @order 17
 bf.bt_bridge_result <- function(x1, x2, log = FALSE, ...) {
@@ -571,7 +577,10 @@ print.bt_bf_repetitions <- function(x, digits = NULL, scientific = TRUE, ...) {
 #' @param prior_prob Prior weights, equal by default.
 #' @param model_names Optional labels in model order.
 #' @return A probability vector or a matrix with a row per repetition.
+#' @name post_prob.bt_bridge_result
 #' @noRd
+NULL
+
 #' @rdname evidence
 #' @order 21
 post_prob.bt_bridge_result <- function(x, ..., prior_prob = NULL, model_names = NULL) {
@@ -647,7 +656,10 @@ as.data.frame.bt_bf <- function(x, row.names=NULL, optional=FALSE, stringsAsFact
 #' @param row.names,optional,stringsAsFactors Data frame conversion options.
 #' @param ... No extra arguments.
 #' @return Rows for individual estimates, median-based result, endpoints and spread.
+#' @name as.data.frame.bt_bf_repetitions
 #' @noRd
+NULL
+
 #' @rdname evidence
 #' @order 24
 as.data.frame.bt_bf_repetitions <- function(x, row.names=NULL, optional=FALSE, stringsAsFactors=FALSE, ...) {

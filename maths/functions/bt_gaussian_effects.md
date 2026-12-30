@@ -6,7 +6,7 @@ the same conditional draw given its current row statistics.
 
 | | |
 | --- | --- |
-| Function | <code>bt_gaussian_effects()</code> in [R/gaussian.R](../../R/gaussian.R) |
+| Function | `bt_gaussian_effects()` in [R/gaussian.R](../../R/gaussian.R) |
 | Uses | `.gaussian_check()`, `.gaussian_values()`, `.model_stop()`, `bt_with_seed()` |
 | Used by | none |
 
@@ -15,9 +15,11 @@ the same conditional draw given its current row statistics.
 Under `man/bt_gaussian.Rd`, $`z\sim N_K(0,I)`$ and
 $`y\mid z\sim N_n(o+X\beta+sZA z,s^2W^{-1})`$. The output is one
 draw per parameter row from
+
 ```math
 p(z\mid y,\beta,s,A)=\frac{\varphi_K(z) f(y\mid z,\beta,s,A)}{\int\varphi_K(t) f(y\mid t,\beta,s,A)\,dt}.
 ```
+
 Physical group coefficients are $`sAz`$.
 
 ## Derivation
@@ -29,11 +31,14 @@ from the first column of `T` minus the others times `gamma`, divided
 by `sd`. `project_loadings()` gives $`b=A^\top\mathrm{score}`$.
 
 **Step 2.** Completing the square gives the density
+
 ```math
 |L|(2\pi)^{-K/2}\exp[-\|L^\top z-L^{-1}b\|^2/2].
 ```
+
 `solve_forward()` stores $`L^{-1}b`$ in `rhs`. Add independent
 $`\epsilon\sim N_K(0,I)`$ and apply `solve_backward()` to obtain
+
 ```math
 z=L^{-\top}(L^{-1}b+\epsilon)\sim N_K(M^{-1}b,M^{-1}).
 ```
@@ -56,4 +61,3 @@ None recorded
 
 * Exact: `maths/checks/gaussian.wl`
 * Numerical: `tests/testthat/test-maths-gaussian.R`
-

@@ -1,0 +1,87 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Integrated likelihood of one group
+
+[`bt_group_loglik()`](bt_group_loglik.md) uses this score for leave-one-group-out prediction.
+
+| | |
+| --- | --- |
+| Function | `bt::reduced::GroupQuadrature::integrate()` in [src/group_quadrature.h](../../src/group_quadrature.h) |
+| Uses | none |
+| Used by | none |
+
+## Model and estimand of the group log likelihood
+
+At one draw, condition on base predictors `eta_` (including offsets),
+shape, scale and supplied group loadings. Let $`F`$ concatenate the
+products of each group design with its covariance factor. Integrate
+one shared standard normal vector $`z`$ over the joint law of all
+rows of this group. For the normalized densities or masses of
+[`bt::reduced::row_log_likelihood()`](bt__reduced__row_log_likelihood.md), the target is
+
+```math
+L=\log\int\varphi_q(z)\prod_{i\in g} f_i(y_i\mid\eta_i+F_i z)\,dz.
+```
+
+## Derivation
+
+**Step 1.** `compress` orthogonalizes the rows of `F_` twice. If $`F=BQ`$
+with orthonormal rows of $`Q`$, then $`Qz\sim N(0,I_r)`$ and
+$`BB^\top=FF^\top`$. Keep $`B`$ as the new `F_`. Squared
+residuals at most $`10^{-20}`$ times the largest squared row
+norm are treated as zero. Rank zero needs just the conditional score.
+
+**Step 2.** Sum `row_constant` and `row_shape` into $`D`$. With the remaining
+predictor kernels $`\ell_i`$, `height` and `slopes` compute
+
+```math
+h(z)=-z^\top z/2+\sum_i\ell_i(\eta_i+F_i z),\quad g=F^\top\ell'-z,\quad H=I+F^\top\mathrm{diag}(w)F.
+```
+
+[`bt::reduced::row_slopes()`](bt__reduced__row_slopes.md) supplies $`w=-\ell''`$ for discrete
+rows. For Student errors with residual $`e`$, scale $`s`$ and
+degrees of freedom $`a`$, the score is $`we`$ where
+$`w=(a+1)/(as^2+e^2)`$. Use this positive conditional mean
+precision in place of observed curvature, which can be negative.
+
+**Step 3.** Starting at zero, `find_mode` solves $`H\Delta=g`$, halving
+steps until height does not fall. The last center $`b`$ need
+not be a mode for Student data. `factor` stores the lower factor
+$`H=AA^\top`$. Set `C_` $`=A^{-\top}`$ by back substitution.
+
+**Step 4.** Substitute $`z=b+Ct`$. The Jacobian is
+$`|\det C|=\prod_j A_{jj}^{-1}`$. Dividing by the standard
+normal density of $`t`$ cancels $`(2\pi)^{-r/2}`$. With
+tensor nodes $`t`$ and products of normal weights $`W_t`$,
+
+```math
+L_m=D-\sum_j\log A_{jj}+\log\sum_t W_t\exp[h(b+Ct)+t^\top t/2].
+```
+
+`sum_rule` uses `G_` $`=FC`$ (divided by scale for Student),
+factors exponentials across axes and multiplies terms with equal
+powers before taking logs. `top` scales the sum. The fallback
+evaluates the same expression directly with `height`.
+
+**Step 5.** The rule integrates polynomials through degree $`2m-1`$ per
+axis under standard normal weight. The remaining integrand is
+generally nonpolynomial. For ranks one to four [`bt_group_loglik()`](bt_group_loglik.md)
+uses $`m=15,11,7,5`$, respectively. It reports the maximum
+$`|L_{2m+1}-L_m|`$ over groups and the union of up to 25 evenly
+spaced draws and 25 with largest loading score
+$`\sum_{b,j}\mathrm{mean}_i(Z_{bij}^2)\sum_k L_{bjk}^2`$
+for term factors $`L_b`$. Higher ranks are refused.
+
+## What must not change
+
+Keep the joint product inside the integral. The refinement measures
+change only. Both rules can miss mass, especially at separated modes.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-group-loglik.R`
+* `tests/testthat/test-maths-t6.R`
+* `maths/checks/row-identities.wl`

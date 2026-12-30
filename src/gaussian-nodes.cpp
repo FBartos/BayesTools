@@ -105,7 +105,6 @@ public:
   //'
   //' Maps the open coordinates of a structured regression prior through `btgram`.
   //'
-  //' @name Gram::evaluate
   //' @section Model and estimand of the active prior:
   //' For the selected columns \eqn{S}, `man/structured-laws.Rd` uses
   //' \eqn{G=X^\top X/n} from centered predictors. Before the common scale
@@ -270,7 +269,6 @@ public:
   //' Advances one chain for `bt_latent_gaussian()` when its row variables
   //' have their own sampler.
   //'
-  //' @name LatentSampler::update
   //' @section Model and estimand of the latent update:
   //' Condition on the regression parameters, loadings and scale \eqn{s}.
   //' As in `man/bt_latent_gaussian.Rd`, innovations \eqn{z\sim N(0,I)}
@@ -387,7 +385,6 @@ public:
   //'
   //' Supplies `dbtbetalogit` draws for beta priors in `bt_regression()`.
   //'
-  //' @name BetaLogit::randomSample
   //' @section Model and estimand of the beta logit:
   //' For \eqn{p\sim\mathrm{Beta}(a,b)}, \eqn{a,b>0}, draw
   //' \eqn{z=\log[p/(1-p)]} in the coordinates of `man/bt_bridge.Rd`.

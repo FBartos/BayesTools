@@ -164,7 +164,6 @@ public:
     //' @param input Numeric matrix with one proposal per row.
     //' @param output Storage in proposal order.
     //' @return Writes one log likelihood per row.
-    //' @name Likelihood::evaluate
     //' @noRd
     void evaluate(SEXP input, double* output) {
         if (!Rf_isMatrix(input) || TYPEOF(input) != REALSXP ||
