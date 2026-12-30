@@ -13,6 +13,7 @@
   chartr(",", ".", sprintf("%.17g", x))
 }
 
+# See `bt_law_jags()` for the model and derivation.
 .law_precision <- function(sd) {
   precision <- (1 / sd)^2
   if (!is.finite(precision) || precision == 0) {
@@ -21,6 +22,7 @@
   precision
 }
 
+# See `bt_law_jags()` for the model and derivation.
 .law_statement <- function(node, family, args, lower = -Inf, upper = Inf) {
   values <- vapply(args, .law_number, character(1))
   text <- paste0(node, " ~ ", family, "(", paste(values, collapse = ", "), ")")
@@ -34,6 +36,7 @@
 # For a nonlocal prior, X - location is an independent fair sign times
 # a transformed unit-rate Gamma draw G. The same transform determines
 # the density Jacobian, tail probabilities and JAGS truncation interval.
+# See `.moment_density()` for the model and derivation.
 .moment_inputs <- function(parameters, inverse) {
   if (!is.list(parameters) || is.object(parameters)) .law_error("Supply 'parameters' as a list.")
   positional <- if (inverse) c("mode", "df") else "mode"
@@ -61,11 +64,74 @@
   parameters
 }
 
+# See `.moment_density()` for the model and derivation.
 .moment_shape <- function(order, df) if (is.null(df)) order + .5 else df / (2*order)
+# See `.moment_density()` for the model and derivation.
 .moment_log_gamma <- function(distance, tau, order, df) {
   if (is.null(df)) 2*log(distance) - log(tau) - log(2) else order * (log(tau) - 2*log(distance))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Moment and inverse-moment laws
+#'
+#' Supplies both nonlocal families to `prior()` and their signed Gamma
+#' representation to `bt_law_jags()`.
+#'
+#' @section Model and estimand of a signed radius:
+#' For location \eqn{\mu}, positive integer order \eqn{r}, scale parameter
+#' \eqn{\tau>0} and independent fair sign \eqn{S}, let \eqn{X=\mu+SD}.
+#' With \eqn{G\sim\mathrm{Gamma}(a,1)} the two specifications in the scalar law help are
+#' \deqn{D=C G^h,\quad (a,C,h)=(r+1/2,\sqrt{2\tau},1/2)\quad\text{or}\quad(\nu/(2r),\sqrt{\tau},-1/(2r)).}
+#' The second uses `df` \eqn{\nu>0}. We need the density, both tails,
+#' quantile and sampling law conditional on the requested interval.
+#'
+#' @section Derivation:
+#' 1. At `distance` \eqn{d=|x-\mu|>0}, `log_g` is the logarithm of
+#'    \eqn{g=(d/C)^{1/h}}. Since \eqn{|dg/dd|=g/(|h|d)}, one sign gives
+#'    \deqn{f(x)=\frac{g^a e^{-g}}{2|h|d\,\Gamma(a)},\qquad f(\mu)=0.}
+#'    Thus `multiplier` is \eqn{1/(2|h|)}, either 1 or \eqn{r}. Setting the
+#'    log derivative \eqn{(a-g)/h-1} with respect to \eqn{\log d} to zero
+#'    gives \eqn{g=a-h}. Solving at mode distance \eqn{m} gives `tau`
+#'    \eqn{m^2/(2r)} or \eqn{m^2[(\nu+1)/(2r)]^{1/r}}.
+#' 2. The smaller tail is \eqn{P(D\ge d)/2}. Thus `small` is the log of
+#'    \eqn{P(G\ge g)/2} for positive \eqn{h}, or \eqn{P(G\le g)/2} for
+#'    negative \eqn{h}. This is the lower tail on the left. For its inverse,
+#'    `qgamma` takes the log tail probability plus \eqn{\log 2}, then
+#'    `radius` restores \eqn{C g^h}. Use `bt_quantile()` for conditional probabilities.
+#' 3. Intersect `lo`, `hi` with each side of the center and map its distances
+#'    to sorted Gamma bounds \eqn{[l_s,u_s]}. Write \eqn{P_a} for the unit-rate
+#'    Gamma CDF and \eqn{A_s=P_a(u_s)-P_a(l_s)}. Retained mass is
+#'    \eqn{\sum_s A_s/2}. With both signs present the intervals start at
+#'    zero distance, so `mass` needs only one Gamma tail per side.
+#'    `.moment_jags()` uses `dgamma(a,1)` truncated to each interval and
+#'    `dbern(prob)` with \eqn{\mathrm{prob}=A_+/(A_++A_-)}. Equal intervals
+#'    share one draw. One surviving sign is fixed. An unused draw integrates to one.
+#' 4. For integer \eqn{k\ge0}, multiply the Gamma density by
+#'    \eqn{(s C g^h)^k} on each side. The conditional centered moment is
+#'    \deqn{E[(X-\mu)^k\mid L\le X\le U]=\frac{\sum_s(sC)^k\int_{l_s}^{u_s}g^{a+hk-1}e^{-g}\,dg}{\Gamma(a)\sum_s A_s}.}
+#'    Without truncation the radial moment is \eqn{C^k\Gamma(a+hk)/\Gamma(a)}
+#'    for \eqn{a+hk>0}. Odd signed moments then vanish when finite.
+#'
+#' @section What must not change:
+#' Keep the sign probability and absolute Jacobian. Using fair signs after
+#' asymmetric truncation changes both the CDF and the mean.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/scalar-laws.wl`, `tests/testthat/test-maths-t1.R`, `tests/testthat/test-nonlocal-laws.R`
+#'
+#' @param x Physical values.
+#' @param location Center.
+#' @param tau Positive scale parameter.
+#' @param order Positive integer order.
+#' @param df Inverse-moment degrees of freedom or `NULL`.
+#' @param log Registry flag for log density.
+#' @return Untruncated log densities.
+#' @noRd
 .moment_density <- function(x, location, tau, order, df = NULL, log) {
   result <- rep(-Inf, length(x))
   active <- x != location
@@ -77,12 +143,14 @@
   result
 }
 
+# See `.moment_density()` for the model and derivation.
 .moment_cdf <- function(x, location, tau, order, df = NULL, lower.tail, log.p) {
   g <- exp(.moment_log_gamma(abs(x-location), tau, order, df))
   small <- stats::pgamma(g, .moment_shape(order, df), lower.tail = !is.null(df), log.p = TRUE) - log(2)
   ifelse((x <= location) == lower.tail, small, log1p(-exp(small)))
 }
 
+# See `.moment_density()` for the model and derivation.
 .moment_quantile <- function(p, location, tau, order, df = NULL, lower.tail, log.p) {
   # The scalar quantile evaluator supplies log probabilities on the smaller side.
   if (any(p > -log(2))) .law_error("A nonlocal quantile is unresolved at the center.")
@@ -91,6 +159,7 @@
   if (lower.tail) location - radius else location + radius
 }
 
+# See `.moment_density()` for the model and derivation.
 .moment_jags <- function(node, p, lo, hi) {
   location <- p$location
   shape <- .moment_shape(p$order, p$df)
@@ -138,6 +207,7 @@
 }
 
 # Parameter order is also the positional order of the density evaluator.
+# See `prior()` for the model and derivation.
 .law_registry <- local({
   real_line <- function(p) c(-Inf, Inf)
   positive <- function(p) c(0, Inf)
@@ -287,6 +357,7 @@
 
 # The logarithm of trigamma(x) - 1/x, the information about the shape of a
 # gamma variable with a known mean. The two terms cancel for a large shape.
+# See `prior_jeffreys()` for the model and derivation.
 .log_gamma_shape_information <- function(x) {
   ifelse(x > 50, -log(2) - 2 * log(x) + log1p((1 / 3 - (1 / 15 - 1 / (21 * x^2)) / x^2) / x),
          ifelse(x < 1e-8, -2 * log(x), log(trigamma(x) - 1 / x)))
@@ -325,6 +396,7 @@
   defaults
 }
 
+# See `prior()` for the model and derivation.
 .law_parameters <- function(distribution, parameters, spec) {
   if (!is.list(parameters)) .law_error("Supply 'parameters' as a list.")
   if (distribution == "uniform") {
@@ -373,12 +445,14 @@
 }
 
 # Work on the smaller tail for differences and for inverse CDF evaluation.
+# See `.law_context()` for the model and derivation.
 .law_logdiff <- function(large, small) {
   out <- large + log(-expm1(small - large))
   out[large == small] <- -Inf
   out
 }
 
+# See `bt_log_density()` for the model and derivation.
 .law_logadd <- function(a, b) {
   largest <- pmax(a,b)
   both <- is.finite(largest)
@@ -386,6 +460,7 @@
   largest
 }
 
+# See `.law_context()` for the model and derivation.
 .law_tail <- function(spec, p, x, lower) {
   if (is.null(spec$p)) .improper_error("A prior of prior_jeffreys() is improper. It has no probabilities, quantiles or random draws.")
   do.call(spec$p, c(list(x), unname(p), list(lower.tail = lower, log.p = TRUE)))
@@ -393,6 +468,41 @@
 
 # Records contain no functions or derived probability caches. Validate the
 # record at the boundary, including manual edits to a previously valid law.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Retained probability of a truncated law
+#'
+#' Provides the common normalizer for density, tails and inversion.
+#'
+#' @section Model and estimand of the truncation constant:
+#' For a continuous base law in `prior()` write \eqn{S=1-F}.
+#' The conditional probability of an event is its mass inside
+#' \eqn{[L,U]} divided by \eqn{Z=P(L\le X_0\le U)}.
+#'
+#' @section Derivation:
+#' 1. `left` and `right` store \eqn{\log F(L)} and \eqn{\log S(U)}.
+#'    At natural bounds the excluded probabilities are zero.
+#' 2. If \eqn{F(L)>1/2}, `start` is \eqn{\log S(L)} and `log_mass` is
+#'    \eqn{\log[S(L)-S(U)]}. Otherwise take \eqn{\log[F(U)-F(L)]}.
+#'    Factoring out the larger probability gives `.law_logdiff()`
+#'    \deqn{\log(e^a-e^b)=a+\log[-\mathrm{expm1}(b-a)],\qquad a\ge b.}
+#' 3. A retained point has unit mass. Improper kernels keep their arbitrary
+#'    constant. A mapped correlation inherits the normalized base context.
+#'
+#' @section What must not change:
+#' Reject an empty support or continuous retained mass below \eqn{10^{-8}}.
+#' The support is in the units of the reported parameter.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-maths-t1.R`
+#'
+#' @param law Scalar declaration.
+#' @return Bounds, parameters and log probabilities or a mapped context.
+#' @noRd
 .law_context <- function(law) {
   if (inherits(law, "bt_dirichlet")) .law_error("Bind a Dirichlet declaration to a simplex allocation.")
 
@@ -439,6 +549,102 @@
   list(spec = spec, p = p, point = point, support = support, left = left, right = right,
        log_mass = log_mass, upper_tail = upper_tail, start = start, lower = lo, upper = hi)
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Scalar priors and their parameters
+#'
+#' Defines the base laws for `bt_log_density()`, `bt_cdf()`, `bt_quantile()` and
+#' `bt_law_jags()`. The parameter order is that of `prior()` in the scalar law help.
+#'
+#' @section Model and estimand of a prior before observing data:
+#' Let \eqn{X_0} have density \eqn{f} and CDF \eqn{F}. For effective limits
+#' \eqn{L,U} the declared law is \eqn{X_0\mid L\le X_0\le U}. Its moments, when
+#' finite, follow from the incomplete raw moments
+#' \deqn{M_k=\int_L^U x^k f(x)\,dx,\qquad E[X^k]=M_k/M_0,\qquad \mathrm{Var}(X)=M_2/M_0-(M_1/M_0)^2.}
+#' For a point at \eqn{m} use unit mass there, with moment \eqn{m^k}.
+#' The weight belongs to model comparisons and component choice in `bt_mixture()`.
+#' It does not enter \eqn{M_0}. Improper densities are defined by `prior_jeffreys()`.
+#'
+#' @section Derivation:
+#' 1. Intersect `truncation` with `support` to get `lower` and `upper`.
+#'    The registry supplies the following untruncated laws. Write
+#'    \eqn{z=(x-m)/s}, with location \eqn{m} and scale \eqn{s>0}.
+#'    For a standardized density \eqn{h}, substitution gives
+#'    \deqn{f(x)=h(z)/s,\quad F(x)=H(z),\quad Q(p)=m+sH^{-1}(p).}
+#'    For integer \eqn{k\ge0}, expand \eqn{(m+sz)^k} and integrate each power
+#'    between the standardized limits. The next formulas give full moments.
+#' 2. Normal (`mean`, `sd`) uses \eqn{h(z)=\exp(-z^2/2)/\sqrt{2\pi}} and
+#'    \eqn{H=\Phi}. Student (`location`, `scale`, `df` \eqn{\nu}) uses
+#'    \deqn{h(z)=\frac{\Gamma((\nu+1)/2)}{\sqrt{\nu\pi}\Gamma(\nu/2)}(1+z^2/\nu)^{-(\nu+1)/2}.}
+#'    `pt` and `qt` integrate and invert this density. The Cauchy has
+#'    \eqn{\nu=1}, so \eqn{H(z)=1/2+\arctan(z)/\pi}.
+#'    Laplace uses \eqn{h(z)=e^{-|z|}/2}. Integration on the negative side gives
+#'    \eqn{H(z)=e^z/2}, hence \eqn{H^{-1}(p)=\log(2p)} for \eqn{p\le1/2}.
+#'    Reflect for the other half. Symmetry gives mean \eqn{m} when it exists.
+#'    Substituting \eqn{z^2/2}, \eqn{z^2/\nu} and \eqn{|z|} respectively yields
+#'    \deqn{E|Z|^k=\frac{2^{k/2}\Gamma((k+1)/2)}{\sqrt\pi},\quad
+#'    \frac{\nu^{k/2}B((k+1)/2,(\nu-k)/2)}{B(1/2,\nu/2)}\ (k<\nu),\quad \Gamma(k+1).}
+#'    Thus the variances are \eqn{s^2}, \eqn{s^2\nu/(\nu-2)} for \eqn{\nu>2},
+#'    and \eqn{2s^2}. For nonlocal laws see `.moment_density()`.
+#' 3. For Gamma shape \eqn{a} and rate \eqn{b} (`rate` or reciprocal `scale`),
+#'    write \eqn{P_a} for the unit-rate Gamma CDF.
+#'    \deqn{f(x)=b^a x^{a-1}e^{-bx}/\Gamma(a),\quad F(x)=P_a(bx),\quad Q(p)=P_a^{-1}(p)/b,\quad x>0.}
+#'    Multiplication by \eqn{x^k} raises the shape. Hence
+#'    \deqn{M_k=b^{-k}\frac{\Gamma(a+k)}{\Gamma(a)}[P_{a+k}(bU)-P_{a+k}(bL)]\quad(a+k>0).}
+#'    Exponential sets \eqn{a=1}, giving \eqn{F(x)=1-e^{-bx}}.
+#' 4. For inverse gamma set \eqn{c=1}, \eqn{a} to `shape` and \eqn{b} to `scale`.
+#'    For inverse chi set \eqn{c=2}, \eqn{a=\nu/2}, \eqn{b=\nu s^2/2}.
+#'    Then \eqn{G=X_0^{-c}} has the preceding Gamma law. The map decreases with
+#'    derivative \eqn{-cx^{-c-1}}, so for \eqn{x>0}
+#'    \deqn{f(x)=\frac{c b^a}{\Gamma(a)}x^{-ca-1}e^{-b/x^c},\quad F(x)=1-P_a(b/x^c),\quad Q(p)=[b/P_a^{-1}(1-p)]^{1/c}.}
+#'    Use the Gamma moment of order \eqn{-k/c} from \eqn{U^{-c}} to \eqn{L^{-c}}.
+#' 5. For Beta shapes `alpha`, `beta` denoted by \eqn{a,b}, write \eqn{I_x(a,b)}
+#'    for the regularized incomplete beta function. On \eqn{0<x<1},
+#'    \deqn{f(x)=x^{a-1}(1-x)^{b-1}/B(a,b),\quad F(x)=I_x(a,b),\quad Q(p)=I^{-1}_p(a,b).}
+#'    Beta prime multiplies the odds by `scale` \eqn{s}. For \eqn{x>0}, the inverse
+#'    \eqn{u=x/(s+x)} has derivative \eqn{s/(s+x)^2}. Thus
+#'    \deqn{f(x)=\frac{(x/s)^{a-1}}{s B(a,b)(1+x/s)^{a+b}},\quad F(x)=I_u(a,b),\quad Q(p)=sQ_B(p)/(1-Q_B(p)),}
+#'    with Beta quantile \eqn{Q_B}. `far` uses \eqn{1-u\sim\mathrm{Beta}(b,a)}.
+#'    Multiplication by \eqn{x^k} shifts the Beta shapes to \eqn{a+k,b} or,
+#'    for scaled odds, \eqn{a+k,b-k}. Integrate between the corresponding
+#'    Beta limits and multiply the probability by the new beta constant
+#'    divided by the old one and, for odds, by \eqn{s^k}. These shifted-law
+#'    formulas require positive shapes. Otherwise use the defining integral.
+#' 6. Uniform on \eqn{[l,u]} has constant density \eqn{1/(u-l)}, linear
+#'    CDF \eqn{(x-l)/(u-l)} inside and quantile \eqn{l+p(u-l)}.
+#'    After truncation its moment is \eqn{(U^{k+1}-L^{k+1})/[(k+1)(U-L)]}.
+#'    Lognormal takes \eqn{z=(\log x-m)/s} with `meanlog`, `sdlog`.
+#'    \deqn{f(x)=\Phi'(z)/(sx),\quad F(x)=\Phi(z),\quad Q(p)=\exp(m+s\Phi^{-1}(p)).}
+#'    Completing the square in \eqn{k\log x-z^2/2} gives \eqn{M_k} as
+#'    \eqn{e^{km+k^2s^2/2}} times the normal probability between the log
+#'    bounds with mean \eqn{m+ks^2} and SD \eqn{s}.
+#' 7. A Dirichlet declaration instead records `alpha` for a simplex.
+#'    With \eqn{A=\sum_i a_i}, its density in the first \eqn{d-1} shares is
+#'    \deqn{\Gamma(A)\prod_{i=1}^d [u_i^{a_i-1}/\Gamma(a_i)],\qquad u_d=1-\sum_{i<d}u_i.}
+#'    Each share for \eqn{d>1} has Beta shapes \eqn{a_i,A-a_i}. The compiler
+#'    binds the joint allocation, for example with `ddirch` for ordered
+#'    increments. There is no scalar CDF for the declaration.
+#'
+#' @section What must not change:
+#' Use the stated scale or rate in each family. Apply the truncation once,
+#' including when a latent variable reverses the order of the bounds.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-nonlocal-laws.R`, `tests/testthat/test-maths-t1.R`, `maths/checks/scalar-laws.wl`
+#'
+#' @param distribution Family name.
+#' @param parameters Family parameters in named or positional order.
+#' @param truncation Optional bounds in physical units.
+#' @param prior_weights Positive relative weight.
+#' @return A law declaration with its effective support.
+#' @name prior
+#' @noRd
+NULL
 
 #' Create a prior distribution
 #'
@@ -575,6 +781,50 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
 }
 
 # The Jeffreys prior of one parameter given the others
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Conditional Jeffreys priors
+#'
+#' Declares kernels evaluated by `bt_log_density()` and the JAGS module.
+#'
+#' @section Model and estimand of one parameter with the others held fixed:
+#' For likelihood \eqn{p(y\mid t)} use
+#' \deqn{\pi(t)\propto\sqrt{I(t)},\qquad I(t)=-E_t[\partial_t^2\log p(Y\mid t)].}
+#' The three choices in the scalar law help are a location, a positive scale
+#' and a Gamma shape at a fixed mean.
+#'
+#' @section Derivation:
+#' 1. In a regular location family translating the observation removes the
+#'    parameter from the expected curvature. For a scale family
+#'    \eqn{p(y\mid t)=h(y/t)/t}, each derivative brings a factor \eqn{1/t}
+#'    after standardization. The kernels are 1 and \eqn{1/t}.
+#' 2. For Gamma shape \eqn{a} and known mean \eqn{m}, rate is \eqn{a/m}.
+#'    \deqn{\ell=a\log(a/m)-\log\Gamma(a)+(a-1)\log y-ay/m,\qquad -\ell''=\psi_1(a)-1/a.}
+#'    `.log_gamma_shape_information()` returns the log difference at `x`
+#'    equal to \eqn{a}. The log kernel is half of this.
+#' 3. At small shape the trigamma recurrence gives leading term \eqn{a^{-2}}.
+#'    Below \eqn{10^{-8}} use this term. Above 50 subtract the leading
+#'    \eqn{1/a} analytically in the trigamma expansion, leaving
+#'    \deqn{I(a)\simeq[1+1/(3a)-1/(15a^3)+1/(21a^5)]/(2a^2).}
+#'
+#' @section What must not change:
+#' The mean stays fixed when differentiating. These are improper kernels
+#' with no CDF, quantiles, simulation or normalized moments. The arbitrary
+#' factor must cancel for evidence comparisons.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R`, `maths/checks/scalar-laws.wl`
+#'
+#' @param type Location, scale or Gamma shape.
+#' @return An improper scalar law.
+#' @name prior_jeffreys
+#' @noRd
+NULL
+
 #' Improper Jeffreys priors
 #'
 #' Declare an unnormalized prior for a location, a scale, or the shape of
@@ -619,6 +869,50 @@ prior_jeffreys <- function(type = c("location", "scale", "gamma_shape")) {
   }
   prior(switch(type, location = "flat", scale = "reciprocal", gamma_shape = "gammashape"), list())
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint law of a factor term
+#'
+#' Declares coefficient coordinates for the regression design and structured draws.
+#'
+#' @section Model and estimand of a contrast of factor coefficients:
+#' In a fixed contrast basis let \eqn{b} be the coefficient vector and
+#' \eqn{w^\top b} a level contrast. Ordinary coordinates use copies of the
+#' declared scalar law. The centered multivariate Student prior has
+#' \eqn{w^\top b\sim t_\nu(0,s\|w\|_2)} for nonzero \eqn{w}.
+#'
+#' @section Derivation:
+#' 1. For the centered Gaussian, \eqn{b=sZ} with \eqn{Z\sim N(0,I)},
+#'    so \eqn{w^\top Z\sim N(0,w^\top w)}. A zero point fixes the vector.
+#' 2. For `joint`, draw one independent \eqn{V\sim\chi^2_\nu}.
+#'    Then \eqn{S=s\sqrt{\nu/V}} has `invchi` law since
+#'    \eqn{S^{-2}=V/(\nu s^2)}. The ridge declaration sets \eqn{b=SZ}.
+#'    Dividing the projected normal by \eqn{\sqrt{V/\nu}} proves the
+#'    Student result. `factor_law` records the single-coordinate marginal.
+#' 3. `mcauchy` sets `df` to one. The joint Student density depends only on
+#'    the length of \eqn{b}, so rotations within a centered basis preserve it.
+#'
+#' @section What must not change:
+#' Share the scale across the whole term, including interactions. Separate
+#' Student draws have the same marginals but change general contrasts.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-structured-laws.R`, `tests/testthat/test-joint-design.R`
+#'
+#' @param distribution Scalar or multivariate family.
+#' @param parameters Family parameters.
+#' @param truncation Scalar bounds where allowed.
+#' @param prior_weights Relative weight.
+#' @param contrast Coding of the term.
+#' @return A contrast declaration or a joint ridge prior.
+#' @name prior_factor
+#' @noRd
+NULL
 
 #' Create a prior for a factor predictor
 #'
@@ -700,6 +994,59 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
 
 .correlation_primitive <- function(node) paste0(node, "Primitive")
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' JAGS representation of scalar laws
+#'
+#' Builds a direct or latent prior statement for the model compiler.
+#'
+#' @section Model and estimand of the law of a reported node:
+#' The marginal distribution of `node` must equal `prior()` on its
+#' effective interval. A latent construction must integrate to the
+#' same density as `bt_log_density()` in physical coordinates.
+#'
+#' @section Derivation:
+#' 1. `lo` and `hi` omit natural bounds. `.law_statement()` adds
+#'    `T(lo,hi)` for the remaining limits. Normal and lognormal use
+#'    `dnorm` and `dlnorm` with mean and inverse squared SD on the
+#'    corresponding scale. Matching \eqn{z^2=(x-m)^2/s^2} in `dt`
+#'    gives precision \eqn{s^{-2}} for Student and Cauchy (`df` one).
+#'    `ddexp` takes rate \eqn{1/s} since the exponent is \eqn{-|x-m|/s}.
+#' 2. `dgamma` takes shape and rate, `dexp` rate and `dbeta` the two
+#'    shapes. `dunif` takes the intersected limits directly. A point is
+#'    an assignment. The flat, reciprocal and Gamma-shape kernels of
+#'    `prior_jeffreys()` use `dbtflat`, `dbtreciprocal`, `dbtgammashape`
+#'    with arbitrary factor one.
+#' 3. For inverse gamma and inverse chi sample the Gamma variable
+#'    \eqn{G=X^{-c}} from `prior()` with \eqn{c=1,2} respectively.
+#'    The bounds become \eqn{[U^{-c},L^{-c}]} and `node` is
+#'    \eqn{G^{-1/c}}. For beta prime let independent unit-rate Gammas
+#'    \eqn{A,B} have shapes \eqn{a,b}. Their ratio is the odds of
+#'    \eqn{A/(A+B)}. Hence
+#'    \deqn{R=(A/a)/(B/b)\sim F_{2a,2b},\qquad X=(sa/b)R.}
+#'    `df` generates `ratio` with bounds divided by `unit` \eqn{=sa/b}.
+#' 4. `.moment_density()` gives the truncated Gamma and sign construction.
+#'    A correlation transforms its primitive as in `.correlation_law()`.
+#'    The compiler can also choose `.beta_logit_code()` for a Beta variable.
+#'
+#' @section What must not change:
+#' Transform bounds along with the variable. The deterministic map already
+#' induces the physical Jacobian. Adding it to the latent prior changes the law.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-nonlocal-laws.R`, `tests/testthat/test-jeffreys.R`
+#'
+#' @param law Scalar declaration.
+#' @param node JAGS identifier.
+#' @return JAGS statements for the reported node.
+#' @name bt_law_jags
+#' @noRd
+NULL
+
 #' Evaluate a scalar prior and write JAGS code
 #'
 #' Use the same distribution, parameters and effective support for JAGS code,
@@ -779,6 +1126,45 @@ bt_law_jags <- function(law, node) {
   invisible(NULL)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Log density or log mass in physical units
+#'
+#' Scores scalar priors for model calculations and prior curves.
+#'
+#' @section Model and estimand of a prior ordinate:
+#' For a continuous law the target is the log density with respect to
+#' Lebesgue measure. For a single point it is the log probability at `x`.
+#'
+#' @section Derivation:
+#' 1. `.law_log_density()` sets values outside the effective interval to
+#'    \eqn{-\infty}. Inside it subtracts `log_mass` from the base log density
+#'    in `prior()`. A point returns zero only at its location.
+#' 2. For a correlation use the inverse Jacobian in `.correlation_law()`.
+#'    For an entirely continuous mixture sum the normalized component
+#'    densities with weights \eqn{\pi_j} from `bt_mixture()`.
+#'    `parts` contains \eqn{\log\pi_j+\log f_j(x)}. `.law_logadd()` uses
+#'    \deqn{\log(e^a+e^b)=\max(a,b)+\log(1+e^{-|a-b|})}
+#'    for finite terms, retaining the larger infinite limit where applicable.
+#'
+#' @section What must not change:
+#' A mixture containing any point requires component resolution.
+#' An isolated mass and a density have different units.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-t1.R`
+#'
+#' @param law Prior law.
+#' @param x Evaluation values.
+#' @return One log ordinate per value.
+#' @name bt_log_density
+#' @noRd
+NULL
+
 #' @rdname laws
 #' @order 2
 bt_log_density <- function(law, x) {
@@ -792,6 +1178,7 @@ bt_log_density <- function(law, x) {
   .law_log_density(.law_context(law), x)
 }
 
+# See `bt_log_density()` for the model and derivation.
 .law_log_density <- function(ctx, x) {
   .law_values(x)
   if (ctx$point) return(ifelse(x == ctx$lower, 0, -Inf))
@@ -834,6 +1221,48 @@ bt_log_density <- function(law, x) {
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Conditional cumulative probability and both tails
+#'
+#' Provides prior probabilities and the tails used to invert a mixture.
+#'
+#' @section Model and estimand of the right-continuous CDF:
+#' For a proper prior \eqn{X}, return \eqn{P(X\le x)}. The companion
+#' `.law_log_tails()` gives its log and \eqn{\log P(X>x)}.
+#'
+#' @section Derivation:
+#' 1. For a point at \eqn{m}, use \eqn{1[x\ge m]}. Continuous laws give
+#'    zero at or below `lower` and one at or above `upper`.
+#' 2. With the base CDF \eqn{F}, survival \eqn{S} and normalizer \eqn{Z}
+#'    from `.law_context()`, the interior probabilities are
+#'    \deqn{P(X\le x)=[F(x)-F(L)]/Z=[S(L)-S(x)]/Z,}
+#'    \deqn{P(X>x)=[F(U)-F(x)]/Z=[S(x)-S(U)]/Z.}
+#'    `mass` uses the context's tail. For both log tails `left_half`
+#'    chooses the differences in \eqn{F} when \eqn{F(x)\le 1/2}, otherwise
+#'    in \eqn{S}. Subtract `log_mass` from `num_lo` and `num_hi`.
+#' 3. A symmetric nonlocal prior has exactly half its mass on each side.
+#'    For increasing correlation maps use the inverse image. For mixtures
+#'    use `.mixture_cdf_eval()`.
+#'
+#' @section What must not change:
+#' Include the atom at the query in the lower tail only. Preserve the
+#' smaller probability without subtracting a rounded CDF from one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-maths-t1.R`
+#'
+#' @param law Proper scalar law or mixture.
+#' @param x Evaluation values.
+#' @return Lower-tail probabilities.
+#' @name bt_cdf
+#' @noRd
+NULL
+
 #' @rdname laws
 #' @order 4
 bt_cdf <- function(law, x) {
@@ -861,6 +1290,7 @@ bt_cdf <- function(law, x) {
   out
 }
 
+# See `bt_cdf()` for the model and derivation.
 .law_log_tails <- function(law, x) {
   ctx <- .law_context(law)
   .law_values(x)
@@ -919,6 +1349,43 @@ bt_cdf <- function(law, x) {
 }
 
 # The order below which the absolute moments of a law are finite
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Existence of absolute prior moments
+#'
+#' Identifies the orders that can be used in moment calculations.
+#'
+#' @section Model and estimand of the moment threshold:
+#' For a proper scalar law return \eqn{\sup\{k>0:E|X|^k<\infty\}}.
+#'
+#' @section Derivation:
+#' 1. A surviving tail with density asymptotic to \eqn{C|x|^{-1-a}}
+#'    contributes a multiple of \eqn{\int_1^\infty t^{k-1-a}\,dt}.
+#'    This converges exactly for \eqn{k<a}.
+#' 2. Read off \eqn{a} from `prior()` and `.moment_density()`. It is
+#'    `df` for Student, inverse chi and inverse moment, one for Cauchy,
+#'    `shape` for inverse gamma and `beta` for beta prime.
+#' 3. Two finite bounds remove both tails. Other proper families have all
+#'    positive moments. A positive mixture has finite absolute moment only
+#'    if every component does, giving the minimum index.
+#'
+#' @section What must not change:
+#' At a finite threshold the moment diverges. Zero for an improper kernel
+#' is a sentinel. Its moments are undefined.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`
+#'
+#' @param law Scalar law or mixture.
+#' @return A threshold, infinity, or zero for an improper law.
+#' @name bt_tail_index
+#' @noRd
+NULL
+
 #' @rdname laws
 #' @order 6
 bt_tail_index <- function(law) {
@@ -930,6 +1397,46 @@ bt_tail_index <- function(law) {
   p <- law$parameters
   switch(law$distribution, cauchy = 1, invgamma = p$shape, betaprime = p$beta, p$df)
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Inverse conditional CDF
+#'
+#' Supplies prior quantiles to `bt_rng()`, displays and proposal widths.
+#'
+#' @section Model and estimand of a lower quantile:
+#' For \eqn{0<p<1} return \eqn{\inf\{x:P(X\le x)\ge p\}}. At zero and one
+#' return the effective lower and upper support bounds respectively.
+#'
+#' @section Derivation:
+#' 1. A point always gives its location. For a continuous law invert
+#'    `bt_cdf()`. With the notation of `.law_context()` the required
+#'    base probabilities are
+#'    \deqn{F(q)=F(L)+pZ,\qquad S(q)=S(U)+(1-p)Z.}
+#' 2. `left` and `right` add those terms in logs. Pass the smaller log
+#'    probability and its side to the registry inverse. At a nonlocal
+#'    center the density vanishes, so return the location directly for
+#'    \eqn{p=[1/2-F(L)]/Z} when the interval crosses it.
+#' 3. Apply an increasing correlation map after inversion. For a mixture
+#'    solve the full CDF with `.mixture_quantile()`.
+#'
+#' @section What must not change:
+#' A finite overshoot is snapped to a bound only if both log tails agree
+#' there within \eqn{10^{-10}}. Keep the leftmost solution across gaps.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-nonlocal-laws.R`, `tests/testthat/test-maths-t1.R`
+#'
+#' @param law Proper prior.
+#' @param p Requested probabilities.
+#' @return One physical quantile per probability.
+#' @name bt_quantile
+#' @noRd
+NULL
 
 #' @rdname laws
 #' @order 5
@@ -980,6 +1487,39 @@ bt_quantile <- function(law, p) {
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Independent prior draws
+#'
+#' Simulates a proper scalar law or mixture for prior calculations.
+#'
+#' @section Model and estimand of prior simulation:
+#' Generate `n` independent draws from the declared law including truncation.
+#'
+#' @section Derivation:
+#' 1. For uniform \eqn{U} on \eqn{(0,1)}, \eqn{P(Q(U)\le x)=P(U\le F(x))=F(x)}.
+#'    Pass `runif` draws to `bt_quantile()`. A point is constant.
+#' 2. For a mixture sample `choice` with replacement using `probability`,
+#'    then draw from each selected law at its original positions.
+#'    Total probability gives \eqn{\sum_j\pi_j F_j(x)}.
+#'
+#' @section What must not change:
+#' Choose a component afresh per draw. Keep the declared point mass.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-component-law.R`
+#'
+#' @param law Proper prior.
+#' @param n Number of draws.
+#' @return A numeric vector of prior draws.
+#' @name bt_rng
+#' @noRd
+NULL
+
 #' @rdname laws
 #' @order 3
 bt_rng <- function(law, n) {
@@ -1001,6 +1541,7 @@ bt_rng <- function(law, n) {
 
 # Coordinates exposed to samples, likelihoods, tests and bridges are always
 # correlations. Only the JAGS prior primitive lives on the transformed scale.
+# See `.correlation_law()` for the model and derivation.
 .correlation_forward <- function(map, z) {
   if (map$link == "logit") {
     m <- map$minimum
@@ -1021,6 +1562,7 @@ bt_rng <- function(law, n) {
   rho[z == atanh(map$minimum)] <- map$minimum
   rho
 }
+# See `.correlation_law()` for the model and derivation.
 .correlation_inverse <- function(map, rho) {
   if (map$link == "fisher_z") return(atanh(rho))
   m <- map$minimum
@@ -1034,6 +1576,47 @@ bt_rng <- function(law, n) {
   if (any(far)) out[far] <- log(rho[far] - m) - log1p(-rho[far])
   out
 }
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior on the physical correlation
+#'
+#' Maps a primitive prior for covariance declarations, likelihoods and bridges.
+#'
+#' @section Model and estimand of a correlation on its admissible interval:
+#' For a primitive \eqn{Z} with the declared `base` law and minimum
+#' \eqn{m<1}, Fisher specifies \eqn{Z=\mathrm{atanh}(\rho)}.
+#' The bounded logit specifies \eqn{Z=\log[(\rho-m)/(1-\rho)]}.
+#' We need the induced law of \eqn{\rho}.
+#'
+#' @section Derivation:
+#' 1. Solving gives \eqn{\rho=\tanh Z} or
+#'    \eqn{\rho=m+(1-m)\mathrm{logistic}(Z)}. Both increase, so map
+#'    both bounds and all quantiles forward and evaluate the base CDF
+#'    at the inverse. A mapped point retains its mass.
+#' 2. Differentiating gives the density in `.law_log_density()`,
+#'    \deqn{f_\rho(r)=f_Z(z(r))J(r),\qquad J(r)=\frac{1}{1-r^2}\quad\text{or}\quad\frac{1-m}{(r-m)(1-r)}.}
+#'    For \eqn{m=-1} the logit equals \eqn{2\mathrm{atanh}(r)}.
+#'    Near the midpoint use \eqn{2\mathrm{logistic}(z)-1=\tanh(z/2)}.
+#' 3. For moments integrate \eqn{\rho(z)^k} against the normalized base
+#'    density. Boundedness gives finite positive absolute moments.
+#'
+#' @section What must not change:
+#' Use the actual admissible lower bound in the logit. A finite Fisher
+#' endpoint retains its one-sided density. Reject a base law extending
+#' outside the admissible range.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-covariance.R`, `tests/testthat/test-numerical-ownership.R`, `maths/checks/scalar-laws.wl`
+#'
+#' @param base Primitive prior.
+#' @param link Fisher or bounded logit.
+#' @param minimum Admissible lower correlation.
+#' @return A mapped law or a point.
+#' @noRd
 .correlation_law <- function(base, link, minimum) {
   .law_context(base)
   .require_proper(base, "the prior of a correlation")
@@ -1056,6 +1639,39 @@ bt_rng <- function(law, n) {
     isTRUE(.law_registry[[law$distribution]]$direct)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Normal-equivalent proposal width
+#'
+#' Sets a starting width for a slice update at a direct scalar site.
+#'
+#' @section Model and estimand of the scale matched by quartiles:
+#' For a proper direct prior use the SD of a normal distribution with
+#' the same interquartile range. For an improper prior a matching
+#' estimand is Not stated.
+#'
+#' @section Derivation:
+#' 1. Normal symmetry gives an interquartile range of \eqn{2s\Phi^{-1}(3/4)}.
+#'    Thus `width` is \eqn{[Q(3/4)-Q(1/4)]/[2\Phi^{-1}(3/4)]}
+#'    using `bt_quantile()`. The improper case uses a starting step of one.
+#'
+#' @section What must not change:
+#' This width exists for a Cauchy even though its SD does not. Fixed and
+#' indirect bindings have no direct proposal width.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-t1.R`
+#'
+#' @param law Prior declaration.
+#' @return A positive width or `NULL`.
+#' @name bt_sampler_scale
+#' @noRd
+NULL
+
 bt_sampler_scale <- function(law) {
   if (!inherits(law,"bt_law")) .law_error("Expected a declared prior law.")
   if (!.direct_site(law)) return(NULL)
@@ -1071,6 +1687,43 @@ bt_sampler_scale <- function(law) {
          invchi = paste0("bt_precision_", node),
          betaprime = paste0("bt_ratio_", node), node)
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Initial values of stochastic prior nodes
+#'
+#' Translates physical starts for `bt_fit()`.
+#'
+#' @section Model and estimand of a start on the sampling scale:
+#' For a deterministic map \eqn{X=g(Z)} and supplied physical start
+#' \eqn{x}, initialize the independent stochastic source at \eqn{g^{-1}(x)}.
+#'
+#' @section Derivation:
+#' 1. Select the requested gated `branch` if present. Invert a correlation
+#'    first using `.correlation_law()`. A Beta logit node starts at
+#'    \eqn{\log[x/(1-x)]}.
+#' 2. Solve the assignments in `bt_law_jags()`. `value` is \eqn{1/x}
+#'    for inverse gamma, \eqn{1/x^2} for inverse chi and \eqn{xb/(sa)}
+#'    for beta prime. A direct node keeps \eqn{x}.
+#'
+#' @section What must not change:
+#' Use strict interior values. Selecting a branch initializes its source
+#' only. A deterministic start has no density Jacobian.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-backend-portability.R`, `tests/testthat/test-reliability-fixes.R`
+#'
+#' @param model Compiled model.
+#' @param values Named physical starts.
+#' @param branch Alternative or null for a gated start.
+#' @return Named stochastic starts.
+#' @name bt_initial
+#' @noRd
+NULL
 
 #' Initialize physical scalar coordinates
 #'
@@ -1152,6 +1805,7 @@ bt_initial <- function(model, values, branch = NULL) {
   result
 }
 
+# See `.beta_logit_code()` for the model and derivation.
 .sparse_beta <- function(law) {
   identical(law$distribution,"beta") && law$lower==0 && law$upper==1 &&
     min(law$parameters$alpha,law$parameters$beta) < .5
@@ -1159,6 +1813,41 @@ bt_initial <- function(model, values, branch = NULL) {
 
 # The density of a Beta variable with a small shape is unbounded, that of its
 # logit is log-concave. The distribution is in the BayesTools JAGS module.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Beta density on the logit scale
+#'
+#' Provides a primitive for `bt_model()` when an untruncated Beta shape
+#' is below one half.
+#'
+#' @section Model and estimand of the sampled log odds:
+#' For \eqn{P\sim\mathrm{Beta}(a,b)} sample \eqn{Z=\log[P/(1-P)]}
+#' and expose \eqn{P=\mathrm{logistic}(Z)}.
+#'
+#' @section Derivation:
+#' 1. Multiplying the Beta density by \eqn{dP/dZ=P(1-P)} increments
+#'    both exponents. The `dbtbetalogit` node uses `alpha` and `beta` in
+#'    \deqn{\log f_Z(z)=a\log P+b\log(1-P)-\log B(a,b).}
+#' 2. Its second derivative is \eqn{-(a+b)P(1-P)}. The density is
+#'    log-concave even when the Beta density diverges at an endpoint.
+#'    For independent unit-rate Gamma draws of shapes \eqn{a,b}, the log
+#'    ratio gives the same draw since their first share is Beta.
+#'
+#' @section What must not change:
+#' Keep both shape increments and the beta constant. Preserve the logit
+#' itself when the probability rounds to an endpoint.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`, `maths/checks/scalar-laws.wl`
+#'
+#' @param node Primitive name.
+#' @param law Untruncated Beta law.
+#' @return A JAGS logit statement.
+#' @noRd
 .beta_logit_code <- function(node, law) {
   .law_context(law)
   .law_statement(node,"dbtbetalogit",c(law$parameters$alpha,law$parameters$beta))

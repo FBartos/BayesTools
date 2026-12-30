@@ -103,6 +103,50 @@ prior_informed_medicine_names <- dimnames(.medicine)[[1L]]
 
 .informed_key <- function(x) gsub("[.,;/_ -]", "", tolower(x))
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Calibrated effect and heterogeneity priors
+#'
+#' Retrieves the scalar calibration named in the informed prior help.
+#'
+#' @section Model and estimand of a prior conditional on field and measure:
+#' The target is the stored prior for a meta-analytic effect \eqn{\delta}
+#' or between-study SD \eqn{\tau} on the specified measure. Medicine uses
+#' the Cochrane calibrations of Bartos and colleagues for standardized
+#' differences or binary and time-to-event outcomes. Psychology uses
+#' the van Erp heterogeneity or Oosterwijk effect calibration.
+#'
+#' @section Derivation:
+#' 1. For medicine select `row` by `name` and `type`. With entries
+#'    \eqn{(s,\nu,a,b)} in order, the effect is \eqn{\delta=sT_\nu}
+#'    for a standard Student variable. For risk differences the
+#'    heterogeneity law is \eqn{N(a,b^2)} conditioned on nonnegative
+#'    values. Otherwise \eqn{1/\tau\sim\mathrm{Gamma}(a,\mathrm{rate}=b)}.
+#' 2. For psychology use \eqn{1/\tau\sim\mathrm{Gamma}(1,\mathrm{rate}=0.15)}
+#'    or the law of \eqn{0.35+0.102T_3} conditional on being positive.
+#'    `prior()` supplies the corresponding truncation normalizer.
+#' 3. Record the canonical role, metric, source key and revision in
+#'    `provenance`. The lookup does not estimate parameters from new data.
+#'
+#' @section What must not change:
+#' Use the requested metric in its original units. Missing calibrations
+#' cannot be replaced by pooled estimates.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-informed.R`
+#'
+#' @param name Field, pooled calibration or psychology name.
+#' @param parameter Effect or heterogeneity for medicine.
+#' @param type Medical effect measure.
+#' @return A scalar law with calibration provenance.
+#' @name prior_informed
+#' @noRd
+NULL
+
 #' Create an informed prior from medical or psychological research
 #'
 #' Retrieve a prior for an effect or between-study heterogeneity. Use

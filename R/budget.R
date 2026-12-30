@@ -14,6 +14,42 @@
 
 # The prior inclusion probability of a gate. Each gate draws its own
 # probability from a law, so that only the mean of the law matters.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Marginal inclusion probability
+#'
+#' Integrates the probability declaration of `bt_gate()` for one gate.
+#'
+#' @section Model and estimand of a single Bernoulli event:
+#' Let \eqn{I\mid P\sim\mathrm{Bernoulli}(P)}. The marginal inclusion
+#' probability is \eqn{P(I=1)=E[P]}, including any declared truncation.
+#'
+#' @section Derivation:
+#' 1. A fixed number or point returns its value. For Beta shapes
+#'    \eqn{a,b}, write `mass` as \eqn{Z(a)=I_U(a,b)-I_L(a,b)}.
+#'    Multiplication by \eqn{p} increases the first shape by one. Thus
+#'    \deqn{E[P]=\frac{B(a+1,b)Z(a+1)}{B(a,b)Z(a)}=\frac{a}{a+b}\frac{Z(a+1)}{Z(a)}.}
+#'    For an interval in the upper half compute the difference of survivals.
+#' 2. Otherwise \eqn{Q(U)} for a fresh standard uniform has the declared
+#'    law. Integrate `bt_quantile()` over \eqn{0<u<1}.
+#'
+#' @section What must not change:
+#' Both Beta probabilities use the same truncation bounds. One marginal
+#' mean does not determine the joint law of gates sharing a random rate.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-r2-budget.R`, `tests/testthat/test-maths-t1.R`, `maths/checks/scalar-laws.wl`
+#'
+#' @param probability Fixed probability or prior on the unit interval.
+#' @return The marginal probability.
+#' @name bt_gate_mean
+#' @noRd
+NULL
+
 #' @rdname prior_R2
 #' @order 3
 bt_gate_mean <- function(probability) {
@@ -35,6 +71,42 @@ bt_gate_mean <- function(probability) {
   stats::integrate(function(p) bt_quantile(probability, p), 0, 1, rel.tol = 1e-8)$value
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior for an optional term
+#'
+#' Pairs an active law with the inclusion declaration used by `prior_spike_and_slab()`.
+#'
+#' @section Model and estimand of a gated prior:
+#' With inclusion \eqn{I\mid P\sim\mathrm{Bernoulli}(P)}, the active
+#' term has `law` and exclusion selects the model's null. For a scalar
+#' spike at zero and active law \eqn{H}, the marginal measure is
+#' \eqn{(1-\pi)\delta_0+\pi H} with \eqn{\pi=E[P]}.
+#'
+#' @section Derivation:
+#' 1. Condition on `probability` and sum over the two states. Taking
+#'    expectations replaces \eqn{P} by `bt_gate_mean()` for this gate.
+#'    For a zero spike and positive integer \eqn{k}, this gives
+#'    \eqn{E[X^k]=\pi E_H[X^k]} when finite.
+#'
+#' @section What must not change:
+#' Keep the inclusion event even when the active law has atoms.
+#' The declaration leaves joint gating to the compiler.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-structured-laws.R`, `tests/testthat/test-r2-budget.R`
+#'
+#' @param law Active prior.
+#' @param probability Inclusion number or law.
+#' @return A gate declaration.
+#' @name bt_gate
+#' @noRd
+NULL
+
 #' @rdname prior_R2
 #' @order 2
 bt_gate <- function(law, probability = .5) {
@@ -49,6 +121,48 @@ bt_gate <- function(law, probability = .5) {
 # The prior of 'multiplier' times a quantity that is centred at the location of
 # its prior. Truncation bounds and points stay, except the limits of a uniform
 # law.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Change the scale of a prior
+#'
+#' Rescales coefficient and SD declarations, including the active law of a gate.
+#'
+#' @section Model and estimand of a change in prior spread:
+#' For multiplier \eqn{c>0} transform the base variable to
+#' \eqn{Y=m+c(X_0-m)} around its location, with \eqn{m=0} for positive
+#' families. Then impose the original truncation limits. Uniform bounds
+#' move with the variable. Points and improper kernels stay fixed.
+#'
+#' @section Derivation:
+#' 1. The inverse gives \eqn{f_Y(y)=f_0(m+(y-m)/c)/c} before truncation.
+#'    This multiplies `sd` or `scale` by `multiplier` for normal, Student,
+#'    Cauchy, Laplace, inverse gamma, inverse chi and beta prime.
+#' 2. The radii in `.moment_density()` are proportional to \eqn{\sqrt\tau},
+#'    so multiply `tau` by \eqn{c^2}. Gamma and exponential rates become
+#'    \eqn{b/c}. A lognormal's `meanlog` increases by \eqn{\log c}.
+#'    Multiply both natural and effective uniform limits by \eqn{c}.
+#' 3. Apply the operation componentwise to mixtures and to the total of
+#'    an ordered term. A regularized term changes its multiplier, or
+#'    both its shared scale and marginal declaration for `prior_factor()`.
+#'
+#' @section What must not change:
+#' Recompute retained probability at evaluation. Scaling an already
+#' truncated draw generally changes its bounds. Preserve weights and gates.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-structured-laws.R`
+#'
+#' @param law Coefficient or SD prior.
+#' @param multiplier Positive factor.
+#' @return Rescaled prior declaration.
+#' @name bt_rescale
+#' @noRd
+NULL
+
 #' @rdname prior_R2
 #' @order 4
 bt_rescale <- function(law, multiplier) {
@@ -87,6 +201,65 @@ bt_rescale <- function(law, multiplier) {
   if (law$distribution == "uniform") law[c("lower", "upper")] <- list(law$lower * multiplier, law$upper * multiplier)
   law
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior allocation of explained variance
+#'
+#' Records the model for `bt_r2_budget()`, which binds it to a design.
+#'
+#' @section Model and estimand of a variance budget:
+#' Let \eqn{T} be the declared total fraction of explained variance.
+#' Before gates the ratio of explained to residual variance is
+#' \eqn{V=T/(1-T)}. Allocate it using simplex proportions
+#' \eqn{D\sim\mathrm{Dirichlet}(\alpha)} with `concentration` \eqn{\alpha}.
+#' The target is the joint declaration, before any coefficients are drawn.
+#'
+#' @section Derivation:
+#' 1. Solve \eqn{T=V/(1+V)}. For `exact`, term \eqn{j} receives
+#'    \eqn{VD_j}. For a term with both parts, `share` \eqn{S_j}
+#'    assigns \eqn{VD_jS_j} to the fixed part and
+#'    \eqn{VD_j(1-S_j)B_{jk}} to random block \eqn{k}, with Dirichlet
+#'    proportions \eqn{B_j} from `weights`. A sole part takes the whole.
+#' 2. Normal and Laplace kernels allocate directly to coefficients and
+#'    random SDs. An allocated coefficient variance \eqn{v} in standardized
+#'    units sets the normal SD to \eqn{\sqrt v} or the Laplace scale to
+#'    \eqn{\sqrt{v/2}}. Exact ordinary terms instead constrain contribution
+#'    variance. A smooth uses its expected contribution variance.
+#' 3. `remove` zeros excluded allocations. For `redistribute` restrict
+#'    each division to participating parts and divide their shares by
+#'    their sum. With no included part the contribution is zero.
+#'    `total_inclusion` can switch off the entire budget.
+#' 4. For a model \eqn{M}, dilution multiplies the baseline configuration
+#'    weight by \eqn{\det(Q_M^\top Q_M)^\delta}, where \eqn{\delta} is
+#'    `dilution` and the compiler constructs orthonormalized predictor
+#'    groups in \eqn{Q_M}. Zero dilution leaves the weights unchanged.
+#'
+#' @section What must not change:
+#' Keep allocation, inclusion and coefficient kernel separate. A point at
+#' one would require infinite variance. An allocated prior variance need
+#' not equal the realized variance of a random coefficient draw.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-r2-budget.R`, `tests/testthat/test-r2-law.R`
+#'
+#' @param total Prior on the explained fraction.
+#' @param concentration Positive allocation shapes.
+#' @param share Fixed-effect fraction laws.
+#' @param inclusion Term inclusion settings.
+#' @param gate_action Remove or redistribute excluded shares.
+#' @param total_inclusion Optional whole-budget gate.
+#' @param kernel Exact, normal or Laplace.
+#' @param dilution Determinant exponent.
+#' @param weights Random block concentrations.
+#' @return An unbound variance budget.
+#' @name prior_R2
+#' @noRd
+NULL
 
 #' Declare a variance budget and inclusion laws
 #'
@@ -235,6 +408,9 @@ prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
 }
 
 # The constructors of these priors for users of the packages that fit models
+# See `bt_gate()` for the model and derivation.
+prior_spike_and_slab <- function(prior_parameter, prior_inclusion = 0.5) bt_gate(prior_parameter, prior_inclusion)
+# See `bt_mixture()` for the model and derivation.
 #' Create a spike-and-slab prior
 #'
 #' Multiply the included parameter by an independent zero-one indicator

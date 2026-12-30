@@ -271,6 +271,54 @@ bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero =
   )
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Support and Jacobian of a display transformation
+#'
+#' Supplies transformed bounds to prior plots. `.bt_transform_eval()`
+#' and `.bt_transform_inv()` evaluate the same map in either direction.
+#'
+#' @section Model and estimand of a transformed law:
+#' For a monotone map \eqn{Y=g(X)} valid on the source support, the
+#' target bounds are the ordered one-sided images of its endpoints.
+#' A continuous density satisfies \eqn{f_Y(y)=f_X(x)J} with
+#' \eqn{x=g^{-1}(y)} and \eqn{J=|dx/dy|}. A point keeps its mass.
+#'
+#' @section Derivation:
+#' 1. Sort the two limiting images. Only `negate` reverses the order.
+#'    Equality of masses in corresponding small intervals gives
+#'    `jac` \eqn{=1/|g'(x)|}. Identity and negation have unit Jacobian.
+#' 2. Exponentiation gives \eqn{J=1/y} and logarithm gives \eqn{J=x}.
+#'    For square root \eqn{x=y^2} gives \eqn{J=2y} in the interior.
+#'    For `tanh` (`z_to_r`) use \eqn{J=1/(1-y^2)} and for `atanh`
+#'    (`r_to_z`) use \eqn{J=1-x^2}.
+#' 3. For `inv_logit` (`plogis`), \eqn{y=1/(1+e^{-x})} gives
+#'    \eqn{J=1/[y(1-y)]}. For `logit` (`qlogis`) use \eqn{J=x(1-x)}.
+#' 4. For `d_to_r`, solving for the inverse with the sign preserved gives
+#'    \deqn{r=d/\sqrt{d^2+4},\quad d=2r/\sqrt{1-r^2},\quad |dd/dr|=2/(1-r^2)^{3/2}=(d^2+4)^{3/2}/4.}
+#'    `r_to_d` takes the reciprocal derivative. These are display conventions.
+#' 5. For `d_to_logor`, \eqn{y=cx} with `c_or` \eqn{c=\pi/\sqrt3}
+#'    gives \eqn{J=1/c}. `logor_to_d` uses \eqn{J=c}.
+#'    `d_to_or` exponentiates that log odds ratio, so \eqn{J=1/(cy)}.
+#'
+#' @section What must not change:
+#' Apply the absolute inverse derivative once. A limiting support image
+#' does not make the transformation defined at an atom on an open boundary.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-plotting-core.R`, `maths/checks/scalar-laws.wl`, `tests/testthat/test-maths-t1.R`
+#'
+#' @param support Source endpoints.
+#' @param transform Monotone display map.
+#' @return Ordered bounds and the direction of the map.
+#' @name bt_transform_support
+#' @noRd
+NULL
+
 #' @rdname bt_plot_core
 #' @order 2
 bt_transform_support <- function(support, transform = "identity") {
@@ -363,6 +411,7 @@ bt_transform_support <- function(support, transform = "identity") {
 }
 
 # Forward monotone transform and |dx/dy| = 1 / |g'(x)| for analytic density Jacobian
+# See `bt_transform_support()` for the model and derivation.
 .bt_transform_eval <- function(x, transform = "identity") {
   if (is.null(transform) || identical(tolower(as.character(transform)[1L]), "identity")) {
     return(list(y = as.numeric(x), jac = rep(1, length(x)), name = "identity"))
@@ -415,6 +464,7 @@ bt_transform_support <- function(support, transform = "identity") {
 }
 
 # Inverse monotone transform x = g^{-1}(y) and |dx/dy| for target-scale density evaluation
+# See `bt_transform_support()` for the model and derivation.
 .bt_transform_inv <- function(y, transform = "identity") {
   if (is.null(transform) || identical(tolower(as.character(transform)[1L]), "identity")) {
     return(list(x = as.numeric(y), jac = rep(1, length(y)), name = "identity"))
@@ -594,6 +644,38 @@ bt_transform_support <- function(support, transform = "identity") {
 }
 
 # Estimate quantiles directly from an evaluated density curve via trapezoidal CDF
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Approximate quartiles of a displayed curve
+#'
+#' Locates the central part of a trace for `bt_resolve_ycap()`.
+#'
+#' @section Model and estimand of a quantile from grid ordinates:
+#' The target is a quantile of the normalized displayed curve.
+#' The interpolation convention between knots is Not stated.
+#'
+#' @section Derivation:
+#' 1. Sort the finite nonnegative ordinates. Each straight segment gives
+#'    `area` \eqn{A_i=(x_{i+1}-x_i)(y_i+y_{i+1})/2}.
+#' 2. Divide cumulative areas by `total`. In the first crossing interval
+#'    interpolate the tabulated CDF linearly between `c0` and `c1`,
+#'    giving \eqn{x_i+(x_{i+1}-x_i)(p-c_0)/(c_1-c_0)}.
+#'
+#' @section What must not change:
+#' This approximation assumes uniform mass within each interval.
+#' It depends on grid resolution and the displayed domain.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+#'
+#' @param df Curve coordinates.
+#' @param probs Requested levels.
+#' @return Approximate quantiles or `NULL`.
+#' @noRd
 .bt_curve_quantiles <- function(df, probs) {
   if (is.null(df) || !nrow(df) || !"x" %in% names(df) || !"y" %in% names(df)) return(NULL)
   ok <- is.finite(df$x) & is.finite(df$y) & df$y >= 0
@@ -620,6 +702,7 @@ bt_transform_support <- function(support, transform = "identity") {
   }, numeric(1))
 }
 
+# See `bt_distribution_range()` for the model and derivation.
 .bt_weighted_quantiles <- function(x, probs, weights = NULL) {
   if (!length(x)) return(rep(NA_real_, length(probs)))
   if (is.null(weights)) {
@@ -641,6 +724,7 @@ bt_transform_support <- function(support, transform = "identity") {
   }, numeric(1))
 }
 
+# See `bt_distribution_range()` for the model and derivation.
 .bt_half_iqr_window <- function(q5, support = c(-Inf, Inf), tail_iqr = 4) {
   # q5 = c(q_lo, q25, q50, q75, q_hi); outer quantiles may be nonfinite when
   # transformed extreme tails overflow while central quartiles remain finite.
@@ -682,6 +766,56 @@ bt_transform_support <- function(support, transform = "identity") {
   }
   c(lo, hi)
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Quantiles for a display window
+#'
+#' Provides central windows to `bt_law_range()` and posterior plots.
+#'
+#' @section Model and estimand of central coverage before tail capping:
+#' For coverage \eqn{c} let \eqn{\alpha=(1-c)/2}. Compute the continuous
+#' quantiles at \eqn{\alpha,1/4,1/2,3/4,1-\alpha}. Include the declared
+#' atoms separately. The choice of sample quantile interpolation is Not stated.
+#'
+#' @section Derivation:
+#' 1. `q_fn` supplies the five values directly. Otherwise exclude `atom_mask`
+#'    rows. With weights, sort the remaining positive-weight values and
+#'    take the first reaching \eqn{\sum_{i\le j}w_i/\sum_i w_i\ge p}.
+#'    Without weights interpolate adjacent order statistics at
+#'    \eqn{1+(n-1)p} (type 7).
+#' 2. With `q5` quartiles \eqn{l,m,u} and `tail_iqr` \eqn{t}, intersect
+#'    the outer quantile interval and support with
+#'    \deqn{[m-t(m-l),\ m+t(u-m)].}
+#'    Omit a one-sided cap for a zero half-width. A gap to a finite
+#'    endpoint within two percent of the expanded span closes to it.
+#' 3. Enclose the continuous window and all atoms, padding a degenerate
+#'    range when needed. `bt_law_range()` encloses component windows
+#'    separately for mixtures and uses `factor_law` for a Student term.
+#'
+#' @section What must not change:
+#' Capping changes visible coverage. Mixture windows retain even rare
+#' components. No repeated sample value can declare an atom.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+#'
+#' @param q_fn Optional quantile function.
+#' @param draws Optional empirical values.
+#' @param weights Row weights.
+#' @param atoms Known point locations.
+#' @param support Bounds.
+#' @param coverage Central probability.
+#' @param tail_iqr Half-IQR multiplier.
+#' @param atom_mask Declared point rows.
+#' @return Window, quantiles and atom locations.
+#' @name bt_distribution_range
+#' @noRd
+NULL
 
 #' @rdname bt_plot_core
 #' @order 3
@@ -761,6 +895,7 @@ bt_distribution_range <- function(q_fn = NULL, draws = NULL, weights = NULL,
   )
 }
 
+# See `bt_distribution_range()` for the model and derivation.
 #' @rdname bt_plot_core
 #' @order 4
 bt_law_range <- function(law, coverage = 0.999, tail_iqr = 4) {
@@ -803,6 +938,42 @@ bt_law_range <- function(law, coverage = 0.999, tail_iqr = 4) {
 
 # Exact piecewise-linear excess width and excess area above height h on a
 # single sorted polyline (splitting cleanly at NA breaks).
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Area hidden above a display cap
+#'
+#' Checks the width and mass limits for finite peaks in `bt_resolve_ycap()`.
+#'
+#' @section Model and estimand of the excess of a piecewise linear curve:
+#' For displayed ordinate \eqn{f} and candidate height \eqn{h}, measure
+#' \deqn{W=\int 1[f(x)>h]\,dx,\qquad A=\int\max(f(x)-h,0)\,dx.}
+#'
+#' @section Derivation:
+#' 1. On a segment of width `dx`, let `e1` and `e2` be endpoint excesses.
+#'    Skip breaks and wholly nonpositive segments. A full segment above
+#'    the cap contributes `dx` and \eqn{\Delta x(e_1+e_2)/2}.
+#' 2. For a crossing, solving \eqn{(1-t)e_1+te_2=0} gives
+#'    \eqn{t=e_1/(e_1-e_2)}. Take width `seg` equal to \eqn{t\Delta x}
+#'    or \eqn{(1-t)\Delta x} on the positive side and half that width
+#'    times the positive excess for the triangular area.
+#' 3. Sum within each group. The finite-peak rule tests each affected
+#'    group separately and reports the largest clipped area.
+#'
+#' @section What must not change:
+#' This is area of the plotted curve above the cap. A declared pole or a
+#' manual cap does not supply the same mass estimate.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+#'
+#' @param x,y Ordered grid and heights.
+#' @param h Cap height.
+#' @return Excess width and area.
+#' @noRd
 .bt_excess_metrics <- function(x, y, h) {
   n <- length(x)
   if (n < 2L) return(list(width = 0, area = 0))
@@ -835,6 +1006,7 @@ bt_law_range <- function(law, coverage = 0.999, tail_iqr = 4) {
   list(width = width, area = area)
 }
 
+# See `.bt_excess_metrics()` for the model and derivation.
 #' @rdname bt_plot_core
 #' @order 5
 bt_resolve_ycap <- function(curves, poles = NULL, max_width_frac = 0.02,
