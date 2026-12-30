@@ -33,6 +33,43 @@
   list(state = state, log_prior = lp, extra = discrete$extra)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Discrete prior mass of each visited model
+#'
+#' Groups posterior rows for `.bridge_product_estimate()`.
+#'
+#' @section Model and estimand of a model state:
+#' A state \eqn{m=(g,c,d)} specifies the sampled gates, active mixture
+#' choices and optional domain branch. For gate law \eqn{P_G}, independent
+#' component choices conditional on gates and independent branch law \eqn{P_D},
+#' \deqn{\pi_m=P_G(g)P_D(d)\prod_{j\in J(g)}P(C_j=c_j\mid g).}
+#' Here \eqn{J(g)} indexes the mixtures selected on either side of the gates.
+#'
+#' @section Derivation:
+#' 1. `.gate_log_mass()` supplies `log_prior_gate` at each distinct pattern,
+#'    using joint gate probabilities where declared.
+#' 2. Select the on or off component probability for `log_prior_mix`. Other
+#'    branches integrate to one. Add `log_prior_dom` to obtain `total_lp`.
+#' 3. Group identical triples by `keys` and retain one descriptor per triple.
+#'
+#' @section What must not change:
+#' Use the declared prior even for seldom visited states. Inactive component
+#' indices do not distinguish states. Keep sampled gate patterns before any
+#' collapse for reporting.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-product-space-bridge.R`
+#' * `tests/testthat/test-gate-prior.R`
+#'
+#' @param fit Fitted product model and aligned event and choice rows.
+#' @param discrete Domain states and their prior, if present.
+#' @return Row keys, distinct descriptors and the three discrete coordinate arrays.
+#' @noRd
 .bridge_discrete_partition <- function(fit, discrete) {
   model <- fit$model
   n <- nrow(fit$events)
@@ -102,6 +139,50 @@
 # Exact cardinality and optional enumeration of all declared discrete model
 # states (gates x scalar mixtures x domain states) up to max_states so exact
 # 0-D ensembles and completeness checks inspect the complete declared space.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Size and support of the declared state space
+#'
+#' Counts positive-prior states for the completeness check in `.bridge_product_estimate()`.
+#'
+#' @section Model and estimand of the number of states:
+#' With state law as in `.bridge_discrete_partition()`, let \eqn{K_j(g)}
+#' count positive component choices for coordinate \eqn{j} at gate pattern
+#' \eqn{g}, one for an ordinary law. For \eqn{D} domain levels the target is
+#' \deqn{N=D\sum_{g:P_G(g)>0}\prod_j K_j(g).}
+#'
+#' @section Derivation:
+#' 1. Multiply `exact_total` by ungated counts. For each gate form products
+#'    \eqn{a_i,b_i} of the on and off counts (`gate_on_mult`, `gate_off_mult`).
+#'    Independent gates contribute \eqn{a_i I(p_i>0)+b_i I(p_i<1)}.
+#' 2. For a joint table sum only positive cells. With unit multiplicities
+#'    `joint$size` counts patterns per cell. For individual configurations
+#'    `.gate_sums()` implements
+#'    \deqn{\prod_i b_i\exp\left[\sum_{i:g_i=1}\log(a_i/b_i)\right].}
+#'    A separate total gate multiplies each half by its own branch count.
+#'    For exchangeable cells with multiple choices the preliminary count
+#'    instead uses marginal support. It can count excluded patterns.
+#' 3. Within `max_states` expand gates, filter by the joint mass, then
+#'    expand active components and domain levels. Return the actual length.
+#'    Above budget only the preliminary count is available.
+#'
+#' @section What must not change:
+#' The count for a constrained law must exclude forbidden patterns. Training
+#' frequencies cannot establish how many patterns the prior admits.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-gate-prior.R`
+#' * `tests/testthat/test-product-space-bridge.R`
+#'
+#' @param fit Fitted model with gate and mixture declarations.
+#' @param discrete Optional domain specification.
+#' @param max_states Enumeration limit.
+#' @return The count and, within budget, the named state descriptors.
+#' @noRd
 .bridge_declared_states <- function(fit, discrete, max_states = 256L) {
   model <- fit$model
   gate_names <- names(model$gates)
@@ -239,6 +320,7 @@
 
 # O(P) structural check whether every declared state in the model is 0-D (pure
 # point coordinates only, no continuous parameters or structured units).
+# See `.bridge_product_estimate()` for the model and derivation.
 .bridge_is_all_point_model <- function(fit, integrated_auxiliary, extra, discrete) {
   model <- fit$model
   if (length(model$structured$units)) return(FALSE)
@@ -260,6 +342,7 @@
 
 # Inspect a declared state descriptor (possibly unvisited) and return its
 # continuous dimension and binding for exact 0-D evaluation.
+# See `.bridge_state_binding()` for the model and derivation.
 .bridge_inspect_declared_state <- function(fit, desc, physical, chains_raw,
                                            integrated_auxiliary, extra_all, discrete) {
   model <- fit$model
@@ -281,6 +364,53 @@
 
 # Check discrete-state exploration across chains (all declared levels + marginal
 # and joint occupancy Rhat/ESS + per-axis transitions).
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Exploration of discrete posterior states
+#'
+#' Checks the held-out chains for `.bridge_product_estimate()`.
+#'
+#' @section Model and estimand of state occupancy and mixing:
+#' For posterior states \eqn{M_t} and a level or joint state event \eqn{E},
+#' the occupancy is \eqn{P(M_t\in E\mid y)=E[I(M_t\in E)\mid y]}.
+#' The target calibration of the mixing thresholds is Not stated.
+#'
+#' @section Derivation:
+#' 1. Check visited levels on all draws. On held-out rows count changes
+#'    between successive keys within each chain. Flag a varying axis with
+#'    no within-chain changes. Inspect gate-on indicators, individual component
+#'    codes, domain levels and full keys for varying states.
+#' 2. For multiple chains compute indicator means \eqn{u_j}. Flag a zero
+#'    against any mean at least 0.10. Skip the remaining checks for pooled
+#'    occupancy outside \eqn{[0.01,0.99]} with range below 0.05.
+#' 3. For equal chain length \eqn{n}, let \eqn{W} average the within-chain
+#'    sample variances and \eqn{B=n\,\mathrm{var}(u_j)}. Compare estimated
+#'    marginal and within-chain variances and match the mean error to iid draws.
+#'    \deqn{\widehat R=\sqrt{[(n-1)W+B]/(nW)},\qquad \mathrm{ESS}=\mathrm{var}(I)/\mathrm{MCSE}(\bar I)^2.}
+#'    Use `bt_mean_mcse()` on the full indicator timeline. Zero within
+#'    variance gives infinity if means differ, one otherwise. Ignore
+#'    unavailable or zero errors in the minimum.
+#' 4. Require no disagreement or stuck axis, at least one transition if
+#'    multiple keys occur, `max_rhat` at most 1.15 and `min_ess` at least 10.
+#'    The maximum starts at one. An empty minimum passes and is reported as missing.
+#'
+#' @section What must not change:
+#' Marginal checks remain necessary when joint keys are rare. The occupancy
+#' ratio here differs from the corrected diagnostic in `bt_chain_stats()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-astra-final-fixes.R`
+#' * `tests/testthat/test-product-space-bridge.R`
+#'
+#' @param part Row partition.
+#' @param split Held-out indices and chain labels.
+#' @param fit,discrete Model and domain declarations.
+#' @return Unvisited axes, transitions, worst occupancy diagnostics and mixing flag.
+#' @noRd
 .bridge_discrete_diagnostics <- function(part, split, fit, discrete) {
   model <- fit$model
   gate_names <- names(model$gates)
@@ -406,6 +536,52 @@
   )
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Integration measure within one state
+#'
+#' Selects the free coordinates used by `.bridge_log_target()` and the proposal.
+#'
+#' @section Model and estimand of conditional state evidence:
+#' Given state \eqn{m}, let \eqn{x} contain its independent continuous
+#' sources, \eqn{a_m} its point values and \eqn{h_m} the map to physical coefficients.
+#' The conditional marginal likelihood is
+#' \deqn{Z_m=\int L_m(y\mid h_m(x,a_m))\prod_j\pi_{jm}(x_j)\,dx.}
+#' The likelihood includes the normalized integral over any removed auxiliaries.
+#'
+#' @section Derivation:
+#' 1. Resolve each gate and mixture component before choosing its law. Bind
+#'    non-aliased sources and retained auxiliaries to `block`. Append the
+#'    domain coordinates and use the active structured units to recover
+#'    independent primitives.
+#' 2. Integrating a point law evaluates the integrand at its location.
+#'    Move those columns into `constants`. Restore monitored beta logits
+#'    from `chains_raw` and give them real bounds. Their densities include
+#'    the logistic Jacobian in `.bridge_log_target()`.
+#' 3. Batch matching scalar laws in `groups` without changing the product.
+#'    `.bridge_inspect_declared_state()` can bind empty rows to identify
+#'    point states. An active structured unit gives a positive dimension
+#'    flag there, without constructing its binding.
+#'
+#' @section What must not change:
+#' Fixing a gate does not imply a point null. A continuous null still
+#' needs its own density. Keep the discrete mass outside \eqn{Z_m}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-product-space-bridge.R`
+#' * `tests/testthat/test-structured-bridge.R`
+#'
+#' @param fit,desc Fitted model and state descriptor.
+#' @param rows Selected row indices.
+#' @param physical,chains_raw Physical and monitored draw matrices.
+#' @param integrated_auxiliary IDs marginalized by the callback.
+#' @param extra_all,discrete Additional coordinates and optional domain specification.
+#' @return State coordinates, laws, bounds, reconstruction rules and log state mass.
+#' @noRd
 .bridge_state_binding <- function(fit, desc, rows, physical, chains_raw,
                                   integrated_auxiliary, extra_all, discrete) {
   model <- fit$model
@@ -561,6 +737,68 @@
        ids = names(laws), aliases = model$aliases, log_prior = desc$log_prior)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Marginal likelihood over a union of model states
+#'
+#' Fits a mixture proposal for `bt_bridge()` or sums an entirely discrete model.
+#'
+#' @section Model and estimand of product-space evidence:
+#' Let \eqn{\pi_m} be the mass from `.bridge_discrete_partition()` and
+#' \eqn{f_m(x)=L_m(y\mid x)\pi(x\mid m)} the joint density within state
+#' \eqn{m} on its active coordinates. Integrate with counting measure over
+#' states and the appropriate volume measure within each state.
+#' \deqn{Z=\sum_m\pi_m Z_m,\qquad Z_m=\int f_m(x)\,dx,\qquad p(m,x\mid y)=\pi_m f_m(x)/Z.}
+#'
+#' @section Derivation:
+#' 1. If all enumerated states are points, \eqn{Z_m} is the likelihood at
+#'    the bound constants. For `log_terms` \eqn{t_m=\log\pi_m+\log Z_m} and
+#'    \eqn{a=\max_m t_m}, return \eqn{a+\log\sum_m e^{t_m-a}}, even for
+#'    states absent from the sample.
+#' 2. Otherwise fit `.bridge_space()` by training state. Keep points and
+#'    successful continuous fits with at least \eqn{\max(d_m+2,4)} rows
+#'    in dimension \eqn{d_m}. For this set \eqn{S} use training counts
+#'    \eqn{n_m} to form `r_vec` and proposal
+#'    \deqn{r_m=n_m/\sum_{k\in S}n_k,\qquad q(m,w)=r_m\phi_{d_m}(w),\quad m\in S.}
+#' 3. In both samples add \eqn{\log\pi_m-\log r_m} to `.bridge_scores()`.
+#'    In zero dimensions use \eqn{\log Z_m} for the within-state score.
+#'    Outside \eqn{S}, \eqn{q=0}. Keep those held-out rows with
+#'    `post_covered` false. The common integral in `solve_bridge_core()`
+#'    then cancels on the overlap while the posterior still normalizes by
+#'    the full \eqn{Z}.
+#' 4. Draw as many proposals as held-out rows per repetition. Reuse the
+#'    posterior scores and take the median log estimate `est_med`.
+#' 5. Audit states never visited in either split. Within the enumeration
+#'    limit (4096 for recognized point models, 256 otherwise), sum their
+#'    masses using point likelihoods or available exact conditional evidences.
+#'    Require \eqn{\sum_{m\ \mathrm{unvisited}}\pi_m Z_m < 10^{-6}\exp(\mathrm{est\_med})}.
+#'    Unresolved bindings fail. Above budget require a finite declared
+#'    count matching the visited count. Also require adequate mixing from
+#'    `.bridge_discrete_diagnostics()`.
+#'
+#' @section What must not change:
+#' The audit can veto use. Its evidence terms are never added to the sampled
+#' estimate. Training coverage, visitation and prior support are distinct.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-product-space-bridge.R`
+#' * `tests/testthat/test-gate-prior.R`
+#' * `tests/testthat/test-astra-final-fixes.R`
+#' * `tests/testthat/test-maths-t7.R`
+#'
+#' @param fit Fitted posterior source.
+#' @param log_likelihood,arguments Joint log likelihood and extra arguments.
+#' @param method,repetitions,maxiter Proposal method, repetition count and root budget.
+#' @param cores,silent,seed Evaluation workers, progress control and proposal seed.
+#' @param extra,integrated_auxiliary Added coordinates and IDs already marginalized.
+#' @param discrete Optional domain branch information.
+#' @param state_log_evidence Optional exact log evidence conditional on an unvisited state.
+#' @return Log evidence, bridge record if sampled, state counts and adequacy checks.
+#' @noRd
 .bridge_product_estimate <- function(fit, log_likelihood, arguments, method, repetitions,
                                      maxiter, cores, silent, seed, extra,
                                      integrated_auxiliary, discrete,

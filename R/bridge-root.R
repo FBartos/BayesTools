@@ -3,6 +3,7 @@
 # balances mean logistic(ell_q - b) against mean logistic(b - ell_p),
 # where b is the log normalizing constant. The log ratio of these
 # means decreases monotonically. Its derivative never requires exp(b).
+# See `solve_bridge_core()` for the model and derivation.
 .bridge_balance <- function(x) {
   log_weight <- stats::plogis(x, log.p = TRUE)
   peak <- max(log_weight)
@@ -13,6 +14,7 @@
        slope = sum(w * stats::plogis(-x)) / sum(w))
 }
 
+# See `solve_bridge_core()` for the model and derivation.
 .bridge_uncertainty <- function(posterior, proposal, chain, slope) {
   n <- length(posterior)
   if (n < 2L || !is.finite(slope) || slope <= 0) {
@@ -24,6 +26,45 @@
   list(error = sqrt(first + second) / slope, posterior_ess = ess)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Report a bridge root and its relative error
+#'
+#' Passes held-out and proposal scores to `solve_bridge_core()` for one repetition.
+#'
+#' @section Model and estimand of relative evidence error:
+#' For a model with marginal likelihood \eqn{Z=\int p(y\mid x)\pi(x)\,dx},
+#' the normal bridge reports \eqn{\mathrm{SD}(\widehat Z)/Z} to first order,
+#' conditional on the trained proposal.
+#'
+#' @section Derivation:
+#' 1. The native solver returns `mcse_logml` for \eqn{\log\widehat Z}.
+#'    Since \eqn{d\log Z/dZ=1/Z}, use this error as `cv` and multiply
+#'    by 100 for `percentage`. Warp-III exposes only the log error of these three.
+#' 2. `.bridge_balance()` expresses one logistic mean, normalized scores,
+#'    mean transition and log slope in R. `.bridge_uncertainty()` combines
+#'    the two normalized score variances as in `solve_bridge_core()` for
+#'    samples of at least two rows each.
+#'
+#' @section What must not change:
+#' A missing overlap gives no estimate. A failed sampling check can leave a
+#' converged root that comparisons must reject.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-bridge-native.R`
+#' * `tests/testthat/test-maths-t7.R`
+#'
+#' @param posterior,proposal Log density ratios on the two samples.
+#' @param chain Chain of each posterior row.
+#' @param method Normal or Warp-III.
+#' @param maxiter Solver update budget.
+#' @param post_covered Optional posterior proposal-support mask.
+#' @return One estimate and its diagnostics, with `coverage_rate` the fraction covered.
+#' @noRd
 .bridge_solve <- function(posterior, proposal, chain, method, maxiter, post_covered = NULL) {
   n_post <- length(posterior)
   n_prop <- length(proposal)
