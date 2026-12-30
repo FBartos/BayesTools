@@ -11,7 +11,7 @@ bt_hypothesis_source <- function(contrast, prior, draws, point, chain, labels = 
 # A point of the prior can miss a decimal bound by rounding: 0.1^2 is not
 # exactly 0.01. Such a point is on the bound.
 bt_on_bounds <- function(points, bounds) {
-  for (at in bounds[is.finite(bounds)]) points[abs(points - at) <= 1e-12 * pmax(abs(points), abs(at))] <- at
+  for (at in bounds[is.finite(bounds)]) points[is.finite(points) & abs(points - at) <= 1e-12 * pmax(abs(points), abs(at))] <- at
   points
 }
 
@@ -99,6 +99,9 @@ bt_on_bounds <- function(points, bounds) {
     }
   }
   boundaries <- sort(unique(unlist(lapply(ref_ranges, function(rr) rr[is.finite(rr)]))))
+  # Thresholds that differ by rounding are one.
+  boundaries <- unique(bt_on_bounds(boundaries, rev(boundaries)))
+  ref_ranges <- lapply(ref_ranges, bt_on_bounds, bounds = boundaries)
   prior <- source$prior(ref$target, boundaries, lapply(parts, `[[`, "target"))
   mass_cont <- prior$continuous
   cells <- seq_along(mass_cont)
@@ -213,7 +216,7 @@ bt_on_bounds <- function(points, bounds) {
   decl_dir <- NULL
   if (!is.null(target$declared_base) && length(target$declared_base)) {
     decl <- target$declared_base[order(names(target$declared_base))]
-    base_piv <- unname(decl[which.max(abs(decl))])
+    base_piv <- unname(sign(decl[1L]) * max(abs(decl)))
     decl_dir <- decl / base_piv
     decl_pivot <- target$declared_scale * base_piv
   }
@@ -235,6 +238,10 @@ bt_on_bounds <- function(points, bounds) {
     if (!is.null(result$indicator)) {
       # A point of positive prior probability is compared by its probability.
       .check_draws(result$indicator, result$event)
+      p <- result[["p"]]
+      if (!is.numeric(p) || length(p) != 1L || is.na(p) || p < 0 || p > 1 || !all(result$indicator %in% 0:1)) {
+        .hypothesis_unavailable("The point needs its prior probability and the draws at its value.")
+      }
       piece$chain <- source$chain
       piece <- c(piece, result[c("indicator", "p")], list(p_comp = 1 - result$p, q = mean(result$indicator), method = "region"))
       piece$prior_draws <- result$draws

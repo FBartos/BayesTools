@@ -177,9 +177,9 @@ the explained variance and whether the draw has \code{included} them, the
 blocks in the random variance of a term.
 
 \code{bt_r2_law()} returns a function of thresholds with the value of
-\code{\link{bt_r2_probability}()}. Its attribute \code{breaks} contains the points
-where the density can have a jump or a pole, and \code{draws} the number of
-simulated shares, if any. Coefficients and SDs are in units of
+\code{\link{bt_r2_probability}()}, and the number of \code{draws} if it depends on
+simulated shares. Its attribute \code{breaks} contains the points
+where the density can have a jump or a pole. Coefficients and SDs are in units of
 the residual SD.
 
 Invalid declarations raise a \code{BayesTools_r2_error}, and valid ones without

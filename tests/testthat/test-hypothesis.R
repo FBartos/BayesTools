@@ -92,6 +92,9 @@ test_that("a point and its negation need support only where they are compared", 
     expect_error(bt_hypothesis(statement, source(hit)), "support", class = "BayesTools_hypothesis_unavailable")
   }
   expect_equal(bt_hypothesis("x != 0 vs unconstrained", source(FALSE))$tests[[1L]]$log_bf, log(2))
+  incomplete <- source(FALSE)
+  incomplete$point <- function(target, at, label) list(indicator = rep(FALSE, 20000L), event = rep(TRUE, 20000L), groups = "x")
+  expect_error(bt_hypothesis("x != 0", incomplete), "prior probability", class = "BayesTools_hypothesis_unavailable")
   expect_identical(bt_hypothesis("x != 0 vs x = 0", source(FALSE, TRUE))$tests[[1L]]$log_bf, Inf)
 })
 
@@ -152,9 +155,15 @@ test_that("unclear, overlapping and unsupported statements fail", {
 })
 
 test_that("a point that misses a decimal bound by rounding is on it", {
-  expect_identical(bt_on_bounds(c(.1^2, .3, .01 + 1e-9), c(-Inf, .01)), c(.01, .3, .01 + 1e-9))
+  expect_identical(bt_on_bounds(c(.1^2, .3, .01 + 1e-9, Inf), c(-Inf, .01)), c(.01, .3, .01 + 1e-9, Inf))
   expect_equal(bt_partition_cells(c(.2, .5), c(.7, .5), c(.1, 0)), c(.2, .1, .2, 0, .5))
   expect_error(bt_partition_cells(c(.1, .6), c(.9, .4), 0), "at each threshold")
+  point <- function(x, ...) bt_law_probability(prior("point", list(x)), ...)$atom
+  expect_identical(c(point(.1^2, .01), point(.1, 0, scale = 3, offset = -.3), point(1e-14, 0)), c(1, 1, 0))
+  # One threshold in two notations
+  source <- hypothesis_source(prior_atom = .5)
+  log_bf <- function(statement) bt_hypothesis(statement, source)$tests[[1L]]$log_bf
+  expect_equal(log_bf("-1 < x < .3 | x > (.1 + .2)"), log_bf("-1 < x < .3 | x > .3"))
 })
 
 test_that("a stalled chain is visible in the error of posterior odds", {

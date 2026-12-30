@@ -108,8 +108,10 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   }
   if (context$point || scale == 0) {
     value <- if (scale == 0) offset else offset + scale * law$lower
-    # A point that misses a threshold by rounding is on it, as in bt_on_bounds().
-    on <- value == at | is.finite(at) & abs(value - at) <= 1e-12 * pmax(abs(value), abs(at))
+    # A point that misses a threshold by the rounding of its terms is on it, as
+    # in bt_on_bounds().
+    size <- pmax(abs(offset), abs(value), abs(at))
+    on <- value == at | is.finite(size) & abs(value - at) <= 1e-12 * size
     return(list(density = numeric(length(at)), below = as.numeric(value < at & !on),
                 above = as.numeric(value > at & !on), atom = as.numeric(on)))
   }

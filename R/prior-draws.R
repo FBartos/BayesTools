@@ -176,6 +176,7 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   still <- unique(scale * typical[still & typical[, 1L] > 0, 1L])
   multiple <- multiple[multiple > 0]
   n <- sum(rows)
+  varies <- length(unique(c(multiple, if (n > length(multiple)) 0))) > 1L
   # The density at zero is an average of inverse multiples. Where that of the
   # coordinate is zero or infinite, it depends on the smallest shares.
   resolved <- constant || (tiny == 0 && is.finite(bt_log_density(law, 0)) && all(power <= .51))
@@ -187,7 +188,7 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
       c(density, sum(out$below) / n + (zero + tiny) * (x > 0), sum(out$above) / n + zero * (x < 0) + tiny * (x <= 0), zero * (x == 0),
         if (is.na(density)) NA_real_ else stats::sd(c(height, numeric(n - length(multiple)))) / sqrt(n))
     }, numeric(5))
-    list(density = parts[1L, ], below = parts[2L, ], above = parts[3L, ], atom = parts[4L, ], error = parts[5L, ])
-  }, breaks = unique(c(0, outer(still, Filter(is.finite, c(law$lower, law$upper))))),
-  draws = if (length(unique(c(multiple, if (n > length(multiple)) 0))) > 1L) n)
+    c(list(density = parts[1L, ], below = parts[2L, ], above = parts[3L, ], atom = parts[4L, ], error = parts[5L, ]),
+      if (varies) list(draws = n))
+  }, breaks = unique(c(0, outer(still, Filter(is.finite, c(law$lower, law$upper))))))
 }

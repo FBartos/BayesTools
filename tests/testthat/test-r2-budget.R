@@ -111,6 +111,9 @@ test_that("a fixed total fixes the quantities of some configurations", {
   states <- rbind(TRUE, c(FALSE, rep(TRUE, 4)))
   colnames(states) <- case$budget$leaves$id
   expect_identical(unname(bt_r2_atoms(case$model, case$budget, states, 1L)), c(FALSE, TRUE))
+  # The intercept has a prior of its own.
+  weights <- stats::setNames(c(1, 1), case$design$ids[1:2])
+  expect_error(bt_r2_atoms(case$model, case$budget, states, quantity = "coefficient", weights = weights), "not in the budget", class = "BayesTools_r2_unavailable")
 })
 
 test_that("under redistribution every configuration has the prior of its own model", {
