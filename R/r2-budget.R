@@ -558,18 +558,12 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   realized <- quantity == "r2" && !budget$redistribute
   unit <- unique(table$unit[leaves])
   whole <- all(which(table$probability > 0) %in% leaves)
-  # The ends of the total are those of the whole. A share can be close to zero.
-  same <- whole && !length(shares) && (budget$redistribute || all(table$probability[leaves] == 1))
-  support <- c(if (same) law$lower else 0, law$upper)
-  if (quantity != "r2") support <- scale * sqrt(support / (1 - support))
-  if (quantity == "coefficient") support <- c(-1, 1) * if (kernel == "exact") support[2L] else Inf
-  marked <- function(law) structure(law, support = support)
   # Units that are selected in full add their concentrations.
   several <- length(unit) > 1L && !whole
   if (several && !all(which(table$unit %in% unit & !table$empty) %in% leaves)) .r2_unavailable("Select one term or the whole budget.")
   if (whole && quantity == "r2" && budget$redistribute) {
     # The included leaves divide the whole, whatever their shares are.
-    return(marked(.atom_mixture(function(at) bt_law_probability(law, at), if (conditional) 1 else .r2_included(budget, joint, leaves))))
+    return(.atom_mixture(function(at) bt_law_probability(law, at), if (conditional) 1 else .r2_included(budget, joint, leaves)))
   }
   whole <- whole && length(unit) > 1L
   varies <- realized || budget$redistribute
@@ -588,18 +582,18 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     if (sum(keep) < 2L) .r2_unavailable("No prior draws satisfy the conditioning event.")
     mass <- if (conditional) 1 else .r2_included(budget, joint, leaves)
     if (quantity != "coefficient") {
-      return(marked(simulated(.atom_mixture(function(at) {
+      return(simulated(.atom_mixture(function(at) {
         bt_r2_average(law, at, share[keep], if (realized) retained[keep], quantity = quantity, scale = scale)
-      }, mass), sum(keep))))
+      }, mass), sum(keep)))
     }
-    return(marked(simulated(.atom_mixture(function(at) {
+    return(simulated(.atom_mixture(function(at) {
       out <- bt_r2_average(law, abs(at), share[keep], quantity = "sd", scale = scale)
       tail <- out$above / 2
       atom <- ifelse(at == 0, out$atom, out$atom / 2)
       density <- ifelse(at == 0 & dimension > 1L, NA, out$density / 2)
       list(density = density, below = ifelse(at > 0, 1 - tail - atom, tail), above = ifelse(at < 0, 1 - tail - atom, tail),
            atom = atom, error = out$error / 2)
-    }, mass), sum(keep))))
+    }, mass), sum(keep)))
   }
   alpha <- if (whole) 0 else sum(budget$alpha[unit])
   total <- signif(sum(budget$alpha), 12)
@@ -615,7 +609,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   mass <- if (whole) sum(open$probability[open$value > 0]) else if (length(gates)) bt_gate_inclusion(joint)[[gates[1L]]] else 1
   if (whole) open <- open[open$value > 0, ]
   if (!nrow(open)) .r2_unavailable("No prior component includes the budget.")
-  marked(.atom_mixture(function(at) {
+  .atom_mixture(function(at) {
     parts <- lapply(open$value, function(rest) {
       sum <- signif(alpha + rest, 12)
       bt_r2_probability(law, at, c(if (!whole) .share_law(alpha, signif(rest, 12)), shares), quantity = quantity, scale = scale,
@@ -625,7 +619,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     lapply(stats::setNames(nm = names(parts[[1L]])), function(field) {
       Reduce(`+`, Map(function(part, p) p * part[[field]], parts, open$probability)) / sum(open$probability)
     })
-  }, if (conditional) 1 else mass))
+  }, if (conditional) 1 else mass)
 }
 
 .r2_check_weights <- function(weights) {

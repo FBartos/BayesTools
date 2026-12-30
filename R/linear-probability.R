@@ -299,7 +299,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 # The same for the effects of the coefficients, which are multiples of their
 # coordinates. One parameter, such as a residual SD, may multiply some of them
 # and be a part of the contrast itself. A density that does not resolve, because
-# it can be infinite, is missing. 'support' has the ends of the continuous part.
+# it can be infinite, is missing.
 bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 10L, event = NULL) {
   if (!inherits(model, "bt_model")) .model_stop("Expected a compiled model.")
   if (!is.numeric(weights) || !.valid_ids(names(weights))) .ordinate_error("Supply weights named by coefficients.")
@@ -379,17 +379,7 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
     if (pole) total[1L] <- NA_real_
     total
   }, numeric(4L))
-  out <- list(density = out[1L, ], below = out[2L, ], above = out[3L, ], atom = out[4L, ])
-  # The bounds of every component at the bounds of the multiplier
-  states <- if (length(whole)) .linear_states(model, whole, conditional, event)
-  bounds <- lapply(1:2, function(row) if (length(whole)) .linear_limits(model, states, parts[row, names(states$weights)]) else matrix(0, 1L, 2L))
-  varies <- bounds[[1L]][, 1L] < bounds[[1L]][, 2L] | rowSums(abs(bounds[[2L]] + direct)) > 0
-  ends <- lapply(c(law$lower, law$upper), function(scale) {
-    ends <- bounds[[2L]][varies, , drop = FALSE] + direct
-    ends <- ifelse(ends == 0 | scale == 0, 0, ends * scale)
-    bounds[[1L]][varies, , drop = FALSE] + cbind(pmin(ends[, 1L], ends[, 2L]), pmax(ends[, 1L], ends[, 2L]))
-  })
-  structure(out, support = if (any(varies)) range(unlist(ends)))
+  list(density = out[1L, ], below = out[2L, ], above = out[3L, ], atom = out[4L, ])
 }
 
 # The average of a density and both tail probabilities over the prior of a

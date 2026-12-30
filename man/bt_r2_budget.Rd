@@ -178,8 +178,7 @@ blocks in the random variance of a term.
 
 \code{bt_r2_law()} returns a function of thresholds with the value of
 \code{\link{bt_r2_probability}()}, and the number of \code{draws} if it depends on
-simulated shares. Its attribute \code{support} contains the ends of
-the continuous part. Coefficients and SDs are in units of
+simulated shares. Coefficients and SDs are in units of
 the residual SD.
 
 Invalid declarations raise a \code{BayesTools_r2_error}, and valid ones without

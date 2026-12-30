@@ -7,17 +7,17 @@ draws at a point. \code{bt_density_ratio()} divides the posterior density by the
 prior density at a null value, the Savage-Dickey Bayes factor in favor of the null.}
 \usage{
 bt_draws_log_density(x, at, method = "KDE", bounds = c(-Inf, Inf))
-bt_density_ratio(x, at, prior, method = "KDE", bounds = c(-Inf, Inf), continuous = NULL)
+bt_density_ratio(x, at, prior, method = "KDE", continuous = NULL)
 }
 \arguments{
 \item{x}{Posterior draws of the tested quantity.}
 \item{at}{The point, or the null value.}
-\item{prior}{A prior from \code{\link{prior}}, or the density of the prior at the null
-value.}
+\item{prior}{A prior from \code{\link{prior}}, or a vectorized function that returns the
+prior density. It is zero outside of the support, where the kernel is reflected, and may
+be missing where it can be infinite.}
 \item{method}{\code{"KDE"} is a kernel density estimate. \code{"normal"} uses a
 Normal approximation of the posterior.}
-\item{bounds}{The ends of the support, at which the kernel is reflected. Those of a
-declared prior are known.}
+\item{bounds}{The ends of the support, at which the kernel is reflected.}
 \item{continuous}{\code{TRUE} for the draws of the continuous part of a law with
 atoms, such as the draws that include a coefficient. Only these draws are
 smoothed. \code{prior} is then the density of the continuous part, which
@@ -25,7 +25,7 @@ integrates to its probability.}
 }
 \details{The prior has its exact density at the null. Only the posterior is
 estimated, and a kernel density estimate is too low at a peak or a cusp of the
-posterior. Prefer a likelihood-based density, such as that of
+posterior and too high where the density is almost zero. Prefer a likelihood-based density, such as that of
 \code{\link{bt_ordinate}()}, wherever the model has one.}
 \value{A log density, or a density ratio.}
 \examples{

@@ -173,14 +173,13 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   zero <- mean(typical[, 1L] == 0)
   tiny <- mean(multiple == 0 & typical[, 1L] > 0)
   constant <- all(still)
-  still <- unique(scale * typical[still & typical[, 1L] > 0, 1L])
   multiple <- multiple[multiple > 0]
   n <- sum(rows)
   varies <- length(unique(c(multiple, if (n > length(multiple)) 0))) > 1L
   # The density at zero is an average of inverse multiples. Where that of the
   # coordinate is zero or infinite, it depends on the smallest shares.
   resolved <- constant || (tiny == 0 && is.finite(bt_log_density(law, 0)) && all(power <= .51))
-  structure(function(at) {
+  function(at) {
     parts <- vapply(at, function(x) {
       out <- if (length(multiple)) bt_law_probability(law, x / multiple) else list(density = 0, below = 0, above = 0)
       height <- out$density / multiple
@@ -190,5 +189,5 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
     }, numeric(5))
     c(list(density = parts[1L, ], below = parts[2L, ], above = parts[3L, ], atom = parts[4L, ], error = parts[5L, ]),
       if (varies) list(draws = n))
-  }, support = if (constant && length(still)) c(min(still) * law$lower, max(still) * law$upper) else c(0, Inf))
+  }
 }
