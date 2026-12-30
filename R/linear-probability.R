@@ -296,16 +296,12 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
   mass
 }
 
-# The same for the effects of the coefficients, which are multiples of their
-# coordinates. One parameter, such as a residual SD, may multiply some of them
-# and be a part of the contrast itself. A density that does not resolve, because
-# it can be infinite, is missing.
-bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 10L, event = NULL) {
+# The weights of coordinates for weights of the effects of coefficients. With a
+# multiplier that varies, 'parts' has those without and with it, and 'direct' the
+# weight of the multiplier itself.
+.effect_parts <- function(model, weights, conditional, event) {
   if (!inherits(model, "bt_model")) .model_stop("Expected a compiled model.")
   if (!is.numeric(weights) || !.valid_ids(names(weights))) .ordinate_error("Supply weights named by coefficients.")
-  if (!is.numeric(at) || !length(at) || any(!is.finite(at))) .ordinate_error("Expected finite thresholds.")
-  if (!.draw_integer(nodes, 4L)) .ordinate_error("Use at least four quadrature nodes per panel.")
-  constant <- function(gap) list(density = 0 * gap, below = as.numeric(gap > 0), above = as.numeric(gap < 0), atom = as.numeric(gap == 0))
   weights <- weights[weights != 0]
   modifiers <- model$modifiers[intersect(names(weights), names(model$modifiers))]
   scaled <- vapply(modifiers, is.character, NA)
@@ -321,11 +317,9 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
     if (law$distribution == "point") {
       weights[scaled] <- weights[scaled] * law$lower
       scaled <- character()
-      if (all(weights == 0)) return(constant(at))
     }
   }
-  if (!length(scaled)) return(bt_linear_density(model, weights, at, conditional, event))
-  # The contrast is a sum of a part without and a part with the multiplier.
+  if (!length(scaled)) return(list(weights = weights, conditional = conditional))
   own <- names(weights) %in% scaled
   parts <- rbind(ifelse(own, 0, weights), ifelse(own, weights, 0))
   dimnames(parts) <- list(NULL, names(weights))
@@ -337,7 +331,26 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
   # A value of the multiplier at which no coefficient cancels shows which
   # components are constant. They move with it and have its density.
   probe <- Find(function(scale) all(parts[1L, ] + scale * parts[2L, ] != 0), seq_len(ncol(parts) + 1L))
-  whole <- parts[1L, ] + probe * parts[2L, ]
+  list(weights = weights, conditional = conditional, source = source, law = law, parts = parts, direct = direct, probe = probe)
+}
+
+# The same for the effects of the coefficients, which are multiples of their
+# coordinates. One parameter, such as a residual SD, may multiply some of them
+# and be a part of the contrast itself. A density that does not resolve, because
+# it can be infinite, is missing.
+bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes = 10L, event = NULL) {
+  if (!is.numeric(at) || !length(at) || any(!is.finite(at))) .ordinate_error("Expected finite thresholds.")
+  if (!.draw_integer(nodes, 4L)) .ordinate_error("Use at least four quadrature nodes per panel.")
+  constant <- function(gap) list(density = 0 * gap, below = as.numeric(gap > 0), above = as.numeric(gap < 0), atom = as.numeric(gap == 0))
+  effect <- .effect_parts(model, weights, conditional, event)
+  weights <- effect$weights
+  if (all(weights == 0)) return(constant(at))
+  if (is.null(effect$source)) return(bt_linear_density(model, weights, at, conditional, event))
+  law <- effect$law
+  parts <- effect$parts
+  direct <- effect$direct
+  conditional <- effect$conditional
+  whole <- parts[1L, ] + effect$probe * parts[2L, ]
   used <- rowSums(parts != 0) > 0
   rows <- lapply(which(used), function(row) parts[row, parts[row, ] != 0])
   atoms <- if (!length(whole)) list(list(probability = 1, values = numeric())) else

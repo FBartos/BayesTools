@@ -7,17 +7,20 @@ draws at a point. \code{bt_density_ratio()} divides the posterior density by the
 prior density at a null value, the Savage-Dickey Bayes factor in favor of the null.}
 \usage{
 bt_draws_log_density(x, at, method = "KDE", bounds = c(-Inf, Inf))
-bt_density_ratio(x, at, prior, method = "KDE", continuous = NULL)
+bt_density_ratio(x, at, prior, method = "KDE", support = NULL, continuous = NULL)
 }
 \arguments{
 \item{x}{Posterior draws of the tested quantity.}
 \item{at}{The point, or the null value.}
 \item{prior}{A prior from \code{\link{prior}}, or a vectorized function that returns the
-prior density. It is zero outside of the support, where the kernel is reflected, and may
-be missing where it can be infinite.}
+prior density. The density may be missing where it can be infinite.}
 \item{method}{\code{"KDE"} is a kernel density estimate. \code{"normal"} uses a
-Normal approximation of the posterior.}
+Normal approximation of the posterior, which does not hold at a bound of the prior.}
 \item{bounds}{The ends of the support, at which the kernel is reflected.}
+\item{support}{The ends of the part of the prior that contains the null, such as those of
+\code{\link{bt_continuous_support}()}. The kernel is reflected there, and only the draws
+between them are smoothed. By default, they are those of the declared prior, or the
+nearest places where the density of the function becomes zero.}
 \item{continuous}{\code{TRUE} for the draws of the continuous part of a law with
 atoms, such as the draws that include a coefficient. Only these draws are
 smoothed. \code{prior} is then the density of the continuous part, which

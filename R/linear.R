@@ -37,9 +37,53 @@
   list(weights = weights, groups = groups, open = open, probability = probability)
 }
 
-bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL) {
-  parts <- .linear_states(model, weights, conditional, event)
-  ordered <- .structured_limits(model, parts)
+# The support of the continuous part of a contrast, or with 'at' the connected
+# part of it around a point. With 'effects', the weights are those of the
+# effects of the coefficients, as in bt_effect_probability().
+bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL, at = NULL, effects = FALSE) {
+  if (effects) {
+    effect <- .effect_parts(model, weights, conditional, event)
+    weights <- effect$weights
+    conditional <- effect$conditional
+  }
+  if (!effects || is.null(effect$source)) {
+    limits <- .linear_limits(model, .linear_states(model, weights, conditional, event))
+  } else {
+    # A sum with a multiple of the multiplier has its ends at those of the multiplier.
+    whole <- effect$parts[1L, ] + effect$probe * effect$parts[2L, ]
+    limits <- lapply(1:2, function(row) if (!length(whole)) matrix(0, 1L, 2L) else
+      .linear_limits(model, .linear_states(model, whole, conditional, event), effect$parts[row, ]))
+    slope <- limits[[2L]] + effect$direct
+    ends <- function(scale) limits[[1L]] + ifelse(slope == 0 | scale == 0, 0, scale * slope[, if (scale < 0) 2:1 else 1:2, drop = FALSE])
+    first <- ends(effect$law$lower)
+    last <- ends(effect$law$upper)
+    limits <- cbind(pmin(first[, 1L], last[, 1L], na.rm = TRUE), pmax(first[, 2L], last[, 2L], na.rm = TRUE))
+  }
+  .connected_support(limits, at)
+}
+
+# The union of intervals, which must be one interval, or the part of it around a point
+.connected_support <- function(limits, at = NULL) {
+  limits <- limits[limits[, 1L] < limits[, 2L], , drop = FALSE]
+  if (!nrow(limits)) .model_stop("There is no continuous component.")
+  limits <- limits[order(limits[, 1L]), , drop = FALSE]
+  part <- cumsum(c(TRUE, limits[-1L, 1L] > cummax(limits[, 2L])[-nrow(limits)]))
+  parts <- cbind(tapply(limits[, 1L], part, min), tapply(limits[, 2L], part, max))
+  if (is.null(at)) {
+    if (nrow(parts) > 1L) .model_stop("A single kernel cannot represent this disconnected continuous support.")
+    return(as.vector(parts))
+  }
+  on <- bt_on_bounds(at, parts)
+  parts <- parts[parts[, 1L] <= on & parts[, 2L] >= on, , drop = FALSE]
+  if (!nrow(parts)) .model_stop("The point is outside of the continuous support.")
+  as.vector(parts[1L, ])
+}
+
+# The ends of every component of a contrast. Other weights of the same
+# coefficients give the ends of a part of it.
+.linear_limits <- function(model, parts, weights = parts$weights) {
+  weights <- weights[names(parts$weights)]
+  ordered <- .structured_limits(model, replace(parts, "weights", list(weights[weights != 0])))
   # A point separated from a continuous component cannot extend its
   # support. Expand only active laws after applying the inclusion event.
   ids <- setdiff(names(parts$weights), ordered$ids)
@@ -53,23 +97,15 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
       bounds <- origin
       for (j in seq_along(ids)) {
         id <- ids[j]
+        if (weights[[id]] == 0) next
         law <- case$laws[[j]]
         support <- if (inherits(law,"structured_law")) model$structured$bounds[id,] else c(law$lower,law$upper)
-        bounds <- bounds + range(parts$weights[id] * support)
+        bounds <- bounds + range(weights[[id]] * support)
       }
       bounds
     }))
   })
-  limits <- do.call(rbind,intervals)
-  lower <- limits[,1L]
-  upper <- limits[,2L]
-  i <- which(lower < upper)
-  i <- i[order(lower[i])]
-  if (!length(i)) .model_stop("There is no continuous component.")
-  if (length(i) > 1L && any(lower[i][-1L] > cummax(upper[i])[-length(i)])) {
-    .model_stop("A single kernel cannot represent this disconnected continuous support.")
-  }
-  c(min(lower[i]), max(upper[i]))
+  do.call(rbind,intervals)
 }
 
 bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {

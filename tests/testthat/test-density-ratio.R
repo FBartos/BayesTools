@@ -23,13 +23,15 @@ test_that("a density ratio has the exact height of the prior", {
   expect_equal(bt_density_ratio(draws, 0, prior("laplace", list(0, 1))), 2 * exp(bw^2 / 2) * stats::pnorm(-bw), tolerance = 0.03)
 })
 
+bt_draws_height <- function(x, at) exp(bt_draws_log_density(x, at))
+
 test_that("draws at a bound of the prior keep their mass", {
 
   set.seed(5)
   draws <- abs(stats::rnorm(1e5, 0, 0.4))
   half  <- prior("normal", list(0, 1), list(0, Inf))
   expect_equal(bt_density_ratio(draws, 0, half), 2.5, tolerance = 0.03)
-  expect_equal(bt_density_ratio(draws, 0, function(x) 2 * stats::dnorm(x) * (x >= 0)), bt_density_ratio(draws, 0, half))
+  expect_equal(bt_density_ratio(draws, 0, function(x) 2 * stats::dnorm(x) * (x >= 0)), bt_density_ratio(draws, 0, half), tolerance = 1e-3)
   expect_equal(bt_density_ratio(draws, 0.05, half), exp(-0.05^2 / 2 * (1 / 0.16 - 1)) * 2.5, tolerance = 0.03)
   # Two bounds
   draws <- stats::runif(1e5)
@@ -39,6 +41,20 @@ test_that("draws at a bound of the prior keep their mass", {
   draws <- c(-1, 1) * (1 + stats::runif(1e5))
   for (at in c(-2, -1.9, -1, 1, 1.5, 2)) expect_equal(bt_density_ratio(draws, at, parts), 1, tolerance = 0.03)
   expect_error(bt_density_ratio(draws, 1, parts, "normal"), "bound", class = "bt_ordinate_error")
+  # A narrow gap, and parts that are narrow relative to their distance
+  gap <- bt_mixture(list(prior("uniform", list(-1, -.01), prior_weights = 3), prior("uniform", list(.01, 1))))
+  expect_equal(bt_density_ratio(bt_quantile(gap, stats::ppoints(4000)), .01, gap), 1, tolerance = 0.02)
+  far <- bt_mixture(list(prior("uniform", list(-10, -9)), prior("uniform", list(9, 10))))
+  expect_equal(bt_density_ratio(bt_quantile(far, stats::ppoints(4000)), 9, far), 1, tolerance = 0.02)
+  expect_warning(expect_error(bt_density_ratio(c(-9.5, -9.4, 9.5), 9.5, far), "No posterior draws", class = "bt_ordinate_error"), NA)
+  # A density that is too small for a double is no bound.
+  tiny <- prior("invmoment", list(mode = .1, df = 1, order = 3))
+  near <- seq(.03, .12, length.out = 1000)
+  expect_equal(bt_density_ratio(near, .075, tiny), bt_draws_height(near, .075) / exp(bt_log_density(tiny, .075)))
+  # A pole near the null keeps all draws.
+  pole <- prior("beta", list(.1, 1))
+  near <- bt_quantile(pole, stats::ppoints(4000))
+  expect_equal(bt_density_ratio(near, .01, function(x) bt_law_probability(pole, x)$density), bt_density_ratio(near, .01, pole), tolerance = 1e-3)
   # A zero or an unknown height at one point is no bound.
   hole <- function(x) ifelse(x == 0, 0, ifelse(x == .05, NA, stats::dnorm(x)))
   near <- stats::rnorm(1e4)
@@ -83,4 +99,24 @@ test_that("a null value far from the draws is reported", {
   expect_warning(bt_density_ratio(draws, max(draws) + 5 * stats::bw.nrd0(draws), wide), "Few posterior draws", class = "bt_ordinate_warning")
   # The logarithm is finite where the density is not representable.
   expect_true(is.finite(bt_draws_log_density(draws, -500)))
+})
+
+test_that("a budget law is zero outside of its support", {
+
+  total <- prior("uniform", list(.2, .5))
+  share <- prior("beta", list(1, 1))
+  half  <- prior("uniform", list(.2, .6))
+  for (shares in list(list(share), list(half), list(share, half), list(share, share, half))) {
+    top <- .5 * prod(vapply(shares, function(law) law$upper, 0))
+    out <- lapply(top * c(.5, 1.001, 1.5), function(at) bt_r2_probability(total, at, shares, "r2"))
+    expect_gt(out[[1L]]$density, 0)
+    for (one in out[-1L]) expect_equal(unlist(one[c("density", "below", "above")], use.names = FALSE), c(0, 1, 0))
+    # The search finds the end.
+    law   <- function(at) bt_r2_probability(total, at, shares, "r2")$density
+    ends  <- .density_interval(law, .9 * top, .15 * top)
+    expect_equal(ends, c(-Inf, top), tolerance = 1e-4)
+  }
+  # Effects in every direction have the bounds of the odds.
+  out <- bt_r2_probability(total, 3, list(share), quantity = "coefficient", dimension = 2)
+  expect_equal(c(out$density, out$below), c(0, 1))
 })

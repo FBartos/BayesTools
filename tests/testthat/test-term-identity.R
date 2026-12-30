@@ -55,4 +55,7 @@ test_that("linear support respects negative scales, atoms and separated slabs", 
   d <- model(interval(-.5, -.1))
   expect_error(bt_continuous_support(d, c(x = 1)), "disconnected")
   expect_equal(bt_continuous_support(d, c(x = 1), conditional = TRUE), c(.1,.4))
+  expect_equal(bt_continuous_support(d, c(x = 1), at = .1), c(.1,.4))
+  expect_equal(bt_continuous_support(d, c(x = 1), at = -.3), c(-.5,-.1))
+  expect_error(bt_continuous_support(d, c(x = 1), at = 0), "outside")
 })

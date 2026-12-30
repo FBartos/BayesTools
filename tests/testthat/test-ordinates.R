@@ -997,6 +997,20 @@ test_that("priors of effects average over the parameter that multiplies them", {
   expect_equal(bt_effect_probability(model, last, 1)$below, stats::pnorm(1, 0, 1.4))
   expect_error(bt_effect_probability(model, 1, 0), class = "bt_ordinate_error")
   expect_error(bt_effect_probability(1, slope, 0), "compiled model", class = "bt_error")
+  # The ends of a sum are those at the bounds of the multiplier.
+  laws[["sigma"]] <- prior("uniform", list(.5, 2))
+  laws[design$ids[1:2]] <- list(normal(1), unit(prior("uniform", list(.2, 1)), "sigma"))
+  bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws,
+                           stats::setNames(list(prior("point", list(0))), design$ids[2]))
+  ends <- function(weights, ...) bt_continuous_support(bounded, weights, at = weights[[1L]] / 2, effects = TRUE, ...)
+  expect_equal(ends(slope, conditional = TRUE), c(.1, 2))
+  expect_equal(ends(-slope, conditional = TRUE), c(-2, -.1))
+  expect_equal(ends(c(slope, sigma = 1), conditional = TRUE), c(.5, 4))
+  expect_equal(ends(stats::setNames(c(1, 1), design$ids[1:2])), c(-Inf, Inf))
+  laws[["sigma"]] <- prior("normal", list(0, 1), list(0, Inf))
+  bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws)
+  expect_equal(ends(stats::setNames(c(1, 1), design$ids[1:2])), c(-Inf, Inf))
+  expect_equal(ends(slope), c(0, Inf))
   # An unused coefficient has no influence.
   expect_equal(bt_effect_probability(model, c(slope, stats::setNames(0, design$ids[1])), .3), out)
 })
