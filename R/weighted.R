@@ -1,8 +1,7 @@
 # Model probabilities require one explicit status per candidate. Losing a
 # positive-weight model during fitting changes every other model's odds.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior model probabilities from log evidence
 #'
 #' Computes the model masses used to form a posterior ensemble.
@@ -32,10 +31,7 @@
 #' @param prior_weight Nonnegative prior masses.
 #' @param status Per-model evidence status.
 #' @return Posterior probabilities in input order, including structural zeros.
-#' @name bt_model_weights
 #' @noRd
-NULL
-
 bt_model_weights <- function(logml, prior_weight, status) {
   n <- length(logml)
   fields <- list(logml, prior_weight, status)
@@ -111,9 +107,8 @@ bt_model_weights <- function(logml, prior_weight, status) {
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Interpolated quantiles of unweighted draws
 #'
 #' Uses the matrix path of `.summarize_columns()` for vectors and matrices.
@@ -142,10 +137,7 @@ bt_model_weights <- function(logml, prior_weight, status) {
 #' @param draws Numeric or logical vector or matrix.
 #' @param probs Requested probabilities.
 #' @return Matrix with a row per quantity and column per probability.
-#' @name bt_quantiles
 #' @noRd
-NULL
-
 bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
   .check_probs(probs)
   if (is.null(dim(draws))) draws <- matrix(draws, ncol = 1L)
@@ -158,9 +150,8 @@ bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
 # 'tails' gives the order below which the moments of a column exist, for a
 # parameter whose posterior keeps the tail of its prior. The chains of such a
 # column are compared on the logarithmic scale.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior moments and quantiles by column
 #'
 #' Dispatches `.summarize_columns()` to matrix statistics or `weighted_summaries()`.
@@ -178,13 +169,16 @@ bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
 #' 2. A population uses the mean and SD under \eqn{F_D} and its generalized
 #'    inverse, even for equal weights. See `weighted_summaries()`.
 #' 3. For supplied moment threshold \eqn{\alpha}, suppress the mean when
-#'    \eqn{\alpha\le1} and SD when \eqn{\alpha\le2}. In the latter case
-#'    pass log values to `bt_chain_stats()` and suppress both mean errors.
-#'    Diagnostics use the original rows, including missing entries.
+#'    \eqn{\alpha\le1} and SD when \eqn{\alpha\le2}. In the latter case,
+#'    with chains supplied, `bt_chain_stats()` estimates ESS and
+#'    \eqn{\widehat R} for \eqn{\log X}. Both mean errors are suppressed.
+#'    All original rows must be finite and strictly positive for these
+#'    diagnostics, even with `na.rm`. Negative values also cause a warning.
 #'
 #' @section What must not change:
-#' A display sample does not recover the complete weighted law. Chain
-#' statistics require actual equal-weight chains in their original order.
+#' A display sample does not recover the complete weighted law. Diagnostics
+#' require equal-weight chains in their original order. The weight check
+#' also accepts resampled rows, whose order cannot support chain diagnostics.
 #'
 #' @section Decisions:
 #' None recorded
@@ -200,10 +194,7 @@ bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
 #' @param tails Named upper bounds on orders of existing moments.
 #' @param na.rm Whether to condition separately on defined values.
 #' @return Data frame of summaries and optional chain diagnostics.
-#' @name bt_summary
 #' @noRd
-NULL
-
 bt_summary <- function(draws, probs = c(.025, .5, .975), chain = NULL, tails = numeric(), na.rm = FALSE) {
   .check_probs(probs)
   if (!isTRUE(na.rm) && !isFALSE(na.rm)) .draw_error("Use TRUE or FALSE for na.rm.")
