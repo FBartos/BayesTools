@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9014
+# BayesTools 1.0.0.9015
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.

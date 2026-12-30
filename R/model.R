@@ -26,7 +26,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
                            scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL,
                            likelihood_body = NULL, auxiliary_charts = NULL, replay_data = NULL,
-                           reduced = NULL, gate_prior = NULL, budget = NULL) {
+                           reduced = NULL, gate_prior = NULL, improper = NULL, budget = NULL) {
   if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
       !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
     .model_stop("Supply one complete JAGS model block.")
@@ -52,6 +52,14 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     .model_stop("Each null law must name a fitted coordinate.")
   }
   lapply(c(priors[names(nulls)], nulls), .require_proper, "the prior of a term that can be excluded")
+  # The law of a parameter named by 'improper' states its improper prior up to
+  # a factor that depends on the data or on other parameters. The distribution
+  # given here replaces it in the program.
+  if (length(improper) && (!is.character(improper) || anyNA(improper) || !.valid_ids(names(improper)) ||
+      !all(names(improper) %in% setdiff(ids, c(names(nulls), names(aliases)))) ||
+      !all(vapply(priors[names(improper)], .law_improper, NA)))) {
+    .model_stop("Name each distribution in 'improper' by a parameter that has an improper prior and cannot be excluded.")
+  }
   keys <- unique(groups)
   if (is.null(design) && any(vapply(c(priors, nulls),inherits,logical(1),"structured_law"))) {
     .model_stop("Structured terms require a regression design.")
@@ -131,7 +139,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
                     sprintf("%s <- ilogit(%s)", nodes[j],base))
         } else {
           register(nodes[j],id,law)
-          code <- c(code, declare(law, nodes[j], id, j, "on"))
+          code <- c(code, if (id %in% names(improper)) paste(nodes[j], "~", improper[[id]]) else declare(law, nodes[j], id, j, "on"))
         }
       } else {
         on <- paste0("bton", j)
@@ -231,7 +239,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
-    component_scales = component_scales, aliases = aliases, reduced = reduced, sites = sites, gate_prior = gate_prior))
+    component_scales = component_scales, aliases = aliases, reduced = reduced, sites = sites, gate_prior = gate_prior, improper = improper))
 }
 
 bt_fit <- function(model, ..., samplers = NULL) {
