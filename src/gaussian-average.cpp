@@ -57,6 +57,16 @@ struct Cell {
   std::vector<int> active;
   V L, h, v[2];
   double score, sd[2], t[2];
+
+  // Solve L' x = rhs with this pattern's lower Cholesky factor.
+  V backsolve(V rhs) const {
+    int k = active.size();
+    for (int a = k - 1; a >= 0; a--) {
+      for (int b = a + 1; b < k; b++) rhs[a] -= L[b * k + a] * rhs[b];
+      rhs[a] /= L[a * k + a];
+    }
+    return rhs;
+  }
 };
 struct Pick {
   int cell, branch;
@@ -138,10 +148,9 @@ class GaussianAverage : public jags::Sampler {
     return d;
   }
   // Packed X' W X, negative X' W y, y' W y and log determinant.
-  V quadratic(const V& x, int on) {
+  V quadratic(const GaussianJointData& d) const {
     int off = D * (D + 1) / 2;
     V state(off + D + 2);
-    auto d = integrate(x, on, nullptr, Q);
     for (int i = 0; i < n; i++) {
       double w = d.precision[i], y = d.y[i];
       state[off + D] += w * y * y;
@@ -173,7 +182,8 @@ class GaussianAverage : public jags::Sampler {
   }
   // Gram matrix after integrating z. Cholesky once per gate pattern, two Schur complements.
   void cells(std::vector<Cell>& all, const V& x, int on, int vary, int fixed, const double* lambda) {
-    V state = quadratic(x, on);
+    auto d = integrate(x, on, nullptr, Q);
+    V state = quadratic(d);
     int off = D * (D + 1) / 2;
     auto Q = [&](int a, int b) {
       if (a < b) std::swap(a, b);
@@ -210,8 +220,34 @@ class GaussianAverage : public jags::Sampler {
           for (int l = 0; l < a; l++) s -= c.L[a * k + l] * v[l];
           v[a] = s / c.L[a * k + a];
         }
-        c.sd[m] = 1. / std::sqrt(Q(p + m, p + m) + lambda[m] - dot(v, v));
-        c.t[m] = (-state[off + p + m] - dot(v, c.h)) * c.sd[m];
+        const double total = Q(p + m, p + m) + lambda[m];
+        double information = total - dot(v, v);
+        double score = -state[off + p + m] - dot(v, c.h);
+        // When the locations explain nearly all of a slope, subtracting
+        // fitted sums can lose the remaining precision. At a rounding
+        // scale above 1e-5, use the equivalent residual and prior products.
+        if (!(information > 1e5 * n * std::numeric_limits<double>::epsilon() * total)) {
+          const V b = c.backsolve(v), g = c.backsolve(c.h);
+          information = lambda[m];
+          score = 0.;
+          for (int a = 0; a < k; a++) {
+            double w = prior[c.active[a]] * b[a];
+            information += w * b[a];
+            score += w * g[a];
+          }
+          for (int i = 0; i < n; i++) {
+            double z = d.X[(p + m) * n + i], y = d.y[i];
+            for (int a = 0; a < k; a++) {
+              double column = d.X[c.active[a] * n + i];
+              z -= column * b[a];
+              y -= column * g[a];
+            }
+            information += d.precision[i] * z * z;
+            score += d.precision[i] * z * y;
+          }
+        }
+        c.sd[m] = 1. / std::sqrt(information);
+        c.t[m] = score * c.sd[m];
       }
       all.push_back(std::move(c));
       if (!sub) break;

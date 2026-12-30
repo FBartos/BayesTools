@@ -1,8 +1,8 @@
-.average_model <- function() {
+.average_model <- function(y = c(.12, -.3, .04, .26), se = c(.1, .2, .15, .12), mu_sd = .35, pet_sd = 1) {
   model <- bt_model(
     "model {
        label ~ dcat(mass[])
-       s1 ~ dt(0, 1, 1) T(0,)
+       s1 ~ dt(0, slopePrec, 1) T(0,)
        s2 ~ dt(0, 1, 1) T(0,)
        rho ~ dbeta(1, 1)
        for(j in 1:2){ z[j] ~ dnorm(0, 1) }
@@ -12,9 +12,9 @@
          y[i] ~ dnorm(location[i], 1 / (se[i]^2 + tau^2 * (1-rho)))
        }
      }",
-    list(y = c(.12, -.3, .04, .26), se = c(.1, .2, .15, .12), id = c(1L, 1L, 2L, 2L),
+    list(y = y, se = se, slopePrec = 1 / pet_sd^2, id = c(1L, 1L, 2L, 2L),
          mass = c(8, rep(1, 8))),
-    list(mu = prior("normal", list(0, .35)), tau = prior("normal", list(0, .25), list(0, Inf))),
+    list(mu = prior("normal", list(0, mu_sd)), tau = prior("normal", list(0, .25), list(0, Inf))),
     nulls = list(mu = prior("point", list(0)), tau = prior("point", list(0)))
   )
   d <- model$data
@@ -46,6 +46,17 @@ test_that("a Gaussian average updates a declared mixture and checks its likeliho
   expect_true(any(chain[, "mu"] == 0) && any(chain[, "mu"] != 0))
   args$average$design[, 1L] <- 100
   expect_error(fit(args), "likelihood differs", class = "bt_engine_backend_error")
+})
+
+test_that("an almost collinear PET slope retains positive conditional precision", {
+  # With constant SE and an active intercept, the PET information at
+  # zero heterogeneity is 1 / (1/n + (mu_sd/SE)^2). A direct difference
+  # of the total and fitted sums rounds this positive quantity to zero.
+  se <- rep(2^-18, 4L)
+  args <- .average_model(se * c(.12, -.3, .04, .26), se, mu_sd = 512, pet_sd = 50000)
+  fit <- bt_fit(do.call(bt_sampler_program, args), chains = 1L, sample = 800L,
+                adapt = 500L, burnin = 20L, seed = 974557L, silent = TRUE)
+  expect_true(all(is.finite(fit$execution$chains[[1L]])))
 })
 
 test_that("incomplete or inconsistent Gaussian declarations fail before compilation", {
