@@ -1,7 +1,7 @@
 (* The original predictor and the joint measure of a centered auxiliary,
    an improper scale and a bounded slope. Run with math -script. *)
-same[a_, b_] := TrueQ[FullSimplify[a == b, s > 0 && hi > lo &&
-  Element[{s, hi, lo, t, v, z, x, c, m, b, a0}, Reals]]];
+same[lhs_, rhs_] := TrueQ[FullSimplify[lhs == rhs, s > 0 && r > 0 && hi > lo &&
+  Element[{s, r, hi, lo, t, v, z, x, y, c, k, m, b, d, h, a0}, Reals]]];
 
 (* A common multiplier on the slope and its interaction with a second
    centered variable can be zero. Do not divide any input by m. *)
