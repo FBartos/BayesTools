@@ -18,6 +18,94 @@
   list(value = if (point) rep(law$lower, n) else bt_quantile(law, (sample.int(n) - stats::runif(n)) / n), point = rep(point, n))
 }
 
+#' Prior draws of a model and the prior of a derived quantity
+#'
+#' Draw the coordinates and gates of a compiled model from their priors, compute the posterior
+#' draws of a contrast of effects, and compute the prior of a quantity that is a nonnegative
+#' multiple of one coordinate, such as a random-effect SD that is a share of a common SD.
+#'
+#' @param model a compiled model.
+#' @param draws an integer of at least two. `bt_program_law()` draws the coordinates that
+#'   determine the multiple.
+#' @param ids names of coordinates. Aliases reuse their owner's draws.
+#' @param fit a fit of a compiled model.
+#' @param weights weights of the contrast, named by coefficients. Every coefficient is
+#'   multiplied by its multiplier, such as the residual SD.
+#' @param conditional `TRUE` for the draws that include at least one contributing
+#'   term after combining aliases. An always included term or a contrast
+#'   without contributors selects every row. `FALSE` keeps every row.
+#' @param event optional groups used when `conditional = TRUE`, of which conditional draws include at least one
+#'   instead of at least one contributing
+#'   term after combining aliases. An always included term or a contrast
+#'   without contributors selects every row. `FALSE` keeps every row.
+#' @param program the [bt_program()] of the model, or a list with its
+#'   `expressions`.
+#' @param node name of the derived quantity. It has to be a multiple of `source`, which
+#'   is checked at several values of `source`.
+#' @param source name of the coordinate, which needs a proper continuous prior on
+#'   nonnegative values. Use a single law and a point null at zero if gated.
+#' @param open names of gates that must all be open. At least two draws
+#'   must remain after this selection.
+#' @param scale a positive constant that multiplies the quantity.
+#'
+#' @details
+#' For each scalar coordinate, sampling is stratified within each law. In particular, the draws of its prior, of its null prior, and
+#' of each component of a mixture have one value in each of their intervals of equal probability,
+#' in random order, which can reduce sampling error in averages.
+#' Component choices and individual gate states are sampled without
+#' stratification. Gates with a joint prior follow that prior together. A coordinate with a closed gate comes from its
+#' null prior. Gates have the states that a sampler visits. A closed total of a
+#' [bt_gate_prior()] leaves the others as they are. Coefficients with a joint prior,
+#' such as [prior_g()] or [prior_ordered()], are independent draws of
+#' that prior, with the scale or shares that they have in common.
+#'
+#' `bt_program_law()` is for shares of an SD or a variance. The other coordinates of the
+#' quantity need point priors, mixtures of points or one continuous law on
+#' nonnegative values on each side of their gate.
+#' It refuses others, coefficients with a joint prior, and a quantity that is not a multiple of
+#' `source`, with a `BayesTools_linear_target_unavailable` error.
+#'
+#' @returns `bt_prior_draws()` returns a list with the matrix `values` of the coordinates,
+#' the logical matrix `gates` of the relevant gates (including their joint
+#' partners), and the logical matrix `points` marking structurally fixed
+#' values. Rows are draws. Columns of `values` and `points` follow `ids`.
+#' The values are coordinates before applying effect multipliers.
+#'
+#' `bt_effect_draws()` returns a list with the `values` of the contrast in the selected
+#' draws, whether each one belongs to an `atom` of its law, and the selected draws of the fit,
+#' `event`, a logical vector over all rows. A nonzero constant in units
+#' of a varying parameter varies with it. Terms with a common multiplier
+#' are combined before checking for cancellation.
+#'
+#' `bt_program_law()` returns a function of thresholds. Its result is a list with the
+#' `density` of the continuous part, the probability `below` and `above`, the
+#' discrete probability `atom` at the threshold, and the Monte Carlo `error` of the
+#' density. Each positive multiple contributes the source density at the
+#' threshold divided by the multiple, with the density itself also divided
+#' by that multiple. A zero multiple contributes mass at zero. The average
+#' uses all retained draws. `below` and `above` are strict probabilities.
+#'
+#' When a multiple varies with continuous coordinates, the estimate at zero
+#' can be unstable. It is missing when the source density there is zero or
+#' infinite, a positive multiple rounds to zero, or a check near the ends
+#' of the coordinate distributions suggests excessive variation of the
+#' reciprocal. This can occur for square roots of shares with concentration
+#' below one. The check is approximate. When the sampled multiples differ,
+#' `draws` gives the number of retained rows, including zeros.
+#'
+#' @seealso [bt_r2_law()] for parts of a variance budget.
+#'
+#' @examples
+#' program <- bt_program()
+#' program$primitive("tau", prior("normal", list(0, 1), list(0, Inf)))
+#' share <- program$partition(c("study", "lab"), c(1, 1), "part")
+#' study <- program$define(paste("tau * sqrt(", share[["study"]], ")"))
+#' model <- bt_model(paste(c("model {", bt_program_code(program), paste0("y ~ dnorm(0, 1 / (1 + ", study, "^2)) }")),
+#'   collapse = "\n"), list(y = 1), program$priors)
+#' law <- bt_with_seed(1, bt_program_law(model, program, study, "tau"))
+#' law(c(.5, 1))$density
+#' @rdname bt_prior_draws
+#' @order 1
 bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
   if (!inherits(model, "bt_model")) .model_stop("Expected a compiled model.")
   if (!.draw_integer(draws, 2L)) .model_stop("Supply the number of draws.")
@@ -58,6 +146,8 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
 # their multipliers. Coefficients with the same multiplier are added first,
 # because constants can cancel. The others move with a random multiplier and do
 # not belong to an atom.
+#' @rdname bt_prior_draws
+#' @order 2
 bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
   .require_fit(fit)
   model <- fit$model
@@ -110,6 +200,8 @@ bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
   prior$values
 }
 
+#' @rdname bt_prior_draws
+#' @order 3
 bt_program_law <- function(model, program, node, source, open = character(), scale = 1, draws = 50000L) {
   unavailable <- function(...) .model_stop(paste0(...), "BayesTools_linear_target_unavailable")
   if (!inherits(model, "bt_model") || !is.list(program$expressions)) .model_stop("Supply a compiled model and its program.")
