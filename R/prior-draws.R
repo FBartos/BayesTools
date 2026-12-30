@@ -26,10 +26,8 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
   owners <- ifelse(ids %in% names(model$aliases), unname(model$aliases[ids]), ids)
   own <- unique(owners)
   laws <- c(model$priors[own], model$nulls[intersect(own, names(model$nulls))])
-  if (any(vapply(laws, inherits, NA, "structured_law"))) {
-    .model_stop("Draw the coefficients of a joint prior with bt_structured_rng().", "BayesTools_linear_target_unavailable")
-  }
-  names <- intersect(names(model$gates), model$groups[own])
+  joint_ids <- if (any(vapply(laws, inherits, NA, "structured_law"))) intersect(own, model$structured$ids)
+  names <- intersect(names(model$gates), c(model$groups[own], if (length(joint_ids)) model$groups[model$structured$ids]))
   joints <- Filter(function(joint) any(names %in% joint$gates), .gate_priors(model))
   for (joint in joints) names <- union(names, joint$gates)
   gates <- matrix(TRUE, draws, length(names), dimnames = list(NULL, names))
@@ -37,7 +35,12 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
   for (joint in joints) gates[, joint$gates] <- bt_gate_draws(joint, draws, effective = FALSE)[, joint$gates]
   values <- matrix(0, draws, length(own), dimnames = list(NULL, own))
   points <- matrix(TRUE, draws, length(own), dimnames = list(NULL, own))
-  for (id in own) {
+  if (length(joint_ids)) {
+    x <- .structured_simulation(model$structured, model$groups, draws, gates)
+    values[, joint_ids] <- x$values[, joint_ids]
+    points[, joint_ids] <- x$atoms[, joint_ids]
+  }
+  for (id in setdiff(own, joint_ids)) {
     gate <- model$groups[[id]]
     open <- if (gate %in% names) gates[, gate] else rep(TRUE, draws)
     for (side in list(list(rows = open, law = model$priors[[id]]), list(rows = !open, law = model$nulls[[id]]))) {
@@ -97,8 +100,12 @@ bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
 # Draws with every continuous coordinate at one quantile of its prior
 .hold_draws <- function(prior, model, p) {
   for (j in seq_len(ncol(prior$values))) {
+    id <- colnames(prior$values)[j]
     free <- !prior$points[, j]
-    if (any(free)) prior$values[free, j] <- bt_quantile(model$priors[[colnames(prior$values)[j]]], p[j])
+    gate <- model$groups[[id]]
+    open <- if (gate %in% colnames(prior$gates)) prior$gates[, gate] else rep(TRUE, length(free))
+    if (any(free & open)) prior$values[free & open, j] <- bt_quantile(model$priors[[id]], p[j])
+    if (any(free & !open)) prior$values[free & !open, j] <- bt_quantile(model$nulls[[id]], p[j])
   }
   prior$values
 }
@@ -123,6 +130,16 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   program <- list(expressions = program$expressions[names(program$expressions) %in% used])
   others <- setdiff(used, c(names(program$expressions), source))
   if (!source %in% used || !all(others %in% names(model$priors))) unavailable("The quantity is not a multiple of '", source, "'.")
+  if (any(others %in% model$structured$ids)) unavailable("The quantity depends on a joint prior of several coefficients.")
+  # A coordinate that can be zero between its bounds, or in some of its
+  # components, would hide zeros of the quantity.
+  share <- function(law) {
+    if (inherits(law, "bt_mixture")) return(all(vapply(law$laws, function(x) x$distribution == "point", NA)))
+    is.null(law) || law$distribution == "point" || law$lower >= 0
+  }
+  for (id in others) if (!share(model$priors[[id]]) || !share(model$nulls[[id]])) {
+    unavailable("The coordinate '", id, "' needs point priors or one continuous prior on positive values.")
+  }
   gate <- intersect(model$groups[[source]], names(model$gates))
   null <- model$nulls[[source]]
   if (length(gate) && !is.null(null) && !(null$distribution == "point" && null$lower == 0)) {
@@ -147,18 +164,21 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   }, NA))) unavailable("The quantity is not a multiple of '", source, "'.")
   # The multiples when every continuous coordinate has one value show which
   # ones depend only on gates and points. The coordinates are at different
-  # quantiles, because equal ones could give equal shares.
+  # quantiles, because equal ones could give equal shares, and not at opposite
+  # ones, because a power of a symmetric coordinate could be equal there.
   spread <- .2 + .6 * (seq_along(prior$values[1L, ]) * .618) %% 1
-  typical <- vapply(list(spread, rev(1 - spread)), function(p) at_source(1, .hold_draws(prior, model, p)), multiple)
+  typical <- vapply(list(spread, rev(.95 - spread)), function(p) at_source(1, .hold_draws(prior, model, p)), multiple)
   # If it is proportional to a power of the probability of a coordinate that is
   # close to a bound, its inverse has a finite variance for powers up to 1 / 2.
-  power <- vapply(setdiff(others, names(Filter(function(x) identical(x$distribution, "point"), model$priors))), function(id) {
+  used <- rows & (if (length(gate)) prior$gates[, gate] else TRUE)
+  free <- colnames(prior$values)[colSums(!prior$points & used) > 0]
+  power <- vapply(intersect(others, free), function(id) {
     max(vapply(c(1, -1), function(side) {
       near <- vapply(c(1e-4, 1e-6), function(p) {
         at <- replace(spread, colnames(prior$values) == id, if (side == 1) p else 1 - p)
         at_source(1, .hold_draws(prior, model, at))
       }, multiple)
-      slope <- log(near[, 1L] / near[, 2L]) / log(100)
+      slope <- log(near[used, 1L] / near[used, 2L]) / log(100)
       max(0, slope, na.rm = TRUE)
     }, 0))
   }, 0)
@@ -173,14 +193,13 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
   zero <- mean(typical[, 1L] == 0)
   tiny <- mean(multiple == 0 & typical[, 1L] > 0)
   constant <- all(still)
-  still <- unique(scale * typical[still & typical[, 1L] > 0, 1L])
   multiple <- multiple[multiple > 0]
   n <- sum(rows)
   varies <- length(unique(c(multiple, if (n > length(multiple)) 0))) > 1L
   # The density at zero is an average of inverse multiples. Where that of the
   # coordinate is zero or infinite, it depends on the smallest shares.
   resolved <- constant || (tiny == 0 && is.finite(bt_log_density(law, 0)) && all(power <= .51))
-  structure(function(at) {
+  function(at) {
     parts <- vapply(at, function(x) {
       out <- if (length(multiple)) bt_law_probability(law, x / multiple) else list(density = 0, below = 0, above = 0)
       height <- out$density / multiple
@@ -190,5 +209,5 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
     }, numeric(5))
     c(list(density = parts[1L, ], below = parts[2L, ], above = parts[3L, ], atom = parts[4L, ], error = parts[5L, ]),
       if (varies) list(draws = n))
-  }, breaks = unique(c(0, outer(still, Filter(is.finite, c(law$lower, law$upper))))))
+  }
 }

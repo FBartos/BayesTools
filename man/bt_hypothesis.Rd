@@ -18,7 +18,7 @@ The package that fits the model supplies the prior and the posterior of a contra
 \usage{
 bt_hypothesis(statement, source, pairwise = FALSE)
 bt_hypothesis_source(contrast, prior, draws, point, chain, labels = NULL,
-  unbounded = FALSE)
+  joint = NULL)
 bt_hypothesis_table(tests, pairs = list(), conditional = TRUE, logBF = FALSE,
   BF01 = FALSE, densities = FALSE, probabilities = FALSE, methods = FALSE)
 bt_on_bounds(points, bounds)
@@ -57,8 +57,9 @@ mass (\code{atom}), the \code{event} for all draws, the contributing
 \code{event}, \code{groups} and \code{note} as above.}
 \item{chain}{The chain of each posterior draw.}
 \item{labels}{Printed names of parameters that contain operators.}
-\item{unbounded}{Report a Bayes factor of zero or infinity, instead of an error,
-if no or all draws are in a region.}
+\item{joint}{An optional function of a list of contrasts of one term and their
+\code{groups} that returns a matrix of joint prior draws under the conditioning event, with one column for
+each contrast. It allows regions such as \code{(f[b] > 0) & (f[c] > f[b])}.}
 \item{tests, pairs}{Lists of the \code{tests} and \code{pairs} of statements.}
 \item{conditional}{Whether the tests condition on inclusion, which the footnotes state.}
 \item{logBF, BF01}{Report logarithms, or evidence for the null hypothesis.}
@@ -74,7 +75,9 @@ A point of positive prior probability and its negation are compared by their
 probabilities. Each of more than two hypotheses, which may not overlap, is compared
 with an equally weighted mixture of the others. The error of a Bayes factor
 combines the Monte Carlo errors of the regions, including their covariance, with
-those of the densities. Hypotheses that cannot be compared give an error of class
+those of the densities. If no posterior draw supports one of the hypotheses, the
+Bayes factor is zero or infinite, and it is missing if no draw supports either,
+with a note in the table. Hypotheses that cannot be compared give an error of class
 \code{BayesTools_hypothesis_statement}, and also
 \code{BayesTools_hypothesis_unavailable} if the draws or the prior are the reason.
 

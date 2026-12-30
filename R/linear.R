@@ -37,22 +37,66 @@
   list(weights = weights, groups = groups, open = open, probability = probability)
 }
 
-bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL) {
-  limits <- .linear_limits(model, .linear_states(model, weights, conditional, event))
-  lower <- limits[,1L]
-  upper <- limits[,2L]
-  i <- which(lower < upper)
-  i <- i[order(lower[i])]
-  if (!length(i)) .model_stop("There is no continuous component.")
-  if (length(i) > 1L && any(lower[i][-1L] > cummax(upper[i])[-length(i)])) {
-    .model_stop("A single kernel cannot represent this disconnected continuous support.")
+# The support of the continuous part of a contrast, or with 'at' the connected
+# part of it around a point. With 'effects', the weights are those of the
+# effects of the coefficients, as in bt_effect_probability().
+bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL, at = NULL, effects = FALSE) {
+  if (effects) {
+    effect <- .effect_parts(model, weights, conditional, event)
+    if (isTRUE(effect$constant)) .model_stop("There is no continuous component.")
+    weights <- effect$weights
+    conditional <- effect$conditional
   }
-  c(min(lower[i]), max(upper[i]))
+  if (!effects || is.null(effect$source)) {
+    limits <- .linear_limits(model, .linear_states(model, weights, conditional, event))
+  } else {
+    whole <- effect$parts[1L, ] + effect$probe * effect$parts[2L, ]
+    states <- if (length(whole)) .linear_states(model, whole, conditional, event)
+    ends <- function(weights, shift) .sum_ends(if (length(whole)) .linear_limits(model, states, weights) else matrix(0, 1L, 2L), shift)
+    # Every end is an extreme of linear functions of the multiplier, and thus
+    # at one of its bounds. Without a bound, only the sign of a slope matters.
+    scales <- c(effect$law$lower, effect$law$upper)
+    limits <- lapply(unique(c(scales, min(max(0, scales[1L]), scales[2L]))), function(scale) {
+      if (is.finite(scale)) return(ends(.sum_ends(effect$parts[1L, ], scale * effect$parts[2L, ]), scale * effect$direct))
+      slope <- ends(sign(scale) * effect$parts[2L, ], sign(scale) * effect$direct)
+      cbind(ifelse(slope[, 1L] < 0, -Inf, Inf), ifelse(slope[, 2L] > 0, Inf, -Inf))
+    })
+    limits <- cbind(do.call(pmin, lapply(limits, function(x) x[, 1L])), do.call(pmax, lapply(limits, function(x) x[, 2L])))
+  }
+  .connected_support(limits, at)
+}
+
+# The union of intervals, which must be one interval, or the part of it around a point
+.connected_support <- function(limits, at = NULL) {
+  limits <- limits[limits[, 1L] < limits[, 2L], , drop = FALSE]
+  if (!nrow(limits)) .model_stop("There is no continuous component.")
+  limits <- limits[order(limits[, 1L]), , drop = FALSE]
+  # Intervals that meet can miss each other by rounding: 0.1 + 0.2 is not 0.3.
+  least <- 1e-12 * max(0, abs(limits[is.finite(limits)]))
+  part  <- cumsum(c(TRUE, limits[-1L, 1L] - cummax(limits[, 2L])[-nrow(limits)] > least))
+  parts <- cbind(tapply(limits[, 1L], part, min), tapply(limits[, 2L], part, max))
+  if (is.null(at)) {
+    if (nrow(parts) > 1L) .model_stop("A single kernel cannot represent this disconnected continuous support.")
+    return(as.vector(parts))
+  }
+  on <- bt_on_bounds(at, parts)
+  parts <- parts[parts[, 1L] <= on & parts[, 2L] >= on, , drop = FALSE]
+  if (!nrow(parts)) .model_stop("The point is outside of the continuous support.")
+  # A rounded bound does not exclude the point.
+  c(min(parts[1L, 1L], at), max(parts[1L, 2L], at))
+}
+
+# Terms that cancel can leave a rounding error: 3 * 0.1 - 0.3 is not 0.
+.sum_ends <- function(x, y) {
+  sum <- x + y
+  sum[is.finite(sum) & abs(sum) <= 1e-12 * abs(y)] <- 0
+  sum
 }
 
 # The ends of every component of a contrast. Other weights of the same
 # coefficients give the ends of a part of it.
 .linear_limits <- function(model, parts, weights = parts$weights) {
+  weights <- weights[names(parts$weights)]
   ordered <- .structured_limits(model, replace(parts, "weights", list(weights[weights != 0])))
   # A point separated from a continuous component cannot extend its
   # support. Expand only active laws after applying the inclusion event.
@@ -67,10 +111,10 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
       bounds <- origin
       for (j in seq_along(ids)) {
         id <- ids[j]
-        if (weights[id] == 0) next
+        if (weights[[id]] == 0) next
         law <- case$laws[[j]]
         support <- if (inherits(law,"structured_law")) model$structured$bounds[id,] else c(law$lower,law$upper)
-        bounds <- bounds + range(weights[id] * support)
+        bounds <- .sum_ends(bounds, range(weights[[id]] * support))
       }
       bounds
     }))
@@ -124,13 +168,9 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
       .model_stop("A point-null density comparison requires an atom-free contrast. Resolve its inclusion first.",
                   "BayesTools_linear_target_unavailable")
     }
-    bandwidth <- stats::bw.nrd0(x)
-    if (!is.finite(bandwidth) || bandwidth <= 0 || !is.finite(stats::sd(x)) || stats::sd(x) == 0) {
-      .model_stop("Constant draws cannot estimate a continuous density.")
-    }
-    # Both densities are averages over the same window, see bt_density_ratio().
-    prior <- sum(law$probability * stats::dnorm(threshold, law$mean, sqrt(law$sd^2 + bandwidth^2)))
-    posterior <- bt_reflect_kde(x, threshold, bw = bandwidth)
+    if (!isTRUE(stats::sd(x) > 0)) .model_stop("Constant draws cannot estimate a continuous density.")
+    prior <- sum(law$probability * stats::dnorm(threshold, law$mean, law$sd))
+    posterior <- exp(bt_draws_log_density(x, threshold))
     if (min(prior, posterior) <= 0) .model_stop("Insufficient density at the requested null.")
     log_bf <- log(prior) - log(posterior)
   } else {

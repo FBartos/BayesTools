@@ -8,15 +8,7 @@
 
 .structured_positive <- function(x) .law_scalar(x) && x > 0
 
-prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id = NULL, prior_weights = 1) {
-  if (!.structured_scalar(total)) .structured_stop("Supply a scalar ordered total prior.")
-  .law_context(total)
-  .require_proper(total, "the total of an ordered term")
-  if (length(contrast) != 1L || !contrast %in% c("cumulative", "cumulative_levels")) {
-    .structured_stop("Use cumulative or cumulative_levels coding for an ordered term.")
-  }
-  if (!is.null(id) && (!.valid_ids(id) || length(id) != 1L)) .structured_stop("Use one allocation ID.")
-  if (!.structured_positive(prior_weights)) .structured_stop("Ordered model weights must be positive.")
+.ordered_allocation <- function(allocation) {
   if (inherits(allocation, "bt_dirichlet")) allocation <- allocation$parameters
   if (is.numeric(allocation)) {
     if (!is.null(dim(allocation)) || !length(allocation) || any(!is.finite(allocation) | allocation < 0) ||
@@ -30,6 +22,43 @@ prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id 
       .structured_stop("Use list(alpha = ...) for a Dirichlet allocation.")
     }
   }
+  allocation
+}
+
+# The allocation of one ordered factor of a term with 'size' increments
+.ordered_axis_allocation <- function(law, axis, several, size, key) {
+  shares <- law$allocation
+  if (is.list(shares) && !identical(names(shares), "alpha")) {
+    shares <- shares[[axis]]
+  } else if (several && !is.null(shares)) {
+    .structured_stop(paste0("Name the allocations of ", key, " by its ordered factors, as in list(", axis, " = ...)."))
+  }
+  if (is.null(shares)) shares <- list(alpha = rep(1, size))
+  if (length(if (is.numeric(shares)) shares else shares$alpha) != size) {
+    .structured_stop(paste("Allocation length does not match the ordered increments of", key))
+  }
+  if (size == 1L) 1 else shares
+}
+
+prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id = NULL, prior_weights = 1) {
+  if (!.structured_scalar(total)) .structured_stop("Supply a scalar ordered total prior.")
+  .law_context(total)
+  .require_proper(total, "the total of an ordered term")
+  if (length(contrast) != 1L || !contrast %in% c("cumulative", "cumulative_levels")) {
+    .structured_stop("Use cumulative or cumulative_levels coding for an ordered term.")
+  }
+  if (!is.null(id) && (!is.character(id) || !length(id) || anyNA(id) || !all(nzchar(id)) ||
+      (if (is.null(names(id))) length(id) != 1L else !.valid_ids(names(id))))) {
+    .structured_stop("Use one allocation ID, or IDs named by the ordered factors.")
+  }
+  if (!.structured_positive(prior_weights)) .structured_stop("Ordered model weights must be positive.")
+  by_factor <- is.list(allocation) && !inherits(allocation, "bt_dirichlet") && !identical(names(allocation), "alpha")
+  if (by_factor) {
+    if (!length(allocation) || !.valid_ids(names(allocation))) {
+      .structured_stop("Use list(alpha = ...) for a Dirichlet allocation, or a list of allocations named by the ordered factors.")
+    }
+    allocation <- lapply(allocation, .ordered_allocation)
+  } else allocation <- .ordered_allocation(allocation)
   structure(list(distribution = "ordered", total = total, allocation = allocation, contrast = contrast,
                  id = id, weight = prior_weights, lower = min(0, total$lower), upper = max(0, total$upper)),
             class = c("structured_law", "bt_law"))
@@ -266,8 +295,14 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
     ordered <- law$distribution == "ordered"
     if (ordered) {
       axis <- factors[coding[factors] %in% c("cumulative", "cumulative_levels")]
-      if (length(axis) != 1L || coding[[axis]] != law$contrast) {
-        .structured_stop("Each ordered term needs one axis with the matching cumulative contrast.")
+      if (!length(axis) || any(coding[axis] != law$contrast)) {
+        .structured_stop("Each ordered term needs a factor with the matching cumulative contrast.")
+      }
+      if (is.list(law$allocation) && !identical(names(law$allocation), "alpha") && !all(names(law$allocation) %in% axis)) {
+        .structured_stop(paste("The allocations of", key, "name a factor that is not ordered in this term."))
+      }
+      if (!all(names(law$id) %in% axis)) {
+        .structured_stop(paste("The 'id' of", key, "names a factor that is not ordered in this term."))
       }
       # Each column of a polynomial has a total and shares of its own.
       separate <- c(setdiff(factors, axis), .design_wide(design, term))
@@ -307,29 +342,31 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
       unit <- list(term = key, ids = keys[at], law = law, scale_component = is_scale,
                    component = unname(component), label = term)
       if (ordered) {
-        unit$ids <- keys[at[order(block[at, axis])]]
-        unit$axis <- axis
-        shares <- law$allocation
-        if (is.null(shares)) shares <- list(alpha = rep(1, length(at)))
-        if (length(if (is.numeric(shares)) shares else shares$alpha) != length(at)) {
-          .structured_stop(paste("Allocation length does not match the ordered increments of", key))
+        at <- at[do.call(order, lapply(rev(axis), function(v) block[at, v]))]
+        unit$ids <- keys[at]
+        # An increment of several ordered factors has the product of their shares.
+        fixed <- rep(1, length(at))
+        random <- FALSE
+        unit$factors <- lapply(axis, function(v) list(axis = v, at = match(block[at, v], sort(unique(block[at, v])))))
+        for (k in seq_along(axis)) {
+          own <- unit$factors[[k]]
+          shares <- .ordered_axis_allocation(law, axis[k], length(axis) > 1L, max(own$at), key)
+          shared <- if (is.null(names(law$id))) law$id else if (axis[k] %in% names(law$id)) law$id[[axis[k]]]
+          token <- if (!is.null(shared)) paste0(axis[k], "/", shared) else
+            paste0("local:", i, if (length(axis) > 1L) paste0(":", axis[k]))
+          if (is_scale) token <- paste0(prefix, token)
+          if (!is.null(allocation[[token]]) && !identical(allocation[[token]], shares)) {
+            .structured_stop("A shared allocation must have a single declaration.")
+          }
+          allocation[[token]] <- shares
+          unit$factors[[k]] <- c(own, list(split = token, owner = match(token, names(allocation)), shared = !is.null(shared)))
+          if (is.numeric(shares)) fixed <- fixed * shares[own$at] else random <- TRUE
         }
-        if (length(at) == 1L) shares <- 1
-        token <- if (is.null(law$id)) paste0("local:", i) else paste0(axis, "/", law$id)
-        if (is_scale) token <- paste0(prefix, token)
-        if (!is.null(allocation[[token]]) && !identical(allocation[[token]], shares)) {
-          .structured_stop("A shared allocation must have a single declaration.")
-        }
-        allocation[[token]] <- shares
-        unit$split <- token
-        unit$owner <- match(token, names(allocation))
-        fixed <- is.numeric(shares)
         bounds <- c(law$total$lower, law$total$upper)
+        if (random) bounds <- c(min(0, bounds[1L]), max(0, bounds[2L]))
         for (j in seq_along(unit$ids)) {
           id <- unit$ids[j]
-          if (fixed) {
-            limits[id, ] <- if (shares[j] == 0) 0 else bounds * shares[j]
-          } else limits[id, ] <- c(min(0, bounds[1L]), max(0, bounds[2L]))
+          limits[id, ] <- if (fixed[j] == 0) 0 else bounds * fixed[j]
           atom[id] <- limits[id, 1L] == limits[id, 2L]
         }
       } else {
@@ -517,18 +554,25 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
       label <- sprintf("ordered_total[%d]", i)
       monitor[label] <- total
       unit$total <- label
-      shares <- recipe$allocations[[unit$split]]
-      if (is.numeric(shares)) {
-        unit$fixed <- shares
-        split <- vapply(shares, .law_number, "")
-      } else {
-        unit$shares <- sprintf("ordered_share_%d[%d]", unit$owner, seq_len(size))
-        if (min(shares$alpha) < .5) {
-          unit$logits <- sprintf("ordered_logit_%d[%d]", unit$owner, seq_len(size - 1L))
+      product <- total
+      for (k in seq_along(unit$factors)) {
+        own <- unit$factors[[k]]
+        shares <- recipe$allocations[[own$split]]
+        count <- max(own$at)
+        if (is.numeric(shares)) {
+          own$fixed <- shares
+          split <- vapply(shares, .law_number, "")
+        } else {
+          own$shares <- sprintf("ordered_share_%d[%d]", own$owner, seq_len(count))
+          if (min(shares$alpha) < .5) own$logits <- sprintf("ordered_logit_%d[%d]", own$owner, seq_len(count - 1L))
+          split <- monitor[own$shares]
         }
-        split <- monitor[unit$shares]
+        product <- paste(product, "*", split[own$at])
+        unit$factors[[k]] <- own
       }
-      code <- c(code, sprintf("%s <- %s * %s", nodes[unit$ids], total, split))
+      # The allocation of the only ordered factor is that of the unit.
+      if (length(unit$factors) == 1L) unit <- .ordered_axis_unit(unit, unit$factors[[1L]])
+      code <- c(code, paste(nodes[unit$ids], "<-", product))
     } else {
       global <- paste0("bsGlobal", unit$owner)
       if (law$family == "g") {
@@ -610,12 +654,20 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   plan <- .structured_plan(design, expanded[rows], nulls, paste0("p", seq_along(rows)),
                            design$terms[match(rows, design$ids)])
   if (!length(plan$ids)) .structured_stop("Specify at least one structured prior.")
+  x <- .structured_simulation(plan, stats::setNames(design$terms, design$ids), n)
+  bt_draws(x$values, events = x$events, atoms = x$atoms)
+}
+
+# Joint draws of the coordinates of a structured plan and of its monitors.
+# 'groups' names the gate of each coordinate, and 'gates' has given states of
+# these gates, which are otherwise independent.
+.structured_simulation <- function(plan, groups, n, gates = NULL) {
   labels <- c(plan$ids, names(plan$monitor))
   x <- matrix(NA_real_, n, length(labels), dimnames = list(NULL, labels))
   atom <- matrix(NA, n, length(labels), dimnames = list(NULL, labels))
   events <- matrix(TRUE, n, length(plan$inclusion), dimnames = list(NULL, names(plan$inclusion)))
   for (key in names(plan$gates)) {
-    events[, key] <- stats::rbinom(n, 1, plan$inclusion[[key]]) == 1
+    events[, key] <- if (key %in% colnames(gates)) gates[, key] else stats::rbinom(n, 1, plan$inclusion[[key]]) == 1
   }
   if (length(plan$monitor)) atom[, names(plan$monitor)] <- .structured_masks(plan, events)
   for (k in names(plan$globals)) {
@@ -669,8 +721,7 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   }
   for (side in names(plan$scalar)) {
     for (id in names(plan$scalar[[side]])) {
-      term <- design$terms[match(id, design$ids)]
-      keep <- events[, term] == (side == "alternative")
+      keep <- events[, groups[[id]]] == (side == "alternative")
       law <- plan$scalar[[side]][[id]]
       x[keep, id] <- bt_rng(law, n)[keep]
       atom[keep, id] <- law$distribution == "point"
@@ -679,7 +730,7 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
   for (k in names(plan$grams)) {
     G <- plan$grams[[k]]
     ids <- rownames(G)
-    open <- events[, design$terms[match(ids, design$ids)], drop = FALSE]
+    open <- events[, groups[ids], drop = FALSE]
     scale <- x[, paste0("regularization_scale[", k, "]")] * plan$globals[[k]]$multiplier
     if (any(!is.finite(scale) | scale <= 0)) .structured_stop("Unrepresentable shrinkage scale.")
     x[, ids] <- 0
@@ -701,9 +752,7 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
     if (law$distribution == "ordered") {
       total <- bt_rng(law$total, n) * on
       x[, unit$total] <- total
-      share <- if (is.null(unit$fixed)) x[, unit$shares, drop = FALSE] else
-        matrix(unit$fixed, n, size, byrow = TRUE)
-      x[, ids] <- total * share
+      x[, ids] <- total * .ordered_shares(unit, x)
     } else {
       if (law$family != "ridge") {
         x[, sprintf("regularization_local[%d]", i)] <- if (law$family == "lasso") stats::rgamma(n, (size + 1) / 2, rate = .5) else
@@ -722,7 +771,7 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
     }
     atom[, ids] <- !on | matrix(plan$atom[ids], n, size, byrow = TRUE)
   }
-  bt_draws(x, events = events, atoms = atom)
+  list(values = x, events = events, atoms = atom)
 }
 
 bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels", "total", "allocation", "sd"),
@@ -772,12 +821,12 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
   }
   if (units[[1L]]$law$distribution != "ordered") .structured_stop("Only ordered terms have totals and shares.")
   if (quantity == "total") return(read(vapply(units, function(x) x$total, "")))
-  shares <- lapply(units, function(u) {
-    if (!is.null(u$shares)) return(read(u$shares))
-    matrix(u$fixed, nrow(bt_sample_info(source)), length(u$fixed), byrow = TRUE,
-           dimnames = list(NULL, u$ids))
-  })
-  do.call(cbind, shares)
+  shares <- lapply(units, function(u) lapply(u$factors, function(own) {
+    if (!is.null(own$shares)) return(read(own$shares))
+    matrix(own$fixed, nrow(bt_sample_info(source)), length(own$fixed), byrow = TRUE,
+           dimnames = list(NULL, if (length(u$factors) == 1L) u$ids else sprintf("%s[%d]", own$axis, seq_along(own$fixed))))
+  }))
+  do.call(cbind, unlist(shares, recursive = FALSE))
 }
 
 # A complete ordered level is the stored total. Adding its constituent
@@ -798,12 +847,13 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
     for (unit in ordered) {
       use <- intersect(unit$ids, colnames(weights))
       if (!length(use)) next
-      w <- .ordered_weights(unit, multiplier)
-      if (length(w) == 1L) {
+      reduced <- bt_ordered_contrast(unit, multiplier)
+      w <- reduced$weights
+      if (!length(reduced$unit$factors)) {
         multiplier[unit$total] <- w
-      } else if (unit$law$total$distribution == "point") {
+      } else if (unit$law$total$distribution == "point" && length(reduced$unit$factors) == 1L) {
         # Fixed totals sharing the same random allocation can cancel.
-        key <- unit$split
+        key <- reduced$unit$split
         add <- outer(raw[, unit$total], w)
         constants[[key]] <- if (is.null(constants[[key]])) add else constants[[key]] + add
       } else next
@@ -821,8 +871,8 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
       fixed <- rowSums(contribution != contribution[, 1L]) == 0L
       values[fixed, j] <- values[fixed, j] + contribution[fixed, 1L]
       if (any(!fixed)) {
-        unit <- ordered[[which(vapply(ordered, function(u) u$split == key, logical(1)))[1L]]]
-        share <- as.matrix(bt_samples(fit$population, unit$shares, event = keep))
+        own <- Filter(function(own) own$split == key, unlist(lapply(ordered, `[[`, "factors"), recursive = FALSE))[[1L]]
+        share <- as.matrix(bt_samples(fit$population, own$shares, event = keep))
         values[!fixed, j] <- values[!fixed, j] + rowSums(contribution * share)[!fixed]
         atoms[!fixed, j] <- FALSE
       }
@@ -831,15 +881,55 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
   list(values = values, atom = atoms)
 }
 
-# A fixed allocation or a constant weight on every increment reduces
-# to a single multiple of the total, including at a structural zero.
-.ordered_weights <- function(unit, weights) {
+# The draws of the shares of a unit's increments
+.ordered_shares <- function(unit, draws) {
+  Reduce(`*`, lapply(unit$factors, function(own) {
+    if (is.null(own$shares)) return(matrix(own$fixed[own$at], nrow(draws), length(own$at), byrow = TRUE))
+    draws[, own$shares[own$at], drop = FALSE]
+  }))
+}
+
+# A unit whose increments are those of one ordered factor
+.ordered_axis_unit <- function(unit, own) {
+  unit$factors <- list(own)
+  unit[c("axis", "split", "owner", "fixed", "shares", "logits")] <- NULL
+  own$at <- NULL
+  unit[names(own)] <- own
+  unit
+}
+
+# A contrast of the increments of a unit as weights of the shares of the ordered
+# factors that it depends on. A factor whose shares are fixed or all have the
+# same weight drops out. Without any factor left, the contrast is a multiple of
+# the total, including at a structural zero.
+bt_ordered_contrast <- function(unit, weights) {
+  if (!is.list(unit) || !identical(unit$law$distribution, "ordered") || !is.numeric(weights) || !.valid_ids(names(weights))) {
+    .structured_stop("Use a unit of an ordered term and weights named by its increments.")
+  }
+  factors <- unit$factors
   w <- numeric(length(unit$ids))
   use <- intersect(unit$ids, names(weights))
   w[match(use, unit$ids)] <- weights[use]
-  if (all(w == w[1L])) return(w[1L])
-  if (!is.null(unit$fixed)) return(.exact_sum_prods(w, unit$fixed))
-  w
+  # The increments are in the order of an array with the first factor fastest.
+  w <- array(w, vapply(factors, function(own) max(own$at), 0L))
+  k <- 1L
+  while (k <= length(factors)) {
+    size <- dim(w)
+    rows <- matrix(aperm(w, c(k, seq_along(size)[-k])), size[k])
+    own <- if (all(rows == rep(rows[1L, ], each = size[k]))) rows[1L, ] else
+      if (!is.null(factors[[k]]$fixed)) apply(rows, 2L, .exact_sum_prods, factors[[k]]$fixed)
+    if (is.null(own)) {
+      k <- k + 1L
+      next
+    }
+    factors <- factors[-k]
+    w <- if (length(factors)) array(own, size[-k]) else own
+    # The weights of the other factors can be equal now.
+    k <- 1L
+  }
+  unit$factors <- factors
+  if (length(factors) == 1L) unit <- .ordered_axis_unit(unit, factors[[1L]])
+  list(weights = as.numeric(w), size = dim(w), unit = unit)
 }
 
 # For any fixed totals the contrast is linear in each simplex. Its extrema
@@ -849,24 +939,36 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
     unit$law$distribution == "ordered" && any(unit$ids %in% names(parts$weights))
   }, model$structured$units)
   lower <- upper <- numeric(nrow(parts$open))
-  ids <- character()
-  for (shared in split(units, vapply(units, function(u) u$split, ""))) {
-    w <- lapply(shared, .ordered_weights, weights = parts$weights)
-    vertices <- max(lengths(w))
-    lo <- hi <- matrix(0, length(lower), vertices)
-    for (i in seq_along(shared)) {
-      u <- shared[[i]]
-      ids <- c(ids, u$ids)
-      interval <- c(u$law$total$lower, u$law$total$upper)
-      extrema <- vapply(rep_len(w[[i]], vertices), function(x) {
+  ids <- unlist(lapply(units, `[[`, "ids"))
+  reduced <- lapply(units, bt_ordered_contrast, weights = parts$weights)
+  splits <- lapply(reduced, function(x) vapply(x$unit$factors, `[[`, "", "split"))
+  # Units that share a simplex, also through another unit, belong together.
+  group <- seq_along(units)
+  for (name in unique(unlist(splits))) {
+    linked <- group[vapply(splits, function(x) name %in% x, NA)]
+    group[group %in% linked] <- min(linked)
+  }
+  for (g in unique(group)) {
+    members <- reduced[group == g]
+    names <- unique(unlist(splits[group == g]))
+    sizes <- integer()
+    for (x in members) sizes[vapply(x$unit$factors, `[[`, "", "split")] <- x$size
+    vertices <- expand.grid(lapply(sizes[names], seq_len), KEEP.OUT.ATTRS = FALSE)
+    count <- max(1L, nrow(vertices))
+    lo <- hi <- matrix(0, length(lower), count)
+    for (x in members) {
+      own <- vapply(x$unit$factors, `[[`, "", "split")
+      w <- if (length(own)) array(x$weights, x$size)[as.matrix(vertices[own])] else rep(x$weights, count)
+      interval <- c(x$unit$law$total$lower, x$unit$law$total$upper)
+      extrema <- vapply(w, function(x) {
         if (x == 0) c(0, 0) else range(x * interval)
       }, numeric(2))
-      on <- parts$open[, u$term]
-      lo[on, ] <- sweep(lo[on, , drop = FALSE], 2L, extrema[1L, ], "+")
-      hi[on, ] <- sweep(hi[on, , drop = FALSE], 2L, extrema[2L, ], "+")
+      on <- parts$open[, x$unit$term]
+      lo[on, ] <- sweep(lo[on, , drop = FALSE], 2L, extrema[1L, ], .sum_ends)
+      hi[on, ] <- sweep(hi[on, , drop = FALSE], 2L, extrema[2L, ], .sum_ends)
     }
-    lower <- lower + apply(lo, 1L, min)
-    upper <- upper + apply(hi, 1L, max)
+    lower <- .sum_ends(lower, apply(lo, 1L, min))
+    upper <- .sum_ends(upper, apply(hi, 1L, max))
   }
-  list(lower = lower, upper = upper, ids = ids)
+  list(lower = lower, upper = upper, ids = as.character(ids))
 }

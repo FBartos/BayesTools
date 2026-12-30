@@ -35,15 +35,19 @@ is checked at several values of \code{source}.}
 \item{scale}{a positive constant that multiplies the quantity.}
 }
 \details{
-The draws of every coordinate are stratified: the draws of its prior, of its null prior, and
+The draws of every coordinate with a prior of its own are stratified: the draws of its prior, of its null prior, and
 of each component of a mixture have one value in each of their intervals of equal probability,
 in random order, so that averages have smaller errors than those of independent draws. The
 gates and the components are independent draws. A coordinate with a closed gate comes from its
 null prior. Gates have the states that a sampler visits. A closed total of a
 \code{\link{bt_gate_prior}()} leaves the others as they are. Coefficients with a joint prior,
-such as \code{\link{prior_g}()}, are refused with a
-\code{BayesTools_linear_target_unavailable} error, as is a quantity that is not a multiple
-of \code{source}.
+such as \code{\link{prior_g}()} or \code{\link{prior_ordered}()}, are independent draws of
+that prior, with the scale or shares that they have in common.
+
+\code{bt_program_law()} is for shares of an SD or a variance. The other coordinates of the
+quantity need point priors or a continuous prior on positive values, on each side of their gate.
+It refuses others, coefficients with a joint prior, and a quantity that is not a multiple of
+\code{source}, with a \code{BayesTools_linear_target_unavailable} error.
 }
 \value{
 \code{bt_prior_draws()} returns a list with the matrix \code{values} of the coordinates,
@@ -59,8 +63,7 @@ draws, whether each one belongs to an \code{atom} of its law, and the selected d
 discrete probability \code{atom} at the threshold, and the Monte Carlo \code{error} of the
 density. The density at zero is an average of inverse multiples. It is missing when this average
 has no finite variance, as for shares with a concentration below one, or when the prior of
-\code{source} has a zero or infinite density there. The attribute \code{breaks} has
-the points where the density can have a cusp. The element \code{draws} is the number of
+\code{source} has a zero or infinite density there. The element \code{draws} is the number of
 draws of shares that vary.
 }
 \seealso{\code{\link{bt_r2_law}()} for parts of a variance budget.}

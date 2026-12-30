@@ -130,6 +130,13 @@ test_that("a shared allocation is one simplex across terms", {
   w <- setNames(c(1,0,0,1), d$ids[d$terms %in% c("g", "g:x")])
   expect_error(bt_continuous_support(spec, w), "no continuous component")
   expect_equal(bt_continuous_support(spec, w * c(1,1,1,2)), c(.3, .6))
+  # delta + 2 * sigma * (1 - delta) with one share of both terms
+  scaled <- ordered
+  attr(scaled, "multiply_by") <- "sigma"
+  mixed <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],pow(sigma,-2)) }",
+    list(y = rep(c(0,.1,.2),3)), priors = list(intercept = fixed, g = ordered,
+      x = fixed, "g:x" = scaled, sigma = prior("uniform", list(1, 2))))
+  expect_equal(bt_continuous_support(mixed, w * c(1,1,1,2), at = .5, effects = TRUE), c(.3, 1.2))
   fit <- bt_fit(spec, chains = 2L, sample = 100L, burnin = 100L, adapt = 3000L, seed = 49L)
   result <- bt_project(fit, rbind(w))
   expect_true(all(result$atom))
@@ -203,4 +210,78 @@ test_that("a mixture with a point at zero is a gate of its other components", {
   expect_equal(three$probability, .5)
   expect_equal(three$law$probability, c(1, 2) / 3)
   for (law in list(normal, bt_gate(normal), bt_mixture(list(normal, wide)))) expect_identical(bt_spike_gate(law), law)
+})
+
+test_that("the increments of several ordered factors are products of their shares", {
+  data <- expand.grid(a = factor(1:3), b = factor(1:4), g = factor(c("u", "v")))
+  d <- bt_design(~ a * b * g, data, contrast = c(a = "cumulative", b = "cumulative", g = "treatment"))
+  half <- prior("normal", list(0, .5))
+  law <- function(...) prior_ordered(half, ...)
+  expect_error(prior_ordered(half, list(c(.5, .5))), "named by the ordered factors", class = "BayesTools_structured_law_error")
+  expect_error(prior_ordered(half, id = c("p", "q")), "named by the ordered factors", class = "BayesTools_structured_law_error")
+  draw <- function(term, law, n = 10L) bt_structured_rng(d, stats::setNames(list(law), term), n)
+  expect_error(draw("a:b", law(c(.5, .5))), "Name the allocations", class = "BayesTools_structured_law_error")
+  expect_error(draw("a:b", law(list(a = c(.2, .3, .5)))), "length does not match", class = "BayesTools_structured_law_error")
+  expect_error(draw("a:b", law(list(g = 1))), "not ordered", class = "BayesTools_structured_law_error")
+  expect_match(bt_law_info(law(list(a = c(.5, .5), b = list(alpha = c(2, 1, 1)))))$label, "a fixed shares 0.5, 0.5 b Dirichlet(2, 1, 1)", fixed = TRUE)
+
+  # Every level of g has a total and shares of its own.
+  set.seed(1)
+  x <- as.matrix(draw("a:b:g", law(list(b = list(alpha = c(3, 1, 1)))), 2e4L))
+  ids <- d$ids[d$terms == "a:b:g"]
+  at <- d$columns[ids, ]
+  expect_equal(unname(rowSums(x[, ids])), unname(x[, "ordered_total[1]"]))
+  expect_equal(unname(x[, ids]), unname(x[, "ordered_total[1]"] * x[, paste0("ordered_share_1[", at[, "a"], "]")] * x[, paste0("ordered_share_2[", at[, "b"], "]")]))
+  expect_lt(max(abs(colMeans(x[, paste0("ordered_share_2[", 1:3, "]")]) - c(3, 1, 1) / 5)), .01)
+
+  expect_error(bt_structured_rng(d, list("a:b" = law(id = c(typo = "s"))), 10L), "not ordered in this term", class = "bt_error")
+
+  # One ID shares the allocation of a factor with its main effect.
+  shared <- law(id = "s")
+  x <- as.matrix(bt_structured_rng(d, list(a = shared, b = law(), "a:b" = law(id = c(a = "s"))), 10L))
+  expect_length(grep("^ordered_share_[0-9]+\\[1\\]$", colnames(x)), 3L)
+  first <- d$ids[d$terms == "a"][1L]
+  same <- d$ids[d$terms == "a:b"][d$columns[d$ids[d$terms == "a:b"], "a"] == 1L]
+  expect_equal(unname(x[, first] / x[, "ordered_total[1]"]), unname(rowSums(x[, same]) / x[, "ordered_total[3]"]))
+})
+
+test_that("contrasts of several ordered factors reduce to those that they depend on", {
+  d <- bt_design(~ a:b, expand.grid(a = factor(1:3), b = factor(1:4)), contrast = "cumulative")
+  model <- function(law) {
+    bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],1) }", list(y = numeric(12)), list(intercept = prior("normal", list(0, 1)), "a:b" = law))
+  }
+  total <- prior("normal", list(0, .5))
+  ids <- d$ids[-1L]
+  a <- d$columns[ids, "a"]
+  b <- d$columns[ids, "b"]
+  weights <- function(w) stats::setNames(as.numeric(w), ids)
+  random <- model(prior_ordered(total, list(a = list(alpha = c(2, 1)))))
+  # The last level of both factors has the total, that of b alone a share of a.
+  expect_equal(bt_linear_probability(random, weights(ids %in% ids), .3)$below, stats::pnorm(.3, 0, .5))
+  expect_equal(bt_linear_density(random, weights(a == 1), .3)$below,
+               stats::integrate(function(s) stats::pnorm(.3 / s, 0, .5) * stats::dbeta(s, 2, 1), 0, 1)$value, tolerance = 1e-6)
+  expect_error(bt_linear_density(random, weights(a == 1 & b == 1), .3), "several ordered factors", class = "BayesTools_linear_target_unavailable")
+  fixed <- model(prior_ordered(total, list(a = c(.2, .8), b = c(.1, .3, .6))))
+  expect_equal(bt_linear_probability(fixed, weights(a == 1 & b <= 2), .03)$below, stats::pnorm(.03, 0, .5 * .2 * .4))
+
+  bounded <- model(prior_ordered(prior("uniform", list(-1, 2)), list(a = c(.2, .8))))
+  states <- .linear_states(bounded, weights((a == 1) - (a == 2) * (b == 1)), TRUE, NULL)
+  # The shares of b are at the vertex with .2 - .8 or at one with .2.
+  expect_equal(unlist(.structured_limits(bounded, states)[c("lower", "upper")]), c(lower = -1.2, upper = .6))
+})
+
+test_that("intervals that meet by rounding are connected", {
+  limits <- rbind(c(.1, .3), c(.1 + .2, .6))
+  for (scale in c(1, 10, -1)) {
+    scaled <- t(apply(scale * limits, 1L, sort))
+    expect_equal(.connected_support(scaled, scale * .29), sort(scale * c(.1, .6)))
+  }
+  expect_equal(.connected_support(rbind(c(.1, .3), c(.3001, .6)), .29), c(.1, .3))
+  # The contrast of a compulsory and an optional coefficient, whose parts meet at zero
+  d    <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, 0, -1, 1)), scale = FALSE)
+  spec <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],4) }", list(y = c(0, .1, .2, .1)),
+    priors = list(intercept = prior("point", list(0)), x = prior("uniform", list(0, .3)), z = prior("uniform", list(.1, .2))),
+    nulls = list(z = prior("point", list(0))))
+  for (scale in c(1, 10)) expect_equal(bt_continuous_support(spec, stats::setNames(scale * c(1, -3), d$ids[-1L]), at = 0), scale * c(-.6, .3))
+  expect_equal(.connected_support(rbind(c(-Inf, 0), c(0, Inf), c(1, 2)), 1), c(-Inf, Inf))
 })

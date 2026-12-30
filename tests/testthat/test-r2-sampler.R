@@ -54,6 +54,14 @@ test_that("the compiled budget joins the sampler", {
   }
 })
 
+test_that("the sampler takes the fixed share of a term and the weights of the blocks", {
+  skip_if_not_installed("rjags")
+  case <- budget_model(prior_R2(share = list(x = prior("beta", list(6, 2))), weights = c(g = 4, h = 1)), terms = c(x = 1, f = 1))
+  parts <- bt_r2_sampler(case$model, case$budget, list(NULL, NULL, 1L, 2L, 1L))
+  expect_same_posterior(case$model, bt_gaussian_sampler(case$model, budget = parts, sd = "sigma",
+                                                        coefficients = stats::setNames(list(1), case$design$ids[1])))
+})
+
 test_that("a budget has a stated place and one joint prior and can be empty", {
   set.seed(5)
   d <- data.frame(x = stats::rnorm(20), z = stats::rnorm(20), u = stats::rnorm(20), v = stats::rnorm(20))

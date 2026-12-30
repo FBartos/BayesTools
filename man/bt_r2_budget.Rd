@@ -178,8 +178,9 @@ blocks in the random variance of a term.
 
 \code{bt_r2_law()} returns a function of thresholds with the value of
 \code{\link{bt_r2_probability}()}, and the number of \code{draws} if it depends on
-simulated shares. Its attribute \code{breaks} contains the points
-where the density can have a jump or a pole. Coefficients and SDs are in units of
+simulated shares. The attribute \code{gap} tells whether a lower
+bound of the R-squared can leave a gap around zero in the values of a coefficient, so
+that \code{\link{bt_density_ratio}()} should not smooth its draws. Coefficients and SDs are in units of
 the residual SD.
 
 Invalid declarations raise a \code{BayesTools_r2_error}, and valid ones without

@@ -141,6 +141,48 @@ test_that("under redistribution every configuration has the prior of its own mod
   }
 })
 
+test_that("terms have their own fixed shares and blocks their own weights", {
+  expect_error(prior_R2(share = list(prior("beta", list(1, 1)))), "by its term", class = "BayesTools_law_error")
+  expect_error(prior_R2(weights = 0), "at least 0.01", class = "BayesTools_law_error")
+  expect_error(prior_R2(weights = 2, kernel = "normal"), "instead of 'weights'", class = "BayesTools_law_error")
+  compile <- function(...) {
+    set.seed(1)
+    design <- bt_design(~ x + z + w, data.frame(x = stats::rnorm(20), z = stats::rnorm(20), w = stats::rnorm(20)))
+    p <- bt_program()
+    list(budget = bt_r2_budget(p, prior_R2(...), design, c(x = 1, z = 1, w = 1), list(g = c("random_intercept", "x"), h = c("x", "z"))),
+         program = p, design = design)
+  }
+  expect_error(compile(share = list(w = prior("beta", list(2, 1)))), "both a fixed effect and random slopes", class = "BayesTools_r2_error")
+  expect_error(compile(weights = c(g = 2)), "every random-effect block: g, h", class = "BayesTools_r2_error")
+  # When a block closes, the other one has the whole random part of its term.
+  slope <- bt_design(~ x, data.frame(x = c(-1, 0, 1)))
+  for (closed in c("sd(x | g)", "x")) {
+    budget <- bt_r2_budget(bt_program(), prior_R2(share = list(x = prior("beta", list(6, 2))), weights = c(g = 5, h = 1), gate_action = "redistribute",
+                                                  inclusion = stats::setNames(list(0), closed)),
+                           slope, c(x = as.numeric(closed != "x")), list(g = "x", h = "x"))
+    shares <- bt_with_seed(1, colMeans(.r2_share_draws(budget, NULL, 1e5)))
+    expect_lt(max(abs(shares - if (closed == "x") c(0, 5, 1) / 6 else c(3, 0, 1) / 4)), .004)
+  }
+  # A uniform share is a Beta(1, 1) share, also for the random part.
+  for (law in list(prior("uniform", list(.2, .7)), prior("normal", list(.3, .2), list(0, 1)))) {
+    expect_equal(bt_law_probability(.complement_law(law), c(.4, .6))$below, bt_law_probability(law, c(.6, .4))$above)
+  }
+  case <- compile(share = list(x = prior("beta", list(6, 2))), weights = c(h = 1, g = 4))
+  leaves <- case$budget$leaves
+  # x has a quarter of the variance, 6/8 of it in the fixed effect. The blocks
+  # divide the remainder 4:1. The uniform prior of z stays.
+  expected <- c(x = 6/8, z = 1/2, w = 1, "sd(1 | g)" = 1, "sd(x | g)" = 2/8 * 4/5, "sd(x | h)" = 2/8 / 5, "sd(z | h)" = 1/2) / 4
+  n <- 1e5
+  draws <- vapply(case$program$priors, bt_rng, numeric(n), n = n)
+  draws <- cbind(draws, matrix(1, n, length(case$design$ids), dimnames = list(NULL, case$design$ids)))
+  values <- bt_program_values(case$program, draws, case$design)
+  shares <- list(program = vapply(leaves$share, function(id) rep_len(values[[id]], n), numeric(n)), draws = .r2_share_draws(case$budget, NULL, n))
+  for (x in shares) expect_lt(max(abs(colMeans(x) - expected[leaves$label]) / apply(x, 2, stats::sd)) * sqrt(n), 4.5)
+  # The independent Beta laws of the leaf sd(x | g)
+  own <- case$budget$shares[[which(leaves$label == "sd(x | g)")]]
+  expect_equal(lapply(own, function(law) unname(unlist(law$parameters))), list(c(2, 6), c(4, 1)))
+})
+
 test_that("a coordinate that never moves is found on its sampling scale", {
   skip_if_not_installed("rjags")
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1)))
@@ -383,4 +425,48 @@ test_that("the SDs of a block share the variance of its leaf", {
   }
   expect_error(compile("normal", 2, c("a", "b", "c")), "has 2 SDs", class = "BayesTools_r2_error")
   expect_error(compile("normal", 3, c("a", NA, "c")), "mean square", class = "BayesTools_r2_error")
+})
+
+test_that("a lower bound of R-squared can leave a gap in the values of a coefficient", {
+  bounded <- prior("uniform", list(.2, .25))
+  half    <- prior("point", list(.5))
+  gap <- function(inclusion, total = bounded, share = half, action = "redistribute", ...) {
+    inclusion <- utils::modifyList(list("sd(x | g)" = 0, "sd(1 | g)" = 0, "sd(1 | h)" = 0), inclusion)
+    case <- budget_model(prior_R2(total = total, share = share, gate_action = action, inclusion = inclusion, concentration = 1, ...), terms = c(x = .5, f = 0))
+    law  <- bt_with_seed(1, bt_r2_law(case$model, case$budget, quantity = "coefficient", conditional = TRUE,
+                                      weights = stats::setNames(1, case$design$ids[2L]), draws = 5000L))
+    # Simulated coefficients of a law without a gap are close to zero.
+    set.seed(1)
+    values <- budget_draws(case, 2e4)$values[[case$coefficients[2L]]]
+    expect_identical(min(abs(values[values != 0])) > .1, attr(law, "gap"))
+    attr(law, "gap")
+  }
+  expect_true(gap(list()))
+  expect_true(gap(list("sd(x | g)" = 1)))
+  expect_true(gap(list("sd(x | g)" = .5)))
+  # Another term or the random slope always has a share that can be close to one.
+  expect_false(gap(list("sd(1 | g)" = 1)))
+  expect_false(gap(list("sd(1 | h)" = 1)))
+  expect_false(gap(list("sd(x | g)" = 1), share = prior("beta", list(1, 1))))
+  expect_false(gap(list(), action = "remove"))
+  expect_false(gap(list(), total = prior("beta", list(1, 2))))
+  # A total concentration that is not exact in binary leaves no share to other terms.
+  p      <- bt_program()
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+  budget <- bt_r2_budget(p, prior_R2(total = bounded, concentration = 2/3), design, c(x = 1))
+  law    <- bt_r2_law(list(priors = p$priors), budget, quantity = "coefficient", weights = stats::setNames(1, design$ids[2L]))
+  expect_true(attr(law, "gap"))
+  size   <- .55 / sqrt(budget$basis$x$moment[1L])
+  expect_equal(law(size)$density, bt_r2_probability(bounded, .55, quantity = "coefficient")$density * .55 / size)
+})
+
+test_that("the open random parts of a term divide their share", {
+  # One of two random slopes is closed, and the other one has all of their share.
+  data   <- data.frame(x = c(-1, 0, 1, 2, 0, 1))
+  p      <- bt_program()
+  budget <- bt_r2_budget(p, prior_R2(share = prior("point", list(.5)), gate_action = "redistribute", inclusion = list("sd(x | g)" = 0)),
+                         bt_design(~ x, data), c(x = 1), list(g = "x", h = "x"))
+  set.seed(1)
+  share <- .r2_share_draws(budget, NULL, 10L)
+  expect_equal(unname(share), matrix(rep(c(.5, 0, .5), each = 10), 10))
 })
