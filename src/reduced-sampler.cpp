@@ -205,6 +205,12 @@ struct ReducedSampler final : jags::Sampler {
             throw std::runtime_error("The random variance partition does not match the intercepts");
           }
           nested = std::make_unique<reduced::NestedIntercepts>(rows);
+          if (parts.exchange && (rows.family != reduced::Family::kNegBinomial || budget.shape < 0 ||
+              rows.terms[nested->order.front()].groups != rows.n || parts.scale != 1. ||
+              budget.normal_refs.columns.size() != 1 || budget.normal_refs.columns[0].column != 0 ||
+              budget.normal_refs.columns[0].factor != 1. || budget.normal_refs.innovation[0])) {
+            throw std::runtime_error("The dispersion exchange requires a row effect, an intercept and an inverse shape");
+          }
         }
       }
       row_law = std::make_unique<reduced::RowLaw>(rows);
@@ -1274,6 +1280,7 @@ struct ReducedSampler final : jags::Sampler {
     if (approximate && !budget.units.empty() && rng.uniform() < .25) stretch(chain, rng, rows, shape, now, effects, eta);
     if (shape_step) {
       latent.shape = shape_step->draw(chain, rows, eta, now.sd, adapt, rng);
+      if (budget.components.exchange) dispersion(chain, rng, rows, now, effects, eta, latent.shape);
       shape = reduced::Shape(latent.shape.shape);
     }
     latent.rows.resize(2*rows.n);
@@ -1289,6 +1296,72 @@ struct ReducedSampler final : jags::Sampler {
     // expected rates: acceptance and relative information.
     own.fit(rows);
     own.next = own.fits < 10 ? 5 : own.fits == 10 ? 25 : 2*own.next;
+  }
+
+  // Exchange the two sources of overdispersion at fixed F = phi + gate*v.
+  // phi is reciprocal shape and v the row variance (live even if excluded).
+  // In coordinates F and t = log(v/phi), the Jacobian to (log v, log phi)
+  // is 1/F in either model. A symmetric gate flip can accompany either
+  // the random walk or an independent angle on the square-root shares.
+  void dispersion(unsigned int chain, jags::RNG& rng, const reduced::Rows& rows, Position& now,
+                  Vec& effects, Vec& eta, ShapeStep::Value& shape) const {
+    const auto& parts = budget.components;
+    const auto j = nested->order.front();
+    const auto& term = rows.terms[j];
+    const bool open = now.included[j];
+    const bool include = !parts.gates.empty() && rng.uniform() < .18 ? !open : open;
+    if (!open && !include) return;
+    const double h = now.s.h[parts.unit], v = h*now.fractions[j], phi = shape.coordinate;
+    const double total = phi + open*v, t = std::log(v/phi);
+    const bool independent = rng.uniform() < .6;
+    const double next_t = independent ? 2.*std::log(std::tan(1.5707963267948966*rng.uniform())) :
+                                       t + (rng.uniform() < .65 ? .75 : 2.8)*rng.normal();
+    const double ratio = std::exp(next_t), next_phi = total/(1. + include*ratio), next_v = next_phi*ratio;
+    if (!(next_v > 0. && next_phi > 0. && std::isfinite(next_v + next_phi) && std::isfinite(1./next_phi))) return;
+    const auto intercept = budget.normal_refs.columns.front().position;
+    const double shift = .5*(open*v - include*next_v), b = now.lik.scaled.e[0];
+    auto proposed = now.s;
+    auto& next_h = proposed.h[parts.unit];
+    next_h = 0.;
+    const auto amount = [&](std::size_t a) { return a == j ? next_v : h*now.fractions[a]; };
+    for (std::size_t a = 0; a < now.fractions.size(); ++a) next_h += amount(a);
+    // Uniform partition and its Jacobian, shape prior on the log scale,
+    // unit-Jacobian shift of the intercept, and (if used) angle proposal.
+    double change = budget::log_parts(budget.prior, proposed) - budget::log_parts(budget.prior, now.s)
+      + std::log(next_v/v) - now.fractions.size()*std::log(next_h/h)
+      + log_density_at(budget.shape, chain, next_phi) - log_density_at(budget.shape, chain, phi)
+      + std::log(next_phi/phi)
+      + log_density_at(intercept, chain, b + shift) - log_density_at(intercept, chain, b);
+    if (independent) change += .5*(t - next_t) + std::log1p(ratio) - std::log1p(v/phi);
+
+    // Transport each row innovation at fixed standardized residual.
+    // The local approximations define only this invertible map. The
+    // acceptance step uses the full likelihood and derivative ratio.
+    const double sd = open*std::sqrt(v), next_sd = include*std::sqrt(next_v);
+    Vec moved(rows.n), innovations(rows.n);
+    for (std::size_t i = 0; i < rows.n; ++i) {
+      const auto a = term.first + reduced::idx(term.group, i);
+      const double old = effects[a], base = eta[i] - sd*old;
+      const reduced::RowTransport from(base, sd, phi, rows.y[i]);
+      const reduced::RowTransport to(base + shift, next_sd, next_phi, rows.y[i]);
+      const double residual = from.invert(old);
+      const double value = to(residual);
+      if (!std::isfinite(value)) return;
+      innovations[i] = value;
+      moved[i] = base + shift + next_sd*value;
+      change += std::log(to.derivative(residual)/from.derivative(residual)) + .5*(old*old - value*value);
+    }
+    change += shape_step->change(rows, moved, shape.shape, 1./next_phi);
+    if (!(std::log(rng.uniform()) < change)) return;
+    for (std::size_t i = 0; i < rows.n; ++i) effects[term.first + reduced::idx(term.group, i)] = innovations[i];
+    for (std::size_t a = 0; a < now.fractions.size(); ++a) now.fractions[a] = amount(a)/next_h;
+    now.s.h[parts.unit] = next_h;
+    now.included[j] = include;
+    now.s.random_open[parts.unit] = std::any_of(now.included.begin(), now.included.end(), [](char g) { return g; });
+    now.loading[j] = next_sd;
+    now.lik.scaled.e[0] = b + shift;
+    shape = {next_phi, 1./next_phi};
+    eta.swap(moved);
   }
 
   // The total of the budget given the group effects: one factor scales all

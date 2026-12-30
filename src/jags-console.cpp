@@ -802,6 +802,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
       auto& own = out->components;
       own.unit = require_int(list_field(parts, "unit"), "components.unit") - 1;
       own.scale = require_double(list_field(parts, "scale"), "components.scale");
+      own.exchange = require_bool(list_field(parts, "exchange"), "components.exchange");
       if (own.unit < 0 || static_cast<std::size_t>(own.unit) >= out->units.size() || !(own.scale > 0.) ||
           out->prior.redistribute || !out->table.empty() || out->sweeps != 1) {
         throw std::runtime_error("Invalid random variance unit");

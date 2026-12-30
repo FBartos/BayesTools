@@ -121,7 +121,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     .model_stop("No parameter of this model has a joint sampler.", c("BayesTools_sampler_unavailable", "BayesTools_sampler_declaration_error"))
   }
   components <- if (latent && sweeps == 1L && !length(joints) && !length(blocks) && !isTRUE(variance$redistribute)) {
-    .sampler_components(model, budget, variance, group, fail)
+    .sampler_components(model, budget, variance, normal, group, fail)
   }
   shape <- model$reduced$shape
   shape_at <- if (is.null(shape)) 0L else .sampler_shape(model, shape, group)
@@ -142,7 +142,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 
 # The variance of a random slope or of a unit divided among nested
 # intercepts. Every component has its own optional inclusion indicator.
-.sampler_components <- function(model, budget, variance, group, fail) {
+.sampler_components <- function(model, budget, variance, normal, group, fail) {
   parts <- budget$components
   if (is.null(parts)) return(NULL)
   size <- model$reduced$size
@@ -169,8 +169,23 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     }
     length(group$nodes)
   }, 0L)
-  list(unit = as.integer(parts$unit), scale = parts$scale, sticks = sticks,
+  # Only an inverse gamma shape prior puts 1/shape directly in the graph.
+  shape <- model$reduced$shape
+  exchange <- isTRUE(parts$observation) && !slope && parts$scale == 1 &&
+    model$reduced$family == "negbinomial" && !is.null(shape) &&
+    identical(model$priors[[shape]]$distribution, "invgamma") && !shape %in% names(model$nulls) &&
+    .sampler_intercept(model, normal)
+  list(unit = as.integer(parts$unit), scale = parts$scale, sticks = sticks, exchange = exchange,
        gates = vapply(gates, group$add, 0L, USE.NAMES = FALSE))
+}
+
+# One ungated normal intercept directly on the scale of the predictor.
+.sampler_intercept <- function(model, normal) {
+  ids <- normal$ids
+  columns <- normal$plan$columns
+  length(ids) == 1L && columns$column == 1L && columns$factor == 1 &&
+    columns$innovation == 0L && normal$plan$units[[1L]]$gate_at == 0L &&
+    identical(model$priors[[ids]]$distribution, "normal") && all(model$design$matrix[, 1L] == 1)
 }
 
 # The coordinates of positive parameters of a likelihood by rows, the places

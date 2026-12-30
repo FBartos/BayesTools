@@ -416,6 +416,7 @@ struct ReducedPlanData {
     int unit = -1;
     double scale = 1.;
     std::vector<int> sticks, gates;
+    bool exchange = false;
   } components;
   int latent = -1;                 // latent variables of the likelihood
   int shape = -1;                  // coordinate of its shape parameter

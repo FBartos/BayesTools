@@ -94,6 +94,39 @@ public:
   };
 };
 
+// Conditional innovation of a negative binomial row. A quadratic warp
+// captures skew near the mode, continued linearly beyond three SDs.
+// Bounding its coefficient by .12 keeps the derivative above .28*scale.
+class RowTransport {
+  double mode_ = 0., scale_, skew_;
+
+  double warp(double a) const {
+    const double b = std::max(-3., std::min(3., a));
+    return a + skew_*(2. + b*(2.*a - b));
+  }
+
+public:
+  RowTransport(double base, double sd, double phi, double y) {
+    double precision = 1., f = 1.;
+    for (int iter = 0; iter < 5; ++iter) {
+      const double mu = std::exp(base + sd*mode_);
+      f = 1./(1. + phi*mu);
+      precision = 1. + sd*sd*(1. + phi*y)*mu*f*f;
+      mode_ += (sd*(y - mu)*f - mode_)/precision;
+    }
+    scale_ = 1./std::sqrt(precision);
+    skew_ = std::max(-.12, std::min(.12, (2.*f - 1.)*sd*scale_*(1./precision - 1.)/6.));
+  }
+  double operator()(double a) const { return mode_ + scale_*warp(a); }
+  double derivative(double a) const { return scale_*(1. + 2.*skew_*std::max(-3., std::min(3., a))); }
+  double invert(double x) const {
+    const double z = (x - mode_)/scale_;
+    if (z > warp(3.)) return 3. + (z - warp(3.))/(1. + 6.*skew_);
+    if (z < warp(-3.)) return -3. + (z - warp(-3.))/(1. - 6.*skew_);
+    return 2.*(z - 2.*skew_)/(1. + std::sqrt(1. + 4.*skew_*(z - 2.*skew_)));
+  }
+};
+
 } // namespace reduced
 } // namespace bt
 #endif

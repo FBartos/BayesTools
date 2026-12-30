@@ -121,6 +121,13 @@ slope unit may instead have \code{weights = character()} and a gate with
 prior probability one half. Its loading row keeps the current correlation
 when the variance and gate change.
 
+For a negative binomial model with one of the nested intercepts per
+observation, \code{components} can include \code{observation = TRUE}.
+With an inverse gamma shape prior and a normal intercept on the predictor
+scale, a Metropolis step exchanges variance between the observation effect
+and the reciprocal shape, allowing its indicator to change. The likelihood
+includes the proposed intercept and observation effects.
+
 With one observation per random effect, data determine the residual variance
 \eqn{\sigma^2}, the variance \eqn{\tau^2} of an exchangeable block and its
 correlation \eqn{\rho} only through \eqn{\sigma^2 + \tau^2} and

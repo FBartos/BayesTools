@@ -45,6 +45,14 @@ public:
       throw std::runtime_error("The shape of the likelihood needs one parameter with a prior");
   }
 
+  // After draw(), the profile holds the current predictor. Reuse its
+  // ordering of the rows for the proposed predictor and shape.
+  double change(const reduced::Rows& rows, const std::vector<double>& eta, double before, double after) {
+    const double from = likelihood_(before);
+    likelihood_.load(rows, eta.data(), 1.);
+    return likelihood_(after) - from;
+  }
+
   // The nodes keep their values.
   Value draw(unsigned int chain, const reduced::Rows& rows, const std::vector<double>& eta, double sd, bool adapt, jags::RNG& rng) {
     if (likelihood_.empty()) likelihood_ = reduced::ShapeProfile(rows);

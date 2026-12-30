@@ -3,6 +3,7 @@
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
 - Sample the variances and inclusion indicators of nested random intercepts and individual slopes together.
+- Update negative binomial dispersion jointly with the variance of observation-level intercepts.
 
 - Specify models, joint draws and contrasts using the new BayesTools interfaces.
 - Fit ordered predictors and shared shrinkage priors and evaluate their marginal likelihoods.
