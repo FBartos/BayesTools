@@ -43,21 +43,25 @@
 bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL, at = NULL, effects = FALSE) {
   if (effects) {
     effect <- .effect_parts(model, weights, conditional, event)
+    if (isTRUE(effect$constant)) .model_stop("There is no continuous component.")
     weights <- effect$weights
     conditional <- effect$conditional
   }
   if (!effects || is.null(effect$source)) {
     limits <- .linear_limits(model, .linear_states(model, weights, conditional, event))
   } else {
-    # A sum with a multiple of the multiplier has its ends at those of the multiplier.
     whole <- effect$parts[1L, ] + effect$probe * effect$parts[2L, ]
-    limits <- lapply(1:2, function(row) if (!length(whole)) matrix(0, 1L, 2L) else
-      .linear_limits(model, .linear_states(model, whole, conditional, event), effect$parts[row, ]))
-    slope <- limits[[2L]] + effect$direct
-    ends <- function(scale) limits[[1L]] + ifelse(slope == 0 | scale == 0, 0, scale * slope[, if (scale < 0) 2:1 else 1:2, drop = FALSE])
-    first <- ends(effect$law$lower)
-    last <- ends(effect$law$upper)
-    limits <- cbind(pmin(first[, 1L], last[, 1L], na.rm = TRUE), pmax(first[, 2L], last[, 2L], na.rm = TRUE))
+    states <- if (length(whole)) .linear_states(model, whole, conditional, event)
+    ends <- function(weights, shift) shift + if (length(whole)) .linear_limits(model, states, weights) else matrix(0, 1L, 2L)
+    # Every end is an extreme of linear functions of the multiplier, and thus
+    # at one of its bounds. Without a bound, only the sign of a slope matters.
+    scales <- c(effect$law$lower, effect$law$upper)
+    limits <- lapply(unique(c(scales, min(max(0, scales[1L]), scales[2L]))), function(scale) {
+      if (is.finite(scale)) return(ends(effect$parts[1L, ] + scale * effect$parts[2L, ], scale * effect$direct))
+      slope <- ends(sign(scale) * effect$parts[2L, ], sign(scale) * effect$direct)
+      cbind(ifelse(slope[, 1L] < 0, -Inf, Inf), ifelse(slope[, 2L] > 0, Inf, -Inf))
+    })
+    limits <- cbind(do.call(pmin, lapply(limits, function(x) x[, 1L])), do.call(pmax, lapply(limits, function(x) x[, 2L])))
   }
   .connected_support(limits, at)
 }
@@ -76,7 +80,8 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   on <- bt_on_bounds(at, parts)
   parts <- parts[parts[, 1L] <= on & parts[, 2L] >= on, , drop = FALSE]
   if (!nrow(parts)) .model_stop("The point is outside of the continuous support.")
-  as.vector(parts[1L, ])
+  # A rounded bound does not exclude the point.
+  c(min(parts[1L, 1L], at), max(parts[1L, 2L], at))
 }
 
 # The ends of every component of a contrast. Other weights of the same

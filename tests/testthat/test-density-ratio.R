@@ -55,6 +55,8 @@ test_that("draws at a bound of the prior keep their mass", {
   pole <- prior("beta", list(.1, 1))
   near <- bt_quantile(pole, stats::ppoints(4000))
   expect_equal(bt_density_ratio(near, .01, function(x) bt_law_probability(pole, x)$density), bt_density_ratio(near, .01, pole), tolerance = 1e-3)
+  # The search finds a narrow gap next to the null.
+  expect_equal(.density_interval(function(x) bt_law_probability(gap, x)$density, .011, .3), c(.01, Inf), tolerance = 1e-4)
   # A zero or an unknown height at one point is no bound.
   hole <- function(x) ifelse(x == 0, 0, ifelse(x == .05, NA, stats::dnorm(x)))
   near <- stats::rnorm(1e4)

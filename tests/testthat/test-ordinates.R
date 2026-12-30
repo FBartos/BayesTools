@@ -1011,6 +1011,14 @@ test_that("priors of effects average over the parameter that multiplies them", {
   bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws)
   expect_equal(ends(stats::setNames(c(1, 1), design$ids[1:2])), c(-Inf, Inf))
   expect_equal(ends(slope), c(0, Inf))
+  # A multiplier with a negative part
+  laws[[design$ids[2]]] <- unit(prior("uniform", list(0, 1)), "sigma")
+  signs <- list(list(prior("uniform", list(-2, 1)), c(-2, 1)), list(prior("uniform", list(-2, -1)), c(-2, 0)), list(normal(1), c(-Inf, Inf)))
+  for (case in signs) {
+    laws[["sigma"]] <- case[[1L]]
+    bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws)
+    expect_equal(bt_continuous_support(bounded, slope, at = -.5, effects = TRUE), case[[2L]])
+  }
   # An unused coefficient has no influence.
   expect_equal(bt_effect_probability(model, c(slope, stats::setNames(0, design$ids[1])), .3), out)
 })

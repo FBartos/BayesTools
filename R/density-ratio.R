@@ -23,11 +23,12 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
 
 # The interval around a point where a density is not zero, within a distance, for
 # laws without declared ends, such as those of shares. The steps are no round
-# numbers, because a density can be zero or missing at a single point.
+# numbers, because a density can be zero or missing at a single point, and
+# are small next to the point, where a narrow gap matters most.
 .density_interval <- function(density, at, reach) {
   # A height that cannot be calculated, such as that next to zero, is not known to be zero.
   empty <- function(x) vapply(x, function(point) tryCatch(density(point) %in% 0, bt_ordinate_error = function(e) FALSE), NA)
-  steps <- reach * (seq_len(8L) - 1 / pi) / 8
+  steps <- reach * c((1 - 1 / pi) / 2^(6:1), seq_len(8L) - 1 / pi) / 8
   vapply(c(-1, 1), function(side) {
     outside <- which(empty(at + side * steps))
     if (!length(outside)) return(side * Inf)
@@ -58,8 +59,8 @@ bt_density_ratio <- function(x, at, prior, method = "KDE", support = NULL, conti
     prior <- function(x) exp(bt_log_density(law, x))
   }
   if (!is.function(prior)) .ordinate_error("Supply a prior or a function that returns its density.")
-  # This checks the draws, the null and the method.
-  posterior <- bt_draws_log_density(x, at, method)
+  # This checks the draws, the null, the method and the support.
+  posterior <- bt_draws_log_density(x, at, method, if (is.null(support)) c(-Inf, Inf) else support)
   height <- prior(at)
   if (!isTRUE(is.finite(height) && height > 0)) .ordinate_error("The prior needs a positive finite density at the null.")
   reach <- if (method == "normal") 1e-6 * stats::sd(x) else 4 * stats::bw.nrd0(x)

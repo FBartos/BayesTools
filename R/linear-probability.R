@@ -301,7 +301,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 # weight of the multiplier itself.
 .effect_parts <- function(model, weights, conditional, event) {
   if (!inherits(model, "bt_model")) .model_stop("Expected a compiled model.")
-  if (!is.numeric(weights) || !.valid_ids(names(weights))) .ordinate_error("Supply weights named by coefficients.")
+  if (!is.numeric(weights) || !.valid_ids(names(weights)) || any(!is.finite(weights))) .ordinate_error("Supply weights named by coefficients.")
   weights <- weights[weights != 0]
   modifiers <- model$modifiers[intersect(names(weights), names(model$modifiers))]
   scaled <- vapply(modifiers, is.character, NA)
@@ -317,6 +317,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
     if (law$distribution == "point") {
       weights[scaled] <- weights[scaled] * law$lower
       scaled <- character()
+      if (all(weights == 0)) return(list(constant = TRUE))
     }
   }
   if (!length(scaled)) return(list(weights = weights, conditional = conditional))
@@ -343,8 +344,8 @@ bt_effect_probability <- function(model, weights, at, conditional = TRUE, nodes 
   if (!.draw_integer(nodes, 4L)) .ordinate_error("Use at least four quadrature nodes per panel.")
   constant <- function(gap) list(density = 0 * gap, below = as.numeric(gap > 0), above = as.numeric(gap < 0), atom = as.numeric(gap == 0))
   effect <- .effect_parts(model, weights, conditional, event)
+  if (isTRUE(effect$constant)) return(constant(at))
   weights <- effect$weights
-  if (all(weights == 0)) return(constant(at))
   if (is.null(effect$source)) return(bt_linear_density(model, weights, at, conditional, event))
   law <- effect$law
   parts <- effect$parts

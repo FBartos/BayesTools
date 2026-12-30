@@ -58,4 +58,8 @@ test_that("linear support respects negative scales, atoms and separated slabs", 
   expect_equal(bt_continuous_support(d, c(x = 1), at = .1), c(.1,.4))
   expect_equal(bt_continuous_support(d, c(x = 1), at = -.3), c(-.5,-.1))
   expect_error(bt_continuous_support(d, c(x = 1), at = 0), "outside")
+  # A rounded bound contains its point.
+  short <- bt_model("model{ y ~ dnorm(x,1) }", list(y = 0), list(x = prior("uniform", list(0, .3))))
+  expect_identical(bt_continuous_support(short, c(x = 3), at = .9), c(0, .9))
+  expect_identical(bt_continuous_support(short, c(x = -3), at = -.9), c(-.9, 0))
 })

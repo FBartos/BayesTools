@@ -130,6 +130,13 @@ test_that("a shared allocation is one simplex across terms", {
   w <- setNames(c(1,0,0,1), d$ids[d$terms %in% c("g", "g:x")])
   expect_error(bt_continuous_support(spec, w), "no continuous component")
   expect_equal(bt_continuous_support(spec, w * c(1,1,1,2)), c(.3, .6))
+  # delta + 2 * sigma * (1 - delta) with one share of both terms
+  scaled <- ordered
+  attr(scaled, "multiply_by") <- "sigma"
+  mixed <- bt_regression(d, "for(i in 1:N){ y[i] ~ dnorm(eta[i],pow(sigma,-2)) }",
+    list(y = rep(c(0,.1,.2),3)), priors = list(intercept = fixed, g = ordered,
+      x = fixed, "g:x" = scaled, sigma = prior("uniform", list(1, 2))))
+  expect_equal(bt_continuous_support(mixed, w * c(1,1,1,2), at = .5, effects = TRUE), c(.3, 1.2))
   fit <- bt_fit(spec, chains = 2L, sample = 100L, burnin = 100L, adapt = 3000L, seed = 49L)
   result <- bt_project(fit, rbind(w))
   expect_true(all(result$atom))
