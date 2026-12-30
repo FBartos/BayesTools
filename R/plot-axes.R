@@ -212,9 +212,8 @@ bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero =
   )
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Support and Jacobian of a display transformation
 #'
 #' Supplies transformed bounds to prior plots. `.bt_transform_eval()`
@@ -256,10 +255,7 @@ bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero =
 #' @param support Source endpoints.
 #' @param transform Monotone display map.
 #' @return Ordered bounds and the direction of the map.
-#' @name bt_transform_support
 #' @noRd
-NULL
-
 bt_transform_support <- function(support, transform = "identity") {
   if (!is.numeric(support) || length(support) != 2L || anyNA(support)) {
     .bt_plot_error("Supply two support bounds.", "BayesTools_plot_input")
@@ -583,33 +579,33 @@ bt_transform_support <- function(support, transform = "identity") {
 }
 
 # Estimate quantiles directly from an evaluated density curve via trapezoidal CDF
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Approximate quartiles of a displayed curve
 #'
 #' Locates the central part of a trace for `bt_resolve_ycap()`.
 #'
 #' @section Model and estimand of a quantile from grid ordinates:
-#' The target is a quantile of the normalized displayed curve.
-#' The interpolation convention between knots is Not stated.
+#' Approximate a quantile of the normalized displayed curve. Interpolation
+#' is Not stated in the help. The implementation spreads each trapezoid's
+#' mass uniformly across its interval.
 #'
 #' @section Derivation:
-#' 1. Sort the finite nonnegative ordinates. Each straight segment gives
+#' 1. Keep finite pairs with \eqn{y\ge0} and sort by \eqn{x}. Each segment gives
 #'    `area` \eqn{A_i=(x_{i+1}-x_i)(y_i+y_{i+1})/2}.
 #' 2. Divide cumulative areas by `total`. In the first crossing interval
 #'    interpolate the tabulated CDF linearly between `c0` and `c1`,
 #'    giving \eqn{x_i+(x_{i+1}-x_i)(p-c_0)/(c_1-c_0)}.
 #'
 #' @section What must not change:
-#' This approximation assumes uniform mass within each interval.
-#' It depends on grid resolution and the displayed domain.
+#' Interpolate cumulative area. Integrating a sloping density within
+#' the crossing interval gives a different quantile.
 #'
 #' @section Decisions:
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1-identities.R`
 #'
 #' @param df Curve coordinates.
 #' @param probs Requested levels.
@@ -706,9 +702,8 @@ bt_transform_support <- function(support, transform = "identity") {
   c(lo, hi)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Quantiles for a display window
 #'
 #' Provides central windows to `bt_law_range()` and posterior plots.
@@ -716,7 +711,9 @@ bt_transform_support <- function(support, transform = "identity") {
 #' @section Model and estimand of central coverage before tail capping:
 #' For coverage \eqn{c} let \eqn{\alpha=(1-c)/2}. Compute the continuous
 #' quantiles at \eqn{\alpha,1/4,1/2,3/4,1-\alpha}. Include the declared
-#' atoms separately. The choice of sample quantile interpolation is Not stated.
+#' atoms separately. Sample interpolation is Not stated in the help.
+#' Explicit weights use the empirical inverse, even for equal weights.
+#' Unweighted draws use type 7.
 #'
 #' @section Derivation:
 #' 1. `q_fn` supplies the five values directly. Otherwise exclude `atom_mask`
@@ -752,10 +749,7 @@ bt_transform_support <- function(support, transform = "identity") {
 #' @param tail_iqr Half-IQR multiplier.
 #' @param atom_mask Declared point rows.
 #' @return Window, quantiles and atom locations.
-#' @name bt_distribution_range
 #' @noRd
-NULL
-
 bt_distribution_range <- function(q_fn = NULL, draws = NULL, weights = NULL,
                                   atoms = numeric(0), support = c(-Inf, Inf),
                                   coverage = 0.999, tail_iqr = 4, atom_mask = NULL) {
@@ -873,9 +867,8 @@ bt_law_range <- function(law, coverage = 0.999, tail_iqr = 4) {
 
 # Exact piecewise-linear excess width and excess area above height h on a
 # single sorted polyline (splitting cleanly at NA breaks).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Area hidden above a display cap
 #'
 #' Checks the width and mass limits for finite peaks in `bt_resolve_ycap()`.
@@ -892,12 +885,16 @@ bt_law_range <- function(law, coverage = 0.999, tail_iqr = 4) {
 #'    \eqn{t=e_1/(e_1-e_2)}. Take width `seg` equal to \eqn{t\Delta x}
 #'    or \eqn{(1-t)\Delta x} on the positive side and half that width
 #'    times the positive excess for the triangular area.
-#' 3. Sum within each group. The finite-peak rule tests each affected
-#'    group separately and reports the largest clipped area.
+#' 3. For automatic caps, first allow headroom above the maximum outside
+#'    declared pole neighborhoods while protecting other groups' peaks.
+#'    Otherwise try 80 log-spaced heights in ascending order. Take the
+#'    first with peak strictly above `tower_ratio` times the height and
+#'    with width fraction and area within limits for every clipped group.
+#'    Report the largest group excess.
 #'
 #' @section What must not change:
-#' This is area of the plotted curve above the cap. A declared pole or a
-#' manual cap does not supply the same mass estimate.
+#' Only the finite-peak rule estimates omitted area. Active manual and
+#' pole caps report `NA` for omitted mass.
 #'
 #' @section Decisions:
 #' None recorded
