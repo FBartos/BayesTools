@@ -74,7 +74,7 @@ row-kernel normalization and IWMDE proposal weighting.}
 disjoint branch scales during numerical normalization and IWMDE proposal fitting.
 At least 50 rows of each stratum are used, or all of its rows, also if
 \code{samples} is smaller, and every stratum has its share of all rows as weight.
-With several strata, IWMDE uses the normalized conditional density, as in qCMDE,
+If the rows that are not \code{direct} have several strata, IWMDE uses the normalized conditional density, as in qCMDE,
 for the rows of a stratum and kind of support with fewer than 50 distinct values,
 because a proposal from so few values is not reliable.}
 \item{inverse}{Optional function of row indices and evaluation values for

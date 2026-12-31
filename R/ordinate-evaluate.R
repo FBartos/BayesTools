@@ -1077,7 +1077,17 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     peak <- max(terms)
     scaled <- exp(terms - peak)
     log_value <- log(mass) + log(mean(scaled)) + peak
-    precision <- .ordinate_precision(scaled, chain[rows], unique(chain))
+    precision <- if (size == n || length(total_rows) == 1L) .ordinate_precision(scaled, chain[rows], unique(chain)) else {
+      # The frequencies of the strata vary along the whole chains, so that the
+      # error is that of a sequence with every row: the mean of its stratum, plus
+      # the deviations of the used rows, which stand for the others.
+      average <- (rowsum(scaled / row_weight, group[rows], reorder = TRUE) / used_rows)[, 1L]
+      sequence <- average[group]
+      sequence[rows] <- sequence[rows] + (total_rows / used_rows)[group[rows]] * (scaled / row_weight - sequence[rows])
+      whole <- .ordinate_precision(sequence, chain, unique(chain))
+      whole["ess"] <- min(whole["ess"], size)
+      whole
+    }
     branch <- unname(precision["relative"])
     if (mass < 1 && size == n) {
       full <- numeric(length(population$active))
@@ -1110,7 +1120,8 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
        batch_variance = unname(stats["batch_var", ]),
        between_variance = unname(stats["between_var", ]),
        max_weight_share = unname(stats["share", ]), finite_terms = unname(stats["finite", ]),
-       sampling_relative_mcse = unname(stats["sampling", ]), method = method, ids = ids[rows],
+       sampling_relative_mcse = unname(stats["sampling", ]),
+       sampling_design = if (length(total_rows) > 1L) "stratified" else "srswor", method = method, ids = ids[rows],
        normalization_relative_error = norm_err, quadrature_relative_change = quad_change,
        exact = all(closed) && !used_direct, normalization_chart = normalization_chart,
        n_weight_fallbacks = fallback, normalization_points = points)

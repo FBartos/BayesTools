@@ -1199,4 +1199,22 @@ test_that("a sample of the rows has its share of every stratum", {
   exact <- mean(dnorm(2, mean))
   expect_equal(mean(results[1L, ]), exact, tolerance = .01)
   expect_equal(mean(results[2L, ]), stats::sd(results[1L, ]) / exact, tolerance = .15)
+
+  # The error includes the frequency of a persistent rare stratum, 7.65% here.
+  n <- 10000L
+  chain <- rep(1:4, each = n / 4L)
+  results <- vapply(1:100, function(i) {
+    set.seed(i)
+    new <- runif(n) >= .95 | !duplicated(chain)
+    rare <- rbinom(sum(new), 1, .005)[cumsum(new)]
+    mean <- 2.45 * rare + .03 * rnorm(n)
+    sd <- sqrt(1 - .03^2)
+    result <- bt_ordinate(rnorm(n, mean, sd), 2.45, gaussian = cbind(mean, sd), stratum = rare, chain = chain, control = list(samples = 200L))
+    c(result$values, result$values * result$relative_mcse)
+  }, numeric(2L))
+  expect_equal(sqrt(mean(results[2L, ]^2)) / mean(results[1L, ]), .0765, tolerance = .2)
+
+  # Strata with the same density add no error.
+  result <- bt_ordinate(rnorm(n), 0, gaussian = cbind(rep(0, n), 1), stratum = rep(0:1, c(n - 40L, 40L)), chain = chain)
+  expect_equal(c(result$values, result$relative_mcse, result$ess), c(dnorm(0), 0, length(result$ids)))
 })
