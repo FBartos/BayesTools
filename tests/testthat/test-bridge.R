@@ -111,7 +111,7 @@ test_that("improper priors of extra coordinates enter the comparison", {
   fit <- bt_fit(bt_model("model { y ~ dnorm(mu, 1) }", list(y = .1), list(mu = prior("normal", list(0, 1)))),
                 chains = 2L, sample = 300L, seed = 1L)
   gated <- bt_fit(bt_model("model { y ~ dnorm(mu, 1) }", list(y = .1), list(mu = prior("normal", list(0, 1))),
-                           list(mu = prior("point", list(0)))), chains = 2L, sample = 300L, seed = 1L)
+                           nulls = list(mu = prior("point", list(0)))), chains = 2L, sample = 300L, seed = 1L)
   likelihood <- function(x) stats::dnorm(.1, x[["mu"]], 1, log = TRUE) + stats::dnorm(x[["z"]], 0, 1, log = TRUE)
   bridge <- function(fit, law) {
     extra <- function(draws) list(values = matrix(bt_with_seed(3, stats::rnorm(nrow(draws))), dimnames = list(NULL, "z")), laws = list(z = law))
