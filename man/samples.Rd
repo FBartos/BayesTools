@@ -126,7 +126,7 @@ condition on an event and optionally draw a sample with replacement. All
 quantities in a projection share one ordered set of row occurrences.
 }
 \details{
-Bind numeric chains in chain-major order.
+\code{bt_draws()} binds numeric chains in chain-major order.
 
 The logical masks describe the columns of the original chains. An
 undefined value must be NA. Unknown atom membership is NA, including
@@ -157,15 +157,15 @@ of a resampled projection are equal. Its original chain and iteration
 identify the source of each occurrence. Resampled rows cannot be treated
 as Markov chains for convergence diagnostics.
 
-Combine sources with one log mass per model, in source order.
+\code{bt_ensemble()} combines sources with one log mass per model, in source order.
 
-Project common fitted coordinates from a source or a previous projection.
+\code{bt_samples()} projects common fitted coordinates from a source or a previous projection.
 
 A logical event follows the input rows in model, chain and iteration order.
 Resampling uses one allocation for the whole block. Further projections of
 this display sample can select columns, but cannot redefine its target.
 
-Combine disjoint coordinates of the same ordered occurrences.
+\code{bt_join_samples()} combines disjoint coordinates of the same ordered occurrences.
 }
 \examples{
 values <- cbind(mu = c(0, 1, 2), tau = c(1, 2, 3))

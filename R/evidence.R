@@ -11,7 +11,7 @@
 #'   model. A completed bridge record represents one model across repetitions. For uncertainty measures use a sampled bridge.
 #' @param values Numeric vector of Bayes factor or log Bayes factor values to format.
 #' @param digits Number of decimal places for printed values (integer from 0 to 50), or `NULL` (default) for adaptive linear Bayes factor formatting (3 decimals in `[1, 10)`, 2 in `[10, 100)`, 1 in `[100, 1000)`, integer in `[1000, 100000)`, reciprocal `1/m` below `1`, and 3 decimals on the log scale).
-#' @param scientific Use `1.234 x 10^6` notation for linear magnitudes at least `1e5` and `1 / (1.234 x 10^6)` for nonzero linear values at most `1e-5`.
+#' @param scientific Use `1.234 x 10^6` notation for linear magnitudes at least `1e5` and `1/(1.234 x 10^6)` for nonzero linear values at most `1e-5`.
 #' @param log Report or format on the natural log Bayes factor scale.
 #' @param bound One entry per value. Use `">"` or `"<"` for an outward-rounded
 #'   bound and `""` or `NA` for an ordinary value.

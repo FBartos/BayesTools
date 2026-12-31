@@ -102,7 +102,7 @@
 NULL
 
 #' @details
-#' Bind numeric chains in chain-major order.
+#' `bt_draws()` binds numeric chains in chain-major order.
 #'
 #' The logical masks describe the columns of the original chains. An
 #' undefined value must be NA. Unknown atom membership is NA, including
@@ -315,7 +315,7 @@ bt_draws <- function(chains, events = NULL, atoms = NULL, defined = NULL,
 NULL
 
 #' @details
-#' Combine sources with one log mass per model, in source order.
+#' `bt_ensemble()` combines sources with one log mass per model, in source order.
 #' @rdname samples
 #' @order 2
 bt_ensemble <- function(sources, log_mass) {
@@ -494,7 +494,7 @@ bt_ensemble <- function(sources, log_mass) {
 NULL
 
 #' @details
-#' Project common fitted coordinates from a source or a previous projection.
+#' `bt_samples()` projects common fitted coordinates from a source or a previous projection.
 #'
 #' A logical event follows the input rows in model, chain and iteration order.
 #' Resampling uses one allocation for the whole block. Further projections of
@@ -538,7 +538,7 @@ bt_samples <- function(source, quantities = NULL, event = NULL, n = NULL, seed =
 }
 
 #' @details
-#' Combine disjoint coordinates of the same ordered occurrences.
+#' `bt_join_samples()` combines disjoint coordinates of the same ordered occurrences.
 #' @rdname samples
 #' @order 4
 bt_join_samples <- function(...) {

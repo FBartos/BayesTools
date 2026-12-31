@@ -61,9 +61,10 @@ the observed count plus the negative binomial shape otherwise.
 Shapes up to four use exact draws for every whole unit. The remaining
 fraction, or the full shape above four, uses a sum of Gamma variables with
 a matched tail, or an inverse Gaussian variable for large linear predictors.
-The skewness of the sum, and of a fraction of a unit, is within
-\eqn{3 \times 10^{-4}}{3e-4} of the exact one, and the variance of the inverse
-Gaussian variable has a relative error below that.
+The error of their skewness is small for larger shapes, but can exceed
+\eqn{10^{-3}}{1e-3} for shapes well below one with large linear predictors. The variance
+of the inverse Gaussian variable has a relative error below
+\eqn{3 \times 10^{-4}}{3e-4}.
 \item probit: the sum of the latent Normal responses of the trials (Albert and
 Chib, 1993). For more than 100 trials with the same outcome, a shifted and
 scaled Gamma variable has the first three moments of their sum, or a
@@ -72,9 +73,10 @@ Normal variable once its shape reaches \eqn{10^8}.
 and the gap from there (or zero) to the next one. A normal mixture
 approximates their errors on the log scale (Fruehwirth-Schnatter et al., 2009). The
 mixture approximates the distribution of the log arrival times.
-For a single process it changes the expected score of an
-observation by less than \eqn{3 \times 10^{-4}}{3e-4} of its standard deviation, for a
-process whose number of arrivals is close to its mean. A row can use
+For a single process whose number of arrivals is close to its mean, it changes the
+expected score of an observation by less than \eqn{3 \times 10^{-4}}{3e-4} of its standard
+deviation at the means that the tests check, which start at \eqn{10^{-5}}{1e-5}. This is
+no bound for smaller means or for the posterior. A row can use
 several processes. The score error in SD units then grows with the
 square root of their number. The sampler uses the identity that
 \eqn{\exp(y\eta - e^\eta)}{exp(y eta - exp(eta))} is proportional to the likelihood of any other
@@ -107,7 +109,10 @@ the name or value of the shape of a negative binomial or Student-t likelihood;
 names of the \code{auxiliary} laws of the standard Normal group effects, by
 term, then coefficient, with the group varying fastest; and \code{replay} with
 \code{replay_data}, the JAGS statements and data of the observations given the
-group effects. The fit contains one draw of the group effects per iteration.
+group effects. These statements name the coefficients of the design
+\code{coefficient1}, \code{coefficient2} and so on in the order of its columns, and the
+\code{auxiliary} variables \code{auxiliary1}, \code{auxiliary2} and so on. Other parameters
+keep their names. The fit contains one draw of the group effects per iteration.
 Calculations after the fit, such as marginal likelihoods, use the statements
 in \code{replay}.
 
@@ -134,9 +139,10 @@ model <- bt_regression(
   auxiliary = list(z1 = normal, z2 = normal),
   gaussian = list(
     likelihood = likelihood, loadings = list(g = matrix("tau")), effects = c("z1", "z2"),
-    replay = c("u[1] <- tau * z1", "u[2] <- tau * z2",
-               sprintf("for (i in 1:N) { y[i] ~ dbin(ilogit(\%s*X[i,1] + \%s*X[i,2] + u[g[i]]), 5) }",
-                       ids[1], ids[2])),
+    replay = c("u[1] <- tau * auxiliary1", "u[2] <- tau * auxiliary2",
+               "for (i in 1:N) {",
+               "  y[i] ~ dbin(ilogit(coefficient1 * X[i,1] + coefficient2 * X[i,2] + u[g[i]]), 5)",
+               "}"),
     replay_data = list(y = y, g = data$g)))
 \dontrun{
 fit <- bt_fit(model, chains = 1, sample = 200, burnin = 100, adapt = 100, seed = 1)

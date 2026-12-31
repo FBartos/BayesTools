@@ -233,8 +233,9 @@ NULL
 #' `scalars` fixes it. The thresholds take the place of the intercept of
 #' `mu`, whose prior has to be `prior("point", list(0))`. Give all of them
 #' the same continuous prior. The likelihood has the thresholds in increasing order,
-#' and the joint prior is that of independent thresholds given this order, with its
-#' normalizing constant. Supply initial values that increase. The `scalars` can
+#' and with a proper prior the joint prior is that of independent thresholds given this
+#' order, with its normalizing constant. The same constant is used for an improper prior,
+#' where it normalizes nothing. Supply initial values that increase. The `scalars` can
 #' also fix all thresholds at increasing values. For estimated thresholds,
 #' the model enforces ordering through the likelihood. [bt_prior_draws()]
 #' and [bt_linear_probability()] use the individual coordinate priors

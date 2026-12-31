@@ -119,7 +119,7 @@ model. A completed bridge record represents one model across repetitions. For un
 
 \item{digits}{Number of decimal places for printed values (integer from 0 to 50), or \code{NULL} (default) for adaptive linear Bayes factor formatting (3 decimals in \verb{[1, 10)}, 2 in \verb{[10, 100)}, 1 in \verb{[100, 1000)}, integer in \verb{[1000, 100000)}, reciprocal \code{1/m} below \code{1}, and 3 decimals on the log scale).}
 
-\item{scientific}{Use \verb{1.234 x 10^6} notation for linear magnitudes at least \code{1e5} and \verb{1 / (1.234 x 10^6)} for nonzero linear values at most \code{1e-5}.}
+\item{scientific}{Use \verb{1.234 x 10^6} notation for linear magnitudes at least \code{1e5} and \verb{1/(1.234 x 10^6)} for nonzero linear values at most \code{1e-5}.}
 
 \item{bound}{One entry per value. Use \code{">"} or \code{"<"} for an outward-rounded
 bound and \code{""} or \code{NA} for an ordinary value.}

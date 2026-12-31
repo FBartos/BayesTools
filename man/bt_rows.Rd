@@ -96,8 +96,9 @@ linear predictor of \code{disc} is its logarithm, and the number 1 in
 \code{scalars} fixes it. The thresholds take the place of the intercept of
 \code{mu}, whose prior has to be \code{prior("point", list(0))}. Give all of them
 the same continuous prior. The likelihood has the thresholds in increasing order,
-and the joint prior is that of independent thresholds given this order, with its
-normalizing constant. Supply initial values that increase. The \code{scalars} can
+and with a proper prior the joint prior is that of independent thresholds given this
+order, with its normalizing constant. The same constant is used for an improper prior,
+where it normalizes nothing. Supply initial values that increase. The \code{scalars} can
 also fix all thresholds at increasing values. For estimated thresholds,
 the model enforces ordering through the likelihood. \code{\link[=bt_prior_draws]{bt_prior_draws()}}
 and \code{\link[=bt_linear_probability]{bt_linear_probability()}} use the individual coordinate priors
