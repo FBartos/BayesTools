@@ -574,3 +574,72 @@ test_that("a total away from zero has a support with many optional terms", {
   support <- bt_continuous_support(model, stats::setNames(1, design$ids[2]))
   expect_equal(support, c(-1, 1) * .4 * drop(budget$basis[[1]]$map))
 })
+
+test_that("the priors of the parts agree with draws of the budget", {
+  data <- transform(split_data, z = c(-1, 1, 0, 1, -1, 0, 1, -1, 1, 0, -1, 0, 0))
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  cases <- list(
+    split_model(~ x + f, data = data)$budget,
+    split_model(~ x + z, prior_R2(gate_action = "redistribute"), c(x = .5, z = .3), .6, data)$budget,
+    bt_total_budget(bt_design(~ x + z, data), prior_R2(inclusion = prior("beta", list(1, 2))), prior_mixture(list(half, prior("gamma", list(2, 8), prior_weights = 2))))
+  )
+  p <- c(.05, .3, .6, .95)
+  for (budget in cases) {
+    set.seed(1)
+    n <- 2e5
+    gates <- if (is.null(budget$gate_prior)) {
+      out <- matrix(stats::runif(n * length(budget$terms)) < rep(budget$terms, each = n), n, dimnames = list(NULL, names(budget$terms)))
+      cbind(out, tau = stats::runif(n) < budget$total_inclusion)
+    } else bt_gate_draws(budget$gate_prior, n)
+    draws <- .budget_simulation(budget, n, gates)
+    on <- if ("tau" %in% colnames(gates)) gates[, "tau"] else rep(TRUE, n)
+    share <- bt_total_budget_share(budget)
+    open <- on & rowSums(gates[, names(budget$terms), drop = FALSE]) > 0
+    expect_equal(share$weight, sum(open) / sum(on), tolerance = .01)
+    values <- draws$part * bt_quantile(budget$share, stats::runif(n))
+    expect_lt(max(abs(bt_cdf(share, stats::quantile(values[open], p)) - p)), .006)
+    total <- if (inherits(budget$total, "bt_mixture")) {
+      ifelse(stats::runif(n) < 1 / 3, bt_quantile(half, stats::runif(n)), stats::rgamma(n, 2, 8))
+    } else bt_quantile(budget$total, stats::runif(n))
+    for (id in budget$ids) {
+      law <- budget$priors[[id]]
+      own <- if (id == "tau") on else on & gates[, law$part]
+      value <- (total * draws$multiple[, id])[own]
+      expect_lt(max(abs(bt_cdf(law, stats::quantile(value, p)) - p)), .008)
+      expect_equal(bt_cdf(law, bt_quantile(law, p)), p, tolerance = 1e-5)
+      # the density is the slope of the distribution function
+      at <- bt_quantile(law, c(.6, .9))
+      expect_equal(exp(bt_log_density(law, at)), (bt_cdf(law, at + 1e-4) - bt_cdf(law, at - 1e-4)) / 2e-4, tolerance = 1e-3)
+    }
+    part <- bt_total_budget_fraction(budget$priors$tau, list(prior("beta", list(1, 1)), prior("beta", list(2, 1))))
+    value <- (total * draws$multiple[, "tau"] * sqrt(stats::runif(n) * stats::rbeta(n, 2, 1)))[on]
+    expect_lt(max(abs(bt_cdf(part, stats::quantile(value, p)) - p)), .008)
+  }
+  expect_error(bt_total_budget_fraction(half, list(prior("beta", list(1, 1)))), class = "BayesTools_total_budget_error")
+  expect_error(bt_total_budget_fraction(cases[[1L]]$priors$tau, list(prior("beta", list(1, 1), list(0, 1)), half)), class = "BayesTools_total_budget_error")
+  expect_error(bt_total_budget_fraction(cases[[1L]]$priors[[1L]], list(prior("beta", list(1, 1)))), class = "BayesTools_total_budget_error")
+})
+
+test_that("the posterior densities of the total and of the share agree with integration", {
+  case <- split_model(~ x)
+  draws <- as.matrix(bt_samples(split_fit(case, 1000)$population))[, case$budget$ids]
+  X <- case$design$matrix[, case$id("x"), drop = FALSE]
+  loglik <- function(i, moved) split_likelihood(moved[, case$id("x"), drop = FALSE], moved[, "tau"], X)
+  cells <- function(total, share) mean(vapply(c(-1, 1), function(sign) {
+    mean(exp(split_likelihood(cbind(sign * total * sqrt(share / mean(X^2))), total * sqrt(1 - share), X)))
+  }, 0))
+  g <- expand.grid(q = split_grid(300), share = split_grid(300))
+  evidence <- cells(stats::qnorm(.5 + g$q / 2) * .5, g$share)
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  for (at in c(0, .2, .6)) {
+    # a prior times the ratio of the marginal likelihoods
+    exact <- exp(bt_log_density(half, at)) * cells(rep(at, 2000), split_grid(2000)) / evidence
+    plan <- bt_total_budget_polar(case$budget, "total", draws, names(case$budget$terms), loglik)
+    expect_equal(bt_ordinate(plan, at)$values, exact, tolerance = .06)
+  }
+  for (at in c(.1, .3, .8)) {
+    exact <- cells(stats::qnorm(.5 + split_grid(2000) / 2) * .5, rep(at, 2000)) / evidence
+    plan <- bt_total_budget_polar(case$budget, "R2", draws, names(case$budget$terms), loglik)
+    expect_equal(bt_ordinate(plan, at)$values, exact, tolerance = .06)
+  }
+})

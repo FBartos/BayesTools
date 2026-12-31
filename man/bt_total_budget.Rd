@@ -4,6 +4,9 @@
 \alias{bt_total_budget_density}
 \alias{bt_total_budget_line}
 \alias{bt_total_budget_plan}
+\alias{bt_total_budget_polar}
+\alias{bt_total_budget_share}
+\alias{bt_total_budget_fraction}
 \title{Divide a total SD between the terms of a regression and the residual}
 \usage{
 bt_total_budget(design, r2, total, inclusion = 1, total_inclusion = 1,
@@ -18,6 +21,13 @@ bt_total_budget_line(budget, draws, direction,
 
 bt_total_budget_plan(budget, x, draws, direction, open, log_kernel,
   gaussian = NULL, nuisance = NULL, lower = -Inf, upper = Inf)
+
+bt_total_budget_polar(budget, part = c("total", "R2"), draws, open,
+  log_likelihood, nuisance = NULL)
+
+bt_total_budget_share(budget)
+
+bt_total_budget_fraction(law, shares)
 }
 \arguments{
 \item{design}{a \code{\link{bt_design}()}. All terms besides the intercept
@@ -46,6 +56,11 @@ per unit.}
 \item{log_kernel}{function of the numbers of draws and new values of \code{x}. It
 returns the log posterior up to a constant and without the prior of the budget.}
 \item{gaussian, nuisance, lower, upper}{see \code{\link{bt_ordinate_plan}()}.}
+\item{part}{the total SD or the share \code{"R2"} of the open terms.}
+\item{log_likelihood}{function of the numbers of draws and a matrix with their new
+coordinates. It returns the log posterior without the prior of the budget.}
+\item{law}{the prior of an SD in a budget, such as \code{budget$priors$tau}.}
+\item{shares}{list of independent priors between zero and one.}
 }
 \description{
 The usual residual SD, such as the heterogeneity of a meta-regression, has a
@@ -65,9 +80,10 @@ Pass the declaration as \code{budget} to \code{\link{bt_regression}()}, where
 \code{id} is an auxiliary coordinate. The elements \code{priors} and
 \code{nulls} contain the priors of its coordinates.
 
-The density of a coordinate at zero belongs to totals near zero, so that a ratio
-of densities there does not compare models without the term. Such a density is
-missing.
+Each coordinate has its own prior, which is that of the total times an
+independent factor. Its density averages over 40,000 fixed draws of this factor.
+At zero it belongs to totals near zero, so that a ratio of densities there does
+not compare models without the term.
 
 Along a line through a draw, the joint density has two scales if the other
 coordinates are small. Apart from powers of single coefficients at zero, it is smooth in
@@ -88,6 +104,11 @@ above zero, and the \code{lower} and \code{upper} limits of the step, between
 which the residual SD, the total and the share stay in their ranges.
 \code{bt_total_budget_plan()} returns a \code{\link{bt_ordinate_plan}()} with the
 \code{limits} and the \code{display} of the quantity.
+\code{bt_total_budget_polar()} returns such a plan of the total, which scales all
+coordinates, or of the share, which changes their division between the terms and
+the residual. \code{bt_total_budget_share()} returns the prior of the share of the
+open terms if there are any, and \code{bt_total_budget_fraction()} the prior of an SD
+times the roots of the \code{shares}.
 }
 \seealso{\code{\link{bt_r2_budget}()} for budgets relative to a given residual SD.}
 \examples{

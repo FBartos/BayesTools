@@ -54,8 +54,8 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
                  weights = weights,
                  redistribute = r2$gate_action == "redistribute" && any(terms < 1), columns = columns, basis = basis,
                  ids = c(unlist(columns, use.names = FALSE), id)), class = "bt_total_budget")
-  budget$priors <- .budget_laws(budget)
   budget$gate_prior <- .budget_gate_prior(budget, design, r2)
+  budget$priors <- .budget_laws(budget)
   excluded <- Filter(function(law) law$weight < 1, budget$priors)
   budget$nulls <- lapply(excluded, function(law) prior("point", list(0), prior_weights = 1 - law$weight))
   budget
@@ -132,31 +132,158 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
   if (length(present) == 1L && present %in% certain && length(budget$columns[[present]]) == 1L) rbind(ends(size), ends(-size)) else rbind(ends(c(size, -size)))
 }
 
-# The priors of the coordinates of a budget. They have no law of their own.
+.budget_law <- function(budget, part, id, bounds, probability) {
+  bounds <- range(bounds)
+  structure(list(distribution = "budget", part = part, id = id, budget = budget, lower = bounds[1L], upper = bounds[2L], weight = probability),
+            class = c("budget_law", "structured_law", "bt_law"))
+}
+
+# The priors of the coordinates of a budget, each given that its own gate and
+# the total are open and averaged over the other gates.
 .budget_laws <- function(budget) {
-  law <- function(part, bounds, probability) {
-    bounds <- range(bounds)
-    structure(list(distribution = "budget", part = part, budget = budget, lower = bounds[1L], upper = bounds[2L], weight = probability),
-              class = c("budget_law", "structured_law", "bt_law"))
-  }
+  law <- function(part, bounds, probability, id = part) .budget_law(budget, part, id, bounds, probability)
   out <- list()
   for (term in names(budget$columns)) for (j in seq_along(budget$columns[[term]])) {
     id <- budget$columns[[term]][j]
-    out[[id]] <- law(term, .budget_range(budget, stats::setNames(1, id), stats::setNames(c(TRUE, TRUE), c(term, budget$id))), budget$terms[[term]])
+    out[[id]] <- law(term, .budget_range(budget, stats::setNames(1, id), stats::setNames(c(TRUE, TRUE), c(term, budget$id))), budget$terms[[term]], id)
   }
   out[[budget$id]] <- law(budget$id, .budget_range(budget, stats::setNames(1, budget$id), stats::setNames(TRUE, budget$id)), budget$total_inclusion)
   out
 }
 
+# The prior of the realized share of all terms, given that the total and at least
+# one term are open. Its weight is the probability of an open term given an open
+# total. Without one the share is zero.
+bt_total_budget_share <- function(budget) {
+  if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
+  joint <- budget$gate_prior
+  none <- if (any(budget$terms == 1)) 0 else if (is.null(joint)) prod(1 - budget$terms) else {
+    closed <- matrix(joint$gates == budget$id, 1L, dimnames = list(NULL, joint$gates))
+    bt_gate_probability(joint, closed) / budget$total_inclusion
+  }
+  whole <- budget$redistribute || all(budget$terms == 1)
+  .budget_law(budget, "R2", "R2", c(if (whole) budget$share$lower else 0, budget$share$upper), 1 - none)
+}
+
+# The law of a part of a standard deviation, the standard deviation times the
+# roots of independent shares
+bt_total_budget_fraction <- function(law, shares) {
+  if (!inherits(law, "budget_law") || law$lower < 0) .total_stop("Supply the prior of a standard deviation in a bt_total_budget().")
+  valid <- vapply(shares, function(share) inherits(share, "bt_law") && !inherits(share, c("structured_law", "bt_mixture")) && share$lower >= 0 && share$upper <= 1, NA)
+  if (!all(valid)) .total_stop("Supply laws between zero and one for the shares.")
+  law$fractions <- c(law$fractions, shares)
+  for (side in c("lower", "upper")) law[[side]] <- law[[side]] * prod(sqrt(vapply(shares, `[[`, 0, side)))
+  law
+}
+
+# A law of the budget is the law of the total, or of the share, times an
+# independent multiple. The draws of the multiple do not depend on the state of
+# the random number generator.
+.budget_factors <- new.env(parent = emptyenv())
+.budget_factor <- function(law, draws = 40000L) {
+  budget <- law$budget
+  key <- digest::digest(list(law$id, law$fractions, budget[c("terms", "total_inclusion", "alpha", "share", "redistribute", "columns", "basis", "gate_prior", "id")]),
+                        algo = "xxhash64", serializeVersion = 2L)
+  if (!identical(key, .budget_factors$key)) {
+    .budget_factors$value <- bt_with_seed(1L, {
+      states <- if (is.null(budget$gate_prior)) {
+        matrix(stats::runif(draws * length(budget$terms)) < rep(budget$terms, each = draws), draws, dimnames = list(NULL, names(budget$terms)))
+      } else bt_gate_draws(budget$gate_prior, draws)
+      own <- intersect(c(law$part, budget$id), colnames(states))
+      keep <- rowSums(!states[, own, drop = FALSE]) == 0
+      if (law$part == "R2") {
+        terms <- names(budget$terms)
+        if (all(terms %in% colnames(states))) keep <- keep & rowSums(states[, terms, drop = FALSE]) > 0
+      }
+      if (!any(keep)) .total_unavailable("The prior has no draws of this event.")
+      if (!all(keep)) states <- states[which(keep)[sample.int(sum(keep), draws, replace = TRUE)], , drop = FALSE]
+      simulation <- .budget_simulation(budget, draws, states)
+      multiple <- if (law$part == "R2") simulation$part else simulation$multiple[, law$id]
+      for (share in law$fractions) multiple <- multiple * sqrt(.stratified_rng(share, draws)$value)
+      .group_multiples(multiple)
+    })
+    .budget_factors$key <- key
+  }
+  c(list(base = if (law$part == "R2") budget$share else budget$total), .budget_factors$value)
+}
+
+# A few groups of similar multiples replace the draws, with the smallest groups
+# at the ends.
+.group_multiples <- function(x, groups = 800L) {
+  least <- .Machine$double.xmin
+  parts <- lapply(split(x, x < 0), function(x) {
+    x <- sort(x)
+    p <- (seq_along(x) - .5) / length(x)
+    group <- floor(groups * asin(sqrt(p)) * 2 / pi)
+    if (x[1L] == x[length(x)]) group[] <- 0
+    cbind(tapply(x, group, mean), tapply(x, group, length))
+  })
+  parts <- do.call(rbind, parts)
+  list(multiple = unname(ifelse(abs(parts[, 1L]) < least, least, parts[, 1L])), weight = unname(parts[, 2L]) / length(x))
+}
+
+.budget_law_evaluate <- function(law, x, what = c("density", "below", "above")) {
+  .law_values(x)
+  factor <- .budget_factor(law)
+  up <- factor$multiple > 0
+  out <- vapply(x, function(at) {
+    if (at < law$lower || at > law$upper) return(c(density = 0, below = as.numeric(at > law$upper), above = as.numeric(at < law$lower))[what])
+    z <- at / factor$multiple
+    if (identical(what, "density")) {
+      if (at == 0) return(.budget_density_at_zero(law, factor))
+      return(sum(factor$weight * exp(bt_log_density(factor$base, z)) / abs(factor$multiple)))
+    }
+    p <- bt_law_probability(factor$base, z)
+    c(density = if (at == 0) .budget_density_at_zero(law, factor) else sum(factor$weight * p$density / abs(factor$multiple)),
+      below = sum(factor$weight * ifelse(up, p$below, p$above)), above = sum(factor$weight * ifelse(up, p$above, p$below)))[what]
+  }, numeric(length(what)))
+  matrix(out, length(what), dimnames = list(what, NULL))
+}
+
+# Only a single factor of the order one leaves a finite density at zero.
+.budget_density_at_zero <- function(law, factor) {
+  orders <- unlist(.budget_zero_orders(law))
+  least <- min(orders)
+  if (least > 1) return(0)
+  if (least < 1 || sum(orders == 1) > 1L) return(Inf)
+  if (orders[1L] != 1) return(NA_real_)
+  sum(factor$weight * exp(bt_log_density(factor$base, 0)) / abs(factor$multiple))
+}
+
+.budget_law_quantile <- function(law, p) {
+  .law_values(p)
+  if (any(p < 0 | p > 1)) .law_error("Quantile probabilities must be in [0, 1].")
+  factor <- .budget_factor(law)
+  if (length(factor$multiple) == 1L) return(factor$multiple * bt_quantile(factor$base, p))
+  start <- bt_with_seed(1L, sort(sample(factor$multiple, 4000L, replace = TRUE, prob = factor$weight) * .stratified_rng(factor$base, 4000L)$value))
+  below <- function(x) .budget_law_evaluate(law, x, "below")
+  vapply(p, function(p) {
+    if (p == 0) return(law$lower)
+    if (p == 1) return(law$upper)
+    ends <- start[pmin(4000, pmax(1, round(4000 * (p + c(-.02, .02)))))]
+    width <- max(diff(ends), 1e-8 * abs(ends))
+    while (below(ends[1L]) > p && ends[1L] > law$lower) ends[1L] <- max(law$lower, ends[1L] - (width <- 2 * width))
+    while (below(ends[2L]) < p && ends[2L] < law$upper) ends[2L] <- min(law$upper, ends[2L] + (width <- 2 * width))
+    stats::uniroot(function(x) below(x) - p, ends, tol = 1e-7 * max(abs(ends)))$root
+  }, 0)
+}
+
 # A coordinate is the total times the roots of its shares and, for a coefficient
 # of several, a direction. The smallest order of a factor decides.
-.budget_zero_order <- function(law) {
+.budget_zero_order <- function(law) min(unlist(.budget_zero_orders(law)))
+
+.budget_zero_orders <- function(law) {
+  c(.budget_factor_orders(law), 2 * vapply(law$fractions, bt_zero_order, 0))
+}
+
+.budget_factor_orders <- function(law) {
   budget <- law$budget
   share <- budget$share
   end <- function(parameter, bound) if (bound) Inf else if (share$distribution == "beta") 2 * share$parameters[[parameter]] else 2
-  if (law$part == budget$id) return(min(bt_zero_order(budget$total), end("beta", share$upper < 1)))
-  min(bt_zero_order(budget$total), end("alpha", share$lower > 0), if (length(budget$alpha) > 1L) 2 * budget$alpha[[law$part]],
-      if (length(budget$columns[[law$part]]) > 1L) 1)
+  if (law$part == "R2") return(c(bt_zero_order(share), if (!budget$redistribute && any(budget$terms < 1)) min(budget$alpha)))
+  if (law$part == budget$id) return(c(bt_zero_order(budget$total), end("beta", share$upper < 1)))
+  c(bt_zero_order(budget$total), end("alpha", share$lower > 0), if (length(budget$alpha) > 1L) 2 * budget$alpha[[law$part]],
+    if (length(budget$columns[[law$part]]) > 1L) 1)
 }
 
 # The part of the graph with the coordinates 'nodes' of a budget, in the form of
@@ -243,6 +370,7 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
   }
   parts <- parts * open
   if (budget$redistribute) parts <- parts / pmax(rowSums(parts), .Machine$double.xmin)
+  part <- rowSums(parts)
   parts <- parts * .stratified_rng(budget$share, n)$value
   multiple <- atom <- matrix(0, n, length(budget$ids), dimnames = list(NULL, budget$ids))
   multiple[, budget$id] <- sqrt(pmax(0, 1 - rowSums(parts)))
@@ -255,7 +383,7 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
     atom[, ids] <- !(on & open[, j])
   }
   total <- .stratified_rng(budget$total, n)$value * on
-  list(total = total, multiple = multiple, values = multiple * total, points = atom == 1)
+  list(total = total, multiple = multiple, values = multiple * total, points = atom == 1, part = part)
 }
 
 .budget_ids <- function(model, weights) intersect(names(weights)[weights != 0], model$structured$budget$ids)
@@ -602,6 +730,59 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   )
   plan$display <- x
   plan$limits <- list(lower = lower, upper = upper)
+  plan
+}
+
+# The bt_ordinate_plan() of the total SD, which scales all coordinates, or of
+# the share 'R2', which turns them from the residual to the effects while the total
+# and the division between the terms stay. The prior is a product of these
+# parts, so that only one of them moves. 'log_likelihood' is a function of
+# the numbers of draws and their new coordinates.
+bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, log_likelihood, nuisance = NULL) {
+  part <- match.arg(part)
+  .check_open(budget, draws, open)
+  draws <- draws[, budget$ids, drop = FALSE]
+  now <- bt_total_budget_draws(budget, draws)
+  if (any(now$total <= 0)) .total_stop("Supply draws with a positive total.")
+  if (part == "total") {
+    return(bt_ordinate_plan(
+      x = now$total, lower = budget$total$lower, upper = budget$total$upper, nuisance = nuisance,
+      log_kernel = function(i, value) bt_log_density(budget$total, value) + log_likelihood(i, draws[i, , drop = FALSE] * (value / now$total[i]))
+    ))
+  }
+  terms <- names(budget$terms)
+  states <- if (is.matrix(open)) open[, terms, drop = FALSE] else matrix(terms %in% open, nrow(draws), length(terms), byrow = TRUE, dimnames = list(NULL, terms))
+  if (any(rowSums(states) == 0) || any(now$R2 <= 0)) .total_stop("Supply draws with an effect of a term.")
+  key <- do.call(paste0, unname(as.data.frame(states + 0L)))
+  first <- match(unique(key), key)
+  density <- lapply(first, function(i) .budget_share_density(budget, terms[states[i, ]]))
+  state <- match(key, key[first])
+  lower <- ifelse(budget$redistribute | rowSums(!states) == 0, budget$share$lower, 0)
+  # The angle with R2 = sin(u)^2 has a bounded density for shapes above 1/2.
+  angle <- function(share) asin(sqrt(pmin(1, pmax(0, share))))
+  log_kernel <- function(i, u) {
+    log_share <- pmax(2 * log(sin(u)), -700)
+    log_rest <- pmax(2 * log(cos(u)), -700)
+    prior <- numeric(length(i))
+    for (s in unique(state[i])) {
+      use <- state[i] == s
+      prior[use] <- density[[s]](log_share[use], log_rest[use])
+    }
+    moved <- draws[i, , drop = FALSE] * (sin(u) / sqrt(now$R2[i]))
+    moved[, budget$id] <- now$total[i] * cos(u)
+    prior + log_likelihood(i, moved)
+  }
+  plan <- bt_ordinate_plan(
+    x = angle(now$R2), lower = angle(lower), upper = angle(budget$share$upper), nuisance = nuisance,
+    log_kernel = function(i, u) log_kernel(i, u) + log(pmax(sin(2 * u), .Machine$double.xmin)),
+    inverse = function(i, at) {
+      inside <- at >= lower[i] & at <= budget$share$upper
+      u <- angle(at)
+      list(value = u, log_jacobian = ifelse(inside, 0, -Inf), log_kernel = log_kernel(i, u))
+    }
+  )
+  plan$display <- now$R2
+  plan$limits <- list(lower = lower, upper = rep(budget$share$upper, length(lower)))
   plan
 }
 

@@ -554,6 +554,7 @@ bt_law_jags <- function(law, node) {
 }
 
 bt_log_density <- function(law, x) {
+  if (inherits(law, "budget_law")) return(log(drop(unname(.budget_law_evaluate(law, x, "density")))))
   if (inherits(law,"bt_mixture")) {
     if (any(vapply(law$laws,function(x) x$distribution=="point",logical(1)))) {
       .law_error("Resolve the component of a mixed discrete and continuous prior before requesting a density.")
@@ -607,6 +608,7 @@ bt_log_density <- function(law, x) {
 }
 
 bt_cdf <- function(law, x) {
+  if (inherits(law, "budget_law")) return(drop(unname(.budget_law_evaluate(law, x, "below"))))
   if (inherits(law, "bt_mixture")) return(.mixture_cdf_eval(law, x))
   .require_proper(law, "used for a probability")
   ctx <- .law_context(law)
@@ -737,6 +739,7 @@ bt_tail_index <- function(law, side = 0) {
 }
 
 bt_quantile <- function(law, p) {
+  if (inherits(law, "budget_law")) return(.budget_law_quantile(law, p))
   if (inherits(law,"bt_mixture")) return(.mixture_quantile(law,p))
   ctx <- .law_context(law)
   .law_values(p)
