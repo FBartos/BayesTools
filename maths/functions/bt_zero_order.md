@@ -9,13 +9,17 @@ products and for tests at zero.
 | Function | `bt_zero_order()` in [R/laws.R](../../R/laws.R) |
 | Refers to | none |
 | Referred to by | none |
-| Name also occurs in | `.budget_factor_orders()`, `.budget_share_density()`, `.budget_zero_orders()` |
+| Name also occurs in | `.budget_factor_orders()`, `.budget_share_density()`, `.budget_zero_orders()`, `.order_at_one()` |
 
 ## Model and estimand of the prior order at zero
 
-For a law without a point at zero, return the exponent $`a`$ of
-$`P(|X|<\epsilon)\asymp\epsilon^a`$ as $`\epsilon\downarrow0`$, so that a
-density behaves as $`|x|^{a-1}`$. Logarithmic factors do not change $`a`$. Use
+For a law without a point at zero, return
+
+```math
+a=\lim_{\epsilon\downarrow0}\frac{\log P(|X|<\epsilon)}{\log\epsilon},
+```
+
+so that a density behaves as $`|x|^{a-1}`$ up to logarithmic factors. Use
 infinity for support away from zero or decay faster than any power.
 A point at zero returns one, a flag. Callers treat its probability separately.
 

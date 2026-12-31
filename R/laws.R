@@ -1102,8 +1102,9 @@ NULL
 #' all are. The mean needs an index above one and the variance an index above two.
 #' The index is zero for an improper prior and the minimum component index
 #' for a mixture. `bt_light_tails()` returns whether the law is normal or bounded.
-#' `bt_zero_order()` returns the power of a small distance from zero to which the
-#' probability within this distance is proportional, `Inf` if it vanishes faster.
+#' `bt_zero_order()` returns the power with which the probability within a small
+#' distance from zero vanishes, up to logarithms, and `Inf` if it vanishes faster. A
+#' point at zero returns one, and a mixture the smallest value of its components.
 #' @seealso [prior()], [bt_law_probability()]
 #' @examples
 #' tau <- prior("normal", list(mean = 0, sd = 0.25), truncation = list(lower = 0))
@@ -1389,9 +1390,9 @@ bt_light_tails <- function(law) {
 #' products and for tests at zero.
 #'
 #' @section Model and estimand of the prior order at zero:
-#' For a law without a point at zero, return the exponent \eqn{a} of
-#' \eqn{P(|X|<\epsilon)\asymp\epsilon^a} as \eqn{\epsilon\downarrow0}, so that a
-#' density behaves as \eqn{|x|^{a-1}}. Logarithmic factors do not change \eqn{a}. Use
+#' For a law without a point at zero, return
+#' \deqn{a=\lim_{\epsilon\downarrow0}\frac{\log P(|X|<\epsilon)}{\log\epsilon},}
+#' so that a density behaves as \eqn{|x|^{a-1}} up to logarithmic factors. Use
 #' infinity for support away from zero or decay faster than any power.
 #' A point at zero returns one, a flag. Callers treat its probability separately.
 #'
@@ -1467,9 +1468,10 @@ bt_zero_order <- function(law) {
 #'    positive moments. A positive mixture has finite absolute moment only
 #'    if every component does, giving the minimum index.
 #' 4. A side with a finite bound has all moments.
-#' 5. An unbounded coordinate of `bt_total_budget()` is the total times a multiple that
-#'    is bounded and independent of it, and has the index of the total. With a unit
-#'    variance this needs \eqn{E\,c(\psi)^{-k/2}<\infty} below the index. The share is
+#' 5. An unbounded coordinate of `bt_total_budget()` is the total times a bounded
+#'    multiple that is independent of it, and has the index of the total. A unit
+#'    variance adds the factor \eqn{c(\psi)^{-1/2}}, which can be unbounded. The index
+#'    stays if \eqn{E\,c(\psi)^{-k/2}<\infty} for \eqn{k} up to it. The share is
 #'    bounded and has all moments.
 #' 6. `bt_light_tails()` identifies structured laws with only normal or bounded
 #'    parts, which have all moments. The index of another structured law is zero,

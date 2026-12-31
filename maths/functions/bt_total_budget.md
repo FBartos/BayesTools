@@ -45,7 +45,8 @@ At $`T=0`$ all coefficients and $`\tau`$ are zero.
    of the terms in $`S`$ determine each other. The shares and directions of closed
    terms do not affect the model and are integrated out. The coefficients and
    $`\tau`$ are therefore the coordinates of the model, and
-   [`bt_total_budget_draws()`](bt_total_budget_draws.md) recovers the total and $`R^*`$.
+   [`bt_total_budget_draws()`](bt_total_budget_draws.md) recovers the total and $`R^*`$. With a unit variance
+   all of this is given $`\psi`$.
 4. `.budget_gate_prior()` joins the gates if the total can be zero, if all terms
    share an inclusion rate, or with dilution. Otherwise they are independent.
 

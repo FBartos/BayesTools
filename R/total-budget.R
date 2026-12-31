@@ -57,7 +57,8 @@
 #'    of the terms in \eqn{S} determine each other. The shares and directions of closed
 #'    terms do not affect the model and are integrated out. The coefficients and
 #'    \eqn{\tau} are therefore the coordinates of the model, and
-#'    `bt_total_budget_draws()` recovers the total and \eqn{R^*}.
+#'    `bt_total_budget_draws()` recovers the total and \eqn{R^*}. With a unit variance
+#'    all of this is given \eqn{\psi}.
 #' 4. `.budget_gate_prior()` joins the gates if the total can be zero, if all terms
 #'    share an inclusion rate, or with dilution. Otherwise they are independent.
 #'
@@ -642,13 +643,23 @@ bt_total_budget_fraction <- function(law, shares) {
   c(.budget_factor_orders(law), 2 * vapply(Filter(function(share) inherits(share, "bt_law"), law$fractions), bt_zero_order, 0))
 }
 
+# The order of the prior of one minus the share at zero, as bt_zero_order(). Only a
+# moment or inverse moment prior at one vanishes there without a bound below one.
+.order_at_one <- function(share) {
+  if (share$upper < 1) return(Inf)
+  if (share$distribution == "beta") return(share$parameters$beta)
+  if (!share$distribution %in% c("moment", "invmoment") || share$parameters$location != 1) return(1)
+  share$parameters$location <- 0
+  share[c("lower", "upper")] <- list(-1, 0)
+  bt_zero_order(share)
+}
+
 # See .budget_density_at_zero() for the model and derivation.
 .budget_factor_orders <- function(law) {
   budget <- law$budget
   share <- budget$share
   low <- if (share$lower > 0) Inf else 2 * bt_zero_order(share)
-  # Shares other than beta count as having a positive density at one.
-  high <- if (share$upper < 1) Inf else if (share$distribution == "beta") 2 * share$parameters$beta else 2
+  high <- 2 * .order_at_one(share)
   if (law$part == "R2") {
     # Excluded terms leave a part of the share, whose order is the sum of the
     # concentrations of the fewest open terms.
@@ -1154,8 +1165,9 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
 #' 2. The density of `bt_total_budget_density()` is a function of powers of
 #'    \eqn{T^2}, \eqn{U} and \eqn{V_j}. Use the smaller of the scales of \eqn{T^2} and
 #'    \eqn{U}. The coordinate \eqn{\operatorname{asinh}((s-s_0)/\mathrm{scale})} is
-#'    linear near \eqn{s_0} and logarithmic far from it, and the density is smooth in it
-#'    where the priors of the total and of the share are smooth.
+#'    linear near \eqn{s_0} and logarithmic far from it. It is a scale for integration.
+#'    The density still has a cusp, a zero or a pole where a term passes through
+#'    \eqn{V_j=0} with \eqn{\alpha_j\ne d_j/2}, and the kinks of the priors.
 #' 3. The support is \eqn{\tau\ge0}, the range of \eqn{T} and the range of the share,
 #'    each a quadratic inequality in \eqn{s} that holds at zero.
 #'    `.quadratic_limits()` gives the nearest roots on both sides.
@@ -1294,7 +1306,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   }
   line <- bt_total_budget_line(budget, draws, direction, open)
   n <- length(x)
-  if (!is.null(stratum) && length(stratum) != n) .total_stop("Supply one stratum for every value.")
+  if (!is.null(stratum) && (!is.null(dim(stratum)) || length(stratum) != n || anyNA(stratum))) .total_stop("Supply one stratum for every value.")
   if (nrow(line) != n) .total_stop("Supply one draw of the coordinates for every value.")
   draws <- draws[, budget$ids, drop = FALSE]
   direction <- direction[, budget$ids, drop = FALSE]
@@ -1305,7 +1317,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   if (!is.null(gaussian)) smooth <- smooth & is.na(gaussian[, 1L])
   center <- ifelse(smooth, x + line[, "center"], 0)
   scale <- ifelse(smooth, line[, "scale"], 1)
-  label <- paste(smooth, if (is.null(stratum)) 1L else stratum)
+  label <- paste(smooth, if (is.null(stratum)) 1L else match(stratum, unique(stratum)))
   to <- function(i, value) {
     z <- (value - center[i]) / scale[i]
     ifelse(smooth[i], asinh(z), z)
@@ -1490,9 +1502,11 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
 #'    \deqn{f(r)=\int_{r/R_u}^{\min(1,r/R_l)}f_R(r/x)\,\frac{x^{a-2}(1-x)^{b-1}}{\mathrm B(a,b)}\,dx}
 #'    for \eqn{R\in(R_l,R_u)}. `exact()` uses the trapezoidal rule in a stretched
 #'    logit of the position of \eqn{x} between its limits.
-#' 3. For small \eqn{r} the leading terms are \eqn{r^{a-1}} and \eqn{r^{c-1}}, with the
-#'    order \eqn{c} of \eqn{f_R}, and \eqn{r^{a-1}} and \eqn{r^{a-1}\log(1/r)} for
-#'    \eqn{a=c}. `tail()` takes their coefficients from two values.
+#' 3. With the order \eqn{c} of \eqn{f_R} the leading term for small \eqn{r} is
+#'    \eqn{r^{\min(a,c)-1}}, times \eqn{\log(1/r)} for \eqn{a=c}. Below
+#'    \eqn{\log r=-40} `tail()` extrapolates with \eqn{r^{a-1}} and \eqn{r^{c-1}}, or
+#'    with \eqn{r^{a-1}} and \eqn{r^{a-1}\log(1/r)}, and coefficients from two values.
+#'    Other terms, some with a logarithm, are smaller by a power of \eqn{r}.
 #' 4. For a share between zero and one a spline of the log density in the logit of
 #'    \eqn{r} replaces repeated integration.
 #'
@@ -1565,7 +1579,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
       out
     }
   }
-  last <- if (share$distribution == "beta") share$parameters$beta else 1
+  last <- .order_at_one(share)
   exact <- function(r) {
     out <- rep(-Inf, length(r))
     use <- which(r > 0 & r < share$upper)

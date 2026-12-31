@@ -27,9 +27,10 @@ negative or positive `side`, use only the values on that side of zero.
    positive moments. A positive mixture has finite absolute moment only
    if every component does, giving the minimum index.
 4. A side with a finite bound has all moments.
-5. An unbounded coordinate of [`bt_total_budget()`](bt_total_budget.md) is the total times a multiple that
-   is bounded and independent of it, and has the index of the total. With a unit
-   variance this needs $`E\,c(\psi)^{-k/2}<\infty`$ below the index. The share is
+5. An unbounded coordinate of [`bt_total_budget()`](bt_total_budget.md) is the total times a bounded
+   multiple that is independent of it, and has the index of the total. A unit
+   variance adds the factor $`c(\psi)^{-1/2}`$, which can be unbounded. The index
+   stays if $`E\,c(\psi)^{-k/2}<\infty`$ for $`k`$ up to it. The share is
    bounded and has all moments.
 6. `bt_light_tails()` identifies structured laws with only normal or bounded
    parts, which have all moments. The index of another structured law is zero,

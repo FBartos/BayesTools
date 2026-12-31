@@ -846,6 +846,9 @@ test_that("the order and the tail of a coordinate follow the prior of the share"
     # The coefficient is proportional to the root of the share.
     expect_equal(bt_zero_order(declared$priors[["mu_x"]]), 2 * shape)
   }
+  # The remaining SD is proportional to the root of one minus the share.
+  expect_equal(bt_zero_order(budget(prior("moment", list(mode = .4, location = 1), list(0, 1)))$priors[["tau"]]), 6)
+  expect_identical(bt_zero_order(budget(prior("invmoment", list(mode = .4, location = 1, df = 3), list(0, 1)))$priors[["tau"]]), Inf)
   heavy <- budget(prior("beta", list(1, 1)), prior("cauchy", list(0, 1), list(0, Inf)))
   expect_equal(bt_tail_index(heavy$priors[["tau"]]), 1)
   expect_identical(bt_tail_index(bt_total_budget_share(heavy)), Inf)

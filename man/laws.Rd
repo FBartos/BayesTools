@@ -51,8 +51,9 @@ returns the order below which the absolute moments of the law are finite, \code{
 all are. The mean needs an index above one and the variance an index above two.
 The index is zero for an improper prior and the minimum component index
 for a mixture. \code{bt_light_tails()} returns whether the law is normal or bounded.
-\code{bt_zero_order()} returns the power of a small distance from zero to which the
-probability within this distance is proportional, \code{Inf} if it vanishes faster.
+\code{bt_zero_order()} returns the power with which the probability within a small
+distance from zero vanishes, up to logarithms, and \code{Inf} if it vanishes faster. A
+point at zero returns one, and a mixture the smallest value of its components.
 }
 \description{
 Use the same distribution, parameters and effective support for JAGS code,

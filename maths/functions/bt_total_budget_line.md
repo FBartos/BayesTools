@@ -23,8 +23,9 @@ $`s`$, and the interval of $`s`$ around zero inside the support.
 2. The density of [`bt_total_budget_density()`](bt_total_budget_density.md) is a function of powers of
    $`T^2`$, $`U`$ and $`V_j`$. Use the smaller of the scales of $`T^2`$ and
    $`U`$. The coordinate $`\operatorname{asinh}((s-s_0)/\mathrm{scale})`$ is
-   linear near $`s_0`$ and logarithmic far from it, and the density is smooth in it
-   where the priors of the total and of the share are smooth.
+   linear near $`s_0`$ and logarithmic far from it. It is a scale for integration.
+   The density still has a cusp, a zero or a pole where a term passes through
+   $`V_j=0`$ with $`\alpha_j\ne d_j/2`$, and the kinks of the priors.
 3. The support is $`\tau\ge0`$, the range of $`T`$ and the range of the share,
    each a quadratic inequality in $`s`$ that holds at zero.
    `.quadratic_limits()` gives the nearest roots on both sides.
