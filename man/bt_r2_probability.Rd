@@ -52,7 +52,8 @@ probabilities on both sides, and \code{atom} at each threshold.
 \code{bt_r2_average()} adds \code{error}, the standard error of the density. With
 a fixed total the draws give only probabilities, and both \code{density} and
 \code{error} are missing. With a continuous total and at least one
-positive share, the averaged SD density at zero is also missing.
+positive share, the averaged SD density at zero is also missing, and its \code{error}
+of zero has no meaning.
 }
 \description{
 Computes the prior density and probabilities of the quantities that a budget

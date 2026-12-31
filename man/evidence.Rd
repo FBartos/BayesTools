@@ -2,6 +2,7 @@
 % Please edit documentation in R/evidence.R
 \name{bridge_sampler}
 \alias{bridge_sampler}
+\alias{evidence}
 \alias{bf}
 \alias{bayes_factor}
 \alias{post_prob}

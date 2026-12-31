@@ -31,7 +31,7 @@ bt_beta_product_log_pdf(
 when \code{log_scale = TRUE}. The log density is \code{-Inf} outside the open
 unit interval for \code{U} and outside the positive half-line for \code{S}.}
 
-\item{rel_tol, abs_tol}{Positive relative and nonnegative absolute quadrature tolerances for multi-factor convolutions.}
+\item{rel_tol, abs_tol}{A positive and a nonnegative tolerance of the quadrature for multi-factor convolutions. The larger one limits the error relative to the integral.}
 
 \item{log_scale}{Logical; if \code{TRUE}, evaluate the log density of \code{S = -log(U)} at \code{u} directly, preserving upper-tail precision near \code{U = 1}.}
 }

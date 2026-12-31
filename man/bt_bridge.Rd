@@ -129,7 +129,10 @@ warning and mark \code{usable_evidence = FALSE}.
 Fewer than one effective crossover between the two populations triggers a
 \code{bt_bridge_overlap_error}. Non-finite repetition estimates raise
 \code{BayesTools_marglik_repetition_failure}. A rank-deficient proposal
-sample raises \code{BayesTools_marglik_rank_deficiency}.
+sample of a single model raises \code{BayesTools_marglik_rank_deficiency}. In a
+product space a state with too few draws or a rank-deficient sample is left
+out of the proposal and reported as not covered in \code{states}. The error is raised
+only if no state remains.
 }
 \description{
 Combine the model's priors on its physical coordinates with the joint
@@ -149,8 +152,8 @@ For a custom likelihood that depends on a tail smaller than floating
 point resolution, expose the logit as a coordinate of \code{bt_bridge_draws}
 and evaluate the tail on its log scale.
 
-For a sampled bridge supply equal-length chains with at least four
-draws each. The first \code{round(n / 2)} draws of each chain of length \code{n}
+For a sampled bridge and for every product space, including exact sums,
+supply equal-length chains with at least four draws each. The first \code{round(n / 2)} draws of each chain of length \code{n}
 train the proposal. The remaining draws
 supply posterior evaluations. Real coordinates are unchanged. Half-bounded
 coordinates use the logarithm of their distance from the finite endpoint,

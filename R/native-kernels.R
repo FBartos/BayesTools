@@ -50,7 +50,7 @@ NULL
 #' @param u Evaluation points for the product `U`, or for `S = -log(U)`
 #'   when `log_scale = TRUE`. The log density is `-Inf` outside the open
 #'   unit interval for `U` and outside the positive half-line for `S`.
-#' @param rel_tol,abs_tol Positive relative and nonnegative absolute quadrature tolerances for multi-factor convolutions.
+#' @param rel_tol,abs_tol A positive and a nonnegative tolerance of the quadrature for multi-factor convolutions. The larger one limits the error relative to the integral.
 #' @param log_scale Logical; if `TRUE`, evaluate the log density of `S = -log(U)` at `u` directly, preserving upper-tail precision near `U = 1`.
 #'
 #' @returns A numeric vector of KDE values or log densities at the requested evaluation points.

@@ -2,6 +2,7 @@
 % Please edit documentation in R/engine.R
 \name{bt_run}
 \alias{bt_run}
+\alias{engine}
 \alias{bt_extend}
 \title{Run JAGS and continue saved chains}
 \usage{

@@ -3,6 +3,7 @@
 %   R/design-smooths.R
 \name{bt_design}
 \alias{bt_design}
+\alias{design}
 \alias{bt_design_at}
 \alias{bt_grid}
 \alias{bt_basis}
@@ -208,8 +209,8 @@ coding divides an orthonormal Helmert basis by \eqn{\sqrt{1-1/k}} for
 \eqn{k} levels, giving unit row norms. The first and second levels of a
 binary factor have codes \eqn{-1} and \eqn{1}. Treatment coding uses the
 first level as the reference. Independent coding uses one indicator per
-level. Cumulative-levels coding
-also permits a single level. All other codings require at least two levels.
+level. Independent and cumulative-levels coding also permit a single level.
+All other codings require at least two levels.
 See \code{\link[=contr.meandif]{contr.meandif()}} for the full contrast matrices. The design keeps
 declared factor levels, including unused levels, and uses the order of
 \code{factor()} for character and logical predictors.

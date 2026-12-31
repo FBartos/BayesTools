@@ -2,6 +2,7 @@
 % Please edit documentation in R/structured-laws.R
 \name{prior_ordered}
 \alias{prior_ordered}
+\alias{structured-laws}
 \alias{bt_expand_priors}
 \alias{bt_structured_rng}
 \alias{bt_structured_draws}

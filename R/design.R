@@ -647,8 +647,8 @@ NULL
 #' \eqn{k} levels, giving unit row norms. The first and second levels of a
 #' binary factor have codes \eqn{-1} and \eqn{1}. Treatment coding uses the
 #' first level as the reference. Independent coding uses one indicator per
-#' level. Cumulative-levels coding
-#' also permits a single level. All other codings require at least two levels.
+#' level. Independent and cumulative-levels coding also permit a single level.
+#' All other codings require at least two levels.
 #' See [contr.meandif()] for the full contrast matrices. The design keeps
 #' declared factor levels, including unused levels, and uses the order of
 #' `factor()` for character and logical predictors.
@@ -774,6 +774,7 @@ NULL
 #' curve <- bt_design(~ poly(x, 2) + log(x), d)
 #' bt_design_at(curve, data.frame(x = 4))
 #' all.equal(raw$matrix %*% bt_basis(design), design$matrix)
+#' @aliases design
 #' @rdname design
 #' @order 1
 bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",

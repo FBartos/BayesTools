@@ -3,6 +3,7 @@
 %   R/linear-probability.R, R/ordered-probability.R, R/linear-coordinates.R
 \name{bt_ordinate}
 \alias{bt_ordinate}
+\alias{ordinates}
 \alias{bt_ordinate_plan}
 \alias{bt_density_control}
 \alias{bt_linear_probability}
@@ -117,6 +118,8 @@ must correspond to \code{x} in order.}
 a conditional, one-to-one transformation. Return a list of the corresponding
 original coordinates (\code{value}) and log absolute inverse derivative
 (\code{log_jacobian}). Use negative infinity outside the conditional support.
+An optional \code{log_density} is the normalized log density at the evaluation
+values, including the Jacobian, or \code{NA} for rows that use the kernel.
 Normalization and proposal fitting stay on the original coordinates.}
 
 \item{normalization_chart}{Use \code{"tangent"} for general integrands or
@@ -124,8 +127,9 @@ Normalization and proposal fitting stay on the original coordinates.}
 exponentiating very large candidate values in the outer panels.}
 
 \item{direct}{Logical scalar or per-draw mask indicating rows whose
-\code{inverse} supplies normalized \code{log_density} directly, bypassing
-row-kernel normalization and IWMDE proposal weighting.}
+\code{inverse} must supply normalized \code{log_density} directly, bypassing
+row-kernel normalization and IWMDE proposal weighting. A \code{log_density} that is
+not missing also replaces the kernel in other rows.}
 
 \item{stratum}{Optional per-draw stratum identifier vector used to group
 disjoint branch scales during numerical normalization and IWMDE proposal fitting.}

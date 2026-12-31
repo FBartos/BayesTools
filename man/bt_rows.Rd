@@ -71,8 +71,9 @@ fixed and random effects. \code{\link[=bt_regression]{bt_regression()}} compiles
 \details{
 The linear predictor of \code{sigma}, \code{shape} and \code{phi} is their
 logarithm, that of \code{nu} is \eqn{\log(\nu - 1)}{log(nu - 1)}, and that of
-\code{zi} and \code{hu} their log odds. The mean of Gaussian and Student-t
-responses has the identity link. That of counts and positive responses has the
+\code{zi} and \code{hu} their log odds. The location of Gaussian and Student-t
+responses has the identity link. The location of a Student-t response is its mean only for
+\code{nu > 1}, which a predictor of \code{nu} enforces and a scalar \code{nu} does not. That of counts and positive responses has the
 log link, and that of a beta or beta-binomial proportion the logit link.
 \code{"cloglog"} has the probability \eqn{1 - \exp(-\exp(\mu))}{1 - exp(-exp(mu))}.
 
@@ -125,8 +126,9 @@ Every predictor with random effects needs its own
 \code{\link[=bt_gaussian_sampler]{bt_gaussian_sampler()}}, with the name of the parameter as
 \code{predictor}. Supply all of them as
 \code{samplers = list(gaussian = list(first, second))}. If the likelihood is
-Gaussian in the predictor, such as that of the mean of a Gaussian or Student-t
-response, the sampler integrates the group effects. For any other parameter, it
+Gaussian in the predictor, as for the location of a Gaussian response, and of a
+Student-t response given the precision that the sampler draws for each row,
+the sampler integrates the group effects. For any other parameter, it
 fits a Gaussian approximation of the likelihood during adaptation. The
 approximation proposes new values, which the exact likelihood accepts or rejects.
 }

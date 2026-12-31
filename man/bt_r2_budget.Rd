@@ -111,7 +111,9 @@ predictors. A budget with a \code{prefix} has to state it.}
 with random effects.}
 
 \item{scale}{the residual SD as a number or the name of a node. For
-\code{bt_r2_law()}, a multiplier of the quantity.}
+\code{bt_r2_sampler()} a number that multiplies the coefficients. For
+\code{bt_r2_law()} a number that multiplies an SD or a coefficient. It does not
+change an R-squared.}
 
 \item{block}{name of a random-effect block.}
 

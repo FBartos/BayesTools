@@ -328,8 +328,8 @@ NULL
 #' point resolution, expose the logit as a coordinate of `bt_bridge_draws`
 #' and evaluate the tail on its log scale.
 #'
-#' For a sampled bridge supply equal-length chains with at least four
-#' draws each. The first `round(n / 2)` draws of each chain of length `n`
+#' For a sampled bridge and for every product space, including exact sums,
+#' supply equal-length chains with at least four draws each. The first `round(n / 2)` draws of each chain of length `n`
 #' train the proposal. The remaining draws
 #' supply posterior evaluations. Real coordinates are unchanged. Half-bounded
 #' coordinates use the logarithm of their distance from the finite endpoint,
@@ -414,7 +414,10 @@ NULL
 #' Fewer than one effective crossover between the two populations triggers a
 #' `bt_bridge_overlap_error`. Non-finite repetition estimates raise
 #' `BayesTools_marglik_repetition_failure`. A rank-deficient proposal
-#' sample raises `BayesTools_marglik_rank_deficiency`.
+#' sample of a single model raises `BayesTools_marglik_rank_deficiency`. In a
+#' product space a state with too few draws or a rank-deficient sample is left
+#' out of the proposal and reported as not covered in `states`. The error is raised
+#' only if no state remains.
 #'
 #' @examples
 #' model <- bt_model("model { y ~ dnorm(mu, 1) }", list(y = 0.1),
@@ -497,6 +500,7 @@ NULL
 #'   coordinate. Omit fixed and deterministic columns. Each draw must be
 #'   finite and strictly inside its bounds. A projection must retain
 #'   every row of one source, without conditioning or resampling.
+#'   Chains must have equal lengths of at least four draws.
 #' @param log_target Function of a named numeric vector. Return a scalar natural
 #'   log joint density including likelihood constants, normalized priors and
 #'   Jacobians for any transformations already applied to the supplied draws.

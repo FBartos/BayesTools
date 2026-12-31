@@ -154,7 +154,9 @@ NULL
 #' @param owner the SD that each column has. Columns with equal entries share one.
 #' @param stem optional beginning of the names of the shares of several SDs.
 #' @param scale the residual SD as a number or the name of a node. For
-#'   `bt_r2_law()`, a multiplier of the quantity.
+#'   `bt_r2_sampler()` a number that multiplies the coefficients. For
+#'   `bt_r2_law()` a number that multiplies an SD or a coefficient. It does not
+#'   change an R-squared.
 #' @param model the [bt_regression()] model with the coordinates of the
 #'   budget.
 #' @param rows for every leaf, the rows of the matrix of loadings of its block

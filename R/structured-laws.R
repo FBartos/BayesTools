@@ -216,6 +216,7 @@ NULL
 #' split_prior <- prior_ordered(prior("normal", list(0, .5)),
 #'   allocation = list(a = c(.2, .8), b = list(alpha = c(1, 2, 1))))
 #' bt_structured_rng(both, list("a:b" = split_prior), n = 5L)
+#' @aliases structured-laws
 #' @rdname structured-laws
 #' @order 1
 prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id = NULL, prior_weights = 1) {
@@ -472,9 +473,12 @@ NULL
 #'
 #' The default inverse gamma has shape one half and scale one sixteenth.
 #' It gives the Zellner-Siow prior with scale \eqn{\sqrt{2}/4}.
-#' More generally, inverse gamma shape `a` and scale `b` give an ungated
+#' More generally, inverse gamma shape `a` and scale `b` give a
 #' coefficient a Student t law with `2 * a` degrees of freedom and scale
-#' \eqn{\sqrt{(b/a)(G^{-1})_{jj}}} in units of `sigma`.
+#' \eqn{\sqrt{(b/a)(G^{-1})_{jj}}} in units of `sigma`, where \eqn{G} is the
+#' matrix of the terms included in the model. With gates on correlated terms
+#' the law averaged over them is a mixture of such laws, also for a
+#' coefficient without a gate.
 #'
 #' The conventional multiplier of the inverse cross-product is `n * g`.
 #' For the hyper-g prior of \insertCite{Liang2008;textual}{BayesTools},

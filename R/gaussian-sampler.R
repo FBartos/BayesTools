@@ -115,11 +115,14 @@
 #' fresh candidates weighted by the exact conditional density. The random parts
 #' and the residual standard deviation have slice updates.
 #'
-#' With one observation per random effect, data determine the residual variance
-#' \eqn{\sigma^2}, the variance \eqn{\tau^2} of an exchangeable block and its
-#' correlation \eqn{\rho} only through \eqn{\sigma^2 + \tau^2} and
-#' \eqn{\tau^2\rho}. Each correlation therefore has a slice update along the curve
-#' on which these two values and the coefficients are constant. A declaration that
+#' With one observation per random effect, unit loadings and equal observation
+#' weights, data determine the residual variance \eqn{\sigma^2}, the variance
+#' \eqn{\tau^2} of an exchangeable block and its correlation \eqn{\rho} only
+#' through \eqn{\sigma^2 + \tau^2} and \eqn{\tau^2\rho}. If the sampler updates
+#' the residual standard deviation, each such correlation also has a slice update
+#' along the curve on which these two values and the coefficients are constant.
+#' The update evaluates the likelihood, so that it is valid for other loadings
+#' and weights too. A declaration that
 #' does not reproduce the coefficients and loadings of the model stops the fit.
 #'
 #' @returns A declaration for \code{\link{bt_fit}}, supplied as

@@ -14,8 +14,7 @@ Provides central windows to `bt_law_range()` and posterior plots.
 
 For coverage $`c`$ let $`\alpha=(1-c)/2`$. Compute the continuous
 quantiles at $`\alpha,1/4,1/2,3/4,1-\alpha`$. Include the declared
-atoms separately. Sample interpolation is Not stated in the help.
-Explicit weights use the empirical inverse, even for equal weights.
+atoms separately. Explicit weights use the empirical inverse, even for equal weights.
 Unweighted draws use type 7.
 
 ## Derivation

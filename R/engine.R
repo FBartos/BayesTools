@@ -417,6 +417,7 @@
 #' longer <- bt_extend(run, 100L)
 #' summary(longer$chains)
 #' }
+#' @aliases engine
 #' @rdname engine
 bt_run <- function(program, data, monitor, chains = 3L, sample = 5000L, burnin = 2000L,
                    adapt = 500L, thin = 1L, seed = NULL, inits = NULL, silent = TRUE, cores = 1L,

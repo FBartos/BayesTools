@@ -240,14 +240,17 @@ NULL
 #'   `"logistic"` to map the full support of log-link slopes without
 #'   exponentiating very large candidate values in the outer panels.
 #' @param direct Logical scalar or per-draw mask indicating rows whose
-#'   `inverse` supplies normalized `log_density` directly, bypassing
-#'   row-kernel normalization and IWMDE proposal weighting.
+#'   `inverse` must supply normalized `log_density` directly, bypassing
+#'   row-kernel normalization and IWMDE proposal weighting. A `log_density` that is
+#'   not missing also replaces the kernel in other rows.
 #' @param stratum Optional per-draw stratum identifier vector used to group
 #'   disjoint branch scales during numerical normalization and IWMDE proposal fitting.
 #' @param inverse Optional function of row indices and evaluation values for
 #'   a conditional, one-to-one transformation. Return a list of the corresponding
 #'   original coordinates (`value`) and log absolute inverse derivative
 #'   (`log_jacobian`). Use negative infinity outside the conditional support.
+#'   An optional `log_density` is the normalized log density at the evaluation
+#'   values, including the Jacobian, or `NA` for rows that use the kernel.
 #'   Normalization and proposal fitting stay on the original coordinates.
 #' @param population For a mixed distribution, a list with `chain` and
 #'   `active` (a logical mask) for the full selected population. Active rows
@@ -341,6 +344,7 @@ NULL
 #' x <- qnorm((seq_len(200) - 0.5) / 200)
 #' r <- bt_ordinate(x, c(-1, 0, 1), gaussian = cbind(rep(0, 200), 1))
 #' r$values
+#' @aliases ordinates
 #' @rdname ordinates
 #' @order 1
 bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NULL,

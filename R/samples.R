@@ -151,7 +151,8 @@ NULL
 #'   with replacement after conditioning. The default retains every row
 #'   with positive conditional weight.
 #' @param seed Optional nonnegative integer seed. Supply it only with `n`.
-#'   An explicit seed restores the caller's random-number state.
+#'   An explicit seed restores the caller's random-number state, except for the
+#'   second normal draw that the Box-Muller generator stores.
 #'   Without a seed, resampling advances the current stream.
 #' @param x A source or projection for the accessors. Matrix conversion
 #'   applies to a single draw source or a projection.

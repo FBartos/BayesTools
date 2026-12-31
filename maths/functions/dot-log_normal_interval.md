@@ -14,6 +14,9 @@ Normalizes Gaussian rows of [`bt_ordinate()`](bt_ordinate.md) and compact propos
 ## Model and estimand of Gaussian support mass
 
 For $`X\sim N(\mu,\sigma^2)`$ return $`\log P(l<X<h)`$.
+
+## Derivation
+
 Standardize `lo` and `hi` to `a` and `b` and evaluate
 $`\log[\Phi(b)-\Phi(a)]`$, replacing the limits by $`-b,-a`$
 when $`l>\mu`$ by symmetry.

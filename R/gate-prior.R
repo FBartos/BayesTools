@@ -111,7 +111,10 @@ NULL
 #' @param given condition the sum on all named gates being open.
 #' @param offset number added to the sum when the total is open.
 #' @param nodes `Inf` to keep the discrete distribution, or an integer of
-#'   at least two limiting the interior sums. Zero, the lowest nonzero
+#'   at least two limiting the interior sums. Sums are rounded to 12
+#'   significant digits when they are merged, including intermediate sums, so
+#'   contributions that cancel, such as 1/3 and -1/3, can give a value next to
+#'   zero instead of zero. Zero, the lowest nonzero
 #'   sum and the maximum are retained. For more interior values a Gauss
 #'   rule approximates expectations of smooth functions on the log scale
 #'   for nonnegative sums and on the original scale otherwise.

@@ -40,7 +40,8 @@ accept \code{bt_ensemble} and a numeric matrix with named columns, and
 equally weighted population with one column per independent continuous
 coordinate. Omit fixed and deterministic columns. Each draw must be
 finite and strictly inside its bounds. A projection must retain
-every row of one source, without conditioning or resampling.}
+every row of one source, without conditioning or resampling.
+Chains must have equal lengths of at least four draws.}
 
 \item{log_target}{Function of a named numeric vector. Return a scalar natural
 log joint density including likelihood constants, normalized priors and

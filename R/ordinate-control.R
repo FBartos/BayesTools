@@ -59,6 +59,8 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 #'
 #' @section Model and estimand of Gaussian support mass:
 #' For \eqn{X\sim N(\mu,\sigma^2)} return \eqn{\log P(l<X<h)}.
+#'
+#' @section Derivation:
 #' Standardize `lo` and `hi` to `a` and `b` and evaluate
 #' \eqn{\log[\Phi(b)-\Phi(a)]}, replacing the limits by \eqn{-b,-a}
 #' when \eqn{l>\mu} by symmetry.

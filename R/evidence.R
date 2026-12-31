@@ -48,6 +48,7 @@
 #' @examples
 #' post_prob(-10001,-10000,model_names=c("first","second"))
 #' bf(-8,-10,log=TRUE)
+#' @aliases evidence
 #' @rdname evidence
 #' @order 1
 bridge_sampler <- function(samples, ...) UseMethod("bridge_sampler")

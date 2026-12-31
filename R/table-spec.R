@@ -101,7 +101,8 @@
 #' `bt_format_table()` returns a character data frame of formatted cells.
 #' `as.data.frame()` returns a full-precision long `data.frame` with
 #' leading `component` and `parameter` columns and companion
-#' `*_bound_operator` columns whenever bounds are present. Hidden
+#' `*_bound_operator` columns whenever bounds are present. A column exported as
+#' `component` or `parameter` replaces that leading column without its bounds. Hidden
 #' columns are exported too. Table sets stack the member tables, filling
 #' missing columns with typed missing values.
 #' `rbind.bt_table()` binds tables with identical statistical column schemas;

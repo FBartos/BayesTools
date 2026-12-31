@@ -39,9 +39,12 @@ residual SD priors separately.
 
 The default inverse gamma has shape one half and scale one sixteenth.
 It gives the Zellner-Siow prior with scale \eqn{\sqrt{2}/4}.
-More generally, inverse gamma shape \code{a} and scale \code{b} give an ungated
+More generally, inverse gamma shape \code{a} and scale \code{b} give a
 coefficient a Student t law with \code{2 * a} degrees of freedom and scale
-\eqn{\sqrt{(b/a)(G^{-1})_{jj}}} in units of \code{sigma}.
+\eqn{\sqrt{(b/a)(G^{-1})_{jj}}} in units of \code{sigma}, where \eqn{G} is the
+matrix of the terms included in the model. With gates on correlated terms
+the law averaged over them is a mixture of such laws, also for a
+coefficient without a gate.
 
 The conventional multiplier of the inverse cross-product is \code{n * g}.
 For the hyper-g prior of \insertCite{Liang2008;textual}{BayesTools},

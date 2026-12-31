@@ -825,8 +825,7 @@ bt_transform_support <- function(support, transform = "identity") {
 #' @section Model and estimand of central coverage before tail capping:
 #' For coverage \eqn{c} let \eqn{\alpha=(1-c)/2}. Compute the continuous
 #' quantiles at \eqn{\alpha,1/4,1/2,3/4,1-\alpha}. Include the declared
-#' atoms separately. Sample interpolation is Not stated in the help.
-#' Explicit weights use the empirical inverse, even for equal weights.
+#' atoms separately. Explicit weights use the empirical inverse, even for equal weights.
 #' Unweighted draws use type 7.
 #'
 #' @section Derivation:

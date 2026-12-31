@@ -746,12 +746,14 @@ NULL
 #' Laplace prior is a mixture of Normal priors over a scale, which is drawn from its law
 #' given the coefficient. All these coefficients are integrated together. The
 #' likelihoods of [bt_latent_gaussian()] are Gaussian given their latent
-#' variables, which are drawn given the linear predictor. Coefficients with other priors, such as truncated ones, stay at their
-#' values.
+#' variables, which are drawn given the linear predictor. Other coefficients with other priors,
+#' such as truncated ones, stay at their values.
 #'
-#' For one coefficient with a continuous prior outside the analytic
-#' calculation, including a truncated prior, its Normal likelihood
-#' given the draw is multiplied by the prior and normalized by quadrature.
+#' For a contrast of one coefficient, or an inclusion indicator of one coefficient,
+#' with a t, Cauchy or Laplace prior or another continuous prior outside the
+#' analytic calculation, including a truncated prior, the Normal likelihood
+#' of the coefficient given the draw is multiplied by its full prior and normalized
+#' by quadrature.
 #'
 #' The density is averaged over inclusion configurations of up to six
 #' gated terms in the contrast. Models with aliased coordinates are unavailable.

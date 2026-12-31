@@ -154,7 +154,10 @@ NULL
 #'
 #' `bt_draws_log_density()` estimates the log density of posterior
 #' draws at a point. `bt_density_ratio()` divides the posterior density by the
-#' prior density at a null value, the Savage-Dickey Bayes factor in favor of the null.
+#' prior density of the continuous part at a null value without an atom. This is the
+#' Savage-Dickey Bayes factor in favor of the null against the full model if the prior of
+#' the other parameters under the null is their conditional prior given the null value.
+#' For an atom at the null compare its posterior and prior probabilities instead.
 #'
 #' @param x At least two finite, varying posterior draws of the tested quantity.
 #' @param at The point, or the null value.

@@ -589,7 +589,8 @@ NULL
 #' `bt_r2_average()` adds `error`, the standard error of the density. With
 #' a fixed total the draws give only probabilities, and both `density` and
 #' `error` are missing. With a continuous total and at least one
-#' positive share, the averaged SD density at zero is also missing.
+#' positive share, the averaged SD density at zero is also missing, and its `error`
+#' of zero has no meaning.
 #'
 #' @examples
 #' # The coefficient of one of three terms with one column
