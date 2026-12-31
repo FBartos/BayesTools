@@ -28,7 +28,7 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) .prior_draws
   owners <- ifelse(ids %in% names(model$aliases), unname(model$aliases[ids]), ids)
   own <- unique(owners)
   unit <- model$structured$budget$unit_variance
-  if (!model$structured$budget$id %in% own) unit <- NULL
+  if (!any(model$structured$budget$id %in% own)) unit <- NULL
   own <- union(own, unit$ids)
   laws <- c(model$priors[own], model$nulls[intersect(own, names(model$nulls))])
   budget <- model$structured$budget
