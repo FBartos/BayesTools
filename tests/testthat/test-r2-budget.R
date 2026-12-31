@@ -468,7 +468,7 @@ test_that("the open random parts of a term divide their share", {
                          bt_design(~ x, data), c(x = 1), list(g = "x", h = "x"))
   set.seed(1)
   share <- .r2_share_draws(budget, NULL, 10L)
-  expect_equal(unname(share), matrix(rep(c(.5, 0, .5), each = 10), 10))
+  expect_equal(unname(share[, ]), matrix(rep(c(.5, 0, .5), each = 10), 10))
 })
 
 test_that("a frozen coordinate with a mixture prior is found", {
@@ -479,13 +479,18 @@ test_that("a frozen coordinate with a mixture prior is found", {
                          b = mixture(prior("normal", list(0, 1)), prior("point", list(.4)))))
   fit <- bt_fit(model, chains = 2, sample = 200, burnin = 100, adapt = 100, seed = 1, silent = TRUE)
   expect_length(bt_frozen(fit), 0)
-  frozen <- function(id, value) {
+  frozen <- function(id, value, component = NULL) {
     execution <- fit$execution
-    execution$chains <- lapply(execution$chains, function(chain) { chain[, model$bindings[[id]]] <- value; chain })
+    execution$chains <- lapply(execution$chains, function(chain) {
+      chain[, model$bindings[[id]]] <- value
+      if (length(component)) chain[, model$mixtures[[id]]$on] <- component
+      chain
+    })
     bt_frozen(.bind_fit(fit$model, execution, 1L))
   }
   expect_identical(frozen("a", .4), "a")
-  # All draws at the point component are possible.
-  expect_length(frozen("b", .4), 0)
+  # All draws at the point component are possible, but not those of the other one.
+  expect_length(frozen("b", .4, 2L), 0)
+  expect_identical(frozen("b", .4), "b")
   expect_identical(frozen("b", .3), "b")
 })

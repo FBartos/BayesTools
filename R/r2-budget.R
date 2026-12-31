@@ -1099,8 +1099,9 @@ bt_r2_draws <- function(budget, values, events) {
 #'    Gamma amounts, then splits halves and blocks with the declared
 #'    action. For removal keep the paired selected and retained fractions
 #'    for realized values. For redistribution divide by the retained sum.
-#'    The code keeps positive selected shares as a proxy for inclusion,
-#'    so a fixed zero multiplier discards every draw. A multidimensional exact
+#'    The gates of the draws select those with an included leaf. The SD
+#'    of several leaves with gates needs these draws under removal, too, since
+#'    their sum depends on which of them are open. A multidimensional exact
 #'    contrast includes a squared direction share. Reflect its SD law
 #'    with equal signs, halving the positive tail and off-zero density.
 #' 6. `.r2_included()` takes one minus the joint probability of all
@@ -1178,11 +1179,14 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     return(.atom_mixture(function(at) bt_law_probability(law, at), if (conditional) 1 else .r2_included(budget, joint, leaves)))
   }
   whole <- whole && length(unit) > 1L
+  # Excluded leaves of a term add nothing.
+  if (length(unit) == 1L) leaves <- leaves[table$probability[leaves] > 0]
   varies <- realized || budget$redistribute
   # Leaves of one unit that are not all included together have separate gates.
   own <- split(table$probability[!table$empty], table$unit[!table$empty])
   partial <- varies && (any(vapply(own, function(q) length(q) > 1L && !(all(q == 1) || all(q == 0)), NA)) ||
-                          (several && any(table$probability[!table$empty] < 1)))
+                          (several && any(table$probability[!table$empty] < 1))) ||
+    (!varies && length(leaves) > 1L && any(table$probability[leaves] < 1))
   # The fixed part of a term and some of its random blocks have no closed form.
   random <- which(table$unit %in% unit & !table$empty & !is.na(table$block))
   partial <- partial || (!whole && length(unit) == 1L && !all(random %in% leaves) && any(random %in% leaves) && !all(leaves %in% random))
@@ -1201,11 +1205,11 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   if (partial) {
     if (quantity == "coefficient" && kernel != "exact") .r2_unavailable("The law of a coefficient of ", unit, " has no closed form when the parts of a term have separate gates.")
     share <- .r2_share_draws(budget, joint, draws)
+    keep <- rowSums(attr(share, "open")[, leaves, drop = FALSE]) > 0
     retained <- rowSums(share)
     within <- c(shares, if (dimension > 1L && kernel == "exact") .share_law(1/2, (dimension - 1)/2))
     share <- rowSums(share[, leaves, drop = FALSE]) * Reduce(`*`, lapply(within, bt_rng, n = draws), 1)
     if (budget$redistribute) share <- share / ifelse(retained > 0, retained, 1)
-    keep <- share > 0
     if (sum(keep) < 2L) .r2_unavailable("No prior draws satisfy the conditioning event.")
     mass <- if (conditional) 1 else .r2_included(budget, joint, leaves)
     if (quantity != "coefficient") {
@@ -1298,7 +1302,8 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   bt_gate_sum(joint, alpha, as.character(given), offset = always, nodes = 20L)
 }
 
-# Prior draws of the shares of the leaves, zero where a leaf is closed. Under
+# Prior draws of the shares of the leaves, zero where a leaf is closed, with
+# the open leaves of each draw in the attribute 'open'. Under
 # redistribution they are relative to the sum of the shares of the draw, and
 # the open leaves of a unit divide its whole share: first its open fixed and
 # random part, then the open blocks of the random part.
@@ -1306,6 +1311,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
 .r2_share_draws <- function(budget, joint, n) {
   leaves <- budget$leaves
   states <- if (is.null(joint)) matrix(rep(leaves$probability > 0, each = n), n) else bt_r2_states(budget, bt_gate_draws(joint, n))
+  states <- states > 0
   amount <- matrix(stats::rgamma(n * length(budget$alpha), rep(budget$alpha, each = n)), n)
   unit <- (amount / rowSums(amount))[, match(leaves$unit, budget$units), drop = FALSE]
   share <- unit * states
@@ -1326,7 +1332,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
       share[, random] <- share[, random] * part / ifelse(whole > 0, whole, 1)
     }
   }
-  share
+  structure(share, open = states)
 }
 
 # Whether each configuration of the gates fixes a quantity of the budget. A

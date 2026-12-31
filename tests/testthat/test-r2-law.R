@@ -220,3 +220,29 @@ test_that("the law of some random blocks of a term has their share", {
                          design, c(x = 0), list(a = "x", b = "x"))
   expect_equal(bt_r2_law(list(priors = p$priors), budget, shares = half)(.2)$below, stats::pbeta(.4, 2, 3), tolerance = 1e-6)
 })
+
+test_that("the SD of several random blocks counts those that are included", {
+  design <- bt_design(~ x, data.frame(x = c(1, 2, 4, 0)))
+  # The blocks a, b and c divide half of a fixed total of 1/2, and a has a gate.
+  law <- function(q, action = "remove", ...) {
+    p <- bt_program()
+    budget <- bt_r2_budget(p, prior_R2(total = prior("point", list(.5)), share = prior("point", list(.5)), gate_action = action,
+                                       inclusion = list("sd(x | a)" = q)), design, c(x = 1), list(a = "x", b = "x", c = "x"))
+    model <- list(priors = p$priors)
+    id <- budget$leaves$id[2L]
+    if (q > 0 && q < 1) model <- c(model, list(gates = stats::setNames(list(id), id), inclusion = stats::setNames(q, id)))
+    function(leaves, at, ...) bt_with_seed(1, bt_r2_law(model, budget, leaves, ...)(at))
+  }
+  one <- stats::pbeta(.5, 1, 2)
+  two <- stats::pbeta(.5, 2, 1)
+  for (leaves in list(2:3, 3:2)) {
+    expect_equal(law(1)(leaves, .5, quantity = "sd")$below, two, tolerance = 1e-6)
+    expect_equal(law(0)(leaves, .5, quantity = "sd")$below, one, tolerance = 1e-6)
+    expect_lt(abs(law(.5)(leaves, .5, quantity = "sd")$below - (one + two) / 2), 4.5 * .5 / sqrt(5e4))
+    expect_equal(law(.5)(leaves, 0, quantity = "sd")$atom, 0)
+  }
+  # An extra share of zero keeps its point at zero.
+  zero <- law(.5, "redistribute")(1:4, c(0, .25), shares = list(prior("point", list(0))))
+  expect_equal(zero$atom, c(1, 0))
+  expect_equal(zero$below, c(0, 1))
+})

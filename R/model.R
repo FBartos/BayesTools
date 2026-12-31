@@ -675,10 +675,15 @@ bt_frozen <- function(fit, minimum = 100L) {
     law <- model$priors[[id]]
     if (identical(law$distribution, "point") || isTRUE(unname(model$structured$atom[id]))) return(FALSE)
     x <- draws(if (id %in% names(model$logit_nodes)) model$logit_nodes[[id]] else model$bindings[[id]])
+    keep <- rep(TRUE, length(x))
     group <- model$groups[[id]]
-    if (group %in% names(model$gates)) x <- x[fit$events[, group]]
+    if (group %in% names(model$gates)) keep <- keep & fit$events[, group]
     # The spikes of a mixture repeat their value by design.
-    if (inherits(law, "bt_mixture")) x <- x[!x %in% unlist(lapply(law$laws, function(part) if (part$distribution == "point") part$parameters$location))]
+    if (inherits(law, "bt_mixture")) {
+      points <- vapply(law$laws, function(part) part$distribution == "point", NA)
+      keep <- keep & !points[fit$choices[[id]]$on]
+    }
+    x <- x[keep]
     length(x) >= minimum && all(x == x[1L])
   }, intersect(names(model$priors), names(model$bindings)))
 }

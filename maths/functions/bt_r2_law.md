@@ -72,8 +72,9 @@ random blocks, `.r2_share_draws()` samples gates and normalized
 Gamma amounts, then splits halves and blocks with the declared
 action. For removal keep the paired selected and retained fractions
 for realized values. For redistribution divide by the retained sum.
-The code keeps positive selected shares as a proxy for inclusion,
-so a fixed zero multiplier discards every draw. A multidimensional exact
+The gates of the draws select those with an included leaf. The SD
+of several leaves with gates needs these draws under removal, too, since
+their sum depends on which of them are open. A multidimensional exact
 contrast includes a squared direction share. Reflect its SD law
 with equal signs, halving the positive tail and off-zero density.
 

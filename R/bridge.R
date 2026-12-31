@@ -295,7 +295,7 @@ NULL
 #'   `logits`. The callback still receives probabilities. The beta
 #'   density and the change of variables are evaluated together on the logit
 #'   scale, without dividing rounded cumulative weights. Improper laws
-#'   supplied here are missing from the prior comparison check.
+#'   supplied here enter the prior comparison check of [bf()].
 #' @param integrated_auxiliary Distinct IDs of declared auxiliary variables
 #'   integrated out in the supplied likelihood. Integrate the likelihood
 #'   and any dependent replacement factors together against the auxiliary
@@ -307,8 +307,8 @@ NULL
 #'   Use finite log probabilities. The builder receives the domain label,
 #'   row indices and full fitted matrix. Return `NULL` or a list with
 #'   `values` and `laws` as for `extra`, aligned to those indices, and
-#'   optionally `logits` and named finite `constants`. Do not supply
-#'   both coordinate builders.
+#'   optionally `logits` and named finite `constants`. All states need
+#'   the same improper laws. Do not supply both coordinate builders.
 #' @param state_log_evidence Optional function `function(descriptor)` returning
 #'   an exact log marginal likelihood for an unvisited positive-dimensional discrete
 #'   state (or `NA_real_` when unavailable) so the completeness audit can certify
@@ -437,13 +437,20 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
   if (is.null(log_likelihood) && length(fit$model$improper)) {
     .bridge_error("Supply a log likelihood that includes the factor of the improper prior.")
   }
-  # Laws of the extra coordinates, for the check of improper priors
-  added <- list()
+  # Improper laws of the extra coordinates. Discrete states that differ in them
+  # would have arbitrary relative probabilities.
+  added <- NULL
   watch <- function(build) {
     if (!is.function(build)) return(build)
     function(...) {
       out <- build(...)
-      if (is.list(out) && is.list(out$laws)) added[names(out$laws)] <<- out$laws
+      laws <- if (is.list(out) && is.list(out$laws)) out$laws else list()
+      laws <- laws[vapply(laws, function(law) inherits(law, "bt_law") && .law_improper(law), NA)]
+      if (is.null(added)) added <<- laws
+      if (!isTRUE(all.equal(.improper_priors(list(), laws), .improper_priors(list(), added), tolerance = 1e-10))) {
+        .model_stop("The discrete states have different improper priors of the extra coordinates. Use proper priors to compare them.",
+                    c("BayesTools_improper_prior_mismatch", "BayesTools_prior_improper", "bt_bridge_error"))
+      }
       out
     }
   }

@@ -34,7 +34,12 @@
 #'    tail of \eqn{T} for negative \eqn{s}. Small
 #'    \eqn{A_2+A_3} give much mass to \eqn{u} near one. The tails use the
 #'    complement \eqn{1-u}, and the density uses its limit
-#'    \eqn{f_T(y/v_1)/|v_1|} for \eqn{1-u<10^{-10}}.
+#'    \eqn{f_T(y/v_1)/|v_1|} for \eqn{1-u<10^{-10}}. Close to a bound \eqn{e} of
+#'    \eqn{T}, that limit instead averages over \eqn{Z'=W_3/(W_2+W_3)} the density at
+#'    \deqn{T=\frac y{v_1}-\frac y{v_1^2}(1-u)\{(v_2-v_1)+(v_3-v_2)Z'\},}
+#'    zero outside the bounds and by its power of \eqn{|T-e|} inside. For a density
+#'    of order \eqn{q} at the bound, the limit at \eqn{y=v_1e} is infinite when
+#'    \eqn{A_2+A_3+q\le1}.
 #' 3. For \eqn{v_1<0<v_2}, aggregate the positive shares instead. Put
 #'    \eqn{P=W_2+W_3}, \eqn{V=W_3/P}. These are independent with Beta
 #'    shapes \eqn{(A_2+A_3,A_1)} and \eqn{(A_3,A_2)}. Then
@@ -152,6 +157,7 @@
       u1_cut_hi <- (v3 - s_U) / (v3 - v1)
       u1_lo <- max(0, (v2 - s_U) / (v2 - v1))
       u1_hi <- min(1, (v3 - s_L) / (v3 - v1))
+      if (abs(s_L - v1) <= 1e-12 * max(1, abs(v1))) u1_hi <- 1
       if (!(u1_hi > u1_lo)) next
       u1_breaks <- c(u1_cut_lo, (v2 - s_U) / (v2 - v1),
                      (v3 - s_L) / (v3 - v1), u1_cut_hi)
@@ -181,15 +187,37 @@
         w1_vec <- n1$w
       }
       # The whole share goes to the first weight when the rest of the stick is
-      # negligible. At an endpoint of T the density has to resolve the rest.
+      # negligible. Near an endpoint of T, its distance to T depends on the rest.
       t_v1 <- if (v1 != 0) y_raw / v1 else Inf
       clear <- function(bound) !is.finite(bound) || abs(t_v1 - bound) > 1e-6 * max(abs(t_v1), abs(bound))
-      collapse <- is.finite(t_v1) && clear(t_lo) && clear(t_hi)
-      if (collapse) {
-        far <- n1$log_1mu < log(1e-10)
-        at_v1 <- .law_log_density(ctx, t_v1)
-        if (any(far) && is.finite(at_v1)) acc <- acc + sum(w1_vec[far]) * exp(at_v1) / abs(v1)
-      } else far <- n1$u >= 1
+      far <- if (is.finite(t_v1)) n1$log_1mu < log(1e-10) else n1$u >= 1
+      if (is.finite(t_v1) && any(far)) {
+        if (clear(t_lo) && clear(t_hi)) {
+          at_v1 <- .law_log_density(ctx, t_v1)
+          if (is.finite(at_v1)) acc <- acc + sum(w1_vec[far]) * exp(at_v1) / abs(v1)
+        } else {
+          # T = y / S with S = v1 + (1 - u1) * (v2 - v1 + (v3 - v2) * share)
+          share <- .beta_quad_nodes(A3, A2, n_gl = n_gl)
+          step <- outer(-t_v1 / v1 * exp(n1$log_1mu[far]), (v2 - v1) + (v3 - v2) * share$u)
+          log_f <- .law_log_density(ctx, t_v1 + step)
+          dim(log_f) <- dim(step)
+          for (side in c("lower", "upper")) {
+            end <- if (side == "lower") t_lo else t_hi
+            if (!is.finite(end)) next
+            towards <- if (side == "lower") step else -step
+            gap <- if (side == "lower") t_v1 - end else end - t_v1
+            if (abs(gap) <= 1e-12 * max(1, abs(end))) gap <- 0
+            distance <- gap + towards
+            if (!clear(end)) {
+              own <- if (side == "lower") a_lo else a_hi
+              if (gap == 0 && y_raw * (if (side == "upper") 1 else -1) > 0 && A2 + A3 + own$order <= 1 + 1e-12) return(Inf)
+              log_f <- own$log_c + if (own$order == 1) 0 * distance else (own$order - 1) * log(pmax(distance, 0))
+            }
+            log_f[distance <= 0] <- -Inf
+          }
+          acc <- acc + sum(w1_vec[far] * drop(exp(log_f) %*% share$w)) / abs(v1)
+        }
+      }
       for (k in which(!far)) {
         u1 <- n1$u[k]
         om_u1 <- exp(n1$log_1mu[k])
