@@ -156,6 +156,7 @@
 #' @param max_work Work limit per predictor.
 #' @param average Whether to model the weighted root mean square of the scales.
 #' @return A likelihood record with the joint design and parameter map.
+#' @name bt_rows
 #' @noRd
 NULL
 
@@ -579,6 +580,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 #' @param likelihood Record from `bt_rows()`.
 #' @param parameters Predictor matrices and natural scalar values by draw.
 #' @return Matrix of log densities or log masses, observations by draws.
+#' @name bt_row_loglik
 #' @noRd
 NULL
 

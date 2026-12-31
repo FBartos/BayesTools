@@ -36,9 +36,10 @@ Thus the conditional weight at predictor $`x`$ has tilt $`x`$.
 Shapes add by multiplication of transforms. For $`b\le4`$
 draw each whole unit by [`bt::polya::unit()`](bt__polya__unit.md) and retain the fraction.
 
-**Step 2.** For remaining shape $`b`$, `terms` sets the explicit prefix
-length from the original shape. `tail` matches the remaining
-moments at $`u=|c|`$ if $`|c|\ge1`$, else zero. Differentiating
+**Step 2.** In the series branch, `terms()` uses seven terms for original
+shape $`b_0<4`$ and $`\lceil(2240 b_0)^{1/5}\rceil`$ otherwise.
+For remaining shape $`b`$, `tail()` matches the tail moments
+at $`u=|c|`$ if $`|c|\ge1`$, else zero. Differentiating
 the log transform twice gives the unit mean and variance
 
 ```math
@@ -68,8 +69,8 @@ $`\mu:x`$ for $`x,\mu^2/x`$.
 ## What must not change
 
 Retain fractional shape. Moment matching and the inverse Gaussian
-limit approximate the infinite series. Matching two moments does
-not fix skewness.
+limit approximate the infinite series. The skewness error depends
+on shape and tilt and can exceed $`3\times10^{-4}`$.
 
 ## Decisions
 

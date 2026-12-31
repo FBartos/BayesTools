@@ -29,6 +29,9 @@ move with the variable. Points and improper kernels stay fixed.
 3. Apply the operation componentwise to mixtures and to the total of
    an ordered term. A regularized term changes its multiplier, or
    both its shared scale and marginal declaration for [`prior_factor()`](prior_factor.md).
+4. Dirichlet and mapped correlation laws are rejected even at one.
+   A unit multiplier preserves other declarations. Nonunit scaling
+   requires a supported family and excludes Beta.
 
 ## What must not change
 

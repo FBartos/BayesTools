@@ -364,6 +364,7 @@ bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero =
 #' @param support Source endpoints.
 #' @param transform Monotone display map.
 #' @return Ordered bounds and the direction of the map.
+#' @name bt_transform_support
 #' @noRd
 NULL
 
@@ -862,6 +863,7 @@ bt_transform_support <- function(support, transform = "identity") {
 #' @param tail_iqr Half-IQR multiplier.
 #' @param atom_mask Declared point rows.
 #' @return Window, quantiles and atom locations.
+#' @name bt_distribution_range
 #' @noRd
 NULL
 

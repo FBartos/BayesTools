@@ -13,14 +13,14 @@ Sets a starting width for a slice update at a direct scalar site.
 ## Model and estimand of the scale matched by quartiles
 
 For a proper direct prior use the SD of a normal distribution with
-the same interquartile range. For an improper prior a matching
-estimand is Not stated.
+the same interquartile range. Improper priors have no quartiles.
+Their tuning rule is Not stated in the help.
 
 ## Derivation
 
 1. Normal symmetry gives an interquartile range of $`2s\Phi^{-1}(3/4)`$.
    Thus `width` is $`[Q(3/4)-Q(1/4)]/[2\Phi^{-1}(3/4)]`$
-   using [`bt_quantile()`](bt_quantile.md). The improper case uses a starting step of one.
+   using [`bt_quantile()`](bt_quantile.md). For improper direct sites the starting step is one.
 
 ## What must not change
 

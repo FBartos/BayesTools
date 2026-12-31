@@ -20,32 +20,30 @@ Estimate the continuous density, strict tails and mass at $`t`$.
 
 ## Derivation
 
-**Step 1.** Evaluate the program on [`bt_prior_draws()`](bt_prior_draws.md) with the source and its
-aliases set to one. Check proportionality at three more values.
-`.hold_draws()` substitutes prior quantiles to distinguish structural
-zeros (`zero`) from positive shares rounded to zero (`tiny`).
-
-**Step 2.** On the $`n`$ selected rows, integrate out $`X`$ analytically
-by [`bt_law_probability()`](bt_law_probability.md). For $`m_i>0`$, set
-$`h_i=f_X(t/m_i)/m_i`$ by the inverse derivative. Otherwise set
-$`h_i=0`$. With $`p_0=P(M=0)`$ the estimates use
-
-```math
-\widehat f_T(t)=\frac{\sum_i h_i}{n},\qquad \widehat P(T<t)=\widehat p_0 1_{t>0}+\frac1n\sum_{m_i>0}F_X(t/m_i).
-```
-
-Reverse the inequality and use the survival function for the upper
-tail. Only structural zeros count at zero. Rounded positive multiples
-count above zero and below any positive threshold.
-
-**Step 3.** Report the sample SD of all `height` contributions including zeros,
-divided by $`\sqrt n`$, as a Monte Carlo error estimate.
-At zero, for positive finite $`f_X(0)`$, finite variance requires
-$`E[M^{-2}1_{M>0}]<\infty`$. If a multiplier behaves as
-$`p^\gamma`$ near tail probability zero, this requires
-$`\int_0^\epsilon p^{-2\gamma}dp<\infty`$, hence $`\gamma<1/2`$.
-`power` estimates this exponent from two tail quantiles. The
-numerical screen `resolved` uses a cutoff of 0.51 for varying shares.
+1. Evaluate the program on [`bt_prior_draws()`](bt_prior_draws.md) with the source and its
+   aliases set to one. Check three more values for proportionality. On the $`n`$
+   selected rows let $`m_i`$ be the resulting scaled multiples.
+   Substitute fixed prior quantiles with `.hold_draws()`. Let $`z`$
+   be the fraction zero at the first probe and $`r`$ the fraction
+   zero in the sample but positive at that probe.
+2. For $`m_i>0`$, [`bt_law_probability()`](bt_law_probability.md) gives the conditional tails
+   at $`t/m_i`$ and the inverse derivative gives height
+   $`h_i=f_X(t/m_i)/m_i`$. Sum each over positive rows and divide
+   by $`n`$. Add $`(z+r)1_{t>0}`$ below and
+   $`z1_{t<0}+r1_{t\leq 0}`$ above. The atom is $`z1_{t=0}`$.
+   When a share vanishes on part of a continuous input range, the
+   probe can miss zeros or count positive rows twice.
+3. Pad heights with zeros. Report their sample SD divided by
+   $`\sqrt n`$, an independent-row approximation despite stratification.
+   At zero with $`0<f_X(0)<\infty`$, finite variance requires
+   $`E[M^{-2}1_{M>0}]<\infty`$. For $`M`$ proportional to
+   $`p^\gamma`$ near tail probability zero, integrating
+   $`p^{-2\gamma}`$ requires $`\gamma<1/2`$.
+4. For varying shares the zero screen requires $`r=0`$, finite
+   log source height and tail powers estimated at two quantiles no
+   greater than 0.51, so it can report finite errors at infinite variance.
+   Agreement of both fixed probes in every row bypasses the screen,
+   retaining even zero or infinite heights (undefined error for infinity).
 
 ## What must not change
 

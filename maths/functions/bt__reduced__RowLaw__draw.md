@@ -8,7 +8,7 @@ and conditional ordinates.
 | --- | --- |
 | Function | `bt::reduced::RowLaw::draw()` in [src/latent_rows.h](../../src/latent_rows.h) |
 | Refers to | [`bt::polya::draw()`](bt__polya__draw.md), [`bt::reduced::RowLaw::arrivals()`](bt__reduced__RowLaw__arrivals.md), [`bt::reduced::truncated_sum()`](bt__reduced__truncated_sum.md), [`bt::reduced::weigh()`](bt__reduced__weigh.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
-| Referred to by | [`bt::polya::draw()`](bt__polya__draw.md), [`bt::reduced::RowLaw::arrivals()`](bt__reduced__RowLaw__arrivals.md), [`bt::reduced::truncated_sum()`](bt__reduced__truncated_sum.md), [`bt::reduced::weigh()`](bt__reduced__weigh.md), [`bt_row_draws()`](bt_row_draws.md) |
+| Referred to by | [`bt::polya::draw()`](bt__polya__draw.md), [`bt::reduced::RowLaw::arrivals()`](bt__reduced__RowLaw__arrivals.md), [`bt::reduced::truncated_sum()`](bt__reduced__truncated_sum.md), [`bt_row_draws()`](bt_row_draws.md) |
 | Name also occurs in | `src/bt_covariance_factors.h`, `src/bt_summaries.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/group_quadrature.h`, `src/latent_rows.h`, `src/latent_shape.h`, `src/log_gamma_mixture.h`, `src/mode-jumps.cpp`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/orbit.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the auxiliary update
@@ -18,10 +18,10 @@ and shape $`a`$, sample independent row auxiliaries from their
 conditional laws. For each discrete row the complete likelihood as
 a function of a candidate predictor $`v`$ is proportional to
 $`\exp(kv-wv^2/2)`$. Student rows use
-$`s^{-1}\exp[-w(y-v)^2/(2s^2)]`$. Exact conditional simulation
-followed by a draw from the conditional Gaussian model preserves
-the joint posterior by factorization into marginal and conditional
-laws. The approximations below affect the auxiliary draw.
+$`s^{-1}\exp[-w(y-v)^2/(2s^2)]`$. For a fixed representation,
+alternating exact conditional draws preserves the joint posterior.
+This argument does not establish invariance when the artificial
+counts or number of parts change with the chain.
 
 ## Derivation
 
@@ -54,8 +54,9 @@ $`U^{a+y-1}\exp[-(a+e^x)U]`$, giving the same negative binomial
 on integration. Draw $`U\mid y,x\sim\Gamma(a+y,a+e^x)`$.
 
 **Step 4.** Call [`bt::reduced::RowLaw::arrivals()`](bt__reduced__RowLaw__arrivals.md) with `rate` $`=\log U`$
-for that mixture or zero for Poisson rows. This step uses normal
-mixtures. The Polya-Gamma step also has approximate branches.
+for that mixture or zero for Poisson rows. The conditional times
+and gaps are exact. A fitted normal mixture supplies the labels
+and Gaussian coefficients. Some Polya-Gamma draws are approximate.
 
 **Step 5.** For Student errors let $`w\sim\Gamma(a/2,a/2)`$ and
 $`Y\mid w\sim N(x,s^2/w)`$. Multiplication adds a factor

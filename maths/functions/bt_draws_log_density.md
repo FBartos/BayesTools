@@ -26,7 +26,7 @@ each reflection, counting coincidences. A reflected kernel has the
 same height as the original at the mirror point.
 
 ```math
-\widehat f(t)=\frac{1}{nh\sqrt{2\pi}}\sum_{z\in\mathrm{images}}\exp\left[-\frac{(t-z)^2}{2h^2}\right]
+\widehat f(t)=\frac{1}{nh\sqrt{2\pi}}\sum_{z\in\mathrm{images}}\exp\left[-\frac{(t-z)^2}{2h^2}\right].
 ```
 
 **Step 3.** `.kernel_log_density()` subtracts the largest exponent `top` before

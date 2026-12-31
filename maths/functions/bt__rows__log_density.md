@@ -21,9 +21,9 @@ and scale $`\sigma`$. Positive responses and base counts use
 $`m=e^{x_0}`$. Beta proportions use $`m=\mathrm{logit}^{-1}(x_0)`$.
 The binomial with complementary log-log link has
 $`p=1-\exp(-e^{x_0})`$. Ordinal location is $`x_0`$.
-Positive predictors encode log parameters except that Student
-$`\nu=1+e^{x_2}`$. A fixed or shared scalar $`\nu`$ need only be
-positive. Extra zero probabilities use log odds as predictors.
+Predictors for positive parameters use log links except that Student
+$`\nu=1+e^{x_2}`$. A scalar $`\nu>0`$ admits $`\nu\le1`$,
+where the mean is undefined. Extra zero probabilities use log odds.
 `Positive` and `Probability` read non-threshold scalars as logarithms.
 
 ## Derivation
@@ -72,6 +72,10 @@ probability. The resulting beta function ratio gives, for `size` $`n`$,
 
 The complementary log-log binomial has the same $`C`$ plus
 $`y\log p-(n-y)e^{x_0}`$ since $`\log(1-p)=-e^{x_0}`$.
+Direct exponentiation can give `NaN` on overflow when $`y=n`$
+or $`-\infty`$ on underflow when $`y>0`$, even though the
+failure term vanishes for $`y=n`$ and $`\log p\sim x_0`$ as
+$`x_0\to-\infty`$.
 
 **Step 4.** Write $`f`$ for the base count mass. Poisson gives
 $`\log f(y)=-\log(y!)+yx_0-m`$. Negative binomial has

@@ -25,7 +25,8 @@ with unit absolute derivative. Thus for each `eval_x` in support use
 \widehat f(t)=\frac{1}{nh}\sum_i\left[\varphi((t-x_i)/h)+\sum_{b\in B}\varphi((t-2b+x_i)/h)\right].
 ```
 
-**Step 2.** Set the result to zero off support.
+**Step 2.** Set the result to zero off support. One reflection recovers all
+mass on a half-line. With two finite ends the integral can fall short of one.
 
 ## What must not change
 

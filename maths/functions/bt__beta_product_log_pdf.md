@@ -31,14 +31,12 @@ Moments determine the law on the unit interval. The code treats
 differences within $`10^{-12}\max(1,a_i,a_j+b_j)`$ as equality.
 
 **Step 2.** Put $`x=e^{-s}`$. The Jacobian $`e^{-s}`$ gives
-
-```math
-g_j(s)=e^{-a_j s}(1-e^{-s})^{b_j-1}/B(a_j,b_j).
-```
-
+$`g_j(s)=e^{-a_j s}(1-e^{-s})^{b_j-1}/B(a_j,b_j)`$.
 This solves one factor. For equal $`a_j=a`$ and all $`b_j=1`$
 the sum of $`d`$ exponentials has density
-$`a^d s^{d-1}e^{-as}/\Gamma(d)`$.
+$`a^d s^{d-1}e^{-as}/\Gamma(d)`$. After reduction this shortcut
+uses $`a=a_1`$ when every $`|a_j-a_1|\le 10^{-12}\max(1,a_1)`$
+and $`|b_j-1|\le 10^{-13}`$.
 
 **Step 3.** Factor out `alpha_min` $`m`$ and the singular power.
 `log_base` returns the logarithm of
@@ -54,19 +52,16 @@ $`a`$ (`B_prev`) and remainder $`\phi_L`$. Add a factor with
 parameter $`b`$ and remainder $`\phi_R`$. Set the partial
 sum to $`sw`$ in the convolution. Its differential $`s\,dw`$
 leaves power $`a+b-1`$ and `convolve_log` takes the log of
-
-```math
-\int_0^1 w^{a-1}(1-w)^{b-1}\phi_L(sw)\phi_R(s(1-w))\,dw.
-```
-
+$`\int_0^1 w^{a-1}(1-w)^{b-1}\phi_L(sw)\phi_R(s(1-w))\,dw`$.
 At zero the integral is $`B(a,b)\phi_L(0)\phi_R(0)`$.
 
 **Step 5.** For $`a<1`$, set $`w=u^{1/a}/2`$ on the left half, giving
 $`w^{a-1}dw=2^{-a}du/a`$. For $`b<1`$, use the same map for
 $`1-w`$ with $`b`$. Subtract `shift` near the mode, integrate
 exponentials with `gk15_adaptive()`, restore `shift` on the log scale
-and combine halves by log addition. The embedded rules compare
-15-point and 7-point estimates scaled by panel half-width.
+and combine halves by log addition. For each scaled integral
+$`I`$, the summed error estimate must be at most
+$`\max(\mathrm{abs\_tol},\mathrm{rel\_tol})|I|+10^{-300}`$.
 
 **Step 6.** `LogPhiSpline` interpolates log remainders between convolutions and
 for large batches. On each panel use degree 24 Chebyshev polynomials,

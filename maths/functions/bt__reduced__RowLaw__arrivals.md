@@ -26,7 +26,7 @@ Its ratio to the desired mass is
 $`y!\exp[(mc-y)(x+r)]/[m^{mc}(c!)^m]`$. At fixed $`r,m,c`$,
 restore the slope by starting `k` at $`y-mc`$.
 
-**Step 2.** Before conditioning, the last time $`T_c`$ and following gap
+**Step 2.** For $`c>0`$, before conditioning, arrival $`T_c`$ and gap
 $`D=T_{c+1}-T_c`$ are independent gamma variables of shapes
 $`c,1`$ and rate $`\lambda`$. Condition on
 $`T_c\le1<T_c+D`$. The maximum of $`c`$ uniforms gives
@@ -49,11 +49,12 @@ then checks the lower limit. For positive counts the interval is
 \log c+[-d,2.5]/\sqrt{c+1},\qquad d=4\ (c<6),\quad d=3.1\ (c\ge6).
 ```
 
-Zero covers log means through $`\log 7`$. `margin` adds space
-on the scale $`1/\sqrt{1+\exp(x+r)}`$. `prepare` covers supplied
-predictors using the conditional mean of $`U`$ for mixed counts.
-`at` covers the realized log mean. `settle` uses recent adaptation
-windows with a limit of 100 parts. Later the range only expands.
+Zero covers log means through $`\log 7`$. `prepare()` covers
+predictors using the conditional mean of the rate multiplier
+for mixed counts.
+`settle()` tries up to 100 parts for recent adaptation windows.
+Even after adaptation, `CountMemory::at()` can extend the range
+and recompute $`m,c`$ without that limit.
 
 ## What must not change
 

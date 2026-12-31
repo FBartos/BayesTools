@@ -230,6 +230,7 @@
 #'
 #' @param ws,xs Finite vectors of equal length.
 #' @return Leading component of the compressed expansion.
+#' @name bt_exact_sum_prods
 #' @noRd
 NULL
 
@@ -279,6 +280,7 @@ bt_exact_sum_prods <- function(ws, xs) {
 #' @param law Continuous scalar prior.
 #' @param side End to approach.
 #' @return Power order and log leading coefficient.
+#' @name bt_law_end_asymp
 #' @noRd
 NULL
 

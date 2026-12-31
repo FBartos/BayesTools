@@ -12,8 +12,9 @@ Provides prior probabilities and the tails used to invert a mixture.
 
 ## Model and estimand of the right-continuous CDF
 
-For a proper prior $`X`$, return $`P(X\le x)`$. The companion
-`.law_log_tails()` gives its log and $`\log P(X>x)`$.
+For a proper prior $`X`$, return $`P(X\le x)`$. For a single
+component `.law_log_tails()` gives its log and $`\log P(X>x)`$.
+Mixture comparisons combine the component log tails.
 
 ## Derivation
 

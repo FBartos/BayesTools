@@ -12,7 +12,7 @@
 
 ## Model and estimand of the threshold prior
 
-For $`m=K-1`$ independent draws from a common continuous density
+For $`m=K-1`$ independent draws from a common proper continuous density
 $`p`$, condition on $`\tau_1<\cdots<\tau_m`$. The target is the
 log multiplier of $`\prod_j p(\tau_j)`$ inside that region.
 
@@ -24,8 +24,8 @@ log multiplier of $`\prod_j p(\tau_j)`$ inside that region.
 
 ## What must not change
 
-The factorial uses the number of thresholds. It requires identical
-continuous laws and distinct draws.
+Count distinct thresholds. The code also adds $`\log(m!)`$ for
+identical improper priors, which this factor cannot normalize.
 
 ## Decisions
 

@@ -25,8 +25,7 @@ decreasing maps. For square root at zero, $`x=y^2`$ gives
 2y f(y^2)\sim 2C y^{2a-1}\quad\text{if}\quad f(x)\sim Cx^{a-1}.
 ```
 
-Thus the threshold is $`a<1/2`$. The `still_pole` switch tests
-Gamma and Beta shapes.
+Thus Gamma, Beta and beta prime retain a pole for $`a<1/2`$.
 
 **Step 2.** At an infinite source endpoint `.bt_component_open_limit()` uses
 `exp_rate` $`c`$ of the inverse Jacobian from [`bt_transform_support()`](bt_transform_support.md).
@@ -48,8 +47,9 @@ tail is classified as zero. Unclassified cases remain unknown.
 
 ## What must not change
 
-Use the transformed density, including the Jacobian. The current open
-limit cases omit beta prime. Atoms retain their mass without a pole.
+Atoms retain their mass. The classifier misses beta-prime poles at
+zero under square root and at one for an unbounded upper tail under
+logistic, tanh or `d_to_r` (the last when $`\nu=\beta<2`$).
 
 ## Decisions
 

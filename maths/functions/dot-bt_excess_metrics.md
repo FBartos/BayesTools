@@ -27,13 +27,17 @@ W=\int 1[f(x)>h]\,dx,\qquad A=\int\max(f(x)-h,0)\,dx.
    $`t=e_1/(e_1-e_2)`$. Take width `seg` equal to $`t\Delta x`$
    or $`(1-t)\Delta x`$ on the positive side and half that width
    times the positive excess for the triangular area.
-3. Sum within each group. The finite-peak rule tests each affected
-   group separately and reports the largest clipped area.
+3. For automatic caps, first allow headroom above the maximum outside
+   declared pole neighborhoods while protecting other groups' peaks.
+   Otherwise try 80 log-spaced heights in ascending order. Take the
+   first with peak strictly above `tower_ratio` times the height and
+   with width fraction and area within limits for every clipped group.
+   Report the largest group excess.
 
 ## What must not change
 
-This is area of the plotted curve above the cap. A declared pole or a
-manual cap does not supply the same mass estimate.
+Only the finite-peak rule estimates omitted area. Active manual and
+pole caps report `NA` for omitted mass.
 
 ## Decisions
 

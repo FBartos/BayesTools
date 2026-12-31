@@ -278,6 +278,7 @@
 #' @param conditional Restrict the prior to the inclusion event.
 #' @param event Optional groups defining the event.
 #' @return Vectors `density`, `below`, `above` and `atom`.
+#' @name bt_linear_density
 #' @noRd
 NULL
 #' @rdname ordinates

@@ -39,12 +39,14 @@ strictly greater than $`1-p`$. Return the maximum at one.
 
 **Step 4.** To allow for summation error, `eps8` moves the forward threshold
 to $`p(1-8\epsilon)`$ and the reverse one to $`(1-p)(1+8\epsilon)`$
-for machine precision $`\epsilon`$.
+for machine precision $`\epsilon`$. Even with this adjustment,
+splitting an atom's mass across identical rows can move the reported
+quantile to the next value at a CDF jump.
 
 ## What must not change
 
 Keep the different equality rules for the two tails. An exact boundary
-belongs to the lower value. Do not interpolate across an atom.
+belongs to the lower value regardless of how its mass is split.
 
 ## Decisions
 

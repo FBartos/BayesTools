@@ -20,13 +20,14 @@ normal prior $`N(\mu,Q^{-1})`$, allowing separate flat directions.
 Use the Gaussian likelihood $`L`$ with group innovations integrated out.
 As in `man/bt_gaussian_ordinate.Rd`, the targets are the conditional
 mean and SD of $`v^\top\theta`$ under the normalized product and
-the relative log mass
+the native relative log mass before gate probabilities. With unit density
+on each of $`d_c`$ free flat coordinates, the latter is
 
 ```math
-\log\int L(y\mid\beta)\pi_c(u)\,du
+\log\int L(y\mid\beta)\pi_c(u)\,du-\tfrac{d_c}{2}\log(2\pi),
 ```
 
-up to common terms, before gate probabilities. For a contrast of products
+up to terms common to all configurations. For a contrast of products
 use $`v_j=m_j w_j`$, otherwise $`v_j=w_j`$. A single non-normal prior
 can be applied later to a normalized likelihood.
 
@@ -69,10 +70,10 @@ of $`\sqrt{2\pi}`$. With $`Q_+`$ restricted to proper directions,
 f^\top d-\tfrac12 f^\top Pf+\tfrac12[\log|Q_+|-\mu^\top Q\mu+\|t\|^2]-\log|L|.
 ```
 
-A unit flat density would add $`\log(2\pi)/2`$ per flat coordinate.
-Common factors cancel across configurations. For a temporary flat
-coordinate [`.configuration_laws()`](dot-configuration_laws.md) restores that factor with the
-integral against its actual prior.
+For a temporary flat coordinate [`.configuration_laws()`](dot-configuration_laws.md) restores
+$`\log(2\pi)/2`$ when integrating against its actual prior. With
+a zero multiplier it supplies unit precision instead, the correction
+cancels and the coordinate retains its prior.
 
 ## What must not change
 
@@ -80,7 +81,8 @@ integral against its actual prior.
   terms and both determinants. The gate prior enters in R.
 * Integrate in coordinate units. The multiplier acts on the likelihood
   and optionally the contrast. It contributes no extra density factor.
-* A singular posterior is unavailable. A held contrast has SD zero.
+* A held contrast has SD zero. Unresolved joint prior or posterior
+  pivots give missing results. A nonfinite reduced constant raises an error.
 
 ## Decisions
 

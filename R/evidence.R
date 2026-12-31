@@ -176,6 +176,7 @@ logml.numeric <- logml.bt_bridge_result
 #'
 #' @param x Completed bridge record.
 #' @return Vectors of estimates in repetition order.
+#' @name bt_bridge_error_measures
 #' @noRd
 NULL
 

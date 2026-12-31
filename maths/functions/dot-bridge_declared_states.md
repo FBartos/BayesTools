@@ -35,12 +35,12 @@ Independent gates contribute $`a_i I(p_i>0)+b_i I(p_i<1)`$.
 ```
 
 A separate total gate multiplies each half by its own branch count.
-For exchangeable cells with multiple choices the preliminary count
-instead uses marginal support. It can count excluded patterns.
+With exchangeable gates and multiple choices the preliminary count
+uses independent reference probabilities and can include forbidden patterns.
 
 **Step 3.** Within `max_states` expand gates, filter by the joint mass, then
 expand active components and domain levels. Return the actual length.
-Above budget only the preliminary count is available.
+Above budget the reported count and audit use the preliminary value.
 
 ## What must not change
 

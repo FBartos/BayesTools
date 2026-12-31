@@ -13,8 +13,10 @@ Declares coefficient coordinates for the regression design and structured draws.
 ## Model and estimand of a contrast of factor coefficients
 
 In a fixed contrast basis let $`b`$ be the coefficient vector and
-$`w^\top b`$ a level contrast. Ordinary coordinates use copies of the
-declared scalar law. The centered multivariate Student prior has
+$`w^\top b`$ a level contrast. Centered codings allow untruncated
+zero-centered Gaussian or joint Student laws (including Cauchy),
+a zero point or the improper flat kernel. Other codings use independent
+scalar coordinates. The joint Student prior gives
 $`w^\top b\sim t_\nu(0,s\|w\|_2)`$ for nonzero $`w`$.
 
 ## Derivation

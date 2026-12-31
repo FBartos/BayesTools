@@ -12,9 +12,12 @@ Selects coordinates of a weighted law for [`bt_summary()`](bt_summary.md) or dis
 
 ## Model and estimand of a projected posterior
 
-Given conditional row probabilities $`p_i`$ from [`.draw_condition()`](dot-draw_condition.md)
-and coordinate selection $`H`$, the projected law has CDF
-$`F(t)=\sum_i p_i I[H(x_i)\le t]`$ with componentwise comparison.
+Let $`p_i`$ be the row probabilities from [`.draw_condition()`](dot-draw_condition.md). If the
+selected coordinates $`H(x_i)`$ are defined on every retained row,
+their joint CDF is $`F(t)=\sum_i p_i I[H(x_i)\le t]`$ with componentwise
+comparison. Otherwise the projection retains missing values and their
+masks. Condition on joint definedness for a joint CDF. With `na.rm = TRUE`,
+[`bt_summary()`](bt_summary.md) conditions each column separately.
 
 ## Derivation
 

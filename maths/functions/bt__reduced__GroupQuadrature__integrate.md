@@ -1,7 +1,7 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Integrated likelihood of one group
 
-[`bt_group_loglik()`](bt_group_loglik.md) uses this score for leave-one-group-out prediction.
+Each draw supplies one score for leave-one-group-out analysis.
 
 | | |
 | --- | --- |
@@ -12,12 +12,12 @@
 
 ## Model and estimand of the group log likelihood
 
-At one draw, condition on base predictors `eta_` (including offsets),
-shape, scale and supplied group loadings. Let $`F`$ concatenate the
-products of each group design with its covariance factor. Integrate
-one shared standard normal vector $`z`$ over the joint law of all
-rows of this group. For the normalized densities or masses of
-[`bt::reduced::row_log_likelihood()`](bt__reduced__row_log_likelihood.md), the target is
+At fixed shape and scale, [`bt_group_loglik()`](bt_group_loglik.md) copies `linear` into `eta_`,
+including offsets and effects held fixed. Concatenate the supplied
+products $`Z_b L_b`$ into $`F`$ in predictor units. Multiply
+relative Student loadings by the residual scale before calling.
+For normalized row laws $`f_i`$, integrate one shared standard
+normal vector $`z`$ over all rows of the group.
 
 ```math
 L=\log\int\varphi_q(z)\prod_{i\in g} f_i(y_i\mid\eta_i+F_i z)\,dz.
@@ -32,7 +32,7 @@ residuals at most $`10^{-20}`$ times the largest squared row
 norm are treated as zero. Rank zero needs just the conditional score.
 
 **Step 2.** Sum `row_constant` and `row_shape` into $`D`$. With the remaining
-predictor kernels $`\ell_i`$, `height` and `slopes` compute
+kernels $`\ell_i`$ from [`row_log_likelihood()`](bt__reduced__row_log_likelihood.md), `height()` and `slopes()` compute
 
 ```math
 h(z)=-z^\top z/2+\sum_i\ell_i(\eta_i+F_i z),\quad g=F^\top\ell'-z,\quad H=I+F^\top\mathrm{diag}(w)F.
@@ -68,9 +68,9 @@ axis under standard normal weight. The remaining integrand is
 generally nonpolynomial. For ranks one to four [`bt_group_loglik()`](bt_group_loglik.md)
 uses $`m=15,11,7,5`$, respectively. It reports the maximum
 $`|L_{2m+1}-L_m|`$ over groups and the union of up to 25 evenly
-spaced draws and 25 with largest loading score
+spaced draws and up to 25 with largest loading score
 $`\sum_{b,j}\mathrm{mean}_i(Z_{bij}^2)\sum_k L_{bjk}^2`$
-for term factors $`L_b`$. Higher ranks are refused.
+for term factors $`L_b`$. The sets can overlap. Higher ranks are refused.
 
 ## What must not change
 

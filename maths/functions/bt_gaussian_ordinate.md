@@ -18,8 +18,10 @@ $`o+XM\theta+sZLb`$, coefficient prior given the inclusion gates,
 and standard Normal group innovations $`b`$. Here $`M`$ is diagonal
 and $`sL`$ gives group loadings. Report the continuous density of
 $`T=w^\top\theta`$ or, with `multiplied`, $`T=w^\top M\theta`$.
-Let $`E`$ mean at least one requested group is included, by default
-among the contributing terms. Without conditioning take all states.
+Let $`E`$ mean that at least one requested term's own gate is open,
+even if a total gate is closed. By default use nonzero contributors,
+excluding ungated constants. Use all states if conditioning is off,
+no groups remain or any retained group is ungated.
 For the continuous part of the joint posterior measure the target is
 
 ```math
@@ -30,9 +32,8 @@ A point has no density contribution but can count towards $`P(E\mid y)`$.
 
 ## Derivation
 
-**Step 1.** Enumerate at most six gates of the contrast. Ungated constants
-shift the result without opening the event. An always included
-contributing group makes the default event certain.
+**Step 1.** Enumerate at most six gates of the contrast. Only a contrast with
+one nonzero weight qualifies for separate prior quadrature.
 [`.configuration_laws()`](dot-configuration_laws.md) integrates free Gaussian coefficients and
 group effects given nuisance draw $`u_i`$, including any sampled
 scales and latent variables. Normalize across all configurations

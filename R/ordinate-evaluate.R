@@ -198,6 +198,7 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #' @param direct Mask of rows with supplied normalized log densities.
 #' @param stratum Labels for pooling scales and fitting proposals.
 #' @return Densities, logs, selected identities, mass, precision and integration diagnostics.
+#' @name bt_ordinate
 #' @noRd
 NULL
 

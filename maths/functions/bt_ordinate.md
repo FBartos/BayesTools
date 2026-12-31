@@ -58,26 +58,31 @@ by the factor $`1/(1+e_i)`$.
 working density $`w_u`$ of integral one supported where $`q_u>0`$,
 
 ```math
-\mathrm E\left[\frac{w_u(X)}{q_u(X)}\mid u,y,E,A\right]=\int\frac{w_u(x)}{q_u(x)}\frac{q_u(x)}{Z_u}\,dx=\frac1{Z_u}.
+\mathrm E\left[\frac{w_u(X)}{q_u(X)}\mid u,y,E,A\right]=\frac{1}{Z_u}\int_{\{x:q_u(x)>0\}}w_u(x)\,dx=\frac1{Z_u}.
 ```
 
-Thus `adjustment` is log proposal minus log sampled kernel and
+The code sets `adjustment` to log proposal minus log sampled kernel, giving
 
 ```math
 D_i=q_{u_i}(z_i)J_i\,w_{u_i}(x_i)/q_{u_i}(x_i).
 ```
 
+The proposal uses the bounds alone to describe support, so mass
+in an interior gap reduces the expected contribution proportionally.
 The conditional second moment is the squared qCMDE contribution
 times $`\int w_u^2/p_u`$. Poor overlap can make it infinite.
 [`.chen_weight()`](dot-chen_weight.md) fits on all non-direct draws, including the ones
 evaluated. The fixed-proposal identity gives no finite-sample
 unbiasedness guarantee for this fit. Its uncertainty is omitted.
 
-**Step 4.** Only evaluation changes coordinates. `inverse` may supply the kernel
-at $`z_i`$. Add the log Jacobian once. A direct `log_density`
-already gives $`\log D_i`$ on the reported scale and replaces
-both steps. With $`b=\max_i\log D_i`$ (`peak`) and
-$`v_i=D_i e^{-b}`$ (`scaled`), average all selected rows:
+**Step 4.** The `direct` mask skips normalization and proposal fitting. At a
+finite log Jacobian, a nonmissing `log_density` from `inverse` gives
+$`\log D_i`$ on the reported scale even for unmarked rows, and is
+required for marked rows. For other feasible inverses add the log
+Jacobian once to the log kernel plus the adjustment. The inverse
+may supply the log kernel at $`z_i`$.
+With $`b=\max_i\log D_i`$ (`peak`) and $`v_i=D_i e^{-b}`$
+(`scaled`), average all selected rows:
 
 ```math
 \log\widehat f(t)=\log\widehat m+b+\log\bar v.
@@ -85,21 +90,21 @@ $`v_i=D_i e^{-b}`$ (`scaled`), average all selected rows:
 
 All zero terms give zero density and undefined relative precision.
 
-**Step 5.** For numerical masses pool scales within `stratum`. Split support at
-gaps or around peaks found by local drops in the log kernel.
-Sum piece masses, weighting their discrepancies by their mass shares,
-with a separate flag for a piece of share at least $`0.01`$ and
-discrepancy at least $`0.05`$. For a finite piece $`(a,b)`$
-near a singular end, retry with $`v>0`$ and
+**Step 5.** Pool scales within `stratum`. Initially integrate the whole support
+unless gaps or peaks suggest cuts. Only this partitioned pass
+retries finite pieces on log distance to an end. The error must be
+nonfinite or at least 0.005 and the support boundary within 0.05
+piece widths. Bisect if both ends qualify. For each such interval
+$`(a,b)`$ use $`v>0`$ and
 
 ```math
 x=a+(b-a)e^{-v}\quad\text{or}\quad x=b-(b-a)e^{-v},\qquad |dx/dv|=(b-a)e^{-v}.
 ```
 
-Unresolved rows can use wider scales or a central interval about
-the draw with both tails integrated separately. Positive curvature
-$`c\approx-(\log q)''`$ gives local scale $`1/\sqrt c`$.
-Compare retry masses to guard against losing a resolved peak.
+Sum masses and weight errors by mass share, flagging pieces with
+share at least 0.01 and error at least 0.05. Further retries can
+widen the scale or separate the peak from its tails. Compare masses
+to guard against losing a resolved peak.
 
 **Step 6.** Near a nonzero finite endpoint let $`d`$ be distance to it and
 $`\delta`$ half the inward floating-point spacing. If
@@ -122,9 +127,10 @@ computes masses to check, over selected non-direct rows,
 \left|\operatorname{mean}_i[w_{u_i}(x_i)\widehat Z_i/q_{u_i}(x_i)]-1\right|.
 ```
 
-Never divide by this diagnostic. qCMDE checks the largest row error.
-Both also report the largest quadrature discrepancy, including
-`inverse` errors. Inspect these separately from sampling precision.
+This diagnostic never rescales the estimate. qCMDE checks the
+largest row error. Both methods report the largest quadrature
+discrepancy and raise both diagnostics to at least the largest
+`quadrature_error` from `inverse`.
 For a supported reduced regression, [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) can
 integrate coefficients and sum gate states within each draw.
 
@@ -145,10 +151,10 @@ The largest share is $`\max v_i/\sum v_i`$.
 
 ## What must not change
 
-* Normalize each row on the original support. Keep zero contributions
+* Normalize kernels on the original support. Keep zero contributions
   in the average and the same rows at every evaluation point.
-* The `exact` flag describes Gaussian normalization of selected rows.
-  It does not certify the posterior average or the importance weights.
+* `exact` requires Gaussian normalization for every selected row and
+  no use of a direct density. It does not certify the posterior average.
 
 ## Decisions
 

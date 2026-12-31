@@ -32,13 +32,14 @@ its complement. Return the log marginal likelihood ratio for the alternative.
 Here $`\varphi_s`$ is the centered normal density with SD $`s`$.
 [`bt_draws_log_density()`](bt_draws_log_density.md) estimates the second term.
 
-**Step 3.** For a region use the matching normal tail or point indicator per branch.
-Their weighted sum is `prior` and the observed fraction is `posterior`.
+**Step 3.** For a strict region, average normal tails and point indicators
+with the prior weights. The posterior estimate is the fraction
+of selected draws in the region. Both comparisons use raw values,
+so rounding can move boundary atoms into the strict region.
 Dividing the probability updates of the two regions gives
-
-```math
-\log BF_{10}=\operatorname{logit}P(A\mid y)-\operatorname{logit}P(A).
-```
+$`\log BF_{10}=\operatorname{logit}P(A\mid y)-\operatorname{logit}P(A)`$.
+Default `groups` uses the original weights and can list cancelled
+aliases even though `event` reflects cancellation.
 
 ## What must not change
 

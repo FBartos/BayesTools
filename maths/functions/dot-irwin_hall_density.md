@@ -34,8 +34,10 @@ powers in the two shifted sums gives
 f_k(t)=\frac{t f_{k-1}(t)+(k-t) f_{k-1}(t-1)}{k-1}.
 ```
 
-`B` holds shifted densities at $`t=x-j+1`$. `B_next` uses
-neighboring columns, avoiding the alternating sum.
+Initialize the shifted columns of `B` at $`t=x-j+1`$ with
+$`1_{[0,1)}(t)`$ so each internal knot counts once. At $`x=n`$
+the extra rightmost entry receives zero weight. The standalone
+density for $`n=1`$ includes both endpoints.
 
 **Step 3.** `.irwin_hall_nodes()` multiplies unit-panel quadrature weights by
 $`f_n`$. `.irwin_hall_cdf()` integrates to `z`, scaling the nodes

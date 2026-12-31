@@ -49,7 +49,9 @@ I(a)\simeq[1+1/(3a)-1/(15a^3)+1/(21a^5)]/(2a^2).
 
 The mean stays fixed when differentiating. These are improper kernels
 with no CDF, quantiles, simulation or normalized moments. The arbitrary
-factor must cancel for evidence comparisons.
+factor must cancel for evidence comparisons. At zero R returns the
+divergent right limit for scale and Gamma shape, while the JAGS
+module excludes zero from both supports.
 
 ## Decisions
 

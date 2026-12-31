@@ -31,9 +31,11 @@ The product limit needs the coefficient when $`r_\epsilon=1`$.
 2. At a support endpoint use `.conv_end_asymp()`. For retained probability
    $`Z`$, a Beta law with shapes $`a,b`$ at its natural lower end
    has $`r=a,C=1/[Z B(a,b)]`$. For gamma shape $`a`$ and rate
-   $`\lambda`$, $`C=\lambda^a/[Z\Gamma(a)]`$. More generally
-   a factor $`x^{a-1}`$ times a smooth positive function gives
-   order $`a`$, even if the density itself is infinite at zero.
+   $`\lambda`$, $`C=\lambda^a/[Z\Gamma(a)]`$. A beta-prime law
+   with shapes $`a,b`$ and scale $`s`$ has the same order $`a`$
+   and $`C=1/[Zs^a B(a,b)]`$ since $`(1+x/s)^{-a-b}\to1`$.
+   For beta-prime $`a\ne1`$ the helper returns infinite order at zero,
+   which can give a wrong product limit or reciprocal moment.
 
 ## What must not change
 

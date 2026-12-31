@@ -125,6 +125,7 @@
 #' @param at Optional point to locate.
 #' @param effects Use the multiplied coefficients.
 #' @return Lower and upper ends.
+#' @name bt_continuous_support
 #' @noRd
 NULL
 
@@ -251,6 +252,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
 #' @param conditional Restrict to inclusion.
 #' @param event Optional group names.
 #' @return One probability, mean and SD per branch.
+#' @name bt_linear_law
 #' @noRd
 NULL
 
@@ -336,6 +338,7 @@ bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
 #' @param conditional Restrict to inclusion.
 #' @param event Optional group names.
 #' @return Log evidence, paired heights or probabilities and population metadata.
+#' @name bt_test
 #' @noRd
 NULL
 

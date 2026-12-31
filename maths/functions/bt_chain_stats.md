@@ -23,7 +23,9 @@ estimated marginal scale to the within-chain scale.
 **Step 1.** For each chain fit an autoregression as in `spectrum0.ar()`. Its
 zero-frequency variance is $`L_j=\sigma_{\epsilon,j}^2/(1-\sum_l a_{jl})^2`$
 from the innovation variance and the squared gain at frequency zero.
-A trace with zero residual SD about a line gets zero spectrum.
+If `all.equal()` treats the residual SD about a fitted line as zero,
+coda sets the spectrum to zero. A change of units can therefore
+reduce both estimated error and ESS to zero for a varying trace.
 
 **Step 2.** Independence gives `MCMC_error` $`=\sqrt{\bar L/(kn)}`$. Divide
 by the pooled sample SD for `MCMC_SD_error`. Equating
@@ -59,7 +61,9 @@ and $`b=(1+1/k)/n`$ gives
 \widehat{\mathrm{Var}}(V)=a^2v_W+b^2v_B+2ab c_{WB}.
 ```
 
-Chains frozen at distinct values give infinite errors and scale ratio.
+If the variance estimate is zero with positive $`V`$, the correction
+is undefined in coda and the ratio is missing. Chains frozen at
+distinct values give infinite errors and scale ratio.
 
 ## What must not change
 

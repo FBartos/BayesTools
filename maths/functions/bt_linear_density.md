@@ -13,9 +13,11 @@ Evaluates one contrast at several thresholds for plots and inference.
 ## Model and estimand of a linear prior ordinate
 
 Let $`L=\sum_i w_i\beta_i`$ under the declared joint prior on fitted
-coefficients before effect multipliers. With conditioning, $`E`$ is
-inclusion of at least one requested group, by default a contributing
-group after cancellation. Without conditioning use the whole prior.
+coefficients before effect multipliers. `.event_groups()` resolves aliases
+and selects the requested groups or, by default, the contributors
+after cancellation. Gated point alternatives count, ungated constants
+do not. With conditioning, $`E`$ requires at least one selected group
+to be open. If none remain or conditioning is off, use the whole prior.
 For each $`x`$, return
 
 ```math

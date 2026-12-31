@@ -43,12 +43,11 @@ Thus `f_s_u` is $`f_Z((h-s)/(h-l))/(h-l)`$.
 
 Split also where $`l=s_L`$ or $`h=s_U`$. Integrate over
 $`[\max(l,s_L),\min(h,s_U)]`$ by [`.ordered_product_s_density()`](dot-ordered_product_s_density.md),
-with `mid_fn` using the reversed Beta limits. Compare orders 16 and
-24, using 32 if their difference exceeds $`10^{-5}\max(1,|d_{24}|)`$
-or either is nonfinite. Tails integrate the full sticks with order 24,
-splitting at zero and images of total bounds and quantiles.
-The lower tail uses $`F_T(y/s)`$ for positive $`s`$ and the
-upper tail of $`T`$ for negative $`s`$.
+reversing the Beta limits. For the lower tail integrate over both
+full sticks, using $`F_T(y/s)`$ for positive $`s`$ and the upper
+tail of $`T`$ for negative $`s`$. Both density and tail loops
+skip nodes where $`u`$ rounds to one, which can discard substantial
+mass for small $`A_2+A_3`$.
 
 **Step 3.** For $`v_1<0<v_2`$, aggregate the positive shares instead. Put
 $`P=W_2+W_3`$, $`V=W_3/P`$. These are independent with Beta
@@ -83,7 +82,10 @@ The Jacobian $`r`$ gives radial power $`A_1+A_3-1`$.
 At $`y=v_2 e\ne0`$, $`|y/S-e|=|e|\,|v_2-S|/|S|`$
 adds power $`q-1`$ on the active side. The integral diverges
 when $`A_1+A_3+q\le1`$, including logarithmic equality.
-In step 2 the analogous vertex-one order is $`A_2+A_3+q-1`$.
+At an interior contact with vertex one the corresponding condition
+is $`A_2+A_3+q\le1`$. Step 3 bypasses the middle-knot check and
+step 2 lacks the vertex-one check, so both can give finite sums
+at divergent knots.
 When replacing the outer shapes $`a,b`$ by `a_use` and `b_use`
 denoted $`a',b'`$, `w1_vec` restores the original law by
 

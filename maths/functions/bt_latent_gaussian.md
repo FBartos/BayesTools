@@ -49,12 +49,18 @@ For logit, write $`1+e^x=2e^{x/2}\cosh(x/2)`$. The Polya-Gamma
 identity replaces $`\cosh^{-b}(x/2)`$ by the expectation of
 $`\exp(-w x^2/2)`$ under $`PG(b,0)`$. Thus `RowLaw` draws
 $`w\mid x\sim PG(b,x)`$. For $`(x,b)=(\eta,m)`$, $`k=y-m/2`$.
-For negative binomial $`(x,b)=(\eta-\log a,y+a)`$, expanding the
-shifted square gives $`k=(y-a)/2+w\log a`$.
+For negative binomial rows with $`a\le 4\max(y,1)`$, use
+$`(x,b)=(\eta-\log a,y+a)`$. Expanding the shifted square gives
+$`k=(y-a)/2+w\log a`$. For $`b\le 4`$, draw whole units exactly.
+Approximate the fraction left over, or all of $`b>4`$, by a gamma
+series with a matched tail or an inverse Gaussian for large $`|x|`$.
 
 **Step 2.** For probit, condition independent $`N(\eta,1)`$ responses on their
 signs. Expanding their squared residuals gives $`w=m`$ and `k`
-equal to their sum. For Student errors mix $`N(\eta,s^2/w)`$
+equal to their sum. Sum successes and failures separately. Above 100
+of either outcome, approximate its sum by a shifted, scaled gamma
+matching three moments, or a normal if the gamma shape reaches $`10^8`$.
+For Student errors mix $`N(\eta,s^2/w)`$
 over $`\mathrm{Gamma}(a/2,a/2)`$ in shape-rate form. The conditional
 shape and rate are $`(a+1)/2`$ and $`[a+(y-\eta)^2/s^2]/2`$.
 Use $`k=wy`$ and retain the whole square and $`1/s`$ per row.
@@ -64,11 +70,15 @@ over $`h\sim\mathrm{Gamma}(a,a)`$, giving
 $`h\mid y\sim\mathrm{Gamma}(a+y,a+\mu)`$. For Poisson take $`h=1`$.
 Split the intensity into `parts` $`P`$ processes with shift
 $`d=\log(h/P)`$. Using count $`c`$ per process leaves the linear
-correction $`(y-Pc)\eta`$. Each negative log arrival interval
-$`v`$ with mixture mean $`\eta+d+m_j`$ and precision $`p_j`$
-adds $`p_j`$ to `w` and $`p_j(v-d-m_j)`$ to `k`.
-The log-gamma mixtures, some Polya-Gamma draws and large probit
-sums use the approximations described in the help.
+correction $`(y-Pc)\eta`$. `CountMemory` adjusts $`c,P`$ to cover
+the log means seen in the chain. For each part draw independent
+$`U\sim U(0,1)`$ and $`E\sim\mathrm{Exp}(1)`$. For $`c>0`$ the
+last arrival is $`T=U^{1/c}`$ and contributes $`v=-\log T`$.
+Otherwise set $`T=0`$ and skip that contribution. In both cases use
+the next gap $`v=-\log(1-T+E e^{-\eta-d})`$. For each $`v`$, draw
+component $`j`$ of the normal mixture approximating the log-gamma
+error given $`v-\eta-d`$. Its mean $`m_j`$ and precision $`p_j`$
+give increments $`p_j`$ to `w` and $`p_j(v-d-m_j)`$ to `k`.
 
 **Step 4.** `btweigh` expands about `offset` $`o`$. With $`d=k-Wo`$,
 the plan for [`reduce()`](bt__reduced__reduce.md) has $`R=I`$, $`q=0`$, $`\gamma=\beta`$ and
@@ -85,11 +95,13 @@ is constant in this update. Discrete plans set the normal row count to zero.
 
 **Step 5.** `.gaussian_code()` binds `btBeta`, `btScale` and lower triangles
 `btLoading` to `btreduce` and the observed `dbtreduced` factor.
-`LatentSampler` draws $`z`$ as in [`bt_gaussian_effects()`](bt_gaussian_effects.md), then updates
-a free shape given $`\eta,s,y`$ with old latent variables marginalized,
-then draws fresh `btLatent` given the predictor and shape. With exact
-conditionals this restores the joint conditional law by the chain rule.
-`dbteffects` supplies a fresh conditional draw for reporting.
+For random terms, `LatentSampler` draws $`z`$ with the precision in
+[`bt_gaussian_effects()`](bt_gaussian_effects.md) and score $`A^\top Z^\top[k-W(o+X\beta)]/s`$.
+Only Student rows use $`k=Wy`$. The sampler updates any free shape
+given $`\eta,s,y`$ with the old augmentation integrated out, then
+refreshes `btLatent`. With random terms, `dbteffects` redraws $`z`$
+for reporting. Supply `effects` in term order, then coefficient order,
+with group varying fastest.
 
 ## What must not change
 

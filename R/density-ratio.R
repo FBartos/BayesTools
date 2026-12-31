@@ -41,6 +41,7 @@
 #' @param method KDE or normal approximation.
 #' @param bounds Support limits.
 #' @return One estimated log density.
+#' @name bt_draws_log_density
 #' @noRd
 NULL
 
@@ -145,6 +146,7 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
 #' @param support Optional connected bounds.
 #' @param continuous Optional continuous membership mask.
 #' @return Estimated Bayes factor in favor of the null.
+#' @name bt_density_ratio
 #' @noRd
 NULL
 

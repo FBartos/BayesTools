@@ -21,7 +21,9 @@ defined by `thresholds`. Optionally keep the discrete part as a list of states.
 1. For gate row $`g`$ and mixture choice $`k`$, `wt` is
    $`P(g\mid E)P(k\mid g)`$. Reduce each branch before differencing
    tails via [`bt_partition_cells()`](bt_partition_cells.md). Add `wt` times its cell vector
-   to `mass`. Ordered projections use the same partition on their joint law.
+   to `mass`. For two remaining independent terms use numerical
+   convolution. Without thresholds a continuous branch contributes
+   its weight directly. Ordered projections partition the joint law.
 2. For a fixed branch at $`x_{gk}`$, assign its whole weight to the
    cell of $`w^\top x_{gk}`$ or save the state separately.
    For each `eval_weights` vector $`v`$, return $`v^\top x_{gk}`$.

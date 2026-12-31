@@ -41,7 +41,7 @@ as in [`bt_law_end_asymp()`](bt_law_end_asymp.md). At distance $`h`$ into the su
 it into $`hu,h(1-u)`$. The substitution contributes $`h\,du`$.
 
 ```math
-f_T(t)\sim\frac{C_1 C_2 h^{r+s-1}}{|b|^r |a|^s}\int_0^1 u^{r-1}(1-u)^{s-1}\,du
+f_T(t)\sim\frac{C_1 C_2 h^{r+s-1}}{|b|^r |a|^s}\int_0^1 u^{r-1}(1-u)^{s-1}\,du.
 ```
 
 `touch_density` uses the beta integral when the power is zero, zero

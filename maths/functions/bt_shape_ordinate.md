@@ -25,9 +25,10 @@ product $`L_j(a)`$ at posterior draw $`j`$ of $`(\eta,s)`$,
 p(a\mid y)=\pi(a)\,\mathrm{E}_{\eta,s\mid y}\left[\frac{L_j(a)}{\int_0^\infty L_j(t)\pi(t)\,dt}\right].
 ```
 
-Where $`\pi(a)>0`$, the expectation is the posterior to prior
-density ratio. Where $`\pi(a)=0`$, the estimand of `ratio` is
-marked `Not stated` because both densities vanish.
+For $`0<\pi(a)<\infty`$ the expectation is the posterior to prior
+density ratio. At zero or infinite prior density the quotient is undefined
+and the estimand of `ratio` is `Not stated`. The code still averages
+the normalized likelihoods.
 
 ## Derivation
 
@@ -58,18 +59,20 @@ weight $`w_h`$ is approximated by
 ```
 
 Beyond the outer `ends`, use the likelihood at each end times the
-corresponding prior tail probability.
+corresponding prior tail probability. A divergent prior density at a
+finite endpoint can cause the rule to miss mass and inflate the ordinate.
 
 **Step 3.** Within a draw subtract `top`, the maximum log weighted likelihood,
 before summing exponentials for the denominator. `height` divides
 the likelihood at `at` by this sum with its scale restored.
-`ratio` averages these ratios even outside the prior support.
-`values` multiplies by the prior.
+`ratio` averages the heights and `values` multiplies by the prior density.
 
 **Step 4.** [`bt_mean_mcse()`](bt_mean_mcse.md) uses heights divided by their mean with `chain`
 labels. The largest share is the maximum height divided by their
 sum. The refinement diagnostic is $`|\bar h_6/\bar h_{12}-1|`$
 for six and twelve nodes per panel when the mean is positive.
+At zero mean height `relative_mcse` and `max_weight_share` are missing
+and `quadrature_relative_change` is zero.
 
 ## What must not change
 

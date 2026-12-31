@@ -143,6 +143,7 @@ prior_informed_medicine_names <- dimnames(.medicine)[[1L]]
 #' @param parameter Effect or heterogeneity for medicine.
 #' @param type Medical effect measure.
 #' @return A scalar law with calibration provenance.
+#' @name prior_informed
 #' @noRd
 NULL
 

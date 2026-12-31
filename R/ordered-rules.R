@@ -150,6 +150,7 @@
 #'
 #' @param n Rule order.
 #' @return Nodes `x` and integration weights `w`.
+#' @name bt_gl_rule
 #' @noRd
 NULL
 #' Shared quadrature and exact-arithmetic primitives
@@ -377,6 +378,7 @@ bt_gl_rule <- function(n) {
 #' @param compact Omit fine endpoint subdivisions.
 #' @return `u`, `w`, the two log distances `log_u` and `log_1mu`,
 #' and the absolute mass discrepancy `mass_error`.
+#' @name bt_beta_quad_nodes
 #' @noRd
 NULL
 #' @rdname bt_quadrature

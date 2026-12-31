@@ -6,7 +6,7 @@ Translates physical starts for `bt_fit()`.
 | | |
 | --- | --- |
 | Function | `bt_initial()` in [R/laws.R](../../R/laws.R) |
-| Refers to | [`.correlation_law()`](dot-correlation_law.md), [`bt_law_jags()`](bt_law_jags.md) |
+| Refers to | [`bt_law_jags()`](bt_law_jags.md) |
 | Referred to by | none |
 | Name also occurs in | none |
 
@@ -17,12 +17,13 @@ $`x`$, initialize the independent stochastic source at $`g^{-1}(x)`$.
 
 ## Derivation
 
-1. Select the requested gated `branch` if present. Invert a correlation
-   first using [`.correlation_law()`](dot-correlation_law.md). A Beta logit node starts at
-   $`\log[x/(1-x)]`$.
-2. Solve the assignments in [`bt_law_jags()`](bt_law_jags.md). `value` is $`1/x`$
-   for inverse gamma, $`1/x^2`$ for inverse chi and $`xb/(sa)`$
-   for beta prime. A direct node keeps $`x`$.
+1. Exclude aliases and structured IDs. A gated `branch` needs a recorded
+   Beta logit or exactly one registered direct site. Undo any correlation
+   map first. A direct node keeps $`x`$, a Beta logit takes $`\log[x/(1-x)]`$.
+2. For ungated sources invert the assignments in [`bt_law_jags()`](bt_law_jags.md).
+   Use $`1/x`$ for inverse gamma, $`1/x^2`$ for inverse chi and
+   $`xb/(sa)`$ for beta prime with shapes $`a,b`$ and scale $`s`$.
+   Points, mixtures and signed radii have no independent scalar start here.
 
 ## What must not change
 

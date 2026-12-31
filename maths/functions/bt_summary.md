@@ -28,14 +28,17 @@ F_D(t)=\frac{\sum_{i\in D}w_i I(x_i\le t)}{\sum_{i\in D}w_i}.
 2. A population uses the mean and SD under $`F_D`$ and its generalized
    inverse, even for equal weights. See [`weighted_summaries()`](bt__weighted_summaries.md).
 3. For supplied moment threshold $`\alpha`$, suppress the mean when
-   $`\alpha\le1`$ and SD when $`\alpha\le2`$. In the latter case
-   pass log values to [`bt_chain_stats()`](bt_chain_stats.md) and suppress both mean errors.
-   Diagnostics use the original rows, including missing entries.
+   $`\alpha\le1`$ and SD when $`\alpha\le2`$. In the latter case,
+   with chains supplied, [`bt_chain_stats()`](bt_chain_stats.md) estimates ESS and
+   $`\widehat R`$ for $`\log X`$. Both mean errors are suppressed.
+   All original rows must be finite and strictly positive for these
+   diagnostics, even with `na.rm`. Negative values also cause a warning.
 
 ## What must not change
 
-A display sample does not recover the complete weighted law. Chain
-statistics require actual equal-weight chains in their original order.
+A display sample does not recover the complete weighted law. Diagnostics
+require equal-weight chains in their original order. The weight check
+also accepts resampled rows, whose order cannot support chain diagnostics.
 
 ## Decisions
 

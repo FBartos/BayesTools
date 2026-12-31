@@ -33,8 +33,9 @@ the van Erp heterogeneity or Oosterwijk effect calibration.
 
 ## What must not change
 
-Use the requested metric in its original units. Missing calibrations
-cannot be replaced by pooled estimates.
+Medicine uses the requested metric and role. A psychology name fixes
+both the SMD metric and the role, overriding `type` and `parameter`.
+Missing calibrations cannot be replaced by pooled estimates.
 
 ## Decisions
 

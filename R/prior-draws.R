@@ -57,6 +57,7 @@
 #' @param draws Number of rows.
 #' @param ids Requested coordinate names.
 #' @return Matrices of values, gates and point membership.
+#' @name bt_prior_draws
 #' @noRd
 NULL
 
@@ -232,6 +233,7 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) {
 #' @param conditional Restrict to inclusion.
 #' @param event Optional group names.
 #' @return Selected values and atom mask with full event mask.
+#' @name bt_effect_draws
 #' @noRd
 NULL
 
@@ -346,6 +348,7 @@ bt_effect_draws <- function(fit, weights, conditional = TRUE, event = NULL) {
 #' @param scale Positive conversion factor.
 #' @param draws Number of prior rows before conditioning.
 #' @return Function returning density, tails, atom, density error and, for varying multiples, retained count.
+#' @name bt_program_law
 #' @noRd
 NULL
 

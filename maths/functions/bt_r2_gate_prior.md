@@ -7,7 +7,7 @@ Combines the term indicators of [`bt_r2_budget()`](bt_r2_budget.md) for [`bt_gat
 | --- | --- |
 | Function | `bt_r2_gate_prior()` in [R/r2-budget.R](../../R/r2-budget.R) |
 | Refers to | [`bt_gate_dilution()`](bt_gate_dilution.md), [`bt_gate_prior()`](bt_gate_prior.md), [`bt_r2_budget()`](bt_r2_budget.md) |
-| Referred to by | none |
+| Referred to by | [`prior_R2()`](prior_R2.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of the model prior of one predictor

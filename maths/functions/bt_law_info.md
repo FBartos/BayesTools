@@ -22,11 +22,13 @@ diverges. A point probability has no such density.
    limits for `support`. For mixtures take the hull of the corresponding
    bounds. This can enclose gaps. Correlations use the ambient interval
    $`[-1,1]`$ as the natural reference.
-2. For inward distance $`d`$, `.bt_law_poles()` uses the endpoint
-   order of `.conv_end_asymp()`. If $`f\sim C d^{a-1}`$ with
-   $`C>0`$, divergence is equivalent to $`a<1`$. This gives the
-   lower Gamma shape, lower Beta and beta-prime first shape, and
-   upper Beta second shape at the respective natural boundaries.
+   The absolute bound tolerance $`10^{-12}`$ can hide truncation
+   in the flag and label even when substantial mass is removed.
+   A Student law with df approximately equal to one is labeled Cauchy.
+2. At inward distance $`d`$, a density $`C d^{a-1}`$ with
+   $`C>0`$ diverges for $`a<1`$. `.conv_end_asymp()` supplies the
+   Gamma and Beta endpoint shapes. `.bt_law_poles()` tests beta prime
+   separately at zero using its first shape.
 3. Positive mixture terms cannot cancel a pole. Collect distinct
    location-side pairs. A horseshoe has a two-sided pole at zero
    since a normal scale mixture there integrates a term proportional
@@ -34,8 +36,8 @@ diverges. A point probability has no such density.
 
 ## What must not change
 
-These are declared poles. An empty table need not certify boundedness,
-especially for mapped correlations. A truncation can remove a pole.
+Truncation can remove a pole. Mapped correlations always report an
+empty table, even when a Fisher-mapped Cauchy diverges at both ends.
 
 ## Decisions
 

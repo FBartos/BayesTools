@@ -22,16 +22,19 @@ preserving the law on each side of each gate and all shared scales.
    simplex shares, [`bt_ordered_contrast()`](bt_ordered_contrast.md) contracts fixed shares and
    removes axes with equal weights since $`\sum_i P_{ki}=1`$. Use
    the resulting coefficient of the total $`D`$ if no random share remains.
-2. A ridge coefficient has form $`m S Z`$ with multiplier $`m`$
-   and standard normal $`Z`$. A fixed scale gives SD $`m S`$.
-   For inverse-chi $`S=s\sqrt{\nu/V}`$, with independent
-   $`V\sim\chi^2_\nu`$, the quotient $`Z/\sqrt{V/\nu}`$ is
+2. Work before the effect multiplier `multiply_by`. Write $`m`$
+   for `law$multiplier` (default one). A ridge coefficient is
+   $`m S Z`$ with standard normal $`Z`$. Fixed $`S`$ gives SD
+   $`m S`$. For untruncated inverse-chi $`S=s\sqrt{\nu/V}`$ with
+   independent $`V\sim\chi^2_\nu`$, the quotient $`Z/\sqrt{V/\nu}`$ is
    Student with $`\nu`$ degrees of freedom. Store scale $`ms`$
    and the common owner in `scale_ids` or `null_scale_ids`.
-3. For a single eligible g-prior coordinate, marginalize the normal
-   with covariance $`m^2 g G^{-1}`$ on the included design. Set
-   $`c=m\sqrt{(G^{-1})_{jj}}`$ (`scale`). Fixed $`g`$ gives
-   SD $`c\sqrt{g}`$. For inverse gamma shape $`a`$ and scale
+3. For the g prior, `.shared_gram()` uses $`G=X_c^\top X_c/n`$
+   for centered design columns and $`n`$ rows. Use one coordinate
+   of this block only if no other term in it is gated. Its marginal
+   under covariance $`m^2 g G^{-1}`$ has SD $`c\sqrt{g}`$ for
+   fixed $`g`$, where $`c=m\sqrt{(G^{-1})_{jj}}`$.
+   For untruncated inverse gamma with shape $`a`$ and scale
    $`b`$, $`2b/g\sim\chi^2_{2a}`$ gives Student scale
    $`c\sqrt{b/a}`$ and $`2a`$ degrees of freedom.
 

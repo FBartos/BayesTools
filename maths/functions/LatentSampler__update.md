@@ -7,9 +7,9 @@ have their own sampler.
 | | |
 | --- | --- |
 | Function | `LatentSampler::update()` in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
-| Refers to | [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
+| Refers to | [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
 | Referred to by | none |
-| Name also occurs in | `bt_gaussian_ordinate()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `bt_gaussian_ordinate()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the latent update
 
@@ -32,9 +32,9 @@ apply to this target.
 
 ## Derivation
 
-**Step 1.** `draw_effects()` restores `effects` from the full conditional
-given the old `plan`, as in [`bt_gaussian_effects()`](bt_gaussian_effects.md). This restores
-the joint law of $`(z,v,\lambda)`$. [`linear_predictor()`](bt__reduced__linear_predictor.md) forms `eta`.
+**Step 1.** `draw_effects()` samples `effects` given the old `plan` using the
+score in [`bt_latent_gaussian()`](bt_latent_gaussian.md). This restores the joint law of
+$`(z,v,\lambda)`$. [`linear_predictor()`](bt__reduced__linear_predictor.md) forms `eta`.
 
 **Step 2.** Discard the old rows. Integrating out $`\lambda`$ leaves
 $`\pi(v)\prod_i f_i(y_i\mid\eta_i,a(v),s)`$ at fixed $`z`$.
@@ -46,8 +46,9 @@ log target in $`t`$ is
 \log\pi(e^t)+t+\sum_i\log f_i(y_i\mid\eta_i,a(e^t),s).
 ```
 
-The Jacobian concerns the prior coordinate. The shape itself is
-evaluated deterministically from that coordinate.
+For a negative lower bound use $`v=t`$ with no log Jacobian.
+Reject coordinates outside the open support or giving nonpositive
+or nonfinite $`a(v)`$. Skip this step for fixed or absent shape.
 
 **Step 3.** `law_.draw` regenerates the latent variables given `eta` and the
 updated shape. Multiplying the marginal by this conditional restores
@@ -67,5 +68,5 @@ None recorded
 
 ## Checks
 
-* Exact: `maths/checks/gaussian-scores.wl`
-* Numerical: `tests/testthat/test-latent-sampler.R`
+* Row and panel identities in `maths/checks/gaussian-scores.wl`
+* Posterior comparisons in `tests/testthat/test-latent-sampler.R`

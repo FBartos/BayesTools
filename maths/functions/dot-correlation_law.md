@@ -7,7 +7,7 @@ Maps a primitive prior for covariance declarations, likelihoods and bridges.
 | --- | --- |
 | Function | `.correlation_law()` in [R/laws.R](../../R/laws.R) |
 | Refers to | none |
-| Referred to by | [`bt_covariance()`](bt_covariance.md), [`bt_initial()`](bt_initial.md), [`bt_law_jags()`](bt_law_jags.md), [`bt_log_density()`](bt_log_density.md) |
+| Referred to by | [`bt_covariance()`](bt_covariance.md), [`bt_law_jags()`](bt_law_jags.md), [`bt_log_density()`](bt_log_density.md) |
 | Name also occurs in | `bt_covariance()` |
 
 ## Model and estimand of a correlation on its admissible interval

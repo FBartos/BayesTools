@@ -20,8 +20,10 @@ variance $`v(W)>0`$. Its density at $`x`$ is
 E_W[\phi((x-m(W))/\sqrt{v(W)})/\sqrt{v(W)}].
 ```
 
-Conditioning on each node gives the weighted sum of normal densities,
-or of the two normal tails with the same arguments and weights.
+## Derivation
+
+Replace the expectation by the sum of conditional densities at the
+nodes with weights `w_k`. Average each normal tail with the same weights.
 
 ## What must not change
 

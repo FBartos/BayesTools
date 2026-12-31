@@ -1,22 +1,22 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Conditional Gaussian coefficients on the response scale
 
-Tests use the same mean update as the distributional sampler.
+Tests use the same conditional coefficients as the distributional sampler.
 
 | | |
 | --- | --- |
 | Function | `bt_row_draws()` in [src/row-families.cpp](../../src/row-families.cpp) |
-| Refers to | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt_rows()`](bt_rows.md) |
+| Refers to | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt::reduced::weigh()`](bt__reduced__weigh.md), [`bt_rows()`](bt_rows.md) |
 | Referred to by | none |
 | Name also occurs in | `src/jags-target.cpp`, `src/row-families.cpp` |
 
-## Model and estimand of Gaussian and Student mean updates
+## Model and estimand of Gaussian and Student location updates
 
 Given the other parameters of [`bt_rows()`](bt_rows.md), a Gaussian response has
 variance $`\sigma_i^2/d_i`$ for weight $`d_i`$. A Student response
 has scale $`\sigma_i`$ and degrees of freedom $`\nu_i`$. At the
-current mean $`x_i`$, draw coefficients of the complete log likelihood
-$`k_i x-w_i x^2/2`$ in a candidate mean $`x`$.
+current location $`x_i`$, obtain the coefficients of the log
+kernel $`k_i x-w_i x^2/2`$ in a candidate location $`x`$.
 
 ## Derivation
 
@@ -29,7 +29,11 @@ $`k_i x-w_i x^2/2`$ in a candidate mean $`x`$.
 
 ## What must not change
 
-The weights already include the scale. Use them with unit residual scale.
+Return response-scale coefficients here. The sampler uses unit scale
+except for the Gaussian mean with `average` $`A`$. Then
+`gaussian_update()` passes $`A^2 w_i,A^2 k_i`$ as relative coefficients
+to [`weigh()`](bt__reduced__weigh.md). The Student layout retains the squared-response term
+and $`-n\log A`$ when evaluating the plan at scale $`A`$.
 
 ## Decisions
 

@@ -25,7 +25,9 @@ This concerns the term's own gate even when a total gate is closed.
 
 ## Derivation
 
-**Step 1.** Set only gate $`j`$ in each pair of rows of `open`. Given all
+**Step 1.** Skip gates containing fixed coefficients or supplying multipliers.
+Only single-member gates qualify for separate prior quadrature.
+Set gate $`j`$ alone in each pair of rows of `open`. For the
 retained states and scales in draw $`i`$, [`.configuration_laws()`](dot-configuration_laws.md)
 supplies integrated likelihood times prior weight for both sides.
 Their log difference `ratio` is $`r_i=\log(B_{i1}/B_{i0})`$.

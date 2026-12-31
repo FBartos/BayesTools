@@ -18,19 +18,15 @@ groups contributing to $`T=\sum_j w_j X_j`$ after cancellation.
 
 ## Derivation
 
-**Step 1.** `.fold_aliases()` adds the weights of each source. Drop zero sums.
-`.event_groups()` uses `event` if supplied. Otherwise `.linear_contributors()`
-keeps variable terms and gated points. An ungated constant only shifts the sum.
-
-**Step 2.** Enumerate `open` on the gated groups of the sum and the event. Ungated
-groups are always open. Let $`E(g)`$ be the union of the openings
-in `opens`, or the whole space if none remain or `conditional` is false.
-
-**Step 3.** Exponentiate the marginal log masses from [`.gate_log_mass()`](dot-gate_log_mass.md) and normalize.
-
-```math
-\mathrm{probability}_g=\frac{P(G=g)1_{E(g)}}{\sum_h P(G=h)1_{E(h)}}
-```
+1. `.fold_aliases()` adds the weights of each source. Drop zero sums.
+   `.event_groups()` uses `event` if supplied. Otherwise `.linear_contributors()`
+   keeps variable terms and gated points. An ungated constant only shifts the sum.
+2. Enumerate at most 14 gates, including event-only gates when
+   conditioning. Ungated groups are always open. Let $`E(g)`$ be the
+   union of the openings in `opens`, or the whole space if none remain
+   or `conditional` is false.
+3. Exponentiate the marginal log masses from [`.gate_log_mass()`](dot-gate_log_mass.md) and normalize.
+   $`\mathrm{probability}_g=\frac{P(G=g)1_{E(g)}}{\sum_h P(G=h)1_{E(h)}}`$.
 
 ## What must not change
 

@@ -31,6 +31,7 @@
 #' @param prior_weight Nonnegative prior masses.
 #' @param status Per-model evidence status.
 #' @return Posterior probabilities in input order, including structural zeros.
+#' @name bt_model_weights
 #' @noRd
 NULL
 
@@ -141,6 +142,7 @@ bt_model_weights <- function(logml, prior_weight, status) {
 #' @param draws Numeric or logical vector or matrix.
 #' @param probs Requested probabilities.
 #' @return Matrix with a row per quantity and column per probability.
+#' @name bt_quantiles
 #' @noRd
 NULL
 
@@ -202,6 +204,7 @@ bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
 #' @param tails Named upper bounds on orders of existing moments.
 #' @param na.rm Whether to condition separately on defined values.
 #' @return Data frame of summaries and optional chain diagnostics.
+#' @name bt_summary
 #' @noRd
 NULL
 

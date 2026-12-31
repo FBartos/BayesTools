@@ -46,6 +46,7 @@
 #' @param model Compiled model.
 #' @param weights Named contrast weights.
 #' @return Reduced weights, laws, groups, ordered units and shared scale information.
+#' @name bt_linear_coordinates
 #' @noRd
 NULL
 
@@ -194,6 +195,7 @@ bt_linear_coordinates <- function(model, weights) {
 #' @param scale Signed multiplier.
 #' @param offset Additive shift.
 #' @return Vectors named density, below, above and atom.
+#' @name bt_law_probability
 #' @noRd
 NULL
 

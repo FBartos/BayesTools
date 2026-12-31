@@ -1,7 +1,9 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Observed likelihood of a private JAGS graph
 
-Supplies the likelihood term of [`.bridge_log_target()`](dot-bridge_log_target.md) through [`bt_jags_target()`](bt_jags_target.md).
+Supplies the observed likelihood to [`.bridge_log_target()`](dot-bridge_log_target.md) through
+[`bt_jags_target()`](bt_jags_target.md) for ungated models without mixtures and through
+`.jags_physical_target()` for gated or mixture models.
 
 | | |
 | --- | --- |
@@ -22,9 +24,10 @@ mass $`p_j`$ given its graph parents. The requested score is
 
 ## Derivation
 
-1. The constructor binds every unobserved stochastic scalar to one
-   input column. `bind_updates` orders the deterministic ancestors needed
-   for the observed factors. Set all parameters from row $`i`$ first.
+1. Bind each declared free continuous scalar to one input column.
+   Reject undeclared latent nodes and partially observed nodes.
+   `bind_updates()` orders the deterministic ancestors of the observed
+   factors. Set all parameters from row $`i`$ first.
 2. Recompute these ancestors and sum `PDF_FULL` over `observations`.
    For example a normal observation of precision $`\tau`$ contributes
    $`[\log\tau-\log(2\pi)-\tau(y-\mu)^2]/2`$.

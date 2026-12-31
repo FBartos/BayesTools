@@ -686,6 +686,7 @@
 #' @param seed,nodes Optional augmentation seed and quadrature size.
 #' @param row_sd Observation SDs for Gaussian rows.
 #' @return Continuous densities, event probability, draw count and error diagnostics.
+#' @name bt_gaussian_ordinate
 #' @noRd
 NULL
 
@@ -936,6 +937,7 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
 #' @param seed,nodes Optional seed and quadrature size.
 #' @param row_sd Observation SDs for Gaussian rows.
 #' @return A row per covered gate with posterior log odds and diagnostics.
+#' @name bt_gaussian_inclusion
 #' @noRd
 NULL
 

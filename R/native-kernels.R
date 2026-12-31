@@ -34,6 +34,7 @@
 #' @param bounds Support limits.
 #' @param bw Optional bandwidth.
 #' @return Estimated heights.
+#' @name bt_reflect_kde
 #' @noRd
 NULL
 
@@ -110,6 +111,7 @@ bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = NULL) {
 #'   scaled integral in the final error check.
 #' @param log_scale Use the negative log product.
 #' @return Log heights, with negative infinity outside the open support.
+#' @name bt_beta_product_log_pdf
 #' @noRd
 NULL
 

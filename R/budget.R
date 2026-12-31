@@ -45,6 +45,7 @@
 #'
 #' @param probability Fixed probability or prior on the unit interval.
 #' @return The marginal probability.
+#' @name bt_gate_mean
 #' @noRd
 NULL
 
@@ -100,6 +101,7 @@ bt_gate_mean <- function(probability) {
 #' @param law Active prior.
 #' @param probability Inclusion number or law.
 #' @return A gate declaration.
+#' @name bt_gate
 #' @noRd
 NULL
 
@@ -157,6 +159,7 @@ bt_gate <- function(law, probability = .5) {
 #' @param law Coefficient or SD prior.
 #' @param multiplier Positive factor.
 #' @return Rescaled prior declaration.
+#' @name bt_rescale
 #' @noRd
 NULL
 
@@ -273,6 +276,7 @@ bt_rescale <- function(law, multiplier) {
 #' @param dilution Determinant exponent.
 #' @param weights Random block concentrations.
 #' @return An unbound variance budget.
+#' @name prior_R2
 #' @noRd
 NULL
 

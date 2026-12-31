@@ -18,7 +18,8 @@ each of the other $`K-1`$ restricted models.
 
 ## Derivation
 
-**Step 1.** Check common directions and events. Compare oriented bounds
+**Step 1.** Exclude logical regions, negated points and unconstrained sides.
+Check common directions, groups and events. Compare oriented bounds
 $`r/|p_l|`$ and $`l/|p_r|`$. At close point boundaries
 `.exact_cross_diff()` determines the sign of
 $`r|p_r|-l|p_l|`$ after positive binary rescaling, adding product

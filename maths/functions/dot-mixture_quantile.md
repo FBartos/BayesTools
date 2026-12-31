@@ -27,8 +27,9 @@ Use the outer support endpoints at zero and one.
 
 ## What must not change
 
-Equality at the left limit can represent an entire gap. Return its
-left edge. Averaging component quantiles does not invert the mixture.
+Return the left edge of a support gap. Near the center of a nonlocal
+component, rounded tails can mimic a gap and move the returned
+quantile below the true first crossing.
 
 ## Decisions
 

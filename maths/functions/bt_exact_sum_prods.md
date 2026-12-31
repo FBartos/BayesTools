@@ -18,19 +18,14 @@ with weight minus one so the sign determines which side contains it.
 
 ## Derivation
 
-**Step 1.** Split each factor with `split_c` $`=2^{27}+1`$. For example,
-rounding after each operation gives $`c=\mathrm{fl}((2^{27}+1)w)`$,
-$`w_h=c-(c-w)`$ and $`w_l=w-w_h`$.
-
-**Step 2.** For rounded product `p` the residual `ep` follows by expansion.
-
-```math
-wx-p=(w_h x_h-p)+w_h x_l+w_l x_h+w_l x_l
-```
-
-**Step 3.** `.exact_sum_prods()` inserts both terms into `e` with `grow`,
-retaining TwoSum residuals at every addition. Compress from both
-directions and return the leading double.
+1. Split each factor with `split_c` $`=2^{27}+1`$. For example,
+   rounding after each operation gives $`c=\mathrm{fl}((2^{27}+1)w)`$,
+   $`w_h=c-(c-w)`$ and $`w_l=w-w_h`$.
+2. For rounded product `p` the residual `ep` follows by expansion.
+   $`wx-p=(w_h x_h-p)+w_h x_l+w_l x_h+w_l x_l`$.
+3. `.exact_sum_prods()` inserts both terms into `e` with `grow`,
+   retaining TwoSum residuals at every addition. Compress from both
+   directions and return the leading double.
 
 ## What must not change
 

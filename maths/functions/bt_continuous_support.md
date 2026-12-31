@@ -23,7 +23,7 @@ independent coordinates with bounds $`[l_j,u_j]`$, add intervals
 to the joint bounds from [`.structured_limits()`](dot-structured_limits.md).
 
 ```math
-[L,U]=[L_0,U_0]+\sum_j [\min(w_j l_j,w_j u_j),\max(w_j l_j,w_j u_j)]
+[L,U]=[L_0,U_0]+\sum_j [\min(w_j l_j,w_j u_j),\max(w_j l_j,w_j u_j)].
 ```
 
 `.linear_limits()` skips zero weights. `.sum_ends()` treats near cancellation

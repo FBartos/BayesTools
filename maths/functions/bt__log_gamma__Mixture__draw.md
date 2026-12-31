@@ -15,7 +15,8 @@ following Fruehwirth-Schnatter and colleagues (2009).
 
 Before conditioning on the count, the scaled waiting time
 $`G=\lambda T`$ has law $`\Gamma(a,1)`$ with shape $`a`$
-equal to the artificial count for the last arrival or one for the gap.
+equal to the positive artificial count for the last arrival or one
+for the gap to the next arrival.
 For the error $`e=-\log G`$, approximate its density by
 $`\sum_j p_j N(e;\mu_j,s_j^2)`$. Draw the component given $`e`$.
 
@@ -53,8 +54,8 @@ v_j=\log p_j-\log s_j-(e-\mu_j)^2/(2s_j^2),\qquad P(j\mid e)=\frac{\exp(v_j-\max
 ## What must not change
 
 Keep the gap table distinct from the shape-one last arrival table.
-The fitted tables target small expected score error over the selected
-means. The grid checks do not guarantee a posterior error bound.
+The zero-count score grid starts at mean $`10^{-5}`$. These checks
+establish neither a uniform score bound nor a posterior error bound.
 
 ## Decisions
 

@@ -639,6 +639,7 @@
 #' @param truncation Optional bounds in physical units.
 #' @param prior_weights Positive relative weight.
 #' @return A law declaration with its effective support.
+#' @name prior
 #' @noRd
 NULL
 
@@ -821,6 +822,7 @@ prior <- function(distribution, parameters, truncation = list(lower = -Inf, uppe
 #'
 #' @param type Location, scale or Gamma shape.
 #' @return An improper scalar law.
+#' @name prior_jeffreys
 #' @noRd
 NULL
 
@@ -914,6 +916,7 @@ prior_jeffreys <- function(type = c("location", "scale", "gamma_shape")) {
 #' @param prior_weights Relative weight.
 #' @param contrast Coding of the term.
 #' @return A contrast declaration or a joint ridge prior.
+#' @name prior_factor
 #' @noRd
 NULL
 
@@ -1052,6 +1055,7 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
 #' @param law Scalar declaration.
 #' @param node JAGS identifier.
 #' @return JAGS statements for the reported node.
+#' @name bt_law_jags
 #' @noRd
 NULL
 
@@ -1170,6 +1174,7 @@ bt_law_jags <- function(law, node) {
 #' @param law Prior law.
 #' @param x Evaluation values.
 #' @return One log ordinate per value.
+#' @name bt_log_density
 #' @noRd
 NULL
 
@@ -1267,6 +1272,7 @@ bt_log_density <- function(law, x) {
 #' @param law Proper scalar law or mixture.
 #' @param x Evaluation values.
 #' @return Lower-tail probabilities.
+#' @name bt_cdf
 #' @noRd
 NULL
 
@@ -1388,6 +1394,7 @@ bt_cdf <- function(law, x) {
 #'
 #' @param law Scalar law or mixture.
 #' @return A threshold, infinity, or zero for an improper law.
+#' @name bt_tail_index
 #' @noRd
 NULL
 
@@ -1438,6 +1445,7 @@ bt_tail_index <- function(law) {
 #' @param law Proper prior.
 #' @param p Requested probabilities.
 #' @return One physical quantile per probability.
+#' @name bt_quantile
 #' @noRd
 NULL
 
@@ -1518,6 +1526,7 @@ bt_quantile <- function(law, p) {
 #' @param law Proper prior.
 #' @param n Number of draws.
 #' @return A numeric vector of prior draws.
+#' @name bt_rng
 #' @noRd
 NULL
 
@@ -1717,6 +1726,7 @@ bt_sampler_scale <- function(law) {
 #' @param values Named physical starts.
 #' @param branch Alternative or null for a gated start.
 #' @return Named stochastic starts.
+#' @name bt_initial
 #' @noRd
 NULL
 

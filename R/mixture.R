@@ -38,6 +38,7 @@
 #'
 #' @param laws At least two proper scalar component laws.
 #' @return A mixture with normalized probabilities and total weight.
+#' @name bt_mixture
 #' @noRd
 NULL
 
@@ -124,6 +125,7 @@ bt_mixture <- function(laws) {
 #'
 #' @param law Prior declaration.
 #' @return A gate or the original declaration.
+#' @name bt_spike_gate
 #' @noRd
 NULL
 
@@ -181,6 +183,7 @@ bt_spike_gate <- function(law) {
 #'
 #' @param laws Active independent priors.
 #' @return Cases with selected laws and product probabilities.
+#' @name bt_components
 #' @noRd
 NULL
 

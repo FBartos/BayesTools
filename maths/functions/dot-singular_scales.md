@@ -25,16 +25,18 @@ expectation infinite.
    $`\int_0^\epsilon p(s)/s\,ds=\infty`$. Record global owners with
    positive or infinite density at zero and horseshoe local units.
 2. For a g prior the SD is proportional to $`\sqrt g`$. A bounded
-   density of $`g`$ suffices for integrability near zero. `height`
-   flags an infinite density as a possibility. For
-   $`p(g)\propto g^{a-1}`$ near zero the actual integral
-   $`\int_0^\epsilon g^{a-3/2}\,dg`$ diverges only for $`a\le1/2`$.
-3. Intersect the labels of all varying terms within each configuration.
-   Constant terms shift the possible pole to their weighted sum.
+   density of $`g`$ suffices for integrability near zero. For
+   $`g\sim\mathrm{Gamma}(a,1)`$ the screen flags every $`a<1`$,
+   but $`\int_0^\epsilon g^{a-3/2}\,dg`$ diverges only for $`a\le1/2`$.
+3. Within a configuration intersect scale labels across varying terms.
+   Keep a candidate only if the weighted constant terms give one
+   common location across draws, up to rounding.
 
 ## What must not change
 
-This is a conservative screen. A positive flag does not prove divergence.
+A flag need not imply divergence. The screen can miss poles when a
+continuous multiplier approaches zero or a discrete multiplier
+shifts the center or removes a varying term.
 
 ## Decisions
 

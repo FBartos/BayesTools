@@ -24,7 +24,7 @@ multiply by the case probability $`q_{k\mid g}`$ from [`bt_components()`](bt_com
 **Step 2.** Linearity gives `center` and independence removes the cross terms in `variance`.
 
 ```math
-T\sim\sum_{g,k}p_g q_{k\mid g}N\left(\sum_j w_j\mu_j,\sum_j w_j^2\sigma_j^2\right)
+T\sim\sum_{g,k}p_g q_{k\mid g}N\left(\sum_j w_j\mu_j,\sum_j w_j^2\sigma_j^2\right).
 ```
 
 Each row reports the square root of its variance.

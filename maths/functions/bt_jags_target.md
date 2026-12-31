@@ -30,11 +30,15 @@ auxiliaries. It includes the constants of any auxiliary observations.
    the remaining inputs. Aliases agree with their owner. In physical
    replay only a point common to both branches can stay fixed for a
    gated input. The supplied values already select physical parameters.
-2. `.target_values()` orders columns by `recipe$free`. `.open_target()`
+2. `bt_jags_target()` rejects gates and mixtures and checks declared
+   bounds. Product-space replay imposes no branch bounds on finite
+   free inputs. Both require fully observed likelihood nodes and
+   a binding for every unobserved stochastic node.
+3. `.target_values()` orders columns by `recipe$free`. `.open_target()`
    binds these to `nodes` in a private graph initialized from a fitted
    row. For transformed priors use the replay graph with the original
    predictor and observations.
-3. For each row the native evaluator refreshes deterministic parents
+4. For each row the native evaluator refreshes deterministic parents
    and adds each observed node's full log density once. This follows
    by factoring the joint density and removing all input factors.
    A multivariate observation contributes one joint term.

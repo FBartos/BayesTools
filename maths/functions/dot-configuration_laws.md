@@ -13,32 +13,32 @@ and [`bt_gaussian_inclusion()`](bt_gaussian_inclusion.md).
 
 ## Model and estimand of the configuration law
 
-For a nuisance draw $`u`$ and gate configuration $`c`$, let
-$`\beta=M\theta`$ with diagonal multipliers $`M`$. Given any
-latent variables, integrate the Normal group effects. The Gaussian
-model then has mean $`o+X\beta`$ and covariance
+Let $`u=(r_0,\omega)`$ contain the retained state $`r_0`$ and observation
+augmentation $`\omega`$, empty for Gaussian data. For configuration
+$`c`$ and coefficient prior $`\pi_c`$, find the weight
+
+```math
+B_c=P(c\mid r_0)\int p(y,\omega\mid\theta,r_0,c)\,\pi_c(d\theta\mid r_0)
+```
+
+up to a common factor, and the law of $`T=w^\top\theta`$ or
+$`w^\top M\theta`$ given $`y,u,c`$. The gate prior conditions on
+retained gates. For diagonal multipliers $`M`$, put $`\beta=M\theta`$.
+Integrating standard Normal group innovations gives a Gaussian kernel
+with mean $`o+X\beta`$ and covariance
 
 ```math
 s^2 V=s^2[\mathrm{diag}(1/v_i)+ZLL^\top Z^\top],
 ```
 
-with residual unit $`s`$, relative precisions $`v_i`$ and group
-loadings $`L`$. For augmented likelihoods use the corresponding
-quadratic kernel. With coefficient prior $`\pi_c`$, find
-
-```math
-B_c=P(c\mid u)\int p(y\mid\theta,u,c)\,\pi_c(d\theta\mid u)
-```
-
-up to a common factor, and the conditional posterior law of
-$`T=w^\top\theta`$ or $`w^\top M\theta`$ given $`y,u,c`$.
-Here the gate prior conditions on retained gates. Augmentation factors
-common to all configurations cancel.
+where $`s`$ is the residual unit, $`v_i`$ the relative precisions
+and $`L`$ the group loadings.
 
 ## Derivation
 
-**Step 1.** [`.likelihood_draws()`](dot-likelihood_draws.md) and the native reduction give
-$`P=X^\top V^{-1}X`$ and $`h=X^\top V^{-1}(y-o)`$.
+**Step 1.** Use the response $`y^*`$ or the pseudo-response from the joint
+kernel in [`.likelihood_draws()`](dot-likelihood_draws.md). The native reduction gives
+$`P=X^\top V^{-1}X`$ and $`h=X^\top V^{-1}(y^*-o)`$.
 After subtracting any `shift`, set $`r=h/s`$ (`score`).
 Write $`\beta/s=d+D z`$ with fixed part $`d`$ (`held`),
 free coordinates $`z`$ (`moving`) and their columns $`D`$
@@ -100,13 +100,15 @@ I=\int \pi(x)\phi(x;\mu,\sigma^2)\,dx,\qquad B_c\propto\exp(\mathrm{marginal}_c)
 [`.log_smoothed_density()`](dot-log_smoothed_density.md) gives $`\log I`$. With zero predictor
 multiplier (`idle`) the likelihood is constant in $`x`$. A
 temporary unit Normal integrates to one and the correction is zero
-on the log scale. The coefficient keeps its prior.
+on the log scale. The coefficient keeps its prior. A zero design
+column also leaves the prior unchanged, but only zero multipliers
+trigger this rule, so the temporary flat fit can fail.
 
 ## What must not change
 
 Use the same nuisance draw for competing states. Retain determinant
-terms when dimension changes. A zero width marks a point. Screen for
-moving points and shared scales with [`.singular_scales()`](dot-singular_scales.md).
+terms when dimension changes. Check moving points separately from
+the shared scales identified by [`.singular_scales()`](dot-singular_scales.md).
 
 ## Decisions
 

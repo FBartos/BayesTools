@@ -117,6 +117,7 @@
 #' @param x Finite scores in draw order.
 #' @param chain Chain identifiers, defaulting to one chain.
 #' @return Standard error, or `NA` if any chain has fewer than two draws.
+#' @name bt_mean_mcse
 #' @noRd
 NULL
 
@@ -232,6 +233,7 @@ bt_mean_mcse <- function(x, chain = NULL) {
 #' @param chain Equal-length chain membership, defaulting to one chain.
 #' @return One row per column. Missing or constant columns and chains shorter
 #' than four give missing diagnostics. One chain has no scale ratio.
+#' @name bt_chain_stats
 #' @noRd
 NULL
 

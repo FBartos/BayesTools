@@ -38,6 +38,7 @@ bt_hypothesis_source <- function(contrast, prior, draws, point, chain, labels = 
 #' @param points Values to align.
 #' @param bounds Candidate boundaries.
 #' @return Values after alignment.
+#' @name bt_on_bounds
 #' @noRd
 NULL
 
@@ -771,6 +772,7 @@ bt_on_bounds <- function(points, bounds) {
 #' @param source Model callbacks and chain labels.
 #' @param pairwise Include pairwise results for multiway tests.
 #' @return Main tests and optional pairwise tests.
+#' @name bt_hypothesis
 #' @noRd
 NULL
 

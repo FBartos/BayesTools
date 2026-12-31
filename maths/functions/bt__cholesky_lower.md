@@ -44,3 +44,4 @@ None recorded
 ## Checks
 
 * Exact: `maths/checks/gaussian.wl`
+* Numerical: `maths/checks/gaussian-helpers.cpp`

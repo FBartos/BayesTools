@@ -115,6 +115,7 @@
 #'
 #' @param fit Fitted model with a replayable likelihood.
 #' @return A function giving one joint log likelihood per row.
+#' @name bt_jags_target
 #' @noRd
 NULL
 

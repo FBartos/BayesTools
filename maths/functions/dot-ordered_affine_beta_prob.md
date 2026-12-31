@@ -60,4 +60,5 @@ None recorded
 
 ## Checks
 
-`maths/checks/ordered-contrast.wl` and `tests/testthat/test-ordinates.R`.
+`tests/testthat/test-ordinates.R` checks two nonzero endpoints,
+including a projection that crosses zero.

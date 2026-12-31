@@ -6,7 +6,7 @@ Fits a mixture proposal for `bt_bridge()` or sums an entirely discrete model.
 | | |
 | --- | --- |
 | Function | `.bridge_product_estimate()` in [R/bridge-product.R](../../R/bridge-product.R) |
-| Refers to | [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), [`.bridge_discrete_partition()`](dot-bridge_discrete_partition.md), [`.bridge_scores()`](dot-bridge_scores.md), [`.bridge_space()`](dot-bridge_space.md), [`bt::solve_bridge_core()`](bt__solve_bridge_core.md) |
+| Refers to | [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), [`.bridge_discrete_partition()`](dot-bridge_discrete_partition.md), [`.bridge_scores()`](dot-bridge_scores.md), [`.bridge_space()`](dot-bridge_space.md), [`.bridge_state_binding()`](dot-bridge_state_binding.md), [`bt::solve_bridge_core()`](bt__solve_bridge_core.md) |
 | Referred to by | [`.bridge_declared_states()`](dot-bridge_declared_states.md), [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), [`.bridge_discrete_partition()`](dot-bridge_discrete_partition.md) |
 | Name also occurs in | `bt_bridge()` |
 
@@ -23,13 +23,16 @@ Z=\sum_m\pi_m Z_m,\qquad Z_m=\int f_m(x)\,dx,\qquad p(m,x\mid y)=\pi_m f_m(x)/Z.
 
 ## Derivation
 
-**Step 1.** If all enumerated states are points, $`Z_m`$ is the likelihood at
-the bound constants. For `log_terms` $`t_m=\log\pi_m+\log Z_m`$ and
-$`a=\max_m t_m`$, return $`a+\log\sum_m e^{t_m-a}`$, even for
-states absent from the sample.
+**Step 1.** If inspection binds every enumerated state with zero free columns,
+evaluate $`Z_m`$ at its constants, including unvisited states.
+For $`t_m=\log\pi_m+\log Z_m`$ and $`a=\max_m t_m`$, return
+$`a+\log\sum_m e^{t_m-a}`$. Zero likelihood contributes zero
+unless all likelihoods vanish, in which case evaluation fails.
+Fixed structured effects can miss this exact sum (see [`.bridge_state_binding()`](dot-bridge_state_binding.md)).
 
-**Step 2.** Otherwise fit [`.bridge_space()`](dot-bridge_space.md) by training state. Keep points and
-successful continuous fits with at least $`\max(d_m+2,4)`$ rows
+**Step 2.** Otherwise each training point state must have finite log likelihood.
+Keep these states and successful continuous fits from
+[`.bridge_space()`](dot-bridge_space.md) with at least $`\max(d_m+2,4)`$ rows
 in dimension $`d_m`$. For this set $`S`$ use training counts
 $`n_m`$ to form `r_vec` and proposal
 

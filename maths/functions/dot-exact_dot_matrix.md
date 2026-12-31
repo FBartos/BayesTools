@@ -17,16 +17,12 @@ contrast $`w`$ is at $`t_i=\sum_j M_{ij}w_j`$.
 
 ## Derivation
 
-**Step 1.** Order by coordinate name. For each rounded product `p` and running
-sum `s` compute `t_s` and `v` by floating addition and subtraction.
-The TwoSum residual recovers the part lost in that addition.
-
-```math
-v=t_s-s,\qquad e_s=(s-(t_s-v))+(p-v)
-```
-
-**Step 2.** Accumulate `err` from these residuals and return `s + err`.
-`.exact_dot_vec()` uses a single row.
+1. Order by coordinate name. For each rounded product `p` and running
+   sum `s` compute `t_s` and `v` by floating addition and subtraction.
+   The TwoSum residual recovers the part lost in that addition.
+   $`v=t_s-s,\qquad e_s=(s-(t_s-v))+(p-v)`$.
+2. Accumulate `err` from these residuals and return `s + err`.
+   `.exact_dot_vec()` uses a single row.
 
 ## What must not change
 

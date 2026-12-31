@@ -163,6 +163,7 @@
 #' @param conditional Restrict to inclusion.
 #' @param event Optional group names.
 #' @return Density, below, above and atom.
+#' @name bt_linear_probability
 #' @noRd
 NULL
 
@@ -236,6 +237,7 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
 #'
 #' @param below,above,atom Strict tails and equality mass at increasing thresholds.
 #' @return Ordered vector of cell probabilities.
+#' @name bt_partition_cells
 #' @noRd
 NULL
 
@@ -319,6 +321,7 @@ bt_partition_cells <- function(below, above, atom) {
 #' @param separate_atoms Return discrete states separately.
 #' @param eval_weights Optional further contrasts at these states.
 #' @return Cell masses or continuous cells and weighted atoms.
+#' @name bt_linear_partition
 #' @noRd
 NULL
 
@@ -528,6 +531,7 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
 #' @param nodes Initial rule order per panel.
 #' @param event Optional group names.
 #' @return Vectors of density, strict tails and mass at each threshold.
+#' @name bt_effect_probability
 #' @noRd
 NULL
 

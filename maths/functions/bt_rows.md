@@ -20,10 +20,12 @@ $`j`$ and observation $`i`$, the predictor is
 \eta_{ij}=o_{ij}+X_{ij}\beta_j+u_j\sum_b Z_{ijb}L_{jb}z_{jb,g_b(i)},\qquad z_{jbg}\sim N(0,I).
 ```
 
-The innovations are independent across terms, groups and predictors.
-The unit $`u_j`$ is one except on the mean with `average = TRUE`,
-where it is `average`. The target is a record of these predictors,
-their links and the normalized conditional law of each observation.
+Innovations are independent across terms, groups and predictors.
+With `members` replace $`z_{jb,g_b(i)}`$ by
+$`\sum_g M_{ibg}z_{jbg}`$ using the supplied weights unchanged.
+The unit $`u_j`$ is one except for Gaussian `mu` with `average`
+$`A`$, when it is $`A`$. Then $`\sum_i w_i\sigma_i^2=A^2\sum_i w_i`$
+for `size` weights $`w_i`$ and sampling variance $`\sigma_i^2/w_i`$.
 
 ## Derivation
 
@@ -44,7 +46,8 @@ their links and the normalized conditional law of each observation.
 
 ## What must not change
 
-Keep the mean first and preserve each term's group assignment.
+Keep `mu` first. It specifies a location, mean, proportion or base
+count mean according to the family. Preserve all group memberships.
 Gaussian `size` multiplies precision. It does not replicate observations.
 
 ## Decisions

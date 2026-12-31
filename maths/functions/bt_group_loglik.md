@@ -32,8 +32,10 @@ where $`\varphi`$ is the joint standard normal density.
 
 **Step 1.** The native `bt_group_loglik` builds `F` for the supplied group.
 `compress` represents its rows in an orthonormal basis of their span.
-This preserves $`FF^\top`$ up to numerical rank tolerance. Only
-$`r`$ active directions remain. At rank zero sum the row log densities.
+This preserves $`FF^\top`$ up to discarding residuals with squared
+norm at most $`10^{-20}`$ times the largest original squared row norm.
+At rank $`r=0`$ sum the row log densities. Rank above four raises
+`bt_quadrature_unavailable`.
 
 **Step 2.** Write $`l_i=\log f_i`$ and
 $`h(z)=\sum_i l_i(x_i)-\|z\|^2/2`$. `find_mode` starts at zero
@@ -54,7 +56,8 @@ of $`t`$ cancels $`(2\pi)^{-r/2}`$. With product weights from
 
 `constant` collects the Jacobian and row terms independent of the
 predictor, including combinatorial and shape factors. `sum_rule`
-groups equal powers before taking logs. The direct sum uses the same rule.
+groups equal powers before taking logs. If it returns `NaN`, sum the
+same rule directly.
 
 **Step 4.** `.group_nodes` gives 15, 11, 7 or 5 nodes per axis for ranks one to four.
 Compare with $`2n+1`$ nodes on `some`, the union of up to 25 evenly
@@ -70,8 +73,8 @@ spaced draws and up to 25 with largest
 
 * Integrate the product. The grouping and terms come from the call.
   These loadings are in predictor units even for Student errors.
-* Retain row constants and the Jacobian. A second rule can miss the
-  same mode, particularly for Student errors.
+* Retain row constants and the Jacobian. Both rules use the same center
+  and can miss a second Student mode even when `change` is small.
 
 ## Decisions
 

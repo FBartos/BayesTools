@@ -19,8 +19,9 @@ $`\log q-\log p`$.
 
 ## Derivation
 
-**Step 1.** When $`T_j=c_j T`$ share a direction, take `ref` with largest
-absolute pivot. Map each bound by $`c_{\rm ref}/c_j`$, reversing
+**Step 1.** Require the same groups and event. When $`T_j=c_j T`$ share
+a direction, take `ref` with largest absolute pivot. Map each
+bound by $`c_{\rm ref}/c_j`$, reversing
 order and endpoint flags for a negative ratio. Use declared units
 when all leaves share that declaration.
 
@@ -30,14 +31,15 @@ are singleton bounds. `.region_value()` evaluates the tree on these
 flags and separately on the original contrast values at each atom.
 
 ```math
-p=\sum_{k\in\mathrm{selected}}\mathrm{mass\_cont}_k+\sum_a P(a)1_{B(a)}
+p=\sum_{k\in\mathrm{selected}}\mathrm{mass\_cont}_k+\sum_a P(a)1_{B(a)}.
 ```
 
 Accumulate the complementary cells and atoms in `p_comp`.
 
-**Step 3.** For different directions `.joint_region()` instead averages the
-tree over joint prior rows. In both paths evaluate the same tree
-on paired posterior indicators and take their mean `q`.
+**Step 3.** For different directions `.joint_region()` averages the tree over
+joint prior rows, aligning every column to its raw bounds with
+[`bt_on_bounds()`](bt_on_bounds.md). Both paths average paired posterior indicators
+for `q`, aligning only marked posterior atoms.
 
 ## What must not change
 

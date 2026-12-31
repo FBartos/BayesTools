@@ -20,9 +20,9 @@ The joint factor given $`\theta`$ is
 \varphi(z)\,C(\theta)\prod_i f_i(y_i\mid\eta_i(z),\theta).
 ```
 
-Here $`C`$ supplies the order normalization of random thresholds
-from [`.threshold_orders()`](dot-threshold_orders.md). The row laws enforce the order. The
-replayed factor conditions on $`z`$ and omits its density.
+Here $`C`$ is the threshold factor from [`.threshold_orders()`](dot-threshold_orders.md).
+The row laws enforce the order. Replay conditions on $`z`$
+and omits its density.
 
 ## Derivation
 
@@ -40,7 +40,7 @@ replayed factor conditions on $`z`$ and omits its density.
 
 ## What must not change
 
-Count the innovation density once. Keep the order normalization in
+Count the innovation density once. Keep the threshold factor in
 both graphs and out of pointwise scores.
 
 ## Decisions

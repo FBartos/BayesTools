@@ -18,22 +18,17 @@ normalized density is asymptotic to $`Cd^{a-1}`$.
 
 ## Derivation
 
-**Step 1.** Write $`M`$ (log stored in `ctx$log_mass`) for retained probability.
-At zero, a beta density with shapes $`a,b`$ loses the factor
-$`(1-d)^{b-1}\to1`$, leaving $`C=1/[M B(a,b)]`$.
-Exchange shapes at one. For gamma shape $`a`$, rate $`r`$,
-$`e^{-rd}\to1`$ leaves $`C=r^a/[M\Gamma(a)]`$.
-
-**Step 2.** At the location of a moment prior put $`k=r+1/2`$ for moment
-order $`r`$. Removing the Gaussian exponential leaves
-
-```math
-a=2r+1,\qquad C=[M(2\tau)^k\Gamma(k)]^{-1}.
-```
-
-**Step 3.** At a positive finite regular height use order one and that height.
-`.conv_end_asymp()` returns infinite order and negative infinite
-log coefficient for an infinite end or an unhandled nonfinite log height.
+1. Write $`M`$ (log stored in `ctx$log_mass`) for retained probability.
+   At zero, a beta density with shapes $`a,b`$ loses the factor
+   $`(1-d)^{b-1}\to1`$, leaving $`C=1/[M B(a,b)]`$.
+   Exchange shapes at one. For gamma shape $`a`$, rate $`r`$,
+   $`e^{-rd}\to1`$ leaves $`C=r^a/[M\Gamma(a)]`$.
+2. At the location of a moment prior put $`k=r+1/2`$ for moment
+   order $`r`$. Removing the Gaussian exponential leaves
+   $`a=2r+1,\qquad C=[M(2\tau)^k\Gamma(k)]^{-1}`$.
+3. At a positive finite regular height use order one and that height.
+   `.conv_end_asymp()` returns infinite order and negative infinite
+   log coefficient for an infinite end or an unhandled nonfinite log height.
 
 ## What must not change
 

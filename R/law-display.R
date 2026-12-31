@@ -124,6 +124,7 @@
 #' @param digits Label precision.
 #' @param show_contrast Include contrast in the label.
 #' @return Support, pole, family and display metadata.
+#' @name bt_law_info
 #' @noRd
 NULL
 
@@ -583,6 +584,7 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
 #' @param law Scalar prior.
 #' @param transform Display map.
 #' @return Declared transformed poles with approach sides.
+#' @name bt_transform_poles
 #' @noRd
 NULL
 

@@ -16,13 +16,14 @@ For draws $`X_i\mid U_i=u_i`$ from a continuous posterior on
 $`(l_i,h_i)`$, construct a working density $`w_i`$ given the
 nuisance state. Return $`\log w_i(X_i)`$. The identity requires
 $`\int_{\{x:p_i(x)>0\}}w_i(x)\,dx=1`$ for conditional density
-$`p_i`$. The caller must supply support without holes in the proposal.
+$`p_i`$. The fit does not detect gaps inside the bounds.
 
 ## Derivation
 
-**Step 1.** Fit separately by `stratum` and finite bounds. With no bounds
-use $`z=x`$. With one bound use $`z=x-l_i`$ or
-$`z=h_i-x`$. Each has unit absolute derivative. With both use
+**Step 1.** Within each `stratum`, pool rows by which endpoints are finite.
+Use each row's own limits. With neither finite use $`z=x`$.
+With one use $`z=x-l_i`$ or $`z=h_i-x`$. Each has unit
+absolute derivative. With both use
 
 ```math
 z=\log\frac{x-l_i}{h_i-x},\qquad \left|\frac{dz}{dx}\right|=\frac{h_i-l_i}{(x-l_i)(h_i-x)}.

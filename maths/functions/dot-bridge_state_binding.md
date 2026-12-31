@@ -7,7 +7,7 @@ Selects the free coordinates used by [`.bridge_log_target()`](dot-bridge_log_tar
 | --- | --- |
 | Function | `.bridge_state_binding()` in [R/bridge-product.R](../../R/bridge-product.R) |
 | Refers to | [`.bridge_log_target()`](dot-bridge_log_target.md) |
-| Referred to by | none |
+| Referred to by | [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
 | Name also occurs in | `.bridge_inspect_declared_state()`, `.bridge_product_estimate()` |
 
 ## Model and estimand of conditional state evidence
@@ -31,11 +31,14 @@ The likelihood includes the normalized integral over any removed auxiliaries.
 2. Integrating a point law evaluates the integrand at its location.
    Move those columns into `constants`. Restore monitored beta logits
    from `chains_raw` and give them real bounds. Their densities include
-   the logistic Jacobian in [`.bridge_log_target()`](dot-bridge_log_target.md).
+   the logistic Jacobian in [`.bridge_log_target()`](dot-bridge_log_target.md). Logits require an
+   untruncated beta law. Binding fails for a missing declared monitor
+   or a sparse beta in a scalar mixture, which lacks the raw logit.
 3. Batch matching scalar laws in `groups` without changing the product.
-   `.bridge_inspect_declared_state()` can bind empty rows to identify
-   point states. An active structured unit gives a positive dimension
-   flag there, without constructing its binding.
+   `.bridge_inspect_declared_state()` binds zero rows to count
+   free columns. For active structured units it returns dimension one
+   without a binding, which can hide a point state and prevents the
+   audit from calling `state_log_evidence` for an unvisited state.
 
 ## What must not change
 

@@ -12,12 +12,13 @@ Locates the central part of a trace for `bt_resolve_ycap()`.
 
 ## Model and estimand of a quantile from grid ordinates
 
-The target is a quantile of the normalized displayed curve.
-The interpolation convention between knots is Not stated.
+Approximate a quantile of the normalized displayed curve. Interpolation
+is Not stated in the help. The implementation spreads each trapezoid's
+mass uniformly across its interval.
 
 ## Derivation
 
-1. Sort the finite nonnegative ordinates. Each straight segment gives
+1. Keep finite pairs with $`y\ge0`$ and sort by $`x`$. Each segment gives
    `area` $`A_i=(x_{i+1}-x_i)(y_i+y_{i+1})/2`$.
 2. Divide cumulative areas by `total`. In the first crossing interval
    interpolate the tabulated CDF linearly between `c0` and `c1`,
@@ -25,8 +26,8 @@ The interpolation convention between knots is Not stated.
 
 ## What must not change
 
-This approximation assumes uniform mass within each interval.
-It depends on grid resolution and the displayed domain.
+Interpolate cumulative area. Integrating a sloping density within
+the crossing interval gives a different quantile.
 
 ## Decisions
 
@@ -34,4 +35,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+`tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1-identities.R`
