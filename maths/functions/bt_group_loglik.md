@@ -48,7 +48,7 @@ $`v_i=(a+1)/(as^2+(y_i-x_i)^2)`$ at shape $`a`$ and scale $`s`$.
 $`C=D^{-\top}`$ (`C_`) and $`z=m+Ct`$. The Jacobian is
 $`\prod_j D_{jj}^{-1}`$. Dividing by the standard normal density
 of $`t`$ cancels $`(2\pi)^{-r/2}`$. With product weights from
-[`.hermite_rule()`](dot-hermite_rule.md), `integrate` approximates the score by
+[`.hermite_rule()`](dot-hermite_rule.md) and one center, `integrate` approximates the score by
 
 ```math
 -\sum_j\log D_{jj}+\log\sum_t w_t\exp[h(m+Ct)+\|t\|^2/2].
@@ -57,7 +57,9 @@ of $`t`$ cancels $`(2\pi)^{-r/2}`$. With product weights from
 `constant` collects the Jacobian and row terms independent of the
 predictor, including combinatorial and shape factors. `sum_rule`
 groups equal powers before taking logs. If it returns `NaN`, sum the
-same rule directly.
+same rule directly. Student rows can have several modes. Then
+`divide` splits the integrand between the centers that `centers` finds
+and uses this rule for each part.
 
 **Step 4.** `.group_nodes` gives 15, 11, 7 or 5 nodes per axis for ranks one to four.
 Compare with $`2n+1`$ nodes on `some`, the union of up to 25 evenly
@@ -73,8 +75,8 @@ spaced draws and up to 25 with largest
 
 * Integrate the product. The grouping and terms come from the call.
   These loadings are in predictor units even for Student errors.
-* Retain row constants and the Jacobian. Both rules use the same center
-  and can miss a second Student mode even when `change` is small.
+* Retain row constants and the Jacobian. Both rules use the same centers
+  and can miss a mode that no search finds even when `change` is small.
 
 ## Decisions
 

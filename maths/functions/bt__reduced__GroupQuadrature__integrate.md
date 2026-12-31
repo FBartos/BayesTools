@@ -45,8 +45,14 @@ $`w=(a+1)/(as^2+e^2)`$. Use this positive conditional mean
 precision in place of observed curvature, which can be negative.
 
 **Step 3.** Starting at zero, `find_mode` solves $`H\Delta=g`$, halving
-steps until height does not fall. The last center $`b`$ need
-not be a mode for Student data. `factor` stores the lower factor
+steps until height does not fall. The last center is $`b`$.
+For Student data $`h`$ can have several modes. $`\ell_i`$ is
+concave only for $`|e_i|<s\sqrt{a}`$. `centers` starts another
+search for each row outside this range at $`b`$, from the smallest
+$`z`$ that gives the row a zero residual, in the order of
+$`h`$. It stops after four searches that return to a known
+center, and leaves out rows that a later center explains.
+`factor` stores the lower factor
 $`H=AA^\top`$. Set `C_` $`=A^{-\top}`$ by back substitution.
 
 **Step 4.** Substitute $`z=b+Ct`$. The Jacobian is
@@ -63,7 +69,19 @@ factors exponentials across axes and multiplies terms with equal
 powers before taking logs. `top` scales the sum. The fallback
 evaluates the same expression directly with `height`.
 
-**Step 5.** The rule integrates polynomials through degree $`2m-1`$ per
+**Step 5.** With several centers $`b_k`$, let $`q_k`$ be the normal density
+with mean $`b_k`$ and covariance $`C_kC_k^\top`$, and
+$`m_k=|\det C_k|\exp[h(b_k)]`$. For every $`z`$
+
+```math
+e^{h(z)}=\sum_k m_kq_k(z)\,\frac{e^{h(z)}}{\sum_j m_jq_j(z)}.
+```
+
+`divide` integrates each part with the rule of its own $`q_k`$.
+One center gives step 4. The parts add to the integral for any
+choice of centers, so a superfluous one does no harm.
+
+**Step 6.** The rule integrates polynomials through degree $`2m-1`$ per
 axis under standard normal weight. The remaining integrand is
 generally nonpolynomial. For ranks one to four [`bt_group_loglik()`](bt_group_loglik.md)
 uses $`m=15,11,7,5`$, respectively. It reports the maximum
@@ -75,7 +93,8 @@ for term factors $`L_b`$. The sets can overlap. Higher ranks are refused.
 ## What must not change
 
 Keep the joint product inside the integral. The refinement measures
-change only. Both rules can miss mass, especially at separated modes.
+change only. Both rules use the same centers and can miss mass at a mode
+that no search finds.
 
 ## Decisions
 

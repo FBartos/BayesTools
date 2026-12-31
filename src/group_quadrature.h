@@ -6,7 +6,8 @@
 // Log likelihood of the rows of one group with its normal effects integrated
 // out. The effects move the linear predictor of the rows by F z with standard
 // normal z. Center the Gauss-Hermite product rule at the last accepted iterate
-// from zero. For Student rows this can be a local minimum.
+// from zero. Student rows that this center does not explain start further
+// searches, and the integrand is divided between the centers that they find.
 namespace bt {
 namespace reduced {
 
@@ -64,6 +65,21 @@ inline std::vector<Factor> factors(const Rows& d, const std::vector<std::size_t>
 class GroupQuadrature {
   std::size_t n_ = 0, r_ = 0;
   std::vector<double> F_, eta_, z_, H_, g_, step_, trial_, C_, G_, E_, level_, bound_, product_, sum_;
+
+  // One normal approximation to a part of the integrand of Student rows
+  struct Center { std::vector<double> z, H, C; double log_mass; };
+
+  // Squared length of z - center in units of its approximation
+  static double distance(const Center& center, const std::vector<double>& z) {
+    const std::size_t r = z.size();
+    double sum = 0.;
+    for (std::size_t j = 0; j < r; ++j) {
+      double s = 0.;
+      for (std::size_t i = j; i < r; ++i) s += center.H[i + r*j]*(z[i] - center.z[i]);
+      sum += s*s;
+    }
+    return sum;
+  }
 
   // F becomes lower triangular with r columns and the same F F'. The number of
   // dimensions is then at most the number of rows.
@@ -147,11 +163,14 @@ class GroupQuadrature {
     factor();
   }
 
+  // Returns false once the search from 'start' comes close to a known center.
   // See bt::reduced::GroupQuadrature::integrate().
-  void find_mode(const Rows& d, const std::size_t* rows, double sd, const Shape& shape) {
-    z_.assign(r_, 0.);
+  bool find_mode(const Rows& d, const std::size_t* rows, double sd, const Shape& shape, std::vector<double> start,
+                 const std::vector<Center>& known = {}) {
+    z_ = std::move(start);
     double now = height(d, rows, z_, sd, shape);
     for (int iteration = 0; iteration < 100; ++iteration) {
+      for (const Center& center : known) if (distance(center, z_) < .1) return false;
       slopes(d, rows, sd, shape);
       step_ = g_;
       for (std::size_t j = 0; j < r_; ++j) {
@@ -164,18 +183,112 @@ class GroupQuadrature {
       }
       double size = 0., scale = 1., next = now;
       for (double x : step_) size = std::max(size, std::abs(x));
-      if (size < 1e-5) return;
+      if (size < 1e-5) return true;
       for (int half = 0; half < 40; ++half, scale *= .5) {
         trial_ = z_;
         for (std::size_t j = 0; j < r_; ++j) trial_[j] += scale*step_[j];
         next = height(d, rows, trial_, sd, shape);
         if (next >= now) break;
       }
-      if (!(next >= now)) return;
+      if (!(next >= now)) return true;
       z_ = trial_;
       now = next;
     }
     slopes(d, rows, sd, shape);
+    return true;
+  }
+
+  // Columns of the inverse transposed factor scale the nodes. Returns the log
+  // determinant of the scale.
+  // See bt::reduced::GroupQuadrature::integrate().
+  double scale_nodes() {
+    double jacobian = 0.;
+    C_.assign(r_*r_, 0.);
+    for (std::size_t c = 0; c < r_; ++c) {
+      C_[c + r_*c] = 1./H_[c + r_*c];
+      jacobian -= std::log(H_[c + r_*c]);
+      for (std::size_t j = c; j-- > 0;) {
+        double s = 0.;
+        for (std::size_t k = j + 1; k <= c; ++k) s += H_[k + r_*j]*C_[k + r_*c];
+        C_[j + r_*c] = -s/H_[j + r_*j];
+      }
+    }
+    return jacobian;
+  }
+
+  // Centers of the integrand of Student rows, the one found from zero first.
+  // A row can support another mode only where its density is not log concave,
+  // farther than sd sqrt(shape) from the predictor.
+  // See bt::reduced::GroupQuadrature::integrate().
+  std::vector<Center> centers(const Rows& d, const std::size_t* rows, double sd, const Shape& shape) {
+    std::vector<Center> out;
+    const auto add = [&]() {
+      const double jacobian = scale_nodes();
+      out.push_back({z_, H_, C_, jacobian + height(d, rows, z_, sd, shape)});
+    };
+    const auto unexplained = [&](std::size_t i, const std::vector<double>& z) {
+      double e = d.y[rows[i]] - eta_[i];
+      for (std::size_t j = 0; j < r_; ++j) e -= F_[i + n_*j]*z[j];
+      return e*e > shape.value*sd*sd;
+    };
+    add();
+    std::vector<std::pair<double, std::vector<double>>> start;
+    std::vector<std::size_t> own;
+    for (std::size_t i = 0; i < n_; ++i) {
+      double size = 0.;
+      for (std::size_t j = 0; j < r_; ++j) size += F_[i + n_*j]*F_[i + n_*j];
+      if (size == 0. || !unexplained(i, out[0].z)) continue;
+      std::vector<double> z(r_);
+      for (std::size_t j = 0; j < r_; ++j) z[j] = F_[i + n_*j]*(d.y[rows[i]] - eta_[i])/size;
+      start.emplace_back(height(d, rows, z, sd, shape), std::move(z));
+      own.push_back(i);
+    }
+    std::vector<std::size_t> order(start.size());
+    for (std::size_t k = 0; k < order.size(); ++k) order[k] = k;
+    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return start[a].first > start[b].first; });
+    int returned = 0;
+    for (std::size_t k : order) {
+      bool open = true;
+      for (std::size_t c = 1; c < out.size(); ++c) open = open && unexplained(own[k], out[c].z);
+      if (!open) continue;
+      if (find_mode(d, rows, sd, shape, start[k].second, out)) add();
+      else if (++returned == 4) break;
+    }
+    return out;
+  }
+
+  // Log integral of Student rows with several centers, relative to the constants
+  // See bt::reduced::GroupQuadrature::integrate().
+  double divide(const Rows& d, const std::size_t* rows, double sd, const Shape& shape, const std::vector<Center>& center,
+                const std::vector<double>& node, const std::vector<double>& log_weight) {
+    double top = -std::numeric_limits<double>::infinity(), sum = 0.;
+    const auto add = [](double value, double& top, double& sum) {
+      if (value > top) { sum = sum*std::exp(top - value) + 1.; top = value; } else sum += std::exp(value - top);
+    };
+    std::vector<double> z(r_);
+    for (const Center& own : center) {
+      std::vector<std::size_t> at(r_, 0);
+      for (;;) {
+        z = own.z;
+        double weight = own.log_mass;
+        for (std::size_t c = 0; c < r_; ++c) {
+          weight += log_weight[at[c]];
+          for (std::size_t j = 0; j <= c; ++j) z[j] += own.C[j + r_*c]*node[at[c]];
+        }
+        // Density of the mixture of approximations, without (2 pi)^(-r/2)
+        double most = -std::numeric_limits<double>::infinity(), total = 0.;
+        for (const Center& other : center) {
+          double log_det = 0.;
+          for (std::size_t j = 0; j < r_; ++j) log_det += std::log(other.H[j + r_*j]);
+          add(other.log_mass + log_det - .5*distance(other, z), most, total);
+        }
+        add(weight + height(d, rows, z, sd, shape) - most - std::log(total), top, sum);
+        std::size_t c = 0;
+        while (c < r_ && ++at[c] == node.size()) at[c++] = 0;
+        if (c == r_) break;
+      }
+    }
+    return top + std::log(sum);
   }
 
   // Log of the sum over the rule of the integrand, relative to the constants.
@@ -320,8 +433,14 @@ public:
   //'    \eqn{w=(a+1)/(as^2+e^2)}. Use this positive conditional mean
   //'    precision in place of observed curvature, which can be negative.
   //' 3. Starting at zero, `find_mode` solves \eqn{H\Delta=g}, halving
-  //'    steps until height does not fall. The last center \eqn{b} need
-  //'    not be a mode for Student data. `factor` stores the lower factor
+  //'    steps until height does not fall. The last center is \eqn{b}.
+  //'    For Student data \eqn{h} can have several modes. \eqn{\ell_i} is
+  //'    concave only for \eqn{|e_i|<s\sqrt{a}}. `centers` starts another
+  //'    search for each row outside this range at \eqn{b}, from the smallest
+  //'    \eqn{z} that gives the row a zero residual, in the order of
+  //'    \eqn{h}. It stops after four searches that return to a known
+  //'    center, and leaves out rows that a later center explains.
+  //'    `factor` stores the lower factor
   //'    \eqn{H=AA^\top}. Set `C_` \eqn{=A^{-\top}} by back substitution.
   //' 4. Substitute \eqn{z=b+Ct}. The Jacobian is
   //'    \eqn{|\det C|=\prod_j A_{jj}^{-1}}. Dividing by the standard
@@ -332,7 +451,14 @@ public:
   //'    factors exponentials across axes and multiplies terms with equal
   //'    powers before taking logs. `top` scales the sum. The fallback
   //'    evaluates the same expression directly with `height`.
-  //' 5. The rule integrates polynomials through degree \eqn{2m-1} per
+  //' 5. With several centers \eqn{b_k}, let \eqn{q_k} be the normal density
+  //'    with mean \eqn{b_k} and covariance \eqn{C_kC_k^\top}, and
+  //'    \eqn{m_k=|\det C_k|\exp[h(b_k)]}. For every \eqn{z}
+  //'    \deqn{e^{h(z)}=\sum_k m_kq_k(z)\,\frac{e^{h(z)}}{\sum_j m_jq_j(z)}.}
+  //'    `divide` integrates each part with the rule of its own \eqn{q_k}.
+  //'    One center gives step 4. The parts add to the integral for any
+  //'    choice of centers, so a superfluous one does no harm.
+  //' 6. The rule integrates polynomials through degree \eqn{2m-1} per
   //'    axis under standard normal weight. The remaining integrand is
   //'    generally nonpolynomial. For ranks one to four `bt_group_loglik()`
   //'    uses \eqn{m=15,11,7,5}, respectively. It reports the maximum
@@ -343,7 +469,8 @@ public:
   //'
   //' @section What must not change:
   //' Keep the joint product inside the integral. The refinement measures
-  //' change only. Both rules can miss mass, especially at separated modes.
+  //' change only. Both rules use the same centers and can miss mass at a mode
+  //' that no search finds.
   //'
   //' @section Decisions:
   //' None recorded
@@ -365,19 +492,15 @@ public:
     for (std::size_t i = 0; i < n_; ++i) {
       constant += row_constant(d.family, d.y[rows[i]], d.trials[rows[i]]) + row_shape(d.family, d.y[rows[i]], sd, shape);
     }
-    find_mode(d, rows, sd, shape);
+    find_mode(d, rows, sd, shape, std::vector<double>(r_, 0.));
     if (!r_) return constant + height(d, rows, z_, sd, shape);
-    // Columns of the inverse transposed factor scale the nodes
-    C_.assign(r_*r_, 0.);
-    for (std::size_t c = 0; c < r_; ++c) {
-      C_[c + r_*c] = 1./H_[c + r_*c];
-      constant -= std::log(H_[c + r_*c]);
-      for (std::size_t j = c; j-- > 0;) {
-        double s = 0.;
-        for (std::size_t k = j + 1; k <= c; ++k) s += H_[k + r_*j]*C_[k + r_*c];
-        C_[j + r_*c] = -s/H_[j + r_*j];
-      }
+    if (d.family == Family::kStudent) {
+      const std::vector<Center> center = centers(d, rows, sd, shape);
+      if (center.size() > 1) return constant + divide(d, rows, sd, shape, center, node, log_weight);
+      z_ = center[0].z;
+      H_ = center[0].H;
     }
+    constant += scale_nodes();
     const double fast = sum_rule(d, rows, factor, sd, shape, node, log_weight);
     if (!std::isnan(fast)) return constant + fast;
     std::vector<std::size_t> at(r_, 0);
