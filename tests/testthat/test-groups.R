@@ -33,6 +33,8 @@ test_that("group labels do not depend on the display options and tables can be e
   withr::with_options(list(scipen = 999, digits = 3), expect_identical(bt_group_text(labels), text))
   suppressWarnings(withr::with_options(list(OutDec = ","), expect_identical(bt_group_text(labels), text)))
   expect_identical(bt_group_text(factor(c("b", NA))), c("b", NA))
+  # dates are the text of their factor
+  expect_identical(bt_group_text(as.Date(c("2024-01-14", NA))), c("2024-01-14", NA))
   empty <- data.frame(study = character())
   expect_identical(bt_group_key(empty, "study"), character())
   expect_identical(bt_match_groups(empty, "study", "1:A"), integer())
