@@ -1217,4 +1217,8 @@ test_that("a sample of the rows has its share of every stratum", {
   # Strata with the same density add no error.
   result <- bt_ordinate(rnorm(n), 0, gaussian = cbind(rep(0, n), 1), stratum = rep(0:1, c(n - 40L, 40L)), chain = chain)
   expect_equal(c(result$values, result$relative_mcse, result$ess), c(dnorm(0), 0, length(result$ids)))
+  set.seed(42)
+  group <- sample(rep(1:2, c(3000L, 1000L)))
+  result <- bt_ordinate(rnorm(4000), 0, gaussian = cbind(rep(0, 4000), 1), stratum = group, chain = rep(1:2, each = 2000L), control = list(samples = 2000L))
+  expect_equal(result$ess, 2000)
 })

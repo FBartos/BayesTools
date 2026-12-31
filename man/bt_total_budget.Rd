@@ -99,7 +99,7 @@ At zero it belongs to totals near zero, so that a ratio of densities there does
 not compare models without the term.
 
 Along a line through a draw, the joint density has two scales if the other
-coordinates are small. Apart from powers of single coefficients at zero, it is smooth in
+coordinates, or the other terms, are small. Apart from powers of single coefficients at zero, it is smooth in
 \code{asinh((step - center) / scale)} with the elements of
 \code{bt_total_budget_line()}. \code{bt_total_budget_plan()} uses them to integrate
 over the line.

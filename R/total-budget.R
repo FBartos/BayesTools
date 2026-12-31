@@ -763,10 +763,11 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
 }
 
 # Where the coordinates 'draws' can move along 'direction'. The total variance
-# T^2 is a quadratic function of the step with its minimum at 'center', and
-# 'scale' is the step that doubles this minimum. The density varies on this scale
-# near the center and on the scale of the prior far from it, so that it is smooth
-# in asinh((step - center) / scale). 'lower' and 'upper' are the nearest steps at
+# T^2 and its part explained by the terms are quadratic functions of the step.
+# 'center' is the minimum of the one that varies faster there, and 'scale' the step
+# that doubles this minimum. The density varies on this scale near the center and
+# on the scale of the prior far from it, so that it is smooth in
+# asinh((step - center) / scale). 'lower' and 'upper' are the nearest steps at
 # which the residual SD, the total or the share leaves its range. Both the center
 # and the scale are missing without a minimum above zero.
 bt_total_budget_line <- function(budget, draws, direction, open = names(budget$terms)) {
@@ -810,14 +811,21 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
   }
   sides <- vapply(limits, .quadratic_limits, matrix(0, nrow(draws), 2L))
   dim(sides) <- c(nrow(draws), 2L, length(limits))
-  center <- ifelse(total[, 3L] > 0, -total[, 2L] / (2 * total[, 3L]), NA_real_)
-  # The minimum comes from the coordinates at the center, without cancellation.
-  lowest <- draws + ifelse(is.na(center), 0, center) * direction
-  least <- lowest[, budget$id]^2
-  for (term in terms) least <- least + open[, term] * .budget_variance(budget, term, lowest)
-  scale <- sqrt(least / total[, 3L])
-  usable <- is.finite(center) & is.finite(scale) & least > 1e-24 * total[, 1L]
-  cbind(center = ifelse(usable, center, NA_real_), scale = ifelse(usable, scale, NA_real_),
+  turning <- function(quadratic, residual) {
+    center <- ifelse(quadratic[, 3L] > 0, -quadratic[, 2L] / (2 * quadratic[, 3L]), NA_real_)
+    # The minimum comes from the coordinates at the center, without cancellation.
+    lowest <- draws + ifelse(is.na(center), 0, center) * direction
+    least <- if (residual) lowest[, budget$id]^2 else numeric(nrow(draws))
+    for (term in terms) least <- least + open[, term] * .budget_variance(budget, term, lowest)
+    scale <- sqrt(least / quadratic[, 3L])
+    usable <- is.finite(center) & is.finite(scale) & least > 1e-24 * total[, 1L]
+    cbind(center = ifelse(usable, center, NA_real_), scale = ifelse(usable, scale, NA_real_))
+  }
+  turn <- turning(total, TRUE)
+  effects <- turning(explained, FALSE)
+  faster <- which(effects[, "scale"] < turn[, "scale"])
+  turn[faster, ] <- effects[faster, ]
+  cbind(turn,
         lower = apply(sides[, 1L, , drop = FALSE], 1L, max), upper = apply(sides[, 2L, , drop = FALSE], 1L, min),
         speed = sqrt(total[, 3L]))
 }

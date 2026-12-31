@@ -286,6 +286,7 @@ export(diagnostics_trace)
 export(diagnostics_autocorrelation)
 
 S3method(dffits,default)
+S3method(summary_R2,default)
 S3method(covratio,default)
 
 export(bt_term_cells)

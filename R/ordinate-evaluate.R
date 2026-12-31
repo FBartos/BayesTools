@@ -1081,9 +1081,13 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       # The frequencies of the strata vary along the whole chains, so that the
       # error is that of a sequence with every row: the mean of its stratum, plus
       # the deviations of the used rows, which stand for the others.
-      average <- (rowsum(scaled / row_weight, group[rows], reorder = TRUE) / used_rows)[, 1L]
+      # The sums of deviations from one value keep equal values equal.
+      value <- scaled / row_weight
+      used <- group[rows]
+      first <- value[match(seq_along(total_rows), used)]
+      average <- first + rowsum(value - first[used], used, reorder = TRUE)[, 1L] / used_rows
       sequence <- average[group]
-      sequence[rows] <- sequence[rows] + (total_rows / used_rows)[group[rows]] * (scaled / row_weight - sequence[rows])
+      sequence[rows] <- sequence[rows] + (total_rows / used_rows)[used] * (value - sequence[rows])
       whole <- .ordinate_precision(sequence, chain, unique(chain))
       whole["ess"] <- min(whole["ess"], size)
       whole

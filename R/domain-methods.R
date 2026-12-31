@@ -17,6 +17,10 @@ diagnostics_density <- function(fit, ...) UseMethod("diagnostics_density")
 diagnostics_trace <- function(fit, ...) UseMethod("diagnostics_trace")
 diagnostics_autocorrelation <- function(fit, ...) UseMethod("diagnostics_autocorrelation")
 
+summary_R2.default <- function(object, ...) {
+  stop(errorCondition("Supply a fitted model of a package with a method for summary_R2().", class = "bt_error", call = NULL))
+}
+
 # Keep ordinary regression diagnostics available when this package is attached.
 dffits.default <- function(model, ...) stats::dffits(model, ...)
 covratio.default <- function(model, ...) stats::covratio(model, ...)
