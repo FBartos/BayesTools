@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Marginal likelihood over a union of model states
 
-Fits a mixture proposal for `bt_bridge()` or sums an entirely discrete model.
+Fits a mixture proposal for [`bt_bridge()`](bt_bridge.md) or sums an entirely discrete model.
 
 | | |
 | --- | --- |
 | Function | `.bridge_product_estimate()` in [R/bridge-product.R](../../R/bridge-product.R) |
-| Refers to | [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), [`.bridge_discrete_partition()`](dot-bridge_discrete_partition.md), [`.bridge_scores()`](dot-bridge_scores.md), [`.bridge_space()`](dot-bridge_space.md), [`.bridge_state_binding()`](dot-bridge_state_binding.md), [`bt::solve_bridge_core()`](bt__solve_bridge_core.md) |
-| Referred to by | [`.bridge_declared_states()`](dot-bridge_declared_states.md), [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), [`.bridge_discrete_partition()`](dot-bridge_discrete_partition.md) |
+| Refers to | [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), [`.bridge_discrete_partition()`](dot-bridge_discrete_partition.md), [`.bridge_scores()`](dot-bridge_scores.md), [`.bridge_space()`](dot-bridge_space.md), [`.bridge_state_binding()`](dot-bridge_state_binding.md), [`bt::solve_bridge_core()`](bt__solve_bridge_core.md), [`bt_bridge()`](bt_bridge.md) |
+| Referred to by | [`.bridge_declared_states()`](dot-bridge_declared_states.md), [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), [`.bridge_discrete_partition()`](dot-bridge_discrete_partition.md), [`bt_bridge()`](bt_bridge.md) |
 | Name also occurs in | `bt_bridge()` |
 
 ## Model and estimand of product-space evidence

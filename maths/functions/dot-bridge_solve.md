@@ -7,7 +7,7 @@ Passes held-out and proposal scores to [`solve_bridge_core()`](bt__solve_bridge_
 | --- | --- |
 | Function | `.bridge_solve()` in [R/bridge-root.R](../../R/bridge-root.R) |
 | Refers to | [`bt::solve_bridge_core()`](bt__solve_bridge_core.md) |
-| Referred to by | [`.bridge_scores()`](dot-bridge_scores.md), [`bt::solve_bridge_core()`](bt__solve_bridge_core.md), [`bt_bridge_error_measures()`](bt_bridge_error_measures.md) |
+| Referred to by | [`.bridge_estimate()`](dot-bridge_estimate.md), [`.bridge_scores()`](dot-bridge_scores.md), [`bt::solve_bridge_core()`](bt__solve_bridge_core.md), [`bt_bridge_error_measures()`](bt_bridge_error_measures.md) |
 | Name also occurs in | `.bridge_estimate()`, `.bridge_product_estimate()` |
 
 ## Model and estimand of relative evidence error

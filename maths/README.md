@@ -44,6 +44,15 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.bridge_forward()`](functions/dot-bridge_forward.md) | Unconstrained bridge coordinates |
 | [`.bridge_space()`](functions/dot-bridge_space.md) | Gaussian proposal from the training draws |
 
+## R/bridge.R
+
+| Name | Computes |
+| --- | --- |
+| [`.bridge_binding()`](functions/dot-bridge_binding.md) | Free coordinates of a fitted model |
+| [`bt_bridge()`](functions/bt_bridge.md) | Evidence of a declared model |
+| [`bt_bridge_draws()`](functions/bt_bridge_draws.md) | Evidence from external chains |
+| [`.bridge_estimate()`](functions/dot-bridge_estimate.md) | Bridge integral in unconstrained coordinates |
+
 ## R/budget.R
 
 | Name | Computes |
@@ -260,6 +269,17 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.model_space()`](functions/dot-model_space.md) | Gate inclusion and posterior model frequencies |
 
+## R/model.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_model()`](functions/bt_model.md) | Model with shared inclusion indicators |
+| [`.compile_model()`](functions/dot-compile_model.md) | Joint prior and observation program |
+| [`bt_fit()`](functions/bt_fit.md) | Posterior chains of a compiled model |
+| [`.bind_fit()`](functions/dot-bind_fit.md) | Inclusion and point masses of sampled rows |
+| [`bt_project()`](functions/bt_project.md) | Contrasts of common posterior rows |
+| [`bt_frozen()`](functions/bt_frozen.md) | Constant sampled coordinates |
+
 ## R/native-kernels.R
 
 | Name | Computes |
@@ -381,6 +401,17 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.coefficient_at_zero()`](functions/dot-coefficient_at_zero.md) | Central density of a budget coefficient |
 | [`bt_r2_probability()`](functions/bt_r2_probability.md) | Induced laws of a continuous or fixed budget |
 | [`bt_r2_average()`](functions/bt_r2_average.md) | Average conditional laws over paired share draws |
+
+## R/regression.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_contributions()`](functions/bt_contributions.md) | Location coefficients in predictor units |
+| [`bt_basis_inputs()`](functions/bt_basis_inputs.md) | Original units with slope multipliers |
+| [`bt_regression()`](functions/bt_regression.md) | Regression likelihood and prior coordinates |
+| [`bt_formula_at()`](functions/bt_formula_at.md) | Formula contribution at supplied settings |
+| [`bt_component_scales()`](functions/bt_component_scales.md) | Component standard deviations at predictor settings |
+| [`.auxiliary_statements()`](functions/dot-auxiliary_statements.md) | Centered sampling of a normal innovation |
 
 ## R/rows.R
 

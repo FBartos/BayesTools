@@ -6,7 +6,7 @@
 | | |
 | --- | --- |
 | Function | `.basis_invariant()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Refers to | none |
+| Refers to | [`bt_regression()`](bt_regression.md) |
 | Referred to by | none |
 | Name also occurs in | `.check_basis_invariance()` |
 
@@ -35,7 +35,7 @@ $`B\mapsto BQ`$. A lone binary factor may have a directional prior.
 
 Independent component choices per coordinate do not give a common scale.
 `bt_expand_priors()` checks scalar term assignments. Direct expansion in
-`bt_regression()` checks only laws with a declared contrast. Conditional
+[`bt_regression()`](bt_regression.md) checks only laws with a declared contrast. Conditional
 laws of variance budgets follow their own contrast rules.
 
 ## Decisions

@@ -7,7 +7,7 @@ Selects coordinates of a weighted law for [`bt_summary()`](bt_summary.md) or dis
 | --- | --- |
 | Function | `bt_samples()` in [R/samples.R](../../R/samples.R) |
 | Refers to | [`.draw_condition()`](dot-draw_condition.md), [`bt_summary()`](bt_summary.md) |
-| Referred to by | [`.draw_condition()`](dot-draw_condition.md), [`bt_draws()`](bt_draws.md) |
+| Referred to by | [`.draw_condition()`](dot-draw_condition.md), [`bt_draws()`](bt_draws.md), [`bt_project()`](bt_project.md) |
 | Name also occurs in | `.draw_matrix()`, `.structured_projection()`, `bt_bridge_draws()`, `bt_effect_draws()`, `bt_formula_at()`, `bt_join_samples()`, `bt_project()`, `bt_sample_info()`, `bt_sample_masks()`, `bt_structured_draws()`, `bt_summary()` |
 
 ## Model and estimand of a projected posterior

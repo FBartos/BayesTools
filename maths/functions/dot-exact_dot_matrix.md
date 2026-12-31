@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Projection of structural atoms
 
-Projects constant rows in `bt_project()` and prior locations in [`bt_linear_partition()`](bt_linear_partition.md).
+Projects constant rows in [`bt_project()`](bt_project.md) and prior locations in [`bt_linear_partition()`](bt_linear_partition.md).
 
 | | |
 | --- | --- |
 | Function | `.exact_dot_matrix()` in [R/linear-exact.R](../../R/linear-exact.R) |
-| Refers to | [`bt_linear_partition()`](bt_linear_partition.md) |
-| Referred to by | [`.structured_projection()`](dot-structured_projection.md) |
+| Refers to | [`bt_linear_partition()`](bt_linear_partition.md), [`bt_project()`](bt_project.md) |
+| Referred to by | [`.structured_projection()`](dot-structured_projection.md), [`bt_project()`](bt_project.md) |
 | Name also occurs in | `.exact_dot_vec()`, `.structured_projection()`, `bt_project()` |
 
 ## Model and estimand of point locations

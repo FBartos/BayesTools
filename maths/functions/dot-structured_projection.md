@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Point masses of ordered projections
 
-`bt_project()` calls this after selecting rows and folding aliases.
+[`bt_project()`](bt_project.md) calls this after selecting rows and folding aliases.
 
 | | |
 | --- | --- |
 | Function | `.structured_projection()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Refers to | [`.exact_dot_matrix()`](dot-exact_dot_matrix.md), [`bt_ordered_contrast()`](bt_ordered_contrast.md) |
-| Referred to by | [`bt_ordered_contrast()`](bt_ordered_contrast.md) |
+| Refers to | [`.exact_dot_matrix()`](dot-exact_dot_matrix.md), [`bt_ordered_contrast()`](bt_ordered_contrast.md), [`bt_project()`](bt_project.md) |
+| Referred to by | [`bt_ordered_contrast()`](bt_ordered_contrast.md), [`bt_project()`](bt_project.md) |
 | Name also occurs in | `bt_project()` |
 
 ## Model and estimand of ordered projection atoms

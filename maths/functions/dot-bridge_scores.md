@@ -7,7 +7,7 @@ Scores both held-out draws and proposals for [`.bridge_solve()`](dot-bridge_solv
 | --- | --- |
 | Function | `.bridge_scores()` in [R/bridge-score.R](../../R/bridge-score.R) |
 | Refers to | [`.bridge_solve()`](dot-bridge_solve.md), [`.bridge_space()`](dot-bridge_space.md) |
-| Referred to by | [`.bridge_forward()`](dot-bridge_forward.md), [`.bridge_log_target()`](dot-bridge_log_target.md), [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
+| Referred to by | [`.bridge_estimate()`](dot-bridge_estimate.md), [`.bridge_forward()`](dot-bridge_forward.md), [`.bridge_log_target()`](dot-bridge_log_target.md), [`.bridge_product_estimate()`](dot-bridge_product_estimate.md) |
 | Name also occurs in | `.bridge_estimate()`, `.bridge_product_estimate()` |
 
 ## Model and estimand of the bridge score

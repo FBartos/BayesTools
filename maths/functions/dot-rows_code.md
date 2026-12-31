@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Joint density and replay of a row model
 
-`bt_regression()` uses these statements for fitting and likelihood replay.
+[`bt_regression()`](bt_regression.md) uses these statements for fitting and likelihood replay.
 
 | | |
 | --- | --- |
 | Function | `.rows_code()` in [R/rows.R](../../R/rows.R) |
-| Refers to | [`.threshold_orders()`](dot-threshold_orders.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt_row_loglik()`](bt_row_loglik.md), [`bt_rows()`](bt_rows.md) |
-| Referred to by | [`.threshold_orders()`](dot-threshold_orders.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md) |
+| Refers to | [`.threshold_orders()`](dot-threshold_orders.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt_regression()`](bt_regression.md), [`bt_row_loglik()`](bt_row_loglik.md), [`bt_rows()`](bt_rows.md) |
+| Referred to by | [`.threshold_orders()`](dot-threshold_orders.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt_regression()`](bt_regression.md) |
 | Name also occurs in | `bt_regression()` |
 
 ## Model and estimand of the row model given the effects

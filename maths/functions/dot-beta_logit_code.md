@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Beta density on the logit scale
 
-Provides a primitive for `bt_model()` when an untruncated Beta shape
+Provides a primitive for [`bt_model()`](bt_model.md) when an untruncated Beta shape
 is below one half.
 
 | | |
 | --- | --- |
 | Function | `.beta_logit_code()` in [R/laws.R](../../R/laws.R) |
-| Refers to | none |
-| Referred to by | [`bt_law_jags()`](bt_law_jags.md) |
+| Refers to | [`bt_model()`](bt_model.md) |
+| Referred to by | [`.compile_model()`](dot-compile_model.md), [`bt_law_jags()`](bt_law_jags.md) |
 | Name also occurs in | `.compile_model()`, `.structured_plan()` |
 
 ## Model and estimand of the sampled log odds

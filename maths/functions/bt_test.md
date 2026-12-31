@@ -6,7 +6,7 @@ Compares the contrast prior with the corresponding fitted draws.
 | | |
 | --- | --- |
 | Function | `bt_test()` in [R/linear.R](../../R/linear.R) |
-| Refers to | [`bt_density_ratio()`](bt_density_ratio.md), [`bt_draws_log_density()`](bt_draws_log_density.md), [`bt_linear_law()`](bt_linear_law.md) |
+| Refers to | [`bt_density_ratio()`](bt_density_ratio.md), [`bt_draws_log_density()`](bt_draws_log_density.md), [`bt_linear_law()`](bt_linear_law.md), [`bt_project()`](bt_project.md) |
 | Referred to by | [`bt_draws_log_density()`](bt_draws_log_density.md), [`bt_linear_law()`](bt_linear_law.md) |
 | Name also occurs in | none |
 
@@ -21,7 +21,7 @@ its complement. Return the log marginal likelihood ratio for the alternative.
 
 ## Derivation
 
-**Step 1.** Obtain the mixture from [`bt_linear_law()`](bt_linear_law.md) and paired values `x` from `bt_project()`.
+**Step 1.** Obtain the mixture from [`bt_linear_law()`](bt_linear_law.md) and paired values `x` from [`bt_project()`](bt_project.md).
 
 **Step 2.** At equality, Bayes' rule as in [`bt_density_ratio()`](bt_density_ratio.md) gives
 

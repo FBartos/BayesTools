@@ -7,8 +7,8 @@ The default JAGS likelihood uses [`Likelihood::evaluate()`](Likelihood__evaluate
 | | |
 | --- | --- |
 | Function | `.bridge_log_target()` in [R/bridge-score.R](../../R/bridge-score.R) |
-| Refers to | [`.bridge_scores()`](dot-bridge_scores.md), [`Likelihood::evaluate()`](Likelihood__evaluate.md) |
-| Referred to by | [`.bridge_state_binding()`](dot-bridge_state_binding.md), [`.structured_bridge()`](dot-structured_bridge.md), [`Likelihood::evaluate()`](Likelihood__evaluate.md) |
+| Refers to | [`.bridge_scores()`](dot-bridge_scores.md), [`Likelihood::evaluate()`](Likelihood__evaluate.md), [`bt_bridge_draws()`](bt_bridge_draws.md) |
+| Referred to by | [`.bridge_binding()`](dot-bridge_binding.md), [`.bridge_estimate()`](dot-bridge_estimate.md), [`.bridge_state_binding()`](dot-bridge_state_binding.md), [`.structured_bridge()`](dot-structured_bridge.md), [`Likelihood::evaluate()`](Likelihood__evaluate.md) |
 | Name also occurs in | `.bridge_integrand()`, `.bridge_score_piece()` |
 
 ## Model and estimand of the unnormalized posterior
@@ -21,7 +21,7 @@ f(x)=p(y\mid h(x))\prod_j\pi_j(x_j),\qquad Z=\int f(x)\,dx.
 ```
 
 For a product model this is conditional on the discrete state. For
-`bt_bridge_draws()` the callback supplies the entire joint density in
+[`bt_bridge_draws()`](bt_bridge_draws.md) the callback supplies the entire joint density in
 the given coordinates, including prior and any earlier Jacobian.
 
 ## Derivation

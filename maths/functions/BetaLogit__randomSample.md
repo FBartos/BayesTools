@@ -1,12 +1,12 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Draw on the logit scale of a beta law
 
-Supplies `dbtbetalogit` draws for beta priors in `bt_regression()`.
+Supplies `dbtbetalogit` draws for beta priors in [`bt_regression()`](bt_regression.md).
 
 | | |
 | --- | --- |
 | Function | `BetaLogit::randomSample()` in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
-| Refers to | none |
+| Refers to | [`bt_regression()`](bt_regression.md) |
 | Referred to by | none |
 | Name also occurs in | `src/gaussian-nodes.cpp`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_nodes.h`, `src/samplers.cpp` |
 

@@ -1,12 +1,12 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Initial values of stochastic prior nodes
 
-Translates physical starts for `bt_fit()`.
+Translates physical starts for [`bt_fit()`](bt_fit.md).
 
 | | |
 | --- | --- |
 | Function | `bt_initial()` in [R/laws.R](../../R/laws.R) |
-| Refers to | [`bt_law_jags()`](bt_law_jags.md) |
+| Refers to | [`bt_fit()`](bt_fit.md), [`bt_law_jags()`](bt_law_jags.md) |
 | Referred to by | none |
 | Name also occurs in | none |
 

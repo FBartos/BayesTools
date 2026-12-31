@@ -7,7 +7,7 @@ Fits the map between standard normal draws and the coordinates of [`.bridge_forw
 | --- | --- |
 | Function | `.bridge_space()` in [R/bridge-space.R](../../R/bridge-space.R) |
 | Refers to | [`.bridge_forward()`](dot-bridge_forward.md) |
-| Referred to by | [`.bridge_forward()`](dot-bridge_forward.md), [`.bridge_product_estimate()`](dot-bridge_product_estimate.md), [`.bridge_scores()`](dot-bridge_scores.md) |
+| Referred to by | [`.bridge_estimate()`](dot-bridge_estimate.md), [`.bridge_forward()`](dot-bridge_forward.md), [`.bridge_product_estimate()`](dot-bridge_product_estimate.md), [`.bridge_scores()`](dot-bridge_scores.md) |
 | Name also occurs in | `.bridge_estimate()`, `.bridge_product_estimate()` |
 
 ## Model and estimand of the Gaussian reference

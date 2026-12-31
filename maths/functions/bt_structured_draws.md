@@ -6,7 +6,7 @@ Extracts aligned rows for one location or scale term.
 | | |
 | --- | --- |
 | Function | `bt_structured_draws()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Refers to | none |
+| Refers to | [`bt_project()`](bt_project.md) |
 | Referred to by | none |
 | Name also occurs in | none |
 
@@ -28,7 +28,7 @@ W_{(\ell,q),j}=\prod_{a\in F} C_a[\ell_a,r_{ja}]\prod_{a\in M}1[q_a=r_{ja}],\qqu
 ```
 
 `axes` lists factors $`F`$ and `wide` lists numeric axes $`M`$.
-`bt_project()` evaluates the contrast. Splitting a joined term label can
+[`bt_project()`](bt_project.md) evaluates the contrast. Splitting a joined term label can
 miss a prefixed factor and return increments instead of level effects.
 
 **Step 2.** Read the stored totals and random shares, repeating fixed shares for each row.

@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Normalized Gaussian log likelihood
 
-Evaluates the same density as the `dbtreduced` factor in `bt_regression()`.
+Evaluates the same density as the `dbtreduced` factor in [`bt_regression()`](bt_regression.md).
 
 | | |
 | --- | --- |
 | Function | `bt_gaussian_loglik()` in [R/gaussian.R](../../R/gaussian.R) |
-| Refers to | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian()`](bt_gaussian.md) |
-| Referred to by | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md) |
+| Refers to | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_regression()`](bt_regression.md) |
+| Referred to by | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_regression()`](bt_regression.md) |
 | Name also occurs in | `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h` |
 
 ## Model and estimand of the marginal Gaussian density

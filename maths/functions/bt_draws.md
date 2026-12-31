@@ -7,7 +7,7 @@ Builds one source for [`bt_ensemble()`](bt_ensemble.md) or [`bt_samples()`](bt_s
 | --- | --- |
 | Function | `bt_draws()` in [R/samples.R](../../R/samples.R) |
 | Refers to | [`bt_ensemble()`](bt_ensemble.md), [`bt_samples()`](bt_samples.md) |
-| Referred to by | [`bt_ensemble()`](bt_ensemble.md) |
+| Referred to by | [`.bind_fit()`](dot-bind_fit.md), [`bt_ensemble()`](bt_ensemble.md) |
 | Name also occurs in | `.bind_fit()`, `.draw_matrix()`, `as.matrix.bt_draws()`, `bt_bridge_draws()`, `bt_ensemble()`, `bt_sample_info()`, `bt_samples()`, `bt_structured_rng()` |
 
 ## Model and estimand of row probabilities

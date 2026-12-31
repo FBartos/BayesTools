@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Independent prior coordinates for a structured bridge
 
-`bt_bridge()` and its model-specific branches integrate in the coordinates
+[`bt_bridge()`](bt_bridge.md) and its model-specific branches integrate in the coordinates
 of the prior generators. `.bridge_coefficients()` reverses the map.
 
 | | |
 | --- | --- |
 | Function | `.structured_bridge()` in [R/structured-bridge.R](../../R/structured-bridge.R) |
-| Refers to | [`.bridge_log_target()`](dot-bridge_log_target.md), [`prior_g()`](prior_g.md), [`prior_ordered()`](prior_ordered.md), [`prior_regularized()`](prior_regularized.md) |
-| Referred to by | [`bt_structured_rng()`](bt_structured_rng.md), [`prior_regularized()`](prior_regularized.md) |
+| Refers to | [`.bridge_log_target()`](dot-bridge_log_target.md), [`bt_bridge()`](bt_bridge.md), [`prior_g()`](prior_g.md), [`prior_ordered()`](prior_ordered.md), [`prior_regularized()`](prior_regularized.md) |
+| Referred to by | [`.bridge_binding()`](dot-bridge_binding.md), [`bt_structured_rng()`](bt_structured_rng.md), [`prior_regularized()`](prior_regularized.md) |
 | Name also occurs in | `.bridge_binding()`, `.bridge_state_binding()` |
 
 ## Model and estimand of the structured evidence

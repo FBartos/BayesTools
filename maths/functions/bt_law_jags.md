@@ -7,7 +7,7 @@ Builds a direct or latent prior statement for the model compiler.
 | --- | --- |
 | Function | `bt_law_jags()` in [R/laws.R](../../R/laws.R) |
 | Refers to | [`.beta_logit_code()`](dot-beta_logit_code.md), [`.correlation_law()`](dot-correlation_law.md), [`.moment_density()`](dot-moment_density.md), [`bt_log_density()`](bt_log_density.md), [`prior()`](prior.md), [`prior_jeffreys()`](prior_jeffreys.md) |
-| Referred to by | [`.moment_density()`](dot-moment_density.md), [`bt_initial()`](bt_initial.md), [`bt_mixture()`](bt_mixture.md), [`prior()`](prior.md) |
+| Referred to by | [`.auxiliary_statements()`](dot-auxiliary_statements.md), [`.compile_model()`](dot-compile_model.md), [`.moment_density()`](dot-moment_density.md), [`bt_initial()`](bt_initial.md), [`bt_mixture()`](bt_mixture.md), [`prior()`](prior.md) |
 | Name also occurs in | `.auxiliary_statements()`, `.compile_model()`, `.mixture_code()`, `.structured_plan()` |
 
 ## Model and estimand of the law of a reported node

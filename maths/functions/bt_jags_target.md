@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Observed log likelihood at physical parameters
 
-Builds a reusable score for `bt_bridge()`. The internal
+Builds a reusable score for [`bt_bridge()`](bt_bridge.md). The internal
 `.jags_physical_target()` uses the observation graph of a product-space model.
 
 | | |
 | --- | --- |
 | Function | `bt_jags_target()` in [R/jags-target.R](../../R/jags-target.R) |
-| Refers to | none |
+| Refers to | [`bt_bridge()`](bt_bridge.md) |
 | Referred to by | [`Likelihood::evaluate()`](Likelihood__evaluate.md) |
 | Name also occurs in | `bt_bridge()`, `src/jags-target.cpp` |
 
