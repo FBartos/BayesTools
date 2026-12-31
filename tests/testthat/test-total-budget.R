@@ -470,6 +470,7 @@ test_that("a contrast of the effect and 13 optional terms has a support and an e
 test_that("states stay apart in a model of many terms", {
   set.seed(1)
   data <- as.data.frame(matrix(stats::rnorm(6000), 100, 60))
+  names(data)[59:60] <- c("collapse", "recycle0")
   design <- bt_design(stats::reformulate(names(data)), data)
   budget <- bt_total_budget(design, prior_R2(), prior("uniform", list(0, 1)), total_inclusion = .5)
   model <- bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), list(intercept = prior("normal", list(0, 1), prior_weights = .5)),
