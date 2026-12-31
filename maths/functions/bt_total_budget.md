@@ -7,7 +7,7 @@ uses the result in place of separate priors of coefficients and residual SD.
 | | |
 | --- | --- |
 | Function | `bt_total_budget()` in [R/total-budget.R](../../R/total-budget.R) |
-| Refers to | [`.r2_basis()`](dot-r2_basis.md), [`bt_design()`](bt_design.md), [`bt_program()`](bt_program.md), [`bt_regression()`](bt_regression.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md), [`prior_R2()`](prior_R2.md) |
+| Refers to | [`.r2_basis()`](dot-r2_basis.md), [`bt_design()`](bt_design.md), [`bt_explained_variance()`](bt_explained_variance.md), [`bt_program()`](bt_program.md), [`bt_regression()`](bt_regression.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md), [`prior_R2()`](prior_R2.md) |
 | Referred to by | [`.budget_factor()`](dot-budget_factor.md), [`.budget_range()`](dot-budget_range.md), [`.budget_share_density()`](dot-budget_share_density.md), [`.linear_states()`](dot-linear_states.md), [`.r2_basis()`](dot-r2_basis.md), [`.realized_share_density()`](dot-realized_share_density.md), [`.simulate_budget_contrast()`](dot-simulate_budget_contrast.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_model_inclusion()`](bt_model_inclusion.md), [`bt_prior_draws()`](bt_prior_draws.md), [`bt_tail_index()`](bt_tail_index.md), [`bt_total_budget_density()`](bt_total_budget_density.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md), [`bt_total_budget_line()`](bt_total_budget_line.md), [`bt_total_budget_part()`](bt_total_budget_part.md), [`bt_total_budget_plan()`](bt_total_budget_plan.md), [`bt_total_budget_polar()`](bt_total_budget_polar.md), [`bt_total_budget_share()`](bt_total_budget_share.md) |
 | Name also occurs in | `bt_model_inclusion()`, `bt_regression()`, `bt_total_budget_density()`, `bt_total_budget_draws()`, `bt_total_budget_line()`, `bt_total_budget_part()`, `bt_total_budget_share()` |
 
@@ -30,7 +30,7 @@ V_j=T^2R\,g_j\phi_j,\qquad \beta_j=\sqrt{V_j}\,M_j^{-1/2}u_j,\qquad \tau^2=T^2-\
 Under redistribution $`g_j\phi_j/\sum_lg_l\phi_l`$ replaces $`g_j\phi_j`$
 if a term is open. So $`\beta_j^\top M_j\beta_j=V_j`$ exactly, and
 $`\tau`$ is the residual SD. With unequal numbers of rows per level, the variance
-of such a term over the rows, as in [bt_explained_variance()], differs from $`V_j`$.
+of such a term over the rows, as in [`bt_explained_variance()`](bt_explained_variance.md), differs from $`V_j`$.
 The sum of $`V_j`$ leaves out the covariances
 between the terms. With a unit variance $`c(\psi)`$ of other parameters
 $`\psi`$ the residual variance is $`c(\psi)\tau^2=T^2-\sum_jV_j`$.

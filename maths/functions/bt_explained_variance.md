@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `bt_explained_variance()` in [R/r2-budget.R](../../R/r2-budget.R) |
 | Refers to | [`bt_design()`](bt_design.md) |
-| Referred to by | [`bt_total_budget_draws()`](bt_total_budget_draws.md) |
+| Referred to by | [`bt_total_budget()`](bt_total_budget.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of the explained variance
