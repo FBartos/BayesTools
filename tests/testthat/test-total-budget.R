@@ -466,3 +466,28 @@ test_that("a contrast of the effect and 13 optional terms has a support and an e
   expect_equal(atom, .5 * some / (.5 + .5 * some))
   expect_error(bt_linear_law(model, weights), class = "BayesTools_linear_target_unavailable")
 })
+
+test_that("states stay apart in a model of many terms", {
+  set.seed(1)
+  data <- as.data.frame(matrix(stats::rnorm(6000), 100, 60))
+  design <- bt_design(stats::reformulate(names(data)), data)
+  budget <- bt_total_budget(design, prior_R2(), prior("uniform", list(0, 1)), total_inclusion = .5)
+  model <- bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), list(intercept = prior("normal", list(0, 1), prior_weights = .5)),
+                         list(intercept = prior("point", list(0), prior_weights = .5)), budget = budget)
+  weights <- stats::setNames(rep(1, 61), design$ids)
+  for (w in list(weights, rev(weights))) {
+    expect_equal(bt_continuous_support(model, w, TRUE, names(data)), c(-Inf, Inf))
+    # The total and the intercept are independent
+    expect_equal(sort(.linear_states(model, w, FALSE)$probability), rep(.25, 4))
+    expect_equal(bt_linear_probability(model, w, 0, FALSE)$atom, .25, tolerance = .05)
+  }
+  # Draws of different states keep their own densities
+  terms <- stats::setNames(rep(c(.5, 1), c(2, 58)), names(data))
+  budget <- bt_total_budget(design, prior_R2(), prior("uniform", list(0, 1)), terms)
+  draws <- matrix(.01, 2, 61, dimnames = list(NULL, budget$ids))
+  open <- matrix(TRUE, 2, 61, dimnames = list(NULL, c(names(terms), budget$id)))
+  open[2, "V1"] <- FALSE
+  alone <- c(bt_total_budget_density(budget, draws[1, , drop = FALSE]), bt_total_budget_density(budget, draws[2, , drop = FALSE], names(terms)[-1]))
+  expect_equal(bt_total_budget_density(budget, draws, open), alone)
+  expect_false(isTRUE(all.equal(alone[1], alone[2])))
+})

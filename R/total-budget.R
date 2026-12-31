@@ -426,7 +426,7 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   .check_open(budget, draws, open)
   if (is.matrix(open)) {
     out <- numeric(nrow(draws))
-    key <- drop(open %*% 2^(seq_len(ncol(open)) - 1))
+    key <- do.call(paste0, as.data.frame(open + 0L))
     for (state in unique(key)) {
       rows <- which(key == state)
       now <- colnames(open)[open[rows[1L], ]]

@@ -54,8 +54,8 @@
   open <- open[keep, , drop = FALSE]
   probability <- probability[keep] / sum(probability[keep])
   if (!is.null(budget) && budget$id %in% gated) {
-    # All states with a closed total are alike.
-    key <- drop(open %*% 2^(seq_len(ncol(open)) - 1))
+    # All states with a closed total are alike. The gated terms identify a state.
+    key <- drop(open[, gated, drop = FALSE] %*% 2^(seq_along(gated) - 1))
     first <- !duplicated(key)
     probability <- as.vector(rowsum(probability, match(key, key[first])))
     open <- open[first, , drop = FALSE]
