@@ -91,11 +91,11 @@ test_that("a factor of several columns takes them from observed rows", {
   expect_identical(names(grid), design$inputs)
   X <- bt_design_at(design, bt_grid(design, paste0(term, ":g")))
   expect_identical(nrow(unique(X)), 6L)
-  # The data have three of the nine combinations of these factors.
-  shared <- bt_design(~ cut(age - onset, c(0, 5, 10, 50)):factor(age), d)
-  expect_error(bt_grid(shared, shared$terms[2L]), "share a column", class = "BayesTools_design_input")
-  numeric <- bt_design(~ cut(age - onset, c(0, 5, 10, 50)):age, d)
-  expect_error(bt_grid(numeric, numeric$terms[2L]), "shares a column", class = "BayesTools_design_input")
+  # No onset of the data gives age 32 the other levels of the first factor.
+  for (formula in list(~ cut(age - onset, c(0, 5, 10, 50)):factor(age), ~ cut(age - onset, c(0, 5, 10, 50)):age)) {
+    shared <- bt_design(formula, d)
+    expect_error(bt_grid(shared, shared$terms[2L]), "every combination", class = "BayesTools_design_input")
+  }
 })
 
 test_that("factors that share columns take every combination of their levels from the data", {
@@ -110,6 +110,19 @@ test_that("factors that share columns take every combination of their levels fro
   expect_identical(nrow(unique(bt_grid(linked, "cut(age - onset, c(0, 5, 15)):cut(z - u, c(-5, 0, 5))"))), 4L)
   restored <- unserialize(serialize(design, NULL))
   expect_identical(bt_grid(restored, "cut(age - onset, c(0, 5, 15)):factor(age)"), grid)
+
+  # Values that were not observed together complete the combinations.
+  d <- data.frame(x = c(1, 1, 2, 3, 3, 1), z = c(0, 2, 5, 4, 2, 5))
+  design <- bt_design(~ factor(x > z) * factor(x), d, scale = FALSE)
+  grid <- bt_grid(design, "factor(x > z):factor(x)")
+  expect_equal(grid$x, c(1, 1, 2, 2, 3, 3))
+  expect_identical(grid$x > grid$z, rep(c(FALSE, TRUE), 3))
+  # A numeric predictor keeps its own settings of the shared column.
+  design <- bt_design(~ x * factor(x > z), d, scale = FALSE)
+  grid <- bt_grid(design, "x:factor(x > z)")
+  expect_identical(nrow(grid), length(unique(grid$x)) * length(unique(grid$z)))
+  expect_setequal(grid$x > grid$z, c(FALSE, TRUE))
+  expect_false(anyNA(bt_design_at(design, grid)))
 })
 
 test_that("levels at new rows use the quantities of the training data", {
