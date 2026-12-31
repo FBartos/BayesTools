@@ -30,8 +30,12 @@ test_that("group labels do not depend on the display options and tables can be e
   labels <- c(1e-5, 1.5, 1e5, 1e15, NA)
   text <- c("1e-05", "1.5", "100000", "1000000000000000", NA)
   expect_identical(bt_group_text(labels), text)
-  withr::with_options(list(scipen = 999, digits = 3), expect_identical(bt_group_text(labels), text))
-  suppressWarnings(withr::with_options(list(OutDec = ","), expect_identical(bt_group_text(labels), text)))
+  for (option in list(list(scipen = 999, digits = 3), list(OutDec = ","))) {
+    old <- options(option)
+    changed <- suppressWarnings(bt_group_text(labels))
+    options(old)
+    expect_identical(changed, text)
+  }
   expect_identical(bt_group_text(factor(c("b", NA))), c("b", NA))
   # long IDs, which read.csv() returns as doubles
   id <- 1234567890123450 + 1:3
