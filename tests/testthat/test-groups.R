@@ -39,6 +39,9 @@ test_that("group labels do not depend on the display options and tables can be e
   expect_identical(bt_match_groups(data.frame(id = rev(id)), "id", bt_group_key(data.frame(id), "id")), 3:1)
   # dates are the text of their factor
   expect_identical(bt_group_text(as.Date(c("2024-01-14", NA))), c("2024-01-14", NA))
+  # setdiff() of numeric labels can be empty
+  expect_identical(bt_group_text(numeric()), character())
+  expect_identical(bt_match_groups(data.frame(id = 2:1), "id", bt_group_key(data.frame(id = c(1, 2)), "id"), new_groups = numeric()), 2:1)
   empty <- data.frame(study = character())
   expect_identical(bt_group_key(empty, "study"), character())
   expect_identical(bt_match_groups(empty, "study", "1:A"), integer())

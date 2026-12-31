@@ -55,7 +55,10 @@ bt_group_text <- function(x) {
   if (inherits(x, "difftime")) x <- as.numeric(x, units = "secs")
   if (inherits(x, "POSIXct")) x <- as.numeric(x)
   # The options scipen and OutDec change as.character().
-  text <- if (is.double(x) && !is.object(x)) sprintf(ifelse(is.finite(x) & x == trunc(x) & abs(x) < 2^53, "%.0f", "%.15g"), x) else as.character(x)
+  text <- if (is.double(x) && !is.object(x)) {
+    whole <- is.finite(x) & x == trunc(x) & abs(x) < 2^53
+    sprintf(c("%.15g", "%.0f")[1L + whole], x)
+  } else as.character(x)
   text[is.na(x)] <- NA_character_
   power <- grep("^-?[0-9]+([.][0-9]+)?e[+-][0-9]+$", text)
   number <- as.numeric(text[power])
