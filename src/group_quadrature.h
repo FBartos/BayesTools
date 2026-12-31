@@ -6,8 +6,8 @@
 // Log likelihood of the rows of one group with its normal effects integrated
 // out. The effects move the linear predictor of the rows by F z with standard
 // normal z. Center the Gauss-Hermite product rule at the last accepted iterate
-// from zero. Student rows that this center does not explain start further
-// searches, as do the centers that these find, and the integrand is divided between the centers that they find.
+// from zero. In Student models, every row starts further searches from each
+// center found so far. The integrand is divided between all centers.
 namespace bt {
 namespace reduced {
 
