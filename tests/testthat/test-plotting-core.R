@@ -731,3 +731,24 @@ test_that("P3 boundary-pole guides appear strictly for visible one-sided support
   on.exit(grDevices::dev.off(), add = TRUE)
   expect_no_error(bt_draw_plot(r_b05, plot_type = "base"))
 })
+
+test_that("the line of the x-axis leaves out a declared gap", {
+  panel <- function(gap) bt_plot_spec("distribution",
+    list(list(type = "spike", role = "prior", group = "g", data = data.frame(x = c(5, 46), mass = c(.6, .4)))),
+    axes = list(x = list(limits = c(0, 46), gap = gap, fixed_ticks = c(0, 20, 40, 46), fixed_labels = c(0, 20, 40, "Inf"))),
+    metadata = list(fixed_x_ticks = TRUE))
+  parts <- function(...) .bt_axis_parts(bt_resolve_layout(...)$axes$x)
+  alone <- parts(panel(c(40, 46)))
+  expect_equal(alone[1L, ], c(0, 40))
+  expect_true(alone[2L, 1L] > 40 && alone[2L, 1L] < 46 && alone[2L, 2L] > 46)
+  expect_equal(parts(panel(c(20, 40))), rbind(c(0, 20), c(40, 46)))
+  expect_null(parts(panel(NULL)))
+  # A window that ends before the gap has an ordinary axis.
+  expect_null(parts(panel(c(40, 46)), xlim = c(0, 30)))
+  expect_equal(parts(combine_plots(panel(c(40, 46)), panel(c(40, 46)), labels = c("a", "b"))), alone)
+  drawn <- ggplot2::ggplot_build(bt_draw_plot(panel(c(40, 46)), "ggplot"))$data
+  expect_true(any(vapply(drawn, function(d) identical(as.numeric(d$xend), as.numeric(alone[, 2L])), logical(1))))
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_no_error(bt_draw_plot(panel(c(40, 46)), "base"))
+})

@@ -66,6 +66,7 @@ bt_palette <- function(n, kind = c("categorical", "continuous", "model")) {
     labels       = if (!is.null(axis$labels)) axis$labels else NULL,
     fixed_ticks  = if (!is.null(axis$fixed_ticks)) as.numeric(axis$fixed_ticks) else NULL,
     fixed_labels = if (!is.null(axis$fixed_labels)) axis$fixed_labels else NULL,
+    gap         = if (!is.null(axis$gap)) as.numeric(axis$gap) else NULL,
     scale       = if (!is.null(axis$scale)) as.character(axis$scale)[1L] else "linear",
     transform   = if (!is.null(axis$transform)) as.character(axis$transform)[1L] else "identity",
     reverse     = isTRUE(axis$reverse),
@@ -1136,7 +1137,7 @@ combine_plots <- function(..., x_range = "union", y_cap = "auto",
     fl <- if (!is.null(specs[[1L]]$axes$x$fixed_labels)) specs[[1L]]$axes$x$fixed_labels else specs[[1L]]$axes$x$labels
     list(title = shared_x_title, support = specs[[1L]]$axes$x$support,
          ticks = ft, labels = fl, fixed_ticks = ft, fixed_labels = fl,
-         limits = range(ft), explicit = TRUE)
+         gap = specs[[1L]]$axes$x$gap, limits = range(ft), explicit = TRUE)
   } else {
     list(title = shared_x_title, support = merged_x_sup)
   }
