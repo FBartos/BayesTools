@@ -27,7 +27,9 @@ product of the settings.
    and TRUE. Keep unused factor levels only if all their calls accept them
    with the remaining inputs set to the first training row. A categorical
    call on several inputs takes them together from one observed row per
-   level, because other combinations may give no fitted level.
+   level, because other combinations may give no fitted level. Categorical
+   predictors that share an input with it take one observed row for each
+   combination of their levels. The grid is refused if one is not observed.
 3. `expand.grid()` crosses `settings` once per input, including a shared
    source only once. An intercept-only formula gives one empty row.
 

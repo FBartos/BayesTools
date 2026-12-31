@@ -5,6 +5,7 @@
 \alias{bt_design}
 \alias{design}
 \alias{bt_design_at}
+\alias{bt_design_levels}
 \alias{bt_grid}
 \alias{bt_basis}
 \alias{bt_original_design}
@@ -31,6 +32,8 @@ bt_design(
 )
 
 bt_design_at(design, newdata, average = character())
+
+bt_design_levels(design, newdata)
 
 bt_grid(design, term)
 
@@ -145,13 +148,18 @@ basis for each categorical axis of each term. R-coded designs retain
 \code{raw_column_names} and the promoted indicator axes in \code{promoted}.
 
 \code{bt_design_at()} returns a numeric matrix in the same column order.
+\code{bt_design_levels()} returns a data frame with the levels of the categorical
+predictors at each row of \code{newdata}, including those that are calls. A value
+without a level in the training data is missing.
 \code{bt_grid()} returns a predictor data frame varying the selected
 factors over their levels and selected continuous predictors over their
 training mean and one standard deviation either side. Other predictors
 take their first level or training mean. It varies the data columns of a
 predictor that is a call, within the range of the training data.
 For categorical calls on numeric inputs it uses observed examples of
-the resulting levels, for several inputs from the same row. A numeric grid requires distinct
+the resulting levels, for several inputs from the same row. Factors that
+share a column with such a call take it from the same row as well, and the
+data need each combination of their levels. A numeric grid requires distinct
 finite settings.
 
 \code{bt_formula_axes()} returns a list with one element per predictor of
@@ -281,5 +289,7 @@ bt_design_at(design, bt_grid(design, "g"))
 raw <- bt_design(~ x * g, d, scale = FALSE)
 curve <- bt_design(~ poly(x, 2) + log(x), d)
 bt_design_at(curve, data.frame(x = 4))
+groups <- bt_design(~ cut(x, c(0, 4, 8)), d)
+bt_design_levels(groups, data.frame(x = c(2, 6, 10)))
 all.equal(raw$matrix \%*\% bt_basis(design), design$matrix)
 }

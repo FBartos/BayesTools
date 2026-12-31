@@ -253,9 +253,9 @@
 }
 
 # Coordinates of one transformed predictor: a numeric vector or matrix, or a
-# categorical vector
+# categorical vector. With 'unknown', a value without a fitted level is missing.
 # See `.transform_bind()` for evaluation with training quantities held fixed.
-.transform_values <- function(transform, data) {
+.transform_values <- function(transform, data, unknown = FALSE) {
   columns <- .transform_restore(transform, data)
   label <- transform$label
   n <- nrow(data)
@@ -270,7 +270,7 @@
     if (bad) .transform_stop(label, "It has no finite value in ", bad, " of ", n, " rows.")
   } else {
     if (!.design_categorical(value) || length(value) != n) .transform_stop(label, "It needs one value per row.")
-    if (anyNA(value)) .design_stop(paste("Missing or unknown factor level for", label), "BayesTools_design_level")
+    if (!unknown && anyNA(value)) .design_stop(paste("Missing or unknown factor level for", label), "BayesTools_design_level")
   }
   value
 }

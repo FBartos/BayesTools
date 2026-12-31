@@ -91,9 +91,40 @@ test_that("a factor of several columns takes them from observed rows", {
   expect_identical(names(grid), design$inputs)
   X <- bt_design_at(design, bt_grid(design, paste0(term, ":g")))
   expect_identical(nrow(unique(X)), 6L)
-  # No combination of the columns would vary both factors.
+  # The data have three of the nine combinations of these factors.
   shared <- bt_design(~ cut(age - onset, c(0, 5, 10, 50)):factor(age), d)
   expect_error(bt_grid(shared, shared$terms[2L]), "share a column", class = "BayesTools_design_input")
+  numeric <- bt_design(~ cut(age - onset, c(0, 5, 10, 50)):age, d)
+  expect_error(bt_grid(numeric, numeric$terms[2L]), "shares a column", class = "BayesTools_design_input")
+})
+
+test_that("factors that share columns take every combination of their levels from the data", {
+  d <- expand.grid(age = c(44, 42), onset = c(32, 40), g = c("a", "b"), z = c(1, 5), u = c(0, 3))
+  design <- bt_design(~ cut(age - onset, c(0, 5, 15)) * factor(age) * g, d)
+  grid <- bt_grid(design, "cut(age - onset, c(0, 5, 15)):factor(age)")
+  expect_equal(grid[c("age", "onset")], data.frame(age = c(42, 42, 44, 44), onset = c(40, 32, 40, 32)))
+  X <- bt_design_at(design, bt_grid(design, "cut(age - onset, c(0, 5, 15)):factor(age):g"))
+  expect_identical(c(nrow(unique(X)), qr(X)$rank), c(8L, 8L))
+  # Factors that share no column are crossed, also if a third one connects them.
+  linked <- bt_design(~ cut(age - onset, c(0, 5, 15)):cut(z - u, c(-5, 0, 5)) + factor(onset + z), d)
+  expect_identical(nrow(unique(bt_grid(linked, "cut(age - onset, c(0, 5, 15)):cut(z - u, c(-5, 0, 5))"))), 4L)
+  restored <- unserialize(serialize(design, NULL))
+  expect_identical(bt_grid(restored, "cut(age - onset, c(0, 5, 15)):factor(age)"), grid)
+})
+
+test_that("levels at new rows use the quantities of the training data", {
+  d <- data.frame(age = rep(c(42, 44), 6), onset = rep(c(32, 40), each = 6), g = rep(c("a", "b", "b"), 4))
+  design <- bt_design(~ cut(scale(age - onset), c(-5, 0, 5)) + factor(age > median(age)) + cut(age, c(0, 43, 45)) + g, d)
+  levels <- bt_design_levels(design, d)
+  expect_identical(names(levels), names(design$levels))
+  expect_identical(bt_design_levels(design, d[7L, ])[1L, ], levels[7L, ], ignore_attr = "row.names")
+  value <- (d$age - d$onset - mean(d$age - d$onset)) / stats::sd(d$age - d$onset)
+  expect_identical(as.character(levels[[1L]]), as.character(cut(value, c(-5, 0, 5))))
+  expect_identical(as.character(levels[[2L]]), as.character(d$age > 43))
+  new <- bt_design_levels(design, data.frame(age = c(42, 60), onset = 32, g = c("b", "c")))
+  expect_identical(is.na(new[[3L]]), c(FALSE, TRUE))
+  expect_identical(is.na(new$g), c(FALSE, TRUE))
+  expect_error(bt_design_levels(design, d["age"]), "Missing design columns", class = "BayesTools_design_input")
 })
 
 test_that("reference grids vary the data columns", {

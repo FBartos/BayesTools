@@ -504,17 +504,33 @@ bt_term_label <- function(id) {
   })
 }
 
-# One observed combination of the columns of a categorical transformation of
-# several columns, such as cut(x - z, breaks), for each of its levels
+# The data columns of each predictor
+# See `bt_grid()` for reference settings of transformed predictors.
+.design_reads <- function(variables, transforms) {
+  lapply(stats::setNames(nm = variables), function(v) if (is.null(transforms[[v]])) v else transforms[[v]]$sources)
+}
+
+# Sets of predictors that share data columns, of which at least one reads several
+# See `bt_grid()` for reference settings of transformed predictors.
+.design_joint <- function(reads) {
+  sets <- list()
+  for (v in names(reads)) {
+    shared <- vapply(sets, function(set) any(reads[[v]] %in% unlist(reads[set])), NA)
+    sets <- c(sets[!shared], list(c(unlist(sets[shared]), v)))
+  }
+  Filter(function(set) any(lengths(reads[set]) > 1L), sets)
+}
+
+# One observed row for each combination of the levels of categorical predictors
+# that share data columns, such as cut(x - z, breaks) and factor(x)
 # See `bt_grid()` for reference settings of transformed predictors.
 .design_combinations <- function(input, transforms, data) {
 
-  joint <- Filter(function(t) length(t$sources) > 1L && .design_categorical(input[[t$label]]), transforms)
-  lapply(stats::setNames(joint, vapply(joint, `[[`, "", "label")), function(t) {
-    value <- factor(input[[t$label]])
-    combinations <- data[match(levels(value), as.character(value)), t$sources, drop = FALSE]
-    rownames(combinations) <- NULL
-    combinations
+  reads <- .design_reads(names(Filter(.design_categorical, input)), transforms)
+  lapply(.design_joint(reads), function(set) {
+    levels <- as.data.frame(lapply(input[set], factor), optional = TRUE)
+    rows <- !duplicated(levels)
+    list(levels = levels[rows, , drop = FALSE], data = data[rows, unique(unlist(reads[set])), drop = FALSE])
   })
 }
 
@@ -745,13 +761,18 @@ NULL
 #' `raw_column_names` and the promoted indicator axes in `promoted`.
 #'
 #' `bt_design_at()` returns a numeric matrix in the same column order.
+#' `bt_design_levels()` returns a data frame with the levels of the categorical
+#' predictors at each row of `newdata`, including those that are calls. A value
+#' without a level in the training data is missing.
 #' `bt_grid()` returns a predictor data frame varying the selected
 #' factors over their levels and selected continuous predictors over their
 #' training mean and one standard deviation either side. Other predictors
 #' take their first level or training mean. It varies the data columns of a
 #' predictor that is a call, within the range of the training data.
 #' For categorical calls on numeric inputs it uses observed examples of
-#' the resulting levels, for several inputs from the same row. A numeric grid requires distinct
+#' the resulting levels, for several inputs from the same row. Factors that
+#' share a column with such a call take it from the same row as well, and the
+#' data need each combination of their levels. A numeric grid requires distinct
 #' finite settings.
 #'
 #' `bt_formula_axes()` returns a list with one element per predictor of
@@ -787,6 +808,8 @@ NULL
 #' raw <- bt_design(~ x * g, d, scale = FALSE)
 #' curve <- bt_design(~ poly(x, 2) + log(x), d)
 #' bt_design_at(curve, data.frame(x = 4))
+#' groups <- bt_design(~ cut(x, c(0, 4, 8)), d)
+#' bt_design_levels(groups, data.frame(x = c(2, 6, 10)))
 #' all.equal(raw$matrix %*% bt_basis(design), design$matrix)
 #' @aliases design
 #' @rdname design
@@ -922,6 +945,23 @@ bt_design_at <- function(design, newdata, average = character()) {
   .design_matrix(design, newdata, average)
 }
 
+# See `.transform_bind()` for evaluation with training quantities held fixed.
+#' @rdname design
+#' @order 2
+bt_design_levels <- function(design, newdata) {
+
+  .design_check(design)
+  .design_single(design)
+  .design_data(newdata)
+  out <- lapply(stats::setNames(nm = names(design$levels)), function(v) {
+    transform <- design$transforms[[v]]
+    if (is.null(transform) && is.null(newdata[[v]])) .design_stop(paste("Missing design columns:", v))
+    value <- if (is.null(transform)) newdata[[v]] else .transform_values(transform, newdata, unknown = TRUE)
+    factor(as.character(value), levels = design$levels[[v]])
+  })
+  as.data.frame(out, optional = TRUE, row.names = seq_len(nrow(newdata)))
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Reference rows for a term
@@ -943,7 +983,9 @@ bt_design_at <- function(design, newdata, average = character()) {
 #'    and TRUE. Keep unused factor levels only if all their calls accept them
 #'    with the remaining inputs set to the first training row. A categorical
 #'    call on several inputs takes them together from one observed row per
-#'    level, because other combinations may give no fitted level.
+#'    level, because other combinations may give no fitted level. Categorical
+#'    predictors that share an input with it take one observed row for each
+#'    combination of their levels. The grid is refused if one is not observed.
 #' 3. `expand.grid()` crosses `settings` once per input, including a shared
 #'    source only once. An intercept-only formula gives one empty row.
 #'
@@ -974,11 +1016,21 @@ bt_grid <- function(design, term) {
   }
   if (!length(design$variables)) return(data.frame(row.names = 1L))
   axes <- design$variables[design$columns[match(term, design$terms), ] > 0L]
-  combinations <- unname(design$combinations[intersect(axes, names(design$combinations))])
+  reads <- .design_reads(axes, design$transforms)
+  factors <- intersect(axes, unlist(lapply(design$combinations, function(x) names(x$levels))))
+  combinations <- lapply(.design_joint(reads[factors]), function(set) {
+    observed <- Filter(function(x) all(set %in% names(x$levels)), design$combinations)[[1L]]
+    levels <- observed$levels[set]
+    rows <- which(!duplicated(levels))
+    if (length(rows) < prod(vapply(levels, function(x) length(unique(x)), 1L))) {
+      .design_stop(paste0("Cannot construct reference settings for '", term, "'. The data do not have all combinations of ",
+                          paste(set, collapse = " and "), ", which share a column."))
+    }
+    observed$data[rows[do.call(order, unname(rev(as.list(levels[rows, , drop = FALSE]))))], unique(unlist(reads[set])), drop = FALSE]
+  })
   together <- unlist(lapply(combinations, names))
-  used <- unlist(lapply(axes, function(v) if (is.null(design$transforms[[v]])) v else design$transforms[[v]]$sources))
-  if (any(together %in% used[duplicated(used)])) {
-    .design_stop(paste0("Cannot construct reference settings for '", term, "', whose factors share a column of the data."))
+  if (any(together %in% unlist(reads[setdiff(axes, factors)]))) {
+    .design_stop(paste0("Cannot construct reference settings for '", term, "', whose numeric predictor shares a column with a factor of several columns."))
   }
   settings <- lapply(stats::setNames(nm = design$inputs), function(v) {
     if (v %in% together) return(NULL)
