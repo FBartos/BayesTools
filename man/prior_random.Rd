@@ -8,7 +8,6 @@
 \alias{random_covariance}
 \alias{prior_lkj}
 \alias{random_monitor}
-\alias{random_new_levels}
 \title{Declare random effects and variance allocations}
 \usage{
 prior_random(
@@ -17,7 +16,6 @@ prior_random(
   covariance = NULL,
   cor = NULL,
   monitor = random_monitor(),
-  new_levels = random_new_levels(),
   allocation = NULL,
   parameterization = NULL
 )
@@ -27,7 +25,6 @@ random_block(
   covariance = NULL,
   cor = NULL,
   monitor = NULL,
-  new_levels = NULL,
   terms = NULL,
   contrasts = NULL,
   sd_source = NULL,
@@ -67,8 +64,6 @@ random_monitor(
   correlation = TRUE,
   lkj_primitives = FALSE
 )
-
-random_new_levels(method = c("error", "zero", "sample"))
 }
 \arguments{
 \item{...}{Named \code{random_block()} specifications and optional top-level
@@ -87,8 +82,6 @@ correlation matrix and a scalar prior for a single correlation.
 Supply the block's correlation prior only once.}
 
 \item{monitor}{Monitoring requests from \code{random_monitor()}.}
-
-\item{new_levels}{Prediction policy from \code{random_new_levels()}.}
 
 \item{allocation}{A variance allocation or list of allocations. Supply
 these here or in \code{...}.}
@@ -157,15 +150,11 @@ group coefficients.}
 
 \item{correlation, lkj_primitives}{Request correlation matrices or
 primitive LKJ coordinates.}
-
-\item{method}{How to handle new grouping levels. Request an error
-(\code{"error"}), a zero contribution (\code{"zero"}) or a draw from the fitted
-random-effect distribution (\code{"sample"}).}
 }
 \value{
 A list describing the requested priors (\code{bt_random}), block
 (\code{bt_random_block}), covariance (\code{bt_random_covariance}), LKJ law
-(\code{bt_lkj}), monitoring (\code{bt_monitor}), prediction (\code{bt_new_levels}),
+(\code{bt_lkj}), monitoring (\code{bt_monitor}),
 variance split (\code{bt_allocation}) or parent reference (\code{bt_allocation_ref}).
 }
 \description{
