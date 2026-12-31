@@ -376,6 +376,9 @@ test_that("contrasts of a divided total distinguish models, events and rounded p
   expect_equal(bt_linear_probability(case$model, x, 0, TRUE, event = "intercept")$atom, .8, tolerance = .02)
   either <- bt_linear_partition(case$model, x, 0, TRUE, event = c("intercept", "x"))
   expect_equal(either[2L], 1 - .2 / (1 - .5 * .8), tolerance = .02)
+  # The intercept is excluded with an open total and x: .5 * .2 of .5 + .5 * .2
+  intercept <- stats::setNames(1, case$id("intercept"))
+  expect_equal(bt_linear_probability(case$model, intercept, 0, TRUE, event = c("intercept", "x"))$atom, 1 / 6)
 
   point <- split_model(~ x, terms = c(x = .4), intercept = prior("point", list(.1)))
   weights <- stats::setNames(c(1, 3), c(point$id("x"), point$id("intercept")))
@@ -432,6 +435,7 @@ test_that("supports of a bounded total follow the gates of other terms", {
   both <- model(c(x = .5), .5, prior("uniform", list(-.01, .01)))
   expect_error(bt_continuous_support(both, c(mu_x = 1, mu_intercept = 1), TRUE, "x", at = 0), "outside")
   expect_equal(bt_continuous_support(both, c(mu_x = 1, mu_intercept = 1), TRUE, "tau", at = 0), c(-.01, .01))
+  expect_equal(bt_continuous_support(both, c(tau = 1, mu_intercept = 1), TRUE, "x", connected = FALSE), c(.3 * sqrt(.2) - .01, .4 * sqrt(.4) + .01))
   closing <- model(c(x = 1), .5, prior("uniform", list(-.01, .01)))
   expect_equal(bt_continuous_support(closing, c(mu_x = 1, mu_intercept = 1), at = 0), c(-.01, .01))
 })

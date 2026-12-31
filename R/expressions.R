@@ -89,7 +89,7 @@ bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
   out <- setNames(numeric(length(ids)),ids)
   if (length(x$weights)) out[names(x$weights)] <- x$weights
   if (length(y$weights)) out[names(y$weights)] <- out[names(y$weights)] + y$weights
-  list(weights=out, offset=x$offset+y$offset)
+  list(weights=out, offset=.sum_ends(x$offset,y$offset))
 }
 
 # Domain resolvers can retain additional term and inclusion provenance.
