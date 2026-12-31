@@ -4,7 +4,7 @@
 | | |
 | --- | --- |
 | Function | `bt_total_budget_polar()` in [R/total-budget.R](../../R/total-budget.R) |
-| Refers to | [`bt_ordinate()`](bt_ordinate.md), [`bt_total_budget()`](bt_total_budget.md) |
+| Refers to | [`bt_ordinate()`](bt_ordinate.md), [`bt_total_budget()`](bt_total_budget.md), [`bt_total_budget_plan()`](bt_total_budget_plan.md) |
 | Referred to by | none |
 | Name also occurs in | none |
 
@@ -24,6 +24,7 @@ $`(R^*,\phi,u)`$, or of $`R^*`$ given $`(T,\phi,u)`$, for [`bt_ordinate()`](bt_o
    $`dr/da=\sin2a`$, whose density is bounded for shapes of at least one half.
 4. Under removal $`f_{R^*}`$ depends on the open terms, whose
    concentrations define the strata.
+5. IWMDE uses the normalized conditional density, as in [`bt_total_budget_plan()`](bt_total_budget_plan.md).
 
 ## What must not change
 

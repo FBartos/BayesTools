@@ -1227,49 +1227,6 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
         speed = sqrt(total[, 3L]))
 }
 
-# The coordinate of the proposal of IWMDE for draws 'x' between limits. It is
-# nearly linear for draws with normal tails and logarithmic in heavy tails, which
-# would dominate a normal proposal. 'log_slope' is that of x in the plan.
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Coordinate of the proposal of IWMDE
-#'
-#' @section Model and estimand of a proposal with compressed tails:
-#' `bt_ordinate()` can use any proposal of integral one. Return draws in the
-#' coordinate \eqn{w=\operatorname{asinh}((x-m)/s)} for `.chen_weight()`.
-#'
-#' @section Derivation:
-#' 1. Take \eqn{m} as the median and \eqn{s} as three times the scaled median absolute
-#'    deviation of the draws, the same for all of them. The coordinate is nearly
-#'    linear within \eqn{m\pm s} and logarithmic far from it.
-#' 2. If the plan integrates over \eqn{u}, the proposal of \eqn{u} is that of \eqn{w}
-#'    times
-#'    \deqn{\frac{dw}{du}=\frac{dx}{du}\,\frac{1}{s\sqrt{1+((x-m)/s)^2}}.}
-#'
-#' @section What must not change:
-#' One coordinate for all draws: a center that depends on the focal value of the
-#' draw would not give a density of integral one.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-total-budget.R`
-#'
-#' @param x Draws.
-#' @param lower,upper Their limits.
-#' @param log_slope Logarithm of \eqn{dx/du} at each draw.
-#' @return The `proposal` of `bt_ordinate_plan()`.
-#' @noRd
-.tail_chart <- function(x, lower, upper, log_slope) {
-  center <- stats::median(x)
-  scale <- 3 * stats::mad(x)
-  if (scale <= 0) scale <- stats::sd(x)
-  if (!is.finite(scale) || scale <= 0) scale <- 1
-  to <- function(value) asinh((value - center) / scale)
-  list(x = to(x), lower = to(lower), upper = to(upper), log_slope = log_slope - log(scale) - .5 * log1p(((x - center) / scale)^2))
-}
-
 # The bt_ordinate_plan() of a quantity 'x' of every draw that moves coordinates of
 # the budget by 'direction' per unit. 'log_kernel' has all factors of the
 # posterior besides the prior of the budget. The density is smooth in
@@ -1291,7 +1248,10 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
 #'    integrate over \eqn{u=\operatorname{asinh}((x'-a)/b)}. Then
 #'    \eqn{dx'/du=b\cosh u} (`log_slope`) multiplies the kernel, and
 #'    its inverse returns the density of \eqn{x'}.
-#' 3. Rows with an exact normal law or without a scale stay in \eqn{x'}. They are a
+#' 3. The center and the scale differ between the draws, as with the variance that the
+#'    terms explain, or with the unit variance. No proposal with a common
+#'    spread follows them, so that IWMDE uses the normalized conditional density.
+#' 4. Rows with an exact normal law or without a scale stay in \eqn{x'}. They are a
 #'    stratum of their own.
 #'
 #' @section What must not change:
@@ -1310,15 +1270,15 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
 #' @param draws,direction Named coordinates and their changes per unit.
 #' @param open Open terms.
 #' @param log_kernel Other factors for draw numbers and values.
-#' @param gaussian,nuisance,lower,upper As in `bt_ordinate_plan()`.
+#' @param gaussian,lower,upper As in `bt_ordinate_plan()`.
 #' @return A `bt_ordinate_plan()`.
 #' @noRd
-bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, gaussian = NULL, nuisance = NULL, lower = -Inf, upper = Inf) {
+bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, gaussian = NULL, lower = -Inf, upper = Inf) {
   if (!is.null(budget$unit_variance)) {
     unit <- .log_unit(budget, draws)
     direction[, budget$id] <- .rescale(direction[, budget$id], unit)
     scaled <- .unit_budget(budget, draws, unit)
-    return(bt_total_budget_plan(scaled$budget, x, scaled$draws, direction, open, log_kernel, gaussian, nuisance, lower, upper))
+    return(bt_total_budget_plan(scaled$budget, x, scaled$draws, direction, open, log_kernel, gaussian, lower, upper))
   }
   line <- bt_total_budget_line(budget, draws, direction, open)
   n <- length(x)
@@ -1342,8 +1302,8 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   far <- 1e5 * pmax(scale, abs(x), max(vapply(.mixture_laws(budget$total), bt_quantile, 0, .5)) / line[, "speed"])
   all <- seq_len(n)
   plan <- bt_ordinate_plan(
-    proposal = .tail_chart(x, lower, upper, log_slope(all, to(all, x))),
-    x = to(all, x), gaussian = gaussian, nuisance = nuisance, lower = to(all, lower), upper = to(all, upper),
+    proposal = FALSE,
+    x = to(all, x), gaussian = gaussian, lower = to(all, lower), upper = to(all, upper),
     # The two coordinates have scales of their own.
     stratum = if (length(unique(smooth)) == 2L) as.integer(smooth),
     log_kernel = function(i, u) {
@@ -1392,6 +1352,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
 #'    \eqn{dr/da=\sin2a}, whose density is bounded for shapes of at least one half.
 #' 4. Under removal \eqn{f_{R^*}} depends on the open terms, whose
 #'    concentrations define the strata.
+#' 5. IWMDE uses the normalized conditional density, as in `bt_total_budget_plan()`.
 #'
 #' @section What must not change:
 #' Hold the division and the directions fixed, not the coefficients.
@@ -1407,16 +1368,15 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
 #' @param draws Named draws of the coordinates.
 #' @param open Open terms.
 #' @param log_likelihood Function of draw numbers and moved coordinates.
-#' @param nuisance Predictors of the proposal.
 #' @return A `bt_ordinate_plan()`.
 #' @noRd
-bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, log_likelihood, nuisance = NULL) {
+bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, log_likelihood) {
   part <- match.arg(part)
   .check_open(budget, draws, open)
   if (!is.null(budget$unit_variance)) {
     unit <- .log_unit(budget, draws)
     scaled <- .unit_budget(budget, draws, unit)
-    return(bt_total_budget_polar(scaled$budget, part, scaled$draws, open, nuisance = nuisance, log_likelihood = function(i, moved) {
+    return(bt_total_budget_polar(scaled$budget, part, scaled$draws, open, log_likelihood = function(i, moved) {
       moved[, budget$id] <- .rescale(moved[, budget$id], -unit[i])
       log_likelihood(i, moved)
     }))
@@ -1426,7 +1386,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
   if (any(now$total <= 0)) .total_stop("Supply draws with a positive total.")
   if (part == "total") {
     return(bt_ordinate_plan(
-      x = now$total, lower = budget$total$lower, upper = budget$total$upper, nuisance = nuisance,
+      proposal = FALSE, x = now$total, lower = budget$total$lower, upper = budget$total$upper,
       log_kernel = function(i, value) bt_log_density(budget$total, value) + log_likelihood(i, draws[i, , drop = FALSE] * (value / now$total[i]))
     ))
   }
@@ -1451,7 +1411,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
     prior + log_likelihood(i, moved)
   }
   plan <- bt_ordinate_plan(
-    x = angle(now$R2), lower = angle(lower), upper = angle(budget$share$upper), nuisance = nuisance,
+    proposal = FALSE, x = angle(now$R2), lower = angle(lower), upper = angle(budget$share$upper),
     # The prior of the share depends on the concentration of the open terms.
     stratum = if (!budget$redistribute) signif(drop(states %*% budget$alpha), 12L),
     log_kernel = function(i, u) log_kernel(i, u) + log(pmax(sin(2 * u), .Machine$double.xmin)),

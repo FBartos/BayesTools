@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `bt_total_budget_plan()` in [R/total-budget.R](../../R/total-budget.R) |
 | Refers to | [`bt_ordinate()`](bt_ordinate.md), [`bt_total_budget()`](bt_total_budget.md), [`bt_total_budget_density()`](bt_total_budget_density.md), [`bt_total_budget_line()`](bt_total_budget_line.md) |
-| Referred to by | none |
+| Referred to by | [`bt_total_budget_polar()`](bt_total_budget_polar.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of a conditional density along a line
@@ -23,7 +23,10 @@ posterior given the other coordinates of the draw for [`bt_ordinate()`](bt_ordin
    integrate over $`u=\operatorname{asinh}((x'-a)/b)`$. Then
    $`dx'/du=b\cosh u`$ (`log_slope`) multiplies the kernel, and
    its inverse returns the density of $`x'`$.
-3. Rows with an exact normal law or without a scale stay in $`x'`$. They are a
+3. The center and the scale differ between the draws, as with the variance that the
+   terms explain, or with the unit variance. No proposal with a common
+   spread follows them, so that IWMDE uses the normalized conditional density.
+4. Rows with an exact normal law or without a scale stay in $`x'`$. They are a
    stratum of their own.
 
 ## What must not change

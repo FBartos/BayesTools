@@ -7,7 +7,7 @@ Fits the proposal that [`bt_ordinate()`](bt_ordinate.md) evaluates at the sample
 | --- | --- |
 | Function | `.chen_weight()` in [R/ordinate-control.R](../../R/ordinate-control.R) |
 | Refers to | [`bt_ordinate()`](bt_ordinate.md) |
-| Referred to by | [`.log_normal_interval()`](dot-log_normal_interval.md), [`.tail_chart()`](dot-tail_chart.md), [`bt_ordinate()`](bt_ordinate.md) |
+| Referred to by | [`.log_normal_interval()`](dot-log_normal_interval.md), [`bt_ordinate()`](bt_ordinate.md) |
 | Name also occurs in | `bt_ordinate()` |
 
 ## Model and estimand of the IWMDE proposal

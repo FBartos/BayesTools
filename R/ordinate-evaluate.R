@@ -3,7 +3,7 @@
 bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                              lower = -Inf, upper = Inf, inverse = NULL,
                              direct = FALSE, stratum = NULL,
-                             normalization_chart = "tangent", proposal = NULL) {
+                             normalization_chart = "tangent", proposal = TRUE) {
   if (!is.character(normalization_chart) || length(normalization_chart) != 1L ||
       !normalization_chart %in% c("tangent", "logistic")) {
     .ordinate_error("Unknown normalization chart.")
@@ -33,14 +33,10 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
   if (!is.null(stratum) && (!is.null(dim(stratum)) || length(stratum) != n || anyNA(stratum))) {
     .ordinate_error("Invalid stratum vector.")
   }
-  if (!is.null(proposal)) {
-    if (!is.list(proposal) || !all(c("x", "lower", "upper", "log_slope") %in% names(proposal)) ||
-        !all(vapply(proposal, function(y) is.numeric(y) && is.null(dim(y)) && length(y) == n && !anyNA(y), NA)) ||
-        any(!is.finite(proposal$x) | !is.finite(proposal$log_slope) | proposal$lower >= proposal$upper |
-            proposal$x < proposal$lower | proposal$x > proposal$upper)) {
-      .ordinate_error("Supply the draws, limits and log slopes of the coordinate of the proposal.")
-    }
+  if (!is.logical(proposal) || !is.null(dim(proposal)) || !length(proposal) %in% c(1L, n) || anyNA(proposal)) {
+    .ordinate_error("Invalid mask of the draws with a proposal.")
   }
+  proposal <- rep_len(proposal, n)
   if (any(direct) && !is.function(inverse)) {
     .ordinate_error("Direct ordinate rows require an inverse returning log_density.")
   }
@@ -131,9 +127,9 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #'    `.chen_weight()` fits on all non-direct draws, including the ones
 #'    evaluated. The fixed-proposal identity gives no finite-sample
 #'    unbiasedness guarantee for this fit. Its uncertainty is omitted.
-#'    `proposal` can state another coordinate \eqn{c(x)} for the fit. The
-#'    proposal of \eqn{x} is that of \eqn{c} times \eqn{|dc/dx|} (`log_slope`),
-#'    which keeps its integral of one. Rows of strata without a proposal use step 2.
+#'    Without a fitted proposal, because of `proposal` or in a small stratum, use
+#'    the conditional density itself, \eqn{w_u=q_u/Z_u}, which gives step 2
+#'    and the smallest variance.
 #' 4. The `direct` mask skips normalization and proposal fitting. At a
 #'    finite log Jacobian, a nonmissing `log_density` from `inverse` gives
 #'    \eqn{\log D_i} on the reported scale even for unmarked rows, and is
@@ -221,7 +217,7 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #' @param normalization_chart Tangent or logistic integration chart.
 #' @param direct Mask of rows with supplied normalized log densities.
 #' @param stratum Labels for selecting rows, pooling scales and fitting proposals.
-#' @param proposal Coordinate of the draws for the fit of the proposal.
+#' @param proposal Mask of rows for which IWMDE fits a proposal.
 #' @return Densities, logs, selected identities, mass, precision and integration diagnostics.
 #' @name bt_ordinate
 #' @noRd
@@ -276,11 +272,9 @@ NULL
 #'   normalized conditional density, as in qCMDE, for the rows of a stratum and
 #'   kind of support with fewer than 50 distinct values, because a proposal from
 #'   so few values is not reliable.
-#' @param proposal Optional coordinate of the draws for the proposal of IWMDE, if
-#'   it differs from that of the integration: a list of the draws `x`, their
-#'   limits `lower` and `upper`, and `log_slope`, the logarithm of its derivative
-#'   with respect to the coordinate of the plan at each draw. Each element has
-#'   one value per draw.
+#' @param proposal Logical scalar or per-draw mask. `FALSE` indicates rows for which
+#'   IWMDE uses the normalized conditional density, as in qCMDE, in place of a
+#'   fitted proposal, because no simple proposal follows it.
 #' @param inverse Optional function of row indices and evaluation values for
 #'   a conditional, one-to-one transformation. Return a list of the corresponding
 #'   original coordinates (`value`) and log absolute inverse derivative
@@ -390,7 +384,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                         ids = seq_along(x), method = "qCMDE", control = NULL,
                         population = NULL, inverse = NULL, normalization_chart = "tangent",
                         direct = FALSE, stratum = NULL) {
-  proposal <- NULL
+  proposal <- TRUE
   if (inherits(x, "bt_ordinate_plan")) {
     if (!missing(log_kernel) || !missing(gaussian) || !missing(nuisance) ||
         !missing(lower) || !missing(upper) || !missing(inverse) ||
@@ -422,6 +416,9 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
   nuisance <- plan$nuisance
   lower <- plan$lower
   upper <- plan$upper
+  proposal <- plan$proposal
+  # Rows without a proposal need the masses of qCMDE.
+  rule <- if (all(proposal)) method else "qCMDE"
   inverse <- plan$inverse
   direct_mask <- plan$direct
   stratum <- plan$stratum
@@ -717,7 +714,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         .ordinate_integrate(
           lk_t, seq_len(m_sub), rep(0, m_sub), rep(4, m_sub),
           rep(0, m_sub), rep(Inf, m_sub), control, "tangent",
-          method = method, allow_zero = TRUE
+          method = rule, allow_zero = TRUE
         )
       }
       if (length(cluster_cuts)) {
@@ -752,7 +749,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           res_cl <- .ordinate_integrate(
             kernel, r[ok_cl], rep(c_cl, length(ok_cl)), rep(s_cl, length(ok_cl)),
             lo_cl[ok_cl], hi_cl[ok_cl], control, normalization_chart,
-            method = method, allow_zero = TRUE
+            method = rule, allow_zero = TRUE
           )
           lm_cl <- res_cl$log_mass
           err_cl <- res_cl$error
@@ -810,7 +807,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             res_w <- .ordinate_integrate(
               kernel, r[rb_idx], rep(c_cl, length(rb_idx)), rep(s_wide, length(rb_idx)),
               lo_cl[rb_idx], hi_cl[rb_idx], control, normalization_chart,
-              method = method, allow_zero = TRUE
+              method = rule, allow_zero = TRUE
             )
             points <- max(points, res_w$points)
             take <- is.finite(res_w$error) & res_w$error < err_cl[bad_cl] &
@@ -828,7 +825,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             res_m <- .ordinate_integrate(
               kernel, r[rb_idx], rep(c_cl, length(rb_idx)), rep(max(1e-8 * scale, mad_cl), length(rb_idx)),
               lo_cl[rb_idx], hi_cl[rb_idx], control, normalization_chart,
-              method = method, allow_zero = TRUE
+              method = rule, allow_zero = TRUE
             )
             points <- max(points, res_m$points)
             take <- is.finite(res_m$error) & res_m$error < err_cl[bad_cl] &
@@ -848,7 +845,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             res_tw <- .ordinate_integrate(
               kernel, r[rb_idx], rep(c_cl, length(rb_idx)), s_tail,
               lo_cl[rb_idx], hi_cl[rb_idx], control, normalization_chart,
-              method = method, allow_zero = TRUE
+              method = rule, allow_zero = TRUE
             )
             points <- max(points, res_tw$points)
             take <- is.finite(res_tw$error) & res_tw$error < err_cl[bad_cl] &
@@ -1076,7 +1073,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             b_b <- b_cut[match(idx_local, bad)]
             res_m <- tryCatch(
               .ordinate_integrate(kernel, r_b, x_b, sc_b, a_b, b_b, ctrl_use,
-                                  normalization_chart, method = method, allow_zero = TRUE),
+                                  normalization_chart, method = rule, allow_zero = TRUE),
               error = function(e) NULL
             )
             if (is.null(res_m)) return(invisible(NULL))
@@ -1104,7 +1101,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               }
               res_l <- tryCatch(
                 .ordinate_integrate(kernel, r_b[has_l], c_l, s_l, lo_b[has_l], a_b[has_l], ctrl_use,
-                                    normalization_chart, method = method, allow_zero = TRUE),
+                                    normalization_chart, method = rule, allow_zero = TRUE),
                 error = function(e) NULL
               )
               if (is.null(res_l)) return(invisible(NULL))
@@ -1133,7 +1130,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               }
               res_u <- tryCatch(
                 .ordinate_integrate(kernel, r_b[has_u], c_u, s_u, b_b[has_u], hi_b[has_u], ctrl_use,
-                                    normalization_chart, method = method, allow_zero = TRUE),
+                                    normalization_chart, method = rule, allow_zero = TRUE),
                 error = function(e) NULL
               )
               if (is.null(res_u)) return(invisible(NULL))
@@ -1294,13 +1291,15 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     check <- max(error)
   } else {
     nd_all <- which(!direct_mask)
-    chart <- if (is.null(proposal)) list(x = x, lower = lower, upper = upper, log_slope = numeric(n)) else proposal
-    weight <- .chen_weight(chart$x[nd_all], nuisance[nd_all, , drop = FALSE],
-                           chart$lower[nd_all], chart$upper[nd_all],
-                           stratum = if (is.null(stratum)) NULL else stratum[nd_all])
-    fallback <- weight$fallback
-    log_w_all <- rep(0, n)
-    log_w_all[nd_all] <- weight$log_weight + chart$log_slope[nd_all]
+    fitted <- nd_all[proposal[nd_all]]
+    # A missing weight leaves the row to its normalized conditional density.
+    log_w_all <- rep(NA_real_, n)
+    if (length(fitted)) {
+      weight <- .chen_weight(x[fitted], nuisance[fitted, , drop = FALSE], lower[fitted], upper[fitted],
+                             stratum = if (is.null(stratum)) NULL else stratum[fitted])
+      fallback <- weight$fallback
+      log_w_all[fitted] <- weight$log_weight
+    }
     adjustment <- numeric(size)
     nd_sel <- which(!dr_sel)
     baseline <- kernel(rows[nd_sel], x[rows[nd_sel]])
@@ -1308,11 +1307,10 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     adjustment[nd_sel] <- log_w_all[rows[nd_sel]] - baseline
     # The integral of each importance-weighted row equals w(x)/p(x|nuisance).
     # Exclude direct rows that bypass proposal weighting via map$log_density.
-    # Rows of strata without a proposal use their normalized conditional density.
     exact_row <- is.na(adjustment)
     adjustment[exact_row] <- -log_mass[exact_row]
     own <- nd_sel[!exact_row[nd_sel]]
-    check <- if (length(own)) abs(stats::weighted.mean(exp(adjustment[own] + log_mass[own]), row_weight[own]) - 1) else max(error)
+    check <- max(error[exact_row], if (length(own)) abs(stats::weighted.mean(exp(adjustment[own] + log_mass[own]), row_weight[own]) - 1))
   }
   mass <- 1
   mass_mcse <- 0

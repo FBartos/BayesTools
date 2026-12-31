@@ -44,7 +44,7 @@ bt_ordinate_plan(
   direct = FALSE,
   stratum = NULL,
   normalization_chart = "tangent",
-  proposal = NULL
+  proposal = TRUE
 )
 
 bt_density_control(method = "qCMDE", control = NULL)
@@ -148,11 +148,9 @@ normalized conditional density, as in qCMDE, for the rows of a stratum and
 kind of support with fewer than 50 distinct values, because a proposal from
 so few values is not reliable.}
 
-\item{proposal}{Optional coordinate of the draws for the proposal of IWMDE, if
-it differs from that of the integration: a list of the draws \code{x}, their
-limits \code{lower} and \code{upper}, and \code{log_slope}, the logarithm of its derivative
-with respect to the coordinate of the plan at each draw. Each element has
-one value per draw.}
+\item{proposal}{Logical scalar or per-draw mask. \code{FALSE} indicates rows for which
+IWMDE uses the normalized conditional density, as in qCMDE, in place of a
+fitted proposal, because no simple proposal follows it.}
 
 \item{model}{A compiled model declaration.}
 

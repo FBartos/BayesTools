@@ -8,7 +8,7 @@ Evaluates a scalar density by qCMDE or IWMDE. A plan from
 | --- | --- |
 | Function | `bt_ordinate()` in [R/ordinate-evaluate.R](../../R/ordinate-evaluate.R) |
 | Refers to | [`.chen_weight()`](dot-chen_weight.md), [`.log_normal_interval()`](dot-log_normal_interval.md), [`.ordinate_integrate()`](dot-ordinate_integrate.md), [`.ordinate_precision()`](dot-ordinate_precision.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
-| Referred to by | [`.chen_weight()`](dot-chen_weight.md), [`.log_normal_interval()`](dot-log_normal_interval.md), [`.ordinate_integrate()`](dot-ordinate_integrate.md), [`.ordinate_precision()`](dot-ordinate_precision.md), [`.tail_chart()`](dot-tail_chart.md), [`bt_total_budget_plan()`](bt_total_budget_plan.md), [`bt_total_budget_polar()`](bt_total_budget_polar.md) |
+| Referred to by | [`.chen_weight()`](dot-chen_weight.md), [`.log_normal_interval()`](dot-log_normal_interval.md), [`.ordinate_integrate()`](dot-ordinate_integrate.md), [`.ordinate_precision()`](dot-ordinate_precision.md), [`bt_total_budget_plan()`](bt_total_budget_plan.md), [`bt_total_budget_polar()`](bt_total_budget_polar.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of the continuous posterior ordinate
@@ -76,9 +76,9 @@ times $`\int w_u^2/p_u`$. Poor overlap can make it infinite.
 [`.chen_weight()`](dot-chen_weight.md) fits on all non-direct draws, including the ones
 evaluated. The fixed-proposal identity gives no finite-sample
 unbiasedness guarantee for this fit. Its uncertainty is omitted.
-`proposal` can state another coordinate $`c(x)`$ for the fit. The
-proposal of $`x`$ is that of $`c`$ times $`|dc/dx|`$ (`log_slope`),
-which keeps its integral of one. Rows of strata without a proposal use step 2.
+Without a fitted proposal, because of `proposal` or in a small stratum, use
+the conditional density itself, $`w_u=q_u/Z_u`$, which gives step 2
+and the smallest variance.
 
 **Step 4.** The `direct` mask skips normalization and proposal fitting. At a
 finite log Jacobian, a nonmissing `log_density` from `inverse` gives

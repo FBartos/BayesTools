@@ -476,7 +476,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_total_budget_draws()`](functions/bt_total_budget_draws.md) | Total, explained and residual SD of draws of a divided total |
 | [`bt_total_budget_density()`](functions/bt_total_budget_density.md) | Joint prior density of coefficients and residual SD |
 | [`bt_total_budget_line()`](functions/bt_total_budget_line.md) | Center, scale and limits of a divided total along a line |
-| [`.tail_chart()`](functions/dot-tail_chart.md) | Coordinate of the proposal of IWMDE |
 | [`bt_total_budget_plan()`](functions/bt_total_budget_plan.md) | Conditional densities along a line through a divided total |
 | [`bt_total_budget_polar()`](functions/bt_total_budget_polar.md) | Conditional densities of the total and of its share |
 | [`.budget_share_density()`](functions/dot-budget_share_density.md) | Density of the share of a set of open terms |

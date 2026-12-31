@@ -21,10 +21,10 @@ bt_total_budget_line(budget, draws, direction,
   open = names(budget$terms))
 
 bt_total_budget_plan(budget, x, draws, direction, open, log_kernel,
-  gaussian = NULL, nuisance = NULL, lower = -Inf, upper = Inf)
+  gaussian = NULL, lower = -Inf, upper = Inf)
 
 bt_total_budget_polar(budget, part = c("total", "R2"), draws, open,
-  log_likelihood, nuisance = NULL)
+  log_likelihood)
 
 bt_total_budget_share(budget)
 
@@ -63,7 +63,7 @@ draw and one column per term and residual SD.}
 per unit.}
 \item{log_kernel}{function of the numbers of draws and new values of \code{x}. It
 returns the log posterior up to a constant and without the prior of the budget.}
-\item{gaussian, nuisance, lower, upper}{see \code{\link{bt_ordinate_plan}()}.}
+\item{gaussian, lower, upper}{see \code{\link{bt_ordinate_plan}()}.}
 \item{part}{the total SD or the share \code{"R2"} of the open terms.}
 \item{log_likelihood}{function of the numbers of draws and a matrix with their new
 coordinates. It returns the log posterior without the prior of the budget.}
@@ -102,7 +102,8 @@ Along a line through a draw, the joint density has two scales if the other
 coordinates, or the other terms, are small. Apart from powers of single coefficients at zero, it is smooth in
 \code{asinh((step - center) / scale)} with the elements of
 \code{bt_total_budget_line()}. \code{bt_total_budget_plan()} uses them to integrate
-over the line, and fits the proposal of IWMDE to the values, with compressed tails.
+over the line. These scales differ between the draws, so that IWMDE has no fitted
+proposal and averages the normalized conditional densities, as qCMDE does.
 }
 \value{
 \code{bt_total_budget()} returns a declaration. \code{bt_total_budget_draws()}
