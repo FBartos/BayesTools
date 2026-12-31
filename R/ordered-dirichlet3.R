@@ -67,9 +67,8 @@
 #'    adds power \eqn{q-1} on the active side. The integral diverges
 #'    when \eqn{A_1+A_3+q\le1}, including logarithmic equality.
 #'    At an interior contact with vertex one the corresponding condition
-#'    is \eqn{A_2+A_3+q\le1}. Step 3 bypasses the middle-knot check and
-#'    step 2 lacks the vertex-one check, so both can give finite sums
-#'    at divergent knots.
+#'    is \eqn{A_2+A_3+q\le1}. Step 3 bypasses the middle-knot check, so it
+#'    can give finite sums at a divergent knot.
 #'    When replacing the outer shapes \eqn{a,b} by `a_use` and `b_use`
 #'    denoted \eqn{a',b'}, `w1_vec` restores the original law by
 #'    \deqn{\frac{B(a',b')}{B(a,b)}u^{a-a'}(1-u)^{b-b'}.}
