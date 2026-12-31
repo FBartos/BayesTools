@@ -24,7 +24,8 @@ test_that("the importance-weighted identity uses a fitted proposal and no mass c
   proposal <- stats::dnorm(x, mean(x), stats::sd(x))
   reference <- mean(proposal * stats::dnorm(0) / stats::dnorm(x))
   expect_equal(result$values, reference, tolerance = 1e-10)
-  expect_equal(result$normalization_relative_error, abs(reference / stats::dnorm(0) - 1), tolerance = 1e-10)
+  # The error is about 2e-7, so a relative tolerance would compare rounding of the mean.
+  expect_lt(abs(result$normalization_relative_error - abs(reference / stats::dnorm(0) - 1)), 1e-12)
   expect_equal(result$sampling_relative_mcse, 0)
   compact <- bt_ordinate(abs(x), 0, gaussian = rows, lower = 0, method = "IWMDE")
   expect_lt(compact$finite_terms, length(x))
